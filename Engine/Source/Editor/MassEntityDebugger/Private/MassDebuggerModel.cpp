@@ -38,10 +38,7 @@ namespace UE::Mass::Debugger::Private
 
 		check(TotalLength > 0);
 
-		return float(BitSetDistance(A.Composition.GetFragments(), B.Composition.GetFragments())
-			+ BitSetDistance(A.Composition.GetTags(), B.Composition.GetTags())
-			+ BitSetDistance(A.Composition.GetChunkFragments(), B.Composition.GetChunkFragments())
-			+ BitSetDistance(A.Composition.GetSharedFragments(), B.Composition.GetSharedFragments())) 
+		return float(BitSetDistance(A.Composition.GetElementsBitSet(), B.Composition.GetElementsBitSet())) 
 			/ TotalLength;
 	}
 
@@ -275,9 +272,9 @@ FMassDebuggerArchetypeData::FMassDebuggerArchetypeData(const FMassArchetypeHandl
 		PrimaryDebugName = HashAsString;
 
 		// Use first fragment as name
-		if (FMassFragmentBitSet::FIndexIterator It = Composition.GetFragments().GetIndexIterator())
+		if (FMassFragmentBitSet::FIndexIterator It = Composition.DebugGetFragments().GetIndexIterator())
 		{
-			const FName FirstStructName = Composition.GetFragments().DebugGetStructTypeName(*It);
+			const FName FirstStructName = Composition.DebugGetFragments().DebugGetStructTypeName(*It);
 			TStringBuilder<256> StringBuilder;
 			StringBuilder.Append(FirstStructName.ToString());
 			StringBuilder.Append(TEXT("..."));

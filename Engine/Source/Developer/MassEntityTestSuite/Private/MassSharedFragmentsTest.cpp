@@ -32,6 +32,16 @@ TMassSharedFragmentType* GetMutableSharedFragmentPtr(FMassArchetypeSharedFragmen
 	return SharedStruct.IsValid() ? SharedStruct.GetPtr<TMassSharedFragmentType>() : nullptr;
 }
 
+bool HasExactSharedFragmentTypesMatch(const FMassArchetypeSharedFragmentValues& Values, const FMassSharedFragmentBitSet SharedFragmentBitSet)
+{
+	return Values.GetBitSet().Get<FMassSharedFragmentBitSet>() == SharedFragmentBitSet;
+}
+
+bool HasExactConstSharedFragmentTypesMatch(const FMassArchetypeSharedFragmentValues& Values, const FMassConstSharedFragmentBitSet SharedFragmentBitSet)
+{
+	return Values.GetBitSet().Get<FMassConstSharedFragmentBitSet>() == SharedFragmentBitSet;
+}
+
 //-----------------------------------------------------------------------------
 // FMassArchetypeSharedFragmentValues Tests
 //-----------------------------------------------------------------------------
@@ -201,13 +211,13 @@ struct FSharedFragmentValues_Remove : FExecutionTestBase
 				AITEST_TRUE("Assignment should result in same values", Values.HasSameValues(ValuestNonConstIntFloat));
 
 				// removing just the Int shared fragment
-				Values.Remove(ValuesNonConstInt.GetSharedFragmentBitSet());
+				Values.Remove(ValuesNonConstInt);
 				AITEST_TRUE("#1 Removal results should match expectations", Values.HasSameValues(ValuesNonConstFloat));
 			}
 			{
 				FMassArchetypeSharedFragmentValues Values = ValuestNonConstIntFloat;
 				// removing just the Float shared fragment
-				Values.Remove(ValuesNonConstFloat.GetSharedFragmentBitSet());
+				Values.Remove(ValuesNonConstFloat);
 				AITEST_TRUE("#2 Removal results should match expectations", Values.HasSameValues(ValuesNonConstInt));
 			}
 		}
@@ -225,13 +235,13 @@ struct FSharedFragmentValues_Remove : FExecutionTestBase
 				AITEST_TRUE("Assignment should result in same values", Values.HasSameValues(ValuestConstIntFloat));
 
 				// removing just the Int shared fragment
-				Values.Remove(ValuesConstInt.GetConstSharedFragmentBitSet());
+				Values.Remove(ValuesConstInt);
 				AITEST_TRUE("#3 Removal results should match expectations", Values.HasSameValues(ValuesConstFloat));
 			}
 			{
 				FMassArchetypeSharedFragmentValues Values = ValuestConstIntFloat;
 				// removing just the Float shared fragment
-				Values.Remove(ValuesConstFloat.GetConstSharedFragmentBitSet());
+				Values.Remove(ValuesConstFloat);
 				AITEST_TRUE("#4 Removal results should match expectations", Values.HasSameValues(ValuesConstInt));
 			}
 		}
@@ -771,29 +781,29 @@ struct FSharedFragmentValues_TypeEquivalency : FEntityTestBase
 		const FMassSharedFragmentBitSet EmptySharedFragmentBitSet;
 		const FMassConstSharedFragmentBitSet EmptyConstSharedFragmentBitSet;
 
-		AITEST_TRUE("Empty shared values match type with empty bitset", Values.HasExactSharedFragmentTypesMatch(EmptySharedFragmentBitSet));
-		AITEST_TRUE("Empty const shared values match type with empty const bitset", Values.HasExactConstSharedFragmentTypesMatch(EmptyConstSharedFragmentBitSet));
+		AITEST_TRUE("Empty shared values match type with empty bitset", HasExactSharedFragmentTypesMatch(Values, EmptySharedFragmentBitSet));
+		AITEST_TRUE("Empty const shared values match type with empty const bitset", HasExactConstSharedFragmentTypesMatch(Values, EmptyConstSharedFragmentBitSet));
 
 		const FMassSharedFragmentBitSet IntSharedFragmentBitSet = FMassSharedFragmentBitSet::GetTypeBitSet<FTestSharedFragment_Int>();
 		FMassSharedFragmentBitSet IntFloatSharedFragmentBitSet = IntSharedFragmentBitSet;
 		IntFloatSharedFragmentBitSet.Add<FTestSharedFragment_Float>();
 		Values.Add(FSharedStruct::Make<FTestSharedFragment_Int>(TestIntValue));
-		AITEST_TRUE("Single shared value type matches expected bitset", Values.HasExactSharedFragmentTypesMatch(IntSharedFragmentBitSet));
-		AITEST_FALSE("Single shared value type doesn't match two-type bitset", Values.HasExactSharedFragmentTypesMatch(IntFloatSharedFragmentBitSet));
-		AITEST_FALSE("Single shared value type doesn't match empty", Values.HasExactSharedFragmentTypesMatch(EmptySharedFragmentBitSet));
+		AITEST_TRUE("Single shared value type matches expected bitset", HasExactSharedFragmentTypesMatch(Values, IntSharedFragmentBitSet));
+		AITEST_FALSE("Single shared value type doesn't match two-type bitset", HasExactSharedFragmentTypesMatch(Values, IntFloatSharedFragmentBitSet));
+		AITEST_FALSE("Single shared value type doesn't match empty", HasExactSharedFragmentTypesMatch(Values, EmptySharedFragmentBitSet));
 
 		const FMassConstSharedFragmentBitSet IntConstSharedFragmentBitSet = FMassConstSharedFragmentBitSet::GetTypeBitSet<FTestConstSharedFragment_Int>();
 		FMassConstSharedFragmentBitSet IntFloatConstSharedFragmentBitSet = IntConstSharedFragmentBitSet;
 		IntFloatConstSharedFragmentBitSet.Add<FTestConstSharedFragment_Float>();
 		Values.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Int>(TestIntValue));
-		AITEST_TRUE("Single const shared value type matches expected bitset", Values.HasExactConstSharedFragmentTypesMatch(IntConstSharedFragmentBitSet));
-		AITEST_FALSE("Single const shared value type doesn't match two-type bitset", Values.HasExactConstSharedFragmentTypesMatch(IntFloatConstSharedFragmentBitSet));
-		AITEST_FALSE("Single const shared value type doesn't match empty", Values.HasExactConstSharedFragmentTypesMatch(EmptyConstSharedFragmentBitSet));
+		AITEST_TRUE("Single const shared value type matches expected bitset", HasExactConstSharedFragmentTypesMatch(Values, IntConstSharedFragmentBitSet));
+		AITEST_FALSE("Single const shared value type doesn't match two-type bitset", HasExactConstSharedFragmentTypesMatch(Values, IntFloatConstSharedFragmentBitSet));
+		AITEST_FALSE("Single const shared value type doesn't match empty", HasExactConstSharedFragmentTypesMatch(Values, EmptyConstSharedFragmentBitSet));
 
 		Values.Remove(IntSharedFragmentBitSet);
-		AITEST_TRUE("Emptied shared values match type with empty bitset", Values.HasExactSharedFragmentTypesMatch(EmptySharedFragmentBitSet));
+		AITEST_TRUE("Emptied shared values match type with empty bitset", HasExactSharedFragmentTypesMatch(Values, EmptySharedFragmentBitSet));
 		Values.Remove(IntConstSharedFragmentBitSet);
-		AITEST_TRUE("Emptied const shared values match type with empty const bitset", Values.HasExactConstSharedFragmentTypesMatch(EmptyConstSharedFragmentBitSet));
+		AITEST_TRUE("Emptied const shared values match type with empty const bitset", HasExactConstSharedFragmentTypesMatch(Values, EmptyConstSharedFragmentBitSet));
 
 		return true;
 	}

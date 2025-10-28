@@ -911,13 +911,9 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 			const UScriptStruct* const* ColumnTypesEnd = ColumnTypes.end();
 			for (const UScriptStruct* const* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
 			{
-				if (UE::Mass::IsA<FMassFragment>(*ColumnType))
+				if (UE::Mass::IsA<FMassFragment>(*ColumnType) || UE::Mass::IsA<FMassTag>(*ColumnType))
 				{
-					bHasAllColumns = Composition.GetFragments().Contains(**ColumnType);
-				}
-				else if (UE::Mass::IsA<FMassTag>(*ColumnType))
-				{
-					bHasAllColumns = Composition.GetTags().Contains(**ColumnType);
+					bHasAllColumns = Composition.GetElementsBitSet().Contains(**ColumnType);
 				}
 				else
 				{
@@ -957,14 +953,9 @@ bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TCon
 			{
 				if (ColumnType->IsValid())
 				{
-					if (UE::Mass::IsA<FMassFragment>(ColumnType->Get()))
+					if (UE::Mass::IsA<FMassFragment>(ColumnType->Get()) || UE::Mass::IsA<FMassTag>(ColumnType->Get()))
 					{
-						bHasAllColumns = Composition.GetFragments().Contains(**ColumnType);
-						continue;
-					}
-					else if (UE::Mass::IsA<FMassTag>(ColumnType->Get()))
-					{
-						bHasAllColumns = Composition.GetTags().Contains(**ColumnType);
+						bHasAllColumns = Composition.GetElementsBitSet().Contains(**ColumnType);
 						continue;
 					}
 				}
@@ -1004,8 +995,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 					}
 					return true;
 				};
-			Composition.GetFragments().ExportTypes(CallbackWrapper);
-			Composition.GetTags().ExportTypes(CallbackWrapper);
+			Composition.GetElementsBitSet().ExportTypes(CallbackWrapper);
 		}
 		else
 		{
@@ -1024,7 +1014,8 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
 			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
-			Composition.GetFragments().ExportTypes(
+			// @todo consider a unified path for FMassElementBitSet
+			Composition.Get<FMassFragmentBitSet>().ExportTypes(
 				[this, &Callback, Entity](const UScriptStruct* ColumnType)
 				{
 					if (ColumnType)
@@ -1033,7 +1024,7 @@ void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE:
 					}
 					return true;
 				});
-			Composition.GetTags().ExportTypes(
+			Composition.Get<FMassTagBitSet>().ExportTypes(
 				[&Callback](const UScriptStruct* ColumnType)
 				{
 					if (ColumnType)

@@ -33,7 +33,7 @@ namespace UE::Mass
 			template<typename T>
 			static void AppendFromEntity(FEntityBuilder& Builder, const FMassEntityHandle SourceEntityHandle, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
 			{
-				const auto& SourceContainer = ArchetypeComposition.GetContainer<T>();
+				auto SourceContainer = ArchetypeComposition.GetContainer<T>();
 				TArray<FInstancedStruct>& ElementInstanceContainer = Builder.GetInstancedStructContainerInternal<T>();
 
 				// remove all the existing entries that match SourceContainer, and then just copy.
@@ -57,7 +57,7 @@ namespace UE::Mass
 			template<typename T>
 			static void CopyFromEntity(FEntityBuilder& Builder, const FMassEntityHandle SourceEntityHandle, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
 			{
-				const auto& SourceContainer = ArchetypeComposition.GetContainer<T>();
+				auto SourceContainer = ArchetypeComposition.GetContainer<T>();
 				TArray<FInstancedStruct>& ElementInstanceContainer = Builder.GetInstancedStructContainerInternal<T>();
 
 				ElementInstanceContainer.Reserve(ElementInstanceContainer.Num() + SourceContainer.CountStoredTypes());
@@ -106,9 +106,9 @@ namespace UE::Mass
 			, TConstArrayView<FInstancedStruct> InitialFragmentValues, TConstArrayView<FConstSharedStruct> ConstSharedFragments, TConstArrayView<FSharedStruct> SharedFragments)
 		{
 			const UObject* LogOwner = InEntityManager->GetOwner();
-			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.GetFragments(), LogOwner);
-			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.GetConstSharedFragments(), LogOwner);
-			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.GetSharedFragments(), LogOwner);
+			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.GetElementsBitSet(), LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.GetElementsBitSet(), LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.GetElementsBitSet(), LogOwner);
 			
 			return !bIssuesFound;
 		}
@@ -410,6 +410,7 @@ bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHa
 
 bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle)
 {
+	// @todo should we copy transient data too?
 	if (!testableEnsureMsgf(EntityManager->IsEntityActive(SourceEntityHandle)
 		, TEXT("%hs expecting a valid, built entity as input"), __FUNCTION__))
 	{
@@ -503,7 +504,7 @@ bool FEntityBuilder::HandleTypeInstance(const UScriptStruct* Type, TArray<FInsta
 {
 	if (UE::Mass::IsA<T>(Type))
 	{
-		auto& BitSet = Composition.GetContainer<T>();
+		auto& BitSet = Composition.GetElementsBitSet();
 		const int32 TypeIndex = BitSet.GetTypeIndex(*Type);
 		OutTargetContainer = &GetInstancedStructContainerInternal<T>();
 		if (BitSet.IsBitSet(TypeIndex) == false)
@@ -569,30 +570,12 @@ FEntityBuilder& FEntityBuilder::Add(FInstancedStruct&& ElementInstance)
 
 FEntityBuilder& FEntityBuilder::Add(TNotNull<const UScriptStruct*> ElementType)
 {
-	if (UE::Mass::IsA<FMassTag>(ElementType))
+	if (UE::Mass::IsA<FMassElement>(ElementType))
 	{
-		Composition.GetTags().Add(*ElementType);
+		Composition.GetElementsBitSet().Add(*ElementType);
+		State = EState::ReadyToCommit;
+		CachedArchetypeHandle = FMassArchetypeHandle();
 	}
-	else if (UE::Mass::IsA<FMassFragment>(ElementType))
-	{
-		Composition.GetFragments().Add(*ElementType);
-	}
-	else if (UE::Mass::IsA<FMassSharedFragment>(ElementType))
-	{
-		Composition.GetSharedFragments().Add(*ElementType);
-	}
-	else if (UE::Mass::IsA<FMassConstSharedFragment>(ElementType))
-	{
-		Composition.GetConstSharedFragments().Add(*ElementType);
-	}
-	else if (ensureMsgf(UE::Mass::IsA<FMassChunkFragment>(ElementType)
-		, TEXT("Unhandled element type %s"), *ElementType->GetName()))
-	{
-		Composition.GetChunkFragments().Add(*ElementType);
-	}
-
-	State = EState::ReadyToCommit;
-	CachedArchetypeHandle = FMassArchetypeHandle();
 	
 	return *this;
 }

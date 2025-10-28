@@ -77,31 +77,14 @@ struct FMassObserverManager
 
 	FMassEntityManager& GetEntityManager();
 
-	const FMassFragmentBitSet* GetObservedFragmentBitSets() const { return ObservedFragments; }
-	const FMassFragmentBitSet& GetObservedFragmentsBitSet(const EMassObservedOperation Operation) const 
-	{ 
-		return ObservedFragments[(uint8)Operation]; 
-	}
-
-	const FMassTagBitSet* GetObservedTagBitSets() const { return ObservedTags; }
-	const FMassTagBitSet& GetObservedTagsBitSet(const EMassObservedOperation Operation) const 
-	{ 
-		return ObservedTags[(uint8)Operation]; 
-	}
-	
-	bool HasObserversForBitSet(const FMassFragmentBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
+	bool HasObserversForBitSet(const FMassElementBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
 	{
-		return ObservedFragments[(uint8)Operation].HasAny(InQueriedBitSet);
-	}
-
-	bool HasObserversForBitSet(const FMassTagBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
-	{
-		return ObservedTags[(uint8)Operation].HasAny(InQueriedBitSet);
+		return (InQueriedBitSet.IsEmpty() == false) && ObservedElements[static_cast<uint8>(Operation)].HasAny(InQueriedBitSet);
 	}
 
 	bool HasObserversForComposition(const FMassArchetypeCompositionDescriptor& Composition, const EMassObservedOperation Operation) const
 	{
-		return HasObserversForBitSet(Composition.GetFragments(), Operation) || HasObserversForBitSet(Composition.GetTags(), Operation);
+		return HasObserversForBitSet(Composition.GetElementsBitSet(), Operation);
 	}
 
 	/** @return whether there are observers watching affected elements */
@@ -156,7 +139,7 @@ protected:
 		FMassEntityHandle EntityHandle;
 		const FMassArchetypeEntityCollection& EntityCollection;
 	};
-	MASSENTITY_API bool OnCompositionChanged(FCollectionRefOrHandle&& EntityCollection, const FMassArchetypeCompositionDescriptor& Composition
+	MASSENTITY_API bool OnCompositionChanged(FCollectionRefOrHandle&& EntityCollection, const FMassElementBitSet& Composition
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr);
 
 public:
@@ -164,28 +147,28 @@ public:
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnCompositionChanged_Collection);
-		return OnCompositionChanged(FCollectionRefOrHandle(EntityCollection), Composition, Operation, ProcessingContext);
+		return OnCompositionChanged(FCollectionRefOrHandle(EntityCollection), Composition.GetElementsBitSet(), Operation, ProcessingContext);
 	}
 
 	bool OnCompositionChanged(FMassEntityHandle EntityHandle, const FMassArchetypeCompositionDescriptor& Composition
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnCompositionChanged_Entity);
-		return OnCompositionChanged(FCollectionRefOrHandle(EntityHandle), Composition, Operation, ProcessingContext);
+		return OnCompositionChanged(FCollectionRefOrHandle(EntityHandle), Composition.GetElementsBitSet(), Operation, ProcessingContext);
 	}
 
 	template<typename T, typename U = std::decay_t<T>> requires (std::is_same_v<U, FMassFragmentBitSet> || std::is_same_v<U, FMassTagBitSet>)
 	bool OnCompositionChanged(const FMassArchetypeEntityCollection& EntityCollection, T&& BitSet
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
-		return OnCompositionChanged(EntityCollection, FMassArchetypeCompositionDescriptor(MoveTemp(BitSet)), Operation, ProcessingContext);
+		return OnCompositionChanged(EntityCollection, FMassElementBitSet(MoveTemp(BitSet)), Operation, ProcessingContext);
 	}
 
 	template<typename T, typename U = std::decay_t<T>> requires (std::is_same_v<U, FMassFragmentBitSet> || std::is_same_v<U, FMassTagBitSet>)
 	bool OnCompositionChanged(const FMassEntityHandle Entity, T&& BitSet
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
-		return OnCompositionChanged(Entity, FMassArchetypeCompositionDescriptor(MoveTemp(BitSet)), Operation, ProcessingContext);
+		return OnCompositionChanged(Entity, FMassElementBitSet(MoveTemp(BitSet)), Operation, ProcessingContext);
 	}
 
 	MASSENTITY_API void AddObserverInstance(TNotNull<const UScriptStruct*> ElementType, EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor);
@@ -218,7 +201,6 @@ protected:
 
 	MASSENTITY_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
 
-	//TSharedRef<FObserverLock> GetOrMakeObserverLock(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	MASSENTITY_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
 	TSharedPtr<FObserverLock> GetObserverLock() const;
 	bool IsLocked() const { return ActiveObserverLock.IsValid(); }
@@ -250,14 +232,11 @@ protected:
 	int32 LocksCount = 0;
 	TWeakPtr<FCreationContext> ActiveCreationContext;
 
-	FMassFragmentBitSet ObservedFragments[(uint8)EMassObservedOperation::MAX];
-	FMassTagBitSet ObservedTags[(uint8)EMassObservedOperation::MAX];
+
+	FMassElementBitSet ObservedElements[static_cast<uint8>(EMassObservedOperation::MAX)];
 
 	UPROPERTY()
-	FMassObserversMap FragmentObservers[(uint8)EMassObservedOperation::MAX];
-
-	UPROPERTY()
-	FMassObserversMap TagObservers[(uint8)EMassObservedOperation::MAX];
+	FMassObserversMap ElementObservers[static_cast<uint8>(EMassObservedOperation::MAX)];
 
 	FDelegateHandle ModulesUnloadedHandle;
 

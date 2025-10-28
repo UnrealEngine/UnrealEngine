@@ -583,10 +583,10 @@ TArray<FMassArchetypeHandle> FMassDebugger::GetAllArchetypes(const FMassEntityMa
 	return Archetypes;
 }
 
-const FMassArchetypeCompositionDescriptor& FMassDebugger::GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle)
+FMassArchetypeCompositionDescriptor FMassDebugger::GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle)
 {
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-	return ArchetypeData.CompositionDescriptor;
+	return FMassArchetypeCompositionDescriptor(ArchetypeData.GetCompositionBitSet());
 }
 
 uint64 FMassDebugger::GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData)
@@ -693,105 +693,111 @@ FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMa
 	}
 
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-	return FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, ArchetypeData.GetCompositionDescriptor());
+	return FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, ArchetypeData.GetCompositionBitSet());
 }
 	
-FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
+FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassElementBitSet& ArchetypeCompositionBitSet)
 {
 	FStringOutputDevice OutDescription;
 
+	FMassFragmentBitSet FragmentBitSet = ArchetypeCompositionBitSet.Get<FMassFragmentBitSet>();
+	FMassTagBitSet TagBitSet = ArchetypeCompositionBitSet.Get<FMassTagBitSet>();
+	FMassChunkFragmentBitSet ChunkFragmentBitSet = ArchetypeCompositionBitSet.Get<FMassChunkFragmentBitSet>();
+	FMassSharedFragmentBitSet SharedFragmentBitSet = ArchetypeCompositionBitSet.Get<FMassSharedFragmentBitSet>();
+	FMassConstSharedFragmentBitSet ConstSharedFragmentBitSet = ArchetypeCompositionBitSet.Get<FMassConstSharedFragmentBitSet>();
+
 	if (Requirements.HasNegativeRequirements())
 	{
-		if (ArchetypeComposition.GetFragments().HasNone(Requirements.RequiredNoneFragments) == false)
+		if (FragmentBitSet.HasNone(Requirements.RequiredNoneFragments) == false)
 		{
 			// has some of the fragments required absent
 			OutDescription += TEXT("\nHas fragments required absent: ");
-			(Requirements.RequiredNoneFragments & ArchetypeComposition.GetFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneFragments & FragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetTags().HasNone(Requirements.RequiredNoneTags) == false)
+		if (TagBitSet.HasNone(Requirements.RequiredNoneTags) == false)
 		{
 			// has some of the tags required absent
 			OutDescription += TEXT("\nHas tags required absent: ");
-			(Requirements.RequiredNoneTags & ArchetypeComposition.GetTags()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneTags & TagBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetChunkFragments().HasNone(Requirements.RequiredNoneChunkFragments) == false)
+		if (ChunkFragmentBitSet.HasNone(Requirements.RequiredNoneChunkFragments) == false)
 		{
 			// has some of the chunk fragments required absent
 			OutDescription += TEXT("\nHas chunk fragments required absent: ");
-			(Requirements.RequiredNoneChunkFragments & ArchetypeComposition.GetChunkFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneChunkFragments & ChunkFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetSharedFragments().HasNone(Requirements.RequiredNoneSharedFragments) == false)
+		if (SharedFragmentBitSet.HasNone(Requirements.RequiredNoneSharedFragments) == false)
 		{
 			// has some of the chunk fragments required absent
 			OutDescription += TEXT("\nHas shared fragments required absent: ");
-			(Requirements.RequiredNoneSharedFragments & ArchetypeComposition.GetSharedFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneSharedFragments & SharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetConstSharedFragments().HasNone(Requirements.RequiredNoneConstSharedFragments) == false)
+		if (ConstSharedFragmentBitSet.HasNone(Requirements.RequiredNoneConstSharedFragments) == false)
 		{
 			// has some of the chunk fragments required absent
-			OutDescription += TEXT("\nHas shared fragments required absent: ");
-			(Requirements.RequiredNoneConstSharedFragments & ArchetypeComposition.GetConstSharedFragments()).DebugGetStringDesc(OutDescription);
+			OutDescription += TEXT("\nHas const shared fragments required absent: ");
+			(Requirements.RequiredNoneConstSharedFragments & ConstSharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 	}
 
 	// if we have regular (i.e. non-optional) positive requirements then these are the determining factor, we don't check optionals
 	if (Requirements.HasPositiveRequirements())
 	{
-		if (ArchetypeComposition.GetFragments().HasAll(Requirements.RequiredAllFragments) == false)
+		if (FragmentBitSet.HasAll(Requirements.RequiredAllFragments) == false)
 		{
 			// missing one of the strictly required fragments
 			OutDescription += TEXT("\nMissing required fragments: ");
-			(Requirements.RequiredAllFragments - ArchetypeComposition.GetFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllFragments - FragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (Requirements.RequiredAnyFragments.IsEmpty() == false && ArchetypeComposition.GetFragments().HasAny(Requirements.RequiredAnyFragments) == false)
+		if (Requirements.RequiredAnyFragments.IsEmpty() == false && FragmentBitSet.HasAny(Requirements.RequiredAnyFragments) == false)
 		{
 			// missing all of the "any" fragments
 			OutDescription += TEXT("\nMissing all \'any\' fragments: ");
 			Requirements.RequiredAnyFragments.DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetTags().HasAll(Requirements.RequiredAllTags) == false)
+		if (TagBitSet.HasAll(Requirements.RequiredAllTags) == false)
 		{
 			// missing one of the strictly required tags
 			OutDescription += TEXT("\nMissing required tags: ");
-			(Requirements.RequiredAllTags - ArchetypeComposition.GetTags()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllTags - TagBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (Requirements.RequiredAnyTags.IsEmpty() == false && ArchetypeComposition.GetTags().HasAny(Requirements.RequiredAnyTags) == false)
+		if (Requirements.RequiredAnyTags.IsEmpty() == false && TagBitSet.HasAny(Requirements.RequiredAnyTags) == false)
 		{
 			// missing all of the "any" tags
 			OutDescription += TEXT("\nMissing all \'any\' tags: ");
 			Requirements.RequiredAnyTags.DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetChunkFragments().HasAll(Requirements.RequiredAllChunkFragments) == false)
+		if (ChunkFragmentBitSet.HasAll(Requirements.RequiredAllChunkFragments) == false)
 		{
 			// missing one of the strictly required chunk fragments
 			OutDescription += TEXT("\nMissing required chunk fragments: ");
-			(Requirements.RequiredAllChunkFragments - ArchetypeComposition.GetChunkFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllChunkFragments - ChunkFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetSharedFragments().HasAll(Requirements.RequiredAllSharedFragments) == false)
+		if (SharedFragmentBitSet.HasAll(Requirements.RequiredAllSharedFragments) == false)
 		{
 			// missing one of the strictly required Shared fragments
 			OutDescription += TEXT("\nMissing required Shared fragments: ");
-			(Requirements.RequiredAllSharedFragments - ArchetypeComposition.GetSharedFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllSharedFragments - SharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetConstSharedFragments().HasAll(Requirements.RequiredAllConstSharedFragments) == false)
+		if (ConstSharedFragmentBitSet.HasAll(Requirements.RequiredAllConstSharedFragments) == false)
 		{
 			// missing one of the strictly required Shared fragments
-			OutDescription += TEXT("\nMissing required Shared fragments: ");
-			(Requirements.RequiredAllConstSharedFragments - ArchetypeComposition.GetConstSharedFragments()).DebugGetStringDesc(OutDescription);
+			OutDescription += TEXT("\nMissing required Const Shared fragments: ");
+			(Requirements.RequiredAllConstSharedFragments - ConstSharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 	}
 	// else we check if there are any optionals and if so test them
-	else if (Requirements.HasOptionalRequirements() && (Requirements.DoesMatchAnyOptionals(ArchetypeComposition) == false))
+	else if (Requirements.HasOptionalRequirements() && (Requirements.DoesMatchAnyOptionals(ArchetypeCompositionBitSet) == false))
 	{
 		// we report that none of the optionals has been met
 		OutDescription += TEXT("\nNone of the optionals were safisfied while not having other positive hard requirements: ");
@@ -1354,41 +1360,41 @@ const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
 		{
 			const FMassArchetypeCompositionDescriptor& Composition = GetArchetypeComposition(ArchetypeHandle);
 
-			FMassFragmentBitSet::FIndexIterator It = Composition.GetFragments().GetIndexIterator();
+			FMassFragmentBitSet::FIndexIterator It = Composition.DebugGetFragments().GetIndexIterator();
 			while (It)
 			{
-				FName StructName = Composition.GetFragments().DebugGetStructTypeName(*It);
-				const UScriptStruct* StructType = Composition.GetFragments().GetTypeAtIndex(*It);
+				FName StructName = Composition.DebugGetFragments().DebugGetStructTypeName(*It);
+				const UScriptStruct* StructType = Composition.DebugGetFragments().GetTypeAtIndex(*It);
 				
 				FragmentsByName.Add(StructName, StructType);
 				++It;
 			}
 
-			FMassChunkFragmentBitSet::FIndexIterator ChunkIt = Composition.GetChunkFragments().GetIndexIterator();
+			FMassChunkFragmentBitSet::FIndexIterator ChunkIt = Composition.DebugGetChunkFragments().GetIndexIterator();
 			while (ChunkIt)
 			{
-				FName StructName = Composition.GetChunkFragments().DebugGetStructTypeName(*ChunkIt);
-				const UScriptStruct* StructType = Composition.GetChunkFragments().GetTypeAtIndex(*ChunkIt);
+				FName StructName = Composition.DebugGetChunkFragments().DebugGetStructTypeName(*ChunkIt);
+				const UScriptStruct* StructType = Composition.DebugGetChunkFragments().GetTypeAtIndex(*ChunkIt);
 
 				FragmentsByName.Add(StructName, StructType);
 				++ChunkIt;
 			}
 
-			FMassSharedFragmentBitSet::FIndexIterator SharedFragIt = Composition.GetSharedFragments().GetIndexIterator();
+			FMassSharedFragmentBitSet::FIndexIterator SharedFragIt = Composition.DebugGetSharedFragments().GetIndexIterator();
 			while (SharedFragIt)
 			{
-				FName StructName = Composition.GetSharedFragments().DebugGetStructTypeName(*SharedFragIt);
-				const UScriptStruct* StructType = Composition.GetSharedFragments().GetTypeAtIndex(*SharedFragIt);
+				FName StructName = Composition.DebugGetSharedFragments().DebugGetStructTypeName(*SharedFragIt);
+				const UScriptStruct* StructType = Composition.DebugGetSharedFragments().GetTypeAtIndex(*SharedFragIt);
 
 				FragmentsByName.Add(StructName, StructType);
 				++SharedFragIt;
 			}
 
-			FMassConstSharedFragmentBitSet::FIndexIterator ConstSharedFragIt = Composition.GetConstSharedFragments().GetIndexIterator();
+			FMassConstSharedFragmentBitSet::FIndexIterator ConstSharedFragIt = Composition.DebugGetConstSharedFragments().GetIndexIterator();
 			while (ConstSharedFragIt)
 			{
-				FName StructName = Composition.GetConstSharedFragments().DebugGetStructTypeName(*ConstSharedFragIt);
-				const UScriptStruct* StructType = Composition.GetConstSharedFragments().GetTypeAtIndex(*ConstSharedFragIt);
+				FName StructName = Composition.DebugGetConstSharedFragments().DebugGetStructTypeName(*ConstSharedFragIt);
+				const UScriptStruct* StructType = Composition.DebugGetConstSharedFragments().GetTypeAtIndex(*ConstSharedFragIt);
 
 				FragmentsByName.Add(StructName, StructType);
 				++ConstSharedFragIt;

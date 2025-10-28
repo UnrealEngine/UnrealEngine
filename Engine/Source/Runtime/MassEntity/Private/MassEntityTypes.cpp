@@ -8,14 +8,6 @@
 
 DEFINE_STAT(STAT_Mass_Total);
 
-DEFINE_TYPEBITSET(FMassFragmentBitSet);
-DEFINE_TYPEBITSET(FMassTagBitSet);
-DEFINE_TYPEBITSET(FMassChunkFragmentBitSet);
-DEFINE_TYPEBITSET(FMassSharedFragmentBitSet);
-DEFINE_TYPEBITSET(FMassConstSharedFragmentBitSet);
-DEFINE_TYPEBITSET(FMassExternalSubsystemBitSet);
-
-
 FString LexToString(const EMassObservedOperationFlags Value)
 {
 	switch (Value)
@@ -44,39 +36,16 @@ FString LexToString(const EMassObservedOperationFlags Value)
 //-----------------------------------------------------------------------------
 // FMassArchetypeCompositionDescriptor
 //-----------------------------------------------------------------------------
-uint32 FMassArchetypeCompositionDescriptor::CalculateHash(const FMassFragmentBitSet& InFragments, const FMassTagBitSet& InTags
-	, const FMassChunkFragmentBitSet& InChunkFragments, const FMassSharedFragmentBitSet& InSharedFragmentBitSet
-	, const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet)
-{
-	const uint32 FragmentsHash = GetTypeHash(InFragments);
-	const uint32 TagsHash = GetTypeHash(InTags);
-	const uint32 ChunkFragmentsHash = GetTypeHash(InChunkFragments);
-	const uint32 SharedFragmentsHash = GetTypeHash(InSharedFragmentBitSet);
-	const uint32 ConstSharedFragmentsHash = GetTypeHash(InConstSharedFragmentBitSet);
-
-	return HashCombine(
-			HashCombine(FragmentsHash, TagsHash)
-			, HashCombine(
-				HashCombine(ChunkFragmentsHash, SharedFragmentsHash)
-				, ConstSharedFragmentsHash));
-}
-
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 FMassArchetypeCompositionDescriptor::CountStoredTypes() const
 {
-	return Fragments.CountStoredTypes()
-		+ Tags.CountStoredTypes()
-		+ ChunkFragments.CountStoredTypes()
-		+ SharedFragments.CountStoredTypes()
-		+ ConstSharedFragments.CountStoredTypes();
+	return ElementsBitSet.CountStoredTypes();
 }
 
 void FMassArchetypeCompositionDescriptor::DebugOutputDescription(FOutputDevice& Ar) const
 {
 #if WITH_MASSENTITY_DEBUG 
-	if (Fragments.IsEmpty()
-		&& Tags.IsEmpty()
-		&& ChunkFragments.IsEmpty())
+	if (ElementsBitSet.IsEmpty())
 	{
 		Ar.Logf(TEXT("Empty"));
 		return;
@@ -85,35 +54,8 @@ void FMassArchetypeCompositionDescriptor::DebugOutputDescription(FOutputDevice& 
 	const bool bAutoLineEnd = Ar.GetAutoEmitLineTerminator();
 	Ar.SetAutoEmitLineTerminator(false);
 
-	if (!Fragments.IsEmpty())
-	{
-		Ar.Logf(TEXT("Fragments:\n"));
-		Fragments.DebugGetStringDesc(Ar);
-	}
-
-	if (!Tags.IsEmpty())
-	{
-		Ar.Logf(TEXT("Tags:\n"));
-		Tags.DebugGetStringDesc(Ar);
-	}
-
-	if (!ChunkFragments.IsEmpty())
-	{
-		Ar.Logf(TEXT("ChunkFragments:\n"));
-		ChunkFragments.DebugGetStringDesc(Ar);
-	}
-
-	if (!SharedFragments.IsEmpty())
-	{
-		Ar.Logf(TEXT("SharedFragments:\n"));
-		SharedFragments.DebugGetStringDesc(Ar);
-	}
-
-	if (!ConstSharedFragments.IsEmpty())
-	{
-		Ar.Logf(TEXT("ConstSharedFragments:\n"));
-		ConstSharedFragments.DebugGetStringDesc(Ar);
-	}
+	Ar.Logf(TEXT("Elements:\n"));
+	ElementsBitSet.DebugGetStringDesc(Ar);
 
 	Ar.SetAutoEmitLineTerminator(bAutoLineEnd);
 #endif // WITH_MASSENTITY_DEBUG
@@ -123,6 +65,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 //-----------------------------------------------------------------------------
 // FMassArchetypeSharedFragmentValues
 //-----------------------------------------------------------------------------
+FMassArchetypeSharedFragmentValues FMassArchetypeSharedFragmentValues::CreateCombined(const FMassArchetypeSharedFragmentValues& Original
+	, const FMassElementBitSet& NewSharedElementComposition, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesModification)
+{
+	FMassArchetypeSharedFragmentValues NewSharedValues = Original;
+	if (SharedFragmentValuesModification)
+	{
+		NewSharedValues.Append(*SharedFragmentValuesModification);
+	}
+
+	// remove everything that's in ConstSharedFragments or SharedFragments that's not in NewSharedElementComposition
+	auto RemovePredicate = [&NewSharedElementComposition](const FConstSharedStruct& SharedStruct)
+		{
+			return SharedStruct.GetScriptStruct() == nullptr
+				|| NewSharedElementComposition.Contains(*SharedStruct.GetScriptStruct()) == false;
+		};
+	NewSharedValues.SharedFragments.RemoveAllSwap(RemovePredicate);
+	NewSharedValues.ConstSharedFragments.RemoveAllSwap(RemovePredicate);
+
+	NewSharedValues.Sort();
+	return NewSharedValues;
+}
+
 FConstSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FConstSharedStruct& Fragment)
 {
 	check(Fragment.IsValid());
@@ -137,7 +101,7 @@ FConstSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FConstSh
 	}
 
 	check(StructType);
-	ConstSharedFragmentBitSet.Add(*StructType);
+	StoredElementsBitSet.Add(*StructType);
 	FConstSharedStruct& StructInstance = ConstSharedFragments.Add_GetRef(Fragment);
 	DirtyHashCache();
 	return StructInstance;
@@ -157,7 +121,7 @@ FSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FSharedStruct
 	}
 
 	check(StructType);
-	SharedFragmentBitSet.Add(*StructType);
+	StoredElementsBitSet.Add(*StructType);
 	FSharedStruct& StructInstance = SharedFragments.Add_GetRef(Fragment);
 	DirtyHashCache();
 	return StructInstance;
@@ -266,8 +230,7 @@ namespace UE::Mass::Private
 
 bool FMassArchetypeSharedFragmentValues::HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const
 {
-	if (SharedFragmentBitSet.IsEquivalent(Other.SharedFragmentBitSet) == false
-		|| ConstSharedFragmentBitSet.IsEquivalent(Other.ConstSharedFragmentBitSet) == false)
+	if (StoredElementsBitSet.IsEquivalent(Other.StoredElementsBitSet) == false)
 	{
 		return false;
 	}
@@ -284,7 +247,7 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 	{
 		const UScriptStruct* StructType = SharedStruct.GetScriptStruct();
 		check(StructType);
-		if (SharedFragmentBitSet.Contains(*StructType))
+		if (StoredElementsBitSet.Contains(*StructType))
 		{
 			const int32 FragmentIndex = SharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
 			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between shared fragment bitset and stored values"));
@@ -302,7 +265,7 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 	{
 		const UScriptStruct* StructType = SharedStruct.GetScriptStruct();
 		check(StructType);
-		if (ConstSharedFragmentBitSet.Contains(*StructType))
+		if (StoredElementsBitSet.Contains(*StructType))
 		{
 			const int32 FragmentIndex = ConstSharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
 			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between const shared fragment bitset and stored values"));
@@ -316,18 +279,18 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 		}
 	}
 
-	SharedFragmentBitSet += Other.SharedFragmentBitSet;
-	ConstSharedFragmentBitSet += Other.ConstSharedFragmentBitSet;
+	StoredElementsBitSet += Other.StoredElementsBitSet;
+
 	DirtyHashCache();
 
 	return AddedOrModifiedCount;
 }
 
-int32 FMassArchetypeSharedFragmentValues::Remove(const FMassSharedFragmentBitSet& SharedFragmentToRemoveBitSet)
+int32 FMassArchetypeSharedFragmentValues::Remove(const FMassElementBitSet& ElementBitSet)
 {
 	int32 RemovedCount = 0;
-	FMassSharedFragmentBitSet CommonFragments = (SharedFragmentBitSet & SharedFragmentToRemoveBitSet);
-	FMassSharedFragmentBitSet::FIndexIterator It = CommonFragments.GetIndexIterator();
+	FMassElementBitSet CommonFragments = (StoredElementsBitSet & ElementBitSet);
+	FMassConstSharedFragmentBitSet::FIndexIterator It = CommonFragments.GetIndexIterator();
 	while(It)
 	{
 		const UScriptStruct* StructType = CommonFragments.GetTypeAtIndex(*It);
@@ -339,34 +302,14 @@ int32 FMassArchetypeSharedFragmentValues::Remove(const FMassSharedFragmentBitSet
 			SharedFragments[RegularFragmentIndex].Reset();
 			++RemovedCount;
 		}
-
-		++It;
-	}
-
-	if (RemovedCount)
-	{
-		SharedFragments.RemoveAllSwap([](const FSharedStruct& SharedStruct) { return !SharedStruct.IsValid(); });
-		SharedFragmentBitSet -= CommonFragments;
-		DirtyHashCache();
-	}
-	return RemovedCount;
-}
-
-int32 FMassArchetypeSharedFragmentValues::Remove(const FMassConstSharedFragmentBitSet& ConstSharedFragmentToRemoveBitSet)
-{
-	int32 RemovedCount = 0;
-	FMassConstSharedFragmentBitSet CommonFragments = (ConstSharedFragmentBitSet & ConstSharedFragmentToRemoveBitSet);
-	FMassConstSharedFragmentBitSet::FIndexIterator It = CommonFragments.GetIndexIterator();
-	while(It)
-	{
-		const UScriptStruct* StructType = CommonFragments.GetTypeAtIndex(*It);
-		check(StructType);
-
-		const int32 RegularFragmentIndex = ConstSharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
-		if (RegularFragmentIndex != INDEX_NONE)
+		else
 		{
-			ConstSharedFragments[RegularFragmentIndex].Reset();
-			++RemovedCount;
+			const int32 ConstRegularFragmentIndex = ConstSharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
+			if (ConstRegularFragmentIndex != INDEX_NONE)
+			{
+				ConstSharedFragments[ConstRegularFragmentIndex].Reset();
+				++RemovedCount;
+			}
 		}
 
 		++It;
@@ -375,7 +318,9 @@ int32 FMassArchetypeSharedFragmentValues::Remove(const FMassConstSharedFragmentB
 	if (RemovedCount)
 	{
 		ConstSharedFragments.RemoveAllSwap([](const FConstSharedStruct& SharedStruct) { return !SharedStruct.IsValid(); });
-		ConstSharedFragmentBitSet -= CommonFragments;
+		SharedFragments.RemoveAllSwap([](const FConstSharedStruct& SharedStruct) { return !SharedStruct.IsValid(); });
+
+		StoredElementsBitSet -= CommonFragments;
 		DirtyHashCache();
 	}
 	return RemovedCount;

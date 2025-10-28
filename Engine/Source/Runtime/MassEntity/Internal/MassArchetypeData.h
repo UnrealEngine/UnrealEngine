@@ -34,7 +34,7 @@ private:
 	FMassArchetypeSharedFragmentValues SharedFragmentValues;
 
 public:
-	explicit FMassArchetypeChunk(const SIZE_T InAllocSize, TConstArrayView<FInstancedStruct> InChunkFragmentTemplates, FMassArchetypeSharedFragmentValues InSharedFragmentValues)
+	explicit FMassArchetypeChunk(const SIZE_T InAllocSize, TConstArrayView<FInstancedStruct> InChunkFragmentTemplates, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues)
 		: AllocSize(InAllocSize)
 		, ChunkFragmentData(InChunkFragmentTemplates)
 		, SharedFragmentValues(InSharedFragmentValues)
@@ -171,8 +171,8 @@ struct FMassArchetypeFragmentConfig
 struct FMassArchetypeData
 {
 private:
-	// One-stop-shop variable describing the archetype's fragment and tag composition 
-	FMassArchetypeCompositionDescriptor CompositionDescriptor;
+	// One-stop-shop variable describing composition of entities hosted by the archetype
+	FMassElementBitSet CompositionBitSet;
 
 	// Pre-created default chunk fragment templates
 	TArray<FInstancedStruct> ChunkFragmentsTemplate;
@@ -229,13 +229,9 @@ public:
 	explicit FMassArchetypeData(const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
 
 	TConstArrayView<FMassArchetypeFragmentConfig> GetFragmentConfigs() const { return FragmentConfigs; }
-	const FMassFragmentBitSet& GetFragmentBitSet() const { return CompositionDescriptor.GetFragments(); }
-	const FMassTagBitSet& GetTagBitSet() const { return CompositionDescriptor.GetTags(); }
-	const FMassChunkFragmentBitSet& GetChunkFragmentBitSet() const { return CompositionDescriptor.GetChunkFragments(); }
-	const FMassSharedFragmentBitSet& GetSharedFragmentBitSet() const { return CompositionDescriptor.GetSharedFragments(); }
-	const FMassConstSharedFragmentBitSet& GetConstSharedFragmentBitSet() const { return CompositionDescriptor.GetConstSharedFragments(); }
+	const FMassElementBitSet& GetCompositionBitSet() const;
+	FMassArchetypeCompositionDescriptor GetCompositionDescriptor() const;
 
-	const FMassArchetypeCompositionDescriptor& GetCompositionDescriptor() const { return CompositionDescriptor; }
 	FORCEINLINE const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues(int32 EntityIndex) const
 	{ 
 		const int32 AbsoluteIndex = EntityMap.FindChecked(EntityIndex);
@@ -255,7 +251,7 @@ public:
 	/** Method to iterate on all the fragment types */
 	void ForEachFragmentType(TFunction< void(const UScriptStruct* /*FragmentType*/)> Function) const;
 	bool HasFragmentType(const UScriptStruct* FragmentType) const;
-	bool HasTagType(const UScriptStruct* FragmentType) const { check(FragmentType); return CompositionDescriptor.GetTags().Contains(*FragmentType); }
+	bool HasTagType(const UScriptStruct* TagType) const;
 
 	bool IsEquivalent(const FMassArchetypeCompositionDescriptor& OtherCompositionDescriptor, const UE::Mass::FArchetypeGroups& OtherGroups) const;
 
@@ -272,8 +268,8 @@ public:
 	void RemoveEntity(FMassEntityHandle Entity);
 
 	bool HasFragmentDataForEntity(const UScriptStruct* FragmentType, int32 EntityIndex) const;
-	void* GetFragmentDataForEntityChecked(const UScriptStruct* FragmentType, int32 EntityIndex) const;
-	void* GetFragmentDataForEntity(const UScriptStruct* FragmentType, int32 EntityIndex) const;
+	void* GetFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, int32 EntityIndex) const;
+	void* GetFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, int32 EntityIndex) const;
 
 	FORCEINLINE const int32* GetInternalIndexForEntity(const int32 EntityIndex) const { return EntityMap.Find(EntityIndex); }
 	FORCEINLINE int32 GetInternalIndexForEntityChecked(const int32 EntityIndex) const { return EntityMap.FindChecked(EntityIndex); }
@@ -529,6 +525,7 @@ struct FMassArchetypeHelper
 
 	MASSENTITY_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements);
 	MASSENTITY_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassFragmentRequirements& Requirements);
+	MASSENTITY_API static bool DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet, const FMassFragmentRequirements& Requirements);
 };
 
 //-----------------------------------------------------------------------------
@@ -562,4 +559,14 @@ inline uint32 FMassArchetypeData::GetCreatedArchetypeDataVersion() const
 inline uint32 FMassArchetypeData::GetEntityOrderVersion() const
 {
 	return EntityOrderVersion;
+}
+
+inline const FMassElementBitSet& FMassArchetypeData::GetCompositionBitSet() const
+{
+	return CompositionBitSet;
+}
+
+inline FMassArchetypeCompositionDescriptor FMassArchetypeData::GetCompositionDescriptor() const
+{
+	return FMassArchetypeCompositionDescriptor(CompositionBitSet);
 }
