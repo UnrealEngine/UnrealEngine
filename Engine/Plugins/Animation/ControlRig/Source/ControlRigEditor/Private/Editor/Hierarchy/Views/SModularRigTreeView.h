@@ -12,8 +12,27 @@ class SSearchBox;
 class SModularRigTreeView;
 class FModularRigHierarchyTreeElement;
 
+namespace UE::ControlRigEditor
+{
+	/** Utility to override per project per user settings and always show the schematic viewport. Useful for drag-drop */
+	struct FModularRigHierarchyShowSchematicViewportOverride
+	{
+		/** Sets if the schematic viewport should be shown in any case */
+		void SetState(const bool bForceShowSchematicViewport);
+
+	private:
+		/** The state to restore */
+		bool bRestoreState = false;
+
+		/** While true, per project per user settings are overriden */
+		bool bOverriden = false;
+	};
+}
+
 class SModularRigTreeView : public STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
+	using FModularRigHierarchyShowSchematicViewportOverride = UE::ControlRigEditor::FModularRigHierarchyShowSchematicViewportOverride;
+
 public:
 
 	static const FName Column_Module;
@@ -104,6 +123,9 @@ private:
 	double TimeAtMousePosition;
 
 	TAttribute<FText> FilterText;
+
+	/** Overrides the per project per user schematic viewport visibility */
+	FModularRigHierarchyShowSchematicViewportOverride ShowSchematicViewportOverride;
 
 	friend class SModularRigHierarchy;
 };

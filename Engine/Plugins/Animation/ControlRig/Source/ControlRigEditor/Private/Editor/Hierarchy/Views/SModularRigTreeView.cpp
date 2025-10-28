@@ -5,12 +5,31 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "ControlRig.h"
 #include "ControlRigEditorStyle.h"
+#include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ModularRig.h"
 #include "Settings/ControlRigSettings.h"
 
 #define LOCTEXT_NAMESPACE "SModularRigTreeView"
+
+namespace UE::ControlRigEditor
+{
+	void FModularRigHierarchyShowSchematicViewportOverride::SetState(const bool bForceShowSchematicViewport)
+	{
+		if (bForceShowSchematicViewport && !bOverriden)
+		{
+			bRestoreState = UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig;
+			UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig = true;
+			bOverriden = true;
+		}
+		else if (!bForceShowSchematicViewport && bOverriden)
+		{
+			UControlRigEditorSettings::Get()->bShowSchematicViewInModularRig = bRestoreState;
+			bOverriden = false;
+		}
+	}
+}
 
 const FName SModularRigTreeView::Column_Module = TEXT("Module");
 const FName SModularRigTreeView::Column_Tags = TEXT("Tags");
@@ -117,6 +136,11 @@ void SModularRigTreeView::Tick(const FGeometry& AllottedGeometry, const double I
 		}));
 		bRequestRenameSelected = false;
 	}
+
+	// Show the schematic viewport while drag-dropping
+	const TSharedPtr<FDragDropOperation> DragDropOp = FSlateApplication::Get().GetDragDroppingContent();
+	const bool bForceShowSchematicViewport = DragDropOp.IsValid() && DragDropOp->IsOfType<FModularRigHierarchyElementDragDropOp>();
+	ShowSchematicViewportOverride.SetState(bForceShowSchematicViewport);
 }
 
 TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(const FString& InElementKey)
