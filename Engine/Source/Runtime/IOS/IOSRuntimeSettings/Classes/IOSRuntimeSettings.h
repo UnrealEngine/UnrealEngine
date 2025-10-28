@@ -504,14 +504,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category=Rendering, meta = (DisplayName = "Enable Fast-Math optimisations", ConfigRestartRequired = true))
 	bool EnableMathOptimisations;
-	
-    /** Supports Apple A8 devices.
-     * Disables 3d texture compression
-     * Virtual Textures are not supported on A8 devices due to missing hardware features
-     * This will disable also Base_Vertex semantics in the msl which may have negative consequences if shaders rely on it
-     */
-    UPROPERTY(config, EditAnywhere, Category = Rendering, Meta = (DisplayName = "Support Apple A8", ConfigRestartRequired = true))
-    bool bSupportAppleA8;
     
 	// Whether or not the keyboard should be usable on it's own without a UITextField
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input)

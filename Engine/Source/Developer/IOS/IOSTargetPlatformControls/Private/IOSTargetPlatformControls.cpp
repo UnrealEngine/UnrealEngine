@@ -445,14 +445,6 @@ static bool SupportsMetalMRT()
 	return bSupportsMetalMRT;
 }
 
-static bool SupportsA8Devices()
-{
-    // default to NOT supporting A8 devices
-    bool bSupportAppleA8 = false;
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-    return bSupportAppleA8;
-}
-
 void FIOSTargetPlatformControls::GetPlatformSpecificProjectAnalytics( TArray<FAnalyticsEventAttribute>& AnalyticsParamArray ) const
 {
 	TNonDesktopTargetPlatformControlsBase<FIOSPlatformProperties>::GetPlatformSpecificProjectAnalytics( AnalyticsParamArray );
@@ -512,9 +504,8 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 	if (TextureFormatNames.Num() == 0)
 	{
         int32 BlockSize = 1;
-		// Compressed volume textures require MTLGPUFamilyApple3 or later
-		// min spec for TVOS is AppleTV HD which is MTLGPUFamilyApple2 (A8)
-		bool bSupportCompressedVolumeTexture = !bIsTVOS && !SupportsA8Devices();
+		// Compressed volume textures require MTLGPUFamilyApple3 or later which is our minimal supported
+		bool bSupportCompressedVolumeTexture = true;
 		bool bSupportFilteredFloat32Textures = false;
 		GetDefaultTextureFormatNamePerLayer(TextureFormatNames, this->GetTargetPlatformSettings(), this, Texture, bSupportCompressedVolumeTexture, BlockSize, bSupportFilteredFloat32Textures);
 	}

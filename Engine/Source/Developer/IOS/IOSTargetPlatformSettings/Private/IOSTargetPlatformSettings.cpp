@@ -112,14 +112,6 @@ static bool SupportsMetalMRT()
 	return bSupportsMetalMRT;
 }
 
-static bool SupportsA8Devices()
-{
-    // default to NOT supporting A8 devices
-    bool bSupportAppleA8 = false;
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-    return bSupportAppleA8;
-}
-
 bool FIOSTargetPlatformSettings::SupportsFeature( ETargetPlatformFeatures Feature ) const
 {
 	switch (Feature)

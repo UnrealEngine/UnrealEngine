@@ -21,6 +21,7 @@
 #include "HAL/FileManager.h"
 #include "MetalProfiler.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
+#include "Math/UnrealMathUtility.h"
 #include "MetalShaderResources.h"
 #include "MetalLLM.h"
 #include "Engine/RendererSettings.h"
@@ -241,29 +242,17 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 #endif
 	
 #if PLATFORM_IOS
-    bool bSupportAppleA8 = false;
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-        
-    bool bIsA8FeatureSet = false;
-        
-#if PLATFORM_TVOS
-	GRHISupportsDrawIndirect = MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1);
-	GRHISupportsPixelShaderUAVs = MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1);
-        
-    if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1))
-    {
-        bIsA8FeatureSet = true;
-    }
-        
-#else
-	if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1))
+	if (!MTLDevice->supportsFamily(MTL::GPUFamilyApple3))
 	{
-        bIsA8FeatureSet = true;
-    }
-    
-	GRHISupportsRWTextureBuffers = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily4_v1);
-	GRHISupportsDrawIndirect = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1);
-	GRHISupportsPixelShaderUAVs = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1);
+		static const FText UnsupportedGPUFamilyApple9 = NSLOCTEXT("MetalRHI", "UnsupportedA8FeatureSet", "This device does not support the Apple family 3 GPU features (Apple A9+), which is required as the minimum for this engine version.");
+		FMessageDialog::Open(EAppMsgType::Ok, UnsupportedGPUFamilyApple9); 
+		UE_LOG(LogMetal, Fatal, TEXT("%s"), *UnsupportedGPUFamilyApple9.ToString());
+		FPlatformMisc::RequestExit(true);
+	}
+        
+	GRHISupportsDrawIndirect = true;
+	GRHISupportsPixelShaderUAVs = true;
+	GRHISupportsRWTextureBuffers = MTLDevice->supportsFamily(MTL::GPUFamilyApple4);
 
 	const MTL::FeatureSet FeatureSets[] = {
         MTL::FeatureSet_iOS_GPUFamily1_v1,
@@ -290,21 +279,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		
 	GSupportsVolumeTextureRendering = Device->SupportsFeature(EMetalFeaturesLayeredRendering);
 	bSupportsPointLights = GSupportsVolumeTextureRendering;
-#endif
-
-    if(bIsA8FeatureSet)
-    {
-        if(!bSupportAppleA8)
-        {
-            UE_LOG(LogMetal, Fatal, TEXT("This device does not supports the Apple A8x or above feature set which is the minimum for this build. Please check the Support Apple A8 checkbox in the IOS Project Settings."));
-        }
-        
-        static auto* CVarMobileVirtualTextures = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.VirtualTextures"));
-        if(CVarMobileVirtualTextures->GetValueOnAnyThread() != 0)
-        {
-            UE_LOG(LogMetal, Warning, TEXT("Mobile Virtual Textures require a minimum of the Apple A9 feature set."));
-        }
-    }
         
     bool bProjectSupportsMRTs = false;
     GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bProjectSupportsMRTs, GEngineIni);
@@ -313,7 +287,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	bool const bForceES3_1 = FParse::Param(FCommandLine::Get(),TEXT("es31"));
 
     // Only allow SM5 MRT on A9 or above devices
-    if (bProjectSupportsMRTs && bRequestedMetalMRT && !bIsA8FeatureSet && !bForceES3_1)
+    if (bProjectSupportsMRTs && bRequestedMetalMRT && !bForceES3_1)
     {
 #if PLATFORM_TVOS
 		ValidateTargetedRHIFeatureLevelExists(SP_METAL_SM5_IOS);
@@ -326,11 +300,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
     }
     else
 	{
-		if (bRequestedMetalMRT && !bForceES3_1)
-		{
-			UE_LOG(LogMetal, Warning, TEXT("Metal MRT support requires an iOS or tvOS device with an A8 processor or later. Falling back to Metal ES 3.1."));
-		}
-		
 #if PLATFORM_TVOS
 		ValidateTargetedRHIFeatureLevelExists(SP_METAL_ES3_1_TVOS);
 		GMaxRHIShaderPlatform = SP_METAL_ES3_1_TVOS;
@@ -721,9 +690,8 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_PLATFORM_HDR_0 : PF_B8G8R8A8;
 	GMaxWorkGroupInvocations = 512;
 #else
-	// "Base vertex/instance drawing" is Apple3 family, which is A9 and newer:
-	GRHISupportsBaseVertexIndex = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1);
-	GRHISupportsFirstInstance = GRHISupportsBaseVertexIndex;
+	GRHISupportsBaseVertexIndex = true;
+	GRHISupportsFirstInstance = true;
 	
 	// TODO: Move this into IOSPlatform
     {
@@ -959,26 +927,11 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10_XR_sRGB;
 	GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
 		
-#if PLATFORM_TVOS
-    if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1))
-#else
-	if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v2))
-#endif
-	{
-		GPixelFormats[PF_FloatRGB			].PlatformFormat 	= (uint32)MTL::PixelFormatRGBA16Float;
-		GPixelFormats[PF_FloatRGBA			].BlockBytes		= 8;
-		GPixelFormats[PF_FloatR11G11B10		].PlatformFormat	= (uint32)MTL::PixelFormatRGBA16Float;
-		GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 8;
-		GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
-	}
-	else
-	{
-		GPixelFormats[PF_FloatRGB			].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
-		GPixelFormats[PF_FloatRGB			].BlockBytes		= 4;
-		GPixelFormats[PF_FloatR11G11B10		].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
-		GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 4;
-		GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
-	}
+	GPixelFormats[PF_FloatRGB			].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
+	GPixelFormats[PF_FloatRGB			].BlockBytes		= 4;
+	GPixelFormats[PF_FloatR11G11B10		].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
+	GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 4;
+	GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
 	
 	GPixelFormats[PF_ShadowDepth		].PlatformFormat	= (uint32)MTL::PixelFormatDepth16Unorm;
 	GPixelFormats[PF_ShadowDepth		].BlockBytes		= 2;
@@ -1234,21 +1187,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		static auto CVarRayTracingAllowCompaction = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Metal.RayTracing.AllowCompaction"));
 		GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction = CVarRayTracingAllowCompaction->GetInt() != 0;
 		GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT = true;
-	}
-#endif
-
-#if PLATFORM_IOS || PLATFORM_TVOS
-	// Disable occlusion feedback on devices older than FeatureSet_iOS_GPUFamily3_v2 / MTLFeatureSet_tvOS_GPUFamily2_v1
-	// as buffer writes are not supported from fragment shaders until A10. See UE-348147.
-	static auto CVarOcclusionFeedback = IConsoleManager::Get().FindConsoleVariable(TEXT("r.OcclusionFeedback.Enable"));
-	if (CVarOcclusionFeedback && CVarOcclusionFeedback->GetInt() != 0 && 
-#if PLATFORM_TVOS		
-		!MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1))
-#else
-		!MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v2))
-#endif
-	{
-		CVarOcclusionFeedback->Set(0);
 	}
 #endif
 		

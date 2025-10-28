@@ -3717,7 +3717,6 @@ void GlobalBeginCompileShader(
 			bool bAllowFastIntrinsics = false;
 			bool bForceFloats = false;
 			bool bEnableMathOptimisations = true;
-            bool bSupportAppleA8 = false;
 			bool bMetalOptimizeForSize = false;
 
 			if (IsPCPlatform(EShaderPlatform(Target.Platform)))
@@ -3734,7 +3733,6 @@ void GlobalBeginCompileShader(
 				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
 				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
 				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("ForceFloats"), bForceFloats, GEngineIni);
-                GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
 				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("MetalOptimizeForSize"), bMetalOptimizeForSize, GEngineIni);
                 
 				// Force no development shaders on iOS
@@ -3744,7 +3742,6 @@ void GlobalBeginCompileShader(
             Input.Environment.FullPrecisionInPS |= bForceFloats;
             
 			Input.Environment.SetCompileArgument(TEXT("METAL_USE_FAST_INTRINSICS"), bAllowFastIntrinsics);
-            Input.Environment.SetCompileArgument(TEXT("SUPPORT_APPLE_A8"), bSupportAppleA8);
             Input.Environment.SetCompileArgument(TEXT("METAL_OPTIMIZE_FOR_SIZE"), bMetalOptimizeForSize);
 			
 			// Same as console-variable above, but that's global and this is per-platform, per-project

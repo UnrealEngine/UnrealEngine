@@ -270,13 +270,7 @@ static MTL::SamplerState* FindOrCreateSamplerState(FMetalDevice& Device, const F
 		Desc->setRAddressMode(TranslateWrapMode(Initializer.AddressW));
 		Desc->setLodMinClamp(Initializer.MinMipLevel);
 		Desc->setLodMaxClamp(Initializer.MaxMipLevel);
-#if PLATFORM_TVOS
-		Desc->setCompareFunction(MTL::CompareFunctionNever);
-#elif PLATFORM_IOS
-		Desc->setCompareFunction(Device.GetDevice()->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1) ? TranslateSamplerCompareFunction(Initializer.SamplerComparisonFunction) : MTL::CompareFunctionNever);
-#else
 		Desc->setCompareFunction(TranslateSamplerCompareFunction(Initializer.SamplerComparisonFunction));
-#endif
 #if PLATFORM_MAC
 		Desc->setBorderColor(Initializer.BorderColor == 0 ? MTL::SamplerBorderColorTransparentBlack : MTL::SamplerBorderColorOpaqueWhite);
 #endif
