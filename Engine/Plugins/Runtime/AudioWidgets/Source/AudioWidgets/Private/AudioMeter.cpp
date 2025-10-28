@@ -293,7 +293,7 @@ namespace AudioWidgets
 
 	void FAudioMeter::Teardown()
 	{
-		if (Analyzer.IsValid() && Analyzer->IsValidLowLevel())
+		if (Analyzer.IsValid() && IsValid(Analyzer.Get()) && Analyzer->IsValidLowLevel())
 		{
 			Analyzer->StopAnalyzing();
 			if (ResultsDelegateHandle.IsValid())
