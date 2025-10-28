@@ -61,6 +61,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Lazy initialized hash code
 		/// </summary>
+		/// <remarks>
+		/// This must not be (de)serialized, as newly constructed instances may produce a different hash code to
+		/// deserialized results from previous program runs that are otherwise equal.
+		/// </remarks>
+		/// <see href="https://learn.microsoft.com/en-us/dotnet/api/system.string.gethashcode"/>
+		[NonSerialized]
 		private int _hashCode;
 
 		/// <summary>
