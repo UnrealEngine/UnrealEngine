@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
-#include "VisualLogger/VisualLoggerTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
-#if ENABLE_VISUAL_LOG
+#include "VisualLogger/VisualLoggerDefines.h"
 
 #define VISLOG_FILENAME_EXT TEXT("bvlog")
+
+#if UE_DEBUG_RECORDING_USING_VLOG
+
+#include "VisualLogger/VisualLoggerTypes.h"
 
 class FVisualLoggerBinaryFileDevice : public FVisualLogDevice
 {

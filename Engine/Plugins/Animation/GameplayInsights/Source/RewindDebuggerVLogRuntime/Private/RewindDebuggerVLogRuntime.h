@@ -2,11 +2,9 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "VisualLogger/VisualLoggerDefines.h"
 
-#include "EngineDefines.h"
+#if UE_DEBUG_RECORDING_ENABLED
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -14,7 +12,6 @@ namespace RewindDebugger
 {
 	class FRewindDebuggerVLogRuntime : public IRewindDebuggerRuntimeExtension
 	{
-#if ENABLE_VISUAL_LOG
 	public:
 		virtual void RecordingStarted() override
 		{
@@ -35,6 +32,6 @@ namespace RewindDebugger
 
 	private:
 		bool bWasRecording = false;
-#endif // ENABLE_VISUAL
 	};
 }
+#endif // UE_DEBUG_RECORDING_ENABLED

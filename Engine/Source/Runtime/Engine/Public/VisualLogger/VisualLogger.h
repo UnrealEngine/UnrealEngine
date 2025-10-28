@@ -1,32 +1,43 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7 (switch to 5.8 in main)
-#include "Containers/Ticker.h"
 #include "Engine/EngineTypes.h"
-#include "EngineDefines.h"
-#include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Misc/ScopeRWLock.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include "Stats/Stats.h"
+#include "UObject/Object.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#include "Containers/Ticker.h"
+#include "EngineDefines.h"
+#include "Logging/LogMacros.h"
+#include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
-#include "UObject/Object.h"
 #include "UObject/ObjectKey.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 
 #define UE_API ENGINE_API
 
-#if ENABLE_VISUAL_LOG
+// helper macros
+#define TEXT_EMPTY TEXT("")
+#define TEXT_NULL TEXT("NULL")
+#define TEXT_TRUE TEXT("TRUE")
+#define TEXT_FALSE TEXT("FALSE")
+#define TEXT_CONDITION(Condition) ((Condition) ? TEXT_TRUE : TEXT_FALSE)
+
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
+
+#define CONNECT_WITH_VLOG(Dest) UE_DEPRECATED_MACRO(5.8, "CONNECT_WITH_VLOG is no longer used")
+#define CONNECT_OBJECT_WITH_VLOG(Src, Dest) UE_DEPRECATED_MACRO(5.8, "CONNECT_OBJECT_WITH_VLOG is no longer used")
+
+#if UE_DEBUG_RECORDING_ENABLED
 
 #define REDIRECT_TO_VLOG(Dest) FVisualLogger::Redirect(this, Dest)
 #define REDIRECT_OBJECT_TO_VLOG(Src, Dest) FVisualLogger::Redirect(Src, Dest)
-
-#define CONNECT_WITH_VLOG(Dest)
-#define CONNECT_OBJECT_WITH_VLOG(Src, Dest)
 
 // Text, regular log
 #define UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ...) if( FVisualLogger::IsRecording() ) FVisualLogger::CategorizedLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, Format, ##__VA_ARGS__)
@@ -113,21 +124,10 @@
 #define UE_VLOG_COORDINATESYSTEM(LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ...) if(FVisualLogger::IsRecording()) FVisualLogger::CoordinateSystemLogf(LogOwner, CategoryName, ELogVerbosity::Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ##__VA_ARGS__)
 #define UE_CVLOG_COORDINATESYSTEM(Condition, LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ...) if(FVisualLogger::IsRecording() && Condition) {UE_VLOG_COORDINATESYSTEM(LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ##__VA_ARGS__);}
 
-#define DECLARE_VLOG_EVENT(EventName) extern FVisualLogEventBase EventName;
-#define DEFINE_VLOG_EVENT(EventName, Verbosity, UserFriendlyDesc) FVisualLogEventBase EventName(TEXT(#EventName), TEXT(UserFriendlyDesc), ELogVerbosity::Verbosity); 
+#else // UE_DEBUG_RECORDING_ENABLED
 
-#define UE_VLOG_EVENTS(LogOwner, TagNameToLog, ...) if(FVisualLogger::IsRecording()) FVisualLogger::EventLog(LogOwner, TagNameToLog, ##__VA_ARGS__)
-#define UE_CVLOG_EVENTS(Condition, LogOwner, TagNameToLog, ...) if(FVisualLogger::IsRecording() && Condition) {UE_VLOG_EVENTS(LogOwner, TagNameToLog, ##__VA_ARGS__);}
-#define UE_VLOG_EVENT_WITH_DATA(LogOwner, LogEvent, ...) if(FVisualLogger::IsRecording()) FVisualLogger::EventLog(LogOwner, LogEvent, ##__VA_ARGS__)
-#define UE_CVLOG_EVENT_WITH_DATA(Condition, LogOwner, LogEvent, ...) if(FVisualLogger::IsRecording() && Condition) {UE_VLOG_EVENT_WITH_DATA(LogOwner, LogEvent, ##__VA_ARGS__);}
-
-#define UE_IFVLOG(__code_block__) if( FVisualLogger::IsRecording() ) { __code_block__; }
-
-#else // if !ENABLE_VISUAL_LOG
 #define REDIRECT_TO_VLOG(Dest)
 #define REDIRECT_OBJECT_TO_VLOG(Src, Dest)
-#define CONNECT_WITH_VLOG(Dest)
-#define CONNECT_OBJECT_WITH_VLOG(Src, Dest)
 
 #define UE_VLOG(LogOwner, CategoryName, Verbosity, Format, ...)
 #define UE_CVLOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...)
@@ -185,38 +185,36 @@
 #define UE_VLOG_COORDINATESYSTEM(LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ...)
 #define UE_CVLOG_COORDINATESYSTEM(Condition, LogOwner, CategoryName, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, Format, ...)
 
-#define DECLARE_VLOG_EVENT(EventName)
-#define DEFINE_VLOG_EVENT(EventName, Verbosity, UserFriendlyDesc)
-#define UE_VLOG_EVENTS(LogOwner, TagNameToLog, ...) 
-#define UE_CVLOG_EVENTS(Condition, LogOwner, TagNameToLog, ...) 
-#define UE_VLOG_EVENT_WITH_DATA(LogOwner, LogEvent, ...)
-#define UE_CVLOG_EVENT_WITH_DATA(Condition, LogOwner, LogEvent, ...)
-
-#define UE_IFVLOG(__code_block__)
-
-#endif //ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_ENABLED
 
 // Definition is the same with/without ENABLE_VISUAL_LOG, because it's dependent on UE_VLOG_UELOG which handles the difference.
 // Text, log with output to regular logs if the condition is met... regular log will still happen if condition is true
 // even when the compiler switch (ENABLE_VISUAL_LOG) is off.
 #define UE_CVLOG_UELOG(Condition, LogOwner, CategoryName, Verbosity, Format, ...) if (Condition) { UE_VLOG_UELOG(LogOwner, CategoryName, Verbosity, Format, ##__VA_ARGS__); }
 
-// helper macros
-#define TEXT_EMPTY TEXT("")
-#define TEXT_NULL TEXT("NULL")
-#define TEXT_TRUE TEXT("TRUE")
-#define TEXT_FALSE TEXT("FALSE")
-#define TEXT_CONDITION(Condition) ((Condition) ? TEXT_TRUE : TEXT_FALSE)
+#if UE_DEBUG_RECORDING_USING_VLOG
 
-UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
+#define DECLARE_VLOG_EVENT(EventName) extern FVisualLogEventBase EventName;
+#define DEFINE_VLOG_EVENT(EventName, Verbosity, UserFriendlyDesc) FVisualLogEventBase EventName(TEXT(#EventName), TEXT(UserFriendlyDesc), ELogVerbosity::Verbosity); 
+#define UE_VLOG_EVENTS(LogOwner, TagNameToLog, ...) if (FVisualLogger::IsRecording()) FVisualLogger::EventLog(LogOwner, TagNameToLog, ##__VA_ARGS__)
+#define UE_CVLOG_EVENTS(Condition, LogOwner, TagNameToLog, ...) if (FVisualLogger::IsRecording() && Condition) {UE_VLOG_EVENTS(LogOwner, TagNameToLog, ##__VA_ARGS__);}
+#define UE_VLOG_EVENT_WITH_DATA(LogOwner, LogEvent, ...) if (FVisualLogger::IsRecording()) FVisualLogger::EventLog(LogOwner, LogEvent, ##__VA_ARGS__)
+#define UE_CVLOG_EVENT_WITH_DATA(Condition, LogOwner, LogEvent, ...) if (FVisualLogger::IsRecording() && Condition) {UE_VLOG_EVENT_WITH_DATA(LogOwner, LogEvent, ##__VA_ARGS__);}
+#define UE_IFVLOG(__code_block__) if (FVisualLogger::IsRecording()) { __code_block__; }
 
-#if ENABLE_VISUAL_LOG
+#else // UE_DEBUG_RECORDING_USING_VLOG
 
-class FVisualLogDevice;
-class FVisualLogExtensionInterface;
-class UObject;
-class UWorld;
-struct FLogCategoryBase;
+#define DECLARE_VLOG_EVENT(EventName)
+#define DEFINE_VLOG_EVENT(EventName, Verbosity, UserFriendlyDesc)
+#define UE_VLOG_EVENTS(LogOwner, TagNameToLog, ...) 
+#define UE_CVLOG_EVENTS(Condition, LogOwner, TagNameToLog, ...)
+#define UE_VLOG_EVENT_WITH_DATA(LogOwner, LogEvent, ...)
+#define UE_CVLOG_EVENT_WITH_DATA(Condition, LogOwner, LogEvent, ...)
+#define UE_IFVLOG(__code_block__)
+
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+
+#if UE_DEBUG_RECORDING_ENABLED
 
 DECLARE_DELEGATE_RetVal(FString, FVisualLogFilenameGetterDelegate);
 
@@ -241,7 +239,7 @@ class FVisualLogger : public FOutputDevice
 	static bool IsFilteredOut(const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity)
 	{
 		return bUseVerbosityFilterWhenRecording
-			&& ((Verbosity & ::ELogVerbosity::VerbosityMask) > Category.GetCompileTimeVerbosity()
+			&& ((Verbosity & ELogVerbosity::VerbosityMask) > Category.GetCompileTimeVerbosity()
 				|| Category.IsSuppressed(Verbosity));
 	}
 
@@ -563,12 +561,74 @@ public:
 		CoordinateSystemLogfImpl(LogOwner, Category, Verbosity, AxisLoc, AxisRot, Scale, Color, Thickness, (const TCHAR*)Fmt, Args...);
 	}
 
-	// Navigation data debug snapshot
-	static UE_API void NavigationDataDump(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FBox& Box);
-	static UE_API void NavigationDataDump(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FBox& Box);
+	// static getter
+	static UE_API FVisualLogger& Get();
+
+	UE_API FVisualLogger();
+	virtual ~FVisualLogger()
+	{
+	}
+
+	/** return information is vlog recording is enabled or not */
+	static bool IsRecording()
+	{
+		return !!bIsRecording;
+	}
+
+	/** Starts visual log collecting and recording */
+	UE_API void SetIsRecording(const bool bInIsRecording);
+
+	/** Starts visual log collecting and recording to insights traces (for Rewind Debugger)*/
+	UE_API void SetIsRecordingToTrace(const bool bInIsRecording);
+
+	/** Set log owner redirection from one object to another, to combine logs */
+	static UE_API void Redirect(const UObject* FromObject, const UObject* ToObject);
+
+	struct FObjectNames
+	{
+		FName Name;
+		FName DisplayName;
+		FName ClassName;
+	};
+
+	/** Sets function to call to get a timestamp instead of the default implementation (e.g. using a network synchronized clock instead of the local world time) */
+	UE_API void SetGetTimeStampFunc(TFunction<double(const UObject*)> Function);
+
+	/** Returns a current time stamp to associate with a recorded event that occurred on Object (used for ordering events on a timeline) */
+	UE_API double GetTimeStampForObject(const UObject* Object) const;
+
+	/** Configure whether VisLog should be using decorated, unique names */
+	UE_API void SetUseUniqueNames(const bool bEnable);
+
+private:
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override { ensureMsgf(0, TEXT("Regular serialize is forbidden for visual logs")); }
+
+	/** Redirect internal implementation, not thread safe */
+	UE_API UObject* RedirectInternal(const UObject* FromObject, const UObject* ToObject);
+
+	/** Find redirects internal implementation, not thread safe */
+	UE_API UObject* FindRedirectionInternal(const UObject* Object) const;
+
+	/** Populates the struct of names associated to a given object */
+	FObjectNames CreateObjectNames(TNotNull<const UObject*> LogOwner);
+
+	/** Flushes entries recorded in the frame and clean invalid redirects if any. */
+	UE_API void Tick(float DeltaTime);
+
+	/** Cleanup invalid redirects */
+	UE_API void CleanupRedirects();
+
+public:
+	typedef TMap<FObjectKey, TWeakObjectPtr<const UObject>> FChildToOwnerRedirectionMap;
 
 	DECLARE_MULTICAST_DELEGATE_SixParams(FNavigationDataDump, const UObject* /*Object*/, const FName& /*CategoryName*/, const ELogVerbosity::Type /*Verbosity*/, const FBox& /*Box*/, const UWorld& /*World*/, FVisualLogEntry& /*CurrentEntry*/);
 	static UE_API FNavigationDataDump NavigationDataDumpDelegate;
+
+#if UE_DEBUG_RECORDING_USING_VLOG
+
+	/** Navigation data debug snapshot */
+	static UE_API void NavigationDataDump(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FBox& Box);
+	static UE_API void NavigationDataDump(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FBox& Box);
 
 	/** Log events */
 	static UE_API void EventLog(const UObject* LogOwner, const FName EventTag1, const FVisualLogEventBase& Event1, const FName EventTag2 = NAME_None, const FName EventTag3 = NAME_None, const FName EventTag4 = NAME_None, const FName EventTag5 = NAME_None, const FName EventTag6 = NAME_None);
@@ -579,85 +639,94 @@ public:
 	static UE_API void EventLog(const UObject* LogOwner, const FName EventTag1, const FVisualLogEventBase& Event1, const FVisualLogEventBase& Event2, const FVisualLogEventBase& Event3, const FVisualLogEventBase& Event4, const FVisualLogEventBase& Event5, const FVisualLogEventBase& Event6);
 	static UE_API void EventLog(const UObject* LogOwner, const FVisualLogEventBase& Event1, const FName EventTag1 = NAME_None, const FName EventTag2 = NAME_None, const FName EventTag3 = NAME_None, const FName EventTag4 = NAME_None, const FName EventTag5 = NAME_None, const FName EventTag6 = NAME_None);
 
-	// static getter
-	static UE_API FVisualLogger& Get();
-
-	virtual ~FVisualLogger() {}
-
 	// called on engine shutdown to flush all, etc.
 	UE_API virtual void TearDown() override;
 
-	// Removes all logged data 
+	// Removes all logged data
 	UE_API void Cleanup(UWorld* OldWorld, bool bReleaseMemory = false);
 
 	// Use when a visual logger device has discarded all of its data, waiting for new data
 	UE_API void OnDataReset();
 
-	/** Set log owner redirection from one object to another, to combine logs */
-	static void Redirect(const UObject* FromObject, const UObject* ToObject)
-	{ 
-		FVisualLogger& Logger = FVisualLogger::Get();
-		UObject* NewRedirection = nullptr;
-		{
-			UE::TWriteScopeLock Lock(Logger.RedirectRWLock);
-			NewRedirection = Logger.RedirectInternal(FromObject, ToObject);
-		}
-		UE_CVLOG(FromObject != nullptr && NewRedirection != nullptr, FromObject, LogVisual, Log, TEXT("Redirected '%s' to '%s'"), *FromObject->GetName(), *NewRedirection->GetName());
-	}
-
 	/** find and return redirection object for given object*/
-	static UObject* FindRedirection(const UObject* Object)
-	{ 
-		FVisualLogger& Logger = FVisualLogger::Get();
-		UE::TReadScopeLock Lock(Logger.RedirectRWLock);
-		return Logger.FindRedirectionInternal(Object);
-	}
+	static UE_API UObject* FindRedirection(const UObject* Object);
 
 	/** blocks all categories from logging. It can be bypassed with the category allow list */
-	void BlockAllCategories(const bool bInBlock) { bBlockedAllCategories = bInBlock; }
+	void BlockAllCategories(const bool bInBlock)
+	{
+		bBlockedAllCategories = bInBlock;
+	}
 
 	/** checks if all categories are blocked */
-	bool IsBlockedForAllCategories() const { return !!bBlockedAllCategories; }
+	bool IsBlockedForAllCategories() const
+	{
+		return !!bBlockedAllCategories;
+	}
 
 	/** Returns category allow list for logging */
-	const TArray<FName>& GetCategoryAllowList() const { return CategoryAllowList; }
+	const TArray<FName>& GetCategoryAllowList() const
+	{
+		return CategoryAllowList;
+	}
 
-	bool IsCategoryAllowed(const FName& Name) const { return CategoryAllowList.Find(Name) != INDEX_NONE; }
+	bool IsCategoryAllowed(const FName& Name) const
+	{
+		return CategoryAllowList.Find(Name) != INDEX_NONE;
+	}
 
-	void AddCategoryToAllowList(FName Category) { CategoryAllowList.AddUnique(Category); }
+	void AddCategoryToAllowList(FName Category)
+	{
+		CategoryAllowList.AddUnique(Category);
+	}
 
-	void ClearCategoryAllowList() { CategoryAllowList.Reset(); }
+	void ClearCategoryAllowList()
+	{
+		CategoryAllowList.Reset();
+	}
 
 	/** Generates and returns Id unique for given timestamp - used to connect different logs between (ex. text log with geometry shape) */
 	UE_API int32 GetUniqueId(double Timestamp);
 
 	/** Starts visual log collecting and recording */
-	UE_API void SetIsRecording(const bool bInIsRecording);
-	/** return information is vlog recording is enabled or not */
-	inline static bool IsRecording() { return !!bIsRecording; }
-
-	/** Starts visual log collecting and recording */
 	UE_API void SetIsRecordingToFile(bool InIsRecording);
+
 	/** return information is vlog recording is enabled or not */
-	bool IsRecordingToFile() const { return !!bIsRecordingToFile; }
+	bool IsRecordingToFile() const
+	{
+		return !!bIsRecordingToFile;
+	}
+
 	/** disables recording to file and discards all data without saving it to file */
 	UE_API void DiscardRecordingToFile();
 
-	/** Starts visual log collecting and recording to insights traces (for Rewind Debugger)*/
-	UE_API void SetIsRecordingToTrace(const bool bInIsRecording);
+	void SetIsRecordingOnServer(const bool bInIsRecording)
+	{
+		bIsRecordingOnServer = bInIsRecording;
+	}
 
-	void SetIsRecordingOnServer(const bool bInIsRecording) { bIsRecordingOnServer = bInIsRecording; }
-	bool IsRecordingOnServer() const { return !!bIsRecordingOnServer; }
-
-	/** Configure whether VisLog should be using decorated, unique names */
-	UE_API void SetUseUniqueNames(const bool bEnable);
+	bool IsRecordingOnServer() const
+	{
+		return !!bIsRecordingOnServer;
+	}
 
 	/** Add visual logger output device */
-	void AddDevice(FVisualLogDevice* InDevice) { OutputDevices.AddUnique(InDevice); }
+	void AddDevice(FVisualLogDevice* InDevice)
+	{
+		OutputDevices.AddUnique(InDevice);
+	}
+
 	/** Remove visual logger output device */
-	void RemoveDevice(FVisualLogDevice* InDevice) { OutputDevices.RemoveSwap(InDevice); }
+	void RemoveDevice(FVisualLogDevice* InDevice)
+	{
+		OutputDevices.RemoveSwap(InDevice);
+	}
+
 	/** Remove visual logger output device */
-	const TArray<FVisualLogDevice*>& GetDevices() const { return OutputDevices; }
+	const TArray<FVisualLogDevice*>& GetDevices() const
+	{
+		return OutputDevices;
+	}
+
 	/** Check if log category can be recorded, verify before using GetEntryToWrite! */
 	UE_API bool IsCategoryLogged(const FLogCategoryBase& Category) const;
 
@@ -684,38 +753,56 @@ public:
 
 	/** flush and serialize data if timestamp allows it */
 	UE_API virtual void Flush() override;
+
 	/** Moves all threads entries into the global entry map */
 	UE_API void FlushThreadsEntries();
 
 	/** FileName getter to set project specific file name for vlogs - highly encouraged to use FVisualLogFilenameGetterDelegate::CreateUObject with this */
-	void SetLogFileNameGetter(const FVisualLogFilenameGetterDelegate& InLogFileNameGetter) { LogFileNameGetter = InLogFileNameGetter; }
+	void SetLogFileNameGetter(const FVisualLogFilenameGetterDelegate& InLogFileNameGetter)
+	{
+		LogFileNameGetter = InLogFileNameGetter;
+	}
 
 	/** Register extension to use by LogVisualizer  */
-	void RegisterExtension(FName TagName, FVisualLogExtensionInterface* ExtensionInterface) { check(AllExtensions.Contains(TagName) == false); AllExtensions.Add(TagName, ExtensionInterface); }
+	void RegisterExtension(FName TagName, FVisualLogExtensionInterface* ExtensionInterface)
+	{
+		check(AllExtensions.Contains(TagName) == false); AllExtensions.Add(TagName, ExtensionInterface);
+	}
+
 	/**  Removes previously registered extension */
-	void UnregisterExtension(FName TagName, FVisualLogExtensionInterface* ExtensionInterface) { AllExtensions.Remove(TagName); }
+	void UnregisterExtension(FName TagName, FVisualLogExtensionInterface* ExtensionInterface)
+	{
+		AllExtensions.Remove(TagName);
+	}
+
 	/** returns extension identified by given tag */
-	FVisualLogExtensionInterface* GetExtensionForTag(const FName TagName) const { return AllExtensions.Contains(TagName) ? AllExtensions[TagName] : nullptr; }
+	FVisualLogExtensionInterface* GetExtensionForTag(const FName TagName) const
+	{
+		return AllExtensions.Contains(TagName) ? AllExtensions[TagName] : nullptr;
+	}
+
 	/** Returns reference to map with all registered extension */
-	const TMap<FName, FVisualLogExtensionInterface*>& GetAllExtensions() const { return AllExtensions; }
+	const TMap<FName, FVisualLogExtensionInterface*>& GetAllExtensions() const
+	{
+		return AllExtensions;
+	}
 
 	/** internal check for each usage of visual logger */
 	static UE_API bool CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry);
 
-	/** Returns a current time stamp to associate with a recorded event that occurred on Object (used for ordering events on a timeline) */
-	UE_API double GetTimeStampForObject(const UObject* Object) const;
-
-	/** Sets function to call to get a timestamp instead of the default implementation (e.g. using a network synchronized clock instead of the local world time) */
-	UE_API void SetGetTimeStampFunc(TFunction<double(const UObject*)> Function);
-
 	typedef TMap<FObjectKey, TArray<TWeakObjectPtr<const UObject>>> FOwnerToChildrenRedirectionMap;
 	static UE_API FOwnerToChildrenRedirectionMap& GetRedirectionMap(const UObject* InObject);
 
-	typedef TMap<FObjectKey, TWeakObjectPtr<const UObject>> FChildToOwnerRedirectionMap;
-	FChildToOwnerRedirectionMap& GetChildToOwnerRedirectionMap() { return ChildToOwnerMap; }
+	FChildToOwnerRedirectionMap& GetChildToOwnerRedirectionMap()
+	{
+		return ChildToOwnerMap;
+	}
 
 	typedef TMap<FObjectKey, TWeakObjectPtr<const UWorld>> FObjectToWorldMapType;
-	FObjectToWorldMapType& GetObjectToWorldMap() { return ObjectToWorldMap; }
+	FObjectToWorldMapType& GetObjectToWorldMap()
+	{
+		return ObjectToWorldMap;
+	}
 
 	UE_API void AddClassToAllowList(UClass& InClass);
 	UE_API bool IsClassAllowed(const UClass& InClass) const;
@@ -731,8 +818,6 @@ public:
 	};
 
 private:
-	UE_API FVisualLogger();
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override { ensureMsgf(0, TEXT("Regular serialize is forbidden for visual logs")); }
 
 	UE_API FVisualLoggerObjectEntryMap& GetThreadCurrentEntryMap();
 
@@ -744,18 +829,10 @@ private:
 	/** Get global entry to write where all logs are combined, not thread safe */
 	UE_API FVisualLogEntry* GetEntryToWriteInternal(const UObject* Object, double TimeStamp, ECreateIfNeeded ShouldCreate);
 
-	/** Redirect internal implementation, not thread safe */
-	UE_API UObject* RedirectInternal(const UObject* FromObject, const UObject* ToObject);
-	/** Find redirects internal implementation, not thread safe */
-	UE_API UObject* FindRedirectionInternal(const UObject* Object) const;
-	/** Cleanup invalid redirects */
-	UE_API void CleanupRedirects();
 	/** Figure out all conditions if this entry is allowed to log */
 	UE_API void CalculateEntryAllowLogging(FVisualLogEntry* CurrentEntry, const UObject* LogOwner, const UObject* Object) const;
 
 protected:
-	/** Flushes entries recorded in the frame */
-	UE_API void Tick(float DeltaTime);
 
 	/**
 	 * Serializes a single entry and resets it.
@@ -765,89 +842,218 @@ protected:
 
 	/** Handle to the registered ticker to flush entries */
 	FTSTicker::FDelegateHandle TickerHandle;
-	
+
 	/** Array of output devices to redirect to */
 	TArray<FVisualLogDevice*> OutputDevices;
-	// Map for inter-objects redirections
+
+	/** Map for inter-objects redirections */
 	static UE_API TMap<const UWorld*, FOwnerToChildrenRedirectionMap> WorldToRedirectionMap;
 
-	// allowed classes - only instances of these classes will be logged. 
-	// if ClassAllowList is empty (default) everything will log
+	/** allowed classes - only instances of these classes will be logged.
+	 * if ClassAllowList is empty (default) everything will log
+	 */
 	TArray<UClass*> ClassAllowList;
 
-	// allowed objects - takes priority over class allow list and should be used to create exceptions in it
-	// if ObjectAllowList is empty (default) everything will log
-	// do NOT read from those pointers, they can be invalid!
+	/** allowed objects - takes priority over class allow list and should be used to create exceptions in it
+	 * if ObjectAllowList is empty (default) everything will log
+	 * do NOT read from those pointers, they can be invalid!
+	 */
 	TSet<FObjectKey> ObjectAllowList;
 
-	// list of categories that are still allowed to be logged when logging is blocking
+	/** list of categories that are still allowed to be logged when logging is blocking */
 	TArray<FName> CategoryAllowList;
 
-	// Visual Logger extensions map
+	/** Visual Logger extensions map */
 	TMap<FName, FVisualLogExtensionInterface*> AllExtensions;
 
-	// last generated unique id for given times tamp
+	/** last generated unique id for given times tamp */
 	TMap<double, int32> LastUniqueIds;
 
-	// Current entry with all data
+	/** Current entry with all data */
 	FVisualLoggerObjectEntryMap CurrentEntryPerObject;
 
-	// Threads current entry maps
+	/** Threads current entry maps */
 	TArray<FVisualLoggerObjectEntryMap*> ThreadCurrentEntryMaps;
 
-	// Multithread access detector for the list of thread local FVisualLoggerObjectEntryMap. Each map has its own MT detector for its entries.
-	UE_MT_DECLARE_RW_ACCESS_DETECTOR(ThreadLocalMapListAccessDetector);
-
-	// Read Write lock protecting object entries
-	mutable FTransactionallySafeRWLock EntryRWLock;
-	struct FObjectNames
-	{
-		FName Name;
-		FName DisplayName;
-		FName ClassName;
-	};
-	// Map to contain various names for Objects (they can be destroyed after while)
-	TMap<FObjectKey, FObjectNames> ObjectToNamesMap;
-
-	// Cached map to world information because it's just raw pointer and not real object
+	/** Cached map to world information because it's just raw pointer and not real object */
 	FObjectToWorldMapType ObjectToWorldMap;
-	// for any object that has requested redirection this map holds where we should
-	// redirect the traffic to
-	FChildToOwnerRedirectionMap ChildToOwnerMap;
-	// Read Write lock protecting redirection maps (ChildToOwnerMap and ObjectToWorldMap)
-	mutable FTransactionallySafeRWLock RedirectRWLock;
-	// if set all categories are blocked from logging
-	bool bBlockedAllCategories : 1;
-	// if set we are recording to file
-	bool bIsRecordingToFile : 1;
-	// if set we are recording to insights trace 
-	bool bIsRecordingToTrace : 1;
-	// variable set (from cheat manager) when logging is active on server
-	bool bIsRecordingOnServer : 1;
-	// controls how we generate log names. When set to TRUE there's a lower 
-	// chance of name conflict, but it's more expensive
-	bool bForceUniqueLogNames : 1;
-	/** Indicates that entries were added/updated and that a flush is required */
-	bool bIsFlushRequired : 1;
-	/** Indicates there are entries in the redirection map that are invalid */
-	mutable bool bContainsInvalidRedirects : 1;
-	// start recording time
-	double StartRecordingToFileTime;
+
 	/** Delegate to set project specific file name for vlogs */
 	FVisualLogFilenameGetterDelegate LogFileNameGetter;
 
-	/** Function to call when recording the absolute time stamp of an event. Useful for manually aligning events across multiple instances (e.g. using FPlatformTime::Seconds() rather than WorldTime) */
-	TFunction<double(const UObject*)> GetTimeStampFunc;
+	/** Read Write lock protecting object entries */
+	mutable FTransactionallySafeRWLock EntryRWLock;
+
+	/** start recording time */
+	double StartRecordingToFileTime;
 
 #if WITH_EDITOR
 	/** Handle for registering with PIEStarted to reset the EditorBaseTimeStamp */
 	FDelegateHandle PIEStartedHandle;
-#endif
+#endif // WITH_EDITOR
 
-	// if set we are recording and collecting all vlog data
+	/** Multithread access detector for the list of thread local FVisualLoggerObjectEntryMap. Each map has its own MT detector for its entries. */
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(ThreadLocalMapListAccessDetector);
+
+	/** if set all categories are blocked from logging */
+	bool bBlockedAllCategories : 1;
+
+	/** if set we are recording to file */
+	bool bIsRecordingToFile : 1;
+
+	/** variable set (from cheat manager) when logging is active on server */
+	bool bIsRecordingOnServer : 1;
+
+	/** Indicates that entries were added/updated and that a flush is required */
+	bool bIsFlushRequired : 1;
+
+#else // ^^^ UE_DEBUG_RECORDING_USING_VLOG ^^^ / vvv INSIGHT TRACES ONLY vvv
+
+	/**
+	 * Not used when UE_DEBUG_RECORDING_USING_VLOG is not enabled; debug macros use CreateEntryInternal instead.
+	 * @note Method is still implemented to allow existing code to compile but will no longer produce logging.
+	 */
+	static UE_API bool CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry)
+	{
+		return false;
+	}
+
+	/** Creates and sets up a LogEntry intended to be traced synchronously */
+	static UE_API bool CreateEntryInternal(const UObject* Object, FVisualLogEntry& OutEntry, FVisualLogger::FObjectNames& Names);
+
+	/** Starts visual log collecting and recording */
+	void SetIsRecordingToFile(bool)
+	{
+	}
+
+	/** return information is vlog recording is enabled or not */
+	bool IsRecordingToFile() const
+	{
+		return false;
+	}
+
+	/** disables recording to file and discards all data without saving it to file */
+	void DiscardRecordingToFile()
+	{
+	}
+
+	void SetIsRecordingOnServer(const bool)
+	{
+	}
+
+	bool IsRecordingOnServer() const
+	{
+		return false;
+	}
+
+	void AddClassToAllowList(UClass&)
+	{
+	}
+
+	/** Register extension to use by LogVisualizer  */
+	void RegisterExtension(FName TagName, FVisualLogExtensionInterface*)
+	{
+	}
+
+	/**  Removes previously registered extension */
+	void UnregisterExtension(FName TagName, FVisualLogExtensionInterface*)
+	{
+	}
+
+	const TMap<FName, FVisualLogExtensionInterface*>& GetAllExtensions() const
+	{
+		// Not supported when only recording traces
+		static TMap<FName, FVisualLogExtensionInterface*> EmptyExtensionList;
+		return EmptyExtensionList;
+	}
+
+	bool IsCategoryLogged(const FLogCategoryBase&) const
+	{
+		return IsRecording();
+	}
+
+	bool IsCategoryAllowed(const FName&) const
+	{
+		return true;
+	}
+
+	void AddCategoryToAllowList(FName)
+	{
+	}
+
+	void ClearCategoryAllowList()
+	{
+	}
+
+	void BlockAllCategories(const bool)
+	{
+	}
+
+	static FVisualLogEntry* GetEntryToWrite(const UObject*, const FLogCategoryBase&)
+	{
+		return nullptr;
+	}
+
+	void Cleanup(UWorld*, bool bReleaseMemory = false)
+	{
+	}
+
+	/** Add visual logger output device */
+	void AddDevice(FVisualLogDevice* InDevice)
+	{
+	}
+
+	/** Remove visual logger output device */
+	void RemoveDevice(FVisualLogDevice*)
+	{
+	}
+
+	const TArray<FVisualLogDevice*>& GetDevices() const
+	{
+		static TArray<FVisualLogDevice*> EmptyDeviceList;
+		return EmptyDeviceList;
+	}
+
+	bool ExecuteOnLastEntryForObject(const UObject*, TFunctionRef<void(FVisualLogEntry&)>)
+	{
+		return false;
+	}
+
+	void SetLogFileNameGetter(const FVisualLogFilenameGetterDelegate& InLogFileNameGetter)
+	{
+	}
+
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+
+private:
+	/** controls how we generate log names. When set to TRUE there's a lower
+	 * chance of name conflict, but it's more expensive
+	 */
+	bool bForceUniqueLogNames : 1;
+
+	/** Indicates there are entries in the redirection map that are invalid */
+	mutable bool bContainsInvalidRedirects : 1;
+
+	/** if set we are recording to insights trace */
+	bool bIsRecordingToTrace : 1;
+
+	/** Read Write lock protecting redirection maps (ChildToOwnerMap and ObjectToWorldMap) */
+	mutable FTransactionallySafeRWLock RedirectRWLock;
+
+	/** for any object that has requested redirection this map holds where we should
+	 * redirect the traffic to
+	 */
+	FChildToOwnerRedirectionMap ChildToOwnerMap;
+
+	/** Map to contain various names for Objects (they can be destroyed after while) */
+	TMap<FObjectKey, FObjectNames> ObjectToNamesMap;
+
+	/** Function to call when recording the absolute time stamp of an event. Useful for manually aligning events across multiple instances (e.g. using FPlatformTime::Seconds() rather than WorldTime) */
+	TFunction<double(const UObject*)> GetTimeStampFunc;
+
+	/** if set we are recording and collecting all vlog data */
 	static UE_API int32 bIsRecording;
 };
 
-#endif //ENABLE_VISUAL_LOG
-
+#endif //UE_DEBUG_RECORDING_ENABLED
 #undef UE_API

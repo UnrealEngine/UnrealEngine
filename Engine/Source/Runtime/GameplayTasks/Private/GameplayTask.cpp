@@ -393,6 +393,13 @@ void UGameplayTask::PauseInTaskQueue()
 	}
 }
 
+FString UGameplayTask::GetTaskStateName() const
+{
+	static const UEnum* Enum = StaticEnum<EGameplayTaskState>();
+	check(Enum);
+	return Enum->GetNameStringByValue(int64(TaskState));
+}
+
 #if WITH_GAMEPLAYTASK_DEBUG
 //----------------------------------------------------------------------//
 // debug
@@ -411,14 +418,6 @@ FString UGameplayTask::GenerateDebugDescription() const
 
 	return GetName();
 }
-
-FString UGameplayTask::GetTaskStateName() const
-{
-	static const UEnum* Enum = StaticEnum<EGameplayTaskState>();
-	check(Enum);
-	return Enum->GetNameStringByValue(int64(TaskState));
-}
-
 #endif // WITH_GAMEPLAYTASK_DEBUG
 
 //////////////////////////////////////////////////////////////////////////
