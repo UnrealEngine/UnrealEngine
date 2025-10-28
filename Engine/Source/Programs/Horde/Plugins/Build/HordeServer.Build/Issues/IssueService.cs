@@ -1507,6 +1507,15 @@ namespace HordeServer.Issues
 							suspects.Add(suspect);
 						}
 					}
+
+					// Temporary logging to gather information on how long these are taking
+					TimeSpan totalScoringDuration = DateTime.Now - scoringStart;
+					int warningDuration = 20;
+					if (totalScoringDuration.TotalSeconds >= warningDuration)
+					{
+						LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Scoring all suspect commits took {TotalScoringSeconds} seconds", totalScoringDuration.TotalSeconds);
+					}
+
 					issueLogger?.LogDebug("Max rank of {MaxRank} achieved during suspect finding", maxRank);
 				}
 			}
