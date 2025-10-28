@@ -43,8 +43,7 @@ public:
 	FText GetName() const;
 	void SetName(const FText& InValue, ETextCommit::Type InCommitType, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
-	FText GetRigClassPath() const;
-	FReply HandleOpenRigModuleAsset() const;
+
 	TArray<FRigModuleConnector> GetConnectors() const;
 	FRigElementKeyRedirector GetConnections() const;
 
@@ -139,14 +138,22 @@ protected:
 	FReply OnAddTargetToArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	FReply OnClearTargetsForArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 
-	/** Returns the tooltip for a connector element, or empty text if the element is not a connector */
-	FText GetTooltipForConnector(const FRigElementKey& Key);
-
 	TArray<FPerModuleInfo> PerModuleInfos;
 
 	/** Helper buttons. */
 	TMap<FString, TSharedPtr<SButton>> UseSelectedButton;
 	TMap<FString, TSharedPtr<SButton>> SelectElementButton;
 	TMap<FString, TSharedPtr<SButton>> ResetConnectorButton;
+
+private:
+	/** Returns the tooltip for a connector element, or empty text if the element is not a connector */
+	FText GetTooltipForConnector(const FRigElementKey& Key);
+
+	/** Returns name of the rig asset in use, or multiple if there is more than one outer asset */
+	FText GetAssetName() const;
+
+	/** Called when the Browse to Rig Module Asset button was clicked */
+	void OnBrowseToRigModuleAssetClicked() const;
+
 };
 
