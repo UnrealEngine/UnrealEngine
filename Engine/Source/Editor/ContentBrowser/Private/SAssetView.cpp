@@ -136,7 +136,7 @@ namespace UE::AssetView
 	bool AreBackendFiltersDifferent(const FARFilter& A, const FARFilter& B)
 	{
 		if (A.PackageNames.Num() != B.PackageNames.Num()
-		|| A.PackagePaths.Num() != B.PackageNames.Num() 
+		|| A.PackagePaths.Num() != B.PackagePaths.Num()
 		|| A.SoftObjectPaths.Num() != B.SoftObjectPaths.Num()
 		|| A.ClassPaths.Num() != B.ClassPaths.Num()
 		|| A.TagsAndValues.Num() != B.TagsAndValues.Num()
