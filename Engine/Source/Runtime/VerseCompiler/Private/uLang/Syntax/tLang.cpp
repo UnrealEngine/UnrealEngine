@@ -1594,7 +1594,7 @@ namespace Verse
                         os.Append("{");
                 }
 
-                if (bIsVerticalForm )
+                if (bIsVerticalForm)
                 {
                     ++indent_amount;
                 }
@@ -1630,7 +1630,7 @@ namespace Verse
                         // We do not add comma/semicolons after comments since it actually changes their text.
                         if (!CurChild->IsA<Vst::Comment>())
                         {
-                            if (bSeparatorIsComma)
+                            if (bSeparatorIsComma && (!bIsVerticalForm || bUseRoundBrackets))
                             {
                                 os.Append(", ");
                             }
