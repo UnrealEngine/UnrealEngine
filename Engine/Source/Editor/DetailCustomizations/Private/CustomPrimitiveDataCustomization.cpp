@@ -148,7 +148,7 @@ void FCustomPrimitiveDataCustomization::CustomizeChildren(TSharedRef<IPropertyHa
 		if (VectorGroup == NULL && VectorParameterData.Contains(PrimIdx))
 		{
 			bool bContainsFirstElementOfVector = false;
-			for (const FParameterData& ParameterData : VectorParameterData[PrimIdx])
+			for (const FCustomPrimitiveDataParameter& ParameterData : VectorParameterData[PrimIdx])
 			{
 				if (ParameterData.IndexOffset == 0)
 				{
@@ -217,7 +217,7 @@ IDetailGroup* FCustomPrimitiveDataCustomization::CreateVectorGroup(IDetailChildr
 	TSet<FName> ParameterNames;
 	TSet<TSoftObjectPtr<UMaterialInterface>> Materials;
 
-	for (const FParameterData& ParameterData : VectorParameterData[PrimIdx])
+	for (const FCustomPrimitiveDataParameter& ParameterData : VectorParameterData[PrimIdx])
 	{
 		if (AddedParametersForThisGroup.Contains(ParameterData.ExpressionID))
 		{
@@ -326,7 +326,7 @@ void FCustomPrimitiveDataCustomization::CreateParameterRow(IDetailChildrenBuilde
 
 	if (VectorParameterData.Contains(PrimIdx))
 	{
-		for (const FParameterData& ParameterData : VectorParameterData[PrimIdx])
+		for (const FCustomPrimitiveDataParameter& ParameterData : VectorParameterData[PrimIdx])
 		{
 			if (AddedParametersForThisRow.Contains(ParameterData.ExpressionID))
 			{
@@ -388,7 +388,7 @@ void FCustomPrimitiveDataCustomization::CreateParameterRow(IDetailChildrenBuilde
 
 	if (ScalarParameterData.Contains(PrimIdx))
 	{
-		for (const FParameterData& ParameterData : ScalarParameterData[PrimIdx])
+		for (const FCustomPrimitiveDataParameter& ParameterData : ScalarParameterData[PrimIdx])
 		{
 			if (AddedParametersForThisRow.Contains(ParameterData.ExpressionID))
 			{
@@ -535,16 +535,20 @@ void FCustomPrimitiveDataCustomization::Cleanup()
 
 void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponent* PrimitiveComponent, int32& MaxPrimitiveDataIndex)
 {
+	check(PrimitiveComponent);
+	TArray<TPair<uint8, FCustomPrimitiveDataParameter>> Parameters;
+	PrimitiveComponent->GatherDefaultCustomPrimitiveDataParametersFromMaterials(Parameters, MaxPrimitiveDataIndex);
+
 	const int32 NumMaterials = PrimitiveComponent->GetNumMaterials();
 
 	TSet<TSoftObjectPtr<UMaterial>>& CachedComponentMaterials = ComponentsToWatch.FindOrAdd(PrimitiveComponent);
 	ComponentMaterialCounts.FindOrAdd(PrimitiveComponent) = NumMaterials;
-	for (int32 i = 0; i < NumMaterials; ++i)
-	{
-		UMaterialInterface* MaterialInterface = PrimitiveComponent->GetMaterial(i);
-		UMaterial* Material = MaterialInterface ? MaterialInterface->GetMaterial() : NULL;
 
-		if (Material == NULL)
+	for (auto& [PrimIdx, Parameter] : Parameters)
+	{
+		UMaterial* Material = Parameter.Material.IsValid() ? Parameter.Material->GetMaterial() : nullptr;
+
+		if (!Material)
 		{
 			continue;
 		}
@@ -552,76 +556,17 @@ void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponen
 		MaterialsToWatch.Add(Material);
 		CachedComponentMaterials.Add(Material);
 
-		TMap<FMaterialParameterInfo, FMaterialParameterMetadata> Parameters;
-
-		MaterialInterface->GetAllParametersOfType(EMaterialParameterType::Vector, Parameters);
-
-		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Parameter : Parameters)
+		if (Parameter.Type == EMaterialParameterType::Scalar)
 		{
-			const FMaterialParameterInfo& Info = Parameter.Key;
-			const FMaterialParameterMetadata& ParameterMetadata = Parameter.Value;
-			
-			if (ParameterMetadata.PrimitiveDataIndex > INDEX_NONE)
-			{
-				const uint8 PrimIdx = static_cast<uint8>(ParameterMetadata.PrimitiveDataIndex);
-				// Add each element individually, so that we can overlap vector parameter names
-				VectorParameterData.FindOrAdd(PrimIdx + 0).Add(
-				{
-					PrimitiveComponent,
-					MaterialInterface,
-					Info,
-					ParameterMetadata.ExpressionGuid,
-					0
-				});
-				VectorParameterData.FindOrAdd(PrimIdx + 1).Add(
-				{
-					PrimitiveComponent,
-					MaterialInterface,
-					Info,
-					ParameterMetadata.ExpressionGuid,
-					1
-				});
-				VectorParameterData.FindOrAdd(PrimIdx + 2).Add(
-				{
-					PrimitiveComponent,
-					MaterialInterface,
-					Info,
-					ParameterMetadata.ExpressionGuid,
-					2
-				});
-				VectorParameterData.FindOrAdd(PrimIdx + 3).Add(
-				{
-					PrimitiveComponent,
-					MaterialInterface,
-					Info,
-					ParameterMetadata.ExpressionGuid,
-					3
-				});
-				MaxPrimitiveDataIndex = FMath::Max(MaxPrimitiveDataIndex, PrimIdx + 3);
-			}
+			ScalarParameterData.FindOrAdd(PrimIdx).Add(MoveTemp(Parameter));
 		}
-
-		Parameters.Reset();
-
-		MaterialInterface->GetAllParametersOfType(EMaterialParameterType::Scalar, Parameters);
-
-		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Parameter : Parameters)
+		else if (Parameter.Type == EMaterialParameterType::Vector)
 		{
-			const FMaterialParameterInfo& Info = Parameter.Key;
-			const FMaterialParameterMetadata& ParameterMetadata = Parameter.Value;
-
-			if (ParameterMetadata.PrimitiveDataIndex > INDEX_NONE)
-			{
-				ScalarParameterData.FindOrAdd(static_cast<uint8>(ParameterMetadata.PrimitiveDataIndex)).Add(
-				{
-					PrimitiveComponent,
-					MaterialInterface,
-					Info,
-					ParameterMetadata.ExpressionGuid,
-					0
-				});
-				MaxPrimitiveDataIndex = FMath::Max(MaxPrimitiveDataIndex, (int32)ParameterMetadata.PrimitiveDataIndex);
-			}
+			// Add each element individually, so that we can overlap vector parameter names. Can move the last one.
+			VectorParameterData.FindOrAdd(PrimIdx).Emplace_GetRef(Parameter).IndexOffset = 0;
+			VectorParameterData.FindOrAdd(PrimIdx + 1).Emplace_GetRef(Parameter).IndexOffset = 1;
+			VectorParameterData.FindOrAdd(PrimIdx + 2).Emplace_GetRef(Parameter).IndexOffset = 2;
+			VectorParameterData.FindOrAdd(PrimIdx + 3).Emplace_GetRef(MoveTemp(Parameter)).IndexOffset = 3;
 		}
 	}
 }
@@ -833,7 +778,7 @@ void FCustomPrimitiveDataCustomization::SetDefaultValue(uint8 PrimIdx)
 	// Prioritize vector data since we have a color picker
 	if (VectorParameterData.Contains(PrimIdx))
 	{
-		for (const FParameterData& ParameterData : VectorParameterData[PrimIdx])
+		for (const FCustomPrimitiveDataParameter& ParameterData : VectorParameterData[PrimIdx])
 		{
 			if (ParameterData.Component.IsValid() && !ChangedComponents.Contains(ParameterData.Component))
 			{
@@ -851,7 +796,7 @@ void FCustomPrimitiveDataCustomization::SetDefaultValue(uint8 PrimIdx)
 
 	if (ScalarParameterData.Contains(PrimIdx))
 	{
-		for (const FParameterData& ParameterData : ScalarParameterData[PrimIdx])
+		for (const FCustomPrimitiveDataParameter& ParameterData : ScalarParameterData[PrimIdx])
 		{
 			if (ParameterData.Component.IsValid() && !ChangedComponents.Contains(ParameterData.Component))
 			{

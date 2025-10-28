@@ -2765,6 +2765,101 @@ void UPrimitiveComponent::SetDefaultCustomPrimitiveDataFloatArray(int32 DataInde
 	SetDefaultCustomPrimitiveData(DataIndex, Values);
 }
 
+void UPrimitiveComponent::GatherDefaultCustomPrimitiveDataParametersFromMaterials(TArray<TPair<uint8, FCustomPrimitiveDataParameter>>& OutParameters, int32& OutMaxPrimitiveDataIndex)
+{
+	OutParameters.Reset();
+
+	const int32 NumMaterials = GetNumMaterials();
+
+	for (int32 i = 0; i < NumMaterials; ++i)
+	{
+		UMaterialInterface* MaterialInterface = GetMaterial(i);
+
+		if (MaterialInterface == nullptr)
+		{
+			continue;
+		}
+
+		TMap<FMaterialParameterInfo, FMaterialParameterMetadata> Parameters;
+
+		auto GatherForType = [this, &Parameters, &OutParameters, MaterialInterface, &OutMaxPrimitiveDataIndex](const EMaterialParameterType Type, const int32 TypeSize)
+		{
+			Parameters.Reset();
+
+			MaterialInterface->GetAllParametersOfType(Type, Parameters);
+
+			for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Parameter : Parameters)
+			{
+				const FMaterialParameterInfo& Info = Parameter.Key;
+				const FMaterialParameterMetadata& ParameterMetadata = Parameter.Value;
+
+				if (ParameterMetadata.PrimitiveDataIndex > INDEX_NONE)
+				{
+					OutParameters.Emplace(
+						static_cast<uint8>(ParameterMetadata.PrimitiveDataIndex),
+						FCustomPrimitiveDataParameter
+						{
+							.Component = this,
+							.Material = MaterialInterface,
+							.Info = Info,
+							.IndexOffset = 0,
+							.Type = Type,
+#if WITH_EDITOR
+							.ExpressionID = ParameterMetadata.ExpressionGuid,
+#endif // WITH_EDITOR
+						}
+					);
+
+					OutMaxPrimitiveDataIndex = FMath::Max(OutMaxPrimitiveDataIndex, ParameterMetadata.PrimitiveDataIndex + TypeSize - 1);
+				}
+			}
+		};
+
+		GatherForType(EMaterialParameterType::Vector, 4);
+		GatherForType(EMaterialParameterType::Scalar, 1);
+	}
+}
+
+void UPrimitiveComponent::SetupDefaultCustomPrimitiveDataFromMaterials()
+{
+	TArray<TPair<uint8, FCustomPrimitiveDataParameter>> Parameters;
+	int32 MaxPrimitiveDataIndex = INDEX_NONE;
+
+	GatherDefaultCustomPrimitiveDataParametersFromMaterials(Parameters, MaxPrimitiveDataIndex);
+
+	CustomPrimitiveData.Data.SetNumZeroed(MaxPrimitiveDataIndex + 1);
+
+	for (const auto& [PrimIdx, Parameter] : Parameters)
+	{
+		if (!Parameter.Material.IsValid())
+		{
+			continue;
+		}
+
+		if (Parameter.Type == EMaterialParameterType::Scalar)
+		{
+			float Value = 0.f;
+			if (Parameter.Material->GetScalarParameterValue(Parameter.Info, Value))
+			{
+				SetDefaultCustomPrimitiveDataFloat(PrimIdx, Value);
+			}
+		}
+		else if (Parameter.Type == EMaterialParameterType::Vector)
+		{
+			FVector4 Value(ForceInitToZero);
+			if (Parameter.Material->GetDoubleVectorParameterDefaultValue(Parameter.Info, Value))
+			{
+				SetDefaultCustomPrimitiveDataVector4(PrimIdx, Value);
+			}
+		}
+		else
+		{
+			// Should not happen
+			ensure(false);
+		}
+	}
+}
+
 UMaterialInterface* UPrimitiveComponent::GetMaterialFromCollisionFaceIndex(int32 FaceIndex, int32& SectionIndex) const
 {
 	//This function should be overriden

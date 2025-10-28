@@ -35,7 +35,7 @@
 #include "MeshDrawCommandStatsDefines.h"
 #include "PrimitiveSceneInfoData.h"
 #include "Streaming/RenderAssetOwnerStreamingState.h"
-
+#include "Materials/MaterialParameters.h"
 #include "PrimitiveComponent.generated.h"
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("BeginComponentOverlap"), STAT_BeginComponentOverlap, STATGROUP_Game, ENGINE_API);
@@ -222,6 +222,19 @@ enum class EComponentPhysicsStateChange : uint8
 {
 	Created,
 	Destroyed
+};
+
+/** Used to gather information on custom primitive data from the materials. */
+struct FCustomPrimitiveDataParameter
+{
+	TWeakObjectPtr<UPrimitiveComponent> Component;
+	TWeakObjectPtr<UMaterialInterface> Material;
+	FMaterialParameterInfo Info;
+	uint8 IndexOffset;
+	EMaterialParameterType Type;
+#if WITH_EDITOR
+	FGuid ExpressionID;
+#endif // WITH_EDITOR
 };
 
 /**
@@ -1233,6 +1246,18 @@ public:
 	 * @return The payload of custom data that will be set on the primitive and accessible in the material through a material expression.
 	 */
 	const FCustomPrimitiveData& GetDefaultCustomPrimitiveData() const { return CustomPrimitiveData; }
+
+	/**
+	 * Gather the default custom primitive data parameters. Non-const as it keeps a non-const weak pointer on 'this'.
+	 * Outputs an array of pairs of primitive indices with the corresponding parameter and the max primitive data index.
+	 */
+	ENGINE_API void GatherDefaultCustomPrimitiveDataParametersFromMaterials(TArray<TPair<uint8 /*PrimitiveIndex*/, FCustomPrimitiveDataParameter>>& OutParameters, int32& OutMaxPrimitiveDataIndex);
+
+	/**
+	 * Setup the Default Custom Primitive Data based on the assigned materials. Wipes any existing data.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
+	ENGINE_API void SetupDefaultCustomPrimitiveDataFromMaterials();
 
 #if WITH_EDITOR
 	/** Override delegate used for checking the selection state of a component */
