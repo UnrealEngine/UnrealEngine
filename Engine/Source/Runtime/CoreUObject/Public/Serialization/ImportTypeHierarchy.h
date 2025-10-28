@@ -45,7 +45,7 @@ public:
 	UE_INTERNAL void AddSuperType(const FTypeResource& SuperType) { SuperTypes.Add(SuperType); }
 	UE_INTERNAL void AddSuperType(FTypeResource&& SuperType) { SuperTypes.Add(SuperType); }
 
-	UE_INTERNAL static bool IsSerializationEnabled();
+	UE_INTERNAL COREUOBJECT_API static bool IsSerializationEnabled();
 
 	/** I/O functions */
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FImportTypeHierarchy& I);

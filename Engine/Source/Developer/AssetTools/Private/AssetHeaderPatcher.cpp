@@ -1550,11 +1550,18 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 
 	if (Summary.ImportTypeHierarchiesOffset)
 	{
-		MemAr.Seek(Summary.ImportTypeHierarchiesOffset);
+		if (UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
+		{
+			MemAr.Seek(Summary.ImportTypeHierarchiesOffset);
 
-		MemAr << ImportTypeHierarchyMap;
+			MemAr << ImportTypeHierarchyMap;
 
-		HeaderInformation.ImportTypeHierarchiesMapSize = MemAr.Tell() - Summary.ImportTypeHierarchiesOffset;
+			HeaderInformation.ImportTypeHierarchiesMapSize = MemAr.Tell() - Summary.ImportTypeHierarchiesOffset;
+		}
+		else
+		{
+			HeaderInformation.ImportTypeHierarchiesMapSize = 0;
+		}
 	}
 
 	if (Summary.ThumbnailTableOffset)
@@ -3157,17 +3164,19 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 		case EPatchedSection::ImportTypeHierarchyMap:
 		{
-			const int64 MapStartOffset = Writer.Tell();
-			Writer << ImportTypeHierarchyMap;
+			if (UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
+			{
+				const int64 MapStartOffset = Writer.Tell();
+				Writer << ImportTypeHierarchyMap;
 
-			checkf(!Writer.IsCriticalError(), TEXT("Issue writing %s"), *Writer.GetErrorMessage());
+				checkf(!Writer.IsCriticalError(), TEXT("Issue writing %s"), *Writer.GetErrorMessage());
 
-			const int64 MapSize = Writer.Tell() - MapStartOffset;
-			const int64 Delta = MapSize - SourceSection.Size;
-			checkf(Delta == 0, TEXT("Delta should be Zero. is %d"), (int)Delta);
-			check(Summary.ImportTypeHierarchiesCount == ImportTypeHierarchyMap.Num());
-			check(Summary.ImportTypeHierarchiesOffset == MapStartOffset);
-
+				const int64 MapSize = Writer.Tell() - MapStartOffset;
+				const int64 Delta = MapSize - SourceSection.Size;
+				checkf(Delta == 0, TEXT("Delta should be Zero. is %d"), (int)Delta);
+				check(Summary.ImportTypeHierarchiesCount == ImportTypeHierarchyMap.Num());
+				check(Summary.ImportTypeHierarchiesOffset == MapStartOffset);
+			}
 			break;
 		}
 
