@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLoggerFilters.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "EngineGlobals.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SWrapBox.h"
@@ -439,3 +441,4 @@ void SVisualLoggerFilters::OnItemsSelectionChanged(const FVisualLoggerDBRow& Cha
 }
 
 #undef LOCTEXT_NAMESPACE
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

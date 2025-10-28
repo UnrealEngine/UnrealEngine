@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLoggerReport.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "SlateOptMacros.h"
 #include "LogVisualizerStyle.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -183,3 +185,4 @@ void SVisualLoggerReport::GenerateReportText()
 
 
 #undef LOCTEXT_NAMESPACE
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

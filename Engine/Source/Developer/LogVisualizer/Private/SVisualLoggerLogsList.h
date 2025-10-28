@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "VisualLogger/VisualLoggerDefines.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "Input/Reply.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Framework/Commands/UICommandList.h"
@@ -40,3 +43,4 @@ protected:
 	TSharedPtr<SListView<TSharedPtr<struct FLogEntryItem> > > LogsLinesWidget;
 	TArray<TSharedPtr<struct FLogEntryItem> > CachedLogEntryLines;
 };
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

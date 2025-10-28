@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "VisualLogger/VisualLoggerBinaryFileDevice.h"
+
+#if UE_DEBUG_RECORDING_USING_VLOG
 #include "HAL/FileManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "VisualLogger/VisualLogger.h"
-
-#if ENABLE_VISUAL_LOG
 
 FVisualLoggerBinaryFileDevice::FVisualLoggerBinaryFileDevice()
 	: FileArchive(nullptr)
@@ -113,4 +114,4 @@ void FVisualLoggerBinaryFileDevice::Serialize(const UObject* InLogOwner, const F
 		FrameCache.Add(FVisualLogEntryItem(InOwnerName, InOwnerDisplayName, InOwnerClassName, InLogEntry));
 	}
 }
-#endif
+#endif // UE_DEBUG_RECORDING_USING_VLOG

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLoggerCanvasRenderer.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "EngineGlobals.h"
 #include "CanvasItem.h"
 #include "DebugRenderSceneProxy.h"
@@ -336,3 +338,4 @@ void FVisualLoggerCanvasRenderer::DrawHistogramGraphs(class UCanvas* Canvas, cla
 		}
 	}
 }
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

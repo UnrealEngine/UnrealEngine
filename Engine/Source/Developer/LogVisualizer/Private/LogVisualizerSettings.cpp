@@ -109,6 +109,8 @@ void ULogVisualizerSettings::PostEditChangeProperty(struct FPropertyChangedEvent
 }
 #endif
 
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+
 //////////////////////////////////////////////////////////////////////////
 // FVisualLoggerFilters
 //////////////////////////////////////////////////////////////////////////
@@ -360,10 +362,10 @@ void FVisualLoggerFilters::DisableGraphData(FName GraphName, FName DataName, boo
 	}
 }
 
-
 bool FVisualLoggerFilters::IsGraphDataDisabled(FName GraphName, FName DataName)
 {
 	const FName FullName = *(GraphName.ToString() + TEXT("$") + DataName.ToString());
 	return DisabledGraphDatas.Find(FullName) != INDEX_NONE;
 }
 
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

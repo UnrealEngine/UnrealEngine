@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
+#include "VisualLogger/VisualLoggerDefines.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "VisualLogger/VisualLoggerTypes.h"
 
 struct FVisualLoggerDBRow;
@@ -43,3 +45,4 @@ private:
 	FVisualLogEntry SelectedEntry;
 	TMap<FString, TArray<FString> > UsedGraphCategories;
 };
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED
