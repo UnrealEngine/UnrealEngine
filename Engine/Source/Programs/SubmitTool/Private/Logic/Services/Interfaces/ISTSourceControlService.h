@@ -125,13 +125,13 @@ public:
 	virtual const FAuthTicket& GetAuthTicket() = 0;
 	virtual bool IsBusy() const = 0;
 
-	UE::Tasks::TTask<bool> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback)
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback = nullptr)
 	{
 		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
-		UE::Tasks::TTask<bool> CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
+		UE::Tasks::TTask<TSharedRef<FSCCommand>> CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
-			return Command->bSuccess;
+			return Command;
 		});
 
 		// launch a dependent task to run the callback on the GT
@@ -141,7 +141,7 @@ public:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("RunP4Command_%s_Callback"), *Command->Command));
 				InCompleteCallback.Execute(*Command);
-				return Command->bSuccess;
+				return Command;
 			}, CommandTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		}
 		return CommandTask;

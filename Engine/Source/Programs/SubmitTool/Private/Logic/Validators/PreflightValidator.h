@@ -15,7 +15,7 @@ public:
 	virtual void ParseDefinition(const FString& InDefinition) override;
 	virtual bool Activate() override;
 
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
+	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
 	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::PreflightValidator; }
 
 	virtual const FString GetPopupMessageWhenFailedText() const override;

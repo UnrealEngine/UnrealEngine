@@ -6,11 +6,12 @@
 #include "Misc/Paths.h"
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
+#include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
-void FCoreRedirectsValidator::StartAsyncWork(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) 
+void FCoreRedirectsValidator::StartAsyncWork(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) 
 {
 	FilesToValidate.Reset();
-	for (const FSourceControlStateRef& FileInCl : FilteredFilesInCL)
+	for (const FSCFileRef& FileInCl : FilteredFilesInCL)
 	{
 		if (FileInCl->IsDeleted())
 		{
@@ -65,7 +66,7 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 	FSharedBuffer FileBuffer;
 
 	bool bAnyFilesContainRelevantModifications = false;
-	for (const FSourceControlStateRef& File : FilesToValidate)
+	for (const FSCFileRef& File : FilesToValidate)
 	{
 		if (InCancellationToken.IsCanceled())
 		{

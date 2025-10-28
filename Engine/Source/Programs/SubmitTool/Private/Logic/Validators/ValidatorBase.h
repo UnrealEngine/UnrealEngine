@@ -9,6 +9,7 @@
 #include "Logic/ProcessWrapper.h"
 #include "Parameters/SubmitToolParameters.h" 
 
+#include "Models/SCFile.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "ISourceControlState.h"
 #include "ValidatorDefinition.h"
@@ -220,7 +221,7 @@ protected:
 	FString FailureReason;
 	FValidatorOptionsProvider OptionsProvider;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
-	TArray<FSourceControlStateRef> FilteredFiles;
+	TArray<FSCFileRef> FilteredFiles;
 	TArray<FString> ActivationErrors;
 	mutable TArray<FString> ErrorListCache;
 	mutable TArray<FString> WarningListCache;
@@ -236,10 +237,10 @@ protected:
 	 * @param SubmitSettings The submit settings to use for this validation cycle.
 	 * @return Returns true if validation has started successfully, false if validation failed.
 	 */
-	virtual bool Validate(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) = 0;
+	virtual bool Validate(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) = 0;
 
-	virtual bool AppliesToFile(const FSourceControlStateRef InFile, bool InbAllowIncremental, bool& OutbIsIncrementalSkip) const;
-	virtual bool AppliesToCL(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSourceControlStateRef>& OutFilteredFiles, TArray<FSourceControlStateRef>& OutIncrementalSkips, bool InbAllowIncremental) const;
+	virtual bool AppliesToFile(const FSCFileRef InFile, bool InbAllowIncremental, bool& OutbIsIncrementalSkip) const;
+	virtual bool AppliesToCL(const FString& CLDescription, const TArray<FSCFileRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSCFileRef>& OutFilteredFiles, TArray<FSCFileRef>& OutIncrementalSkips, bool InbAllowIncremental) const;
 	virtual void StopInternalValidations()
 	{};
 	virtual void ValidationFinished(const bool bHasPassed);

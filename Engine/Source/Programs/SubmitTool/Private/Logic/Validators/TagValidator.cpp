@@ -7,7 +7,7 @@
 #include "Logic/ChangelistService.h"
 #include "Internationalization/Regex.h"
 
-bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	bResult = true;
 	bHasFinished = false;

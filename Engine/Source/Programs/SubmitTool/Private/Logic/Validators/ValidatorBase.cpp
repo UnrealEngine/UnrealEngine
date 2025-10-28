@@ -266,7 +266,7 @@ void FValidatorBase::InvalidateLocalFileModifications()
 	if ((Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::LocalFiles && (State == EValidationStates::Valid || State == EValidationStates::Running || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable))
 	{
 		FFileManagerGeneric FileManager;
-		for (const FSourceControlStateRef& File : ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL())
+		for (const FSCFileRef& File : ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL())
 		{
 			bool bIncrementallySkipped;
 
@@ -405,7 +405,7 @@ bool FValidatorBase::EvaluateTagSkip()
 	{
 		for (const FString& File : Definition->SkipForbiddenFiles)
 		{
-			for (const FSourceControlStateRef& SCCFile : ChangelistService->GetFilesInCL())
+			for (const FSCFileRef& SCCFile : ChangelistService->GetFilesInCL())
 			{
 				if (FPaths::GetCleanFilename(SCCFile->GetFilename()).Contains(File))
 				{
@@ -477,8 +477,8 @@ bool FValidatorBase::IsRelevantToCL() const
 {
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
-	TArray<FSourceControlStateRef> IncrementallySkippedFiles;
-	TArray<FSourceControlStateRef> OutFiles;
+	TArray<FSCFileRef> IncrementallySkippedFiles;
+	TArray<FSCFileRef> OutFiles;
 	return AppliesToCL(ChangelistService->GetCLDescription(), ChangelistService->GetFilesInCL(), ServiceProvider.Pin()->GetService<FTagService>()->GetTagsArray(), OutFiles, IncrementallySkippedFiles, false);
 }
 
@@ -546,7 +546,7 @@ const FString FValidatorBase::GetValidationConfigId() const
 	return StringBuilder.ToString();
 }
 
-bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool InbAllowIncremental, bool& OutbIsIncrementalSkip) const
+bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncremental, bool& OutbIsIncrementalSkip) const
 {
 	bool bIncluded = false;
 	OutbIsIncrementalSkip = false;
@@ -664,7 +664,7 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 	return bIncluded;
 }
 
-bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FSourceControlStateRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSourceControlStateRef>& OutFilteredFiles, TArray<FSourceControlStateRef>& OutIncrementalSkips, bool InbAllowIncremental) const
+bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FSCFileRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSCFileRef>& OutFilteredFiles, TArray<FSCFileRef>& OutIncrementalSkips, bool InbAllowIncremental) const
 {
 	if ((Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::None)
 	{
@@ -672,7 +672,7 @@ bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FS
 		return true;
 	}
 
-	for (const FSourceControlStateRef& File : FilesInCL)
+	for (const FSCFileRef& File : FilesInCL)
 	{
 		bool bIsIncrementalSkip;
 		if (AppliesToFile(File, InbAllowIncremental, bIsIncrementalSkip))

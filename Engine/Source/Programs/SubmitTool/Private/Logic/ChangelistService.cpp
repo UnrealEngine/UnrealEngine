@@ -248,9 +248,9 @@ void FChangelistService::UpdateCachedChangelistState()
 	bool bNewLocalFiles = false;
 	if (ChangelistState->GetFilesStatesNum() == FilesInCL.Num())
 	{
-		const TArray<FSourceControlStateRef>& PendingFileStates = ChangelistState->GetFilesStates();
-		Algo::StableSortBy(PendingFileStates, [](const FSourceControlStateRef& FileState) { return FileState->GetFilename(); });
-		Algo::StableSortBy(FilesInCL, [](const FSourceControlStateRef& FileState) { return FileState->GetFilename(); });
+		const TArray<FSCFileRef>& PendingFileStates = ChangelistState->GetFilesStates();
+		Algo::StableSortBy(PendingFileStates, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
+		Algo::StableSortBy(FilesInCL, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
 
 		for (size_t i = 0; i < PendingFileStates.Num(); ++i)
 		{
@@ -281,9 +281,9 @@ void FChangelistService::UpdateCachedChangelistState()
 	bool bNewShelf = false;
 	if (ChangelistState->GetShelvedFilesStatesNum() == ShelvedFilesInCL.Num())
 	{
-		const TArray<FSourceControlStateRef>& P4Shelf = ChangelistState->GetShelvedFilesStates();
-		Algo::StableSortBy(P4Shelf, [](const FSourceControlStateRef& FileState) { return FileState->GetFilename(); });
-		Algo::StableSortBy(ShelvedFilesInCL, [](const FSourceControlStateRef& FileState) { return FileState->GetFilename(); });
+		const TArray<FSCFileRef>& P4Shelf = ChangelistState->GetShelvedFilesStates();
+		Algo::StableSortBy(P4Shelf, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
+		Algo::StableSortBy(ShelvedFilesInCL, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
 
 		for (size_t i = 0; i < P4Shelf.Num(); ++i)
 		{
@@ -599,7 +599,7 @@ void FChangelistService::CreateCLFromDefaultCL()
 				{
 					if(cl->IsDefault())
 					{
-						for(FSourceControlStateRef file : CachedSCCProvider->GetState(cl.ToSharedRef(), EStateCacheUsage::Use)->GetFilesStates())
+						for(FSCFileRef file : CachedSCCProvider->GetState(cl.ToSharedRef(), EStateCacheUsage::Use)->GetFilesStates())
 						{
 							FilesInDefault.Emplace(file->GetFilename());
 						}
@@ -686,7 +686,7 @@ void FChangelistService::PrintFilesAndShelvedFiles() const
 	if(FilesInCL.Num() > 0)
 	{
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Files in CL:"));
-		for(const FSourceControlStateRef& File : FilesInCL)
+		for(const FSCFileRef& File : FilesInCL)
 		{
 			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s"), *File->GetFilename());
 		}
@@ -695,7 +695,7 @@ void FChangelistService::PrintFilesAndShelvedFiles() const
 	if(ShelvedFilesInCL.Num() > 0)
 	{
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Shelved Files in CL:"));
-		for(const FSourceControlStateRef& File : ShelvedFilesInCL)
+		for(const FSCFileRef& File : ShelvedFilesInCL)
 		{
 			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s"), *File->GetFilename());
 		}
@@ -832,7 +832,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 		if (LastShelf != FDateTime::MinValue())
 		{
 			FFileManagerGeneric FileManager;
-			for (const FSourceControlStateRef& File : FilesInCL)
+			for (const FSCFileRef& File : FilesInCL)
 			{
 				FString Filename = File->GetFilename();
 				FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);

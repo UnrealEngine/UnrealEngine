@@ -118,7 +118,7 @@ public:
 
 	FOnCLDescriptionUpdated& GetCLDescriptionUpdatedDelegate()						{ return ChangelistService->OnCLDescriptionUpdated; }
 	
-	const TArray<FSourceControlStateRef>& GetFilesInCL() const						{ return ChangelistService->GetFilesInCL(); }
+	const TArray<FSCFileRef>& GetFilesInCL() const									{ return ChangelistService->GetFilesInCL(); }
 	const TArray<FString>& GetDepotFilesInCL() const								{ return ChangelistService->GetOpenedFilesDepotPaths(); }
 	bool HasShelvedFiles() const													{ return ChangelistService->HasShelvedFiles(); }
 

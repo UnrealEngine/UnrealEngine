@@ -29,7 +29,7 @@ void FPackageDataValidator::ParseDefinition(const FString& InDefinition)
 	}
 }
 
-void FPackageDataValidator::StartAsyncWork(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+void FPackageDataValidator::StartAsyncWork(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	this->StartAsyncTask([this, InFilteredFilesInCL](const UE::Tasks::FCancellationToken& InCancellationToken) -> bool
 	{
@@ -38,7 +38,7 @@ void FPackageDataValidator::StartAsyncWork(const FString& InCLDescription, const
 
 		bool bValid = true;
 
-		for (const FSourceControlStateRef& FileState : InFilteredFilesInCL)
+		for (const FSCFileRef& FileState : InFilteredFilesInCL)
 		{
 			for (const FString& Extension : TypedDefinition->ExcludedExtensions)
 			{

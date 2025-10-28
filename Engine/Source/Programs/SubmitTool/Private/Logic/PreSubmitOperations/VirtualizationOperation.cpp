@@ -66,7 +66,7 @@ bool FVirtualizationOperation::Activate()
 	return bIsValidSetup;
 }
 
-bool FVirtualizationOperation::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FVirtualizationOperation::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	const FVirtualizationToolDefinition* TypedDefinition = GetTypedDefinition<FVirtualizationToolDefinition>();
 	check(TypedDefinition != nullptr);

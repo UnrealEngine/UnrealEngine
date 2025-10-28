@@ -11,7 +11,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 
-bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCrossChangelistValidator::Validate);
 
@@ -21,7 +21,7 @@ bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const T
 	const FString UAssetExt(TEXT(".uasset"));
 	const FString UMapExt(TEXT(".umap"));
 	const FString UPluginExt(TEXT(".uplugin"));
-	for (FSourceControlStateRef FileInCL : InFilteredFilesInCL)
+	for (FSCFileRef FileInCL : InFilteredFilesInCL)
 	{
 		const FString& Filename = FileInCL->GetFilename();
 
@@ -72,7 +72,7 @@ bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist()
 	};
 
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
-	const TArray<FSourceControlStateRef>& FilesInChangelist = ChangelistService->GetFilesInCL();
+	const TArray<FSCFileRef>& FilesInChangelist = ChangelistService->GetFilesInCL();
 	TMap<FString, FString> OpenFilesInChangelists = ChangelistService->GetOpenFilesInChangelists();
 	FString CLID = ChangelistService->GetCLID();
 
@@ -89,7 +89,7 @@ bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist()
 	// Extract all code files in the changelist
 	TMap<FStringView, FOpenFile> CodeFilesInChangelist;
 	CodeFilesInChangelist.Reserve(FilesInChangelist.Num());
-	for (FSourceControlStateRef FileInCL : FilesInChangelist)
+	for (FSCFileRef FileInCL : FilesInChangelist)
 	{
 		EExtension Extension = GetExtension(FPathViews::GetExtension(FileInCL->GetFilename()));
 		if (Extension != EExtension::Unknown)

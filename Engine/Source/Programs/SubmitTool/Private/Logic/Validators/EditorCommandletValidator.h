@@ -16,14 +16,14 @@ class FEditorCommandletValidator : public FValidatorRunExecutable
 public:		
 	FEditorCommandletValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 	virtual void ParseDefinition(const FString& InDefinition) override;
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
+	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
 	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::UBTValidator; }
 	virtual bool Activate() override;
 
 protected:
-	void GetEditorsForPaths(const TArray<FSourceControlStateRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const;
-	void SortFilesByProjects(const TArray<FSourceControlStateRef>& InFiles, TMap<FString, TArray<FSourceControlStateRef>>& OutProjects, TMap<FString, TArray<FSourceControlStateRef>>& OutSubProjects) const;
-	FString GetEnableDisablePluginArguments(const TArray<FSourceControlStateRef>& InFilesInCL) const;
+	void GetEditorsForPaths(const TArray<FSCFileRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const;
+	void SortFilesByProjects(const TArray<FSCFileRef>& InFiles, TMap<FString, TArray<FSCFileRef>>& OutProjects, TMap<FString, TArray<FSCFileRef>>& OutSubProjects) const;
+	FString GetEnableDisablePluginArguments(const TArray<FSCFileRef>& InFilesInCL) const;
 
 	TMap<FString, TUniquePtr<FProcessWrapper>> Processes;
 };

@@ -10,7 +10,7 @@ class FUBTValidator : public FValidatorRunExecutable
 public:		
 	FUBTValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 	virtual void ParseDefinition(const FString& InDefinition) override;
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
+	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
 	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::UBTValidator; }
 	virtual bool Activate() override;
 	

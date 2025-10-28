@@ -761,12 +761,12 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 
 TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 {
-	TSharedPtr<SListView<FSourceControlStateRef>> FileList = SNew(SListView<FSourceControlStateRef>)
+	TSharedPtr<SListView<FSCFileRef>> FileList = SNew(SListView<FSCFileRef>)
 		.SelectionMode(ESelectionMode::Single)
 		.ListItemsSource(&ModelInterface->GetFilesInCL())
-		.OnGenerateRow_Lambda([this](FSourceControlStateRef InItem, const TSharedRef<STableViewBase>& OwnerTable)
+		.OnGenerateRow_Lambda([this](FSCFileRef InItem, const TSharedRef<STableViewBase>& OwnerTable)
 			{
-				return SNew(STableRow<FSourceControlStateRef>, OwnerTable)
+				return SNew(STableRow<FSCFileRef>, OwnerTable)
 					.Padding(2.0f)
 					[
 						SNew(SHorizontalBox)

@@ -33,14 +33,14 @@ void FUBTValidator::ParseDefinition(const FString& InDefinition)
 	}
 }
 
-bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	const FUBTValidatorDefinition* TypedDefinition = GetTypedDefinition<FUBTValidatorDefinition>();
 
 	// get the list of files to validate
 	TArray<FString> Files;
 
-	for(const FSourceControlStateRef& File : InFilteredFilesInCL)
+	for(const FSCFileRef& File : InFilteredFilesInCL)
 	{
 		Files.Add(File->GetFilename());
 	}

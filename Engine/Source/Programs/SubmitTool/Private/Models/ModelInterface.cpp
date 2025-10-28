@@ -762,11 +762,11 @@ void FModelInterface::RequestIntegration() const
 }
 void FModelInterface::RefreshStateBasedOnFiles()
 {
-	TArray<FSourceControlStateRef> LocalFiles = ChangelistService->GetFilesInCL();
+	TArray<FSCFileRef> LocalFiles = ChangelistService->GetFilesInCL();
 
 	if (LocalFiles.IsEmpty())
 	{
-		const TArray<FSourceControlStateRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
+		const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
 		if (ShelvedFiles.IsEmpty())
 		{
 			UE_LOG(LogSubmitTool, Error, TEXT("There are no files in CL %s, SUBMIT IS DISABLED"), *ChangelistService->GetCLID());
@@ -894,7 +894,7 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 void FModelInterface::RevertUnchangedAndSubmit()
 {
 	bool bHasEditOrAdd = false;
-	for (const FSourceControlStateRef& file : ChangelistService->GetFilesInCL())
+	for (const FSCFileRef& file : ChangelistService->GetFilesInCL())
 	{
 		bHasEditOrAdd |= file->IsAdded() || file->IsCheckedOut();
 	}

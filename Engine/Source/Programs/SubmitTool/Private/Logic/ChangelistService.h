@@ -6,6 +6,7 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlChangelist.h"
 #include "ISourceControlChangelistState.h"
+#include "Models/SCFile.h"
 #include "Containers/Ticker.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Services/Interfaces/ISubmitToolService.h"
@@ -72,13 +73,13 @@ public:
 		return true;
 	}
 
-	const TArray<FSourceControlStateRef>& GetFilesInCL() const
+	const TArray<FSCFileRef>& GetFilesInCL() const
 	{
 		check(IsInGameThread());
 		return FilesInCL;
 	}
 
-	const TArray<FSourceControlStateRef>& GetShelvedFilesInCL() const
+	const TArray<FSCFileRef>& GetShelvedFilesInCL() const
 	{
 		check(IsInGameThread());
 		return ShelvedFilesInCL;
@@ -145,8 +146,8 @@ private:
 	// Extracted data cached from ChangelistState by CacheChangelistState/UpdateCachedChangelistState
 	FText OriginalDescription;
 	FString CLDescription;
-	TArray<FSourceControlStateRef> FilesInCL;
-	TArray<FSourceControlStateRef> ShelvedFilesInCL;
+	TArray<FSCFileRef> FilesInCL;
+	TArray<FSCFileRef> ShelvedFilesInCL;
 	// Data filled by duplicated queries in GetOpenedFilesDepotPaths/GetShelvedFilesDepotPaths since the SourceControl API hides this data
 	TArray<FString> FilesDepotPaths;
 	TArray<FString> ShelvedFilesDepotPaths;

@@ -52,7 +52,7 @@ void FValidatorRunExecutable::StartValidation()
 	FValidatorBase::StartValidation();
 }
 
-bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 
@@ -62,7 +62,7 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 	TArray<FString> Files;
 
 	// aggregate all the valid files
-	for(const FSourceControlStateRef& File : InFilteredFilesInCL)
+	for(const FSCFileRef& File : InFilteredFilesInCL)
 	{
 		Files.Add(File.Get().GetFilename());
 	}

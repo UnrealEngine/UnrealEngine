@@ -42,7 +42,7 @@ void FPreflightValidator::ParseDefinition(const FString& InDefinition)
 	}
 }
 
-bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPreflightValidator::Validate);
 	if(!PreflightTag->IsEnabled() || PreflightTag->GetValues().Num() == 0)
@@ -177,7 +177,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 					if(Definition->bInvalidatesWhenOutOfDate)
 					{
 						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-						for(const FSourceControlStateRef& file : ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL())
+						for(const FSCFileRef& file : ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL())
 						{
 							const FDateTime FileTimestampUTC = PlatformFile.GetTimeStamp(*file->GetFilename());
 							if(FileTimestampUTC > FoundData->CreateTime)

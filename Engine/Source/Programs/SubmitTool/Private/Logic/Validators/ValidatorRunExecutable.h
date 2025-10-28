@@ -27,7 +27,7 @@ public:
 	virtual void ParseDefinition(const FString& InDefinition) override;
 
 	virtual void StartValidation() override;
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
+	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
 	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::CustomValidator; }
 	virtual bool Activate() override;
 

@@ -7,7 +7,7 @@ FValidatorBaseAsync::FValidatorBaseAsync(const FName& InNameId, const FSubmitToo
 {
 }
 
-bool FValidatorBaseAsync::Validate(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags)
+bool FValidatorBaseAsync::Validate(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags)
 {
 	if(!CurrentTasks.IsEmpty())
 	{

@@ -6,13 +6,12 @@
 #include "Tasks/Task.h"
 #include "ISourceControlChangelistState.h"
 #include "ISourceControlProvider.h"
-#include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
 class FCoreRedirectsValidator : public FValidatorBaseAsync
 {
 public:
 	using FValidatorBaseAsync::FValidatorBaseAsync;
-	virtual void StartAsyncWork(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) override;
+	virtual void StartAsyncWork(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) override;
 
 public:
 
@@ -21,7 +20,7 @@ public:
 private:
 
 	TArray<const FTag*> TagStatus;
-	TArray<FSourceControlStateRef> FilesToValidate;
+	TArray<FSCFileRef> FilesToValidate;
 
 	bool DoWork(const UE::Tasks::FCancellationToken& InCancellationToken);
 

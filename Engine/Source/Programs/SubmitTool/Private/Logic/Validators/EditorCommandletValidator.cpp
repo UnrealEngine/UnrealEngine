@@ -46,7 +46,7 @@ bool FEditorCommandletValidator::Activate()
 	return FValidatorRunExecutable::Activate();
 }
 
-bool FEditorCommandletValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FEditorCommandletValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	TMap<FString, FEditorParameters> EditorParameters;
 	GetEditorsForPaths(InFilteredFilesInCL, EditorParameters);
@@ -60,7 +60,7 @@ bool FEditorCommandletValidator::Validate(const FString& InCLDescription, const 
 	return bProcessesStarted;
 }
 
-void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSourceControlStateRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const
+void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const
 {
 	const FEditorCommandletValidatorDefinition* TypedDefinition = GetTypedDefinition<FEditorCommandletValidatorDefinition>();
 
@@ -84,11 +84,11 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSourceControlS
 		}
 	}
 
-	TMap<FString, TArray<FSourceControlStateRef>> ProjectSet;
-	TMap<FString, TArray<FSourceControlStateRef>> SubProjectSet;
+	TMap<FString, TArray<FSCFileRef>> ProjectSet;
+	TMap<FString, TArray<FSCFileRef>> SubProjectSet;
 	SortFilesByProjects(InFilteredFilesInCL, ProjectSet, SubProjectSet);
 
-	for (const TPair<FString, TArray<FSourceControlStateRef>>& UProjectFiles : ProjectSet)
+	for (const TPair<FString, TArray<FSCFileRef>>& UProjectFiles : ProjectSet)
 	{
 		FEditorParameters EditorParams;
 		EditorParams.EditorArguments = FConfiguration::Substitute(TypedDefinition->ExecutableArguments).Replace(TEXT("$(ProjectName)"), *FPaths::GetBaseFilename(UProjectFiles.Key));
@@ -118,7 +118,7 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSourceControlS
 		OutProjectEditorParameters.Add(FPaths::GetBaseFilename(UProjectFiles.Key), MoveTemp(EditorParams));
 	}
 
-	for (const TPair<FString, TArray<FSourceControlStateRef>>& SubProjectFiles : SubProjectSet)
+	for (const TPair<FString, TArray<FSCFileRef>>& SubProjectFiles : SubProjectSet)
 	{
 		FEditorParameters EditorParams;
 		EditorParams.EditorArguments = FConfiguration::Substitute(TypedDefinition->ExecutableArguments).Replace(TEXT("$(ProjectName)"), *TypedDefinition->MainProject);
@@ -164,9 +164,9 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSourceControlS
 }
 
 
-void FEditorCommandletValidator::SortFilesByProjects(const TArray<FSourceControlStateRef>& InFiles, TMap<FString, TArray<FSourceControlStateRef>>& OutProjects, TMap<FString, TArray<FSourceControlStateRef>>& OutSubProjects) const
+void FEditorCommandletValidator::SortFilesByProjects(const TArray<FSCFileRef>& InFiles, TMap<FString, TArray<FSCFileRef>>& OutProjects, TMap<FString, TArray<FSCFileRef>>& OutSubProjects) const
 {
-	for (const FSourceControlStateRef& File : InFiles)
+	for (const FSCFileRef& File : InFiles)
 	{
 		if (FSubmitToolUtils::IsFileInHierarchy(TEXT("*.uefnproject"), File->GetFilename()) || FSubmitToolUtils::IsFileInHierarchy(TEXT("*.uproject"), File->GetFilename()))
 		{
@@ -180,13 +180,13 @@ void FEditorCommandletValidator::SortFilesByProjects(const TArray<FSourceControl
 
 				if (SubProjects.Num() > 0)
 				{
-					TArray<FSourceControlStateRef>& Filelist = OutSubProjects.FindOrAdd(CurrentDir + "/" + SubProjects[0]);
+					TArray<FSCFileRef>& Filelist = OutSubProjects.FindOrAdd(CurrentDir + "/" + SubProjects[0]);
 					Filelist.Add(File);
 					break;
 				}
 				else if (Projects.Num() > 0)
 				{
-					TArray<FSourceControlStateRef>& Filelist = OutProjects.FindOrAdd(CurrentDir + "/" + Projects[0]);
+					TArray<FSCFileRef>& Filelist = OutProjects.FindOrAdd(CurrentDir + "/" + Projects[0]);
 					Filelist.Add(File);
 					break;
 				}
@@ -199,10 +199,10 @@ void FEditorCommandletValidator::SortFilesByProjects(const TArray<FSourceControl
 	}
 }
 
-FString FEditorCommandletValidator::GetEnableDisablePluginArguments(const TArray<FSourceControlStateRef>& InFilesInCL) const
+FString FEditorCommandletValidator::GetEnableDisablePluginArguments(const TArray<FSCFileRef>& InFilesInCL) const
 {
-	TMap<FSourceControlStateRef, int8> AddRemoveBalance;
-	for (const FSourceControlStateRef& File : InFilesInCL)
+	TMap<FSCFileRef, int8> AddRemoveBalance;
+	for (const FSCFileRef& File : InFilesInCL)
 	{
 		if (File->GetFilename().EndsWith(TEXT(".uplugin")))
 		{
@@ -223,7 +223,7 @@ FString FEditorCommandletValidator::GetEnableDisablePluginArguments(const TArray
 	TArray<FString> PluginsToEnable = TypedDefinition->EnablePlugins;
 	TArray<FString> PluginsToDisable = TypedDefinition->DisablePlugins;
 
-	for (const TPair<FSourceControlStateRef, int8>& Balance : AddRemoveBalance)
+	for (const TPair<FSCFileRef, int8>& Balance : AddRemoveBalance)
 	{
 		if (Balance.Value > 0)
 		{
