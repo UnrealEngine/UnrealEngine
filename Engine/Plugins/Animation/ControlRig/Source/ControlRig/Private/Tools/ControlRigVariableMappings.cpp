@@ -209,7 +209,7 @@ void FControlRigVariableMappings::PropagateCustomInputProperties(UControlRig* In
 	}
 }
 
-void FControlRigVariableMappings::UpdateCurveInputs(UControlRig* InControlRig, const TMap<FName, FName> &InputMapping, const FBlendedCurve& InCurveData)
+void FControlRigVariableMappings::UpdateCurveInputs(UControlRig* InControlRig, const TMap<FName, FName> &InputMapping, const FBlendedCurve& InCurveData) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -232,7 +232,7 @@ void FControlRigVariableMappings::UpdateCurveInputs(UControlRig* InControlRig, c
 	}
 }
 
-void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, const TMap<FName, FName> &OutputMapping, FBlendedCurve& InCurveData)
+void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, const TMap<FName, FName> &OutputMapping, FBlendedCurve& InCurveData) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 

@@ -18,6 +18,7 @@
 #include "Animation/AnimNodeBase.h"
 #include "AnimationDataSource.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "ControlRigTask.h"
 #if WITH_EDITOR
 #include "RigVMModel/RigVMController.h"
 #include "ControlRigBlueprintLegacy.h" // to get the preview skeleton
@@ -197,6 +198,7 @@ void FControlRigTrait::FInstanceData::Construct(const FExecutionContext& Context
 	FTrait::FInstanceData::Construct(Context, Binding);
 
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+	check(SharedData);
 
 #if WITH_EDITOR
 	{
@@ -211,14 +213,26 @@ void FControlRigTrait::FInstanceData::Construct(const FExecutionContext& Context
 			USkeletalMeshComponent* BindableObject = const_cast<USkeletalMeshComponent*>(FInstanceData::GetBindableObject(Context));
 			if (ensure(CreateControlRig(GetAnimContext(Context), BindableObject, SharedData->ControlRigClass, this)))
 			{
+				FAnimNextControlRigTaskParams Params;
+				Params.ControlRig = ControlRig;
+				Params.bResetInputPoseToInitial = SharedData->bResetInputPoseToInitial;
+				Params.bTransferInputPose = SharedData->bTransferInputPose;
+				Params.bTransferInputCurves = SharedData->bTransferInputCurves;
+				Params.bSetRefPoseFromSkeleton = SharedData->bSetRefPoseFromSkeleton;
+				Params.bTransferPoseInGlobalSpace = SharedData->bTransferPoseInGlobalSpace;
+				Params.EventQueue = SharedData->EventQueue;
+				Params.InputMapping = SharedData->InputMapping;
+				Params.OutputMapping = SharedData->OutputMapping;
+#if UE_ENABLE_DEBUG_DRAWING
+				Params.DebugDrawInterface = Context.GetDebugDrawInterface();
+#endif
+
+				EvaluationTask = MakeShared<FAnimNextControlRigTask>(MoveTemp(Params));
+
 				InitializeControlRig(Context, Binding);
 			}
 		}
 	}
-
-#if UE_ENABLE_DEBUG_DRAWING
-	DebugDrawInterface = Context.GetDebugDrawInterface();
-#endif
 }
 
 void FControlRigTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
@@ -229,33 +243,18 @@ void FControlRigTrait::FInstanceData::Destruct(const FExecutionContext& Context,
 	UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
 #endif
 
+	EvaluationTask.Reset();
+
 	DestroyControlRig(Context, Binding);
 }
 
 void FControlRigTrait::FInstanceData::InitializeControlRig(const FExecutionContext& Context, const FTraitBinding& Binding)
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-
+	check(EvaluationTask);
 	if (ControlRig)
 	{
-		// Provide available properties to the construction event
-		InitializeCustomProperties(Binding, SharedData);
-		ControlRigVariableMappings.PropagateCustomInputProperties(ControlRig);
-
-		ControlRig->Initialize(true);
-		ControlRig->RequestInit();
-
-		ControlRigHierarchyMappings.ResetRefPoseSetterHash();
-
-		ControlRigVariableMappings.ResetCurvesInputToControlCache();
-		ControlRigHierarchyMappings.ResetRefPoseSetterHash();
-		ControlRigVariableMappings.CacheCurveMappings(SharedData->InputMapping, SharedData->OutputMapping, ControlRig->GetHierarchy());
-
-		// Re-init Custom Properties after construction, as new controls could be created and might have to be remapped
-		InitializeCustomProperties(Binding, SharedData);
-		ControlRigVariableMappings.PropagateCustomInputProperties(ControlRig);
-
-		//UpdateInputOutputMappingIfRequired(ControlRig, InRequiredBones);
+		EvaluationTask->InitializeControlRig(&PropertyMappings);
 
 		ControlRig->OnInitialized_AnyThread().RemoveAll(this);
 		OnInitializedHandle = ControlRig->OnInitialized_AnyThread().AddRaw(this, &FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread);
@@ -411,7 +410,9 @@ int32 FControlRigTrait::FInstanceData::GetExposedControlsData(const UE::UAF::FTr
 
 void FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread(URigVMHost*, const FName&)
 {
-	ControlRigHierarchyMappings.ResetRefPoseSetterHash();
+	check(EvaluationTask);
+	EvaluationTask->OnControlRigInitialized();
+
 	#if WITH_EDITOR
 		bRegenerateVariableMappings = true;	// required as FRigVMEditorModule::PreChange (UUSerStructs) recreates VM memory and requests a re-init, which recreates controls
 	#endif
@@ -419,10 +420,9 @@ void FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread(URigVMHost*,
 
 void FControlRigTrait::FInstanceData::InitializeCustomProperties(const FTraitBinding& Binding, const FSharedData* SharedData)
 {
-	UE::UAF::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait::FInstanceData>();
-	 
+	check(EvaluationTask);
 	// Setup mappings using the latent pin memory as source (we have to copy from latent pin to external variable / rig control)
-	ControlRigVariableMappings.InitializeCustomProperties(ControlRig, InstanceData->PropertyMappings);
+	EvaluationTask->GetControlRigVariableMappings().InitializeCustomProperties(ControlRig, PropertyMappings);
 }
 
 #if WITH_EDITOR
@@ -558,19 +558,9 @@ void FControlRigTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const 
 
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 	check(InstanceData);
+	check(InstanceData->EvaluationTask);
 
-	if (UControlRig* ControlRig = GetControlRig(InstanceData))
-	{
-		ControlRig->RequestInit();
-
-		InstanceData->bControlRigRequiresInitialization = true;
-		InstanceData->LastBonesSerialNumberForCacheBones = 0;
-	}
-
-	InstanceData->ControlRigHierarchyMappings.InitializeInstance();
-	InstanceData->ControlRigHierarchyMappings.ResetRefPoseSetterHash();
-
-	InstanceData->bUpdateInputOutputMapping = true;
+	InstanceData->EvaluationTask->RequestInit();
 }
 
 void FControlRigTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
@@ -616,7 +606,7 @@ void FControlRigTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitB
 		const float DeltaTime = TraitState.GetDeltaTime();
 		ControlRig->SetDeltaTime(DeltaTime);
 
-		InstanceData->ControlRigVariableMappings.PropagateCustomInputProperties(ControlRig);
+		InstanceData->EvaluationTask->GetControlRigVariableMappings().PropagateCustomInputProperties(ControlRig);
 	}
 }
 
@@ -625,6 +615,8 @@ void FControlRigTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TT
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+	check(InstanceData);
+	check(InstanceData->EvaluationTask);
 
 	if (UControlRig* ControlRig = GetControlRig(InstanceData))
 	{
@@ -632,11 +624,11 @@ void FControlRigTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TT
 #if UE_ENABLE_DEBUG_DRAWING
 		if (const USkeletalMeshComponent* BindableObject = FInstanceData::GetBindableObject(Context))
 		{
-			InstanceData->ComponentTransform = BindableObject->GetComponentTransform();
+			InstanceData->EvaluationTask->SetComponentTransform(BindableObject->GetComponentTransform());
 		}
 #endif
 
-		Context.AppendTask(FAnimNextControlRigTask::Make(SharedData, InstanceData));
+		Context.AppendTaskPtr(InstanceData->EvaluationTask);
 	}
 }
 

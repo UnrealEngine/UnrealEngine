@@ -119,7 +119,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
 	, UE::UAF::FKeyframeState& InOutput
 	, const FControlRigIOSettings& InInputSettings
 	, const FControlRigIOSettings& InOutputSettings
-	, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
+	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 	, bool bInExecute
 	, bool bInTransferInputPose
 	, bool bInResetInputPoseToInitial
@@ -199,7 +199,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
 void FAnimNextControlRigHierarchyMappings::UpdateOutput(UControlRig* ControlRig
 	, UE::UAF::FKeyframeState& InOutput
 	, const FControlRigIOSettings& InOutputSettings
-	, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
+	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 	, bool bInExecute
 	, bool bInTransferPoseInGlobalSpace)
 {

@@ -14,6 +14,7 @@
 #include "AnimNextControlRigHierarchyMappings.h"
 #include "Tools/ControlRigVariableMappings.h"
 #include "Tools/ControlRigIOSettings.h"
+#include "ControlRigTask.h"
 #if WITH_EDITOR
 #include "ControlRigIOMapping.h"
 #endif
@@ -22,19 +23,7 @@
 
 class USkeletalMeshComponent;
 struct FRigVMExternalVariable;
-
-USTRUCT()
-struct FControlRigEventName
-{
-	GENERATED_BODY()
-
-	FControlRigEventName()
-	: EventName(NAME_None)
-	{}
-
-	UPROPERTY(EditAnywhere, Category = Links)
-	FName EventName;	
-};
+struct FAnimNextControlRigTask;
 
 USTRUCT()
 struct FControlRigExposedProperty
@@ -188,32 +177,14 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 	{
 		FTraitPtr Input;
 
-		FRigVMDrawInterface* DebugDrawInterface = nullptr;
-		FTransform ComponentTransform;
-
-		TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
+		TSharedPtr<FAnimNextControlRigTask> EvaluationTask;
 
 		TObjectPtr<UControlRig> ControlRig;
-
-		ControlRig::FAnimNextControlRigHierarchyMappings ControlRigHierarchyMappings;
-		FControlRigVariableMappings ControlRigVariableMappings;
-		FControlRigVariableMappings::FCustomPropertyMappings PropertyMappings;
-
-		TWeakObjectPtr<UNodeMappingContainer> NodeMappingContainer;
-		FControlRigIOSettings InputSettings;
-		FControlRigIOSettings OutputSettings;
-
-		uint16 LastBonesSerialNumberForCacheBones = 0;
-		bool bControlRigRequiresInitialization = false;
 
 		FDelegateHandle OnObjectsReinstancedHandle;
 		FDelegateHandle OnInitializedHandle;
 
-		int32 LastLOD = INDEX_NONE;
-
-		bool bExecute = true;
-		bool bClearEventQueueRequired = false;
-		bool bUpdateInputOutputMapping = false;
+		FControlRigVariableMappings::FCustomPropertyMappings PropertyMappings;
 
 		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);

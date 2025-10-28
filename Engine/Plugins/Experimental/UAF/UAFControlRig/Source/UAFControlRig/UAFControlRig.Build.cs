@@ -21,10 +21,16 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor == true)
 			{
+				PublicDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"ControlRigDeveloper"
+					}
+				);
+
 				PrivateDependencyModuleNames.AddRange(
 				   new string[]
 				   {
-						"ControlRigDeveloper",
 						"WorkspaceEditor",
 						"SlateCore",
 						"Slate",

@@ -6,13 +6,13 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "BoneContainer.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Math/Transform.h"
 #include "GenerationTools.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimNodeBase.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "ControlRigObjectBinding.h"
 #if ENABLE_ANIM_DEBUG
 #include "AnimNode_ControlRigBase.h"
 #endif
@@ -21,13 +21,62 @@ static TAutoConsoleVariable<int32> CVarControlRigDisableExecutionAnimNext(TEXT("
 
 DEFINE_STAT(STAT_AnimNext_Task_ControlRig);
 
-FAnimNextControlRigTask FAnimNextControlRigTask::Make(const UE::UAF::FControlRigTrait::FSharedData* SharedData, UE::UAF::FControlRigTrait::FInstanceData* InstanceData)
+
+void FAnimNextControlRigTask::InitializeControlRig(const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings)
 {
-	FAnimNextControlRigTask Task;
-	Task.InstanceData = InstanceData;
-	Task.SharedData = SharedData;
-	return Task;
+	if (Params.ControlRig)
+	{
+		// Provide available properties to the construction event
+		if (PropertyMappings)
+		{
+			Params.ControlRigVariableMappings.InitializeCustomProperties(Params.ControlRig, *PropertyMappings);
+			Params.ControlRigVariableMappings.PropagateCustomInputProperties(Params.ControlRig);
+		}
+
+		Params.ControlRigHierarchyMappings.InitializeInstance();
+
+		if (Params.ControlRig->GetObjectBinding())
+		{
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(Params.ControlRig->GetObjectBinding()->GetBoundObject())))
+			{
+				Params.ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, SkeletalMeshComponent);
+			}
+		}
+
+		Params.ControlRig->Initialize(true);
+		Params.ControlRig->RequestInit();
+
+		Params.ControlRigHierarchyMappings.ResetRefPoseSetterHash();
+		Params.ControlRigVariableMappings.ResetCurvesInputToControlCache();
+		Params.ControlRigVariableMappings.CacheCurveMappings(Params.InputMapping, Params.OutputMapping, Params.ControlRig->GetHierarchy());
+
+		if (PropertyMappings)
+		{
+			// Re-init Custom Properties after construction, as new controls could be created and might have to be remapped
+			Params.ControlRigVariableMappings.InitializeCustomProperties(Params.ControlRig, *PropertyMappings);
+			Params.ControlRigVariableMappings.PropagateCustomInputProperties(Params.ControlRig);
+		}
+	}
 }
+
+void FAnimNextControlRigTask::RequestInit()
+{
+	if (UControlRig* ControlRig = GetControlRig())
+	{
+		ControlRig->RequestInit();
+	}
+	Params.bControlRigRequiresInitialization = true;
+	Params.LastBonesSerialNumberForCacheBones = 0;
+	Params.ControlRigHierarchyMappings.InitializeInstance();
+	Params.ControlRigHierarchyMappings.ResetRefPoseSetterHash();
+	Params.bUpdateInputOutputMapping = true;
+}
+
+void FAnimNextControlRigTask::OnControlRigInitialized()
+{
+	Params.ControlRigHierarchyMappings.ResetRefPoseSetterHash();
+}
+
 
 void FAnimNextControlRigTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
@@ -44,32 +93,48 @@ void FAnimNextControlRigTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	TUniquePtr<FKeyframeState> KeyframeOut;
 
-	// Try to get a Keyframe from the stack
-	if (!VM.PopValue(UE::UAF::KEYFRAME_STACK_NAME, KeyframeOut))
+	if (Params.bConsumesPreviousPose)
 	{
-		// if there is none, just create a reference frame
+		// Try to get a Keyframe from the stack
+		if (!VM.PopValue(KEYFRAME_STACK_NAME, KeyframeOut))
+		{
+			// no-op, will be caught below in validity check, here to prevent nodiscard error
+		}
+	}
+	else if (const TUniquePtr<FKeyframeState>* SourcePose = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
+	{
+		if (SourcePose->IsValid())
+		{
+			KeyframeOut = MakeUnique<FKeyframeState>(VM.MakeUninitializedKeyframe(false));
+			KeyframeOut->Pose.CopyFrom((*SourcePose)->Pose);
+			KeyframeOut->Curves.CopyFrom((*SourcePose)->Curves);
+			KeyframeOut->Attributes.CopyFrom((*SourcePose)->Attributes);
+		}
+	}
+
+	if (!KeyframeOut.IsValid())
+	{
 		KeyframeOut = MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false));
 	}
 
-	ExecuteControlRig(VM, *KeyframeOut.Get(), InstanceData->ControlRig);
+	ExecuteControlRig(VM, *KeyframeOut.Get());
 
 	// Push our blended result back
 	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeOut));
 
-	InstanceData->LastLOD = VM.GetCurrentLOD();
+	LastLOD = VM.GetCurrentLOD();
 }
 
-void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig) const
+void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (ControlRig)
+	if (Params.ControlRig)
 	{
 		// Before we start modifying the RigHierarchy, we need to lock the rig to avoid corrupted state
-		// TODO : Is this really needed ? 
-		//FScopeLock LockRig(&ControlRig->GetEvaluateMutex());
+		FScopeLock LockRig(&Params.ControlRig->GetEvaluateMutex());
 
-		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		URigHierarchy* Hierarchy = Params.ControlRig->GetHierarchy();
 		if (Hierarchy == nullptr)
 		{
 			return;
@@ -84,52 +149,53 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 
 		// temporarily give control rig access to the stack allocated attribute container
 		// control rig may have rig units that can add/get attributes to/from this container
-		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(ControlRig, MeshAttributeContainer);
+		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(Params.ControlRig, MeshAttributeContainer);
 
 		const int32 CurrentLOD = VM.GetCurrentLOD();
-		const bool bIsLODChange = InstanceData->LastLOD != CurrentLOD;
-		const bool bRunPrepareForExecution = bIsLODChange /* || (RefPoseBonesSerialNumber != LastRefPoseBonesSerialNumber)*/; // TODO : Detect RefPose changes
-		if (InstanceData->bUpdateInputOutputMapping || bRunPrepareForExecution)
+		const bool bIsLODChange = LastLOD != CurrentLOD;
+		const bool bRunPrepareForExecution = bIsLODChange || Params.bControlRigRequiresInitialization || Params.bUpdateInputOutputMapping;/* || (RefPoseBonesSerialNumber != LastRefPoseBonesSerialNumber)*/; // TODO : Detect RefPose changes
+		if (bRunPrepareForExecution)
 		{
-			if (ControlRig->IsConstructionModeEnabled() ||
-				(ControlRig->IsConstructionRequired() && (InstanceData->bUpdateInputOutputMapping || bRunPrepareForExecution)))
+			if (Params.ControlRig->IsConstructionModeEnabled() ||
+				(Params.ControlRig->IsConstructionRequired() && bRunPrepareForExecution))
 			{
-				//UpdateGetAssetUserDataDelegate(ControlRig);
-				ControlRig->Execute(FRigUnit_PrepareForExecution::EventName);
-				ControlRig->Execute(FRigUnit_PostPrepareForExecution::EventName);
+				//UpdateGetAssetUserDataDelegate(Params.ControlRig);
+				Params.ControlRig->Execute(FRigUnit_PrepareForExecution::EventName);
+				Params.ControlRig->Execute(FRigUnit_PostPrepareForExecution::EventName);
 			}
 
 			// UpdateInputOutputMappingIfRequired was done in CacheBones, but there is no AnimNext equivalent
-			InstanceData->ControlRigHierarchyMappings.UpdateInputOutputMappingIfRequired(ControlRig
-				, ControlRig->GetHierarchy()
+			Params.ControlRigHierarchyMappings.UpdateInputOutputMappingIfRequired(Params.ControlRig
+				, Params.ControlRig->GetHierarchy()
 				, RefPose
 				, CurrentLOD
 				, TArray<FBoneReference>()
 				, TArray<FBoneReference>()
-				, InstanceData->NodeMappingContainer
-				, SharedData->bTransferPoseInGlobalSpace
-				, SharedData->bResetInputPoseToInitial);
+				, nullptr
+				, Params.bTransferPoseInGlobalSpace
+				, Params.bResetInputPoseToInitial);
 
-			InstanceData->bUpdateInputOutputMapping = false;
+			Params.bUpdateInputOutputMapping = false;
+			Params.bControlRigRequiresInitialization = false;
 		}
 
-		if (!InstanceData->ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
+		if (!Params.ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
 		{
-			InstanceData->ControlRigHierarchyMappings.PerformUpdateToDate(ControlRig
+			Params.ControlRigHierarchyMappings.PerformUpdateToDate(Params.ControlRig
 				, Hierarchy
 				, RefPose
 				, CurrentLOD
-				, InstanceData->NodeMappingContainer
-				, SharedData->bTransferPoseInGlobalSpace
-				, SharedData->bResetInputPoseToInitial);
+				, nullptr
+				, Params.bTransferPoseInGlobalSpace
+				, Params.bResetInputPoseToInitial);
 		}
 
 		// first update input to the system
-		UpdateInput(VM, KeyFrameState, ControlRig, KeyFrameState);
+		UpdateInput(VM, KeyFrameState, KeyFrameState);
 
-		if (InstanceData->bExecute)
+		if (bExecute)
 		{
-			const TGuardValue<bool> ResetCurrentTransfromsAfterConstructionGuard = ControlRig->GetResetCurrentTransformsAfterConstructionGuard(true);
+			const TGuardValue<bool> ResetCurrentTransfromsAfterConstructionGuard = Params.ControlRig->GetResetCurrentTransformsAfterConstructionGuard(true);
 
 #if WITH_EDITOR
 			if (Hierarchy->IsTracingChanges())
@@ -139,43 +205,43 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 #endif
 
 			// pick the event to run
-			if (SharedData->EventQueue.IsEmpty())
+			if (Params.EventQueue.IsEmpty())
 			{
-				if (InstanceData->bClearEventQueueRequired)
+				if (bClearEventQueueRequired)
 				{
-					ControlRig->SetEventQueue({ FRigUnit_BeginExecution::EventName });
-					InstanceData->bClearEventQueueRequired = false;
+					Params.ControlRig->SetEventQueue({ FRigUnit_BeginExecution::EventName });
+					bClearEventQueueRequired = false;
 				}
 			}
 			else
 			{
 				TArray<FName> EventNames;
-				Algo::Transform(SharedData->EventQueue, EventNames, [](const FControlRigEventName& InEventName)
+				Algo::Transform(Params.EventQueue, EventNames, [](const FControlRigEventName& InEventName)
 					{
 						return InEventName.EventName;
 					});
-				ControlRig->SetEventQueue(EventNames);
-				InstanceData->bClearEventQueueRequired = true;
+				Params.ControlRig->SetEventQueue(EventNames);
+				bClearEventQueueRequired = true;
 			}
 
-			if (ControlRig->IsAdditive())
+			if (Params.ControlRig->IsAdditive())
 			{
-				ControlRig->ClearPoseBeforeBackwardsSolve();
+				Params.ControlRig->ClearPoseBeforeBackwardsSolve();
 			}
 
 			// evaluate control rig
-			// UpdateGetAssetUserDataDelegate(ControlRig); // Removed in AnimNext, do we need an equivalent ?
-			ControlRig->Evaluate_AnyThread();
+			// UpdateGetAssetUserDataDelegate(Params.ControlRig); // Removed in AnimNext, do we need an equivalent ?
+			Params.ControlRig->Evaluate_AnyThread();
 
 #if ENABLE_ANIM_DEBUG
 #if UE_ENABLE_DEBUG_DRAWING
 			// When Control Rig is at editing time (in CR editor), draw instructions are consumed by ControlRigEditMode, so we need to skip drawing here.
-			const bool bShowDebug = (CVarAnimNodeControlRigDebug.GetValueOnAnyThread() == 1 && ControlRig->ExecutionType != ERigExecutionType::Editing);
+			const bool bShowDebug = (CVarAnimNodeControlRigDebug.GetValueOnAnyThread() == 1 && Params.ControlRig->ExecutionType != ERigExecutionType::Editing);
 			if (bShowDebug)
 			{
-				if (FRigVMDrawInterface* DebugDrawInterface = InstanceData->DebugDrawInterface)
+				if (Params.DebugDrawInterface)
 				{
-					QueueControlRigDrawInstructions(ControlRig, InstanceData->DebugDrawInterface, InstanceData->ComponentTransform);
+					QueueControlRigDrawInstructions(Params.DebugDrawInterface, Params.ComponentTransform);
 				}
 			}
 #endif
@@ -190,96 +256,103 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::
 		}
 
 		// now update output
-		UpdateOutput(VM, KeyFrameState, ControlRig, KeyFrameState);
+		UpdateOutput(VM, KeyFrameState, KeyFrameState);
 		
 		// remap mesh bone index attributes back to stack container (LOD/compact bone indices)
 		UE::UAF::FGenerationTools::RemapAttributes(Pose, MeshAttributeContainer, KeyFrameState.Attributes);
 	}
 }
 
-void FAnimNextControlRigTask::UpdateInput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::UAF::FKeyframeState& InOutput) const
+void FAnimNextControlRigTask::UpdateInput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UE::UAF::FKeyframeState& InOutput) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (!CanExecute(ControlRig))
+	if (!CanExecute())
 	{
 		return;
 	}
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	InstanceData->ControlRigHierarchyMappings.UpdateInput(ControlRig
+	Params.ControlRigHierarchyMappings.UpdateInput(Params.ControlRig
 		, InOutput
-		, InstanceData->InputSettings
-		, InstanceData->OutputSettings
-		, InstanceData->NodeMappingContainer
-		, InstanceData->bExecute
-		, SharedData->bTransferInputPose
-		, SharedData->bResetInputPoseToInitial
-		, SharedData->bTransferPoseInGlobalSpace
-		, SharedData->bTransferInputCurves);
+		, InputSettings
+		, OutputSettings
+		, nullptr
+		, bExecute
+		, Params.bTransferInputPose
+		, Params.bResetInputPoseToInitial
+		, Params.bTransferPoseInGlobalSpace
+		, Params.bTransferInputCurves);
 
-	InstanceData->ControlRigVariableMappings.UpdateCurveInputs(InstanceData->ControlRig, SharedData->InputMapping, InOutput.Curves);
+	Params.ControlRigVariableMappings.UpdateCurveInputs(Params.ControlRig, Params.InputMapping, InOutput.Curves);
 }
 
-void FAnimNextControlRigTask::UpdateOutput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::UAF::FKeyframeState& InOutput) const
+void FAnimNextControlRigTask::UpdateOutput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UE::UAF::FKeyframeState& InOutput) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (!CanExecute(ControlRig))
+	if (!CanExecute())
 	{
 		return;
 	}
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	InstanceData->ControlRigHierarchyMappings.UpdateOutput(ControlRig
+	Params.ControlRigHierarchyMappings.UpdateOutput(Params.ControlRig
 		, InOutput
-		, InstanceData->OutputSettings
-		, InstanceData->NodeMappingContainer
-		, InstanceData->bExecute
-		, SharedData->bTransferPoseInGlobalSpace);
+		, OutputSettings
+		, nullptr
+		, bExecute
+		, Params.bTransferPoseInGlobalSpace);
 
-	InstanceData->ControlRigVariableMappings.UpdateCurveOutputs(InstanceData->ControlRig, SharedData->OutputMapping, InOutput.Curves);
+	Params.ControlRigVariableMappings.UpdateCurveOutputs(Params.ControlRig, Params.OutputMapping, InOutput.Curves);
 }
 
-bool FAnimNextControlRigTask::CanExecute(const UControlRig* ControlRig) const
+bool FAnimNextControlRigTask::CanExecute() const
 {
 	if (CVarControlRigDisableExecutionAnimNext->GetInt() != 0)
 	{
 		return false;
 	}
 
-	if (!InstanceData->ControlRigHierarchyMappings.CanExecute())
+	if (!Params.ControlRigHierarchyMappings.CanExecute())
 	{
 		return false;
 	}
 
-	if (ControlRig)
+	if (Params.ControlRig)
 	{
-		return ControlRig->CanExecute();
+		return Params.ControlRig->CanExecute();
 	}
 
 	return false;
 }
 
-void FAnimNextControlRigTask::QueueControlRigDrawInstructions(UControlRig* ControlRig, FRigVMDrawInterface* DebugDrawInterface, const FTransform& ComponentTransform) const
+void FAnimNextControlRigTask::QueueControlRigDrawInstructions(FRigVMDrawInterface* InDebugDrawInterface, const FTransform& InComponentTransform) const
 {
-	ensure(ControlRig);
-	ensure(DebugDrawInterface);
+	ensure(Params.ControlRig);
+	ensure(InDebugDrawInterface);
 
-	if (ControlRig && DebugDrawInterface)
+	if (Params.ControlRig && InDebugDrawInterface)
 	{
-		for (FRigVMDrawInstruction& Instruction : ControlRig->GetDrawInterface().Instructions)
+		for (FRigVMDrawInstruction& Instruction : Params.ControlRig->GetDrawInterface().Instructions)
 		{
 			if (!Instruction.IsValid())
 			{
 				continue;
 			}
 
-			const FTransform InstructionTransform = Instruction.Transform * ComponentTransform;
+			const FTransform InstructionTransform = Instruction.Transform * InComponentTransform;
 			Instruction.Transform = InstructionTransform;
-			DebugDrawInterface->DrawInstruction(Instruction);
+			InDebugDrawInterface->DrawInstruction(Instruction);
 		}
 	}
 }
+
+#if UE_ENABLE_DEBUG_DRAWING
+void FAnimNextControlRigTask::SetComponentTransform(const FTransform& InComponentTransform)
+{
+	Params.ComponentTransform = InComponentTransform;
+}
+#endif
