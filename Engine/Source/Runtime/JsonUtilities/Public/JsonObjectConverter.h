@@ -56,8 +56,13 @@ class FJsonObjectConverter
 {
 public:
 
-	/** FName case insensitivity can make the casing of UPROPERTIES unpredictable. Attempt to standardize output. */
-	static JSONUTILITIES_API FString StandardizeCase(const FString &StringIn);
+	/**
+	 * FName case insensitivity can make the casing of UPROPERTIES unpredictable. Attempt to standardize output.
+	 * See StandardizeCaseInPlace() for an in-place equivalent.
+	 */
+	[[nodiscard]] static JSONUTILITIES_API FString StandardizeCase(const FString &StringIn);
+
+	static JSONUTILITIES_API void StandardizeCaseInPlace(FString& String);
 
 	/** Parse an FText from a json object (assumed to be of the form where keys are culture codes and values are strings) */
 	static JSONUTILITIES_API bool GetTextFromObject(const TSharedRef<FJsonObject>& Obj, FText& TextOut);

@@ -69,6 +69,15 @@ public:
 			return Result;
 		}
 
+		template <template <class> class TPrintPolicy = TPrettyJsonPrintPolicy>
+		FUtf8String ToUtf8String() const
+		{
+			FUtf8String Result;
+			auto JsonWriter = TJsonWriterFactory<UTF8CHAR, TPrintPolicy<UTF8CHAR>>::Create(&Result);
+			FJsonSerializer::Serialize(Object, JsonWriter);
+			return Result;
+		}
+
 		int Num() const
 		{
 			return Object->Values.Num();

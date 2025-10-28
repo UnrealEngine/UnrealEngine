@@ -23,13 +23,22 @@
 
 FString FJsonObjectConverter::StandardizeCase(const FString &StringIn)
 {
-	// this probably won't work for all cases, consider downcasing the string fully
 	FString FixedString = StringIn;
-	FixedString[0] = FChar::ToLower(FixedString[0]); // our JSON classes/variable start lower case
-	FixedString.ReplaceInline(TEXT("ID"), TEXT("Id"), ESearchCase::CaseSensitive); // Id is standard instead of ID, some of our fnames use ID
+	StandardizeCaseInPlace(FixedString);
 	return FixedString;
 }
 
+void FJsonObjectConverter::StandardizeCaseInPlace(FString& String)
+{
+	if (String.IsEmpty())
+	{
+		return;
+	}
+
+	// this probably won't work for all cases, consider downcasing the string fully
+	String[0] = FChar::ToLower(String[0]); // our JSON classes/variable start lower case
+	String.ReplaceInline(TEXT("ID"), TEXT("Id"), ESearchCase::CaseSensitive); // Id is standard instead of ID, some of our fnames use ID
+}
 
 namespace
 {
@@ -201,7 +210,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 				{
 					if (!EnumHasAnyFlags(ConversionFlags, EJsonObjectConversionFlags::SkipStandardizeCase))
 					{
-						KeyString = FJsonObjectConverter::StandardizeCase(KeyString);
+						FJsonObjectConverter::StandardizeCaseInPlace(KeyString);
 					}
 				}
 				Out->SetField(KeyString, ValueElement);
@@ -396,7 +405,7 @@ bool UStructToJsonAttributesWithContainer(const UStruct* StructDefinition, const
 		FString VariableName = Property->GetAuthoredName();
 		if (!EnumHasAnyFlags(ConversionFlags, EJsonObjectConversionFlags::SkipStandardizeCase))
 		{
-			VariableName = FJsonObjectConverter::StandardizeCase(VariableName);
+			FJsonObjectConverter::StandardizeCaseInPlace(VariableName);
 		}
 
 		// convert the property to a FJsonValue

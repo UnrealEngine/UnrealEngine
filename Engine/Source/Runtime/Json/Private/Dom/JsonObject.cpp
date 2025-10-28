@@ -242,16 +242,21 @@ bool FJsonObject::TryGetObjectField(FStringView FieldName, const TSharedPtr<FJso
 	return Field.IsValid() && Field->TryGetObject(OutObject);
 }
 
-void FJsonObject::SetObjectField(FString&& FieldName, const TSharedPtr<FJsonObject>& JsonObject)
+void FJsonObject::SetObjectField(FString&& FieldName, TSharedPtr<FJsonObject>&& JsonObject)
 {
 	if (JsonObject.IsValid())
 	{
-		this->Values.Add(MoveTemp(FieldName), MakeShared<FJsonValueObject>(JsonObject.ToSharedRef()));
+		this->Values.Emplace(MoveTemp(FieldName), MakeShared<FJsonValueObject>(MoveTemp(JsonObject)));
 	}
 	else
 	{
-		this->Values.Add(MoveTemp(FieldName), MakeShared<FJsonValueNull>());
+		this->Values.Emplace(MoveTemp(FieldName), MakeShared<FJsonValueNull>());
 	}
+}
+
+void FJsonObject::SetObjectField(FString&& FieldName, const TSharedPtr<FJsonObject>& JsonObject)
+{
+	SetObjectField(MoveTemp(FieldName), TSharedPtr<FJsonObject>(JsonObject));
 }
 
 void FJsonObject::SetObjectField(const FString& FieldName, const TSharedPtr<FJsonObject>& JsonObject)

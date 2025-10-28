@@ -293,6 +293,7 @@ public:
 	JSON_API bool TryGetObjectField(FStringView FieldName, const TSharedPtr<FJsonObject>*& OutObject) const;
 
 	/** Set an ObjectField named FieldName and value of JsonObject */
+	JSON_API void SetObjectField(FString&& FieldName, TSharedPtr<FJsonObject>&& JsonObject);
 	JSON_API void SetObjectField(FString&& FieldName, const TSharedPtr<FJsonObject>& JsonObject);
 	JSON_API void SetObjectField(const FString& FieldName, const TSharedPtr<FJsonObject>& JsonObject);
 
