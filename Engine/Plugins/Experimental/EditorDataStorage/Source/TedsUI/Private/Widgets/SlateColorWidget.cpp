@@ -63,12 +63,18 @@ TSharedPtr<SWidget> FSlateColorWidgetConstructor::CreateWidget(UE::Editor::DataS
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
 
 	FPointerEventHandler OnMouseButtonDown;
-	const bool* IsEditable = Arguments.FindForColumn<FSlateColorColumn>(UE::Editor::DataStorage::IsEditableName).TryGetExact<bool>();
+	
+	UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = Arguments.FindForColumn<FSlateColorColumn>(UE::Editor::DataStorage::IsEditableName);
 
-	// If the column is editable, summon a color picker on click
-	if(IsEditable && *IsEditable)
+	if (MetaDataEntryView.IsSet())
 	{
-		OnMouseButtonDown = FPointerEventHandler::CreateStatic(&UE::SlateColorWidget::Private::SummonColorPicker, DataStorage, TargetRow);
+		const bool* IsEditable = MetaDataEntryView.TryGetExact<bool>();
+		
+		// If the column is editable, summon a color picker on click
+		if(IsEditable && *IsEditable)
+		{
+			OnMouseButtonDown = FPointerEventHandler::CreateStatic(&UE::SlateColorWidget::Private::SummonColorPicker, DataStorage, TargetRow);
+		}
 	}
 	
 	return SNew(SHorizontalBox)

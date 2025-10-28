@@ -105,10 +105,20 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 {
 	using namespace UE::Editor::DataStorage;
 	TSharedRef<SWidget> Result = SNullWidget::NullWidget;
-	
-	const bool* IsEditable = Arguments.FindForColumn<FTypedElementLabelColumn>(IsEditableName).TryGetExact<bool>();
 
-	if (IsEditable && *IsEditable)
+	bool bEditable = false;
+	
+	FMetaDataEntryView MetaDataEntryView = Arguments.FindForColumn<FTypedElementLabelColumn>(UE::Editor::DataStorage::IsEditableName);
+
+	if (MetaDataEntryView.IsSet())
+	{
+		if (const bool* EditableMetaDataPtr = MetaDataEntryView.TryGetExact<bool>())
+		{
+			bEditable = *EditableMetaDataPtr;
+		}
+	}
+	
+	if (bEditable)
 	{
 		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 			
