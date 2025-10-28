@@ -143,7 +143,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	const IPoseHistory* PoseHistory = nullptr;
 	if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
 	{
-		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
+		PoseHistory = PoseHistoryProvider->GetPoseHistoryPtr();
 	}
 
 	if (!PoseHistory)

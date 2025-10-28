@@ -85,7 +85,7 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	{
 		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = UPoseSearchLibrary::FindPoseHistoryNode(StitchData.OverridePoseHistoryTag, AnimInstance))
 		{
-			PoseHistory = &PoseHistoryNode->GetPoseHistory();
+			PoseHistory = PoseHistoryNode->GetPoseHistoryPtr();
 		}
 	}
 

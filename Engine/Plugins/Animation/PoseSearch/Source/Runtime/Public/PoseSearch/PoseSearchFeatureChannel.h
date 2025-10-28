@@ -2,28 +2,17 @@
 
 #pragma once
 
-#include "IO/IoHash.h"
-#include "Interfaces/Interface_BoneReferenceSkeletonProvider.h"
 #include "DrawDebugHelpers.h"
+#include "Interfaces/Interface_BoneReferenceSkeletonProvider.h"
 #include "PoseSearch/PoseSearchRole.h"
+#include "PoseSearchFeatureVectorHelper.h"
+#include "PoseSearchFilter.h"
+#include "StructUtils/InstancedStruct.h"
 #include "PoseSearchFeatureChannel.generated.h"
 
 #define UE_API POSESEARCH_API
 
 class UPoseSearchSchema;
-
-UENUM()
-enum class EComponentStrippingVector : uint8
-{
-	// No component stripping.
-	None,
-
-	// Stripping X and Y components (matching only on the horizontal plane).
-	StripXY,
-
-	// Stripping Z (matching only vertically - caring only about the height of the feature).
-	StripZ,
-};
 
 UENUM()
 enum class EInputQueryPose : uint8
@@ -80,43 +69,16 @@ typedef TStringBuilder<256> TLabelBuilder;
 
 #endif // WITH_EDITOR
 
-/** Helper class for extracting and encoding features into a float buffer */
-class FFeatureVectorHelper
-{
-public:
-	static UE_API int32 GetVectorCardinality(EComponentStrippingVector ComponentStrippingVector);
-	static UE_API void EncodeVector(TArrayView<float> Values, int32 DataOffset, const FVector& Vector, EComponentStrippingVector ComponentStrippingVector, bool bNormalize);
-	static UE_API FVector DecodeVector(TConstArrayView<float> Values, int32 DataOffset, EComponentStrippingVector ComponentStrippingVector);
-
-	static UE_API void EncodeVector2D(TArrayView<float> Values, int32 DataOffset, const FVector2D& Vector2D);
-	static UE_API FVector2D DecodeVector2D(TConstArrayView<float> Values, int32 DataOffset);
-
-	static UE_API void EncodeFloat(TArrayView<float> Values, int32 DataOffset, const float Value);
-	static UE_API float DecodeFloat(TConstArrayView<float> Values, int32 DataOffset);
-
-	static UE_API void Copy(TArrayView<float> Values, int32 DataOffset, int32 DataCardinality, TConstArrayView<float> OriginValues);
-};
-
 } // namespace UE::PoseSearch
-
-class IPoseSearchFilter
-{
-public:
-	virtual ~IPoseSearchFilter() {}
-
-	// if true this filter will be evaluated
-	virtual bool IsFilterActive() const { return false; }
-	
-	// if it returns false the pose candidate will be discarded
-	virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const { return true; }
-};
 
 //////////////////////////////////////////////////////////////////////////
 // Feature channels interface
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCLASS(MinimalAPI, Abstract, BlueprintType, EditInlineNew)
 class UPoseSearchFeatureChannel : public UObject, public IBoneReferenceSkeletonProvider, public IPoseSearchFilter
 {
 	GENERATED_BODY()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
 	int32 GetChannelCardinality() const { checkSlow(ChannelCardinality >= 0); return ChannelCardinality; }
@@ -134,12 +96,15 @@ public:
 
 	virtual void AddDependentChannels(UPoseSearchSchema* Schema) const {}
 
+	int32 GetNumFilters() const { return Filters.Num(); }
+	const FPoseSearchFilter* GetFilter(int32 FilterIndex) const { return Filters[FilterIndex].GetPtr<FPoseSearchFilter>(); }
+
 	virtual EPermutationTimeType GetPermutationTimeType() const { return EPermutationTimeType::UseSampleTime; }
 	static UE_API void GetPermutationTimeOffsets(EPermutationTimeType PermutationTimeType, float DesiredPermutationTimeOffset, float& OutPermutationSampleTimeOffset, float& OutPermutationOriginTimeOffset);
 
 #if ENABLE_DRAW_DEBUG
 	// Draw this channel's data for the given pose vector
-	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const {}
+	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const;
 #endif //ENABLE_DRAW_DEBUG
 
 #if WITH_EDITOR
@@ -168,6 +133,10 @@ public:
 	UE_API virtual const UE::PoseSearch::FRole GetDefaultRole() const;
 #endif
 
+#if WITH_EDITORONLY_DATA
+	virtual FLinearColor GetDebugColor() const { return FLinearColor::White; }
+#endif // WITH_EDITORONLY_DATA
+
 	// IBoneReferenceSkeletonProvider interface
 	// Note this function is exclusively for FBoneReference details customization
 	UE_API USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
@@ -184,6 +153,8 @@ protected:
 
 	UPROPERTY(Transient)
 	int32 ChannelCardinality = INDEX_NONE;
-};
 
+	UPROPERTY(EditAnywhere, Category = "Filters", meta = (ExcludeBaseStruct, BaseStruct = "/Script/PoseSearch.PoseSearchFilter"))
+	TArray<FInstancedStruct> Filters;
+};
 #undef UE_API

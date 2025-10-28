@@ -66,6 +66,10 @@ public:
 	UE_API virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
 	virtual FName GetNormalizationGroup() const override { return NormalizationGroup; }
 #endif
+
+#if WITH_EDITORONLY_DATA
+	virtual FLinearColor GetDebugColor() const override { return DebugColor; }
+#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

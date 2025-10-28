@@ -363,11 +363,13 @@ void UPoseSearchFeatureChannel_Phase::DebugDraw(const UE::PoseSearch::FDebugDraw
 
 	if (DrawParams.IsAnyWeightRelevant(this))
 	{
+		Super::DebugDraw(DrawParams, PoseVector);
+
 		FColor Color;
 #if WITH_EDITORONLY_DATA
 		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-		Color = FLinearColor::Yellow.ToFColor(true);
+		Color = FColor::Yellow;
 #endif // WITH_EDITORONLY_DATA
 
 		const FVector2D Phase = FFeatureVectorHelper::DecodeVector2D(PoseVector, ChannelDataOffset);

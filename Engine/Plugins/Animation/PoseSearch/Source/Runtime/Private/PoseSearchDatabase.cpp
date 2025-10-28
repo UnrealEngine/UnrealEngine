@@ -147,138 +147,10 @@ FPoseSearchDatabaseAnimationAsset UpgradeToDatabaseAnimationAsset(FInstancedStru
 	return PoseSearchDatabaseAnimationAsset;
 }
 
-struct FSearchFilters
-{
-	FSearchFilters(const UPoseSearchSchema* Schema, TConstArrayView<int32> NonSelectableIdx, TConstArrayView<int32> SelectableAssetIdx, bool bAddBlockTransitionFilter)
-	{
-		if (bAddBlockTransitionFilter)
-		{
-			Filters.Add(&BlockTransitionFilter);
-		}
-
-		if (NonSelectableIdxFilter.Init(NonSelectableIdx).IsFilterActive())
-		{
-			Filters.Add(&NonSelectableIdxFilter);
-		}
-
-		if (SelectableAssetIdxFilter.Init(SelectableAssetIdx).IsFilterActive())
-		{
-			Filters.Add(&SelectableAssetIdxFilter);
-		}
-
-		for (const IPoseSearchFilter* Filter : Schema->GetChannels())
-		{
-			if (Filter->IsFilterActive())
-			{
-				Filters.Add(Filter);
-			}
-		}
-	}
-
-	// @todo: template this with bAlignedAndPadded to be able to use faster ComparePoses
-	bool AreFiltersValid(const FSearchIndex& SearchIndex, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, TConstArrayView<float> DynamicWeightsSqrt, int32 PoseIdx
-#if UE_POSE_SEARCH_TRACE_ENABLED
-		, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, UE::PoseSearch::FSearchContext& SearchContext, const UPoseSearchDatabase* Database
-#endif // UE_POSE_SEARCH_TRACE_ENABLED
-	) const
-	{
-		for (const IPoseSearchFilter* Filter : Filters)
-		{
-			if (!Filter->IsFilterValid(PoseValues, QueryValues, PoseIdx, SearchIndex.PoseMetadata[PoseIdx]))
-			{
-#if UE_POSE_SEARCH_TRACE_ENABLED
-				if (Filter == &NonSelectableIdxFilter)
-				{
-					// candidate already added to SearchContext.BestCandidates by PopulateNonSelectableIdx
-				}
-				else if (Filter == &SelectableAssetIdxFilter)
-				{
-					SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_AssetIdxFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
-				}
-				else if (Filter == &BlockTransitionFilter)
-				{
-					SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_BlockTransition, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
-				}
-				else
-				{
-					SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_PoseFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
-				}
-#endif // UE_POSE_SEARCH_TRACE_ENABLED
-				return false;
-			}
-		}
-		return true;
-	};
-
-private:
-	struct FNonSelectableIdxFilter : public IPoseSearchFilter
-	{
-		const FNonSelectableIdxFilter& Init(TConstArrayView<int32> InNonSelectableIdx)
-		{
-			check(Algo::IsSorted(InNonSelectableIdx));
-			NonSelectableIdx = InNonSelectableIdx;
-			return *this;
-		}
-
-		virtual bool IsFilterActive() const override
-		{
-			return !NonSelectableIdx.IsEmpty();
-		}
-
-		virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const FPoseMetadata& Metadata) const override
-		{
-			return Algo::BinarySearch(NonSelectableIdx, PoseIdx) == INDEX_NONE;
-		}
-
-		TConstArrayView<int32> NonSelectableIdx;
-	};
-
-	struct FSelectableAssetIdxFilter : public IPoseSearchFilter
-	{
-		const FSelectableAssetIdxFilter& Init(TConstArrayView<int32> InSelectableAssetIdxFilter)
-		{
-			check(Algo::IsSorted(InSelectableAssetIdxFilter));
-			SelectableAssetIdxFilter = InSelectableAssetIdxFilter;
-			return *this;
-		}
-
-		virtual bool IsFilterActive() const override
-		{
-			return !SelectableAssetIdxFilter.IsEmpty();
-		}
-
-		virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const FPoseMetadata& Metadata) const override
-		{
-			return Algo::BinarySearch(SelectableAssetIdxFilter, int32(Metadata.GetAssetIndex())) != INDEX_NONE;
-		}
-
-		TConstArrayView<int32> SelectableAssetIdxFilter;
-	};
-
-	struct FBlockTransitionFilter : public IPoseSearchFilter
-	{
-		virtual bool IsFilterActive() const override
-		{
-			return true;
-		}
-
-		virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const FPoseMetadata& Metadata) const override
-		{
-			return !Metadata.IsBlockTransition();
-		}
-	};
-
-	FNonSelectableIdxFilter NonSelectableIdxFilter;
-	FSelectableAssetIdxFilter SelectableAssetIdxFilter;
-	FBlockTransitionFilter BlockTransitionFilter;
-
-	TArray<const IPoseSearchFilter*, TInlineAllocator<64, TMemStackAllocator<>>> Filters;
-};
-
 template<bool bReconstructPoseValues, bool bAlignedAndPadded>
 static inline void EvaluatePoseKernel(FSearchResults& SearchResults, const FSearchIndex& SearchIndex, TConstArrayView<float> QueryValues, TArrayView<float> ReconstructedPoseValuesBuffer,
 	int32 PoseIdx, int32 EventPoseIdx, const FSearchFilters& SearchFilters, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend,
-	FSearchContext& SearchContext, const UPoseSearchDatabase* Database, TConstArrayView<float> DynamicWeightsSqrt
+	const UPoseSearchDatabase* Database, TConstArrayView<float> DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 	, bool bTrackResult = true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -293,7 +165,7 @@ static inline void EvaluatePoseKernel(FSearchResults& SearchResults, const FSear
 
 	if (SearchFilters.AreFiltersValid(SearchIndex, PoseValues, QueryValues, DynamicWeightsSqrt, PoseIdx
 #if UE_POSE_SEARCH_TRACE_ENABLED
-		, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, Database
+		, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, Database
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 	))
 	{
@@ -314,7 +186,7 @@ static inline void EvaluatePoseKernel(FSearchResults& SearchResults, const FSear
 		if (bTrackResult)
 		{
 			// @todo: add tracking for EventPoseIdx
-			SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::Valid_Pose, Result.PoseCost);
+			SearchFilters.GetSearchContext().Track(Database, PoseIdx, EPoseCandidateFlags::Valid_Pose, Result.PoseCost);
 		}
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 	}
@@ -1971,7 +1843,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 
 		// NonSelectableIdx are already filtered out inside the kdtree search.
 		// Also kdtrees don't contain block transition poses by construction, so FSearchFilters input bAddBlockTransitionFilter can be set to false
-		const FSearchFilters SearchFilters(Schema, bRunNonSelectableIdxPostKDTree ? NonSelectableIdx : TConstArrayView<int32>(), SelectableAssetIdx, false);
+		const FSearchFilters SearchFilters(Schema, bRunNonSelectableIdxPostKDTree ? NonSelectableIdx : TConstArrayView<int32>(), SelectableAssetIdx, false, QueryValues, SearchContext);
 		
 		// are the PCAValues pruned out of duplicates (multiple poses are associated with the same PCAValuesVectorIdx)
 		if (bArePCAValuesPruned)
@@ -1992,7 +1864,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 						const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 						for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 						{
-							EvaluatePoseKernel<true, true>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+							EvaluatePoseKernel<true, true>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 								, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2011,7 +1883,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 						const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 						for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 						{
-							EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+							EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 								, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2034,7 +1906,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 						const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 						for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 						{
-							EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+							EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 								, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2053,7 +1925,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 						const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 						for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 						{
-							EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+							EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 								, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2078,7 +1950,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 			{
 				for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 				{
-					EvaluatePoseKernel<true, true>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<true, true>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 	#if UE_POSE_SEARCH_TRACE_ENABLED
 						, true
 	#endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2092,7 +1964,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 			{
 				for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 				{
-					EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2110,7 +1982,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 			{
 				for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 				{
-					EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2125,7 +1997,7 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 			{
 				for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 				{
-					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2210,7 +2082,7 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 		);
 		
-		const FSearchFilters SearchFilters(Schema, NonSelectableIdx, SelectableAssetIdx, SearchIndex.bAnyBlockTransition);
+		const FSearchFilters SearchFilters(Schema, NonSelectableIdx, SelectableAssetIdx, SearchIndex.bAnyBlockTransition, QueryValues, SearchContext);
 
 		// @todo: implement a FVPTreeDataSource for aligned and padded features vector like CompareAlignedPoses does 
 		FVPTreeDataSource DataSource(SearchIndex);
@@ -2232,7 +2104,7 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 				const TConstArrayView<int32> PoseIndexes = SearchIndex.ValuesVectorToPoseIndexes[IndexDistance.Index];
 				for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 				{
-					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2250,7 +2122,7 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 				const FIndexDistance& IndexDistance = UnsortedResults[ResultIndex];
 
 				// @todo: IndexDistance.Distance is the Sqrt(DissimilarityCost), so there's no need to calculate it again in SearchIndex.ComparePoses
-				EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), IndexDistance.Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+				EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), IndexDistance.Index, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 					, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2324,7 +2196,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 		);
 
-		const FSearchFilters SearchFilters(Schema, NonSelectableIdx, FSelectableAssetIdx(), SearchIndex.bAnyBlockTransition);
+		const FSearchFilters SearchFilters(Schema, NonSelectableIdx, FSelectableAssetIdx(), SearchIndex.bAnyBlockTransition, QueryValues, SearchContext);
 
 		if (SelectableAssetIdx.IsEmpty())
 		{
@@ -2336,7 +2208,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 				check(IsAligned(ReconstructedPoseValuesBuffer.GetData(), alignof(VectorRegister4Float)));
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, bTrackResults
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2351,7 +2223,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 			{
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, bTrackResults
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2366,7 +2238,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 			{
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, bTrackResults
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2395,7 +2267,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+						EvaluatePoseKernel<true, false>(SearchResults, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 							, bTrackResults
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2416,7 +2288,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+						EvaluatePoseKernel<false, true>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 							, bTrackResults
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2437,7 +2309,7 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+						EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, INDEX_NONE, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 							, bTrackResults
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2523,13 +2395,13 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 				);
 			}
 
-			FSearchFilters SearchFilters(Schema, NonSelectableIdx, SelectableAssetIdx, SearchIndex.bAnyBlockTransition);
+			FSearchFilters SearchFilters(Schema, NonSelectableIdx, SelectableAssetIdx, SearchIndex.bAnyBlockTransition, QueryValues, SearchContext);
 
 			if (FMath::IsNearlyZero(EventToSearch.TimeToEvent))
 			{
 				for (int32 EventPoseIdx : PosesWithEvent)
 				{
-					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), EventPoseIdx, EventPoseIdx, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+					EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), EventPoseIdx, EventPoseIdx, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 						, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -2551,7 +2423,7 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 					SearchIndexAsset.IteratePoseIndexesOverTime(EventTime - TimeToEventEnd, EventTime - TimeToEventStart, Schema->SampleRate,
 						[this, &SearchResults, &SearchIndex, &QueryValues, EventPoseIdx, &SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, &SearchContext, &DynamicWeightsSqrt](int32 PoseIdx)
 						{
-							EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, EventPoseIdx, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, SearchContext, this, DynamicWeightsSqrt
+							EvaluatePoseKernel<false, false>(SearchResults, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, EventPoseIdx, SearchFilters, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, this, DynamicWeightsSqrt
 #if UE_POSE_SEARCH_TRACE_ENABLED
 								, true
 #endif // UE_POSE_SEARCH_TRACE_ENABLED

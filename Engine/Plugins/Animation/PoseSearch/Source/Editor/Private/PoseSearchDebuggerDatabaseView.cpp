@@ -739,7 +739,14 @@ void SDebuggerDatabaseView::PopulateViewRows()
 
 				if (RowDataA.DbAssetIdx == RowDataB.DbAssetIdx)
 				{
-					return RowDataA.PoseCost < RowDataB.PoseCost;
+					const bool bIsRowDataAValid = EnumHasAnyFlags(RowDataA.PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask);
+					const bool bIsRowDataBValid = EnumHasAnyFlags(RowDataB.PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask);
+
+					if (bIsRowDataAValid == bIsRowDataBValid)
+					{
+						return RowDataA.PoseCost < RowDataB.PoseCost;
+					}
+					return bIsRowDataAValid;
 				}
 				return RowDataA.DbAssetIdx < RowDataB.DbAssetIdx;
 			});

@@ -121,6 +121,10 @@ public:
 	// IBoneReferenceSkeletonProvider interface
 	UE_API USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
 #endif
+
+#if WITH_EDITORONLY_DATA
+	virtual FLinearColor GetDebugColor() const override { return DebugColor; }
+#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

@@ -154,11 +154,13 @@ void UPoseSearchFeatureChannel_Distance::DebugDraw(const UE::PoseSearch::FDebugD
 
 	if (bDrawInjectAdditionalDebugChannels || DrawParams.IsAnyWeightRelevant(this))
 	{
+		Super::DebugDraw(DrawParams, PoseVector);
+
 		FColor Color;
 #if WITH_EDITORONLY_DATA
 		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-		Color = FLinearColor::Blue.ToFColor(true);
+		Color = FColor::Blue;
 #endif // WITH_EDITORONLY_DATA
 
 		float PermutationSampleTimeOffset = 0.f;

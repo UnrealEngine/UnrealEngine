@@ -143,6 +143,8 @@ void UPoseSearchFeatureChannel_Trajectory::DebugDraw(const UE::PoseSearch::FDebu
 
 	if (DrawParams.IsAnyWeightRelevant(this))
 	{
+		Super::DebugDraw(DrawParams, PoseVector);
+
 		TArray<const UPoseSearchFeatureChannel_Position*, TInlineAllocator<32>> Positions;
 		for (const TObjectPtr<UPoseSearchFeatureChannel>& SubChannelPtr : GetSubChannels())
 		{
@@ -170,7 +172,7 @@ void UPoseSearchFeatureChannel_Trajectory::DebugDraw(const UE::PoseSearch::FDebu
 #if WITH_EDITORONLY_DATA
 				Color = Positions[i]->DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-				Color = FLinearColor::Blue.ToFColor(true);
+				Color = FColor::Blue;
 #endif // WITH_EDITORONLY_DATA
 
 				if (Positions.Num() == 1 || PrevTimeOffset * CurrTimeOffset < UE_KINDA_SMALL_NUMBER)

@@ -1025,14 +1025,16 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 		if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(CurResultDatabase, ERequestAsyncBuildFlag::ContinueRequest))
 #endif // WITH_EDITOR
 		{
-			FDebugDrawParams DrawParams(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), CurResultDatabase);
+			FDebugDrawParams DrawParams;
 			if (bDebugDrawCurResult)
 			{
+				DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), CurResultDatabase, FDebugDrawParams::EDrawContext::DrawCandidate);
 				DrawParams.DrawFeatureVector(SearchResult.PoseIdx);
 			}
 
 			if (bDebugDrawQuery)
 			{
+				DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), CurResultDatabase, FDebugDrawParams::EDrawContext::DrawQuery);
 				DrawParams.DrawFeatureVector(SearchContext.GetOrBuildQuery(CurResultDatabase->Schema));
 			}
 		}
@@ -1102,11 +1104,19 @@ void UPoseSearchLibrary::MotionMatch(
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
 	if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance))
 	{
-		PoseHistories.Add(&PoseHistoryNode->GetPoseHistory());
+		if (const FPoseHistory* PoseHistory = PoseHistoryNode->GetPoseHistoryPtr())
+		{
+			PoseHistories.Add(PoseHistory);
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - Couldn't find a valid pose history in the pose history node '%s'"), *PoseHistoryName.ToString());
+			return;
+		}
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - Couldn't find pose history with name '%s'"), *PoseHistoryName.ToString());
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - Couldn't find pose history node with name '%s'"), *PoseHistoryName.ToString());
 		return;
 	}
 
@@ -1377,21 +1387,17 @@ void UPoseSearchLibrary::MotionMatch(
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	if (SearchResult.IsValid())
 	{
-		const bool bDrawMatch = GVarAnimMotionMatchDrawMatchEnable;
-		const bool bDrawquery = GVarAnimMotionMatchDrawQueryEnable;
-
-		if (bDrawMatch || bDrawquery)
+		FDebugDrawParams DrawParams;
+		if (GVarAnimMotionMatchDrawMatchEnable)
 		{
-			FDebugDrawParams DrawParams(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), SearchResult.Database.Get());
-			if (bDrawMatch)
-			{
-				DrawParams.DrawFeatureVector(SearchResult.PoseIdx);
-			}
+			DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), SearchResult.Database.Get(), FDebugDrawParams::EDrawContext::DrawCandidate);
+			DrawParams.DrawFeatureVector(SearchResult.PoseIdx);
+		}
 
-			if (bDrawquery)
-			{
-				DrawParams.DrawFeatureVector(SearchContext.GetOrBuildQuery(SearchResult.Database->Schema));
-			}
+		if (GVarAnimMotionMatchDrawQueryEnable)
+		{
+			DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), SearchResult.Database.Get(), FDebugDrawParams::EDrawContext::DrawQuery);
+			DrawParams.DrawFeatureVector(SearchContext.GetOrBuildQuery(SearchResult.Database->Schema));
 		}
 	}
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG

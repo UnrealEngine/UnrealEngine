@@ -69,7 +69,7 @@ public:
 		const IPoseHistory* PoseHistory = nullptr;
 		if (FPoseHistoryProvider* PoseHistoryProvider = GraphContext.GetMessage<FPoseHistoryProvider>())
 		{
-			PoseHistory = &PoseHistoryProvider->GetPoseHistory();
+			PoseHistory = PoseHistoryProvider->GetPoseHistoryPtr();
 		}
 
 		UE::Anim::IPoseSearchProvider::FSearchResult ProviderResult;

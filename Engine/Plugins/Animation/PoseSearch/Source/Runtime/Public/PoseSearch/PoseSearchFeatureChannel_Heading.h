@@ -124,6 +124,10 @@ public:
 	UE_API USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
 #endif
 
+#if WITH_EDITORONLY_DATA
+	virtual FLinearColor GetDebugColor() const override { return DebugColor; }
+#endif // WITH_EDITORONLY_DATA
+
 	UE_API FVector GetAxis(const FQuat& Rotation) const;
 	static UE_API void FindOrAddToSchema(UPoseSearchSchema* Schema, float SampleTimeOffset, const FName& BoneName, const UE::PoseSearch::FRole& Role, EHeadingAxis HeadingAxis = EHeadingAxis::X, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime);
 };

@@ -138,6 +138,8 @@ FString FInteractionAvailability::GetPoseHistoryName() const
 
 const UE::PoseSearch::IPoseHistory* FInteractionAvailability::GetPoseHistory(const UObject* AnimContext) const
 {
+	using namespace UE::PoseSearch;
+
 	if (PoseHistory)
 	{
 		return PoseHistory;
@@ -147,7 +149,10 @@ const UE::PoseSearch::IPoseHistory* FInteractionAvailability::GetPoseHistory(con
 	{
 		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseSearchHistoryCollector = UPoseSearchLibrary::FindPoseHistoryNode(PoseHistoryName, AnimInstance))
 		{
-			return &PoseSearchHistoryCollector->GetPoseHistory();
+			if (const FPoseHistory* PoseHistoryFromCollector = PoseSearchHistoryCollector->GetPoseHistoryPtr())
+			{
+				return PoseHistoryFromCollector;
+			}
 		}
 	}
 

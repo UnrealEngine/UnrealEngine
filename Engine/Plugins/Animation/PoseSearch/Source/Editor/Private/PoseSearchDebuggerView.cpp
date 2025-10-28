@@ -106,11 +106,21 @@ FText GenerateSearchNameWithBestScore(const FTraceMotionMatchingStateMessage& Mo
 	{
 		for (const FTraceMotionMatchingStatePoseEntry& PoseEntry : DbEntry.PoseEntries)
 		{
-			BestCost = FMath::Min(PoseEntry.Cost, BestCost);
+			if (EnumHasAnyFlags(PoseEntry.PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask))
+			{
+				BestCost = FMath::Min(PoseEntry.Cost, BestCost);
+			}
 		}
 	}
 
-	StringBuilder.Appendf(TEXT(" [%.3f]"), BestCost);
+	if (FMath::IsNearlyEqual(BestCost, UE_MAX_FLT))
+	{
+		StringBuilder.Appendf(TEXT(" [Invalid]"), BestCost);
+	}
+	else
+	{
+		StringBuilder.Appendf(TEXT(" [%.3f]"), BestCost);
+	}
 	return FText::FromString(StringBuilder.ToString());
 }
 
@@ -403,7 +413,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 						if (!DrawParams)
 						{
 							DrawParams = &CachedDebugDrawParams.Add(RowDatabase);
-							DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, RowDatabase);
+							DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, RowDatabase, FDebugDrawParams::EDrawContext::DrawCandidate);
 						}
 
 						DrawParams->DrawFeatureVector(Row->PoseIdx);
@@ -420,6 +430,9 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		// Draw queries: either the one for the selected row databases or ALL of them
 		if (Model->GetDrawQuery())
 		{
+			// resetting CachedDebugDrawParams since we're now drawing the queries, that have a different drawing context
+			CachedDebugDrawParams.Reset();
+
 			for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State->DatabaseEntries)
 			{
 				const UPoseSearchDatabase* Database = ResolveDatabaseFromId(DbEntry.DatabaseId);
@@ -432,7 +445,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 					if (!DrawParams)
 					{
 						DrawParams = &CachedDebugDrawParams.Add(Database);
-						DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, Database);
+						DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, Database, FDebugDrawParams::EDrawContext::DrawQuery);
 					}
 
 					DrawParams->DrawFeatureVector(DbEntry.QueryVector);

@@ -47,16 +47,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	static UE_API FPoseHistoryReference GetPoseHistoryReference(const FPoseSearchHistoryCollectorAnimNodeReference& Node);
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	
-	UE_DEPRECATED(5.6, "Please use GetPoseHistoryNodeTrajectory that takes in FTransformTrajectory instead")
-	static UE_API void GetPoseHistoryNodeTrajectory(const FPoseSearchHistoryCollectorAnimNodeReference& PoseSearchHistoryCollectorNode, FPoseSearchQueryTrajectory& Trajectory);
-	
-	UE_DEPRECATED(5.6, "Please use GetPoseHistoryNodeTrajectory that takes in FTransformTrajectory instead")
-	static UE_API void SetPoseHistoryNodeTrajectory(const FPoseSearchHistoryCollectorAnimNodeReference& PoseSearchHistoryCollectorNode, const FPoseSearchQueryTrajectory& Trajectory);
-	
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #undef UE_API

@@ -189,10 +189,10 @@ static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimCo
 
 //////////////////////////////////////////////////////////////////////////
 // FDebugDrawParams
-FDebugDrawParams::FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
+FDebugDrawParams::FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext)
 : FDebugDrawParams()
 {
-	Init(InAnimContexts, InPoseHistories, InRoleToIndex, InDatabase);
+	Init(InAnimContexts, InPoseHistories, InRoleToIndex, InDatabase, InDrawContext);
 }
 
 FDebugDrawParams::FDebugDrawParams(const FDebugDrawParams& Other)
@@ -200,6 +200,7 @@ FDebugDrawParams::FDebugDrawParams(const FDebugDrawParams& Other)
 , PoseHistories(Other.PoseHistories)
 , RoleToIndex(Other.RoleToIndex)
 , Database(Other.Database)
+, DrawContext(Other.DrawContext)
 , DynamicWeightsSqrtBuffer(Other.DynamicWeightsSqrtBuffer)
 {
 	// pointing DynamicWeightsSqrt this object internal DynamicWeightsSqrtBuffer memory buffer!
@@ -211,6 +212,7 @@ FDebugDrawParams::FDebugDrawParams(FDebugDrawParams&& Other)
 , PoseHistories(MoveTemp(Other.PoseHistories))
 , RoleToIndex(MoveTemp(Other.RoleToIndex))
 , Database(Other.Database)
+, DrawContext(Other.DrawContext)
 , DynamicWeightsSqrtBuffer(MoveTemp(Other.DynamicWeightsSqrtBuffer))
 {
 	// pointing DynamicWeightsSqrt this object internal DynamicWeightsSqrtBuffer memory buffer!
@@ -239,12 +241,13 @@ FDebugDrawParams& FDebugDrawParams::operator=(FDebugDrawParams&& Other)
 	return *this;
 }
 
-void FDebugDrawParams::Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
+void FDebugDrawParams::Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext)
 {
 	AnimContexts = InAnimContexts;
 	PoseHistories = InPoseHistories;
 	RoleToIndex = InRoleToIndex;
 	Database = InDatabase;
+	DrawContext = InDrawContext;
 
 	check(RoleToIndex.Num() == PoseHistories.Num());
 	check(IsValid(RoleToIndex));
@@ -573,13 +576,13 @@ void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, 
 	}
 }
 
-void FDebugDrawParams::DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float Width, int32 Segments, const FColor& Color, float Thickness) const
+void FDebugDrawParams::DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float WidthInDegrees, int32 Segments, const FColor& Color, float Thickness) const
 {
 	FVector NormalizedDirection = Direction;
 	if (Color.A > 0 && Segments > 1 && NormalizedDirection.Normalize())
 	{
-		float AngleDeg = -Width * 0.5f;
-		const float AngleDegIncrement = Width / (Segments - 1);
+		float AngleDeg = -WidthInDegrees * 0.5f;
+		const float AngleDegIncrement = WidthInDegrees / (Segments - 1);
 
 		FVector PrevDirection = NormalizedDirection.RotateAngleAxis(AngleDeg, FVector::ZAxisVector);
 		DrawLine(PrevDirection * OuterRadius + Origin, PrevDirection * InnerRadius + Origin, Color);

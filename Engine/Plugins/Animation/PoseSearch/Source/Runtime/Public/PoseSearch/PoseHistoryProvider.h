@@ -19,7 +19,11 @@ class FPoseHistoryProvider : public UE::Anim::IGraphMessage
 
 public:
 	FPoseHistoryProvider(const FAnimNode_PoseSearchHistoryCollector_Base* InHistoryCollector) : HistoryCollector(InHistoryCollector) { check(HistoryCollector); }
+	
+	UE_DEPRECATED(5.8, "Use GetPoseHistoryPtr instead")
 	UE_API const IPoseHistory& GetPoseHistory() const;
+
+	UE_API const IPoseHistory* GetPoseHistoryPtr() const;
 	
 private:
 	const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;

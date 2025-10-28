@@ -442,7 +442,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	{
 		if (const FPoseHistoryProvider* PoseHistoryProvider = PoseSearchColumnScratchArea->ChooserPlayerSettings->AnimationUpdateContext->GetMessage<FPoseHistoryProvider>())
 		{
-			PoseHistory = &PoseHistoryProvider->GetPoseHistory();
+			PoseHistory = PoseHistoryProvider->GetPoseHistoryPtr();
 		}
 	}
 

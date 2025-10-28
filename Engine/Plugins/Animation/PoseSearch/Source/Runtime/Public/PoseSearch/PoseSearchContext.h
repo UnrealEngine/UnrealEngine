@@ -62,7 +62,13 @@ ENUM_CLASS_FLAGS(EPoseCandidateFlags);
 #if ENABLE_DRAW_DEBUG
 struct FDebugDrawParams
 {
-	UE_API FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
+	enum EDrawContext
+	{
+		DrawQuery,
+		DrawCandidate
+	};
+
+	UE_API FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext = EDrawContext::DrawQuery);
 	FDebugDrawParams() = default;
 
 	UE_API FDebugDrawParams(const FDebugDrawParams& Other);
@@ -70,7 +76,7 @@ struct FDebugDrawParams
 	UE_API FDebugDrawParams& operator=(const FDebugDrawParams& Other);
 	UE_API FDebugDrawParams& operator=(FDebugDrawParams&& Other);
 
-	UE_API void Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
+	UE_API void Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext = EDrawContext::DrawQuery);
 
 	UE_API const FSearchIndex* GetSearchIndex() const;
 	UE_API const UPoseSearchSchema* GetSchema() const;
@@ -84,7 +90,7 @@ struct FDebugDrawParams
 	UE_API void DrawPoint(const FVector& Position, const FColor& Color, float Thickness = 6.f) const;
 	UE_API void DrawCircle(const FVector& Center, const FVector& UpVector, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
 	UE_API void DrawCircle(const FMatrix& TransformMatrix, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
-	UE_API void DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float Width, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
+	UE_API void DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float WidthInDegrees, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
 	UE_API void DrawSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
 	UE_API void DrawCentripetalCatmullRomSpline(TConstArrayView<FVector> Points, TConstArrayView<FColor> Colors, float Alpha, int32 NumSamplesPerSegment, float Thickness = 1.f) const;
 	
@@ -92,6 +98,8 @@ struct FDebugDrawParams
 	UE_API void DrawFeatureVector(int32 PoseIdx);
 
 	UE_API bool IsAnyWeightRelevant(const UPoseSearchFeatureChannel* Channel) const;
+
+	EDrawContext GetDrawContext() const { return DrawContext; }
 
 private:
 	bool CanDraw() const;
@@ -104,6 +112,8 @@ private:
 	FRoleToIndex RoleToIndex;
 
 	const UPoseSearchDatabase* Database = nullptr;
+	EDrawContext DrawContext = EDrawContext::DrawCandidate;
+
 	TAlignedArray<float> DynamicWeightsSqrtBuffer;
 	TConstArrayView<float> DynamicWeightsSqrt;
 };

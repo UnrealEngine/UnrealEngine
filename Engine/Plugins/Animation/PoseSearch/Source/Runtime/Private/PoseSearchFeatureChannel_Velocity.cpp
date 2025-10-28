@@ -144,11 +144,13 @@ void UPoseSearchFeatureChannel_Velocity::DebugDraw(const UE::PoseSearch::FDebugD
 
 	if (DrawParams.IsAnyWeightRelevant(this))
 	{
+		Super::DebugDraw(DrawParams, PoseVector);
+
 		FColor Color;
 #if WITH_EDITORONLY_DATA
 		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-		Color = FLinearColor::Green.ToFColor(true);
+		Color = FColor::Green;
 #endif // WITH_EDITORONLY_DATA
 
 		const float LinearVelocityScale = bNormalize ? 15.f : 0.08f;

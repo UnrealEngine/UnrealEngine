@@ -75,6 +75,8 @@ void UPoseSearchFeatureChannel_GroupBase::BuildQuery(UE::PoseSearch::FSearchCont
 #if ENABLE_DRAW_DEBUG
 void UPoseSearchFeatureChannel_GroupBase::DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const
 {
+	Super::DebugDraw(DrawParams, PoseVector);
+
 	for (const TObjectPtr<UPoseSearchFeatureChannel>& SubChannelPtr : GetSubChannels())
 	{
 		if (const UPoseSearchFeatureChannel* SubChannel = SubChannelPtr.Get())
@@ -92,7 +94,9 @@ bool UPoseSearchFeatureChannel_GroupBase::IsFilterActive() const
 	{
 		if (const UPoseSearchFeatureChannel* SubChannel = SubChannelPtr.Get())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (SubChannel->IsFilterActive())
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				return true;
 			}
@@ -108,7 +112,9 @@ bool UPoseSearchFeatureChannel_GroupBase::IsFilterValid(TConstArrayView<float> P
 	{
 		if (const UPoseSearchFeatureChannel* SubChannel = SubChannelPtr.Get())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (!SubChannel->IsFilterValid(PoseValues, QueryValues, PoseIdx, Metadata))
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				return false;
 			}

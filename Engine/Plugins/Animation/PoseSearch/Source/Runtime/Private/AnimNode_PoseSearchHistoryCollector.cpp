@@ -163,29 +163,32 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 		RequiredBones = GetRequiredBones(Output.AnimInstanceProxy);
 	}
 
-	UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
-	GetPoseHistory().EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
-		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones, 
-		RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
-
-	// Fill in the pose history into a custom attribute for access downstream
-	if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+	if (FPoseHistory* PoseHistory = GetPoseHistoryPtr())
 	{
-		PoseHistoryAttribute->PoseHistory = &GetPoseHistory();
-		PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+		UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
+		PoseHistory->EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
+			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
+			RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
+
+		// Fill in the pose history into a custom attribute for access downstream
+		if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+		{
+			PoseHistoryAttribute->PoseHistory = PoseHistory;
+			PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+		}
+
+#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+		FColor Color;
+#if WITH_EDITORONLY_DATA
+		Color = DebugColor.ToFColor(true);
+#else // WITH_EDITORONLY_DATA
+		Color = FColor::Red;
+#endif // WITH_EDITORONLY_DATA
+		PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
+#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	}
 
 	bCacheBones = false;
-
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	FColor Color;
-#if WITH_EDITORONLY_DATA
-	Color = DebugColor.ToFColor(true);
-#else // WITH_EDITORONLY_DATA
-	Color = FLinearColor::Red.ToFColor(true);
-#endif // WITH_EDITORONLY_DATA
-	GetPoseHistory().DebugDraw(*Output.AnimInstanceProxy, Color);
-#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 }
 
 void FAnimNode_PoseSearchHistoryCollector::GatherDebugData(FNodeDebugData& DebugData)
@@ -233,29 +236,32 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 		RequiredBones = GetRequiredBones(Output.AnimInstanceProxy);
 	}
 
-	UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(Output.Pose);
-	GetPoseHistory().EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales, 
-		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
-		RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
-
-	// Fill in the pose history into a custom attribute for access downstream
-	if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+	if (FPoseHistory* PoseHistory = GetPoseHistoryPtr())
 	{
-		PoseHistoryAttribute->PoseHistory = &GetPoseHistory();
-		PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
-	}
-	
-	bCacheBones = false;
+		UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(Output.Pose);
+		PoseHistory->EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
+			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
+			RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
+
+		// Fill in the pose history into a custom attribute for access downstream
+		if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+		{
+			PoseHistoryAttribute->PoseHistory = PoseHistory;
+			PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+		}
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	FColor Color;
+		FColor Color;
 #if WITH_EDITORONLY_DATA
-	Color = DebugColor.ToFColor(true);
+		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-	Color = FLinearColor::Red.ToFColor(true);
+		Color = FColor::Red;
 #endif // WITH_EDITORONLY_DATA
-	GetPoseHistory().DebugDraw(*Output.AnimInstanceProxy, Color);
+		PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+	}
+
+	bCacheBones = false;
 }
 
 void FAnimNode_PoseSearchHistoryCollector::Update_AnyThread(const FAnimationUpdateContext& Context)

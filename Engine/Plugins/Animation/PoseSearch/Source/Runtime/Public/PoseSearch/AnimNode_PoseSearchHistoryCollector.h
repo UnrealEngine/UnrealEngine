@@ -113,7 +113,15 @@ public:
 	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	// End of FAnimNode_Base interface
 
+	// GetPoseHistory got deprecated in favor of GetPoseHistoryPtr, since FAnimNode_PoseSearchHistoryCollector_Base::PoseHistoryPtr can be invalid during blue print
+	// recompilation when the pose history node exists in the graph but on an inactive branch, for instance on a never activated branch of a blend by bool node
+	const UE::PoseSearch::FPoseHistory* GetPoseHistoryPtr() const { return PoseHistoryPtr.Get(); }
+	UE::PoseSearch::FPoseHistory* GetPoseHistoryPtr() { return PoseHistoryPtr.Get(); }
+
+	UE_DEPRECATED(5.8, "Use GetPoseHistoryPtr instead")
 	const UE::PoseSearch::FPoseHistory& GetPoseHistory() const { check(PoseHistoryPtr.IsValid()); return *PoseHistoryPtr.Get(); }
+	
+	UE_DEPRECATED(5.8, "Use GetPoseHistoryPtr instead")
 	UE::PoseSearch::FPoseHistory& GetPoseHistory() { check(PoseHistoryPtr.IsValid()); return *PoseHistoryPtr.Get(); }
 	
 	FPoseHistoryReference GetPoseHistoryReference() const { check(PoseHistoryPtr.IsValid()); return FPoseHistoryReference {PoseHistoryPtr}; }
@@ -136,12 +144,6 @@ protected:
 	// returns an array of skeleton bone indexes (encoded as FBoneIndexType)
 	TArray<FBoneIndexType> GetRequiredBones(const FAnimInstanceProxy* AnimInstanceProxy) const;
 
-	UE_DEPRECATED(5.6, "Use GetPoseHistory() instead")
-	UE::PoseSearch::FPoseHistory PoseHistory;
-
-	UE_DEPRECATED(5.6, "Use PoseHistoryPtr->bIsTrajectoryGeneratedBeforePreUpdate instead")
-	bool bIsTrajectoryGeneratedBeforePreUpdate = false;
-	
 private:
 	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory, ESPMode::ThreadSafe> PoseHistoryPtr;
 };
