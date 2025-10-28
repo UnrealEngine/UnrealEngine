@@ -68,5 +68,6 @@ public:
 	void Update();
 
 protected:
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 };

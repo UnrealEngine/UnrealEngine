@@ -1106,7 +1106,7 @@ public:
 	ENGINE_API virtual void UpdateCachedData();
 #endif
 
-	void GetBasePropertyOverridesHash(FSHAHash& OutHash)const;
+	ENGINE_API void GetBasePropertyOverridesHash(FSHAHash& OutHash)const;
 	ENGINE_API virtual bool HasOverridenBaseProperties()const;
 
 #if WITH_EDITOR
