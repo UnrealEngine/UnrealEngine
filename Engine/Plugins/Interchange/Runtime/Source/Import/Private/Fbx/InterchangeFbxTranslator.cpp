@@ -543,8 +543,10 @@ TOptional<UE::Interchange::FImportImage> UInterchangeFbxTranslator::GetTexturePa
 
 	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayLoadKey, Results, AnalyticsHelper);
 	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
-	if (!ensure(TextureTranslator))
+	if (!TextureTranslator)
 	{
+		// TextureTranslator can can nullptr in case where
+		// UInterchangeTranslatorBase::CanImportSourceData implementation return false
 		return TOptional<UE::Interchange::FImportImage>();
 	}
 	AlternateTexturePath = PayLoadKey;
