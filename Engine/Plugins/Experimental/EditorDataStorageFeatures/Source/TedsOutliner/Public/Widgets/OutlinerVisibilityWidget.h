@@ -16,6 +16,7 @@
 
 namespace UE::Editor::DataStorage
 {
+	class IHierarchyViewerDataInterface;
 	class ICoreProvider;
 }
 
@@ -153,7 +154,11 @@ private:
 	// Commit the visibility state into the Rows DataStorage. Will trigger a SyncBackToWorld manually but the object is never dirtied.
 	static UE_API void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible);
 
-	// Recursive internal method to set visibility on a TreeItem and all of it's children.
+	// Recursive internal method to set visibility on a row and all its children.
+	static UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
+		TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible);
+
+	// Legacy method to work on Outliner tree items since they don't use the new hierarchy interface yet.
 	static UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
 
 	// Returns the tree item associated with this widget.
@@ -163,7 +168,7 @@ private:
 	static UE_API UE::Editor::DataStorage::ICoreProvider* GetDataStorageUI();
 	static UE_API UE::Editor::DataStorage::ICompatibilityProvider* GetDataStorageCompatibility();
 
-	static UE_API void GetSelectedRows(TArray<RowHandle>& OutSelectedRows);
+	UE_API void GetSelectedRows(TArray<RowHandle>& OutSelectedRows) const;
 };
 
 #undef UE_API

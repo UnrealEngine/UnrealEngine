@@ -46,6 +46,11 @@ namespace UE::Editor::DataStorage
 		/** Overridden from SMultiColumnTableRow.  Generates a widget for this column of the tree row. */
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
 
+	protected:
+
+		/** Add some common columns to the widget row for each cell widget created */
+		virtual void SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle);
+
 	private:
 		/** Get the current ItemHeight as an OptionalSize for the Box HeightOverride */
 		FOptionalSize GetCurrentItemHeight() const;
@@ -72,5 +77,8 @@ namespace UE::Editor::DataStorage
 	{
 	public:
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
+
+	protected:
+		virtual void SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle) override;
 	};
 } // namespace UE::Editor::DataStorage

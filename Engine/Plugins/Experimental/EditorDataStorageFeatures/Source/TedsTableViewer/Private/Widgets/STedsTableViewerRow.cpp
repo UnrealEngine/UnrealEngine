@@ -12,6 +12,7 @@
 #include "TedsDropOperationsUtility.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/STedsTableViewer.h"
 
 #define LOCTEXT_NAMESPACE "TedsTableViewerRow"
@@ -79,13 +80,10 @@ namespace UE::Editor::DataStorage
 	{
 		if(TSharedPtr<FTedsTableViewerColumn> Column = TableViewerModel->GetColumn(ColumnName))
 		{
+			// Lambda so we can access member function (capturing this is safe since this lambda is run immediately and discarded)
 			auto WidgetRowSetupDelegate = [this] (ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
 			{
-				// Currently only this column is needed (not FExternalWidgetExclusiveSelectionColumn) since the double-click action will automatically
-				// deselect all and select only the desired row. 
-				InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn { .IsSelected = FIsSelected::CreateSP(this, &STedsTableViewerRow::IsSelected)});
-				const FHierarchyHandle WidgetHierarchy = InStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
-				InStorage.SetParentRow(WidgetHierarchy, InUIRowHandle, ParentWidgetRowHandle);
+				SetupWidgetColumns(InStorage, InUIRowHandle);
 			};
 
 			if (TSharedPtr<SWidget> RowWidget = Column->ConstructRowWidget(Item, WidgetRowSetupDelegate))
@@ -101,6 +99,12 @@ namespace UE::Editor::DataStorage
 		}
 
 		return SNullWidget::NullWidget;
+	}
+
+	void STedsTableViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
+	{
+		const FHierarchyHandle WidgetHierarchy = InStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+		InStorage.SetParentRow(WidgetHierarchy, InUIRowHandle, ParentWidgetRowHandle);
 	}
 
 	FOptionalSize STedsTableViewerRow::GetCurrentItemHeight() const
@@ -249,6 +253,17 @@ namespace UE::Editor::DataStorage
 		}
 
 		return ActualWidget;
+	}
+
+	void SHierarchyViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
+	{
+		// Forward hierarchy data from parent widget (hierarchy viewer) to cell widget for convinient access
+		if (const FHierarchyViewerDataColumn* Data = InStorage.GetColumn<FHierarchyViewerDataColumn>(ParentWidgetRowHandle))
+		{
+			InStorage.AddColumn(InUIRowHandle, FHierarchyViewerDataColumn{.HierarchyData = Data->HierarchyData });
+		}
+		
+		STedsTableViewerRow::SetupWidgetColumns(InStorage, InUIRowHandle);
 	}
 } // namespace UE::Editor::DataStorage
 

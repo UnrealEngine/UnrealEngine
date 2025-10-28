@@ -19,6 +19,7 @@
 #include "ActorTreeItem.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
+#include "TedsTableViewerWidgetColumns.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerVisibilityWidget)
 
@@ -294,13 +295,26 @@ bool STedsVisibilityWidget::IsSelected() const
 	return false;
 }
 
-/** Set the item this widget is responsible for to be hidden or shown */
 void STedsVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVisible)
 {
-	TWeakPtr<ISceneOutlinerTreeItem> RowTreeItem = GetTreeItem(InRow);
-	if (UE::Editor::DataStorage::ICoreProvider* DataStorage = GetDataStorage(); RowTreeItem.IsValid())
+	using namespace UE::Editor::DataStorage;
+
+	if (ICoreProvider* DataStorage = GetDataStorage())
 	{
-		SetVisibility_Recursive(*DataStorage, RowTreeItem.Pin(), bVisible);
+		// Use the hierarchy data on this widget directly if present
+		if (FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(WidgetRow))
+		{
+			if (TSharedPtr<IHierarchyViewerDataInterface> DataInterface = DataColumn->HierarchyData.Pin())
+			{
+				SetVisibility_Recursive(*DataStorage, InRow, DataInterface, bVisible);
+			}
+		}
+		// The Teds Outliner doesn't use the new hierarchy data yet so we have a fallback to the tree item API
+		else if (TSharedPtr<ISceneOutlinerTreeItem> RowTreeItem = GetTreeItem(InRow))
+		{
+			SetVisibility_Recursive(*DataStorage, RowTreeItem, bVisible);
+		}
+		
 	}
 }
 
@@ -313,6 +327,23 @@ void STedsVisibilityWidget::CommitVisibility(UE::Editor::DataStorage::ICoreProvi
 		VisibileInEditorColumn->bIsVisibleInEditor = bVisible;
 	}
 	DataStorage.AddColumn<FTypedElementSyncBackToWorldTag>(Row);
+}
+
+void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
+	TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible)
+{
+	using namespace UE::Editor::DataStorage;
+
+	FRowHandleArray Children;
+	HierarchyData->WalkDepthFirst(DataStorage, Row, [&Children](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+	{
+		Children.Add(Target);
+	});
+
+	for (RowHandle ChildRow : Children.GetRows())
+	{
+		CommitVisibility(DataStorage, ChildRow, bVisible);
+	}
 }
 
 void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible)
@@ -385,27 +416,33 @@ UE::Editor::DataStorage::ICompatibilityProvider* STedsVisibilityWidget::GetDataS
 	return GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 }
 
-void STedsVisibilityWidget::GetSelectedRows(TArray<RowHandle>& OutSelectedRows)
+void STedsVisibilityWidget::GetSelectedRows(TArray<RowHandle>& OutSelectedRows) const
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 	if (ICoreProvider* DataStorage = GetDataStorage())
 	{
-		static QueryHandle AllSelectedItemsQuery = DataStorage->RegisterQuery(Select().Where().All<FTypedElementSelectionColumn>().Compile());
-		DataStorage->RunQuery(AllSelectedItemsQuery,
-			CreateDirectQueryCallbackBinding([&OutSelectedRows, &DataStorage](const IDirectQueryContext& Context)
-			{
-				// Only add selections from the level editor - for now.
-				// UE-231184: Support Visibility Column in multiple editor contexts
-				for (RowHandle Row : Context.GetRowHandles())
+		if (const FTypedElementSelectionColumn* SelectionColumn = DataStorage->GetColumn<FTypedElementSelectionColumn>(TargetRow))
+		{
+			// We want all rows selected in the same set as the row this widget is displayed for
+			FName SelectionSet = SelectionColumn->SelectionSet;
+
+			static QueryHandle AllSelectedItemsQuery =
+				DataStorage->RegisterQuery(
+					Select()
+						.ReadOnly<FTypedElementSelectionColumn>()
+					.Where()
+					.Compile());
+			
+			DataStorage->RunQuery(AllSelectedItemsQuery,
+				CreateDirectQueryCallbackBinding([&OutSelectedRows, SelectionSet](const IDirectQueryContext& Context, RowHandle Row, const FTypedElementSelectionColumn& SelectionColumn)
 				{
-					FTypedElementSelectionColumn* Selection = DataStorage->GetColumn<FTypedElementSelectionColumn>(Row);
-					if (Selection && Selection->SelectionSet.IsNone()) // SelectionSet.IsNone() == Level Editor
+					if (SelectionColumn.SelectionSet == SelectionSet)
 					{
 						OutSelectedRows.Add(Row);
 					}
-				}
-			}));
+				}));
+		}
 	}
 }
 

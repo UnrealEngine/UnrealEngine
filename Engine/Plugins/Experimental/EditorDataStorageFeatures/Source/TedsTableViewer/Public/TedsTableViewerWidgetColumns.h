@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HierarchyViewerIntefaces.h"
 #include "DataStorage/CommonTypes.h"
 #include "Framework/SlateDelegates.h"
 #include "ITedsTableViewer.h"
@@ -60,9 +61,25 @@ struct FTedsTableViewerRenameSelectionColumn : public FEditorDataStorageColumn
 	FSimpleMulticastDelegate OnRenameSelection;
 };
 
+/**
+ * Column on widget rows that contains a weak ptr to the hierarchy data used by the hierarchy viewer to display rows (if present).
+ * This is useful if your widget is meant to be displayed in a hierarchy view and needs access to data on the visual parent of the data row
+ * or do a ForEachChild.
+ * NOTE: This contains hierarchy data about the data/target row and not the widget row. Widget hierarchies can be accessed directly by using
+ * TableViewerUtils::GetWidgetHierarchyName() to get the widget row of the parent widget.
+ */
+USTRUCT(meta = (DisplayName = "Hierarchy viewer access interface"))
+struct FTedsHierarchyViewerDataColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	TWeakPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData;
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FTableViewerReferenceColumn = FTedsTableViewerReferenceColumn;
 	using FTableViewerSelectionChangedColumn = FTedsTableViewerSelectionChangedColumn;
 	using FTableViewerRenameSelectionColumn = FTedsTableViewerRenameSelectionColumn;
+	using FHierarchyViewerDataColumn = FTedsHierarchyViewerDataColumn;
 }
