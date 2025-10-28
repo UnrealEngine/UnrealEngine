@@ -91,11 +91,13 @@ public:
 	UE_API virtual FTransform GetTransformAtDistance(int SegmentIndex, FVector::FReal Distance, bool bWorldSpace = true, FBox* OutBounds = nullptr) const override;
 	UE_API virtual FVector::FReal GetCurvatureAtDistance(int SegmentIndex, FVector::FReal Distance) const override;
 	UE_API virtual float GetInputKeyAtDistance(int SegmentIndex, FVector::FReal Distance) const override;
+	UE_API virtual float GetInputKeyAtAlpha(float Alpha) const override;
 	UE_API virtual void GetTangentsAtSegmentStart(int SegmentIndex, FVector& OutArriveTangent, FVector& OutLeaveTangent) const override;
 	UE_API virtual FVector::FReal GetDistanceAtSegmentStart(int SegmentIndex) const override;
 	UE_API virtual FVector GetLocationAtAlpha(float Alpha) const override;
 	UE_API virtual FTransform GetTransformAtAlpha(float Alpha) const override;
 	virtual bool IsClosed() const override { return SplineStruct.bClosedLoop; }
+	UE_API float GetLoopKeyOffset() const;
 	UE_API virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 
 	virtual void AllocateMetadataEntries() override { SplineStruct.AllocateMetadataEntries(); }

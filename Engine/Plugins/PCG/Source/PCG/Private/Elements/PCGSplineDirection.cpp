@@ -64,6 +64,9 @@ namespace PCGSplineDirection
 		TArray<FSplinePoint> NewControlPoints;
 		NewControlPoints.Reserve(ControlPointsPosition.Points.Num());
 
+		const float FirstKeyValue = ControlPointsPosition.Points.IsEmpty() ? 0.0f : ControlPointsPosition.Points[0].InVal;
+		const float LastKeyValue = ControlPointsPosition.Points.IsEmpty() ? 0.0f : ControlPointsPosition.Points.Last().InVal;
+
 		for (int i = ControlPointsPosition.Points.Num() - 1; i >= 0; --i)
 		{
 			/* Implementation Note: Segment interpolation is determined by the interpolation mode of the preceding
@@ -73,19 +76,32 @@ namespace PCGSplineDirection
 			 * noting that since each spline segment is calculated from [0..1) there is a slight inconsistency when
 			 * evaluated in reverse order, as effectively the reverse is [1..0) per segment.
 			 */
-			NewControlPoints.Emplace(static_cast<float>(NewControlPoints.Num()),
+			ESplinePointType::Type NewControlPointType = ConvertInterpCurveModeToSplinePointType(ControlPointsPosition.Points[(i > 0 ? i - 1 : i)].InterpMode);
+
+			if ((NewControlPointType == ESplinePointType::Curve || NewControlPointType == ESplinePointType::CurveClamped || NewControlPointType == ESplinePointType::CurveCustomTangent))
+			{
+				NewControlPointType = ESplinePointType::CurveCustomTangent;
+			}
+
+			NewControlPoints.Emplace(FirstKeyValue + LastKeyValue - ControlPointsPosition.Points[i].InVal,
 				ControlPointsPosition.Points[i].OutVal,
 				-ControlPointsPosition.Points[i].LeaveTangent, // Tangents are inverted and swapped
 				-ControlPointsPosition.Points[i].ArriveTangent,
 				ControlPointsRotation.Points[i].OutVal.Rotator(),
 				ControlPointsScale.Points[i].OutVal,
-				ESplinePointType::CurveCustomTangent);
+				NewControlPointType);
 		}
 
 		UPCGSplineData* NewSplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 		NewSplineData->InitializeFromData(InputSplineData);
 		NewSplineData->Initialize(NewControlPoints, InputSplineData->IsClosed(), InputSplineData->GetTransform(), std::move(ControlPointKeys));
 
+		// Set the key offset too based on the original spline.
+		if (InputSplineData->IsClosed())
+		{
+			NewSplineData->SplineStruct.SetLoopKeyOffset(InputSplineData->GetLoopKeyOffset());
+		}
+		
 		return NewSplineData;
 	}
 }

@@ -45,8 +45,10 @@ namespace PCGSplitSpline
 			}
 		};
 
-		auto AddSplitPoint = [&OutSplitSpline, &SplitSplinePoints, &SplitSplinePointsEntryKeys, &Spline, &SplinePointsEntryKeys](const double Key)
+		auto AddSplitPoint = [&OutSplitSpline, &SplitSplinePoints, &SplitSplinePointsEntryKeys, &Spline, &SplinePointsEntryKeys](const double Key, TEnumAsByte<ESplinePointType::Type> PointType, const double PreviousKey, const double NextKey)
 		{
+			check(Key >= PreviousKey && Key <= NextKey && PreviousKey <= NextKey);
+
 			FSplinePoint SplitPoint;
 			SplitPoint.InputKey = Key;
 			SplitPoint.Position = Spline->SplineStruct.GetLocationAtSplineInputKey(Key, ESplineCoordinateSpace::Local);
@@ -54,11 +56,12 @@ namespace PCGSplitSpline
 			SplitPoint.LeaveTangent = SplitPoint.ArriveTangent;
 			SplitPoint.Rotation = Spline->SplineStruct.GetQuaternionAtSplineInputKey(Key, ESplineCoordinateSpace::Local).Rotator();
 			SplitPoint.Scale = Spline->SplineStruct.GetScaleAtSplineInputKey(Key);
-			SplitPoint.Type = ESplinePointType::CurveCustomTangent;
+			SplitPoint.Type = PointType;
 
 			// The tangent is always computed from the original spline's perspective so we will assume the key range is always one.
-			SplitPoint.ArriveTangent *= FMath::Frac(Key);
-			SplitPoint.LeaveTangent *= 1.0 - FMath::Frac(Key);
+			const double Ratio = (NextKey - PreviousKey) > UE_SMALL_NUMBER ? (Key - PreviousKey) / (NextKey - PreviousKey) : 0.5;
+			SplitPoint.ArriveTangent *= Ratio;
+			SplitPoint.LeaveTangent *= 1.0 - Ratio;
 
 			SplitSplinePoints.Add(SplitPoint);
 
@@ -70,56 +73,109 @@ namespace PCGSplitSpline
 			}
 		};
 
-		int FirstControlPointInSegment = FMath::CeilToInt(StartKey);
-		int LastControlPointInSegment = FMath::FloorToInt(EndKey);
+		auto GetPointTypeForTouchedPoint = [](TEnumAsByte<ESplinePointType::Type> FirstType) -> TEnumAsByte<ESplinePointType::Type>
+		{
+			if (FirstType == ESplinePointType::Curve ||
+				FirstType == ESplinePointType::CurveClamped ||
+				FirstType == ESplinePointType::CurveCustomTangent)
+			{
+				return ESplinePointType::CurveCustomTangent;
+			}
+			else
+			{
+				return FirstType;
+			}
+		};
+
+		int FirstControlPointIndexInSegment = INDEX_NONE;
+		int LastControlPointIndexInSegment = INDEX_NONE;
+
+		for (int SplinePointIndex = 0; SplinePointIndex < SplinePoints.Num(); ++SplinePointIndex)
+		{
+			if (SplinePoints[SplinePointIndex].InputKey >= StartKey)
+			{
+				FirstControlPointIndexInSegment = SplinePointIndex;
+				break;
+			}
+		}
+
+		for (int SplinePointIndex = SplinePoints.Num() - 1; SplinePointIndex >= 0; --SplinePointIndex)
+		{
+			if (SplinePoints[SplinePointIndex].InputKey <= EndKey)
+			{
+				LastControlPointIndexInSegment = SplinePointIndex;
+				break;
+			}
+		}
+
+		if (FirstControlPointIndexInSegment == INDEX_NONE || LastControlPointIndexInSegment == INDEX_NONE)
+		{
+			// Invalid keys - unclear what caller is expecting
+			ensure(false);
+			return;
+		}
 
 		if (Spline->IsClosed() && EndKey <= StartKey) // allow for loop
 		{
-			LastControlPointInSegment += SplinePoints.Num();
+			LastControlPointIndexInSegment += SplinePoints.Num();
 		}
+
+		const double LoopKeyLength = Spline->IsClosed() ? (Spline->GetLoopKeyOffset() - SplinePoints.Last().InputKey) : 1.0;
+
+		const double FirstControlKey = SplinePoints[FirstControlPointIndexInSegment].InputKey;
+		const double PreviousControlKey = FirstControlPointIndexInSegment > 0 ? SplinePoints[FirstControlPointIndexInSegment - 1].InputKey : FirstControlKey - LoopKeyLength;
+		const double LastControlKey = SplinePoints[(LastControlPointIndexInSegment % SplinePoints.Num())].InputKey;
+		const double NextControlKey = ((LastControlPointIndexInSegment + 1) % SplinePoints.Num() == 0) ? (LastControlKey + LoopKeyLength) : SplinePoints[((LastControlPointIndexInSegment + 1) % SplinePoints.Num())].InputKey;
 
 		bool bNeedsStartTangentAdjustment = false;
 		bool bNeedsEndTangentAdjustment = false;
 
 		// Add left split point, prioritize existing control points when possible
-		const double KeyEpsilon = 1.0e-6f;
-		const double FracStartKey = FMath::Frac(StartKey);
-		if (FracStartKey < KeyEpsilon)
+		const double KeyEpsilon = 1.0e-6;
+
+		const double StartKeyDeltaToPreviousControlPoint = StartKey - PreviousControlKey;
+		const double StartKeyDeltaToFirstControlPoint = FirstControlKey - StartKey;
+
+		if (StartKeyDeltaToPreviousControlPoint < KeyEpsilon)
 		{
-			if (FracStartKey > 0) // otherwise point is already added in the control point loop
+			if (StartKeyDeltaToPreviousControlPoint > 0) // otherwise point is already added in the control point loop
 			{
-				AddExistingControlPoint(FMath::FloorToInt(StartKey));
+				AddExistingControlPoint((FirstControlPointIndexInSegment + SplinePoints.Num() - 1) % SplinePoints.Num());
 			}
 		}
-		else if (1.0 - FracStartKey < KeyEpsilon)
+		else if (StartKeyDeltaToFirstControlPoint < KeyEpsilon)
 		{
 			// will be added by the control point loop
 		}
 		else
 		{
-			AddSplitPoint(StartKey);
+			TEnumAsByte<ESplinePointType::Type> SplitPointType = GetPointTypeForTouchedPoint(SplinePoints[(FirstControlPointIndexInSegment + SplinePoints.Num() - 1) % SplinePoints.Num()].Type);
+			AddSplitPoint(StartKey, SplitPointType, PreviousControlKey, FirstControlKey);
 			bNeedsStartTangentAdjustment = true;
 		}
 
 		// Add control points that are taken as-is from the original spline points
-		for (int ControlPointIndex = FirstControlPointInSegment; ControlPointIndex <= LastControlPointInSegment; ++ControlPointIndex)
+		for (int ControlPointIndex = FirstControlPointIndexInSegment; ControlPointIndex <= LastControlPointIndexInSegment; ++ControlPointIndex)
 		{
-			AddExistingControlPoint((ControlPointIndex % SplinePoints.Num()));
+			AddExistingControlPoint(ControlPointIndex % SplinePoints.Num());
 		}
 
 		// Add right split point
-		const double FracEndKey = FMath::Frac(EndKey);
-		if (FracEndKey < KeyEpsilon)
+		const double EndKeyDeltaToLastControlPoint = EndKey - LastControlKey;
+		const double EndKeyDeltaToNextControlPoint = NextControlKey - EndKey;
+
+		if (EndKeyDeltaToLastControlPoint < KeyEpsilon)
 		{
 			// will be already added by the control point loop
 		}
-		else if (1.0 - FracEndKey < KeyEpsilon)
+		else if(EndKeyDeltaToNextControlPoint < KeyEpsilon)
 		{
-			AddExistingControlPoint(FMath::CeilToInt(EndKey));
+			AddExistingControlPoint((LastControlPointIndexInSegment + 1) % SplinePoints.Num());
 		}
 		else
 		{
-			AddSplitPoint(EndKey);
+			TEnumAsByte<ESplinePointType::Type> SplitPointType = GetPointTypeForTouchedPoint(SplinePoints[LastControlPointIndexInSegment].Type);
+			AddSplitPoint(EndKey, SplitPointType, LastControlKey, NextControlKey);
 			bNeedsEndTangentAdjustment = true;
 		}
 
@@ -128,16 +184,18 @@ namespace PCGSplitSpline
 		{
 			if (bNeedsStartTangentAdjustment)
 			{
-				// assumes key range is 1.
-				const double Ratio = (1.0 - FMath::Frac(SplitSplinePoints[0].InputKey));
-				SplitSplinePoints[1].ArriveTangent *= Ratio;
+				const double Ratio = ((FirstControlKey - PreviousControlKey) > KeyEpsilon) ? (StartKey - PreviousControlKey) / (FirstControlKey - PreviousControlKey) : 0.0;
+				FSplinePoint& FirstPreexistingPoint = SplitSplinePoints[1];
+				FirstPreexistingPoint.ArriveTangent *= (1.0 - Ratio);
+				FirstPreexistingPoint.Type = GetPointTypeForTouchedPoint(FirstPreexistingPoint.Type);
 			}
 
 			if (bNeedsEndTangentAdjustment)
 			{
-				// assumes key range is 1.
-				const double Ratio = FMath::Frac(SplitSplinePoints.Last().InputKey);
-				SplitSplinePoints[SplitSplinePoints.Num() - 2].LeaveTangent *= Ratio;
+				const double Ratio = ((NextControlKey - LastControlKey) > KeyEpsilon) ? (EndKey - LastControlKey) / (NextControlKey - LastControlKey) : 1.0;
+				FSplinePoint& LastPreexistingPoint = SplitSplinePoints[SplitSplinePoints.Num() - 2];
+				LastPreexistingPoint.LeaveTangent *= Ratio;
+				LastPreexistingPoint.Type = GetPointTypeForTouchedPoint(LastPreexistingPoint.Type);
 			}
 		}
 
@@ -146,10 +204,6 @@ namespace PCGSplitSpline
 		{
 			FSplinePoint& SplinePoint = SplitSplinePoints[SPIndex];
 			SplinePoint.InputKey = static_cast<float>(SPIndex);
-			if (SplinePoint.Type == ESplinePointType::Curve || SplinePoint.Type == ESplinePointType::CurveClamped)
-			{
-				SplitSplinePoints[SPIndex].Type = ESplinePointType::CurveCustomTangent;
-			}
 		}
 
 		// Initialize data now
@@ -338,12 +392,15 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 		const bool bIsClosed = SplineData->IsClosed();
 
 		// Remove values that are outside of the spline
+		const float FirstKey = SplinePoints.IsEmpty() ? 0.0f : SplinePoints[0].InputKey;
+		const float LastKey = SplinePoints.IsEmpty() ? 1.0f : (bIsClosed ? SplineData->GetLoopKeyOffset() : SplinePoints.Last().InputKey);
+
+		// Closed loops should properly cut at key = 0 and up to the last key + 1.
 		if (bIsClosed)
 		{
-			// Closed loops should properly cut at key = 0 and up to the last key + 1.
 			for (int SplitIndex = SplitKeys.Num() - 1; SplitIndex >= 0; --SplitIndex)
 			{
-				if (SplitKeys[SplitIndex] < SplinePoints[0].InputKey || SplitKeys[SplitIndex] > 1.0 + SplinePoints.Last().InputKey)
+				if (SplitKeys[SplitIndex] < FirstKey || SplitKeys[SplitIndex] > LastKey)
 				{
 					SplitKeys.RemoveAtSwap(SplitIndex);
 				}
@@ -353,7 +410,8 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			for (int SplitIndex = SplitKeys.Num() - 1; SplitIndex >= 0; --SplitIndex)
 			{
-				if (SplitKeys[SplitIndex] <= SplinePoints[0].InputKey || SplitKeys[SplitIndex] >= SplinePoints.Last().InputKey)
+				// Implementation note: in open splines, there's no point in splitting at the first or last keys
+				if (SplitKeys[SplitIndex] <= FirstKey || SplitKeys[SplitIndex] >= LastKey)
 				{
 					SplitKeys.RemoveAtSwap(SplitIndex);
 				}
@@ -376,7 +434,7 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 		for (int SplitIndex = SplitKeys.Num() - 1; SplitIndex > 0; --SplitIndex)
 		{
 			if ((SplitKeys[SplitIndex] - SplitKeys[SplitIndex - 1] < KeyEpsilon) ||
-				(bIsClosed && SplitIndex == SplitKeys.Num() - 1 && (SplitKeys[0] + 1.0 + SplinePoints.Last().InputKey) - SplitKeys[SplitIndex] < KeyEpsilon))
+				(bIsClosed && SplitIndex == SplitKeys.Num() - 1 && (LastKey - SplitKeys[SplitIndex]) < KeyEpsilon))
 			{
 				SplitKeys.RemoveAt(SplitIndex);
 			}
@@ -388,8 +446,7 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 		// For open splines: we'll add a starting key (assumedly 0 in most cases) and a finishing key so we have proper segments [0 -> split key] ... [split key -> end]
 		if (bIsClosed)
 		{
-			const double FirstKey = SplitKeys[0];
-			SplitKeys.Add(FirstKey);
+			SplitKeys.Add(SplitKeys[0]);
 		}
 		else
 		{

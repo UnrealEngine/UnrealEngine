@@ -236,6 +236,19 @@ float UPCGSplineData::GetInputKeyAtDistance(int SegmentIndex, FVector::FReal Dis
 	return SplineStruct.GetInputKeyAtDistanceAlongSpline(FullDistance);
 }
 
+float UPCGSplineData::GetInputKeyAtAlpha(float InAlpha) const
+{
+	// Alpha is a measure of progression along the spline, where segments have an equal portion.
+	const float Alpha = FMath::Clamp(InAlpha, 0.0f, 1.0f);
+	const int NumSegments = GetNumSegments();
+
+	const float UnnormalizedAlpha = Alpha * NumSegments;
+	const int SegmentIndex = static_cast<int>(UnnormalizedAlpha);
+	const float Remainder = UnnormalizedAlpha - static_cast<float>(SegmentIndex);
+
+	return GetInputKeyAtDistance(SegmentIndex, Remainder * GetSegmentLength(SegmentIndex));
+}
+
 void UPCGSplineData::GetTangentsAtSegmentStart(int SegmentIndex, FVector& OutArriveTangent, FVector& OutLeaveTangent) const
 {
 	check(SplineStruct.GetSplinePointsPosition().Points.IsValidIndex(SegmentIndex));
@@ -256,6 +269,11 @@ FVector UPCGSplineData::GetLocationAtAlpha(float Alpha) const
 FTransform UPCGSplineData::GetTransformAtAlpha(float Alpha) const
 {
 	return SplineStruct.GetTransformAtSplineInputKey(GetInputKeyAtAlpha(Alpha), ESplineCoordinateSpace::World);
+}
+
+float UPCGSplineData::GetLoopKeyOffset() const
+{
+	return SplineStruct.GetLoopKeyOffset();
 }
 
 void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
@@ -551,7 +569,7 @@ TArray<FSplinePoint> UPCGSplineData::GetSplinePoints() const
 
 	for (int i = 0; i < ControlPointsPosition.Points.Num(); ++i)
 	{
-		ControlPoints.Emplace(static_cast<float>(ControlPoints.Num()),
+		ControlPoints.Emplace(ControlPointsPosition.Points[i].InVal,
 			ControlPointsPosition.Points[i].OutVal,
 			ControlPointsPosition.Points[i].ArriveTangent,
 			ControlPointsPosition.Points[i].LeaveTangent,

@@ -94,10 +94,12 @@ struct FPCGSplineStruct
 	UE_API float GetAttributeValue(float InputKey, FName ChannelName) const;
 	
 	UE_API void UpdateSpline();
+	UE_API void SetLoopKeyOffset(float LoopKeyOffset);
 
 	UE_API int GetNumberOfSplineSegments() const;
 	UE_API int GetNumberOfPoints() const;
 	bool IsClosedLoop() const { return bClosedLoop; }
+	UE_API float GetLoopKeyOffset() const;
 	UE_API FVector::FReal GetSplineLength() const;
 	UE_API FBox GetBounds() const;
 	UE_API FBox GetSegmentBounds(int32 Index) const;

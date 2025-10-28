@@ -454,6 +454,27 @@ int FPCGSplineStruct::GetNumberOfPoints() const
 		: Spline.GetNumControlPoints();
 }
 
+float FPCGSplineStruct::GetLoopKeyOffset() const
+{
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.LoopKeyOffset
+		: Spline.GetSplinePointsPosition().LoopKeyOffset;
+}
+
+void FPCGSplineStruct::SetLoopKeyOffset(float LoopKeyOffset)
+{
+	//@todo_pcg - have a proper way to set this during initialization.
+	if (bClosedLoop)
+	{
+		const bool bStationaryEndpoints = false;
+		const bool bLoopPositionOverride = true;
+
+		FSpline::FUpdateSplineParams Params{ bClosedLoop, bStationaryEndpoints, ReparamStepsPerSegment, bLoopPositionOverride, LoopKeyOffset };
+		WarninglessSplineCurves().UpdateSpline(Params.bClosedLoop, Params.bStationaryEndpoints, Params.ReparamStepsPerSegment, Params.bLoopPositionOverride, Params.LoopPosition, Params.Scale3D);
+		Spline.UpdateSpline(Params);
+	}
+}
+
 FVector::FReal FPCGSplineStruct::GetSplineLength() const
 {
 	return ShouldUseSplineCurves()
