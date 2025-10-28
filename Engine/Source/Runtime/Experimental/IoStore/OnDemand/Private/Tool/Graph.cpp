@@ -44,7 +44,13 @@ FIoStatus ExportGephiCsv(const FPackageGraph& Graph, const FString& OutFilename)
 			const FPackageGraph::FNodeData&	Data = Graph.GetNodeData(Node);
 			Ar->Logf(TEXT("%d, %s"), Idx, *LexToString(Data.PackageId));
 		}
+
+		if (!Ar->Close())
+		{
+			return FIoStatus(EIoErrorCode::WriteError);
+		}
 	}
+
 	{
 		FString Filename		= FPaths::GetBaseFilename(OutFilename);
 		FString Path			= FPaths::GetPath(OutFilename);
@@ -64,6 +70,11 @@ FIoStatus ExportGephiCsv(const FPackageGraph& Graph, const FString& OutFilename)
 			const float						Weight	= 1.0f;
 			const TCHAR*					Type	= TEXT("Directed");
 			Ar->Logf(TEXT("%d, %d, %s, %.2f, %d"), Edge.From.Index, Edge.To.Index, Type, Weight, Idx);
+		}
+
+		if (!Ar->Close())
+		{
+			return FIoStatus(EIoErrorCode::WriteError);
 		}
 	}
 
