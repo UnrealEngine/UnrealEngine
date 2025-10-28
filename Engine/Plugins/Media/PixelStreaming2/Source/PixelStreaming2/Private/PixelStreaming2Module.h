@@ -34,6 +34,8 @@ namespace UE::PixelStreaming2
 		virtual FString									  GetDefaultConnectionURL() override;
 		virtual void									  ForEachStreamer(const TFunction<void(TSharedPtr<IPixelStreaming2Streamer>)>& Func) override;
 
+		TSharedPtr<class FPixelStreamingThread> GetOrCreatePixelStreamingThread();
+
 	private:
 		// Begin IModuleInterface
 		void StartupModule() override;

@@ -9,7 +9,7 @@
 #include "PixelStreaming2Common.h"
 #include "PixelStreaming2Delegates.h"
 #include "PixelStreaming2PluginSettings.h"
-#include "Thread.h"
+#include "PixelStreamingThread.h"
 #include "UtilsCoder.h"
 #include "UtilsCore.h"
 #include "VideoProducer.h"
@@ -55,7 +55,7 @@ namespace UE::PixelStreaming2
 		}
 
 		// Initialize PixelStreaming thread. Handles tasks like audio pushing and conference ticking
-		PixelStreamingThread = MakeShared<FPixelStreamingThread>();
+		PixelStreamingThread = GetOrCreatePixelStreamingThread();
 
 		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([this]() {
 			if (!IsPlatformSupported())
@@ -300,6 +300,16 @@ namespace UE::PixelStreaming2
 				Func(Streamer);
 			}
 		}
+	}
+
+	TSharedPtr<FPixelStreamingThread> FPixelStreaming2Module::GetOrCreatePixelStreamingThread()
+	{
+		if (!PixelStreamingThread)
+		{
+			PixelStreamingThread = MakeShared<FPixelStreamingThread>();
+		}
+
+		return PixelStreamingThread;
 	}
 
 	void FPixelStreaming2Module::InitDefaultStreamer()
