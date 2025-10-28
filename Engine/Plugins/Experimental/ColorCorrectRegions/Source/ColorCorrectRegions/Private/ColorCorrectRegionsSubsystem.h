@@ -24,7 +24,7 @@
  * 
  * This is the only way (that we found) that was handling all region aggregation cases in more or less efficient way.
  *		Covered cases: Region added to a level, deleted from level, level loaded, undo, redo, level closed, editor closed:
- *		World subsystem keeps track of all Regions in a level via three events OnLevelActorAdded, OnLevelActorDeleted, OnLevelActorListChanged.
+ *		World subsystem keeps track of all Regions in a level via three events OnLevelActorAdded and OnLevelActorDeleted.
  *		Actor classes are unaware of when they are added/deleted/undo/redo etc in the level, therefore this is the best place to manage this.
  * Alternative strategies (All tested):
  *		World's AddOnActorSpawnedHandler. Flawed. Invoked in some cases we don't need, but does not get called during UNDO/REDO
@@ -67,30 +67,6 @@ public:
 	
 	/** Handles cases when stencil Id has been changed from outside by the user manually. */
 	void CheckAssignedActorsValidity(AColorCorrectRegion* Region);
-
-	/** Resets all stencils and re-assigns for each CCR in the scene. */
-	UE_DEPRECATED(5.5, "Refreshing stencil IDs per tick no longer necessary as we check validity.")
-	UFUNCTION(BlueprintCallable, meta = (Category = "Color Correct Regions"))
-	void RefreshStenciIdAssignmentForAllCCR() {};
-
-public:
-#if WITH_EDITOR
-	/** A callback for when the level is loaded. */
-	UE_DEPRECATED(5.5, "CC Actor aggregation is now done on tick.")
-	void OnLevelActorListChanged() {};
-#endif
-
-	/** Sorts regions based on priority. */
-	UE_DEPRECATED(5.5, "Sorting no longer done externally.")
-	void SortRegionsByPriority() {};
-
-	/** Sorts regions based on distance from the camera. */
-	UE_DEPRECATED(5.5, "Scene View Extension is responsible for sorting due to its access to View information.")
-	void SortRegionsByDistance(const FVector& ViewLocation) {};
-
-	/** Called when level is added or removed. */
-	UE_DEPRECATED(5.5, "State management is now done on tick.")
-	void OnLevelsChanged() {};
 
 private:
 
