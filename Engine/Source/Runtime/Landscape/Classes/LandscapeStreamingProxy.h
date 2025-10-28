@@ -13,6 +13,7 @@ class ALandscape;
 #if WITH_EDITOR
 class UMaterialInterface;
 struct FActorPartitionIdentifier;
+enum ELandscapeLayerUpdateMode : uint32;
 #endif
 
 UCLASS(MinimalAPI, notplaceable)
@@ -34,6 +35,12 @@ private:
 
 	UPROPERTY()
 	TSet<FName> OverriddenSharedProperties;
+
+#if WITH_EDITORONLY_DATA
+	/** Tracks layer update requests made by this proxy's components when the ALandscape is unreachable. Requests are processed on the next registration once the parent ALandscape is valid */
+	UPROPERTY(Transient)
+	uint32 DeferredLayerContentUpdateModes = 0;
+#endif 
 
 public:
 	//~ Begin UObject Interface
@@ -68,6 +75,8 @@ public:
 	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverridden) override;
 	//~ End ALandscapeProxy Interface
 
+	void RequestDeferredLayerContentUpdateModes(ELandscapeLayerUpdateMode InLayerContentUpdateModes);
+	void PerformDeferredLayerContentUpdateModesRequest();
 protected:
 	virtual void FixupOverriddenSharedProperties() override;
 #endif // WITH_EDITOR

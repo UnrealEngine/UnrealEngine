@@ -1859,10 +1859,11 @@ TArray<float> ALandscapeProxy::GetLODScreenSizeArray() const
 
 ALandscape* ULandscapeComponent::GetLandscapeActor() const
 {
-	ALandscapeProxy* Landscape = GetLandscapeProxy();
-	if (Landscape)
+	if (ALandscapeProxy* LandscapeProxy = GetLandscapeProxy())
 	{
-		return Landscape->GetLandscapeActor();
+		// When the proxy is a LandscapeStreamingProxy, the landscape actor may be invalid whenever ALandscape is not registered to the current LandscapeInfo
+		// This may happen during operations like Undo that trigger UnregisterActor events
+		return LandscapeProxy->GetLandscapeActor();
 	}
 	return nullptr;
 }
@@ -5196,6 +5197,23 @@ void ALandscapeStreamingProxy::FixupOverriddenSharedProperties()
 	}
 }
 
+void ALandscapeStreamingProxy::RequestDeferredLayerContentUpdateModes(ELandscapeLayerUpdateMode InLayerContentUpdateModes)
+{
+	DeferredLayerContentUpdateModes |= InLayerContentUpdateModes;
+}
+
+void ALandscapeStreamingProxy::PerformDeferredLayerContentUpdateModesRequest()
+{
+	if (DeferredLayerContentUpdateModes != 0)
+	{
+		check(LandscapeActorRef != nullptr);
+		LandscapeActorRef->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)DeferredLayerContentUpdateModes);
+
+		// Reset deferred update modes
+		DeferredLayerContentUpdateModes = 0;
+	}
+}
+
 void ALandscapeProxy::UpgradeSharedProperties(ALandscape* InParentLandscape)
 {
 	TArray<FName> SynchronizedProperties;
@@ -6140,6 +6158,10 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 		StreamingProxy->SetLandscapeActor(Landscape);
 
 #if WITH_EDITOR
+		// Proxy may have a deferred update request. This occurs if a component requests an update when the LandscapeActorRef is invalid.
+		// This can happen on Undo, when the component requests an update while ALandscape is unregistered 
+		StreamingProxy->PerformDeferredLayerContentUpdateModesRequest();
+
 		StreamingProxy->FixupSharedData(Landscape, bMapCheck);
 #endif // WITH_EDITOR
 

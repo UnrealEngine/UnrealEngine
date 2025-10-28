@@ -6911,45 +6911,56 @@ void ULandscapeComponent::RequestEditingClientUpdate(bool bInUserTriggered)
 void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCollision, bool bInUserTriggered)
 {
 	bUserTriggeredChangeRequested = bInUserTriggered;
+	uint32 NewLayerUpdateFlags = 0;
 	if (bUpdateAll || bUpdateCollision)
 	{
-		LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Heightmap_Editing;
-		LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Heightmap_All;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_Editing;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_All;
 	}
 	else
 	{
-		LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision;
 	}
+
+	LayerUpdateFlagPerMode |= NewLayerUpdateFlags;
+
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
 	{
-		LandscapeActor->RequestLayersContentUpdate(bUpdateCollision ? ELandscapeLayerUpdateMode::Update_Heightmap_Editing : ELandscapeLayerUpdateMode::Update_Heightmap_Editing_NoCollision);
-		if (bUpdateAll)
-		{
-			LandscapeActor->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Heightmap_All);
-		}
+		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)NewLayerUpdateFlags);
+	}
+	else
+	{
+		// This condition is only valid with streaming proxies, since the landscape actor will always be reachable in the non-WP Case
+		ALandscapeStreamingProxy* LandscapeStreamingProxy = CastChecked<ALandscapeStreamingProxy>(GetLandscapeProxy());
+		LandscapeStreamingProxy->RequestDeferredLayerContentUpdateModes((ELandscapeLayerUpdateMode)NewLayerUpdateFlags);
 	}
 }
 
 void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCollision, bool bInUserTriggered)
 {
 	bUserTriggeredChangeRequested = bInUserTriggered;
-	
+	uint32 NewLayerUpdateFlags = 0;
 	if (bUpdateAll || bUpdateCollision)
 	{
-		LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Weightmap_Editing;
-		LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Weightmap_All;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_Editing;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_All;
 	}
 	else
 	{
-		LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision;
+		NewLayerUpdateFlags |= ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision;
 	}
+
+	LayerUpdateFlagPerMode |= NewLayerUpdateFlags;
+
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
 	{
-		LandscapeActor->RequestLayersContentUpdate(bUpdateCollision ? ELandscapeLayerUpdateMode::Update_Weightmap_Editing : ELandscapeLayerUpdateMode::Update_Weightmap_Editing_NoCollision);
-		if (bUpdateAll)
-		{
-			LandscapeActor->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Weightmap_All);
-		}
+		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)NewLayerUpdateFlags);
+	}
+	else
+	{
+		// This condition is only valid with streaming proxies, since the landscape actor will always be reachable in the non-WP Case
+		ALandscapeStreamingProxy* LandscapeStreamingProxy = CastChecked<ALandscapeStreamingProxy>(GetLandscapeProxy());
+		LandscapeStreamingProxy->RequestDeferredLayerContentUpdateModes((ELandscapeLayerUpdateMode) NewLayerUpdateFlags);
 	}
 }
 
