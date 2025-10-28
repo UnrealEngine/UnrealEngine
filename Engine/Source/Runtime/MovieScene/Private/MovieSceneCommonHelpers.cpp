@@ -2,6 +2,7 @@
 #include "MovieSceneCommonHelpers.h"
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannel.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
@@ -91,7 +92,7 @@ FText MovieSceneHelpers::GetDisplayPathName(const UMovieSceneSection* Section, c
 
 bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 {
-	if (!Section)
+	if (!Section || !Section->IsActive())
 	{
 		return false;
 	}
@@ -102,7 +103,33 @@ bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 		return false;
 	}
 
-	return !Track->IsRowEvalDisabled(Section->GetRowIndex()) && !Track->IsEvalDisabled() && Section->IsActive();
+	if (Track->IsEvalDisabled() || Track->IsRowEvalDisabled(Section->GetRowIndex()))
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	bool bHasAnyKeyableChannels = false;
+	const FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+	for (const FMovieSceneChannelEntry& ChannelEntry : ChannelProxy.GetAllEntries())
+	{
+		for (const FMovieSceneChannelMetaData& MetaData : ChannelEntry.GetMetaData())
+		{
+			if (MetaData.bEnabled && MetaData.bCanBeKeyed)
+			{
+				bHasAnyKeyableChannels = true;
+				goto DoneCheckingChannels;
+			}
+		}
+	}
+DoneCheckingChannels:
+	if (!bHasAnyKeyableChannels)
+	{
+		return false;
+	}
+#endif  // WITH_EDITOR
+
+	return true;
 }
 
 UMovieSceneSection* MovieSceneHelpers::FindSectionAtTime( TArrayView<UMovieSceneSection* const> Sections, FFrameNumber Time, int32 RowIndex )
