@@ -326,7 +326,7 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 		const int64 StartSample = (LoopRegion->FramePosition) * NumChannels;
 		const int64 EndSample = 0;
 
-		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, false, NoiseThreshold);
+		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, false, NoiseThreshold, NumChannels);
 
 		LoopRegion->FramePosition -= FramesToMove;
 		LoopRegion->FrameLength += FramesToMove;
@@ -337,7 +337,7 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 		const int64 StartSample = (LoopRegion->FramePosition) * NumChannels;
 		const int64 EndSample = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
 
-		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, true, NoiseThreshold);
+		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, true, NoiseThreshold, NumChannels);
 
 		LoopRegion->FramePosition += FramesToMove;
 		LoopRegion->FrameLength -= FramesToMove;
@@ -348,7 +348,7 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 		const int64 StartSample = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
 		const int64 EndSample = NumAvailableSamples;
 
-		LoopRegion->FrameLength += GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, true, NoiseThreshold);
+		LoopRegion->FrameLength += GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, true, NoiseThreshold, NumChannels);
 	}
 	break;
 	case ELoopModificationControls::RightHandlePreviousZeroCrossing:
@@ -356,7 +356,7 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 		const int64 StartSample = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
 		const int64 EndSample = LoopRegion->FramePosition * NumChannels;
 
-		LoopRegion->FrameLength -= GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, false, NoiseThreshold);
+		LoopRegion->FrameLength -= GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, false, NoiseThreshold, NumChannels);
 	}
 	default:
 		break;
@@ -444,9 +444,9 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 	OnTransformationChanged.ExecuteIfBound(false);
 }
 
-int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartSample, int64 EndSample, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold) const
+int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartSample, int64 EndSample, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold, int ChannelCount)
 {
-	check(NumChannels > 0);
+	check(ChannelCount > 0);
 	int64 FramesMoved = 0;
 
 	bool bAllFramesPositiveLastFrame = false;
@@ -455,9 +455,9 @@ int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartSam
 
 	if (bCheckIncrementing)
 	{
-		for (int64 i = StartSample; i < EndSample; i += NumChannels)
+		for (int64 i = StartSample; i < EndSample; i += ChannelCount)
 		{
-			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame, bAllFramesLowNoiseLastFrame, NoiseThreshold))
+			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame, bAllFramesLowNoiseLastFrame, NoiseThreshold, ChannelCount))
 			{
 				return FramesMoved;
 			}
@@ -467,9 +467,9 @@ int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartSam
 	}
 	else
 	{
-		for (int64 i = StartSample; i >= EndSample; i -= NumChannels)
+		for (int64 i = StartSample; i >= EndSample; i -= ChannelCount)
 		{
-			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame, bAllFramesLowNoiseLastFrame, NoiseThreshold))
+			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame, bAllFramesLowNoiseLastFrame, NoiseThreshold, ChannelCount))
 			{
 				return FramesMoved;
 			}
@@ -481,12 +481,12 @@ int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartSam
 	return 0;
 }
 
-int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame, bool& bAllFramesLowNoiseLastFrame, float NoiseThreshold) const
+int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame, bool& bAllFramesLowNoiseLastFrame, float NoiseThreshold, int ChannelCount)
 {
-	check(NumChannels > 0);
-	check(CurrentFrame % NumChannels == 0); // Check for frame alignment
+	check(ChannelCount > 0);
+	check(CurrentFrame % ChannelCount == 0); // Check for frame alignment
 
-	if (CurrentFrame + NumChannels > PCMArray.Num())
+	if (CurrentFrame + ChannelCount > PCMArray.Num())
 	{
 		return 0;
 	}
@@ -496,7 +496,7 @@ int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame,
 	int32 LowNoiseSampleCount = 0;
 
 	// check if all channels have a zero crossing
-	for (int32 ChannelNum = 0; ChannelNum < NumChannels; ChannelNum++)
+	for (int32 ChannelNum = 0; ChannelNum < ChannelCount; ChannelNum++)
 	{
 		const float FrameValue = PCMArray[CurrentFrame + ChannelNum];
 
@@ -517,9 +517,9 @@ int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame,
 		}
 	}
 
-	bool bAllSamplesPositive = PositiveSampleCount == NumChannels;
-	bool bAllSamplesNegative = NegativeSampleCount == NumChannels;
-	bool bAllSamplesLowNoise = LowNoiseSampleCount == NumChannels;
+	bool bAllSamplesPositive = PositiveSampleCount == ChannelCount;
+	bool bAllSamplesNegative = NegativeSampleCount == ChannelCount;
+	bool bAllSamplesLowNoise = LowNoiseSampleCount == ChannelCount;
 
 	// Check if we have crossed the zero crossing on all channels between last frame and this frame
 	// If we are in a low noise frame then we ignore it for zero crossing

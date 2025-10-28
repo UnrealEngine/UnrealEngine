@@ -689,6 +689,38 @@ void FWaveformEditor::SkipToNextMarker()
 	}
 }
 
+void FWaveformEditor::SkipToNextZeroCrossing()
+{
+	check(SoundWave != nullptr);
+
+	const int64 StartSample = static_cast<int64>(TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples);
+	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
+
+	const float StartingFocusPoint = TransportCoordinator->GetFocusPoint();
+
+	const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
+	check(TransformationsSettings);
+
+	const float NoiseThresholdValue = powf(10.0f, TransformationsSettings->NoiseThreshold / 20.0f);
+
+	const int64 FramesToMove = UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(StartSample, SoundWave->TotalSamples, PCMArray, true, NoiseThresholdValue, SoundWave->NumChannels);
+
+	float ActiveDuration = TransformationChainConfig.EndTime - TransformationChainConfig.StartTime;
+	if (ActiveDuration <= 0.0f)
+	{
+		ActiveDuration = SoundWave->Duration;
+	}
+
+	check(ActiveDuration);
+	check(TransformationChainConfig.SampleRate > 0);
+
+	const float ActiveDurationInFrames = ActiveDuration * TransformationChainConfig.SampleRate;
+	const float AdjustedNewPlaybackFramePosition = FMath::Max((StartSample + FramesToMove) - TransformationChainConfig.StartTime * TransformationChainConfig.SampleRate, 0.0f);
+
+	HandlePlayheadScrub(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames, false);
+	TransportCoordinator->SetProgressRatio(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames);
+}
+
 void FWaveformEditor::RegenerateTransformations()
 {
 	check(SoundWave);
@@ -1596,6 +1628,10 @@ bool FWaveformEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.SkipToNextMarker,
 		FExecuteAction::CreateSP(this, &FWaveformEditor::SkipToNextMarker));
+
+	ToolkitCommands->MapAction(
+		Commands.SkipToNextZeroCrossing,
+		FExecuteAction::CreateSP(this, &FWaveformEditor::SkipToNextZeroCrossing));
 
 	return true;
 }
