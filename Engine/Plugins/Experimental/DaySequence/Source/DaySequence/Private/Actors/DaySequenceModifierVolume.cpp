@@ -30,7 +30,7 @@ ADaySequenceModifierVolume::ADaySequenceModifierVolume(const FObjectInitializer&
 	PrimaryActorTick.bCanEverTick = true;
 	
 	DaySequenceModifier = CreateDefaultSubobject<UDaySequenceModifierComponent>(TEXT("DaySequenceModifier"));
-	DaySequenceModifier->SetupAttachment(RootComponent);
+	SetRootComponent(DaySequenceModifier);
 
 	DefaultBox = CreateDefaultSubobject<UBoxComponent>(TEXT("Box"));
 	DefaultBox->SetupAttachment(DaySequenceModifier);
