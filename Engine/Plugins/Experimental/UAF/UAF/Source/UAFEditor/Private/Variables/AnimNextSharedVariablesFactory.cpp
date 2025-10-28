@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/AnimNextSharedVariablesFactory.h"
+
+#include "UAFCompilationScope.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
@@ -36,7 +38,8 @@ UObject* UAnimNextSharedVariablesFactory::FactoryCreateNew(UClass* Class, UObjec
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Compile the initial skeleton
-	EditorData->RecompileVM();
+	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(NewDataInterface);
+	
 	check(!EditorData->bErrorsDuringCompilation);
 
 	return NewDataInterface;

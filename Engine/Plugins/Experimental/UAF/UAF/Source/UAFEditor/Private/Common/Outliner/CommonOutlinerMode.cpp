@@ -16,7 +16,7 @@
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 
 #include "AnimNextRigVMAsset.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "IWorkspaceEditorModule.h"
 #include "OutlinerCategoryItem.h"
 #include "OutlinerCommands.h"
@@ -627,7 +627,7 @@ void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExp
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num() > 0)
 	{
-		TArray<UObject*> ObjectsToCompile;
+		TArray<UAnimNextRigVMAsset*> ObjectsToCompile;
 		TArray<IAnimNextRigVMExportInterface*> ExportsToChange;
 		Selection.ForEachItem<FOutlinerEntryItem>([&ObjectsToCompile](const FOutlinerEntryItem& SelectedItem)
 		{
@@ -640,7 +640,7 @@ void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExp
 			}
 		});
 
-		UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("ModifiedAssets_SetAccessSpecifierOnSelection", "Modified Assets Set Access Specifier on Selection"), ObjectsToCompile);
+		UncookedOnly::FCompilationScope CompileScope(LOCTEXT("ModifiedAssets_SetAccessSpecifierOnSelection", "Set Access Specifier on Selection"), ObjectsToCompile);
 
 		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierSelectionTransaction", "Set Access Specifier on Selection"));
 

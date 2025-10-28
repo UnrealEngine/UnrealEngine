@@ -3,7 +3,7 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "AnimNextTraitStackUnitNode.h"
 #include "RigVMPythonUtils.h"
 #include "UAFAnimGraphEdGraphSchema.h"
@@ -726,7 +726,8 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 			TempGraph->SetExternalPackage(nullptr);
 			for(URigVMNode* SourceNode : SourceGraph->GetNodes())
 			{
-				FScopedCompileJob::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
+				FCompilerResultsLog& CompileLog = FCompilationScope::GetLogForObject(AnimationGraph);
+				CompileLog.NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
 			}
 
 			TempGraph->SetFlags(RF_Transient);

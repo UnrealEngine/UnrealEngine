@@ -5,7 +5,7 @@
 #include "AnimNextEditorModule.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "Component/AnimNextComponent.h"
 #include "Common/UAFBrowserTabSummoner.h"
 #include "ContextObjectStore.h"
@@ -230,69 +230,69 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 		return;
 	}
 
-	TArray<UObject*> Assets;
+	TArray<UAnimNextRigVMAsset*> AssetsToCompile;
 
-	UObject* Asset = nullptr;
 	FText JobName = LOCTEXT("DefaultJobName", "Job");
 	if(IsCompileWholeWorkspaceChecked())
 	{
-		WorkspaceEditor->GetOpenedAssets<UObject>(Assets);
-		if(Assets.Num() == 1)
+		TArray<UObject*> OpenObjects;
+		WorkspaceEditor->GetOpenedAssets<UObject>(OpenObjects);
+
+		Algo::TransformIf(OpenObjects, AssetsToCompile, [](UObject* Obj){ return Cast<UAnimNextRigVMAsset>(Obj); }, [](UObject* Obj){ return CastChecked<UAnimNextRigVMAsset>(Obj); } );
+
+		if(AssetsToCompile.Num() == 1)
 		{
-			Asset = Assets[0];
-			JobName = FText::FromName(Asset->GetFName());
+			JobName = FText::FromName(AssetsToCompile[0]->GetFName());
 		}
 		else
 		{
-			Asset = WorkspaceEditor->GetWorkspaceAsset();
-			JobName = FText::FromName(Asset->GetFName());
+			JobName = FText::FromName(WorkspaceEditor->GetWorkspaceAsset()->GetFName());
 		}
 	}
 	else if(UObject* FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument().GetObject())
 	{
 		// Find the outer asset for this document
-		Asset = FocusedDocument;
-		
-		while(Asset && (!Asset->IsAsset() || Asset->IsPackageExternal()))
+		UObject* FocussedObject = FocusedDocument;
+		while(FocussedObject && (!FocussedObject->IsAsset() || FocussedObject->IsPackageExternal()))
 		{
-			Asset = Asset->GetOuter();
+			FocussedObject = FocussedObject->GetOuter();
 		}
 
-		if(Asset)
+		if(UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(FocussedObject))
 		{
 			JobName = FText::FromName(Asset->GetFName());
-			Assets.Add(Asset);
+			AssetsToCompile.Add(Asset);
 		}
 	}
 
 	if(IsCompileDirtyFilesChecked())
 	{
-		for(int32 AssetIndex = 0; AssetIndex < Assets.Num(); ++AssetIndex)
+		for(int32 AssetIndex = 0; AssetIndex < AssetsToCompile.Num(); ++AssetIndex)
 		{
-			UObject* AssetToCheck = Assets[AssetIndex];
+			UObject* AssetToCheck = AssetsToCompile[AssetIndex];
 			if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCheck))
 			{
 				UE::UAF::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), AssetToCheck);
 				if( AssetCompileStatus != UE::UAF::Editor::ECompileStatus::Dirty &&
 					AssetCompileStatus != UE::UAF::Editor::ECompileStatus::Error)
 				{
-					Assets.RemoveAtSwap(AssetIndex);
+					AssetsToCompile.RemoveAtSwap(AssetIndex);
 					AssetIndex--;
 				}
 			}
 		}
 	}
 
-	if(Assets.Num() == 0)
+	if(AssetsToCompile.Num() == 0)
 	{
 		return;
 	}
 
-	// Start a batch compile scope
-	UE::UAF::UncookedOnly::FScopedCompileJob CompileJob(JobName, Assets);
+	// Open a batch compile scope
+	UE::UAF::UncookedOnly::FCompilationScope CompileScope(JobName, AssetsToCompile);
 
 	UE::UAF::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::FAnimNextEditorModule>("UAFEditor");
-	for(UObject* AssetToCompile : Assets)
+	for(UObject* AssetToCompile : AssetsToCompile)
 	{
 		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCompile))
 		{

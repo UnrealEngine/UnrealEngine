@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Module/AnimNextModuleFactory.h"
+
+#include "UAFCompilationScope.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "UncookedOnlyUtils.h"
@@ -43,7 +45,8 @@ UObject* UAnimNextModuleFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 	Controller->AddUnitNode(FRigUnit_AnimNextPrePhysicsEvent::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(0.0f, 200.0f), FString(), false);
 
 	// Compile the initial skeleton
-	EditorData->RecompileVM();
+	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(NewModule);
+	
 	check(!EditorData->bErrorsDuringCompilation);
 
 	return NewModule;

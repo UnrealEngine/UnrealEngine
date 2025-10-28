@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimNextAnimationGraphFactory.h"
+
+#include "UAFCompilationScope.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "UncookedOnlyUtils.h"
@@ -44,7 +46,8 @@ UObject* UAnimNextAnimationGraphFactory::FactoryCreateNew(UClass* Class, UObject
 	NewGraph->SetHiddenInOutliner(true);
 
 	// Compile the initial skeleton
-	EditorData->RecompileVM();
+	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(NewAnimationGraph);
+
 	check(!EditorData->bErrorsDuringCompilation);
 
 	return NewAnimationGraph;

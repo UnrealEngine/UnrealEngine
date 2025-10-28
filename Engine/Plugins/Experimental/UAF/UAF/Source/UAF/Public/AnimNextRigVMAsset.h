@@ -37,7 +37,7 @@ namespace UE::UAF
 namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
-	class FScopedCompileJob;
+	class FCompilationScope;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -68,7 +68,7 @@ protected:
 	friend UE::UAF::FInjectionInfo;
 	friend UE::UAF::FAnimGraphBuilderContext;
 	friend UE::UAF::FSystemBuilderContext;
-	friend UE::UAF::UncookedOnly::FScopedCompileJob;
+	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend FUAFAssetInstance;
 
 	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);

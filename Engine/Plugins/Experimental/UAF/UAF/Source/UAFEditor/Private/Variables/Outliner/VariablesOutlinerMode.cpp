@@ -38,7 +38,7 @@
 #include "Variables/AnimNextSharedVariablesFactory.h"
 #include "Variables/AnimNextVariableSettings.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Common/Outliner/OutlinerItemMenuContexts.h"
@@ -1634,6 +1634,8 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
                     {
                         UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
                         FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add variable"));
+
+                        UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddVariable", "Add Variable"), UncookedOnly::FUtils::GetAsset(EditorData));
                         
                         const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, Settings->GetLastVariableName());		
 

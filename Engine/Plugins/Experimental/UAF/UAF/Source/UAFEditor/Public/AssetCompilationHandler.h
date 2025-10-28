@@ -14,7 +14,7 @@ namespace UE::UAF::Editor
 class FAssetCompilationHandler : public IAssetCompilationHandler
 {
 public:
-	UE_API explicit FAssetCompilationHandler(UObject* InAsset);
+	UE_API explicit FAssetCompilationHandler(const UObject* InAsset);
 
 protected:
 	// IAssetCompilationHandler interface
@@ -22,9 +22,6 @@ protected:
 	UE_API virtual void SetAutoCompile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset, bool bInAutoCompile) override;
 	UE_API virtual bool GetAutoCompile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
 	UE_API virtual ECompileStatus GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
-
-	int32 NumErrors = 0;
-	int32 NumWarnings = 0;
 };
 
 }

@@ -5,6 +5,7 @@
 #if WITH_LIVE_CODING
 #include "ILiveCodingModule.h"
 #endif
+#include "UAFCompilationScope.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "Entries/AnimNextVariableEntry.h"
@@ -133,9 +134,10 @@ void UAnimNextSharedVariablesEntry::HandleAssetModified(UAnimNextRigVMAssetEdito
 	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 	case EAnimNextEditorDataNotifType::VariableBindingChanged:
-		if(UAnimNextRigVMAssetEditorData* EditorData = GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+		if(UAnimNextRigVMAsset* OuterAsset = GetTypedOuter<UAnimNextRigVMAsset>())
 		{
-			EditorData->RequestAutoVMRecompilation();
+			// Recompile the owning asset (which references the modified asset through this entry)
+			UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(OuterAsset);
 		}
 		break;
 	default:

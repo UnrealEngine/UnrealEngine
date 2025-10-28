@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "UAFCompilationScope.h"
 #include "UAFTestBlueprintLibrary.generated.h"
 
 UCLASS()
@@ -19,7 +20,7 @@ public:
 	{	
 		if (InAsset)
 		{
-			UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RecompileVM(); 
+			UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(InAsset);
 		}
 		else
 		{

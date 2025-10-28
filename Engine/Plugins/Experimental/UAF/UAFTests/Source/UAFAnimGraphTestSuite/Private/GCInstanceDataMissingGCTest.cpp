@@ -3,6 +3,7 @@
 #include "GCTestsUtil.h"
 
 #include "AnimNextRuntimeTest.h"
+#include "UAFCompilationScope.h"
 #include "AnimNextTest.h"
 #include "UncookedOnlyUtils.h"
 #include "Graph/AnimNextAnimationGraph.h"
@@ -145,7 +146,7 @@ bool FAnimationUAFRuntimeTest_InstanceDataGCMissing::RunTest(const FString& InPa
 		UE_RETURN_ON_ERROR(DecoratorPin != nullptr, TEXT("FAnimationUAFRuntimeTest_InstanceDataGCMissing -> Failed to find trait pin"));
 
 		// For some reason a manual recompile is needed, otherwise the trait interface implementations are never run
-		EditorData->RecompileVM();
+		UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(AnimationGraph);
 
 		TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();
 

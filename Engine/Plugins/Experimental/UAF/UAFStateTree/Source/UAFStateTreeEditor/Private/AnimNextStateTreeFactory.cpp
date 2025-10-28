@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextStateTreeFactory.h"
+
+#include "UAFCompilationScope.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeSchema.h"
 #include "AnimNextStateTree_EditorData.h"
@@ -43,7 +45,7 @@ UObject* UAnimNextStateTreeFactory::FactoryCreateNew(UClass* Class, UObject* InP
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Compile the initial skeleton
-	EditorData->RecompileVM();
+	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(NewStateTree);
 	
 	check(!EditorData->bErrorsDuringCompilation);
 

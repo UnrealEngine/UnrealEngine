@@ -3,6 +3,7 @@
 #include "AnimNextStateTree_EditorData.h"
 
 #include "AnimGraphUncookedOnlyUtils.h"
+#include "UAFCompilationScope.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeEditorData.h"
 #include "AnimNextStateTreeEditorOnlyTypes.h"
@@ -47,13 +48,20 @@ void UAnimNextStateTree_EditorData::RecompileVM()
 	}
 
 	UAnimNextStateTree* AnimationStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	UE::UAF::UncookedOnly::FCompilationScope CompileScope(AnimationStateTree);
 
 	UStateTree* InnerStateTree = AnimationStateTree->StateTree;
 
 	// Recompile ST as we just updated our variables propertybag. It may have changed from an external shared variables update.
 	FStateTreeCompilerLog Log;
-	bool bCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(InnerStateTree, Log);
-	ensureMsgf(bCompileSucceeded, TEXT("Failed to compile state tree after data update: %s"), *InnerStateTree->GetFName().ToString());
+	UStateTreeEditingSubsystem::CompileStateTree(InnerStateTree, Log);
+
+	FCompilerResultsLog& CompileLog = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(AnimationStateTree);
+	TArray<TSharedRef<FTokenizedMessage>> Messages = Log.ToTokenizedMessages();
+	for (const TSharedRef<FTokenizedMessage>& Message : Messages)
+	{
+		CompileLog.AddTokenizedMessage(Message);
+	}
 }
 
 TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_EditorData::GetEntryClasses() const

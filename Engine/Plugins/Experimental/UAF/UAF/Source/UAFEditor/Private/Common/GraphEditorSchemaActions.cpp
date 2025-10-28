@@ -16,7 +16,7 @@
 #include "Editor/RigVMEditorStyle.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "ScopedTransaction.h"
 #include "Variables/AnimNextSharedVariables.h"
 
@@ -263,18 +263,17 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 						{
 							if (VariableExport->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
 							{
-								UE::UAF::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), { SourceObject });							
+								UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), VariableOwningRigVMAsset);							
 								VariableExport->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
 							}
 						}
 						
 						if (!OwnerEditorData->FindEntry(VariableOwningRigVMAsset->GetFName()))
 						{
-							UE::UAF::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), { ParentGraph->GetTypedOuter<UAnimNextRigVMAsset>() });
+							UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ParentGraph->GetTypedOuter<UAnimNextRigVMAsset>());
 							
 							UAnimNextSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextSharedVariables>(VariableOwnerEditorData);
 							OwnerEditorData->AddSharedVariables(VariableOwningSharedVariables, true, false);
-							OwnerEditorData->RecompileVM();
 						}
 					}
 				}

@@ -3,32 +3,21 @@
 #include "AssetCompilationHandler.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "UncookedOnlyUtils.h"
 
 namespace UE::UAF::Editor
 {
 
-FAssetCompilationHandler::FAssetCompilationHandler(UObject* InAsset)
+FAssetCompilationHandler::FAssetCompilationHandler(const UObject* InAsset)
 {
-	UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(InAsset);
-	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
-
-	NumErrors = EditorData->bErrorsDuringCompilation ? 1 : 0;
-	NumWarnings = EditorData->bWarningsDuringCompilation ? 1 : 0;
+	check(InAsset && InAsset->IsA<UAnimNextRigVMAsset>());
 }
 
 void FAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset)
 {
 	UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(InAsset);
-	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
-
-	UncookedOnly::FScopedCompileJob CompileJob(InAsset);
-	EditorData->RecompileVM();
-
-	NumErrors = CompileJob.GetLog().NumErrors;
-	NumWarnings = CompileJob.GetLog().NumWarnings;
-
+	UncookedOnly::Compilation::RequestAssetCompilation(AnimNextRigVMAsset);
 	OnCompileStatusChanged().ExecuteIfBound();
 }
 
@@ -50,12 +39,12 @@ ECompileStatus FAssetCompilationHandler::GetCompileStatus(TSharedRef<Workspace::
 {
 	const UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(InAsset);
 	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
-	if(EditorData->bErrorsDuringCompilation || NumErrors > 0)
+	if(EditorData->bErrorsDuringCompilation)
 	{
 		return ECompileStatus::Error;
 	}
 
-	if(EditorData->bWarningsDuringCompilation || NumWarnings > 0)
+	if(EditorData->bWarningsDuringCompilation)
 	{
 		return ECompileStatus::Warning;
 	}

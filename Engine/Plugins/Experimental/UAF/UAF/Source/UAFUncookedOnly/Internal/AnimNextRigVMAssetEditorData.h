@@ -35,7 +35,8 @@ namespace UE::UAF::UncookedOnly
 	struct FPublicVariablesImpl;
 	struct FUtils;
 	struct FUtilsPrivate;
-	class FScopedCompileJob;
+	class FCompilationScope;
+	struct Compilation;
 }
 
 namespace UE::UAF::Editor
@@ -262,7 +263,8 @@ protected:
 	friend UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::UAF::Editor::FCallFunctionSharedDataDetails;
 	friend UAnimNextWorkspaceEditorMode;
-	friend UE::UAF::UncookedOnly::FScopedCompileJob;
+	friend UE::UAF::UncookedOnly::FCompilationScope;
+	friend UE::UAF::UncookedOnly::Compilation;
 	friend UE::UAF::Editor::FAssetCompilationHandler;
 	friend class UAnimNextStateTreeTreeEditorData;
 	friend class UE::UAF::Editor::FVariableBindingPropertyCustomization;
