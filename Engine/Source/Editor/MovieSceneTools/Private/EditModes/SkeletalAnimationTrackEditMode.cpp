@@ -462,6 +462,38 @@ bool FSkeletalAnimationTrackEditMode::StartTracking(FEditorViewportClient* InVie
 	return false;
 }
 
+bool FSkeletalAnimationTrackEditMode::BeginTransform(const FGizmoState& InState)
+{
+	if (!bIsTransacting)
+	{
+		bIsTransacting = (IsSomethingSelected());
+
+		bManipulatorMadeChange = false;
+
+		return bIsTransacting;
+	}
+	return false;
+}
+
+bool FSkeletalAnimationTrackEditMode::EndTransform(const FGizmoState& InState)
+{
+	if (bIsTransacting)
+	{
+		if (bManipulatorMadeChange)
+		{
+			bManipulatorMadeChange = false;
+			GEditor->EndTransaction();
+
+		}
+		bIsTransacting = false;
+		return true;
+	}
+
+	bManipulatorMadeChange = false;
+
+	return false;
+}
+
 bool FSkeletalAnimationTrackEditMode::UsesTransformWidget() const
 {
 	return IsSomethingSelected();
