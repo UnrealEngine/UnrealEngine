@@ -22,6 +22,7 @@
 #include "Traits/BlendSpacePlayerTraitData.h"
 #include "Traits/NotifyDispatcherTraitData.h"
 #include "Traits/SequencePlayer.h"
+#include "Traits/BoneMapping.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
@@ -73,6 +74,7 @@ void FAnimNextAnimGraphModule::StartupModule()
 		FRigVMTrait_AnimNextPublicVariables::StaticStruct(),
 		FAnimNextInjectionBlendSettings::StaticStruct(),
 		FModifyCurveParameters::StaticStruct(),
+		FAnimNextBoneMapping::StaticStruct(),
 	};
 
 	RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
