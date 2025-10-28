@@ -18,7 +18,7 @@ namespace UE::Core::Private::IsEnumClass
 }
 
 /**
- * Traits class which tests if a type is arithmetic.
+ * Traits class which tests if a type is an enum class.
  */
 template <typename T>
 struct TIsEnumClass
