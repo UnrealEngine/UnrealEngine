@@ -1270,6 +1270,12 @@ public:
 	/** Is the material using the new HLSL generator? */
 	bool bUsingNewHLSLGenerator;
 
+	/**
+	 * Preferred format for the shader byte code the shader map is going to be compiled for.
+	 * This is used for preview platforms and affects all shaders, so make it part of the shader map Id.
+	 */
+	FName PreferredShaderCodeFormat;
+
 	/** The Substrate configuration used when compiling this material, can be tweaked in the material editor for live visualization of simplification. */
 	FSubstrateCompilationConfig SubstrateCompilationConfig;
 

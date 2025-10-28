@@ -1285,11 +1285,13 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 		if (!bIsLegacyPackage)
 		{
 			Ar << bUsingNewHLSLGenerator;
+			Ar << PreferredShaderCodeFormat;
 			Ar << ExternalCodeReferencesHash;
 		}
 		else
 		{
 			bUsingNewHLSLGenerator = false;
+			PreferredShaderCodeFormat = NAME_None;
 			ExternalCodeReferencesHash = FSHAHash();
 		}
 
@@ -1394,6 +1396,12 @@ void FMaterialShaderMapId::GetMaterialHash(FSHAHash& OutHash, bool bWithStaticPa
 
 	HashState.Update((const uint8*)&bUsingNewHLSLGenerator, sizeof(bUsingNewHLSLGenerator));
 
+	if (PreferredShaderCodeFormat != NAME_None)
+	{
+		const FString PreferredShaderCodeFormatString = PreferredShaderCodeFormat.ToString();
+		HashState.Update((const uint8*)PreferredShaderCodeFormatString.GetCharArray().GetData(), PreferredShaderCodeFormatString.GetCharArray().NumBytes());
+	}
+
 	HashState.Update((const uint8*)&ExternalCodeReferencesHash, sizeof(ExternalCodeReferencesHash));
 
 	SubstrateCompilationConfig.UpdateHash(HashState);
@@ -1421,6 +1429,11 @@ bool FMaterialShaderMapId::Equals(const FMaterialShaderMapId& ReferenceSet, bool
 	}
 
 	if (bUsingNewHLSLGenerator != ReferenceSet.bUsingNewHLSLGenerator)
+	{
+		return false;
+	}
+
+	if (PreferredShaderCodeFormat != ReferenceSet.PreferredShaderCodeFormat)
 	{
 		return false;
 	}
@@ -1771,6 +1784,11 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 	}
 
 	Context.Record("bUsingNewHLSLGenerator", bUsingNewHLSLGenerator);
+
+	if (PreferredShaderCodeFormat != NAME_None)
+	{
+		Context.Record("PreferredShaderCodeFormat", PreferredShaderCodeFormat);
+	}
 
 	// Recording of some fields necessary for IncludeUObjectData is not yet implemented; we only support emitting them
 	check(!Context.HasAllFlags(EMaterialKeyInclude::UObjectData) || !Context.IsRecording());

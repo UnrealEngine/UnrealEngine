@@ -480,6 +480,13 @@ void FGlobalShaderMapId::AppendKeyString(FString& KeyString, const TArray<FShade
 		KeyString.AppendChar('_');
 	}
 
+	const FName PreferredShaderCodeFormat = FDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(ShaderPlatform);
+	if (PreferredShaderCodeFormat != NAME_None)
+	{
+		KeyString.Append(PreferredShaderCodeFormat.ToString());
+		KeyString.AppendChar('_');
+	}
+
 	AppendKeyStringShaderDependencies(Dependencies, ShaderPipelineTypeDependencies, TConstArrayView<FVertexFactoryTypeDependency>(), LayoutParams, KeyString);
 
 	// Extra logic, just for Global shaders
