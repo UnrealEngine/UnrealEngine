@@ -29,6 +29,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "UAF",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFAnimGraph",
+			"Enabled": true
+		},
+		{
 			"Name": "UAFControlRig",
 			"Enabled": true
 		}

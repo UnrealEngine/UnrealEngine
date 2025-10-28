@@ -21,7 +21,9 @@ namespace UnrealBuildTool.Rules
 					"ControlRig",
 					"UAFControlRig",
 					"RigVM",
-					"AnimationCore"
+					"AnimationCore",
+					"UAF",
+					"UAFAnimGraph"
 				}
 			);
 		}
