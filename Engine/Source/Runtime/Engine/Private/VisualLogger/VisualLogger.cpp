@@ -737,7 +737,8 @@ void FVisualLogger::FlushEntry(FVisualLogEntry& Entry, const FObjectKey& ObjectK
 	const UObject* OwnerObject = ObjectKey.ResolveObjectPtrEvenIfGarbage();
 	for (FVisualLogDevice* Device : OutputDevices)
 	{
-		Device->Serialize(OwnerObject, ObjectToNamesMap[ObjectKey].Name, ObjectToNamesMap[ObjectKey].DisplayName, ObjectToNamesMap[ObjectKey].ClassName, Entry);
+		const FObjectNames& Names = ObjectToNamesMap[ObjectKey];
+		Device->Serialize(OwnerObject, Names.Name, Names.DisplayName, Names.ClassName, Entry);
 	}
 	Entry.Reset();
 }
