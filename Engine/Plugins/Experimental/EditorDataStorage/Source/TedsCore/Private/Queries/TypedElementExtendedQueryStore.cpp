@@ -54,10 +54,11 @@ namespace UE::Editor::DataStorage
 		StringBuilder.Append( TEXT("Composition Descriptor:\nColumns: {"));
 		{
 			int32 FragmentsProcessed = 0;
-			const int32 FragmentCount = CompositionDescriptor.GetFragments().CountStoredTypes();
-			for(auto IndexIterator = CompositionDescriptor.GetFragments().GetIndexIterator(); IndexIterator; ++IndexIterator)
+			const FMassFragmentBitSet FragmentBitSet = CompositionDescriptor.Get<FMassFragmentBitSet>();
+			const int32 FragmentCount = FragmentBitSet.CountStoredTypes();
+			for(auto IndexIterator = FragmentBitSet.GetIndexIterator(); IndexIterator; ++IndexIterator)
 			{
-				StringBuilder.Append(CompositionDescriptor.GetFragments().GetTypeAtIndex(*IndexIterator)->GetName());
+				StringBuilder.Append(FragmentBitSet.GetTypeAtIndex(*IndexIterator)->GetName());
 				if (FragmentsProcessed != FragmentCount - 1)
 				{
 					StringBuilder.Append(TEXT(", "));
@@ -68,11 +69,12 @@ namespace UE::Editor::DataStorage
 		}
 		{
 			int32 TagsProcessed = 0;
-			const int32 TagsCount = CompositionDescriptor.GetTags().CountStoredTypes();
+			const FMassTagBitSet TagBitSet = CompositionDescriptor.Get<FMassTagBitSet>();
+			const int32 TagsCount = TagBitSet.CountStoredTypes();
 			StringBuilder.Append(TEXT("Tags: {"));
-			for(auto IndexIterator = CompositionDescriptor.GetTags().GetIndexIterator(); IndexIterator; ++IndexIterator)
+			for(auto IndexIterator = TagBitSet.GetIndexIterator(); IndexIterator; ++IndexIterator)
 			{
-				StringBuilder.Append(CompositionDescriptor.GetTags().GetTypeAtIndex(*IndexIterator)->GetName());
+				StringBuilder.Append(TagBitSet.GetTypeAtIndex(*IndexIterator)->GetName());
 				if (TagsProcessed != TagsCount - 1)
 				{
 					StringBuilder.Append(TEXT(", "));
@@ -96,10 +98,11 @@ namespace UE::Editor::DataStorage
 		if (Query->Description.Conditions)
 		{
 			TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<64>> ColumnTypes;
-			auto FragmentIterator = CompositionDescriptor.GetFragments().GetIndexIterator(true);
+			FMassFragmentBitSet FragmentBitSet = CompositionDescriptor.Get<FMassFragmentBitSet>();
+			auto FragmentIterator = FragmentBitSet.GetIndexIterator(true);
 			while (FragmentIterator)
 			{
-				const UScriptStruct* FragmentStruct = CompositionDescriptor.GetFragments().GetTypeAtIndex(*FragmentIterator);
+				const UScriptStruct* FragmentStruct = FragmentBitSet.GetTypeAtIndex(*FragmentIterator);
 				ColumnTypes.Add(FragmentStruct);
 				++FragmentIterator;
 			}
@@ -118,10 +121,11 @@ namespace UE::Editor::DataStorage
 			}
 
 			// Then ensure it also matches the query conditions
-			auto TagIterator = CompositionDescriptor.GetTags().GetIndexIterator(true);			
+			const FMassTagBitSet TagBitSet = CompositionDescriptor.Get<FMassTagBitSet>();
+			auto TagIterator = TagBitSet.GetIndexIterator(true);
 			while (TagIterator)
 			{
-				const UScriptStruct* TagStruct = CompositionDescriptor.GetTags().GetTypeAtIndex(*TagIterator);
+				const UScriptStruct* TagStruct = TagBitSet.GetTypeAtIndex(*TagIterator);
 				ColumnTypes.Add(TagStruct);
 				++TagIterator;
 			}

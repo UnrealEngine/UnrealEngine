@@ -247,14 +247,10 @@ bool FMassFragmentRequirements::IsEmpty() const
 	return !bHasPositiveRequirements && !bHasNegativeRequirements && !bHasOptionalRequirements;
 }
 
-bool FMassFragmentRequirements::DoesMatchAnyOptionals(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
+bool FMassFragmentRequirements::DoesMatchAnyOptionals(const FMassElementBitSet& ArchetypeCompositionBitSet) const
 {
 	return bHasOptionalRequirements
-		&& (ArchetypeComposition.GetFragments().HasAny(RequiredOptionalFragments)
-			|| ArchetypeComposition.GetTags().HasAny(RequiredOptionalTags)
-			|| ArchetypeComposition.GetChunkFragments().HasAny(RequiredOptionalChunkFragments)
-			|| ArchetypeComposition.GetSharedFragments().HasAny(RequiredOptionalSharedFragments)
-			|| ArchetypeComposition.GetConstSharedFragments().HasAny(RequiredOptionalConstSharedFragments));
+		&& ArchetypeCompositionBitSet.HasAny(RequiredOptionalFragments | RequiredOptionalTags | RequiredOptionalChunkFragments | RequiredOptionalSharedFragments | RequiredOptionalConstSharedFragments);
 }
 
 bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const
@@ -263,35 +259,29 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchet
 	const FMassArchetypeData* Archetype = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle);
 	CA_ASSUME(Archetype);
 
-	return DoesArchetypeMatchRequirements(Archetype->GetCompositionDescriptor());
+	return DoesArchetypeMatchRequirements(Archetype->GetCompositionBitSet());
 }
 	
-bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
+bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet) const
 {
 	CacheProperties();
 
 	const bool bPassNegativeFilter = bHasNegativeRequirements == false
-		|| (ArchetypeComposition.GetFragments().HasNone(RequiredNoneFragments)
-			&& ArchetypeComposition.GetTags().HasNone(RequiredNoneTags)
-			&& ArchetypeComposition.GetChunkFragments().HasNone(RequiredNoneChunkFragments)
-			&& ArchetypeComposition.GetSharedFragments().HasNone(RequiredNoneSharedFragments)
-			&& ArchetypeComposition.GetConstSharedFragments().HasNone(RequiredNoneConstSharedFragments));
-	
+		|| ArchetypeCompositionBitSet.HasNone(RequiredNoneFragments | RequiredNoneTags | RequiredNoneChunkFragments | RequiredNoneSharedFragments | RequiredNoneConstSharedFragments);
+
 	if (bPassNegativeFilter)
 	{
 		if (bHasPositiveRequirements)
 		{
-			return ArchetypeComposition.GetFragments().HasAll(RequiredAllFragments)
-				&& (RequiredAnyFragments.IsEmpty() || ArchetypeComposition.GetFragments().HasAny(RequiredAnyFragments))
-				&& ArchetypeComposition.GetTags().HasAll(RequiredAllTags)
-				&& (RequiredAnyTags.IsEmpty() || ArchetypeComposition.GetTags().HasAny(RequiredAnyTags))
-				&& ArchetypeComposition.GetChunkFragments().HasAll(RequiredAllChunkFragments)
-				&& ArchetypeComposition.GetSharedFragments().HasAll(RequiredAllSharedFragments)
-				&& ArchetypeComposition.GetConstSharedFragments().HasAll(RequiredAllConstSharedFragments);
+			return ArchetypeCompositionBitSet.HasAll(RequiredAllFragments)
+				&& (RequiredAnyFragments.IsEmpty() || ArchetypeCompositionBitSet.HasAny(RequiredAnyFragments))
+				&& ArchetypeCompositionBitSet.HasAll(RequiredAllTags)
+				&& (RequiredAnyTags.IsEmpty() || ArchetypeCompositionBitSet.HasAny(RequiredAnyTags))
+				&& ArchetypeCompositionBitSet.HasAll(RequiredAllChunkFragments | RequiredAllSharedFragments | RequiredAllConstSharedFragments);
 		}
 		else if (bHasOptionalRequirements)
 		{
-			return DoesMatchAnyOptionals(ArchetypeComposition);
+			return DoesMatchAnyOptionals(ArchetypeCompositionBitSet);
 		}
 		// else - it's fine, we passed all the filters that have been set up
 		return true;

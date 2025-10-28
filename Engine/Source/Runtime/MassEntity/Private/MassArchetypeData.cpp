@@ -54,7 +54,14 @@ void FMassArchetypeData::ForEachFragmentType(TFunction< void(const UScriptStruct
 
 bool FMassArchetypeData::HasFragmentType(const UScriptStruct* FragmentType) const
 {
-	return (FragmentType && CompositionDescriptor.GetFragments().Contains(*FragmentType));
+	return UE::Mass::IsA<FMassFragment>(FragmentType) 
+		&& CompositionBitSet.Contains(*FragmentType);
+}
+
+bool FMassArchetypeData::HasTagType(const UScriptStruct* TagType) const
+{
+	return UE::Mass::IsA<FMassTag>(TagType)
+		&& CompositionBitSet.Contains(*TagType);
 }
 
 void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, const FMassArchetypeCompositionDescriptor& InCompositionDescriptor, const uint32 ArchetypeDataVersion)
@@ -69,26 +76,20 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	}
 
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
-	CompositionDescriptor.SetFragments(InCompositionDescriptor.GetFragments());
+
+	CompositionBitSet = InCompositionDescriptor.GetElementsBitSet();
+
 	ConfigureFragments(EntityManager);
 
-	// Tags
-	CompositionDescriptor.SetTags(InCompositionDescriptor.GetTags());
-
-	// Chunk fragments
-	CompositionDescriptor.SetChunkFragments(InCompositionDescriptor.GetChunkFragments());
+	// Create templates for chunk fragments, for quicker chunks creation.
 	TArray<const UScriptStruct*, TInlineAllocator<16>> ChunkFragmentList;
-	CompositionDescriptor.GetChunkFragments().ExportTypes(ChunkFragmentList);
+	CompositionBitSet.Get<FMassChunkFragmentBitSet>().ExportTypes(ChunkFragmentList);
 	ChunkFragmentList.Sort(FScriptStructSortOperator());
 	for (const UScriptStruct* ChunkFragmentType : ChunkFragmentList)
 	{
 		check(ChunkFragmentType);
 		ChunkFragmentsTemplate.Emplace(ChunkFragmentType);
 	}
-
-	// Share fragments
-	CompositionDescriptor.SetSharedFragments(InCompositionDescriptor.GetSharedFragments());
-	CompositionDescriptor.SetConstSharedFragments(InCompositionDescriptor.GetConstSharedFragments());
 
 	EntityListOffsetWithinChunk = 0;
 
@@ -97,16 +98,22 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 #endif // WITH_MASSENTITY_DEBUG
 }
 
+// @todo moving FMassArchetypeCompositionDescriptor doesn't make sense anymore, deprecated this constructor and optionally introduce a FMassElementBitSet&& one
 void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype
 	, FMassArchetypeCompositionDescriptor&& NewComposition, const UE::Mass::FArchetypeGroups& InGroups, const uint32 ArchetypeDataVersion)
 {
 	checkf(IsInitialized() == false, TEXT("Trying to InitializeWithSimilar but this archetype has already been initialized"));
 
+	// NewComposition.GetElementsBitSet() - BaseArchetype.GetCompositionBitSet() -> should contain only tags and fragments
+	// BaseArchetype.GetCompositionBitSet() - NewComposition.GetElementsBitSet() -> should be empty
+	bool bHasTagsAndElements = FMassElementBitSet(NewComposition.GetElementsBitSet() - BaseArchetype.GetCompositionBitSet()).ContainsOnlyTagsAndFragments();
+	bool bNothingElse = FMassElementBitSet(BaseArchetype.GetCompositionBitSet() - NewComposition.GetElementsBitSet()).IsEmpty();
+	checkfSlow(bHasTagsAndElements && bNothingElse, TEXT("NewComposition is expected to differ from the BaseArchetype's composition just by tags and fragments"))
+
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
 
-	// note that we're calling this function rarely, so we can be a little bit inefficient here.
-	CompositionDescriptor = MoveTemp(NewComposition);
-	if (CompositionDescriptor.GetFragments() != BaseArchetype.GetCompositionDescriptor().GetFragments())
+	CompositionBitSet = NewComposition.GetElementsBitSet();
+	if (CompositionBitSet.Get<FMassFragmentBitSet>() != BaseArchetype.CompositionBitSet.Get<FMassFragmentBitSet>())
 	{
 		ConfigureFragments(EntityManager);
 	}
@@ -131,7 +138,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 void FMassArchetypeData::ConfigureFragments(const FMassEntityManager& EntityManager)
 {
 	TArray<const UScriptStruct*, TInlineAllocator<16>> SortedFragmentList;
-	CompositionDescriptor.GetFragments().ExportTypes(SortedFragmentList);
+	CompositionBitSet.Get<FMassFragmentBitSet>().ExportTypes(SortedFragmentList);
 
 	SortedFragmentList.Sort(FScriptStructSortOperator());
 
@@ -196,8 +203,8 @@ void FMassArchetypeData::AddEntity(FMassEntityHandle Entity, const FMassArchetyp
 int32 FMassArchetypeData::AddEntityInternal(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
 {
 	checkf(SharedFragmentValues.IsSorted(), TEXT("Expecting shared fragment values to be previously sorted"));
-	checkf(SharedFragmentValues.HasExactFragmentTypesMatch(CompositionDescriptor.GetSharedFragments(), CompositionDescriptor.GetConstSharedFragments())
-		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"))
+	checkfSlow(SharedFragmentValues.DoesMatchComposition(CompositionBitSet)
+		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"));
 
 	int32 IndexWithinChunk = 0;
 	int32 AbsoluteIndex = 0;
@@ -211,6 +218,15 @@ int32 FMassArchetypeData::AddEntityInternal(FMassEntityHandle Entity, const FMas
 
 	return AbsoluteIndex;
 }
+
+
+/// ------------ /// ------------ /// ------------ /// ------------ /// ------------
+namespace UE::Mass
+{
+	
+} // namespace UE::Mass
+/// ------------ /// ------------ /// ------------ /// ------------ /// ------------ 
+
 
 FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32& OutAbsoluteIndex, int32& OutIndexWithinChunk)
 {
@@ -368,21 +384,20 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 	}
 }
 
-bool FMassArchetypeData::HasFragmentDataForEntity(const UScriptStruct* FragmentType, int32 EntityIndex) const
+bool FMassArchetypeData::HasFragmentDataForEntity(const UScriptStruct* FragmentType, const int32 EntityIndex) const
 {
-	return (FragmentType && CompositionDescriptor.GetFragments().Contains(*FragmentType));
+	// @todo check if EntityIndex is disabled, or it has the FragmentType disabled.
+	return HasFragmentType(FragmentType);
 }
 
-void* FMassArchetypeData::GetFragmentDataForEntityChecked(const UScriptStruct* FragmentType, int32 EntityIndex) const
+void* FMassArchetypeData::GetFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, int32 EntityIndex) const
 {
-	const FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(EntityIndex);
-	
-	// failing the below Find means given entity's archetype is missing given FragmentType
-	const int32 FragmentIndex = FragmentIndexMap.FindChecked(FragmentType);
-	return GetFragmentData(FragmentIndex, InternalIndex);
+	void* ReturnPtr = GetFragmentDataForEntity(FragmentType, EntityIndex);
+	checkf(ReturnPtr, TEXT("Entity %d has neither a regular nor a transient fragment of type %s"), EntityIndex, *FragmentType->GetName())
+	return ReturnPtr;
 }
 
-void* FMassArchetypeData::GetFragmentDataForEntity(const UScriptStruct* FragmentType, int32 EntityIndex) const
+void* FMassArchetypeData::GetFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, int32 EntityIndex) const
 {
 	if (const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType))
 	{
@@ -500,7 +515,7 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 	}
 
 	// @todo do we really want users to check composition of the archetype being processed at the moment?
-	RunContext.SetCurrentArchetypeCompositionDescriptor(GetCompositionDescriptor());
+	RunContext.StoreCurrentArchetypeComposition(CompositionBitSet);
 #if WITH_MASSENTITY_DEBUG
 	RunContext.DebugSetColor(DebugColor);
 #endif // WITH_MASSENTITY_DEBUG
@@ -543,7 +558,7 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 		return;
 	}
 
-	RunContext.SetCurrentArchetypeCompositionDescriptor(GetCompositionDescriptor());
+	RunContext.StoreCurrentArchetypeComposition(CompositionBitSet);
 #if WITH_MASSENTITY_DEBUG
 	RunContext.DebugSetColor(DebugColor);
 #endif // WITH_MASSENTITY_DEBUG
@@ -607,7 +622,7 @@ void FMassArchetypeData::ExecutionFunctionForChunk(FMassExecutionContext& RunCon
 		BindConstSharedFragmentRequirements(RunContext, Chunk.GetSharedFragmentValues(), RequirementMapping.ConstSharedFragments);
 		BindSharedFragmentRequirements(RunContext, Chunk.GetMutableSharedFragmentValues(), RequirementMapping.SharedFragments);
 
-		RunContext.SetCurrentArchetypeCompositionDescriptor(GetCompositionDescriptor());
+		RunContext.StoreCurrentArchetypeComposition(CompositionBitSet);
 		RunContext.SetCurrentChunkSerialModificationNumber(Chunk.GetSerialModificationNumber());
 #if WITH_MASSENTITY_DEBUG
 		RunContext.DebugSetColor(DebugColor);
@@ -988,12 +1003,8 @@ FString FMassArchetypeData::DebugGetDescription() const
 		OutDescription += GetCombinedDebugNamesAsString();
 		OutDescription += TEXT("\n");
 	}
-	OutDescription += TEXT("Chunk fragments: ");
-	CompositionDescriptor.GetChunkFragments().DebugGetStringDesc(OutDescription);
-	OutDescription += TEXT("\nTags: ");
-	CompositionDescriptor.GetTags().DebugGetStringDesc(OutDescription);
-	OutDescription += TEXT("\nFragments: ");
-	CompositionDescriptor.GetFragments().DebugGetStringDesc(OutDescription);
+	OutDescription += TEXT("\nElements: ");
+	CompositionBitSet.DebugGetStringDesc(OutDescription);
 	
 	return static_cast<FString>(OutDescription);
 #else
@@ -1026,10 +1037,9 @@ void FMassArchetypeData::DebugPrintArchetype(FOutputDevice& Ar)
 {
 	Ar.Logf(ELogVerbosity::Log, TEXT("Name: %s"), *GetCombinedDebugNamesAsString());
 
-	FStringOutputDevice TagsDescription;
-	CompositionDescriptor.GetTags().DebugGetStringDesc(TagsDescription);
-	Ar.Logf(ELogVerbosity::Log, TEXT("Tags: %s"), *TagsDescription);
-	Ar.Logf(ELogVerbosity::Log, TEXT("Fragments: %s"), *DebugGetDescription());
+	FStringOutputDevice ElementsDescription;
+	CompositionBitSet.DebugGetStringDesc(ElementsDescription);
+	Ar.Logf(ELogVerbosity::Log, TEXT("Elements: %s"), *ElementsDescription);
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tChunks: %d x %llu KB = %llu KB total"), Chunks.Num(), GetChunkAllocSize() / 1024, (GetChunkAllocSize()*Chunks.Num()) / 1024);
 	
 	int ChunkWithFragmentsCount = 0;
@@ -1117,7 +1127,7 @@ void FMassArchetypeData::SetDebugColor(const FColor InDebugColor)
 	if (InDebugColor == FColor{0})
 	{
 		// pick a color based on the composition
-		const uint32 CompositionHash = CompositionDescriptor.CalculateHash();
+		const uint32 CompositionHash = GetTypeHash(CompositionBitSet);
 		const uint8* Bytes = reinterpret_cast<const uint8*>(&CompositionHash);
 		
 		const FLinearColor AdjustedColor = FLinearColor::MakeFromHSV8(
@@ -1150,8 +1160,8 @@ void FMassArchetypeData::BatchAddEntities(TConstArrayView<FMassEntityHandle> Ent
 {
 	SCOPE_CYCLE_COUNTER(STAT_Mass_ArchetypeBatchAdd);
 
-	testableCheckfReturn(SharedFragmentValues.HasExactSharedFragmentTypesMatch(GetCompositionDescriptor().GetSharedFragments()), return, TEXT("%hs parameter SharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
-	testableCheckfReturn(SharedFragmentValues.HasExactConstSharedFragmentTypesMatch(GetCompositionDescriptor().GetConstSharedFragments()), return, TEXT("%hs parameter ConstSharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
+	checkfSlow(SharedFragmentValues.DoesMatchComposition(CompositionBitSet), return
+		, TEXT("%hs parameter SharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
 
 	FMassArchetypeEntityCollection::FArchetypeEntityRange ResultSubchunk;
 	ResultSubchunk.ChunkIndex = 0;
@@ -1182,26 +1192,26 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 	check(&NewArchetype != this);
 
 	// verify the new archetype's shared fragment composition matches current archetype's composition modified as requested
-	if (SharedFragmentValuesToAdd)
+	const bool bChangeSharedFragments = SharedFragmentValuesToAdd || SharedFragmentToRemoveBitSet || ConstSharedFragmentToRemoveBitSet;
+	FMassElementBitSet NewSharedElementComposition;
+	if (bChangeSharedFragments)
 	{
-		bool bIsValidArchetype = true;
+		NewSharedElementComposition = CompositionBitSet.GetSharedFragments();
 		if (SharedFragmentToRemoveBitSet)
 		{
-			FMassSharedFragmentBitSet NewSharedFragmentsBitset = GetSharedFragmentBitSet();
-			NewSharedFragmentsBitset -= *SharedFragmentToRemoveBitSet;
-			NewSharedFragmentsBitset += SharedFragmentValuesToAdd->GetSharedFragmentBitSet();
-			bIsValidArchetype = NewArchetype.GetCompositionDescriptor().GetSharedFragments() == NewSharedFragmentsBitset;
+			NewSharedElementComposition -= *SharedFragmentToRemoveBitSet;
 		}
-
-		if (bIsValidArchetype && ConstSharedFragmentToRemoveBitSet)
+		if (ConstSharedFragmentToRemoveBitSet)
 		{
-			FMassConstSharedFragmentBitSet NewConstSharedFragmentsBitset = GetConstSharedFragmentBitSet();
-			NewConstSharedFragmentsBitset -= *ConstSharedFragmentToRemoveBitSet;
-			NewConstSharedFragmentsBitset += SharedFragmentValuesToAdd->GetConstSharedFragmentBitSet();
-			bIsValidArchetype = NewArchetype.GetCompositionDescriptor().GetConstSharedFragments() == NewConstSharedFragmentsBitset;
+			NewSharedElementComposition -= *ConstSharedFragmentToRemoveBitSet;
+		}
+		if (SharedFragmentValuesToAdd)
+		{
+			NewSharedElementComposition += SharedFragmentValuesToAdd->GetBitSet();
 		}
 
-		testableCheckfReturn(bIsValidArchetype, return, TEXT("%hs parameter SharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
+		const bool bIsValidArchetype = DoContainEquivalentSharedFragments(NewArchetype.GetCompositionBitSet(), NewSharedElementComposition);
+		testableCheckfReturn(bIsValidArchetype, return, TEXT("%hs combined new shared fragment composition doesn't match the  target archetype's composition"), __FUNCTION__);
 	}
 
 	TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange> Subchunks(EntityCollection.GetRanges());
@@ -1230,7 +1240,6 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 		ResultSubChunk.ChunkIndex = 0;
 		ResultSubChunk.Length = 0;
 		int32 NumberMoved = 0;
-		const bool bChangeSharedFragments = SharedFragmentValuesToAdd || SharedFragmentToRemoveBitSet || ConstSharedFragmentToRemoveBitSet;
 
 		do
 		{
@@ -1244,20 +1253,7 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 			else
 			{
 				// create new shared values
-				FMassArchetypeSharedFragmentValues NewSharedValues = Chunk.GetSharedFragmentValues();
-				if (SharedFragmentToRemoveBitSet)
-				{
-					NewSharedValues.Remove(*SharedFragmentToRemoveBitSet);
-				}
-				if (ConstSharedFragmentToRemoveBitSet)
-				{
-					NewSharedValues.Remove(*ConstSharedFragmentToRemoveBitSet);
-				}
-				if (SharedFragmentValuesToAdd)
-				{
-					NewSharedValues.Append(*SharedFragmentValuesToAdd);
-				}
-				NewSharedValues.Sort();
+				FMassArchetypeSharedFragmentValues NewSharedValues = FMassArchetypeSharedFragmentValues::CreateCombined(Chunk.GetSharedFragmentValues(), NewSharedElementComposition, SharedFragmentValuesToAdd);
 
 				ResultSubChunk = NewArchetype.PrepareNextEntitiesSpanInternal(MakeArrayView(DyingEntityPtr + NumberMoved, RangeLength - NumberMoved)
 					, NewSharedValues, ResultSubChunk.ChunkIndex);
@@ -1305,11 +1301,12 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 	}
 }
 
-FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::PrepareNextEntitiesSpanInternal(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32 StartingChunk)
+FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::PrepareNextEntitiesSpanInternal(TConstArrayView<FMassEntityHandle> Entities
+	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32 StartingChunk)
 {
 	checkf(SharedFragmentValues.IsSorted(), TEXT("Expecting shared fragment values to be previously sorted"));
-	checkf(SharedFragmentValues.HasExactFragmentTypesMatch(CompositionDescriptor.GetSharedFragments(), CompositionDescriptor.GetConstSharedFragments())
-		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"))
+	checkfSlow(SharedFragmentValues.DoesMatchComposition(CompositionBitSet)
+		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"));
 
 	int32 StartIndexWithinChunk = INDEX_NONE;
 	int32 AbsoluteStartIndex = 0;
@@ -1490,7 +1487,7 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 
 bool FMassArchetypeData::IsEquivalent(const FMassArchetypeCompositionDescriptor& OtherCompositionDescriptor, const UE::Mass::FArchetypeGroups& OtherGroups) const
 {
-	return CompositionDescriptor.IsEquivalent(OtherCompositionDescriptor) && Groups == OtherGroups;
+	return CompositionBitSet.IsEquivalent(OtherCompositionDescriptor.GetElementsBitSet()) && Groups == OtherGroups;
 }
 
 //-----------------------------------------------------------------------------
@@ -1498,18 +1495,23 @@ bool FMassArchetypeData::IsEquivalent(const FMassArchetypeCompositionDescriptor&
 //-----------------------------------------------------------------------------
 bool FMassArchetypeHelper::DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements)
 {
-	return DoesArchetypeMatchRequirements(Archetype.GetCompositionDescriptor(), Requirements);
+	return DoesArchetypeMatchRequirements(Archetype.GetCompositionBitSet(), Requirements);
 }
 bool FMassArchetypeHelper::DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassFragmentRequirements& Requirements)
 {
 	return Requirements.DoesArchetypeMatchRequirements(ArchetypeComposition);
 }
 
+bool FMassArchetypeHelper::DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet, const FMassFragmentRequirements& Requirements)
+{
+	return DoesArchetypeMatchRequirements(FMassArchetypeCompositionDescriptor(ArchetypeCompositionBitSet), Requirements);
+}
+
 #if WITH_MASSENTITY_DEBUG
 bool FMassArchetypeHelper::DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements
 	, const bool bBailOutOnFirstFail, FOutputDevice* OutputDevice)
 {
-	if (DoesArchetypeMatchRequirements(Archetype.GetCompositionDescriptor(), Requirements))
+	if (DoesArchetypeMatchRequirements(Archetype.GetCompositionBitSet(), Requirements))
 	{
 		// nothing to log
 		return true;
@@ -1519,216 +1521,9 @@ bool FMassArchetypeHelper::DoesArchetypeMatchRequirements(const FMassArchetypeDa
 	{
 		// do logging
 		OutputDevice->Logf(TEXT("%s")
-			, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, Archetype.GetCompositionDescriptor()));
+			, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, FMassArchetypeCompositionDescriptor(Archetype.GetCompositionBitSet())));
 	}
 
 	return false;
-
-	//bool bResult = true;
-	//if (Requirements.IsOptionalsOnly() == false)
-	//{
-	//	if (Archetype.GetTagBitSet().HasAll(Requirements.GetRequiredAllTags()) == false)
-	//	{
-	//		// missing some required tags, skip.
-	//		const FMassTagBitSet UnsatisfiedTags = Requirements.GetRequiredAllTags() - Archetype.GetTagBitSet();
-	//		FStringOutputDevice Description;
-	//		UnsatisfiedTags.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype did not match due to missing tags: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetTagBitSet().HasNone(Requirements.GetRequiredNoneTags()) == false)
-	//	{
-	//		// has some tags required to be absent
-	//		const FMassTagBitSet UnwantedTags = Requirements.GetRequiredNoneTags().GetOverlap(Archetype.GetTagBitSet());
-	//		FStringOutputDevice Description;
-	//		UnwantedTags.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype has tags required absent: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Requirements.GetRequiredAnyTags().IsEmpty() == false
-	//		&& Archetype.GetTagBitSet().HasAny(Requirements.GetRequiredAnyTags()) == false)
-	//	{
-	//		FStringOutputDevice Description;
-	//		Requirements.GetRequiredAnyTags().DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype did not match due to missing \'any\' tags: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetFragmentBitSet().HasAll(Requirements.GetRequiredAllFragments()) == false)
-	//	{
-	//		// missing some required fragments, skip.
-	//		const FMassFragmentBitSet UnsatisfiedFragments = Requirements.GetRequiredAllFragments() - Archetype.GetFragmentBitSet();
-	//		FStringOutputDevice Description;
-	//		UnsatisfiedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype did not match due to missing Fragments: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetFragmentBitSet().HasNone(Requirements.GetRequiredNoneFragments()) == false)
-	//	{
-	//		// has some Fragments required to be absent
-	//		const FMassFragmentBitSet UnwantedFragments = Requirements.GetRequiredNoneFragments().GetOverlap(Archetype.GetFragmentBitSet());
-	//		FStringOutputDevice Description;
-	//		UnwantedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype has Fragments required absent: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Requirements.GetRequiredAnyFragments().IsEmpty() == false
-	//		&& Archetype.GetFragmentBitSet().HasAny(Requirements.GetRequiredAnyFragments()) == false)
-	//	{
-	//		FStringOutputDevice Description;
-	//		Requirements.GetRequiredAnyFragments().DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype did not match due to missing \'any\' fragments: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetChunkFragmentBitSet().HasAll(Requirements.GetRequiredAllChunkFragments()) == false)
-	//	{
-	//		// missing some required fragments, skip.
-	//		const FMassChunkFragmentBitSet UnsatisfiedFragments = Requirements.GetRequiredAllChunkFragments() - Archetype.GetChunkFragmentBitSet();
-	//		FStringOutputDevice Description;
-	//		UnsatisfiedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype did not match due to missing Chunk Fragments: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetChunkFragmentBitSet().HasNone(Requirements.GetRequiredNoneChunkFragments()) == false)
-	//	{
-	//		// has some Fragments required to be absent
-	//		const FMassChunkFragmentBitSet UnwantedFragments = Requirements.GetRequiredNoneChunkFragments().GetOverlap(Archetype.GetChunkFragmentBitSet());
-	//		FStringOutputDevice Description;
-	//		UnwantedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype has Chunk Fragments required absent: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetSharedFragmentBitSet().HasAll(Requirements.GetRequiredAllSharedFragments()) == false)
-	//	{
-	//		// missing some required fragments, skip.
-	//		const FMassSharedFragmentBitSet UnsatisfiedFragments = Requirements.GetRequiredAllSharedFragments() - Archetype.GetSharedFragmentBitSet();
-	//		FStringOutputDevice Description;
-	//		UnsatisfiedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype did not match due to missing Shared Fragments: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetSharedFragmentBitSet().HasNone(Requirements.GetRequiredNoneSharedFragments()) == false)
-	//	{
-	//		// has some Fragments required to be absent
-	//		const FMassSharedFragmentBitSet UnwantedFragments = Requirements.GetRequiredNoneSharedFragments().GetOverlap(Archetype.GetSharedFragmentBitSet());
-	//		FStringOutputDevice Description;
-	//		UnwantedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype has Shared Fragments required absent: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetConstSharedFragmentBitSet().HasAll(Requirements.GetRequiredAllConstSharedFragments()) == false)
-	//	{
-	//		// missing some required fragments, skip.
-	//		const FMassConstSharedFragmentBitSet UnsatisfiedFragments = Requirements.GetRequiredAllConstSharedFragments() - Archetype.GetConstSharedFragmentBitSet();
-	//		FStringOutputDevice Description;
-	//		UnsatisfiedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype did not match due to missing Const Shared Fragments: %s"), *Description);
-
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-
-	//	if (Archetype.GetConstSharedFragmentBitSet().HasNone(Requirements.GetRequiredNoneConstSharedFragments()) == false)
-	//	{
-	//		// has some Fragments required to be absent
-	//		const FMassConstSharedFragmentBitSet UnwantedFragments = Requirements.GetRequiredNoneConstSharedFragments().GetOverlap(Archetype.GetConstSharedFragmentBitSet());
-	//		FStringOutputDevice Description;
-	//		UnwantedFragments.DebugGetStringDesc(Description);
-	//		OutputDevice->Logf(TEXT("Archetype has Const Shared Fragments required absent: %s"), *Description);
-
-	//		// could skip the test as it's the final check we're performing, but leaving it in in case more cases are added
-	//		// later without checking the existing code
-	//		bResult = false;
-	//		if (bBailOutOnFirstFail)
-	//		{
-	//			return false;
-	//		}
-	//	}
-	//}
-	//else
-	//{
-	//	// test if contains any of the optional elements
-	//	if (Archetype.GetFragmentBitSet().HasNone(Requirements.GetRequiredOptionalFragments())
-	//		&& Archetype.GetTagBitSet().HasNone(Requirements.GetRequiredOptionalTags())
-	//		&& Archetype.GetChunkFragmentBitSet().HasNone(Requirements.GetRequiredOptionalChunkFragments())
-	//		&& Archetype.GetSharedFragmentBitSet().HasNone(Requirements.GetRequiredOptionalSharedFragments())
-	//		&& Archetype.GetConstSharedFragmentBitSet().HasNone(Requirements.GetRequiredOptionalConstSharedFragments()))
-	//	{
-	//		FStringOutputDevice Description;
-	//		Requirements.GetRequiredOptionalFragments().DebugGetStringDesc(Description);
-	//		Requirements.GetRequiredOptionalTags().DebugGetStringDesc(Description);
-	//		Requirements.GetRequiredOptionalChunkFragments().DebugGetStringDesc(Description);
-	//		Requirements.GetRequiredOptionalSharedFragments().DebugGetStringDesc(Description);
-	//		Requirements.GetRequiredOptionalConstSharedFragments().DebugGetStringDesc(Description);
-	//		
-	//		OutputDevice->Logf(TEXT("Archetype has none of the optional elements: %s"), *Description);
-
-	//		bResult = false;
-	//	}
-	//}
-
-	//return bResult;
 }
 #endif // WITH_MASSENTITY_DEBUG
