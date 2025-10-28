@@ -13,6 +13,7 @@
 #include "Dataflow/DataflowRenderingViewMode.h"
 #endif
 #include "GeometryCollection/Facades/PointsCollectionFacade.h"
+#include "Engine/VolumeTexture.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowVolumeNodes)
 
@@ -43,6 +44,9 @@ namespace UE::Dataflow
 
 		// Visualize
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVolumeSliceDataflowNode);
+
+		// Terminal
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVolumeTextureTerminalNode);
 	}
 }
 
@@ -1971,16 +1975,72 @@ void FVolumeCombineDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDat
 
 /* --------------------------------------------------------------------------------------------- */
 
+namespace DataflowVolumeNodes::Private
+{
+	void UpdateVolumeTextureFromVolume(UVolumeTexture* InVolumeTexture, const FDataflowVolume& InVolume)
+	{
+#if WITH_EDITOR
+		InVolumeTexture->PreEditChange(nullptr);
+#endif
+
+#if WITH_EDITORONLY_DATA
+		InVolume.CreateVolumeTexture(InVolumeTexture);
+
+		if (!InVolumeTexture)
+		{
+			return;
+		}
+#endif
+		InVolumeTexture->UpdateResource();
+
+#if WITH_EDITOR
+		InVolumeTexture->PostEditChange();
+#endif
+	}
+}
+
+FVolumeTextureTerminalNode::FVolumeTextureTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowTerminalNode(InParam, InGuid)
+{
+	static const FName MainTypeGroup("Main");
+
+	RegisterInputConnection(&Volume)
+		.SetTypeDependencyGroup(MainTypeGroup);
+
+	RegisterInputConnection(&VolumeTextureAsset);
+
+	RegisterOutputConnection(&Volume, &Volume)
+		.SetTypeDependencyGroup(MainTypeGroup);
+}
+
+void FVolumeTextureTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
+{
+	ForwardInput(Context, &Volume, &Volume);
+}
 
 
+void FVolumeTextureTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
+{
+	UVolumeTexture* AssetToSet = Cast<UVolumeTexture>(Asset.Get());
+	if (!AssetToSet)
+	{
+		AssetToSet = GetValue(Context, &VolumeTextureAsset);
+	}
 
+	if (AssetToSet)
+	{
+		const FDataflowVolume& InVolume = GetValue(Context, &Volume);
 
+		if (InVolume.GetNumActiveVoxels() > 0)
+		{
+			DataflowVolumeNodes::Private::UpdateVolumeTextureFromVolume(AssetToSet, InVolume);
+		}
+		else
+		{
+			Context.Warning(TEXT("Volume doesn't contain data, VolumeTexture will be empty."));
+		}
+	}
+}
 
-
-
-
-
-
-
-
+/* --------------------------------------------------------------------------------------------- */
 

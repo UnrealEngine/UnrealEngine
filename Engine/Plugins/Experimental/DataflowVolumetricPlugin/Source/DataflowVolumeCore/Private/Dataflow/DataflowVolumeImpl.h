@@ -6,12 +6,13 @@
 #include "Math/UnrealMath.h"
 #include "Containers/UnrealString.h"
 
+class UVolumeTexture;
+
 namespace UE::DataflowVolume::Private
 {
 	/* --------------------------------------------------------------------------------------------------------------- */
 	/* FDataflowVolumeImpl */
 	/* --------------------------------------------------------------------------------------------------------------- */
-	
 	class FDataflowVolumeImpl
 	{
 	private:
@@ -28,6 +29,8 @@ namespace UE::DataflowVolume::Private
 
 		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const = 0;
 
+		virtual FBox GetVolumeBoundingBox() const = 0;
+
 		FIntVector3 GetActiveVoxelDim() const;
 
 		FBox GetActiveVoxelBoundingBox() const;
@@ -37,6 +40,8 @@ namespace UE::DataflowVolume::Private
 		virtual FString VolumeInfo() const;
 
 		virtual ~FDataflowVolumeImpl() {}
+
+		virtual bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const = 0;
 
 	protected:
 		void SetGrid(const openvdb::GridBase::Ptr& InGrid, const FString& InGridName);

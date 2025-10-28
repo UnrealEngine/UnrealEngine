@@ -29,8 +29,7 @@ public:
 	TSharedPtr<const UE::DataflowVolume::Private::FDataflowBoolVolumeImpl> GetBoolVolumeImpl() const;
 	TSharedPtr<UE::DataflowVolume::Private::FDataflowBoolVolumeImpl> GetBoolVolumeImpl();
 
-	FVector GetVoxelSize() const;
-	FBox GetVolumeBoundingBox() const;
+	DATAFLOWVOLUMECORE_API FVector GetVoxelSize() const;
 
 private:
 	FDataflowBoolVolume(TSharedPtr<UE::DataflowVolume::Private::FDataflowBoolVolumeImpl> InBoolVolume);

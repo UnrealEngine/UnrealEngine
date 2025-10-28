@@ -13,15 +13,21 @@ FDataflowBoolVolume::FDataflowBoolVolume(TSharedPtr<UE::DataflowVolume::Private:
 	static_assert(sizeof(FDataflowVolume) == sizeof(*this));
 }
 
+/* --------------------------------------------------------------------------------------------------------------- */
+
 TSharedPtr<const UE::DataflowVolume::Private::FDataflowBoolVolumeImpl> FDataflowBoolVolume::GetBoolVolumeImpl() const
 {
 	return StaticCastSharedPtr<const UE::DataflowVolume::Private::FDataflowBoolVolumeImpl>(Volume);
 }
 
+/* --------------------------------------------------------------------------------------------------------------- */
+
 TSharedPtr<UE::DataflowVolume::Private::FDataflowBoolVolumeImpl> FDataflowBoolVolume::GetBoolVolumeImpl()
 {
 	return StaticCastSharedPtr<UE::DataflowVolume::Private::FDataflowBoolVolumeImpl>(Volume);
 }
+
+/* --------------------------------------------------------------------------------------------------------------- */
 
 FVector FDataflowBoolVolume::GetVoxelSize() const
 {
@@ -30,18 +36,6 @@ FVector FDataflowBoolVolume::GetVoxelSize() const
 	if (TSharedPtr<const FDataflowBoolVolumeImpl> BoolVolumeImpl = GetBoolVolumeImpl())
 	{
 		return BoolVolumeImpl->GetVoxelSize();
-	}
-
-	return {};
-}
-
-FBox FDataflowBoolVolume::GetVolumeBoundingBox() const
-{
-	using namespace UE::DataflowVolume::Private;
-
-	if (TSharedPtr<const FDataflowBoolVolumeImpl> BoolVolumeImpl = GetBoolVolumeImpl())
-	{
-		return BoolVolumeImpl->GetActiveVoxelBoundingBox();
 	}
 
 	return {};

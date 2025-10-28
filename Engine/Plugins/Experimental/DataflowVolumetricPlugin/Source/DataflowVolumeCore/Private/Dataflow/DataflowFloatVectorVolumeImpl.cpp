@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowFloatVectorVolumeImpl.h"
 #include "Dataflow/DataflowBoolVolumeImpl.h"
 #include <Dataflow/DataflowBoolVolume.h>
+#include "Engine/VolumeTexture.h"
 
 namespace UE::DataflowVolume::Private
 {
@@ -170,6 +171,13 @@ namespace UE::DataflowVolume::Private
 				OutActiveVoxels[Idx++] = FBox(Min, Max);
 			}
 		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	FBox FDataflowFloatVectorVolumeImpl::GetVolumeBoundingBox() const
+	{
+		return this->GetActiveVoxelBoundingBox();
 	}
 
 	/* --------------------------------------------------------------------------------------------------------------- */
@@ -347,7 +355,7 @@ namespace UE::DataflowVolume::Private
 
 		TSharedPtr<FDataflowFloatVectorVolumeImpl> FloatVectorVolumeImpl = MakeShared<FDataflowFloatVectorVolumeImpl>();
 
-		if (this->FloatVectorGrid->empty())
+		if (FloatVectorGrid->empty())
 		{
 			FloatVectorVolumeImpl->SetGrid(openvdb::VectorGrid::Ptr(), VectorGridType, GridName);
 			return FloatVectorVolumeImpl;
@@ -392,13 +400,57 @@ namespace UE::DataflowVolume::Private
 
 	/* --------------------------------------------------------------------------------------------------------------- */
 
+	bool FDataflowFloatVectorVolumeImpl::CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const
+	{
+		if (InVolumeTexture == nullptr)
+		{
+			return false;
+		}
 
+		const EPixelFormat PixelFormat = EPixelFormat::PF_FloatRGB;
 
+		if (!FloatVectorGrid->empty())
+		{
+			openvdb::Coord ActiveVoxelDim = FloatVectorGrid->evalActiveVoxelDim();
+			openvdb::CoordBBox Bbox = FloatVectorGrid->evalActiveVoxelBoundingBox();
+			const int32 XMin = Bbox.min().x();
+			const int32 YMin = Bbox.min().y();
+			const int32 ZMin = Bbox.min().z();
 
+			openvdb::VectorGrid::Accessor Accessor = FloatVectorGrid->getAccessor();
 
+			auto QueryVoxel = [&Accessor, &XMin, &YMin, &ZMin](int32 PosX, int32 PosY, int32 PosZ, void* Value)
+			{
+				openvdb::Coord Coord(PosX + XMin, PosY + YMin, PosZ + ZMin);
+				FFloat16* const Voxel = static_cast<FFloat16*>(Value);
 
-	
+				if (Accessor.isValueOn(Coord))
+				{
+					Voxel[0].Set(Accessor.getValue(Coord).x());
+					Voxel[1].Set(Accessor.getValue(Coord).y());
+					Voxel[2].Set(Accessor.getValue(Coord).z());
+					Voxel[3].Set(1.f);
+				}
+				else
+				{
+					Voxel[0].Set(0.f);
+					Voxel[1].Set(0.f);
+					Voxel[2].Set(0.f);
+					Voxel[3].Set(0.f);
+				}
+			};
 
+			const bool bSuccess = InVolumeTexture->UpdateSourceFromFunction(QueryVoxel, ActiveVoxelDim[0], ActiveVoxelDim[1], ActiveVoxelDim[2], TSF_RGBA16F);
 
+			if (!bSuccess)
+			{
+				return false;
+			}
 
+			return true;
+		}
+
+		return false;
+	}
 }
+

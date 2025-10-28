@@ -66,20 +66,6 @@ FVector FDataflowFloatVectorVolume::GetVoxelSize() const
 
 /* --------------------------------------------------------------------------------------------------------------- */
 
-FBox FDataflowFloatVectorVolume::GetVolumeBoundingBox() const
-{
-	using namespace UE::DataflowVolume::Private;
-
-	if (TSharedPtr<const FDataflowFloatVectorVolumeImpl> FloatVectorVolumeImpl = GetFloatVectorVolumeImpl())
-	{
-		return FloatVectorVolumeImpl->GetActiveVoxelBoundingBox();
-	}
-
-	return {};
-}
-
-/* --------------------------------------------------------------------------------------------------------------- */
-
 FDataflowFloatVolume FDataflowFloatVectorVolume::ComputeDivergence(const EDataflowVolumeAnalysisOutputName OutputName, const FString& CustomName, const FDataflowBoolVolume* MaskVolume) const
 {
 	using namespace UE::DataflowVolume::Private;
@@ -150,7 +136,4 @@ FDataflowFloatVectorVolume FDataflowFloatVectorVolume::ComputeNormalize(const ED
 
 	return FDataflowFloatVectorVolume();
 }
-
-/* --------------------------------------------------------------------------------------------------------------- */
-
 

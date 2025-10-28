@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowIntVolumeImpl.h"
 #include "Dataflow/DataflowBoolVolumeImpl.h"
 #include "Dataflow/DataflowVolumeUtils.h"
+#include "Engine/VolumeTexture.h"
 
 namespace UE::DataflowVolume::Private
 {
@@ -494,6 +495,13 @@ namespace UE::DataflowVolume::Private
 				OutActiveVoxels[Idx++] = FBox(Min, Max);
 			}
 		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	FBox FDataflowFloatVolumeImpl::GetVolumeBoundingBox() const
+	{
+		return this->GetActiveVoxelBoundingBox();
 	}
 
 	/* --------------------------------------------------------------------------------------------------------------- */
@@ -1188,9 +1196,51 @@ namespace UE::DataflowVolume::Private
 
 	/* --------------------------------------------------------------------------------------------------------------- */
 
+	bool FDataflowFloatVolumeImpl::CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const
+	{
+		if (InVolumeTexture == nullptr)
+		{
+			return false;
+		}
 
+		const EPixelFormat PixelFormat = EPixelFormat::PF_R16F;
 
+		if (!FloatGrid->empty())
+		{
+			openvdb::Coord ActiveVoxelDim = FloatGrid->evalActiveVoxelDim();
+			openvdb::CoordBBox Bbox = FloatGrid->evalActiveVoxelBoundingBox();
+			const int32 XMin = Bbox.min().x();
+			const int32 YMin = Bbox.min().y();
+			const int32 ZMin = Bbox.min().z();
 
+			openvdb::FloatGrid::Accessor Accessor = FloatGrid->getAccessor();
 
+			auto QueryVoxel = [&Accessor, &XMin, &YMin, &ZMin](int32 PosX, int32 PosY, int32 PosZ, void* Value)
+			{
+				openvdb::Coord Coord(PosX + XMin, PosY + YMin, PosZ + ZMin);
+				FFloat16* const Voxel = static_cast<FFloat16*>(Value);
 
+				if (Accessor.isValueOn(Coord))
+				{
+					Voxel[0].Set(Accessor.getValue(Coord));
+				}
+				else
+				{
+					Voxel[0].Set(0.f);
+				}
+			};
+
+			const bool bSuccess = InVolumeTexture->UpdateSourceFromFunction(QueryVoxel, ActiveVoxelDim[0], ActiveVoxelDim[1], ActiveVoxelDim[2], TSF_R16F);
+
+			if (!bSuccess)
+			{
+				return false;
+			}
+
+			return true;
+		}
+
+		return false;
+	}
 }
+

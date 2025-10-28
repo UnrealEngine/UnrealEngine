@@ -22,6 +22,11 @@ namespace UE::DataflowVolume::Private
 		openvdb::VectorGrid::Ptr FloatVectorGrid = nullptr;
 
 	public:
+		// Virtual functions
+		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
+		virtual FBox GetVolumeBoundingBox() const override;
+		virtual bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const override;
+
 		void SetGrid(const openvdb::VectorGrid::Ptr& InFloatVectorGrid, const openvdb::VecType InVecType, const FString& InGridName = "Gradient");
 
 		openvdb::VectorGrid::Ptr GetGrid() const;
@@ -33,8 +38,6 @@ namespace UE::DataflowVolume::Private
 		FString VolumeInfo() const;
 
 		void VolumeSample(const TArray<FVector>& InPoints, TArray<FVector>& OutValues) const;
-
-		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
 
 		TSharedPtr<FDataflowFloatVolumeImpl> ComputeDivergence(const EDataflowVolumeAnalysisOutputName OutputName, const FString& CustomName, TSharedPtr<const FDataflowBoolVolumeImpl> InMaskVolumeImpl) const;
 		TSharedPtr<FDataflowFloatVolumeImpl> ComputeMagnitude(const EDataflowVolumeAnalysisOutputName OutputName, const FString& CustomName, TSharedPtr<const FDataflowBoolVolumeImpl> InMaskVolumeImpl) const;

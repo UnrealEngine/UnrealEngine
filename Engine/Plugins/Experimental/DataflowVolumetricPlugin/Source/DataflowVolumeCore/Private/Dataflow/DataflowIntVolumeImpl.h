@@ -17,16 +17,19 @@ namespace UE::DataflowVolume::Private
 		openvdb::Int32Grid::Ptr IntGrid = nullptr;
 
 	public:
-		void SetGrid(const openvdb::Int32Grid::Ptr& InIntGrid, const FString& InGridName = "");
+		// Virtual functions
+		virtual FString VolumeInfo() const override;
+		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
+		virtual FBox GetVolumeBoundingBox() const override;
+		virtual bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const override;
 
 		openvdb::Int32Grid::Ptr GetGrid() const;
 
-		FString GetGridType() const;
+		void SetGrid(const openvdb::Int32Grid::Ptr& InIntGrid, const FString& InGridName = "");
 
-		virtual FString VolumeInfo() const override;
+		FString GetGridType() const;
 
 		void VolumeSample(const TArray<FVector>& InPoints, TArray<int32>& OutValues) const;
 
-		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
 	};
 }

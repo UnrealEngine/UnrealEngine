@@ -36,7 +36,6 @@ public:
 	TSharedPtr<UE::DataflowVolume::Private::FDataflowFloatVectorVolumeImpl> GetFloatVectorVolumeImpl();
 
 	DATAFLOWVOLUMECORE_API FVector GetVoxelSize() const;
-	DATAFLOWVOLUMECORE_API FBox GetVolumeBoundingBox() const;
 	DATAFLOWVOLUMECORE_API FString GetVectorType() const;
 
 	DATAFLOWVOLUMECORE_API void VolumeSample(const TArray<FVector>& InPoints, TArray<FVector>& OutValues) const;

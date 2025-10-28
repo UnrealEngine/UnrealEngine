@@ -51,20 +51,6 @@ FVector FDataflowFloatVolume::GetVoxelSize() const
 
 /* --------------------------------------------------------------------------------------------------------------- */
 
-FBox FDataflowFloatVolume::GetVolumeBoundingBox() const
-{
-	using namespace UE::DataflowVolume::Private;
-
-	if (TSharedPtr<const FDataflowFloatVolumeImpl> FloatVolumeImpl = GetFloatVolumeImpl())
-	{
-		return FloatVolumeImpl->GetActiveVoxelBoundingBox();
-	}
-
-	return {};
-}
-
-/* --------------------------------------------------------------------------------------------------------------- */
-
 FDataflowFloatVolume FDataflowFloatVolume::CreateSphereSDF(
 	const float InVoxelSize, 
 	const float InRadius, 
@@ -433,3 +419,4 @@ FDataflowFloatVolume FDataflowFloatVolume::VolumeCombine(
 
 	return FDataflowFloatVolume();
 }
+

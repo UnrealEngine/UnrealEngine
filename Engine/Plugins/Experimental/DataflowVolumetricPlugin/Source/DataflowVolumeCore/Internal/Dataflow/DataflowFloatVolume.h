@@ -35,7 +35,6 @@ public:
 	TSharedPtr<UE::DataflowVolume::Private::FDataflowFloatVolumeImpl> GetFloatVolumeImpl();
 
 	DATAFLOWVOLUMECORE_API FVector GetVoxelSize() const;
-	DATAFLOWVOLUMECORE_API FBox GetVolumeBoundingBox() const;
 
 	// Create a sphere SDF
 	DATAFLOWVOLUMECORE_API static FDataflowFloatVolume CreateSphereSDF(const float InVoxelSize, const float InRadius, const FVector& InCenter);

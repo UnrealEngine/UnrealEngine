@@ -28,6 +28,12 @@ namespace UE::DataflowVolume::Private
 		openvdb::FloatGrid::Ptr FloatGrid = nullptr;
 
 	public:
+		// Virtual functions
+		virtual FString VolumeInfo() const override;
+		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
+		virtual FBox GetVolumeBoundingBox() const override;
+		virtual bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const override;
+
 		openvdb::FloatGrid::Ptr GetGrid() const;
 
 		void SetGrid(const openvdb::FloatGrid::Ptr& InFloatGrid, const openvdb::GridClass InGridClass, const FString& InGridName = TEXT("LevelSet"));
@@ -35,8 +41,6 @@ namespace UE::DataflowVolume::Private
 		FString GetGridType() const;
 
 		FString GetGridClass() const;
-
-		virtual FString VolumeInfo() const override;
 
 		static TSharedPtr<FDataflowFloatVolumeImpl> CreateSphereSDF(
 			const float InVoxelSize,
@@ -98,8 +102,6 @@ namespace UE::DataflowVolume::Private
 
 		void ConvertVolumeToMeshDescription(const float InIsoValue, const float InAdaptivity, FMeshDescription& OutMeshDescription) const;
 
-		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
-
 		void UniformVolumeScatter(
 			const int32 InMinNumberOfPoints,
 			const int32 InMaxNumberOfPoints,
@@ -142,3 +144,4 @@ namespace UE::DataflowVolume::Private
 			const float InPruneTol) const;
 	};
 }
+

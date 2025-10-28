@@ -9,6 +9,8 @@ namespace UE::DataflowVolume::Private
 	class FDataflowVolumeImpl;
 }
 
+class UVolumeTexture;
+
 /* --------------------------------------------------------------------------------------------------------------- */
 /* FDataflowVolume */
 /* --------------------------------------------------------------------------------------------------------------- */
@@ -21,7 +23,11 @@ public:
 	FDataflowVolume() {}
 	virtual ~FDataflowVolume() {}
 
+	DATAFLOWVOLUMECORE_API int32 GetNumActiveVoxels() const;
 	DATAFLOWVOLUMECORE_API void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const;
+	DATAFLOWVOLUMECORE_API FBox GetVolumeBoundingBox() const;
+
+	DATAFLOWVOLUMECORE_API bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const;
 
 	/** Prints Volume info into string */
 	DATAFLOWVOLUMECORE_API FString VolumeInfo() const;

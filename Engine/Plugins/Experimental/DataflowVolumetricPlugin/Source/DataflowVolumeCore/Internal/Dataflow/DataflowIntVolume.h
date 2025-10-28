@@ -26,11 +26,10 @@ public:
 	FDataflowIntVolume() {}
 	virtual ~FDataflowIntVolume() {}
 
-	TSharedPtr<const UE::DataflowVolume::Private::FDataflowIntVolumeImpl> GetIntVolume() const;
-	TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> GetIntVolume();
+	TSharedPtr<const UE::DataflowVolume::Private::FDataflowIntVolumeImpl> GetIntVolumeImpl() const;
+	TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> GetIntVolumeImpl();
 
 	DATAFLOWVOLUMECORE_API FVector GetVoxelSize() const;
-	DATAFLOWVOLUMECORE_API FBox GetVolumeBoundingBox() const;
 
 	/** Sample a volume */
 	DATAFLOWVOLUMECORE_API void VolumeSample(const TArray<FVector>& InPoints, TArray<int32>& OutValues) const;

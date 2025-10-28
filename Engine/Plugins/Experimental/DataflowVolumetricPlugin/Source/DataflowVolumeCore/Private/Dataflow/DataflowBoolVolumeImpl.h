@@ -16,11 +16,16 @@ namespace UE::DataflowVolume::Private
 		openvdb::BoolGrid::Ptr BoolGrid = nullptr;
 
 	public:
-		void SetGrid(const openvdb::BoolGrid::Ptr& InBoolGrid, const FString& InGridName = "");
+		// Virtual functions
+		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
+		virtual FBox GetVolumeBoundingBox() const override;
+		virtual bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const override;
+
 		openvdb::BoolGrid::Ptr GetGrid() const;
+		void SetGrid(const openvdb::BoolGrid::Ptr& InBoolGrid, const FString& InGridName = "");
 		FString GetGridType() const;
 		FString VolumeInfo() const;
-		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const override;
+
 	};
 }
 

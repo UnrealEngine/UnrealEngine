@@ -16,27 +16,34 @@ FDataflowIntVolume::FDataflowIntVolume(TSharedPtr<UE::DataflowVolume::Private::F
 	static_assert(sizeof(FDataflowVolume) == sizeof(*this));
 }
 
-TSharedPtr<const UE::DataflowVolume::Private::FDataflowIntVolumeImpl> FDataflowIntVolume::GetIntVolume() const
+/* --------------------------------------------------------------------------------------------------------------- */
+
+TSharedPtr<const UE::DataflowVolume::Private::FDataflowIntVolumeImpl> FDataflowIntVolume::GetIntVolumeImpl() const
 {
 	return StaticCastSharedPtr<const UE::DataflowVolume::Private::FDataflowIntVolumeImpl>(Volume);
 }
 
-TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> FDataflowIntVolume::GetIntVolume()
+/* --------------------------------------------------------------------------------------------------------------- */
+
+TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> FDataflowIntVolume::GetIntVolumeImpl()
 {
 	return StaticCastSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl>(Volume);
 }
 
+/* --------------------------------------------------------------------------------------------------------------- */
 
 void FDataflowIntVolume::SetIntVolume(TSharedPtr<UE::DataflowVolume::Private::FDataflowIntVolumeImpl> InIntVolume)
 {
 	Volume = InIntVolume;
 }
 
+/* --------------------------------------------------------------------------------------------------------------- */
+
 FVector FDataflowIntVolume::GetVoxelSize() const
 {
 	using namespace UE::DataflowVolume::Private;
 
-	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolume())
+	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolumeImpl())
 	{
 		return IntVolume->GetVoxelSize();
 	}
@@ -44,17 +51,7 @@ FVector FDataflowIntVolume::GetVoxelSize() const
 	return {};
 }
 
-FBox FDataflowIntVolume::GetVolumeBoundingBox() const
-{
-	using namespace UE::DataflowVolume::Private;
-
-	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolume())
-	{
-		return IntVolume->GetActiveVoxelBoundingBox();
-	}
-
-	return {};
-}
+/* --------------------------------------------------------------------------------------------------------------- */
 
 void FDataflowIntVolume::VolumeSample(
 	const TArray<FVector>& InPoints,
@@ -62,10 +59,11 @@ void FDataflowIntVolume::VolumeSample(
 {
 	using namespace UE::DataflowVolume::Private;
 
-	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolume())
+	if (TSharedPtr<const FDataflowIntVolumeImpl> IntVolume = GetIntVolumeImpl())
 	{
 		IntVolume->VolumeSample(
 			InPoints,
 			OutValues);
 	}
 }
+

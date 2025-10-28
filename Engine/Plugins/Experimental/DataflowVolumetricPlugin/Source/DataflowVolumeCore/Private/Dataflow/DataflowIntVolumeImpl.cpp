@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowIntVolumeImpl.h"
-//#include "Dataflow/OpenVDB.h"
-//#include "Dataflow/DataflowVolumeUtils.h"
-//#include <limits>
+#include <Chaos/ArrayND.h>
+#include "Engine/VolumeTexture.h"
 
 namespace UE::DataflowVolume::Private
 {
@@ -18,10 +17,14 @@ namespace UE::DataflowVolume::Private
 		IntGrid = InIntGrid;
 	}
 
+	/* --------------------------------------------------------------------------------------------------------------- */
+
 	openvdb::Int32Grid::Ptr FDataflowIntVolumeImpl::GetGrid() const
 	{
 		return IntGrid;
 	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
 
 	FString FDataflowIntVolumeImpl::GetGridType() const
 	{
@@ -33,6 +36,8 @@ namespace UE::DataflowVolume::Private
 
 		return {};
 	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
 
 	FString FDataflowIntVolumeImpl::VolumeInfo() const
 	{
@@ -51,6 +56,8 @@ namespace UE::DataflowVolume::Private
 
 		return OutputStr;
 	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
 
 	void FDataflowIntVolumeImpl::VolumeSample(const TArray<FVector>& InPoints, TArray<int32>& OutValues) const
 	{
@@ -74,6 +81,8 @@ namespace UE::DataflowVolume::Private
 
 		return;
 	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
 
 	void FDataflowIntVolumeImpl::GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const
 	{
@@ -103,4 +112,61 @@ namespace UE::DataflowVolume::Private
 			}
 		}
 	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	FBox FDataflowIntVolumeImpl::GetVolumeBoundingBox() const
+	{
+		return this->GetActiveVoxelBoundingBox();
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	bool FDataflowIntVolumeImpl::CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const
+	{
+		if (InVolumeTexture == nullptr)
+		{
+			return false;
+		}
+
+		const EPixelFormat PixelFormat = EPixelFormat::PF_R16F;
+
+		if (!IntGrid->empty())
+		{
+			openvdb::Coord ActiveVoxelDim = IntGrid->evalActiveVoxelDim();
+			openvdb::CoordBBox Bbox = IntGrid->evalActiveVoxelBoundingBox();
+			const int32 XMin = Bbox.min().x();
+			const int32 YMin = Bbox.min().y();
+			const int32 ZMin = Bbox.min().z();
+
+			openvdb::Int32Grid::Accessor Accessor = IntGrid->getAccessor();
+
+			auto QueryVoxel = [&Accessor, &XMin, &YMin, &ZMin](int32 PosX, int32 PosY, int32 PosZ, void* Value)
+			{
+				openvdb::Coord Coord(PosX + XMin, PosY + YMin, PosZ + ZMin);
+				FFloat16* const Voxel = static_cast<FFloat16*>(Value);
+
+				if (Accessor.isValueOn(Coord))
+				{
+					Voxel[0].Set(Accessor.getValue(Coord));
+				}
+				else
+				{
+					Voxel[0].Set(0.f);
+				}
+			};
+
+			const bool bSuccess = InVolumeTexture->UpdateSourceFromFunction(QueryVoxel, ActiveVoxelDim[0], ActiveVoxelDim[1], ActiveVoxelDim[2], TSF_R16F);
+
+			if (!bSuccess)
+			{
+				return false;
+			}
+
+			return true;
+		}
+
+		return false;
+	}
 }
+
