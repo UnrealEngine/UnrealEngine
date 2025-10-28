@@ -6,8 +6,6 @@
 
 #include "CustomizableObjectNodeComponentPassthroughMesh.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
-
 namespace ENodeTitleType { enum Type : int; }
 
 class FArchive;
@@ -25,6 +23,20 @@ class USkeletalMesh;
 class UTexture2D;
 struct FPropertyChangedEvent;
 struct FSkeletalMaterial;
+class UEdGraphPin;
+
+
+UCLASS(MinimalAPI)
+class UCONodeComponentPassthroughMeshMaterialOverridePinData : public UCustomizableObjectNodePinData
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = NoCategory)
+	FName TargetMaterialSlotName;
+};
+
 
 
 UCLASS(MinimalAPI)
@@ -34,19 +46,39 @@ public:
 	GENERATED_BODY()
 	
 	// UObject interface.
-	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	// UEdGraphNode interface
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	UE_API virtual FText GetTooltipText() const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual bool IsExperimental() const override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual bool IsExperimental() const override;
+	
+	virtual bool HasPinViewer() const override;
+	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual void AddPinFromUI() override;
+	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 
+	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const override;
+	virtual bool ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const override;
+	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
+	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+	
 	UPROPERTY()
 	FEdGraphPinReference SkeletalMeshPin;
+
+	UPROPERTY()
+	TArray<FEdGraphPinReference> MaterialSlotOverridePins;
+
+private:
+	UEdGraphPin* CreateMaterialSlotOverridePin(UCONodeComponentPassthroughMeshMaterialOverridePinData* InPinData);
+
+	bool IsMaterialSlotOverridePin(const UEdGraphPin& Pin) const;
+
+protected:
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 };
-
-
-#undef UE_API

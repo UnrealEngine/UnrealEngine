@@ -61,6 +61,9 @@ public:
 	/** Get the pin name which is actually displayed. */
 	static FText GetPinName(const UEdGraphPin& Pin);
 
+	/** Callback method invoked each time a pin of the node we keep a reference of does get the Editable Name changed. */
+	void OnPinEditableNameChange(const UEdGraphPin& EdGraphPin, FText Text);
+	
 private:
 	/** Regenerate the list contents. */
 	void GeneratePinInfoList();

@@ -3,11 +3,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObjectGroup)
 
@@ -167,13 +167,31 @@ bool UCustomizableObjectNodeObjectGroup::CanRenamePin(const UEdGraphPin& Pin) co
 
 FText UCustomizableObjectNodeObjectGroup::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	return FText::FromString(GetGroupName());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		return FText::FromString(GetGroupName());
+	}
+	else
+	{
+		return Super::GetPinEditableName(Pin);
+	}
 }
 
 
 void UCustomizableObjectNodeObjectGroup::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
-	SetGroupName(InValue.ToString());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeObjectGroup_SetGroupNamePinEditableNameTransaction", "Change Group Name PinName"));
+		Modify();
+		
+		SetGroupName(InValue.ToString());
+		PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
+	}
+	else
+	{
+		Super::SetPinEditableName(Pin, InValue);
+	}
 }
 
 

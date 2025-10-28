@@ -8,6 +8,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeComponentMeshAddTo)
 
@@ -85,13 +86,33 @@ bool UCustomizableObjectNodeComponentMeshAddTo::CanRenamePin(const UEdGraphPin& 
 
 FText UCustomizableObjectNodeComponentMeshAddTo::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	return FText::FromName(GetParentComponentName());
+	const UEdGraphPin* ParentCompNamePin = GetParentComponentNamePin();
+	if (ParentCompNamePin && ParentCompNamePin->PinId == Pin.PinId)
+	{
+		return FText::FromName(GetParentComponentName());
+	}
+	else
+	{
+		return Super::GetPinEditableName(Pin);
+	}
 }
 
 
 void UCustomizableObjectNodeComponentMeshAddTo::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
-	SetParentComponentName(FName(*InValue.ToString()));
+	const UEdGraphPin* ParentCompNamePin = GetParentComponentNamePin();
+	if (ParentCompNamePin && ParentCompNamePin->PinId == Pin.PinId)
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeComponent_SetParentComponentPinEditableNameTransaction", "Change ParentComponentName PinName"));
+		Modify();
+		
+		SetParentComponentName(FName(*InValue.ToString()));
+		PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
+	}
+	else
+	{
+		Super::SetPinEditableName(Pin, InValue);
+	}
 }
 
 

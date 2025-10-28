@@ -40,6 +40,19 @@ enum class EAddPinNodeButtonLocation : uint8
 };
 
 
+/**
+ * Determines the visibility behaviour for the editable pin name text boxes
+ */
+enum class EEditablePinNameBoxVisibilityPolicy : uint8
+{
+	/** Default behaviour : Any linked pin will have it's editable textbox hidden. */
+	HIDE_IF_LINKED = 0,
+
+	/** Always show the text box. */
+	ALWAYS_VISIBLE
+};
+
+
 /** Abstract base class for all pin data. */
 UCLASS(Abstract)
 class UCustomizableObjectNodePinData : public UObject
@@ -87,6 +100,8 @@ DECLARE_MULTICAST_DELEGATE(FPostReconstructNodeDelegate);
 DECLARE_MULTICAST_DELEGATE(FNodeConnectionListChangedDelegate);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FPinConnectionListChangedDelegate, UEdGraphPin*);
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPostEditablePinNameChangedDelegate, const UEdGraphPin&, const FText NewContent);
 
 DECLARE_MULTICAST_DELEGATE(FDestroyNodeDelegate);
 
@@ -281,10 +296,17 @@ public:
 	 */
 	UE_API void SetPinHidden(const TArray<UEdGraphPin*>& Pins, bool bHidden);
 
-	/** Return true if a pin can be hidden. Override it to have a custom behaviour. */
+	/** Return true if a pin can be hidden. */
 	UE_API virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const;
 
+	/** Determines if a pin can be renamed or not which determines if the pin will spawn with a TextBox slate at the side of the pin. */
 	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const;
+
+	/** Determines the policy to use when drawing the pin slate. */
+	UE_API virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy (const UEdGraphPin& Pin) const;
+
+	/** Determines if the Pin Viewer is allowed to include the Pin Editable Name as part of the PinName string shown. */
+	UE_API virtual bool ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const;
 
 	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const;
 
@@ -312,13 +334,6 @@ public:
 	 * @return True if the pin can be removed, false otherwise.
 	 */
 	UE_API virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const;
-	
-	/**
-	 * Removes one pin that is known to have been added by the Node "Add Pin" UI button.
-	 * @param Pin The pin that you want to get removed.
-	 * @return Will return true if the removal could be performed, false otherwise.
-	 */
-	UE_API bool TryRemovePin(UEdGraphPin& Pin);
 	
 	/** Returns pin custom details. Override if required. */
 	UE_API virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const;
@@ -358,6 +373,8 @@ public:
 
 	FPinConnectionListChangedDelegate PinConnectionListChangedDelegate;
 
+	FPostEditablePinNameChangedDelegate PinEditableNameChangedDelegate;
+	
 	FDestroyNodeDelegate DestroyNodeDelegate;
 
 	FRemapPinsDelegate RemapPinsDelegate;
@@ -375,7 +392,7 @@ protected:
 	/**
 	 * Creates and returns the node default node remap pins action.
 	 * 
-	 * By default all nodes remap by name. Override if a node requires a diferent default remap pins action.
+	 * By default all nodes remap by name. Override if a node requires a different default remap pins action.
 	 */
 	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const;
 

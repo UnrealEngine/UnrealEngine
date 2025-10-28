@@ -4,10 +4,10 @@
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeParameter)
 
@@ -58,13 +58,31 @@ bool UCustomizableObjectNodeParameter::CanRenamePin(const UEdGraphPin& Pin) cons
 
 FText UCustomizableObjectNodeParameter::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	return FText::FromString(GetParameterName());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		return FText::FromString(GetParameterName());
+	}
+	else
+	{
+		return Super::GetPinEditableName(Pin);
+	}
 }
 
 
 void UCustomizableObjectNodeParameter::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
-	SetParameterName(InValue.ToString());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeParameter_SetParameterName", "Change ParameterName PinName"));
+		Modify();
+		
+		SetParameterName(InValue.ToString());
+		PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
+	}
+	else
+	{
+		Super::SetPinEditableName(Pin, InValue);
+	}
 }
 
 

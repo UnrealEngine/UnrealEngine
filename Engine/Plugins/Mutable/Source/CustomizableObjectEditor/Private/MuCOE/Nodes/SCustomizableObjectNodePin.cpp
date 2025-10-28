@@ -33,10 +33,23 @@ TSharedRef<SWidget> SCustomizableObjectNodePin::GetDefaultValueWidget()
 		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
 		if (Node && Node->CanRenamePin(*GraphPin))
 		{
-			return SNew(SEditableTextBox)
-				.Text(this, &SCustomizableObjectNodePin::GetNodeStringValue)
-				.OnTextCommitted(this, &SCustomizableObjectNodePin::OnTextCommited)
-				.Visibility(this, &SCustomizableObjectNodePin::GetWidgetVisibility);
+			switch (Node->GetEditablePinNameVisibilityPolicy(*GraphPin))
+			{
+			case EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE:
+				{
+					return SNew(SEditableTextBox)
+								.Text(this, &SCustomizableObjectNodePin::GetNodeStringValue)
+								.OnTextCommitted(this, &SCustomizableObjectNodePin::OnTextCommited)
+								.Visibility(EVisibility::Visible);
+				}
+			case EEditablePinNameBoxVisibilityPolicy::HIDE_IF_LINKED:
+				{
+					return SNew(SEditableTextBox)
+						.Text(this, &SCustomizableObjectNodePin::GetNodeStringValue)
+						.OnTextCommitted(this, &SCustomizableObjectNodePin::OnTextCommited)
+						.Visibility(this, &SCustomizableObjectNodePin::GetHideIfLinkedWidgetVisibility);
+				}
+			}
 		}	
 	}
 
@@ -132,7 +145,7 @@ void SCustomizableObjectNodePin::OnTextCommited(const FText& InValue, ETextCommi
 }
 
 
-EVisibility SCustomizableObjectNodePin::GetWidgetVisibility() const
+EVisibility SCustomizableObjectNodePin::GetHideIfLinkedWidgetVisibility() const
 {
 	return GraphPinObj->LinkedTo.Num() ? EVisibility::Collapsed : EVisibility::Visible;
 }

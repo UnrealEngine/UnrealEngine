@@ -24,6 +24,9 @@ namespace UE::Mutable::Private
 		Ptr<NodeMaterial> OverlayMaterial;
 
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
+
+		/** Map where the key is the target Material slot and the value the replacement material to be used in the target material slot*/
+		TMap<const FName, Ptr<NodeMaterial>> OverrideMaterials;
 		
 		//-----------------------------------------------------------------------------------------
         // Node interface

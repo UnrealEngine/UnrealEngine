@@ -16,13 +16,10 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
 #include "Misc/UObjectToken.h"
 #include "Logging/MessageLog.h"
-#include "Containers/Queue.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialSwitch.h"
-#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "Settings/EditorStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObject)
@@ -627,13 +624,31 @@ bool UCustomizableObjectNodeObject::CanRenamePin(const UEdGraphPin& Pin) const
 
 FText UCustomizableObjectNodeObject::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	return FText::FromString(GetObjectName());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		return FText::FromString(GetObjectName());
+	}
+	else
+	{
+		return Super::GetPinEditableName(Pin);
+	}
 }
 
 
 void UCustomizableObjectNodeObject::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
-	SetObjectName(InValue.ToString());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeObject_SetNamePinEditableNameTransaction", "Change NamePin PinName"));
+		Modify();
+		
+		SetObjectName(InValue.ToString());
+		PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
+	}
+	else
+	{
+		Super::SetPinEditableName(Pin, InValue);
+	}
 }
 
 

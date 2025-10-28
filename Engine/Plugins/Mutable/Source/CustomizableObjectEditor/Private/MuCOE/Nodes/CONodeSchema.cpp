@@ -2,9 +2,10 @@
 
 #include "MuCOE/Nodes/CONodeSchema.h"
 
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
+#include "ScopedTransaction.h"
 
+#define LOCTEXT_NAMESPACE "CustomizableObjectNodeStringConstant"
 
 FText UCONodeSchema::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
@@ -67,7 +68,11 @@ FText UCONodeSchema::GetPinEditableName(const UEdGraphPin& Pin) const
 
 void UCONodeSchema::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
 {
+	FScopedTransaction LocalTransaction(LOCTEXT("UCONodeSchema_SetPinEditableNameTransaction", "Change PinName"));
+	Modify();
+		
 	GetPinData<UCONodeSchemaPinData>(Pin).Name = Value;
+	PinEditableNameChangedDelegate.Broadcast(Pin, Value);
 }
 
 
@@ -90,3 +95,5 @@ void UCONodeSchema::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -7,9 +7,11 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeComponent)
 
+#define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 void UCustomizableObjectNodeComponent::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
@@ -44,6 +46,19 @@ void UCustomizableObjectNodeComponent::BackwardsCompatibleFixup(int32 Customizab
 }
 
 
+bool UCustomizableObjectNodeComponent::ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const
+{
+	// Prevent the PinViewer from showing the internal PinEditableName if the pin has been connected (the name is externally driven by another node)
+	const UEdGraphPin* ComponentPin = GetComponentNamePin();
+	if (ComponentPin && ComponentPin->PinId == Pin.PinId)
+	{
+		return ComponentPin->LinkedTo.IsEmpty() && Super::ShouldPinViewerShowPinEditableName(Pin);
+	}
+	
+	return Super::ShouldPinViewerShowPinEditableName(Pin);
+}
+
+
 bool UCustomizableObjectNodeComponent::CanRenamePin(const UEdGraphPin& Pin) const
 {
 	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
@@ -52,13 +67,31 @@ bool UCustomizableObjectNodeComponent::CanRenamePin(const UEdGraphPin& Pin) cons
 
 FText UCustomizableObjectNodeComponent::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	return FText::FromName(GetComponentName());
+	const UEdGraphPin* ComponentPin = GetComponentNamePin();
+	if (ComponentPin && ComponentPin->PinId == Pin.PinId)
+	{
+		return FText::FromName(GetComponentName());
+	}
+
+	return FText::GetEmpty();
 }
 
 
 void UCustomizableObjectNodeComponent::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
-	SetComponentName(FName(*InValue.ToString()));
+	const UEdGraphPin* ComponentPin = GetComponentNamePin();
+	if (ComponentPin && ComponentPin->PinId == Pin.PinId)
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeComponent_SetComponentPinEditableNameTransaction", "Change ComponentName PinName"));
+		Modify();
+		
+		SetComponentName(FName(*InValue.ToString()));
+		PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
+	}
+	else
+	{
+		Super::SetPinEditableName(Pin, InValue);
+	}
 }
 
 
@@ -82,9 +115,7 @@ void UCustomizableObjectNodeComponent::PinConnectionListChanged(UEdGraphPin* Pin
 
 FName UCustomizableObjectNodeComponent::GetComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
 {
-	const UEdGraphPin* NamePin = GetComponentNamePin();
-
-	if (NamePin)
+	if (const UEdGraphPin* NamePin = GetComponentNamePin())
 	{
 		if (const UEdGraphPin* LinkedPin = FollowInputPin(*NamePin))
 		{
@@ -111,3 +142,5 @@ UEdGraphPin* UCustomizableObjectNodeComponent::GetComponentNamePin() const
 {
 	return ComponentNamePin.Get();
 }
+
+#undef LOCTEXT_NAMESPACE

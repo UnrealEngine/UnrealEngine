@@ -5,6 +5,7 @@
 #include "DetailsViewArgs.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeMaterialBreak)
@@ -44,12 +45,16 @@ void UCONodeMaterialBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapPins*
 	MaterialPinRef = FEdGraphPinReference(MaterialPin);
 
 	// Get old pins
-	TArray<UEdGraphPin*> OutputPins;
-	GetOutputPins(OutputPins);
+	TArray<UEdGraphPin*> OldPins = GetAllNonOrphanPins();
 
-	// Regenerate the new pins from the old pin's pindata which may have changed
-	for (const UEdGraphPin* Pin : OutputPins)
+	// Regenerate the new pins from the old pin's PinData which may have changed
+	for (const UEdGraphPin* Pin : OldPins)
 	{
+		if (Pin->Direction != EGPD_Output)
+		{
+			continue;
+		}
+		
 		if (UCONodeMaterialBreakPinData* PinData = Cast<UCONodeMaterialBreakPinData>(GetPinData(*Pin)))
 		{
 			// Use the same pin data as the old pin since the new one is a copy
@@ -138,6 +143,9 @@ TArray<FName> UCONodeMaterialBreak::GetAllowedPinViewerCreationTypes() const
 void UCONodeMaterialBreak::AddPinFromUI()
 {
 	Super::AddPinFromUI();
+
+	FScopedTransaction Transaction(LOCTEXT("CONodeMaterialBreak_AddPinFromNodeUITransaction", "Add Pin from Node UI"));
+	Modify();
 	
 	const FName NewPinCategory = UEdGraphSchema_CustomizableObject::PC_Float;
 	

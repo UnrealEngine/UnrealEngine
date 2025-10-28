@@ -173,6 +173,35 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		ComponentNode->Id = GenerationContext.ComponentNames.Add(ComponentName);
 		ComponentNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
 
+		// Override Material slots
+		for (const FEdGraphPinReference& OverrideMaterialPin : TypedComponentPassthroughMesh->MaterialSlotOverridePins)
+		{
+			// Pin Data
+			FName TargetMaterialSlotName;
+			if (const UEdGraphPin* MaterialOverridePinPointer = OverrideMaterialPin.Get())
+			{
+				const UCONodeComponentPassthroughMeshMaterialOverridePinData& OverrideMaterialPinData =
+					TypedComponentPassthroughMesh->GetPinData<UCONodeComponentPassthroughMeshMaterialOverridePinData>(*MaterialOverridePinPointer);
+
+				TargetMaterialSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
+			}
+
+			// Material node
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = nullptr;
+			if (const UEdGraphPin* MaterialOverridePin = OverrideMaterialPin.Get())
+			{
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialOverridePin))
+				{
+					MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+				}
+			}
+
+			if (MaterialNode)
+			{
+				ComponentNode->OverrideMaterials.Add(TargetMaterialSlotName, MaterialNode);
+			}
+		}
+		
 		GenerationContext.CurrentMeshComponent = FName();
 		Result = ComponentNode;
 	}

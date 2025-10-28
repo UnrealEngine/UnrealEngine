@@ -3,10 +3,10 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeVariation)
 
@@ -88,8 +88,11 @@ void UCustomizableObjectNodeVariation::SetPinEditableName(const UEdGraphPin& Pin
 	{
 		if (VariationTagPin(VariationIndex) == &Pin && VariationsData.IsValidIndex(VariationIndex))
 		{
-			VariationsData[VariationIndex].Tag = InValue.ToString();
+			FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeVariation_SetVariationTagPinEditableNameTransaction", "Change Variation Tag PinName"));
+			Modify();
 
+			VariationsData[VariationIndex].Tag = InValue.ToString();
+			PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
 			break;
 		}
 	}

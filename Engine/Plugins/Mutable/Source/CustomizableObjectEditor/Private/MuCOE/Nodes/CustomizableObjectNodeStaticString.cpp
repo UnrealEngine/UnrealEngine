@@ -4,6 +4,7 @@
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/SCustomizableObjectNode.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeStaticString)
 
@@ -53,7 +54,11 @@ FText UCustomizableObjectNodeStaticString::GetPinEditableName(const UEdGraphPin&
 
 void UCustomizableObjectNodeStaticString::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
+	FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeStaticString_SetStringPinEditableNameTransaction", "Change Literal String PinName"));
+	Modify();
+	
 	Value = InValue.ToString();
+	PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
 }
 
 

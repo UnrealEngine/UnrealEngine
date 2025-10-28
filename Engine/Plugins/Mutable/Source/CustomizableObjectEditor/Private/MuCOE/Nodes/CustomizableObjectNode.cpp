@@ -764,6 +764,18 @@ bool UCustomizableObjectNode::CanRenamePin(const UEdGraphPin& Pin) const
 }
 
 
+EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNode::GetEditablePinNameVisibilityPolicy (const UEdGraphPin& Pin) const
+{
+	return EEditablePinNameBoxVisibilityPolicy::HIDE_IF_LINKED;
+}
+
+
+bool UCustomizableObjectNode::ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const
+{
+	return CanRenamePin(Pin);
+}
+
+
 FText UCustomizableObjectNode::GetPinEditableName(const UEdGraphPin& Pin) const
 {
 	return {};
@@ -772,6 +784,7 @@ FText UCustomizableObjectNode::GetPinEditableName(const UEdGraphPin& Pin) const
 
 void UCustomizableObjectNode::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
 {
+	
 }
 
 
@@ -804,35 +817,11 @@ void UCustomizableObjectNode::AddPinFromUI()
 {
 	// You are not expected to call this method if not part of the "Add pin" in-node button operation. Use "CustomAddPin()" method instead.
 	ensure(GetAddPinButtonNodeSide() != EAddPinNodeButtonLocation::NONE);
-	
-	FScopedTransaction Transaction(LOCTEXT("AddPinFromNodeUITransaction", "Add Pin from Node UI"));
-	Modify();
 }
 
 
 bool UCustomizableObjectNode::CanPinBeRemoved(const UEdGraphPin& Pin) const
 {
-	return false;
-}
-
-
-bool UCustomizableObjectNode::TryRemovePin(UEdGraphPin& Pin)
-{
-	FScopedTransaction Transaction(LOCTEXT("TryRemovePinTransaction", "Try removing a Pin"));
-	Modify();
-
-	// Make sure the pin that is requested for removal was actually added by the UI.
-	if (CanPinBeRemoved(Pin) && CustomRemovePin(Pin))
-	{
-		// Notify that a pin has been removed so the PinViewer reacts to the new pin layout
-		if (UEdGraph* Graph = GetGraph())
-		{
-			Graph->NotifyNodeChanged(this);
-		}
-
-		return true;
-	}
-
 	return false;
 }
 

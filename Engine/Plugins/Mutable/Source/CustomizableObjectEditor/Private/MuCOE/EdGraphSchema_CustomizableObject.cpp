@@ -1131,7 +1131,19 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 								return;
 							}
 								
-							Node->TryRemovePin(*const_cast<UEdGraphPin*>(Pin));
+							FScopedTransaction Transaction(LOCTEXT("TryRemovePinTransaction", "Try removing a Pin"));
+							Node->Modify();
+
+							// Make sure the pin that is requested for removal was actually added by the UI.
+							if (Node->CanPinBeRemoved(*Pin) && Node->CustomRemovePin(*const_cast<UEdGraphPin*>(Pin)))
+							{
+								// Notify that a pin has been removed so the PinViewer reacts to the new pin layout
+								if (UEdGraph* Graph = Node->GetGraph())
+								{
+									Graph->NotifyNodeChanged(Node);
+								}
+							}
+
 						})));
 				}
 				

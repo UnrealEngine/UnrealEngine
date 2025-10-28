@@ -27,14 +27,31 @@ const FName SPinViewer::COLUMN_VISIBILITY(TEXT("Visible"));
 
 FText SPinViewer::GetPinName(const UEdGraphPin& Pin)
 {
+	FString PinComposedName;
+	
 	if (!Pin.PinFriendlyName.IsEmpty())
 	{
-		return Pin.PinFriendlyName;
+		PinComposedName = Pin.PinFriendlyName.ToString();
 	}
 	else
 	{
-		return FText::FromName(Pin.PinName);
+		PinComposedName =  Pin.PinName.ToString();
 	}
+
+	// Append Pin Editable Name
+	if (const UCustomizableObjectNode* OwningNode = Cast<UCustomizableObjectNode>(Pin.GetOwningNode()))
+	{
+		if (OwningNode->ShouldPinViewerShowPinEditableName(Pin))
+		{
+			const FString EditablePinName = OwningNode->GetPinEditableName(Pin).ToString();
+			if (!EditablePinName.IsEmpty())
+			{
+				PinComposedName = FString::Printf(TEXT("%s : %s"), *PinComposedName, *EditablePinName);
+			}
+		}
+	}
+	
+	return FText::FromString(PinComposedName);
 }
 
 
@@ -187,6 +204,7 @@ void SPinViewer::Construct(const FArguments& InArgs)
 	Node = TStrongObjectPtr<UCustomizableObjectNode>{InArgs._Node};
 	Node->RemapPinsDelegate.AddSP(this, &SPinViewer::PinsRemapped);
 	Node->NodeConnectionListChangedDelegate.AddSP(this, &SPinViewer::UpdateWidget);
+	Node->PinEditableNameChangedDelegate.AddSP(this, &SPinViewer::OnPinEditableNameChange);
 	GeneratePinInfoList();
 
 	Graph = TStrongObjectPtr(Node->GetGraph());
@@ -272,6 +290,13 @@ void SPinViewer::UpdateWidget()
 {
 	GeneratePinInfoList();
 	ListView->RequestListRefresh();
+}
+
+
+void SPinViewer::OnPinEditableNameChange(const UEdGraphPin& EdGraphPin, FText Text)
+{
+	// TODO: OPTIMIZATION : it would be nice to take into consideration what pin has changed so we do not update the whole widget but only the affected row.
+	UpdateWidget();
 }
 
 
