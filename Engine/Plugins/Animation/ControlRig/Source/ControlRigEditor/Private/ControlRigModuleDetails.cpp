@@ -212,6 +212,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 			[
 				SNew(STextBlock)
 				.Text(this, &FRigModuleInstanceDetails::GetAssetName)
+				.ToolTipText(this, &FRigModuleInstanceDetails::GetAssetPath)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 			]
 
@@ -1477,55 +1478,30 @@ FText FRigModuleInstanceDetails::GetTooltipForConnector(const FRigElementKey& Co
 
 FText FRigModuleInstanceDetails::GetAssetName() const
 {
-	if (PerModuleInfos.IsEmpty())
+	const UObject* AssetObject = nullptr;
+	if (GetSingleAsset(AssetObject) &&
+		AssetObject)
 	{
-		return FText::GetEmpty();
+		return FText::FromString(AssetObject->GetName());
 	}
-	else if (PerModuleInfos.Num() > 1)
+	else
 	{
-		if (const FRigModuleInstance* FirstModule = PerModuleInfos[0].GetModule())
-		{
-			const UControlRig* FirstControlRig = FirstModule->GetRig();
-			const UClass* FirstModuleClass = FirstControlRig ? FirstControlRig->GetClass() : nullptr;
-
-			bool bSame = true;
-			for (int32 i = 1; i < PerModuleInfos.Num(); ++i)
-			{
-				const FRigModuleInstance* OtherModule = PerModuleInfos[i].GetModule();
-				const UControlRig* OtherControlRig = OtherModule ? OtherModule->GetRig() : nullptr;
-				const UClass* OtherModuleClass = OtherControlRig ? OtherControlRig->GetClass() : nullptr;
-				if (OtherModule && OtherControlRig && OtherModuleClass)
-				{
-					if (OtherModuleClass != FirstModuleClass)
-					{
-						bSame = false;
-						break;
-					}
-				}
-				else
-				{
-					return FText::GetEmpty();
-				}
-			}
-			if (!bSame)
-			{
-				return ControlRigModuleDetailsMultipleValues;
-			}
-		}
+		return ControlRigModuleDetailsMultipleValues;
 	}
+}
 
-	if (const FRigModuleInstance* Module = PerModuleInfos[0].GetModule())
+FText FRigModuleInstanceDetails::GetAssetPath() const
+{
+	const UObject* AssetObject = nullptr;
+	if (GetSingleAsset(AssetObject) &&
+		AssetObject)
 	{
-		const UControlRig* ModuleRig = Module->GetRig();
-		const UClass* ModuleRigClass = ModuleRig ? ModuleRig->GetClass() : nullptr;
-		const UObject* ModuleRigClassGeneratedBy = ModuleRigClass ? ModuleRigClass->ClassGeneratedBy : nullptr;
-		if (ModuleRig && ModuleRigClass && ModuleRigClassGeneratedBy)
-		{
-			return FText::FromString(ModuleRig->GetClass()->ClassGeneratedBy->GetName());
-		}
+		return FText::FromString(AssetObject->GetPathName());
 	}
-
-	return FText();
+	else
+	{
+		return ControlRigModuleDetailsMultipleValues;
+	}
 }
 
 void FRigModuleInstanceDetails::OnBrowseToRigModuleAssetClicked() const
@@ -1548,6 +1524,55 @@ void FRigModuleInstanceDetails::OnBrowseToRigModuleAssetClicked() const
 			ContentBrowserSingleton.SyncBrowserToAssets(AssetData);
 		}
 	}
+}
+
+bool FRigModuleInstanceDetails::GetSingleAsset(const UObject*& OutAssetObject) const
+{
+	if (PerModuleInfos.IsEmpty())
+	{
+		return false;
+	}
+	else if (PerModuleInfos.Num() > 1)
+	{
+		if (const FRigModuleInstance* FirstModule = PerModuleInfos[0].GetModule())
+		{
+			const UControlRig* FirstControlRig = FirstModule->GetRig();
+			const UClass* FirstModuleClass = FirstControlRig ? FirstControlRig->GetClass() : nullptr;
+
+			for (int32 i = 1; i < PerModuleInfos.Num(); ++i)
+			{
+				const FRigModuleInstance* OtherModule = PerModuleInfos[i].GetModule();
+				const UControlRig* OtherControlRig = OtherModule ? OtherModule->GetRig() : nullptr;
+				const UClass* OtherModuleClass = OtherControlRig ? OtherControlRig->GetClass() : nullptr;
+				if (OtherModule && OtherControlRig && OtherModuleClass)
+				{
+					if (OtherModuleClass != FirstModuleClass)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+		}
+	}
+
+	if (const FRigModuleInstance* Module = PerModuleInfos[0].GetModule())
+	{
+		const UControlRig* ModuleRig = Module->GetRig();
+		const UClass* ModuleRigClass = ModuleRig ? ModuleRig->GetClass() : nullptr;
+		const UObject* ModuleRigClassGeneratedBy = ModuleRigClass ? ModuleRigClass->ClassGeneratedBy : nullptr;
+
+		OutAssetObject = ModuleRigClassGeneratedBy;
+		if (OutAssetObject)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
