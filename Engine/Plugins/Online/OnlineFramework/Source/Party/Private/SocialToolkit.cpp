@@ -704,24 +704,19 @@ void USocialToolkit::OnOwnerLoggedIn()
 				PartyInterface->AddOnPartyRequestToJoinRemovedDelegate_Handle(FOnPartyRequestToJoinRemovedDelegate::CreateUObject(this, &USocialToolkit::HandlePartyRequestToJoinRemoved));
 			}
 
-			if (USocialManager::ShouldReadPresenceFromOnlineServices())
+			UE::OnlineFramework::FCommonConfig CommonConfig(this);
+			if (UE::Online::IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(USocialManager::GetPresenceFrameworkInstance()))
 			{
-				UE::OnlineFramework::FCommonConfig CommonConfig(this);
-				if (UE::Online::IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(USocialManager::GetPresenceFrameworkInstance()))
+				if (UE::Online::IPresencePtr Presence = OnlineServices->GetPresenceInterface())
 				{
-					if (UE::Online::IPresencePtr Presence = OnlineServices->GetPresenceInterface())
-					{
-						UE::Online::FOnlineEventDelegateHandle OnPresenceUpdatedHandle = Presence->OnPresenceUpdated().Add(this, &USocialToolkit::HandleServicesPresenceUpdated, SubsystemType);
-						OnPresenceUpdatedHandles.Emplace(SubsystemType, MoveTemp(OnPresenceUpdatedHandle));
-					}
+					UE::Online::FOnlineEventDelegateHandle OnPresenceUpdatedHandle = Presence->OnPresenceUpdated().Add(this, &USocialToolkit::HandleServicesPresenceUpdated, SubsystemType);
+					OnPresenceUpdatedHandles.Emplace(SubsystemType, MoveTemp(OnPresenceUpdatedHandle));
 				}
 			}
-			else
+
+			if (IOnlinePresencePtr PresenceInterface = OSS->GetPresenceInterface())
 			{
-				if (IOnlinePresencePtr PresenceInterface = OSS->GetPresenceInterface())
-				{
-					PresenceInterface->AddOnPresenceReceivedDelegate_Handle(FOnPresenceReceivedDelegate::CreateUObject(this, &USocialToolkit::HandlePresenceReceived, SubsystemType));
-				}
+				PresenceInterface->AddOnPresenceReceivedDelegate_Handle(FOnPresenceReceivedDelegate::CreateUObject(this, &USocialToolkit::HandlePresenceReceived, SubsystemType));
 			}
 		}
 	}
@@ -794,6 +789,7 @@ void USocialToolkit::OnOwnerLoggedOut()
 		}
 	}
 
+	OnPresenceUpdatedHandles.Reset();
 	UsersBySubsystemIds.Reset();
 	AllUsers.Reset();
 
@@ -1010,35 +1006,38 @@ void USocialToolkit::HandleMapExternalIdComplete(ESocialSubsystem SubsystemType,
 
 void USocialToolkit::HandleServicesPresenceUpdated(const UE::Online::FPresenceUpdated& Event, ESocialSubsystem SubsystemType)
 {
-	using namespace UE::Online;
-	using namespace UE::OnlineFramework;
-
-	TSharedRef<const FUserPresence> UpdatedPresence = Event.UpdatedPresence;
-
-	FCommonConfig CommonConfig(this);
-	
-	if (FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV2(CommonConfig, UpdatedPresence->AccountId, USocialManager::GetPresenceFrameworkInstance()))
+	if (USocialManager::ShouldReadPresenceFromOnlineServices())
 	{
-		// We need a services instance with an Auth adapter to make this conversion
-		if (FUniqueNetIdPtr UserId = GetV1FromCommonAccount(CommonAccountPtr.ToSharedRef(), USocialManager::GetPresenceFrameworkAdapterInstance()))
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialToolkit_HandlePresenceReceived);
-			if (USocialUser* UpdatedUser = FindUser(UserId.ToSharedRef()))
-			{
-				UpdatedUser->NotifyPresenceChanged(SubsystemType);
+		using namespace UE::Online;
+		using namespace UE::OnlineFramework;
 
-				if (UpdatedUser->IsFriend())
-				{
-					QueueUserDependentActionInternal(UserId.ToSharedRef(), ESocialSubsystem::Primary,
-						[this, UpdatedPresence](USocialUser& SocialUser)
-						{
-							OnFriendPresenceDidChangeV2(SocialUser, UpdatedPresence, ESocialSubsystem::Primary);
-						});
-				}
-			}
-			else if (SubsystemType == ESocialSubsystem::Platform)
+		TSharedRef<const FUserPresence> UpdatedPresence = Event.UpdatedPresence;
+
+		FCommonConfig CommonConfig(this);
+	
+		if (FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV2(CommonConfig, UpdatedPresence->AccountId, USocialManager::GetPresenceFrameworkInstance()))
+		{
+			// We need a services instance with an Auth adapter to make this conversion
+			if (FUniqueNetIdPtr UserId = GetV1FromCommonAccount(CommonAccountPtr.ToSharedRef(), USocialManager::GetPresenceFrameworkAdapterInstance()))
 			{
-				UE_LOG(LogParty, Error, TEXT("Platform presence received for UserId [%s], but existing SocialUser could not be found."), *UserId->ToDebugString());
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialToolkit_HandlePresenceReceived);
+				if (USocialUser* UpdatedUser = FindUser(UserId.ToSharedRef()))
+				{
+					UpdatedUser->NotifyPresenceChanged(SubsystemType);
+
+					if (UpdatedUser->IsFriend())
+					{
+						QueueUserDependentActionInternal(UserId.ToSharedRef(), ESocialSubsystem::Primary,
+							[this, UpdatedPresence](USocialUser& SocialUser)
+							{
+								OnFriendPresenceDidChangeV2(SocialUser, UpdatedPresence, ESocialSubsystem::Primary);
+							});
+					}
+				}
+				else if (SubsystemType == ESocialSubsystem::Platform)
+				{
+					UE_LOG(LogParty, Error, TEXT("Platform presence received for UserId [%s], but existing SocialUser could not be found."), *UserId->ToDebugString());
+				}
 			}
 		}
 	}
@@ -1046,23 +1045,26 @@ void USocialToolkit::HandleServicesPresenceUpdated(const UE::Online::FPresenceUp
 
 void USocialToolkit::HandlePresenceReceived(const FUniqueNetId& UserId, const TSharedRef<FOnlineUserPresence>& NewPresence, ESocialSubsystem SubsystemType)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialToolkit_HandlePresenceReceived);
-	if (USocialUser* UpdatedUser = FindUser(UserId.AsShared()))
+	if (!USocialManager::ShouldReadPresenceFromOnlineServices())
 	{
-		UpdatedUser->NotifyPresenceChanged(SubsystemType);
-
-		if (UpdatedUser->IsFriend())
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialToolkit_HandlePresenceReceived);
+		if (USocialUser* UpdatedUser = FindUser(UserId.AsShared()))
 		{
-			QueueUserDependentActionInternal(UserId.AsShared(), ESocialSubsystem::Primary,
-				[this, NewPresence](USocialUser& SocialUser)
-				{
-					OnFriendPresenceDidChange(SocialUser, NewPresence, ESocialSubsystem::Primary);
-				});
+			UpdatedUser->NotifyPresenceChanged(SubsystemType);
+
+			if (UpdatedUser->IsFriend())
+			{
+				QueueUserDependentActionInternal(UserId.AsShared(), ESocialSubsystem::Primary,
+					[this, NewPresence](USocialUser& SocialUser)
+					{
+						OnFriendPresenceDidChange(SocialUser, NewPresence, ESocialSubsystem::Primary);
+					});
+			}
 		}
-	}
-	else if (SubsystemType == ESocialSubsystem::Platform)
-	{
-		UE_LOG(LogParty, Error, TEXT("Platform presence received for UserId [%s], but existing SocialUser could not be found."), *UserId.ToDebugString());
+		else if (SubsystemType == ESocialSubsystem::Platform)
+		{
+			UE_LOG(LogParty, Error, TEXT("Platform presence received for UserId [%s], but existing SocialUser could not be found."), *UserId.ToDebugString());
+		}
 	}
 }
 
