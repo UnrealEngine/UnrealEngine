@@ -1327,10 +1327,25 @@ namespace HordeServer.Jobs.TestData
 				updates.Add(updateBuilder.Set(x => x.Name, name));
 				if (description != null)
 				{
-					updates.Add(updateBuilder.Set(x => x.Team, description.Team));
-					updates.Add(updateBuilder.Set(x => x.Intent, description.Intent));
-					updates.Add(updateBuilder.Set(x => x.Harness, description.Harness));
-					updates.Add(updateBuilder.Set(x => x.Profile, description.Profile));
+					IReadOnlyList<ITestAudit> queryResult =  await FindTestAuditsAsync([test.Id], null, cancellationToken);
+					bool hasAudit = queryResult.Any();
+					// update only if no user override was done through audit
+					if (!hasAudit || queryResult[0].Team == null)
+					{
+						updates.Add(updateBuilder.Set(x => x.Team, description.Team));
+					}
+					if (!hasAudit || queryResult[0].Intent == null)
+					{
+						updates.Add(updateBuilder.Set(x => x.Intent, description.Intent));
+					}
+					if (!hasAudit || queryResult[0].Harness == null)
+					{
+						updates.Add(updateBuilder.Set(x => x.Harness, description.Harness));
+					}
+					if (!hasAudit || queryResult[0].Profile == null)
+					{
+						updates.Add(updateBuilder.Set(x => x.Profile, description.Profile));
+					}
 				}
 				await _tests.FindOneAndUpdateAsync(x => x.Id == test.Id, updateBuilder.Combine(updates), null, cancellationToken);
 			}
@@ -1434,6 +1449,31 @@ namespace HordeServer.Jobs.TestData
 			audit.UpdateOptions(options);
 
 			await _testAudits.InsertOneAsync(audit, null, cancellationToken);
+
+			// update test with user override
+			if (audit.Team != null || audit.Intent != null || audit.Harness != null || audit.Profile != null)
+			{
+				UpdateDefinitionBuilder<TestNameDocument> testUpdateBuilder = Builders<TestNameDocument>.Update;
+				List<UpdateDefinition<TestNameDocument>> testUpdates = new List<UpdateDefinition<TestNameDocument>>();
+				testUpdates.Add(testUpdateBuilder.Set(x => x.LastSeenUtc, DateTime.UtcNow));
+				if (audit.Team != null)
+				{
+					testUpdates.Add(testUpdateBuilder.Set(x => x.Team, audit.Team));
+				}
+				if (audit.Intent != null)
+				{
+					testUpdates.Add(testUpdateBuilder.Set(x => x.Intent, audit.Intent));
+				}
+				if (audit.Harness != null)
+				{
+					testUpdates.Add(testUpdateBuilder.Set(x => x.Harness, audit.Harness));
+				}
+				if (audit.Profile != null)
+				{
+					testUpdates.Add(testUpdateBuilder.Set(x => x.Profile, audit.Profile));
+				}
+				await _tests.FindOneAndUpdateAsync(x => x.Id == testId, testUpdateBuilder.Combine(testUpdates), null, cancellationToken);
+			}
 
 			return audit;
 		}

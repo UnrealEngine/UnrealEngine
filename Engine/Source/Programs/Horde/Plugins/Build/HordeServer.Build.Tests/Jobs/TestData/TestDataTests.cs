@@ -613,6 +613,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			List<GetTestSessionStreamResponse> streams = streamResult.Value;
 			Assert.AreNotEqual(0, streams.Count);
 			Assert.AreEqual(2, streams[0].Tests.Count);
+			Assert.IsNull(streams[0].Tests[0].Intent);
+			Assert.AreEqual("UE", streams[0].Tests[0].Team);
 
 			GetTestAuditRequest testRequestAll = new GetTestAuditRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
 			ActionResult<List<GetTestAuditResponse>> testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestAll);
@@ -684,6 +686,7 @@ namespace HordeServer.Tests.Jobs.TestData
 				TestId = testId1,
 				Notes = "Some audit notes updated",
 				Intent = "Test intent",
+				Team = "TeamTest",
 				Owner = userIdString,
 				Customers = [userIdString],
 				Notifications = new Dictionary<string, string>(){ { _mainStreamId.ToString(), "test-workflow1" } , { _releaseStreamId.ToString(), "test-workflow2" } }
@@ -695,6 +698,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(testId1, testauditPost.TestId);
 			Assert.AreEqual("Some audit notes updated", testauditPost.Notes);
 			Assert.AreEqual("Test intent", testauditPost.Intent);
+			Assert.AreEqual("TeamTest", testauditPost.Team);
 
 			// Check history output with time range for one test
 			testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestOne, DateTimeOffset.UtcNow.AddHours(-1));
@@ -721,6 +725,16 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsTrue(new List<string>(["test-workflow1", "test-workflow2"]).All(w => testauditPost.Notifications?.Any(n => n.Value == w) ?? false));
 			Assert.IsNull(testauditPost.LastAuditDate);
 			Assert.AreEqual("Test intent", testauditPost.Intent);
+			Assert.AreEqual("TeamTest", testauditPost.Team);
+
+			// Check test stream update
+			streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			streams = streamResult.Value;
+			Assert.AreEqual(2, streams.Count);
+			Assert.AreEqual("TeamTest", streams[0].Tests[0].Team);
 		}
 
 		private readonly string[] _simpleTestDataLines =

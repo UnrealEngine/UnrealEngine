@@ -610,7 +610,11 @@ namespace HordeServer.Jobs.TestData
 					{
 						Id = test.Id.ToString(),
 						Name = test.Name,
-						Key = test.Key
+						Key = test.Key,
+						Team = test.Team,
+						Harness = test.Harness,
+						Profile =  test.Profile
+						// we purposefully skip Intent has it is not going to be a search-able field for now
 					}).ToList(),
 					TestMetadata = filteredMetadata.Select(meta => new GetTestMetadataResponse
 					{
