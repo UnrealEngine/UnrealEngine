@@ -536,6 +536,26 @@ void FLandscapeProxyUIDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 						]
 					]
 					.IsValueEnabled(EnabledAttribute);
+
+					// The Reset To Default button corresponds to the overridden state of the overridable property : 
+					DetailRow->OverrideResetToDefault(FResetToDefaultOverride::Create(
+						FIsResetToDefaultVisible::CreateLambda([EditingStreamingProxies, PropertyName](TSharedPtr<IPropertyHandle> InPropertyHandle) -> bool
+							{
+								return Algo::AnyOf(EditingStreamingProxies, [PropertyName](TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxy) { return StreamingProxy.IsValid() && StreamingProxy->IsSharedPropertyOverridden(PropertyName); });
+							}),
+						FResetToDefaultHandler::CreateLambda([EditingStreamingProxies, PropertyName](TSharedPtr<IPropertyHandle> InPropertyHandle)
+							{
+								const FScopedTransaction Transaction(LOCTEXT("ResetSetSharedPropertyOverride", "Reset Property Override"));
+								for (const TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxy : EditingStreamingProxies)
+								{
+									if (!StreamingProxy.IsValid())
+									{
+										continue;
+									}
+
+									StreamingProxy->SetSharedPropertyOverride(PropertyName, false);
+								}
+							})));
 				}
 			}
 		}
