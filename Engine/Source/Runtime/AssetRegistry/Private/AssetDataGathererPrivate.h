@@ -988,6 +988,7 @@ public:
 	static inline int32 GARGatherCacheParallelism = 16;
 
 	void Initialize();
+	bool IsInitialized() const;
 	bool IsAsyncEnabled() const;
 	bool IsGatherCacheReadEnabled() const;
 	bool IsGatherCacheWriteEnabled() const;
@@ -1028,6 +1029,11 @@ bool DoesPathContainInvalidCharacters(const EGatherableFileType FileType, FStrin
 ///////////////////////////////////////////////////////
 // Inline implementations
 ///////////////////////////////////////////////////////
+
+inline bool FGatherSettings::IsInitialized() const
+{
+	return bInitialized;
+}
 
 inline bool FGatherSettings::IsAsyncEnabled() const
 {
