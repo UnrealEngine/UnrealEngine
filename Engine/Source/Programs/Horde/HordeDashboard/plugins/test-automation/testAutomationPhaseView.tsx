@@ -355,7 +355,10 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     useEffect(() => {
         handler.queryTestData(testDataId).then((fetchedSessionDetails) => {
             if (fetchedSessionDetails) {
-                handler.selectStream(fetchedSessionDetails.streamId);
+                if(!handler.filterState.stream) {
+                    // Select stream only if none selected.
+                    handler.selectStream(fetchedSessionDetails.streamId);
+                }
                 setSessionDetails(fetchedSessionDetails);
                 const testId = fetchedSessionDetails.test?.id ?? testDataId;
                 updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases));

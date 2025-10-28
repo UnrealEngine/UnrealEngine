@@ -11,6 +11,7 @@ import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStreamOptions, getStatusColors, statusTexts } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
+import { userStorage } from "./testAutomationUserStorage";
 
 type SessionCallback = (session: TestSessionResult) => void;
 type HistorySessionCallback = (test: TestNameRef, onClick: SessionCallback) => void;
@@ -64,7 +65,7 @@ const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) =>
 export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHandler, onClick: SessionCallback  }> = observer(({ test, handler, onClick }) => {
 
     const { hordeClasses } = getHordeStyling();
-    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!});
+    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!, toCompare: userStorage.getItem('historyToCompare', () => undefined)});
     const [selectedMeta, setSelectedMeta] = useState<Set<string>>(new Set());
 
     handler.subscribeToSubQueryLoading();
@@ -73,7 +74,10 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
         setStreams({...streams, toCompare: undefined});
         handler.query(targetStream, true)
             .catch((reason) => console.error(reason))
-            .finally(() => setStreams({...streams, toCompare: targetStream}));
+            .finally(() => {
+                setStreams({...streams, toCompare: targetStream});
+                userStorage.setItem('historyToCompare', targetStream);
+            });
     }, [streams]);
 
     const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
@@ -198,15 +202,11 @@ const TestHistoryModal: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
         </Modal>
 }
 
-// Manifest to persist the exapanded summary cards when phase view widget is opened.
-// The phase view being lower in the view stack, the expanded properties value of the card widget get lost at that time.
-const _persistExpandedCards: Map<TestNameRef, boolean> = new Map();
-
 const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = memo(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
-    const [expanded, setExpanded] = useState(_persistExpandedCards.get(test) ?? false);
+    const [expanded, setExpanded] = useState(userStorage.getItem('summaryExpandedCards', () => new Map<string, boolean>()).get(test) ?? false);
 
     const expandCard = useCallback((bExpand) => {
-        _persistExpandedCards.set(test, bExpand);
+        userStorage.getItem('summaryExpandedCards').set(test, bExpand);
         setExpanded(bExpand);
     }, [test]);
  
