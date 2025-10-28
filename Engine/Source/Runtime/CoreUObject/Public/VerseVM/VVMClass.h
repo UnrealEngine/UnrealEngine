@@ -11,6 +11,7 @@
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMNamedType.h"
 #include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
 
 class UObject;
