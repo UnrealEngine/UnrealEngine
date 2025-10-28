@@ -136,7 +136,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 				{
 					// Set a default target- Automatic will resolve to the appropriate place, or the Anim Mixer track will override it.
 					OutAnimTargets[Index] = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
-					OutPriorities[Index] = 0;
+					OutPriorities[Index] = -100000;
 				}
 
 				UMovieSceneCommonAnimationTrack* Track = SkeletalAnim.Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>();

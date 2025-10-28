@@ -161,7 +161,7 @@ namespace UE::MovieScene
  * 
  * Instantiation:
  *   - Initializes rigs by ensuring the anim instance set up and bound to the correct rig
- *   - Tracks contriguting control rig parameters by rg
+ *   - Tracks contributing control rig parameters by rig
  *   - Caches pre-animated state
  *   - Assigns accumulation indices for each parameter
  *   - Caches initial values if necessary
@@ -206,6 +206,7 @@ private:
 		UE::MovieScene::FRootInstanceHandle RootInstanceHandle,
 		bool bWantsRestoreState,
 		bool bHasWeight,
+		bool bAnimMixerPoseProducer,
 		UE::MovieScene::FControlRigSourceData ControlRigSource,
 		UE::MovieScene::FBaseControlRigEvalData& OutBaseData,
 		TMap<UControlRig*, UE::MovieScene::FBaseControlRigEvalData*>& OutBaseComponentTracker

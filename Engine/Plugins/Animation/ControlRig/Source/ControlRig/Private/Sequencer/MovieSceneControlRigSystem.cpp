@@ -1666,9 +1666,10 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 		.Write(ControlRigComponents->BaseControlRigEvalData)
 		.PassthroughFilter(FEntityComponentFilter().All({ BuiltInComponents->Tags.RestoreState }))
 		.PassthroughFilter(FEntityComponentFilter().All({ BuiltInComponents->WeightAndEasingResult }))
+		.PassthroughFilter(FEntityComponentFilter().All({ TracksComponents->Tags.AnimMixerPoseProducer}))
 		.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
 		.Iterate_PerEntity(&Linker->EntityManager, [this, &EncounteredRigs](FMovieSceneEntityID EntityID, const FGuid& ObjectBindingID, FRootInstanceHandle RootInstanceHandle, const FMovieSceneSequenceID* OptSequenceID,
-				const FControlRigSourceData& ControlRigSource, FBaseControlRigEvalData& OutBaseData, bool bWantsRestoreState, bool bHasWeight)
+				const FControlRigSourceData& ControlRigSource, FBaseControlRigEvalData& OutBaseData, bool bWantsRestoreState, bool bHasWeight, bool bAnimMixerPoseProducer)
 			{
 
 				OutBaseData.bIsActive = false;
@@ -1689,6 +1690,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 							RootInstanceHandle,
 							bWantsRestoreState,
 							bHasWeight,
+							bAnimMixerPoseProducer,
 							ControlRigSource,
 							OutBaseData,
 							EncounteredRigs);
@@ -1876,6 +1878,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	UE::MovieScene::FRootInstanceHandle RootInstanceHandle,
 	bool bWantsRestoreState,
 	bool bHasWeight,
+	bool bAnimMixerPoseProducer,
 	UE::MovieScene::FControlRigSourceData ControlRigSource,
 	UE::MovieScene::FBaseControlRigEvalData& OutBaseData,
 	TMap<UControlRig*, UE::MovieScene::FBaseControlRigEvalData*>& OutBaseComponentTracker)
@@ -1908,12 +1911,16 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		return;
 	}
 
-	// Begin tracking this entity for the base pre-animated state that keeps the rig bound to our target object
-	this->ControlRigStorage->BeginTrackingEntity(
-		EntityID,
-		bWantsRestoreState,
-		RootInstanceHandle,
-		ControlRig);
+	// The anim mixer handles restore state for binding to the skeletal mesh component
+	if (!bAnimMixerPoseProducer)
+	{
+		// Begin tracking this entity for the base pre-animated state that keeps the rig bound to our target object
+		this->ControlRigStorage->BeginTrackingEntity(
+			EntityID,
+			bWantsRestoreState,
+			RootInstanceHandle,
+			ControlRig);
+	}
 
 	if (!ControlRig->GetObjectBinding())
 	{
@@ -1959,8 +1966,12 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 
 	OutBaseData.WeakControlRig = ControlRig;
 
-	// Cache pre-animated value now that the control rig is bound to the correct object
-	this->ControlRigStorage->CachePreAnimatedValue(ControlRig);
+	// The anim mixer handles restore state for binding to the skeletal mesh component
+	if (!bAnimMixerPoseProducer)
+	{
+		// Cache pre-animated value now that the control rig is bound to the correct object
+		this->ControlRigStorage->CachePreAnimatedValue(ControlRig);
+	}
 
 	FBaseControlRigEvalData** ExistingData = OutBaseComponentTracker.Find(ControlRig);
 	if (ExistingData)
@@ -1986,24 +1997,34 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		OutBaseData.bIsActive = true;
 		OutBaseComponentTracker.Add(ControlRig, &OutBaseData);
 	}
+	
 
-#if WITH_EDITOR
+#if WITH_EDITOR	
+	// The anim mixer handles binding to the skeletal mesh component
 	TWeakObjectPtr<UAnimInstance> PreviousAnimInstanceWeakPtr = nullptr;
-			
-	if (ControlRig->GetObjectBinding())
+	if (!bAnimMixerPoseProducer)
 	{
-		if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+		if (ControlRig->GetObjectBinding())
 		{
-			PreviousAnimInstanceWeakPtr = SkeletalMeshComponent->GetAnimInstance();
+			if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			{
+				PreviousAnimInstanceWeakPtr = SkeletalMeshComponent->GetAnimInstance();
+			}
 		}
 	}
 #endif
 
-	bool bWasCreated = FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
+	// We bind to sequencer instance if we're not an anim mixer pose producer or if our bound object is not a skm component.
+	bool bWasCreated = false;
+	if (!bAnimMixerPoseProducer || (ControlRig->GetObjectBinding() && Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()) == nullptr))
+	{
+		bWasCreated = FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
+	}
+	
 	this->AccumulatedValues.InitializeRig(Track, ControlRig);
 
 #if WITH_EDITOR
-	if (GEditor && bWasCreated)
+	if (!bAnimMixerPoseProducer && GEditor && bWasCreated)
 	{
 		if (ControlRig->GetObjectBinding())
 		{
@@ -2020,12 +2041,12 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 					}
 				});
 								
+
 				PreCompileHandles.Add(PreCompileHandle);
 			}
 		}
 	}
 #endif
-	
 }
 
 #if WITH_EDITOR

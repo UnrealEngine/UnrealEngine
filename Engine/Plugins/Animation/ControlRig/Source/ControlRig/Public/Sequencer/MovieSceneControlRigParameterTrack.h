@@ -261,7 +261,7 @@ public:
 	static CONTROLRIG_API FColor LayeredRigTrackColor;
 
 public:
-	UControlRig* GetGameWorldControlRig(UWorld* InWorld);
+	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld);
 	bool IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld = false) const;
     
 private:

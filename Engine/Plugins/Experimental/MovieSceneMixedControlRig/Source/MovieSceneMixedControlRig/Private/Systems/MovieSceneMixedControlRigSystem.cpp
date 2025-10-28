@@ -1,0 +1,332 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Systems/MovieSceneMixedControlRigSystem.h"
+
+#include "Async/TaskGraphInterfaces.h"
+#include "Decorations/MovieSceneScalingAnchors.h"
+#include "EntitySystem/BuiltInComponentTypes.h"
+#include "AnimMixerComponentTypes.h"
+#include "EntitySystem/MovieSceneEntityIDs.h"
+#include "EntitySystem/MovieSceneEntityMutations.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "EntitySystem/MovieSceneEntitySystemRunner.h"
+#include "EntitySystem/MovieSceneEntitySystemTask.h"
+#include "EntitySystem/MovieSceneBoundObjectInstantiator.h"
+#include "EntitySystem/MovieSceneBoundSceneComponentInstantiator.h"
+#include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
+#include "MovieScene.h"
+#include "MovieSceneTracksComponentTypes.h"
+#include "PreAnimatedState/MovieScenePreAnimatedComponentTransformStorage.h"
+#include "Sequencer/MovieSceneControlRigComponentTypes.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Sequencer/MovieSceneControlRigSystem.h"
+#include "IControlRigObjectBinding.h"
+#include "ControlRigTask.h"
+#include "Systems/MovieSceneSkeletalAnimationSystem.h"
+#include "ControlRigObjectBinding.h"
+#include "Rigs/FKControlRig.h"
+#include "MovieSceneAnimationMixerTrack.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneMixedControlRigSystem)
+
+
+namespace UE::MovieScene
+{
+
+bool GMovieSceneControlRigAnimMixerEnabled = true;
+FAutoConsoleVariableRef CVarMovieSceneControlRigAnimMixerEnabled(
+	TEXT("Sequencer.ControlRigAnimMixer.Enabled"),
+	GMovieSceneControlRigAnimMixerEnabled,
+	TEXT("(Default: true) Controls whether the new Anim Mixer library is used for control rig evaluation.\n"),
+	ECVF_Default);
+
+// Adds required anim mixer components onto control rig track entities
+struct FControlRigMixerMutation : IMovieSceneEntityMutation
+{
+	FBuiltInComponentTypes* BuiltInComponents;
+	FMovieSceneTracksComponentTypes* TrackComponents; 
+	FAnimMixerComponentTypes* AnimMixerComponents;
+	FControlRigComponentTypes* ControlRigComponents;
+	UMovieSceneEntitySystemLinker* Linker = nullptr;
+	FControlRigMixerMutation(UMovieSceneEntitySystemLinker* InLinker)
+	{
+		BuiltInComponents = FBuiltInComponentTypes::Get();
+		TrackComponents = FMovieSceneTracksComponentTypes::Get();
+		AnimMixerComponents = FAnimMixerComponentTypes::Get();
+		ControlRigComponents = FControlRigComponentTypes::Get();
+		Linker = InLinker;
+	}
+
+	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const
+	{
+		InOutEntityComponentTypes->SetAll(
+		{
+			TrackComponents->Tags.AnimMixerPoseProducer,
+			AnimMixerComponents->Priority,
+			AnimMixerComponents->Target,
+			AnimMixerComponents->Task,
+			AnimMixerComponents->MixerEntry,
+			AnimMixerComponents->Tags.RequiresBlending,
+			BuiltInComponents->BoundObject,
+			BuiltInComponents->BoundObjectKey
+		});
+	}
+
+	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+	{
+		const int32 Num = Allocation->Num();
+		FEntityAllocationWriteContext WriteContext = FEntityAllocationWriteContext::NewAllocation();
+		TComponentReader<FControlRigSourceData> ControlRigSourceData = Allocation->ReadComponents(ControlRigComponents->ControlRigSource);
+		TComponentReader<FRootInstanceHandle> RootInstanceHandles = Allocation->ReadComponents(BuiltInComponents->RootInstanceHandle);
+		TComponentReader<FGuid> ObjectBindingIDs = Allocation->ReadComponents(BuiltInComponents->GenericObjectBinding);
+		TOptionalComponentReader<FMovieSceneSequenceID> OptSequenceIDs = Allocation->TryReadComponents(BuiltInComponents->SequenceID);
+		
+		TComponentWriter<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutAnimTargets = Allocation->WriteComponents(AnimMixerComponents->Target, WriteContext);
+		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
+		TComponentWriter<TSharedPtr<FMovieSceneAnimMixerEntry>> OutMixerEntries = Allocation->WriteComponents(AnimMixerComponents->MixerEntry, WriteContext);
+		TComponentWriter<int32> OutPriorities = Allocation->WriteComponents(AnimMixerComponents->Priority, WriteContext);
+		
+		TComponentWriter<UObject*> OutBoundObjects = Allocation->WriteComponents(BuiltInComponents->BoundObject, WriteContext);
+		TComponentWriter<FObjectKey> OutBoundObjectKeys = Allocation->WriteComponents(BuiltInComponents->BoundObjectKey, WriteContext);
+		
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			// Set some defaults
+			OutTasks[Index] = nullptr;
+			OutMixerEntries[Index] = nullptr; 
+			OutBoundObjects[Index] = nullptr;
+			OutBoundObjectKeys[Index] = nullptr;
+
+			const FControlRigSourceData& ControlRigSource = ControlRigSourceData[Index];
+			if (ControlRigSource.Track)
+			{
+				// Bit of a hack- we resolve the object binding here because the original Control Rig track was never built to work with resolved object bindings
+				// but the mixer requires them. We only resolve the first object because control rig does not support multi-object bindings.
+				FMovieSceneSequenceID SequenceID = OptSequenceIDs ? OptSequenceIDs[Index] : MovieSceneSequenceID::Root;
+				TArrayView<TWeakObjectPtr<>> BoundObjects = Linker->GetInstanceRegistry()->GetInstance(RootInstanceHandles[Index]).GetSharedPlaybackState()->FindBoundObjects(ObjectBindingIDs[Index], SequenceID);
+				if (!BoundObjects.IsEmpty())
+				{
+					UObject* BoundObject = UMovieSceneSkeletalAnimationSystem::ResolveSkeletalMeshComponentBinding(BoundObjects[0].Get());
+					if (BoundObject)
+					{
+						OutBoundObjects[Index] = BoundObject;
+						OutBoundObjectKeys[Index] = BoundObject;
+
+						UWorld* GameWorld = (BoundObject && BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
+						UControlRig* ControlRig = GameWorld ? ControlRigSource.Track->GetGameWorldControlRig(GameWorld) : ControlRigSource.Track->GetControlRig();
+
+						if (ControlRig)
+						{
+							if (!ControlRig->GetObjectBinding())
+							{
+								ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+							}
+
+							if (ControlRig->GetObjectBinding()->GetBoundObject() != FControlRigObjectBinding::GetBindableObject(BoundObject))
+							{
+								ControlRig->GetObjectBinding()->BindToObject(BoundObject);
+							}
+
+							FAnimNextControlRigTaskParams Params;
+							Params.bConsumesPreviousPose = false;
+							Params.ControlRig = ControlRig;
+
+							OutTasks[Index] = MakeShared<FAnimNextControlRigTask>(MoveTemp(Params));
+							if (TSharedPtr<FAnimNextControlRigTask> ControlRigTask = StaticCastSharedPtr<FAnimNextControlRigTask>(OutTasks[Index]))
+							{
+								TArray<FName> SelectedControls = ControlRig->CurrentControlSelection();
+								
+								ControlRigTask->InitializeControlRig();
+
+								if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject)))
+								{
+									ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, false);
+									ControlRig->Evaluate_AnyThread();
+								}
+
+								if (GameWorld == nullptr && ControlRig->IsA<UFKControlRig>())// mz only in editor replace Fk Control rig, will look post 29.20 to see if this really needed but want to unblock folks
+								{
+									ControlRigSource.Track->ReplaceControlRig(ControlRig, true);
+								}
+
+								TArray<FName> NewSelectedControls = ControlRig->CurrentControlSelection();
+								if (SelectedControls != NewSelectedControls)
+								{
+									ControlRig->ClearControlSelection();
+									for (const FName& Name : SelectedControls)
+									{
+										ControlRig->SelectControl(Name, true);
+									}
+								}
+							}
+						}
+						UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(ControlRigSource.Track->GetOuter());
+
+						// If we have a mixer track, the animation decoration may already have added our target and priority
+
+						if (MixerTrack == nullptr || !MixerTrack->MixedAnimationTarget.IsValid())
+						{
+							// Set a default target- Automatic will resolve to the appropriate place, or the Anim Mixer track will override it.
+							OutAnimTargets[Index] = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
+							// Convert the "Priority Order" on the control rig track to the anim mixer's concept of priority. We do it this way also
+							// to ensure all control rigs (by default anyway) happen after the Animation track.
+							// Control rig tracks start at priority 100 and then decrease from there, with larger numbers evaluating first
+							// Anim mixer uses priority to mean that larger priorities go later (as they will overwrite lower priority poses)
+							// We use an arbitrary high priority to try to ensure that priority values set by control rig users still will evaluate after animation track
+							const int32 HighPriority = 1000000;
+							OutPriorities[Index] = 1 + (HighPriority - ControlRigSource.Track->GetPriorityOrder());
+						}
+					}
+				}
+			}
+		}
+	}
+};
+
+/** ------------------------------------------------------------------------- */
+/** Task for gathering base control rigs and setting up their evaluation tasks. */
+struct FUpdateBaseControlRigs
+{
+
+	const FInstanceRegistry* InstanceRegistry;
+
+	FUpdateBaseControlRigs(UMovieSceneEntitySystemLinker* InLinker)
+		: InstanceRegistry(InLinker->GetInstanceRegistry())
+	{
+	}
+
+	void ForEachEntity(
+		const FInstanceHandle& InstanceHandle,
+		UObject* BoundObject, 
+		const FControlRigSourceData& ControlRigSource,
+		TSharedPtr<FAnimNextEvaluationTask>& EvalTask) const
+	{
+		if (BoundObject)
+		{
+			UWorld* GameWorld = (BoundObject && BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
+			UMovieSceneControlRigParameterTrack* Track = ControlRigSource.Track;
+
+			if (Track == nullptr)
+			{
+				return;
+			}
+
+			UControlRig* ControlRig = GameWorld ? Track->GetGameWorldControlRig(GameWorld) : Track->GetControlRig();
+
+			if (ControlRig == nullptr)
+			{
+				return;
+			}
+
+			UObject* ControlRigBoundObject = ControlRig->GetObjectBinding() != nullptr ? ControlRig->GetObjectBinding()->GetBoundObject() : nullptr;
+			if (!ControlRigBoundObject)
+			{
+				return;
+			}
+
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRigBoundObject))
+			{			
+				// Get the full context, so we can get both the current and previous evaluation times.
+				const FSequenceInstance& SequenceInstance = InstanceRegistry->GetInstance(InstanceHandle);
+				const FMovieSceneContext& Context = SequenceInstance.GetContext();
+
+				if (TSharedPtr<FAnimNextControlRigTask> ControlRigTask = StaticCastSharedPtr<FAnimNextControlRigTask>(EvalTask))
+				{
+#if UE_ENABLE_DEBUG_DRAWING
+					ControlRigTask->SetComponentTransform(SkeletalMeshComponent->GetComponentTransform());
+#endif
+					if (ControlRigTask->GetControlRig())
+					{
+						ControlRigTask->GetControlRig()->SetDeltaTime(Context.GetFrameRate().AsSeconds(Context.GetDelta()));
+					}
+				}
+			}
+		}
+	}
+};
+
+
+} // namespace UE::MovieScene
+
+UMovieSceneMixedControlRigSystem::UMovieSceneMixedControlRigSystem(const FObjectInitializer& ObjInit)
+	: Super(ObjInit)
+{
+	using namespace UE::MovieScene;
+
+	FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	FControlRigComponentTypes* ControlRigComponents = FControlRigComponentTypes::Get();
+
+	Phase = ESystemPhase::Instantiation | ESystemPhase::Scheduling;
+	RelevantComponent = ControlRigComponents->BaseControlRigEvalData;
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get(); 
+
+		DefineComponentConsumer(GetClass(), ControlRigComponents->BaseControlRigEvalData);
+		DefineComponentConsumer(GetClass(), ControlRigComponents->ControlRigSource);
+
+		DefineImplicitPrerequisite(GetClass(), UMovieSceneControlRigParameterEvaluatorSystem::StaticClass());
+
+		DefineComponentProducer(GetClass(), TrackComponents->Tags.AnimMixerPoseProducer);
+
+		DefineComponentProducer(GetClass(), AnimMixerComponents->Task);
+		DefineComponentProducer(GetClass(), AnimMixerComponents->Target);
+		DefineComponentProducer(GetClass(), AnimMixerComponents->Priority);
+
+	}
+}
+
+void UMovieSceneMixedControlRigSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
+{
+	using namespace UE::MovieScene;
+
+	if (!GMovieSceneControlRigAnimMixerEnabled)
+	{
+		return;
+	}
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+	FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	FControlRigComponentTypes* ControlRigComponents = FControlRigComponentTypes::Get();
+	TSharedRef<FMovieSceneEntitySystemRunner> Runner = Linker->GetRunner();
+
+	if (Runner->GetCurrentPhase() == ESystemPhase::Instantiation)
+	{
+		FEntityComponentFilter Filter;
+		Filter.All({ BuiltInComponents->RootInstanceHandle, ControlRigComponents->BaseControlRigEvalData, BuiltInComponents->Tags.NeedsLink });
+		Filter.None({ BuiltInComponents->Tags.Ignored });
+
+		// Initialize components for control rig mixing
+		FControlRigMixerMutation ControlRigMixerMutation(Linker);
+		Linker->EntityManager.MutateAll(Filter, ControlRigMixerMutation);
+	}
+}
+
+void UMovieSceneMixedControlRigSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)
+{
+	using namespace UE::MovieScene;	
+	
+	if (!GMovieSceneControlRigAnimMixerEnabled)
+	{
+		return;
+	}
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+	FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	FControlRigComponentTypes* ControlRigComponents = FControlRigComponentTypes::Get();
+
+	// Gather all skel anim section entities that have been marked with the AnimMixerPoseProducer tag
+	FTaskID UpdateTask = FEntityTaskBuilder()
+		.Read(BuiltInComponents->InstanceHandle)
+		.Read(BuiltInComponents->BoundObject)
+		.Read(ControlRigComponents->ControlRigSource)
+		.Write(AnimMixerComponents->Task)
+		.FilterAll({ TrackComponents->Tags.AnimMixerPoseProducer, ControlRigComponents->BaseControlRigEvalData })
+		.FilterNone({ BuiltInComponents->Tags.Ignored })
+		.Schedule_PerEntity<FUpdateBaseControlRigs>(&Linker->EntityManager, TaskScheduler, Linker);
+}
+

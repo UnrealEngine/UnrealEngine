@@ -44,8 +44,8 @@ struct FBaseControlRigEvalData
 struct FControlRigComponentTypes
 {
 public:
-	static FControlRigComponentTypes* Get();
-	static void Destroy();
+	CONTROLRIG_API static FControlRigComponentTypes* Get();
+	CONTROLRIG_API static void Destroy();
 
 	TComponentTypeID<FControlRigSourceData> ControlRigSource;
 
@@ -66,7 +66,7 @@ public:
 	} Tags;
 
 private:
-	FControlRigComponentTypes();
+	CONTROLRIG_API FControlRigComponentTypes();
 };
 
 
