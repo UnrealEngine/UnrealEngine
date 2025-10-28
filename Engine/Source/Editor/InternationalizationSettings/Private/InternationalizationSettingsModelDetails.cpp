@@ -218,6 +218,7 @@ namespace
 				.IsCulturePickable(this, &SPreviewGameLanguageComboButton::IsCulturePickable)
 				.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
 				.ViewMode(SCulturePicker::ECulturesViewMode::Flat)
+				.CanSelectNone(true)
 			];
 		}
 
