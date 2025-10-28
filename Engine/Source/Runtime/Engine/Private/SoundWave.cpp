@@ -4433,6 +4433,11 @@ bool USoundWave::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMake
 	return true;
 }
 
+void USoundWave::TriggerWaveDataRefresh()
+{
+	SoundWaveDataPtr.Fork();
+	Proxy = CreateSoundWaveProxy();
+}
 
 uint32 USoundWave::GetInterpolatedCookedFFTDataForTimeInternal(float InTime, uint32 StartingIndex, TArray<FSoundWaveSpectralData>& OutData, bool bLoop)
 {

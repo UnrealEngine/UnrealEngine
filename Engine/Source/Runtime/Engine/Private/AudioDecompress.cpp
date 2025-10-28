@@ -3,10 +3,11 @@
 
 #include "AudioDecompress.h"
 #include "AudioDevice.h"
+#include "AudioStreamingCache.h"
 #include "Engine/Engine.h"
 #include "Hash/xxhash.h"
+#include "IAudioDecoderOverride.h"
 #include "Interfaces/IAudioFormat.h"
-#include "AudioStreamingCache.h"
 #include "Misc/CoreStats.h"
 #include "Misc/ScopeRWLock.h"
 #include "Stats/StatsTrace.h"
@@ -935,6 +936,7 @@ IAudioInfoFactoryRegistry& IAudioInfoFactoryRegistry::Get()
 	{
 		mutable FRWLock FactoriesRWLock;
 		TMap<FName, IAudioInfoFactory*> Factories;
+		TArray<IAudioDecoderOverride*> Overrides;
 
 		void Register(IAudioInfoFactory* InFactory, FName InFormatName) override
 		{
@@ -958,6 +960,41 @@ IAudioInfoFactoryRegistry& IAudioInfoFactoryRegistry::Get()
 			}
 			return nullptr;
 		}
+
+		ICompressedAudioInfo* Create(FName InFormat, FName InAssetName) const override
+		{
+			if (!Overrides.IsEmpty() && !InAssetName.IsNone())
+			{
+				// Check if we want to create an override decoder for this asset
+				FRWScopeLock Lock(FactoriesRWLock, FRWScopeLockType::SLT_ReadOnly);
+				for (IAudioDecoderOverride* Override : Overrides)
+				{
+					ICompressedAudioInfo* Info = Override->CreateOverrideDecoder(InAssetName);
+					if (Info)
+					{
+						return Info;
+					}
+				}
+			}
+			if (IAudioInfoFactory* Factory = Find(InFormat))
+			{
+				return Factory->Create();
+			}
+			return nullptr;
+		}
+
+		virtual void RegisterOverride(IAudioDecoderOverride* Override) override
+		{
+			FRWScopeLock Lock(FactoriesRWLock, FRWScopeLockType::SLT_Write);
+			Overrides.Add(Override);
+		}
+
+		virtual void UnregisterOverride(IAudioDecoderOverride* Override) override
+		{
+			FRWScopeLock Lock(FactoriesRWLock, FRWScopeLockType::SLT_Write);
+			Overrides.Remove(Override);
+		}
+
 	} sInstance;
 	return sInstance;
 }

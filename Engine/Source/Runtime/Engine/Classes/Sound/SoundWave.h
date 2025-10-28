@@ -1558,6 +1558,9 @@ public:
 		return (ESoundWavePrecacheState)PrecacheState.GetValue();
 	}
 
+	// Call this to artificially cause any consumers of the wave data to refresh their state.
+	UE_EXPERIMENTAL(5.8, "May be altered or removed")
+	ENGINE_API void TriggerWaveDataRefresh();
 
 private:
 	TSharedRef<TDataSnapshotProducer<FSoundWaveData>> SoundWaveData = MakeShared<TDataSnapshotProducer<FSoundWaveData>>();

@@ -286,7 +286,7 @@ namespace Audio
 
 		FSoundQualityInfo QualityInfo = { 0 };
 		
-		Buffer->DecompressionState = IAudioInfoFactoryRegistry::Get().Create(InWave->GetRuntimeFormat());
+		Buffer->DecompressionState = IAudioInfoFactoryRegistry::Get().Create(InWave->GetRuntimeFormat(), InWave->GetFName());
 
 		// Get the header information of our compressed format
 		if (Buffer->DecompressionState && Buffer->DecompressionState->StreamCompressedInfo(InWave, &QualityInfo))

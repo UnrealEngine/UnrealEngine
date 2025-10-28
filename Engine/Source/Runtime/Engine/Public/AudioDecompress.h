@@ -23,6 +23,7 @@ constexpr uint32 MONO_PCM_BUFFER_SIZE = MONO_PCM_BUFFER_SAMPLES * MONO_PCM_SAMPL
 
 struct FSoundQualityInfo;
 class FStreamedAudioChunkSeekTable;
+class IAudioDecoderOverride;
 
 /**
  * Interface class to decompress various types of audio data
@@ -398,16 +399,12 @@ struct IAudioInfoFactoryRegistry
 	virtual void Register(IAudioInfoFactory*, FName) = 0;
 	virtual void Unregister(IAudioInfoFactory*, FName) = 0;
 	virtual IAudioInfoFactory* Find(FName InName) const = 0;
-	
-	// Convenience helper.
-	ICompressedAudioInfo* Create(FName InName) const
-	{
-		if (IAudioInfoFactory* Factory = Find(InName))
-		{
-			return Factory->Create();
-		}
-		return nullptr;
-	}
+	virtual ICompressedAudioInfo* Create(FName InName, FName InAssetName = NAME_None) const = 0;
+
+	UE_EXPERIMENTAL(5.8, "Decoder overriding is experimental and the API may be changed or removed")
+	virtual void RegisterOverride(IAudioDecoderOverride* Override) = 0;
+	UE_EXPERIMENTAL(5.8, "Decoder overriding is experimental and the API may be changed or removed")
+	virtual void UnregisterOverride(IAudioDecoderOverride* Override) = 0;
 };
 
 class FSimpleAudioInfoFactory : public IAudioInfoFactory

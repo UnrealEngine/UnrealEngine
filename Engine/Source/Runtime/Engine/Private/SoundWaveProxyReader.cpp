@@ -390,15 +390,8 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveProxyReader::InitializeDecoder);
 
 	FName Format = WaveProxy->GetRuntimeFormat();
-	IAudioInfoFactory* Factory = IAudioInfoFactoryRegistry::Get().Find(Format);
-	if (!ensure(Factory))
-	{
-		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyReader::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to find AudioInfoFactory for format: %s"), *WaveProxy->GetPackageName().ToString(), *Format.ToString());
-		return false;
-	}
-
 	TUniquePtr<ICompressedAudioInfo> InfoInstance;
-	InfoInstance.Reset(Factory->Create());
+	InfoInstance.Reset(IAudioInfoFactoryRegistry::Get().Create(Format, WaveProxy->GetFName()));
 
 	if (!ensure(InfoInstance.IsValid()))
 	{
