@@ -35,7 +35,7 @@ TArray<UE::Dataflow::FRenderingParameter> FDataflowCollectionEditSkeletonBonesNo
 void FDataflowCollectionEditSkeletonBonesNode::AddPrimitiveComponents(UE::Dataflow::FContext& Context, const TSharedPtr<const FManagedArrayCollection> RenderCollection, TObjectPtr<UObject> NodeOwner, 
 	TObjectPtr<AActor> RootActor, TArray<TObjectPtr<UPrimitiveComponent>>& PrimitiveComponents)  
 {
-	if(RootActor)
+	if(RootActor && RenderCollection)
 	{
 		if(TObjectPtr<USkeleton> TransientSkeleton = UpdateToolSkeleton(Context))
 		{
