@@ -184,7 +184,22 @@ struct VValue
 		return *Cell;
 	}
 
-	VCell* ExtractCell() const;
+	VCell* ExtractCell() const
+	{
+		if (IsCell())
+		{
+			return Cell;
+		}
+		if (IsPlaceholder())
+		{
+			return reinterpret_cast<VCell*>(&AsPlaceholder());
+		}
+		if (VRef* Ref = ExtractTransparentRef())
+		{
+			return reinterpret_cast<VCell*>(Ref);
+		}
+		return nullptr;
+	}
 
 	template <typename ObjectType>
 	bool IsCellOfType() const;

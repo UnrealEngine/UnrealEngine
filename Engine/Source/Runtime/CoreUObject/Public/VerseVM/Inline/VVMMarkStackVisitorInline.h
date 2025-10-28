@@ -4,8 +4,9 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
+#include "VerseVM/VVMValue.h"
 
 namespace Verse
 {

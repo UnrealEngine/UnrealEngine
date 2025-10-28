@@ -121,23 +121,6 @@ inline bool VValue::IsEnumerator() const
 	return IsCellOfType<VEnumerator>();
 }
 
-inline VCell* VValue::ExtractCell() const
-{
-	if (IsCell())
-	{
-		return Cell;
-	}
-	if (IsPlaceholder())
-	{
-		return &AsPlaceholder();
-	}
-	if (VRef* Ref = ExtractTransparentRef())
-	{
-		return Ref;
-	}
-	return nullptr;
-}
-
 template <typename ObjectType>
 bool VValue::IsCellOfType() const
 {
