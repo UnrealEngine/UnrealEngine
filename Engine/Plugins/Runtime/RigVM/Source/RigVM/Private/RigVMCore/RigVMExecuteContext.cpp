@@ -117,10 +117,10 @@ void FRigVMExtendedExecuteContext::Reset()
 	bCurrentlyRunningRootEntry = false;
 
 #if WITH_EDITOR
-	if (DebugInfo != nullptr)
+	if (TSharedPtr<FRigVMDebugInfo> DebugInfoShared = DebugInfoWeak.Pin())
 	{
-		DebugInfo->Reset();
-		DebugInfo = nullptr;
+		DebugInfoShared->Reset();
+		DebugInfoWeak.Reset();
 	}
 #endif // WITH_EDITOR
 }

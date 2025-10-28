@@ -894,7 +894,10 @@ struct FRigVMExtendedExecuteContext
 
 #if WITH_EDITOR
 
+	UE_DEPRECATED(5.8, "DebugInfo pointer has been deprecated, please use DebugInfoWeak.")
 	FRigVMDebugInfo* DebugInfo = nullptr;
+
+	TWeakPtr<FRigVMDebugInfo> DebugInfoWeak;
 
 	FRigVMInstructionVisitInfo* InstructionVisitInfo = nullptr;
 
@@ -908,14 +911,20 @@ struct FRigVMExtendedExecuteContext
 		return InstructionVisitInfo;
 	}
 
-	void SetDebugInfo(FRigVMDebugInfo* InDebugInfo)
+	void SetDebugInfo(const TSharedPtr<FRigVMDebugInfo>& InSharedDebugInfo)
 	{
-		DebugInfo = InDebugInfo;
+		DebugInfoWeak = InSharedDebugInfo.ToWeakPtr();
 	}
 
-	FRigVMDebugInfo* GetRigVMDebugInfo() const
+	UE_DEPRECATED(5.8, "SetDebugInfo with DebugInfo pointer has been deprecated, please use SharedDebugInfo version.")
+	void SetDebugInfo(FRigVMDebugInfo* InDebugInfo) {}
+
+	UE_DEPRECATED(5.8, "SetDebugInfo with DebugInfo pointer has been deprecated, please use GetRigVMDebugInfoWeak version.")
+	FRigVMDebugInfo* GetRigVMDebugInfo() const { return nullptr; }
+	
+	const TWeakPtr<FRigVMDebugInfo>& GetRigVMDebugInfoWeak() const
 	{
-		return DebugInfo;
+		return DebugInfoWeak;
 	}
 
 	FRigVMProfilingInfo* ProfilingInfo = nullptr;

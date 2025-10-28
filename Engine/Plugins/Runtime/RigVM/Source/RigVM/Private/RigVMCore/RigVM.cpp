@@ -1817,30 +1817,35 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	}
 
 #if WITH_EDITOR
-	FRigVMDebugInfo* RigVMDebugInfo = Context.GetRigVMDebugInfo();
+	FRigVMDebugInfo* RigVMDebugInfo = nullptr;
 	FRigVMDebugInfo PreviousDebugInfo;
-	if(bIsRootEntry && RigVMDebugInfo)
+
+	if (TSharedPtr<FRigVMDebugInfo> DebugInfoShared = Context.GetRigVMDebugInfoWeak().Pin())
 	{
-		PreviousDebugInfo.CopyFrom(*RigVMDebugInfo);
-		
-		if (!RigVMDebugInfo->IsEmpty())
+		RigVMDebugInfo = DebugInfoShared.Get();
+		if (bIsRootEntry && RigVMDebugInfo)
 		{
-			// if the instruction we are about to early exit from is outside of the set of instructions
-			// we are about to run - disable the debug info.
-			const int32 EarlyExistInstructionIndex = RigVMDebugInfo->GetInstructionForEarlyExit();
-			if (EarlyExistInstructionIndex != FMath::Clamp(EarlyExistInstructionIndex, ContextPublicData.InstructionIndex, LastInstruction))
+			PreviousDebugInfo.CopyFrom(*RigVMDebugInfo);
+
+			if (!RigVMDebugInfo->IsEmpty())
 			{
-				RigVMDebugInfo->Reset();
+				// if the instruction we are about to early exit from is outside of the set of instructions
+				// we are about to run - disable the debug info.
+				const int32 EarlyExistInstructionIndex = RigVMDebugInfo->GetInstructionForEarlyExit();
+				if (EarlyExistInstructionIndex != FMath::Clamp(EarlyExistInstructionIndex, ContextPublicData.InstructionIndex, LastInstruction))
+				{
+					RigVMDebugInfo->Reset();
+				}
+				else
+				{
+					LastInstruction = EarlyExistInstructionIndex;
+				}
 			}
-			else
+
+			if (!RigVMDebugInfo->IsEmpty())
 			{
-				LastInstruction = EarlyExistInstructionIndex;
+				RigVMDebugInfo->ExecutionHalted().Broadcast(INDEX_NONE, nullptr, InEntryName);
 			}
-		}
-		
-		if (!RigVMDebugInfo->IsEmpty())
-		{
-			RigVMDebugInfo->ExecutionHalted().Broadcast(INDEX_NONE, nullptr, InEntryName);
 		}
 	}
 #endif

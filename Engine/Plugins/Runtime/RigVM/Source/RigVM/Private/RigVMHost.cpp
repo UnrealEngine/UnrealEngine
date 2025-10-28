@@ -45,6 +45,9 @@ URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	, bRequiresInitExecution(false)
 	, InitBracket(0)
 	, ExecuteBracket(0)
+#if WITH_EDITOR
+	, DebugInfo(MakeShared<FRigVMDebugInfo>())
+#endif
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 	, ProfilingRunsLeft(0)
 	, AccumulatedCycles(0)
@@ -196,7 +199,7 @@ void URigVMHost::BeginDestroy()
 	InitializedEvent.Clear();
 	ExecutedEvent.Clear();
 #if WITH_EDITOR
-	DebugInfo.Reset();
+	DebugInfo->Reset();
 #endif
 
 	TRACE_OBJECT_LIFETIME_END(this);
@@ -503,10 +506,10 @@ bool URigVMHost::Execute(const FName& InEventName)
 
 	if (CDO)
 	{
-		DebugInfo.CopyFrom(CDO->DebugInfo);
+		DebugInfo->CopyFrom(CDO->DebugInfo.Get());
 	}
 
-	ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
+	ExtendedExecuteContext.SetDebugInfo(DebugInfo);
 	
 	if (IsProfilingEnabled())
 	{

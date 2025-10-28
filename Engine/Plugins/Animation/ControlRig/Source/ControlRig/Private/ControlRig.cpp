@@ -950,10 +950,10 @@ bool UControlRig::Execute(const FName& InEventName)
 	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 	{
 		// Copy the breakpoints. This will not override the state of the breakpoints
-		DebugInfo.CopyFrom(CDO->DebugInfo);
+		DebugInfo->CopyFrom(CDO->DebugInfo.Get());
 	}
 
-	ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
+	ExtendedExecuteContext.SetDebugInfo(DebugInfo);
 	
 	if (IsProfilingEnabled())
     {

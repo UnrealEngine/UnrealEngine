@@ -558,7 +558,7 @@ private:
 protected:
 	
 	FRigVMInstructionVisitInfo InstructionVisitInfo;
-	FRigVMDebugInfo DebugInfo;
+	TSharedRef<FRigVMDebugInfo> DebugInfo;
 	FRigVMProfilingInfo ProfilingInfo;
 	TMap<FString, bool> LoggedMessages;
 	UE_API void LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage);
@@ -572,8 +572,8 @@ public:
 		return IsInDebugMode() || VMRuntimeSettings.bEnableProfiling;
 	}
 	
-	FRigVMDebugInfo& GetDebugInfo() { return DebugInfo; }
-	const FRigVMDebugInfo& GetDebugInfo() const { return DebugInfo; }
+	FRigVMDebugInfo& GetDebugInfo() { return DebugInfo.Get(); }
+	const FRigVMDebugInfo& GetDebugInfo() const { return DebugInfo.Get(); }
 
 	FRigVMProfilingInfo& GetProfilingInfo() { return ProfilingInfo; }
 	const FRigVMProfilingInfo& GetProfilingInfo() const { return ProfilingInfo; }
