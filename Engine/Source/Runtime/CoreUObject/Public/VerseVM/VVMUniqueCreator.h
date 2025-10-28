@@ -6,11 +6,12 @@
 
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
-#include "VVMContext.h"
-#include "VVMGlobalHeapRoot.h"
-#include "VVMLog.h"
-#include "VVMWriteBarrier.h"
-#include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
+#include "VerseVM/VVMAbstractVisitor.h"
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMGlobalHeapRoot.h"
+#include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMMarkStackVisitor.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {

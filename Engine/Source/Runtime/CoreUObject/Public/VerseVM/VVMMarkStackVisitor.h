@@ -8,7 +8,6 @@
 #include "Misc/AssertionMacros.h"
 #include "UObject/GarbageCollection.h"
 #include "VerseVM/VVMMarkStack.h"
-#include "VerseVM/VVMRestValue.h"
 
 namespace Verse
 {

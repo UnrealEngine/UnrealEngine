@@ -4,13 +4,11 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
-#include "VerseVM/VVMRef.h"
 
 namespace Verse
 {
-
 template <typename T>
 inline void FMarkStackVisitor::Visit(T& Value, const TCHAR*)
 {
