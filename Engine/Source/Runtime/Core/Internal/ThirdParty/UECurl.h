@@ -60,6 +60,7 @@ CORE_API void* CurlDisallowMultithreadedLockAllocate();
 CORE_API void CurlDisallowMultithreadedLockFree(void* In);
 CORE_API void CurlDisallowMultithreadedLockLock(void* In);
 CORE_API void CurlDisallowMultithreadedLockUnlock(void* In);
+CORE_API void CurlSetTimeTree(void* Easy, void* Multi, bool bAdded);
 
 #if WITH_CURL
 
@@ -67,8 +68,10 @@ CORE_API void CurlDisallowMultithreadedLockUnlock(void* In);
 // curl_set_disallowmultithreadedlock. We link curl statically into each dll using it, so every dll has its own copy
 // of curl's "global" variables, and each dll needs to set the values of its own copy.
 #ifndef PLATFORM_CURL_INCLUDE
-#define InitializeUECurl() curl_set_disallowmultithreadedlock(CurlDisallowMultithreadedLockAllocate, \
-	CurlDisallowMultithreadedLockFree, CurlDisallowMultithreadedLockLock, CurlDisallowMultithreadedLockUnlock)
+#define InitializeUECurl() \
+	curl_set_disallowmultithreadedlock(CurlDisallowMultithreadedLockAllocate, \
+		CurlDisallowMultithreadedLockFree, CurlDisallowMultithreadedLockLock, CurlDisallowMultithreadedLockUnlock); \
+	curl_set_settimetree(CurlSetTimeTree)
 #else
 // curl_set_disallowmultithreadedlock is only implemented in our custom version of curl
 #define InitializeUECurl() 

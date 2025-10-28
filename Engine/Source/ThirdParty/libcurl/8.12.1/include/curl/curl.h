@@ -3035,6 +3035,10 @@ CURL_EXTERN void curl_set_disallowmultithreadedlock(
   curl_disallowmultithreadedlock_lock_function,
   curl_disallowmultithreadedlock_unlock_function);
 
+typedef void (*curl_settimetree_func)(void* easy, void* multi, bool bAdded);
+
+CURL_EXTERN void curl_set_settimetree(curl_settimetree_func);
+
 typedef enum {
   CURLSHE_OK,  /* all is fine */
   CURLSHE_BAD_OPTION, /* 1 */
