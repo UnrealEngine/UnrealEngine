@@ -110,13 +110,15 @@ struct FPreAnimatedAudioStateTraits : BaseTraits
 	{
 		if (UAudioComponent* AudioComponent = Cast<UAudioComponent>(InKey.ResolveObjectPtr()))
 		{
-			// MRQ will process UE time outside of recording to let secondary animations settle etc.
-			// To ensure audio capture has no gaps between shots, we pause to maintain audio state between shots.
-			// On capturing the next camera, we'll resume audio playback.
-			check(InStateType == EPreAnimatedAudioStateType::AudioPlaying || InStateType == EPreAnimatedAudioStateType::AudioComponentLifespan);
-			AudioComponent->SetPaused(true);
-			// For EPreAnimatedAudioStateType::AudioComponentLifespan, rather than explicitly calling AudioComponent.DestroyComponent(),
-			// we rely on it being destroyed during ULevel::ClearLevelComponents.
+			switch (InStateType)
+			{
+				case EPreAnimatedAudioStateType::AudioPlaying:
+					AudioComponent->Stop();
+					break;
+				case EPreAnimatedAudioStateType::AudioComponentLifespan:
+					AudioComponent->DestroyComponent();
+					break;
+			}
 		}
 	}
 };
@@ -622,7 +624,7 @@ private:
 					{
 						// If we're not a looping section and the AC is done, return
 						// otherwise a looping section will restart the sound if it's not playing
-						if (!AudioComponent.IsPlaying()) // !IsPlaying() == not playing, fading, or paused
+						if (!AudioComponent.IsPlaying())
 						{
 							UE_LOG(LogMovieScene, Verbose, TEXT("Procedural sound Audio Component reached end of playback. Component: %s Sound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 							return;
@@ -642,7 +644,7 @@ private:
 				if (!AudioSection.GetLooping() && AudioTime >= Duration && Duration != 0.f)
 				{
 					// If this is Non-ProcedurallyGenerated audio, and it's not looping then check to see if it needs to be stopped
-					if (AudioComponent.IsPlaying()) // IsPlaying() == playing, fading, or paused
+					if (AudioComponent.IsPlaying())
 					{
 						UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component reached end of playback. Component: %s Sound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 						AudioComponent.Stop();
@@ -662,8 +664,7 @@ private:
 		// the wrong sound then we need a state change. If the audio playback time is significantly out of sync 
 		// with the desired time then we need a state change.
 		const EAudioComponentPlayState AudioComponentPlayState = AudioComponent.GetPlayState();
-		const bool bAudioComponentIsPaused = (AudioComponentPlayState == EAudioComponentPlayState::Paused);
-		const bool bSoundsNeedPlaying = !AudioComponent.IsPlaying() || bAudioComponentIsPaused;
+		const bool bSoundsNeedPlaying = !AudioComponent.IsPlaying();
 		const bool bSoundNeedsStateChange =  AudioComponent.Sound != Sound;
 		bool bSoundNeedsTimeSync = false;
 
@@ -743,7 +744,7 @@ private:
 			{
 				// Only call stop on the sound if it is actually playing. This prevents spamming
 				// stop calls when a sound cue with a duration of zero is played.
-				if ((AudioComponent.IsPlaying() && !bAudioComponentIsPaused) || bSoundNeedsTimeSync)
+				if (AudioComponent.IsPlaying() || bSoundNeedsTimeSync)
 				{
 					UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %s Sound: %s"), AudioComponent.IsPlaying(), bSoundNeedsTimeSync, *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 					AudioComponent.Stop();
@@ -785,7 +786,7 @@ private:
 				if (bPerformGranularScrubbing)
 				{
 					// If we're not playing the audio component, then set up the audio component to use the scrubbed sound wave and play it
-					if (!AudioComponent.IsPlaying()) // !IsPlaying() == not playing, fading, or paused
+					if (!AudioComponent.IsPlaying())
 					{
 						ScrubbedSound->SetSoundWave(SoundWave);
 						ScrubbedSound->SetPlayheadTime(AudioTime);
@@ -822,14 +823,7 @@ private:
 						AudioComponent.SetSound(Sound);
 					}
 					
-					if (!bAudioComponentIsPaused)
-					{
-						AudioComponent.Play(AudioTime);
-					}
-					else
-					{
-						AudioComponent.SetPaused(false); // no-op if already unpaused
-					}
+					AudioComponent.Play(AudioTime);
 					
 					if (Context.GetStatus() == EMovieScenePlayerStatus::Playing)
 					{
@@ -884,7 +878,7 @@ private:
 			AudioComponent.StopDelayed(ScrubDuration);
 		}
 
-		if ((AudioComponent.IsPlaying() && !bAudioComponentIsPaused) && AudioInputs)
+		if (AudioComponent.IsPlaying() && AudioInputs)
 		{
 			SetAudioInputTriggers(AudioInputs->Inputs_Trigger, AudioComponent);
 		}
@@ -1311,12 +1305,7 @@ void UMovieSceneAudioSystem::StopSound(FInstanceHandle InstanceHandle, FObjectKe
 		{
 			if (UAudioComponent* AudioComponent = Data->AudioComponent.Get())
 			{
-				// Camera cuts cannot be differentiated from explicit stops as the pipeline is currently set up.
-				// Pause should result in equivalent behaviour for the vast majority of cases.
-				// In the rare case of a release tail to be played after stop, users can release explicitly
-				// which will be naturally handled by the engine (e.g. MetaSounds) and its
-				// existing support for pause/resume while in the tail.
-				AudioComponent->SetPaused(true);
+				AudioComponent->Stop();
 			}
 
 			Data->bAudioComponentHasBeenPlayed = false;
