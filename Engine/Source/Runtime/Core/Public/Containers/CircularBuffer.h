@@ -26,7 +26,6 @@ public:
 	 */
 	[[nodiscard]] explicit TCircularBuffer(uint32 Capacity)
 	{
-		checkSlow(Capacity > 0);
 		checkSlow(Capacity <= 0xffffffffU);
 
 		Elements.AddZeroed(FMath::RoundUpToPowerOfTwo(Capacity));
