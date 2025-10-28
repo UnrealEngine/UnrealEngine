@@ -1295,7 +1295,7 @@ void FMegaLightsViewContext::Setup(
 
 	NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
 	NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
-	NumSamplesPerTranslucencyVoxel3d = MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d();
+	NumSamplesPerTranslucencyVoxel3d = bUnifiedVolume ? NumSamplesPerVoxel3d : MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d();
 
 	DownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, View.GetShaderPlatform());
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
