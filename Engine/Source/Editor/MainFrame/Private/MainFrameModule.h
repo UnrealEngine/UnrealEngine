@@ -208,7 +208,43 @@ public:
 		OutSectionName = EditorSettingsDefaultSectionOverride;
 	}
 
-public:
+	// Opens the project browser in a new window
+	virtual void ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate) override;
+
+	// Creates the project browser for embedding
+	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bInShowHeaderBar = true, bool bInAllowScrolling = true) override;
+
+	// Overrides the functionality of ShowProjectBrowser with the provided delegate
+	virtual FDelegateHandle RegisterShowProjectBrowserOverride(const FShowProjectBrowser& InShowProjectBrowserOverride) override
+	{
+		ShowProjectBrowserOverride = InShowProjectBrowserOverride;
+		return ShowProjectBrowserOverride.GetHandle();
+	}
+
+	// Removes the override of ShowProjectBrowser if it matches the handle
+	virtual void UnregisterShowProjectBrowserOverride(FDelegateHandle InHandle) override
+	{
+		if (ShowProjectBrowserOverride.GetHandle() == InHandle)
+		{
+			ShowProjectBrowserOverride = FShowProjectBrowser{};
+		}
+	}
+
+	// Overrides the functionality of CreateProjectBrowser with the provided delegate
+	virtual FDelegateHandle RegisterCreateProjectBrowserOverride(const FCreateProjectBrowser& InCreateProjectBrowserOverride) override
+	{
+		CreateProjectBrowserOverride = InCreateProjectBrowserOverride;
+		return CreateProjectBrowserOverride.GetHandle();
+	}
+
+	// Removes the override of CreateProjectBrowser if it matches the handle
+	virtual void UnregisterCreateProjectBrowserOverride(FDelegateHandle InHandle) override
+	{
+		if (CreateProjectBrowserOverride.GetHandle() == InHandle)
+		{
+			CreateProjectBrowserOverride = FCreateProjectBrowser{};
+		}
+	}
 
 	// IModuleInterface interface
 
@@ -344,4 +380,9 @@ private:
 	// Holds the tab manager that manages the HomeScreen tab.
 	TSharedPtr<FTabManager> HomeScreenTabManager = nullptr;
 
+	// Stores the delegate for the override of ShowProjectBrowser, if any
+	FShowProjectBrowser ShowProjectBrowserOverride;
+
+	// Stores the delegate for the override of CreateProjectBrowser, if any
+	FCreateProjectBrowser CreateProjectBrowserOverride;
 };

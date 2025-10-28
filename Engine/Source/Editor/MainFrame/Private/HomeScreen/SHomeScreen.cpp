@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SHomeScreen.h"
 
@@ -162,7 +162,9 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateSocialMediaButtons(InstagramButton, TEXT("https://www.instagram.com/unrealengine/"), FAppStyle::GetBrush("SocialMedia.Instagram"));
 
 	// Project Browser
-	ProjectBrowser = FGameProjectGenerationModule::Get().CreateProjectBrowser(false, false);
+	constexpr bool bProjectBrowserShowHeaderBar = false;
+	constexpr bool bProjectBrowserAllowScrolling = false;
+	ProjectBrowser = IMainFrameModule::Get().CreateProjectBrowser(bProjectBrowserShowHeaderBar, bProjectBrowserAllowScrolling);
 
 	// Check for internet connection on startup
 	CheckInternetConnection();
@@ -638,25 +640,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 
 FReply SHomeScreen::OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation)
 {
-	if (GUnrealEd->WarnIfLightingBuildIsCurrentlyRunning())
-	{
-		return FReply::Handled();
-	}
-
-	TSharedRef<SWindow> NewProjectWindow =
-		FMainFrameActionCallbacks::CreateProjectBrowserWindow(bInAllowProjectOpening, bInAllowProjectCreation);
-
-	NewProjectWindow->SetContent(FGameProjectGenerationModule::Get().CreateGameProjectDialog(bInAllowProjectOpening, bInAllowProjectCreation));
-
-	IMainFrameModule& MainFrameModule = FModuleManager::GetModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-	if (MainFrameModule.GetParentWindow().IsValid())
-	{
-		FSlateApplication::Get().AddWindowAsNativeChild(NewProjectWindow, MainFrameModule.GetParentWindow().ToSharedRef());
-	}
-	else
-	{
-		FSlateApplication::Get().AddWindow(NewProjectWindow);
-	}
+	IMainFrameModule::Get().ShowProjectBrowser(bInAllowProjectOpening, bInAllowProjectCreation);
 
 	return FReply::Handled();
 }

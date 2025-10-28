@@ -27,6 +27,9 @@ struct FMainFrameDeveloperTool
 	TAttribute<FText> Value;
 };
 
+FUNC_DECLARE_DELEGATE(FShowProjectBrowser, void, bool /*bAllowProjectOpening*/, bool /*bAllowProjectCreate*/);
+FUNC_DECLARE_DELEGATE(FCreateProjectBrowser, TSharedRef<SWidget>, bool /*bInShowHeaderBar*/, bool /*bInAllowScrolling*/);
+
 /**
  * Interface for main frame modules.
  */
@@ -227,6 +230,36 @@ public:
 	 * @note Returns None if there's no override
 	 */
 	virtual void GetEditorSettingsDefaultSelectionOverride(FName& OutCategoryName, FName& OutSectionName) = 0;
+
+	/**
+	 * Opens the project browser in a new window.
+	 */
+	virtual void ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate) = 0;
+
+	/**
+	 * Creates the project browser for embedding.
+	 */
+	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bInShowHeaderBar = true, bool bInAllowScrolling = true) = 0;
+
+	/**
+	 * Overrides the functionality of ShowProjectBrowser with the provided delegate.
+	 */
+	virtual FDelegateHandle RegisterShowProjectBrowserOverride(const FShowProjectBrowser& InShowProjectBrowserOverride) = 0;
+
+	/**
+	 * Removes the override of ShowProjectBrowser if it matches the handle.
+	 */
+	virtual void UnregisterShowProjectBrowserOverride(FDelegateHandle InHandle) = 0;
+
+	/**
+	 * Overrides the functionality of CreateProjectBrowser with the provided delegate.
+	 */
+	virtual FDelegateHandle RegisterCreateProjectBrowserOverride(const FCreateProjectBrowser& InCreateProjectBrowserOverride) = 0;
+
+	/**
+	 * Removes the override of CreateProjectBrowser if it matches the handle.
+	 */
+	virtual void UnregisterCreateProjectBrowserOverride(FDelegateHandle InHandle) = 0;
 
 public:
 

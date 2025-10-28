@@ -632,6 +632,27 @@ void FMainFrameModule::SetApplicationTitleOverride(const FText& NewOverriddenApp
 /* IModuleInterface implementation
  *****************************************************************************/
 
+void FMainFrameModule::ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate)
+{
+	if (ShowProjectBrowserOverride.IsBound())
+	{
+		ShowProjectBrowserOverride.Execute(bAllowProjectOpening, bAllowProjectCreate);
+		return;
+	}
+
+	FMainFrameActionCallbacks::NewProject(bAllowProjectOpening, bAllowProjectCreate);
+}
+
+TSharedRef<SWidget> FMainFrameModule::CreateProjectBrowser(bool bInShowHeaderBar, bool bInAllowScrolling)
+{
+	if (CreateProjectBrowserOverride.IsBound())
+	{
+		return CreateProjectBrowserOverride.Execute(bInShowHeaderBar, bInAllowScrolling);
+	}
+
+	return FGameProjectGenerationModule::Get().CreateProjectBrowser(bInShowHeaderBar, bInAllowScrolling);
+}
+
 void FMainFrameModule::StartupModule( )
 {
 	bDelayedShowMainFrame = false;
