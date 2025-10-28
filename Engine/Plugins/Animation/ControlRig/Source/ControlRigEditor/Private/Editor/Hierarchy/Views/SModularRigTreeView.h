@@ -24,17 +24,11 @@ public:
 	SLATE_BEGIN_ARGS(SModularRigTreeView)
 		: _AutoScrollEnabled(false)
 		, _FilterText()
-		, _ShowSecondaryConnectors(false)
-		, _ShowOptionalConnectors(false)
-		, _ShowUnresolvedConnectors(true)
 	{}
 		SLATE_ARGUMENT( TSharedPtr<SHeaderRow>, HeaderRow )
 		SLATE_ARGUMENT(FModularRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(bool, AutoScrollEnabled)
 		SLATE_ATTRIBUTE(FText, FilterText)
-		SLATE_ATTRIBUTE(bool, ShowSecondaryConnectors)
-		SLATE_ATTRIBUTE(bool, ShowOptionalConnectors)
-		SLATE_ATTRIBUTE(bool, ShowUnresolvedConnectors)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -110,9 +104,6 @@ private:
 	double TimeAtMousePosition;
 
 	TAttribute<FText> FilterText;
-	TAttribute<bool> ShowSecondaryConnectors;
-	TAttribute<bool> ShowOptionalConnectors;
-	TAttribute<bool> ShowUnresolvedConnectors;
 
 	friend class SModularRigHierarchy;
 };

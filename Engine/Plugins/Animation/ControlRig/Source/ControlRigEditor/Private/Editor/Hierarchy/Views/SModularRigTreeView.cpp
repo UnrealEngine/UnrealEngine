@@ -23,9 +23,6 @@ void SModularRigTreeView::Construct(const FArguments& InArgs)
 	bAutoScrollEnabled = InArgs._AutoScrollEnabled;
 
 	FilterText = InArgs._FilterText;
-	ShowSecondaryConnectors = InArgs._ShowSecondaryConnectors;
-	ShowOptionalConnectors = InArgs._ShowOptionalConnectors;
-	ShowUnresolvedConnectors = InArgs._ShowUnresolvedConnectors;
 
 	STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>::FArguments SuperArgs;
 	SuperArgs.HeaderRow(InArgs._HeaderRow);
@@ -223,19 +220,26 @@ bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bA
 
 						if(bShouldFilterByConnectorType)
 						{
+							const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
+
 							const bool bIsConnected = Model.Connections.HasConnection(FRigElementKey(Key.GetPathFName(), ERigElementType::Connector));
-							if(bIsConnected || !ShowUnresolvedConnectors.Get())
+
+							const bool bShowUnresolvedConnectors = Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowUnresolvedConnectors);
+							const bool bShowOptionalConnectors = Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowOptionalConnectors);
+							const bool bShowSecondaryConnectors = Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowSecondaryConnectors);
+
+							if (bIsConnected || !bShowUnresolvedConnectors)
 							{
-								if(Connector.IsOptional())
+								if (Connector.IsOptional())
 								{
-									if(ShowOptionalConnectors.Get() == false)
+									if (!bShowOptionalConnectors)
 									{
 										continue;
 									}
 								}
-								else if(Connector.IsSecondary())
+								else if (Connector.IsSecondary())
 								{
-									if(ShowSecondaryConnectors.Get() == false)
+									if (!bShowSecondaryConnectors)
 									{
 										continue;
 									}

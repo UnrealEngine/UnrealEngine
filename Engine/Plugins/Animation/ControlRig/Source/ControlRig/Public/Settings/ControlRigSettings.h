@@ -17,6 +17,8 @@
 
 #include "ControlRigSettings.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UStaticMesh;
 class UControlRig;
 
@@ -37,6 +39,18 @@ enum class EMultiRigTreeDisplayMode
 	SelectedModules // show only modules with selected controls (for modular rigs)
 };
 
+UENUM()
+enum class EModularRigHierarchyEditorConnectorVisibilityFlags : uint8
+{
+	ShowPrimaryConnectors = 1,
+	ShowSecondaryConnectors = 1 << 1,
+	ShowOptionalConnectors = 1 << 2,
+	ShowUnresolvedConnectors = 1 << 3,
+
+	Default = ShowPrimaryConnectors | ShowUnresolvedConnectors
+};
+ENUM_CLASS_FLAGS(EModularRigHierarchyEditorConnectorVisibilityFlags);
+
 /**
  * Default ControlRig settings.
  */
@@ -54,8 +68,8 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = ModularRigging, meta=(AllowedClasses="/Script/ControlRigDeveloper.ControlRigBlueprint"))
 	FSoftObjectPath DefaultRootModule;
 #endif
-	
-	static UControlRigSettings * Get() { return GetMutableDefault<UControlRigSettings>(); }
+
+	static UControlRigSettings* Get() { return GetMutableDefault<UControlRigSettings>(); }
 };
 
 /**
@@ -184,8 +198,27 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
 	bool bFocusOnSelection;
 
-#endif
+private:
+	/**
+	 * Visibility flags for different types of connectors in the rig hierarchy.
+	 * Private since UProperties don't serialize enum flags correctly, hence flags are stored as uint8. Use related methods to access.
+	 */
+	UPROPERTY(config)
+	uint8 ModularRigHierarchyConnectorVisibilityFlags = static_cast<uint8>(EModularRigHierarchyEditorConnectorVisibilityFlags::Default);
+
+#endif // WITH_EDITORONLY_DATA
+
+public:
 #if WITH_EDITOR
+	/** Gets the modular rig hierarchy connector visibility flags */
+	UE_API EModularRigHierarchyEditorConnectorVisibilityFlags GetModularRigHierarchyConnectorVisibilityFlags() const;
+
+	/** Returns true if these settings have any modular rig hierarchy connector visibility flags */
+	UE_API bool HasAnyModularRigHierarchyConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags Flags) const;
+
+	/** Sets the modular rig hierarchy connector visibility flags */
+	UE_API void SetModularRigHierarchyConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags Flags);
+
 	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 	{
 		Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -198,9 +231,9 @@ public:
 		
 		OnSettingChanged().Broadcast(this, PropertyChangedEvent);
 	}
-#endif
+#endif // WITH_EDITOR
 
 	static UControlRigEditorSettings * Get() { return GetMutableDefault<UControlRigEditorSettings>(); }
 };
 
-
+#undef UE_API

@@ -159,9 +159,6 @@ private:
 	TSharedRef<SWidget> OnGetOptionsMenu();
 	void OnFilterTextChanged(const FText& SearchText);
 
-	bool bShowSecondaryConnectors;
-	bool bShowOptionalConnectors;
-	bool bShowUnresolvedConnectors;
 	FText FilterText;
 
 	TSharedPtr<SSearchBox> FilterBox;

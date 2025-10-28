@@ -42,3 +42,19 @@ UControlRigEditorSettings::UControlRigEditorSettings(const FObjectInitializer& O
 #endif
 }
 
+#if WITH_EDITOR
+bool UControlRigEditorSettings::HasAnyModularRigHierarchyConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags Flags) const
+{
+	return EnumHasAnyFlags(GetModularRigHierarchyConnectorVisibilityFlags(), Flags);
+}
+
+EModularRigHierarchyEditorConnectorVisibilityFlags UControlRigEditorSettings::GetModularRigHierarchyConnectorVisibilityFlags() const
+{
+	return static_cast<EModularRigHierarchyEditorConnectorVisibilityFlags>(ModularRigHierarchyConnectorVisibilityFlags);
+}
+
+void UControlRigEditorSettings::SetModularRigHierarchyConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags Flags) 
+{
+	ModularRigHierarchyConnectorVisibilityFlags = static_cast<uint8>(Flags);
+}
+#endif // WITH_EDITOR
