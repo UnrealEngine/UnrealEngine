@@ -94,9 +94,9 @@ EPackageRole GetConstraintPackageRole(const CDefinition& Definition)
 
 // Returns the ancestors of `Arg`, including `Arg`, but not including the
 // root program or compat constraint root.
-TArray<CScope*> Ancestors(CScope& Arg)
+uLang::TArray<CScope*> Ancestors(CScope& Arg)
 {
-    TArray<CScope*> Result;
+    uLang::TArray<CScope*> Result;
     // Ignore the program or compat constraint root. 
     for (auto Scope = &Arg, ParentScope = Scope->GetParentScope();
         ParentScope;
@@ -112,8 +112,8 @@ TArray<CScope*> Ancestors(CScope& Arg)
 // result comes from `Left`'s `Ancestors`.
 CScope* LowestCommonAncestorByName(CScope& Left, CScope& Right)
 {
-    TArray<CScope*> Lefts = Ancestors(Left);
-    TArray<CScope*> Rights = Ancestors(Right);
+    uLang::TArray<CScope*> Lefts = Ancestors(Left);
+    uLang::TArray<CScope*> Rights = Ancestors(Right);
     CScope* PrevScope = nullptr;
     // Search starting at the root going down, returning the last equal
     // value found.  This is required (rather than the more traditional
@@ -234,7 +234,7 @@ private:
 
 void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
 {
-    TGuardValue<const Verse::Vst::Node*> VstNodeGuard(_VstNode, AstNode.GetMappedVstNode() ? AstNode.GetMappedVstNode() : _VstNode);
+    uLang::TGuardValue<const Verse::Vst::Node*> VstNodeGuard(_VstNode, AstNode.GetMappedVstNode() ? AstNode.GetMappedVstNode() : _VstNode);
 
     // Produce an unreachable warning if this expression is dominated by a jump that skips it.
     ProduceWarningIfUnreachable();

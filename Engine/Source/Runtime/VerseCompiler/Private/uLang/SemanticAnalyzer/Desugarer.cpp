@@ -31,12 +31,12 @@ public:
         struct SPackageVertex
         {
             TSRef<CAstPackage> Package;
-            TArray<int32_t> Dependencies; // Indices of vertices this package depends on
+            uLang::TArray<int32_t> Dependencies; // Indices of vertices this package depends on
             int32_t DepthIndex = IndexNone;
             int32_t LowLink = IndexNone;
             bool bOnStack = false;            
         };
-        TArray<SPackageVertex> Vertices;
+        uLang::TArray<SPackageVertex> Vertices;
         Vertices.Reserve(VstProject.GetChildCount());
         for (const TSRef<Vst::Node>& VstPackage : VstProject.GetChildren())
         {
@@ -75,7 +75,7 @@ public:
         AstProject->ReserveCompilationUnits(VstProject.GetChildCount());
 
         // Run Tarjan's algorithm to generate the compilation units (SCCs)
-        TArray<int32_t> Stack;
+        uLang::TArray<int32_t> Stack;
         Stack.Reserve(Vertices.Num());
         int32_t CurrentDepthIndex = 0;
         auto StrongConnect = [&AstProject, &Vertices, &Stack, &CurrentDepthIndex](int32_t V, const auto& StrongConnectRef) -> void
@@ -163,7 +163,7 @@ private:
             VstPackage._bTreatModulesAsImplicit,
             VstPackage._bAllowExperimental);
 
-        TGuardValue<CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());
+        uLang::TGuardValue<CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());
 
         // Desugar all the package's modules or snippets.
         for (const TSRef<Vst::Node>& VstNode : VstPackage.GetChildren())
@@ -319,12 +319,12 @@ private:
         const Vst::Identifier& MessageKeyVst,
         const CUTF8String& MessageDefaultText,
         const TSRef<Vst::Node>& MessageTypeVst,
-        const TArray<SNameTypeIdentifierPair>& NameTypePairs,
+        const uLang::TArray<SNameTypeIdentifierPair>& NameTypePairs,
         bool bIsFunction)
     {
         const CSymbol MessageKeySymbol = VerifyAddSymbol(&MessageKeyVst, MessageKeyVst._OriginalCode);
 
-        TArray<TSRef<CExpressionBase>> MapClauseExprs;
+        uLang::TArray<TSRef<CExpressionBase>> MapClauseExprs;
 
         const CSymbol MakeLocalizableSymbol = _Symbols.AddChecked("MakeLocalizableValue");
 
@@ -484,7 +484,7 @@ private:
 
     void FillinClauseExprs(
         const Vst::Definition& DefinitionVst,
-        TArray<TSRef<CExpressionBase>>& MapClauseExprs,
+        uLang::TArray<TSRef<CExpressionBase>>& MapClauseExprs,
         const TSPtrArray<CExpressionBase>& Parameters)
     {
         const CSymbol MakeLocalizableSymbol = _Symbols.AddChecked("MakeLocalizableValue");
@@ -551,7 +551,7 @@ private:
     {
         const CSymbol MessageKeySymbol = VerifyAddSymbol(&MessageKeyVst, MessageKeyVst._OriginalCode);
 
-        TArray<TSRef<CExpressionBase>> MapClauseExprs;
+        uLang::TArray<TSRef<CExpressionBase>> MapClauseExprs;
         FillinClauseExprs(DefinitionVst, MapClauseExprs, Parameters);
 
         TSPtr<CExpressionBase> ElementParameters;
@@ -733,7 +733,7 @@ private:
 
         if (MaybeLocalizedIdentifier != nullptr)
         {
-            TArray<SNameTypeIdentifierPair> LocalizedArgumentNameTypePairs;
+            uLang::TArray<SNameTypeIdentifierPair> LocalizedArgumentNameTypePairs;
             if (!bEnableNamedParametersForLocalize)
             {
                 if (MaybeLocalizedArgs)
@@ -1382,7 +1382,7 @@ private:
                         // Desugar the key expressions.
                         ULANG_ASSERTF(PpcChildNode->IsA<Vst::Clause>(), "Expected prefix [] operand to be a clause");
                         Vst::Clause& LhsClause = PpcChildNode->As<Vst::Clause>();
-                        TArray<TSRef<CExpressionBase>> LhsAsts;
+                        uLang::TArray<TSRef<CExpressionBase>> LhsAsts;
                         for (const TSRef<Vst::Node>& LhsVst : LhsClause.GetChildren())
                         {
                             LhsAsts.Add(DesugarExpressionVst(*LhsVst));
@@ -1781,7 +1781,7 @@ private:
                     }
                 }();
 
-                TArray<TSRef<CExpressionBase>> ClauseExprs;
+                uLang::TArray<TSRef<CExpressionBase>> ClauseExprs;
                 ClauseExprs.Reserve(NumClauseChildren);
 
                 for (const TSRef<Vst::Node>& ClauseChildVst : ThisClause.GetChildren())
@@ -1967,7 +1967,7 @@ private:
         return Move(AstNode);
     }
     
-    TArray<SAttribute> DesugarAttributes(const TArray<TSRef<Vst::Node>>& AttributeVsts)
+    uLang::TArray<SAttribute> DesugarAttributes(const uLang::TArray<TSRef<Vst::Node>>& AttributeVsts)
     {
         auto FilterAcceptAll = [](const Vst::Node&)->bool { return true; };
 
@@ -1975,9 +1975,9 @@ private:
     }
 
     template<typename TPredicate>
-    TArray<SAttribute> DesugarAttributesFiltered(const TArray<TSRef<Vst::Node>>& AttributeVsts, TPredicate FilterPredicate)
+    uLang::TArray<SAttribute> DesugarAttributesFiltered(const uLang::TArray<TSRef<Vst::Node>>& AttributeVsts, TPredicate FilterPredicate)
     {
-        TArray<SAttribute> AttributeAsts;
+        uLang::TArray<SAttribute> AttributeAsts;
         for (const TSRef<Vst::Node>& AttributeWrapperVst : AttributeVsts)
         {
             // the actual attribute node is wrapped in a dummy Clause (used to preserve comments

@@ -19,13 +19,13 @@ namespace {
 		{
 			const CSemanticProgram& Program;
 			CDiagnostics& Diagnostics;
-            TArray<FSolLocalizationInfo>& LocalizationInfo;
-            TArray<FSolLocalizationInfo>& StringInfo;
+            uLang::TArray<FSolLocalizationInfo>& LocalizationInfo;
+            uLang::TArray<FSolLocalizationInfo>& StringInfo;
 
 			explicit FImpl(const CSemanticProgram& Program,
                            CDiagnostics& Diagnostics,
-                           TArray<FSolLocalizationInfo>& LocalizationInfo,
-                           TArray<FSolLocalizationInfo>& StringInfo)
+                           uLang::TArray<FSolLocalizationInfo>& LocalizationInfo,
+                           uLang::TArray<FSolLocalizationInfo>& StringInfo)
 				: Program(Program)
 				, Diagnostics(Diagnostics)
 				, LocalizationInfo(LocalizationInfo)
@@ -219,8 +219,8 @@ namespace uLang
 {
 void FVerseLocalizationGen::operator()(const CSemanticProgram& Program,
     CDiagnostics& Diagnostics,
-    TArray<FSolLocalizationInfo>& LocalizationInfo,
-    TArray<FSolLocalizationInfo>& StringInfo) const
+    uLang::TArray<FSolLocalizationInfo>& LocalizationInfo,
+    uLang::TArray<FSolLocalizationInfo>& StringInfo) const
 {
     ::Private::FImpl Impl(Program, Diagnostics, LocalizationInfo, StringInfo);
     Impl.ScrapeProgram();
