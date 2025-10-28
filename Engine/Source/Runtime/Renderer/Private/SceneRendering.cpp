@@ -2855,6 +2855,12 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			}
 		}
 
+		if (ViewFamily.MegaFiltersInterface)
+		{
+			ViewFamily.MegaFiltersInterface = nullptr;
+			ViewFamily.SetMegaFiltersInterface(InViewFamily->MegaFiltersInterface->Fork_GameThread(ViewFamily));
+		}
+
 		if (ViewFamily.PrimarySpatialUpscalerInterface)
 		{
 			ViewFamily.PrimarySpatialUpscalerInterface = nullptr;

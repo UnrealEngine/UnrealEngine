@@ -41,7 +41,7 @@ namespace UE::Renderer::Private
 {
 
 class ITemporalUpscaler;
-
+class IMegaFilters;
 }
 
 class FRenderTarget;
@@ -2581,6 +2581,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return TemporalUpscalerInterface;
 	}
 
+	inline void SetMegaFiltersInterface(UE::Renderer::Private::IMegaFilters* InMegaFiltersInterface)
+	{
+		check(InMegaFiltersInterface);
+		checkf(MegaFiltersInterface == nullptr, TEXT("View family already had mega filters assigned."));
+		MegaFiltersInterface = InMegaFiltersInterface;
+	}
+
+	inline const UE::Renderer::Private::IMegaFilters* GetMegaFiltersInterface() const
+	{
+		return MegaFiltersInterface;
+	}
+
 	inline void SetPrimarySpatialUpscalerInterface(ISpatialUpscaler* InSpatialUpscalerInterface)
 	{
 		check(InSpatialUpscalerInterface);
@@ -2620,6 +2632,7 @@ private:
 
 	/** Renderer private interfaces, automatically have same lifetime as FSceneViewFamily. */
 	UE::Renderer::Private::ITemporalUpscaler* TemporalUpscalerInterface;
+	UE::Renderer::Private::IMegaFilters* MegaFiltersInterface;
 	ISpatialUpscaler* PrimarySpatialUpscalerInterface;
 	ISpatialUpscaler* SecondarySpatialUpscalerInterface;
 

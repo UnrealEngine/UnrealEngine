@@ -1087,6 +1087,54 @@ FDefaultTemporalUpscaler::FOutputs AddGen4MainTemporalAAPasses(
 	return Outputs;
 } // AddGen4MainTemporalAAPasses()
 
+UE::Renderer::Private::IMegaFilters::FOutputs AddMegaFiltersPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const TCHAR* Name,const UE::Renderer::Private::IMegaFilters::FInputs& Inputs)
+{
+	using UE::Renderer::Private::IMegaFilters;
+
+	const IMegaFilters* MegaFiltersToUse = View.Family->GetMegaFiltersInterface();
+	IMegaFilters::FOutputs MegaFilterOutputs;
+
+	if (MegaFiltersToUse)
+	{
+		const TCHAR* FilterName = MegaFiltersToUse->GetDebugName();
+
+		IMegaFilters::FInputs MegaFilterInputs = Inputs;
+		checkf(MegaFilterInputs.PrevHistory == nullptr,TEXT("History is set internally"));
+		{
+			// History can be accessed/updated in the same frame at different location for the same MegaFiltersPassType.
+			TRefCountPtr<IMegaFilters::IHistory> PrevHistory = 
+				(View.ViewState && View.ViewState->PrevFrameViewInfo.MegaFiltersHistory) ? 
+				View.ViewState->PrevFrameViewInfo.MegaFiltersHistory : View.PrevViewInfo.MegaFiltersHistory;
+
+			if (PrevHistory && PrevHistory->GetDebugName() == FilterName)
+			{
+				MegaFilterInputs.PrevHistory = PrevHistory;
+			}
+		}
+
+		checkf(MegaFilterInputs.OutputViewRects.Num() > 0, TEXT("At least define one output view rect in MegaFilterInputs.OutputViewRects"));
+
+		RDG_EVENT_SCOPE(
+			GraphBuilder,
+			"MegaFilters %s %dx%d -> %dx%d",
+			Name,
+			View.ViewRect.Width(), View.ViewRect.Height(),
+			MegaFilterInputs.OutputViewRects[0].Width(), MegaFilterInputs.OutputViewRects[0].Height());
+
+		MegaFilterOutputs = MegaFiltersToUse->AddPasses(
+			GraphBuilder,
+			View,
+			MegaFilterInputs);
+
+		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
+		{
+			View.ViewState->PrevFrameViewInfo.MegaFiltersHistory = MegaFilterOutputs.NewHistory;
+		}
+	}
+
+	return MegaFilterOutputs;
+}
+
 EMainTAAPassConfig GetMainTAAPassConfig(const FViewInfo& View)
 {
 	if (!IsPostProcessingEnabled(View) && !View.bSceneCaptureMainViewJitter)

@@ -2988,6 +2988,7 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	SceneRenderer(nullptr),
 	ScreenPercentageInterface(nullptr),
 	TemporalUpscalerInterface(nullptr),
+	MegaFiltersInterface(nullptr),
 	PrimarySpatialUpscalerInterface(nullptr),
 	SecondarySpatialUpscalerInterface(nullptr)
 {
@@ -3065,6 +3066,12 @@ FSceneViewFamily::~FSceneViewFamily()
 		delete reinterpret_cast<ISceneViewFamilyExtention*>(TemporalUpscalerInterface);
 	}
 
+	if (MegaFiltersInterface)
+	{
+		// IMegaFilters* is only defined in renderer's private header because no backward compatibility is provided between major version.
+		delete reinterpret_cast<ISceneViewFamilyExtention*>(MegaFiltersInterface);
+	}
+
 	if (PrimarySpatialUpscalerInterface)
 	{
 		// ISpatialUpscaler* is only defined in renderer's private header because no backward compatibility is provided between major version.
@@ -3083,6 +3090,7 @@ FSceneViewFamily::FSceneViewFamily(FSceneViewFamily&& InViewFamily)
 {
 	check(ScreenPercentageInterface == nullptr);
 	check(TemporalUpscalerInterface == nullptr);
+	check(MegaFiltersInterface == nullptr);
 	check(PrimarySpatialUpscalerInterface == nullptr);
 	check(SecondarySpatialUpscalerInterface == nullptr);
 }

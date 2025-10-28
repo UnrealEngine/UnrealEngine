@@ -6,6 +6,7 @@
 #include "PostProcess/PostProcessMotionBlur.h"
 #include "PostProcess/LensDistortion.h"
 #include "TemporalUpscaler.h"
+#include "MegaFiltersInterface.h"
 
 struct FTemporalAAHistory;
 struct FTranslucencyPassResources;
@@ -308,3 +309,10 @@ struct FVisualizeTemporalUpscalerInputs
 };
 
 FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeTemporalUpscalerInputs& Inputs);
+
+UE::Renderer::Private::IMegaFilters::FOutputs AddMegaFiltersPass(
+	FRDGBuilder& GraphBuilder, 
+	const FViewInfo& View,
+	const TCHAR* Name,
+	const UE::Renderer::Private::IMegaFilters::FInputs& Inputs);
+

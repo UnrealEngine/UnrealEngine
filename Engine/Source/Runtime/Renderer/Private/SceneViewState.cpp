@@ -221,6 +221,15 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		}
 	}
 
+	if (MegaFiltersHistory)
+	{
+		TotalSize += MegaFiltersHistory->GetGPUSizeBytes();
+		if (bLogSizes)
+		{
+			UE_LOG(LogRenderer, Log, TEXT("LogSizes\tMegaFiltersHistory\t%s\t%llu"), MegaFiltersHistory->GetDebugName(), MegaFiltersHistory->GetGPUSizeBytes());
+		}
+	}
+
 	return TotalSize;
 }
 

@@ -39,6 +39,7 @@
 #include "HairStrands/HairStrandsData.h"
 #include "Substrate/Substrate.h"
 #include "TemporalUpscaler.h"
+#include "MegaFiltersInterface.h"
 #include "GPUScene.h"
 #include "RenderCore.h"
 #include "SceneTextures.h"
@@ -1022,6 +1023,9 @@ struct FPreviousViewInfo
 
 	// Custom Temporal AA result of last frame, used by plugins
 	TRefCountPtr<UE::Renderer::Private::ITemporalUpscaler::IHistory> ThirdPartyTemporalUpscalerHistory;
+
+	// History of all mega filters.
+	TRefCountPtr<UE::Renderer::Private::IMegaFilters::IHistory> MegaFiltersHistory;
 
 	// Half resolution version temporal AA result of last frame
 	TRefCountPtr<IPooledRenderTarget> HalfResTemporalAAHistory;
