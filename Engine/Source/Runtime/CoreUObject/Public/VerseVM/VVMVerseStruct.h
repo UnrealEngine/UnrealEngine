@@ -33,14 +33,6 @@ class UVerseStruct : public UScriptStruct
 {
 	GENERATED_BODY()
 
-	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
-
-	/** Creates the field/property links and gets structure ready for use at runtime */
-	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
-	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-
-	COREUOBJECT_API virtual uint32 GetStructTypeHash(const void* Src) const override;
-
 public:
 	UVerseStruct() = default;
 	COREUOBJECT_API explicit UVerseStruct(
@@ -69,6 +61,21 @@ public:
 	{
 	}
 #endif
+
+	// UObject implementation
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual bool IsNameStableForNetworking() const override { return true; }
+
+	// UStruct implementation
+	/** Creates the field/property links and gets structure ready for use at runtime */
+	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
+
+	// UScriptStruct implementation
+	COREUOBJECT_API virtual uint32 GetStructTypeHash(const void* Src) const override;
+	virtual FGuid GetCustomGuid() const override { return Guid; }
+
 #if UE_WITH_CONSTINIT_UOBJECT
 	// CONSTINIT_UOBJECT_TODO: This increases size
 	const UTF8CHAR* CompiledInQualifiedName = nullptr;
@@ -80,11 +87,6 @@ public:
 
 	UPROPERTY()
 	FUtf8String QualifiedName;
-
-	virtual FGuid GetCustomGuid() const override
-	{
-		return Guid;
-	}
 
 	/** Function used for initialization */
 	UPROPERTY()
@@ -128,8 +130,6 @@ public:
 	static COREUOBJECT_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	COREUOBJECT_API void AssembleReferenceTokenStream(bool bForce = false);
 #endif
-
-	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
 
 	COREUOBJECT_API void InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
