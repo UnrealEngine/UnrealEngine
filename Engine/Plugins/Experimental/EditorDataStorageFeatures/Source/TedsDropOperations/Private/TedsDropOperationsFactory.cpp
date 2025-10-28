@@ -9,7 +9,8 @@
 
 UDropOperationsFactory::UDropOperationsFactory()
 	: UOperationsFactory()
-	, InputTable()
+	, InputTable(UE::Editor::DataStorage::InvalidTableHandle)
+	, InputTableNoDescription(UE::Editor::DataStorage::InvalidTableHandle)
 {
 }
 
