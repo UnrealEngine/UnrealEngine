@@ -14,7 +14,7 @@ class UPCGSettings;
 enum class EPCGExportMode : uint8;
 
 /** A helper to ingest incoming data objects and pass the required data to the data interface. */
-class FPCGDataUploadAdaptor
+class FPCGDataUploadAdaptor : public TSharedFromThis<FPCGDataUploadAdaptor, ESPMode::ThreadSafe>
 {
 public:
 	FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const TSharedPtr<const FPCGDataCollectionDesc> InTargetDataCollectionDesc, FName InInputPinLabel);
@@ -59,4 +59,6 @@ private:
 	FName InputPinLabel;
 
 	uint32 ExternalBufferSizeBytes = 0;
+
+	UE::Tasks::TTask<void> PackDataCollectionTask;
 };
