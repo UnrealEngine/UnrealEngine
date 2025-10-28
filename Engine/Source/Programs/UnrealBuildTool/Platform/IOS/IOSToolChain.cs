@@ -304,15 +304,6 @@ namespace UnrealBuildTool
 		protected override void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
 			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
-			Arguments.Add(FormatArchitectureArg(LinkEnvironment.Architectures));
-
-			DirectoryReference SDKPath = Settings.GetSDKPath(LinkEnvironment.Architecture);
-			Arguments.Add($"-isysroot \"{SDKPath}\"");
-
-			// needed to find swift directories for some versions of the SDK
-			string PlatformName = LinkEnvironment.Architecture == UnrealArch.IOSSimulator ? Settings.SimulatorPlatformDirName : Settings.PlatformDirName;
-			FileReference PlatformLibDirectory = FileReference.Combine(ApplePlatformSDK.GetToolchainDirectory(), "..", "lib", "swift", PlatformName);
-			Arguments.Add($"-L\"{PlatformLibDirectory}\"");
 
 			if (!LinkEnvironment.bIsBuildingLibrary && !LinkEnvironment.bIsBuildingDLL)
 			{
@@ -338,8 +329,6 @@ namespace UnrealBuildTool
 				Arguments.Add("-Wl,-exported_symbol,__ZdaPvRKSt9nothrow_t");
 			}
 
-			Arguments.Add("-dead_strip");
-			Arguments.Add($"-target {Settings.GetTargetTuple(LinkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 			Arguments.Add("-Wl-no_pie");
 			Arguments.Add("-stdlib=libc++");
 			Arguments.Add("-ObjC");
@@ -366,15 +355,14 @@ namespace UnrealBuildTool
 				if (FrameworkDirectory != null)
 				{
 					// If this framework has a directory specified, we'll need to setup the path as well
-					string FrameworkDir = FrameworkDirectory.FullName;
 
 					// embedded frameworks have a framework inside of this directory, so we use this directory. regular frameworks need to go one up to point to the 
 					// directory containing the framework. -F gives a path to look for the -framework
-					if (FrameworkDir.EndsWith(".framework"))
+					if (FrameworkDirectory.FullName.EndsWith(".framework"))
 					{
-						FrameworkDir = Path.GetDirectoryName(FrameworkDir)!;
+						FrameworkDirectory = FrameworkDirectory.ParentDirectory!;
 					}
-					Arguments.Add($"-F\"{FrameworkDir}\"");
+					Arguments.Add($"-F\"{NormalizeCommandLinePath(FrameworkDirectory, LinkEnvironment.RootPaths)}\"");
 				}
 
 				Arguments.Add($"-framework {Framework.Name}");
@@ -392,7 +380,13 @@ namespace UnrealBuildTool
 			// Create an action that invokes the linker.
 			Action LinkAction = Graph.CreateAction(ActionType.Link);
 			string Arch = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
-			LinkAction.CommandDescription = (bBuildImportLibraryOnly ? "LinkStub" : "Link") + $" [{Arch}]";
+			LinkAction.CommandPath = LinkerPath;
+			LinkAction.CommandDescription = $"{(bBuildImportLibraryOnly ? "LinkStub" : "Link")} [{Arch}]";
+			LinkAction.CommandVersion = Info.ClangVersionString;
+			LinkAction.bProducesImportLibrary = bBuildImportLibraryOnly || LinkEnvironment.bIsBuildingDLL;
+			LinkAction.bCanExecuteInUBA = true;
+			LinkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
+			LinkAction.ArtifactMode = ArtifactMode.Enabled;
 			LinkAction.RootPaths = LinkEnvironment.RootPaths;
 
 			// RPC utility parameters are in terms of the Mac side
@@ -414,7 +408,7 @@ namespace UnrealBuildTool
 				LinkerPath = Info.Clang;
 				LinkArguments.Add("-dynamiclib -Xlinker -export_dynamic -Xlinker -no_deduplicate");
 
-				string InstallName = LinkEnvironment.InstallName ?? String.Format("@executable_path/Frameworks/{0}", LinkEnvironment.OutputFilePath.MakeRelativeTo(LinkEnvironment.OutputFilePath.Directory.ParentDirectory!));
+				string InstallName = LinkEnvironment.InstallName ?? $"@executable_path/Frameworks/{LinkEnvironment.OutputFilePath.MakeRelativeTo(LinkEnvironment.OutputFilePath.Directory.ParentDirectory!)}";
 				LinkArguments.Add($"-Xlinker -install_name -Xlinker {InstallName}");
 
 				LinkArguments.Add("-Xlinker -rpath -Xlinker @executable_path/Frameworks");
@@ -426,7 +420,7 @@ namespace UnrealBuildTool
 				// Add the library paths to the argument list.
 				foreach (DirectoryReference LibraryPath in LinkEnvironment.SystemLibraryPaths)
 				{
-					LinkArguments.Add($"-L\"{LibraryPath.FullName}\"");
+					LinkArguments.Add($"-L\"{NormalizeCommandLinePath(LibraryPath, LinkEnvironment.RootPaths)}\"");
 				}
 
 				// Add the additional libraries to the argument list.
@@ -443,19 +437,18 @@ namespace UnrealBuildTool
 					else
 					{
                         FileReference LibraryPath = FileReference.FromString(AdditionalLibrary);
-						LinkArguments.Add($"-l\"{LibraryPath}\"");
+						LinkArguments.Add($"-l\"{NormalizeCommandLinePath(LibraryPath, LinkEnvironment.RootPaths)}\"");
                     }					
 				}
 
-				foreach (FileReference Library in LinkEnvironment.Libraries)
+				foreach (FileReference LibraryPath in LinkEnvironment.Libraries)
 				{
 					// for absolute library paths, convert to remote filename
 					// add it to the prerequisites to make sure it's built first (this should be the case of non-system libraries)
-					FileItem LibFile = FileItem.GetItemByFileReference(Library);
-					LinkAction.PrerequisiteItems.Add(LibFile);
+					LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(LibraryPath));
 
 					// and add to the commandline
-					LinkArguments.Add($"\"{Library.FullName}\"");
+					LinkArguments.Add($"\"{NormalizeCommandLinePath(LibraryPath, LinkEnvironment.RootPaths)}\"");
 				}
 			}
 
@@ -477,36 +470,35 @@ namespace UnrealBuildTool
 			if ((!LinkEnvironment.bIsBuildingLibrary || LinkEnvironment.bIsBuildingDLL) && LinkEnvironment.bCreateMapFile)
 			{
 				FileItem MapFile = FileItem.GetItemByFileReference(new FileReference(OutputFile.Location.FullName + ".map"));
-				LinkArguments.Add($"-Wl,-map,\"{MapFile.Location.FullName}\"");
+				LinkArguments.Add($"-Wl,-map,\"{NormalizeCommandLinePath(MapFile, LinkEnvironment.RootPaths)}\"");
 				LinkAction.ProducedItems.Add(MapFile);
 			}
 
 			// Add the input files to a response file, and pass the response file on the command-line.
-			List<string> InputFileNames = new List<string>();
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
-				LinkArguments.Add($"\"{InputFile.AbsolutePath}\"");
+				LinkArguments.Add($"\"{NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths)}\"");
 				LinkAction.PrerequisiteItems.Add(InputFile);
 			}
 
 			// if we are making an LTO build, write the lto file next to build so dsymutil can find it
 			if (LinkEnvironment.bAllowLTCG)
 			{
-				string LtoObjectFile;
+				DirectoryReference LtoObjectDir;
 				if (Target!.bShouldCompileAsDLL)
 				{
 					// go up a directory so we don't put this big file into the framework
-					LtoObjectFile = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(OutputFile.AbsolutePath))!, Path.GetFileName(OutputFile.AbsolutePath) + ".lto.o");
+					LtoObjectDir = DirectoryReference.Combine(OutputFile.Directory.Location.ParentDirectory!, $"{OutputFile.Name}.lto.o");
 				}
 				else
 				{
-					LtoObjectFile = OutputFile.AbsolutePath + ".lto.o";
+					LtoObjectDir = DirectoryReference.Combine(OutputFile.Directory.Location, $"{OutputFile.Name}.lto.o");
 				}
-				LinkArguments.Add($"-flto -Xlinker -object_path_lto -Xlinker \"{LtoObjectFile}\"");
+				LinkArguments.Add($"-flto -Xlinker -object_path_lto -Xlinker \"{NormalizeCommandLinePath(LtoObjectDir, LinkEnvironment.RootPaths)}\"");
 			}
 
 			// Add the output file to the command-line.
-			LinkArguments.Add($"-o \"{OutputFile.AbsolutePath}\"");
+			LinkArguments.Add($"-o \"{NormalizeCommandLinePath(OutputFile, LinkEnvironment.RootPaths)}\"");
 
 			// Add the additional arguments specified by the environment.
 			LinkArguments.Add(LinkEnvironment.AdditionalArguments);
@@ -533,9 +525,6 @@ namespace UnrealBuildTool
 
 			LinkAction.StatusDescription = OutputFile.Location.GetFileName();
 
-			LinkAction.CommandVersion = Info.ClangVersionString;
-
-			LinkAction.CommandPath = LinkerPath;
 			if (LinkEnvironment.Configuration == CppConfiguration.Shipping && Path.GetExtension(OutputFile.AbsolutePath) != ".a")
 			{
 				// When building a shipping package, symbols are stripped from the exe as the last build step. This is a problem

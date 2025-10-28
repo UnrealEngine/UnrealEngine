@@ -113,9 +113,6 @@ namespace UnrealBuildTool
 			SDKVersion = ApplePlatformSDK.GetPlatformSDKVersion(OSPrefix) ?? "";
 			SDKVersionFloat = ApplePlatformSDK.GetPlatformSDKVersionFloat(OSPrefix);
 
-			// Xcode sdk files are not allowed to be transferred over the network, ensure UBA will not do so
-			EpicGames.UBA.Utils.RegisterDisallowedPaths(ApplePlatformSDK.DeveloperDir.FullName);
-
 			TestXcode(bVerbose, Logger);
 		}
 
@@ -264,6 +261,28 @@ namespace UnrealBuildTool
 			ToolChainSettings = new Lazy<AppleToolChainSettings>(InCreateSettings);
 
 			AppleExports.GetSwiftIntegrationSettings(ProjectFile, Target == null ? TargetType.Game : Target.Type, Target == null ? UnrealTargetPlatform.Mac : Target.Platform, out bUseSwiftUIMain, out bCreateSwiftBridgingHeader);
+		}
+
+		/// <inheritdoc/>
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		{
+			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+
+			DirectoryReference XcodeDeveloperDir = ApplePlatformSDK.DeveloperDir;
+			DirectoryReference? XcodeAppDir = XcodeDeveloperDir.ParentDirectory?.ParentDirectory;
+
+			if (XcodeAppDir != null)
+			{
+				GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, "Xcode.app");
+				GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, "Xcode.app");
+				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = XcodeAppDir;
+				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = XcodeAppDir;
+
+				EpicGames.UBA.Utils.RegisterPathHash(XcodeAppDir.FullName, ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0");
+
+				// Xcode sdk files are not allowed to be transferred over the network, ensure UBA will not do so
+				EpicGames.UBA.Utils.RegisterDisallowedPaths(XcodeAppDir.FullName);
+			}
 		}
 
 		/// <summary>
@@ -871,22 +890,29 @@ namespace UnrealBuildTool
 		{
 			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
 
+			Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(LinkEnvironment.Architecture), LinkEnvironment.RootPaths)}\"");
+
 			VersionNumber AppleClangVersion = ((AppleToolChainInfo)Info).AppleClangVersion;
 			// Temp solution for UE-191350
 			if (AppleClangVersion >= new VersionNumber(15) && AppleClangVersion < new VersionNumber(16))
 			{
-				Arguments.Add(" -ld_classic");
+				Arguments.Add("-ld_classic");
 			}
 
 			if (!LinkEnvironment.bIsBuildingDLL)
 			{
-				// Todo: This is currently only used when linking binary and swift files have not been tested with dylibs.
-				// The right fix is to move the vfs root one step up to be able to handle the ../lib/ path
-				DirectoryReference dir = DirectoryReference.Combine(ApplePlatformSDK.GetToolchainDirectory(), "../lib/swift", Settings.PlatformDirName);
-				Arguments.Add($"-L{dir}");
+				string PlatformName = LinkEnvironment.Architecture == UnrealArch.IOSSimulator ? Settings.SimulatorPlatformDirName : Settings.PlatformDirName;
+				DirectoryReference libSwiftDir = DirectoryReference.Combine(ApplePlatformSDK.GetToolchainDirectory(), "..", "lib", "swift", PlatformName);
+				Arguments.Add($"-L\"{NormalizeCommandLinePath(libSwiftDir, LinkEnvironment.RootPaths)}\"");
 			}
 
-			Arguments.Add("-L/usr/lib/swift");
+			Arguments.Add("-L\"/usr/lib/swift\"");
+
+			// Pass through architecture and OS info		
+			Arguments.Add(FormatArchitectureArg(LinkEnvironment.Architectures));
+			Arguments.Add($"-target {Settings.GetTargetTuple(LinkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+
+			Arguments.Add("-dead_strip");
 		}
 
 		protected override void GetArchiveArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
