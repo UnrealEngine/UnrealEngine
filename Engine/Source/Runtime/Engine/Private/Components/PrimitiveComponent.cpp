@@ -409,7 +409,6 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 #if UE_WITH_PSO_PRECACHING
 	bPSOPrecacheCalled = false;
 	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
-	bSkipPSOPrecaching = false;
 	bPrecachedPSOs = false;
 #endif // UE_WITH_PSO_PRECACHING
 	
@@ -5103,7 +5102,7 @@ void UPrimitiveComponent::PrecachePSOs()
 	// Also only request PSOs from game thread because TStrongObjectPtr is used on the material to make
 	// it's not deleted via garbage collection when PSO precaching is still busy. TStrongObjectPtr can only
 	// be constructed on the GameThread
-	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled() || bSkipPSOPrecaching)
+	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
 	{
 		return;
 	}

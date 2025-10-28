@@ -168,12 +168,6 @@ void FISMPoolISM::InitISM(const FISMPoolStaticMeshInstance& InMeshInstance, bool
 		bDisallowNanite |= Material->GetBlendMode() == BLEND_Translucent;
 	}
 
-#if UE_WITH_PSO_PRECACHING
-	// disable the implicit precachePSO in SetStaticMesh, so we can explicitly call it later to make sure we precache the correct state
-	ISMComponent->bSkipPSOPrecaching = true;
-#endif
-
-	ISMComponent->SetStaticMesh(StaticMesh);
 	ISMComponent->SetMobility((MeshInstance.Desc.Flags & FISMPoolComponentDescription::StaticMobility) != 0 ? EComponentMobility::Static : EComponentMobility::Movable);
 
 	ISMComponent->NumCustomDataFloats = MeshInstance.Desc.NumCustomDataFloats;
@@ -237,10 +231,8 @@ void FISMPoolISM::InitISM(const FISMPoolStaticMeshInstance& InMeshInstance, bool
 	// A possible improvement would be to compute a hash from the owner component and use that as the seed.
 	ISMComponent->InstancingRandomSeed = 1;	
 
-#if UE_WITH_PSO_PRECACHING
-	ISMComponent->bSkipPSOPrecaching = false;
-	ISMComponent->PrecachePSOs();
-#endif
+	// Make sure this is called at the end so the full state is set, since SetStaticMesh implicitly calls PrecachePSO()
+	ISMComponent->SetStaticMesh(StaticMesh);
 }
 
 FISMPoolInstanceGroups::FInstanceGroupId FISMPoolISM::AddInstanceGroup(int32 InstanceCount, TArrayView<const float> CustomDataFloats)
