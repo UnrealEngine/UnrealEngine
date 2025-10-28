@@ -1,18 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LogVisualizer.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#include "LogVisualizerPublic.h"
+#include "GameFramework/SpectatorPawn.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
-#include "GameFramework/SpectatorPawn.h"
-#include "LogVisualizerPublic.h"
 #include "LogVisualizerSettings.h"
-#include "VisualLogger/VisualLogger.h"
-#include "VisualLoggerCameraController.h"
 #include "VisualLoggerDatabase.h"
-#include "VisualLoggerTimeSliderController.h"
+#include "VisualLoggerCameraController.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if WITH_EDITOR
 #include "Editor/EditorEngine.h"
@@ -83,10 +80,7 @@ void FLogVisualizer::Shutdown()
 void FLogVisualizer::Reset()
 {
 	TimeSliderController->SetTimesliderArgs(FVisualLoggerTimeSliderArgs());
-
-#if UE_DEBUG_RECORDING_USING_VLOG
 	FVisualLogger::Get().OnDataReset();
-#endif
 }
 
 FLogVisualizer& FLogVisualizer::Get()
@@ -368,4 +362,3 @@ void FLogVisualizer::SeekToTime(float Time)
 {
 	GetTimeSliderController()->CommitScrubPosition(Time,  /*bIsScrubbing=*/true);
 }
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

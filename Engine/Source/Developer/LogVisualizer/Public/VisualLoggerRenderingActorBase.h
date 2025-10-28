@@ -70,7 +70,7 @@ public:
 	UE_API double GetFarClippingDistance() const;
 
 protected:
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#if ENABLE_VISUAL_LOG
 	UE_API void GetDebugShapes(const FVisualLogEntry& EntryItem, bool bAddEntryLocationPointer, FTimelineDebugShapes& OutDebugShapes);
 #endif
 

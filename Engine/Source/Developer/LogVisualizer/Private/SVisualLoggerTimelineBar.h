@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "VisualLogger/VisualLoggerDefines.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#include "CoreMinimal.h"
 #include "Input/Reply.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
@@ -45,4 +43,3 @@ protected:
 	int32 MouseMoveClosestItemIndex = INDEX_NONE;
 	bool bToolTipUpdateRequested = false;
 };
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

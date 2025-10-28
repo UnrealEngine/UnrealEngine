@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLogger.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -483,12 +481,10 @@ void SVisualLogger::HandleStopRecordingCommandExecute()
 {
 	UWorld* World = FLogVisualizer::Get().GetWorld();
 
-#if UE_DEBUG_RECORDING_USING_VLOG
 	if (FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")) == true && GetDefault<ULogVisualizerSettings>()->bLogNavOctreeOnStop)
 	{
 		FVisualLogger::NavigationDataDump(World, LogNavigation, ELogVerbosity::Log, FBox());
 	}
-#endif // UE_DEBUG_RECORDING_USING_VLOG
 
 	FVisualLogger::Get().SetIsRecording(false);
 
@@ -1268,4 +1264,3 @@ FReply SVisualLogger::OnKeyboardRedirection(const FGeometry& MyGeometry, const F
 }
 
 #undef LOCTEXT_NAMESPACE
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

@@ -37,7 +37,7 @@ UVisualLoggerAutomationTests::UVisualLoggerAutomationTests(const FObjectInitiali
 
 }
 
-#if UE_DEBUG_RECORDING_USING_VLOG
+#if ENABLE_VISUAL_LOG
 
 class FVisualLoggerTestDevice : public FVisualLogDevice
 {
@@ -617,4 +617,4 @@ bool FVisualLogRedirectionsDeepHierarchyToNewParentTest::RunTest(const FString& 
 #undef CHECK_SUCCESS
 #undef CHECK_FAIL
 
-#endif // UE_DEBUG_RECORDING_USING_VLOG
+#endif //ENABLE_VISUAL_LOG

@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "VisualLogger/VisualLoggerDefines.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#include "CoreMinimal.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 
 class AActor;
@@ -228,4 +226,3 @@ struct FVisualLoggerEditorInterface : public IVisualLoggerEditorInterface
 
 	bool MatchCategoryFilters(const FString& String, ELogVerbosity::Type Verbosity = ELogVerbosity::All) override;
 };
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

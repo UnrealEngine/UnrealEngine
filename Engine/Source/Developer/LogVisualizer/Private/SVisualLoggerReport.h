@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "VisualLogger/VisualLoggerDefines.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#include "CoreMinimal.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "SVisualLoggerView.h"
@@ -33,4 +31,3 @@ protected:
 	FText ReportText;
 	TArray<FString> CollectedEvents;
 };
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLoggerTimelineBar.h"
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "Layout/ArrangedChildren.h"
 #include "Rendering/DrawElements.h"
 #include "VisualLoggerDatabase.h"
@@ -355,4 +354,3 @@ int32 SVisualLoggerTimelineBar::OnPaint(const FPaintArgs& Args, const FGeometry&
 
 	return RetLayerId;
 }
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

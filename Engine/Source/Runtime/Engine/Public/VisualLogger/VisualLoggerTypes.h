@@ -1,36 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "VisualLoggerCustomVersion.h"
 
-#include "VisualLoggerDefines.h"
+class AActor;
+class UCanvas;
+struct FLogEntryItem;
 
-#define DECLARE_ENUM_TO_STRING(EnumType) FString EnumToString(const EnumType Value)
 #define DEFINE_ENUM_TO_STRING(EnumType, EnumPackage) FString EnumToString(const EnumType Value) \
 { \
 	static const UEnum* TypeEnum = FindObject<UEnum>(nullptr, TEXT(EnumPackage) TEXT(".") TEXT(#EnumType)); \
 	return TypeEnum->GetNameStringByIndex(static_cast<int32>(Value)); \
 }
-
-#if (UE_DEBUG_RECORDING_ENABLED) || (UE_DEBUG_VISUALIZER_TOOL_ENABLED)
-
-#include "Containers/Map.h"
-#include "Logging/LogVerbosity.h"
-#include "Math/Color.h"
-#include "Math/Matrix.h"
-#include "UObject/NameTypes.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
-#include "VisualLoggerTypes.h"
-class AActor;
-class UCanvas;
-struct FLogEntryItem;
-#else
-class FVisualLogExtensionInterface;
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#define DECLARE_ENUM_TO_STRING(EnumType) FString EnumToString(const EnumType Value)
 
 namespace UE::VisualLogger
 {
@@ -44,8 +28,7 @@ enum class ECreateIfNeeded : int8
 	Create = 1,
 };
 
-#if UE_DEBUG_RECORDING_ENABLED
-/** flags describing VisualLogger device's features */
+// flags describing VisualLogger device's features
 namespace EVisualLoggerDeviceFlags
 {
 	enum Type
@@ -55,9 +38,8 @@ namespace EVisualLoggerDeviceFlags
 		StoreLogsLocally = 2,
 	};
 }
-#endif // UE_DEBUG_RECORDING_ENABLED
 
-/** types of shape elements */
+//types of shape elements
 enum class EVisualLoggerShapeElement : uint8
 {
 	Invalid = 0,
@@ -85,6 +67,7 @@ enum class EVisualLoggerShapeElement : uint8
 	// serialization new enum values need to be added at the end
 };
 
+#if ENABLE_VISUAL_LOG
 struct FVisualLogEventBase
 {
 	const FString Name;
@@ -167,8 +150,10 @@ struct FVisualLogShapeElement
 	{
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FVisualLogShapeElement(const FVisualLogShapeElement& Other) = default;
 	FVisualLogShapeElement& operator=(const FVisualLogShapeElement& Other) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ENGINE_API explicit FVisualLogShapeElement(EVisualLoggerShapeElement InType = EVisualLoggerShapeElement::Invalid);
 	FVisualLogShapeElement(const FString& InDescription, const FColor& InColor, uint16 InThickness, const FName& InCategory);
@@ -184,6 +169,8 @@ struct FVisualLogShapeElement
 	union
 	{
 		uint16 Thickness = 0;
+		UE_DEPRECATED(5.6, "Use Thickness instead")
+		uint16 Thicknes;
 		uint16 Radius;
 		uint16 Mag;
 	};
@@ -212,9 +199,11 @@ struct FVisualLogDataBlock
 	TArray<uint8> Data;
 	int32 UniqueId = INDEX_NONE;
 };
+#endif  //ENABLE_VISUAL_LOG
 
 struct FVisualLogEntry final
 {
+#if ENABLE_VISUAL_LOG
 	/** For absolute position of events along a timeline (can involve multiple worlds/game instances such as clients and server) */
 	double TimeStamp = -1.0;
 	/** The time of the event according to its UWorld (can vary widely between game instances such as clients and server) */
@@ -232,7 +221,7 @@ struct FVisualLogEntry final
 	TArray<FVisualLogStatusCategory> Status;
 	TArray<FVisualLogShapeElement> ElementsToDraw;
 	TArray<FVisualLogHistogramSample> HistogramSamples;
-	TArray<FVisualLogDataBlock> DataBlocks;
+	TArray<FVisualLogDataBlock>	DataBlocks;
 
 	FVisualLogEntry() = default;
 
@@ -299,7 +288,11 @@ struct FVisualLogEntry final
 
 	// Moves all content to provided entry and reseting our content.
 	ENGINE_API void MoveTo(FVisualLogEntry& Other);
+
+#endif // ENABLE_VISUAL_LOG
 };
+
+#if  ENABLE_VISUAL_LOG
 
 /**
  * Interface for Visual Logger Device
@@ -330,7 +323,7 @@ public:
 	virtual void StopRecordingToFile(double TimeStamp) { /* Empty */ }
 	virtual void DiscardRecordingToFile() { /* Empty */ }
 	virtual void SetFileName(const FString& InFileName) { /* Empty */ }
-	virtual void GetRecordedLogs(TArray<FVisualLogEntryItem>& OutLogs) const { /* Empty */ }
+	virtual void GetRecordedLogs(TArray<FVisualLogDevice::FVisualLogEntryItem>& OutLogs) const { /* Empty */ }
 	virtual bool HasFlags(int32 InFlags) const { return false; }
 	FGuid GetSessionGUID() const { return SessionGUID; }
 	uint32 GetShortSessionID() const { return SessionGUID[0]; }
@@ -338,14 +331,6 @@ protected:
 	FGuid SessionGUID;
 };
 
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED || UE_DEBUG_RECORDING_USING_VLOG
-namespace FVisualLoggerHelpers
-{
-	extern ENGINE_API FArchive& Serialize(FArchive& Ar, TArray<FVisualLogDevice::FVisualLogEntryItem>& RecordedLogs);
-};
-#endif
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 struct FVisualLoggerCategoryVerbosityPair
 {
 	FVisualLoggerCategoryVerbosityPair(FName Category, ELogVerbosity::Type InVerbosity) : CategoryName(Category), Verbosity(InVerbosity) {}
@@ -360,10 +345,14 @@ struct FVisualLoggerCategoryVerbosityPair
 	}
 };
 
-namespace FVisualLoggerHelpers
+struct FVisualLoggerHelpers
 {
-	extern ENGINE_API void GetCategories(const FVisualLogEntry& RecordedLogs, TArray<FVisualLoggerCategoryVerbosityPair>& OutCategories);
-	extern ENGINE_API void GetHistogramCategories(const FVisualLogEntry& RecordedLogs, TMap<FString, TArray<FString>>& OutCategories);
+	static ENGINE_API FString GenerateTemporaryFilename(const FString& FileExt);
+	static ENGINE_API FString GenerateFilename(const FString& TempFileName, const FString& Prefix, double StartRecordingTime, double EndTimeStamp);
+	static ENGINE_API FArchive& Serialize(FArchive& Ar, FName& Name);
+	static ENGINE_API FArchive& Serialize(FArchive& Ar, TArray<FVisualLogDevice::FVisualLogEntryItem>& RecordedLogs);
+	static ENGINE_API void GetCategories(const FVisualLogEntry& RecordedLogs, TArray<FVisualLoggerCategoryVerbosityPair>& OutCategories);
+	static ENGINE_API void GetHistogramCategories(const FVisualLogEntry& RecordedLogs, TMap<FString, TArray<FString> >& OutCategories);
 };
 
 struct IVisualLoggerEditorInterface
@@ -391,34 +380,18 @@ public:
 	virtual void DrawData(IVisualLoggerEditorInterface* EdInterface, UCanvas* Canvas) = 0;
 
 	virtual void OnItemsSelectionChanged(IVisualLoggerEditorInterface* EdInterface) {};
-	virtual void OnLogLineSelectionChanged(IVisualLoggerEditorInterface* EdInterface, TSharedPtr<FLogEntryItem> SelectedItem, int64 UserData) {};
+	virtual void OnLogLineSelectionChanged(IVisualLoggerEditorInterface* EdInterface, TSharedPtr<struct FLogEntryItem> SelectedItem, int64 UserData) {};
 	virtual void OnScrubPositionChanged(IVisualLoggerEditorInterface* EdInterface, double NewScrubPosition, bool bScrubbing) {}
 };
 
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogDevice::FVisualLogEntryItem& FrameCacheItem);
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED
-
-#if UE_DEBUG_RECORDING_ENABLED
-namespace FVisualLoggerHelpers
-{
-	extern ENGINE_API FArchive& Serialize(FArchive& Ar, FName& Name);
-
-#if UE_DEBUG_RECORDING_USING_VLOG
-	extern ENGINE_API FString GenerateTemporaryFilename(const FString& FileExt);
-	extern ENGINE_API FString GenerateFilename(const FString& TempFileName, const FString& Prefix, double StartRecordingTime, double EndTimeStamp);
-#endif // UE_DEBUG_RECORDING_USING_VLOG
-
-}
-
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogDataBlock& Data);
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogHistogramSample& Sample);
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogShapeElement& Element);
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogEvent& Event);
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogLine& LogLine);
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogStatusCategory& Status);
-ENGINE_API FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry);
-
-#endif // UE_DEBUG_RECORDING_ENABLED
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogDevice::FVisualLogEntryItem& FrameCacheItem);
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogDataBlock& Data);
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogHistogramSample& Sample);
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogShapeElement& Element);
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogEvent& Event);
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogLine& LogLine);
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogStatusCategory& Status);
+ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry);
 
 inline
 FVisualLogEvent::FVisualLogEvent(const FVisualLogEventBase& Event)
@@ -514,6 +487,7 @@ FColor FVisualLogShapeElement::GetFColor() const
 	return RetColor;
 }
 
+
 inline
 int32 FVisualLogEntry::FindStatusIndex(const FString& CategoryName)
 {
@@ -528,4 +502,4 @@ int32 FVisualLogEntry::FindStatusIndex(const FString& CategoryName)
 	return INDEX_NONE;
 }
 
-#endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#endif // ENABLE_VISUAL_LOG

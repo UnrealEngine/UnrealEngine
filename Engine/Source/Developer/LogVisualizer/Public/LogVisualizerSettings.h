@@ -64,9 +64,8 @@ struct FVisualLoggerFiltersData
 USTRUCT()
 struct FVisualLoggerFilters : public FVisualLoggerFiltersData
 {
-	GENERATED_BODY()
+	GENERATED_USTRUCT_BODY()
 
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 	FOnFilterCategoryAdded OnFilterCategoryAdded;
 	FOnFilterCategoryRemoved OnFilterCategoryRemoved;
 
@@ -94,10 +93,22 @@ struct FVisualLoggerFilters : public FVisualLoggerFiltersData
 	 */
 	bool ShouldDisplayCategoryByString(FStringView String, ELogVerbosity::Type Verbosity = ELogVerbosity::All) const;
 
+	UE_DEPRECATED(5.6, "Use ShouldDisplayCategoryVerbosity instead")
+	bool MatchCategoryFilters(FString String, const ELogVerbosity::Type Verbosity = ELogVerbosity::All)
+	{
+		return ShouldDisplayCategoryByString(String, Verbosity);
+	}
+
 	/** @return whether given String is a case-insensitive match to the active search filter */
 	bool IsStringMatchingSearchFilter(const FStringView String) const
 	{
 		return SearchBoxFilter.Equals(String.GetData(), ESearchCase::IgnoreCase);
+	}
+
+	UE_DEPRECATED(5.6, "Use IsStringMatchingSearchFilter instead")
+	bool MatchSearchString(FString String)
+	{
+		return IsStringMatchingSearchFilter(String);
 	}
 
 	void SetSearchString(FString InString)
@@ -130,11 +141,9 @@ protected:
 	void OnNewItemHandler(const FVisualLoggerDBRow& BDRow, int32 ItemIndex);
 
 private:
-	static TSharedPtr<FVisualLoggerFilters> StaticInstance;
-	TMap<FName, FCategoryFilter*> FastCategoryFilterMap;
+	static TSharedPtr< struct FVisualLoggerFilters > StaticInstance;
+	TMap<FName, FCategoryFilter*>	FastCategoryFilterMap;
 	TArray<FName> DisabledGraphDatas;
-
-#endif //UE_DEBUG_VISUALIZER_TOOL_ENABLED
 };
 
 struct FCategoryFiltersManager;
@@ -215,7 +224,7 @@ public:
 
 	// UObject overrides
 #if WITH_EDITOR
-	LOGVISUALIZER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	LOGVISUALIZER_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	LOGVISUALIZER_API class UMaterial* GetDebugMeshMaterial();
@@ -234,7 +243,7 @@ protected:
 
 	/** A material used to render debug meshes with kind of flat shading, mostly used by Visual Logger tool. */
 	UPROPERTY()
-	TObjectPtr<UMaterial> DebugMeshMaterialFakeLight;
+	TObjectPtr<class UMaterial> DebugMeshMaterialFakeLight;
 
 	/** @todo document */
 	UPROPERTY(config)

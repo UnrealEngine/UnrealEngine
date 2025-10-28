@@ -1,20 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLoggerTimeline.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
-#include "LogVisualizerSettings.h"
-#include "LogVisualizerStyle.h"
-#include "Styling/CoreStyle.h"
-#include "SVisualLoggerTimelineBar.h"
-#include "SVisualLoggerTimelinesContainer.h"
-#include "VisualLoggerDatabase.h"
-#include "Widgets/Input/SMenuAnchor.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SToolTip.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Input/SMenuAnchor.h"
+#include "Widgets/SToolTip.h"
+#include "LogVisualizerSettings.h"
+#include "VisualLoggerDatabase.h"
+#include "LogVisualizerStyle.h"
+#include "SVisualLoggerTimelinesContainer.h"
+#include "SVisualLoggerTimelineBar.h"
 
 class STimelineLabelAnchor : public SMenuAnchor
 {
@@ -272,4 +270,3 @@ void SLogVisualizerTimeline::MoveCursorByDistance(int32 Distance)
 		FLogVisualizer::Get().GotoPreviousItem(GetName(), FMath::Abs(Distance));
 	}
 }
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

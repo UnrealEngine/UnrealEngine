@@ -1,27 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogger/VisualLoggerTypes.h"
+#include "VisualLogger/VisualLoggerDebugSnapshotInterface.h"
 
-#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_VISUALIZER_TOOL_ENABLED
-
-#include "Math/Box.h"
-#include "Math/Quat.h"
-
-#if UE_DEBUG_RECORDING_ENABLED
-#include "UObject/FortniteMainBranchObjectVersion.h"
+#if ENABLE_VISUAL_LOG
+#include "Engine/World.h"
+#include "UObject/Interface.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "VisualLogger/VisualLoggerCustomVersion.h"
-#if UE_DEBUG_RECORDING_USING_VLOG
-#include "Misc/DateTime.h"
-#endif // UE_DEBUG_RECORDING_USING_VLOG
-#endif // UE_DEBUG_RECORDING_ENABLED
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED || UE_DEBUG_RECORDING_USING_VLOG
-#define DEPRECATED_VISUAL_LOGGER_MAGIC_NUMBER 0xFAFAAFAF
-#define VISUAL_LOGGER_MAGIC_NUMBER_OLD_CUSTOM_VERSION 0xAFAFFAFA
-#define VISUAL_LOGGER_MAGIC_NUMBER_CUSTOM_VERSION_CONTAINER 0xBFBFBBFB
-#define VISUAL_LOGGER_MAGIC_NUMBER_LATEST VISUAL_LOGGER_MAGIC_NUMBER_CUSTOM_VERSION_CONTAINER
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED || UE_DEBUG_RECORDING_USING_VLOG
+#include "VisualLogger/VisualLogger.h"
+#endif
 
 namespace UE::VisualLogger
 {
@@ -29,7 +18,22 @@ namespace UE::VisualLogger
 }
 
 //----------------------------------------------------------------------//
-// FVisualLogShapeElement
+// UVisualLoggerDebugSnapshotInterface
+//----------------------------------------------------------------------//
+UVisualLoggerDebugSnapshotInterface::UVisualLoggerDebugSnapshotInterface(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+#if ENABLE_VISUAL_LOG
+
+#define DEPRECATED_VISUAL_LOGGER_MAGIC_NUMBER 0xFAFAAFAF
+#define VISUAL_LOGGER_MAGIC_NUMBER_OLD_CUSTOM_VERSION 0xAFAFFAFA
+#define VISUAL_LOGGER_MAGIC_NUMBER_CUSTOM_VERSION_CONTAINER 0xBFBFBBFB
+#define VISUAL_LOGGER_MAGIC_NUMBER_LATEST VISUAL_LOGGER_MAGIC_NUMBER_CUSTOM_VERSION_CONTAINER
+
+//----------------------------------------------------------------------//
+// FVisualLogShapeElement 
 //----------------------------------------------------------------------//
 FVisualLogShapeElement::FVisualLogShapeElement(const EVisualLoggerShapeElement InType)
 	: Type(InType)
@@ -308,6 +312,7 @@ void FVisualLogEntry::AddConvexElement(const TArray<FVector>& Points, const FNam
 	ElementsToDraw.Add(Element);
 }
 
+
 void FVisualLogEntry::AddHistogramData(const FVector2D& DataSample, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FName& GraphName, const FName& DataName)
 {
 	FVisualLogHistogramSample Sample;
@@ -345,7 +350,6 @@ FVisualLogDataBlock& FVisualLogEntry::AddDataBlock(const FString& TagName, const
 	return DataBlocks[Index];
 }
 
-#if UE_DEBUG_RECORDING_ENABLED
 FArchive& operator<<(FArchive& Ar, FVisualLogDataBlock& Data)
 {
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
@@ -640,6 +644,18 @@ FArchive& operator<<(FArchive& Ar, FVisualLogDevice::FVisualLogEntryItem& FrameC
 	return Ar;
 }
 
+FString FVisualLoggerHelpers::GenerateTemporaryFilename(const FString& FileExt)
+{
+	return FString::Printf(TEXT("VTEMP_%s.%s"), *FDateTime::Now().ToString(), *FileExt);
+}
+
+FString FVisualLoggerHelpers::GenerateFilename(const FString& TempFileName, const FString& Prefix, double StartRecordingTime, double EndTimeStamp)
+{
+	const FString FullFilename = FString::Printf(TEXT("%s_%s"), *Prefix, *TempFileName);
+	const FString TimeFrameString = FString::Printf(TEXT("%" INT64_FMT "-%" INT64_FMT "_"), FMath::TruncToInt(StartRecordingTime), FMath::TruncToInt(EndTimeStamp));
+	return FullFilename.Replace(TEXT("VTEMP_"), *TimeFrameString, ESearchCase::CaseSensitive);
+}
+
 FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, FName& Name)
 {
 	// Serialize the FName as a string
@@ -657,23 +673,6 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, FName& Name)
 	return Ar;
 }
 
-#if UE_DEBUG_RECORDING_USING_VLOG
-FString FVisualLoggerHelpers::GenerateTemporaryFilename(const FString& FileExt)
-{
-	return FString::Printf(TEXT("VTEMP_%s.%s"), *FDateTime::Now().ToString(), *FileExt);
-}
-
-FString FVisualLoggerHelpers::GenerateFilename(const FString& TempFileName, const FString& Prefix, double StartRecordingTime, double EndTimeStamp)
-{
-	const FString FullFilename = FString::Printf(TEXT("%s_%s"), *Prefix, *TempFileName);
-	const FString TimeFrameString = FString::Printf(TEXT("%" INT64_FMT "-%" INT64_FMT "_"), FMath::TruncToInt(StartRecordingTime), FMath::TruncToInt(EndTimeStamp));
-	return FullFilename.Replace(TEXT("VTEMP_"), *TimeFrameString, ESearchCase::CaseSensitive);
-}
-#endif //UE_DEBUG_RECORDING_USING_VLOG
-
-#endif // UE_DEBUG_RECORDING_ENABLED
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED || UE_DEBUG_RECORDING_USING_VLOG
 FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice::FVisualLogEntryItem>& RecordedLogs)
 {
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
@@ -741,9 +740,7 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice:
 
 	return Ar;
 }
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED || UE_DEBUG_RECORDING_USING_VLOG
 
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 void FVisualLoggerHelpers::GetCategories(const FVisualLogEntry& EntryItem, TArray<FVisualLoggerCategoryVerbosityPair>& OutCategories)
 {
 	for (const auto& Element : EntryItem.Events)
@@ -783,6 +780,6 @@ void FVisualLoggerHelpers::GetHistogramCategories(const FVisualLogEntry& EntryIt
 		}
 	}
 }
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED
 
-#endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#endif //ENABLE_VISUAL_LOG
+

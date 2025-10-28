@@ -286,8 +286,6 @@ public:
 
 	virtual bool IsWaitingOnAvatar() const { return false; }
 
-	GAMEPLAYTASKS_API FString GetTaskStateName() const;
-
 protected:
 	/** End and CleanUp the task - may be called by the task itself or by the task owner if the owner is ending. 
 	 *	IMPORTANT! Do NOT call directly! Call EndTask() or TaskOwnerEnded() 
@@ -389,6 +387,7 @@ public:
 		return DebugDescription;
 	}
 	GAMEPLAYTASKS_API virtual FString GenerateDebugDescription() const;
+	GAMEPLAYTASKS_API FString GetTaskStateName() const;
 #endif // WITH_GAMEPLAYTASK_DEBUG
 };
 

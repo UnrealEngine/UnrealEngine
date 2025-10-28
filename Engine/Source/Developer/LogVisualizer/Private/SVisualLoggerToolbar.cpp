@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLoggerToolbar.h"
-
-#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "Styling/AppStyle.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -84,4 +82,3 @@ TSharedRef<SWidget> SVisualLoggerToolbar::MakeClippingDistanceWidget()
 }
 
 #undef LOCTEXT_NAMESPACE
-#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED
