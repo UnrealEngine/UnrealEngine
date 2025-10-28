@@ -161,6 +161,7 @@ bool FP4LockdownService::GetConfigFile(const FString& InConfigId, const FString&
 	FSharedBuffer FileBuffer;
 	if (ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFile(InDepotPath, FileBuffer).GetResult())
 	{
+		FScopeLock Scope(&FileMutex);
 		DownloadedFiles.Add(InConfigId, FileBuffer);
 		return true;
 	}

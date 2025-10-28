@@ -57,6 +57,7 @@ private:
 	TArray<FAllowListData> AllowListData;
 	TArray<FOverrideData> OverrideData;
 	TArray<FString> AdditionalHardlocks;
+	FCriticalSection FileMutex;
 };
 
 Expose_TNameOf(FP4LockdownService);
