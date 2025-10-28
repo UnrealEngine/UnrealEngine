@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Thread.h"
+#include "PixelStreamingThread.h"
 
+#include "Async/EventCount.h"
 #include "HAL/Event.h"
 #include "HAL/Runnable.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/RunnableThread.h"
+#include "Logging.h"
 #include "Misc/SingleThreadRunnable.h"
 #include "PixelStreaming2Trace.h"
 #include "TickableTask.h"
@@ -21,6 +23,11 @@ namespace UE::PixelStreaming2
 	class FPixelStreamingRunnable : public FRunnable, public FSingleThreadRunnable
 	{
 	public:
+		bool IsSleeping()
+		{
+			return bIsSleeping;
+		}
+
 		// Begin FRunnable
 		virtual bool Init() override
 		{
@@ -48,7 +55,8 @@ namespace UE::PixelStreaming2
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::Stop", PixelStreaming2Channel);
 			bIsRunning = false;
 
-			TaskEvent->Trigger();
+			// Wake the thread to ensure it exits
+			TaskEvent.Notify();
 		}
 
 		virtual void Exit() override
@@ -56,7 +64,8 @@ namespace UE::PixelStreaming2
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::Exit", PixelStreaming2Channel);
 			bIsRunning = false;
 
-			TaskEvent->Trigger();
+			// Wake the thread to ensure it exits
+			TaskEvent.Notify();
 		}
 
 		virtual FSingleThreadRunnable* GetSingleThreadInterface() override
@@ -70,67 +79,75 @@ namespace UE::PixelStreaming2
 		virtual void Tick() override
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::Tick", PixelStreaming2Channel);
-			FScopeLock TaskLock(&TasksMutex);
 
 			const uint64 NowCycles = FPlatformTime::Cycles64();
 			const double DeltaMs = FPlatformTime::ToMilliseconds64(NowCycles - LastTickCycles);
-
-			StartTicking();
-
-			for (auto& Task : Tasks)
+		
+			bool bShouldSleep = false;
+			// Generate a token for the task event. If any tasks are added or removed while ticking
+			// it will prevent the sleep at the end from occuring
+			FEventCountToken Token = TaskEvent.PrepareWait();
 			{
-				// A task may be nulled out due to deletion during our loop. Check for safety
-				TSharedPtr<FPixelStreamingTickableTask> PinnedTask = Task.Pin();
-				if (PinnedTask)
+				// Lock the tasks mutex inside an inner scope so that it is released before we sleep
+				FScopeLock TaskLock(&TasksMutex);
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL(*PinnedTask->GetName(), PixelStreaming2Channel)
-					PinnedTask->Tick(DeltaMs);
+					TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::StartTicking", PixelStreaming2Channel);
+					FScopeLock NewTaskLock(&NewTasksMutex);
+					for (auto& NewTask : NewTasks)
+					{
+						Tasks.Add(NewTask);
+					}
+					
+					NewTasks.Empty();
+					
+					bIsTicking = true;
+				}
+				
+				for (auto& Task : Tasks)
+				{
+					// A task may be nulled out due to deletion during our loop. Check for safety
+					TSharedPtr<FPixelStreamingTickableTask> PinnedTask = Task.Pin();
+					if (PinnedTask)
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL(*PinnedTask->GetName(), PixelStreaming2Channel)
+						PinnedTask->Tick(DeltaMs);
+					}
+				}
+				
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::FinishTicking", PixelStreaming2Channel);
+					if (bNeedsCleanup)
+					{
+						Tasks.RemoveAll([](const TWeakPtr<FPixelStreamingTickableTask> Entry) { return Entry == nullptr || !Entry.IsValid(); });
+						bNeedsCleanup = false;
+					}
+					
+					// Update the boolean to sleep if there's currently no tasks
+					bShouldSleep = Tasks.Num() == 0;
+
+					bIsTicking = false;
 				}
 			}
 
-			FinishTicking();
+			// If there's currently no tasks, try and sleep
+			if (bShouldSleep)
+			{
+				bIsSleeping = true;
+				// If there's currently no tasks, but a task was added or removed during this loop, 
+				// this wait will immediately return and continue
+				TaskEvent.Wait(Token);
+				bIsSleeping = false;
+			}
 
 			LastTickCycles = NowCycles;
 		}
 		// End FSingleThreadRunnable
 
-		void StartTicking()
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::StartTicking", PixelStreaming2Channel);
-			FScopeLock NewTaskLock(&NewTasksMutex);
-			for (auto& NewTask : NewTasks)
-			{
-				Tasks.Add(NewTask);
-			}
-
-			NewTasks.Empty();
-
-			bIsTicking = true;
-		}
-
-		void FinishTicking()
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::FinishTicking", PixelStreaming2Channel);
-			if (bNeedsCleanup)
-			{
-				Tasks.RemoveAll([](const TWeakPtr<FPixelStreamingTickableTask> Entry) { return Entry == nullptr || !Entry.IsValid(); });
-				bNeedsCleanup = false;
-			}
-
-			bIsTicking = false;
-
-			if (Tasks.Num() == 0)
-			{
-				// Sleep the thread indefinitely because there are no tasks to tick.
-				// Adding a new task will wake the thread
-				TaskEvent->Wait();
-			}
-		}
-
 		FPixelStreamingRunnable()
 			: bIsTicking(false)
 			, bNeedsCleanup(false)
 			, bIsRunning(false)
+			, bIsSleeping(false)
 			, LastTickCycles(FPlatformTime::Cycles64())
 		{
 		}
@@ -143,8 +160,7 @@ namespace UE::PixelStreaming2
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FPixelStreamingRunnable::AddTask", PixelStreaming2Channel);
 			FScopeLock NewTaskLock(&NewTasksMutex);
 			NewTasks.Add(Task);
-			// We've added a new task. Wake the thread (if it was sleeping)
-			TaskEvent->Trigger();
+			TaskEvent.Notify();
 		}
 
 		void RemoveTask(FPixelStreamingTickableTask* Task)
@@ -154,7 +170,7 @@ namespace UE::PixelStreaming2
 			{
 				return;
 			}
-			
+
 			// Lock TaskLock before NewTaskLock to ensure deadlock does not happen when Tick and StartTicking lock.
 			// Locking matches FTickableObjectBase locking in Tickable.cpp
 			FScopeLock TaskLock(&TasksMutex);
@@ -164,7 +180,7 @@ namespace UE::PixelStreaming2
 			NewTasks.RemoveAll([Task](const TWeakPtr<FPixelStreamingTickableTask> Entry) { 
 				const TSharedPtr<FPixelStreamingTickableTask> Pin = Entry.Pin();
 				return Entry == nullptr || !Pin || Pin.Get() == Task; 
-				});
+			});
 
 			// During ticking it is not safe to modify the set so null and mark for later
 			if (bIsTicking)
@@ -185,15 +201,17 @@ namespace UE::PixelStreaming2
 					return Entry == nullptr || !Pin || Pin.Get() == Task;
 				});
 			}
+
+			TaskEvent.Notify();
 		}
 
 	private:
 		// Allow the FPixelStreamingTickableTask to access the private add and remove tasks
 		friend FPixelStreamingTickableTask;
 
-		// New tasks that have not yet been added to the Tasks list*/
+		// New tasks that have not yet been added to the Tasks list
 		TArray<TWeakPtr<FPixelStreamingTickableTask>> NewTasks;
-		// Lock for modifying new list */
+		// Lock for modifying new list 
 		FCriticalSection NewTasksMutex;
 
 		// Tasks to execute every tick
@@ -201,16 +219,19 @@ namespace UE::PixelStreaming2
 		// This critical section should be locked during entire tick process
 		FCriticalSection TasksMutex;
 
-		// Use this event to signal when we should wake.
-		FEventRef TaskEvent;
-
 		// Tasks can removed from any thread so this needs to be thread safe
 		std::atomic<bool> bIsTicking;
 		// Tasks can removed from any thread so this needs to be thread safe
 		std::atomic<bool> bNeedsCleanup;
 		// This thread can be stopped from another thread during shutdown so this needs to be thread safe
 		std::atomic<bool> bIsRunning;
-		uint64			  LastTickCycles;
+		//
+		std::atomic<bool> bIsSleeping;
+
+		// Event used to sleep the thread if no tasks exist or wake it up when a task is added/removed or the thread is stopped
+		UE::FEventCount TaskEvent;
+
+		uint64 LastTickCycles;
 	};
 
 	FPixelStreamingThread::FPixelStreamingThread()
@@ -235,6 +256,17 @@ namespace UE::PixelStreaming2
 			Runnable->Stop();
 			Runnable.Reset();
 		}
+	}
+
+	bool FPixelStreamingThread::IsSleeping()
+	{
+		if (Runnable)
+		{
+			return Runnable->IsSleeping();
+		}	
+
+		UE_LOGFMT(LogPixelStreaming2, Warning, "Tried to get IsSleeping but runnable is invalid!");
+		return true;
 	}
 
 	/**

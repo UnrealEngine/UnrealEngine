@@ -15,6 +15,8 @@ namespace UE::PixelStreaming2
 		FPixelStreamingThread();
 		~FPixelStreamingThread();
 
+		bool IsSleeping();
+
 	private:
 		TSharedPtr<class FRunnableThread>		  Thread;
 		TSharedPtr<class FPixelStreamingRunnable> Runnable;
