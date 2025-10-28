@@ -71,6 +71,15 @@ public:
 	/** Returns a World, can be null */
 	virtual UWorld* GetWorld() const = 0;
 
+	/** Returns the execution target for managed resources */
+	virtual UObject* GetTarget() const { return nullptr; }
+
+	template<class TargetType>
+	TargetType* GetTypedTarget() const
+	{
+		return Cast<TargetType>(GetTarget());
+	}
+
 	/** Returns true if the ExecutionState has network authority */
 	virtual bool HasAuthority() const = 0;
 

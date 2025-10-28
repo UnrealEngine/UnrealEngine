@@ -17,6 +17,7 @@ public:
 	virtual FTransform GetTransform() const override;
 	virtual FTransform GetOriginalTransform() const override;
 	virtual UWorld* GetWorld() const override;
+	virtual UObject* GetTarget() const override;
 	virtual bool HasAuthority() const override;
 	virtual FBox GetBounds() const override;
 	virtual FBox GetOriginalBounds() const override;

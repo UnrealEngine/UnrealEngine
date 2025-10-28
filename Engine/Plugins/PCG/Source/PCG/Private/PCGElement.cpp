@@ -995,7 +995,7 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 	{
 		if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Data.Data->GetClass()))
 		{
-			DataVis->ExecuteDebugDisplay(Context, SettingsInterface, Data.Data, Context->GetTargetActor(nullptr));
+			DataVis->ExecuteDebugDisplay(Context, SettingsInterface, Data.Data, Context->GetTypedExecutionTarget<AActor>());
 		}
 	}
 

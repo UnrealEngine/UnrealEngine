@@ -197,7 +197,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool ShouldStop() const { return AsyncState.ShouldStop(); }
 
+	// Will eventually be deprecated in favor of GetExecutionTarget/GetTypedExecutionTarget
 	UE_API AActor* GetTargetActor(const UPCGSpatialData* InSpatialData) const;
+
+	UE_API UObject* GetExecutionTarget() const;
+
+	template<class TargetType>
+	TargetType* GetTypedExecutionTarget() const
+	{
+		return Cast<TargetType>(GetExecutionTarget());
+	}
 
 	/** Time slicing is not enabled by default. */
 	virtual bool TimeSliceIsEnabled() const { return false; }

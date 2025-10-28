@@ -93,7 +93,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 
 		UPCGDebugDrawComponent* DebugDrawComponent = nullptr;
 
-		AActor* TargetActor = Context->GetTargetActor(PointData);
+		AActor* TargetActor = Context->GetTypedExecutionTarget<AActor>();
 		if (TargetActor)
 		{
 			// Grab it if it exists already

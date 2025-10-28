@@ -101,7 +101,7 @@ bool FPCGSpawnSplineMeshElement::PrepareDataInternal(FPCGContext* InContext) con
 
 		EPCGTimeSliceInitResult ExecResult = Context->InitializePerExecutionState([Settings](ContextType* Context, FPCGSpawnSplineMeshPerExecutionState& OutState)
 		{
-			OutState.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr);
+			OutState.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
 
 			if (!OutState.TargetActor)
 			{

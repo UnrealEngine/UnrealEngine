@@ -977,7 +977,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		IPCGPrimitiveFactoryISMBase::FParameters Params;
 		Params.Descriptors = MoveTemp(PrimitiveDescriptors);
 		Params.CustomPrimitiveData = MoveTemp(CustomPrimitiveData);
-		Params.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
+		Params.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTypedExecutionTarget<AActor>();
 
 		Factory->Initialize(MoveTemp(Params));
 	}

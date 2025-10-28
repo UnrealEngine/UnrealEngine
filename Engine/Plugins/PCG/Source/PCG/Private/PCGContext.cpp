@@ -157,9 +157,17 @@ AActor* FPCGContext::GetTargetActor(const UPCGSpatialData* InSpatialData) const
 	{
 		return InSpatialData->TargetActor.Get();
 	}
-	else if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource.Get()))
+	else
 	{
-		return PCGComponent->GetOwner();
+		return GetTypedExecutionTarget<AActor>();
+	}
+}
+
+UObject* FPCGContext::GetExecutionTarget() const
+{
+	if (IPCGGraphExecutionSource* ExecutionSourcePtr = ExecutionSource.Get())
+	{
+		return ExecutionSourcePtr->GetExecutionState().GetTarget();
 	}
 	else
 	{

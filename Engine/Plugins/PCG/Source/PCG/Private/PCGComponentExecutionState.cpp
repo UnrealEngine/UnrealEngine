@@ -49,6 +49,12 @@ UWorld* FPCGComponentExecutionState::GetWorld() const
 	return Component->GetWorld();
 }
 
+UObject* FPCGComponentExecutionState::GetTarget() const 
+{
+	check(Component);
+	return Component->GetOwner();
+}
+
 bool FPCGComponentExecutionState::HasAuthority() const
 {
 	check(Component && Component->GetOwner());

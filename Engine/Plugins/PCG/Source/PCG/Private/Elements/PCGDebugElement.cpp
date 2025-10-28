@@ -59,7 +59,7 @@ bool FPCGDebugElement::ExecuteInternal(FPCGContext* Context) const
 
 		if (!TargetActor)
 		{
-			TargetActor = Context->GetTargetActor(nullptr);
+			TargetActor = Context->GetTypedExecutionTarget<AActor>();
 		}
 
 		if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Input.Data->GetClass()))
