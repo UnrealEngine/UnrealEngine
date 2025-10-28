@@ -759,7 +759,7 @@ void UReflectionCaptureComponent::OnRegister()
 		FReflectionCaptureMapBuildData* MapBuildData = GetMapBuildData();
 
 		// If the MapBuildData is valid, update it. If it is not we will use the cached values, if there are any
-		if (MapBuildData)
+		if (MapBuildData && MapBuildData->CubemapSize > 0)
 		{
 			if (!EncodedHDRCubemapTexture)
 			{
