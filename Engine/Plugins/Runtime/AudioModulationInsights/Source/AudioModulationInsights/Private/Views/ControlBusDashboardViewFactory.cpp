@@ -84,26 +84,13 @@ namespace AudioModulationInsights
 	TSharedRef<SWidget> FControlBusDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 		TSharedRef<SWidget> TableDashboardWidget = UE::Audio::Insights::FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
-		TSharedRef<SWidget> BusWatchWidget = MakeControlBusWatchWidget();
 
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Fill)
 			.Padding(0.0f, 6.0f, 0.0f, 0.0f)
 			[
-				// Dashboard and plots area
-				SNew(SSplitter)
-					.Orientation(Orient_Horizontal)
-					+ SSplitter::Slot()
-					.Value(0.55f)
-					[
-						TableDashboardWidget
-					]
-					+ SSplitter::Slot()
-					.Value(0.45f)
-					[
-						BusWatchWidget
-					]
+				TableDashboardWidget
 			];
 	}
 
@@ -257,16 +244,6 @@ namespace AudioModulationInsights
 				});
 			}
 		}
-	}
-
-	TSharedRef<SWidget> FControlBusDashboardViewFactory::MakeControlBusListWidget()
-	{
-		return SNew(SBox);
-	}
-
-	TSharedRef<SWidget> FControlBusDashboardViewFactory::MakeControlBusWatchWidget()
-	{
-		return SNew(SBox);
 	}
 
 	TSharedPtr<SWidget> FControlBusDashboardViewFactory::OnConstructContextMenu()
