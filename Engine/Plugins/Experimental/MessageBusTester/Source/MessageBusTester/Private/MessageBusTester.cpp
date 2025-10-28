@@ -84,7 +84,7 @@ void FMessageBusTester::Initialize()
 
 	CachedDiscoveryMessage.Descriptor = MessageBusTesterUtils::GetInstanceDescriptor();
 
-	Start();
+	// Start();
 }
 
 void FMessageBusTester::Start()
