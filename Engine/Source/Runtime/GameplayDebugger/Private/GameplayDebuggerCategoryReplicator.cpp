@@ -584,6 +584,29 @@ const AActor* AGameplayDebuggerCategoryReplicator::GetNetOwner() const
 	return OwnerPC.Get();
 }
 
+UPlayer* AGameplayDebuggerCategoryReplicator::GetNetOwningPlayer()
+{
+	if (const AActor* NetOwner = GetNetOwner())
+	{
+		if (NetOwner->GetLocalRole() == ROLE_Authority)
+		{
+			return GetNetOwningPlayerAnyRole();
+		}
+	}
+
+	return nullptr;
+}
+
+UPlayer* AGameplayDebuggerCategoryReplicator::GetNetOwningPlayerAnyRole()
+{
+	if (AActor* NetOwner = OwnerPC.Get())
+	{
+		return NetOwner->GetNetOwningPlayerAnyRole();
+	}
+
+	return nullptr;
+}
+
 #if WITH_EDITOR
 void AGameplayDebuggerCategoryReplicator::InitForEditor()
 {
@@ -737,7 +760,26 @@ bool AGameplayDebuggerCategoryReplicator::ServerSetCategoryEnabled_Validate(int3
 
 void AGameplayDebuggerCategoryReplicator::ServerSetCategoryEnabled_Implementation(int32 CategoryId, bool bEnable)
 {
+	UE_LOG(LogGameplayDebugReplication, Error, TEXT("%hs is Deprecated. Use ServerSetCategoryNameEnabled"), __func__);
 	SetCategoryEnabled(CategoryId, bEnable);
+}
+
+bool AGameplayDebuggerCategoryReplicator::ServerSetCategoryNameEnabled_Validate(FName CategoryName, bool bEnable)
+{
+	return true;
+}
+
+void AGameplayDebuggerCategoryReplicator::ServerSetCategoryNameEnabled_Implementation(FName CategoryName, bool bEnable)
+{
+	const int32 CategoryIndex = Categories.IndexOfByPredicate([CategoryName](const TSharedRef<FGameplayDebuggerCategory>& Item)
+	{
+		return Item->GetCategoryName() == CategoryName;
+	});
+
+	if (CategoryIndex != INDEX_NONE)
+	{
+		SetCategoryEnabled(CategoryIndex, bEnable);
+	}
 }
 
 bool AGameplayDebuggerCategoryReplicator::ServerSendCategoryInputEvent_Validate(int32 CategoryId, int32 HandlerId)
@@ -747,7 +789,26 @@ bool AGameplayDebuggerCategoryReplicator::ServerSendCategoryInputEvent_Validate(
 
 void AGameplayDebuggerCategoryReplicator::ServerSendCategoryInputEvent_Implementation(int32 CategoryId, int32 HandlerId)
 {
+	UE_LOG(LogGameplayDebugReplication, Error, TEXT("%hs is Deprecated. Use ServerSendCategoryNameInputEvent"), __func__);
 	SendCategoryInputEvent(CategoryId, HandlerId);
+}
+
+bool AGameplayDebuggerCategoryReplicator::ServerSendCategoryNameInputEvent_Validate(FName CategoryName, int32 HandlerId)
+{
+	return true;
+}
+
+void AGameplayDebuggerCategoryReplicator::ServerSendCategoryNameInputEvent_Implementation(FName CategoryName, int32 HandlerId)
+{
+	const int32 CategoryIndex = Categories.IndexOfByPredicate([CategoryName](const TSharedRef<FGameplayDebuggerCategory>& Item)
+	{
+		return Item->GetCategoryName() == CategoryName;
+	});
+
+	if (CategoryIndex != INDEX_NONE)
+	{
+		SendCategoryInputEvent(CategoryIndex, HandlerId);
+	}	
 }
 
 bool AGameplayDebuggerCategoryReplicator::ServerSendExtensionInputEvent_Validate(int32 ExtensionId, int32 HandlerId)
@@ -1087,17 +1148,20 @@ void AGameplayDebuggerCategoryReplicator::ResetViewPoint()
 
 void AGameplayDebuggerCategoryReplicator::SetCategoryEnabled(int32 CategoryId, bool bEnable)
 {
+	if (!Categories.IsValidIndex(CategoryId))
+	{
+		return;
+	}
+
 	if (bHasAuthority)
 	{
-		if (Categories.IsValidIndex(CategoryId))
-		{
-			UE_VLOG_UELOG(this, LogGameplayDebugReplication, Log, TEXT("SetCategoryEnabled[%d]:%d (%s)"), CategoryId, bEnable ? 1 : 0, *Categories[CategoryId]->GetCategoryName().ToString());
-			Categories[CategoryId]->bIsEnabled = bEnable;
-		}
+		UE_VLOG_UELOG(this, LogGameplayDebugReplication, Log, TEXT("SetCategoryEnabled[%d]:%d (%s)"), CategoryId, bEnable ? 1 : 0, *Categories[CategoryId]->GetCategoryName().ToString());
+		Categories[CategoryId]->bIsEnabled = bEnable;
 	}
 	else
 	{
-		ServerSetCategoryEnabled(CategoryId, bEnable);
+		FName CategoryName = Categories[CategoryId]->GetCategoryName();
+		ServerSetCategoryNameEnabled(CategoryName, bEnable);
 	}
 
 	MarkComponentsRenderStateDirty();
@@ -1118,7 +1182,7 @@ void AGameplayDebuggerCategoryReplicator::SendCategoryInputEvent(int32 CategoryI
 			}
 			else
 			{
-				ServerSendCategoryInputEvent(CategoryId, HandlerId);
+				ServerSendCategoryNameInputEvent(Categories[CategoryId]->GetCategoryName(), HandlerId);
 			}
 		}
 	}

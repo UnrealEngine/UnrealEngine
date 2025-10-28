@@ -815,7 +815,11 @@ bool FCompression::CompressMemoryIfWorthDecompressing(FName FormatName, bool& bO
 bool FCompression::CompressMemory(FName FormatName, void* CompressedBuffer, int32& CompressedSize, const void* UncompressedBuffer, int32 UncompressedSize, ECompressionFlags Flags, int32 CompressionData)
 {
 	int64 CompressedSize64 = CompressedSize;
-	bool bSucceeded = CompressMemory(FormatName, CompressedBuffer, CompressedSize64, UncompressedBuffer, UncompressedSize, Flags, CompressionData);
+	bool bSucceeded = false;
+	UE_AUTORTFM_OPEN
+	{
+		bSucceeded = CompressMemory(FormatName, CompressedBuffer, CompressedSize64, UncompressedBuffer, UncompressedSize, Flags, CompressionData);
+	};
 	if (!IntFitsIn<int32>(CompressedSize64))
 	{
 		UE_LOG(LogCompression, Error, TEXT("Compressing 32 bit memory size ended up a 64 bit size! %d -> %lld"), UncompressedSize, CompressedSize64);
