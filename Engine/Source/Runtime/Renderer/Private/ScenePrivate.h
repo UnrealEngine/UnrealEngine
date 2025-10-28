@@ -1359,7 +1359,10 @@ public:
 		{
 			LUTPixelFormat = PF_FloatRGBA;
 		}
+#if !WITH_EDITOR
+		// Editor can enter this function frequently. Log for other build targets.
 		UE_LOG(LogRenderer, Log, TEXT("Pixel format for LUT is %s"), GetPixelFormatString(LUTPixelFormat));
+#endif
 
 		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::CreateVolumeDesc(
 			LUTSize,
