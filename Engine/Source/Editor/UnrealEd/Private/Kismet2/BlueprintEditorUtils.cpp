@@ -368,6 +368,41 @@ static void GetAllChildGraphVariables(UEdGraph* Graph, TArray<UK2Node_Variable*>
 	}
 }
 
+namespace UE::Private
+{
+	static void ForEachObjectReference(const UObject* RootObject, TFunctionRef<void(const UObject*)> Function);
+}
+
+void UE::Private::ForEachObjectReference(const UObject* RootObject, TFunctionRef<void(const UObject*)> Function)
+{
+	TSet<const UObject*> VisitedObjects;
+	TArray<const UObject*> Queue;
+	Queue.Add(RootObject);
+	VisitedObjects.Add(RootObject);
+	while(Queue.Num() != 0)
+	{
+		const UObject* CurrentObject = Queue.Pop();
+
+		TArray<UObject*> References;
+		FReferenceFinder Finder( References );
+		Finder.FindReferences( const_cast<UObject*>(CurrentObject) );
+
+		for(UObject* Obj: References)
+		{
+			if(VisitedObjects.Contains(Obj))
+			{
+				continue;
+			}
+			if(Obj->IsIn(RootObject))
+			{
+				Queue.Add(Obj);
+			}
+			VisitedObjects.Add(Obj);
+			Function(Obj);
+		}
+	}
+}
+
 FBlueprintEditorUtils::FOnRenameVariableReferences FBlueprintEditorUtils::OnRenameVariableReferencesEvent;
 
 void FBlueprintEditorUtils::RenameVariableReferences(UBlueprint* Blueprint, UClass* VariableClass, const FName& OldVarName, const FName& NewVarName)
@@ -1944,6 +1979,47 @@ void FBlueprintEditorUtils::MarkBlueprintAsModified(UBlueprint* Blueprint, FProp
 				BlueprintEditor->UpdateNodesUnrelatedStatesAfterGraphChange();
 			}
 		}
+	}
+}
+
+void FBlueprintEditorUtils::RecompileBeforeSaveIfNeeded(UBlueprint* Blueprint)
+{
+	if (Blueprint->GeneratedClass == nullptr)
+	{
+		return; // no class, nothing could be out of date.. it could be that we need to regenerate it here
+	}
+
+	if (Blueprint->Status == EBlueprintStatus::BS_UpToDate)
+	{
+		return; // the UDS editor marks blueprint as out of date, we can rely on that flag
+	}
+
+	if (Blueprint->CachedUDSDependencies.Num() == 0)
+	{
+		return;
+	}
+
+	// Detect references to out of date UUserDefinedStructs (or other UScriptStructs):
+	TSet<const UScriptStruct*> OutOfDateStructs;
+	UE::Private::ForEachObjectReference(Blueprint->GeneratedClass, [&OutOfDateStructs](const UObject*Obj){
+		if (const UScriptStruct* Struct = Cast<UScriptStruct>(Obj))
+		{
+			const bool bStructOutOfDate = 
+				(Struct->StructFlags & STRUCT_NewerVersionExists) != 0
+				|| (!Struct->IsNative() && Struct->HasAnyFlags(RF_Transient));
+			if (bStructOutOfDate)
+			{
+				OutOfDateStructs.Add(Struct);
+			}
+		}
+	});
+	const bool bHasOutOfDateStructs = OutOfDateStructs.Num() != 0;
+	if (bHasOutOfDateStructs)
+	{
+		// full compile, really we just need to regenerate the class *and reinstance* if necessary,
+		// compile is just a convenient way to do that:
+		FKismetEditorUtilities::CompileBlueprint(
+			Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
 	}
 }
 

@@ -120,6 +120,11 @@ struct FUserDefinedStructureCompilerInner
 							ClearStructReferencesInBP(FoundBlueprint, BlueprintsToRecompile);
 							StructProperty->Struct = DuplicatedStruct;
 							StructsToRegenerateReferencesFor.Add(OwnerClass);
+							UStruct* OwnerStruct = StructProperty->GetOwnerStruct();
+							if (OwnerStruct != OwnerClass)
+							{
+								StructsToRegenerateReferencesFor.Add(OwnerStruct);
+							}
 						}
 					}
 					else if (UUserDefinedStruct* OwnerStruct = Cast<UUserDefinedStruct>(StructProperty->GetOwnerStruct()))

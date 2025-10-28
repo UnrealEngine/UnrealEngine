@@ -313,6 +313,13 @@ public:
 	 */
 	static UNREALED_API void MarkBlueprintAsModified(UBlueprint* Blueprint, FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(nullptr));
 
+	/**
+	 * Handles regenerating a blueprint class such that it is in a good state for saving, currently this is 
+	 * required to get UserDefinedStruct types up to date before saving. It's likely that there may be
+	 * other situations that require fixup in this way.
+	 */
+	static UNREALED_API void RecompileBeforeSaveIfNeeded(UBlueprint* Blueprint);
+
 	/** See whether or not the specified graph name / entry point name is unique */
 	static UNREALED_API bool IsGraphNameUnique(UObject* InOuter, const FName& InName);
 

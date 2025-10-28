@@ -412,6 +412,8 @@ void UBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 		// Cache the BP for use (immediate, since we're about to save)
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this, Flags, OverrideVersion);
+
+		FBlueprintEditorUtils::RecompileBeforeSaveIfNeeded(this);
 	}
 }
 
