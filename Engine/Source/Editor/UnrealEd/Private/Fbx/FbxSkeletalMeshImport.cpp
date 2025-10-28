@@ -1536,7 +1536,10 @@ bool UnFbx::FFbxImporter::FillSkeletalMeshImportData(TArray<FbxNode*>& NodeArray
 
 	for (SkeletalMeshImportData::FMaterial& MaterialInfo : SkelMeshImportDataPtr->Materials)
 	{
-		MaterialInfo.Material->SetMaterialUsage(MATUSAGE_SkeletalMesh);
+		if (MaterialInfo.Material.IsValid())
+		{
+			MaterialInfo.Material->SetMaterialUsage(MATUSAGE_SkeletalMesh);
+		}
 	}
 
 	if (LastImportedMaterialNames.Num() > 0)
