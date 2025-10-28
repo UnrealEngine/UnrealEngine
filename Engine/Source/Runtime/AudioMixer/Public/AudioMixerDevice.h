@@ -473,6 +473,9 @@ namespace Audio
 		// Contended between RegisterSoundSubmix/UnregisterSoundSubmix on the audio thread and OnProcessAudioStream on the audio mixer thread.
 		FCriticalSection EndpointSubmixesMutationLock;
 
+		/** Submix Buffer Listeners which are trying to listen to submixes which have not been registered yet */
+		TMap<FString, TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>> PendingSubmixBufferListeners;
+		
 		/** Which submixes have been told to envelope follow with this audio device. */
 		TArray<USoundSubmix*> DelegateBoundSubmixes;
 
