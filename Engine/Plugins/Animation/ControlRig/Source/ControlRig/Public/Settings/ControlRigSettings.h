@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "RigVMSettings.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "ControlRigGizmoLibrary.h"
 
@@ -197,6 +198,10 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
 	bool bFocusOnSelection;
+
+	/** The mirror settings to use when mirroring rig elements */
+	UPROPERTY(config)
+	FRigVMMirrorSettings MirrorSettings;
 
 private:
 	/**

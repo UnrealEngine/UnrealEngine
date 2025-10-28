@@ -939,8 +939,9 @@ void SModularRigHierarchy::HandleMirrorModules(const TArray<FName>& InModuleName
 {
 	if (ControlRigBlueprint.IsValid())
 	{
-		FRigVMMirrorSettings Settings;
-		TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings));
+		UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+
+		TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings->MirrorSettings));
 
 #if WITH_RIGVMLEGACYEDITOR
 		TSharedRef<SKismetInspector> DetailsInspector = SNew(SKismetInspector);
@@ -971,8 +972,10 @@ void SModularRigHierarchy::HandleMirrorModules(const TArray<FName>& InModuleName
 			TArray<FName> SortedModuleNames = Controller->Model->SortModuleNames(InModuleNames);
 			for (const FName& ModuleName : SortedModuleNames)
 			{
-				Controller->MirrorModule(ModuleName, Settings);
+				Controller->MirrorModule(ModuleName, Settings->MirrorSettings);
 			}
+
+			Settings->SaveConfig();
 		}
 	}
 }

@@ -2674,8 +2674,9 @@ void SRigHierarchy::HandleMirrorItem()
 		URigHierarchyController* Controller = Hierarchy->GetController(true);
 		check(Controller);
 		
-		FRigVMMirrorSettings Settings;
-		TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings));
+		UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+
+		TSharedPtr<FStructOnScope> StructToDisplay = MakeShared<FStructOnScope>(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings->MirrorSettings);
 #if WITH_RIGVMLEGACYEDITOR
 		TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
 #else
@@ -2704,9 +2705,11 @@ void SRigHierarchy::HandleMirrorItem()
 				FScopedTransaction Transaction(LOCTEXT("HierarchyTreeMirrorSelected", "Mirror selected items from hierarchy"));
 
 				const TArray<FRigElementKey> KeysToMirror = GetSelectedElementKeys();
-				Controller->MirrorElements(KeysToMirror, Settings, true, true, true);
+				Controller->MirrorElements(KeysToMirror, Settings->MirrorSettings, true, true, true);
 			}
 			ControlRigBlueprint->PropagateHierarchyFromBPToInstances();
+
+			Settings->SaveConfig();
 		}
 	}
 
