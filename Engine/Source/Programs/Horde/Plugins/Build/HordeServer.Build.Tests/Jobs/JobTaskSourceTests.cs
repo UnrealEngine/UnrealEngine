@@ -183,13 +183,17 @@ namespace HordeServer.Tests.Jobs
 		public async Task AgentAssignLeaseWithConformCheckAsync(long diskFreeSpaceInMb, bool expectingConform)
 		{
 			// TODO Make workspace conform size an input parameter rather than be hardcoded in Fixture.PopulateAsync
-			// TODO Make setting EnableJobTaskConformCheck part of the test rather than set feature flag globally for all in BuildTestSetup.cs
 
 			Fixture fixture = await CreateFixtureAsync();
 			IPool pool = await CreatePoolAsync(new PoolConfig { Name = Fixture.PoolName, EnableAutoscaling = false, MinAgents = 0, NumReserveAgents = 0 });
 
 			IAgent agent = fixture.Agent1;
 			agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions { Enabled = true, ExplicitPools = [pool.Id] }));
+
+			await UpdateConfigAsync(config =>
+			{
+				config.Plugins.GetBuildConfig().EnableJobTaskConformCheck = true;
+			});
 
 			List<string> properties = [$"{KnownPropertyNames.DiskFreeSpace}={diskFreeSpaceInMb * 1024 * 1024}"];
 			agent = Deref(await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(properties), null));

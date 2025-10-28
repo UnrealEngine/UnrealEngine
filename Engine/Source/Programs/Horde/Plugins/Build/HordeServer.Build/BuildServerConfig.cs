@@ -36,11 +36,6 @@ namespace HordeServer
 		public bool EnableConformTasks { get; set; } = true;
 
 		/// <summary>
-		/// Whether to check if a conform is required on an agent before assigning a lease for a job task source.
-		/// </summary>
-		public bool EnableJobTaskConformCheck { get; set; }
-
-		/// <summary>
 		/// Url of P4 Swarm installation
 		/// </summary>
 		public Uri? P4SwarmUrl { get; set; }

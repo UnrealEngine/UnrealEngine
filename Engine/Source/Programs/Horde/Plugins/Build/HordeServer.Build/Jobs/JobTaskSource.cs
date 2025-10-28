@@ -767,7 +767,7 @@ namespace HordeServer.Jobs
 
 		private async Task<bool> AutoConformAgentAsync(IAgent agent, CancellationToken cancellationToken)
 		{
-			if (!_settings.CurrentValue.EnableJobTaskConformCheck)
+			if (!_buildConfig.CurrentValue.EnableJobTaskConformCheck)
 			{
 				return false;
 			}

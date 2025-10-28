@@ -86,6 +86,11 @@ namespace HordeServer
 		public bool EnableConformTasks { get; set; } = true;
 
 		/// <summary>
+		/// Whether to check if a conform is required on an agent before assigning a lease for a job task source.
+		/// </summary>
+		public bool EnableJobTaskConformCheck { get; set; }
+
+		/// <summary>
 		/// Commit tag to use for marking issues as fixed
 		/// </summary>
 		public string IssueFixedTag { get; set; } = "#horde";
