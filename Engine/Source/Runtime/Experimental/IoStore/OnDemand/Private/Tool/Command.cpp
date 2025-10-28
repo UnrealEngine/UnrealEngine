@@ -385,7 +385,7 @@ void FCommand::Usage() const
 {
 	if (!Desc.IsEmpty())
 	{
-		WriteLine(Desc.GetData());
+		WriteLine(TEXT("%s"), *WriteToString<128>(Desc));
 		WriteLine(TEXT(""));
 	}
 
@@ -413,7 +413,7 @@ void FCommand::Usage() const
 	}
 
 	WriteLine(TEXT("Usage:"));
-	WriteLine(TEXT("  %s"), UsageLine.ToString());
+	WriteLine(TEXT("  %s"), *UsageLine);
 
 	if (!bHasOpts)
 	{
