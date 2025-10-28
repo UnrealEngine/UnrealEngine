@@ -24,6 +24,21 @@ namespace UE::UAF
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FSequencePlayerTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
+	static bool IsSequenceLoopingHelper(const UAnimSequence* InAnimSequence, EAnimAssetLoopMode InLoopMode)
+	{
+		switch (InLoopMode)
+		{
+			case EAnimAssetLoopMode::Auto:
+				return InAnimSequence ? InAnimSequence->bLoop : false;
+			case EAnimAssetLoopMode::ForceLoop:
+				return true;
+			case EAnimAssetLoopMode::ForceNonLoop:
+				return false;
+			default:
+				return false;
+		}
+	}
+
 	void FSequencePlayerTrait::PreEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
@@ -36,7 +51,7 @@ namespace UE::UAF
 		Task.SampleTime = InstanceData->InternalTimeAccumulator;
 		Task.bInterpolate = bInterpolate;
 		Task.DeltaTimeRecord = InstanceData->DeltaTimeRecord;
-		Task.bLooping = SharedData->GetbLoop(Binding);
+		Task.bLooping = IsSequenceLoopingHelper(InstanceData->AnimSequence, SharedData->GetLoopMode(Binding));
 		Task.bExtractTrajectory = true;	/*Output.AnimInstanceProxy->ShouldExtractRootMotion()*/
 
 		Context.AppendTask(Task);
@@ -66,7 +81,7 @@ namespace UE::UAF
 				// Account for play rate
 				DeltaTime *= PlayRate;
 
-				return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && bIsLooping && AnimSequence->bLoop));
+				return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && bIsLooping));
 			};
 
 			return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
@@ -100,7 +115,7 @@ namespace UE::UAF
 				InstanceData->InternalTimeAccumulator,
 				AnimSeq->GetPlayLength(),
 				SharedData->GetPlayRate(Binding) * AnimSeq->RateScale,
-				SharedData->GetbLoop(Binding)).WithDebugName(AnimSeq->GetFName());
+				IsSequenceLoopingHelper(AnimSeq, SharedData->GetLoopMode(Binding))).WithDebugName(AnimSeq->GetFName());
 		}
 
 		return FTimelineState();

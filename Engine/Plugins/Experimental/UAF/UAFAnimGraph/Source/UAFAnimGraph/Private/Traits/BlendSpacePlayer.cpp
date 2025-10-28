@@ -103,6 +103,7 @@ namespace UE::UAF
 				for (int32 CurSampleIndex = 0; CurSampleIndex < BlendSamples.Num(); CurSampleIndex++)
 				{
 					const UAnimSequence* CurSequence = BlendSamples[CurSampleIndex].Animation;
+					const EAnimAssetLoopMode LoopMode = SharedData->GetLoopMode(Binding);
 
 					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(CurSequence->GetClass());
 					FactoryParams.PushPublicTrait(
@@ -111,7 +112,19 @@ namespace UE::UAF
 							.AnimSequence = CurSequence,
 							// Assume start position is normalized.
 							.StartPosition = SharedData->GetStartPosition(Binding) * BlendSamples[CurSampleIndex].GetSamplePlayLength(),
-							.bLoop = SharedData->GetbLoop(Binding)
+							// Blendspace has authority over loopness, since non-looping and looping assets can't sync together.
+							.LoopMode = [&InstanceData, LoopMode]()
+							{
+								switch (LoopMode)
+								{
+									case EAnimAssetLoopMode::Auto:
+										return InstanceData->BlendSpace->bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+									case EAnimAssetLoopMode::ForceLoop:
+									case EAnimAssetLoopMode::ForceNonLoop:
+									default:
+										return LoopMode;
+								}
+							}()
 						}));
 
 					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, CurSequence, FactoryParams);

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "InjectionRequest.h"
 #include "Factory/AnimNextFactoryParams.h"
+#include "Factory/AnimAssetParams.h"
 #include "Injection/InjectionSite.h"
 
 struct FUAFAssetInstance;
@@ -17,28 +18,13 @@ namespace UE::UAF
 
 namespace UE::UAF
 {
-	// How to loop an animation when playing back
-	enum class ELoopMode : uint8
-	{
-		// Use looping flag on the animation
-		Auto,
-
-		// Force looping
-		ForceLoop,
-
-		// Force non-looping
-		ForceNonLoop,
-
-		// TODO: Specific fractional loop count
-	};
-
 	// Optional arguments to PlayAnim
 	struct FPlayAnimArgs
 	{
 		FAnimNextFactoryParams FactoryParams;
 		float PlayRate = 1.0f;
 		float StartPosition = 0.0f;
-		ELoopMode LoopMode = ELoopMode::Auto;
+		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
 		EAnimNextInjectionLifetimeType LifetimeType = EAnimNextInjectionLifetimeType::Auto;
 	};
 

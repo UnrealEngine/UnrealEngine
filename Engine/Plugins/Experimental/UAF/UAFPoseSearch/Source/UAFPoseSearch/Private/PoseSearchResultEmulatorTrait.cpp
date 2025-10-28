@@ -118,7 +118,7 @@ namespace UE::UAF
 					BlendSpacePlayer.YAxisSamplePoint = YAxisSamplePoint;
 					BlendSpacePlayer.PlayRate = WantedPlayRate;
 					BlendSpacePlayer.StartPosition =  SelectedTime;
-					BlendSpacePlayer.bLoop = bLoop;
+					BlendSpacePlayer.LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
 					FactoryParams.PushPublicTrait(BlendSpacePlayer);
 
 					FSynchronizeUsingGroupsData SynchronizeUsingGroups;
@@ -135,7 +135,7 @@ namespace UE::UAF
 					AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
 					AnimSequencePlayer.PlayRate = WantedPlayRate;
 					AnimSequencePlayer.StartPosition =  SelectedTime;
-					AnimSequencePlayer.bLoop = bLoop;
+					AnimSequencePlayer.LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
 					FactoryParams.PushPublicTrait(AnimSequencePlayer);
 				}
 

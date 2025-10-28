@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Injection/InjectionUtils.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
@@ -107,19 +107,7 @@ namespace UE::UAF
 						.AnimSequence = InAnimSequence,
 						.PlayRate = InArgs.PlayRate,
 						.StartPosition = InArgs.StartPosition,
-						.bLoop = [&InArgs, &InAnimSequence]()
-						{
-							switch (InArgs.LoopMode)
-							{
-							case ELoopMode::Auto:
-								return InAnimSequence->bLoop;
-							case ELoopMode::ForceLoop:
-								return true;
-							case ELoopMode::ForceNonLoop:
-								return false;
-							}
-							return false;
-						}()
+						.LoopMode = InArgs.LoopMode
 					}));
 		}
 		else

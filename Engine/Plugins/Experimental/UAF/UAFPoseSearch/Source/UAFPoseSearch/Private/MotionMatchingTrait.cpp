@@ -335,7 +335,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						BlendSpacePlayer.PlayRate = DesiredPlayRate;
 						BlendSpacePlayer.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
-						BlendSpacePlayer.bLoop = MotionMatchingState.SearchResult.bLoop;
+						BlendSpacePlayer.LoopMode = MotionMatchingState.SearchResult.bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
 						FactoryParams.PushPublicTrait(BlendSpacePlayer);
 					}
 					else
@@ -344,7 +344,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
 						AnimSequencePlayer.PlayRate = DesiredPlayRate;
 						AnimSequencePlayer.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
-						AnimSequencePlayer.bLoop = MotionMatchingState.SearchResult.bLoop;
+						AnimSequencePlayer.LoopMode = MotionMatchingState.SearchResult.bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
 						FactoryParams.PushPublicTrait(AnimSequencePlayer);
 					}
 
