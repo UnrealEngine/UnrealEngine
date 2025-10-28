@@ -34,6 +34,10 @@ UnrealCloudDDC:
   # And you would typically not want to extend the lifetime of refs based on them being accessed by scheduled tasks
   EnableLastAccessTracking: {{ default "false" $config.EnableLastAccessTracking }}
 
+{{- if hasKey $config "RemoveReferencesOnBlobDeletion" }}
+  RemoveReferencesOnBlobDeletion: {{ $config.RemoveReferencesOnBlobDeletion }}
+{{- end }}
+
 {{ if $config.StorageImplementations }}
   StorageImplementations:
   {{- range $config.StorageImplementations -}}

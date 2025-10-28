@@ -87,9 +87,8 @@ namespace Jupiter.Implementation
 
 				_logger.LogInformation("Running Orphan GC For StoragePool: {StoragePool}", policy.StoragePool);
 				namespacesThatHaveBeenChecked.AddRange(namespacesThatSharePool);
-				// only consider blobs that have been around for 60 minutes
-				// this due to cases were blobs are uploaded first
-				DateTime cutoff = DateTime.Now.AddMinutes(-60);
+				// only consider blobs that have been around for long enough
+				DateTime cutoff = DateTime.Now.AddMinutes(-1 * _gcSettings.CurrentValue.OrphanBlobCutoffDurationMinutes);
 				await Parallel.ForEachAsync(_blobService.ListObjectsAsync(@namespace, cancellationToken),
 					new ParallelOptions { MaxDegreeOfParallelism = _gcSettings.CurrentValue.OrphanGCMaxParallelOperations, CancellationToken = cancellationToken },
 					async (tuple, ctx) =>

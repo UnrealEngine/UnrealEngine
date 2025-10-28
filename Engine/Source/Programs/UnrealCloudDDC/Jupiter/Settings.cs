@@ -141,6 +141,11 @@ namespace Jupiter
 		/// Set to enable using the new last access service which is registered as a background service
 		/// </summary>
 		public bool UseLastAccessBackgroundService { get; set; } = false;
+
+		/// <summary>
+		/// Remove the incoming blob references when the blob is deleted
+		/// </summary>
+		public bool RemoveReferencesOnBlobDeletion { get; set; } = true;
 	}
 
 	public class MongoSettings
@@ -269,6 +274,11 @@ namespace Jupiter
 		public bool WriteDeleteToReplicationLog { get; set; } = false;
 		public NamespacePolicy.StoragePoolGCMethod DefaultGCPolicy { get; set; } = NamespacePolicy.StoragePoolGCMethod.LastAccess;
 		public bool AllowBlockMetadataCleanup { get; set; } = true;
+
+		/// <summary>
+		/// How long a blob needs to be around before its considered for potential GC
+		/// </summary>
+		public int OrphanBlobCutoffDurationMinutes { get; set; } = 60;
 	}
 
 	public class UpstreamRelaySettings

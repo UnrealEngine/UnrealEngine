@@ -56,6 +56,10 @@ UnrealCloudDDC:
   UseLastAccessBackgroundService: {{ $config.UseLastAccessBackgroundService }}
 {{- end }}
 
+{{- if hasKey $config "RemoveReferencesOnBlobDeletion" }}
+  RemoveReferencesOnBlobDeletion: {{ $config.RemoveReferencesOnBlobDeletion }}
+{{- end }}
+
 {{ if $config.StorageImplementations }}
   StorageImplementations:
   {{- range $config.StorageImplementations -}}

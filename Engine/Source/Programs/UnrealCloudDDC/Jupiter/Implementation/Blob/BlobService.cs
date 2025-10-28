@@ -1075,7 +1075,11 @@ public class BlobService : IBlobService
 		// if the blob store delete fails on the other hand we will still run a delete again during GC (as the blob is still orphaned at that point)
 		// this assumes that blob gc is based on scanning the root blob store
 		await _blobIndex.RemoveBlobFromAllRegionsAsync(ns, blob, cancellationToken: cancellationToken);
-		await _blobIndex.RemoveReferencesAsync(ns, blob, null, cancellationToken);
+
+		if (_settings.CurrentValue.RemoveReferencesOnBlobDeletion)
+		{
+			await _blobIndex.RemoveReferencesAsync(ns, blob, null, cancellationToken);
+		}
 
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -1122,7 +1126,10 @@ public class BlobService : IBlobService
 		await Parallel.ForEachAsync(namespaces, cancellationToken, async (ns, token) =>
 		{
 			await _blobIndex.RemoveBlobFromAllRegionsAsync(ns, blob, cancellationToken: token);
-			await _blobIndex.RemoveReferencesAsync(ns, blob, null, token);
+			if (_settings.CurrentValue.RemoveReferencesOnBlobDeletion)
+			{
+				await _blobIndex.RemoveReferencesAsync(ns, blob, null, token);
+			}
 		});
 
 		// let each blob store figure out how it could effectively clear a storage pool
