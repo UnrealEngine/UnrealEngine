@@ -9,9 +9,8 @@ import dashboard from "horde/backend/Dashboard";
 import { ChangeButton } from "horde/components/ChangeButton";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { getHordeTheme } from "horde/styles/theme";
-import { DashboardPreference, GetArtifactResponse } from "horde/backend/Api";
-import { isBright } from "horde/base/utilities/colors";
-import { CheckListOption, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles } from "./testAutomationCommon";
+import { GetArtifactResponse } from "horde/backend/Api";
+import { CheckListOption, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { JobArtifactsModal } from "horde/components/artifacts/ArtifactsModal";
 import { getJobParams, JobContext } from "./phaseCompare";
@@ -130,6 +129,11 @@ const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, tog
                             <FontIcon style={{ fontSize: 12, color: color }} iconName="Square" />
                         </Stack>
                         <Text style={{fontSize: 11}}>{phase.outcome}</Text>
+                        {!!phase.tags &&
+                            <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}} style={{paddingLeft: 6}}>
+                                {phase.tags.map(tag => <Stack style={{backgroundColor: tagColors.getTagColor(tag), borderRadius: 5, padding: '0px 4px', opacity: 0.8}}><Text style={{fontSize: 11, whiteSpace: 'nowrap'}}>#{tag}</Text></Stack>)}
+                            </Stack>
+                        }
                     </Stack>
                 </Stack>
                 <Stack horizontalAlign="end" grow style={{paddingRight: 12}}>
@@ -208,10 +212,11 @@ const onRenderSuggestionsItem = (item: ITag) => {
 
 const onRenderItem = (props: IPickerItemProps<ITag>) => {
     const item = props.item;
+    const isTag = item.name.startsWith("#");
     return <Stack key={`picker_item_${item.name}`} horizontal verticalAlign="center" verticalFill={true} style={{ marginRight: 2 }}>
                 <TooltipHost content={item.name} delay={0} closeDelay={500}>
                     <FontIcon
-                        style={{ fontSize: 13, padding: 4, paddingTop: 5, cursor: 'pointer', backgroundColor: styles.defaultFilter.backgroundColor, borderRadius: 3, color: 'white'}}
+                        style={{ fontSize: 13, padding: 4, paddingTop: 5, cursor: 'pointer', backgroundColor: isTag? tagColors.getTagColor(getTextFromTag(item)) : styles.defaultFilter.backgroundColor, borderRadius: 3, color: 'white'}}
                         iconName="Filter"
                         title="Remove"
                         onClick={props.onRemoveItem} />
@@ -223,22 +228,29 @@ const getTextFromTag = (item: ITag) => item.name;
 
 const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onChange: (items: string[]) => void, onFocus?: () => void, onBlur?: () => void}> = ({ phases, selected, onChange, onFocus, onBlur }) => {
     const [filters, setFilters] = useState<ITag[]>([]);
+    const phaseTokens = useRef<ITag[]>();
     const phaseTags = useRef<ITag[]>();
 
     useEffect(() => {
         const tokens: ITag[] = (new Set(phases.map(p => (p.name.split('.'))).flat())).keys().map(token => ({key: token.toLowerCase(), name: token})).toArray().sort((a, b) => a.key.length - b.key.length);
-        const tags: ITag[] = phases.map(p => ({key: `@${p.name.toLowerCase()}`, name: `@${p.name}`}));
-        phaseTags.current = [...tokens, ...tags];
+        const names: ITag[] = phases.map(p => ({key: `@${p.name.toLowerCase()}`, name: `@${p.name}`}));
+        const tags: ITag[] = (new Set(phases.map(p => p.tags ?? []).flat())).keys().map(t => ({key: `#${t.toLowerCase()}`, name: `#${t}`})).toArray().sort((a, b) => a.key.length - b.key.length);
+        phaseTokens.current = [...tokens, ...names];
+        phaseTags.current = tags;
         selected && setFilters(selected.map(i => ({key: i, name: i})));
     }, [phases]);
     
     const filterSelectedTests = useCallback((filterText: string): ITag[] => {
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
-        const closestTags = phaseTags.current?.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray() ?? [];
-        const isTagExist = closestTags.find((tag) => tag.key === lowerText);
-        if (!isTagExist) closestTags.splice(0, 0, {key: lowerText, name: filterText});
-        return closestTags;
+        if (filterText.startsWith("#")) {
+            const closestTags = phaseTags.current?.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray() ?? [];
+            return closestTags;
+        }
+        const closestTokens = phaseTokens.current?.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray() ?? [];
+        const isTokenExist = closestTokens.find((tag) => tag.key === lowerText);
+        if (!isTokenExist) closestTokens.splice(0, 0, {key: lowerText, name: filterText});
+        return closestTokens;
     }, [phases]);
 
     return <TagPicker
@@ -254,14 +266,14 @@ const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onC
                 selectedItems={filters}
                 onResolveSuggestions={filterSelectedTests}
                 getTextFromItem={getTextFromTag}
-                onChange={(tags) => {
-                    let items = tags ?? [];
-                    const uniqueTags = new Set(items.map(i => i.key));
-                    items = uniqueTags.keys().map(k => items.find(i => i.key === k)!).toArray();
+                onChange={(tokens) => {
+                    let items = tokens ?? [];
+                    const uniqueTokens = new Set(items.map(i => i.key));
+                    items = uniqueTokens.keys().map(k => items.find(i => i.key === k)!).toArray();
                     setFilters(items);
                     onChange(items.map(t => t.name));
                 }}
-                inputProps={{ placeholder: "Filter names", onFocus: onFocus, onBlur: onBlur }}
+                inputProps={{ placeholder: "Filter names and #tags", onFocus: onFocus, onBlur: onBlur }}
             />
 }
 
@@ -351,6 +363,13 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
             comparisonContext.reset();
         }
     }, [])
+
+    useEffect(() => {
+        if (!!sessionDetails) {
+            const tagNames: string[] = (new Set(sessionDetails.phases.map(p => p.tags ?? []).flat())).keys().toArray().sort((a, b) => a.length - b.length);
+            tagColors.setTagColors(tagNames);
+        }
+    }, [sessionDetails]);
 
     useEffect(() => {
         handler.queryTestData(testDataId).then((fetchedSessionDetails) => {
@@ -567,10 +586,10 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                             </Stack>
 
                             <Stack verticalAlign='center' style={{ height: '100%' }}>
-                                <TooltipHost content='Filter phases by name'>
+                                <TooltipHost content='Filter phases by name and tag'>
                                     <PhaseFilter
                                         phases={sessionDetails.phases}
-                                        selected={phaseFiltersContext.getFilteredNames(testId)}
+                                        selected={[...phaseFiltersContext.getFilteredNames(testId), ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? []]}
                                         onChange={(items => {
                                             phaseFiltersContext.setFilteredNames(testId, items);
                                             updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases));

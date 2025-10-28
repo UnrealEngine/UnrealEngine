@@ -36,11 +36,18 @@ export class TestHistoryGraph {
         this.metaRefs = this.handler.filteredMetadata.filter((m) => this.status.includesMetadata(m) && (!selectedMetaKeys || selectedMetaKeys.includes(m.id)));
         const commonMetaKeys = this.commonMetaKeys = this.commonMetaKeys ?? MetadataRef.identifyCommonKeys(this.metaRefs);
 
+        const selectedTagRefs = this.handler.selectedTags;
+
         this.sessions = [];
         this.metaInfo = new Map();
 
         this.metaRefs.forEach((meta, index) => {
             const metaLastSession = this.status.getLastSession(meta);
+            if (!!metaLastSession && !!selectedTagRefs
+                && !this.status.sessions.get(meta)!.includeTags(selectedTagRefs)) {
+                // skip if it filters by tags and no tag match
+                return;
+            }
             this.metaStatus.set(meta, !metaLastSession? TestOutcome.Unspecified : metaLastSession.outcome);
 
             const elements: string[] = meta.getValuesExcept(commonMetaKeys);

@@ -55,6 +55,7 @@ export class TestDataV2 implements TestVersionFetcher {
 
         const streamId = streamRef.id;
         const tests: Map<string, TestNameRef> = new Map(streamRef.tests.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
+        const tags: Map<string, TestTagRef> = new Map(streamRef.tags.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
         const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= this.version).map((m) => [m.id, m]));
 
         const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000));
@@ -69,13 +70,17 @@ export class TestDataV2 implements TestVersionFetcher {
                 const testSession = this.createTestSession(session);
                 const testNameRef = tests.get(testSession.nameRef);
                 const metadataRef = meta.get(testSession.metadataId);
+                const tagRefs = testSession.tagIds?.map((id) => tags.get(id)).filter((ref) => !!ref);
+                if (!!tagRefs && !!testNameRef) {
+                    testNameRef.updateTags(tagRefs);
+                }
                 if (!!testNameRef && !!metadataRef) {
                     status.addSession(testNameRef, metadataRef, testSession);
                     if (onAdd) onAdd(testSession);
-                }
+                }                
             });
         }
-
+        
     }
 
     async fetchTestData(testDataId: string): Promise<TestSessionDetails | undefined> {
@@ -97,6 +102,7 @@ export class TestDataV2 implements TestVersionFetcher {
     async fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean> {
 
         const streamId = streamRef.id;
+        const tags: Map<string, TestTagRef> = new Map(streamRef.tags.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
         const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= this.version).map((m) => [m.id, m]));
 
         if (!status.test.phases) {
@@ -104,17 +110,21 @@ export class TestDataV2 implements TestVersionFetcher {
             status.test.phases = new Map(responses.map(i => i.phases.map(p => this.createPhaseRef(p))).flat().map(p => [p.key, p]));
         }
         
-        const phaseId = status.test.phases.get(phaseKey)?.id;
-        if (phaseId) {
+        const phaseRef = status.test.phases.get(phaseKey);
+        if (phaseRef) {
             const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000));
             const maxQueryDate = new Date();
     
-            const responses = await getTestPhaseSessionsV2([streamId], [phaseId], minQueryDate.toISOString(), maxQueryDate.toISOString());
+            const responses = await getTestPhaseSessionsV2([streamId], [phaseRef.id], minQueryDate.toISOString(), maxQueryDate.toISOString());
             responses.forEach((session) => {
                 if (session.streamId !== streamId) {
                     return;
                 }
                 const phaseSession = this.createPhaseSession(session);
+                const tagRefs = phaseSession.tagIds?.map((id) => tags.get(id)).filter((ref) => !!ref);
+                if (!!tagRefs) {
+                    phaseRef.updateTags(tagRefs);
+                }
                 const metadataRef = meta.get(phaseSession.metadataId);
                 if (!!metadataRef) {
                     status.addPhaseSession(metadataRef, phaseKey, phaseSession);
@@ -130,7 +140,7 @@ export class TestDataV2 implements TestVersionFetcher {
 
     private testNameRefMap: Map<string, TestNameRef> = new Map();
     private metadataRefMap: Map<string, MetadataRef> = new Map();
-    private testTageRefMap: Map<string, TestTagRef> = new Map();
+    private testTagRefMap: Map<string, TestTagRef> = new Map();
 
     private createTestNameRef(test: GetTestNameResponse): TestNameRef {
         const globalKey = test.id;
@@ -156,10 +166,10 @@ export class TestDataV2 implements TestVersionFetcher {
 
     private createTagRef(item: GetTestTagResponse): TestTagRef {
         const globalKey = item.id;
-        let tag = this.testTageRefMap.get(globalKey);
+        let tag = this.testTagRefMap.get(globalKey);
         if (!tag) {
             tag = new TestTagRef(item.id, item.name, this.version);
-            this.testTageRefMap.set(globalKey, tag);
+            this.testTagRefMap.set(globalKey, tag);
         }
 
         return tag;
@@ -177,6 +187,7 @@ export class TestDataV2 implements TestVersionFetcher {
         result.phasesUnspecifiedCount = test.phasesUndefinedCount;
         result.jobId = test.jobId;
         result.stepId = test.stepId;
+        result.tagIds = test.tagIds;
 
         return result;
     }
@@ -188,6 +199,7 @@ export class TestDataV2 implements TestVersionFetcher {
         result.errorFingerprint = phase.errorFingerprint;
         result.jobId = phase.jobId;
         result.stepId = phase.stepId;
+        result.tagIds = phase.tagIds;
 
         return result;
     }
@@ -210,6 +222,7 @@ export class TestDataV2 implements TestVersionFetcher {
                                 : testDetails.summary.phasesTotalCount > 0 ?
                                     TestOutcome.Success : TestOutcome.Skipped;
         result.preflightCommitId = testData.preflightCommitId;
+        result.tags = testDetails.tags;
 
         // search for known metadata
         const metaFilter = new Map(Object.entries(testDetails.metadata).map(([key, value]) => [key, [value]]));
@@ -226,6 +239,7 @@ export class TestDataV2 implements TestVersionFetcher {
     private createPhaseStatus(phase: PhaseSessionDetailsResponse, deviceRefs: Map<string, DeviceRef>, parent: TestSessionDetails) {
         const devices = phase.deviceKeys.map(key => deviceRefs.get(key) ?? new DeviceRef(key));
         const result = new TestPhaseStatusV2(phase, devices, parent);
+        result.tags = phase.tags;
 
         return result;
     }

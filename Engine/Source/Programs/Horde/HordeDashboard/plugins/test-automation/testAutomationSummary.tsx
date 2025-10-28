@@ -3,7 +3,7 @@
 import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IContextualMenuItem, IContextualMenuProps, IComboBoxOption } from "@fluentui/react";
 import { useState, useEffect, useCallback, memo } from "react";
 import { observer } from "mobx-react-lite";
-import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus } from "./testData";
+import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
 import { TestOutcome } from './api';
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
@@ -356,7 +356,7 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
             </Stack>
 });
 
-const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
+const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], selectedTags: TestTagRef[] | undefined, handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
     const filteredMetadata = handler.filteredMetadata;
 
     const testMeta: Map<string, [TestNameRef, MetadataRef[]][]> = new Map();
@@ -382,6 +382,11 @@ const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestN
 
             const session = metaStatus.getLastSession();
             if (!session) return;
+
+            if (!!selectedTags && !metaStatus.includeTags(selectedTags)) {
+                // skip if it filters by tags and no tag match
+                return;
+            }
 
             const outcome = session.outcome;
             if ( outcome === TestOutcome.Failure || outcome === TestOutcome.Unspecified ) {
@@ -442,7 +447,9 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
         return null;
     }
 
-    const [failingTestSessions, passingTestSessions, testMetaKeys] = filterSessionsWithMetaMask(testStatus, filteredTests, handler);
+    const selectedTags = handler.selectedTags;
+
+    const [failingTestSessions, passingTestSessions, testMetaKeys] = filterSessionsWithMetaMask(testStatus, filteredTests, selectedTags, handler);
 
     const testSummaryTemplate =([test, sessions]) => {
 

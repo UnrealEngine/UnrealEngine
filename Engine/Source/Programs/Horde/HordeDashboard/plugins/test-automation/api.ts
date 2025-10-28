@@ -319,6 +319,9 @@ export type GetTestPhaseSessionResponse = {
 
     /// The error finerprint from the event stream
     errorFingerprint?: string;
+
+    /// The tag ids associated with the phase session
+    tagIds?: string[]
 }
 
 export type TestSessionSummaryResponse = {
@@ -373,6 +376,9 @@ export type PhaseSessionDetailsResponse = {
     
     /// The event stream path that details the phase events
     eventStreamPath?: string;
+
+    /// The tag associated with the phase session
+    tags?: string[]
 }
 
 export type DeviceDetailsResponse = {

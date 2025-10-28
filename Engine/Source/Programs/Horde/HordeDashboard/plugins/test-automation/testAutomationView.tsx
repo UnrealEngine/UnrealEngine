@@ -10,7 +10,7 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
-import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar } from "./testAutomationCommon";
+import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar, tagColors } from "./testAutomationCommon";
 import { TestPhasesView } from "./testAutomationPhaseView";
 import { JobStepTestDataItem } from "./api";
 
@@ -45,18 +45,20 @@ const onRenderSuggestionsItem = (item: ITag) => {
 
 const onRenderItem = (props: IPickerItemProps<ITag>) => {
     const item = props.item;
+    const isTag = item.name.startsWith("#");
     return <Stack style={{ marginTop: 2, marginLeft: 3 }} key={`picker_item_${item.name}`}>
-        <PrimaryButton
-            iconProps={{ iconName: "Cancel", styles: { root: { fontSize: 12, margin: 0, padding: 0 } } }}
-            styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0, paddingLeft: 3 }}}
-            style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset"}}
-            text={item.name}
-            title={item.name}
-            onClick={props.onRemoveItem} />
-    </Stack>;
+                <PrimaryButton
+                    iconProps={{ iconName: "Cancel", styles: { root: { fontSize: 12, margin: 0, padding: 0 } } }}
+                    styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0, paddingLeft: 3 }}}
+                    style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset", backgroundColor: isTag ? tagColors.getTagColor(getTextFromTag(item)) : undefined }}
+                    text={item.name}
+                    title={item.name}
+                    onClick={props.onRemoveItem} />
+            </Stack>;
 }
 
 const getTextFromTag = (item: ITag) => item.name;
+const getTagNameFromTag = (item: ITag) => item.name.substring(1);
 
 const TestChooser: React.FC = observer(() => {
     
@@ -75,14 +77,14 @@ const TestChooser: React.FC = observer(() => {
         }
     }, [handler.searchUpdated]);
 
-    const testTags: ITag[] = streamTests.map(t => ({key: `@${t.toLowerCase()}`, name: `@${t}`}));
+    const testNames: ITag[] = streamTests.map(t => ({key: `@${t.toLowerCase()}`, name: `@${t}`}));
     const filterSelectedTests = useCallback((filterText: string, _: ITag[]): ITag[] => {
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
-        const closestTags = testTags.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
-        const isTagExist = closestTags.find((tag) => tag.key === lowerText);
-        if (!isTagExist) closestTags.splice(0, 0, {key: lowerText, name: filterText});
-        return closestTags;
+        const closestNames = testNames.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
+        const isTagExist = closestNames.find((tag) => tag.key === lowerText);
+        if (!isTagExist) closestNames.splice(0, 0, {key: lowerText, name: filterText});
+        return closestNames;
     }, [handler.queryLoading, handler.searchUpdated]);
 
     const selectedItems: ITag[] = testsSelection.keys().toArray().map((key) => ({key: key.toLowerCase(), name: key} as ITag));
@@ -109,6 +111,62 @@ const TestChooser: React.FC = observer(() => {
                             testsSelection.values().forEach(key => handler.removeTest(key));
                         }
                         setTestsSelection(new Set(handler.filterState.tests ?? []));
+                    }}
+                />                
+            </Stack>
+        </Stack>
+});
+
+const TagChooser: React.FC = observer(() => {
+    
+    handler.subscribeToFilter();
+    handler.subscribeToSearch();
+
+    const ctags: Set<string> = new Set<string>(handler.filterState.tags ?? []);
+    const streamTags = handler.allStreamTestTags;
+
+    const [tagsSelection, setTagsSelection] = useState<Set<string>>(ctags);
+
+    useEffect(() => {
+        // keep input selection in sync
+        if (tagsSelection.size !== ctags.size || tagsSelection.keys().some(s => !ctags.has(s))) {
+            setTagsSelection(ctags);
+        }
+    }, [handler.searchUpdated]);
+
+    const testTags: ITag[] = streamTags.map(t => ({key: t.toLowerCase(), name: `#${t}`}));
+    const filterSelectedTags = useCallback((filterText: string, _: ITag[]): ITag[] => {
+        if (filterText.startsWith("#")) filterText = filterText.substring(1);
+        if (filterText.length < 2) return [];
+        const lowerText = filterText.toLowerCase();
+        const closestTags = testTags.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
+        return closestTags;
+    }, [handler.queryLoading, handler.searchUpdated]);
+
+    const selectedItems: ITag[] = tagsSelection.keys().toArray().map((key) => ({key: key.toLowerCase(), name: `#${key}`} as ITag));
+
+    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
+            <Label style={{ paddingTop: 5, paddingRight: 5 }}>Tags</Label>
+            <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 12 }} grow>
+                <TagPicker
+                    disabled={!handler.stream}
+                    styles={{ input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
+                    onRenderItem={onRenderItem}
+                    onRenderSuggestionsItem={onRenderSuggestionsItem}
+                    removeButtonAriaLabel="Remove"
+                    selectionAriaLabel="Selected tags"
+                    selectedItems={selectedItems}
+                    onResolveSuggestions={filterSelectedTags}
+                    getTextFromItem={getTagNameFromTag}
+                    onChange={(tags) => {
+                        if (!!tags) {
+                            const keys = tags!.map(getTagNameFromTag);
+                            keys.forEach((key) => handler.addTag(key));
+                            tagsSelection.difference(new Set(keys)).values().forEach(key => handler.removeTag(key));
+                        } else {
+                            tagsSelection.values().forEach(key => handler.removeTag(key));
+                        }
+                        setTagsSelection(new Set(handler.filterState.tags ?? []));
                     }}
                 />                
             </Stack>
@@ -222,6 +280,9 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
                 </Stack>
                 <Stack key="chooser_test">
                     <TestChooser />
+                </Stack>
+                <Stack key="chooser_tag">
+                    <TagChooser />
                 </Stack>
                 {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
                 <Stack>
@@ -365,6 +426,11 @@ export const TestAutomationView: React.FC = () => {
     useEffect(() => {
         initialized && handler.syncSearchParam(searchParams.toString());
     }, [searchParams]);
+
+    useEffect(() => {
+        const allTags = handler.allStreamTestTags;
+        tagColors.setTagColors(allTags);
+    }, [handler.stream]);
 
     const { hordeClasses, modeColors } = getHordeStyling();
 

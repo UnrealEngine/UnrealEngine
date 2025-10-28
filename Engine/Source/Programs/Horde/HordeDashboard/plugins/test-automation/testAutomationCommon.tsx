@@ -9,6 +9,8 @@ import { PhaseHistoryGraph } from "./phaseHistoryGraph";
 import { projectStore } from "horde/backend/ProjectStore";
 import { getHordeStyling } from "horde/styles/Styles";
 
+import * as d3 from "d3";
+
 export type PhaseSessionCallback = (session: PhaseSessionResult) => void;
 
 export const styles = {
@@ -501,6 +503,7 @@ class PhaseFiltersContext {
     constructor() {
         this._outcomeOptions = getPhaseOutcomeOptions();
         this._names = new Map();
+        this._tags = new Map();
     }
 
     get outcomeOptions() {
@@ -510,7 +513,8 @@ class PhaseFiltersContext {
     filterTestPhases(testId: string, phases: TestPhaseStatus[]) {
         const outcomes = this.getFilteredOutcomes();
         const names = this.getFilteredNames(testId);
-        return phases.filter(phase => phase.isMatch(names, outcomes));
+        const tags = this.getFilteredTags(testId);
+        return phases.filter(phase => phase.isMatch(names, outcomes, tags));
     }
 
     getFilteredOutcomes() {
@@ -542,11 +546,30 @@ class PhaseFiltersContext {
     }
 
     setFilteredNames(testId: string, names: string[]) {
-        this._names.set(testId, names.map(n => n.toLowerCase()));
+        const filteredNames = names.filter(i => !i.startsWith("#"));
+        this._names.set(testId, filteredNames.map(n => n.toLowerCase()));
+        if (filteredNames.length !== names.length) {
+            this.setFilteredTags(testId, names.filter(i => i.startsWith("#")).map(i => i.substring(1).toLowerCase()));
+        } else {
+            this.setFilteredTags(testId, []);
+        }
+    }
+
+    getFilteredTags(testId: string) {
+        return this._tags.get(testId);
+    }
+
+    setFilteredTags(testId: string, tags: string[]) {
+        if (tags.length === 0) {
+            this._tags.delete(testId);
+        } else {
+            this._tags.set(testId, tags);
+        }
     }
 
     private _outcomeOptions: ICheckListOption[];
     private _names: Map<string, string[]>;
+    private _tags: Map<string, string[]>;
 }
 export const phaseFiltersContext = new PhaseFiltersContext();
 
@@ -794,3 +817,29 @@ export const PhaseArtifactsModal: React.FC<{ phase: TestPhaseStatus, artifactPat
             </Modal>
         </Stack>
 }
+
+class TagColors {
+    
+    setTagColors(tagNames: string[]) {
+        // Strip off the leading "#" tag indicator if it's present
+        const cleanTagNames = tagNames.map(t => t.startsWith("#") ? t.substring(1) : t);
+
+        // Only reset the colors if the requested tag array is different than what we've already got
+        if ((tagNames.length > 0) && (JSON.stringify(this._tagColors.domain()) !== JSON.stringify(cleanTagNames))) {
+            this._tagColors.domain(Array.from(cleanTagNames));
+        }
+    }
+
+    getTagColor(tag: string) {
+        // Strip off the leading "#" tag indicator if it's present
+        if (tag.startsWith("#")) {
+            tag = tag.substring(1);
+        }
+        return this._tagColors(tag) as string;
+    }
+
+    private _tagColorRange = dashboard.darktheme ? [...d3.schemeDark2, ...d3.schemeCategory10] : [...d3.schemeSet2,...d3.schemeTableau10];
+    private _tagColors = d3.scaleOrdinal().range(this._tagColorRange);
+}
+export const tagColors = new TagColors();
+
