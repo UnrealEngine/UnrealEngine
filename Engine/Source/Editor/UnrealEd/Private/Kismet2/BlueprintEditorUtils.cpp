@@ -387,7 +387,7 @@ void UE::Private::ForEachObjectReference(const UObject* RootObject, TFunctionRef
 		FReferenceFinder Finder( References );
 		Finder.FindReferences( const_cast<UObject*>(CurrentObject) );
 
-		for(UObject* Obj: References)
+		for(UObject* Obj: References) //-V1078
 		{
 			if(VisitedObjects.Contains(Obj))
 			{
