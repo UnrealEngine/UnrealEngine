@@ -15,14 +15,9 @@ namespace Private
     {
         enum
         {
-            Value =
-                TOr<
-                    TAreTypesEqual<DestinationElementType, SourceElementType>,
-                    TAnd<
-                        TIsBitwiseConstructible<DestinationElementType, SourceElementType>,
-                        TIsTriviallyDestructible<SourceElementType>
-                    >
-                >::Value
+            Value = TAreTypesEqual<DestinationElementType, SourceElementType>::Value ||
+                (TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value &&
+                 TIsTriviallyDestructible<SourceElementType>::Value)
         };
     };
 }

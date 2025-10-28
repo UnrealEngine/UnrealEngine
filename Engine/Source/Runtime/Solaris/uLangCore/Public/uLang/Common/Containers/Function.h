@@ -235,13 +235,14 @@ namespace Private
     };
 
     template <typename T>
-    struct TIsNullableBinding :
-        TOr<
-            TIsPointer<T>,
-            TIsMemberPointer<T>,
-            TIsTFunction<T>
-        >
+    struct TIsNullableBinding
     {
+        enum
+        {
+            Value = TIsPointer<T>::Value || 
+				TIsMemberPointer<T>::Value || 
+				TIsTFunction<T>::Value
+        };
     };
 
     template <typename T>
@@ -561,9 +562,7 @@ namespace Private
         template <
             typename FunctorType,
             typename = typename TEnableIf<
-                TNot<
-                    TIsSame<TFunctionRefBase, typename TDecay<FunctorType>::Type>
-                >::Value
+                !std::is_same_v<TFunctionRefBase, typename TDecay<FunctorType>::Type>
             >::Type
         >
         TFunctionRefBase(FunctorType&& InFunc)
@@ -660,12 +659,13 @@ namespace Private
     struct TFuncCanBindToFunctor;
 
     template <typename FunctorType, typename Ret, typename... ParamTypes>
-    struct TFuncCanBindToFunctor<Ret(ParamTypes...), FunctorType> :
-        TAnd<
-            TIsInvocable<FunctorType, ParamTypes...>,
-            TFunctorReturnTypeIsCompatible<FunctorType, Ret, ParamTypes...>
-        >
+    struct TFuncCanBindToFunctor<Ret(ParamTypes...), FunctorType>
     {
+        enum
+        {
+            Value = TIsInvocable<FunctorType, ParamTypes...>::Value &&
+                TFunctorReturnTypeIsCompatible<FunctorType, Ret, ParamTypes...>::Value
+        };
     };
 
     template <typename FunctorType, typename... ParamTypes>
@@ -777,10 +777,8 @@ public:
     template <
         typename FunctorType,
         typename = typename TEnableIf<
-            TAnd<
-                TNot<TIsTFunctionRef<typename TDecay<FunctorType>::Type>>,
-                Private::TFuncCanBindToFunctor<FuncType, typename TDecay<FunctorType>::Type>
-            >::Value
+            !TIsTFunctionRef<typename TDecay<FunctorType>::Type>::Value &&
+            Private::TFuncCanBindToFunctor<FuncType, typename TDecay<FunctorType>::Type>::Value
         >::Type
     >
     TFunctionRef(FunctorType&& InFunc)
@@ -854,10 +852,8 @@ public:
     template <
         typename FunctorType,
         typename = typename TEnableIf<
-            TAnd<
-                TNot<TIsTFunction<typename TDecay<FunctorType>::Type>>,
-                Private::TFuncCanBindToFunctor<FuncType, FunctorType>
-            >::Value
+            !TIsTFunction<typename TDecay<FunctorType>::Type>::Value &&
+            Private::TFuncCanBindToFunctor<FuncType, FunctorType>::Value
         >::Type
     >
     TFunction(FunctorType&& InFunc)
@@ -951,10 +947,9 @@ public:
     template <
         typename FunctorType,
         typename = typename TEnableIf<
-            TAnd<
-                TNot<TOr<TIsTUniqueFunction<typename TDecay<FunctorType>::Type>, TIsTFunction<typename TDecay<FunctorType>::Type>>>,
-                Private::TFuncCanBindToFunctor<FuncType, FunctorType>
-            >::Value
+            Private::TFuncCanBindToFunctor<FuncType, FunctorType>::Value && 
+				!(TIsTUniqueFunction<typename TDecay<FunctorType>::Type>::Value ||
+                  TIsTFunction<typename TDecay<FunctorType>::Type>::Value)
         >::Type
     >
     TUniqueFunction(FunctorType&& InFunc)

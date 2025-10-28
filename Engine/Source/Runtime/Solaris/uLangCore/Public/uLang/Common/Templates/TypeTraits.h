@@ -167,7 +167,7 @@ template <typename T> struct TIsMemberPointer<const volatile T> { enum { Value =
 template <typename T>
 struct TIsPODType
 {
-    enum { Value = TOrValue<__is_pod(T) || __is_enum(T), TIsArithmetic<T>, TIsPointer<T>>::Value };
+    enum { Value = __is_pod(T) || __is_enum(T) || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
 };
 
 #if defined(_MSC_VER) && _MSC_VER >= 1900
@@ -323,7 +323,7 @@ template<typename T> struct TIsRValueReferenceType<T&&> { enum { Value = true };
 template<typename T>
 struct TIsZeroConstructType
 {
-    enum { Value = TOr<TIsEnum<T>, TIsArithmetic<T>, TIsPointer<T>>::Value };
+    enum { Value = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
 };
 
 /*-----------------------------------------------------------------------------
@@ -370,7 +370,8 @@ template <typename T>
 struct TCallTraitsBase
 {
 private:
-    enum { PassByValue = TOr<TAndValue<(sizeof(T) <= sizeof(void*)), TIsPODType<T>>, TIsArithmetic<T>, TIsPointer<T>>::Value };
+    enum { PassByValue = ((sizeof(T) <= sizeof(void*)) && TIsPODType<T>::Value) || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
+
 public:
     using ValueType = T;
     using Reference = T&;
@@ -436,7 +437,7 @@ struct TTypeTraitsBase
 
     // There's no good way of detecting this so we'll just assume it to be true for certain known types and expect
     // users to customize it for their custom types.
-    enum { IsBytewiseComparable = TOr<TIsEnum<T>, TIsArithmetic<T>, TIsPointer<T>>::Value };
+    enum { IsBytewiseComparable = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
 };
 
 /**

@@ -33,10 +33,8 @@ namespace uLang
         template <
             typename FunctorType,
             typename = typename TEnableIf<
-                TAnd<
-                    TNot<TIsTFunction<typename TDecay<FunctorType>::Type>>,
-                    Private::TFuncCanBindToFunctor<void(ParamTypes...), FunctorType>
-                >::Value
+                !TIsTFunction<typename TDecay<FunctorType>::Type>::Value &&
+                Private::TFuncCanBindToFunctor<void(ParamTypes...), FunctorType>::Value
             >::Type
         >
         SubscriberId Subscribe(FunctorType&& InFunc)

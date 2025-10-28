@@ -127,7 +127,7 @@ template <typename T>
 struct TUseBitwiseSwap
 {
     // We don't use bitwise swapping for 'register' types because this will force them into memory and be slower.
-    enum { Value = !TOrValue<__is_enum(T), TIsPointer<T>, TIsArithmetic<T>>::Value };
+    enum { Value = !(__is_enum(T) || TIsPointer<T>::Value || TIsArithmetic<T>::Value) };
 };
 
 
