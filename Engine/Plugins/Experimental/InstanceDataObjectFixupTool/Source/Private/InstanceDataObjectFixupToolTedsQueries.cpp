@@ -74,14 +74,17 @@ void UInstanceDataObjectFixupToolTedsQueryFactory::ShowFixUpTool(UE::Editor::Dat
 			UE::FPropertyBagRepository::Get().FindNestedInstanceDataObject(Owner, true,
 				[Owner](UObject* NestedObject)
 				{
-					FInstanceDataObjectFixupToolModule::Get().CreateDataRecoveryToolDialog(NestedObject, Owner);
+					FTopLevelAssetPath ClassPath = Owner->GetClass()->GetClassPathName();
+					FInstanceDataObjectFixupToolModule::Get().CreateDataRecoveryToolDialog(ClassPath);
 				});
 		}
 		else
 		{
-			if (TObjectPtr<UObject> InstanceDataObject = UE::FPropertyBagRepository::Get().FindInstanceDataObject(ObjectColumn->Object.Get()))
+			UObject* Owner = ObjectColumn->Object.Get();
+			if (TObjectPtr<UObject> InstanceDataObject = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Owner))
 			{
-				FInstanceDataObjectFixupToolModule::Get().CreateDataRecoveryToolDialog(InstanceDataObject);
+				FTopLevelAssetPath ClassPath = Owner->GetClass()->GetClassPathName();
+				FInstanceDataObjectFixupToolModule::Get().CreateDataRecoveryToolDialog(ClassPath);
 			}
 		}
 	}

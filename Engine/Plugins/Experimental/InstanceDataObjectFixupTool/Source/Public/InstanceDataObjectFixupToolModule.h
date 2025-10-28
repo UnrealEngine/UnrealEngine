@@ -16,10 +16,18 @@ public:
 	{
 		return FModuleManager::LoadModuleChecked<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool");
 	}
-	
-	UE_API TSharedRef<SDockTab> CreateDataRecoveryToolTab(TOptional<FTopLevelAssetPath> ClassPath = {}) const;
 
-	UE_API void CreateDataRecoveryToolDialog(const UObject* Instance, const UObject* Owner = nullptr) const;
+	UE_API TSharedRef<SDockTab> CreateDataRecoveryToolTab(const TOptional<FTopLevelAssetPath>& ClassPath = {}) const;
+
+	UE_API void CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const;
+
+private:
+	void OnCVarChanged(IConsoleVariable* Var);
+	void RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath = {}) const;
+	void UnregisterTabSpawners() const;
+
+	IConsoleVariable* CVarEnableDataRecoveryTool;
+	FDelegateHandle CVarChangedHandle;
 };
 
 #undef UE_API

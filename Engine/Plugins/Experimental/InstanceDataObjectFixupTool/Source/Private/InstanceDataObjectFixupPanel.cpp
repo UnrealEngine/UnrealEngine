@@ -9,7 +9,6 @@
 #include "InstanceDataObjectFixupDetailCustomization.h"
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
-#include "Editor.h"
 #include "Editor/PropertyEditor/Private/PropertyNode.h"
 #include "TedsAlerts.h"
 #include "UObject/PropertyBagRepository.h"
@@ -19,13 +18,11 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Serialization/ObjectReader.h"
-#include "Serialization/ObjectWriter.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
 
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/OverridableManager.h"
-#include "UObject/TextProperty.h"
 #include "UObject/UObjectThreadContext.h"
 
 #include "UObject/PropertyPathNameTree.h"
@@ -34,8 +31,6 @@
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupPanel"
 
 static const FName NAME_IsLooseMetadata(TEXT("IsLoose"));
-static const FName NAME_ContainsLoosePropertiesMetadata(ANSITEXTVIEW("ContainsLooseProperties"));
-
 
 static bool IsPathOverridden(UObject* Object, const FPropertyPath& Path)
 {
@@ -69,22 +64,16 @@ static bool IsPathOverridden(UObject* Object, const FPropertyPath& Path)
 	EOverriddenPropertyOperation Override = FOverridableManager::Get().GetOverriddenPropertyOperation(Object, VisitorPath);
 	return (Override != EOverriddenPropertyOperation::None);
 }
-
-
-FInstanceDataObjectFixupPanel::FInstanceDataObjectFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms)
+FInstanceDataObjectFixupPanel::FInstanceDataObjectFixupPanel(
+	const TObjectPtr<UObject>& InstanceDataObject,
+	EViewFlags ViewFlags, 
+	const TWeakPtr<TMap<FTopLevelAssetPath,
+	UE::FInstanceDataTransformSet>>& StagedTransforms
+)
 	: InstanceDataObject(InstanceDataObject)
 	, ViewFlags(ViewFlags)
 	, StagedTransforms(StagedTransforms)
 {
-}
-
-FInstanceDataObjectFixupPanel::~FInstanceDataObjectFixupPanel()
-{
-	using namespace UE::Editor::DataStorage;
-
-	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
 }
 
 static bool RemoveCustomizationsWithLooseProperties(const FFieldVariant& FieldVariant, const TSharedPtr<IDetailsView>& DetailsView)
@@ -161,6 +150,11 @@ static bool RemoveCustomizationsWithLooseProperties(const FFieldVariant& FieldVa
 	return false;
 }
 
+void FInstanceDataObjectFixupPanel::RefreshDetailsView()
+{
+	DetailsView->SetObject(InstanceDataObject, true);
+}
+
 TSharedPtr<IDetailsView>& FInstanceDataObjectFixupPanel::GenerateDetailsView(bool bScrollbarOnLeft)
 {
 	FDetailsViewArgs DetailsViewArgs;
@@ -171,6 +165,12 @@ TSharedPtr<IDetailsView>& FInstanceDataObjectFixupPanel::GenerateDetailsView(boo
 	DetailsViewArgs.DetailsNameWidgetOverrideCustomization = MakeShared<FInstanceDataObjectNameWidgetOverride>(SharedThis(this));
 	DetailsViewArgs.bResolveInstanceDataObjects.Emplace(true);
 	DetailsViewArgs.bShowLooseProperties = !HasViewFlag(EViewFlags::HideLooseProperties);
+	DetailsViewArgs.bLockable = false;                                               
+	DetailsViewArgs.bAllowSearch = false;                                            
+	DetailsViewArgs.bSearchInitialKeyFocus = false;                                  
+	DetailsViewArgs.bShowOptions = false;                                            
+	DetailsViewArgs.bAllowFavoriteSystem = false;                                    
+	DetailsViewArgs.bAllowMultipleTopLevelObjects = false;
 
 	if (HasViewFlag(EViewFlags::IncludeOnlySetBySerialization))
 	{
@@ -184,9 +184,8 @@ TSharedPtr<IDetailsView>& FInstanceDataObjectFixupPanel::GenerateDetailsView(boo
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
 	RemoveCustomizationsWithLooseProperties(InstanceDataObject->GetClass(), DetailsView);
-	
-	
-	DetailsView->SetObject(InstanceDataObject, true);
+
+	RefreshDetailsView();
 
 	FCoreUObjectDelegates::OnObjectsReinstanced.AddSPLambda(this,
 		[this](const TMap<UObject*, UObject*>& ObjectMap)
@@ -220,26 +219,12 @@ TSharedPtr<FAsyncDetailViewDiff> FInstanceDataObjectFixupPanel::GetDiffAgainstRi
 	return DiffAgainstRight.Pin();
 }
 
-bool FInstanceDataObjectFixupPanel::ShouldSplitterIgnoreRow(const TWeakPtr<FDetailTreeNode>& WeakDetailTreeNode) const
-{
-	if (const TSharedPtr<FDetailTreeNode> DetailTreeNode = WeakDetailTreeNode.Pin())
-	{
-		if (const TSharedPtr<IPropertyHandle> Handle = DetailTreeNode->CreatePropertyHandle())
-		{
-			if (MarkedForDelete.Contains(*Handle->CreateFPropertyPath()))
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 bool FInstanceDataObjectFixupPanel::AreAllConflictsRedirected() const
 {
 	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
 
-	return !Repository.RequiresFixup(Repository.FindInstanceForDataObject(InstanceDataObject));
+	const UObject* Owner = Repository.FindInstanceForDataObject(InstanceDataObject);
+	return Owner == nullptr || !Repository.RequiresFixup(Owner);
 }
 
 void FInstanceDataObjectFixupPanel::AutoApplyMarkDeletedActions()
@@ -274,76 +259,6 @@ void FInstanceDataObjectFixupPanel::AutoApplyMarkDeletedActions()
 bool FInstanceDataObjectFixupPanel::HasViewFlag(EViewFlags Flag)
 {
 	return static_cast<uint8>(Flag) & static_cast<uint8>(ViewFlags);
-}
-
-static void* ResolvePath(const FPropertyPath& Path, void* Value)
-{
-	const int32 LastPathIndex = Path.GetNumProperties() - 1;
-	for(int32 PathIndex = 0; PathIndex < Path.GetNumProperties(); ++PathIndex)
-	{
-		const FPropertyInfo& PropertyInfo = Path.GetPropertyInfo(PathIndex);
-		const FProperty* Property = PropertyInfo.Property.Get();
-		if (!Property)
-		{
-			return nullptr;
-		}
-
-		Value = Property->ContainerPtrToValuePtr<void>(Value, PropertyInfo.ArrayIndex != INDEX_NONE ? PropertyInfo.ArrayIndex : 0);
-
-		if (PathIndex < LastPathIndex)
-		{
-			if (const FObjectProperty* AsObjectProperty = CastField<FObjectProperty>(Property))
-			{
-				UObject* Object = AsObjectProperty->GetObjectPropertyValue(Value);
-				UE::FPropertyBagRepository& PropertyBagRepository = UE::FPropertyBagRepository::Get();
-				if (UObject* Found = PropertyBagRepository.FindInstanceDataObject(Object))
-				{
-					Object = Found;
-				}
-				Value = Object;
-			}
-			if (const FArrayProperty* AsArrayProperty = CastField<FArrayProperty>(Property))
-			{
-				FScriptArrayHelper Helper(AsArrayProperty, Value);
-				Value = Helper.GetElementPtr(Path.GetPropertyInfo(++PathIndex).ArrayIndex);
-			}
-			if (const FSetProperty* AsSetProperty = CastField<FSetProperty>(Property))
-			{
-				FScriptSetHelper Helper(AsSetProperty, Value);
-				Value = Helper.FindNthElementPtr(Path.GetPropertyInfo(++PathIndex).ArrayIndex);
-			}
-			if (const FMapProperty* AsMapProperty = CastField<FMapProperty>(Property))
-			{
-				FScriptMapHelper Helper(AsMapProperty, Value);
-				Value = Helper.FindNthValuePtr(Path.GetPropertyInfo(++PathIndex).ArrayIndex);
-			}
-		}
-	}
-	
-	return Value;
-}
-
-static FPropertyChangedEvent ConstructChangeEventForRedirect(const FPropertyPath& Path, FEditPropertyChain& OutChain, TMap<FString, int32>& OutArrayIndices)
-{
-	FPropertyChangedEvent OutEvent = FPropertyChangedEvent(Path.GetLeafMostProperty().Property.Get(), EPropertyChangeType::ValueSet);
-	for (int32 I = 0; I < Path.GetNumProperties(); ++I)
-	{
-		const FPropertyInfo& Info = Path.GetPropertyInfo(I);
-		OutChain.AddTail(Info.Property.Get()); // only the head is used in OverrideProperty
-		if (Info.ArrayIndex != INDEX_NONE)
-		{
-			OutArrayIndices.Add(Info.Property->GetName(), Info.ArrayIndex);
-		}
-		if (Info.Property->IsA<FArrayProperty>() || Info.Property->IsA<FSetProperty>() || Info.Property->IsA<FMapProperty>())
-		{
-			if (++I < Path.GetNumProperties())
-			{
-				OutArrayIndices.Add(Info.Property->GetName(), Path.GetPropertyInfo(I).ArrayIndex);
-			}
-		}
-	}
-	OutEvent.SetArrayIndexPerObject(MakeArrayView(&OutArrayIndices, 1));
-	return OutEvent;
 }
 
 static UStruct* ExtractStructFromType(UE::FPropertyTypeName Type, const UE::FPropertyPathName& Path, int32 SegmentIndex)
@@ -466,7 +381,9 @@ void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, 
 		Transforms->Operations.Add({ .OpCode = TEXT("RedirectProperty"), .Params = Params });
 
 		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
-		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
+		InstanceDataObject = UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
+
+		RefreshDetailsView();
 	}
 }
 
@@ -499,15 +416,6 @@ bool FInstanceDataObjectFixupPanel::PropertyNeedsRedirect(const FPropertyPath& P
 	return UE::FPropertyBagRepository::Get().RequiresFixup(Owner, PathNames[0]);
 }
 
-const FPropertyPath& FInstanceDataObjectFixupPanel::GetOriginalPath(const FPropertyPath& Path) const
-{
-	if (const FRevertInfo* Found = RevertInfo.Find(Path))
-	{
-		return Found->OriginalPath;
-	}
-	return Path;
-}
-
 void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPath)
 {
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
@@ -528,8 +436,10 @@ void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPa
 		Transforms->Operations.Add({ .OpCode = TEXT("RemoveProperty"), .Params = Params });
 
 		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
-		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
+		InstanceDataObject = UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
 	}
+
+	RefreshDetailsView();
 }
 
 void FInstanceDataObjectFixupPanel::OnMarkForDelete(FPropertyPath Path)

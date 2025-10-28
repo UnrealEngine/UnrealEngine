@@ -4,7 +4,6 @@
 
 #include "DataRecoveryTool.h"
 #include "DataRecoveryToolStyleSheet.h"
-#include "InstanceDataObjectFixupTool.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -14,11 +13,50 @@
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolModule"
 
+static const TCHAR* CVarEnableDataRecoveryToolName = TEXT("IDO.EnableDataRecoveryTool");
+
 void FInstanceDataObjectFixupToolModule::StartupModule()
 {
+	if (!FModuleManager::Get().IsModuleLoaded("EntityEditor"))
+	{
+		FModuleManager::Get().LoadModuleChecked("EntityEditor");
+	}
+
+	CVarEnableDataRecoveryTool = IConsoleManager::Get().FindConsoleVariable(CVarEnableDataRecoveryToolName);
+	if (!CVarEnableDataRecoveryTool)
+	{
+		return;
+	}
+
+	CVarChangedHandle =
+		CVarEnableDataRecoveryTool->AsVariable()->OnChangedDelegate()
+        .AddRaw(this, &FInstanceDataObjectFixupToolModule::OnCVarChanged);
+
+	OnCVarChanged(CVarEnableDataRecoveryTool);
 }
 
-void FInstanceDataObjectFixupToolModule::ShutdownModule()
+void FInstanceDataObjectFixupToolModule::OnCVarChanged(IConsoleVariable* Var)
+{
+	Var->GetBool() == true ? RegisterTabSpawners() : UnregisterTabSpawners();
+}
+
+void FInstanceDataObjectFixupToolModule::RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath) const
+{
+	using namespace UE::DataRecoveryTool::StyleSheet;
+
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+		Dialog::DataRecoveryToolDialogName,
+		FOnSpawnTab::CreateLambda([this, ClassPath](const FSpawnTabArgs& Args)
+			{
+				return CreateDataRecoveryToolTab(ClassPath);
+			}))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetDisplayName(LOCTEXT("DataRecoveryTool_DisplayName", "Data Recovery Tool"))
+		.SetTooltipText(LOCTEXT("DataRecoveryTool_DisplayNameToolTip", "Opens the Data recovery Tool"))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), Tab::Icon));
+}
+
+void FInstanceDataObjectFixupToolModule::UnregisterTabSpawners() const
 {
 	using namespace UE::DataRecoveryTool::StyleSheet;
 
@@ -28,7 +66,19 @@ void FInstanceDataObjectFixupToolModule::ShutdownModule()
 	}
 }
 
-TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolTab(TOptional<FTopLevelAssetPath> ClassPath) const
+void FInstanceDataObjectFixupToolModule::ShutdownModule()
+{
+	UnregisterTabSpawners();
+	if (!CVarEnableDataRecoveryTool)
+	{
+		CVarEnableDataRecoveryTool->AsVariable()->OnChangedDelegate().Remove(CVarChangedHandle);
+		CVarEnableDataRecoveryTool = nullptr;
+	}
+	
+	CVarChangedHandle.Reset();
+}
+
+TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolTab(const TOptional<FTopLevelAssetPath>& ClassPath) const
 {
 	const TSharedRef<SDataRecoveryTool> DataRecoveryTool = SNew(SDataRecoveryTool)
 		.SelectedClassPath(ClassPath);
@@ -44,21 +94,11 @@ TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolT
 	return DockTab;
 }
 
-void FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolDialog(const UObject* Instance, const UObject* /*Owner = nullptr*/) const
+void FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const
 {
 	using namespace UE::DataRecoveryTool::StyleSheet;
 
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(Dialog::DataRecoveryToolDialogName, FOnSpawnTab::CreateLambda(
-		[Instance](const FSpawnTabArgs& TabArgs)
-		{
-			TOptional<FTopLevelAssetPath> ClassPath = Instance ? Instance->GetClass()->GetClassPathName() : TOptional<FTopLevelAssetPath>{};
-
-			return Get().CreateDataRecoveryToolTab(ClassPath);
-		}))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), Tab::Icon))
-		.SetDisplayName(Tab::DisplayName)
-		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
-		.SetMenuType(ETabSpawnerMenuType::Hidden);
+	RegisterTabSpawners(ClassPath);
 
 	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(Dialog::DataRecoveryToolDialogName)))
 	{

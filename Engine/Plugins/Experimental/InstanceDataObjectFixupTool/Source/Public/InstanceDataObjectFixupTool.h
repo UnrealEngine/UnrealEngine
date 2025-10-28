@@ -43,10 +43,20 @@ public:
 	UE_API void GenerateDetailsViews();
 	static UE_API FLinearColor GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
 	UE_API bool IsResolved() const;
-	UE_API FReply OnAutoMarkForDeletion() const;
 	
 private:
 	void ResetDiff();
+	TObjectPtr<UObject> CreateInstanceDataObjectSnapshot();
+
+	FReply OnAutoMarkForDeletion() const;
+	bool CanAutoMarkForDeletion() const;
+
+	TSharedRef<SWidget> MakeDiffViewPanel();
+
+	FReply OnResetInstanceDataObjectSnapshot();
+	bool CanResetInstanceDataObjectSnapshot() const;
+
+	UE::FInstanceDataTransformSet* GetSelectedStagedTransforms() const;
 
 	TWeakPtr<SDockTab> OwningDockTab;
 	TStaticArray<TSharedPtr<FInstanceDataObjectFixupPanel>, 2> Panels;
@@ -58,6 +68,8 @@ private:
 
 	TSharedPtr<SBorder> Border;
 	TWeakPtr<FTopLevelAssetPath> SelectedClassPath;
+
+	
 };
 
 #undef UE_API

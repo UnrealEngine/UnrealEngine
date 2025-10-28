@@ -27,9 +27,9 @@ public:
 		DefaultRightPanel = HideLooseProperties,
 	};
 	
-	FInstanceDataObjectFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms);
-	~FInstanceDataObjectFixupPanel();
-	
+	FInstanceDataObjectFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, const TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>>& StagedTransforms);
+
+	void RefreshDetailsView();
 	TSharedPtr<IDetailsView>& GenerateDetailsView(bool bScrollbarOnLeft = false);
 	
 	void SetDiffAgainstLeft(const TSharedPtr<FAsyncDetailViewDiff>& DiffAgainstLeft);
@@ -37,9 +37,7 @@ public:
 	TSharedPtr<FAsyncDetailViewDiff> GetDiffAgainstLeft() const;
 	TSharedPtr<FAsyncDetailViewDiff> GetDiffAgainstRight() const;
 
-	bool ShouldSplitterIgnoreRow(const TWeakPtr<FDetailTreeNode>& DetailTreeNode) const;
 	bool AreAllConflictsRedirected() const;
-	const FPropertyPath& GetOriginalPath(const FPropertyPath& Path) const;
 	
 	void MarkForDelete(const FPropertyPath& Path);
 	// pass-by-copy version for delegates. Use MarkForDelete when possible
@@ -59,26 +57,16 @@ public:
 private:
 	friend class FInstanceDataObjectFixupSpecification; // for access to Redirects
 	friend class FInstanceDataObjectNameWidgetOverride;
-	friend class UInstanceDataObjectFixupUndoHandler;
-	struct FRevertInfo
-	{
-		TArray<uint8> OriginalValue;
-		FPropertyPath OriginalPath;
-		bool bHadSkipSerialization;
-		bool bWasHidden;
-	};
 
 	UE::FInstanceDataTransformSet* GetStagedTransformsForStruct(UStruct* ClassOrStruct);
 
 	void RedirectProperty(const FPropertyPath& From, const FPropertyPath& To);
+
 	// pass-by-copy version for delegates. Use RedirectProperty when possible
 	void OnRedirectProperty(FPropertyPath From, FPropertyPath To);
 
-	TObjectPtr<UObject> InstanceDataObject; // stores either InstanceDataObject property bag or just regular objects
+	TObjectPtr<UObject> InstanceDataObject;
 
-	TMap<FPropertyPath, FRevertInfo> RevertInfo;
-	TSet<FPropertyPath> MarkedForDelete;
-	
 	TWeakPtr<FAsyncDetailViewDiff> DiffAgainstLeft;
 	TWeakPtr<FAsyncDetailViewDiff> DiffAgainstRight;
 	EViewFlags ViewFlags = EViewFlags::None;

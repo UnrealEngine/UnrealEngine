@@ -17,7 +17,9 @@
 #include "SDetailsSplitter.h"
 #include "SlateOptMacros.h"
 #include "SPositiveActionButton.h"
+#include "TedsAlertColumns.h"
 #include "TedsQueryNode.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "TedsQueryStack/Public/TedsRowQueryResultsNode.h"
 #include "TedsTableViewer/Public/Widgets/STedsSearchBox.h"
 #include "TedsTableViewer/Public/Widgets/STedsTableViewer.h"
@@ -27,7 +29,6 @@
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Serialization/ObjectWriter.h"
 #include "Misc/ScopedSlowTask.h"
-
 
 #define LOCTEXT_NAMESPACE "DataRecoveryTool"
 
@@ -188,49 +189,68 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeDiffSection()
 		.Padding(Padding::None)
 		[
 			SAssignNew(DiffView, SInstanceDataObjectFixupTool)
-				.SelectedClassPath(SelectedClassPath)
-				.StagedTransforms(StagedTransforms)
+			.SelectedClassPath(SelectedClassPath)
+			.StagedTransforms(StagedTransforms)
 		];
 }
 
+
 FReply SDataRecoveryTool::OnApplyClicked() const
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
-	
+
 	// for now just apply the transforms to all instances of every listed class. This may be slow!
-	ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	UE::Editor::DataStorage::QueryHandle Query = Storage->RegisterQuery(
-		Select()
-		.ReadOnly<FTypedElementClassTypeInfoColumn>()
-		.Where()
-		.All<FHasUnknownPropertiesTag>()
-		.Compile());
 
-	TArray<UObject*> AllInstancesOfClasses;
-	Storage->RunQuery(
-		Query,
-		CreateDirectQueryCallbackBinding(
-		[&AllInstancesOfClasses](IDirectQueryContext&, const FTypedElementClassTypeInfoColumn& TypeInfo)
-		{
-			if (const UClass* Class = TypeInfo.TypeInfo.Get())
-			{
-				GetObjectsOfClass(Class, AllInstancesOfClasses);
-			}
-		})
-	);
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
-	FScopedSlowTask ApplyAllTask{ static_cast<float>(AllInstancesOfClasses.Num()), LOCTEXT("ApplyAllSlow","Applying transforms") };
+	FScopedSlowTask ApplyAllTask{ static_cast<float>(ReferenceQueryResultsNode->GetRows().Num()), LOCTEXT("ApplyAllSlow","Applying transforms") };
 	ApplyAllTask.MakeDialog();
 
-	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-	for (UObject* Instance : AllInstancesOfClasses)
+	for (const RowHandle Row : ReferenceQueryResultsNode->GetRows())
 	{
-		ApplyAllTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("ApplyToSlow", "Applying transforms to {0}"), FText::FromString(Instance->GetPathName())));
-		if (UObject* Ido = Repository.FindInstanceDataObject(Instance))
+		const FTypedElementClassTypeInfoColumn* TypeInfo = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(Row);
+		if (!TypeInfo)
 		{
-			for (const TPair<FTopLevelAssetPath, UE::FInstanceDataTransformSet>& TransformSet : *StagedTransforms)
+			continue;
+		}
+
+		if (const UClass* Class = TypeInfo->TypeInfo.Get())
+		{
+			bool bClassStillRequiresFixup = false;
+			const FTopLevelAssetPath ClassPath = Class->GetClassPathName();
+
+			ApplyAllTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("ApplyToSlow", "Applying transforms to {0}"), FText::FromString(ClassPath.ToString())));
+
+			const UE::FInstanceDataTransformSet* TransformSet = StagedTransforms->Find(ClassPath);
+
+			if (TransformSet == nullptr)
 			{
-				UE::FInstanceDataTransforms::Get().ApplyTransformSet(TransformSet.Value, Ido, Instance);
+				continue;
+			}
+
+			TArray<UObject*> AllInstancesOfClasses;
+
+			// Could not use ApplyTransformSet inside ForEachObjectOfClass lambda, so we have to get the objects first
+			GetObjectsOfClass(Class, AllInstancesOfClasses);
+
+			for (UObject* Instance : AllInstancesOfClasses)
+			{
+				if (UObject* Ido = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Instance))
+				{
+					UE::FInstanceDataTransforms::Get().ApplyTransformSet(*TransformSet, Ido, Instance);
+
+					if (!bClassStillRequiresFixup && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+					{
+						bClassStillRequiresFixup = true;
+					}
+				}
+			}
+
+			if (!bClassStillRequiresFixup)
+			{
+				Storage->RemoveColumn<FHasUnknownPropertiesTag>(Row);
+				Storage->AddColumn<FTypedElementSyncBackToWorldTag>(Row);
 			}
 		}
 	}
@@ -247,48 +267,66 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 		UE::FInstanceDataTransforms::Get().SaveTransformSet(TransformSet.Value);
 	}
 
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
 	// for now just apply the transforms to all instances of every listed class. This may be slow!
-	ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	UE::Editor::DataStorage::QueryHandle Query = Storage->RegisterQuery(
-		Select()
-		.ReadOnly<FTypedElementClassTypeInfoColumn>()
-		.Where()
-		.All<FHasUnknownPropertiesTag>()
-		.Compile());
 
-	TArray<UObject*> AllInstancesOfClasses;
-	Storage->RunQuery(
-		Query,
-		CreateDirectQueryCallbackBinding(
-			[&AllInstancesOfClasses](IDirectQueryContext&, const FTypedElementClassTypeInfoColumn& TypeInfo)
-			{
-				if (const UClass* Class = TypeInfo.TypeInfo.Get())
-				{
-					GetObjectsOfClass(Class, AllInstancesOfClasses);
-				}
-			})
-	);
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
-	FScopedSlowTask PatchAllTask{ static_cast<float>(AllInstancesOfClasses.Num()), LOCTEXT("PatchAllSlow", "Patching objects") };
+	FScopedSlowTask PatchAllTask{ static_cast<float>(ReferenceQueryResultsNode->GetRows().Num()), LOCTEXT("PatchAllSlow","Patching transforms") };
 	PatchAllTask.MakeDialog();
 
-	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-	for (UObject* Instance : AllInstancesOfClasses)
+	for (const RowHandle Row : ReferenceQueryResultsNode->GetRows())
 	{
-		PatchAllTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("PatchObjectSlow", "Patching {0}"), FText::FromString(Instance->GetPathName())));
-		if (UObject* Ido = Repository.FindInstanceDataObject(Instance))
+		const FTypedElementClassTypeInfoColumn* TypeInfo = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(Row);
+		if (!TypeInfo)
 		{
-			for (const TPair<FTopLevelAssetPath, UE::FInstanceDataTransformSet>& TransformSet : *StagedTransforms)
+			continue;
+		}
+
+		if (const UClass* Class = TypeInfo->TypeInfo.Get())
+		{
+			bool bClassStillRequiresFixup = false;
+			const FTopLevelAssetPath ClassPath = Class->GetClassPathName();
+
+			PatchAllTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("PatchToSlow", "Patching transforms to {0}"), FText::FromString(ClassPath.ToString())));
+
+			const UE::FInstanceDataTransformSet* TransformSet = StagedTransforms->Find(ClassPath);
+
+			if (TransformSet == nullptr)
 			{
-				UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Ido, Instance);
+				continue;
+			}
+
+			TArray<UObject*> AllInstancesOfClasses;
+
+			// Could not use PatchTransformSet inside ForEachObjectOfClass lambda, so we have to get the objects first
+			GetObjectsOfClass(Class, AllInstancesOfClasses);
+
+			for (UObject* Instance : AllInstancesOfClasses)
+			{
+				if (UObject* Ido = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Instance))
+				{
+					UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Ido, Instance);
+
+					if (!bClassStillRequiresFixup && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+					{
+						bClassStillRequiresFixup = true;
+					}
+				}
+			}
+
+			if (!bClassStillRequiresFixup)
+			{
+				Storage->RemoveColumn<FHasUnknownPropertiesTag>(Row);
+				Storage->AddColumn<FTypedElementSyncBackToWorldTag>(Row);
 			}
 		}
-	};
-	return FReply::Handled();
-}
+	}
 
+	return OnApplyClicked();
+}
 
 TSharedRef<SWidget> SDataRecoveryTool::MakePanel(const FText& InTitle, const TSharedRef<SWidget>& InContent, const TOptional<FOnGetContent>& InMenuContent)
 {
@@ -360,12 +398,15 @@ void SDataRecoveryTool::OnListSelectionChanged(UE::Editor::DataStorage::RowHandl
 	{
 		*SelectedClassPath = nullptr;
 
-		DiffView->GenerateDetailsViews();
+		if (DiffView != nullptr)
+		{
+			DiffView->GenerateDetailsViews();
+		}
 
 		return;
 	}
 
-	ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 	FTypedElementClassTypeInfoColumn* TypeColumn = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(RowHandle);
 
@@ -382,7 +423,39 @@ void SDataRecoveryTool::OnListSelectionChanged(UE::Editor::DataStorage::RowHandl
 
 	*SelectedClassPath = Type->GetClassPathName();
 
+	if (DiffView == nullptr)
+	{
+		return;
+	}
+
 	DiffView->GenerateDetailsViews();
+}
+
+void SDataRecoveryTool::SetSelectedClass()
+{
+	if (!ClassesTableViewer)
+	{
+		return;
+	}
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([this](float DeltaTime) {
+			using namespace UE::Editor::DataStorage;
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
+			const UClass* LoadedClass = Cast<UClass>(StaticLoadObject(UClass::StaticClass(), nullptr, SelectedClassPath->ToString()));
+			for (RowHandle RowHandle : ReferenceQueryResultsNode->GetRows())
+			{
+				FTypedElementClassTypeInfoColumn* TypeInfo = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(RowHandle);
+				if (TypeInfo && TypeInfo->TypeInfo == LoadedClass)
+				{
+					ClassesTableViewer->SetSelection(RowHandle, true, ESelectInfo::Direct);
+					break;
+				}
+			}
+			return false;
+			}),
+		0.0f
+	);
 }
 
 TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
@@ -403,15 +476,15 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 	TSharedRef<QueryStack::FQueryNode> ReferenceQueryNode =
 		MakeShared<QueryStack::FQueryNode>(*Storage, Select().Where().All<FHasUnknownPropertiesTag, FTypedElementClassTypeInfoColumn>().Compile());
 
-	TSharedRef<QueryStack::FRowQueryResultsNode> ReferenceQueryResultsNode =
-		MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-			ReferenceQueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+	ReferenceQueryResultsNode = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
+		ReferenceQueryNode,
+		QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
 
 	TSharedPtr<QueryStack::IRowNode> SearchNode;
 	TSharedPtr<SBox> SearchBoxContainer = SNew(SBox);
 
 	SearchBoxContainer->SetContent(SNew(UE::Editor::DataStorage::STedsSearchBox)
-		.InSearchableRowNode(ReferenceQueryResultsNode.ToSharedPtr())
+		.InSearchableRowNode(ReferenceQueryResultsNode)
 		.OutSearchNode(&SearchNode));
 
 
@@ -419,18 +492,25 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 	// ReferenceQueryResultsNode so that it won't be null
 	if (!SearchNode)
 	{
-		SearchNode = ReferenceQueryResultsNode.ToSharedPtr();
+		SearchNode = ReferenceQueryResultsNode;
 	}
 
 	// Using the Teds Outliner Purpose for matching customization for now
 	IUiProvider::FPurposeID PurposeId = IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID();
 
-
-	TSharedPtr<STedsTableViewer> TypeListView = SNew(STedsTableViewer)
+	ClassesTableViewer = SNew(STedsTableViewer)
 		.QueryStack(SearchNode)
-		.Columns({ FTypedElementClassTypeInfoColumn::StaticStruct() })
+		.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "No loose properties found"))
+		.Columns({ FTypedElementClassTypeInfoColumn::StaticStruct(), FTedsAlertColumn::StaticStruct() })
 		.ListSelectionMode(ESelectionMode::Single)
 		.OnSelectionChanged(this, &SDataRecoveryTool::OnListSelectionChanged);
+
+
+
+	if (SelectedClassPath.IsValid())
+	{
+		SetSelectedClass();
+	}
 
 	return
 		SNew(SVerticalBox)
@@ -442,7 +522,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 		]
 		+ SVerticalBox::Slot()
 		[
-			TypeListView.ToSharedRef()
+			ClassesTableViewer.ToSharedRef()
 		];
 }
 

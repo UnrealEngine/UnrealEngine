@@ -26,8 +26,6 @@ private:
 	
 	UE_API int32 GetNameWidgetIndex(FPropertyPath Path) const;
 	UE_API TSharedRef<SWidget> GeneratePropertyRedirectMenu(FPropertyPath Path) const;
-	UE_API EVisibility DeletionSymbolVisibility(FPropertyPath Path) const;
-	UE_API EVisibility ValueContentVisibility(FPropertyPath Path) const;
 	
 	UE_API TSet<FPropertyPath> GetRedirectOptions(const UStruct* Struct, void* Value) const;
 	UE_API void GetRedirectOptions(const UStruct* Struct, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const;

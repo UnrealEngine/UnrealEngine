@@ -33,26 +33,12 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::CustomizeName(TShared
 		]
 		+SWidgetSwitcher::Slot()
 		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.AutoWidth()
+			SNew(SComboButton)
+			.Visibility(EVisibility::Visible)
+			.OnGetMenuContent_Raw(this, &FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu, Path)
+			.ButtonContent()
 			[
-				SNew(STextBlock)
-				.Visibility(this, &FInstanceDataObjectNameWidgetOverride::DeletionSymbolVisibility, Path)
-				.Text(LOCTEXT("MarkedForDeletion", "❌"))
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(SComboButton)
-				.Visibility(EVisibility::Visible)
-				.OnGetMenuContent_Raw(this, &FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu, Path)
-				.ButtonContent()
-				[
-					InnerNameContent
-				]
+				InnerNameContent
 			]
 		];
 	return NameContent;
@@ -166,10 +152,6 @@ int32 FInstanceDataObjectNameWidgetOverride::GetNameWidgetIndex(FPropertyPath Pa
 	{
 		if (Panel->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::AllowRemapLooseProperties))
 		{
-			if (Panel->RevertInfo.Contains(Path))
-			{
-				return DisplayRedirectMenu;
-			}
 			if (const FProperty* Property = Path.GetLeafMostProperty().Property.Get())
 			{
 				if (Property->GetBoolMetaData(TEXT("isLoose")))
@@ -217,31 +199,14 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 	{
 		return MenuBuilder.MakeWidget();
 	}
-	const FPropertyPath& OriginalPath = Panel->GetOriginalPath(Path);
-
-	MenuBuilder.BeginSection(NAME_None, LOCTEXT("ResetRedirect", "Reset"));
-	if (OriginalPath != Path || Panel->MarkedForDelete.Contains(OriginalPath))
-	{
-		FText OriginalPathText = GetCleanVersePath(OriginalPath);
-		FText Tooltip = FText::Format(LOCTEXT("ResetTooltip", "Reset back to {0}"), OriginalPathText);
-		MenuBuilder.AddMenuEntry(OriginalPathText, Tooltip, FSlateIcon()
-						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, OriginalPath))
-						, NAME_None
-						, EUserInterfaceActionType::RadioButton);
-	}
-	MenuBuilder.EndSection();
 	
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("Delete", "Delete"));
 	{
-		if (!Panel->MarkedForDelete.Contains(OriginalPath)) // check that it wasn't already marked as deleted
-		{
-			FText DisplayName = LOCTEXT("MarkForDeletion", "Mark For Deletion");
-			FText Tooltip = LOCTEXT("MarkForDeletionTooltip", "Mark this property for deletion");
-			MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
-						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnMarkForDelete, Path))
-						, NAME_None
-						, EUserInterfaceActionType::RadioButton);
-		}
+		FText DisplayName = LOCTEXT("MarkForDeletion", "Mark For Deletion");
+		FText Tooltip = LOCTEXT("MarkForDeletionTooltip", "Mark this property for deletion");
+		MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Delete"))
+					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnMarkForDelete, Path))
+					, NAME_None);
 	}
 	MenuBuilder.EndSection();
 
@@ -268,10 +233,9 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 				{
 					FText DisplayName = GetCleanVersePath(Option);
 					FText Tooltip = FText::Format(LOCTEXT("MovePropertyTooltip", "Move property to '{0}'"), DisplayName);
-					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
+					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
 					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
-					, NAME_None
-					, EUserInterfaceActionType::RadioButton);
+					, NAME_None);
 				}
 			}
 		}
@@ -296,10 +260,9 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 			{
 				FText DisplayName = GetCleanVersePath(Option);
 				FText Tooltip = FText::Format(LOCTEXT("RenamePropertyTooltip", "Rename property to '{0}'"), DisplayName);
-				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
+				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
 				, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
-				, NAME_None
-				, EUserInterfaceActionType::RadioButton);
+				, NAME_None);
 			}
 		}
 	}
@@ -372,27 +335,9 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 	//		}
 	//	}
 	//}
-	MenuBuilder.EndSection();
+	//MenuBuilder.EndSection();
 	
 	return MenuBuilder.MakeWidget();
-}
-
-EVisibility FInstanceDataObjectNameWidgetOverride::DeletionSymbolVisibility(FPropertyPath Path) const
-{
-	if (const TSharedPtr<FInstanceDataObjectFixupPanel> Panel = DiffPanel.Pin())
-	{
-		return Panel->MarkedForDelete.Contains(Path) ? EVisibility::Visible :  EVisibility::Collapsed;
-	}
-	return EVisibility::Collapsed;
-}
-
-EVisibility FInstanceDataObjectNameWidgetOverride::ValueContentVisibility(FPropertyPath Path) const
-{
-	if (const TSharedPtr<FInstanceDataObjectFixupPanel> Panel = DiffPanel.Pin())
-	{
-		return Panel->MarkedForDelete.Contains(Path) ? EVisibility::Collapsed :  EVisibility::Visible;
-	}
-	return EVisibility::Visible;
 }
 
 #undef LOCTEXT_NAMESPACE

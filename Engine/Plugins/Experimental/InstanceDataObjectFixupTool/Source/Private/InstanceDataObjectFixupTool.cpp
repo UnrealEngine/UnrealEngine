@@ -9,9 +9,11 @@
 #include "SDetailsSplitter.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "Widgets/Input/SButton.h"
+#include "UObject/PropertyBagRepository.h"
 #include "DataRecoveryToolStyleSheet.h"
 #include "DataRecoveryToolUtils.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Engine/Engine.h"
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupTool"
 
@@ -76,56 +78,10 @@ void SInstanceDataObjectFixupTool::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.Padding(Padding::None, Padding::Small)
-		.FillHeight(1.f)
-		[
-			SNew(SScrollBox)
-			.Orientation(EOrientation::Orient_Vertical)
-			+SScrollBox::Slot()
-			[
-				SAssignNew(Border, SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-				.Padding(Padding::None)
-			]
-		]
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Center)
-		.Padding(Padding::Small)
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.ContentPadding(Padding::Normal)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.ToolTipText(LOCTEXT("AutoMarkForDeletion_Tooltip", "Mark remaining conflicts for deletion"))
-			.OnClicked(this, &SInstanceDataObjectFixupTool::OnAutoMarkForDeletion)
-			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::GetBrush("Icons.Delete"))
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(Padding::Small, Padding::Small, Padding::Small, Padding::Small)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("AutoMarkForDeletion", "Delete remaining conflicts"))
-				]
-			]
-		]
+		SAssignNew(Border, SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+			.Padding(Padding::None)
 	];
-
-	// TODO: Could remove this for optimizations
-	GenerateDetailsViews();
 }
 
 void SInstanceDataObjectFixupTool::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -135,8 +91,6 @@ void SInstanceDataObjectFixupTool::Tick(const FGeometry& AllottedGeometry, const
 		PanelDiff->Tick();
 	}
 }
-
-END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SInstanceDataObjectFixupTool::SetDockTab(const TSharedRef<SDockTab>& DockTab)
 {
@@ -149,29 +103,156 @@ void SInstanceDataObjectFixupTool::ResetDiff()
 	PanelDiff.Reset();
 }
 
-void SInstanceDataObjectFixupTool::GenerateDetailsViews()
+TObjectPtr<UObject> SInstanceDataObjectFixupTool::CreateInstanceDataObjectSnapshot()
 {
-	TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
+	const TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
 
 	if (!ClassPath)
+	{
+		return nullptr;
+	}
+
+	TObjectPtr<UObject> Owner;
+
+	if (UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelectedClassPath(*ClassPath, &Owner) == nullptr)
+	{
+		return nullptr;
+	}
+
+	// CPFUO the instance
+	constexpr EObjectFlags FlagsToRemove = RF_Public | RF_Standalone;
+	constexpr EObjectFlags FlagsToAdd = RF_Transient | RF_DuplicateTransient;
+
+	constexpr EObjectFlags Flags = FlagsToAdd & ~FlagsToRemove;
+
+	UObject* OwnerSnapshot = NewObject<UObject>(GetTransientPackage(), Owner->GetClass(), NAME_None, Flags);
+
+	TMap<UObject*, UObject*> ReplacementMap;
+	ReplacementMap.Add(Owner, OwnerSnapshot);
+
+	UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
+
+	Params.OptionalReplacementMappings = &ReplacementMap;
+
+	Params.bPerformDuplication = true;
+	Params.bOnlyHandleDirectSubObjects = false;
+	Params.bReplaceInternalReferenceUponRead = true;
+
+	UEngine::CopyPropertiesForUnrelatedObjects(Owner, OwnerSnapshot, Params);
+
+	OwnerSnapshot->ClearFlags(FlagsToRemove);
+	OwnerSnapshot->SetFlags(FlagsToAdd);
+
+	return UE::FPropertyBagRepository::Get().FindInstanceDataObject(OwnerSnapshot);
+}
+
+TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
+{
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(Padding::None, Padding::Small)
+		.FillHeight(1.f)
+		[
+			SNew(SScrollBox)
+			.Orientation(EOrientation::Orient_Vertical)
+			+ SScrollBox::Slot()
+			[
+				SAssignNew(Splitter, SDetailsSplitter)
+				.RowHighlightColor_Static(&SInstanceDataObjectFixupTool::GetRowHighlightColor)
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(Padding::Small)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ContentPadding(Padding::Normal)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("ResetChangesOnInstance_Tooltip", "Undo all mappings for this class type"))
+				.OnClicked(this, &SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot)
+				.IsEnabled_Raw(this, &SInstanceDataObjectFixupTool::CanResetInstanceDataObjectSnapshot)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("GenericCommands.Undo"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(Padding::Small, Padding::Small, Padding::Small, Padding::Small)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ResetChangesOnInstance", "Reset mappings for this class"))
+					]
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ContentPadding(Padding::Normal)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("AutoMarkForDeletion_Tooltip", "Mark remaining conflicts for deletion"))
+				.OnClicked(this, &SInstanceDataObjectFixupTool::OnAutoMarkForDeletion)
+				.IsEnabled_Raw(this, &SInstanceDataObjectFixupTool::CanAutoMarkForDeletion)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.Delete"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(Padding::Small, Padding::Small, Padding::Small, Padding::Small)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("AutoMarkForDeletion", "Delete remaining conflicts"))
+					]
+				]
+			]
+		];
+}
+
+void SInstanceDataObjectFixupTool::GenerateDetailsViews()
+{
+	TObjectPtr<UObject> InstanceDataObjectSnapshot = CreateInstanceDataObjectSnapshot();
+
+	if (InstanceDataObjectSnapshot == nullptr)
 	{
 		ResetDiff();
 		return;
 	}
 
-	TObjectPtr<UObject> InstanceDataObject = UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelectedClassPath(*ClassPath);
-
-	if (InstanceDataObject == nullptr)
+	// apply staged transforms if any
+	if (TSharedPtr Transforms = StagedTransforms.Pin(); const UE::FInstanceDataTransformSet* TransformSet = Transforms->Find(*SelectedClassPath.Pin()))
 	{
-		ResetDiff();
-		return;
+		const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObjectSnapshot);
+		InstanceDataObjectSnapshot = UE::FInstanceDataTransforms::Get().ApplyTransformSet(*TransformSet, InstanceDataObjectSnapshot, const_cast<UObject*>(Owner));
 	}
 
 	constexpr int32 LeftIndex = 0;
 	constexpr int32 RightIndex = 1;
 
-	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel, StagedTransforms);
-	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel, StagedTransforms);
+	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObjectSnapshot, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel, StagedTransforms);
+	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObjectSnapshot, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel, StagedTransforms);
 
 	// generate the panels
 	Panels[LeftIndex]->GenerateDetailsView(true);
@@ -189,8 +270,7 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 
 
 	Border->SetContent(
-		SAssignNew(Splitter, SDetailsSplitter)
-		.RowHighlightColor_Static(&SInstanceDataObjectFixupTool::GetRowHighlightColor)
+		MakeDiffViewPanel()
 	);
 
 	// add the panels to the splitter
@@ -200,12 +280,10 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 			SDetailsSplitter::Slot()
 			.DetailsView(Panel->DetailsView.ToSharedRef())
 			.DifferencesWithRightPanel(Panel.Get(), &FInstanceDataObjectFixupPanel::GetDiffAgainstRight)
-			.IsReadonly_Lambda([Panel = Panel.ToWeakPtr()]() { return Panel.IsValid() ? 
+			.IsReadonly_Lambda([Panel = Panel.ToWeakPtr()]() { return Panel.IsValid() ?
 				Panel.Pin()->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::ReadonlyValues) : true; })
-			.ShouldIgnoreRow(Panel.Get(), &FInstanceDataObjectFixupPanel::ShouldSplitterIgnoreRow)
 		);
 	}
-	
 }
 
 	
@@ -234,6 +312,11 @@ bool SInstanceDataObjectFixupTool::IsResolved() const
 {
 	for (const TSharedPtr<FInstanceDataObjectFixupPanel>& Panel : Panels)
 	{
+		if (Panel == nullptr)
+		{
+			continue;
+		}
+
 		if (!Panel->AreAllConflictsRedirected())
 		{
 			return false;
@@ -250,6 +333,63 @@ FReply SInstanceDataObjectFixupTool::OnAutoMarkForDeletion() const
 	}
 	return FReply::Handled();
 }
+
+bool SInstanceDataObjectFixupTool::CanAutoMarkForDeletion() const
+{
+	return !IsResolved();
+}
+
+FReply SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot()
+{
+	TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
+	if (ClassPath == nullptr)
+	{
+		return FReply::Unhandled();
+	}
+
+	UClass* LoadedClass = Cast<UClass>(StaticLoadObject(UClass::StaticClass(), nullptr, ClassPath->ToString()));
+	if (LoadedClass == nullptr)
+	{
+		return FReply::Unhandled();
+	}
+
+	UE::FInstanceDataTransformSet* TransformSet = StagedTransforms.Pin()->Find(*ClassPath);
+	if (TransformSet == nullptr)
+	{
+		return FReply::Unhandled();
+	}
+
+	*TransformSet = UE::FInstanceDataTransforms::Get().GetTransformSet(*LoadedClass);
+
+	GenerateDetailsViews();
+
+	return FReply::Handled();
+
+}
+
+bool SInstanceDataObjectFixupTool::CanResetInstanceDataObjectSnapshot() const
+{
+	const UE::FInstanceDataTransformSet* TransformSet = GetSelectedStagedTransforms();
+
+	return TransformSet && !TransformSet->Operations.IsEmpty();
+}
+
+UE::FInstanceDataTransformSet* SInstanceDataObjectFixupTool::GetSelectedStagedTransforms() const
+{
+	if (const TSharedPtr<FTopLevelAssetPath> SelectedPath = SelectedClassPath.Pin())
+	{
+		if (const TSharedPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> Transforms = StagedTransforms.Pin())
+		{
+			if (UE::FInstanceDataTransformSet* Found = Transforms->Find(*SelectedPath))
+			{
+				return Found;
+			}
+		}
+	}
+	return nullptr;
+}
+
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
 #undef LOCTEXT_NAMESPACE
