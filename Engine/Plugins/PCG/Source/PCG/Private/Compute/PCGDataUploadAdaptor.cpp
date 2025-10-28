@@ -196,7 +196,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 			}
 
 			// Kick off async task to pack data collection as this can be a heavy operation.
-			PackDataCollectionTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [ContextHandle=Binding->GetContextHandle(), This=AsShared()]()
+			PackDataCollectionTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [ContextHandle=Binding->GetContextHandle(), ThisWeak=AsWeak()]()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(PackDataCollectionTask);
 				LLM_SCOPE_BYTAG(PCG);
@@ -204,6 +204,12 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 				FPCGContext::FSharedContext<FPCGComputeGraphContext> SharedContext(ContextHandle);
 				FPCGComputeGraphContext* Context = SharedContext.Get();
 				if (!Context)
+				{
+					return;
+				}
+
+				TSharedPtr<FPCGDataUploadAdaptor> This = ThisWeak.Pin();
+				if (!This)
 				{
 					return;
 				}
