@@ -131,6 +131,7 @@ namespace Jupiter.Implementation
 				.SetAttribute("wasBlock", false.ToString());
 
 			bool found = false;
+			bool noReferences = true;
 
 			// check all namespaces that share the same storage pool for presence of the blob
 			foreach (NamespaceId blobNamespace in namespacesThatSharePool)
@@ -161,6 +162,7 @@ namespace Jupiter.Implementation
 						BucketId bucket = refBlobReference.Bucket;
 						RefId key = refBlobReference.Key;
 
+						noReferences = false;
 						try
 						{
 							bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
@@ -169,6 +171,11 @@ namespace Jupiter.Implementation
 							{
 								found = true;
 								break;
+							}
+							else
+							{
+								// this is not a valid reference so we should delete
+								oldReferences.Add(refBlobReference);
 							}
 						}
 						catch (RefNotFoundException)
@@ -179,6 +186,7 @@ namespace Jupiter.Implementation
 					}
 					else if (baseBlobReference is BlobToBlobReference blobReference)
 					{
+						noReferences = false;
 						removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
 
 						BlobId referringBlob = blobReference.Blob;
@@ -230,16 +238,25 @@ namespace Jupiter.Implementation
 				_logger.LogWarning("Recently added blob {Blob} from {StoragePool} was deleted. Indicates blob upload without anything that referenced it which is safe but can be a sign of an issue", blob, storagePoolName);
 			}
 
-			// delete block information if this blob is a block
-			foreach (NamespaceId namespaceId in namespacesThatSharePool)
+			if (noReferences)
 			{
-				BlobId? metadata = await _blockStore.GetBlockMetadataAsync(namespaceId, blob);
-				if (metadata != null)
-				{
-					removeBlobScope.SetAttribute("wasBlock", true.ToString());
+				// this blob had no references pointing to it which is not what we would expect, we would expect it to have some reference but that this reference in turn didn't exist
+				_logger.LogWarning("{Blob} from {StoragePool} was deleted and had no references to it. This is safe but a indication that data is added and never referenced", blob, storagePoolName);
+			}
 
-					// this blob is a block, GC the block unique tracking
-					await _blockStore.DeleteBlockAsync(namespaceId, metadata);
+			if (_gcSettings.CurrentValue.AllowBlockMetadataCleanup)
+			{
+				// delete block information if this blob is a block
+				foreach (NamespaceId namespaceId in namespacesThatSharePool)
+				{
+					BlobId? metadata = await _blockStore.GetBlockMetadataAsync(namespaceId, blob);
+					if (metadata != null)
+					{
+						removeBlobScope.SetAttribute("wasBlock", true.ToString());
+
+						// this blob is a block, GC the block unique tracking
+						await _blockStore.DeleteBlockAsync(namespaceId, metadata);
+					}
 				}
 			}
 

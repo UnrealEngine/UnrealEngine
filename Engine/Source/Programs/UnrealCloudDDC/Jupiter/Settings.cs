@@ -268,6 +268,7 @@ namespace Jupiter
 		public int OrphanRefMaxParallelOperations { get; set; } = 8;
 		public bool WriteDeleteToReplicationLog { get; set; } = false;
 		public NamespacePolicy.StoragePoolGCMethod DefaultGCPolicy { get; set; } = NamespacePolicy.StoragePoolGCMethod.LastAccess;
+		public bool AllowBlockMetadataCleanup { get; set; } = true;
 	}
 
 	public class UpstreamRelaySettings
