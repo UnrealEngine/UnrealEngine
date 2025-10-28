@@ -38,13 +38,18 @@ namespace UE::Editor::DataStorage
 		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsItemVisible, TableViewerItemPtr);
 		DECLARE_MULTICAST_DELEGATE(FOnModelChanged);
 
-		TEDSTABLEVIEWER_API FTedsTableViewerModel(
-			const TSharedPtr<QueryStack::IRowNode>& RowQueryStack,
-			const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
-			const TArray<TSharedPtr<FColumnMetaData>>& ColumnMetaData,
-			const IUiProvider::FPurposeID& CellWidgetPurpose, 
-			const IUiProvider::FPurposeID& HeaderWidgetPurpose, 
-			const FIsItemVisible& InIsItemVisibleDelegate);
+		struct FArguments
+		{
+			TSharedPtr<QueryStack::IRowNode> RowQueryStack;
+			TArray<TWeakObjectPtr<const UScriptStruct>> RequestedColumns;
+			TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
+			IUiProvider::FPurposeID CellWidgetPurpose; 
+			IUiProvider::FPurposeID HeaderWidgetPurpose;
+			FIsItemVisible IsItemVisibleDelegate;
+			TWeakObjectPtr<const UScriptStruct> PrimaryColumn;
+		};
+
+		TEDSTABLEVIEWER_API FTedsTableViewerModel(const FArguments& Args);
 
 		~FTedsTableViewerModel();
 
@@ -87,6 +92,9 @@ namespace UE::Editor::DataStorage
 
 		// Get the bottom-most row node used in the query stack for this model
 		TEDSTABLEVIEWER_API TSharedPtr<QueryStack::IRowNode> GetRowNode() const;
+
+		// The FName of the primary UI column (matches the column name in the underlying slate widgets)
+		TEDSTABLEVIEWER_API FName GetPrimaryColumnName() const;
 		
 	protected:
 
@@ -160,5 +168,11 @@ namespace UE::Editor::DataStorage
 		// Teds Constructs
 		ICoreProvider* Storage = nullptr;
 		IUiProvider* StorageUi = nullptr;
+
+		// The TEDS column that was requested as primary for this viewer
+		TWeakObjectPtr<const UScriptStruct> PrimaryColumn;
+
+		// TEDS -> UI columns is not a 1:1 mapping, so we cache the name of the UI column so widgets can query it easily
+		FName PrimaryUIColumnName;
 	};
 } // namespace UE::Editor::DataStorage

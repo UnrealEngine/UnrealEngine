@@ -43,8 +43,14 @@ namespace UE::Editor::DataStorage
 		TArray<TWeakObjectPtr<const UScriptStruct>> DummyColumns;
 		TArray<TSharedPtr<FColumnMetaData>> DummyColumnMetaData;
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, DummyColumnMetaData, DummyPurpose, DummyPurpose,
-			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible));
+		Model = MakeShared<FTedsTableViewerModel>(FTedsTableViewerModel::FArguments{
+			.RowQueryStack = InArgs._QueryStack,
+			.RequestedColumns = DummyColumns,
+			.ColumnMetaData = DummyColumnMetaData,
+			.CellWidgetPurpose = DummyPurpose,
+			.HeaderWidgetPurpose = DummyPurpose,
+			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible)
+		});
 
 		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 		

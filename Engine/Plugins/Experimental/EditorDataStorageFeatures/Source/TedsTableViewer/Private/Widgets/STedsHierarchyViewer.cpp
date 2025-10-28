@@ -49,9 +49,16 @@ namespace UE::Editor::DataStorage
 			HeaderWidgetPurpose = IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID();
 		}
 
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._AllNodeProvider, InArgs._Columns, InArgs._ColumnMetaData, CellWidgetPurpose, HeaderWidgetPurpose,
-			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &SHierarchyViewer::IsItemVisible));
-		
+		Model = MakeShared<FTedsTableViewerModel>(FTedsTableViewerModel::FArguments{
+			.RowQueryStack = InArgs._AllNodeProvider,
+			.RequestedColumns = InArgs._Columns,
+			.ColumnMetaData = InArgs._ColumnMetaData,
+			.CellWidgetPurpose = CellWidgetPurpose,
+			.HeaderWidgetPurpose = HeaderWidgetPurpose,
+			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &SHierarchyViewer::IsItemVisible),
+			.PrimaryColumn = InArgs._PrimaryColumn
+		});
+
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
 		
 		static int InstanceCounter = 0;

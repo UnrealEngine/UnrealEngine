@@ -15,20 +15,18 @@ DEFINE_LOG_CATEGORY_STATIC(LogTableViewer, Log, All)
 
 namespace UE::Editor::DataStorage
 {
-	FTedsTableViewerModel::FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack,
-		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData,
-		const IUiProvider::FPurposeID& InCellWidgetPurpose, const IUiProvider::FPurposeID& InHeaderWidgetPurpose,
-		const FIsItemVisible& InIsItemVisibleDelegate)
-		: RequestedTedsColumns(InRequestedColumns)
-		, ColumnMetaData(InColumnMetaData)
-		, CellWidgetPurpose(InCellWidgetPurpose)
-		, HeaderWidgetPurpose(InHeaderWidgetPurpose)
-		, IsItemVisible(InIsItemVisibleDelegate)
+	FTedsTableViewerModel::FTedsTableViewerModel(const FArguments& Args)
+		: RequestedTedsColumns(Args.RequestedColumns)
+		, ColumnMetaData(Args.ColumnMetaData)
+		, CellWidgetPurpose(Args.CellWidgetPurpose)
+		, HeaderWidgetPurpose(Args.HeaderWidgetPurpose)
+		, IsItemVisible(Args.IsItemVisibleDelegate)
+		, PrimaryColumn(Args.PrimaryColumn)
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		
-		SetQueryStack(InRowQueryStack);
+		SetQueryStack(Args.RowQueryStack);
 
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTedsTableViewerModel::Tick), 0);
 
@@ -68,6 +66,11 @@ namespace UE::Editor::DataStorage
 	TSharedPtr<QueryStack::IRowNode> FTedsTableViewerModel::GetRowNode() const
 	{
 		return RowQueryStack;
+	}
+
+	FName FTedsTableViewerModel::GetPrimaryColumnName() const
+	{
+		return PrimaryUIColumnName;
 	}
 
 	void FTedsTableViewerModel::ValidateRequestedColumns()
@@ -270,6 +273,16 @@ namespace UE::Editor::DataStorage
 					ColumnsView.Add(*FoundColumn);
 				}
 			}
+		}
+
+		// Cache the primary UI column name since it can only change when we regenerate the columns
+		if (const TSharedRef<FTedsTableViewerColumn>* FoundPrimaryColumn = NewColumnMap.Find(PrimaryColumn))
+		{
+			PrimaryUIColumnName = (*FoundPrimaryColumn)->GetColumnName();
+		}
+		else
+		{
+			PrimaryUIColumnName = NAME_None;
 		}
 	}
 

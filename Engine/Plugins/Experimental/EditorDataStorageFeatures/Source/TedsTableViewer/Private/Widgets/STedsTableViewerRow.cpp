@@ -235,8 +235,14 @@ namespace UE::Editor::DataStorage
 	{
 		TSharedRef<SWidget> ActualWidget = STedsTableViewerRow::GenerateWidgetForColumn(ColumnName);
 
-		// We show the expander arrow on the first column only
-		if (TableViewerModel->GetColumnIndex(ColumnName) == 0)
+		FName PrimaryColumName = TableViewerModel->GetPrimaryColumnName();
+		
+		bool bShowExpanderArrow =
+			PrimaryColumName.IsNone()
+			? TableViewerModel->GetColumnIndex(ColumnName) == 0 // If there was no primary column specified, the expander shows up on the leftmost column
+			: PrimaryColumName == ColumnName; // Otherwise it shows up on the primary column only
+			
+		if (bShowExpanderArrow)
 		{
 			return SNew(SBox)
 				.MinDesiredHeight(20.0f)

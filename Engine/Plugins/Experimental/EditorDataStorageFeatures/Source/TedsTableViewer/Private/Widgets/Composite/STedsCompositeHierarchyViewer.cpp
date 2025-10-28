@@ -111,7 +111,8 @@ namespace UE::Editor::DataStorage
 			.HeaderWidgetPurpose(HierarchyViewerArgs._HeaderWidgetPurpose)
 			.ColumnMetaData(HierarchyViewerArgs._ColumnMetaData)
 			.ListSelectionMode(HierarchyViewerArgs._ListSelectionMode)
-			.OnSelectionChanged(HierarchyViewerArgs._OnSelectionChanged);
+			.OnSelectionChanged(HierarchyViewerArgs._OnSelectionChanged)
+			.PrimaryColumn(HierarchyViewerArgs._PrimaryColumn);
 		
 		ContentWidget->AddSlot()
 		[

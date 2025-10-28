@@ -86,6 +86,9 @@ namespace UE::Editor::DataStorage
 		// Empty = simply show the column headers instead of a message
 		SLATE_ATTRIBUTE(FText, EmptyRowsMessage)
 
+		// The primary column in the hierarchy viewer is the one where the expansion row shows up
+		SLATE_ARGUMENT(TWeakObjectPtr<const UScriptStruct>, PrimaryColumn)
+
 		SLATE_END_ARGS()
 
 	public:
