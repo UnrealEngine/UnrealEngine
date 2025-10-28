@@ -108,7 +108,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 		// If it doesn't exist already, create a new one
 		if (!DebugDrawComponent)
 		{
-			DebugDrawComponent = NewObject<UPCGDebugDrawComponent>(TargetActor, FName(LOCTEXT("PCGDebugDrawComponent", "PCG Debug Draw Component").ToString(), RF_Transient));
+			DebugDrawComponent = NewObject<UPCGDebugDrawComponent>(TargetActor, FName(LOCTEXT("PCGDebugDrawComponent", "PCG Debug Draw Component").ToString()), RF_Transient);
 
 			TargetActor->Modify(/*bAlwaysMarkDirty=*/false);
 			DebugDrawComponent->RegisterComponent();
