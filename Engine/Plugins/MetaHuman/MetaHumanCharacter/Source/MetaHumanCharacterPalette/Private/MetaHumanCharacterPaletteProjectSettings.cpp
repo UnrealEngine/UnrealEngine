@@ -5,6 +5,7 @@
 
 UMetaHumanCharacterPaletteProjectSettings::UMetaHumanCharacterPaletteProjectSettings()
 {
+#if WITH_EDITORONLY_DATA
 	// Add the slots for all possible legacy pipelines to be configured in the project settings
 	DefaultCharacterLegacyPipelines.Add(EMetaHumanQualityLevel::Cinematic);
 	DefaultCharacterLegacyPipelines.Add(EMetaHumanQualityLevel::High);
@@ -14,4 +15,5 @@ UMetaHumanCharacterPaletteProjectSettings::UMetaHumanCharacterPaletteProjectSett
 	DefaultCharacterUEFNPipelines.Add(EMetaHumanQualityLevel::High);
 	DefaultCharacterUEFNPipelines.Add(EMetaHumanQualityLevel::Medium);
 	DefaultCharacterUEFNPipelines.Add(EMetaHumanQualityLevel::Low);
+#endif // WITH_EDITORONLY_DATA
 }

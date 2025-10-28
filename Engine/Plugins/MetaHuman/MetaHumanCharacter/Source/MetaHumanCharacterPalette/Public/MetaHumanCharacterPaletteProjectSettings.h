@@ -26,6 +26,7 @@ public:
 #endif // WITH_EDITOR
 	// End UDeveloperSettings interface
 
+#if WITH_EDITORONLY_DATA
 	/** The default MetaHuman Collection Pipeline that will be used by new MetaHuman Characters and Collections */
 	UPROPERTY(Config, EditAnywhere, Category = "Build")
 	TSoftClassPtr<class UMetaHumanCollectionPipeline> DefaultCharacterPipelineClass;
@@ -36,4 +37,6 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Build", EditFixedSize, NoClear)
 	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCollectionPipeline>> DefaultCharacterUEFNPipelines;
+#endif // WITH_EDITORONLY_DATA
+
 };
