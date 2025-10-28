@@ -139,6 +139,9 @@ protected:
 	FReply OnAddTargetToArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	FReply OnClearTargetsForArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 
+	/** Returns the tooltip for a connector element, or empty text if the element is not a connector */
+	FText GetTooltipForConnector(const FRigElementKey& Key);
+
 	TArray<FPerModuleInfo> PerModuleInfos;
 
 	/** Helper buttons. */

@@ -73,7 +73,10 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 		static constexpr float TopPadding = 2.f;
 		
 		TSharedPtr< SInlineEditableTextBlock > InlineWidget;
-		TSharedRef<SWidget> Widget = SNew(SHorizontalBox)
+		
+		const TSharedRef<SWidget> Widget = 
+			SNew(SHorizontalBox)
+			.ToolTipText(GetItemTooltip())
 
 		+SHorizontalBox::Slot()
 		.AutoWidth()
@@ -126,7 +129,6 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 			.MaximumLength(NAME_SIZE-1)
 			.OnVerifyTextChanged(this, &SModularRigHierarchyTreeItem::OnVerifyNameChanged)
 			.OnTextCommitted(this, &SModularRigHierarchyTreeItem::OnNameCommitted)
-			.ToolTipText(this, &SModularRigHierarchyTreeItem::GetItemTooltip)
 			.MultiLine(false)
 			//.Font(IDetailLayoutBuilder::GetDetailFont())
 			.ColorAndOpacity_Lambda([this]()
@@ -149,6 +151,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 	if (ColumnName == SModularRigTreeView::Column_Tags)
 	{
 		TSharedRef<SWidget> Widget = SNew(SImage)
+		.ToolTipText(GetItemTooltip())
 		.Visibility_Lambda([this]() -> EVisibility
 		{
 			if (WeakRigTreeElement.IsValid())
@@ -237,7 +240,9 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 			return Delegates.GetModularRig()->GetHierarchy();
 		});
 
-		return SNew(SRigConnectorTargetWidget)
+		return 
+			SNew(SRigConnectorTargetWidget)
+			.ToolTipText(GetItemTooltip())
 			.Outer(const_cast<UModularRig*>(Delegates.GetModularRig()))
 			.ConnectorKey(ConnectorKey)
 			.IsArray(bIsArrayConnector)
@@ -247,122 +252,124 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 	}
 	if(ColumnName == SModularRigTreeView::Column_Buttons)
 	{
-		return SNew(SHorizontalBox)
+		return 			
+			SNew(SHorizontalBox)
+			.ToolTipText(GetItemTooltip())
 
-		// Reset button
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.f, 0.f, 0.f, 0.f)
-		[
-			SAssignNew(ResetConnectorButton, SButton)
-			.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-			.ButtonColorAndOpacity_Lambda([this]()
-			{
-				return ResetConnectorButton.IsValid() && ResetConnectorButton->IsHovered()
-					? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-					: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-			})
-			.OnClicked_Lambda([this]()
-			{
-				Delegates.HandleDisconnectConnector(ConnectorKey);
-				return FReply::Handled();
-			})
-			.ContentPadding(1.f)
-			.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Reset_Connector", "Reset Connector"))
+			// Reset button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.f, 0.f, 0.f, 0.f)
 			[
-				SNew(SImage)
-				.ColorAndOpacity_Lambda( [this]()
+				SAssignNew(ResetConnectorButton, SButton)
+				.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+				.ButtonColorAndOpacity_Lambda([this]()
 				{
 					return ResetConnectorButton.IsValid() && ResetConnectorButton->IsHovered()
-					? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-					: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
 				})
-				.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
-			]
-		]
-
-		// Use button
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.f, 0.f, 0.f, 0.f)
-		[
-			SAssignNew(UseSelectedButton, SButton)
-			.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-			.ButtonColorAndOpacity_Lambda([this]()
-			{
-				return UseSelectedButton.IsValid() && UseSelectedButton->IsHovered()
-					? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-					: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-			})
-			.OnClicked_Lambda([this]()
-			{
-				if (const UModularRig* ModularRig = Delegates.GetModularRig())
+				.OnClicked_Lambda([this]()
 				{
-					const TArray<FRigElementKey>& Selected = ModularRig->GetHierarchy()->GetSelectedKeys();
-					if (Selected.Num() > 0)
+					Delegates.HandleDisconnectConnector(ConnectorKey);
+					return FReply::Handled();
+				})
+				.ContentPadding(1.f)
+				.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Reset_Connector", "Reset Connector"))
+				[
+					SNew(SImage)
+					.ColorAndOpacity_Lambda( [this]()
 					{
-						Delegates.HandleResolveConnector(ConnectorKey, Selected);
-					}
-				}
-				return FReply::Handled();
-			})
-			.ContentPadding(1.f)
-			.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Use_Selected", "Use Selected"))
+						return ResetConnectorButton.IsValid() && ResetConnectorButton->IsHovered()
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+					})
+					.Image(FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PropertyWindow.DiffersFromDefault").GetIcon())
+				]
+			]
+
+			// Use button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.f, 0.f, 0.f, 0.f)
 			[
-				SNew(SImage)
-				.ColorAndOpacity_Lambda( [this]()
+				SAssignNew(UseSelectedButton, SButton)
+				.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+				.ButtonColorAndOpacity_Lambda([this]()
 				{
 					return UseSelectedButton.IsValid() && UseSelectedButton->IsHovered()
-					? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-					: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
 				})
-				.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
-			]
-		]
-		
-		// Select in hierarchy button
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.f, 0.f, 0.f, 0.f)
-		[
-			SAssignNew(SelectElementButton, SButton)
-			.ButtonStyle( FAppStyle::Get(), "NoBorder" )
-			.ButtonColorAndOpacity_Lambda([this]()
-			{
-				return SelectElementButton.IsValid() && SelectElementButton->IsHovered()
-					? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-					: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
-			})
-			.OnClicked_Lambda([this]()
-			{
-				if (const UModularRig* ModularRig = Delegates.GetModularRig())
+				.OnClicked_Lambda([this]()
 				{
-					const FRigElementKeyRedirector& Redirector = ModularRig->GetElementKeyRedirector();
-					if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = Redirector.FindExternalKey(ConnectorKey))
+					if (const UModularRig* ModularRig = Delegates.GetModularRig())
 					{
-						bool bClearSelection = true;
-						for(const FRigElementKey& TargetKey : *TargetKeys)
+						const TArray<FRigElementKey>& Selected = ModularRig->GetHierarchy()->GetSelectedKeys();
+						if (Selected.Num() > 0)
 						{
-							ModularRig->GetHierarchy()->GetController()->SelectElement(TargetKey, true, bClearSelection);
-							bClearSelection = false;
+							Delegates.HandleResolveConnector(ConnectorKey, Selected);
 						}
 					}
-				}
-				return FReply::Handled();
-			})
-			.ContentPadding(1.f)
-			.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Select_Element", "Select Element"))
+					return FReply::Handled();
+				})
+				.ContentPadding(1.f)
+				.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Use_Selected", "Use Selected"))
+				[
+					SNew(SImage)
+					.ColorAndOpacity_Lambda( [this]()
+					{
+						return UseSelectedButton.IsValid() && UseSelectedButton->IsHovered()
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+					})
+					.Image(FAppStyle::GetBrush("Icons.CircleArrowLeft"))
+				]
+			]
+		
+			// Select in hierarchy button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.f, 0.f, 0.f, 0.f)
 			[
-				SNew(SImage)
-				.ColorAndOpacity_Lambda( [this]()
+				SAssignNew(SelectElementButton, SButton)
+				.ButtonStyle( FAppStyle::Get(), "NoBorder" )
+				.ButtonColorAndOpacity_Lambda([this]()
 				{
 					return SelectElementButton.IsValid() && SelectElementButton->IsHovered()
-					? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
-					: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
 				})
-				.Image(FAppStyle::GetBrush("Icons.Search"))
-			]
-		];
+				.OnClicked_Lambda([this]()
+				{
+					if (const UModularRig* ModularRig = Delegates.GetModularRig())
+					{
+						const FRigElementKeyRedirector& Redirector = ModularRig->GetElementKeyRedirector();
+						if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = Redirector.FindExternalKey(ConnectorKey))
+						{
+							bool bClearSelection = true;
+							for(const FRigElementKey& TargetKey : *TargetKeys)
+							{
+								ModularRig->GetHierarchy()->GetController()->SelectElement(TargetKey, true, bClearSelection);
+								bClearSelection = false;
+							}
+						}
+					}
+					return FReply::Handled();
+				})
+				.ContentPadding(1.f)
+				.ToolTipText(NSLOCTEXT("ControlRigModuleDetails", "Select_Element", "Select Element"))
+				[
+					SNew(SImage)
+					.ColorAndOpacity_Lambda( [this]()
+					{
+						return SelectElementButton.IsValid() && SelectElementButton->IsHovered()
+						? FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.8))
+						: FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.4));
+					})
+					.Image(FAppStyle::GetBrush("Icons.Search"))
+				]
+			];
 	}
 	return SNullWidget::NullWidget;
 }
@@ -390,7 +397,7 @@ FText SModularRigHierarchyTreeItem::GetItemTooltip() const
 				!ConnectorElement->Settings.Description.IsEmpty())
 			{
 				const FText& ConnectorDescription = FText::FromString(ConnectorElement->Settings.Description);
-				return FText::Format(FText::FromString("{0}\n{1}"), FullName, ConnectorDescription);
+				return FText::Format(FText::FromString("{0} - {1}"), FullName, ConnectorDescription);
 			}
 			else
 			{

@@ -441,12 +441,15 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[0].ModuleName.ToString(), Connector.Name);
 				FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 
+				const FText TooltipText = GetTooltipForConnector(ConnectorKey);
+
 				FDetailWidgetRow& ConnectorRow = ConnectionsCategory.AddCustomRow(Label)
 				.NameContent()
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Top)
 				[
 					SNew(SHorizontalBox)
+					.ToolTipText(TooltipText)
 
 					+SHorizontalBox::Slot()
 					.AutoWidth()
@@ -483,6 +486,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					.VAlign(VAlign_Center)
 					[
 						SAssignNew(HorizontalBox, SHorizontalBox)
+						.ToolTipText(TooltipText)
+
 						+SHorizontalBox::Slot()
 						.AutoWidth()
 						.Padding(0.f, 0.f, 0.f, 0.f)
@@ -1484,6 +1489,30 @@ FReply FRigModuleInstanceDetails::OnClearTargetsForArrayConnector(const FString 
 	}
 	PropertyUtilities->RequestForceRefresh();
 	return FReply::Handled();
+}
+
+FText FRigModuleInstanceDetails::GetTooltipForConnector(const FRigElementKey& ConnectorKey)
+{
+	const UControlRig* ControlRig = PerModuleInfos.IsEmpty() ? nullptr : PerModuleInfos[0].GetModularRig();
+	const URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
+	if (!ControlRig || !Hierarchy)
+	{
+		return FText::GetEmpty();
+	}
+						
+	const FText ShortName = Hierarchy->GetDisplayNameForUI(ConnectorKey, EElementNameDisplayMode::ForceShort);
+
+	const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(Hierarchy->Find(ConnectorKey));
+	if (ensureMsgf(ConnectorElement, TEXT("Unexpected trying to get tooltip for connector, but the provided key is not a connector element")) &&
+		!ConnectorElement->Settings.Description.IsEmpty())
+	{
+		const FText& ConnectorDescription = FText::FromString(ConnectorElement->Settings.Description);
+		return FText::Format(FText::FromString("{0} - {1}"), ShortName, ConnectorDescription);
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
