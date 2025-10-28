@@ -1343,7 +1343,7 @@ void UObject::ConditionalPostLoad()
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectInternals);
 
-	ensureAlwaysMsgf((GetLoaderType() != ELoaderType::ZenLoader) || !HasAnyFlags(RF_NeedLoad), TEXT("Object '%s' does not have RF_NeedLoad cleared in PostLoad!"), *GetFullName());
+	ensureAlwaysMsgf((GetLoaderType() != ELoaderType::ZenLoader) || !HasAnyFlags(RF_NeedLoad), TEXT("Object '%s' still has RF_NeedLoad and is not ready for postload!"), *GetFullName());
 
 	if (HasAnyFlags(RF_NeedPostLoad))
 	{
