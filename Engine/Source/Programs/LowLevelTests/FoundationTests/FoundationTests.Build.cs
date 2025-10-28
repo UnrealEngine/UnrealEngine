@@ -51,6 +51,7 @@ public class FoundationTests : TestModuleRules
 				"TelemetryUtils",
 				"AssetRegistry",
 				"Serialization",
+				"ZenOplogUtils"
 			});
 
 		PrivateIncludePathModuleNames.AddRange(new string[] { 
