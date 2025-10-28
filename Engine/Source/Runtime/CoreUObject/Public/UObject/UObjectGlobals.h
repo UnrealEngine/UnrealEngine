@@ -3307,7 +3307,7 @@ struct FCoreUObjectDelegates
 	 * objects are fixed up in other objects (i.e. other objects can still be pointing to old data)
 	 */
 	using FReplacementObjectMap = TMap<UObject*, UObject*>; // Alias for use in the macro
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectsReplaced, const FReplacementObjectMap&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnObjectsReplaced, const FReplacementObjectMap&);
 	static COREUOBJECT_API FOnObjectsReplaced OnObjectsReplaced;
 
 	/**
@@ -3315,7 +3315,7 @@ struct FCoreUObjectDelegates
 	 * Note that this is called after references to replacement objects are fixed up in other objects (i.e. all object
 	 * references should be self-consistent).
 	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectsReinstanced, const FReplacementObjectMap&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnObjectsReinstanced, const FReplacementObjectMap&);
 	static COREUOBJECT_API FOnObjectsReinstanced OnObjectsReinstanced;
 
 	/**
