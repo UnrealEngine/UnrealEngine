@@ -21,7 +21,6 @@ class FIntegrationService final : public ISubmitToolService
 public:
 	FIntegrationService(const FIntegrationParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 
-	bool OpenIntegrationTool() const;
 	void RequestIntegration(const FOnBooleanValueChanged OnComplete) const;
 
 	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() const

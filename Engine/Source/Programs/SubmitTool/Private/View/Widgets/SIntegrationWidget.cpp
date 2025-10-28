@@ -356,7 +356,7 @@ TSharedRef<SHorizontalBox> SIntegrationWidget::CheckboxWithLabel(TSharedPtr<FInt
 
 TSharedRef<SHorizontalBox> SIntegrationWidget::TextWithLabel(TSharedPtr<FIntegrationTextOption> InOutOption)
 {
-	return SNew(SHorizontalBox)
+	TSharedRef<SHorizontalBox> Widget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -380,11 +380,14 @@ TSharedRef<SHorizontalBox> SIntegrationWidget::TextWithLabel(TSharedPtr<FIntegra
 						IntegrationValueChanged(InOutOption);
 					})
 			];
+			Widget->EnableToolTipForceField(true);
+
+	return Widget;
 }
 
 TSharedRef<SVerticalBox> SIntegrationWidget::MultiTextWithLabel(TSharedPtr<FIntegrationTextOption> InOutOption)
 {
-	return SNew(SVerticalBox)
+	TSharedRef<SVerticalBox> Widget = SNew(SVerticalBox)
 			+SVerticalBox::Slot()
 			.AutoHeight()			
 			[
@@ -409,6 +412,9 @@ TSharedRef<SVerticalBox> SIntegrationWidget::MultiTextWithLabel(TSharedPtr<FInte
 						IntegrationValueChanged(InOutOption); 
 					})
 			];
+			Widget->EnableToolTipForceField(true);
+
+	return Widget;
 }
 
 TSharedRef<SHorizontalBox> SIntegrationWidget::ComboWithLabel(TSharedPtr<FIntegrationComboOption> InOutOption)

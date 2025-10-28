@@ -77,34 +77,6 @@ FIntegrationService::FIntegrationService
 	}
 }
 
-bool FIntegrationService::OpenIntegrationTool() const
-{
-	FString Path = FConfiguration::SubstituteAndNormalizeFilename(Parameters.Path);
-	FString Args = FConfiguration::Substitute(Parameters.Args);
-
-	if(FPaths::FileExists(Path))
-	{
-
-		FProcHandle Handle = FPlatformProcess::CreateProc(*Path, *Args, false, false, false, nullptr, 0, nullptr, nullptr, nullptr);
-		if(Handle.IsValid())
-		{
-			UE_LOG(LogSubmitTool, Log, TEXT("[FNIntegrationService] Successfully invoked the FN Integration Tool (%s) with parameters (%s)."), *Path, *Args);
-		}
-		else
-		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("[FNIntegrationService] Failed to invoke the FN Integration Tool (%s) with parameters (%s)."), *Path, *Args);
-		}
-
-		return Handle.IsValid();
-	}
-	else
-	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[FNIntegrationService] Could not invoke the FN Integration tool, (%s) does not exist."), *Path);
-	}
-
-	return false;
-}
-
 void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComplete) const
 {
 	TSharedPtr<FSwarmService> SwarmService = ServiceProvider.Pin()->GetService<FSwarmService>();
