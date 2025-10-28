@@ -32,7 +32,7 @@ public:
 	// Serialize, but don't show in project settings
 	UE_API virtual bool SupportsAutoRegistration() const override { return false; }
 
-	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 protected:
@@ -49,6 +49,8 @@ public:
 	/** Toggle to enable use of the Experimental Gizmo targeted for UE 5.8. */
 	UPROPERTY(Config, EditAnywhere, Category = "Experimental", DisplayName = "Enable Experimental Gizmo (5.8)")
 	bool bEnableExperimentalGizmo58 = false;
+
+	UE_API void SetEnableExperimentalGizmo58(bool bInEnable);
 
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 

@@ -41,7 +41,12 @@ private:
 	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FEditPropertyChain* InPropertyThatChanged) override;
 	//~ End FNotifyHook
 
+	void OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionObjectEvent);
+
 	void BroadcastGizmoParametersChanged() const;
+
+	bool IsGizmoEnabled() const;
+	FReply SetGizmoEnabled(const bool bInEnabled);
 
 	FReply SaveSettings();
 	FReply LoadSettings();

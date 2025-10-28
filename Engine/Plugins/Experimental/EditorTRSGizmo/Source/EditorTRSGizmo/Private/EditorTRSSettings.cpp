@@ -14,11 +14,9 @@ UEditorTRSSettings::UEditorTRSSettings()
 	GetMutableDefault<UTransformGizmoEditorSettings>()->OnSettingChanged().AddUObject(this, &UEditorTRSSettings::OnTransformSettingChanged);
 }
 
-void UEditorTRSSettings::PostLoad()
+void UEditorTRSSettings::PostInitProperties()
 {
-	Super::PostLoad();
-
-	// @todo: subscribe to project settings
+	Super::PostInitProperties();
 
 	// Freeze Camera CVar
 	{
@@ -26,6 +24,23 @@ void UEditorTRSSettings::PostLoad()
 		if (IConsoleVariable* FoundCVar = IConsoleManager::Get().FindConsoleVariable(CVarName, false))
 		{
 			FoundCVar->Set(Debug.bFreezeCamera);
+		}
+	}
+
+	// Debug Toggle CVar
+	{
+		constexpr const TCHAR* CVarName = TEXT("Gizmos.DebugDraw");
+		if (IConsoleVariable* FoundCVar = IConsoleManager::Get().FindConsoleVariable(CVarName, false))
+		{
+			FoundCVar->Set(Debug.bDrawDebug);
+			FoundCVar->OnChangedDelegate().AddWeakLambda(this, [WeakThis = MakeWeakObjectPtr(this)](IConsoleVariable* InCVar)
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->Debug.bDrawDebug = InCVar->GetBool();
+					WeakThis->SaveConfig();
+				}
+			});
 		}
 	}
 }
@@ -48,6 +63,15 @@ void UEditorTRSSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Pr
 
 void UEditorTRSSettings::OnTransformSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
 {
+}
+
+void UEditorTRSEditorSettings::SetEnableExperimentalGizmo58(bool bInEnable)
+{
+	if (bEnableExperimentalGizmo58 != bInEnable)
+	{
+		bEnableExperimentalGizmo58 = bInEnable;
+		OnToggleExperimentalGizmoInternal();
+	}
 }
 
 void UEditorTRSEditorSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)

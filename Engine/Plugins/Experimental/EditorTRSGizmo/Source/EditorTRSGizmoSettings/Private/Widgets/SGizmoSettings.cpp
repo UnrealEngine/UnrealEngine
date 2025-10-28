@@ -16,7 +16,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "IDesktopPlatform.h"
+#include "IDetailPropertyRow.h"
 #include "ISettingsModule.h"
+#include "ISinglePropertyView.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/NotifyHook.h"
@@ -222,6 +224,25 @@ void SGizmoSettings::Construct(const FArguments& InArgs)
 		MakeDebugDetailsView()
 	];
 
+	// Toggle View
+	TSharedRef<SWidget> TogglePropertyViewWidget = SNullWidget::NullWidget;
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+		FSinglePropertyParams Params;
+
+		const FName TogglePropertyName = GET_MEMBER_NAME_CHECKED(UEditorTRSEditorSettings, bEnableExperimentalGizmo58);
+		TSharedPtr<class ISinglePropertyView> TogglePropertyView = PropertyEditorModule.CreateSingleProperty(
+			GetMutableDefault<UEditorTRSEditorSettings>(),
+			TogglePropertyName,
+			Params);
+
+		if (TogglePropertyView.IsValid())
+		{
+			TogglePropertyViewWidget = TogglePropertyView.ToSharedRef();
+		}
+	}
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -234,13 +255,19 @@ void SGizmoSettings::Construct(const FArguments& InArgs)
 			+ SVerticalBox::Slot()
 			.Padding(0.0f, 8.0f)
 			[
+				TogglePropertyViewWidget
+			]
+
+			+ SVerticalBox::Slot()
+			.Padding(0.0f, 8.0f)
+			[
 				SNew(SHorizontalBox)
 
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
 					SNew(SButton)
-					.Text(FText::FromString(TEXT("Project Settings")))
+					.Text(FText::FromString(TEXT("Editor Settings")))
 					.OnClicked_Lambda([]() -> FReply
 					{
 						const UTransformGizmoEditorSettings* TransformGizmoEditorSettings = GetDefault<UTransformGizmoEditorSettings>();
@@ -279,6 +306,7 @@ void SGizmoSettings::Construct(const FArguments& InArgs)
 					SNew(SButton)
 					.Text(FText::FromString(TEXT("Export Settings")))
 					.OnClicked(this, &SGizmoSettings::SaveSettings)
+					.IsEnabled(this, &SGizmoSettings::IsGizmoEnabled)
 				]
 
 				+ SHorizontalBox::Slot()
@@ -287,6 +315,7 @@ void SGizmoSettings::Construct(const FArguments& InArgs)
 					SNew(SButton)
 					.Text(FText::FromString(TEXT("Import Settings")))
 					.OnClicked(this, &SGizmoSettings::LoadSettings)
+					.IsEnabled(this, &SGizmoSettings::IsGizmoEnabled)
 				]
 			]
 		]
@@ -296,6 +325,7 @@ void SGizmoSettings::Construct(const FArguments& InArgs)
 		[
 			// Details tab switcher, details view stack
 			SNew(SVerticalBox)
+			.IsEnabled(this, &SGizmoSettings::IsGizmoEnabled)
 
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -365,24 +395,15 @@ TSharedPtr<IDetailsView> SGizmoSettings::MakeDetailsView(FOnGetDetailCustomizati
 	DetailsViewArgs.StyleKey = MakeShared<FDetailsViewStyleKey>(FDetailsViewStyleKeys::Card());
 	DetailsViewArgs.ObjectFilter = MakeShared<FGizmoSettingsObjectFilter>();
 
-	FCoreUObjectDelegates::OnObjectTransacted.AddLambda([&](UObject* InObject, const FTransactionObjectEvent& InTransactionObjectEvent)
+	if (!FCoreUObjectDelegates::OnObjectTransacted.IsBoundToObject(this))
 	{
-		if (InObject->GetClass() == UEditorTRSSettings::StaticClass()
-			&& InTransactionObjectEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
-		{
-			GetMutableDefault<UEditorTRSSettings>()->SaveConfig();
-			BroadcastGizmoParametersChanged();
-		}
-	});
+		FCoreUObjectDelegates::OnObjectTransacted.AddSP(this, &SGizmoSettings::OnObjectTransacted);
+	}
 
 	TSharedPtr<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailsView->RegisterInstancedCustomPropertyLayout(
 		UEditorTRSSettings::StaticClass(),
 		InCustomizationGetter);
-
-	// DetailsView->RegisterInstancedCustomPropertyTypeLayout(
-	// 	InForStructType->GetFName(),
-	// 	InStructCustomizationGetter);
 
 	DetailsView->SetObject(GetMutableDefault<UEditorTRSSettings>(), true);
 
@@ -404,10 +425,34 @@ void SGizmoSettings::NotifyPostChange(const FPropertyChangedEvent& InPropertyCha
 	BroadcastGizmoParametersChanged();
 }
 
+void SGizmoSettings::OnObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionObjectEvent)
+{
+	if (InObject && InObject->GetClass() == UEditorTRSSettings::StaticClass()
+		&& InTransactionObjectEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		GetMutableDefault<UEditorTRSSettings>()->SaveConfig();
+		BroadcastGizmoParametersChanged();
+	}
+}
+
 void SGizmoSettings::BroadcastGizmoParametersChanged() const
 {
 	UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().Broadcast(
 	GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters);
+}
+
+bool SGizmoSettings::IsGizmoEnabled() const
+{
+	return GetDefault<UEditorTRSEditorSettings>()->bEnableExperimentalGizmo58;
+}
+
+FReply SGizmoSettings::SetGizmoEnabled(const bool bInEnabled)
+{
+	UEditorTRSEditorSettings* Settings = GetMutableDefault<UEditorTRSEditorSettings>();
+	Settings->SetEnableExperimentalGizmo58(bInEnabled);
+	Settings->SaveConfig();
+
+	return FReply::Handled();
 }
 
 FReply SGizmoSettings::SaveSettings()

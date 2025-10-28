@@ -37,6 +37,11 @@ struct FGizmoDebugSettings
 {
 	GENERATED_BODY()
 
+public:
+	/** Corresponds with the CVar. Not user-exposed, only used for persitence. */
+	UPROPERTY(meta = (AllowPrivateAccess = "true"))
+	bool bDrawDebug = false;
+
 	/** Set to false to disable rendering of gizmos while still drawing any selected debug options. */
 	UPROPERTY(EditAnywhere, Category = "Debug")
 	bool bDrawGizmos = true;
