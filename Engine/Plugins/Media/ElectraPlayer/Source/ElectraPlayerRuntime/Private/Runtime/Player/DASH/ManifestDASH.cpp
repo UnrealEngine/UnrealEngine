@@ -2495,7 +2495,7 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 		InOutSegmentInfo.InitializationURL.Range = InitializationSegmentURLRange;
 		InOutSegmentInfo.InitializationURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.InitializationURL.Url.URL, InOutSegmentInfo.InitializationURL.Range, ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
 	}
-	else if (GetStreamContainerType() == EStreamContainerType::Matroska)
+	else
 	{
 		// The init segment is part of the media segment, so we can just copy this across.
 		InOutSegmentInfo.InitializationURL = InOutSegmentInfo.MediaURL;
