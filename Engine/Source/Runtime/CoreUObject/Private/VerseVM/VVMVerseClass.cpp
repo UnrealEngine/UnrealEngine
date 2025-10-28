@@ -17,6 +17,7 @@
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
@@ -416,6 +417,13 @@ static bool NeedsInit(UObject* InObj)
 void UVerseClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
 {
 	Super::PostInitInstance(InObj, InstanceGraph);
+
+	if ((SolClassFlags & EVerseClassFlags::VCLASS_HasVar)
+		&& !Verse::FInstantiationScope::Context.bAllowVarAllocation)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable, TEXT("Allocating a variable (via instantiation of %s) at global scope is not yet implemented."), *GetVersePath().ToString());
+		return;
+	}
 
 	if (NeedsInit(InObj))
 	{

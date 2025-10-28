@@ -120,7 +120,11 @@ public:
 
     UE_API bool IsPersistent() const;
 
+    UE_API bool IsModuleScopedVarWeakMapKey() const;
+
     UE_API bool IsUnique() const;
+
+    UE_API bool HasOrInheritsVar(VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const;
 
     /// Does this class hold a concrete attribute?
     UE_API bool HasConcreteAttribute() const;

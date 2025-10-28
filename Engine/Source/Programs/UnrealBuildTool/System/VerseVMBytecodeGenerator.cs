@@ -1011,6 +1011,8 @@ namespace UnrealBuildTool
 
 			Inst("NewRef")
 				.Arg("Dest", Role.UnifyDef);
+			Inst("NewPersistentOrSessionWeakMapRef")
+				.Arg("Dest", Role.UnifyDef);
 
 			Inst("RefGet")
 				.Arg("Dest", Role.UnifyDef)

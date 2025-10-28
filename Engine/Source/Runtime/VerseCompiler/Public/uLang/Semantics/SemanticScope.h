@@ -314,6 +314,8 @@ public:
 
     void AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition);
 
+    UE_API bool HasVar() const;
+
 protected:
     /// When anything in this class (methods, data members etc.) or its subclasses was last modified/deleted
     SemanticRevision _CumulativeRevision = 1; // Initialize semantic revision to 1 to trigger full rebuild on first compile

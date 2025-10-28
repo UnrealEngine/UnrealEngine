@@ -918,7 +918,7 @@ public:
             // <reads> for things like floating point math, and do not have a way to separate that
             // from things like reading a var.
             SExprCtx Temp = *this;
-            Temp.AllowedEffects.AllowedEffects = EffectSets::Reads;
+            Temp.AllowedEffects.AllowedEffects &= (EEffect::reads | EEffect::dictates);
             return Temp;
         }
 
@@ -8451,7 +8451,7 @@ private:
                 else
                 {
                     // Don't allow the converges effect on non-native functions.
-                    if (!Effects[EEffect::diverges])
+                    if (!Effects[EEffect::diverges] && Function->GetBodyAst())
                     {
                         AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native functions.");
                     }
@@ -17837,7 +17837,7 @@ private:
         {
             return nullptr;
         }
-        if (!Class->_Definition->_EffectAttributable.HasAttributeClass(_Program->_moduleScopedVarWeakMapKeyClass, *_Program))
+        if (!Class->IsModuleScopedVarWeakMapKey())
         {
             return nullptr;
         }
