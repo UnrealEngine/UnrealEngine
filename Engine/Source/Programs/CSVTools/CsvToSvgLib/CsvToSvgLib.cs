@@ -15,7 +15,7 @@ namespace CSVTools
 
 	public class CsvToSvgLibVersion
 	{
-		private static string VersionString = "3.69";
+		private static string VersionString = "3.70";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1674,6 +1674,7 @@ namespace CSVTools
 			{
 				base.Frame = ev.Frame;
 				base.Name = ev.Name;
+				base.Timestamp = ev.Timestamp;
 				count = 1;
 				priority = inPriority;
 			}

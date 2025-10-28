@@ -143,8 +143,8 @@ namespace CSVTools
                 {
                     int destCsvIndex = SourceFrameToDestCsvIndex[eventFrame];
                     CsvStats destStats = csvStatsOutList[destCsvIndex];
-                    CsvEvent newEvent = new CsvEvent(ev.Name, SourceFrameToDestFrameIndex[ev.Frame]);
-                    destStats.Events.Add(ev);
+                    CsvEvent newEvent = new CsvEvent(ev.Name, SourceFrameToDestFrameIndex[ev.Frame], ev.Timestamp);
+                    destStats.Events.Add(newEvent);
 
                     if (bVirtualEvents)
                     {
@@ -153,7 +153,7 @@ namespace CSVTools
                         {
                             if (j != destCsvIndex)
                             {
-                                CsvEvent newEvent2 = new CsvEvent(ev.Name + " [VIRTUAL]", newEvent.Frame);
+                                CsvEvent newEvent2 = new CsvEvent(ev.Name + " [VIRTUAL]", newEvent.Frame, ev.Timestamp);
                                 destStats.Events.Add(newEvent2);
                             }
                         }
