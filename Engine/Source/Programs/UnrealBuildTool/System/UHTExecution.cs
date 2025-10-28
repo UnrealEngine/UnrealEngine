@@ -1149,7 +1149,7 @@ namespace UnrealBuildTool
 		/// <param name="moduleInfos"></param>
 		public static void PrepopulateDirectoryCache(List<UHTModuleInfo> moduleInfos)
 		{
-			foreach (UHTModuleInfo mi in moduleInfos)
+			Parallel2.ForEach(moduleInfos, mi =>
 			{
 				List<string> outputFiles = [];
 				outputFiles.Add(mi.ModuleName + ".init.gen.cpp");
@@ -1162,8 +1162,9 @@ namespace UnrealBuildTool
 					outputFiles.Add(fileName + ".gen.cpp");
 				}
 
+				DirectoryReference.CreateDirectory(mi.GeneratedCodeDirectory.Location);
 				mi.GeneratedCodeDirectory.PrepopulateCache(outputFiles);
-			}
+			});
 		}
 
 		static UInt128 CalculateHash(UHTModuleInfo mi)
