@@ -284,10 +284,10 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 
 			if (Stats.CompressionMethod != NAME_None)
 			{
-				double Procentage = (double(Stats.RawSize - Stats.CompressedSize) / double(Stats.RawSize)) * 100.0;
+				const double Percentage = Stats.RawSize > 0 ? (double(Stats.RawSize - Stats.CompressedSize) / double(Stats.RawSize)) * 100.0 : 0.0;
 				CompressionInfo = FString::Printf(TEXT("%.2lf (%.2lf%% %s)"),
 					(double)Stats.CompressedSize / 1024.0 / 1024.0,
-					Procentage,
+					Percentage,
 					*Stats.CompressionMethod.ToString());
 			}
 
