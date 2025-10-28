@@ -57,6 +57,7 @@ FCOInstanceGeneratorNode::FCOInstanceGeneratorNode(const UE::Dataflow::FNodePara
 	RegisterInputConnection(&VectorParameters);
 	RegisterInputConnection(&ProjectorParameters);
 	RegisterInputConnection(&TransformParameters);
+	RegisterInputConnection(&InstancedStructParameters);
 	
 	// Outputs
 	RegisterOutputConnection(&GeneratedResources);
@@ -133,6 +134,7 @@ void FCOInstanceGeneratorNode::ClearCachedParameters()
 	CachedVectorParameters.Reset();
 	CachedProjectorParameters.Reset();
 	CachedTransformParameters.Reset();
+	CachedInstancedStructParameters.Reset();
 }
 
 
@@ -219,6 +221,7 @@ void FCOInstanceGeneratorNode::CacheNodeInputs(UE::Dataflow::FContext& Context)
 	CachedVectorParameters = GetPropertyParameters(&VectorParameters,TEXT("Vector"), Context);
 	CachedProjectorParameters = GetPropertyParameters(&ProjectorParameters,TEXT("Projector"), Context);
 	CachedTransformParameters = GetPropertyParameters(&TransformParameters,TEXT("Transform"),Context);
+	CachedInstancedStructParameters = GetPropertyParameters(&InstancedStructParameters,TEXT("Instanced Struct"), Context);
 }
 
 
@@ -306,6 +309,15 @@ void FCOInstanceGeneratorNode::ApplyInstanceParameters(UCustomizableObjectInstan
 		if (Instance.ContainsTransformParameter(ParameterName))
 		{
 			Instance.SetTransformParameterSelectedOption(ParameterName, TransformParameter.Transform);				
+		}
+	}
+	
+	for (const FMutableInstancedStructParameter& InstancedStructParameter : CachedInstancedStructParameters)
+	{
+		const FString ParameterName = InstancedStructParameter.Name;
+		if (Instance.ContainsExternalTypeParameter(ParameterName))
+		{
+			Instance.SetExternalTypeParameterSelectedOption(ParameterName, InstancedStructParameter.InstancedStruct);				
 		}
 	}
 }
