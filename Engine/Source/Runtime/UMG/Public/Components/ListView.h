@@ -17,6 +17,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemIsHoveredChangedDynamic, UOb
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnListItemScrolledIntoViewDynamic, UObject*, Item, UUserWidget*, Widget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnListViewScrolledDynamic, float, ItemOffset, float, DistanceRemaining);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewFinishedScrollingDynamic);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewTouchStartDynamic);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewTouchMoveDynamic);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewTouchEndDynamic);
 DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FOnIsItemSelectableOrNavigableDynamic, UObject*, Item);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemDragDropMulticastDynamic, UObject*, Item, UDragDropOperation*, Operation);
@@ -178,6 +181,9 @@ protected:
 	UMG_API virtual void OnItemScrolledIntoViewInternal(UObject* Item, UUserWidget& EntryWidget) override;
 	UMG_API virtual void OnListViewScrolledInternal(float ItemOffset, float DistanceRemaining) override;
 	UMG_API virtual void OnListViewFinishedScrollingInternal() override;
+	UMG_API virtual void OnListViewTouchStartInternal() override;
+	UMG_API virtual void OnListViewTouchMoveInternal() override;
+	UMG_API virtual void OnListViewTouchEndInternal() override;
 	UMG_API virtual bool OnIsSelectableOrNavigableInternal(UObject* FirstSelectedItem) override;
 
 	UMG_API void HandleOnEntryInitializedInternal(UObject* Item, const TSharedRef<ITableRow>& TableRow);
@@ -397,7 +403,16 @@ private:
 	
 	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Finished Scrolling"))
 	FOnListViewFinishedScrollingDynamic BP_OnListViewFinishedScrolling;	
+	
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Touch Start"))
+	FOnListViewTouchStartDynamic BP_OnListViewTouchStart;
 
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Touch Move"))
+	FOnListViewTouchMoveDynamic BP_OnListViewTouchMove;
+
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Touch End"))
+	FOnListViewTouchEndDynamic BP_OnListViewTouchEnd;
+	
 	UPROPERTY(BlueprintReadWrite, Category = Events, meta = (AllowPrivateAccess, DisplayName = "On Is Item Selectable Or Navigable"))
 	FOnIsItemSelectableOrNavigableDynamic BP_OnIsItemSelectableOrNavigable;
 };

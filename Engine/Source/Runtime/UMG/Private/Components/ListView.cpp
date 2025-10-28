@@ -463,6 +463,24 @@ void UListView::OnListViewFinishedScrollingInternal()
 	BP_OnListViewFinishedScrolling.Broadcast();
 }
 
+void UListView::OnListViewTouchStartInternal()
+{
+	ITypedUMGListView::OnListViewTouchStartInternal();
+	BP_OnListViewTouchStart.Broadcast();
+}
+
+void UListView::OnListViewTouchMoveInternal()
+{
+	ITypedUMGListView::OnListViewTouchMoveInternal();
+	BP_OnListViewTouchMove.Broadcast();
+}
+
+void UListView::OnListViewTouchEndInternal()
+{
+	ITypedUMGListView::OnListViewTouchEndInternal();
+	BP_OnListViewTouchEnd.Broadcast();
+}
+
 bool UListView::OnIsSelectableOrNavigableInternal(UObject* FirstSelectedItem)
 {
 	return BP_OnIsItemSelectableOrNavigable.IsBound() ? BP_OnIsItemSelectableOrNavigable.Execute(FirstSelectedItem) : ITypedUMGListView::OnIsSelectableOrNavigableInternal(FirstSelectedItem);

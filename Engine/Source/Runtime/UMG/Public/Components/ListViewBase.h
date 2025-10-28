@@ -73,6 +73,15 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnFinishedScrolling);
 	virtual FOnFinishedScrolling& OnFinishedScrolling() const = 0;
 
+	DECLARE_MULTICAST_DELEGATE(FOnTouchStart);
+	virtual FOnTouchStart& OnTouchStart() const = 0;
+
+	DECLARE_MULTICAST_DELEGATE(FOnTouchMove);
+	virtual FOnTouchMove& OnTouchMove() const = 0;
+
+	DECLARE_MULTICAST_DELEGATE(FOnTouchEnd);
+	virtual FOnTouchEnd& OnTouchEnd() const = 0;
+
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnItemScrolledIntoView, ItemType, UUserWidget&);
 	virtual FOnItemScrolledIntoView& OnItemScrolledIntoView() const = 0;
 
@@ -294,6 +303,9 @@ protected:
 			.OnItemScrolledIntoView_UObject(Implementer, &UListViewBaseT::HandleItemScrolledIntoView)
 			.OnListViewScrolled_UObject(Implementer, &UListViewBaseT::HandleListViewScrolled)
 			.OnFinishedScrolling_UObject(Implementer, &UListViewBaseT::HandleFinishedScrolling)
+			.OnTouchStart_UObject(Implementer, &UListViewBaseT::HandleTouchStart)
+			.OnTouchMove_UObject(Implementer, &UListViewBaseT::HandleTouchMove)
+			.OnTouchEnd_UObject(Implementer, &UListViewBaseT::HandleTouchEnd)
 			.OnMouseButtonClick_UObject(Implementer, &UListViewBaseT::HandleItemClicked)
 			.OnMouseButtonDoubleClick_UObject(Implementer, &UListViewBaseT::HandleItemDoubleClicked);
 		ListView->BindToRefreshRow(TSlateDelegates< ItemType >::FOnRefreshRow::CreateUObject(Implementer, &UListViewBaseT::HandleRefreshRow));
@@ -338,6 +350,9 @@ protected:
 			.OnItemScrolledIntoView_UObject(Implementer, &UListViewBaseT::HandleItemScrolledIntoView)
 			.OnTileViewScrolled_UObject(Implementer, &UListViewBaseT::HandleListViewScrolled)
 			.OnFinishedScrolling_UObject(Implementer, &UListViewBaseT::HandleFinishedScrolling)
+			.OnTouchStart_UObject(Implementer, &UListViewBaseT::HandleTouchStart)
+			.OnTouchMove_UObject(Implementer, &UListViewBaseT::HandleTouchMove)
+			.OnTouchEnd_UObject(Implementer, &UListViewBaseT::HandleTouchEnd)
 			.OnMouseButtonClick_UObject(Implementer, &UListViewBaseT::HandleItemClicked)
 			.OnMouseButtonDoubleClick_UObject(Implementer, &UListViewBaseT::HandleItemDoubleClicked);
 		TileView->BindToRefreshRow(TSlateDelegates< ItemType >::FOnRefreshRow::CreateUObject(Implementer, &UListViewBaseT::HandleRefreshRow));
@@ -377,6 +392,9 @@ protected:
 			.OnItemScrolledIntoView_UObject(Implementer, &UListViewBaseT::HandleItemScrolledIntoView)
 			.OnTreeViewScrolled_UObject(Implementer, &UListViewBaseT::HandleListViewScrolled)
 			.OnFinishedScrolling_UObject(Implementer, &UListViewBaseT::HandleFinishedScrolling)
+			.OnTouchStart_UObject(Implementer, &UListViewBaseT::HandleTouchStart)
+			.OnTouchMove_UObject(Implementer, &UListViewBaseT::HandleTouchMove)
+			.OnTouchEnd_UObject(Implementer, &UListViewBaseT::HandleTouchEnd)
 			.OnMouseButtonClick_UObject(Implementer, &UListViewBaseT::HandleItemClicked)
 			.OnMouseButtonDoubleClick_UObject(Implementer, &UListViewBaseT::HandleItemDoubleClicked)
 			.OnGetChildren_UObject(Implementer, &UListViewBaseT::HandleGetChildren)
@@ -421,6 +439,9 @@ protected:
 	virtual void OnItemScrolledIntoViewInternal(ItemType Item, UUserWidget& EntryWidget) {}
 	virtual void OnListViewScrolledInternal(float ItemOffset, float DistanceRemaining) {}
 	virtual void OnListViewFinishedScrollingInternal() {}
+	virtual void OnListViewTouchStartInternal() {}
+	virtual void OnListViewTouchMoveInternal() {}
+	virtual void OnListViewTouchEndInternal() {}
 	virtual void OnItemExpansionChangedInternal(ItemType Item, bool bIsExpanded) {}
 
 private:
@@ -488,6 +509,24 @@ private:
 	{
 		OnListViewFinishedScrollingInternal();
 		OnFinishedScrolling().Broadcast();
+	}
+
+	void HandleTouchStart()
+	{
+		OnListViewTouchStartInternal();
+		OnTouchStart().Broadcast();
+	}
+
+	void HandleTouchMove()
+	{
+		OnListViewTouchMoveInternal();
+		OnTouchMove().Broadcast();
+	}
+
+	void HandleTouchEnd()
+	{
+		OnListViewTouchEndInternal();
+		OnTouchEnd().Broadcast();
 	}
 
 	void HandleItemScrolledIntoView(ItemType Item, const TSharedPtr<ITableRow>& InWidget)
@@ -602,6 +641,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetAllowOverScroll(bool NewAllowOverscroll);
+
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
+	float GetOverscroll() const { return MyTableViewBase->GetOverscroll(); }
 
 	/** Enable/Disable the ability of the list to scroll. This should be use as a temporary disable. */
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
@@ -913,6 +955,9 @@ private:	\
 	mutable FOnItemScrolledIntoView OnItemScrolledIntoViewEvent;	\
 	mutable FOnListViewScrolled OnListViewScrolledEvent;	\
 	mutable FOnFinishedScrolling OnFinishedScrollingEvent;	\
+	mutable FOnTouchStart OnTouchStartEvent;	\
+	mutable FOnTouchMove OnTouchMoveEvent;	\
+	mutable FOnTouchEnd OnTouchEndEvent;	\
 	mutable FOnItemExpansionChanged OnItemExpansionChangedEvent;	\
 	mutable FOnGetEntryClassForItem OnGetEntryClassForItemDelegate;	\
 	mutable FOnIsItemSelectableOrNavigable OnIsItemSelectableOrNavigableDelegate;	\
@@ -931,6 +976,9 @@ public:	\
 	virtual FOnItemScrolledIntoView& OnItemScrolledIntoView() const override { return OnItemScrolledIntoViewEvent; }	\
 	virtual FOnListViewScrolled& OnListViewScrolled() const override { return OnListViewScrolledEvent; }	\
 	virtual FOnFinishedScrolling& OnFinishedScrolling() const override { return OnFinishedScrollingEvent; }	\
+	virtual FOnTouchStart& OnTouchStart() const override { return OnTouchStartEvent; }	\
+	virtual FOnTouchMove& OnTouchMove() const override { return OnTouchMoveEvent; }	\
+	virtual FOnTouchEnd& OnTouchEnd() const override { return OnTouchEndEvent; }	\
 	virtual FOnItemExpansionChanged& OnItemExpansionChanged() const override { return OnItemExpansionChangedEvent; }	\
 	virtual FOnGetEntryClassForItem& OnGetEntryClassForItem() const override { return OnGetEntryClassForItemDelegate; }	\
 	virtual FOnIsItemSelectableOrNavigable& OnIsItemSelectableOrNavigable() const override { return OnIsItemSelectableOrNavigableDelegate; }

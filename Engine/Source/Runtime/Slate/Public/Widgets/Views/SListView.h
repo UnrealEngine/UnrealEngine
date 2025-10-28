@@ -316,6 +316,12 @@ public:
 		
 		SLATE_EVENT( FOnFinishedScrolling, OnFinishedScrolling )
 
+		SLATE_EVENT( FOnTouchStart, OnTouchStart )
+
+		SLATE_EVENT( FOnTouchMove, OnTouchMove )
+
+		SLATE_EVENT( FOnTouchEnd, OnTouchEnd )
+
 		SLATE_ITEMS_SOURCE_ARGUMENT( ItemType, ListItemsSource )
 
 		SLATE_ATTRIBUTE_DEPRECATED( float, ItemHeight, 5.5, "The ItemHeight is only used for Tile. See ShouldArrangeAsTiles")
@@ -406,6 +412,9 @@ public:
 		this->OnRowReleased = InArgs._OnRowReleased;
 		this->OnItemScrolledIntoView = InArgs._OnItemScrolledIntoView;
 		this->OnFinishedScrolling = InArgs._OnFinishedScrolling;
+		this->OnTouchStart = InArgs._OnTouchStart;
+		this->OnTouchMove = InArgs._OnTouchMove;
+		this->OnTouchEnd = InArgs._OnTouchEnd;
 
 		this->SetItemsSource(InArgs.MakeListItemsSource(this->SharedThis(this)));
 		this->OnContextMenuOpening = InArgs._OnContextMenuOpening;
@@ -2350,6 +2359,21 @@ protected:
 		OnFinishedScrolling.ExecuteIfBound();
 	}
 
+	virtual void NotifyTouchStart() override
+	{
+		OnTouchStart.ExecuteIfBound();
+	}
+
+	virtual void NotifyTouchMove() override
+	{
+		OnTouchMove.ExecuteIfBound();
+	}
+
+	virtual void NotifyTouchEnd() override
+	{
+		OnTouchEnd.ExecuteIfBound();
+	}
+
 	virtual float ScrollBy( const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll ) override
 	{
 		auto DoubleFractional = [](double Value) -> double
@@ -2694,6 +2718,15 @@ protected:
 
 	/** Delegate to be invoked when TargetScrollOffset is reached at the end of a ::Tick. */
 	FOnFinishedScrolling OnFinishedScrolling;
+
+	/** Delegate to be invoked when the touch has start. */
+	FOnTouchStart OnTouchStart;
+
+	/** Delegate to be invoked when the user has scrolled the list some amount. */
+	FOnTouchMove OnTouchMove;
+
+	/** Delegate to be invoked when the user has lifted its finger after scrolling. */
+	FOnTouchEnd OnTouchEnd;
 
 	/** A set of selected data items */
 	TItemSet SelectedItems;

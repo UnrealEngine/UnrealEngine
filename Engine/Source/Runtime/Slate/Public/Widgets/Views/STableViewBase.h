@@ -445,6 +445,15 @@ protected:
 	 */
 	virtual void NotifyFinishedScrolling() = 0;
 
+	/** Called when the user has started to touch. */
+	virtual void NotifyTouchStart() = 0;
+
+	/** Called when the user has scrolled the list some amount. */
+	virtual void NotifyTouchMove() = 0;
+
+	/** Called when the user has lifted its finger after scrolling. */
+	virtual void NotifyTouchEnd() = 0;
+
 	/** Util Function so templates classes don't need to include SlateApplication */
 	SLATE_API void NavigateToWidget(const uint32 UserIndex, const TSharedPtr<SWidget>& NavigationDestination, ENavigationSource NavigationSource = ENavigationSource::FocusedWidget, EUINavigation NavigationType = EUINavigation::Invalid) const;
 
@@ -640,6 +649,10 @@ protected:
 
 	float GetSmoothDeltaTime(float InDeltaTime);
 	void UpdateSmoothDeltaTime(float InDeltaTime);
+
+public:
+
+	float GetOverscroll() const { return Overscroll.GetOverscroll(GetTickSpaceGeometry()); }
 
 private:
 	/** When true, a refresh should occur the next tick */

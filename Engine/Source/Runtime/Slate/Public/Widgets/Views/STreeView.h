@@ -179,6 +179,12 @@ public:
 
 		SLATE_EVENT( FOnFinishedScrolling, OnFinishedScrolling )
 
+		SLATE_EVENT( FOnTouchStart, OnTouchStart )
+
+		SLATE_EVENT( FOnTouchMove, OnTouchMove )
+
+		SLATE_EVENT( FOnTouchEnd, OnTouchEnd )
+
 		SLATE_EVENT( FOnItemScrolledIntoView, OnItemScrolledIntoView )
 
 		SLATE_EVENT( FOnGetChildren, OnGetChildren )

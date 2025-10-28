@@ -127,6 +127,15 @@ DECLARE_DELEGATE_OneParam(FOnVector4ValueChanged, FVector4&)
 /** Invoked when a list view has reached its target offset.  */
 DECLARE_DELEGATE(FOnFinishedScrolling);
 
+/** Invoked when the touch has started.  */
+DECLARE_DELEGATE(FOnTouchStart);
+
+/** Invoked when the touch has moved.  */
+DECLARE_DELEGATE(FOnTouchMove);
+
+/** Invoked when the touch has ended.  */
+DECLARE_DELEGATE(FOnTouchEnd);
+
 DECLARE_DELEGATE(FOnTableViewBadState);
 
 template< typename ArgumentType >

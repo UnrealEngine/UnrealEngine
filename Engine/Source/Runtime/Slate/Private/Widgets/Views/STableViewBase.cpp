@@ -746,6 +746,8 @@ FReply STableViewBase::OnTouchStarted( const FGeometry& MyGeometry, const FPoint
 	// See OnPreviewMouseButtonDown()
 	//     if (MouseEvent.IsTouchEvent())
 
+	NotifyTouchStart();
+
 	return FReply::Unhandled();
 }
 
@@ -777,6 +779,8 @@ FReply STableViewBase::OnTouchMoved( const FGeometry& MyGeometry, const FPointer
 			{
 				ScrollBar->BeginScrolling();
 
+				NotifyTouchMove();
+
 				// The user has moved the list some amount; they are probably
 				// trying to scroll. From now on, the list assumes the user is scrolling
 				// until they lift their finger.
@@ -798,6 +802,8 @@ FReply STableViewBase::OnTouchEnded( const FGeometry& MyGeometry, const FPointer
 	bStartedTouchInteraction = false;
 
 	ScrollBar->EndScrolling();
+
+	NotifyTouchEnd();
 
 	if (HasMouseCapture())
 	{
