@@ -458,6 +458,11 @@ class UMaterialExpression : public UObject
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) { return false; }
 
 	/**
+	 * Returns specific EMaterialValueType when the result is MaterialAttributes or Substrate Material, MCT_Unknown otherwise
+	 */
+	EMaterialValueType GetCompositeOutput(int32 OutputIndex);
+
+	/**
 	 * Recursively parse nodes outputing Substrate material in order to gather all the possible shading models used in a material graph output a Substrate material.
 	 */
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) { }

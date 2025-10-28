@@ -951,8 +951,23 @@ void UMaterialExpression::CopyMaterialExpressions(const TArray<UMaterialExpressi
 		OutNewComments.Add(NewComment);
 	}
 }
-#endif // WITH_EDITOR
 
+EMaterialValueType UMaterialExpression::GetCompositeOutput(int32 OutputIndex)
+{
+	// Material attributes need to be tested first to work when plugged in main root node (to not return MCT_Substrate when Substrate mateiral is fed)
+	if (IsResultMaterialAttributes(OutputIndex))
+	{
+		return MCT_MaterialAttributes;
+	}
+
+	if (IsResultSubstrateMaterial(OutputIndex))
+	{
+		return MCT_Substrate;
+	}
+
+	return MCT_Unknown;
+}
+#endif // WITH_EDITOR
 
 void UMaterialExpression::Serialize(FStructuredArchive::FRecord Record)
 {
@@ -1898,42 +1913,36 @@ uint32 UMaterialExpression::GetOutputType(int32 OutputIndex)
 {
 	// different outputs should be defined by sub classed expressions 
 
-	// Material attributes need to be tested first to work when plugged in main root node (to not return MCT_Substrate when Substrate mateiral is fed)
-	if (IsResultMaterialAttributes(OutputIndex))
+	EMaterialValueType CompositeResultOutput = GetCompositeOutput(OutputIndex);
+	if (CompositeResultOutput != MCT_Unknown)
 	{
-		return MCT_MaterialAttributes;
+		return CompositeResultOutput;
 	}
-	else if (IsResultSubstrateMaterial(OutputIndex))
+
+	FExpressionOutput& Output = GetOutputs()[OutputIndex];
+	if (Output.Mask)
 	{
-		return MCT_Substrate;
+		int32 MaskChannelCount = (Output.MaskR ? 1 : 0)
+								+ (Output.MaskG ? 1 : 0)
+								+ (Output.MaskB ? 1 : 0)
+								+ (Output.MaskA ? 1 : 0);
+		switch (MaskChannelCount)
+		{
+		case 1:
+			return MCT_Float;
+		case 2:
+			return MCT_Float2;
+		case 3:
+			return MCT_Float3;
+		case 4:
+			return MCT_Float4;
+		default:
+			return MCT_Unknown;
+		}
 	}
 	else
 	{
-		FExpressionOutput& Output = GetOutputs()[OutputIndex];
-		if (Output.Mask)
-		{
-			int32 MaskChannelCount = (Output.MaskR ? 1 : 0)
-									+ (Output.MaskG ? 1 : 0)
-									+ (Output.MaskB ? 1 : 0)
-									+ (Output.MaskA ? 1 : 0);
-			switch (MaskChannelCount)
-			{
-			case 1:
-				return MCT_Float;
-			case 2:
-				return MCT_Float2;
-			case 3:
-				return MCT_Float3;
-			case 4:
-				return MCT_Float4;
-			default:
-				return MCT_Unknown;
-			}
-		}
-		else
-		{
-			return MCT_Float;
-		}
+		return MCT_Float;
 	}
 }
 
@@ -8573,6 +8582,11 @@ bool UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes(int32 
 	}
 }
 
+EMaterialValueType UMaterialExpressionStaticSwitchParameter::GetOutputValueType(int32 OutputIndex)
+{
+	return GetCompositeOutput(OutputIndex);
+}
+
 FExpressionInput* UMaterialExpressionStaticSwitchParameter::GetEffectiveInput(class FMaterialCompiler* Compiler)
 {
 	bool bSucceeded;
@@ -8781,6 +8795,11 @@ bool UMaterialExpressionStaticSwitch::IsResultMaterialAttributes(int32 OutputInd
 	{
 		return false;
 	}
+}
+
+EMaterialValueType UMaterialExpressionStaticSwitch::GetOutputValueType(int32 OutputIndex)
+{
+	return GetCompositeOutput(OutputIndex);
 }
 
 FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInput(class FMaterialCompiler* Compiler)
