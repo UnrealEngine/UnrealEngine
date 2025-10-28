@@ -481,6 +481,7 @@ class FLLMTracker;
 class FTagData;
 class FTagDataArray;
 class FTagDataNameMap;
+class FTagFilter;
 
 namespace AllocatorPrivate
 {
@@ -551,7 +552,7 @@ private:
 	friend struct UE::LLMPrivate::AllocatorPrivate::FBin;
 };
 
-enum class ETagReferenceSource
+enum class ETagReferenceSource : uint8
 {
 	Scope,
 	Declare,
@@ -875,6 +876,8 @@ private:
 	UE::LLMPrivate::FTagDataNameMap* TagDataNameMap;
 	/** Array to Map from ELLMTag to the TagData for that tag, used to handle LLM_SCOPE with ELLMTag */
 	UE::LLMPrivate::FTagData** TagDataEnumMap;
+
+	UE::LLMPrivate::FTagFilter* TraceTagFilter;
 
 	UE::LLMPrivate::FLLMTracker* Trackers[static_cast<int32>(ELLMTracker::Max)];
 

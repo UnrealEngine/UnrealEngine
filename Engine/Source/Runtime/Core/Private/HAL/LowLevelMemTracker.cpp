@@ -931,8 +931,8 @@ uint8 LlmGetActiveTag()
 UE_TRACE_CHANNEL(MemTagChannel, "Memory overview")
 
 UE_TRACE_EVENT_BEGIN(LLM, TagsSpec, NoSync|Important)
-	UE_TRACE_EVENT_FIELD(const void*, TagId)
-	UE_TRACE_EVENT_FIELD(const void*, ParentId)
+	UE_TRACE_EVENT_FIELD(uint64, TagId)
+	UE_TRACE_EVENT_FIELD(uint64, ParentId)
 	UE_TRACE_EVENT_FIELD(uint8, TagSetId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
 UE_TRACE_EVENT_END()
@@ -950,7 +950,7 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(LLM, TagValue)
 	UE_TRACE_EVENT_FIELD(uint8, TrackerId)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(const void*[], Tags)
+	UE_TRACE_EVENT_FIELD(uint64[], Tags)
 	UE_TRACE_EVENT_FIELD(int64[], Values)
 UE_TRACE_EVENT_END()
 
@@ -1835,6 +1835,7 @@ FLowLevelMemTracker::FLowLevelMemTracker()
 	: TagDatas(nullptr)
 	, TagDataNameMap(nullptr)
 	, TagDataEnumMap(nullptr)
+	, TraceTagFilter(nullptr)
 	, ProgramSize(0)
 	, MemoryUsageCurrentOverhead(0)
 	, MemoryUsagePlatformTotalUntracked(0)
@@ -1951,6 +1952,12 @@ void FLowLevelMemTracker::Clear()
 		GetTracker((ELLMTracker)TrackerIndex)->Clear();
 		Allocator.Delete(Trackers[TrackerIndex]);
 		Trackers[TrackerIndex] = nullptr;
+	}
+
+	if (TraceTagFilter)
+	{
+		Allocator.Delete(TraceTagFilter);
+		TraceTagFilter = nullptr;
 	}
 
 	ClearTagDatas();
@@ -2419,6 +2426,35 @@ void FLowLevelMemTracker::ProcessCommandLine(const TCHAR* CmdLine)
 				UE_LOG(LogInit, Warning,
 					TEXT("Attempted to use LLM to track assets, but LLM_ALLOW_ASSETS_TAGS is not defined to 1. You will need to enable the define"));
 #endif
+		}
+	}
+
+	if (FParse::Value(CmdLine, TEXT("LLMTraceTagFilter="), SetList, false /* bShouldStopOnSeparator */))
+	{
+		LLMCheck(TraceTagFilter == nullptr); // ProcessCommandLine() is expected to be called only once
+		TArray<FString> TagNames;
+		SetList.ParseIntoArray(TagNames, TEXT(","), true);
+		if (!TagNames.IsEmpty())
+		{
+			if (!TraceTagFilter)
+			{
+				TraceTagFilter = Allocator.New<UE::LLMPrivate::FTagFilter>();
+			}
+			for (FString& TagName : TagNames)
+			{
+				TraceTagFilter->Add(FName(TagName));
+			}
+			// Update bIsTraceReportable flag for already created tags.
+			// TagData is supposed to be immutable once constructed, but we use bIsTraceReportable flag
+			// as a mutable member to quickly filter tags for the trace purposes.
+			UE::TSharedLock Lock(TagDataMutex);
+			for (UE::LLMPrivate::FTagData* TagData : (*TagDatas))
+			{
+				if (!TraceTagFilter->Contains(TagData->GetName()))
+				{
+					TagData->SetIsTraceReportable(false);
+				}
+			}
 		}
 	}
 
@@ -3147,6 +3183,11 @@ void FLowLevelMemTracker::FinishConstruct(UE::LLMPrivate::FTagData* TagData,
 		// Make sure the parent chain is FinishConstructed as well, since GetContainingEnum or GetDisplayPath will be
 		// called and walk up the parent chain.
 		FinishConstruct(ParentData, ReferenceSource);
+	}
+
+	if (TraceTagFilter && !TraceTagFilter->Contains(TagData->GetName()))
+	{
+		TagData->SetIsTraceReportable(false);
 	}
 
 	TagData->SetFinishConstructed();
@@ -4511,7 +4552,7 @@ FTagData::FTagData(FName InName, ELLMTagSet InTagSet, FName InDisplayName, FName
 	: Name(InName), DisplayName(InDisplayName), ParentName(InParentName), StatName(InStatName)
 	, SummaryStatName(InSummaryStatName), EnumTag(InEnumTag), ReferenceSource(InReferenceSource)
 	, TagSet(InTagSet), bIsFinishConstructed(false), bParentIsName(true), bHasEnumTag(bInHasEnumTag)
-	, bIsReportable(true)
+	, bIsReportable(true), bIsTraceReportable(true)
 {
 }
 
@@ -4685,6 +4726,11 @@ bool FTagData::IsStatsReportable() const
 	return bIsReportable;
 }
 
+bool FTagData::IsTraceReportable() const
+{
+	return bIsTraceReportable && bIsReportable;
+}
+
 void FTagData::SetParent(const FTagData* InParent)
 {
 	if (bParentIsName)
@@ -4734,6 +4780,11 @@ void FTagData::SetIndex(int32 InIndex)
 void FTagData::SetIsReportable(bool bInIsReportable)
 {
 	bIsReportable = bInIsReportable;
+}
+
+void FTagData::SetIsTraceReportable(bool bInIsTraceReportable)
+{
+	bIsTraceReportable = bInIsTraceReportable;
 }
 
 bool FTagData::IsUsedAsDisplayParent() const
@@ -6425,6 +6476,8 @@ void FLLMTraceWriter::Publish(FLowLevelMemTracker& LLMRef, const FTrackerTagSize
 	{
 		bTrackerSpecSent = true;
 		FAnsiStringView TrackerNames[] = { "Platform", "Default" };
+		static_assert((int)ELLMTracker::Platform == 0, "");
+		static_assert((int)ELLMTracker::Default == 1, "");
 		static_assert(UE_ARRAY_COUNT(TrackerNames) == (int)ELLMTracker::Max, "");
 		FAnsiStringView TrackerName = TrackerNames[(uint8)Tracker];
 		UE_TRACE_LOG(LLM, TrackerSpec, MemTagChannel, TrackerName.Len() * sizeof(ANSICHAR))
@@ -6457,37 +6510,54 @@ void FLLMTraceWriter::Publish(FLowLevelMemTracker& LLMRef, const FTrackerTagSize
 		}
 	}
 
-	SendTagDeclaration(OverrideTrackedTotalTagData);
-	SendTagDeclaration(OverrideUntaggedTagData);
+	if (OverrideTrackedTotalTagData && !OverrideTrackedTotalTagData->IsTraceReportable())
+	{
+		OverrideTrackedTotalTagData = nullptr;
+	}
+	if (OverrideUntaggedTagData && !OverrideUntaggedTagData->IsTraceReportable())
+	{
+		OverrideUntaggedTagData = nullptr;
+	}
+
+	if (OverrideTrackedTotalTagData)
+	{
+		SendTagDeclaration(OverrideTrackedTotalTagData);
+	}
+	if (OverrideUntaggedTagData)
+	{
+		SendTagDeclaration(OverrideUntaggedTagData);
+	}
 	for (const TPair<const FTagData*, FTrackerTagSizeData>& It : TagSizes)
 	{
 		const FTagData* TagData = It.Key;
-		if (!TagData->IsStatsReportable() || !LLMRef.IsTagSetActive(TagData->GetTagSet()))
+		if (!TagData->IsTraceReportable() || !LLMRef.IsTagSetActive(TagData->GetTagSet()))
 		{
 			continue;
 		}
-		if (OverrideUntaggedTagData != nullptr && TagData->GetTagSet() == ELLMTagSet::None && TagData->GetName() == TagName_Untagged)
+		if (OverrideUntaggedTagData &&
+			TagData->GetTagSet() == ELLMTagSet::None &&
+			TagData->GetName() == TagName_Untagged)
 		{
 			continue; // Handled by OverrideUntaggedTagData.
 		}
 		SendTagDeclaration(TagData);
 	}
 
-	TArray<const void*, FDefaultLLMAllocator> TagIds;
+	TArray<uint64, FDefaultLLMAllocator> TagIds;
 	TArray<int64, FDefaultLLMAllocator> TagValues;
 	TagIds.Reserve(TagSizes.Num() + 2);
 	TagValues.Reserve(TagSizes.Num() + 2);
 	auto AddValue = [&TagIds, &TagValues](const FTagData* TagData, int64 Value)
 	{
-		if (!TagData)
-		{
-			return;
-		}
-		TagIds.Add(GetTagId(TagData));
+		const uint64 TagId = uint64(GetTagId(TagData));
+		TagIds.Add(TagId);
 		TagValues.Add(Value);
 	};
 
-	AddValue(OverrideTrackedTotalTagData, TrackedTotal);
+	if (OverrideTrackedTotalTagData)
+	{
+		AddValue(OverrideTrackedTotalTagData, TrackedTotal);
+	}
 	if (OverrideUntaggedTagData)
 	{
 		const FTagData* TagData = LLMRef.FindTagData(TagName_Untagged, ELLMTagSet::None);
@@ -6505,33 +6575,32 @@ void FLLMTraceWriter::Publish(FLowLevelMemTracker& LLMRef, const FTrackerTagSize
 	for (const TPair<const FTagData*, FTrackerTagSizeData>& It : TagSizes)
 	{
 		const FTagData* TagData = It.Key;
-		if (!TagData->IsStatsReportable() || !LLMRef.IsTagSetActive(TagData->GetTagSet()))
+		if (!TagData->IsTraceReportable() || !LLMRef.IsTagSetActive(TagData->GetTagSet()))
 		{
 			continue;
 		}
-		if (OverrideUntaggedTagData && TagData->GetTagSet() == ELLMTagSet::None && TagData->GetName() == TagName_Untagged)
+		if (OverrideUntaggedTagData &&
+			TagData->GetTagSet() == ELLMTagSet::None &&
+			TagData->GetName() == TagName_Untagged)
 		{
 			continue; // Handled by OverrideUntaggedTagData.
 		}
 		AddValue(TagData, It.Value.GetSize(SizeParams));
 	}
 
-	int TagCount = TagIds.Num();
-	LLMCheck(TagCount == TagValues.Num());
+	LLMCheck(TagIds.Num() == TagValues.Num());
 	const uint64 Cycle = FPlatformTime::Cycles64();
 	UE_TRACE_LOG(LLM, TagValue, MemTagChannel)
 		<< TagValue.TrackerId((uint8)Tracker)
 		<< TagValue.Cycle(Cycle)
-		<< TagValue.Tags(TagIds.GetData(), TagCount)
-		<< TagValue.Values(TagValues.GetData(), TagCount);
+		<< TagValue.Tags(TagIds.GetData(), TagIds.Num())
+		<< TagValue.Values(TagValues.GetData(), TagValues.Num());
 }
 
 void FLLMTraceWriter::SendTagDeclaration(const FTagData* TagData)
 {
-	if (!TagData)
-	{
-		return;
-	}
+	LLMCheck(TagData);
+
 	bool bAlreadyInSet;
 	DeclaredTags.Add(TagData, &bAlreadyInSet);
 	if (bAlreadyInSet)
@@ -6540,13 +6609,16 @@ void FLLMTraceWriter::SendTagDeclaration(const FTagData* TagData)
 	}
 
 	const FTagData* Parent = TagData->GetParent();
-	SendTagDeclaration(Parent);
+	if (Parent)
+	{
+		SendTagDeclaration(Parent);
+	}
 
 	TStringBuilder<1024> NameBuffer;
 	TagData->AppendDisplayPath(NameBuffer);
 	UE_TRACE_LOG(LLM, TagsSpec, MemTagChannel, NameBuffer.Len() * sizeof(ANSICHAR))
-		<< TagsSpec.TagId(GetTagId(TagData))
-		<< TagsSpec.ParentId(GetTagId(Parent))
+		<< TagsSpec.TagId(uint64(GetTagId(TagData)))
+		<< TagsSpec.ParentId(uint64(GetTagId(Parent)))
 		<< TagsSpec.TagSetId(static_cast<uint8>(TagData->GetTagSet()))
 		<< TagsSpec.Name(*NameBuffer, NameBuffer.Len());
 };

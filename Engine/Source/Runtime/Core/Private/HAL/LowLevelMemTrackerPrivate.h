@@ -111,11 +111,12 @@ namespace LLMPrivate
 		int32 GetIndex() const;
 		bool IsReportable() const;
 		bool IsStatsReportable() const;
+		bool IsTraceReportable() const;
 
 		void SetParent(const FTagData* InParent);
 		void SetIndex(int32 InIndex);
 		void SetIsReportable(bool bInReportable);
-		void SetIsStatsReportable(bool bInReportable);
+		void SetIsTraceReportable(bool bInTraceReportable);
 		void SetFinishConstructed();
 
 		// These functions are normally invalid - these properties should be immutable - but are called for EnumTags during bootstrapping
@@ -146,6 +147,7 @@ namespace LLMPrivate
 		bool bParentIsName;
 		bool bHasEnumTag;
 		bool bIsReportable;
+		bool bIsTraceReportable;
 	};
 
 	// TagData container types that use FLLMAllocator
@@ -160,6 +162,10 @@ namespace LLMPrivate
 	class FTagDataArray : public TArray<FTagData*, FDefaultLLMAllocator>
 	{
 		using TArray<FTagData*, FDefaultLLMAllocator>::TArray;
+	};
+
+	class FTagFilter : public TLLMSet<FName>
+	{
 	};
 }
 }
