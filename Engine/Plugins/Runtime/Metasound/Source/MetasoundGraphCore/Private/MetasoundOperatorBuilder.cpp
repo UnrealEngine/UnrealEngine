@@ -447,10 +447,13 @@ namespace Metasound
 			// Set the output destinations on operator infos
 			for (const FDataEdge& Edge : InGraph.GetDataEdges())
 			{
-				const FOperatorID FromOperatorID = GetOperatorID(Edge.From.Node);
-				FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.FindChecked(FromOperatorID);
+				if ((Edge.From.Node != nullptr) && (Edge.To.Node != nullptr))
+				{
+					const FOperatorID FromOperatorID = GetOperatorID(Edge.From.Node);
+					FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.FindChecked(FromOperatorID);
 
-				OperatorInfo.OutputConnections.FindOrAdd(Edge.From.Vertex.VertexName).Add(FGraphOperatorData::FVertexDestination{GetOperatorID(Edge.To.Node), Edge.To.Vertex.VertexName});
+					OperatorInfo.OutputConnections.FindOrAdd(Edge.From.Vertex.VertexName).Add(FGraphOperatorData::FVertexDestination{GetOperatorID(Edge.To.Node), Edge.To.Vertex.VertexName});
+				}
 			}
 		}
 	}

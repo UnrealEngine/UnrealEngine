@@ -2,6 +2,7 @@
 
 #include "MetasoundDynamicOperatorTransactor.h"
 
+#include "Algo/Transform.h"
 #include "Containers/SpscQueue.h"
 #include "Containers/UnrealString.h"
 #include "MetasoundAudioBuffer.h"
@@ -129,8 +130,13 @@ namespace Metasound
 						};
 					};
 
+					auto IsValidEdge = [](const FDataEdge& InDataEdge) -> bool
+					{
+						return (InDataEdge.From.Node != nullptr) && (InDataEdge.To.Node != nullptr);
+					};
+
 					TArray<FOperatorEdge> OperatorEdges;
-					Algo::Transform(InGraph.GetDataEdges(), OperatorEdges, DataEdgeToOperatorEdge);
+					Algo::TransformIf(InGraph.GetDataEdges(), OperatorEdges, IsValidEdge, DataEdgeToOperatorEdge);
 					return OperatorEdges;
 				}
 				
@@ -463,8 +469,15 @@ namespace Metasound
 				FOperatorID FromOperatorID = DirectedGraphAlgo::GetOperatorID(Edge.From.Node);
 				FOperatorID ToOperatorID = DirectedGraphAlgo::GetOperatorID(Edge.To.Node);
 
-				OperatorMap[FromOperatorID].Outputs.Add(ToOperatorID);
-				OperatorMap[ToOperatorID].Inputs.Add(FromOperatorID);
+				if (FIncrementalSortOperatorInfo* FromInfo = OperatorMap.Find(FromOperatorID))
+				{
+					if (FIncrementalSortOperatorInfo* ToInfo = OperatorMap.Find(ToOperatorID))
+					{
+						FromInfo->Outputs.Add(ToOperatorID);
+						ToInfo->Inputs.Add(FromOperatorID);
+					}
+				}
+
 			}
 
 			// Unconnected nodes are intentionally skipped by the operator builder
@@ -1090,13 +1103,16 @@ namespace Metasound
 				{
 					if ((Edge.From.Node == &InNode) || (Edge.To.Node == &InNode))
 					{
-						// Remove edge from graph sorter
-						GraphSorter.RemoveDataEdge(DirectedGraphAlgo::GetOperatorID(Edge.From.Node), DirectedGraphAlgo::GetOperatorID(Edge.To.Node));
-
-						if (Edge.To.Node == &InNode)
+						if ((Edge.From.Node != nullptr) && (Edge.To.Node != nullptr))
 						{
-							// Track all incoming edges to remove them from dynamic operator's model.
-							OperatorsConnectedToInput.AddUnique(DirectedGraphAlgo::GetOperatorID(Edge.From.Node));
+							// Remove edge from graph sorter
+							GraphSorter.RemoveDataEdge(DirectedGraphAlgo::GetOperatorID(Edge.From.Node), DirectedGraphAlgo::GetOperatorID(Edge.To.Node));
+
+							if (Edge.To.Node == &InNode)
+							{
+								// Track all incoming edges to remove them from dynamic operator's model.
+								OperatorsConnectedToInput.AddUnique(DirectedGraphAlgo::GetOperatorID(Edge.From.Node));
+							}
 						}
 					}
 				}
