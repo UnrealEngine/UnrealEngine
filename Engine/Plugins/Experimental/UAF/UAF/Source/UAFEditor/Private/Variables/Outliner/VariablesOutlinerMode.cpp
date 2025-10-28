@@ -1633,7 +1633,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					if (UAnimNextRigVMAssetEditorData* EditorData = Pair.Key.Get())
                     {
                         UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
-                        FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add variable"));
+                        FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Variable"));
 
                         UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddVariable", "Add Variable"), UncookedOnly::FUtils::GetAsset(EditorData));
                         

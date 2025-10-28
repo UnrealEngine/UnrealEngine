@@ -101,7 +101,7 @@ FCompilationScope::~FCompilationScope()
 				if (UAnimNextRigVMAsset* Asset = WeakAsset.Get())
 				{
 					UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
-					if(EditorData != nullptr)
+					if(EditorData != nullptr && !EditorData->bSuspendCompilationNotifications)
 					{
 						EditorData->DecrementVMRecompileBracket();
 					}
@@ -254,7 +254,7 @@ void FCompilationScope::ProcessAssets(const FText& InJobName, TConstArrayView<UA
 		UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
 		if(EditorData == nullptr)
 		{
-			return;
+			continue;
 		}
 
 		if (!ThreadData->CompiledAssets.Contains(Asset))
