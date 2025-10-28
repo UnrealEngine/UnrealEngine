@@ -1599,6 +1599,14 @@ namespace UnrealBuildTool
 		private bool? bDefineForceInlineHintToInlinePrivate;
 
 		/// <summary>
+		/// By default TSparseSet is used as the underlying TSet container. Use this flag to change that to use TCompactSet instead.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-UseCompactSetAsDefault")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bUseCompactSetAsDefault { get; set; } = false;
+
+		/// <summary>
 		/// Whether to use Android Java Native Interface.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

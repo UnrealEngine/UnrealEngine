@@ -269,6 +269,8 @@ namespace UnrealBuildTool
 
 		public bool bDefineForceInlineHintToInline => Inner.bDefineForceInlineHintToInline;
 
+		public bool bUseCompactSetAsDefault => Inner.bUseCompactSetAsDefault;
+
 		public bool bUseAndroidJni => Inner.bUseAndroidJni;
 
 		public FPSemanticsMode FPSemantics => Inner.FPSemantics;
