@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "UAFGraphChooserWidget"
 
-namespace UE::UAFChooserEditor
+namespace UE::UAF::ChooserEditor
 {
 	TSharedRef<SWidget> CreateUAFGraphWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass,  UE::ChooserEditor::FChooserWidgetValueChanged ValueChanged)
 	{
@@ -39,7 +39,23 @@ namespace UE::UAFChooserEditor
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Edit Asset", "Edit Asset"));
 				TransactionObject->Modify(true);
-				GraphChooser->Asset = AssetData.GetAsset();
+				UObject* Asset = AssetData.GetAsset();
+
+				if (Asset)
+				{
+					// if the Asset type has changed, reset parameters to default for that type	
+					if (GraphChooser->Asset == nullptr || Asset->GetClass() != GraphChooser->Asset->GetClass())
+					{
+						GraphChooser->Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(Asset);
+					}
+				}
+				else
+				{
+					GraphChooser->Parameters.Reset();
+				}
+
+				GraphChooser->Asset = Asset;
+					
 				ValueChanged.ExecuteIfBound();
 			});
 	}
