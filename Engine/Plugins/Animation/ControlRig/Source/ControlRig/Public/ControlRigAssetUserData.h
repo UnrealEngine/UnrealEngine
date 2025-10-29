@@ -37,6 +37,7 @@ public:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+	UE_API virtual void UpdateShapeLibraryCache() const;
 
 protected:
 
@@ -44,7 +45,7 @@ protected:
 	TArray<FName> ShapeNames;
 
 	UPROPERTY()
-	TObjectPtr<UControlRigShapeLibrary> ShapeLibraryCached;
+	mutable TObjectPtr<UControlRigShapeLibrary> ShapeLibraryCached;
 	
 
 	static inline constexpr TCHAR DefaultShapePath[] = TEXT("DefaultShape");
