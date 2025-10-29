@@ -287,16 +287,10 @@ TSharedPtr<SWidget> UAssetDefinition_ForceFeedbackEffect::GetThumbnailOverlay(co
 
 bool UAssetDefinition_ForceFeedbackEffect::GetThumbnailActionOverlay(const FAssetData& InAssetData, FAssetActionThumbnailOverlayInfo& OutActionOverlayInfo) const
 {
-	auto OnGetDisplayBrushLambda = [this, InAssetData]() -> const FSlateBrush*
-	{
-		if (MenuExtension_ForceFeedbackEffect::IsEffectPlaying(InAssetData))
+	OutActionOverlayInfo.IsActionPlayingDelegate = FIsActionPlaying::CreateLambda([InAssetData] ()
 		{
-			return FAppStyle::GetBrush("ContentBrowser.AssetAction.StopIcon");
-		}
-		return FAppStyle::GetBrush("ContentBrowser.AssetAction.PlayIcon");
-	};
-
-	OutActionOverlayInfo.ActionImageWidget = SNew(SImage).Image_Lambda(OnGetDisplayBrushLambda);
+			return MenuExtension_ForceFeedbackEffect::IsEffectPlaying(InAssetData);
+		});
 
 	auto OnClickedLambda = [InAssetData]() -> FReply
 	{

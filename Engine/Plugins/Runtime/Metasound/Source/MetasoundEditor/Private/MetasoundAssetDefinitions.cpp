@@ -538,28 +538,31 @@ TSharedPtr<SWidget> UAssetDefinition_MetaSoundSource::GetThumbnailOverlay(const 
 {
 	auto OnClickedLambdaOverride = [InAssetData]() -> FReply
 	{
-		TSharedPtr<Metasound::Editor::FEditor> Editor = Metasound::Editor::FGraphBuilder::GetEditorForMetasound(*InAssetData.GetAsset());
-		if (UE::AudioEditor::IsSoundPlaying(InAssetData))
+		if (UObject* Object = InAssetData.GetAsset())
 		{
-			if (Editor.IsValid())
+			TSharedPtr<Metasound::Editor::FEditor> Editor = Metasound::Editor::FGraphBuilder::GetEditorForMetasound(*Object);
+			if (UE::AudioEditor::IsSoundPlaying(InAssetData))
 			{
-				Editor->Stop();
+				if (Editor.IsValid())
+				{
+					Editor->Stop();
+				}
+				else
+				{
+					UE::AudioEditor::StopSound();
+				}
 			}
 			else
 			{
-				UE::AudioEditor::StopSound();
-			}
-		}
-		else
-		{
-			if (Editor.IsValid())
-			{
-				Editor->Play();
-			}
-			else
-			{
-				// Load and play sound
-				UE::AudioEditor::PlaySound(Cast<USoundBase>(InAssetData.GetAsset()));
+				if (Editor.IsValid())
+				{
+					Editor->Play();
+				}
+				else
+				{
+					// Load and play sound
+					UE::AudioEditor::PlaySound(Cast<USoundBase>(Object));
+				}
 			}
 		}
 		return FReply::Handled();
@@ -569,17 +572,10 @@ TSharedPtr<SWidget> UAssetDefinition_MetaSoundSource::GetThumbnailOverlay(const 
 
 bool UAssetDefinition_MetaSoundSource::GetThumbnailActionOverlay(const FAssetData& InAssetData, FAssetActionThumbnailOverlayInfo& OutActionOverlayInfo) const
 {
-	auto OnGetDisplayBrushLambda = [InAssetData]() -> const FSlateBrush*
-	{
-		if (UE::AudioEditor::IsSoundPlaying(InAssetData))
+	OutActionOverlayInfo.IsActionPlayingDelegate = FIsActionPlaying::CreateLambda([InAssetData] ()
 		{
-			return FAppStyle::GetBrush("ContentBrowser.AssetAction.StopIcon");
-		}
-
-		return FAppStyle::GetBrush("ContentBrowser.AssetAction.PlayIcon");
-	};
-
-	OutActionOverlayInfo.ActionImageWidget = SNew(SImage).Image_Lambda(OnGetDisplayBrushLambda);
+			return UE::AudioEditor::IsSoundPlaying(InAssetData);
+		});
 
 	auto OnToolTipTextLambda = [InAssetData]() -> FText
 	{
@@ -593,28 +589,31 @@ bool UAssetDefinition_MetaSoundSource::GetThumbnailActionOverlay(const FAssetDat
 
 	auto OnClickedLambda = [InAssetData]() -> FReply
 	{
-		TSharedPtr<Metasound::Editor::FEditor> Editor = Metasound::Editor::FGraphBuilder::GetEditorForMetasound(*InAssetData.GetAsset());
-		if (UE::AudioEditor::IsSoundPlaying(InAssetData))
+		if (UObject* Object = InAssetData.GetAsset())
 		{
-			if (Editor.IsValid())
+			TSharedPtr<Metasound::Editor::FEditor> Editor = Metasound::Editor::FGraphBuilder::GetEditorForMetasound(*Object);
+			if (UE::AudioEditor::IsSoundPlaying(InAssetData))
 			{
-				Editor->Stop();
+				if (Editor.IsValid())
+				{
+					Editor->Stop();
+				}
+				else
+				{
+					UE::AudioEditor::StopSound();
+				}
 			}
 			else
 			{
-				UE::AudioEditor::StopSound();
-			}
-		}
-		else
-		{
-			if (Editor.IsValid())
-			{
-				Editor->Play();
-			}
-			else
-			{
-				// Load and play sound
-				UE::AudioEditor::PlaySound(Cast<USoundBase>(InAssetData.GetAsset()));
+				if (Editor.IsValid())
+				{
+					Editor->Play();
+				}
+				else
+				{
+					// Load and play sound
+					UE::AudioEditor::PlaySound(Cast<USoundBase>(Object));
+				}
 			}
 		}
 		return FReply::Handled();

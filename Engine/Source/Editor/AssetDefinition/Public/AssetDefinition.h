@@ -331,16 +331,16 @@ public:
 	TArray<FAssetFilterData> Filters;
 };
 
-
+DECLARE_DELEGATE_RetVal(bool, FIsActionPlaying)
 struct FAssetActionThumbnailOverlayInfo
 {
 public:
+	UE_DEPRECATED(5.8, "Please use the IsActionPlayingDelegate instead.")
 	/** Image widget displayed in the top left border */
 	TSharedPtr<SWidget> ActionImageWidget;
 
-	UE_DEPRECATED(5.6, "Please use the ActionButtonArgs instead")
-	/** Button widget displayed in the center when hovering the thumbnail */
-	TSharedPtr<SWidget> ActionButtonWidget;
+	/** Attach your IsPlaying action to this delegate that will be used to decide on the action image to use */
+	FIsActionPlaying IsActionPlayingDelegate;
 
 	/** Button Args used to construct the Action Button */
 	SButton::FArguments ActionButtonArgs;

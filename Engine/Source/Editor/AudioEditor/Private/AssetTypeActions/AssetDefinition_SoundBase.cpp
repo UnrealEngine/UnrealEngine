@@ -311,17 +311,10 @@ TSharedPtr<SWidget> UAssetDefinition_SoundBase::GetThumbnailOverlay(const FAsset
 
 bool UAssetDefinition_SoundBase::GetThumbnailActionOverlay(const FAssetData& InAssetData, FAssetActionThumbnailOverlayInfo& OutActionOverlayInfo) const
 {
-	auto OnGetDisplayBrushLambda = [InAssetData]() -> const FSlateBrush*
-	{
-		if (UE::AudioEditor::IsSoundPlaying(InAssetData))
+	OutActionOverlayInfo.IsActionPlayingDelegate = FIsActionPlaying::CreateLambda([InAssetData] ()
 		{
-			return FAppStyle::GetBrush("ContentBrowser.AssetAction.StopIcon");
-		}
-
-		return FAppStyle::GetBrush("ContentBrowser.AssetAction.PlayIcon");
-	};
-
-	OutActionOverlayInfo.ActionImageWidget = SNew(SImage).Image_Lambda(OnGetDisplayBrushLambda);
+			return UE::AudioEditor::IsSoundPlaying(InAssetData);
+		});
 
 	auto OnToolTipTextLambda = [InAssetData]() -> FText
 	{

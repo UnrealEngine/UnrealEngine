@@ -482,7 +482,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (AssetDefinition && AssetDefinition->GetThumbnailActionOverlay(AssetData, OutThumbnailInfo))
 				{
 					constexpr int32 OverlayZOrder = 1;
-					if (OutThumbnailInfo.ActionImageWidget.IsValid())
+					TSharedPtr<SWidget> TopLeftImage;
+					TSharedPtr<SWidget> CenterImage;
+					if (OutThumbnailInfo.IsActionPlayingDelegate.IsBound())
+					{
+						auto OnGetActionImage = [IsPlaying = OutThumbnailInfo.IsActionPlayingDelegate] ()
+							{
+								if (IsPlaying.IsBound() && IsPlaying.Execute())
+								{
+									return FAppStyle::GetBrush("ContentBrowser.AssetAction.StopIcon");
+								}
+								return FAppStyle::GetBrush("ContentBrowser.AssetAction.PlayIcon");
+							};
+						TopLeftImage = SNew(SImage).Image_Lambda(OnGetActionImage);
+						CenterImage = SNew(SImage).Image_Lambda(OnGetActionImage);
+					}
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					else if (OutThumbnailInfo.ActionImageWidget.IsValid())
+					{
+						// This approach use the same widget in 2 different place and that shouldn't happen, we have to create 2 separate widget, but keep it here for this release since we shouldn't break the API
+						TopLeftImage = OutThumbnailInfo.ActionImageWidget.ToSharedRef();
+						CenterImage = OutThumbnailInfo.ActionImageWidget.ToSharedRef();
+					}
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					
+					if (TopLeftImage.IsValid())
 					{
 						constexpr float PaddingFromTopLeftBorder = 4.f;
 
@@ -501,72 +525,43 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								.Padding(this, &SAssetThumbnail::GetPlayIndicatorPadding)
 								.Visibility(this, &SAssetThumbnail::GetActionIconOverlayVisibility)
 								[
-									OutThumbnailInfo.ActionImageWidget.ToSharedRef()
+									TopLeftImage.ToSharedRef()
 								]
 							]
 						];
 					}
+					// Set the default style and padding for the Button
+					OutThumbnailInfo.ActionButtonArgs
+						.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>(Style, ".Action.Button"))
+						.ContentPadding(this, &SAssetThumbnail::GetPlayButtonContentPadding);
 
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					if (OutThumbnailInfo.ActionButtonWidget.IsValid())
-					{
-						constexpr float CenterImageSize = 32.f;
+					TAttribute<EVisibility> ActionVisibility = TAttribute<EVisibility>::CreateSP(this, &SAssetThumbnail::GetActionButtonVisibility);
+					TSharedRef<SButton> ActionButton = SArgumentNew(OutThumbnailInfo.ActionButtonArgs, SButton);
+					ActionButton->Construct(OutThumbnailInfo.ActionButtonArgs);
+					ActionButton->SetVisibility(ActionVisibility);
+					ActionButton->SetToolTipText(OutThumbnailInfo.ActionButtonArgs._ToolTipText);
+					ActionButton->SetToolTip(OutThumbnailInfo.ActionButtonArgs._ToolTip);
+					ActionButton->SetCursor(EMouseCursor::Default);
+					TSharedRef<SWidget> ActionImageWidget = CenterImage.IsValid()
+						? CenterImage.ToSharedRef()
+						: SNew(SImage).Image(FAppStyle::GetBrush("ContentBrowser.AssetAction.PlayIcon"));
 
-						OverlayWidget->AddSlot()
-						.ZOrder(OverlayZOrder)
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Center)
+					ActionButton->SetContent(ActionImageWidget);
+
+					constexpr float CenterImageSize = 32.f;
+
+					OverlayWidget->AddSlot()
+					.ZOrder(OverlayZOrder)
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					[
+						SNew(SBox)
+						.WidthOverride(CenterImageSize)
+						.HeightOverride(CenterImageSize)
 						[
-							SNew(SBorder)
-							.Padding(0.f)
-							.BorderImage(FStyleDefaults::GetNoBrush())
-							.Visibility(this, &SAssetThumbnail::GetActionButtonVisibility)
-							[
-								SNew(SBox)
-								.WidthOverride(CenterImageSize)
-								.HeightOverride(CenterImageSize)
-								[
-									OutThumbnailInfo.ActionButtonWidget.ToSharedRef()
-								]
-							]
-						];
-					}
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					else
-					{
-						// Set the default style and padding for the Button
-						OutThumbnailInfo.ActionButtonArgs
-							.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>(Style, ".Action.Button"))
-							.ContentPadding(this, &SAssetThumbnail::GetPlayButtonContentPadding);
-
-						TAttribute<EVisibility> ActionVisibility = TAttribute<EVisibility>::CreateSP(this, &SAssetThumbnail::GetActionButtonVisibility);
-						TSharedRef<SButton> ActionButton = SNew(SButton);
-						ActionButton->Construct(OutThumbnailInfo.ActionButtonArgs);
-						ActionButton->SetVisibility(ActionVisibility);
-						ActionButton->SetToolTipText(OutThumbnailInfo.ActionButtonArgs._ToolTipText);
-						ActionButton->SetToolTip(OutThumbnailInfo.ActionButtonArgs._ToolTip);
-						ActionButton->SetCursor(EMouseCursor::Default);
-						TSharedRef<SWidget> ActionImageWidget = OutThumbnailInfo.ActionImageWidget.IsValid()
-							? OutThumbnailInfo.ActionImageWidget.ToSharedRef()
-							: SNew(SImage).Image(FAppStyle::GetBrush("ContentBrowser.AssetAction.PlayIcon"));
-
-						ActionButton->SetContent(ActionImageWidget);
-
-						constexpr float CenterImageSize = 32.f;
-
-						OverlayWidget->AddSlot()
-						.ZOrder(OverlayZOrder)
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Center)
-						[
-							SNew(SBox)
-							.WidthOverride(CenterImageSize)
-							.HeightOverride(CenterImageSize)
-							[
-								ActionButton
-							]
-						];
-					}
+							ActionButton
+						]
+					];
 				}
 			}
 			else if (AssetTypeActions.IsValid())
@@ -730,7 +725,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				PlayButtonContentPadding = PlayButtonContentDefaultPadding;
 			}
 
-			PlayButtonContentPadding = FMath::FloorToFloat(PlayButtonContentDefaultPadding);
+			PlayButtonContentPadding = FMath::FloorToFloat(PlayButtonContentPadding);
 			PlayIndicatorPadding = FMath::FloorToFloat(PlayIndicatorPadding);
 			PlayIndicatorSize = FMath::FloorToFloat(PlayIndicatorSize);
 		}
