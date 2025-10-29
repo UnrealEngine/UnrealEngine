@@ -17,8 +17,7 @@ public class RigVMDeveloper : ModuleRules
                 "VisualGraphUtils",
                 "KismetCompiler",
                 "Projects",
-                "Json",
-                "Scribble",
+				"Json",
             }
         );
 

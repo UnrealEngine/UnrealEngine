@@ -37,10 +37,6 @@
 		{
 			"Name": "GameplayInsights",
 			"Enabled": true
-		},
-		{
-			"Name": "Scribble",
-			"Enabled": true
 		}
 	]
 }
