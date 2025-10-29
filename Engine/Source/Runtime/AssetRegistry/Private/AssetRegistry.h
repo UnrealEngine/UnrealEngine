@@ -267,6 +267,13 @@ private:
 	 */
 	void OnContentPathDismounted(const FString& AssetPath, const FString& FileSystemPath);
 
+	/**
+	 * Batched processing version of the OnContentPathDismounted
+	 *
+	 * @param	UnmountedAssetFilesystemPairs	the list of pairs AssetPath - FilesystemPath
+	 */
+	void OnMultipleContentPathsDismounted(TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs);
+
 	/** Called to refresh the native classes list, called at end of engine initialization. */
 	void OnPostEngineInit();
 
@@ -313,12 +320,16 @@ private:
 	bool IsDirAlreadyWatchedByRootWatchers(const FString& Directory) const;
 #endif
 
+	// Implementation methods for FPausePathDismountingScope
+	virtual void SuspendPathsDismounting() override;
+	virtual void ResumePathsDismounting() override;
+
 	/** Request to pause or resume background processing of scan results.
 	 *  This can be used to allow a priority thread to perform along sequence of operations
 	 *  without having to contend with the background thread for data access
 	 */
-	virtual void RequestPauseBackgroundProcessing();
-	virtual void RequestResumeBackgroundProcessing();
+	virtual void RequestPauseBackgroundProcessing() override;
+	virtual void RequestResumeBackgroundProcessing() override;
 	bool IsBackgroundProcessingPaused() const 
 	{ 
 #if WITH_EDITOR 
@@ -435,6 +446,12 @@ private:
 	 */
 	FTSTicker::FDelegateHandle TickRequestHandle;
 	FCriticalSection DeferredEventsCriticalSection;
+
+	/** Handles suspension and resume of paths dismounting Used for batching many Dismount calls together. */
+	std::atomic<int32> SuspendDismountingCounter = 0;
+	FCriticalSection DismountingCriticalSection;
+	TArray<TTuple<FString, FString>> ListOfUnmountedPaths;
+
 
 	friend class FAssetDataGatherer;
 	friend class UE::AssetRegistry::FAssetRegistryImpl;

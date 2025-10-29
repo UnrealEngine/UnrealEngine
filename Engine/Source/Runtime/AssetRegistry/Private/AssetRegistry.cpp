@@ -52,6 +52,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/RemoveFrom.h"
 #include "Tasks/Task.h"
+#include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 #include "TelemetryRouter.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -64,6 +65,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
+#include <atomic>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IAssetRegistry)
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetRegistry)
@@ -9178,6 +9180,7 @@ void FAssetRegistryImpl::ScanModifiedAssetFiles(FInterfaceWriteScopeLock& ScopeL
 
 void UAssetRegistryImpl::OnContentPathMounted(const FString& InAssetPath, const FString& FileSystemPath)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_OnContentPathMounted);
 	// Sanitize
 	FString AssetPathWithTrailingSlash;
 	if (!InAssetPath.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
@@ -9280,14 +9283,19 @@ void FAssetRegistryImpl::OnContentPathMounted(UE::AssetRegistry::FInterfaceWrite
 
 void UAssetRegistryImpl::OnContentPathDismounted(const FString& InAssetPath, const FString& FileSystemPath)
 {
-	// Sanitize
-	FString AssetPathNoTrailingSlash = InAssetPath;
-	if (AssetPathNoTrailingSlash.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+	if (SuspendDismountingCounter.load(std::memory_order_acquire) > 0)
 	{
-		// We don't want a trailing slash here as it could interfere with RemoveAssetPath
-		AssetPathNoTrailingSlash.LeftChopInline(1, EAllowShrinking::No);
+		FScopeLock Guard(&DismountingCriticalSection);
+		ListOfUnmountedPaths.Emplace(InAssetPath, FileSystemPath);
+		return;
 	}
 
+	OnMultipleContentPathsDismounted({MakeTuple(InAssetPath, FileSystemPath)});
+}
+
+void UAssetRegistryImpl::OnMultipleContentPathsDismounted(TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_OnMultipleContentPathsDismounted);
 #if WITH_EDITOR
 	FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));
 	IDirectoryWatcher* DirectoryWatcher = nullptr;
@@ -9301,28 +9309,27 @@ void UAssetRegistryImpl::OnContentPathDismounted(const FString& InAssetPath, con
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.OnContentPathDismounted(EventContext, InAssetPath, AssetPathNoTrailingSlash, FileSystemPath);
+		GuardedData.OnMultipleContentPathsDismounted(EventContext, UnmountedAssetFilesystemPairs);
 
 		// Stop listening for directory changes in this content path
 #if WITH_EDITOR
-		const FString StandardFileSystemPath = UE::AssetRegistry::CreateStandardFilename(FileSystemPath);
-		if (DirectoryWatcher && !IsDirAlreadyWatchedByRootWatchers(StandardFileSystemPath))
+		for (const TTuple<FString, FString>& Pair : UnmountedAssetFilesystemPairs)
 		{
-			// Make sure OnDirectoryChangedDelegateHandles key is symmetrical with the one used in OnContentPathMounted
-			FString AssetPathWithTrailingSlash;
-			if (!InAssetPath.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+			const FString StandardFileSystemPath = UE::AssetRegistry::CreateStandardFilename(Pair.Value);
+			if (DirectoryWatcher && !IsDirAlreadyWatchedByRootWatchers(StandardFileSystemPath))
 			{
-				AssetPathWithTrailingSlash = InAssetPath + TEXT("/");
-			}
-			else
-			{
-				AssetPathWithTrailingSlash = InAssetPath;
-			}
+				// Make sure OnDirectoryChangedDelegateHandles key is symmetrical with the one used in OnContentPathMounted
+				FString AssetPathWithTrailingSlash = Pair.Key;
+				if (!AssetPathWithTrailingSlash.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+				{
+					AssetPathWithTrailingSlash += TEXT("/");
+				}
 
-			FDelegateHandle DirectoryChangedHandle;
-			if (ensure(OnDirectoryChangedDelegateHandles.RemoveAndCopyValue(AssetPathWithTrailingSlash, DirectoryChangedHandle)))
-			{
-				DirectoryWatcher->UnregisterDirectoryChangedCallback_Handle(StandardFileSystemPath, DirectoryChangedHandle);
+				FDelegateHandle DirectoryChangedHandle;
+				if (ensure(OnDirectoryChangedDelegateHandles.RemoveAndCopyValue(AssetPathWithTrailingSlash, DirectoryChangedHandle)))
+				{
+					DirectoryWatcher->UnregisterDirectoryChangedCallback_Handle(StandardFileSystemPath, DirectoryChangedHandle);
+				}
 			}
 		}
 #endif // WITH_EDITOR
@@ -9333,30 +9340,54 @@ void UAssetRegistryImpl::OnContentPathDismounted(const FString& InAssetPath, con
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::OnContentPathDismounted(Impl::FEventContext& EventContext, const FString& InAssetPath, 
-	const FString& AssetPathNoTrailingSlash, const FString& FileSystemPath)
+void FAssetRegistryImpl::OnMultipleContentPathsDismounted(
+	Impl::FEventContext& EventContext,
+	TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs)
 {
-	if (GlobalGatherer.IsValid())
+	// For the GlobalGatherer we remove all input MountPoints; we don't need to keep information about their gather.
+	// But for the FAssetData stored inside our AssetRegistryState, for some mount points
+	// we are configured to keep those assets in memory even when dismounted.
+	TSet<FName> MountPointsToRemoveAssetsFrom;
+	for (const TTuple<FString, FString>& Pair : UnmountedAssetFilesystemPairs)
 	{
-		GlobalGatherer->RemoveMountPoint(FileSystemPath);
+		if (GlobalGatherer.IsValid())
+		{
+			GlobalGatherer->RemoveMountPoint(Pair.Value);
+		}
+		// The input AssetPaths of the unmounted MountPoints are unnormalized and might have a trailing slash,
+		// but we are comparing them by exact string inside our containers 
+		// and need to normalize them to not have a trailing slash.
+		FStringView AssetPathNoTrailingSlash = Pair.Key;
+		if (AssetPathNoTrailingSlash.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+		{
+			// We don't want a trailing slash here as it could interfere with RemoveAssetPath
+			AssetPathNoTrailingSlash.LeftChopInline(1);
+		}
+		FName AssetPathNoTrailingSlashFName(AssetPathNoTrailingSlash);
+		if (PersistentMountPoints.Contains(AssetPathNoTrailingSlashFName))
+		{
+			// This path is not marked to never remove its AssetDatas.
+			continue;
+		}
+
+		MountPointsToRemoveAssetsFrom.Add(AssetPathNoTrailingSlashFName);
 	}
 
-	FName MountPoint = FName(FStringView(AssetPathNoTrailingSlash));
-	if (PersistentMountPoints.Contains(MountPoint))
+	// Collect the list of paths from given list of roots
+	TSet<FName> AssetPathsToRemoveAssetsFrom;
 	{
-		// This path is marked to never remove its AssetDatas. Skip the code below to remove it.
-		return;
+		const bool bRecurse = true;
+		for (FName AssetPathNoTrailingSlashFName : MountPointsToRemoveAssetsFrom)
+		{
+			CachedPathTree.GetSubPaths(AssetPathNoTrailingSlashFName, AssetPathsToRemoveAssetsFrom, bRecurse);
+			AssetPathsToRemoveAssetsFrom.Add(AssetPathNoTrailingSlashFName);
+		}
 	}
 
 	// Remove all cached assets and Verse files found at this location
 	{
-		FName AssetPathNoTrailingSlashFName(*AssetPathNoTrailingSlash);
 		TArray<FAssetData*> AllAssetDataToRemove;
-		TSet<FName> PathList;
-		const bool bRecurse = true;
-		CachedPathTree.GetSubPaths(AssetPathNoTrailingSlashFName, PathList, bRecurse);
-		PathList.Add(AssetPathNoTrailingSlashFName);
-		for (FName PathName : PathList)
+		for (FName PathName : AssetPathsToRemoveAssetsFrom)
 		{
 			// Gather assets
 			State.EnumerateMutableAssetsByPackagePath(PathName, [&AllAssetDataToRemove](FAssetData* AssetData)
@@ -9381,9 +9412,10 @@ void FAssetRegistryImpl::OnContentPathDismounted(Impl::FEventContext& EventConte
 	}
 
 	// Remove the root path
+	for (FName AssetPathNoTrailingSlashFName : MountPointsToRemoveAssetsFrom)
 	{
 		const bool bEvenIfAssetsStillExist = true;
-		RemoveAssetPath(EventContext, FName(*AssetPathNoTrailingSlash), bEvenIfAssetsStillExist);
+		RemoveAssetPath(EventContext, AssetPathNoTrailingSlashFName, bEvenIfAssetsStillExist);
 	}
 }
 
@@ -9640,6 +9672,22 @@ bool UAssetRegistryImpl::IsDirAlreadyWatchedByRootWatchers(const FString& Direct
 }
 
 #endif
+
+void UAssetRegistryImpl::SuspendPathsDismounting()
+{
+	SuspendDismountingCounter.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void UAssetRegistryImpl::ResumePathsDismounting()
+{
+	TArray<TTuple<FString, FString>> LocalList;
+	if (SuspendDismountingCounter.fetch_sub(1, std::memory_order_acq_rel) == 1)
+	{
+		FScopeLock Guard(&DismountingCriticalSection);
+		LocalList = MoveTemp(ListOfUnmountedPaths);
+	}
+	OnMultipleContentPathsDismounted(LocalList);
+}
 
 void UAssetRegistryImpl::RequestPauseBackgroundProcessing()
 {

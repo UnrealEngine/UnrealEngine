@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PathTree.h"
+#include "Containers/ArrayView.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -453,9 +454,7 @@ public:
 #endif
 	void OnContentPathMounted(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
 		const FString& InAssetPath, const FString& AssetPathWithTrailingSlash, const FString& FileSystemPath);
-	void OnContentPathDismounted(Impl::FEventContext& EventContext, const FString& InAssetPath,
-		const FString& AssetPathNoTrailingSlash, const FString& FileSystemPath);
-
+	void OnMultipleContentPathsDismounted(Impl::FEventContext& EventContext, TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs);
 
 	// Other helper functions called by UAssetRegistryImpl
 

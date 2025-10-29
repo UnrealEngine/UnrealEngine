@@ -1155,7 +1155,21 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEnumerateAssetsEvent, const FARCompiledFilter& /*Filter*/, UE::AssetRegistry::EEnumerateAssetsFlags /*Flag*/)
 	virtual FEnumerateAssetsEvent& OnEnumerateAssetsEvent() = 0;
 
+	/** Request to pause paths dismounting.
+	 * Can be used by the calling code to temporarily pause clearing of data inside the AssetRegistry.
+	 * All unmounting requests will be executed in one batch at the end of that scope.
+	 */
+	struct FSuspendPathsDismounting
+	{
+		UE_NODISCARD_CTOR FSuspendPathsDismounting() { IAssetRegistry::GetChecked().SuspendPathsDismounting(); }
+		~FSuspendPathsDismounting() { IAssetRegistry::GetChecked().ResumePathsDismounting(); }
+	};
+
 protected:
+
+	// Implementation methods for FPausePathDismountingScope
+	virtual void SuspendPathsDismounting() {};
+	virtual void ResumePathsDismounting() {};
 
 	// Implementation methods for FPauseBackgroundProcessingScope
 	virtual void RequestPauseBackgroundProcessing() {}

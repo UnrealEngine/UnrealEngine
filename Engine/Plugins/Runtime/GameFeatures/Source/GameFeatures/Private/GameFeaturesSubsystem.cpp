@@ -17,6 +17,7 @@
 #include "GameFeaturePluginStateMachine.h"
 #include "GameFeatureStateChangeObserver.h"
 #include "GameplayTagsManager.h"
+#include "HAL/Platform.h"
 #include "Interfaces/IPluginManager.h"
 #include "IO/IoStoreOnDemand.h"
 #include "Logging/StructuredLog.h"
@@ -2084,42 +2085,62 @@ void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(const FString& PluginURL, 
 
 void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsReleased& CompleteDelegate)
 {
+	struct FSuspendPluginManger
+	{
+		UE_NODISCARD_CTOR FSuspendPluginManger() { IPluginManager::Get().SuppressPluginUnloadGC(); }
+		~FSuspendPluginManger() { IPluginManager::Get().ResumePluginUnloadGC(); }
+	};
+	struct FSuspendGameplayTagTreeChangedBroadcast
+	{
+		UE_NODISCARD_CTOR FSuspendGameplayTagTreeChangedBroadcast(bool bAllocateIfRequested)
+		{
+			if (UGameplayTagsManager* TagsManager = bAllocateIfRequested ? &UGameplayTagsManager::Get() : UGameplayTagsManager::GetIfAllocated() )
+			{
+				TagsManager->PushDeferOnGameplayTagTreeChangedBroadcast();
+				bWasSuspended = true;
+			}
+		}
+		~FSuspendGameplayTagTreeChangedBroadcast()
+		{
+			if (bWasSuspended)
+			{
+				UGameplayTagsManager::Get().PopDeferOnGameplayTagTreeChangedBroadcast();
+			}
+		}
+
+		bool bWasSuspended = false;
+	};
 	struct FReleaseContext
 	{
 		TMap<FString, UE::GameFeatures::FResult> Results;
 		FMultipleGameFeaturePluginsReleased CompleteDelegate;
 		int32 NumPluginsReleased = 0;
-		bool bDeferGCAfterUnload = false;
-		bool bPushedTagsBroadcast = false;
 
-		FReleaseContext()
+		TOptional<FSuspendPluginManger> SuspendPluginManager;
+		TOptional<FSuspendGameplayTagTreeChangedBroadcast> SuspendGameplayTagTreeBroadcast;
+		TOptional<IAssetRegistry::FSuspendPathsDismounting> SuspendAssetRegistry;
+
+		UE_NODISCARD_CTOR FReleaseContext()
 		{
 			if (!IsEngineExitRequested())
 			{
-				UGameplayTagsManager::Get().PushDeferOnGameplayTagTreeChangedBroadcast();
-				IPluginManager::Get().SuppressPluginUnloadGC();
-				bDeferGCAfterUnload = true;
-				bPushedTagsBroadcast = true;
+				SuspendPluginManager.Emplace();
 			}
-			else if(UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
-			{
-				TagsManager->PushDeferOnGameplayTagTreeChangedBroadcast();
-				bPushedTagsBroadcast = true;
-			}
+			SuspendGameplayTagTreeBroadcast.Emplace(!IsEngineExitRequested());
+			SuspendAssetRegistry.Emplace();
 		}
 
 		~FReleaseContext()
 		{
-			if (bDeferGCAfterUnload)
-			{
-				IPluginManager::Get().ResumePluginUnloadGC();
-			}
-			if (bPushedTagsBroadcast)
-			{
-				UGameplayTagsManager::Get().PopDeferOnGameplayTagTreeChangedBroadcast();
-			}
-
 			CompleteDelegate.ExecuteIfBound(Results);
+			// Explicit order of destruction is required
+			// At the very least we need to execute PluginManger batch last
+			// as it will run GC and does the leaked packages verification.
+			// And by that point all other resources need to be properly cleared,
+			// i.e. other batches need to finish.
+			SuspendAssetRegistry.Reset();
+			SuspendGameplayTagTreeBroadcast.Reset();
+			SuspendPluginManager.Reset();
 		}
 	};
 	TSharedRef<FReleaseContext> LoadContext = MakeShared<FReleaseContext>();
