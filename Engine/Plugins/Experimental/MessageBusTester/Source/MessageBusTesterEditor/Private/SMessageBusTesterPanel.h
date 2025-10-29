@@ -56,7 +56,7 @@ private:
 	/** Get the start stop button color. */
 	FLinearColor GetStartStopButtonColor();
 		
-	/** Handles clear everything button clicked */
+	/** Handles start / stop button clicked */
 	FReply OnStartStopClicked();
 		
 	/** Handles clear everything button clicked */
