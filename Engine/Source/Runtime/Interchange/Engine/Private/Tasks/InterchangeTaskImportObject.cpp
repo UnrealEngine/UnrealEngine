@@ -613,7 +613,7 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 			}
 			FImportAsyncHelper::FImportedObjectInfo& AssetInfo = AsyncHelper->AddDefaultImportedAssetGetRef(SourceIndex);
 
-			AssetInfo.ImportedObject = ImportAssetResult.ImportedObject;
+			AssetInfo.SetImportedObject(ImportAssetResult.ImportedObject);
 			AssetInfo.Factory = Factory;
 			AssetInfo.FactoryNode = FactoryNode;
 			AssetInfo.bIsReimport = bool(ObjectToReimport != nullptr);
@@ -720,13 +720,13 @@ void UE::Interchange::FTaskImportObjectFinalize_GameThread::Execute()
 		{
 			const FImportAsyncHelper::FImportedObjectInfo* AssetInfoPtr = AsyncHelper->FindImportedAssets(SourceIndex, [&ImportAssetResult](const FImportAsyncHelper::FImportedObjectInfo& CurInfo)
 				{
-					return CurInfo.ImportedObject == ImportAssetResult.ImportedObject;
+					return CurInfo.GetImportedObject() == ImportAssetResult.ImportedObject;
 				});
 
 			if (!AssetInfoPtr)
 			{
 				FImportAsyncHelper::FImportedObjectInfo& AssetInfo = AsyncHelper->AddDefaultImportedAssetGetRef(SourceIndex);
-				AssetInfo.ImportedObject = ImportAssetResult.ImportedObject;
+				AssetInfo.SetImportedObject(ImportAssetResult.ImportedObject);
 				AssetInfo.Factory = Factory;
 				AssetInfo.FactoryNode = FactoryNode;
 

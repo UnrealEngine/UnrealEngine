@@ -285,7 +285,23 @@ namespace UE
 
 			struct FImportedObjectInfo
 			{
+				UE_DEPRECATED(5.8, "Direct use of this variable is deprecated, Please use GetImportedObject()/SetImportedObject() instead")
 				FSoftObjectPath ImportedObject; // The object that was imported.
+
+				UObject* GetImportedObject() const 
+				{ 
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					return ImportedObject.TryLoad(); 
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
+
+				void SetImportedObject(UObject* InImportedObject) 
+				{ 
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					ImportedObject = InImportedObject; 
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
+
 				UInterchangeFactoryBase* Factory = nullptr; //The factory that created the imported object.
 				UInterchangeFactoryBaseNode* FactoryNode = nullptr; //The node that describes the object.
 				bool bIsReimport;

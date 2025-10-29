@@ -207,7 +207,7 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 				MutableNodeContainer->SetupNode(BpFactoryNode, UniqueId, NewBP->GetName(), EInterchangeNodeContainerType::FactoryData);
 				BpFactoryNode->SetCustomReferenceObject(NewBP);
 
-				AssetInfo.ImportedObject = NewBP;
+				AssetInfo.SetImportedObject(NewBP);
 				AssetInfo.Factory = this;
 				AssetInfo.FactoryNode = BpFactoryNode;
 				AssetInfo.bIsReimport = false;

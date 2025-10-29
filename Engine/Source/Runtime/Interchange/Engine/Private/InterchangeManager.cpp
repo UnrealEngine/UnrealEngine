@@ -546,7 +546,7 @@ bool UE::Interchange::FImportAsyncHelper::IsImportingObject(UObject* Object) con
 		}
 		for (const FImportedObjectInfo& ImportedObjectInfo : ImportedObjects)
 		{
-			if (ImportedObjectInfo.ImportedObject == Object)
+			if (ImportedObjectInfo.GetImportedObject() == Object)
 			{
 				bFoundAsset = true;
 				break;

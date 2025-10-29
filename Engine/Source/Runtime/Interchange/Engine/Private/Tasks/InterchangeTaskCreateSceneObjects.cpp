@@ -56,10 +56,10 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		{
 			for (const UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& Info : ImportedObjectInfos)
 			{
-				UObject* ImportObject = Info.ImportedObject.TryLoad();
-				if(ImportObject)
+				UObject* ImportObject = Info.GetImportedObject();
+				if(IsValid(ImportObject))
 				{
-					ImportObjects.Add(Info.ImportedObject.TryLoad());
+					ImportObjects.Add(ImportObject);
 				}
 			}
 		});
@@ -158,13 +158,13 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		{
 			const FImportAsyncHelper::FImportedObjectInfo* ImportedInfoPtr = AsyncHelper->FindImportedSceneObjects(SourceIndex, [SceneObject](const FImportAsyncHelper::FImportedObjectInfo& CurInfo)
 				{
-					return CurInfo.ImportedObject == SceneObject;
+					return CurInfo.GetImportedObject() == SceneObject;
 				});
 
 			if (!ImportedInfoPtr)
 			{
 				UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& ObjectInfo = AsyncHelper->AddDefaultImportedSceneObjectGetRef(SourceIndex);
-				ObjectInfo.ImportedObject = SceneObject;
+				ObjectInfo.SetImportedObject(SceneObject);
 				ObjectInfo.Factory = Factory;
 				ObjectInfo.FactoryNode = FactoryNode;
 			}
