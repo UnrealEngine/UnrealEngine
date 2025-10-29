@@ -132,64 +132,90 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 					}
 				}
 
-				for ( int32 RowIndex=0; RowIndex < Rows.Num(); ++RowIndex )
+				int32 RowIndex = 0;
+
+				if (KeyArray.IsEmpty())
+				{
+					// The user has not specified any keys so assume these are on the first row
+					const TArray<const TCHAR*>& Row = Rows[RowIndex];
+
+					for (const TCHAR* Column : Row)
+					{
+						KeyArray.Push(Column);
+					}
+
+					KeySize = Row.NumBytes();
+
+					RowIndex++;
+				}
+
+				// Validate that we have a valid set of keys. These are either specified on the first row of the csv file or explicitly via the -columns= commandline
+				if (KeyArray.IsEmpty())
+				{
+					// No keys we found at all
+					UE_LOG(LogCSVToTelemetry, Error, TEXT("No keys are specified for csv file %s"), *FilePath);
+					return Result;
+				}
+				else
+				{
+					// Keys were found but validate that any are not empty
+					for (const FString& Key : KeyArray)
+					{
+						if (Key.IsEmpty())
+						{
+							// Keys can't ever be empty
+							UE_LOG(LogCSVToTelemetry, Error, TEXT("Empty key specifed in csv file %s"), *FilePath);
+							return Result;
+						}
+					}
+				}
+
+				for ( ; RowIndex < Rows.Num(); ++RowIndex )
 				{
 					const TArray<const TCHAR*>& Row = Rows[RowIndex];
 
-					if (KeyArray.IsEmpty())
+					TArray<FString> ValueArray;
+
+					// Parse the values from subsequent rows; persist empty values to match columns.
+					for (const TCHAR* Column : Row)
 					{
-						for (const TCHAR* Column : Row)
+						ValueArray.Push(Column);
+					}
+
+					// Keys and values count should always be the same
+					if (KeyArray.Num() >= ValueArray.Num())
+					{
+						ValueSize = Row.NumBytes();
+
+						TArray<FAnalyticsEventAttribute> Attributes = AdditionalAttributes;
+
+						// Add the Key/Value pair to the attribute list
+						for (int32 i = 0; i < ValueArray.Num(); ++i)
 						{
-							KeyArray.Push(Column);
+							ValueArray[i].RemoveSpacesInline();
+
+							// Normalize boolean strings
+							if (NormalizeBooleanStrings)
+							{
+								TryNormalizeBooleanString(ValueArray[i]);
+							}
+
+							Attributes.Emplace(KeyArray[i], ValueArray[i]);
 						}
 
-						KeySize = Row.NumBytes();
+						// Keep track of the total data we're uploading
+						TotalUploadSize += KeySize + ValueSize;
+
+						// Now we have a complete event so send it
+						FStudioTelemetry::Get().RecordEvent(EventName, Attributes);
+
+						// Keep track of the event count
+						TotalEventsSent++;
 					}
 					else
 					{
-						TArray<FString> ValueArray;
-
-						// Parse the values from subsequent rows; persist empty values to match columns.
-						for (const TCHAR* Column : Row)
-						{
-							ValueArray.Push(Column);
-						}
-
-						// Keys and values count should always be the same
-						if (KeyArray.Num() >= ValueArray.Num())
-						{
-							ValueSize = Row.NumBytes();
-
-							TArray<FAnalyticsEventAttribute> Attributes = AdditionalAttributes;
-
-							// Add the Key/Value pair to the attribute list
-							for (int32 i = 0; i < ValueArray.Num(); ++i)
-							{
-								ValueArray[i].RemoveSpacesInline();
-
-								// Normalize boolean strings
-								if (NormalizeBooleanStrings)
-								{
-									TryNormalizeBooleanString(ValueArray[i]);
-								}
-
-								Attributes.Emplace(KeyArray[i], ValueArray[i]);
-							}
-
-							// Keep track of the total data we're uploading
-							TotalUploadSize += KeySize + ValueSize;
-
-							// Now we have a complete event so send it
-							FStudioTelemetry::Get().RecordEvent(EventName, Attributes);
-
-							// Keep track of the event count
-							TotalEventsSent++;
-						}
-						else
-						{
-							// The key/value counts don't match
-							UE_LOG(LogCSVToTelemetry, Warning, TEXT("Row %d contains the incorrect value count of %d ( expected %d ) and will be skipped."), RowIndex, ValueArray.Num(), KeyArray.Num());
-						}
+						// The key/value counts don't match
+						UE_LOG(LogCSVToTelemetry, Warning, TEXT("Row %d contains the incorrect value count of %d ( expected %d ) and will be skipped."), RowIndex, ValueArray.Num(), KeyArray.Num());
 					}
 				}
 
