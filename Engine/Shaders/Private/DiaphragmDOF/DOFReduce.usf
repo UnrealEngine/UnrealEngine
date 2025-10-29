@@ -655,13 +655,13 @@ void ReduceCS(
 	#if CONFIG_WAVE_BROADCAST_REDUCTION
 	{
 		UNROLL
-		for (uint i = 0; i < (DIM_REDUCE_MIP_COUNT - 1); i++)
+		for (int MipLevel = 1; MipLevel < DIM_REDUCE_MIP_COUNT; MipLevel++)
 		{
 			// Multiplier that needs to be applied on Coc computation to be resolution independent.
-			DownsampleParams.CocRadiusMultiplier = 0.5 / float(1u << (i));
+			DownsampleParams.CocRadiusMultiplier = 0.5 / float(1u << (MipLevel - 1));
 
 			// Scale of the reduction within the 8x8 tile.
-			const uint ReductionScale = 1u << i;
+			const uint ReductionScale = 1u << (MipLevel - 1);
 			
 			// Chooses output CoC across lanes.
 			float OutputCocRadius = DownsampleCoc_Wave8x8(CocRadius, ReductionScale);
@@ -685,9 +685,9 @@ void ReduceCS(
 			// Output mip map.
 			OutputPixelId = OutputPixelId >> 1;
 			BRANCH
-			if (((DispatchThreadId.x | DispatchThreadId.y) & ((2u << i) - 1)) == 0)
+			if (((DispatchThreadId.x | DispatchThreadId.y) & ((1u << MipLevel) - 1)) == 0)
 			{
-				OutputMipLevel(/* MipLevel = */ i + 1, OutputPixelId, GatheredColor, CocRadius);
+				OutputMipLevel(MipLevel, OutputPixelId, GatheredColor, CocRadius);
 			}
 		}
 	}
@@ -707,10 +707,10 @@ void ReduceCS(
 
 		// Output mip > 0 of the gathering pass.
 		UNROLL
-		for (uint i = 0; i < (DIM_REDUCE_MIP_COUNT - 1); i++)
+		for (int MipLevel = 1; MipLevel < DIM_REDUCE_MIP_COUNT; MipLevel++)
 		{
 			// Multiplier that needs to be applied on Coc computation to be resolution independent.
-			const uint TileSize = THREADGROUP_TILE_SIZE / (1u << (i + 1));
+			const uint TileSize = THREADGROUP_TILE_SIZE / (1u << MipLevel);
 			const uint ReduceBankSize = TileSize * TileSize;
 		
 			// GroupSharedArray has been written before.
@@ -718,7 +718,7 @@ void ReduceCS(
 		
 			if (GroupThreadIndex < ReduceBankSize)
 			{
-				DownsampleParams.CocRadiusMultiplier = 0.5 / float(1u << (i));
+				DownsampleParams.CocRadiusMultiplier = 0.5 / float(1u << (MipLevel - 1));
 
 				// Reduce.
 				ReduceOperator(DownsampleParams, GroupThreadIndex, ReduceBankSize);
@@ -734,7 +734,7 @@ void ReduceCS(
 			
 				// Output mip map.
 				OutputPixelId = OutputPixelId >> 1;
-				OutputMipLevel(/* MipLevel = */ i + 1, OutputPixelId, Color, OutCocRadius);
+				OutputMipLevel(MipLevel, OutputPixelId, Color, OutCocRadius);
 			}
 		}
 	}

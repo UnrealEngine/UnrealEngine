@@ -78,6 +78,12 @@ TAutoConsoleVariable<int32> CVarRingCount(
 	TEXT("Number of rings for gathering kernels [[3; 5]]. Default to 5.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarGatherMaxMipMapCount(
+	TEXT("r.DOF.Gather.MaxMipMapCount"),
+	4,
+	TEXT("Set a maximum amount of mipmaps to calculate in the reduction phase.\n")
+	TEXT("These are then used in the gather step to reduce noise in areas with a large but sparse blurring kernel."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarHybridScatterForegroundMode(
 	TEXT("r.DOF.Scatter.ForegroundCompositing"),
@@ -875,7 +881,7 @@ class FDiaphragmDOFReduceCS : public FDiaphragmDOFShader
 	DECLARE_GLOBAL_SHADER(FDiaphragmDOFReduceCS);
 	SHADER_USE_PARAMETER_STRUCT(FDiaphragmDOFReduceCS, FDiaphragmDOFShader);
 
-	class FReduceMipCount : SHADER_PERMUTATION_RANGE_INT("DIM_REDUCE_MIP_COUNT", 2, 3);
+	class FReduceMipCount : SHADER_PERMUTATION_RANGE_INT("DIM_REDUCE_MIP_COUNT", 0, kMaxMipLevelCount);
 	class FHybridScatterForeground : SHADER_PERMUTATION_BOOL("DIM_HYBRID_SCATTER_FGD");
 	class FHybridScatterBackground : SHADER_PERMUTATION_BOOL("DIM_HYBRID_SCATTER_BGD");
 	class FDisableOutputMip0 : SHADER_PERMUTATION_BOOL("DIM_DISABLE_OUTPUT_MIP0");
@@ -896,11 +902,21 @@ class FDiaphragmDOFReduceCS : public FDiaphragmDOFShader
 		return bSupportAlphaChannel ? 2 : kMaxMipLevelCount;
 	}
 
+	/** Returns the nearest number of mip levels the reduce pass is able to output */
+	static int32 GetNearestMipLevelReductionCount(int ReductionCount, bool bSupportAlphaChannel)
+	{
+		int32 MaxCount = GetMaxReductionMipLevelCount(bSupportAlphaChannel);
+		ReductionCount = FMath::Min(ReductionCount, MaxCount);
+
+		return ReductionCount;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		const int32 MaxMipLevelCount = GetMaxReductionMipLevelCount(PermutationVector.Get<FDiaphragmDOFShader::FAlphaChannelDim>());
+		bool bAlphaChannel = PermutationVector.Get<FDiaphragmDOFShader::FAlphaChannelDim>();
 
 		if (PermutationVector.Get<FDisableOutputMip0>())
 		{
@@ -909,20 +925,13 @@ class FDiaphragmDOFReduceCS : public FDiaphragmDOFShader
 			{
 				return false;
 			}
-
-			// Do not output mip level that are more than supported.
-			if (PermutationVector.Get<FReduceMipCount>() > (MaxMipLevelCount + 1))
-			{
-				return false;
-			}
 		}
-		else
+		
+		// Do not output mip level that are more than supported.
+		int32 ReduceMipCount = PermutationVector.Get<FReduceMipCount>();
+		if (GetNearestMipLevelReductionCount(ReduceMipCount, bAlphaChannel) != ReduceMipCount)
 		{
-			// Do not output mip level that are more than supported.
-			if (PermutationVector.Get<FReduceMipCount>() > MaxMipLevelCount)
-			{
-				return false;
-			}
+			return false;
 		}
 
 		// Do not compile storing Coc independently of RGB if not supported.
@@ -2069,10 +2078,8 @@ bool DiaphragmDOF::AddPasses(
 		FIntPoint SrcSize = HalfResGatherInputDescs.SceneColor.Extent;
 		
 		// Compute the number of mip level required by the gathering pass.
-		const int32 MipLevelCount = FMath::Max(FMath::CeilToInt(FMath::Log2(MaxBluringRadius * 0.5 / HalfResRingCount)) + (bUseLowAccumulatorQuality ? 1 : 0), 2);
-
-		// Maximum number of mip level that can be done.
-		const int32 MaxReductionMipLevelCount = FDiaphragmDOFReduceCS::GetMaxReductionMipLevelCount(IsPostProcessingWithAlphaChannelSupported());
+		const int32 MipLevelsRequested = FMath::CeilToInt(FMath::Log2(MaxBluringRadius * 0.5 / HalfResRingCount)) + (bUseLowAccumulatorQuality ? 1 : 0);
+		const int32 MipLevelCount = FMath::Clamp(MipLevelsRequested, 1, CVarGatherMaxMipMapCount.GetValueOnRenderThread());
 
 		// Maximum number of scattering group per draw instance.
 		// TODO: depends.
@@ -2171,7 +2178,7 @@ bool DiaphragmDOF::AddPasses(
 
 		// Adds the first reduce pass.
 		{
-			int32 ProcessingMipLevelCount = FMath::Min(MipLevelCount, MaxReductionMipLevelCount);
+			int32 ProcessingMipLevelCount = FDiaphragmDOFReduceCS::GetNearestMipLevelReductionCount(MipLevelCount, IsPostProcessingWithAlphaChannelSupported());
 
 			FIntPoint PassViewSize = PreprocessViewSize;
 
