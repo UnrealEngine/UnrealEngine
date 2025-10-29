@@ -320,7 +320,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
 
     /**
      * Obtains all the currently known templates for a given stream.
-     * @param streamId THe stream.
+     * @param streamId The stream.
      * @returns An array representing all the known templates for a given stream.
      */
     getCachedTemplates(streamId: string): TemplateDescriptor[] {

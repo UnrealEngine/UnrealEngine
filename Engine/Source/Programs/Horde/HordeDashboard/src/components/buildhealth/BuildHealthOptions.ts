@@ -375,7 +375,7 @@ export function upgradeBuildHealthQueryParams(params: BuildHealthQueryParams, cu
  * Processes provided Build Health Query Params for the Build Health View.
  * @param params The params to process.
  * @param options The Build Health Option controller to use to update options from the params.
- * @param handler  THe Build Health Data Handler to use to obtain data based on the params.
+ * @param handler The Build Health Data Handler to use to obtain data based on the params.
  */
 export async function loadBuildHealthOptionsFromParams(
     params: BuildHealthQueryParams,
