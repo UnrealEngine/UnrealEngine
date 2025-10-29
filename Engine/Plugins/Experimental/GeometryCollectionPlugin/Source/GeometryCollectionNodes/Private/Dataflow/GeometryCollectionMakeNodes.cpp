@@ -86,6 +86,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeRectangleMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTorusMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeIntArrayDataflowNode);
 
 		// Deprecated
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode_v2);
@@ -844,6 +845,35 @@ void FMakeTorusMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 
 		DynMesh.Copy(&SweepGenerator);
 		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeIntArrayDataflowNode::FMakeIntArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Start);
+	RegisterInputConnection(&Count);
+	RegisterOutputConnection(&IntArray);
+}
+
+void FMakeIntArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&IntArray))
+	{
+		const int32 InStart = GetValue(Context, &Start);
+		const int32 InCount = FMath::Max(0, GetValue(Context, &Count));
+		
+		TArray<int32> OutIntArray;
+		OutIntArray.SetNumUninitialized(InCount);
+
+		for (int32 Idx = 0; Idx < InCount; ++Idx)
+		{
+			OutIntArray[Idx] = InStart + Idx;
+		}
+
+		SetValue(Context, OutIntArray, &IntArray);
 	}
 }
 

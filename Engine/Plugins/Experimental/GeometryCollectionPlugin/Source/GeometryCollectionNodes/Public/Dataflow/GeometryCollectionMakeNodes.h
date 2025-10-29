@@ -1065,6 +1065,37 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+/**
+ *
+ * Make an int32 array starting with Start with Count elements
+ *
+ */
+USTRUCT()
+struct FMakeIntArrayDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeIntArrayDataflowNode, "MakeIntArray", "Generators|Array", "integer indices start end")
+
+private:
+	/** First element of IntArray */
+	UPROPERTY(EditAnywhere, Category = "Int", meta = (DataflowInput))
+	int32 Start = 0;
+
+	/** Number of elements in IntArray */
+	UPROPERTY(EditAnywhere, Category = "Int", meta = (DataflowInput, UIMin = "0", ClampMin = "0"))
+	int32 Count = 3;
+
+	/** IntArray */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> IntArray;
+
+public:
+	FMakeIntArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionMakeNodes();
