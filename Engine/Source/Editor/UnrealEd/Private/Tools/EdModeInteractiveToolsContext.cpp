@@ -1468,7 +1468,11 @@ void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 		ViewportInteractionsBehaviorSource->Initialize(this);
 	}
 	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OnRegisterViewportInteractions().Broadcast();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	OnBuildViewportInteractions().Broadcast(ViewportInteractionsBehaviorSource);
 	
 	ViewportInteractionsBehaviorSource->RegisterBehaviorSources();
 }

@@ -107,10 +107,7 @@ SLevelEditor::SLevelEditor()
 	{
 		ModeManagerInteractiveToolsContext->SetViewportInteractionsEnabled(true);
 
-		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().AddRaw(this, &SLevelEditor::RegisterViewportInteractions
-	);
-
-		RegisterViewportInteractions();
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddRaw(this, &SLevelEditor::RegisterViewportInteractions);
 	}
 }
 
@@ -469,7 +466,7 @@ SLevelEditor::~SLevelEditor()
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
 			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
 	{
-		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().RemoveAll(this);
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
 	}
 }
 
@@ -763,30 +760,19 @@ void SLevelEditor::ResetMostRecentOutliner()
 	SceneOutlinerPtr.Reset();
 }
 
-void SLevelEditor::RegisterViewportInteractions() const
+void SLevelEditor::RegisterViewportInteractions(UViewportInteractionsBehaviorSource* Source) const
 {
-	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
-			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
-	{
-		if (UViewportInteractionsBehaviorSource* InputToolsSource =
-				ModeManagerInteractiveToolsContext->GetViewportInteractionsBehaviorSource())
-		{
-			if (ModeManagerInteractiveToolsContext->UsesViewportInteractions())
-			{
-				UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(InputToolsSource);
-				UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(InputToolsSource);
-			}
+	UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(Source);
+	UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(Source);
 
-			// Left Mouse Click
-			InputToolsSource->AddInteraction<ULevelViewportClickSelection>();
+	// Left Mouse Click
+	Source->AddInteraction<ULevelViewportClickSelection>();
 
-			// Right Mouse Click - summons context menu
-			InputToolsSource->AddInteraction<ULevelViewportClickContextMenu>();
+	// Right Mouse Click - summons context menu
+	Source->AddInteraction<ULevelViewportClickContextMenu>();
 
-			// Double click
-			InputToolsSource->AddInteraction<ULevelViewportDoubleClick>();
-		}
-	}
+	// Double click
+	Source->AddInteraction<ULevelViewportDoubleClick>();
 }
 
 TSharedPtr<ISceneOutliner> SLevelEditor::GetMostRecentlyUsedSceneOutliner()

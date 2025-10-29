@@ -277,7 +277,7 @@ private:
 	/** Sets the first available outliner as the most recent outliner */
 	void ResetMostRecentOutliner();
 
-	void RegisterViewportInteractions() const;
+	void RegisterViewportInteractions(UViewportInteractionsBehaviorSource* Source) const;
 
 private:
 

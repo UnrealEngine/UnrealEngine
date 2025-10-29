@@ -211,13 +211,10 @@ void FSequencerEdMode::Enter()
 	
 	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
 	{
-		Context->OnRegisterViewportInteractions().AddSPLambda(this, [this, Context]
+		Context->OnBuildViewportInteractions().AddSPLambda(this, [this](UViewportInteractionsBehaviorSource* Source)
 		{
-			if (UViewportInteractionsBehaviorSource* Source = Context->GetViewportInteractionsBehaviorSource())
-			{
-				UMoveSequencerTimeSliderViewportInteraction* MoveInteraction = Source->AddInteraction<UMoveSequencerTimeSliderViewportInteraction>(true);
-				MoveInteraction->EdMode = this;	
-			}
+			UMoveSequencerTimeSliderViewportInteraction* MoveInteraction = Source->AddInteraction<UMoveSequencerTimeSliderViewportInteraction>(true);
+			MoveInteraction->EdMode = this;
 		});
 	}
 	
@@ -230,7 +227,7 @@ void FSequencerEdMode::Exit()
 
 	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
 	{
-		Context->OnRegisterViewportInteractions().RemoveAll(this);
+		Context->OnBuildViewportInteractions().RemoveAll(this);
 	}
 	
 	FEdMode::Exit();

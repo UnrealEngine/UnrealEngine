@@ -279,6 +279,7 @@ protected:
 	 * Override this function to add the desired viewport interactions for this editor.
 	 * Requires virtual function GetModeManagerInteractiveToolsContext to return a valid UModeManagerInteractiveToolsContext
 	 */
+	UE_DEPRECATED(5.8, "Viewport interactions should be managed from the mode manager layer rather than from individual viewports.")
 	virtual void OnRegisterViewportInteractions(UViewportInteractionsBehaviorSource* InBehaviorSource)
 	{
 	}
@@ -364,11 +365,6 @@ private:
 	/** Gets the visibility of the active viewport border */
 	UNREALED_API EVisibility GetActiveBorderVisibility() const;
 
-	/**
-	 * Will register ITF viewport interactions, if OnRegisterViewportInteractions is overridden in your SEditorViewport
-	 */
-	void RegisterViewportInteractions();
-	
 	/** Called when the user wants to focus the viewport to the current selection and clip the near plane to the bounds of that selection */
 	void OnFocusAndClipViewportToSelection();
 

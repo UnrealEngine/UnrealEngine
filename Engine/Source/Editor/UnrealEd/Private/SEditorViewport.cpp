@@ -72,7 +72,7 @@ SEditorViewport::~SEditorViewport()
 	if (const TStrongObjectPtr<UModeManagerInteractiveToolsContext> ModeManagerInteractiveToolsContext =
 			ModeManagerInteractiveToolsContextWeak.Pin())
 	{
-		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().RemoveAll(this);
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
 	}
 }
 
@@ -328,13 +328,12 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		// GetModeManagerInteractiveToolsContext is virtual, so we store the context as a weak ptr.
 		// This allows us to access it in class destructor
 		ModeManagerInteractiveToolsContextWeak = ModeManagerInteractiveToolsContext;
-		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().AddSP(
-			this, &SEditorViewport::RegisterViewportInteractions
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddSP(
+			this, &SEditorViewport::OnRegisterViewportInteractions
 		);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
-	// Register the Editor-specific viewport interactions
-	RegisterViewportInteractions();
 }
 
 FReply SEditorViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
@@ -1394,17 +1393,6 @@ EVisibility SEditorViewport::GetActiveBorderVisibility() const
 	}
 
 	return BaseVisibility;
-}
-
-void SEditorViewport::RegisterViewportInteractions()
-{
-	if (UModeManagerInteractiveToolsContext* InteractiveToolsContext = GetModeManagerInteractiveToolsContext())
-	{
-		if (UViewportInteractionsBehaviorSource* InteractionsBehaviorSource = InteractiveToolsContext->GetViewportInteractionsBehaviorSource())
-		{
-			OnRegisterViewportInteractions(InteractionsBehaviorSource);
-		}
-	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////

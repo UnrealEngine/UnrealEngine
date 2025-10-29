@@ -399,13 +399,30 @@ public:
 	 * Return the current Input Tools Behavior Source - nullptr if not enabled
 	 */
 	UE_API UViewportInteractionsBehaviorSource* GetViewportInteractionsBehaviorSource();
-
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use OnBuildViewportInteractions instead.")
 	DECLARE_MULTICAST_DELEGATE(FViewportInteractionsRegisterStateChanged)
+	UE_DEPRECATED(5.8, "Use OnBuildViewportInteractions instead.")
 	FViewportInteractionsRegisterStateChanged& OnRegisterViewportInteractions()
 	{
 		return OnRegisterViewportInteractionsDelegate;
 	}
+	UE_DEPRECATED(5.8, "Use OnBuildViewportInteractions instead.")
 	FViewportInteractionsRegisterStateChanged OnRegisterViewportInteractionsDelegate;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	DECLARE_MULTICAST_DELEGATE_OneParam(FViewportInteractionsSourceMessage, UViewportInteractionsBehaviorSource*)
+	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	/**
+	 * Called when viewport interactions are built. Add any custom interactions to the behavior source that is passed in via the event.
+	 * Interactions are automatically removed when editor modes change.
+	 */
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	FViewportInteractionsSourceMessage& OnBuildViewportInteractions() { return OnBuildViewportInteractionsEvent; }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 protected:
 	/**
@@ -455,6 +472,11 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UViewportInteractionsBehaviorSource> ViewportInteractionsBehaviorSource;
+	
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	FViewportInteractionsSourceMessage OnBuildViewportInteractionsEvent;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	bool bUsesViewportInteractions = false;
 };
