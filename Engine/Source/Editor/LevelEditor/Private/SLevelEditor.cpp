@@ -771,8 +771,6 @@ void SLevelEditor::RegisterViewportInteractions() const
 		if (UViewportInteractionsBehaviorSource* InputToolsSource =
 				ModeManagerInteractiveToolsContext->GetViewportInteractionsBehaviorSource())
 		{
-			InputToolsSource->Reset();
-			
 			if (ModeManagerInteractiveToolsContext->UsesViewportInteractions())
 			{
 				UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(InputToolsSource);
@@ -787,9 +785,6 @@ void SLevelEditor::RegisterViewportInteractions() const
 
 			// Double click
 			InputToolsSource->AddInteraction<ULevelViewportDoubleClick>();
-
-			// make sure to register all BehaviorSources
-			InputToolsSource->RegisterBehaviorSources();
 		}
 	}
 }

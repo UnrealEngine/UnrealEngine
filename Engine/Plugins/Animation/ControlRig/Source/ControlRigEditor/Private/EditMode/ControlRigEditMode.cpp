@@ -535,12 +535,14 @@ void FControlRigEditMode::Enter()
 			if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext =
 					LevelEditor->GetEditorModeManager().GetInteractiveToolsContext())
 			{
-				if (UViewportInteractionsBehaviorSource* const InteractionsBehaviorSource =
-						InteractiveToolsContext->GetViewportInteractionsBehaviorSource())
+				InteractiveToolsContext->OnRegisterViewportInteractions().AddSPLambda(this, [InteractiveToolsContext]
 				{
-					// Add interactions specific to Control Rig
-					InteractionsBehaviorSource->AddInteraction<UControlRigFrustumSelectInteraction>(true);
-				}
+					if (UViewportInteractionsBehaviorSource* const InteractionsBehaviorSource = InteractiveToolsContext->GetViewportInteractionsBehaviorSource())
+					{
+						// Add interactions specific to Control Rig
+						InteractionsBehaviorSource->AddInteraction<UControlRigFrustumSelectInteraction>();
+					}
+				});
 			}
 		}
 	}
@@ -587,6 +589,14 @@ void FControlRigEditMode::Exit()
 	if (IsInLevelEditor())
 	{
 		UE::ControlRig::RemoveControlRigViewportToolbarExtensions();
+		
+		if (const ILevelEditor* const LevelEditor = Private::GetLevelEditor())
+		{
+			if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext = LevelEditor->GetEditorModeManager().GetInteractiveToolsContext())
+			{
+				InteractiveToolsContext->OnRegisterViewportInteractions().RemoveAll(this);
+			}
+		}
 	}
 
 	if (GEngine)

@@ -1451,16 +1451,26 @@ UViewportInteractionsBehaviorSource* UModeManagerInteractiveToolsContext::GetVie
 
 void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 {
-	if (!ViewportInteractionsBehaviorSource && UsesViewportInteractions())
+	if (!UsesViewportInteractions())
+	{
+		return;
+	}
+	
+	if (ViewportInteractionsBehaviorSource)
+	{
+		ViewportInteractionsBehaviorSource->Reset();
+	}
+	else
 	{
 		SetBypassAltModifier(false);
-
+		
 		ViewportInteractionsBehaviorSource = NewObject<UViewportInteractionsBehaviorSource>();
 		ViewportInteractionsBehaviorSource->Initialize(this);
-		ViewportInteractionsBehaviorSource->RegisterBehaviorSources();
-
-		OnRegisterViewportInteractions().Broadcast();
 	}
+	
+	OnRegisterViewportInteractions().Broadcast();
+	
+	ViewportInteractionsBehaviorSource->RegisterBehaviorSources();
 }
 
 void UModeManagerInteractiveToolsContext::UnregisterViewportInteractions()
@@ -1478,17 +1488,7 @@ void UModeManagerInteractiveToolsContext::UnregisterViewportInteractions()
 
 void UModeManagerInteractiveToolsContext::OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode)
 {
-	if (UE::Editor::ViewportInteractions::UseEditorViewportInteractions())
-	{
-		if (bInIsEnteringMode)
-		{
-			RegisterViewportInteractions();
-		}
-		else
-		{
-			UnregisterViewportInteractions();
-		}
-	}
+	RegisterViewportInteractions();
 }
 
 void UEdModeInteractiveToolsContext::InitializeContextFromModeManagerContext(UModeManagerInteractiveToolsContext* ModeManagerToolsContext)

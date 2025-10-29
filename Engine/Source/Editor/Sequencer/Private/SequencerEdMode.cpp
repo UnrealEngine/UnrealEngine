@@ -209,10 +209,16 @@ void FSequencerEdMode::Enter()
 	NextPlayerStatus = EMovieScenePlayerStatus::Stopped;
 	StartXValue.Reset();
 	
-	if (UViewportInteractionsBehaviorSource* InteractionSource = GetModeManager()->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
 	{
-		UMoveSequencerTimeSliderViewportInteraction* MoveInteraction = InteractionSource->AddInteraction<UMoveSequencerTimeSliderViewportInteraction>(true);
-		MoveInteraction->EdMode = this;
+		Context->OnRegisterViewportInteractions().AddSPLambda(this, [this, Context]
+		{
+			if (UViewportInteractionsBehaviorSource* Source = Context->GetViewportInteractionsBehaviorSource())
+			{
+				UMoveSequencerTimeSliderViewportInteraction* MoveInteraction = Source->AddInteraction<UMoveSequencerTimeSliderViewportInteraction>(true);
+				MoveInteraction->EdMode = this;	
+			}
+		});
 	}
 	
 	FEdMode::Enter();
@@ -222,6 +228,11 @@ void FSequencerEdMode::Exit()
 {
 	Sequencers.Reset();
 
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
+	{
+		Context->OnRegisterViewportInteractions().RemoveAll(this);
+	}
+	
 	FEdMode::Exit();
 }
 
