@@ -18,7 +18,7 @@ class SMessageBusTestPlan;
 class SDiscoveredTesterListView;
 class FWorkspaceItem;
 class SMessageBusTestLogger;
-
+struct FLinearColor;
 
 /**
  * Main panel for Message Bus tester.
@@ -50,6 +50,15 @@ private:
 	/** Make the toolbar widgets */
 	TSharedRef<SWidget> MakeToolbarWidget();
 
+	/** Get the tooltip text for the stop / start toolbar button. */
+	FText GetStartStopButtonTooltip();
+
+	/** Get the start stop button color. */
+	FLinearColor GetStartStopButtonColor();
+		
+	/** Handles clear everything button clicked */
+	FReply OnStartStopClicked();
+		
 	/** Handles clear everything button clicked */
 	FReply OnClearClicked();
 

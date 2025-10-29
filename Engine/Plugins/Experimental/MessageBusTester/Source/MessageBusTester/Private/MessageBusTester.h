@@ -35,11 +35,27 @@ public:
 	{
 		return MakeArrayView(DiscoveredTesters);
 	}
+
+	virtual bool IsRunning() const override
+	{
+		return TesterEndpoint.IsValid();		
+	}
+	virtual bool StartSystem() override
+	{
+		Start();
+		return true;
+	}
+	virtual bool StopSystem() override
+	{
+		Stop();
+		return true;
+	}
 		
 	virtual bool ClearLostTesters() override;		
 	virtual const FMessageBusTestPlan& GetTestPlan() const override { return TestPlan; }
 	virtual void AddTestPlanItem(FTestPlanItem NewItem) override;
 	virtual void RemoveTestPlanItem(int32 Index) override;
+
 	virtual bool StartTest() override;
 	virtual bool StopTest() override;
 	virtual EMessageBusTesterState GetState() const override { return State; }

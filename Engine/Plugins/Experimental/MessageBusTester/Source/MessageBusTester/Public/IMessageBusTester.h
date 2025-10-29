@@ -25,8 +25,13 @@ public:
 
 	/** Clear any lost testers and return true if any were removed. */
 	virtual bool ClearLostTesters() = 0;
-	
+
 	virtual const FMessageBusTestPlan& GetTestPlan() const = 0;
+
+	virtual bool IsRunning() const = 0;
+	virtual bool StartSystem() = 0;
+	virtual bool StopSystem() = 0;
+
 	virtual bool StartTest() = 0;
 	virtual bool StopTest() = 0;
 	virtual void AddTestPlanItem(FTestPlanItem NewItem) = 0;

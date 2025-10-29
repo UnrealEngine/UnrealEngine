@@ -6,6 +6,8 @@
 #include "EditorStyleSet.h"
 #include "Styling/AppStyle.h"
 
+#include "Math/Color.h"
+
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -207,7 +209,6 @@ TSharedRef<SWidget> SMessageBusTesterPanel::MakeToolbarWidget()
 	.VAlign(VAlign_Center)
 	.Padding(FMargin(5.f, 5.f, 5.f, 5.f))
 	[
-
 		SNew(SHorizontalBox)
 		// Clear entries buttons
 		+ SHorizontalBox::Slot()
@@ -216,6 +217,24 @@ TSharedRef<SWidget> SMessageBusTesterPanel::MakeToolbarWidget()
 		.Padding(4.f)
 		[
 			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "ToggleButton")
+				.ToolTipText_Lambda([this]() {return GetStartStopButtonTooltip();})
+				.ContentPadding(FMargin(4.f, 4.f))
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.OnClicked(this, &SMessageBusTesterPanel::OnStartStopClicked)
+				[
+					SNew(STextBlock)
+					.TextStyle(FAppStyle::Get(), "AnimViewport.MessageText")
+					.Font(FAppStyle::Get().GetFontStyle("FontAwesome.14"))
+					.Text(FEditorFontGlyphs::Stop)
+					.ColorAndOpacity_Lambda([this]() {return GetStartStopButtonColor();})
+				]
+			]
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			[
@@ -240,6 +259,42 @@ TSharedRef<SWidget> SMessageBusTesterPanel::MakeToolbarWidget()
 }
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+FText SMessageBusTesterPanel::GetStartStopButtonTooltip()
+{
+	if (MessageBusTesterHelper::Get().GetMessageBusTester().IsRunning())
+	{
+		return LOCTEXT("StopTesting", "Stop testing framework.");
+	}
+	else
+	{
+		return LOCTEXT("StartTesting", "Start testing framework.");
+	}
+}
+
+FLinearColor SMessageBusTesterPanel::GetStartStopButtonColor()
+{
+	if (MessageBusTesterHelper::Get().GetMessageBusTester().IsRunning())
+	{
+		return FLinearColor::Green;
+	}
+	else
+	{
+		return FLinearColor::Red;
+	}
+}
+
+FReply SMessageBusTesterPanel::OnStartStopClicked()
+{
+	if (!MessageBusTesterHelper::Get().GetMessageBusTester().IsRunning())
+	{
+		MessageBusTesterHelper::Get().GetMessageBusTester().StartSystem();
+	}
+	else
+	{
+		MessageBusTesterHelper::Get().GetMessageBusTester().StopSystem();
+	}
+	return FReply::Handled();
+}
 
 FReply SMessageBusTesterPanel::OnClearClicked()
 {

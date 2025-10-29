@@ -84,7 +84,12 @@ void FMessageBusTester::Initialize()
 
 	CachedDiscoveryMessage.Descriptor = MessageBusTesterUtils::GetInstanceDescriptor();
 
-	// Start();
+
+	// Only start the tester on initialization if the user has asked for it.
+	if (FParse::Param(FCommandLine::Get(), TEXT("MessageBusTesterStart")))
+	{
+		Start();
+	}
 }
 
 void FMessageBusTester::Start()
