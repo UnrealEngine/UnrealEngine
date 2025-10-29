@@ -18,6 +18,8 @@ enum class EVoiceChatChannelType
 	Echo
 };
 
+VOICECHAT_API const TCHAR* LexToString(const EVoiceChatChannelType Value);
+
 enum class EVoiceChatAttenuationModel
 {
 	/** No attenuation is applied. The audio will drop to 0 at MaxDistance */
@@ -29,6 +31,8 @@ enum class EVoiceChatAttenuationModel
 	/** The attenuation increases in inverse proportion to the distance raised to the power of the Rolloff. */
 	ExponentialByDistance
 };
+
+VOICECHAT_API const TCHAR* LexToString(const EVoiceChatAttenuationModel Value);
 
 struct FVoiceChatChannel3dProperties
 {
@@ -51,6 +55,8 @@ enum class EVoiceChatTransmitMode
 	/** Transmit to specific channel(s) */
 	SpecificChannels,
 };
+
+VOICECHAT_API const TCHAR* LexToString(const EVoiceChatTransmitMode Value);
 
 struct FVoiceChatCallStats
 {
