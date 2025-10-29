@@ -552,7 +552,6 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 							}
 						}
 						LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
-						LevelAnimLinkItem.bSetRetargetSourceAsset = ExportOptions->bSetRetargetSourceAsset;
 						LevelAnimLinkItem.bExportMorphTargets = ExportOptions->bExportMorphTargets;
 						LevelAnimLinkItem.bExportAttributeCurves = ExportOptions->bExportAttributeCurves;
 						LevelAnimLinkItem.bExportMaterialCurves = ExportOptions->bExportMaterialCurves;
@@ -587,7 +586,6 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 				FLevelSequenceAnimSequenceLinkItem LevelAnimLinkItem;
 				LevelAnimLinkItem.SkelTrackGuid = Binding.BindingID;
 				LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
-				LevelAnimLinkItem.bSetRetargetSourceAsset = ExportOptions->bSetRetargetSourceAsset;
 				LevelAnimLinkItem.bExportMorphTargets = ExportOptions->bExportMorphTargets;
 				LevelAnimLinkItem.bExportAttributeCurves = ExportOptions->bExportAttributeCurves;
 				LevelAnimLinkItem.Interpolation = ExportOptions->Interpolation;

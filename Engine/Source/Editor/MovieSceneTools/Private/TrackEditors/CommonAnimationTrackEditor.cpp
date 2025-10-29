@@ -1541,7 +1541,6 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 						USkeletalMeshComponent* SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(Item.SkelTrackGuid, GetSequencer());
 						if (AnimSequence && SkelMeshComp)
 						{
-							const bool bSavedSetRetargetSourceAsset = AnimSeqExportOption->bSetRetargetSourceAsset;
 							const bool bSavedExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 							const bool bSavedExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 							const bool bSavedExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
@@ -1561,22 +1560,6 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							const bool bSavedUseCustomFrameRate = AnimSeqExportOption->bUseCustomFrameRate;
 							const FFrameRate SavedCustomFrameRate = AnimSeqExportOption->CustomFrameRate;
 
-							//If the asset cleared the retarget source asset we don't want to set it!
-							if (Item.bSetRetargetSourceAsset)
-							{
-								if (AnimSequence->GetRetargetSourceAsset().IsNull() == true)
-								{
-									AnimSeqExportOption->bSetRetargetSourceAsset = false;
-								}
-								else
-								{
-									AnimSeqExportOption->bSetRetargetSourceAsset = true;
-								}
-							}
-							else
-							{
-								AnimSeqExportOption->bSetRetargetSourceAsset = false;
-							}
 							AnimSeqExportOption->bExportMorphTargets = Item.bExportMorphTargets;
 							AnimSeqExportOption->bExportAttributeCurves = Item.bExportAttributeCurves;
 							AnimSeqExportOption->bExportMaterialCurves = Item.bExportMaterialCurves;
@@ -1608,7 +1591,6 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							SequencerPtr->ForceEvaluate();
 							bool bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 
-							AnimSeqExportOption->bSetRetargetSourceAsset = bSavedSetRetargetSourceAsset;
 							AnimSeqExportOption->bExportMorphTargets = bSavedExportMorphTargets;
 							AnimSeqExportOption->bExportAttributeCurves = bSavedExportAttributeCurves;
 							AnimSeqExportOption->bExportMaterialCurves = bSavedExportMaterialCurves;
@@ -1691,7 +1673,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 	if (NewAssets.Num() > 0)
 	{
 		UAnimSequence* AnimSequence = Cast<UAnimSequence>(NewAssets[0]);
-		if (AnimSequence && GetSequencer().IsValid())
+		if (AnimSequence)
 		{
 			UObject* NewAsset = NewAssets[0];
 			TSharedPtr<SWindow> ParentWindow;
@@ -1793,7 +1775,6 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 									}
 								}
 								LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
-								LevelAnimLinkItem.bSetRetargetSourceAsset = AnimSeqExportOption->bSetRetargetSourceAsset;
 								LevelAnimLinkItem.bExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 								LevelAnimLinkItem.bExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 								LevelAnimLinkItem.bExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
@@ -1826,7 +1807,6 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 						FLevelSequenceAnimSequenceLinkItem LevelAnimLinkItem;
 						LevelAnimLinkItem.SkelTrackGuid = Binding;
 						LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
-						LevelAnimLinkItem.bSetRetargetSourceAsset = AnimSeqExportOption->bSetRetargetSourceAsset;
 						LevelAnimLinkItem.bExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 						LevelAnimLinkItem.bExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 						LevelAnimLinkItem.bExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;

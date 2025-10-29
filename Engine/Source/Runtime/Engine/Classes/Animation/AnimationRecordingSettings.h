@@ -34,7 +34,6 @@ struct FAnimationRecordingSettings
 		, InterpMode(ERichCurveInterpMode::RCIM_Linear)
 		, TangentMode(ERichCurveTangentMode::RCTM_Auto)
 		, bCheckDeltaTimeAtBeginning(true)
-		, bSetRetargetSourceAsset(false)
 		, bRecordTransforms(true)
 		, bRecordMorphTargets(true)
 		, bRecordAttributeCurves(true)
@@ -76,11 +75,6 @@ struct FAnimationRecordingSettings
 
 	/** Whether to check DeltaTime at recording for pauses, turned off for TakeRecorder*/
 	bool bCheckDeltaTimeAtBeginning;
-
-	/** Whether or not to set retarget source asset */
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	bool bSetRetargetSourceAsset;
-
 
 	/** Whether or not to record transforms */
 	UPROPERTY(EditAnywhere, Category = "Settings")

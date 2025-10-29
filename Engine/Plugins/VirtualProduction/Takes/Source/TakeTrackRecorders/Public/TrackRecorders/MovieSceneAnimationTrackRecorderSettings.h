@@ -66,10 +66,6 @@ public:
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings")
 	bool bRemoveRootAnimation;
 
-	/** If true we set the retarget source asset on the saved anim sequence, if not we do not*/
-	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings")
-	bool bSetRetargetSourceAsset;
-
 	/** The method to record timecode values onto bones */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings", meta = (ShowOnlyInnerProperties))
 	FTimecodeBoneMethod TimecodeBoneMethod;
