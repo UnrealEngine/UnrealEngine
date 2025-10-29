@@ -629,10 +629,6 @@ static PyObject* resume_process(PyObject* self, PyObject** args, Py_ssize_t narg
 //------------------------------------------------------------------------------
 static PyObject* run_to_int3(PyObject* self, PyObject** args, Py_ssize_t nargs)
 {
-    static int iii = 0;
-    while (!iii)
-        Sleep(100);
-
     if (nargs < 1)
         Py_RETURN_FALSE;
 
