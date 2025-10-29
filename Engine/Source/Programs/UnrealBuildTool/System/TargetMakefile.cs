@@ -92,10 +92,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
 		{
-			lock (Makefile.InternalDependencies)
-			{
-				Makefile.InternalDependencies.Add(FileItem);
-			}
+			AddInternalDependency(FileItem);
 
 			Task? task = FileHashCache.WriteFileIfChanged(FileItem, Contents, Logger, AllowAsync);
 			if (task != null)
@@ -107,10 +104,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
 		{
-			lock (Makefile.InternalDependencies)
-			{
-				Makefile.InternalDependencies.Add(FileItem);
-			}
+			AddInternalDependency(FileItem);
 
 			Task? task = FileHashCache.WriteFileIfChanged(FileItem, ContentLines, Logger, AllowAsync);
 			if (task != null)
@@ -182,6 +176,22 @@ namespace UnrealBuildTool
 			lock (Makefile.ModuleNameToOutputItems)
 			{
 				Makefile.ModuleNameToOutputItems[ModuleName] = OutputItems;
+			}
+		}
+
+		public void AddOutputFiles(IEnumerable<FileItem> OutputFiles)
+		{
+			lock (Makefile.OutputItems)
+			{
+				Makefile.OutputItems.AddRange(OutputFiles);
+			}
+		}
+
+		public void AddInternalDependency(FileItem Dependency)
+		{
+			lock (Makefile.InternalDependencies)
+			{
+				Makefile.InternalDependencies.Add(Dependency);
 			}
 		}
 

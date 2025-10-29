@@ -3011,7 +3011,7 @@ namespace UnrealBuildTool
 			foreach (UEBuildModule Module in Modules.Values)
 			{
 				IEnumerable<FileItem> Items = Module.CopyDebuggerVisualizers(TargetToolChain, MakefileBuilder, Logger);
-				Makefile.OutputItems.AddRange(Items);
+				MakefileBuilder.AddOutputFiles(Items);
 			}
 
 			// Cache module dependencies for StableTopologicalSort
@@ -3025,16 +3025,13 @@ namespace UnrealBuildTool
 				{
 					Binary.PrepareRuntimeDependencies(ExeDir);
 					List<FileItem> BinaryOutputItems = Binary.Build(Rules, TargetToolChain, GlobalCompileEnvironment, GlobalLinkEnvironment, WorkingSet, ExeDir, MakefileBuilder, Logger);
-					lock (Makefile)
-					{
-						Makefile.OutputItems.AddRange(BinaryOutputItems);
-					}
+					MakefileBuilder.AddOutputFiles(BinaryOutputItems);
 				});
 			}
 
 			if (Rules.bStripExports)
 			{
-				CreateStripExportsActions(TargetToolChain, MakefileBuilder, Makefile, GlobalCompileEnvironment);
+				CreateStripExportsActions(TargetToolChain, MakefileBuilder, GlobalCompileEnvironment);
 			}
 
 			// Cache inline gen cpp data
@@ -3405,7 +3402,7 @@ namespace UnrealBuildTool
 			CleanStaleModules(Logger);
 		}
 
-		void CreateStripExportsActions(UEToolChain TargetToolChain, TargetMakefileBuilder MakefileBuilder, TargetMakefile Makefile, CppCompileEnvironment CompileEnvironment)
+		void CreateStripExportsActions(UEToolChain TargetToolChain, TargetMakefileBuilder MakefileBuilder, CppCompileEnvironment CompileEnvironment)
 		{
 			FileReference commandPath;
 			if (OperatingSystem.IsWindows())
@@ -3480,7 +3477,7 @@ namespace UnrealBuildTool
 				exportsAction.RootPaths = CompileEnvironment.RootPaths;
 				exportsAction.CacheBucket = ISPCToolChain.GetCacheBucket(Rules, CompileEnvironment);
 
-				Makefile.OutputItems.AddRange(exportsAction.ProducedItems);
+				MakefileBuilder.AddOutputFiles(exportsAction.ProducedItems);
 			}
 
 			foreach (UEBuildBinary Binary in Binaries.Where(x => x.bStripUnusedExports))
@@ -3505,8 +3502,6 @@ namespace UnrealBuildTool
 
 			if (!ProducedItems.Any(x => Unreal.IsFileInstalled(x)))
 			{
-				TargetMakefile Makefile = MakefileBuilder.Makefile;
-
 				// Save the info file, but deliberately do not add a prerequisite from the action onto it unless we're updating the
 				// target file. Since the outputs are not target specific, but the input file is always beneath the project intermediate
 				// directory (even for the engine), it will cause -NoEngineChanges to block the build when updated. The behavior we want
@@ -3515,7 +3510,7 @@ namespace UnrealBuildTool
 				FileItem InfoFileItem = FileItem.GetItemByFileReference(InfoFile);
 				BinaryFormatterUtils.SaveIfDifferent(InfoFile, Info);
 				InfoFileItem.ResetCachedInfo();
-				Makefile.InternalDependencies.Add(InfoFileItem);
+				MakefileBuilder.AddInternalDependency(InfoFileItem);
 
 				// Get the argument list
 				StringBuilder WriteMetadataArguments = new StringBuilder();
@@ -3544,7 +3539,7 @@ namespace UnrealBuildTool
 				}
 
 				// Add the produced items as leaf nodes to be built
-				Makefile.OutputItems.AddRange(WriteMetadataAction.ProducedItems);
+				MakefileBuilder.AddOutputFiles(WriteMetadataAction.ProducedItems);
 			}
 		}
 

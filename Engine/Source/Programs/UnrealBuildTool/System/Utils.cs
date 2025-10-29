@@ -851,8 +851,6 @@ namespace UnrealBuildTool
 		/// <returns>True if the file was written successfully</returns>
 		public static bool WriteClass<T>(T Data, string FileName, string DefaultNameSpace, ILogger Logger)
 		{
-			bool bSuccess = true;
-			StreamWriter? XmlStream = null;
 			try
 			{
 				FileInfo Info = new FileInfo(FileName);
@@ -864,30 +862,24 @@ namespace UnrealBuildTool
 				// Make sure the output directory exists
 				Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
 
-				XmlSerializerNamespaces EmptyNameSpace = new XmlSerializerNamespaces();
+				XmlSerializerNamespaces EmptyNameSpace = new();
 				EmptyNameSpace.Add("", DefaultNameSpace);
 
-				XmlStream = new StreamWriter(FileName, false, Encoding.Unicode);
-				XmlSerializer Serialiser = new XmlSerializer(typeof(T));
+				using StreamWriter XmlStream = new(FileName, false, Encoding.Unicode);
+				XmlSerializer Serialiser = new(typeof(T));
 
 				// Add our callbacks for unknown nodes and attributes
 				Serialiser.UnknownNode += new XmlNodeEventHandler(UnknownNodeDelegate);
 				Serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
 
 				Serialiser.Serialize(XmlStream, Data, EmptyNameSpace);
+				return true;
 			}
 			catch (Exception E)
 			{
 				Logger.LogInformation("{Message}", E.Message);
-				bSuccess = false;
+				return false;
 			}
-			finally
-			{
-				// Done with the file so close it
-				XmlStream?.Close();
-			}
-
-			return (bSuccess);
 		}
 
 		/// <summary>
