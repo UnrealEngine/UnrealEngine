@@ -51,6 +51,7 @@
 #include "Generators/DiscMeshGenerator.h"
 #include "Generators/StairGenerator.h"
 #include "Generators/RectangleMeshGenerator.h"
+#include "Algo/Reverse.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMakeNodes)
 
@@ -871,6 +872,11 @@ void FMakeIntArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 		for (int32 Idx = 0; Idx < InCount; ++Idx)
 		{
 			OutIntArray[Idx] = InStart + Idx;
+		}
+
+		if (bReverseOrder)
+		{
+			Algo::Reverse(OutIntArray);
 		}
 
 		SetValue(Context, OutIntArray, &IntArray);

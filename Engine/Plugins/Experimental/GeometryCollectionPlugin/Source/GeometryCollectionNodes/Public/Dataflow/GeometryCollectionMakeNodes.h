@@ -1085,6 +1085,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Int", meta = (DataflowInput, UIMin = "0", ClampMin = "0"))
 	int32 Count = 3;
 
+	UPROPERTY(EditAnywhere, Category = "Int")
+	bool bReverseOrder = false;
+
 	/** IntArray */
 	UPROPERTY(meta = (DataflowOutput))
 	TArray<int32> IntArray;
