@@ -4594,7 +4594,7 @@ void FVisibilityTaskData::GatherDynamicMeshElements(FDynamicPrimitiveIndexList&&
 
 	if (!RenderThreadDynamicPrimitiveIndexList.IsEmpty())
 	{
-		Tasks.DynamicMeshElementsRenderThread = DynamicMeshElements.ContextContainer.LaunchRenderThreadTask(MoveTemp(RenderThreadDynamicPrimitiveIndexList));
+		DynamicMeshElements.ContextContainer.LaunchRenderThreadTask(MoveTemp(RenderThreadDynamicPrimitiveIndexList));
 	}
 
 	if (!DynamicPrimitiveIndexList.IsEmpty())
@@ -4858,10 +4858,7 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 	}
 
 	// Now process all gather dynamic mesh element tasks that were queued up to run on the render thread.
-	if (Tasks.DynamicMeshElementsRenderThread)
-	{
-		Tasks.DynamicMeshElementsRenderThread->Wait(ENamedThreads::GetRenderThread_Local());
-	}
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GetRenderThread_Local());
 
 	Tasks.LightVisibility.Wait();
 	Tasks.FinalizeRelevance.Wait();

@@ -591,7 +591,6 @@ private:
 		FGraphEventRef ComputeRelevanceLegacyTask;
 
 		FGraphEventRef DynamicMeshElementsPipe;
-		FGraphEventRef DynamicMeshElementsRenderThread;
 
 		UE::Tasks::FTaskEvent LightVisibility{ UE_SOURCE_LOCATION };
 		UE::Tasks::FTaskEvent BeginInitVisibility{ UE_SOURCE_LOCATION };
