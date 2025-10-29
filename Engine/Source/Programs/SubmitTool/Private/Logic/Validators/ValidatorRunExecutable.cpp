@@ -85,7 +85,6 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 
 		FinalArgs += FString::Printf(TEXT(" %s\"%s\""), *TypedDefinition->FileListArgument, *FileListPath);
 	}
-
 	// Legacy, pass down each file to the validator in the command line
 	else if(!TypedDefinition->FileInCLArgument.IsEmpty())
 	{
@@ -93,6 +92,12 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 		{
 			FinalArgs += " " + TypedDefinition->FileInCLArgument + File;
 		}
+	}
+
+	if (!TypedDefinition->FromEditorOnlyArguments.IsEmpty() && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
+	{
+		FinalArgs.Append(TEXT(" "));
+		FinalArgs.Append(TypedDefinition->FromEditorOnlyArguments);
 	}
 
 	FString ExecutablePath;

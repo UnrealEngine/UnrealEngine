@@ -304,7 +304,13 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	///	Arguments to pass to the Executable
 	/// 
 	UPROPERTY()
-	FString ExecutableArguments;
+	FString ExecutableArguments;	
+		
+	///
+	///	These arguments are only added when running submit tool from the editor
+	///
+	UPROPERTY()
+	FString FromEditorOnlyArguments;
 
 	UPROPERTY()
 	FString FileInCLArgument;
