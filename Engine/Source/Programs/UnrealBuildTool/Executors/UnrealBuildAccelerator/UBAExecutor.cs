@@ -441,6 +441,21 @@ namespace UnrealBuildTool
 					await writer.WriteAsync(String.Join(", ", action.PrerequisiteActions.Select(x => x.SortIndex)));
 					await writer.WriteLineAsync("]");
 				}
+				if (action.RootPaths.Any())
+				{
+					await writer.WriteAsync("vfs: [");
+					bool isFirst = true;
+					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
+					{
+						if (!isFirst)
+							await writer.WriteAsync(", ");
+						isFirst = false;
+						await writer.WriteAsync(vfs.FullName);
+						await writer.WriteAsync(';');
+						await writer.WriteAsync(local.FullName);
+					}
+					await writer.WriteLineAsync("]");
+				}
 				writer.Indent--;
 				await writer.WriteLineNoTabsAsync(null);
 			}
