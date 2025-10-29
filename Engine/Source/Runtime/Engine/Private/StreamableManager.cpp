@@ -433,6 +433,7 @@ namespace UE::StreamableManager::Private
 		FStreamableDownloadPriority Priority = FStreamableManager::DownloadDefaultPriority;
 		bool bInstallSoftReferences = false;
 		bool bDownloadOnly = false;
+		bool bAllowMissingDependencies = false;
 
 		bool IsStarted() const
 		{
@@ -503,6 +504,10 @@ namespace UE::StreamableManager::Private
 			if (bInstallSoftReferences)
 			{
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
+			}
+			if (bAllowMissingDependencies)
+			{
+				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::AllowMissingDependencies;
 			}
 
 			InstallArgs.Priority = Priority;
@@ -1122,11 +1127,11 @@ void FStreamableHandle::CompleteLoad()
 	{
 		if (GStreamableLogStreamableFailuresAsErrors)
 		{
-			UE_LOG(LogStreamableManager, Error, TEXT("Encounted error: %s"), *Error->GetErrorMessage(true).ToString());
+			UE_LOG(LogStreamableManager, Error, TEXT("Encountered error: %s"), *Error->GetErrorMessage(true).ToString());
 		}
 		else
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("Encounted error: %s"), *Error->GetErrorMessage(true).ToString());
+			UE_LOG(LogStreamableManager, Verbose, TEXT("Encountered error: %s"), *Error->GetErrorMessage(true).ToString());
 		}
 	}
 	// Only complete if it's still active
@@ -1956,6 +1961,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 		NewRequest->DownloadContext = MakeUnique<UE::StreamableManager::Private::FDownloadContext>();
 		NewRequest->DownloadContext->Priority = Params.DownloadParams->Priority;
 		NewRequest->DownloadContext->bInstallSoftReferences = Params.DownloadParams->bInstallSoftReferences;
+		NewRequest->DownloadContext->bAllowMissingDependencies = Params.DownloadParams->bAllowMissingDependencies;
 		NewRequest->DownloadContext->bDownloadOnly = Params.DownloadParams->bDownloadOnly;
 	}
 

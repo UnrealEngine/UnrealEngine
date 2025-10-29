@@ -150,6 +150,7 @@ inline UE::IoStore::TResult<ResultType> MakeSnapshotError(
 struct FChunkMissingErrorContext
 {
 	TArray<FIoChunkId> ChunkIds;
+	int32 DiscoveredChunksCount;
 };
 
 struct FChunkHashMismatchErrorContext
@@ -209,9 +210,10 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 {
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(MissingCount: {MissingCount}, ChunkIds: [{ChunkIds}])"));
-
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(DiscoveredCount: {DiscoveredCount}, MissingCount: {MissingCount}, MissingChunkIds: [{ChunkIds}])"));
 	Writer.AddInteger(ANSITEXTVIEW("MissingCount"), Ctx.ChunkIds.Num());
+	Writer.AddInteger(ANSITEXTVIEW("DiscoveredCount"), Ctx.DiscoveredChunksCount);
+
 	Writer.BeginArray(ANSITEXTVIEW("ChunkIds"));
 	for (const auto& ChunkId : Ctx.ChunkIds)
 	{

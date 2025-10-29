@@ -56,6 +56,13 @@ namespace UE::IoStore
 			TEXT("When the content installer runs out of tasks, it will flush any pending iochunks to disk.")
 			);
 
+		static bool bAllowAllMissingDependencies = false;
+		static FAutoConsoleVariableRef CVar_AllowAllMissingDependencies(
+			TEXT("iostore.AllowAllMissingDependencies"),
+			bAllowAllMissingDependencies,
+			TEXT("Allow missing dependencies when attempting to download assets, can cause silent failures.")
+			);
+
 		static bool bContentInstallerEnableHttpCancel = true;
 		static FAutoConsoleVariableRef CVar_ContentInstallerEnableHttpCancel(
 			TEXT("iostore.ContentInstallerEnableHttpCancel"),
@@ -783,12 +790,13 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			}
 		}
 
-		if (MissingChunkIds.IsEmpty() == false && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies))
+		if (MissingChunkIds.IsEmpty() == false && !EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::AllowMissingDependencies) && !IoStore::CVars::bAllowAllMissingDependencies)
 		{
 			Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::ChunkMissingError::MakeError(
 				UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext
 				{
-					.ChunkIds = MoveTemp(MissingChunkIds)
+					.ChunkIds = MoveTemp(MissingChunkIds),
+					.DiscoveredChunksCount = InstallRequest.ResolvedChunks.Num()
 				}));
 			return CompleteInstallRequest(Request);
 		}

@@ -678,6 +678,8 @@ struct FStreamableDownloadParams
 	bool bInstallSoftReferences = false;
 	/** If set, request will complete after download, no assets will be loaded */
 	bool bDownloadOnly = false;
+
+	bool bAllowMissingDependencies = false;
 };
 
 /** Parameters for an async load */
