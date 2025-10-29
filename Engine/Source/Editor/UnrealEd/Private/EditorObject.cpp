@@ -993,6 +993,8 @@ const TCHAR* ImportObjectProperties( FImportObjectParams& InParams )
 		InParams.ObjectRemapper = nullptr;
 	}
 
+	// Suppress clang analyzer false positive about InParams.ObjectRemapper retaining reference to ExportedPathToObjectCreated
+	UE_CLANG_SUPPRESS
 	return NewSourceText;
 }
 

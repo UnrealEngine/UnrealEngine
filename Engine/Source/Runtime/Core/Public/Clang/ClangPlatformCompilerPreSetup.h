@@ -6,6 +6,10 @@
 
 #ifdef __clang__
 
+#ifndef UE_CLANG_SUPPRESS
+	#define UE_CLANG_SUPPRESS [[clang::suppress]]
+#endif
+
 #pragma clang diagnostic warning "-Wdeprecated-declarations"
 
 #ifndef PRAGMA_DISABLE_DEPRECATION_WARNINGS

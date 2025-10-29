@@ -4,6 +4,10 @@
 
 // HEADER_UNIT_SKIP - Cause cirular dependencies for header units
 
+#ifndef UE_CLANG_SUPPRESS
+	#define UE_CLANG_SUPPRESS
+#endif
+
 #ifndef PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	#define PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #endif
