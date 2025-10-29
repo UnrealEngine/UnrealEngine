@@ -21,40 +21,10 @@ FGraphHandle::FGraphHandle(FGraphUniqueIndex InUniqueIndex, UGraph* InGraph)
 {
 }
 
-bool FGraphHandle::IsValid() const
-{
-	return UniqueIndex.IsValid();
-}
-
-bool FGraphHandle::IsComplete() const
-{
-	return IsValid() && HasElement();
-}
-
-bool FGraphHandle::operator==(const FGraphHandle& Other) const
-{
-	return UniqueIndex == Other.UniqueIndex;
-}
-
-bool FGraphHandle::operator!=(const FGraphHandle& Other) const
-{
-	return UniqueIndex != Other.UniqueIndex;
-}
-
-bool FGraphHandle::operator<(const FGraphHandle& Other) const
-{
-	return UniqueIndex < Other.UniqueIndex;
-}
-
 void FGraphHandle::Clear()
 {
 	UniqueIndex = FGraphUniqueIndex();
 	WeakGraph = nullptr;
-}
-
-uint32 GetTypeHash(const FGraphHandle& Handle)
-{
-	return GetTypeHash(Handle.UniqueIndex);
 }
 
 UGraphVertex* FGraphVertexHandle::GetVertex() const
