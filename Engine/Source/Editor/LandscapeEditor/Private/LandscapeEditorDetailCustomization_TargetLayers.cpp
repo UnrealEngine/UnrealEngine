@@ -1281,6 +1281,16 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 	{
 		InlineTextBlocks.Add(TSharedPtr<SInlineEditableTextBlock>());
 
+		ULandscapeLayerInfoObject* LayerInfo = Target->LayerInfoObj.Get();
+		UMaterialInstanceConstant* ThumbnailMIC = Target->ThumbnailMIC.Get();
+		UObject* ThumbnailObject = nullptr;
+
+		if (Target->bIsLayerReferencedByMaterial)
+		{
+			// If the layer info is valid and has a custom thumbnail, it's considered as an override, so use this as the thumbnail object : 
+			ThumbnailObject = ((LayerInfo != nullptr) && ThumbnailTools::AssetHasCustomThumbnail(LayerInfo->GetFullName())) ? static_cast<UObject*>(LayerInfo) : static_cast<UObject*>(ThumbnailMIC);
+		}
+
 		TSharedRef<SWidget> DeleteButton = PropertyCustomizationHelpers::MakeDeleteButton(
 			FSimpleDelegate::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked, Target),
 			LOCTEXT("Tooltip_Delete", "Delete Layer"));
@@ -1334,7 +1344,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 					.VAlign(VAlign_Center)
 					.Padding(FMargin(2))
 					[
-						SNew(SLandscapeAssetThumbnail, Target->bIsLayerReferencedByMaterial ? Target->ThumbnailMIC.Get() : nullptr, ThumbnailPool, Target->bIsLayerReferencedByMaterial ? FName("LandscapeEditor.Target_Weightmap") : FName("LandscapeEditor.Target_Unknown"))
+						SNew(SLandscapeAssetThumbnail, ThumbnailObject, ThumbnailPool, Target->bIsLayerReferencedByMaterial ? FName("LandscapeEditor.Target_Weightmap") : FName("LandscapeEditor.Target_Unknown"))
 						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
 						.ThumbnailSize(FIntPoint(48, 48))
 						// Open landscape layer info asset on double-click on the thumbnail : 

@@ -7294,6 +7294,16 @@ void ALandscapeProxy::OnLayerInfoObjectDataChanged(const FOnLandscapeLayerInfoDa
 	{
 		LandscapeActor->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, InParams.bUserTriggered);
 	}
+
+	if (bUpdateAll && (InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive))
+	{
+		// There's no real hook to attach to when a custom thumbnail is generated (or cleared) for a given asset and we need to regenerate the thumbnails when that happens.
+		//  PostEditChange is called on the layer info object when this happens, though, so we can ask for regenerating thumbnails when that happens. Not the most efficient
+		//  thing but landscape layer changes are pretty rare anyway
+		ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
+		LandscapeModule.GetLandscapeEditorServices()->RegenerateLayerThumbnails();
+		LandscapeModule.GetLandscapeEditorServices()->RefreshDetailPanel();
+	}
 }
 
 void ALandscapeProxy::InvalidatePhysicalMaterial()

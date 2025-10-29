@@ -27,6 +27,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/MessageDialog.h"
+#include "ObjectTools.h"
 
 #define LOCTEXT_NAMESPACE "LandscapeEditor.ImportLayers"
 
@@ -93,9 +94,18 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 		LayerNameText = NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values");
 	}
 
+	UObject* ThumbnailObject = nullptr;
+
 	UObject* ThumbnailMIC = nullptr;
 	Result = PropertyHandle_ThumbnailMIC->GetValue(ThumbnailMIC);
 	checkSlow(Result == FPropertyAccess::Success);
+
+	UObject* LayerInfo = nullptr;
+	Result = PropertyHandle_LayerInfo->GetValue(LayerInfo);
+	checkSlow(Result == FPropertyAccess::Success);
+
+	// If the layer info is valid and has a custom thumbnail, it's considered as an override, so use this as the thumbnail object : 
+	ThumbnailObject = ((LayerInfo != nullptr) && ThumbnailTools::AssetHasCustomThumbnail(LayerInfo->GetFullName())) ? LayerInfo : ThumbnailMIC;
 
 	auto CreateFilePathNameContentWidget = [&](bool bImport)
 		{
@@ -119,7 +129,7 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 				.VAlign(VAlign_Center)
 				.Padding(FMargin(2))
 				[
-					SNew(SLandscapeAssetThumbnail, ThumbnailMIC, StructCustomizationUtils.GetThumbnailPool().ToSharedRef(), FName("LandscapeEditor.Target_Weightmap"))
+					SNew(SLandscapeAssetThumbnail, ThumbnailObject, StructCustomizationUtils.GetThumbnailPool().ToSharedRef(), FName("LandscapeEditor.Target_Weightmap"))
 						.ThumbnailSize(FIntPoint(48, 48))
 				]
 				+ SHorizontalBox::Slot()
