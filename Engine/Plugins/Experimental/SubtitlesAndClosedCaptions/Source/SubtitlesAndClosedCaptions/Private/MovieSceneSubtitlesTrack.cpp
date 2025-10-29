@@ -31,7 +31,7 @@ UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitleOnRow(const USubtit
 	// Find the maximum duration of all the subtitles in the UserData, including their delayed start offsets.
 	const FFrameTime DurationToUse = Subtitle.GetMaximumDuration() * FrameRate;
 
-	ensure(DurationToUse.FrameNumber.Value > 0);
+	ensure(DurationToUse.FrameNumber.Value > 0 || Subtitle.Subtitles.IsEmpty());
 	NewSection->InitialPlacementOnRow(SubtitleSections, InStartTime, DurationToUse.FrameNumber.Value, InRowIndex);
 	NewSection->SetSubtitle(Subtitle);
 
