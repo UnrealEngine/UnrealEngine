@@ -4,9 +4,9 @@
 
 #include "USDMemory.h"
 #include "USDIncludesStart.h"
-	#include "pxr/usd/usd/usdaFileFormat.h"
-	#include "pxr/usd/usd/usdcFileFormat.h"
-	#include "pxr/usd/usd/usdFileFormat.h"
+	#include "pxr/usd/sdf/usdFileFormat.h"
+	#include "pxr/usd/sdf/usdaFileFormat.h"
+	#include "pxr/usd/sdf/usdcFileFormat.h"
 
 	#include "pxr/usd/usd/tokens.h"
 	#include "pxr/usd/usdUtils/stitchClips.h"

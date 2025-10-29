@@ -28,12 +28,12 @@
 #include "pxr/usd/sdf/fileFormat.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/layerUtils.h"
-#include "pxr/usd/sdf/textFileFormat.h"
+#include "pxr/usd/sdf/usdaFileFormat.h"
+#include "pxr/usd/sdf/zipFile.h"
 #include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/modelAPI.h"
 #include "pxr/usd/usd/primCompositionQuery.h"
 #include "pxr/usd/usd/stage.h"
-#include "pxr/usd/usd/zipFile.h"
 #include "pxr/usd/usdGeom/xform.h"
 #include "pxr/usd/usdUtils/flattenLayerStack.h"
 #include "USDIncludesEnd.h"
@@ -365,10 +365,10 @@ bool UsdUtils::DecompressUSDZFile(const FString& InUSDZFilePath, const FString& 
 
 	bool bTraversedFirstFile = false;
 
-	pxr::UsdZipFile File = pxr::UsdZipFile::Open(UnrealToUsd::ConvertString(*InUSDZFilePath).Get());
-	for (pxr::UsdZipFile::Iterator Iter = File.begin(), End = File.end(); Iter != End; ++Iter)
+	pxr::SdfZipFile File = pxr::SdfZipFile::Open(UnrealToUsd::ConvertString(*InUSDZFilePath).Get());
+	for (pxr::SdfZipFile::Iterator Iter = File.begin(), End = File.end(); Iter != End; ++Iter)
 	{
-		const pxr::UsdZipFile::FileInfo Info = Iter.GetFileInfo();
+		const pxr::SdfZipFile::FileInfo Info = Iter.GetFileInfo();
 		const std::string InnerFilePath = *Iter;
 		const FString UEInnerFilePath = UsdToUnreal::ConvertString(InnerFilePath);
 		const char* FileStart = Iter.GetFile();
@@ -774,7 +774,7 @@ UE::FSdfLayer UsdUtils::GetUEPersistentStateSublayer(const UE::FUsdStage& Stage,
 	if (!StateLayer && bCreateIfNeeded)
 	{
 		StateLayer = pxr::SdfLayer::New(
-			pxr::SdfFileFormat::FindById(pxr::SdfTextFileFormatTokens->Id),
+			pxr::SdfFileFormat::FindById(pxr::SdfUsdaFileFormatTokens->Id),
 			UnrealToUsd::ConvertString(*ExpectedStateLayerPath).Get()
 		);
 	}

@@ -51,6 +51,10 @@
 #include "pxr/usd/sdf/fileFormat.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/sdf/schema.h"
+#include "pxr/usd/sdf/usdFileFormat.h"
+#include "pxr/usd/sdf/usdaFileFormat.h"
+#include "pxr/usd/sdf/usdcFileFormat.h"
+#include "pxr/usd/sdf/usdzFileFormat.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/common.h"
 #include "pxr/usd/usd/debugCodes.h"
@@ -60,10 +64,6 @@
 #include "pxr/usd/usd/schemaBase.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/stageCacheContext.h"
-#include "pxr/usd/usd/usdaFileFormat.h"
-#include "pxr/usd/usd/usdcFileFormat.h"
-#include "pxr/usd/usd/usdFileFormat.h"
-#include "pxr/usd/usd/usdzFileFormat.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/metrics.h"
@@ -698,7 +698,7 @@ TArray<FString> UnrealUSDWrapper::GetAllSupportedFileFormats() TSAN_SAFE
 	for (const std::string& Ext : Extensions)
 	{
 		// Ignore formats that don't target "usd"
-		pxr::SdfFileFormatConstPtr Format = pxr::SdfFileFormat::FindByExtension(Ext, pxr::UsdUsdFileFormatTokens->Target);
+		pxr::SdfFileFormatConstPtr Format = pxr::SdfFileFormat::FindByExtension(Ext, pxr::SdfUsdFileFormatTokens->Target);
 		if (Format == nullptr)
 		{
 			continue;
@@ -721,10 +721,10 @@ TArray<FString> UnrealUSDWrapper::GetNativeFileFormats() TSAN_SAFE
 	FScopedUsdAllocs Allocs;
 
 	const pxr::TfTokenVector NativeFormatIds{
-		pxr::UsdUsdFileFormatTokens->Id,
-		pxr::UsdUsdaFileFormatTokens->Id,
-		pxr::UsdUsdcFileFormatTokens->Id,
-		pxr::UsdUsdzFileFormatTokens->Id
+		pxr::SdfUsdFileFormatTokens->Id,
+		pxr::SdfUsdaFileFormatTokens->Id,
+		pxr::SdfUsdcFileFormatTokens->Id,
+		pxr::SdfUsdzFileFormatTokens->Id
 	};
 
 	std::set<std::string> FileExtensions;
@@ -760,7 +760,7 @@ void UnrealUSDWrapper::GetNativeFileFormats(TArray<FString>& OutTextFormats, TAr
 	FScopedUsdAllocs Allocs;
 
 	std::set<std::string> TextExtensions;
-	const pxr::SdfFileFormatConstPtr TextFormat = pxr::SdfFileFormat::FindById(pxr::UsdUsdaFileFormatTokens->Id);
+	const pxr::SdfFileFormatConstPtr TextFormat = pxr::SdfFileFormat::FindById(pxr::SdfUsdaFileFormatTokens->Id);
 	if (TextFormat)
 	{
 		for (const std::string& FileExtension : TextFormat->GetFileExtensions())
@@ -776,9 +776,9 @@ void UnrealUSDWrapper::GetNativeFileFormats(TArray<FString>& OutTextFormats, TAr
 	}
 
 	const static std::vector<pxr::TfToken> BinaryFormatIds{
-		pxr::UsdUsdFileFormatTokens->Id,
-		pxr::UsdUsdcFileFormatTokens->Id,
-		pxr::UsdUsdzFileFormatTokens->Id
+		pxr::SdfUsdFileFormatTokens->Id,
+		pxr::SdfUsdcFileFormatTokens->Id,
+		pxr::SdfUsdzFileFormatTokens->Id
 	};
 
 	std::set<std::string> PossiblyBinaryExtensions;
