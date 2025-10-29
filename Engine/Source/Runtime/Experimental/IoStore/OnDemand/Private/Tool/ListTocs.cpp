@@ -568,12 +568,12 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 				if (Key != Params.Bucket)
 				{
 					const FChunkStats& ChunkStats = Stats.FindChecked(Key);
-					UE_LOG(LogIas, Display, TEXT("%-80s %15llu %15.2f"), *Key, ChunkStats.Chunks.Num(), double(ChunkStats.TotalChunkSize) / 1024.0 / 1024.0);
+					UE_LOG(LogIas, Display, TEXT("%-80s %15d %15.2f"), *Key, ChunkStats.Chunks.Num(), double(ChunkStats.TotalChunkSize) / 1024.0 / 1024.0);
 				}
 			}
 			UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------"));
 			FChunkStats& BucketStats = Stats.FindOrAdd(Params.Bucket);
-			UE_LOG(LogIas, Display, TEXT("%-80s %15llu %15.2f"), *Params.Bucket, BucketStats.Chunks.Num(), double(BucketStats.TotalChunkSize) / 1024.0 / 1024.0);
+			UE_LOG(LogIas, Display, TEXT("%-80s %15d %15.2f"), *Params.Bucket, BucketStats.Chunks.Num(), double(BucketStats.TotalChunkSize) / 1024.0 / 1024.0);
 			UE_LOG(LogIas, Display, TEXT(""));
 		}
 	}
