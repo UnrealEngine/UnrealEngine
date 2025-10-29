@@ -766,6 +766,7 @@ FReply SNamingTokensEditableTextBox::OnEditableTextKeyChar(const FGeometry& MyGe
 	if (InCharacterEvent.GetCharacter() == TEXT('{'))
 	{
 		// Create a closing bracket.
+		EditableText->DeleteSelectedText();
 		const FTextLocation FilterCursorLocation = EditableText->GetCursorLocation();
 		EditableText->InsertTextAtCursor(TEXT("}"));
 		EditableText->GoTo(FilterCursorLocation);
