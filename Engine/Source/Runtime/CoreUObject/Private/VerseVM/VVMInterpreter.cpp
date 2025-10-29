@@ -2225,8 +2225,12 @@ class AUTORTFM_DISABLE FInterpreter
 				Context.CheckForHandshake([&] {
 					if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
 					{
-						// We have sample here to know when we are in a native func
-						Sampler->Sample(Context, State.PC, State.Frame, Task);
+						bool bExpected = true;
+						if (Sampler->SampleRequested.compare_exchange_weak(bExpected, false, std::memory_order_relaxed))
+						{
+							// We have sample here to know when we are in a native func
+							Sampler->Sample(Context, State.PC, State.Frame, Task);
+						}
 					}
 				});
 				return (*NativeFunction->Thunk)(Context, Self, Args);
@@ -4246,7 +4250,11 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
 		{
-			Sampler->Sample(Context, State.PC, State.Frame, Task);
+			bool bExpected = true;
+			if (Sampler->SampleRequested.compare_exchange_weak(bExpected, false, std::memory_order_relaxed))
+			{
+				Sampler->Sample(Context, State.PC, State.Frame, Task);
+			}
 		}
 	}
 

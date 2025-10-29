@@ -88,9 +88,10 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	void Dump(uint32 MaxFuncPrints = 10, uint32 MaxCallstackPrints = 3, uint32 MaxBytecodePrints = 5);
 
 	FRunningContext* MutatorContext{nullptr}; // We need this to PairHandshake
+	std::atomic<bool> SampleRequested = false;
 
-	UE::FMutex GCMutex;
-	UE::FMutex ProcessingMutex;
+	UE::FMutex GCMutex;         // to prevent races between Sampling and Marking
+	UE::FMutex ProcessingMutex; // to prevent races between debug func Dump() and Processing()
 
 	TArray<FSampledFrame> Samples;
 

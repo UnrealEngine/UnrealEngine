@@ -92,6 +92,10 @@ uint32 FSamplingProfiler::Run()
 		FPlatformProcess::Sleep(1.0f / 1000.0f);
 		if (MutatorContext)
 		{
+			// We need this to prevent sampling when going down the handshake slowpath in the interpreter for other reasons
+			// (ie: the Verse Debugger, Runtime Errors, etc)
+			SampleRequested.store(true, std::memory_order_seq_cst);
+
 			// By requesting a handshake we will trigger the slowpath of 'CheckForHandshake' in the interpreter which will sample.
 			// This is better than using a state-bit as we did before as it avoids us always taking the handshake slowpath when sampling.
 			//
