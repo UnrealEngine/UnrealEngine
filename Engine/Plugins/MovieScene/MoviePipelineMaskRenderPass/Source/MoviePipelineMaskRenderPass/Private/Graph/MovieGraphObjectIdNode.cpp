@@ -33,6 +33,11 @@ FEngineShowFlags UMovieGraphObjectIdNode::GetShowFlags() const
 	return Flags;
 }
 
+int32 UMovieGraphObjectIdNode::GetNumSpatialSamplesDuringWarmUp(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) const
+{
+	return 0;
+}
+
 void UMovieGraphObjectIdNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
 {
 	FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(InRenderDataIdentifier);

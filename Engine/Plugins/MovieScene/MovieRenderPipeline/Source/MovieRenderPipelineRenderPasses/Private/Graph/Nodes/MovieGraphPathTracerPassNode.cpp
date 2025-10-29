@@ -226,13 +226,12 @@ int32 UMovieGraphPathTracerRenderPassNode::GetSeedOffset() const
 	return SeedOffset;
 }
 
-int32 UMovieGraphPathTracerRenderPassNode::GetNumSpatialSamplesDuringWarmUp() const
+int32 UMovieGraphPathTracerRenderPassNode::GetNumSpatialSamplesDuringWarmUp(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) const
 {
 	// Path Tracer doesn't have an image history like the deferred renderer, so it doesn't need
 	// to run all the spatial samples.
 	return 1;
 }
-
 
 bool UMovieGraphPathTracerRenderPassNode::GetDisableToneCurve() const
 {

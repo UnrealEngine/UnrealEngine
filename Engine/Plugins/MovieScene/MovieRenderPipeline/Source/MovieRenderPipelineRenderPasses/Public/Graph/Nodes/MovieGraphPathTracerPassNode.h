@@ -52,7 +52,7 @@ public:
 	UE_API virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
 	UE_API virtual FString GetPPMFileNameFormatString() const override;
 	UE_API virtual int32 GetNumSpatialSamples() const override;
-	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp() const override;
+	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) const override;
 	UE_API virtual int32 GetSeedOffset() const override;
 	UE_API virtual bool GetDisableToneCurve() const override;
 	UE_API virtual bool GetAllowOCIO() const override;

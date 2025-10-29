@@ -55,8 +55,15 @@ public:
 	/** How many spatial samples should be rendered each frame? */
 	virtual int32 GetNumSpatialSamples() const { return 1; }
 
-	/** How many spatial samples should be used during warm-up frames? */
+	/** DEPRECATED - How many spatial samples should be used during warm-up frames? */
+	UE_DEPRECATED(5.8, "Override the version that takes arguments instead, this version is no longer called.")
 	virtual int32 GetNumSpatialSamplesDuringWarmUp() const { return GetNumSpatialSamples(); }
+
+	/**
+	 * The number of spatial samples that are performed during warm-up frames. This is called per-frame, so the value returned here can vary
+	 * during the warm-up process.
+	 */
+	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) const;
 
 	/** Offset to apply to random number generator seed. */
 	virtual int32 GetSeedOffset() const { return 0; }
