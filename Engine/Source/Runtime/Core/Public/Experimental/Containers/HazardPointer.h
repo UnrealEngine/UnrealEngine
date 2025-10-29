@@ -3,8 +3,8 @@
 #pragma once
 #include "Containers/Array.h"
 #include "CoreMinimal.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/PlatformMemory.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
@@ -154,8 +154,8 @@ class FHazardPointerCollection
 
 	FHazardRecordChunk Head;
 
-	FCriticalSection AllTlsVariablesCS;
-	FCriticalSection HazardRecordBlocksCS;
+	UE::FPlatformRecursiveMutex AllTlsVariablesCS;
+	UE::FPlatformRecursiveMutex HazardRecordBlocksCS;
 	TArray<FTlsData*> AllTlsVariables;
 	TArray<FHazardRecordChunk*> HazardRecordBlocks;
 
