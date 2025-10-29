@@ -215,6 +215,7 @@ private:
 	FNetworkPhysicsSettingsData SettingsCurrent;
 	FNetworkPhysicsSettingsData SettingsDefault;
 	TMap<Chaos::FConstPhysicsObjectHandle, FReplicatedPhysicsTargetAsync> ObjectToTarget;
+	TArray<Chaos::FConstPhysicsObjectHandle> PendingDeleteFromObjectToTarget;
 	TMap<Chaos::FConstPhysicsObjectHandle, TWeakPtr<const FNetworkPhysicsSettingsData>> ObjectToSettings;
 	TArray<const Chaos::Private::FPBDIsland*> ResimIslands;
 	TArray<const Chaos::FGeometryParticleHandle*> ResimIslandsParticles;
@@ -337,6 +338,7 @@ private:
 
 private:
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FReplicatedPhysicsTarget> ComponentToTargets_DEPRECATED; // This collection is keeping the legacy flow working until fully deprecated in a future release
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> PendingDeleteFromComponentsToTargets;
 	TArray<FReplicatedPhysicsTarget> ReplicatedTargetsQueue;
 	FPhysScene* PhysScene;
 	TWeakObjectPtr<UNetworkPhysicsSettingsComponent> SettingsCurrent;

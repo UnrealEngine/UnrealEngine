@@ -505,9 +505,15 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 		if (bRemoveItr)
 		{
 			OnTargetRestored(Itr.Key().Get(), Itr.Value());
-			Itr.RemoveCurrent();
+			PendingDeleteFromComponentsToTargets.Add(Itr.Key());
 		}
 	}
+
+	for (TWeakObjectPtr<UPrimitiveComponent>& PrimitiveComponent : PendingDeleteFromComponentsToTargets)
+	{
+		ComponentsToTargets.Remove(PrimitiveComponent);
+	}
+	PendingDeleteFromComponentsToTargets.Reset();
 
 	// PhysicsObject replication flow
 	for (FReplicatedPhysicsTarget& PhysicsTarget : ReplicatedTargetsQueue)
@@ -1301,7 +1307,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		{
 			ReplicatedParticleIDs.Remove(Handle->ParticleID());
 		}
-		Itr.RemoveCurrent();
+		PendingDeleteFromObjectToTarget.Add(Itr.Key());
 	};
 
 	// PhysicsObject flow
@@ -1355,6 +1361,12 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 			RemoveTargetHelper(Itr, RigidHandle);
 		}
 	}
+
+	for (Chaos::FConstPhysicsObjectHandle& PhysicsObject : PendingDeleteFromObjectToTarget)
+	{
+		ObjectToTarget.Remove(PhysicsObject);
+	}
+	PendingDeleteFromObjectToTarget.Reset();
 }
 
 void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target)

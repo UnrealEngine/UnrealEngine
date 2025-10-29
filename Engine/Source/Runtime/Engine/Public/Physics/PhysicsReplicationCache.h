@@ -116,6 +116,7 @@ class FPhysicsReplicationCacheAsync : public Chaos::TSimCallbackObject<
 
 private:
 	TMap<Chaos::FConstPhysicsObjectHandle, FPhysicsReplicationCacheData> ReplicationCache_Internal;
+	TArray<Chaos::FConstPhysicsObjectHandle> PendingDeleteFromReplicationCache_Internal;
 	bool bUpdateAfterRemoval = false;
 };
 

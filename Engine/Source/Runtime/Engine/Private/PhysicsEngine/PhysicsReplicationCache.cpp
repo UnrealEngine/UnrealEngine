@@ -240,8 +240,8 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 		if (ReplicationCacheData.GetAccessTime() < (RigidSolver->GetSolverTime() - ReplicationCacheCvars::LingerForSeconds))
 		{
 			// Unregister physics object from caching state
-			It.RemoveCurrent();
-		
+			PendingDeleteFromReplicationCache_Internal.Add(It.Key());
+
 			// Set empty entry in output since it's already allocated
 			AsyncOutput.ReplicationCache_Key_Marshal[MarshalIndex] = nullptr;
 			MarshalIndex++;
@@ -270,6 +270,12 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 			}
 		}
 	}
+
+	for (Chaos::FConstPhysicsObjectHandle& PhysicsObject : PendingDeleteFromReplicationCache_Internal)
+	{
+		ReplicationCache_Internal.Remove(PhysicsObject);
+	}
+	PendingDeleteFromReplicationCache_Internal.Reset();
 
 	bUpdateAfterRemoval = false;
 
