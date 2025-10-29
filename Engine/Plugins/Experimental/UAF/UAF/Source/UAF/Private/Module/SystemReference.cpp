@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Module/SystemReference.h"
 
@@ -10,6 +10,7 @@
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CoreDelegates.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/SystemDependency.h"
@@ -66,6 +67,15 @@ namespace UE::UAF::Private
 	{
 		checkf(GPool, TEXT("UAF system pool is not initialized"));
 		return *GPool;
+	}
+
+	static FDelegateHandle GSystemPoolPreExitHandle;
+
+	static void SystemPoolOnPreExit()
+	{
+		GetPool().FlushPendingActions();
+
+		FCoreDelegates::OnEnginePreExit.Remove(GSystemPoolPreExitHandle);
 	}
 }
 
@@ -143,14 +153,16 @@ void FSystemReference::Init()
 {
 	checkf(Private::GPool == nullptr, TEXT("UAF: System pool has already been created"));
 	Private::GPool = new Private::FSystemPool();
+
+	Private::GSystemPoolPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&Private::SystemPoolOnPreExit);
 }
 
 void FSystemReference::Destroy()
 {
-	UE::UAF::Private::GetPool().FlushPendingActions();
-
 	checkf(Private::GPool != nullptr, TEXT("UAF: System pool has already been destroyed"));
+	checkf(Private::GPool->PendingActions.IsEmpty(), TEXT("UAF: System pool has pending actions that were added after Engine PreExit"));
 	checkf(Private::GPool->SystemInstances.Num() == 0, TEXT("UAF: System pool is being destroyed with %d allocated entries"), Private::GPool->SystemInstances.Num());
+
 	delete Private::GPool;
 	Private::GPool = nullptr;
 }
