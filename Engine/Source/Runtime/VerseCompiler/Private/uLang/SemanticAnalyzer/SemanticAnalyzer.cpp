@@ -803,7 +803,7 @@ public:
             return With(ResultIsUsed)
                 .With(NewRequiredType)
                 .With(NotInReferenceableContext)
-                .With(NotInSetContext);;
+                .With(NotInSetContext);
         }
 
         SExprCtx WithResultIsCalled() const
@@ -14422,8 +14422,11 @@ private:
         {
             TSRef<CControlScope> LhsControlScope = _Context._Scope->CreateNestedControlScope();
             TGuardValue<CScope*> LhsCurrentScopeGuard(_Context._Scope, LhsControlScope.Get());
-            auto NewLhs = AnalyzeExpressionAst(OrAst.Lhs().AsRef(), ExprCtx.WithDecides().WithResultIsUsed(nullptr));
-            if (NewLhs) { OrAst.SetLhs(Move(NewLhs)); }
+            SExprCtx LhsExprCtx = ExprCtx.WithDecides().With(NotInReferenceableContext);
+            if (auto NewLhs = AnalyzeExpressionAst(OrAst.Lhs().AsRef(), LhsExprCtx))
+            {
+                OrAst.SetLhs(Move(NewLhs));
+            }
         }
 
         RequireExpressionCanFail(*OrAst.Lhs(), "the left operand of 'or'");
@@ -14431,8 +14434,8 @@ private:
         {   // Need a new scope since definitions in this part might not be evaluated, SOL-1830
             TSRef<CControlScope> RhsControlScope = _Context._Scope->CreateNestedControlScope();
             TGuardValue<CScope*> RhsCurrentScopeGuard(_Context._Scope, RhsControlScope.Get()); 
-            auto NewRhs = AnalyzeExpressionAst(OrAst.Rhs().AsRef(), ExprCtx);
-            if (NewRhs)
+            SExprCtx RhsExprCtx = ExprCtx.With(NotInReferenceableContext);
+            if (auto NewRhs = AnalyzeExpressionAst(OrAst.Rhs().AsRef(), RhsExprCtx))
             {
                 // Ensure defer is called as a statement rather than an expression - generally within a code block: routine, do, if then/else, for, loop, branch, spawn and not as the last expression
                 if (NewRhs->GetNodeType() == EAstNodeType::Flow_Defer)
