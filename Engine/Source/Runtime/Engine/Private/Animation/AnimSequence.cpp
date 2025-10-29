@@ -2541,6 +2541,7 @@ void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq->RefPoseSeq == this)
 		{
 			Seq->ClearAllCompressionData();
+			Seq->BeginCacheDerivedDataForCurrentPlatform();
 		}
 	}
 }
