@@ -566,6 +566,7 @@ void FHttpManager::FlushTick(float DeltaSeconds)
 void FHttpManager::AddRequest(const FHttpRequestRef& Request)
 {
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpManager_AddRequest);
 		FScopeLock ScopeLock(&RequestLock);
 		UE_CLOG(bFlushing, LogHttp, Warning, TEXT("Adding request %s to http manager while flushing"), *Request->GetURL());
 		Requests.Add(Request);

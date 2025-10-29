@@ -170,6 +170,7 @@ void FHttpThreadBase::StopThread()
 
 void FHttpThreadBase::AddRequest(FHttpRequestCommon* Request)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpThreadBase_AddRequest);
 	NewThreadedRequests.Enqueue(Request);
 }
 
