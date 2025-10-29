@@ -90,6 +90,7 @@ Name | Description
 `artifactTypes` | [ArtifactTypeConfig](#artifacttypeconfig)`[]`<br>Configuration for different artifact types
 `projects` | [ProjectConfig](Projects.md)`[]`<br>List of projects
 `enableConformTasks` | `boolean`<br>Whether to allow conform tasks to run
+`enableJobTaskConformCheck` | `boolean`<br>Whether to check if a conform is required on an agent before assigning a lease for a job task source.
 `issueFixedTag` | `string`<br>Commit tag to use for marking issues as fixed
 `issues` | [IssueConfig](Issues.md)<br>Build health issue configurations
 `issueFindSuspectsMaxSuccessDays` | `integer`<br>The maximum days since node success to scan for suspects

@@ -184,7 +184,6 @@ Name | Description
 `useLocalPerforceEnv` | `boolean`<br>Whether to use the local Perforce environment
 `perforceConnectionPoolSize` | `integer`<br>Number of pooled perforce connections to keep
 `enableConformTasks` | `boolean`<br>Whether to enable the conform task source.
-`enableJobTaskConformCheck` | `boolean`<br>Whether to check if a conform is required on an agent before assigning a lease for a job task source.
 `p4SwarmUrl` | `string`<br>Url of P4 Swarm installation
 `robomergeUrl` | `string`<br>Url of Robomergem installation
 `commitsViewerUrl` | `string`<br>Url of Commits Viewer
