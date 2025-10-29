@@ -790,9 +790,14 @@ EDataValidationResult UWidgetBlueprint::IsDataValid(FDataValidationContext& Cont
 {
 	EDataValidationResult Result = UBlueprint::IsDataValid(Context);
 
-	const bool bFoundLeak = DetectSlateWidgetLeaks(Context);
+	if (IsInGameThread())
+	{
+		const bool bFoundLeak = DetectSlateWidgetLeaks(Context);
 
-	return bFoundLeak ? EDataValidationResult::Invalid : Result;
+		return bFoundLeak ? EDataValidationResult::Invalid : Result;
+	}
+	
+	return Result;
 }
 
 bool UWidgetBlueprint::DetectSlateWidgetLeaks(FDataValidationContext& Context) const
