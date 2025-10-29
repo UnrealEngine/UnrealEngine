@@ -19,7 +19,7 @@ namespace UE::Private::MeshPoolHelper
 			MeshPool = NewObject<UDynamicMeshPool>();
 			MeshPool->AddToRoot();
 		}
-		else if (bDestroy)
+		else if (MeshPool && bDestroy)
 		{
 			MeshPool->FreeAllMeshes();
 			MeshPool->RemoveFromRoot();
