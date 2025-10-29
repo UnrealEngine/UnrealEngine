@@ -181,6 +181,8 @@ public:
 #endif
 
 protected:
+	void ThrowRequiresGameThreadException(FPCGContext* InContext, const FString& InFunctionName) const;
+
 #if WITH_EDITOR
 	PCG_API void OnDependencyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 	PCG_API void UpdateDependencies();

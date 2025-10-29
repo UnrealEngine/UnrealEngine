@@ -27,7 +27,7 @@ public:
 	 * @param OutputPointData	PointLoop output point data. Can be modified.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Flow Control", meta = (HideSelfPin = "true"))
-	PCG_API void PointLoop(const UPCGBasePointData* InputPointData, UPCGBasePointData*& OutputPointData);
+	PCG_API void PointLoop(const UPCGBasePointData* InputPointData, UPCGBasePointData*& OutputPointData, bool bGameThread = false);
 
 	/**
 	 * Initialization of the PointLoop output point data. This is called once before the PointLoopBody calls.
@@ -56,7 +56,7 @@ public:
 	 * @param OutputPointData	IterationLoop output point data. Can be modified.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Flow Control", meta = (HideSelfPin = "true"))
-	PCG_API void IterationLoop(int32 NumIterations, const UPCGBasePointData* InputPointDataA, const UPCGBasePointData* InputPointDataB, UPCGBasePointData*& OutputPointData);
+	PCG_API void IterationLoop(int32 NumIterations, const UPCGBasePointData* InputPointDataA, const UPCGBasePointData* InputPointDataB, UPCGBasePointData*& OutputPointData, bool bGameThread = false);
 
 	/** 
 	 * Initialization of the IterationLoop output point data. This is called once before the IterationLoopBody calls. 

@@ -13,8 +13,14 @@ void UPCGBlueprintPointProcessorElement::PointLoopInitialize_Implementation(cons
 	OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 }
 
-void UPCGBlueprintPointProcessorElement::PointLoop(const UPCGBasePointData* InputPointData, UPCGBasePointData*& OutputPointData)
+void UPCGBlueprintPointProcessorElement::PointLoop(const UPCGBasePointData* InputPointData, UPCGBasePointData*& OutputPointData, bool bGameThread)
 {
+	if (bGameThread && !IsInGameThread())
+	{
+		ThrowRequiresGameThreadException(CurrentContext, TEXT("PointLoop"));
+		return;
+	}
+
 	if (!InputPointData)
 	{
 		return;
@@ -43,6 +49,7 @@ void UPCGBlueprintPointProcessorElement::PointLoop(const UPCGBasePointData* Inpu
 
 	{
 		TGuardValue<bool> IsCallingBlueprint(CurrentContext->AsyncState.bIsCallingBlueprint, true);
+		TGuardValue<int32> NumTaskOverride(CurrentContext->AsyncState.NumAvailableTasks, bGameThread ? 1 : CurrentContext->AsyncState.NumAvailableTasks);
 
 		FPCGAsync::AsyncProcessingRangeEx(
 			&CurrentContext->AsyncState,
@@ -69,8 +76,14 @@ void UPCGBlueprintPointProcessorElement::IterationLoopInitialize_Implementation(
 	OutputPointData->SetNumPoints(NumIterations);
 }
 
-void UPCGBlueprintPointProcessorElement::IterationLoop(int32 NumIterations, const UPCGBasePointData* InputPointDataA, const UPCGBasePointData* InputPointDataB, UPCGBasePointData*& OutputPointData)
+void UPCGBlueprintPointProcessorElement::IterationLoop(int32 NumIterations, const UPCGBasePointData* InputPointDataA, const UPCGBasePointData* InputPointDataB, UPCGBasePointData*& OutputPointData, bool bGameThread)
 {
+	if (bGameThread && !IsInGameThread())
+	{
+		ThrowRequiresGameThreadException(CurrentContext, TEXT("IterationLoop"));
+		return;
+	}
+
 	OutputPointData = FPCGContext::NewPointData_AnyThread(CurrentContext);
 	IterationLoopInitialize(NumIterations, InputPointDataA, InputPointDataB, OutputPointData);
 
@@ -96,6 +109,7 @@ void UPCGBlueprintPointProcessorElement::IterationLoop(int32 NumIterations, cons
 
 	{
 		TGuardValue<bool> IsCallingBlueprint(CurrentContext->AsyncState.bIsCallingBlueprint, true);
+		TGuardValue<int32> NumTaskOverride(CurrentContext->AsyncState.NumAvailableTasks, bGameThread ? 1 : CurrentContext->AsyncState.NumAvailableTasks);
 
 		FPCGAsync::AsyncProcessingRangeEx(
 			&CurrentContext->AsyncState,

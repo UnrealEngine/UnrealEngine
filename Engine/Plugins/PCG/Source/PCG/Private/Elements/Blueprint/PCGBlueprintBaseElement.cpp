@@ -2,11 +2,13 @@
 
 #include "Elements/Blueprint/PCGBlueprintBaseElement.h"
 
+#include "PCGModule.h"
 #include "PCGPin.h"
 #include "Elements/PCGExecuteBlueprint.h"
 
 #include "Algo/Transform.h"
 #include "Engine/World.h"
+#include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Math/RandomStream.h"
 
@@ -302,6 +304,13 @@ bool UPCGBlueprintBaseElement::GetOutputPinByLabel(FName InPinLabel, FPCGPinProp
 
 	OutFoundPin = FPCGPinProperties();
 	return false;
+}
+
+void UPCGBlueprintBaseElement::ThrowRequiresGameThreadException(FPCGContext* InContext, const FString& InFunctionName) const
+{
+	const FText FormatText = FText::Format(LOCTEXT("FunctionRequiresGameThread", "Function '{0}' requires game thread and is being called outside of game thread. Make sure to enable 'bRequiresGameThread' on your Blueprint."), FText::FromString(InFunctionName));
+	PCGE_LOG_C(Error, GraphAndLog, InContext, FormatText);
+	UPCGBlueprintHelpers::ThrowBlueprintException(FormatText);
 }
 
 #undef LOCTEXT_NAMESPACE
