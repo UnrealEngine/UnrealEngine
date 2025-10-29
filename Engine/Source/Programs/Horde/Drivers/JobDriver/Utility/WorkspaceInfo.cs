@@ -279,6 +279,7 @@ namespace JobDriver.Utility
 			const string ManagedWorkspaceValue = "managedWorkspace";
 			const string NumParallelSyncThreadsKey = "numParallelSyncThreads";
 			const string MaxFileConcurrencyKey = "maxFileConcurrency";
+			const string MaxFileScanConcurrencyKey = "maxFileScanConcurrency";
 			const string MinScratchSpaceKey = "minScratchSpace";
 			const string UseHaveTableKey = "useHaveTable";
 			const string UseModTimeKey = "useModTime";
@@ -305,6 +306,10 @@ namespace JobDriver.Utility
 					if (Int32.TryParse(nameValues[MaxFileConcurrencyKey], out v))
 					{
 						options = options with { MaxFileConcurrency = v };
+					}
+					if (Int32.TryParse(MaxFileScanConcurrencyKey, out v))
+					{
+						options = options with { MaxFileScanConcurrency = v };
 					}
 					if (Int32.TryParse(nameValues[MinScratchSpaceKey], out v))
 					{
