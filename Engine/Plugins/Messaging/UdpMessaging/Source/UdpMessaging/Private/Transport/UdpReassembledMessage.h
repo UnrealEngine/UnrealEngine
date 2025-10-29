@@ -4,7 +4,7 @@
 
 #include "IMessageContext.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
-#include "Misc/DateTime.h"
+#include "Shared/UdpMessagingTime.h"
 #include "UdpMessagingPrivate.h"
 
 // IMessageContext forward declaration
@@ -107,7 +107,7 @@ public:
 	 *
 	 * @return Last receive time.
 	 */
-	FDateTime GetLastSegmentTime() const
+	FUdpMessagingTime GetLastSegmentTime() const
 	{
 		return LastSegmentTime;
 	}
@@ -194,23 +194,31 @@ public:
 	}
 
 	/**
-	 * Checks whether this message has pending acknowledgments to send.
-	 *
-	 * @return true if the message has pending acknowledgments, false otherwise.
+	 * @return How many acknowledgments are currently pending send.
 	 */
-	bool HasPendingAcknowledgements() const
+	int32 NumPendingAcknowledgements() const
 	{
-		return PendingAcknowledgments.Num() > 0;
+		return PendingAcknowledgments.Num();
 	}
 
 	/**
-	 * Gets at most the specified number of pending acknowledgments and clears them.
+	 * @return The time at which any acknowledgments were last transmitted for this message.
+	 */
+	FUdpMessagingTime GetLastAckTime() const
+	{
+		return LastAckTime;
+	}
+
+	/**
+	 * Gets at most the specified number of pending acknowledgments and clears them, updating LastAckTime.
 	 *
 	 * @return The array of pending acknowledgments removed.
 	 */
-	TArray<uint32> TakePendingAcknowledgments(int32 MaxAckNum)
+	TArray<uint32> TakePendingAcknowledgments(int32 MaxAckNum, FUdpMessagingTime CurrentTime)
 	{
 		check(MaxAckNum > 0);
+
+		LastAckTime = CurrentTime;
 
 		TArray<uint32> Temp;
 		if (PendingAcknowledgments.Num() < MaxAckNum)
@@ -278,7 +286,7 @@ public:
 	 * @param SegmentData The segment data.
 	 * @param CurrentTime The current time.
 	 */
-	void Reassemble(int32 SegmentNumber, int32 SegmentOffset, const TArray<uint8>& SegmentData, const FDateTime& CurrentTime)
+	void Reassemble(int32 SegmentNumber, int32 SegmentOffset, const TArray<uint8>& SegmentData, const FUdpMessagingTime CurrentTime)
 	{
 		if (IsPendingDelivery() || IsMalformed() || !IsInitialized() || SegmentData.Num() == 0)
 		{
@@ -310,7 +318,7 @@ public:
 
 		LastSegmentTime = CurrentTime;
 
-		// Send acknowledgement for unreliable messages
+		// Send acknowledgment for reliable messages
 		if (EnumHasAnyFlags(GetFlags(), EMessageFlags::Reliable))
 		{
 			PendingAcknowledgments.AddUnique(SegmentNumber);
@@ -365,7 +373,7 @@ private:
 	TArray<uint8> Data;
 
 	/** Holds the time at which the last segment was received. */
-	FDateTime LastSegmentTime;
+	FUdpMessagingTime LastSegmentTime;
 
 	/** Holds an array of bits that indicate which segments still need to be received. */
 	TBitArray<> PendingSegments;
@@ -375,6 +383,9 @@ private:
 
 	/** Acknowledgment yet to be sent about segments we received */
 	TArray<uint32> PendingAcknowledgments;
+
+	/** Holds the time at which any pending acknowledgments were last transmitted. */
+	FUdpMessagingTime LastAckTime;
 
 	/** Holds the number of bytes received so far. */
 	int32 ReceivedBytes;

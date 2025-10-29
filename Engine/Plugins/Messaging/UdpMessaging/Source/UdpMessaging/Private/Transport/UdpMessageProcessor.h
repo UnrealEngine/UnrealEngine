@@ -19,8 +19,10 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "Shared/UdpMessagingSettings.h"
+#include "Shared/UdpMessagingTime.h"
 #include "UdpMessageSegmenter.h"
 #include "UdpMessagingPrivate.h"
+#include "UdpMessagingTracing.h"
 
 
 class IMessageContext;
@@ -61,7 +63,15 @@ struct FSentData
 	uint64 SequenceNumber = 0;
 	bool bIsReliable = false;
 
-	FDateTime TimeSent;
+	FUdpMessagingTime TimeSent;
+};
+
+/** Lightweight tracking of segment transmit times to expedite maintenance of send window. */
+struct FSegmentExpiry
+{
+	FUdpMessagingTime TimeSent;
+	int32 MessageId = 0;
+	uint32 SegmentNumber = 0;
 };
 
 /** Returned by the segment processor. It provides details on what was sent and how it was sent. */
@@ -130,8 +140,8 @@ class FUdpMessageProcessor
 		/** Holds the node's IP endpoint. */
 		FIPv4Endpoint Endpoint;
 
-		/** Holds the time at which the last Hello was received. */
-		FDateTime LastSegmentReceivedTime;
+		/** Holds the time at which we last received any segment from this node. */
+		FUdpMessagingTime LastSegmentReceivedTime;
 
 		/** Holds the endpoint's node identifier. */
 		FGuid NodeId;
@@ -156,29 +166,40 @@ class FUdpMessageProcessor
 		/** Holds of queue of MessageIds to send for unreliable messages. They are processed in round-robin fashion. */
 		FWorkQueue UnreliableWorkQueue;
 
-		/* Holds the list of messages that are still pending acknowledgement or overflow if overcommitted on work queue. */
+		/* Holds the list of messages that are still pending acknowledgement. */
 		TArray<int32> OverflowForPendingAck;
-
-		/** Last time we issued a warning about work queues. */
-		FDateTime LastWorkQueueFullMessage;
-
-		/** The number of seconds we have been in a send full state. */
-		double SecondsInFullQueueState = 0;
 
 		/** A map from sequence id to information about what was sent. The size of this map is the size of our sending window. */
 		TMap<uint64, FSentData> InflightSegments;
 
+		/** Send timings for outgoing reliable segments. */
+		TRingBuffer<FSegmentExpiry> ReliableExpiry;
+
+		/** Send timings for outgoing unreliable segments. */
+		TRingBuffer<FSegmentExpiry> UnreliableExpiry;
+
 		/** Unique sequence id for every packet sent. */
 		uint64 SequenceId = 0;
-
-		/** Average time from when the packet was sent to ack received. */
-		FTimespan AvgRoundTripTime = FTimespan::FromMilliseconds(20);
 
 		/** Maximum number of segments we can have in flight. Start with a middle of the road value and adjust based on network performance. */
 		uint64 WindowSize = 1024;
 
 		/** Maximum window size that can be set. */
 		uint64 MaxWindowSize = 2048;
+
+		/** A smoothed calculated RTT that is effectively the weighted average. */
+		double SmoothedRTT = -1.0;
+
+		/** Measured variance of the RTT to be used to calculate a retransmission timeout. */
+		double RTTVariance = 0.0;
+
+		/**
+		 * Set a high retransmission timeout on init until we start measuring speed and overall jitter.
+		 * The default is 1 second. In other words, if we don't get an ack within 1 second, we assume it was
+		 * lost and thus should be marked for retransmission. This value will adjust lower as we compute
+		 * new data especially on a fast network.
+		 */
+		double RetransmissionTimeout = 1.0f;
 
 		/** Various transport statistics for this endpoint */
 		FMessageTransportStatistics Statistics;
@@ -205,15 +226,14 @@ class FUdpMessageProcessor
 		}
 
 		/**
-		 * Update the segmenter with the given acts. If all acks have been received then remove it from the list of segmenters.
+		 * Update the segmenter with the given acks. If all acks have been received then remove it from the list of segmenters.
 		 */
-		TSharedPtr<FUdpMessageSegmenter> MarkAcksOnSegmenter(int32 MessageId, const TArray<uint32>& Segments, const FDateTime& InCurrentTime)
+		TSharedPtr<FUdpMessageSegmenter> MarkAcksOnSegmenter(int32 MessageId, const TArray<uint32>& Segments, const FUdpMessagingTime InCurrentTime)
 		{
 			TSharedPtr<FUdpMessageSegmenter> Segmenter = Segmenters.FindRef(MessageId);
 			if (Segmenter.IsValid())
 			{
 				Segmenter->MarkAsAcknowledged(Segments);
-				Segmenter->UpdateSentTime(InCurrentTime);
 				if (Segmenter->IsSendingComplete() && Segmenter->AreAcknowledgementsComplete())
 				{
 					UE_LOG(LogUdpMessaging, Verbose, TEXT("Segmenter for %s is now complete. Removing"), *NodeId.ToString());
@@ -243,31 +263,47 @@ class FUdpMessageProcessor
 		}
 
 		/**
-		 * Update the calcuated round trip time based on the computed span of inflight packet.
+		 * Update the calculated round trip time based on the computed span of inflight packet.
 		 */
 		void CalculateNewRTT(const FTimespan& NewSpan)
 		{
-			const float Weight = 0.6f;
-			Statistics.AverageRTT = Weight * Statistics.AverageRTT + (1-Weight) * NewSpan;
-		}
+			constexpr double ClockGranularity = 0.005; // "G" = 5ms
 
-		/**
-		 * Remove any unreliables that are too old.  Too old is based on the average round trip time of a packet.
-		 */
-		void RemoveOldUnreliables(const FDateTime& InCurrentTime)
-		{
-			// Remove any unreliable packets that fall outside of our average RTT
-			RemoveInflightIf([InCurrentTime, this](const FSentData& Data)
+			// The computed round trip time for this time.
+			const double RTT = NewSpan.GetTotalSeconds();
+
+			if (SmoothedRTT > 0)
 			{
-				return ((InCurrentTime - Data.TimeSent) > Statistics.AverageRTT) && !Data.bIsReliable;
-			});
+				// Calculate the smoothed variance of the RTT so that we can use it in computing a timeout value.
+				const double VarianceWeight = 1 / 4.0; // "beta"
+				RTTVariance = (1 - VarianceWeight) * RTTVariance + VarianceWeight * FMath::Abs(RTT - SmoothedRTT);
+
+				// Use a smoothed RTT. 1/8 is the value TCP typically uses.
+				const double Weight = 1 / 8.0; // "alpha"
+				SmoothedRTT = (1 - Weight) * SmoothedRTT + Weight * RTT;
+			}
+			else
+			{
+				// Calculate initial values based on the first RTT. 
+				SmoothedRTT = RTT;
+				RTTVariance = SmoothedRTT / 2;
+			}
+
+			Statistics.AverageRTT = FTimespan::FromSeconds(SmoothedRTT);
+
+			// Our transmission timeout becomes the smoothed RTT plus the calculated jitter. 
+			RetransmissionTimeout = SmoothedRTT + FMath::Max(ClockGranularity, 4 * RTTVariance);
+
+			static constexpr double MinRTO = 0.020;
+			static constexpr double MaxRTO = 3.000;
+			RetransmissionTimeout = FMath::Clamp(RetransmissionTimeout, MinRTO, MaxRTO);
 		}
 
 		/** 
 		 * Compute the new window size for the connection.  We use a AIMD algorithm:
 		 * https://en.wikipedia.org/wiki/Additive_increase/multiplicative_decrease
 		 */
-		void ComputeWindowSize(uint32 NumAcks, uint32 SegmentLoss)
+		void ComputeWindowSize(uint32 NumAcks, uint32 SegmentLoss = 0)
 		{
 			const uint64 MinimumWindowSize = 64;
 			const uint64 MaximumWindowSize = MaxWindowSize;
@@ -283,6 +319,31 @@ class FUdpMessageProcessor
 			}
 			Statistics.PacketsAcked += NumAcks;
 			Statistics.WindowSize = WindowSize;
+		}
+
+		/** Called on transmit. Keeps expiry queues in sync with InflightSegments map. */
+		void AddInflight(const FSentData& SentData)
+		{
+			const int32 MessageId = SentData.MessageId;
+			const uint32 SegmentNumber = SentData.SegmentNumber;
+
+			const uint64 Key = Remap(MessageId, SegmentNumber);
+			InflightSegments.Add(Key, SentData);
+
+			TRingBuffer<FSegmentExpiry>& ExpiryQueue = SentData.bIsReliable ? ReliableExpiry : UnreliableExpiry;
+			ExpiryQueue.Emplace(FSegmentExpiry{ .TimeSent = SentData.TimeSent,
+				.MessageId = MessageId, .SegmentNumber = SegmentNumber });
+		}
+
+		/** Undo a previous AddInflight. This frees up send window, but leaves the harmless stale expiry. */
+		void RemoveInflight(const FSentData& SentData)
+		{
+			const int32 MessageId = SentData.MessageId;
+			const uint32 SegmentNumber = SentData.SegmentNumber;
+
+			const uint64 Key = Remap(MessageId, SegmentNumber);
+			InflightSegments.Remove(Key);
+			// We leave stale expiry entries because it's cheap to lazily ignore them later.
 		}
 
 		/**
@@ -302,41 +363,45 @@ class FUdpMessageProcessor
 		 * Make a given MessageId as complete and recompute the desired window size based
 		 * on any loss / acks received.
 		 */
-		void MarkComplete(int32 MessageId, const FDateTime& InCurrentTime)
+		void MarkComplete(int32 MessageId, const FUdpMessagingTime InCurrentTime)
 		{
-			uint32 AckSegments = RemoveAllInflightFromMessageId(MessageId);
-			uint32 SegmentLoss = RemoveLostSegments(InCurrentTime);
-			ComputeWindowSize(AckSegments, SegmentLoss);
+			const uint32 AckSegments = RemoveAllInflightFromMessageId(MessageId);
+			const uint32 LostSegmentCount = ExpireSegments(InCurrentTime);
+			ComputeWindowSize(AckSegments, LostSegmentCount);
 		}
 
 		/**
 		 * For a given list of segments to acknowledge record how long it took to receive a response and update our
 		 * average round trip time. We also use this opportunity to calculate any loss and update our window size.
 		 */
-		void MarkAcks(int32 MessageId, const TArray<uint32>& Segments, const FDateTime& InCurrentTime)
+		void MarkAcks(int32 MessageId, const TArray<uint32>& Segments, const FUdpMessagingTime InCurrentTime)
 		{
 			TSharedPtr<FUdpMessageSegmenter> Segmenter = MarkAcksOnSegmenter(MessageId, Segments, InCurrentTime);
-			uint64 MaxSequenceId = 0;
 			FTimespan MaxSpan(0);
 			uint32 Acks = 0;
 			for (uint32 SegmentId : Segments)
 			{
-				uint64 Id = Remap(MessageId,SegmentId);
+				const uint64 Id = Remap(MessageId, SegmentId);
 				FSentData SentData;
-				if (InflightSegments.RemoveAndCopyValue(Id,SentData))
+				if (InflightSegments.RemoveAndCopyValue(Id, SentData))
 				{
-					MaxSpan = FGenericPlatformMath::Max<FTimespan>(InCurrentTime - SentData.TimeSent, MaxSpan);
-					MaxSequenceId = FGenericPlatformMath::Max<uint64>(SentData.SequenceNumber,MaxSequenceId);
+					// Karn's algorithm: retransmitted segments are ineligible for RTT measurement.
+					if (Segmenter && !Segmenter->WasRetransmitted(SegmentId))
+					{
+						MaxSpan = FGenericPlatformMath::Max<FTimespan>(InCurrentTime - SentData.TimeSent, MaxSpan);
+					}
+
 					++Acks;
 				}
 			}
+
 			if (MaxSpan > 0)
 			{
 				CalculateNewRTT(MaxSpan);
 			}
 
-			uint32 SegmentLoss = RemoveLostSegments(InCurrentTime);
-			ComputeWindowSize(Acks, SegmentLoss);
+			const uint32 LostSegmentCount = ExpireSegments(InCurrentTime);
+			ComputeWindowSize(Acks, LostSegmentCount);
 		}
 
 		/**
@@ -356,36 +421,64 @@ class FUdpMessageProcessor
 		 * using 2 times the average round trip time.  If an ack has not been received in that time frame then it is
 		 * lost and we must resend it.
 		 */
-		uint32 RemoveLostSegments(const FDateTime& InCurrentTime)
+		uint32 ExpireSegments(const FUdpMessagingTime InCurrentTime)
 		{
-			uint32 SegmentsLost = 0;
+			SCOPED_MESSAGING_TRACE(FNodeInfo_ExpireSegments);
 
-			// We use 2 times the average round trip time to determine if a segment has been lost.
-			RemoveInflightIf([&SegmentsLost, InCurrentTime, this](const FSentData& Data)
+			auto ExpireUpTo = [this]
+			(TRingBuffer<FSegmentExpiry>& ExpiryQueue, FUdpMessagingTime ExpiryTime, bool bMarkLoss) -> uint32
 			{
-				const bool bIsLost = ((InCurrentTime - Data.TimeSent) > 2*AvgRoundTripTime) && Data.bIsReliable;
-				if (bIsLost)
+				uint32 SegmentsExpired = 0;
+				while (ExpiryQueue.Num() && ExpiryQueue.First().TimeSent <= ExpiryTime)
 				{
-					MarkSegmenterSegmentLoss(Data);
-					SegmentsLost++;
-				}
-				return bIsLost;
-			});
+					const FSegmentExpiry Expiry = ExpiryQueue.PopFrontValue();
 
-			Statistics.TotalBytesLost += SegmentsLost * MaxSegmentSize;
-			Statistics.PacketsLost += SegmentsLost;
-			return SegmentsLost;
+					const uint64 ExpiredKey = Remap(Expiry.MessageId, Expiry.SegmentNumber);
+					const FSentData* ExpiredData = InflightSegments.Find(ExpiredKey);
+
+					// This may have already been removed for other reasons; that's OK.
+					// If the timestamp doesn't match, we retransmitted; ignore this stale expiry.
+					if (!ExpiredData || ExpiredData->TimeSent != Expiry.TimeSent)
+					{
+						continue;
+					}
+
+					if (bMarkLoss)
+					{
+						MarkSegmenterSegmentLoss(*ExpiredData);
+					}
+
+					++SegmentsExpired;
+					InflightSegments.Remove(ExpiredKey);
+				}
+
+				return SegmentsExpired;
+			};
+
+			// Expire reliable segments.
+			const FTimespan ReliableTimeout = FTimespan::FromSeconds(RetransmissionTimeout);
+			const FUdpMessagingTime ReliableSentExpiryTime = InCurrentTime - ReliableTimeout;
+			const uint32 ReliableSegmentsLost = ExpireUpTo(ReliableExpiry, ReliableSentExpiryTime, true);
+
+			// Expire unreliable segments. They are not ack-eliciting, so 1/2 timeout is intended to account for send congestion.
+			const FTimespan UnreliableTimeout = ReliableTimeout / 2;
+			const FUdpMessagingTime UnreliableSentExpiryTime = InCurrentTime - UnreliableTimeout;
+			ExpireUpTo(UnreliableExpiry, UnreliableSentExpiryTime, false);
+
+			Statistics.TotalBytesLost += ReliableSegmentsLost * MaxSegmentSize;
+			Statistics.PacketsLost += ReliableSegmentsLost;
+			return ReliableSegmentsLost;
 		}
 
 		/**
 		 * Does this node have any segmenters that can send data for the current time frame.
 		 */
-		bool HasSegmenterThatCanSend(const FDateTime& InCurrentTime)
+		bool HasSegmenterThatCanSend(const FUdpMessagingTime InCurrentTime)
 		{
 			using FSegmenterTuple = TTuple<int32,TSharedPtr<FUdpMessageSegmenter>>;
 			for (FSegmenterTuple& Segmenter : Segmenters)
 			{
-				if (Segmenter.Value->IsInitialized() && Segmenter.Value->NeedSending(InCurrentTime))
+				if (Segmenter.Value->IsInitialized() && !Segmenter.Value->IsSendingComplete())
 				{
 					return true;
 				}
@@ -848,8 +941,8 @@ protected:
 		/** Holds the node's IP endpoint. */
 		FIPv4Endpoint Endpoint;
 
-		/** Holds the time at which the last Hello was received. */
-		FDateTime LastSegmentReceivedTime;
+		/** Holds the time at which we last received any segment from this node. */
+		FUdpMessagingTime LastSegmentReceivedTime;
 
 		/** Holds the endpoint's node identifier. */
 		FGuid NodeId;
@@ -913,7 +1006,7 @@ private:
 	/** Handles a communication error to a particular endpoint.*/
 	void HandleSocketError(const TCHAR* ErrorReference, const FNodeInfo& NodeInfo) const;
 
-	/** Checks all known nodes to see if any segmenters have NeedSending set to true. */
+	/** Checks all known nodes to see if any have both segmenters and send windows ready to transmit. */
 	bool MoreToSend();
 
 	/** Consume an Outbound Message for processing. */
@@ -927,9 +1020,6 @@ private:
 
 	/** Holds the hello sender. */
 	TUniquePtr<FUdpMessageBeacon> Beacon;
-
-	/** Holds the current time. */
-	FDateTime CurrentTime;
 
 	/** Holds the delta time between two ticks. */
 	FTimespan DeltaTime;

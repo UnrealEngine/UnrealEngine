@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "Shared/UdpMessageSegment.h"
+#include "Shared/UdpMessagingTime.h"
 #include "Templates/SharedPointer.h"
-#include "Misc/DateTime.h"
 
-struct FTimespan;
 
 // IMessageContext forward declaration
 enum class EMessageFlags : uint32;
@@ -240,19 +240,8 @@ public:
 	 */
 	void MarkForRetransmission(const TArray<uint16>& Segments);
 
-	/**
-	 * Checks if this segmenter needs to send segments
-	 *
-	 * @return true if the segmenter needs to send
-	 */
-	bool NeedSending(const FDateTime& CurrentTime);
-
-	/**
-	 * Update the last sent time and increment the sent number for this segmenter
-	 *
-	 * @param CurrentTime the time to update to.
-	 */
-	void UpdateSentTime(const FDateTime& CurrentTime);
+	/** Return whether a segment has been retransmitted. */
+	bool WasRetransmitted(uint32 SegmentId) const;
 
 	/**
 	 * Checks whether the serialization of the message to segment and send completed. The serialization may be performing asynchronously and can may succeed or fail. The message cannot be segmented
@@ -286,12 +275,12 @@ private:
 	/** Holds the segment size (including the FHeader and FDataChunk fields). */
 	uint16 SegmentSize = 0;
 
-	/** Holds the number of time we sent the segments */
-	uint16 SentNumber = 0;
-
-	/** Holds the time at which we last sent */
-	FDateTime LastSentTime;
+	/** Holds the number of retransmits. */
+	uint16 RetransmitCount = 0;
 
 	/** Holds the message. */
 	TSharedPtr<FUdpSerializedMessage, ESPMode::ThreadSafe> SerializedMessage;
+
+	/** Keep a record of any segments we've retransmitted. */
+	TSet<uint32> RetransmittedSegments;
 };

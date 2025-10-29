@@ -91,12 +91,14 @@ public:
 	 * @param InData The data to send.
 	 * @param InRecipient The recipient.
 	 * @param bAllowSegmentation Pass true if you are intentionally sending more than `GetSegmentOffloadSize()` bytes.
+	 * @param bHighPriority Packets in this queue are always sent first.
 	 * @return true if the data will be sent, false otherwise.
 	 */
 	bool Send(
 		const TSharedRef<TArray<uint8>>& InData,
 		const FIPv4Endpoint& InRecipient,
-		bool bAllowSegmentation = false
+		bool bAllowSegmentation = false,
+		bool bHighPriority = false
 	);
 
 	/** If send segmentation offload is enabled, returns the max datagram payload. Otherwise 0. */
@@ -136,6 +138,9 @@ protected:
 private:
 	/** The send queue. */
 	TMpscQueue<FPacket> SendQueue;
+
+	/** High-priority send queue. */
+	TMpscQueue<FPacket> PrioritySendQueue;
 
 	/** The network socket. */
 	FSocket* Socket;

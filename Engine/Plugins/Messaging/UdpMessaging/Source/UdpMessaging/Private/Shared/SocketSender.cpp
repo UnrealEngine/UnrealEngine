@@ -9,6 +9,7 @@
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "UdpMessagingPrivate.h"
+#include "UdpMessagingTracing.h"
 
 
 namespace UE::UdpMessaging {
@@ -58,7 +59,8 @@ FSocketSender::~FSocketSender()
 bool FSocketSender::Send(
 	const TSharedRef<TArray<uint8>>& InData,
 	const FIPv4Endpoint& InRecipient,
-	bool bAllowSegmentation /* = false */
+	bool bAllowSegmentation, /* = false */
+    bool bHighPriority /* = false */
 )
 {
 	if (!bStopping)
@@ -71,7 +73,8 @@ bool FSocketSender::Send(
 				TEXT("Send data exceeds USO offload size, but bAllowSegmentation was false"));
 		}
 
-		SendQueue.Enqueue(InData, InRecipient);
+		TMpscQueue<FPacket>& Queue = bHighPriority ? PrioritySendQueue : SendQueue;
+		Queue.Enqueue(InData, InRecipient);
 		WorkEvent->Trigger();
 		return true;
 	}
@@ -110,14 +113,18 @@ void FSocketSender::Stop()
 
 FSocketSender::EUpdateResult FSocketSender::Update(const FTimespan& InSocketWaitTime)
 {
-	while (!SendQueue.IsEmpty())
+	while (!PrioritySendQueue.IsEmpty() || !SendQueue.IsEmpty())
 	{
 		if (!Socket->Wait(ESocketWaitConditions::WaitForWrite, InSocketWaitTime))
 		{
 			return EUpdateResult::Retry;
 		}
 
-		const FPacket* Packet = SendQueue.Peek();
+		SCOPED_MESSAGING_TRACE(UdpMessaging_FSocketSender_Update);
+
+		TMpscQueue<FPacket>& Queue = !PrioritySendQueue.IsEmpty() ? PrioritySendQueue : SendQueue;
+
+		const FPacket* Packet = Queue.Peek();
 		const FIPv4Endpoint Recipient = Packet->Recipient;
 		const int32 PacketNumBytes = Packet->Data->Num();
 		int32 SentNumBytes = 0;
@@ -138,7 +145,7 @@ FSocketSender::EUpdateResult FSocketSender::Update(const FTimespan& InSocketWait
 
 		// Only pop after we've checked for "retry-able" error codes.
 		Packet = nullptr;
-		SendQueue.Dequeue();
+		Queue.Dequeue();
 
 		if (!bSendResult)
 		{

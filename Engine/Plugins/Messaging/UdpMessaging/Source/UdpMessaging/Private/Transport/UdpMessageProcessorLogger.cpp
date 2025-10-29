@@ -9,7 +9,6 @@
 #include "Containers/SpscQueue.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 
-#include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
@@ -38,8 +37,8 @@ struct FNodeInfoStats
 	/** Holds the node's IP endpoint. */
 	FIPv4Endpoint Endpoint;
 
-	/** Holds the time at which the last Hello was received. */
-	FDateTime LastSegmentReceivedTime;
+	/** Holds the time at which we last received any segment from this node. */
+	FUdpMessagingTime LastSegmentReceivedTime;
 
 	/** Holds the endpoint's node identifier. */
 	FGuid NodeId;
@@ -160,7 +159,14 @@ struct FUdpMessageProcessorLoggerTyped
 		FString InstanceName = FApp::GetInstanceName();
 		FString EndpointStr = Endpoint.ToString().Replace(TEXT("."), TEXT("_")).Replace(TEXT(":"), TEXT("p"));
 		const FString Filename = FString::Printf(TEXT("%s-%s-%s-%s.csv"),*InstanceName, *EndpointStr, *UE::UdpMessaging::Private::GetOutputName(this), *FDateTime::Now().ToString());
-		const FString FullPath = FPaths::ProjectLogDir() / TEXT("UdpMessaging") / Filename;
+		const FString DestDir = FPaths::ProjectLogDir() / TEXT("UdpMessaging");
+		const FString FullPath = DestDir / Filename;
+
+		if (!IFileManager::Get().MakeDirectory(*DestDir, true))
+		{
+			UE_LOG(LogUdpMessaging, Warning, TEXT("Error creating log directory: %s"), *DestDir);
+		}
+
 		CSVArchive = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FullPath, EFileWrite::FILEWRITE_AllowRead));
 		if (CSVArchive)
 		{
@@ -425,7 +431,7 @@ namespace UE::UdpMessaging::Private
 		TStringBuilder<512> Builder;
 		Builder.Append(Stat.Endpoint.ToString());
 		Builder.Append(TEXT(","));
-		Builder.Append(Stat.LastSegmentReceivedTime.ToString());
+		Builder.Appendf(TEXT("%.3f"), Stat.LastSegmentReceivedTime.RawValue);
 		Builder.Append(TEXT(","));
 		Builder.Append(Stat.NodeId.ToString());
 		Builder.Append(TEXT(","));

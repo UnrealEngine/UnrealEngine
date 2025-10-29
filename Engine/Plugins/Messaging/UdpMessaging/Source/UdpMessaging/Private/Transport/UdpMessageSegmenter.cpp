@@ -220,6 +220,10 @@ void FUdpMessageSegmenter::MarkForRetransmission(uint32 SegmentId)
 
 		++PendingSendSegmentsCount;
 		PendingSendSegments[SegmentId] = true;
+
+		RetransmittedSegments.Add(SegmentId);
+		++RetransmitCount;
+
 		// Note - we don't need to clear acknowledgments. If any segment is in transit and acknowledged after this
 		// call we'll do that and if possible stop the pending send, and if not we don't need to wait for the ack
 	}
@@ -240,6 +244,17 @@ void FUdpMessageSegmenter::MarkForRetransmission()
 {
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("Marking all %d segments for retransmission"), PendingSendSegments.Num());
 
+	for (TBitArray<>::FConstIterator BIt(AcknowledgeSegments, EarliestUnackedSegmentId); BIt; ++BIt)
+	{
+		const bool bAcknowledged = BIt.GetValue();
+		const int32 SegmentId = BIt.GetIndex();
+		if (!bAcknowledged && !PendingSendSegments[SegmentId])
+		{
+			RetransmittedSegments.Add(SegmentId);
+			++RetransmitCount;
+		}
+	}
+
 	// mark all segments to be resent and clear any pending state
 	PendingSendSegments.Init(true, PendingSendSegments.Num());
 	PendingSendSegmentsCount = PendingSendSegments.Num();
@@ -248,67 +263,12 @@ void FUdpMessageSegmenter::MarkForRetransmission()
 	// call we'll do that and if possible stop the pending send, and if not we don't need to wait for the ack
 }
 
-TAutoConsoleVariable<int32> CVarSegmenterTimeout(
-	TEXT("MessageBus.UDP.SegmenterTimeout"),
-	100,
-	TEXT("The number of milliseconds to wait for a segment to be acknowledge before attempting to resend. Values are clamped between 10 and 1000"),
-	ECVF_Default
-);
-TAutoConsoleVariable<int32> CVarSegmenterMaxResends(
-	TEXT("MessageBus.UDP.SegmenterMaxResends"),
-	16,
-	TEXT("The number of attempts to resend data to an endpoint. Values are clamped between 1 and 100."),
-	ECVF_Default
-);
-
-bool FUdpMessageSegmenter::NeedSending(const FDateTime& CurrentTime)
+bool FUdpMessageSegmenter::WasRetransmitted(uint32 SegmentId) const
 {
-	// still have outstanding segments
-	if (PendingSendSegmentsCount > 0)
+	if (RetransmitCount == 0)
 	{
-		return true;
-	}
-
-	const uint16 MaxNumResends = FMath::Clamp(CVarSegmenterMaxResends.GetValueOnAnyThread(), 1, 100);
-	if (AreAcknowledgementsComplete() == false && SentNumber > MaxNumResends)
-	{
-		UE_LOG(LogUdpMessaging, Warning, TEXT("Gave up sending with %d outstanding acks. Attempted %d tries."),
-			   AcknowledgeSegments.Num() - AcknowledgeSegmentsCount,
-			   MaxNumResends
-		);
-		SerializedMessage->UpdateState(EUdpSerializedMessageState::Invalid);
 		return false;
 	}
 
-	const int32 NumMs = FMath::Clamp(CVarSegmenterTimeout.GetValueOnAnyThread(), 10, 5000);
-	const FTimespan SendInterval = FTimespan::FromMilliseconds(NumMs);
-	if (AreAcknowledgementsComplete() == false
-		&& LastSentTime + SendInterval <= CurrentTime)
-	{
-		// We have gone through a period of time where packets or acks may have been lost,
-		// so resend any segments that have yet to be acknowledged
-		for (TBitArray<>::FConstIterator BIt(AcknowledgeSegments, EarliestUnackedSegmentId); BIt; ++BIt)
-		{
-			const int32 Index = BIt.GetIndex();
-			if (BIt.GetValue() == false && !PendingSendSegments[Index])
-			{
-				PendingSendSegments[Index] = true;
-				++PendingSendSegmentsCount;
-			}
-		}
-		LastSentTime = CurrentTime;
-		++SentNumber;
-		UE_LOG(LogUdpMessaging, Warning, TEXT("Waiting for ack too long. Re-sending %d segments. Attempt %d out of %d tries."),
-			   AcknowledgeSegments.Num() - AcknowledgeSegmentsCount,
-			   SentNumber,
-			   MaxNumResends);
-		return true;
-	}
-
-	return false;
-}
-
-void FUdpMessageSegmenter::UpdateSentTime(const FDateTime& CurrentTime)
-{
-	LastSentTime = CurrentTime;
+	return RetransmittedSegments.Contains(SegmentId);
 }
