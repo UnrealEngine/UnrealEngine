@@ -95,10 +95,11 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		.Padding(-4.f, 0.f, 0.f, 0.f) // Negative padding intentional to have the same padding between all buttons
 		[
-			// Button to save the currently occuring search 
+			// Button to save the currently occurring search 
 			SNew(SButton)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("CreateFilterFromCurrentSearchButton")))
 			.ContentPadding(0.f)
+			.ToolTipText(LOCTEXT("SaveSearchButtonToolTipText", "Save current search as a filter or collection."))
 			.Visibility_Lambda([this]()
 			{
 				// Only visible if there is a search active currently and the OnSaveSearchClicked delegate is bound
@@ -130,7 +131,7 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 			.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
 			.ClickMethod(EButtonClickMethod::MouseDown)
 			.OnClicked(InArgs._OnSearchHistoryClicked)
-			.ToolTipText(LOCTEXT("SearchHistoryToolTipText", "Click to show the Search History"))
+			.ToolTipText(LOCTEXT("SearchHistoryToolTipText", "Show recent searches."))
 			.Visibility_Lambda([this]()
 			{
 				return this->GetSearchHistoryVisibility.Execute();
