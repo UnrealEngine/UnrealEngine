@@ -689,10 +689,7 @@ void UMaterialEditingLibrary::SetBaseMaterialUsage(UMaterial* Material, EMateria
 		RecompileMaterialInternal(UpdateContext, Material);
 	}
 
-	if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(Material))
-	{
-		MaterialEditor->NotifyExternalMaterialChange();
-	}
+	FEditorSupportDelegates::MaterialUsageFlagsChanged.Broadcast(Material, Usage);
 
 	RebuildMaterialInstanceEditors(Material);
 }

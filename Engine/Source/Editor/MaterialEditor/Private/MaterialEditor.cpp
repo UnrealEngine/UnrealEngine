@@ -5478,8 +5478,8 @@ void FMaterialEditor::OnMaterialUsageFlagsChanged(UMaterial* MaterialThatChanged
 	EMaterialUsage Flag = static_cast<EMaterialUsage>(FlagThatChanged);
 	if(MaterialThatChanged == OriginalMaterial)
 	{
-		Material->SetMaterialUsage(Flag);
-		UpdateStatsMaterials();
+		Material->SetUsageByFlag(Flag, OriginalMaterial->GetUsageByFlag(Flag));
+		UpdatePreviewMaterial();
 	}
 }
 
