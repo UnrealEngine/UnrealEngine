@@ -749,6 +749,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if RHI needs to manually apply an RHI transition when a resource is flag as SRVGraphicsNonPixel. */
 	bool NeedsSRVGraphicsNonPixelWorkaround = false;
 
+	/** True if the platform supports split barriers. */
+	bool SupportsSplitBarriers = false;
+
 	/** Preferred format of FShaderCode (binary code or microcode). Only used for preview platforms with more than one shader code being supported such as D3D12 (supports DXIL and DXBC). */
 	FName PreferredPreviewShaderCodeFormat = NAME_None;
 };

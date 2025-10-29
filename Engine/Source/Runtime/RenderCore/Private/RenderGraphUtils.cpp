@@ -1022,3 +1022,20 @@ TRefCountPtr<FRDGPooledBuffer> AllocatePooledBufferCurrentLLMTag(FRHICommandList
 	return RDGPooledBuffer;
 }
 #endif
+
+BEGIN_SHADER_PARAMETER_STRUCT(FBarrierPassParameters, )
+	RDG_TEXTURE_ACCESS_ARRAY(Textures)
+	RDG_BUFFER_ACCESS_ARRAY(Buffers)
+END_SHADER_PARAMETER_STRUCT()
+
+void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGTextureAccessArray Textures, FRDGBufferAccessArray Buffers)
+{
+	// Skip adding the barrier pass when split barriers are supported, as they intrinsically support overlap.
+	if (!GRHIGlobals.SupportsSplitBarriers)
+	{
+		FBarrierPassParameters* Parameters = GraphBuilder.AllocParameters<FBarrierPassParameters>();
+		Parameters->Textures = MoveTemp(Textures);
+		Parameters->Buffers  = MoveTemp(Buffers);
+		GraphBuilder.AddPass(RDG_EVENT_NAME("BarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [&Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
+	}
+}

@@ -1428,3 +1428,32 @@ RENDERCORE_API bool AllocatePooledTexture(
 	const TCHAR* Name);
 
 RENDERCORE_API TRefCountPtr<IPooledRenderTarget> AllocatePooledTexture(const FRDGTextureDesc& Desc, const TCHAR* Name);
+
+/*
+	Inserts a pass that transitions the resources into the requested state early. This can be used to move barriers to occur earlier in the graph.
+	This works if the state matches the state in a later pass. For example:
+
+	Prepare(A)
+	Prepare(B)
+	AddBarrierPass(A, B) <- Barriers are flushed here.
+	Dispatch(A)
+	Dispatch(B)
+
+	On platforms without split barriers, the barriers would otherwise be interleaved:
+
+	Prepare(A)
+	Prepare(B)
+	Dispatch(A) <- Wait for A
+	Dispatch(B) <- Wait for B
+*/
+RENDERCORE_API void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGTextureAccessArray Textures, FRDGBufferAccessArray Buffers);
+
+inline void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGBufferAccessArray Buffers)
+{
+	AddBarrierPass(GraphBuilder, PassFlags, {}, MoveTemp(Buffers));
+}
+
+inline void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGTextureAccessArray Textures)
+{
+	AddBarrierPass(GraphBuilder, PassFlags, MoveTemp(Textures), {});
+}
