@@ -90,7 +90,7 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Character Pipeline")
 	static void ApplyGroomAssemblyOutputToGroomComponent(const FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput, UGroomComponent* GroomComponent);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")

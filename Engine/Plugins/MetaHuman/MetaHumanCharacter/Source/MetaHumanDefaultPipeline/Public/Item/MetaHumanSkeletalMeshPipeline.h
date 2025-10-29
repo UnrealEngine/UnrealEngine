@@ -99,7 +99,7 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Character Pipeline")
 	static void ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(
 		const FMetaHumanSkeletalMeshPipelineAssemblyOutput& InAssemblyOutput,
 		USkeletalMeshComponent* InComponent,

@@ -66,13 +66,13 @@ public:
 	 * 
 	 * Fails gracefully if no MetaHuman Collection is set.
 	 */
-	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Character Instance")
 	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled);
 	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative = FMetaHumanCharacterAssembledNative());
 	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled, const FMetaHumanCharacterAssembledNative& OnAssembledNative);
 
 	/** Fetch the result of the last assembly, if any */
-	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Character Instance")
 	const FInstancedStruct& GetAssemblyOutput() const;
 
 	/** 
@@ -82,7 +82,7 @@ public:
 	 * 
 	 * Instance Parameters are not cleared by this function.
 	 */
-	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|CharacterInstance")
 	void ClearAssemblyOutput();
 
 	/** 
@@ -90,7 +90,7 @@ public:
 	 * 
 	 * Call with nullptr to clear the existing Collection.
 	 */
-	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|CharacterInstance")
 	void SetMetaHumanCollection(UMetaHumanCollection* InCollection);
 
 	/** 
@@ -98,7 +98,7 @@ public:
 	 * 
 	 * Returns nullptr if no collection has been set.
 	 */
-	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|CharacterInstance")
 	UMetaHumanCollection* GetMetaHumanCollection() const;
 
 	/** 

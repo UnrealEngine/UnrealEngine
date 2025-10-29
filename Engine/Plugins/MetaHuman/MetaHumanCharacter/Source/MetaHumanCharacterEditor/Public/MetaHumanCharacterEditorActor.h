@@ -68,7 +68,7 @@ public:
 protected:
 
 	/** Any hair components should be set to the given visibility state */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "SetHairVisibilityState"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "MetaHuman|Character", meta = (DisplayName = "SetHairVisibilityState"))
 	void Blueprint_SetHairVisibilityState(EMetaHumanHairVisibilityState State);
 
 	/** 
@@ -78,7 +78,7 @@ protected:
 	 * 
 	 * The original materials should be restored on the next time the state is changed.
 	 */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "SetClothingVisibilityState"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "MetaHuman|Character", meta = (DisplayName = "SetClothingVisibilityState"))
 	void Blueprint_SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial);
 
 	/**

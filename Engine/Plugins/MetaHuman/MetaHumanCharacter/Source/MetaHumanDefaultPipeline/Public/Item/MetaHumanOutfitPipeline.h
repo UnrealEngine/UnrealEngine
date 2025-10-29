@@ -130,10 +130,10 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Character Pipeline")
 	static void ApplyOutfitAssemblyOutputToClothComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, UChaosClothComponent* InClothComponent);
 
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Character Pipeline")
 	static void ApplyOutfitAssemblyOutputToMeshComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, USkeletalMeshComponent* InMeshComponent, bool bUpdateSkelMesh = false);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")

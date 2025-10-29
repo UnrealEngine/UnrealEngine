@@ -475,11 +475,11 @@ public:
 	 * Call RemoveObjectToEdit when done editing. If TryAddObjectToEdit returns false, the 
 	 * Character is not registered, so there's no need to call RemoveObjectToEdit.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Initialization")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Initialization")
 	[[nodiscard]] bool TryAddObjectToEdit(UMetaHumanCharacter* InCharacter);
 
 	/** Returns true if the object is registered for editing */
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Initialization")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MetaHuman|Initialization")
 	bool IsObjectAddedForEditing(const UMetaHumanCharacter* InCharacter) const;
 
 	/**
@@ -487,7 +487,7 @@ public:
 	 * Unloads the texture synthesis model when the last object being
 	 * edited is removed from the subsystem
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Initialization")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Initialization")
 	void RemoveObjectToEdit(const UMetaHumanCharacter* InCharacter);
 
 	/**
@@ -496,7 +496,7 @@ public:
 	void ResetTextureSynthesis();
 
 	/** Runs the editor pipeline (Preview quality) for the given character. Use whenever changes are made that should be reflected in the preview */
-	UFUNCTION(BlueprintCallable, Category = "Pipeline", meta = (ScriptName="AssembleForPreview"))
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline", meta = (ScriptName="AssembleForPreview"))
 	void RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter) const;
 
 	/** Gets a readonly view on the character editor data */
@@ -588,7 +588,7 @@ public:
 	 * 
 	 * The spawned actor will reflect any changes made to the character while its added to the subsystem
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Actor")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Actor")
 	AActor* SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter);
 
 	/** 
@@ -680,7 +680,7 @@ public:
 	 * @param bInLogError Set to log an error message if the character can't be built
 	 * @return true if the character can be built and false otherwise
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Assembly")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Assembly")
 	bool CanBuildMetaHuman(const UMetaHumanCharacter* InCharacter, bool bInLogError = false);
 
 	/**
@@ -691,7 +691,7 @@ public:
 	 * @param InCharacter The character to be assembled. The character must be opened for edit or the build will fail
 	 * @param InParams Parameter that determine which type of build to make
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Assembly")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Assembly")
 	void BuildMetaHuman(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEditorBuildParameters& InParams);
 
 	/**
@@ -788,7 +788,7 @@ public:
 	/**
 	 * Set all the Head Model settings to the character and apply the changes to all the registered actors.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Model")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Model")
 	void CommitHeadModelSettings(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings);
 
 	/**
@@ -808,7 +808,7 @@ public:
 	 * This will synthesize textures if needed based on skin settings. This will also discard any
 	 * high resolution textures currently stored in the Character
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Texture Synthesis")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Texture Synthesis")
 	void CommitSkinSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	
@@ -823,7 +823,7 @@ public:
 	 * @param InCharacter The character to request the textures for
 	 * @param InParams Parameters to control the request
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Texture Synthesis")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Texture Synthesis")
 	void RequestTextureSources(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterTextureRequestParams& InParams = FMetaHumanCharacterTextureRequestParams());
 
 	/**
@@ -841,7 +841,7 @@ public:
 	* Does NOT require the characters to have been added for edit
 	* Returns true if face textures are identical to within the specified tolerance for each channel of each pixel, false otherwise
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Testing")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Testing")
 	static bool CompareFaceTextures(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, int32 InPixelTolerance);
 
 
@@ -952,7 +952,7 @@ public:
 	 * @param InCharacter The character in which the eyes settings are going to be committed
 	 * @param InEyesSettings the eyes settings to commit to the character
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Eyes")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Eyes")
 	void CommitEyesSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const;
 
 private:
@@ -978,7 +978,7 @@ public:
 	 * @param InCharacter The character in which the makeup settings are going to be commited
 	 * @param InMakeupSettings the makeup settings to commit to the character
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Makeup")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Makeup")
 	void CommitMakeupSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const;
 
 private:
@@ -1034,7 +1034,7 @@ public:
 	 * sculpting or blending APIs to persist the changes
 	 * Requires the character to be added for edit using TryAddObjectToEdit
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Sculpting")
 	void CommitFaceState(UMetaHumanCharacter* InCharacter);
 
 	/**
@@ -1042,7 +1042,7 @@ public:
 	* Requires the characters to have been added for edit using TryAddObjectToEdit
 	* Returns true if all corresponding vertices and vertex normals are within InTolerance of each other in terms of vector norm
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Testing")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Testing")
 	bool CompareFaceState(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, float InTolerance) const;
 
 
@@ -1140,7 +1140,7 @@ public:
 	 * @param InCharacter The character to obtain the landmarks for
 	 * @param OutFaceLandmarks the list with the face landmarks positions
 	 */
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MetaHuman|Sculpting")
 	void GetFaceLandmarks(const UMetaHumanCharacter* InCharacter, TArray<FVector>& OutFaceLandmarks) const;
 
 	/**
@@ -1160,7 +1160,7 @@ public:
 	 * @param InLandmarkIndices The index of each landmark to be translated
 	 * @param InDeltas the list of translation deltas to apply to each landmark
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Sculpting")
 	void TranslateFaceLandmarks(const UMetaHumanCharacter* InCharacter, const TArray<int32>& InLandmarkIndices, const TArray<FVector>& InDeltas);
 
 	/**
@@ -1171,7 +1171,7 @@ public:
 	 * @param InCharacter The character to obtain the coefficients for
 	 * @param OutCoefficients The coefficients array to fill
 	 */
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MetaHuman|Sculpting")
 	void GetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, TArray<float>& OutCoefficients) const;
 
 	/**
@@ -1182,7 +1182,7 @@ public:
 	 * @param InCharacter The character to update
 	 * @param InCoefficients The coefficients to apply
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Sculpting")
 	void SetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, const TArray<float>& InCoefficients);
 
 	/**
@@ -1219,7 +1219,7 @@ public:
 	 * @param InCharacter The character to be auto-rigged
 	 * @param InParams Parameters to control the auto-rigging process
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Auto-Rigging")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Auto-Rigging")
 	void RequestAutoRigging(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterAutoRiggingRequestParams& InParams = FMetaHumanCharacterAutoRiggingRequestParams());
 
 	/**
@@ -1274,7 +1274,7 @@ public:
 	 * @param InParams Parameters to control the fitting process as well as the meshes
 	 * @return true if successful, false otherwise
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	bool FitStateToTargetVertices(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterFitToVerticesParams& InParams);
 
 	/**
@@ -1302,7 +1302,7 @@ public:
 	 * @param InImportParams Options for how to perform the import operation
 	 * @return code indicating success or failure
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	EImportErrorCode ImportFromFaceDna(UMetaHumanCharacter* InCharacter, const FString& InDNAFilePath, const FImportFromDNAParams& InImportParams);
 
 
@@ -1321,7 +1321,7 @@ public:
 	 * @param InImportParams the parameters used during the fitting process
 	 * @return code indicating success or failure
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	EImportErrorCode ImportFromTemplate(UMetaHumanCharacter* InCharacter, UObject* InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, 
 		const FImportFromTemplateParams& InImportParams);
 
@@ -1407,7 +1407,7 @@ public:
 	* Requires the characters to have been added for edit using TryAddObjectToEdit
 	* Returns true if all corresponding vertices and vertex normals are within InTolerance of each other in terms of vector norm
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Testing")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Testing")
 	bool CompareBodyState(const UMetaHumanCharacter* InCharacter1, const UMetaHumanCharacter* InCharacter2, float InTolerance) const;
 
 	/**
@@ -1415,7 +1415,7 @@ public:
 	 * sculpting or blending APIs to persist the changes
 	 * Requires the character to be added for edit using TryAddObjectToEdit
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Sculpting")
 	void CommitBodyState(UMetaHumanCharacter* InCharacter);
 
 	/** 
@@ -1505,7 +1505,7 @@ public:
 	 * @param OutVertices On completion contains the body mesh vertices
 	 * @return code indicating success or failure
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	EImportErrorCode GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices);
 
 	
@@ -1527,7 +1527,7 @@ public:
 	 * @param OutJointRotations On completion contains the body joint rotations
 	 * @return code indicating success or failure
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InTemplateMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations);
 
 
@@ -1550,7 +1550,7 @@ public:
 	 * @param bEstimateJointsFromMesh If set to true, estimate the hand and feet joints from the supplied mesh vertices; otherwise, leave alone.
 	 * @return true if successful, false otherwise
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	bool ConformBody(UMetaHumanCharacter* OutMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
 
@@ -1580,7 +1580,7 @@ public:
 	 * @param bScaleMeasurementRangesWithHeight scale the measurement ranges by height to help stay within realistic model proportions
 	 * @return the list of body constraints provided by the underlying parametric body model
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Sculpting")
 	TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints(const UMetaHumanCharacter* InCharacter, bool bScaleMeasurementRangesWithHeight = false) const;
 
 	/**
@@ -1591,7 +1591,7 @@ public:
 	 * @param InCharacter The character to update the constraints
 	 * @param InBodyContrains The list of body constraints to apply to the character
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Sculpting")
 	void SetBodyConstraints(const UMetaHumanCharacter* InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
 
 	/**
