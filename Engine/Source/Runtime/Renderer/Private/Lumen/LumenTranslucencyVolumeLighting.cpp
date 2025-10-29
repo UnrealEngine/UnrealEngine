@@ -366,7 +366,7 @@ FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 	
 	if (!Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset)
 	{
-		Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f))));
+		Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(FVector4f)), PF_A32B32G32R32F);
 	}
 
 	Parameters.FrontLayerTranslucencyReflectionParameters.Enabled = LumenFrontLayerTranslucency.bEnabled ? 1 : 0;
