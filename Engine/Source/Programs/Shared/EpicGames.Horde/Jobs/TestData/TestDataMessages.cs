@@ -416,7 +416,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		public string TestId { get; set; } = String.Empty;
 
 		/// <summary>
-		/// Whether the test schedules should be enabled
+		/// Whether or not the test schedules should be enabled
 		/// </summary>
 		public bool? EnableSchedule { get; set; } = true;
 
@@ -424,6 +424,11 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The date of the last audit
 		/// </summary>
 		public DateTimeOffset? LastAuditDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test is under audit
+		/// </summary>
+		public bool? IsUnderAudit { get; set; }
 
 		/// <summary>
 		/// The owner id of the related test
@@ -498,7 +503,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		public DateTime UserInputDate { get; set; }
 
 		/// <summary>
-		/// Whether the test schedules should be enabled
+		/// Whether or not the test schedules should be enabled
 		/// </summary>
 		public bool? EnableSchedule { get; set; } = true;
 
@@ -506,6 +511,11 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The date of the last audit
 		/// </summary>
 		public DateTime? LastAuditDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test is under audit
+		/// </summary>
+		public bool? IsUnderAudit { get; set; }
 
 		/// <summary>
 		/// The owner id of the related test

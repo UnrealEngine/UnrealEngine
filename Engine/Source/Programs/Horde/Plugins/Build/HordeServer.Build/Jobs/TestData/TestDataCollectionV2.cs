@@ -547,6 +547,9 @@ namespace HordeServer.Jobs.TestData
 			[BsonIgnoreIfNull, BsonElement("la")]
 			public DateTime? LastAuditDate { get; set; }
 
+			[BsonIgnoreIfNull, BsonElement("ua")]
+			public bool? IsUnderAudit { get; set; }
+
 			[BsonIgnoreIfNull, BsonElement("o")]
 			public UserId? Owner { get; set; }
 
@@ -588,6 +591,7 @@ namespace HordeServer.Jobs.TestData
 			{
 				EnableSchedule = options.EnableSchedule;
 				LastAuditDate = options.LastAuditDate;
+				IsUnderAudit = options.IsUnderAudit;
 				Owner = options.Owner;
 				Customers = options.Customers;
 				Notifications = options.Notifications?.Select(

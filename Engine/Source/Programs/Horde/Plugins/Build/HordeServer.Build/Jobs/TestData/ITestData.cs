@@ -493,6 +493,11 @@ namespace HordeServer.Jobs.TestData
 		DateTime? LastAuditDate { get; }
 
 		/// <summary>
+		/// Whether or not the associated test is under audit
+		/// </summary>
+		bool? IsUnderAudit { get; }
+
+		/// <summary>
 		/// The owner user id of the associated test
 		/// </summary>
 		UserId? Owner { get; }

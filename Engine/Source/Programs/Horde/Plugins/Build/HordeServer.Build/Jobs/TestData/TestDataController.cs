@@ -939,6 +939,7 @@ namespace HordeServer.Jobs.TestData
 			TestAuditOptions options = new TestAuditOptions()
 			{
 				LastAuditDate = request.LastAuditDate?.UtcDateTime,
+				IsUnderAudit = request.IsUnderAudit,
 				EnableSchedule = request.EnableSchedule ?? true,
 				Owner = request.Owner == null || request.Owner.Length == 0? null : UserId.Parse(request.Owner),
 				Customers = request.Customers?.Where(u => u.Length > 0).Select(u => UserId.Parse(u)).ToList(),
@@ -989,6 +990,7 @@ namespace HordeServer.Jobs.TestData
 				UserId = audit.UserId.ToString(),
 				UserInputDate = audit.UserInputDate,
 				LastAuditDate = audit.LastAuditDate,
+				IsUnderAudit = audit.IsUnderAudit,
 				Owner = audit.Owner?.ToString(),
 				Customers = audit.Customers == null ? null : audit.Customers.Select(c => c.ToString()).ToList(),
 				Notifications = audit.Notifications?.Where(

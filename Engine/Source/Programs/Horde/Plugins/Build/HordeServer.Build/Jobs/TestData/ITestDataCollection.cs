@@ -318,6 +318,11 @@ namespace HordeServer.Jobs.TestData
 		public DateTime? LastAuditDate { get; set; }
 
 		/// <summary>
+		/// Whether or not the test is under audit
+		/// </summary>
+		public bool? IsUnderAudit {  get; set; }
+
+		/// <summary>
 		/// The owner of the related test
 		/// </summary>
 		public UserId? Owner { get; set; }
