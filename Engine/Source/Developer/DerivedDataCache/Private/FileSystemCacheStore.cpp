@@ -276,13 +276,13 @@ private:
 
 	IFileManager& FileManager = IFileManager::Get();
 
-	mutable FManualResetEvent IdleEvent;
-	FEventRef WaitEvent;
-	FThread Thread;
-
 	TArray<TUniquePtr<FRoot>> Roots;
 	TUniquePtr<FLegacyRoot> LegacyRoot;
 	FRandomStream Random{uint32(RandFromGuid())};
+
+	mutable FManualResetEvent IdleEvent;
+	FEventRef WaitEvent;
+	FThread Thread;
 
 	static constexpr double MaxScanFrequencyDays = 365.0;
 };
