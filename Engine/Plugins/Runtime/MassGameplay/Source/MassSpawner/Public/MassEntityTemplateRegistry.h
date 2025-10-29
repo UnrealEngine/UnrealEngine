@@ -220,7 +220,7 @@ struct FMassEntityTemplateBuildContext
 	void AddTranslator()
 	{
 		TypeAdded(*T::StaticClass());
-		GetDefault<T>()->AppendRequiredTags(TemplateData.GetMutableTags());
+		TemplateData.GetMutableTags() += GetDefault<T>()->GetRequiredTags();
 	}
 
 	//----------------------------------------------------------------------//

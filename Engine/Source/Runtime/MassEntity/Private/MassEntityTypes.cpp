@@ -80,8 +80,10 @@ FMassArchetypeSharedFragmentValues FMassArchetypeSharedFragmentValues::CreateCom
 			return SharedStruct.GetScriptStruct() == nullptr
 				|| NewSharedElementComposition.Contains(*SharedStruct.GetScriptStruct()) == false;
 		};
+
 	NewSharedValues.SharedFragments.RemoveAllSwap(RemovePredicate);
 	NewSharedValues.ConstSharedFragments.RemoveAllSwap(RemovePredicate);
+	NewSharedValues.StoredElementsBitSet = NewSharedElementComposition;
 
 	NewSharedValues.Sort();
 	return NewSharedValues;

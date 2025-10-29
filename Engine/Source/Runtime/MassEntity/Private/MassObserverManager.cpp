@@ -256,9 +256,10 @@ void FMassObserverManager::DeInitialize()
 		ModulesUnloadedHandle.Reset();
 	}
 
-	for (int32 i = 0; i < (int32)EMassObservedOperation::MAX; ++i)
+	for (int32 OperationIndex = 0; OperationIndex < (int32)EMassObservedOperation::MAX; ++OperationIndex)
 	{
-		(*ElementObservers[i]).Empty();
+		(*ElementObservers[OperationIndex]).Empty();
+		ObservedElements[OperationIndex].Reset();
 	}
 }
 
