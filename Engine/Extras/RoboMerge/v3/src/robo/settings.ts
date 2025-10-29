@@ -141,6 +141,7 @@ export class Settings {
 		if (RoboArgs.useMongo()) {
 			// first try to get the bot data from the DB
 			const botRecords = await BotModel.find({botname: botname})
+			settings.settingsLogger.info(`Loaded ${botRecords.length} node records`)
 			if (botRecords.length > 1) {
 				// starting with 3.3.0 the individual node records themselves are being persisted/versioned, 
 				// not the top level object itself, so we can set the object to that version to indicate there
@@ -154,6 +155,7 @@ export class Settings {
 			else if (botRecords.length == 1) {
 				const objVersion = semver.coerce(String(botRecords[0].details.version))!
 				if (semver.lt(objVersion, '3.3.0')) {
+					settings.settingsLogger.info(`Migrated from per bot to per node records`)
 					settings.object = botRecords[0].details
 					BotModel.deleteOne({_id: botRecords[0]._id})
 				}
@@ -215,6 +217,7 @@ export class Settings {
 
 		// Transition slack messages out of the settings object and into the database
 		if (loadedFromFile && RoboArgs.useMongo()) {
+			settings.settingsLogger.info("Migrated settings from json to MongoDB")
 			await migrateMessagesToDB(settings)
 		}
 

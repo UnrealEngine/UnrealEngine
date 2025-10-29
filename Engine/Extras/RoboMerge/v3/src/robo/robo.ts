@@ -275,9 +275,12 @@ settingsInit(args)
 if (RoboArgs.useMongo()) {
 	var mongoose = require('mongoose')
 	mongoose.connect(args.mongoDB_URI)
-	mongoose.connection.on('connected', () => doDBPersistedMessagesHousekeeping())
+	mongoose.connection.on('connected', () => {
+		roboStartupLogger.info(`MongoDB Connected`)
+		doDBPersistedMessagesHousekeeping()
+	})
 	mongoose.connection.on('error', (err: any) => {
-		console.log(`MongoDB Connection Error: ${err}`)
+		roboStartupLogger.error(`MongoDB Connection Error: ${err}`)
 		process.exit(1);
 	})
 }
