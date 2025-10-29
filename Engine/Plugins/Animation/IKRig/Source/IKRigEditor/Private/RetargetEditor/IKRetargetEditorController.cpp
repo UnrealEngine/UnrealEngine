@@ -35,6 +35,8 @@
 #include "RigEditor/IKRigStructViewer.h"
 #include "Styling/AppStyle.h"
 
+#include "Misc/ITransaction.h"
+
 #define LOCTEXT_NAMESPACE "IKRetargetEditorController"
 
 
@@ -195,6 +197,37 @@ void FIKRetargetEditorController::Close()
 	{
 		BoundIKRig.UnBind();
 	}
+}
+
+bool FIKRetargetEditorController::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	auto TransactionIncludesObject = [&InContext, &TransactionObjectContexts](UObject * Object)
+	{
+		if (InContext.PrimaryObject == Object)
+		{
+			return true;		
+		}
+		for (const TPair<UObject*, FTransactionObjectEvent>& ObjectTransactionPair : TransactionObjectContexts)
+		{
+			if (ObjectTransactionPair.Get<0>() == Object)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const UIKRetargeter* Asset = AssetController->GetAsset();
+	if (Asset)
+	{
+		const bool bIncludesAssetControllerObject = TransactionIncludesObject(AssetController) || TransactionIncludesObject(AssetController->GetAsset());
+		const bool bIncludesSourceRig = TransactionIncludesObject(Asset->GetIKRigWriteable(ERetargetSourceOrTarget::Source));
+		const bool bIncludesTargetRig = TransactionIncludesObject(Asset->GetIKRigWriteable(ERetargetSourceOrTarget::Target));
+
+		return bIncludesAssetControllerObject || bIncludesSourceRig || bIncludesTargetRig;
+	}
+		
+	return false;
 }
 
 void FIKRetargetEditorController::PostUndo(bool bSuccess)

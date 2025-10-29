@@ -12,6 +12,8 @@
 #include "Widgets/SWindow.h"
 #include "EditorUndoClient.h"
 
+#include "Misc/TransactionObjectEvent.h"
+
 class SRetargetOpStack;
 enum class ERetargetSourceOrTarget : uint8;
 class SIKRetargetHierarchy;
@@ -88,7 +90,8 @@ public:
 
 	/** FSelfRegisteringEditorUndoClient interface */
 	virtual void PostUndo( bool bSuccess );
-	virtual void PostRedo( bool bSuccess );
+	virtual void PostRedo(bool bSuccess);
+	virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const;	
 	/** END FSelfRegisteringEditorUndoClient interface */
 	
 	// Bind callbacks to this IK Rig
