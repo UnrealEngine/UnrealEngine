@@ -25,6 +25,7 @@
 #include "Misc/OptionalFwd.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PackageSegment.h"
+#include "Misc/SourceLocation.h"
 #include "Serialization/Archive.h"
 #include "Serialization/BulkDataCookedIndex.h"
 #include "Serialization/CustomVersion.h"
@@ -764,13 +765,13 @@ public:
 	 *
 	 * @param	LockFlags	Flags determining lock behavior
 	 */
-	COREUOBJECT_API void* Lock( uint32 LockFlags );
+	COREUOBJECT_API void* Lock(uint32 LockFlags, UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	/**
 	 * Locks the bulk data and returns a read-only pointer to it.
 	 * This variant can be called on a const bulkdata
 	 */
-	COREUOBJECT_API const void* LockReadOnly() const;
+	COREUOBJECT_API const void* LockReadOnly(UE::FSourceLocation Location = UE::FSourceLocation::Current()) const;
 
 	/**
 	 * Change size of locked bulk data. Only valid if locked via read-write lock.
@@ -1018,6 +1019,9 @@ protected:
 	FLinkerLoad*			Linker = nullptr;
 	/** The index to which the cooked version of the bulkdata payload should be assigned*/
 	FBulkDataCookedIndex	CookedIndex;
+#if DO_CHECK
+	TOptional<UE::FSourceLocation> LockSourceLocation;
+#endif
 #endif // WITH_EDITOR
 	   //
 #if !USE_RUNTIME_BULKDATA
