@@ -7,6 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Widgets/SCompoundWidget.h"
+#include "ToolMenus.h"
 
 #include "SChaosVDMainTab.generated.h"
 
@@ -207,7 +208,7 @@ private:
 	void CombineOpenSessions();
 
 	void GenerateMainWindowMenu();
-	void GenerateRecentFilesMenu(FMenuBuilder& MenuBuilder);
+	void GenerateRecentFilesMenu(FMenuBuilder& MenuBuilder, UToolMenu* Menu);
 
 	FReply BrowseAndOpenChaosVDRecording();
 
