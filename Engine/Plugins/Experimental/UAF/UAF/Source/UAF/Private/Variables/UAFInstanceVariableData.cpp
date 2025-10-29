@@ -208,7 +208,7 @@ void FUAFInstanceVariableData::RebuildNameMaps()
 					for (int32 VariableIndex = 0; VariableIndex < NumVariablesInSet; ++VariableIndex)
 					{
 						FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
-						VariablesMap.Add(FAnimNextVariableReference(Descs[VariableIndex].Name, Asset), Mapping);
+						VariablesMap.Add(FAnimNextVariableReference::FromName(Descs[VariableIndex].Name, Asset), Mapping);
 						LegacyVariableNameMap.Add(Descs[VariableIndex].Name, Mapping);
 					}
 				}
@@ -226,7 +226,7 @@ void FUAFInstanceVariableData::RebuildNameMaps()
 					{
 						FName Name = Properties[VariableIndex].Property->GetFName();
 						FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
-						VariablesMap.Add(FAnimNextVariableReference(Name, Struct), Mapping);
+						VariablesMap.Add(FAnimNextVariableReference::FromProperty(Properties[VariableIndex].Property, Struct), Mapping);
 						LegacyVariableNameMap.Add(Name, Mapping);
 					}
 				}

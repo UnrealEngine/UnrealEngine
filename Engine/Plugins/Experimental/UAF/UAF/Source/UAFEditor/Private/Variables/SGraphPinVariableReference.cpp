@@ -37,8 +37,7 @@ void SGraphPinVariableReference::Construct(const FArguments& InArgs, UEdGraphPin
 		FilterType = FAnimNextParamType::FromString(AllowedType);
 	}
 
-	VariableReferenceStruct = CastChecked<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get());
-
+	check(CastChecked<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get()) == FAnimNextVariableReference::StaticStruct());
 	if (URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node))
 	{
 		ModelPin = RigVMEdGraphNode->GetModelNode()->FindPin(InPin->GetFName().ToString());
@@ -60,15 +59,10 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 		{
 			FScopedTransaction Transaction(LOCTEXT("SelectVariable", "Select Variable"));
 
+			FAnimNextVariableReference Reference = FAnimNextVariableReference(InVariableReference);
 			FString ValueAsString;
-			if(VariableReferenceStruct == FAnimNextSoftVariableReference::StaticStruct())
 			{
-				FAnimNextSoftVariableReference::StaticStruct()->ExportText(ValueAsString, &InVariableReference, nullptr, nullptr, PPF_None, nullptr);
-			}
-			else if(VariableReferenceStruct == FAnimNextVariableReference::StaticStruct())
-			{
-				FAnimNextVariableReference VariableReference(InVariableReference);
-				FAnimNextVariableReference::StaticStruct()->ExportText(ValueAsString, &VariableReference, nullptr, nullptr, PPF_None, nullptr);
+				FAnimNextVariableReference::StaticStruct()->ExportText(ValueAsString, &Reference, nullptr, nullptr, PPF_None, nullptr);
 			}
 
 			GraphPinObj->Modify();
@@ -140,16 +134,9 @@ void SGraphPinVariableReference::UpdateCachedData()
 
 	if(DefaultValueBuilder.Len() > 0)
 	{
-		if(VariableReferenceStruct == FAnimNextSoftVariableReference::StaticStruct())
-		{
-			FAnimNextSoftVariableReference::StaticStruct()->ImportText(DefaultValueBuilder.ToString(), &CachedVariableReference, nullptr, PPF_None, nullptr, FAnimNextSoftVariableReference::StaticStruct()->GetName());
-		}
-		else if(VariableReferenceStruct == FAnimNextVariableReference::StaticStruct())
-		{
-			FAnimNextVariableReference VariableReference;
-			FAnimNextVariableReference::StaticStruct()->ImportText(DefaultValueBuilder.ToString(), &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
-			CachedVariableReference = FAnimNextSoftVariableReference(VariableReference);
-		}
+		FAnimNextVariableReference VariableReference;
+		FAnimNextVariableReference::StaticStruct()->ImportText(DefaultValueBuilder.ToString(), &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
+		CachedVariableReference = FAnimNextSoftVariableReference(VariableReference);
 	}
 
 	if (!CachedVariableReference.IsNone())

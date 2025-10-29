@@ -3,6 +3,7 @@
 #include "AnimNextUncookedOnlyModule.h"
 
 #include "AnimNextAssetWorkspaceAssetUserData.h"
+#include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Engine/Blueprint.h"
 #include "Modules/ModuleManager.h"
@@ -50,6 +51,95 @@ void FModule::UnregisterVariableBindingType(FName InStructName)
 TSharedPtr<IVariableBindingType> FModule::FindVariableBindingType(const UScriptStruct* InStruct) const
 {
 	return VariableBindingTypes.FindRef(*InStruct->GetPathName());
+}
+
+FGuid FModule::GetVariableGuidByName(const FName InName, const UObject* InObject) const
+{
+	FGuid Guid;
+
+	if (InObject)
+	{
+		const_cast<UObject*>(InObject)->ConditionalPreload();
+		const_cast<UObject*>(InObject)->ConditionalPostLoad();
+		
+		auto GetGuidFromEditorData = [InName, &Guid](const UAnimNextRigVMAssetEditorData* EditorData)
+		{
+			if (UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(InName)))
+			{
+				Guid = VariableEntry->GetGuid();
+			}
+		};
+	
+		if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InObject))
+		{
+			GetGuidFromEditorData(FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset));
+		}
+		else if (const UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(InObject))
+		{
+			GetGuidFromEditorData(EditorData);
+		}
+		else if (const UScriptStruct* Struct = Cast<UScriptStruct>(InObject))
+		{
+			const FName RedirectedName = FProperty::FindRedirectedPropertyName(Struct, InName);	
+			if (const FProperty* FoundProperty = Struct->FindPropertyByName(RedirectedName != NAME_None ? RedirectedName : InName))
+			{
+				Guid = FUtils::GenerateScriptStructPropertyGUID(FoundProperty);
+			}
+		}
+	}
+	
+	
+	return Guid;
+}
+
+FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const
+{
+	auto GetNameFromEditorData = [InGuid](const UAnimNextRigVMAssetEditorData* EditorData)-> FName
+	{
+		const UAnimNextVariableEntry* Entry = nullptr;
+		EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([InGuid, &Entry](const UAnimNextVariableEntry* VariableEntry)
+			{
+				if (VariableEntry->GetGuid() == InGuid)
+				{
+					Entry = VariableEntry;
+					return false;
+				}
+				
+				return true;
+			});
+		
+		return Entry ? Entry->GetVariableName() : NAME_None;
+	};
+	
+	
+	if (InObject)
+	{
+		const_cast<UObject*>(InObject)->ConditionalPreload();
+		const_cast<UObject*>(InObject)->ConditionalPostLoad();
+	
+		if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InObject))
+		{
+			return GetNameFromEditorData(FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset));
+		}
+		else if (const UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(InObject))
+		{
+			return GetNameFromEditorData(EditorData);
+		}
+		else if (const UScriptStruct* Struct = Cast<UScriptStruct>(InObject))
+		{
+			// Optimize using caching map?
+			for (TFieldIterator<FProperty> PropertyIt(Struct); PropertyIt; ++PropertyIt)
+			{
+				const FGuid PropertyGuid = FUtils::GenerateScriptStructPropertyGUID(*PropertyIt);
+				if (PropertyGuid == InGuid)
+				{
+					return PropertyIt->GetFName();
+				}
+			}
+		}
+	}
+	
+	return NAME_None;
 }
 
 }

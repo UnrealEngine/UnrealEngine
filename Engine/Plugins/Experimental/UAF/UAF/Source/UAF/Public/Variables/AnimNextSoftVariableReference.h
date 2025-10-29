@@ -2,27 +2,24 @@
 
 #pragma once
 
-#include "AnimNextSoftVariableReference.generated.h"
+#include "AnimNextVariableReference.h"
+#include "UObject/SoftObjectPath.h"
 
 class UAnimNextRigVMAsset;
 struct FAnimNextVariableReference;
 
 // A soft reference to an AnimNext variable
-USTRUCT(BlueprintType)
 struct FAnimNextSoftVariableReference
 {
-	GENERATED_BODY()
-
 	FAnimNextSoftVariableReference() = default;
 
-	// Construct a soft reference to an asset/struct variable
-	explicit FAnimNextSoftVariableReference(FName InName, const FSoftObjectPath& InSoftObjectPath)
-		: Name(InName)
-		, SoftObjectPath(InSoftObjectPath)
-	{}
+	// Construct a soft reference from a FName
+	UAF_API static FAnimNextSoftVariableReference FromName(FName InName, const FSoftObjectPath& InSoftObjectPath)
+	{
+		return FAnimNextSoftVariableReference(InName, InSoftObjectPath);
+	}
 
-	// Construct a soft reference from a hard reference
-	UAF_API explicit FAnimNextSoftVariableReference(const FAnimNextVariableReference& InVariableReference);
+	UAF_API explicit FAnimNextSoftVariableReference(const FAnimNextVariableReference& VariableReference) : Name(VariableReference.GetName()), SoftObjectPath(VariableReference.GetObject()) {}
 
 	// Get the name of the variable
 	FName GetName() const
@@ -63,13 +60,17 @@ struct FAnimNextSoftVariableReference
 	{
 		return HashCombineFast(GetTypeHash(InKey.Name), GetTypeHash(InKey.SoftObjectPath));
 	}
+private:
+	FAnimNextSoftVariableReference(FName InName, const FSoftObjectPath& InSoftObjectPath)
+		   : Name(InName)
+		   , SoftObjectPath(InSoftObjectPath)
+	{}
 
 private:
 	// The name of the variable
-	UPROPERTY(EditAnywhere, Category = Variable)
 	FName Name;
 
 	// The asset or struct that the variable reference is contained in
-	UPROPERTY(EditAnywhere, Category = Variable)
 	FSoftObjectPath SoftObjectPath;
 };
+

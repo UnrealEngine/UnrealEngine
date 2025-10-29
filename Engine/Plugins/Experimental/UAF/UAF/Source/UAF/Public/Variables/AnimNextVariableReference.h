@@ -2,10 +2,17 @@
 
 #pragma once
 
+#include "Misc/Guid.h"
+
 #include "AnimNextVariableReference.generated.h"
 
 class UAnimNextRigVMAsset;
 struct FAnimNextSoftVariableReference;
+
+namespace UE::UAF::Tests
+{
+class FVariableReferenceTest;
+}
 
 // A reference to an AnimNext variable
 USTRUCT(BlueprintType)
@@ -15,6 +22,23 @@ struct FAnimNextVariableReference
 
 	FAnimNextVariableReference() = default;
 
+	// Construct a reference from an existing soft reference. NOTE: can load the object
+	//UAF_API static FAnimNextVariableReference FromSoftReference(const FAnimNextSoftVariableReference& InSoftReference);
+
+	// Construct a reference to a struct variable.
+	UAF_API static FAnimNextVariableReference FromProperty(const FProperty* InProperty, const UScriptStruct* InStruct);
+
+	// Construct a reference to an asset/struct variable using its name.
+	UAF_API static FAnimNextVariableReference FromName(FName InName, const UObject* InObject);
+	
+#if WITH_EDITOR
+	// Construct a reference to an asset/struct variable using its guid and name. (Editor only)
+	UAF_API static FAnimNextVariableReference FromNameAndGuid(FName InName, FGuid InGuid, const UObject* InObject);
+	
+	UAF_API bool Serialize(FArchive& Ar);
+	UAF_API void PostSerialize(const FArchive& Ar);
+#endif // WITH_EDITOR
+
 	// Legacy constructor from an FName
 	UE_DEPRECATED(5.6, "Constructor should no longer be used, please use constructor that takes an asset or a struct")
 	explicit FAnimNextVariableReference(FName InName)
@@ -22,14 +46,13 @@ struct FAnimNextVariableReference
 	{
 	}
 
-	// Construct a reference to an asset variable from a soft reference. NOTE: can load the object
-	UAF_API explicit FAnimNextVariableReference(const FAnimNextSoftVariableReference& InSoftReference);
-
-	// Construct a reference to an asset variable
+	UE_DEPRECATED(5.8, "FAnimNextVariableReference constructor will become private please use FAnimNextVariableReference::From* APIs instead")
 	UAF_API explicit FAnimNextVariableReference(FName InName, const UAnimNextRigVMAsset* InAsset);
 
-	// Construct a reference to a struct variable
+	UE_DEPRECATED(5.8, "FAnimNextVariableReference constructor will become private please use FAnimNextVariableReference::From* APIs instead")
 	UAF_API explicit FAnimNextVariableReference(FName InName, const UScriptStruct* InStruct);
+
+	UAF_API explicit FAnimNextVariableReference(const FAnimNextSoftVariableReference& InSoftReference);
 
 	// Get the name of the variable
 	FName GetName() const
@@ -55,6 +78,10 @@ struct FAnimNextVariableReference
 	{
 		Name = NAME_None;
 		Object = nullptr;
+		CachedProperty = nullptr;
+#if WITH_EDITORONLY_DATA 
+		CachedGuid.Invalidate();		
+#endif // WITH_EDITORONLY_DATA
 	}
 
 	// Check whether refers to a valid variable
@@ -62,7 +89,11 @@ struct FAnimNextVariableReference
 
 	bool operator==(const FAnimNextVariableReference& InOther) const
 	{
-		return Name == InOther.Name && Object == InOther.Object;
+		return Name == InOther.Name && Object == InOther.Object
+#if WITH_EDITORONLY_DATA 
+			 && CachedGuid == InOther.CachedGuid
+#endif // WITH_EDITORONLY_DATA
+		;
 	}
 
 	bool operator!=(const FAnimNextVariableReference& InOther) const
@@ -72,11 +103,23 @@ struct FAnimNextVariableReference
 
 	friend uint32 GetTypeHash(const FAnimNextVariableReference& InKey)
 	{
-		return HashCombineFast(GetTypeHash(InKey.Name), GetTypeHash(InKey.Object));
+		return HashCombineFast(GetTypeHash(InKey.Name)
+			, GetTypeHash(InKey.Object)
+#if WITH_EDITORONLY_DATA
+			, GetTypeHash(InKey.CachedGuid)
+#endif // WITH_EDITORONLY_DATA
+			);
 	}
 
 	// Get the property associated with this variable. Returns null for invalid variables.
 	UAF_API const FProperty* ResolveProperty() const;
+
+private:
+	FAnimNextVariableReference(FName InName, FGuid InGuid, const UObject* InObject);
+
+#if WITH_EDITOR
+	static UAF_API void ValidateVariableNameAndGuid(FName& InOutName, FGuid& InOutGuid, const UObject* InSourceObject, const FString& OwnerName);
+#endif // WITH_EDITOR
 
 private:
 	// The name of the variable
@@ -90,4 +133,24 @@ private:
 
 	// Cached property used for resolving in GetProperty
 	mutable TFieldPath<const FProperty> CachedProperty;
+
+#if WITH_EDITORONLY_DATA
+	// GUID of the variable
+	UPROPERTY(VisibleAnywhere, Category = Variable)
+	FGuid CachedGuid;
+#endif // WITH_EDITORONLY_DATA
+
+	friend class UE::UAF::Tests::FVariableReferenceTest;
+};
+
+template<>
+struct TStructOpsTypeTraits<FAnimNextVariableReference> : public TStructOpsTypeTraitsBase2<FAnimNextVariableReference>
+{
+#if WITH_EDITOR
+	enum
+	{
+		WithSerializer = true,
+		WithPostSerialize = true,
+	};
+#endif
 };

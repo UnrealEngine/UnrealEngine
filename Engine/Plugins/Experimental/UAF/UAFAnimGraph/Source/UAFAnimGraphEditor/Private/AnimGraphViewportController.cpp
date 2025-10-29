@@ -37,9 +37,8 @@ namespace UE::UAF::Editor
 				UAFComponent->SetAsset(Module);
 				UAFComponent->RegisterComponent();
 				UAFComponent->InitializeComponent();
-		
-				FAnimNextVariableReference VariableReference("Graph", Module);
-				check(UAFComponent->SetVariable<TObjectPtr<UObject>>(VariableReference, Graph));
+
+				check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Module), Graph));
 
 				PreviewActors.Add(PreviewActor);
 			};

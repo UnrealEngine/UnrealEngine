@@ -50,7 +50,9 @@ struct FAnimNextExport
 
 	bool operator==(const FAnimNextExport& Other) const
 	{
-		return Identifier == Other.Identifier && Data.GetScriptStruct() == Other.Data.GetScriptStruct();
+		const UScriptStruct* ThisDataType = Data.GetScriptStruct();
+		const UScriptStruct* OtherDataType = Other.Data.GetScriptStruct();
+		return Identifier == Other.Identifier && ThisDataType == OtherDataType && (ThisDataType == nullptr || ThisDataType->CompareScriptStruct(Data.GetMemory(), Other.Data.GetMemory(), 0));
 	}
 
 	friend uint32 GetTypeHash(const FAnimNextExport& Entry)
@@ -96,10 +98,13 @@ struct FAnimNextVariableDeclarationData : public FAnimNextExportData
 	GENERATED_BODY()
 
 	FAnimNextVariableDeclarationData() = default;
-	FAnimNextVariableDeclarationData(const FAnimNextParamType& InType, const EAnimNextExportedVariableFlags& InFlags) : Type(InType), Flags(static_cast<uint32>(InFlags)) {}
+	FAnimNextVariableDeclarationData(const FAnimNextParamType& InType, const FGuid& InGuid, const EAnimNextExportedVariableFlags& InFlags) : Type(InType), Guid(InGuid), Flags(static_cast<uint32>(InFlags)) {}
 	
 	UPROPERTY()
 	FAnimNextParamType Type;
+	
+	UPROPERTY()
+	FGuid Guid;
 
 	UPROPERTY()
 	uint32 Flags = static_cast<uint32>(EAnimNextExportedVariableFlags::NoFlags);

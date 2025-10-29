@@ -37,6 +37,7 @@ namespace UE::UAF::UncookedOnly
 	struct FUtilsPrivate;
 	class FCompilationScope;
 	struct Compilation;
+	class FModule;
 }
 
 namespace UE::UAF::Editor
@@ -279,6 +280,7 @@ protected:
 	friend UE::UAF::Editor::SCommonOutliner;
 	friend UE::UAF::Editor::SVariablesView;
 	friend UAnimNextSharedVariableNode;
+	friend class UE::UAF::UncookedOnly::FModule;
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;

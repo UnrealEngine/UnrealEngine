@@ -44,12 +44,14 @@ namespace UE::UAF::Tests
 	class FVariables_UOLBindings;
 	class FEditor_AnimGraph_Variables;
 	class FDataInterfaceCompile;
+	class FVariableReferenceTest;
 }
 
 namespace UE::UAF::UncookedOnly
 {
 	struct FPublicVariablesImpl;
 	struct FUtils;
+	class FModule;
 }
 
 UCLASS(MinimalAPI, Category = "Variables", DisplayName = "Variable")
@@ -85,6 +87,8 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend struct UE::UAF::Editor::FVariablesOutlinerCategoryItem;
 	friend struct UE::UAF::Editor::FVariablesOutlinerEntryItem;
 	friend class UE::UAF::Editor::FVariablesOutlinerMode;
+	friend class UE::UAF::UncookedOnly::FModule;
+	friend class UE::UAF::Tests::FVariableReferenceTest;
 
 
 	UAnimNextVariableEntry();

@@ -4,7 +4,60 @@
 #include "AnimNextRigVMAsset.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 
+#if WITH_EDITOR
+#include "Modules/ModuleManager.h"
+#include "IAnimNextUncookedOnlyModule.h"
+#endif // WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableReference)
+
+FAnimNextVariableReference FAnimNextVariableReference::FromProperty(const FProperty* InProperty, const UScriptStruct* InStruct)
+{
+	check(InProperty && InStruct);
+	const FName Name = InProperty->GetFName();
+	check(Name != NAME_None);
+	FGuid Guid;
+#if WITH_EDITOR
+	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, InStruct);
+	if (!Guid.IsValid())
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %s in %s, variable might not exist on struct."), *Name.ToString(), *InStruct->GetPathName());
+	}
+#endif // WITH_EDITOR
+
+	return FAnimNextVariableReference(Name, Guid, InStruct);
+}
+
+FAnimNextVariableReference FAnimNextVariableReference::FromName(FName InName, const UObject* InObject)
+{
+	check(InObject && InName != NAME_None);
+	FGuid Guid;
+#if WITH_EDITOR
+	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(InName, InObject);
+	if (!Guid.IsValid())
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %s in %s, variable might not exist on object."), *InName.ToString(), *InObject->GetPathName());
+	}
+#endif // WITH_EDITOR
+
+	return FAnimNextVariableReference(InName, Guid, InObject);
+}
+
+FAnimNextVariableReference::FAnimNextVariableReference(FName InName, FGuid InGuid, const UObject* InObject)
+	: Name(InName)
+	, Object(InObject)
+#if WITH_EDITORONLY_DATA
+	, CachedGuid(InGuid)
+#endif // WITH_EDITORONLY_DATA
+{
+	check(InObject != nullptr);
+	
+#if WITH_EDITORONLY_DATA 
+	check(Name != NAME_None	|| InGuid.IsValid());
+#else
+	check(Name != NAME_None);
+#endif // WITH_EDITORONLY_DATA
+}
 
 FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariableReference& InSoftReference)
 	: Name(InSoftReference.GetName())
@@ -27,6 +80,93 @@ FAnimNextVariableReference::FAnimNextVariableReference(FName InName, const UScri
 	check(InStruct != nullptr);
 }
 
+#if WITH_EDITOR
+FAnimNextVariableReference FAnimNextVariableReference::FromNameAndGuid(FName InName, FGuid InGuid, const UObject* InObject)
+{
+	check(InObject && InName != NAME_None && InGuid.IsValid());
+	return FAnimNextVariableReference(InName, InGuid, InObject);
+}
+
+bool FAnimNextVariableReference::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	return false;
+}
+
+void FAnimNextVariableReference::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariableReferenceGUID)
+		{
+			if (Object)
+			{
+				const FGuid Guid =  UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, Object);
+				if (!Guid.IsValid())
+				{
+					UE_LOG(LogAnimation, Warning, TEXT("Could not find variable %s in %s referenced by %s, invalidating reference"), *Name.ToString(), *Object->GetPathName(), *Ar.GetArchiveState().GetArchiveName());
+				}
+
+				CachedGuid = Guid;
+			}
+		}
+		else if (Name != NAME_None)
+		{
+			ValidateVariableNameAndGuid(Name, CachedGuid, Object, Ar.GetArchiveState().GetArchiveName());
+		}
+	}
+}
+
+void FAnimNextVariableReference::ValidateVariableNameAndGuid(FName& InOutName, FGuid& InOutGuid, const UObject* InSourceObject, const FString& OwnerName)
+{
+	if (InSourceObject)
+	{
+		const FName CachedName = InOutName;
+		const FGuid CachedGuid = InOutGuid;
+
+		UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule& UncookedModule = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get();
+		const FName FoundName = UncookedModule.GetVariableNameByGuid(InOutGuid, InSourceObject);
+		if (FoundName == NAME_None)
+		{
+			const FGuid FoundGuid = UncookedModule.GetVariableGuidByName(InOutName, InSourceObject);
+			if (FoundGuid.IsValid())
+			{
+				InOutGuid = FoundGuid;
+				
+				const FName RedirectedName = UncookedModule.GetVariableNameByGuid(InOutGuid, InSourceObject);
+				if (RedirectedName != InOutName)
+				{
+					InOutName = RedirectedName;
+				}
+				
+				UE_LOG(LogAnimation, Warning, TEXT("Out-of-date variable reference to %s [%s] (now %s [%s]) from %s please re-save %s"), *CachedName.ToString(), *CachedGuid.ToString(), *InOutName.ToString(), *InOutGuid.ToString(), *InSourceObject->GetPathName(), *OwnerName);
+			}
+			else
+			{
+				// No guid or name, invalid reference
+				InOutName = NAME_None;
+				InOutGuid.Invalidate();
+
+				UE_LOG(LogAnimation, Warning, TEXT("Could not find variable %s in %s referenced by %s, invalidating (soft)reference"), *InOutName.ToString(), *InSourceObject->GetPathName(), *OwnerName);
+			}
+		}
+		else if (FoundName != InOutName)
+		{
+			InOutName = FoundName;
+			UE_LOG(LogAnimation, Warning, TEXT("Out-of-date variable reference to %s [%s] (now %s [%s]) from %s please re-save %s"), *CachedName.ToString(), *CachedGuid.ToString(), *FoundName.ToString(), *InOutGuid.ToString(), *InSourceObject->GetPathName(), *OwnerName);
+		}
+	}
+	// Only log warnings for reference with a valid name (but invalid source object)
+	else if (InOutName != NAME_None)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("Could not find variable %s referenced by %s as source object does not exist, invalidating reference"), *InOutName.ToString(), *OwnerName);
+
+		InOutName = NAME_None;
+		InOutGuid.Invalidate();
+	}
+}
+#endif // WITH_EDITOR
+
 bool FAnimNextVariableReference::IsValid() const
 {
 	// TODO: Remove legacy name-based lookup path when deprecations are all fixed up
@@ -44,9 +184,9 @@ const FProperty* FAnimNextVariableReference::ResolveProperty() const
 	{
 		if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(Object))
 		{
-			if (const FPropertyBagPropertyDesc* Desc = Asset->GetVariableDefaults().FindPropertyDescByName(Name))
+			if (const FPropertyBagPropertyDesc* NameDesc = Asset->GetVariableDefaults().FindPropertyDescByName(Name))
 			{
-				CachedProperty = Desc->CachedProperty;
+				CachedProperty = NameDesc->CachedProperty;
 			}
 		}
 		else if (const UScriptStruct* Struct = Cast<UScriptStruct>(Object))

@@ -6,6 +6,7 @@
 #include "PropertyEditorModule.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 
 class UAnimNextRigVMAsset;
@@ -41,12 +42,6 @@ private:
 	bool bIsContextSensitive = true;
 
 	bool bMultipleValues = false;
-};
-
-class FSoftVariableReferencePropertyCustomization : public FVariableReferencePropertyCustomization
-{
-	virtual void SetValue(const FAnimNextSoftVariableReference& InVariableReference, void* InValue) const override;
-	virtual FAnimNextSoftVariableReference GetValue(const void* InValue) const;
 };
 
 }

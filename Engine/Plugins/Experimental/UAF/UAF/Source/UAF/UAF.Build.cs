@@ -45,6 +45,20 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd"
 					}
 				);
+				
+				PrivateIncludePathModuleNames.AddRange(
+					new string[]
+					{
+						"UAFUncookedOnly",
+					}
+				);
+
+				DynamicallyLoadedModuleNames.AddRange(
+					new string[]
+					{
+						"UAFUncookedOnly"
+					}
+				);
 			}
 		}
 	}

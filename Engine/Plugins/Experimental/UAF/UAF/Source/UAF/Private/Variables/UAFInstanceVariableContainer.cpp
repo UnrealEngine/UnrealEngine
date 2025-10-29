@@ -863,7 +863,7 @@ void FUAFInstanceVariableContainer::GetAllVariablesOfType(const FAnimNextParamTy
 					Desc.ContainerTypes.GetFirstContainerType() == InType.GetContainerType() &&
 					Desc.ValueTypeObject == InType.GetValueTypeObject())
 				{
-					OutVariables.Add(FAnimNextVariableReference(Desc.Name, Asset));
+					OutVariables.Add(FAnimNextVariableReference::FromName(Desc.Name, Asset));
 				}
 			}
 			break;
@@ -875,7 +875,7 @@ void FUAFInstanceVariableContainer::GetAllVariablesOfType(const FAnimNextParamTy
 			{
 				if (PropertyInfo.Type == InType)
 				{
-					OutVariables.Add(FAnimNextVariableReference(PropertyInfo.Property->GetFName(), Struct));
+					OutVariables.Add(FAnimNextVariableReference::FromName(PropertyInfo.Property->GetFName(), Struct));
 				}
 			}
 			break;

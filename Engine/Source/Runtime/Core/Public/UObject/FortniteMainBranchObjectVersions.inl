@@ -703,5 +703,8 @@ FORTNITE_MAIN_VERSION(WorldPartitionDataLayerDefaultRuntimeState, 229)
 // Introducing FGuid to UAF variable entries
 FORTNITE_MAIN_VERSION(UAFVariablesGuid, 230)
 
+// Introducing FGuid cached to FAnimNext(Soft)VariableReference
+FORTNITE_MAIN_VERSION(UAFVariableReferenceGUID, 231)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

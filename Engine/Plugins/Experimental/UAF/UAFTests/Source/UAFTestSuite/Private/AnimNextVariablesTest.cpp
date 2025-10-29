@@ -469,7 +469,7 @@ namespace Private
 		template<typename Type>
 		static bool Test(FAutomationTestBase& Test, FAnimNextModuleInstance& InInstance, const TCHAR* InMemberName, const Type& InValue)
 		{
-			const FAnimNextVariableReference Reference(FName(InMemberName), FAnimNextParamTypeTestStruct::StaticStruct());
+			const FAnimNextVariableReference Reference = FAnimNextVariableReference::FromName(FName(InMemberName), FAnimNextParamTypeTestStruct::StaticStruct());
 			Test.AddErrorIfFalse(Reference.IsValid(), *FString::Printf(TEXT("FVariables_Shared -> Variable reference to %s was invalid."), InMemberName));
 			EPropertyBagResult SetResult = InInstance.SetVariable<Type>(Reference, InValue);
 			Test.AddErrorIfFalse(SetResult == EPropertyBagResult::Success, *FString::Printf(TEXT("FVariables_Shared -> SetVariable call for %s failed."), InMemberName));

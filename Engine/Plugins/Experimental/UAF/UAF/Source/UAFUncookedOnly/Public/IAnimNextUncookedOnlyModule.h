@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
 
 template<typename T> struct TInstancedStruct;
 
@@ -30,6 +31,18 @@ public:
 	// Find a variable binding type previously passed to RegisterVariableBindingType
 	// @param   InStruct         The struct type for this variable binding's data (must be a child struct of FAnimNextVariableBindingData)
 	virtual TSharedPtr<IVariableBindingType> FindVariableBindingType(const UScriptStruct* InInstanceIdStruct) const = 0;
+	
+	// Try and retrieve a valid FGuid representing the provided variable (by name) within the source object
+	// @param	InName			Name of the variable to retrieve the FGuid for
+	// @param	InObject		Object, supposed to be, containing the variable (UScriptStruct, UAnimNextRigVMAsset or UAnimNextRigVMAssetEditorData)
+	virtual FGuid GetVariableGuidByName(const FName InName, const UObject* InObject) const = 0; 
+	// Try and retrieve a valid FName representing the provided variable (by Guid) within the source object 
+
+	// @param	InGuid			FGuid of the variable to retrieve the FName for
+	// @param	InObject		Object, supposed to be, containing the variable (UScriptStruct, UAnimNextRigVMAsset or UAnimNextRigVMAssetEditorData)
+	virtual FName GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const = 0;
+	
+	static IAnimNextUncookedOnlyModule& Get() { return FModuleManager::Get().LoadModuleChecked<IAnimNextUncookedOnlyModule>("UAFUncookedOnly"); }
 };
 
 }

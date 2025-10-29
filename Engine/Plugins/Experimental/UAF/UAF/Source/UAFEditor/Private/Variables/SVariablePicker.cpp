@@ -103,8 +103,7 @@ void SVariablePicker::RefreshEntries()
 						
 						if(bHasInclusionFlags && !bHasExclusionFlags && Export.Identifier != NAME_None && VariableEntry->Type.IsValid())
 						{
-							FAnimNextSoftVariableReference VariableReference(Export.Identifier, ExportPair.Key.ToSoftObjectPath());
-
+							const FAnimNextSoftVariableReference VariableReference = FAnimNextSoftVariableReference::FromName(Export.Identifier, ExportPair.Key.ToSoftObjectPath());
 							if (!Args.OnFilterVariable.IsBound() || Args.OnFilterVariable.Execute(VariableReference) == EFilterVariableResult::Include)
 							{
 								if (!Args.OnFilterVariableType.IsBound() || Args.OnFilterVariableType.Execute(VariableEntry->Type) == EFilterVariableResult::Include)
@@ -138,11 +137,14 @@ bool SVariablePicker::GetFieldInfo(UE::PropertyViewer::SPropertyViewer::FHandle 
 		const FContainerInfo& ContainerInfo = CachedContainers[*ContainerIndexPtr];
 		if(FProperty* Property = InField.Get<FProperty>())
 		{
-			OutVariableReference = FAnimNextSoftVariableReference(Property->GetFName(), ContainerInfo.AssetData.ToSoftObjectPath());
+			OutVariableReference = FAnimNextSoftVariableReference::FromName(Property->GetFName(), ContainerInfo.AssetData.ToSoftObjectPath());
 			OutType = FAnimNextParamType::FromProperty(Property);
-		}
 
-		return true;
+			return true;
+		}
+		
+		OutVariableReference = FAnimNextSoftVariableReference();
+		OutType = FAnimNextParamType();
 	}
 
 	return false;
@@ -153,9 +155,10 @@ void SVariablePicker::HandleFieldPicked(UE::PropertyViewer::SPropertyViewer::FHa
 	if(InFields.Num() == 1)
 	{
 		FAnimNextParamType Type;
-		FAnimNextSoftVariableReference VariableReference;
-		if(GetFieldInfo(InHandle, InFields.Last(), VariableReference, Type))
+		FAnimNextSoftVariableReference SoftVariableReference;
+		if(GetFieldInfo(InHandle, InFields.Last(), SoftVariableReference, Type))
 		{
+			const FAnimNextSoftVariableReference VariableReference = FAnimNextSoftVariableReference::FromName(SoftVariableReference.GetName(), SoftVariableReference.GetSoftObjectPath());
 			if(ensure(Type.IsValid() && !VariableReference.IsNone()))
 			{
 				Args.OnVariablePicked.ExecuteIfBound(VariableReference, Type);

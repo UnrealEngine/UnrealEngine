@@ -197,7 +197,7 @@ namespace UE::UAFChooserEditor
 
 										PropertyType& Property = Parameter->GetMutable<PropertyType>();
 
-										Property.Variable = FAnimNextVariableReference(InBindingChain.Last().Field.GetFName(), SharedVariables);
+										Property.Variable = FAnimNextVariableReference::FromName(InBindingChain.Last().Field.GetFName(), SharedVariables);
 									}
 								}); 
 							

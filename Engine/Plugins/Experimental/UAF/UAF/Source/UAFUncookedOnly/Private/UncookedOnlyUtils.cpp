@@ -521,7 +521,7 @@ bool FUtils::RemoveSharedVariablesReference(UAnimNextRigVMAssetEditorData* InEdi
 	
 			VariableExports.ForEachExportOfType<FAnimNextVariableDeclarationData>([InEditorData, SharedVariablesPath](const FName& Identifier, const FAnimNextVariableDeclarationData& VariableDeclaration) -> bool
 			{
-				FAnimNextSoftVariableReference VariableReference(Identifier, SharedVariablesPath);
+				FAnimNextSoftVariableReference VariableReference = FAnimNextSoftVariableReference::FromName(Identifier, SharedVariablesPath);
 				FAnimNextSoftVariableReference EmptyReference;
 				ReplaceVariableReferences(InEditorData, VariableReference, EmptyReference);
 			
@@ -536,7 +536,7 @@ bool FUtils::RemoveSharedVariablesReference(UAnimNextRigVMAssetEditorData* InEdi
 				const FProperty* Property = *It;
 				if (Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
 				{	
-					FAnimNextSoftVariableReference VariableReference(Property->GetFName(), SharedVariablesPath);
+					FAnimNextSoftVariableReference VariableReference = FAnimNextSoftVariableReference::FromName(Property->GetFName(), SharedVariablesPath);
 					FAnimNextSoftVariableReference EmptyReference;
 					ReplaceVariableReferences(InEditorData, VariableReference, EmptyReference);
 				}
@@ -1103,15 +1103,15 @@ void FUtils::GetAssetVariableExports(const UAnimNextRigVMAssetEditorData* InEdit
 {
 	for(const UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
 	{
-		if(const IAnimNextRigVMExportInterface* ExportInterface = Cast<IAnimNextRigVMExportInterface>(Entry))
+		if(const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
 			EAnimNextExportedVariableFlags Flags = EAnimNextExportedVariableFlags::Declared | InFlags;
-			if(ExportInterface->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+			if(VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
 			{
 				Flags |= EAnimNextExportedVariableFlags::Public;
 			}
-						
-			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(ExportInterface->GetExportName(), ExportInterface->GetExportType(), Flags);
+
+			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(VariableEntry->GetExportName(), VariableEntry->GetExportType(), VariableEntry->GetGuid(), Flags);
 			AddParamToSet(ParameterExport, OutExports);
 		}
 		else if(const UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
@@ -1152,7 +1152,7 @@ void FUtils::GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNex
 		if(const FProperty* Property = *It)
 		{
 			const FName PropertyName = Property->GetFName();
-			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(PropertyName, FAnimNextParamType::FromProperty(Property), Flags);
+			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(PropertyName, FAnimNextParamType::FromProperty(Property), GenerateScriptStructPropertyGUID(Property), Flags);
 			AddParamToSet(ParameterExport, OutExports);
 		}
 	}
@@ -1614,7 +1614,7 @@ void FUtils::DeleteVariable(UAnimNextVariableEntry* VariableEntry, bool bSetupUn
 		
 		FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_DeleteVariable", "Modified Assets Delete Variable"), OuterRigVMAsset);
 		
-		const FAnimNextSoftVariableReference FindReference(VariableEntry->GetEntryName(), OuterRigVMAsset);
+		const FAnimNextVariableReference FindReference = FAnimNextVariableReference::FromName(VariableEntry->GetEntryName(), OuterRigVMAsset);
 
 		// Replace references with None
 		UAnimNextRigVMAssetEditorData* EditorData = GetEditorData<UAnimNextRigVMAssetEditorData>(OuterRigVMAsset);
@@ -1624,12 +1624,12 @@ void FUtils::DeleteVariable(UAnimNextVariableEntry* VariableEntry, bool bSetupUn
 		if (bIsPublicVariable)
 		{
 			constexpr bool bForceLoadReferencingAssets = false;
-			ReplaceVariableReferencesAcrossProject(FindReference, FAnimNextSoftVariableReference(), bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
+			ReplaceVariableReferencesAcrossProject(FAnimNextSoftVariableReference(FindReference), FAnimNextSoftVariableReference(), bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
 		}
 		else
 		{
 			// Otherwise replace, potential, local references only 
-			ReplaceVariableReferences(EditorData, FindReference, FAnimNextSoftVariableReference(), bSetupUndoRedo, bPrintPythonCommands);		
+			ReplaceVariableReferences(EditorData, FAnimNextSoftVariableReference(FindReference), FAnimNextSoftVariableReference(), bSetupUndoRedo, bPrintPythonCommands);
 		}
 
 		EditorData->RemoveEntry(VariableEntry);
@@ -1645,24 +1645,24 @@ void FUtils::RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName N
 
 		FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_RenameVariable", "Modified Assets Rename Variable"), OuterRigVMAsset);
 		
-		const FAnimNextSoftVariableReference FindReference(VariableEntry->GetEntryName(), OuterRigVMAsset);
+		const FAnimNextSoftVariableReference FindReference = FAnimNextSoftVariableReference::FromName(VariableEntry->GetEntryName(), OuterRigVMAsset);
 		
 		// Rename variable first
 		VariableEntry->SetEntryName(NewName);
 		
-		const FAnimNextSoftVariableReference ReplaceReference(NewName, OuterRigVMAsset);
+		const FAnimNextSoftVariableReference ReplaceReference = FAnimNextSoftVariableReference::FromName(NewName, OuterRigVMAsset);
 		
 		// Replace reference across project for public variables
 		const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
 		if (bIsPublicVariable)
 		{
 			constexpr bool bForceLoadReferencingAssets = false;
-			ReplaceVariableReferencesAcrossProject(FindReference, ReplaceReference, bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
+			ReplaceVariableReferencesAcrossProject(FAnimNextSoftVariableReference(FindReference), FAnimNextSoftVariableReference(ReplaceReference), bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
 		}
 		else
 		{
 			// Otherwise replace, potential, local references only 
-			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), FindReference, ReplaceReference, bSetupUndoRedo, bPrintPythonCommands);		
+			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), FAnimNextSoftVariableReference(FindReference), FAnimNextSoftVariableReference(ReplaceReference), bSetupUndoRedo, bPrintPythonCommands);		
 		}
 	}	
 }
@@ -1684,8 +1684,8 @@ UAnimNextVariableEntry* FUtils::MoveVariableToAsset(UAnimNextVariableEntry* Vari
 			UAnimNextVariableEntry* NewEntry = NewEditorData->AddVariable(VariableEntry->GetVariableName(), VariableEntry->GetType(), DefaultValueString, bSetupUndoRedo, bPrintPythonCommands);
 			check(NewEntry);
 
-			const FAnimNextSoftVariableReference FindReference(VariableEntry->GetEntryName(), CurrentOuter);
-			const FAnimNextSoftVariableReference ReplaceReference(VariableEntry->GetEntryName(), NewOuter);
+			const FAnimNextSoftVariableReference FindReference = FAnimNextSoftVariableReference::FromName(VariableEntry->GetEntryName(), CurrentOuter);
+			const FAnimNextSoftVariableReference ReplaceReference = FAnimNextSoftVariableReference::FromName(VariableEntry->GetEntryName(), NewOuter);
 
 			// Replace reference across project for public variables
 			const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
@@ -1696,8 +1696,8 @@ UAnimNextVariableEntry* FUtils::MoveVariableToAsset(UAnimNextVariableEntry* Vari
 			}
 			else
 			{
-				// Otherwise replace, potential, local references only 
-				ReplaceVariableReferences(CurrentEditorData, FindReference, ReplaceReference, bSetupUndoRedo, bPrintPythonCommands);		
+				// Otherwise replace, potential, local references only
+				ReplaceVariableReferences(CurrentEditorData, FindReference, ReplaceReference, bSetupUndoRedo, bPrintPythonCommands);
 			}
 
 			CurrentEditorData->RemoveEntry(VariableEntry, bSetupUndoRedo, bPrintPythonCommands);
@@ -1718,7 +1718,7 @@ void FUtils::SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimN
 
 		FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_SetVariableType", "Modified Assets Set Variable Type"), OuterRigVMAsset);
 		
-		const FAnimNextSoftVariableReference FindReference(VariableEntry->GetEntryName(), OuterRigVMAsset);
+		const FAnimNextSoftVariableReference FindReference = FAnimNextSoftVariableReference::FromName(VariableEntry->GetEntryName(), OuterRigVMAsset);
 		
 		// Change variable type first
 		VariableEntry->SetType(NewType);

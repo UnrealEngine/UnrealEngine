@@ -43,6 +43,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Common/Outliner/OutlinerItemMenuContexts.h"
 #include "Common/Outliner/SCommonOutliner.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerMode"
@@ -1389,8 +1390,8 @@ void FVariablesOutlinerMode::Paste() const
 					{
 						UAnimNextRigVMAssetEditorData* NewEditorData = TargetEditorData;
 						
-						const FAnimNextSoftVariableReference FindReference(VariableData.ParameterName, UncookedOnly::FUtils::GetAsset(CurrentEditorData));
-						const FAnimNextSoftVariableReference ReplaceReference(VariableData.ParameterName, UncookedOnly::FUtils::GetAsset(NewEditorData));
+						const FAnimNextSoftVariableReference FindReference = FAnimNextSoftVariableReference::FromName(VariableData.ParameterName, UncookedOnly::FUtils::GetAsset(CurrentEditorData));
+						const FAnimNextSoftVariableReference ReplaceReference = FAnimNextSoftVariableReference::FromName(VariableData.ParameterName, UncookedOnly::FUtils::GetAsset(NewEditorData));
 
 						UncookedOnly::FUtils::ReplaceVariableReferencesAcrossProject(FindReference, ReplaceReference);
 					}

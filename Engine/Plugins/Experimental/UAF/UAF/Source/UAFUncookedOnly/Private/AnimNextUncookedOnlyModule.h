@@ -24,6 +24,8 @@ private:
 	virtual void RegisterVariableBindingType(FName InStructName, TSharedPtr<IVariableBindingType> InType) override;
 	virtual void UnregisterVariableBindingType(FName InStructName) override;
 	virtual TSharedPtr<IVariableBindingType> FindVariableBindingType(const UScriptStruct* InInstanceIdStruct) const override;
+	virtual FGuid GetVariableGuidByName(const FName InName, const UObject* InObject) const override;
+	virtual FName GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const override;
 
 	TMap<FName, TSharedPtr<IVariableBindingType>> VariableBindingTypes;
 

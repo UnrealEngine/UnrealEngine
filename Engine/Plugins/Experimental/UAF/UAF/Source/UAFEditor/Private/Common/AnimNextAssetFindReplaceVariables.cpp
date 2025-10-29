@@ -17,6 +17,7 @@
 #include "Entries/AnimNextVariableEntry.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/SVariablePickerCombo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAssetFindReplaceVariables)
@@ -420,7 +421,7 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 
 void UAnimNextAssetFindReplaceVariables::SetFindReferenceFromEntry(const UAnimNextVariableEntry* InVariableEntry)
 {
-	SearchReference = FAnimNextSoftVariableReference(InVariableEntry->GetVariableName(), InVariableEntry->GetTypedOuter<UAnimNextRigVMAsset>());;
+	SearchReference = FAnimNextSoftVariableReference::FromName(InVariableEntry->GetVariableName(), InVariableEntry->GetTypedOuter<UAnimNextRigVMAsset>());;
 	SearchType = InVariableEntry->GetType();
 
 	RequestRefreshSearchResults();

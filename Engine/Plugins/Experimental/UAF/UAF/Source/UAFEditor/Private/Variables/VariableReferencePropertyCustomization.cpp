@@ -13,6 +13,7 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 #include "AnimNextRigVMAsset.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 
 #define LOCTEXT_NAMESPACE "VariableReferencePropertyCustomization"
 
@@ -171,7 +172,7 @@ void FVariableReferencePropertyCustomization::UpdateCachedData()
 		FAnimNextSoftVariableReference VariableReference = GetValue(RawData);
 		if(!CommonVariableReference.IsSet())
 		{
-			CommonVariableReference = VariableReference;
+			CommonVariableReference = FAnimNextSoftVariableReference(VariableReference);
 		}
 		else if(CommonVariableReference.GetValue() != VariableReference)
 		{
@@ -205,17 +206,6 @@ void FVariableReferencePropertyCustomization::UpdateCachedData()
 	{
 		CachedType = CommonType.GetValue();
 	}
-}
-
-void FSoftVariableReferencePropertyCustomization::SetValue(const FAnimNextSoftVariableReference& InVariableReference, void* InValue) const
-{
-	FAnimNextSoftVariableReference& VariableReference = *static_cast<FAnimNextSoftVariableReference*>(InValue);
-	VariableReference = InVariableReference;
-}
-
-FAnimNextSoftVariableReference FSoftVariableReferencePropertyCustomization::GetValue(const void* InValue) const
-{
-	return *static_cast<const FAnimNextSoftVariableReference*>(InValue);
 }
 
 }

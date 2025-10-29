@@ -52,8 +52,6 @@ private:
 	FAnimNextParamType CachedType;
 
 	TSharedPtr<SVariablePickerCombo> PickerCombo;
-
-	UScriptStruct* VariableReferenceStruct = nullptr; 
 };
 
 }
