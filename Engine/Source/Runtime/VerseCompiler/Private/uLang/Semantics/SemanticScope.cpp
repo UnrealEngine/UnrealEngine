@@ -84,11 +84,8 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
         }
         else
         {
-            // This can happen for the built-in Verse definitions. Just use the module as the
-            // package root.
-            ULANG_ASSERTF(IsBuiltInScope(),
-                "Did not expect null package for %s",
-                GetScopePath('/', EPathMode::PrefixSeparator).AsCString());
+            // Fall back to using using the module as the package root.
+            ULANG_ERRORF("Did not expect null package for %s", GetScopePath('/', EPathMode::PrefixSeparator).AsCString());
             PackageRootScope = GetModule();
         }
 

@@ -21,7 +21,7 @@ CClass::CClass(
     CClass* Superclass /*= nullptr*/,
     TArray<CInterface*>&& SuperInterfaces /*= {}*/,
     EStructOrClass StructOrClass /*= EStructOrClass::Class*/,
-    SEffectSet ConstructorEffects /*= EffectSets::ClassDefault*/)
+    SEffectSet ConstructorEffects /*= EffectSets::ClassAndInterfaceDefault*/)
     : CClass(&EnclosingScope, Definition, StructOrClass, Superclass, Move(SuperInterfaces), ConstructorEffects, this, {})
 {
 }
