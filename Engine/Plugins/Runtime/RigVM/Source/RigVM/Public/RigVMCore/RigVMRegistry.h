@@ -684,6 +684,13 @@ public:
 		}
 	};
 
+	class FSuspendPluginUnmounting
+	{
+	public:
+		UE_NODISCARD_CTOR FSuspendPluginUnmounting() { SuspendGlobalUnmount(); }
+		~FSuspendPluginUnmounting() { ResumeGlobalUnmount(); }
+	};
+
 	// Returns the singleton registry
 	static RIGVM_API FRigVMRegistry_RWLock& Get();
 
@@ -1538,6 +1545,9 @@ private:
 	static void EnsureLocked(ELockType InLockType);
 
 	UE_API void Initialize_NoLock();
+	
+	UE_API static void SuspendGlobalUnmount();
+	UE_API static void ResumeGlobalUnmount();
 
 	mutable FTransactionallySafeRWLock Lock;
 	mutable std::atomic<ELockType> LockType = LockType_Invalid;
