@@ -700,6 +700,19 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 		FRigVMGraphVariableDescription NewVariable;
 		NewVariable.Name = BPVariable.VarName;
 		NewVariable.DefaultValue = BPVariable.DefaultValue;
+		if (NewVariable.DefaultValue.IsEmpty() && GeneratedClass)
+		{
+			if (const FProperty* Property = GeneratedClass->FindPropertyByName(NewVariable.Name))
+			{
+				if (const URigVMHost* CDO = Cast<URigVMHost>(GeneratedClass->GetDefaultObject(true)))
+				{
+					if (const void* PropertyAddr = Property->ContainerPtrToValuePtr<void>(CDO))
+					{
+						Property->ExportTextItem_Direct(NewVariable.DefaultValue, PropertyAddr, PropertyAddr, nullptr, PPF_SerializedAsImportText);
+					}
+				}
+			}
+		}
 		NewVariable.Category = BPVariable.Category;
 		FString CPPType;
 		UObject* CPPTypeObject;

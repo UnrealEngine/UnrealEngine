@@ -1,0 +1,50 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Dom/JsonObject.h"
+#include "Policies/PrettyJsonPrintPolicy.h"
+#include "Serialization/JsonWriter.h"
+#include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMFunction.h"
+#include "RigVMCore/RigVMDispatchFactory.h"
+
+class IRigVMAssetInterface;
+class URigVMGraph;
+class URigVMNode;
+class URigVMPin;
+class URigVMLink;
+struct FRigVMGraphVariableDescription;
+
+namespace RigVMJsonUtils
+{
+	template <class CharType>
+	struct TRigVMJsonPrintPolicy
+	: public TPrettyJsonPrintPolicy<CharType>
+	{
+	};
+
+	typedef TJsonWriter< TCHAR, TRigVMJsonPrintPolicy< TCHAR > > FJsonWriter; 
+	typedef TSharedRef< FJsonWriter > FJsonWriterRef;
+	typedef TJsonWriterFactory< TCHAR, TRigVMJsonPrintPolicy< TCHAR > > FJsonFactory; 
+
+	RIGVMDEVELOPER_API FJsonWriterRef MakeJsonWriter(FString& OutJsonText);
+
+	// introspection for the registry
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> AvailableNodesToJson(FRigVMRegistryHandle& InRegistry, TFunction<bool(const UScriptStruct*)> InFilterCallback);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMFunction* InFunction);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMDispatchFactory* InFactory);
+	RIGVMDEVELOPER_API void GenericStructAttributesToJson(FRigVMRegistryHandle& InRegistry, const UScriptStruct* InStruct, FJsonObject* OutJsonObject);
+
+	// introspection for existing graphs
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const IRigVMAssetInterface* InAsset);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMGraph* InGraph, bool bOnlySelection = false);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMNode* InNode);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMPin* InPin);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMLink* InLink);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMGraphVariableDescription& InVariable);
+
+	// string conversion
+	RIGVMDEVELOPER_API FString StructValueToJson(const UScriptStruct* InScriptStruct, const void* InMemory);
+}
