@@ -37,6 +37,8 @@ public:
 	bool bExportAttributeCurves = true;
 	UPROPERTY(BlueprintReadWrite, Category = Property)
 	bool bExportMaterialCurves = true;
+	UPROPERTY(BlueprintReadWrite, Category = Property)
+	bool bSetRetargetSourceAsset = true;
 	UPROPERTY(BlueprintReadWrite, Category = Property);
 	EAnimInterpolationType Interpolation = EAnimInterpolationType::Linear;
 	UPROPERTY(BlueprintReadWrite, Category = Property);
