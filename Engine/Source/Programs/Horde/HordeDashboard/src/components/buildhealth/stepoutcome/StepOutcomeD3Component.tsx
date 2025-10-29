@@ -459,11 +459,12 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .data([rowData])
                 .join(
                     enter => enter.append("td").attr("class", "step-name").text(d => d.stepName),
-                    update => update.text(d => d.stepName),
+                    update => update,
                     exit => exit.remove()
                 );
 
-            cells.style("position", "sticky")
+            cells.html(d => d.isLabel ? `<span style="background-color: ${theme.semanticColors.bodyBackgroundHovered};">${d.stepName}</span>` : `<span>${d.stepName}</span>`)
+                .style("position", "sticky")
                 .style("left", "32px")
                 .style("z-index", "1")
                 .style("background-color", modeColors.content)
@@ -473,7 +474,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("padding-left", "8px")
                 .style("text-overflow", "ellipsis")
                 .style("box-sizing", "border-box")
-                .text(d => `${d.stepName}`)
                 .on("mouseover", function (_event, stepNameHeader) {
                     d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
 
@@ -580,7 +580,12 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                     tooltipContent.appendChild(jobDiv);
 
                                     const stepDiv = document.createElement("div");
-                                    stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${entry?.name ?? "-"}</p>`;
+                                    if (isLabelOutcome(entry)) {
+                                        stepDiv.innerHTML = `<strong>Label:</strong><p class="${tooltipClasses.tooltipLine}">${entry?.name ?? "-"}</p>`;
+                                    }
+                                    else {
+                                        stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${entry?.name ?? "-"}</p>`;
+                                    }
                                     tooltipContent.appendChild(stepDiv);
 
                                     attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
