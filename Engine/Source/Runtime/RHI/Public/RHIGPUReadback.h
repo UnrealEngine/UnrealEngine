@@ -40,6 +40,15 @@ public:
 		return !Fence || Fence->Poll(GPUMask);
 	}
 
+	/** Reset the ready state */
+	inline void ResetReady()
+	{
+		if (Fence)
+		{
+			Fence->Clear();
+		}
+	}
+
 	void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 	{
 		if (Fence)
