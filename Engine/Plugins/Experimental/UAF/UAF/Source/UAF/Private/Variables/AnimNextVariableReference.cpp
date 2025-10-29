@@ -64,6 +64,17 @@ FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariab
 	, Object(InSoftReference.GetSoftObjectPath().TryLoad())
 {
 	check(Object == nullptr || Object->IsA<UAnimNextRigVMAsset>() || Object->IsA<UScriptStruct>());
+
+#if WITH_EDITOR
+	if (Object != nullptr)
+	{
+		CachedGuid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, Object);
+		if (!CachedGuid.IsValid())
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %s in %s, variable might not exist on object."), *Name.ToString(), *Object->GetPathName());
+		}
+	}
+#endif // WITH_EDITOR
 }
 
 FAnimNextVariableReference::FAnimNextVariableReference(FName InName, const UAnimNextRigVMAsset* InAsset)

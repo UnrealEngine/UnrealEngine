@@ -137,8 +137,22 @@ private:
 	// Legacy name-based mappings of variables
 	TMap<FName, FVariableMapping> LegacyVariableNameMap;
 
+	// We override the default equality/hash to ignore the GUID since they aren't needed for runtime purposes (editor only)
+	struct FVariableMapKeyFuncs : TDefaultMapHashableKeyFuncs<FAnimNextVariableReference, FVariableMapping, false>
+	{
+		static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, KeyInitType B)
+		{
+			return A.GetName() == B.GetName() && A.GetObject() == B.GetObject();
+		}
+
+		static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyInitType Key)
+		{
+			return HashCombineFast(GetTypeHash(Key.GetName()), GetTypeHash(Key.GetObject()));
+		}
+	};
+
 	// Map of variable ref -> FVariableMapping
-	TMap<FAnimNextVariableReference, FVariableMapping> VariablesMap;
+	TMap<FAnimNextVariableReference, FVariableMapping, FDefaultSetAllocator, FVariableMapKeyFuncs> VariablesMap;
 
 	// Total count of all variables
 	int32 NumAllVariables = 0;
