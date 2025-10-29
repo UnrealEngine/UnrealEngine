@@ -1259,6 +1259,7 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 							FLevelSequenceAnimSequenceLinkItem LevelAnimLinkItem;
 							LevelAnimLinkItem.SkelTrackGuid = ActorTrackGuid;
 							LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
+							LevelAnimLinkItem.bSetRetargetSourceAsset = false;
 							LevelAnimLinkItem.bExportMorphTargets = true;
 							LevelAnimLinkItem.bExportAttributeCurves = true;
 							LevelAnimLinkItem.Interpolation = EAnimInterpolationType::Linear;

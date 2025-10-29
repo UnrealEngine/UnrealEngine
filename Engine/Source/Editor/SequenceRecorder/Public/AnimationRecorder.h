@@ -186,6 +186,8 @@ public:
 	ERichCurveTangentMode TangentMode;
 	/** Serializer, if set we also store data out incrementally while running*/
 	FAnimationSerializer* AnimationSerializer;
+	/** Whether or not to set Retarget Source Asset*/
+	uint8 bSetRetargetSourceAsset : 1;
 	/** Whether or not to record transforms*/
 	uint8 bRecordTransforms : 1;
 	/** Whether or not to record morph targets*/

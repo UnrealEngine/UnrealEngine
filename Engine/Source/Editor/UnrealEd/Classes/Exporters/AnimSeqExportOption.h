@@ -42,6 +42,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export);	
 	bool bEvaluateAllSkeletalMeshComponents = true;
 
+	/** If enabled set the retarget source asset from current skel mesh component */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bSetRetargetSourceAsset = false;
+
 	/** This defines how values between keys are calculated for transforms*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export);
 	EAnimInterpolationType Interpolation = EAnimInterpolationType::Linear;
@@ -114,6 +118,7 @@ public:
 		bExportAttributeCurves = true;
 		bExportMaterialCurves = true;
 		bRecordInWorldSpace = false;
+		bSetRetargetSourceAsset = false;
 		Interpolation = EAnimInterpolationType::Linear;
 		CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
 		bEvaluateAllSkeletalMeshComponents = true;

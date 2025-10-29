@@ -298,11 +298,14 @@ void FAnimationRecorder::StartRecord(USkeletalMeshComponent* Component, UAnimSeq
 		}
 	}
 
-	AnimationObject->RetargetSource = Component->GetSkeletalMeshAsset() ? AnimSkeleton->GetRetargetSourceForMesh(Component->GetSkeletalMeshAsset()) : NAME_None;
-	if (AnimationObject->RetargetSource == NAME_None)
+	if (bSetRetargetSourceAsset)
 	{
-		AnimationObject->SetRetargetSourceAsset(Component->GetSkeletalMeshAsset());
-		AnimationObject->UpdateRetargetSourceAssetData();
+		AnimationObject->RetargetSource = Component->GetSkeletalMeshAsset() ? AnimSkeleton->GetRetargetSourceForMesh(Component->GetSkeletalMeshAsset()) : NAME_None;
+		if (AnimationObject->RetargetSource == NAME_None)
+		{
+			AnimationObject->SetRetargetSourceAsset(Component->GetSkeletalMeshAsset());
+			AnimationObject->UpdateRetargetSourceAssetData();
+		}
 	}
 
 	// record first-frame notifies
@@ -1198,6 +1201,7 @@ void FAnimRecorderInstance::InitInternal(USkeletalMeshComponent* InComponent, co
 	SkelComp = InComponent;
 	Recorder = MakeShareable(new FAnimationRecorder());
 	Recorder->SetSampleRateAndLength(Settings.SampleFrameRate, Settings.Length);
+	Recorder->bSetRetargetSourceAsset = Settings.bSetRetargetSourceAsset;
 	Recorder->bRecordLocalToWorld = Settings.bRecordInWorldSpace;
 	Recorder->Interpolation = Settings.Interpolation;
 	Recorder->InterpMode = Settings.InterpMode;
