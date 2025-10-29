@@ -1095,7 +1095,7 @@ void FPCGEditorModule::ClearExecutedStacks(const UPCGGraph* InContainingGraph)
 
 		if (StackPtr->HasObject(InContainingGraph))
 		{
-			ExecutedStacks.Remove(StackPtr);
+			Iterator.RemoveCurrent();
 
 			if (TSet<FPCGStackSharedPtr>* StacksForComponent = ExecutedStacksPerSource.Find(StackPtr->GetRootSource()))
 			{
