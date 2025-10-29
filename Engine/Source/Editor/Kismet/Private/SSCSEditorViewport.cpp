@@ -66,7 +66,11 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	case VMI_Unlit:
 	case VMI_Lit:
 	case VMI_BrushWireframe:
+	case VMI_Lit_Wireframe:
+	case VMI_ReflectionOverride:
+	case VMI_CollisionPawn:
 	case VMI_CollisionVisibility:
+	case VMI_PathTracing:
 	case VMI_Clay:
 	case VMI_Zebra:
 	case VMI_FrontBackFace:
@@ -186,16 +190,16 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 
 			// Add the "Camera" submenu.
 			{
-				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowCameraMovement()));
+				// Add camera options for viewport and show all options
+				UE::UnrealEd::FViewportCameraMenuOptions CameraMenuOptions;
+				CameraMenuOptions.ShowAll();
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(CameraMenuOptions));
 				
 				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
                 UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(SubmenuName);
                 FToolMenuSection& MovementSection = Submenu->FindOrAddSection("Movement");
                 MovementSection.AddMenuEntry(FBlueprintEditorCommands::Get().ResetCamera);
 			}
-
-			// TODO: Filter this menu with IsViewModeSupportedDelegate (see further down in this file) and remove the
-			// "Exposure" section.
 
 			// Add the "View Modes" sub menu.
 			{
@@ -215,16 +219,9 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			// Add the "Show" submenu.
+			// Add the "Show" submenu with all flags, exclude some level viewport specific flags below
 			{
-				RightSection.AddEntry(UE::UnrealEd::CreateShowSubmenu(FNewToolMenuDelegate::CreateLambda(
-					[](UToolMenu* Submenu) -> void
-					{
-						FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
-						UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowFloor);
-						UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowGrid);
-					})
-				));
+				RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
 			}
 
 			// Add the "Performance & Scalability" submenu.
@@ -264,9 +261,38 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 			UUnrealEdViewportToolbarContext* const ContextObject = NewObject<UUnrealEdViewportToolbarContext>();
 			ContextObject->Viewport = SharedThis(this);
 
+			// Filter unrelated/irrelevant flags for BP editor
+			const TArray<FEngineShowFlags::EShowFlag> ExcludedShowFlags
+			{
+				FEngineShowFlags::EShowFlag::SF_Atmosphere,
+				FEngineShowFlags::EShowFlag::SF_BSP,
+				FEngineShowFlags::EShowFlag::SF_Cloud,
+				FEngineShowFlags::EShowFlag::SF_Fog,
+				FEngineShowFlags::EShowFlag::SF_Landscape,
+				FEngineShowFlags::EShowFlag::SF_MediaPlanes,
+				FEngineShowFlags::EShowFlag::SF_Navigation,
+			};
+			ContextObject->ExcludedShowMenuFlags.Append(ExcludedShowFlags);
+
+			const TArray<EShowFlagGroup> ExcludedShowGroupFlags
+			{
+				EShowFlagGroup::SFG_PostProcess,
+				EShowFlagGroup::SFG_LightTypes,
+				EShowFlagGroup::SFG_LightingComponents,
+				EShowFlagGroup::SFG_LightingFeatures,
+				EShowFlagGroup::SFG_Lumen,
+				EShowFlagGroup::SFG_Nanite,
+				EShowFlagGroup::SFG_Developer,
+				EShowFlagGroup::SFG_Visualize,
+				EShowFlagGroup::SFG_Advanced,
+				EShowFlagGroup::SFG_Custom,
+			};
+			ContextObject->ExcludedShowMenuGroupFlags.Append(ExcludedShowGroupFlags);
+
 			// Setup the callback to filter available view modes
-			ContextObject->IsViewModeSupported =
-				UE::UnrealEd::IsViewModeSupportedDelegate::CreateStatic(&UE::SCSEditor::Private::IsViewModeSupported);
+			ContextObject->IsViewModeSupported = UE::UnrealEd::IsViewModeSupportedDelegate::CreateStatic(
+			 	&UE::SCSEditor::Private::IsViewModeSupported
+			);
 
 			// Setup the callback to hide/show specific sections
 			ContextObject->DoesViewModeMenuShowSection = UE::UnrealEd::DoesViewModeMenuShowSectionDelegate::CreateStatic(

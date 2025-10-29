@@ -16,7 +16,6 @@ class FEditorViewportClient;
 class FTabManager;
 class FText;
 class IPreviewProfileController;
-class IPreviewProfileController;
 class IPreviewLODController;
 class SEditorViewport;
 class UToolMenu;

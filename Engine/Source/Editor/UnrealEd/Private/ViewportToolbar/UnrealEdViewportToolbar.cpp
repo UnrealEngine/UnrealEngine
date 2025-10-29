@@ -4537,18 +4537,23 @@ FToolMenuEntry CreateDefaultShowSubmenu()
 
 void AddDefaultShowFlags(UToolMenu* InMenu)
 {
+	FShowFlagFilter ShowFlagFilter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault);
+	if (UUnrealEdViewportToolbarContext* EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		for (const FEngineShowFlags::EShowFlag& Flag : EditorViewportContext->ExcludedShowMenuFlags)
+		{
+			ShowFlagFilter.ExcludeFlag(Flag);
+		}
+
+		for (const EShowFlagGroup& Flag : EditorViewportContext->ExcludedShowMenuGroupFlags)
+		{
+			ShowFlagFilter.ExcludeGroup(Flag);
+		}
+	}
+
 	{
 		FToolMenuSection& CommonShowFlagsSection =
 			InMenu->FindOrAddSection("CommonShowFlags", LOCTEXT("CommonShowFlagsLabel", "Common Show Flags"));
-
-		FShowFlagFilter ShowFlagFilter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault);
-		if (UUnrealEdViewportToolbarContext* EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>())
-		{
-			for (const FEngineShowFlags::EShowFlag& Flag : EditorViewportContext->ExcludedShowMenuFlags)
-			{
-				ShowFlagFilter.ExcludeFlag(Flag);
-			}
-		}
 
 		FShowFlagMenuCommands::Get().PopulateCommonShowFlagsSection(CommonShowFlagsSection, ShowFlagFilter);
 	}
@@ -4557,7 +4562,7 @@ void AddDefaultShowFlags(UToolMenu* InMenu)
 		FToolMenuSection& AllShowFlagsSection =
 			InMenu->FindOrAddSection("AllShowFlags", LOCTEXT("AllShowFlagsLabel", "All Show Flags"));
 
-		FShowFlagMenuCommands::Get().PopulateAllShowFlagsSection(AllShowFlagsSection);
+		FShowFlagMenuCommands::Get().PopulateAllShowFlagsSection(AllShowFlagsSection, ShowFlagFilter);
 	}
 }
 
