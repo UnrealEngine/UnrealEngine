@@ -4445,9 +4445,9 @@ class AUTORTFM_DISABLE FInterpreter
 
 // Macros to be used in both the interpreter loops.
 // Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, YIELD, and RUNTIME_ERROR
-#define OP_IMPL_HELPER(OpImpl, ...)                              \
-	FOpResult Result{FOpResult::Error};                          \
-	[[clang::always_inline]] Result = OpImpl(Op, ##__VA_ARGS__); \
+#define OP_IMPL_HELPER(OpImpl, ...)                                 \
+	FOpResult Result{FOpResult::Error};                             \
+	V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, ##__VA_ARGS__); \
 	OP_RESULT_HELPER(Result)
 
 /// Define an opcode implementation that may suspend as part of execution.
@@ -4475,15 +4475,15 @@ class AUTORTFM_DISABLE FInterpreter
 	END_OP_CASE(OpName)
 
 #define OP_IMPL_CAPTURES_EFFECT_TOKENS(OpName, ...) OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpName##Impl, ##__VA_ARGS__)
-#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                                        \
-	BEGIN_OP_CASE(OpName)                                                                                                    \
-	{                                                                                                                        \
-		VValue IncomingEffectToken = EffectToken.Get(Context);                                                               \
-		FOpResult Result{FOpResult::Error};                                                                                  \
-		[[clang::always_inline]] Result = OpImpl(Op, NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, ##__VA_ARGS__); \
-		EffectToken.Set(Context, IncomingEffectToken);                                                                       \
-		OP_RESULT_HELPER(Result);                                                                                            \
-	}                                                                                                                        \
+#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                                           \
+	BEGIN_OP_CASE(OpName)                                                                                                       \
+	{                                                                                                                           \
+		VValue IncomingEffectToken = EffectToken.Get(Context);                                                                  \
+		FOpResult Result{FOpResult::Error};                                                                                     \
+		V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, ##__VA_ARGS__); \
+		EffectToken.Set(Context, IncomingEffectToken);                                                                          \
+		OP_RESULT_HELPER(Result);                                                                                               \
+	}                                                                                                                           \
 	END_OP_CASE(OpName)
 
 #define NEXT_OP(bSuspended, bFailed)   \
@@ -5288,17 +5288,17 @@ class AUTORTFM_DISABLE FInterpreter
 	}                                                                                                                         \
 	END_OP_CASE()
 
-#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                                                               \
-	BEGIN_OP_CASE(OpName)                                                                                                                           \
-	{                                                                                                                                               \
-		FOp* NextPC = nullptr;                                                                                                                      \
-		VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);                                                                            \
-		FOpResult Result{FOpResult::Error};                                                                                                         \
-		[[clang::always_inline]] Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), ##__VA_ARGS__); \
-		Op.IncomingEffectToken.Set(Context, IncomingEffectToken);                                                                                   \
-		OP_RESULT_HELPER(Result)                                                                                                                    \
-		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                             \
-	}                                                                                                                                               \
+#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                                                                  \
+	BEGIN_OP_CASE(OpName)                                                                                                                              \
+	{                                                                                                                                                  \
+		FOp* NextPC = nullptr;                                                                                                                         \
+		VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);                                                                               \
+		FOpResult Result{FOpResult::Error};                                                                                                            \
+		V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), ##__VA_ARGS__); \
+		Op.IncomingEffectToken.Set(Context, IncomingEffectToken);                                                                                      \
+		OP_RESULT_HELPER(Result)                                                                                                                       \
+		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                                \
+	}                                                                                                                                                  \
 	END_OP_CASE(OpName)
 
 #define BEGIN_OP_CASE(Name)                                                                              \
