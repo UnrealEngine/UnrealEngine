@@ -2,6 +2,7 @@
 
 #include "PrimitiveSceneProxyDesc.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "GameFramework/PrimitiveComponentUtilities.h"
 #include "SceneInterface.h"
 
 #if WITH_EDITOR
@@ -148,6 +149,12 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 			{
 				ActorOwners.Add(CurrentOwner->GetUniqueID());
 			}
+			
+			// Append "visibility owners" from the component
+			UPrimitiveComponentUtilities::ForEachVisibilityOwner(InComponent, [this](TObjectPtr<const AActor> VisibilityOwner)
+			{
+				ActorOwners.Add(VisibilityOwner->GetUniqueID());
+			});
 		}
 
 		bIsOwnerEditorOnly = InComponent->GetOwner()->IsEditorOnly();
