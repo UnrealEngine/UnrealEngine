@@ -151,12 +151,12 @@ struct FDelaunay2Connectivity
 				int32* NbrTriIdx = EdgeToTri.Find(RevEdge);
 				if (NbrTriIdx)
 				{
-					EdgeToTri.Remove(RevEdge); // only need the match once
-
 					const FIndex3i& AdjTri = Triangles[*NbrTriIdx];
 					int32 AdjSub = AdjTri.IndexOf(RevEdge.A);
 					Adjacency[*NbrTriIdx][AdjSub] = TriIdx;
 					Adjacency[TriIdx][Sub0] = *NbrTriIdx;
+
+					EdgeToTri.Remove(RevEdge); // only need the match once
 				}
 				else
 				{
