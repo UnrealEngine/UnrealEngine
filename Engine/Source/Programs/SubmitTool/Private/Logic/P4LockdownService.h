@@ -8,17 +8,27 @@
 #include "Tasks/Task.h"
 #include "Services/Interfaces/ISubmitToolService.h"
 #include "Memory/SharedBuffer.h"
+#include "Hash/Fnv.h"
 
 DECLARE_DELEGATE_OneParam(FOnConfigFileRetrieved, bool /*bValid*/)
 
 class FSubmitToolServiceProvider;
 
+struct FPathLockdownResult
+{
+	FString GroupName;
+	FString Message;
+	bool bIsLocked;
+	bool bAllowlisted;
+};
+
 class FP4LockdownService : public ISubmitToolService
 {	
 public:
+
 	FP4LockdownService() = delete;
 	FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
-	bool ArePathsInLockdown(const TArray<FString>& InPaths, bool& bOutAllowlisted);
+	FPathLockdownResult ArePathsInLockdown(const TArray<FString>& InPaths);
 	bool IsBlockingOperationRunning() const
 	{
 		return ConfigFilesTaskEvent.IsValid() && !ConfigFilesTaskEvent.IsCompleted();
@@ -26,10 +36,24 @@ public:
 
 private:
 
+	struct FCaseInsensitiveStringKeyFuncs : DefaultKeyFuncs<FString, false>
+	{
+		static FORCEINLINE bool Matches(const FString& A, const FString& B)
+		{
+			return A.Equals(B, ESearchCase::IgnoreCase);
+		}
+		static FORCEINLINE uint32 GetKeyHash(const FString& Key)
+		{
+			const FString Lower = Key.ToLower();
+			return UE::HashStringFNV1a32(MakeStringView(*Lower));
+		}
+	};
+
 	struct FAllowListData
 	{
 		FString GroupName;
-		TSet<FString> AllowListers;
+		FString Message;
+		TSet<FString, FCaseInsensitiveStringKeyFuncs> AllowListers;
 		TArray<TPair<bool, FString>> Views;
 	};
 
@@ -38,11 +62,6 @@ private:
 		TSet<FString> Sections;
 	};
 
-	struct FPathLockdownResult
-	{
-		bool bIsLocked;
-		bool bAllowlisted;
-	};
 
 	FPathLockdownResult IsPathInLockdown(const FString& InPath) const;
 	bool GetConfigFile(const FString& InConfigId, const FString& InDepotPath);

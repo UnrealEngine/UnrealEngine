@@ -80,8 +80,8 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 	ServiceProvider->RegisterService<FPreflightService>(PreflightService.ToSharedRef());
 	JiraService = MakeShared<FJiraService>(InParameters.JiraParameters, 256, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
-	FNIntegrationService = MakeShared<FIntegrationService>(InParameters.IntegrationParameters, ServiceProvider);
-	ServiceProvider->RegisterService<FIntegrationService>(FNIntegrationService.ToSharedRef());
+	IntegrationService = MakeShared<FIntegrationService>(InParameters.IntegrationParameters, ServiceProvider);
+	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
 	UpdateService = MakeShared<FUpdateService>(InParameters.HordeParameters, InParameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
 
@@ -752,7 +752,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 void FModelInterface::RequestIntegration() const
 {
-	FNIntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
+	IntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
 		{
 			if (bSuccess)
 			{
@@ -783,10 +783,16 @@ void FModelInterface::RefreshStateBasedOnFiles()
 			{
 				// Copy the shelved file depot paths on the main thread since they are not safe to reference from other threads
 				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ShelvedFilesDepotPaths = ChangelistService->GetShelvedFilesDepotPaths()] {
-					if (P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths, bIsUserInAllowlist))
+					FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths);
+					if (LockdownStatus.bIsLocked)
 					{
 						UE_LOG(LogSubmitTool, Log, TEXT("There are no local files in CL %s, Submit is disabled but you can still request an Integration with your shelved files"), *ChangelistService->GetCLID());
-						AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::SubmitLocked); });
+						UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
+						{
+							bIsUserInAllowlist = LockdownStatus.bAllowlisted;
+							TitleMessage = LockdownStatus.Message;
+							ChangeState(ESubmitToolAppState::SubmitLocked);
+						}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 					}
 					else
 					{
@@ -834,9 +840,15 @@ void FModelInterface::RefreshStateBasedOnFiles()
 
 		// Copy the file depot paths on the main thread since they are not safe to reference from other threads
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetOpenedFilesDepotPaths()] {
-			if (P4LockdownService->ArePathsInLockdown(FilesDepotPaths, bIsUserInAllowlist))
+			FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(FilesDepotPaths);
+			if (LockdownStatus.bIsLocked)
 			{
-				AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::SubmitLocked); });
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
+				{
+					bIsUserInAllowlist = LockdownStatus.bAllowlisted;
+					TitleMessage = LockdownStatus.Message;
+					ChangeState(ESubmitToolAppState::SubmitLocked);
+				}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 			else
 			{
@@ -1293,4 +1305,17 @@ bool FModelInterface::RemoveTagFromDescription(const FString& InTag, FString& In
 	}
 
 	return false;
+}
+
+const FString& FModelInterface::GetTitleMessage() const
+{
+	if(TitleMessage.IsEmpty())
+	{
+		if(FDateTime::Now().GetHour() < Parameters.GeneralParameters.EarlySubmitHour24 || FDateTime::Now().GetHour() >= Parameters.GeneralParameters.LateSubmitHour24)
+		{
+			TitleMessage = Parameters.GeneralParameters.OutOfHoursSubmitMessage.Replace(TEXT("$(DateTime)"), *FDateTime::Now().ToFormattedString(TEXT("%H:%M")));
+		}
+	}
+
+	return TitleMessage;
 }

@@ -203,10 +203,11 @@ public:
 
 	const FSubmitToolParameters& GetParameters() const { return Parameters; }
 
+	const FString& GetTitleMessage() const;
 	bool IsIntegrationRequired() const { return GetState() == ESubmitToolAppState::SubmitLocked; };
 	void RequestIntegration() const;
-	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return FNIntegrationService->GetIntegrationOptions(); }
-	bool ValidateIntegrationOptions(bool bSilent) const	{ return FNIntegrationService->ValidateIntegrationOptions(bSilent); }
+	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return IntegrationService->GetIntegrationOptions(); }
+	bool ValidateIntegrationOptions(bool bSilent) const	{ return IntegrationService->ValidateIntegrationOptions(bSilent); }
 
 
 	static FOnStateChanged OnStateChanged;
@@ -297,12 +298,13 @@ private:
 	TSharedPtr<FPreflightService> PreflightService;
 	TWeakPtr<SDockTab> MainTab;
 	TSharedPtr<FTasksService> PresubmitOperationsService;
-	TSharedPtr<FIntegrationService> FNIntegrationService;
+	TSharedPtr<FIntegrationService> IntegrationService;
 	TSharedPtr<FSwarmService> SwarmService;
 	TSharedPtr<FCredentialsService> CredentialsService;
 	TSharedPtr<FUpdateService> UpdateService;
 	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	bool bPreflightQueued = false;
+	mutable FString TitleMessage;
 	bool Tick(float InDeltaTime);
 
 	static ESubmitToolAppState SubmitToolState;

@@ -352,6 +352,7 @@ bool FTasksService::Tick(float InDeltaTime)
 				{
 					if(!DependencyTask->GetIsRunningOrQueued())
 					{
+						UE_LOG(LogValidatorsResult, Log, TEXT("%s was waiting for dependency %s but its state is %s, %s won't run"), *Task->GetValidatorName(), *DependencyTask->GetValidatorName(), *DependencyTask->GetStatusText(), *Task->GetValidatorName());
 						UE_LOG(LogValidators, Log, TEXT("%s was waiting for dependency %s but its state is %s, %s won't run"), *Task->GetValidatorName(), *DependencyTask->GetValidatorName(), *DependencyTask->GetStatusText(), *Task->GetValidatorName());
 						Task->Invalidate(true);
 					}					

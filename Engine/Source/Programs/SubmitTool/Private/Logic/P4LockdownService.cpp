@@ -12,6 +12,7 @@
 #include "Internationalization/Regex.h"
 #include "Configuration/Configuration.h"
 
+
 FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider)
 	: ConfigFilesTaskEvent(TEXT("ConfigFilesTaskEvent"))
 	, ServiceProvider(InServiceProvider)
@@ -28,14 +29,16 @@ FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters
 	ConfigFilesTaskEvent.Trigger();
 }
 
-bool FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths, bool& bOutAllowlisted)
+FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths)
 {	
 	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ArePathsInLockdown);
+
+	FPathLockdownResult GlobalResult{ FString(), FString(), false, true };
 
 	if(!ConfigFilesTaskEvent.IsValid())
 	{
 		UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading task wasn't setup correctly, hardlock status is not known."));
-		return false;
+		return GlobalResult;
 	}
 
 	if(!ConfigFilesTaskEvent.IsCompleted())
@@ -76,28 +79,39 @@ bool FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths, bool
 		UE_LOG(LogSubmitToolP4, Warning, TEXT("No files to check for lockdown"));
 	}
 
-	bool bLockdown = false;
-	bOutAllowlisted = true;
 	for(const FString& Path : InPaths)
 	{
 		FPathLockdownResult Result = IsPathInLockdown(Path);
-		bLockdown |= Result.bIsLocked;
 
 		if(Result.bIsLocked)
 		{
-			bOutAllowlisted &= Result.bAllowlisted;
+			UE_LOG(LogSubmitToolP4Debug, Warning, TEXT("File %s is locked down by %s.\n%s"), *Path, *Result.GroupName, *Result.Message);
+			GlobalResult.bAllowlisted &= Result.bAllowlisted;
+			GlobalResult.bIsLocked = Result.bIsLocked;
+
+			if (!GlobalResult.Message.IsEmpty())
+			{
+				GlobalResult.Message.Append(TEXT("\n"));
+			}
+			GlobalResult.Message.Append(Result.Message);
+
+			if (!GlobalResult.GroupName.IsEmpty())
+			{
+				GlobalResult.GroupName.Append(TEXT(" "));
+			}
+			GlobalResult.GroupName.Append(Result.GroupName);
 		}
 	}
 
-	return bLockdown;
+	return GlobalResult;
 }
 
-FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(const FString& InPath) const
+FPathLockdownResult FP4LockdownService::IsPathInLockdown(const FString& InPath) const
 {
 	FString PerforceUserName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4User, PerforceUserName);
 
-	FPathLockdownResult bOverallLockdownResult { false, true };
+	FPathLockdownResult bOverallLockdownResult { FString(), FString(), false, true};
 
 	for(const FAllowListData& data : AllowListData)
 	{
@@ -133,6 +147,8 @@ FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(con
 
 		if (bIsLocked)
 		{
+			bOverallLockdownResult.GroupName = data.GroupName;
+			bOverallLockdownResult.Message = data.Message;
 			bOverallLockdownResult.bAllowlisted = bIsInOverrideAllowlist || data.AllowListers.Contains(PerforceUserName);
 			bOverallLockdownResult.bIsLocked = true;
 			break;
@@ -268,6 +284,12 @@ void FP4LockdownService::ParseAllowListData()
 				}
 
 				data->GroupName = ConfigPair.Key;
+
+				const FConfigValue* Message = ConfigSection.Find(TEXT("message"));
+				if (Message != nullptr)
+				{
+					data->Message = Message->GetSavedValue();
+				}
 
 				TArray<FString> Allowlisters;
 				AllowList->GetSavedValue().ParseIntoArray(Allowlisters, TEXT(","), true);

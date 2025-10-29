@@ -53,6 +53,9 @@ struct FGeneralParameters
 	uint8 LateSubmitHour24 = 16;
 
 	UPROPERTY()
+	FString OutOfHoursSubmitMessage = TEXT("**** It's $(DateTime) local time, be mindful of submitting late and going away, please remain alert and available for a reasonable period of time (2-3 hours) in case your changes cause issues ****");
+
+	UPROPERTY()
 	TArray<FString> GroupsToExclude;
 	
 	UPROPERTY()
@@ -186,11 +189,6 @@ USTRUCT()
 struct FIntegrationParameters
 {
 	GENERATED_BODY()
-
-	UPROPERTY()
-	FString Path;
-	UPROPERTY()
-	FString Args;
 
 	UPROPERTY()
 	TArray<FJiraIntegrationField> Fields;
