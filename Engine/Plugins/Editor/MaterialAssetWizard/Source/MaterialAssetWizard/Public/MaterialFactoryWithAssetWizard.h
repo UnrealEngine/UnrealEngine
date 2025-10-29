@@ -28,14 +28,19 @@ private:
 	
 	SWindow::FArguments CreateWindowArguments() const;
 	STaggedAssetBrowser::FArguments CreateTaggedAssetBrowserArguments() const;
-	
+
 protected:
+	/** The path to the tagged asset browser configuration asset. Needs to be valid. */
+	UPROPERTY()
+	FSoftObjectPath ConfigurationPath;
+	
 	UPROPERTY()
 	FText WindowTitle;
 
 	UPROPERTY()
 	FText EmptySelectionMessage;
-	
+
+	/** The selected base material, if any. */
 	TWeakObjectPtr<UMaterial> BaseMaterial;
 };
 
