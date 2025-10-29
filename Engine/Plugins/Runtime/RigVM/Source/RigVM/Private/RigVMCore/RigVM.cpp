@@ -1817,13 +1817,13 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	}
 
 #if WITH_EDITOR
-	FRigVMDebugInfo* RigVMDebugInfo = nullptr;
+	TSharedPtr<FRigVMDebugInfo> RigVMDebugInfo = Context.GetRigVMDebugInfoWeak().Pin();
+
 	FRigVMDebugInfo PreviousDebugInfo;
 
-	if (TSharedPtr<FRigVMDebugInfo> DebugInfoShared = Context.GetRigVMDebugInfoWeak().Pin())
+	if (RigVMDebugInfo)
 	{
-		RigVMDebugInfo = DebugInfoShared.Get();
-		if (bIsRootEntry && RigVMDebugInfo)
+		if (bIsRootEntry)
 		{
 			PreviousDebugInfo.CopyFrom(*RigVMDebugInfo);
 

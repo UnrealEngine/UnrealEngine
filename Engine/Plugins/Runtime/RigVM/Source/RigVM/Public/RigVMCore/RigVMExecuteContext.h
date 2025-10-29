@@ -919,7 +919,7 @@ struct FRigVMExtendedExecuteContext
 	UE_DEPRECATED(5.8, "SetDebugInfo with DebugInfo pointer has been deprecated, please use SharedDebugInfo version.")
 	void SetDebugInfo(FRigVMDebugInfo* InDebugInfo) {}
 
-	UE_DEPRECATED(5.8, "SetDebugInfo with DebugInfo pointer has been deprecated, please use GetRigVMDebugInfoWeak version.")
+	UE_DEPRECATED(5.8, "GetRigVMDebugInfo has been deprecated, please use GetRigVMDebugInfoWeak instead.")
 	FRigVMDebugInfo* GetRigVMDebugInfo() const { return nullptr; }
 	
 	const TWeakPtr<FRigVMDebugInfo>& GetRigVMDebugInfoWeak() const
