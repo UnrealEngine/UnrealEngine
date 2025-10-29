@@ -317,7 +317,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDebug(
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDebugSliceIndex(
 	TEXT("r.MegaLights.Volume.DebugSliceIndex"),
-	10,
+	-1,
 	TEXT("Which volume slice to visualize."),
 	ECVF_RenderThreadSafe);
 
