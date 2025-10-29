@@ -25,10 +25,23 @@ void FSoftDataRegistryOrTableCustomization::CustomizeHeader(TSharedRef<class IPr
 	this->StructPropertyHandle = InStructPropertyHandle;
 	
 	FilterStructName = NAME_None;
+	RegistryFilterStructName = NAME_None;
+
 	if (StructPropertyHandle->HasMetaData(FDataRegistryType::ItemStructMetaData))
 	{
 		const FString& RowType = StructPropertyHandle->GetMetaData(FDataRegistryType::ItemStructMetaData);
 		FilterStructName = FName(*RowType);
+
+		// The registry filter needs the short name, but the data table is very slow unless the long name is used, so just extract the suffix
+		int32 ExtIndex = -1;
+		if (RowType.FindLastChar('.', ExtIndex))
+		{
+			RegistryFilterStructName = FName(RowType.Mid(ExtIndex+1));
+		}
+		else
+		{
+			RegistryFilterStructName = FilterStructName;
+		}
 	}
 }
 
@@ -253,26 +266,31 @@ void FSoftDataRegistryOrTableCustomization::CustomizeChildren(TSharedRef<class I
 	);
 
 	FPropertyComboBoxArgs DataRegistryIdTypeArgs(RegistryTypeNamePropertyHandle,
-		FOnGetPropertyComboBoxStrings::CreateStatic(FDataRegistryEditorModule::GenerateDataRegistryTypeComboBoxStrings, true, FilterStructName),
+		FOnGetPropertyComboBoxStrings::CreateStatic(FDataRegistryEditorModule::GenerateDataRegistryTypeComboBoxStrings, true, RegistryFilterStructName),
 		FOnGetPropertyComboBoxValue::CreateSP(this, &FSoftDataRegistryOrTableCustomization::OnGetDataRegistryTypeValueString));
 	DataRegistryIdTypeArgs.ShowSearchForItemCount = 1;
 
-	auto IsUsingDataRegistry = [this]()
+	auto IsUsingDataRegistry = [PropertyHandleWP = UseRegistryPropertyHandle.ToWeakPtr()]()
 	{
 		bool bResult = false;
-		if (UseRegistryPropertyHandle.IsValid() && UseRegistryPropertyHandle->IsValidHandle())
+
+		TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandleWP.Pin();
+
+		if (PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
 		{
-			UseRegistryPropertyHandle->GetValue(bResult);
+			PropertyHandle->GetValue(bResult);
 		}
 		return bResult ? EVisibility::Visible : EVisibility::Collapsed;
 	};
 
-	auto IsUsingDataTable = [this]()
+	auto IsUsingDataTable = [PropertyHandleWP = UseRegistryPropertyHandle.ToWeakPtr()]()
 	{
 		bool bResult = false;
-		if (UseRegistryPropertyHandle.IsValid() && UseRegistryPropertyHandle->IsValidHandle())
+		TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandleWP.Pin();
+
+		if (PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
 		{
-			UseRegistryPropertyHandle->GetValue(bResult);
+			PropertyHandle->GetValue(bResult);
 		}
 		return bResult ? EVisibility::Collapsed : EVisibility::Visible;
 	};

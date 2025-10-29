@@ -42,6 +42,7 @@ private:
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;
 
 	FName FilterStructName;
+	FName RegistryFilterStructName;
 
 	TSharedPtr<IPropertyHandle> UseRegistryPropertyHandle;
 	TSharedPtr<IPropertyHandle> RegistryTypeNamePropertyHandle;

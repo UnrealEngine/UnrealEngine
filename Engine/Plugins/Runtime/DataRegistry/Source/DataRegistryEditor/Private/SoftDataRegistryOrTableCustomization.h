@@ -38,4 +38,5 @@ private:
 	TSharedPtr<IPropertyHandle> TablePropertyHandle;
 
 	FName FilterStructName;	
+	FName RegistryFilterStructName;	
 };
