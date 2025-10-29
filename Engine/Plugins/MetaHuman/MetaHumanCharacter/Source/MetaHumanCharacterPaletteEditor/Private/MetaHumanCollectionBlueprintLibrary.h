@@ -27,13 +27,13 @@ public:
 	/**
 	 * @brief Returns true if the other key is identical to this one except for Variation
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item Key", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item", meta = (ScriptMethod))
 	static bool ReferencesSameAsset(const FMetaHumanPaletteItemKey& InKey, const FMetaHumanPaletteItemKey& InOther);
 
 	/**
 	 * @brief Produces a string suitable for using as part of an asset name
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item Key", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item", meta = (ScriptMethod))
 	static FString ToAssetNameString(const FMetaHumanPaletteItemKey& InKey);
 };
 
@@ -49,7 +49,7 @@ public:
 	 * 
 	 * Exposed as a Make function for FMetaHumanPaletteItemPath
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item Path", meta = (NativeMakeFunc))
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Item", meta = (NativeMakeFunc))
 	static FMetaHumanPaletteItemPath MakeItemPath(const FMetaHumanPaletteItemKey& InItemKey);
 };
 
