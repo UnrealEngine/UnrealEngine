@@ -1552,11 +1552,10 @@ void FDeferredShadingSceneRenderer::RenderLights(
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "DirectLighting");
 
-		// SUBSTRATE_TODO move right after stencil clear so that it is also common with EnvLight pass
-		if (ViewFamily.EngineShowFlags.DirectLighting && Substrate::IsSubstrateEnabled())
+		// Update the stencil buffer, marking single/simple/complex Substrate material once for all passes (lights, env., ...)
+		if (ViewFamily.EngineShowFlags.DirectLighting && Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::Standalone)
 		{
-			// Update the stencil buffer, marking simple/complex Substrate material only once for all the following passes.
-			Substrate::AddSubstrateStencilPass(GraphBuilder, Views, SceneTextures);
+			Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
 		}
 
 		// The shadow scene renderer is not optional in the deferred renderer
@@ -1592,6 +1591,16 @@ void FDeferredShadingSceneRenderer::RenderLights(
 			if (bRenderSimpleLightsStandardDeferred)
 			{
 				RenderSimpleLightsStandardDeferred(GraphBuilder, SceneTextures, SortedLightSet);
+			}
+
+			const bool bHasBatchedLights = StandardDeferredStart < UnbatchedLightStart;
+			if (bHasBatchedLights)
+			{
+			
+			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
+			if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+			{
+				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
 			}
 
 			// Draw non-shadowed non-light function lights without changing render targets between them
@@ -1661,6 +1670,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					}
 				}
 			}
+			} // bHasBatchedLights
 		}
 
 		{
@@ -2292,6 +2302,12 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				// Render the light to the scene color buffer, conditionally using the attenuation buffer or a 1x1 white texture as input 
 				if (bDirectLighting && !bIsHairPass)
 				{
+					// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
+					if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+					{
+						Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+					}
+
 					for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 					{
 						const FViewInfo& View = Views[ViewIndex];
@@ -3524,6 +3540,12 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 
 	SCOPE_CYCLE_COUNTER(STAT_DirectLightRenderingTime);
 	INC_DWORD_STAT_BY(STAT_NumLightsUsingStandardDeferred, NumSimpleLights);
+
+	// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
+	if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+	{
+		Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+	}
 
 	// GBufffer lighting
 	for (int32 ViewIndex = 0, NumViews = Views.Num(); ViewIndex < NumViews; ViewIndex++)

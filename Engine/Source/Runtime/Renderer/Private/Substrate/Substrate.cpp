@@ -89,10 +89,10 @@ static TAutoConsoleVariable<int32> CVarSubstrateUseStochasticLightingClassificat
 	TEXT("Run Substrate tile classification within the Stochastic lighting classification. Only available when using Substrate Blendable GBuffer."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarSubstrateWriteStencilDuringIndirectLightingPass(
-	TEXT("r.Substrate.UseStandaloneClassificationStencilPass"),
+static TAutoConsoleVariable<int32> CVarSubstrateStencilPassStage(
+	TEXT("r.Substrate.StencilPassStage"),
 	1,
-	TEXT("Run Substrate tile stencil marking within a standalone pass prior to the lighting passes."),
+	TEXT("Run Substrate tile stencil writing: \n 0: During the indirect compose pass \n 1: Before lighting pass \n 2: During the first need (lighting pass or sky lighting pass)"),
 	ECVF_RenderThreadSafe);
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstrateGlobalUniformParameters, "Substrate");
@@ -123,9 +123,16 @@ namespace MegaLights
 namespace Substrate
 {
 
-bool UsesStandaloneClassificationStencilPass()
+EStencilPassStage GetStencilPassStage()
 {
-	return CVarSubstrateWriteStencilDuringIndirectLightingPass.GetValueOnRenderThread() > 0;
+	const uint32 Stage = FMath::Clamp(CVarSubstrateStencilPassStage.GetValueOnRenderThread(), 0, 2);
+	switch (Stage)
+	{
+		case 0:  return EStencilPassStage::DuringIndirectLighting;
+		case 1:  return EStencilPassStage::Standalone;
+		case 2:  return EStencilPassStage::StandaloneAdaptive;
+		default: return EStencilPassStage::None;
+	}
 }
 
 uint32 GetMaxDownsampleFactor()
@@ -639,6 +646,10 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 	Out.PeelLayersAboveDepth = FMath::Max(CVarSubstrateDebugPeelLayersAboveDepth.GetValueOnRenderThread(), 0);
 	Out.bRoughnessTracking = CVarSubstrateDebugRoughnessTracking.GetValueOnRenderThread() > 0 ? 1 : 0;
 	Out.bStochasticLighting = IsStochasticLightingActive(SceneRenderer.ShaderPlatform);
+
+	// Mark stencil with a standalone pass 
+	const EStencilPassStage StencilPassStage = GetStencilPassStage();
+	Out.bWriteStencil = StencilPassStage == EStencilPassStage::Standalone || StencilPassStage == EStencilPassStage::StandaloneAdaptive;
 
 	if (bNeedsMaterialBuffer)
 	{
@@ -1453,13 +1464,17 @@ void AddSubstrateInternalClassificationTilePass(
 
 void AddSubstrateStencilPass(
 	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
 	const TArray<FViewInfo>& Views,
 	const FMinimalSceneTextures& SceneTextures)
 {
-	if (!UsesStandaloneClassificationStencilPass())
+	if (!Scene->SubstrateSceneData.bWriteStencil)
 	{
 		return;
 	}
+
+	// Marke Stencil as written
+	Scene->SubstrateSceneData.bWriteStencil = false;
 
 	for (int32 i = 0; i < Views.Num(); ++i)
 	{

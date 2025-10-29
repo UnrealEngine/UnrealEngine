@@ -102,6 +102,11 @@ static TAutoConsoleVariable<bool> CVarDiffuseIndirectForceCopyPass(
 	TEXT("Forces use of copy pass instead of dual source blend. (for debugging)"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarDiffuseIndirectAllowed(
+	TEXT("r.DiffuseIndirect.Allowed"), true,
+	TEXT("Allow indirect diffuse composition pass to run."),
+	ECVF_RenderThreadSafe);
+
 DECLARE_GPU_STAT_NAMED(ReflectionEnvironment, TEXT("Reflection Environment"));
 DECLARE_GPU_STAT_NAMED(RayTracingReflections, TEXT("Ray Tracing Reflections"));
 DECLARE_GPU_STAT(SkyLightDiffuse);
@@ -1016,7 +1021,8 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 	extern int32 GLumenVisualizeIndirectDiffuse;
 	if ((GLumenVisualizeIndirectDiffuse != 0) != bIsVisualizePass
-		|| ViewFamily.EngineShowFlags.VisualizeLightCulling)
+		|| ViewFamily.EngineShowFlags.VisualizeLightCulling 
+		|| !CVarDiffuseIndirectAllowed.GetValueOnRenderThread())
 	{
 		return;
 	}
@@ -1437,7 +1443,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			PSParameters->RenderTargets[0] = FRenderTargetBinding(
 				SceneColorTexture, ERenderTargetLoadAction::ELoad);
 
-			const bool bWriteStencil = !bCompositeRegularLumenOnly && Substrate::IsSubstrateEnabled() && !Substrate::UsesStandaloneClassificationStencilPass();
+			const bool bWriteStencil = !bCompositeRegularLumenOnly && Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::DuringIndirectLighting;
 			if (bWriteStencil)
 			{
 				PSParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
@@ -2203,6 +2209,12 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 		if (bRequiresApply)
 		{
+			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
+			if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
+			{
+				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+			}
+
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionEnvironment, "ReflectionEnvironment");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, ReflectionEnvironment);
 

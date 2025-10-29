@@ -100,6 +100,9 @@ struct FSubstrateSceneData
 	uint8 UsesTileTypeMask = 0;
 	bool bUsesAnisotropy = false;
 
+	// Track if stencil needs to be written
+	bool bWriteStencil = false;
+
 	// Current max BytesPerPixel / ClosurePerPixel
 	uint32 EffectiveMaxBytesPerPixel = 0;
 	uint32 EffectiveMaxClosurePerPixel = 0;
@@ -210,6 +213,14 @@ struct FSubstrateViewDebugData
 namespace Substrate
 {
 
+enum class EStencilPassStage : uint8
+{
+	None,
+	Standalone,
+	StandaloneAdaptive,
+	DuringIndirectLighting
+};
+
 // Bits for filling/clearing stencil during shadow/lighting passes. 
 // Those are designed to not conflicts with other stencil shadow bits, when generating shadow mask. 
 // Withouth these 'trailing' bits, the incr./decr. operation would change/corrupt the 'Substrate' bits.
@@ -225,8 +236,8 @@ bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View);
 bool GetSubstrateUsesAnisotropy(const FViewInfo& View);
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
 bool UsesStochasticLightingClassification(EShaderPlatform InPlatform);
-bool UsesStandaloneClassificationStencilPass();
 bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType);
+EStencilPassStage GetStencilPassStage();
 
 void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer);
 
@@ -244,7 +255,7 @@ TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> CreatePublicGlobal
 void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views);
 void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views);
 
-void AddSubstrateStencilPass(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures);
+void AddSubstrateStencilPass(FRDGBuilder& GraphBuilder, FScene* Scene, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures);
 void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
 void AddSubstrateMaterialClassificationIndirectArgsPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, ERDGPassFlags ComputePassFlags);
 
