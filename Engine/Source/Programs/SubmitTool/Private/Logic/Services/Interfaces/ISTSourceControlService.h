@@ -104,7 +104,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) = 0;
 
-	virtual UE::Tasks::TTask<bool> DownloadFile(const FString& InFilepath, FSharedBuffer& OutFileBuffer) = 0;
+	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TArray<FSharedBuffer>& OutFileBuffers) = 0;
 
 	virtual bool IsAvailable() const = 0;
 

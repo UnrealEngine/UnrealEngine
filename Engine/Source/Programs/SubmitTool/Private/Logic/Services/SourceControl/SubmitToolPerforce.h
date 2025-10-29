@@ -82,7 +82,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) override;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) override;
 
-	virtual UE::Tasks::TTask<bool> DownloadFile(const FString& InFilepath, FSharedBuffer& OutFileBuffer) override;
+	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TArray<FSharedBuffer>& OutFileBuffers) override;
 
 	virtual bool IsAvailable() const override
 	{

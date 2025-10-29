@@ -712,16 +712,20 @@ const FString FSubmitToolPerforce::GetRecentGroupsFilepath() const
 	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_groups.dat"));
 }
 
-UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFile(const FString& InFilepath, FSharedBuffer& OutFileBuffer)
+UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& FilePaths, TArray<FSharedBuffer>& OutFileBuffers)
 {
-	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InFilepath, &OutFileBuffer]
+	FilePaths.Insert(TEXT("-q"), 0);
+	TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(TEXT("print"), MoveTemp(FilePaths));
+	Command->bCollectData = true;
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, &OutFileBuffers]
 	{
-		FSCCommand Command(TEXT("print"), { TEXT("-q"), InFilepath });
-		Command.bCollectData = true;
-		if (RunP4Command(Command, DefaultFlags | EP4ClientUserFlags::CollectData) && Command.Data.Num())
+		if (RunP4Command(*Command, DefaultFlags | EP4ClientUserFlags::CollectData))
 		{
-			OutFileBuffer = Command.Data[0];
-			return true;
+			if (Command->Data.Num() == Command->Args.Num() - 1)
+			{
+				OutFileBuffers = MoveTemp(Command->Data);
+				return true;
+			}
 		}
 		return false;
 	});

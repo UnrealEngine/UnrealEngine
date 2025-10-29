@@ -31,7 +31,7 @@ public:
 	FPathLockdownResult ArePathsInLockdown(const TArray<FString>& InPaths);
 	bool IsBlockingOperationRunning() const
 	{
-		return ConfigFilesTaskEvent.IsValid() && !ConfigFilesTaskEvent.IsCompleted();
+		return DownloadTask.IsValid() && !DownloadTask.IsCompleted();
 	}
 
 private:
@@ -49,6 +49,13 @@ private:
 		}
 	};
 
+	enum EAllowListState
+	{
+		Missing,
+		Cached,
+		Downloaded
+	};
+
 	struct FAllowListData
 	{
 		FString GroupName;
@@ -64,19 +71,21 @@ private:
 
 
 	FPathLockdownResult IsPathInLockdown(const FString& InPath) const;
-	bool GetConfigFile(const FString& InConfigId, const FString& InDepotPath);
+	void DownloadAllowListData();
+	bool WaitForAllowListData();
 	void ParseAllowListData();
 	void GetAdditionalHardlockedPaths();
 	FString GetFilePath(const FString& InConfigId);
 
-	TMap<FString, FSharedBuffer> DownloadedFiles;
-	UE::Tasks::FTaskEvent ConfigFilesTaskEvent;
+	TArray<FSharedBuffer> DownloadedFiles;
+	UE::Tasks::TTask<bool> DownloadTask;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const FP4LockdownParameters& Parameters;
 	TArray<FAllowListData> AllowListData;
 	TArray<FOverrideData> OverrideData;
 	TArray<FString> AdditionalHardlocks;
-	FCriticalSection FileMutex;
+	EAllowListState AllowListState = EAllowListState::Missing;
+	FCriticalSection Mutex;
 };
 
 Expose_TNameOf(FP4LockdownService);

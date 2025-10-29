@@ -11,22 +11,77 @@
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
 #include "Configuration/Configuration.h"
+#include "Templates/UniquePtr.h"
 
 
 FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider)
-	: ConfigFilesTaskEvent(TEXT("ConfigFilesTaskEvent"))
-	, ServiceProvider(InServiceProvider)
+	: ServiceProvider(InServiceProvider)
 	, Parameters(InParameters)
 {
-	using namespace UE::Tasks;
-	for (const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
+	GetAdditionalHardlockedPaths();
+	DownloadAllowListData();
+}
+
+void FP4LockdownService::DownloadAllowListData()
+{
+	if (Parameters.ConfigPaths.Num())
 	{
-		ConfigFilesTaskEvent.AddPrerequisites(Launch(UE_SOURCE_LOCATION, [this, &Pair]
+		TArray<FString> DepotPaths;
+		for (const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
 		{
-			return GetConfigFile(Pair.Key, Pair.Value);
-		}));
+			DepotPaths.Add(Pair.Value);
+		}
+		DownloadTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(MoveTemp(DepotPaths), DownloadedFiles);
 	}
-	ConfigFilesTaskEvent.Trigger();
+}
+
+bool FP4LockdownService::WaitForAllowListData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::WaitForAllowListData);
+
+	if (!DownloadTask.IsValid())
+	{
+		return false;
+	}
+
+	if (!DownloadTask.IsCompleted())
+	{		
+		UE_LOG(LogSubmitToolP4, Log, TEXT("Waiting for download of Stream Hardlock data..."));
+		DownloadTask.Wait(FTimespan::FromSeconds(5));
+		if (!DownloadTask.IsCompleted())
+		{
+			UE_LOG(LogSubmitToolP4, Warning, TEXT("Downloading config files from P4 timed out, hardlock status is not latest, will fallback to use cached files."));
+			return false; 
+		}
+	}
+
+	// Write the downloaded files to disk and return true if at least one file is written
+	bool bSuccess = DownloadTask.IsCompleted() && DownloadTask.GetResult() && DownloadedFiles.Num() == Parameters.ConfigPaths.Num();
+	if (bSuccess)
+	{
+		bSuccess = false;
+		int32 I = 0;
+		for (const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
+		{
+			FSharedBuffer FileBuffer = DownloadedFiles[I++];
+			const FString Path = GetFilePath(Pair.Key);
+			if (TUniquePtr<FArchive> File{IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_EvenIfReadOnly)})
+			{
+				File->Serialize(const_cast<void*>(FileBuffer.GetData()), FileBuffer.GetSize());
+				bSuccess = true;
+			}
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Warning, TEXT("Couldn't create lockdown file %s"), *Path)
+			}
+		}
+	}
+	else
+	{
+		UE_LOG(LogSubmitToolP4, Warning, TEXT("Downloading config files from P4 failed, hardlock status is not latest, will fallback to use cached files."));
+	}
+	DownloadTask = {};
+	return bSuccess;
 }
 
 FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths)
@@ -35,50 +90,26 @@ FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>
 
 	FPathLockdownResult GlobalResult{ FString(), FString(), false, true };
 
-	if(!ConfigFilesTaskEvent.IsValid())
+	if (InPaths.IsEmpty())
 	{
-		UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading task wasn't setup correctly, hardlock status is not known."));
+		UE_LOG(LogSubmitToolP4, Warning, TEXT("No files to check for lockdown"));
 		return GlobalResult;
 	}
 
-	if(!ConfigFilesTaskEvent.IsCompleted())
-	{		
-		UE_LOG(LogSubmitToolP4, Log, TEXT("Waiting for download of Stream Hardlock data..."));
-		ConfigFilesTaskEvent.Wait(FTimespan::FromSeconds(5));
+	// Only allow one thread at a time to check ArePathsInLockdown
+	FScopeLock Scope(&Mutex);
 
-		if(!ConfigFilesTaskEvent.IsCompleted())
-		{
-			UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading config files from P4 timed out, hardlock status is not latest, will revert to use cache."));
-		}
-	}
-
-	if(ConfigFilesTaskEvent.IsCompleted())
+	// Wait for download
+	bool bShouldParseDownloadedData = (AllowListState < EAllowListState::Downloaded) ? WaitForAllowListData() : false;
+	
+	// Parse new allow list data
+	if (AllowListState == EAllowListState::Missing || bShouldParseDownloadedData)
 	{
-		for(const TPair<FString, FSharedBuffer>& Pair : DownloadedFiles)
-		{
-			const FString Path = GetFilePath(Pair.Key);
-			FArchive* File = IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_EvenIfReadOnly);
-
-			if(File != nullptr)
-			{
-				File->Serialize(const_cast<void*>(Pair.Value.GetData()), Pair.Value.GetSize());
-				File->Close();
-				delete File;
-			}
-			else
-			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("Couldn't create lockdown file %s"), *Path)
-			}
-		}
+		ParseAllowListData();
+		AllowListState = bShouldParseDownloadedData ? EAllowListState::Downloaded : EAllowListState::Cached;
 	}
 
-	ParseAllowListData();
-
-	if(InPaths.IsEmpty())
-	{
-		UE_LOG(LogSubmitToolP4, Warning, TEXT("No files to check for lockdown"));
-	}
-
+	// Finally validate the paths
 	for(const FString& Path : InPaths)
 	{
 		FPathLockdownResult Result = IsPathInLockdown(Path);
@@ -171,19 +202,6 @@ FPathLockdownResult FP4LockdownService::IsPathInLockdown(const FString& InPath) 
 	return bOverallLockdownResult;
 }
 
-bool FP4LockdownService::GetConfigFile(const FString& InConfigId, const FString& InDepotPath)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::GetConfigFile);
-	FSharedBuffer FileBuffer;
-	if (ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFile(InDepotPath, FileBuffer).GetResult())
-	{
-		FScopeLock Scope(&FileMutex);
-		DownloadedFiles.Add(InConfigId, FileBuffer);
-		return true;
-	}
-	return false;
-}
-
 void RegexEscapeInline(FString& InOutRegex)
 {
 	for (int i = InOutRegex.Len() - 1; i >= 0; --i)
@@ -214,7 +232,8 @@ void RegexEscapeInline(FString& InOutRegex)
 
 void FP4LockdownService::GetAdditionalHardlockedPaths()
 {
-	for(FString EscapedViewLine : Parameters.AdditionalHardlockedPaths)
+	AdditionalHardlocks.Reserve(Parameters.AdditionalHardlockedPaths.Num());
+	for (FString EscapedViewLine : Parameters.AdditionalHardlockedPaths)
 	{
 		RegexEscapeInline(EscapedViewLine);
 		EscapedViewLine.ReplaceInline(TEXT("\\*"), TEXT("[^/]*"));
@@ -227,6 +246,8 @@ void FP4LockdownService::GetAdditionalHardlockedPaths()
 void FP4LockdownService::ParseAllowListData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ParseAllowListData);
+	AllowListData.Reset();
+	OverrideData.Reset();
 
 	for(const TPair<FString, FString>& Config : Parameters.ConfigPaths)
 	{

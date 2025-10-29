@@ -63,8 +63,9 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 		}
 	}
 
-	FSharedBuffer FileBuffer;
+	TArray<FString> FilePaths;
 
+	// validate added files
 	bool bAnyFilesContainRelevantModifications = false;
 	for (const FSCFileRef& File : FilesToValidate)
 	{
@@ -93,44 +94,56 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 				}
 			}
 		}
-		else if (ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFile(File->GetFilename(), FileBuffer).GetResult())
-		{
-			if (InCancellationToken.IsCanceled())
-			{
-				return false;
-			}
-
-			if (FileBuffer.GetSize() == 0)
-			{
-				LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we received bad data for file ('%s') from version control."), *GetValidatorName(), *File->GetFilename()));
-				return false;
-			}
-
-			const FAnsiStringView DataView(reinterpret_cast<const char*>(FileBuffer.GetData()));
-			TSet<FAnsiStringView> DepotContents;
-			PopulateSetFromStringViewOfFile(DataView, DepotContents);
-
-			TArray<FString> WorkspaceContents;
-			if (!FFileHelper::LoadFileToStringArray(WorkspaceContents, *File->GetFilename()))
-			{
-				LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we failed to load '%s'."), *GetValidatorName(), *File->GetFilename()));
-				return false;
-			}
-
-			if (ContainsModifiedRedirects(DepotContents, WorkspaceContents))
-			{
-				LogFailure(FString::Printf(TEXT("[%s]: Your changelist includes changes to PackageRedirectors via ini file. Please read the linked documentation"), *GetValidatorName()));
-				LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *DocumentationURL));
-				LogFailure(FString::Printf(TEXT("[%s]: If your changes are safe, add #redirectsaresafe"), *GetValidatorName()));
-				return false;
-			}
-		}
 		else
 		{
-			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we could not download the unedited file ('%s') from version control."), *GetValidatorName(), *File->GetFilename()));
+			FilePaths.Add(File->GetFilename());
+		}
+	}
+
+	// download remaining files
+	TArray<FSharedBuffer> FileBuffers;
+	if (!ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(CopyTemp(FilePaths), FileBuffers).GetResult() || FileBuffers.Num() != FilePaths.Num())
+	{
+		LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we could not download %d unedited file(s) from version control."), *GetValidatorName(), FilePaths.Num()));
+		return false;
+	}
+
+	// validate downloaded files
+	TRACE_CPUPROFILER_EVENT_SCOPE(ValidateDownloadedFiles);
+	for (int32 I = 0, N = FilePaths.Num(); I < N; ++I)
+	{
+		if (InCancellationToken.IsCanceled())
+		{
+			return false;
 		}
 
-		FileBuffer.Reset();
+		const FString& Filename = FilePaths[I];
+		const FSharedBuffer& FileBuffer = FileBuffers[I];
+
+		if (FileBuffer.GetSize() == 0)
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we received bad data for file ('%s') from version control."), *GetValidatorName(), *Filename));
+			return false;
+		}
+
+		const FAnsiStringView DataView(reinterpret_cast<const char*>(FileBuffer.GetData()), FileBuffer.GetSize());
+		TSet<FAnsiStringView> DepotContents;
+		PopulateSetFromStringViewOfFile(DataView, DepotContents);
+
+		TArray<FString> WorkspaceContents;
+		if (!FFileHelper::LoadFileToStringArray(WorkspaceContents, *Filename))
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we failed to load '%s'."), *GetValidatorName(), *Filename));
+			return false;
+		}
+
+		if (ContainsModifiedRedirects(DepotContents, WorkspaceContents))
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: Your changelist includes changes to PackageRedirectors via ini file. Please read the linked documentation"), *GetValidatorName()));
+			LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *DocumentationURL));
+			LogFailure(FString::Printf(TEXT("[%s]: If your changes are safe, add #redirectsaresafe"), *GetValidatorName()));
+			return false;
+		}
 	}
 
 	return true;
