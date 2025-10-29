@@ -18,15 +18,12 @@ namespace LumenRadianceCache
 		FRDGTextureRef DepthProbeAtlasTexture;
 		FRDGTextureRef FinalIrradianceAtlas;
 		FRDGTextureRef ProbeOcclusionAtlas;
-		FRDGTextureRef BlendedIrradianceAtlas;
-		FRDGBufferRef BlendedProbeWorldOffset;
-		FRDGTextureRef BlendedOcclusionAtlas;
 		FRDGTextureRef FinalRadianceAtlas;
 		FRDGTextureRef FinalSkyVisibilityAtlas;
 		FRDGTextureRef RadianceProbeAtlasTextureSource;
 		FRDGTextureRef SkyVisibilityProbeAtlasTextureSource;
 		bool bPersistentCache;
-		bool bEnabledProbeBlendingThisFrame;
+		bool bAdaptiveProbes;
 	};
 
 	void RenderLumenHardwareRayTracingRadianceCache(

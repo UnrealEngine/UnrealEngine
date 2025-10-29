@@ -29,7 +29,6 @@ namespace LumenRadianceCache
 		SHADER_PARAMETER(uint32, FinalProbeResolution)
 		SHADER_PARAMETER(uint32, FinalRadianceAtlasMaxMip)
 		SHADER_PARAMETER(uint32, CalculateIrradiance)
-		SHADER_PARAMETER(uint32, BlendProbes)
 		SHADER_PARAMETER(uint32, UseSkyVisibility)
 		SHADER_PARAMETER(uint32, UseAdaptiveProbes)
 		SHADER_PARAMETER(uint32, IrradianceProbeResolution)

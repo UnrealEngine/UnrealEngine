@@ -6,14 +6,13 @@
 #include "LumenRadianceCacheMarkCommon.ush"
 #include "LumenRadianceCacheUpdate.ush"
 #include "LumenRadianceCacheTracingCommon.ush"
-
+ 
 uint MaxNumProbes;
 RWBuffer<uint> RWProbeLastUsedFrame;
 RWBuffer<int> RWProbeFreeListAllocator;
 RWBuffer<uint> RWProbeFreeList;
 RWBuffer<float4> RWProbeWorldOffset;
 RWBuffer<uint> RWProbeInterpolationMisses;
-RWBuffer<uint> RWProbeCreatedFrame;
 
 #ifdef ClearProbeFreeListCS
 
@@ -35,7 +34,6 @@ void ClearProbeFreeListCS(
 		RWProbeFreeList[ThreadIndex] = 0;
 		RWProbeLastUsedFrame[ThreadIndex] = 0;
 		RWProbeWorldOffset[ThreadIndex] = 0;
-		RWProbeCreatedFrame[ThreadIndex] = 0;
 
 		#if ADAPTIVE_PROBES
 			RWProbeInterpolationMisses[MaxNumProbes * 0 + ThreadIndex] = 0;
@@ -73,7 +71,6 @@ void FreeProbeIndex(uint ProbeIndex)
 	int FreeIndex;
 	InterlockedAdd(RWProbeFreeListAllocator[0], 1, FreeIndex);
 	RWProbeFreeList[FreeIndex] = ProbeIndex;
-	RWProbeCreatedFrame[ProbeIndex] = 0;
 }
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
@@ -322,7 +319,6 @@ void AllocateUsedProbesCS(
 
 					RWProbeLastTracedFrame[ProbeIndirection.ProbeIndex] = LastTracedFrameIndex;
 					RWProbeLastUsedFrame[ProbeIndirection.ProbeIndex] = LastUsedFrameIndex;
-					RWProbeCreatedFrame[ProbeIndirection.ProbeIndex] = FrameNumber;
 					RWProbeWorldOffset[ProbeIndirection.ProbeIndex] = 0;
 
 					UpdatePriorityHistogram(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex, ProbeCoord);

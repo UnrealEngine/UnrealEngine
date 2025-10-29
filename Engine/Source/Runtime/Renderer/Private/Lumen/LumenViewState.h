@@ -269,9 +269,6 @@ public:
 	TRefCountPtr<IPooledRenderTarget> FinalSkyVisibilityAtlas;
 	TRefCountPtr<IPooledRenderTarget> FinalIrradianceAtlas;
 	TRefCountPtr<IPooledRenderTarget> ProbeOcclusionAtlas;
-	TRefCountPtr<IPooledRenderTarget> BlendedIrradianceAtlas;
-	TRefCountPtr<IPooledRenderTarget> BlendedOcclusionAtlas;
-	TRefCountPtr<FRDGPooledBuffer> BlendedProbeWorldOffset;
 
 	TRefCountPtr<IPooledRenderTarget> DepthProbeAtlasTexture;
 
@@ -279,7 +276,6 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> ProbeFreeListAllocator;
 	TRefCountPtr<FRDGPooledBuffer> ProbeFreeList;
 	TRefCountPtr<FRDGPooledBuffer> ProbeLastUsedFrame;
-	TRefCountPtr<FRDGPooledBuffer> ProbeCreatedFrame;
 	TRefCountPtr<FRDGPooledBuffer> ProbeLastTracedFrame;
 	TRefCountPtr<FRDGPooledBuffer> ProbeWorldOffset;
 	EPixelFormat ProbeWorldOffsetFormat = PF_R8;
@@ -297,15 +293,11 @@ public:
 		FinalSkyVisibilityAtlas.SafeRelease();
 		FinalIrradianceAtlas.SafeRelease();
 		ProbeOcclusionAtlas.SafeRelease();
-		BlendedIrradianceAtlas.SafeRelease();
-		BlendedOcclusionAtlas.SafeRelease();
-		BlendedProbeWorldOffset.SafeRelease();
 		DepthProbeAtlasTexture.SafeRelease();
 		ProbeAllocator.SafeRelease();
 		ProbeFreeListAllocator.SafeRelease();
 		ProbeFreeList.SafeRelease();
 		ProbeLastUsedFrame.SafeRelease();
-		ProbeCreatedFrame.SafeRelease();
 		ProbeLastTracedFrame.SafeRelease();
 		ProbeWorldOffset.SafeRelease();
 		ProbeInterpolationMisses.SafeRelease();
@@ -325,15 +317,11 @@ public:
 		TRANSFER_LUMEN_RESOURCE(FinalRadianceAtlas);
 		TRANSFER_LUMEN_RESOURCE(FinalIrradianceAtlas);
 		TRANSFER_LUMEN_RESOURCE(ProbeOcclusionAtlas);
-		TRANSFER_LUMEN_RESOURCE(BlendedIrradianceAtlas);
-		TRANSFER_LUMEN_RESOURCE(BlendedOcclusionAtlas);
-		TRANSFER_LUMEN_RESOURCE(BlendedProbeWorldOffset);
 		TRANSFER_LUMEN_RESOURCE(DepthProbeAtlasTexture);
 		TRANSFER_LUMEN_RESOURCE(ProbeAllocator);
 		TRANSFER_LUMEN_RESOURCE(ProbeFreeListAllocator);
 		TRANSFER_LUMEN_RESOURCE(ProbeFreeList);
 		TRANSFER_LUMEN_RESOURCE(ProbeLastUsedFrame);
-		TRANSFER_LUMEN_RESOURCE(ProbeCreatedFrame);
 		TRANSFER_LUMEN_RESOURCE(ProbeLastTracedFrame);
 		TRANSFER_LUMEN_RESOURCE(ProbeWorldOffset);
 		TRANSFER_LUMEN_RESOURCE(ProbeInterpolationMisses);

@@ -60,14 +60,6 @@ FAutoConsoleVariableRef CVarRadianceCacheIrradianceProbeOffsetMode(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GRadianceCacheIrradianceProbeBlendSpeed = .1f;
-FAutoConsoleVariableRef CVarRadianceCacheIrradianceProbeBlendSpeed(
-	TEXT("r.Lumen.RadianceCache.IrradianceProbeBlendSpeed"),
-	GRadianceCacheIrradianceProbeBlendSpeed,
-	TEXT("How much of new probe lighting to add to the blended probe each frame."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 float GLumenRadianceCacheFilterMaxRadianceHitAngle = .2f;
 FAutoConsoleVariableRef GVarLumenRadianceCacheFilterMaxRadianceHitAngle(
 	TEXT("r.Lumen.RadianceCache.SpatialFilterMaxRadianceHitAngle"),
@@ -125,7 +117,6 @@ namespace LumenRadianceCache
 	{
 		FRadianceCacheInputs RadianceCacheInputs;
 		RadianceCacheInputs.CalculateIrradiance = 0;
-		RadianceCacheInputs.BlendProbes = 0;
 		RadianceCacheInputs.UseAdaptiveProbes = 0;
 		RadianceCacheInputs.UseSkyVisibility = 0;
 		RadianceCacheInputs.ProbeTMinScale = 1.0f;
@@ -232,6 +223,12 @@ namespace LumenRadianceCache
 	}
 };
 
+bool SupportAdaptiveProbes(EShaderPlatform Platform)
+{
+	// AllocateUsedProbesCS uses more than 8 UAVs
+	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM6);
+}
+
 class FMarkRadianceProbesUsedByVisualizeCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMarkRadianceProbesUsedByVisualizeCS)
@@ -298,7 +295,6 @@ class FClearProbeFreeList : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, RWProbeFreeListAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeFreeList)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeLastUsedFrame)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeCreatedFrame)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, RWProbeWorldOffset)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeInterpolationMisses)
 		SHADER_PARAMETER(uint32, MaxNumProbes)
@@ -311,7 +307,8 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && (!PermutationVector.Get<FAdaptiveProbes>() || SupportAdaptiveProbes(Parameters.Platform));
 	}
 
 	static uint32 GetGroupSize()
@@ -370,7 +367,6 @@ class FUpdateCacheForUsedProbesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, RWProbeFreeListAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeFreeList)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeLastUsedFrame)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeCreatedFrame)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeAdaptiveIndices)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, LastFrameRadianceProbeIndirectionTexture)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
@@ -386,7 +382,8 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && (!PermutationVector.Get<FAdaptiveProbes>() || SupportAdaptiveProbes(Parameters.Platform));
 	}
 
 	static uint32 GetGroupSize()
@@ -449,7 +446,6 @@ class FAllocateUsedProbesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWPriorityHistogram)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWMinNewProbeTraceCost)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeLastUsedFrame)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeCreatedFrame)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, RWProbeFreeListAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeFreeList)
@@ -471,7 +467,8 @@ class FAllocateUsedProbesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && (!PermutationVector.Get<FAdaptiveProbes>() || SupportAdaptiveProbes(Parameters.Platform));
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -522,7 +519,8 @@ class FAllocateProbeTracesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && (!PermutationVector.Get<FAdaptiveProbes>() || SupportAdaptiveProbes(Parameters.Platform));
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -628,7 +626,6 @@ class FSetupProbeIndirectArgsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, RWProbeFreeListAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClearProbePDFsIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWGenerateProbeTraceTilesIndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWGenerateUniformProbeTraceTilesIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeTraceTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWFilterProbesIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWPrepareProbeOcclusionIndirectArgs)
@@ -698,6 +695,7 @@ public:
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 	}
 };
 
@@ -1163,50 +1161,6 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FFixupBordersAndGenerateMipsCS, "/Engine/Private/Lumen/LumenRadianceCache.usf", "FixupBordersAndGenerateMipsCS", SF_Compute);
 
-
-class FBlendProbeOutputsCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FBlendProbeOutputsCS)
-	SHADER_USE_PARAMETER_STRUCT(FBlendProbeOutputsCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWBlendedIrradianceAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWBlendedOcclusionAtlas)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, RWBlendedProbeWorldOffset)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FinalIrradianceAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ProbeOcclusionAtlas)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeCreatedFrame)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeAllocator)
-		SHADER_PARAMETER(float, BlendSpeed)
-		SHADER_PARAMETER(uint32, FrameNumber)
-		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
-		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
-	END_SHADER_PARAMETER_STRUCT()
-
-public:
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static uint32 GetGroupSize()
-	{
-		return 8;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FBlendProbeOutputsCS, "/Engine/Private/Lumen/LumenRadianceCache.usf", "BlendProbeOutputsCS", SF_Compute);
-
-
 struct FClipmapLevelGeometry
 {
 	/** Origin point, snapped to the cell grid of this level with floor(). */
@@ -1410,11 +1364,8 @@ void UpdateRadianceCaches(
 
 			SetupOutputs.FinalIrradianceAtlas = nullptr;
 			SetupOutputs.ProbeOcclusionAtlas = nullptr;
-			SetupOutputs.BlendedIrradianceAtlas = nullptr;
-			SetupOutputs.BlendedProbeWorldOffset = nullptr;
-			SetupOutputs.BlendedOcclusionAtlas = nullptr;
 			SetupOutputs.FinalSkyVisibilityAtlas = nullptr;
-			SetupOutputs.bEnabledProbeBlendingThisFrame = false;
+			SetupOutputs.bAdaptiveProbes = RadianceCacheInputs.CalculateIrradiance && RadianceCacheInputs.UseAdaptiveProbes != 0 && SupportAdaptiveProbes(View.GetShaderPlatform());
 
 			const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
 			const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
@@ -1426,7 +1377,7 @@ void UpdateRadianceCaches(
 				if (RadianceCacheState.FinalIrradianceAtlas.IsValid()
 					&& RadianceCacheState.FinalIrradianceAtlas->GetDesc().Extent == FinalIrradianceAtlasSize
 					&& RadianceCacheState.FinalIrradianceAtlas->GetDesc().Format == LightingDataFormat
-					&& RadianceCacheState.ProbeInterpolationMisses.IsValid() == (RadianceCacheInputs.UseAdaptiveProbes != 0))
+					&& RadianceCacheState.ProbeInterpolationMisses.IsValid() == (SetupOutputs.bAdaptiveProbes))
 				{
 					SetupOutputs.FinalIrradianceAtlas = GraphBuilder.RegisterExternalTexture(RadianceCacheState.FinalIrradianceAtlas);
 				}
@@ -1448,34 +1399,6 @@ void UpdateRadianceCaches(
 					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SetupOutputs.FinalIrradianceAtlas)), FLinearColor::Black, ComputePassFlags);
 				}
 
-				if (RadianceCacheInputs.BlendProbes)
-				{
-					if (RadianceCacheState.BlendedIrradianceAtlas.IsValid()
-						&& RadianceCacheState.BlendedIrradianceAtlas->GetDesc().Extent == RadianceCacheState.FinalIrradianceAtlas->GetDesc().Extent
-						&& RadianceCacheState.BlendedIrradianceAtlas->GetDesc().Format == PF_FloatRGBA)
-					{
-						SetupOutputs.BlendedIrradianceAtlas = GraphBuilder.RegisterExternalTexture(RadianceCacheState.BlendedIrradianceAtlas);
-					}
-					else
-					{
-						FRDGTextureDesc BlendedIrradianceAtlasDesc = SetupOutputs.FinalIrradianceAtlas->Desc;
-						BlendedIrradianceAtlasDesc.Format = PF_FloatRGBA;
-						SetupOutputs.BlendedIrradianceAtlas = GraphBuilder.CreateTexture(BlendedIrradianceAtlasDesc, TEXT("Lumen.RadianceCache.BlendedIrradianceAtlas"));
-						SetupOutputs.bEnabledProbeBlendingThisFrame = true;
-					}
-
-					if (RadianceCacheState.BlendedProbeWorldOffset.IsValid()
-						&& RadianceCacheState.BlendedProbeWorldOffset->Desc.NumElements == MaxNumProbes)
-					{
-						SetupOutputs.BlendedProbeWorldOffset = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.BlendedProbeWorldOffset);
-					}
-					else
-					{
-						SetupOutputs.BlendedProbeWorldOffset = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[RadianceCacheState.ProbeWorldOffsetFormat].BlockBytes, MaxNumProbes), TEXT("Lumen.RadianceCache.BlendedProbeWorldOffset"));
-						SetupOutputs.bEnabledProbeBlendingThisFrame = true;
-					}
-				}
-
 				const FIntPoint ProbeOcclusionAtlasSize(RadianceCacheInputs.ProbeAtlasResolutionInProbes * (RadianceCacheInputs.OcclusionProbeResolution + 2));
 
 				if (RadianceCacheState.ProbeOcclusionAtlas.IsValid()
@@ -1494,21 +1417,6 @@ void UpdateRadianceCaches(
 
 					SetupOutputs.ProbeOcclusionAtlas = GraphBuilder.CreateTexture(ProbeOcclusionAtlasDesc, TEXT("Lumen.RadianceCache.ProbeOcclusionAtlas"));
 					bResizedHistoryState = true;
-				}
-
-				if (RadianceCacheInputs.BlendProbes)
-				{
-					if (RadianceCacheState.BlendedOcclusionAtlas.IsValid()
-						&& RadianceCacheState.BlendedOcclusionAtlas->GetDesc().Extent == RadianceCacheState.ProbeOcclusionAtlas->GetDesc().Extent
-						&& RadianceCacheState.BlendedOcclusionAtlas->GetDesc().Format == RadianceCacheState.ProbeOcclusionAtlas->GetDesc().Format)
-					{
-						SetupOutputs.BlendedOcclusionAtlas = GraphBuilder.RegisterExternalTexture(RadianceCacheState.BlendedOcclusionAtlas);
-					}
-					else
-					{
-						SetupOutputs.BlendedOcclusionAtlas = GraphBuilder.CreateTexture(SetupOutputs.ProbeOcclusionAtlas->Desc, TEXT("Lumen.RadianceCache.BlendedOcclusionAtlas"));
-						SetupOutputs.bEnabledProbeBlendingThisFrame = true;
-					}
 				}
 			}
 			
@@ -1687,7 +1595,6 @@ void UpdateRadianceCaches(
 		TInlineArray<FRDGBufferRef> ProbeFreeListAllocator(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeFreeList(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeLastUsedFrame(InputArray.Num());
-		TInlineArray<FRDGBufferRef> ProbeCreatedFrame(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeLastTracedFrame(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeWorldOffset(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeValid(InputArray.Num());
@@ -1714,7 +1621,6 @@ void UpdateRadianceCaches(
 				ProbeFreeListAllocator[RadianceCacheIndex] = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeFreeListAllocator);
 				ProbeFreeList[RadianceCacheIndex] = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeFreeList);
 				ProbeLastUsedFrame[RadianceCacheIndex] = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeLastUsedFrame);
-				ProbeCreatedFrame[RadianceCacheIndex] = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeCreatedFrame);
 				ProbeLastTracedFrame[RadianceCacheIndex] = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeLastTracedFrame);
 				ProbeWorldOffset[RadianceCacheIndex] = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeWorldOffset);
 			}
@@ -1723,7 +1629,6 @@ void UpdateRadianceCaches(
 				ProbeFreeListAllocator[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), 1), TEXT("Lumen.RadianceCache.ProbeFreeListAllocator"));
 				ProbeFreeList[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), MaxNumProbes), TEXT("Lumen.RadianceCache.ProbeFreeList"));
 				ProbeLastUsedFrame[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), MaxNumProbes), TEXT("Lumen.RadianceCache.ProbeLastUsedFrame"));
-				ProbeCreatedFrame[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), MaxNumProbes), TEXT("Lumen.RadianceCache.ProbeCreatedFrame"));
 				ProbeLastTracedFrame[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxNumProbes), TEXT("Lumen.RadianceCache.ProbeLastTracedFrame"));
 				ProbeWorldOffset[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[RadianceCacheState.ProbeWorldOffsetFormat].BlockBytes, MaxNumProbes), TEXT("Lumen.RadianceCache.ProbeWorldOffset"));
 			}
@@ -1744,7 +1649,7 @@ void UpdateRadianceCaches(
 				ProbeValid[RadianceCacheIndex] = nullptr;
 			}
 
-			if (RadianceCacheInputs.UseAdaptiveProbes != 0)
+			if (Setup.bAdaptiveProbes)
 			{
 				if (IsValidRef(RadianceCacheState.ProbeInterpolationMisses) && RadianceCacheState.ProbeInterpolationMisses->Desc.NumElements == MaxNumProbes * 4)
 				{
@@ -1766,9 +1671,8 @@ void UpdateRadianceCaches(
 			FRDGBufferUAVRef ProbeFreeListAllocatorUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeFreeListAllocator[RadianceCacheIndex], PF_R32_SINT));
 			FRDGBufferUAVRef ProbeFreeListUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeFreeList[RadianceCacheIndex], PF_R32_UINT));
 			FRDGBufferUAVRef ProbeLastUsedFrameUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeLastUsedFrame[RadianceCacheIndex], PF_R32_UINT));
-			FRDGBufferUAVRef ProbeCreatedFrameUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeCreatedFrame[RadianceCacheIndex], PF_R32_UINT));
 			FRDGBufferUAVRef ProbeWorldOffsetUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeWorldOffset[RadianceCacheIndex], RadianceCacheState.ProbeWorldOffsetFormat));
-			FRDGBufferUAVRef ProbeInterpolationMissesUAV = RadianceCacheInputs.UseAdaptiveProbes != 0 ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeInterpolationMisses[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
+			FRDGBufferUAVRef ProbeInterpolationMissesUAV = Setup.bAdaptiveProbes ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeInterpolationMisses[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
 
 			if (!Setup.bPersistentCache || !IsValidRef(RadianceCacheState.ProbeFreeListAllocator))
 			{
@@ -1776,13 +1680,12 @@ void UpdateRadianceCaches(
 				PassParameters->RWProbeFreeListAllocator = ProbeFreeListAllocatorUAV;
 				PassParameters->RWProbeFreeList = ProbeFreeListUAV;
 				PassParameters->RWProbeLastUsedFrame = ProbeLastUsedFrameUAV;
-				PassParameters->RWProbeCreatedFrame = ProbeCreatedFrameUAV;
 				PassParameters->RWProbeWorldOffset = ProbeWorldOffsetUAV;
 				PassParameters->RWProbeInterpolationMisses = ProbeInterpolationMissesUAV;
 				PassParameters->MaxNumProbes = MaxNumProbes;
 
 				FClearProbeFreeList::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FClearProbeFreeList::FAdaptiveProbes>(RadianceCacheInputs.UseAdaptiveProbes != 0);
+				PermutationVector.Set<FClearProbeFreeList::FAdaptiveProbes>(Setup.bAdaptiveProbes);
 				auto ComputeShader = View.ShaderMap->GetShader<FClearProbeFreeList>(PermutationVector);
 
 				const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(MaxNumProbes, FClearProbeFreeList::GetGroupSize());
@@ -1850,8 +1753,7 @@ void UpdateRadianceCaches(
 					FRDGBufferUAVRef ProbeFreeListAllocatorUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeFreeListAllocator[RadianceCacheIndex], PF_R32_SINT));
 					FRDGBufferUAVRef ProbeFreeListUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeFreeList[RadianceCacheIndex], PF_R32_UINT));
 					FRDGBufferUAVRef ProbeLastUsedFrameUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeLastUsedFrame[RadianceCacheIndex], PF_R32_UINT));
-					FRDGBufferUAVRef ProbeCreatedFrameUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeCreatedFrame[RadianceCacheIndex], PF_R32_UINT));
-					FRDGBufferUAVRef ProbeAdaptiveIndicesUAV = RadianceCacheInputs.UseAdaptiveProbes != 0 ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeAdaptiveIndices[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
+					FRDGBufferUAVRef ProbeAdaptiveIndicesUAV = Setup.bAdaptiveProbes ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeAdaptiveIndices[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
 
 					FUpdateCacheForUsedProbesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdateCacheForUsedProbesCS::FParameters>();
 					PassParameters->View = View.ViewUniformBuffer;
@@ -1860,7 +1762,6 @@ void UpdateRadianceCaches(
 					PassParameters->RWProbeFreeListAllocator = ProbeFreeListAllocatorUAV;
 					PassParameters->RWProbeFreeList = ProbeFreeListUAV;
 					PassParameters->RWProbeLastUsedFrame = ProbeLastUsedFrameUAV;
-					PassParameters->RWProbeCreatedFrame = ProbeCreatedFrameUAV;
 					PassParameters->RWProbeAdaptiveIndices = ProbeAdaptiveIndicesUAV;
 					PassParameters->LastFrameRadianceProbeIndirectionTexture = LastFrameRadianceProbeIndirectionTexture;
 					PassParameters->RadianceCacheParameters = RadianceCacheParameters;
@@ -1875,7 +1776,7 @@ void UpdateRadianceCaches(
 					}
 
 					FUpdateCacheForUsedProbesCS::FPermutationDomain PermutationVector;
-					PermutationVector.Set<FUpdateCacheForUsedProbesCS::FAdaptiveProbes>(RadianceCacheInputs.UseAdaptiveProbes != 0);
+					PermutationVector.Set<FUpdateCacheForUsedProbesCS::FAdaptiveProbes>(Setup.bAdaptiveProbes);
 					auto ComputeShader = View.ShaderMap->GetShader<FUpdateCacheForUsedProbesCS>(PermutationVector);
 
 					const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(RadianceCacheParameters.RadianceProbeIndirectionTexture->Desc.GetSize(), FUpdateCacheForUsedProbesCS::GetGroupSize());
@@ -1960,13 +1861,12 @@ void UpdateRadianceCaches(
 			{	
 				FRDGBufferUAVRef ProbeFreeListAllocatorUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeFreeListAllocator[RadianceCacheIndex], PF_R32_SINT));
 				FRDGBufferUAVRef ProbeLastUsedFrameUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeLastUsedFrame[RadianceCacheIndex], PF_R32_UINT));
-				FRDGBufferUAVRef ProbeCreatedFrameUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeCreatedFrame[RadianceCacheIndex], PF_R32_UINT));
 				FRDGTextureUAVRef RadianceProbeIndirectionTextureUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RadianceCacheParameters.RadianceProbeIndirectionTexture));
 				FRDGBufferUAVRef ProbeAllocatorUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeAllocator[RadianceCacheIndex], PF_R32_UINT));
 				const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
-				FRDGBufferUAVRef ProbeAdaptiveIndicesUAV = RadianceCacheInputs.UseAdaptiveProbes != 0 ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeAdaptiveIndices[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
+				FRDGBufferUAVRef ProbeAdaptiveIndicesUAV = Setup.bAdaptiveProbes ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeAdaptiveIndices[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
 				FRDGBufferUAVRef ProbeWorldOffsetUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeWorldOffset[RadianceCacheIndex], RadianceCacheState.ProbeWorldOffsetFormat));
-				FRDGBufferSRVRef LastFrameProbeInterpolationMissesSRV = RadianceCacheInputs.UseAdaptiveProbes != 0 ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeInterpolationMisses[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
+				FRDGBufferSRVRef LastFrameProbeInterpolationMissesSRV = Setup.bAdaptiveProbes ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeInterpolationMisses[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
 
 				FAllocateUsedProbesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAllocateUsedProbesCS::FParameters>();
 				PassParameters->RWRadianceProbeIndirectionTexture = RadianceProbeIndirectionTextureUAV;
@@ -1974,7 +1874,6 @@ void UpdateRadianceCaches(
 				PassParameters->RWMinNewProbeTraceCost = GraphBuilder.CreateUAV(MinNewProbeTraceCost[RadianceCacheIndex]);
 				PassParameters->RWProbeLastTracedFrame = GraphBuilder.CreateUAV(ProbeLastTracedFrame[RadianceCacheIndex]);
 				PassParameters->RWProbeLastUsedFrame = ProbeLastUsedFrameUAV;
-				PassParameters->RWProbeCreatedFrame = ProbeCreatedFrameUAV;
 				PassParameters->RWProbeAllocator = ProbeAllocatorUAV;
 				PassParameters->RWProbeFreeListAllocator = Setup.bPersistentCache ? ProbeFreeListAllocatorUAV : nullptr;
 				PassParameters->RWProbeAdaptiveIndices = ProbeAdaptiveIndicesUAV;
@@ -1990,7 +1889,7 @@ void UpdateRadianceCaches(
 				PassParameters->RadianceCacheParameters = RadianceCacheParameters;
 
 				FAllocateUsedProbesCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FAllocateUsedProbesCS::FAdaptiveProbes>(RadianceCacheInputs.UseAdaptiveProbes != 0);
+				PermutationVector.Set<FAllocateUsedProbesCS::FAdaptiveProbes>(Setup.bAdaptiveProbes);
 				PermutationVector.Set<FAllocateUsedProbesCS::FPersistentCache>(Setup.bPersistentCache);
 				auto ComputeShader = View.ShaderMap->GetShader<FAllocateUsedProbesCS>(PermutationVector);
 
@@ -2010,9 +1909,9 @@ void UpdateRadianceCaches(
 
 		for (int32 RadianceCacheIndex = 0; RadianceCacheIndex < InputArray.Num(); RadianceCacheIndex++)
 		{
-			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
+			const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
 
-			if (Inputs.RadianceCacheInputs.UseAdaptiveProbes != 0)
+			if (Setup.bAdaptiveProbes)
 			{
 				// Clear ProbeInterpolationMisses after it has been used to allocate adaptive probes, and before this frame's accumulation
 				FRDGBufferUAVRef ProbeInterpolationMissesUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeInterpolationMisses[RadianceCacheIndex], PF_R32_UINT));
@@ -2069,7 +1968,7 @@ void UpdateRadianceCaches(
 				FRDGTextureUAVRef RadianceProbeIndirectionTextureUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RadianceCacheParameters.RadianceProbeIndirectionTexture));
 				FRDGBufferUAVRef ProbeTraceAllocatorUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeTraceAllocator[RadianceCacheIndex], PF_R32_UINT));
 				const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
-				FRDGBufferSRVRef ProbeAdaptiveIndicesSRV = RadianceCacheInputs.UseAdaptiveProbes != 0 ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeAdaptiveIndices[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
+				FRDGBufferSRVRef ProbeAdaptiveIndicesSRV = Setup.bAdaptiveProbes ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeAdaptiveIndices[RadianceCacheIndex], PF_R32_UINT)) : nullptr;
 
 				FAllocateProbeTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAllocateProbeTracesCS::FParameters>();
 				PassParameters->RWRadianceProbeIndirectionTexture = RadianceProbeIndirectionTextureUAV;
@@ -2093,7 +1992,7 @@ void UpdateRadianceCaches(
 				PassParameters->RadianceCacheParameters = RadianceCacheParameters;
 
 				FAllocateProbeTracesCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FAllocateProbeTracesCS::FAdaptiveProbes>(RadianceCacheInputs.UseAdaptiveProbes != 0);
+				PermutationVector.Set<FAllocateProbeTracesCS::FAdaptiveProbes>(Setup.bAdaptiveProbes);
 				auto ComputeShader = View.ShaderMap->GetShader<FAllocateProbeTracesCS>(PermutationVector);
 
 				const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(RadianceCacheParameters.RadianceProbeIndirectionTexture->Desc.GetSize(), FAllocateProbeTracesCS::GetGroupSize());
@@ -2108,9 +2007,10 @@ void UpdateRadianceCaches(
 			}
 		}
 
+		const int32 NumTraceTileTypes = 2;
+
 		TInlineArray<FRDGBufferRef> ClearProbePDFsIndirectArgs(InputArray.Num());
 		TInlineArray<FRDGBufferRef> GenerateProbeTraceTilesIndirectArgs(InputArray.Num());
-		TInlineArray<FRDGBufferRef> GenerateUniformProbeTraceTilesIndirectArgs(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeTraceTileAllocator(InputArray.Num());
 		TInlineArray<FRDGBufferRef> FilterProbesIndirectArgs(InputArray.Num());
 		TInlineArray<FRDGBufferRef> PrepareProbeOcclusionIndirectArgs(InputArray.Num());
@@ -2128,8 +2028,7 @@ void UpdateRadianceCaches(
 			FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;
 
 			ClearProbePDFsIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(2), TEXT("Lumen.RadianceCache.ClearProbePDFsIndirectArgs"));
-			GenerateProbeTraceTilesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(3), TEXT("Lumen.RadianceCache.GenerateProbeTraceTilesIndirectArgs"));
-			GenerateUniformProbeTraceTilesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(4), TEXT("Lumen.RadianceCache.GenerateUniformProbeTraceTilesIndirectArgs"));
+			GenerateProbeTraceTilesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(NumTraceTileTypes), TEXT("Lumen.RadianceCache.GenerateProbeTraceTilesIndirectArgs"));
 			ProbeTraceTileAllocator[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.RadianceCache.ProbeTraceTileAllocator"));
 			FilterProbesIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(5), TEXT("Lumen.RadianceCache.FilterProbesIndirectArgs"));
 			PrepareProbeOcclusionIndirectArgs[RadianceCacheIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(7), TEXT("Lumen.RadianceCache.PrepareProbeOcclusionIndirectArgs"));
@@ -2145,7 +2044,6 @@ void UpdateRadianceCaches(
 				PassParameters->RWProbeFreeListAllocator = ProbeFreeListAllocatorUAV;
 				PassParameters->RWClearProbePDFsIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ClearProbePDFsIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
 				PassParameters->RWGenerateProbeTraceTilesIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(GenerateProbeTraceTilesIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
-				PassParameters->RWGenerateUniformProbeTraceTilesIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(GenerateUniformProbeTraceTilesIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
 				PassParameters->RWProbeTraceTileAllocator = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeTraceTileAllocator[RadianceCacheIndex], PF_R32_UINT));
 				PassParameters->RWFilterProbesIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(FilterProbesIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
 				PassParameters->RWPrepareProbeOcclusionIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(PrepareProbeOcclusionIndirectArgs[RadianceCacheIndex], PF_R32_UINT));
@@ -2182,7 +2080,10 @@ void UpdateRadianceCaches(
 			FRadianceCacheState& RadianceCacheState = Outputs.RadianceCacheState;
 			FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;
 
-			if (RadianceCacheInputs.CalculateIrradiance && RadianceCacheState.ProbeOffsetMode != 0)
+			if (RadianceCacheInputs.CalculateIrradiance 
+				&& RadianceCacheState.ProbeOffsetMode != 0
+				&& UE::PixelFormat::HasCapabilities(RadianceCacheState.ProbeWorldOffsetFormat, EPixelFormatCapabilities::TypedUAVLoad) 
+				&& UE::PixelFormat::HasCapabilities(RadianceCacheState.ProbeWorldOffsetFormat, EPixelFormatCapabilities::TypedUAVStore))
 			{
 				FRDGBufferUAVRef ProbeWorldOffsetUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeWorldOffset[RadianceCacheIndex], RadianceCacheState.ProbeWorldOffsetFormat));
 
@@ -2317,7 +2218,7 @@ void UpdateRadianceCaches(
 
 					PassParameters->View = View.ViewUniformBuffer;
 					PassParameters->RadianceCacheParameters = RadianceCacheParameters;
-					PassParameters->IndirectArgs = GenerateUniformProbeTraceTilesIndirectArgs[RadianceCacheIndex];
+					PassParameters->IndirectArgs = GenerateProbeTraceTilesIndirectArgs[RadianceCacheIndex];
 
 					auto ComputeShader = View.ShaderMap->GetShader<FGenerateUniformProbeTraceTilesCS>();
 
@@ -2328,7 +2229,7 @@ void UpdateRadianceCaches(
 						ComputeShader,
 						PassParameters,
 						PassParameters->IndirectArgs,
-						0);
+						1 * sizeof(FRHIDispatchIndirectParameters));
 				}
 			}
 			else
@@ -2693,37 +2594,6 @@ void UpdateRadianceCaches(
 
 			const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
 
-			if (RadianceCacheInputs.CalculateIrradiance && RadianceCacheInputs.BlendProbes)
-			{
-				{
-					FBlendProbeOutputsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBlendProbeOutputsCS::FParameters>();
-					PassParameters->RWBlendedIrradianceAtlas = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Setup.BlendedIrradianceAtlas));
-					PassParameters->RWBlendedOcclusionAtlas = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Setup.BlendedOcclusionAtlas));
-					PassParameters->RWBlendedProbeWorldOffset = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(Setup.BlendedProbeWorldOffset, RadianceCacheState.ProbeWorldOffsetFormat));
-					PassParameters->View = View.ViewUniformBuffer;
-					PassParameters->FinalIrradianceAtlas = Setup.FinalIrradianceAtlas;
-					PassParameters->ProbeOcclusionAtlas = Setup.ProbeOcclusionAtlas;
-					PassParameters->ProbeCreatedFrame = GraphBuilder.CreateSRV(ProbeCreatedFrame[RadianceCacheIndex], PF_R32_UINT);
-					PassParameters->ProbeValid = GraphBuilder.CreateSRV(ProbeValid[RadianceCacheIndex], bR8BufferSupported ? PF_R8_UINT : PF_R32_UINT);
-					PassParameters->ProbeAllocator = GraphBuilder.CreateSRV(ProbeAllocator[RadianceCacheIndex], PF_R32_UINT);
-					PassParameters->RadianceCacheParameters = RadianceCacheParameters;
-					PassParameters->BlendSpeed = Setup.bEnabledProbeBlendingThisFrame ? 1.0f : GRadianceCacheIrradianceProbeBlendSpeed;
-					PassParameters->FrameNumber = View.ViewState ? View.ViewState->GetFrameIndex() : View.Family->FrameNumber;
-					PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
-
-					auto ComputeShader = View.ShaderMap->GetShader<FBlendProbeOutputsCS>();
-					const FIntVector GroupSize(1, 1, MaxNumProbes);
-
-					FComputeShaderUtils::AddPass(
-						GraphBuilder,
-						RDG_EVENT_NAME("BlendProbeOutputs"),
-						ComputePassFlags,
-						ComputeShader,
-						PassParameters,
-						GroupSize);
-				}
-			}
-
 			if (RadianceCacheInputs.RadianceCacheStats != 0)
 			{
 				ShaderPrint::SetEnabled(true);
@@ -2757,14 +2627,13 @@ void UpdateRadianceCaches(
 			RadianceCacheState.ProbeFreeList = GraphBuilder.ConvertToExternalBuffer(ProbeFreeList[RadianceCacheIndex]);
 			RadianceCacheState.ProbeAllocator = GraphBuilder.ConvertToExternalBuffer(ProbeAllocator[RadianceCacheIndex]);
 			RadianceCacheState.ProbeLastUsedFrame = GraphBuilder.ConvertToExternalBuffer(ProbeLastUsedFrame[RadianceCacheIndex]);
-			RadianceCacheState.ProbeCreatedFrame = GraphBuilder.ConvertToExternalBuffer(ProbeCreatedFrame[RadianceCacheIndex]);
 			RadianceCacheState.ProbeLastTracedFrame = GraphBuilder.ConvertToExternalBuffer(ProbeLastTracedFrame[RadianceCacheIndex]);
 			RadianceCacheState.ProbeWorldOffset = GraphBuilder.ConvertToExternalBuffer(ProbeWorldOffset[RadianceCacheIndex]);
 			RadianceCacheState.RadianceProbeIndirectionTexture = GraphBuilder.ConvertToExternalTexture(RadianceCacheParameters.RadianceProbeIndirectionTexture);
 			RadianceCacheState.DepthProbeAtlasTexture = GraphBuilder.ConvertToExternalTexture(Setup.DepthProbeAtlasTexture);
 			RadianceCacheState.RadianceProbeAtlasTexture = GraphBuilder.ConvertToExternalTexture(Setup.RadianceProbeAtlasTextureSource);
 
-			if (RadianceCacheInputs.UseAdaptiveProbes != 0)
+			if (Setup.bAdaptiveProbes)
 			{
 				RadianceCacheState.ProbeInterpolationMisses = GraphBuilder.ConvertToExternalBuffer(ProbeInterpolationMisses[RadianceCacheIndex]);
 				RadianceCacheState.ProbeAdaptiveIndices = GraphBuilder.ConvertToExternalBuffer(ProbeAdaptiveIndices[RadianceCacheIndex]);
@@ -2813,19 +2682,6 @@ void UpdateRadianceCaches(
 				RadianceCacheState.FinalIrradianceAtlas = nullptr;
 				RadianceCacheState.ProbeOcclusionAtlas = nullptr;
 				RadianceCacheState.ProbeValid = nullptr;
-			}
-
-			if (Setup.BlendedIrradianceAtlas)
-			{
-				RadianceCacheState.BlendedIrradianceAtlas = GraphBuilder.ConvertToExternalTexture(Setup.BlendedIrradianceAtlas);
-				RadianceCacheState.BlendedOcclusionAtlas = GraphBuilder.ConvertToExternalTexture(Setup.BlendedOcclusionAtlas);
-				RadianceCacheState.BlendedProbeWorldOffset = GraphBuilder.ConvertToExternalBuffer(Setup.BlendedProbeWorldOffset);
-			}
-			else
-			{
-				RadianceCacheState.BlendedIrradianceAtlas = nullptr;
-				RadianceCacheState.BlendedOcclusionAtlas = nullptr;
-				RadianceCacheState.BlendedProbeWorldOffset = nullptr;
 			}
 
 			RadianceCacheParameters.RadianceCacheDepthAtlas = Setup.DepthProbeAtlasTexture;

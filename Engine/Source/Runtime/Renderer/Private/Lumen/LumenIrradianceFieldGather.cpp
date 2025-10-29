@@ -102,14 +102,6 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeOcclusionBias(
 	ECVF_RenderThreadSafe
 );
 
-int32 GLumenIrradianceFieldBlendProbeOutputs = 0;
-FAutoConsoleVariableRef CVarLumenIrradianceFieldBlendProbeOutputs(
-	TEXT("r.Lumen.IrradianceFieldGather.BlendProbeOutputs"),
-	GLumenIrradianceFieldBlendProbeOutputs,
-	TEXT("Whether to blend the outputs of irradiance probes to smooth out changes over time."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 float GLumenIrradianceFieldShortRangeAORadius = 32.0f;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldShortRangeAORadius(
 	TEXT("r.Lumen.IrradianceFieldGather.ShortRangeAORadius"),
@@ -181,7 +173,6 @@ namespace LumenIrradianceFieldGather
 		Parameters.FinalProbeResolution = GLumenIrradianceFieldProbeResolution + 2 * (1 << (GLumenIrradianceFieldNumMipmaps - 1));
 		Parameters.FinalRadianceAtlasMaxMip = GLumenIrradianceFieldNumMipmaps - 1;
 		Parameters.CalculateIrradiance = 1;
-		Parameters.BlendProbes = GLumenIrradianceFieldBlendProbeOutputs != 0 ? 1 : 0;
 		Parameters.UseAdaptiveProbes = GLumenIrradianceFieldAdaptivePlacement != 0 ? 1 : 0;
 		Parameters.IrradianceProbeResolution = GLumenIrradianceFieldProbeIrradianceResolution;
 		Parameters.OcclusionProbeResolution = GLumenIrradianceFieldProbeOcclusionResolution;
@@ -449,14 +440,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	FRDGBufferRef ProbeLastUsedFrame = bAdaptivePlacement ? GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeLastUsedFrame) : nullptr;
 	FRDGBufferRef ProbeValid = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeValid);
 	const bool bR8BufferSupported = UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVLoad) && UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVStore);
-
-	if (RadianceCacheState.BlendedIrradianceAtlas)
-	{
-		RadianceCacheParameters.RadianceCacheFinalIrradianceAtlas = GraphBuilder.RegisterExternalTexture(RadianceCacheState.BlendedIrradianceAtlas);
-		RadianceCacheParameters.RadianceCacheProbeOcclusionAtlas = GraphBuilder.RegisterExternalTexture(RadianceCacheState.BlendedOcclusionAtlas);
-		FRDGBufferRef BlendedProbeWorldOffset = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.BlendedProbeWorldOffset);
-		RadianceCacheParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(BlendedProbeWorldOffset, RadianceCacheState.ProbeWorldOffsetFormat));
-	}
 
 	{
 		FInterpolateIrradianceProbesToPixelsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInterpolateIrradianceProbesToPixelsCS::FParameters>();

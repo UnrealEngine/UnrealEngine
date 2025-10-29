@@ -111,7 +111,7 @@ void SetupProbeIndirectArgsCS()
 
 	WriteDispatchIndirectArgs(RWGenerateProbeTraceTilesIndirectArgs, 0, 1, 1, NumProbesToTrace);
 	
-	WriteDispatchIndirectArgs(RWGenerateUniformProbeTraceTilesIndirectArgs, 0, (NumProbesToTrace + GenerateUniformProbeTraceTilesGroupSize - 1) / GenerateUniformProbeTraceTilesGroupSize, 1, 1);
+	WriteDispatchIndirectArgs(RWGenerateProbeTraceTilesIndirectArgs, 1, (NumProbesToTrace + GenerateUniformProbeTraceTilesGroupSize - 1) / GenerateUniformProbeTraceTilesGroupSize, 1, 1);
 
 	RWProbeTraceTileAllocator[0] = 0;
 
@@ -173,7 +173,7 @@ void ComputeProbeWorldOffsetsCS(
 		float2 SampleScreenUV = ProbeScreenUV + SampleScreenOffset * View.BufferSizeAndInvSize.zw;
 		int2 SampleSvPosition = SampleScreenUV * View.BufferSizeAndInvSize.xy;
 
-		if (all(SampleSvPosition.xy >= (int2)View.ViewRectMinAndSize.xy) && all(SampleSvPosition.xy < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+		if (all(SampleSvPosition.xy >= (int2)View.ViewRectMinAndSize.xy) && all((uint2)SampleSvPosition.xy < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
 			float SampleSceneDepth = CalcSceneDepth(SampleScreenUV);
 
@@ -239,45 +239,43 @@ void ComputeProbeWorldOffsetsCS(
 			float SampleDistanceToSurface = GetDistanceToNearestSurfaceGlobal(ProbeTranslatedWorldCenter + Offset);
 			SharedBestOffset[GroupThreadId] = float4(Offset, SampleDistanceToSurface);
 		}
+	}
 
-		GroupMemoryBarrierWithGroupSync();
+	GroupMemoryBarrierWithGroupSync();
 
-		if (GroupThreadId < 8)
+	if (GroupThreadId < 8 && DistanceToSurface < TooCloseThreshold)
+	{
+		float4 BestOffset = SharedBestOffset[GroupThreadId * 8];
+
+		for (uint i = 1; i < 8; i++)
 		{
-			float4 BestOffset = SharedBestOffset[GroupThreadId * 8];
-
-			for (uint i = 1; i < 8; i++)
+			if (SharedBestOffset[GroupThreadId * 8 + i].w > BestOffset.w)
 			{
-				if (SharedBestOffset[GroupThreadId * 8 + i].w > BestOffset.w)
-				{
-					BestOffset = SharedBestOffset[GroupThreadId * 8 + i];
-				}
+				BestOffset = SharedBestOffset[GroupThreadId * 8 + i];
 			}
+		}
 		
-			SharedBestOffset2[GroupThreadId] = BestOffset;
-		}
+		SharedBestOffset2[GroupThreadId] = BestOffset;
+	}
 
-		GroupMemoryBarrierWithGroupSync();
+	GroupMemoryBarrierWithGroupSync();
 
-		if (GroupThreadId == 0)
+	if (GroupThreadId == 0 && DistanceToSurface < TooCloseThreshold)
+	{
+		float4 BestOffset = SharedBestOffset2[0];
+
+		for (uint i = 1; i < 8; i++)
 		{
-			float4 BestOffset = SharedBestOffset2[0];
-
-			for (uint i = 1; i < 8; i++)
+			if (SharedBestOffset2[i].w > BestOffset.w)
 			{
-				if (SharedBestOffset2[i].w > BestOffset.w)
-				{
-					BestOffset = SharedBestOffset2[i];
-				}
-			}
-
-			if (BestOffset.w >= TooCloseThreshold)
-			{
-				RWProbeWorldOffset[TraceData.ProbeIndex] = float4(BestOffset.xyz, 0);
+				BestOffset = SharedBestOffset2[i];
 			}
 		}
 
-		//RWProbeWorldOffset[TraceData.ProbeIndex] = float4(100, 100, 100, 0);
+		if (BestOffset.w >= TooCloseThreshold)
+		{
+			RWProbeWorldOffset[TraceData.ProbeIndex] = float4(BestOffset.xyz, 0);
+		}
 	}
 #endif
 }
@@ -1485,92 +1483,3 @@ void FixupBordersAndGenerateMipsCS(
 
 #endif
 
-
-#ifdef BlendProbeOutputsCS
-
-RWTexture2D<float3> RWBlendedIrradianceAtlas;
-RWTexture2D<float2> RWBlendedOcclusionAtlas;
-RWBuffer<float4> RWBlendedProbeWorldOffset;
-Texture2D<float3> FinalIrradianceAtlas;
-Texture2D<float2> ProbeOcclusionAtlas;
-Buffer<uint> ProbeCreatedFrame;
-Buffer<uint> ProbeAllocator;
-float BlendSpeed;
-uint FrameNumber;
-
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void BlendProbeOutputsCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 GroupThreadId : SV_GroupThreadID)
-{
-	uint ProbeIndex = GroupId.z;
-
-	if (ProbeIndex < ProbeAllocator[0] && ProbeCreatedFrame[ProbeIndex] != 0)
-	{
-		float HistoryValid = RWBlendedProbeWorldOffset[ProbeIndex].w;
-		float LocalBlendSpeed = HistoryValid > 0.0f ? BlendSpeed : 1.0f;
-		uint2 ProbeCoord = uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
-
-		uint IrradianceBorderSize = 1;
-		uint OutputIrradianceProbeResolution = IrradianceProbeResolution + 2 * IrradianceBorderSize;
-		uint2 IrradianceBaseCoord = OutputIrradianceProbeResolution * ProbeCoord;
-		
-		uint2 ProbeTexelCoord;
-
-		for (ProbeTexelCoord.y = GroupThreadId.y; ProbeTexelCoord.y < OutputIrradianceProbeResolution; ProbeTexelCoord.y += THREADGROUP_SIZE)
-		{
-			for (ProbeTexelCoord.x = GroupThreadId.x; ProbeTexelCoord.x < OutputIrradianceProbeResolution; ProbeTexelCoord.x += THREADGROUP_SIZE)
-			{
-				uint2 IrradianceAtlasCoord = ProbeTexelCoord + IrradianceBaseCoord;
-				float3 Irradiance = FinalIrradianceAtlas[IrradianceAtlasCoord];
-
-				if (ProbeCreatedFrame[ProbeIndex] != FrameNumber && LocalBlendSpeed < 1.0f)	
-				{
-					Irradiance = lerp(RWBlendedIrradianceAtlas[IrradianceAtlasCoord], Irradiance, LocalBlendSpeed);
-				}
-
-#define DEBUG_VISUALIZE_NEWLY_CREATED_PROBES 0
-#if DEBUG_VISUALIZE_NEWLY_CREATED_PROBES
-				if (ProbeCreatedFrame[ProbeIndex] == FrameNumber)
-				{
-					Irradiance = float3(1, 0, 0);
-				}
-#endif
-
-				RWBlendedIrradianceAtlas[IrradianceAtlasCoord] = Irradiance;//QuantizeForFloatRenderTarget(Irradiance, int3(IrradianceAtlasCoord, FrameNumber));
-			}
-		}
-		
-		uint2 OcclusionBaseCoord = FinalOcclusionProbeResolution * ProbeCoord;
-
-		for (ProbeTexelCoord.y = GroupThreadId.y; ProbeTexelCoord.y < FinalOcclusionProbeResolution; ProbeTexelCoord.y += THREADGROUP_SIZE)
-		{
-			for (ProbeTexelCoord.x = GroupThreadId.x; ProbeTexelCoord.x < FinalOcclusionProbeResolution; ProbeTexelCoord.x += THREADGROUP_SIZE)
-			{
-				uint2 OcclusionAtlasCoord = ProbeTexelCoord + OcclusionBaseCoord;
-				float2 Occlusion = ProbeOcclusionAtlas[OcclusionAtlasCoord];
-
-				if (ProbeCreatedFrame[ProbeIndex] != FrameNumber && LocalBlendSpeed < 1.0f)	
-				{
-					Occlusion = lerp(RWBlendedOcclusionAtlas[OcclusionAtlasCoord], Occlusion, LocalBlendSpeed);
-				}			
-
-				RWBlendedOcclusionAtlas[OcclusionAtlasCoord] = Occlusion;
-			}
-		}
-
-		if (all(GroupThreadId.xy == uint2(0, 0)))
-		{
-			float3 ProbeOffset = ProbeWorldOffset[ProbeIndex].xyz;
-
-			if (ProbeCreatedFrame[ProbeIndex] != FrameNumber && LocalBlendSpeed < 1.0f)	
-			{
-				ProbeOffset = lerp(RWBlendedProbeWorldOffset[ProbeIndex].xyz, ProbeOffset, LocalBlendSpeed);
-			}			
-
-			RWBlendedProbeWorldOffset[ProbeIndex] = float4(ProbeOffset, ProbeValid[ProbeIndex]);
-		}
-	}
-}
-
-#endif
