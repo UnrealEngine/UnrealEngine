@@ -505,7 +505,7 @@ public:
 	/** Send a log message with the search statistics. 
 	 *  StartTime is used to report wall clock search time in the case of background scan
 	 */
-	void LogSearchDiagnostics(double StartTime);
+	void LogSearchDiagnostics(double StartTime, bool bInitialScan);
 	/** Look for and load a single AssetData result from the gatherer. */
 	void TickGatherPackage(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, const FString& PackageName, const FString& LocalPath);
 	void ClearGathererCache();

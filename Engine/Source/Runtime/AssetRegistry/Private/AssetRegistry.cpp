@@ -6024,7 +6024,7 @@ void FAssetRegistryImpl::OnInitialSearchCompleted(Impl::FEventContext& EventCont
 	// Handle any deferred loading operations
 	SetPerformanceMode(Impl::EPerformanceMode::MostlyStatic);
 
-	LogSearchDiagnostics(InitialSearchStartTime);
+	LogSearchDiagnostics(InitialSearchStartTime, /* bInitialScan */ true);
 	TRACE_END_REGION(TEXT("Asset Registry Scan"));
 
 	GlobalGatherer->UpdateCacheForSaving();
@@ -6047,7 +6047,7 @@ void FAssetRegistryImpl::OnAdditionalMountSearchCompleted(Impl::FEventContext& E
 	// Handle any deferred loading operations
 	SetPerformanceMode(Impl::EPerformanceMode::MostlyStatic);
 
-	LogSearchDiagnostics(AdditionalMountSearchStartTime);
+	LogSearchDiagnostics(AdditionalMountSearchStartTime, /* bInitialScan */ false);
 	TRACE_END_REGION(TEXT("Asset Registry - Additional Mount Search")); // Matching TRACE_BEGIN_REGION in OnContentPathMounted
 
 	GlobalGatherer->UpdateCacheForSaving();
@@ -6059,7 +6059,7 @@ void FAssetRegistryImpl::OnAdditionalMountSearchCompleted(Impl::FEventContext& E
 	bAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
 }
 
-void FAssetRegistryImpl::LogSearchDiagnostics(double StartTime)
+void FAssetRegistryImpl::LogSearchDiagnostics(double StartTime, bool bInitialScan)
 {
 	FAssetGatherDiagnostics Diagnostics = GlobalGatherer->GetDiagnostics();
 	float Total = Diagnostics.DiscoveryTimeSeconds + Diagnostics.GatherTimeSeconds + StoreGatherResultsTimeSeconds;
@@ -6073,6 +6073,7 @@ void FAssetRegistryImpl::LogSearchDiagnostics(double StartTime)
 	Telemetry.NumUncachedDirectories = Diagnostics.NumUncachedDirectories;
 	Telemetry.NumCachedAssetFiles = Diagnostics.NumCachedAssetFiles;
 	Telemetry.NumUncachedAssetFiles = Diagnostics.NumUncachedAssetFiles;
+	Telemetry.bIsInitialScan = bInitialScan;
 	FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
 #if !NO_LOGGING
 	TStringBuilder<256> Message;

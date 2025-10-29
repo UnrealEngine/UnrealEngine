@@ -44,7 +44,9 @@ namespace UE::Telemetry::AssetRegistry
 		bool bAdditionalMountSearchInProgress = false;
     };
 
-    // Information about the initial asset registry scan triggered when launching the process. 
+    // Information about asset registry scanning either as the initial scan when the process starts,
+    // or when an additional mount point is added. See the bIsInitialScan field to disambiguate.
+    // Note that for subsequent scans, the times other than TotalSearchDurationSeconds will be cumulative totals including previous work.
     // This is also a good time to gather information about the contents of the asset registry.
     struct FGatherTelemetry
     {
@@ -68,6 +70,9 @@ namespace UE::Telemetry::AssetRegistry
         int32 NumCachedAssetFiles = 0;
         // Number of asset files read loose from disk
         int32 NumUncachedAssetFiles = 0;
+
+        // True if this was the initial startup scan - this should be true only once per process.        
+        bool bIsInitialScan = false;
     };
     
     // Information about an asset registry update that was triggered by the directory watcher module. 

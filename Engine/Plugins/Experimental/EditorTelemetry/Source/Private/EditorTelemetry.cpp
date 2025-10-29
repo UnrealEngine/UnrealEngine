@@ -1090,7 +1090,8 @@ void FEditorTelemetry::StartSession()
 			});
 		});
 		Router.OnTelemetry<FGatherTelemetry>([this](const FGatherTelemetry& Data){
-			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.AssetRegistry.InitialScan"), 
+			const TCHAR* EventName = Data.bIsInitialScan ? TEXT("Editor.AssetRegistry.InitialScan")  : TEXT("Editor.AssetRegistry.AdditionalScan");
+			FStudioTelemetry::Get().RecordEvent(EventName, 
 			{
 				{ TEXT("SchemaVersion"), 1 },
 				{ TEXT("TotalDurationSeconds"), Data.TotalSearchDurationSeconds },
