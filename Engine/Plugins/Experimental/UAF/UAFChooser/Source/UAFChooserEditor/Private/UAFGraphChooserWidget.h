@@ -2,7 +2,7 @@
 
 #pragma once
 
-namespace UE::UAF::ChooserEditor
+namespace UE::UAFChooserEditor
 {
 	void RegisterChooserWidgets();
 }

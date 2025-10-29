@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "UAFGraphChooserWidget"
 
-namespace UE::UAF::ChooserEditor
+namespace UE::UAFChooserEditor
 {
 	TSharedRef<SWidget> CreateUAFGraphWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass,  UE::ChooserEditor::FChooserWidgetValueChanged ValueChanged)
 	{
