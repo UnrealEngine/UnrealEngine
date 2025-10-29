@@ -1,0 +1,130 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AIAssistantToolsetRegistry.h"
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Editor.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/Optional.h"
+#include "Misc/Variant.h"
+#include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
+
+#include "AIAssistant.h"
+#include "AIAssistantPythonExecutor.h"
+#include "AIAssistantToolsetHandler.h"
+#include "AIAssistantWebBrowser.h"
+
+namespace UE::AIAssistant
+{
+	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(
+		const FString& ToolsetAndToolName, bool LogErrors)
+	{
+		FToolDescriptor Descriptor;
+		if (!ToolsetAndToolName.Split(
+			TEXT("."), &Descriptor.ToolsetName, &Descriptor.ToolName,
+			ESearchCase::IgnoreCase, ESearchDir::FromEnd) ||
+			Descriptor.ToolsetName.IsEmpty() || Descriptor.ToolName.IsEmpty())
+		{
+			FString Message =
+				TEXT("Invalid tool name format. Expected format: ToolsetName.ToolName");
+			if (LogErrors)
+			{
+				UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Message);
+			}
+			return MakeError(Message);
+		}
+		return MakeValue(Descriptor);
+	}
+
+	bool FToolsetRegistry::RegisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler)
+	{
+		if (!ToolsetHandler.IsValid())
+		{
+			UE_LOG(LogAIAssistant, Warning, TEXT("Toolset must not be null"));
+			return false;
+		}
+		if (ToolsetHandlers.Contains(ToolsetHandler->GetToolsetName()))
+		{
+			UE_LOG(
+				LogAIAssistant, Warning, TEXT("Toolset '%s' already registered."),
+				*ToolsetHandler->GetToolsetName());
+			return false;
+		}
+		ToolsetHandlers.Add(ToolsetHandler->GetToolsetName(), ToolsetHandler);
+		return true;
+	}
+
+	bool FToolsetRegistry::UnregisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler)
+	{
+		if (!ToolsetHandler.IsValid())
+		{
+			UE_LOG(LogAIAssistant, Warning, TEXT("Toolset must not be null"));
+			return false;
+		}
+		if (ToolsetHandlers.Remove(ToolsetHandler->GetToolsetName()) == 0)
+		{
+			UE_LOG(
+				LogAIAssistant, Warning, TEXT("Toolset '%s' not registered"),
+				*ToolsetHandler->GetToolsetName());
+			return false;
+		}
+		return true;
+	}
+
+	TSharedPtr<IToolsetHandler>* FToolsetRegistry::Find(
+		const FString& ToolsetName, bool LogErrors, FString* ErrorMessage)
+	{
+		TSharedPtr<IToolsetHandler>* ToolsetHandler = ToolsetHandlers.Find(ToolsetName);
+		if (ToolsetHandler == nullptr)
+		{
+			if (LogErrors || ErrorMessage)
+			{
+				FString Message = FString::Printf(TEXT("Toolset '%s' not found"), *ToolsetName);
+				if (LogErrors)
+				{
+					UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Message);
+				}
+				if (ErrorMessage != nullptr)
+				{
+					*ErrorMessage = Message;
+				}
+			}
+			return nullptr;
+		}
+		return ToolsetHandler;
+	}
+
+	TFuture<TValueOrError<FJsonObject, FString>> FToolsetRegistry::ExecuteTool(
+		const FString& ToolsetAndToolName, const FJsonObject& JsonInput)
+	{
+		// Split the tool name to get the toolset name and the actual tool name.
+		TValueOrError<FToolDescriptor, FString> ToolDescriptor =
+			FToolDescriptor::FromString(ToolsetAndToolName, true);
+		if (ToolDescriptor.HasError())
+		{
+			return MakeFulfilledPromise<TValueOrError<FJsonObject, FString>>(
+				MakeError(ToolDescriptor.StealError())).GetFuture();
+		}
+
+		// Execute the tool.
+		return ExecuteTool(ToolDescriptor.StealValue(), JsonInput);
+	}
+
+	TFuture<TValueOrError<FJsonObject, FString>> FToolsetRegistry::ExecuteTool(
+		const FToolDescriptor& ToolDescriptor, const FJsonObject& JsonInput)
+	{
+		FString ErrorMessage;
+		TSharedPtr<IToolsetHandler>* ToolsetHandler =
+			Find(ToolDescriptor.ToolsetName, true, &ErrorMessage);
+		if (!ToolsetHandler)
+		{
+			return MakeFulfilledPromise<TValueOrError<FJsonObject, FString>>(
+				MakeError(ErrorMessage)).GetFuture();
+		}
+
+		// Execute the tool.
+		return (*ToolsetHandler)->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
+	}
+}
