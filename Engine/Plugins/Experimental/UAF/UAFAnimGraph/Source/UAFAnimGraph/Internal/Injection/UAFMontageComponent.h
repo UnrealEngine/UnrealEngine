@@ -94,9 +94,18 @@ private:
 	// The tick function that is used to update montages on the game thread
 	FUAFUpdateMontageTickFunction MontageTickFunction;
 
-	// The event name for the tick function that the montage tick function will be enqueued as prerequisite for
-	// @Todo: Expose this to be able to be set by the user
-	static inline const FLazyName TickDependecyEventName = FLazyName("PrePhysics");
+	// The event name for the module event tick function that the montage tick function will be enqueued as prerequisite for
+	// If None is set, it will fall back to DefaultTickDependencyEventName
+	UPROPERTY(EditAnywhere, Category = Montages, meta = (CustomWidget = AnimNextModuleEvent))
+	FName TickMontagesBeforeEventName = NAME_None;
+
+	// The event name of the module tick function used at runtime to enqueue the montage tick function as a prerequisite to. 
+	// If the the exposed TickMontagesBeforeEventName does not provide an override, it will fall back to DefaultTickDependencyEventName
+	UPROPERTY(Transient)
+	FName TickDependencyEventName = NAME_None;
+
+	// The event name to fall back to for the module event tick function that the montage tick function will be enqueued as prerequisite for
+	static inline const FLazyName DefaultTickDependencyEventName = FLazyName("PrePhysics");
 
 	friend struct UE::UAF::FMontageTrait;
 	friend struct FUAFUpdateMontageTickFunction;

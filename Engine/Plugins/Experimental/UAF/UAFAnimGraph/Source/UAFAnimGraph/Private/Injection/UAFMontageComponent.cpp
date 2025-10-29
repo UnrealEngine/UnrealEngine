@@ -12,6 +12,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Logging/StructuredLog.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFMontageComponent)
@@ -98,7 +99,14 @@ FUAFMontageComponent::~FUAFMontageComponent()
 	{
 		if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
 		{
-			UAFComponent->RemovePrerequisite(UAFComponent, MontageTickFunction, TickDependecyEventName);
+			for (UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance->GetTickFunctions())
+			{
+				if (TickFunction.Event.GetEventName() == TickDependencyEventName)
+				{
+					TickFunction.RemovePrerequisite(UAFComponent, MontageTickFunction);
+					break;
+				}
+			}
 		}
 	}
 }
@@ -129,8 +137,28 @@ void FUAFMontageComponent::OnBindToInstance()
 		return;
 	}
 
+	TickDependencyEventName = TickMontagesBeforeEventName.IsNone() ? DefaultTickDependencyEventName : TickMontagesBeforeEventName;
+
+	// Depending on init order the SystemReference in the UAFComponnet might not be valid yet, 
+	// so we have to manually find the correct module event tick function and enqueue our prerequisite.
+	UE::UAF::FModuleEventTickFunction* ModuleEventTickFunction = nullptr;
+	for (UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance->GetTickFunctions())
+	{
+		if (TickFunction.Event.GetEventName() == TickDependencyEventName)
+		{
+			ModuleEventTickFunction = &TickFunction;
+			break;
+		}
+	}
+
+	if (ModuleEventTickFunction == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "UAFMontageComponent: No valid module event tick function found for {EventName}", TickDependencyEventName);
+		return;
+	}
+
 	FAnimNextModuleInstance::RunTaskOnGameThread(
-		[WeakUAFComponent = TWeakObjectPtr<UAnimNextComponent>(UAFComponent), MontageComponent = this]()
+		[WeakUAFComponent = TWeakObjectPtr<UAnimNextComponent>(UAFComponent), ModuleEventTickFunction, MontageComponent = this]()
 		{
 			UAnimNextComponent* UAFComponent = WeakUAFComponent.Get();
 			if (!UAFComponent)
@@ -178,7 +206,7 @@ void FUAFMontageComponent::OnBindToInstance()
 				ULevel* Level = World->PersistentLevel;
 				MontageComponent->MontageTickFunction.RegisterTickFunction(Level);
 
-				UAFComponent->AddPrerequisite(UAFComponent, MontageComponent->MontageTickFunction, TickDependecyEventName);
+				ModuleEventTickFunction->AddPrerequisite(UAFComponent, MontageComponent->MontageTickFunction);
 			}
 		});
 }
