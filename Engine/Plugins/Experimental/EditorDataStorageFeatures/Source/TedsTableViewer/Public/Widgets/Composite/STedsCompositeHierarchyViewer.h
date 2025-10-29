@@ -50,6 +50,9 @@ namespace UE::Editor::DataStorage
 
 		// If we want to enable the filter bar on the table
 		SLATE_ARGUMENT(bool, EnableFiltering)
+		
+		/** Set of filter names to also add to the 'common filters' section (section at the top of the menu) */
+        SLATE_ARGUMENT(TSet<FName>, CommonSectionFilters)
 
 		// Array of filters to add to the filter bar *AND Filters
 		SLATE_ARGUMENT(TArray<FTedsFilterData>, Filters)

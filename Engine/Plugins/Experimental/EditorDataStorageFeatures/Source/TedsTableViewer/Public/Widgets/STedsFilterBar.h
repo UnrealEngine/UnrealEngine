@@ -54,6 +54,9 @@ namespace UE::Editor::DataStorage
 			/** Array of class filters to add to the filter bar *OR Filters */
 			SLATE_ARGUMENT(TArray<UClass*>, ClassFilters)
 			
+			/** Set of filter names to also add to the 'common filters' section (section at the top of the menu) */
+            SLATE_ARGUMENT(TSet<FName>, CommonSectionFilters)
+			
 			/** Delegate for when filters have changed */
 			SLATE_EVENT(FOnFilterChanged, OnFilterChanged)
 
@@ -103,6 +106,10 @@ namespace UE::Editor::DataStorage
 		virtual TSharedRef<SWidget> MakeAddFilterMenu() override;
 
 		ICoreProvider* Storage = nullptr;
+
+		// Set of Filter FNames used to populate the 'common filters' section that filters can have a duplicate entry
+		// placed at the top of the add filter menu
+		TSet<FName> CommonSectionFilters;
 
 		// The row node passed in as the data to filter on
 		TSharedPtr<QueryStack::IRowNode> InFilterableRowNode;

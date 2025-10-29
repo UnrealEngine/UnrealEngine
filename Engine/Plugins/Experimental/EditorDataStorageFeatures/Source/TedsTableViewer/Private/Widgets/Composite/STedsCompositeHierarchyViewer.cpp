@@ -40,6 +40,7 @@ namespace UE::Editor::DataStorage
 				FilterBar = SNew(STedsFilterBar)
 					.InFilterableRowNode(QueryStackNode)
 					.OutFilteredNode(&FilterNode)
+					.CommonSectionFilters(InArgs._CommonSectionFilters)
 					.Filters(InArgs._Filters)
 					.ClassFilters(InArgs._ClassFilters)
 					.UseSectionsForCategories(InArgs._UseSectionsForCategories)

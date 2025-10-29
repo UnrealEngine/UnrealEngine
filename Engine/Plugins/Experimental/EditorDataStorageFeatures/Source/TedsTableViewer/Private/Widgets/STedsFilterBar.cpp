@@ -17,6 +17,7 @@ namespace UE::Editor::DataStorage
 		using namespace DataStorage::QueryStack;
 
 		OnPostFiltersChanged = InArgs._OnPostFiltersChanged;
+		CommonSectionFilters = InArgs._CommonSectionFilters;
 
 		typename SBasicFilterBar<FTedsRowHandle&>::FArguments Args;
 		Args._OnFilterChanged = InArgs._OnFilterChanged;
@@ -70,8 +71,8 @@ namespace UE::Editor::DataStorage
 
 	void STedsFilterBar::PopulateCommonFilterSections(UToolMenu* InMenu)
 	{
-		FToolMenuSection& Section = InMenu->AddSection("FilterBarResetFilters");
-		Section.AddMenuEntry(
+		FToolMenuSection& ActionSection = InMenu->AddSection("FilterBarResetFilters");
+		ActionSection.AddMenuEntry(
 			"ResetFilters",
 			LOCTEXT("FilterListResetFilters", "Reset Filters"),
 			LOCTEXT("FilterListResetToolTip", "Resets current pinned filters"),
@@ -82,7 +83,32 @@ namespace UE::Editor::DataStorage
 			)
 		);
 
-		Section.AddSeparator("TedsCommonFiltersSeparator");
+		if (CommonSectionFilters.IsEmpty())
+		{
+			ActionSection.AddSeparator("TedsActionsFiltersSeparator");
+		}
+		else
+		{
+			FToolMenuSection& CommonFiltersSection = InMenu->AddSection("FilterBarCommonFilters", LOCTEXT("TedsFilterBarCommonFiltersSection", "Common Filters"));
+			for (const TSharedRef<FFilterBase<FTedsRowHandle&>>& FrontendFilter : AllFrontendFilters)
+			{
+				if(CommonSectionFilters.Contains(FName(*FrontendFilter->GetName())))
+				{
+					CommonFiltersSection.AddMenuEntry(
+						NAME_None,
+						FrontendFilter->GetDisplayName(),
+						FrontendFilter->GetToolTipText(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), FrontendFilter->GetIconName()),
+						FUIAction(
+						FExecuteAction::CreateSP(this, &STedsFilterBar::FrontendFilterClicked, FrontendFilter),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(this, &STedsFilterBar::IsFrontendFilterInUse, FrontendFilter)),
+						EUserInterfaceActionType::ToggleButton
+						);
+				}
+			}
+			CommonFiltersSection.AddSeparator("TedsCommonFiltersSeparator");
+		}
 	}
 
 	void STedsFilterBar::PopulateCustomFilters(UToolMenu* InMenu)
