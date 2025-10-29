@@ -1402,6 +1402,13 @@ class FAutoConsoleVariableSink
 {
 public:
 	/** Constructor, saves the argument for future removal from the console variable system **/
+	FAutoConsoleVariableSink(FConsoleCommandDelegate&& InCommand)
+		: Command(MoveTemp(InCommand))
+	{
+		Handle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(Command);
+	}
+
+	/** Constructor, saves the argument for future removal from the console variable system **/
 	FAutoConsoleVariableSink(const FConsoleCommandDelegate& InCommand)
 		: Command(InCommand)
 	{
@@ -1413,7 +1420,7 @@ public:
 //disabled for now, destruction order makes this not always working		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(Handle);
 	}
 
-	const FConsoleCommandDelegate& Command;
+	FConsoleCommandDelegate Command;
 	FConsoleVariableSinkHandle Handle;
 };
 
