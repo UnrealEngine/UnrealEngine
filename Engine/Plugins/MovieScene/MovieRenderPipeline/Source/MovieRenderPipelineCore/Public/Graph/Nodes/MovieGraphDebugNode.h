@@ -53,6 +53,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_DumpGpuCapturePassPathFilters : 1;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_DumpGpuCaptureResourcesFilters : 1;
+
 	/** 
 	* If true, automatically trigger RenderDoc to capture rendering information. RenderDoc plugin must be enabled, 
 	* and the editor must have been launched with -AttachRenderDoc. Resulting capture will be in /Saved/RenderDocCaptures.
@@ -109,6 +112,13 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DumpGPU", meta = (EditCondition = "bOverride_DumpGpuCapturePassPathFilters"))
 	FString DumpGpuCapturePassPathFilters = TEXT("*");
+
+	/**
+	* If bCaptureFramesWithDumpGpu is true, wildcard enabled filters to apply to the resources to dump.
+	* Support multiple filters separated by "|". For example : MegaLights.ResolvedDiffuseLighting|MegaLights.ResolvedSpecularLighting
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DumpGPU", meta = (EditCondition = "bOverride_DumpGpuCaptureResourcesFilters"))
+	FString DumpGpuCaptureResourcesFilters = TEXT("*");
 };
 
 #undef UE_API

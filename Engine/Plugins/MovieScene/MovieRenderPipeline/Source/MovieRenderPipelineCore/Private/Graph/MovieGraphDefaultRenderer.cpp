@@ -356,7 +356,7 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 		if (bIsRendering && bWantsDumpGpuDebugCapture && bIsDumpGPUCorrectFrame)
 		{
 			const FString FinalPath = UE::MovieGraph::Capture::PrepareCapturePath(GetOwningGraph(), InTimeStepData.EvaluatedConfig, DebugSettings->DumpGpuCaptureFilePathFormat, TEXT(""), true);
-			const FString Cmd = FString::Printf(TEXT("-noexplorer -path=\"%s\" -pass_path_filters=\"%s\""), *FinalPath, *DebugSettings->DumpGpuCapturePassPathFilters);
+			const FString Cmd = FString::Printf(TEXT("-noexplorer -path=\"%s\" -pass_path_filters=\"%s\" -resource_name_filters=\"%s\""), *FinalPath, *DebugSettings->DumpGpuCapturePassPathFilters, *DebugSettings->DumpGpuCaptureResourcesFilters);
 			const FString Context = FString::Printf(TEXT("MRQ Frame: %d"), InTimeStepData.RootFrameNumber.Value);
 			ScopedDumpGPUCapture = MakeUnique<UE::RenderCore::DumpGPU::FDumpScope>(true, *Cmd, *Context);
 		}

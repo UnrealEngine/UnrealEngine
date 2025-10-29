@@ -246,6 +246,7 @@ public:
 	int32 FrameCount = 1;
 	FName UploadResourceCompressionName;
 	TArray<FString> PassPathFilters;
+	TArray<FString> ResourceNameFilters;
 	FString DumpingDirectoryPath;
 	FString Context;
 	FDateTime Time;
@@ -1495,6 +1496,11 @@ public:
 		const FRDGTextureSRVDesc& SubresourceRangeDesc,
 		bool bIsOutputResource)
 	{
+		if (!IsDumpingResource(SubresourceRangeDesc.Texture->Name))
+		{
+			return;
+		}
+
 		bool bAllowDumpBinary = true;
 		if (!HasResourceEverBeenDumped(SubresourceRangeDesc.Texture))
 		{
@@ -1576,7 +1582,12 @@ public:
 		FRDGBuffer* Buffer,
 		bool bIsOutputResource)
 	{
-		int32 DumpBufferMode = GDumpTextureCVar.GetValueOnRenderThread();
+		if (!IsDumpingResource(Buffer->Name))
+		{
+			return;
+		}
+
+		int32 DumpBufferMode = GDumpBufferCVar.GetValueOnRenderThread();
 
 		if (DumpBufferMode == 0)
 		{
@@ -1960,6 +1971,26 @@ public:
 		return bDumpPass;
 	}
 
+	bool IsDumpingResource(const TCHAR* ResourceName) const
+	{
+		if (ResourceNameFilters.IsEmpty())
+		{
+			return true;
+		}
+
+		for (const FString& ResourceFilter : ResourceNameFilters)
+		{
+			FWildcardString WildcardResourceFilter(ResourceFilter);
+			if (WildcardResourceFilter.IsMatch(ResourceName))
+			{
+				return true;
+			}
+		}
+
+
+		return false;
+	}
+
 	void OnCrash()
 	{
 		if (GLog)
@@ -2067,6 +2098,11 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 	if (Parameters.Contains(TEXT("pass_path_filters")))
 	{
 		Parameters[TEXT("pass_path_filters")].ParseIntoArray(NewResourceDumpContext->PassPathFilters, TEXT("|"));
+	}
+
+	if (Parameters.Contains(TEXT("resource_name_filters")))
+	{
+		Parameters[TEXT("resource_name_filters")].ParseIntoArray(NewResourceDumpContext->ResourceNameFilters, TEXT("|"));
 	}
 
 	NewResourceDumpContext->bStream = GDumpGPUStream.GetValueOnGameThread() != 0;
