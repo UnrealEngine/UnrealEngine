@@ -5,9 +5,11 @@
 #include "SceneView.h"
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
+#include "ScreenPass.h"
 
 class FSceneViewFamily;
 struct FGlobalShaderPermutationParameters;
+struct FLumenSceneFrameTemporaries;
 enum EShaderPlatform : uint16;
 class FRDGTexture;
 using FRDGTextureRef = FRDGTexture*;
@@ -67,6 +69,16 @@ namespace MegaLights
 	bool IsTranslucencyVolumeTemporalFilterEnabled();
 
 	bool IsMarkingVSMPages();
+
+	bool ShouldVisualizeLightComplexity(StochasticLighting::EMaterialSource MaterialSource);
+	bool IsVisualizeLightComplexityFrozen();
+	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FSceneViewFamily& ViewFamily, const FLumenSceneFrameTemporaries& LumenFrameTemporaries);
+	FScreenPassTexture AddVisualizeLightComplexityPostProcessingPass(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		FScreenPassTexture InputSceneColor,
+		FScreenPassRenderTarget OverrideOutput);
 
 	uint32 GetSampleMargin();
 

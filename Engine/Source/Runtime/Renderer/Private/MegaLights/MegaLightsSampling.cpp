@@ -370,7 +370,6 @@ void FMegaLightsViewContext::GenerateSamples(
 		}
 
 		const bool bVisualizeLightLoopIterations = VisualizeLightLoopIterationsMode == 2;
-		const bool bHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands || (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
 
 		for (const int32 ShadingTileType : ShadingTileTypes)
 		{
@@ -422,7 +421,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			PermutationVector.Set<FGenerateLightSamplesCS::FInputType>(uint32(InputType));
 			PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebugPass || bVisualizeLightLoopIterations);
 			PermutationVector.Set<FGenerateLightSamplesCS::FReferenceMode>(bReferenceMode);
-			PermutationVector.Set<FGenerateLightSamplesCS::FHairComplexTransmittance>(bHairComplexTransmittance && bIsComplexTile);
+			PermutationVector.Set<FGenerateLightSamplesCS::FHairComplexTransmittance>(bUseHairComplexTransmittance && bIsComplexTile);
 			PermutationVector = FGenerateLightSamplesCS::RemapPermutation(PermutationVector);
 
 			auto ComputeShader = View.ShaderMap->GetShader<FGenerateLightSamplesCS>(PermutationVector);

@@ -7,6 +7,7 @@
 #include "RenderGraphResources.h"
 
 enum class EMegaLightsInput : uint8;
+class FRHIGPUBufferReadback;
 
 class FMegaLightsViewState
 {
@@ -29,6 +30,11 @@ public:
 		TRefCountPtr<IPooledRenderTarget> SceneDepthHistory;
 		TRefCountPtr<IPooledRenderTarget> SceneNormalHistory;
 
+		// Only used when visualizing light complexity
+		TRefCountPtr<FRDGPooledBuffer> FrozenLightData;
+		FRHIGPUBufferReadback* DumpLightDataReadback = nullptr;
+		uint32 PendingDumpLightDataReadbackSize = 0;
+
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
@@ -39,20 +45,7 @@ public:
 		FIntVector HistoryVolumeVisibleLightHashViewSizeInTiles = FIntVector::ZeroValue;
 		FIntVector HistoryTranslucencyVolumeVisibleLightHashSizeInTiles = FIntVector::ZeroValue;
 
-		void SafeRelease()
-		{
-			DiffuseLightingHistory.SafeRelease();
-			SpecularLightingHistory.SafeRelease();
-			PrevResolvedDiffuse.SafeRelease();
-			PrevResolvedSpecular.SafeRelease();
-			LightingMomentsHistory.SafeRelease();
-			NumFramesAccumulatedHistory.SafeRelease();
-			VisibleLightHashHistory.SafeRelease();
-			VisibleLightMaskHashHistory.SafeRelease();
-			VolumeVisibleLightHashHistory.SafeRelease();
-			TranslucencyVolume0VisibleLightHashHistory.SafeRelease();
-			TranslucencyVolume1VisibleLightHashHistory.SafeRelease();
-		}
+		void SafeRelease();
 
 		uint64 GetGPUSizeBytes(bool bLogSizes) const;
 	};

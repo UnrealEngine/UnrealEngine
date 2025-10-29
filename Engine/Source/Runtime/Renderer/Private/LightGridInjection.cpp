@@ -34,6 +34,7 @@ LightGridInjection.cpp
 #include "ShaderPrintParameters.h"
 #include "RenderUtils.h"
 #include "MegaLights/MegaLights.h"
+#include "StochasticLighting/StochasticLighting.h"
 #include "LightGrid.h"
 #include "LightGridDefinitions.h"
 #include "VolumetricFog.h"
@@ -251,6 +252,10 @@ void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForward
 
 	FRDGBufferRef LightViewDataBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FLightViewData));
 	ForwardLightUniformParameters.LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
+
+	FRDGBufferRef LightNamesBuffer = GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(uint32));
+	ForwardLightUniformParameters.LightNamesBuffer = GraphBuilder.CreateSRV(LightNamesBuffer);
+	ForwardLightUniformParameters.LightNameDwords = 0;
 }
 
 TRDGUniformBufferRef<FForwardLightUniformParameters> CreateDummyForwardLightUniformBuffer(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
@@ -964,6 +969,12 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		TArray<int32, SceneRenderingAllocator> IndirectionIndices;
 
+		TArray<uint8, SceneRenderingAllocator> LightNames;
+		const bool bNeedsLightNames = MegaLights::ShouldVisualizeLightComplexity(StochasticLighting::EMaterialSource::MAX);
+		const uint32 LightNameDwords = 16;
+		const uint32 LightNameBytes = LightNameDwords * sizeof(uint32);
+		ForwardLightUniformParameters->LightNameDwords = LightNameDwords;
+
 		float FurthestLight = 1000;
 
 		int32 ConflictingLightCountForForwardShading = 0;
@@ -986,6 +997,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				// so need to allocate max light ID entries
 				const int32 MaxLightId = Scene->GPUScene.GetMaxLightId();
 				ForwardLightData.AddUninitialized(FMath::Max(1, MaxLightId));
+
+				if (bNeedsLightNames)
+				{
+					LightNames.AddUninitialized(FMath::Max(1, MaxLightId) * LightNameBytes);
+				}
 			}
 
 			// Simple lights are copied without view dependent checks, so same in and out
@@ -1032,6 +1048,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						ViewSpaceDirAndPreprocAngleData.Reserve(ViewSpaceDirAndPreprocAngleData.Num() + NumMegaSimpleLights);
 						ViewSpaceRectPlanesData.Reserve(ViewSpaceRectPlanesData.Num() + NumMegaSimpleLights);
 						IndirectionIndices.Reserve(IndirectionIndices.Num() + NumMegaSimpleLights);
+
+						if (bNeedsLightNames)
+						{
+							LightNames.Reserve(LightNames.Num() + NumMegaSimpleLights * LightNameBytes);
+						}
 					}
 
 					if (MegaLightsSupportedStart == MAX_int32)
@@ -1063,6 +1084,17 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
 
 					IndirectionIndices.Add(IndexInBuffer);
+
+					if (bNeedsLightNames)
+					{
+						const int32 FirstCharIndex = LightNames.AddUninitialized(LightNameBytes);
+						uint8* Dest = &LightNames[FirstCharIndex];
+						const FAnsiString LightName = FAnsiString::Printf("Simple_%d_%d", SimpleLight.LightId.SourcePrimitiveId, SimpleLight.LightId.LocalId);
+						const int32 CharsToCopy = FMath::Min<int32>(LightName.Len(), LightNameBytes - 1);
+
+						FMemory::Memcpy(Dest, *LightName, CharsToCopy);
+						Dest[CharsToCopy] = 0;
+					}
 
 					continue;
 				}
@@ -1169,6 +1201,21 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							PrevForwardLightIndex,
 							VolumetricScatteringIntensity,
 							RayEndBias);
+
+						if (bNeedsLightNames)
+						{
+							const int32 FirstCharIndex = GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices ?
+								LightSceneInfo->Id * LightNameBytes :
+								LightNames.AddUninitialized(LightNameBytes);
+							uint8* Dest = &LightNames[FirstCharIndex];
+							const FAnsiString LightName = FAnsiString::Printf("%s/%s",
+								StringCast<ANSICHAR>(*LightProxy->GetOwnerNameOrLabel()).Get(),
+								StringCast<ANSICHAR>(*LightProxy->GetComponentFName().ToString()).Get());
+							const int32 CharsToCopy = FMath::Min<int32>(LightName.Len(), LightNameBytes - 1);
+
+							FMemory::Memcpy(Dest, *LightName, CharsToCopy);
+							Dest[CharsToCopy] = 0;
+						}
 					}
 
 					if ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily.EngineShowFlags.PointLights)
@@ -1411,12 +1458,16 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			//checkSlow(PrimaryView->ForwardLightingResources.LocalLightVisibleLightInfosIndex == LocalLightVisibleLightInfosIndex);
 			check(PerViewForwardLightUniformParameters[View.PrimaryViewIndex]->NumLocalLights == NumLightsFinal);
 			ForwardLightUniformParameters->ForwardLightBuffer = PerViewForwardLightUniformParameters[View.PrimaryViewIndex]->ForwardLightBuffer;
+			ForwardLightUniformParameters->LightNamesBuffer = PerViewForwardLightUniformParameters[View.PrimaryViewIndex]->LightNamesBuffer;
 		}
 		else
 		{
 			FRDGBufferRef ForwardLightBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ForwardLightBuffer"),
 				TConstArrayView<FVector4f>(reinterpret_cast<const FVector4f*>(ForwardLightData.GetData()), ForwardLightDataSizeNumFloat4));
 			ForwardLightUniformParameters->ForwardLightBuffer = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ForwardLightBuffer));
+
+			FRDGBufferRef LightNamesBuffer = CreateByteAddressBuffer(GraphBuilder, bNeedsLightNames ? TEXT("LightNamesBuffer") : TEXT("DummyLightNamesBuffer"), MoveTemp(LightNames));
+			ForwardLightUniformParameters->LightNamesBuffer = GraphBuilder.CreateSRV(LightNamesBuffer);
 		}
 
 		if (AssociatedSecondaryView)

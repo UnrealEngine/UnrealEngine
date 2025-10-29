@@ -68,6 +68,7 @@
 #include "TemporalUpscaler.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "Lumen/LumenVisualize.h"
+#include "MegaLights/MegaLights.h"
 #include "RectLightTextureManager.h"
 #include "IESTextureManager.h"
 #include "UnrealEngine.h"
@@ -453,6 +454,7 @@ void AddPostProcessingPasses(
 		VisualizePostProcessStack,
 		VisualizeSubstrate,
 		VisualizeLightGrid,
+		VisualizeMegaLightsLightComplexity,
 		VisualizeSkyAtmosphere,
 		VisualizeSkyLightIlluminanceMeter,
 		VisualizeLightFunctionAtlas,
@@ -513,6 +515,7 @@ void AddPostProcessingPasses(
 		TEXT("VisualizePostProcessStack"),
 		TEXT("VisualizeSubstrate"),
 		TEXT("VisualizeLightGrid"),
+		TEXT("VisualizeMegaLightsLightComplexity"),
 		TEXT("VisualizeSkyAtmosphere"),
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("VisualizeLightFunctionAtlas"),
@@ -555,6 +558,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeSubstrate, Substrate::ShouldRenderSubstrateDebugPasses(View));
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, View.Family && ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
+	PassSequence.SetEnabled(EPass::VisualizeMegaLightsLightComplexity, View.Family && MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(*View.Family, LumenFrameTemporaries));
 
 #if WITH_EDITOR
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, Scene&& View.Family && View.Family->EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphereDebugPasses(Scene, View.Family->EngineShowFlags));
@@ -1663,6 +1667,13 @@ void AddPostProcessingPasses(
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
 		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsLightComplexity))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLightsLightComplexity, OverrideOutput);
+		SceneColor = MegaLights::AddVisualizeLightComplexityPostProcessingPass(GraphBuilder, View, LumenFrameTemporaries, SceneColor, OverrideOutput);
 	}
 
 #if WITH_EDITOR

@@ -713,7 +713,7 @@ private:
 	TSharedPtr<FMegaLightsFrameTemporaries> GenerateMegaLightsSamples(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
-		const FLumenSceneFrameTemporaries& FrameTemporaries,
+		FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture);
 
 	void RenderMegaLights(

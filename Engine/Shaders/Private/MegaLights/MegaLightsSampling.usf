@@ -10,21 +10,7 @@
 	#define TILE_TYPE TILE_MODE_EMPTY
 #endif
 
-// When loading SSS checkerboard pixel, do not adjust DiffuseColor/SpecularColor to preserve specular and diffuse lighting values for each pixel
-#define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 0
-
-// Disable hair backlit during sample generation as Hair's TT term creates too much false positive: 
-// the TT terms is very strong, and is in most case occluded by underlying geometry (head/body/...)
-#define HAIR_BSDF_BACKLIT 0
-
-#define USE_IES_PROFILE 1
-#define USE_LIGHT_FUNCTION_ATLAS 1
-
-// #MEGALIGHTS_TODO: implement two-sided and transmission path for Substrate
-#if INPUT_TYPE == 0 && SUBSTRATE_GBUFFER_FORMAT != 1
-	#define USE_TRANSMISSION 1
-	#define SUBSTRATE_SSS_TRANSMISSION 1
-#endif
+#include "MegaLightsSamplingDefinitionsCommon.ush"
 
 #include "../Common.ush"
 #include "/Engine/Shared/MegaLightsDefinitions.h"
@@ -55,7 +41,7 @@
 #endif
 
 #include "../BlueNoise.ush"
-#include "MegaLightsShading.ush"
+#include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
@@ -67,53 +53,6 @@
 #endif
 
 ADAPTIVE_LICM
-
-struct FLightTargetPDF
-{
-	float Weight;
-};
-
-FLightTargetPDF InitLightTargetPDF()
-{
-	FLightTargetPDF LightTargetPDF;
-	LightTargetPDF.Weight = 0.0f;
-	return LightTargetPDF;
-}
-
-FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float4 LightAttenuation, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord, inout FShaderPrintContext DebugContext)
-{
-	float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
-
-	float Dither = 0.5f;
-	float SurfaceShadow = 1.0f;
-	float AmbientOcclusion = 1.0f;
-	LightData.ShadowedBits = 1;
-
-	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS || USE_HAIR_COMPLEX_TRANSMITTANCE
-	if (Material.bNeedsComplexTransmittance)
-	{
-		LightData.HairTransmittance = EvaluateDualScattering(Material.DiffuseColor, Material.WorldNormal, Material.Roughness, CameraVector, -LightData.Direction);
-	}
-	#endif
-
-	FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
-		TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
-		LightData, LightAttenuation, Dither, ScreenCoord, 
-		SurfaceShadow);
-
-	//float Lum = Luminance(SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * View.PreExposure;
-	float Lum = SplitLighting.LightingLuminance * View.PreExposure;
-
-	if (LightData.IESAtlasIndex >= 0 && Lum > 0.01f)
-	{
-		Lum *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-	}
-
-	// Simulate tonemapping
-	FLightTargetPDF LightTargetPDF = InitLightTargetPDF();
-	LightTargetPDF.Weight = log2(Lum + 1.0f);
-	return LightTargetPDF;
-}
 
 uint2 DownsampledViewMin;
 uint2 DownsampledViewSize;

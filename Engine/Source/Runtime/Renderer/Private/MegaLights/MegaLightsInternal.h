@@ -126,6 +126,9 @@ namespace MegaLights
 
 	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
 	int32 GetDebugMode(EMegaLightsInput Input);
+	int32 GetDebugTileClassificationMode();
+	bool ShouldVisualizeLightComplexity(EMegaLightsInput InputType);
+	bool ShouldShowLightSamplingCostHeatmap(EMegaLightsInput InputType);
 
 	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType);
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d);
@@ -222,7 +225,7 @@ public:
 
 	void Setup(
 		FRDGTextureRef LightingChannelsTexture,
-		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 		const bool bInShouldRenderVolumetricFog,
 		const bool bInShouldRenderTranslucencyVolume,
 		TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer,
@@ -246,6 +249,9 @@ public:
 		uint32 ShadingPassIndex);
 
 	void DenoiseLighting(FRDGTextureRef OutputColorTarget);
+
+	void DispatchDebugTileClassificationPasses();
+	void DispatchVisualizeLightsPasses();
 
 	bool AreSamplesGenerated()
 	{
@@ -274,6 +280,9 @@ private:
 	bool bVolumeGuideByHistory;
 	bool bTranslucencyVolumeGuideByHistory;
 	bool bDebug;
+	bool bVisualizeLightComplexity = false;
+	bool bVisualizeLightComplexityFrozen = false;
+	bool bVisualizeLightComplexityDump = false;
 	bool bVolumeDebug;
 	bool bTranslucencyVolumeDebug;
 	bool bUseLightFunctionAtlas;
@@ -283,6 +292,7 @@ private:
 	bool bSubPixelShading;
 	bool bShouldRenderVolumetricFog;
 	bool bShouldRenderTranslucencyVolume;
+	bool bUseHairComplexTransmittance = false;
 
 	int32 DebugTileClassificationMode = 0;
 	int32 VisualizeLightLoopIterationsMode = 0;
@@ -374,6 +384,8 @@ private:
 
 	FRDGTextureRef EncodedReprojectionVector = nullptr;
 	FRDGTextureRef PackedPixelData = nullptr;
+
+	FRDGTextureRef LightSamplingCostEstimate = nullptr;
 
 	FIntVector HistoryVolumeVisibleLightHashViewSizeInTiles = FIntVector::ZeroValue;
 	FRDGBufferRef VolumeVisibleLightHashHistory = nullptr;

@@ -266,46 +266,6 @@ class FDenoiserSpatialCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDenoiserSpatialCS, "/Engine/Private/MegaLights/MegaLightsDenoiserSpatial.usf", "DenoiserSpatialCS", SF_Compute);
 
-class FMegaLightsDebugCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FMegaLightsDebugCS)
-	SHADER_USE_PARAMETER_STRUCT(FMegaLightsDebugCS, FGlobalShader)
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileData)
-		SHADER_PARAMETER(uint32, DebugTileClassificationMode)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static int32 GetGroupSize()
-	{
-		return 64;
-	}
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return MegaLights::ShouldCompileShaders(Parameters.Platform);
-	}
-
-	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return EShaderPermutationPrecacheRequest::NotPrecached;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FMegaLightsDebugCS, "/Engine/Private/MegaLights/MegaLightsDebug.usf", "MegaLightsDebugCS", SF_Compute);
-
 void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 {
 	// Demodulated lighting components with second luminance moments stored in alpha channel for temporal variance tracking
@@ -411,29 +371,6 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("Spatial"),
-			ComputeShader,
-			PassParameters,
-			GroupCount);
-	}
-
-	// Debug pass
-	if (DebugTileClassificationMode != 0 && ((DebugTileClassificationMode - 1) / 2) == (uint32)InputType)
-	{
-		FMegaLightsDebugCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsDebugCS::FParameters>();
-		PassParameters->IndirectArgs = DownsampledTileIndirectArgs;
-		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->TileAllocator = GraphBuilder.CreateSRV(TileAllocator);
-		PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
-		PassParameters->DownsampledTileAllocator = GraphBuilder.CreateSRV(DownsampledTileAllocator);
-		PassParameters->DownsampledTileData = GraphBuilder.CreateSRV(DownsampledTileData);
-		PassParameters->DebugTileClassificationMode = DebugTileClassificationMode;
-
-		auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsDebugCS>();
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(ViewSizeInTiles.X * ViewSizeInTiles.Y, FMegaLightsDebugCS::GetGroupSize());
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("Debug"),
 			ComputeShader,
 			PassParameters,
 			GroupCount);

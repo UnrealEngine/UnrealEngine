@@ -974,6 +974,7 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT EncodedReprojectionVector;
 	FLumenSharedRT LumenPackedPixelData;
 	FLumenSharedRT MegaLightsPackedPixelData;
+	FLumenSharedRT MegaLightsLightSamplingCostEstimate;
 
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information

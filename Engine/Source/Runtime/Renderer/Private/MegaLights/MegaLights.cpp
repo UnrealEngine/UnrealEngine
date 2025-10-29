@@ -136,16 +136,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLightLoopIteratio
 	TEXT("2 - Visualize GenerateLightSamplesCS light loop iterations"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugTileClassification(
-	TEXT("r.MegaLights.Debug.TileClassification"),
-	0,
-	TEXT("Whether to visualize tile classification.")
-	TEXT("0 - Disable\n")
-	TEXT("1 - Visualize tiles\n")
-	TEXT("2 - Visualize downsampled tiles"),
-	ECVF_RenderThreadSafe
-);
-
 int32 GMegaLightsReset = 0;
 FAutoConsoleVariableRef CVarMegaLightsReset(
 	TEXT("r.MegaLights.Reset"),
@@ -478,6 +468,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVSMMarkPages(
 );
 
 extern int32 GUseTranslucencyLightingVolumes;
+extern int32 GMegaLightsDebugVisualizeLightComplexityDump;
 
 namespace MegaLights
 {
@@ -1259,7 +1250,7 @@ FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPass
 
 void FMegaLightsViewContext::Setup(
 	FRDGTextureRef LightingChannelsTexture,
-	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	const bool bInShouldRenderVolumetricFog,
 	const bool bInShouldRenderTranslucencyVolume,
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer, 
@@ -1290,8 +1281,20 @@ void FMegaLightsViewContext::Setup(
 	bDebug = MegaLights::GetDebugMode(InputType) != 0;
 	bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
 	bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
-	DebugTileClassificationMode = CVarMegaLightsDebugTileClassification.GetValueOnRenderThread();
+	DebugTileClassificationMode = MegaLights::GetDebugTileClassificationMode();
 	VisualizeLightLoopIterationsMode = MegaLights::GetVisualizeLightLoopIterationsMode();
+	bVisualizeLightComplexity = MegaLights::ShouldVisualizeLightComplexity(InputType);
+	bVisualizeLightComplexityFrozen = MegaLights::IsVisualizeLightComplexityFrozen();
+	bVisualizeLightComplexityDump = GMegaLightsDebugVisualizeLightComplexityDump != 0;
+
+	if (MegaLights::ShouldShowLightSamplingCostHeatmap(InputType))
+	{
+		LightSamplingCostEstimate = LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.CreateSharedRT(
+			GraphBuilder, 
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			LumenFrameTemporaries.ViewExtent,
+			TEXT("MegaLights.LightComplexity.LightSamplingCostEstimate"));
+	}
 
 	NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
 	NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
@@ -1391,6 +1394,7 @@ void FMegaLightsViewContext::Setup(
 	bVolumeGuideByHistory = CVarMegaLightsVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bTranslucencyVolumeGuideByHistory = CVarMegaLightsTranslucencyVolumeGuideByHistory.GetValueOnRenderThread() != 0;
 	bSubPixelShading = CVarMegaLightsHairStrandsSubPixelShading.GetValueOnRenderThread() > 0;
+	bUseHairComplexTransmittance = InputType == EMegaLightsInput::HairStrands || (View.HairCardsMeshElements.Num() && IsHairStrandsSupported(EHairStrandsShaderType::All, View.GetShaderPlatform()));
 
 	if (View.ViewState)
 	{
@@ -1548,7 +1552,7 @@ void FMegaLightsViewContext::Setup(
 		MegaLightsParameters.VisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 		MegaLightsParameters.VisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;
 
-		if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || DebugTileClassificationMode != 0 || VisualizeLightLoopIterationsMode != 0)
+		if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || DebugTileClassificationMode != 0 || VisualizeLightLoopIterationsMode != 0 || bVisualizeLightComplexity)
 		{
 			const FIntPoint TileCountXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
 			const uint32 TileCount = TileCountXY.X * TileCountXY.Y;
@@ -1857,6 +1861,27 @@ void FMegaLightsViewContext::RayTrace(
 	);
 }
 
+void FMegaLightsViewState::FResources::SafeRelease()
+{
+	DiffuseLightingHistory.SafeRelease();
+	SpecularLightingHistory.SafeRelease();
+	PrevResolvedDiffuse.SafeRelease();
+	PrevResolvedSpecular.SafeRelease();
+	LightingMomentsHistory.SafeRelease();
+	NumFramesAccumulatedHistory.SafeRelease();
+	VisibleLightHashHistory.SafeRelease();
+	VisibleLightMaskHashHistory.SafeRelease();
+	VolumeVisibleLightHashHistory.SafeRelease();
+	TranslucencyVolume0VisibleLightHashHistory.SafeRelease();
+	TranslucencyVolume1VisibleLightHashHistory.SafeRelease();
+	FrozenLightData.SafeRelease();
+	if (DumpLightDataReadback)
+	{
+		delete DumpLightDataReadback;
+		DumpLightDataReadback = nullptr;
+	}
+}
+
 struct FMegaLightsFrameTemporaries
 {
 	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContexts;
@@ -1866,7 +1891,7 @@ struct FMegaLightsFrameTemporaries
 TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
-	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture)
 {
 	if (!MegaLights::IsEnabled(ViewFamily) || !ViewFamily.EngineShowFlags.DirectLighting)
@@ -1941,6 +1966,8 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::GenerateM
 		}
 	}
 
+	GMegaLightsDebugVisualizeLightComplexityDump = 0;
+
 	return MegaLightsFrameTemporaries;
 }
 
@@ -1979,6 +2006,9 @@ static void RenderMegaLightsViewContext(
 			MegaLightsVolume,
 			ShadingPassIndex);
 	}
+
+	ViewContext.DispatchDebugTileClassificationPasses();
+	ViewContext.DispatchVisualizeLightsPasses();
 
 	ViewContext.DenoiseLighting(OutputColorTarget);
 }
