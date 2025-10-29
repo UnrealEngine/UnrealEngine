@@ -844,6 +844,11 @@ bool FCacheReplayReader::ReadFromObject(const FCbObjectView Object)
 	return State->ReadFromObject(Object);
 }
 
+void FCacheReplayReader::WaitForAsyncReads()
+{
+	State->WaitForAsyncReads();
+}
+
 void FCacheReplayReader::SetKeyFilter(FCacheKeyFilter KeyFilter)
 {
 	State->KeyFilter = MoveTemp(KeyFilter);
@@ -986,6 +991,11 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache)
 			{
 				Reader.ReadFromFileAsync(*ReplayLoadPath);
 			}
+		}
+
+		if (FParse::Param(CommandLine, TEXT("DDC-ReplayLoadSync")))
+		{
+			Reader.WaitForAsyncReads();
 		}
 
 		ReplayStore->SetReader(MoveTemp(Reader));

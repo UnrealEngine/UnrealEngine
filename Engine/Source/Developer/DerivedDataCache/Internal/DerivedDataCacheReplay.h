@@ -37,6 +37,8 @@ public:
 	UE_API bool ReadFromArchive(FArchive& ReplayAr, uint64 ScratchSize = DefaultScratchSize);
 	UE_API bool ReadFromObject(FCbObjectView Object);
 
+	UE_API void WaitForAsyncReads();
+
 private:
 	class FState;
 	TPimplPtr<FState> State;
