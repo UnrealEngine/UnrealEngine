@@ -2226,44 +2226,44 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 		{
 			case ERigElementType::Bone:
 			{
-				NewElement = MakeElement<FRigBoneElement>(true);
+				NewElement = MakeElement<FRigBoneElement>(true, true);
 				FRigBoneElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigBoneElement::StaticStruct()->GetName(), true);
 				CastChecked<FRigBoneElement>(NewElement)->BoneType = ERigBoneType::User;
 				break;
 			}
 			case ERigElementType::Null:
 			{
-				NewElement = MakeElement<FRigNullElement>(true);
+				NewElement = MakeElement<FRigNullElement>(true, true);
 				FRigNullElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigNullElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Control:
 			{
-				NewElement = MakeElement<FRigControlElement>(true);
+				NewElement = MakeElement<FRigControlElement>(true, true);
 				FRigControlElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigControlElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Curve:
 			{
-				NewElement = MakeElement<FRigCurveElement>(true);
+				NewElement = MakeElement<FRigCurveElement>(true, true);
 				FRigCurveElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigCurveElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Reference:
 			{
-				NewElement = MakeElement<FRigReferenceElement>(true);
+				NewElement = MakeElement<FRigReferenceElement>(true, true);
 				FRigReferenceElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigReferenceElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Connector:
 			{
-				NewElement = MakeElement<FRigConnectorElement>(true);
+				NewElement = MakeElement<FRigConnectorElement>(true, true);
 				FRigConnectorElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigConnectorElement::StaticStruct()->GetName(), true);
 				break;
 			}
 			case ERigElementType::Socket:
 			{
-				NewElement = MakeElement<FRigSocketElement>(true);
+				NewElement = MakeElement<FRigSocketElement>(true, true);
 				FRigSocketElement::StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, FRigSocketElement::StaticStruct()->GetName(), true);
 				break;
 			}
@@ -2272,6 +2272,18 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 				ensure(false);
 				break;
 			}
+		}
+
+		if (ErrorPipe.NumErrors > 0)
+		{
+#if WITH_EDITOR
+			if (bSetupUndo)
+			{
+				TransactionPtr->Cancel();
+			}
+#endif
+			Hierarchy->DestroyElement(NewElement);
+			return PastedKeys;
 		}
 
 		check(NewElement);

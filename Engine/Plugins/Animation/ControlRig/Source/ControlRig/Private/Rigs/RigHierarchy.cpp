@@ -7635,10 +7635,10 @@ void URigHierarchy::AllocateDefaultElementStorage(FRigBaseElement* InElement, bo
 	{
 		UpdateElementStorage();
 	}
-	else
-	{
-		InElement->LinkStorage(ElementTransforms.GetStorage(), ElementDirtyStates.GetStorage(), ElementCurves.GetStorage());
-	}
+	
+	// the element might be in the creation process and not added to the hierarchy, so UpdateElementStorage might not have linked the storage
+	InElement->LinkStorage(ElementTransforms.GetStorage(), ElementDirtyStates.GetStorage(), ElementCurves.GetStorage());
+
 	ElementTransformRanges.Reset();
 }
 

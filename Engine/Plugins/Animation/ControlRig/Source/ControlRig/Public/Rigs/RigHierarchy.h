@@ -4631,19 +4631,23 @@ private:
 	 * Templated helper function to create an element
 	 */
 	template<typename ElementType = FRigBaseElement>
-	ElementType* NewElement(int32 Num = 1, bool bAllocateStorage = false)
+	ElementType* NewElement(int32 Num = 1, bool bAllocateStorage = false, bool bUpdateAllElementsStorage = false)
 	{
-		ElementType* NewElements = static_cast<ElementType*>(FMemory::Malloc(sizeof(ElementType) * Num));
-		for(int32 Index=0;Index<Num;Index++)
+		ElementType* NewElements = nullptr;
+		if (Num > 0)
 		{
-			new(&NewElements[Index]) ElementType(this);
-		}
-		NewElements[0].OwnedInstances = Num;
-		if(bAllocateStorage)
-		{
-			for(int32 Index=0;Index<Num;Index++)
+			NewElements = static_cast<ElementType*>(FMemory::Malloc(sizeof(ElementType) * Num));
+			for (int32 Index = 0; Index < Num; Index++)
 			{
-				AllocateDefaultElementStorage(&NewElements[Index], false);
+				new(&NewElements[Index]) ElementType(this);
+			}
+			NewElements[0].OwnedInstances = Num;
+			if (bAllocateStorage)
+			{
+				for (int32 Index = 0; Index < Num; Index++)
+				{
+					AllocateDefaultElementStorage(&NewElements[Index], bUpdateAllElementsStorage);
+				}
 			}
 		}
 		return NewElements;
