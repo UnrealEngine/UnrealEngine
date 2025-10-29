@@ -1240,8 +1240,6 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Index", index);
 			span.SetAttribute("Count", count);
 
-			string indexHint = _streamThenTemplateThenCreationTimeIndex.Name;
-
 			// This find call uses an index hint. Modifying the parameter passed to FindAsync can affect execution time a lot as the query planner is forced to use the specified index.
 			return await FindInternalAsync(
 				new FindJobOptions(
@@ -1252,7 +1250,6 @@ namespace HordeServer.Jobs
 					MaxCreateTime: maxCreateTime),
 				index: index,
 				count: count,
-				indexHint: indexHint,
 				consistentRead: consistentRead, 
 				cancellationToken: cancellationToken);
 		}
