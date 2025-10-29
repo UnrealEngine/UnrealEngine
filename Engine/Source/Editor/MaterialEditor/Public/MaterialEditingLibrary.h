@@ -155,7 +155,26 @@ public:
 	 *	@param	Usage				Usage type to check for this material
 	 */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
-	static UE_API bool HasMaterialUsage(UMaterial* Material, EMaterialUsage Usage);
+	static UE_API bool HasMaterialUsage(UMaterialInterface* Material, EMaterialUsage Usage);
+
+	/** 
+	 *	Enable or disable a particular usage for the supplied material
+	 *	@param	Material			Material to change usage for
+	 *	@param	Usage				Usage type
+	 *	@param	bValue				Whether to enable the usage
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing", meta = (HidePin = "bNeedsRecompile"))
+	static UE_API void SetBaseMaterialUsage(UMaterial* Material, EMaterialUsage Usage, bool bValue);
+
+	/** 
+	 *	Set the material usage override for the supplied material instance
+	 *	@param	MaterialInstance	Material instance to change usage for
+	 *	@param	Usage				Usage type
+	 *	@param	bOverride			Whether to enable the override (set to false to default to Parent setting)
+	 *	@param	bValue				Whether to enable the usage (only if bOverride is true)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void SetMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage, bool bOverride, bool bValue);
 
 	/** 
 	 *	Connect a material expression output to one of the material property inputs (e.g. diffuse color, opacity etc)

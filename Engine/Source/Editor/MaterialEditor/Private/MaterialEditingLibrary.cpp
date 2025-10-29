@@ -661,7 +661,7 @@ bool UMaterialEditingLibrary::SetMaterialUsage(UMaterial* Material, EMaterialUsa
 	return bResult;
 }
 
-bool UMaterialEditingLibrary::HasMaterialUsage(UMaterial* Material, EMaterialUsage Usage)
+bool UMaterialEditingLibrary::HasMaterialUsage(UMaterialInterface* Material, EMaterialUsage Usage)
 {
 	bool bResult = false;
 	if (Material)
@@ -669,6 +669,84 @@ bool UMaterialEditingLibrary::HasMaterialUsage(UMaterial* Material, EMaterialUsa
 		bResult = Material->GetUsageByFlag(Usage);
 	}
 	return bResult;
+}
+
+void UMaterialEditingLibrary::SetBaseMaterialUsage(UMaterial* Material, EMaterialUsage Usage, bool bValue)
+{
+	if (Material == nullptr)
+	{
+		return;
+	}
+
+	if (bValue == Material->GetUsageByFlag(Usage))
+	{
+		return;
+	}
+
+	{
+		FMaterialUpdateContext UpdateContext;
+		Material->SetUsageByFlag(Usage, bValue);
+		RecompileMaterialInternal(UpdateContext, Material);
+	}
+
+	if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(Material))
+	{
+		MaterialEditor->NotifyExternalMaterialChange();
+	}
+
+	RebuildMaterialInstanceEditors(Material);
+}
+
+void UMaterialEditingLibrary::SetMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage, bool bOverride, bool bValue)
+{
+	if (MaterialInstance == nullptr)
+	{
+		return;
+	}
+		
+	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides = MaterialInstance->BasePropertyOverrides;
+		
+	if (bOverride)
+	{
+		BasePropertyOverrides.bOverride_UsageFlags |= 1u << Usage;
+	}
+	else
+	{
+		BasePropertyOverrides.bOverride_UsageFlags &= ~(1u << Usage);
+
+		// Get value from parent.		
+		if (UMaterialInterface* Parent = MaterialInstance->Parent)
+		{
+			bValue = Parent->GetUsageByFlag(Usage);
+		}
+	}
+
+	if (bValue)
+	{
+		BasePropertyOverrides.UsageFlags |= 1u << Usage;
+	}
+	else
+	{
+		BasePropertyOverrides.UsageFlags &= ~(1u << Usage);
+	}
+
+	if (BasePropertyOverrides.bOverride_UsageFlags == MaterialInstance->BasePropertyOverrides.bOverride_UsageFlags &&
+		BasePropertyOverrides.UsageFlags == MaterialInstance->BasePropertyOverrides.UsageFlags)
+	{
+		return;
+	}
+		
+	{
+		FMaterialInstanceParameterUpdateContext UpdateContext(MaterialInstance);
+		UpdateContext.SetBasePropertyOverrides(BasePropertyOverrides);
+	}
+			
+	MaterialInstance->MarkPackageDirty();
+		
+	if (UMaterial* Material = MaterialInstance->GetMaterial())
+	{
+		RebuildMaterialInstanceEditors(Material);
+	}
 }
 
 bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromExpression, FString FromOutputName, EMaterialProperty Property)
