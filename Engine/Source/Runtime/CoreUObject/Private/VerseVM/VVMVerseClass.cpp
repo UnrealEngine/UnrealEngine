@@ -453,13 +453,81 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	AddSessionVars(InObj);
 }
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const
 {
 	Super::SetupObjectInitializer(ObjectInitializer);
 
-	if (ObjectInitializer.GetObj()->HasAnyFlags(RF_ClassDefaultObject))
+	// In Verse, a subclass initializer can override a member type/value if the member is defined by a parent class. Unlike
+	// native UClass types though, a parent class constructor is NOT run on the CDO, and the initializer for the CDO will
+	// either be run AFTER native UObject initialization (in the compiled class case), or will not be run at all (in the
+	// serialize/cooked class case). Both mean that overrides are not set until after the CDO has been natively constructed.
+	//
+	// Since a Verse class is non-native, when constructing its CDO, all properties will be initialized from the parent CDO.
+	// This also means any object properties that are initialized with a reference to a unique subobject scoped to the parent
+	// CDO will also be cloned to the new CDO by the UObject initializer through native subobject instancing (by convention).
+	//
+	// Members set to a default value expression in the Verse initializer *can* be excluded from instancing - they will already
+	// be (a) instanced by the Verse initializer in the compiled case, or (b) instanced by the loader in the serialized case.
+	// Exclusion is not required, but it will eliminate unnecessary overhead due to redundant instancing in the compiled case.
+	// @see UVerseClass::RenameDefaultSubobjects() for how this is otherwise handled (it may move aside the first instance).
+	//
+	// Inherited members set to a new class default value with an <override> expression *must* be excluded from instancing to
+	// avoid data loss in the cooked/serialized case. This will work fine in the compiled case, since the Verse initializer
+	// gets called after the compiler natively constructs the CDO, and will always evaluate the Verse initializer's expression.
+	//
+	// However, it will fail in the cooked/serialized case, as the Verse initializer will not get called, and the loader will
+	// fail to match the inherited type (that will otherwise get created here through subobject instancing) to the export.
+	// In that case, the exported instance will fail to be loaded, and the CDO is left with a default-initialized cloned copy
+	// of the inherited member's default value type. This is a use case that otherwise leads to data loss. @see UE-218685
+	//
+	// By excluding object properties that fit into either scenario from subobject instancing on the CDO, we can avoid this.
+	const UObject* Obj = ObjectInitializer.GetObj();
+	if (ensure(Obj)
+		&& Obj->HasAnyFlags(RF_ClassDefaultObject))
 	{
+#if WITH_VERSE_BPVM
+		const UObject* ObjArchetype = ObjectInitializer.GetArchetype();
+		if (ObjArchetype)
+		{
+			// When constructing a CDO for a Verse class with a native UClass as its parent, we don't need to exclude any properties
+			// from subobject instancing, because:
+			//	(a) we can safely assume they have already been instanced by the native UClass ctor, and
+			//	(b) exclusion is internally handled by the UObject initializer during property initialization.
+			if (ObjArchetype->GetClass()->IsNative())
+			{
+				return;
+			}
+
+			// When constructing a CDO, the archetype is also expected to be a CDO (default data for the parent class).
+			checkf(ObjArchetype->HasAnyFlags(RF_ClassDefaultObject) && ObjArchetype->GetClass() == Obj->GetClass()->GetSuperClass(),
+				TEXT("SetupObjectInitializer for CDO (%s): The object archetype (%s) is not the parent class default object."),
+				*Obj->GetPathName(),
+				*ObjArchetype->GetPathName());
+
+			// When constructing a CDO, the archetype is expected to have already been compiled or serialized on load as a dependency.
+			checkf(ObjArchetype->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint) && (!ObjArchetype->HasAnyFlags(RF_WasLoaded) || !ObjArchetype->HasAnyFlags(RF_NeedLoad)),
+				TEXT("SetupObjectInitializer for CDO (%s): The object archetype (%s) is being loaded, but has not yet been fully serialized."),
+				*Obj->GetPathName(),
+				*ObjArchetype->GetPathName());
+
+			// Note: This array is compiled to/cooked out along with the UVerseClass object. The Verse compiler injects any members that
+			// are known to be set by the initializer. This may or may not be an <override> expression, but we will exclude both types.
+			for (const TFieldPath<FProperty>& FieldPath : PropertiesWrittenByInitCDO)
+			{
+				TArray<const FStructProperty*> EncounteredStructProps;
+
+				// We only need to consider object ptrs for exclusion from subobject instancing, including optionals and containers.
+				const FProperty* Property = FieldPath.Get();
+				if (!Property
+					|| !Property->ContainsObjectReference(EncounteredStructProps))
+				{
+					continue;
+				}
+
+				ObjectInitializer.AddPropertyToSubobjectExclusionList(Property);
+			}
+		}
+#elif WITH_VERSE_VM || defined(__INTELLISENSE__)
 		// TODO: Class is not set yet for UHT Verse classes.
 		// If/when they can override initializers, they will need to add these same exclusions somehow.
 		if (Class)
@@ -478,9 +546,9 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 				}
 			}
 		}
+#endif
 	}
 }
-#endif
 
 namespace VerseClassPrivate
 {

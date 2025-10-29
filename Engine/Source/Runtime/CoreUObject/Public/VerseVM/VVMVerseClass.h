@@ -217,9 +217,7 @@ private:
 	//~ Begin UClass interface
 	COREUOBJECT_API virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
 	COREUOBJECT_API virtual void PostLoadInstance(UObject* InObj) override;
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	COREUOBJECT_API virtual void SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const override;
-#endif
 	virtual bool CanCreateAssetOfClass() const override
 	{
 		return false;
