@@ -100,6 +100,11 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 		}
 	}
 
+	if (FilePaths.IsEmpty())
+	{
+		return true;
+	}
+
 	// download remaining files
 	TArray<FSharedBuffer> FileBuffers;
 	if (!ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(CopyTemp(FilePaths), FileBuffers).GetResult() || FileBuffers.Num() != FilePaths.Num())
