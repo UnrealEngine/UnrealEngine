@@ -1787,7 +1787,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
-		Context.Record("PreferredShaderCodeFormat", PreferredShaderCodeFormat);
+		Context.RecordAndEmit("PreferredShaderCodeFormat", PreferredShaderCodeFormat);
 	}
 
 	// Recording of some fields necessary for IncludeUObjectData is not yet implemented; we only support emitting them
