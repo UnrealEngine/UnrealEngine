@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tests/WarnFilterScope.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/StringBuilder.h"
 
 struct FFilterFeedback : public FFeedbackContext
 {
 
-	FFilterFeedback(FFeedbackContext* OldFeedback, TFunction<bool(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)> Handler)
+	FFilterFeedback(FFeedbackContext* OldFeedback, TUniqueFunction<bool(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)> LogHandler)
 		: OldFeedback(OldFeedback)
-		, Handler(Handler)
+		, Handler(MoveTemp(LogHandler))
 	{
-
 	}
 
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
@@ -20,6 +21,7 @@ struct FFilterFeedback : public FFeedbackContext
 			OldFeedback->Serialize(V, Verbosity, Category);
 		}
 	}
+
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
 	{
 		if (!Handler(V, Verbosity, Category))
@@ -28,13 +30,23 @@ struct FFilterFeedback : public FFeedbackContext
 		}
 	}
 
+	virtual void SerializeRecord(const UE::FLogRecord& Record) override
+	{
+		TStringBuilder<256> Message;
+		Record.FormatMessageTo(Message);
+		if (!Handler(*Message, Record.GetVerbosity(), Record.GetCategory()))
+		{
+			OldFeedback->SerializeRecord(Record);
+		}
+	}
+
 	FFeedbackContext* OldFeedback;
-	TFunction<bool(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)> Handler;
+	TUniqueFunction<bool(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)> Handler;
 };
 
-FWarnFilterScope::FWarnFilterScope(TFunction<bool(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)> LogHandler)
+FWarnFilterScope::FWarnFilterScope(TUniqueFunction<bool(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)> LogHandler)
 	: OldWarn(GWarn)
-	, Feedback(new FFilterFeedback(OldWarn, LogHandler))
+	, Feedback(new FFilterFeedback(OldWarn, MoveTemp(LogHandler)))
 {
 	GWarn = Feedback;
 }
