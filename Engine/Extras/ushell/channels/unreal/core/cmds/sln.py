@@ -302,3 +302,51 @@ class Tiny(_Base):
         print("Programs:", len(programs))
 
         return self._open_sln()
+
+
+
+#-------------------------------------------------------------------------------
+class File(_Base):
+    """ Finds a suitable VS instance and opens the given file """
+    filepath    = unrealcmd.Arg(Path, "Path of the file to open")
+    line        = unrealcmd.Arg(-1, "Optional line number to open")
+    focus       = unrealcmd.Opt(False, "Bring VS into the foreground (unreliably)")
+
+    def main(self):
+        if not self.args.filepath.is_file():
+            self.print_error(f"Invalid file path '{self.args.filepath}'")
+            return False
+
+        import vs.dte
+        vs_instances = list(vs.dte.running())
+        if not vs_instances:
+            self.print_error("No VS instances appear to be running")
+            return False
+
+        target_vs = None
+        if len(vs_instances) > 1:
+            try:
+                sln_path = self._get_sln_path()
+                print("Using ", sln_path)
+            except EnvironmentError:
+                sln_path = None
+
+            for instance in vs_instances:
+                candidate = instance.get_sln_path()
+                if candidate and sln_path.samefile(candidate):
+                    target_vs = instance
+                    break
+        else:
+            target_vs = vs_instances[0]
+
+        if not target_vs:
+            self.print_error("No suitable VS instance found from a total of " + str(len(vs_instances)))
+            return False
+
+        file_path = self.args.filepath.absolute()
+        if not target_vs.open_file(str(file_path), self.args.line):
+            self.print_error("Something went wrong asking VS to open the file")
+            return False
+
+        if self.args.focus:
+            target_vs.activate()

@@ -65,6 +65,7 @@ public:
     void            shutdown();
     const wchar_t*  get_sln_path() const;
     const wchar_t*  get_version() const;
+    const wchar_t*  get_caption() const;
     bool            attach(int pid, const wchar_t* transport, const wchar_t* host) const;
     bool            attach(const wchar_t* name, const wchar_t* transport, const wchar_t* host) const;
     bool            open_file(const wchar_t* path, int line=-1) const;
@@ -252,11 +253,28 @@ bool Dte::open_file(const wchar_t* path, int line) const
 }
 
 //------------------------------------------------------------------------------
+const wchar_t* Dte::get_caption() const
+{
+    ComPtr<Window> main_window;
+    if (FAILED(_dte->get_MainWindow(main_window)))
+        return nullptr;
+
+    BSTR out;
+    return main_window->get_Caption(&out) ? out : nullptr;
+}
+
+//------------------------------------------------------------------------------
 bool Dte::activate() const
 {
     ComPtr<Window> main_window;
     if (FAILED(_dte->get_MainWindow(main_window)))
         return false;
+
+    uintptr_t hwnd = 0;
+    main_window->get_HWnd((long*)&hwnd);
+    if (IsIconic(HWND(hwnd)))
+        ShowWindowAsync(HWND(hwnd), SW_RESTORE);
+    SetForegroundWindow(HWND(hwnd));
 
     return SUCCEEDED(main_window->Activate());
 }
@@ -565,6 +583,19 @@ static void suspend_resume_init()
 }
 
 //------------------------------------------------------------------------------
+static int suspend_resume(bool is_suspend, unsigned pid)
+{
+    HANDLE handle = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, pid);
+    if (handle == nullptr)
+        return -1;
+
+    int ret = is_suspend ? NtSuspendProcess(handle) : NtResumeProcess(handle);
+
+    CloseHandle(handle);
+    return ret;
+}
+
+//------------------------------------------------------------------------------
 static PyObject* suspend_resume(bool is_suspend, PyObject** args, int nargs)
 {
     if (nargs < 1)
@@ -575,13 +606,7 @@ static PyObject* suspend_resume(bool is_suspend, PyObject** args, int nargs)
         Py_RETURN_FALSE;
 
     unsigned pid = PyLong_AsLong(py_pid);
-
-    HANDLE handle = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, pid);
-    if (handle == nullptr)
-        Py_RETURN_FALSE;
-
-    int ok = is_suspend ? NtSuspendProcess(handle) : NtResumeProcess(handle);
-    CloseHandle(handle);
+    int ok = suspend_resume(is_suspend, pid);
 
     if (ok < 0)
         Py_RETURN_FALSE;
@@ -601,12 +626,62 @@ static PyObject* resume_process(PyObject* self, PyObject** args, Py_ssize_t narg
     return suspend_resume(false, args, int(nargs));
 }
 
+//------------------------------------------------------------------------------
+static PyObject* run_to_int3(PyObject* self, PyObject** args, Py_ssize_t nargs)
+{
+    static int iii = 0;
+    while (!iii)
+        Sleep(100);
+
+    if (nargs < 1)
+        Py_RETURN_FALSE;
+
+    PyObject* py_pid = args[0];
+    if (!PyLong_Check(py_pid))
+        Py_RETURN_FALSE;
+
+    unsigned pid = PyLong_AsLong(py_pid);
+    if (DebugActiveProcess(pid) == FALSE)
+        Py_RETURN_FALSE;
+
+    suspend_resume(false, pid);
+
+    int count = 2;
+    for (
+        DEBUG_EVENT event;
+        WaitForDebugEvent(&event, 0x49e) == TRUE;
+        ContinueDebugEvent(event.dwProcessId, event.dwThreadId, DBG_CONTINUE))
+    {
+        if (event.dwDebugEventCode != EXCEPTION_DEBUG_EVENT)
+            continue;
+
+        if (event.u.Exception.ExceptionRecord.ExceptionCode != EXCEPTION_BREAKPOINT)
+            continue;
+
+        // There are two breakpoints, one from the attach and one from the loader.
+        if (--count > 0)
+            continue;
+
+        suspend_resume(true, pid);
+        break;
+    }
+
+    DebugSetProcessKillOnExit(FALSE);
+    DebugActiveProcessStop(pid);
+
+    if (count != 0)
+        Py_RETURN_FALSE;
+
+    Py_RETURN_TRUE;
+}
+
 
 
 //------------------------------------------------------------------------------
 static PyMethodDef dte_module_methods[] = {
     { "suspend_process", PyCFunction(suspend_process), METH_FASTCALL, "Suspend a process by PID"},
     { "resume_process",  PyCFunction(resume_process),  METH_FASTCALL, "Resume a process by PID"},
+    { "run_to_int3",     PyCFunction(run_to_int3),     METH_FASTCALL, "Run until NT's implicit int3s then suspends"},
     {},
 };
 

@@ -10,24 +10,31 @@ if errorlevel 9009 (
 
 setlocal
 
-set vssdk=%~f1
-if "%vssdk%"=="" goto:usage
-
-set pysdk=%~f2
+set pysdk=%~f1
 if "%pysdk%"=="" goto:usage
 
-if not "%3"=="release" (
-    set _cl=/Od
-    set _link=/debug
-) else (
-    set _cl=/O1 /Os
+for /f "delims=" %%d in ('vswhere -latest -find **/Inc/dte80.h') do (
+    echo found VS SDK; vssdk=%%~dpd
+    set vssdk=%%~dpd
 )
 
-set _cl="/I%vssdk%/Inc" "/I%pysdk%/include" /nologo /Zl /Zi /EHs-c- /c %_cl%
+if "%vssdk%"=="" (
+    echo ensure vswhere can find dte80.h by installing VS SDK.
+    goto:eof
+)
+
+if not "%2"=="debug" (
+    set _cl=/O1 /Os
+) else (
+    set _cl=/Od
+    set _link=/debug
+)
+
+set _cl="/I%vssdk%." "/I%pysdk%/include" /nologo /Zl /Zi /EHs-c- /GS- /c %_cl%
 set _link=%_link% /nologo /dll /machine:x64^
     /nodefaultlib /align:16^
     /incremental:no /opt:ref,icf^
-    "/libpath:%pysdk%/libs" python3.lib ole32.lib oleaut32.lib kernel32.lib
+    "/libpath:%pysdk%/libs" python3.lib ole32.lib oleaut32.lib kernel32.lib user32.lib
 
 mkdir 1>nul 2>nul _build
 cd _build
@@ -50,5 +57,5 @@ echo [96m%*[0m
 goto:eof
 
 :usage
-echo usage: %~nx0 vssdk pysdk [release]
+echo usage: %~nx0 pysdk [debug]
 goto:eof

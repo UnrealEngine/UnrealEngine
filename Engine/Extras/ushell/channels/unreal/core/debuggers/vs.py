@@ -14,6 +14,9 @@ class Debugger(object):
         cmd.launch(suspended=True, new_term=True)
         pid = cmd.get_pid()
 
+        import vs.dte
+        vs.dte.run_to_int3(pid)
+
         try:
             if not self.attach(pid):
                 cmd.kill()

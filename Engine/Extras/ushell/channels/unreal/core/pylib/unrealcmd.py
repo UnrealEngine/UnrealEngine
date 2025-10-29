@@ -44,14 +44,15 @@ class Cmd(flow.cmd.Cmd):
         platforms = self.get_unreal_context().get_platform_provider()
         yield from platforms.read_platform_names()
 
-    def get_platform(self, name=None):
+    def get_platform(self, name=None, *, safely=False):
         ue_context = self.get_unreal_context()
         platforms = ue_context.get_platform_provider()
         if platform := platforms.get_platform(name):
             return platform
 
         available = ",".join(platforms.read_platform_names())
-        raise ValueError(f"Unknown platform '{name}'. Valid list: {available}")
+        if not safely:
+            raise ValueError(f"Unknown platform '{name}'. Valid list: {available}")
 
     def get_host_platform(self):
         return self.get_platform()

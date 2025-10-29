@@ -205,6 +205,10 @@ sln_tiny = flow.describe.Command()
 sln_tiny.source("cmds/sln.py", "Tiny")
 sln_tiny.invoke("sln", "open", "tiny")
 
+sln_file = flow.describe.Command()
+sln_file.source("cmds/sln.py", "File")
+sln_file.invoke("sln", "open", "file")
+
 #-------------------------------------------------------------------------------
 uat = flow.describe.Command()
 uat.source("cmds/uat.py", "Uat")
