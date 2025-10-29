@@ -322,6 +322,8 @@ $ OptimizationLevel (OptimizationMode): Allows to fine tune optimizations level 
 
 $ bDefineForceInlineHintToInline (Boolean): By default UE_FORCEINLINE_HINT is defined to FORCEINLINE. If this flag is true it will instead be defined to 'inline'. This flag should only be true for targets where code size is a concern and/or is being compiled with PGO or LTO. Note that if this flag is true when PGOOptimize is enabled, it should also be true when PGOProfile is enabled.
 
+$ bUseCompactSetAsDefault (Boolean): By default TSparseSet is used as the underlying TSet container. Use this flag to change that to use TCompactSet instead.
+
 $ bUseAndroidJni (Boolean): Whether to use Android Java Native Interface.
 
 $ FPSemantics (FPSemanticsMode): Allows setting the FP semantics.
