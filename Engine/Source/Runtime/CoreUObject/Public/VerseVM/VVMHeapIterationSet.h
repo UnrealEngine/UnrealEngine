@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "HAL/Platform.h"
 #include "verse_heap_object_set_ue.h"
 #include "verse_heap_ue.h"
 

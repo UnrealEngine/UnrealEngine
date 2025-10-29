@@ -73,7 +73,9 @@
 
 #include <cstdio>
 
+#if !defined(PLATFORM_COMPILER_IWYU)
 static_assert(UE_AUTORTFM, "New VM depends on AutoRTFM.");
+#endif
 
 namespace Verse
 {

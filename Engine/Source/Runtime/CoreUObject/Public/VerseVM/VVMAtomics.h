@@ -4,7 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "HAL/Platform.h"
+#include "HAL/PlatformMisc.h"
 #include <atomic>
 
 namespace Verse

@@ -4,6 +4,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Templates/FunctionFwd.h"
+
 class FJsonValue;
 
 namespace Verse

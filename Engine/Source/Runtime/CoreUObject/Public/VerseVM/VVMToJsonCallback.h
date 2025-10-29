@@ -5,6 +5,8 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/Map.h"
+#include "Templates/FunctionFwd.h"
+#include "Templates/SharedPointerFwd.h"
 
 class FJsonObject;
 class FJsonValue;
