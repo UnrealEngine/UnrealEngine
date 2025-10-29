@@ -900,23 +900,35 @@ namespace UE::ChaosMover
 	{
 		const int32 OldestFrameToKeep = CurrentFrame - MaxAge;
 
+		TArray<int32, TInlineAllocator<8>> KeysToRemove;
 		for (TMap<int32, TSet<uint8>>::TIterator It = IDsByFrame.CreateIterator(); It; ++It)
 		{
 			if (It.Key() < OldestFrameToKeep)
 			{
-				It.RemoveCurrent();
+				KeysToRemove.Add(It.Key());
 			}
+		}
+
+		for (int32 KeyToRemove : KeysToRemove)
+		{
+			IDsByFrame.Remove(KeyToRemove);
 		}
 	}
 	
 	void FMoverStateMachine::FIDHistory::Rollback(int32 RollbackToFrameInclusive)
 	{
+		TArray<int32, TInlineAllocator<8>> KeysToRemove;
 		for (TMap<int32, TSet<uint8>>::TIterator It = IDsByFrame.CreateIterator(); It; ++It)
 		{
 			if (It.Key() >= RollbackToFrameInclusive)
 			{
-				It.RemoveCurrent();
+				KeysToRemove.Add(It.Key());
 			}
+		}
+
+		for (int32 KeyToRemove : KeysToRemove)
+		{
+			IDsByFrame.Remove(KeyToRemove);
 		}
 	}
 
