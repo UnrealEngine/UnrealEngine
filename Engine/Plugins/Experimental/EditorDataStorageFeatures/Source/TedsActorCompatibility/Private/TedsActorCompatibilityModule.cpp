@@ -94,7 +94,7 @@ namespace UE::Editor::DataStorage
 						for (TWeakObjectPtr<UActorComponent> Component : ComponentsToRegister)
 						{
 							UActorComponent* NewComponent = Component.Get();
-							if (!NewComponent)
+							if (NewComponent)
 							{
 								CompatibilityProvider->AddCompatibleObject(NewComponent);
 							}
