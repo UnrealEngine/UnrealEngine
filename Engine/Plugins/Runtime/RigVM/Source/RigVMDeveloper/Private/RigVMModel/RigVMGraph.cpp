@@ -15,6 +15,8 @@
 #include "RigVMSettings.h"
 #endif
 
+#include "ScribbleGraph.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraph)
 
 URigVMGraph::URigVMGraph()
@@ -51,6 +53,8 @@ void URigVMGraph::PostLoad()
 			TargetPin->Links.AddUnique(Link);
 		}
 	}
+
+	SetupScribbleGraph();
 }
 
 const TArray<URigVMNode*>& URigVMGraph::GetNodes() const
@@ -612,6 +616,70 @@ bool URigVMGraph::IsNameAvailable(const FString& InName) const
 		}
 	}
 	return true;
+}
+
+TSharedPtr<FScribbleGraphData> URigVMGraph::SetupScribbleGraph(bool bCreateIfMissing)
+{
+	if (!ScribbleGraph.IsValid())
+	{
+		if (bCreateIfMissing)
+		{
+			Modify();
+			(void)ScribbleGraph.GetOrCreateDataPtr();
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+
+	TSharedPtr<FScribbleGraphData> Graph = ScribbleGraph.GetDataPtr();
+	if (!Graph.IsValid())
+	{
+		return nullptr;
+	}
+
+	Graph->OnModify().Clear();
+
+	TWeakObjectPtr<URigVMGraph> WeakThis = this;
+	Graph->OnModify().AddLambda([WeakThis]()
+	{
+		if (!WeakThis.IsValid())
+		{
+			return;
+		}
+		WeakThis->Modify();
+	});
+
+	Graph->OnGetCurrentAnchor().BindLambda([WeakThis]() -> FName
+	{
+		if (!WeakThis.IsValid())
+		{
+			return NAME_None;
+		}
+		const TArray<FName> SelectedNodes = WeakThis->GetSelectNodes();
+		if (SelectedNodes.IsEmpty())
+		{
+			return NAME_None;
+		}
+		return SelectedNodes[0];
+	});
+
+	Graph->OnResolveAnchor().BindLambda([WeakThis](const FName& InNodeName) -> TOptional<FVector2f>
+	{
+		if (!WeakThis.IsValid())
+		{
+			return {};
+		}
+		const URigVMNode* Node = WeakThis->FindNodeByName(InNodeName);
+		if (!Node)
+		{
+			return {};
+		}
+		return FVector2f(Node->GetPosition());
+	});
+
+	return Graph;
 }
 
 void URigVMGraph::PrepareCycleChecking(URigVMPin* InPin, bool bAsInput)

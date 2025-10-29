@@ -11,6 +11,7 @@
 #include "Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMCompiler/RigVMAST.h"
 #include "UObject/Interface.h"
+#include "ScribbleGraph.h"
 #include "RigVMGraph.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -190,6 +191,8 @@ public:
 	UE_API TArray<FRigVMGraphSection> GetMatchingSections(const FRigVMGraphSection& InSection) const;
 	UE_API void UpdateSections(bool bForce = false);
 
+	UE_API TSharedPtr<FScribbleGraphData> SetupScribbleGraph(bool bCreateIfMissing = false);
+	
 private:
 
 	FRigVMGraphModifiedEvent ModifiedEvent;
@@ -243,6 +246,9 @@ private:
 	TArray<FRigVMGraphSection> SectionsMatchingTheSelection;
 
 	UE_API bool IsNameAvailable(const FString& InName) const;
+
+	UPROPERTY()
+	FScribbleGraph ScribbleGraph;
 
 	friend class URigVMController;
 	friend class URigVMBlueprint;

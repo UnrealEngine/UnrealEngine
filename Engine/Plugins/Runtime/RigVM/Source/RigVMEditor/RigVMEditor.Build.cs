@@ -44,6 +44,8 @@ public class RigVMEditor : ModuleRules
                 "TraceServices",
                 "RewindDebuggerInterface",
                 "GameplayInsights",
+				"Scribble",
+				"ScribbleEditor",
             }
 		);
         
