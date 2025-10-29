@@ -56,7 +56,8 @@ public:
 
 	/** FSelfRegisteringEditorUndoClient interface */
 	virtual void PostUndo( bool bSuccess );
-	virtual void PostRedo( bool bSuccess );
+	virtual void PostRedo(bool bSuccess);
+	virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const override;
 	/** END FSelfRegisteringEditorUndoClient interface */
 
 	TSharedRef<FIKRigEditorController> GetController() const {return EditorController;};
