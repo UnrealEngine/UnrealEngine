@@ -137,12 +137,12 @@ enum class ELLMTagSet : uint8
 	Max, // note: see FLowLevelMemTracker::ShouldReduceThreads and IsAssetTagForAssets if you add any asset-style tagsets
 };
 
-/*
- * Size parameter flags used when requesting the size of the tracked tag data.
- */
 namespace UE::LLM
 {
 
+/*
+ * Size parameter flags used when requesting the size of the tracked tag data.
+ */
 enum class ESizeParams : uint8
 {
 	Default = 0,
@@ -152,6 +152,11 @@ enum class ESizeParams : uint8
 };
 
 ENUM_CLASS_FLAGS(ESizeParams);
+
+/*
+ * Returns the preferred directory path for LLM profiling output files (i.e.: Saved/Profiling/LLM/).
+ */
+FString GetLLMProfilingDir();
 
 } // UE::LLM
 
