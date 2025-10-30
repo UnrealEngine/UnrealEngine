@@ -56,11 +56,13 @@ namespace UE::DaySequence
 	{
 		using FShowDebugDataConditionFunction = TFunction<bool()>;
 		using FGetDebugDataFunction = TFunction<TSharedPtr<TMap<FString, FString>>()>;
+		using FGetNumericValue = TFunction<int32()>;
 
-		FDaySequenceDebugEntry(FShowDebugDataConditionFunction InShowCondition, FGetDebugDataFunction InGetData);
+		FDaySequenceDebugEntry(FShowDebugDataConditionFunction InShowCondition, FGetDebugDataFunction InGetData, FGetNumericValue InGetNumericValue);
 		
 		FShowDebugDataConditionFunction ShowCondition;
 		FGetDebugDataFunction GetData;
+		FGetNumericValue GetNumericValue;
 	};
 	
 	// Alias type which stores an array of weak pointers to debug entries 

@@ -408,9 +408,7 @@ void UDaySequenceModifierComponent::BindToDaySequenceActor(ADaySequenceActor* Da
 		[this](){ return ShouldShowDebugInfo(); },
 		[this, DebugData]()
 		{
-			(*DebugData).FindOrAdd("Actor") = GetOwner()->GetFName().ToString();
-			(*DebugData).FindOrAdd("Local Role") = StaticEnum<ENetRole>()->GetNameStringByValue(GetOwner()->GetLocalRole());
-			(*DebugData).FindOrAdd("Remote Role") = StaticEnum<ENetRole>()->GetNameStringByValue(GetOwner()->GetRemoteRole());
+			(*DebugData).FindOrAdd("Name") = GetPathName(GetOwner() ? GetOwner()->GetOuter() : nullptr);
 			(*DebugData).FindOrAdd("Component Enabled") = bIsComponentEnabled ? "True" : "False";
 			(*DebugData).FindOrAdd("Modifier Enabled") = bIsEnabled ? "True" : "False";
 			(*DebugData).FindOrAdd("Blend Weight") = FString::Printf(TEXT("%.5f"), GetBlendWeight());
@@ -419,7 +417,8 @@ void UDaySequenceModifierComponent::BindToDaySequenceActor(ADaySequenceActor* Da
 			(*DebugData).FindOrAdd("Blend Target" ) = BlendTarget ? BlendTarget->GetName() : "None";
 
 			return DebugData;
-		});
+		},
+		[]() { return 0; });
 		
 		DaySequenceActor->RegisterDebugEntry(DebugEntry, ShowDebug_ModifierCategory);
 #endif
@@ -940,9 +939,7 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 	{
 		if (IsValid(SubSection))
 		{
-			(*DebugData).FindOrAdd("Actor") = GetOwner()->GetFName().ToString();
-			(*DebugData).FindOrAdd("Local Role") = StaticEnum<ENetRole>()->GetNameStringByValue(GetOwner()->GetLocalRole());
-			(*DebugData).FindOrAdd("Remote Role") = StaticEnum<ENetRole>()->GetNameStringByValue(GetOwner()->GetRemoteRole());
+			(*DebugData).FindOrAdd("Name") = GetPathName(GetOwner() ? GetOwner()->GetOuter() : nullptr);
 			(*DebugData).FindOrAdd("Authority") = GetOwner()->HasAuthority() ? "True" : "False";
 			(*DebugData).FindOrAdd("Sequence Name") = SubSection->GetSequence() ? SubSection->GetSequence()->GetFName().ToString() : "None";
 			(*DebugData).FindOrAdd("Mute State") = SubSection->IsActive() ? "Active" : "Muted";
@@ -950,6 +947,10 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 		}
 	
 		return DebugData;
+	},
+	[SubSection]()
+	{
+		return IsValid(SubSection) ? SubSection->Parameters.HierarchicalBias : 0;
 	}));
 #endif
 
