@@ -37,6 +37,12 @@
 
 IMPLEMENT_MODULE( FPropertyEditorModule, PropertyEditor );
 
+TAutoConsoleVariable<bool> FPropertyEditorModule::CVarAllowPropertyMatrixForNonActors = TAutoConsoleVariable<bool>(
+	TEXT("PropertyEditor.AllowPropertyMatrixForNonActors"),
+	false,
+	TEXT("Specifies whether the property matrix can be launched when selected items are not actors or actor components.")
+);
+
 TSharedRef<IPropertyTypeCustomization> FPropertyTypeLayoutCallback::GetCustomizationInstance() const
 {
 	return PropertyTypeLayoutDelegate.Execute();

@@ -50,10 +50,12 @@
 
 #include "Elements/Framework/TypedElementCommonActions.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementDetailsInterface.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Subsystems/EditorElementSubsystem.h"
 
 #include "LevelEditor.h"
+#include "LevelEditorInternalTools.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "LightingBuildOptions.h"
 #include "EditorSupportDelegates.h"
@@ -1549,16 +1551,49 @@ bool FLevelEditorActionCallbacks::EditAsset_CanExecute()
 
 void FLevelEditorActionCallbacks::OpenSelectionInPropertyMatrix_Clicked()
 {
+	// Gather the selected objects through the ITypedElementDetailsInterface so that any items that use
+	//  stand-in actors are properly gathered instead of their actors.
 	TArray<UObject*> SelectedObjects;
-	GEditor->GetSelectedActors()->GetSelectedObjects<UObject>(SelectedObjects);
-
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
-	PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), SelectedObjects );
+	USelection* Selection = GEditor->GetSelectedActors();
+	UTypedElementSelectionSet* SelectionSet = Selection ? Selection->GetElementSelectionSet() : nullptr;
+	if (ensure(SelectionSet))
+	{
+		SelectionSet->ForEachSelectedElement<ITypedElementDetailsInterface>([&SelectedObjects](const TTypedElement<ITypedElementDetailsInterface>& InDetailsElement)
+		{
+			if (TUniquePtr<ITypedElementDetailsObject> ElementDetailsObject = InDetailsElement.GetDetailsObject())
+			{
+				if (UObject* Object = ElementDetailsObject->GetObject())
+				{
+					SelectedObjects.Add(Object);
+				}
+			}
+			return true;
+		});
+	}
+	
+	if (!SelectedObjects.IsEmpty())
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
+		PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), SelectedObjects );
+	}
 }
 
 bool FLevelEditorActionCallbacks::OpenSelectionInPropertyMatrix_IsVisible()
 {
-	return FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() && GEditor->GetSelectedActorCount() > 1;
+	auto SelectionIsNonActors = []()->bool
+	{
+		USelection* Selection = GEditor->GetSelectedActors();
+		if (!Selection)
+		{
+			return false;
+		}
+		return InternalEditorLevelLibrary::DoesDetailSelectionContainNonActorsOrComponents(Selection->GetElementSelectionSet());
+	};
+
+	return FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() 
+		&& GEditor->GetSelectedActorCount() > 1
+		&& (FPropertyEditorModule::CVarAllowPropertyMatrixForNonActors.GetValueOnAnyThread()
+			|| !SelectionIsNonActors());
 }
 
 void FLevelEditorActionCallbacks::LockActorMovement_Clicked()

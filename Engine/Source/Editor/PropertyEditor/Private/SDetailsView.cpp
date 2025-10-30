@@ -529,8 +529,22 @@ bool SDetailsView::CanOpenRawPropertyEditor() const
 
 EVisibility SDetailsView::CanShowRawPropertyEditorButton(const bool bAllowedByDetailsViewArgs) const
 {
-	const bool bShowPropertyMatrixOverride =  FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix();
-	return (DetailsViewArgs.bShowPropertyMatrixButton && bShowPropertyMatrixOverride) ? EVisibility::Visible : EVisibility::Collapsed;
+	auto SelectionContainsNonActors = [this]() -> bool
+	{
+		for (const TWeakObjectPtr<UObject> Object : SelectedObjects)
+		{
+			if (Object.IsValid() && !Object->IsA<AActor>() && !Object->IsA<UActorComponent>())
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	const bool bShowPropertyMatrixOverride = PropertyModule.GetCanUsePropertyMatrix();
+	return (DetailsViewArgs.bShowPropertyMatrixButton && bShowPropertyMatrixOverride 
+		&& (PropertyModule.CVarAllowPropertyMatrixForNonActors.GetValueOnAnyThread() || !SelectionContainsNonActors())) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FReply SDetailsView::OnOpenRawPropertyEditorClicked()

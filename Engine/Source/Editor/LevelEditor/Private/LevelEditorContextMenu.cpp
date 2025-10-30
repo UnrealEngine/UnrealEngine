@@ -32,6 +32,7 @@
 #include "LevelEditorViewport.h"
 #include "EditorModes.h"
 #include "LevelEditor.h"
+#include "LevelEditorInternalTools.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "AssetSelection.h"
 #include "LevelEditorActions.h"
@@ -369,13 +370,20 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 			LevelEditorCreateActorMenu::FillAddReplaceContextMenuSections(Section, LevelEditorContext);
 		}
 		
+		if(FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() 
+			&& NumSelectedActors >= 2)
 		{
-			if(FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() && NumSelectedActors >= 2)
+			// Options that relate to bulk editing assets
+			// In most cases, you DO NOT want to extend this section; look at ActorUETools or ActorTypeTools below
+			
+			// Figure out whether the selected actors are actually the same thing we would see in a detail panel,
+			//  or whether they are actually stand-ins for some non-actors.
+			bool bDetailsObjectsAreNotActors = InternalEditorLevelLibrary::DoesDetailSelectionContainNonActorsOrComponents(LevelEditorContext->CurrentSelection);
+
+			if (!bDetailsObjectsAreNotActors || FPropertyEditorModule::CVarAllowPropertyMatrixForNonActors.GetValueOnAnyThread())
 			{
-				// Options that relate to bulk editing assets
-				// In most cases, you DO NOT want to extend this section; look at ActorUETools or ActorTypeTools below
 				FToolMenuSection& Section = InMenu->AddSection("ActorBulkEdit", LOCTEXT("ActorBulkEditHeading", "Bulk Editing"));
-				
+
 				Section.AddMenuEntry(
 					FLevelEditorCommands::Get().OpenSelectionInPropertyMatrix,
 					TAttribute<FText>(), // use command's label
@@ -383,16 +391,25 @@ void FLevelEditorContextMenu::RegisterActorContextMenu()
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "DetailsView.EditRawProperties")
 				);
 
-				Section.AddSubMenu(
-					"BulkEditComponentsSubmenu",
-					LOCTEXT("BulkEditComponentsSubmenuName", "Edit Components in the Property Matrix"),
-					LOCTEXT("BulkEditComponentsSubmenuTooltip", "Bulk Edit any editable components that are common between the selected actors in the Property Matrix"),
-					FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillBulkEditComponentsMenu),
-					FUIAction(),
-					EUserInterfaceActionType::Button,
-					false, // default value
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "DetailsView.EditRawProperties")
-				);
+				// The previous entry for opening the selection in the property matrix works even in cases where 
+				//  the selected actors are stand-ins for something different that is editable (since the true 
+				//  targets will be gotten via ITypedElementDetailsInterface). On the other hand, editing components
+				//  of the selection is harder to generalize in a way that is overridable by plugins. So, we will
+				//  not add this entry in that case. A plugin that uses stand-in actors can add its own "Edit Components"
+				//  entry if it likes.
+				if (!bDetailsObjectsAreNotActors)
+				{
+					Section.AddSubMenu(
+						"BulkEditComponentsSubmenu",
+						LOCTEXT("BulkEditComponentsSubmenuName", "Edit Components in the Property Matrix"),
+						LOCTEXT("BulkEditComponentsSubmenuTooltip", "Bulk Edit any editable components that are common between the selected actors in the Property Matrix"),
+						FNewToolMenuDelegate::CreateStatic(&FLevelEditorContextMenuImpl::FillBulkEditComponentsMenu),
+						FUIAction(),
+						EUserInterfaceActionType::Button,
+						false, // default value
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "DetailsView.EditRawProperties")
+					);
+				}
 			}
 		}
 

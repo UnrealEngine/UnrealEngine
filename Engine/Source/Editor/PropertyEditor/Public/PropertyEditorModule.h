@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "IDetailsView.h"
 #include "IPropertyTypeCustomization.h"
+#include "HAL/IConsoleManager.h" // TAutoConsoleVariable
 #include "PropertyEditorDelegates.h"
 
 #include "Modules/ModuleInterface.h"
@@ -464,6 +465,8 @@ public:
 		bCanUsePropertyMatrixOverride = bInCanUsePropertyMatrix; 
 	} 
 
+	UE_EXPERIMENTAL(5.8, "This CVar may be removed.")
+	PROPERTYEDITOR_API static TAutoConsoleVariable<bool> CVarAllowPropertyMatrixForNonActors;
 private:
 
 	/**
