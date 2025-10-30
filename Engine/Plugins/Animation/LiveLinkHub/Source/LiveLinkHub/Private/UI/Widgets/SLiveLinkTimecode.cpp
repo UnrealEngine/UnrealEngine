@@ -138,6 +138,7 @@ void SLiveLinkTimecode::Construct(const FArguments& InArgs)
 			.ToolTipText(LOCTEXT("TimeAndSyncToolTip", "Open Time and Sync settings"))
 			[
 				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(StyleSet->GetBrush("LiveLinkHub.EllipsisIcon"))
 			]
 		]
