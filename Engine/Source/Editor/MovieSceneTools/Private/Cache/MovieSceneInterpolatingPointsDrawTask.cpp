@@ -9,9 +9,6 @@
 
 namespace UE::MovieSceneTools
 {
-	template struct FMovieSceneInterpolatingPointsDrawTask<FMovieSceneFloatChannel>;
-	template struct FMovieSceneInterpolatingPointsDrawTask<FMovieSceneDoubleChannel>;
-
 	template <typename ChannelType>
 	FMovieSceneInterpolatingPointsDrawTask<ChannelType>::FMovieSceneInterpolatingPointsDrawTask(
 		const TSharedRef<FMovieSceneCachedCurve<ChannelType>>& InCachedCurve,
@@ -146,4 +143,7 @@ namespace UE::MovieSceneTools
 
 		Callback(InterpolatingPoints, KeyOffsets);
 	}
+
+	template struct FMovieSceneInterpolatingPointsDrawTask<FMovieSceneFloatChannel>;
+	template struct FMovieSceneInterpolatingPointsDrawTask<FMovieSceneDoubleChannel>;
 }
