@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreMinimal.h"
 #include "Common/TargetPlatformControlsBase.h"
 #include "AnalyticsEventAttribute.h"
@@ -13,6 +15,8 @@
 #endif
 #include "SteamDeck/SteamDeckDevice.h"
 #include "GenericWindowsTargetPlatformSettings.h"
+
+// IWYU pragma: end_exports
 
 #define LOCTEXT_NAMESPACE "TGenericWindowsTargetPlatformControls"
 

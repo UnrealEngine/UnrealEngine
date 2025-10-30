@@ -13,7 +13,7 @@
 #include "AnalyticsEventAttribute.h"
 #include "InstalledPlatformInfo.h"
 #include "LinuxTargetDevice.h"
-#include "Linux/LinuxPlatformProperties.h"
+#include "Linux/LinuxPlatformProperties.h" // IWYU pragma: export
 #if WITH_ENGINE
 #include "TextureResource.h"
 #endif // WITH_ENGINE

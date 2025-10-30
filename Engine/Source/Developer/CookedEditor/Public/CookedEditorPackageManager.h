@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreMinimal.h"
 #include "Common/TargetPlatformBase.h"
 #include "Interfaces/IPluginManager.h"
@@ -46,6 +48,8 @@ typedef FLinuxEditorTargetPlatformControlsParent FHostPlatformEditorTargetPlatfo
 typedef FMacEditorTargetPlatformSettingsParent FHostPlatformEditorTargetPlatformSettingsParent;
 typedef FMacEditorTargetPlatformControlsParent FHostPlatformEditorTargetPlatformControlsParent;
 #endif
+
+// IWYU pragma: end_exports
 
 /**
  * Allows a project to control how packages are cooked when making a cooked editor.

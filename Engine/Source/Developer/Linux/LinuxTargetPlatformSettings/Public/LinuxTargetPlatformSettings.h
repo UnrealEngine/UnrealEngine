@@ -11,7 +11,7 @@
 #if WITH_ENGINE
 #include "StaticMeshResources.h"
 #endif // WITH_ENGINE
-#include "Linux/LinuxPlatformProperties.h"
+#include "Linux/LinuxPlatformProperties.h" // IWYU pragma: export
 
 #define LOCTEXT_NAMESPACE "TLinuxTargetPlatformSettings"
 #define LINUX_SECTION_TEXT TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings")
