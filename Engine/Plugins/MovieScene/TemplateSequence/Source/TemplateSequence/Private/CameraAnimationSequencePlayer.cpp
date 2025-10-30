@@ -219,7 +219,7 @@ void UCameraAnimationSequenceCameraStandIn::UnregisterCameraStandIn()
 {
 	using namespace UE::MovieScene;
 
-	if (ensure(bRegistered))
+	if (ensure(bRegistered) && UObjectInitialized())
 	{
 		FMovieSceneTracksComponentTypes* TracksComponentTypes = FMovieSceneTracksComponentTypes::Get();
 		TracksComponentTypes->Accessors.ComponentTransform.RemoveAll(UCameraAnimationSequenceCameraStandIn::StaticClass());
