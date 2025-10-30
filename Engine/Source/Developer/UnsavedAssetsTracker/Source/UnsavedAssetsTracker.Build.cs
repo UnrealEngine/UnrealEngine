@@ -14,6 +14,7 @@ public class UnsavedAssetsTracker : ModuleRules
 				"EditorSubsystem",
 				"SourceControl",
 				"UncontrolledChangelists",
+				"TypedElementFramework",
 			}
 		);
 
