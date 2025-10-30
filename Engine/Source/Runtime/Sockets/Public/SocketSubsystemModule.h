@@ -19,11 +19,6 @@ private:
 	/** Mapping of all currently loaded subsystems to their name */
 	TMap<FName, class ISocketSubsystem*> SocketSubsystems;
 
-	/**
-	 *	Shuts down all registered socket subsystem and unloads their modules
-	 */
-	virtual void ShutdownSocketSubsystem();
-
 public:
 
 	FSocketSubsystemModule() {}
