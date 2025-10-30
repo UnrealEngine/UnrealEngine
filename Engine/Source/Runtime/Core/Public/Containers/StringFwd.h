@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreTypes.h"
 #include "Concepts/CharType.h"
 #include "Traits/ElementType.h"
@@ -66,3 +68,5 @@ struct TIsContiguousContainer<UE::TSharedString<CharType>>
 {
 	static constexpr bool Value = true;
 };
+
+// IWYU pragma: end_exports

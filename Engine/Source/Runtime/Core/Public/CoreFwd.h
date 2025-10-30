@@ -2,10 +2,12 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreTypes.h"
-#include "Containers/ContainersFwd.h" // IWYU pragma: export
-#include "Math/MathFwd.h" // IWYU pragma: export
-#include "UObject/UObjectHierarchyFwd.h" // IWYU pragma: export
+#include "Containers/ContainersFwd.h"
+#include "Math/MathFwd.h"
+#include "UObject/UObjectHierarchyFwd.h"
 
 // Basic types
 class FName;
@@ -42,3 +44,5 @@ class FText;
 class FTextFilterString;
 enum class ETextFilterTextComparisonMode : uint8;
 enum class ETextFilterComparisonOperation : uint8;
+
+// IWYU pragma: end_exports

@@ -6,6 +6,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Delegates/Delegate.h"
 #include "HAL/ThreadSingleton.h"
 #include "Stats/Stats.h"
@@ -16,6 +18,8 @@
 struct FFrame;
 struct FBlueprintExceptionInfo;
 namespace verse { class task; }
+
+// IWYU pragma: end_exports
 
 // It's best to set only one of these, but strictly speaking you could set both.
 // The results will be confusing. Native time would be included only in a coarse 

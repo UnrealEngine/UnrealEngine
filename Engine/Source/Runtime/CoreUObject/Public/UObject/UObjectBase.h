@@ -6,6 +6,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -31,6 +33,8 @@ namespace UE::CoreUObject::Private
 {
 	struct FObjectHandleUtils;
 }
+
+// IWYU pragma: end_exports
 
 namespace UE::CoreUObject
 {

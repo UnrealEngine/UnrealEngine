@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 /**
  * When we have an optional value IsSet() returns true, and GetValue() is meaningful.
  * Otherwise GetValue() is not meaningful.
@@ -13,3 +15,5 @@ struct FNullOpt
 {
 	explicit constexpr FNullOpt(int) {}
 };
+
+// IWYU pragma: end_exports

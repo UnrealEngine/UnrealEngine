@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/Tuple.h"
@@ -19,6 +21,8 @@ struct FThreadSafeDelegateMode;
 struct FNotThreadSafeDelegateMode;
 
 struct FPrivateDelegateAllocation;
+
+// IWYU pragma: end_exports
 
 template <typename RetType, typename... ArgTypes, typename UserPolicy>
 struct IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras

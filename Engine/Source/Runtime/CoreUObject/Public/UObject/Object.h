@@ -6,6 +6,8 @@
 	Object.h: Direct base class for all UE objects
 =============================================================================*/
 
+// IWYU pragma: begin_exports
+
 #include "UObject/Script.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -50,6 +52,8 @@ namespace UE::Net
 		struct FNetHandleLegacyPushModelHelper;
 	}
 }
+
+// IWYU pragma: end_exports
 
 DECLARE_LOG_CATEGORY_EXTERN(LogObj, Log, All);
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Detail/Trace.h"
+#include "Detail/Trace.h" // IWYU pragma: export
 
 ////////////////////////////////////////////////////////////////////////////////
 #if TRACE_PRIVATE_MINIMAL_ENABLED

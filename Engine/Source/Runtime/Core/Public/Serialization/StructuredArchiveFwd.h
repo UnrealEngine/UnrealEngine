@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreTypes.h"
 #include "Misc/Build.h"
 #include <type_traits>
@@ -24,3 +26,5 @@ class FStructuredArchiveMap;
 /** Typedef for which formatter type to support */
 /** Written using std::conditional_t to work around IncludeTool complaints about #if blocks in Fwd.h files */
 using FArchiveFormatterType = std::conditional_t<WITH_TEXT_ARCHIVE_SUPPORT, FStructuredArchiveFormatter, FBinaryArchiveFormatter>;
+
+// IWYU pragma: end_exports

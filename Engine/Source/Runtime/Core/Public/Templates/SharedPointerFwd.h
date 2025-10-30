@@ -17,6 +17,7 @@ enum class ESPMode : uint8
 	ThreadSafe = 1
 };
 
+// IWYU pragma: begin_exports
 
 // Forward declarations.  By default, thread safety features are turned on. (Mode = ESPMode::ThreadSafe).
 // If you are more concerned with performance of ref-counting, you should use ESPMode::NotThreadSafe.
@@ -24,3 +25,5 @@ template< class ObjectType, ESPMode Mode = ESPMode::ThreadSafe > class TSharedRe
 template< class ObjectType, ESPMode Mode = ESPMode::ThreadSafe > class TSharedPtr;
 template< class ObjectType, ESPMode Mode = ESPMode::ThreadSafe > class TWeakPtr;
 template< class ObjectType, ESPMode Mode = ESPMode::ThreadSafe > class TSharedFromThis;
+
+// IWYU pragma: end_exports

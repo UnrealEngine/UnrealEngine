@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreTypes.h"
 #include "Containers/ContainersFwd.h"
 #include "HAL/PlatformAtomics.h"
@@ -11,6 +13,8 @@
 #include "Trace/Detail/Channel.h"
 #include "Trace/Detail/Channel.inl"
 #include "Trace/Trace.h"
+
+// IWYU pragma: end_exports
 
 #if !defined(CPUPROFILERTRACE_ENABLED)
 #if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING

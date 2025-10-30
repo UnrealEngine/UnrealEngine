@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Trace/Config.h"
 
 
@@ -9,6 +11,8 @@
 #include "Misc/CoreMiscDefines.h"
 
 #include <type_traits>
+
+// IWYU pragma: end_exports
 
 namespace UE {
 namespace Trace {

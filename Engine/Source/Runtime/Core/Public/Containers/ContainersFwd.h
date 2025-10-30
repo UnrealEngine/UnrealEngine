@@ -6,6 +6,8 @@
 #include "CoreTypes.h"
 #include "Traits/IsContiguousContainer.h"
 
+// IWYU pragma: begin_exports
+
 /// @cond DOXYGEN_WARNINGS
 template<int IndexSize> class TSizedDefaultAllocator;
 template<int IndexSize> class TSizedNonshrinkingAllocator;
@@ -87,3 +89,5 @@ template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementTy
 template<typename InElementType, typename InSizeType = int32> class TStridedView;
 template<typename T, typename SizeType = int32> using TConstStridedView = TStridedView<const T, SizeType>;
 /// @endcond
+
+// IWYU pragma: end_exports

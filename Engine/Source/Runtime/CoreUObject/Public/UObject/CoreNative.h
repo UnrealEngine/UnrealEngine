@@ -6,6 +6,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "HAL/Platform.h"
 #include "UObject/Object.h"
 #include "UObject/Script.h"
@@ -27,6 +29,9 @@ namespace UE::CodeGen
 {
 	struct FClassNativeFunction;
 }
+
+// IWYU pragma: end_exports
+
 
 /** A struct that maps a string name to a native function */
 struct FNativeFunctionRegistrar

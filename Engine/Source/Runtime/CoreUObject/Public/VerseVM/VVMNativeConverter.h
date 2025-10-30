@@ -4,6 +4,8 @@
 
 #if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 
+// IWYU pragma: begin_exports
+
 #include "HAL/Platform.h"
 #include "Templates/EnableIf.h"
 #include "Templates/NonNullPointer.h"
@@ -49,6 +51,8 @@ template <typename FunctionType>
 struct TVerseFunction;
 template <typename InterfaceProxyType>
 struct TInterfaceInstance;
+
+// IWYU pragma: end_exports
 
 namespace Verse
 {

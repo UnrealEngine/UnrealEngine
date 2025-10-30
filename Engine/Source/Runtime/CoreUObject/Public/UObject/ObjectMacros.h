@@ -6,10 +6,10 @@
 
 #pragma once
 
-// IWYU pragma: begin_keep
+// IWYU pragma: begin_exports
+
 #include "Misc/EnumClassFlags.h"
 #include "UObject/Script.h"
-// IWYU pragma: end_keep
 
 class FObjectInitializer;
 class FReferenceCollector;
@@ -17,6 +17,8 @@ struct FAppendToClassSchemaContext;
 struct FFrame;
 struct FClassReloadVersionInfo;
 struct FTopLevelAssetPath;
+
+// IWYU pragma: end_exports
 
 /** Represents a serializable object pointer in blueprint bytecode. This is always 64-bits, even on 32-bit platforms. */
 typedef	uint64 ScriptPointerType;

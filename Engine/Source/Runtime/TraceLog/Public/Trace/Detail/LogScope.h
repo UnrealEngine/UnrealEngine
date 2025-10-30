@@ -2,17 +2,16 @@
 
 #pragma once
 
-#include "Trace/Config.h"
+#include "Trace/Config.h" // IWYU pragma: export
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
-#include "Writer.inl"
+#include "Writer.inl" // IWYU pragma: export
 
 namespace UE {
 namespace Trace {
 namespace Private {
 
-struct FWriteBuffer;
 template <bool bMaybeHasAux> class TLogScope;
 
 ////////////////////////////////////////////////////////////////////////////////
