@@ -5876,7 +5876,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		// Nanite skeletal mesh version
 		KeySuffix += TEXT("_NSK_WIP_1");
 
-		static FString CachedNaniteVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER).ToString();
+		static FString CachedNaniteVersion = *Nanite::IBuilderModule::Get().GetVersionString();
 		KeySuffix += *CachedNaniteVersion;
 	}
 	
