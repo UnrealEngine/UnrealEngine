@@ -166,6 +166,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void SetBaseMaterialUsage(UMaterial* Material, EMaterialUsage Usage, bool bValue = true);
 
+	/**
+	 *	Check if a if the supplied material instance has an override for the particular usage
+	 *	@param	MaterialInstance	Material instance to check override for
+	 *	@param	Usage				Usage type to check for this material
+	 */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static bool HasMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage);
+
 	/** 
 	 *	Set the material usage override for the supplied material instance
 	 *	@param	MaterialInstance	Material instance to change usage for

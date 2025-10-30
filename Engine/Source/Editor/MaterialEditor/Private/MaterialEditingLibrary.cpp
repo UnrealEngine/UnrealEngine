@@ -663,12 +663,7 @@ bool UMaterialEditingLibrary::SetMaterialUsage(UMaterial* Material, EMaterialUsa
 
 bool UMaterialEditingLibrary::HasMaterialUsage(UMaterialInterface* Material, EMaterialUsage Usage)
 {
-	bool bResult = false;
-	if (Material)
-	{
-		bResult = Material->GetUsageByFlag(Usage);
-	}
-	return bResult;
+	return Material ? Material->GetUsageByFlag(Usage) : false;
 }
 
 void UMaterialEditingLibrary::SetBaseMaterialUsage(UMaterial* Material, EMaterialUsage Usage, bool bValue)
@@ -692,6 +687,11 @@ void UMaterialEditingLibrary::SetBaseMaterialUsage(UMaterial* Material, EMateria
 	FEditorSupportDelegates::MaterialUsageFlagsChanged.Broadcast(Material, Usage);
 
 	RebuildMaterialInstanceEditors(Material);
+}
+
+bool UMaterialEditingLibrary::HasMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage)
+{
+	return MaterialInstance ? (MaterialInstance->BasePropertyOverrides.bOverride_UsageFlags & (1u << Usage)) != 0 : false;
 }
 
 void UMaterialEditingLibrary::SetMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage, bool bOverride, bool bValue)
