@@ -509,7 +509,7 @@ public:
 	D3D11RHI_API virtual void* RHIGetNativeDevice() final override;
 	D3D11RHI_API virtual void* RHIGetNativeCommandBuffer() final override;
 	D3D11RHI_API virtual class IRHICommandContext* RHIGetDefaultContext() final override;
-	D3D11RHI_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) final override;
+	D3D11RHI_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) final override;
 	D3D11RHI_API virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override;
 	D3D11RHI_API virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override;
 

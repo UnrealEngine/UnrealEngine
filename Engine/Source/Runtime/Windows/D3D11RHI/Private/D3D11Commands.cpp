@@ -1383,7 +1383,7 @@ IRHICommandContext* FD3D11DynamicRHI::RHIGetDefaultContext()
 	return this;
 }
 
-IRHIComputeContext* FD3D11DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FD3D11DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
 	UE_LOG(LogRHI, Fatal, TEXT("FD3D11DynamicRHI::RHIGetCommandContext should never be called. D3D11 RHI does not implement parallel command list execution."));
 	return nullptr;

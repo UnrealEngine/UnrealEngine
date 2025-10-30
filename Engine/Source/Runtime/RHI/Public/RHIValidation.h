@@ -958,7 +958,7 @@ public:
 	}
 
 	virtual IRHICommandContext* RHIGetDefaultContext() override final;
-	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) override final;
+	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) override final;
 	virtual IRHIUploadContext* RHIGetUploadContext() final override
 	{
 		return RHI->RHIGetUploadContext();
@@ -969,7 +969,7 @@ public:
 	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) override final;
 	virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) override final;
 	
-	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask) override final;
+	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass) override final;
 	virtual IRHIPlatformCommandList* RHIFinalizeParallelContext(IRHIComputeContext* Context) override final;
 
 	virtual void RHIProcessDeleteQueue() override final

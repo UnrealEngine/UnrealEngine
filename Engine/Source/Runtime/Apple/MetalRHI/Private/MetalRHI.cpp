@@ -1616,7 +1616,7 @@ IRHICommandContext* FMetalDynamicRHI::RHIGetDefaultContext()
 	return &ImmediateContext;
 }
 
-IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
 	check(GRHISupportsParallelRHIExecute);
 	
@@ -1631,7 +1631,7 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 	return static_cast<IRHIComputeContext*>(Context);
 }
 
-IRHIComputeContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+IRHIComputeContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
 	check(GRHISupportsParallelRHIExecute);
 	

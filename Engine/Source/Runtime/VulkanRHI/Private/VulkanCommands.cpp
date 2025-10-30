@@ -901,7 +901,7 @@ void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 	checkNoEntry(); // Should never be called
 }
 
-IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
 	check(IsSingleRHIPipeline(Pipeline));
 	return new FVulkanCommandListContext(*Device, Pipeline, &Device->GetImmediateContext());

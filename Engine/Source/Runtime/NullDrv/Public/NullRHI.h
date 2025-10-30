@@ -582,12 +582,12 @@ public:
 		return this; 
 	}
 
-	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) final override
+	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) final override
 	{
 		return nullptr;
 	}
 	
-	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask) final override
+	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass) final override
 	{
 		return nullptr;
 	}

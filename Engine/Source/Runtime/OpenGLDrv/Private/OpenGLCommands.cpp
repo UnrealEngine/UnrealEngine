@@ -2748,7 +2748,7 @@ IRHICommandContext* FOpenGLDynamicRHI::RHIGetDefaultContext()
 	return this;
 }
 
-IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
 	UE_LOG(LogRHI, Fatal, TEXT("FOpenGLDynamicRHI::RHIGetCommandContext should never be called. OpenGL RHI does not implement parallel command list execution."));
 	return nullptr;

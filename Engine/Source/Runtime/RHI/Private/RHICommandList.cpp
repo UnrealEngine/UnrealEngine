@@ -417,13 +417,13 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 				{
 					if (ExecutingCmdList.IsSubCommandList())
 					{
-						Context = GDynamicRHI->RHIGetParallelCommandContext(*ExecutingCmdList.SubRenderPassInfo, FRHIGPUMask::All());
+						Context = GDynamicRHI->RHIGetParallelCommandContext(*ExecutingCmdList.SubRenderPassInfo);
 					}
 					else
 					{
 						// Need to handle the "immediate" context separately.
 						Context = ExecutingCmdList.AllowParallelTranslate()
-							? GDynamicRHI->RHIGetCommandContext(Pipeline, FRHIGPUMask::All()) // This mask argument specifies which contexts are included in an mGPU redirector (we always want all of them).
+							? GDynamicRHI->RHIGetCommandContext(Pipeline)
 							: ::RHIGetDefaultContext();
 					}
 				}
@@ -442,7 +442,7 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 
 				if (!Context)
 				{
-					Context = GDynamicRHI->RHIGetCommandContext(Pipeline, FRHIGPUMask::All()); // This mask argument specifies which contexts are included in an mGPU redirector (we always want all of them).
+					Context = GDynamicRHI->RHIGetCommandContext(Pipeline);
 					check(Context);
 				}
 

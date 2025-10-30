@@ -386,7 +386,7 @@ public:
 	UE_API virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override;
 	UE_API virtual void* RHIGetNativeDevice() final override;
 	UE_API virtual class IRHICommandContext* RHIGetDefaultContext() final override;
-	UE_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) final override;
+	UE_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) final override;
 	UE_API virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override;
 	UE_API virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override;
 

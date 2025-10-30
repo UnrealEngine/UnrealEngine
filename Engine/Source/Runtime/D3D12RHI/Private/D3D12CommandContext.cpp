@@ -743,8 +743,10 @@ void FD3D12DynamicRHI::UpdateMemoryStats()
 #endif // PLATFORM_WINDOWS && (STATS || CSV_PROFILER_STATS)
 }
 
-IRHIComputeContext* FD3D12DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FD3D12DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
+	FRHIGPUMask GPUMask = FRHIGPUMask::All();
+
 	if (GPUMask.HasSingleIndex())
 	{
 		FD3D12Device* Device = GetAdapter().GetDevice(GPUMask.ToIndex());

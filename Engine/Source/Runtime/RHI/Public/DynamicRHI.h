@@ -847,7 +847,7 @@ public:
 	//
 	// Called by parallel worker threads, and the render thread. Platform implementations must be thread safe.
 	//
-	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) = 0;
+	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) = 0;
 	
 	//
 	// Retrieves a new command context to begin the recording of a new platform command list.
@@ -856,9 +856,9 @@ public:
 	//
 	// Called by parallel worker threads, and the render thread. Platform implementations must be thread safe.
 	//
-	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 	{
-		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics, GPUMask));
+		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics));
 		Context->RHIBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
 		
 		return Context;

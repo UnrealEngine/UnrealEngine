@@ -619,9 +619,9 @@ struct FValidationCommandList : public IRHIPlatformCommandList
 	TArray<RHIValidation::FOperation> CompletedOpList;
 };
 
-IRHIComputeContext* FValidationRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FValidationRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	IRHIComputeContext* InnerContext = RHI->RHIGetCommandContext(Pipeline, GPUMask);
+	IRHIComputeContext* InnerContext = RHI->RHIGetCommandContext(Pipeline);
 	check(InnerContext);
 
 	switch (Pipeline)
@@ -696,7 +696,7 @@ void FValidationRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipe
 	}
 }
 
-IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
 	// If a platform has a ChildWait or ParentWait it is expected that they will override RHIGetParallelCommandContext
 	// otherwise, we need to manually call RHIGetCommandContext and RHIBeginRenderPass seperately, because the default implementation
@@ -704,7 +704,7 @@ IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRen
 	// TODO: Remove this after implementing RHISetupParallelPass
 	if (GRHIParallelRHIExecuteChildWait || GRHIParallelRHIExecuteParentWait)
 	{
-		IRHIComputeContext* InnerContext = RHI->RHIGetParallelCommandContext(ParallelRenderPass, GPUMask);
+		IRHIComputeContext* InnerContext = RHI->RHIGetParallelCommandContext(ParallelRenderPass);
 		check(InnerContext);
 
 		FValidationContext* OuterContext = new FValidationContext(FValidationContext::EType::Parallel);
@@ -722,7 +722,7 @@ IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRen
 	}
 	else
 	{
-		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics, GPUMask));
+		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics));
 		Context->RHIBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
 		return Context;
 	}
