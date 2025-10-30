@@ -1099,6 +1099,7 @@ bool UModeManagerInteractiveToolsContext::InputKey(FEditorViewportClient* Viewpo
 			InputState.Keyboard.ActiveKey.Button = Key;
 			bool bPressed = (Event == IE_Pressed);
 			InputState.Keyboard.ActiveKey.SetStates(bPressed, bPressed, !bPressed);
+			InputState.OnGetButtonStateFallback.BindUObject(this, &UModeManagerInteractiveToolsContext::OnGetButtonStateFallback);
 			return InputRouter->PostInputEvent(InputState);
 		}
 	}
@@ -1355,6 +1356,8 @@ void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* Qu
 	// Delegates used to handle InputTools.EnableITFTools CVAR changes
 	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddUObject(this, &UModeManagerInteractiveToolsContext::RegisterViewportInteractions);
 	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsDeactivated().AddUObject(this, &UModeManagerInteractiveToolsContext::UnregisterViewportInteractions);
+	
+	CurrentMouseState.OnGetButtonStateFallback.BindUObject(this, &UModeManagerInteractiveToolsContext::OnGetButtonStateFallback);
 }
 
 void UModeManagerInteractiveToolsContext::Shutdown()
@@ -1384,6 +1387,19 @@ void UModeManagerInteractiveToolsContext::Shutdown()
 	Super::Shutdown();
 }
 
+FDeviceButtonState UModeManagerInteractiveToolsContext::OnGetButtonStateFallback(const FKey& Key) const
+{
+	if (FEditorViewportClient* Client = GetFocusedViewportClient())
+	{
+		if (Client->Viewport->KeyState(Key))
+		{
+			FDeviceButtonState State(Key);
+			State.bDown = true;
+			return State;
+		}
+	}
+	return FDeviceButtonState();
+}
 
 UEdModeInteractiveToolsContext* UModeManagerInteractiveToolsContext::CreateNewChildEdModeToolsContext()
 {

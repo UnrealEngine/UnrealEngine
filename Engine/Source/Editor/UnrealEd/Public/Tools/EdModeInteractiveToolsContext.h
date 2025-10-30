@@ -324,6 +324,8 @@ protected:
 	UE_API virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType) override;
 	UE_API virtual void Initialize(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn) override;
 	UE_API virtual void Shutdown() override;
+		
+	FDeviceButtonState OnGetButtonStateFallback(const FKey& Key) const;
 
 	/** Input event instance used to keep track of various button states, etc, that we cannot directly query on-demand */
 	FInputDeviceState CurrentMouseState;

@@ -184,6 +184,11 @@ struct FDeviceButtonState
 		bReleased = bReleasedIn;
 		bDoubleClicked = bDoubleClickedIn;
 	}
+	
+	bool IsValid() const
+	{
+		return Button.IsValid();
+	}
 };
 
 
@@ -259,10 +264,13 @@ struct FMouseInputDeviceState
  * Assumption is that the state refers to a single physical input device,
  * ie InputDevice field is a single value of EInputDevices and not a combination.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FInputDeviceState
 {
 	GENERATED_BODY()
+
+	UE_EXPERIMENTAL(5.8, "Experimental extension that allows for generic access to state via FKey.")
+	DECLARE_DELEGATE_RetVal_OneParam(FDeviceButtonState, FGetDeviceButtonState, const FKey&);
 
 	/** Which InputDevice member is valid in this state */
 	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
@@ -321,9 +329,15 @@ struct FInputDeviceState
 	{
 		return ((InputDevice & DeviceType) != EInputDevices::None);
 	}
+	
+	/** @return The state for the current button. */
+	UE_EXPERIMENTAL(5.8, "Experimental extension that allows for generic access to state via FKey.")
+	INTERACTIVETOOLSFRAMEWORK_API FDeviceButtonState GetButtonState(const FKey& Key) const;
 
-
-
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Experimental extension that allows for generic access to state via FKey.")
+	FGetDeviceButtonState OnGetButtonStateFallback;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	//
 	// utility functions to pass as lambdas
