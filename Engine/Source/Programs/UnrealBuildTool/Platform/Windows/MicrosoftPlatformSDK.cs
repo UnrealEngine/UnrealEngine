@@ -652,7 +652,7 @@ namespace UnrealBuildTool
 				.FirstOrDefault();
 
 			// Allow x64 host toolchains on arm64 if no native arm64 toolchains are available, and not running via wine
-			if (!BuildHostPlatform.Current.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (ToolChain == null || ToolChain.Error != null))
+			if (!RuntimePlatform.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (ToolChain == null || ToolChain.Error != null))
 			{
 				ToolChain = Preference(ToolChains.Where(x => x.Architecture == Architecture && x.HostArchitecture != MicrosoftPlatformSDK.MSVCHostUnrealArch)
 					.OrderByDescending(x => x.Error == null))

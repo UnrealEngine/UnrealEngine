@@ -207,7 +207,7 @@ namespace AutomationTool
 			// Assume we have the capability co compile.
 			HasCapabilityToCompile = true;
 
-			if (BuildHostPlatform.Current.IsRunningOnWine())
+			if (RuntimePlatform.IsRunningOnWine())
 			{
 				// Just set an empty path as we currently compile .NET Framework/Core dependencies outside Wine
 				FrameworkMsbuildPath = "";

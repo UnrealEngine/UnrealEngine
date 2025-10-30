@@ -224,15 +224,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Determines if the UBT process is running through WINE
-		/// </summary>
-		/// <returns>Sequence of project file formats</returns>
-		public virtual bool IsRunningOnWine()
-		{
-			return false;
-		}
-
-		/// <summary>
 		/// Determines the default project file formats for this platform
 		/// </summary>
 		/// <returns>Sequence of project file formats</returns>
@@ -248,18 +239,6 @@ namespace UnrealBuildTool
 		public override ShellType ShellType => ShellType.Cmd;
 
 		public override string BinarySuffix => ".exe";
-
-		[DllImport("kernel32.dll", CharSet = CharSet.Auto)]
-		private static extern IntPtr GetModuleHandle(string lpModuleName);
-
-		[DllImport("kernel32.dll", CharSet = CharSet.Auto)]
-		private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
-
-		public override bool IsRunningOnWine()
-		{
-			IntPtr NtdllHandle = GetModuleHandle("ntdll.dll");
-			return NtdllHandle.ToInt64() != 0 && GetProcAddress(NtdllHandle, "wine_get_version").ToInt64() != 0;
-		}
 
 		internal override IEnumerable<ProjectFileFormat> GetDefaultProjectFileFormats()
 		{

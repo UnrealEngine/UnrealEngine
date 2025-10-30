@@ -605,7 +605,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (BuildHostPlatform.Current.IsRunningOnWine())
+			if (RuntimePlatform.IsRunningOnWine())
 			{
 				throw new BuildException("PVS-Studio is not supported with Wine.");
 			}

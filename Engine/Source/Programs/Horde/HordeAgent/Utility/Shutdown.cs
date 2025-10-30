@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
+using EpicGames.Core;
 
 namespace HordeAgent.Utility
 {
@@ -72,7 +73,7 @@ namespace HordeAgent.Utility
 		/// <returns></returns>
 		public static bool InitiateShutdown(bool restartAfterShutdown, ILogger logger)
 		{
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && !RuntimePlatform.IsRunningOnWine())
 			{
 				if (restartAfterShutdown)
 				{
@@ -118,7 +119,7 @@ namespace HordeAgent.Utility
 				}
 				return true;
 			}
-			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) || RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimePlatform.IsRunningOnWine())
 			{
 				string shutdownArgs;
 				if (restartAfterShutdown)

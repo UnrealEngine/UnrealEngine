@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Runtime.InteropServices;
 
 namespace EpicGames.Core
 {
@@ -57,5 +58,24 @@ namespace EpicGames.Core
 		/// The extension executables have on the current platform
 		/// </summary>
 		public static readonly string ExeExtension = OperatingSystem.IsWindows() ? ".exe" : "";
+
+		[DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+		private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+		[DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
+		private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
+
+		/// <summary>
+		/// The current runtime platform is Windows but we're running on Wine
+		/// </summary>
+        public static bool IsRunningOnWine()
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				IntPtr ntdllHandle = GetModuleHandle("ntdll.dll");
+				return ntdllHandle.ToInt64() != 0 && GetProcAddress(ntdllHandle, "wine_get_version") != IntPtr.Zero;
+			}
+			return false;
+		}
 	}
 }
