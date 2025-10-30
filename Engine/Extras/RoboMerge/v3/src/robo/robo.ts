@@ -558,7 +558,9 @@ else {
 		args.behindLoadBalancer);
 
 	if (args.noTLS) {
-		roboStartupLogger.info(`Server will start in non-secure mode...`)
+		roboStartupLogger.info(`Server will start in self-non-secure mode...`)
+	} else {
+		roboStartupLogger.info(`Server will start in self-secure mode...`)
 	}
 
 	// TODO: Please make this better
