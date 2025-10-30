@@ -669,6 +669,13 @@ public:
 			}
 		}
 
+		// Don't compile the non-skylight version for translucent materials.  Translucent materials always compile the skylight version and
+		// will dynamically branch on whether a skylight is enabled.
+		if (bTranslucent && (bEnableSkyLight == false))
+		{
+			return false;
+		}
+
 		const bool bCacheShaders = !bEnableSkyLight
 			//translucent materials need to compile skylight support to support MOVABLE skylights also.
 			|| bTranslucent

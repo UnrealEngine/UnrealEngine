@@ -1915,7 +1915,13 @@ bool FBasePassMeshProcessor::Process(
 {
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
 
-	const bool bRenderSkylight = Scene && Scene->ShouldRenderSkylightInBasePass(bIsTranslucent) && ShadingModels.IsLit();
+	bool bRenderSkylight = Scene && Scene->ShouldRenderSkylightInBasePass(bIsTranslucent) && ShadingModels.IsLit();
+	if (bIsTranslucent)
+	{
+		// Force translucent to always run the skylight version, but then to always do the dynamic branch.
+		// This needs to match the logic in TBasePassPS::ShouldCompilePermutation
+		bRenderSkylight = true;
+	}
 
 	TMeshProcessorShaders<
 		TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
