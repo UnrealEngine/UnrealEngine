@@ -692,7 +692,7 @@ void UMovieScene::EmptyRootFolders()
 
 	RootFolders.Empty();
 
-	for (UMovieSceneFolder* Folder : OldFolders)
+	for (UMovieSceneFolder* Folder : OldFolders) //-V1078 7.39 Swap Bug
 	{
 		EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnRootFolderRemoved, Folder);
 	}

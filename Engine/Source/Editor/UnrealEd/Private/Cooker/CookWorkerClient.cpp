@@ -699,7 +699,7 @@ void FCookWorkerClient::SendPendingMessages()
 		FScopeLock FileTransferScopeLock(&FileTransferLock);
 		Swap(LocalPendingFileTransfers, PendingFileTransfers);
 	}
-	for (FFileTransferMessage& FileTransferMessage : LocalPendingFileTransfers)
+	for (FFileTransferMessage& FileTransferMessage : LocalPendingFileTransfers) //-V1078 7.39 Swap Bug
 	{
 		SendMessage(FileTransferMessage);
 	}

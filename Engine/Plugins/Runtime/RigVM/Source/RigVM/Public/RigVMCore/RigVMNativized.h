@@ -295,7 +295,7 @@ protected:
 		TArray<T> Temp;
 		Swap(InOutA, Temp);
 
-		for(const T& Element : Temp)
+		for(const T& Element : Temp) //-V1078 7.39 Swap Bug
 		{
 			if(!InB.Contains(Element))
 			{
@@ -317,7 +317,7 @@ protected:
 		TArray<T> Temp;
 		Swap(InOutA, Temp);
 
-		for(const T& Element : Temp)
+		for(const T& Element : Temp) //-V1078 7.39 Swap Bug
 		{
 			if(InB.Contains(Element))
 			{

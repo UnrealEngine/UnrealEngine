@@ -3166,7 +3166,7 @@ void ULandscapeSplineSegment::UpdateSplinePoints(bool bUpdateCollision, bool bUp
 	TMap<ULandscapeSplinesComponent*, TArray<USplineMeshComponent*>> ForeignMeshComponentsMap = GetForeignMeshComponents();
 	
 	// Unregister components, Remove Foreign/Local Associations
-	for (TObjectPtr<USplineMeshComponent>& LocalMeshComponent : OldLocalMeshComponents)
+	for (TObjectPtr<USplineMeshComponent>& LocalMeshComponent : OldLocalMeshComponents) //-V1078 7.39 Swap Bug
 	{
 		USplineMeshComponent* Comp = LocalMeshComponent.Get();
 		checkSlow(OuterSplines->MeshComponentLocalOwnersMap.FindRef(Comp) == this);

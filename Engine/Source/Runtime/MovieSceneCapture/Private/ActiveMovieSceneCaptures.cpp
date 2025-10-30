@@ -45,7 +45,7 @@ void FActiveMovieSceneCaptures::Shutdown()
 	TArray<TObjectPtr<UMovieSceneCapture>> ActiveCapturesCopy;
 	Swap(ActiveCaptures, ActiveCapturesCopy);
 
-	for (auto& Obj : ActiveCapturesCopy)
+	for (auto& Obj : ActiveCapturesCopy) //-V1078 7.39 Swap Bug
 	{
 		Obj->Finalize();
 	}

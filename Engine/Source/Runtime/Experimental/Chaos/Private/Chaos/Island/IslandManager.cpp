@@ -2127,7 +2127,7 @@ namespace Chaos::Private
 		// rebuilding the islands below (see AddNodeToIsland)
 		const bool bCheckSleep = Island->Flags.bCheckSleep;
 
-		for (FPBDIslandParticle* RootNode : IslandNodes)
+		for (FPBDIslandParticle* RootNode : IslandNodes) //-V1078 7.39 Swap Bug
 		{
 			// If we haven't seen this node yet and it is dynamic, start forming a new island
 			if ((RootNode->VisitEpoch != VisitEpoch) && RootNode->Flags.bIsDynamic)

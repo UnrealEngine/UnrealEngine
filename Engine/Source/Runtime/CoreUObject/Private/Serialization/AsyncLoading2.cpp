@@ -11540,7 +11540,7 @@ void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
 
 		// Call the global delegate for package endloads and set the bHasBeenLoaded flag that is used to
 		// check which packages have reached this state
-		for (UPackage* CompletedUPackage : LocalEditorCompletedUPackages)
+		for (UPackage* CompletedUPackage : LocalEditorCompletedUPackages) //-V1078 7.39 Swap Bug
 		{
 			CompletedUPackage->SetHasBeenEndLoaded(true);
 		}
@@ -11548,7 +11548,7 @@ void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
 			FEndLoadPackageContext{ LocalEditorCompletedUPackages, 0, false /* bSynchronous */ });
 
 		// In editor builds, call the asset load callback. This happens in both editor and standalone to match EndLoad
-		for (UObject* LoadedObject : LocalEditorLoadedAssets)
+		for (UObject* LoadedObject : LocalEditorLoadedAssets) //-V1078 7.39 Swap Bug
 		{
 			if (LoadedObject)
 			{

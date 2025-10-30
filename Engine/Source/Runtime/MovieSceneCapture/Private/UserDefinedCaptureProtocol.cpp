@@ -115,7 +115,7 @@ void UUserDefinedCaptureProtocol::TickImpl()
 	{
 		TArray<FCapturedFrameData> CapturedFrames = FinalPixelsFrameGrabber->GetCapturedFrames();
 
-		for (FCapturedFrameData& Frame : CapturedFrames)
+		for (FCapturedFrameData& Frame : CapturedFrames) //-V1078 7.39 Swap Bug
 		{
 			// Steal the frame and make it shareable
 			FCapturedPixels CapturedPixels { MakeShared<TImagePixelData<FColor>, ESPMode::ThreadSafe>( Frame.BufferSize, TArray64<FColor>(MoveTemp(Frame.ColorBuffer) ) ) };

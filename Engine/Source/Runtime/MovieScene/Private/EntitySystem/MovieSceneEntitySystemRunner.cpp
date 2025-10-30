@@ -1327,7 +1327,7 @@ void FMovieSceneEntitySystemRunner::GameThread_PostEvaluationPhase(UMovieSceneEn
 	{
 		FMovieSceneEntitySystemEvaluationReentrancyWindow Window(this, Linker);
 
-		for (const FQueuedUpdateParams& UpdateParams : TmpCurrentInstances)
+		for (const FQueuedUpdateParams& UpdateParams : TmpCurrentInstances) //-V1078 7.39 Swap Bug
 		{
 			// We must check for validity here because the cache handles may have become invalid
 			// during this iteration (since there is a re-entrancy window open)
@@ -1354,7 +1354,7 @@ void FMovieSceneEntitySystemRunner::GameThread_PostEvaluationPhase(UMovieSceneEn
 			}
 		}
 
-		for (const FSimpleDelegate& OnFlushed : TmpOnFlushedDelegates)
+		for (const FSimpleDelegate& OnFlushed : TmpOnFlushedDelegates) //-V1078 7.39 Swap Bug
 		{
 			OnFlushed.Execute();
 		}

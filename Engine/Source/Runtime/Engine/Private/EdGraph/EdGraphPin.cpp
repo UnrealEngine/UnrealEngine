@@ -58,7 +58,7 @@ public:
 			Swap(LocalPinsToDelete, PinsToDelete);
 		}
 
-		for (UEdGraphPin* Pin : LocalPinsToDelete)
+		for (UEdGraphPin* Pin : LocalPinsToDelete) //-V1078 7.39 Swap Bug
 		{
 			delete Pin;
 		}

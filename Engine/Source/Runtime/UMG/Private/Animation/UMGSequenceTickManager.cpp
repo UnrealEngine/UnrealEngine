@@ -178,7 +178,7 @@ void UUMGSequenceTickManager::TickWidgetAnimations(float DeltaSeconds)
 		TArray<TObjectPtr<UUserWidget>> NewUserWidgets;
 		Swap(PendingUserWidgets, NewUserWidgets);
 
-		for (TObjectPtr<UUserWidget> NewWidget : NewUserWidgets)
+		for (TObjectPtr<UUserWidget> NewWidget : NewUserWidgets) //-V1078 7.39 Swap Bug
 		{
 			FSequenceTickManagerWidgetData NewWidgetData;
 

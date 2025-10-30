@@ -192,7 +192,7 @@ IRigVMAssetInterface::IRigVMAssetInterface(const FObjectInitializer& ObjectIniti
 		Swap(QueuedCompilerMessageDelegates, DelegatesForReportFromCompiler);
 	}
 
-	for(const FOnRigVMReportCompilerMessage::FDelegate& Delegate : DelegatesForReportFromCompiler)
+	for(const FOnRigVMReportCompilerMessage::FDelegate& Delegate : DelegatesForReportFromCompiler) //-V1078 7.39 Swap Bug
 	{
 		ReportCompilerMessageEvent.Add(Delegate);
 	}

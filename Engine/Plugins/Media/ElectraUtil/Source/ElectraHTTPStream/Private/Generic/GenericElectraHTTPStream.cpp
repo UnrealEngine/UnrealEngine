@@ -753,7 +753,7 @@ void FElectraHTTPStreamGeneric::SetupNewRequests()
 	TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> NewReqs;
 	Swap(NewReqs, NewRequests);
 	RequestLock.Unlock();
-	for(auto &Request : NewReqs)
+	for(auto &Request : NewReqs) //-V1078 7.39 Swap Bug
 	{
 		if (Request->Setup())
 		{
@@ -824,7 +824,7 @@ void FElectraHTTPStreamGeneric::HandleCompletedRequests()
 	{
 		TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> TempRequests;
 		Swap(CompletedRequests, TempRequests);
-		for(auto &Finished : TempRequests)
+		for(auto &Finished : TempRequests) //-V1078 7.39 Swap Bug
 		{
 			Finished->SetFinished();
 			Finished->Close();

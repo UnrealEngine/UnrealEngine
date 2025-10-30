@@ -145,7 +145,7 @@ void FKeyOperation::FSectionCandidates::FilterOperations(UMovieSceneTrack* Track
 		Swap(OldOperations, Operations);
 
 		TArray<UMovieSceneSection*, TInlineAllocator<1>> Sections;
-		for (const FKeySectionOperation& Operation : OldOperations)
+		for (const FKeySectionOperation& Operation : OldOperations) //-V1078 7.39 Swap Bug
 		{
 			UMovieSceneSection* Section = Operation.Section->GetSectionObject();
 			Sections.Add(Section);

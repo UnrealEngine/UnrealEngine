@@ -1567,7 +1567,7 @@ struct FPrecacheCallbackHandler
 			Swap(LocalIncoming, Incoming);
 			Swap(LocalIncomingSummaries, IncomingSummaries);
 		}
-		for (IAsyncReadRequest * Req : LocalIncoming)
+		for (IAsyncReadRequest * Req : LocalIncoming) //-V1078 7.39 Swap Bug
 		{
 			check(Req);
 			FWeakAsyncPackagePtr Found = WaitingPackages.FindAndRemoveChecked(Req);
@@ -1575,7 +1575,7 @@ struct FPrecacheCallbackHandler
 			check(Pkg);
 			UnprocessedMemUsed += Pkg->PrecacheRequestReady(Req);
 		}
-		for (FWeakAsyncPackagePtr& Sum : LocalIncomingSummaries)
+		for (FWeakAsyncPackagePtr& Sum : LocalIncomingSummaries) //-V1078 7.39 Swap Bug
 		{
 			FAsyncLoadingThread* LocalAsyncLoadingThread = &FAsyncLoadingThread::Get();
 			LocalAsyncLoadingThread->QueueEvent_FinishLinker(Sum, FAsyncLoadEvent::EventSystemPriority_MAX);
