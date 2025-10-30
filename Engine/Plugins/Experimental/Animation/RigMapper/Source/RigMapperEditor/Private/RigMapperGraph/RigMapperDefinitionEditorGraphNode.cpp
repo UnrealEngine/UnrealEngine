@@ -177,7 +177,7 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFields()
 	}
 }
 
-void URigMapperDefinitionEditorGraphNode::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+void URigMapperDefinitionEditorGraphNode::RelinkFeature(const FString& InNewInput, UEdGraphPin* InputPin)
 {
 	if (!Definition.IsValid())
 	{
@@ -188,8 +188,26 @@ void URigMapperDefinitionEditorGraphNode::RelinkFeature(const FString& InOldInpu
 	{
 		return;
 	}
-
-	FeaturePtr->RelinkFeature(InOldInput, InNewInput);
+	if (!InputPin)
+	{
+		return;
+	}
+	TArray<FString> InputNames;
+	FeaturePtr->GetInputs(InputNames);
+	int32 PinIndex = InputPins.Find(InputPin);
+	if (PinIndex == INDEX_NONE)
+	{
+		return;
+	}
+	if (InputNames.Num() <= PinIndex)
+	{
+		// New input should be added to definition.
+		FeaturePtr->AddNewInputLink(InNewInput);
+	}
+	else
+	{
+		FeaturePtr->RelinkFeature(InNewInput, PinIndex);
+	}
 	if (NodeType == ERigMapperFeatureType::Output)
 	{
 		// Definition for Outputs has to be updated manually since RigMapperOutputFeature is created separately.
@@ -221,6 +239,22 @@ void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewIn
 			Definition->Outputs[NodeName] = InNewInput;
 		}
 	}
+}
+
+void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& InFeatureName)
+{
+	if (InFeatureName.IsEmpty())
+	{
+		return;
+	}
+
+	FRigMapperFeature* FeaturePtr = GetNodeFeature();
+	if (!FeaturePtr)
+	{
+		return;
+	}
+
+	FeaturePtr->RenameInput(InFeatureName, TEXT(""));
 }
 
 FRigMapperFeature* URigMapperDefinitionEditorGraphNode::GetNodeFeature() const
@@ -260,15 +294,41 @@ void URigMapperDefinitionEditorGraphNode::GetRect(FVector2D& TopLeft, FVector2D&
 	BottomRight.Y = NodePosY + GetDimensions().Y + GetMargin().Y;
 }
 
-void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyChangedEvent& InPropertyChangedEvent)
+void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyChangedEvent& InPropertyChangedEvent, TWeakPtr<FStructOnScope> InStructContainer)
 {
-	FRigMapperFeature* FeaturePtr = GetNodeFeature();
+	if (!InStructContainer.IsValid())
+	{
+		return;
+	}
+	if (!Definition.IsValid())
+	{
+		return;
+	}
+	FString OldName = NodeName;
+	FRigMapperFeature* FeaturePtr = nullptr;
+	if ((InPropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) && InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FRigMapperFeature, Name))
+	{
+		// Name has been modified, find feature using new name.
+		if (const FStrProperty* NameProp = CastField<FStrProperty>(InPropertyChangedEvent.Property))
+		{
+			void* StructMem = InStructContainer.Pin()->GetStructMemory();
+			if (const FString* NamePtr = NameProp->ContainerPtrToValuePtr<FString>(StructMem))
+			{
+				FeaturePtr = Definition->GetFeature(*NamePtr, NodeType);
+			}
+		}
+	}
+	else
+	{
+		FeaturePtr = GetNodeFeature();
+	}	
 	if (!FeaturePtr)
 	{
 		return;
 	}
 
 	Modify();
+	NodeName = FeaturePtr->Name;
 
 	const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
 	const FName ParentName = InPropertyChangedEvent.GetMemberPropertyName();
@@ -349,7 +409,7 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 			// CHANGING AN INPUT NAME
 			if (PinIndex != INDEX_NONE)
 			{
-				URigMapperDefinitionEditorGraph* RigMapperGraph = static_cast<URigMapperDefinitionEditorGraph*>(GetGraph());
+				URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph());
 				URigMapperDefinitionEditorGraphNode* LinkedNode = nullptr;
 				if (NodeType == ERigMapperFeatureType::Multiply)
 				{
@@ -378,9 +438,7 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 		}
 	}
 
-	FString NewName = FeaturePtr->Name;	
-
-	if (NewName != NodeName && NodeType != ERigMapperFeatureType::Output && NodeType != ERigMapperFeatureType::NullOutput)
+	if (NodeName != OldName && NodeType != ERigMapperFeatureType::Output && NodeType != ERigMapperFeatureType::NullOutput) // Output and NullOutput nodes don't have output pins.
 	{
 		// Update inputs of all nodes directly connected to this node.
 		for (UEdGraphPin* OutPin : OutputPins) // It will always be one output pin.
@@ -389,13 +447,15 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 			{
 				if (URigMapperDefinitionEditorGraphNode* LinkedNode = Cast<URigMapperDefinitionEditorGraphNode>(LinkedPin->GetOwningNode()))
 				{
-					LinkedNode->RelinkFeature(NodeName, NewName);
+					LinkedNode->RelinkFeature(NodeName, LinkedPin);
 				}
 			}
 		}
+		// Update node map.
+		URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph());
+		RigMapperGraph->UpdateNodeNameInMap(OldName, NodeName, NodeType);
 	}
-	
-	NodeName = NewName;
+		
 	NodeTitle = FText::FromString(NodeName);
 	UpdateNodeFields();	
 }

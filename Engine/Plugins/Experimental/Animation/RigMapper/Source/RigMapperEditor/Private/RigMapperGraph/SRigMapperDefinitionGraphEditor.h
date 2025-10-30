@@ -39,13 +39,20 @@ private:
 	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
 	static UE_API void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);
 	UE_API void HandleSelectionChanged(const TSet<UObject*>& Nodes);
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	void BindCommands();
+	void OnDeleteSelectedNodes();
+	bool CanDeleteNodes();
 
 public:
-	SGraphEditor::FOnSelectionChanged OnSelectionChanged;
+	SGraphEditor::FOnSelectionChanged OnSelectionChanged;	
 	
 private:
 	TSharedPtr<SGraphEditor> GraphEditor;
 	TObjectPtr<URigMapperDefinitionEditorGraph> GraphObj;
+	/** Commands that are bound to delegates*/
+	TSharedPtr<FUICommandList> UICommandList;
 
 	bool bSelectingNodes = false;
 

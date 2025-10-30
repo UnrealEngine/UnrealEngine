@@ -445,7 +445,7 @@ bool URigMapperDefinition::LoadFromJsonString(const FString& JsonString)
 		SetDefinitionValid(false);
 	}
 
-	OnRigMapperDefinitionUpdated.Broadcast();
+	OnRigMapperDefinitionCreated.Broadcast();
 
 	return bValidated;
 }
@@ -895,7 +895,30 @@ bool FRigMapperMultiplyFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDef
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
-void FRigMapperMultiplyFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+void FRigMapperMultiplyFeature::RelinkFeature(const FString& InNewInput, const int32 InputIndex)
+{
+	if (Inputs.IsValidIndex(InputIndex))
+	{
+		Inputs[InputIndex] = InNewInput;
+	}
+}
+
+void FRigMapperMultiplyFeature::AddNewInputLink(const FString& InNewInput)
+{
+	Inputs.Add(InNewInput);
+}
+
+void FRigMapperMultiplyFeature::RemoveInput(const FString& InInput)
+{
+	Inputs.RemoveAll([InInput](const FString& Other) { return Other == InInput; });
+}
+
+void FRigMapperMultiplyFeature::ClearInputs()
+{
+	Inputs.Empty();
+}
+
+void FRigMapperMultiplyFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
 {
 	for (int32 i = 0; i < Inputs.Num(); i++)
 	{
@@ -904,11 +927,6 @@ void FRigMapperMultiplyFeature::RelinkFeature(const FString& InOldInput, const F
 			Inputs[i] = InNewInput;
 		}
 	}
-}
-
-void FRigMapperMultiplyFeature::AddNewInputLink(const FString& InNewInput)
-{
-	Inputs.Add(InNewInput);
 }
 
 bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
@@ -955,21 +973,20 @@ bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitio
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
-void FRigMapperWsFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+void FRigMapperWsFeature::RelinkFeature(const FString& InNewInput, const int32 InputIndex)
 {
-	if (double* Weight = Inputs.Find(InOldInput))
+	if (OrderedInputs.IsValidIndex(InputIndex))
 	{
-		for (int32 i = 0; i < OrderedInputs.Num(); i++)
+		const FString OldInput = OrderedInputs[InputIndex].Name;
+		if (double* Weight = Inputs.Find(OldInput))
 		{
-			if (OrderedInputs[i].Name == InOldInput)
-			{
-				OrderedInputs[i].Name = InNewInput; // Preserves the pin ordering.
-			}
-		}		
-		double TempValue = MoveTemp(*Weight);
-		Inputs.Remove(InOldInput);
-		Inputs.Add(InNewInput, TempValue);
+			double TempValue = MoveTemp(*Weight);
+			Inputs.Remove(OldInput);
+			Inputs.Add(InNewInput, TempValue);
+			OrderedInputs[InputIndex].Name = InNewInput;
+		}
 	}
+
 }
 
 void FRigMapperWsFeature::AddNewInputLink(const FString& InNewInput)
@@ -1003,21 +1020,47 @@ void FRigMapperWsFeature::UpdateFromDetails()
 
 void FRigMapperWsFeature::RemoveInput(const FString& InInput)
 {
+	for (int32 i = OrderedInputs.Num() - 1; i >= 0; i--)
+	{
+		if (OrderedInputs[i].Name == InInput)
+		{
+			OrderedInputs.RemoveAt(i);
+		}
+	}
 	Inputs.Remove(InInput);
 }
 
 void FRigMapperWsFeature::ClearInputs()
 {
+	OrderedInputs.Empty();
 	Inputs.Empty();
 }
 
 void FRigMapperWsFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
 {
+	if (InOldInput.IsEmpty())
+	{
+		return;
+	}
+	for (FRigMapperWsInput& WsInput : OrderedInputs)
+	{
+		if (WsInput.Name == InOldInput)
+		{
+			WsInput.Name = InNewInput;
+		}
+	}
 	if (double* Weight = Inputs.Find(InOldInput))
 	{
 		double TempValue = MoveTemp(*Weight);
 		Inputs.Remove(InOldInput);
-		Inputs.Add(InNewInput, TempValue);
+		if (!Inputs.Contains(InNewInput))
+		{
+			Inputs.Add(InNewInput, TempValue);
+		}
+		else
+		{
+			Inputs[InNewInput] += TempValue;
+		}
 	}
 }
 
@@ -1053,7 +1096,7 @@ bool FRigMapperSdkFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefiniti
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
-void FRigMapperSdkFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+void FRigMapperSdkFeature::RelinkFeature(const FString& InNewInput, const int32 InputIndex)
 {
 	Input = InNewInput;
 }
@@ -1061,6 +1104,27 @@ void FRigMapperSdkFeature::RelinkFeature(const FString& InOldInput, const FStrin
 void FRigMapperSdkFeature::AddNewInputLink(const FString& InNewInput)
 {
 	Input = InNewInput;
+}
+
+void FRigMapperSdkFeature::RemoveInput(const FString& InInput)
+{
+	if (Input == InInput)
+	{
+		Input = TEXT("");
+	}
+}
+
+void FRigMapperSdkFeature::ClearInputs()
+{
+	Input = TEXT("");
+}
+
+void FRigMapperSdkFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
+{
+	if (Input == InOldInput)
+	{
+		Input = InNewInput;
+	}
 }
 
 bool FRigMapperSdkFeature::BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys)
@@ -1319,7 +1383,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 	return bOk;
 }
 
-void FRigMapperOutputFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+void FRigMapperOutputFeature::RelinkFeature(const FString& InNewInput, const int32 InputIndex)
 {
 	Input = InNewInput;
 }
@@ -1327,4 +1391,25 @@ void FRigMapperOutputFeature::RelinkFeature(const FString& InOldInput, const FSt
 void FRigMapperOutputFeature::AddNewInputLink(const FString& InNewInput)
 {
 	Input = InNewInput;
+}
+
+void FRigMapperOutputFeature::RemoveInput(const FString& InInput)
+{
+	if (Input == InInput)
+	{
+		Input = TEXT("");
+	}
+}
+
+void FRigMapperOutputFeature::ClearInputs()
+{
+	Input = TEXT("");
+}
+
+void FRigMapperOutputFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
+{
+	if (Input == InOldInput)
+	{
+		Input = InNewInput;
+	}
 }

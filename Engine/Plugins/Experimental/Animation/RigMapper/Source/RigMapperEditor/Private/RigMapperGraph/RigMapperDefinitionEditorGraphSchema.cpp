@@ -36,7 +36,7 @@ UEdGraphNode* FSchemaAction_SpawnRigMapperNode::PerformAction(UEdGraph* ParentGr
 		TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(LOCTEXT("RigMapperDefinitionEditor_SpawnNewNode", "Spawn RigMapper definition node"));
 		Graph->Modify();
 
-		NewNode = Graph->CreateNewGraphNode(NodeType, FromPin, Location, bSelectNewNode);
+		NewNode = Graph->CreateGraphNode(NodeType, FromPin, Location, bSelectNewNode);
 		
 		Transaction.Reset();
 	}
@@ -50,14 +50,14 @@ void URigMapperDefinitionEditorGraphSchema::GetContextMenuActions(UToolMenu* Men
 		// TODO: Implement context menu actions.
 		FToolMenuSection& Section = Menu->AddSection("RigMapperDefinitionEditorNodeActions", LOCTEXT("RigMapperDefinitionEditor_NodeActionsMenuHeader", "Node Actions"));
 		Section.AddMenuEntry(FGenericCommands::Get().Delete);
-		Section.AddMenuEntry(FGenericCommands::Get().Cut);
-		Section.AddMenuEntry(FGenericCommands::Get().Copy);
-		Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
-		Section.AddMenuEntry(FGenericCommands::Get().Rename);
+		//Section.AddMenuEntry(FGenericCommands::Get().Cut);
+		//Section.AddMenuEntry(FGenericCommands::Get().Copy);
+		//Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
+		//Section.AddMenuEntry(FGenericCommands::Get().Rename);
 		Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
-		Section.AddMenuEntry(FGraphEditorCommands::Get().FindReferences, LOCTEXT("RigMapperDefinitionEditor_FindReferences", "Find References In Graph"),
-			LOCTEXT("RigMapperDefinitionEditor_FindReferencesTooltip", "Find References to the selected Node in the current Graph"),
-			FSlateIcon());
+		//Section.AddMenuEntry(FGraphEditorCommands::Get().FindReferences, LOCTEXT("RigMapperDefinitionEditor_FindReferences", "Find References In Graph"),
+		//	LOCTEXT("RigMapperDefinitionEditor_FindReferencesTooltip", "Find References to the selected Node in the current Graph"),
+		//	FSlateIcon());
 
 	}
 	Super::GetContextMenuActions(Menu, Context);	
@@ -92,53 +92,6 @@ FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CopyPinLinks(UEdGr
 FConnectionDrawingPolicy* URigMapperDefinitionEditorGraphSchema::CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const
 {
 	return new ConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements);
-}
-
-const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanCreateConnection(const UEdGraphPin* InA, const UEdGraphPin* InB) const
-{
-	// Make sure the pins are not on the same node
-	if (InA->GetOwningNode() == InB->GetOwningNode())
-	{
-		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("RigMapperDefinitionEditor_ConnectionSameNode", "Both are on the same node"));
-	}
-
-	// Compare the directions
-	const UEdGraphPin* InputPin = NULL;
-	const UEdGraphPin* OutputPin = NULL;
-
-	if (!CategorizePinsByDirection(InA, InB, /*out*/ InputPin, /*out*/ OutputPin))
-	{
-		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("RigMapperDefinitionEditor_ConnectionIncompatible", "Directions are not compatible"));
-	}
-
-	// Check for new and existing loops
-	FText ResponseMessage;
-	//if (ConnectionCausesLoop(InputPin, OutputPin))
-	//{
-	//	ResponseMessage = LOCTEXT("ConnectionLoop", "Connection could cause loop");
-	//}
-
-	// For non-exec pins, break existing connections on inputs only - multiple output connections are acceptable
-	if (InputPin->LinkedTo.Num() > 0)
-	{	
-		ECanCreateConnectionResponse ReplyBreakOutputs;
-		if (InputPin == InA)
-		{
-			ReplyBreakOutputs = CONNECT_RESPONSE_BREAK_OTHERS_A;
-		}
-		else
-		{
-			ReplyBreakOutputs = CONNECT_RESPONSE_BREAK_OTHERS_B;
-		}
-		if (ResponseMessage.IsEmpty())
-		{
-			ResponseMessage = LOCTEXT("RigMapperDefinitionEditor_ConnectionReplace", "Replace existing connections");
-		}
-		return FPinConnectionResponse(ReplyBreakOutputs, ResponseMessage);
-
-	}
-
-	return FPinConnectionResponse(CONNECT_RESPONSE_MAKE, TEXT(""));
 }
 
 FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanCreateNewNodes(UEdGraphPin* InSourcePin) const
@@ -217,6 +170,52 @@ void URigMapperDefinitionEditorGraphSchema::GetGraphContextActions(FGraphContext
 	}
 }
 
+const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanCreateConnection(const UEdGraphPin* InA, const UEdGraphPin* InB) const
+{
+	// Make sure the pins are not on the same node
+	if (InA->GetOwningNode() == InB->GetOwningNode())
+	{
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("RigMapperDefinitionEditor_ConnectionSameNode", "Both are on the same node"));
+	}
+
+	// Compare the directions
+	const UEdGraphPin* InputPin = NULL;
+	const UEdGraphPin* OutputPin = NULL;
+
+	if (!CategorizePinsByDirection(InA, InB, /*out*/ InputPin, /*out*/ OutputPin))
+	{
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("RigMapperDefinitionEditor_ConnectionIncompatible", "Directions are not compatible"));
+	}
+
+	// Check for new and existing loops
+	FText ResponseMessage;
+	//if (ConnectionCausesLoop(InputPin, OutputPin))
+	//{
+	//	ResponseMessage = LOCTEXT("ConnectionLoop", "Connection could cause loop");
+	//}
+
+	// For non-exec pins, break existing connections on inputs only - multiple output connections are acceptable
+	if (InputPin->LinkedTo.Num() > 0)
+	{
+		ECanCreateConnectionResponse ReplyBreakOutputs;
+		if (InputPin == InA)
+		{
+			ReplyBreakOutputs = CONNECT_RESPONSE_BREAK_OTHERS_A;
+		}
+		else
+		{
+			ReplyBreakOutputs = CONNECT_RESPONSE_BREAK_OTHERS_B;
+		}
+		if (ResponseMessage.IsEmpty())
+		{
+			ResponseMessage = LOCTEXT("RigMapperDefinitionEditor_ConnectionReplace", "Replace existing connections");
+		}
+		return FPinConnectionResponse(ReplyBreakOutputs, ResponseMessage);
+	}
+
+	return FPinConnectionResponse(CONNECT_RESPONSE_MAKE, TEXT(""));
+}
+
 bool URigMapperDefinitionEditorGraphSchema::TryCreateConnection(UEdGraphPin* InA, UEdGraphPin* InB) const
 {
 	if (InA == InB)
@@ -228,7 +227,57 @@ bool URigMapperDefinitionEditorGraphSchema::TryCreateConnection(UEdGraphPin* InA
 		return false;
 	}
 
-	return Super::TryCreateConnection(InA, InB);
+	bool bModified = false;
+	FPinConnectionResponse ConnResponse = CanCreateConnection(InA, InB);
+	if (ConnResponse.Response == CONNECT_RESPONSE_DISALLOW)
+	{
+		return false;
+	}
+
+	// If there is an input pin with an existing connection, it is about to be broken.
+	// We need to save the name of that node in order to update the Definition.
+	UEdGraphPin* InputPin = nullptr;
+	const UEdGraphPin* OutputPin = nullptr;
+	FString OldInputName = TEXT("");
+	FString NewInputName = TEXT("");
+	if (ConnResponse.Response == CONNECT_RESPONSE_BREAK_OTHERS_A)
+	{
+		// Pin A is an input pin with existing connection which is about to be broken.
+		InputPin = InA;
+		OutputPin = InB;
+	}
+	else if (ConnResponse.Response == CONNECT_RESPONSE_BREAK_OTHERS_B)
+	{
+		// Pin B is an input pin with existing connection which is about to be broken.
+		InputPin = InB;
+		OutputPin = InA;
+	}
+	else if (InA->Direction == EGPD_Input)
+	{
+		InputPin = InA;
+		OutputPin = InB;
+	}
+	else
+	{
+		InputPin = InB;
+		OutputPin = InA;
+	}
+	if (OutputPin)
+	{
+		if (URigMapperDefinitionEditorGraphNode* NewNode = Cast<URigMapperDefinitionEditorGraphNode>(OutputPin->GetOwningNode()))
+		{
+			NewInputName = NewNode->GetNodeName();
+		}
+	}
+	bModified = Super::TryCreateConnection(InA, InB);
+	
+	if (bModified)
+	{
+		URigMapperDefinitionEditorGraphNode* InputNode = Cast<URigMapperDefinitionEditorGraphNode>(InputPin->GetOwningNode());
+		InputNode->RelinkFeature(NewInputName, InputPin);
+	}
+
+	return bModified;
 }
 
 bool URigMapperDefinitionEditorGraphSchema::IsConnectionRelinkingAllowed(UEdGraphPin* InPin) const
@@ -253,6 +302,42 @@ void URigMapperDefinitionEditorGraphSchema::SetPinBeingDroppedOnNode(UEdGraphPin
 bool URigMapperDefinitionEditorGraphSchema::TryRelinkConnectionTarget(UEdGraphPin* SourcePin, UEdGraphPin* OldTargetPin, UEdGraphPin* NewTargetPin, const TArray<UEdGraphNode*>& InSelectedGraphNodes) const
 {
 	return Super::TryRelinkConnectionTarget(SourcePin, OldTargetPin, NewTargetPin, InSelectedGraphNodes);
+}
+
+bool URigMapperDefinitionEditorGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* Node) const
+{
+	if (!Graph)
+	{
+		return false;
+	}
+
+	if (!Node)
+	{
+		return false;
+	}
+
+	if (URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
+	{
+		if (const UEdGraphPin* OutputPin = RigMapperNode->GetOutputPin())
+		{
+			for (const UEdGraphPin* LinkedPin : OutputPin->LinkedTo)
+			{
+				if (URigMapperDefinitionEditorGraphNode* LinkedNode = Cast<URigMapperDefinitionEditorGraphNode>(LinkedPin->GetOwningNode()))
+				{
+					LinkedNode->RemoveLinksToFeature(RigMapperNode->GetNodeName());
+				}
+			}
+		}
+
+		if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(Graph))
+		{
+			RigMapperGraph->RemoveNodeFromMap(RigMapperNode->GetNodeName(), RigMapperNode->GetNodeType());
+		}
+
+
+		return true;		
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

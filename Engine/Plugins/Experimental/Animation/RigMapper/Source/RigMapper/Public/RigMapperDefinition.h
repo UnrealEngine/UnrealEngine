@@ -55,7 +55,7 @@ public:
 
 	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const { return false; }
 
-	virtual void RelinkFeature(const FString& InOldInput, const FString& InNewInput) {}
+	virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) {}
 
 	virtual void AddNewInputLink(const FString& InNewInput) {}
 
@@ -103,9 +103,13 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
-	UE_API virtual void RelinkFeature(const FString& InOldInput, const FString& InNewInput) override;
+	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
 	
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
+
+	UE_API virtual void RemoveInput(const FString& InInput) override;
+	UE_API virtual void ClearInputs() override;
+	UE_API virtual void RenameInput(const FString& InOldInput, const FString& InNewInput) override;
 
 	bool operator==(const FRigMapperMultiplyFeature& InOther) const
 	{
@@ -186,7 +190,7 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
-	UE_API virtual void RelinkFeature(const FString& InOldInput, const FString& InNewInput) override;
+	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
 
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
 
@@ -263,9 +267,13 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
-	UE_API virtual void RelinkFeature(const FString& InOldInput, const FString& InNewInput) override;
+	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
 
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
+
+	UE_API virtual void RemoveInput(const FString& InInput) override;
+	UE_API virtual void ClearInputs() override;
+	UE_API virtual void RenameInput(const FString& InOldInput, const FString& InNewInput) override;
 
 	static UE_API bool BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys);
 
@@ -293,9 +301,13 @@ public:
 
 	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = { Input }; };
 
-	UE_API virtual void RelinkFeature(const FString& InOldInput, const FString& InNewInput) override;
+	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
 
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
+
+	UE_API virtual void RemoveInput(const FString& InInput) override;
+	UE_API virtual void ClearInputs() override;
+	UE_API virtual void RenameInput(const FString& InOldInput, const FString& InNewInput) override;
 
 	bool operator==(const FRigMapperOutputFeature& InOther) const
 	{
@@ -315,7 +327,7 @@ public:
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::NullOutput; }
 
-	UE_API virtual void RelinkFeature(const FString& InOldInput, const FString& InNewInput) override {};
+	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override {};
 
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override {};
 };
@@ -362,6 +374,7 @@ public:
 };
 
 
+DECLARE_MULTICAST_DELEGATE(FOnRigMapperDefinitionCreated);
 DECLARE_MULTICAST_DELEGATE(FOnRigMapperDefinitionUpdated);
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -371,6 +384,8 @@ class URigMapperDefinition : public UDataAsset
 
 public:
 	// Delegate to notify listeners that we have loaded definitions
+	FOnRigMapperDefinitionCreated OnRigMapperDefinitionCreated;
+	// Delegate to notify listeners that the definition is modified (features added or deleted)
 	FOnRigMapperDefinitionUpdated OnRigMapperDefinitionUpdated;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper")
@@ -422,7 +437,6 @@ public:
 	 */
 	UE_API FRigMapperFeature* GetFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType);
 
-	
 private:
 	bool LoadInputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject);
 	bool LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, TArray<FString>& FeatureNames);

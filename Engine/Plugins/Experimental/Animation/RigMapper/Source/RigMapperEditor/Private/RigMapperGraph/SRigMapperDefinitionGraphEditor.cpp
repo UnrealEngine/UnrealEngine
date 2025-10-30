@@ -5,6 +5,9 @@
 #include "RigMapperDefinitionEditorGraph.h"
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperDefinitionEditorGraphSchema.h"
+#include "GraphEditorActions.h"
+#include "ScopedTransaction.h"
+#include "Framework/Commands/GenericCommands.h"
 
 #include "SGraphPanel.h"
 #include "SlateOptMacros.h"
@@ -40,6 +43,7 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 	GraphObj->Initialize(InDefinition);
 	GraphObj->RebuildGraph();
 	GraphObj->LayoutNodes();
+	BindCommands();
 
 	ChildSlot
 	[
@@ -54,6 +58,7 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 			.ShowGraphStateOverlay(false)
 			.IsEditable(true)
 			.AutoExpandActionMenu(true)
+			.AdditionalCommands(UICommandList)
 			.DisplayAsReadOnly(false)				
 		]
 	];
@@ -230,6 +235,67 @@ void SRigMapperDefinitionGraphEditor::HandleSelectionChanged(const TSet<UObject*
 	}
 }
 
+FReply SRigMapperDefinitionGraphEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	return UICommandList->ProcessCommandBindings(InKeyEvent) ? FReply::Handled() : FReply::Unhandled();
+}
+
+void SRigMapperDefinitionGraphEditor::BindCommands()
+{
+	// This should not be called twice on the same instance
+	check(!UICommandList.IsValid());
+
+	UICommandList = MakeShareable(new FUICommandList);
+
+	FUICommandList& CommandList = *UICommandList;
+
+	// ...and bind them all
+	CommandList.MapAction(
+		FGenericCommands::Get().Delete,
+		FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes),
+		FCanExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::CanDeleteNodes));
+}
+
+void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
+{
+	UEdGraph* CurrentGraph = GraphEditor->GetCurrentGraph();
+	if (!CurrentGraph)
+	{
+		return;
+	}
+
+	const UEdGraphSchema* Schema = CurrentGraph->GetSchema();	
+	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
+	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(FGenericCommands::Get().Delete->GetDescription());
+
+	TArray<URigMapperDefinitionEditorGraphNode*> NodesToDelete;
+	NodesToDelete.Reserve(Selection.Num());
+
+	for (UObject* Obj : Selection)
+	{
+		if (URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(Obj))
+		{
+			NodesToDelete.Add(Node);
+		}
+	}
+
+	CurrentGraph->Modify();
+	for (UEdGraphNode* Node : NodesToDelete)
+	{
+		if (Schema)
+		{
+			Schema->SafeDeleteNodeFromGraph(CurrentGraph, Node);
+		}
+		Node->Modify();
+		Node->DestroyNode();
+	}
+	GraphEditor->ClearSelectionSet();
+}
+
+bool SRigMapperDefinitionGraphEditor::CanDeleteNodes()
+{
+	return true;
+}
 
 #undef LOCTEXT_NAMESPACE
 

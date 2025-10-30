@@ -12,6 +12,7 @@
 
 enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinition;
+class FStructOnScope;
 struct FRigMapperFeature;
 
 /**
@@ -61,13 +62,14 @@ public:
 	UE_API void GetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
 
 	/** Updates node from definition and makes it dirty */
-	UE_API void UpdateNodeFromFeature(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void UpdateNodeFromFeature(const FPropertyChangedEvent& InPropertyChangedEvent, TWeakPtr<FStructOnScope> InStructContainer);
 
 	/** Updates node body */
 	UE_API void UpdateNodeFields();
 
-	UE_API void RelinkFeature(const FString& InOldInput, const FString& InNewInput);
+	UE_API void RelinkFeature(const FString& InNewInput, UEdGraphPin* InputPin);
 	UE_API void AddNewInputLink(const FString& InNewInput);
+	UE_API void RemoveLinksToFeature(const FString& InFeatureName);
 
 protected:
 	/** Cached title for the node */
