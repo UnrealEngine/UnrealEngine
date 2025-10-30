@@ -258,7 +258,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 	bool bOneWayJustChanged = CurrentProperties.bWantsOneWayPlayback != PreviousProperties.bWantsOneWayPlayback;
 	if (bOneWayJustChanged)
 	{
-		OnOneWayChanging(Params.TimeStep, CurrentProperties.bWantsLoopingPlayback);
+		OnOneWayChanging(Params.TimeStep, CurrentProperties.bWantsOneWayPlayback);
 	}
 
 	if (bReceivedNewStartRequest)
