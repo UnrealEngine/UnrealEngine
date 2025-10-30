@@ -87,7 +87,7 @@ FQuat FIKChainRetargeter::CalculateGoalRotation(const TArray<FTransform>& InSour
 	
 	// apply delta rotation from source input
 	const FQuat CurrentSourceEndRotation = CurrentSourceEndGlobal.GetRotation();
-	const FQuat SourceDeltaRotation = CurrentSourceEndRotation * InitialSourceEndGlobal.GetRotation().Inverse();
+	const FQuat SourceDeltaRotation = (CurrentSourceEndRotation * InitialSourceEndGlobal.GetRotation().Inverse()).GetNormalized();
 	FQuat GoalRotation = SourceDeltaRotation * InitialTargetEndGlobal.GetRotation();
 
 	// blend to source rotation
