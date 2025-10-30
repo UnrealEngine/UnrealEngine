@@ -2,6 +2,7 @@
 
 #include "EpicRtcStreamer.h"
 
+#include "AudioCapturer.h"
 #include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2Delegates.h"
 #include "Engine/GameEngine.h"
@@ -272,7 +273,7 @@ namespace UE::PixelStreaming2
 		VideoCapturer->ResetFrameCapturer();
 
 		TickableTasks = FPixelStreaming2RTCModule::GetModule()->GetSharedTickableTasks();
-		AudioCapturer = FEpicRtcAudioCapturer::Create();
+		AudioCapturer = FAudioCapturer::Create<FEpicRtcAudioCapturer>();
 
 		{
 			FScopeLock Lock(&CustomAudioProducersCS);
