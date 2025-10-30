@@ -504,19 +504,13 @@ void GenerateLightSamplesCS(
 					{
 						LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_HAIR;
 					}
-					else
+					else if (Material.bIsTwoSided)
 					{
-						if (TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData))
-						{
-							if (Material.bHasTransmission)
-							{
-								LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TRANSMISSION;
-							}
-							else if (Material.bIsTwoSided)
-							{
-								LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TWO_SIDED;
-							}
-						}
+						LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TWO_SIDED;
+					}
+					else if (Material.bHasTransmission && TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData))
+					{
+						LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TRANSMISSION;
 					}
 
 					#if GUIDE_BY_HISTORY
