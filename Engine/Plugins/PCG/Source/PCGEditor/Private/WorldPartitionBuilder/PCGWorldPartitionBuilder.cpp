@@ -10,6 +10,7 @@
 #include "PCGSubsystem.h"
 #include "SPCGBuilderDialog.h"
 
+#include "Builder/PCGBuilderVolume.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -112,6 +113,8 @@ struct FPCGWorldPartitionBuilder
 	static void SetChainedDispatchToLocalComponents(UWorld* InWorld, bool bInChainedDispatch);
 
 	static void UpdateEditingMode(UPCGComponent* InComponent);
+
+	static FBox GetPCGBuilderVolumeBounds(UWorld* InWorld);
 private:
 	static void CollectSubGridComponentsToGenerateInternal(UPCGSubsystem* InPCGSubsystem, int32 InGridSizeIndex, const PCGHiGenGrid::FSizeArray& InGridSizes, UPCGComponent* InOriginalComponent, APCGPartitionActor* InPartitionActor, TArray<UPCGComponent*>& OutAdditionalComponentsToGenerate, TMap<UPCGComponent*, UPCGComponent*>& OutDependencies);
 
@@ -588,6 +591,12 @@ bool UPCGWorldPartitionBuilder::PreRun(UWorld* World, FPackageSourceControlHelpe
 
 	if (GetLoadingMode() == ELoadingMode::IterativeCells2D)
 	{
+		FBox PCGBuilderVolumeBounds = FPCGWorldPartitionBuilder::GetPCGBuilderVolumeBounds(World);
+		if (PCGBuilderVolumeBounds.IsValid)
+		{
+			IterativeWorldBounds = PCGBuilderVolumeBounds;
+		}
+		
 		// Disable Source Control until Post Run
 		PreviousProviderName = ISourceControlModule::Get().GetProvider().GetName();
 		if (PreviousProviderName != NAME_None)
@@ -1116,7 +1125,7 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 		return false;
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Cell package changes: %d modified, %d new, %d deleted."), CellNewPackageCount, CellModifiedPackageCount, CellDeletedPackageCount);
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Cell package changes: %d modified, %d new, %d deleted."), CellModifiedPackageCount, CellNewPackageCount, CellDeletedPackageCount);
 	return true;
 }
 
@@ -1654,6 +1663,42 @@ void FPCGWorldPartitionBuilder::UpdateEditingMode(UPCGComponent* InComponent)
 		InComponent->SetEditingMode(EPCGEditorDirtyMode::LoadAsPreview, EPCGEditorDirtyMode::LoadAsPreview);
 		InComponent->ChangeTransientState(EPCGEditorDirtyMode::LoadAsPreview);
 	}
+}
+
+FBox FPCGWorldPartitionBuilder::GetPCGBuilderVolumeBounds(UWorld* InWorld)
+{
+	FBox PCGBuilderVolumeBounds(ForceInit);
+
+	check(InWorld);
+
+	// Override the minimap bounds if world partition minimap volumes exists
+	for (TActorIterator<APCGBuilderVolume> It(InWorld); It; ++It)
+	{
+		if (APCGBuilderVolume* BuilderVolume = *It)
+		{
+			if (FBox Bounds = BuilderVolume->GetBounds().GetBox(); Bounds.IsValid)
+			{
+				PCGBuilderVolumeBounds += Bounds;
+				UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Found PCGBuilderVolume actor '%s' label '%s' bounds : %s"),
+					*BuilderVolume->GetName(),
+					*BuilderVolume->GetActorNameOrLabel(),
+					*Bounds.ToString());
+			}
+			else
+			{
+				UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Found PCGBuilderVolume actor '%s' label '%s' with invalid bounds (ignored)"),
+					*BuilderVolume->GetName(),
+					*BuilderVolume->GetActorNameOrLabel());
+			}
+		}
+	}
+
+	if (PCGBuilderVolumeBounds.IsValid)
+	{
+		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("PCG builder bounds '%s'"), *PCGBuilderVolumeBounds.ToString());
+	}
+
+	return PCGBuilderVolumeBounds;
 }
 
 TArray<UPackage*> FPCGWorldPartitionBuilder::GetDirtyPackages(const UWorld* InWorld, const TSet<FString>& AllowedAssetPackages)
