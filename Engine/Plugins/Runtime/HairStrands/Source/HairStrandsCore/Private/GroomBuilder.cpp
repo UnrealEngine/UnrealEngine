@@ -145,14 +145,15 @@ namespace HairStrandsBuilder
 				FVector3f PreviousPosition(0.0, 0.0, 0.0);
 				for (uint32 PointIndex = 0; PointIndex < StrandCount; ++PointIndex, ++PositionIterator, ++RadiusIterator, ++CoordUIterator)
 				{
-					Out.BoundingBox += *PositionIterator;
+					const FVector3f CurrentPosition = *PositionIterator;
+					Out.BoundingBox += CurrentPosition;
 					Out.BoundingBox.IsValid = 1;
 					if (PointIndex > 0)
 					{
-						StrandLength += (*PositionIterator - PreviousPosition).Size();
+						StrandLength += (CurrentPosition - PreviousPosition).Size();
 					}
 					*CoordUIterator = StrandLength;
-					PreviousPosition = *PositionIterator;
+					PreviousPosition = CurrentPosition;
 				}
 				*LengthIterator = StrandLength;
 			}
