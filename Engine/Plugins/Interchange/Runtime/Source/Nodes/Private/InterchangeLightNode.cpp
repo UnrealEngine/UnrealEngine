@@ -200,6 +200,16 @@ FString UInterchangeDirectionalLightNode::GetTypeName() const
 	return TEXT("DirectionalLightNode");
 }
 
+bool UInterchangeDirectionalLightNode::GetCustomLightSourceAngle(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LightSourceAngle, float)
+}
+
+bool UInterchangeDirectionalLightNode::SetCustomLightSourceAngle(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(LightSourceAngle, float)
+}
+
 FString UInterchangeSkyLightNode::GetTypeName() const
 {
 	return TEXT("SkyLightNode");

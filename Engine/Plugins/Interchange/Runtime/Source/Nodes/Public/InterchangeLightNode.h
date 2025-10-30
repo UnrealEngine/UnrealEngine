@@ -215,6 +215,15 @@ class UInterchangeDirectionalLightNode : public UInterchangeBaseLightNode
 public:
 
 	UE_API virtual FString GetTypeName() const override;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | DirectionalLight")
+	UE_API bool GetCustomLightSourceAngle(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | DirectionalLight")
+	UE_API bool SetCustomLightSourceAngle(float AttributeValue);
+
+private:
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightSourceAngle)
 };
 
 UCLASS(MinimalAPI, BlueprintType)

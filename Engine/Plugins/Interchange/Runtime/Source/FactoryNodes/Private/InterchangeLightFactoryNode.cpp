@@ -2,6 +2,7 @@
 
 #include "InterchangeLightFactoryNode.h"
 
+#include "Components/DirectionalLightComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -68,6 +69,32 @@ void UInterchangeBaseLightFactoryNode::OnRestoreAllCustomAttributeDelegates()
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(Intensity, float);
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(Temperature, float);
 	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE_EXPLICIT(Macro_CustombUseTemperatureKey.Key, GetCustomUseTemperature, SetCustomUseTemperature, bool);
+}
+
+bool UInterchangeDirectionalLightFactoryNode::GetCustomLightSourceAngle(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LightSourceAngle, float)
+}
+
+bool UInterchangeDirectionalLightFactoryNode::SetCustomLightSourceAngle(float AttributeValue, bool bAddApplyDelegate)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER(UInterchangeDirectionalLightFactoryNode, LightSourceAngle, float, UDirectionalLightComponent)
+}
+
+void UInterchangeDirectionalLightFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)
+{
+	Super::CopyWithObject(SourceNode, Object);
+
+	if (const UInterchangeDirectionalLightFactoryNode* LightFactoryNode = Cast<UInterchangeDirectionalLightFactoryNode>(SourceNode))
+	{
+		COPY_NODE_DELEGATES(LightFactoryNode, LightSourceAngle, float, UDirectionalLightComponent)
+	}
+}
+
+void UInterchangeDirectionalLightFactoryNode::OnRestoreAllCustomAttributeDelegates()
+{
+	Super::OnRestoreAllCustomAttributeDelegates();
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(LightSourceAngle, float);
 }
 
 bool UInterchangeLightFactoryNode::GetCustomIntensityUnits(ELightUnits& AttributeValue) const

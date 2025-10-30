@@ -1129,6 +1129,15 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 				}
 			}
 
+			// DirectionalLight
+			if (const UInterchangeDirectionalLightNode* DirectionalLightNode = Cast<UInterchangeDirectionalLightNode>(BaseLightNode))
+			{
+				if (UInterchangeDirectionalLightFactoryNode* DirectionalLightFactoryNode = Cast<UInterchangeDirectionalLightFactoryNode>(BaseLightFactoryNode))
+				{
+					COPY_FROM_TRANSLATED_TO_FACTORY(DirectionalLightNode, DirectionalLightFactoryNode, LightSourceAngle, float)
+				}
+			}
+
 			// Sky Light
 			if (const UInterchangeSkyLightNode* SkyLightNode = Cast<UInterchangeSkyLightNode>(BaseLightNode))
 			{

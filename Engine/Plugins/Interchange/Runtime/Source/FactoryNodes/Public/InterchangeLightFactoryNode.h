@@ -56,6 +56,20 @@ UCLASS(MinimalAPI, BlueprintType)
 class UInterchangeDirectionalLightFactoryNode : public UInterchangeBaseLightFactoryNode
 {
 	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | DirectionalLightFactory")
+	UE_API bool GetCustomLightSourceAngle(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | DirectionalLightFactory")
+	UE_API bool SetCustomLightSourceAngle(float AttributeValue, bool bAddApplyDelegate = true);
+
+	UE_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
+
+	virtual void OnRestoreAllCustomAttributeDelegates() override;
+
+private:
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightSourceAngle)
 };
 
 UCLASS(MinimalAPI, BlueprintType)

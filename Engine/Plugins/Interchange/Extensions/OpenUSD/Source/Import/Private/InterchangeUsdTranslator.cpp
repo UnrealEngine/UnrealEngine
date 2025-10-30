@@ -3451,8 +3451,9 @@ namespace UE::InterchangeUsdTranslator::Private
 			Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
 			LightNode->SetCustomIntensity(Intensity);
 
-			// LightSourceAngle currently not supported by UInterchangeDirectionalLightNode
-			// float Angle = UsdUtils::GetAttributeValue<float>(Prim, TEXTVIEW("inputs:angle"));
+			static const FString SourceAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle);
+			float Angle = UsdUtils::GetAttributeValue<float>(Prim, SourceAngleToken);
+			LightNode->SetCustomLightSourceAngle(Angle);
 		}
 		else if (Prim.IsA(TEXT("SphereLight")))
 		{
