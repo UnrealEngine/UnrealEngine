@@ -409,30 +409,36 @@ public:
 		TocFilePath.Append(InContainerPath);
 		TocFilePath.Append(TEXT(".utoc"));
 
-		FIoStatus TocStatus = TocReader.Read(*TocFilePath, InDecryptionKeys);
-		if (!TocStatus.IsOk())
 		{
-			return TocStatus;
+			TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreReader::ReadToc);
+			FIoStatus TocStatus = TocReader.Read(*TocFilePath, InDecryptionKeys);
+			if (!TocStatus.IsOk())
+			{
+				return TocStatus;
+			}
 		}
 
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
-
-		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-		ContainerFileAccessors.Reserve(TocResource.Header.PartitionCount);
-		for (uint32 PartitionIndex = 0; PartitionIndex < TocResource.Header.PartitionCount; ++PartitionIndex)
 		{
-			TStringBuilder<256> ContainerFilePath;
-			ContainerFilePath.Append(InContainerPath);
-			if (PartitionIndex > 0)
-			{
-				ContainerFilePath.Append(FString::Printf(TEXT("_s%d"), PartitionIndex));
-			}
-			ContainerFilePath.Append(TEXT(".ucas"));
+			TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreReader::GenerateContainerFileAccessors);
+			const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
 
-			ContainerFileAccessors.Emplace(new FContainerFileAccess(Ipf, *ContainerFilePath));
-			if (ContainerFileAccessors.Last().IsValid() == false)
+			IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+			ContainerFileAccessors.Reserve(TocResource.Header.PartitionCount);
+			for (uint32 PartitionIndex = 0; PartitionIndex < TocResource.Header.PartitionCount; ++PartitionIndex)
 			{
-				return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore container file '") << *TocFilePath << TEXT("'");
+				TStringBuilder<256> ContainerFilePath;
+				ContainerFilePath.Append(InContainerPath);
+				if (PartitionIndex > 0)
+				{
+					ContainerFilePath.Append(FString::Printf(TEXT("_s%d"), PartitionIndex));
+				}
+				ContainerFilePath.Append(TEXT(".ucas"));
+
+				ContainerFileAccessors.Emplace(new FContainerFileAccess(Ipf, *ContainerFilePath));
+				if (ContainerFileAccessors.Last().IsValid() == false)
+				{
+					return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore container file '") << *TocFilePath << TEXT("'");
+				}
 			}
 		}
 
