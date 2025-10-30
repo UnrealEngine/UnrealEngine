@@ -463,7 +463,7 @@ namespace UE::Core::Private::Tuple
 	{
 		template <typename TupleType>
 			requires (TIsTuple_V<std::decay_t<TupleType>>)
-		constexpr auto operator()(TupleType&& Tuple) -> decltype(((TupleType&&)Tuple).template Get<Index>()) const
+		constexpr auto operator()(TupleType&& Tuple) const -> decltype(((TupleType&&)Tuple).template Get<Index>())
 		{
 			return ((TupleType&&)Tuple).template Get<Index>();
 		}
@@ -474,7 +474,7 @@ namespace UE::Core::Private::Tuple
 	{
 		template <typename TupleType>
 			requires (TIsTuple_V<std::decay_t<TupleType>>)
-		constexpr auto operator()(TupleType&& Tuple) -> decltype(((TupleType&&)Tuple).template Get<Type>()) const
+		constexpr auto operator()(TupleType&& Tuple) const -> decltype(((TupleType&&)Tuple).template Get<Type>())
 		{
 			return ((TupleType&&)Tuple).template Get<Type>();
 		}
