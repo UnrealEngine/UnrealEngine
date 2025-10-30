@@ -162,15 +162,22 @@ UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObject
 	: Super(ObjectInitializer)
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		constexpr bool bEnabled = true;
+		RegisterEndOfFrameUpdate(bEnabled);
+	}
 }
 
-void UCompositeLayerSingleLightShadow::OnRemoved(const UWorld* World)
+void UCompositeLayerSingleLightShadow::OnRemoved(ACompositeActor* LastOwner)
 {
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	Super::OnRemoved(LastOwner);
+
 	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
-	if (CompositeActor != nullptr)
+	if (LastOwner != nullptr)
 	{
-		CompositeActor->DestroySceneCaptures(this);
+		LastOwner->DestroySceneCaptures(this);
 	}
 }
 
@@ -178,7 +185,7 @@ void UCompositeLayerSingleLightShadow::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	OnRemoved(GetWorld()); // Redundant remove call for safety
+	OnRemoved(GetTypedOuter<ACompositeActor>()); // Redundant remove call for safety
 }
 
 #if WITH_EDITOR
@@ -201,6 +208,19 @@ void UCompositeLayerSingleLightShadow::PostEditUndo()
 	SetShadowCastingActors(MoveTemp(ShadowCastingActors));
 }
 #endif
+
+void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
+{
+	/**
+	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
+	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
+	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
+	*/
+	if (CachedSceneDepthCapture.IsValid())
+	{
+		UpdateSceneCaptureComponents(*CachedSceneDepthCapture);
+	}
+}
 
 bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
@@ -299,34 +319,13 @@ void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<TSoftObject
 		CachedSceneDepthCapture = FindOrCreateSceneDepthCapture(*CompositeActor);
 	}
 	
-	// Early exit if the cached scene depth capture is still not valid
-	if (!CachedSceneDepthCapture.IsValid())
+	if (CachedSceneDepthCapture.IsValid())
 	{
-		return;
+		// First, we empty hidden actors since our previous logic used them
+		CachedSceneDepthCapture->HiddenActors.Empty();
+
+		UpdateSceneCaptureComponents(*CachedSceneDepthCapture);
 	}
-
-	// First, we empty hidden actors since our previous logic used them
-	CachedSceneDepthCapture->HiddenActors.Empty();
-
-	// Collect & set hidden primitive components
-	TArray<TWeakObjectPtr<UPrimitiveComponent> > HiddenComponents;
-	HiddenComponents.Reserve(ShadowCastingActors.Num());
-
-	for (const TSoftObjectPtr<AActor>& SoftActor : ShadowCastingActors)
-	{
-		if (const AActor* Actor = SoftActor.Get())
-		{
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					HiddenComponents.Add(PrimitiveComponent);
-				}
-			}
-		}
-	}
-
-	CachedSceneDepthCapture->HiddenComponents = HiddenComponents;
 }
 
 UCompositeSceneCapture2DComponent* UCompositeLayerSingleLightShadow::FindOrCreateSceneDepthCapture(ACompositeActor& InOuter) const
@@ -362,6 +361,26 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSingleLightShadow::FindOrCreat
 	}
 
 	return ShadowMapCapture;
+}
+
+void UCompositeLayerSingleLightShadow::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const
+{
+	// Collect & set hidden primitive components
+	SceneCaptureComponent.HiddenComponents.Reset(ShadowCastingActors.Num());
+
+	for (const TSoftObjectPtr<AActor>& SoftActor : ShadowCastingActors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					SceneCaptureComponent.HiddenComponents.Add(PrimitiveComponent);
+				}
+			}
+		}
+	}
 }
 
 void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2DComponent& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const

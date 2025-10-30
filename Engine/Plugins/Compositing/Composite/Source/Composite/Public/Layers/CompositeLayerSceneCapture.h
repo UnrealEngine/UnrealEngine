@@ -10,6 +10,7 @@
 
 class AActor;
 class UPrimitiveComponent;
+class USceneCaptureComponent2D;
 
 /**
 * Layer for scene capture (or custom render pass) render integration.
@@ -26,7 +27,7 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerSceneCapture();
 	
-	UE_API virtual void OnRemoved(const UWorld* World) override;
+	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) override;
 
 	//~ Begin UObject Interface
 	UE_API virtual void BeginDestroy() override;
@@ -37,6 +38,9 @@ public:
 	UE_API virtual void PostEditUndo() override;
 #endif
 	//~ End UObject Interface
+
+	/** End-of-frame update callback. */
+	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) override;
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
@@ -70,17 +74,15 @@ public:
 	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 
 private:
+
 	/** Convenience function to access the actor-managed scene capture component. */
 	class UCompositeSceneCapture2DComponent* GetSceneCaptureComponent() const;
 
-	/** Cache scene capture visibility on registered mesh actors primitives. */
-	void CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives);
-
 	/** Update scene capture visibility on registered mesh actors primitives. */
-	void UpdatePrimitiveVisibilityState();
-	
-	/** Restore scene capture visibility on registered mesh actors primitives. */
-	void RestorePrimitiveVisibilityState();
+	void UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly) const;
+
+	/** Update scene capture show only components. */
+	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
 
 	/**
 	 * List of actors to be rendered from the scene capture.
@@ -89,10 +91,6 @@ private:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> Actors;
-
-	/** Cached visibility in scene capture state to restore initial values. */
-	UPROPERTY()
-	TMap<TWeakObjectPtr<UPrimitiveComponent>, bool> CachedVisibilityInSceneCapture;
 
 	/** Visibility setting applied to registered actors. By default, registered meshes will only be visible in scene captures and no longer in the main render. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibleInSceneCaptureOnly, BlueprintSetter = SetVisibleInSceneCaptureOnly, Category = "", meta = (AllowPrivateAccess = true))

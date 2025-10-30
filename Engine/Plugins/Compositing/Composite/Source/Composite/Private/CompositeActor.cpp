@@ -395,7 +395,7 @@ void ACompositeActor::Destroyed()
 		// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
 		if (Layer != nullptr)
 		{
-			Layer->OnRemoved(GetWorld());
+			Layer->OnRemoved(this);
 		}
 	}
 }
@@ -501,7 +501,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 				{
 					if (!CompositeLayers.Contains(PreEditCompositeLayer))
 					{
-						PreEditCompositeLayer->OnRemoved(GetWorld());
+						PreEditCompositeLayer->OnRemoved(this);
 					}
 				}
 			}
@@ -547,7 +547,7 @@ void ACompositeActor::PostEditUndo()
 		{
 			if (!CompositeLayers.Contains(PreEditCompositeLayer))
 			{
-				PreEditCompositeLayer->OnRemoved(GetWorld());
+				PreEditCompositeLayer->OnRemoved(this);
 			}
 		}
 	}
@@ -687,7 +687,7 @@ void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 		{
 			if (!InLayers.Contains(PreviousLayer))
 			{
-				PreviousLayer->OnRemoved(GetWorld());
+				PreviousLayer->OnRemoved(this);
 			}
 		}
 	}

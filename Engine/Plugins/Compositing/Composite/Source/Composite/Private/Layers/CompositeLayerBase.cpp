@@ -25,7 +25,11 @@ UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitial
 #endif
 }
 
-UCompositeLayerBase::~UCompositeLayerBase() = default;
+UCompositeLayerBase::~UCompositeLayerBase()
+{
+	constexpr bool bEnabled = false;
+	RegisterEndOfFrameUpdate(bEnabled);
+}
 
 
 #if WITH_EDITOR
@@ -67,6 +71,12 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif //WITH_EDITOR
 
+void UCompositeLayerBase::OnRemoved(ACompositeActor* LastOwner)
+{
+	constexpr bool bEnabled = false;
+	RegisterEndOfFrameUpdate(bEnabled);
+}
+
 bool UCompositeLayerBase::IsEnabled() const
 {
 	return bIsEnabled;
@@ -75,6 +85,25 @@ bool UCompositeLayerBase::IsEnabled() const
 void UCompositeLayerBase::SetEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
+}
+
+void UCompositeLayerBase::RegisterEndOfFrameUpdate(bool bInEnabled)
+{
+	if (bInEnabled)
+	{
+		if (!OnWorldPreSendAllEndOfFrameUpdatesHandle.IsValid())
+		{
+			OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerBase::OnEndOfFrameUpdate);
+		}
+	}
+	else
+	{
+		if (OnWorldPreSendAllEndOfFrameUpdatesHandle.IsValid())
+		{
+			FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(OnWorldPreSendAllEndOfFrameUpdatesHandle);
+			OnWorldPreSendAllEndOfFrameUpdatesHandle.Reset();
+		}
+	}
 }
 
 void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const

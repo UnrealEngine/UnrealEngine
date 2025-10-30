@@ -13,10 +13,9 @@ UCompositeShadowReflectionCatcherComponent::UCompositeShadowReflectionCatcherCom
 {
 	PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
 
+	ShowFlags.SetAtmosphere(false);
 	ShowFlags.SetGrain(false);
 	ShowFlags.SetScreenSpaceReflections(false);
-	//Note: This can cause temporal ghosting artifacts on moving shadows, but remains preferable over the otherwise default shadow noise.
-	ShowFlags.SetTemporalAA(true);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -116,10 +116,7 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 	if (IsValid(Subsystem))
 	{
 		// TODO: We will need to separate the holdout feature from the custom render pass in the scene view extension, so that one can be used without the other.
-		if (UE::CompositeCore::IsRegisterPrimitivesOnTickEnabled())
-		{
-			Subsystem->RegisterPrimitives(GetPrimitives());
-		}
+		Subsystem->RegisterPrimitives(GetPrimitives());
 	}
 
 	{
@@ -191,15 +188,17 @@ void UCompositeLayerPlate::PostLoad()
 	}
 }
 
-void UCompositeLayerPlate::OnRemoved(const UWorld* World)
+void UCompositeLayerPlate::OnRemoved(ACompositeActor* LastOwner)
 {
+	Super::OnRemoved(LastOwner);
+
 	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
 	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 
 	TryCloseMediaProfileSource();
 
 	constexpr bool bApply = false;
-	PropagateStateChange(bApply, World);
+	PropagateStateChange(bApply, LastOwner ? LastOwner->GetWorld() : nullptr);
 }
 
 void UCompositeLayerPlate::OnRenderingStateChange(bool bApply)
@@ -220,7 +219,7 @@ void UCompositeLayerPlate::BeginDestroy()
 	}
 #endif // WITH_EDITOR
 
-	OnRemoved(GetWorld()); // Redundant remove call for safety
+	OnRemoved(GetTypedOuter<ACompositeActor>()); // Redundant remove call for safety
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() const

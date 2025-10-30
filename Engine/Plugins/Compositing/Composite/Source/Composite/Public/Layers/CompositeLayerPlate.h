@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CompositeLayerBase.h"
-#include "Passes/CompositePassOpenColorIO.h"
 #include "Tickable.h"
 
 #include "CompositeLayerPlate.generated.h"
@@ -44,7 +43,7 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerPlate();
 
-	UE_API virtual void OnRemoved(const UWorld* World) override;
+	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) override;
 
 	UE_API virtual void OnRenderingStateChange(bool bApply) override;
 

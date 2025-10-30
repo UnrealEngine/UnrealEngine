@@ -65,6 +65,12 @@ public:
 #endif
 
 	/**
+	 * End-of-frame update callback to inherit.
+	 * Called when enabled by RegisterEndOfFrameUpdate.
+	*/
+	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) {}
+
+	/**
 	* Called when composite actor rendering state changes.
 	* 
 	* @param bApply - Apply or remove external rendering state.
@@ -74,9 +80,9 @@ public:
 	/**
 	* Called when the layer is removed or composite actor is destroyed.
 	*
-	* @param World - World from which the layer is removed. Ignore if null.
+	* @param LastOwner - Last composite actor owner, from which the layer was removed. Ignore if null.
 	*/
-	UE_API virtual void OnRemoved(const UWorld* World) {}
+	UE_API virtual void OnRemoved(ACompositeActor* LastOwner);
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
@@ -88,6 +94,10 @@ public:
 	/** Set the enabled state. */
 	UFUNCTION(BlueprintSetter)
 	UE_API virtual void SetEnabled(bool bInEnabled);
+
+protected:
+	/** Activate the end-of-frame update callback. */
+	UE_API void RegisterEndOfFrameUpdate(bool bInEnabled);
 
 public:
 	/** Whether or not the pass is solo. */
@@ -123,6 +133,10 @@ protected:
 
 	/** Convenience function that returns the default secondary input depending on the traversal context. */
 	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FTraversalContext& InContext) const;
+
+private:
+	/** Post-viewport update callback. */
+	FDelegateHandle OnWorldPreSendAllEndOfFrameUpdatesHandle;
 };
 
 #undef UE_API

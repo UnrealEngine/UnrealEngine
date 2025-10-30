@@ -25,26 +25,6 @@ enum class ECompositeHiddenInSceneCaptureConfiguration : uint8
 	Hidden UMETA(ToolTip = "The following properties are set to true: bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden & bCastHiddenShadow."),
 };
 
-/** Primitive visibility settings cached state. */
-USTRUCT()
-struct FCompositeShadowReflectionPrimitiveState
-{
-public:
-	GENERATED_USTRUCT_BODY()
-
-	/** Hidden in scene capture. */
-	UPROPERTY()
-	bool bHiddenInSceneCapture = false;
-	
-	/** Affect indirect lighting while hidden. */
-	UPROPERTY()
-	bool bAffectIndirectLightingWhileHidden = false;
-	
-	/** Cast hidden shadow. */
-	UPROPERTY()
-	bool bCastHiddenShadow = false;
-};
-
 /**
 * Layer for shadow & reflection catching with two additional scene capture renders.
 * Primitives are rendered in one scene capture but not the other. The division of both creates a multiplicative matte that can be applied onto the plate.
@@ -61,7 +41,7 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerShadowReflection();
 
-	UE_API virtual void OnRemoved(const UWorld* World) override;
+	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) override;
 
 	//~ Begin UObject Interface
 	UE_API virtual void BeginDestroy() override;
@@ -72,6 +52,9 @@ public:
 	UE_API virtual void PostEditUndo() override;
 #endif
 	//~ End UObject Interface
+
+	/** End-of-frame update callback. */
+	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) override;
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
@@ -95,14 +78,11 @@ public:
 	ECompositeHiddenInSceneCaptureConfiguration AutoConfigureActors;
 
 private:
-	/** Cache scene capture visibility on registered mesh actors primitives. */
-	void CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives);
-
 	/** Update scene capture visibility on registered mesh actors primitives. */
-	void UpdatePrimitiveVisibilityState();
+	void UpdatePrimitiveVisibilityState(bool bInHiddenInSceneCapture, bool bInAffectIndirectLightingWhileHidden, bool bInCastHiddenShadow);
 
-	/** Restore scene capture visibility on registered mesh actors primitives. */
-	void RestorePrimitiveVisibilityState();
+	/** Update scene capture hidden components. */
+	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
 
 	/** Find or create scene captures with CG and without CG. */
 	TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> FindOrCreateSceneCapturePair(ACompositeActor& InOuter) const;
@@ -111,10 +91,6 @@ private:
 	/** List of reflection & shadow caster actors. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "")
 	TArray<TSoftObjectPtr<AActor>> Actors;
-
-	/** Cached visibility in scene capture state to restore initial values. */
-	UPROPERTY()
-	TMap<TWeakObjectPtr<UPrimitiveComponent>, FCompositeShadowReflectionPrimitiveState> CachedVisibilityInSceneCapture;
 
 	/** Cached pointer to the scene captures with CG and without CG. */
 	mutable TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> CachedSceneCaptures;

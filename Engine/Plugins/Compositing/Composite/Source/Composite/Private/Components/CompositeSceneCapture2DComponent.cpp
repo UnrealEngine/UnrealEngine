@@ -43,13 +43,18 @@ UCompositeSceneCapture2DComponent::UCompositeSceneCapture2DComponent(const FObje
 	PostProcessSettings.bOverride_LumenRayLightingMode = true;
 	PostProcessSettings.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLighting;
 
-	ShowFlags.SetAtmosphere(false);
+	ShowFlags.SetDeferredAtmospherePass(false);
+	ShowFlags.SetCloud(false);
 	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
 	ShowFlags.SetBloom(false);
 	ShowFlags.SetEyeAdaptation(false);
 	ShowFlags.SetLocalExposure(false);
 	ShowFlags.SetPostProcessMaterial(false);
-
+	/**
+	 * This can cause temporal ghosting artifacts on moving shadows, but remains preferable over the otherwise default shadow noise.
+	 * Automtically ignored with custom render passes, where post-processing does not apply.
+	 */
+	ShowFlags.SetTemporalAA(true);
 }
 
 void UCompositeSceneCapture2DComponent::BeginDestroy()
