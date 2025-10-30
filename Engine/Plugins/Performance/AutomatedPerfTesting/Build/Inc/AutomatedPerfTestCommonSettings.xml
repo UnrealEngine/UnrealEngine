@@ -43,7 +43,8 @@
 	<Option Name="NullOSSPlatforms" DefaultValue="Android" Description=""/>
 
 	<!-- Override build version with given value. If this value is empty, APT will use default build version-->
-	<Property Name="BuildVersion" Value="$(APTBuildVersion)"/> 
+	<Property Name="BuildVersion" Value="$(APTBuildVersion)"/>
+	<Property Name="BuildVersion" Value="$(APTTestBuildVersion)" If="$(IsPreflight)"/>
 
 	<!-- Plugin-provided tests -->
 	<Option Name="WithAPTSequenceTests" DefaultValue="true" Restrict="true|false" Description="Whether to run Auto Perf Test sequence flythrough test." />
