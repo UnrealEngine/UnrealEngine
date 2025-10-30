@@ -9586,6 +9586,11 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoad(FAsyncLoadingThread
 		// End async loading, simulates EndLoad
 		Package->EndAsyncLoad();
 	}
+	else
+	{
+		// On failure, just move to the next step
+		Package->ProcessedExportBundlesCount = Package->Data.TotalExportBundleCount;
+	}
 
 	if (LoadingState == EEventLoadNodeExecutionResult::Timeout)
 	{
@@ -9710,6 +9715,11 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoad(FAsyncLoadi
 
 			++Package->ProcessedExportBundlesCount;
 		}
+	}
+	else
+	{
+		// On failure, just move to the next step
+		Package->ProcessedExportBundlesCount = Package->Data.TotalExportBundleCount;
 	}
 
 	if (LoadingState == EEventLoadNodeExecutionResult::Timeout)
