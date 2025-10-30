@@ -224,8 +224,11 @@ void UBaseDynamicMeshComponent::OnRenderingStateChanged(bool bForceImmedateRebui
 {
 	if (bForceImmedateRebuild)
 	{
-		// finish any drawing so that we can be certain our SceneProxy is no longer in use before we rebuild it below
-		FlushRenderingCommands();
+		if (GetSceneProxy())
+		{
+			// finish any drawing so that we can be certain our SceneProxy is no longer in use before we rebuild it below
+			FlushRenderingCommands();
+		}
 
 		// force immediate rebuild of the SceneProxy
 		if (IsRegistered())
