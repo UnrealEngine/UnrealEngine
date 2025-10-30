@@ -131,13 +131,31 @@ public:
 	IRISCORE_API void CollectObjectReferences(FNetSerializationContext& Context, FNetReferenceCollector& Collector) const;
 
 	/** Adds a reference. A blob is created with reference count zero. */
-	void AddRef() const { ++RefCount; }
+	void AddRef() const
+	{ 
+		UE_AUTORTFM_OPEN
+		{
+			++RefCount;
+		};
+		UE_AUTORTFM_ONABORT(this)
+		{
+			--RefCount;
+		};
+	}
 
 	/** Removes a reference. When the reference count reaches zero the blob will be deleted. A blob is created with reference count zero. */
 	IRISCORE_API void Release() const;
 
 	/** Returns the reference count.  A blob is created with reference count zero. */
-	int32 GetRefCount() const { return RefCount; }
+	int32 GetRefCount() const
+	{
+		int32 ReturnVal = 0;
+		UE_AUTORTFM_OPEN
+		{
+			ReturnVal = RefCount;
+		};
+		return ReturnVal;
+	}
 
 	/* Returns true if the blob has additional exports to add. */
 	bool HasExports() const { return EnumHasAnyFlags(GetCreationInfo().Flags, ENetBlobFlags::HasExports); }
@@ -178,7 +196,7 @@ protected:
 	FQuantizedBlobState QuantizedBlobState;
 
 private:
-	mutable int32 RefCount;
+	mutable std::atomic<int32> RefCount;
 };
 
 /**

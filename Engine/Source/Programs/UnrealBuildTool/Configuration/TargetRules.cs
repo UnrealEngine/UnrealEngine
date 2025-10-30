@@ -1442,6 +1442,14 @@ namespace UnrealBuildTool
 		private bool? bWithPushModelOverride;
 
 		/// <summary>
+		/// When enabled, certain thread safety mechanisms will be removed from Iris code
+		/// this may result in a small cpu perf gain if running a single-threaded server
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-ExcludeParallelIrisSupport", Value = "true")]
+		public bool bExcludeParallelIrisSupport { get; set; } = false;
+
+		/// <summary>
 		/// Whether to include stats support even without the engine.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

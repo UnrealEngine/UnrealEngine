@@ -308,6 +308,8 @@ protected:
 	// Creates a persistent copy of the input struct 
 	FNetTokenStoreKey GetOrCreatePersistentState(const T& InNetTokenData)
 	{
+		UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
+
 		LLM_SCOPE_BYTAG(NetTokenStructState);
 		const uint64 HashKey = InNetTokenData.GetUniqueKey();
 		if (HashToKey.Contains(HashKey))

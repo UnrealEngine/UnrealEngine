@@ -17,7 +17,7 @@ namespace UE::Net::Private
 	 * Each split NetBlob will reserve unique sequence numbers for all of its parts. If there are multiple ReplicationSystems sharing the atomic adds relatively little growing of the sequence numbers.
 	 * Splitting blobs is a special case mainly used to enable replicating very large objects.
 	 */
-	static uint32 PartialNetBlobGlobalSequenceNumber;
+	static std::atomic<uint32> PartialNetBlobGlobalSequenceNumber;
 }
 
 namespace UE::Net
@@ -271,8 +271,15 @@ void FPartialNetBlob::SplitPayload(const FPartialNetBlob::FPayloadSplitParams& S
 	OutPartialBlobs.Reserve(OutPartialBlobs.Num() + int32(PartialBlobCount));
 	
 	// Reserve sequence numbers for all parts. 
-	uint32 SequenceNumber = Private::PartialNetBlobGlobalSequenceNumber;
-	Private::PartialNetBlobGlobalSequenceNumber += PartialBlobCount;
+	uint32 SequenceNumber = 0;
+	// We do not currently run SplitPayload in a closed AutoRTFM scope, but it is acceptable for the sequence number to
+	// increase and never roll back, so this makes it safe to access this atomic in a closed scope in the future
+	UE_AUTORTFM_OPEN
+	{
+		SequenceNumber = Private::PartialNetBlobGlobalSequenceNumber;
+		Private::PartialNetBlobGlobalSequenceNumber += PartialBlobCount;
+	};
+	
 
 	uint32 PayloadBitOffset = 0U;
 

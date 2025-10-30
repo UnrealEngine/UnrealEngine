@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Iris/IrisConfig.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/Core/NetToken/NetToken.h"
 #include "UObject/NameTypes.h"
 #include "Containers/Array.h"
@@ -178,6 +180,22 @@ protected:
 private:
 	friend FNetTokenStore;
 	FNetToken::FTypeId TypeId;
+};
+
+/**
+* A helper RAII class to allow thread-safe access to NetTokenStore
+* When making calls to the FNetTokenStore in a parallel phase, first create FScopedNetTokenStoreAccess to
+* ensure that the access is threadsafe during the lifetime of the FScopedNetTokenStoreAccess object.
+*/
+class FScopedNetTokenStoreAccess
+{
+public:
+	IRISCORE_API explicit FScopedNetTokenStoreAccess(const FNetTokenStore* InTokenStore);
+
+	IRISCORE_API ~FScopedNetTokenStoreAccess();
+
+private:
+	const FNetTokenStore* TokenStore = nullptr;
 };
 
 /**
@@ -369,7 +387,15 @@ public:
 	{
 		return InternalReadNetToken(Ar, FNetToken::InvalidTokenTypeId);
 	}
-	
+
+#if UE_SUPPORT_PARALLEL_IRIS
+protected:
+	friend FScopedNetTokenStoreAccess;
+
+	//Coarse grain mutex which is used to protect access of all NetTokenStore, NetTokenStoreState and NetTokenDataStore. 
+	mutable FTransactionallySafeCriticalSection NetTokenStoreCS;
+#endif
+
 private:
 
 	friend UNetTokenDataStream;
@@ -407,6 +433,7 @@ private:
 
 inline FNetTokenDataStore::FNetTokenStoreKey FNetTokenDataStore::GetNextNetTokenStoreKey()
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
 	uint32 NextTokenStoreKeyIndex = (uint32)StoredTokens.Num();
 	if (ensure(NextTokenStoreKeyIndex < FNetToken::MaxNetTokenCount))
 	{

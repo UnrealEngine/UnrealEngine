@@ -60,6 +60,8 @@ public:
 				return false;
 			}
 
+			UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess NetTokenStoreAccess(NetTokenStore));
+
 			UPackageMapClient* PackageMapClient = Cast<UPackageMapClient>(Map);
 			if (PackageMapClient && PackageMapClient->GetConnection() && PackageMapClient->GetConnection()->IsReplay())
 			{
@@ -79,6 +81,8 @@ public:
 			{
 				return false;
 			}
+
+			UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess NetTokenStoreAccess(NetTokenStore));
 
 			UPackageMapClient* PackageMapClient = Cast<UPackageMapClient>(Map);
 			if (PackageMapClient && PackageMapClient->GetConnection() && PackageMapClient->GetConnection()->IsReplay())

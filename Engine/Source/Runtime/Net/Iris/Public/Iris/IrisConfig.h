@@ -44,3 +44,16 @@ IRISCORE_API EReplicationSystem GetUseIrisReplicationCmdlineValue();
 #ifndef UE_NET_ASYNCLOADING_DEBUG
 #	define UE_NET_ASYNCLOADING_DEBUG !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #endif
+
+// Controls whether we compile in thread safety mechanisms into Iris. Will add a small amount of overhead
+// due to mutex locking, but this is required when running Iris phases in parallel
+#ifndef UE_SUPPORT_PARALLEL_IRIS
+#define UE_SUPPORT_PARALLEL_IRIS 0
+#endif
+
+/** Enables thread safety logic inside UE_IRIS_PARALLEL_EXPR brackets - required when running Iris in parallel */
+#if UE_SUPPORT_PARALLEL_IRIS
+#define UE_IRIS_PARALLEL_EXPR(expr) expr
+#else
+#define UE_IRIS_PARALLEL_EXPR(expr) (void)0
+#endif

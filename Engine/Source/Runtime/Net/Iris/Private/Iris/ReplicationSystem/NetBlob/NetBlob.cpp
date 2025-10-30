@@ -124,10 +124,13 @@ void FNetBlob::DeserializeBlob(FNetSerializationContext& Context)
 
 void FNetBlob::Release() const
 {
-	if (--RefCount == 0)
+	UE_AUTORTFM_ONCOMMIT(this)
 	{
-		delete this;
-	}
+		if (--RefCount == 0)
+		{
+			delete this;
+		}
+	};
 }
 
 TArrayView<const FNetObjectReference> FNetBlob::GetNetObjectReferenceExports() const

@@ -227,6 +227,8 @@ namespace UnrealBuildTool
 
 		public bool bWithPushModel => Inner.bWithPushModel;
 
+		public bool bExcludeParallelIrisSupport => Inner.bExcludeParallelIrisSupport;
+
 		public bool bCompileWithStatsWithoutEngine => Inner.bCompileWithStatsWithoutEngine;
 
 		public bool bCompileWithPluginSupport => Inner.bCompileWithPluginSupport;

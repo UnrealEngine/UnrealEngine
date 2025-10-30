@@ -48,14 +48,18 @@ FNetToken FNameTokenStore::GetOrCreateToken(FName Name)
 
 FNetTokenDataStore::FNetTokenStoreKey FNameTokenStore::GetOrCreateTokenStoreKey(FName Name)
 {
-	if (const FNetTokenStoreKey* ExistingKey = FNameToKey.Find(Name))
 	{
-		return *ExistingKey;
+		UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameReadLock(NameTokenStoreMutex, SLT_ReadOnly));
+		if (const FNetTokenStoreKey* ExistingKey = FNameToKey.Find(Name))
+		{
+			return *ExistingKey;
+		}
 	}
 
 	const FNetTokenStoreKey NewKey = GetNextNetTokenStoreKey();
 	if (NewKey.IsValid())
 	{
+		UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameWriteLock(NameTokenStoreMutex, SLT_Write));
 		StoredFNames.Add(Name);
 		FNameToKey.Add(Name, NewKey);
 

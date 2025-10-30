@@ -25,6 +25,8 @@ inline const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name) { re
 
 NETCORE_API void ResetPersistentNetDebugNameIds();
 
+NETCORE_API FNetDebugName const* GetReliabilityNetDebugName(bool bIsReliable);
+
 }
 
 inline const TCHAR* ToCStr(const UE::Net::FNetDebugName* DebugName)

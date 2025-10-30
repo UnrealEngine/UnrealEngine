@@ -8,6 +8,12 @@
 #include "Misc/MemStack.h"
 #include "Misc/ScopeLock.h"
 
+
+namespace UE::Net::Private
+{
+	static FNetDebugName const* ReliabilityNetDebugNames[2];
+}
+
 namespace UE::Net
 {
 
@@ -46,6 +52,11 @@ FPersistentNetDebugNames& FPersistentNetDebugNames::Get()
 	{
 		FCoreDelegates::OnExit.AddStatic(&TearDown);
 		Singleton.bIsInitialized = true;
+
+#if UE_NET_TRACE_ENABLED
+		Private::ReliabilityNetDebugNames[0] = UE::Net::CreatePersistentNetDebugName(TEXT("Unreliable"));
+		Private::ReliabilityNetDebugNames[1] = UE::Net::CreatePersistentNetDebugName(TEXT("Reliable"));
+#endif
 	}
 
 	return Singleton;
@@ -105,6 +116,11 @@ bool FPersistentNetDebugNames::CreatePersistentNetDebugName(const TCHAR* Name, u
 	OutDebugName = PersistentName;
 
 	return true;
+}
+
+FNetDebugName const* GetReliabilityNetDebugName(bool bIsReliable)
+{
+	return Private::ReliabilityNetDebugNames[bIsReliable ? 1 : 0];
 }
 
 const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name, uint32 NameLen)

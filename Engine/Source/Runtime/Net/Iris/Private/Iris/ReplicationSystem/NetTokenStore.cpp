@@ -70,6 +70,8 @@ FNetTokenDataStore::~FNetTokenDataStore()
 
 FNetTokenDataStore::FNetTokenStoreKey FNetTokenDataStore::GetTokenKey(FNetToken Token, const FNetTokenStoreState& TokenStoreState) const
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
+
 	if (Token.GetTypeId() == GetTypeId())
 	{
 		const TArray<FNetTokenStoreKey>& TokenStoreKeysForType = TokenStoreState.TokenInfoArray[GetTypeId()];
@@ -86,6 +88,8 @@ FNetTokenDataStore::FNetTokenStoreKey FNetTokenDataStore::GetTokenKey(FNetToken 
 
 FNetToken FNetTokenDataStore::CreateAndStoreTokenForKey(FNetTokenStoreKey Key)
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
+
 	FNetTokenStoreState& LocalNetTokenStoreState = *TokenStore.GetLocalNetTokenStoreState();
 
 	// The LocalNetTokenStoreState always maps locally assigned tokens -> Key (Index)
@@ -109,12 +113,15 @@ FNetToken FNetTokenDataStore::CreateAndStoreTokenForKey(FNetTokenStoreKey Key)
 
 void FNetTokenDataStore::StoreTokenForKey(FNetTokenStoreKey Key, FNetToken NetToken)
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
+
 	// The stored tokens array contains the current NetToken associated with the Key (Index), but it can be updated to use an authoritative token instead.
 	StoredTokens[Key.GetKeyIndex()] = NetToken;
 }
 
 FNetToken FNetTokenDataStore::GetNetTokenFromKey(FNetTokenStoreKey Key) const
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(&TokenStore));
 	return StoredTokens[Key.GetKeyIndex()];
 }
 
@@ -373,6 +380,8 @@ void FNetTokenStore::WriteTokenData(FNetSerializationContext& Context, const FNe
 {
 	if (NetToken.IsValid())
 	{
+		UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(this));
+
 		FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
 
 		const FNetTokenStoreKey& TokenKey = LocalNetTokenStoreState->TokenInfoArray[NetToken.GetTypeId()][NetToken.GetIndex()];
@@ -386,6 +395,8 @@ void FNetTokenStore::WriteTokenData(FArchive& Ar, const FNetToken NetToken, UPac
 {
 	if (NetToken.IsValid())
 	{
+		UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(this));
+
 		const FNetToken::FTypeId TokenTypeId = NetToken.GetTypeId();
 
 		// We cannot write token data for bad tokens
@@ -404,6 +415,7 @@ void FNetTokenStore::WriteTokenData(FArchive& Ar, const FNetToken NetToken, UPac
 
 bool FNetTokenStore::ValidateAndStoreNetTokenData(FNetTokenDataStore& DataStore, FNetTokenStoreState& RemoteNetTokenStoreState, const FNetToken NetToken, const FNetTokenStoreKey StoreKey)
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(this));
 	if (!StoreKey.IsValid() || !RemoteNetTokenStoreState.ReserveTokenCount(NetToken.GetTypeId(), NetToken.GetIndex() + 1))
 	{
 		return false;
@@ -437,6 +449,8 @@ void FNetTokenStore::ReadTokenData(FNetSerializationContext& Context, const FNet
 {
 	if (NetToken.IsValid())
 	{
+		UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(this));
+
 		FNetBitStreamReader* Reader = Context.GetBitStreamReader();
 
 		FNetToken::FTypeId TokenTypeId = NetToken.GetTypeId();
@@ -466,6 +480,8 @@ void FNetTokenStore::ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetT
 {
 	if (NetToken.IsValid())
 	{
+		UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(this));
+
 		// Read type
 		FNetToken::FTypeId TokenTypeId = NetToken.GetTypeId();
 
@@ -547,6 +563,8 @@ void FNetTokenStore::AppendExport(FNetSerializationContext& Context, FNetToken N
 
 TArray<FNetToken> FNetTokenStore::GetAllNetTokens() const
 {
+	UE_IRIS_PARALLEL_EXPR(FScopedNetTokenStoreAccess ScopeAccess(this));
+	
 	TArray<FNetToken> Result;
 
 	const FNetTokenStoreState* TokenStoreState = GetLocalNetTokenStoreState();
@@ -563,7 +581,25 @@ TArray<FNetToken> FNetTokenStore::GetAllNetTokens() const
 	return MoveTemp(Result);
 }
 
+FScopedNetTokenStoreAccess::FScopedNetTokenStoreAccess(const FNetTokenStore* InTokenStore)
+{
+#if UE_SUPPORT_PARALLEL_IRIS
+	check(InTokenStore);
+	InTokenStore->NetTokenStoreCS.Lock();
+	TokenStore = InTokenStore;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 }
+
+FScopedNetTokenStoreAccess::~FScopedNetTokenStoreAccess()
+{
+#if UE_SUPPORT_PARALLEL_IRIS
+	check(TokenStore);
+
+	TokenStore->NetTokenStoreCS.Unlock();
+#endif // UE_SUPPORT_PARALLEL_IRIS
+}
+
+} //namespace UE::Net
 
 uint32 UNetTokenTypeIdConfig::GetTypeID(const FString& TypeName) const
 {
