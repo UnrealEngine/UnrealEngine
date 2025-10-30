@@ -8,8 +8,8 @@
 #include "IContentBrowserSingleton.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/AssetRegistryTagsContext.h"
-
 #include "ControlRigEditor.h"
+#include "ControlRigShowSchematicViewportOverride.h"
 #include "FrontendFilterBase.h"
 #include "Editor/RigVMEditorTools.h"
 #include "Styling/SlateIconFinder.h"
@@ -74,7 +74,8 @@ void SRigModuleAssetBrowser::RefreshView()
 	AssetPickerConfig.GetCurrentSelectionDelegates.Add(&GetCurrentSelectionDelegate);
 	AssetPickerConfig.bAllowNullSelection = false;
 	AssetPickerConfig.bFocusSearchBoxWhenOpened = false;
-	AssetPickerConfig.bAllowDragging = true;
+	AssetPickerConfig.bAllowDragging = true;	
+	AssetPickerConfig.OnAssetsDragged.BindSP(this, &SRigModuleAssetBrowser::OnAssetsDragged);
 	AssetPickerConfig.bAllowRename = false;
 	AssetPickerConfig.bForceShowPluginContent = true;
 	AssetPickerConfig.bForceShowEngineContent = true;
@@ -191,6 +192,21 @@ void SRigModuleAssetBrowser::OnAssetDoubleClicked(const FAssetData& AssetData)
 	{
 		EditorSubsystem->OpenEditorForAsset(AssetData.ToSoftObjectPath());
 	}
+}
+
+void SRigModuleAssetBrowser::OnAssetsDragged(const TArray<FAssetData>& Assets)
+{	
+	// Show the schematic viewport during drag-dropping assets, 
+	// on the next tick when FSlateApplication::IsDragDropping is true
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda(
+		[WeakThis = AsWeak(), this]()
+		{
+			if (WeakThis.IsValid())
+			{
+				constexpr bool bForceShowSchematicViewport = true;
+				ShowSchematicViewportOverride.OverrideDuringDragDrop(bForceShowSchematicViewport);
+			}
+		}));
 }
 
 TSharedRef<SToolTip> SRigModuleAssetBrowser::CreateCustomAssetToolTip(FAssetData& AssetData)
