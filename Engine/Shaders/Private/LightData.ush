@@ -620,12 +620,16 @@ FDeferredLightData ConvertToDeferredLight(const FLocalLightData In)
 
 FDeferredLightData ConvertToDeferredLight_Mobile(const FLocalLightData In)
 {
-#if MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-	return ConvertToDeferredLight(In);
-#else
 	half4 OutPreviewShadowMapChannelMask = 0;
 	uint OutLightingChannelMask = LIGHTING_CHANNEL_MASK;
 	FDeferredLightData Out = ConvertToDeferredLight(In, 1.0f, OutPreviewShadowMapChannelMask, OutLightingChannelMask);	
+
+#if MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
+	if (!Out.bRectLight)
+	{
+		return ConvertToDeferredLight(In);
+	}
+#endif
 
 	// Override value for performance on mobile
 	Out.SoftSourceRadius= 0;
@@ -647,7 +651,6 @@ FDeferredLightData ConvertToDeferredLight_Mobile(const FLocalLightData In)
 	}
 
 	return Out;
-#endif // MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
 }
 
 FLightShaderParameters ConvertToLightShaderParameters(FDeferredLightData In)

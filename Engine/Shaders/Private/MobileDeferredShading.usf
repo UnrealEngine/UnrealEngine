@@ -327,6 +327,14 @@ void MobileRadialLightPS(
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
 	FDeferredLightData LightData = InitDeferredLightFromLightParameters(GetRootLightShaderParameters(), RADIAL_LIGHT_TYPE);
 		
+#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+	if(LightData.bRectLight && GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
+	{
+		// SSS has issues with rect light. Will be fixed in upcoming version
+		 GBuffer.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
+	}
+#endif
+
 #if !SIMPLE_LIGHT
 	// Affect the light color by any other shadow/transmittance before the lighting is evaluated
 	half Attenuation = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
