@@ -136,7 +136,7 @@ const FString& FBuilderModule::GetVersionString() const
 		VersionString = FString::Printf(TEXT("%s_CONSTRAINED%s%s%s%s"), *FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER).ToString(EGuidFormats::DigitsWithHyphens),
 										NANITE_USE_UNCOMPRESSED_VERTEX_DATA ? TEXT("_UNCOMPRESSED") : TEXT(""),
 										bVoxelsSupported ? TEXT("_VOXEL") : TEXT(""),
-										bAssembliesSupported ? TEXT("_ASSEMBLIES") : TEXT(""),
+										bAssembliesSupported ? TEXT("_ASSEMBLIES2") : TEXT(""),
 										bBuildImposters ? TEXT("_IMPOSTERS") : TEXT(""));
 
 		VersionString.Appendf(TEXT("_METIS_%d_%d_%d"), METIS_VER_MAJOR, METIS_VER_MINOR, METIS_VER_SUBMINOR);

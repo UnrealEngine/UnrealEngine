@@ -25,6 +25,7 @@ struct FIntermediateNode
 	TArray< uint32 >	Children;
 
 	bool IsLeaf() const { return PartIndex != MAX_uint32; }
+	bool IsAssemblyRef() const { return NewAssemblyInstanceIndex != MAX_uint32; }
 };
 
 struct FHierarchyNode
@@ -659,10 +660,11 @@ static uint32 BuildHierarchy(
 			{
 				// Build a hierarchy for the mip level
 				uint32 NodeIndex = BuildHierarchyTopDown(Nodes, NodesByMip[MipLevel], true);
+				const FIntermediateNode& Node = Nodes[NodeIndex];
 
-				if (Nodes[NodeIndex].IsLeaf() || Nodes[NodeIndex].Children.Num() == NANITE_MAX_BVH_NODE_FANOUT)
+				if (Node.IsLeaf() || Node.IsAssemblyRef() || Node.Children.Num() == NANITE_MAX_BVH_NODE_FANOUT)
 				{
-					// Leaf or filled node. Just add it.
+					// Leaf, assembly reference or filled node. Just add it.
 					LevelRoots.Add(NodeIndex);
 				}
 				else
