@@ -2222,6 +2222,48 @@ void InjectSimpleTranslucencyLightingVolumeArray(
 	}
 }
 
+class FFrustumCullVoxelsCS : public FGlobalShader
+{
+public:
+	static const int32 NumCameraFrustumPlanes = 5;
+
+	DECLARE_GLOBAL_SHADER(FFrustumCullVoxelsCS)
+	SHADER_USE_PARAMETER_STRUCT(FFrustumCullVoxelsCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWVoxelAllocator0)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWVoxelAllocator1)
+		SHADER_PARAMETER(uint32, NumVoxels)
+		SHADER_PARAMETER_ARRAY(FVector4f, CameraFrustumPlanes, [NumCameraFrustumPlanes])
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	static int32 GetGroupSize()
+	{
+		return 4;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EShaderPermutationPrecacheRequest::NotPrecached;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FFrustumCullVoxelsCS, "/Engine/Private/TranslucentLightingShaders.usf", "FrustumCullVoxelsCS", SF_Compute);
+
 class FDebugTranslucencyLightingVolumeCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDebugTranslucencyLightingVolumeCS)
@@ -2230,8 +2272,13 @@ class FDebugTranslucencyLightingVolumeCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, InnerVolumeMarkTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, OuterVolumeMarkTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, VolumeMarkTexture0)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, VolumeMarkTexture1)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, VoxelAllocator0)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, VoxelAllocator1)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, FrustumCullVoxelAllocator0)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, FrustumCullVoxelAllocator1)
+		SHADER_PARAMETER(uint32, NumVoxels)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -2271,8 +2318,10 @@ static void DrawDebugTranslucencyLightingVolume(
 	}
 
 	const FIntVector TranslucencyLightingVolumeDim(GetTranslucencyLightingVolumeDim());
+	const uint32 NumVoxels = TranslucencyLightingVolumeDim.X * TranslucencyLightingVolumeDim.Y * TranslucencyLightingVolumeDim.Z;
 
 	FRDGTextureRef DummyTexture = GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder);
+	FRDGBufferRef DummyAllocatorBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), IsTranslucencyLightingVolumeUsingVoxelMarking() ? 0 : NumVoxels);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
@@ -2280,27 +2329,77 @@ static void DrawDebugTranslucencyLightingVolume(
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE(GraphBuilder, "View%d", ViewIndex);
 
-		FDebugTranslucencyLightingVolumeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugTranslucencyLightingVolumeCS::FParameters>();
-		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-		PassParameters->InnerVolumeMarkTexture = View.TranslucencyVolumeMarkData[0].MarkTexture ? View.TranslucencyVolumeMarkData[0].MarkTexture : DummyTexture;
-		PassParameters->OuterVolumeMarkTexture = View.TranslucencyVolumeMarkData[1].MarkTexture ? View.TranslucencyVolumeMarkData[1].MarkTexture : DummyTexture;
-
 		ShaderPrint::SetEnabled(true);
-		ShaderPrint::RequestSpaceForLines(128u);
+		ShaderPrint::RequestSpaceForLines(12 * int32(NumVoxels * 0.1f));
 		ShaderPrint::RequestSpaceForCharacters(128u);
-		ShaderPrint::RequestSpaceForTriangles(64u);
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
 
-		FDebugTranslucencyLightingVolumeCS::FPermutationDomain PermutationVector;
-		auto ComputeShader = View.ShaderMap->GetShader<FDebugTranslucencyLightingVolumeCS>(PermutationVector);
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyLightingVolumeDim, FDebugTranslucencyLightingVolumeCS::GetGroupSize());
+		const FViewInfo::FTranslucencyVolumeMarkData& VolumeMarkData0 = View.TranslucencyVolumeMarkData[0];
+		const FViewInfo::FTranslucencyVolumeMarkData& VolumeMarkData1 = View.TranslucencyVolumeMarkData[1];
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("DebugTranslucencyLightingVolumeCS"),
-			ComputeShader,
-			PassParameters,
-			GroupCount);
+		FRDGBufferRef FrustumCullVoxelAllocator0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("TranslucencyLightingVolume.FrustumCullVoxelAllocator"));
+		FRDGBufferRef FrustumCullVoxelAllocator1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("TranslucencyLightingVolume.FrustumCullVoxelAllocator"));
+
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FrustumCullVoxelAllocator0), 0);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FrustumCullVoxelAllocator1), 0);
+
+		{
+			FMatrix TranslatedViewProjMatrix = View.ViewMatrices.GetTranslatedViewProjectionMatrix();
+
+			FPlane FrustumPlanes[FFrustumCullVoxelsCS::NumCameraFrustumPlanes];
+			TranslatedViewProjMatrix.GetFrustumNearPlane(FrustumPlanes[0]);
+			TranslatedViewProjMatrix.GetFrustumLeftPlane(FrustumPlanes[1]);
+			TranslatedViewProjMatrix.GetFrustumRightPlane(FrustumPlanes[2]);
+			TranslatedViewProjMatrix.GetFrustumTopPlane(FrustumPlanes[3]);
+			TranslatedViewProjMatrix.GetFrustumBottomPlane(FrustumPlanes[4]);
+			static_assert(FFrustumCullVoxelsCS::NumCameraFrustumPlanes == 5, "Update code above for the new number of frustum planes");
+
+			FFrustumCullVoxelsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFrustumCullVoxelsCS::FParameters>();
+			PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+			PassParameters->RWVoxelAllocator0 = GraphBuilder.CreateUAV(FrustumCullVoxelAllocator0);
+			PassParameters->RWVoxelAllocator1 = GraphBuilder.CreateUAV(FrustumCullVoxelAllocator1);
+			PassParameters->NumVoxels = NumVoxels;
+
+			for (uint32 PlaneIndex = 0; PlaneIndex < FFrustumCullVoxelsCS::NumCameraFrustumPlanes; ++PlaneIndex)
+			{
+				PassParameters->CameraFrustumPlanes[PlaneIndex] = FVector4f(FrustumPlanes[PlaneIndex].X, FrustumPlanes[PlaneIndex].Y, FrustumPlanes[PlaneIndex].Z, FrustumPlanes[PlaneIndex].W);
+			}
+
+			FFrustumCullVoxelsCS::FPermutationDomain PermutationVector;
+			auto ComputeShader = View.ShaderMap->GetShader<FFrustumCullVoxelsCS>(PermutationVector);
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyLightingVolumeDim, FFrustumCullVoxelsCS::GetGroupSize());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("FrustumCullVoxelsCS"),
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
+
+		{
+			FDebugTranslucencyLightingVolumeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugTranslucencyLightingVolumeCS::FParameters>();
+			PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+			PassParameters->VolumeMarkTexture0 = VolumeMarkData0.MarkTexture ? VolumeMarkData0.MarkTexture : DummyTexture;
+			PassParameters->VolumeMarkTexture1 = VolumeMarkData1.MarkTexture ? VolumeMarkData1.MarkTexture : DummyTexture;
+			PassParameters->VoxelAllocator0 = GraphBuilder.CreateSRV(VolumeMarkData0.VoxelAllocator ? VolumeMarkData0.VoxelAllocator : DummyAllocatorBuffer);
+			PassParameters->VoxelAllocator1 = GraphBuilder.CreateSRV(VolumeMarkData1.VoxelAllocator ? VolumeMarkData1.VoxelAllocator : DummyAllocatorBuffer);
+			PassParameters->FrustumCullVoxelAllocator0 = GraphBuilder.CreateSRV(FrustumCullVoxelAllocator0);
+			PassParameters->FrustumCullVoxelAllocator1 = GraphBuilder.CreateSRV(FrustumCullVoxelAllocator1);
+			PassParameters->NumVoxels = NumVoxels;
+
+			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+
+			FDebugTranslucencyLightingVolumeCS::FPermutationDomain PermutationVector;
+			auto ComputeShader = View.ShaderMap->GetShader<FDebugTranslucencyLightingVolumeCS>(PermutationVector);
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyLightingVolumeDim, FDebugTranslucencyLightingVolumeCS::GetGroupSize());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("DebugTranslucencyLightingVolumeCS"),
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
 	}
 }
 
