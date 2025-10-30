@@ -3,8 +3,7 @@
 #include "ArchiveMemoryStream.h"
 
 #include "Math/NumericLimits.h"
-
-#include "trio/Stream.h"
+#include "Serialization/Archive.h"
 
 FArchiveMemoryStream::FArchiveMemoryStream(FArchive* Archive) :
 	Archive{Archive},
@@ -13,7 +12,6 @@ FArchiveMemoryStream::FArchiveMemoryStream(FArchive* Archive) :
 	check(Archive != nullptr);
 	Origin = Archive->Tell();
 }
-
 
 void FArchiveMemoryStream::seek(std::uint64_t Position)
 {
@@ -47,8 +45,7 @@ size_t FArchiveMemoryStream::read(Writable* Destination, size_t Size)
 	constexpr size_t BufferSize = 4096ul;
 	char Buffer[BufferSize];
 	size_t SizeToRead = Size;
-	while (SizeToRead > BufferSize) 
-	{
+	while (SizeToRead > BufferSize) {
 		Archive->Serialize(Buffer, BufferSize);
 		Destination->write(Buffer, BufferSize);
 		SizeToRead -= BufferSize;
@@ -69,8 +66,7 @@ size_t FArchiveMemoryStream::write(Readable* Source, size_t Size)
 	constexpr size_t BufferSize = 4096ul;
 	char Buffer[BufferSize];
 	size_t SizeToWrite = Size;
-	while (SizeToWrite > BufferSize) 
-	{
+	while (SizeToWrite > BufferSize) {
 		Source->read(Buffer, BufferSize);
 		Archive->Serialize(const_cast<char*>(Buffer), BufferSize);
 		SizeToWrite -= BufferSize;
