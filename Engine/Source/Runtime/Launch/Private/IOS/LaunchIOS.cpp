@@ -153,10 +153,13 @@ void FAppEntry::Suspend(bool bIsInterrupt)
 		}
 	}
 	
-	FGraphEventRef FlushRenderThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+	if (FTaskGraphInterface::IsRunning())
 	{
-		FlushRenderingCommands();
-	}, TStatId(), NULL, ENamedThreads::GameThread);
+		FGraphEventRef FlushRenderThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		{
+			FlushRenderingCommands();
+		}, TStatId(), NULL, ENamedThreads::GameThread);
+	}
 }
 
 void FAppEntry::Resume(bool bIsInterrupt)
