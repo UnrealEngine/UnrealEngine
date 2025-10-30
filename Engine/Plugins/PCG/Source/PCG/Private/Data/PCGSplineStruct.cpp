@@ -468,8 +468,9 @@ void FPCGSplineStruct::SetLoopKeyOffset(float LoopKeyOffset)
 	{
 		const bool bStationaryEndpoints = false;
 		const bool bLoopPositionOverride = true;
+		const float LoopPosition = LoopKeyOffset + (WarninglessSplineCurves().Position.Points.IsEmpty() ? 0.0f : WarninglessSplineCurves().Position.Points.Last().InVal);
 
-		FSpline::FUpdateSplineParams Params{ bClosedLoop, bStationaryEndpoints, ReparamStepsPerSegment, bLoopPositionOverride, LoopKeyOffset };
+		FSpline::FUpdateSplineParams Params{ bClosedLoop, bStationaryEndpoints, ReparamStepsPerSegment, bLoopPositionOverride, LoopPosition };
 		WarninglessSplineCurves().UpdateSpline(Params.bClosedLoop, Params.bStationaryEndpoints, Params.ReparamStepsPerSegment, Params.bLoopPositionOverride, Params.LoopPosition, Params.Scale3D);
 		Spline.UpdateSpline(Params);
 	}

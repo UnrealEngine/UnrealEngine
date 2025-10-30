@@ -120,7 +120,7 @@ namespace PCGSplitSpline
 			LastControlPointIndexInSegment += SplinePoints.Num();
 		}
 
-		const double LoopKeyLength = Spline->IsClosed() ? (Spline->GetLoopKeyOffset() - SplinePoints.Last().InputKey) : 1.0;
+		const double LoopKeyLength = Spline->IsClosed() ? Spline->GetLoopKeyOffset() : 1.0;
 
 		const double FirstControlKey = SplinePoints[FirstControlPointIndexInSegment].InputKey;
 		const double PreviousControlKey = FirstControlPointIndexInSegment > 0 ? SplinePoints[FirstControlPointIndexInSegment - 1].InputKey : FirstControlKey - LoopKeyLength;
@@ -393,7 +393,7 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 		// Remove values that are outside of the spline
 		const float FirstKey = SplinePoints.IsEmpty() ? 0.0f : SplinePoints[0].InputKey;
-		const float LastKey = SplinePoints.IsEmpty() ? 1.0f : (bIsClosed ? SplineData->GetLoopKeyOffset() : SplinePoints.Last().InputKey);
+		const float LastKey = SplinePoints.IsEmpty() ? 1.0f : (SplinePoints.Last().InputKey + (bIsClosed ? SplineData->GetLoopKeyOffset() : 0.0f));
 
 		// Closed loops should properly cut at key = 0 and up to the last key + 1.
 		if (bIsClosed)
