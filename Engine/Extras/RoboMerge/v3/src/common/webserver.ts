@@ -168,6 +168,14 @@ export class WebServer {
 
 		this.serverLogger.info(`Web server listening on port ${port} over ${protocol}`)
 
+		if (this.behindLoadBalancer) {
+			this.serverLogger.info(`Web server secure behind loadbalancer, running as http but presuming secure.`)
+		} else if (isSelfSecure) {
+			this.serverLogger.info(`Web server using local installed certs for https.`)
+		} else {
+			this.serverLogger.warn(`Web server may be unsecure`)
+		}
+
 		return new Promise<void>((done, _fail) => this.server!.listen(port, done))
 	}
 

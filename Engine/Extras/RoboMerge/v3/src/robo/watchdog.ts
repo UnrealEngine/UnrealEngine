@@ -84,7 +84,7 @@ const COMMAND_LINE_ARGS: {[param: string]: (Arg<any>)} = {
 	},
 	behindLoadBalancer: {
 		match: /^(-behindLoadBalancer)$/,
-		parse: _str => true,
+		parse: str => str === 'false' ? false : true,
 		env: 'ROBO_BEHIND_LOADBALANCER',
 		dflt: false
 	}

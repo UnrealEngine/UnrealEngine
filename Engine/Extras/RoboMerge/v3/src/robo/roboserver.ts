@@ -66,8 +66,8 @@ let ENVIRONMENT: {[param: string]: any}
 		},
 		behindLoadBalancer: {
 			match: /^(-behindLoadBalancer)$/,
-			parse: _str => true,
-			env: 'ROBO_BEHIND_LOAD_BALANCER',
+			parse: str => str === "false" ? false : true,
+			env: 'ROBO_BEHIND_LOADBALANCER',
 			dflt: false
 		}
 	}
