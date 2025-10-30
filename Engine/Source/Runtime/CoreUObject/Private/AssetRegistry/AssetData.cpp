@@ -592,16 +592,6 @@ UClass* FAssetData::GetClass(EResolveClass ResolveClass) const
 
 FAssetData::FChunkArrayView FAssetData::GetChunkIDs() const
 {
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Modifying the chunk IDs directly is no longer supported; use AddChunkID/SetChunkIDs/ClearChunkIDs instead
-	if (!ChunkIDs.IsEmpty())
-	{
-		UE_LOG(LogAssetData, Error, TEXT("Modifying FAssetData::ChunkIDs directly is no longer supported; use AddChunkID/SetChunkIDs/ClearChunkIDs instead."));
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-
 	return UE::AssetRegistry::GChunkArrayRegistry.GetChunkIDs(ChunkArrayRegistryHandle);
 }
 

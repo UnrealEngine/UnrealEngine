@@ -229,12 +229,6 @@ public:
 	 */
 	TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe> TaggedAssetBundles;
 
-	/** The IDs of the pakchunks this asset is located in for streaming install.  Empty if not assigned to a chunk */
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	UE_DEPRECATED(5.1, "Use SetChunkIDs/GetChunkIDs/AddChunkID instead.")
-	TArray<int32, TInlineAllocator<2>> ChunkIDs;
-#endif
-
 	COREUOBJECT_API void SetTagsAndAssetBundles(FAssetDataTagMap&& Tags);
 
 	// These are usually very small arrays and we can preallocate two elements for the same cost as one on 64-bit systems
