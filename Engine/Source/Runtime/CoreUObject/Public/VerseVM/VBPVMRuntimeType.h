@@ -54,7 +54,7 @@ struct FRuntimeType : FDynamicallyTypedValueType
 		checkf(!(GetNumBytes() & (GetMinAlignment() - 1)), TEXT("Misaligned runtime type: kind %u, %zu bytes, %u alignment"), static_cast<uint32>(InKind), GetNumBytes(), GetMinAlignment());
 	}
 
-	virtual ~FRuntimeType() = default;
+	virtual ~FRuntimeType() {} // This can _not_ be = default; for reasons I don't understand
 
 	virtual void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, const void* Data, uint32 RecursionDepth) const = 0;
 
