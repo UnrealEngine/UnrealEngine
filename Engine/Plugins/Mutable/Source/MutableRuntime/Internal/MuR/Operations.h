@@ -1056,7 +1056,7 @@ namespace UE::Mutable::Private
          
         struct MeshAddMetadataArgs
         {
-            enum class EnumFlags : uint32
+            enum class EnumFlags : uint16
             {
                 None           = 0,
                 IsTagList      = 1 << 0,
@@ -1083,6 +1083,7 @@ namespace UE::Mutable::Private
             };
 
             EnumFlags Flags; 
+			int16 BonePosePriority;
             ADDRESS Source;
             TagAddressOrUInt32ListAddress Tags;
             SkeletonIdOrUInt32ListAddress SkeletonIds;

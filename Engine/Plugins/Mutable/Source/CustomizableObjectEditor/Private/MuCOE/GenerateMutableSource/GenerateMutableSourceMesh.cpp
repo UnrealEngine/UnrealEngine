@@ -1467,6 +1467,8 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		}
 
 		MutableMesh->SetBoneMap(MutableBoneMap);
+
+		MutableMesh->BonePosePriority = Source.BonePosePriority;
 	}
 
 	if (!bIgnoreSkinning)
@@ -2651,6 +2653,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(
 	Source.MessageContext = CurrentNode;
 	Source.Component = GenerationContext.CurrentMeshComponent;
 	Source.SocketPriority = GenerationContext.SocketPriorityStack.Last();
+	Source.BonePosePriority = GenerationContext.BonePosePriorityStack.Last();
 
 	// Prepare source data for realtime morph targets
 	const UCustomizableObjectNodeSkeletalMesh* NodeTypedSkMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(CurrentNode);

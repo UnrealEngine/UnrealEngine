@@ -270,6 +270,9 @@ FMutableGraphGenerationContext::FMutableGraphGenerationContext(const TSharedPtr<
 
 	// Default SocketPriority for mesh generation.
 	SocketPriorityStack.Push(0);
+
+	// Default BonePosePriority for mesh generation.
+	BonePosePriorityStack.Push(0);
 }
 
 
@@ -1045,6 +1048,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		// All sockets from all mesh parts plugged into this group node will have the following priority when there's a socket name clash
 		GenerationContext.SocketPriorityStack.Push(TypedNodeGroup->SocketPriority);
 
+		// All bone poses from all mesh parts plugged into this group node will have the following priority when there's a EBoneUsageFlags clash
+		GenerationContext.BonePosePriorityStack.Push(TypedNodeGroup->BonePosePriority);
+
 		// Getting node Id. We may need a different ID if the group node is inside a Macro and this Macro is used more than once.
 		// Group nodes of Macros Can Not have external children so we can change their ids here safetely.
 		FGuid GroupNodeId = GenerationContext.GetNodeIdUnchecked(TypedNodeGroup);
@@ -1342,6 +1348,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		// Go back to the parent group node's socket priority if it exists
 		ensure(GenerationContext.SocketPriorityStack.Num() > 0);
 		GenerationContext.SocketPriorityStack.Pop();
+
+		// Go back to the parent group node's bone pose priority if it exists
+		ensure(GenerationContext.BonePosePriorityStack.Num() > 0);
+		GenerationContext.BonePosePriorityStack.Pop();
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))

@@ -3191,6 +3191,16 @@ namespace UE::Mutable::Private
 					{
 						Result->SkeletonIDs.Add(OpArgs.SkeletonIds.SkeletonId);
 					}
+
+					if (Result->BonePosePriority != OpArgs.BonePosePriority)
+					{
+						Result->BonePosePriority = OpArgs.BonePosePriority;
+
+						for (FMesh::FBonePose& BonePose : Result->BonePoses)
+						{
+							BonePose.BonePosePriority = OpArgs.BonePosePriority;
+						}
+					}
 				}
 
 				StoreMesh(Item, Result);

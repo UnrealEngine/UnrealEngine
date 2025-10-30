@@ -488,6 +488,10 @@ namespace UE::Mutable::Private
 			FBoneName BoneId;
 
 			EBoneUsageFlags BoneUsageFlags = EBoneUsageFlags::None;
+			
+			// Not serialized. Add Metadata may overwrite it. 
+			int16 BonePosePriority = 0;
+
 			FTransform3f BoneTransform;
 
 			inline void Serialise(FOutputArchive& arch) const;
@@ -497,6 +501,7 @@ namespace UE::Mutable::Private
 			{
 				return BoneUsageFlags == Other.BoneUsageFlags &&
 				BoneId == Other.BoneId &&
+				BonePosePriority == Other.BonePosePriority &&
 				BoneTransform.Equals(Other.BoneTransform);
 			}
 		};
@@ -506,6 +511,9 @@ namespace UE::Mutable::Private
 		 * taking into consideration the meshes being used.
 		 */
 		TMemoryTrackedArray<FBonePose> BonePoses;
+
+		/** Priority used to decide which bone pose to keep when merging two meshes with same BoneUsageFlags. Serialized in the Metadata args */
+		int16 BonePosePriority = 0;
 
 		/** Array containing the bonemaps of all surfaces in the mesh. */
 		TArray<FBoneName> BoneMap;
@@ -564,6 +572,7 @@ namespace UE::Mutable::Private
 				bEqual &= AdditionalBuffers[i] == Other.AdditionalBuffers[i];
 			}
 
+			bEqual &= BonePosePriority == Other.BonePosePriority;
 			bEqual &= BonePoses.Num() == Other.BonePoses.Num();
 			for (int32 i = 0; bEqual && i < BonePoses.Num(); ++i)
 			{

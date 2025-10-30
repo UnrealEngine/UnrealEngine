@@ -816,10 +816,16 @@ namespace UE::Mutable::Private
 							(EnumHasAnyFlags(BonePose.BoneUsageFlags, EBoneUsageFlags::Reshaped) ? 1 : 0);
 					};
 
-					if (ComputeBoneMergePriority(ResultBonePose) < ComputeBoneMergePriority(SecondBonePose))
+					const int32 ResultBonePriority = ComputeBoneMergePriority(ResultBonePose);
+					const int32 SecondBonePriority = ComputeBoneMergePriority(SecondBonePose);
+
+					if (ResultBonePriority < SecondBonePriority ||
+						(ResultBonePriority == SecondBonePriority && ResultBonePose.BonePosePriority < SecondBonePose.BonePosePriority))
 					{
 						//ResultBonePose.BoneName = SecondBonePose.BoneName;
 						ResultBonePose.BoneTransform = SecondBonePose.BoneTransform;
+						ResultBonePose.BonePosePriority = SecondBonePose.BonePosePriority;
+
 						// Merge usage flags
 						EnumAddFlags(ResultBonePose.BoneUsageFlags, SecondBonePose.BoneUsageFlags);
 					}

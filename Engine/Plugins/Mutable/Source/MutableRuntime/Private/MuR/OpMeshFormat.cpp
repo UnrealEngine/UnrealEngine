@@ -710,6 +710,7 @@ namespace UE::Mutable::Private
 		Result->AdditionalBuffers = Source->AdditionalBuffers;
 
 		Result->BonePoses = Source->BonePoses;
+		Result->BonePosePriority = Source->BonePosePriority;
 		Result->BoneMap = Source->BoneMap;
 
 		Result->SkeletonIDs = Source->SkeletonIDs;

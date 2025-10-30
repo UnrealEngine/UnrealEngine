@@ -157,6 +157,7 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPoses))
 	{
 		BonePoses = From.BonePoses;
+		BonePosePriority = From.BonePosePriority;
 	}
 
 	// Copy BoneMap
@@ -569,7 +570,7 @@ void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, const FBoneName& Bone
 	check(BonePoses.IsValidIndex(Index));
 	if (BonePoses.IsValidIndex(Index))
 	{
-		BonePoses[Index] = FBonePose{ BoneId, BoneUsageFlags, Transform };
+		BonePoses[Index] = FBonePose{ BoneId, BoneUsageFlags, 0, Transform };
 	}
 }
 

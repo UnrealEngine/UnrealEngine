@@ -814,8 +814,9 @@ namespace UE::Mutable::Private
 				TArray<FString> Tags = ReferenceMesh->Tags;
 				TArray<uint64> ResourceIds = ReferenceMesh->StreamedResources;
 				TArray<uint32> SkeletonIds = ReferenceMesh->SkeletonIDs;
+				int32 BonePosePriority = 0;
 
-				if (Mesh->Tags.Num() + Mesh->StreamedResources.Num() + Mesh->SkeletonIDs.Num() > 0)
+				if (Mesh->Tags.Num() + Mesh->StreamedResources.Num() + Mesh->SkeletonIDs.Num() > 0 || Mesh->BonePosePriority != 0)
 				{
 					for (FString& Tag : Mesh->Tags)
 					{
@@ -832,11 +833,14 @@ namespace UE::Mutable::Private
 						SkeletonIds.AddUnique(SkeletonId);
 					}
 
+					BonePosePriority = Mesh->BonePosePriority;
+
 					TSharedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(Mesh);
 
 					MetadatalessMesh->Tags.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->StreamedResources.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->SkeletonIDs.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->BonePosePriority = 0;
 
 					Mesh = MetadatalessMesh;
 				}
@@ -908,7 +912,7 @@ namespace UE::Mutable::Private
 				Result.BaseMeshOp = LastMeshOp;
 
 				// Add the metadata operation
-				if (Tags.Num() + ResourceIds.Num() + SkeletonIds.Num() > 0)
+				if (Tags.Num() + ResourceIds.Num() + SkeletonIds.Num() > 0 || BonePosePriority != 0)
 				{
 					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
 					AddMetadataOp->Source = LastMeshOp;
@@ -916,6 +920,7 @@ namespace UE::Mutable::Private
 					AddMetadataOp->Tags        = MoveTemp(Tags);
 					AddMetadataOp->ResourceIds = MoveTemp(ResourceIds);
 					AddMetadataOp->SkeletonIds = MoveTemp(SkeletonIds);
+					AddMetadataOp->BonePosePriority = BonePosePriority;
 
 					LastMeshOp = AddMetadataOp;
 				}

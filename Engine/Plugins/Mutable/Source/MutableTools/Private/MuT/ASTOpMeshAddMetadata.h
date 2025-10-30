@@ -29,6 +29,9 @@ namespace UE::Mutable::Private
 		/** SkeletonIds to add. */
 		TArray<uint32> SkeletonIds;
 
+		/** Bone Pose priority when merging two meshes. */
+		int16 BonePosePriority = 0;
+
 	public:
 
 		ASTOpMeshAddMetadata();

@@ -111,6 +111,7 @@ struct FMutableSourceMeshData
 
 	/** */
 	int32 SocketPriority = 0;
+	int16 BonePosePriority = 0;
 
 	/** */
 	bool bOnlyConnectedLOD = false;
@@ -131,6 +132,7 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BaseSectionIndex));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.LODOffset));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.SocketPriority));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BonePosePriority));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.bOnlyConnectedLOD));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Component));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));

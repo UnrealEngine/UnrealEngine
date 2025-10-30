@@ -892,6 +892,11 @@ struct FMutableGraphGenerationContext
 	*/
 	TArray<int32> SocketPriorityStack;
 	
+	/** Used to propagate the BonePose priority defined in group nodes to their child skeletal mesh nodes
+	* It's a stack because group nodes are recursive
+	*/
+	TArray<int16> BonePosePriorityStack;
+
 	// Stores what param names use a certain table as a table can be used from multiple table nodes, useful for partial compilations to restrict params
 	TMap<FString, FMutableParamNameSet> TableToParamNames;
 

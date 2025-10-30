@@ -34,7 +34,8 @@ namespace UE::Mutable::Private
 				Source      == Other->Source      && 
 				Tags        == Other->Tags        && 
 				ResourceIds == Other->ResourceIds &&
-				SkeletonIds == Other->SkeletonIds;
+				SkeletonIds == Other->SkeletonIds &&
+				BonePosePriority == Other->BonePosePriority;
 		}
 
 		return false;
@@ -48,6 +49,7 @@ namespace UE::Mutable::Private
 		NewOp->Tags = Tags;
 		NewOp->ResourceIds = ResourceIds;
 		NewOp->SkeletonIds = SkeletonIds;
+		NewOp->BonePosePriority = BonePosePriority;
 
 		return NewOp;
 	}
@@ -117,6 +119,8 @@ namespace UE::Mutable::Private
 				check(SkeletonIds.Num() > 0);
 				Args.SkeletonIds.SkeletonId = SkeletonIds[0];
 			}
+
+			Args.BonePosePriority = BonePosePriority;
 
 			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, EOpType::ME_ADDMETADATA);
