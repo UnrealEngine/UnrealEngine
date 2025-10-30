@@ -3539,7 +3539,7 @@ namespace HordeServer.Notifications.Sinks
 					selectBlock.BlockId = "rootcause_category";
 					selectBlock.Optional = true;
 
-					InputBlock summaryBlock = view.AddInput("Root Cause Summary:", new PlainTextInputElement("rootcause_summary_action", multiLine: true, placeholder: "Please enter a brief summary describing the root cause of this issue", initialValue: issue?.RootCauseSummary));
+					InputBlock summaryBlock = view.AddInput("Root Cause Summary:", new PlainTextInputElement("rootcause_summary_action", multiLine: true, placeholder: "Please enter a brief summary describing the root cause of this issue and any suggestions to prevent it", initialValue: issue?.RootCauseSummary));
 					summaryBlock.BlockId = "rootcause_summary";
 					summaryBlock.Optional = true;
 

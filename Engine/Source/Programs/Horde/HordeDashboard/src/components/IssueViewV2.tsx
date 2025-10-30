@@ -2471,7 +2471,7 @@ const MarkFixedModal: React.FC<{ onClose: () => void, autoFix?:boolean } > = ({ 
                      label="Root Cause Category"
                      options={rcaCategoryOptions}
                      onChange={(event, option) => {
-                        if (option?.key === "rca_clear") {                           
+                        if (option?.key === "rca_clear") {
                            option = undefined;
                         }
                         setState({ ...state, rootCauseCategory: option?.text as string | undefined })
@@ -2479,7 +2479,7 @@ const MarkFixedModal: React.FC<{ onClose: () => void, autoFix?:boolean } > = ({ 
                   />
                </Stack>
                <Stack>
-                  <TextField disabled={disableRoot} spellCheck={false} autoComplete="off" label="Root Cause Summary" placeholder="Please enter a brief summary describing the root cause of this issue." value={state.rootCauseSummary} style={{ minHeight: 120, maxHeight: 120 }} multiline resizable={false} onChange={(ev, newValue) => {
+                  <TextField disabled={disableRoot} spellCheck={false} autoComplete="off" label="Root Cause Summary" placeholder="Please enter a brief summary describing the root cause of this issue and any suggestions to prevent it." value={state.rootCauseSummary} style={{ minHeight: 120, maxHeight: 120 }} multiline resizable={false} onChange={(ev, newValue) => {
                      ev.preventDefault();
                      setState({ ...state, rootCauseSummary: newValue ? newValue : "" })
                   }} />
