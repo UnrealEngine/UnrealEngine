@@ -82,7 +82,6 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, UPackage* Pa
 
 	// Create the UE struct
 	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(MangledName->AsStringView()), RF_Public /* | RF_Transient*/);
-	AddUStruct(Context, Package, UeStruct);
 
 	UeStruct->VerseClassFlags |= VCLASS_Tuple;
 

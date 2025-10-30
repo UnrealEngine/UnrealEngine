@@ -70,47 +70,38 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
 
-	if (HasAnyFlags(RF_WasLoaded) && !IsUHTNative() && !IsTuple())
+	// For native structs, we need to bind them explicitly here -- we need to do it
+	// after Super::Link() (so it can find named properties/functions), but before
+	// CDO creation (since binding can affect property offsets and class size).
+	if (IsNativeBound())
 	{
+		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+		ensure(Environment);
+#if WITH_VERSE_BPVM
+		Environment->TryBindVniType(this);
+#endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Environment->TryBindVniType(&Class->GetPackage(), this);
+#endif
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Ar.IsLoading() && !IsUHTNative() && !IsTuple())
+	{
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
-#endif
 	}
 
-#if WITH_VERSE_BPVM
-	// Only do this for classes we're loading from disk/file -- in-memory generated ones
-	// do this in Verse::FUObjectGenerator
-	if (HasAnyFlags(RF_WasLoaded))
-#endif
+	if (IsTuple())
 	{
-		// For native classes, we need to bind them explicitly here -- we need to do it
-		// after Super::Link() (so it can find named properties/functions), but before
-		// CDO creation (since binding can affect property offsets and class size).
-		if (IsNativeBound())
-		{
-			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-			ensure(Environment);
-#if WITH_VERSE_BPVM
-			Environment->TryBindVniType(this);
-#endif
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-			Environment->TryBindVniType(&Class->GetPackage(), this);
-#endif
-		}
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if (IsTuple())
-		{
-			Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-
-			FUtf8String MangledNameString = GetFName().ToUtf8String();
-			Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
-			Verse::VTupleType* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
-			TupleType->AddUStruct(Context, GetPackage(), this);
-		}
-#endif
+		FUtf8String MangledNameString = GetFName().ToUtf8String();
+		Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
+		Verse::VTupleType* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
+		TupleType->AddUStruct(Context, GetPackage(), this);
 	}
+#endif
 }
 
 void UVerseStruct::PreSave(FObjectPreSaveContext ObjectSaveContext)

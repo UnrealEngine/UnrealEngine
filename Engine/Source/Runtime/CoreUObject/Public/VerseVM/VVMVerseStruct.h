@@ -13,6 +13,7 @@
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
+#include "UObject/VerseValueProperty.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #endif

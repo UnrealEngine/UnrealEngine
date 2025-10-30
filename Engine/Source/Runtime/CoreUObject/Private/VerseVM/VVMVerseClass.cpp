@@ -142,10 +142,10 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		return SolOwnerClass && SolOwnerClass->IsNativeBound();
 	}) != 0;
 
-	if (HasAnyFlags(RF_WasLoaded))
-	{
 #if WITH_VERSE_BPVM
-		// Make sure coroutine task classes have been loaded at this point
+	if (Ar.IsLoading())
+	{
+		// Make sure coroutine task classes have been loaded before native binding
 		if (!IsEventDrivenLoaderEnabled())
 		{
 			for (UVerseClass* TaskClass : TaskClasses)
@@ -156,41 +156,29 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 				}
 			}
 		}
+	}
 #endif
 
+	// For native classes, we need to bind them explicitly here -- we need to do it
+	// after Super::Link() (so it can find named properties/functions), but before
+	// CDO creation (since binding can affect property offsets and class size).
+	if (IsNativeBound())
+	{
+		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+		ensure(Environment);
+#if WITH_VERSE_BPVM
+		Environment->TryBindVniType(this);
+#endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-
-		V_DIE_UNLESS_MSG(Class, "Missing VClass for %s. This class should have been created in-memory from a VClass, not loaded from a cooked package.", *GetFullName());
-		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
-
-		V_DIE_UNLESS(ConstructedDefaultObject.CanDefQuickly());
-		ConstructedDefaultObject.Set(Context, GetDefaultObject());
+		Environment->TryBindVniType(&Class->GetPackage(), this);
 #endif
 	}
 
 #if WITH_VERSE_BPVM
 	// Only do this for classes we're loading from disk/file -- in-memory generated ones
 	// do this in Verse::FUObjectGenerator
-	if (HasAnyFlags(RF_WasLoaded))
-#endif
+	if (Ar.IsLoading())
 	{
-		// For native classes, we need to bind them explicitly here -- we need to do it
-		// after Super::Link() (so it can find named properties/functions), but before
-		// CDO creation (since binding can affect property offsets and class size).
-		if (IsNativeBound())
-		{
-			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-			ensure(Environment);
-#if WITH_VERSE_BPVM
-			Environment->TryBindVniType(this);
-#endif
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-			Environment->TryBindVniType(&Class->GetPackage(), this);
-#endif
-		}
-
-#if WITH_VERSE_BPVM
 		// Connect native function thunks of loaded classes
 		for (const FNativeFunctionLookup& NativeFunctionLookup : NativeFunctionLookupTable)
 		{
@@ -201,17 +189,30 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 				Function->FunctionFlags |= FUNC_Native;
 			}
 		}
-#endif
 	}
+#endif
 
 	// Manually build token stream for Solaris classes but only when linking cooked classes or
 	// when linking a duplicated class during class reinstancing.
 	// However, when classes are first created (from script source) this happens in
 	// FAssembleClassOrStructTask as we want to make sure all dependencies are properly set up first
-	if (HasAnyFlags(RF_WasLoaded) || HasAnyClassFlags(CLASS_NewerVersionExists))
+	if (Ar.IsLoading() || HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
 		AssembleReferenceTokenStream(bPropertiesChanged || bRelinkExistingProperties);
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Ar.IsLoading())
+	{
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+
+		V_DIE_UNLESS_MSG(Class, "Missing VClass for %s. This class should have been created in-memory from a VClass, not loaded from a cooked package.", *GetFullName());
+		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
+
+		V_DIE_UNLESS(ConstructedDefaultObject.CanDefQuickly());
+		ConstructedDefaultObject.Set(Context, GetDefaultObject());
+	}
+#endif
 
 	// Default to the CVar setting for whether or not this class should use dynamic instancing.
 	// Note that for backwards compatibility with existing live projects, we may need to disable
@@ -234,7 +235,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	// If a class is compiled w/ support for dynamic references, but dynamic subobject instancing is disabled
 	// for Verse types at runtime, fall back to forcing explicit instancing flags on all reference properties.
 	// This makes it possible to patch dynamic instancing off at link time to avoid re-cooking engine content.
-	if (HasAnyFlags(RF_WasLoaded))
+	if (Ar.IsLoading())
 	{
 		const bool bHasDynamicInstancedReferenceSupport = !bHasInstancedPropertySemantics;
 		if (bHasDynamicInstancedReferenceSupport
