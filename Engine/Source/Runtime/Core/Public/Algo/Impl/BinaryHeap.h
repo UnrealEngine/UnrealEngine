@@ -10,9 +10,9 @@
 
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
-	#define UE_VIRUTAL_PROJECTION_WORKAROUND 1
+	#define UE_VIRTUAL_PROJECTION_WORKAROUND 1
 #else
-	#define UE_VIRUTAL_PROJECTION_WORKAROUND 0
+	#define UE_VIRTUAL_PROJECTION_WORKAROUND 0
 #endif
 
 namespace AlgoImpl
@@ -65,7 +65,7 @@ namespace AlgoImpl
 	template <typename IteratorType, typename IndexType, typename ProjectionType, typename PredicateType>
 	inline void HeapSiftDown(IteratorType Heap, IndexType Index, const IndexType Count, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 		const ProjectionType& Proj = InProj;
 #else
 		auto&& Proj = Projection(InProj);
@@ -78,14 +78,14 @@ namespace AlgoImpl
 			IndexType MinChildIndex = LeftChildIndex;
 			if (RightChildIndex < Count)
 			{
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 				MinChildIndex = Predicate( Invoke(Proj, Heap[LeftChildIndex]), Invoke(Proj, Heap[RightChildIndex]) ) ? LeftChildIndex : RightChildIndex;
 #else
 				MinChildIndex = Predicate( Proj(Heap[LeftChildIndex]), Proj(Heap[RightChildIndex]) ) ? LeftChildIndex : RightChildIndex;
 #endif
 			}
 
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 			if (!Predicate( Invoke(Proj, Heap[MinChildIndex]), Invoke(Proj, Heap[Index]) ))
 #else
 			if (!Predicate( Proj(Heap[MinChildIndex]), Proj(Heap[Index]) ))
@@ -113,7 +113,7 @@ namespace AlgoImpl
 	template <class IteratorType, typename IndexType, typename ProjectionType, class PredicateType>
 	inline IndexType HeapSiftUp(IteratorType Heap, IndexType RootIndex, IndexType NodeIndex, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 		const ProjectionType& Proj = InProj;
 #else
 		auto&& Proj = Projection(InProj);
@@ -121,7 +121,7 @@ namespace AlgoImpl
 		while (NodeIndex > RootIndex)
 		{
 			IndexType ParentIndex = HeapGetParentIndex(NodeIndex);
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 			if (!Predicate( Invoke(Proj, Heap[NodeIndex]), Invoke(Proj, Heap[ParentIndex]) ))
 #else
 			if (!Predicate( Proj(Heap[NodeIndex]), Proj(Heap[ParentIndex]) ))

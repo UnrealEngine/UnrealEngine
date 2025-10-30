@@ -12,8 +12,8 @@
 
 #include <iterator>
 
-#ifndef UE_VIRUTAL_PROJECTION_WORKAROUND
-	#error "Expected UE_VIRUTAL_PROJECTION_WORKAROUND from BinaryHeap.h to be defined."
+#ifndef UE_VIRTUAL_PROJECTION_WORKAROUND
+	#error "Expected UE_VIRTUAL_PROJECTION_WORKAROUND from BinaryHeap.h to be defined."
 #endif
 
 namespace AlgoImpl
@@ -69,7 +69,7 @@ namespace AlgoImpl
 					IteratorType Item;
 					for( Max=Current.Min, Item=Current.Min+1; Item<=Current.Max; ++Item )
 					{
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 						if( Invoke( Predicate, Invoke( Proj, *Max ), Invoke( Proj, *Item ) ) )
 #else
 						if( Predicate( Proj( *Max ), Proj( *Item ) ) )
@@ -91,7 +91,7 @@ namespace AlgoImpl
 				Inner.Max = Current.Max+1;
 				for( ; ; )
 				{
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 					while( ++Inner.Min<=Current.Max && !Invoke( Predicate, Invoke( Proj, *Current.Min ), Invoke( Proj, *Inner.Min ) ) );
 					while( --Inner.Max> Current.Min && !Invoke( Predicate, Invoke( Proj, *Inner.Max ), Invoke( Proj, *Current.Min ) ) );
 #else
@@ -178,7 +178,7 @@ namespace Algo
 	template <typename RangeType, typename ProjectionType>
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj)
 	{
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), TLess<>());
 #else
 		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), TLess<>());
@@ -195,7 +195,7 @@ namespace Algo
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
 	{
-#if UE_VIRUTAL_PROJECTION_WORKAROUND
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), MoveTemp(Predicate));
 #else
 		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
