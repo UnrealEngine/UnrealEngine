@@ -3349,9 +3349,7 @@ void FUsdLevelSequenceHelperImpl::AddAudioTracks(const UUsdPrimTwin& PrimTwin, c
 				// "Play the audio once beginning at startTime, continuing until endTime or until the
 				// audio completes, whichever comes first."
 				//
-				// Do nothing: Just continue using startTime and endTime as we have already. If we try
-				// setting a section range longer than the sound duration, the implementation of
-				// UMovieSceneAudioSection::SetRange will already clamp us to the sound duration anyway!
+				// Do nothing: Just continue using startTime and endTime as we have already
 			}
 			else if (PlaybackModeValue == pxr::UsdMediaTokens->loopFromStart)
 			{
