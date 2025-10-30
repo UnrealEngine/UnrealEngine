@@ -481,8 +481,6 @@ size_t FCurlHttpRequest::ReceiveResponseHeaderCallback(void* Ptr, size_t SizeInB
 		Header = Header.Replace(TEXT("\n"), TEXT(""));
 		Header = Header.Replace(TEXT("\r"), TEXT(""));
 
-		UE_LOG(LogHttp, Verbose, TEXT("%p: Received response header '%s'."), this, *Header);
-
 		FString HeaderKey, HeaderValue;
 		if (Header.Split(TEXT(":"), &HeaderKey, &HeaderValue))
 		{
