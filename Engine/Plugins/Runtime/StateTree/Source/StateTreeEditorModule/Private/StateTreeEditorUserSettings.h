@@ -41,6 +41,13 @@ public:
 		return StatesViewNodeRowHeight;
 	}
 
+	bool GetDisplayMigrationToRewindDebuggerWarning() const
+	{
+		return bDisplayMigrationToRewindDebuggerWarning;
+	}
+
+	void SetDisplayMigrationToRewindDebuggerWarning(bool bNewValue);
+
 	/** Broadcast when a setting changes. */
 	FSimpleMulticastDelegate OnSettingsChanged;
 
@@ -59,4 +66,8 @@ private:
 	/** Height of a node in the States View. */
 	UPROPERTY(config, EditAnywhere, Category = "State View", meta = (DisplayName = "Node Height", ClampMin = 8.0f))
 	float StatesViewNodeRowHeight = 16.0f;
+
+	/** Display the debugger migration warning. */
+	UPROPERTY(config, EditAnywhere, Category = "Debugger")
+	bool bDisplayMigrationToRewindDebuggerWarning = true;
 };

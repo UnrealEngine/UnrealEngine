@@ -13,6 +13,14 @@ void UStateTreeEditorUserSettings::SetStatesViewDisplayNodeType(EStateTreeEditor
 	}
 }
 
+void UStateTreeEditorUserSettings::SetDisplayMigrationToRewindDebuggerWarning(bool bNewValue)
+{
+	if (bDisplayMigrationToRewindDebuggerWarning != bNewValue)
+	{
+		bDisplayMigrationToRewindDebuggerWarning = bNewValue;
+		SaveConfig();
+	}
+}
 
 void UStateTreeEditorUserSettings::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
