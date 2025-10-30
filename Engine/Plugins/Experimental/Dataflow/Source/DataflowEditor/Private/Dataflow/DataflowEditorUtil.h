@@ -54,7 +54,7 @@ namespace UE::Dataflow
 {
 	TSharedPtr<UE::Dataflow::FEngineContext> GetContext(TObjectPtr<UDataflowBaseContent> Content);
 
-	bool CanRenderNodeOutput(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const UE::Dataflow::IDataflowConstructionViewMode& ViewMode);
+	bool CanRenderNodeOutput(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const UE::Dataflow::IDataflowConstructionViewMode& ViewMode, bool bCheckDebugDraw = true);
 
 	/** This function fills the managed array collection linked to the rendering facade from the callbacks.
 	 * Returns true if the resulting collection should be directly rendered of false if the collection will be used to generate a primitive component */

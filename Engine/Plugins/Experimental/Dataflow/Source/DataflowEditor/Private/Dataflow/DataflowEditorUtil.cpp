@@ -122,7 +122,7 @@ namespace UE::Dataflow
 		return MakeShared<FEngineContext>(nullptr);
 	}
 
-	bool CanRenderNodeOutput(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const IDataflowConstructionViewMode& ViewMode)
+	bool CanRenderNodeOutput(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const IDataflowConstructionViewMode& ViewMode, bool bCheckDebugDraw)
 	{
 		if (const TSharedPtr<FEngineContext> Context = EditorContent.GetDataflowContext())
 		{
@@ -138,7 +138,7 @@ namespace UE::Dataflow
 						}
 					}
 				}
-				if (NodeTarget->CanDebugDrawViewMode(ViewMode.GetName()))
+				if (bCheckDebugDraw && NodeTarget->CanDebugDrawViewMode(ViewMode.GetName()))
 				{
 					return true;
 				}

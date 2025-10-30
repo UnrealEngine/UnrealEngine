@@ -594,8 +594,9 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 		GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 		RenderingFacade.DefineSchema();
 
+		// do not check debug draw as this is orthogonal to the old/new rendering system 
 		const bool bCanRenderOutput = (ConstructionViewMode)
-			? UE::Dataflow::CanRenderNodeOutput(*EdNode, *EditorContent, *ConstructionViewMode)
+			? UE::Dataflow::CanRenderNodeOutput(*EdNode, *EditorContent, *ConstructionViewMode, /*bCheckDebugDraw*/false)
 			: false;
 
 		// step 2 : Render nodes that have explictly specifiy how to be rendered ( Old path )
