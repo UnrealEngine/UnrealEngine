@@ -1220,7 +1220,7 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 					if (It.Value() == OldWorld)
 					{
 						FObjectKey Obj = It.Key();
-						ObjectToWorldMap.Remove(Obj);
+						It.RemoveCurrent();
 						CurrentEntryPerObject.Remove(Obj);
 
 						for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
