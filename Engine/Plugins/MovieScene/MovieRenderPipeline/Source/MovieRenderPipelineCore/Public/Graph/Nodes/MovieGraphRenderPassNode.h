@@ -109,11 +109,11 @@ protected:
 	uint8 bOverride_RendererSubName : 1;
 
 	/** The value that will be used in the {renderer_name} token. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererName"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererName", MrgTokenAutocomplete))
 	FString RendererName;
 
 	/** The value that will be used in the {renderer_sub_name} token. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererSubName"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererSubName", MrgTokenAutocomplete))
 	FString RendererSubName;
 
 protected:

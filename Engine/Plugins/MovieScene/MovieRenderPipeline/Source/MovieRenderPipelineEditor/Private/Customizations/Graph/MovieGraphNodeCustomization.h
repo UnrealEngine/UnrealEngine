@@ -4,8 +4,9 @@
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "Graph/MovieGraphNode.h"
 #include "IDetailCustomization.h"
-#include "Graph/MovieGraphConfig.h"
+#include "MovieGraphCustomizationUtils.h"
 #include "PropertyHandle.h"
 
 #define LOCTEXT_NAMESPACE "MoviePipelineEditor"
@@ -28,13 +29,14 @@ protected:
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
-		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
-		DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
+		AddTokenAutocompleteWidgetToAllEligibleProperties(DetailBuilder);
 
 		// Hide the "Properties" category, which houses the dynamic properties, if there are no dynamic properties
 		// on the node. An empty category in the details panel is messy/confusing.
 		//
 		// Some nodes may also request that specific properties (most likely inherited) are hidden.
+		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
+		DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 		for (const TWeakObjectPtr<UObject>& CustomizedObject : ObjectsBeingCustomized)
 		{
 			if (const UMovieGraphNode* Node = Cast<UMovieGraphNode>(CustomizedObject))
@@ -71,6 +73,43 @@ protected:
 		DetailBuilder.EditCategory("File Output").SetSortOrder(ECategoryPriority::Important);
 	}
 	//~ End IDetailCustomization interface
+
+private:
+	/** Adds the token autocomplete widget to all properties that have the MrgTokenAutocomplete UPROPERTY metadata. */
+	void AddTokenAutocompleteWidgetToAllEligibleProperties(IDetailLayoutBuilder& DetailBuilder)
+	{
+		static const FName MrgTokenAutocompleteMetaDataKey(TEXT("MrgTokenAutocomplete"));
+
+		// Find all of the properties that should have the autocomplete widget used on them. Note that this won't find properties in structs.
+		// Structs need separate details customizations that add autocomplete if necessary.
+		TArray<TSharedPtr<IPropertyHandle>> AutocompleteProperties;
+		TArray<FName> CategoryNames;
+		DetailBuilder.GetCategoryNames(CategoryNames);
+		for (const FName& CategoryName : CategoryNames)
+		{
+			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(CategoryName);
+
+			TArray<TSharedRef<IPropertyHandle>> CategoryProperties;
+			CategoryBuilder.GetDefaultProperties(CategoryProperties);
+
+			for (const TSharedRef<IPropertyHandle>& CategoryProperty : CategoryProperties)
+			{
+				if (CategoryProperty->HasMetaData(MrgTokenAutocompleteMetaDataKey))
+				{
+					AutocompleteProperties.Add(CategoryProperty);
+				}
+			}
+		}
+
+		// Add the autocomplete widget to all properties that have the appropriate UPROPERTY metadata
+		for (const TSharedPtr<IPropertyHandle>& PropertyToModify : AutocompleteProperties)
+		{
+			if (IDetailPropertyRow* PropertyRow = DetailBuilder.EditDefaultProperty(PropertyToModify))
+			{
+				UE::MovieRenderPipelineEditor::Private::AddTokenAutocompleteToPropertyRow(PropertyRow);
+			}
+		}
+	}
 };
 
 #undef LOCTEXT_NAMESPACE

@@ -530,6 +530,10 @@ public:
 	 * graph evaluation lifecycle that this resolve step occurs (eg, {camera_name}).
 	 *
 	 * Nodes that implement this method should also take care to call the super class in order to ensure inherited properties are covered.
+	 *
+	 * If the properties resolved here should use the token autocomplete widget in the details panel, include the MrgTokenAutocomplete
+	 * UPROPERTY metadata on them (eg, `meta=(MrgTokenAutocomplete)`). Note that this metadata will only take effect for top-level properties
+	 * (ie, properties that are directly declared on the node); properties that are embedded in structs, for example, will not be detected.
 	 */
 	MOVIERENDERPIPELINECORE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext);
 	

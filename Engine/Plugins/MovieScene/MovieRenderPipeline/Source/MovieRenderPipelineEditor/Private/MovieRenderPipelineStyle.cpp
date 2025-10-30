@@ -101,6 +101,17 @@ FMovieRenderPipelineStyle::FMovieRenderPipelineStyle()
 		.SetColorAndOpacity(FSlateColor::UseSubduedForeground())
 	);
 
+	const FEditableTextBoxStyle NormalEditableTextBoxStyle = FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+	const FTextBlockStyle NormalTextBlockStyle = FAppStyle::GetWidgetStyle<FTextBlockStyle>("NormalText");
+	
+	FEditableTextBoxStyle AutocompleteEditableText = FEditableTextBoxStyle(NormalEditableTextBoxStyle)
+		.SetFont(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")));
+	Set("MovieRenderPipeline.AutocompleteTextStyle", AutocompleteEditableText);
+	
+	FTextBlockStyle AutocompleteArgumentEditableText = FTextBlockStyle(NormalTextBlockStyle)
+		.SetFont(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")));
+	Set("MovieRenderPipeline.AutocompleteArgumentTextStyle", AutocompleteArgumentEditableText);
+
 	Set("MovieRenderPipeline.TabIcon", new FSlateImageBrush(RootToContentDir(TEXT("TabIcon_24x.png")), Icon16x16));
 
 	Set("MovieRenderGraph.CollectionsTree.SmallComboButton", FComboButtonStyle(FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))

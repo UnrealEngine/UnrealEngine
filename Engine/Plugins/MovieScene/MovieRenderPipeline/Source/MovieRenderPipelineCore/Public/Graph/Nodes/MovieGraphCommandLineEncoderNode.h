@@ -82,7 +82,7 @@ public:
 	* Can be different from the main one in the Output setting so you can render out frames to individual
 	* shot folders but encode to one file.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General", meta=(EditCondition="bOverride_FileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General", meta=(EditCondition="bOverride_FileNameFormat", MrgTokenAutocomplete))
 	FString FileNameFormat;
 
 	/** Whether the source files should be deleted on disk after encoding. */

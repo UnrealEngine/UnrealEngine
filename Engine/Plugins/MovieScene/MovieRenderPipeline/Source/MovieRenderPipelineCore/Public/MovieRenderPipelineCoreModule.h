@@ -3,21 +3,49 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "NamingTokens.h"
 #include "Stats/Stats.h"
 #include "Modules/ModuleInterface.h"
+#include "NamingTokensEvaluationData.h"
 #include "Features/IModularFeature.h"
+
+#include "MovieRenderPipelineCoreModule.generated.h"
 
 #define UE_API MOVIERENDERPIPELINECORE_API
 
 // Forward Declare
-class UMoviePipelineExecutorBase;
-class UMoviePipelineQueue;
 class ULevelSequence;
 class UMoviePipeline;
+class UMoviePipelineExecutorBase;
+class UMoviePipelineQueue;
 struct FMoviePipelineFrameOutputState;
 
 // Declare a stat-group for our performance stats to be counted under, readable in game by "stat MovieRenderPipeline".
 DECLARE_STATS_GROUP(TEXT("MovieRenderPipeline"), STATGROUP_MoviePipeline, STATCAT_Advanced);
+
+/**
+ * Naming Tokens for Movie Render Pipeline.
+ */
+UCLASS(NotBlueprintable)
+class UMovieRenderPipelineNamingTokens final: public UNamingTokens
+{
+	GENERATED_BODY()
+
+public:
+	/** The namespace that all MRG tokens are included under within the Naming Tokens system. */
+	static inline const FString TokenNamespace = TEXT("mrg");
+	
+	UMovieRenderPipelineNamingTokens()
+	{
+		Namespace = TokenNamespace;
+		NamespaceDisplayName = FText::FromString(TEXT("Movie Render Graph"));
+		bIsPrivateNamespace = true;
+	}
+	
+	virtual ~UMovieRenderPipelineNamingTokens() override
+	{
+	}
+};
 
 /**
 * Movie pipeline tick information
@@ -71,8 +99,20 @@ private:
 
 	UE_API uint8 ParseMovieRenderData(const FString& InSequenceAssetPath, const FString& InConfigAssetPath, const FString& InExecutorType, const FString& InPipelineType,
 		UMoviePipelineQueue*& OutQueue, UMoviePipelineExecutorBase*& OutExecutor) const;
+	
+	/** Setup bindings to MRQ Naming Tokens. */
+	void BindToNamingTokenEvents();
+
+	/** Executes every time Naming Tokens are fetched. */
+	void OnMovieRenderPipelineNamingTokensPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
 
 private:
+	/** The GUID that the Naming Tokens system has assigned to the MRQ naming tokens. */
+	static FGuid NamingTokensGuid;
+
+	/** Naming Tokens object for MRQ. */
+	static TWeakObjectPtr<UNamingTokens> NamingTokens;
+	
 	FMoviePipelineLightweightTickInfo TickInfo;
 	FString MoviePipelineLocalExecutorClassType;
 	FString MoviePipelineClassType;

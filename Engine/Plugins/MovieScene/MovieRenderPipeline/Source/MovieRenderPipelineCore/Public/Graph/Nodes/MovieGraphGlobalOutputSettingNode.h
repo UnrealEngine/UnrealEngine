@@ -195,7 +195,7 @@ public:
 	uint8 bOverride_bFlushDiskWritesPerShot : 1;
 
 	/** What directory should all of our output files be relative to. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta=(EditCondition="bOverride_OutputDirectory"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta=(EditCondition="bOverride_OutputDirectory", MrgTokenAutocomplete))
 	FDirectoryPath OutputDirectory;
 
 	/** What resolution should our output files be exported at? */

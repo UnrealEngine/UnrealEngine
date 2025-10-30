@@ -5,13 +5,21 @@
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "MovieRenderPipelineDataTypes.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "TimerManager.h"
 #include "MoviePipeline.h"
+#include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphBurnInNode.h"
+#include "NamingTokenData.h"
+#include "NamingTokens.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "UObject/ICookInfo.h"
+
+FGuid FMovieRenderPipelineCoreModule::NamingTokensGuid = FGuid();
+TWeakObjectPtr<UNamingTokens> FMovieRenderPipelineCoreModule::NamingTokens = nullptr;
 
 #if WITH_EDITOR
 static TAutoConsoleVariable<bool> CVarAddCodeReferencedAssetsToCook(
@@ -63,6 +71,8 @@ void FMovieRenderPipelineCoreModule::StartupModule()
 		// Register a hook to wait until the engine has finished loading to increase the likelihood that the desired classes are loaded.
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FMovieRenderPipelineCoreModule::OnMapLoadFinished);
 	}
+
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMovieRenderPipelineCoreModule::BindToNamingTokenEvents);
 }
 
 void FMovieRenderPipelineCoreModule::OnMapLoadFinished(UWorld* InWorld)
@@ -86,12 +96,65 @@ void FMovieRenderPipelineCoreModule::QueueInitialize(UWorld* InWorld)
 
 void FMovieRenderPipelineCoreModule::ShutdownModule()
 {
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+
+	if (const TStrongObjectPtr<UNamingTokens> NamingTokensPin = NamingTokens.Pin())
+	{
+		NamingTokensPin->UnregisterExternalTokens(NamingTokensGuid);
+		NamingTokensPin->GetOnPreEvaluateEvent().RemoveAll(this);
+	}
 }
 
 void FMovieRenderPipelineCoreModule::SetTickInfo(const FMoviePipelineLightweightTickInfo& InTickInfo)
 {
 	FMovieRenderPipelineCoreModule& MRQModule = FModuleManager::Get().GetModuleChecked<FMovieRenderPipelineCoreModule>("MovieRenderPipelineCore");
 	MRQModule.TickInfo = InTickInfo;
+}
+
+void FMovieRenderPipelineCoreModule::BindToNamingTokenEvents()
+{
+	if (GEngine && !NamingTokens.IsValid())
+	{
+		NamingTokens = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetNamingTokens(UMovieRenderPipelineNamingTokens::TokenNamespace);
+		if (ensure(NamingTokens.IsValid()))
+		{
+			const TStrongObjectPtr<UNamingTokens> NamingTokensPin = NamingTokens.Pin();
+			NamingTokensPin->RegisterExternalTokens(NamingTokensGuid);
+			NamingTokensPin->GetOnPreEvaluateEvent().AddRaw(this, &FMovieRenderPipelineCoreModule::OnMovieRenderPipelineNamingTokensPreEvaluate);
+		}
+	}
+}
+
+void FMovieRenderPipelineCoreModule::OnMovieRenderPipelineNamingTokensPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData)
+{
+	if (NamingTokens.IsValid())
+	{
+		TArray<FNamingTokenData>& ExternalTokens = NamingTokens->GetExternalTokensChecked(NamingTokensGuid);
+
+		// Only add tokens if they have not yet been registered with the Naming Tokens system
+		if (ExternalTokens.IsEmpty())
+		{
+			// Just fetch the format arguments, no need to specify a format string; all we care about here is the token list
+			FMovieGraphResolveArgs FormatArgs;
+			UMovieGraphBlueprintLibrary::ResolveFormatArguments(FString(), FMovieGraphFilenameResolveParams(), FormatArgs);
+
+			// Sort the format tokens alphabetically
+			TArray<FString> FormatTokens;
+			FormatArgs.FilenameArguments.GetKeys(FormatTokens);
+			FormatTokens.Sort();
+
+			// Add all of the tokens. Note that they do not evaluate to a value (empty delegate) because they're evaluated by MRG, not
+			// the Naming Tokens system.
+			for (const FString& FormatToken : FormatTokens)
+			{
+				ExternalTokens.Add({
+					FormatToken,
+					FText::FromString(FormatToken),
+					FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([]() { return FText::GetEmpty(); })
+				});
+			}
+		}
+	}
 }
 
 IMPLEMENT_MODULE(FMovieRenderPipelineCoreModule, MovieRenderPipelineCore);

@@ -79,7 +79,7 @@ public:
 	* If bCaptureUnrealInsightsTrace is true, name of the UnrealInsights trace.
 	* Resulting capture will be in the global Output Directory for the job.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Unreal Insights", meta = (EditCondition = "bOverride_UnrealInsightsTraceFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Unreal Insights", meta = (EditCondition = "bOverride_UnrealInsightsTraceFileNameFormat", MrgTokenAutocomplete))
 	FString UnrealInsightsTraceFileNameFormat = TEXT("{sequence_name}_UnrealInsights");
 
 	/** 
@@ -103,7 +103,7 @@ public:
 	/**
 	* If bCaptureFramesWithDumpGpu is true, name of the output directory for the capture (related to frame output directory).
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DumpGPU", meta = (EditCondition = "bOverride_DumpGpuCaptureFilePathFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DumpGPU", meta = (EditCondition = "bOverride_DumpGpuCaptureFilePathFormat", MrgTokenAutocomplete))
 	FString DumpGpuCaptureFilePathFormat = TEXT("{sequence_name}.{frame_number}_DumpGPU");
 
 	/**

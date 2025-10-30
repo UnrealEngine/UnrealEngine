@@ -146,6 +146,24 @@ namespace
 		}
 	}
 
+	/** Removes all "mrg:" namespacing from {tokens} in the format string. For example, replaces {mrg:branch_name} with {branch_name}. */
+	void RemoveMrgTokenNamespacing(FString& InOutFormatString)
+	{
+		static const FString MrgNamespace = FString::Printf(TEXT("%s:"), *UMovieRenderPipelineNamingTokens::TokenNamespace);
+		
+		for (const FString& IncludedTokenName : GetTokensFromString(InOutFormatString))
+		{
+			if (IncludedTokenName.StartsWith(MrgNamespace))
+			{
+				const FString TokenNameWithoutNamespace = IncludedTokenName.Replace(*MrgNamespace, TEXT(""));
+				const FString SourceToken = FString::Printf(TEXT("{%s}"), *IncludedTokenName);
+				const FString DestToken = FString::Printf(TEXT("{%s}"), *TokenNameWithoutNamespace);
+				
+				InOutFormatString.ReplaceInline(*SourceToken, *DestToken, ESearchCase::CaseSensitive);
+			}
+		}
+	}
+
 	FString ResolveFormatArgumentsHelper(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, const bool bResolveToPath, FMovieGraphResolveArgs& OutMergedFormatArgs)
 	{
 		// There are a number of different sources for file/metadata KVPs. 
@@ -304,6 +322,10 @@ namespace
 
 		// The format string may need to be modified from this point onwards, so make a copy so the source string isn't unintentionally changed.
 		FString FormatStringCopy = InFormatString;
+
+		// The "mrg:" namespace is technically allowed. However, for the purposes of resolving, we need to strip off this namespace because the token
+		// names discovered above do not include this namespace, and the Naming Tokens system will not know how to resolve these either.
+		RemoveMrgTokenNamespacing(FormatStringCopy);
 
 		// Resolve non-MRG tokens via the Naming Tokens system.
 		UpdateTokenMapsWithResolvedExternalTokens(FormatStringCopy, GeneratedResolveArgs.FilenameArguments, NamedArgs);
