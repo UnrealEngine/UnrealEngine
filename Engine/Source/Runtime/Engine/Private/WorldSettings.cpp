@@ -101,6 +101,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	NavigationSystemConfig = nullptr;
 	bEnableAISystem = true;
 	AISystemClass = UAISystemBase::GetAISystemClassName();
+	bUseAutomaticUGCNavigation = false;
 	bEnableWorldComposition = false;
 	bEnableWorldOriginRebasing = false;
 #if WITH_EDITORONLY_DATA

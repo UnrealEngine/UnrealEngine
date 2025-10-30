@@ -392,6 +392,10 @@ protected:
 	uint8 bEnableAISystem:1;
 
 public:
+	/** If set to true, use new UGC navigation (added through scene graph component). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, config, Category=AI, AdvancedDisplay, meta=(DisplayName = "Use Automatic UGC Navigation"))
+	uint8 bUseAutomaticUGCNavigation:1;
+	
 	/** 
 	 * Enables tools for composing a tiled world. 
 	 * Level has to be saved and all sub-levels removed before enabling this option.
