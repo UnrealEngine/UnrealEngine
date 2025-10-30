@@ -752,6 +752,7 @@ TSharedRef<SWidget> SRigSpacePickerWidget::OnGetAddButtonContent()
 	TreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateSP(this, &SRigSpacePickerWidget::GetHierarchyConst);
 	TreeDelegates.OnMouseButtonClick = FOnRigTreeMouseButtonClick::CreateSP(this, &SRigSpacePickerWidget::HandleClickTreeItemInAddMenu);
 	TreeDelegates.OnCompareKeys = FOnRigTreeCompareKeys::CreateStatic(&UE::ControlRigEditor::RigSpacePickerDetail::CompareKeys);
+	TreeDelegates.OnGetTagDisplayMode = FOnRigTreeGetTagDisplayMode::CreateStatic([]() { return UE::ControlRigEditor::ERigHierarchyConnectorTagDisplayMode::Single; });
 
 	const TSharedRef<SRigHierarchySearchableTreeView> SearchableTreeView = SNew(SRigHierarchySearchableTreeView).RigTreeDelegates(TreeDelegates);
 	SearchableTreeView->GetTreeView()->RefreshTreeView(true);
