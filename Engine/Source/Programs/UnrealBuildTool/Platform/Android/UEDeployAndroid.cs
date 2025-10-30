@@ -1271,7 +1271,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation("==== Write {BuildIDFileName}  ====", BuildIDFileName);
 		}
 
-		private static string GetNDKArch(UnrealArch UnrealArch)
+		public static string GetNDKArch(UnrealArch UnrealArch)
 		{
 			if (UnrealArch == UnrealArch.Arm64)
 			{
@@ -1495,7 +1495,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static string GetPlatformNDKHostName()
+		public static string GetPlatformNDKHostName()
 		{
 			if (OperatingSystem.IsLinux())
 			{
