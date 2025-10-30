@@ -788,6 +788,8 @@ FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput)
 	TraceResult.Transparency = 1.0;
 	TraceResult.OpaqueHitDistance = TraceInput.MaxTraceDistance;
 	TraceInput.bZeroRadianceIfRayStartsInsideGeometry = true;
+	// Prevent self-intersection logic removing hit radiance in EvaluateGlobalDistanceFieldHit()
+	TraceInput.bExpandSurfaceUsingRayTimeInsteadOfMaxDistance = false;
 
 	ConeTraceLumenSceneVoxels(TraceInput, TraceResult);
 	ApplySkylightToTraceResult(TraceInput.ConeDirection, TraceResult);
