@@ -866,7 +866,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 	}
 
 	// Test Nan
-	{
+	auto TestNaN = [&](FJsonSerializer::EFlags Flags) {
 		const FString TestNanInd = FString::Printf(TEXT("%.17g"), std::numeric_limits<double>::quiet_NaN());
 		CHECK(TestNanInd == TEXT("nan")); // Make sure code will not run on standard library impl which outputs nan(ind)
 
@@ -882,7 +882,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TSharedPtr<FJsonObject> Object;
-		bool bSuccessful = FJsonSerializer::Deserialize(Reader, Object);
+		bool bSuccessful = FJsonSerializer::Deserialize(Reader, Object, Flags);
 		REQUIRE(bSuccessful);
 		REQUIRE(Object.IsValid());
 
@@ -903,19 +903,107 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		TSharedRef< FCondensedJsonStringWriter > Writer = FCondensedJsonStringWriterFactory::Create( &OutputString );
 		REQUIRE(FJsonSerializer::Serialize( Object.ToSharedRef(), Writer ));
 
-		// %g isn't standardized, so we use the same %g format that is used inside PrintJson instead of hardcoding the values here
-		const FString TestOutput = FString::Printf(
+		FString TestOutput;
+		if (Flags == FJsonSerializer::EFlags::StoreNumbersAsStrings)
+		{
+			TestOutput =
+				TEXT(
+					"{"
+						"\"Value0\":nan,"
+						"\"Value1\":NaN,"
+						"\"Value2\":-nan,"
+						"\"Value3\":-nan(ind)"
+					"}"
+				);
+		}
+		else
+		{
+			// %g isn't standardized, so we use the same %g format that is used inside PrintJson instead of hardcoding the values here
+			TestOutput = FString::Printf(
+				TEXT(
+					"{"
+						"\"Value0\":%.17g,"
+						"\"Value1\":%.17g,"
+						"\"Value2\":%.17g,"
+						"\"Value3\":%.17g"
+					"}"
+				),
+				std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN());
+		}
+		REQUIRE(OutputString == TestOutput);
+	};
+	TestNaN(FJsonSerializer::EFlags::None);
+	TestNaN(FJsonSerializer::EFlags::StoreNumbersAsStrings);
+
+	// Test Inf
+	auto TestInf = [&](FJsonSerializer::EFlags Flags) {
+		const FString TestNanInd = FString::Printf(TEXT("%.17g"), std::numeric_limits<double>::infinity());
+		CHECK(TestNanInd == TEXT("inf"));
+
+		const FString InputString =
 			TEXT(
 				"{"
-					"\"Value0\":%.17g,"
-					"\"Value1\":%.17g,"
-					"\"Value2\":%.17g,"
-					"\"Value3\":%.17g"
+					"\"Value0\":inf,"
+					"\"Value1\":Inf,"
+					"\"Value2\":-inf,"
+					"\"Value3\":-Inf"
 				"}"
-			),
-			std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::quiet_NaN());
+			);
+		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create(InputString);
+
+		TSharedPtr<FJsonObject> Object;
+		bool bSuccessful = FJsonSerializer::Deserialize(Reader, Object, Flags);
+		REQUIRE(bSuccessful);
+		REQUIRE(Object.IsValid());
+
+		const TSharedPtr<FJsonValue>* Value0 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 0));
+		const TSharedPtr<FJsonValue>* Value1 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 1));
+		const TSharedPtr<FJsonValue>* Value2 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 2));
+		const TSharedPtr<FJsonValue>* Value3 = Object->Values.Find(FString::Printf(TEXT("Value%i"), 3));
+		const double Number0 = (*Value0)->AsNumber();
+		const double Number1 = (*Value1)->AsNumber();
+		const double Number2 = (*Value2)->AsNumber();
+		const double Number3 = (*Value3)->AsNumber();
+		REQUIRE(Number0 == std::numeric_limits<double>::infinity());
+		REQUIRE(Number1 == std::numeric_limits<double>::infinity());
+		REQUIRE(Number2 == -std::numeric_limits<double>::infinity());
+		REQUIRE(Number3 == -std::numeric_limits<double>::infinity());
+
+		FString OutputString;
+		TSharedRef< FCondensedJsonStringWriter > Writer = FCondensedJsonStringWriterFactory::Create(&OutputString);
+		REQUIRE(FJsonSerializer::Serialize(Object.ToSharedRef(), Writer));
+
+		FString TestOutput;
+		if (Flags == FJsonSerializer::EFlags::StoreNumbersAsStrings)
+		{
+			TestOutput =
+				TEXT(
+					"{"
+						"\"Value0\":inf,"
+						"\"Value1\":Inf,"
+						"\"Value2\":-inf,"
+						"\"Value3\":-Inf"
+					"}"
+				);
+		}
+		else
+		{
+			// %g isn't standardized, so we use the same %g format that is used inside PrintJson instead of hardcoding the values here
+			TestOutput = FString::Printf(
+				TEXT(
+					"{"
+						"\"Value0\":%.17g,"
+						"\"Value1\":%.17g,"
+						"\"Value2\":%.17g,"
+						"\"Value3\":%.17g"
+					"}"
+				),
+				std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity());
+		}
 		REQUIRE(OutputString == TestOutput);
-	}
+	};
+	TestInf(FJsonSerializer::EFlags::None);
+	TestInf(FJsonSerializer::EFlags::StoreNumbersAsStrings);
 
 	// Boolean/Null Test
 	{

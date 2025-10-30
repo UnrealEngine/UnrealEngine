@@ -528,6 +528,7 @@ private:
 
 				case CharType('t'): case CharType('T'):
 				case CharType('f'): case CharType('F'):
+				case CharType('i'): case CharType('I'):
 				case CharType('n'): case CharType('N'):
 				case CharType('-'):
 					{
@@ -574,9 +575,26 @@ private:
 							OutToken = EJsonToken::Null;
 							return true;
 						}
+						
+						if (Test.Compare(CHARTEXT(CharType, "Inf"), ESearchCase::IgnoreCase) == 0)
+						{
+							StringValue = Test;
+							NumberValue = std::numeric_limits<double>::infinity();
+							OutToken = EJsonToken::Number;
+							return true;
+						}
+
+						if (Test.Compare(CHARTEXT(CharType, "-Inf"), ESearchCase::IgnoreCase) == 0)
+						{
+							StringValue = Test;
+							NumberValue = -std::numeric_limits<double>::infinity();
+							OutToken = EJsonToken::Number;
+							return true;
+						}
 
 						if (Test.Compare(CHARTEXT(CharType, "NaN"), ESearchCase::IgnoreCase) == 0)
 						{
+							StringValue = Test;
 							NumberValue = std::numeric_limits<double>::quiet_NaN();
 							OutToken = EJsonToken::Number;
 							return true;
@@ -585,6 +603,7 @@ private:
 						if (Test.Compare(TEXT("-NaN"), ESearchCase::IgnoreCase) == 0 ||
 							Test.Compare(TEXT("-NaN(ind)"), ESearchCase::IgnoreCase) == 0)
 						{
+							StringValue = Test;
 							NumberValue = -std::numeric_limits<double>::quiet_NaN();
 							OutToken = EJsonToken::Number;
 							return true;

@@ -16,8 +16,17 @@ DEFINE_DERIVED_VCPPCLASSINFO(VFloatType);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VFloatType);
 TGlobalTrivialEmergentTypePtr<&VFloatType::StaticCppClassInfo> VFloatType::GlobalTrivialEmergentType;
 
-static bool Subsumes(VFloatType& Type, VFloat Value)
+static bool HasUnconstrainedMin(const VFloatType& Type)
 {
+	return Type.GetMin() == -VFloat::Infinity();
+}
+
+static bool Subsumes(const VFloatType& Type, VFloat Value)
+{
+	if (Value.IsNaN())
+	{
+		return HasUnconstrainedMin(Type) && Type.GetMax().IsNaN();
+	}
 	return Type.GetMin() <= Value && (Type.GetMax().IsNaN() || Type.GetMax() >= Value);
 }
 
@@ -32,7 +41,7 @@ bool VFloatType::SubsumesImpl(FAllocationContext Context, VValue Value)
 
 void VFloatType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	const bool bUnconstrainedMin = GetMin() == -VFloat::Infinity();
+	const bool bUnconstrainedMin = HasUnconstrainedMin(*this);
 	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.
 	const bool bUnconstrainedMax = GetMax().IsNaN() || (GetMax().IsInfinite() && !bUnconstrainedMin);
 	if (bUnconstrainedMin && bUnconstrainedMax)
