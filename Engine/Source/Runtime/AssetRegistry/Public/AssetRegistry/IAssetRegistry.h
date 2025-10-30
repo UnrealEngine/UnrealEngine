@@ -1167,7 +1167,7 @@ public:
 
 protected:
 
-	// Implementation methods for FPausePathDismountingScope
+	// Implementation methods for FSuspendPathsDismounting
 	virtual void SuspendPathsDismounting() {};
 	virtual void ResumePathsDismounting() {};
 

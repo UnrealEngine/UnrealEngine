@@ -320,7 +320,7 @@ private:
 	bool IsDirAlreadyWatchedByRootWatchers(const FString& Directory) const;
 #endif
 
-	// Implementation methods for FPausePathDismountingScope
+	// Implementation methods for FSuspendPathsDismounting
 	virtual void SuspendPathsDismounting() override;
 	virtual void ResumePathsDismounting() override;
 
