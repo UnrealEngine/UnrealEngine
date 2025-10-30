@@ -2199,7 +2199,7 @@ namespace uba
 				return rules[i].rules;
 			}
 
-			if (!exeName.Equals(TCV("dotnet.exe")))
+			if (!exeName.Equals(TCV("dotnet.exe")) && !exeName.Equals(TCV("dotnet")))
 				return rules[isDotnet].rules;
 			
 			isDotnet = true;
