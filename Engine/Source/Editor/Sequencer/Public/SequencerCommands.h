@@ -198,13 +198,16 @@ public:
 	/** Select all sections that fall into the selection range*/
 	TSharedPtr< FUICommandInfo > SelectSectionsInSelectionRange;
 
-	/** Select all keys and sections that fall into the selection range*/
+	/** Select all markers that fall into the selection range*/
+	TSharedPtr< FUICommandInfo > SelectMarkersInSelectionRange;
+
+	/** Select all keys, sections and markers that fall into the selection range*/
 	TSharedPtr< FUICommandInfo > SelectAllInSelectionRange;
 
-	/** Select all keys and sections forward from the current time */
+	/** Select all keys, sections and markers forward from the current time */
 	TSharedPtr< FUICommandInfo > SelectForward;
 
-	/** Select all keys and sections backward from the current time */
+	/** Select all keys, sections and markers backward from the current time */
 	TSharedPtr< FUICommandInfo > SelectBackward;
 
 	/** Select none */

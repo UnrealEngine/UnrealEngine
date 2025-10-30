@@ -2511,7 +2511,7 @@ void FSequencer::StretchTime(FFrameTime InDeltaTime)
 	}
 
 	FocusedMovieScene->SetSelectionRange(SelectionRange);
-	SelectInSelectionRange(true, true);
+	SelectInSelectionRange(true, true, true);
 	TransformSelectedKeysAndSections(InDeltaTime, 1.f);
 
 	// Return state
@@ -2556,7 +2556,7 @@ void FSequencer::ShrinkTime(FFrameTime InDeltaTime)
 	}
 
 	FocusedMovieScene->SetSelectionRange(CheckRange);
-	SelectInSelectionRange(true, true);
+	SelectInSelectionRange(true, true, true);
 
 	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
 	if (Selection->KeySelection.Num() > 0)
@@ -2597,7 +2597,7 @@ void FSequencer::ShrinkTime(FFrameTime InDeltaTime)
 	}
 
 	FocusedMovieScene->SetSelectionRange(SelectionRange);
-	SelectInSelectionRange(true, true);
+	SelectInSelectionRange(true, true, true);
 	TransformSelectedKeysAndSections(-InDeltaTime, 1.f);
 
 	// Return state
@@ -3041,7 +3041,7 @@ void FSequencer::ClearSelectionRange()
 	SetSelectionRange(TRange<FFrameNumber>::Empty());
 }
 
-void FSequencer::SelectInSelectionRange(bool bSelectKeys, bool bSelectSections)
+void FSequencer::SelectInSelectionRange(bool bSelectKeys, bool bSelectSections, bool bSelectMarkers)
 {
 	using namespace UE::Sequencer;
 
@@ -3056,10 +3056,34 @@ void FSequencer::SelectInSelectionRange(bool bSelectKeys, bool bSelectSections)
 	// Don't empty all selection, just keys and sections
 	Selection->KeySelection.Empty();
 	Selection->TrackArea.Empty();
+	Selection->MarkedFrames.Empty();
 
 	for (const TViewModelPtr<IOutlinerExtension>& DisplayNode : NodeTree->GetRootNodes())
 	{
 		SelectInSelectionRange(DisplayNode, SelectionRange, bSelectKeys, bSelectSections);
+	}
+
+	if (bSelectMarkers)
+	{
+		SelectMarkersInRange(SelectionRange);
+	}
+}
+
+void FSequencer::SelectMarkersInRange(const TRange<FFrameNumber>& Range)
+{
+	using namespace UE::Sequencer;
+
+	UMovieSceneSequence* Sequence = GetFocusedMovieSceneSequence();
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+
+	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+
+	for (int32 Index = 0; Index < MovieScene->GetMarkedFrames().Num(); ++Index)
+	{
+		if (Range.Contains(MovieScene->GetMarkedFrames()[Index].FrameNumber))
+		{
+			Selection->MarkedFrames.Select(Index);
+		}
 	}
 }
 
@@ -3077,6 +3101,7 @@ void FSequencer::SelectForward()
 
 	Selection->KeySelection.Empty();
 	Selection->TrackArea.Empty();
+	Selection->MarkedFrames.Empty();
 
 	if (Selection->GetNodesWithSelectedKeysOrSections().Num() != 0)
 	{
@@ -3096,6 +3121,8 @@ void FSequencer::SelectForward()
 	{
 		SelectInSelectionRange(ViewModel->GetRootModel(), SelectionRange, true, true);
 	}
+
+	SelectMarkersInRange(SelectionRange);
 }
 
 
@@ -3113,6 +3140,7 @@ void FSequencer::SelectBackward()
 
 	Selection->KeySelection.Empty();
 	Selection->TrackArea.Empty();
+	Selection->MarkedFrames.Empty();
 
 	if (Selection->GetNodesWithSelectedKeysOrSections().Num() != 0)
 	{
@@ -3132,6 +3160,8 @@ void FSequencer::SelectBackward()
 	{
 		SelectInSelectionRange(ViewModel->GetRootModel(), SelectionRange, true, true);
 	}
+
+	SelectMarkersInRange(SelectionRange);
 }
 
 
@@ -11899,17 +11929,22 @@ void FSequencer::BindCommands()
 
 	SequencerCommandBindings->MapAction(
 		Commands.SelectKeysInSelectionRange,
-		FExecuteAction::CreateSP(this, &FSequencer::SelectInSelectionRange, true, false),
+		FExecuteAction::CreateSP(this, &FSequencer::SelectInSelectionRange, true, false, false),
 		FCanExecuteAction::CreateLambda(IsSelectionRangeNonEmpty));
 
 	SequencerCommandBindings->MapAction(
 		Commands.SelectSectionsInSelectionRange,
-		FExecuteAction::CreateSP(this, &FSequencer::SelectInSelectionRange, false, true),
+		FExecuteAction::CreateSP(this, &FSequencer::SelectInSelectionRange, false, true, false),
+		FCanExecuteAction::CreateLambda(IsSelectionRangeNonEmpty));
+
+	SequencerCommandBindings->MapAction(
+		Commands.SelectMarkersInSelectionRange,
+		FExecuteAction::CreateSP(this, &FSequencer::SelectInSelectionRange, false, false, true),
 		FCanExecuteAction::CreateLambda(IsSelectionRangeNonEmpty));
 
 	SequencerCommandBindings->MapAction(
 		Commands.SelectAllInSelectionRange,
-		FExecuteAction::CreateSP(this, &FSequencer::SelectInSelectionRange, true, true),
+		FExecuteAction::CreateSP(this, &FSequencer::SelectInSelectionRange, true, true, true),
 		FCanExecuteAction::CreateLambda(IsSelectionRangeNonEmpty));
 
 	SequencerCommandBindings->MapAction(

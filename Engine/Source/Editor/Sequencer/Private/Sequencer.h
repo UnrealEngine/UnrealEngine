@@ -185,13 +185,14 @@ public:
 	/** Clear and reset the selection range. */
 	void ClearSelectionRange();
 
-	/** Select all keys that fall into the current selection range. */
-	void SelectInSelectionRange(bool bSelectKeys, bool bSelectSections);
+	/** Select all that fall into the current selection range. */
+	void SelectInSelectionRange(bool bSelectKeys, bool bSelectSections, bool bSelectMarkers);
+	void SelectMarkersInRange(const TRange<FFrameNumber>& InRange);
 
-	/** Select all keys and sections forward from the current time */
+	/** Select all keys, sections and markers forward from the current time */
 	void SelectForward();
 
-	/** Select all keys and sections backward from the current time */
+	/** Select all keys, sections and markers backward from the current time */
 	void SelectBackward();
 
 	/**
