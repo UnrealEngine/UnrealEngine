@@ -43,10 +43,7 @@ public:
 		Init();
 	}
 
-	~FCachedOSVeryLargePageAllocator()
-	{
-		// this leaks everything!
-	}
+	~FCachedOSVeryLargePageAllocator() = default;
 
 	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::FPlatformRecursiveMutex* Mutex = nullptr);
 

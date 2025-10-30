@@ -35,7 +35,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~FAndroidDeviceProfileSelectorModule()
-	{
-	}
+	virtual ~FAndroidDeviceProfileSelectorModule() = default;
 };

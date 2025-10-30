@@ -216,13 +216,7 @@ public:
 
 	FOpenGLShader(TArrayView<const uint8> Code, const FSHAHash& Hash, GLenum TypeEnum, FShaderResourceTable& SRT, FRHIShader* RHIShader);
 
-	~FOpenGLShader()
-	{
-//		if (Resource)
-//		{
-//			glDeleteShader(Resource);
-//		}
-	}
+	~FOpenGLShader() = default;
 
 protected:
 	void Compile(GLenum TypeEnum);

@@ -80,9 +80,7 @@ class FContextSwitchesSharedState : public Timing::ITimingViewExtender, public T
 		{
 		}
 
-		virtual ~FTimingViewPersistentSettings()
-		{
-		}
+		virtual ~FTimingViewPersistentSettings() = default;
 
 		const FName& GetName() const
 		{

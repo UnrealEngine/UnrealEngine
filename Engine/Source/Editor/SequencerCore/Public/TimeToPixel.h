@@ -11,9 +11,7 @@ namespace UE::Sequencer
 
 struct INonLinearTimeTransform
 {
-	virtual ~INonLinearTimeTransform()
-	{
-	}
+	virtual ~INonLinearTimeTransform() = default;
 
 	virtual double SourceToView(double Seconds) const = 0;
 	virtual double ViewToSource(double Source) const = 0;

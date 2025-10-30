@@ -73,10 +73,7 @@ namespace CrossCompiler
 			, Children(InAllocator)
 		{
 		}
-		~FSymbolScope() 
-		{
-		
-		}
+		~FSymbolScope() = default; 
 
 		FORCENOINLINE void Add(const FString& Type)
 		{

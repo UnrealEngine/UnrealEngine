@@ -103,9 +103,7 @@ class FAudioEffectsManager
 public:
 	ENGINE_API FAudioEffectsManager( FAudioDevice* Device );
 
-	virtual ~FAudioEffectsManager( void ) 
-	{
-	}
+	virtual ~FAudioEffectsManager( void ) = default; 
 
 	void AddReferencedObjects( FReferenceCollector& Collector );
 

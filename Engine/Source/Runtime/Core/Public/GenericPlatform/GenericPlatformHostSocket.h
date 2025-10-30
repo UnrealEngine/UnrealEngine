@@ -96,9 +96,7 @@ public:
 	/**
 	 * Destructor.
 	 */
-	virtual ~IPlatformHostSocket()
-	{
-	}
+	virtual ~IPlatformHostSocket() = default;
 };
 
 

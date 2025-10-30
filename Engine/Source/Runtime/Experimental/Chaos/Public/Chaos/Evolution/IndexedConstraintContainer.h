@@ -28,9 +28,7 @@ namespace Chaos
 		{
 		}
 
-		virtual ~FIndexedConstraintHandle()
-		{
-		}
+		virtual ~FIndexedConstraintHandle() = default;
 
 		virtual bool IsValid() const override
 		{

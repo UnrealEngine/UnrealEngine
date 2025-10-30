@@ -276,9 +276,7 @@ class FTaskGraphInterface
 
 public:
 
-	virtual ~FTaskGraphInterface()
-	{
-	}
+	virtual ~FTaskGraphInterface() = default;
 
 	// Startup, shutdown and singleton API
 

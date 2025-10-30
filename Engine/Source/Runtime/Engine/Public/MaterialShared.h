@@ -1288,8 +1288,7 @@ public:
 #endif
 	{ }
 
-	~FMaterialShaderMapId()
-	{ }
+	~FMaterialShaderMapId() = default;
 
 #if WITH_EDITOR
 	ENGINE_API void SetShaderDependencies(const TArray<FShaderType*>& ShaderTypes, const TArray<const FShaderPipelineType*>& ShaderPipelineTypes, const TArray<FVertexFactoryType*>& VFTypes, EShaderPlatform ShaderPlatform);

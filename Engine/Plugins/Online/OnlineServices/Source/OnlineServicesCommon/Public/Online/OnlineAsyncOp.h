@@ -1454,9 +1454,7 @@ public:
 	{
 	}
 
-	~TOnlineAsyncOp()
-	{
-	}
+	~TOnlineAsyncOp() = default;
 
 	bool IsReady() const
 	{

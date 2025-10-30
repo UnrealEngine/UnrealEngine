@@ -311,10 +311,7 @@ namespace Audio
 			Reset();
 		}
 
-		~FAudioOutputStreamInfo()
-		{
-
-		}
+		~FAudioOutputStreamInfo() = default;
 
 		void Reset()
 		{

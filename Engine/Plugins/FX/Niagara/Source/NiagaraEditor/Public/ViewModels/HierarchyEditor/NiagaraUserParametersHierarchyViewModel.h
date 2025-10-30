@@ -62,9 +62,7 @@ class UNiagaraUserParametersHierarchyViewModel : public UDataHierarchyViewModelB
 	GENERATED_BODY()
 public:
 	UNiagaraUserParametersHierarchyViewModel() {}
-	virtual ~UNiagaraUserParametersHierarchyViewModel() override
-	{
-	}
+	virtual ~UNiagaraUserParametersHierarchyViewModel() override = default;
 
 	TSharedRef<FNiagaraSystemViewModel> GetSystemViewModel() const;
 

@@ -700,9 +700,7 @@ public:
 	{
 	}
 
-	~FD3D12DynamicRHIModule()
-	{
-	}
+	~FD3D12DynamicRHIModule() = default;
 
 	// IModuleInterface
 	virtual bool SupportsDynamicReloading() override { return false; }

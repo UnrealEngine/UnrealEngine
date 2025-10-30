@@ -349,8 +349,7 @@ struct FConstraintDescriptionEx
 	UPROPERTY(EditAnywhere, Category = FAimConstraintDescription)
 	FFilterOptionPerAxis AxesFilterOption;
 
-	virtual ~FConstraintDescriptionEx()
-	{}
+	virtual ~FConstraintDescriptionEx() = default;
 
 	/**
 	 * Apply Constraint : Apply Constraint transform to BlendHelperInLocalSpace in local space

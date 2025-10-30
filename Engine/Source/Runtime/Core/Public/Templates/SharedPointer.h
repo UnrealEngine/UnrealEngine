@@ -1865,9 +1865,7 @@ protected:
 	}
 
 	/** Hidden destructor */
-	~TSharedFromThis()
-	{
-	}
+	~TSharedFromThis() = default;
 
 private:
 

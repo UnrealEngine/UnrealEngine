@@ -12,8 +12,7 @@ class FTlsAutoCleanup
 {
 public:
 	/** Virtual destructor. */
-	virtual ~FTlsAutoCleanup()
-	{}
+	virtual ~FTlsAutoCleanup() = default;
 
 	/** Register this instance to be auto-cleanup. */
 	CORE_API void Register();

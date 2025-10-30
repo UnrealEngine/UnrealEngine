@@ -1199,9 +1199,7 @@ struct FDynamicEmitterReplayDataBase
 	{
 	}
 
-	virtual ~FDynamicEmitterReplayDataBase()
-	{
-	}
+	virtual ~FDynamicEmitterReplayDataBase() = default;
 
 	/** Serialization */
 	virtual void Serialize( FArchive& Ar )
@@ -1265,9 +1263,7 @@ struct FDynamicEmitterDataBase
 {
 	FDynamicEmitterDataBase(const class UParticleModuleRequired* RequiredModule);
 	
-	virtual ~FDynamicEmitterDataBase()
-	{
-	}
+	virtual ~FDynamicEmitterDataBase() = default;
 
 	/** Custom new/delete with recycling */
 	void* operator new(size_t Size);
@@ -1371,9 +1367,7 @@ struct FDynamicSpriteEmitterDataBase : public FDynamicEmitterDataBase
 		MaterialResource = nullptr;
 	}
 
-	virtual ~FDynamicSpriteEmitterDataBase()
-	{
-	}
+	virtual ~FDynamicSpriteEmitterDataBase() = default;
 
 	/**
 	 *	Retrieve the material render proxy to use for rendering this emitter. PURE VIRTUAL
@@ -1512,9 +1506,7 @@ struct FDynamicSpriteEmitterData : public FDynamicSpriteEmitterDataBase
 	{
 	}
 
-	~FDynamicSpriteEmitterData()
-	{
-	}
+	~FDynamicSpriteEmitterData() = default;
 
 	/** Initialize this emitter's dynamic rendering data, called after source data has been filled in */
 	void Init( bool bInSelected );
@@ -2173,9 +2165,7 @@ struct FDynamicRibbonEmitterData : public FDynamicTrailsEmitterData
 	{
 	}
 
-	virtual ~FDynamicRibbonEmitterData()
-	{
-	}
+	virtual ~FDynamicRibbonEmitterData() = default;
 
 	/** Initialize this emitter's dynamic rendering data, called after source data has been filled in */
 	virtual void Init(bool bInSelected);
@@ -2212,9 +2202,7 @@ struct FDynamicAnimTrailEmitterData : public FDynamicTrailsEmitterData
 	{
 	}
 
-	virtual ~FDynamicAnimTrailEmitterData()
-	{
-	}
+	virtual ~FDynamicAnimTrailEmitterData() = default;
 
 	/** Initialize this emitter's dynamic rendering data, called after source data has been filled in */
 	virtual void Init(bool bInSelected);

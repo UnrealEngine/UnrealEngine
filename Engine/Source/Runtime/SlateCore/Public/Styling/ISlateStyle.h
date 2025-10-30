@@ -22,8 +22,7 @@ public:
 	{}
 
 	/** Destructor. */
-	virtual ~ISlateStyle()
-	{}
+	virtual ~ISlateStyle() = default;
 
 	/** @return The name used to identity this style set */
 	virtual const FName& GetStyleSetName() const = 0;

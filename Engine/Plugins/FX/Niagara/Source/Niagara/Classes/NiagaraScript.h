@@ -311,8 +311,7 @@ public:
 	{ }
 
 
-	~FNiagaraVMExecutableDataId()
-	{ }
+	~FNiagaraVMExecutableDataId() = default;
 
 	NIAGARA_API bool IsValid() const;
 	NIAGARA_API void Invalidate();

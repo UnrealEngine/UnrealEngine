@@ -117,9 +117,7 @@ public:
 	{
 	}
 	
-	virtual ~FUniformTessellate() 
-	{
-	}
+	virtual ~FUniformTessellate() = default; 
 
 	/** @return The number of vertices after the tessellation. */
 	static UE_API int32 ExpectedNumVertices(const FDynamicMesh3& Mesh, const int32 TessellationNum);

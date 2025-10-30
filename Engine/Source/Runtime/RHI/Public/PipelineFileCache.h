@@ -87,9 +87,7 @@ struct FPipelineStateStats
 	{
 	}
 	
-	~FPipelineStateStats()
-	{
-	}
+	~FPipelineStateStats() = default;
 
 	RHI_API static void UpdateStats(FPipelineStateStats* Stats);
 	

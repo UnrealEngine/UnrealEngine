@@ -44,8 +44,7 @@ public:
 	FElectraTextureSamplePool()
 		: TMediaObjectPool<TextureSample, FElectraTextureSamplePool>(this)
 	{ }
-	~FElectraTextureSamplePool()
-	{ }
+	~FElectraTextureSamplePool() = default;
 	TextureSample *Alloc() const
 	{ return new TextureSample(); }
 };

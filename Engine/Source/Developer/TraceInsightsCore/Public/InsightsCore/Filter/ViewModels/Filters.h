@@ -90,9 +90,7 @@ public:
 	{
 	}
 
-	virtual ~FFilterOperator()
-	{
-	}
+	virtual ~FFilterOperator() = default;
 
 	virtual EFilterOperator GetKey() const override { return Key; }
 	virtual FString GetName() const override { return Name; };
@@ -258,9 +256,7 @@ public:
 	{
 	}
 
-	virtual ~FFilter()
-	{
-	}
+	virtual ~FFilter() = default;
 
 	int32 GetKey() const { return Key; }
 	const FText& GetName() const { return Name; }
@@ -311,9 +307,7 @@ public:
 		}
 	}
 
-	virtual ~FFilterWithSuggestions()
-	{
-	}
+	virtual ~FFilterWithSuggestions() = default;
 
 	const FGetSuggestionsCallback& GetCallback() const { return Callback; }
 	void SetCallback(FGetSuggestionsCallback InCallback) { Callback = InCallback; }

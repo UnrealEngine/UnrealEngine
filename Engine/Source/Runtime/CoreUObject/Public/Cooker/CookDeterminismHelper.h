@@ -26,9 +26,7 @@ struct IDeterminismModifiedPackageContext;
  */
 struct IDeterminismConstructDiagnosticsContext
 {
-	virtual ~IDeterminismConstructDiagnosticsContext()
-	{
-	}
+	virtual ~IDeterminismConstructDiagnosticsContext() = default;
 
 	/**
 	 * Reports the TargetPlatform being cooked for which the diagnostics are created. In a multi-platform cook each
@@ -49,9 +47,7 @@ struct IDeterminismConstructDiagnosticsContext
  */
 struct IDeterminismModifiedExportContext
 {
-	virtual ~IDeterminismModifiedExportContext()
-	{
-	}
+	virtual ~IDeterminismModifiedExportContext() = default;
 
 	/**
 	 * True iff the export that registered the DeterminismHelper was found to have modifications in the bytes created
@@ -89,9 +85,7 @@ struct IDeterminismModifiedExportContext
 /** Extended data for IDeterminismModifiedExportContext. Holds data about the entire package. */
 struct IDeterminismModifiedPackageContext
 {
-	virtual ~IDeterminismModifiedPackageContext()
-	{
-	}
+	virtual ~IDeterminismModifiedPackageContext() = default;
 
 	/** Reports the TargetPlatform for which the package was found to be modified. */
 	virtual const ITargetPlatform* GetTargetPlatform() = 0;

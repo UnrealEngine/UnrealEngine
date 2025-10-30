@@ -254,9 +254,7 @@ class ISoundfieldFactory : public IModularFeature
 {
 public:
 	/** Virtual destructor */
-	virtual ~ISoundfieldFactory()
-	{
-	}
+	virtual ~ISoundfieldFactory() = default;
 
 	/** When a submix has this format name, it is using interleaved, floating point audio with no metadata. */
 	static AUDIOEXTENSIONS_API FName GetFormatNameForNoEncoding();

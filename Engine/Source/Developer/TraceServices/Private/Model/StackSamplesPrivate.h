@@ -31,9 +31,7 @@ public:
 		: SystemThreadId(InSystemThreadId)
 	{
 	}
-	~FStackSamplesProviderThread()
-	{
-	}
+	~FStackSamplesProviderThread() = default;
 
 	uint32 GetSystemThreadId() const { return SystemThreadId; }
 	const TCHAR* GetName() const { return Name; }

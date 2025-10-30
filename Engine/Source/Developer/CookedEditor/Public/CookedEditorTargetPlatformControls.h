@@ -33,9 +33,7 @@ public:
 		PackageManager = MoveTemp(ExistingManager);
 	}
 
-	~TCookedEditorTargetPlatformControls()
-	{
-	}
+	~TCookedEditorTargetPlatformControls() = default;
 
 	virtual FString PlatformName() const override
 	{
@@ -126,9 +124,7 @@ public:
 		PackageManager = MoveTemp(ExistingManager);
 	}
 
-	~TCookedCookerTargetPlatformControls()
-	{
-	}
+	~TCookedCookerTargetPlatformControls() = default;
 
 
 	virtual FString PlatformName() const override

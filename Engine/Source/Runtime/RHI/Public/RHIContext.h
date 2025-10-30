@@ -256,9 +256,7 @@ public:
 class IRHIComputeContext
 {
 public:
-	virtual ~IRHIComputeContext()
-	{
-	}
+	virtual ~IRHIComputeContext() = default;
 
 	virtual ERHIPipeline GetPipeline() const
 	{
@@ -694,9 +692,7 @@ struct FCopyBufferRegionParams
 class IRHICommandContext : public IRHIComputeContext
 {
 public:
-	virtual ~IRHICommandContext()
-	{
-	}
+	virtual ~IRHICommandContext() = default;
 
 	virtual ERHIPipeline GetPipeline() const override
 	{

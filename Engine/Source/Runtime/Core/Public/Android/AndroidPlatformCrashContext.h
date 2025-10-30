@@ -21,9 +21,7 @@ struct FAndroidCrashContext : public FGenericCrashContext
 
 	CORE_API FAndroidCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage);
 
-	~FAndroidCrashContext()
-	{
-	}
+	~FAndroidCrashContext() = default;
 
 	/**
 	 * Inits the crash context from data provided by a signal handler.

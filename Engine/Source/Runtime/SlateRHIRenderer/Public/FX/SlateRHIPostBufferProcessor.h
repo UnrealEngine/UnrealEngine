@@ -25,9 +25,7 @@ class FSlateRHIPostBufferProcessorProxy : public TSharedFromThis<FSlateRHIPostBu
 
 public:
 
-	virtual ~FSlateRHIPostBufferProcessorProxy()
-	{
-	}
+	virtual ~FSlateRHIPostBufferProcessorProxy() = default;
 
 	/** Called on the render thread to run a post processing operation on the input texture and produce the output texture. */
 	virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture)
@@ -77,9 +75,7 @@ class USlateRHIPostBufferProcessor : public UObject
 
 public:
 
-	virtual ~USlateRHIPostBufferProcessor()
-	{
-	}
+	virtual ~USlateRHIPostBufferProcessor() = default;
 
 	/**
 	 * Overridable postprocess for the given source scene backbuffer provided in 'Src' into 'Dst'

@@ -49,9 +49,7 @@ public:
 	{
 	}
 
-	virtual ~FMemTagBudgetGroupNode()
-	{
-	}
+	virtual ~FMemTagBudgetGroupNode() = default;
 
 	virtual FLinearColor GetIconColor() const override
 	{

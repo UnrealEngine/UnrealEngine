@@ -28,9 +28,7 @@ public:
 	CORE_API FExternalProfiler();
 
 	/** Empty virtual destructor. */
-	virtual ~FExternalProfiler()
-	{
-	}
+	virtual ~FExternalProfiler() = default;
 
 	/** Pauses profiling. */
 	UE_DEPRECATED(5.6, "Use FActiveExternalProfilerBase::PauseActiveProfiler instead")

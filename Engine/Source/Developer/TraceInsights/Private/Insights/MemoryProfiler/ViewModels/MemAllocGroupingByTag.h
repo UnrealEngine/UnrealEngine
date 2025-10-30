@@ -52,9 +52,7 @@ public:
 	{
 	}
 
-	virtual ~FMemTagTableTreeNode()
-	{
-	}
+	virtual ~FMemTagTableTreeNode() = default;
 
 	virtual FLinearColor GetIconColor() const override
 	{

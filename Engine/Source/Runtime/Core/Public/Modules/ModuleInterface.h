@@ -18,9 +18,7 @@ public:
 	/**
 	 * Note: Even though this is an interface class we need a virtual destructor here because modules are deleted via a pointer to this interface                   
 	 */
-	virtual ~IModuleInterface()
-	{
-	}
+	virtual ~IModuleInterface() = default;
 
 	/**
 	 * Called right after the module DLL has been loaded and the module object has been created

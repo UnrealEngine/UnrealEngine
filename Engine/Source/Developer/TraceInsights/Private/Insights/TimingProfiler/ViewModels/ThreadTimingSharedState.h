@@ -69,9 +69,7 @@ private:
 		{
 		}
 
-		virtual ~FTimingViewPersistentSettings()
-		{
-		}
+		virtual ~FTimingViewPersistentSettings() = default;
 
 		const FName& GetName() const
 		{

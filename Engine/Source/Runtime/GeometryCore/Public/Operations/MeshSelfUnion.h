@@ -111,8 +111,7 @@ public:
 		check(MeshIn != nullptr);
 	}
 
-	virtual ~FMeshSelfUnion()
-	{}
+	virtual ~FMeshSelfUnion() = default;
 	
 	/**
 	 * @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot

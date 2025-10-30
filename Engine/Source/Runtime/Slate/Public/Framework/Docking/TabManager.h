@@ -571,9 +571,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
-				virtual ~FStack()
-				{
-				}
+				virtual ~FStack() = default;
 
 				TSharedRef<FStack> SetExtensionId(FName InExtensionId)
 				{
@@ -656,9 +654,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 				EOrientation GetOrientation() const { return Orientation; }
 
-				virtual ~FSplitter()
-				{
-				}
+				virtual ~FSplitter() = default;
 
 				TConstArrayView<TSharedRef<FLayoutNode>> GetChildNodes() const
 				{
@@ -748,9 +744,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
-				virtual ~FArea()
-				{
-				}
+				virtual ~FArea() = default;
 
 				UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 				TSharedRef<FArea> SetPanelDrawerActiveTab(FPanelDrawerTab&& InPanelDrawerTab)

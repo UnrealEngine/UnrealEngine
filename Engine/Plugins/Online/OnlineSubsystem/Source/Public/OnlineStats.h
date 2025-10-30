@@ -146,10 +146,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FOnlineStats()
-	{
-		/** no-op */
-	}
+	virtual ~FOnlineStats() = default;
 };
 
 /**

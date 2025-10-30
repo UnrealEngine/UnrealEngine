@@ -73,9 +73,7 @@ public:
 	{
 	}
 
-	virtual ~FMediaRenderClock()
-	{
-	}
+	virtual ~FMediaRenderClock() = default;
 
 	void SetCurrentTime(ERendererType ForRenderer, const FTimeValue& CurrentRenderTime) override
 	{

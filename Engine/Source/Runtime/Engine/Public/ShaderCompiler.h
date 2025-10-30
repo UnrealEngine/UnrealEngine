@@ -190,8 +190,7 @@ protected:
 
 public:
 	FShaderCompileThreadRunnableBase(class FShaderCompilingManager* InManager);
-	virtual ~FShaderCompileThreadRunnableBase()
-	{}
+	virtual ~FShaderCompileThreadRunnableBase() = default;
 
 	void SetPriorityRange(EShaderCompileJobPriority MinPriority, EShaderCompileJobPriority MaxPriority);
 	TInterval<int32> GetPriorityRange() const;

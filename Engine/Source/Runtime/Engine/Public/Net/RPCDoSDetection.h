@@ -262,9 +262,7 @@ struct FRPCDoSState
 
 
 public:
-	virtual ~FRPCDoSState()
-	{
-	}
+	virtual ~FRPCDoSState() = default;
 
 	/**
 	 * Some configuration values are implicitly enabled by other configuration values - this function applies them

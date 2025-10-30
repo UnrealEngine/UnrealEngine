@@ -16,9 +16,7 @@ public:
 	{
 	}
 
-	~FRigVMStructTestBase()
-	{
-	}
+	~FRigVMStructTestBase() = default;
 
 	virtual void Initialize()
 	{

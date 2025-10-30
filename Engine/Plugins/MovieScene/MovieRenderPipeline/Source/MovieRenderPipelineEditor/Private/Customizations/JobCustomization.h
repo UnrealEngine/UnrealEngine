@@ -22,9 +22,7 @@ public:
 		return MakeShared<FJobDetailsCustomization>();
 	}
 
-	virtual ~FJobDetailsCustomization() override
-	{
-	}
+	virtual ~FJobDetailsCustomization() override = default;
 
 	virtual void PendingDelete() override
 	{

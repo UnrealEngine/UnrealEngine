@@ -87,9 +87,7 @@ public:
 class SPreviewSceneProfileSelector : public SCompoundWidget
 {
 public:
-	virtual ~SPreviewSceneProfileSelector() override
-	{
-	}
+	virtual ~SPreviewSceneProfileSelector() override = default;
 
 	SLATE_BEGIN_ARGS(SPreviewSceneProfileSelector)
 	{}

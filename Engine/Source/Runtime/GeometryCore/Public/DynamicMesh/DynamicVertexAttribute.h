@@ -30,8 +30,7 @@ public:
 	TDynamicVertexAttributeChange()
 	{}
 
-	virtual ~TDynamicVertexAttributeChange()
-	{}
+	virtual ~TDynamicVertexAttributeChange() = default;
 
 	inline virtual void SaveInitialVertex(const TDynamicAttributeBase<ParentType>* Attribute, int VertexID) override;
 
@@ -74,9 +73,7 @@ public:
 		}
 	}
 
-	virtual ~TDynamicVertexAttribute()
-	{
-	}
+	virtual ~TDynamicVertexAttribute() = default;
 
 	/** @return the parent for this attribute */
 	const ParentType* GetParent() const { return Parent; }

@@ -17,9 +17,7 @@ public:
 	{
 	}
 
-	virtual ~FGlobalNotification()
-	{
-	}
+	virtual ~FGlobalNotification() = default;
 
 	/** Called to Tick this notification and update its state */
 	SLATE_API void TickNotification(float DeltaTime);

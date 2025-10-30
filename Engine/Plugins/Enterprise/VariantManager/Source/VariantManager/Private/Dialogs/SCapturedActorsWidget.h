@@ -19,9 +19,7 @@ public:
 	{
 	}
 
-	~SCapturedActorsWidget()
-	{
-	}
+	~SCapturedActorsWidget() = default;
 
 	void Construct(const FArguments& InArgs);
 	TArray<UObject*> GetCurrentCheckedActors();

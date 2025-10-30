@@ -171,9 +171,7 @@ public:
 class FVideoDecoderOutputD3D12Electra : public IElectraDecoderVideoOutput, public IElectraDecoderVideoOutputImageBuffers
 {
 public:
-	virtual ~FVideoDecoderOutputD3D12Electra()
-	{
-	}
+	virtual ~FVideoDecoderOutputD3D12Electra() = default;
 
 	FTimespan GetPTS() const override
 	{

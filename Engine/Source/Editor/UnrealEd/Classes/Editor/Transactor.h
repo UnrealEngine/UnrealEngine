@@ -335,9 +335,7 @@ public:
 	{
 	}
 
-	virtual ~FTransaction()
-	{
-	}
+	virtual ~FTransaction() = default;
 
 private:
 	// Non-copyable

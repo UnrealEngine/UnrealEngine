@@ -18,8 +18,7 @@ public:
         EvenIfReadOnly,
     };
 
-    virtual ~IFileSystem()
-    {}
+    virtual ~IFileSystem() = default;
 
     /**
      * CFileDirectoryVisitor

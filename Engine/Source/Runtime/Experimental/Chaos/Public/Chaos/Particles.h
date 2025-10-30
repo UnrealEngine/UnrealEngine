@@ -64,8 +64,7 @@ namespace Chaos
 #endif
 		}
 
-		virtual ~TParticles()
-		{}
+		virtual ~TParticles() = default;
 
 		void AddParticles(const int32 Num)
 		{

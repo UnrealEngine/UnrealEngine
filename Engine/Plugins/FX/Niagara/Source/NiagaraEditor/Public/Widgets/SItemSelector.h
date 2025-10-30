@@ -245,9 +245,7 @@ private:
 	class IItemSelectorItemViewModelUtilities
 	{
 	public:
-		virtual ~IItemSelectorItemViewModelUtilities()
-		{
-		}
+		virtual ~IItemSelectorItemViewModelUtilities() = default;
 
 		virtual bool IsFiltering() const = 0;
 		virtual bool IsSearching() const = 0;
@@ -276,9 +274,7 @@ private:
 		{
 		}
 
-		virtual ~FItemSelectorItemViewModel()
-		{
-		}
+		virtual ~FItemSelectorItemViewModel() = default;
 
 		TSharedRef<IItemSelectorItemViewModelUtilities> GetItemUtilities() const
 		{

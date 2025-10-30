@@ -27,9 +27,7 @@ class FCurveEditorAxis
 {
 public:
 
-	virtual ~FCurveEditorAxis()
-	{
-	}
+	virtual ~FCurveEditorAxis() = default;
 
 	/**
 	 * Check whether this axis can draw labels

@@ -447,9 +447,7 @@ public:
 	ENGINE_API FInstancedStaticMeshSceneProxy(UInstancedStaticMeshComponent* InComponent, ERHIFeatureLevel::Type InFeatureLevel);
 	ENGINE_API FInstancedStaticMeshSceneProxy(const FInstancedStaticMeshSceneProxyDesc& InDesc, ERHIFeatureLevel::Type InFeatureLevel);
 
-	~FInstancedStaticMeshSceneProxy()
-	{
-	}
+	~FInstancedStaticMeshSceneProxy() = default;
 
 	// FPrimitiveSceneProxy interface.
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;

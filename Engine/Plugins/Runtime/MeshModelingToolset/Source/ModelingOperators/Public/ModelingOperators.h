@@ -30,9 +30,7 @@ public:
 		ResultMesh = MakeUnique<FDynamicMesh3>();
 		ResultTransform = FTransformSRT3d::Identity();
 	}
-	virtual ~FDynamicMeshOperator()
-	{
-	}
+	virtual ~FDynamicMeshOperator() = default;
 
 	/**
 	 * Set the output transform
@@ -127,9 +125,7 @@ public:
 		}
 	}
 
-	virtual ~TGenericDataOperator()
-	{
-	}
+	virtual ~TGenericDataOperator() = default;
 
 	/**
 	 * Set the result of the Operator (generally called by CalculateResult() implementation)

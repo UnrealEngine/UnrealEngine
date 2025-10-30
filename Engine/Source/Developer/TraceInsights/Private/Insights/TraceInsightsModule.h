@@ -38,9 +38,7 @@ public:
 		: VersionWidgetVM(MakeShared<FVersionWidget>())
 	{
 	}
-	virtual ~FTraceInsightsModule()
-	{
-	}
+	virtual ~FTraceInsightsModule() = default;
 
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

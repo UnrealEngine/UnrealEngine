@@ -202,9 +202,7 @@ class IAudioEndpointFactory : public IModularFeature
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioEndpointFactory()
-	{
-	}
+	virtual ~IAudioEndpointFactory() = default;
 
 	/** Get the name for the endpoint type that this factory produces.  */
 	AUDIOEXTENSIONS_API virtual FName GetEndpointTypeName();

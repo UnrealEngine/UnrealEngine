@@ -93,9 +93,7 @@ public:
 	{
 	}
 
-	virtual ~FOnlineStoreOffer()
-	{
-	}
+	virtual ~FOnlineStoreOffer() = default;
 
 	/** Unique offer identifier */
 	FUniqueOfferId OfferId;

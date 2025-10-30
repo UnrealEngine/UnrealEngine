@@ -134,9 +134,7 @@ class UE_DEPRECATED(5.2, "Use a FSavePackageContext::ExternalValidationFunc if y
 class ISavePackageValidator
 {
 public:
-	virtual ~ISavePackageValidator()
-	{
-	}
+	virtual ~ISavePackageValidator() = default;
 
 	virtual ESavePackageResult ValidateImports(const UPackage* Package, const TSet<TObjectPtr<UObject>>& Imports) = 0;
 };

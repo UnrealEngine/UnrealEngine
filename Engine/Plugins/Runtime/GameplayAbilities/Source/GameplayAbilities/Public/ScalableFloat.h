@@ -29,9 +29,7 @@ struct FScalableFloat
 	{
 	}
 
-	~FScalableFloat()
-	{
-	}
+	~FScalableFloat() = default;
 
 public:
 

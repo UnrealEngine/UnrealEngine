@@ -34,10 +34,7 @@ namespace ETimingElementType
 
 struct FTimingRelevantElementBase
 {
-	virtual ~FTimingRelevantElementBase()
-	{
-
-	}
+	virtual ~FTimingRelevantElementBase() = default;
 
 	virtual FName GetTypeName()
 	{

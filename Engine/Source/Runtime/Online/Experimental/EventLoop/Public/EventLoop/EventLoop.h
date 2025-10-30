@@ -103,9 +103,7 @@ public:
 		static_assert(std::is_base_of_v<IIOManager, IOManagerType> == true);
 	}
 
-	virtual ~TEventLoop()
-	{
-	}
+	virtual ~TEventLoop() = default;
 
 	typename IOManagerType::FIOAccess& GetIOAccess()
 	{

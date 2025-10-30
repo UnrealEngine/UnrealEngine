@@ -10,7 +10,5 @@
 class ITraceInsightsCoreModule : public IModuleInterface
 {
 public:
-	virtual ~ITraceInsightsCoreModule()
-	{
-	}
+	virtual ~ITraceInsightsCoreModule() = default;
 };

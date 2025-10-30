@@ -70,9 +70,7 @@ public:
 
 	virtual bool CanDeleteSelection() const;
 
-	virtual ~FSpriteSelectionHelper()
-	{
-	}
+	virtual ~FSpriteSelectionHelper() = default;
 
 private:
 	// Set of selected objects

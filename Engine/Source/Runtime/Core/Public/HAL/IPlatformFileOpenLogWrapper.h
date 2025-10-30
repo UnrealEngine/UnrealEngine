@@ -76,9 +76,7 @@ public:
 	{
 	}
 
-	virtual ~FPlatformFileOpenLog()
-	{
-	}
+	virtual ~FPlatformFileOpenLog() = default;
 
 	//~ For visibility of overloads we don't override
 	using IPlatformFile::IterateDirectory;

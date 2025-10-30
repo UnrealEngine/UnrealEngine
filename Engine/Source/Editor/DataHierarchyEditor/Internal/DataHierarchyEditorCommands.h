@@ -15,9 +15,7 @@ public:
 	{
 	}
 
-	virtual ~FDataHierarchyEditorCommands() override
-	{
-	}
+	virtual ~FDataHierarchyEditorCommands() override = default;
 
 	virtual void RegisterCommands() override;	
 

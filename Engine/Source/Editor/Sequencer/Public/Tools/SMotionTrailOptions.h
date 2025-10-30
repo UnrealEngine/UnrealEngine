@@ -20,9 +20,7 @@ class SMotionTrailOptions : public SCompoundWidget
 	SLATE_BEGIN_ARGS(SMotionTrailOptions) {}
 
 	SLATE_END_ARGS()
-	~SMotionTrailOptions()
-	{
-	}
+	~SMotionTrailOptions() = default;
 
 	UE_API void Construct(const FArguments& InArgs);
 

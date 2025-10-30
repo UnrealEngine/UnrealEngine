@@ -362,8 +362,7 @@ public:
 	* Virtual Destructor 
 	*
 	*/
-	virtual ~TManagedArrayBase()
-	{}
+	virtual ~TManagedArrayBase() = default;
 
 
 	virtual void RemoveElements(const TArray<int32>& SortedDeletionList) override
@@ -755,8 +754,7 @@ public:
 		return *this;
 	}
 
-	virtual ~FManagedBitArrayBase()
-	{}
+	virtual ~FManagedBitArrayBase() = default;
 
 	virtual void RemoveElements(const TArray<int32>& SortedDeletionList) override
 	{
@@ -1121,8 +1119,7 @@ public:
 
 	FORCEINLINE TManagedArray(const TManagedArray<InElementType>& Other) = delete;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 };
 
 template<>
@@ -1145,8 +1142,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<int32>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
@@ -1216,8 +1212,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<FTransform3f>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 
 protected:
 	/**
@@ -1277,8 +1272,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<TSet<int32>>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 	
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
@@ -1346,8 +1340,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<FIntVector>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
@@ -1423,8 +1416,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<FIntVector2>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
@@ -1500,8 +1492,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<TArray<FIntVector2>>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
@@ -1574,8 +1565,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<FIntVector4>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
@@ -1651,8 +1641,7 @@ public:
 	{}
 	FORCEINLINE TManagedArray& operator=(TManagedArray<TArray<int32>>&& Other) = default;
 
-	virtual ~TManagedArray()
-	{}
+	virtual ~TManagedArray() = default;
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{

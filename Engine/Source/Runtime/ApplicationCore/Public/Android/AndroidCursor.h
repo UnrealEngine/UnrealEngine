@@ -11,9 +11,7 @@ public:
 
 	FAndroidCursor();
 
-	virtual ~FAndroidCursor()
-	{
-	}
+	virtual ~FAndroidCursor() = default;
 
 	virtual FVector2D GetPosition() const override
 	{

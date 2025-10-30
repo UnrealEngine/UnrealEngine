@@ -37,9 +37,7 @@ public:
 		, BatchedElementParameters( nullptr )
 		, Color( FLinearColor::White ) {};
 
-	virtual ~FCanvasItem()
-	{
-	}
+	virtual ~FCanvasItem() = default;
 
 	virtual void Draw( FCanvas* InCanvas ) = 0;
 

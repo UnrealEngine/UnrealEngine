@@ -46,9 +46,7 @@ class TPBDRigidParticles : public TRigidParticles<T, d>
 		RegisterArrays();
 	}
 
-	virtual ~TPBDRigidParticles()
-	{
-	}
+	virtual ~TPBDRigidParticles() = default;
 
 	void RegisterArrays()
 	{

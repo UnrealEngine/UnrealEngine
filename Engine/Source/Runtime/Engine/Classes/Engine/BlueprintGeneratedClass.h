@@ -102,11 +102,7 @@ public:
 #endif//VALIDATE_UBER_GRAPH_PERSISTENT_FRAME
 	{}
 
-	~FPointerToUberGraphFrame()
-	{
-		// check(!RawPointer);
-		// We don't want to check here because partially loaded blueprint classes may not be cleaned up properly. Re-enable if you are looking for specific ubergraph issues
-	}
+	~FPointerToUberGraphFrame() = default;
 };
 
 

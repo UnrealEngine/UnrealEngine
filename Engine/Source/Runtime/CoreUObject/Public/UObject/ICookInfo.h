@@ -389,9 +389,7 @@ struct FCookLoadScope
 	{
 	}
 
-	UE_FORCEINLINE_HINT ~FCookLoadScope()
-	{
-	}
+	UE_FORCEINLINE_HINT ~FCookLoadScope() = default;
 };
 
 // Provide a forward declare but no definition for ICookInfo, to remove the need to have WITH_EDITOR around some types that include a pointer to it

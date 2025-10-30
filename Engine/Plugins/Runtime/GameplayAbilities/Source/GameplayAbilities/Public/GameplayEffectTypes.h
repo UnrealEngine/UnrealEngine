@@ -270,9 +270,7 @@ struct FGameplayEffectContext
 		FGameplayEffectContext::AddInstigator(InInstigator, InEffectCauser);
 	}
 
-	virtual ~FGameplayEffectContext()
-	{
-	}
+	virtual ~FGameplayEffectContext() = default;
 
 	/** Returns the list of gameplay tags applicable to this effect, defaults to the owner's tags. SpecTagContainer remains untouched by default. */
 	UE_API virtual void GetOwnedGameplayTags(OUT FGameplayTagContainer& ActorTagContainer, OUT FGameplayTagContainer& SpecTagContainer) const;
@@ -498,9 +496,7 @@ struct FGameplayEffectContextHandle
 	{
 	}
 
-	virtual ~FGameplayEffectContextHandle()
-	{
-	}
+	virtual ~FGameplayEffectContextHandle() = default;
 
 	/** Constructs from an existing context, should be allocated by new */
 	explicit FGameplayEffectContextHandle(FGameplayEffectContext* DataPtr)

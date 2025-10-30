@@ -28,9 +28,7 @@ public:
 	{
 	}
 
-	virtual ~FCallstackFrameGroupNode()
-	{
-	}
+	virtual ~FCallstackFrameGroupNode() = default;
 
 	virtual const FText GetTooltipText() const override;
 	virtual const FSlateBrush* GetIcon() const override;

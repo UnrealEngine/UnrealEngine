@@ -30,8 +30,7 @@ public:
 	FDynamicMeshTriangleAttributeChange()
 	{}
 
-	virtual ~FDynamicMeshTriangleAttributeChange()
-	{}
+	virtual ~FDynamicMeshTriangleAttributeChange() = default;
 
 	inline virtual void SaveInitialTriangle(const FDynamicMeshAttributeBase* Attribute, int TriangleID) override;
 

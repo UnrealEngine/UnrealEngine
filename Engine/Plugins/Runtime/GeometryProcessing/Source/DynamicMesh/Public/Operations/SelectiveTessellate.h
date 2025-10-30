@@ -113,9 +113,7 @@ public:
     {
     }
 
-    virtual ~FTessellationPattern() 
-    {
-    }
+    virtual ~FTessellationPattern() = default; 
 
 	/**
 	* @return EOperationValidationResult::Ok if we can perform tessellation on the given mesh with this pattern
@@ -297,9 +295,7 @@ public:
 	{
 	}
 	
-	virtual ~FSelectiveTessellate() 
-	{
-	}
+	virtual ~FSelectiveTessellate() = default; 
 
 	/**
 	 * @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot.

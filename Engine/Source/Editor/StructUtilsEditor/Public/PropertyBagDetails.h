@@ -198,9 +198,7 @@ public:
 	/** Interface to allow to modify override status of a specific parameter. */
 	struct IPropertyBagOverrideProvider
 	{
-		virtual ~IPropertyBagOverrideProvider()
-		{
-		}
+		virtual ~IPropertyBagOverrideProvider() = default;
 
 		virtual bool IsPropertyOverridden(const FGuid PropertyID) const = 0;
 		virtual void SetPropertyOverride(const FGuid PropertyID, const bool bIsOverridden) const = 0;

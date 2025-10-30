@@ -40,9 +40,7 @@ struct IPropertyTraits
 {
 	using MetaDataType = TPropertyMetaData<>;
 
-	virtual ~IPropertyTraits()
-	{
-	}
+	virtual ~IPropertyTraits() = default;
 
 	virtual TSubclassOf<UMovieSceneTrack> GetTrackClass(const FProperty* InProperty) const
 	{

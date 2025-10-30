@@ -46,9 +46,7 @@ public:
 	{
 	}
 
-	virtual ~FSocketSubsystemAndroid()
-	{
-	}
+	virtual ~FSocketSubsystemAndroid() = default;
 
 	/**
 	 * Does Android platform initialization of the sockets library

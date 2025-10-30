@@ -51,8 +51,7 @@ namespace UE::Sequencer
 
 	struct ISectionView
 	{
-		virtual ~ISectionView()
-		{}
+		virtual ~ISectionView() = default;
 
 		virtual TSharedRef<FTimeToPixel> GetTimeToPixel() const = 0;
 	};

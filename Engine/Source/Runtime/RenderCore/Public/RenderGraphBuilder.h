@@ -1187,10 +1187,7 @@ public:
 		// Deprecated
 	}
 
-	~FRDGAsyncComputeBudgetScopeGuard()
-	{
-		// Deprecated
-	}
+	~FRDGAsyncComputeBudgetScopeGuard() = default;
 
 private:
 	FRDGBuilder& GraphBuilder;

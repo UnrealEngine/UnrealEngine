@@ -22,9 +22,7 @@ public:
 	{
 	}
 
-	virtual ~FTransformProviderRenderProxy()
-	{
-	}
+	virtual ~FTransformProviderRenderProxy() = default;
 
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) = 0;
 

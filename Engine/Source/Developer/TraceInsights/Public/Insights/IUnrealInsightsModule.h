@@ -202,9 +202,7 @@ class IInsightsComponent;
 class IUnrealInsightsModule : public IModuleInterface
 {
 public:
-	virtual ~IUnrealInsightsModule()
-	{
-	}
+	virtual ~IUnrealInsightsModule() = default;
 
 	/**
 	 * Registers an IInsightsComponent. The component will Initialize().

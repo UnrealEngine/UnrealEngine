@@ -8,9 +8,7 @@
 class IViewportClickDragBehaviorTarget
 {
 public:
-	virtual ~IViewportClickDragBehaviorTarget()
-	{
-	}
+	virtual ~IViewportClickDragBehaviorTarget() = default;
 
 	/**
 	 * Test if target can begin click-drag interaction at this point

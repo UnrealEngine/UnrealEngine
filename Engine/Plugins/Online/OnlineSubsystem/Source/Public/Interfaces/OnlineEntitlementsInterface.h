@@ -54,8 +54,7 @@ struct FOnlineEntitlement
 		, ConsumedCount(0)
 	{}
 
-	virtual ~FOnlineEntitlement()
-	{}
+	virtual ~FOnlineEntitlement() = default;
 
 	/**
 	 * @return Any additional data associated with the entitlement

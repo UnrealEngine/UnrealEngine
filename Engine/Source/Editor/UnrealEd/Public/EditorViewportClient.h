@@ -2205,9 +2205,7 @@ public:
 	class ICustomTemporalUpscalerData
 	{
 	public:
-		virtual ~ICustomTemporalUpscalerData()
-		{
-		}
+		virtual ~ICustomTemporalUpscalerData() = default;
 	};
 
 	TSharedPtr<ICustomTemporalUpscalerData> GetCustomTemporalUpscalerData() const

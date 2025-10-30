@@ -76,9 +76,7 @@ struct FScopedMallocTimer
 	UE_FORCEINLINE_HINT FScopedMallocTimer(int32 InIndex)
 	{
 	}
-	UE_FORCEINLINE_HINT ~FScopedMallocTimer()
-	{
-	}
+	UE_FORCEINLINE_HINT ~FScopedMallocTimer() = default;
 	UE_FORCEINLINE_HINT void Hit(int32 InIndex)
 	{
 	}

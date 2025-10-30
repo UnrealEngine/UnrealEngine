@@ -1724,9 +1724,7 @@ public:
 	CORE_API static IStatGroupEnableManager& Get();
 
 	/** virtual destructor. **/
-	virtual ~IStatGroupEnableManager()
-	{
-	}
+	virtual ~IStatGroupEnableManager() = default;
 
 	/**
 	 * Returns a pointer to a bool (valid forever) that determines if this group is active

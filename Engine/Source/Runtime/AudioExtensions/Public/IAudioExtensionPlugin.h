@@ -246,9 +246,7 @@ class IAudioSpatializationFactory : public IAudioPluginFactory, public IModularF
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSpatializationFactory()
-	{
-	}
+	virtual ~IAudioSpatializationFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
@@ -301,9 +299,7 @@ class IAudioSpatialization
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSpatialization()
-	{
-	}
+	virtual ~IAudioSpatialization() = default;
 
 	/**
 	* Shuts down the audio plugin.
@@ -408,9 +404,7 @@ class IAudioSourceDataOverrideFactory : public IAudioPluginFactory, public IModu
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSourceDataOverrideFactory()
-	{
-	}
+	virtual ~IAudioSourceDataOverrideFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
@@ -447,9 +441,7 @@ class IAudioSourceDataOverride
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSourceDataOverride()
-	{
-	}
+	virtual ~IAudioSourceDataOverride() = default;
 
 	/** Initializes the source data override plugin with the given buffer length. */
 	virtual void Initialize(const FAudioPluginInitializationParams InitializationParams)
@@ -492,9 +484,7 @@ class IAudioOcclusionFactory : public IAudioPluginFactory, public IModularFeatur
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioOcclusionFactory()
-	{
-	}
+	virtual ~IAudioOcclusionFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
@@ -526,9 +516,7 @@ class IAudioOcclusion
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioOcclusion()
-	{
-	}
+	virtual ~IAudioOcclusion() = default;
 
 	/** Initialize the occlusion plugin with the same rate and number of sources. */
 	virtual void Initialize(const FAudioPluginInitializationParams InitializationParams)
@@ -567,9 +555,7 @@ class IAudioModulationFactory : public IModularFeature
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioModulationFactory()
-	{
-	}
+	virtual ~IAudioModulationFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
@@ -603,9 +589,7 @@ class IAudioReverbFactory : public IAudioPluginFactory, public IModularFeature
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioReverbFactory()
-	{
-	}
+	virtual ~IAudioReverbFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
@@ -637,9 +621,7 @@ class IAudioReverb
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioReverb()
-	{
-	}
+	virtual ~IAudioReverb() = default;
 
 	/** Initialize the reverb plugin with the same rate and number of sources. */
 	virtual void Initialize(const FAudioPluginInitializationParams InitializationParams)
@@ -691,9 +673,7 @@ public:
 class IAudioPluginListener
 {
 public:
-	virtual ~IAudioPluginListener()
-	{
-	}
+	virtual ~IAudioPluginListener() = default;
 
 	virtual void OnDeviceShutdown(FAudioDevice* AudioDevice)
 	{

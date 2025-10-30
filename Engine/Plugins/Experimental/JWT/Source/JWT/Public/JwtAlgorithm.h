@@ -12,9 +12,7 @@ class IJwtAlgorithm
 
 public:
 
-	virtual ~IJwtAlgorithm()
-	{
-	}
+	virtual ~IJwtAlgorithm() = default;
 
 public:
 

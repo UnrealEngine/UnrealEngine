@@ -87,8 +87,7 @@ struct FFBIKLinkData
 	{
 	}
 
-	~FFBIKLinkData()
-	{}
+	~FFBIKLinkData() = default;
 
 	int32 GetNumMotionBases() const { return MotionBaseAxes.Num(); }
 

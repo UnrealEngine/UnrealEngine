@@ -106,9 +106,7 @@ private:
 		{
 		}
 
-		virtual ~TComponentWrapper()
-		{
-		}
+		virtual ~TComponentWrapper() = default;
 
 		virtual void* GetBase() override final
 		{

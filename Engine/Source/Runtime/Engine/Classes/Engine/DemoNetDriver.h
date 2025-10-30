@@ -50,9 +50,7 @@ public:
 	{
 	}
 
-	virtual ~FQueuedReplayTask()
-	{
-	}
+	virtual ~FQueuedReplayTask() = default;
 
 	virtual void StartTask() = 0;
 	virtual bool Tick() = 0;

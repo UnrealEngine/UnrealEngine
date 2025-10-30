@@ -137,11 +137,7 @@ namespace Private
             GetSystemParams()._HeapFree(This);
         }
 
-        ~IFunction_OwnedObject_OnHeap() override
-        {
-            // It is not necessary to define this destructor but MSVC will
-            // erroneously issue warning C5046 without it.
-        }
+        ~IFunction_OwnedObject_OnHeap() override = default;
     };
 
     /**
@@ -158,11 +154,7 @@ namespace Private
             this->~IFunction_OwnedObject_Inline();
         }
 
-        ~IFunction_OwnedObject_Inline() override
-        {
-            // It is not necessary to define this destructor but MSVC will
-            // erroneously issue warning C5046 without it.
-        }
+        ~IFunction_OwnedObject_Inline() override = default;
     };
 
     template <typename T, bool bOnHeap>

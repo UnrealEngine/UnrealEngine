@@ -119,9 +119,7 @@ public:
 		CubeSize = 0.25;
 	}
 
-	virtual ~FMarchingCubes()
-	{
-	}
+	virtual ~FMarchingCubes() = default;
 
 	bool Validate()
 	{

@@ -545,10 +545,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			//ThreadingPrivate::CreateLockThreadData(this);
 		}
 
-		~TRwFifoLock()
-		{
-			//ThreadingPrivate::DestroyLockThreadData(this);
-		}
+		~TRwFifoLock() = default;
 
 		void ReadLock()
 		{
@@ -857,9 +854,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 		}
 
-		~FPhysicsSimpleMutexLock()
-		{
-		}
+		~FPhysicsSimpleMutexLock() = default;
 
 		void ReadLock()
 		{

@@ -667,9 +667,7 @@ namespace Audio
 				SpectralBands = Other.SpectralBands;
 			}
 
-			~FSpectrumAnalysisDelegateInfo()
-			{
-			}
+			~FSpectrumAnalysisDelegateInfo() = default;
 		};
 
 		TArray<FSpectrumAnalysisDelegateInfo> SpectralAnalysisDelegates;

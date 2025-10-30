@@ -28,9 +28,7 @@ public:
 	{
 	}	
 
-	virtual ~FGraphEditorCommandsImpl()
-	{
-	}
+	virtual ~FGraphEditorCommandsImpl() = default;
 
 	GRAPHEDITOR_API virtual void RegisterCommands() override;
 

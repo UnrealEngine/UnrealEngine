@@ -60,9 +60,7 @@ public:
 	{
 	}
 
-	virtual ~FRigVMFunctionArgumentReorderDragDropHandler() override
-	{
-	}
+	virtual ~FRigVMFunctionArgumentReorderDragDropHandler() override = default;
 
 	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const override;
 	virtual bool AcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const override;

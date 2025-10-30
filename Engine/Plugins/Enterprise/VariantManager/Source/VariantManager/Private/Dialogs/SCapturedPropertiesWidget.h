@@ -21,9 +21,7 @@ public:
 	{
 	}
 
-	~SCapturedPropertiesWidget()
-	{
-	}
+	~SCapturedPropertiesWidget() = default;
 
 	void Construct(const FArguments& InArgs);
 	TArray<TSharedPtr<FCapturableProperty>> GetCurrentCheckedProperties();

@@ -21,9 +21,7 @@ class IPIEPreviewDeviceModule : public IDeviceProfileSelectorModule
 		/**
 		* Virtual destructor.
 		*/
-		virtual ~IPIEPreviewDeviceModule()
-		{
-		}
+		virtual ~IPIEPreviewDeviceModule() = default;
 
 		//~ Begin IPIEPreviewDeviceModule Interface
 

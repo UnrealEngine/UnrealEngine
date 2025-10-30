@@ -638,9 +638,7 @@ private:
 			, LoadOrder(CurrentLoadOrder++)
 		{ }
 
-		~FModuleInfo()
-		{
-		}
+		~FModuleInfo() = default;
 	};
 
 	typedef TSharedPtr<FModuleInfo, ESPMode::ThreadSafe> ModuleInfoPtr;

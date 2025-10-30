@@ -627,9 +627,7 @@ public:
 
 	void MarkSendToRendering() { RenderingCommandSend = true; }
 
-	~FPixelInspectorRequest()
-	{
-	}
+	~FPixelInspectorRequest() = default;
 
 	bool RenderingCommandSend;
 	int32 FrameCountAfterRenderingCommandSend;

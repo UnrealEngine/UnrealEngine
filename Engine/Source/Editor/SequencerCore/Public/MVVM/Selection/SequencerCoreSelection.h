@@ -82,8 +82,7 @@ protected:
 		, bTriggeringSelectionEvents(false)
 	{}
 
-	virtual ~FSequencerCoreSelection()
-	{}
+	virtual ~FSequencerCoreSelection() = default;
 
 	/**
 	 * Add a selection set to this class - selection set should be a member of the derived implementation

@@ -94,9 +94,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IDeviceProfileSelectorModule()
-	{
-	}
+	virtual ~IDeviceProfileSelectorModule() = default;
 
 protected:
 	float ConstrainedAspectRatio;

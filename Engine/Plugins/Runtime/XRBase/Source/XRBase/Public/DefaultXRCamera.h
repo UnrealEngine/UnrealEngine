@@ -18,8 +18,7 @@ class  FDefaultXRCamera : public IXRCamera, public FHMDSceneViewExtension
 public:
 	UE_API FDefaultXRCamera(const FAutoRegister&, IXRTrackingSystem* InTrackingSystem, int32 InDeviceId);
 
-	virtual ~FDefaultXRCamera()
-	{}
+	virtual ~FDefaultXRCamera() = default;
 
 	// IXRSystemIdentifier interface
 public:

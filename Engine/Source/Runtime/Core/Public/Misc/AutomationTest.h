@@ -2893,8 +2893,7 @@ private:
 			, bSkipIfErrored(bInSkipIfErrored)
 		{ }
 
-		virtual ~FSingleExecuteLatentCommand()
-		{ }
+		virtual ~FSingleExecuteLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -2927,8 +2926,7 @@ private:
 			, bDone(false)
 		{ }
 
-		virtual ~FUntilDoneLatentCommand()
-		{ }
+		virtual ~FUntilDoneLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -3002,8 +3000,7 @@ private:
 			, bDone(false)
 		{ }
 
-		virtual ~FAsyncUntilDoneLatentCommand()
-		{ }
+		virtual ~FAsyncUntilDoneLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -3084,8 +3081,7 @@ private:
 			, bDone(false)
 		{ }
 
-		virtual ~FAsyncLatentCommand()
-		{ }
+		virtual ~FAsyncLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -4720,9 +4716,7 @@ public:
 	{
 	}
 
-	virtual ~FFunctionLatentCommand()
-	{
-	}
+	virtual ~FFunctionLatentCommand() = default;
 
 	virtual bool Update() override
 	{

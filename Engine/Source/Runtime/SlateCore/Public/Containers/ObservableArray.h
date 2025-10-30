@@ -230,9 +230,7 @@ public:
 	TObservableArray(TObservableArray&& Other) = delete;
 	TObservableArray& operator=(TObservableArray&& Other) = delete;
 
-	~TObservableArray()
-	{
-	}
+	~TObservableArray() = default;
 	
 public:
 	FArrayChangedDelegate& OnArrayChanged()

@@ -56,9 +56,7 @@ public:
 	struct FPackage
 	{
 		/** TPackageWriterToSharedBuffer can allocate FPackage subclasses, so the base needs a virtual destructor. */
-		virtual ~FPackage()
-		{
-		}
+		virtual ~FPackage() = default;
 
 		/** Always valid during CommitPackageInternal */
 		IPackageWriter::FBeginPackageInfo Begin;

@@ -78,9 +78,7 @@ public:
 	{
 	}
 
-	virtual ~FCollisionAnalyzer() 
-	{
-	}
+	virtual ~FCollisionAnalyzer() = default; 
 
 	/** All collected query data */
 	TArray<FCAQuery>	Queries;

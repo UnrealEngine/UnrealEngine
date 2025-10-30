@@ -31,9 +31,7 @@ public:
 	/**
 	 * Destructor.
 	 */
-	~FWebBrowserViewport( )
-	{
-	}
+	~FWebBrowserViewport( ) = default;
 
 	// ISlateViewport interface
 	WEBBROWSER_API virtual FIntPoint GetSize() const override;

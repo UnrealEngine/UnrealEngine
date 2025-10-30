@@ -80,8 +80,7 @@ namespace Chaos::Softs
 			Other.MSize = 0;
 		}
 
-		virtual ~FGaussSeidelSpringConstraintData()
-		{}
+		virtual ~FGaussSeidelSpringConstraintData() = default;
 
 		void AddConstraints(const int32 Num)
 		{

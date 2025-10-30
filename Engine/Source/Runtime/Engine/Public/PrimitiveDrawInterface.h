@@ -26,9 +26,7 @@ public:
 		View(InView)
 	{}
 
-	virtual ~FPrimitiveDrawInterface()
-	{
-	}
+	virtual ~FPrimitiveDrawInterface() = default;
 
 	virtual bool IsHitTesting() = 0;
 	virtual void SetHitProxy(HHitProxy* HitProxy) = 0;

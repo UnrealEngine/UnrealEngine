@@ -235,9 +235,7 @@ public:
 	}
 	
 	/** Destructor */
-	virtual ~TRenderResourcePool()
-	{
-	}
+	virtual ~TRenderResourcePool() = default;
 	
 	/** Creates a pooled resource.
 	 * @param Args the argument object for construction.

@@ -35,8 +35,7 @@ class FCEFWebBrowserDialog
 	: public IWebBrowserDialog
 {
 public:
-	virtual ~FCEFWebBrowserDialog()
-	{}
+	virtual ~FCEFWebBrowserDialog() = default;
 
 	// IWebBrowserDialog interface:
 

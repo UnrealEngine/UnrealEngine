@@ -20,9 +20,7 @@ protected:
 
 public:
 	/** Virtual destructor for child classes to overload */
-	virtual ~FResolveInfo()
-	{
-	}
+	virtual ~FResolveInfo() = default;
 
 	/**
 	 * Whether the async process has completed or not

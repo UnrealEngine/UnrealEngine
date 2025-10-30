@@ -7,9 +7,7 @@
 class FTraceInsightsCoreModule : public ITraceInsightsCoreModule
 {
 public:
-	virtual ~FTraceInsightsCoreModule()
-	{
-	}
+	virtual ~FTraceInsightsCoreModule() = default;
 
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

@@ -92,9 +92,7 @@ private:
 class FWidgetHeaderViewModel : public FWidgetViewModel
 {
 public:
-	virtual ~FWidgetHeaderViewModel()
-	{
-	}
+	virtual ~FWidgetHeaderViewModel() = default;
 
 	virtual FText GetName() const override
 	{

@@ -213,8 +213,7 @@ namespace Chaos
 			RegisterArrays();
 		}
 
-		virtual ~TGeometryParticlesImp()
-		{}
+		virtual ~TGeometryParticlesImp() = default;
 
 		FUniqueIdx UniqueIdx(const int32 Index) const { return MUniqueIdx[Index]; }
 		FUniqueIdx& UniqueIdx(const int32 Index) { return MUniqueIdx[Index]; }

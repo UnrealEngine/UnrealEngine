@@ -68,8 +68,7 @@ public:
 		check(Mesh != nullptr && Topology != nullptr);
 	}
 
-	virtual ~FPolygroupRemesh()
-	{}
+	virtual ~FPolygroupRemesh() = default;
 	
 	/**
 	 * @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot

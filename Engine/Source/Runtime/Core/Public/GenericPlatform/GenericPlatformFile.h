@@ -118,9 +118,7 @@ class IFileHandle
 {
 public:
 	/** Destructor, also the only way to close the file handle **/
-	virtual ~IFileHandle()
-	{
-	}
+	virtual ~IFileHandle() = default;
 
 	/** Return the current write or read position. **/
 	virtual int64		Tell() = 0;

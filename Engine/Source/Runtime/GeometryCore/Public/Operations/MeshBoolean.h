@@ -167,8 +167,7 @@ public:
 		check(MeshA != nullptr && MeshB != nullptr && OutputMesh != nullptr);
 	}
 
-	virtual ~FMeshBoolean()
-	{}
+	virtual ~FMeshBoolean() = default;
 	
 	/**
 	 * @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot

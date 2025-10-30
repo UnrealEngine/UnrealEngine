@@ -732,9 +732,7 @@ private:
 		{
 		}
 
-		~FShaderGroupPreloadEntry()
-		{
-		}
+		~FShaderGroupPreloadEntry() = default;
 	};
 
 	FIoStoreShaderCodeArchive(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);

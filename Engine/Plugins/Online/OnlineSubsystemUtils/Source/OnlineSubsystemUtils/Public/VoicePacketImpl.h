@@ -38,9 +38,7 @@ public:
 	}
 
 	/** Should only be used by TSharedPtr and FVoiceData */
-	virtual ~FVoicePacketImpl()
-	{
-	}
+	virtual ~FVoicePacketImpl() = default;
 
 	/**
 	 * Copies another packet

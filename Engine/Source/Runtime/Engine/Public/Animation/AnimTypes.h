@@ -391,9 +391,7 @@ public:
 	{
 	}
 
-	virtual ~FAnimNotifyEvent()
-	{
-	}
+	virtual ~FAnimNotifyEvent() = default;
 
 #if WITH_EDITORONLY_DATA
 	ENGINE_API bool Serialize(FArchive& Ar);

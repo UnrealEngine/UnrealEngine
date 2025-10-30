@@ -203,9 +203,7 @@ private:
 			check(FileHandle);
 		}
 
-		~FUtf8Writer()
-		{
-		}
+		~FUtf8Writer() = default;
 
 		FUtf8StringBuilder& GetStringBuilder() { return StringBuilder; }
 		UTF8CHAR GetSeparator() const { return Separator; }

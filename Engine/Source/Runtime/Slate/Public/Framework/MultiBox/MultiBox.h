@@ -131,9 +131,7 @@ public:
 	{
 	}
 
-	virtual ~FMultiBlock()
-	{
-	}
+	virtual ~FMultiBlock() = default;
 
 	/**
 	 * Returns the action list associated with this block

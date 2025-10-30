@@ -65,9 +65,7 @@ struct FPyWrapperBaseMetaData
 	{
 	}
 
-	virtual ~FPyWrapperBaseMetaData()
-	{
-	}
+	virtual ~FPyWrapperBaseMetaData() = default;
 
 	/** Get the ID associated with this meta-data type */
 	virtual FGuid GetTypeId() const = 0;

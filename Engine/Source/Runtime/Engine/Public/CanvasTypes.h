@@ -793,8 +793,7 @@ public:
 class FCanvasBaseRenderItem
 {
 public:
-	virtual ~FCanvasBaseRenderItem()
-	{}
+	virtual ~FCanvasBaseRenderItem() = default;
 
 	/**
 	* Renders the canvas item

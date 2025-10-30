@@ -75,8 +75,7 @@ public:
 		: FeatureLevel(ERHIFeatureLevel::SM5)
 	{ }
 
-	~FOpenColorIOShaderMapId()
-	{ }
+	~FOpenColorIOShaderMapId() = default;
 
 #if WITH_EDITOR
 	void SetShaderDependencies(const TArray<FShaderType*>& InShaderTypes, EShaderPlatform InShaderPlatform);

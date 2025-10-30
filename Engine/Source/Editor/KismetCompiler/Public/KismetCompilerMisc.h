@@ -196,9 +196,7 @@ public:
 	{
 	}
 
-	virtual ~FNodeHandlingFunctor() 
-	{
-	}
+	virtual ~FNodeHandlingFunctor() = default; 
 	
 	virtual void Compile(FKismetFunctionContext& Context, UEdGraphNode* Node)
 	{

@@ -35,9 +35,7 @@ public:
 	/*
 	 * Default destructor
 	 */
-	virtual ~TAttributeInterpolator()
-	{
-	}
+	virtual ~TAttributeInterpolator() = default;
 
 	/**
 	 * Helper function to compare to values - to allow to specialize per type as needed

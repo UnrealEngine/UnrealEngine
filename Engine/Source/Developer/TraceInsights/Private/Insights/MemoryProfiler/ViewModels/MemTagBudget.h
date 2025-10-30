@@ -27,9 +27,7 @@ public:
 	{
 	}
 
-	~FMemTagBudgetGroup()
-	{
-	}
+	~FMemTagBudgetGroup() = default;
 
 	const TCHAR* GetName() const { return CachedGroupName; }
 	void SetName(const TCHAR* InCachedGroupName) { CachedGroupName = InCachedGroupName; }

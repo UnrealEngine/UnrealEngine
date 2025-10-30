@@ -20,10 +20,7 @@ class SRowHeaderColumnHeader : public SColumnHeader
 		SLATE_ARGUMENT( FName, Style )
 	SLATE_END_ARGS()
 
-	~SRowHeaderColumnHeader()
-	{
-
-	}
+	~SRowHeaderColumnHeader() = default;
 
 	/**
 	 * Construct this widget.  Called by the SNew() Slate macro.

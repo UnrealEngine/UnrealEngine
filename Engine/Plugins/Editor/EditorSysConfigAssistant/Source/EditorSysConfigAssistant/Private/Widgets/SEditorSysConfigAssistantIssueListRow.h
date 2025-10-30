@@ -50,9 +50,7 @@ public:
 
 public:
 
-	~SEditorSysConfigAssistantIssueListRow()
-	{
-	}
+	~SEditorSysConfigAssistantIssueListRow() = default;
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 	{

@@ -135,9 +135,7 @@ public:
 	{
 	}
 
-	virtual ~FInstancedStructProvider() override 
-	{
-	}
+	virtual ~FInstancedStructProvider() override = default; 
 
 	UE_API void Reset();
 	UE_API virtual bool IsValid() const override;

@@ -630,9 +630,7 @@ namespace Audio
 		{
 		}
 
-		~FLinearEase()
-		{
-		}
+		~FLinearEase() = default;
 
 		bool IsDone() const
 		{

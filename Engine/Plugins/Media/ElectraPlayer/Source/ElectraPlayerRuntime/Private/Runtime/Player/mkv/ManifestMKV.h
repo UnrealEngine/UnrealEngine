@@ -81,8 +81,7 @@ public:
 	class FRepresentationMKV : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FRepresentationMKV()
-		{ }
+		virtual ~FRepresentationMKV() = default;
 
 		FErrorDetail CreateFrom(const IParserMKV::ITrack* InTrack, const FString& URL);
 
@@ -110,8 +109,7 @@ public:
 	class FAdaptationSetMKV : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FAdaptationSetMKV()
-		{ }
+		virtual ~FAdaptationSetMKV() = default;
 
 		FErrorDetail CreateFrom(const IParserMKV::ITrack* InTrack, const FString& URL);
 
@@ -144,8 +142,7 @@ public:
 			: PlayerSessionServices(nullptr)
 		{ }
 
-		virtual ~FTimelineAssetMKV()
-		{ }
+		virtual ~FTimelineAssetMKV() = default;
 
 		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, TSharedPtrTS<IParserMKV> InMKVParser, const FString& InURL);
 

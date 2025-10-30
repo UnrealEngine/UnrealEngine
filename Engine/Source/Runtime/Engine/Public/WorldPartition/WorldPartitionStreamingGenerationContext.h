@@ -23,8 +23,7 @@ struct FWorldPartitionRuntimeContainerResolver;
 class IStreamingGenerationContext
 {
 public:
-	virtual ~IStreamingGenerationContext()
-	{}
+	virtual ~IStreamingGenerationContext() = default;
 
 	/**
 	 * An actor set represents a group of actors that needs to be part of the same streaming cell, because they have hard references between them.

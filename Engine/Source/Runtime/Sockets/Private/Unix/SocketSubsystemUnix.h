@@ -42,9 +42,7 @@ public:
 	{
 	}
 
-	virtual ~FSocketSubsystemUnix()
-	{
-	}
+	virtual ~FSocketSubsystemUnix() = default;
 
 	// ISocketSubsystem
 	virtual bool Init(FString& Error) override;

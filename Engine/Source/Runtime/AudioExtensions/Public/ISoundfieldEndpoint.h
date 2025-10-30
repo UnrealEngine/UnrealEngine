@@ -168,9 +168,7 @@ class ISoundfieldEndpointFactory : public ISoundfieldFactory
 {
 public:
 	/** Virtual destructor */
-	virtual ~ISoundfieldEndpointFactory()
-	{
-	}
+	virtual ~ISoundfieldEndpointFactory() = default;
 
 	/** Get the name for the endpoint type that this factory produces.  */
 	virtual FName GetEndpointTypeName() = 0;

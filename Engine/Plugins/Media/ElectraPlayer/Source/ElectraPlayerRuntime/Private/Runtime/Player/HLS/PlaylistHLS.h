@@ -58,8 +58,7 @@ struct FMultiVariantPlaylistHLS
 	class FPlaybackAssetRepresentation : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FPlaybackAssetRepresentation()
-		{ }
+		virtual ~FPlaybackAssetRepresentation() = default;
 		FString GetUniqueIdentifier() const override
 		{ return ID; }
 		const FStreamCodecInformation& GetCodecInformation() const override
@@ -79,8 +78,7 @@ struct FMultiVariantPlaylistHLS
 	class FPlaybackAssetAdaptationSet : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FPlaybackAssetAdaptationSet()
-		{ }
+		virtual ~FPlaybackAssetAdaptationSet() = default;
 		FString GetUniqueIdentifier() const override
 		{ return ID; }
 		FString GetListOfCodecs() const override

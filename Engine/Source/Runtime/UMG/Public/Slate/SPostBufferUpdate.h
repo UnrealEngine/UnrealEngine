@@ -31,9 +31,7 @@ public:
 
 public:
 	
-	virtual ~FSlatePostProcessorUpdaterProxy ()
-	{
-	}
+	virtual ~FSlatePostProcessorUpdaterProxy () = default;
 
 	virtual void UpdateProcessor_RenderThread(TSharedPtr<FSlateRHIPostBufferProcessorProxy>) const = 0;
 };

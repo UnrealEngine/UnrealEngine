@@ -34,9 +34,7 @@ public:
 		FlushCache();
 	}
 	
-	virtual ~FCachedFileHandle()
-	{
-	}
+	virtual ~FCachedFileHandle() = default;
 
 	
 	virtual int64		Tell() override

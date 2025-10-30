@@ -18,9 +18,7 @@ DECLARE_STATS_GROUP(TEXT("TickGroups"), STATGROUP_TickGroups, STATCAT_Advanced);
 class FTickTaskManagerInterface
 {
 public:
-	virtual ~FTickTaskManagerInterface()
-	{
-	}
+	virtual ~FTickTaskManagerInterface() = default;
 
 	/** Allocate a new ticking structure for a ULevel **/
 	virtual FTickTaskLevel* AllocateTickTaskLevel() = 0;

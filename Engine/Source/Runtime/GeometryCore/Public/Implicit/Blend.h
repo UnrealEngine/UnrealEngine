@@ -24,9 +24,7 @@ class TImplicitBlend
 {
 public:
 
-	virtual ~TImplicitBlend()
-	{
-	}
+	virtual ~TImplicitBlend() = default;
 
 	///
 	/// Inputs

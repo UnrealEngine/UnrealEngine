@@ -477,8 +477,7 @@ protected:
 
 public:
 	/** Destructor. */
-	virtual ~IStatsWriteFile()
-	{}
+	virtual ~IStatsWriteFile() = default;
 
 	/** Creates a file writer and registers for the data delegate. */
 	CORE_API void Start( const FString& InFilename );

@@ -13,9 +13,7 @@ public:
 	{
 	}
 
-	virtual ~IPackageAutoSaver()
-	{
-	}
+	virtual ~IPackageAutoSaver() = default;
 
 	/**
 	 * Update the auto-save count based on the delta-value provided

@@ -881,9 +881,7 @@ struct FGPUProfiler
 	{
 	}
 
-	virtual ~FGPUProfiler()
-	{
-	}
+	virtual ~FGPUProfiler() = default;
 
 	void RegisterGPUWork(uint32 NumDraws, uint32 NumPrimitives, uint32 NumVertices)
 	{

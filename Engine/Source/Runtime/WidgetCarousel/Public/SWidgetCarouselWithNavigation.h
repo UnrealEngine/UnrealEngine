@@ -131,9 +131,7 @@ public:
 		];
 	}
 
-	~SWidgetCarouselWithNavigation()
-	{
-	}
+	~SWidgetCarouselWithNavigation() = default;
 
 private:
 	TSharedRef<SWidget> GenerateWidget(ItemType Item)

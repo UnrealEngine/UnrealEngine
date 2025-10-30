@@ -204,9 +204,7 @@ public:
 	{
 	}
 
-	~TManagedStorage()
-	{
-	}
+	~TManagedStorage() = default;
 
 	/**
 	 * External access for checking whether the current thread is the manager thread.

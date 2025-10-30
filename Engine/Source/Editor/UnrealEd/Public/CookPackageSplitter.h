@@ -52,9 +52,7 @@ public:
 
 
 	// Virtual API functions - functions called from the cooker after creating the splitter.
-	virtual ~ICookPackageSplitter()
-	{
-	}
+	virtual ~ICookPackageSplitter() = default;
 
 	enum class ETeardown
 	{

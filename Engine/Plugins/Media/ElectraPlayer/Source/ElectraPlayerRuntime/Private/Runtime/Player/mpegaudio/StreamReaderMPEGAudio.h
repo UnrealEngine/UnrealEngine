@@ -22,8 +22,7 @@ namespace Electra
 class FStreamSegmentRequestMPEGAudio : public IStreamSegment
 {
 public:
-	virtual ~FStreamSegmentRequestMPEGAudio()
-	{}
+	virtual ~FStreamSegmentRequestMPEGAudio() = default;
 
 	void SetPlaybackSequenceID(uint32 InPlaybackSequenceID) override
 	{ PlaybackSequenceID = InPlaybackSequenceID; }

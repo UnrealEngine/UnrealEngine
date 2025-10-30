@@ -26,9 +26,7 @@ struct FSequencerNumericTypeInterface
 		, Intent(InIntent)
 	{}
 
-	virtual ~FSequencerNumericTypeInterface()
-	{
-	}
+	virtual ~FSequencerNumericTypeInterface() = default;
 
 	SEQUENCER_API virtual int32 GetRelevancyScore(const ISequencer& Sequencer, TSharedPtr<IPropertyHandle> Property) const;
 };

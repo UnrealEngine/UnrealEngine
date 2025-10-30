@@ -27,7 +27,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~FWindowsDeviceProfileSelectorModule()
-	{
-	}
+	virtual ~FWindowsDeviceProfileSelectorModule() = default;
 };

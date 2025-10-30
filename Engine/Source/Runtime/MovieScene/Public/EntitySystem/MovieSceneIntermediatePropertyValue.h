@@ -29,9 +29,7 @@ namespace Private
 	{
 		int32 SizeofT = 0;
 
-		virtual ~ITypeErasedPropertyConstValueImpl()
-		{
-		}
+		virtual ~ITypeErasedPropertyConstValueImpl() = default;
 
 		virtual const void* Get() const = 0;
 	};
@@ -42,9 +40,7 @@ namespace Private
 	 */
 	struct ITypeErasedPropertyValueImpl : ITypeErasedPropertyConstValueImpl
 	{
-		virtual ~ITypeErasedPropertyValueImpl()
-		{
-		}
+		virtual ~ITypeErasedPropertyValueImpl() = default;
 
 		virtual TInlineValue<ITypeErasedPropertyValueImpl> Copy() const = 0;
 	};

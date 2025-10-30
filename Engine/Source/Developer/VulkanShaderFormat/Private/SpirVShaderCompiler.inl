@@ -26,9 +26,7 @@ public:
 		}
 	}
 
-	virtual ~FSpirvShaderCompilerInternalState()
-	{
-	}
+	virtual ~FSpirvShaderCompilerInternalState() = default;
 
 	const FShaderCompilerInput& Input;
 	const FShaderParameterParser* ParameterParser;

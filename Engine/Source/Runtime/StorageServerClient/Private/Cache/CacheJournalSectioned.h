@@ -94,9 +94,7 @@ namespace StorageServer
 		{
 		}
 
-		virtual ~FJournalPageBase()
-		{
-		}
+		virtual ~FJournalPageBase() = default;
 
 		[[nodiscard]] virtual bool Contains(const FIoChunkId&) const = 0;
 		[[nodiscard]] virtual bool IsFull() const = 0;

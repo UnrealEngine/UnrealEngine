@@ -65,9 +65,7 @@ namespace SharedPointerInternals
 		/** Destroys the object associated with this reference counter.  */
 		virtual void DestroyObject() = 0;
 
-		virtual ~TReferenceControllerBase()
-		{
-		}
+		virtual ~TReferenceControllerBase() = default;
 
 		/** Returns the shared reference count */
 		inline int32 GetSharedReferenceCount() const

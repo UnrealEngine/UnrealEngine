@@ -2291,8 +2291,7 @@ public:
 #else
 		FScopeSetDebugSerializationFlags(FArchive& InAr, uint32 NewFlags, bool Remove = false)
 		{}
-		~FScopeSetDebugSerializationFlags()
-		{}
+		~FScopeSetDebugSerializationFlags() = default;
 #endif
 	};
 

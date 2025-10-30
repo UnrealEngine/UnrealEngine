@@ -45,8 +45,7 @@ public:
 		, CurrentAllocs(0)
 		, TotalAllocs(0)
 	{}
-	virtual ~FGrowableMallocBase()
-	{}
+	virtual ~FGrowableMallocBase() = default;
 
 	/** 
 	 * Returns approximated amount of memory wasted due to allocations' alignment. 
@@ -151,9 +150,7 @@ public:
 	/**
 	* Destructor
 	*/
-	virtual ~FGrowableMallocChunk()
-	{
-	}
+	virtual ~FGrowableMallocChunk() = default;
 
 	void Destroy()
 	{

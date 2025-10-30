@@ -31,9 +31,7 @@ public:
 
 	void ValidateDispatch();
 
-	virtual ~FValidationComputeContext()
-	{
-	}
+	virtual ~FValidationComputeContext() = default;
 
 	virtual IRHIComputeContext& GetLowestLevelContext() override final
 	{

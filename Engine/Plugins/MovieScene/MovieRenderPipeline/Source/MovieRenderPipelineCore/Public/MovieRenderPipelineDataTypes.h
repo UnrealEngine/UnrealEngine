@@ -1303,9 +1303,7 @@ namespace MoviePipeline
 		virtual void AbandonOutstandingWork() = 0;
 		virtual int32 GetNumOutstandingFrames() const = 0;
 
-		virtual ~IMoviePipelineOutputMerger()
-		{
-		}
+		virtual ~IMoviePipelineOutputMerger() = default;
 	};
 
 	struct FAudioState

@@ -22,8 +22,7 @@ namespace Chaos
 		{
 			InitHelper();
 		}
-		~TPBDGeometryCollectionParticles()
-		{}
+		~TPBDGeometryCollectionParticles() = default;
 
 		typedef TPBDGeometryCollectionParticleHandle<T, d> THandleType;
 		const THandleType* Handle(int32 Index) const { return static_cast<const THandleType*>(TGeometryParticles<T, d>::Handle(Index)); }

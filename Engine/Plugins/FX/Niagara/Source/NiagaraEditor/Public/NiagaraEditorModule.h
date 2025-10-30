@@ -338,9 +338,7 @@ private:
 	class FDeferredDestructionContainerBase
 	{
 	public:
-		virtual ~FDeferredDestructionContainerBase()
-		{
-		}
+		virtual ~FDeferredDestructionContainerBase() = default;
 	};
 
 	template<typename T>

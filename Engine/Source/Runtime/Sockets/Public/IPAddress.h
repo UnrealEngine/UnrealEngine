@@ -28,9 +28,7 @@ protected:
 
 public:
 
-	virtual ~FInternetAddr() 
-	{
-	}
+	virtual ~FInternetAddr() = default; 
 
 	/**
 	 * Compares FInternetAddrs together, comparing the logical net addresses (endpoints)

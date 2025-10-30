@@ -67,9 +67,7 @@ namespace SkeletalSimplifier
 		FSimplifierMeshManager(const MeshVertType* InSrcVerts, const uint32 InNumSrcVerts,
 			const uint32* InSrcIndexes, const uint32 InNumSrcIndexes, const bool bMergeBonesIfSamePos);
 
-		~FSimplifierMeshManager()
-		{
-		}
+		~FSimplifierMeshManager() = default;
 
 		// Extract the currently valid verts / indices from this object.  If LockedVerts != NULL
 		// then the indices of verts that had locked state will be passed out too.

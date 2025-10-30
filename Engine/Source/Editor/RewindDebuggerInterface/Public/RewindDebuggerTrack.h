@@ -49,9 +49,7 @@ public:
 	{
 	}
 
-	virtual ~FRewindDebuggerTrack()
-	{
-	}
+	virtual ~FRewindDebuggerTrack() = default;
 
 	bool GetIsExpanded() const
 	{

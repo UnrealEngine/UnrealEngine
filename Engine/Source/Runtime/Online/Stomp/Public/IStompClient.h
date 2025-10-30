@@ -16,8 +16,7 @@ class IStompClient
 {
 public:
 
-	virtual ~IStompClient()
-	{ }
+	virtual ~IStompClient() = default;
 
 	/**
 	 * Initiate a client connection to the server.

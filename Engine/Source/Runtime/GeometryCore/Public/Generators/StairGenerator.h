@@ -176,9 +176,7 @@ public:
 	{
 		StairStyle = EStairStyle::Solid;
 	}
-	virtual ~FLinearStairGenerator() override
-	{
-	}
+	virtual ~FLinearStairGenerator() override = default;
 
 protected:
 	typedef FStairGenerator Super;
@@ -200,9 +198,7 @@ public:
 	{
 		StairStyle = EStairStyle::Floating;
 	}
-	virtual ~FFloatingStairGenerator() override
-	{
-	}
+	virtual ~FFloatingStairGenerator() override = default;
 
 protected:
 	typedef FLinearStairGenerator Super;
@@ -229,9 +225,7 @@ public:
 	{
 		StairStyle = EStairStyle::Solid;
 	}
-	virtual ~FCurvedStairGenerator() override
-	{
-	}
+	virtual ~FCurvedStairGenerator() override = default;
 
 protected:
 	typedef FStairGenerator Super;
@@ -263,9 +257,7 @@ public:
 	{
 		StairStyle = EStairStyle::Floating;
 	}
-	virtual ~FSpiralStairGenerator() override
-	{
-	}
+	virtual ~FSpiralStairGenerator() override = default;
 
 protected:
 	typedef FCurvedStairGenerator Super;

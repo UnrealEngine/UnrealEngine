@@ -82,9 +82,7 @@ public:
 	virtual SIZE_T GetSize() const { return 0; }
 
 	/** Virtual destructor */
-	virtual ~FChange()
-	{
-	}
+	virtual ~FChange() = default;
 
 protected:
 

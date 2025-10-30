@@ -150,8 +150,7 @@ public:
 
 	}
 
-	virtual ~TRigidParticles()
-	{}
+	virtual ~TRigidParticles() = default;
 
 	FORCEINLINE const TVector<T, d>& VSmooth(const int32 Index) const { return MVSmooth[Index]; }
 	FORCEINLINE TVector<T, d>& VSmooth(const int32 Index) { return MVSmooth[Index]; }

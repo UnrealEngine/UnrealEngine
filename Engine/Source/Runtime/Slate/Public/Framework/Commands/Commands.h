@@ -111,9 +111,7 @@ protected:
 		: FBindingContext( InContextName, InContextDesc, InContextParent, InStyleSetName )
 	{
 	}
-	virtual ~TCommands()
-	{
-	}
+	virtual ~TCommands() = default;
 
 	/** A static instance of the command set. */
 #if PLATFORM_UNIX || PLATFORM_APPLE

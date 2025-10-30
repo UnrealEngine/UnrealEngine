@@ -540,8 +540,7 @@ struct FSharedAssetDialogConfig
 		: WindowSizeOverride(ForceInitToZero)
 	{}
 
-	virtual ~FSharedAssetDialogConfig()
-	{}
+	virtual ~FSharedAssetDialogConfig() = default;
 };
 
 /** A struct containing details about how the open asset dialog should behave. */

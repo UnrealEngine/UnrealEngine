@@ -219,9 +219,7 @@ public:
 	{
 	}
 
-	virtual ~FCustomTableTreeNode()
-	{
-	}
+	virtual ~FCustomTableTreeNode() = default;
 
 	virtual const FSlateBrush* GetIcon() const override
 	{

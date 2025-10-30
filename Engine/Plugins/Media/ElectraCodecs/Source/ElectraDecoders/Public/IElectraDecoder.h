@@ -57,8 +57,7 @@ struct FElectraDecoderInputAccessUnit
 class IElectraDecoderBitstreamInfo
 {
 public:
-	virtual ~IElectraDecoderBitstreamInfo()
-	{ }
+	virtual ~IElectraDecoderBitstreamInfo() = default;
 };
 
 

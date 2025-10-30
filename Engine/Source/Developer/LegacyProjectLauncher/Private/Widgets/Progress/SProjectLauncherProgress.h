@@ -59,10 +59,7 @@ public:
 	/**
 	 * Destructor.
 	 */
-	~SProjectLauncherProgress( )
-	{
-
-	}
+	~SProjectLauncherProgress( ) = default;
 
 public:
 

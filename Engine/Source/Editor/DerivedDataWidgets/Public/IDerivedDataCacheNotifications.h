@@ -11,7 +11,5 @@ public:
 	{
 	}
 
-	virtual ~IDerivedDataCacheNotifications()
-	{
-	}
+	virtual ~IDerivedDataCacheNotifications() = default;
 };

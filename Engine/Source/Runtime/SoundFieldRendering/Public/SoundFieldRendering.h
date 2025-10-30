@@ -33,8 +33,7 @@ public:
 		, PreviousRotation(FQuat::Identity)
 	{}
 
-	virtual ~FAmbisonicsSoundfieldBuffer()
-	{}
+	virtual ~FAmbisonicsSoundfieldBuffer() = default;
 
 	SOUNDFIELDRENDERING_API virtual void Serialize(FArchive& Ar) override;
 	SOUNDFIELDRENDERING_API virtual TUniquePtr<ISoundfieldAudioPacket> Duplicate() const override;

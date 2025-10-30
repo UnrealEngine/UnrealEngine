@@ -80,9 +80,7 @@ public:
 	 */
 	static COOKEDEDITOR_API TUniquePtr<ICookedEditorPackageManager> FactoryForTargetPlatform(bool bIsCookedCooker);
 
-	virtual ~ICookedEditorPackageManager()
-	{
-	}
+	virtual ~ICookedEditorPackageManager() = default;
 
 	/**
 	 * Hook called when the manager's TargetPlatform is selected for cooking. Load any required assets or data.

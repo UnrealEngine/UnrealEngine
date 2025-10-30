@@ -718,8 +718,7 @@ struct FNoopStruct
 	FNoopStruct()
 	{}
 
-	~FNoopStruct()
-	{}
+	~FNoopStruct() = default;
 };
 
 /**

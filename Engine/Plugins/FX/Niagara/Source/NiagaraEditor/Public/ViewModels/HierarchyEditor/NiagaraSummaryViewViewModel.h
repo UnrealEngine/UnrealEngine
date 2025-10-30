@@ -142,9 +142,7 @@ class UNiagaraSummaryViewViewModel : public UDataHierarchyViewModelBase
 	GENERATED_BODY()
 public:
 	UNiagaraSummaryViewViewModel() {}
-	virtual ~UNiagaraSummaryViewViewModel() override
-	{
-	}
+	virtual ~UNiagaraSummaryViewViewModel() override = default;
 
 	NIAGARAEDITOR_API void Initialize(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel);
 	NIAGARAEDITOR_API virtual void FinalizeInternal() override;

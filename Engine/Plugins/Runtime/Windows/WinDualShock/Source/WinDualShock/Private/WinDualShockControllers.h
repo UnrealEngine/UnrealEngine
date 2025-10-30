@@ -23,9 +23,7 @@ public:
 	{
 	}
 
-	virtual ~FWinDualShockControllers()
-	{
-	}
+	virtual ~FWinDualShockControllers() = default;
 
 	void SetAudioGain(float InPadSpeakerGain, float InHeadphonesGain, float InMicrophoneGain, float InOutputGain)
 	{

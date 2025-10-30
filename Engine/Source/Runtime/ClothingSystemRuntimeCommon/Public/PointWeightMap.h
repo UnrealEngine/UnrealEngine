@@ -75,8 +75,7 @@ struct FPointWeightMap
 		}
 	}
 
-	~FPointWeightMap()
-	{}
+	~FPointWeightMap() = default;
 
 	/**
 	 * Reset this map to the specified number of points, and set all the values to zero.

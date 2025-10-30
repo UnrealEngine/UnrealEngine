@@ -42,8 +42,7 @@ struct FProceduralDaySequence
 {
 	GENERATED_BODY()
 	
-	virtual ~FProceduralDaySequence()
-	{}
+	virtual ~FProceduralDaySequence() = default;
 	
 	UE_API UDaySequence* GetSequence(ADaySequenceActor* InActor);
 

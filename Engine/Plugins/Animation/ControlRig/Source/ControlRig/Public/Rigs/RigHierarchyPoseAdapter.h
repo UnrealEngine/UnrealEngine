@@ -13,9 +13,7 @@ class FRigHierarchyPoseAdapter : public TSharedFromThis<FRigHierarchyPoseAdapter
 {
 public:
 
-	virtual ~FRigHierarchyPoseAdapter()
-	{
-	}
+	virtual ~FRigHierarchyPoseAdapter() = default;
 
 protected:
 

@@ -42,9 +42,7 @@ public:
 
 
 	/** Virtual destructor */
-	virtual ~FTreeMapAttributeValue()
-	{
-	}
+	virtual ~FTreeMapAttributeValue() = default;
 };
 
 
@@ -81,9 +79,7 @@ public:
 	}
 
 	/** Virtual destructor */
-	virtual ~FTreeMapAttribute()
-	{
-	}
+	virtual ~FTreeMapAttribute() = default;
 
 };
 

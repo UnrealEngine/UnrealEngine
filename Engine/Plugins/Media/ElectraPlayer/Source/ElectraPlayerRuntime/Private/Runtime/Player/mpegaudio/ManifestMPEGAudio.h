@@ -123,8 +123,7 @@ public:
 	class FRepresentationMPEGAudio : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FRepresentationMPEGAudio()
-		{ }
+		virtual ~FRepresentationMPEGAudio() = default;
 
 		FErrorDetail CreateFrom(const FMPEGAudioInfoHeader& InHeader, const FString& URL);
 
@@ -157,8 +156,7 @@ public:
 	class FAdaptationSetMPEGAudio : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FAdaptationSetMPEGAudio()
-		{ }
+		virtual ~FAdaptationSetMPEGAudio() = default;
 
 		FErrorDetail CreateFrom(const FMPEGAudioInfoHeader& InHeader, const FString& URL);
 
@@ -190,8 +188,7 @@ public:
 			: PlayerSessionServices(nullptr)
 		{ }
 
-		virtual ~FTimelineAssetMPEGAudio()
-		{ }
+		virtual ~FTimelineAssetMPEGAudio() = default;
 
 		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, const FMPEGAudioInfoHeader& InHeader, const FString& URL);
 

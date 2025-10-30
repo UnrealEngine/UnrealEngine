@@ -82,8 +82,7 @@ public:
 	class FRepresentationMP4 : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FRepresentationMP4()
-		{ }
+		virtual ~FRepresentationMP4() = default;
 
 		FErrorDetail CreateFrom(const IParserISO14496_12::ITrack* InTrack, const FString& URL);
 
@@ -113,8 +112,7 @@ public:
 	class FAdaptationSetMP4 : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FAdaptationSetMP4()
-		{ }
+		virtual ~FAdaptationSetMP4() = default;
 
 		FErrorDetail CreateFrom(const IParserISO14496_12::ITrack* InTrack, const FString& URL);
 
@@ -146,8 +144,7 @@ public:
 			: PlayerSessionServices(nullptr)
 		{ }
 
-		virtual ~FTimelineAssetMP4()
-		{ }
+		virtual ~FTimelineAssetMP4() = default;
 
 		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, TSharedPtrTS<IParserISO14496_12> MP4Parser, const FString& URL);
 

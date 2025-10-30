@@ -209,8 +209,7 @@ struct FMorphTargetLODModel
 struct FFinishBuildMorphTargetData
 {
 public:
-	virtual ~FFinishBuildMorphTargetData()
-	{}
+	virtual ~FFinishBuildMorphTargetData() = default;
 	
 	/** Load morph target data */
 	ENGINE_API virtual void LoadFromMemoryArchive(FMemoryArchive & Ar);

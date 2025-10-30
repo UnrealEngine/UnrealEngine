@@ -53,9 +53,7 @@ struct FAnimLinkableElement
 	{
 	}
 
-	virtual ~FAnimLinkableElement()
-	{
-	}
+	virtual ~FAnimLinkableElement() = default;
 
 	/** Update the timing information for this element. Will not search for a new segment unless this element does not have one */
 	ENGINE_API void Update();

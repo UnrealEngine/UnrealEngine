@@ -87,9 +87,7 @@ public:
 	FConcertSequencedCustomEventManager()
 	{
 	}
-	~FConcertSequencedCustomEventManager()
-	{
-	}
+	~FConcertSequencedCustomEventManager() = default;
 
 	FConcertSequencedCustomEvent AddSequencedCustomEvent()
 	{

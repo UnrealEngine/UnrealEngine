@@ -96,8 +96,7 @@ public:
 	{}
 
 	/** Virtual destructor. */
-	virtual ~FEvent() 
-	{}
+	virtual ~FEvent() = default; 
 
 	// DO NOT MODIFY THESE
 

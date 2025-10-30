@@ -29,9 +29,7 @@ public:
 	
 	UE_API FConstrainedMeshUVSolver(const FDynamicMesh3& DynamicMesh);
 
-	virtual ~FConstrainedMeshUVSolver() 
-	{
-	};
+	virtual ~FConstrainedMeshUVSolver() = default; 
 
 	// Add constraint associated with given vertex id.
 	UE_API void AddConstraint(const int32 VtxId, const double Weight, const FVector2d& Pos, const bool bPostFix) override;
@@ -79,9 +77,7 @@ public:
 	{
 	};
 
-	virtual ~FConformalMeshUVSolver() 
-	{
-	};
+	virtual ~FConformalMeshUVSolver() = default; 
 
 	/**
 	 * Construct the 2Vx2V (V is the number of vertices) conformal energy matrix C = L - A, which is equal to the 
@@ -162,9 +158,7 @@ public:
 	{
 	};
 
-	virtual ~FLeastSquaresConformalMeshUVSolver() 
-	{
-	};
+	virtual ~FLeastSquaresConformalMeshUVSolver() = default; 
 
 	UE_API virtual bool SolveUVs(const FDynamicMesh3* InMesh, TArray<FVector2d>& OutUVBuffer) override;
 
@@ -208,9 +202,7 @@ public:
 	{
 	};
 
-	virtual ~FSpectralConformalMeshUVSolver() 
-	{
-	};
+	virtual ~FSpectralConformalMeshUVSolver() = default; 
 
 	UE_API virtual bool SolveUVs(const FDynamicMesh3* InMesh, TArray<FVector2d>& OutUVBuffer) override;
 

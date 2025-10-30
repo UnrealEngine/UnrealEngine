@@ -35,9 +35,7 @@ public:
 		: UserIdPtr(FUniqueNetIdNull::Create(InUserId))
 	{ }
 
-	virtual ~FUserOnlineAccountNull()
-	{
-	}
+	virtual ~FUserOnlineAccountNull() = default;
 
 	/** User Id represented as a FUniqueNetId */
 	FUniqueNetIdRef UserIdPtr;

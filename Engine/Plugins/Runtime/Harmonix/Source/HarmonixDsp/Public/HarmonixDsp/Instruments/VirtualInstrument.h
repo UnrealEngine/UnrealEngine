@@ -20,10 +20,7 @@ public:
 		FMemory::Memset(LastCcVals, -1, 16 * 128);
 	}
 
-	virtual ~FVirtualInstrument()
-	{
-
-	}
+	virtual ~FVirtualInstrument() = default;
 
 	//*************************************************************************
 	// Implementation of AudioBus virtual. We will make it pure here, because

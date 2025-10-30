@@ -33,9 +33,7 @@ public:
 		RegisterDefaultToggleOptions();
 	}
 
-	~FTimingViewSettings()
-	{
-	}
+	~FTimingViewSettings() = default;
 
 	void Reset()
 	{

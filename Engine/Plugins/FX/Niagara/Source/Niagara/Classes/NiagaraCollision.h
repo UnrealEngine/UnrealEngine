@@ -56,9 +56,7 @@ public:
 	{
 	}
 
-	~FNiagaraDICollisionQueryBatch()
-	{
-	}
+	~FNiagaraDICollisionQueryBatch() = default;
 
 	int32 GetWriteBufferIdx()
 	{

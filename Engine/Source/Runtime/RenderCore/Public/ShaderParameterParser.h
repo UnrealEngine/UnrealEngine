@@ -53,8 +53,7 @@ public:
 			}
 		}
 
-		virtual ~FPlatformConfiguration()
-		{}
+		virtual ~FPlatformConfiguration() = default;
 
 		/** Generate shader code for accessing a bindless resource or sampler */
 		virtual FString GenerateBindlessAccess(EBindlessConversionType BindlessType, FStringView FullTypeString, FStringView ArrayNameOverride, FStringView IndexString) const

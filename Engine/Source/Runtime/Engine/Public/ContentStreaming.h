@@ -167,8 +167,7 @@ struct IStreamingManager
 	}
 
 	/** Virtual destructor */
-	virtual ~IStreamingManager()
-	{}
+	virtual ~IStreamingManager() = default;
 
 	ENGINE_API static struct FStreamingManagerCollection& Get();
 

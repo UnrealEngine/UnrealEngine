@@ -34,9 +34,7 @@ public:
 	/**
 	* Virtual destructor.
 	*/
-	virtual ~FPIEPreviewDeviceModule()
-	{
-	}
+	virtual ~FPIEPreviewDeviceModule() = default;
 
 	virtual FName GetPreviewPlatformName() override;
 

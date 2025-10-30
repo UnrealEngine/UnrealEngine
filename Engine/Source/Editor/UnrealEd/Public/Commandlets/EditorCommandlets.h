@@ -129,8 +129,7 @@ struct FResourceStatReporter
 	{}
 
 	/** Destructor */
-	virtual ~FResourceStatReporter()
-	{}
+	virtual ~FResourceStatReporter() = default;
 };
 
 /**

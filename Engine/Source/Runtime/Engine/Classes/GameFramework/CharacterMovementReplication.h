@@ -116,9 +116,7 @@ public:
 	{
 	}
 	
-	virtual ~FCharacterNetworkMoveData()
-	{
-	}
+	virtual ~FCharacterNetworkMoveData() = default;
 
 	/**
 	 * Given a FSavedMove_Character from UCharacterMovementComponent, fill in data in this struct with relevant movement data.
@@ -180,9 +178,7 @@ public:
 		OldMoveData		= &BaseDefaultMoveData[2];
 	}
 
-	virtual ~FCharacterNetworkMoveDataContainer()
-	{
-	}
+	virtual ~FCharacterNetworkMoveDataContainer() = default;
 
 	/**
 	 * Passes through calls to ClientFillNetworkMoveData on each FCharacterNetworkMoveData matching the client moves. Note that ClientNewMove will never be null, but others may be.
@@ -330,9 +326,7 @@ public:
 	{
 	}
 
-	virtual ~FCharacterMoveResponseDataContainer()
-	{
-	}
+	virtual ~FCharacterMoveResponseDataContainer() = default;
 
 	/**
 	 * Copy the FClientAdjustment and set a few flags relevant to that data.

@@ -21,9 +21,7 @@
 class FRigVMTraceModule : public TraceServices::IModule
 {
 public:
-	virtual ~FRigVMTraceModule()
-	{
-	}
+	virtual ~FRigVMTraceModule() = default;
 	
 	// TraceServices::IModule interface
 	UE_API virtual void GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo) override;

@@ -224,9 +224,7 @@ public:
 		, MaxFrameId(0)
 	{}
 
-	~FMovieSceneSerializerContext()
-	{
-	}
+	~FMovieSceneSerializerContext() = default;
 
 	void Close()
 	{

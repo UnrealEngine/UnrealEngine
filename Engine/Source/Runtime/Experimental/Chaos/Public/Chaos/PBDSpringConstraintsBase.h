@@ -78,8 +78,7 @@ public:
 		CalculateRestLengths(Particles.XArray(), Dists);
 	}
 
-	virtual ~FPBDSpringConstraintsBase()
-	{}
+	virtual ~FPBDSpringConstraintsBase() = default;
 
 	// Update stiffness values
 	void SetProperties(const FSolverVec2& InStiffness) { Stiffness.SetWeightedValue(InStiffness); }

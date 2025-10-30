@@ -274,9 +274,7 @@ struct FGameplayTagContainer
 
 	}
 
-	~FGameplayTagContainer()
-	{
-	}
+	~FGameplayTagContainer() = default;
 
 	/** Creates a container from an array of tags, this is more efficient than adding them all individually */
 	template<class AllocatorType>

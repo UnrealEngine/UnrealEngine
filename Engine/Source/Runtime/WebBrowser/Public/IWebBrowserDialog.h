@@ -42,8 +42,7 @@ class IWebBrowserDialog
 {
 public:
 
-	virtual ~IWebBrowserDialog()
-	{}
+	virtual ~IWebBrowserDialog() = default;
 
 	/** 
 	 * What kind of dialog should be shown.

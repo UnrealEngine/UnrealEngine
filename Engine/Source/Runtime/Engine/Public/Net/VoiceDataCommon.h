@@ -32,9 +32,7 @@ public:
 	}
 
 	/** Should only be used by TSharedPtr and FVoiceData */
-	virtual ~FVoicePacket()
-	{
-	}
+	virtual ~FVoicePacket() = default;
 
 	/**
 	 * Copies another packet and inits the ref count

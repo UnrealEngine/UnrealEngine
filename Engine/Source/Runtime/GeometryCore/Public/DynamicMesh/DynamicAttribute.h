@@ -23,9 +23,7 @@ template<typename ParentType>
 class TDynamicAttributeChangeBase
 {
 public:
-	virtual ~TDynamicAttributeChangeBase()
-	{
-	}
+	virtual ~TDynamicAttributeChangeBase() = default;
 
 	// default do-nothing implementations are provided because many attribute layers will only care about some kinds of elements and won't implement all of these
 
@@ -67,9 +65,7 @@ class TDynamicAttributeBase
 {
 
 public:
-	virtual ~TDynamicAttributeBase()
-	{
-	}
+	virtual ~TDynamicAttributeBase() = default;
 
 
 public:
@@ -285,9 +281,7 @@ protected:
 	}
 
 public:
-	virtual ~TDynamicAttributeSetBase()
-	{
-	}
+	virtual ~TDynamicAttributeSetBase() = default;
 
 	int NumRegisteredAttributes() const
 	{

@@ -31,8 +31,7 @@ struct FGameplayAttributeData
 		, CurrentValue(DefaultValue)
 	{}
 
-	virtual ~FGameplayAttributeData()
-	{}
+	virtual ~FGameplayAttributeData() = default;
 
 	/** Returns the current value, which includes temporary buffs */
 	UE_API float GetCurrentValue() const;
