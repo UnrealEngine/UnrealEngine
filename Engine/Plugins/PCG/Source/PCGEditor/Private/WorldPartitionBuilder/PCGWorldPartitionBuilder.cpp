@@ -1671,7 +1671,7 @@ FBox FPCGWorldPartitionBuilder::GetPCGBuilderVolumeBounds(UWorld* InWorld)
 
 	check(InWorld);
 
-	// Override the minimap bounds if world partition minimap volumes exists
+	// Override the builder bounds if pcg builder volumes exists
 	for (TActorIterator<APCGBuilderVolume> It(InWorld); It; ++It)
 	{
 		if (APCGBuilderVolume* BuilderVolume = *It)
