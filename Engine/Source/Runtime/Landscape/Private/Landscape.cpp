@@ -3986,28 +3986,27 @@ bool ALandscape::GetUseGeneratedLandscapeSplineMeshesActors() const
 
 void ALandscape::EnableNaniteSkirts(bool bInEnable, float InSkirtDepth, bool bInShouldDirtyPackage)
 {
-	bNaniteSkirtEnabled = bInEnable;
-	NaniteSkirtDepth = InSkirtDepth;
+	FProperty* bNaniteSkirtEnabledProperty = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, bNaniteSkirtEnabled));
+	FProperty* NaniteSkirtDepthProperty = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, NaniteSkirtDepth));
+	check(bNaniteSkirtEnabledProperty && NaniteSkirtDepthProperty);
 
-	InvalidateOrUpdateNaniteRepresentation(/*bInCheckContentId*/true, /*InTargetPlatform*/nullptr);
-	UpdateRenderingMethod();
-	MarkComponentsRenderStateDirty();
-	Modify(bInShouldDirtyPackage);
-	
-	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
+	// PostEditChangeProperty propagates to proxies and invalidates nanite/render state
+	if (bNaniteSkirtEnabled != bInEnable)
 	{
-		LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
-		{
-			if (Proxy != nullptr)
-			{
-				Proxy->Modify(bInShouldDirtyPackage);
-				Proxy->SynchronizeSharedProperties(this);
-				Proxy->InvalidateOrUpdateNaniteRepresentation(/*bInCheckContentId*/true, /*InTargetPlatform*/nullptr);
-				Proxy->UpdateRenderingMethod();
-				Proxy->MarkComponentsRenderStateDirty();
-			}
-			return true;
-		});
+		Modify(bInShouldDirtyPackage);
+		bNaniteSkirtEnabled = bInEnable;
+
+		FPropertyChangedEvent PropertyChangedEvent(bNaniteSkirtEnabledProperty);
+		PostEditChangeProperty(PropertyChangedEvent);
+	}
+
+	if (NaniteSkirtDepth != InSkirtDepth)
+	{
+		Modify(bInShouldDirtyPackage);
+		NaniteSkirtDepth = InSkirtDepth;
+
+		FPropertyChangedEvent PropertyChangedEvent(NaniteSkirtDepthProperty);
+		PostEditChangeProperty(PropertyChangedEvent);
 	}
 }
 
@@ -5021,7 +5020,7 @@ void ALandscapeProxy::CopySharedProperties(ALandscapeProxy* InLandscape)
 	}
 }
 
-TArray<FName> ALandscapeProxy::SynchronizeSharedProperties(ALandscapeProxy* InLandscape)
+TArray<FName> ALandscapeProxy::SynchronizeSharedProperties(ALandscapeProxy* InLandscape, bool bInRunPostEditChangeProperty)
 {
 	TArray<FName> SynchronizedProperties = SynchronizeUnmarkedSharedProperties(InLandscape);
 
@@ -5039,7 +5038,17 @@ TArray<FName> ALandscapeProxy::SynchronizeSharedProperties(ALandscapeProxy* InLa
 			!Property->Identical_InContainer(this, InLandscape))
 		{
 			SynchronizedProperties.Emplace(Property->GetFName());
-			UE::Landscape::Private::CopyProperty(Property, InLandscape, this);
+
+			// Caller may need a PostEditChangeProperty to trigger other landscape updates (Eg. Dirty Render state, nanite, materials)
+			// PostEditChangeProperty updates are unnecessary when syncing properties during new landscape creation
+			if (bInRunPostEditChangeProperty)
+			{
+				UE::Landscape::Private::CopyPostEditPropertyByName(this, GetLandscapeActor(), Property->GetFName());
+			}
+			else
+			{
+				UE::Landscape::Private::CopyProperty(Property, InLandscape, this);
+			}
 		}
 	}
 
@@ -5381,7 +5390,7 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 	}
 	else
 	{
-		SynchronizedProperties = SynchronizeSharedProperties(Landscape);
+		SynchronizedProperties = SynchronizeSharedProperties(Landscape, /*bInRunPostEditChangeProperty =*/true);
 		bUpdated |= !SynchronizedProperties.IsEmpty();
 	}
 

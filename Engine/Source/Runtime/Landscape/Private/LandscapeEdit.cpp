@@ -4120,26 +4120,17 @@ TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ALandscapeProxy::MakeAsyncNan
 
 void ALandscape::SetNanitePositionPrecision(int32 InPrecision, bool bInShouldDirtyPackage)
 {
-	NanitePositionPrecision = InPrecision;
+	FProperty* NanitePositionPrecisionProperty = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, NanitePositionPrecision));
+	check(NanitePositionPrecisionProperty);
 
-	// TODO [chris.tchou] : We should make a consolidated 'value changed' path, unifying this with PostEditChangeProperty
-	InvalidateOrUpdateNaniteRepresentation(/*bInCheckContentId*/true, /*InTargetPlatform*/nullptr);
-	MarkComponentsRenderStateDirty();
-	Modify(bInShouldDirtyPackage);
-
-	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
+	// PostEditChangeProperty propagates to proxies and invalidates nanite/render state
+	if (NanitePositionPrecision != InPrecision)
 	{
-		LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
-			{
-				if (Proxy != nullptr)
-				{
-					Proxy->Modify(bInShouldDirtyPackage);
-					Proxy->SynchronizeSharedProperties(this);
-					Proxy->InvalidateOrUpdateNaniteRepresentation(/*bInCheckContentId*/true, /*InTargetPlatform*/nullptr);
-					Proxy->MarkComponentsRenderStateDirty();
-				}
-				return true;
-			});
+		Modify(bInShouldDirtyPackage);
+		NanitePositionPrecision = InPrecision;
+
+		FPropertyChangedEvent PropertyChangedEvent(NanitePositionPrecisionProperty);
+		PostEditChangeProperty(PropertyChangedEvent);
 	}
 }
 
@@ -6744,8 +6735,7 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 				// The ALandscape is included in ForEachLandscapeProxy, avoid getting stuck in a PostEditChange loop
 				if (Proxy != this)
 				{
-					Proxy->SynchronizeSharedProperties(this);
-					Proxy->PostEditChangeProperty(PropertyChangedEvent);
+					Proxy->SynchronizeSharedProperties(this, /*bInRunPostEditChangeProperty =*/true);
 				}
 				return true;
 			});

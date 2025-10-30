@@ -1256,9 +1256,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	* Enforce property sharing and requirements related to the parent Landscape actor
 	* @param InLandscape the parent landscape to use as a template.
+	* @param bInRunPostEditChangeProperty When true, runs PostEditChangeProperty for each property synchronized
 	* @return An array containing all synchronized properties names (properties that were different from the provided landscape).
 	*/
-	LANDSCAPE_API TArray<FName> SynchronizeSharedProperties(ALandscapeProxy* InLandscape);
+	LANDSCAPE_API TArray<FName> SynchronizeSharedProperties(ALandscapeProxy* InLandscape, bool bInRunPostEditChangeProperty = false);
 
 	// Returns true if the property is shared.
 	LANDSCAPE_API bool IsSharedProperty(const FName& InPropertyName) const;
