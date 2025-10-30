@@ -397,7 +397,7 @@ FRHITexture* FElectraTextureSample::GetTexture() const
 						Result = DxgiResource->GetSharedHandle(&SharedHandle);
 						if (SUCCEEDED(Result))
 						{
-							Result = GetID3D12DynamicRHI()->RHIGetDevice(0)->OpenSharedHandle(SharedHandle, __uuidof(ID3D12Resource), (void**)TextureCommonDX12.GetInitReference());
+							Result = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->OpenSharedHandle(SharedHandle, __uuidof(ID3D12Resource), (void**)TextureCommonDX12.GetInitReference());
 						}
 					}
 				}
@@ -452,7 +452,7 @@ struct FRHICommandCopyResourceDX11 final : public FRHICommand<FRHICommandCopyRes
 	void Execute(FRHICommandListBase& CmdList)
 	{
 		LLM_SCOPE(ELLMTag::MediaStreaming);
-		ID3D11Device* D3D11Device = static_cast<ID3D11Device*>(GDynamicRHI->RHIGetNativeDevice());
+		ID3D11Device* D3D11Device = GetID3D11DynamicRHI()->RHIGetDevice();
 		ID3D11DeviceContext* D3D11DeviceContext = nullptr;
 
 		D3D11Device->GetImmediateContext(&D3D11DeviceContext);

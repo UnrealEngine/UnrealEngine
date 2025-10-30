@@ -88,6 +88,11 @@ public class WebBrowser : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			PrivateIncludePathModuleNames.AddRange([
+				"D3D11RHI",
+				"D3D12RHI"
+			]);
+
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
 		}
 

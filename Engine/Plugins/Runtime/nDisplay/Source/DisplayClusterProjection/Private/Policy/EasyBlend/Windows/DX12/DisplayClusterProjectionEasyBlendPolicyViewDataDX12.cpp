@@ -14,29 +14,6 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
-namespace UE::DisplayClusterProjection::EasyBlend
-{
-	static inline ID3D12Device2* GetD3D12Device2_RenderThread(FRHICommandList& RHICmdList)
-	{
-		// Always use device 0 for EasyBlend
-		const uint32 DevIndex = 0;
-
-		if (ID3D12Device* D3D12Device = GetID3D12DynamicRHI()->RHIGetDevice(DevIndex))
-		{
-			TRefCountPtr<ID3D12Device2> D3D12Device2 = nullptr;
-			HRESULT Result = D3D12Device->QueryInterface(IID_PPV_ARGS(D3D12Device2.GetInitReference()));
-			if (SUCCEEDED(Result))
-			{
-				return D3D12Device2;
-			}
-
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Couldn't initialize ID3D12Device2"));
-		}
-
-		return nullptr;
-	}
-};
-
 //------------------------------------------------------------------------------
 // FDisplayClusterProjectionEasyBlendPolicyViewDataDX12
 //------------------------------------------------------------------------------

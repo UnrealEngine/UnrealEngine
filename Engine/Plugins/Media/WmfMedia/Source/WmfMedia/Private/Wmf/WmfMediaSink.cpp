@@ -19,6 +19,9 @@
 #include <d3d11.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+
+#include "ID3D11DynamicRHI.h"
 
 /* FWmfMediaStreamSink structors
  *****************************************************************************/
@@ -513,7 +516,7 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 				return false;
 			}
 
-			ID3D11Device* PreExistingD3D11Device = static_cast<ID3D11Device*>(GDynamicRHI->RHIGetNativeDevice());
+			ID3D11Device* PreExistingD3D11Device = GetID3D11DynamicRHI()->RHIGetDevice();
 
 			TComPtr<IDXGIDevice> DXGIDevice;
 			PreExistingD3D11Device->QueryInterface(__uuidof(IDXGIDevice), (void**)&DXGIDevice);
@@ -575,7 +578,7 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 		D3D11Device->QueryInterface(__uuidof(ID3D10Multithread), (void**)&MultiThread);
 		if (MultiThread)
 		{
-			MultiThread->SetMultithreadProtected(TRUE);
+			MultiThread->SetMultithreadProtected(true);
 			MultiThread->Release();
 		}
 		else
@@ -592,8 +595,6 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 		return true;
 	}
 }
-
-#include "Windows/HideWindowsPlatformTypes.h"
 
 #endif
 

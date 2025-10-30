@@ -1547,6 +1547,11 @@ void* FMetalDynamicRHI::RHIGetNativeDevice()
 	return (void*)Device->GetDevice();
 }
 
+MTL::Device* FMetalDynamicRHI::RHIGetDevice()
+{
+	return Device->GetDevice();
+}
+
 void* FMetalDynamicRHI::RHIGetNativeGraphicsQueue()
 {
 	return ImmediateContext.GetCommandQueue().GetQueue();

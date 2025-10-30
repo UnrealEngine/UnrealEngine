@@ -961,7 +961,7 @@ void FElectraVideoDecoderH265_DX::CopyBufferData(TRefCountPtr<IMF2DBuffer> Buffe
 	check(SUCCEEDED(Res));
 
 	ID3D12DynamicRHI* const D3D12RHI = GetID3D12DynamicRHI();
-	ID3D12Device* const Device = static_cast<ID3D12Device*>(D3D12RHI->RHIGetNativeDevice());
+	ID3D12Device* const Device = D3D12RHI->RHIGetDevice_NoMGPU();
 
 	void* BufferAddr;
 	Res = BufferResource->Map(0, nullptr, &BufferAddr);

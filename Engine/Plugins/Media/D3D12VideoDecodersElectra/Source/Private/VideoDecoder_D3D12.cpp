@@ -6,6 +6,7 @@
 #include "Features/IModularFeatures.h"
 #include "Features/IModularFeature.h"
 #include "RHI.h"
+#include "ID3D12DynamicRHI.h"
 
 #include "HAL/IConsoleManager.h"
 
@@ -66,7 +67,7 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 		{
 			return 0;
 		}
-		DxDevice = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
+		DxDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 	}
 	if (!DxDevice)
 	{

@@ -23,6 +23,8 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#include "ID3D12DynamicRHI.h"
+#include "ID3D11DynamicRHI.h"
 
 namespace DisplayClusterRenderSyncPolicyNvidiaSwapBarrier_Data_Windows
 {
@@ -169,7 +171,12 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 #if WITH_NVAPI
 
 	// Get D3D1XDevice
-	D3DDevice = static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice());
+	D3DDevice = nullptr;
+	switch (RHIGetInterfaceType())
+	{
+	case ERHIInterfaceType::D3D12: D3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(); break;
+	case ERHIInterfaceType::D3D11: D3DDevice = GetID3D11DynamicRHI()->RHIGetDevice(); break;
+	}
 	check(D3DDevice);
 	
 	// Get IDXGISwapChain

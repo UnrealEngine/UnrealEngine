@@ -115,6 +115,8 @@ namespace UnrealBuildTool.Rules
 								"QuartzCore"
 				});
 
+				PrivateIncludePathModuleNames.Add("MetalRHI");
+
 				PrivateDefinitions.Add("ELECTRA_DECODERS_ENABLE_APPLE=1");
 				PrivateIncludePaths.Add("ElectraDecoders/Private/Apple");
 			}

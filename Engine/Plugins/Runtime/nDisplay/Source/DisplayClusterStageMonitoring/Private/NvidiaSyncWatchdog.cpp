@@ -11,6 +11,8 @@
 #include "Render/Presentation/IDisplayClusterPresentation.h"
 #include "RendererInterface.h"
 
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
 
 #pragma warning(push)
 #pragma warning (disable : 4005) 	// Disable macro redefinition warning for compatibility with Windows SDK 8+
@@ -47,7 +49,13 @@ FNvidiaSyncWatchdog::~FNvidiaSyncWatchdog()
 
 void FNvidiaSyncWatchdog::OnCustomPresentCreated()
 {
-	D3DDevice = static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice());
+	D3DDevice = nullptr;
+	switch (RHIGetInterfaceType())
+	{
+	case ERHIInterfaceType::D3D11: D3DDevice = GetID3D11DynamicRHI()->RHIGetDevice(); break;
+	case ERHIInterfaceType::D3D12: D3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(); break;
+	}
+
 	if (D3DDevice)
 	{
 		UE_LOG(LogDisplayClusterStageMonitoring, VeryVerbose, TEXT("Nvidia Sync watchdog active"));

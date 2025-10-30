@@ -8,7 +8,9 @@ public class D3D11RHI : ModuleRules
 {
 	public D3D11RHI(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateIncludePathModuleNames.AddRange(new string[] { "Shaders" });
+		PrivateIncludePathModuleNames.AddAll(
+			"Shaders"
+		);
 
 		PrivateDependencyModuleNames.AddAll(
 			"CoreUObject",
@@ -16,6 +18,10 @@ public class D3D11RHI : ModuleRules
 			"RHICore",
 			"RenderCore",
 			"TraceLog"
+		);
+
+		PublicIncludePathModuleNames.AddAll(
+			"DX11"
 		);
 
 		PublicDependencyModuleNames.AddAll(

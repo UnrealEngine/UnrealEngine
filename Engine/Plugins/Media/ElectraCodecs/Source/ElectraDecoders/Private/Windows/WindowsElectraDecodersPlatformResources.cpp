@@ -3,6 +3,7 @@
 #include "WindowsElectraDecodersPlatformResources.h"
 #include "ElectraDecodersModule.h"
 #include "WindowsPlatformHeaders_Video_DX.h"
+#include "ID3D11DynamicRHI.h"
 #include "ID3D12DynamicRHI.h"
 #include "Async/Async.h"
 
@@ -62,14 +63,22 @@ bool FElectraDecodersPlatformResourcesWindows::GetD3DDeviceAndVersion(void** Out
 	{
 		return false;
 	}
-	auto RHIType = RHIGetInterfaceType();
-	if (RHIType != ERHIInterfaceType::D3D11 && RHIType != ERHIInterfaceType::D3D12)
+
+	switch (RHIGetInterfaceType())
 	{
+	case ERHIInterfaceType::D3D11:
+		*OutD3DDevice = GetID3D11DynamicRHI()->RHIGetDevice();
+		*OutD3DVersion = 11000;
+		return true;
+
+	case ERHIInterfaceType::D3D12:
+		*OutD3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
+		*OutD3DVersion = 12000;
+		return true;
+
+	default:
 		return false;
 	}
-	*OutD3DDevice = GDynamicRHI->RHIGetNativeDevice();
-	*OutD3DVersion = RHIType == ERHIInterfaceType::D3D11 ? 11000 : 12000;
-	return true;
 }
 
 

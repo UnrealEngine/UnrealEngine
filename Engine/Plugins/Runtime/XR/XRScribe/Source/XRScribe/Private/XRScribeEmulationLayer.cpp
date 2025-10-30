@@ -2657,7 +2657,7 @@ XrResult FOpenXREmulationLayer::XrLayerGetD3D12GraphicsRequirementsKHR(XrInstanc
 
 	if (GDynamicRHI != nullptr)
 	{
-		graphicsRequirements->adapterLuid = GetID3D12DynamicRHI()->RHIGetDevice(0)->GetAdapterLuid();
+		graphicsRequirements->adapterLuid = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->GetAdapterLuid();
 	}
 	else
 	{

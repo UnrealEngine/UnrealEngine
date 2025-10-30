@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ReflexMaxTickRateHandler.h" 
+#include "ReflexModule.h"
 
 #include "Engine/GameViewportClient.h"
 #include "HAL/IConsoleManager.h"
@@ -67,7 +68,7 @@ void FReflexMaxTickRateHandler::Initialize()
 		SleepStatusParams.version = NV_GET_SLEEP_STATUS_PARAMS_VER1;
 
 		NvAPI_Status status = NVAPI_OK;
-		status = NvAPI_D3D_GetSleepStatus(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &SleepStatusParams);
+		status = NvAPI_D3D_GetSleepStatus(FReflexModule::GetD3DDevice(), &SleepStatusParams);
 
 		if (status == NVAPI_OK)
 		{
@@ -93,7 +94,7 @@ bool FReflexMaxTickRateHandler::HandleMaxTickRate(float DesiredMaxTickRate)
 				MinimumInterval = DesiredMinimumInterval;
 				params.minimumIntervalUs = MinimumInterval;
 				params.bUseMarkersToOptimize = DisableLatencyMarkerOptimize ? NV_FALSE : NV_TRUE;
-				status = NvAPI_D3D_SetSleepMode(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+				status = NvAPI_D3D_SetSleepMode(FReflexModule::GetD3DDevice(), &params);
 
 				// Need to verify that Low Latency mode change actually applied successfully
 				if (bLowLatencyMode && (status != NVAPI_OK))
@@ -109,7 +110,7 @@ bool FReflexMaxTickRateHandler::HandleMaxTickRate(float DesiredMaxTickRate)
 			}
 
 			NvAPI_Status StatusSleep = NVAPI_OK;
-			IUnknown* const Unknown = static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice());
+			IUnknown* const Unknown = FReflexModule::GetD3DDevice();
 			{
 				UE::Stats::FThreadIdleStats::FScopeIdle Scope;
 				StatusSleep = NvAPI_D3D_Sleep(Unknown);
@@ -129,7 +130,7 @@ bool FReflexMaxTickRateHandler::HandleMaxTickRate(float DesiredMaxTickRate)
 				params.bLowLatencyBoost = false;
 				params.minimumIntervalUs = 0;
 				params.bUseMarkersToOptimize = false;
-				status = NvAPI_D3D_SetSleepMode(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+				status = NvAPI_D3D_SetSleepMode(FReflexModule::GetD3DDevice(), &params);
 				UE_LOG(LogMaxTickRateHandler, Log, TEXT("SetSleepMode clean up"));
 
 				// Reset module back to default values in case re-enabled in the same session

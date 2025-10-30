@@ -27,6 +27,10 @@
 #include "RenderGraphBuilder.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
+#if PLATFORM_APPLE
+#include "IMetalDynamicRHI.h"
+#endif
+
 // For mesh occlusion
 #include "MRMeshComponent.h"
 #include "AROriginActor.h"
@@ -1653,7 +1657,7 @@ bool FAppleARKitSystem::Run(UARSessionConfig* SessionConfig)
 		// Create MetalTextureCache
 		if (IsMetalPlatform(GMaxRHIShaderPlatform))
 		{
-            id<MTLDevice> Device = (__bridge id<MTLDevice>)GDynamicRHI->RHIGetNativeDevice();
+            id<MTLDevice> Device = (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice();
 			check(Device);
 
 			CVReturn Return = CVMetalTextureCacheCreate(nullptr, nullptr, (__bridge id<MTLDevice>)Device, nullptr, &MetalTextureCache);

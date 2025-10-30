@@ -461,6 +461,7 @@ public:
 	virtual TArray<FD3D12MinimalAdapterDesc> RHIGetAdapterDescs() const final override;
 	virtual bool RHIIsPixEnabled() const final override;
 	virtual ID3D12CommandQueue* RHIGetCommandQueue() const final override;
+	virtual ID3D12Device* RHIGetDevice_NoMGPU() const final override;
 	virtual ID3D12Device* RHIGetDevice(uint32 InIndex) const final override;
 	virtual uint32 RHIGetDeviceNodeMask(uint32 InIndex) const final override;
 	virtual ID3D12GraphicsCommandList* RHIGetGraphicsCommandList(FRHICommandListBase& ExecutingCmdList, uint32 InDeviceIndex) const final override;

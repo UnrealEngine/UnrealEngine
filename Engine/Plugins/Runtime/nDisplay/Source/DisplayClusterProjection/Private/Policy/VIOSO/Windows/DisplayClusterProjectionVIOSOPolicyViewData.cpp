@@ -277,7 +277,7 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::InitializeVIOSO_RenderThread(
 	{
 		if (ID3D11DynamicRHI* D3D11DynamicRHI = GetID3D11DynamicRHI())
 		{
-			if (ID3D11Device* D3D11Device = static_cast<ID3D11Device*>(D3D11DynamicRHI->RHIGetNativeDevice()))
+			if (ID3D11Device* D3D11Device = D3D11DynamicRHI->RHIGetDevice())
 			{
 				FD3D11ContextHelper D3D11ContextHelper;
 				if (D3D11ContextHelper.AssignD3D11RenderTarget(RenderTargetTexture) && WarperInterface->Initialize(D3D11Device, ClippingPlanes))

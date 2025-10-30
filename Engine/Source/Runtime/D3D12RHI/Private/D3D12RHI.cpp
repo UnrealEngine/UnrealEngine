@@ -665,6 +665,16 @@ ID3D12CommandQueue* FD3D12DynamicRHI::RHIGetCommandQueue() const
 	return GetAdapter().GetDevice(0)->GetQueue(ED3D12QueueType::Direct).D3DCommandQueue;
 }
 
+ID3D12Device* FD3D12DynamicRHI::RHIGetDevice_NoMGPU() const
+{
+	ensureMsgf(GNumExplicitGPUsForRendering == 1,
+		TEXT("Use of RHIGetDevice_NoMGPU() while multi-GPU is enabled. ")
+		TEXT("The calling code may not be handling multi-GPU scenarios correctly. ")
+		TEXT("Switch to using RHIGetDevice(N) where N is the GPU index if the calling code supports MGPU.")
+	);
+	return GetAdapter().GetDevice(0)->GetDevice();
+}
+
 ID3D12Device* FD3D12DynamicRHI::RHIGetDevice(uint32 InIndex) const
 {
 	return GetAdapter().GetDevice(InIndex)->GetDevice();

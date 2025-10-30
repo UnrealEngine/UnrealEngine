@@ -6,12 +6,17 @@
 #if WITH_CEF3
 
 #include "CEF/CEFWebBrowserWindow.h"
+
 #if WITH_ENGINE
-#include "RHI.h"
-#if PLATFORM_WINDOWS
-#include "Slate/SlateTextures.h"
-#include "RenderingThread.h"
-#endif
+	#include "RHI.h"
+
+	#if PLATFORM_WINDOWS
+		#include "Slate/SlateTextures.h"
+		#include "RenderingThread.h"
+		#include "ID3D11DynamicRHI.h"
+		#include "ID3D12DynamicRHI.h"
+	#endif
+
 #endif
 
 #if PLATFORM_WINDOWS
@@ -30,7 +35,7 @@ static TComPtr<IDXGIAdapter> GetDXGIAdapterFromRHI()
 	if (RHIType == ERHIInterfaceType::D3D11)
 	{
 		TComPtr<IDXGIDevice> DXGIDevice;
-		if (HRESULT Hr = static_cast<ID3D11Device*>(GDynamicRHI->RHIGetNativeDevice())->QueryInterface(IID_PPV_ARGS(&DXGIDevice)); FAILED(Hr))
+		if (HRESULT Hr = GetID3D11DynamicRHI()->RHIGetDevice()->QueryInterface(IID_PPV_ARGS(&DXGIDevice)); FAILED(Hr))
 		{
 			UE_LOG(LogWebBrowser, Error, TEXT("GetDXGIAdapter() - - ID3D11Device::QueryInterface 0x%x"), Hr);
 			return DXGIAdapter;
@@ -43,7 +48,7 @@ static TComPtr<IDXGIAdapter> GetDXGIAdapterFromRHI()
 	}
 	else if (RHIType == ERHIInterfaceType::D3D12)
 	{
-		const LUID Luid = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice())->GetAdapterLuid();
+		const LUID Luid = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->GetAdapterLuid();
 
 		TComPtr<IDXGIFactory4> DXGIFactory;
 		if (HRESULT Hr = CreateDXGIFactory1(IID_PPV_ARGS(&DXGIFactory)); FAILED(Hr))
@@ -121,7 +126,7 @@ uint64_t FCEFWebBrowserWindowRHIHelper::GetRHIAdapterLuid()
 	}
 	else if (RHIType == ERHIInterfaceType::D3D12)
 	{
-		Luid = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice())->GetAdapterLuid();
+		Luid = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->GetAdapterLuid();
 	}
 
 	AdapterLuid = (static_cast<uint64_t>(Luid.HighPart) << 32) | static_cast<uint64_t>(Luid.LowPart);
@@ -211,7 +216,7 @@ bool FCEFWebBrowserWindowRHIHelper::EnsureShareable(FSlateUpdatableTexture* Slat
 	}
 	else if (RHIType == ERHIInterfaceType::D3D12)
 	{
-		if (HRESULT Hr = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice())->CreateSharedHandle(static_cast<ID3D12Resource*>(Slate2DRef->GetNativeResource()), NULL, GENERIC_ALL, NULL, &SharedHandle); FAILED(Hr))
+		if (HRESULT Hr = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->CreateSharedHandle(static_cast<ID3D12Resource*>(Slate2DRef->GetNativeResource()), NULL, GENERIC_ALL, NULL, &SharedHandle); FAILED(Hr))
 		{
 			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::EnsureShareable() - - ID3D12Device::CreateSharedHandle 0x%x"), Hr);
 		}

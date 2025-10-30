@@ -25,6 +25,9 @@ struct ID3D12DynamicRHI : public FDynamicRHI
 	virtual TArray<FD3D12MinimalAdapterDesc> RHIGetAdapterDescs() const = 0;
 	virtual bool                             RHIIsPixEnabled() const = 0;
 
+	// Provided for backwards compatibility. Returns the 0th device, equivalent to RHIGetDevice(0), but also triggers an ensure if MGPU is enabled.
+	virtual ID3D12Device*              RHIGetDevice_NoMGPU() const = 0;
+
 	virtual ID3D12CommandQueue*        RHIGetCommandQueue() const = 0;
 	virtual ID3D12Device*              RHIGetDevice(uint32 InIndex) const = 0;
 	virtual uint32                     RHIGetDeviceNodeMask(uint32 InIndex) const = 0;

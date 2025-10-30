@@ -16,6 +16,9 @@
 	#include "d3d12.h"
 	#include "d3d11.h"
 	#include "Windows/HideWindowsPlatformTypes.h"
+
+	#include "ID3D11DynamicRHI.h"
+	#include "ID3D12DynamicRHI.h"
 #endif
 
 #include "HAL/UnrealMemory.h"
@@ -161,7 +164,7 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 				return false;
 			}
 
-			ID3D11Device* NativeD3D11Device = static_cast<ID3D11Device*>(GDynamicRHI->RHIGetNativeDevice());
+			ID3D11Device* NativeD3D11Device = GetID3D11DynamicRHI()->RHIGetDevice();
 
 			TRefCountPtr<IDXGIDevice> DXGIDevice;
 
@@ -202,7 +205,7 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 				return false;
 			}
 
-			ID3D12Device* NativeD3D12Device = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
+			ID3D12Device* NativeD3D12Device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 
 			LUID AdapterLUID = NativeD3D12Device->GetAdapterLuid();
 

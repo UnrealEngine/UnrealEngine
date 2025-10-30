@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ReflexLatencyMarkers.h" 
+#include "ReflexModule.h"
 
 #include "Engine/GameViewportClient.h"
 #include "HAL/IConsoleManager.h"
@@ -58,7 +59,7 @@ void FReflexLatencyMarkers::Tick(float DeltaTime)
 		NV_LATENCY_RESULT_PARAMS_V1 LatencyResults = { 0 };
 		LatencyResults.version = NV_LATENCY_RESULT_PARAMS_VER1;
 
-		LatencyStatus = NvAPI_D3D_GetLatency(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &LatencyResults);
+		LatencyStatus = NvAPI_D3D_GetLatency(FReflexModule::GetD3DDevice(), &LatencyResults);
 
 		if (LatencyStatus == NVAPI_OK)
 		{
@@ -112,7 +113,7 @@ void FReflexLatencyMarkers::SetInputSampleLatencyMarker(uint64 FrameNumber)
 		params.frameID = FrameNumber;
 		params.markerType = INPUT_SAMPLE;
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 
@@ -126,7 +127,7 @@ void FReflexLatencyMarkers::SetSimulationLatencyMarkerStart(uint64 FrameNumber)
 		params.frameID = FrameNumber;
 		params.markerType = SIMULATION_START;
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 
@@ -140,7 +141,7 @@ void FReflexLatencyMarkers::SetSimulationLatencyMarkerEnd(uint64 FrameNumber)
 		params.frameID = FrameNumber;
 		params.markerType = SIMULATION_END;
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 
@@ -154,7 +155,7 @@ void FReflexLatencyMarkers::SetRenderSubmitLatencyMarkerStart(uint64 FrameNumber
 		params.frameID = FrameNumber;
 		params.markerType = RENDERSUBMIT_START;
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 
@@ -168,7 +169,7 @@ void FReflexLatencyMarkers::SetRenderSubmitLatencyMarkerEnd(uint64 FrameNumber)
 		params.frameID = FrameNumber;
 		params.markerType = RENDERSUBMIT_END;
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 
@@ -182,7 +183,7 @@ void FReflexLatencyMarkers::SetPresentLatencyMarkerStart(uint64 FrameNumber)
 		params.frameID = FrameNumber;
 		params.markerType = PRESENT_START;
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 
@@ -196,7 +197,7 @@ void FReflexLatencyMarkers::SetPresentLatencyMarkerEnd(uint64 FrameNumber)
 		params.frameID = FrameNumber;
 		params.markerType = PRESENT_END;
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 
@@ -212,7 +213,7 @@ void FReflexLatencyMarkers::SetFlashIndicatorLatencyMarker(uint64 FrameNumber)
 			params.frameID = FrameNumber;
 			params.markerType = TRIGGER_FLASH;
 
-			status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+			status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 		}
 	}
 }
@@ -227,7 +228,7 @@ void FReflexLatencyMarkers::SetCustomLatencyMarker(uint32 MarkerId, uint64 Frame
 		params.frameID = FrameNumber;
 		params.markerType = NV_LATENCY_MARKER_TYPE(MarkerId);
 
-		status = NvAPI_D3D_SetLatencyMarker(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()), &params);
+		status = NvAPI_D3D_SetLatencyMarker(FReflexModule::GetD3DDevice(), &params);
 	}
 }
 

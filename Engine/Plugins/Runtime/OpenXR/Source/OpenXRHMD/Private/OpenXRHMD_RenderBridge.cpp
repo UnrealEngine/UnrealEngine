@@ -132,7 +132,7 @@ public:
 
 	virtual void* GetGraphicsBinding(XrSystemId InSystem) override
 	{
-		LUID AdapterLuid = GetID3D12DynamicRHI()->RHIGetDevice(0)->GetAdapterLuid();
+		LUID AdapterLuid = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->GetAdapterLuid();
 		if (reinterpret_cast<uint64&>(AdapterLuid) != GetGraphicsAdapterLuid(InSystem))
 		{
 			return nullptr;
@@ -140,7 +140,7 @@ public:
 
 		Binding.type = XR_TYPE_GRAPHICS_BINDING_D3D12_KHR;
 		Binding.next = nullptr;
-		Binding.device = GetID3D12DynamicRHI()->RHIGetDevice(0);
+		Binding.device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 		Binding.queue = GetID3D12DynamicRHI()->RHIGetCommandQueue();
 		return &Binding;
 	}

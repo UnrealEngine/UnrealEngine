@@ -25,7 +25,7 @@
 	#include "Video/Resources/Vulkan/VideoResourceVulkan.h"
 #endif
 #if AVCODECS_USE_METAL
-	#include "DynamicRHI.h"
+	#include "IMetalDynamicRHI.h"
 	#include "Video/Resources/Metal/VideoResourceMetal.h"
 #endif
 
@@ -82,7 +82,7 @@ public:
 				case ERHIInterfaceType::D3D12:
 					FAVDevice::GetHardwareDevice()->SetContext<FVideoContextD3D12>(
 						MakeShared<FVideoContextD3D12>(
-							GetID3D12DynamicRHI()->RHIGetDevice(0)));
+							GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()));
 				
 					break;
 #endif
@@ -90,7 +90,9 @@ public:
                 case ERHIInterfaceType::Metal:
                     FAVDevice::GetHardwareDevice()->SetContext<FVideoContextMetal>(
                         MakeShared<FVideoContextMetal>(
-                            static_cast<MTL::Device*>(GDynamicRHI->RHIGetNativeDevice())));
+							GetIMetalDynamicRHI()->RHIGetDevice()
+						)
+					);
                     break;
 #endif
 				default:

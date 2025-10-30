@@ -12,6 +12,8 @@ struct IMetalDynamicRHI : public FDynamicRHI
 		return ERHIInterfaceType::Metal;
 	}
 	
+	virtual MTL::Device*      RHIGetDevice() = 0;
+
 	virtual void 			  RHIRunOnQueue(TFunction<void(MTL::CommandQueue*)>&& CodeToRun, bool bWaitForSubmission) = 0;
 	virtual FTextureRHIRef	  RHICreateTexture2DFromCVMetalTexture(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, CVMetalTextureRef Resource) = 0;
 };

@@ -4,6 +4,15 @@
 #include "VideoEncoderInputImpl.h"
 #include "RHI.h"
 
+#if PLATFORM_WINDOWS
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
+#endif
+
+#if PLATFORM_DESKTOP || PLATFORM_UNIX
+#include "IVulkanDynamicRHI.h"
+#endif
+
 #include "Encoders/VideoEncoderH264_Dummy.h"
 
 namespace AVEncoder
@@ -119,54 +128,54 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TUniquePtr<FVideoEncoder> FVideoEncoderFactory::Create(uint32 InID, const FVideoEncoder::FLayerConfig& config)
 {
 	// HACK (M84FIX) create encoder without a ready FVideoEncoderInput
-	TUniquePtr<FVideoEncoder>	Result;
 	for (int32 Index = 0; Index < AvailableEncoders.Num(); ++Index)
 	{
 		if (AvailableEncoders[Index].ID == InID)
 		{
-			Result = CreateEncoders[Index]();
+			TUniquePtr<FVideoEncoder> Result = CreateEncoders[Index]();
+			TSharedPtr<FVideoEncoderInput> Input;
 
-			ERHIInterfaceType RHIType = RHIGetInterfaceType();
-
-			if (RHIType == ERHIInterfaceType::D3D11)
-			{	
-				TSharedRef<FVideoEncoderInput> Input = FVideoEncoderInput::CreateForD3D11(GDynamicRHI->RHIGetNativeDevice(), true, IsRHIDeviceAMD()).ToSharedRef();
-				
-				if (Result && !Result->Setup(Input, config))
-				{
-					Result.Reset();
-				}
-				break;
-			}
-			else if (RHIType == ERHIInterfaceType::D3D12)
-			{				
-				TSharedRef<FVideoEncoderInput> Input = FVideoEncoderInput::CreateForD3D12(GDynamicRHI->RHIGetNativeDevice(), true, IsRHIDeviceNVIDIA()).ToSharedRef();
-				
-				if (Result && !Result->Setup(Input, config))
-				{
-					Result.Reset();
-				}
-				break;
-			}
-#if PLATFORM_DESKTOP && !PLATFORM_APPLE
-			else if (RHIType == ERHIInterfaceType::Vulkan)
+			switch (RHIGetInterfaceType())
 			{
-				AVEncoder::FVulkanDataStruct VulkanData = {	static_cast<VkInstance>(GDynamicRHI->RHIGetNativeInstance()), 
-															static_cast<VkPhysicalDevice>(GDynamicRHI->RHIGetNativePhysicalDevice()), 
-															static_cast<VkDevice>(GDynamicRHI->RHIGetNativeDevice())};
+		#if PLATFORM_WINDOWS
+			case ERHIInterfaceType::D3D11:
+				Input = FVideoEncoderInput::CreateForD3D11(GetID3D11DynamicRHI()->RHIGetDevice(), true, IsRHIDeviceAMD()).ToSharedRef();
+				break;
 
-				TSharedRef<FVideoEncoderInput> Input = FVideoEncoderInput::CreateForVulkan( &VulkanData, true).ToSharedRef();
-				
-				if (Result && !Result->Setup(Input, config))
+			case ERHIInterfaceType::D3D12:
+				Input = FVideoEncoderInput::CreateForD3D12(GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(), true, IsRHIDeviceNVIDIA()).ToSharedRef();
+				break;
+		#endif // PLATFORM_WINDOWS
+
+		#if PLATFORM_DESKTOP || PLATFORM_UNIX
+			case ERHIInterfaceType::Vulkan:
 				{
-					Result.Reset();
+					IVulkanDynamicRHI* VulkanRHI = GetIVulkanDynamicRHI();
+
+					AVEncoder::FVulkanDataStruct VulkanData =
+					{
+						VulkanRHI->RHIGetVkInstance(),
+						VulkanRHI->RHIGetVkPhysicalDevice(),
+						VulkanRHI->RHIGetVkDevice()
+					};
+
+					Input = FVideoEncoderInput::CreateForVulkan(&VulkanData, true).ToSharedRef();
 				}
 				break;
+		#endif // PLATFORM_DESKTOP || PLATFORM_UNIX
+
+			default:
+				continue;
 			}
-#endif
+
+			if (Result && Input && Result->Setup(Input.ToSharedRef(), config))
+			{
+				return Result;
+			}
 		}
 	}
-	return Result;
+
+	return nullptr;
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

@@ -22,6 +22,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#include "ID3D12DynamicRHI.h"
 
 namespace DisplayClusterRenderSyncPolicyNvidiaPresentBarrier_Data_Windows
 {
@@ -139,7 +140,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 	}
 
 	// Get D3D1XDevice
-	D3DDevice = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
+	D3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 	check(D3DDevice);
 
 	// Get IDXGISwapChain

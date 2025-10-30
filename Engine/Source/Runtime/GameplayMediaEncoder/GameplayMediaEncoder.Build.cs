@@ -29,8 +29,7 @@ public class GameplayMediaEncoder : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			PrivateDependencyModuleNames.Add("D3D11RHI");
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+			PrivateIncludePathModuleNames.AddRange(["D3D11RHI", "D3D12RHI", "VulkanRHI"]);
 
 			PublicDelayLoadDLLs.Add("mfplat.dll");
 			PublicDelayLoadDLLs.Add("mfuuid.dll");

@@ -99,7 +99,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::CreateSharedTexture(EPixe
 	check(SharedHandle[BufferIdx] == INVALID_HANDLE_VALUE);
 	check(CommittedResource[BufferIdx] == nullptr);
 
-	ID3D12Device* D3D12Device = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
+	ID3D12Device* D3D12Device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 	check(D3D12Device);
 
 	const DXGI_FORMAT DxgiFormat = FindSharedResourceDXGIFormat(DXGI_FORMAT(GPixelFormats[Format].PlatformFormat), bSrgb);
@@ -199,7 +199,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::OpenSharedTextureByGuid(c
 {
 	using namespace UE::FSharedMemoryMediaPlatformWindowsD3D12;
 
-	ID3D12Device* D3D12Device = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
+	ID3D12Device* D3D12Device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 	check(D3D12Device);
 
 	const FString SharedGpuTextureName = FString::Printf(TEXT("Global\\%s"), *Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces));

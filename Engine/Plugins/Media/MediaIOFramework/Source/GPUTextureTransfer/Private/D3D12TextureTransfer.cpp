@@ -15,7 +15,7 @@ namespace UE::GPUTextureTransfer::Private
 	{
 		ID3D12DynamicRHI* D3D12RHI = GetID3D12DynamicRHI();
 
-		D3DDevice = D3D12RHI->RHIGetDevice(0);
+		D3DDevice = D3D12RHI->RHIGetDevice_NoMGPU();
 		D3DCommandQueue = D3D12RHI->RHIGetCommandQueue();
 
 		return dvpInitD3D12Device(D3DDevice, 0);

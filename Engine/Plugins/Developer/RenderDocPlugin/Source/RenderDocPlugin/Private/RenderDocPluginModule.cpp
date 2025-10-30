@@ -3,9 +3,11 @@
 #include "RenderDocPluginModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UnrealClient.h"
+#include "IVulkanDynamicRHI.h"
 
 #if PLATFORM_WINDOWS
-#include "Windows/AllowWindowsPlatformTypes.h"
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
 #endif
 
 #include "Engine/Engine.h"
@@ -27,8 +29,6 @@
 #include "ISettingsSection.h"
 #include "LevelEditor.h"
 #include "SRenderDocPluginEditorExtension.h"
-#include "UnrealClient.h"
-extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
 DEFINE_LOG_CATEGORY(RenderDocPlugin);
@@ -100,19 +100,25 @@ class FRenderDocFrameCapturer
 public:
 	static RENDERDOC_DevicePointer GetRenderdocDevicePointer()
 	{
-		RENDERDOC_DevicePointer Device;
-		if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
-		{
-			Device = GDynamicRHI->RHIGetNativeInstance();
 #ifndef RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE
 #define RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(inst) (*((void **)(inst)))
 #endif
-			Device = RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(Device);
-		}
-		else
+
+		RENDERDOC_DevicePointer Device {};
+
+		switch (RHIGetInterfaceType())
 		{
-			Device = GDynamicRHI->RHIGetNativeDevice();
+	#if PLATFORM_WINDOWS
+		case ERHIInterfaceType::D3D12: Device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(); break;
+		case ERHIInterfaceType::D3D11: Device = GetID3D11DynamicRHI()->RHIGetDevice(); break;
+	#endif
+
+		case ERHIInterfaceType::Vulkan:
+			Device = GetIVulkanDynamicRHI()->RHIGetVkInstance();
+			Device = RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(Device);
+			break;
 		}
+
 		return Device;
 
 	}
@@ -716,9 +722,5 @@ void FRenderDocPluginModule::EndCapture_RenderThread(FRHICommandListImmediate* I
 }
 
 #undef LOCTEXT_NAMESPACE
-
-#if PLATFORM_WINDOWS
-#include "Windows/HideWindowsPlatformTypes.h"
-#endif
 
 IMPLEMENT_MODULE(FRenderDocPluginModule, RenderDocPlugin)

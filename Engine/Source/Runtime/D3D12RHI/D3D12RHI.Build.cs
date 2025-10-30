@@ -10,6 +10,10 @@ public class D3D12RHI : ModuleRules
 	{
 		bAllowConfidentialPlatformDefines = true;
 
+		PrivateIncludePathModuleNames.AddAll(
+			"Shaders"
+		);
+
 		PrivateDependencyModuleNames.AddAll(
 			"CoreUObject",
 			"Engine",
@@ -17,9 +21,9 @@ public class D3D12RHI : ModuleRules
 			"RenderCore",
 			"TraceLog"
 		);
-
-		PrivateIncludePathModuleNames.AddAll(
-			"Shaders"
+		
+		PublicIncludePathModuleNames.AddAll(
+			"DX12"
 		);
 
 		PublicDependencyModuleNames.AddAll(

@@ -12,6 +12,7 @@
 #include "RenderingThread.h"
 #include "UnrealClient.h"
 #include "GeneralProjectSettings.h"
+#include "IMetalDynamicRHI.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -61,7 +62,7 @@ public:
 		UE4_GEmitDrawEvents_BeforeCapture = GetEmitDrawEvents();
 		SetEmitDrawEvents(true);
 
-		MTL::Device* MetalDevice = (MTL::Device*)GDynamicRHI->RHIGetNativeDevice();
+		MTL::Device* MetalDevice = GetIMetalDynamicRHI()->RHIGetDevice();
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
 
 		MTL::CaptureDescriptor* CaptureDescriptor = MTL::CaptureDescriptor::alloc()->init();
@@ -349,7 +350,7 @@ void FXcodeGPUDebuggerPluginModule::BeginCapture(FRHICommandListImmediate* InRHI
 		CaptureFileName = FDateTime::Now().ToString();
 	}
 	
-    MTL::Device* MetalDevice = (MTL::Device*)GDynamicRHI->RHIGetNativeDevice();
+	MTL::Device* MetalDevice = GetIMetalDynamicRHI()->RHIGetDevice();
 
 	InRHICommandList->SubmitCommandsAndFlushGPU();
 	InRHICommandList->EnqueueLambda([FileName = CaptureFileName, MetalDevice](FRHICommandListImmediate& RHICommandList)

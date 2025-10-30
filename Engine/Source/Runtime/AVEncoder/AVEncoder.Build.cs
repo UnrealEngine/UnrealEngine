@@ -33,15 +33,15 @@ public class AVEncoder : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
-			PublicIncludePathModuleNames.Add("Vulkan");
+			PublicIncludePathModuleNames.Add("VulkanRHI");
 		}
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] {
+			PublicIncludePathModuleNames.AddRange([
 				"D3D11RHI",
 				"D3D12RHI"
-			});
+			]);
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
 

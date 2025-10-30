@@ -20,6 +20,12 @@
 
 #include "AudioEncoderFactory.h"
 
+#if PLATFORM_DESKTOP && !PLATFORM_APPLE
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
+#include "IVulkanDynamicRHI.h"
+#endif
+
 DEFINE_LOG_CATEGORY(GameplayMediaEncoder);
 CSV_DEFINE_CATEGORY(GameplayMediaEncoder, true);
 
@@ -260,24 +266,21 @@ bool FGameplayMediaEncoder::Initialize()
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D11(GDynamicRHI->RHIGetNativeDevice(), true, IsRHIDeviceAMD());
+			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D11(GetID3D11DynamicRHI()->RHIGetDevice(), true, IsRHIDeviceAMD());
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D12(GDynamicRHI->RHIGetNativeDevice(), true, IsRHIDeviceNVIDIA());
+			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForD3D12(GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(), true, IsRHIDeviceNVIDIA());
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		
 		else if (RHIType == ERHIInterfaceType::Vulkan)
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForVulkan(GDynamicRHI->RHIGetNativeDevice(), true);
+			VideoEncoderInput = AVEncoder::FVideoEncoderInput::CreateForVulkan(GetIVulkanDynamicRHI()->RHIGetVkDevice(), true);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		
 		else
 #endif
 		{

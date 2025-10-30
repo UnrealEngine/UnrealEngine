@@ -20,6 +20,8 @@ public class MetalRHI : ModuleRules
 			}
 			);
 
+		PublicIncludePathModuleNames.Add("MetalCPP");
+
 		AddEngineThirdPartyPrivateStaticDependencies(Target,
 			"MetalCPP"
 		);
