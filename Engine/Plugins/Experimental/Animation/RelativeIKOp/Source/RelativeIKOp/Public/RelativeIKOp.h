@@ -84,6 +84,8 @@ struct FDebugRelativeIKDrawInfo
 	TArray<FDebugRelativeTargetPairSpace> PairRetargetInfo;
 	// Final goal points with contributions
 	TArray<FDebugDrawTargetGoal> TargetGoals;
+
+	TArray<FName> SourceDomainBones;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
@@ -96,8 +98,8 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 	// Source mesh physics asset for relative body pair tests 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
-	TObjectPtr<UPhysicsAsset> SourcePhysicsAssetOverride;
+	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
+	// TObjectPtr<UPhysicsAsset> SourcePhysicsAssetOverride;
 
 	// Target mesh physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
@@ -175,9 +177,9 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
 	bool bTestFeasibilityWeight = true;
 
-	// Use target (default) when computing pair alternate representations
+	/*// Use target (default) when computing pair alternate representations
 	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
-	bool bTestRetargetScale = true;
+	bool bTestRetargetScale = true;*/
 
 	// Apply prop pin post-solve
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -238,6 +240,7 @@ private:
 	void SetupRelativeIKNotifyInfoMontage();
 	void UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance);
 	void ResetCacheNotifyInfo();
+	void PostCachedAllNotifyInfo();
 	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
@@ -294,7 +297,8 @@ private:
 		FVector BodyScale;
 		FTransform BodyToGlobal;
 	};
-	
+
+	const FTransform& OffsetTransformsForSourceBones(FName SourceBoneName) const;
 	void ComputeSourceBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm, double SourceScale) const;
 	void ComputeTargetBodyTransform(FBodyTransform& OutTransform, FName SourceBoneName, const FTransform& GlobalTfm) const;
 
@@ -334,9 +338,9 @@ private:
 	void DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const;
 	void DebugDrawGoalContributions(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawTargetGoal>& GoalInfoLis) const;
 	void DebugDrawPairVertRetarget(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugRelativeTargetPairSpace>& RetargetPairList) const;
-	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies) const;
+	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies, bool TargetPAForSource) const;
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
-	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
+	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 
 	void UpdateDebugInfo(double SourceScale, const TArray<FTransform>& SourcePose, const TArray<FTransform>& TargetPose, const FDebugRelativeIKDrawInfo& LocalDebugInfo);
 	void ResetDebugInfo();
@@ -348,7 +352,7 @@ private:
 #endif
 private:
 	
-	TObjectPtr<const UPhysicsAsset> SourcePhysicsAsset;
+	// TObjectPtr<const UPhysicsAsset> SourcePhysicsAsset;
 	TObjectPtr<const UPhysicsAsset> TargetPhysicsAsset;
 	
 	TObjectPtr<const UIKRigDefinition> TargetIKRig;

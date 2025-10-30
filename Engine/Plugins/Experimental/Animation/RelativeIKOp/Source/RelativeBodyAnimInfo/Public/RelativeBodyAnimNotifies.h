@@ -41,16 +41,19 @@ public:
 	 * @param BodyPairsIsParentDominatesIn Array indicating if parent body should be allowed to move (one entery per-body-pair) 
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Animation")
-	UE_API void OnRelativeBodyDenseNotify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, int NumSamplesIn, const TArray<FName> &BodyPairsIn, const TArray<float> &BodyPairsSampleTimeIn, const TArray<FVector3f> &BodyPairsLocalReferenceIn, const TArray<bool> &BodyPairsIsParentDominatesIn) const;
+	UE_API void OnRelativeBodyDenseNotify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, int NumSamplesIn, const TMap<FName,FTransform> &OffsetTransformsForBonesIn, const TArray<FName> &BodyPairsIn, const TArray<float> &BodyPairsSampleTimeIn, const TArray<FVector3f> &BodyPairsLocalReferenceIn, const TArray<bool> &BodyPairsIsParentDominatesIn) const;
 
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override
 	{
 		// UE_LOG(LogTemp, Log, TEXT("URelativeIKDenseAnimNotify Triggered: %d constraints"), NumSamples);
-		OnRelativeBodyDenseNotify(MeshComp, Animation, NumSamples, BodyPairs, BodyPairsSampleTime, BodyPairsLocalReference, bBodyPairsIsParentDominates);
+		OnRelativeBodyDenseNotify(MeshComp, Animation, NumSamples, OffsetTransformsForBones, BodyPairs, BodyPairsSampleTime, BodyPairsLocalReference, bBodyPairsIsParentDominates);
 	}
 	
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
 	int NumSamples = 0;
+	
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
+	TMap<FName,FTransform> OffsetTransformsForBones;
 	
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
 	TArray<FName> BodyPairs;
@@ -158,26 +161,26 @@ public:
 	 * @param BodyPairsIsParentDominatesIn Array indicating if parent body should be allowed to move (one entery per-body-pair)
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Animation")
-	UE_API void OnRelativePropsDenseNotify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, int NumSamplesIn, const TArray<float>& PropsPairsSampleTimeIn, const TArray<FTransform>& PropsOffsetTransformsIn, const TArray<FName>& PropsPairsIn, const TArray<FVector3f>& PropsPairsLocalReferenceIn) const;
+	UE_API void OnRelativePropsDenseNotify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, int NumSamplesIn, const TMap<FName,FTransform> &OffsetTransformsForBonesIn, const TArray<FName>& PropsPairsIn, const TArray<float>& PropsPairsSampleTimeIn, const TArray<FVector3f>& PropsPairsLocalReferenceIn) const;
 
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override
 	{
 		// UE_LOG(LogTemp, Log, TEXT("URelativeIKDenseAnimNotify Triggered: %d constraints"), NumSamples);
-		OnRelativePropsDenseNotify(MeshComp, Animation, NumSamples, PropsPairsSampleTime, PropsOffsetTransforms, PropsPairs, PropsPairsLocalReference);
+		OnRelativePropsDenseNotify(MeshComp, Animation, NumSamples, OffsetTransformsForBones, PropsPairs, PropsPairsSampleTime, PropsPairsLocalReference);
 	}
 
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
 	int NumSamples = 0;
 
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
-	TArray<float> PropsPairsSampleTime;
-
-	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
-	TArray<FTransform> PropsOffsetTransforms;
+	TMap<FName,FTransform> OffsetTransformsForBones;
 
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
 	TArray<FName> PropsPairs;
-
+	
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
+	TArray<float> PropsPairsSampleTime;
+	
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
 	TArray<FVector3f> PropsPairsLocalReference;
 };

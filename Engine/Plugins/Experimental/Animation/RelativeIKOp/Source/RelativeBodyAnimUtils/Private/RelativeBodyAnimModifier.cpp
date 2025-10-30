@@ -117,6 +117,12 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 	UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
 	FReferenceSkeleton& RefSkeleton = SkeletalMeshAsset->GetRefSkeleton();
 
+	if (!PhysicsAsset)
+	{
+		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Must specify valid physics asset"));
+		return;
+	}
+
 	// TODO: Move cached data out of modifier (or check if it's outdated and only rebuild in that case)
 	CacheBodyDataForSourceMesh(CachedBodySourceData);
 	
@@ -172,6 +178,19 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 				{
 					continue;
 				}
+				
+				FName SourceBodyBoneName = RefSkeleton.GetBoneName(BodyIndicesToBoneIndices[BodyIndex1]);
+				int32 SourceBodyIdx = PhysicsAsset->FindBodyIndex(SourceBodyBoneName);
+				if (SourceBodyIdx == INDEX_NONE)
+				{
+					continue;
+				}
+				FKShapeElem* ShapeElem1 = PhysicsAsset->SkeletalBodySetups[SourceBodyIdx]->AggGeom.GetElement(0);
+				FTransform3f BodyTransform1(ShapeElem1->GetTransform());
+				FVector3f ElementScale3D1 = FRelativeBodyPhysicsUtils::CalcReferenceShapeScale3D(ShapeElem1);
+				BodyTransform1.SetScale3D(ElementScale3D1);
+				BakedAnimNotifyInfo->OffsetTransformsForBones.Emplace(SourceBodyBoneName, BodyTransform1);
+				
 				for (int32 BodyIndex2 = BodyIndex1 + 1; BodyIndex2 < NumBodies; ++BodyIndex2)
 				{
 					if (BodyIndicesToIgnore[BodyIndex2]) continue;

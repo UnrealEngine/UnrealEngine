@@ -119,6 +119,12 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
 	FReferenceSkeleton& RefSkeleton = SkeletalMeshAsset->GetRefSkeleton();
 
+	if (!PhysicsAsset)
+	{
+		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativePropAnimNotify. Reason: Must specify valid physics asset"));
+		return;
+	}
+
 	// TODO: Move cached data out of modifier (or check if it's outdated and only rebuild in that case)
 	CacheBodyDataForSourceMesh(CachedBodySourceData);
 
@@ -169,9 +175,29 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 			{
 				return;
 			}
-
+			
+			for (int32 BodyIndex1 = 0; BodyIndex1 < NumBodies; ++BodyIndex1)
+			{
+				if (BodyIndicesToIgnore[BodyIndex1])
+				{
+					continue;
+				}
+				FName SourceBodyBoneName = RefSkeleton.GetBoneName(BodyIndicesToBoneIndices[BodyIndex1]);
+				int32 SourceBodyIdx = PhysicsAsset->FindBodyIndex(SourceBodyBoneName);
+				if (SourceBodyIdx == INDEX_NONE)
+				{
+					continue;
+				}
+				FKShapeElem* ShapeElem1 = PhysicsAsset->SkeletalBodySetups[SourceBodyIdx]->AggGeom.GetElement(0);
+				FTransform3f BodyTransform1(ShapeElem1->GetTransform());
+				FVector3f ElementScale3D1 = FRelativeBodyPhysicsUtils::CalcReferenceShapeScale3D(ShapeElem1);
+				BodyTransform1.SetScale3D(ElementScale3D1);
+				BakedAnimNotifyInfo->OffsetTransformsForBones.Emplace(SourceBodyBoneName, BodyTransform1);
+			}
+				
 			for (size_t PropsIdx = 0; PropsIdx < PropsStaticMeshs.Num(); PropsIdx++)
 			{
+				BakedAnimNotifyInfo->OffsetTransformsForBones.Emplace(PropsAttachBones[PropsIdx], PropsOffsetTransforms[PropsIdx]);
 				FMeshDescription* PropsMeshDescription = PropsStaticMeshs[PropsIdx]->GetMeshDescription(0); // LOD 0
 				if (PropsMeshDescription)
 				{
@@ -197,7 +223,6 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 			BakedAnimNotifyInfo->PropsPairsLocalReference.SetNumZeroed(BakedAnimNotifyInfo->PropsPairs.Num() * SampleNum);
 			BakedAnimNotifyInfo->PropsPairsSampleTime.SetNumZeroed(SampleNum);
 			BakedAnimNotifyInfo->NumSamples = SampleNum;
-			BakedAnimNotifyInfo->PropsOffsetTransforms = PropsOffsetTransforms;
 		}
 		
 		FScopedSlowTask BakePairVertsTask((float)SampleNum, LOCTEXT("BakeVertsTaskText", "Baking Props Pair Verts..."));
