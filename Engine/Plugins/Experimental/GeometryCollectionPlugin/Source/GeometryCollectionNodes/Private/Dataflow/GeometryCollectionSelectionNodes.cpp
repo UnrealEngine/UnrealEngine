@@ -35,7 +35,7 @@
 #include "FractureEngineSelection.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
-#include "Internationalization/Regex.h"
+#include "Dataflow/GeometryCollectionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionSelectionNodes)
 
@@ -424,67 +424,6 @@ void FCollectionTransformSelectionCustomDataflowNode::Evaluate(UE::Dataflow::FCo
 	}
 }
 
-namespace UE::Dataflow::Private
-{
-	const static uint32 Error_InvalidChars = 1;
-	const static uint32 Error_InvalidFormatInSegment = 2;
-
-	/* e.g. "0, 2, 5-10, 12-15". If left empty, all will be used */
-	static bool ParseIndicesStr(const FString& InFramesString, TArray<int32>& OutIndices, uint32& OutErrorCode)
-	{
-		static const FRegexPattern AllowedCharsPattern(TEXT("^[-,0-9\\s]+$"));
-
-		if (!FRegexMatcher(AllowedCharsPattern, InFramesString).FindNext())
-		{
-			// Input contains invalid characters
-			OutErrorCode = Error_InvalidChars;
-			return false;
-		}
-
-		static const FRegexPattern SingleNumberPattern(TEXT("^\\s*(\\d+)\\s*$"));
-		static const FRegexPattern RangePattern(TEXT("^\\s*(\\d+)\\s*-\\s*(\\d+)\\s*$"));
-
-		TArray<FString> Segments;
-		InFramesString.ParseIntoArray(Segments, TEXT(","), true);
-		for (const FString& Segment : Segments)
-		{
-			bool bSegmentValid = false;
-
-			FRegexMatcher SingleNumberMatcher(SingleNumberPattern, Segment);
-			if (SingleNumberMatcher.FindNext())
-			{
-				const int32 SingleNumber = FCString::Atoi(*SingleNumberMatcher.GetCaptureGroup(1));
-				OutIndices.Add(SingleNumber);
-				bSegmentValid = true;
-			}
-			else
-			{
-				FRegexMatcher RangeMatcher(RangePattern, Segment);
-				if (RangeMatcher.FindNext())
-				{
-					const int32 RangeStart = FCString::Atoi(*RangeMatcher.GetCaptureGroup(1));
-					const int32 RangeEnd = FCString::Atoi(*RangeMatcher.GetCaptureGroup(2));
-
-					for (int32 i = RangeStart; i <= RangeEnd; ++i)
-					{
-						OutIndices.Add(i);
-					}
-					bSegmentValid = true;
-				}
-			}
-
-			if (!bSegmentValid)
-			{
-				// Invalid format in segment
-				OutErrorCode = Error_InvalidFormatInSegment;
-				return false;
-			}
-		}
-
-		return true;
-	}
-}
-
 FCollectionTransformSelectionCustomDataflowNode_v2::FCollectionTransformSelectionCustomDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -510,19 +449,19 @@ void FCollectionTransformSelectionCustomDataflowNode_v2::Evaluate(UE::Dataflow::
 
 			TArray<int32> Indices;
 			uint32 ErrorCode = 0;
-			if (UE::Dataflow::Private::ParseIndicesStr(InBoneIndices, Indices, ErrorCode))
+			if (UE::Dataflow::Utils::ParseIndicesStr(InBoneIndices, Indices, ErrorCode))
 			{
 				NewTransformSelection.SetSelected(Indices);
 			}
 			else
 			{
-				if (ErrorCode == UE::Dataflow::Private::Error_InvalidChars)
+				if (ErrorCode == UE::Dataflow::Utils::Error_InvalidChars)
 				{
-					// Handle Error				
+					SetError(Context, &TransformSelection, TEXT("Invalid character(s) specified in list"));
 				}
-				else if (ErrorCode == UE::Dataflow::Private::Error_InvalidFormatInSegment)
+				else if (ErrorCode == UE::Dataflow::Utils::Error_InvalidFormatInSegment)
 				{
-					// Handle Error				
+					SetError(Context, &TransformSelection, TEXT("Invalid format in segment"));
 				}
 			}
 

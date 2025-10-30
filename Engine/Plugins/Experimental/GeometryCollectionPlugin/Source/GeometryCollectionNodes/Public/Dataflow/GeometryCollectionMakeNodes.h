@@ -1099,6 +1099,36 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+/**
+ *
+ * Make an int32 array from a comma separated list, e.g. "0, 2, 5-10, 12-15"
+ *
+ */
+USTRUCT()
+struct FMakeIntArrayFromListDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeIntArrayFromListDataflowNode, "MakeIntArrayFromList", "Generators|Array", "integer indices start end list")
+
+private:
+	/** First element of IntArray */
+	UPROPERTY(EditAnywhere, Category = "Int")
+	FString List;
+
+	UPROPERTY(EditAnywhere, Category = "Int")
+	bool bReverseOrder = false;
+
+	/** IntArray */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> IntArray;
+
+public:
+	FMakeIntArrayFromListDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionMakeNodes();

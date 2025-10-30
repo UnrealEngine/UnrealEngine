@@ -198,11 +198,22 @@ UE::Dataflow::TConnectionReference<FDataflowAnyType> FDataflowSelectNode::GetCon
 FDataflowPrintNode::FDataflowPrintNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&Value);
+	static const FName TypeDependencyGroup("Main");
+
+	RegisterInputConnection(&Value)
+		.SetTypeDependencyGroup(TypeDependencyGroup);
+
+	RegisterOutputConnection(&Value, &Value)
+		.SetTypeDependencyGroup(TypeDependencyGroup);
 }
 
 void FDataflowPrintNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	if (Out->IsA(&Value))
+	{
+		SafeForwardInput(Context, &Value, &Value);
+	}
+
 	const FString InValue = "Result=" + GetValue(Context, &Value);
 	Context.Info(InValue, this, nullptr);
 }

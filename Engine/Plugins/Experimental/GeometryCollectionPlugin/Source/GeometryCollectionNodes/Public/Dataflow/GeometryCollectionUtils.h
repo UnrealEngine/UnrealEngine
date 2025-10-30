@@ -28,6 +28,12 @@ namespace UE::Dataflow
 
 		GEOMETRYCOLLECTIONNODES_API FLinearColor GetColorByLevel(const FManagedArrayCollection& InCollection, int32 InLevel);
 #endif
+
+		const uint32 Error_InvalidChars = 1;
+		const uint32 Error_InvalidFormatInSegment = 2;
+
+		/* e.g. "0, 2, 5-10, 12-15" */
+		GEOMETRYCOLLECTIONNODES_API bool ParseIndicesStr(const FString& InFramesString, TArray<int32>& OutIndices, uint32& OutErrorCode);
 	}
 }
 

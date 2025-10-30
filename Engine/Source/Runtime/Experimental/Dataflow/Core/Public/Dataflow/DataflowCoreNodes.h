@@ -107,7 +107,7 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
 
 public:
-	UPROPERTY(meta = (DataflowInput, DisplayName = "Value"))
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Value", DisplayName = "Value"))
 	FDataflowStringConvertibleTypes Value;
 };
 

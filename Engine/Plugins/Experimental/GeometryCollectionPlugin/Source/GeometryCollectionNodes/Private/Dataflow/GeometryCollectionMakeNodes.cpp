@@ -52,6 +52,7 @@
 #include "Generators/StairGenerator.h"
 #include "Generators/RectangleMeshGenerator.h"
 #include "Algo/Reverse.h"
+#include "Dataflow/GeometryCollectionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMakeNodes)
 
@@ -88,6 +89,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTorusMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeIntArrayDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeIntArrayFromListDataflowNode);
 
 		// Deprecated
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode_v2);
@@ -872,6 +874,45 @@ void FMakeIntArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 		for (int32 Idx = 0; Idx < InCount; ++Idx)
 		{
 			OutIntArray[Idx] = InStart + Idx;
+		}
+
+		if (bReverseOrder)
+		{
+			Algo::Reverse(OutIntArray);
+		}
+
+		SetValue(Context, OutIntArray, &IntArray);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeIntArrayFromListDataflowNode::FMakeIntArrayFromListDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&IntArray);
+}
+
+void FMakeIntArrayFromListDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&IntArray))
+	{
+		TArray<int32> OutIntArray;
+		uint32 ErrorCode = 0;
+
+		if (!UE::Dataflow::Utils::ParseIndicesStr(List, OutIntArray, ErrorCode))
+		{
+			if (ErrorCode == UE::Dataflow::Utils::Error_InvalidChars)
+			{
+				SetError(Context, &IntArray, TEXT("Invalid character(s) specified in list"));
+			}
+			else if (ErrorCode == UE::Dataflow::Utils::Error_InvalidFormatInSegment)
+			{
+				SetError(Context, &IntArray, TEXT("Invalid format in segment"));
+			}
+
+			SetValue(Context, TArray<int32>(), &IntArray);
+			return;
 		}
 
 		if (bReverseOrder)
