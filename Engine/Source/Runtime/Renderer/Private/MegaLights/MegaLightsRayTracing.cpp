@@ -1554,6 +1554,8 @@ void MegaLights::RayTraceLightSamples(
 
 	if (CVarMegaLightsWorldSpaceTraces.GetValueOnRenderThread() != 0)
 	{
+		FRDGBufferAccessArray BatchBarrierBuffers;
+
 		FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
 			View,
 			GraphBuilder,
@@ -1563,6 +1565,7 @@ void MegaLights::RayTraceLightSamples(
 			InputType,
 			/*bCompactForScreenSpaceTraces*/ false);
 
+		BatchBarrierBuffers.Emplace(CompactedTraceParameters.IndirectArgs, ERHIAccess::SRVCompute);
 		TraceStats.World = CompactedTraceParameters.IndirectArgs;
 
 		FCompactedTraceParameters CompactedVolumeTraceParameters;
@@ -1575,6 +1578,8 @@ void MegaLights::RayTraceLightSamples(
 				VolumeLightSampleRays,
 				MegaLightsParameters,
 				MegaLightsVolumeParameters);
+
+			BatchBarrierBuffers.Emplace(CompactedVolumeTraceParameters.IndirectArgs, ERHIAccess::SRVCompute);
 		}
 
 		TraceStats.Volume = CompactedVolumeTraceParameters.IndirectArgs;
@@ -1602,9 +1607,14 @@ void MegaLights::RayTraceLightSamples(
 				MegaLightsParameters,
 				CascadeMegaLightsParameters);
 
+			BatchBarrierBuffers.Emplace(CompactedTranslucencyVolumeTraceParameters[0].IndirectArgs, ERHIAccess::SRVCompute);
+			BatchBarrierBuffers.Emplace(CompactedTranslucencyVolumeTraceParameters[1].IndirectArgs, ERHIAccess::SRVCompute);
+
 			TraceStats.TranslucencyVolume0 = CompactedTranslucencyVolumeTraceParameters[0].IndirectArgs;
 			TraceStats.TranslucencyVolume1 = CompactedTranslucencyVolumeTraceParameters[1].IndirectArgs;
 		}
+
+		AddBarrierPass(GraphBuilder, ERDGPassFlags::Compute, BatchBarrierBuffers);
 
 		if (MegaLights::UseHardwareRayTracing(ViewFamily))
 		{

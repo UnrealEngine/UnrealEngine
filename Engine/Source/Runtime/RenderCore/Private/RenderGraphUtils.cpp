@@ -12,6 +12,13 @@
 
 #include <initializer_list>
 
+static TAutoConsoleVariable<bool> CVarRDGBarrierPass(
+	TEXT("r.RDG.BarrierPass"),
+	true,
+	TEXT("Whether to allow AddBarrierPass. AddBarrierPass is only used on plaforms which don't support split barriers and allows to manually batch barriers for optimal GPU dispatch overlap."),
+	ECVF_RenderThreadSafe
+);
+
 void ClearUnusedGraphResourcesImpl(
 	const FShaderParameterBindings& ShaderBindings,
 	const FShaderParametersMetadata* ParametersMetadata,
@@ -1031,7 +1038,7 @@ END_SHADER_PARAMETER_STRUCT()
 void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGTextureAccessArray Textures, FRDGBufferAccessArray Buffers)
 {
 	// Skip adding the barrier pass when split barriers are supported, as they intrinsically support overlap.
-	if (!GRHIGlobals.SupportsSplitBarriers)
+	if (!GRHIGlobals.SupportsSplitBarriers && CVarRDGBarrierPass.GetValueOnRenderThread())
 	{
 		FBarrierPassParameters* Parameters = GraphBuilder.AllocParameters<FBarrierPassParameters>();
 		Parameters->Textures = MoveTemp(Textures);

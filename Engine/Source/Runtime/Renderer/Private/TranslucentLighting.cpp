@@ -1471,6 +1471,24 @@ void InjectTranslucencyLightingVolumeMegaLights(
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
+		{
+			FRDGTextureAccessArray BatchBarrierTextures;
+
+			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; ++VolumeCascadeIndex)
+			{
+				FRDGTextureRef MegaLightsAmbient = View.GetMegaLightsVolume().TranslucencyAmbient[VolumeCascadeIndex];
+				FRDGTextureRef MegaLightsDirectional = View.GetMegaLightsVolume().TranslucencyDirectional[VolumeCascadeIndex];
+
+				if (MegaLightsAmbient)
+				{
+					BatchBarrierTextures.Emplace(MegaLightsAmbient, ERHIAccess::SRVCompute);
+					BatchBarrierTextures.Emplace(MegaLightsDirectional, ERHIAccess::SRVCompute);
+				}
+			}
+
+			AddBarrierPass(GraphBuilder, ERDGPassFlags::Compute, BatchBarrierTextures);
+		}
+
 		for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; ++VolumeCascadeIndex)
 		{
 			const bool bUseVolumeMarkTexture = IsTranslucencyLightingVolumeUsingVoxelMarking() && View.TranslucencyVolumeMarkData[VolumeCascadeIndex].MarkTexture != nullptr;
@@ -2340,6 +2358,25 @@ void FilterTranslucencyLightingVolume(
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View %d", ViewIndex);
 
+			{
+				FRDGTextureAccessArray BatchBarrierTextures;
+
+				for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; ++VolumeCascadeIndex)
+				{
+					const uint32 TextureIndex = Textures.GetIndex(View, VolumeCascadeIndex);
+					FRDGTextureRef InputVolumeAmbientTexture = Textures.Ambient[TextureIndex];
+					FRDGTextureRef InputVolumeDirectionalTexture = Textures.Directional[TextureIndex];
+
+					if (InputVolumeAmbientTexture)
+					{
+						BatchBarrierTextures.Emplace(InputVolumeAmbientTexture, ERHIAccess::SRVCompute);
+						BatchBarrierTextures.Emplace(InputVolumeDirectionalTexture, ERHIAccess::SRVCompute);
+					}
+				}
+
+				AddBarrierPass(GraphBuilder, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, BatchBarrierTextures);
+			}
+
 			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
 			{
 				bool bHasValidHistory = false;
@@ -2452,7 +2489,7 @@ void FilterTranslucencyLightingVolume(
 
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
-						RDG_EVENT_NAME("Cascade %d", VolumeCascadeIndex),
+						RDG_EVENT_NAME("Temporal Filter Cascade %d", VolumeCascadeIndex),
 						ComputeShader,
 						PassParameters,
 						NumGroups);
@@ -2523,6 +2560,22 @@ void FilterTranslucencyLightingVolume(
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View %d", ViewIndex);
 
+			{
+				FRDGTextureAccessArray BatchBarrierTextures;
+
+				for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; ++VolumeCascadeIndex)
+				{
+					const uint32 TextureIndex = Textures.GetIndex(View, VolumeCascadeIndex);
+					FRDGTextureRef InputVolumeAmbientTexture = Textures.Ambient[TextureIndex];
+					FRDGTextureRef InputVolumeDirectionalTexture = Textures.Directional[TextureIndex];
+
+					BatchBarrierTextures.Emplace(InputVolumeAmbientTexture, ERHIAccess::SRVCompute);
+					BatchBarrierTextures.Emplace(InputVolumeDirectionalTexture, ERHIAccess::SRVCompute);
+				}
+
+				AddBarrierPass(GraphBuilder, ERDGPassFlags::Compute, BatchBarrierTextures);
+			}
+
 			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
 			{
 				const uint32 TextureIndex = Textures.GetIndex(View, VolumeCascadeIndex);
@@ -2560,7 +2613,7 @@ void FilterTranslucencyLightingVolume(
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Cascade %d", VolumeCascadeIndex),
+					RDG_EVENT_NAME("Spatial Filter Cascade %d", VolumeCascadeIndex),
 					ComputeShader,
 					PassParameters,
 					NumGroups);
