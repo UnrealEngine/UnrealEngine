@@ -31,10 +31,11 @@ class TActorDescList
 	};
 
 protected:
-	using FGuidActorDescMap = TMap<FGuid, TUniquePtr<DescType>*, FDefaultSetAllocator, FActorGuidKeyFuncs>;
 	using FActorDescArray = TChunkedArray<TUniquePtr<DescType>>;
 
 public:
+	using FGuidActorDescMap = TMap<FGuid, TUniquePtr<DescType>*, FDefaultSetAllocator, FActorGuidKeyFuncs>;
+
 	TActorDescList() : bIsProxy(false) {}
 	virtual ~TActorDescList() {}
 
