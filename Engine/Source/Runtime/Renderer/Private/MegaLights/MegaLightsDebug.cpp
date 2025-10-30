@@ -659,7 +659,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 		{
 			FRDGBufferRef LightDataBuffer = bUseFrozenLightData ? FrozenLightDataBufferIn : FrozenLightDataBufferOut;
 
-			check(!MegaLightsViewState->DumpLightDataReadback);
+			check(MegaLightsViewState && !MegaLightsViewState->DumpLightDataReadback);
 			FRHIGPUBufferReadback* LightDataReadback = new FRHIGPUBufferReadback("MegaLights.LightDataReadback");
 			MegaLightsViewState->DumpLightDataReadback = LightDataReadback;
 			MegaLightsViewState->PendingDumpLightDataReadbackSize = LightDataBuffer->GetSize();
@@ -673,6 +673,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 
 		if (bOutputFrozenLightData && bVisualizeLightComplexityFrozen)
 		{
+			check(MegaLightsViewState);
 			GraphBuilder.QueueBufferExtraction(FrozenLightDataBufferOut, &MegaLightsViewState->FrozenLightData);
 		}
 

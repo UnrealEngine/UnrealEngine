@@ -1616,7 +1616,7 @@ FTicket FEventLoop::Send(FRequest&& Request, FTicketSink Sink, UPTRINT SinkParam
 	Swap(Activity, Request.Ptr);
 
 	// Intercept sink calls to catch 30x status codes and follow them
-	if (Activity->bFollow30x)
+	if (Activity->bFollow30x) //-V522
 	{
 		auto RedirectSink = [
 				this,
