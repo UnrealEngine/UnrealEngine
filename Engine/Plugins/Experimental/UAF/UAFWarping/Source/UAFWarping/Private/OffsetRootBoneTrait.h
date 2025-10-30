@@ -91,22 +91,30 @@ struct FOffsetRootBoneTraitSharedData : public FAnimNextTraitSharedData
 	float RotationSpeedRatio = 0.5f;
 
 	// @TODO Temp / try to remove this. Shouldn't have to feed as argument
-	// This can be the mesh component transform, or the actor. It doesn't really matter since it is
-	// just used to infer the movement of the character in world space from frame to frame
-	// so that the simulated transform can update.
+	// This has to be the mesh component transform in world space
 	UPROPERTY(EditAnywhere, Category = Evaluation, meta = (PinShownByDefault))
-	FTransform HostTransformWorld = FTransform::Identity;
+	FTransform MeshComponentTransformWorld = FTransform::Identity;
+
+	// Signals whether the offset root bone translation should be projected onto a projected ground plane
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (FoldProperty))
+	bool bOnGround = true;
+
+	// Surface normal that the current animation was authored for. Used with the bOnGround flag. 
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (FoldProperty))
+	FVector AnimatedGroundNormal = { 0, 0, 1 };
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(Alpha) \
-		GeneratorMacro(HostTransformWorld) \
+		GeneratorMacro(MeshComponentTransformWorld) \
 		GeneratorMacro(TranslationMode) \
 		GeneratorMacro(RotationMode) \
 		GeneratorMacro(TranslationSmoothingTime) \
 		GeneratorMacro(RotationSmoothingTime) \
 		GeneratorMacro(MaxTranslationError) \
 		GeneratorMacro(MaxRotationErrorDegrees) \
+		GeneratorMacro(bOnGround) \
+		GeneratorMacro(AnimatedGroundNormal) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FOffsetRootBoneTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -140,7 +148,7 @@ struct FOffsetRootBoneTrait : FBaseTrait, IUpdate, IEvaluate, IHierarchy
 		bool bIsFirstUpdate = true;
 
 		FTransform LastMeshComponentTransformWorld = FTransform::Identity;
-		FTransform HostTransformWorld = FTransform::Identity;
+		FTransform MeshComponentTransformWorld = FTransform::Identity;
 
 		EUAFOffsetRootBoneMode TranslationMode = EUAFOffsetRootBoneMode::Interpolate;
 		EUAFOffsetRootBoneMode RotationMode = EUAFOffsetRootBoneMode::Interpolate;
@@ -156,6 +164,9 @@ struct FOffsetRootBoneTrait : FBaseTrait, IUpdate, IEvaluate, IHierarchy
 		FQuat SimulatedRotation = FQuat::Identity;
 
 		FVector LastNonZeroRootMotionDirection = FVector::ZeroVector;
+
+		bool bOnGround = true;
+		FVector AnimatedGroundNormal = FVector::ZeroVector;
 		
 #if ENABLE_ANIM_DEBUG 
 		/** Debug Object for VisualLogger */

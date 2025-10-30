@@ -101,13 +101,15 @@ namespace UE::UAF
 		// Need to copy over latent values from shared data to instance data in order to sample all the pin values (via the getters)
 		// Todo: wish we didn't have to do this
 		InstanceData->Alpha = SharedData->GetAlpha(Binding);
-		InstanceData->HostTransformWorld = SharedData->GetHostTransformWorld(Binding);
+		InstanceData->MeshComponentTransformWorld = SharedData->GetMeshComponentTransformWorld(Binding);
 		InstanceData->TranslationMode = SharedData->GetTranslationMode(Binding);
 		InstanceData->RotationMode = SharedData->GetRotationMode(Binding);
 		InstanceData->MaxTranslationError = SharedData->GetMaxTranslationError(Binding);
 		InstanceData->MaxRotationErrorDegrees = SharedData->GetMaxRotationErrorDegrees(Binding);
 		InstanceData->TranslationSmoothingTime = SharedData->GetTranslationSmoothingTime(Binding);
 		InstanceData->RotationSmoothingTime = SharedData->GetRotationSmoothingTime(Binding);
+		InstanceData->bOnGround = SharedData->GetbOnGround(Binding);
+		InstanceData->AnimatedGroundNormal = SharedData->GetAnimatedGroundNormal(Binding);
 
 #if ENABLE_ANIM_DEBUG 
 		InstanceData->HostObject = Context.GetHostObject();
@@ -173,7 +175,7 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	const FTransform InputBoneTransform = Keyframe->Get()->Pose.LocalTransforms[UE::UAF::FReferencePose::RootBoneIndex];
 
-	const FTransform ComponentTransform = InstanceData->HostTransformWorld;
+	const FTransform ComponentTransform = InstanceData->MeshComponentTransformWorld;
 
 	if (InstanceData->bIsFirstUpdate)
 	{
@@ -186,7 +188,7 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	InstanceData->bIsFirstUpdate = false;
 	
 	// Cycle last transform
-	InstanceData->LastMeshComponentTransformWorld = InstanceData->HostTransformWorld;
+	InstanceData->LastMeshComponentTransformWorld = InstanceData->MeshComponentTransformWorld;
 
 	const EUAFOffsetRootBoneMode CurrentTranslationMode = InstanceData->TranslationMode;
 	const EUAFOffsetRootBoneMode CurrentRotationMode = InstanceData->RotationMode;;
@@ -233,6 +235,11 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	InstanceData->SimulatedTranslation = SimulatedTransform.GetLocation();
 	InstanceData->SimulatedRotation = SimulatedTransform.GetRotation();
+
+	if (InstanceData->bOnGround)
+	{
+		InstanceData->SimulatedTranslation = FVector::PointPlaneProject(InstanceData->SimulatedTranslation, ComponentTransform.GetLocation(), InstanceData->AnimatedGroundNormal);
+	}
 
 	if (InstanceData->TranslationMode == EUAFOffsetRootBoneMode::Release ||
 		InstanceData->TranslationMode == EUAFOffsetRootBoneMode::Interpolate)
@@ -334,7 +341,7 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	Keyframe->Get()->Pose.LocalTransforms[UE::UAF::FReferencePose::RootBoneIndex] = TargetBoneTransform;
 
 #if ENABLE_VISUAL_LOG
-	if (FVisualLogger::IsRecording())
+	if (CVarAnimNodeOffsetRootBoneDebug.GetValueOnAnyThread() && FVisualLogger::IsRecording())
 	{
 		static const TCHAR* LogName = TEXT("OffsetRootBone");
 		const float InnerCircleRadius = 40.0f;
