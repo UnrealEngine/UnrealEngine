@@ -1276,6 +1276,10 @@ namespace HordeServer.Notifications.Sinks
 							{
 								suspectMessage += $"<{swarmLink}|View changes in Swarm>";
 							}
+							else if (span.LastSuccess == null)
+							{
+								suspectMessage += $"No previous successes for span. See <{GetStepUrl(span.FirstFailure.JobId, span.FirstFailure.StepId)}|step history panel> and click on change buttons for CL ranges.";
+							}
 
 							Uri? commitsViewerLink = GetCommitsViewerLinkForSpan(span);
 							if (commitsViewerLink != null)
