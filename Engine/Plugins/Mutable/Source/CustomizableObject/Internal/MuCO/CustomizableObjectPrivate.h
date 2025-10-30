@@ -1752,6 +1752,8 @@ enum class ECustomizableObjectVersions : int32
 
 	RelevantParameters,
 
+	DeduplicateFMaterials,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
