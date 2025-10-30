@@ -819,6 +819,51 @@ namespace HordeServer.Tests.Issues
 		}
 
 		[TestMethod]
+		public async Task ThreadSanitizer_EnsureIssuesInPrecompiledLibsAreStableAsync()
+		{
+			string[] lines =
+			{
+				@"==================",
+				@"WARNING: ThreadSanitizer: data race (pid=12631)",
+				@"  Write of size 1 at 0x728800d2f0a4 by thread T35:",
+				@"    #0 memcpy :115:5 (CitySampleEditor+0x10986af0) (BuildId: 2c4990f085335a7b909a90d0fb0e7f4b9983212d)",
+				@"    #1 memcpy :107:1 (CitySampleEditor+0x10986af0)",
+				@"    #2 <null> <null> (libEOSSDK-Linux-Shipping.so+0xcb8a2d) (BuildId: 1ba34a78527d8842)",
+				@"  Previous write of size 8 at 0x728800d2f0a0 by main thread:",
+				@"    #0 memset :87:3 (CitySampleEditor+0x109868d8) (BuildId: 2c4990f085335a7b909a90d0fb0e7f4b9983212d)",
+				@"    #1 memset :85:1 (CitySampleEditor+0x109868d8)",
+				@"    #2 <null> <null> (libEOSSDK-Linux-Shipping.so+0x16e5250) (BuildId: 1ba34a78527d8842)",
+				@"SUMMARY: ThreadSanitizer: data race (/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so+0xcb8a2d) (BuildId: 1ba34a78527d8842)",
+				@"==================",
+				@"==================",
+				@"WARNING: ThreadSanitizer: data race (pid=12631)",
+				@"  Write of size 1 at 0x728800d2f0a4 by thread T35:",
+				@"    #0 memcpy :115:5 (CitySampleEditor+0x10986af0) (BuildId: 2c4990f085335a7b909a90d0fb0e7f4b9983212d)",
+				@"    #1 memcpy :107:1 (CitySampleEditor+0x10986af0)",
+				@"    #2 <null> <null> (libEOSSDK-Linux-Shipping.so+0xcb8a2d) (BuildId: 1ba34a78527d8842)",
+				@"  Previous write of size 8 at 0x728800d2f0a0 by main thread:",
+				@"    #0 memset :87:3 (CitySampleEditor+0x109868d8) (BuildId: 2c4990f085335a7b909a90d0fb0e7f4b9983212d)",
+				@"    #1 memset :85:1 (CitySampleEditor+0x109868d8)",
+				@"    #2 <null> <null> (libEOSSDK-Linux-Shipping.so+0x16e5250) (BuildId: 1ba34a78527d8842)",
+				@"SUMMARY: ThreadSanitizer: data race (/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so+0x12345678) (BuildId: deadc0dec0ffee55)",
+				@"=================="
+			};
+
+			IJob job = CreateJob(MainStreamId, 120, "Sanitizer Report for 'SomeJob'", Graph);
+			await ParseEventsAsync(job, 0, 0, lines);
+			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+
+			// The two issues, despite the different buildid and function offset, are collapsed to the same single issue/fingerprint
+			IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+			Assert.AreEqual(1, issues.Count);
+
+			IIssue issue1 = issues[0];
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
+			Assert.AreEqual(@"ThreadSanitizer:data race:/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so", issue1.Fingerprints[0].Type);
+		}
+
+
+		[TestMethod]
 		public async Task RaceDetectorSanitizerIssuesTestAsync()
 		{
 			// We have three unique errors reported, but we key issues on the file since file lines change over time without fixes, so only two unique issues should be found

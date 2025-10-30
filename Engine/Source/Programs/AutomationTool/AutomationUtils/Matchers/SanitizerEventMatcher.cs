@@ -86,13 +86,14 @@ namespace AutomationUtils.Matchers
 		// TSAN: SUMMARY: ThreadSanitizer: data race /some/path.cpp:169:33 in MyType::Foo()
 		// RaceDetector: Doesn't provide a summary line so we must infer one from the whole report
 		public static readonly Regex SummaryPattern = new Regex(
-			@"^[\s\t]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
+			@"^[\s]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
 			@"(?<SummaryReason>[\w\s\-\(\)]+)\s" +
-			@"\(?(?<SourceFile>(\/|\w:)?.+?)(\+0[xX][a-fA-F0-9]+)?\)?" +
+			@"\(?(?<SourceFile>.+?)" +
+			@"(\+(?<Address>0[xX][0-9a-fA-F]+?)\))?" +
 			@"(:(?<Line>\d+?))?" +
 			@"(:(?<Column>\d+?))?" +
-			@"(\s+\(BuildId:\s+[0-9a-f]+\))?" +
-			@"(\s+(in|at)\s+(\((?<Symbol>.+)\)|(?<Symbol>.+)))?$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);	
+			@"(\s*\(BuildId:\s+?(?<BuildId>.+?)\))?" +
+			@"(\s+(in|at)\s+(\((?<Symbol>.+)\)|(?<Symbol>.+)))?$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Convert SanitizerName to EventId

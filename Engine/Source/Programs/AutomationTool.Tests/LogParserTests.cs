@@ -1049,7 +1049,7 @@ namespace AutomationTool.Tests
 		}
 
 		[TestMethod]
-		public void AddressSanitizerErrorMatcher2()
+		public void AddressSanitizerErrorMatcher_SummaryWithEboot()
 		{
 			string[] lines =
 			{
