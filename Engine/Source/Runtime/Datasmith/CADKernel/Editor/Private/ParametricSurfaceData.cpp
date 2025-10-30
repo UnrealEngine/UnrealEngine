@@ -27,7 +27,7 @@ namespace UE::CADKernel::Editor
 
 			FTessellationContext Context(Data.GetModelParameters(), Data.GetMeshParameters(), Data.GetLastTessellationSettings());
 
-			if (Context.TessellationSettings.UseCADKernel())
+			if (Context.TessellationSettings.bUseCADKernel)
 			{
 				TSharedPtr<FModel> Model = Data.GetModel();
 				if (Model.IsValid())
@@ -52,7 +52,7 @@ namespace UE::CADKernel::Editor
 
 			FTessellationContext Context(Data.GetModelParameters(), Data.GetMeshParameters(), Settings);
 
-			if (Context.TessellationSettings.UseCADKernel())
+			if (Context.TessellationSettings.bUseCADKernel)
 			{
 				TSharedPtr<FModel> Model = Data.GetModel();
 				if (Model.IsValid())

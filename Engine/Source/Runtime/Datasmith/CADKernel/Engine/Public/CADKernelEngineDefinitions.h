@@ -6,7 +6,7 @@
 
 #include "CADKernelEngineDefinitions.generated.h"
 
-UENUM(BlueprintType)
+UENUM()
 enum class ECADKernelModelCoordSystem : uint8
 {
 	ZUp_LeftHanded,
@@ -16,19 +16,12 @@ enum class ECADKernelModelCoordSystem : uint8
 	ZUp_RightHanded_FBXLegacy,
 };
 
-UENUM(BlueprintType)
-enum ECADKernelStitchingTechnique : uint8
+UENUM()
+enum class ECADKernelStitchingTechnique : uint8
 {
 	StitchingNone = 0,
 	StitchingHeal,
 	StitchingSew,
-};
-
-UENUM(BlueprintType)
-enum ECADKernelTessellator : uint8
-{
-	CADKernel = 0,
-	TechSoft,
 };
 
 USTRUCT(BlueprintType)
@@ -86,17 +79,16 @@ struct CADKERNELENGINE_API FCADKernelTessellationSettings
 			ECADKernelStitchingTechnique InStitchingTechnique = ECADKernelStitchingTechnique::StitchingSew,
 			double InGeometricTolerance = 0.001,
 			double InStichingTolerance = 0.001,
-			ECADKernelTessellator InTessellator = ECADKernelTessellator::CADKernel
+			bool bInUseCADKernel = true
 		)
 		: ChordTolerance(InChordTolerance)
 		, MaxEdgeLength(InMaxEdgeLength)
 		, NormalTolerance(InNormalTolerance)
 		, StitchingTechnique(InStitchingTechnique)
-		, Tessellator(InTessellator)
+		, bUseCADKernel(bInUseCADKernel)
 		, GeometricTolerance(InGeometricTolerance)
 		, StitchingTolerance(InStichingTolerance)
 	{
-		Tessellator = bWithTechSoft ? InTessellator : ECADKernelTessellator::CADKernel;
 	}
 
 protected:
@@ -135,20 +127,18 @@ public:
 	 * Healing : Connects surfaces which physically share a boundary but not topologically within an object.
 	 */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (ToolTip = "Stitching technique applied on model before tessellation. Sewing could impact number of objects."))
-	TEnumAsByte<ECADKernelStitchingTechnique> StitchingTechnique;
+	ECADKernelStitchingTechnique StitchingTechnique;
 
 	/**
-	 * Indicates which tessellator to use: CADKernel or TechSoft. By default it is CADKernel.
+	 * Indicates which tessellator to use CADKernel or TechSoft. By default it is CADKernel.
 	 */
-	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (Tooltip = "Select tessellator to use. Default to CADKernel. Disabled if TechSoft is not available.", editCondition = "bWithTechSoft == true"))
-	TEnumAsByte<ECADKernelTessellator> Tessellator = ECADKernelTessellator::CADKernel;
-	
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (DisplayName = "Use CADKernel", Tooltip = "When true uses CADKernel tessellator. Otherwise, TechSoft's tessellator is used. Default is true.", editCondition = "bWithTechSoft == true"))
+	bool bUseCADKernel = true;
+
 	/**
-	 * T-Junctions are edge configurations where a border vertex lies on an opposing border edge.
-	 * If true, the mesh is analyzed and all T-Junctions found on the mesh will be resolved.
-	 * Only applicable with the TechSoft tessellator. Default is false
+	 * Indicates which tessellator to use CADKernel or TechSoft. By default it is CADKernel.
 	 */
-	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (EditCondition = "Tessellator == ECADKernelTessellator::TechSoft", EditConditionHides, Tooltip = "If true, enables the removal of T-Junctions from the resulting mesh. Default is false."))
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Geometry & Tessellation Options", meta = (Tooltip = "If true, enables the removal of T-Junctions from the resulting mesh. Default is false."))
 	bool bResolveTJunctions = false;
 
 protected:
@@ -175,9 +165,9 @@ public:
 	 */
 	// #cadkernel_check: Verify that this new logic is properly used everywhere.
 	UPROPERTY()
-	double UnitMultiplier = 1.;
+	double UnitMultiplier = 0.1;
 
-	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
+	UPROPERTY(Transient)
 	bool bWithTechSoft = bWithHoops;
 
 	static bool bWithHoops;
@@ -188,14 +178,13 @@ public:
 			&& FMath::IsNearlyEqual(MaxEdgeLength, Other.MaxEdgeLength)
 			&& FMath::IsNearlyEqual(NormalTolerance, Other.NormalTolerance)
 			&& StitchingTechnique == Other.StitchingTechnique
-			&& Tessellator == Other.Tessellator
 			&& FMath::IsNearlyEqual(GeometricTolerance, Other.GeometricTolerance)
 			&& FMath::IsNearlyEqual(StitchingTolerance, Other.StitchingTolerance);
 	}
 
 	uint32 GetHash() const
 	{
-		uint32 Hash = HashCombine(GetTypeHash(StitchingTechnique), GetTypeHash(Tessellator));
+		uint32 Hash = uint32(StitchingTechnique);
 		for (double Param : {ChordTolerance, MaxEdgeLength, NormalTolerance, GeometricTolerance, StitchingTolerance})
 		{
 			Hash = HashCombine(Hash, GetTypeHash(Param));
@@ -210,8 +199,6 @@ public:
 
 	bool FromJson(const FString& JsonString) const { return false; }
 	FString ToJson() const { return {}; }
-
-	bool UseCADKernel() const { return Tessellator == ECADKernelTessellator::CADKernel; }
 };
 
 UENUM()

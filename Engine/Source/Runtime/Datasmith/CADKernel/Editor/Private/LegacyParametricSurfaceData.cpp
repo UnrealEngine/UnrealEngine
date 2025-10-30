@@ -10,7 +10,7 @@ UParametricSurfaceData* FLegacyParametricSurfaceData::ToCADKernel() const
 	ParametricSurfaceData->SetMeshParameters(MeshParameters.ToCADKernel());
 	ParametricSurfaceData->SetLastTessellationSettings(LastTessellationOptions.ToCADKernel());
 
-	ParametricSurfaceData->SetRawData(RawData, LastTessellationOptions.Tessellator == ECADKernelTessellator::TechSoft);
+	ParametricSurfaceData->SetRawData(RawData, !LastTessellationOptions.bUseCADKernel);
 
 	return ParametricSurfaceData;
 }
@@ -32,7 +32,7 @@ void FLegacyParametricSurfaceData::Serialize(FArchive& Ar)
 	Ar << LastTessellationOptions.MaxEdgeLength;
 	Ar << LastTessellationOptions.NormalTolerance;
 	Ar << LastTessellationOptions.StitchingTechnique;
-	Ar << LastTessellationOptions.Tessellator;
+	Ar << LastTessellationOptions.bUseCADKernel;
 	Ar << LastTessellationOptions.GeometricTolerance;
 	Ar << LastTessellationOptions.StitchingTolerance;
 
