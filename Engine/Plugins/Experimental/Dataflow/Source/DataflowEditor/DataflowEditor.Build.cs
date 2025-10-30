@@ -55,6 +55,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"EditorInteractiveToolsFramework",
 					"EditorStyle",
+					"EditorSubsystem",
 					"GeometryCache",
 					"GeometryCore",
 					"GeometryCollectionEngine",
