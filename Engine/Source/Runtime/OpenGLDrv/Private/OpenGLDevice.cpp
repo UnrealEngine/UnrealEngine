@@ -1434,11 +1434,6 @@ void* FOpenGLDynamicRHI::RHIGetNativeDevice()
 	return PlatformDevice;
 }
 
-void* FOpenGLDynamicRHI::RHIGetNativeInstance()
-{
-	return nullptr;
-}
-
 void FOpenGLDynamicRHI::SetCustomPresent(FRHICustomPresent* InCustomPresent)
 {
 	FScopeLock lock(&CustomPresentSection);

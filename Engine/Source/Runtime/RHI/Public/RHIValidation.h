@@ -957,15 +957,6 @@ public:
 		return RHI->RHIGetNativeComputeQueue();
 	}
 
-	/**
-	* Provides access to the native instance. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativeInstance() override final
-	{
-		return RHI->RHIGetNativeInstance();
-	}
-
 	virtual IRHICommandContext* RHIGetDefaultContext() override final;
 	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) override final;
 	virtual IRHIUploadContext* RHIGetUploadContext() final override

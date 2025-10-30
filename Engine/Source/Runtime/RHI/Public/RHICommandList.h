@@ -5017,12 +5017,10 @@ public:
 		return GDynamicRHI->RHIGetNativeComputeQueue();
 	}
 	
+	UE_DEPRECATED(5.8, "GetNativeInstance is deprecated. The only useful implementation was in Vulkan RHI. Use GetIVulkanDynamicRHI()->RHIGetVkInstance() instead.")
 	inline void* GetNativeInstance()
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_GetNativeInstance_Flush);
-		ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-
-		return GDynamicRHI->RHIGetNativeInstance();
+		return nullptr;
 	}
 	
 	UE_DEPRECATED(5.8,
@@ -5703,9 +5701,10 @@ inline void* RHIGetNativeComputeQueue()
 	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeComputeQueue();
 }
 
+UE_DEPRECATED(5.8, "RHIGetNativeInstance is deprecated. The only useful implementation was in Vulkan RHI. Use GetIVulkanDynamicRHI()->RHIGetVkInstance() instead.")
 inline void* RHIGetNativeInstance()
 {
-	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeInstance();
+	return nullptr;
 }
 
 UE_DEPRECATED(5.8,

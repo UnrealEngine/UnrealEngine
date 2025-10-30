@@ -559,10 +559,6 @@ public:
 	{ 
 		return 0; 
 	}
-	virtual void* RHIGetNativeInstance() final override
-	{
-		return 0;
-	}
 
 	virtual void RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers) final override
 	{

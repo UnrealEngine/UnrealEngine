@@ -786,11 +786,6 @@ void* FD3D11DynamicRHI::RHIGetNativeDevice()
 	return (void*)Direct3DDevice.GetReference();
 }
 
-void* FD3D11DynamicRHI::RHIGetNativeInstance()
-{
-	return nullptr;
-}
-
 void* FD3D11DynamicRHI::RHIGetNativeCommandBuffer()
 {
 	return (void*)Direct3DDeviceIMContext.GetReference();

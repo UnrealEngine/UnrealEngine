@@ -385,7 +385,6 @@ public:
 	UE_API virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) final override;
 	UE_API virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override;
 	UE_API virtual void* RHIGetNativeDevice() final override;
-	UE_API virtual void* RHIGetNativeInstance() final override;
 	UE_API virtual class IRHICommandContext* RHIGetDefaultContext() final override;
 	UE_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) final override;
 	UE_API virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override;

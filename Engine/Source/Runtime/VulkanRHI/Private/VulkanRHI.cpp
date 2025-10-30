@@ -1714,11 +1714,6 @@ void* FVulkanDynamicRHI::RHIGetNativeComputeQueue()
 		(void*)Device->GetGraphicsQueue()->GetHandle();
 }
 
-void* FVulkanDynamicRHI::RHIGetNativeInstance()
-{
-	return (void*)GetInstance();
-}
-
 IRHICommandContext* FVulkanDynamicRHI::RHIGetDefaultContext()
 {
 	return &Device->GetImmediateContext();

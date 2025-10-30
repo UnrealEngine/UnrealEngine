@@ -1562,11 +1562,6 @@ void* FMetalDynamicRHI::RHIGetNativeComputeQueue()
 	return ImmediateContext.GetCommandQueue().GetQueue();
 }
 
-void* FMetalDynamicRHI::RHIGetNativeInstance()
-{
-	return (void*)Device;
-}
-
 uint16 FMetalDynamicRHI::RHIGetPlatformTextureMaxSampleCount()
 {
 	TArray<ECompositingSampleCount::Type> SamplesArray{ ECompositingSampleCount::Type::One, ECompositingSampleCount::Type::Two, ECompositingSampleCount::Type::Four, ECompositingSampleCount::Type::Eight };

@@ -189,7 +189,6 @@ public:
 	virtual void* METALRHI_API RHIGetNativeDevice() final override;
 	virtual void* METALRHI_API RHIGetNativeGraphicsQueue() final override;
 	virtual void* METALRHI_API RHIGetNativeComputeQueue() final override;
-	virtual void* METALRHI_API RHIGetNativeInstance() final override;
 	
 	virtual class IRHICommandContext* METALRHI_API RHIGetDefaultContext() final override;
 	virtual IRHIUploadContext* RHIGetUploadContext() final override;
