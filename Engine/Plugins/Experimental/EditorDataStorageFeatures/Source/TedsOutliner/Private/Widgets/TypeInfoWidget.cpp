@@ -33,7 +33,9 @@ namespace UE::Editor::DataStorage
 
 	FPrefixInfo FTypeInfoWidgetSorter::CalculatePrefix(const FTypedElementClassTypeInfoColumn& Column, uint32 ByteIndex) const
 	{
-		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Column.TypeInfo->GetName()));
+		TObjectPtr<const UClass> TypeInfoPtr = Column.TypeInfo.Get();
+		FStringView TypeInfoName = TypeInfoPtr ? TypeInfoPtr->GetName() : TEXT("NULL");
+		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, TypeInfoName));
 	}
 }
 
