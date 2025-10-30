@@ -69,12 +69,11 @@ void FInstanceDataObjectFixupToolModule::UnregisterTabSpawners() const
 void FInstanceDataObjectFixupToolModule::ShutdownModule()
 {
 	UnregisterTabSpawners();
-	if (!CVarEnableDataRecoveryTool)
+	if (CVarEnableDataRecoveryTool)
 	{
 		CVarEnableDataRecoveryTool->AsVariable()->OnChangedDelegate().Remove(CVarChangedHandle);
 		CVarEnableDataRecoveryTool = nullptr;
 	}
-	
 	CVarChangedHandle.Reset();
 }
 
