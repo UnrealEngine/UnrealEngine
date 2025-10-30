@@ -1,0 +1,455 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+package com.epicgames.unreal.download.asyncdownloader;
+
+import androidx.annotation.Nullable;
+
+import okhttp3.*;
+import okio.BufferedSource;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.net.URL;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import com.epicgames.unreal.Logger;
+
+public class AsyncDownloader {
+
+	// ---------------------------------------------------------------------------------------------------------------------
+	// public interface
+	// ---------------------------------------------------------------------------------------------------------------------	
+	
+	public AsyncDownloader(boolean AllowHTTP2, int MaxConcurrent) {
+		Log.debug("AsyncDownloader: AllowHTTP2=" + AllowHTTP2 + " | MaxConcurrent=" + MaxConcurrent);
+		this.Dispatcher = new Dispatcher();
+		this.Dispatcher.setMaxRequests(Math.max(1, MaxConcurrent));
+		this.Dispatcher.setMaxRequestsPerHost(Math.max(1, MaxConcurrent));
+		this.Client = new OkHttpClient.Builder()
+				.dispatcher(Dispatcher)
+				.callTimeout(Duration.ofMinutes(30))
+				.connectTimeout(Duration.ofSeconds(20))
+				.readTimeout(Duration.ofMinutes(30))
+				.protocols(AllowHTTP2 ? List.of(Protocol.HTTP_2, Protocol.HTTP_1_1) : List.of(Protocol.HTTP_1_1))
+				.build();
+	}
+
+	public void SetMaxConcurrent(int MaxConcurrent) {
+		Log.debug("SetMaxConcurrent: MaxConcurrent=" + MaxConcurrent);
+		Dispatcher.setMaxRequests(Math.max(1, MaxConcurrent));
+		Dispatcher.setMaxRequestsPerHost(Math.max(1, MaxConcurrent));
+	}
+
+	public void SetAsyncDownloaderListener(AsyncDownloaderListener Listner) { 
+		this.DownloaderListener = Listner;
+	}
+
+	public boolean Submit(AsyncDownloadRequest Request, AsyncDownloadRequestListener Listener) {
+		// Log.debug("Submit: Id=" + Request.Id);
+		DownloadEntry Existing = Entries.get(Request.Id);
+		if (Existing != null) {
+			Existing.Listener = Listener;
+			Log.debug("Submit: pre-Existing, updated Listener");
+			return false;
+		}
+		DownloadEntry Entry = new DownloadEntry(Request, Listener);
+		Entries.put(Request.Id, Entry);
+		StartOrQueue(Entry);
+		return true;
+	}
+
+	public void Pause(String Id) {
+		// Log.debug("Pause: Id=" + Id);
+		DownloadEntry Entry = Entries.get(Id);
+		if (Entry == null) {
+			return;
+		}
+		Entry.UserPaused = true;
+		Call c = Entry.currentCall;
+		if (c != null) {
+			c.cancel();
+		}
+		Entry.State = EState.PAUSED;
+		Entry.Listener.OnPaused(Id);
+		CheckIfAllDownloadsCompleted();
+	}
+
+	public void ResumeAll() {
+		// Log.debug("ResumeAll");
+		PausedAll.set(false);
+		for (DownloadEntry Entry : Entries.values()) {
+			if (Entry.State == EState.PAUSED || Entry.State == EState.PENDING || Entry.State == EState.FAILED) {
+				Entry.UserPaused = false;
+				StartOrQueue(Entry);
+			}
+		}
+	}
+
+
+	public void Resume(String Id) {
+		// Log.debug("Resume: Id=" + Id);
+		DownloadEntry Entry = Entries.get(Id);
+		if (Entry == null) {
+			return;
+		}
+		Entry.UserPaused = false;
+		if (Entry.State == EState.COMPLETED) {
+			return;
+		}
+		StartOrQueue(Entry);
+	}
+
+	public void PauseAll() {
+		// Log.debug("PauseAll");
+
+		PausedAll.set(true);
+
+		for (DownloadEntry Entry : Entries.values()) {
+			Entry.UserPaused = true;
+			Call c = Entry.currentCall;
+			if (c != null) {
+				c.cancel();
+			}
+			if (Entry.State == EState.RUNNING || Entry.State == EState.PENDING) {
+				Entry.State = EState.PAUSED;
+				Entry.Listener.OnPaused(Entry.Request.Id);
+			}
+		}
+		CheckIfAllDownloadsCompleted();
+	}
+
+	public void Cancel(String Id) {
+		// Log.debug("Cancel: Id=" + Id);
+		DownloadEntry Entry = Entries.remove(Id);
+		if (Entry == null) {
+			return;
+		}
+		Call c = Entry.currentCall;
+		if (c != null) {
+			c.cancel();
+		}
+		Entry.State = EState.CANCELLED;
+		CheckIfAllDownloadsCompleted();
+	}
+
+	public void CancelAll() {
+		// Log.debug("CancelAll");
+
+		// do not fire the AllDownloadsComplete if we're cancelling them all
+		bAllowCheckIfAllDownloadsCompleted = false;
+		try {
+			for (String Id : new ArrayList<>(Entries.keySet())) {
+				Cancel(Id);
+			}
+		} finally {
+			bAllowCheckIfAllDownloadsCompleted = true;
+		}
+	}
+
+	public void Retry(String Id) {
+		// Log.debug("Retry: Id=" + Id);
+
+		DownloadEntry OldEntry = Entries.get(Id);
+		if (OldEntry == null) {
+			return;
+		}
+
+		AsyncDownloadRequest Req = OldEntry.Request;
+		AsyncDownloadRequestListener Listener = OldEntry.Listener;
+
+		OldEntry.Cancelled = true;
+		Call c = OldEntry.currentCall;
+		if (c != null) {
+			c.cancel();	
+		}
+
+		Entries.remove(Id);
+		DownloadEntry NewEntry = new DownloadEntry(Req, Listener);
+		NewEntry.UserPaused = false;
+		Entries.put(Req.Id, NewEntry);
+
+		// try it again :)
+		StartOrQueue(NewEntry);
+	}
+
+	public float GetGroupProgress(int GroupID) {
+		long TotalBytes = 0;
+		long DownloadedBytes = 0;
+
+		for (DownloadEntry e : Entries.values()) {
+			if (e.Request.GroupID != GroupID) {
+				continue;
+			}
+			if (e.Request.TotalSize <= 0) {
+				continue;
+			}
+
+			if (e.State == EState.COMPLETED) {
+				DownloadedBytes += e.Request.TotalSize;
+			} else {
+				DownloadedBytes += e.DownloadedSoFar;
+			}
+			TotalBytes += e.Request.TotalSize;
+		}
+
+		if (TotalBytes == 0L) {
+			return -1f;
+		}
+		return Math.min(1f, (float)DownloadedBytes / (float)TotalBytes);
+	}
+
+	// ---------------------------------------------------------------------------------------------------------------------
+	// private data + methods
+	// ---------------------------------------------------------------------------------------------------------------------
+
+	private void DeleteFileIfExists(File file) {
+		try {
+			Files.deleteIfExists(file.toPath());
+		} catch (IOException ignored) {
+		}
+	}
+
+	private void StartOrQueue(DownloadEntry Entry) {
+		// Log.debug("StartOrQueue: Id=" + Entry.Request.Id + " | TotalSize=" + Entry.Request.TotalSize);
+		if (Entry.State == EState.COMPLETED) {
+			// Log.debug("StartOrQueue: State set to completed for id " + Entry.Request.Id);
+			return;
+		}
+		if (Entry.State == EState.CANCELLED) {
+			// Log.debug("StartOrQueue: State set to cancelled for id " + Entry.Request.Id);
+			return;
+		}
+		if (Entry.UserPaused) {
+			// Log.debug("StartOrQueue: State set to user-paused for id " + Entry.Request.Id);
+			return;
+		}
+		if (PausedAll.get()) {
+			// Log.debug("StartOrQueue: PausedAll set to true, not starting on Id " + Entry.Request.Id);
+			return;
+		}
+		// Log.debug("StartOrQueue: started work on Id " + Entry.Request.Id);
+
+		try {
+			final File file = Entry.Request.TargetFile;
+			Files.createDirectories(file.getParentFile().toPath());
+			long CurrentLen = (file.exists() && Entry.Request.bResumeIfPossible) ? file.length() : 0L;
+
+			URL NextUrl = new URL(Entry.Request.Urls.get(Entry.UrlIndex % Entry.Request.Urls.size()));
+			Request.Builder rb = new Request.Builder().url(NextUrl);
+			if (Entry.Request.Headers != null) {
+				for (Map.Entry<String, String> h : Entry.Request.Headers.entrySet()) {
+					rb.addHeader(h.getKey(), h.getValue());
+				}
+			}
+
+			if (CurrentLen > 0) {
+				if (CurrentLen <= Entry.Request.TotalSize) {
+					rb.header("Range", "bytes=" + CurrentLen + "-");
+					Log.debug("StartOrQueue: requesting partial content for id " + Entry.Request.Id + " | Offset " + CurrentLen);
+				} else {
+					// be on the safe side: delete the file completely if it is bigger than we expected
+					Log.error("StartOrQueue: requesting full file because current file size is too big (" + CurrentLen + " > " + Entry.Request.TotalSize + ")");
+					CurrentLen = 0;
+					DeleteFileIfExists(file);
+				}
+			}
+
+			Request Request = rb.build();
+			Entry.State = EState.RUNNING;
+			Entry.DownloadedSoFar = CurrentLen;
+			Entry.Listener.OnStart(Entry.Request.Id, NextUrl, CurrentLen, Entry.Request.TotalSize);
+
+			Call Call = Client.newCall(Request);
+			Entry.currentCall = Call;
+			Call.enqueue(new Callback() {
+				@Override public void onFailure(Call Call, IOException Except) {
+					Log.error("onFailure: error: failed to begin downloading | Id=" + Entry.Request.Id);
+					HandleAttemptFailure(Entry, Except, NextUrl);
+				}
+
+				@Override public void onResponse(Call Call, Response Response) {
+					// Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
+					try (Response response = Response) {
+						int Code = response.code();
+						if (!response.isSuccessful()) {
+							Log.error("onResponse: error: not successful | Id=" + Entry.Request.Id + " | Code=" + Code);
+							HandleAttemptFailure(Entry,
+									new IOException("HTTP " + Code + " " + response.message()),
+									NextUrl);
+							return;
+						}
+
+						long ContentLen = response.body() != null 
+							? response.body().contentLength() 
+							: Entry.Request.TotalSize;
+						boolean bIsPartial = Code == 206; // Partial Content means server honored Range
+						boolean bShouldAppend = bIsPartial && Entry.Request.bResumeIfPossible && file.exists();
+						if (!bShouldAppend) {
+							// always remove the file if we're not appending
+							DeleteFileIfExists(file);
+
+							// but if this is partial content, fail the request, otherwise we'd be putting a half-finished file on disk
+							if (bIsPartial) {
+								Log.error("onResponse: error: received partial content, but not able to append, cannot put half file on disk");
+								HandleAttemptFailure(Entry,
+										new IOException("HTTP " + Code + " " + response.message()),
+										NextUrl);
+								return;
+							}
+						}
+
+						// check if the total matches what we expect
+						long TotalContentLen = 0;
+						long FileOnDiskLen = 0;
+						if (bShouldAppend) {
+							FileOnDiskLen = file.length();
+							TotalContentLen = FileOnDiskLen + ContentLen;
+						} else {
+							TotalContentLen = ContentLen;
+						}
+						if (TotalContentLen != Entry.Request.TotalSize) {
+							Log.error("onResponse: error: content length mismatch: TotalContentLen="+TotalContentLen+" != TotalExpectedSize="+Entry.Request.TotalSize+" | ContentLen="+ContentLen+" | FileOnDiskLen=" + FileOnDiskLen);
+							HandleAttemptFailure(Entry,
+									new IOException("HTTP " + Code + " " + response.message()),
+									NextUrl);
+							return;
+						}
+
+						// all is good, start downloading
+						try (BufferedSource Source = Objects.requireNonNull(response.body()).source();
+							 FileChannel Channel = FileChannel.open(file.toPath(),
+									 StandardOpenOption.CREATE,
+									 StandardOpenOption.WRITE)) {
+
+							long WritePos = bShouldAppend ? file.length() : 0L;
+							if (!bShouldAppend) {
+								Channel.truncate(0L);
+							}
+
+							byte[] Buffer = new byte[8192];
+							long TotalExpected = (ContentLen >= 0)
+									? (bShouldAppend ? WritePos + ContentLen : ContentLen)
+									: -1L;
+
+							while (true) {
+								int NumBytesRead = Source.read(Buffer, 0, Buffer.length);
+								if (NumBytesRead == -1) {
+									break;
+								}
+
+								Channel.position(WritePos);
+								Channel.write(java.nio.ByteBuffer.wrap(Buffer, 0, NumBytesRead));
+								WritePos += NumBytesRead;
+								Entry.DownloadedSoFar = WritePos;
+								Entry.Listener.OnProgress(Entry.Request.Id, WritePos, TotalExpected);
+							}
+
+							// Log.debug("onResponse: download completed | Id=" + Entry.Request.Id);
+							Entry.State = EState.COMPLETED;
+							Entry.currentCall = null;
+							Entry.Listener.OnSuccess(Entry.Request.Id, file);
+							Entries.remove(Entry.Request.Id); // finished, remove it
+							CheckIfAllDownloadsCompleted();
+						}
+					} catch (Throwable Error) {
+						HandleAttemptFailure(Entry, Error, NextUrl);
+					}
+				}
+			});
+
+		} catch (Throwable t) {
+			HandleAttemptFailure(Entry, t, null);
+		}
+	}
+
+	private void HandleAttemptFailure(DownloadEntry Entry, Throwable Error, @Nullable URL LastUrl) {
+		// Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id);
+		Entry.currentCall = null;
+		if (Entry.UserPaused || PausedAll.get()) {
+			// Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id + " | User parked or PausedAll true, parking");
+			Entry.State = EState.PAUSED;
+			Entry.Listener.OnPaused(Entry.Request.Id);
+			CheckIfAllDownloadsCompleted();
+			return;
+		}
+
+		int Attempt = ++Entry.Attempts;
+		Entry.UrlIndex = (Entry.UrlIndex + 1) % Entry.Request.Urls.size();
+
+		final boolean bHaveRetriesRemaining = Attempt <= Entry.Request.MaxRetries;
+		if (bHaveRetriesRemaining) {
+			// Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id + " | trying next URL");
+			schedule(() -> StartOrQueue(Entry), 1000L);
+		} else {
+			// Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id + " | out of retries: failing download");
+
+			Entry.State = EState.FAILED;
+			Entry.Listener.OnError(Entry.Request.Id, Error, LastUrl);
+			Entries.remove(Entry.Request.Id);
+			CheckIfAllDownloadsCompleted();
+		}
+	}
+
+	private void CheckIfAllDownloadsCompleted() {
+		Log.debug("CheckIfAllDownloadsCompleted: Entries.size()=" + Entries.size());
+		if (!bAllowCheckIfAllDownloadsCompleted) {
+			return;
+		}
+		if (!Entries.isEmpty()) {
+			return;
+		}
+		Log.debug("CheckIfAllDownloadsCompleted: done, firing onAllCompleted");
+		AsyncDownloaderListener Listener = DownloaderListener;
+		if (Listener != null) {
+			Log.debug("CheckIfAllDownloadsCompleted: firing listener");
+			Listener.OnAllCompleted();
+		} else {
+			Log.debug("CheckIfAllDownloadsCompleted: no listener set!");
+		}
+	}
+
+	private static final ScheduledExecutorService Scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+		Thread thread = new Thread(r, "AsyncDownloaderRetryThread");
+		thread.setDaemon(true);
+		return thread;
+	});
+
+	private static void schedule(Runnable RunMe, long DelayMs) {
+		Scheduler.schedule(RunMe, DelayMs, TimeUnit.MILLISECONDS);
+	}
+
+	private enum EState { PENDING, RUNNING, PAUSED, COMPLETED, FAILED, CANCELLED }
+
+	private final OkHttpClient Client;
+	private final Dispatcher Dispatcher;
+	private final ConcurrentHashMap<String, DownloadEntry> Entries = new ConcurrentHashMap<>();
+	private final AtomicBoolean PausedAll = new AtomicBoolean(false);								// if this is set, all new downloads will ALSO be paused!
+	private volatile @Nullable AsyncDownloaderListener DownloaderListener;
+	private Logger Log = new Logger("UE", "AsyncDownloader");
+	private boolean bAllowCheckIfAllDownloadsCompleted = true;
+
+	private static final class DownloadEntry {
+		final AsyncDownloadRequest Request;
+		volatile AsyncDownloadRequestListener Listener;
+		volatile EState State = EState.PENDING;
+		volatile @Nullable Call currentCall;
+		volatile int Attempts = 0;				// total attempts across all URLs
+		volatile int UrlIndex = 0;				// which URL we’ll try next
+		volatile long DownloadedSoFar = 0L;		// tracked for progress (file length + session)
+		volatile boolean UserPaused = false;	// true if pause(Id) was requested
+		volatile boolean Cancelled = false;
+
+		DownloadEntry(AsyncDownloadRequest Request, AsyncDownloadRequestListener Listener) {
+			this.Request = Request;
+			this.Listener = Listener;
+		}
+	}
+
+}

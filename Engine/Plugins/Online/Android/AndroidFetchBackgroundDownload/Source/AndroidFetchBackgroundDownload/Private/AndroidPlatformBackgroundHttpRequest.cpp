@@ -20,6 +20,7 @@ const FString FAndroidPlatformBackgroundHttpRequest::RequestPriorityKey = "Reque
 const FString FAndroidPlatformBackgroundHttpRequest::GroupIDKey = "GroupId";
 const FString FAndroidPlatformBackgroundHttpRequest::bHasCompletedKey = "bHasCompleted";
 const FString FAndroidPlatformBackgroundHttpRequest::bIsPausedKey = "bIsPaused";
+const FString FAndroidPlatformBackgroundHttpRequest::TotalBytesNeededKey = "TotalBytesNeeded";
 
 FAndroidPlatformBackgroundHttpRequest::FAndroidPlatformBackgroundHttpRequest()
 	: bIsPaused(false)
@@ -84,6 +85,8 @@ FString FAndroidPlatformBackgroundHttpRequest::ToJSon() const
 		//TODO: Should pull this from the .ini. See how we handle ApplePlatformBackgroundHttPManager::RetryResumeDataLimitSetting
 		static const int DefaultIndividualURLRetryCount = 3;
 		Writer->WriteValue(IndividualURLRetryCountKey, DefaultIndividualURLRetryCount);
+
+		Writer->WriteValue(TotalBytesNeededKey, GetExpectedResultSize());
 
 		Writer->WriteArrayStart(URLKey);
 		{

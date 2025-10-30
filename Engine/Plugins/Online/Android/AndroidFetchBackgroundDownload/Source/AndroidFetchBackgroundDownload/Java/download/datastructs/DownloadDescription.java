@@ -239,6 +239,10 @@ public class DownloadDescription
 				ReturnedDescription.bIsPaused = jObject.optBoolean(bIsPausedKey);
 			}
 
+			if (false == jObject.isNull(TotalBytesNeededKey))
+			{
+				ReturnedDescription.TotalBytesNeeded = jObject.optInt(TotalBytesNeededKey);
+			}
 		}
 		catch( JSONException e )
 		{
@@ -270,6 +274,7 @@ public class DownloadDescription
 			JSONObj.put(RequestPriorityKey, RequestPriority);
 			JSONObj.put(GroupIDKey, GroupID);
 			JSONObj.put(bHasCompletedKey, bHasCompleted);
+			JSONObj.put(TotalBytesNeededKey, TotalBytesNeeded);
 		}
 		catch( JSONException e )
 		{
@@ -338,4 +343,5 @@ public class DownloadDescription
 	private static final String GroupIDKey = "GroupId";
 	private static final String bHasCompletedKey = "bHasCompleted";
 	private static final String bIsPausedKey = "bIsPaused";
+	private static final String TotalBytesNeededKey = "TotalBytesNeeded";
 }

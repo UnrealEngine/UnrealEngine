@@ -43,6 +43,7 @@ private:
 	static const FString GroupIDKey;
 	static const FString bHasCompletedKey;
 	static const FString bIsPausedKey;
+	static const FString TotalBytesNeededKey;
 
 private:
 	volatile int32 bIsPaused;

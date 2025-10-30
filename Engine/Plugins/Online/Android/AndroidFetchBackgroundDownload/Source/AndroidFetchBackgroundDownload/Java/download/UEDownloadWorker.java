@@ -32,18 +32,13 @@ import com.epicgames.unreal.download.datastructs.DownloadNotificationDescription
 import com.epicgames.unreal.download.DownloadProgressListener;
 import com.epicgames.unreal.download.datastructs.DownloadQueueDescription;
 import com.epicgames.unreal.download.datastructs.DownloadWorkerParameterKeys;
-import com.epicgames.unreal.download.fetch.FetchManager;
+import com.epicgames.unreal.download.fetch.FetchManagerInterface;
+import com.epicgames.unreal.download.fetch.FetchManagerInterfaceHelper;
 import com.epicgames.unreal.LocalNotificationReceiver;
 import com.epicgames.unreal.CellularReceiver;
 
 import com.epicgames.unreal.network.NetworkConnectivityClient;
 import com.epicgames.unreal.network.NetworkChangedManager;
-
-import com.tonyodev.fetch2.Download;
-import com.tonyodev.fetch2.Error;
-import com.tonyodev.fetch2.Request;
-import com.tonyodev.fetch2.exception.FetchException;
-import static com.tonyodev.fetch2.util.FetchUtils.canRetryDownload;
 
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -137,7 +132,14 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		
 		if (null == mFetchManager)
 		{
-			mFetchManager = FetchManager.GetSharedManager();	
+			// set up fetch implementation, which might be unnnecessary if it was already done
+			Context context = getApplicationContext();
+			SharedPreferences preferences = context.getSharedPreferences("BackgroundPreferences", context.MODE_PRIVATE);
+			boolean bUseNewFetchImplementation = preferences.getBoolean("UseNewFetchImplementation", false);
+			FetchManagerInterfaceHelper.InitSharedManager(bUseNewFetchImplementation);
+
+			// get it
+			mFetchManager = FetchManagerInterfaceHelper.GetSharedManager();	
 		}
 		
 		//Make sure we have a CancelIntent we can use to cancel this job (passed into notifications, etc)
@@ -254,8 +256,8 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 					}
 
 					//Kick off our enqueue request with the FetchManager
-					mFetchManager.EnqueueRequests(getApplicationContext(),QueueDescription);
 					bHasEnqueueHappened = false;
+					mFetchManager.EnqueueRequests(getApplicationContext(),QueueDescription);
 					
 					//Finally clean up the old task file
 					File DeleteFile = new File(OldFilename);
@@ -788,6 +790,10 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		}
 	}
 	
+	//
+	// This has to be called regularly, so that the notification description updates when there's no internet, or when we're waiting for cellular approval!
+	// Normally, this gets called through Tick()'s call to mFetchManager.RequestGroupProgressUpdate
+	//
 	@Override
 	public void OnDownloadGroupProgress(int GroupID, int Progress, boolean Indeterminate)
 	{
@@ -975,7 +981,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	private boolean bForceStopped = false;
 	private DownloadQueueDescription QueueDescription = null;
 	private volatile boolean bHasEnqueueHappened = false;
-	static volatile FetchManager mFetchManager;
+	static volatile FetchManagerInterface mFetchManager;
 	private PendingIntent CancelIntent = null;
 	private Intent ApproveIntent = null;
 	private DownloadNotificationDescription NotificationDescription = null;

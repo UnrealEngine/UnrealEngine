@@ -47,7 +47,7 @@ import java.util.Map;
 import java.io.File;
 
 //Class that handles setting up and managing Fetch2 requests
-public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueResultListener
+public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueueResultListener, FetchManagerInterface
 {
 	private enum ETaskRunningState
 	{
@@ -56,16 +56,17 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		Paused
 	};
 	
-	private FetchManager()
+	private FetchManagerOld()
 	{
 		RequestedDownloads =  new HashMap<String,DownloadDescription>();
 	}
 	
-	public static synchronized FetchManager GetSharedManager()
+	public static synchronized FetchManagerOld GetSharedManager()
 	{
 		return SharedManager;
 	}
 	
+	@Override
 	public synchronized void StopWork(String WorkID)
 	{
 		Log.debug("StopWork called");
@@ -110,6 +111,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		FetchInstance.deleteAll();
 	}
 
+	@Override
 	public synchronized void EnqueueRequests(Context context, DownloadQueueDescription QueueDescription)
 	{
 		runningState = ETaskRunningState.Unknown;
@@ -253,6 +255,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		return (bInCompleteList || bHasFileInCompleteLocation || Description.bHasCompleted || Description.bIsCancelled);
 	}
 
+	@Override
 	public synchronized void PauseDownload(String RequestID, boolean bPause)
 	{
 		runningState = ETaskRunningState.Unknown;
@@ -282,6 +285,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		}
 	}
 
+	@Override
 	public synchronized void PauseAllDownloads()
 	{
 		if (runningState == ETaskRunningState.Paused)
@@ -324,6 +328,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		Log.debug("Fetch - PauseAllDownloads - Paused " + pauseCount + " of " + totalCount);
 	}
 
+	@Override
 	public synchronized void ResumeAllDownloads()
 	{
 		if (runningState == ETaskRunningState.Running)
@@ -366,7 +371,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		Log.debug("Fetch - ResumeAllDownloads - Resumed " + resumeCount + " of " + totalCount);
 	}
 
-
+	@Override
 	public synchronized void CancelDownload(String RequestID)
 	{
 		if (!IsFetchInstanceValid())
@@ -615,7 +620,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 			}
 		}
 		
-		public RecreateDownloadByTagFunc(FetchManager Owner, DownloadDescription RecreateDescription, boolean LastRequest)
+		public RecreateDownloadByTagFunc(FetchManagerOld Owner, DownloadDescription RecreateDescription, boolean LastRequest)
 		{
 			this.Owner = Owner;
 			this.RecreateDescription = RecreateDescription;
@@ -628,7 +633,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		}
 		
 		private boolean LastRequest;
-		private FetchManager Owner;
+		private FetchManagerOld Owner;
 		private	DownloadDescription RecreateDescription;
 	}
 
@@ -688,6 +693,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		FetchInstance.hasActiveDownloads(true /*includeAddedDownloads*/, HasActiveDownloadFunc);
 	}
 
+	@Override
 	public synchronized void RequestGroupProgressUpdate(int GroupID, DownloadProgressListener ListenerToUpdate)
 	{
 		long TotalBytesProgress = 0;
@@ -854,7 +860,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		ProgressListener.OnDownloadGroupProgress(Group.getId(), Progress, bIsIndeterminate);
 	}
 	
-	//This version is the DownloadProgressListener version of this function! See CompleteDownload for FetchManager implementation
+	//This version is the DownloadProgressListener version of this function! See CompleteDownload for FetchManagerOld implementation
 	@Override
 	public void OnDownloadComplete(@NonNull Download download, ECompleteReason completeReason)
 	{
@@ -998,6 +1004,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 	}
 
 	//if UEDownloadableWorker is calling into it, the only thing it should need is the RequestID
+	@Override
 	public void RetryDownload(String RequestID)
 	{
 		RetryDownload(RequestID, null);
@@ -1066,7 +1073,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 
 	private class CheckForQueuedDownload implements Func<List<Download>>
 	{
-		public CheckForQueuedDownload (FetchManager Owner, String CachedRequestID)
+		public CheckForQueuedDownload (FetchManagerOld Owner, String CachedRequestID)
 		{
 			this.Owner = Owner;
 			this.CachedRequestID = CachedRequestID;
@@ -1097,7 +1104,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 			}
 		}
 
-		private FetchManager Owner;
+		private FetchManagerOld Owner;
 		private String CachedRequestID = null;
 	}
 
@@ -1161,7 +1168,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		}
 	}
 
-	//Helper class to handle routing calls from the FetchInstance's hasActiveDownloads function back to our FetchManager
+	//Helper class to handle routing calls from the FetchInstance's hasActiveDownloads function back to our FetchManagerOld
 	private class CheckForActiveDownloadsFunc implements Func<Boolean>
 	{
 		@Override
@@ -1176,7 +1183,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 			}
 		}
 
-		public CheckForActiveDownloadsFunc(FetchManager Owner, DownloadProgressListener ProgressListener)
+		public CheckForActiveDownloadsFunc(FetchManagerOld Owner, DownloadProgressListener ProgressListener)
 		{
 			this.Owner = Owner;
 			this.ProgressListener = ProgressListener;
@@ -1187,7 +1194,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 			return ((null != Owner) && (null != ProgressListener));
 		}
 
-		private FetchManager Owner;
+		private FetchManagerOld Owner;
 		private DownloadProgressListener ProgressListener;
 	}
 	
@@ -1346,7 +1353,7 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		return ((null != DownloadDesc) && (null != DownloadDesc.ProgressListener));
 	}
 
-	//Used to determine if the reason a download completed was because of action we took. IE: Cancelling, deleting, removing, etc that happened through calls to the FetchManager.
+	//Used to determine if the reason a download completed was because of action we took. IE: Cancelling, deleting, removing, etc that happened through calls to the FetchManagerOld.
 	//Or if it was a change of status by hitting an error, succeeding, etc.
 	private boolean IsCompleteReasonIntentional(FetchRequestProgressListener.ECompleteReason CompleteReason)
 	{
@@ -1363,7 +1370,8 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		}
 	}
 	
-	public synchronized void SetAllDownloadsCompletedListener(@NonNull FetchAllDownloadsCompletedListener Listener)
+	@Override
+	public synchronized void SetAllDownloadsCompletedListener(@NonNull AllDownloadsCompletedListener Listener)
 	{
 		AllDownloadsCompletedListener = Listener;
 	}
@@ -1408,12 +1416,12 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 		}
 	}
 	
-	private static volatile FetchManager SharedManager = new FetchManager();
+	private static volatile FetchManagerOld SharedManager = new FetchManagerOld();
 	
 	private volatile Fetch FetchInstance = null;
 
 	private volatile FetchRequestProgressListener FetchListener = null;
-	private volatile FetchAllDownloadsCompletedListener AllDownloadsCompletedListener = null;
+	private volatile AllDownloadsCompletedListener AllDownloadsCompletedListener = null;
 
 	private volatile OkHttpClient okHttpClient = null;
 	private volatile boolean AllowHTTP2 = true;
@@ -1426,11 +1434,6 @@ public class FetchManager implements FetchDownloadProgressOwner, FetchEnqueueRes
 
 	public String TempFileExtension = ".fetchtemp";
 	
-	public Logger Log = new Logger("UE", "FetchManager");
+	public Logger Log = new Logger("UE", "FetchManagerOld");
 	public FUEFetchLogger FetchLog = new FUEFetchLogger();
-	
-	public interface FetchAllDownloadsCompletedListener
-	{
-		public void OnAllDownloadsCompleted(boolean bDidAllSucceed);
-	}
 }
