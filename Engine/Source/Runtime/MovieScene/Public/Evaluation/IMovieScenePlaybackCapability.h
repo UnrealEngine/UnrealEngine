@@ -76,7 +76,7 @@ private:
  */
 struct IPlaybackCapability
 {
-	virtual ~IPlaybackCapability() {}
+	virtual ~IPlaybackCapability() = default;
 
 	/** Called after this capability has been added to a shared playback state */
 	virtual void Initialize(TSharedRef<const FSharedPlaybackState> Owner) {}
@@ -125,7 +125,7 @@ extern MOVIESCENE_API FPlaybackCapabilityIDRegistry* GPlaybackCapabilityIDRegist
  */
 struct IPlaybackCapabilityDebuggingTypedPtr
 {
-	virtual ~IPlaybackCapabilityDebuggingTypedPtr() {}
+	virtual ~IPlaybackCapabilityDebuggingTypedPtr() = default;
 	void* Ptr = nullptr;
 };
 

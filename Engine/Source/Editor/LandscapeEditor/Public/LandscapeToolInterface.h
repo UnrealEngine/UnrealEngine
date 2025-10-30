@@ -108,7 +108,7 @@ public:
 	virtual void EndStroke();
 	virtual void EnterBrush() {}
 	virtual void LeaveBrush() {}
-	virtual ~FLandscapeBrush() {}
+	virtual ~FLandscapeBrush() = default;
 	virtual UMaterialInterface* GetBrushMaterial() { return NULL; }
 	virtual const TCHAR* GetBrushName() = 0;
 	virtual FText GetDisplayName() = 0;
@@ -211,7 +211,7 @@ public:
 	virtual bool GetCursor(EMouseCursor::Type& OutCursor) const { return false;  }
 
 	FLandscapeTool() {}
-	virtual ~FLandscapeTool() {}
+	virtual ~FLandscapeTool() = default;
 	virtual const TCHAR* GetToolName() const = 0;
 	virtual FText GetDisplayName() const = 0;
 	virtual FText GetDisplayMessage() const = 0;

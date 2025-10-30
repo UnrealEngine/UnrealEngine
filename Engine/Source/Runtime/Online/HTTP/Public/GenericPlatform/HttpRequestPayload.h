@@ -16,7 +16,7 @@ class FArchive;
 class FRequestPayload
 {
 public:
-	virtual ~FRequestPayload() {}
+	virtual ~FRequestPayload() = default;
 	/** Get the total content length of the request payload in bytes */
 	virtual uint64 GetContentLength() const = 0;
 	/** Return a reference to the underlying memory buffer. Only valid for in-memory request payloads */

@@ -35,7 +35,7 @@ class IRewindDebuggerTrackCreator : public IModularFeature
 public:
 	static REWINDDEBUGGERINTERFACE_API const FName ModularFeatureName;
 
-	virtual ~IRewindDebuggerTrackCreator() {}
+	virtual ~IRewindDebuggerTrackCreator() = default;
 
 	/** @return name of the type of UObject this track creator can create tracks for */
 	FName GetTargetTypeName() const

@@ -19,7 +19,7 @@ class FEntityManager;
  */
 struct IComponentTypeHandler
 {
-	virtual ~IComponentTypeHandler(){}
+	virtual ~IComponentTypeHandler()= default;
 
 
 	/**

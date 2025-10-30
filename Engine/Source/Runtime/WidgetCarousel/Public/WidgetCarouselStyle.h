@@ -17,7 +17,7 @@ struct FWidgetCarouselNavigationButtonStyle : public FSlateWidgetStyle
 
 	WIDGETCAROUSEL_API FWidgetCarouselNavigationButtonStyle();
 
-	virtual ~FWidgetCarouselNavigationButtonStyle() {}
+	virtual ~FWidgetCarouselNavigationButtonStyle() = default;
 
 	WIDGETCAROUSEL_API virtual void GetResources(TArray<const FSlateBrush*> & OutBrushes) const override;
 
@@ -46,7 +46,7 @@ struct FWidgetCarouselNavigationBarStyle : public FSlateWidgetStyle
 
 	WIDGETCAROUSEL_API FWidgetCarouselNavigationBarStyle();
 
-	virtual ~FWidgetCarouselNavigationBarStyle() {}
+	virtual ~FWidgetCarouselNavigationBarStyle() = default;
 
 	WIDGETCAROUSEL_API virtual void GetResources(TArray<const FSlateBrush*> & OutBrushes) const override;
 

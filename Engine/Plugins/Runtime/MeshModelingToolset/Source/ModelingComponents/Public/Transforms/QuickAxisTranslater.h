@@ -32,7 +32,7 @@ namespace Geometry
 class FQuickAxisTranslater : public FQuickTransformer
 {
 public:
-	virtual ~FQuickAxisTranslater() override {}
+	virtual ~FQuickAxisTranslater() override = default;
 
 	/**
 	 * Set up internal data structures

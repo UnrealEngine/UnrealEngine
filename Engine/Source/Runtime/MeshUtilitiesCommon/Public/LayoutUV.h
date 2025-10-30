@@ -50,7 +50,7 @@ public:
 	*/
 	struct IMeshView
 	{
-		virtual ~IMeshView() {}
+		virtual ~IMeshView() = default;
 
 		virtual uint32      GetNumIndices() const = 0;
 		virtual FVector3f   GetPosition(uint32 Index) const = 0;

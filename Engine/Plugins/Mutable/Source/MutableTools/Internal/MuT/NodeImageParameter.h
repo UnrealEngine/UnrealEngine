@@ -31,7 +31,7 @@ namespace UE::Mutable::Private
 
 	protected:
 		/** Forbidden. Manage with the Ptr<> template. */
-		virtual ~NodeImageParameter() override {}
+		virtual ~NodeImageParameter() override = default;
 
 	private:
 		static UE_API FNodeType StaticType;

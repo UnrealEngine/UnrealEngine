@@ -159,7 +159,7 @@ class FComponentVisualizer : public TSharedFromThis<FComponentVisualizer>
 {
 public:
 	FComponentVisualizer() {}
-	virtual ~FComponentVisualizer() {}
+	virtual ~FComponentVisualizer() = default;
 
 	/** */
 	virtual void OnRegister() {}

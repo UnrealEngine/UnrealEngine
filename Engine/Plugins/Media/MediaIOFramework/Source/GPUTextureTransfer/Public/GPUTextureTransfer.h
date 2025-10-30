@@ -56,7 +56,7 @@ namespace UE::GPUTextureTransfer
 	class ITextureTransfer
 	{
 	public:
-		virtual ~ITextureTransfer() {};
+		virtual ~ITextureTransfer() = default;
 
 		/** Wait for a signal that the texture is ready to use by DVP. (Experimental) */
 		virtual void WaitForGPU(FRHITexture* InRHITexture) = 0;

@@ -16,5 +16,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaTickable() { }
+	virtual ~IMediaTickable() = default;
 };

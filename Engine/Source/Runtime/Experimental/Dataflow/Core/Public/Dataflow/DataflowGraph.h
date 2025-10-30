@@ -84,7 +84,7 @@ namespace UE::Dataflow
 		
 	public:
 		DATAFLOWCORE_API FGraph(FGuid InGuid = FGuid::NewGuid());
-		virtual ~FGraph() {}
+		virtual ~FGraph() = default;
 		
 		const TArray< TSharedPtr<FDataflowNode> >& GetFilteredNodes(const FName& NodeFilter) const
 		{

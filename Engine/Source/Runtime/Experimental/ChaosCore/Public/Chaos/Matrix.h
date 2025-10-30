@@ -21,7 +21,7 @@ namespace Chaos
 	{
 	private:
 		PMatrix() {}
-		~PMatrix() {}
+		~PMatrix() = default;
 	};
 
 	template<>

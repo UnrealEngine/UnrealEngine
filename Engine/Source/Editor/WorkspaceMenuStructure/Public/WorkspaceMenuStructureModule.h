@@ -19,7 +19,7 @@ class FWorkspaceMenuStructureModule : public IModuleInterface
 
 public:
 
-	virtual ~FWorkspaceMenuStructureModule() {}
+	virtual ~FWorkspaceMenuStructureModule() = default;
 
 	virtual void StartupModule();
 

@@ -20,7 +20,7 @@ class IDNAReader;
 class FDnaPayloadContextBase
 {
 public:
-	virtual ~FDnaPayloadContextBase() {}
+	virtual ~FDnaPayloadContextBase() = default;
 	virtual FString GetPayloadType() const = 0;
 #if WITH_ENGINE
 	virtual bool FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) { return false; };
@@ -30,7 +30,7 @@ public:
 class FDnaMeshPayloadContext : public FDnaPayloadContextBase
 {
 public:
-	virtual ~FDnaMeshPayloadContext() {}
+	virtual ~FDnaMeshPayloadContext() = default;
 	virtual FString GetPayloadType() const override { return TEXT("Mesh-PayloadContext"); }
 	
 	/** Populates mesh description attributes with  static mesh data from the DNA reader for specified mesh */
@@ -52,7 +52,7 @@ private:
 class FDnaMorphTargetPayloadContext : public FDnaPayloadContextBase
 {
 public:
-	virtual ~FDnaMorphTargetPayloadContext() {}
+	virtual ~FDnaMorphTargetPayloadContext() = default;
 	virtual FString GetPayloadType() const override { return TEXT("MorphTarget-PayloadContext"); }
 #if WITH_ENGINE
 	virtual bool FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) override;

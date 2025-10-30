@@ -54,7 +54,7 @@ class ISslManager
 {
 public:
 	/** Destructor */
-	virtual ~ISslManager() {}
+	virtual ~ISslManager() = default;
 	/**
 	 * Initialize the ssl library.  Can be called multiple times (may not do anything beyond first call).
 	 * ShutdownSsl must be called once for each call to InitializeSsl

@@ -14,7 +14,7 @@ class IConcertResponse;
 class IConcertRequestHandler
 {
 public:
-	virtual ~IConcertRequestHandler() {}
+	virtual ~IConcertRequestHandler() = default;
 
 	/** 
 	 * Handle the request from the context passed
@@ -30,7 +30,7 @@ public:
 class IConcertEventHandler
 {
 public:
-	virtual ~IConcertEventHandler() {}
+	virtual ~IConcertEventHandler() = default;
 
 	/**
 	 * Handle the request from the context passed
@@ -51,7 +51,7 @@ public:
 	TConcertFunctionEventHandler(FFuncType InFunc)
 		: Func(MoveTemp(InFunc))
 	{}
-	virtual ~TConcertFunctionEventHandler() {}
+	virtual ~TConcertFunctionEventHandler() = default;
 
 	virtual void HandleEvent(const FConcertMessageContext& Context) const
 	{
@@ -79,7 +79,7 @@ public:
 	{
 		check(InHandler != nullptr);
 	}
-	virtual ~TConcertRawEventHandler() {}
+	virtual ~TConcertRawEventHandler() = default;
 
 	virtual void HandleEvent(const FConcertMessageContext& Context) const
 	{
@@ -104,7 +104,7 @@ public:
 	TConcertFunctionRequestHandler(FFuncType InFunc)
 		: Func(MoveTemp(InFunc))
 	{}
-	virtual ~TConcertFunctionRequestHandler() {}
+	virtual ~TConcertFunctionRequestHandler() = default;
 
 	virtual TFuture<TSharedPtr<IConcertResponse>> HandleRequest(const FConcertMessageContext& Context) const
 	{
@@ -135,7 +135,7 @@ public:
 	{
 		check(InHandler != nullptr);
 	}
-	virtual ~TConcertRawRequestHandler() {}
+	virtual ~TConcertRawRequestHandler() = default;
 
 	virtual TFuture<TSharedPtr<IConcertResponse>> HandleRequest(const FConcertMessageContext& Context) const
 	{

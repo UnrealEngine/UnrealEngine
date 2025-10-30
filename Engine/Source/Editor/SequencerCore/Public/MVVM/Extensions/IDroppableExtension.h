@@ -24,7 +24,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDroppableExtension)
 
-	virtual ~IDroppableExtension(){}
+	virtual ~IDroppableExtension()= default;
 
 	/** Check whether this droppable extension is able to accept the specified drag */
 	virtual bool CanAcceptDrag(IDragOperation& DragOperation, FText* OutInfo) const = 0;

@@ -23,7 +23,7 @@ class FRecastQueryFilter : public INavigationQueryFilterInterface, public dtQuer
 {
 public:
 	NAVIGATIONSYSTEM_API FRecastQueryFilter(bool bIsVirtual = true);
-	virtual ~FRecastQueryFilter(){}
+	virtual ~FRecastQueryFilter()= default;
 
 	NAVIGATIONSYSTEM_API virtual void Reset() override;
 

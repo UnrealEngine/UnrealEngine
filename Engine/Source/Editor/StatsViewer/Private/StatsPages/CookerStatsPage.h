@@ -22,7 +22,7 @@ public:
 	static FCookerStatsPage& Get( );
 
 	/** Virtual destructor. */
-	virtual ~FCookerStatsPage( ) { }
+	virtual ~FCookerStatsPage( ) = default;
 
 public:
 

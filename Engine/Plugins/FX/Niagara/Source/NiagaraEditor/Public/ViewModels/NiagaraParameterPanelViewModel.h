@@ -84,7 +84,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnRequestRefresh, bool);
 	DECLARE_DELEGATE_OneParam(FOnRequestRefreshNextTick, bool);
 
-	virtual ~INiagaraImmutableParameterPanelViewModel() { }
+	virtual ~INiagaraImmutableParameterPanelViewModel() = default;
 
 	//~ Begin Pure Virtual Methods
 	/** Returns a list of Graphs that are valid for operations to edit their variables and/or metadata.

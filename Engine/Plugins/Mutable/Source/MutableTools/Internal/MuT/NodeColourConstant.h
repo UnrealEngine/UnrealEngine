@@ -31,7 +31,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeColourConstant() {}
+		~NodeColourConstant() = default;
 
 	private:
 

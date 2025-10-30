@@ -51,7 +51,7 @@ public:
 		return DocumentID.IsValid();
 	}
 
-	virtual ~FTabPayload_UObject() {};
+	virtual ~FTabPayload_UObject() = default;
 
 private:
 	// Buried constructor. Use Make instead!

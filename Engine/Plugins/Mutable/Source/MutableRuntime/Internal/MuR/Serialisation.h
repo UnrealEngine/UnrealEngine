@@ -88,7 +88,7 @@ namespace UE::Mutable::Private
         //-----------------------------------------------------------------------------------------
 
         //! Ensure virtual destruction.
-        virtual ~FModelReader() {}
+        virtual ~FModelReader() = default;
 
         //-----------------------------------------------------------------------------------------
         // Reading interface
@@ -139,7 +139,7 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 
 		//! Ensure virtual destruction.
-		virtual ~FModelWriter() {}
+		virtual ~FModelWriter() = default;
 
 		//-----------------------------------------------------------------------------------------
 		// Writing interface
@@ -165,7 +165,7 @@ namespace UE::Mutable::Private
     public:
 
 		/** Ensure virtual destruction. */
-		virtual ~FInputStream() {}
+		virtual ~FInputStream() = default;
 
         /** Read a byte buffer
          * \param pData destination buffer, must have at least size bytes allocated.
@@ -181,7 +181,7 @@ namespace UE::Mutable::Private
     public:
 
         /** Ensure virtual destruction. */
-        virtual ~FOutputStream() {}
+        virtual ~FOutputStream() = default;
 
         /** Write a byte buffer
          * \param pData source buffer where data will be read from.
@@ -203,7 +203,7 @@ namespace UE::Mutable::Private
         UE_API FInputArchive( FInputStream* );
 
 		/** Ensure virtual destruction. */
-		virtual ~FInputArchive() {}
+		virtual ~FInputArchive() = default;
 
         //
         UE_API virtual Ptr<TResourceProxy<FImage>> NewImageProxy();

@@ -54,7 +54,7 @@ public:
 class IClassViewerFilter
 {
 public:
-	virtual ~IClassViewerFilter() {}
+	virtual ~IClassViewerFilter() = default;
 
 	/**
 	 * Checks if a class is allowed by this filter.
@@ -154,7 +154,7 @@ class FClassViewerFilterFuncs
 {
 public:
 
-	virtual ~FClassViewerFilterFuncs() {}
+	virtual ~FClassViewerFilterFuncs() = default;
 
 	/** 
 	 * Checks if the given Class is a child-of any of the classes in a set.

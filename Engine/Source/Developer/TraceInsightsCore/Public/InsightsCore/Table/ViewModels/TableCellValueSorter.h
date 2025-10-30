@@ -54,7 +54,7 @@ class FTableCellValueSorter : public ITableCellValueSorter
 {
 public:
 	UE_API FTableCellValueSorter(const FName InName, const FText& InShortName, const FText& InTitleName, const FText& InDescription, TSharedRef<FTableColumn> InColumnRef);
-	virtual ~FTableCellValueSorter() {}
+	virtual ~FTableCellValueSorter() = default;
 
 	virtual FName GetName() const override { return Name; }
 	virtual FText GetShortName() const override { return ShortName; }

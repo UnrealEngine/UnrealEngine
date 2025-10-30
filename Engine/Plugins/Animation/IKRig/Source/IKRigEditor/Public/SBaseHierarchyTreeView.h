@@ -13,7 +13,7 @@ class SBaseHierarchyTreeView : public STreeView<TSharedPtr<ItemType>>
 	
 public:
 
-	virtual ~SBaseHierarchyTreeView() {}
+	virtual ~SBaseHierarchyTreeView() = default;
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{

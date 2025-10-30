@@ -15,7 +15,7 @@
 class ISocketSubsystemEOSUtils
 {
 public:
-	virtual ~ISocketSubsystemEOSUtils() {};
+	virtual ~ISocketSubsystemEOSUtils() = default;
 
 #if WITH_EOS_SDK
 	virtual EOS_ProductUserId GetLocalUserId() = 0;

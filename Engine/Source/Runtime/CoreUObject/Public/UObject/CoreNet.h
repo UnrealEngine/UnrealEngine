@@ -482,7 +482,7 @@ public:
 
 	}
 
-	virtual ~INetDeltaBaseState() { }
+	virtual ~INetDeltaBaseState() = default;
 
 	virtual bool IsStateEqual(INetDeltaBaseState* Otherstate) = 0;
 
@@ -520,7 +520,7 @@ public:
 
 	INetSerializeCB() { }
 
-	virtual ~INetSerializeCB() {}
+	virtual ~INetSerializeCB() = default;
 
 	/**
 	 * Serializes an entire struct to / from the given archive.
@@ -571,7 +571,7 @@ class IRepChangedPropertyTracker
 public:
 	UE_DEPRECATED(5.5, "Will be removed or renamed and used to pass paramters.")
 	IRepChangedPropertyTracker() { }
-	virtual ~IRepChangedPropertyTracker() { }
+	virtual ~IRepChangedPropertyTracker() = default;
 };
 
 class FCustomPropertyConditionState

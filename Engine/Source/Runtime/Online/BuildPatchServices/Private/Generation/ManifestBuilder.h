@@ -55,7 +55,7 @@ namespace BuildPatchServices
 	class IManifestBuilder
 	{
 	public:
-		virtual ~IManifestBuilder() {}
+		virtual ~IManifestBuilder() = default;
 		virtual void AddChunkMatch(const FGuid& ChunkGuid, const FBlockStructure& Structure) = 0;
 		virtual bool FinalizeData(const TArray<FFileSpan>& FileSpans, TArray<FChunkInfo> ChunkInfo) = 0;
 		virtual bool SaveToFile(const FString& Filename) = 0;

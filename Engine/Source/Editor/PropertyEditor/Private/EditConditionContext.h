@@ -42,7 +42,7 @@ class FEditConditionContext : public IEditConditionContext
 {
 public:
 	FEditConditionContext(FPropertyNode& InPropertyNode);
-	virtual ~FEditConditionContext() {}
+	virtual ~FEditConditionContext() = default;
 
 	virtual FName GetContextName() const override;
 

@@ -17,7 +17,7 @@ class FThreadTimingTrack : public FTimingEventsTrack
 public:
 	explicit FThreadTimingTrack() {}
 	explicit FThreadTimingTrack(const FString& InTrackName) : FTimingEventsTrack(InTrackName) {}
-	virtual ~FThreadTimingTrack() {}
+	virtual ~FThreadTimingTrack() = default;
 
 	virtual uint32 GetThreadId() const = 0;
 	virtual int32 GetDepthAt(double Time) const = 0;

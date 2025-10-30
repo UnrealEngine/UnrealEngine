@@ -15,7 +15,7 @@ class FConfigPropertyCellPresenter : public TSharedFromThis< FConfigPropertyCell
 public:
 
 	FConfigPropertyCellPresenter(const TSharedPtr< IPropertyHandle > PropertyHandle);
-	virtual ~FConfigPropertyCellPresenter() {}
+	virtual ~FConfigPropertyCellPresenter() = default;
 
 
 	/** Begin IPropertyTableCellPresenter interface */

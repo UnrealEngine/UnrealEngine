@@ -344,7 +344,7 @@ namespace Chaos
 			, Guid(INDEX_NONE)
 			, CachedParticle(nullptr)
 		{}
-		virtual ~ISimulationModuleBase() {}
+		virtual ~ISimulationModuleBase() = default;
 
 		int GetGuid() const { return Guid; }
 		void SetGuid(int GuidIn) { Guid = GuidIn; }
@@ -560,7 +560,7 @@ namespace Chaos
 #endif
 		{}
 
-		virtual ~FModuleNetData() {}
+		virtual ~FModuleNetData() = default;
 
 		virtual void Serialize(FArchive& Ar) = 0;
 		virtual void DeltaSerialize(FArchive& Ar,const FModuleNetData* Previous) {Serialize(Ar);}
@@ -592,7 +592,7 @@ namespace Chaos
 	{
 		DEFINE_CHAOSSIMTYPENAME(FSimOutputData);
 		FSimOutputData() = default;
-		virtual ~FSimOutputData() {}
+		virtual ~FSimOutputData() = default;
 		
 		virtual bool IsEnabled() { return bEnabled; }
 		virtual FSimOutputData* MakeNewData() = 0;
@@ -613,7 +613,7 @@ namespace Chaos
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(IFactoryModule);
-		virtual ~IFactoryModule() {}
+		virtual ~IFactoryModule() = default;
 		virtual TSharedPtr<Chaos::FModuleNetData> GenerateNetData(const int32 SimArrayIndex) const = 0;
 
 	};

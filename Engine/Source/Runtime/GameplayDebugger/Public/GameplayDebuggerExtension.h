@@ -26,7 +26,7 @@ class FGameplayDebuggerExtension : public FGameplayDebuggerAddonBase
 {
 public:
 
-	virtual ~FGameplayDebuggerExtension() {}
+	virtual ~FGameplayDebuggerExtension() = default;
 	GAMEPLAYDEBUGGER_API virtual void OnGameplayDebuggerActivated() override;
 	GAMEPLAYDEBUGGER_API virtual void OnGameplayDebuggerDeactivated() override;
 

@@ -51,7 +51,7 @@ protected:
 														/// and not necessarily binding to a BlobTransform
 
 public:
-	virtual							~JobArg() {}
+	virtual							~JobArg() = default;
 	virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) = 0;
 	virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) = 0;
 	UE_API virtual bool					CanHandleTiles() const;
@@ -363,7 +363,7 @@ class JobArg_ForceTiling : public JobArg
 {
 protected:
 public:
-	virtual							~JobArg_ForceTiling() override {}
+	virtual							~JobArg_ForceTiling() override = default;
 
 	virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) override {
 		return cti::make_ready_continuable(std::make_shared<JobArgResult>());

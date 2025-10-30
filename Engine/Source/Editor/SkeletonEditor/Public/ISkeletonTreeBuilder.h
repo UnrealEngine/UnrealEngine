@@ -108,7 +108,7 @@ class ISkeletonTreeBuilder : public TSharedFromThis<ISkeletonTreeBuilder>
 {
 public:
 
-	virtual ~ISkeletonTreeBuilder() {};
+	virtual ~ISkeletonTreeBuilder() = default;
 
 	/** Setup this builder with links to the tree and preview scene */
 	virtual void Initialize(const TSharedRef<class ISkeletonTree>& InSkeletonTree, const TSharedPtr<class IPersonaPreviewScene>& InPreviewScene, FOnFilterSkeletonTreeItem InOnFilterSkeletonTreeItem) = 0;

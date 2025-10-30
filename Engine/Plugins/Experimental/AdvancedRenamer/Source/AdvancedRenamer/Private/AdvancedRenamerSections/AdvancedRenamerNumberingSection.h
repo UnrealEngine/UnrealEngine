@@ -25,7 +25,7 @@ class FAdvancedRenamerNumberingSection : public FAdvancedRenamerSectionBase
 public:
 	FAdvancedRenamerNumberingSection();
 
-	virtual ~FAdvancedRenamerNumberingSection() {}
+	virtual ~FAdvancedRenamerNumberingSection() = default;
 
 	/** Init the given section */
 	virtual void Init(TSharedRef<IAdvancedRenamer> InRenamer) override;

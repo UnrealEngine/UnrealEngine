@@ -24,7 +24,7 @@ namespace BuildPatchServices
 	class IChunkDatabaseWriter
 	{
 	public:
-		virtual ~IChunkDatabaseWriter() {}
+		virtual ~IChunkDatabaseWriter() = default;
 	};
 
 	/**

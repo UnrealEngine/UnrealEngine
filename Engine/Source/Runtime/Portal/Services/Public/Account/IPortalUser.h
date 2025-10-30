@@ -149,7 +149,7 @@ public:
 
 public:
 
-	virtual ~IPortalUser() { }
+	virtual ~IPortalUser() = default;
 };
 
 Expose_TNameOf(IPortalUser);

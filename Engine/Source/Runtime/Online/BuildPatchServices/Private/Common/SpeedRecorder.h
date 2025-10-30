@@ -26,7 +26,7 @@ namespace BuildPatchServices
 		};
 
 	public:
-		virtual ~ISpeedRecorder() { };
+		virtual ~ISpeedRecorder() = default;
 
 		/**
 		 * Adds a record to the recorder.

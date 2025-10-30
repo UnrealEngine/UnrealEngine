@@ -12,7 +12,7 @@ class FTransport
 {
 public:
 							FTransport() {}
-	virtual					~FTransport() {}
+	virtual					~FTransport() = default;
 	void					SetReader(FStreamReader& InReader);
 	FStreamReader*			GetReader() const { return Reader; }
 	template <typename RetType>

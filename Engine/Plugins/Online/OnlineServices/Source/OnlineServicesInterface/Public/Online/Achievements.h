@@ -194,7 +194,7 @@ bool ONLINESERVICESINTERFACE_API operator==(const FAchievementStateUpdated&, con
 class IAchievements
 {
 public:
-	virtual ~IAchievements() {}
+	virtual ~IAchievements() = default;
 
 	/**
 	 * Query all achievement definitions.

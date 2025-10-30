@@ -692,7 +692,7 @@ public:
 	{
 	}
 
-	~FGPUProfilerEventNode() {}
+	~FGPUProfilerEventNode() = default;
 
 	FString Name;
 
@@ -710,7 +710,7 @@ public:
 /** An entire frame of perf event nodes, including ancillary timers. */
 struct FGPUProfilerEventNodeFrame
 {
-	virtual ~FGPUProfilerEventNodeFrame() {}
+	virtual ~FGPUProfilerEventNodeFrame() = default;
 
 	/** Root nodes of the perf event tree. */
 	TArray<TRefCountPtr<FGPUProfilerEventNode> > EventTree;

@@ -119,7 +119,7 @@ private:
 class IConcertSessionCustomRequestHandler
 {
 public:
-	virtual ~IConcertSessionCustomRequestHandler() {}
+	virtual ~IConcertSessionCustomRequestHandler() = default;
 
 	virtual UScriptStruct* GetResponseType() const = 0;
 
@@ -143,7 +143,7 @@ public:
 		check(Func);
 	}
 
-	virtual ~TConcertRawSessionCustomRequestHandler() {}
+	virtual ~TConcertRawSessionCustomRequestHandler() = default;
 
 	virtual UScriptStruct* GetResponseType() const override
 	{
@@ -175,7 +175,7 @@ public:
 		check(Func);
 	}
 
-	virtual ~TConcertFunctionSessionCustomRequestHandler() {}
+	virtual ~TConcertFunctionSessionCustomRequestHandler() = default;
 
 	virtual UScriptStruct* GetResponseType() const override
 	{
@@ -195,7 +195,7 @@ private:
 class IConcertSessionCustomResponseHandler
 {
 public:
-	virtual ~IConcertSessionCustomResponseHandler() {}
+	virtual ~IConcertSessionCustomResponseHandler() = default;
 
 	virtual void HandleResponse(const void* ResponseData) = 0;
 };
@@ -207,7 +207,7 @@ template<typename ResponseType>
 class TConcertFutureSessionCustomResponseHandler : public IConcertSessionCustomResponseHandler
 {
 public:
-	virtual ~TConcertFutureSessionCustomResponseHandler() {}
+	virtual ~TConcertFutureSessionCustomResponseHandler() = default;
 
 	virtual void HandleResponse(const void* ResponseData) override
 	{

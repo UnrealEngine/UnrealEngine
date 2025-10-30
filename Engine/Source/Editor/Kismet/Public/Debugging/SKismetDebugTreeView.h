@@ -78,7 +78,7 @@ public:
 		SF_ContainerElement = 1 << 1
 	};
 
-	virtual ~FDebugLineItem() {}
+	virtual ~FDebugLineItem() = default;
 
 	// Create the widget for the name column
 	UE_API virtual TSharedRef<SWidget> GenerateNameWidget(TSharedPtr<FString> InSearchString);

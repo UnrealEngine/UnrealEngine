@@ -38,7 +38,7 @@ protected:
 	IOnlineSharedCloud() {};
 
 public:
-	virtual ~IOnlineSharedCloud() {};
+	virtual ~IOnlineSharedCloud() = default;
 
 	/**
 	 * Copies the shared data into the specified buffer for the specified file

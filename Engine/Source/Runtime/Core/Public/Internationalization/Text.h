@@ -1241,7 +1241,7 @@ class FTextInspector
 {
 private:
 	FTextInspector() {}
-	~FTextInspector() {}
+	~FTextInspector() = default;
 
 public:
 	static CORE_API bool ShouldGatherForLocalization(const FText& Text);
@@ -1433,7 +1433,7 @@ namespace TextBiDi
 	class ITextBiDi
 	{
 	public:
-		virtual ~ITextBiDi() {}
+		virtual ~ITextBiDi() = default;
 
 		/** See TextBiDi::ComputeTextDirection */
 		virtual ETextDirection ComputeTextDirection(const FText& InText) = 0;

@@ -44,5 +44,5 @@ public:
 
 	FZeroLoad(double InTickRate);
 	FZeroLoad(double InTickRate, const TArray<double>& FrameTimeHistogramBucketsMs);
-	virtual ~FZeroLoad() { }
+	virtual ~FZeroLoad() = default;
 };

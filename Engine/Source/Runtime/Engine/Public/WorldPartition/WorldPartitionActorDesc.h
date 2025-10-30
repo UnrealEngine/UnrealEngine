@@ -183,7 +183,7 @@ private:
 
 struct FWorldPartitionAssetDataPatcher
 {
-	virtual ~FWorldPartitionAssetDataPatcher() {}
+	virtual ~FWorldPartitionAssetDataPatcher() = default;
 	virtual bool DoPatch(FString& InOutString) = 0;
 	virtual bool DoPatch(FName& InOutName) = 0;
 	virtual bool DoPatch(FSoftObjectPath& InOutSoft) = 0;
@@ -253,7 +253,7 @@ class FWorldPartitionComponentDesc
 	friend class FWorldPartitionActorDesc;
 
 public:
-	virtual ~FWorldPartitionComponentDesc() {}
+	virtual ~FWorldPartitionComponentDesc() = default;
 
 	virtual uint32 GetSizeOf() const = 0;
 	ENGINE_API virtual void Init(const UActorComponent* InComponent);
@@ -312,7 +312,7 @@ public:
 		const UActorDescContainer* Container = nullptr;
 	};
 
-	virtual ~FWorldPartitionActorDesc() {}
+	virtual ~FWorldPartitionActorDesc() = default;
 
 	inline const FGuid& GetGuid() const { return Guid; }
 	

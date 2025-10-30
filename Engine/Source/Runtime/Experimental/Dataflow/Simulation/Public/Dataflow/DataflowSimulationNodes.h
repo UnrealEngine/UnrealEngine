@@ -41,7 +41,7 @@ struct FDataflowSimulationNode : public FDataflowNode
 	}
 
 	/** FDataflowNode interface */
-	virtual ~FDataflowSimulationNode() {}
+	virtual ~FDataflowSimulationNode() = default;
 	
 	static FName StaticType() { return FName("FDataflowSimulationNode"); }
 
@@ -87,7 +87,7 @@ struct FDataflowInvalidNode : public FDataflowSimulationNode
 	}
 
 	/** FDataflowNode interface */
-	virtual ~FDataflowInvalidNode() {}
+	virtual ~FDataflowInvalidNode() = default;
 	
 	static FName StaticType() { return FName("FDataflowInvalidNode"); }
 
@@ -117,7 +117,7 @@ struct FDataflowExecutionNode : public FDataflowSimulationNode
 	}
 
 	/** FDataflowNode interface */
-	virtual ~FDataflowExecutionNode() {}
+	virtual ~FDataflowExecutionNode() = default;
 	
 	static FName StaticType() { return FName("FDataflowExecutionNode"); }
 

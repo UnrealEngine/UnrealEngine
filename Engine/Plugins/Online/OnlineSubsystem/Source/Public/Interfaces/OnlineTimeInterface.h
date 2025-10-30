@@ -25,7 +25,7 @@ protected:
 	IOnlineTime() {};
 
 public:
-	virtual ~IOnlineTime() {};
+	virtual ~IOnlineTime() = default;
 
 	/**
 	 * Send request for current UTC time from the server

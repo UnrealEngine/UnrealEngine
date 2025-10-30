@@ -40,7 +40,7 @@ struct FInitialValueIndex
 /** Base interface for all initial value storage types */
 struct IPropertyValueStorage
 {
-	virtual ~IPropertyValueStorage(){}
+	virtual ~IPropertyValueStorage()= default;
 
 	/** Reset all the initial values for the specified indices */
 	virtual void Reset(TArrayView<const FInitialValueIndex> Indices) = 0;

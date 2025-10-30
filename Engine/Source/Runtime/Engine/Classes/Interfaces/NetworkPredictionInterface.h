@@ -72,7 +72,7 @@ public:
 	{
 	}
 
-	virtual ~FNetworkPredictionData_Client() {}
+	virtual ~FNetworkPredictionData_Client() = default;
 
 	/** Can be overridden to allow references to be accounted for during GC */
 	virtual void AddStructReferencedObjects(FReferenceCollector& Collector) const {};
@@ -94,7 +94,7 @@ public:
 	{
 	}
 
-	virtual ~FNetworkPredictionData_Server() {}
+	virtual ~FNetworkPredictionData_Server() = default;
 
 	virtual void ResetForcedUpdateState()
 	{

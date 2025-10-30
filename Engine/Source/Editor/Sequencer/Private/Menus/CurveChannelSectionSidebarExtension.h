@@ -16,7 +16,7 @@ enum ERichCurveExtrapolation : int;
 struct FCurveChannelSectionSidebarExtension : TSharedFromThis<FCurveChannelSectionSidebarExtension>, ISidebarChannelExtension
 {
 	FCurveChannelSectionSidebarExtension(const TWeakPtr<ISequencer>& InWeakSequencer);
-	virtual ~FCurveChannelSectionSidebarExtension() {}
+	virtual ~FCurveChannelSectionSidebarExtension() = default;
 
 	void AddSections(const TArray<TWeakObjectPtr<UMovieSceneSection>>& InWeakSections);
 

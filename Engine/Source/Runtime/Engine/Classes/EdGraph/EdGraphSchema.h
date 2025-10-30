@@ -161,7 +161,7 @@ public:
 		, SectionID(0)
 	{}
 	
-	virtual ~FEdGraphSchemaAction() {}
+	virtual ~FEdGraphSchemaAction() = default;
 
 	FEdGraphSchemaAction(FText InNodeCategory, FText InMenuDesc, FText InToolTip, const int32 InGrouping, FText InKeywords = FText(), int32 InSectionID = 0)
 		: Grouping(InGrouping)
@@ -570,7 +570,7 @@ private:
 public:
 
 	/** Virtual destructor */
-	virtual ~FGraphActionListBuilderBase() { }
+	virtual ~FGraphActionListBuilderBase() = default;
 
 	/** Adds an action entry containing a single action */
 	ENGINE_API virtual void AddAction( const TSharedPtr<FEdGraphSchemaAction>& NewAction);

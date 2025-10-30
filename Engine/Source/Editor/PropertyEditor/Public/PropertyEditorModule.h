@@ -83,7 +83,7 @@ class FAssetEditorToolkit;
 class IPropertyTypeIdentifier
 {
 public:
-	virtual ~IPropertyTypeIdentifier() {}
+	virtual ~IPropertyTypeIdentifier() = default;
 
 	/**
 	 * Called to identify if a property type is customized

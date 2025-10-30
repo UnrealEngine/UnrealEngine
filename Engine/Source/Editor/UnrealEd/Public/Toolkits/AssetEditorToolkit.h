@@ -57,7 +57,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<FExtender>, FAssetEditorExtender, c
 class FExtensibilityManager
 {
 public:
-	virtual ~FExtensibilityManager() {}
+	virtual ~FExtensibilityManager() = default;
 
 	/** Functions for outsiders to add or remove their extenders */
 	virtual void AddExtender(TSharedPtr<FExtender> Extender) { Extenders.AddUnique(Extender); }

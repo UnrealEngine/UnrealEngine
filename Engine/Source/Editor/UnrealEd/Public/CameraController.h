@@ -245,7 +245,7 @@ public:
 	/** Constructor */
 	UNREALED_API FEditorCameraController();
 
-	virtual ~FEditorCameraController() {}
+	virtual ~FEditorCameraController() = default;
 
 	/** Sets the configuration for this camera controller */
 	void SetConfig( const FCameraControllerConfig& InConfig )

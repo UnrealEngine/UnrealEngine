@@ -21,7 +21,7 @@ class FAdvancedRenamerRemoveSuffixSection : public FAdvancedRenamerSectionBase
 public:
 	FAdvancedRenamerRemoveSuffixSection();
 
-	virtual ~FAdvancedRenamerRemoveSuffixSection() {}
+	virtual ~FAdvancedRenamerRemoveSuffixSection() = default;
 
 	/** Init the given section */
 	virtual void Init(TSharedRef<IAdvancedRenamer> InRenamer) override;

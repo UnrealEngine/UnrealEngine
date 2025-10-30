@@ -41,7 +41,7 @@ public:
 	FDebugViewModeInterface()
 	{}
 
-	virtual ~FDebugViewModeInterface() {}
+	virtual ~FDebugViewModeInterface() = default;
 
 	virtual void AddShaderTypes(ERHIFeatureLevel::Type InFeatureLevel,
 		const FVertexFactoryType* InVertexFactoryType,

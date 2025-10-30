@@ -15,7 +15,7 @@ namespace BuildPatchServices
 	class IOptimisedDelta
 	{
 	public:
-		virtual ~IOptimisedDelta() {}
+		virtual ~IOptimisedDelta() = default;
 		typedef TValueOrError<FBuildPatchAppManifestPtr, FString> FResultValueOrError;
 
 		/**

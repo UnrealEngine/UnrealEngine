@@ -108,7 +108,7 @@ public:
 	{
 	}
 
-	~FVelocityAndPressureField() {}
+	~FVelocityAndPressureField() = default;
 
 	CHAOS_API void UpdateForces(const FSolverParticles& InParticles, const FSolverReal /*Dt*/);
 

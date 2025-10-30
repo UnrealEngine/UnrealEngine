@@ -18,7 +18,7 @@ public:
 	class FDataContainer : public TSharedFromThis<FDataContainer, ESPMode::ThreadSafe>
 	{
 	public:
-		virtual ~FDataContainer() {}
+		virtual ~FDataContainer() = default;
 	};
 
 	/**

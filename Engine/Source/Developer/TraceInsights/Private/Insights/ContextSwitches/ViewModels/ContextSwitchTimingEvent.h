@@ -20,7 +20,7 @@ class FContextSwitchTimingEvent : public FTimingEvent
 
 public:
 	FContextSwitchTimingEvent(const TSharedRef<const FBaseTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth);
-	virtual ~FContextSwitchTimingEvent() {}
+	virtual ~FContextSwitchTimingEvent() = default;
 
 	void SetCoreNumber(uint32 InCoreNumber) { SetType((uint64)InCoreNumber); }
 	uint32 GetCoreNumber() const { return (uint32)GetType(); }
@@ -34,7 +34,7 @@ class FCpuCoreTimingEvent : public FTimingEvent
 
 public:
 	FCpuCoreTimingEvent(const TSharedRef<const FBaseTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth);
-	virtual ~FCpuCoreTimingEvent() {}
+	virtual ~FCpuCoreTimingEvent() = default;
 
 	void SetSystemThreadId(uint32 InSystemThreadId) { SetType((uint64)InSystemThreadId); }
 	uint32 GetSystemThreadId() const { return (uint32)GetType(); }

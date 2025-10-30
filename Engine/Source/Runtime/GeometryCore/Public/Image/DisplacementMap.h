@@ -27,7 +27,7 @@ private:
 	TextureAddress	AddressY;
 
 public:
-	virtual ~FDisplacementMap() {}
+	virtual ~FDisplacementMap() = default;
 
 	GEOMETRYCORE_API FDisplacementMap();
 	

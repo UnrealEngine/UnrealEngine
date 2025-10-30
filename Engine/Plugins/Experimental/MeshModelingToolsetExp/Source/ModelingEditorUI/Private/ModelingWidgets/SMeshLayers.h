@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -64,7 +64,7 @@ public:
 		SLATE_ARGUMENT(bool, InAllowReordering)
 	SLATE_END_ARGS()
 
-	virtual ~SMeshLayersList() {}
+	virtual ~SMeshLayersList() = default;
 
 	void Construct(const FArguments& InArgs);
 

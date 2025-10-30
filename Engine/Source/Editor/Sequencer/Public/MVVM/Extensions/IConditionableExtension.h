@@ -31,7 +31,7 @@ namespace UE
 
 			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IConditionableExtension)
 
-			virtual ~IConditionableExtension() {}
+			virtual ~IConditionableExtension() = default;
 
 			/* Returns the condition in question for this model if applicable. */
 			virtual const UMovieSceneCondition* GetCondition() const = 0;

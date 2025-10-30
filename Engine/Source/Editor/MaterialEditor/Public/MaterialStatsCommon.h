@@ -13,7 +13,7 @@ class FMaterialResourceStats : public FMaterialResource
 {
 public:
 	FMaterialResourceStats() {}
-	virtual ~FMaterialResourceStats() {}
+	virtual ~FMaterialResourceStats() = default;
 
 	FORCEINLINE UMaterial* GetMaterial()
 	{

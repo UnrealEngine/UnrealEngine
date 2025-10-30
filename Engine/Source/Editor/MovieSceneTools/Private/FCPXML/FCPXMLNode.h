@@ -86,7 +86,7 @@ public:
 	FFCPXMLNode(const FString InTag, TSharedPtr<FFCPXMLNode> InParent, TSharedPtr<FFCPXMLFile> InFile);
 
 	/** Destructor */
-	virtual ~FFCPXMLNode() {}
+	virtual ~FFCPXMLNode() = default;
 
 private:
 
@@ -393,7 +393,7 @@ public:
 	/** Constructor */
 	FFCPXMLNodeVisitor() {};
 	/** Destructor */
-	virtual ~FFCPXMLNodeVisitor() {};
+	virtual ~FFCPXMLNodeVisitor() = default;
 
 public:
 	/** Visit anonymous node. */

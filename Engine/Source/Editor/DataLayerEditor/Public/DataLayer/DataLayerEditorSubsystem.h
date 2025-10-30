@@ -110,7 +110,7 @@ public:
 	/**
 	 *	Destructor
 	 */
-	virtual ~UDataLayerEditorSubsystem() {}
+	virtual ~UDataLayerEditorSubsystem() = default;
 
 	//~ Begin FTickableGameObject interface
 	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;

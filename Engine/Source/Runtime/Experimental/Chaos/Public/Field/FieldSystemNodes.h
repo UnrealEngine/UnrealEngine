@@ -21,7 +21,7 @@ public:
 		, Magnitude(MagnitudeIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FUniformInteger(Magnitude); }
-	virtual ~FUniformInteger() {}
+	virtual ~FUniformInteger() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<int32>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -66,7 +66,7 @@ public:
 		, SetMaskCondition(SetMaskConditionIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FRadialIntMask(Radius,Position,InteriorValue,ExteriorValue,SetMaskCondition); }
-	virtual ~FRadialIntMask() {}
+	virtual ~FRadialIntMask() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<int32>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -111,7 +111,7 @@ public:
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FUniformScalar(Magnitude); }
 
-	virtual ~FUniformScalar() {}
+	virtual ~FUniformScalar() = default;
 
 	CHAOS_API void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node);
@@ -154,7 +154,7 @@ public:
 	{}
 	virtual FFieldNodeBase* NewCopy() const override { return new FWaveScalar(Magnitude, Position, Wavelength, Period, Function, Falloff); }
 
-	virtual ~FWaveScalar() {}
+	virtual ~FWaveScalar() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -212,7 +212,7 @@ public:
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FRadialFalloff(Magnitude,MinRange,MaxRange,Default,Radius,Position,Falloff); }
 
-	virtual ~FRadialFalloff() {}
+	virtual ~FRadialFalloff() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -276,7 +276,7 @@ public:
 		, Falloff(FalloffIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FPlaneFalloff(Magnitude, MinRange, MaxRange, Default, Distance, Position, Normal, Falloff); }
-	virtual ~FPlaneFalloff() {}
+	virtual ~FPlaneFalloff() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -338,7 +338,7 @@ public:
 		, Falloff(FalloffIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FBoxFalloff(Magnitude, MinRange, MaxRange, Default, Transform, Falloff); }
-	virtual ~FBoxFalloff() {}
+	virtual ~FBoxFalloff() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -388,7 +388,7 @@ public:
 		, Transform(TransformIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FNoiseField(MinRange,MaxRange,Transform); }
-	virtual ~FNoiseField() {}
+	virtual ~FNoiseField() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -428,7 +428,7 @@ public:
 		, Direction(DirectionIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FUniformVector(Magnitude,Direction); }
-	virtual ~FUniformVector() {}
+	virtual ~FUniformVector() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<FVector>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -467,7 +467,7 @@ public:
 		, Position(PositionIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FRadialVector(Magnitude,Position); }
-	virtual ~FRadialVector() {}
+	virtual ~FRadialVector() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<FVector>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -508,7 +508,7 @@ public:
 		, Magnitude(MagnitudeIn)
 	{}
 	virtual FFieldNodeBase * NewCopy() const override { return new FRandomVector(Magnitude); }
-	virtual ~FRandomVector() {}
+	virtual ~FRandomVector() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<FVector>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -556,7 +556,7 @@ public:
 			ScalarLeft.Get() ? static_cast<FFieldNode<float> *>(ScalarLeft->NewCopy()) : nullptr,
 			Operation);
 	}
-	virtual ~FSumScalar() {}
+	virtual ~FSumScalar() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<float>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -625,7 +625,7 @@ public:
 			VectorLeft.Get() ? static_cast<FFieldNode<FVector> *>(VectorLeft->NewCopy()) : nullptr,
 			Operation);
 	}
-	virtual ~FSumVector() {}
+	virtual ~FSumVector() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<FVector>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -685,7 +685,7 @@ public:
 	{ 
 		return new FConversionField(InputField.Get() ? static_cast<FFieldNode<InT> *>(InputField->NewCopy()) : nullptr);
 	}
-	virtual ~FConversionField() {}
+	virtual ~FConversionField() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<OutT>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -746,7 +746,7 @@ public:
 			Input.Get() ? static_cast<FFieldNode<T> *>(Input->NewCopy()) : nullptr,
 			Operation);
 	}
-	virtual ~FCullingField() {}
+	virtual ~FCullingField() = default;
 
 	CHAOS_API virtual void Evaluate(FFieldContext&, TFieldArrayView<T>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node) override;
@@ -795,7 +795,7 @@ public:
 	{
 		return new FReturnResultsTerminal<T>();
 	}
-	virtual ~FReturnResultsTerminal() {}
+	virtual ~FReturnResultsTerminal() = default;
 
 	CHAOS_API void Evaluate(FFieldContext&, TFieldArrayView<T>& Results) const override;
 	CHAOS_API virtual bool operator==(const FFieldNodeBase& Node);

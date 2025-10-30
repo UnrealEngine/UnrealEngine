@@ -126,7 +126,7 @@ public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
  
 	FNiagaraScriptVariableHierarchyDetails();
-	virtual ~FNiagaraScriptVariableHierarchyDetails() override {}
+	virtual ~FNiagaraScriptVariableHierarchyDetails() override = default;
  
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;

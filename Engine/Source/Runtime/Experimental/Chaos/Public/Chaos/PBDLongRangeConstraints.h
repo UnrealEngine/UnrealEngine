@@ -87,7 +87,7 @@ public:
 		, TetherScaleIndex(ForceInit)
 	{}
 
-	virtual ~FPBDLongRangeConstraints() override {}
+	virtual ~FPBDLongRangeConstraints() override = default;
 
 	using Base::SetProperties;
 

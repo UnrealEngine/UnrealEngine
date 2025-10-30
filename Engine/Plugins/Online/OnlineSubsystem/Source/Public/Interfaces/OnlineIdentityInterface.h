@@ -258,7 +258,7 @@ public:
 		NetworkConnectionUnavailable =	1 << 10,
 	};
 
-	virtual ~IOnlineIdentity() {};
+	virtual ~IOnlineIdentity() = default;
 
 	/**
 	 * Delegate called when a player logs in/out

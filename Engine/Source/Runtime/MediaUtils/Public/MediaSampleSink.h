@@ -137,7 +137,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~TMediaSampleSink() { }
+	virtual ~TMediaSampleSink() = default;
 
 private:
 	FOnMediaSampleSinkEvent MediaSampleSinkEvent;

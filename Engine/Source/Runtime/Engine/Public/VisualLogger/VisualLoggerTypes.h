@@ -323,7 +323,7 @@ public:
 		FVisualLogEntry Entry;
 	};
 
-	virtual ~FVisualLogDevice() { }
+	virtual ~FVisualLogDevice() = default;
 	virtual void Serialize(const UObject* LogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) = 0;
 	virtual void Cleanup(bool bReleaseMemory = false) { /* Empty */ }
 	virtual void StartRecordingToFile(double TimeStamp) { /* Empty */ }
@@ -385,7 +385,7 @@ struct IVisualLoggerEditorInterface
 class FVisualLogExtensionInterface
 {
 public:
-	virtual ~FVisualLogExtensionInterface() { }
+	virtual ~FVisualLogExtensionInterface() = default;
 
 	virtual void ResetData(IVisualLoggerEditorInterface* EdInterface) = 0;
 	virtual void DrawData(IVisualLoggerEditorInterface* EdInterface, UCanvas* Canvas) = 0;

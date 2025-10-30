@@ -14,7 +14,7 @@ class FGameplayDebuggerAddonBase : public TSharedFromThis<FGameplayDebuggerAddon
 {
 public:
 
-	virtual ~FGameplayDebuggerAddonBase() {}
+	virtual ~FGameplayDebuggerAddonBase() = default;
 
 	int32 GetNumInputHandlers() const { return InputHandlers.Num(); }
 	FGameplayDebuggerInputHandler& GetInputHandler(int32 HandlerId) { return InputHandlers[HandlerId]; }

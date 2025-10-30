@@ -43,7 +43,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageConstant() {}
+		~NodeImageConstant() = default;
 
 	private:
 

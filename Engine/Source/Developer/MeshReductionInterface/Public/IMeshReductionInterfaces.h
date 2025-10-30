@@ -16,7 +16,7 @@ struct FMeshDescription;
 class IMeshReduction
 {
 public:
-	virtual ~IMeshReduction() {}
+	virtual ~IMeshReduction() = default;
 
 	/**
 	* Reduces the raw mesh using the provided reduction settings.
@@ -94,7 +94,7 @@ DECLARE_DELEGATE_OneParam(FBakeMaterialsDelegate, TArray<FFlattenMaterial>&);
 class IMeshMerging
 {
 public:
-	virtual ~IMeshMerging() {}
+	virtual ~IMeshMerging() = default;
 
 	virtual void ProxyLOD(const TArray<struct FMeshMergeData>& InData,
 		const struct FMeshProxySettings& InProxySettings,

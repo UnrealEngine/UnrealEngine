@@ -77,7 +77,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeModifierMeshClipMorphPlane() {}
+		~NodeModifierMeshClipMorphPlane() = default;
 
 	private:
 

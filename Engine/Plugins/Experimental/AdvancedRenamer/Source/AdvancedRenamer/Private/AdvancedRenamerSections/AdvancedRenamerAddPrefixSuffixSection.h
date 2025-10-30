@@ -17,7 +17,7 @@ class FAdvancedRenamerAddPrefixSuffixSection : public FAdvancedRenamerSectionBas
 public:
 	FAdvancedRenamerAddPrefixSuffixSection();
 
-	virtual ~FAdvancedRenamerAddPrefixSuffixSection() {}
+	virtual ~FAdvancedRenamerAddPrefixSuffixSection() = default;
 
 	/** Init the given section */
 	virtual void Init(TSharedRef<IAdvancedRenamer> InRenamer) override;

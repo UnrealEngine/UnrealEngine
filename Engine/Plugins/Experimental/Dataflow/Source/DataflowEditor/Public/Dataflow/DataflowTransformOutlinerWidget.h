@@ -30,7 +30,7 @@ typedef TSharedPtr<class FDataflowOutlinerTreeItemBone> FDataflowOutlinerTreeIte
 class FDataflowOutlinerTreeItem : public TSharedFromThis<FDataflowOutlinerTreeItem>
 {
 public:
-	virtual ~FDataflowOutlinerTreeItem() {}
+	virtual ~FDataflowOutlinerTreeItem() = default;
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) = 0;
 	virtual void GetChildren(FDataflowOutlinerTreeItemList& OutChildren) = 0;
 
@@ -50,7 +50,7 @@ public:
 		RegenerateChildren();
 	}
 
-	virtual ~FDataflowOutlinerTreeItemCollection() {}
+	virtual ~FDataflowOutlinerTreeItemCollection() = default;
 
 	// FDataflowOutlinerTreeItem interface
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);

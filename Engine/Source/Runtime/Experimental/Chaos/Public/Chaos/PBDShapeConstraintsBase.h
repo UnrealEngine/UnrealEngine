@@ -36,7 +36,7 @@ public:
 			Dists[Index] = (P1 - P2).Size();
 		}
 	}
-	virtual ~FPBDShapeConstraintsBase() {}
+	virtual ~FPBDShapeConstraintsBase() = default;
 
 	FSolverVec3 GetDelta(const FSolverParticles& InParticles, const int32 Index) const
 	{

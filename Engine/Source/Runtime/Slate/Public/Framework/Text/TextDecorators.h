@@ -21,7 +21,7 @@ public:
 public:
 
 	static SLATE_API TSharedRef< FWidgetDecorator > Create( FString InRunName, const FCreateWidget& InCreateWidgetDelegate );
-	virtual ~FWidgetDecorator() {}
+	virtual ~FWidgetDecorator() = default;
 
 public:
 
@@ -44,7 +44,7 @@ class FImageDecorator : public ITextDecorator
 public:
 
 	static SLATE_API TSharedRef< FImageDecorator > Create( FString InRunName, const ISlateStyle* const InOverrideStyle = NULL );
-	virtual ~FImageDecorator() {}
+	virtual ~FImageDecorator() = default;
 
 public:
 
@@ -67,7 +67,7 @@ class FHyperlinkDecorator : public ITextDecorator
 public:
 
 	static SLATE_API TSharedRef< FHyperlinkDecorator > Create( FString Id, const FSlateHyperlinkRun::FOnClick& NavigateDelegate, const FSlateHyperlinkRun::FOnGetTooltipText& InToolTipTextDelegate = FSlateHyperlinkRun::FOnGetTooltipText(), const FSlateHyperlinkRun::FOnGenerateTooltip& InToolTipDelegate = FSlateHyperlinkRun::FOnGenerateTooltip() );
-	virtual ~FHyperlinkDecorator() {}
+	virtual ~FHyperlinkDecorator() = default;
 
 public:
 

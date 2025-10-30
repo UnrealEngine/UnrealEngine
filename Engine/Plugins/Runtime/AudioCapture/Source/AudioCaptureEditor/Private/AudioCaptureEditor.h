@@ -13,7 +13,7 @@ namespace Audio
 	{
 	public:
 
-		virtual ~FAudioCaptureEditor() {}
+		virtual ~FAudioCaptureEditor() = default;
 
 		// Begin IAudioCaptureEditor overrides
 		virtual bool IsReadyToRecord() override;

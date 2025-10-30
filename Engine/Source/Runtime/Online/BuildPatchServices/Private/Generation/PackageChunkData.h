@@ -10,7 +10,7 @@ namespace BuildPatchServices
 	class IPackageChunks
 	{
 	public:
-		virtual ~IPackageChunks() {}
+		virtual ~IPackageChunks() = default;
 		virtual bool Run() = 0;
 	};
 

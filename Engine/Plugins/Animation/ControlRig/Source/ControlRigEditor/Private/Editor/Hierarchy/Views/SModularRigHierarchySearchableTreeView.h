@@ -17,7 +17,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SModularRigHierarchySearchableTreeView() {}
+	virtual ~SModularRigHierarchySearchableTreeView() = default;
 	TSharedRef<SModularRigTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
 
 private:

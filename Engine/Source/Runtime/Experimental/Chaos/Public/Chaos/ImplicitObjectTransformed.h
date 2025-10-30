@@ -154,7 +154,7 @@ public:
 		}
 	}
 	
-	~TImplicitObjectTransformed() {}
+	~TImplicitObjectTransformed() = default;
 
 	static constexpr EImplicitObjectType StaticType()
 	{

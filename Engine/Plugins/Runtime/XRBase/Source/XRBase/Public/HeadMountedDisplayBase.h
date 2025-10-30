@@ -19,7 +19,7 @@ class FHeadMountedDisplayBase : public FXRTrackingSystemBase, public IHeadMounte
 
 public:
 	UE_API FHeadMountedDisplayBase(IARSystemSupport* InARImplementation);
-	virtual ~FHeadMountedDisplayBase() {}
+	virtual ~FHeadMountedDisplayBase() = default;
 
 	/**
 	 * Retrieves the HMD name, by default this is the same as the system name.

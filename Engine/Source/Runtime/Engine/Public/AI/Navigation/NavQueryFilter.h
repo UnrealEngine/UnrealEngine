@@ -9,7 +9,7 @@
 class INavigationQueryFilterInterface
 {
 public:
-	virtual ~INavigationQueryFilterInterface(){}
+	virtual ~INavigationQueryFilterInterface()= default;
 
 	virtual void Reset() = 0;
 

@@ -22,7 +22,7 @@ public:
 	};
 
 public:
-	virtual ~INiagaraStackItemHeaderValueHandler() { }
+	virtual ~INiagaraStackItemHeaderValueHandler() = default;
 	virtual EValueMode GetMode() const = 0;
 	virtual const UEnum* GetEnum() const = 0;
 	virtual const FText& GetLabelText() const = 0;

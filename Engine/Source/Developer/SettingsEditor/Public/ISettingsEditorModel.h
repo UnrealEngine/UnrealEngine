@@ -62,7 +62,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISettingsEditorModel() { }
+	virtual ~ISettingsEditorModel() = default;
 };
 
 

@@ -22,7 +22,7 @@ class FNamePermissionList : public TSharedFromThis<FNamePermissionList>
 {
 public:
 	FNamePermissionList() {}
-	virtual ~FNamePermissionList() {}
+	virtual ~FNamePermissionList() = default;
 
 	/** Returns true if passes filter restrictions using exact match */
 	CORE_API bool PassesFilter(const FName Item) const;
@@ -160,7 +160,7 @@ class FPathPermissionList : public TSharedFromThis<FPathPermissionList>
 public:
 	CORE_API FPathPermissionList(EPathPermissionListType InType = EPathPermissionListType::Default);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~FPathPermissionList() { }
+	virtual ~FPathPermissionList() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FPathPermissionList(const FPathPermissionList&) = default;

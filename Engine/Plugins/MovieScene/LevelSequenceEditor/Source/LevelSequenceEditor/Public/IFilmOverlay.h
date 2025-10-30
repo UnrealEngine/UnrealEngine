@@ -14,7 +14,7 @@ struct IFilmOverlay
 		: Tint(FLinearColor::White) 
 		, bEnabled(false) {}
 		
-	virtual ~IFilmOverlay() {};
+	virtual ~IFilmOverlay() = default;
 
 	/** Get a localized display name that is representative of this overlay */
 	virtual FText GetDisplayName() const = 0;

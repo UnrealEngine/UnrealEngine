@@ -33,7 +33,7 @@ namespace Chaos
 			: Priority(InPriority)
 		{}
 
-		virtual ~FConstraintContainerSolver() {}
+		virtual ~FConstraintContainerSolver() = default;
 	
 		/**
 		 * Set the solver priority.

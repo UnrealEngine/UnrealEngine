@@ -12,7 +12,7 @@ class ILoaderAdapterSpatial : public IWorldPartitionActorLoaderInterface::ILoade
 {
 public:
 	ENGINE_API ILoaderAdapterSpatial(UWorld* InWorld);
-	virtual ~ILoaderAdapterSpatial() {}
+	virtual ~ILoaderAdapterSpatial() = default;
 
 protected:
 	//~ Begin ILoaderAdapter interface

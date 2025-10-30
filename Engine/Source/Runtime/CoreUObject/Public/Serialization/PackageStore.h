@@ -191,7 +191,7 @@ class IPackageStoreBackend
 {
 public:
 	/* Destructor. */
-	virtual ~IPackageStoreBackend() { }
+	virtual ~IPackageStoreBackend() = default;
 
 	/** Returns what possible loader types are supported by this PackageStore backend */
 	virtual EPackageLoader GetSupportedLoaders()

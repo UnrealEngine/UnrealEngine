@@ -13,7 +13,7 @@ class FMoviePipelineConfigAssetEditor :  public FBaseAssetToolkit
 public:
 
 	FMoviePipelineConfigAssetEditor(UAssetEditor* InOwningAssetEditor);
-	virtual ~FMoviePipelineConfigAssetEditor() {}
+	virtual ~FMoviePipelineConfigAssetEditor() = default;
 
 	/** FBaseAssetToolkit interface */
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;

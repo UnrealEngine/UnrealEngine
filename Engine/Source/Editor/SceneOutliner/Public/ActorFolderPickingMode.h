@@ -10,7 +10,7 @@ class FActorFolderPickingMode : public FActorMode
 {
 public:
 	UE_API FActorFolderPickingMode(SSceneOutliner* InSceneOutliner, FOnSceneOutlinerItemPicked InOnItemPicked, TWeakObjectPtr<UWorld> InSpecifiedWorldToDisplay = nullptr, const FFolder::FRootObject& InRootObject = FFolder::GetInvalidRootObject());
-	virtual ~FActorFolderPickingMode() {}
+	virtual ~FActorFolderPickingMode() = default;
 
 	/* Begin ISceneOutlinerMode Implementation */
 	UE_API virtual void OnFilterTextCommited(FSceneOutlinerItemSelection& Selection, ETextCommit::Type CommitType) override;

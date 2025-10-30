@@ -11,7 +11,7 @@ class UAnimGraphNode_Base;
 class IAnimBlueprintCompilationBracketContext
 {
 public:	
-	virtual ~IAnimBlueprintCompilationBracketContext() {}
+	virtual ~IAnimBlueprintCompilationBracketContext() = default;
 
 	// Get the message log for the current compilation
 	FCompilerResultsLog& GetMessageLog() const { return GetMessageLogImpl(); }

@@ -10,7 +10,7 @@
 class IScrollableWidget
 {
 public:
-	virtual ~IScrollableWidget() {}
+	virtual ~IScrollableWidget() = default;
 
 	/** Gets the distance that user has scrolled into the control in normalized coordinates (0 - 1) */
 	virtual FVector2D GetScrollDistance() = 0;

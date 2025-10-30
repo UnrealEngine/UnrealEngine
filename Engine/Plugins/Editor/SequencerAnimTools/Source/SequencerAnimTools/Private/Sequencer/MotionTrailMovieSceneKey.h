@@ -213,7 +213,7 @@ public:
 	FMotionTraiMovieScenelKeyTool(FMovieSceneTransformTrail* InOwningTrail)
 		: OwningTrail(InOwningTrail), SelectedKeysTransform(FTransform::Identity)
 	{}
-	~FMotionTraiMovieScenelKeyTool() {};
+	~FMotionTraiMovieScenelKeyTool() = default;
 
 	void Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, bool bTrailIsEvaluating);
 	void DrawHUD(const FSceneView* View, FCanvas* Canvas);

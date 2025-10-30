@@ -18,7 +18,7 @@ struct FSegmentedControlStyle: public FSlateWidgetStyle
 
 	SLATECORE_API FSegmentedControlStyle();
 
-	virtual ~FSegmentedControlStyle() {}
+	virtual ~FSegmentedControlStyle() = default;
 
 	SLATECORE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 

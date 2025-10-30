@@ -226,7 +226,7 @@ public:
 public:
 	UE_API FOffsetMeshRegion(FDynamicMesh3* mesh);
 
-	virtual ~FOffsetMeshRegion() {}
+	virtual ~FOffsetMeshRegion() = default;
 
 
 	/**

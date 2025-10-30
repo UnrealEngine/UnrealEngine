@@ -66,7 +66,7 @@ template<typename TSerializer, typename TDeltaActionHandler>
 class TGraphIncrementalSerialization
 {
 public:
-	virtual ~TGraphIncrementalSerialization() {}
+	virtual ~TGraphIncrementalSerialization() = default;
 
 	explicit TGraphIncrementalSerialization(UGraph* InGraph)
 	: Graph(InGraph)

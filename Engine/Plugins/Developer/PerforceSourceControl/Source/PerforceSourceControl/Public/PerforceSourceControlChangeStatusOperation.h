@@ -27,7 +27,7 @@ struct FChangelistStatusEntry
 class FPerforceSourceControlChangeStatusOperation : public FSourceControlOperationBase
 {
 public:
-	virtual ~FPerforceSourceControlChangeStatusOperation() {}
+	virtual ~FPerforceSourceControlChangeStatusOperation() = default;
 
 	virtual FName GetName() const override { return "ChangeStatus"; }
 

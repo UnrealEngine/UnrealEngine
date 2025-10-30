@@ -23,7 +23,7 @@ class URigVMEdGraphUnitNodeSpawner : public URigVMEdGraphNodeSpawner
 {
 public:
 	
-	virtual ~URigVMEdGraphUnitNodeSpawner() {}
+	virtual ~URigVMEdGraphUnitNodeSpawner() = default;
 	
 	/**
 	 * Creates a new URigVMEdGraphVariableNodeSpawner, charged with spawning 

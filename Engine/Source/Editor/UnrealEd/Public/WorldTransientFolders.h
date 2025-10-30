@@ -11,7 +11,7 @@ class FWorldTransientFolders : public FWorldFoldersImplementation
 
 public:
 	FWorldTransientFolders(UWorldFolders& Owner) : Super(Owner) {}
-	~FWorldTransientFolders() {}
+	~FWorldTransientFolders() = default;
 
 	//~ Begin FWorldFoldersImplementation
 	virtual bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder) override;

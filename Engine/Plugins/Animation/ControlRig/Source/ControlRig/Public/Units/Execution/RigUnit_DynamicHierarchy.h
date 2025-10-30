@@ -512,7 +512,7 @@ struct FRigUnit_HierarchyAddControl_Settings
 	FRigUnit_HierarchyAddControl_Settings()
 		: DisplayName(NAME_None), bSelectable(true)
 	{}
-	virtual ~FRigUnit_HierarchyAddControl_Settings(){}
+	virtual ~FRigUnit_HierarchyAddControl_Settings()= default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
@@ -613,7 +613,7 @@ struct FRigUnit_HierarchyAddControlFloat_Settings : public FRigUnit_HierarchyAdd
 		, PrimaryAxis(ERigControlAxis::X)
 		, bIsScale(false)
 	{}
-	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -739,7 +739,7 @@ struct FRigUnit_HierarchyAddControlInteger_Settings : public FRigUnit_HierarchyA
 		: FRigUnit_HierarchyAddControl_Settings()
 		, PrimaryAxis(ERigControlAxis::X)
 	{}
-	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -835,7 +835,7 @@ struct FRigUnit_HierarchyAddControlVector2D_Settings : public FRigUnit_Hierarchy
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -936,7 +936,7 @@ struct FRigUnit_HierarchyAddControlVector_Settings : public FRigUnit_HierarchyAd
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -1044,7 +1044,7 @@ struct FRigUnit_HierarchyAddControlRotator_Settings : public FRigUnit_HierarchyA
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -1177,7 +1177,7 @@ struct FRigUnit_HierarchyAddControlTransform_Settings : public FRigUnit_Hierarch
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;

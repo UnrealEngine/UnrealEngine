@@ -143,7 +143,7 @@ public:
 		/**
 		* Virtual dtor
 		*/
-		virtual ~FMeshEdgeBuilder() {}
+		virtual ~FMeshEdgeBuilder() = default;
 
 		/**
 		* Uses a hash of indices to edge lists so that it can avoid the n^2 search

@@ -82,7 +82,7 @@ private:
  */
 struct FImageStreamEndpoint
 {
-	virtual ~FImageStreamEndpoint(){}
+	virtual ~FImageStreamEndpoint()= default;
 
 	/**
 	 * Pipe the specified image data onto this end point

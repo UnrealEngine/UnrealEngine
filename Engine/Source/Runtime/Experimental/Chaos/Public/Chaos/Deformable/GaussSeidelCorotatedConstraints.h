@@ -75,7 +75,7 @@ namespace Chaos::Softs
 			InitializeCorotatedLambdas();
 		}
 
-		virtual ~FGaussSeidelCorotatedTetrahedralConstraints() {}
+		virtual ~FGaussSeidelCorotatedTetrahedralConstraints() = default;
 
 
 		void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const 

@@ -101,7 +101,7 @@ public:
 		, bForceEvaluateNextTick(true)
 	{}
 
-	virtual ~FTrail() {}
+	virtual ~FTrail() = default;
 
 	struct FNewSceneContext
 	{
@@ -187,7 +187,7 @@ public:
 	class FMotionTrailState
 	{
 	public:
-		virtual ~FMotionTrailState() {}
+		virtual ~FMotionTrailState() = default;
 		virtual void RestoreTrail(FTrailHierarchy* TrailHierarchy) = 0;
 	};
 	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const { return nullptr; }

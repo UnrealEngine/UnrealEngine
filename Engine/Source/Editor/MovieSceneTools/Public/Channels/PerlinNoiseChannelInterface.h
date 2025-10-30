@@ -47,7 +47,7 @@ class SNumericTextBlockKeyEditor : public SCompoundWidget
 struct FPerlinNoiseChannelSectionMenuExtension : TSharedFromThis<FPerlinNoiseChannelSectionMenuExtension>, ISidebarChannelExtension
 {
 	FPerlinNoiseChannelSectionMenuExtension(TArrayView<const FMovieSceneChannelHandle> InChannelHandles, const TArray<TWeakObjectPtr<UMovieSceneSection>>& InWeakSections);
-	virtual ~FPerlinNoiseChannelSectionMenuExtension() {}
+	virtual ~FPerlinNoiseChannelSectionMenuExtension() = default;
 
 	virtual TSharedPtr<ISidebarChannelExtension> ExtendMenu(FMenuBuilder& MenuBuilder, const bool bInSubMenu) override;
 

@@ -121,7 +121,7 @@ namespace Chaos
 	{
 	public:
 		FDebugSubstep() {}
-		~FDebugSubstep() {}
+		~FDebugSubstep() = default;
 
 		bool IsEnabled() const { return false; }
 

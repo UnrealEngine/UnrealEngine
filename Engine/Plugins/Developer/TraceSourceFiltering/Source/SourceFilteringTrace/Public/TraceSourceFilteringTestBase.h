@@ -20,7 +20,7 @@ class FTraceSourceFilteringTestBase : public FAutomationTestBase
 {
 public:		
 	FTraceSourceFilteringTestBase(const FString& InName, bool bIsComplex) : FAutomationTestBase(InName, bIsComplex), NumTicks(1) {}
-	virtual ~FTraceSourceFilteringTestBase() {};
+	virtual ~FTraceSourceFilteringTestBase() = default;
 
 	/** Begin FAutomationTestBase overrides */
 	virtual EAutomationTestFlags GetTestFlags() const override { return EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter; }
@@ -34,7 +34,7 @@ protected:
 	class IFilter
 	{
 	public:
-		virtual ~IFilter() {}
+		virtual ~IFilter() = default;
 	};
 
 	template<typename T>
@@ -58,7 +58,7 @@ protected:
 		{
 
 		}
-		virtual ~FFilter() {}
+		virtual ~FFilter() = default;
 
 		T* Filter;
 	};

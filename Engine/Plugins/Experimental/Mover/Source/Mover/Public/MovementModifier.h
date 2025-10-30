@@ -105,7 +105,7 @@ struct FMovementModifierBase
 	GENERATED_BODY()
 
 	UE_API FMovementModifierBase();
-	virtual ~FMovementModifierBase() {}
+	virtual ~FMovementModifierBase() = default;
 	
 	// This modifier will expire after a set amount of time if > 0. If 0, it will be ticked only once, regardless of time step. It will need to be manually ended if < 0. 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)

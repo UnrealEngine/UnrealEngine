@@ -48,7 +48,7 @@ public:
 	, bHasOverlappingVertices(false) {}
 	
     /** Destructor. */
-	virtual ~FDuplicatedVerticesBuffer() {}
+	virtual ~FDuplicatedVerticesBuffer() = default;
 
     void Init(const int32 NumVertices, const TMap<int32, TArray<int32>>& OverlappingVertices)
     {

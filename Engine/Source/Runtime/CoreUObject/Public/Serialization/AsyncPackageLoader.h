@@ -87,7 +87,7 @@ struct FAsyncLoadingThreadSettings
 class IAsyncPackageLoader
 {
 public:
-	virtual ~IAsyncPackageLoader() {}
+	virtual ~IAsyncPackageLoader() = default;
 
 	/**
 	 * Initialize loading.

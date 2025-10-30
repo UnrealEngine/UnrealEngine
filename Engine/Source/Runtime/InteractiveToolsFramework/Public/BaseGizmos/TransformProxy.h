@@ -221,7 +221,7 @@ public:
 		Proxy = ProxyIn;
 	}
 
-	virtual ~FTransformProxyChangeSource() {}
+	virtual ~FTransformProxyChangeSource() = default;
 
 	TWeakObjectPtr<UTransformProxy> Proxy;
 	TUniquePtr<FTransformProxyChange> ActiveChange;

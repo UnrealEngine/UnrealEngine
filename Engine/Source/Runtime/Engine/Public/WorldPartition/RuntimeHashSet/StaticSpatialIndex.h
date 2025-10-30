@@ -162,7 +162,7 @@ namespace FStaticSpatialIndex
 template <typename Profile>
 struct TStaticSpatialIndexDataInterface
 {
-	virtual ~TStaticSpatialIndexDataInterface() {}
+	virtual ~TStaticSpatialIndexDataInterface() = default;
 	virtual int32 GetNumBox() const = 0;
 	virtual const typename Profile::FBox& GetBox(uint32 InIndex) const = 0;
 	virtual const typename Profile::FBox* GetBoxes(uint32 InIndex, uint32& OutStride) const = 0;

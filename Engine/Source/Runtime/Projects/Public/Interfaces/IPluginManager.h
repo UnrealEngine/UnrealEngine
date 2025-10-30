@@ -111,7 +111,7 @@ class IPlugin : public TSharedFromThis<IPlugin>
 {
 public:
 	/* Virtual destructor */
-	virtual ~IPlugin(){}
+	virtual ~IPlugin()= default;
 
 	/**
 	 * Gets the plugin name.
@@ -273,7 +273,7 @@ public:
 class IPluginManager
 {
 public:
-	virtual ~IPluginManager() { }
+	virtual ~IPluginManager() = default;
 
 	/** 
 	 * Updates the list of plugins.

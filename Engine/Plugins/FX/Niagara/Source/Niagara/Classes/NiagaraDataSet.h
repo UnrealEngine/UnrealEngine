@@ -79,7 +79,7 @@ protected:
 	static FCriticalSection CritSec;
 	static TArray<FNiagaraSharedObject*> DeferredDeletionList;
 
-	virtual ~FNiagaraSharedObject() {}
+	virtual ~FNiagaraSharedObject() = default;
 };
 
 /** Buffer containing one frame of Niagara simulation data. */

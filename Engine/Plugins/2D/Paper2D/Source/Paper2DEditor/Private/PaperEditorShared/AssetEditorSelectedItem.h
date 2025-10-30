@@ -73,7 +73,7 @@ public:
 	{
 	}
 
-	virtual ~FSelectedItem() {}
+	virtual ~FSelectedItem() = default;
 };
 
 inline uint32 GetTypeHash(const FSelectedItem& Item)

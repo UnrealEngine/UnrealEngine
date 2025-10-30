@@ -23,7 +23,7 @@ class SFilterConfiguratorRow : public SMultiColumnTableRow<FFilterConfiguratorNo
 {
 public:
 	SFilterConfiguratorRow() {}
-	~SFilterConfiguratorRow() {}
+	~SFilterConfiguratorRow() = default;
 
 	SLATE_BEGIN_ARGS(SFilterConfiguratorRow) {}
 		SLATE_ARGUMENT(FFilterConfiguratorNodePtr, FilterConfiguratorNodePtr)

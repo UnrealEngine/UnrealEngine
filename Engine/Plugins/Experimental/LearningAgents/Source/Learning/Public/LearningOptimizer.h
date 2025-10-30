@@ -12,7 +12,7 @@ namespace UE::Learning
 	*/
 	struct IOptimizer
 	{
-		virtual ~IOptimizer() {};
+		virtual ~IOptimizer() = default;
 
 		/**
 		* Resize the Optimizer

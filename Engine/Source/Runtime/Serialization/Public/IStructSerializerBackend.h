@@ -202,5 +202,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IStructSerializerBackend() { }
+	virtual ~IStructSerializerBackend() = default;
 };

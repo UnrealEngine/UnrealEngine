@@ -31,7 +31,7 @@ public:
 	{
 	}
 
-	virtual ~FContextSwitchesTimingTrack() {}
+	virtual ~FContextSwitchesTimingTrack() = default;
 
 	uint32 GetTimelineIndex() const { return TimelineIndex; }
 	uint32 GetThreadId() const { return ThreadId; }

@@ -49,7 +49,7 @@ public:
 	};
 
 public:
-	virtual ~IWebBrowserSchemeHandler() {}
+	virtual ~IWebBrowserSchemeHandler() = default;
 
 	/**
 	 * Process an incoming request.
@@ -91,7 +91,7 @@ public:
 class IWebBrowserSchemeHandlerFactory
 {
 public:
-	virtual ~IWebBrowserSchemeHandlerFactory() {}
+	virtual ~IWebBrowserSchemeHandlerFactory() = default;
 
 	/**
 	 * Instantiates an appropriate handler for the given request details.

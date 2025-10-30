@@ -210,7 +210,7 @@ public:
 		ClearDirtyFlag();
 	}
 	
-	virtual ~FManagedArrayBase() {}
+	virtual ~FManagedArrayBase() = default;
 
 	FORCEINLINE void ClearDirtyFlag()
 	{

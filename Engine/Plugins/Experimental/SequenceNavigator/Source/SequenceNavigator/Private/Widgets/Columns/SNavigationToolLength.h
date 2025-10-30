@@ -17,7 +17,7 @@ public:
 	SLATE_BEGIN_ARGS(SNavigationToolLength) {}
 	SLATE_END_ARGS()
 
-	virtual ~SNavigationToolLength() override {}
+	virtual ~SNavigationToolLength() override = default;
 
 	void Construct(const FArguments& InArgs
 		, const FNavigationToolViewModelPtr& InItem

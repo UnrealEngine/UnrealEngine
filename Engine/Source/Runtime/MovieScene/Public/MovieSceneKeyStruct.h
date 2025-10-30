@@ -26,7 +26,7 @@ struct FMovieSceneKeyStruct
 	 */
 	virtual void PropagateChanges(const FPropertyChangedEvent& ChangeEvent) { }
 
-	virtual ~FMovieSceneKeyStruct() {}
+	virtual ~FMovieSceneKeyStruct() = default;
 };
 
 USTRUCT()
@@ -34,7 +34,7 @@ struct FGeneratedMovieSceneKeyStruct
 {
 	GENERATED_BODY()
 
-	virtual ~FGeneratedMovieSceneKeyStruct() {}
+	virtual ~FGeneratedMovieSceneKeyStruct() = default;
 
 	/**
 	 * Function that is called when a property is changed on this struct

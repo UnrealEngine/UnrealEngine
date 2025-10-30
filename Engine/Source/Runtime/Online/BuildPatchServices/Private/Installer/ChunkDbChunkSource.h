@@ -43,7 +43,7 @@ namespace BuildPatchServices
 	class IConstructorChunkDbChunkSource : public IConstructorChunkSource
 	{
 	public:
-		virtual ~IConstructorChunkDbChunkSource() {}
+		virtual ~IConstructorChunkDbChunkSource() = default;
 
 		/**
 		 * Get the set of chunks available in the chunkdbs which were provided to the source.
@@ -96,7 +96,7 @@ namespace BuildPatchServices
 		};
 
 	public:
-		virtual ~IChunkDbChunkSourceStat() {}
+		virtual ~IChunkDbChunkSourceStat() = default;
 
 		/**
 		 * Called when a batch of chunks are going to be loaded.

@@ -35,7 +35,7 @@ public:
 	UE_API UOpenColorIOColorTransform(const FObjectInitializer& ObjectInitializer);
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~UOpenColorIOColorTransform() {};
+	virtual ~UOpenColorIOColorTransform() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:

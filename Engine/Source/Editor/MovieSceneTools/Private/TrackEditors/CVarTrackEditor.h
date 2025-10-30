@@ -33,7 +33,7 @@ public:
 	FCVarTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FCVarTrackEditor() { }
+	virtual ~FCVarTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer .

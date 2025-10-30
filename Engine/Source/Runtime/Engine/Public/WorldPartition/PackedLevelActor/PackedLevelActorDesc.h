@@ -12,7 +12,7 @@ class FPackedLevelActorDesc : public FWorldPartitionActorDesc
 {
 public:
 	FPackedLevelActorDesc() {}
-	virtual ~FPackedLevelActorDesc() override {}
+	virtual ~FPackedLevelActorDesc() override = default;
 
 	virtual EWorldPartitionActorFilterType GetContainerFilterType() const { return EWorldPartitionActorFilterType::Packing; }
 	virtual FName GetContainerPackage() const override { return WorldAsset.GetLongPackageFName(); }

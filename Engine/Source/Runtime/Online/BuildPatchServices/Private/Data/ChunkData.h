@@ -292,7 +292,7 @@ namespace BuildPatchServices
 	class IChunkDataAccess
 	{
 	public:
-		virtual ~IChunkDataAccess() {}
+		virtual ~IChunkDataAccess() = default;
 
 		/**
 		 * Gets the thread lock on the data, must call ReleaseDataLock when finished with data.
@@ -357,7 +357,7 @@ namespace BuildPatchServices
 	class IChunkDataSerialization
 	{
 	public:
-		virtual ~IChunkDataSerialization() {}
+		virtual ~IChunkDataSerialization() = default;
 
 		/**
 		 * Loads a chunk from a file on disk or network.

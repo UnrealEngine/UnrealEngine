@@ -59,7 +59,7 @@ namespace Chaos::Softs
 			InitializeNeohookeanLambdas();
 		}
 
-		virtual ~FGaussSeidelNeohookeanTetrahedralConstraints() {}
+		virtual ~FGaussSeidelNeohookeanTetrahedralConstraints() = default;
 
 	protected:
 

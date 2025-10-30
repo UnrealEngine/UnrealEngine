@@ -71,5 +71,5 @@ protected:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IPortalServiceLocator() { }
+	virtual ~IPortalServiceLocator() = default;
 };

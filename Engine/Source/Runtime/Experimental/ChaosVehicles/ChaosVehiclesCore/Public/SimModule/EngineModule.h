@@ -91,7 +91,7 @@ namespace Chaos
 		DEFINE_CHAOSSIMTYPENAME(FEngineSimModule);
 		UE_API FEngineSimModule(const FEngineSettings& Settings);
 
-		virtual ~FEngineSimModule() {}
+		virtual ~FEngineSimModule() = default;
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 SimArrayIndex) const override
 		{

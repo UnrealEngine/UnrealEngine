@@ -24,7 +24,7 @@ class URigVMEdGraphFunctionRefNodeSpawner : public URigVMEdGraphNodeSpawner
 
 public:
 
-	virtual ~URigVMEdGraphFunctionRefNodeSpawner() {}
+	virtual ~URigVMEdGraphFunctionRefNodeSpawner() = default;
 	
 	/**
 	 * Creates a new URigVMEdGraphFunctionRefNodeSpawner, charged with spawning a function reference

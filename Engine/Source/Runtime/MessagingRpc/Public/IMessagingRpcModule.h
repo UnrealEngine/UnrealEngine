@@ -55,5 +55,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessagingRpcModule() { }
+	virtual ~IMessagingRpcModule() = default;
 };

@@ -213,7 +213,7 @@ class FBaseActorPartition
 {
 public:
 	FBaseActorPartition(UWorld* InWorld) : World(InWorld) {}
-	virtual ~FBaseActorPartition() {}
+	virtual ~FBaseActorPartition() = default;
 
 	virtual UActorPartitionSubsystem::FCellCoord GetActorPartitionHash(const FActorPartitionGetParams& GetParams) const = 0;
 	virtual APartitionActor* GetActor(const FActorPartitionIdentifier& InActorPartitionId, bool bInCreate, const UActorPartitionSubsystem::FCellCoord& InCellCoord, uint32 InGridSize, bool bInBoundsSearch, TFunctionRef<void(APartitionActor*)> InActorCreated) = 0;

@@ -14,7 +14,7 @@ public:
 		return MakeShareable( new FDefaultLayoutBlock( InRun, InRange, InSize, InTextContext, InRenderer ) );
 	}
 
-	virtual ~FDefaultLayoutBlock() {}
+	virtual ~FDefaultLayoutBlock() = default;
 
 	virtual TSharedRef< IRun > GetRun() const override { return Run; }
 	virtual FTextRange GetTextRange() const override { return Range; }

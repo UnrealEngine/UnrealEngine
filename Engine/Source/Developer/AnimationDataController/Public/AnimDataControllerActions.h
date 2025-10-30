@@ -31,7 +31,7 @@ class FAnimDataBaseAction : public FSwapChange
 {
 public:
 	UE_API virtual TUniquePtr<FChange> Execute(UObject* Object) final;
-	virtual ~FAnimDataBaseAction() {}
+	virtual ~FAnimDataBaseAction() = default;
 	UE_API virtual FString ToString() const override;
 
 protected:
@@ -43,7 +43,7 @@ class FOpenBracketAction : public FAnimDataBaseAction
 {
 public:
 	explicit FOpenBracketAction(const FString& InDescription) : Description(InDescription) {}
-	virtual ~FOpenBracketAction() {}
+	virtual ~FOpenBracketAction() = default;
 protected:
 	FOpenBracketAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -57,7 +57,7 @@ class FCloseBracketAction : public FAnimDataBaseAction
 {
 public:
 	explicit FCloseBracketAction(const FString& InDescription) : Description(InDescription) {}
-	virtual ~FCloseBracketAction() {}
+	virtual ~FCloseBracketAction() = default;
 protected:
 	FCloseBracketAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -71,7 +71,7 @@ class FAddTrackAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FAddTrackAction(const FName& InName, TArray<FTransform>&& InTransformData);
-	virtual ~FAddTrackAction() {}
+	virtual ~FAddTrackAction() = default;
 protected:
 	FAddTrackAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -86,7 +86,7 @@ class FRemoveTrackAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FRemoveTrackAction(const FName& InName);
-	virtual ~FRemoveTrackAction() {}
+	virtual ~FRemoveTrackAction() = default;
 protected:
 	FRemoveTrackAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -100,7 +100,7 @@ class FSetTrackKeysAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FSetTrackKeysAction(const FName& InName, TArray<FTransform>& InTransformData);
-	virtual ~FSetTrackKeysAction() {}
+	virtual ~FSetTrackKeysAction() = default;
 protected:
 	FSetTrackKeysAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -115,7 +115,7 @@ class FResizePlayLengthInFramesAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FResizePlayLengthInFramesAction(const IAnimationDataModel* InModel, FFrameNumber F0, FFrameNumber F1);
-	virtual ~FResizePlayLengthInFramesAction() override {}
+	virtual ~FResizePlayLengthInFramesAction() override = default;
 protected:
 	FResizePlayLengthInFramesAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -131,7 +131,7 @@ class FSetFrameRateAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FSetFrameRateAction(const IAnimationDataModel* InModel);
-	virtual ~FSetFrameRateAction() override {}
+	virtual ~FSetFrameRateAction() override = default;
 protected:
 	FSetFrameRateAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -146,7 +146,7 @@ class FAddCurveAction : public FAnimDataBaseAction
 public:
 	explicit FAddCurveAction(const FAnimationCurveIdentifier& InCurveId, int32 InFlags) : CurveId(InCurveId), Flags(InFlags) {}
 
-	virtual ~FAddCurveAction() {}
+	virtual ~FAddCurveAction() = default;
 protected:
 	FAddCurveAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -161,7 +161,7 @@ class FAddFloatCurveAction : public FAnimDataBaseAction
 {
 public:
 	explicit FAddFloatCurveAction(const FAnimationCurveIdentifier& InCurveId, int32 InFlags, const TArray<FRichCurveKey>& InKeys, const FLinearColor& InColor) : CurveId(InCurveId), Flags(InFlags), Keys(InKeys), Color(InColor) {}
-	virtual ~FAddFloatCurveAction() {}
+	virtual ~FAddFloatCurveAction() = default;
 protected:
 	FAddFloatCurveAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -178,7 +178,7 @@ class FAddTransformCurveAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FAddTransformCurveAction(const FAnimationCurveIdentifier& InCurveId, int32 InFlags, const FTransformCurve& InTransformCurve);
-	virtual ~FAddTransformCurveAction() {}
+	virtual ~FAddTransformCurveAction() = default;
 protected:
 	FAddTransformCurveAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -195,7 +195,7 @@ class FRemoveCurveAction : public FAnimDataBaseAction
 {
 public:
 	explicit FRemoveCurveAction(const FAnimationCurveIdentifier& InCurveId) : CurveId(InCurveId) {}
-	virtual ~FRemoveCurveAction() {}
+	virtual ~FRemoveCurveAction() = default;
 protected:
 	FRemoveCurveAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -209,7 +209,7 @@ class FSetCurveFlagsAction : public FAnimDataBaseAction
 {
 public:
 	explicit FSetCurveFlagsAction(const FAnimationCurveIdentifier& InCurveId, int32 InFlags, ERawCurveTrackTypes InCurveType) : CurveId(InCurveId), Flags(InFlags), CurveType(InCurveType) {}
-	virtual ~FSetCurveFlagsAction() {}
+	virtual ~FSetCurveFlagsAction() = default;
 protected:
 	FSetCurveFlagsAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -225,7 +225,7 @@ class FRenameCurveAction : public FAnimDataBaseAction
 {
 public:
 	explicit FRenameCurveAction(const FAnimationCurveIdentifier& InCurveId, const FAnimationCurveIdentifier& InNewCurveId) : CurveId(InCurveId), NewCurveId(InNewCurveId) {}
-	virtual ~FRenameCurveAction() {}
+	virtual ~FRenameCurveAction() = default;
 protected:
 	FRenameCurveAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -240,7 +240,7 @@ class FScaleCurveAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FScaleCurveAction(const FAnimationCurveIdentifier& InCurveId, float InOrigin, float InFactor, ERawCurveTrackTypes InCurveType);
-	virtual ~FScaleCurveAction() {}
+	virtual ~FScaleCurveAction() = default;
 protected:
 	FScaleCurveAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -257,7 +257,7 @@ class FAddRichCurveKeyAction : public FAnimDataBaseAction
 {
 public:
 	explicit FAddRichCurveKeyAction(const FAnimationCurveIdentifier& InCurveId, const FRichCurveKey& InKey) : CurveId(InCurveId), Key(InKey) {}
-	virtual ~FAddRichCurveKeyAction() {}
+	virtual ~FAddRichCurveKeyAction() = default;
 protected:
 	FAddRichCurveKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -273,7 +273,7 @@ class FSetRichCurveKeyAction : public FAnimDataBaseAction
 {
 public:
 	explicit FSetRichCurveKeyAction(const FAnimationCurveIdentifier& InCurveId, const FRichCurveKey& InKey) : CurveId(InCurveId), Key(InKey) {}
-	virtual ~FSetRichCurveKeyAction() {}
+	virtual ~FSetRichCurveKeyAction() = default;
 protected:
 	FSetRichCurveKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -288,7 +288,7 @@ class FRemoveRichCurveKeyAction : public FAnimDataBaseAction
 {
 public:
 	explicit FRemoveRichCurveKeyAction(const FAnimationCurveIdentifier& InCurveId, const float InTime) : CurveId(InCurveId), Time(InTime) {}
-	virtual ~FRemoveRichCurveKeyAction() {}
+	virtual ~FRemoveRichCurveKeyAction() = default;
 protected:
 	FRemoveRichCurveKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -303,7 +303,7 @@ class FSetRichCurveKeysAction : public FAnimDataBaseAction
 {
 public:
 	explicit FSetRichCurveKeysAction(const FAnimationCurveIdentifier& InCurveId, const TArray<FRichCurveKey>& InKeys) : CurveId(InCurveId), Keys(InKeys) {}
-	virtual ~FSetRichCurveKeysAction() {}
+	virtual ~FSetRichCurveKeysAction() = default;
 protected:
 	FSetRichCurveKeysAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -318,7 +318,7 @@ class FSetRichCurveAttributesAction : public FAnimDataBaseAction
 {
 public:
 	explicit FSetRichCurveAttributesAction(const FAnimationCurveIdentifier& InCurveId, const FCurveAttributes& InAttributes) : CurveId(InCurveId), Attributes(InAttributes) {}
-	virtual ~FSetRichCurveAttributesAction() {}
+	virtual ~FSetRichCurveAttributesAction() = default;
 protected:
 	FSetRichCurveAttributesAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -333,7 +333,7 @@ class FSetCurveColorAction : public FAnimDataBaseAction
 {
 public:
 	explicit FSetCurveColorAction(const FAnimationCurveIdentifier& InCurveId, const FLinearColor& InColor) : CurveId(InCurveId), Color(InColor) {}
-	virtual ~FSetCurveColorAction() {}
+	virtual ~FSetCurveColorAction() = default;
 protected:
 	FSetCurveColorAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -348,7 +348,7 @@ class FSetCurveCommentAction : public FAnimDataBaseAction
 {
 public:
 	explicit FSetCurveCommentAction(const FAnimationCurveIdentifier& InCurveId, const FString& InComment) : CurveId(InCurveId), Comment(InComment) {}
-	virtual ~FSetCurveCommentAction() {}
+	virtual ~FSetCurveCommentAction() = default;
 protected:
 	FSetCurveCommentAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -363,7 +363,7 @@ class FAddAtributeAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FAddAtributeAction(const FAnimatedBoneAttribute& InAttribute);
-	virtual ~FAddAtributeAction() {}
+	virtual ~FAddAtributeAction() = default;
 protected:
 	FAddAtributeAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -378,7 +378,7 @@ class FRemoveAtributeAction : public FAnimDataBaseAction
 {
 public:
 	explicit FRemoveAtributeAction(const FAnimationAttributeIdentifier& InAttributeId) : AttributeId(InAttributeId) {}
-	virtual ~FRemoveAtributeAction() {}
+	virtual ~FRemoveAtributeAction() = default;
 protected:
 	FRemoveAtributeAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -392,7 +392,7 @@ class FAddAtributeKeyAction : public FAnimDataBaseAction
 {
 public:
 	explicit FAddAtributeKeyAction(const FAnimationAttributeIdentifier& InAttributeId, const FAttributeKey& InKey) : AttributeId(InAttributeId), Key(InKey) {}
-	virtual ~FAddAtributeKeyAction() {}
+	virtual ~FAddAtributeKeyAction() = default;
 protected:
 	FAddAtributeKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -407,7 +407,7 @@ class FSetAtributeKeyAction : public FAnimDataBaseAction
 {
 public:
 	explicit FSetAtributeKeyAction(const FAnimationAttributeIdentifier& InAttributeId, const FAttributeKey& InKey) : AttributeId(InAttributeId), Key(InKey) {}
-	virtual ~FSetAtributeKeyAction() {}
+	virtual ~FSetAtributeKeyAction() = default;
 protected:
 	FSetAtributeKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -422,7 +422,7 @@ class FRemoveAtributeKeyAction : public FAnimDataBaseAction
 {
 public:
 	explicit FRemoveAtributeKeyAction(const FAnimationAttributeIdentifier& InAttributeId, float InTime) : AttributeId(InAttributeId), Time(InTime) {}
-	virtual ~FRemoveAtributeKeyAction() {}
+	virtual ~FRemoveAtributeKeyAction() = default;
 protected:
 	FRemoveAtributeKeyAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;
@@ -437,7 +437,7 @@ class FSetAtributeKeysAction : public FAnimDataBaseAction
 {
 public:
 	UE_API explicit FSetAtributeKeysAction(const FAnimatedBoneAttribute& InAttribute);
-	virtual ~FSetAtributeKeysAction() {}
+	virtual ~FSetAtributeKeysAction() = default;
 protected:
 	FSetAtributeKeysAction() {}
 	UE_API virtual TUniquePtr<FChange> ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller) override;

@@ -25,7 +25,7 @@ public:
 	FAnimModel(const TSharedRef<IPersonaPreviewScene>& InPreviewScene, const TSharedRef<IEditableSkeleton>& InEditableSkeleton, const TSharedRef<FUICommandList>& InCommandList);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~FAnimModel() {}
+	virtual ~FAnimModel() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Bind commands and perform any one-time initialization */

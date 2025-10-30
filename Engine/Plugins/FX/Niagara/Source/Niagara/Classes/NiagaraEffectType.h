@@ -550,7 +550,7 @@ public:
 	FParticlePerfStatsListener_EffectType()
 	{}
 
-	virtual ~FParticlePerfStatsListener_EffectType() {}
+	virtual ~FParticlePerfStatsListener_EffectType() = default;
 
 	virtual bool Tick() override;
 	virtual void TickRT() override;

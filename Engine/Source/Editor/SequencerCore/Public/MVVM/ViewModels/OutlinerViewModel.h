@@ -42,7 +42,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FOutlinerViewModel() {}
+	virtual ~FOutlinerViewModel() = default;
 
 	/**
 	 * Initialize the view model with a given root model

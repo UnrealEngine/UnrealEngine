@@ -43,7 +43,7 @@ namespace EPropertyLocation
 class IDetailCategoryBuilder
 {
 public:
-	virtual ~IDetailCategoryBuilder() {}
+	virtual ~IDetailCategoryBuilder() = default;
 	/**
 	 * Whether or not the category should be initially collapsed
 	 */

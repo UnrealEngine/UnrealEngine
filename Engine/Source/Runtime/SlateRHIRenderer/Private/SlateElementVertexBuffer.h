@@ -27,7 +27,7 @@ public:
 		, BufferUsageSize(0)
 	{}
 
-	~TSlateElementVertexBuffer() {};
+	~TSlateElementVertexBuffer() = default;
 
 	void Init( int32 MinNumVertices )
 	{
@@ -174,7 +174,7 @@ public:
 	FSlateStencilClipVertexBuffer()
 	{}
 
-	~FSlateStencilClipVertexBuffer() {};
+	~FSlateStencilClipVertexBuffer() = default;
 
 	/** Initializes the vertex buffers RHI resource. */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList)

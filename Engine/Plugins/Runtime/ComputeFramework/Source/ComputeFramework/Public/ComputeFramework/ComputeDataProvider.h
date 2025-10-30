@@ -45,7 +45,7 @@ public:
 class FComputeDataProviderRenderProxy
 {
 public:
-	virtual ~FComputeDataProviderRenderProxy() {}
+	virtual ~FComputeDataProviderRenderProxy() = default;
 
 	/** 
 	 * Called on render thread to determine invocation count and dispatch thread counts per invocation. 

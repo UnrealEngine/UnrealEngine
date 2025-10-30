@@ -8,7 +8,7 @@ class FRHICommandListImmediate;
 class ICustomResourcePool
 {
 public:
-	virtual ~ICustomResourcePool() {}
+	virtual ~ICustomResourcePool() = default;
 	virtual void Tick(FRHICommandListImmediate& RHICmdList) = 0;
 
 	static RENDERCORE_API void TickPoolElements(FRHICommandListImmediate& RHICmdList);

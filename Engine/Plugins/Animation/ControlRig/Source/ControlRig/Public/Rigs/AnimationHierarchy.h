@@ -42,7 +42,7 @@ struct FAnimationHierarchy : public FNodeHierarchyWithUserData
 	UPROPERTY()
 	TArray<FConstraintNodeData> UserData;
 
-	virtual ~FAnimationHierarchy() {};
+	virtual ~FAnimationHierarchy() = default;
 
 	virtual const void* GetUserDataImpl(int32 Index) const { return &UserData[Index]; }
 	virtual void* GetUserDataImpl(int32 Index) { return &UserData[Index]; }

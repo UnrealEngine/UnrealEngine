@@ -42,7 +42,7 @@ public:
 
 	UE_API bool operator==(const FFilterConfiguratorNode& Other) const;
 
-	virtual ~FFilterConfiguratorNode() {}
+	virtual ~FFilterConfiguratorNode() = default;
 
 	UE_API void SetAvailableFilters(TSharedPtr<TArray<TSharedPtr<FFilter>>> InAvailableFilters);
 	TSharedPtr<TArray<TSharedPtr<FFilter>>> GetAvailableFilters() { return AvailableFilters; }

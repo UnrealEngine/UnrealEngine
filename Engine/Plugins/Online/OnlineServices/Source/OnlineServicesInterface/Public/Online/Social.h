@@ -216,7 +216,7 @@ struct FBlockUser
 class ISocial
 {
 public:
-	virtual ~ISocial() {}
+	virtual ~ISocial() = default;
 
 	/**
 	 * Query the friends list

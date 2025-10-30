@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
-		virtual ~NodeImageParameterConvert() override {}
+		virtual ~NodeImageParameterConvert() override = default;
 
 	private:
 		static UE_API FNodeType StaticType;

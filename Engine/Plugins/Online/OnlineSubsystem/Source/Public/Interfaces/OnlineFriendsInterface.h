@@ -88,7 +88,7 @@ struct FFriendSettings
 {
 	FFriendSettings() {}
 
-	virtual ~FFriendSettings() {}
+	virtual ~FFriendSettings() = default;
 
 	virtual bool GetSettingValue(const FString& SettingName, FString& Value) const
 	{
@@ -405,7 +405,7 @@ protected:
 	IOnlineFriends() {};
 
 public:
-	virtual ~IOnlineFriends() {};
+	virtual ~IOnlineFriends() = default;
 
 	/**
      * Delegate used in friends list change notifications

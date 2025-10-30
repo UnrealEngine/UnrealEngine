@@ -219,7 +219,7 @@ public:
 	{
 	}
 
-	virtual ~FFilterState() {}
+	virtual ~FFilterState() = default;
 
 	void SetSelectedOperator(TSharedPtr<IFilterOperator> InOperator) { SelectedOperator = InOperator; }
 	TSharedPtr<const IFilterOperator> GetSelectedOperator() const { return SelectedOperator; }

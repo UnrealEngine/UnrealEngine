@@ -280,5 +280,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IMainFrameModule( ) { }
+	virtual ~IMainFrameModule( ) = default;
 };

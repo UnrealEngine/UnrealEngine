@@ -394,7 +394,7 @@ public:
 #endif
 	{}
 
-	virtual ~IConsoleObject() {}
+	virtual ~IConsoleObject() = default;
 
 	/**
 	 *  @return never 0, can be multi line ('\n')
@@ -1336,7 +1336,7 @@ struct IConsoleManager
 	virtual FConsoleObjectWithNameMulticastDelegate& OnConsoleObjectUnregistered() = 0;
 
 protected:
-	virtual ~IConsoleManager() { }
+	virtual ~IConsoleManager() = default;
 
 private:
 	/** Singleton for the console manager **/

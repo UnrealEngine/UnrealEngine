@@ -20,7 +20,7 @@ struct FAudioSpectrumPlotStyle : public FSlateWidgetStyle
 
 	UE_API FAudioSpectrumPlotStyle();
 
-	virtual ~FAudioSpectrumPlotStyle() {}
+	virtual ~FAudioSpectrumPlotStyle() = default;
 
 	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };

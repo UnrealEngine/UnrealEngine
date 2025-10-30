@@ -40,7 +40,7 @@ namespace Chaos
 /** Base rewind history used in the rewind data */
 struct FBaseRewindHistory
 {
-	FORCEINLINE virtual ~FBaseRewindHistory() {}
+	FORCEINLINE virtual ~FBaseRewindHistory() = default;
 
 	/** Create a new, empty instance with the same concrete type as this object */
 	virtual TUniquePtr<FBaseRewindHistory> CreateNew() const = 0;
@@ -183,7 +183,7 @@ struct TDataRewindHistory : public FBaseRewindHistory
 	{
 		DataHistory.SetNum(NumFrames);
 	}
-	FORCEINLINE virtual ~TDataRewindHistory() {}
+	FORCEINLINE virtual ~TDataRewindHistory() = default;
 
 	/** Initialize history */
 	virtual void Initialize()

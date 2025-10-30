@@ -21,7 +21,7 @@ namespace Geometry
 class FVoxelMergeMeshesOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FVoxelMergeMeshesOp() {}
+	virtual ~FVoxelMergeMeshesOp() = default;
 
 	// inputs
 	TArray<TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe>> Meshes;

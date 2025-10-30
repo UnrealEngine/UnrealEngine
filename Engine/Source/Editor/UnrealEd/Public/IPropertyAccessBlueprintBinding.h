@@ -26,7 +26,7 @@ DECLARE_DELEGATE_RetVal(FName, FOnGetPropertyAccessContextId);
 class IPropertyAccessBlueprintBinding : public IModularFeature
 {
 public:
-	virtual ~IPropertyAccessBlueprintBinding() {}
+	virtual ~IPropertyAccessBlueprintBinding() = default;
 	
 	// A context in which a Blueprint binding can take place
 	struct FContext

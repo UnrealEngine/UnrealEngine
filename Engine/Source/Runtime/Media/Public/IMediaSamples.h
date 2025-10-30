@@ -170,5 +170,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaSamples() { }
+	virtual ~IMediaSamples() = default;
 };

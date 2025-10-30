@@ -29,7 +29,7 @@ public:
 		None,
 	};
 
-	virtual ~IDetailRootObjectCustomization() {}
+	virtual ~IDetailRootObjectCustomization() = default;
 
 	/**
 	 * Called when the details panel wants to display an object header widget for a given object

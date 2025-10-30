@@ -31,7 +31,7 @@ class FPBDEvolution : public TArrayCollection
 		FSolverReal LocalDamping = (FSolverReal)0.,
 		bool bDoQuasistatics = false, 
 		bool InbUsePerParticleDamping = false);
-	~FPBDEvolution() {}
+	~FPBDEvolution() = default;
 
 	// Advance one time step. Filter the input time step if specified.
 	CHAOS_API void AdvanceOneTimeStep(const FSolverReal Dt);

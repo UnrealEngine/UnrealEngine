@@ -18,7 +18,7 @@ class FUnloadedBlueprintData : public IUnloadedBlueprintData
 public:
 	FUnloadedBlueprintData(TWeakPtr<FClassViewerNode> InClassViewerNode);
 
-	virtual ~FUnloadedBlueprintData() {}
+	virtual ~FUnloadedBlueprintData() = default;
 
 	virtual bool HasAnyClassFlags(uint32 InFlagsToCheck) const override;
 

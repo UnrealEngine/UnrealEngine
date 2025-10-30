@@ -26,7 +26,7 @@ public:
 	/**	Constructor */
 	UE_API FSceneOutlinerGutter(ISceneOutliner& Outliner);
 
-	virtual ~FSceneOutlinerGutter() {}
+	virtual ~FSceneOutlinerGutter() = default;
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::Gutter(); }
 

@@ -17,7 +17,7 @@ struct FActorRecordingSettings;
 class FMovieScene3DTransformSectionRecorderFactory : public IMovieSceneSectionRecorderFactory
 {
 public:
-	virtual ~FMovieScene3DTransformSectionRecorderFactory() {}
+	virtual ~FMovieScene3DTransformSectionRecorderFactory() = default;
 
 	virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	virtual UObject* CreateSettingsObject(class UObject* InOuter) const override { return NewObject<UMovieScene3DTransformSectionRecorderSettings>(InOuter, FName(TEXT("MovieScene3DTransformSectionRecorderSettings"))); }
@@ -62,7 +62,7 @@ public:
 		, AnimRecorder(InAnimRecorder)
 	{}
 
-	virtual ~FMovieScene3DTransformSectionRecorder() {}
+	virtual ~FMovieScene3DTransformSectionRecorder() = default;
 
 	virtual void CreateSection(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& Guid, float Time) override;
 	virtual void FinalizeSection(float CurrentTime) override;

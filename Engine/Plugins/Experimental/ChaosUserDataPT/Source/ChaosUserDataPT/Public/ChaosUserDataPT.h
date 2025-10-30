@@ -91,7 +91,7 @@ namespace Chaos
 
 	public:
 
-		virtual ~TUserDataManagerPT() { }
+		virtual ~TUserDataManagerPT() = default;
 
 		// Add or update user data associated with a particle handle
 		template <typename TParticleHandle>

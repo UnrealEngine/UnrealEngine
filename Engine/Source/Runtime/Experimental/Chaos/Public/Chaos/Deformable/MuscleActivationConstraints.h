@@ -20,7 +20,7 @@ namespace Chaos::Softs
 	public:
 		FMuscleActivationTetrahedralConstraints(){}
 
-		virtual ~FMuscleActivationTetrahedralConstraints() {}
+		virtual ~FMuscleActivationTetrahedralConstraints() = default;
 
 		void AddMuscles(const FSolverParticles& RestParticles, const Facade& FMuscleActivation, int32 VertexOffset = 0, int32 ElementOffset = 0)
 		{

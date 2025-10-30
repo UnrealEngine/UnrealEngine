@@ -40,7 +40,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageTransform() {}
+		~NodeImageTransform() = default;
 
 	private:
 

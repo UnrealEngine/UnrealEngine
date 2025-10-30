@@ -486,7 +486,7 @@ public:
 protected:
 
 	/** Virtual Destructor. */
-	virtual ~IWebBrowserWindow() { };
+	virtual ~IWebBrowserWindow() = default;
 
 private:
 	/** Delegate for veritying the window's visibility  */

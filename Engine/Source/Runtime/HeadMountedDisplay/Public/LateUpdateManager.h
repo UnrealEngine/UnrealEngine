@@ -14,7 +14,7 @@ class FLateUpdateManager
 {
 public:
 	FLateUpdateManager() {}
-	virtual ~FLateUpdateManager() {}
+	virtual ~FLateUpdateManager() = default;
 
 	/** Setup state for applying the render thread late update */
 	HEADMOUNTEDDISPLAY_API void Setup(const FTransform& ParentToWorld, USceneComponent* Component, bool bSkipLateUpdate);

@@ -40,7 +40,7 @@ public:
 
 	static SLATE_API TSharedRef< FSlateWidgetRun > Create(const TSharedRef<class FTextLayout>& TextLayout, const FRunInfo& InRunInfo, const TSharedRef< const FString >& InText, const FWidgetRunInfo& InWidgetInfo, const FTextRange& InRange);
 
-	virtual ~FSlateWidgetRun() {}
+	virtual ~FSlateWidgetRun() = default;
 
 	SLATE_API virtual FTextRange GetTextRange() const override;
 	SLATE_API virtual void SetTextRange( const FTextRange& Value ) override;

@@ -486,7 +486,7 @@ namespace UE::Cook
 class IAssetRegistryReporter
 {
 public:
-	virtual ~IAssetRegistryReporter() {}
+	virtual ~IAssetRegistryReporter() = default;
 
 	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, UE::Cook::ECookResult CookResult,
 		FSavePackageResultStruct* SavePackageResult,

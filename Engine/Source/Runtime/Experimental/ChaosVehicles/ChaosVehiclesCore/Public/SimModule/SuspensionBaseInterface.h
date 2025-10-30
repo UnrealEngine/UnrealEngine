@@ -67,7 +67,7 @@ public:
 	DEFINE_CHAOSSIMTYPENAME(FSuspensionBaseInterface);
 	FSuspensionBaseInterface() {}
 
-	virtual ~FSuspensionBaseInterface() {}
+	virtual ~FSuspensionBaseInterface() = default;
 
 	UE_API virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override;
 

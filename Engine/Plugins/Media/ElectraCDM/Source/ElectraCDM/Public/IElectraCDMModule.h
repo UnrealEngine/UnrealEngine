@@ -13,7 +13,7 @@ class IElectraCDMModule
 {
 public:
 
-	virtual ~IElectraCDMModule() { }
+	virtual ~IElectraCDMModule() = default;
 
 private:
 };

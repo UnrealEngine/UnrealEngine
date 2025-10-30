@@ -7,6 +7,6 @@ class IRunRenderer
 {
 public:
 
-	virtual ~IRunRenderer() {}
+	virtual ~IRunRenderer() = default;
 
 };

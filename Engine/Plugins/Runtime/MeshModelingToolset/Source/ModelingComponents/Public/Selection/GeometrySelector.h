@@ -165,7 +165,7 @@ struct FGeometrySelectionHandle
 class IGeometrySelectionTransformer
 {
 public:
-	virtual ~IGeometrySelectionTransformer() {}
+	virtual ~IGeometrySelectionTransformer() = default;
 
 	/** @return the IGeometrySelector that owns this Transformer */
 	virtual IGeometrySelector* GetSelector() const = 0;
@@ -234,7 +234,7 @@ public:
 	using FGeometrySelectionUpdateConfig = UE::Geometry::FGeometrySelectionUpdateConfig;
 	using FGeometrySelectionUpdateResult = UE::Geometry::FGeometrySelectionUpdateResult;
 
-	virtual ~IGeometrySelector() {}
+	virtual ~IGeometrySelector() = default;
 
 	/**
 	 * Disconnect the Selector from its target object and prepare for deletion.
@@ -503,7 +503,7 @@ private:
 class IGeometrySelectorFactory
 {
 public:
-	virtual ~IGeometrySelectorFactory() {}
+	virtual ~IGeometrySelectorFactory() = default;
 
 	/**
 	 * @return true if this Factory can build an IGeometrySelector for the provided TargetIdentifier

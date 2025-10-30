@@ -565,5 +565,5 @@ public:
 public:
 	
 	/** Virtual destructor. */
-	virtual ~ITargetDevice() { }
+	virtual ~ITargetDevice() = default;
 };

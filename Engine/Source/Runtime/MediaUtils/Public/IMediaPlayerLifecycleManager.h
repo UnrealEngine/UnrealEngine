@@ -85,7 +85,7 @@ public:
 	class IOpenRequest
 	{
 	public:
-		virtual ~IOpenRequest() {}
+		virtual ~IOpenRequest() = default;
 
 		virtual const FString& GetUrl() const = 0;
 		virtual const IMediaOptions* GetOptions() const = 0;
@@ -100,7 +100,7 @@ public:
 	class IControl
 	{
 	public:
-		virtual ~IControl() {}
+		virtual ~IControl() = default;
 
 		virtual bool SubmitOpenRequest(IOpenRequestRef && OpenRequest) = 0;
 
@@ -109,7 +109,7 @@ public:
 	};
 	typedef TSharedPtr<IControl, ESPMode::ThreadSafe> IControlRef;
 
-	virtual ~IMediaPlayerLifecycleManagerDelegate() {}
+	virtual ~IMediaPlayerLifecycleManagerDelegate() = default;
 
 	virtual bool OnMediaPlayerOpen(IControlRef Control, IOpenRequestRef OpenRequest) = 0;
 	virtual void OnMediaPlayerCreated(IControlRef Control) = 0;

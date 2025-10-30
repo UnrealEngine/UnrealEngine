@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -20,7 +20,7 @@ namespace UE::Mutable::Private
 
 	protected:
 		// Forbidden. Manage with the Ptr<> template.
-		virtual ~NodeMaterialExternal() override {}
+		virtual ~NodeMaterialExternal() override = default;
 
 	private:
 		static UE_API FNodeType StaticType;

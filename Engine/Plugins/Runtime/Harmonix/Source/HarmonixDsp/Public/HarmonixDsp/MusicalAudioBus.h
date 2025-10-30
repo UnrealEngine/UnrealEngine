@@ -14,7 +14,7 @@
 class IMusicalAudioBusOwner
 {
 public:
-	virtual ~IMusicalAudioBusOwner() {}
+	virtual ~IMusicalAudioBusOwner() = default;
 
 	virtual void BusWillDestruct(const class FMusicalAudioBus*) = 0;
 };

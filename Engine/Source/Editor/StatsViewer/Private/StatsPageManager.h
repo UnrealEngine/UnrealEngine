@@ -17,7 +17,7 @@ class FStatsPageManager
 {
 public:
 	FStatsPageManager(const FName& InName = NAME_None) : Name( InName )	{}
-	virtual ~FStatsPageManager() {}
+	virtual ~FStatsPageManager() = default;
 
 	/** Gets the instance of this manager */
 	static FStatsPageManager& Get();

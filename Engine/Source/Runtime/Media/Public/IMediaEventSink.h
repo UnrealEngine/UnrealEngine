@@ -78,5 +78,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaEventSink() { }
+	virtual ~IMediaEventSink() = default;
 };

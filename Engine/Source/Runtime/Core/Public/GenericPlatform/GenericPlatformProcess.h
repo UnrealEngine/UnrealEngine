@@ -287,7 +287,7 @@ struct FGenericPlatformProcess
 		FSemaphore(const TCHAR* InName);
 
 		/** Virtual destructor. */
-		virtual ~FSemaphore() { };
+		virtual ~FSemaphore() = default;
 
 	protected:
 

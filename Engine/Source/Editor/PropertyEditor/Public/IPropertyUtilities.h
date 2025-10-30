@@ -14,7 +14,7 @@ class FEditConditionParser;
 class IPropertyUtilities
 {
 public:
-	virtual ~IPropertyUtilities(){}
+	virtual ~IPropertyUtilities()= default;
 	virtual class FNotifyHook* GetNotifyHook() const = 0;
 	virtual bool AreFavoritesEnabled() const = 0;
 	virtual void ToggleFavorite( const TSharedRef< class FPropertyEditor >& PropertyEditor ) const = 0;

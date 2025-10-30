@@ -111,7 +111,7 @@ struct FStepDownResult
 
 struct FCharacterAsyncOutput
 {
-	virtual ~FCharacterAsyncOutput() {}
+	virtual ~FCharacterAsyncOutput() = default;
 
 	// Character Owner Data
 	FRotator Rotation;
@@ -169,7 +169,7 @@ struct FCharacterMovementComponentAsyncOutput : public Chaos::FSimCallbackOutput
 	{
 	}
 
-	virtual ~FCharacterMovementComponentAsyncOutput() {}
+	virtual ~FCharacterMovementComponentAsyncOutput() = default;
 
 public:
 	void Reset() { bIsValid = false; }
@@ -302,7 +302,7 @@ struct FRootMotionAsyncData
 // Data and implementation that lives on movement component's character owner
 struct FCharacterAsyncInput
 {
-	virtual ~FCharacterAsyncInput() {}
+	virtual ~FCharacterAsyncInput() = default;
 
 	// Character owner input
 	float JumpMaxHoldTime;
@@ -327,7 +327,7 @@ struct FCharacterAsyncInput
 // Represents the UpdatedComponent's state and implementation
 struct FUpdatedComponentAsyncInput
 {
-	virtual ~FUpdatedComponentAsyncInput() {}
+	virtual ~FUpdatedComponentAsyncInput() = default;
 
 	// base Implementation from PrimitiveComponent, this will be wrong if UpdatedComponent is SceneComponent.
 	ENGINE_API virtual bool MoveComponent(const FVector& Delta, const FQuat& NewRotationQuat, bool bSweep, FHitResult* OutHit, EMoveComponentFlags MoveFlags, ETeleportType Teleport, const FCharacterMovementComponentAsyncInput& Input, FCharacterMovementComponentAsyncOutput& Output) const;
@@ -488,7 +488,7 @@ struct FCharacterMovementComponentAsyncInput : public Chaos::FSimCallbackInput
 
 	FCharacterMovementGTInputs GTInputs;
 
-	virtual ~FCharacterMovementComponentAsyncInput() {}
+	virtual ~FCharacterMovementComponentAsyncInput() = default;
 	
 	template <typename FCharacterInput, typename FUpdatedComponentInput> 
 	void Initialize()

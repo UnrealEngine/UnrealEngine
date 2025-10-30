@@ -182,7 +182,7 @@ public:
 	SLATE_BEGIN_ARGS(SIKRigHierarchy) {}
 	SLATE_END_ARGS()
 
-    ~SIKRigHierarchy() {};
+    ~SIKRigHierarchy() = default;
 
 	void Construct(const FArguments& InArgs, TSharedRef<FIKRigEditorController> InEditorController);
 

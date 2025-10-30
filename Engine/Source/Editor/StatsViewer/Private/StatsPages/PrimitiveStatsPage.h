@@ -21,7 +21,7 @@ public:
 	virtual void OnHide() override;
 	/** End IStatsPage interface */
 
-	virtual ~FPrimitiveStatsPage() {}
+	virtual ~FPrimitiveStatsPage() = default;
 
 private:
 

@@ -18,7 +18,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDimmableExtension)
 
-	virtual ~IDimmableExtension(){}
+	virtual ~IDimmableExtension()= default;
 
 	virtual bool IsDimmed() const = 0;
 };

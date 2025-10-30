@@ -37,7 +37,7 @@ public:
 	}
 
 	/** Virtual destructor. */
-	virtual ~FSequencerPlayerBase() { }
+	virtual ~FSequencerPlayerBase() = default;
 
 public:
 	/** Index of this players pose in the set of blend slots */

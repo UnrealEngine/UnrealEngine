@@ -109,7 +109,7 @@ public:
 	/**
 	 * Default destructor
 	 */
-	virtual ~FOnlineAchievementsNull(){}
+	virtual ~FOnlineAchievementsNull()= default;
 
 	//~ Begin IOnlineAchievements Interface
 	virtual void WriteAchievements(const FUniqueNetId& PlayerId, FOnlineAchievementsWriteRef& WriteObject, const FOnAchievementsWrittenDelegate& Delegate = FOnAchievementsWrittenDelegate()) override;

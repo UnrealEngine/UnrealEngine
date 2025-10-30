@@ -18,7 +18,7 @@ namespace Geometry
 class FMeshNormalMapBaker : public FMeshImageBaker
 {
 public:
-	virtual ~FMeshNormalMapBaker() {}
+	virtual ~FMeshNormalMapBaker() = default;
 
 	//
 	// Required input data

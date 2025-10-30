@@ -56,5 +56,5 @@ public:
 protected:
 
 	/** Virtual destructor. */
-	~IAutomationWindowModule( ) { }
+	~IAutomationWindowModule( ) = default;
 };

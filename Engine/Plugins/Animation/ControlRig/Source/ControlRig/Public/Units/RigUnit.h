@@ -66,7 +66,7 @@ public:
 	{}
 
 	/** Virtual destructor */
-	virtual ~FRigUnit() {}
+	virtual ~FRigUnit() = default;
 
 	virtual FRigElementKey DetermineSpaceForPin(const FString& InPinPath, void* InUserContext) const { return FRigElementKey(); }
 	

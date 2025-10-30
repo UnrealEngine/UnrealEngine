@@ -27,7 +27,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IManifestField() { }
+	virtual ~IManifestField() = default;
 	
 	/**
 	 * Get the fields value as an FString.
@@ -57,7 +57,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IBuildManifest() { }
+	virtual ~IBuildManifest() = default;
 	
 	/**
 	 * Get the App ID that this manifest belongs to

@@ -18,7 +18,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IHotspotExtension)
 
-	virtual ~IHotspotExtension(){}
+	virtual ~IHotspotExtension()= default;
 };
 
 } // namespace Sequencer

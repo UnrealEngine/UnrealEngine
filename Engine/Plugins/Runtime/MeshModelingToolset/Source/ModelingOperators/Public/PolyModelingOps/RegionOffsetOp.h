@@ -21,7 +21,7 @@ class FDynamicMesh3;
 class FRegionOffsetOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FRegionOffsetOp() {}
+	virtual ~FRegionOffsetOp() = default;
 
 	//
 	// Inputs

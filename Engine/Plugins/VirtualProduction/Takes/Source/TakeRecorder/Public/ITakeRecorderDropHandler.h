@@ -23,7 +23,7 @@ struct ITakeRecorderDropHandler : public IModularFeature
 
 public:
 
-	virtual ~ITakeRecorderDropHandler() {}
+	virtual ~ITakeRecorderDropHandler() = default;
 
 
 	/**

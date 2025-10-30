@@ -71,7 +71,7 @@ namespace Chaos::Softs
 			C2Contribution.Init(TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.)), InMesh.Num());
 		}
 
-		virtual ~FBlendedXPBDCorotatedTetrahedralConstraints() {}
+		virtual ~FBlendedXPBDCorotatedTetrahedralConstraints() = default;
 
 		virtual void ApplyInSerial(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex) const override
 		{

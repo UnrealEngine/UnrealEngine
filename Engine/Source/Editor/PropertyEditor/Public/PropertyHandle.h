@@ -42,7 +42,7 @@ namespace EPropertyValueSetFlags
 class IPropertyHandle : public TSharedFromThis<IPropertyHandle>
 {
 public:
-	virtual ~IPropertyHandle(){}
+	virtual ~IPropertyHandle()= default;
 
 	/**
 	 * @return Whether or not the handle points to a valid property node. This can be true but GetProperty may still return null
@@ -809,7 +809,7 @@ private:
 class IPropertyHandleArray
 {
 public:
-	virtual ~IPropertyHandleArray(){}
+	virtual ~IPropertyHandleArray()= default;
 	
 	/**
 	 * Adds an item to the end of the array
@@ -895,7 +895,7 @@ public:
 class IPropertyHandleSet
 {
 public:
-	virtual ~IPropertyHandleSet(){}
+	virtual ~IPropertyHandleSet()= default;
 
 	/**
 	 * @return True if the set contains an element with a default value, false otherwise
@@ -948,7 +948,7 @@ public:
 class IPropertyHandleMap
 {
 public:
-	virtual ~IPropertyHandleMap() {}
+	virtual ~IPropertyHandleMap() = default;
 
 	/**
 	 * @return True if the map contains a key with a default value, false otherwise
@@ -1000,7 +1000,7 @@ public:
 class IPropertyHandleStruct
 {
 public:
-	virtual ~IPropertyHandleStruct() {}
+	virtual ~IPropertyHandleStruct() = default;
 
 	virtual TSharedPtr<FStructOnScope> GetStructData() const = 0;
 };
@@ -1011,7 +1011,7 @@ public:
 class IPropertyHandleOptional
 {
 public:
-	virtual ~IPropertyHandleOptional() {}
+	virtual ~IPropertyHandleOptional() = default;
 
 	/**
 	 * Get the item

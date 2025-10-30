@@ -22,7 +22,7 @@ struct FConversationChoiceData
 
 public:
 	FConversationChoiceData() { }
-	virtual ~FConversationChoiceData() { }
+	virtual ~FConversationChoiceData() = default;
 
 	virtual UScriptStruct* GetScriptStruct() const
 	{

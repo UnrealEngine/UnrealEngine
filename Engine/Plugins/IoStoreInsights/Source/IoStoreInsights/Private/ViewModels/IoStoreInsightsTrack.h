@@ -18,7 +18,7 @@ namespace UE::IoStoreInsights
 	{
 	public:
 		explicit FIoStoreInsightsTrack(FIoStoreInsightsViewSharedState& InSharedState);
-		virtual ~FIoStoreInsightsTrack() override {}
+		virtual ~FIoStoreInsightsTrack() override = default;
 
 		virtual void InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const override;
 		virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;

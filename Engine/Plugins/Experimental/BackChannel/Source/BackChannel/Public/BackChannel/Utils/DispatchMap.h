@@ -15,7 +15,7 @@ public:
 
 	UE_API FBackChannelDispatchMap();
 
-	virtual ~FBackChannelDispatchMap() {}
+	virtual ~FBackChannelDispatchMap() = default;
 
 	UE_API FDelegateHandle AddRoute(FStringView Path, FBackChannelRouteDelegate::FDelegate Delegate);
 	

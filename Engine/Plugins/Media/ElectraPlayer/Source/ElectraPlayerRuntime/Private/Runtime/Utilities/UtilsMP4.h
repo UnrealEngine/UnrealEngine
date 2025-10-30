@@ -52,7 +52,7 @@ public:
 		class FItem : public IMediaStreamMetadata::IItem
 		{
 		public:
-			~FItem() {}
+			~FItem() = default;
 			const FString& GetLanguageCode() const override
 			{ return Language; }
 			const FString& GetMimeType() const override

@@ -89,7 +89,7 @@ namespace Chaos
 			return *this;
 		}
 
-		virtual ~TBox() {}
+		virtual ~TBox() = default;
 
 		virtual Chaos::FImplicitObjectPtr CopyGeometry() const override
 		{

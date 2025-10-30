@@ -48,7 +48,7 @@ namespace Chaos
 		friend class TEventContainer;
 
 	public:
-		virtual ~IEventHandler() {}
+		virtual ~IEventHandler() = default;
 		virtual void HandleEvent(const void* EventData) const = 0;
 		virtual bool GetInterestedProxyOwners(TArray<UObject*>& Output) const = 0;
 		virtual void* GetHandler() const = 0;
@@ -113,7 +113,7 @@ namespace Chaos
 	class FEventContainerBase
 	{
 	public:
-		virtual ~FEventContainerBase() {}
+		virtual ~FEventContainerBase() = default;
 		/**
 		 * Register the delegate function that will handle the events on the game thread
 		 */

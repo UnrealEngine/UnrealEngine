@@ -21,7 +21,7 @@ struct FIKRigSettingsBase
 {
 	GENERATED_BODY()
 	
-	virtual ~FIKRigSettingsBase() {};
+	virtual ~FIKRigSettingsBase() = default;
 };
 
 // This is the base class for defining editable per-goal settings for your custom IKRig solver.
@@ -36,7 +36,7 @@ struct FIKRigGoalSettingsBase : public FIKRigSettingsBase
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Goal Settings")
 	FName Goal;
 	
-	virtual ~FIKRigGoalSettingsBase() {};
+	virtual ~FIKRigGoalSettingsBase() = default;
 };
 
 // This is the base class for defining editable per-bone settings for your custom IKRig solver.
@@ -51,7 +51,7 @@ struct FIKRigBoneSettingsBase : public FIKRigSettingsBase
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Bone Settings")
 	FName Bone;
 	
-	virtual ~FIKRigBoneSettingsBase() {};
+	virtual ~FIKRigBoneSettingsBase() = default;
 };
 
 // This is the base class for defining editable settings for your custom IKRig solver.
@@ -62,7 +62,7 @@ struct FIKRigSolverSettingsBase : public FIKRigSettingsBase
 {
 	GENERATED_BODY()
 	
-	virtual ~FIKRigSolverSettingsBase() {};
+	virtual ~FIKRigSolverSettingsBase() = default;
 };
 
 // this is the base class for creating your own solver type that integrates into the IK Rig framework/editor.
@@ -71,7 +71,7 @@ struct FIKRigSolverBase
 {
 	GENERATED_BODY()
 
-	virtual ~FIKRigSolverBase() {};
+	virtual ~FIKRigSolverBase() = default;
 
 	// get if this solver is enabled
 	bool IsEnabled() const { return bIsEnabled; };

@@ -14,7 +14,7 @@ class FPhysicsControlOperatorViewer : public IPhysicsControlOperatorViewerInterf
 {
 public:
 
-	virtual ~FPhysicsControlOperatorViewer() {}
+	virtual ~FPhysicsControlOperatorViewer() = default;
 
 	virtual void OpenOperatorNamesTab() override;
 	virtual void CloseOperatorNamesTab() override;

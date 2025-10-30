@@ -274,7 +274,7 @@ public:
 
 protected:
 	// Don't allow direct deletion of the view state, Destroy should be called instead.
-	virtual ~FSceneViewStateInterface() {}
+	virtual ~FSceneViewStateInterface() = default;
 
 	uint8 bValidEyeAdaptationBuffer : 1;
 
@@ -819,7 +819,7 @@ ENGINE_API extern TGlobalResource< FDefaultLightmapResourceClusterUniformBuffer 
 class FLightCacheInterface
 {
 public:
-	virtual ~FLightCacheInterface() {}
+	virtual ~FLightCacheInterface() = default;
 
 	// @param LightSceneProxy must not be 0
 	virtual FLightInteraction GetInteraction(const class FLightSceneProxy* LightSceneProxy) const = 0;
@@ -1292,7 +1292,7 @@ public:
 class FStaticPrimitiveDrawInterface
 {
 public:
-	virtual ~FStaticPrimitiveDrawInterface() { }
+	virtual ~FStaticPrimitiveDrawInterface() = default;
 
 	virtual void SetHitProxy(HHitProxy* HitProxy) = 0;
 
@@ -1452,7 +1452,7 @@ class FOneFrameResource
 {
 public:
 
-	virtual ~FOneFrameResource() {}
+	virtual ~FOneFrameResource() = default;
 };
 
 /** 

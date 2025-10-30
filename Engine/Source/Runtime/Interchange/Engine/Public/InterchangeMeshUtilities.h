@@ -19,7 +19,7 @@ class FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask : public FInterc
 public:
 	UE_API FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask(USkeletalMesh* InSkeletalMesh);
 
-	virtual ~FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask() {};
+	virtual ~FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask() = default;
 
 	UE_API virtual void Execute() override;
 

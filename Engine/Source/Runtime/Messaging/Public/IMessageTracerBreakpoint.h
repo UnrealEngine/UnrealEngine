@@ -34,5 +34,5 @@ public:
 protected:
 
 	/** Hidden destructor. */
-	virtual ~IMessageTracerBreakpoint() { }
+	virtual ~IMessageTracerBreakpoint() = default;
 };

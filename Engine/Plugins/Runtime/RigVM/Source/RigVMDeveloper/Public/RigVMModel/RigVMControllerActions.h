@@ -130,7 +130,7 @@ public:
 	RIGVMDEVELOPER_API FRigVMBaseAction(URigVMController* InController);
 
 	// Default destructor
-	virtual ~FRigVMBaseAction() {};
+	virtual ~FRigVMBaseAction() = default;
 
 	// Returns the controller of this action
 	RIGVMDEVELOPER_API URigVMController* GetController() const;
@@ -471,7 +471,7 @@ public:
 
 	FRigVMInjectNodeIntoPinAction();
 	FRigVMInjectNodeIntoPinAction(URigVMController* InController, URigVMInjectionInfo* InInjectionInfo);
-	virtual ~FRigVMInjectNodeIntoPinAction() {};
+	virtual ~FRigVMInjectNodeIntoPinAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMInjectNodeIntoPinAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -504,7 +504,7 @@ public:
 
 	FRigVMEjectNodeFromPinAction();
 	FRigVMEjectNodeFromPinAction(URigVMController* InController, URigVMInjectionInfo* InInjectionInfo);
-	virtual ~FRigVMEjectNodeFromPinAction() {};
+	virtual ~FRigVMEjectNodeFromPinAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMEjectNodeFromPinAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -522,7 +522,7 @@ public:
 
 	FRigVMRemoveNodesAction();
 	FRigVMRemoveNodesAction(URigVMController* InController, TArray<URigVMNode*> InNodes);
-	virtual ~FRigVMRemoveNodesAction() {};
+	virtual ~FRigVMRemoveNodesAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRemoveNodesAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -546,7 +546,7 @@ public:
 
 	FRigVMSetNodeSelectionAction();
 	FRigVMSetNodeSelectionAction(URigVMController* InController, URigVMGraph* InGraph, TArray<FName> InNewSelection);
-	virtual ~FRigVMSetNodeSelectionAction() {};
+	virtual ~FRigVMSetNodeSelectionAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeSelectionAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -570,7 +570,7 @@ public:
 
 	FRigVMSetNodePositionAction();
 	FRigVMSetNodePositionAction(URigVMController* InController, URigVMNode* InNode, const FVector2D& InNewPosition);
-	virtual ~FRigVMSetNodePositionAction() {};
+	virtual ~FRigVMSetNodePositionAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodePositionAction::StaticStruct(); }
 	virtual bool Merge(const FRigVMBaseAction* Other);
 	virtual bool Undo() override;
@@ -598,7 +598,7 @@ public:
 
 	FRigVMSetNodeSizeAction();
 	FRigVMSetNodeSizeAction(URigVMController* InController, URigVMNode* InNode, const FVector2D& InNewSize);
-	virtual ~FRigVMSetNodeSizeAction() {};
+	virtual ~FRigVMSetNodeSizeAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeSizeAction::StaticStruct(); }
 	virtual bool Merge(const FRigVMBaseAction* Other);
 	virtual bool Undo() override;
@@ -654,7 +654,7 @@ public:
 
 	FRigVMSetNodeColorAction();
 	FRigVMSetNodeColorAction(URigVMController* InController, URigVMNode* InNode, const FLinearColor& InNewColor);
-	virtual ~FRigVMSetNodeColorAction() {};
+	virtual ~FRigVMSetNodeColorAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeColorAction::StaticStruct(); }
 	virtual bool Merge(const FRigVMBaseAction* Other);
 	virtual bool Undo() override;
@@ -682,7 +682,7 @@ public:
 
 	FRigVMSetNodeCategoryAction();
 	FRigVMSetNodeCategoryAction(URigVMController* InController, URigVMCollapseNode* InNode, const FString& InNewCategory);
-	virtual ~FRigVMSetNodeCategoryAction() {};
+	virtual ~FRigVMSetNodeCategoryAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeCategoryAction::StaticStruct(); }
 	virtual bool Merge(const FRigVMBaseAction* Other);
 	virtual bool Undo() override;
@@ -711,7 +711,7 @@ public:
 
 	FRigVMSetNodeKeywordsAction();
 	FRigVMSetNodeKeywordsAction(URigVMController* InController, URigVMCollapseNode* InNode, const FString& InNewKeywords);
-	virtual ~FRigVMSetNodeKeywordsAction() {};
+	virtual ~FRigVMSetNodeKeywordsAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeKeywordsAction::StaticStruct(); }
 	virtual bool Merge(const FRigVMBaseAction* Other);
 	virtual bool Undo() override;
@@ -739,7 +739,7 @@ public:
 
 	FRigVMSetNodeDescriptionAction();
 	FRigVMSetNodeDescriptionAction(URigVMController* InController, URigVMCollapseNode* InNode, const FString& InNewDescription);
-	virtual ~FRigVMSetNodeDescriptionAction() {};
+	virtual ~FRigVMSetNodeDescriptionAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetNodeDescriptionAction::StaticStruct(); }
 	virtual bool Merge(const FRigVMBaseAction* Other);
 	virtual bool Undo() override;
@@ -767,7 +767,7 @@ public:
 
 	FRigVMSetCommentTextAction();
 	FRigVMSetCommentTextAction(URigVMController* InController, URigVMCommentNode* InNode, const FString& InNewText, const int32& InNewFontSize, const bool& bInNewBubbleVisible, const bool& bInNewColorBubble);
-	virtual ~FRigVMSetCommentTextAction() {};
+	virtual ~FRigVMSetCommentTextAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetCommentTextAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -812,7 +812,7 @@ public:
 
 	FRigVMRenameVariableAction();
 	FRigVMRenameVariableAction(URigVMController* InController, const FName& InOldVariableName, const FName& InNewVariableName);
-	virtual ~FRigVMRenameVariableAction() {};
+	virtual ~FRigVMRenameVariableAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRenameVariableAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -836,7 +836,7 @@ public:
 
 	FRigVMSetPinExpansionAction();
 	FRigVMSetPinExpansionAction(URigVMController* InController, URigVMPin* InPin, bool bNewIsExpanded);
-	virtual ~FRigVMSetPinExpansionAction() {};
+	virtual ~FRigVMSetPinExpansionAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinExpansionAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -863,7 +863,7 @@ public:
 
 	FRigVMSetPinWatchAction();
 	FRigVMSetPinWatchAction(URigVMController* InController, URigVMPin* InPin, bool bNewIsWatched);
-	virtual ~FRigVMSetPinWatchAction() {};
+	virtual ~FRigVMSetPinWatchAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinWatchAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -890,7 +890,7 @@ public:
 
 	FRigVMSetPinDisplayNameAction();
 	FRigVMSetPinDisplayNameAction(URigVMController* InController, URigVMPin* InPin, const FString& InNewDisplayName);
-	virtual ~FRigVMSetPinDisplayNameAction() {};
+	virtual ~FRigVMSetPinDisplayNameAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinDisplayNameAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -917,7 +917,7 @@ public:
 
 	FRigVMSetPinCategoryAction();
 	FRigVMSetPinCategoryAction(URigVMController* InController, URigVMPin* InPin, const FString& InNewCategory);
-	virtual ~FRigVMSetPinCategoryAction() {};
+	virtual ~FRigVMSetPinCategoryAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinCategoryAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -947,7 +947,7 @@ public:
 
 	FRigVMChangeNodePinCategoriesAction();
 	FRigVMChangeNodePinCategoriesAction(URigVMController* InController, const URigVMNode* InNode);
-	virtual ~FRigVMChangeNodePinCategoriesAction() {};
+	virtual ~FRigVMChangeNodePinCategoriesAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMChangeNodePinCategoriesAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -976,7 +976,7 @@ public:
 
 	FRigVMSetPinCategoryExpansionAction();
 	FRigVMSetPinCategoryExpansionAction(URigVMController* InController, const URigVMNode* InNode, const FString& InPinCategory);
-	virtual ~FRigVMSetPinCategoryExpansionAction() {};
+	virtual ~FRigVMSetPinCategoryExpansionAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinCategoryExpansionAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1003,7 +1003,7 @@ public:
 
 	FRigVMSetPinIndexInCategoryAction();
 	FRigVMSetPinIndexInCategoryAction(URigVMController* InController, URigVMPin* InPin, int32 InNewIndexInCategory);
-	virtual ~FRigVMSetPinIndexInCategoryAction() {};
+	virtual ~FRigVMSetPinIndexInCategoryAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinIndexInCategoryAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1030,7 +1030,7 @@ public:
 
 	FRigVMSetPinDefaultValueAction();
 	FRigVMSetPinDefaultValueAction(URigVMController* InController, URigVMPin* InPin, const FString& InNewDefaultValue);
-	virtual ~FRigVMSetPinDefaultValueAction() {};
+	virtual ~FRigVMSetPinDefaultValueAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinDefaultValueAction::StaticStruct(); }
 	virtual bool Merge(const FRigVMBaseAction* Other);
 	virtual bool Undo() override;
@@ -1064,7 +1064,7 @@ public:
 
 	FRigVMInsertArrayPinAction();
 	FRigVMInsertArrayPinAction(URigVMController* InController, URigVMPin* InArrayPin, int32 InIndex, const FString& InNewDefaultValue, const ERigVMPinDefaultValueType& InNewDefaultValueType);
-	virtual ~FRigVMInsertArrayPinAction() {};
+	virtual ~FRigVMInsertArrayPinAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMInsertArrayPinAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1094,7 +1094,7 @@ public:
 
 	FRigVMRemoveArrayPinAction();
 	FRigVMRemoveArrayPinAction(URigVMController* InController, URigVMPin* InArrayElementPin);
-	virtual ~FRigVMRemoveArrayPinAction() {};
+	virtual ~FRigVMRemoveArrayPinAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRemoveArrayPinAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1124,7 +1124,7 @@ public:
 
 	FRigVMAddLinkAction();
 	FRigVMAddLinkAction(URigVMController* InController, URigVMPin* InOutputPin, URigVMPin* InInputPin);
-	virtual ~FRigVMAddLinkAction() {};
+	virtual ~FRigVMAddLinkAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMAddLinkAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1148,7 +1148,7 @@ public:
 
 	FRigVMBreakLinkAction();
 	FRigVMBreakLinkAction(URigVMController* InController, URigVMPin* InOutputPin, URigVMPin* InInputPin);
-	virtual ~FRigVMBreakLinkAction() {};
+	virtual ~FRigVMBreakLinkAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMBreakLinkAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1175,7 +1175,7 @@ public:
 
 	FRigVMChangePinTypeAction();
 	FRigVMChangePinTypeAction(URigVMController* InController, URigVMPin* InPin, int32 InTypeIndex, bool InSetupOrphanPins, bool InBreakLinks, bool InRemoveSubPins);
-	virtual ~FRigVMChangePinTypeAction() {};
+	virtual ~FRigVMChangePinTypeAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMChangePinTypeAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1211,7 +1211,7 @@ public:
 
 	FRigVMCollapseNodesAction();
 	FRigVMCollapseNodesAction(URigVMController* InController, const TArray<URigVMNode*>& InNodes, const FString& InNodePath, const bool bIsAggregate);
-	virtual ~FRigVMCollapseNodesAction() {};
+	virtual ~FRigVMCollapseNodesAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMCollapseNodesAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1241,7 +1241,7 @@ public:
 
 	FRigVMExpandNodeAction();
 	FRigVMExpandNodeAction(URigVMController* InController, URigVMLibraryNode* InLibraryNode);
-	virtual ~FRigVMExpandNodeAction() {};
+	virtual ~FRigVMExpandNodeAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMExpandNodeAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1268,7 +1268,7 @@ public:
 
 	FRigVMRenameNodeAction();
 	FRigVMRenameNodeAction(URigVMController* InController, const FName& InOldNodeName, const FName& InNewNodeName);
-	virtual ~FRigVMRenameNodeAction() {};
+	virtual ~FRigVMRenameNodeAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRenameNodeAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1292,7 +1292,7 @@ public:
 
 	FRigVMAddExposedPinAction();
 	FRigVMAddExposedPinAction(URigVMController* InController, URigVMPin* InPin);
-	virtual ~FRigVMAddExposedPinAction() {};
+	virtual ~FRigVMAddExposedPinAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMAddExposedPinAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1325,7 +1325,7 @@ public:
 
 	FRigVMRemoveExposedPinAction();
 	FRigVMRemoveExposedPinAction(URigVMController* InController, URigVMPin* InPin);
-	virtual ~FRigVMRemoveExposedPinAction() {};
+	virtual ~FRigVMRemoveExposedPinAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRemoveExposedPinAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1361,7 +1361,7 @@ public:
 
 	FRigVMRenameExposedPinAction();
 	FRigVMRenameExposedPinAction(URigVMController* InController, const FName& InOldPinName, const FName& InNewPinName);
-	virtual ~FRigVMRenameExposedPinAction() {};
+	virtual ~FRigVMRenameExposedPinAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRenameExposedPinAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1385,7 +1385,7 @@ public:
 
 	FRigVMSetPinIndexAction();
 	FRigVMSetPinIndexAction(URigVMController* InController, URigVMPin* InPin, int32 InNewIndex);
-	virtual ~FRigVMSetPinIndexAction() {};
+	virtual ~FRigVMSetPinIndexAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetPinIndexAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1413,7 +1413,7 @@ public:
 	FRigVMSetRemappedVariableAction();
 	FRigVMSetRemappedVariableAction(URigVMController* InController, URigVMFunctionReferenceNode* InFunctionRefNode, const FName& InInnerVariableName,
 		const FName& InOldOuterVariableName, const FName& InNewOuterVariableName);
-	virtual ~FRigVMSetRemappedVariableAction() {};
+	virtual ~FRigVMSetRemappedVariableAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetRemappedVariableAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1443,7 +1443,7 @@ public:
 
 	FRigVMAddLocalVariableAction();
 	FRigVMAddLocalVariableAction(URigVMController* InController, const FRigVMGraphVariableDescription& InLocalVariable);
-	virtual ~FRigVMAddLocalVariableAction() {};
+	virtual ~FRigVMAddLocalVariableAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMAddLocalVariableAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1464,7 +1464,7 @@ public:
 
 	FRigVMRemoveLocalVariableAction();
 	FRigVMRemoveLocalVariableAction(URigVMController* InController, const FRigVMGraphVariableDescription& InLocalVariable);
-	virtual ~FRigVMRemoveLocalVariableAction() {};
+	virtual ~FRigVMRemoveLocalVariableAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRemoveLocalVariableAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1485,7 +1485,7 @@ public:
 
 	FRigVMRenameLocalVariableAction();
 	FRigVMRenameLocalVariableAction(URigVMController* InController, const FName& InOldName, const FName& InNewName);
-	virtual ~FRigVMRenameLocalVariableAction() {};
+	virtual ~FRigVMRenameLocalVariableAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRenameLocalVariableAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1508,7 +1508,7 @@ struct FRigVMChangeLocalVariableTypeAction : public FRigVMBaseAction
 public:
 	FRigVMChangeLocalVariableTypeAction();
 	FRigVMChangeLocalVariableTypeAction(URigVMController* InController, const FRigVMGraphVariableDescription& InLocalVariable, const FString& InCPPType, UObject* InCPPTypeObject);
-	virtual ~FRigVMChangeLocalVariableTypeAction() {};
+	virtual ~FRigVMChangeLocalVariableTypeAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMChangeLocalVariableTypeAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1534,7 +1534,7 @@ struct FRigVMChangeLocalVariableDefaultValueAction : public FRigVMBaseAction
 public:
 	FRigVMChangeLocalVariableDefaultValueAction();
 	FRigVMChangeLocalVariableDefaultValueAction(URigVMController* InController, const FRigVMGraphVariableDescription& InLocalVariable, const FString& InDefaultValue);
-	virtual ~FRigVMChangeLocalVariableDefaultValueAction() {};
+	virtual ~FRigVMChangeLocalVariableDefaultValueAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMChangeLocalVariableDefaultValueAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1558,7 +1558,7 @@ public:
 
 	FRigVMPromoteNodeAction();
 	FRigVMPromoteNodeAction(URigVMController* InController, const URigVMNode* InNodeToPromote, const FString& InNodePath, const FString& InFunctionDefinitionPath);
-	virtual ~FRigVMPromoteNodeAction() {};
+	virtual ~FRigVMPromoteNodeAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMPromoteNodeAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1585,7 +1585,7 @@ public:
 
 	FRigVMMarkFunctionPublicAction();
 	FRigVMMarkFunctionPublicAction(URigVMController* InController, const FName& InFunctionName, bool bInIsPublic);
-	virtual ~FRigVMMarkFunctionPublicAction() {};
+	virtual ~FRigVMMarkFunctionPublicAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMMarkFunctionPublicAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1609,7 +1609,7 @@ public:
 
 	FRigVMCreateFunctionVariantAction();
 	FRigVMCreateFunctionVariantAction(URigVMController* InController, const FName& InFunctionName, const FName& InNewFunctionName);
-	virtual ~FRigVMCreateFunctionVariantAction() {};
+	virtual ~FRigVMCreateFunctionVariantAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMCreateFunctionVariantAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1633,7 +1633,7 @@ public:
 
 	FRigVMAddFunctionVariantTagAction();
 	FRigVMAddFunctionVariantTagAction(URigVMController* InController, const FName& InFunctionName, const FRigVMTag& InTag);
-	virtual ~FRigVMAddFunctionVariantTagAction() {};
+	virtual ~FRigVMAddFunctionVariantTagAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMCreateFunctionVariantAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1657,7 +1657,7 @@ public:
 
 	FRigVMRemoveFunctionVariantTagAction();
 	FRigVMRemoveFunctionVariantTagAction(URigVMController* InController, const FName& InFunctionName, const FName& InTagName);
-	virtual ~FRigVMRemoveFunctionVariantTagAction() {};
+	virtual ~FRigVMRemoveFunctionVariantTagAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMCreateFunctionVariantAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1684,7 +1684,7 @@ public:
 	FRigVMImportFromTextAction(URigVMController* InController, URigVMNode* InNode, bool bIncludeExteriorLinks = true);
 	FRigVMImportFromTextAction(URigVMController* InController, const TArray<URigVMNode*>& InNodes, bool bIncludeExteriorLinks = true);
 	void SetContent(const TArray<URigVMNode*>& InNodes, bool bIncludeExteriorLinks = true);
-	virtual ~FRigVMImportFromTextAction() {};
+	virtual ~FRigVMImportFromTextAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMImportFromTextAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1708,7 +1708,7 @@ public:
 
 	FRigVMReplaceNodesAction();
 	FRigVMReplaceNodesAction(URigVMController* InController, const TArray<URigVMNode*>& InNodes);
-	virtual ~FRigVMReplaceNodesAction() {};
+	virtual ~FRigVMReplaceNodesAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMReplaceNodesAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1726,7 +1726,7 @@ public:
 
 	FRigVMAddTraitAction();
 	FRigVMAddTraitAction(URigVMController* InController, const URigVMNode* InNode, const FName& InTraitName, const UScriptStruct* InTraitScriptStruct, const FString& InTraitDefault, int32 InPinIndex);
-	virtual ~FRigVMAddTraitAction() {};
+	virtual ~FRigVMAddTraitAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMAddTraitAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
@@ -1759,7 +1759,7 @@ public:
 
 	FRigVMRemoveTraitAction();
 	FRigVMRemoveTraitAction(URigVMController* InController, const URigVMNode* InNode, const FName& InTraitName, const UScriptStruct* InTraitScriptStruct, const FString& InTraitDefault, int32 InPinIndex);
-	virtual ~FRigVMRemoveTraitAction() {};
+	virtual ~FRigVMRemoveTraitAction() = default;
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMRemoveTraitAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;

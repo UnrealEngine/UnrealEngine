@@ -77,7 +77,7 @@ public:
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~FSubRegionRemesher() {}
+	virtual ~FSubRegionRemesher() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void Reset()

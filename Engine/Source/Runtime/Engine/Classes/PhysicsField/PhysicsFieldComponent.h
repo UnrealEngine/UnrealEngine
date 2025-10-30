@@ -168,7 +168,7 @@ public:
 	{}
 
 	/** Destructor. */
-	~FPhysicsFieldInstance() {}
+	~FPhysicsFieldInstance() = default;
 
 	/**
 	 * Initializes the instance for the given resource.

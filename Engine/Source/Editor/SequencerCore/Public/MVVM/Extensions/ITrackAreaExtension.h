@@ -41,7 +41,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackAreaExtension)
 
-	virtual ~ITrackAreaExtension(){}
+	virtual ~ITrackAreaExtension()= default;
 
 	virtual FTrackAreaParameters GetTrackAreaParameters() const = 0;
 	virtual FViewModelVariantIterator GetTrackAreaModelList() const = 0;

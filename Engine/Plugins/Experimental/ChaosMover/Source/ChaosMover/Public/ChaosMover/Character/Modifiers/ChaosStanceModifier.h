@@ -17,7 +17,7 @@ struct FChaosStanceModifier : public FMovementModifierBase
 
 public:
 	CHAOSMOVER_API FChaosStanceModifier();
-	virtual ~FChaosStanceModifier() override {};
+	virtual ~FChaosStanceModifier() override = default;
 
 	EStanceMode ActiveStance;
 

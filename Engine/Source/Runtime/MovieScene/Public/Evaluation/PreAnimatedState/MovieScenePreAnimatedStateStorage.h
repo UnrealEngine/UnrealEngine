@@ -149,7 +149,7 @@ struct TPreAnimatedStateStorage : IPreAnimatedStorage
 	/** Interface used for restoring pre-animated state that allows an external system to control whether state should be restored or not */
 	struct IRestoreMask
 	{
-		virtual ~IRestoreMask(){}
+		virtual ~IRestoreMask()= default;
 
 		virtual bool CanRestore(const KeyType& InKey) const = 0;
 	};

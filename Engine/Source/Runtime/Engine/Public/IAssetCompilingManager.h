@@ -85,5 +85,5 @@ protected:
 		ProcessAsyncTasks(Params.bLimitExecutionTime);
 	}
 
-	virtual ~IAssetCompilingManager() {}
+	virtual ~IAssetCompilingManager() = default;
 };

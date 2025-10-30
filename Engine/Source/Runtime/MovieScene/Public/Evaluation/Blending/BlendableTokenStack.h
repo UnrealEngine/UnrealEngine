@@ -46,7 +46,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IBlendableTokenStack() {}
+	virtual ~IBlendableTokenStack() = default;
 
 	/**
 	 * Implemented by typed stacks to compute the final blended value for its data, and apply that result to the specified object

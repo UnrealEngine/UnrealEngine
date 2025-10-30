@@ -27,7 +27,7 @@ class FNiagaraEmitterInstance
 
 public:
 	explicit FNiagaraEmitterInstance(FNiagaraSystemInstance* InParentSystemInstance);
-	virtual ~FNiagaraEmitterInstance() {}
+	virtual ~FNiagaraEmitterInstance() = default;
 
 	//~Begin: Define Emitter Interface
 	virtual void Init(int32 InEmitterIdx);

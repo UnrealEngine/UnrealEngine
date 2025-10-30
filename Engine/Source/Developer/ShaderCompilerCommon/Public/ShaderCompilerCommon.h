@@ -461,7 +461,7 @@ namespace CrossCompiler
 	struct FHlslccHeader
 	{
 		UE_API FHlslccHeader();
-		virtual ~FHlslccHeader() { }
+		virtual ~FHlslccHeader() = default;
 
 		UE_API bool Read(const ANSICHAR*& ShaderSource, int32 SourceLen);
 

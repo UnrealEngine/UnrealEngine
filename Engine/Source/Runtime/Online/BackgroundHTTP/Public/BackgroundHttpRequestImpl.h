@@ -20,7 +20,7 @@ class FBackgroundHttpRequestImpl
 {
 public:
 	BACKGROUNDHTTP_API FBackgroundHttpRequestImpl();
-	virtual ~FBackgroundHttpRequestImpl() {}
+	virtual ~FBackgroundHttpRequestImpl() = default;
 
 	//This should be called from the platform level when a BG download finishes.
 	BACKGROUNDHTTP_API virtual void OnBackgroundDownloadComplete();

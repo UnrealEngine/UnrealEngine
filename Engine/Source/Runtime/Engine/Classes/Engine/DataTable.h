@@ -38,7 +38,7 @@ struct FTableRowBase
 	GENERATED_USTRUCT_BODY()
 
 	FTableRowBase() { }
-	virtual ~FTableRowBase() { }
+	virtual ~FTableRowBase() = default;
 
 	/** 
 	 * Can be overridden by subclasses; Called whenever the owning data table is imported or re-imported.

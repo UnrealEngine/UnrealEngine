@@ -218,7 +218,7 @@ private:
 class IMPCollector : public FRefCountBase
 {
 public:
-	virtual ~IMPCollector() {}
+	virtual ~IMPCollector() = default;
 
 	/**
 	 * Return a Guid that identifies the IMPCollector uniquely from all other IMPCollectors. Implement this by
@@ -263,7 +263,7 @@ public:
 class IMPCollectorMessage
 {
 public:
-	virtual ~IMPCollectorMessage() {}
+	virtual ~IMPCollectorMessage() = default;
 
 	/** Marshall the message to a CompactBinaryObject. */
 	virtual void Write(FCbWriter& Writer) const = 0;

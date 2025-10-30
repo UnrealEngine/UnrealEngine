@@ -307,7 +307,7 @@ protected:
 	virtual class FNamedOnlineSession* AddNamedSession(FName SessionName, const FOnlineSession& Session) = 0;
 
 public:
-	virtual ~IOnlineSession() {};
+	virtual ~IOnlineSession() = default;
 
 	/**
 	 * Create a session id from a string

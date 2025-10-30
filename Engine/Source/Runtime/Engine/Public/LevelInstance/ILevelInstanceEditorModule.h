@@ -13,7 +13,7 @@ class ILevelInstanceInterface;
 class ILevelInstanceEditorModule : public IModuleInterface
 {
 public:
-	virtual ~ILevelInstanceEditorModule() {}
+	virtual ~ILevelInstanceEditorModule() = default;
 
 	UE_DEPRECATED(5.5, "This method is deprecated.")
 	virtual void ActivateEditorMode() {}

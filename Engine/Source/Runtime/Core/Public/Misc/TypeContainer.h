@@ -71,7 +71,7 @@ class TTypeContainer
 	public:
 
 		/** Virtual destructor. */
-		virtual ~IInstanceProvider() { }
+		virtual ~IInstanceProvider() = default;
 
 		/**
 		 * Gets an instance of a class.
@@ -90,7 +90,7 @@ class TTypeContainer
 			: CreateFunc(MoveTemp(InCreateFunc))
 		{ }
 
-		virtual ~TFunctionInstanceProvider() override { }
+		virtual ~TFunctionInstanceProvider() override = default;
 
 		virtual TSharedPtr<void, Mode> GetInstance() override
 		{
@@ -110,7 +110,7 @@ class TTypeContainer
 			: Instance(InInstance)
 		{ }
 
-		virtual ~TSharedInstanceProvider() { }
+		virtual ~TSharedInstanceProvider() = default;
 
 		virtual TSharedPtr<void, Mode> GetInstance() override
 		{
@@ -151,7 +151,7 @@ class TTypeContainer
 			: FThreadInstanceProvider(MoveTemp(InCreateFunc))
 		{ }
 
-		virtual ~TThreadInstanceProvider() override { }
+		virtual ~TThreadInstanceProvider() override = default;
 
 		virtual TSharedPtr<void, Mode> GetInstance() override
 		{

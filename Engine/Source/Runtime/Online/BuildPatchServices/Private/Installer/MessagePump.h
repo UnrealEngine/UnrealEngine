@@ -15,7 +15,7 @@ namespace BuildPatchServices
 		/**
 		 * Virtual destructor.
 		 */
-		virtual ~IMessagePump() { }
+		virtual ~IMessagePump() = default;
 
 		/**
 		 * Sends a chunk source event message.

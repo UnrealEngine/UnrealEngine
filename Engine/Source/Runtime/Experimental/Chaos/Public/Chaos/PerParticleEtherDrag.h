@@ -14,7 +14,7 @@ namespace Chaos
 	{
 	public:
 		FPerParticleEtherDrag() {}
-		virtual ~FPerParticleEtherDrag() {}
+		virtual ~FPerParticleEtherDrag() = default;
 
 		inline void ApplyHelper(FVec3& V, FVec3& W, FReal LinearDamp, FReal AngularDamp, FReal LinearLimitSq, FReal AngularLimitSq, FReal Dt) const
 		{

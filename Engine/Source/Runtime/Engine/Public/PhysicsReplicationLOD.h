@@ -104,7 +104,7 @@ public:
 	{ 
 	}
 
-	virtual ~FPhysicsReplicationLODAsync() { }
+	virtual ~FPhysicsReplicationLODAsync() = default;
 
 private: // TSimCallbackObject Functions
 	virtual void OnPostInitialize_Internal() override;

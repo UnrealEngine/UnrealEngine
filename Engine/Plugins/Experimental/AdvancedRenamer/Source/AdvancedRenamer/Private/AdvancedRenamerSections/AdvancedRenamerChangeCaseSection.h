@@ -27,7 +27,7 @@ class FAdvancedRenamerChangeCaseSection : public FAdvancedRenamerSectionBase
 public:
 	FAdvancedRenamerChangeCaseSection();
 
-	virtual ~FAdvancedRenamerChangeCaseSection() {}
+	virtual ~FAdvancedRenamerChangeCaseSection() = default;
 
 	/** Init the given section */
 	virtual void Init(TSharedRef<IAdvancedRenamer> InRenamer) override;

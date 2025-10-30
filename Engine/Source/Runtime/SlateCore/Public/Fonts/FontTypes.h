@@ -135,7 +135,7 @@ struct FDeferredCharacterRenderData
 class ISlateFontTexture
 {
 public:
-	virtual ~ISlateFontTexture() {}
+	virtual ~ISlateFontTexture() = default;
 
 	/**
 	 * Returns the texture resource used by Slate
@@ -216,7 +216,7 @@ protected:
 class ISlateFontAtlasFactory
 {
 public:
-	virtual ~ISlateFontAtlasFactory() {}
+	virtual ~ISlateFontAtlasFactory() = default;
 	virtual FIntPoint GetAtlasSize(ESlateFontAtlasContentType InContentType) const = 0;
 	virtual TSharedRef<FSlateFontAtlas> CreateFontAtlas(ESlateFontAtlasContentType InContentType) const = 0;
 	virtual TSharedPtr<ISlateFontTexture> CreateNonAtlasedTexture(const uint32 InWidth, const uint32 InHeight, ESlateFontAtlasContentType InContentType, const TArray<uint8>& InRawData) const = 0;

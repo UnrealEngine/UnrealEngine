@@ -167,7 +167,7 @@ namespace NeuralProfile
 	class INeuralProfileManager
 	{
 	public:
-		virtual ~INeuralProfileManager() {}
+		virtual ~INeuralProfileManager() = default;
 
 		virtual void UpdateModel(int32 AllocationId, UObject* NNEModelData, FString RuntimeName) = 0;
 		virtual void RemoveModel(int32 AllocationId) = 0;

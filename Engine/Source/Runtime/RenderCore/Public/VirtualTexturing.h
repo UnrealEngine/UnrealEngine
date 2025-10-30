@@ -289,7 +289,7 @@ class IVirtualTexture
 {
 public:
 	inline IVirtualTexture() {}
-	virtual	~IVirtualTexture() {}
+	virtual	~IVirtualTexture() = default;
 
 	/**
 	 * Gives a localized mip bias for the given local vAddress.
@@ -442,7 +442,7 @@ protected:
 	friend class FVirtualTextureSystem;
 	virtual void Destroy(class FVirtualTextureSystem* InSystem) = 0;
 	virtual bool TryMapLockedTiles(class FVirtualTextureSystem* InSystem) const = 0;
-	virtual ~IAllocatedVirtualTexture() {}
+	virtual ~IAllocatedVirtualTexture() = default;
 
 	FAllocatedVTDescription Description;
 	uint32 BlockWidthInTiles;
@@ -475,7 +475,7 @@ public:
 
 protected:
 	friend class FVirtualTextureSystem;
-	virtual ~IAdaptiveVirtualTexture() {}
+	virtual ~IAdaptiveVirtualTexture() = default;
 	virtual int32 GetSpaceID() const = 0;
 	virtual void Destroy(class FVirtualTextureSystem* InSystem) = 0;
 };

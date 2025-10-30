@@ -37,7 +37,7 @@ class SConnectionWindow;
 class ITraceInsightsFrontendModule : public IModuleInterface
 {
 public:
-	virtual ~ITraceInsightsFrontendModule() {}
+	virtual ~ITraceInsightsFrontendModule() = default;
 
 	virtual bool ConnectToStore(const TCHAR* InStoreHost, uint32 InStorePort = 0) = 0;
 

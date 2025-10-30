@@ -9,7 +9,7 @@ DECLARE_DELEGATE_TwoParams(FOnQueryCompleted, FName, const TSharedRef<class FSoc
 class FSocialQueryBase : public TSharedFromThis<FSocialQueryBase>
 {
 public:
-	virtual ~FSocialQueryBase() {}
+	virtual ~FSocialQueryBase() = default;
 	virtual void ExecuteQuery() = 0;
 
 	bool HasExecuted() const { return bHasExecuted; }

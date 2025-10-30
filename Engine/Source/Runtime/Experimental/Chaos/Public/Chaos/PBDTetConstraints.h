@@ -16,7 +16,7 @@ class FPBDTetConstraints : public FPBDTetConstraintsBase
   public:
 	  FPBDTetConstraints(const FSolverParticles& InParticles, TArray<TVec4<int32>>&& InConstraints, const FSolverReal InStiffness = (FSolverReal)1)
 	    : Base(InParticles, MoveTemp(InConstraints), InStiffness) {}
-	virtual ~FPBDTetConstraints() override {}
+	virtual ~FPBDTetConstraints() override = default;
 
 	void Apply(FSolverParticles& InParticles, const FReal dt) const
 	{

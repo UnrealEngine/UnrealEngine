@@ -55,7 +55,7 @@ class IConcertRemoteEndpoint
 {
 public:
 	/** Virtual destructor */
-	virtual ~IConcertRemoteEndpoint() {}
+	virtual ~IConcertRemoteEndpoint() = default;
 	
 	/** Get the context for this remote endpoint */
 	virtual const FConcertEndpointContext& GetEndpointContext() const = 0;
@@ -98,7 +98,7 @@ class IConcertLocalEndpoint
 {
 public:
 	/** Virtual destructor */
-	virtual ~IConcertLocalEndpoint() {}
+	virtual ~IConcertLocalEndpoint() = default;
 
 	/** Get the context for this endpoint. */
 	virtual const FConcertEndpointContext& GetEndpointContext() const = 0;

@@ -36,7 +36,7 @@ struct FChooserColumnBase
 	GENERATED_BODY()
 
 public:
-	virtual ~FChooserColumnBase() {}
+	virtual ~FChooserColumnBase() = default;
 	virtual void PostLoad() {}
 
 	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const {}

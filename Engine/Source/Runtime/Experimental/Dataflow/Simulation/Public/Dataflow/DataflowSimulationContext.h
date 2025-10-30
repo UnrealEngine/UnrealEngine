@@ -20,7 +20,7 @@ namespace UE::Dataflow
 				: Super(InOwner)
 		{}
 		
-		virtual ~TSimulationContext() override {};
+		virtual ~TSimulationContext() override = default;
 		
 		/** Set the timing infos */
 		void SetTimingInfos(const float DeltaSeconds, const float TimeSeconds) {DeltaTime = DeltaSeconds; SimulationTime = TimeSeconds;}

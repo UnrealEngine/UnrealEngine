@@ -20,5 +20,5 @@ public:
 
 public:
 	/** Virtual destructor. */
-	virtual ~ILiveLinkComponentsModule() { }
+	virtual ~ILiveLinkComponentsModule() = default;
 };

@@ -83,7 +83,7 @@ class IDesktopPlatform
 {
 public:
 	/** Virtual destructor */
-	virtual ~IDesktopPlatform() {}
+	virtual ~IDesktopPlatform() = default;
 
 	/** 
 	 * Opens the "open file" dialog for the platform.

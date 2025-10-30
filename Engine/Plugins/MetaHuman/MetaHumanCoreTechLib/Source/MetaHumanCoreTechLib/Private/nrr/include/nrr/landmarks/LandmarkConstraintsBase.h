@@ -49,7 +49,7 @@ public:
     static constexpr const char* ConfigName() { return "Landmark Constraints Configuration"; }
 
 public:
-    virtual ~LandmarkConstraintsBase() {}
+    virtual ~LandmarkConstraintsBase() = default;
 
     /**
      * Evaluates landmarks and curves according to the configuration parameters.

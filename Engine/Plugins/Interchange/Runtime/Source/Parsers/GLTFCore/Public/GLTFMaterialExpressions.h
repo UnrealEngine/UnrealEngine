@@ -42,7 +42,7 @@ namespace GLTF
 	class FMaterialExpression
 	{
 	public:
-		virtual ~FMaterialExpression() {}
+		virtual ~FMaterialExpression() = default;
 
 		virtual FMaterialExpressionInput* GetInput(int32 Index)
 		{
@@ -113,7 +113,7 @@ namespace GLTF
 	class FMaterialExpressionParameter : public FMaterialExpression
 	{
 	public:
-		virtual ~FMaterialExpressionParameter() {}
+		virtual ~FMaterialExpressionParameter() = default;
 
 		UE_API void         SetName(const TCHAR* Name);
 		UE_API const TCHAR* GetName() const;

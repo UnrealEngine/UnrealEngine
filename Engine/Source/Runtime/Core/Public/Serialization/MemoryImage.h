@@ -48,7 +48,7 @@ class FMemoryImageString;
 class FPointerTableBase
 {
 public:
-	virtual ~FPointerTableBase() {}
+	virtual ~FPointerTableBase() = default;
 	virtual int32 AddIndexedPointer(const FTypeLayoutDesc& TypeDesc, void* Ptr) = 0;
 	virtual void* GetIndexedPointer(const FTypeLayoutDesc& TypeDesc, uint32 i) const = 0;
 

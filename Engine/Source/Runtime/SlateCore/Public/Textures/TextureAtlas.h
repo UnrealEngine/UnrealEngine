@@ -261,7 +261,7 @@ struct FAtlasSlotInfo
 class ISlateTextureAtlasFactory
 {
 public:
-	virtual ~ISlateTextureAtlasFactory() {}
+	virtual ~ISlateTextureAtlasFactory() = default;
 	virtual TUniquePtr<FSlateTextureAtlas> CreateTextureAtlas(int32 AtlasSize, int32 AtlasStride, ESlateTextureAtlasPaddingStyle PaddingStyle, bool bUpdatesAfterInitialization) const = 0;
 
 	virtual TUniquePtr<FSlateShaderResource> CreateNonAtlasedTexture(const uint32 InWidth, const uint32 InHeight, const TArray<uint8>& InRawData) const = 0;
@@ -284,7 +284,7 @@ class FSlateFlushableAtlasCache
 public:
 	FSlateFlushableAtlasCache(const FAtlasFlushParams* InFlushParams);
 
-	virtual ~FSlateFlushableAtlasCache() {}
+	virtual ~FSlateFlushableAtlasCache() = default;
 
 	/** 
 	 * Called when this cache must be flushed 
@@ -328,7 +328,7 @@ class ISlateAtlasProvider
 {
 public:
 	/** Virtual destructor */
-	virtual ~ISlateAtlasProvider() {}
+	virtual ~ISlateAtlasProvider() = default;
 
 	/** Get the number of atlas pages this atlas provider has available when calling GetAtlasPageResource */
 	virtual int32 GetNumAtlasPages() const = 0;

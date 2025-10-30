@@ -69,7 +69,7 @@ public:
 		const FSolverVec2& RestAngleValue,
 		ERestAngleConstructionType RestAngleConstructionType);
 
-	virtual ~FXPBDAnisotropicBendingConstraints() override {}
+	virtual ~FXPBDAnisotropicBendingConstraints() override = default;
 
 	template<typename SolverParticlesOrRange>
 	CHAOS_API void Init(const SolverParticlesOrRange& InParticles);

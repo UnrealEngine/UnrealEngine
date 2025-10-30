@@ -92,7 +92,7 @@ public:
 	{
 	}
 
-	virtual ~FPopupLayer() { }
+	virtual ~FPopupLayer() = default;
 	
 	virtual TSharedRef<SWidget> GetHost() { return HostWidget; }
 	virtual TSharedRef<SWidget> GetContent() { return PopupContent; }

@@ -9,7 +9,7 @@ namespace BuildPatchServices
 	class IChunkDeltaOptimiser
 	{
 	public:
-		virtual ~IChunkDeltaOptimiser() {}
+		virtual ~IChunkDeltaOptimiser() = default;
 		virtual bool Run() = 0;
 	};
 

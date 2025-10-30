@@ -17,7 +17,7 @@
 class IRewindDebuggerRuntimeExtension : public IModularFeature
 {
 public:
-	virtual ~IRewindDebuggerRuntimeExtension() {}
+	virtual ~IRewindDebuggerRuntimeExtension() = default;
 	
 	static UE_API const FName ModularFeatureName;
 

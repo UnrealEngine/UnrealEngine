@@ -34,7 +34,7 @@ namespace UE::Chaos::ClothAsset
 		friend class FSKMClothingSimulation;
 
 		FSKMClothingSimulationContext() : IClothingSimulationContext() {}
-		virtual ~FSKMClothingSimulationContext() override {}
+		virtual ~FSKMClothingSimulationContext() override = default;
 
 		/** Simulation timestep. */
 		float DeltaTime = 0.f;

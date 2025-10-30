@@ -25,7 +25,7 @@ DECLARE_MULTICAST_DELEGATE(FOnSessionStateChanged);
 class IWorldTraceFilter : public TSharedFromThis<IWorldTraceFilter>
 {
 public:
-	virtual ~IWorldTraceFilter() {}
+	virtual ~IWorldTraceFilter() = default;
 	virtual FText GetDisplayText() = 0;
 	virtual FText GetToolTipText() = 0;
 	virtual TSharedRef<SWidget> GenerateWidget() = 0;
@@ -35,7 +35,7 @@ public:
 class ISessionSourceFilterService : public TSharedFromThis<ISessionSourceFilterService>
 {
 public:
-	virtual ~ISessionSourceFilterService() {}
+	virtual ~ISessionSourceFilterService() = default;
 
 	/** Delegate which gets broadcast-ed whenever the contained data (state) changes */
 	virtual FOnSessionStateChanged& GetOnSessionStateChanged() = 0;

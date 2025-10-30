@@ -224,7 +224,7 @@ struct FErrorInterpolationSettings
 		, MinimumLinearThreshold(0.1f)
 		, MinimumAngularThreshold(0.001f)
 	{}
-	~FErrorInterpolationSettings() { }
+	~FErrorInterpolationSettings() = default;
 
 	/** How long in seconds to apply error correction over */
 	float ErrorCorrectionDuration;
@@ -261,7 +261,7 @@ struct FProxyInterpolationBase
 		: PullDataInterpIdx_External(PullDataInterpIdx)
 		, InterpChannel_External(InterpChannel)
 	{}
-	virtual ~FProxyInterpolationBase() { }
+	virtual ~FProxyInterpolationBase() = default;
 
 	int32 GetPullDataInterpIdx_External() const { return PullDataInterpIdx_External; }
 	void SetPullDataInterpIdx_External(const int32 Idx) { PullDataInterpIdx_External = Idx; }
@@ -328,7 +328,7 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 
 	FProxyInterpolationError(const int32 PullDataInterpIdx = INDEX_NONE, const int32 InterpChannel = 0) : Super(PullDataInterpIdx, InterpChannel)
 	{}
-	virtual ~FProxyInterpolationError() { }
+	virtual ~FProxyInterpolationError() = default;
 
 	static const EProxyInterpolationType InterpolationType = EProxyInterpolationType::ErrorLinear;
 	virtual const EProxyInterpolationType GetInterpolationType() const override { return FProxyInterpolationError::InterpolationType; }
@@ -397,7 +397,7 @@ struct FProxyInterpolationErrorVelocity : FProxyInterpolationError
 
 	FProxyInterpolationErrorVelocity(const int32 PullDataInterpIdx = INDEX_NONE, const int32 InterpChannel = 0) : Super(PullDataInterpIdx, InterpChannel)
 	{}
-	virtual ~FProxyInterpolationErrorVelocity() { }
+	virtual ~FProxyInterpolationErrorVelocity() = default;
 
 	static const EProxyInterpolationType InterpolationType = EProxyInterpolationType::ErrorVelocity;
 	virtual const EProxyInterpolationType GetInterpolationType() const override { return FProxyInterpolationErrorVelocity::InterpolationType; }

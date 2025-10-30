@@ -31,7 +31,7 @@ class FSceneOutlinerPinnedColumn : public ISceneOutlinerColumn
 public:
 	FSceneOutlinerPinnedColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
 
-	virtual ~FSceneOutlinerPinnedColumn() {}
+	virtual ~FSceneOutlinerPinnedColumn() = default;
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::Pinned(); }
 

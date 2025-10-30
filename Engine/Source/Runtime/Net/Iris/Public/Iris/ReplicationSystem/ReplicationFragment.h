@@ -179,7 +179,7 @@ public:
 	FReplicationFragment& operator=(const FReplicationFragment&) = delete;
 
 	explicit FReplicationFragment(EReplicationFragmentTraits InTraits) : Traits(InTraits) {}
-	virtual ~FReplicationFragment() {}
+	virtual ~FReplicationFragment() = default;
 
 	/** Traits */
 	inline EReplicationFragmentTraits GetTraits() const { return Traits; }

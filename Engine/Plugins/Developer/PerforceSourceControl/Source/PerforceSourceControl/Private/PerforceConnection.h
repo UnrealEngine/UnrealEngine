@@ -14,7 +14,7 @@ struct FScWorkspaceInfo;
 class FP4Record : public TMap<FString, FString>
 {
 public:
-	virtual ~FP4Record() {}
+	virtual ~FP4Record() = default;
 
 	const FString& operator()(const FString& Key) const
 	{

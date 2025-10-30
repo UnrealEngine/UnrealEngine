@@ -7,7 +7,7 @@
 class IWebBrowserPopupFeatures
 {
 public:
-	virtual ~IWebBrowserPopupFeatures() {};
+	virtual ~IWebBrowserPopupFeatures() = default;
 
 	virtual int GetX() const = 0;
 	virtual bool IsXSet() const = 0;

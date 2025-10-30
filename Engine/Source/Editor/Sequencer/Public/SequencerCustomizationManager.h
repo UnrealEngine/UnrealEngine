@@ -129,7 +129,7 @@ private:
 class ISequencerCustomization
 {
 public:
-	virtual ~ISequencerCustomization() {}
+	virtual ~ISequencerCustomization() = default;
 	virtual void RegisterSequencerCustomization(FSequencerCustomizationBuilder& Builder) = 0;
 	virtual void UnregisterSequencerCustomization() = 0;
 };

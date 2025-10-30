@@ -70,7 +70,7 @@ public:
 		bool bUse3dRestLengths,
 		bool bTrimKinematicConstraints = false);
 
-	virtual ~FXPBDStretchBiasElementConstraints() {}
+	virtual ~FXPBDStretchBiasElementConstraints() = default;
 
 	void Init()
 	{ 

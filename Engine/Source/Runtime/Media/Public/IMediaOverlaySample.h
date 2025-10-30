@@ -90,6 +90,6 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaOverlaySample() { }
+	virtual ~IMediaOverlaySample() = default;
 
 };

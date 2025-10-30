@@ -2480,7 +2480,7 @@ class FRHIRenderQueryPool : public FRHIResource
 {
 public:
 	FRHIRenderQueryPool() : FRHIResource(RRT_RenderQueryPool) {}
-	virtual ~FRHIRenderQueryPool() {};
+	virtual ~FRHIRenderQueryPool() = default;
 	virtual FRHIPooledRenderQuery AllocateQuery() = 0;
 
 private:
@@ -4018,7 +4018,7 @@ public:
 		, bIsLocked(false)
 	{}
 
-	virtual ~FRHIStagingBuffer() {}
+	virtual ~FRHIStagingBuffer() = default;
 
 	virtual void *Lock(uint32 Offset, uint32 NumBytes) = 0;
 	virtual void Unlock() = 0;
@@ -4037,7 +4037,7 @@ public:
 		: FRHIStagingBuffer()
 	{}
 
-	~FGenericRHIStagingBuffer() {}
+	~FGenericRHIStagingBuffer() = default;
 
 	RHI_API virtual void* Lock(uint32 Offset, uint32 NumBytes) final override;
 	RHI_API virtual void Unlock() final override;
@@ -4328,7 +4328,7 @@ class FRHICustomPresent : public FRHIResource
 public:
 	FRHICustomPresent() : FRHIResource(RRT_CustomPresent) {}
 	
-	virtual ~FRHICustomPresent() {} // should release any references to D3D resources.
+	virtual ~FRHICustomPresent() = default; // should release any references to D3D resources.
 	
 	// Called when viewport is resized.
 	virtual void OnBackBufferResize() = 0;

@@ -919,7 +919,7 @@ public:
 		Position = TriangleList[ 0 ].V0_Pos;
 	};
 
-	virtual ~FCanvasTriangleItem(){};
+	virtual ~FCanvasTriangleItem()= default;
 
 	/* Set all 3 points of triangle */
 	void SetPoints( const FVector2D& InPointA, const FVector2D& InPointB, const FVector2D& InPointC )

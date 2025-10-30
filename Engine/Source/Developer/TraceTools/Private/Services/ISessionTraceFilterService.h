@@ -41,7 +41,7 @@ struct FTraceStats
 class ISessionTraceFilterService : public TSharedFromThis<ISessionTraceFilterService>
 {
 public:
-	virtual ~ISessionTraceFilterService() {}
+	virtual ~ISessionTraceFilterService() = default;
 
 	/** Returns the root level set of objects. */
 	virtual void GetRootObjects(TArray<FTraceObjectInfo>& OutObjects) const = 0;

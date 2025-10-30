@@ -20,7 +20,7 @@ namespace Geometry
 class FQuickAxisRotator : public FQuickTransformer
 {
 public:
-	virtual ~FQuickAxisRotator() override {}
+	virtual ~FQuickAxisRotator() override = default;
 
 	/**
 	 * Set up internal data structures

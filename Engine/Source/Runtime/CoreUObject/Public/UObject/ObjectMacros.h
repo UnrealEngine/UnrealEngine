@@ -2439,7 +2439,7 @@ class FRestoreForUObjectOverwrite
 {
 public:
 	/** virtual destructor **/
-	virtual ~FRestoreForUObjectOverwrite() {}
+	virtual ~FRestoreForUObjectOverwrite() = default;
 	/** Called once the new object has been reinitialized 
 	**/
 	virtual void Restore() const=0;

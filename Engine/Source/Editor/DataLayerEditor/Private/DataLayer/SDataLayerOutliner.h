@@ -18,7 +18,7 @@ public:
 	}
 
 	SDataLayerOutliner() {}
-	virtual ~SDataLayerOutliner() {}
+	virtual ~SDataLayerOutliner() = default;
 
 	void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) override;
 private:

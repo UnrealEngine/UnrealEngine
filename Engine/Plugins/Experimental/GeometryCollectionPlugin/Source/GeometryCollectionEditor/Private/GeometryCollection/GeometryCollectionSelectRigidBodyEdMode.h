@@ -26,7 +26,7 @@ public:
 	static bool IsModeActive();
 
 	FGeometryCollectionSelectRigidBodyEdMode() : bIsHoveringGeometryCollection(false) {}
-	virtual ~FGeometryCollectionSelectRigidBodyEdMode() {}
+	virtual ~FGeometryCollectionSelectRigidBodyEdMode() = default;
 
 	/* FEdMode interface */
 	virtual void Enter() override { EnableTransformSelectionMode(true); }

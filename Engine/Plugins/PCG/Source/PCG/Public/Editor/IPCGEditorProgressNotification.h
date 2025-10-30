@@ -8,7 +8,7 @@
 class IPCGEditorProgressNotification : public TSharedFromThis<IPCGEditorProgressNotification>
 {
 public:
-	virtual ~IPCGEditorProgressNotification() {}
+	virtual ~IPCGEditorProgressNotification() = default;
 	
 	virtual void Update(uint32 NumRemainingTasks) = 0;
 

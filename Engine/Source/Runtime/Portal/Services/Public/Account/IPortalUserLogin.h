@@ -30,7 +30,7 @@ public:
 
 public:
 
-	virtual ~IPortalUserLogin() { }
+	virtual ~IPortalUserLogin() = default;
 };
 
 Expose_TNameOf(IPortalUserLogin);

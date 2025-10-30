@@ -34,7 +34,7 @@ class FTextInfoColumn : public ISceneOutlinerColumn
 		 */
 		UE_API FTextInfoColumn(ISceneOutliner& Outliner, const FName InColumnName, const FGetTextForItem& InGetTextForItem, const FText InColumnToolTip);
 
-		virtual ~FTextInfoColumn() {}
+		virtual ~FTextInfoColumn() = default;
 
 		// Factory function to create a TextInfoColumn (This column is not registered by default because of it's requirements and therefore requires a factory!)
 		static UE_API TSharedRef<ISceneOutlinerColumn> CreateTextInfoColumn(ISceneOutliner& Outliner, const FName InColumnName, const FGetTextForItem InGetTextForItem, const FText InColumnToolTip);

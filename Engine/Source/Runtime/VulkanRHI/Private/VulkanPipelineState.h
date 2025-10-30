@@ -30,7 +30,7 @@ public:
 	{
 	}
 
-	virtual ~FVulkanCommonPipelineDescriptorState() {}
+	virtual ~FVulkanCommonPipelineDescriptorState() = default;
 
 	const FVulkanDSetsKey& GetDSetsKey() const
 	{

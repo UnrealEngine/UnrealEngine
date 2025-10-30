@@ -151,7 +151,7 @@ public:
     SparseJacobian(const SparseMatrixConstPtr<T>& sparseMatrix, int startCol)
         : Jacobian<T>(int(sparseMatrix->rows()), startCol, int(sparseMatrix->cols()))
         , m_sparseMatrix(sparseMatrix) {}
-    virtual ~SparseJacobian() {}
+    virtual ~SparseJacobian() = default;
 
     virtual bool IsSparse() const final override { return true; }
 
@@ -219,7 +219,7 @@ public:
     DenseJacobian(const std::shared_ptr<const DenseMatrixType>& denseMatrix, int startCol)
         : Jacobian<T>(int(denseMatrix->rows()), startCol, startCol + int(denseMatrix->cols()))
         , m_denseMatrix(denseMatrix) {}
-    virtual ~DenseJacobian() {}
+    virtual ~DenseJacobian() = default;
 
     virtual bool IsSparse() const final override { return false; }
 

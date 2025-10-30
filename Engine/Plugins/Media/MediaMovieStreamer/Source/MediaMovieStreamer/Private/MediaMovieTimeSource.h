@@ -16,7 +16,7 @@ class FMediaMovieTimeSource
 public:
 
 	/** Virtual destructor. */
-	virtual ~FMediaMovieTimeSource() { }
+	virtual ~FMediaMovieTimeSource() = default;
 
 public:
 

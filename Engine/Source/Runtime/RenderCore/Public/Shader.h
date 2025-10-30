@@ -1251,7 +1251,7 @@ public:
 	class FParameters
 	{
 	public:
-		virtual ~FParameters(){}
+		virtual ~FParameters()= default;
 	};
 
 	typedef class FShader* (*ConstructSerializedType)();

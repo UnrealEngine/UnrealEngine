@@ -23,6 +23,6 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IPortalApplicationWindow() { }
+	virtual ~IPortalApplicationWindow() = default;
 };
 Expose_TNameOf(IPortalApplicationWindow);

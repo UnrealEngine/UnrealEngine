@@ -384,7 +384,7 @@ class SAnimAttributeViewer : public SCompoundWidget
 	SLATE_END_ARGS()
 	
 	UE_API void Construct( const FArguments& InArgs, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene);	
-	virtual ~SAnimAttributeViewer() override {}	
+	virtual ~SAnimAttributeViewer() override = default;
 	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 protected:

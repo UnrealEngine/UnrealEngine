@@ -67,7 +67,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IOutlinerColumn() { }
+	virtual ~IOutlinerColumn() = default;
 
 };
 

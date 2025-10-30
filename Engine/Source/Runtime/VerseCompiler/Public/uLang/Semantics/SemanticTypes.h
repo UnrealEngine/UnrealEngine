@@ -138,7 +138,7 @@ class CTypeBase
 {
 public:
     CTypeBase(CSemanticProgram& Program): _Program(Program) {}
-    virtual ~CTypeBase() {}
+    virtual ~CTypeBase() = default;
 
     CSemanticProgram& GetProgram() const { return _Program; }
 

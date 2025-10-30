@@ -37,7 +37,7 @@ protected:
 
 public:
 	SchedulerObserverSource() = default;
-	virtual ~SchedulerObserverSource() {}
+	virtual ~SchedulerObserverSource() = default;
 };
 typedef std::shared_ptr<SchedulerObserverSource> SchedulerObserverSourcePtr;
 

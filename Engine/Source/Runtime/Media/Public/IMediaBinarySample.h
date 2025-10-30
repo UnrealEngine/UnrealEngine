@@ -73,5 +73,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaBinarySample() { }
+	virtual ~IMediaBinarySample() = default;
 };

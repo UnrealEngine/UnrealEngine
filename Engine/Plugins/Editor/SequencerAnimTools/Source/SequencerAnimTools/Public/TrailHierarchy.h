@@ -57,7 +57,7 @@ struct FTrailVisibilityManager
 class ITrailHierarchyRenderer
 {
 public:
-	virtual ~ITrailHierarchyRenderer() {}
+	virtual ~ITrailHierarchyRenderer() = default;
 	virtual void Render(const FSceneView* View, FPrimitiveDrawInterface* PDI) = 0;
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) = 0;
 };
@@ -93,7 +93,7 @@ public:
 		, VisibilityManager()
 	{}
 
-	virtual ~FTrailHierarchy() {}
+	virtual ~FTrailHierarchy() = default;
 
 	virtual void Initialize() = 0;
 	virtual void Destroy() = 0; // TODO: make dtor?

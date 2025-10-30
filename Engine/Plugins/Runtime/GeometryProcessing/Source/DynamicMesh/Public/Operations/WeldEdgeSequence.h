@@ -67,7 +67,7 @@ public:
 		, EdgeSpanToKeep(SpanKeep)
 	{
 	}
-	virtual ~FWeldEdgeSequence() {}
+	virtual ~FWeldEdgeSequence() = default;
 
 
 	/**

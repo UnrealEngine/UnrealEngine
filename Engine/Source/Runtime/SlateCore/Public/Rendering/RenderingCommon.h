@@ -472,7 +472,7 @@ typedef TArray<SlateIndex> FSlateIndexArray;
 class ISlateViewport
 {
 public:
-	virtual ~ISlateViewport() {}
+	virtual ~ISlateViewport() = default;
 
 	/**
 	 * Called by Slate when the viewport widget is drawn
@@ -904,7 +904,7 @@ public:
 class ICustomSlateElement
 {
 public:
-	virtual ~ICustomSlateElement() {}
+	virtual ~ICustomSlateElement() = default;
 
 	/** Called from the game thread during element batching. */
 	virtual void PostCustomElementAdded(FSlateElementBatcher& ElementBatcher) const {}
@@ -958,7 +958,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 class ISlateUpdatableInstanceBufferRenderProxy
 {
 protected:
-	virtual ~ISlateUpdatableInstanceBufferRenderProxy() {};
+	virtual ~ISlateUpdatableInstanceBufferRenderProxy() = default;
 
 public:
 	virtual FRHIBuffer* GetRHI() const = 0;
@@ -975,7 +975,7 @@ typedef TArray<FVector4f> FSlateInstanceBufferData;
 class ISlateUpdatableInstanceBuffer
 {
 public:
-	virtual ~ISlateUpdatableInstanceBuffer() {};
+	virtual ~ISlateUpdatableInstanceBuffer() = default;
 	friend class FSlateInstanceBufferUpdate;
 
 	/** How many instances should we draw? */

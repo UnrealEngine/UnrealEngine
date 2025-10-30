@@ -45,7 +45,7 @@ class FTableCellValueFormatter : public ITableCellValueFormatter
 {
 public:
 	FTableCellValueFormatter() {}
-	virtual ~FTableCellValueFormatter() {}
+	virtual ~FTableCellValueFormatter() = default;
 
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override { return FText::GetEmpty(); }
 	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override { return FormatValue(InValue); }
@@ -160,7 +160,7 @@ public:
 	{
 		FormattingOptions.MaximumFractionalDigits = 1;
 	}
-	virtual ~FInt64ValueFormatterAsMemory() {}
+	virtual ~FInt64ValueFormatterAsMemory() = default;
 
 	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
 	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
@@ -208,7 +208,7 @@ public:
 	{
 		FormattingOptions.MaximumFractionalDigits = 2;
 	}
-	virtual ~FDoubleValueFormatterAsCustomNumber() {}
+	virtual ~FDoubleValueFormatterAsCustomNumber() = default;
 
 	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
 	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }

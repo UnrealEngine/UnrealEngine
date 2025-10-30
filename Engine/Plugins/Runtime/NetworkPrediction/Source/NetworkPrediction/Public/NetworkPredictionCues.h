@@ -52,7 +52,7 @@ struct FNetworkPredictionDriver;
 
 struct FNetSimCueWrapperBase
 {
-	virtual ~FNetSimCueWrapperBase() { }
+	virtual ~FNetSimCueWrapperBase() = default;
 	virtual void NetSerialize(FArchive& Ar) = 0;
 	virtual bool NetIdentical(const void* OtherCueData) const = 0;
 	virtual void* CueData() const = 0;

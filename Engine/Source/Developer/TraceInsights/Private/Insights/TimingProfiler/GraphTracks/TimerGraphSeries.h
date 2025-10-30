@@ -23,7 +23,7 @@ private:
 
 public:
 	FTimerGraphSeries(uint32 InTimerId) : TimerId(InTimerId) {}
-	virtual ~FTimerGraphSeries() {}
+	virtual ~FTimerGraphSeries() = default;
 
 	uint32 GetTimerId() const { return TimerId; }
 	virtual bool IsTimer(uint32 InTimerId) const override { return TimerId == InTimerId; }

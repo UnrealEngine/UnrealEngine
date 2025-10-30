@@ -15,7 +15,7 @@ class FDataLayerOutlinerIsVisibleColumn : public FSceneOutlinerGutter
 {
 public:
 	FDataLayerOutlinerIsVisibleColumn(ISceneOutliner& SceneOutliner) : FSceneOutlinerGutter(SceneOutliner) {}
-	virtual ~FDataLayerOutlinerIsVisibleColumn() {}
+	virtual ~FDataLayerOutlinerIsVisibleColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

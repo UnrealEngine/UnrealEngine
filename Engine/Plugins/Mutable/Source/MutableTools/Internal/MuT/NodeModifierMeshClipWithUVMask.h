@@ -41,7 +41,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeModifierMeshClipWithUVMask() {}
+		inline ~NodeModifierMeshClipWithUVMask() = default;
 
 	private:
 

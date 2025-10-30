@@ -72,7 +72,7 @@ public:
 		Init(Particles, bTrimKinematicConstraints);
 	}
 
-	virtual ~FPBDAxialSpringConstraintsBase() {}
+	virtual ~FPBDAxialSpringConstraintsBase() = default;
 
 	void SetProperties(const FSolverVec2& InStiffness) { Stiffness.SetWeightedValue(InStiffness); }
 

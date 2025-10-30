@@ -58,7 +58,7 @@ public:
 		bIgnoreBlocks = InQueryParams.bIgnoreBlocks;
 		bDiscardInitialOverlaps = !InQueryParams.bFindInitialOverlaps;
 	}
-	~FCollisionQueryFilterCallback() {}
+	~FCollisionQueryFilterCallback() = default;
 
 	static ECollisionQueryHitType CalcQueryHitType(const FQueryFilterData& QueryFilter, const FShapeFilterData& ShapeFilter, bool bPreFilter = false);
 

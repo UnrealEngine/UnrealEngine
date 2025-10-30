@@ -21,7 +21,7 @@ class ISourceSnippet : public CSharedMix
 {
 public:
 
-    virtual ~ISourceSnippet() {}
+    virtual ~ISourceSnippet() = default;
 
     /**
      * Globally unique path of this snippet, e.g. a fully qualified file path

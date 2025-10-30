@@ -50,7 +50,7 @@ namespace UE::MetaHuman
 	{
 	public:
 		FRequestContextBase();
-		virtual ~FRequestContextBase() {}
+		virtual ~FRequestContextBase() = default;
 	protected:
 		FRequestContextBase(TSharedRef<FMetaHumanServiceRequestBase> Owner);
 	private:

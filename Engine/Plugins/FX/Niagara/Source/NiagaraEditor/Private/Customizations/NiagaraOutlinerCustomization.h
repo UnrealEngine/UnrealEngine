@@ -50,7 +50,7 @@ struct FNiagaraOutlinerTreeItem : public TSharedFromThis<FNiagaraOutlinerTreeIte
 	FNiagaraOutlinerTreeItem()
 	{}
 
-	virtual ~FNiagaraOutlinerTreeItem(){}
+	virtual ~FNiagaraOutlinerTreeItem()= default;
 
 	virtual FString GetShortName() const
 	{

@@ -290,7 +290,7 @@ namespace CrossCompiler
 #endif
 			}
 
-			virtual ~FNode() {}
+			virtual ~FNode() = default;
 
 		protected:
 			//FNode();

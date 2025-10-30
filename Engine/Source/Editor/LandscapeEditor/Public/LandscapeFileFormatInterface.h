@@ -142,7 +142,7 @@ public:
 	/**
 	 * Note: Even though this is an interface class we need a virtual destructor as derived objects are deleted via a pointer to this interface
 	 */
-	virtual ~ILandscapeFileFormat() {}
+	virtual ~ILandscapeFileFormat() = default;
 };
 
 using ILandscapeHeightmapFileFormat = ILandscapeFileFormat<uint16>;

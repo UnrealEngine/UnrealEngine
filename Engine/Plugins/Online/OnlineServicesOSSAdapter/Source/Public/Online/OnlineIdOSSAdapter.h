@@ -20,7 +20,7 @@ public:
 	{
 	}
 
-	virtual ~TOnlineUniqueNetIdRegistry() {}
+	virtual ~TOnlineUniqueNetIdRegistry() = default;
 
 	TOnlineId<IdType> FindOrAddHandle(const FUniqueNetIdRef& IdValue)
 	{

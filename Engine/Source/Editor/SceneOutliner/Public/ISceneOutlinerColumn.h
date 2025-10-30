@@ -15,7 +15,7 @@ template<typename ItemType> class STableRow;
 class ISceneOutlinerColumn : public TSharedFromThis< ISceneOutlinerColumn >
 {
 public:
-	virtual ~ISceneOutlinerColumn() {}
+	virtual ~ISceneOutlinerColumn() = default;
 
 	virtual FName GetColumnID() = 0;
 

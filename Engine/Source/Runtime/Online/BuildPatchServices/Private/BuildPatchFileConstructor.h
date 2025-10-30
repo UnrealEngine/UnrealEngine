@@ -365,7 +365,7 @@ namespace BuildPatchServices
 	class IFileConstructorStat
 	{
 	public:
-		virtual ~IFileConstructorStat() {}
+		virtual ~IFileConstructorStat() = default;
 
 		/**
 		 * Called when the resume process begins.

@@ -25,7 +25,7 @@ class ULiveLinkRole;
 class ILiveLinkSubject
 {
 public:
-	virtual ~ILiveLinkSubject() {}
+	virtual ~ILiveLinkSubject() = default;
 	virtual void Initialize(FLiveLinkSubjectKey SubjectKey, TSubclassOf<ULiveLinkRole> Role, ILiveLinkClient* LiveLinkClient) = 0;
 	virtual void Update() = 0;
 	LIVELINKINTERFACE_API virtual bool EvaluateFrame(TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame);

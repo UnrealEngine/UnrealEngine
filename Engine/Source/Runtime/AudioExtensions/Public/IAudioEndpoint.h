@@ -42,7 +42,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogAudioEndpoints, Display, All);
 class IAudioEndpointSettingsProxy
 {
 public:
-	virtual ~IAudioEndpointSettingsProxy() {}
+	virtual ~IAudioEndpointSettingsProxy() = default;
 };
 
 /**
@@ -80,7 +80,7 @@ class UDummyEndpointSettings : public UAudioEndpointSettingsBase
 class IAudioEndpoint
 {
 public:
-	virtual ~IAudioEndpoint() {};
+	virtual ~IAudioEndpoint() = default;
 
 	/**
 	 * Create a new patch point for this endpoint. Please see MultithreadedPatching.h to see how to use the FPatchInput class.

@@ -26,7 +26,7 @@ public:
 		FBox const& InWorldBounds,
 		FVector4f const& InCustomMaterialData);
 
-	virtual ~FRuntimeVirtualTextureFinalizer() {}
+	virtual ~FRuntimeVirtualTextureFinalizer() = default;
 
 	/** A description for a single tile to render. */
 	struct FTileEntry
@@ -94,7 +94,7 @@ public:
 		FBox const& InWorldBounds,
 		FVector4f const& InCustomMaterialData);
 
-	virtual ~FRuntimeVirtualTextureProducer() {}
+	virtual ~FRuntimeVirtualTextureProducer() = default;
 
 	//~ Begin IVirtualTexture Interface.
 	virtual bool IsPageStreamed(uint8 vLevel, uint32 vAddress) const override

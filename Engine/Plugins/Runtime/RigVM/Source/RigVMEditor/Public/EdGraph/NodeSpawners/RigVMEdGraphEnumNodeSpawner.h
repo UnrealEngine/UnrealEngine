@@ -13,7 +13,7 @@ class URigVMEdGraphEnumNodeSpawner : public URigVMEdGraphNodeSpawner
 {
 public:
 
-	virtual ~URigVMEdGraphEnumNodeSpawner() {}
+	virtual ~URigVMEdGraphEnumNodeSpawner() = default;
 
 	/**
 	 * Creates a new URigVMEdGraphEnumNodeSpawner

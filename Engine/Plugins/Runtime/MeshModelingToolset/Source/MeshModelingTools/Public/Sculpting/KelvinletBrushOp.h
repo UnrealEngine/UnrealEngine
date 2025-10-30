@@ -550,7 +550,7 @@ public:
 
 	};
 
-	~FKelvinletBrushOp() {}
+	~FKelvinletBrushOp() = default;
 
 public:
 	const FDynamicMesh3* Mesh;

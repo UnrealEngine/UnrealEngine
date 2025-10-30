@@ -123,7 +123,7 @@ private:
 class IMoviePipelineBurnInExtension : public IModularFeature
 {
 public:
-	virtual ~IMoviePipelineBurnInExtension() {}
+	virtual ~IMoviePipelineBurnInExtension() = default;
 	static UE_API FName ModularFeatureName;
 
 	virtual FText GetEngineChangelistLabel() const { return FText(); }

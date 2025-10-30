@@ -39,7 +39,7 @@ public:
 	UE_API FSubTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FSubTrackEditor() { }
+	virtual ~FSubTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 

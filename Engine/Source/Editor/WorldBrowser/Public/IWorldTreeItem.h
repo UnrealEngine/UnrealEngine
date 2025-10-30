@@ -70,7 +70,7 @@ namespace WorldHierarchy
 	protected:
 
 		IWorldTreeItem() {}
-		virtual ~IWorldTreeItem() {}
+		virtual ~IWorldTreeItem() = default;
 
 		/** The parent of this tree item. Can be null. */
 		mutable FWorldTreeItemPtr Parent;

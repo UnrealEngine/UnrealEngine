@@ -961,7 +961,7 @@ public:
 		return true;
 	}
 
-	virtual ~TAABBTree() {}
+	virtual ~TAABBTree() = default;
 
 	void CopyFrom(const TAABBTree& Other)
 	{

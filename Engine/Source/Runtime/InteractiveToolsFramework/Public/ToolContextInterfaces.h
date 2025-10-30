@@ -263,7 +263,7 @@ public:
 class IToolsContextQueriesAPI
 {
 public:
-	virtual ~IToolsContextQueriesAPI() {}
+	virtual ~IToolsContextQueriesAPI() = default;
 
 	/**
 	 * @return the UWorld currently being targetted by the ToolsContext, default location for new Actors/etc
@@ -369,7 +369,7 @@ typedef FSelectedObjectsChangeList FSelectedOjectsChangeList;
 class IToolsContextTransactionsAPI
 {
 public:
-	virtual ~IToolsContextTransactionsAPI() {}
+	virtual ~IToolsContextTransactionsAPI() = default;
 
 	/**
 	 * Request that context display message information.
@@ -438,7 +438,7 @@ ENUM_CLASS_FLAGS(EViewInteractionState);
 class IToolsContextRenderAPI
 {
 public:
-	virtual ~IToolsContextRenderAPI() {}
+	virtual ~IToolsContextRenderAPI() = default;
 
 	/** @return Current PDI */
 	virtual FPrimitiveDrawInterface* GetPrimitiveDrawInterface() = 0;

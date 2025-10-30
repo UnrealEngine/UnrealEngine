@@ -242,7 +242,7 @@ protected:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageRpcClient() { }
+	virtual ~IMessageRpcClient() = default;
 };
 
 

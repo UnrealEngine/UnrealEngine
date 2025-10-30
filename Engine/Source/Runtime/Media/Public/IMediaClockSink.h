@@ -88,5 +88,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaClockSink() { }
+	virtual ~IMediaClockSink() = default;
 };

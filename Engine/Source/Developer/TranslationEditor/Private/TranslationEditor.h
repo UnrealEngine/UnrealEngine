@@ -59,7 +59,7 @@ public:
 		return TranslationEditor;
 	}
 
-	virtual ~FTranslationEditor() {}
+	virtual ~FTranslationEditor() = default;
 
 	TRANSLATIONEDITOR_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	TRANSLATIONEDITOR_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;

@@ -161,7 +161,7 @@ public:
 	};
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // for deprecated fields
-	virtual ~IStereoLayers() {}
+	virtual ~IStereoLayers() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**

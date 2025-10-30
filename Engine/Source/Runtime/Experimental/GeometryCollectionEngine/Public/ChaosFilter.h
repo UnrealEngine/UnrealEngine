@@ -11,7 +11,7 @@ class IChaosEventFilter
 {
 public:
 
-	virtual ~IChaosEventFilter() {}
+	virtual ~IChaosEventFilter() = default;
 
 	/**
 	* Filters the raw events from the physics system to reduce the number supplied to the game systems

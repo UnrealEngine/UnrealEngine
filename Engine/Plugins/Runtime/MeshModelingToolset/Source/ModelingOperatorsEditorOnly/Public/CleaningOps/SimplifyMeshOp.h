@@ -73,7 +73,7 @@ namespace Geometry
 class FSimplifyMeshOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FSimplifyMeshOp() {}
+	virtual ~FSimplifyMeshOp() = default;
 
 	//
 	// Inputs

@@ -227,5 +227,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaTracks() { }
+	virtual ~IMediaTracks() = default;
 };

@@ -36,7 +36,7 @@ public:
 		FilterValue = Other.FilterValue;
 	}
 
-	virtual ~FTimerNameFilterState() {}
+	virtual ~FTimerNameFilterState() = default;
 
 	virtual void Update() override;
 
@@ -61,7 +61,7 @@ class FTimerNameFilter : public FFilterWithSuggestions
 public:
 	FTimerNameFilter();
 
-	virtual ~FTimerNameFilter() {}
+	virtual ~FTimerNameFilter() = default;
 
 	virtual TSharedRef<FFilterState> BuildFilterState()
 	{ 
@@ -109,7 +109,7 @@ class FMetadataFilterState : public FFilterState, public TSharedFromThis<FMetada
 public:
 	FMetadataFilterState(TSharedRef<FFilter> InFilter);
 
-	virtual ~FMetadataFilterState() {}
+	virtual ~FMetadataFilterState() = default;
 
 	virtual void Update() override;
 
@@ -169,7 +169,7 @@ class FMetadataFilter : public FFilter
 public:
 	FMetadataFilter();
 
-	virtual ~FMetadataFilter() {}
+	virtual ~FMetadataFilter() = default;
 
 	virtual TSharedRef<FFilterState> BuildFilterState()
 	{

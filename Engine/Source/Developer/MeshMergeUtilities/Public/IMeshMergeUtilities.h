@@ -38,7 +38,7 @@ typedef TPair<FVector2D, FVector2D> FUVOffsetScalePair;
 class IMeshMergeUtilities
 {
 public:
-	virtual ~IMeshMergeUtilities() {};
+	virtual ~IMeshMergeUtilities() = default;
 
 	/** Bakes out (in place) materials for given adapter */
 	virtual void BakeMaterialsForComponent(TArray<TWeakObjectPtr<UObject>>& OptionObjects, IMaterialBakingAdapter* Adapter) const = 0;

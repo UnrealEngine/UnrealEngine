@@ -74,7 +74,7 @@ struct FSharedPersistentDataKey
  */
 struct IPersistentEvaluationData
 {
-	virtual ~IPersistentEvaluationData(){}
+	virtual ~IPersistentEvaluationData()= default;
 };
 
 

@@ -22,7 +22,7 @@ class FSessionBrowserTreeItem
 public:
 
 	/** Virtual destructor. */
-	virtual ~FSessionBrowserTreeItem() { }
+	virtual ~FSessionBrowserTreeItem() = default;
 
 public:
 
@@ -109,7 +109,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FSessionBrowserGroupTreeItem() { }
+	virtual ~FSessionBrowserGroupTreeItem() = default;
 
 public:
 
@@ -166,7 +166,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FSessionBrowserInstanceTreeItem() { }
+	virtual ~FSessionBrowserInstanceTreeItem() = default;
 
 public:
 
@@ -210,7 +210,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FSessionBrowserSessionTreeItem() { }
+	virtual ~FSessionBrowserSessionTreeItem() = default;
 
 public:
 

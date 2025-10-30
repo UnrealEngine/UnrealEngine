@@ -262,7 +262,7 @@ namespace Audio
 		TSampleBuffer<int16> InputBuffer;
 		FSoundWavePCMWriter Writer;
 
-		~FAudioRecordingData() {};
+		~FAudioRecordingData() = default;
 	};
 
 }

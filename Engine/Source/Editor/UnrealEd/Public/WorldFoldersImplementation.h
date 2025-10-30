@@ -12,7 +12,7 @@ class FWorldFoldersImplementation
 {
 public:
 	FWorldFoldersImplementation(UWorldFolders& Owner);
-	virtual ~FWorldFoldersImplementation() {}
+	virtual ~FWorldFoldersImplementation() = default;
 	virtual bool AddFolder(const FFolder& InFolder) { return true; }
 	virtual bool RemoveFolder(const FFolder& InFolder, bool bShouldDeleteFolder) { return true; }
 	virtual bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder) { return true; }

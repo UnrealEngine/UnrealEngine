@@ -184,7 +184,7 @@ class UWorldPartitionEditorSpatialHash : public UWorldPartitionEditorHash
 	};
 
 public:
-	virtual ~UWorldPartitionEditorSpatialHash() {}
+	virtual ~UWorldPartitionEditorSpatialHash() = default;
 
 	// UWorldPartitionEditorHash interface begin
 	ENGINE_API virtual void Initialize() override;

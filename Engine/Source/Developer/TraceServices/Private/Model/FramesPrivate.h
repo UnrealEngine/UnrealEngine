@@ -16,7 +16,7 @@ class FFrameProvider
 {
 public:
 	explicit FFrameProvider(IAnalysisSession& Session);
-	virtual ~FFrameProvider() {}
+	virtual ~FFrameProvider() = default;
 
 	//////////////////////////////////////////////////
 	// Read operations

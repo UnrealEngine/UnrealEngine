@@ -11,7 +11,7 @@
 class SMergeDetailsView : public SCompoundWidget
 {
 public:
-	virtual ~SMergeDetailsView() {}
+	virtual ~SMergeDetailsView() = default;
 
 	SLATE_BEGIN_ARGS(SMergeDetailsView)
 	{}

@@ -15,7 +15,7 @@ class UClass;
 struct IColorGradingMixerObjectHierarchyConfig : public TSharedFromThis<IColorGradingMixerObjectHierarchyConfig>
 {
 public:
-	virtual ~IColorGradingMixerObjectHierarchyConfig() {}
+	virtual ~IColorGradingMixerObjectHierarchyConfig() = default;
 
 	/** Generate a list of additional actors to include as children in the ObjectMixer hierarchy for the given object */
 	virtual TArray<AActor*> FindAssociatedActors(UObject* ParentObject) const { return {}; }

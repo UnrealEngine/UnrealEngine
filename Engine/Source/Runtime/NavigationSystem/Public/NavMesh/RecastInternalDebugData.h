@@ -39,7 +39,7 @@ struct FRecastInternalDebugData : public duDebugDraw
 	unsigned char Resolution = 0;
 	
 	FRecastInternalDebugData() {}
-	virtual ~FRecastInternalDebugData() override {}
+	virtual ~FRecastInternalDebugData() override = default;
 
 	virtual void depthMask(bool state) override { /*unused*/ };
 	virtual void texture(bool state) override { /*unused*/ };

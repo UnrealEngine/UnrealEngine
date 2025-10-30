@@ -12,5 +12,5 @@ class IOverlayEditorModule
 {
 public:
 	/** Virtual destructor */
-	virtual ~IOverlayEditorModule() {}
+	virtual ~IOverlayEditorModule() = default;
 };

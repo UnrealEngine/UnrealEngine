@@ -170,7 +170,7 @@ class FNetTraceNullEventScope
 public:
 	template <typename SinkT>
 	FNetTraceNullEventScope(SinkT, T& InStream, FNetTraceCollector* InCollector, uint32 Verbosity)  {};
-	~FNetTraceNullEventScope() {};
+	~FNetTraceNullEventScope() = default;
 
 	void SetEventName(UE::Net::FNetDebugNameId NetTraceNameId) {};
 	void SetEventObjectId(uint64 ObjectId) {};

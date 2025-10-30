@@ -25,7 +25,7 @@ class TTraceSetFilter : public IFilter<const FTraceViewModel&>, public TSharedFr
 {
 public:
 	TTraceSetFilter();
-	virtual ~TTraceSetFilter() {};
+	virtual ~TTraceSetFilter() = default;
 
 	typedef const FTraceViewModel& ItemType;
 

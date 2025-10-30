@@ -77,7 +77,7 @@ public:
 	
 	struct FPerBoneInterpolationData
 	{
-		virtual ~FPerBoneInterpolationData() {}
+		virtual ~FPerBoneInterpolationData() = default;
 	};
 
 	// There may be times when the implementation can pre-calculate data needed for GetPerBoneInterpolationIndex, as the

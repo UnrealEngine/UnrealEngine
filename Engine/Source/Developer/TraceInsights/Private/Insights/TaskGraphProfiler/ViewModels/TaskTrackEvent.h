@@ -21,7 +21,7 @@ class FTaskTrackEvent : public FTimingEvent
 
 public:
 	FTaskTrackEvent(const TSharedRef<const FBaseTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth, ETaskEventType InTaskEventType);
-	virtual ~FTaskTrackEvent() {}
+	virtual ~FTaskTrackEvent() = default;
 
 	FString GetStartLabel() const;
 	FString GetEndLabel() const;

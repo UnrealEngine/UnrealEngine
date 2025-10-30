@@ -23,7 +23,7 @@ public:
 	/** Default constructor. */
 	FIndexedCurve() { }
 
-	virtual ~FIndexedCurve() { }
+	virtual ~FIndexedCurve() = default;
 
 public:
 

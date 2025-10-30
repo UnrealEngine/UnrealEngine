@@ -27,7 +27,7 @@ private:
 public:
 
 	FSocketSubsystemModule() {}
-	virtual ~FSocketSubsystemModule() {}
+	virtual ~FSocketSubsystemModule() = default;
 
 	/** 
 	 * Main entry point for accessing a socket subsystem by name

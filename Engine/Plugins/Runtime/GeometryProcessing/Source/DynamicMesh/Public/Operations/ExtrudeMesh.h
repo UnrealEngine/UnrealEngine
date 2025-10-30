@@ -103,7 +103,7 @@ public:
 public:
 	UE_API FExtrudeMesh(FDynamicMesh3* mesh);
 
-	virtual ~FExtrudeMesh() {}
+	virtual ~FExtrudeMesh() = default;
 
 
 	/**

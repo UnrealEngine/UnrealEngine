@@ -11,7 +11,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ISourceControlOperation() {}
+	virtual ~ISourceControlOperation() = default;
 
 	/** Get the name of this operation, used as a unique identifier */
 	virtual FName GetName() const = 0;

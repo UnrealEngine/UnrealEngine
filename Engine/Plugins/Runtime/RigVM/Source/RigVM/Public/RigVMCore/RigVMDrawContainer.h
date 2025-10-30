@@ -10,7 +10,7 @@ USTRUCT()
 struct FRigVMDrawContainer
 {
 	GENERATED_BODY()
-	virtual ~FRigVMDrawContainer() {}
+	virtual ~FRigVMDrawContainer() = default;
 
 	int32 Num() const { return Instructions.Num(); }
 	RIGVM_API int32 GetIndex(const FName& InName) const;

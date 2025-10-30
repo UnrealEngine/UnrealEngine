@@ -40,7 +40,7 @@ protected:
 	class IWrappedOp
 	{
 	public:
-		virtual ~IWrappedOp() {}
+		virtual ~IWrappedOp() = default;
 		virtual void Start() = 0;
 		virtual void Cancel(const FOnlineError& Reason) = 0;
 		virtual bool IsComplete() const = 0;
@@ -51,7 +51,7 @@ protected:
 	class TWrappedOp : public IWrappedOp, public TSharedFromThis<TWrappedOp<OpType>>
 	{
 	public:
-		virtual ~TWrappedOp() {}
+		virtual ~TWrappedOp() = default;
 
 		TWrappedOp(TOnlineAsyncOp<OpType>& InOp, double InDelayInSeconds)
 			: Op(InOp.AsShared())

@@ -16,5 +16,5 @@ public:
 	virtual float GetSoundDuration(const FSlateSound& Sound) const = 0;
 
 	/** Virtual destructor: because it is an interface / pure virtual base class. */
-	virtual ~ISlateSoundDevice(){}
+	virtual ~ISlateSoundDevice()= default;
 };

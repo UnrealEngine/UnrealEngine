@@ -34,7 +34,7 @@ namespace vraudio {
 template <typename InputType>
 class SubscriberNode {
  public:
-  virtual ~SubscriberNode() {}
+  virtual ~SubscriberNode() = default;
 
   // Connects this node to |publisher_node|.
   //

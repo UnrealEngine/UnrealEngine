@@ -18,7 +18,7 @@ struct FActorRecordingSettings;
 class FMovieSceneAnimationSectionRecorderFactory : public IMovieSceneSectionRecorderFactory
 {
 public:
-	virtual ~FMovieSceneAnimationSectionRecorderFactory() {}
+	virtual ~FMovieSceneAnimationSectionRecorderFactory() = default;
 
 	virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 
@@ -32,7 +32,7 @@ class FMovieSceneAnimationSectionRecorder : public IMovieSceneSectionRecorder
 {
 public:
 	FMovieSceneAnimationSectionRecorder(const FAnimationRecordingSettings& InAnimationSettings, UAnimSequence* InSpecifiedSequence, const FString& InAnimAssetPath = FString(), const FString& InAnimAssetName = FString());
-	virtual ~FMovieSceneAnimationSectionRecorder() {}
+	virtual ~FMovieSceneAnimationSectionRecorder() = default;
 
 	virtual void CreateSection(UObject* InObjectToRecord, class UMovieScene* MovieScene, const FGuid& Guid, float Time) override;
 	virtual void FinalizeSection(float CurrentTime) override;

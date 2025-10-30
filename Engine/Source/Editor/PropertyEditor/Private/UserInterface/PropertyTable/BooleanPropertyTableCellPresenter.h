@@ -12,7 +12,7 @@ public:
 
 	FBooleanPropertyTableCellPresenter( const TSharedRef< class FPropertyEditor >& InPropertyEditor );
 
-	virtual ~FBooleanPropertyTableCellPresenter() {}
+	virtual ~FBooleanPropertyTableCellPresenter() = default;
 
 	virtual TSharedRef< class SWidget > ConstructDisplayWidget() override;
 

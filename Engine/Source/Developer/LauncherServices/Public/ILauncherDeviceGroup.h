@@ -112,5 +112,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherDeviceGroup() { }
+	virtual ~ILauncherDeviceGroup() = default;
 };

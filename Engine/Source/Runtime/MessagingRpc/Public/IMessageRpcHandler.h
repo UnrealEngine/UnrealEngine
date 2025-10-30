@@ -26,5 +26,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageRpcHandler() { }
+	virtual ~IMessageRpcHandler() = default;
 };

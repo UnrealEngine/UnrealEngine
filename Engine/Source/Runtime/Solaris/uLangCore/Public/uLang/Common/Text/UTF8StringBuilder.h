@@ -36,7 +36,7 @@ public:
     TUTF8StringBuilder(const TUTF8StringBuilder& Other);
     TUTF8StringBuilder(TUTF8StringBuilder&& Other);
 
-    ~TUTF8StringBuilder()    {} // Memory will be released via the embedded string object
+    ~TUTF8StringBuilder()    = default; // Memory will be released via the embedded string object
 
     void Reset()                                              { _String._String._End = _String._String._Begin; } // Just reset length but hold on to memory
     void EnsureAllocatedExtra(size_t ExtraBytes)              { EnsureAllocated(_String.ByteLen() + ExtraBytes); }

@@ -327,7 +327,7 @@ public:
 protected:
 	
 	UE_API FRigVMEditorBase();
-	virtual ~FRigVMEditorBase(){}
+	virtual ~FRigVMEditorBase()= default;
 
 	UE_API void UnbindEditor();
 	

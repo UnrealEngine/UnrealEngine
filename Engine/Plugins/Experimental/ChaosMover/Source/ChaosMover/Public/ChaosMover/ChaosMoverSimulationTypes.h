@@ -402,7 +402,7 @@ struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
 	GENERATED_BODY()
 
 	UE_API FAsyncLocalOnlyInstantMovementEffect() {}
-	virtual ~FAsyncLocalOnlyInstantMovementEffect() {}
+	virtual ~FAsyncLocalOnlyInstantMovementEffect() = default;
 
 	FName OptionalName;
 	// Async Function executed in ApplyMovementEffect_Async (only locally)

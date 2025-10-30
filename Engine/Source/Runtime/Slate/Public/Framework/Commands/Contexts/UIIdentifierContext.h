@@ -20,7 +20,7 @@ DECLARE_DELEGATE_RetVal(const FText, FOnGetContextText)
  */
 struct FUIIdentifierContext : public IUIActionContextBase
 {
-	virtual ~FUIIdentifierContext() {}
+	virtual ~FUIIdentifierContext() = default;
 
 	/** Holds a delegate that is executed to generate context icon. */
 	FOnGetContextIcon OnGetContextIcon;

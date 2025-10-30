@@ -12,7 +12,7 @@ class FHorizontalSlotExtension : public FDesignerExtension
 public:
 	FHorizontalSlotExtension();
 
-	virtual ~FHorizontalSlotExtension() {}
+	virtual ~FHorizontalSlotExtension() = default;
 
 	virtual bool CanExtendSelection(const TArray< FWidgetReference >& Selection) const override;
 	

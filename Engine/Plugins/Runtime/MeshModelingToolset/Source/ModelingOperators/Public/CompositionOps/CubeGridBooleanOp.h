@@ -24,7 +24,7 @@ class FCubeGridBooleanOp : public FDynamicMeshOperator
 
 public:
 
-	virtual ~FCubeGridBooleanOp() {}
+	virtual ~FCubeGridBooleanOp() = default;
 
 	// Inputs:
 

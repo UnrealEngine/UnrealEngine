@@ -25,7 +25,7 @@ struct FComputeContext
 class IComputeTaskWorker
 {
 public:
-	virtual ~IComputeTaskWorker() {}
+	virtual ~IComputeTaskWorker() = default;
 
 	/** Returns true if there is any scheduled work. */
 	virtual bool HasWork(FName InExecutionGroupName) const = 0;

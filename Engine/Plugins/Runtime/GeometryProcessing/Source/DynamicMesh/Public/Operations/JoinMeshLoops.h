@@ -67,7 +67,7 @@ public:
 	UE_API FJoinMeshLoops(FDynamicMesh3* Mesh);
 	UE_API FJoinMeshLoops(FDynamicMesh3* Mesh, const TArray<int32>& LoopA, const TArray<int32>& LoopB);
 
-	virtual ~FJoinMeshLoops() {}
+	virtual ~FJoinMeshLoops() = default;
 
 
 	/**

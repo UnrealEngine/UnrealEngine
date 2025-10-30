@@ -21,7 +21,7 @@ public:
 	FGroomCacheTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FGroomCacheTrackEditor() { }
+	virtual ~FGroomCacheTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 
@@ -62,7 +62,7 @@ public:
 	FGroomCacheSection( UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FGroomCacheSection() { }
+	virtual ~FGroomCacheSection() = default;
 
 public:
 

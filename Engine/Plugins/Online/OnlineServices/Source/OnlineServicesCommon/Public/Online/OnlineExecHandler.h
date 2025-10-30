@@ -66,7 +66,7 @@ namespace UE::Online {
 class IOnlineExecHandler
 {
 public:
-	virtual ~IOnlineExecHandler() {}
+	virtual ~IOnlineExecHandler() = default;
 	virtual bool Exec(UWorld* World, const TCHAR* Cmd, FOutputDevice& Ar) = 0;
 	virtual bool Help(UWorld* World, const TCHAR* Cmd, FOutputDevice& Ar) = 0;
 };

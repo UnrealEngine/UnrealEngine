@@ -593,7 +593,7 @@ public:
 	CONTENTBROWSER_API static IContentBrowserSingleton& Get();
 	
 	/** Virtual destructor */
-	virtual ~IContentBrowserSingleton() {}
+	virtual ~IContentBrowserSingleton() = default;
 
 	/**
 	 * Generates a content browser.  Generally you should not call this function, but instead use CreateAssetPicker().

@@ -281,7 +281,7 @@ namespace Metasound
 	class INode : public INodeBase
 	{
 		public:
-			virtual ~INode() {}
+			virtual ~INode() = default;
 
 			/** Return a reference to the default operator factory. */
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const = 0;
@@ -397,7 +397,7 @@ namespace Metasound
 	class IGraph : public INode
 	{
 		public:
-			virtual ~IGraph() {}
+			virtual ~IGraph() = default;
 
 			/** Returns path to graph's authoring content (invalid if generated dynamically). */
 			virtual const FTopLevelAssetPath& GetAssetPath() const = 0;

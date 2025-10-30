@@ -79,5 +79,5 @@ public:
 protected:
 
 	IBackChannelSocketConnection() {}
-	virtual ~IBackChannelSocketConnection() {}
+	virtual ~IBackChannelSocketConnection() = default;
 };

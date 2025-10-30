@@ -187,7 +187,7 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar);
 
 	/** Virtual destructor. */
-	virtual ~FStaticLightingMesh() {}
+	virtual ~FStaticLightingMesh() = default;
 
 	/**
 	 * Accesses a triangle.
@@ -324,7 +324,7 @@ public:
 	{}
 
 	/** Virtual destructor. */
-	virtual ~FStaticLightingMapping() {}
+	virtual ~FStaticLightingMapping() = default;
 
 	/** @return If the mapping is a texture mapping, returns a pointer to this mapping as a texture mapping.  Otherwise, returns NULL. */
 	virtual FStaticLightingTextureMapping* GetTextureMapping()

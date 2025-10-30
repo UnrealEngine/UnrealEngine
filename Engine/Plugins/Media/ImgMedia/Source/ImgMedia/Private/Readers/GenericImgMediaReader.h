@@ -27,7 +27,7 @@ public:
 	FGenericImgMediaReader(IImageWrapperModule& InImageWrapperModule, const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
 
 	/** Virtual destructor. */
-	virtual ~FGenericImgMediaReader() { }
+	virtual ~FGenericImgMediaReader() = default;
 
 public:
 

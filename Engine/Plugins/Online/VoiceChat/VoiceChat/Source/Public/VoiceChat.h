@@ -127,7 +127,7 @@ DECLARE_MULTICAST_DELEGATE_FourParams(FOnVoiceChatBeforeCaptureAudioSentDelegate
 class IVoiceChatUser
 {
 public:
-	virtual ~IVoiceChatUser() {}
+	virtual ~IVoiceChatUser() = default;
 
 	/**
 	 * Set an implementation specific setting

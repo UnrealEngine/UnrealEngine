@@ -630,7 +630,7 @@ namespace PropertyPathHelpersInternal
 	struct FPropertyPathResolver
 	{
 		/** Virtual destructor */
-		virtual ~FPropertyPathResolver() {}
+		virtual ~FPropertyPathResolver() = default;
 
 		/** 
 		 * Callbacks for a leaf segment in a property path iteration. Used to resolve the property path.

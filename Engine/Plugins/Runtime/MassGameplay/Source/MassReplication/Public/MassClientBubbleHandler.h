@@ -99,7 +99,7 @@ struct FMassAgentRemoveData
 class IClientBubbleHandlerInterface
 {
 public:
-	virtual ~IClientBubbleHandlerInterface() {}
+	virtual ~IClientBubbleHandlerInterface() = default;
 
 	virtual void InitializeForWorld(UWorld& InWorld) = 0;
 

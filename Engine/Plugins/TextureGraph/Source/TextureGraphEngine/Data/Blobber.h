@@ -52,7 +52,7 @@ protected:
 
 public:
 	BlobberObserverSource() = default;
-	virtual						~BlobberObserverSource() {}
+	virtual						~BlobberObserverSource() = default;
 
 	uint32						GetVersion() const { return Version; } /// The version of the current state of the Observer. Incremented when Broadcast trigger
 };

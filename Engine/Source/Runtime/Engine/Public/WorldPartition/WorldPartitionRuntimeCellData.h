@@ -16,7 +16,7 @@ class UWorldPartitionRuntimeCellData : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~UWorldPartitionRuntimeCellData() {}
+	virtual ~UWorldPartitionRuntimeCellData() = default;
 
 	//~Begin UObject Interface
 	ENGINE_API void Serialize(FArchive& Ar);

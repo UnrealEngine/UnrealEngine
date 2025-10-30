@@ -19,7 +19,7 @@ namespace BuildPatchServices
 	class IChunkMatchProcessor
 	{
 	public:
-		virtual ~IChunkMatchProcessor() {}
+		virtual ~IChunkMatchProcessor() = default;
 		virtual void ProcessMatch(const int32 Layer, const FChunkMatch& Match, FBlockStructure BuildSpace) = 0;
 		virtual void FlushLayer(const int32 Layer, const uint64 UpToByteOffset) = 0;
 		virtual FBlockRange CollectLayer(const int32 Layer, TArray<FMatchEntry>& OutData) = 0;

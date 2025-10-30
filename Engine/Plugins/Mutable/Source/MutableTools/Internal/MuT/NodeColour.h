@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
     protected:
 
         /** Forbidden. Manage with the Ptr<> template. */
-        inline ~NodeColour() {}
+        inline ~NodeColour() = default;
 
 	private:
 

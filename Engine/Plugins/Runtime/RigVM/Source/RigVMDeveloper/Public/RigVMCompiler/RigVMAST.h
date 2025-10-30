@@ -99,7 +99,7 @@ public:
 	};
 
 	// virtual destructor
-	virtual ~FRigVMExprAST() {}
+	virtual ~FRigVMExprAST() = default;
 
 	// disable copy constructor
 	FRigVMExprAST(const FRigVMExprAST&) = delete;
@@ -527,7 +527,7 @@ class FRigVMBlockExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMBlockExprAST() {}
+	virtual ~FRigVMBlockExprAST() = default;
 
 	// disable copy constructor
 	FRigVMBlockExprAST(const FRigVMBlockExprAST&) = delete;
@@ -579,7 +579,7 @@ class FRigVMNodeExprAST : public FRigVMBlockExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMNodeExprAST() {}
+	virtual ~FRigVMNodeExprAST() = default;
 
 	// disable copy constructor
 	FRigVMNodeExprAST(const FRigVMNodeExprAST&) = delete;
@@ -634,7 +634,7 @@ class FRigVMEntryExprAST : public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMEntryExprAST() {}
+	virtual ~FRigVMEntryExprAST() = default;
 
 	// disable copy constructor
 	FRigVMEntryExprAST(const FRigVMEntryExprAST&) = delete;
@@ -674,7 +674,7 @@ class FRigVMInvokeEntryExprAST : public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMInvokeEntryExprAST() {}
+	virtual ~FRigVMInvokeEntryExprAST() = default;
 
 	// disable copy constructor
 	FRigVMInvokeEntryExprAST(const FRigVMInvokeEntryExprAST&) = delete;
@@ -717,7 +717,7 @@ class FRigVMCallExternExprAST: public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMCallExternExprAST() {}
+	virtual ~FRigVMCallExternExprAST() = default;
 
 	// disable copy constructor
 	FRigVMCallExternExprAST(const FRigVMCallExternExprAST&) = delete;
@@ -748,7 +748,7 @@ class FRigVMInlineFunctionExprAST: public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMInlineFunctionExprAST() {}
+	virtual ~FRigVMInlineFunctionExprAST() = default;
 
 	// disable copy constructor
 	FRigVMInlineFunctionExprAST(const FRigVMInlineFunctionExprAST&) = delete;
@@ -786,7 +786,7 @@ class FRigVMNoOpExprAST : public FRigVMNodeExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMNoOpExprAST() {}
+	virtual ~FRigVMNoOpExprAST() = default;
 
 	// disable copy constructor
 	FRigVMNoOpExprAST(const FRigVMNoOpExprAST&) = delete;
@@ -820,7 +820,7 @@ class FRigVMVarExprAST: public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMVarExprAST() {}
+	virtual ~FRigVMVarExprAST() = default;
 
 	// disable copy constructor
 	FRigVMVarExprAST(const FRigVMVarExprAST&) = delete;
@@ -903,7 +903,7 @@ class FRigVMLiteralExprAST : public FRigVMVarExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMLiteralExprAST() {}
+	virtual ~FRigVMLiteralExprAST() = default;
 
 	// disable copy constructor
 	FRigVMLiteralExprAST(const FRigVMLiteralExprAST&) = delete;
@@ -944,7 +944,7 @@ class FRigVMExternalVarExprAST : public FRigVMVarExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMExternalVarExprAST() {}
+	virtual ~FRigVMExternalVarExprAST() = default;
 
 	// disable copy constructor
 	FRigVMExternalVarExprAST(const FRigVMExternalVarExprAST&) = delete;
@@ -983,7 +983,7 @@ class FRigVMAssignExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMAssignExprAST() {}
+	virtual ~FRigVMAssignExprAST() = default;
 
 	// disable copy constructor
 	FRigVMAssignExprAST(const FRigVMAssignExprAST&) = delete;
@@ -1040,7 +1040,7 @@ class FRigVMCopyExprAST : public FRigVMAssignExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMCopyExprAST() {}
+	virtual ~FRigVMCopyExprAST() = default;
 
 	// disable copy constructor
 	FRigVMCopyExprAST(const FRigVMCopyExprAST&) = delete;
@@ -1079,7 +1079,7 @@ class FRigVMCachedValueExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMCachedValueExprAST() {}
+	virtual ~FRigVMCachedValueExprAST() = default;
 
 	// disable copy constructor
 	FRigVMCachedValueExprAST(const FRigVMCachedValueExprAST&) = delete;
@@ -1120,7 +1120,7 @@ class FRigVMExitExprAST : public FRigVMExprAST
 public:
 
 	// virtual destructor
-	virtual ~FRigVMExitExprAST() {}
+	virtual ~FRigVMExitExprAST() = default;
 
 	// disable copy constructor
 	FRigVMExitExprAST(const FRigVMExitExprAST&) = delete;

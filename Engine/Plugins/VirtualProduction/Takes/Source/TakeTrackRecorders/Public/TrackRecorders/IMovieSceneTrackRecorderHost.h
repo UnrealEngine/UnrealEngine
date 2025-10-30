@@ -146,7 +146,7 @@ struct FTrackRecorderSettings
 class IMovieSceneTrackRecorderHost
 {
 public:
-	virtual ~IMovieSceneTrackRecorderHost() {};
+	virtual ~IMovieSceneTrackRecorderHost() = default;
 	/** 
 	* Is the specified actor part of the current recording? This allows us to do some discovery for attachments and hierarchies.
 	*

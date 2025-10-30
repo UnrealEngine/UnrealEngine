@@ -81,7 +81,7 @@ struct FGameplayAbilityTargetData
 {
 	GENERATED_USTRUCT_BODY()
 
-	virtual ~FGameplayAbilityTargetData() { }
+	virtual ~FGameplayAbilityTargetData() = default;
 
 	/** Applies a gameplay effect to each target represented */
 	UE_API TArray<FActiveGameplayEffectHandle> ApplyGameplayEffect(const UGameplayEffect* GameplayEffect, const FGameplayEffectContextHandle& InEffectContext, float Level, FPredictionKey PredictionKey = FPredictionKey());
@@ -327,7 +327,7 @@ struct FGameplayAbilityTargetingLocationInfo
 	, LocationType(EGameplayAbilityTargetingLocationType::LiteralTransform)
 	{ }
 
-	virtual ~FGameplayAbilityTargetingLocationInfo() {}
+	virtual ~FGameplayAbilityTargetingLocationInfo() = default;
 
 	void operator=(const FGameplayAbilityTargetingLocationInfo& Other)
 	{

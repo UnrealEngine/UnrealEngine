@@ -117,7 +117,7 @@ namespace Metasound
 				Execute();
 			}
 
-			virtual ~FConverterOperator() {}
+			virtual ~FConverterOperator() = default;
 
 			virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 			{

@@ -19,7 +19,7 @@ struct FAudioTextBoxStyle : public FSlateWidgetStyle
 
 	UE_API FAudioTextBoxStyle();
 
-	virtual ~FAudioTextBoxStyle() {}
+	virtual ~FAudioTextBoxStyle() = default;
 
 	UE_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
@@ -58,7 +58,7 @@ struct FAudioSliderStyle : public FSlateWidgetStyle
 
 	UE_API FAudioSliderStyle();
 
-	virtual ~FAudioSliderStyle() {}
+	virtual ~FAudioSliderStyle() = default;
 
 	UE_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
@@ -133,7 +133,7 @@ struct FAudioRadialSliderStyle : public FSlateWidgetStyle
 
 	UE_API FAudioRadialSliderStyle();
 
-	virtual ~FAudioRadialSliderStyle() {}
+	virtual ~FAudioRadialSliderStyle() = default;
 
 	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override {}
 

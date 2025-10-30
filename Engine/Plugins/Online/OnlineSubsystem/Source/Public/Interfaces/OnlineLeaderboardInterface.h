@@ -43,7 +43,7 @@ protected:
 	IOnlineLeaderboards() {};
 
 public:
-	virtual ~IOnlineLeaderboards() {};
+	virtual ~IOnlineLeaderboards() = default;
 
 	/**
 	 * Reads a set of stats for the specified list of players

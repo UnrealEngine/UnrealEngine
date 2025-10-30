@@ -29,7 +29,7 @@ struct FComponentMaterialSet;
 class FPrimitiveComponentTarget
 {
 public:
-	virtual ~FPrimitiveComponentTarget(){}
+	virtual ~FPrimitiveComponentTarget()= default;
 
 	/** Constructor UPrimitivecomponent*
 	 *  @param Component the UPrimitiveComponent* to target
@@ -113,7 +113,7 @@ public:
 class FComponentTargetFactory
 {
 public:
-	virtual ~FComponentTargetFactory(){}
+	virtual ~FComponentTargetFactory()= default;
 	virtual bool CanBuild( UActorComponent* Candidate ) = 0;
 	virtual TUniquePtr<FPrimitiveComponentTarget> Build( UPrimitiveComponent* PrimitiveComponent ) = 0;
 };

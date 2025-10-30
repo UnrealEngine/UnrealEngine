@@ -22,7 +22,7 @@ namespace UE::GizmoRenderingUtil
 	class IViewBasedTransformAdjuster
 	{
 	public:
-		virtual ~IViewBasedTransformAdjuster() {}
+		virtual ~IViewBasedTransformAdjuster() = default;
 
 		/**
 		 * Given the component location and the view information, gives the desired transform of the component.

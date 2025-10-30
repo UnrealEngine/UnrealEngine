@@ -525,7 +525,7 @@ class IAutomationLatentCommand : public TSharedFromThis<IAutomationLatentCommand
 {
 public:
 	/* virtual destructor */
-	virtual ~IAutomationLatentCommand() {};
+	virtual ~IAutomationLatentCommand() = default;
 
 	/**
 	 * Updates the current command and will only return TRUE when it has fulfilled its role (Load map has completed and wait time has expired)
@@ -577,7 +577,7 @@ class FThreadedAutomationLatentCommand : public IAutomationLatentCommand
 {
 public:
 
-	virtual ~FThreadedAutomationLatentCommand() {};
+	virtual ~FThreadedAutomationLatentCommand() = default;
 
 	virtual bool Update() override
 	{
@@ -610,7 +610,7 @@ class IAutomationNetworkCommand : public TSharedFromThis<IAutomationNetworkComma
 {
 public:
 	/* virtual destructor */
-	virtual ~IAutomationNetworkCommand() {};
+	virtual ~IAutomationNetworkCommand() = default;
 
 	/** 
 	 * Identifier to distinguish which worker on the network should execute this command 
@@ -4806,7 +4806,7 @@ private:
 class IAutomationLatentCommandWithRetriesAndDelays : public IAutomationLatentCommand
 {
 public:
-	virtual ~IAutomationLatentCommandWithRetriesAndDelays() {}
+	virtual ~IAutomationLatentCommandWithRetriesAndDelays() = default;
 
 	virtual void CommandFailedDueToError(const FString& ErrorMessage)
 	{

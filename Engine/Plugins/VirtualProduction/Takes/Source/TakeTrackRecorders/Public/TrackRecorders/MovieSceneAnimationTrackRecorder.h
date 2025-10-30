@@ -24,7 +24,7 @@ struct FActorRecordingSettings;
 class FMovieSceneAnimationTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieSceneAnimationTrackRecorderFactory() {}
+	virtual ~FMovieSceneAnimationTrackRecorderFactory() = default;
 
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;

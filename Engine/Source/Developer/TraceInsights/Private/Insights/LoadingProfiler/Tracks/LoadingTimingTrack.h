@@ -34,7 +34,7 @@ public:
 		, TimelineIndex(InTimelineIndex)
 	{
 	}
-	virtual ~FLoadingTimingTrack() {}
+	virtual ~FLoadingTimingTrack() = default;
 
 	virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
 

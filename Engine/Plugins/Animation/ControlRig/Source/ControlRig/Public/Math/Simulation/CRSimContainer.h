@@ -16,7 +16,7 @@ struct FCRSimContainer
 		AccumulatedTime = 0.f;
 		TimeLeftForStep = 0.f;
 	}
-	virtual ~FCRSimContainer() {}
+	virtual ~FCRSimContainer() = default;
 
 	/**
 	 * The time step used by this container

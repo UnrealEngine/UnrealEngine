@@ -19,7 +19,7 @@ public:
 	SLATE_BEGIN_ARGS(SNavigationToolOutTime) {}
 	SLATE_END_ARGS()
 
-	virtual ~SNavigationToolOutTime() override {}
+	virtual ~SNavigationToolOutTime() override = default;
 
 	void Construct(const FArguments& InArgs
 		, const FNavigationToolViewModelPtr& InItem

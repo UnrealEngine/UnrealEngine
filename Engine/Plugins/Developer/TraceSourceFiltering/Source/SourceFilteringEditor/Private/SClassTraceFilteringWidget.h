@@ -14,7 +14,7 @@ class SClassTraceFilteringWidget : public SCompoundWidget
 public:
 	/** Default constructor. */
 	SClassTraceFilteringWidget() {}
-	virtual ~SClassTraceFilteringWidget() {}
+	virtual ~SClassTraceFilteringWidget() = default;
 
 	SLATE_BEGIN_ARGS(SClassTraceFilteringWidget) {}
 	SLATE_END_ARGS()

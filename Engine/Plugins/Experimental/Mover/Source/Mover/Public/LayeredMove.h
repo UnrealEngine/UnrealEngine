@@ -74,7 +74,7 @@ struct FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMoveBase();
-	virtual ~FLayeredMoveBase() {}
+	virtual ~FLayeredMoveBase() = default;
 
 	// Determines how this object's movement contribution should be mixed with others
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)

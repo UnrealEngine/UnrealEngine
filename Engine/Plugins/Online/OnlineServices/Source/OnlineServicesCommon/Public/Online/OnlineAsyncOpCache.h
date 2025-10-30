@@ -51,7 +51,7 @@ struct FOperationConfig
 class IOnlineAnyData
 {
 public:
-	virtual ~IOnlineAnyData() {}
+	virtual ~IOnlineAnyData() = default;
 	virtual FOnlineTypeName GetTypeName() const = 0;
 
 	template <typename T>

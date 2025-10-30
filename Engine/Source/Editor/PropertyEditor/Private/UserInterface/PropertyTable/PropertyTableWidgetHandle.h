@@ -11,7 +11,7 @@ public:
 	FPropertyTableWidgetHandle(const TSharedRef<SPropertyTable>& InPropertyTableWidget)
 		: PropertyTableWidget(InPropertyTableWidget) {}
 
-	virtual ~FPropertyTableWidgetHandle() {}
+	virtual ~FPropertyTableWidgetHandle() = default;
 
 	virtual void RequestRefresh() override
 	{

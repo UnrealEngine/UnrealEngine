@@ -118,7 +118,7 @@ class UGeometryCacheCodecBase : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~UGeometryCacheCodecBase() {}
+	virtual ~UGeometryCacheCodecBase() = default;
 
 	virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) { return false; }
 	virtual bool DecodeBuffer(const uint8* Buffer, uint32 BufferSize, FGeometryCacheMeshData& OutMeshData) { return false; }

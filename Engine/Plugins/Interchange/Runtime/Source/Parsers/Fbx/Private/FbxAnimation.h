@@ -80,7 +80,7 @@ namespace UE::Interchange::Private
 	class FAnimationPayloadContext : public FPayloadContextBase
 	{
 	public:
-		virtual ~FAnimationPayloadContext() {}
+		virtual ~FAnimationPayloadContext() = default;
 		virtual FString GetPayloadType() const override { return TEXT("TransformAnimation-PayloadContext"); }
 		virtual bool FetchPayloadToFile(FFbxParser& Parser, const FString& PayloadFilepath) override;
 		virtual bool FetchAnimationBakeTransformPayloadForTime(FFbxParser& Parser, const FbxTime Currenttime, FTransform& Out) override;

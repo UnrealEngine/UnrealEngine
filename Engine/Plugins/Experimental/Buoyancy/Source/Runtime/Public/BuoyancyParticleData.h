@@ -29,7 +29,7 @@ public:
 	{
 	};
 
-	virtual ~FBuoyancyWaterSampler() {}
+	virtual ~FBuoyancyWaterSampler() = default;
 
 	bool UsePerShapeWaterPlane() const { return bUsePerShapeWaterPlane;  }
 	FVector GetClosestWaterPointToParticle() const { return ClosestWaterPointToParticle; }

@@ -33,7 +33,7 @@ class ULevelInstancePropertyOverrideAsset : public UWorldPartitionPropertyOverri
 	GENERATED_BODY()
 public:
 	ULevelInstancePropertyOverrideAsset() {}
-	virtual ~ULevelInstancePropertyOverrideAsset() {}
+	virtual ~ULevelInstancePropertyOverrideAsset() = default;
 		
 #if WITH_EDITOR
 	const TSoftObjectPtr<UWorld>& GetWorldAsset() const { return WorldAsset; }

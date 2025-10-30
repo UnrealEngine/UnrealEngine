@@ -88,7 +88,7 @@ public:
 	{
 	}
 
-	virtual ~ICurveEditorToolExtension() {}
+	virtual ~ICurveEditorToolExtension() = default;
 
 	// Effectively SWidget Interface
 	virtual void OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 PaintOnLayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const = 0;

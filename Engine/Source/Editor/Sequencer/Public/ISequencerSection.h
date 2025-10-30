@@ -129,7 +129,7 @@ public:
 		const FMovieSceneChannelMetaData& MetaData;
 	};
 
-	virtual ~ISequencerSection(){}
+	virtual ~ISequencerSection()= default;
 	/**
 	 * The MovieSceneSection data being visualized
 	 */

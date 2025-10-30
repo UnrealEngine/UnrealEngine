@@ -45,7 +45,7 @@ public:
 
 	UNREALED_API FApplicationMode(FName InModeName, FText(*GetLocalizedMode)(const FName));
 
-	virtual ~FApplicationMode() {}
+	virtual ~FApplicationMode() = default;
 
 	UNREALED_API void DeactivateMode(TSharedPtr<FTabManager> InTabManager);
 	UNREALED_API TSharedRef<FTabManager::FLayout> ActivateMode(TSharedPtr<FTabManager> InTabManager);

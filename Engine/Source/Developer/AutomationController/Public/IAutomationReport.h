@@ -195,7 +195,7 @@ class IAutomationReport : public TSharedFromThis<IAutomationReport>
 {
 public:
 	/** virtual destructor */
-	virtual ~IAutomationReport() {}
+	virtual ~IAutomationReport() = default;
 
 	/** Remove all child tests */
 	virtual void Empty() = 0;

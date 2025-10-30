@@ -18,7 +18,7 @@ class ISceneOutlinerMode
 public:
 	ISceneOutlinerMode(SSceneOutliner* InSceneOutliner) : SceneOutliner(InSceneOutliner) {}
 
-	virtual ~ISceneOutlinerMode() {}
+	virtual ~ISceneOutlinerMode() = default;
 
 	/** Rebuild all mode data */
 	virtual void Rebuild() = 0;

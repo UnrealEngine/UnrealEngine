@@ -59,7 +59,7 @@ public:
 		, FailureReason(EHttpFailureReason::None)
 		, ElapsedTime(0)
 	{}
-	virtual ~FNullHttpRequest() {}
+	virtual ~FNullHttpRequest() = default;
 
 private:
 	void FinishedRequest();
@@ -95,7 +95,7 @@ class FNullHttpResponse : public IHttpResponse
 	virtual FUtf8StringView GetContentAsUtf8StringView() const override;
 
 	FNullHttpResponse() {}
-	virtual ~FNullHttpResponse() {}
+	virtual ~FNullHttpResponse() = default;
 
 private:
 	TArray<uint8> Payload;

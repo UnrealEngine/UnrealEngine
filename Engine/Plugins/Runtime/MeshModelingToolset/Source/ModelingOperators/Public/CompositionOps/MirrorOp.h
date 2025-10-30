@@ -17,7 +17,7 @@ namespace Geometry
 class FMirrorOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FMirrorOp() {}
+	virtual ~FMirrorOp() = default;
 
 	// Inputs
 	TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

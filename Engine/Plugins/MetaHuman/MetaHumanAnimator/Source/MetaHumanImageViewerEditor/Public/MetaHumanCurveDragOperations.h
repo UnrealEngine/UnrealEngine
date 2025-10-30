@@ -12,7 +12,7 @@ DECLARE_DELEGATE_OneParam(FOnResolveMarqueeSelection, const FSlateRect& InSelect
 class IMetaHumanEditorDragOperation
 {
 public:
-	virtual ~IMetaHumanEditorDragOperation() {};
+	virtual ~IMetaHumanEditorDragOperation() = default;
 	virtual void OnBeginDrag(const FVector2D& InGeometry, const FPointerEvent& InMouseEvent) = 0;
 	virtual void OnDrag(const FVector2D& InGeometry, const FPointerEvent& InMouseEvent) = 0;
 	virtual void OnEndDrag() = 0;

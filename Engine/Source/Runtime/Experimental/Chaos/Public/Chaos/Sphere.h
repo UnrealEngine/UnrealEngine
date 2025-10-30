@@ -63,7 +63,7 @@ namespace Chaos
 			return *this;
 		}
 
-		virtual ~TSphere() {}
+		virtual ~TSphere() = default;
 
 		static constexpr EImplicitObjectType StaticType()
 		{ 

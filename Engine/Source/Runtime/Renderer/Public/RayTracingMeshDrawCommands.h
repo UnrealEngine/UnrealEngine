@@ -231,7 +231,7 @@ class FRayTracingMeshCommandContext
 {
 public:
 
-	virtual ~FRayTracingMeshCommandContext() {}
+	virtual ~FRayTracingMeshCommandContext() = default;
 
 	virtual FRayTracingMeshCommand& AddCommand(const FRayTracingMeshCommand& Initializer) = 0;
 

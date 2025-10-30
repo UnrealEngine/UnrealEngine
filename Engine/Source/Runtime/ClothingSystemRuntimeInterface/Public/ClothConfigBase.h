@@ -57,7 +57,7 @@ class UDEPRECATED_ClothSharedSimConfigBase : public UObject
 	GENERATED_BODY()
 public:
 	UDEPRECATED_ClothSharedSimConfigBase() {}
-	virtual ~UDEPRECATED_ClothSharedSimConfigBase() {}
+	virtual ~UDEPRECATED_ClothSharedSimConfigBase() = default;
 
 	/**
 	 * Return a new updated cloth shared config migrated from this current object.

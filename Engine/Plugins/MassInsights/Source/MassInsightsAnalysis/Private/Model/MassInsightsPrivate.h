@@ -31,7 +31,7 @@ class FMassInsightsProvider
 	};
 public:
 	explicit FMassInsightsProvider(TraceServices::IAnalysisSession& Session);
-	virtual ~FMassInsightsProvider() override {}
+	virtual ~FMassInsightsProvider() override = default;
 
 	//////////////////////////////////////////////////
 	// Read operations

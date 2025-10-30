@@ -218,7 +218,7 @@ class  UDataflowSkeletalContent : public UDataflowBaseContent
 
 public:
 	UE_API UDataflowSkeletalContent();
-	virtual ~UDataflowSkeletalContent() override{}
+	virtual ~UDataflowSkeletalContent() override= default;
 	
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;

@@ -322,7 +322,7 @@ struct FPresenceUpdated
 class IPresence
 {
 public:
-	virtual ~IPresence() {}
+	virtual ~IPresence() = default;
 
 	/**
 	 * Query presence for a user

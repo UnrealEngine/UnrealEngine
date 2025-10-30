@@ -37,7 +37,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncher( ) { }
+	virtual ~ILauncher( ) = default;
 
 	FOnLauncherWorkerStarted FLauncherWorkerStartedDelegate;
 };

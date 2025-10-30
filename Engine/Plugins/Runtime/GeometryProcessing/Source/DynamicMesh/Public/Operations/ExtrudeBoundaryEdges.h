@@ -115,7 +115,7 @@ public:
 public:
 	UE_API FExtrudeBoundaryEdges(FDynamicMesh3* mesh);
 
-	virtual ~FExtrudeBoundaryEdges() {}
+	virtual ~FExtrudeBoundaryEdges() = default;
 
 	/**
 	 * Apply the operation to the input mesh.

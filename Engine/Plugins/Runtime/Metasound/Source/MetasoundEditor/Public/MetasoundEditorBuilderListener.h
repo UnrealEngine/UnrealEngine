@@ -29,7 +29,7 @@ class UMetaSoundEditorBuilderListener : public UObject
 public:
 	GENERATED_BODY()
 
-	virtual ~UMetaSoundEditorBuilderListener() {}
+	virtual ~UMetaSoundEditorBuilderListener() = default;
 	
 	void Init(const TWeakObjectPtr<UMetaSoundBuilderBase> InBuilder);
 

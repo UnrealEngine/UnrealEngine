@@ -35,7 +35,7 @@ protected:
 	ENGINE_API FWorldPartitionActorDescInstance();
 public:
 	ENGINE_API FWorldPartitionActorDescInstance(UActorDescContainerInstance* InContainerInstance, FWorldPartitionActorDesc* InActorDesc);
-	virtual ~FWorldPartitionActorDescInstance() {}
+	virtual ~FWorldPartitionActorDescInstance() = default;
 
 	virtual const FGuid& GetGuid() const { return ActorDesc->GetGuid(); }
 	virtual FTopLevelAssetPath GetBaseClass() const { return ActorDesc->GetBaseClass(); }

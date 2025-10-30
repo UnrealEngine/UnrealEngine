@@ -630,7 +630,7 @@ class TOpenGLStreamedBufferArray
 public:
 
 	TOpenGLStreamedBufferArray( void ) {}
-	virtual ~TOpenGLStreamedBufferArray( void ) {}
+	virtual ~TOpenGLStreamedBufferArray( void ) = default;
 
 	void Init( uint32 InitialBufferSize )
 	{

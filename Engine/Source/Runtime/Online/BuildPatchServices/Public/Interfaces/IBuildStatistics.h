@@ -108,7 +108,7 @@ namespace BuildPatchServices
 		/**
 		 * Virtual destructor.
 		 */
-		virtual ~IBuildStatistics() { }
+		virtual ~IBuildStatistics() = default;
 
 		/**
 		 * @return the configuration used when constructing the installer.

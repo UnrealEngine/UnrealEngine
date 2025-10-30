@@ -616,7 +616,7 @@ T* FStateTreePropertyBindings::GetMutablePropertyPtr(FStateTreeDataView SourceVi
  */
 struct IStateTreeBindingLookup
 {
-	virtual ~IStateTreeBindingLookup() {} 
+	virtual ~IStateTreeBindingLookup() = default;
 
 	/** @return Source path for given target path, or null if binding does not exists. */
 	virtual const FPropertyBindingPath* GetPropertyBindingSource(const FPropertyBindingPath& InTargetPath) const = 0;

@@ -302,7 +302,7 @@ protected:
 		JobStatusPtr = MakeShared<FShaderCompileJobStatus>();
 	}
 
-	virtual ~FShaderCommonCompileJob() {}
+	virtual ~FShaderCommonCompileJob() = default;
 
 private:
 	/** Value counter for job ids. */

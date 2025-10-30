@@ -101,7 +101,7 @@ namespace BuildPatchServices
 	class IVerifierStat
 	{
 	public:
-		virtual ~IVerifierStat() {}
+		virtual ~IVerifierStat() = default;
 
 		/**
 		 * Called each time a file is going to be verified.

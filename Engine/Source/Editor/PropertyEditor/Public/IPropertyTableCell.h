@@ -8,7 +8,7 @@
 class IPropertyTableCell
 {
 public:
-	virtual ~IPropertyTableCell() { }
+	virtual ~IPropertyTableCell() = default;
 
 	virtual void Refresh() = 0;
 

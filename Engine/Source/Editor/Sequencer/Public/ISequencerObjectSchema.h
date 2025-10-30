@@ -43,7 +43,7 @@ public:
 
 	static UE_API TMap<const IObjectSchema*, TArray<UObject*>> ComputeRelevancy(TArrayView<UObject* const> InObjects);
 
-	virtual ~IObjectSchema(){}
+	virtual ~IObjectSchema()= default;
 
 	/*~ Begin abstract interface */
 	virtual UObject* GetParentObject(UObject* Object) const = 0;

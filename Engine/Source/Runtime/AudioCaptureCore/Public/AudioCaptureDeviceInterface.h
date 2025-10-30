@@ -65,7 +65,7 @@ namespace Audio
 	{
 	public:
 		IAudioCaptureStream() {}
-		virtual ~IAudioCaptureStream() {}
+		virtual ~IAudioCaptureStream() = default;
 
 		
 		// Lets us know which users are in the system.
@@ -126,7 +126,7 @@ namespace Audio
 	{
 	public:
 		IAudioCaptureFactory() {}
-		virtual ~IAudioCaptureFactory() {}
+		virtual ~IAudioCaptureFactory() = default;
 
 		// IModularFeature name. Use this to register an implementation of IAudioCaptureDevice.
 		static FName GetModularFeatureName()

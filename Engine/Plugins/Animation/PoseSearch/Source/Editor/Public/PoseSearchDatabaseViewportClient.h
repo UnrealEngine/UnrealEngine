@@ -20,7 +20,7 @@ namespace UE::PoseSearch
 			const TSharedRef<FDatabasePreviewScene>& InPreviewScene,
 			const TSharedRef<SDatabaseViewport>& InViewport,
 			const TSharedRef<FDatabaseEditor>& InAssetEditor);
-		virtual ~FDatabaseViewportClient() {}
+		virtual ~FDatabaseViewportClient() = default;
 
 		// ~FEditorViewportClient interface
 		virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;

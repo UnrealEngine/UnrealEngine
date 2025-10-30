@@ -63,7 +63,7 @@ public:
 		}
 	}
 
-	virtual ~FPBDAxialSpringConstraints() override {}
+	virtual ~FPBDAxialSpringConstraints() override = default;
 
 	template<typename SolverParticlesOrRange>
 	CHAOS_API void Apply(SolverParticlesOrRange& InParticles, const FSolverReal Dt) const;

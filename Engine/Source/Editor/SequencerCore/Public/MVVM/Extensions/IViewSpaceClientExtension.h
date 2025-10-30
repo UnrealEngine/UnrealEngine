@@ -23,7 +23,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IViewSpaceClientExtension)
 
-	virtual ~IViewSpaceClientExtension(){}
+	virtual ~IViewSpaceClientExtension()= default;
 
 	virtual FGuid GetViewSpaceID() const = 0;
 	virtual void SetViewSpaceID(const FGuid&) = 0;

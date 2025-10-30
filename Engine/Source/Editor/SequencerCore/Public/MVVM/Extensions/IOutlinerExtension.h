@@ -153,7 +153,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IOutlinerExtension)
 
-	virtual ~IOutlinerExtension(){}
+	virtual ~IOutlinerExtension()= default;
 
 	/** Return the identifier of the owning model */
 	virtual FName GetIdentifier() const = 0;
@@ -263,7 +263,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IOutlinerDropTargetOutlinerExtension)
 
-	virtual ~IOutlinerDropTargetOutlinerExtension(){}
+	virtual ~IOutlinerDropTargetOutlinerExtension()= default;
 
 	virtual TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) = 0;
 	virtual void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) = 0;
@@ -278,7 +278,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ICompoundOutlinerExtension)
 
-	virtual ~ICompoundOutlinerExtension(){}
+	virtual ~ICompoundOutlinerExtension()= default;
 
 	virtual FOutlinerSizing RecomputeSizing() = 0;
 };

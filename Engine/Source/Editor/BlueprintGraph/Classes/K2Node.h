@@ -146,7 +146,7 @@ struct FOptionalPinFromProperty
 struct FOptionalPinManager
 {
 public:
-	virtual ~FOptionalPinManager() { }
+	virtual ~FOptionalPinManager() = default;
 
 	/** Should the specified property be displayed by default */
 	UE_API virtual void GetRecordDefaults(FProperty* TestProperty, FOptionalPinFromProperty& Record) const;

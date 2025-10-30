@@ -14,7 +14,7 @@ class FContentBundleOutlinerActorCountColumn : public ISceneOutlinerColumn
 {
 public:
 	FContentBundleOutlinerActorCountColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
-	virtual ~FContentBundleOutlinerActorCountColumn() {}
+	virtual ~FContentBundleOutlinerActorCountColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

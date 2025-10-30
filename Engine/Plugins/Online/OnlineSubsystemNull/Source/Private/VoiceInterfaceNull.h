@@ -16,7 +16,7 @@ public:
 	{
 	};
 
-	virtual ~FOnlineVoiceImplNull() override {}
+	virtual ~FOnlineVoiceImplNull() override = default;
 };
 
 typedef TSharedPtr<FOnlineVoiceImpl, ESPMode::ThreadSafe> FOnlineVoiceImplPtr;

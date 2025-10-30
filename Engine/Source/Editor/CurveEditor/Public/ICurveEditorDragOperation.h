@@ -29,7 +29,7 @@ public:
 	ICurveEditorDragOperation()
 	{}
 
-	virtual ~ICurveEditorDragOperation() {}
+	virtual ~ICurveEditorDragOperation() = default;
 
 	/**
 	 * Mouse button down

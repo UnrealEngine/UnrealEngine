@@ -41,5 +41,5 @@ struct FChooserParameterBase
 	}
 #endif
 
-	virtual ~FChooserParameterBase() {}
+	virtual ~FChooserParameterBase() = default;
 };

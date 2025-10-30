@@ -48,7 +48,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogUIActionRouter, Log, All);
 class FActionRouterBindingCollection : public TSharedFromThis<FActionRouterBindingCollection>
 {
 public:
-	virtual ~FActionRouterBindingCollection() {}
+	virtual ~FActionRouterBindingCollection() = default;
 
 	UE_API virtual EProcessHoldActionResult ProcessHoldInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API virtual bool ProcessNormalInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;

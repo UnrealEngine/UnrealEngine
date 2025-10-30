@@ -48,7 +48,7 @@ namespace Audio
 	{
 	public:
 		FXAudio2VoiceCallback() {}
-		~FXAudio2VoiceCallback() {}
+		~FXAudio2VoiceCallback() = default;
 
 	private:
 		void STDCALL OnVoiceProcessingPassStart(UINT32 BytesRequired) {}

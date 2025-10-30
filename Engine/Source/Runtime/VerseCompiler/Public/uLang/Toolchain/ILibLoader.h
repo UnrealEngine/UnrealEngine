@@ -18,7 +18,7 @@ public:
     virtual void         AddLibSearchPath(const char* DirPath) = 0;
     virtual DyLibProcPtr FindProcExport(DyLibHandle LibHandle, const char* ProcName) = 0;
 
-    virtual ~ILibLoader() {}
+    virtual ~ILibLoader() = default;
 };
 
 } // namespace uLang

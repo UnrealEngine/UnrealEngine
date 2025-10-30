@@ -20,7 +20,7 @@ class FSceneOutlinerSourceControlColumn : public ISceneOutlinerColumn
 public:
 	FSceneOutlinerSourceControlColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
 
-	virtual ~FSceneOutlinerSourceControlColumn() {}
+	virtual ~FSceneOutlinerSourceControlColumn() = default;
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::SourceControl(); }
 

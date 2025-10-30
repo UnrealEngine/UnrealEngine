@@ -84,7 +84,7 @@ COREUOBJECT_API FIoFilenameHash MakeIoFilenameHash(const FIoChunkId& ChunkID);
 class IBulkDataIORequest
 {
 public:
-	virtual ~IBulkDataIORequest() {}
+	virtual ~IBulkDataIORequest() = default;
 
 	virtual bool PollCompletion() const = 0;
 	virtual bool WaitCompletion(float TimeLimitSeconds = 0.0f) = 0;

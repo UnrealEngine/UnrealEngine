@@ -777,7 +777,7 @@ class UNetworkPhysicsSettingsComponent : public UActorComponent
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ENGINE_API UNetworkPhysicsSettingsComponent();
-	~UNetworkPhysicsSettingsComponent() {};
+	~UNetworkPhysicsSettingsComponent() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void OnRegister() override;
@@ -883,7 +883,7 @@ class FNetworkPhysicsSettingsComponentAsync : public Chaos::TSimCallbackObject<F
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FNetworkPhysicsSettingsComponentAsync();
-	~FNetworkPhysicsSettingsComponentAsync() {};
+	~FNetworkPhysicsSettingsComponentAsync() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void OnPreSimulate_Internal() override;

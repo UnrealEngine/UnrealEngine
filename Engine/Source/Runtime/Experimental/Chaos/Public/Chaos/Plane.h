@@ -32,7 +32,7 @@ class TPlane final : public FImplicitObject
 	    , MPlaneConcrete(MoveTemp(Other.MPlaneConcrete))
 	{
 	}
-	virtual ~TPlane() {}
+	virtual ~TPlane() = default;
 
 	static constexpr EImplicitObjectType StaticType()
 	{

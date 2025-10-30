@@ -186,5 +186,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherProfileLaunchRole( ) { }
+	virtual ~ILauncherProfileLaunchRole( ) = default;
 };

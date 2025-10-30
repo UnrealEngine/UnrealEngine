@@ -11,7 +11,7 @@
 class ISourceCodeAccessor : public IModularFeature
 {
 public:
-	virtual ~ISourceCodeAccessor() {}
+	virtual ~ISourceCodeAccessor() = default;
 
 	/**
 	 * Not necessary to call unless you know you're changing the state of any installed compilers.

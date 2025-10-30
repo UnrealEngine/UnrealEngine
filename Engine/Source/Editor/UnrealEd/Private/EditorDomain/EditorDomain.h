@@ -92,7 +92,7 @@ struct FPackageDigest
 class IPackageDigestCache
 {
 public:
-	virtual ~IPackageDigestCache() {}
+	virtual ~IPackageDigestCache() = default;
 	/**
 	 * Calculate the PackageDigest for the given PackageName.
 	 * Callable from any thread, but will return !IsSuccessful digest if game-thread data is required and not cached.

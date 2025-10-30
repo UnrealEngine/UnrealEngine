@@ -64,7 +64,7 @@ class UE_DEPRECATED(5.8, "Use ICollisionQueryFilterCallback instead") ICollision
 {
 public:
 	
-	virtual ~ICollisionQueryFilterCallbackBase() {}
+	virtual ~ICollisionQueryFilterCallbackBase() = default;
 	virtual ECollisionQueryHitType PostFilter(const FCollisionFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) = 0;
 	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) = 0;
 
@@ -101,7 +101,7 @@ private:
 class UE_DEPRECATED(5.8, "Use FBlockAllCollisionQueryFilterCallback instead") FBlockAllQueryCallback : public ICollisionQueryFilterCallbackBase
 {
 public:
-	virtual ~FBlockAllQueryCallback() {}
+	virtual ~FBlockAllQueryCallback() = default;
 	virtual ECollisionQueryHitType PostFilter(const FCollisionFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) override { return ECollisionQueryHitType::Block; }
 	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) override { return ECollisionQueryHitType::Block; }
 
@@ -112,7 +112,7 @@ public:
 class UE_DEPRECATED(5.8, "Use FOverlapAllCollisionQueryFilterCallback instead") FOverlapAllQueryCallback : public ICollisionQueryFilterCallbackBase
 {
 public:
-	virtual ~FOverlapAllQueryCallback() {}
+	virtual ~FOverlapAllQueryCallback() = default;
 	virtual ECollisionQueryHitType PostFilter(const FCollisionFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) override { return ECollisionQueryHitType::Touch; }
 	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) override { return ECollisionQueryHitType::Touch; }
 

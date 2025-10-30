@@ -37,5 +37,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISessionService() { }
+	virtual ~ISessionService() = default;
 };

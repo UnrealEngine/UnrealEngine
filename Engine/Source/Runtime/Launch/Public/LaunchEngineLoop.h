@@ -55,7 +55,7 @@ public:
 	/** Default constructor. */
 	FEngineLoop();
 
-	virtual ~FEngineLoop() { }
+	virtual ~FEngineLoop() = default;
 
 public:
 

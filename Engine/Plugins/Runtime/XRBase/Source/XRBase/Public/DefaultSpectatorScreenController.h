@@ -25,7 +25,7 @@ public:
 	UE_API FDefaultSpectatorScreenController(FHeadMountedDisplayBase* InHMDDevice);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // for deprecated fields
-	virtual ~FDefaultSpectatorScreenController() {}
+	virtual ~FDefaultSpectatorScreenController() = default;
 	FDefaultSpectatorScreenController(const FDefaultSpectatorScreenController&) = default;
 	FDefaultSpectatorScreenController(FDefaultSpectatorScreenController&&) = default;
 	FDefaultSpectatorScreenController& operator=(const FDefaultSpectatorScreenController&) = default;

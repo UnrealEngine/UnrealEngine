@@ -19,7 +19,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ILayerBarExtension)
 
-	virtual ~ILayerBarExtension(){}
+	virtual ~ILayerBarExtension()= default;
 
 	virtual TRange<FFrameNumber> GetLayerBarRange() const = 0;
 	virtual void OffsetLayerBar(FFrameNumber Amount) = 0;

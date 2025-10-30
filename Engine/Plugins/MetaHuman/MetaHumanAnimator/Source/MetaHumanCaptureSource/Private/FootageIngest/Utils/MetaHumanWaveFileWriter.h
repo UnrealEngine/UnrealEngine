@@ -11,7 +11,7 @@ public:
 	virtual bool Append(class IMediaAudioSample* Sample) = 0;
 	virtual bool Close() = 0;
 
-	virtual ~IMetaHumanWaveFileWriter() {}
+	virtual ~IMetaHumanWaveFileWriter() = default;
 
 	static TSharedPtr<IMetaHumanWaveFileWriter> Create();
 };

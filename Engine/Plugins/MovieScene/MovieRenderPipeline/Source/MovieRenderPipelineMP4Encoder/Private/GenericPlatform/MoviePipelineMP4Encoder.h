@@ -19,7 +19,7 @@ public:
 	: Options(InOptions)
 	{}
 	
-	~FMoviePipelineMP4Encoder() {}
+	~FMoviePipelineMP4Encoder() = default;
 
 	bool Initialize()
 	{

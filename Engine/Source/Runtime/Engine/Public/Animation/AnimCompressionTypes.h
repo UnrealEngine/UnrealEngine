@@ -445,7 +445,7 @@ struct ICompressedAnimData
 	ENGINE_API ICompressedAnimData& operator=(const ICompressedAnimData&);
 	
 	/* Virtual interface codecs must implement */
-	virtual ~ICompressedAnimData() {}
+	virtual ~ICompressedAnimData() = default;
 
 	UE_DEPRECATED(5.5, "SerializeCompressedData now accepts the DataOwner as an argument")
 	ENGINE_API virtual void SerializeCompressedData(class FArchive& Ar);

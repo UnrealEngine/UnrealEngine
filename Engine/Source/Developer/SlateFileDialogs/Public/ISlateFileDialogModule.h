@@ -14,7 +14,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~ISlateFileDialogsModule( ) { }
+	virtual ~ISlateFileDialogsModule( ) = default;
 	
 	virtual bool OpenFileDialog(const void* ParentWindowHandle, const FString& DialogTitle, const FString& DefaultPath,
 		const FString& DefaultFile, const FString& FileTypes, uint32 Flags, TArray<FString>& OutFilenames, int32& OutFilterIndex,

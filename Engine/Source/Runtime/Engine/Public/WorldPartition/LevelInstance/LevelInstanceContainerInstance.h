@@ -17,7 +17,7 @@ class ULevelInstanceContainerInstance : public UActorDescContainerInstance
 	GENERATED_BODY()
 
 	ULevelInstanceContainerInstance() {}
-	virtual ~ULevelInstanceContainerInstance() {}
+	virtual ~ULevelInstanceContainerInstance() = default;
 	
 #if WITH_EDITOR
 protected:

@@ -34,7 +34,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~FInputBindingManager() { }
+	virtual ~FInputBindingManager() = default;
 
 	/**
 	 * Returns a list of all known input contexts

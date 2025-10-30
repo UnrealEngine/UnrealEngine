@@ -54,7 +54,7 @@ public:
 
 public:
 
-	virtual ~FSlateHyperlinkRun() {}
+	virtual ~FSlateHyperlinkRun() = default;
 
 	SLATE_API virtual FTextRange GetTextRange() const override;
 

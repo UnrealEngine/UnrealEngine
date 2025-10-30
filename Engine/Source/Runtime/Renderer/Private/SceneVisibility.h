@@ -32,7 +32,7 @@ public:
 class IVisibilityTaskData
 {
 public:
-	virtual ~IVisibilityTaskData() {}
+	virtual ~IVisibilityTaskData() = default;
 
 	/** [Optional] Call to allow early processing of async GDME tasks when it is safe to do so. Otherwise, this is automatically called from ProcessRenderThreadTasks. */
 	virtual void StartGatherDynamicMeshElements() = 0;

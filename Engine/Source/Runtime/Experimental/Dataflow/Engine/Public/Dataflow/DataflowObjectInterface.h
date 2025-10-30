@@ -23,7 +23,7 @@ namespace UE::Dataflow
 
 		TObjectPtr<UObject> Owner = nullptr;
 
-		virtual ~TEngineContext() {}
+		virtual ~TEngineContext() = default;
 
 		int32 GetKeys(TSet<FContextCacheKey>& InKeys) const { return Base::GetKeys(InKeys); }
 

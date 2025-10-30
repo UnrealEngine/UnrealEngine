@@ -10,7 +10,7 @@ class FSceneView;
 class ISnappingPolicy
 {
 public:
-	virtual ~ISnappingPolicy() {}
+	virtual ~ISnappingPolicy() = default;
 
 	/**
 	 * Snaps a scale value to the scale grid

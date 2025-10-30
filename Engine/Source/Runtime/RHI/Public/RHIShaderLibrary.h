@@ -13,7 +13,7 @@ class FRHIShaderLibrary : public FRHIResource
 {
 public:
 	FRHIShaderLibrary(EShaderPlatform InPlatform, FString const& InName) : FRHIResource(RRT_ShaderLibrary), Platform(InPlatform), LibraryName(InName), LibraryId(GetTypeHash(InName)) {}
-	virtual ~FRHIShaderLibrary() {}
+	virtual ~FRHIShaderLibrary() = default;
 
 	inline EShaderPlatform GetPlatform(void) const { return Platform; }
 	inline const FString& GetName(void) const { return LibraryName; }

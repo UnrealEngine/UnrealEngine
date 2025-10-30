@@ -9,7 +9,7 @@ namespace BuildPatchServices
 	class IPatchDataEnumeration
 	{
 	public:
-		virtual ~IPatchDataEnumeration() {}
+		virtual ~IPatchDataEnumeration() = default;
 
 		/**
 		 * Enumerates the data files used and outputs them to the OutputFile specified in the configuration

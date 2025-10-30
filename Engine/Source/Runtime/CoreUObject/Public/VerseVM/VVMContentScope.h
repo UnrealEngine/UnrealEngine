@@ -39,7 +39,7 @@ public:
 	{
 	}
 
-	virtual ~FContentScope() {}
+	virtual ~FContentScope() = default;
 
 	bool ShouldExecuteCodeWithThisScope() const { return !WasTerminated(); }
 	bool WasTerminated() const { return bTerminated; }

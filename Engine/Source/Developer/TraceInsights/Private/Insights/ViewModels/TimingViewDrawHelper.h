@@ -106,7 +106,7 @@ private:
 
 public:
 	explicit FTimingEventsTrackDrawStateBuilder(FTimingEventsTrackDrawState& InState, const FTimingTrackViewport& InViewport, float InFontScale);
-	virtual ~FTimingEventsTrackDrawStateBuilder() {}
+	virtual ~FTimingEventsTrackDrawStateBuilder() = default;
 
 	/**
 	 * Non-copyable

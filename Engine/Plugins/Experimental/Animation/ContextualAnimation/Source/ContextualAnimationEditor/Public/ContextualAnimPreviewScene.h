@@ -11,7 +11,7 @@ class FContextualAnimPreviewScene : public FAdvancedPreviewScene
 public:
 
 	FContextualAnimPreviewScene(ConstructionValues CVS, const TSharedRef<FContextualAnimAssetEditorToolkit>& EditorToolkit);
-	~FContextualAnimPreviewScene(){}
+	~FContextualAnimPreviewScene()= default;
 
 	virtual void Tick(float InDeltaTime) override;
 

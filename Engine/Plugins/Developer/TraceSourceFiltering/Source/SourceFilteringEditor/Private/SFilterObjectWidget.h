@@ -13,7 +13,7 @@ class SFilterObjectRowWidget : public STableRow<TSharedPtr<IFilterObject>>
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<IFilterObject> InObject);
-	virtual ~SFilterObjectRowWidget() {}
+	virtual ~SFilterObjectRowWidget() = default;
 
 	/** Begin STableRow<TSharedPtr<IFilterObject>> overrides */
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;

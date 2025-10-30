@@ -31,7 +31,7 @@ public:
 	F3DPathTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~F3DPathTrackEditor() { }
+	virtual ~F3DPathTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 

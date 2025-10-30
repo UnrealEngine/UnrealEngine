@@ -41,7 +41,7 @@ struct FNiagaraScriptSourceAnalytics
 class FNiagaraCompileRequestDataBase
 {
 public:
-	virtual ~FNiagaraCompileRequestDataBase() {}
+	virtual ~FNiagaraCompileRequestDataBase() = default;
 	virtual void GatherPreCompiledVariables(const FString& InNamespaceFilter, TArray<FNiagaraVariable>& OutVars) const = 0;
 	virtual int32 GetDependentRequestCount() const = 0;
 	virtual TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> GetDependentRequest(int32 Index) = 0;
@@ -55,7 +55,7 @@ public:
 class FNiagaraCompileRequestDuplicateDataBase
 {
 public:
-	virtual ~FNiagaraCompileRequestDuplicateDataBase() {}
+	virtual ~FNiagaraCompileRequestDuplicateDataBase() = default;
 	virtual bool IsDuplicateDataFor(UNiagaraSystem* InSystem, UNiagaraEmitter* InEmitter, UNiagaraScript* InScript) const = 0;
 	virtual void GetDuplicatedObjects(TArray<UObject*>& Objects) = 0;
 	virtual const TMap<FName, UNiagaraDataInterface*>& GetObjectNameMap() = 0;

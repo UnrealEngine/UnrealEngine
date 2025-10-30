@@ -60,7 +60,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IStretchableExtension)
 
-	virtual ~IStretchableExtension(){}
+	virtual ~IStretchableExtension()= default;
 
 	virtual void OnInitiateStretch(IStretchOperation& StretchOperation, EStretchConstraint Constraint, FStretchParameters* InOutGlobalParameters) {}
 
@@ -72,7 +72,7 @@ public:
 class IStretchOperation
 {
 public:
-	virtual ~IStretchOperation() {}
+	virtual ~IStretchOperation() = default;
 
 	virtual void DoNotSnapTo(TSharedPtr<FViewModel> Model) = 0;
 	virtual bool InitiateStretch(TSharedPtr<FViewModel> Controller, TSharedPtr<IStretchableExtension> Target, int32 Priority, const FStretchParameters& InParams) = 0;

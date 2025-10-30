@@ -15,7 +15,7 @@ public:
 		return MakeShareable( new FWidgetLayoutBlock( InRun, InWidget, InRange, InSize, InTextContext, InRenderer ) );
 	}
 
-	virtual ~FWidgetLayoutBlock() {}
+	virtual ~FWidgetLayoutBlock() = default;
 
 	virtual TSharedRef< IRun > GetRun() const override { return Run; }
 

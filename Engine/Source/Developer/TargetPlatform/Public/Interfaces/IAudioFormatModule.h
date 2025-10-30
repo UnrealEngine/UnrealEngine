@@ -25,5 +25,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	~IAudioFormatModule() { }
+	~IAudioFormatModule() = default;
 };

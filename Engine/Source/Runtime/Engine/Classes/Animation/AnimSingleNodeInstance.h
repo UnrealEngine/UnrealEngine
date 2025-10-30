@@ -26,7 +26,7 @@ class UAnimSingleNodeInstance : public UAnimInstance
 
 	// Disable compiler-generated deprecation warnings by implementing our own destructor
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	~UAnimSingleNodeInstance() {}
+	~UAnimSingleNodeInstance() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Current Asset being played **/

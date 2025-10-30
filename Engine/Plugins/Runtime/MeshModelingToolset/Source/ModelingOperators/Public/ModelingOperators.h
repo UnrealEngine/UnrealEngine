@@ -92,7 +92,7 @@ public:
 class IDynamicMeshOperatorFactory
 {
 public:
-	virtual ~IDynamicMeshOperatorFactory() {}
+	virtual ~IDynamicMeshOperatorFactory() = default;
 
 	virtual TUniquePtr<FDynamicMeshOperator> MakeNewOperator() = 0;
 };
@@ -166,7 +166,7 @@ template<typename ResultType>
 class IGenericDataOperatorFactory
 {
 public:
-	virtual ~IGenericDataOperatorFactory() {}
+	virtual ~IGenericDataOperatorFactory() = default;
 
 	virtual TUniquePtr<TGenericDataOperator<ResultType>> MakeNewOperator() = 0;
 };

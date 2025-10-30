@@ -147,7 +147,7 @@ class FVoiceEngineImpl : public IVoiceEngine, public FSelfRegisteringExec, publi
 		FVoiceSerializeHelper(FVoiceEngineImpl* InVoiceEngine) :
 			VoiceEngine(InVoiceEngine)
 		{}
-		~FVoiceSerializeHelper() {}
+		~FVoiceSerializeHelper() = default;
 		
 		/** FGCObject interface */
 		virtual void AddReferencedObjects(FReferenceCollector& Collector) override

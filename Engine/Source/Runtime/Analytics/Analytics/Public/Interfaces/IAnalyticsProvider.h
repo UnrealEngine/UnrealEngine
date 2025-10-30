@@ -469,7 +469,7 @@ public:
 		RecordProgress(ProgressType, Hierarchy, EventAttrs);
 	}
 
-	virtual ~IAnalyticsProvider() {}
+	virtual ~IAnalyticsProvider() = default;
 
 protected:
 

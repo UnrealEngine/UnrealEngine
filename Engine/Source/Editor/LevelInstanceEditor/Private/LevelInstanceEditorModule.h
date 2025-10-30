@@ -22,7 +22,7 @@ class ISceneOutlinerColumn;
 class FLevelInstanceEditorModule : public ILevelInstanceEditorModule, public FGCObject
 {
 public:
-	virtual ~FLevelInstanceEditorModule(){}
+	virtual ~FLevelInstanceEditorModule()= default;
 
 	/**
 	 * Called right after the module DLL has been loaded and the module object has been created

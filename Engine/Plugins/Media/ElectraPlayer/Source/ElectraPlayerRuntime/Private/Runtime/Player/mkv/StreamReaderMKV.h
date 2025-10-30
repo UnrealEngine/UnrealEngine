@@ -21,7 +21,7 @@ class FStreamSegmentRequestMKV : public IStreamSegment
 {
 public:
 	FStreamSegmentRequestMKV() = default;
-	virtual ~FStreamSegmentRequestMKV() {}
+	virtual ~FStreamSegmentRequestMKV() = default;
 
 	void SetPlaybackSequenceID(uint32 InPlaybackSequenceID) override;
 	uint32 GetPlaybackSequenceID() const override;

@@ -320,7 +320,7 @@ protected:
 class IPinTypeSelectorFilter
 {
 public:
-	virtual ~IPinTypeSelectorFilter() {}
+	virtual ~IPinTypeSelectorFilter() = default;
 
 	/** (Required) - Implement this method to filter the given pin type item and determine whether or not it should be displayed. */
 	virtual bool ShouldShowPinTypeTreeItem(FPinTypeTreeItem InItem) const = 0;

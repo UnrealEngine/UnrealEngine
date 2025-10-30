@@ -42,7 +42,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 	{
 	}
 
-	virtual ~TNetRewindHistory() {}
+	virtual ~TNetRewindHistory() = default;
 
 	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateNew() const
 	{
@@ -744,7 +744,7 @@ struct FNetworkPhysicsPayload
 {
 	GENERATED_BODY()
 
-	virtual ~FNetworkPhysicsPayload() { }
+	virtual ~FNetworkPhysicsPayload() = default;
 
 	UPROPERTY()
 	int32 ServerFrame = 0;
@@ -871,7 +871,7 @@ struct FNetworkPhysicsDataCollection
 class INetworkPhysicsInputState_External
 {
 protected:
-	virtual ~INetworkPhysicsInputState_External() {}
+	virtual ~INetworkPhysicsInputState_External() = default;
 
 public:
 	virtual void ValidateInput(FNetworkPhysicsPayload& Input) const = 0;
@@ -881,7 +881,7 @@ template<typename InputType, typename StateType>
 class TNetworkPhysicsInputState_External : public INetworkPhysicsInputState_External
 {
 protected:
-	virtual ~TNetworkPhysicsInputState_External() {}
+	virtual ~TNetworkPhysicsInputState_External() = default;
 
 private:
 	// Wrapper for non-templated base
@@ -898,7 +898,7 @@ public:
 class INetworkPhysicsInputState_Internal
 {
 protected:
-	virtual ~INetworkPhysicsInputState_Internal() {}
+	virtual ~INetworkPhysicsInputState_Internal() = default;
 
 public:
 	virtual void BuildInput(FNetworkPhysicsPayload& Input) const = 0;
@@ -913,7 +913,7 @@ template<typename InputType, typename StateType>
 class TNetworkPhysicsInputState_Internal : public INetworkPhysicsInputState_Internal
 {
 protected:
-	virtual ~TNetworkPhysicsInputState_Internal() {}
+	virtual ~TNetworkPhysicsInputState_Internal() = default;
 
 private:
 	// Wrapper for non-templated base
@@ -1895,7 +1895,7 @@ class FAsyncNetworkPhysicsComponent : public Chaos::TSimCallbackObject<
 
 public:
 	FAsyncNetworkPhysicsComponent();
-	~FAsyncNetworkPhysicsComponent() {};
+	~FAsyncNetworkPhysicsComponent() = default;
 
 	// Get reference to async output for current internal frame and initialize it if not already done
 	FAsyncNetworkPhysicsComponentOutput& GetAsyncOutput_Internal();

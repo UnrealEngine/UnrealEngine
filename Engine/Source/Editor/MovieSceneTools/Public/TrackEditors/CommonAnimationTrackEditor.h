@@ -47,7 +47,7 @@ public:
 	UE_API FCommonAnimationTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FCommonAnimationTrackEditor() { }
+	virtual ~FCommonAnimationTrackEditor() = default;
 
 	//~ FGCObject
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;

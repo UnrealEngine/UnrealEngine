@@ -38,7 +38,7 @@ public:
 	static UE_API TUniquePtr<IProxyLODVolume> CreateSDFVolumeFromMeshArray(const TArray<FMeshMergeData>& Geometry, float Step);
 	static UE_API TUniquePtr<IProxyLODVolume> CreateSDFVolumeFromMeshArray(const TArray<FInstancedMeshMergeData>& Geometry, float Step);
 
-	virtual ~IProxyLODVolume() {}
+	virtual ~IProxyLODVolume() = default;
 
 	/** Get size of voxel cell */
 	virtual double GetVoxelSize() const = 0;
@@ -70,7 +70,7 @@ class IVoxelBasedCSG
 public :
 	static UE_API TUniquePtr<IVoxelBasedCSG> CreateCSGTool(float VoxelSize);
 
-	virtual ~IVoxelBasedCSG() {}
+	virtual ~IVoxelBasedCSG() = default;
 
 	class FPlacedMesh
 	{

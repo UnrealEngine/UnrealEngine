@@ -12,7 +12,7 @@ class LandmarkConstraints2D : public LandmarkConstraintsBase<T>
 public:
     using typename LandmarkConstraintsBase<T>::MeshType;
 
-    virtual ~LandmarkConstraints2D() {}
+    virtual ~LandmarkConstraints2D() = default;
 
     //! Clear target landmarks
     void Clear() { m_targetLandmarks.clear(); }

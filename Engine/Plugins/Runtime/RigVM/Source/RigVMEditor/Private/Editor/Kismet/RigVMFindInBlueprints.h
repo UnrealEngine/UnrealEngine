@@ -149,7 +149,7 @@ class FRigVMFindInBlueprintsGraphNode : public FRigVMFindInBlueprintsResult
 {
 public:
 	FRigVMFindInBlueprintsGraphNode();
-	virtual ~FRigVMFindInBlueprintsGraphNode() {}
+	virtual ~FRigVMFindInBlueprintsGraphNode() = default;
 
 	/** FRigVMFindInBlueprintsResult Interface */
 	virtual FReply OnClick() override;
@@ -182,7 +182,7 @@ class FRigVMFindInBlueprintsPin : public FRigVMFindInBlueprintsResult
 {
 public:
 	FRigVMFindInBlueprintsPin(FString InSchemaName);
-	virtual ~FRigVMFindInBlueprintsPin() {}
+	virtual ~FRigVMFindInBlueprintsPin() = default;
 
 	/** FRigVMFindInBlueprintsResult Interface */
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
@@ -207,7 +207,7 @@ class FRigVMFindInBlueprintsProperty : public FRigVMFindInBlueprintsResult
 {
 public:
 	FRigVMFindInBlueprintsProperty();
-	virtual ~FRigVMFindInBlueprintsProperty() {}
+	virtual ~FRigVMFindInBlueprintsProperty() = default;
 
 	/** FRigVMFindInBlueprintsResult Interface */
 	virtual FReply OnClick() override;
@@ -233,7 +233,7 @@ class FRigVMFindInBlueprintsGraph : public FRigVMFindInBlueprintsResult
 {
 public:
 	FRigVMFindInBlueprintsGraph(EGraphType InGraphType);
-	virtual ~FRigVMFindInBlueprintsGraph() {}
+	virtual ~FRigVMFindInBlueprintsGraph() = default;
 
 	/** FRigVMFindInBlueprintsResult Interface */
 	virtual FReply OnClick() override;

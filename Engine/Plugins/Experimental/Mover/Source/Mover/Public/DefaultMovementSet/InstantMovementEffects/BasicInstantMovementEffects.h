@@ -17,7 +17,7 @@ struct FTeleportEffect : public FInstantMovementEffect
 	GENERATED_BODY()
 
 	UE_API FTeleportEffect();
-	virtual ~FTeleportEffect() {}
+	virtual ~FTeleportEffect() = default;
 
 	// Location to teleport to, in world space
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -70,7 +70,7 @@ struct FJumpImpulseEffect : public FInstantMovementEffect
 
 	UE_API FJumpImpulseEffect();
 
-	virtual ~FJumpImpulseEffect() {}
+	virtual ~FJumpImpulseEffect() = default;
 
 	// Units per second, in whatever direction the target actor considers 'up'
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
@@ -98,7 +98,7 @@ struct FApplyVelocityEffect : public FInstantMovementEffect
 	GENERATED_BODY()
 
 	UE_API FApplyVelocityEffect();
-	virtual ~FApplyVelocityEffect() {}
+	virtual ~FApplyVelocityEffect() = default;
 
 	// Velocity to apply to the actor.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(ForceUnits="cm/s"))

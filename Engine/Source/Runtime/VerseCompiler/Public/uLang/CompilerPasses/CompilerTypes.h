@@ -79,7 +79,7 @@ struct FSolFingerprintDiagnostics : public CSharedMix
 class ISolFingerprintGenerator : public CSharedMix
 {
 public:
-    virtual ~ISolFingerprintGenerator() {}
+    virtual ~ISolFingerprintGenerator() = default;
 
     /** Clears existing generator state. Useful when re-using generators. */
     virtual void Reset() = 0;

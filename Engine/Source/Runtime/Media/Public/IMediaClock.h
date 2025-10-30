@@ -52,5 +52,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaClock() { }
+	virtual ~IMediaClock() = default;
 };

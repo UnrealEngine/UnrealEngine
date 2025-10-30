@@ -56,5 +56,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IAsyncTask() { }
+	virtual ~IAsyncTask() = default;
 };

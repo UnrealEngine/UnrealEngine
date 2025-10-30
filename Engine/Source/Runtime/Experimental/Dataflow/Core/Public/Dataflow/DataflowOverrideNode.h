@@ -36,7 +36,7 @@ public:
 		RegisterOutputConnection(&IsOverriden);
 	}
 
-	virtual ~FDataflowOverrideNode() { }
+	virtual ~FDataflowOverrideNode() = default;
 
 	DATAFLOWCORE_API bool ShouldInvalidate(FName InKey) const;
 

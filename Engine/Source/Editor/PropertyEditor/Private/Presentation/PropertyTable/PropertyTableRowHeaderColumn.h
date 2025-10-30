@@ -24,7 +24,7 @@ public:
 
 	}
 
-	virtual ~FPropertyTableRowHeaderColumn() {}
+	virtual ~FPropertyTableRowHeaderColumn() = default;
 
 	virtual FName GetId() const override { return FName( TEXT("RowHeader") ); }
 	virtual FText GetDisplayName() const override { return FText::GetEmpty(); }

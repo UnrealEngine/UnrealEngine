@@ -141,7 +141,7 @@ struct FGameplayAbilityActorInfo
 {
 	GENERATED_USTRUCT_BODY()
 
-	virtual ~FGameplayAbilityActorInfo() {}
+	virtual ~FGameplayAbilityActorInfo() = default;
 
 	/** The actor that owns the abilities, shouldn't be null */
 	UPROPERTY(BlueprintReadOnly, Category = "ActorInfo")
@@ -563,7 +563,7 @@ struct FAbilityReplicatedDataCache
 	FPredictionKey PredictionKey;
 
 	FAbilityReplicatedDataCache() : bTargetConfirmed(false), bTargetCancelled(false) {}
-	virtual ~FAbilityReplicatedDataCache() { }
+	virtual ~FAbilityReplicatedDataCache() = default;
 
 	/** Resets any cached data, leaves delegates up */
 	void Reset()

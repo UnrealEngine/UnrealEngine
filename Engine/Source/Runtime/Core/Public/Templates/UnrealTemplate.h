@@ -323,7 +323,7 @@ protected:
 	// ensure the class cannot be constructed directly
 	FNoncopyable() {}
 	// the class should not be used polymorphically
-	~FNoncopyable() {}
+	~FNoncopyable() = default;
 private:
 	FNoncopyable(const FNoncopyable&);
 	FNoncopyable& operator=(const FNoncopyable&);

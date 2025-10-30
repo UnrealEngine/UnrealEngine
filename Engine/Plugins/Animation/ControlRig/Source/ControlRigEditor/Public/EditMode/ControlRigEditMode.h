@@ -689,7 +689,7 @@ private:
 	struct FMarqueeDragTool
     {
     	FMarqueeDragTool();
-    	~FMarqueeDragTool() {};
+    	~FMarqueeDragTool() = default;
     
     	bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
     	bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);

@@ -51,7 +51,7 @@ class FNetObjectCreationHeader
 {
 public:
 
-	virtual ~FNetObjectCreationHeader() {};
+	virtual ~FNetObjectCreationHeader() = default;
 
 	void SetProtocolId(uint32 InId) { ProtocolIdentifier = InId; }
 	void SetFactoryId(FNetObjectFactoryId InId) { FactoryId = InId; }

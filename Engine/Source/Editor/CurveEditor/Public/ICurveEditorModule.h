@@ -59,7 +59,7 @@ static ICurveEditorModule& Get()
 	}
 	
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FExtender>, FCurveEditorMenuExtender, const TSharedRef<FUICommandList>);
-	virtual ~ICurveEditorModule() {}
+	virtual ~ICurveEditorModule() = default;
 
 	virtual FDelegateHandle RegisterEditorExtension(FOnCreateCurveEditorExtension InOnCreateCurveEditorExtension) = 0;
 	virtual void UnregisterEditorExtension(FDelegateHandle InHandle) = 0;

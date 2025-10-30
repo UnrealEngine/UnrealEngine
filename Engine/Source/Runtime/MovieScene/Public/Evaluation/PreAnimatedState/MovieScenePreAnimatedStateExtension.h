@@ -52,7 +52,7 @@ struct IPreAnimatedStorage;
  */
 struct IPreAnimatedStateGroupManager
 {
-	virtual ~IPreAnimatedStateGroupManager(){}
+	virtual ~IPreAnimatedStateGroupManager()= default;
 	virtual void InitializeGroupManager(FPreAnimatedStateExtension* Extension) = 0;
 	virtual void OnGroupDestroyed(FPreAnimatedStorageGroupHandle Group) = 0;
 	virtual void GatherStaleStorageGroups(TArray<FPreAnimatedStorageGroupHandle>& StaleGroupStorage) const = 0;

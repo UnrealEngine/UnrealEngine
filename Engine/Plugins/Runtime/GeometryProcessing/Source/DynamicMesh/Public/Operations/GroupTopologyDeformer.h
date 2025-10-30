@@ -70,7 +70,7 @@ public:
 class FGroupTopologyDeformer
 {
 public:
-	virtual ~FGroupTopologyDeformer() {}
+	virtual ~FGroupTopologyDeformer() = default;
 
 	/** Set the Mesh and Topology to use for the deformation */
 	UE_API void Initialize(const FDynamicMesh3* Mesh, const FGroupTopology* Topology);

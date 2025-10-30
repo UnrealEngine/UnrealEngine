@@ -11,7 +11,7 @@ class IRemoteSessionChannel;
 class IRemoteSessionRole
 {
 public:
-	virtual~IRemoteSessionRole() {}
+	virtual~IRemoteSessionRole() = default;
 
 	virtual bool IsConnected() const = 0;
 	

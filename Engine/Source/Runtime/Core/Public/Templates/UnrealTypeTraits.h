@@ -349,7 +349,7 @@ template<typename T> struct TTypeTraits : public TTypeTraitsBase<T> {};
 
 struct FVirtualDestructor
 {
-	virtual ~FVirtualDestructor() {}
+	virtual ~FVirtualDestructor() = default;
 };
 
 template <typename T, typename U>

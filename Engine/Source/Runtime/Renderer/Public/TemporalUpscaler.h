@@ -16,7 +16,7 @@ public:
 	class IHistory : public IRefCountedObject
 	{
 	public:
-		virtual ~IHistory() {}
+		virtual ~IHistory() = default;
 
 		/** Debug name of the history. Must exactly point to the same const TCHAR* as ITemporalUpscaler::GetDebugName().
 		 * This is used for debugging GPU memory uses of a viewport, but also to ensure IHistory is fed to a compatible ITemporalUpscaler.
@@ -65,7 +65,7 @@ public:
 		TRefCountPtr<IHistory> NewHistory;
 	};
 
-	virtual ~ITemporalUpscaler() {};
+	virtual ~ITemporalUpscaler() = default;
 
 	/** Debug name of the history. Must exactly point to the same const TCHAR* as ITemporalUpscaler::IHistory::GetDebugName(). */
 	virtual const TCHAR* GetDebugName() const = 0;

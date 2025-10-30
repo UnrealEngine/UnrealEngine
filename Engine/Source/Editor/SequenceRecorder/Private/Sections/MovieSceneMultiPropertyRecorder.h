@@ -15,7 +15,7 @@ struct FGuid;
 class FMovieSceneMultiPropertyRecorderFactory : public IMovieSceneSectionRecorderFactory
 {
 public:
-	virtual ~FMovieSceneMultiPropertyRecorderFactory() {}
+	virtual ~FMovieSceneMultiPropertyRecorderFactory() = default;
 
 	virtual TSharedPtr<IMovieSceneSectionRecorder> CreateSectionRecorder(const struct FActorRecordingSettings& InActorRecordingSettings) const override;
 	virtual bool CanRecordObject(UObject* InObjectToRecord) const override;
@@ -25,7 +25,7 @@ class FMovieSceneMultiPropertyRecorder : public IMovieSceneSectionRecorder
 {
 public:
 	FMovieSceneMultiPropertyRecorder();
-	virtual ~FMovieSceneMultiPropertyRecorder() { }
+	virtual ~FMovieSceneMultiPropertyRecorder() = default;
 
 	/** IMovieSceneSectionRecorder interface */
 	virtual void CreateSection(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& Guid, float Time) override;

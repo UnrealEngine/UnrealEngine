@@ -24,7 +24,7 @@ struct FRigCurve : public FRigElement
 		, Value(0.f)
 	{
 	}
-	virtual ~FRigCurve() {}
+	virtual ~FRigCurve() = default;
 
 	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category = FRigElement)
 	float Value;

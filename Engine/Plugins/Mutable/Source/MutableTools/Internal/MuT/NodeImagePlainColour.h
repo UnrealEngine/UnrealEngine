@@ -33,7 +33,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImagePlainColour() {}
+		~NodeImagePlainColour() = default;
 
 	private:
 

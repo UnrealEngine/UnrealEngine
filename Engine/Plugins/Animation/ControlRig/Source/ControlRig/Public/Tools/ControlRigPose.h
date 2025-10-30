@@ -92,7 +92,7 @@ struct FControlRigControlPose
 	{
 		SavePose(InControlRig, bUseAll);
 	}
-	~FControlRigControlPose() {};
+	~FControlRigControlPose() = default;
 
 	UE_API void SavePose(UControlRig* ControlRig, bool bUseAll, bool bSaveValues = true);
 	UE_API void PastePose(UControlRig* ControlRig, bool bDoKey, bool bDoMirror);

@@ -28,7 +28,7 @@ enum class EPropertyKeyedStatus : uint8
 class IDetailKeyframeHandler
 {
 public:
-	virtual ~IDetailKeyframeHandler(){}
+	virtual ~IDetailKeyframeHandler()= default;
 
 	virtual bool IsPropertyKeyable(const UClass* InObjectClass, const IPropertyHandle& PropertyHandle) const = 0;
 

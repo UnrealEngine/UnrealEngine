@@ -106,7 +106,7 @@ struct FTrajectoryDrawInfo
 		, ParentSpaceTransforms(InParentSpaceArrayOfTransforms)
 	{}
 
-	~FTrajectoryDrawInfo() {}
+	~FTrajectoryDrawInfo() = default;
 	//new
 	void GetTrajectoryPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating,  TArray<FVector>& OutPoints, TArray<FFrameNumber>& OutFrames);
 	void GetTickPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FTrailScreenSpaceTransform& ScreenSpaceTransform, const FCurrentFramesInfo & InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents);

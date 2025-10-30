@@ -17,7 +17,7 @@ class FWorldPartitionActorDescView;
 class IStreamingGenerationErrorHandler
 {
 public:
-	virtual ~IStreamingGenerationErrorHandler() {}
+	virtual ~IStreamingGenerationErrorHandler() = default;
 
 	/**
 	 * Called when an actor has an invalid runtime grid.

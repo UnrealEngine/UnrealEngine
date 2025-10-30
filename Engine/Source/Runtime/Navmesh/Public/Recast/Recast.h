@@ -168,7 +168,7 @@ public:
 	/// Contructor.
 	///  @param[in]		state	TRUE if the logging and performance timers should be enabled.  [Default: true]
 	inline rcContext(bool state = true) : m_logEnabled(state), m_timerEnabled(state) {}
-	virtual ~rcContext() {}
+	virtual ~rcContext() = default;
 
 	/// Enables or disables logging.
 	///  @param[in]		state	TRUE if logging should be enabled.

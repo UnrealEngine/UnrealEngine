@@ -46,7 +46,7 @@ protected:
 public:
 
 	ControlRigBaseSpline(const TArrayView<const FVector>& InControlPoints, uint16 InDegree, bool bInClosed);
-	virtual ~ControlRigBaseSpline(){}
+	virtual ~ControlRigBaseSpline()= default;
 	
 	virtual FVector GetPointAtParam(float Param) = 0;
 
@@ -159,7 +159,7 @@ struct FControlRigSpline
 
 	FControlRigSpline()	{}
 
-	virtual ~FControlRigSpline() {}
+	virtual ~FControlRigSpline() = default;
 
 	UE_API FControlRigSpline(const FControlRigSpline& InOther);
 	UE_API FControlRigSpline& operator =(const FControlRigSpline& InOther);

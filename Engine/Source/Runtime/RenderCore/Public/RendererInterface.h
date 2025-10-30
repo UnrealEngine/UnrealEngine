@@ -493,7 +493,7 @@ struct FSceneRenderTargetItem
  */
 struct IPooledRenderTarget
 {
-	virtual ~IPooledRenderTarget() {}
+	virtual ~IPooledRenderTarget() = default;
 
 	/** Checks if the reference count indicated that the rendertarget is unused and can be reused. */
 	virtual bool IsFree() const = 0;
@@ -659,7 +659,7 @@ public:
 class IScenePrimitiveRenderingContext
 {
 public:
-	virtual ~IScenePrimitiveRenderingContext() {}
+	virtual ~IScenePrimitiveRenderingContext() = default;
 	virtual ISceneRenderer* GetSceneRenderer() = 0;
 };
 

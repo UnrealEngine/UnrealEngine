@@ -14,7 +14,7 @@ namespace BuildPatchServices
 	class IHttpManager
 	{
 	public:
-		virtual ~IHttpManager() {}
+		virtual ~IHttpManager() = default;
 
 		/**
 		 * Instantiates a new Http request for the current platform

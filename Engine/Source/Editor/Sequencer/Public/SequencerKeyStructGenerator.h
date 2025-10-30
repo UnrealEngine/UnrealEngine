@@ -158,7 +158,7 @@ private:
 	TMap<FName, TObjectPtr<UMovieSceneKeyStructType>> InstanceNameToGeneratedStruct;
 
 	FSequencerKeyStructGenerator(){}
-	~FSequencerKeyStructGenerator(){}
+	~FSequencerKeyStructGenerator()= default;
 
 	/**
 	 * Create a new struct instance populated with the time and value for the specified key index, but no OnPropertyChangedEvent initialized.

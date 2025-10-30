@@ -28,7 +28,7 @@ class UObject;
 struct FGraphPanelNodeFactory : public TSharedFromThis<FGraphPanelNodeFactory>
 {
 public:
-	virtual ~FGraphPanelNodeFactory() {}
+	virtual ~FGraphPanelNodeFactory() = default;
 	virtual TSharedPtr<class SGraphNode> CreateNode(class UEdGraphNode* Node) const { return NULL; }
 };
 
@@ -37,7 +37,7 @@ public:
 struct FGraphPanelPinFactory : public TSharedFromThis<FGraphPanelPinFactory>
 {
 public:
-	virtual ~FGraphPanelPinFactory() {}
+	virtual ~FGraphPanelPinFactory() = default;
 	virtual TSharedPtr<class SGraphPin> CreatePin(class UEdGraphPin* Pin) const { return NULL; }
 };
 
@@ -46,7 +46,7 @@ public:
 struct FGraphPanelPinConnectionFactory : public TSharedFromThis<FGraphPanelPinConnectionFactory>
 {
 public:
-    virtual ~FGraphPanelPinConnectionFactory() {}
+    virtual ~FGraphPanelPinConnectionFactory() = default;
     virtual class FConnectionDrawingPolicy* CreateConnectionPolicy(const class UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const class FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const { return nullptr; }
 };
 

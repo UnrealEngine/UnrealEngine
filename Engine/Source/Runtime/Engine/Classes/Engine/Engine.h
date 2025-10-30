@@ -310,7 +310,7 @@ struct FNamedNetDriver
 		NetDriverDef(InNetDriverDef)
 	{}
 
-	~FNamedNetDriver() {}
+	~FNamedNetDriver() = default;
 };
 
 

@@ -184,7 +184,7 @@ public:
 		BaseMesh
 	};
 
-	virtual ~FMeshSculptBrushOp() {}
+	virtual ~FMeshSculptBrushOp() = default;
 
 	TWeakObjectPtr<UMeshSculptBrushOpProps> PropertySet;
 
@@ -326,7 +326,7 @@ public:
 class FMeshSculptBrushOpFactory
 {
 public:
-	virtual ~FMeshSculptBrushOpFactory() {}
+	virtual ~FMeshSculptBrushOpFactory() = default;
 	virtual TUniquePtr<FMeshSculptBrushOp> Build() = 0;
 };
 

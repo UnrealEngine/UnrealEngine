@@ -14,7 +14,7 @@ public:
 	{
 	}
 
-	virtual ~UObjectDataSource() {}
+	virtual ~UObjectDataSource() = default;
 
 	virtual TWeakObjectPtr< UObject > AsUObject() const override { return Object; }
 	virtual TSharedPtr< FPropertyPath > AsPropertyPath() const override { return NULL; }
@@ -35,7 +35,7 @@ public:
 	{
 	}
 
-	virtual ~PropertyPathDataSource() {}
+	virtual ~PropertyPathDataSource() = default;
 
 	virtual TWeakObjectPtr< UObject > AsUObject() const override { return NULL; }
 	virtual TSharedPtr< FPropertyPath > AsPropertyPath() const override { return Path; }
@@ -51,7 +51,7 @@ class NoDataSource : public IDataSource
 {
 public:
 
-	virtual ~NoDataSource() {}
+	virtual ~NoDataSource() = default;
 
 	virtual TWeakObjectPtr< UObject > AsUObject() const override { return NULL; }
 	virtual TSharedPtr< FPropertyPath > AsPropertyPath() const override { return NULL; }

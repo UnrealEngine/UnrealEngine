@@ -30,7 +30,7 @@ public:
 		FRDGTextureRef OutputTex;
 	};
 
-	virtual ~IPathTracingDenoiser() {}
+	virtual ~IPathTracingDenoiser() = default;
 
 	virtual bool NeedTextureCreateExtraFlags() const { return false; }
 
@@ -47,7 +47,7 @@ public:
 	class IHistory : public FRefCountBase //IRefCountedObject
 	{
 	public:
-		virtual ~IHistory() {}
+		virtual ~IHistory() = default;
 
 		/** Debug name of the history. Must exactly point to the same const TCHAR* as IPathTracingSpatialTemporalDenoiser::GetDebugName().
 		 * This is used to ensure IHistory is fed to a compatible IPathTracingSpatialTemporalDenoiser.
@@ -90,7 +90,7 @@ public:
 		TRefCountPtr<IHistory> NewHistory;
 	};
 
-	virtual ~IPathTracingSpatialTemporalDenoiser() {}
+	virtual ~IPathTracingSpatialTemporalDenoiser() = default;
 
 	/** Debug name of the history. Must exactly point to the same const TCHAR* as IPathTracingSpatialTemporalDenoiser::IHistory::GetDebugName(). */
 	virtual const TCHAR* GetDebugName() const = 0;

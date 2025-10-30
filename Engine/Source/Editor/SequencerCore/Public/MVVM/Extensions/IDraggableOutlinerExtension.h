@@ -24,7 +24,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDraggableOutlinerExtension)
 
-	virtual ~IDraggableOutlinerExtension(){}
+	virtual ~IDraggableOutlinerExtension()= default;
 
 	/** Returns whether the model can be dragged */
 	virtual bool CanDrag() const = 0;

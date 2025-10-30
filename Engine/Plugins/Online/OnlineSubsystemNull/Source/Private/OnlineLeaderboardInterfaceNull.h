@@ -69,7 +69,7 @@ PACKAGE_SCOPE:
 
 public:
 
-	virtual ~FOnlineLeaderboardsNull() {};
+	virtual ~FOnlineLeaderboardsNull() = default;
 
 	// IOnlineLeaderboards
 	virtual bool ReadLeaderboards(const TArray< FUniqueNetIdRef >& Players, FOnlineLeaderboardReadRef& ReadObject) override;

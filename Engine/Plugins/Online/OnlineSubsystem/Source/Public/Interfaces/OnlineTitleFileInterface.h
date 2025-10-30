@@ -63,7 +63,7 @@ protected:
 	IOnlineTitleFile() {};
 
 public:
-	virtual ~IOnlineTitleFile() {};
+	virtual ~IOnlineTitleFile() = default;
 
 	/**
 	 * Copies the file data into the specified buffer for the specified file

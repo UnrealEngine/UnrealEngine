@@ -172,7 +172,7 @@ private:
 
 	struct FConcept
 	{
-		virtual ~FConcept() {}
+		virtual ~FConcept() = default;
 
 		virtual FString LogValue() = 0;
 		virtual void SetValueFromString(const FString& String) = 0;

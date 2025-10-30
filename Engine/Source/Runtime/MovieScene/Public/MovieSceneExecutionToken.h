@@ -18,7 +18,7 @@ struct FPersistentEvaluationData;
  */
 struct IMovieScenePreAnimatedToken
 {
-	virtual ~IMovieScenePreAnimatedToken() {}
+	virtual ~IMovieScenePreAnimatedToken() = default;
 
 	/**
 	 * Restore state for the specified object, only called when this token was created with a bound object
@@ -36,7 +36,7 @@ typedef TInlineValue<IMovieScenePreAnimatedToken, 32> IMovieScenePreAnimatedToke
  */
 struct IMovieScenePreAnimatedTokenProducer
 {
-	virtual ~IMovieScenePreAnimatedTokenProducer(){}
+	virtual ~IMovieScenePreAnimatedTokenProducer()= default;
 
 	/**
 	 * Perform any initial set up required to animate the specified object
@@ -63,7 +63,7 @@ struct IMovieScenePreAnimatedTokenProducer
  */
 struct IMovieScenePreAnimatedGlobalToken
 {
-	virtual ~IMovieScenePreAnimatedGlobalToken() {}
+	virtual ~IMovieScenePreAnimatedGlobalToken() = default;
 
 	/**
 	 * Restore global state for a root track.
@@ -80,7 +80,7 @@ typedef TInlineValue<IMovieScenePreAnimatedGlobalToken, 32> IMovieScenePreAnimat
  */
 struct IMovieScenePreAnimatedGlobalTokenProducer
 {
-	virtual ~IMovieScenePreAnimatedGlobalTokenProducer() { }
+	virtual ~IMovieScenePreAnimatedGlobalTokenProducer() = default;
 
 	/**
 	 * Perform any initial set up required to animate the playback environment
@@ -102,7 +102,7 @@ struct IMovieScenePreAnimatedGlobalTokenProducer
  */
 struct IMovieSceneExecutionToken
 {
-	virtual ~IMovieSceneExecutionToken() {}
+	virtual ~IMovieSceneExecutionToken() = default;
 	virtual void Execute(const FMovieSceneContext& Context, const FMovieSceneEvaluationOperand& Operand, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) = 0;
 };
 
@@ -113,7 +113,7 @@ struct IMovieSceneSharedExecutionToken
 		: Order(0)
 	{}
 	
-	virtual ~IMovieSceneSharedExecutionToken() {}
+	virtual ~IMovieSceneSharedExecutionToken() = default;
 
 	/** Execute this token */
 	virtual void Execute(FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) = 0;

@@ -50,7 +50,7 @@ public:
 		, bCore(false)
 	{}
 
-	virtual ~FVulkanExtensionBase() {}
+	virtual ~FVulkanExtensionBase() = default;
 
 	inline void SetSupported() { bSupported = true; }
 	inline void SetActivated() { bActivated = true; }

@@ -94,7 +94,7 @@ public:
 	/**
 	 * Virtual Destructor
 	 */
-	virtual ~IWebBrowserSingleton() {};
+	virtual ~IWebBrowserSingleton() = default;
 
 	/** Indicates whether the browser engine is in the shutdown phase. */
 	virtual bool IsShuttingDown() const = 0;

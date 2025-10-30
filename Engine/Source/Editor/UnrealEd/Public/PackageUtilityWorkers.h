@@ -59,7 +59,7 @@ struct FPkgInfoReporter
 	{}
 
 	/** Destructor */
-	virtual ~FPkgInfoReporter() {}
+	virtual ~FPkgInfoReporter() = default;
 
 	/**
 	 * Performs the actual work - generates a report containing information about the linker.

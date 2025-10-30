@@ -61,7 +61,7 @@ public:
 
 	SCHEMATICGRAPHTAG_BODY(FSchematicGraphGroupTag, FSchematicGraphTag)
 
-	virtual ~FSchematicGraphGroupTag() override {}
+	virtual ~FSchematicGraphGroupTag() override = default;
 
 	ANIMATIONEDITORWIDGETS_API virtual ESchematicGraphVisibility::Type GetVisibility() const override;
 	ANIMATIONEDITORWIDGETS_API virtual FText GetLabel() const override;

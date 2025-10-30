@@ -28,5 +28,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IAvfMediaModule() { }
+	virtual ~IAvfMediaModule() = default;
 };

@@ -8,7 +8,7 @@ namespace UE::Online {
 class IOnlineComponent
 {
 public:
-	virtual ~IOnlineComponent() {}
+	virtual ~IOnlineComponent() = default;
 	// Called after component has been constructed. It is not safe to reference other components at this time
 	virtual void Initialize() = 0;
 	// Called after all components have been initialized

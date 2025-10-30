@@ -76,7 +76,7 @@ public:
 	SLATE_END_ARGS()
 
 	UE_API SAudioSliderBase();
-	virtual ~SAudioSliderBase() {};
+	virtual ~SAudioSliderBase() = default;
 
 	// Holds a delegate that is executed when the slider's value changed.
 	FOnFloatValueChanged OnValueChanged;
@@ -161,7 +161,7 @@ class SAudioSlider
 {
 public:
 	UE_API SAudioSlider();
-	virtual ~SAudioSlider() {};
+	virtual ~SAudioSlider() = default;
 	UE_API virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
 	UE_API void SetLinToOutputCurve(const TWeakObjectPtr<const UCurveFloat> LinToOutputCurve);
 	UE_API void SetOutputToLinCurve(const TWeakObjectPtr<const UCurveFloat> OutputToLinCurve);

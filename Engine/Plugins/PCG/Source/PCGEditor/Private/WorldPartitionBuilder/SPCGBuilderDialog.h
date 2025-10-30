@@ -39,7 +39,7 @@ public:
 	SLATE_ATTRIBUTE(TSharedPtr<SWindow>, ParentWindow)
 	SLATE_END_ARGS()
 
-	~SPCGBuilderDialog() {}
+	~SPCGBuilderDialog() = default;
 
 	/**
 	 * Construct this widget.  Called by the SNew() Slate macro.

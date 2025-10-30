@@ -77,7 +77,7 @@ public:
 			&& (NULL != Cast<UEdGraph>(Node->GetOuter()));
 	}
 
-	virtual ~FBasePinChangeHelper() { }
+	virtual ~FBasePinChangeHelper() = default;
 
 	virtual void EditCompositeTunnelNode(class UK2Node_Tunnel* TunnelNode) {}
 

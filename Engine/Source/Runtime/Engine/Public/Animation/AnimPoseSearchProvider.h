@@ -18,7 +18,7 @@ namespace UE::Anim
 class IPoseSearchProvider : public IModularFeature
 {
 public:
-	virtual ~IPoseSearchProvider() {}
+	virtual ~IPoseSearchProvider() = default;
 
 	static UE_API FName GetModularFeatureName();
 	static UE_API bool IsAvailable();

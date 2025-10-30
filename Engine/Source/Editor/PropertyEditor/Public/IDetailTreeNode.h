@@ -118,7 +118,7 @@ struct FNodeWidgets
 class IDetailTreeNode
 {
 public:
-	virtual ~IDetailTreeNode() {}
+	virtual ~IDetailTreeNode() = default;
 
 	/** 
 	 * @return Get the details view that this node is contained in.

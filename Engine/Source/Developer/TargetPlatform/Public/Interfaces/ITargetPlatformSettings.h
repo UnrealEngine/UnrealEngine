@@ -319,5 +319,5 @@ public:
 	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings() const = 0;
 #endif
 	/** Virtual destructor. */
-	virtual ~ITargetPlatformSettings() { }
+	virtual ~ITargetPlatformSettings() = default;
 };

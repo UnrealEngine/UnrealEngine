@@ -43,7 +43,7 @@ struct FMovieSceneNiagaraCacheParams : public FMovieSceneBaseCacheParams
 	GENERATED_BODY()
 
 	UE_API FMovieSceneNiagaraCacheParams();
-	virtual ~FMovieSceneNiagaraCacheParams() override {}
+	virtual ~FMovieSceneNiagaraCacheParams() override = default;
 
 	/** Gets the animation sequence length, not modified by play rate */
 	UE_API virtual float GetSequenceLength() const override;

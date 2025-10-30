@@ -160,7 +160,7 @@ public:
 		ColliderMesh = ColliderMeshIn;
 	}
 
-	virtual ~FColliderMeshProjectionTarget() {}
+	virtual ~FColliderMeshProjectionTarget() = default;
 
 	GEOMETRYCORE_API virtual FVector3d Project(const FVector3d& Point, int Identifier = -1) override;
 	GEOMETRYCORE_API virtual FVector3d Project(const FVector3d& Point, FVector3d& ProjectNormalOut, int Identifier = -1) override;

@@ -12,7 +12,7 @@ class FString;
 class IPIEAuthorizer : public IModularFeature
 {
 public:
-	virtual ~IPIEAuthorizer() {}
+	virtual ~IPIEAuthorizer() = default;
 
 	static FName GetModularFeatureName()
 	{

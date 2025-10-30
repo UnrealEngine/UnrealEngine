@@ -11,7 +11,7 @@ class FActorPickingMode : public FActorMode
 public:
 	UE_API FActorPickingMode(const FActorModeParams& Params, FOnSceneOutlinerItemPicked OnItemPickedDelegate);
 
-	virtual ~FActorPickingMode() {};
+	virtual ~FActorPickingMode() = default;
 public:
 	UE_API virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 

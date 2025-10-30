@@ -18,7 +18,7 @@ enum class EWorldPartitionActorFilterType : uint8;
 class IWorldPartitionActorDescInstanceView
 {
 public:
-	virtual ~IWorldPartitionActorDescInstanceView() {}
+	virtual ~IWorldPartitionActorDescInstanceView() = default;
 
 	virtual const FGuid& GetGuid() const = 0;
 

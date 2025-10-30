@@ -2149,7 +2149,7 @@ protected:
 	 * Called by the destructor of the view family.
 	 * Can be called on game or rendering thread.
 	 */
-	virtual ~ISceneViewFamilyExtention() {};
+	virtual ~ISceneViewFamilyExtention() = default;
 
 	friend class FSceneViewFamily;
 };

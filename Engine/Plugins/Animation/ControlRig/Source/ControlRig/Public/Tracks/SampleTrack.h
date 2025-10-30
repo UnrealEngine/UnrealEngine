@@ -23,7 +23,7 @@ public:
 	{
 	}
 
-	virtual ~FSampleTrackShared() override {}
+	virtual ~FSampleTrackShared() override = default;
 
 	// the number of stored values - which can be less than NumSamples if there is an atlas present
 	virtual int32 NumStoredValues() const override
@@ -788,7 +788,7 @@ class FSampleTrack : public UE::ControlRig::Internal::FSampleTrackShared<T>
 public:
 	FSampleTrack() = default;
 	FSampleTrack(const FName& InName) : Base(InName) {}
-	virtual ~FSampleTrack() override {}
+	virtual ~FSampleTrack() override = default;
 	
 	virtual void Serialize(FArchive& InArchive) override
 	{
@@ -827,7 +827,7 @@ class FSampleTrack<FInstancedStruct> : public UE::ControlRig::Internal::FSampleT
 public:
 	FSampleTrack() = default;
 	FSampleTrack(const FName& InName) : Base(InName) {}
-	virtual ~FSampleTrack() override {}
+	virtual ~FSampleTrack() override = default;
 	
 	// Specialized functions for this type.
 	CONTROLRIG_API virtual void Serialize(FArchive& InArchive) override;
@@ -845,7 +845,7 @@ class FSampleTrack<TArray<FInstancedStruct>> : public UE::ControlRig::Internal::
 public:
 	FSampleTrack() = default;
 	FSampleTrack(const FName& InName) : Base(InName) {}
-	virtual ~FSampleTrack() override {}
+	virtual ~FSampleTrack() override = default;
 
 	// Specialized functions for this type.
 	CONTROLRIG_API virtual void Serialize(FArchive& InArchive) override;

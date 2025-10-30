@@ -108,7 +108,7 @@ struct FObjectChooserBase
 	GENERATED_BODY()
 
 public:
-	virtual ~FObjectChooserBase() {}
+	virtual ~FObjectChooserBase() = default;
 
 	enum class EIteratorStatus { Continue, ContinueWithOutputs, Stop };
 

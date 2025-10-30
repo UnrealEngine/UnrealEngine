@@ -15,7 +15,7 @@ class UAISystemBase : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~UAISystemBase(){}
+	virtual ~UAISystemBase()= default;
 		
 	/** 
 	 * Called when world initializes all actors and prepares them to start gameplay

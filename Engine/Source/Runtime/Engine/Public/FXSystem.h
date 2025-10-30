@@ -310,7 +310,7 @@ protected:
 	friend class FFXSystemSet;
 
 	/** By making the destructor protected, an instance must be destroyed via FFXSystemInterface::Destroy. */
-	virtual ~FFXSystemInterface() {}
+	virtual ~FFXSystemInterface() = default;
 
 private:
 

@@ -88,7 +88,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeObjectNew() {}
+		~NodeObjectNew() = default;
 
 	private:
 

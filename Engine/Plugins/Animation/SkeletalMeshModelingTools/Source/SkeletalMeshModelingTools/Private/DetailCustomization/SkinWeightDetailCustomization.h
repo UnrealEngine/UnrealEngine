@@ -64,7 +64,7 @@ public:
 	SLATE_ARGUMENT(TSharedPtr<SVertexWeightEditor>, ParentTable)
 	SLATE_END_ARGS()
 
-	virtual ~SVertexWeightItem() override {};
+	virtual ~SVertexWeightItem() override = default;
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
 

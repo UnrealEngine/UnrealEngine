@@ -14,7 +14,7 @@ public:
 	FASTGEOSTREAMING_API static const FFastGeoElementType Type;
 
 	FFastGeoHLOD(UFastGeoContainer* InOwner = nullptr, FName InName = NAME_None, FFastGeoElementType InType = Type);
-	~FFastGeoHLOD() {}
+	~FFastGeoHLOD() = default;
 
 	virtual bool IsVisible() const override { return bIsVisible; }
 

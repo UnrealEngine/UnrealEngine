@@ -27,7 +27,7 @@ public:
 	static bool ShouldCreateExtension(FScene& Scene) { return true; }
 
 	explicit ISceneExtension(FScene& InScene) : Scene(InScene) {}
-	virtual ~ISceneExtension() {}
+	virtual ~ISceneExtension() = default;
 
 	/**
 	 * InitExtension is called after _all_ scene extensions have been created, and an extension can therefore query for other extensions here.
@@ -44,7 +44,7 @@ protected:
 class ISceneExtensionUpdater
 {
 public:
-	virtual ~ISceneExtensionUpdater() {}
+	virtual ~ISceneExtensionUpdater() = default;
 
 	virtual void Begin(FScene& InScene) {}
 	virtual void End() {}
@@ -69,7 +69,7 @@ class ISceneExtensionRenderer
 {
 public:
 	explicit ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer) : SceneRendererInternal(InSceneRenderer) { }
-	virtual ~ISceneExtensionRenderer() {}
+	virtual ~ISceneExtensionRenderer() = default;
 
 	virtual void Begin(FSceneRendererBase* InRenderer) { }
 	virtual void End() {}
@@ -111,7 +111,7 @@ class ISceneExtensionFactory
 	friend class FSceneExtensionRegistry;
 
 public:
-	virtual ~ISceneExtensionFactory() {}
+	virtual ~ISceneExtensionFactory() = default;
 	virtual ISceneExtension* CreateInstance(FScene& Scene) = 0;
 
 	const int32 GetExtensionID() const { return ExtensionID; }
@@ -368,7 +368,7 @@ public:
 		FSceneExtensionRegistry::Get().Register(*this);
 	}
 
-	virtual ~TSceneExtensionRegistration() {}
+	virtual ~TSceneExtensionRegistration() = default;
 
 	virtual ISceneExtension* CreateInstance(FScene& Scene) override
 	{

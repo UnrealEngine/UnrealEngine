@@ -9,7 +9,7 @@ namespace Chaos
 	class ITimeStep
 	{
 	public:
-		virtual ~ITimeStep() {}
+		virtual ~ITimeStep() = default;
 
 		/** 
 		 * Reset the timestep to a default state. Called on restarting a simulation.

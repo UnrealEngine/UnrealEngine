@@ -137,7 +137,7 @@ struct FMeshSceneRayHit
 class IMeshSpatialWrapper
 {
 public:
-	virtual ~IMeshSpatialWrapper() {}
+	virtual ~IMeshSpatialWrapper() = default;
 
 	FMeshTypeContainer SourceContainer;
 
@@ -269,7 +269,7 @@ public:
 class FMeshSceneAdapter
 {
 public:
-	virtual ~FMeshSceneAdapter() {}
+	virtual ~FMeshSceneAdapter() = default;
 
 	FMeshSceneAdapter() {}
 	FMeshSceneAdapter(const FMeshSceneAdapter&) = delete;		// must delete this due to TArray<TUniquePtr> member

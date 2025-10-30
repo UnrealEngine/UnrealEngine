@@ -30,5 +30,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IDeviceManagerModule() { }
+	virtual ~IDeviceManagerModule() = default;
 };

@@ -178,7 +178,7 @@ namespace MoviePipeline
 	{
 	public:
 		FMoviePipelineFrameInfo() {}
-		virtual ~FMoviePipelineFrameInfo() {};
+		virtual ~FMoviePipelineFrameInfo() = default;
 
 		/**
 		 * We have to apply camera motion vectors manually. So we keep the current and previous fram'es camera view and rotation.
@@ -1218,7 +1218,7 @@ struct FMoviePipelineMergerOutputFrame
 {
 public:
 	FMoviePipelineMergerOutputFrame() {}
-	virtual ~FMoviePipelineMergerOutputFrame() {};
+	virtual ~FMoviePipelineMergerOutputFrame() = default;
 
 	FMoviePipelineMergerOutputFrame& operator=(FMoviePipelineMergerOutputFrame&& InOther)
 	{

@@ -107,5 +107,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IStructDeserializerBackend() { }
+	virtual ~IStructDeserializerBackend() = default;
 };

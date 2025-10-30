@@ -46,7 +46,7 @@ public:
 		FSolverReal NewtonTol = (FSolverReal) 1e-6,
 		FSolverReal CGTolIn = (FSolverReal) 1e-8,
 		bool bWriteDebugInfoIn = true);
-	~FNewtonEvolution() {}
+	~FNewtonEvolution() = default;
 
 	// Advance one time step. Filter the input time step if specified.
 	CHAOS_API void AdvanceOneTimeStep(const FSolverReal Dt, const bool bSmoothDt = true);

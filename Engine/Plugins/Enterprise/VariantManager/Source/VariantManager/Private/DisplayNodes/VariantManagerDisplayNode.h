@@ -39,7 +39,7 @@ public:
 
 	FVariantManagerDisplayNode(TSharedPtr<FVariantManagerDisplayNode> InParentNode, TWeakPtr<FVariantManagerNodeTree> InParentTree );
 
-	virtual ~FVariantManagerDisplayNode(){}
+	virtual ~FVariantManagerDisplayNode()= default;
 
 	virtual EVariantManagerNodeType GetType() const
 	{

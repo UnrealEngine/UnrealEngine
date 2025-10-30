@@ -11,7 +11,7 @@ class FDiagnosticsProvider : public IDiagnosticsProvider
 {
 public:
 	explicit FDiagnosticsProvider(IAnalysisSession& Session);
-	virtual ~FDiagnosticsProvider() {}
+	virtual ~FDiagnosticsProvider() = default;
 
 	virtual bool IsSessionInfoAvailable() const override;
 	virtual const FSessionInfo& GetSessionInfo() const override;

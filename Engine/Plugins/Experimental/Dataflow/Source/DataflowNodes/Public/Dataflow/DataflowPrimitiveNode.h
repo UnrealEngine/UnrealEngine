@@ -23,7 +23,7 @@ struct FDataflowPrimitiveNode : public FDataflowNode
 	}
 
 	/** FDataflowNode interface */
-	virtual ~FDataflowPrimitiveNode() {}
+	virtual ~FDataflowPrimitiveNode() = default;
 	
 	static FName StaticType() { return FName("FDataflowPrimitiveNode"); }
 

@@ -14,7 +14,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ISourceControlLabel() {}
+	virtual ~ISourceControlLabel() = default;
 
 	/**
 	 * Get the name of this label

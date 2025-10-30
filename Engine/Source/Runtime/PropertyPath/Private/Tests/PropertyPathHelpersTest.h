@@ -25,7 +25,7 @@ struct FPropertyPathTestBaseStruct
 	GENERATED_BODY()
 
 public:
-	virtual ~FPropertyPathTestBaseStruct() { }
+	virtual ~FPropertyPathTestBaseStruct() = default;
 };
 
 USTRUCT(BlueprintType)

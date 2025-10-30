@@ -42,7 +42,7 @@ struct FPropertyRowGeneratorArgs
 class IPropertyRowGenerator
 {
 public:
-	virtual ~IPropertyRowGenerator() {}
+	virtual ~IPropertyRowGenerator() = default;
 
 	/**
 	 * Sets the objects that should be used to generate rows

@@ -34,7 +34,7 @@ public:
 	virtual void ImportDataToWidget(const UWidget* Widget, FName OldWidgetName) = 0;
 	virtual bool CanWidgetAcceptPaste(const UWidget* Widget) const = 0;
 
-	virtual ~IClipboardExtension() { }
+	virtual ~IClipboardExtension() = default;
 };
 
 /**

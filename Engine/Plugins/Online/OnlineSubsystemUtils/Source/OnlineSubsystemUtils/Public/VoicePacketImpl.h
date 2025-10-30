@@ -70,7 +70,7 @@ struct FVoiceDataImpl
 	FVoicePacketList RemotePackets;
 
 	FVoiceDataImpl() {}
-	~FVoiceDataImpl() {}
+	~FVoiceDataImpl() = default;
 };
 
 #undef UE_API

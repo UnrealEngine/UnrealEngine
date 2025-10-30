@@ -43,7 +43,7 @@ public:
 	virtual bool TestComplexExpression(const FName& InKey, const FTextFilterString& InValue, const ETextFilterComparisonOperation InComparisonOperation, const ETextFilterTextComparisonMode InTextComparisonMode) const = 0;
 
 protected:
-	virtual ~ITextFilterExpressionContext() {}
+	virtual ~ITextFilterExpressionContext() = default;
 };
 
 // A simple basic string expression context for FString

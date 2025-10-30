@@ -12,7 +12,7 @@ class SWidget;
 class ISidebarDrawerContent : public TSharedFromThis<ISidebarDrawerContent>
 {
 public:
-	virtual ~ISidebarDrawerContent() {}
+	virtual ~ISidebarDrawerContent() = default;
 
 	/** Gets the unique Id used to identify the sidebar drawer. */
 	virtual FName GetUniqueId() const = 0;

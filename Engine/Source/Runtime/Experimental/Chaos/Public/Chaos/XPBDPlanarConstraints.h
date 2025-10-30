@@ -11,7 +11,7 @@ namespace Chaos::Softs
 	public:
 		TXPBDPlanarConstraints() { LambdaArray.Init((T)0., 0); }
 
-		virtual ~TXPBDPlanarConstraints() {}
+		virtual ~TXPBDPlanarConstraints() = default;
 
 		void Apply(FSolverParticlesRange& Particles, const T Dt, const TArray<int32>& CollisionIndices, const TArray<TVec3<T>>& CollisionTargets, const TArray<TVec3<T>>& CollisionNormals) 
 		{

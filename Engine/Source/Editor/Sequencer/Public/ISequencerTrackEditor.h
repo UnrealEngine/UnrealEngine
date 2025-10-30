@@ -362,5 +362,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISequencerTrackEditor() { }
+	virtual ~ISequencerTrackEditor() = default;
 };

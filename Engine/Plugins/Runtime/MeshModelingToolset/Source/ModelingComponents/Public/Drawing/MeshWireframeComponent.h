@@ -36,7 +36,7 @@ public:
 	};
 
 public:
-	virtual ~IMeshWireframeSource() {}
+	virtual ~IMeshWireframeSource() = default;
 
 	/** @return true if this source is valid */
 	virtual bool IsValid() const = 0;
@@ -64,7 +64,7 @@ public:
 class IMeshWireframeSourceProvider
 {
 public:
-	virtual ~IMeshWireframeSourceProvider() {}
+	virtual ~IMeshWireframeSourceProvider() = default;
 
 	/**
 	 * Request that the given function ProcessingFunc be called with an IMeshWireframeSource implementation.

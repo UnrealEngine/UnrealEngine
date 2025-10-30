@@ -23,7 +23,7 @@ typedef TSharedPtr<class FGeometryCollectionFacesTreeItemFace> FGeometryCollecti
 class FGeometryCollectionFacesTreeItem : public TSharedFromThis<FGeometryCollectionFacesTreeItem>
 {
 public:
-	virtual ~FGeometryCollectionFacesTreeItem() {}
+	virtual ~FGeometryCollectionFacesTreeItem() = default;
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) = 0;
 	virtual void GetChildren(FGeometryCollectionFacesTreeItemList& OutChildren) = 0;
 
@@ -43,7 +43,7 @@ public:
 		RegenerateChildren();
 	}
 
-	virtual ~FGeometryCollectionFacesTreeItemGeometry() {}
+	virtual ~FGeometryCollectionFacesTreeItemGeometry() = default;
 
 	// FGeometryCollectionFacesTreeItem interface
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);

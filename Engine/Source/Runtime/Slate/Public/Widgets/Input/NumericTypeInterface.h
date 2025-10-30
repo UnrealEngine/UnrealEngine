@@ -19,7 +19,7 @@ DECLARE_MULTICAST_DELEGATE(FOnSettingChanged);
 template<typename NumericType>
 struct INumericTypeInterface
 {
-	virtual ~INumericTypeInterface() {}
+	virtual ~INumericTypeInterface() = default;
 
 	/** Gets the minimum and maximum fractional digits. */
 	virtual int32 GetMinFractionalDigits() const = 0;

@@ -75,7 +75,7 @@ public:
 
 protected:
 
-	virtual ~IInterrogationExtension() {}
+	virtual ~IInterrogationExtension() = default;
 };
 
 } // namespace UE::MovieScene

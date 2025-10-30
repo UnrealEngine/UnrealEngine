@@ -1534,7 +1534,7 @@ public:
 	/** A context returned by BeginLoadFromDerivedDataCache that can be queried to know the state of the async request. */
 	struct FAsyncLoadContext
 	{
-		virtual ~FAsyncLoadContext() { };
+		virtual ~FAsyncLoadContext() = default;
 		virtual bool IsReady() const = 0;
 		virtual TRefCountPtr<FMaterialShaderMap> Get() = 0;
 	};

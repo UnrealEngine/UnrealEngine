@@ -108,7 +108,7 @@ struct FTransformParameters
 class FMaterialCompiler
 {
 public:
-	virtual ~FMaterialCompiler() { }
+	virtual ~FMaterialCompiler() = default;
 
 	/** Whether material translation should abort */
 	virtual bool ShouldStopTranslating() const = 0;

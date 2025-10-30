@@ -89,5 +89,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageReceiver() { }
+	virtual ~IMessageReceiver() = default;
 };

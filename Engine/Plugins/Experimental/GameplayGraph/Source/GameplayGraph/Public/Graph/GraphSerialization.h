@@ -14,7 +14,7 @@ struct FGraphIslandHandle;
 class IGraphSerialization
 {
 public:
-	virtual ~IGraphSerialization() {}
+	virtual ~IGraphSerialization() = default;
 
 	virtual void Initialize(int32 NumVertices, int32 NumEdges, int32 NumIslands) = 0;
 	virtual void WriteGraphProperties(const FGraphProperties& Properties) = 0;
@@ -27,7 +27,7 @@ public:
 class IGraphDeserialization
 {
 public:
-	virtual ~IGraphDeserialization() {}
+	virtual ~IGraphDeserialization() = default;
 
 	virtual const FGraphProperties& GetProperties() const = 0;
 	virtual int32 NumVertices() const = 0;

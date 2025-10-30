@@ -18,7 +18,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IMessageLog() {}
+	virtual ~IMessageLog() = default;
 
 	/** 
 	 * Appends a single message

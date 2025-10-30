@@ -135,5 +135,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IImageWrapperModule() { }
+	virtual ~IImageWrapperModule() = default;
 };

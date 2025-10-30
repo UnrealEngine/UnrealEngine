@@ -19,7 +19,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDeletableExtension)
 
-	virtual ~IDeletableExtension(){}
+	virtual ~IDeletableExtension()= default;
 
 	virtual bool CanDelete(FText* OutErrorMessage) const = 0;
 	virtual void Delete() = 0;

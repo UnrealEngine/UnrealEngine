@@ -38,7 +38,7 @@ struct FCookOnTheFlyNetworkServerOptions
 class ICookOnTheFlyClientConnection
 {
 public:
-	virtual ~ICookOnTheFlyClientConnection() {}
+	virtual ~ICookOnTheFlyClientConnection() = default;
 
 	virtual FName GetPlatformName() const = 0;
 	virtual const ITargetPlatform* GetTargetPlatform() const = 0;
@@ -50,7 +50,7 @@ public:
 class ICookOnTheFlyNetworkServer
 {
 public:
-	virtual ~ICookOnTheFlyNetworkServer() {}
+	virtual ~ICookOnTheFlyNetworkServer() = default;
 
 	DECLARE_EVENT_OneParam(ICookOnTheFlyNetworkServer, FClientConnectionEvent, ICookOnTheFlyClientConnection&);
 	virtual FClientConnectionEvent& OnClientConnected() = 0;
@@ -70,7 +70,7 @@ class ICookOnTheFlyNetworkServerModule
 	: public IModuleInterface
 {
 public:
-	virtual ~ICookOnTheFlyNetworkServerModule() { }
+	virtual ~ICookOnTheFlyNetworkServerModule() = default;
 
 	virtual TSharedPtr<ICookOnTheFlyNetworkServer> CreateServer(const FCookOnTheFlyNetworkServerOptions& Options) = 0;
 };

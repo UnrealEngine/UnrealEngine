@@ -8,7 +8,7 @@ class INeuralPostProcessInterface
 {
 public:
 
-	virtual ~INeuralPostProcessInterface() {}
+	virtual ~INeuralPostProcessInterface() = default;
 
 	virtual void Apply(FRDGBuilder& GraphBuilder, int32 NeuralProfileId,
 		FRDGTexture* NeuralTexture, FIntRect ViewRect, FRDGBufferRef InputSourceType,

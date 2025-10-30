@@ -24,7 +24,7 @@ struct FControlRigPoseMirrorTable
 {
 public:
 	FControlRigPoseMirrorTable() {};
-	~FControlRigPoseMirrorTable() {};
+	~FControlRigPoseMirrorTable() = default;
 
 	/*Get the matched control with the given name*/
 	UE_API FRigControlCopy* GetControl(const UControlRig* ControlRig, FControlRigControlPose& Pose, FName ControlrigName, bool bDoMiror);

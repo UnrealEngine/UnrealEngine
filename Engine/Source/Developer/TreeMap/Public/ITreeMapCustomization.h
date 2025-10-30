@@ -118,7 +118,7 @@ public:
 	virtual void ProcessHashTagsRecursively( const FTreeMapNodeDataRef& Node ) const {};
 
 	/** Virtual destructor */
-	virtual ~ITreeMapCustomization() {}
+	virtual ~ITreeMapCustomization() = default;
 };
 
 

@@ -27,7 +27,7 @@ class FAvfMediaTextureSample
 public:
 
 	/** Virtual destructor. */
-	virtual ~FAvfMediaTextureSample() { }
+	virtual ~FAvfMediaTextureSample() = default;
 
 public:
 

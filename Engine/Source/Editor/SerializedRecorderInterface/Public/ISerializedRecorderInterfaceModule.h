@@ -24,6 +24,6 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISerializedRecorderInterfaceModule() { }
+	virtual ~ISerializedRecorderInterfaceModule() = default;
 };
 

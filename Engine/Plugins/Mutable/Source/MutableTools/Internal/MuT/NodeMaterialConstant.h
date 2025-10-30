@@ -33,7 +33,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		// Forbidden. Manage with the Ptr<> template.
-		inline ~NodeMaterialConstant() {}
+		inline ~NodeMaterialConstant() = default;
 
 	private:
 

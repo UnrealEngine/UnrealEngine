@@ -18,7 +18,7 @@ class UMotionWarpingBaseAdapter : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual ~UMotionWarpingBaseAdapter() {}
+	virtual ~UMotionWarpingBaseAdapter() = default;
 	virtual AActor* GetActor() const { return nullptr; }
 	virtual USkeletalMeshComponent* GetMesh() const { return nullptr; }
 	virtual FVector GetVisualRootLocation() const { return FVector::ZeroVector; }

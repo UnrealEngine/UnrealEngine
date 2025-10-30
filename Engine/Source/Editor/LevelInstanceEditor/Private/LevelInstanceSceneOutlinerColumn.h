@@ -13,7 +13,7 @@ class FLevelInstanceSceneOutlinerColumn : public ISceneOutlinerColumn
 {
 public:
 	FLevelInstanceSceneOutlinerColumn(ISceneOutliner& SceneOutliner) {}
-	virtual ~FLevelInstanceSceneOutlinerColumn() {}
+	virtual ~FLevelInstanceSceneOutlinerColumn() = default;
 	static FName GetID();
 
 	//~ Begin ISceneOutlinerColumn Interface

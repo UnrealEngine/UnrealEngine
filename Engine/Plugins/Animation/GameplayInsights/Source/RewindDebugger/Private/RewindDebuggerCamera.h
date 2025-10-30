@@ -18,7 +18,7 @@ public:
 
 
 	FRewindDebuggerCamera();
-	virtual ~FRewindDebuggerCamera() {};
+	virtual ~FRewindDebuggerCamera() = default;
 	void Initialize();
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;

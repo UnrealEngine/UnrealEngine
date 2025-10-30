@@ -31,7 +31,7 @@ public:
 		, bIsPreviewConflict(InbIsPreviewConflict)
 	{}
 
-	virtual ~FMaterialConflictData() {}
+	virtual ~FMaterialConflictData() = default;
 
 	int32 SourceMaterialIndex;
 	int32 ResultMaterialIndex;

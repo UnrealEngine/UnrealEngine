@@ -25,7 +25,7 @@ public:
 	SLATE_ATTRIBUTE(UWorldPartitionBuildNavigationOptions*, BuildNavigationOptions)
 	SLATE_END_ARGS()
 
-	~SWorldPartitionBuildNavigationDialog() {}
+	~SWorldPartitionBuildNavigationDialog() = default;
 
 	/**
 	 * Construct this widget.  Called by the SNew() Slate macro.

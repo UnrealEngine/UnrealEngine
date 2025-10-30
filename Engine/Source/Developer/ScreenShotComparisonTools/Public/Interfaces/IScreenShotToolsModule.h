@@ -30,5 +30,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IScreenShotToolsModule( ) { }
+	virtual ~IScreenShotToolsModule( ) = default;
 };

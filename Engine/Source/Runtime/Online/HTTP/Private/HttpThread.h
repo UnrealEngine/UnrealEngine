@@ -21,7 +21,7 @@ class FHttpThreadBase;
 class IHttpTaskTimerHandle
 {
 public:
-	virtual ~IHttpTaskTimerHandle() {};
+	virtual ~IHttpTaskTimerHandle() = default;
 
 	virtual void RemoveTaskFrom(FHttpThreadBase* HttpThreadBase) = 0;
 };

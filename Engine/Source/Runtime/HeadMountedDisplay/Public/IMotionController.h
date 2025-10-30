@@ -47,7 +47,7 @@ struct FMotionControllerSource
 class IMotionController : public IModularFeature
 {
 public:
-	virtual ~IMotionController() {}
+	virtual ~IMotionController() = default;
 
 	static inline FName FeatureName = FName("MotionController");
 	static FName GetModularFeatureName()

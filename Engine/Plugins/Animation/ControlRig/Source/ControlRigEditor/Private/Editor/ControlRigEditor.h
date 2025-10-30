@@ -204,7 +204,7 @@ protected:
 
 
 	FControlRigBaseEditor();
-	virtual ~FControlRigBaseEditor() {}
+	virtual ~FControlRigBaseEditor() = default;
 
 	virtual UObject* GetOuterForHostImpl() const;
 

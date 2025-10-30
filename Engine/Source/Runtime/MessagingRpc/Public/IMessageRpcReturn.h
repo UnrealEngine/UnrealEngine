@@ -37,5 +37,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageRpcReturn() { }
+	virtual ~IMessageRpcReturn() = default;
 };

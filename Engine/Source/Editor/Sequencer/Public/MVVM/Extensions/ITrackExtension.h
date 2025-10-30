@@ -25,7 +25,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackExtension)
 
-	virtual ~ITrackExtension(){}
+	virtual ~ITrackExtension()= default;
 
 	virtual UMovieSceneTrack* GetTrack() const = 0;
 	virtual int32 GetRowIndex() const = 0;

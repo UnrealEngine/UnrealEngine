@@ -263,7 +263,7 @@ public:
 	UE_API FOpenGLDynamicRHI();
 
 	/** Destructor */
-	~FOpenGLDynamicRHI() {}
+	~FOpenGLDynamicRHI() = default;
 
 	// IOpenGLDynamicRHI interface.
 	UE_API virtual int32 RHIGetGLMajorVersion() const final override;

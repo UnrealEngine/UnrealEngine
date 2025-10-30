@@ -21,7 +21,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FSocketSubsystemWindows() { }
+	virtual ~FSocketSubsystemWindows() = default;
 
 public:
 

@@ -28,5 +28,5 @@ protected:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IAndroidDeviceDetectionModule( ) { }
+	virtual ~IAndroidDeviceDetectionModule( ) = default;
 };

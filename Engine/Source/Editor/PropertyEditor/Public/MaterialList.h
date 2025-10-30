@@ -91,7 +91,7 @@ class IMaterialListBuilder
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMaterialListBuilder(){};
+	virtual ~IMaterialListBuilder()= default;
 
 	/** 
 	 * Adds a new material to the list

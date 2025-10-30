@@ -48,7 +48,7 @@
 //
 struct dtQuerySpecialLinkFilter
 {
-	virtual ~dtQuerySpecialLinkFilter() {}
+	virtual ~dtQuerySpecialLinkFilter() = default;
 
 	/// Returns true if special link can be visited.  (I.e. Is traversable.)
 	///  @param[in]		UserId		Unique Id of link
@@ -101,7 +101,7 @@ protected:
 public:
 	dtQueryFilter(bool inIsVirtual = true) : isVirtual(inIsVirtual)
 	{}
-	virtual ~dtQueryFilter() {}
+	virtual ~dtQueryFilter() = default;
 	
 protected:
 

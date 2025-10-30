@@ -80,7 +80,7 @@ private:
 class ISocialUserList
 {
 public:
-	virtual ~ISocialUserList() {}
+	virtual ~ISocialUserList() = default;
 	
 	DECLARE_EVENT_OneParam(ISocialUserList, FOnUserAdded, USocialUser&)
 	virtual FOnUserAdded& OnUserAdded() const = 0;

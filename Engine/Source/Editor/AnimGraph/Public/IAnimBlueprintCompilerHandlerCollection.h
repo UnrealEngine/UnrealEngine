@@ -14,7 +14,7 @@ class IAnimBlueprintCompilerHandlerCollection
 {
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~IAnimBlueprintCompilerHandlerCollection() {}
+	virtual ~IAnimBlueprintCompilerHandlerCollection() = default;
 
 	/** Register a named handler */
 	static void RegisterHandler(FName InName, TFunction<TUniquePtr<IAnimBlueprintCompilerHandler>(IAnimBlueprintCompilerCreationContext&)> InFunction) {}

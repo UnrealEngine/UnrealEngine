@@ -74,7 +74,7 @@ namespace Chaos::Softs
 		}
 
 
-		virtual ~FXPBDWeightedSpringConstraints() {}
+		virtual ~FXPBDWeightedSpringConstraints() = default;
 
 		void ApplyInParallel(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 		{

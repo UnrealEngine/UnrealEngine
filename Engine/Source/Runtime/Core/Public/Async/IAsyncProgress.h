@@ -42,5 +42,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IAsyncProgress() { }
+	virtual ~IAsyncProgress() = default;
 };

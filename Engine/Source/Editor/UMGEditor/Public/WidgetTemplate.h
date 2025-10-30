@@ -27,7 +27,7 @@ class FWidgetTemplate : public TSharedFromThis<FWidgetTemplate>
 public:
 	/** Constructor */
 	UE_API FWidgetTemplate();
-	virtual ~FWidgetTemplate() { }
+	virtual ~FWidgetTemplate() = default;
 
 	/** The category this template fits into. */
 	virtual FText GetCategory() const = 0;

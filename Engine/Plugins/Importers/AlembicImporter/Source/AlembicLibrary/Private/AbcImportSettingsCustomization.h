@@ -36,7 +36,7 @@ public:
 	FAbcSamplingSettingsCustomization()
 	{ }
 
-	virtual ~FAbcSamplingSettingsCustomization() {}
+	virtual ~FAbcSamplingSettingsCustomization() = default;
 
 	/** Begin IPropertyTypeCustomization interface */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override {}
@@ -58,7 +58,7 @@ public:
 	FAbcCompressionSettingsCustomization()
 	{ }
 
-	virtual ~FAbcCompressionSettingsCustomization() {}
+	virtual ~FAbcCompressionSettingsCustomization() = default;
 	
 	/** Begin IPropertyTypeCustomization interface */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override {}
@@ -77,7 +77,7 @@ public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
 	FAbcConversionSettingsCustomization() : Settings(nullptr) { }
-	virtual ~FAbcConversionSettingsCustomization() {}
+	virtual ~FAbcConversionSettingsCustomization() = default;
 
 	/** Begin IPropertyTypeCustomization interface */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override {}

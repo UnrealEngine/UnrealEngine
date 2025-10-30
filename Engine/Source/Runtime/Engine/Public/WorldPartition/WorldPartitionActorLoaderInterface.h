@@ -91,7 +91,7 @@ public:
 	class FActorDescFilter
 	{
 	public:
-		virtual ~FActorDescFilter() {}
+		virtual ~FActorDescFilter() = default;
 		virtual bool PassFilter(class UWorld*, const FWorldPartitionHandle&) = 0;
 
 		// Higher priority filters are called first

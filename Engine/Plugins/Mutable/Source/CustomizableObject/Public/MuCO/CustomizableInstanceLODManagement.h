@@ -17,7 +17,7 @@ class UCustomizableInstanceLODManagementBase : public UObject
 	GENERATED_BODY()
 public:
 	UCustomizableInstanceLODManagementBase() : UObject() {};
-	virtual ~UCustomizableInstanceLODManagementBase() {};
+	virtual ~UCustomizableInstanceLODManagementBase() = default;
 
 	// WARNING! The following methods must be overriden in derived classes
 	virtual void UpdateInstanceDistsAndLODs(FMutableInstanceUpdateMap& InOutRequestedUpdates) PURE_VIRTUAL(UCustomizableInstanceLODManagementBase::UpdateInstanceDistsAndLODs, return;);

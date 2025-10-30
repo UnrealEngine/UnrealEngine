@@ -59,7 +59,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISequencerEditToolDragOperation() { }
+	virtual ~ISequencerEditToolDragOperation() = default;
 };
 
 
@@ -85,7 +85,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISequencerEditTool() { }
+	virtual ~ISequencerEditTool() = default;
 };
 
 } // namespace Sequencer

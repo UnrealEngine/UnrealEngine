@@ -583,7 +583,7 @@ namespace UE::MovieGraph
 	*/
 	struct IMovieGraphOutputMerger : public TSharedFromThis<IMovieGraphOutputMerger>
 	{
-		virtual ~IMovieGraphOutputMerger() {};
+		virtual ~IMovieGraphOutputMerger() = default;
 
 		/** Call once per output frame to generate a struct to hold data. */
 		virtual FMovieGraphOutputMergerFrame& AllocateNewOutputFrame_GameThread(const int32 InRenderedFrameNumber) = 0;

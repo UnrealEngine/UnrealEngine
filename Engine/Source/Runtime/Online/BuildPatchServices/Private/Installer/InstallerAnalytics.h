@@ -16,7 +16,7 @@ namespace BuildPatchServices
 	class IInstallerAnalytics
 	{
 	public:
-		virtual ~IInstallerAnalytics() {}
+		virtual ~IInstallerAnalytics() = default;
 
 		/**
 		 * @EventName Patcher.Error.Download

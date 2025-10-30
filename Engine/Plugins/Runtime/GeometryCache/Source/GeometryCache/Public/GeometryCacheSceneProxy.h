@@ -167,7 +167,7 @@ public:
 		: VertexFactory(InFeatureLevel/*, "FGeomCacheTrackProxy"*/)
 	{}
 
-	virtual ~FGeomCacheTrackProxy() {}
+	virtual ~FGeomCacheTrackProxy() = default;
 
 	/**
 	 * Update the SampleIndex and MeshData for a given time

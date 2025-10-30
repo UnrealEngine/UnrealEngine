@@ -135,7 +135,7 @@ private:
 	{
 	public:
 		FSharedPtrHolder() = default;
-		virtual ~FSharedPtrHolder() {}
+		virtual ~FSharedPtrHolder() = default;
 	};
 
 	template <typename T, ESPMode Mode>
@@ -150,7 +150,7 @@ private:
 	{
 	public:
 		FRefCountPtrHolder() = default;
-		virtual ~FRefCountPtrHolder() {}
+		virtual ~FRefCountPtrHolder() = default;
 	};
 
 	template <typename T>

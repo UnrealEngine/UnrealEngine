@@ -33,7 +33,7 @@ public:
 	UE_API FMaterialTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FMaterialTrackEditor() { }
+	virtual ~FMaterialTrackEditor() = default;
 
 public:
 

@@ -68,7 +68,7 @@ namespace UE::Cook
 class ICookArtifact : public FRefCountBase
 {
 public:
-	virtual ~ICookArtifact() {}
+	virtual ~ICookArtifact() = default;
 
 	/** The name of the artifact in log messages and its Metadata/CookSettings_<ArtifactName>.txt file. */
 	virtual FString GetArtifactName() const = 0;

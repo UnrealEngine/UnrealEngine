@@ -41,7 +41,7 @@ public:
 	
 	UE_API virtual bool Build(FSkeletalMeshRenderData& OutRenderData, const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override;
 
-	virtual ~FSkeletalMeshBuilder() {}
+	virtual ~FSkeletalMeshBuilder() = default;
 
 private:
 

@@ -19,7 +19,7 @@ enum class EControllerHand : uint8;
 class FXRMotionControllerBase : public IMotionController
 {
 public:
-	virtual ~FXRMotionControllerBase() {};
+	virtual ~FXRMotionControllerBase() = default;
 
 	// Begin IMotionController interface
 	//Note: In this class we are providing a default implementation of GetControllerOrientationAndPosition with velocity, etc parameters and GetControllerOrientationAndPositionForTime that never provide that 

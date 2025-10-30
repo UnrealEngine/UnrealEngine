@@ -26,7 +26,7 @@ public:
 	};
 
 							FTidPacketTransport() {}
-	virtual					~FTidPacketTransport() {}
+	virtual					~FTidPacketTransport() = default;
 
 	virtual bool			IsEmpty() const override;
 	virtual void			DebugBegin() override;
@@ -97,7 +97,7 @@ public:
 	{
 		Synced = 0;
 	}
-	virtual ~FTidPacketTransportSync() {}
+	virtual ~FTidPacketTransportSync() = default;
 };
 
 } // namespace Trace

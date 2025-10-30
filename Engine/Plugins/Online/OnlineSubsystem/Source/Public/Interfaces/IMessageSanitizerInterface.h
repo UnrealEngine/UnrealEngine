@@ -30,7 +30,7 @@ protected:
 	IMessageSanitizer() {};
 
 public:
-	virtual ~IMessageSanitizer() {};
+	virtual ~IMessageSanitizer() = default;
 	virtual void SanitizeDisplayName(const FString& DisplayName, const FOnMessageProcessed& CompletionDelegate) = 0;
 	virtual void SanitizeDisplayNames(const TArray<FString>& DisplayNames, const FOnMessageArrayProcessed& CompletionDelegate) = 0;
 

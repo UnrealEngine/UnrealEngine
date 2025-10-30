@@ -33,7 +33,7 @@ namespace AsyncCompilationHelpers
 	class ICompilable
 	{
 	public:
-		inline virtual ~ICompilable() {};
+		inline virtual ~ICompilable() = default;
 
 		/*
 		* Reschedules any async tasks to the given thread pool at the given priority.

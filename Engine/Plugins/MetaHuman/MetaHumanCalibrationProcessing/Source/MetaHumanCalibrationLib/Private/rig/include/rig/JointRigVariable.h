@@ -22,7 +22,7 @@ class JointRigVariable : public JointRig<DiffDataAffine<T, 3, 3>>
 using JointPtr = typename JointRig<DiffDataAffine<T, 3, 3>>::JointPtr;
 
 public:
-    virtual ~JointRigVariable() {}
+    virtual ~JointRigVariable() = default;
 
     virtual void Clear() override
     {

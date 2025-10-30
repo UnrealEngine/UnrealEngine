@@ -67,7 +67,7 @@ public:
 class IToolCommandChangeSource
 {
 public:
-	virtual ~IToolCommandChangeSource() {}
+	virtual ~IToolCommandChangeSource() = default;
 
 	virtual void BeginChange() = 0;
 

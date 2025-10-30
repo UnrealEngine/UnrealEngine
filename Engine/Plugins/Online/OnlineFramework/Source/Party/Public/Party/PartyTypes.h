@@ -370,7 +370,7 @@ USTRUCT()
 struct FOnlinePartyRepDataBase
 {
 	GENERATED_USTRUCT_BODY()
-	virtual ~FOnlinePartyRepDataBase() {}
+	virtual ~FOnlinePartyRepDataBase() = default;
 
 protected:
 	/**

@@ -155,7 +155,7 @@ namespace Audio
 	class IAudioTask
 	{
 	public:
-		virtual ~IAudioTask() {}
+		virtual ~IAudioTask() = default;
 
 		// Queries if the decode job has finished.
 		virtual bool IsDone() const = 0;

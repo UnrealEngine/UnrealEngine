@@ -13,7 +13,7 @@ class IAssetFamily
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAssetFamily() {}
+	virtual ~IAssetFamily() = default;
 
 	/** Get all the asset classes this family supports (doesnt need to include derived classes) */
 	virtual void GetAssetTypes(TArray<UClass*>& OutAssetTypes) const = 0;

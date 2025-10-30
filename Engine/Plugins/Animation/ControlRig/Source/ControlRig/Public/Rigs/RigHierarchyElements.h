@@ -1058,7 +1058,7 @@ struct FRigTransformElement : public FRigBaseElement
 		GetDirtyState() = InOther.GetDirtyState();
 		return *this;
 	}
-	virtual ~FRigTransformElement() override {}
+	virtual ~FRigTransformElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1138,7 +1138,7 @@ struct FRigSingleParentElement : public FRigTransformElement
 	static UE_API const EElementIndex ElementTypeIndex;
 
 	FRigSingleParentElement() = default;
-	virtual ~FRigSingleParentElement() override {}
+	virtual ~FRigSingleParentElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1282,7 +1282,7 @@ struct FRigMultiParentElement : public FRigTransformElement
 	static UE_API const EElementIndex ElementTypeIndex;
 
 	FRigMultiParentElement() = default;	
-	virtual ~FRigMultiParentElement() override {}
+	virtual ~FRigMultiParentElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1335,7 +1335,7 @@ public:
 		return *this;
 	}
 	
-	virtual ~FRigBoneElement() override {}
+	virtual ~FRigBoneElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1365,7 +1365,7 @@ public:
 		: FRigNullElement(nullptr)
 	{}
 
-	virtual ~FRigNullElement() override {}
+	virtual ~FRigNullElement() override = default;
 
 private:
 	explicit FRigNullElement(URigHierarchy* InOwner)
@@ -1768,7 +1768,7 @@ struct FRigControlElement final : public FRigMultiParentElement
 		return *this;
 	}
 
-	virtual ~FRigControlElement() override {}
+	virtual ~FRigControlElement() override = default;
 	
 	virtual const FName& GetDisplayName() const override
 	{
@@ -1846,7 +1846,7 @@ struct FRigCurveElement final : public FRigBaseElement
 		: FRigCurveElement(nullptr)
 	{}
 	
-	virtual ~FRigCurveElement() override {}
+	virtual ~FRigCurveElement() override = default;
 
 	virtual int32 GetNumCurves() const override { return 1; }
 
@@ -1906,7 +1906,7 @@ public:
         : FRigReferenceElement(nullptr)
 	{ }
 	
-	virtual ~FRigReferenceElement() override {}
+	virtual ~FRigReferenceElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -2029,7 +2029,7 @@ struct FRigConnectorElement final : public FRigBaseElement
 		return *this;
 	}
 
-	virtual ~FRigConnectorElement() override {}
+	virtual ~FRigConnectorElement() override = default;
 	
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -2092,7 +2092,7 @@ struct FRigSocketElement final : public FRigSingleParentElement
 		: FRigSocketElement(nullptr)
 	{}
 			
-	virtual ~FRigSocketElement() override {}
+	virtual ~FRigSocketElement() override = default;
 	
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;

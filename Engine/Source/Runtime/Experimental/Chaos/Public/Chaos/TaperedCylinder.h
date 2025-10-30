@@ -55,7 +55,7 @@ namespace Chaos
 		{
 			this->bIsConvex = true;
 		}
-		~FTaperedCylinder() {}
+		~FTaperedCylinder() = default;
 
 		static constexpr EImplicitObjectType StaticType() { return ImplicitObjectType::TaperedCylinder; }
 

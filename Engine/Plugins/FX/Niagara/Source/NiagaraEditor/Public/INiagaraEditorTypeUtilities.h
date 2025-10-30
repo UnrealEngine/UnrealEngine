@@ -25,7 +25,7 @@ class INiagaraEditorTypeUtilities
 public:
 	DECLARE_DELEGATE(FNotifyValueChanged);
 public:
-	virtual ~INiagaraEditorTypeUtilities() {}
+	virtual ~INiagaraEditorTypeUtilities() = default;
 
 	virtual bool CanProvideDefaultValue() const = 0;
 

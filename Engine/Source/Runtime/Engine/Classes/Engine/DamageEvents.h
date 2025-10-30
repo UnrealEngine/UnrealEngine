@@ -24,7 +24,7 @@ public:
 		: DamageTypeClass(InDamageEvent.DamageTypeClass)
 	{ }
 	
-	virtual ~FDamageEvent() { }
+	virtual ~FDamageEvent() = default;
 
 	explicit FDamageEvent(TSubclassOf<UDamageType> InDamageTypeClass)
 		: DamageTypeClass(InDamageTypeClass)

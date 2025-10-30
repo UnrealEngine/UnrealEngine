@@ -45,7 +45,7 @@ class STimerTableRowToolTip : public IToolTip
 {
 public:
 	STimerTableRowToolTip(const TSharedPtr<FTimerNode> InTreeNodePtr) : TreeNodePtr(InTreeNodePtr) {}
-	virtual ~STimerTableRowToolTip() { }
+	virtual ~STimerTableRowToolTip() = default;
 
 	virtual TSharedRef<class SWidget> AsWidget()
 	{

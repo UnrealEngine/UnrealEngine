@@ -49,7 +49,7 @@ public:
 public:
 
 	/** No base class creations */
-	virtual ~IPListNode() {}
+	virtual ~IPListNode() = default;
 
 	/** Validation check */
 	virtual bool IsValid() = 0;

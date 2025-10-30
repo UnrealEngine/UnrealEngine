@@ -43,7 +43,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FWidgetReflectorNodeBase() {}
+	virtual ~FWidgetReflectorNodeBase() = default;
 
 	/**
 	 * @return Get the enum entry corresponding to this type of widget reflector node (used as crude RTTI)
@@ -281,7 +281,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FLiveWidgetReflectorNode() {}
+	virtual ~FLiveWidgetReflectorNode() = default;
 
 	/**
 	 * Create a live node instance from the given widget geometry, caching out any data that may be required for future visualization in the widget reflector
@@ -340,7 +340,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FSnapshotWidgetReflectorNode() {}
+	virtual ~FSnapshotWidgetReflectorNode() = default;
 
 	/**
 	 * Create a default snapshot node instance

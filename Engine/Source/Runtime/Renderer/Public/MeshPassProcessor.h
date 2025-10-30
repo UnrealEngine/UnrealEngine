@@ -1666,7 +1666,7 @@ class FMeshPassDrawListContext
 {
 public:
 
-	virtual ~FMeshPassDrawListContext() {}
+	virtual ~FMeshPassDrawListContext() = default;
 
 	virtual FMeshDrawCommand& AddCommand(FMeshDrawCommand& Initializer, uint32 NumElements) = 0;
 
@@ -2208,7 +2208,7 @@ public:
 	RENDERER_API FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 	RENDERER_API FMeshPassProcessor(const TCHAR* InMeshPassName, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 
-	virtual ~FMeshPassProcessor() {}
+	virtual ~FMeshPassProcessor() = default;
 
 	void SetDrawListContext(FMeshPassDrawListContext* InDrawListContext)
 	{

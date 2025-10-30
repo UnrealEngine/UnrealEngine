@@ -66,7 +66,7 @@ protected:
 
 public:
 														EngineObserverSource() = default;
-	virtual												~EngineObserverSource() {}
+	virtual												~EngineObserverSource() = default;
 };
 typedef std::shared_ptr<EngineObserverSource>			EngineObserverSourcePtr;
 typedef std::shared_ptr<FTextureGraphErrorReporter>			ErrorReporterPtr;

@@ -22,7 +22,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ISoloableExtension)
 
-	virtual ~ISoloableExtension(){}
+	virtual ~ISoloableExtension()= default;
 
 	/** Returns whether this item is solo */
 	virtual bool IsSolo() const = 0;
@@ -54,7 +54,7 @@ public:
 
 	using Implements = TImplements<IDynamicExtension, IHierarchicalCache>;
 
-	virtual ~FSoloStateCacheExtension() {}
+	virtual ~FSoloStateCacheExtension() = default;
 
 private:
 

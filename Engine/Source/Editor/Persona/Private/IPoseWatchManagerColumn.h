@@ -13,7 +13,7 @@ template<typename ItemType> class STableRow;
 class IPoseWatchManagerColumn : public TSharedFromThis<IPoseWatchManagerColumn>
 {
 public:
-	virtual ~IPoseWatchManagerColumn() {};
+	virtual ~IPoseWatchManagerColumn() = default;
 
 	virtual FName GetColumnID() = 0;
 

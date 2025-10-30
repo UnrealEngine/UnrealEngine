@@ -90,7 +90,7 @@ public:
 	};
 
 	ITimingEventRelation() {}
-	virtual ~ITimingEventRelation() {}
+	virtual ~ITimingEventRelation() = default;
 
 	virtual void Draw(const UE::Insights::FDrawContext& DrawContext, const FTimingTrackViewport& Viewport, const ITimingViewDrawHelper& Helper, const EDrawFilter Filter) = 0;
 };

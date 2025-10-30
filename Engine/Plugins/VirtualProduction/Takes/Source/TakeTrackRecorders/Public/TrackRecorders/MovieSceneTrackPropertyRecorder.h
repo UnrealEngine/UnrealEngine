@@ -21,7 +21,7 @@ class IMovieSceneTrackPropertyRecorder
 {
 public:
 
-	virtual ~IMovieSceneTrackPropertyRecorder() {};
+	virtual ~IMovieSceneTrackPropertyRecorder() = default;
 	virtual void Create(IMovieSceneTrackRecorderHost* InRecordingHost, UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, bool bOpenSerializer = false) = 0;
 	virtual void SetSectionStartTimecode(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) = 0;
 	virtual void Record(UObject* InObjectToRecord, const FQualifiedFrameTime& CurrentTime) = 0;
@@ -55,7 +55,7 @@ public:
 		: Binding(InBinding)
 	{
 	}
-	virtual ~FMovieSceneTrackPropertyRecorder() { }
+	virtual ~FMovieSceneTrackPropertyRecorder() = default;
 
 	virtual void Create(IMovieSceneTrackRecorderHost* InRecordingHost, UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, bool bOpenSerializer) override
 	{

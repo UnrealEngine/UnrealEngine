@@ -30,7 +30,7 @@ struct IPreAnimatedObjectPropertyStorage;
 
 struct IPreAnimatedStorage : TSharedFromThis<IPreAnimatedStorage>
 {
-	virtual ~IPreAnimatedStorage() {}
+	virtual ~IPreAnimatedStorage() = default;
 
 	virtual FPreAnimatedStorageID GetStorageType() const = 0;
 

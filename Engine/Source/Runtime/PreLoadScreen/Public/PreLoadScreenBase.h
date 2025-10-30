@@ -47,7 +47,7 @@ public:
         : bIsEngineLoadingFinished(false)
     {}
 
-    virtual ~FPreLoadScreenBase() override {};
+    virtual ~FPreLoadScreenBase() override = default;
 
     //Handles constructing a FPreLoadSettingsContainerBase with the 
     PRELOADSCREEN_API virtual void InitSettingsFromConfig(const FString& ConfigFileName);

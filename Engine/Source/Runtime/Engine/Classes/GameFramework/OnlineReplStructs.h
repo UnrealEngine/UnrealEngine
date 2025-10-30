@@ -59,7 +59,7 @@ struct FUniqueNetIdRepl : public FUniqueNetIdWrapper
 	{
 	}
 
-	virtual ~FUniqueNetIdRepl() {}
+	virtual ~FUniqueNetIdRepl() = default;
 
 	virtual void SetUniqueNetId(const FUniqueNetIdPtr& UniqueNetId) override
 	{

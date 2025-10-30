@@ -33,7 +33,7 @@ namespace BuildPatchServices
 	class IParallelChunkWriter
 	{
 	public:
-		virtual ~IParallelChunkWriter() { }
+		virtual ~IParallelChunkWriter() = default;
 
 		/**
 		 * ...

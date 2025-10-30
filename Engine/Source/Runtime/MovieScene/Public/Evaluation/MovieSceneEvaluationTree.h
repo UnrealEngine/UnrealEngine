@@ -195,7 +195,7 @@ struct IMovieSceneEvaluationTreeNodeOperator
 	/**
 	 * Virtual destruction
 	 */
-	virtual ~IMovieSceneEvaluationTreeNodeOperator() {}
+	virtual ~IMovieSceneEvaluationTreeNodeOperator() = default;
 
 	/**
 	 * Called to invoke the operator for the specified node

@@ -187,7 +187,7 @@ class UDynamicMaterialEditorSettings : public UDeveloperSettings
 
 public:
 	UDynamicMaterialEditorSettings();
-	virtual ~UDynamicMaterialEditorSettings() override {}
+	virtual ~UDynamicMaterialEditorSettings() override = default;
 
 	static UDynamicMaterialEditorSettings* Get();
 

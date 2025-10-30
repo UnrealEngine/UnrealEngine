@@ -308,7 +308,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SSearchableMultiRigHierarchyTreeView() {}
+	virtual ~SSearchableMultiRigHierarchyTreeView() = default;
 	TSharedRef<SMultiRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
 	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings();
 	TSharedRef<SWidget> OnGetOptionsMenu();

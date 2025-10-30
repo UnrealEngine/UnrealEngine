@@ -31,7 +31,7 @@ public:
 		, Normals(InNormals)
 	{}
 
-	virtual ~FExternalForcesBase() {}
+	virtual ~FExternalForcesBase() = default;
 
 	void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{

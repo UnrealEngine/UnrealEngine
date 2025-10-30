@@ -14,7 +14,7 @@ class FCurveOwnerInterface
 {
 public:
 
-	virtual ~FCurveOwnerInterface() { }
+	virtual ~FCurveOwnerInterface() = default;
 
 	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
 	virtual TArray<FRichCurveEditInfoConst> GetCurves() const = 0;

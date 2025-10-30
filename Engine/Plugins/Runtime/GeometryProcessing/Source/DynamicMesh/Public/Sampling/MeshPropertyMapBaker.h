@@ -27,7 +27,7 @@ enum class EMeshPropertyBakeType
 class FMeshPropertyMapBaker : public FMeshImageBaker
 {
 public:
-	virtual ~FMeshPropertyMapBaker() {}
+	virtual ~FMeshPropertyMapBaker() = default;
 
 	//
 	// Options

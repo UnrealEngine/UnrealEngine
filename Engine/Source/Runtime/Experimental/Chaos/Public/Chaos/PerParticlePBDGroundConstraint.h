@@ -10,7 +10,7 @@ class FPerParticlePBDGroundConstraint : public FPerParticleRule
   public:
 	  FPerParticlePBDGroundConstraint(const FReal Height = 0)
 	    : MHeight(Height) {}
-	virtual ~FPerParticlePBDGroundConstraint() {}
+	virtual ~FPerParticlePBDGroundConstraint() = default;
 
 	inline void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 Index) const override //-V762
 	{

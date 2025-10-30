@@ -23,7 +23,7 @@ class OperatorTreeItem
 {
 public:
 
-	virtual ~OperatorTreeItem() {}
+	virtual ~OperatorTreeItem() = default;
 
 	enum OperatorTreeItemType
 	{

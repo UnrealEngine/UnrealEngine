@@ -76,7 +76,7 @@ namespace Chaos
 
 		static CHAOS_API FPerShapeData* SerializationFactory(FChaosArchive& Ar, FPerShapeData*);
 
-		virtual ~FPerShapeData() {}
+		virtual ~FPerShapeData() = default;
 
 		CHAOS_API virtual void Serialize(FChaosArchive& Ar);
 

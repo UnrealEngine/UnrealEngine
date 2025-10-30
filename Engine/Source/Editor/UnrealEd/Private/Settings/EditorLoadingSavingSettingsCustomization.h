@@ -20,7 +20,7 @@ class FEditorLoadingSavingSettingsCustomization
 public:
 
 	/** Virtual destructor. */
-	virtual ~FEditorLoadingSavingSettingsCustomization( ) { }
+	virtual ~FEditorLoadingSavingSettingsCustomization( ) = default;
 
 public:
 

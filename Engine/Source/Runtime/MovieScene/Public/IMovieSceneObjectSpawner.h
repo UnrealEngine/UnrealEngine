@@ -120,5 +120,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMovieSceneObjectSpawner() { }
+	virtual ~IMovieSceneObjectSpawner() = default;
 };

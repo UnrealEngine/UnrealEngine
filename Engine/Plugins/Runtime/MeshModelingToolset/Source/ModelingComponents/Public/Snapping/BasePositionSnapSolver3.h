@@ -52,7 +52,7 @@ public:
 
 public:
 	UE_API FBasePositionSnapSolver3();
-	virtual ~FBasePositionSnapSolver3() {}
+	virtual ~FBasePositionSnapSolver3() = default;
 
 	//
 	// setup

@@ -24,7 +24,7 @@ public:
 	FDeviceProfileServicesUIManager( );
 
 	/** Destructor. */
-	virtual ~FDeviceProfileServicesUIManager() { }
+	virtual ~FDeviceProfileServicesUIManager() = default;
 
 public:
 

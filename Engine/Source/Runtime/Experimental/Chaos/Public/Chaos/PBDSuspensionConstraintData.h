@@ -34,7 +34,7 @@ namespace Chaos
 	{
 	public:
 		CHAOS_API FSuspensionConstraint();
-		virtual ~FSuspensionConstraint() override {}
+		virtual ~FSuspensionConstraint() override = default;
 
 
 		CHAOS_API void SetParticleProxy(IPhysicsProxyBase* InParticleProxy);

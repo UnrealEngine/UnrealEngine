@@ -123,7 +123,7 @@ class IXmppPresence
 public:
 
 	/** destructor */
-	virtual ~IXmppPresence() {}
+	virtual ~IXmppPresence() = default;
 
 	/**
 	 * Send a presence update to Xmpp service for current user logged in with the connection.

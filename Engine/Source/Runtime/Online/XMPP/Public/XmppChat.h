@@ -34,7 +34,7 @@ class IXmppChat
 public:
 
 	/** destructor */
-	virtual ~IXmppChat() {}
+	virtual ~IXmppChat() = default;
 
 	/**
 	 * Send a chat to a user via xmpp service

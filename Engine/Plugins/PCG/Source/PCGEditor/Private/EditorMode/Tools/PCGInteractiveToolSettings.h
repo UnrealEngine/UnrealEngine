@@ -28,7 +28,7 @@ class UPCGInteractiveToolSettings : public UInteractiveToolPropertySet, public F
 
 public:
 	UPCGInteractiveToolSettings();
-	virtual ~UPCGInteractiveToolSettings() override {}
+	virtual ~UPCGInteractiveToolSettings() override = default;
 
 	virtual TValueOrError<bool, FText> Initialize(UInteractiveTool* InTool);
 	virtual void Apply(UInteractiveTool* OwningTool);

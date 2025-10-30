@@ -125,7 +125,7 @@ private:
 	 */
 	struct IMovieSceneExtendedEditorDataArray
 	{
-		virtual ~IMovieSceneExtendedEditorDataArray() {}
+		virtual ~IMovieSceneExtendedEditorDataArray() = default;
 		virtual const void* GetChannel(int32 Index) const = 0;
 	};
 

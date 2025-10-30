@@ -50,7 +50,7 @@ namespace BuildPatchServices
 	class IFileSystem
 	{
 	public:
-		virtual ~IFileSystem() {}
+		virtual ~IFileSystem() = default;
 
 		/**
 		 * Checks whether a directory exists.

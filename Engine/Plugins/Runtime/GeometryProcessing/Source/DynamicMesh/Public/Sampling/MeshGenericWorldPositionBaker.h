@@ -22,7 +22,7 @@ namespace Geometry
 class FMeshGenericWorldPositionColorBaker : public FMeshImageBaker
 {
 public:
-	virtual ~FMeshGenericWorldPositionColorBaker() {}
+	virtual ~FMeshGenericWorldPositionColorBaker() = default;
 
 	//
 	// Required input data
@@ -61,7 +61,7 @@ protected:
 class FMeshGenericWorldPositionNormalBaker : public FMeshImageBaker
 {
 public:
-	virtual ~FMeshGenericWorldPositionNormalBaker() {}
+	virtual ~FMeshGenericWorldPositionNormalBaker() = default;
 
 	//
 	// Required input data

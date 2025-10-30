@@ -42,7 +42,7 @@ class SNetStatsCounterTableRowToolTip : public IToolTip
 {
 public:
 	SNetStatsCounterTableRowToolTip(const TSharedPtr<FNetStatsCounterNode> InTreeNodePtr) : TreeNodePtr(InTreeNodePtr) {}
-	virtual ~SNetStatsCounterTableRowToolTip() { }
+	virtual ~SNetStatsCounterTableRowToolTip() = default;
 
 	virtual TSharedRef<class SWidget> AsWidget()
 	{

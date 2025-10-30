@@ -22,7 +22,7 @@ namespace Chaos::Softs
 			const FSolverReal InRadius,
 			const FSolverReal InStiffness);
 
-		virtual ~FPBDSelfCollisionSphereConstraintsBase() {}
+		virtual ~FPBDSelfCollisionSphereConstraintsBase() = default;
 
 		template<typename SolverParticlesOrRange>
 		CHAOS_API void Init(const SolverParticlesOrRange& Particles);

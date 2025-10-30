@@ -28,7 +28,7 @@ class FAsyncDetailViewDiff;
 class IDiffControl
 {
 public:
-	virtual ~IDiffControl() {}
+	virtual ~IDiffControl() = default;
 
 	virtual void Tick() {};
 	

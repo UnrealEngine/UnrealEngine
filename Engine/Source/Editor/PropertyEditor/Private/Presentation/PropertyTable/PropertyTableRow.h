@@ -22,7 +22,7 @@ public:
 
 	FPropertyTableRow( const TSharedRef< class IPropertyTable >& InTable, const TSharedRef< FPropertyPath >& InPropertyPath, const TSharedRef< FPropertyPath >& InPartialPropertyPath );
 
-	virtual ~FPropertyTableRow() {}
+	virtual ~FPropertyTableRow() = default;
 
 	virtual TSharedRef< class IDataSource > GetDataSource() const override { return DataSource; }
 

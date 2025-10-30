@@ -17,7 +17,7 @@ public:
 		UEdGraph* InGraphObj
 		);
 	
-	~FOptimusEditorGraphConnectionDrawingPolicy() override {}
+	~FOptimusEditorGraphConnectionDrawingPolicy() override = default;
 
 	
 	void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params) override;

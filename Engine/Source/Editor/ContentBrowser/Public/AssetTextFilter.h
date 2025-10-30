@@ -154,7 +154,7 @@ public:
 		bool InIncludeClassName,
 		bool InIncludeAssetPath,
 		bool InIncludeCollectionNames);
-    virtual ~FCompiledAssetTextFilter() {}
+    virtual ~FCompiledAssetTextFilter() = default;
 
     FCompiledAssetTextFilter(FCompiledAssetTextFilter&&) = default;
     FCompiledAssetTextFilter& operator=( FCompiledAssetTextFilter&&) = default;

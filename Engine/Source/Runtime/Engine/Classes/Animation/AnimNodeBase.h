@@ -942,7 +942,7 @@ struct FAnimNode_Base
 	 */
 	virtual bool NeedsOnInitializeAnimInstance() const { return false; }
 
-	virtual ~FAnimNode_Base() {}
+	virtual ~FAnimNode_Base() = default;
 
 	/** Deprecated functions */
 	UE_DEPRECATED(4.20, "Please use ResetDynamics with an ETeleportPhysics flag instead")

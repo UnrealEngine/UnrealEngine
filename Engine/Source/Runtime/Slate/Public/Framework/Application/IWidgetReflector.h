@@ -93,5 +93,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IWidgetReflector( ) { }
+	virtual ~IWidgetReflector( ) = default;
 };

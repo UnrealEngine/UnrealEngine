@@ -43,7 +43,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ILocalizationServiceState() {}
+	virtual ~ILocalizationServiceState() = default;
 
 	/** 
 	 * Get the size of the history. 

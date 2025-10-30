@@ -181,7 +181,7 @@ struct IAsyncFileCacheTask : public TSharedFromThis<IAsyncFileCacheTask, ESPMode
 	};
 
 	IAsyncFileCacheTask() : StartTime(FPlatformTime::Seconds()) {}
-	virtual ~IAsyncFileCacheTask() {}
+	virtual ~IAsyncFileCacheTask() = default;
 	
 	/** Tick this task. Only to be called on the task thread. */
 	virtual EProgressResult Tick(const FTimeLimit& TimeLimit) = 0;

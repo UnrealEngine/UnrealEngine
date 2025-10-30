@@ -161,7 +161,7 @@ struct FSection;
 struct FIgnoreScope
 {
 	FIgnoreScope(){}
-	~FIgnoreScope(){}
+	~FIgnoreScope()= default;
 };
 
 } // namespace UE::ConfigAccessTracking

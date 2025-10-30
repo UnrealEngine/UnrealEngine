@@ -30,7 +30,7 @@ public:
 	FMeshRepairOrientation(FDynamicMesh3* Mesh) : Mesh(Mesh)
 	{
 	}
-	virtual ~FMeshRepairOrientation() {}
+	virtual ~FMeshRepairOrientation() = default;
 	
 	
 	/**

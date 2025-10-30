@@ -40,7 +40,7 @@ public:
 		return MakeShared<T>(ProviderName, MoveTemp(EndpointBuilder));
 	}
 
-	virtual ~ILiveLinkProvider() {}
+	virtual ~ILiveLinkProvider() = default;
 
 	/**
 	 * Send, to UE, the static data of a subject.

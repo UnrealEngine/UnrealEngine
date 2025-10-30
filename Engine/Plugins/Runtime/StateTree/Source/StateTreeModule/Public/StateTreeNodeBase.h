@@ -28,7 +28,7 @@ namespace UE::StateTree
 {
 	struct ICompileNodeContext
 	{
-		virtual ~ICompileNodeContext() {}
+		virtual ~ICompileNodeContext() = default;
 		virtual void AddValidationError(const FText& Message) = 0;
 		virtual FStateTreeDataView GetInstanceDataView() const = 0;
 		virtual bool HasBindingForProperty(const FName PropertyName) const = 0;
@@ -88,7 +88,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	using FExecutionRuntimeDataType = FNoInstanceDataType;
 
-	virtual ~FStateTreeNodeBase() {}
+	virtual ~FStateTreeNodeBase() = default;
 
 	/** @return Struct that represents the runtime data of the node. */
 	virtual const UStruct* GetInstanceDataType() const

@@ -351,7 +351,7 @@ public:
 	class IAsyncResourceReleaseNotification
 	{
 	public:
-		virtual ~IAsyncResourceReleaseNotification() {}
+		virtual ~IAsyncResourceReleaseNotification() = default;
 		virtual void Signal(uint32 ResourceFlags) = 0;
 	};
 	typedef TSharedRef<IAsyncResourceReleaseNotification, ESPMode::ThreadSafe> IAsyncResourceReleaseNotificationRef;
@@ -378,5 +378,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaPlayer() { }
+	virtual ~IMediaPlayer() = default;
 };

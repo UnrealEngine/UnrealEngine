@@ -81,7 +81,7 @@ private:
  */
 struct IPythonCommandMenu
 {
-	virtual ~IPythonCommandMenu() {}
+	virtual ~IPythonCommandMenu() = default;
 
 	virtual void OnStartupMenu() = 0;
 	virtual void OnShutdownMenu() = 0;

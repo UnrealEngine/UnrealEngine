@@ -21,7 +21,7 @@ public:
 	FChaosCacheTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FChaosCacheTrackEditor() { }
+	virtual ~FChaosCacheTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 
@@ -63,7 +63,7 @@ public:
 	FChaosCacheSection( UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FChaosCacheSection() { }
+	virtual ~FChaosCacheSection() = default;
 
 public:
 

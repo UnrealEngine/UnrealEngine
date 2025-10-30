@@ -39,7 +39,7 @@ public:
 	FCameraCutTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FCameraCutTrackEditor() { }
+	virtual ~FCameraCutTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer .

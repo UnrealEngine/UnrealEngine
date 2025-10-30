@@ -58,7 +58,7 @@ struct FPoseIndicesHistory
 
 struct IComponentSpacePoseProvider
 {
-	virtual ~IComponentSpacePoseProvider() {}
+	virtual ~IComponentSpacePoseProvider() = default;
 	virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) = 0;
 	virtual const USkeleton* GetSkeletonAsset() const = 0;
 };
@@ -107,7 +107,7 @@ FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry);
 
 struct IPoseHistory : public TSharedFromThis<IPoseHistory, ESPMode::ThreadSafe>
 {
-	virtual ~IPoseHistory() {}
+	virtual ~IPoseHistory() = default;
 	
 	// returns transform of the the skeleton bone index BoneIndexType (encoded as FBoneIndexType) relative to the transform of ReferenceBoneIndexType:
 	// if ReferenceBoneIndexType is 0 (RootBoneIndexType), OutBoneTransform is in root bone space

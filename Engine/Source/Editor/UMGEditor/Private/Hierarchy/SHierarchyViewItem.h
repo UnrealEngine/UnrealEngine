@@ -17,7 +17,7 @@ class FHierarchyModel : public IHierarchyModel, public TSharedFromThis < FHierar
 {
 public:
 	FHierarchyModel(TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor);
-	virtual ~FHierarchyModel() { }
+	virtual ~FHierarchyModel() = default;
 
 	/** Gets the unique name of the item used to restore item expansion. */
 	virtual FName GetUniqueName() const = 0;
@@ -124,7 +124,7 @@ class FHierarchyRoot : public FHierarchyModel
 public:
 	FHierarchyRoot(TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor);
 
-	virtual ~FHierarchyRoot() {}
+	virtual ~FHierarchyRoot() = default;
 
 	virtual FName GetUniqueName() const override;
 
@@ -158,7 +158,7 @@ class FNamedSlotModelBase : public FHierarchyModel
 public:
 	FNamedSlotModelBase(FName InSlotName, TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor);
 
-	virtual ~FNamedSlotModelBase() {}
+	virtual ~FNamedSlotModelBase() = default;
 
 	virtual FName GetUniqueName() const = 0;
 	virtual FText GetText() const override;
@@ -191,7 +191,7 @@ class FNamedSlotModel : public FNamedSlotModelBase
 public:
 	FNamedSlotModel(FWidgetReference InItem, FName InSlotName, TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor);
 
-	virtual ~FNamedSlotModel() {}
+	virtual ~FNamedSlotModel() = default;
 
 	virtual FName GetUniqueName() const override;
 	virtual INamedSlotInterface* GetNamedSlotHost() const override;
@@ -210,7 +210,7 @@ class FNamedSlotModelSubclass : public FNamedSlotModelBase
 public:
 	FNamedSlotModelSubclass(UWidgetBlueprint* Blueprint, FName InSlotName, TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor);
 
-	virtual ~FNamedSlotModelSubclass() {}
+	virtual ~FNamedSlotModelSubclass() = default;
 
 	virtual FName GetUniqueName() const override;
 	virtual INamedSlotInterface* GetNamedSlotHost() const override;
@@ -228,7 +228,7 @@ class FHierarchyWidget : public FHierarchyModel
 public:
 	FHierarchyWidget(FWidgetReference InItem, TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor);
 
-	virtual ~FHierarchyWidget() {}
+	virtual ~FHierarchyWidget() = default;
 
 	virtual FName GetUniqueName() const override;
 	

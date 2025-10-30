@@ -21,7 +21,7 @@ class  UMovieSceneTrackRecorderSettings;
 class FMovieSceneNiagaraTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieSceneNiagaraTrackRecorderFactory() {}
+	virtual ~FMovieSceneNiagaraTrackRecorderFactory() = default;
 
 	// ~Begin IMovieSceneTrackRecorderFactory Interface
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;

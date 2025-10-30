@@ -52,7 +52,7 @@ class FRemesher;
 class FRemeshMeshOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FRemeshMeshOp() {}
+	virtual ~FRemeshMeshOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

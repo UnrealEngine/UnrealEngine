@@ -28,7 +28,7 @@ struct FRigPhysicsSimulationBase
 		return nullptr;
 	}
 
-	virtual ~FRigPhysicsSimulationBase() {}
+	virtual ~FRigPhysicsSimulationBase() = default;
 
 	// Used to support casting from the base class to the concrete class
 	const UScriptStruct* Type;

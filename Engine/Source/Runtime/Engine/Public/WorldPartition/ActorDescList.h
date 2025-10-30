@@ -37,7 +37,7 @@ public:
 	using FGuidActorDescMap = TMap<FGuid, TUniquePtr<DescType>*, FDefaultSetAllocator, FActorGuidKeyFuncs>;
 
 	TActorDescList() : bIsProxy(false) {}
-	virtual ~TActorDescList() {}
+	virtual ~TActorDescList() = default;
 
 	// Non-copyable
 	TActorDescList(const TActorDescList&) = delete;

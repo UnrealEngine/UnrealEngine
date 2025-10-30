@@ -90,7 +90,7 @@ struct FSkelMeshRecorderState
 {
 public:
 	FSkelMeshRecorderState() {}
-	~FSkelMeshRecorderState() {}
+	~FSkelMeshRecorderState() = default;
 
 	UE_API void Init(USkeletalMeshComponent* InComponent);
 	UE_API void FinishRecording();

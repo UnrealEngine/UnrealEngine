@@ -26,7 +26,7 @@ public:
 		LastLockGPUIndex = 0;
 	}
 
-	virtual ~FRHIGPUMemoryReadback() {}
+	virtual ~FRHIGPUMemoryReadback() = default;
 
 	/** Indicates if the data is in place and ready to be read. */
 	inline bool IsReady()

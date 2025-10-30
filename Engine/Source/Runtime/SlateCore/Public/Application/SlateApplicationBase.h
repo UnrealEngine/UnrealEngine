@@ -116,7 +116,7 @@ class FSlateApplicationBase
 public:
 
 	SLATECORE_API FSlateApplicationBase();
-	virtual ~FSlateApplicationBase() { }
+	virtual ~FSlateApplicationBase() = default;
 
 	/**
 	 * Whether the application is active.

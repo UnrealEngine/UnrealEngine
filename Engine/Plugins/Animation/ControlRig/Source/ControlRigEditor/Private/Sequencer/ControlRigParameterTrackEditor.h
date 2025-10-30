@@ -63,7 +63,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SCollapseControlsWidget() override {}
+	virtual ~SCollapseControlsWidget() override = default;
 
 	FReply OpenDialog(bool bModal = true);
 	void CloseDialog();

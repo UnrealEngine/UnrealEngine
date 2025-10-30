@@ -20,7 +20,7 @@ class FTimingProfilerCommands : public TCommands<FTimingProfilerCommands>
 {
 public:
 	FTimingProfilerCommands();
-	virtual ~FTimingProfilerCommands() {}
+	virtual ~FTimingProfilerCommands() = default;
 	virtual void RegisterCommands() override;
 
 public:
@@ -62,7 +62,7 @@ class FTimingViewCommands : public TCommands<FTimingViewCommands>
 {
 public:
 	FTimingViewCommands();
-	virtual ~FTimingViewCommands() {}
+	virtual ~FTimingViewCommands() = default;
 	virtual void RegisterCommands() override;
 
 public:

@@ -81,7 +81,7 @@ class FIKRetargetEditorController :
 {
 public:
 
-	virtual ~FIKRetargetEditorController() override {};
+	virtual ~FIKRetargetEditorController() override = default;
 
 	// Initialize the editor
 	void Initialize(TSharedPtr<FIKRetargetEditor> InEditor, UIKRetargeter* InAsset);

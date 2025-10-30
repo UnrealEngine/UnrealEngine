@@ -310,7 +310,7 @@ class IInputInterface
 public:
 
 	/** Virtual destructor. */
-	virtual ~IInputInterface() { };
+	virtual ~IInputInterface() = default;
 
 	/**
 	* Sets the strength/speed of the given channel for the given controller id.

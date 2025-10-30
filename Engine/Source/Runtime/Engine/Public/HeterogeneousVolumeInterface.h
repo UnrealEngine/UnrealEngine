@@ -11,7 +11,7 @@
 class IHeterogeneousVolumeInterface
 {
 public:
-	virtual ~IHeterogeneousVolumeInterface() {}
+	virtual ~IHeterogeneousVolumeInterface() = default;
 	virtual const FPrimitiveSceneProxy* GetPrimitiveSceneProxy() const = 0;
 	
 	// Local-Space
@@ -77,7 +77,7 @@ public:
 		, ReadableName(Name)
 #endif // ACTOR_HAS_LABELS
 	{}
-	virtual ~FHeterogeneousVolumeData() {}
+	virtual ~FHeterogeneousVolumeData() = default;
 
 	virtual const FPrimitiveSceneProxy* GetPrimitiveSceneProxy() const { return PrimitiveSceneProxy; }
 

@@ -27,7 +27,7 @@ public:
 		const FFusionSampler* Sampler = nullptr;
 	};
 
-	virtual ~IAudioDataRenderer() {};
+	virtual ~IAudioDataRenderer() = default;
 
 	virtual void SetAudioData(TSharedRef<FSoundWaveProxy> SoundWaveProxy, const FSettings& InSettings) = 0;
 

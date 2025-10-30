@@ -16,7 +16,7 @@
 class FTakesCoreTakeData : public IMovieSceneToolsTakeData
 {
 public:
-	virtual ~FTakesCoreTakeData() { }
+	virtual ~FTakesCoreTakeData() = default;
 
 	virtual bool GatherTakes(const UMovieSceneSection* Section, TArray<FAssetData>& AssetData, uint32& OutCurrentTakeNumber)
 	{

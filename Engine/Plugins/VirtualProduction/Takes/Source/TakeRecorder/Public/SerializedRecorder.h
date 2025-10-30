@@ -17,7 +17,7 @@ class FSerializedRecorder:  public ISerializedRecorder
 {
 public:
 	FSerializedRecorder() : bLoadSequenceFile(false) {}
-	~FSerializedRecorder() {}
+	~FSerializedRecorder() = default;
 
 	UE_API virtual bool LoadRecordedSequencerFile(UMovieSceneSequence* InMovieSceneSequence, UWorld *PlaybackContext, const FString& InFileName, TFunction<void()> InCompletionCallback) override;
 

@@ -1020,7 +1020,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~FTargetPlatformMerged() {}
+	virtual ~FTargetPlatformMerged() = default;
 
 private:
 	ITargetPlatformSettings* TargetPlatformSettings;

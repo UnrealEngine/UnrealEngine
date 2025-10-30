@@ -16,7 +16,7 @@ struct FInputDeviceProperty;
 class IInputDevice
 {
 public:
-	virtual ~IInputDevice() {}
+	virtual ~IInputDevice() = default;
 
 	/** Tick the interface (e.g. check for new controllers) */
 	virtual void Tick( float DeltaTime ) = 0;

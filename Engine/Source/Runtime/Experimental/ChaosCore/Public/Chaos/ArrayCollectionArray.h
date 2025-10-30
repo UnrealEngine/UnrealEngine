@@ -41,7 +41,7 @@ public:
 	{
 	}
 
-	virtual ~TArrayCollectionArray() {}
+	virtual ~TArrayCollectionArray() = default;
 
 	void Fill(const T& Value)
 	{

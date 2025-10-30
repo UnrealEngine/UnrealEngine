@@ -20,7 +20,7 @@ public:
 
 	SCHEMATICGRAPHNODE_BODY(FControlRigSchematicRigElementKeyNode, FSchematicGraphGroupNode)
 
-	virtual ~FControlRigSchematicRigElementKeyNode() override {}
+	virtual ~FControlRigSchematicRigElementKeyNode() override = default;
 	
 	const FRigElementKey& GetKey() const { return Key; }
 	virtual FString GetDragDropDecoratorLabel() const override;
@@ -42,7 +42,7 @@ public:
 
 	SCHEMATICGRAPHLINK_BODY(FControlRigSchematicRigElementKeyLink, FSchematicGraphLink)
 
-	virtual ~FControlRigSchematicRigElementKeyLink() override {}
+	virtual ~FControlRigSchematicRigElementKeyLink() override = default;
 	
 	const FRigElementKey& GetSourceKey() const { return SourceKey; }
 	const FRigElementKey& GetTargetKey() const { return TargetKey; }
@@ -62,7 +62,7 @@ public:
 	SCHEMATICGRAPHTAG_BODY(FControlRigSchematicWarningTag, FSchematicGraphTag)
 
 	FControlRigSchematicWarningTag();
-	virtual ~FControlRigSchematicWarningTag() override {}
+	virtual ~FControlRigSchematicWarningTag() override = default;
 };
 
 

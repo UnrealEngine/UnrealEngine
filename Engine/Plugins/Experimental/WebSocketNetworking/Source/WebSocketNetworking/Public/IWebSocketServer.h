@@ -81,7 +81,7 @@ private:
 class IWebSocketServer
 {
 public:
-	virtual ~IWebSocketServer() {}
+	virtual ~IWebSocketServer() = default;
 
 	/**
 	 * Extends the websocket server to additionally serve static content from on-disk directories using HTTP or HTTPS.

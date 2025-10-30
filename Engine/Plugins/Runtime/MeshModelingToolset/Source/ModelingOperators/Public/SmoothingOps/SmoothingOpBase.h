@@ -67,7 +67,7 @@ public:
 	// Support for smoothing only selected geometry
 	UE_API FSmoothingOpBase(const FDynamicMesh3* Mesh, const FOptions& OptionsIn, const FDynamicSubmesh3& Submesh);
 
-	virtual ~FSmoothingOpBase() override {}
+	virtual ~FSmoothingOpBase() override = default;
 
 	// set ability on protected transform.
 	UE_API void SetTransform(const FTransformSRT3d& XForm);

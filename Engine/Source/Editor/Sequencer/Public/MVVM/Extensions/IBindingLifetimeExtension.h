@@ -20,7 +20,7 @@ namespace UE
 
 			UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IBindingLifetimeExtension)
 
-			virtual ~IBindingLifetimeExtension() {}
+			virtual ~IBindingLifetimeExtension() = default;
 
 			virtual const TArray<FFrameNumberRange>& GetInverseLifetimeRange() const = 0;
 		};

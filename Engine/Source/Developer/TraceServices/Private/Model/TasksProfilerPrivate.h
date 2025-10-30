@@ -17,7 +17,7 @@ namespace TraceServices
 	{
 	public:
 		explicit FTasksProvider(IAnalysisSession& Session);
-		virtual ~FTasksProvider() {}
+		virtual ~FTasksProvider() = default;
 
 		void Init(uint32 Version);
 

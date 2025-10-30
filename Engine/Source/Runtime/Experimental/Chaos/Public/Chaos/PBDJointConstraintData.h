@@ -42,7 +42,7 @@ namespace Chaos
 		friend class FPBDRigidsSolver; // friend so we can call ReleaseKinematicEndPoint when unregistering joint.
 
 		CHAOS_API FJointConstraint();
-		virtual ~FJointConstraint() override {}
+		virtual ~FJointConstraint() override = default;
 
 		const FPBDJointSettings& GetJointSettings()const { return JointSettings.Read(); }
 	

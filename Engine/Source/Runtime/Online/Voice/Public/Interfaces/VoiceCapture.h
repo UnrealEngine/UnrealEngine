@@ -79,7 +79,7 @@ protected:
 
 public:
 	
-	virtual ~IVoiceCapture() {}
+	virtual ~IVoiceCapture() = default;
 
 	/**
 	 * Initialize the voice capture object

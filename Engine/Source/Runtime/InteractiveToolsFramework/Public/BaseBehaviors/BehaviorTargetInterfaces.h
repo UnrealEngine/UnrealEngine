@@ -14,7 +14,7 @@
 class IModifierToggleBehaviorTarget
 {
 public:
-	virtual ~IModifierToggleBehaviorTarget() {}
+	virtual ~IModifierToggleBehaviorTarget() = default;
 
 	/**
 	 * Notify target of current modifier state
@@ -40,7 +40,7 @@ public:
 class IKeyInputBehaviorTarget : public IModifierToggleBehaviorTarget
 {
 public:
-	virtual ~IKeyInputBehaviorTarget() {}
+	virtual ~IKeyInputBehaviorTarget() = default;
 
 	virtual void OnKeyPressed(const FKey& KeyID)
 	{
@@ -63,7 +63,7 @@ public:
 class IClickBehaviorTarget : public IModifierToggleBehaviorTarget
 {
 public:
-	virtual ~IClickBehaviorTarget() {}
+	virtual ~IClickBehaviorTarget() = default;
 
 	/**
 	 * Test if target is hit by a click
@@ -90,7 +90,7 @@ public:
 class IClickDragBehaviorTarget : public IModifierToggleBehaviorTarget
 {
 public:
-	virtual ~IClickDragBehaviorTarget() {}
+	virtual ~IClickDragBehaviorTarget() = default;
 
 	/**
 	 * Test if target can begin click-drag interaction at this point
@@ -131,7 +131,7 @@ public:
 class IMouseWheelBehaviorTarget : public IModifierToggleBehaviorTarget
 {
 public:
-	virtual ~IMouseWheelBehaviorTarget() {}
+	virtual ~IMouseWheelBehaviorTarget() = default;
 
 	/**
 	 * The result's bHit property determines whether the mouse wheel action will be captured.
@@ -169,7 +169,7 @@ public:
 class IClickSequenceBehaviorTarget : public IModifierToggleBehaviorTarget
 {
 public:
-	virtual ~IClickSequenceBehaviorTarget() {}
+	virtual ~IClickSequenceBehaviorTarget() = default;
 
 	/**
 	 * Notify Target device position has changed but a click sequence hasn't begun yet (eg for interactive previews)
@@ -229,7 +229,7 @@ public:
 class IHoverBehaviorTarget : public IModifierToggleBehaviorTarget
 {
 public:
-	virtual ~IHoverBehaviorTarget() {}
+	virtual ~IHoverBehaviorTarget() = default;
 
 	/**
 	 * Do hover hit-test
@@ -264,7 +264,7 @@ public:
 	/* IPropertyInterface encapsulates a virtual 'property' (which may or may not map to a single member or property) */
 	struct IPropertyInterface
 	{
-		virtual ~IPropertyInterface() {}
+		virtual ~IPropertyInterface() = default;
 		
 		virtual FText GetName() = 0;								// Get a name for this virtual property (for display purposes).
 		virtual float GetValue() = 0;
@@ -276,7 +276,7 @@ public:
 	
 public:
 	
-	virtual ~ITwoAxisPropertyEditBehaviorTarget() {}
+	virtual ~ITwoAxisPropertyEditBehaviorTarget() = default;
 	
 	virtual IPropertyInterface* GetHorizontalProperty() = 0;
 	virtual IPropertyInterface* GetVerticalProperty() = 0;

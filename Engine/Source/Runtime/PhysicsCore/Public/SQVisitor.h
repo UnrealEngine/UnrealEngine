@@ -142,7 +142,7 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual ~TSQVisitor() {}
+	virtual ~TSQVisitor() = default;
 
 	virtual bool Raycast(const Chaos::TSpatialVisitorData<TPayload>& Instance, Chaos::FQueryFastData& CurData) override
 	{
@@ -559,7 +559,7 @@ struct TBPVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual ~TBPVisitor() {}
+	virtual ~TBPVisitor() = default;
 
 	virtual bool Overlap(const Chaos::TSpatialVisitorData<TPayload>& Instance) override
 	{

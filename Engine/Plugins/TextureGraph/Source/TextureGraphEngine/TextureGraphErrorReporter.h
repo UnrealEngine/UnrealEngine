@@ -34,7 +34,7 @@ public:
 	{
 	}
 	
-	virtual ~FTextureGraphErrorReporter() { }
+	virtual ~FTextureGraphErrorReporter() = default;
 	
 	UE_API virtual FTextureGraphErrorReport ReportLog(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr);
 

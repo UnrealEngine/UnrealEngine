@@ -284,7 +284,7 @@ public:
 	 */
 	SLATECORE_API FSlateBrush();
 
-	virtual ~FSlateBrush(){}
+	virtual ~FSlateBrush()= default;
 
 public:
 

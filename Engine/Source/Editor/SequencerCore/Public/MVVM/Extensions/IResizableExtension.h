@@ -18,7 +18,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IResizableExtension)
 
-	virtual ~IResizableExtension(){}
+	virtual ~IResizableExtension()= default;
 
 	virtual bool IsResizable() const = 0;
 	virtual void Resize(float NewSize) = 0;

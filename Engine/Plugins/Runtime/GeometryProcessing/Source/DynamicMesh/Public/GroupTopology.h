@@ -160,7 +160,7 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	FGroupTopology(const FGroupTopology&) = default;
 	FGroupTopology& operator=(const FGroupTopology&) = default;
-	virtual ~FGroupTopology() {}
+	virtual ~FGroupTopology() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 	/**

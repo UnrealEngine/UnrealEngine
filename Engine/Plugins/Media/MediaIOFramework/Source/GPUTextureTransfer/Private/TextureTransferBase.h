@@ -16,7 +16,7 @@ namespace UE::GPUTextureTransfer::Private
 	class FTextureTransferBase : public ITextureTransfer
 	{
 	public:
-		virtual ~FTextureTransferBase() {};
+		virtual ~FTextureTransferBase() = default;
 
 		//~ Begin ITextureTransfer interface
 		virtual void WaitForGPU(FRHITexture* InRHITexture) override;

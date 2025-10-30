@@ -239,7 +239,7 @@ class IOnlinePresence
 {
 public:
 	/** Virtual destructor to force proper child cleanup */
-	virtual ~IOnlinePresence() {}
+	virtual ~IOnlinePresence() = default;
 
 	/**
 	 * Delegate executed when setting or querying presence for a user has completed.

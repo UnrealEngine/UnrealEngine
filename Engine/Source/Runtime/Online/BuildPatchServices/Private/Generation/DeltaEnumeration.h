@@ -24,7 +24,7 @@ namespace BuildPatchServices
 	class IDeltaChunkEnumeration
 	{
 	public:
-		virtual ~IDeltaChunkEnumeration() {}
+		virtual ~IDeltaChunkEnumeration() = default;
 		virtual void Run() = 0;
 		virtual bool IsComplete() const = 0;
 		virtual const TMap<uint64, TSet<FDeltaChunkId>>& GetChunkInventory() const = 0;

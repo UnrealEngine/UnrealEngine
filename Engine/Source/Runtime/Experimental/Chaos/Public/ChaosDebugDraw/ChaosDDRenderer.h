@@ -20,7 +20,7 @@ namespace ChaosDD::Private
 	{
 	public:
 		IChaosDDRenderer() {}
-		virtual ~IChaosDDRenderer() {}
+		virtual ~IChaosDDRenderer() = default;
 
 		// Are we rendering a Server scene?
 		virtual bool IsServer() const = 0;

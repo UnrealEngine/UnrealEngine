@@ -209,7 +209,7 @@ class FGenericApplicationMessageHandler
 {
 public:
 
-	virtual ~FGenericApplicationMessageHandler() {}
+	virtual ~FGenericApplicationMessageHandler() = default;
 
 	virtual bool ShouldProcessUserInputMessages( const TSharedPtr< FGenericWindow >& PlatformWindow ) const
 	{

@@ -32,7 +32,7 @@ namespace Geometry
 class FUVProjectionOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FUVProjectionOp() {}
+	virtual ~FUVProjectionOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

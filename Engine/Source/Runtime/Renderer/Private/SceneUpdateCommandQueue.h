@@ -509,7 +509,7 @@ private:
 	struct FBasePayloadArray
 	{
 		FBasePayloadArray(int32 InPayloadByteSize) : PayloadByteSize(InPayloadByteSize) {}
-		virtual ~FBasePayloadArray() { };
+		virtual ~FBasePayloadArray() = default;
 		virtual void Reset() = 0;
 		
 		int32 PayloadByteSize = 0;

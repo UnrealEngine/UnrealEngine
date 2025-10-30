@@ -22,7 +22,7 @@ class IAnalyticsSpan : FNoncopyable
 public:
 
 	IAnalyticsSpan(const FName Name) {};
-	virtual ~IAnalyticsSpan() {};
+	virtual ~IAnalyticsSpan() = default;
 
 	/** Sets the analytics provider for the tracer */
 	virtual void SetProvider(TSharedPtr<IAnalyticsProvider> AnalyticsProvider) = 0;
@@ -77,7 +77,7 @@ class IAnalyticsTracer : FNoncopyable
 {
 public:
 	IAnalyticsTracer() {};
-	virtual ~IAnalyticsTracer() {};
+	virtual ~IAnalyticsTracer() = default;
 
 	// Starts a new session, creates and Starts the SessionSpan object
 	virtual void StartSession() =0;

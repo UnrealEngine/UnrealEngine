@@ -92,7 +92,7 @@ typedef FOnQueryEntitlementsComplete::FDelegate FOnQueryEntitlementsCompleteDele
 class IOnlineEntitlements
 {
 public:
-	virtual ~IOnlineEntitlements() { }
+	virtual ~IOnlineEntitlements() = default;
 
 	/**
 	 * Checks for and retrieves a single cached entitlement for a user

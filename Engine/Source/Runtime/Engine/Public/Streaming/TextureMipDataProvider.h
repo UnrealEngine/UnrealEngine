@@ -112,7 +112,7 @@ public:
 	// Constructor, defining the first tick step and thread.
 	ENGINE_API FTextureMipDataProvider(const UTexture* Texture, ETickState InTickState, ETickThread InTickThread);
 
-	virtual ~FTextureMipDataProvider() {}
+	virtual ~FTextureMipDataProvider() = default;
 
 	// Get the next tick state and thread for the mip allocator. Used by FTextureStreamIn to schedule correctly the update between FTextureMipAllocator and FTextureMipDataProvider.
 	inline ETickState GetNextTickState() const { return NextTickState; }

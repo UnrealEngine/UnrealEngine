@@ -31,7 +31,7 @@ class FCpuCoreTimingTrack : public FTimingEventsTrack
 public:
 	explicit FCpuCoreTimingTrack(FContextSwitchesSharedState& InSharedState, const FString& InName, uint32 InCoreNumber);
 
-	virtual ~FCpuCoreTimingTrack() {}
+	virtual ~FCpuCoreTimingTrack() = default;
 
 	uint32 GetCoreNumber() const { return CoreNumber; }
 

@@ -166,7 +166,7 @@ public:
 	};
 
 
-	virtual ~FFieldSystemMetaData() {};
+	virtual ~FFieldSystemMetaData() = default;
 	virtual EMetaType Type() const = 0;
 	virtual FFieldSystemMetaData* NewCopy() const = 0;
 };
@@ -175,7 +175,7 @@ public:
 class FFieldSystemMetaDataProcessingResolution : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataProcessingResolution(EFieldResolutionType ProcessingResolutionIn) : ProcessingResolution(ProcessingResolutionIn) {};
-	virtual ~FFieldSystemMetaDataProcessingResolution() {};
+	virtual ~FFieldSystemMetaDataProcessingResolution() = default;
 	virtual EMetaType Type() const { return EMetaType::ECommandData_ProcessingResolution; }
 	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataProcessingResolution(ProcessingResolution); }
 
@@ -185,7 +185,7 @@ public:
 class FFieldSystemMetaDataFilter : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataFilter(EFieldFilterType FilterTypeIn, EFieldObjectType ObjectTypeIn, EFieldPositionType PositionTypeIn) : FilterType(FilterTypeIn), ObjectType(ObjectTypeIn), PositionType(PositionTypeIn)  {};
-	virtual ~FFieldSystemMetaDataFilter() {};
+	virtual ~FFieldSystemMetaDataFilter() = default;
 	virtual EMetaType Type() const { return EMetaType::ECommandData_Filter; }
 	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataFilter(FilterType, ObjectType, PositionType); }
 
@@ -198,7 +198,7 @@ template<class T>
 class FFieldSystemMetaDataResults : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataResults(const TFieldArrayView<T>& ResultsIn) : Results(ResultsIn) {};
-	virtual ~FFieldSystemMetaDataResults() {};
+	virtual ~FFieldSystemMetaDataResults() = default;
 	virtual EMetaType Type() const { return EMetaType::ECommandData_Results; }
 	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataResults(Results); }
 
@@ -208,7 +208,7 @@ public:
 class FFieldSystemMetaDataIteration : public FFieldSystemMetaData {
 public:
 	FFieldSystemMetaDataIteration(int32 IterationsIn) : Iterations(IterationsIn) {};
-	virtual ~FFieldSystemMetaDataIteration() {};
+	virtual ~FFieldSystemMetaDataIteration() = default;
 	virtual EMetaType Type() const { return EMetaType::ECommandData_Iteration; }
 	virtual FFieldSystemMetaData* NewCopy() const { return new FFieldSystemMetaDataIteration(Iterations); }
 
@@ -436,7 +436,7 @@ public:
 	};
 
 	FFieldNodeBase() : Name("") {}
-	virtual ~FFieldNodeBase() {}
+	virtual ~FFieldNodeBase() = default;
 	virtual EFieldType Type() const { check(false); return EFieldType::EField_None; }
 	virtual ESerializationType SerializationType() const { check(false); return ESerializationType::FieldNode_Null; }
 	virtual FFieldNodeBase * NewCopy() const = 0;
@@ -481,7 +481,7 @@ class FFieldNode : public FFieldNodeBase
 {
 public:
 	
-	virtual ~FFieldNode() {}
+	virtual ~FFieldNode() = default;
 
 	virtual void Evaluate(FFieldContext&, TFieldArrayView<T>& Results) const = 0;
 

@@ -67,7 +67,7 @@ public:
 	ENGINE_API FAttributeCurve(const FAttributeCurve& OtherCurve);
 
 	/** Virtual destructor. */
-	virtual ~FAttributeCurve() { }
+	virtual ~FAttributeCurve() = default;
 
 	ENGINE_API bool Serialize(FArchive& Ar);
 

@@ -27,7 +27,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeProjector() {}
+		inline ~NodeProjector() = default;
 
 	private:
 
@@ -70,7 +70,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeProjectorConstant() {}
+		~NodeProjectorConstant() = default;
 
 	private:
 
@@ -127,7 +127,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeProjectorParameter() {}
+		~NodeProjectorParameter() = default;
 
 	private:
 

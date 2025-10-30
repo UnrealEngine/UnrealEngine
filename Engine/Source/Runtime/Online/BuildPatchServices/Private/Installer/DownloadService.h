@@ -18,7 +18,7 @@ namespace BuildPatchServices
 	class IDownload
 	{
 	public:
-		virtual ~IDownload() {}
+		virtual ~IDownload() = default;
 
 		/**
 		 * Gets whether the request was successfully made.
@@ -66,7 +66,7 @@ namespace BuildPatchServices
 	class IDownloadService
 	{
 	public:
-		virtual ~IDownloadService() {}
+		virtual ~IDownloadService() = default;
 
 		/**
 		 * Starts a new request for a file.
@@ -117,7 +117,7 @@ namespace BuildPatchServices
 	class IDownloadServiceStat
 	{
 	public:
-		virtual ~IDownloadServiceStat() {}
+		virtual ~IDownloadServiceStat() = default;
 
 		/**
 		 * A struct containing the information about a completed request.

@@ -8,7 +8,7 @@ class IPortalService
 public:
 
 	/** Virtual destructor. */
-	virtual ~IPortalService() { }
+	virtual ~IPortalService() = default;
 
 	virtual bool IsAvailable() const = 0;
 };

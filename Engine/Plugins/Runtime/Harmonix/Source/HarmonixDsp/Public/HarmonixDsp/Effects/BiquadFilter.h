@@ -148,7 +148,7 @@ namespace Harmonix::Dsp::Effects
 	struct TBiquadFilter
 	{
 		TBiquadFilter() { ResetState(); }
-		virtual ~TBiquadFilter() {};
+		virtual ~TBiquadFilter() = default;
 
 		void ResetState()
 		{
@@ -308,7 +308,7 @@ namespace Harmonix::Dsp::Effects
 	public:
 
 		TMultipassBiquadFilter() { ResetState(); }
-		~TMultipassBiquadFilter() {}
+		~TMultipassBiquadFilter() = default;
 
 		void ResetState()
 		{
@@ -456,7 +456,7 @@ namespace Harmonix::Dsp::Effects
 			Flatten(true);
 		}
 
-		virtual ~TMultiChannelBiquadFilter() { }
+		virtual ~TMultiChannelBiquadFilter() = default;
 
 		//this prepares a filter to the default settings not default coefs...
 		void Prepare(float InSampleRate, float InRampTimeMs = -1.0f, float InRampCallsPerSec = -1.0f, bool InAdjustRampTimeByOctaves = false)

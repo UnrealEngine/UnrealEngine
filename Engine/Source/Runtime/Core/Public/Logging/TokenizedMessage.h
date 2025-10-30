@@ -59,7 +59,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IMessageToken() {}
+	virtual ~IMessageToken() = default;
 
 	/** 
 	 * Get the type of this message token

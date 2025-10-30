@@ -60,7 +60,7 @@ class IOnlineUser
 
 public:
 
-	virtual ~IOnlineUser() { }
+	virtual ~IOnlineUser() = default;
 
 	/**
 	 * Starts an async task that queries/reads the info for a list of users

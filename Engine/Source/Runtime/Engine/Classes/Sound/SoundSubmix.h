@@ -153,7 +153,7 @@ struct FSoundSpectrumAnalyzerDelegateSettings
 class ISoundSubmixAudioEditor
 {
 public:
-	virtual ~ISoundSubmixAudioEditor() {}
+	virtual ~ISoundSubmixAudioEditor() = default;
 
 	/** Refreshes the sound class graph links. */
 	virtual void RefreshGraphLinks(UEdGraph* SoundClassGraph) = 0;

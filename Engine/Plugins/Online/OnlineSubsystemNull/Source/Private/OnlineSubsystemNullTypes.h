@@ -38,7 +38,7 @@ PACKAGE_SCOPE:
 
 public:
 
-	virtual ~FOnlineSessionInfoNull() {}
+	virtual ~FOnlineSessionInfoNull() = default;
 
  	bool operator==(const FOnlineSessionInfoNull& Other) const
  	{

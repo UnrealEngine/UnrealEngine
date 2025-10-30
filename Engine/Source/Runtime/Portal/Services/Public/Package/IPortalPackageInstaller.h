@@ -39,7 +39,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IPortalPackageInstaller() { }
+	virtual ~IPortalPackageInstaller() = default;
 };
 
 

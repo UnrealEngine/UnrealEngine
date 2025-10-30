@@ -40,7 +40,7 @@ class FRewindDebuggerForRigVM : public IRewindDebuggerExtension
 {
 public:
 	FRewindDebuggerForRigVM() {}
-	virtual ~FRewindDebuggerForRigVM() {}
+	virtual ~FRewindDebuggerForRigVM() = default;
 
 	UE_API virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
 	virtual FString GetName() override { return TEXT("RigVMDebugger"); }

@@ -55,7 +55,7 @@ public:
 	{
 	}
 
-	virtual ~FSimpleHoleFiller() {}
+	virtual ~FSimpleHoleFiller() = default;
 	
 	
 	/**

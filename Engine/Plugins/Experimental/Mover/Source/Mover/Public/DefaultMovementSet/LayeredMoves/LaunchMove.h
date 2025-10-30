@@ -74,7 +74,7 @@ struct FLayeredMove_Launch : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_Launch();
-	virtual ~FLayeredMove_Launch() {}
+	virtual ~FLayeredMove_Launch() = default;
 
 	// Velocity to apply to the actor. Could be additive or overriding depending on MixMode setting.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(ForceUnits="cm/s"))

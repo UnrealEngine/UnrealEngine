@@ -74,7 +74,7 @@ struct FVideoRecordingParameters
 class IVideoRecordingSystem
 {
 public:
-	virtual ~IVideoRecordingSystem() { }
+	virtual ~IVideoRecordingSystem() = default;
 
 	/**
 	 * Enables or disables recording if the platform supports it. Useful to prevent users from sharing spoilers.\

@@ -22,7 +22,7 @@ namespace Chaos
 		friend class FCharacterGroundConstraintProxy; // For setting the output data
 
 		CHAOS_API FCharacterGroundConstraint();
-		virtual ~FCharacterGroundConstraint() override {}
+		virtual ~FCharacterGroundConstraint() override = default;
 
 		// The constraint requires a character body, which is fixed, but the ground body is
 		// optional and can be changed dynamically using SetGroundParticleProxy

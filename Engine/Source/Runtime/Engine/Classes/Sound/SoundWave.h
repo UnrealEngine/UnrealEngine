@@ -405,7 +405,7 @@ namespace Audio
 struct ISoundWaveClient
 {
 	ISoundWaveClient() {}
-	virtual ~ISoundWaveClient() {}
+	virtual ~ISoundWaveClient() = default;
 	
 	// OnBeginDestroy() returns true to unsubscribe as an ISoundWaveClient
 	virtual bool OnBeginDestroy(class USoundWave* Wave) = 0;

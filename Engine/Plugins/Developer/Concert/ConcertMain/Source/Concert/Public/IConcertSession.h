@@ -167,7 +167,7 @@ private:
 class IConcertSession
 {
 public:
-	virtual ~IConcertSession() {}
+	virtual ~IConcertSession() = default;
 
 	virtual void Startup() = 0;
 
@@ -346,7 +346,7 @@ protected:
 class IConcertServerSession : public IConcertSession
 {
 public:
-	virtual ~IConcertServerSession() {}
+	virtual ~IConcertServerSession() = default;
 
 	/** Rename the session. */
 	virtual void SetName(const FString& NewName) = 0;
@@ -368,7 +368,7 @@ public:
 class IConcertClientSession : public IConcertSession
 {
 public:
-	virtual ~IConcertClientSession() {}
+	virtual ~IConcertClientSession() = default;
 
 	/** Get the session connection status to the server session */
 	virtual EConcertConnectionStatus GetConnectionStatus() const = 0;

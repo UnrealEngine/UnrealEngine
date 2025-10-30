@@ -339,7 +339,7 @@ public:
 		})
 	{}
 
-	virtual ~FGPUBaseSkinVertexFactory() {}
+	virtual ~FGPUBaseSkinVertexFactory() = default;
 
 	/** accessor */
 	inline FShaderDataType& GetShaderData()

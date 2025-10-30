@@ -460,5 +460,5 @@ public:
 public:
 
 	/** Virtual destructor.*/
-	virtual ~IAutomationControllerManager() { }
+	virtual ~IAutomationControllerManager() = default;
 };

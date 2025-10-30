@@ -21,7 +21,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IGroupableExtension)
 
-	virtual ~IGroupableExtension(){}
+	virtual ~IGroupableExtension()= default;
 
 	virtual void GetIdentifierForGrouping(TStringBuilder<128>& OutString) const = 0;
 

@@ -26,7 +26,7 @@ class FBackChannelOSCPacket
 {
 public:
 
-	virtual ~FBackChannelOSCPacket() {}
+	virtual ~FBackChannelOSCPacket() = default;
 
 	/* Return the total size in bytes of this message */
 	virtual int32	GetSize() const = 0;

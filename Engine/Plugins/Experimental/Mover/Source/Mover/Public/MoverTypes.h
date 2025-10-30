@@ -141,7 +141,7 @@ struct FMoverDataStructBase
 	GENERATED_BODY()
 
 	UE_API FMoverDataStructBase();
-	virtual ~FMoverDataStructBase() {}
+	virtual ~FMoverDataStructBase() = default;
 
 	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
 	UE_API virtual FMoverDataStructBase* Clone() const;

@@ -596,7 +596,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SRigVMEditorGraphExplorer>& InGraphExplorer);
-	virtual ~SRigVMEditorGraphExplorerTreeView() {}
+	virtual ~SRigVMEditorGraphExplorerTreeView() = default;
 
 	/** Save a snapshot of the internal map that tracks item expansion before tree reconstruction */
 	void SaveAndClearSparseItemInfos()

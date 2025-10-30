@@ -28,7 +28,7 @@ public:
 	virtual const TCHAR* GetDebugName() { return TEXT("Unknown"); }
 	virtual void DebugRender(IStateStreamDebugRenderer& Renderer) {}
 
-	virtual ~IStateStream() {}
+	virtual ~IStateStream() = default;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

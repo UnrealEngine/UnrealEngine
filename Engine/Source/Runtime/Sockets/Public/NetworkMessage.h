@@ -106,7 +106,7 @@ public:
 	/** return the magic number for this message, also used for endian correction on the archives **/
 	virtual uint32 GetMagic() const = 0;
 	/** Destructor */
-	virtual ~FSimpleAbstractSocket() { }
+	virtual ~FSimpleAbstractSocket() = default;
 };
 
 /**

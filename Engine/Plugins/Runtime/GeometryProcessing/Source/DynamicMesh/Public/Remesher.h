@@ -133,7 +133,7 @@ public:
 	{
 	}
 
-	virtual ~FRemesher() {}
+	virtual ~FRemesher() = default;
 
 	/** Set min/max edge-lengths to sane values for given target edge length */
 	UE_API void SetTargetEdgeLength(double fLength);

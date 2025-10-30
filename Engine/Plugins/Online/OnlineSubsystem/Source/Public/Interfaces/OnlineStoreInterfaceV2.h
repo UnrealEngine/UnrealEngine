@@ -217,7 +217,7 @@ class IOnlineStoreV2
 {
 public:
 
-	virtual ~IOnlineStoreV2(){}
+	virtual ~IOnlineStoreV2()= default;
 
 	/**
 	* Delegate which is executed when QueryForAvailablePurchases completes

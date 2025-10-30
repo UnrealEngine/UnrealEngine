@@ -94,7 +94,7 @@ class FDynamicMesh3;
 class FTriangulateCurvesOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FTriangulateCurvesOp() {}
+	virtual ~FTriangulateCurvesOp() = default;
 
 	//
 	// Inputs

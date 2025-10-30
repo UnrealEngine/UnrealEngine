@@ -22,7 +22,7 @@ class TPBDParticles : public TDynamicParticles<T, d>
 	{
 		TArrayCollection::AddArray(&MP);
 	}
-	~TPBDParticles() {}
+	~TPBDParticles() = default;
 
 	const TVector<T, d>& P(const int32 index) const { return MP[index]; }
 	TVector<T, d>& P(const int32 index) { return MP[index]; }

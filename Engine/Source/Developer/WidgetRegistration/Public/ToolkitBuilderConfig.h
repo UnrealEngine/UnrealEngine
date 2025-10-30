@@ -26,7 +26,7 @@ public:
 	virtual FEditableToolPaletteSettings* GetMutablePaletteConfig(const FName& InstanceName) = 0;
 	virtual const FEditableToolPaletteSettings* GetConstPaletteConfig(const FName& InstanceName) = 0;
 	virtual void SavePaletteConfig(const FName& InstanceName) = 0;
-	virtual ~IEditableToolPaletteConfigManager() { }
+	virtual ~IEditableToolPaletteConfigManager() = default;
 };
 
 // Delegate passed into FEditableToolPalette that is used to get the actual config manager instance

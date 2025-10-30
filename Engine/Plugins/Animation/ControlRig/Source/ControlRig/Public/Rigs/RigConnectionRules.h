@@ -99,7 +99,7 @@ struct FRigConnectionRule
 public:
 
 	FRigConnectionRule() {}
-	virtual ~FRigConnectionRule() {}
+	virtual ~FRigConnectionRule() = default;
 
 	virtual UScriptStruct* GetScriptStruct() const { return FRigConnectionRule::StaticStruct(); }
 	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const;
@@ -122,7 +122,7 @@ public:
 		ChildRules.Emplace(&InB);
 	}
 
-	virtual ~FRigAndConnectionRule() override {}
+	virtual ~FRigAndConnectionRule() override = default;
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigAndConnectionRule::StaticStruct(); }
 	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
@@ -148,7 +148,7 @@ public:
 		ChildRules.Emplace(&InB);
 	}
 
-	virtual ~FRigOrConnectionRule() override {}
+	virtual ~FRigOrConnectionRule() override = default;
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigOrConnectionRule::StaticStruct(); }
 	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
@@ -172,7 +172,7 @@ public:
 	: ElementType(InElementType)
 	{}
 
-	virtual ~FRigTypeConnectionRule() override {}
+	virtual ~FRigTypeConnectionRule() override = default;
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigTypeConnectionRule::StaticStruct(); }
 	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
@@ -196,7 +196,7 @@ public:
 	: Tag(InTag)
 	{}
 
-	virtual ~FRigTagConnectionRule() override {}
+	virtual ~FRigTagConnectionRule() override = default;
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigTagConnectionRule::StaticStruct(); }
 	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
@@ -215,7 +215,7 @@ public:
 	FRigChildOfPrimaryConnectionRule()
 	{}
 
-	virtual ~FRigChildOfPrimaryConnectionRule() override {}
+	virtual ~FRigChildOfPrimaryConnectionRule() override = default;
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigChildOfPrimaryConnectionRule::StaticStruct(); }
 	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;

@@ -68,7 +68,7 @@ struct FGCInternals
 class FGarbageCollectionTracer
 {
 public:
-	virtual ~FGarbageCollectionTracer() {}
+	virtual ~FGarbageCollectionTracer() = default;
 	virtual void PerformReachabilityAnalysisOnObjects(UE::GC::FWorkerContext* Context, EGCOptions Options) = 0;
 };
 

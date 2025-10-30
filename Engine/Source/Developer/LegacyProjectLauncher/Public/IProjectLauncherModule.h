@@ -14,5 +14,5 @@ class IProjectLauncherModule
 public:
 
 	/** Virtual destructor. */
-	virtual ~IProjectLauncherModule() { }
+	virtual ~IProjectLauncherModule() = default;
 };

@@ -50,7 +50,7 @@ struct FRigControl : public FRigElement
 		, ControlEnum(nullptr)
 	{
 	}
-	virtual ~FRigControl() {}
+	virtual ~FRigControl() = default;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	ERigControlType ControlType;

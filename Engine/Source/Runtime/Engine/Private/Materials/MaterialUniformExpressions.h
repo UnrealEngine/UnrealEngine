@@ -56,7 +56,7 @@ private:
 class FMaterialUniformExpression : public FRefCountedObject
 {
 public:
-	virtual ~FMaterialUniformExpression() {}
+	virtual ~FMaterialUniformExpression() = default;
 
 	virtual FMaterialUniformExpressionType* GetType() const = 0;
 	virtual class FMaterialUniformExpressionTexture* GetTextureUniformExpression() { return nullptr; }

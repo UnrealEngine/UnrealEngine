@@ -40,7 +40,7 @@ public:
 	{
 	}
 
-	virtual ~FThreadTimingTrackImpl() override {}
+	virtual ~FThreadTimingTrackImpl() override = default;
 
 	const TCHAR* GetGroupName() const { return GroupName; };
 

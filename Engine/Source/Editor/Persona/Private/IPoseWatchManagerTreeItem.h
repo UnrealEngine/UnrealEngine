@@ -24,7 +24,7 @@ public:
 protected:
 	/** Default constructor */
 	IPoseWatchManagerTreeItem(EPoseWatchTreeItemType InType) : Parent(nullptr), TreeType(InType) {}
-	virtual ~IPoseWatchManagerTreeItem() {}
+	virtual ~IPoseWatchManagerTreeItem() = default;
 
 public:
 	/** Get this item's parent. If nullptr then belongs to the root of the tree */

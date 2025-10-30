@@ -22,7 +22,7 @@ class ULevelInstancePropertyOverrideContainer : public UActorDescContainer
 	GENERATED_BODY()
 
 	ULevelInstancePropertyOverrideContainer() {}
-	virtual ~ULevelInstancePropertyOverrideContainer() {}
+	virtual ~ULevelInstancePropertyOverrideContainer() = default;
 
 #if WITH_EDITOR
 public:

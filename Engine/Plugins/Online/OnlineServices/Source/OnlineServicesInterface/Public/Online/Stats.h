@@ -137,7 +137,7 @@ using FStatsUpdated = FUpdateStats::Params;
 class IStats
 {
 public:
-	virtual ~IStats() {}
+	virtual ~IStats() = default;
 
 	/**
 	 * Upload/send stats to the backend/platform.

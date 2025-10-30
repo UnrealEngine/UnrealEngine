@@ -51,7 +51,7 @@ public:
 
 	struct ISection
 	{
-		virtual ~ISection() {};
+		virtual ~ISection() = default;
 
 		virtual const FText& GetTitle() const = 0;
 		virtual const FButton* GetAddButton() const = 0;

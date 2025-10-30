@@ -58,7 +58,7 @@ class USoundCue;
 class ISoundCueAudioEditor
 {
 public:
-	virtual ~ISoundCueAudioEditor() {}
+	virtual ~ISoundCueAudioEditor() = default;
 
 	/** Called when creating a new sound cue graph. */
 	virtual UEdGraph* CreateNewSoundCueGraph(USoundCue* InSoundCue) = 0;

@@ -48,7 +48,7 @@ public:
 		: Mesh(Mesh), VertexLoops(VertexLoops), PlanarTriangulationFunc(PlanarTriangulationFunc), PlaneOrigin(PlaneOrigin), PlaneNormal(PlaneNormal)
 	{
 	}
-	virtual ~FPlanarHoleFiller() {}
+	virtual ~FPlanarHoleFiller() = default;
 	
 	
 	/**

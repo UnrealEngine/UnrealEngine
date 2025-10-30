@@ -33,7 +33,7 @@ namespace vraudio {
 template <typename OutputType>
 class PublisherNode {
  public:
-  virtual ~PublisherNode() {}
+  virtual ~PublisherNode() = default;
 
   // Creates a shared pointer of the Node instance.
   //

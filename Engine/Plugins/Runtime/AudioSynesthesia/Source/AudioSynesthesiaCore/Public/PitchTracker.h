@@ -28,7 +28,7 @@ namespace Audio
 	class IPitchDetector
 	{
 		public:
-			virtual ~IPitchDetector() {}
+			virtual ~IPitchDetector() = default;
 
 			/** Detect pitches from stream of audio. 
 			 *
@@ -63,7 +63,7 @@ namespace Audio
 	class IPitchTracker
 	{
 		public:
-			virtual ~IPitchTracker() {}
+			virtual ~IPitchTracker() = default;
 
 			/** Detect pitche tracks from stream of audio. 
 			 *

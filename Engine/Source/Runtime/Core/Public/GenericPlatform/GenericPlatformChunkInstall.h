@@ -130,7 +130,7 @@ class IPlatformChunkInstall
 public:
 
 	/** Virtual destructor */
-	virtual ~IPlatformChunkInstall() {}
+	virtual ~IPlatformChunkInstall() = default;
 
 	/**
 	 * Initialize the platform chunk installer in the background. May require opt-in for the platform-specific chunk installer due to backwards compatility concerns.

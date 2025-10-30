@@ -31,7 +31,7 @@ public:
 		SLATE_ATTRIBUTE(TArray<AActor*>, PivotActors)
 	SLATE_END_ARGS()
 
-	~SNewLevelInstanceDialog() {}
+	~SNewLevelInstanceDialog() = default;
 
 	/**
 	 * Construct this widget.  Called by the SNew() Slate macro.

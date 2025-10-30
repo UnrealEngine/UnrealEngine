@@ -20,7 +20,7 @@ namespace UE::MovieScene
  */
 struct IChannelValue
 {
-	virtual ~IChannelValue() {}
+	virtual ~IChannelValue() = default;
 
 	/**
 	 * Retrieve the channel pointer that this value relates to

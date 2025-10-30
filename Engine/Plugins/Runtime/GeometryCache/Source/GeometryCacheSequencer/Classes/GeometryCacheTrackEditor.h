@@ -30,7 +30,7 @@ public:
 	UE_API FGeometryCacheTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FGeometryCacheTrackEditor() { }
+	virtual ~FGeometryCacheTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 
@@ -71,7 +71,7 @@ public:
 	FGeometryCacheSection( UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FGeometryCacheSection() { }
+	virtual ~FGeometryCacheSection() = default;
 
 public:
 

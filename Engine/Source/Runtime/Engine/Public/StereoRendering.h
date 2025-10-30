@@ -39,7 +39,7 @@ enum EStereoscopicEye : int32
 class IStereoRendering
 {
 public:
-	virtual ~IStereoRendering() { }
+	virtual ~IStereoRendering() = default;
 
 	/** 
 	 * Whether or not stereo rendering is on this frame.

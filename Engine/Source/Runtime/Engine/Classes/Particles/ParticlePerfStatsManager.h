@@ -175,7 +175,7 @@ struct FAccumulatedParticlePerfStats
 class FParticlePerfStatsListener : public TSharedFromThis<FParticlePerfStatsListener, ESPMode::ThreadSafe>
 {
 public:
-	virtual ~FParticlePerfStatsListener() {}
+	virtual ~FParticlePerfStatsListener() = default;
 
 	/** Called when the listener begins receiving data. */
 	virtual void Begin(){}
@@ -313,7 +313,7 @@ public:
 	, bGatherComponentStats(bNeedsComponentStats)
 	{}
 
-	virtual ~FParticlePerfStatsListener_GatherAll() {}
+	virtual ~FParticlePerfStatsListener_GatherAll() = default;
 
 	ENGINE_API virtual void Begin() override;
 	ENGINE_API virtual void End() override;

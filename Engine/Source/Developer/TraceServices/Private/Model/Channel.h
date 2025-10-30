@@ -13,7 +13,7 @@ class FChannelProvider : public IChannelProvider
 {
 public:
 	FChannelProvider();
-	virtual ~FChannelProvider() {}
+	virtual ~FChannelProvider() = default;
 
 	void AnnounceChannel(const TCHAR* ChannelName, uint32 Id, bool bReadOnly);
 	void UpdateChannel(uint32 Id, bool bEnabled);

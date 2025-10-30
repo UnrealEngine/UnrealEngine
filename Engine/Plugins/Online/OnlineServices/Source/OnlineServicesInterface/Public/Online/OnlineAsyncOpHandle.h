@@ -384,7 +384,7 @@ inline const TCHAR* LexToString(EAsyncOpState Value)
 class IOnlineAsyncOp
 {
 public:
-	virtual ~IOnlineAsyncOp() {}
+	virtual ~IOnlineAsyncOp() = default;
 
 	virtual void Cancel() = 0;
 	virtual EAsyncOpState GetState() const = 0;
@@ -420,7 +420,7 @@ namespace Private
 	class IOnlineAsyncOpSharedState
 	{
 	public:
-		virtual ~IOnlineAsyncOpSharedState() {}
+		virtual ~IOnlineAsyncOpSharedState() = default;
 		virtual void Cancel(const FOnlineError& Reason) = 0;
 		virtual EAsyncOpState GetState() const = 0;
 		virtual void SetOnProgress(TDelegate<void(const FAsyncProgress&)>&& Delegate) = 0;

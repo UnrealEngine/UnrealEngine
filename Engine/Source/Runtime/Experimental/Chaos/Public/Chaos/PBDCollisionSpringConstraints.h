@@ -109,7 +109,7 @@ public:
 		, SelfCollisionKinematicColliderFrictionIndex(ForceInit)
 	{}
 
-	virtual ~FPBDCollisionSpringConstraints() override {}
+	virtual ~FPBDCollisionSpringConstraints() override = default;
 
 	using Base::Init;
 

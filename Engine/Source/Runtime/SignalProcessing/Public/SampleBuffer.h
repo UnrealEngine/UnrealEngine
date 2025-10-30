@@ -249,7 +249,7 @@ namespace Audio
 			Append(InputBuffer, InNumSamples);
 		}
 
-		~TSampleBuffer() {};
+		~TSampleBuffer() = default;
 
 		void Reset()
 		{

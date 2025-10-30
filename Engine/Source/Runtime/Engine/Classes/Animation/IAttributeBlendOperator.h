@@ -15,7 +15,7 @@ namespace UE
 		class IAttributeBlendOperator
 		{
 		public:
-			virtual ~IAttributeBlendOperator() {}
+			virtual ~IAttributeBlendOperator() = default;
 
 			/** Invoked when two or multiple sets of attribute container inputs are to be blended together*/
 			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const = 0;

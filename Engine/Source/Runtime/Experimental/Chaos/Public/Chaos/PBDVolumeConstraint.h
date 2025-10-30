@@ -15,7 +15,7 @@ class FPBDVolumeConstraint : public FPBDVolumeConstraintBase
   public:
 	  FPBDVolumeConstraint(const FSolverParticles& InParticles, TArray<TVec3<int32>>&& InConstraints, const FSolverReal InStiffness = (FSolverReal)1.)
 	    : Base(InParticles, MoveTemp(InConstraints), InStiffness) {}
-	virtual ~FPBDVolumeConstraint() override {}
+	virtual ~FPBDVolumeConstraint() override = default;
 
 	void Apply(FSolverParticles& InParticles, const FSolverReal dt) const
 	{

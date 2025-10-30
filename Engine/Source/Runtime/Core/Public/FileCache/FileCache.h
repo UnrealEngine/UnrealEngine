@@ -48,7 +48,7 @@ public:
 	 */
 	CORE_API static IFileCacheHandle* CreateFileCacheHandle(IAsyncReadFileHandle* FileHandle, int64 InBaseOffset = 0);
 
-	virtual ~IFileCacheHandle() {};
+	virtual ~IFileCacheHandle() = default;
 
 	/** Return size of underlying file cache in bytes. */
 	CORE_API static int64 GetFileCacheSize();

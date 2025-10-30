@@ -18,7 +18,7 @@ namespace Private
     class IModularFeature : public CSharedMix
     {
     public:
-        virtual ~IModularFeature() {}
+        virtual ~IModularFeature() = default;
         virtual int32_t GetPriority() const = 0;
     };
 }

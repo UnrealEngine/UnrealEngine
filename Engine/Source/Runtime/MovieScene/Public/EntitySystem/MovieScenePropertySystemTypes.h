@@ -214,7 +214,7 @@ private:
 
 struct ICustomPropertyRegistration
 {
-	virtual ~ICustomPropertyRegistration() {}
+	virtual ~ICustomPropertyRegistration() = default;
 
 	virtual FCustomAccessorView GetAccessors() const = 0;
 };

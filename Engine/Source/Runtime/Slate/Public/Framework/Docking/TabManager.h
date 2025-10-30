@@ -447,7 +447,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 		public:
 
-			virtual ~FLayoutNode() { }
+			virtual ~FLayoutNode() = default;
 			
 			SLATE_API virtual TSharedPtr<FStack> AsStack();
 
@@ -889,7 +889,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		{
 		public:
 			virtual TSharedPtr<SDockTab> Search(const FTabManager& Manager, FName PlaceholderId, const TSharedRef<SDockTab>& UnmanagedTab) const = 0;
-			virtual ~FSearchPreference() {}
+			virtual ~FSearchPreference() = default;
 		};
 
 		class FRequireClosedTab : public FSearchPreference

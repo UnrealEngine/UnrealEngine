@@ -18,7 +18,7 @@ class  IXRLoadingScreen
 {
 public:
 
-	virtual ~IXRLoadingScreen() {}
+	virtual ~IXRLoadingScreen() = default;
 
 	/** 
 	 * Structure describing the visual appearance of a single loading splash.

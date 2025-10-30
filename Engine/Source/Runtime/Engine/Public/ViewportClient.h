@@ -27,7 +27,7 @@ struct FStatUnitData;
 class FViewportClient
 {
 public:
-	virtual ~FViewportClient(){}
+	virtual ~FViewportClient()= default;
 	virtual void Precache() {}
 	ENGINE_API virtual void RedrawRequested(FViewport* Viewport);
 	ENGINE_API virtual void RequestInvalidateHitProxy(FViewport* Viewport);

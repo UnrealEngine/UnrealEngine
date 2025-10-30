@@ -148,7 +148,7 @@ class ResonanceAudioApi {
   // class construction.
   static const SourceId kInvalidSourceId = -1;
 
-  virtual ~ResonanceAudioApi() {}
+  virtual ~ResonanceAudioApi() = default;
 
   // Renders and outputs an interleaved output buffer in float format.
   //

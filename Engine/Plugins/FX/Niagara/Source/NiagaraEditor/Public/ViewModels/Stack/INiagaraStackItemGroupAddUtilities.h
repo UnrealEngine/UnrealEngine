@@ -33,7 +33,7 @@ public:
 	/** Gets a source data struct that is useful to display additional information about an action */
 	virtual FNiagaraActionSourceData GetSourceData() const = 0;
 
-	virtual ~INiagaraStackItemGroupAddAction() { }
+	virtual ~INiagaraStackItemGroupAddAction() = default;
 };
 
 /** Defines options for adding items to groups in the stack. */
@@ -86,7 +86,7 @@ public:
 	/** Should we add a source filter to the add menu? */
 	virtual bool SupportsSourceFilter() const = 0;
 
-	virtual ~INiagaraStackItemGroupAddUtilities() { }
+	virtual ~INiagaraStackItemGroupAddUtilities() = default;
 };
 
 class FNiagaraStackItemGroupAddUtilities : public INiagaraStackItemGroupAddUtilities

@@ -41,7 +41,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IGameLayer() { }
+	virtual ~IGameLayer() = default;
 };
 
 UENUM()

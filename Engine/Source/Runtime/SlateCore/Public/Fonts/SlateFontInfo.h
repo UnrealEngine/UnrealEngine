@@ -215,7 +215,7 @@ public:
 	SLATECORE_API FSlateFontInfo();
 
 	/** Dtor. Must be inline*/
-	~FSlateFontInfo() {}
+	~FSlateFontInfo() = default;
 
 	/**
 	 * Creates and initializes a new instance with the specified font, size, and emphasis.

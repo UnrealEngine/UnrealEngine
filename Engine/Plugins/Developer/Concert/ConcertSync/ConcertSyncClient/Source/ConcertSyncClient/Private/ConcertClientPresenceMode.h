@@ -26,7 +26,7 @@ public:
 		, ParentManager(InManager)
 		, VRDeviceType(InVRDeviceType)
 	{}
-	virtual ~FConcertClientBasePresenceMode() {}
+	virtual ~FConcertClientBasePresenceMode() = default;
 
 	// IConcertClientBasePresenceMode implementation
 	virtual void SendEvents(IConcertClientSession& Session) override;
@@ -61,7 +61,7 @@ class FConcertClientDesktopPresenceMode : public FConcertClientBasePresenceMode
 public:
 	explicit FConcertClientDesktopPresenceMode(class FConcertClientPresenceManager* InManager)
 		: FConcertClientBasePresenceMode(InManager, NAME_None) {}
-	virtual ~FConcertClientDesktopPresenceMode() {}
+	virtual ~FConcertClientDesktopPresenceMode() = default;
 
 	/** Send events for this presence mode */
 	virtual void SendEvents(IConcertClientSession& Session) override;
@@ -77,7 +77,7 @@ public:
 	explicit FConcertClientVRPresenceMode(class FConcertClientPresenceManager* InManager, FName InVRDeviceType)
 		: FConcertClientBasePresenceMode(InManager, MoveTemp(InVRDeviceType))
 		, LastRoomTransform(FTransform::Identity) {}
-	virtual ~FConcertClientVRPresenceMode() {}
+	virtual ~FConcertClientVRPresenceMode() = default;
 
 	/** Send events for this presence mode */
 	virtual void SendEvents(IConcertClientSession& Session) override;

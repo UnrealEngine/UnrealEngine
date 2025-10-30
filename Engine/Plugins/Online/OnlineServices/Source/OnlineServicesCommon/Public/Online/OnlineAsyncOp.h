@@ -198,7 +198,7 @@ private:
 	class IData
 	{
 	public:
-		virtual ~IData() {}
+		virtual ~IData() = default;
 		virtual FOnlineTypeName GetTypeName() = 0;
 		virtual void* GetData() = 0;
 
@@ -358,7 +358,7 @@ struct TOnlineAsyncOpCallableTraits<CallableObject, std::enable_if_t<!std::is_fu
 class IStep
 {
 public:
-	virtual ~IStep() {}
+	virtual ~IStep() = default;
 	virtual const FOnlineAsyncExecutionPolicy& GetExecutionPolicy() const = 0;
 	virtual void Execute() = 0;
 };
@@ -1346,7 +1346,7 @@ protected:
 class FOnlineAsyncOp
 {
 public:
-	virtual ~FOnlineAsyncOp() {}
+	virtual ~FOnlineAsyncOp() = default;
 
 	Private::FOnlineOperationData Data;
 

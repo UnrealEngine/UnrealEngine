@@ -335,7 +335,7 @@ public:
 	{
 	}
 
-	virtual ~FQueuedLocalFileRequest() {}
+	virtual ~FQueuedLocalFileRequest() = default;
 
 	EQueuedLocalFileRequestType::Type GetRequestType() const { return RequestType; }
 

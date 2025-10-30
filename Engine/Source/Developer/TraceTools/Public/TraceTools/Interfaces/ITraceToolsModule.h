@@ -45,7 +45,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~ITraceToolsModule( ) { }
+	virtual ~ITraceToolsModule( ) = default;
 };
 
 } // namespace UE::TraceTools

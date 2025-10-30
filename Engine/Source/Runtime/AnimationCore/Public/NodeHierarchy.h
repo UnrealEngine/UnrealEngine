@@ -204,7 +204,7 @@ protected:
 	FNodeHierarchyData Hierarchy;
 
 public: 
-	virtual ~FNodeHierarchyWithUserData() {};
+	virtual ~FNodeHierarchyWithUserData() = default;
 
 	const FNodeHierarchyData& GetHierarchy() const { return Hierarchy; }
 	const TArray<FTransform>& GetTransforms() const { return Hierarchy.Transforms; }

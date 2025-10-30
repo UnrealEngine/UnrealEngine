@@ -30,7 +30,7 @@ namespace AudioWidgets
 	class IAudioAnalyzerRackUnit : public TSharedFromThis<IAudioAnalyzerRackUnit>
 	{
 	public:
-		virtual ~IAudioAnalyzerRackUnit() {};
+		virtual ~IAudioAnalyzerRackUnit() = default;
 
 		/** If the Audio Bus to analyze changes (due to channel count change), handle this here. */
 		virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) = 0;

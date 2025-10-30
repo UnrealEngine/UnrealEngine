@@ -18,7 +18,7 @@ public:
 	/** Default constructor. */
 	SWorldTraceFilteringWidget() {}
 
-	virtual ~SWorldTraceFilteringWidget() {}
+	virtual ~SWorldTraceFilteringWidget() = default;
 
 	SLATE_BEGIN_ARGS(SWorldTraceFilteringWidget) {}
 	SLATE_END_ARGS()

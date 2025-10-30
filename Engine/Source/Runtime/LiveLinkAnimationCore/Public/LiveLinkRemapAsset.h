@@ -27,7 +27,7 @@ class ULiveLinkRemapAsset : public ULiveLinkRetargetAsset
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~ULiveLinkRemapAsset() {}
+	virtual ~ULiveLinkRemapAsset() = default;
 
 	//~ Begin UObject Interface
 	LIVELINKANIMATIONCORE_API virtual void BeginDestroy() override;

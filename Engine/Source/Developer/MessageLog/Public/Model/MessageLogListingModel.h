@@ -33,7 +33,7 @@ protected:
 
 public:
 
-	virtual ~FMessageLogListingModel() {}
+	virtual ~FMessageLogListingModel() = default;
 
 	/**  
 	 *	Factory method which creates a new FMessageLogListingModel object

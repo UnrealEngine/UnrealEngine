@@ -522,7 +522,7 @@ struct FMoverSimulationEventData
 	}
 
 	FMoverSimulationEventData() {}
-	virtual ~FMoverSimulationEventData() {}
+	virtual ~FMoverSimulationEventData() = default;
 
 	// User must override
 	MOVER_API virtual UScriptStruct* GetScriptStruct() const;

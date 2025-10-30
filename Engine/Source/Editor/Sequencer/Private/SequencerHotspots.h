@@ -51,7 +51,7 @@ struct IMouseHandlerHotspot
 {
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(IMouseHandlerHotspot);
 
-	virtual ~IMouseHandlerHotspot(){}
+	virtual ~IMouseHandlerHotspot()= default;
 
 	virtual void HandleMouseSelection(FHotspotSelectionManager& SelectionManager) = 0;
 };

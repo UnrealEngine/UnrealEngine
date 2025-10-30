@@ -17,7 +17,7 @@ class FDataLayerOutlinerDeleteButtonColumn : public ISceneOutlinerColumn
 public:
 
 	FDataLayerOutlinerDeleteButtonColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
-	virtual ~FDataLayerOutlinerDeleteButtonColumn() {}
+	virtual ~FDataLayerOutlinerDeleteButtonColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

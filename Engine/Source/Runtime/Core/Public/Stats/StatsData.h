@@ -479,7 +479,7 @@ struct FEventData
 */
 struct IItemFilter
 {
-	virtual ~IItemFilter() { }
+	virtual ~IItemFilter() = default;
 
 	/** return true if you want to keep the item for the purposes of collecting stats **/
 	virtual bool Keep(FStatMessage const& Item) = 0;
@@ -963,7 +963,7 @@ public:
 
 private:
 	FStatGroupGameThreadNotifier(){}
-	~FStatGroupGameThreadNotifier(){}
+	~FStatGroupGameThreadNotifier()= default;
 
 	/** A list of all the stat groups which need broadcasting */
 	TArray<FStatNameAndInfo> NameAndInfos;

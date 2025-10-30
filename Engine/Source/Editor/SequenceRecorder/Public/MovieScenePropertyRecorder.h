@@ -29,7 +29,7 @@ struct FGuid;
 class IMovieScenePropertyRecorder
 {
 public:
-	virtual ~IMovieScenePropertyRecorder() {};
+	virtual ~IMovieScenePropertyRecorder() = default;
 	virtual void Create(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, float InTime) = 0;
 
 	virtual void Record(UObject* InObjectToRecord, float InCurrentTime) = 0;
@@ -54,7 +54,7 @@ public:
 		: Binding(InBinding)
 	{
 	}
-	virtual ~FMovieScenePropertyRecorder() { }
+	virtual ~FMovieScenePropertyRecorder() = default;
 
 	virtual void Create(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, float InTime) override
 	{
@@ -151,7 +151,7 @@ public:
 		: Binding(InBinding)
 	{
 	}
-	virtual ~FMovieScenePropertyRecorderEnum() { }
+	virtual ~FMovieScenePropertyRecorderEnum() = default;
 
 	virtual void Create(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& InGuid, float InTime) override
 	{

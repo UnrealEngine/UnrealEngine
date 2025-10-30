@@ -21,7 +21,7 @@ struct FLayeredMove_RootMotionAttribute : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_RootMotionAttribute();
-	virtual ~FLayeredMove_RootMotionAttribute() {}
+	virtual ~FLayeredMove_RootMotionAttribute() = default;
 
 	// If true, any root motion rotations will be projected onto the movement plane (in worldspace), relative to the "up" direction. Otherwise, they'll be taken as-is.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)

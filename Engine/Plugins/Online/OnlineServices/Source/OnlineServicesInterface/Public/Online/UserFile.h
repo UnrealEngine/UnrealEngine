@@ -125,7 +125,7 @@ struct FUserFileDeleteFile
 class IUserFile
 {
 public:
-	virtual ~IUserFile() {}
+	virtual ~IUserFile() = default;
 
 	/**
 	 * Enumerate all available files

@@ -330,7 +330,7 @@ protected:
 
 public:
 
-	virtual ~IOnlinePlatformData() {}
+	virtual ~IOnlinePlatformData() = default;
 
 	/**
 	 *	Comparison operator
@@ -651,7 +651,7 @@ protected:
 
 public:
 
-	virtual ~FSharedContentHandle() {}
+	virtual ~FSharedContentHandle() = default;
 };
 
 /** 
@@ -680,7 +680,7 @@ protected:
 
 public:
 
-	virtual ~FOnlineSessionInfo() {}
+	virtual ~FOnlineSessionInfo() = default;
 
 	/**
 	 * Get the session id associated with this session
@@ -729,7 +729,7 @@ public:
 		, Count(0)
 		, Total(0)
 	{}
-	virtual ~FOnlinePagedResult() {}
+	virtual ~FOnlinePagedResult() = default;
 
 	/** Starting entry */
 	int32 Start;
@@ -828,7 +828,7 @@ struct FCloudFile
 	{
 	}
 
-	virtual ~FCloudFile() {}
+	virtual ~FCloudFile() = default;
 };
 
 /**
@@ -850,7 +850,7 @@ public:
 	/**
 	 * destructor
 	 */
-	virtual ~FOnlineUser() {}
+	virtual ~FOnlineUser() = default;
 
 	/** 
 	 * @return Id associated with the user account provided by the online service during registration 
@@ -1066,7 +1066,7 @@ protected:
 	}
 
 public:
-	virtual ~FOnlinePartyId() {}
+	virtual ~FOnlinePartyId() = default;
 };
 
 ONLINESUBSYSTEM_API uint32 GetTypeHash(const FOnlinePartyId& Value);
@@ -1113,7 +1113,7 @@ class FOnlineFriendSettingsSourceData
 {
 public:
 
-	virtual ~FOnlineFriendSettingsSourceData() {}
+	virtual ~FOnlineFriendSettingsSourceData() = default;
 
 	/** Constructors */
 	FOnlineFriendSettingsSourceData() :

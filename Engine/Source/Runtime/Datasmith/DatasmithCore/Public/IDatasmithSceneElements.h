@@ -53,7 +53,7 @@ public:
 class IDatasmithKeyValueProperty : public IDatasmithElement
 {
 public:
-	virtual ~IDatasmithKeyValueProperty() {}
+	virtual ~IDatasmithKeyValueProperty() = default;
 
 	/** Get the type of this property */
 	virtual EDatasmithKeyValuePropertyType GetPropertyType() const = 0;
@@ -72,7 +72,7 @@ public:
 class IDatasmithActorElement : public IDatasmithElement
 {
 public:
-	virtual ~IDatasmithActorElement() {}
+	virtual ~IDatasmithActorElement() = default;
 
 	/** Get absolute translation of this entity */
 	virtual FVector GetTranslation() const = 0;
@@ -168,7 +168,7 @@ public:
 class IDatasmithMeshElement : public IDatasmithElement
 {
 public:
-	virtual ~IDatasmithMeshElement() {}
+	virtual ~IDatasmithMeshElement() = default;
 
 	/** Get the output filename, it can be absolute or relative to the scene file */
 	virtual const TCHAR* GetFile() const = 0;
@@ -268,7 +268,7 @@ public:
 class IDatasmithMeshActorElement : public IDatasmithActorElement
 {
 public:
-	virtual ~IDatasmithMeshActorElement() {}
+	virtual ~IDatasmithMeshActorElement() = default;
 
 	/**
 	 * Adds a new material override to the Actor Element
@@ -354,7 +354,7 @@ public:
 class IDatasmithLightActorElement : public IDatasmithActorElement
 {
 public:
-	virtual ~IDatasmithLightActorElement() {}
+	virtual ~IDatasmithLightActorElement() = default;
 
 	/** Return true on light enabled, false otherwise */
 	virtual bool IsEnabled() const = 0;
@@ -518,7 +518,7 @@ class IDatasmithLightmassPortalElement : public IDatasmithPointLightElement
 class IDatasmithCameraActorElement : public IDatasmithActorElement
 {
 public:
-	virtual ~IDatasmithCameraActorElement() {}
+	virtual ~IDatasmithCameraActorElement() = default;
 
 	/** Get camera sensor width in millimeters */
 	virtual float GetSensorWidth() const = 0;
@@ -616,7 +616,7 @@ public:
 class IDatasmithMaterialIDElement : public IDatasmithElement
 {
 public:
-	virtual ~IDatasmithMaterialIDElement() {}
+	virtual ~IDatasmithMaterialIDElement() = default;
 
 	virtual int32 GetId() const = 0;
 	virtual void SetId(int32 Id) = 0;
@@ -629,7 +629,7 @@ class IDatasmithBaseMaterialElement : public IDatasmithElement
 class IDatasmithMaterialElement : public IDatasmithBaseMaterialElement
 {
 public:
-	virtual ~IDatasmithMaterialElement() {}
+	virtual ~IDatasmithMaterialElement() = default;
 
 	/** Returns true if the material has only one shader, false otherwise */
 	virtual bool IsSingleShaderMaterial() const = 0;
@@ -653,7 +653,7 @@ public:
 class IDatasmithMaterialInstanceElement : public IDatasmithBaseMaterialElement
 {
 public:
-	virtual ~IDatasmithMaterialInstanceElement() {}
+	virtual ~IDatasmithMaterialInstanceElement() = default;
 
 	virtual EDatasmithReferenceMaterialType GetMaterialType() const = 0;
 	virtual void SetMaterialType(EDatasmithReferenceMaterialType InType) = 0;
@@ -681,7 +681,7 @@ public:
 class IDatasmithDecalMaterialElement : public IDatasmithBaseMaterialElement
 {
 public:
-	virtual ~IDatasmithDecalMaterialElement() {}
+	virtual ~IDatasmithDecalMaterialElement() = default;
 
 	/** Get path name of the diffuse texture associated with the material */
 	virtual const TCHAR* GetDiffuseTexturePathName() const = 0;
@@ -778,7 +778,7 @@ public:
 class IDatasmithEnvironmentElement : public IDatasmithLightActorElement
 {
 public:
-	virtual ~IDatasmithEnvironmentElement() {}
+	virtual ~IDatasmithEnvironmentElement() = default;
 
 	/** Get the environment map */
 	virtual TSharedPtr<IDatasmithCompositeTexture>& GetEnvironmentComp() = 0;
@@ -799,7 +799,7 @@ public:
 class IDatasmithTextureElement : public IDatasmithElement
 {
 public:
-	virtual ~IDatasmithTextureElement() {}
+	virtual ~IDatasmithTextureElement() = default;
 
 	/** Get texture filename */
 	virtual const TCHAR* GetFile() const = 0;
@@ -883,7 +883,7 @@ public:
 	/** If it is set to true no fresnel effect is applied on reflection and just a constant effect is assigned to the reflection slot */
 	static UE_API bool bDisableReflectionFresnel;
 
-	virtual ~IDatasmithShaderElement() {}
+	virtual ~IDatasmithShaderElement() = default;
 
 	/** Get the Ior N value, usually Ior K is set to 0 so this will control the entire reflection fresnel effect */
 	virtual double GetIOR() const = 0;
@@ -1273,7 +1273,7 @@ class IDatasmithCompositeTexture
 public:
 	typedef TPair<float, const TCHAR*> ParamVal;
 
-	virtual ~IDatasmithCompositeTexture() {}
+	virtual ~IDatasmithCompositeTexture() = default;
 
 	/**
 	 * Gets the validity of the composite texture.
@@ -1465,7 +1465,7 @@ public:
 class IDatasmithScene : public IDatasmithElement
 {
 public:
-	virtual ~IDatasmithScene() {}
+	virtual ~IDatasmithScene() = default;
 
 	/** Resets all the settings on the scene */
 	virtual void Reset() = 0;

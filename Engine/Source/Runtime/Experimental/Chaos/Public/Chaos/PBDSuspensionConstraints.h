@@ -76,7 +76,7 @@ namespace Chaos
 			}
 		}
 
-		virtual ~FPBDSuspensionConstraints() {}
+		virtual ~FPBDSuspensionConstraints() = default;
 
 		//
 		// Constraint Container API

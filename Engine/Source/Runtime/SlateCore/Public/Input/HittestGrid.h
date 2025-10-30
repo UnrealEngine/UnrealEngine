@@ -17,7 +17,7 @@ struct FNavigationMethod;
 class ICustomHitTestPath
 {
 public:
-	virtual ~ICustomHitTestPath(){}
+	virtual ~ICustomHitTestPath()= default;
 
 	virtual TArray<FWidgetAndPointer> GetBubblePathAndVirtualCursors( const FGeometry& InGeometry, FVector2D DesktopSpaceCoordinate, bool bIgnoreEnabledStatus ) const = 0;
 

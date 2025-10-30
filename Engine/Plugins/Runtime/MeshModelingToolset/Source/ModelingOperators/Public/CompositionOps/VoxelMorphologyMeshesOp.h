@@ -39,7 +39,7 @@ namespace Geometry
 class FVoxelMorphologyMeshesOp : public FVoxelBaseOp
 {
 public:
-	virtual ~FVoxelMorphologyMeshesOp() {}
+	virtual ~FVoxelMorphologyMeshesOp() = default;
 
 	// inputs
 	TArray<TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe>> Meshes;

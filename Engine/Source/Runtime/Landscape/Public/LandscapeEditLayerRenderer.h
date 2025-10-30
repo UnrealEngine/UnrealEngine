@@ -223,7 +223,7 @@ private:
 class IEditLayerRendererProvider
 {
 public:
-	virtual ~IEditLayerRendererProvider() {}
+	virtual ~IEditLayerRendererProvider() = default;
 
 	/**
 	 * @param InMergeContext context containing all sorts of information related to this merge operation

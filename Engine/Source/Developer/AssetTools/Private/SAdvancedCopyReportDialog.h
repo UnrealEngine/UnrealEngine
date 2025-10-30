@@ -26,7 +26,7 @@ public:
 	{
 		ColumnName = InColumnName;
 	}
-	virtual ~SAdvancedCopyColumn() {}
+	virtual ~SAdvancedCopyColumn() = default;
 
 	virtual FName GetColumnID() { return ColumnName; };
 

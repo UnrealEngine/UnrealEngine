@@ -581,7 +581,7 @@ public:
 		{
 		}
 
-		virtual ~FDirectoryVisitor() { }
+		virtual ~FDirectoryVisitor() = default;
 
 		/**
 		 * Called with the LeafPathname (FullPath == Path/LeafPathname, LeafPathname == BaseName.Extension) before
@@ -623,7 +623,7 @@ public:
 	class FDirectoryStatVisitor
 	{
 	public:
-		virtual ~FDirectoryStatVisitor() { }
+		virtual ~FDirectoryStatVisitor() = default;
 
 		/**
 		 * Called with the LeafPathname (FullPath == Path/LeafPathname, LeafPathname == BaseName.Extension) before
@@ -925,7 +925,7 @@ public:
 	class IFileServerMessageHandler
 	{
 	public:
-		virtual ~IFileServerMessageHandler() { }
+		virtual ~IFileServerMessageHandler() = default;
 
 		/** Subclass fills out an archive to send to the server */
 		virtual void FillPayload(FArchive& Payload) = 0;

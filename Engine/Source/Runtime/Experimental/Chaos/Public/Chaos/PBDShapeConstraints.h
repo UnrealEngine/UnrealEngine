@@ -26,7 +26,7 @@ public:
 		: Base(InParticleOffset, InParticleCount, StartPositions, TargetPositions, Stiffness)
 	{
 	}
-	virtual ~FPBDShapeConstraints() override {}
+	virtual ~FPBDShapeConstraints() override = default;
 
 	void Apply(FSolverParticles& InParticles, const FSolverReal Dt, const int32 Index) const
 	{

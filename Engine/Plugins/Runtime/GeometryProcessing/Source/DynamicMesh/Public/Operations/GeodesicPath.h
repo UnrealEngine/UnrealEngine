@@ -120,7 +120,7 @@ public:
 	*/
 	UE_API FDeformableEdgePath(const FDynamicMesh3& SurfaceMeshIn, const TArray<FEdgePath::FDirectedSegment>& OriginalPathAsDirectedSegments);
 	
-	virtual ~FDeformableEdgePath(){}
+	virtual ~FDeformableEdgePath()= default;
 
 	// only allow construction from a path and mesh.
 	FDeformableEdgePath() = delete;

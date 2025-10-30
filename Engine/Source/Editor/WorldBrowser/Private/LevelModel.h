@@ -22,7 +22,7 @@ class FLevelCollectionModel;
  */
 struct FLevelModelVisitor
 {
-	virtual ~FLevelModelVisitor() { }
+	virtual ~FLevelModelVisitor() = default;
 	virtual void Visit(FLevelModel& Item) = 0;
 };
 

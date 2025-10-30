@@ -18,7 +18,7 @@ class UMovieScene3DAttachSection;
 class FMovieScene3DAttachTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieScene3DAttachTrackRecorderFactory() {}
+	virtual ~FMovieScene3DAttachTrackRecorderFactory() = default;
 
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;

@@ -10,7 +10,7 @@ namespace BuildPatchServices
 	class IDiffManifests
 	{
 	public:
-		virtual ~IDiffManifests(){}
+		virtual ~IDiffManifests()= default;
 		virtual bool Run() = 0;
 	};
 

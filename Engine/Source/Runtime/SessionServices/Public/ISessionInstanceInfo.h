@@ -135,5 +135,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISessionInstanceInfo() { }
+	virtual ~ISessionInstanceInfo() = default;
 };

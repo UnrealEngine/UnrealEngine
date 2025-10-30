@@ -337,7 +337,7 @@ protected:
 	{
 		TMap<FName, TArray<FInstallBundleSourceType>> BundlesToEvictFromSourcesMap;
 
-		virtual ~FCacheEvictionRequestor() {}
+		virtual ~FCacheEvictionRequestor() = default;
 
 		virtual FString GetEvictionRequestorName() const = 0;
 		virtual ECacheEvictionRequestorType GetEvictionRequestorType() const = 0;

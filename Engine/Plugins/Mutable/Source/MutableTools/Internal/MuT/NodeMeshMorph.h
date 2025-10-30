@@ -39,7 +39,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshMorph() {}
+		~NodeMeshMorph() = default;
 
 	private:
 

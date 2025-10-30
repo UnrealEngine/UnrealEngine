@@ -26,7 +26,7 @@ class ISignedObjectEventHandler;
 
 struct IDeferredSignedObjectFlushSignal
 {
-	virtual ~IDeferredSignedObjectFlushSignal(){}
+	virtual ~IDeferredSignedObjectFlushSignal()= default;
 
 	virtual void OnDeferredModifyFlush() = 0;
 };
@@ -36,7 +36,7 @@ struct IDeferredSignedObjectFlushSignal
  */
 struct IDeferredSignedObjectChangeHandler
 {
-	virtual ~IDeferredSignedObjectChangeHandler(){}
+	virtual ~IDeferredSignedObjectChangeHandler()= default;
 
 	virtual void Flush() = 0;
 	virtual void DeferMarkAsChanged(UMovieSceneSignedObject* SignedObject) = 0;

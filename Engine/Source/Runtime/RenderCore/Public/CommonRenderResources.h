@@ -40,7 +40,7 @@ public:
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 
 	/** Destructor. */
-	virtual ~FFilterVertexDeclaration() {}
+	virtual ~FFilterVertexDeclaration() = default;
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList)
 	{
@@ -66,7 +66,7 @@ public:
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 
 	/** Destructor. */
-	virtual ~FEmptyVertexDeclaration() {}
+	virtual ~FEmptyVertexDeclaration() = default;
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList)
 	{

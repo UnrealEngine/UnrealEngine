@@ -25,7 +25,7 @@ namespace BuildPatchServices
 		typedef int64 FAtomicValue;
 
 	public:
-		virtual ~FStatsCollector() {}
+		virtual ~FStatsCollector() = default;
 		virtual volatile FAtomicValue* CreateStat(const FString& Name, EStatFormat Type, FAtomicValue InitialValue = 0) = 0;
 		virtual void LogStats(float TimeBetweenLogs = 0.0f) = 0;
 

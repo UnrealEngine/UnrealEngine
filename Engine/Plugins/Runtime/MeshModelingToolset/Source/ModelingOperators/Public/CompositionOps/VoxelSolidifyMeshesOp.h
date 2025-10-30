@@ -18,7 +18,7 @@ namespace Geometry
 class FVoxelSolidifyMeshesOp : public FVoxelBaseOp
 {
 public:
-	virtual ~FVoxelSolidifyMeshesOp() {}
+	virtual ~FVoxelSolidifyMeshesOp() = default;
 
 	// inputs
 	TArray<TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe>> Meshes;

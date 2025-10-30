@@ -230,7 +230,7 @@ namespace UE::Mutable::Private
 
 	protected:
 
-		inline ~Node() {}
+		inline ~Node() = default;
 
 		/** This is an opaque context used to attach to reported error messages. */
 		const void* MessageContext = nullptr;

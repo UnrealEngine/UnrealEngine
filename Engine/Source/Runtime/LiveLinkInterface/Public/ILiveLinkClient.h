@@ -62,7 +62,7 @@ class ILiveLinkClient : public IModularFeature
 public:
 	static const int32 LIVELINK_VERSION = 2;
 
-	virtual ~ILiveLinkClient() {}
+	virtual ~ILiveLinkClient() = default;
 
 	static UE_API FName ModularFeatureName;
 

@@ -92,5 +92,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageRpcCall() { }
+	virtual ~IMessageRpcCall() = default;
 };

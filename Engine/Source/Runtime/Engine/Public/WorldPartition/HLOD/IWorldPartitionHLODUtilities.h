@@ -61,7 +61,7 @@ struct FHLODCreationParams
 class IWorldPartitionHLODUtilities
 {
 public:
-	virtual ~IWorldPartitionHLODUtilities() {}
+	virtual ~IWorldPartitionHLODUtilities() = default;
 
 	/**
 	 * Create HLOD actors for a given cell

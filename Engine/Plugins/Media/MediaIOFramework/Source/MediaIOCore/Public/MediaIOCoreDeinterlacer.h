@@ -66,7 +66,7 @@ namespace UE::MediaIOCore
 		{
 		}
 
-		virtual ~FDeinterlacer() {}
+		virtual ~FDeinterlacer() = default;
         
 		/**
 		 * Default implementation which applies no deinterlacing.

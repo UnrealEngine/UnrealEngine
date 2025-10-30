@@ -11,7 +11,7 @@ class IDetailLayoutBuilder;
 class IDetailCustomization : public TSharedFromThis<IDetailCustomization>
 {
 public:
-	virtual ~IDetailCustomization() {}
+	virtual ~IDetailCustomization() = default;
 
 	/** Called when no longer used and will be deleted */
 	virtual void PendingDelete() {}

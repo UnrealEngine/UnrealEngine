@@ -20,7 +20,7 @@ struct FEntityRange;
 
 struct FChildEntityFactory
 {
-	virtual ~FChildEntityFactory(){}
+	virtual ~FChildEntityFactory()= default;
 
 	int32 Num() const;
 
@@ -51,7 +51,7 @@ protected:
 
 struct FChildEntityInitializer
 {
-	virtual ~FChildEntityInitializer(){}
+	virtual ~FChildEntityInitializer()= default;
 
 	virtual bool IsRelevant(const FComponentMask& InParentType, const FComponentMask& InChildType) const
 	{

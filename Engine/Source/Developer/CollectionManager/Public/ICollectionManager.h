@@ -14,7 +14,7 @@ class ICollectionManager
 public:
 	ICollectionManager() = default;
 	ICollectionManager(const ICollectionManager&) = delete;
-	virtual ~ICollectionManager() {}
+	virtual ~ICollectionManager() = default;
 
 	ICollectionManager& operator=(const ICollectionManager&) = delete;
 

@@ -24,7 +24,7 @@ class FRewindDebuggerAnimation : public IRewindDebuggerExtension
 public:
 
 	FRewindDebuggerAnimation();
-	virtual ~FRewindDebuggerAnimation() {};
+	virtual ~FRewindDebuggerAnimation() = default;
 	void Initialize();
 	void Shutdown();
 

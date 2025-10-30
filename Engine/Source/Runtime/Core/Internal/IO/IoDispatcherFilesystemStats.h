@@ -79,7 +79,7 @@ class FIoDispatcherFilesystemStats
 {
 public:
 			FIoDispatcherFilesystemStats() {}
-			~FIoDispatcherFilesystemStats() {}
+			~FIoDispatcherFilesystemStats() = default;
 	void	OnReadRequestsQueued(uint64 ByteCount, uint64 ReadCount) {};
 	void	OnFilesystemReadStarted(uint64 FileHandle, uint64 Offset, uint64 Size) {};
 	void 	OnFilesystemReadCompleted(uint64 FileHandle, uint64 Offset, uint64 Size) {};

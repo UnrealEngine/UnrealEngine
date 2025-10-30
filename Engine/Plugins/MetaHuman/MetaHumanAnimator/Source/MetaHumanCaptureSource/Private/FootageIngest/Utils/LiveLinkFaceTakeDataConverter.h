@@ -44,7 +44,7 @@ public:
 	using FOnFinished = TDelegate<void(TResult<void, FMetaHumanCaptureError>)>;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual ~FLiveLinkFaceTakeDataConverter() {}
+	virtual ~FLiveLinkFaceTakeDataConverter() = default;
 
 	struct FConvertParams
 	{

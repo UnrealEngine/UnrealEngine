@@ -152,7 +152,7 @@ public:
 class IProjectionTarget
 {
 public:
-	virtual ~IProjectionTarget() {}
+	virtual ~IProjectionTarget() = default;
 
 	/**
 	 * @param Point the point to project onto the target
@@ -170,7 +170,7 @@ public:
 class IOrientedProjectionTarget : public IProjectionTarget
 {
 public:
-	virtual ~IOrientedProjectionTarget() {}
+	virtual ~IOrientedProjectionTarget() = default;
 
 	/**
 	 * @param Point the point to project onto the target
@@ -196,7 +196,7 @@ public:
 class IIntersectionTarget
 {
 public:
-	virtual ~IIntersectionTarget() {}
+	virtual ~IIntersectionTarget() = default;
 
 	/**
 	 * @return true if RayIntersect will return a normal

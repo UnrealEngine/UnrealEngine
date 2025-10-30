@@ -17,7 +17,7 @@ struct FEntityDataLocation;
 
 struct IMovieSceneEntityMutation
 {
-	virtual ~IMovieSceneEntityMutation() {}
+	virtual ~IMovieSceneEntityMutation() = default;
 	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const = 0;
 	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const {}
 	virtual void InitializeUnmodifiedAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const {}
@@ -25,7 +25,7 @@ struct IMovieSceneEntityMutation
 
 struct IMovieScenePerEntityMutation
 {
-	virtual ~IMovieScenePerEntityMutation() {}
+	virtual ~IMovieScenePerEntityMutation() = default;
 
 	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const = 0;
 	virtual void InitializeEntities(const FEntityRange& EntityRange, const FComponentMask& AllocationType) const {}

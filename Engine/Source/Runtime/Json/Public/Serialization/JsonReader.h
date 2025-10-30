@@ -52,7 +52,7 @@ public:
 
 public:
 
-	virtual ~TJsonReader() {}
+	virtual ~TJsonReader() = default;
 
 	bool ReadNext( EJsonNotation& Notation )
 	{

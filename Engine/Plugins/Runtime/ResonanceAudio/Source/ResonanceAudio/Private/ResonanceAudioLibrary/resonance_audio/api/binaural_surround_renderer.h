@@ -106,7 +106,7 @@ class BinauralSurroundRenderer {
   };
 
 
-  virtual ~BinauralSurroundRenderer() {}
+  virtual ~BinauralSurroundRenderer() = default;
 
   // Factory method to create a |BinauralSurroundRenderer| instance. Caller must
   // take ownership of returned instance and destroy it via operator delete.

@@ -167,7 +167,7 @@ namespace UE
 			class FMeshPayloadContext : public FPayloadContextBase
 			{
 			public:
-				virtual ~FMeshPayloadContext() {}
+				virtual ~FMeshPayloadContext() = default;
 				virtual FString GetPayloadType() const override { return TEXT("Mesh-PayloadContext"); }
 				virtual bool FetchMeshPayloadToFile(FFbxParser& Parser, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath) override;
 #if WITH_ENGINE
@@ -187,7 +187,7 @@ namespace UE
 			class FMorphTargetPayloadContext : public FPayloadContextBase
 			{
 			public:
-				virtual ~FMorphTargetPayloadContext() {}
+				virtual ~FMorphTargetPayloadContext() = default;
 				virtual FString GetPayloadType() const override { return TEXT("MorphTarget-PayloadContext"); }
 				virtual bool FetchMeshPayloadToFile(FFbxParser& Parser, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath) override;
 #if WITH_ENGINE

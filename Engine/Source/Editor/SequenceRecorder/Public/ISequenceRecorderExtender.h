@@ -14,7 +14,7 @@ class USequenceRecordingBase;
 class ISequenceRecorderExtender : public TSharedFromThis<ISequenceRecorderExtender>
 {
 public:
-	virtual ~ISequenceRecorderExtender() {}
+	virtual ~ISequenceRecorderExtender() = default;
 
 	virtual TSharedPtr<IDetailsView> MakeSettingDetailsView() = 0;
 

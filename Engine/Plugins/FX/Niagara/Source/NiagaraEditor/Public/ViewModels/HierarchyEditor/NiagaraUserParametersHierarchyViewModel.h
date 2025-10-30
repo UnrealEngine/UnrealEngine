@@ -28,7 +28,7 @@ class UNiagaraHierarchyUserParameter : public UHierarchyItem
 
 public:
 	UNiagaraHierarchyUserParameter() {}
-	virtual ~UNiagaraHierarchyUserParameter() override {}
+	virtual ~UNiagaraHierarchyUserParameter() override = default;
 	
 	void Initialize(UNiagaraScriptVariable& InUserParameterScriptVariable);
 	

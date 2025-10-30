@@ -109,7 +109,7 @@ private:
 class IPropertyAccessLibraryCompiler
 {
 public:
-	virtual ~IPropertyAccessLibraryCompiler() {}
+	virtual ~IPropertyAccessLibraryCompiler() = default;
 
 	// Begin compilation - reset the library to its default state
 	virtual void BeginCompilation() = 0;

@@ -42,5 +42,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IPortalRpcLocator() { }
+	virtual ~IPortalRpcLocator() = default;
 };

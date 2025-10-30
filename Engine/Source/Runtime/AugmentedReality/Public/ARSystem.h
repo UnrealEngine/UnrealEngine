@@ -219,7 +219,7 @@ public:
 	/** @return the AR texture for the specified type */
 	virtual UARTexture* OnGetARTexture(EARTextureType TextureType) const { return nullptr; }
 	
-	virtual ~IARSystemSupport(){}
+	virtual ~IARSystemSupport()= default;
 
 	/**
 	 * Delegate called when an ar item is added to the scene

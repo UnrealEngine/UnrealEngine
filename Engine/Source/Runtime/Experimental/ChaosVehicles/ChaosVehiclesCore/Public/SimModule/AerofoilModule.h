@@ -75,7 +75,7 @@ namespace Chaos
 		DEFINE_CHAOSSIMTYPENAME(FAerofoilSimModule);
 		UE_API FAerofoilSimModule(const FAerofoilSettings& Settings);
 
-		virtual ~FAerofoilSimModule() {}
+		virtual ~FAerofoilSimModule() = default;
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 NodeArrayIndex) const override { return nullptr; }
 

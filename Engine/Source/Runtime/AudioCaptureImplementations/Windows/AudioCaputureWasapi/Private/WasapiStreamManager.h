@@ -25,7 +25,7 @@ namespace Audio
 		FWasapiStreamManager(FWasapiStreamManager&& InOther) = delete;
 		FWasapiStreamManager(const FWasapiStreamManager& InOther) = delete;
 
-		virtual ~FWasapiStreamManager() {}
+		virtual ~FWasapiStreamManager() = default;
 
 		FWasapiStreamManager& operator=(FWasapiStreamManager&& InOther) = delete;
 		FWasapiStreamManager& operator=(const FWasapiStreamManager& InOther) = delete;

@@ -22,7 +22,7 @@ public:
 		: Painter(InPainter)
 	{}
 
-	virtual ~FClothPaintToolBase() {};
+	virtual ~FClothPaintToolBase() = default;
 
 	/** Used by the painter to request a delegate to call to apply this tool to the current mesh */
 	virtual FPerVertexPaintAction GetPaintAction(const FMeshPaintParameters& InPaintParams, UClothPainterSettings* InPainterSettings) { return FPerVertexPaintAction(); }

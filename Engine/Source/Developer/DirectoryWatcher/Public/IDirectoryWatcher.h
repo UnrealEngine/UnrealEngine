@@ -59,7 +59,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FDirectoryChanged, const TArray<struct FFileChangeData>& /*FileChanges*/);
 
 	/** Virtual destructor */
-	virtual ~IDirectoryWatcher() {};
+	virtual ~IDirectoryWatcher() = default;
 
 	/**
 	 * Register a callback to fire when directories are changed

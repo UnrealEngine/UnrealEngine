@@ -31,7 +31,7 @@ public:
 	void Construct( const FArguments& InArgs, TWeakObjectPtr< UDeviceProfile > InDeviceProfile );
 
 	/** Destructor */
-	~SDeviceProfileEditorSingleProfileView(){}
+	~SDeviceProfileEditorSingleProfileView()= default;
 
 private:
 

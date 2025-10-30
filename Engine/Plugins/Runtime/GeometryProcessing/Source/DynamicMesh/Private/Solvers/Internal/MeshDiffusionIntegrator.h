@@ -26,7 +26,7 @@ class FMeshDiffusionIntegrator
 public:
 
 	FMeshDiffusionIntegrator(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme, FProgressCancel* Progress = nullptr);
-	virtual ~FMeshDiffusionIntegrator() {}
+	virtual ~FMeshDiffusionIntegrator() = default;
 
 	void Integrate_ForwardEuler(const int32 NumSteps, const double Speed);
 

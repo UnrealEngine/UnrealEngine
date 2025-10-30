@@ -18,7 +18,7 @@ namespace Geometry
 class FEdgeLoopInsertionOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FEdgeLoopInsertionOp() {}
+	virtual ~FEdgeLoopInsertionOp() = default;
 
 	// Inputs:
 	TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

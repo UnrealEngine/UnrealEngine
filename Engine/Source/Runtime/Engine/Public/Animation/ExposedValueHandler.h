@@ -98,7 +98,7 @@ struct FAnimNodeExposedValueHandler
 
 	friend struct FAnimSubsystem_Base;
 
-	virtual ~FAnimNodeExposedValueHandler() {}
+	virtual ~FAnimNodeExposedValueHandler() = default;
 
 	// Set up the handler when the class is loaded
 	virtual void Initialize(const UClass* InClass) {}

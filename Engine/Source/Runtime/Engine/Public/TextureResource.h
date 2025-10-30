@@ -104,7 +104,7 @@ class FTextureResource : public FTexture
 public:
 
 	FTextureResource() {}
-	virtual ~FTextureResource() {}
+	virtual ~FTextureResource() = default;
 
 	/**
 	* Returns true if the resource is proxying another one.

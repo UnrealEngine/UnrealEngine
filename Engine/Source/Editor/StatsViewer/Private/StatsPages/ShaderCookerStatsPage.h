@@ -31,7 +31,7 @@ public:
 
 	/** End IStatsPage interface */
 
-	virtual ~FShaderCookerStatsPage() {}
+	virtual ~FShaderCookerStatsPage() = default;
 
 private:
 	/** Generate label for the displayed objects combobox */

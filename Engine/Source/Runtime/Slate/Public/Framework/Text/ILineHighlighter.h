@@ -7,6 +7,6 @@ class ILineHighlighter
 {
 public:
 
-	virtual ~ILineHighlighter() {}
+	virtual ~ILineHighlighter() = default;
 
 };

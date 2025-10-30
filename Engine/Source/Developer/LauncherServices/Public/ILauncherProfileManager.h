@@ -96,7 +96,7 @@ public:
 
 public:
 	/** Virtual destructor. */
-	virtual ~ILauncherProfileWizard( ) { }
+	virtual ~ILauncherProfileWizard( ) = default;
 };
 
 /**
@@ -432,5 +432,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherProfileManager( ) { }
+	virtual ~ILauncherProfileManager( ) = default;
 };

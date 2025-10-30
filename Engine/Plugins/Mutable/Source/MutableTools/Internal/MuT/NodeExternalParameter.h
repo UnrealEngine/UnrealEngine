@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -20,7 +20,7 @@ namespace UE::Mutable::Private
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
-		virtual ~NodeExternalParameter() override {}
+		virtual ~NodeExternalParameter() override = default;
 
 	private:
 		static UE_API FNodeType StaticType;

@@ -40,7 +40,7 @@ public:
 	}
 
 protected:
-	virtual ~IMemoryReadStream() {}
+	virtual ~IMemoryReadStream() = default;
 
 private:
 	mutable FThreadSafeCounter NumRefs;

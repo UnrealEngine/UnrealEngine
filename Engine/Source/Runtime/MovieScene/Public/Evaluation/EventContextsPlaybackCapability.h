@@ -16,7 +16,7 @@ struct IEventContextsPlaybackCapability
 	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, IEventContextsPlaybackCapability)
 
 	/** Virtual destructor */
-	virtual ~IEventContextsPlaybackCapability() {}
+	virtual ~IEventContextsPlaybackCapability() = default;
 
 	/** Get the contexts used for triggering events */
 	virtual TArray<UObject*> GetEventContexts() const = 0;

@@ -24,5 +24,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IDeviceProfileServicesModule( ) { }
+	virtual ~IDeviceProfileServicesModule( ) = default;
 };

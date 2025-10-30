@@ -13,7 +13,7 @@
  */
 struct FUIContentContext : public IUIActionContextBase
 {
-	virtual ~FUIContentContext() {}
+	virtual ~FUIContentContext() = default;
 
 	/** Holds a delegate that is executed to generate menu actions from the stack. */
 	FOnGetContent OnGetContent;

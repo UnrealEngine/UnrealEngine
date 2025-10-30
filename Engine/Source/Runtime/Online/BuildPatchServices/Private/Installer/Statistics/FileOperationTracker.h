@@ -18,7 +18,7 @@ namespace BuildPatchServices
 	class IFileOperationTracker
 	{
 	public:
-		virtual ~IFileOperationTracker() {}
+		virtual ~IFileOperationTracker() = default;
 
 		/**
 		 * @return the array of states for each file operation performed by the installation.

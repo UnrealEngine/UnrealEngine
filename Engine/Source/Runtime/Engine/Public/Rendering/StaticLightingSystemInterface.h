@@ -13,7 +13,7 @@ public:
 	virtual const class FMeshMapBuildData* GetPrimitiveMeshMapBuildData(const UPrimitiveComponent* Component, int32 LODIndex) { return nullptr; }
 	virtual const class FLightComponentMapBuildData* GetLightComponentMapBuildData(const ULightComponent* Component) { return nullptr; }
 	virtual const class FPrecomputedVolumetricLightmap* GetPrecomputedVolumetricLightmap() { return nullptr; }
-	virtual ~IStaticLightingSystem() {}
+	virtual ~IStaticLightingSystem() = default;
 };
 
 class IStaticLightingSystemImpl

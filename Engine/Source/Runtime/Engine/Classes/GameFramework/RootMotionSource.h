@@ -305,7 +305,7 @@ struct FRootMotionSource
 
 	ENGINE_API FRootMotionSource();
 
-	virtual ~FRootMotionSource() {}
+	virtual ~FRootMotionSource() = default;
 
 	/** @return the CurrentTime - amount of time elapsed so far for this source */
 	ENGINE_API float GetTime() const;
@@ -422,7 +422,7 @@ struct FRootMotionSource_ConstantForce : public FRootMotionSource
 
 	ENGINE_API FRootMotionSource_ConstantForce();
 
-	virtual ~FRootMotionSource_ConstantForce() {}
+	virtual ~FRootMotionSource_ConstantForce() = default;
 
 	UPROPERTY()
 	FVector Force;
@@ -473,7 +473,7 @@ struct FRootMotionSource_RadialForce : public FRootMotionSource
 
 	ENGINE_API FRootMotionSource_RadialForce();
 
-	virtual ~FRootMotionSource_RadialForce() {}
+	virtual ~FRootMotionSource_RadialForce() = default;
 
 	UPROPERTY()
 	FVector Location;
@@ -548,7 +548,7 @@ struct FRootMotionSource_MoveToForce : public FRootMotionSource
 
 	ENGINE_API FRootMotionSource_MoveToForce();
 
-	virtual ~FRootMotionSource_MoveToForce() {}
+	virtual ~FRootMotionSource_MoveToForce() = default;
 
 	UPROPERTY()
 	FVector StartLocation;
@@ -612,7 +612,7 @@ struct FRootMotionSource_MoveToDynamicForce : public FRootMotionSource
 
 	ENGINE_API FRootMotionSource_MoveToDynamicForce();
 
-	virtual ~FRootMotionSource_MoveToDynamicForce() {}
+	virtual ~FRootMotionSource_MoveToDynamicForce() = default;
 
 	UPROPERTY()
 	FVector StartLocation;
@@ -682,7 +682,7 @@ struct FRootMotionSource_JumpForce : public FRootMotionSource
 
 	ENGINE_API FRootMotionSource_JumpForce();
 
-	virtual ~FRootMotionSource_JumpForce() {}
+	virtual ~FRootMotionSource_JumpForce() = default;
 
 	UPROPERTY()
 	FRotator Rotation;
@@ -755,7 +755,7 @@ struct FRootMotionSourceGroup
 
 	ENGINE_API FRootMotionSourceGroup();
 
-	virtual ~FRootMotionSourceGroup() {}
+	virtual ~FRootMotionSourceGroup() = default;
 
 	/** Root Motion Sources currently applied in this Group */
 	TArray< TSharedPtr<FRootMotionSource> > RootMotionSources;

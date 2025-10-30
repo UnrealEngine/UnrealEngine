@@ -11,7 +11,7 @@ struct FGeometryCacheCodecEncodeArguments;
 class ICodecEncoder
 {
 public:
-	virtual ~ICodecEncoder() {}
+	virtual ~ICodecEncoder() = default;
 
 	/**
 	* Encode a frame and write the bitstream

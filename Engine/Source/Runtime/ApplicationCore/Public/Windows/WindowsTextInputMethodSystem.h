@@ -67,7 +67,7 @@ class FWindowsTextInputMethodSystem
 
 public:
 
-	virtual ~FWindowsTextInputMethodSystem() {}
+	virtual ~FWindowsTextInputMethodSystem() = default;
 
 	bool Initialize();
 	void Terminate();

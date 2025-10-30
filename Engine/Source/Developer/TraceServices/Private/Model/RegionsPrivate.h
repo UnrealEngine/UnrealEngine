@@ -122,7 +122,7 @@ class FRegionProvider
 {
 public:
 	explicit FRegionProvider(IAnalysisSession& Session);
-	virtual ~FRegionProvider() override {}
+	virtual ~FRegionProvider() override = default;
 
 	//////////////////////////////////////////////////
 	// Read operations

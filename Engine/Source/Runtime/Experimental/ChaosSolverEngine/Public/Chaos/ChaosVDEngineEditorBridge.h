@@ -43,7 +43,7 @@ public:
 	{
 	}
 	
-	~FChaosVDEngineEditorBridge(){}
+	~FChaosVDEngineEditorBridge()= default;
 
 	CHAOSSOLVERENGINE_API static FChaosVDEngineEditorBridge& Get();
 

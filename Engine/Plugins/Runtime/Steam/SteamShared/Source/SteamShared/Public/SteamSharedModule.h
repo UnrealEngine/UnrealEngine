@@ -27,7 +27,7 @@ public:
 	{
 	}
 
-	virtual ~FSteamSharedModule() {}
+	virtual ~FSteamSharedModule() = default;
 
 	// IModuleInterface
 	UE_API virtual void StartupModule() override;
@@ -131,7 +131,7 @@ private:
 class FSteamInstanceHandlerBase
 {
 public:
-	virtual ~FSteamInstanceHandlerBase() {}
+	virtual ~FSteamInstanceHandlerBase() = default;
 	virtual bool IsInitialized() const { return bInitialized; }
 	int32 GetGamePort() const { return GamePort; }
 

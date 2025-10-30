@@ -24,7 +24,7 @@ class FTimerAggregator : public FStatsAggregator
 {
 public:
 	FTimerAggregator() : FStatsAggregator(TEXT("Timers")) {}
-	virtual ~FTimerAggregator() {}
+	virtual ~FTimerAggregator() = default;
 
 	TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* GetResultTable() const;
 	void ResetResults();

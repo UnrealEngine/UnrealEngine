@@ -52,7 +52,7 @@ namespace Audio
 		virtual constexpr ETransformationPriority FileChangeLengthPriority() const { return ETransformationPriority::None; }
 		virtual bool CanChangeChannelCount() const { return false; }
 
-		virtual ~IWaveTransformation() {};
+		virtual ~IWaveTransformation() = default;
 	};
 
 	using FTransformationPtr = TUniquePtr<Audio::IWaveTransformation>;

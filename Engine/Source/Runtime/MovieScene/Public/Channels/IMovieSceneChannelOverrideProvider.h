@@ -52,7 +52,7 @@ struct FChannelOverrideNames
  */
 struct FChannelOverrideProviderTraits
 {
-	virtual ~FChannelOverrideProviderTraits() {}
+	virtual ~FChannelOverrideProviderTraits() = default;
 
 	/**
 	 * Gets the channel ID for a given channel.

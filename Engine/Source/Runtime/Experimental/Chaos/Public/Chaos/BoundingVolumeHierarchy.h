@@ -42,7 +42,7 @@ template <typename T, int d>
 struct TBVHNode
 {
 	TBVHNode() {}
-	~TBVHNode() {}
+	~TBVHNode() = default;
 	TVector<T, d> MMin, MMax;
 	int32 MAxis;
 	TArray<int32> MChildren;

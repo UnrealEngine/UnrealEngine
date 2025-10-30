@@ -141,7 +141,7 @@ public:
 	{
 	}
 
-	virtual ~FMovementSettingsInputs() {}
+	virtual ~FMovementSettingsInputs() = default;
 
 	UE_API virtual FMoverDataStructBase* Clone() const override;
 	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
@@ -184,7 +184,7 @@ public:
 	{
 	}
 
-	virtual ~FMoverAIInputs() {}
+	virtual ~FMoverAIInputs() = default;
 
 	UE_API virtual FMoverDataStructBase* Clone() const override;
 	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;

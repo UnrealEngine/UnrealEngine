@@ -55,7 +55,7 @@ private:
 class ISourceCodeNavigationHandler : public TSharedFromThis<ISourceCodeNavigationHandler>
 {
 public:
-	virtual ~ISourceCodeNavigationHandler() {};
+	virtual ~ISourceCodeNavigationHandler() = default;
 
 	/**
 	* Determines whether it is possible to navigate to the UClass using this handler.

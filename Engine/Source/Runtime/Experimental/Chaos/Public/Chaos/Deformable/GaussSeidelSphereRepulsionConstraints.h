@@ -37,7 +37,7 @@ namespace Chaos::Softs
 			}
 		}
 
-		virtual ~FGaussSeidelParticleSphereRepulsionConstraints(){}
+		virtual ~FGaussSeidelParticleSphereRepulsionConstraints()= default;
 
 		//Energy = k/2*(2r-d)^2
 		//Residual = de/dx = -force = -k*(2r-d)*dd/dx

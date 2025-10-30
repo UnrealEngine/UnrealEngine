@@ -11,7 +11,7 @@ class TPerCellSemiLagrangianAdvection
 {
   public:
 	TPerCellSemiLagrangianAdvection() {}
-	~TPerCellSemiLagrangianAdvection() {}
+	~TPerCellSemiLagrangianAdvection() = default;
 
 	template<class T_SCALAR>
 	void Apply(const TUniformGrid<T, d>& Grid, TArrayND<T_SCALAR, d>& Scalar, const TArrayND<T_SCALAR, d>& ScalarN, const TArrayFaceND<T, d>& VelocityN, const T Dt, const TVector<int32, d>& Index)

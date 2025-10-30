@@ -85,7 +85,7 @@ namespace EMPMatchOutcome
 class FTurnBasedMatch
 {
 public:
-    virtual ~FTurnBasedMatch() {}
+    virtual ~FTurnBasedMatch() = default;
 
 	/* Get the number of players in the match */
     virtual int32 GetNumberOfPlayers() const { return 2; }
@@ -136,7 +136,7 @@ typedef TSharedPtr<FTurnBasedMatch, ESPMode::ThreadSafe> FTurnBasedMatchPtr;
 class FTurnBasedMatchmakerDelegate
 {
 public:
-    virtual ~FTurnBasedMatchmakerDelegate() {}
+    virtual ~FTurnBasedMatchmakerDelegate() = default;
 
 	// This is triggered if the player cancelled the matchmaking process
     virtual void OnMatchmakerCancelled() {}
@@ -158,7 +158,7 @@ typedef TWeakPtr<FTurnBasedMatchmakerDelegate, ESPMode::ThreadSafe> FTurnBasedMa
 class FTurnBasedEventDelegate
 {
 public:
-    virtual ~FTurnBasedEventDelegate() {}
+    virtual ~FTurnBasedEventDelegate() = default;
 
 	// This is triggered when the match has ended for any reason
     virtual void OnMatchEnded(FString MatchID) {}
@@ -180,7 +180,7 @@ typedef TWeakPtr<FTurnBasedEventDelegate, ESPMode::ThreadSafe> FTurnBasedEventDe
 class IOnlineTurnBased
 {
 public:
-    virtual ~IOnlineTurnBased() {}
+    virtual ~IOnlineTurnBased() = default;
 
 	// Set a delegate to be called when matchmaking succeeds, fails, or is canceled
     virtual void SetMatchmakerDelegate(FTurnBasedMatchmakerDelegatePtr Delegate) {}

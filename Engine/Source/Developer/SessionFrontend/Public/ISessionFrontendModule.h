@@ -39,5 +39,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISessionFrontendModule() { }
+	virtual ~ISessionFrontendModule() = default;
 };

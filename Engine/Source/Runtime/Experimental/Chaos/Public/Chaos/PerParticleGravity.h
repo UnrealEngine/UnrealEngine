@@ -25,7 +25,7 @@ namespace Chaos
 		{
 			SetAllGravities(Direction * Magnitude);
 		}
-		virtual ~FPerParticleGravity() {}
+		virtual ~FPerParticleGravity() = default;
 
 		void Apply(TTransientPBDRigidParticleHandle<FReal, 3>& Particle, const FReal Dt) const override //-V762
 		{

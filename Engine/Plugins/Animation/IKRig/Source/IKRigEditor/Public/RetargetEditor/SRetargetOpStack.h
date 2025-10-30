@@ -101,7 +101,7 @@ public:
 		SLATE_ARGUMENT(TWeakPtr<FRetargetOpStackElement>, InParentElement)
 	SLATE_END_ARGS()
 
-	virtual ~SRetargetOpList() {}
+	virtual ~SRetargetOpList() = default;
 
 	void Construct(const FArguments& InArgs);
 	

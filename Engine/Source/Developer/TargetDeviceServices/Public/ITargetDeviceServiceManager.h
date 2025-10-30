@@ -68,5 +68,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ITargetDeviceServiceManager() { }
+	virtual ~ITargetDeviceServiceManager() = default;
 };

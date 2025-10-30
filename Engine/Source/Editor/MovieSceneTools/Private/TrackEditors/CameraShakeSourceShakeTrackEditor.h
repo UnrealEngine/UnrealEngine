@@ -32,7 +32,7 @@ public:
 	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
 
 	FCameraShakeSourceShakeTrackEditor(TSharedRef<ISequencer> InSequencer);
-	virtual ~FCameraShakeSourceShakeTrackEditor() {}
+	virtual ~FCameraShakeSourceShakeTrackEditor() = default;
 
 	// ISequencerTrackEditor interface
 	virtual FText GetDisplayName() const override;

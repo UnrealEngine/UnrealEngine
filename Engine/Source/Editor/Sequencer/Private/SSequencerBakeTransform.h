@@ -27,7 +27,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SBakeTransformWidget() override {}
+	virtual ~SBakeTransformWidget() override = default;
 
 	FReply OpenDialog(bool bModal = true);
 	void CloseDialog();

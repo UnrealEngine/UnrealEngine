@@ -17,7 +17,7 @@ class FPackageEntry
 
 public:
 	FPackageEntry(const TraceServices::FPackageData& PackageData);
-	~FPackageEntry() {}
+	~FPackageEntry() = default;
 
 	uint64 GetId() const { return Id; }
 	const TCHAR* GetName() const { return Name; }

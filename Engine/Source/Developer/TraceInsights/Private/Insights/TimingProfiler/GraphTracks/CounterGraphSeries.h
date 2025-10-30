@@ -16,7 +16,7 @@ class FCounterGraphSeries : public FTimingGraphSeries
 
 public:
 	FCounterGraphSeries(uint32 InCounterId) : CounterId(InCounterId) {}
-	virtual ~FCounterGraphSeries() {}
+	virtual ~FCounterGraphSeries() = default;
 
 	void InitFromProvider();
 	virtual FString FormatValue(double Value) const override;

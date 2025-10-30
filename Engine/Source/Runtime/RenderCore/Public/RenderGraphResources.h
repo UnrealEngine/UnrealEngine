@@ -250,7 +250,7 @@ template <typename ParameterStructType>
 class TRDGUniformBuffer : public FRDGUniformBuffer
 {
 public:
-	virtual ~TRDGUniformBuffer() {};
+	virtual ~TRDGUniformBuffer() = default;
 
 	inline const TRDGParameterStruct<ParameterStructType>& GetParameters() const
 	{

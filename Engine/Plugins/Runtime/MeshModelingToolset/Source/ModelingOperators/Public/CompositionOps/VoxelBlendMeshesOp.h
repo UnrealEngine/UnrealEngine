@@ -18,7 +18,7 @@ namespace Geometry
 class FVoxelBlendMeshesOp : public FVoxelBaseOp
 {
 public:
-	virtual ~FVoxelBlendMeshesOp() {}
+	virtual ~FVoxelBlendMeshesOp() = default;
 
 	// inputs
 	TArray<TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe>> Meshes;

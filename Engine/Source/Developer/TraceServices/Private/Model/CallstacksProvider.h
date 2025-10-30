@@ -18,7 +18,7 @@ class FCallstacksProvider : public ICallstacksProvider
 {
 public:
 	explicit FCallstacksProvider(IAnalysisSession& Session);
-	virtual ~FCallstacksProvider() {}
+	virtual ~FCallstacksProvider() = default;
 
 	const FCallstack* GetCallstack(uint32 CallstackId) const override;
 	void GetCallstacks(const TArrayView<uint32>& CallstackIds, FCallstack const** OutCallstacks) const override;

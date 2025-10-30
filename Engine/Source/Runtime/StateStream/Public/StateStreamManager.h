@@ -35,7 +35,7 @@ public:
 	virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer) = 0;
 
 protected:
-	virtual ~IStateStreamManager() {}
+	virtual ~IStateStreamManager() = default;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

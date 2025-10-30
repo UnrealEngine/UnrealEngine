@@ -10,5 +10,5 @@ class UE_DEPRECATED(5.0, "IAnimBlueprintCompilerHandler is deprecated, use UAnim
 class IAnimBlueprintCompilerHandler
 {
 public:
-	virtual ~IAnimBlueprintCompilerHandler() {}
+	virtual ~IAnimBlueprintCompilerHandler() = default;
 };

@@ -18,7 +18,7 @@ public:
 		, CurrentTick(0)
 	{ }
 
-	~FLinearEase() { }
+	~FLinearEase() = default;
 
 	bool IsDone() const
 	{

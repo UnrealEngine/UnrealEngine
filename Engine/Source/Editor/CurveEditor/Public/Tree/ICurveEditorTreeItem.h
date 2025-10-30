@@ -26,7 +26,7 @@ struct FCurveEditorTreeItemID;
  */
 struct ICurveEditorTreeItem
 {
-	virtual ~ICurveEditorTreeItem() {}
+	virtual ~ICurveEditorTreeItem() = default;
 
 	/**
 	 * Generate the widget content for the specified column name of the curve editor tree view

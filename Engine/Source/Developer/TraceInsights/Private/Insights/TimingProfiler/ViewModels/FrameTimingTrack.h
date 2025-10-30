@@ -94,7 +94,7 @@ public:
 		Reset();
 	}
 
-	virtual ~FFrameTimingTrack() {}
+	virtual ~FFrameTimingTrack() = default;
 
 	//////////////////////////////////////////////////
 

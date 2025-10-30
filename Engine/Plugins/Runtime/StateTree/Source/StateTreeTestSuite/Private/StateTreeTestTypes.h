@@ -177,7 +177,7 @@ struct FTestEval_A : public FStateTreeEvaluatorBase
 
 	FTestEval_A() = default;
 	FTestEval_A(const FName InName) { Name = InName; }
-	virtual ~FTestEval_A() override {}
+	virtual ~FTestEval_A() override = default;
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 };
@@ -258,7 +258,7 @@ struct FTestTask_B : public FStateTreeTaskBase
 
 	FTestTask_B() = default;
 	FTestTask_B(const FName InName) { Name = InName; }
-	virtual ~FTestTask_B() override {}
+	virtual ~FTestTask_B() override = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
@@ -337,7 +337,7 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 
 	FTestTask_PrintValue() = default;
 	FTestTask_PrintValue(const FName InName) { Name = InName; }
-	virtual ~FTestTask_PrintValue() override {}
+	virtual ~FTestTask_PrintValue() override = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual const UStruct* GetExecutionRuntimeDataType() const override { return FExecutionRuntimeDataType::StaticStruct(); }
@@ -539,7 +539,7 @@ struct FTestTask_StopTree : public FStateTreeTaskBase
 
 	FTestTask_StopTree() = default;
 	explicit FTestTask_StopTree(const FName InName) { Name = InName; }
-	virtual ~FTestTask_StopTree() override {}
+	virtual ~FTestTask_StopTree() override = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
@@ -603,7 +603,7 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 	
 	FTestTask_Stand() = default;
 	FTestTask_Stand(const FName InName) { Name = InName; }
-	virtual ~FTestTask_Stand() {}
+	virtual ~FTestTask_Stand() = default;
 
 	virtual const UStruct* GetInstanceDataType() const { return FInstanceDataType::StaticStruct(); }
 

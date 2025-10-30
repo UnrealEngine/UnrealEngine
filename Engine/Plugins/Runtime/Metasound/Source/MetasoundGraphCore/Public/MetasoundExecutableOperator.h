@@ -187,7 +187,7 @@ namespace Metasound
 	{
 	public:
 
-		virtual ~TExecutableOperator() {}
+		virtual ~TExecutableOperator() = default;
 
 		virtual FResetFunction GetResetFunction() override
 		{
@@ -223,7 +223,7 @@ namespace Metasound
 	class FNoOpOperator : public IOperator
 	{
 		public:
-			virtual ~FNoOpOperator() {}
+			virtual ~FNoOpOperator() = default;
 
 			virtual FExecuteFunction GetExecuteFunction() override
 			{

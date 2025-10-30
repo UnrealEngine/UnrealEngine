@@ -21,7 +21,7 @@ public:
 	SLATE_BEGIN_ARGS(SNavigationToolColor) {}
 	SLATE_END_ARGS()
 
-	virtual ~SNavigationToolColor() override {}
+	virtual ~SNavigationToolColor() override = default;
 
 	void Construct(const FArguments& InArgs
 		, const FNavigationToolViewModelPtr& InItem

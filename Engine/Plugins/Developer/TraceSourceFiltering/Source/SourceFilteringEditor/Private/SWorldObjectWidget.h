@@ -16,7 +16,7 @@ class SWorldObjectRowWidget : public STableRow<TSharedPtr<FWorldObject>>
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FWorldObject> InWorldObject, TSharedPtr<ISessionSourceFilterService> InFilterService);
-	virtual ~SWorldObjectRowWidget() {}
+	virtual ~SWorldObjectRowWidget() = default;
 
 protected:
 	/* The World object that this tree item represents */

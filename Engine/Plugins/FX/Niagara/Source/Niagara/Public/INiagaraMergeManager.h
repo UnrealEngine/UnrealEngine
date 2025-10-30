@@ -54,5 +54,5 @@ public:
 
 	virtual void CopyPropertiesToBase(void* BaseDataAddress, const void* OtherDataAddress, TArray<FProperty*> PropertiesToCopy) const = 0;
 
-	virtual ~INiagaraMergeManager() { }
+	virtual ~INiagaraMergeManager() = default;
 };

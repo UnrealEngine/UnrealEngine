@@ -16,7 +16,7 @@ class FGridSlotExtension : public FDesignerExtension
 public:
 	FGridSlotExtension();
 
-	virtual ~FGridSlotExtension() {}
+	virtual ~FGridSlotExtension() = default;
 
 	virtual bool CanExtendSelection(const TArray< FWidgetReference >& Selection) const override;
 	

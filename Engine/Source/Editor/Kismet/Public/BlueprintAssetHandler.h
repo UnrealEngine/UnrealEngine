@@ -21,7 +21,7 @@ struct FAssetData;
 class IBlueprintAssetHandler
 {
 public:
-	virtual ~IBlueprintAssetHandler() {}
+	virtual ~IBlueprintAssetHandler() = default;
 
 	/**
 	 * Retrieve the blueprint from the specified asset object

@@ -13,7 +13,7 @@ class IAudioCaptureEditor
 public:
 
 	/** Virtual destructor */
-	virtual ~IAudioCaptureEditor() {}
+	virtual ~IAudioCaptureEditor() = default;
 
 	/** Returns true if this object is in the PreRecord state indicating it is ready to record */
 	virtual bool IsReadyToRecord() = 0;

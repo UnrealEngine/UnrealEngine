@@ -144,7 +144,7 @@ protected:
 	{
 	public:
 		FViewExtension(const FAutoRegister& AutoRegister, UMotionControllerComponent* InMotionControllerComponent);
-		virtual ~FViewExtension() {}
+		virtual ~FViewExtension() = default;
 
 		/** ISceneViewExtension interface */
 		virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;

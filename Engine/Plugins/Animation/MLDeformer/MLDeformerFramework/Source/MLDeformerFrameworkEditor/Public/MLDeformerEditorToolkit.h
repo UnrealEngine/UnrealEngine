@@ -38,7 +38,7 @@ namespace UE::MLDeformer
 	class FToolsMenuExtender
 	{
 	public:
-		virtual ~FToolsMenuExtender() {}
+		virtual ~FToolsMenuExtender() = default;
 		virtual FMenuEntryParams GetMenuEntry(FMLDeformerEditorToolkit& Toolkit) const = 0;
 		virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const { return nullptr; }
 	};

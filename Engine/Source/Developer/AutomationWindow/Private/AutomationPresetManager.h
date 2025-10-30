@@ -37,7 +37,7 @@ public:
 	}
 
 	/** Destructor. */
-	virtual ~FAutomationTestPreset( ) { }
+	virtual ~FAutomationTestPreset( ) = default;
 
 	/**
 	 * Gets the unique preset id for this preset.
@@ -115,7 +115,7 @@ public:
 	FAutomationTestPresetManager();
 
 	/** Virtual destructor. */
-	virtual ~FAutomationTestPresetManager() { }
+	virtual ~FAutomationTestPresetManager() = default;
 
 	/**
 	 * Creates a new preset with the given name and enabled tests.

@@ -32,7 +32,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FWmfMediaTextureSample() { }
+	virtual ~FWmfMediaTextureSample() = default;
 
 public:
 

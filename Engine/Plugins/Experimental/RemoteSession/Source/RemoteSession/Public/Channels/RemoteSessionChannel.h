@@ -15,7 +15,7 @@ public:
 
 	IRemoteSessionChannel(ERemoteSessionChannelMode InRole, TBackChannelSharedPtr<IBackChannelConnection> InConnection) {}
 
-	virtual ~IRemoteSessionChannel() {}
+	virtual ~IRemoteSessionChannel() = default;
 
 	virtual void Tick(const float InDeltaTime) = 0;
 
@@ -25,7 +25,7 @@ public:
 class IRemoteSessionChannelFactoryWorker
 {
 public:
-	virtual ~IRemoteSessionChannelFactoryWorker() {}
+	virtual ~IRemoteSessionChannelFactoryWorker() = default;
 	virtual TSharedPtr<IRemoteSessionChannel> Construct(ERemoteSessionChannelMode InMode, TBackChannelSharedPtr<IBackChannelConnection> InConnection) const = 0;
 };
 

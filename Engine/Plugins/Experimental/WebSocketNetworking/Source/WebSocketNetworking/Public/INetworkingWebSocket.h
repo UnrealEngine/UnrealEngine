@@ -8,7 +8,7 @@
 class INetworkingWebSocket
 {
 public:
-	virtual ~INetworkingWebSocket() {}
+	virtual ~INetworkingWebSocket() = default;
 
 	/************************************************************************/
 	/* Set various callbacks for Socket Events                              */

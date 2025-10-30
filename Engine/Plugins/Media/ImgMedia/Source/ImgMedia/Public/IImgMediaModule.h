@@ -61,7 +61,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IImgMediaModule() { }
+	virtual ~IImgMediaModule() = default;
 
 	/** Add to this callback to get called whenever a player is created. */
 	FOnImgMediaPlayerCreated OnImgMediaPlayerCreated;

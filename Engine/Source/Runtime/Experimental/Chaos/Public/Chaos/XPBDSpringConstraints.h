@@ -142,7 +142,7 @@ public:
 		InitColor(Particles);
 	}
 
-	virtual ~FXPBDSpringConstraints() override {}
+	virtual ~FXPBDSpringConstraints() override = default;
 
 	void Init() const 
 	{

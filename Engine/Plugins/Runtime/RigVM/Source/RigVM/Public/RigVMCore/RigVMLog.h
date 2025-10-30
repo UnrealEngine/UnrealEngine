@@ -23,7 +23,7 @@ struct FRigVMLog
 public:
 
 	FRigVMLog() {}
-	virtual ~FRigVMLog() {}
+	virtual ~FRigVMLog() = default;
 
 #if WITH_EDITOR
 	struct FLogEntry

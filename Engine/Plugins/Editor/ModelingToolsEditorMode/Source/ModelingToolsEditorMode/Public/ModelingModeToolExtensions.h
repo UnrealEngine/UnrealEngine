@@ -80,7 +80,7 @@ struct FModelingModeExtensionExtendedInfo
 class IModelingModeToolExtension : public IModularFeature
 {
 public:
-	virtual ~IModelingModeToolExtension() {}
+	virtual ~IModelingModeToolExtension() = default;
 
 	/**
 	 * @return A text string that identifies this Extension.

@@ -12,7 +12,7 @@ namespace BuildPatchServices
 	class ICloudEnumeration
 	{
 	public:
-		virtual ~ICloudEnumeration(){}
+		virtual ~ICloudEnumeration()= default;
 		virtual bool IsComplete() const = 0;
 		virtual const TSet<uint32>& GetUniqueWindowSizes() const = 0;
 		virtual const TMap<uint64, TSet<FGuid>>& GetChunkInventory() const = 0;

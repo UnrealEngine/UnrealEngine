@@ -137,7 +137,7 @@ public:
 
 	static INSTALLBUNDLEMANAGER_API TSharedPtr<IInstallBundleManager> GetPlatformInstallBundleManager();
 
-	virtual ~IInstallBundleManager() {}
+	virtual ~IInstallBundleManager() = default;
 
 	virtual void Initialize() {}
 

@@ -209,7 +209,7 @@ private:
 struct FDeferredInitializationTrackerBase
 {
 public:
-	virtual ~FDeferredInitializationTrackerBase() {}
+	virtual ~FDeferredInitializationTrackerBase() = default;
 
 	/** 
 	 * Makes a copy of the specified initializer and stores it (mapped under its 

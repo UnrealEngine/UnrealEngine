@@ -128,7 +128,7 @@ class IRun
 {
 public:
 
-	virtual ~IRun() {}
+	virtual ~IRun() = default;
 
 	virtual FTextRange GetTextRange() const = 0;
 	virtual void SetTextRange( const FTextRange& Value ) = 0;

@@ -45,7 +45,7 @@ public:
 		return IsOfTypeByName(TType::GetTypeId());
 	}
 
-	virtual ~ISkeletonTreeItem() {};
+	virtual ~ISkeletonTreeItem() = default;
 
 	/** Builds the table row widget to display this info */
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, const TAttribute<FText>& InFilterText) = 0;

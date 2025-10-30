@@ -100,7 +100,7 @@ struct FDynamicForceFeedbackDetails
 struct FInputModeDataBase
 {
 protected:
-	virtual ~FInputModeDataBase() { }
+	virtual ~FInputModeDataBase() = default;
 
 	/** Derived classes override this function to apply the necessary settings for the desired input mode */
 	virtual void ApplyInputMode(class FReply& SlateOperations, class UGameViewportClient& GameViewportClient) const = 0;

@@ -37,7 +37,7 @@ public:
 	}
 
 	/** Virtual destructor. */
-	~TRawMessageCatchall() { }
+	~TRawMessageCatchall() = default;
 
 public:
 
@@ -89,7 +89,7 @@ public:
 	}
 
 	/** Virtual destructor. */
-	~TRawMessageHandler() { }
+	~TRawMessageHandler() = default;
 
 public:
 
@@ -137,7 +137,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	~FFunctionMessageCatchall() { }
+	~FFunctionMessageCatchall() = default;
 
 public:
 
@@ -181,7 +181,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	~TFunctionMessageHandler() { }
+	~TFunctionMessageHandler() = default;
 
 public:
 

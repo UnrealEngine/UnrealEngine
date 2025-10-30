@@ -92,7 +92,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeModifierSurfaceEdit() {}
+		~NodeModifierSurfaceEdit() = default;
 
 	private:
 

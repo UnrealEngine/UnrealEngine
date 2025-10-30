@@ -12,7 +12,7 @@ class SparseMatrix
   public:
 	SparseMatrix(const int32 size)
 	    : MSize(size) {}
-	~SparseMatrix() {}
+	~SparseMatrix() = default;
 
 	T operator()(const int32 i, const int32 j)
 	{

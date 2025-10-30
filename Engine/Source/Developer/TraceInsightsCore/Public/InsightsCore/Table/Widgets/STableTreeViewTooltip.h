@@ -39,7 +39,7 @@ class STableTreeRowToolTip : public IToolTip
 {
 public:
 	STableTreeRowToolTip(const TSharedPtr<FTableTreeNode> InTreeNodePtr) : TreeNodePtr(InTreeNodePtr) {}
-	virtual ~STableTreeRowToolTip() {}
+	virtual ~STableTreeRowToolTip() = default;
 
 	virtual TSharedRef<SWidget> AsWidget()
 	{

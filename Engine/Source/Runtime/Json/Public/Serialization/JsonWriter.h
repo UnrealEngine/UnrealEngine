@@ -92,7 +92,7 @@ public:
 
 public:
 
-	virtual ~TJsonWriter() { }
+	virtual ~TJsonWriter() = default;
 
 	inline int32 GetIndentLevel() const { return IndentLevel; }
 

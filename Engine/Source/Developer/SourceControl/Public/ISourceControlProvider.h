@@ -156,7 +156,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ISourceControlProvider() {}
+	virtual ~ISourceControlProvider() = default;
 
 	/**
 	 * Initialize source control provider.

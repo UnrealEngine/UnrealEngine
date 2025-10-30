@@ -31,7 +31,7 @@ typedef FString FChatRoomId;
 class FChatRoomInfo
 {
 public:
-	virtual ~FChatRoomInfo() {}
+	virtual ~FChatRoomInfo() = default;
 
 	virtual const FChatRoomId& GetRoomId() const = 0;
 	virtual const FUniqueNetIdRef& GetOwnerId() const = 0;
@@ -90,7 +90,7 @@ private:
 class FChatRoomMember
 {
 public:
-	virtual ~FChatRoomMember() {}
+	virtual ~FChatRoomMember() = default;
 
 	virtual const FUniqueNetIdRef& GetUserId() const = 0;
 	virtual const FString& GetNickname() const = 0;
@@ -102,7 +102,7 @@ public:
 class FChatMessage
 {
 public:
-	virtual ~FChatMessage() {}
+	virtual ~FChatMessage() = default;
 
 	/** @return the user id the message is from */
 	virtual const FUniqueNetIdRef& GetUserId() const = 0;
@@ -246,7 +246,7 @@ typedef FOnChatPrivateMessageReceived::FDelegate FOnChatPrivateMessageReceivedDe
 class IOnlineChat
 {
 public:
-	virtual ~IOnlineChat() { }
+	virtual ~IOnlineChat() = default;
 
 	/**
 	 * Kick off request for creating a chat room with a provided configuration

@@ -58,7 +58,7 @@ namespace Chaos::Softs
 			}
 		}
 
-		virtual ~FGaussSeidelCorotatedTriangleConstraints() {}
+		virtual ~FGaussSeidelCorotatedTriangleConstraints() = default;
 
 		PMatrix<FSolverReal, 3, 3> DsInit(const int32 E, const FSolverParticles& InParticles)  
 		{

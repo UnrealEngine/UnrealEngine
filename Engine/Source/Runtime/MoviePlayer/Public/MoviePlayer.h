@@ -31,7 +31,7 @@ class FMovieViewport : public ISlateViewport, public TSharedFromThis<FMovieViewp
 {
 public:
 	FMovieViewport() : DefaultSize(ForceInitToZero) {}
-	~FMovieViewport() {}
+	~FMovieViewport() = default;
 
 	/* ISlateViewport interface. */
 	virtual FIntPoint GetSize() const override
@@ -106,7 +106,7 @@ public:
 
 	virtual FTextureRHIRef GetTexture() { return nullptr; }
 
-	virtual ~IMovieStreamer() {}
+	virtual ~IMovieStreamer() = default;
 
 	DECLARE_EVENT_OneParam(IMovieStreamer, FOnCurrentMovieClipFinished, const FString&)
 	virtual FOnCurrentMovieClipFinished& OnCurrentMovieClipFinished() = 0;
@@ -272,7 +272,7 @@ public:
 	/** This function shouild return true if the movie will auto-complete the sequence when background loading has finished */
 	virtual bool WillAutoCompleteWhenLoadFinishes() = 0;
 
-	virtual ~IGameMoviePlayer() {}
+	virtual ~IGameMoviePlayer() = default;
 
 	/** Check if the initial movie(s) is still playing */
 	virtual bool IsStartupMoviePlaying() const { return false; };

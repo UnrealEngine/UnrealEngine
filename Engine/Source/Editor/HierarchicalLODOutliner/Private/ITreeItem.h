@@ -40,7 +40,7 @@ namespace HLODOutliner
 	protected:
 		/** Default constructor */
 		ITreeItem() : Parent(nullptr), Type(Invalid), bIsExpanded(false) {}
-		virtual ~ITreeItem() {}
+		virtual ~ITreeItem() = default;
 
 		/** This item's parent, if any. */
 		mutable TWeakPtr<ITreeItem> Parent;

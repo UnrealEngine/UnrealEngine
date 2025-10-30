@@ -39,7 +39,7 @@ public:
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 
 	// Destructor.
-	virtual ~FScreenVertexDeclaration() {}
+	virtual ~FScreenVertexDeclaration() = default;
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{

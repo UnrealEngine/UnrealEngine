@@ -563,5 +563,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaTextureSample() { }
+	virtual ~IMediaTextureSample() = default;
 };

@@ -11,7 +11,7 @@ struct FGeometryCacheMeshData;
 class ICodecDecoder
 {
 public:
-	virtual ~ICodecDecoder() {}
+	virtual ~ICodecDecoder() = default;
 
 	/**
 	* Read a frame's bit stream and decode the frame

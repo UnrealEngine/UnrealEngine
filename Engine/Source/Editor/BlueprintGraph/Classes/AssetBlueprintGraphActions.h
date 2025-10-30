@@ -14,7 +14,7 @@ enum class EK2NewNodeFlags;
  */
 struct FAssetBlueprintGraphActions
 {
-	virtual ~FAssetBlueprintGraphActions() {}
+	virtual ~FAssetBlueprintGraphActions() = default;
 
 	/**
 	 * Gets the hover message when when holding a asset over a Blueprint graph from a drag/drop operation

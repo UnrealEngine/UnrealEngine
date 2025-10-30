@@ -44,7 +44,7 @@ class FAppleImageUtilsConversionTaskBase :
 {
 protected:
 	FAppleImageUtilsConversionTaskBase() {}
-	virtual ~FAppleImageUtilsConversionTaskBase() {}
+	virtual ~FAppleImageUtilsConversionTaskBase() = default;
 
 public:
 	virtual bool IsDone() const override { return bIsDone; }

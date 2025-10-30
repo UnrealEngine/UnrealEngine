@@ -62,7 +62,7 @@ public:
 	 */
 	MEDIAASSETS_API static FMediaTextureTracker& Get();
 
-	virtual ~FMediaTextureTracker() {}
+	virtual ~FMediaTextureTracker() = default;
 
 	/**
 	 * Each object should call this for each media texture that the object has.

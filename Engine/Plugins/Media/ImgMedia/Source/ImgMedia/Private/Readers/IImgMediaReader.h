@@ -474,5 +474,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IImgMediaReader() { }
+	virtual ~IImgMediaReader() = default;
 };

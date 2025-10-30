@@ -12,7 +12,7 @@ struct FAssetData;
 class IAssetReferenceFilter
 {
 public:
-	virtual ~IAssetReferenceFilter() { }
+	virtual ~IAssetReferenceFilter() = default;
 	/** Filter function to pass/fail an asset. Called in some situations that are performance-sensitive so is expected to be fast. */
 	virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const = 0;
 

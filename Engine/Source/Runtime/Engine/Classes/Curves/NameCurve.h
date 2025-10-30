@@ -85,7 +85,7 @@ struct FNameCurve
 	GENERATED_USTRUCT_BODY()
 
 	/** Virtual destructor. */
-	virtual ~FNameCurve() { }
+	virtual ~FNameCurve() = default;
 
 public:
 

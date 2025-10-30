@@ -28,7 +28,7 @@ public:
 	// abstract interface to apply UV packer a mesh
 	struct IUVMeshView
 	{
-		virtual ~IUVMeshView() {}
+		virtual ~IUVMeshView() = default;
 		virtual FIndex3i GetTriangle(int32 TID) const = 0;
 		virtual FIndex3i GetUVTriangle(int32 TID) const = 0;
 		virtual FVector3d GetVertex(int32 VID) const = 0;

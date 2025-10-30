@@ -34,7 +34,7 @@ public:
 protected:
 
 	IBackChannelTransport() {}
-	virtual ~IBackChannelTransport() {}
+	virtual ~IBackChannelTransport() = default;
 };
 
 #undef UE_API

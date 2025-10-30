@@ -307,7 +307,7 @@ public:
 	static FTreeMapNodeDataPtr ParseOPMLToTreeMapData( const FString& OPMLFilePath, FString& OutErrorMessage );
 
 	/** Virtual destructor */
-	virtual ~ITreeMap() {}
+	virtual ~ITreeMap() = default;
 };
 
 

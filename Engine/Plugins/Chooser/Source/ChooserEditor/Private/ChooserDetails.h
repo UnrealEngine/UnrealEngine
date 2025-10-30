@@ -34,7 +34,7 @@ namespace UE::ChooserEditor
 	{
 	public:
 		FChooserDetails() {};
-		virtual ~FChooserDetails() override {};
+		virtual ~FChooserDetails() override = default;
 
 		static TSharedRef<IDetailCustomization> MakeInstance()
 		{
@@ -49,7 +49,7 @@ namespace UE::ChooserEditor
 	{
 	public:
 		FChooserRowDetails() {};
-		virtual ~FChooserRowDetails() override {};
+		virtual ~FChooserRowDetails() override = default;
 
 		static TSharedRef<IDetailCustomization> MakeInstance()
 		{
@@ -64,7 +64,7 @@ namespace UE::ChooserEditor
     {
     public:
     	FChooserColumnDetails() {};
-    	virtual ~FChooserColumnDetails() override {};
+    	virtual ~FChooserColumnDetails() override = default;
     
     	static TSharedRef<IDetailCustomization> MakeInstance()
     	{

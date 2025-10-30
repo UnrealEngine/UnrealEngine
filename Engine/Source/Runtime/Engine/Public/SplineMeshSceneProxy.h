@@ -101,7 +101,7 @@ public:
 		FMemory::Memzero(&SplineParams, sizeof(SplineParams));
 		SplineParams.TextureCoord = FUintVector2(INDEX_NONE, INDEX_NONE);
 	}
-	virtual ~TSplineMeshSceneProxyCommon() {}
+	virtual ~TSplineMeshSceneProxyCommon() = default;
 
 	const FSplineMeshShaderParams& GetSplineMeshParams() const { return SplineParams; }
 

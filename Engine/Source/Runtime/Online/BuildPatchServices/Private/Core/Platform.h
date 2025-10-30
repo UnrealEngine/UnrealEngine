@@ -15,7 +15,7 @@ namespace BuildPatchServices
 	class IPlatform
 	{
 	public:
-		virtual ~IPlatform() {}
+		virtual ~IPlatform() = default;
 
 		/**
 		 * Executes a process as administrator, requesting elevation as necessary. This

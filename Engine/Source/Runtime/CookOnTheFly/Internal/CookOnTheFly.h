@@ -301,7 +301,7 @@ struct FCookOnTheFlyHostOptions
 class ICookOnTheFlyServerConnection
 {
 public:
-	virtual ~ICookOnTheFlyServerConnection() { }
+	virtual ~ICookOnTheFlyServerConnection() = default;
 
 	virtual const FString& GetHost() const = 0;
 
@@ -341,7 +341,7 @@ class ICookOnTheFlyModule
 	: public IModuleInterface
 {
 public:
-	virtual ~ICookOnTheFlyModule() { }
+	virtual ~ICookOnTheFlyModule() = default;
 
 	virtual TSharedPtr<ICookOnTheFlyServerConnection> GetDefaultServerConnection() = 0;
 

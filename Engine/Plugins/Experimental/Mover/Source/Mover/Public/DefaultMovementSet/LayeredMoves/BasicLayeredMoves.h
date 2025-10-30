@@ -31,7 +31,7 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 
 	UE_API FLayeredMove_LinearVelocity();
 
-	virtual ~FLayeredMove_LinearVelocity() {}
+	virtual ~FLayeredMove_LinearVelocity() = default;
 
 	// Units per second, could be worldspace vs relative depending on Flags
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -81,7 +81,7 @@ struct FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
 
 	UE_API FLayeredMove_JumpImpulseOverDuration();
 
-	virtual ~FLayeredMove_JumpImpulseOverDuration() {}
+	virtual ~FLayeredMove_JumpImpulseOverDuration() = default;
 
 	// Units per second, in whatever direction the target actor considers 'up'
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -120,7 +120,7 @@ struct FLayeredMove_JumpTo : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_JumpTo();
-	virtual ~FLayeredMove_JumpTo() {}
+	virtual ~FLayeredMove_JumpTo() = default;
 	
 	// Distance this jump impulse is supposed to reach
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -186,7 +186,7 @@ struct FLayeredMove_MoveTo : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_MoveTo();
-	virtual ~FLayeredMove_MoveTo() {}
+	virtual ~FLayeredMove_MoveTo() = default;
 
 	// Location to Start the MoveTo move from
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -249,7 +249,7 @@ struct FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_MoveToDynamic();
-	virtual ~FLayeredMove_MoveToDynamic() {}
+	virtual ~FLayeredMove_MoveToDynamic() = default;
 	
 	// Optional actor to move to. Note: this overrides the TargetLocation Property
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -286,7 +286,7 @@ struct FLayeredMove_RadialImpulse : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_RadialImpulse();
-	virtual ~FLayeredMove_RadialImpulse() {}
+	virtual ~FLayeredMove_RadialImpulse() = default;
 
 	// Location to pull or push actor from
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)

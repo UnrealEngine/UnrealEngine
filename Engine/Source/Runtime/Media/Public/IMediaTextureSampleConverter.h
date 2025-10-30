@@ -14,7 +14,7 @@
 class IMediaTextureSampleConverter
 {
 public:
-	virtual ~IMediaTextureSampleConverter() {}
+	virtual ~IMediaTextureSampleConverter() = default;
 
 	enum EConverterInfoFlags
 	{
@@ -49,7 +49,7 @@ public:
 class IMediaTextureSampleColorConverter
 {
 public:
-	virtual ~IMediaTextureSampleColorConverter() {}
+	virtual ~IMediaTextureSampleColorConverter() = default;
 
 	/**
 	 * Apply a color conversion on the input and store the result in the destination texture.

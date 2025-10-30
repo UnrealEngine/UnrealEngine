@@ -44,7 +44,7 @@ namespace UE::Mutable::Private
         }
 
         //! Ensure virtual destruction
-        virtual ~UniqueConstCodeVisitorIterative() {}
+        virtual ~UniqueConstCodeVisitorIterative() = default;
 
     protected:
 

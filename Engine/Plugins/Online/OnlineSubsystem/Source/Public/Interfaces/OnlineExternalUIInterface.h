@@ -290,7 +290,7 @@ protected:
 	IOnlineExternalUI() {};
 
 public:
-	virtual ~IOnlineExternalUI() {};
+	virtual ~IOnlineExternalUI() = default;
 
 	/**
 	 * Displays the UI that prompts the user for their login credentials. Each

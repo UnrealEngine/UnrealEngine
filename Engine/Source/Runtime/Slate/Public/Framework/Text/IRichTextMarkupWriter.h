@@ -35,7 +35,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IRichTextMarkupWriter() {}
+	virtual ~IRichTextMarkupWriter() = default;
 
 	/**
 	 * Write the provided array of line and run info, producing an output string containing the markup needed to persist the run layouts

@@ -33,7 +33,7 @@ struct FStanceModifier : public FMovementModifierBase
 
 public:
 	UE_API FStanceModifier();
-	virtual ~FStanceModifier() override {}
+	virtual ~FStanceModifier() override = default;
 
 	EStanceMode ActiveStance;
 	

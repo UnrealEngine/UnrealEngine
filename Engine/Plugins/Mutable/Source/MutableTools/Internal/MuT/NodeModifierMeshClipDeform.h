@@ -36,7 +36,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeModifierMeshClipDeform() {}
+		inline ~NodeModifierMeshClipDeform() = default;
 
 	private:
 

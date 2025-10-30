@@ -40,7 +40,7 @@ namespace Chaos::Softs
 			LambdaArray.Init((FSolverReal)0., 3 * MeshConstraints.Num());
 		}
 
-		virtual ~FXPBDCorotatedFiberTetrahedralConstraints() {}
+		virtual ~FXPBDCorotatedFiberTetrahedralConstraints() = default;
 		
 		TVector<FSolverReal, 3> GetFiberDir() { return FiberDir; }
 

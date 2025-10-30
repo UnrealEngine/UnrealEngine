@@ -100,7 +100,7 @@ public:
 	{
 	}
 
-	virtual ~FCharacterDefaultInputs() {}
+	virtual ~FCharacterDefaultInputs() = default;
 
 	bool operator==(const FCharacterDefaultInputs& Other) const
 	{
@@ -200,7 +200,7 @@ public:
 	{
 	}
 
-	virtual ~FMoverDefaultSyncState() {}
+	virtual ~FMoverDefaultSyncState() = default;
 
 	// @return newly allocated copy of this FMoverDefaultSyncState. Must be overridden by child classes
 	UE_API virtual FMoverDataStructBase* Clone() const override;

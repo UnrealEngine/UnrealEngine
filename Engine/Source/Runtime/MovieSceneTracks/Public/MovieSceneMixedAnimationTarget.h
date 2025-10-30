@@ -17,7 +17,7 @@ struct FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY() 
 
-	virtual ~FMovieSceneMixedAnimationTarget() {}
+	virtual ~FMovieSceneMixedAnimationTarget() = default;
 
 	inline friend uint32 GetTypeHash(const FMovieSceneMixedAnimationTarget& Target)
 	{

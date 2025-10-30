@@ -14,7 +14,7 @@ class IDetailLayoutBuilder;
 class FProceduralFoliageComponentDetails : public IDetailCustomization
 {
 public:
-	virtual ~FProceduralFoliageComponentDetails(){};
+	virtual ~FProceduralFoliageComponentDetails()= default;
 
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static TSharedRef<IDetailCustomization> MakeInstance();

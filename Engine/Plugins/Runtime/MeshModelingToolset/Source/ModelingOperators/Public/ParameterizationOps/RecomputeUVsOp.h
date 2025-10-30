@@ -40,7 +40,7 @@ enum class ERecomputeUVsIslandMode
 class FRecomputeUVsOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FRecomputeUVsOp() {}
+	virtual ~FRecomputeUVsOp() = default;
 
 	//
 	// Inputs

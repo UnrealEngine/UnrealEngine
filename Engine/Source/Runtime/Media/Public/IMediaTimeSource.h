@@ -223,5 +223,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaTimeSource() { }
+	virtual ~IMediaTimeSource() = default;
 };

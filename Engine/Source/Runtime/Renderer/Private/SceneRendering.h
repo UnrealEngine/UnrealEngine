@@ -398,7 +398,7 @@ class FHZBOcclusionTester : public FRenderResource
 {
 public:
 	FHZBOcclusionTester();
-	~FHZBOcclusionTester() {}
+	~FHZBOcclusionTester() = default;
 
 	// FRenderResource interface
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;

@@ -64,7 +64,7 @@ PACKAGE_SCOPE:
 
 public:
 	/** Virtual destructor to force proper child cleanup */
-	virtual ~IVoiceEngine() {}
+	virtual ~IVoiceEngine() = default;
 
 	/**
 	 * Starts local voice processing for the specified user index
@@ -339,7 +339,7 @@ public:
 	virtual bool Init() { return true; }
 
 	/** Virtual destructor to force proper child cleanup */
-	virtual ~IOnlineVoice() {}
+	virtual ~IOnlineVoice() = default;
 
 	/**
 	 * Tells the voice layer that networked processing of the voice data is allowed

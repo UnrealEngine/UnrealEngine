@@ -11,7 +11,7 @@ class IContentBundleEditorSubsystemInterface
 public:
 	static IContentBundleEditorSubsystemInterface* Get() { return Instance; }
 
-	virtual ~IContentBundleEditorSubsystemInterface() {};
+	virtual ~IContentBundleEditorSubsystemInterface() = default;
 
 	virtual void NotifyContentBundleAdded(const FContentBundleEditor* ContentBundle) = 0;
 	virtual void NotifyContentBundleRemoved(const FContentBundleEditor* ContentBundle) = 0;

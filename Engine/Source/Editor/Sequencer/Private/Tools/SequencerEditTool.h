@@ -24,7 +24,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	~FSequencerEditTool() { }
+	~FSequencerEditTool() = default;
 
 public:
 

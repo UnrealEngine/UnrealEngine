@@ -259,7 +259,7 @@ protected:
 class FNiagaraCompilationGraph
 {
 public:
-	virtual ~FNiagaraCompilationGraph() {};
+	virtual ~FNiagaraCompilationGraph() = default;
 
 	using FSharedPtr = TSharedPtr<FNiagaraCompilationGraph, ESPMode::ThreadSafe>;
 

@@ -36,7 +36,7 @@ public:
         : Variable(outputDimension, outputDimension)
     {}
 
-    virtual ~Variable() {}
+    virtual ~Variable() = default;
 
     //! accept copy and move constructor as we are not duplicating the objects this way
     Variable(Variable&&) = default;

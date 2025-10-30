@@ -18,7 +18,7 @@ USTRUCT(meta=(Hidden))
 struct FSmartObjectSlotAnnotation : public FSmartObjectDefinitionData
 {
 	GENERATED_BODY()
-	virtual ~FSmartObjectSlotAnnotation() override {}
+	virtual ~FSmartObjectSlotAnnotation() override = default;
 
 #if WITH_EDITOR
 	// @todo: Try to find a way to add visualization without requiring virtual functions.

@@ -17,7 +17,7 @@ struct FDataflowBaseElement
 	FDataflowBaseElement(const FString& InElementName, FDataflowBaseElement* InParentElement, const FBox& InBoundingBox, const bool bInIsConstruction) :
 		ElementName(InElementName), ParentElement(InParentElement), BoundingBox(InBoundingBox), bIsConstruction(bInIsConstruction) {}
 
-	virtual ~FDataflowBaseElement() {}
+	virtual ~FDataflowBaseElement() = default;
 
 	static FName StaticType() { return FName("FDataflowBaseElement"); }
 

@@ -20,7 +20,7 @@ class FBuildPatchServicesPreLoadManagerBase : public TSharedFromThis<FBuildPatch
 {
 public:
     PRELOADSCREEN_API FBuildPatchServicesPreLoadManagerBase();
-    virtual ~FBuildPatchServicesPreLoadManagerBase() {}
+    virtual ~FBuildPatchServicesPreLoadManagerBase() = default;
 
     PRELOADSCREEN_API virtual void Init();
     

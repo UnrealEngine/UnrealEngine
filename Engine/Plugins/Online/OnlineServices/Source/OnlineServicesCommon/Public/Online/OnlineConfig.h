@@ -178,7 +178,7 @@ public:
 class IOnlineConfigProvider
 {
 public:
-	virtual ~IOnlineConfigProvider() {}
+	virtual ~IOnlineConfigProvider() = default;
 
 	/**
 	 * Get a FString value

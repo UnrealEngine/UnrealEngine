@@ -19,7 +19,7 @@ struct FSpectatorScreenModeTexturePlusEyeLayout;
 class ISpectatorScreenController : public IModularFeature
 {
 public:
-	virtual ~ISpectatorScreenController() {}
+	virtual ~ISpectatorScreenController() = default;
 
 	static FName GetModularFeatureName()
 	{

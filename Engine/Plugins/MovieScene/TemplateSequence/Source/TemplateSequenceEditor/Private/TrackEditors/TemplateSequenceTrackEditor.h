@@ -56,7 +56,7 @@ class FTemplateSequenceSection
 {
 public:
 	FTemplateSequenceSection(TSharedPtr<ISequencer> InSequencer, UTemplateSequenceSection& InSection);
-	virtual ~FTemplateSequenceSection() {}
+	virtual ~FTemplateSequenceSection() = default;
 
 	virtual bool RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath) override;
 	virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;

@@ -66,7 +66,7 @@ public:
     SLATE_END_ARGS()
 
     void Construct(const FArguments& InArgs);
-    ~SCustomizableObjectNodeSkeletalMeshRTMorphSelector() {};
+    ~SCustomizableObjectNodeSkeletalMeshRTMorphSelector() = default;
 
     void AddReferencedObjects(FReferenceCollector& Collector) override;
 

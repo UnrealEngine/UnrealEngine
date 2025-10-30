@@ -111,7 +111,7 @@ public:
 	FPersonaAssetFamily(const UObject* InFromObject);
 	FPersonaAssetFamily(const UObject* InFromObject, const TSharedRef<FPersonaAssetFamily> InFromFamily);
 
-	virtual ~FPersonaAssetFamily() {}
+	virtual ~FPersonaAssetFamily() = default;
 
 	/** IAssetFamily interface */
 	virtual void GetAssetTypes(TArray<UClass*>& OutAssetTypes) const override;

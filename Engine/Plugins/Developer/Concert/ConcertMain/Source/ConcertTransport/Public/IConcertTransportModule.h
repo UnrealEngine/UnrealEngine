@@ -16,7 +16,7 @@ struct FConcertEndpointSettings;
 class IConcertEndpointProvider
 {
 public:
-	virtual ~IConcertEndpointProvider() {}
+	virtual ~IConcertEndpointProvider() = default;
 
 	/** */
 	virtual TSharedPtr<IConcertLocalEndpoint> CreateLocalEndpoint(const FString& InEndpointFriendlyName, const FConcertEndpointSettings& InEndpointSettings, const FConcertTransportLoggerFactory& InLogFactory) const = 0;

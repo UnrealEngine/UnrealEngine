@@ -114,7 +114,7 @@ public:
 		const FSolverVec2& InWarpScale,
 		const FSolverVec2& InWeftScale);
 
-	virtual ~FXPBDAnisotropicEdgeSpringConstraints() override {}
+	virtual ~FXPBDAnisotropicEdgeSpringConstraints() override = default;
 
 	void Init()
 	{
@@ -282,7 +282,7 @@ public:
 		const FSolverVec2& InWarpScale,
 		const FSolverVec2& InWeftScale);
 
-	virtual ~FXPBDAnisotropicAxialSpringConstraints() override {}
+	virtual ~FXPBDAnisotropicAxialSpringConstraints() override = default;
 
 	void Init()
 	{

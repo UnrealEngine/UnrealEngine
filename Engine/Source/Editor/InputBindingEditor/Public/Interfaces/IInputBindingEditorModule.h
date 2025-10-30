@@ -14,5 +14,5 @@ class IInputBindingEditorModule
 public:
 
 	/** Virtual destructor. */
-	virtual ~IInputBindingEditorModule( ) { }
+	virtual ~IInputBindingEditorModule( ) = default;
 };

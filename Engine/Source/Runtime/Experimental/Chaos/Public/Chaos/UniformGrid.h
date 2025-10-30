@@ -91,7 +91,7 @@ class TUniformGridBase
 		MDx = TVector<T, d>(MMaxCorner - MMinCorner) / MCells;
 	}
 #endif
-	~TUniformGridBase() {}
+	~TUniformGridBase() = default;
 
   public:
 #if COMPILE_WITHOUT_UNREAL_SUPPORT
@@ -280,7 +280,7 @@ class TUniformGrid : public TUniformGridBase<T, d>
 	TUniformGrid(std::istream& Stream)
 	    : TUniformGridBase<T, d>(Stream) {}
 #endif
-	~TUniformGrid() {}
+	~TUniformGrid() = default;
 	TVector<int32, d> GetIndex(const int32 Index) const;
 	TVector<T, d> Center(const int32 Index) const
 	{
@@ -331,7 +331,7 @@ public:
 	TMPMGrid(std::istream& Stream)
 		: TUniformGridBase<T, 3>(Stream) {}
 #endif
-	~TMPMGrid() {}
+	~TMPMGrid() = default;
 
 	CHAOS_API void BaseNodeIndex(const TVector<T, 3>& X, TVector<int32, 3>& Index, TVector<T, 3>& weights) const;
 	
@@ -434,7 +434,7 @@ class TUniformGrid<T, 3> : public TUniformGridBase<T, 3>
 	TUniformGrid(std::istream& Stream)
 	    : TUniformGridBase<T, 3>(Stream) {}
 #endif
-	~TUniformGrid() {}
+	~TUniformGrid() = default;
 	CHAOS_API TVector<int32, 3> GetIndex(const int32 Index) const;
 	CHAOS_API Pair<int32, TVector<int32, 3>> GetFaceIndex(int32 Index) const;
 	int32 GetNumFaces() const

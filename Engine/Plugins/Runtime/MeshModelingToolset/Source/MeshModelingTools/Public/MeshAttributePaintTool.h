@@ -23,7 +23,7 @@ class UMeshAttributePaintTool;
 class FFloatAttributeColorMapper
 {
 public:
-	virtual ~FFloatAttributeColorMapper() {}
+	virtual ~FFloatAttributeColorMapper() = default;
 
 	FLinearColor LowColor = FLinearColor(0.9f, 0.9f, 0.9f, 1.0f);
 	FLinearColor HighColor = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f);
@@ -53,7 +53,7 @@ public:
 class IMeshVertexAttributeAdapter
 {
 public:
-	virtual ~IMeshVertexAttributeAdapter() {}
+	virtual ~IMeshVertexAttributeAdapter() = default;
 
 	virtual int ElementNum() const = 0;
 	virtual float GetValue(int32 Index) const = 0;
@@ -69,7 +69,7 @@ public:
 class IMeshVertexAttributeSource
 {
 public:
-	virtual ~IMeshVertexAttributeSource() {}
+	virtual ~IMeshVertexAttributeSource() = default;
 
 	virtual TArray<FName> GetAttributeList() = 0;
 	virtual TUniquePtr<IMeshVertexAttributeAdapter> GetAttribute(FName AttributeName) = 0;

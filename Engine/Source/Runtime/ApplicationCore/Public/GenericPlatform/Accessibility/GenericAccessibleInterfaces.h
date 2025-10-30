@@ -473,7 +473,7 @@ class IAccessibleWidget : public TSharedFromThis<IAccessibleWidget>
 {
 public:
 	IAccessibleWidget() {}
-	virtual ~IAccessibleWidget() {}
+	virtual ~IAccessibleWidget() = default;
 
 	static const AccessibleWidgetId InvalidAccessibleWidgetId = -1;
 

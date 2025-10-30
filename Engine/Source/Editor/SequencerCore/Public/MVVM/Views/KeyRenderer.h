@@ -81,7 +81,7 @@ enum class EViewDependentCacheFlags : uint8
 class IKeyRendererInterface
 {
 public:
-	virtual ~IKeyRendererInterface(){}
+	virtual ~IKeyRendererInterface()= default;
 
 	virtual bool HasAnySelectedKeys() const = 0;
 	virtual bool HasAnyPreviewSelectedKeys() const = 0;

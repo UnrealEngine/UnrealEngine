@@ -21,7 +21,7 @@ class SWidget;
 class IDetailChildrenBuilder
 {
 public:
-	virtual ~IDetailChildrenBuilder() {}
+	virtual ~IDetailChildrenBuilder() = default;
 
 
 	/**

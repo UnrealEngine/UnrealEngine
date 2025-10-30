@@ -49,7 +49,7 @@ public:
 		const FSolverVec2 InKinematicColliderFrictionCoefficient = FSolverVec2(DefaultKinematicColliderFrictionCoefficient),
 		const FSolverReal InProximityStiffness = DefaultProximityStiffness);
 
-	virtual ~FPBDCollisionSpringConstraintsBase() {}
+	virtual ~FPBDCollisionSpringConstraintsBase() = default;
 
 	void ResetKinematicCollider()
 	{

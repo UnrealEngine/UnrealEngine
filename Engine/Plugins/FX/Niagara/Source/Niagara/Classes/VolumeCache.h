@@ -61,7 +61,7 @@ class FVolumeCacheData
 {
 public:		
 	FVolumeCacheData() : DenseResolution(-1, -1, -1) {}
-	virtual ~FVolumeCacheData() {}
+	virtual ~FVolumeCacheData() = default;
 
 	NIAGARA_API FString GetAssetPath(FString PathFormat, int32 FrameIndex) const;
 

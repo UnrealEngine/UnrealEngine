@@ -162,7 +162,7 @@ RENDERER_API extern TGlobalResource<FVariableRateShadingImageManager> GVRSImageM
 class IVariableRateShadingImageGenerator
 {
 public:
-	virtual ~IVariableRateShadingImageGenerator() {};
+	virtual ~IVariableRateShadingImageGenerator() = default;
 
 	// Returns cached VRS image.
 	virtual FRDGTextureRef GetImage(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo, FVariableRateShadingImageManager::EVRSImageType ImageType, bool bGetSoftwareImage = false) = 0;

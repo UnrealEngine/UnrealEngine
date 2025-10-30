@@ -40,7 +40,7 @@ template <typename FuncType> class TFunctionRef;
 class ISoundfieldEndpointSettingsProxy
 {
 public:
-	virtual ~ISoundfieldEndpointSettingsProxy() {};
+	virtual ~ISoundfieldEndpointSettingsProxy() = default;
 };
 
 /**
@@ -68,7 +68,7 @@ public:
 	 */
 	AUDIOEXTENSIONS_API ISoundfieldEndpoint(int32 NumRenderCallbacksToBuffer);
 
-	virtual ~ISoundfieldEndpoint() {};
+	virtual ~ISoundfieldEndpoint() = default;
 
 	/**
 	 * Push a soundfield packet to the buffer.

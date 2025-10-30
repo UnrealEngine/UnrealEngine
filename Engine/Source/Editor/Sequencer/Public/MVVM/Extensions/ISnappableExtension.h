@@ -60,7 +60,7 @@ private:
 class ISnapField
 {
 public:
-	virtual ~ISnapField() {}
+	virtual ~ISnapField() = default;
 
 	virtual void AddSnapPoint(const FSnapPoint& SnapPoint) = 0;
 };
@@ -90,7 +90,7 @@ struct ISnapCandidate
 		All = IsKeyApplicable | AreSectionBoundsApplicable | AreSectionCustomSnapsApplicable,
 	};
 
-	virtual ~ISnapCandidate() { }
+	virtual ~ISnapCandidate() = default;
 
 	/** Retrieve the capabilities of this snap candidate instance as a bitmask. Zero bits will prevent virtual functions being called as an optimziation*/
 	virtual void GetCapabilities(EDefaultApplicability& OutDefaultApplicability, ESnapCapabilities& OutCapabilities) const { OutDefaultApplicability = EDefaultApplicability::All; OutCapabilities = ESnapCapabilities::None; }
@@ -111,7 +111,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ISnappableExtension)
 
-	virtual ~ISnappableExtension(){}
+	virtual ~ISnappableExtension()= default;
 
 	virtual void AddToSnapField(const ISnapCandidate& Candidate, ISnapField& SnapField) const = 0;
 };

@@ -15,7 +15,7 @@ struct FPropertyChangedEvent;
 class ILiveLinkSource
 {
 public:
-	virtual ~ILiveLinkSource() {}
+	virtual ~ILiveLinkSource() = default;
 
 	/** The source has been added to the Client and a Guid has been associated. */
 	virtual void ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid) = 0;

@@ -10,7 +10,7 @@ class FLoaderAdapterList : public IWorldPartitionActorLoaderInterface::ILoaderAd
 {
 public:
 	ENGINE_API FLoaderAdapterList(UWorld* InWorld);
-	virtual ~FLoaderAdapterList() {}
+	virtual ~FLoaderAdapterList() = default;
 
 	const TSet<FWorldPartitionHandle>& GetActors() const { return Actors; }
 

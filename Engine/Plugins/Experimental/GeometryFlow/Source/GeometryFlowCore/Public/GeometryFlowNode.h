@@ -29,7 +29,7 @@ namespace GeometryFlow
 class IData
 {
 public:
-	virtual ~IData() {}
+	virtual ~IData() = default;
 
 	virtual int32 GetPayloadType() const = 0;
 	virtual int64 GetPayloadBytes() const = 0;
@@ -101,7 +101,7 @@ struct FNodeInputFlags
 class INodeInput
 {
 public:
-	virtual ~INodeInput() {}
+	virtual ~INodeInput() = default;
 
 	/*
 	 * INodeInput virtual API that implementations must implement
@@ -132,7 +132,7 @@ protected:
 class INodeOutput
 {
 public:
-	virtual ~INodeOutput() {}
+	virtual ~INodeOutput() = default;
 
 	virtual int32 GetDataType() const = 0;
 
@@ -251,7 +251,7 @@ class FEvaluationInfo
 {
 public:
 	UE_API FEvaluationInfo();
-	virtual ~FEvaluationInfo() {}
+	virtual ~FEvaluationInfo() = default;
 
 	UE_API virtual void Reset();
 

@@ -53,7 +53,7 @@ namespace BuoyancyAlgorithms
 	public:
 		FBuoyancyShape() {};
 
-		virtual ~FBuoyancyShape() {}
+		virtual ~FBuoyancyShape() = default;
 
 		virtual void Initialize() = 0;	
 

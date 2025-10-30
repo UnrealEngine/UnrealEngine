@@ -23,7 +23,7 @@
 class FCallbackBase
 {
 public:
-	virtual ~FCallbackBase() {}
+	virtual ~FCallbackBase() = default;
 };
 
 #if WITH_EOS_SDK

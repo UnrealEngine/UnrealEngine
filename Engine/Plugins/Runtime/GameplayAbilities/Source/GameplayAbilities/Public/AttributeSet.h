@@ -340,7 +340,7 @@ public:
  */
 struct FAttributeSetInitter
 {
-	virtual ~FAttributeSetInitter() {}
+	virtual ~FAttributeSetInitter() = default;
 
 	virtual void PreloadAttributeSetData(const TArray<UCurveTable*>& CurveData) = 0;
 	virtual void InitAttributeSetDefaults(UAbilitySystemComponent* AbilitySystemComponent, FName GroupName, int32 Level, bool bInitialInit) const = 0;

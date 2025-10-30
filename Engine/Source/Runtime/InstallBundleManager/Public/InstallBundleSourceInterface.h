@@ -29,7 +29,7 @@ DECLARE_DELEGATE_TwoParams(FInstallBundleSourceContentPatchResultDelegate, TShar
 class IInstallBundleSource : public TSharedFromThis<IInstallBundleSource>
 {
 public:
-	virtual ~IInstallBundleSource() {}
+	virtual ~IInstallBundleSource() = default;
 
 	// Returns a unique id for this source
 	virtual FInstallBundleSourceType GetSourceType() const = 0;

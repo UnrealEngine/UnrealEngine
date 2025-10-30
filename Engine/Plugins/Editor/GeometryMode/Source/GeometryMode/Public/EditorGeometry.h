@@ -21,7 +21,7 @@ class FGeomBase
 {
 public:
 	FGeomBase();
-	virtual ~FGeomBase() {}
+	virtual ~FGeomBase() = default;
 
 	/** Does nothing if not in geometry mode.*/
 	virtual void Select( bool InSelect = 1 );

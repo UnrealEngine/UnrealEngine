@@ -76,7 +76,7 @@ enum EMaterialExpressionVisitResult
 class IMaterialExpressionVisitor
 {
 public:
-	virtual ~IMaterialExpressionVisitor() {}
+	virtual ~IMaterialExpressionVisitor() = default;
 	virtual EMaterialExpressionVisitResult Visit(UMaterialExpression* InExpression) = 0;
 };
 

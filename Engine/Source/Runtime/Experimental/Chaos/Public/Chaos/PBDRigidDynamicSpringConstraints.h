@@ -76,7 +76,7 @@ namespace Chaos
 			}
 		}
 
-		virtual ~FPBDRigidDynamicSpringConstraints() {}
+		virtual ~FPBDRigidDynamicSpringConstraints() = default;
 
 		//
 		// Constraint Container API

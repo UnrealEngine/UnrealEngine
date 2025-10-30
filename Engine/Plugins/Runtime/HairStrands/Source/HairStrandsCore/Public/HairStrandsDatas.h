@@ -451,7 +451,7 @@ struct FHairBulkContainer
 
 struct FHairStrandsBulkCommon
 {
-	virtual ~FHairStrandsBulkCommon() { }
+	virtual ~FHairStrandsBulkCommon() = default;
 	UE_API void Serialize(FArchive& Ar, UObject* Owner);
 	virtual void SerializeHeader(FArchive& Ar, UObject* Owner) = 0;
 	UE_API void SerializeData(FArchive& Ar, UObject* Owner);

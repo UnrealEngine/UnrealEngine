@@ -21,7 +21,7 @@ namespace BuildPatchServices
 		};
 
 	public:
-		virtual ~IChunkReferenceTracker() {}
+		virtual ~IChunkReferenceTracker() = default;
 
 		/**
 		 * Gets a set of all chunks referenced by the installation this tracker refers to.

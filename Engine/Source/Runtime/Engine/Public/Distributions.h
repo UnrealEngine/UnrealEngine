@@ -588,7 +588,7 @@ protected:
 	FComposableDistribution() {}
 
 	/** Destructor. */
-	~FComposableDistribution() {}
+	~FComposableDistribution() = default;
 
 	/** Copy constructor. Protected to only allow type-safe copying. */
 	FComposableDistribution( const FComposableDistribution& Other )

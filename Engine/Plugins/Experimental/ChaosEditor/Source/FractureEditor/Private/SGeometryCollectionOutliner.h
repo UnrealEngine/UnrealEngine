@@ -61,7 +61,7 @@ public:
 class FGeometryCollectionTreeItem : public TSharedFromThis<FGeometryCollectionTreeItem>
 {
 public:
-	virtual ~FGeometryCollectionTreeItem() {}
+	virtual ~FGeometryCollectionTreeItem() = default;
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) = 0;
 	virtual void GetChildren(FGeometryCollectionTreeItemList& OutChildren) = 0;
 	virtual UGeometryCollectionComponent* GetComponent() const = 0;
@@ -148,7 +148,7 @@ public:
 		RegenerateChildren();
 	}
 	
-	virtual ~FGeometryCollectionTreeItemComponent() {}
+	virtual ~FGeometryCollectionTreeItemComponent() = default;
 
 	/** FGeometryCollectionTreeItem interface */
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);

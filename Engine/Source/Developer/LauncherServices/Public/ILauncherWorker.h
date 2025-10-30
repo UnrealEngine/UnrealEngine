@@ -129,5 +129,5 @@ public:
 protected:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherWorker( ) { }
+	virtual ~ILauncherWorker( ) = default;
 };

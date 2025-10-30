@@ -15,7 +15,7 @@
 struct IAndroidFramePacer
 {
 	virtual void Init() = 0;
-	virtual ~IAndroidFramePacer() {}
+	virtual ~IAndroidFramePacer() = default;
 	virtual bool SwapBuffers(bool bLockToVsync) { return true; }
 	virtual bool SupportsFramePace(int32 QueryFramePace) = 0;
 };
@@ -51,7 +51,7 @@ private:
 struct FAndroidVulkanFramePacer : public IAndroidFramePacer
 {
 	virtual void Init() override;
-	virtual ~FAndroidVulkanFramePacer() {}
+	virtual ~FAndroidVulkanFramePacer() = default;
 	virtual bool SupportsFramePace(int32 QueryFramePace) override;
 private:
 	bool SupportsFramePaceInternal(int32 QueryFramePace, int32& OutRefreshRate, int32& OutSyncInterval);

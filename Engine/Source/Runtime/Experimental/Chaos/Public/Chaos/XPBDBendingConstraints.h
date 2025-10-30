@@ -271,7 +271,7 @@ public:
 			ERestAngleConstructionType::Use3DRestAngles)
 	{}
 
-	virtual ~FXPBDBendingConstraints() override {}
+	virtual ~FXPBDBendingConstraints() override = default;
 
 	template<typename SolverParticlesOrRange>
 	void CHAOS_API Init(const SolverParticlesOrRange& InParticles);

@@ -32,7 +32,7 @@ enum class EParamOpBackend
 class FParameterizeMeshOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FParameterizeMeshOp() {}
+	virtual ~FParameterizeMeshOp() = default;
 
 	//
 	// Inputs

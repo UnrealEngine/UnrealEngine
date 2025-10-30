@@ -18,7 +18,7 @@ namespace BuildPatchServices
 	class IBuildStreamer
 	{
 	public:
-		virtual ~IBuildStreamer() {}
+		virtual ~IBuildStreamer() = default;
 
 		/**
 		 * Fetches some data from the buffer, also removing it.

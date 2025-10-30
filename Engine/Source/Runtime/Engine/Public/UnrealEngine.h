@@ -339,7 +339,7 @@ class FScopedConditionalWorldSwitcher
 public:
 	FScopedConditionalWorldSwitcher( class FViewportClient* InViewportClient ) {}
 	FScopedConditionalWorldSwitcher( UWorld* InWorld ) {}
-	~FScopedConditionalWorldSwitcher() {}
+	~FScopedConditionalWorldSwitcher() = default;
 };
 
 #endif

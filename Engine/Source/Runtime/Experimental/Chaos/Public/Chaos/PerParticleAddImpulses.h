@@ -11,7 +11,7 @@ namespace Chaos
 	{
 	public:
 		FPerParticleAddImpulses() {}
-		virtual ~FPerParticleAddImpulses() {}
+		virtual ~FPerParticleAddImpulses() = default;
 
 		template<class T_PARTICLES>
 		inline void ApplyHelper(T_PARTICLES& InParticles, const FReal Dt, const int32 Index) const

@@ -78,7 +78,7 @@ protected:
 
 public:
 
-	virtual ~IOnlineSubsystemUtils() {}
+	virtual ~IOnlineSubsystemUtils() = default;
 
 	/**
 	 * Gets an FName that uniquely identifies an instance of OSS

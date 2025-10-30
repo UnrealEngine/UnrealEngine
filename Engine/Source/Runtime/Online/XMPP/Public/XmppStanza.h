@@ -14,7 +14,7 @@ class IXmppStanza
 {
 public:
 
-	virtual ~IXmppStanza() {};
+	virtual ~IXmppStanza() = default;
 
 	/**
 	 * Get Stanza type (presence, query, message)

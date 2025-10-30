@@ -20,7 +20,7 @@ public:
 	SLATE_BEGIN_ARGS(SNavigationToolHBias) {}
 	SLATE_END_ARGS()
 
-	virtual ~SNavigationToolHBias() override {}
+	virtual ~SNavigationToolHBias() override = default;
 
 	void Construct(const FArguments& InArgs
 		, const FNavigationToolViewModelPtr& InItem

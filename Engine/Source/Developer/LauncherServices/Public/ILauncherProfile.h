@@ -375,7 +375,7 @@ public:
 	/**
 	* Virtual destructor.
 	*/
-	virtual ~ILauncherSimpleProfile() {}
+	virtual ~ILauncherSimpleProfile() = default;
 };
 
 
@@ -1699,6 +1699,6 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherProfile( ) { }
+	virtual ~ILauncherProfile( ) = default;
 };
 

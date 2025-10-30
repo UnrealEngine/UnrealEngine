@@ -18,7 +18,7 @@ struct FColorGradingSpinBoxStyle : public FSlateWidgetStyle
 
 	ADVANCEDWIDGETS_API FColorGradingSpinBoxStyle();
 
-	virtual ~FColorGradingSpinBoxStyle() {}
+	virtual ~FColorGradingSpinBoxStyle() = default;
 
 	ADVANCEDWIDGETS_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 

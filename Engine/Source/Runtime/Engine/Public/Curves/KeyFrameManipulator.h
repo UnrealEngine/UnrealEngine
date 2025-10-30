@@ -72,7 +72,7 @@ public:
 		return *this;
 	}
 
-	virtual ~TKeyFrameManipulator() {}
+	virtual ~TKeyFrameManipulator() = default;
 
 private:
 

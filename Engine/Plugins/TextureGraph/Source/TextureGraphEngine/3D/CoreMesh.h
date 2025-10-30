@@ -44,7 +44,7 @@ class CoreMeshVertex_Decl : public FRenderResource
 	FVertexDeclarationRHIRef	_rhiDecl;			/// Declaration RHI
 
 public:
-	virtual						~CoreMeshVertex_Decl() override {}
+	virtual						~CoreMeshVertex_Decl() override = default;
 
 	virtual void				InitRHI(FRHICommandListBase& RHICmdList) override;
 	virtual void				ReleaseRHI() override;

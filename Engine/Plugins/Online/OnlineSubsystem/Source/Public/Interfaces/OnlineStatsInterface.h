@@ -258,7 +258,7 @@ class IOnlineStats
 {
 
 public:
-	virtual ~IOnlineStats() {};
+	virtual ~IOnlineStats() = default;
 
 public:
 	/**

@@ -23,5 +23,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IImgMediaScheduler() { }
+	virtual ~IImgMediaScheduler() = default;
 };

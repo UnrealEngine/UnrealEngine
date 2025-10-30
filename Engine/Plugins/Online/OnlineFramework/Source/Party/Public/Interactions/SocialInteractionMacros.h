@@ -14,7 +14,7 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnCustomIsInteractionAvailable, const US
 class ISocialInteractionWrapper
 {
 public:
-	virtual ~ISocialInteractionWrapper() {}
+	virtual ~ISocialInteractionWrapper() = default;
 
 	virtual FName GetInteractionName() const = 0;
 	virtual FText GetDisplayName(const USocialUser& User) const = 0;

@@ -47,7 +47,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaPoolable() { }
+	virtual ~IMediaPoolable() = default;
 };
 
 

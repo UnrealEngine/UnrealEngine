@@ -21,7 +21,7 @@ public:
 	};
 
 public:
-	virtual ~ITextInputMethodContext() {}
+	virtual ~ITextInputMethodContext() = default;
 
 	/**
 	 * Returns whether or not this context is currently composing.
@@ -154,7 +154,7 @@ public:
 	};
 
 public:
-	virtual ~ITextInputMethodChangeNotifier() {}
+	virtual ~ITextInputMethodChangeNotifier() = default;
 
 	virtual void NotifyLayoutChanged(const ELayoutChangeType ChangeType) = 0;
 	virtual void NotifySelectionChanged() = 0;
@@ -168,7 +168,7 @@ public:
 class ITextInputMethodSystem
 {
 public:
-	virtual ~ITextInputMethodSystem() {}
+	virtual ~ITextInputMethodSystem() = default;
 
 	/**
 	 * Called when a window is first created to allow the text input system to apply any default settings

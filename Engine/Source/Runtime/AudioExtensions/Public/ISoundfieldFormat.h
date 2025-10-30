@@ -103,7 +103,7 @@ ToType& DowncastSoundfieldRef(FromType& InRef)
 class ISoundfieldEncodingSettingsProxy
 {
 public:
-	virtual ~ISoundfieldEncodingSettingsProxy() {};
+	virtual ~ISoundfieldEncodingSettingsProxy() = default;
 
 	/** 
 	 * This should return a unique 
@@ -136,7 +136,7 @@ struct FAudioPluginInitializationParams;
 class ISoundfieldAudioPacket
 {
 public:
-	virtual ~ISoundfieldAudioPacket() {};
+	virtual ~ISoundfieldAudioPacket() = default;
 
 	/**
 	 * Read or write this packet to a byte buffer.
@@ -192,7 +192,7 @@ struct FSoundfieldEncoderInputData
 class ISoundfieldEncoderStream
 {
 public:
-	virtual ~ISoundfieldEncoderStream() {};
+	virtual ~ISoundfieldEncoderStream() = default;
 
 	virtual void Encode(const FSoundfieldEncoderInputData& InputData, ISoundfieldAudioPacket& OutputData) = 0;
 	virtual void EncodeAndMixIn(const FSoundfieldEncoderInputData& InputData, ISoundfieldAudioPacket& OutputData) = 0;
@@ -217,7 +217,7 @@ struct FSoundfieldDecoderOutputData
 class ISoundfieldDecoderStream
 {
 public:
-	virtual ~ISoundfieldDecoderStream() {};
+	virtual ~ISoundfieldDecoderStream() = default;
 
 	virtual void Decode(const FSoundfieldDecoderInputData& InputData, FSoundfieldDecoderOutputData& OutputData) = 0;
 	virtual void DecodeAndMixIn(const FSoundfieldDecoderInputData& InputData, FSoundfieldDecoderOutputData& OutputData) = 0;
@@ -226,7 +226,7 @@ public:
 class ISoundfieldTranscodeStream
 {
 public:
-	virtual ~ISoundfieldTranscodeStream() {};
+	virtual ~ISoundfieldTranscodeStream() = default;
 
 	virtual void Transcode(const ISoundfieldAudioPacket& InputData, const ISoundfieldEncodingSettingsProxy& InputSettings, ISoundfieldAudioPacket& OutputData, const ISoundfieldEncodingSettingsProxy& OutputSettings) = 0;
 	virtual void TranscodeAndMixIn(const ISoundfieldAudioPacket& InputData, const ISoundfieldEncodingSettingsProxy& InputSettings, ISoundfieldAudioPacket& PacketToMixTo, const ISoundfieldEncodingSettingsProxy& OutputSettings) = 0;
@@ -245,7 +245,7 @@ struct FSoundfieldMixerInputData
 class ISoundfieldMixerStream
 {
 public:
-	virtual ~ISoundfieldMixerStream() {};
+	virtual ~ISoundfieldMixerStream() = default;
 
 	virtual void MixTogether(const FSoundfieldMixerInputData& InputData, ISoundfieldAudioPacket& PacketToMixInto) = 0;
 };
@@ -344,7 +344,7 @@ public:
 class ISoundfieldEffectSettingsProxy
 {
 public:
-	virtual ~ISoundfieldEffectSettingsProxy() {};
+	virtual ~ISoundfieldEffectSettingsProxy() = default;
 };
 
 UCLASS(config = Engine, abstract, editinlinenew, BlueprintType, MinimalAPI)
@@ -370,7 +370,7 @@ private:
 class ISoundfieldEffectInstance
 {
 public:
-	virtual ~ISoundfieldEffectInstance() {};
+	virtual ~ISoundfieldEffectInstance() = default;
 
 	virtual void ProcessAudio(ISoundfieldAudioPacket& InOutPacket, const ISoundfieldEncodingSettingsProxy& EncodingSettings, const ISoundfieldEffectSettingsProxy& ProcessorSettings) = 0;
 };

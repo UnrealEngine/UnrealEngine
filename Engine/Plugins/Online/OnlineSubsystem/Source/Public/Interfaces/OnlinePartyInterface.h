@@ -442,7 +442,7 @@ class IOnlinePartyJoinInfo
 {
 public:
 	IOnlinePartyJoinInfo() {}
-	virtual ~IOnlinePartyJoinInfo() {}
+	virtual ~IOnlinePartyJoinInfo() = default;
 
 	virtual bool IsValid() const = 0;
 

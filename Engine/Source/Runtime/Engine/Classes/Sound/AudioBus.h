@@ -52,7 +52,7 @@ public:
 
 	FAudioBusProxy(const FAudioBusProxy& Other) = default;
 
-	virtual ~FAudioBusProxy() override {}
+	virtual ~FAudioBusProxy() override = default;
 
 	uint32 AudioBusId = uint32(INDEX_NONE);
 	int32 NumChannels = INDEX_NONE;

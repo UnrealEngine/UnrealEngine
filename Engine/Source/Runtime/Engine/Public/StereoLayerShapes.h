@@ -20,7 +20,7 @@ public:
 	/** Shape name is used to identify the shape type. */
 	virtual FName GetShapeName() = 0;
 	virtual IStereoLayerShape* Clone() const = 0;
-	virtual ~IStereoLayerShape() {}
+	virtual ~IStereoLayerShape() = default;
 };
 
 /** Quad layer is the default layer shape and contains no additional settings */

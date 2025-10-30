@@ -24,7 +24,7 @@ namespace BuildPatchServices
 	class IConstructorInstallChunkSource : public IConstructorChunkSource
 	{
 	public:
-		virtual ~IConstructorInstallChunkSource() {}
+		virtual ~IConstructorInstallChunkSource() = default;
 
 		// Return the chunks this source can provide.
 		virtual const TSet<FGuid>& GetAvailableChunks() const = 0;
@@ -91,7 +91,7 @@ namespace BuildPatchServices
 		};
 
 	public:
-		virtual ~IInstallChunkSourceStat() {}
+		virtual ~IInstallChunkSourceStat() = default;
 
 		/**
 		 * Called when a batch of chunks are going to be loaded.

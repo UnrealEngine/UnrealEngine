@@ -15,7 +15,7 @@ namespace UE::MovieScene
 	{
 		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, ILegacyPlayerProviderPlaybackCapability)
 
-		virtual ~ILegacyPlayerProviderPlaybackCapability() {}
+		virtual ~ILegacyPlayerProviderPlaybackCapability() = default;
 
 		virtual IMovieScenePlayer* CreateLegacyPlayer(TSharedRef<FSharedPlaybackState> InSharedPlaybackState) = 0;
 	};

@@ -1782,7 +1782,7 @@ namespace FramePro
 	public:
 		virtual void* Alloc(size_t size) = 0;
 		virtual void Free(void* p) = 0;
-		virtual ~Allocator() {}
+		virtual ~Allocator() = default;
 	};
 
 	//------------------------------------------------------------------------

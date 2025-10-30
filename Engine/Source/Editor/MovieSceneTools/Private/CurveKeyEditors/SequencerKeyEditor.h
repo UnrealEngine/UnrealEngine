@@ -21,7 +21,7 @@ struct INumericTypeInterface;
 template<typename ValueType>
 struct ISequencerKeyEditor
 {
-	virtual ~ISequencerKeyEditor(){}
+	virtual ~ISequencerKeyEditor()= default;
 
 	virtual TSharedPtr<INumericTypeInterface<ValueType>> GetNumericTypeInterface() const = 0;
 	virtual TOptional<ValueType> GetExternalValue() const = 0;

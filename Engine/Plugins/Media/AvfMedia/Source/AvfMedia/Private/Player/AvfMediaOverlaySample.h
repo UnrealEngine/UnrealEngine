@@ -21,7 +21,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FAvfMediaOverlaySample() { }
+	virtual ~FAvfMediaOverlaySample() = default;
 
 public:
 

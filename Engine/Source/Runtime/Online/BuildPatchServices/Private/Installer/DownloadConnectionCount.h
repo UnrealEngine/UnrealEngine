@@ -23,7 +23,7 @@ namespace BuildPatchServices
 		 * @return number of connections that should be approximately optimal.
 		*/
 		virtual uint32 GetAdjustedCount(uint32 NumProcessing, EBuildPatchDownloadHealth CurrentHealth) = 0;
-		virtual ~IDownloadConnectionCount() {}
+		virtual ~IDownloadConnectionCount() = default;
 	};
 
 

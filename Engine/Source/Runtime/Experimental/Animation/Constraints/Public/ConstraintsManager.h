@@ -76,7 +76,7 @@ class UTickableConstraint : public UObject
 	
 public:
 	UTickableConstraint() {}
-	virtual ~UTickableConstraint() {}
+	virtual ~UTickableConstraint() = default;
 
 	/** Returns the actual function that the tick function needs to evaluate. */
 	virtual FConstraintTickFunction::ConstraintFunction GetFunction() const PURE_VIRTUAL(GetFunction, return {};);

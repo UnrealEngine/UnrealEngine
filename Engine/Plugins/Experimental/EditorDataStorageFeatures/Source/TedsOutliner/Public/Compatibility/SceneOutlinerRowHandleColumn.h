@@ -25,7 +25,7 @@ public:
 	TEDSOUTLINER_API explicit FSceneOutlinerRowHandleColumn(ISceneOutliner& SceneOutliner);
 	TEDSOUTLINER_API explicit FSceneOutlinerRowHandleColumn(ISceneOutliner& SceneOutliner, const FGetRowHandle& InGetRowHandle);
 	
-	virtual ~FSceneOutlinerRowHandleColumn() {}
+	virtual ~FSceneOutlinerRowHandleColumn() = default;
 
 	TEDSOUTLINER_API static FName GetID();
 	

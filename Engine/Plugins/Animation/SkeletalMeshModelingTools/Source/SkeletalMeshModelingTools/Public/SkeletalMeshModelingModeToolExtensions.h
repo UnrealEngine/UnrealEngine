@@ -15,7 +15,7 @@
 class ISkeletalMeshModelingModeToolExtension : public IModelingModeToolExtension
 {
 public:
-	virtual ~ISkeletalMeshModelingModeToolExtension() override {}
+	virtual ~ISkeletalMeshModelingModeToolExtension() override = default;
 
 	static FName GetModularFeatureName()
 	{

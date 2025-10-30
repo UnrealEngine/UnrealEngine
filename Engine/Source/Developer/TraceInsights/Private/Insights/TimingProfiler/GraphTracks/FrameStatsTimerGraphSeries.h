@@ -17,7 +17,7 @@ class FFrameStatsTimerGraphSeries : public FTimingGraphSeries
 
 public:
 	FFrameStatsTimerGraphSeries(uint32 InTimerId, ETraceFrameType InFrameType) : TimerId(InTimerId), FrameType(InFrameType) {}
-	virtual ~FFrameStatsTimerGraphSeries() {}
+	virtual ~FFrameStatsTimerGraphSeries() = default;
 
 	uint32 GetTimerId() const { return TimerId; }
 	ETraceFrameType GetFrameType() const { return FrameType; }

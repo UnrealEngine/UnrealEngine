@@ -12,7 +12,7 @@ class FSingleThreadRunnable
 {
 public:
 
-	virtual ~FSingleThreadRunnable() { }
+	virtual ~FSingleThreadRunnable() = default;
 
 	/* Tick function. */
 	virtual void Tick() = 0;

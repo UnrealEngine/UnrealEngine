@@ -21,7 +21,7 @@ struct FHierarchicalSimplification;
 class FHierarchicalLODUtilities : public IHierarchicalLODUtilities
 {
 public:
-	~FHierarchicalLODUtilities() {}
+	~FHierarchicalLODUtilities() = default;
 	
 	virtual void ExtractSubActorsFromLODActor(AActor* Actor, TArray<AActor*>& InOutActors) override;
 	virtual float CalculateScreenSizeFromDrawDistance(const float SphereRadius, const FMatrix& ProjectionMatrix, const float Distance) override;

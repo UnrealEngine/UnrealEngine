@@ -15,7 +15,7 @@ class FWorldPersistentFolders : public FWorldFoldersImplementation
 
 public:
 	FWorldPersistentFolders(UWorldFolders& InWorldFolders);
-	virtual ~FWorldPersistentFolders() {}
+	virtual ~FWorldPersistentFolders() = default;
 
 	UNREALED_API static UActorFolder* GetActorFolder(const FFolder& InFolder, UWorld* InWorld, bool bInAllowCreate = false);
 

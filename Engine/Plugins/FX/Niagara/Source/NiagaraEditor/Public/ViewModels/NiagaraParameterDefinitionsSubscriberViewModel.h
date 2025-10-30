@@ -17,7 +17,7 @@ class UNiagaraScriptVariable;
 class INiagaraParameterDefinitionsSubscriberViewModel
 {
 public:
-	virtual ~INiagaraParameterDefinitionsSubscriberViewModel() {};
+	virtual ~INiagaraParameterDefinitionsSubscriberViewModel() = default;
 	
 	void SubscribeToParameterDefinitions(UNiagaraParameterDefinitions* NewParameterDefinitions);
 

@@ -17,7 +17,7 @@ namespace Geometry
 class FMeshResampleImageBaker : public FMeshImageBaker
 {
 public:
-	virtual ~FMeshResampleImageBaker() {}
+	virtual ~FMeshResampleImageBaker() = default;
 
 	//
 	// Required input data

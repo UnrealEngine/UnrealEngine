@@ -65,7 +65,7 @@ class ISceneGeometrySpatial
 {
 public:
 	ISceneGeometrySpatial();
-	virtual ~ISceneGeometrySpatial() {}
+	virtual ~ISceneGeometrySpatial() = default;
 
 	int32 GetID() const { return SpatialID; }
 

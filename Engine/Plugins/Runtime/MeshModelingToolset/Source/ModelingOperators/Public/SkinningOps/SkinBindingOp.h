@@ -35,7 +35,7 @@ enum class ESkinBindingType : uint8
 class FSkinBindingOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FSkinBindingOp() override {}
+	virtual ~FSkinBindingOp() override = default;
 	
 	// The transform hierarchy to bind to. Listed in the same order as the bones in the
 	// reference skeleton that this skeletal mesh is tied to.

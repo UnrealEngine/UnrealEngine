@@ -29,7 +29,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ILockableExtension)
 
-	virtual ~ILockableExtension(){}
+	virtual ~ILockableExtension()= default;
 
 	/** Returns whether this item is locked */
 	virtual ELockableLockState GetLockState() const = 0;

@@ -144,7 +144,7 @@ public:
 			bTrimKinematicConstraints)
 	{}
 
-	virtual ~FPBDBendingConstraints() override {}
+	virtual ~FPBDBendingConstraints() override = default;
 
 	using Base::SetProperties;
 

@@ -11,7 +11,7 @@ USTRUCT()
 struct CHOOSEREDITOR_API FChooserInitializer
 {
 	GENERATED_BODY()
-	virtual ~FChooserInitializer() {}
+	virtual ~FChooserInitializer() = default;
 
 	virtual UClass* OverrideClass(UClass* Class) const
 	{

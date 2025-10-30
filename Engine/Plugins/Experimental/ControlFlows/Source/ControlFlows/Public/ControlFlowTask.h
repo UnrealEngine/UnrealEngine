@@ -11,7 +11,7 @@ public:
 	FControlFlowSubTaskBase() {}
 	FControlFlowSubTaskBase(const FString& TaskName);
 
-	virtual ~FControlFlowSubTaskBase() {}
+	virtual ~FControlFlowSubTaskBase() = default;
 
 	const FString& GetTaskName() const { return DebugName; }
 	void SetOwningNode(TSharedRef<FControlFlowNode_Task> InNode) { OwningNode = InNode; }

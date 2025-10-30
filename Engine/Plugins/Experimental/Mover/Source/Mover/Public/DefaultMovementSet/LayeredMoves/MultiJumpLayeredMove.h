@@ -19,7 +19,7 @@ struct FLayeredMove_MultiJump : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_MultiJump();
-	virtual ~FLayeredMove_MultiJump() {}
+	virtual ~FLayeredMove_MultiJump() = default;
 
 	/** Maximum Jumps an actor could perform while in the air */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Jumping", meta = (ClampMin = "1", UIMin = "1"))

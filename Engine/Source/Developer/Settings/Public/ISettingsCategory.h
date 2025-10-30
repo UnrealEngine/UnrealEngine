@@ -59,7 +59,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISettingsCategory() { }
+	virtual ~ISettingsCategory() = default;
 };
 
 

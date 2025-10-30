@@ -16,7 +16,7 @@ struct FPIEPreviewWindowStyle : public FSlateWidgetStyle
 
 	PIEPREVIEWDEVICEPROFILESELECTOR_API FPIEPreviewWindowStyle();
 
-	virtual ~FPIEPreviewWindowStyle() {}
+	virtual ~FPIEPreviewWindowStyle() = default;
 
 	PIEPREVIEWDEVICEPROFILESELECTOR_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 

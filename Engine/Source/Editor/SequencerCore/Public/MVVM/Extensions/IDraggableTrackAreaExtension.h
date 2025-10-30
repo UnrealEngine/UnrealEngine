@@ -23,7 +23,7 @@ class FViewModel;
 class IDragOperation
 {
 public:
-	virtual ~IDragOperation() {}
+	virtual ~IDragOperation() = default;
 
 	/** Adds a time that the drag operation will snap to */
 	virtual void AddSnapTime(FFrameNumber SnapTime) = 0;
@@ -41,7 +41,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDraggableTrackAreaExtension)
 
-	virtual ~IDraggableTrackAreaExtension(){}
+	virtual ~IDraggableTrackAreaExtension()= default;
 
 	/** Returns whether the model can be dragged */
 	virtual bool CanDrag() const = 0;

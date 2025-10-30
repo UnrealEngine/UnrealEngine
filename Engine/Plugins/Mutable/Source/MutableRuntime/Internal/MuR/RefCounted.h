@@ -87,7 +87,7 @@ namespace UE::Mutable::Private
 		virtual int32 GetDataSize() const = 0;
 
 		/** */
-		virtual ~FResource() {}
+		virtual ~FResource() = default;
 
 	};
 }

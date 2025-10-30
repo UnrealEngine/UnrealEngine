@@ -11,7 +11,7 @@ class IPropertyTableCellPresenter;
 class IPropertyTableCustomColumn
 {
 public:
-	virtual ~IPropertyTableCustomColumn() {}
+	virtual ~IPropertyTableCustomColumn() = default;
 
 	virtual bool Supports( const TSharedRef< IPropertyTableColumn >& Column, const TSharedRef< IPropertyTableUtilities >& Utilities ) const = 0;
 

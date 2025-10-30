@@ -36,7 +36,7 @@ public:
 protected:
 
 	/** Forbidden. Manage with the Ptr<> template. */
-	virtual ~NodeModifierMeshTransformWithBone() override {}
+	virtual ~NodeModifierMeshTransformWithBone() override = default;
 
 private:
 

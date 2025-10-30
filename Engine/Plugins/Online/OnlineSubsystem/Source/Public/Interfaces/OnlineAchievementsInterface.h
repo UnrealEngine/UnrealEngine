@@ -98,7 +98,7 @@ struct FOnlineAchievementDesc
 class IOnlineAchievements
 {
 public:
-	virtual ~IOnlineAchievements() {}
+	virtual ~IOnlineAchievements() = default;
 
 	/**
 	 * Write the achievements provided to the server

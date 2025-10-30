@@ -30,7 +30,7 @@ namespace Metasound
 			const FGraphRenderCost* GraphRenderCost = nullptr;
 		};
 
-		virtual ~IOperator() {}
+		virtual ~IOperator() = default;
 
 		/** GetInputs() has been deprecated in favor of BindInputs(...). Please update
 		 * your code by removing the implementation to GetInputs() and implementing

@@ -15,7 +15,7 @@ struct FNavigationDirtyArea;
 class FNavDataGenerator : public TSharedFromThis<FNavDataGenerator, ESPMode::ThreadSafe>
 {
 public:
-	virtual ~FNavDataGenerator() {}
+	virtual ~FNavDataGenerator() = default;
 
 	/** Rebuilds all known navigation data */
 	virtual bool RebuildAll() { return false; };

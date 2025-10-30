@@ -146,5 +146,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~INetworkFileSystemModule( ) { }
+	virtual ~INetworkFileSystemModule( ) = default;
 };

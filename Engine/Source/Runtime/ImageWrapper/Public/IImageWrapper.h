@@ -459,5 +459,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IImageWrapper() { }
+	virtual ~IImageWrapper() = default;
 };

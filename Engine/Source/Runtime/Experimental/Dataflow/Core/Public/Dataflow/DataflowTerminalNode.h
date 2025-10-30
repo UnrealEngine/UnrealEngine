@@ -35,7 +35,7 @@ struct FDataflowTerminalNode : public FDataflowNode
 		: Super(Param,InGuid) {
 	}
 
-	virtual ~FDataflowTerminalNode() { }
+	virtual ~FDataflowTerminalNode() = default;
 
 	static FName StaticType() { return FName("FDataflowTerminalNode"); }
 

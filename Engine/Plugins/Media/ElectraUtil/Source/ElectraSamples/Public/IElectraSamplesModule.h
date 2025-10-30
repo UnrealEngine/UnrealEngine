@@ -13,7 +13,7 @@ class IElectraSamplesModule
 {
 public:
 
-	virtual ~IElectraSamplesModule() { }
+	virtual ~IElectraSamplesModule() = default;
 
 private:
 };

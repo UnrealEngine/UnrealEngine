@@ -2397,7 +2397,7 @@ struct FRigElement
 		: Name(NAME_None)
 		, Index(INDEX_NONE)
 	{}
-	virtual ~FRigElement() {}
+	virtual ~FRigElement() = default;
 	
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = FRigElement)
 	FName Name;

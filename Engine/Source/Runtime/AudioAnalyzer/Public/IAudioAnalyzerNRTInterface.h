@@ -37,7 +37,7 @@ namespace Audio
 	class IAnalyzerNRTSettings
 	{
 		public:
-			virtual ~IAnalyzerNRTSettings() {};
+			virtual ~IAnalyzerNRTSettings() = default;
 	};
 
 	/** IAnalyzerNRTResult
@@ -48,7 +48,7 @@ namespace Audio
 	class IAnalyzerNRTResult
 	{
 	public:
-		virtual ~IAnalyzerNRTResult() {};
+		virtual ~IAnalyzerNRTResult() = default;
 
 		// This is used to define how to serialize this instance of results for remote profiling.
 		virtual void Serialize(FArchive& Archive) = 0;
@@ -75,7 +75,7 @@ namespace Audio
 	class IAnalyzerNRTWorker
 	{
 	public:
-		virtual ~IAnalyzerNRTWorker() {};
+		virtual ~IAnalyzerNRTWorker() = default;
 
 		/** 
 		 * Perform analysis of an audio stream.
@@ -96,7 +96,7 @@ namespace Audio
 	class IAnalyzerNRTFactory : public IModularFeature
 	{
 	public:
-		virtual ~IAnalyzerNRTFactory() {};
+		virtual ~IAnalyzerNRTFactory() = default;
 
 		// Supplied unique name of IAnalyzerNRTFactory to enable querying of added 
 		// analyzer factories

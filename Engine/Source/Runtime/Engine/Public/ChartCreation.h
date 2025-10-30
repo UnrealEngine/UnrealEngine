@@ -127,7 +127,7 @@ public:
 	virtual void StartCharting()=0;
 	virtual void ProcessFrame(const FFrameData& FrameData)=0;
 	virtual void StopCharting()=0;
-	virtual ~IPerformanceDataConsumer() {}
+	virtual ~IPerformanceDataConsumer() = default;
 };
 
 //////////////////////////////////////////////////////////////////////
@@ -458,7 +458,7 @@ public:
 	{
 	}
 
-	virtual ~FDumpFPSChartToEndpoint() { }
+	virtual ~FDumpFPSChartToEndpoint() = default;
 
 protected:
 	double WallClockTimeFromStartOfCharting; // This can be much larger than TotalTime if the chart was paused or long frames were omitted

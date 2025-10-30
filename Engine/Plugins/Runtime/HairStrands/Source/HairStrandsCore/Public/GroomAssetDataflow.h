@@ -23,7 +23,7 @@ class UDataflowGroomContent : public UDataflowSkeletalContent
 
 public:
 	UE_API UDataflowGroomContent();
-	virtual ~UDataflowGroomContent() override {}
+	virtual ~UDataflowGroomContent() override = default;
 	
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

@@ -15,7 +15,7 @@ struct FMovieSceneBaseCacheParams
 
 	/** Constructor/Destructor */
 	MOVIESCENETRACKS_API FMovieSceneBaseCacheParams();
-	virtual ~FMovieSceneBaseCacheParams() {}
+	virtual ~FMovieSceneBaseCacheParams() = default;
 
 	/** Gets the animation sequence length, not modified by play rate */
 	virtual float GetSequenceLength() const {return 0.0f;}

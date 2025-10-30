@@ -144,7 +144,7 @@ namespace BuildPatchServices
 		typedef TFunction<void()> FOnErrorDelegate;
 
 	public:
-		virtual ~IInstallerError() {}
+		virtual ~IInstallerError() = default;
 
 		/**
 		 * Get if there has been a fatal error reported.

@@ -26,7 +26,7 @@ struct FDVRStreamingStatus
 class IDVRStreamingSystem
 {
 public:
-	virtual ~IDVRStreamingSystem() { }
+	virtual ~IDVRStreamingSystem() = default;
 
 	/** Fetches the current status of streaming */
 	virtual void GetStreamingStatus(FDVRStreamingStatus &StreamingStatus) = 0;

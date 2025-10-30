@@ -26,7 +26,7 @@ struct IGeometryCacheStreamingManager : public IStreamingManager
 	IGeometryCacheStreamingManager() {}
 
 	/** Virtual destructor */
-	virtual ~IGeometryCacheStreamingManager() {}
+	virtual ~IGeometryCacheStreamingManager() = default;
 
 	/** Getter of the singleton */
 	GEOMETRYCACHE_API static struct IGeometryCacheStreamingManager& Get();

@@ -43,7 +43,7 @@ class FCEFTextInputMethodContext : public ITextInputMethodContext
 {
 public:
 
-	virtual ~FCEFTextInputMethodContext() {}
+	virtual ~FCEFTextInputMethodContext() = default;
 
 	static TSharedRef<FCEFTextInputMethodContext> Create(const TSharedRef<FCEFImeHandler>& InOwner);
 

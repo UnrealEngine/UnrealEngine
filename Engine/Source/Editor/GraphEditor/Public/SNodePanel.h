@@ -230,7 +230,7 @@ struct FZoomLevelsContainer
 	virtual EGraphZoomLimitHandling GetZoomLimitHandling() const { return EGraphZoomLimitHandling::Default; }
 	
 	// Necessary for Mac OS X to compile 'delete <pointer_to_this_object>;'
-	virtual ~FZoomLevelsContainer( void ) {};
+	virtual ~FZoomLevelsContainer( void ) = default;
 };
 
 struct FGraphSelectionManager : public FGCObject

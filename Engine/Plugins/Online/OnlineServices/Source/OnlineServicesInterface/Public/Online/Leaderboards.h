@@ -97,7 +97,7 @@ struct FReadEntriesAroundUser
 class ILeaderboards
 {
 public:
-	virtual ~ILeaderboards() {};
+	virtual ~ILeaderboards() = default;
 
 	/**
 	 * Read leaderboard entries for specific users

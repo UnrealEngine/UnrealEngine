@@ -32,7 +32,7 @@ namespace Audio
 	class IAnalyzerSettings
 	{
 	public:
-		virtual ~IAnalyzerSettings() {};
+		virtual ~IAnalyzerSettings() = default;
 	};
 
 	/** IAnalyzerResult
@@ -43,7 +43,7 @@ namespace Audio
 	class IAnalyzerResult
 	{
 	public:
-		virtual ~IAnalyzerResult() {};
+		virtual ~IAnalyzerResult() = default;
 	};
 
 	/** IAnalyzerControls
@@ -54,14 +54,14 @@ namespace Audio
 	class IAnalyzerControls
 	{
 	public:
-		virtual ~IAnalyzerControls() {};
+		virtual ~IAnalyzerControls() = default;
 	};
 
 	// An audio analyzer worker
 	class IAnalyzerWorker
 	{
 	public:
-		virtual ~IAnalyzerWorker() {};
+		virtual ~IAnalyzerWorker() = default;
 
 		virtual void Analyze(TArrayView<const float> InAudio, IAnalyzerResult* OutResult) = 0;
 
@@ -73,7 +73,7 @@ namespace Audio
 	class IAnalyzerFactory : public IModularFeature
 	{
 	public:
-		virtual ~IAnalyzerFactory() {};
+		virtual ~IAnalyzerFactory() = default;
 
 		// Supplied unique name of IAnalyzerFactory to enable querying of added 
 		// analyzer factories

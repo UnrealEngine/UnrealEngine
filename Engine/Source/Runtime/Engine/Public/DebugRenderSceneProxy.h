@@ -446,7 +446,7 @@ struct FDebugDrawDelegateHelper
 		, FarClippingDistance(0.0)
 	{}
 
-	virtual ~FDebugDrawDelegateHelper() {}
+	virtual ~FDebugDrawDelegateHelper() = default;
 
 protected:
 	typedef TArray<FDebugRenderSceneProxy::FText3d> TextArray;

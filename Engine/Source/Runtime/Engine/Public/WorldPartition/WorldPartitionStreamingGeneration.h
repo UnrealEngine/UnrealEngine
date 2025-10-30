@@ -57,7 +57,7 @@ public:
 		bIsUnsaved = bInUnsaved;
 	}
 		
-	virtual ~FStreamingGenerationActorDescView() {}
+	virtual ~FStreamingGenerationActorDescView() = default;
 
 	//~ Begin FWorldPartitionActorDescInstanceView interface
 	ENGINE_API virtual FName GetRuntimeGrid() const override;

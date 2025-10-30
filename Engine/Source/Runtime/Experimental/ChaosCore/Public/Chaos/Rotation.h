@@ -41,7 +41,7 @@ namespace Chaos
 	{
 	private:
 		TRotation() {}
-		~TRotation() {}
+		~TRotation() = default;
 	};
 
 	template<>

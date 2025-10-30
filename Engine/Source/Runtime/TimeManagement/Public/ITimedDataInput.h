@@ -92,7 +92,7 @@ public:
 	static TIMEMANAGEMENT_API double ConvertFrameOffsetInSecondOffset(double Frames, FFrameRate Rate);
 	
 public:
-	virtual ~ITimedDataInput() {}
+	virtual ~ITimedDataInput() = default;
 	
 	/** Get the name used when displayed. */
 	virtual FText GetDisplayName() const = 0;

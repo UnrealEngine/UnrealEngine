@@ -23,7 +23,7 @@ public:	\
 class FSocialChatMessage : public TSharedFromThis<FSocialChatMessage>
 {
 public:
-	virtual ~FSocialChatMessage() {}
+	virtual ~FSocialChatMessage() = default;
 
 	const FString& GetMessageBody() const { return MessageBody; }
 	const FDateTime& GetTimestamp() const { return Timestamp; }

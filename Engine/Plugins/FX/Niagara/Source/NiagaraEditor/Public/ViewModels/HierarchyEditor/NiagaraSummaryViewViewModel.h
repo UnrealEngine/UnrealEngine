@@ -39,7 +39,7 @@ class UNiagaraHierarchyModuleInput : public UHierarchyItem
 
 public:
 	UNiagaraHierarchyModuleInput() {}
-	virtual ~UNiagaraHierarchyModuleInput() override {}
+	virtual ~UNiagaraHierarchyModuleInput() override = default;
 
 	NIAGARAEDITOR_API void Initialize(const UNiagaraNodeFunctionCall& FunctionCall, FGuid InputGuid);
 
@@ -64,7 +64,7 @@ class UNiagaraHierarchyAssignmentInput : public UHierarchyItem
 
 public:
 	UNiagaraHierarchyAssignmentInput() {}
-	virtual ~UNiagaraHierarchyAssignmentInput() override {}
+	virtual ~UNiagaraHierarchyAssignmentInput() override = default;
 
 	NIAGARAEDITOR_API void Initialize(const UNiagaraNodeAssignment& AssignmentNode, FName AssignmentTarget);
 

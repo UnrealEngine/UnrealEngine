@@ -209,7 +209,7 @@ class UMovieSceneTrack
 public:
 
 	MOVIESCENE_API UMovieSceneTrack(const FObjectInitializer& InInitializer);
-	~UMovieSceneTrack() {};
+	~UMovieSceneTrack() = default;
 
 public:
 

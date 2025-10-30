@@ -252,7 +252,7 @@ typedef FOnUnexpectedPurchaseReceipt::FDelegate FOnUnexpectedPurchaseReceiptDele
 class IOnlinePurchase
 {
 public:
-	virtual ~IOnlinePurchase() {}
+	virtual ~IOnlinePurchase() = default;
 
 	/**
 	 * Determine if user is allowed to purchase from store 

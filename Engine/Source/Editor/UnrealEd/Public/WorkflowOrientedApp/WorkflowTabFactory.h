@@ -22,7 +22,7 @@ public:
 	// The type of this payload
 	const FName PayloadType;
 public:
-	virtual ~FTabPayload() {}
+	virtual ~FTabPayload() = default;
 
 	// Is this payload equal to the other one?
 	virtual bool IsEqual(const TSharedRef<FTabPayload>& OtherPayload) const
@@ -88,7 +88,7 @@ protected:
 	TWeakPtr<class FAssetEditorToolkit> HostingApp;
 
 public:
-	virtual ~FWorkflowTabFactory() {}
+	virtual ~FWorkflowTabFactory() = default;
 
 	// Creates a toolkit tab given the spawning information
 	UNREALED_API virtual TSharedRef<SDockTab> SpawnTab(const FWorkflowTabSpawnInfo& Info) const;

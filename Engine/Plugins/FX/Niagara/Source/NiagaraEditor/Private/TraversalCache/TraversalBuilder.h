@@ -55,7 +55,7 @@ public:
 	class IGraphNodeHandler
 	{
 	public:
-		virtual ~IGraphNodeHandler() { }
+		virtual ~IGraphNodeHandler() = default;
 
 		virtual bool IsNoop() const = 0;
 

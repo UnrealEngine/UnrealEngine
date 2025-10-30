@@ -27,7 +27,7 @@ public:
 	/** Declare constructors inline so this can be a header only class */
 	UE_FORCEINLINE_HINT FAssetBundleEntry() {}
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_FORCEINLINE_HINT ~FAssetBundleEntry() {}
+	UE_FORCEINLINE_HINT ~FAssetBundleEntry() = default;
 	// Explicitly declared constructors/operators because we explicitly declared the destructor to hide deprecation warnings.
 	// These can be removed along with the destructor after deprecation.
 	FAssetBundleEntry(const FAssetBundleEntry&) = default;
@@ -85,7 +85,7 @@ public:
 
 	/** Declare constructors inline so this can be a header only class */
 	UE_FORCEINLINE_HINT FAssetBundleData() {}
-	UE_FORCEINLINE_HINT ~FAssetBundleData() {}
+	UE_FORCEINLINE_HINT ~FAssetBundleData() = default;
 	FAssetBundleData(const FAssetBundleData&) = default;
 	FAssetBundleData(FAssetBundleData&&) = default;
 	FAssetBundleData& operator=(const FAssetBundleData&) = default;

@@ -401,7 +401,7 @@ struct FPropertyAccessLibraryCompilerArgs
 class IPropertyAccessEditor : public IModularFeature
 {
 public:
-	virtual ~IPropertyAccessEditor() {}
+	virtual ~IPropertyAccessEditor() = default;
 
 	/** 
 	 * Make a property binding widget.

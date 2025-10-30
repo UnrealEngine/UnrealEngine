@@ -62,7 +62,7 @@ public:
 		bool bIsOnClass = false;
 	};
 
-	virtual ~IAnimBlueprintCompilationContext() {}
+	virtual ~IAnimBlueprintCompilationContext() = default;
 
 	// Get a compilation context from a kismet compiler context assuming that it is an FAnimBlueprintCompilerContext
 	static UE_API TUniquePtr<IAnimBlueprintCompilationContext> Get(FKismetCompilerContext& InKismetCompiler);

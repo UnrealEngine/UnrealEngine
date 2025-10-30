@@ -17,7 +17,7 @@ public:
 
 	FPropertyTableColumn( const TSharedRef< IPropertyTable >& InTable, const TWeakObjectPtr< UObject >& InObject, const TSharedRef< FPropertyPath >& InPartialPropertyPath );
 
-	virtual ~FPropertyTableColumn() {}
+	virtual ~FPropertyTableColumn() = default;
 
 	//~ Begin IPropertyTable Interface
 

@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		virtual ~NodeMatrix() override {}
+		virtual ~NodeMatrix() override = default;
 
 	private:
 

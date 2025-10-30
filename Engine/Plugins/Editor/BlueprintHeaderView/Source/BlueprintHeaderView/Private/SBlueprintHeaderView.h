@@ -34,7 +34,7 @@ namespace HeaderViewSyntaxDecorators
 /** A base class for List Items in the Header View */
 struct FHeaderViewListItem : public TSharedFromThis<FHeaderViewListItem>
 {
-	virtual ~FHeaderViewListItem() {};
+	virtual ~FHeaderViewListItem() = default;
 
 	/** Creates the widget for this list item */
 	TSharedRef<SWidget> GenerateWidgetForItem();

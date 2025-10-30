@@ -12,7 +12,7 @@ class FMovieSceneLiveLinkSource : public ILiveLinkSource, public TSharedFromThis
 {
 public:
 	FMovieSceneLiveLinkSource();
-	virtual ~FMovieSceneLiveLinkSource() {}
+	virtual ~FMovieSceneLiveLinkSource() = default;
 	static TSharedPtr<FMovieSceneLiveLinkSource> CreateLiveLinkSource(const FLiveLinkSubjectPreset& SubjectPreset);
 	static void RemoveLiveLinkSource(TSharedPtr<FMovieSceneLiveLinkSource> Source);
 	void PublishLiveLinkStaticData(FLiveLinkStaticDataStruct& StaticData);

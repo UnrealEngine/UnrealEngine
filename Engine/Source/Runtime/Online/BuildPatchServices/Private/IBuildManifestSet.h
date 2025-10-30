@@ -84,7 +84,7 @@ namespace BuildPatchServices
 	class IBuildManifestSet
 	{
 	public:
-		virtual ~IBuildManifestSet() {}
+		virtual ~IBuildManifestSet() = default;
 
 		// Manifest info
 		virtual void GetInstallResumeIds(TSet<FString>& ResumeIds, bool bIncludeLegacy) const = 0;

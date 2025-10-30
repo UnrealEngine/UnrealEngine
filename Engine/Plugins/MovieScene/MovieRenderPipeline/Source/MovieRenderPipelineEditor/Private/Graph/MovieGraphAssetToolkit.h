@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -29,7 +29,7 @@ class FMovieGraphAssetToolkit :  public FAssetEditorToolkit
 {
 public:
 	FMovieGraphAssetToolkit();
-	virtual ~FMovieGraphAssetToolkit() override {}
+	virtual ~FMovieGraphAssetToolkit() override = default;
 
 	//~ Begin FAssetEditorToolkit interface
 	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;

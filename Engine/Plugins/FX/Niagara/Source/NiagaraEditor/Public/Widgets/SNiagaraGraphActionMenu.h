@@ -25,7 +25,7 @@ struct FNiagaraGraphActionMenuFilter
 	FNiagaraGraphActionMenuFilter()
 	{}
 
-	virtual ~FNiagaraGraphActionMenuFilter() {}
+	virtual ~FNiagaraGraphActionMenuFilter() = default;
 
 	virtual bool PassesFilter(const FNiagaraAction_NewNode& Item) const = 0;
 	virtual TSharedRef<SWidget> GenerateWidget() = 0;

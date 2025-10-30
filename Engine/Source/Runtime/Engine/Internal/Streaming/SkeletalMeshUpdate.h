@@ -63,7 +63,7 @@ class FSkeletalMeshUpdate : public TRenderAssetUpdate<FSkelMeshUpdateContext>
 public:
 	FSkeletalMeshUpdate(const USkeletalMesh* InMesh);
 
-	virtual ~FSkeletalMeshUpdate() {}
+	virtual ~FSkeletalMeshUpdate() = default;
 
 	virtual void Abort()
 	{
@@ -146,7 +146,7 @@ class FSkeletalMeshStreamOut : public FSkeletalMeshUpdate
 public:
 	FSkeletalMeshStreamOut(const USkeletalMesh* InMesh);
 
-	virtual ~FSkeletalMeshStreamOut() {}
+	virtual ~FSkeletalMeshStreamOut() = default;
 
 private:
 
@@ -172,7 +172,7 @@ class FSkeletalMeshStreamIn_IO : public FSkeletalMeshStreamIn
 public:
 	FSkeletalMeshStreamIn_IO(const USkeletalMesh* InMesh, bool bHighPrio, EThreadType CreateResourcesThread);
 
-	virtual ~FSkeletalMeshStreamIn_IO() {}
+	virtual ~FSkeletalMeshStreamIn_IO() = default;
 
 	virtual void Abort() override;
 
@@ -242,7 +242,7 @@ class FSkeletalMeshStreamIn_DDC : public FSkeletalMeshStreamIn
 public:
 	FSkeletalMeshStreamIn_DDC(const USkeletalMesh* InMesh, EThreadType CreateResourcesThread);
 
-	virtual ~FSkeletalMeshStreamIn_DDC() {}
+	virtual ~FSkeletalMeshStreamIn_DDC() = default;
 
 protected:
 	void LoadNewLODsFromDDC(const FContext& Context);

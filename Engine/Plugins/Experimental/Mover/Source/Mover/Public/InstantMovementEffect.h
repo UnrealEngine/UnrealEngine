@@ -54,7 +54,7 @@ struct FInstantMovementEffect
 
 	FInstantMovementEffect() { }
 
-	virtual ~FInstantMovementEffect() { }
+	virtual ~FInstantMovementEffect() = default;
 	
 	// @return newly allocated copy of this FInstantMovementEffect. Must be overridden by child classes
 	UE_API virtual FInstantMovementEffect* Clone() const;

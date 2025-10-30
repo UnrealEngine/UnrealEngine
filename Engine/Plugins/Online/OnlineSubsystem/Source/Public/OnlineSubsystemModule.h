@@ -113,7 +113,7 @@ public:
 	FOnlineSubsystemModule() :
 		DefaultPlatformService(NAME_None)
 	{}
-	virtual ~FOnlineSubsystemModule() {}
+	virtual ~FOnlineSubsystemModule() = default;
 
 	/** 
 	 * Main entry point for accessing an online subsystem by name

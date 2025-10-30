@@ -46,7 +46,7 @@ public:
 	* Virtual destructor so that child implementations are guaranteed a chance
 	* to clean up any resources they allocated.
 	*/
-	virtual ~IQueuedWorkInternalData() { }
+	virtual ~IQueuedWorkInternalData() = default;
 };
 
 /**
@@ -102,7 +102,7 @@ public:
 	 * Virtual destructor so that child implementations are guaranteed a chance
 	 * to clean up any resources they allocated.
 	 */
-	virtual ~IQueuedWork() { }
+	virtual ~IQueuedWork() = default;
 
 	/**
 	* Internal data can be used by the pool

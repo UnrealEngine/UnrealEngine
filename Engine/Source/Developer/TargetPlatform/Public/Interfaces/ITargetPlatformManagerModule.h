@@ -203,5 +203,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	~ITargetPlatformManagerModule() { }
+	~ITargetPlatformManagerModule() = default;
 };

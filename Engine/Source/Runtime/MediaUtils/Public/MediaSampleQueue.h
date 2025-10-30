@@ -44,7 +44,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~TMediaSampleQueue() { }
+	virtual ~TMediaSampleQueue() = default;
 
 public:
 

@@ -27,5 +27,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IElectraProtronModule() { }
+	virtual ~IElectraProtronModule() = default;
 };

@@ -16,7 +16,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IRichTextMarkupParser() {}
+	virtual ~IRichTextMarkupParser() = default;
 
 	/**
 	 * Processes the provided Input string producing a set of FTextLineParseResults and a output string stripped of any markup.

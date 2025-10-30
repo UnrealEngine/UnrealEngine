@@ -247,7 +247,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISettingsSection() { }
+	virtual ~ISettingsSection() = default;
 };
 
 

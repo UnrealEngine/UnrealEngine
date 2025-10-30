@@ -83,7 +83,7 @@ struct FChooserPropertyBinding
 {
 	GENERATED_BODY()
 
-	virtual ~FChooserPropertyBinding() {}
+	virtual ~FChooserPropertyBinding() = default;
 	
 	UPROPERTY()
 	TArray<FName> PropertyBindingChain;

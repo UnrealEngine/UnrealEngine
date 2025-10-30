@@ -15,7 +15,7 @@ namespace BuildPatchServices
 	class IConstructorChunkSource
 	{
 	public:
-		virtual ~IConstructorChunkSource() {}
+		virtual ~IConstructorChunkSource() = default;
 
 		DECLARE_DELEGATE_FourParams(FChunkRequestCompleteDelegate, const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr);
 
@@ -33,7 +33,7 @@ namespace BuildPatchServices
 	class IChunkSource
 	{
 	public:
-		virtual ~IChunkSource() {}
+		virtual ~IChunkSource() = default;
 
 		/**
 		 * Gets the chunk data for the given id if this source has that chunk.

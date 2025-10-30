@@ -83,7 +83,7 @@ private:
 	class IComponentWrapper
 	{
 	public:
-		virtual ~IComponentWrapper() {}
+		virtual ~IComponentWrapper() = default;
 		virtual void* GetBase() = 0;
 		virtual void AssignBaseSharedPtr(void* OutSP) = 0;
 		virtual bool IsA(FOnlineTypeName TypeName) const = 0;

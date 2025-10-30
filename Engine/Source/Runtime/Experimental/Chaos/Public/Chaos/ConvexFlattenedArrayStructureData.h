@@ -31,7 +31,7 @@ namespace Chaos
 		{
 		public:
 			FConvexFlattenedArrayStructureData() {}
-			~FConvexFlattenedArrayStructureData() {}
+			~FConvexFlattenedArrayStructureData() = default;
 		};
 
 		// A container for the convex structure data arrays.

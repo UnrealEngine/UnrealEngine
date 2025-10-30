@@ -11,7 +11,7 @@ class FLocalizedAssetTools : public ILocalizedAssetTools
 {
 public:
 	FLocalizedAssetTools();
-	virtual ~FLocalizedAssetTools() {}
+	virtual ~FLocalizedAssetTools() = default;
 
 	// ILocalizedAssetTools implementations
 

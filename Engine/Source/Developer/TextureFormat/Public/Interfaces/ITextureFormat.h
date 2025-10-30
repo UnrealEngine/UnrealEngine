@@ -837,5 +837,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ITextureFormat() { }
+	virtual ~ITextureFormat() = default;
 };

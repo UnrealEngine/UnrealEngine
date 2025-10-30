@@ -26,7 +26,7 @@ namespace UE::Learning
     /** Interface for communicating with an external trainer process. */
 	struct IExternalTrainer
 	{
-		virtual ~IExternalTrainer() {}
+		virtual ~IExternalTrainer() = default;
 
 		/** Returns true if this trainer is valid. Otherwise, false. */
 		virtual bool IsValid() = 0;

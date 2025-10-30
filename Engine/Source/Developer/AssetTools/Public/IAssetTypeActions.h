@@ -28,7 +28,7 @@ class IAssetTypeActions : public TSharedFromThis<IAssetTypeActions>
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAssetTypeActions(){}
+	virtual ~IAssetTypeActions()= default;
 
 	/**
 	 * Returns if this is actually just an UAssetDefinition.  Which doesn't exist in this module.  UAssetDefinition

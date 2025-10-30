@@ -29,7 +29,7 @@ struct FRigBone: public FRigElement
 		, Type(ERigBoneType::Imported)
 	{
 	}
-	virtual ~FRigBone() {}
+	virtual ~FRigBone() = default;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = FRigElement)
 	FName ParentName;

@@ -55,7 +55,7 @@ protected:
 
 	/** Default constructor */
 	ISceneOutlinerTreeItem(FSceneOutlinerTreeItemType InType) : Parent(nullptr), TreeType(InType) {}
-	virtual ~ISceneOutlinerTreeItem() {}
+	virtual ~ISceneOutlinerTreeItem() = default;
 
 	/** This item's parent, if any. */
 	mutable TWeakPtr<ISceneOutlinerTreeItem> Parent;

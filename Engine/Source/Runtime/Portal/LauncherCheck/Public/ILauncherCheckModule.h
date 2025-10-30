@@ -60,5 +60,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherCheckModule() { }
+	virtual ~ILauncherCheckModule() = default;
 };

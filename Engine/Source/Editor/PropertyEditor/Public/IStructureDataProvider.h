@@ -57,7 +57,7 @@
 class IStructureDataProvider
 {
 public:
-	virtual ~IStructureDataProvider() {}
+	virtual ~IStructureDataProvider() = default;
 
 	/** @return true if we have any data instances. */
 	virtual bool IsValid() const = 0;

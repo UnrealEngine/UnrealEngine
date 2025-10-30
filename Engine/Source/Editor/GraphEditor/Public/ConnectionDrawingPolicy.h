@@ -145,7 +145,7 @@ protected:
 	
 	FMarqueeRect SliceLine;
 public:
-	virtual ~FConnectionDrawingPolicy() {}
+	virtual ~FConnectionDrawingPolicy() = default;
 	
 	UE_API FConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements);
 

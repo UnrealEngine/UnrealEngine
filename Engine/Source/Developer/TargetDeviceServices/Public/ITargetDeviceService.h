@@ -152,5 +152,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ITargetDeviceService() { }
+	virtual ~ITargetDeviceService() = default;
 };

@@ -51,7 +51,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~FFileManagerGeneric( ) { }
+	virtual ~FFileManagerGeneric( ) = default;
 
 public:
 

@@ -21,7 +21,7 @@ public:
 
 	struct ISubSplitter
 	{
-		virtual ~ISubSplitter()	{}
+		virtual ~ISubSplitter()	= default;
 		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage) = 0;
 		virtual TOptional<bool> RequiresEmptyPackageBeforePopulate(const UPackage* Package) = 0;
 		virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;

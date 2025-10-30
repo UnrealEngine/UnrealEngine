@@ -11,7 +11,7 @@ class FPerParticleInitForce : public FPerParticleRule
 {
   public:
 	FPerParticleInitForce() {}
-	virtual ~FPerParticleInitForce() {}
+	virtual ~FPerParticleInitForce() = default;
 
 	inline void Apply(FDynamicParticles& InParticles, const FReal Dt, const int Index) const override //-V762
 	{

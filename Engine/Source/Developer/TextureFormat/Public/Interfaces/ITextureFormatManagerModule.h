@@ -51,5 +51,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	~ITextureFormatManagerModule() { }
+	~ITextureFormatManagerModule() = default;
 };

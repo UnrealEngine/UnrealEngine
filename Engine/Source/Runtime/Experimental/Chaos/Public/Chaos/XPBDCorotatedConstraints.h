@@ -202,7 +202,7 @@ namespace Chaos::Softs
 			DmInverseSave = DmInverse;
 		}
 
-		virtual ~FXPBDCorotatedTetrahedralConstraints() {}
+		virtual ~FXPBDCorotatedTetrahedralConstraints() = default;
 
 		PMatrix<FSolverReal, 3, 3> DsInit(const int e, const FSolverParticles& InParticles) const {
 			PMatrix<FSolverReal, 3, 3> Result((FSolverReal)0.);

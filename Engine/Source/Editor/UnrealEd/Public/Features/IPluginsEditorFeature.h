@@ -84,7 +84,7 @@ struct FPluginTemplateDescription
 	{
 	}
 
-	virtual ~FPluginTemplateDescription() {}
+	virtual ~FPluginTemplateDescription() = default;
 };
 
 struct FPluginEditingContext
@@ -98,7 +98,7 @@ struct FPluginEditingContext
  */
 struct FPluginEditorExtension : public TSharedFromThis<FPluginEditorExtension>
 {
-	virtual ~FPluginEditorExtension() {}
+	virtual ~FPluginEditorExtension() = default;
 	virtual void CommitEdits(FPluginDescriptor& Descriptor) = 0;
 };
 

@@ -54,7 +54,7 @@ struct FAudioOscilloscopePanelStyle : public FSlateWidgetStyle
 		.SetLineColor(FLinearColor(1.0f, 0.91f, 0.34f));
 	}
 
-	virtual ~FAudioOscilloscopePanelStyle() {}
+	virtual ~FAudioOscilloscopePanelStyle() = default;
 
 	virtual const FName GetTypeName() const override { return TypeName; }
 	static const FAudioOscilloscopePanelStyle& GetDefault() { static FAudioOscilloscopePanelStyle Default; return Default; }

@@ -79,7 +79,7 @@ protected:
 
 struct IFramePayload
 {
-	virtual ~IFramePayload() {}
+	virtual ~IFramePayload() = default;
 
 	/**
 	 * Called when the buffer is now available in CPU ram

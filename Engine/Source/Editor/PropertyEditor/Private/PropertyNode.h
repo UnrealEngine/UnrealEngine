@@ -1358,7 +1358,7 @@ public:
 	};
 
 	FComplexPropertyNode() : FPropertyNode() {}
-	virtual ~FComplexPropertyNode() {}
+	virtual ~FComplexPropertyNode() = default;
 
 	virtual FComplexPropertyNode* AsComplexNode() override { return this; }
 	virtual const FComplexPropertyNode* AsComplexNode() const override { return this; }

@@ -26,7 +26,7 @@ public:
 	/** Constructor */
 	FMovieSceneTranslatorContext() {}
 	/** Destructor */
-	virtual ~FMovieSceneTranslatorContext() {}
+	virtual ~FMovieSceneTranslatorContext() = default;
 
 	/** Initialize the context */
 	UE_API void Init();
@@ -349,7 +349,7 @@ class FMovieSceneTranslator
 {
 public:
 	FMovieSceneTranslator() {}
-	virtual ~FMovieSceneTranslator() {}
+	virtual ~FMovieSceneTranslator() = default;
 
 	/** Error log window title. */
 	virtual FName GetMessageLogWindowTitle() const = 0;
@@ -363,7 +363,7 @@ class FMovieSceneImporter : public FMovieSceneTranslator
 public:
 	FMovieSceneImporter() : FMovieSceneTranslator() {}
 
-	virtual ~FMovieSceneImporter() {}
+	virtual ~FMovieSceneImporter() = default;
 
 	/** Format description. */
 	virtual FText GetFileTypeDescription() const = 0;
@@ -391,7 +391,7 @@ class FMovieSceneExporter : public FMovieSceneTranslator
 public:
 	FMovieSceneExporter() : FMovieSceneTranslator() {}
 
-	virtual ~FMovieSceneExporter() {}
+	virtual ~FMovieSceneExporter() = default;
 
 	/** Format description. */
 	virtual FText GetFileTypeDescription() const = 0;

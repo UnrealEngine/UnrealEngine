@@ -35,7 +35,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IBuildPatchServicesModule() { }
+	virtual ~IBuildPatchServicesModule() = default;
 
 	/**
 	 * Factory providing construction of a build installer class.

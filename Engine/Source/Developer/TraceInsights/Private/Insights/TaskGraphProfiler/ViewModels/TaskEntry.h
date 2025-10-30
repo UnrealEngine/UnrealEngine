@@ -17,7 +17,7 @@ class FTaskEntry
 {
 public:
 	FTaskEntry(const TraceServices::FTaskInfo& TaskInfo);
-	~FTaskEntry() {}
+	~FTaskEntry() = default;
 
 	TaskTrace::FId GetId() const { return Id; }
 

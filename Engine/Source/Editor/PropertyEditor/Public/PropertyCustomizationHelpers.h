@@ -490,7 +490,7 @@ public:
 		SLATE_ARGUMENT( bool, DisplayResetToDefault )
 	SLATE_END_ARGS()
 
-	virtual ~SProperty(){}
+	virtual ~SProperty()= default;
 	PROPERTYEDITOR_API void Construct( const FArguments& InArgs, TSharedPtr<IPropertyHandle> InPropertyHandle );
 
 	/**
@@ -753,7 +753,7 @@ struct FSectionListDelegates
 class ISectionListBuilder
 {
 public:
-	virtual ~ISectionListBuilder() {};
+	virtual ~ISectionListBuilder() = default;
 	/**
 	* Adds a new Section to the list
 	*

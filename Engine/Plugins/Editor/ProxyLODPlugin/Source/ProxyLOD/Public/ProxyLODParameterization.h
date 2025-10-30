@@ -13,7 +13,7 @@ class IProxyLODParameterization
 {
 public:
 	static UE_API TUniquePtr<IProxyLODParameterization> CreateTool();
-	virtual ~IProxyLODParameterization(){}
+	virtual ~IProxyLODParameterization()= default;
 	
 	virtual bool ParameterizeMeshDescription(FMeshDescription& MeshDescription, 
 		                                     int32 Width, 

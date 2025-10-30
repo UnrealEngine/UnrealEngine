@@ -11,7 +11,7 @@
 class IDesignerExtensionFactory
 {
 public:
-	virtual ~IDesignerExtensionFactory() { }
+	virtual ~IDesignerExtensionFactory() = default;
 	virtual TSharedRef<FDesignerExtension> CreateDesignerExtension() const = 0;
 };
 
@@ -21,7 +21,7 @@ class FDesignerExtensibilityManager;
 class IHasDesignerExtensibility
 {
 public:
-	virtual ~IHasDesignerExtensibility() { }
+	virtual ~IHasDesignerExtensibility() = default;
 	virtual TSharedPtr<FDesignerExtensibilityManager> GetDesignerExtensibilityManager() = 0;
 };
 

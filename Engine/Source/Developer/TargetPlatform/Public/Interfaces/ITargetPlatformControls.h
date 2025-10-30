@@ -506,7 +506,7 @@ public:
 	};
 
 	/** Virtual destructor. */
-	virtual ~ITargetPlatformControls() { }
+	virtual ~ITargetPlatformControls() = default;
 
 	/**
 	 * Gets an event delegate that is executed when a new target device has been discovered.

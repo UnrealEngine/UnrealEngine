@@ -13,7 +13,7 @@ class IMergeActorsTool
 public:
 
 	/** Virtual destructor */
-	virtual ~IMergeActorsTool() {}
+	virtual ~IMergeActorsTool() = default;
 
 	/**
 	 * Gets the widget instance associated with this tool

@@ -80,7 +80,7 @@ private:
 	class FPropertyOverridePolicy : public ILevelInstanceEditorModule::IPropertyOverridePolicy
 	{
 	public:
-		virtual ~FPropertyOverridePolicy() {}
+		virtual ~FPropertyOverridePolicy() = default;
 
 		void Initialize(ULevel* InLevel, ULevel* InLevelArchetype, ULevelInstancePropertyOverridePolicy* InPolicy)
 		{

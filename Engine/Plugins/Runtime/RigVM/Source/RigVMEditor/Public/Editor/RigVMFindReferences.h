@@ -118,7 +118,7 @@ public:
 	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraphNode(FRigVMAssetInterfacePtr InBlueprint)")
 	FRigVMFindReferencesGraphNode(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
 	FRigVMFindReferencesGraphNode(FRigVMAssetInterfacePtr InBlueprint);
-	virtual ~FRigVMFindReferencesGraphNode() {}
+	virtual ~FRigVMFindReferencesGraphNode() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual FReply OnClick() override;
@@ -153,7 +153,7 @@ public:
 	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesPin(FRigVMAssetInterfacePtr InBlueprint, FString InSchemaName)")
 	FRigVMFindReferencesPin(TWeakObjectPtr<URigVMBlueprint> InBlueprint, FString InSchemaName);
 	FRigVMFindReferencesPin(FRigVMAssetInterfacePtr InBlueprint, FString InSchemaName);
-	virtual ~FRigVMFindReferencesPin() {}
+	virtual ~FRigVMFindReferencesPin() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
@@ -180,7 +180,7 @@ public:
 	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesVariable(FRigVMAssetInterfacePtr InBlueprint)")
 	FRigVMFindReferencesVariable(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
 	FRigVMFindReferencesVariable(FRigVMAssetInterfacePtr InBlueprint);
-	virtual ~FRigVMFindReferencesVariable() {}
+	virtual ~FRigVMFindReferencesVariable() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
@@ -204,7 +204,7 @@ public:
 	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraph(FRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType)")
 	FRigVMFindReferencesGraph(TWeakObjectPtr<URigVMBlueprint> InBlueprint, EGraphType InGraphType);
 	FRigVMFindReferencesGraph(FRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType);
-	virtual ~FRigVMFindReferencesGraph() {}
+	virtual ~FRigVMFindReferencesGraph() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual FReply OnClick() override;

@@ -847,7 +847,7 @@ public: // can be called by group owner only
 protected:
 	IOnlineGroups() {}
 public:
-	virtual ~IOnlineGroups() {};
+	virtual ~IOnlineGroups() = default;
 
 	virtual void SetNamespace(const FString& Ns) = 0;
 	virtual const FString& GetNamespace() const = 0;

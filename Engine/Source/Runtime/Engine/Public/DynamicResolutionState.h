@@ -31,7 +31,7 @@ enum class EDynamicResolutionStateEvent : uint8
 class IDynamicResolutionState
 {
 public:
-	virtual ~IDynamicResolutionState() { };
+	virtual ~IDynamicResolutionState() = default;
 
 	/** Reset dynamic resolution's history. */
 	virtual void ResetHistory() = 0;

@@ -22,7 +22,7 @@ public:
 	static ENGINE_API const FName ModularFeatureName; // "AnimationWarping"
 	static ENGINE_API const FName AttributeName;
 
-	virtual ~IAnimRootMotionProvider() {}
+	virtual ~IAnimRootMotionProvider() = default;
 
 	static ENGINE_API bool IsAvailable();
 	static ENGINE_API const IAnimRootMotionProvider* Get();

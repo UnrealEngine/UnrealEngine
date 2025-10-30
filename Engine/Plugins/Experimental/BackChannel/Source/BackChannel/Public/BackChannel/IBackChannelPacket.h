@@ -14,7 +14,7 @@ class IBackChannelPacket
 {
 public:
 
-	virtual ~IBackChannelPacket() {}
+	virtual ~IBackChannelPacket() = default;
 
 	virtual FBackChannelPacketType GetProtocolID() const = 0;
 

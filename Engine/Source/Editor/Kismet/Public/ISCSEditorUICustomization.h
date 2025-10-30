@@ -22,7 +22,7 @@ namespace UE::Editor
 class ISCSEditorUICustomization
 {
 public:
-	virtual ~ISCSEditorUICustomization() {}
+	virtual ~ISCSEditorUICustomization() = default;
 
 	/** @return Whether to hide the components tree */
 	virtual bool HideComponentsTree(TArrayView<UObject*> Context) const { return false; }

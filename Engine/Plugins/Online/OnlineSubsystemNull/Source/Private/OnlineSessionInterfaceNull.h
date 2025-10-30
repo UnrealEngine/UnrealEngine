@@ -225,7 +225,7 @@ PACKAGE_SCOPE:
 
 public:
 
-	virtual ~FOnlineSessionNull() {}
+	virtual ~FOnlineSessionNull() = default;
 
 	virtual FUniqueNetIdPtr CreateSessionIdFromString(const FString& SessionIdStr) override;
 

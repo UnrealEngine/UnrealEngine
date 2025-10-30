@@ -12,7 +12,7 @@
 class IUVEditorModularFeature : public IModularFeature
 {
 public:
-	virtual ~IUVEditorModularFeature() {}
+	virtual ~IUVEditorModularFeature() = default;
 
 	virtual void LaunchUVEditor(const TArray<TObjectPtr<UObject>>& Objects)
 	{

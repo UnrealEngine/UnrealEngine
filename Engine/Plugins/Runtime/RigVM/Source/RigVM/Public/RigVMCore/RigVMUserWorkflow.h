@@ -67,7 +67,7 @@ public:
 	, OptionsClass(InOptionsClass)
 	{}
 	
-	virtual ~FRigVMUserWorkflow() {}
+	virtual ~FRigVMUserWorkflow() = default;
 
 	bool IsValid() const
 	{

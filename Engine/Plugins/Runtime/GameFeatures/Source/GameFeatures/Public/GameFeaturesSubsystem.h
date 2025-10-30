@@ -306,7 +306,7 @@ struct FBuiltInGameFeaturePluginBehaviorOptions
 
 struct FGameFeaturePluginAsyncHandle : public TSharedFromThis<FGameFeaturePluginAsyncHandle>
 {
-	virtual ~FGameFeaturePluginAsyncHandle() {}
+	virtual ~FGameFeaturePluginAsyncHandle() = default;
 	virtual bool IsComplete() const = 0;
 	virtual const UE::GameFeatures::FResult& GetResult() const = 0;
 	virtual float GetProgress() const = 0;

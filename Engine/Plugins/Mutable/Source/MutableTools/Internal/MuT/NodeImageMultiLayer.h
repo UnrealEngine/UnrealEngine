@@ -36,7 +36,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageMultiLayer() {}
+		~NodeImageMultiLayer() = default;
 
 	private:
 

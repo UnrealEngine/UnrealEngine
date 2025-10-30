@@ -195,7 +195,7 @@ private:
 class IRefCountedObject
 {
 public:
-	virtual ~IRefCountedObject() { }
+	virtual ~IRefCountedObject() = default;
 	virtual FReturnedRefCountValue AddRef() const = 0;
 
 	// TODO (SOL-7350): return FReturnedRefCountValue from Release(); clean up call sites

@@ -55,7 +55,7 @@ namespace BuildPatchServices
 	class IConstructorCloudChunkSource : public IConstructorChunkSource
 	{
 	public:
-		virtual ~IConstructorCloudChunkSource() {}
+		virtual ~IConstructorCloudChunkSource() = default;
 
 
 		virtual void Abort() = 0;
@@ -81,7 +81,7 @@ namespace BuildPatchServices
 		, public IControllable
 	{
 	public:
-		virtual ~ICloudChunkSource() {}
+		virtual ~ICloudChunkSource() = default;
 
 		/**
 		 * Should be called from the desired thread if bRunOwnThread is false.
@@ -187,7 +187,7 @@ namespace BuildPatchServices
 	class ICloudChunkSourceStat
 	{
 	public:
-		virtual ~ICloudChunkSourceStat() {}
+		virtual ~ICloudChunkSourceStat() = default;
 
 		/**
 		 * Called whenever a chunk download request is made.

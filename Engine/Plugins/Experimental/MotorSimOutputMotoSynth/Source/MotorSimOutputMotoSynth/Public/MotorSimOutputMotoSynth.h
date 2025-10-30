@@ -13,7 +13,7 @@ class	UMotorSimOutputMotoSynth : public USynthComponentMoto, public IAudioMotorS
 {
 	GENERATED_BODY()
 
-	virtual ~UMotorSimOutputMotoSynth() override {};
+	virtual ~UMotorSimOutputMotoSynth() override = default;
 	
 public:
 	UE_API virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;

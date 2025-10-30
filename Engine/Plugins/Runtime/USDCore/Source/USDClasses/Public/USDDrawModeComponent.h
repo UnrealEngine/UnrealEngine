@@ -154,7 +154,7 @@ public:
 
 public:
 	UE_API UUsdDrawModeComponent();
-	virtual ~UUsdDrawModeComponent() override{};
+	virtual ~UUsdDrawModeComponent() override= default;
 
 	// Begin UPrimitiveComponent interface
 	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;

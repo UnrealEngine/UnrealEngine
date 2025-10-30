@@ -438,7 +438,7 @@ namespace Audio
 		struct FSourceInfo : public IAudioMixerRenderStep
 		{
 			FSourceInfo() : Resampler(1 /* NumChannels */) {}
-			~FSourceInfo() {}
+			~FSourceInfo() = default;
 
 			// The owning source manager
 			FMixerSourceManager* SourceManager;

@@ -36,7 +36,7 @@ namespace BuildPatchServices
 	class IDataScanner
 	{
 	public:
-		virtual ~IDataScanner() {}
+		virtual ~IDataScanner() = default;
 		virtual bool IsComplete() = 0;
 		virtual TArray<FChunkMatch> GetResultWhenComplete() = 0;
 		virtual double GetTimeRunning() = 0;

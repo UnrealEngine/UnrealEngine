@@ -307,7 +307,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IBuildInstaller() { }
+	virtual ~IBuildInstaller() = default;
 	
 	/**
 	 * Begin the installation process.

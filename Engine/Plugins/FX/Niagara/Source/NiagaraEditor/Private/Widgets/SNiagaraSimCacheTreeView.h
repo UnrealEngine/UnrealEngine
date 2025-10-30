@@ -159,7 +159,7 @@ struct FNiagaraSimCacheEmitterTreeItem : FNiagaraSimCacheTreeItem
 	{
 	}
 
-	virtual ~FNiagaraSimCacheEmitterTreeItem() override {}
+	virtual ~FNiagaraSimCacheEmitterTreeItem() override = default;
 	
 	virtual ENiagaraSimCacheOverviewItemType GetType () override { return ENiagaraSimCacheOverviewItemType::Emitter; }
 };
@@ -170,7 +170,7 @@ struct FNiagaraSimCacheDataInterfaceTreeItem : FNiagaraSimCacheTreeItem
 	{
 	}
 
-	virtual ~FNiagaraSimCacheDataInterfaceTreeItem() override {}
+	virtual ~FNiagaraSimCacheDataInterfaceTreeItem() override = default;
 	
 	virtual ENiagaraSimCacheOverviewItemType GetType () override { return ENiagaraSimCacheOverviewItemType::DataInterface; }
 
@@ -183,7 +183,7 @@ struct FNiagaraSimCacheDebugDataTreeItem : FNiagaraSimCacheTreeItem
 	{
 	}
 
-	virtual ~FNiagaraSimCacheDebugDataTreeItem() override {}
+	virtual ~FNiagaraSimCacheDebugDataTreeItem() override = default;
 
 	virtual ENiagaraSimCacheOverviewItemType GetType() override { return ENiagaraSimCacheOverviewItemType::DebugData; }
 };
@@ -194,7 +194,7 @@ struct FNiagaraSimCacheComponentTreeItem : FNiagaraSimCacheTreeItem
 	{
 	}
 
-	virtual ~FNiagaraSimCacheComponentTreeItem() override {}
+	virtual ~FNiagaraSimCacheComponentTreeItem() override = default;
 
 	virtual ENiagaraSimCacheOverviewItemType GetType () override { return ENiagaraSimCacheOverviewItemType::Component; }
 

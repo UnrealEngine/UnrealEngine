@@ -20,7 +20,7 @@ struct FWorldPartitionCookPackageContextParams
 class IWorldPartitionCookPackageContext
 {
 public:
-	virtual ~IWorldPartitionCookPackageContext() {};
+	virtual ~IWorldPartitionCookPackageContext() = default;
 
 	virtual void RegisterPackageCookPackageGenerator(IWorldPartitionCookPackageGenerator* Generator) = 0;
 	virtual void UnregisterPackageCookPackageGenerator(IWorldPartitionCookPackageGenerator* Generator) = 0;

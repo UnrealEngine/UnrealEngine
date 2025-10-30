@@ -64,7 +64,7 @@ namespace UE::MediaCaptureData
 	class FFrame
 	{
 	public:
-		virtual ~FFrame() {}
+		virtual ~FFrame() = default;
 		/** Get the ID of a frame (Starts at 0 when a capture is started and is incremented on every frame captured). */
 		virtual int32 GetId() const = 0;
 		/** Returns whether we're doing waiting for a readback to complete or it's in the process of doing a GPU copy. */

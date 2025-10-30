@@ -40,7 +40,7 @@ class IStretcherAndPitchShifter
 {
 public:
 	IStretcherAndPitchShifter(FName InFactoryName) : MyFactoryName(InFactoryName) {}
-	virtual ~IStretcherAndPitchShifter() {}
+	virtual ~IStretcherAndPitchShifter() = default;
 
 	FName GetFactoryName() const { return MyFactoryName; };
 

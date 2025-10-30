@@ -70,7 +70,7 @@ template<> struct TIsContiguousContainer<FSegmentBlendData>
  */
 struct FMovieSceneTrackRowSegmentBlender
 {
-	virtual ~FMovieSceneTrackRowSegmentBlender() {}
+	virtual ~FMovieSceneTrackRowSegmentBlender() = default;
 
 	/**
 	 * Blend the specified data by performing some specific processing such as sorting or filtering 
@@ -94,7 +94,7 @@ struct FMovieSceneTrackSegmentBlender
 		bAllowEmptySegments = false;
 	}
 
-	virtual ~FMovieSceneTrackSegmentBlender() {}
+	virtual ~FMovieSceneTrackSegmentBlender() = default;
 
 	/**
 	 * Check whether the resulting segments be empty. When true, Empty segments will be allowed to be added to the resulting evaluation field.

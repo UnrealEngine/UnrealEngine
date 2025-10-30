@@ -30,7 +30,7 @@ public:
 	, Direction(EVisualGraphEdgeDirection::SourceToTarget)
 	{}
 
-	virtual ~FVisualGraphEdge() override {}
+	virtual ~FVisualGraphEdge() override = default;
 
 	int32 GetSourceNode() const { return SourceNode; }
 	int32 GetTargetNode() const { return TargetNode; }

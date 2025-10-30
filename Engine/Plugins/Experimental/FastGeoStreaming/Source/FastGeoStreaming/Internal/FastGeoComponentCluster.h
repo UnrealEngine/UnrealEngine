@@ -32,7 +32,7 @@ public:
 
 	FFastGeoComponentCluster(const FFastGeoComponentCluster& InOther);
 
-	virtual ~FFastGeoComponentCluster() {}
+	virtual ~FFastGeoComponentCluster() = default;
 	virtual void OnRegister() {}
 	virtual void OnUnregister() {}
 	virtual void Serialize(FArchive& Ar);

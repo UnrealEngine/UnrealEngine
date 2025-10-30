@@ -65,7 +65,7 @@ enum ETimeSliderPlaybackStatus
 class ITimeSliderController : public ISequencerInputHandler
 {
 public:
-	virtual ~ITimeSliderController(){}
+	virtual ~ITimeSliderController()= default;
 
 	virtual int32 OnPaintTimeSlider( bool bMirrorLabels, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const = 0;
 

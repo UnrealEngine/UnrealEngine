@@ -81,7 +81,7 @@ namespace UE::Dataflow
 			, NodeHash(InNodeHash)
 			, Timestamp(InTimestamp)
 		{}
-		virtual ~FContextCacheElementBase() {}
+		virtual ~FContextCacheElementBase() = default;
 
 		// InReferenceDataKey is the key of the cache element this function is called on 
 		inline TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const;

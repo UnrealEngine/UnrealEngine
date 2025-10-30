@@ -61,5 +61,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISlateReflectorModule() { }
+	virtual ~ISlateReflectorModule() = default;
 };

@@ -30,7 +30,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageBinarise() {}
+		~NodeImageBinarise() = default;
 
 	private:
 

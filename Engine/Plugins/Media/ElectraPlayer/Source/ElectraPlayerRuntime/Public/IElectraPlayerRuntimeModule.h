@@ -19,5 +19,5 @@ public:
 	 */
 	virtual bool IsInitialized() const = 0;
 
-	virtual ~IElectraPlayerRuntimeModule() { }
+	virtual ~IElectraPlayerRuntimeModule() = default;
 };

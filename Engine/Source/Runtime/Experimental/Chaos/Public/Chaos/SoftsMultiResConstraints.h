@@ -57,7 +57,7 @@ public:
 		check(NumParticles == CoarseToFineSourceMeshVertIndices.Num());
 	}
 
-	~FMultiResConstraints() {}
+	~FMultiResConstraints() = default;
 
 	void Init() const 
 	{

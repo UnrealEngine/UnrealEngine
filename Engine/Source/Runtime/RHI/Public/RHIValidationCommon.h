@@ -448,7 +448,7 @@ namespace RHIValidation
 		FTextureResource() = default;
 		RHI_API FTextureResource(FRHITextureCreateDesc const& CreateDesc);
 
-		virtual ~FTextureResource() {}
+		virtual ~FTextureResource() = default;
 
 		virtual FResource* GetTrackerResource() { return &PRIVATE_TrackerResource; }
 

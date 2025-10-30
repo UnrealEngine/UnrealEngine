@@ -92,7 +92,7 @@ public:
 		, ContentObject(nullptr)
 	{}
 
-	virtual ~FFbxAttributeInfo() {}
+	virtual ~FFbxAttributeInfo() = default;
 
 	virtual UClass *GetType() = 0;
 
@@ -136,7 +136,7 @@ public:
 		, IsCollision(false)
 	{}
 
-	virtual ~FFbxMeshInfo() {}
+	virtual ~FFbxMeshInfo() = default;
 
 	virtual UClass *GetType();
 };

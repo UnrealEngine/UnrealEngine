@@ -13,7 +13,7 @@ namespace UE::NNEDenoiser::Private
 class ITransferFunction
 {
 public:
-	virtual ~ITransferFunction() { }
+	virtual ~ITransferFunction() = default;
 
 	virtual void Forward(TConstArrayView<FLinearColor> InputImage, float InputScale, TArray<FLinearColor>& OutputImage) const = 0;
 	virtual void Inverse(TConstArrayView<FLinearColor> InputImage, float InvInputScale, TArray<FLinearColor>& OutputImage) const = 0;

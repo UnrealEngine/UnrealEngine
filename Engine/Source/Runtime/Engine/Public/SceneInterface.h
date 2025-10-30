@@ -782,7 +782,7 @@ public:
 	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput) { return false; }
 
 protected:
-	virtual ~FSceneInterface() {}
+	virtual ~FSceneInterface() = default;
 
 	/** This scene's feature level */
 	ERHIFeatureLevel::Type FeatureLevel;

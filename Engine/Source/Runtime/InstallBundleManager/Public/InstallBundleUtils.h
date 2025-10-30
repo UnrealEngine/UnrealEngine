@@ -498,7 +498,7 @@ namespace InstallBundleUtil
 			{
 			}
 
-			virtual ~FBundlePersistentStats() {}
+			virtual ~FBundlePersistentStats() = default;
 
 			//Implementation for FInstallBundleStatsContainerBase
 		public:
@@ -534,7 +534,7 @@ namespace InstallBundleUtil
 			{
 			}
 
-			virtual ~FSessionPersistentStats() {}
+			virtual ~FSessionPersistentStats() = default;
 
 			INSTALLBUNDLEMANAGER_API void AddRequiredBundles(const TArray<FString>& RequiredBundlesToAdd);
 			INSTALLBUNDLEMANAGER_API void AddRequiredBundles(const TArray<FName>& RequiredBundlesToAdd);
@@ -686,7 +686,7 @@ namespace InstallBundleUtil
 
 	struct IBundleSourceContentRequestSharedContext
 	{
-		virtual ~IBundleSourceContentRequestSharedContext() {}
+		virtual ~IBundleSourceContentRequestSharedContext() = default;
 	};
 
 	struct FContentRequestSharedContext

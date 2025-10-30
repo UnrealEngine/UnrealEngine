@@ -18,7 +18,7 @@ public:
 		: InternalOwnerInterface(InOwnerInterface)
 	{
 	}
-	virtual ~FNiagaraGpuComputeDataManager() {}
+	virtual ~FNiagaraGpuComputeDataManager() = default;
 
 	FNiagaraGpuComputeDispatchInterface* GetOwnerInterface() const { return InternalOwnerInterface; }
 

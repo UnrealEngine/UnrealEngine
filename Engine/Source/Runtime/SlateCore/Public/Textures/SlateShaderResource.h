@@ -185,7 +185,7 @@ public:
 		: ShaderResource( InShaderResource )
 	{ }
 
-	virtual ~TSlateTexture() { }
+	virtual ~TSlateTexture() = default;
 
 public:
 

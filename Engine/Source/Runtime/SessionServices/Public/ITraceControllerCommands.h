@@ -12,7 +12,7 @@ class ITraceControllerCommands
 {
 public:
 
-	virtual ~ITraceControllerCommands() {}
+	virtual ~ITraceControllerCommands() = default;
 	
 	/**
 	 * Enables or disables channels by name

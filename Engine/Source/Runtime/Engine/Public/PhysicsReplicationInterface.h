@@ -13,7 +13,7 @@ struct FNetworkPhysicsSettingsData;
 class IPhysicsReplication // Game Thread API
 {
 public:
-	virtual ~IPhysicsReplication() { }
+	virtual ~IPhysicsReplication() = default;
 
 	virtual void Tick(float DeltaSeconds) { }
 
@@ -25,7 +25,7 @@ public:
 class IPhysicsReplicationAsync // Physics Thread API
 {
 public:
-	virtual ~IPhysicsReplicationAsync() { }
+	virtual ~IPhysicsReplicationAsync() = default;
 
 	UE_DEPRECATED(5.7, "Deprecated, use the RegisterSettings that passes through a TWeakPtr<FNetworkPhysicsSettingsData> parameter instead ")
 	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsAsync InSettings) { }

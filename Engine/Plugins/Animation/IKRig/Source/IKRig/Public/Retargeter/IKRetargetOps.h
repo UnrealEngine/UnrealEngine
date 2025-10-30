@@ -43,7 +43,7 @@ struct FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	virtual ~FIKRetargetOpSettingsBase() {};
+	virtual ~FIKRetargetOpSettingsBase() = default;
 
 	/** The maximum LOD that this Op is allowed to run at.
 	 * For example if you have LODThreshold of 2, the Op will run until LOD 2 (based on 0 index). When the component LOD becomes 3, it will stop running.
@@ -140,7 +140,7 @@ struct FIKRetargetOpBase
 	
 public:
 
-	virtual ~FIKRetargetOpBase() {};
+	virtual ~FIKRetargetOpBase() = default;
 
 	/** (optional) override to cache internal data when initializing the processor
 	 * NOTE: you must set bIsInitialized to true to inform the retargeter that this op is ok to execute. */

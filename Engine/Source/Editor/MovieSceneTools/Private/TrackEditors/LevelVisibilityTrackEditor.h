@@ -32,7 +32,7 @@ public:
 	FLevelVisibilityTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FLevelVisibilityTrackEditor() { }
+	virtual ~FLevelVisibilityTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer.

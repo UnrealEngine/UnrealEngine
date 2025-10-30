@@ -86,7 +86,7 @@ class UWorldPartitionPropertyOverride : public UObject
 	GENERATED_BODY()
 public:
 	UWorldPartitionPropertyOverride() {}
-	virtual ~UWorldPartitionPropertyOverride() {}
+	virtual ~UWorldPartitionPropertyOverride() = default;
 
 #if WITH_EDITOR
 	const TMap<FActorContainerPath, FContainerPropertyOverride>& GetPropertyOverridesPerContainer() const { return PropertyOverridesPerContainer; }
@@ -112,7 +112,7 @@ class UWorldPartitionPropertyOverridePolicy : public UObject
 	GENERATED_BODY()
 public:
 	UWorldPartitionPropertyOverridePolicy() {}
-	virtual ~UWorldPartitionPropertyOverridePolicy() {}
+	virtual ~UWorldPartitionPropertyOverridePolicy() = default;
 #if WITH_EDITOR
 	virtual bool CanOverrideProperty(const FProperty* InProperty) const PURE_VIRTUAL(UWorldPartitionPropertyOverridePolicy::CanOverrideProperty, return false;)
 #endif

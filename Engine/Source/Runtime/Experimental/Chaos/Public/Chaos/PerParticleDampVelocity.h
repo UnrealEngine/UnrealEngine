@@ -24,7 +24,7 @@ public:
 	{
 	}
 
-	~FPerParticleDampVelocity() {}
+	~FPerParticleDampVelocity() = default;
 
 	void UpdatePositionBasedState(const FSolverParticles& Particles, const int32 Offset, const int32 Range);
 	void UpdatePositionBasedState(const FSolverParticlesRange& Particles);

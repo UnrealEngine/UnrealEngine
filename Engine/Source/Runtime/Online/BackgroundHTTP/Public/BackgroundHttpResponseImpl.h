@@ -14,7 +14,7 @@ class FBackgroundHttpResponseImpl
 {
 public:
 	FBackgroundHttpResponseImpl();
-	virtual ~FBackgroundHttpResponseImpl() {}
+	virtual ~FBackgroundHttpResponseImpl() = default;
 
 	//IHttpBackgroundResponse
 	virtual int32 GetResponseCode() const;

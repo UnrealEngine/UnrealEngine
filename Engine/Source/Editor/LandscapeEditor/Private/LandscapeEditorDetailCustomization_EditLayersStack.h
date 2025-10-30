@@ -124,7 +124,7 @@ public:
 	static TSharedRef<FLandscapeListElementDragDropOp> New(int32 InSlotIndexBeingDragged, SVerticalBox::FSlot* InSlotBeingDragged, TSharedPtr<SWidget> InWidgetToShow);
 
 public:
-	virtual ~FLandscapeListElementDragDropOp() {}
+	virtual ~FLandscapeListElementDragDropOp() = default;
 
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 };

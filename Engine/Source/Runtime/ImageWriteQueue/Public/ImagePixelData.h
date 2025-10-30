@@ -22,7 +22,7 @@ enum class EImagePixelType
 
 struct IImagePixelDataPayload
 {
-	virtual ~IImagePixelDataPayload() {}
+	virtual ~IImagePixelDataPayload() = default;
 };
 
 typedef TSharedPtr<IImagePixelDataPayload, ESPMode::ThreadSafe> FImagePixelPayloadPtr;
@@ -33,7 +33,7 @@ typedef TSharedPtr<IImagePixelDataPayload, ESPMode::ThreadSafe> FImagePixelPaylo
 //	just use an FImage instead
 struct FImagePixelData
 {
-	virtual ~FImagePixelData() {}
+	virtual ~FImagePixelData() = default;
 	
 	// NOTE : before, U8 would be written to EXR *linear*
 	//	now it will get gamma corrected if bSRGB (which is on by default)

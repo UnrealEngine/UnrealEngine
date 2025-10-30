@@ -326,7 +326,7 @@ public:
 	static UE_API FSCSEditorTreeNodePtrType FactoryNodeFromComponent(UActorComponent* InComponent);
 
 	// Destructor
-	virtual ~FSCSEditorTreeNode() {}
+	virtual ~FSCSEditorTreeNode() = default;
 
 	/**
 	 * Ends the 'Create + enter initial name' transaction of this node. The creation of a node is 'ongoing' as long as the initial name of

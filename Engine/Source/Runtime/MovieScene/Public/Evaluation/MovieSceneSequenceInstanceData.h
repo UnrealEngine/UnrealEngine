@@ -30,7 +30,7 @@ struct FMovieSceneSequenceInstanceData
 	/**
 	 * Virtual destruction
 	 */
-	virtual ~FMovieSceneSequenceInstanceData(){}
+	virtual ~FMovieSceneSequenceInstanceData()= default;
 
 	/**
 	 * Access the UStruct type of this data for serialization purposes

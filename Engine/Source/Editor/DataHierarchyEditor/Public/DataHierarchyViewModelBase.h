@@ -78,7 +78,7 @@ class UHierarchyElement : public UObject
 
 public:
 	UE_API UHierarchyElement();
-	virtual ~UHierarchyElement() override {}
+	virtual ~UHierarchyElement() override = default;
 
 	UE_API TConstArrayView<const TObjectPtr<UHierarchyElement>> GetChildren() const;
 	TArray<TObjectPtr<UHierarchyElement>>& GetChildrenMutable() { return Children; }
@@ -352,7 +352,7 @@ class UHierarchyRoot : public UHierarchyElement
 	GENERATED_BODY()
 public:
 	UHierarchyRoot() {}
-	virtual ~UHierarchyRoot() override {}
+	virtual ~UHierarchyRoot() override = default;
 
 	TConstArrayView<const TObjectPtr<UHierarchySection>> GetSectionData() const { return Sections; }
 	TArray<TObjectPtr<UHierarchySection>>& GetSectionDataMutable() { return Sections; }
@@ -381,7 +381,7 @@ class UHierarchyItem : public UHierarchyElement
 	GENERATED_BODY()
 public:
 	UHierarchyItem() {}
-	virtual ~UHierarchyItem() override {}
+	virtual ~UHierarchyItem() override = default;
 };
 
 /** A category, potentially pointing at the section it belongs to. Only top-level categories can belong to sections by default.
@@ -1020,7 +1020,7 @@ private:
 struct FHierarchySectionViewModel : FHierarchyElementViewModel
 {
 	UE_API FHierarchySectionViewModel(UHierarchySection* InItem, TSharedRef<FHierarchyRootViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel);
-	virtual ~FHierarchySectionViewModel() override {}
+	virtual ~FHierarchySectionViewModel() override = default;
 
 	/** A custom function to retrieve data; if it's the all section, we want to return nullptr as that's what it serializes as. */
 	UE_API const UHierarchySection* GetSectionData() const;
@@ -1068,7 +1068,7 @@ struct FHierarchyItemViewModel : FHierarchyElementViewModel
 {
 	FHierarchyItemViewModel(UHierarchyItem* InElement, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InElement, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
 	
-	virtual ~FHierarchyItemViewModel() override {}
+	virtual ~FHierarchyItemViewModel() override = default;
 
 	virtual FResultWithUserFeedback IsEditableByUser() override { return FResultWithUserFeedback(true); }
 	virtual FResultWithUserFeedback CanHaveChildren() const override { return false; }
@@ -1083,7 +1083,7 @@ struct FHierarchyItemViewModel : FHierarchyElementViewModel
 struct FHierarchyCategoryViewModel : FHierarchyElementViewModel
 {
 	FHierarchyCategoryViewModel(UHierarchyCategory* InCategory, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InCategory, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
-	virtual ~FHierarchyCategoryViewModel() override{}
+	virtual ~FHierarchyCategoryViewModel() override= default;
 
 	void SetCategoryName(FName InText) { GetDataMutable<UHierarchyCategory>()->SetCategoryName(InText); }
 	FText GetCategoryName() const { return GetData<UHierarchyCategory>()->GetCategoryAsText(); }

@@ -63,7 +63,7 @@ namespace Chaos::Softs
 			MaxDxSize = (MaxCoord - MinCoord).Size() * MaxDxRatioIn;
 		}
 
-		virtual ~FGaussSeidelMainConstraints() {}
+		virtual ~FGaussSeidelMainConstraints() = default;
 
 		void Resize(const int32 NewSize)
 		{

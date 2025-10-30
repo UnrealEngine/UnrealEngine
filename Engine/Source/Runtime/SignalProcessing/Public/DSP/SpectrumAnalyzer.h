@@ -174,7 +174,7 @@ namespace Audio
 				float QFactor = 10.0f;
 			};
 
-			virtual ~ISpectrumBandExtractor() {}
+			virtual ~ISpectrumBandExtractor() = default;
 
 			/** Sets and updates the settings for the band extractor */
 			virtual void SetSettings(const FSpectrumBandExtractorSettings& InSettings) = 0;

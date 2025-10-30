@@ -526,7 +526,7 @@ public:
 	/** Default constructor. Optionally pass a process handle if building a crash context for a process other then current. */
 	CORE_API FGenericCrashContext(ECrashContextType InType, const TCHAR* ErrorMessage);
 
-	virtual ~FGenericCrashContext() { }
+	virtual ~FGenericCrashContext() = default;
 
 	/** Get the file path to the temporary session context file that we create for the given process. */
 	CORE_API static FString GetTempSessionContextFilePath(uint64 ProcessID);

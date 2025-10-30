@@ -744,7 +744,7 @@ private:
 			return *ExprSyntax;
 		}
 		// Needs a virtual destructor since it has virtual methods or various static analysis will complain
-		virtual ~expr() {}
+		virtual ~expr() = default;
 		virtual result_t<nothing> OnFinish(parser& /*Parser*/) {
 			GRAMMAR_ASSERT(!Finished);
 			GRAMMAR_ASSERT(!OuterExpr || !OuterExpr->Finished);

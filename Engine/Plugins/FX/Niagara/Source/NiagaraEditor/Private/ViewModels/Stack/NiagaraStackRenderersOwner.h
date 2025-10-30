@@ -17,7 +17,7 @@ class UNiagaraStatelessEmitter;
 class INiagaraStackRenderersOwner
 {
 public:
-	virtual ~INiagaraStackRenderersOwner() { }
+	virtual ~INiagaraStackRenderersOwner() = default;
 
 	virtual bool IsValid() const = 0;
 	virtual UObject* GetOwnerObject() const = 0;

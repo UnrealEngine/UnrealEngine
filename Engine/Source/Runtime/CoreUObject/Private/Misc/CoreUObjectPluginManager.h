@@ -17,7 +17,7 @@ namespace UE::CoreUObject::Private
 		virtual void SuppressPluginUnloadGC() override;
 		virtual void ResumePluginUnloadGC() override;
 
-		virtual ~PluginHandler() {}
+		virtual ~PluginHandler() = default;
 
 	private:
 

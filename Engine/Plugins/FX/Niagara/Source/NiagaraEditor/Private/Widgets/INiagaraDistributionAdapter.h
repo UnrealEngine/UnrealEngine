@@ -52,7 +52,7 @@ enum class ENiagaraDistributionEditorMode
 class INiagaraDistributionAdapter
 {
 public:
-	virtual ~INiagaraDistributionAdapter() { }
+	virtual ~INiagaraDistributionAdapter() = default;
 
 	/** Returns whether or not this adapter valid for use */
 	virtual bool IsValid() const = 0;

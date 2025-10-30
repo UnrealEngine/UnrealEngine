@@ -158,7 +158,7 @@ protected:
 
 public:
 	
-	virtual ~IOnlineSubsystem() {}
+	virtual ~IOnlineSubsystem() = default;
 
 	/** 
 	 * Get the online subsystem for a given service
@@ -651,7 +651,7 @@ class IOnlineFactory
 public:
 
 	IOnlineFactory() {}
-	virtual ~IOnlineFactory() {}
+	virtual ~IOnlineFactory() = default;
 
 	/**
 	 * Create an instance of the platform subsystem

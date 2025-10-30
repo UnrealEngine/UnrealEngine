@@ -16,7 +16,7 @@ class URigVMEdGraphNode;
 class URigVMEdGraphNodeSpawner : public TSharedFromThis<URigVMEdGraphNodeSpawner>
 {
 protected:
-	virtual ~URigVMEdGraphNodeSpawner() {}
+	virtual ~URigVMEdGraphNodeSpawner() = default;
 	
 public:
 

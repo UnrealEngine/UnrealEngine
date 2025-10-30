@@ -17,7 +17,7 @@ struct FCacheEventBase
 
 	FCacheEventBase() {}
 
-	virtual ~FCacheEventBase() {}
+	virtual ~FCacheEventBase() = default;
 };
 
 USTRUCT()

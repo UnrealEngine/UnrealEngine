@@ -114,7 +114,7 @@ struct FMovieSceneChannel
 
 	FMovieSceneChannel() {}
 
-	virtual ~FMovieSceneChannel() {}
+	virtual ~FMovieSceneChannel() = default;
 
 	/**
 	 * Get the time for the specified key handle

@@ -101,7 +101,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FAndroidTargetPlatformSettings(){}
+	virtual ~FAndroidTargetPlatformSettings()= default;
 
 	virtual bool SupportsTextureFormatCategory(EAndroidTextureFormatCategory Category) const
 	{

@@ -15,7 +15,7 @@ namespace BuildPatchServices
 	class IMemoryChunkStore : public IChunkStore
 	{
 	public:
-		virtual ~IMemoryChunkStore() {}
+		virtual ~IMemoryChunkStore() = default;
 
 		/**
 		 * Dumps all chunks contained in this store into the overflow provided at construction, removing all chunks from
@@ -54,7 +54,7 @@ namespace BuildPatchServices
 	class IMemoryChunkStoreStat
 	{
 	public:
-		virtual ~IMemoryChunkStoreStat() {}
+		virtual ~IMemoryChunkStoreStat() = default;
 
 		/**
 		 * Called whenever a new chunk has been put into the store.

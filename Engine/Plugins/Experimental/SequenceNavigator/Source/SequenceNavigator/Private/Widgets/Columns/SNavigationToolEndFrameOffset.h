@@ -17,7 +17,7 @@ public:
 	SLATE_BEGIN_ARGS(SNavigationToolEndFrameOffset) {}
 	SLATE_END_ARGS()
 
-	virtual ~SNavigationToolEndFrameOffset() override {}
+	virtual ~SNavigationToolEndFrameOffset() override = default;
 
 	void Construct(const FArguments& InArgs
 		, const FNavigationToolViewModelPtr& InItem

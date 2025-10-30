@@ -328,7 +328,7 @@ namespace Chaos::Softs
 			int32 ConstraintIndex;
 		};
 
-		virtual ~FGaussSeidelSpringConstraints() {}
+		virtual ~FGaussSeidelSpringConstraints() = default;
 
 		void ComputeInitialWCData(const FSolverParticles& InParticles)
 		{

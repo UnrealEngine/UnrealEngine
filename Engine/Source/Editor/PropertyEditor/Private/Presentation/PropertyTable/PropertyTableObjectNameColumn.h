@@ -29,7 +29,7 @@ public:
 
 	}
 
-	virtual ~FPropertyTableObjectNameColumn() {}
+	virtual ~FPropertyTableObjectNameColumn() = default;
 
 	//  Begin IPropertyTable Interface
 

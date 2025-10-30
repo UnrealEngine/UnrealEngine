@@ -16,7 +16,7 @@ struct FApplyVelocityPhysicsEffect : public FInstantMovementEffect
 	GENERATED_BODY()
 
 	UE_API FApplyVelocityPhysicsEffect();
-	virtual ~FApplyVelocityPhysicsEffect() {}
+	virtual ~FApplyVelocityPhysicsEffect() = default;
 
 	// Velocity to apply to the actor.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta = (ForceUnits = "cm/s"))

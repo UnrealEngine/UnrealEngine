@@ -22,7 +22,7 @@ public:
 		NullFactory(NULL)
 	{}
 
-	virtual ~FOnlineSubsystemNullModule() {}
+	virtual ~FOnlineSubsystemNullModule() = default;
 
 	// IModuleInterface
 

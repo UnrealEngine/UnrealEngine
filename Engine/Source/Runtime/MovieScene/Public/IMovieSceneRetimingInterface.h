@@ -16,7 +16,7 @@ namespace UE::MovieScene
 
 struct IRetimingInterface
 {
-	virtual ~IRetimingInterface() {}
+	virtual ~IRetimingInterface() = default;
 
 	MOVIESCENE_API FFrameNumber RemapTime(FFrameNumber InTime) const;
 

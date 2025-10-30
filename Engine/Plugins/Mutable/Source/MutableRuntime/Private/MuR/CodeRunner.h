@@ -240,7 +240,7 @@ namespace  UE::Mutable::Private
 			UE::Tasks::FTask Event = {};
 
 			FIssuedTask(const FScheduledOp& InOp) : Op(InOp) {}
-			virtual ~FIssuedTask() {}
+			virtual ~FIssuedTask() = default;
 
 			/** */
 			virtual bool Prepare(CodeRunner*, bool& bOutFailed) { bOutFailed = false; return true; }

@@ -512,7 +512,7 @@ public:
 		this->MLocalBoundingBox = Other.MLocalBoundingBox;
 		SetMargin(Other.GetMarginf());
 	}
-	~TImplicitObjectScaled(){}
+	~TImplicitObjectScaled()= default;
 
 	static constexpr EImplicitObjectType StaticType()
 	{

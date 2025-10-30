@@ -12,7 +12,7 @@ public:
 
 	FColorPropertyTableCellPresenter( const TSharedRef< class FPropertyEditor >& InPropertyEditor, const TSharedRef< class IPropertyTableUtilities >& InPropertyUtilities );
 
-	virtual ~FColorPropertyTableCellPresenter() {}
+	virtual ~FColorPropertyTableCellPresenter() = default;
 
 	virtual TSharedRef< class SWidget > ConstructDisplayWidget() override;
 

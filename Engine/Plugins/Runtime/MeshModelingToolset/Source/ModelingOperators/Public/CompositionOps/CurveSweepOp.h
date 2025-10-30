@@ -28,7 +28,7 @@ public:
 		CenterFan
 	};
 
-	virtual ~FCurveSweepOp() {}
+	virtual ~FCurveSweepOp() = default;
 
 	// Inputs
 	TArray<FVector3d> ProfileCurve;

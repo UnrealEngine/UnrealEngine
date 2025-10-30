@@ -54,7 +54,7 @@ struct FLayeredMoveInstancedData
 	USING_PARAMS(FLayeredMoveActivationParams);
 	
 	FLayeredMoveInstancedData() {}
-	virtual ~FLayeredMoveInstancedData() {}
+	virtual ~FLayeredMoveInstancedData() = default;
 	// Checks if 
 	UE_API bool operator==(const FLayeredMoveInstancedData& Other) const;
 	bool operator!=(const FLayeredMoveInstancedData& Other) const { return !operator==(Other); }

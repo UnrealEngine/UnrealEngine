@@ -57,7 +57,7 @@ public:
 		Lambdas.Init(0.f, Constraints.Num());
 	}
 
-	virtual ~FXPBDAxialSpringConstraints() override {}
+	virtual ~FXPBDAxialSpringConstraints() override = default;
 
 	void SetProperties(const FSolverVec2& InStiffness) { Stiffness.SetWeightedValue(InStiffness, MaxStiffness); }
 

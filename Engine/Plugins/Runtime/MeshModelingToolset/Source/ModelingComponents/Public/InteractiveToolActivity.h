@@ -68,7 +68,7 @@ public:
 	// since these are staying the same as UInteractionMechanic and get inherited. But it is 
 	// helpful to have the entire API that we need to implement described in one place
 
-	virtual ~UInteractiveToolActivity() {}
+	virtual ~UInteractiveToolActivity() = default;
 
 	/**
 	 * Should be called during a tool's Setup(). Does not start the activity.

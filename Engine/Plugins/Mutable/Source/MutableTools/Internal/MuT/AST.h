@@ -552,7 +552,7 @@ namespace UE::Mutable::Private
 			bHasSpecialOpInSubgraph = false;
         }
 
-        virtual ~ASTOp() {}
+        virtual ~ASTOp() = default;
 
         //! Get the operation type
         virtual EOpType GetOpType() const = 0;
@@ -1034,7 +1034,7 @@ namespace UE::Mutable::Private
     public:
 
         //! Ensure virtual destruction
-        virtual ~Visitor_TopDown_Unique_Const() {}
+        virtual ~Visitor_TopDown_Unique_Const() = default;
 
         //!
         void Traverse(const ASTOpList& Roots, const STATE& InitialState)
@@ -1104,7 +1104,7 @@ namespace UE::Mutable::Private
     public:
 
         //! Ensure virtual destruction
-        virtual ~Visitor_TopDown_Unique_Cloning() {}
+        virtual ~Visitor_TopDown_Unique_Cloning() = default;
 
     protected:
 
