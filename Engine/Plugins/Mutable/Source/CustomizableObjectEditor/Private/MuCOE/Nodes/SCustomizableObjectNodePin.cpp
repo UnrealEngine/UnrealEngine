@@ -10,18 +10,39 @@
 
 void SCustomizableObjectNodePin::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 {
-	SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj);
+	const SGraphPin::FArguments SGraphPinArguments = SGraphPin::FArguments();
+	SGraphPin::Construct(SGraphPinArguments, InGraphPinObj);
+
+	// Snippet from SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj); of the creation and setup of the ValueWidget
+	// Since the base class does no longer support having an editable text box for the outputs of the node we do create our own
+	if (InGraphPinObj->Direction == EEdGraphPinDirection::EGPD_Output)
+	{
+		ValueWidget = GetDefaultValueWidget();
+
+		if (ValueWidget != SNullWidget::NullWidget)
+		{
+			TSharedPtr<SBox> ValueBox;
+			LabelAndValue->AddSlot()
+				.Padding(FMargin(SGraphPinArguments._SideToSideMargin, 0.0f, 0, 0.0f))
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(ValueBox, SBox)
+					.Padding(0.0f)
+					[
+						ValueWidget.ToSharedRef()
+					]
+				];
+
+			if (!DoesWidgetHandleSettingEditingEnabled())
+			{
+				ValueBox->SetEnabled(TAttribute<bool>(this, &SGraphPin::IsEditingEnabled));
+			}
+		}
+	}
 
 	// Cache pin icons.
 	PassThroughImageConnected = UE_MUTABLE_GET_BRUSH(TEXT("Graph.ExecPin.Connected"));
 	PassThroughImageDisconnected = UE_MUTABLE_GET_BRUSH(TEXT("Graph.ExecPin.Disconnected"));
-
-	// Hide pin Icon and Label
-	if (InGraphPinObj->bNotConnectable)
-	{
-		SetShowLabel(false);
-		PinImage->SetVisibility(EVisibility::Collapsed);
-	}
 }
 
 

@@ -32,5 +32,5 @@ private:
 
 
 	const FSlateBrush* PassThroughImageConnected = nullptr;
-		const FSlateBrush* PassThroughImageDisconnected = nullptr;
-	};
+	const FSlateBrush* PassThroughImageDisconnected = nullptr;
+};
