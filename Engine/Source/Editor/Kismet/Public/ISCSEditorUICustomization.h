@@ -24,21 +24,6 @@ class ISCSEditorUICustomization
 public:
 	virtual ~ISCSEditorUICustomization() {}
 
-	UE_DEPRECATED(5.5, "Use version with ObjectContext instead")
-	virtual bool HideComponentsTree() const { return false; }
-
-	UE_DEPRECATED(5.5, "Use version with ObjectContext instead")
-	virtual bool HideComponentsFilterBox() const { return false; }
-
-	UE_DEPRECATED(5.5, "Use version with ObjectContext instead")
-	virtual bool HideAddComponentButton() const { return false; }
-
-	UE_DEPRECATED(5.5, "Use version with ObjectContext instead")
-	virtual bool HideBlueprintButtons() const { return false; }
-
-	UE_DEPRECATED(5.5, "Use version with ObjectContext instead")
-	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter() const { return nullptr; }
-
 	/** @return Whether to hide the components tree */
 	virtual bool HideComponentsTree(TArrayView<UObject*> Context) const { return false; }
 

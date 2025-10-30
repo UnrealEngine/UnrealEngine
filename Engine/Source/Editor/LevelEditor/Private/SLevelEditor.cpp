@@ -226,7 +226,7 @@ void SLevelEditor::RegisterMenus()
 
 void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 {
-	ActorDetailsSCSEditorUICustomization = FActorDetailsSCSEditorUICustomization::GetInstance();
+	ActorDetailsSCSEditorUICustomization = FActorDetailsSCSEditorUICustomization::NewInstance();
 	
 	// Important: We use raw bindings here because we are releasing our binding in our destructor (where a weak pointer would be invalid)
 	// It's imperative that our delegate is removed in the destructor for the level editor module to play nicely with reloading.
@@ -2217,8 +2217,7 @@ void SLevelEditor::AddStandaloneLevelViewport( const TSharedRef<SLevelViewport>&
 
 TSharedRef<SWidget> SLevelEditor::CreateActorDetails( const FName TabIdentifier )
 {
-	TSharedRef<SActorDetails> ActorDetails = SNew( SActorDetails, GetMutableElementSelectionSet(), TabIdentifier, LevelEditorCommands, GetTabManager())
-		.SCSEditorUICustomization(ActorDetailsSCSEditorUICustomization);
+	TSharedRef<SActorDetails> ActorDetails = SNew( SActorDetails, GetMutableElementSelectionSet(), TabIdentifier, LevelEditorCommands, GetTabManager(), ActorDetailsSCSEditorUICustomization);
 
 	ActorDetails->SetActorDetailsRootCustomization(ActorDetailsObjectFilter, ActorDetailsRootCustomization);
 

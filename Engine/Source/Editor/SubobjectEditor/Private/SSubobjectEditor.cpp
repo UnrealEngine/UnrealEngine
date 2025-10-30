@@ -3068,6 +3068,15 @@ FSubobjectDataHandle SSubobjectEditor::GetObjectContextHandle() const
 	
 }
 
+FSubobjectData* SSubobjectEditor::GetDataContextHandle() const
+{
+	if (RootNodes.Num() > 0)
+	{
+		return RootNodes[0]->GetDataHandle().GetData();
+	}
+	return nullptr;
+}
+
 UBlueprint* SSubobjectEditor::GetBlueprint() const
 {
 	if (AActor* Actor = Cast<AActor>(GetObjectContext()))

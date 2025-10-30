@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ActorDetailsSCSEditorUICustomization.h"
 
-TSharedPtr<FActorDetailsSCSEditorUICustomization> FActorDetailsSCSEditorUICustomization::Instance;
+#include "SubobjectData.h"
 
-TSharedPtr<FActorDetailsSCSEditorUICustomization> FActorDetailsSCSEditorUICustomization::GetInstance()
+TSharedPtr<FActorDetailsSCSEditorUICustomization> FActorDetailsSCSEditorUICustomization::NewInstance()
 {
-	if (!Instance)
-	{
-		Instance = MakeShareable(new FActorDetailsSCSEditorUICustomization());
-	}
-	return Instance;
+	return MakeShared<FActorDetailsSCSEditorUICustomization>(FPrivateToken());
+}
+
+FActorDetailsSCSEditorUICustomization::FActorDetailsSCSEditorUICustomization(FPrivateToken)
+{
 }
 
 bool FActorDetailsSCSEditorUICustomization::HideComponentsTree(TArrayView<UObject*> Context) const

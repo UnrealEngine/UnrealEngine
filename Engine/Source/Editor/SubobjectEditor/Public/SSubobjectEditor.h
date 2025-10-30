@@ -598,6 +598,13 @@ public:
 	/** SubobjectHandle of the current object that is represented by the subobject editor */
 	UE_API FSubobjectDataHandle GetObjectContextHandle() const;
 
+	/** Get the SubobjectData for the current context represented by the subobject editor
+	 * This is a newer API than GetObjectContext + GetObjectContextHandle.  It is introduced to allow
+	 * access to non-UObject based data and for cases where SubobjectData is a proxy for multiple objects
+	 * in bulk-edit cases.
+	 */
+	FSubobjectData* GetDataContextHandle() const;
+
 	/** Refresh the type list presented by the add component button when clicked */
 	UE_API void RefreshComponentTypesList();
 	

@@ -6,12 +6,15 @@
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 
-class FActorDetailsSCSEditorUICustomization : public ISCSEditorUICustomization
+class FActorDetailsSCSEditorUICustomization final : public ISCSEditorUICustomization
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 public:
-	static TSharedPtr<FActorDetailsSCSEditorUICustomization> GetInstance();
-	
-	virtual ~FActorDetailsSCSEditorUICustomization() {}
+	static TSharedPtr<FActorDetailsSCSEditorUICustomization> NewInstance();
+
+	explicit FActorDetailsSCSEditorUICustomization(FPrivateToken);
+	virtual ~FActorDetailsSCSEditorUICustomization() override {}
 
 	virtual bool HideComponentsTree(TArrayView<UObject*> Context) const override;
 
@@ -42,8 +45,6 @@ public:
 
 private:
 	FActorDetailsSCSEditorUICustomization() {}
-
-private:
-	static TSharedPtr<FActorDetailsSCSEditorUICustomization> Instance;
+	
 	TArray<TSharedPtr<ISCSEditorUICustomization>> Customizations;
 };
