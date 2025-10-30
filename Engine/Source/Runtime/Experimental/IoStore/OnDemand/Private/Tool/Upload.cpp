@@ -231,7 +231,7 @@ static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHa
 		FOnDemandTocSentinel Sentinel;
 		(*Ar) << Sentinel;
 
-		if (Ar->IsError() || Ar->IsCriticalError())
+		if (!Ar->Close())
 		{
 			return FIoStatus(EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write to '%s'"), *OutputPath));
 		}
@@ -315,6 +315,7 @@ static void WriteConfigFile(
 	const FUploadResult& UploadResult,
 	const FKeyChain& KeyChain)
 {
+	// This string can get quite long so don't bother with any inline storage
 	FStringBuilderBase Sb;
 	Sb << TEXT("[Endpoint]") << TEXT("\r\n");
 
