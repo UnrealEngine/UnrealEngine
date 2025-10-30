@@ -12,6 +12,17 @@ namespace Verse
 {
 struct VFrame;
 
+/// A Verse value "at rest" in a local variable, object field, array element, etc.
+///
+/// Logically these locations hold unification variables, which are initialized to unbound placeholders.
+/// Most of these placeholders are immediately unified with a concrete value before they are used, so we
+/// want to avoid the cost of allocating them in the first place.
+///
+/// Similarly, the VM generally follows placeholders when reading them from these "at rest" locations,
+/// rather than proliferating redundant calls to Follow everywhere that handles VValues.
+///
+/// VRestValue thus represents either a fresh unbound placeholder encoded as a VValue::Root, which it will
+/// convert into an allocated VPlaceholder on-demand, or some other VValue, which it will follow on-demand.
 struct VRestValue
 {
 	VRestValue(const VRestValue&) = default;
