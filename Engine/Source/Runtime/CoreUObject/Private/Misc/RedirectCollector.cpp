@@ -470,12 +470,10 @@ void FRedirectCollector::RemoveAssetPathRedirection(const FSoftObjectPath& Origi
 
 FSoftObjectPath FRedirectCollector::GetAssetPathRedirection(const FSoftObjectPath& OriginalPath) const
 {
-	const uint32 OriginalPathHash = GetTypeHash(OriginalPath);
-
 	FScopeLock ScopeLock(&CriticalSection);
 
 	const FSimpleOrChainedRedirect* Redirection;
-	if (Redirection = ObjectPathRedirectionMap.FindByHash(OriginalPathHash, OriginalPath); Redirection)
+	if (Redirection = ObjectPathRedirectionMap.Find(OriginalPath); Redirection)
 	{
 		return Redirection->GetFinalTarget();
 	}
