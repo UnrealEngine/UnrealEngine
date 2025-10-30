@@ -71,8 +71,7 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	Super::Link(Ar, bRelinkExistingProperties);
 
 	// For native structs, we need to bind them explicitly here -- we need to do it
-	// after Super::Link() (so it can find named properties/functions), but before
-	// CDO creation (since binding can affect property offsets and class size).
+	// after Super::Link() (so it can find named properties/functions)
 	if (IsNativeBound())
 	{
 		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();

@@ -208,9 +208,6 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 		V_DIE_UNLESS_MSG(Class, "Missing VClass for %s. This class should have been created in-memory from a VClass, not loaded from a cooked package.", *GetFullName());
 		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
-
-		V_DIE_UNLESS(ConstructedDefaultObject.CanDefQuickly());
-		ConstructedDefaultObject.Set(Context, GetDefaultObject());
 	}
 #endif
 
@@ -258,6 +255,21 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		}
 #endif
 	}
+}
+
+void UVerseClass::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Ar.IsLoading())
+	{
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+
+		V_DIE_UNLESS(ConstructedDefaultObject.CanDefQuickly());
+		ConstructedDefaultObject.Set(Context, GetDefaultObject(/*bCreateIfNeeded*/ false));
+	}
+#endif
 }
 
 void UVerseClass::PreloadChildren(FArchive& Ar)
