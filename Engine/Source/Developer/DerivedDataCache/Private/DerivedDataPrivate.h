@@ -3,6 +3,9 @@
 #pragma once
 
 #include "HAL/LowLevelMemTracker.h"
+#include "Logging/LogMacros.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogDerivedDataCache, Log, All);
 
 namespace UE::DerivedData
 {

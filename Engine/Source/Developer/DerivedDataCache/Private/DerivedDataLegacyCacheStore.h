@@ -3,8 +3,8 @@
 #pragma once
 
 #include "DerivedDataCacheStore.h"
+#include "DerivedDataPrivate.h"
 #include "HAL/CriticalSection.h"
-#include "Logging/LogMacros.h"
 #include "Templates/RefCounting.h"
 #include <atomic>
 
@@ -21,8 +21,6 @@ namespace UE::DerivedData { struct FLegacyCachePutRequest; }
 namespace UE::DerivedData { struct FLegacyCachePutResponse; }
 namespace UE::DerivedData::Private { class FLegacyCacheKeyShared; }
 namespace UE::DerivedData::Private { class FLegacyCacheValueShared; }
-
-DECLARE_LOG_CATEGORY_EXTERN(LogDerivedDataCache, Log, All);
 
 namespace UE::DerivedData
 {
