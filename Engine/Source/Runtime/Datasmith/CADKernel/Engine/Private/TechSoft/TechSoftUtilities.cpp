@@ -13,6 +13,7 @@
 
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
@@ -193,6 +194,11 @@ namespace UE::CADKernel
 
 		using namespace UE::CADKernel;
 
+		static FCriticalSection TechSoftCriticalSection;
+
+		// #cad_import: Track when TechSoft tessellation is thread safe
+		FScopeLock Lock(&TechSoftCriticalSection);
+
 		// #cad_import: Create set of helpers IsA[Whatever] in FTechSoftLibrary
 		// Here it would FTechSoftLibrary::IsATriangulatedMesh
 		A3DEEntityType Type;
@@ -281,7 +287,14 @@ namespace UE::CADKernel
 		TessellationParameters->m_bKeepUVPoints = A3D_TRUE; // Keep parametric points as texture points.
 
 		// Get the tessellation
+		static FCriticalSection TechSoftCriticalSection;
+
 		A3DStatus Status = A3DRiRepresentationItemComputeTessellation(Representation, TessellationParameters.GetPtr());
+		if (!ensure(Status == A3D_SUCCESS))
+		{
+			return false;
+		}
+
 		TechSoft::TUniqueObject<A3DRiRepresentationItemData> RepresentationItemData(Representation);
 		if (!RepresentationItemData.IsValid())
 		{
@@ -340,9 +353,13 @@ namespace UE::CADKernel
 			}
 		}
 
-		const int32 IsoCurveCount = 7;
+		constexpr int32 IsoCurveCount = 7;
 		const double DeltaU = (Domain->m_sMax.m_dX - Domain->m_sMin.m_dX) / (IsoCurveCount - 1.);
 		const double DeltaV = (Domain->m_sMax.m_dY - Domain->m_sMin.m_dY) / (IsoCurveCount - 1.);
+		if (DeltaU < UE_DOUBLE_SMALL_NUMBER || DeltaV < UE_DOUBLE_SMALL_NUMBER)
+		{
+			return FVector2d::UnitVector;
+		}
 
 		const A3DSurfBase* A3DSurface = TopoFaceData->m_pSurface;
 
@@ -406,13 +423,13 @@ namespace UE::CADKernel
 		LengthVMed /= IsoCurveCount;
 		LengthVMed = LengthVMed * 2 / 3 + LengthVMax / 3;
 
-		// Texture unit is meter, Coord unit from TechSoft is mm, so TextureScale = 0.001 to convert mm into m
+		// Texture unit is meter, Coord unit from TechSoft is mm, so TextureScale = 0.01 to convert cm into m
 		// #cad_import: Verify assumption above and where TextureUnit can come from
 		constexpr double TextureScale = 0.01;
 
 		return {
-			TextureUnit* TextureScale* LengthUMed / (Domain->m_sMax.m_dX - Domain->m_sMin.m_dX),
-			TextureUnit* TextureScale* LengthVMed / (Domain->m_sMax.m_dY - Domain->m_sMin.m_dY)
+			TextureUnit * TextureScale * LengthUMed / (Domain->m_sMax.m_dX - Domain->m_sMin.m_dX),
+			TextureUnit * TextureScale * LengthVMed / (Domain->m_sMax.m_dY - Domain->m_sMin.m_dY)
 		};
 	}
 

@@ -154,8 +154,7 @@ namespace UE::CADKernel::MeshUtilities
 		// At least one edge is non-manifold
 		if (IsBoundary[0] == false || IsBoundary[1] == false || IsBoundary[2] == false)
 		{
-			// #cad_debug
-			ensure(false);
+			UE_LOG(LogCADKernelEngine, Verbose, TEXT("FMeshDescriptionWrapper::GetVertexInstances: Detected a non-manifold edge"));
 
 			bool bDuplicate[3]{ false, false, false };
 			if (IsBoundary[0] == false)
