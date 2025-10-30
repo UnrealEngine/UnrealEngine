@@ -54,12 +54,18 @@ private:
 	void KeyAll() const;
 };
 
-class SSelectionSets : public FControlRigBaseDockableView, public SCompoundWidget
+class SSelectionSets : public FControlRigBaseDockableView, public SCompoundWidget, FSelfRegisteringEditorUndoClient
 {
 	SLATE_BEGIN_ARGS(SSelectionSets) {}
 	SLATE_END_ARGS()
 	SSelectionSets();
 	~SSelectionSets();
+
+	/** FSelfRegisteringEditorUndoClient interface */
+	virtual void PostUndo( bool bSuccess );
+	virtual void PostRedo( bool bSuccess );
+	virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const;	
+	/** END FSelfRegisteringEditorUndoClient interface */
 
 	void Construct(const FArguments& InArgs, FControlRigEditMode& InEditMode);
 	//SCompuntWidget
@@ -132,8 +138,7 @@ private:
 	void PopulateUI();
 	void PopulateActiveActors();
 	void PopulateSelectionSets();
-	void PostEditUndo();
-	FDelegateHandle PostUndoRedoHandle;
+
 	//things we handle on next tick
 	bool bSetUpTimerIsSet = false;
 	bool bUpdateBindings = false;

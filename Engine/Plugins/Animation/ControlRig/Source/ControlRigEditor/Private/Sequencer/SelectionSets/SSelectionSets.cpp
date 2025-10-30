@@ -42,7 +42,8 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
-
+#include "Misc/ITransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 
 #define LOCTEXT_NAMESPACE "SelectionSets"
 
@@ -398,13 +399,6 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 	}
 	const FButtonStyle& ButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Menu.Button");
 	const float MenuIconSize = FAppStyle::Get().GetFloat("Menu.MenuIconSize");
-
-	PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddLambda(
-		[this]()
-		{
-			bPopulateUI = true;
-		}
-	);
 
 	SAssignNew(MainAddFilterSetSlot,SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -1157,7 +1151,6 @@ SSelectionSets::SSelectionSets()
 
 SSelectionSets::~SSelectionSets()
 {
-	FEditorDelegates::PostUndoRedo.Remove(PostUndoRedoHandle);
 	if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
 	{
 		SequencerPtr->OnActivateSequence().RemoveAll(this);
@@ -1190,6 +1183,39 @@ SSelectionSets::~SSelectionSets()
 	BoundControlRigs.SetNum(0);
 }
 
+
+void SSelectionSets::PostUndo(bool bSuccess)
+{
+	 bPopulateUI = true;
+}
+
+void SSelectionSets::PostRedo(bool bSuccess)
+{
+	 bPopulateUI = true;
+}
+
+bool SSelectionSets::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	for (const TWeakObjectPtr<UControlRig>& ControlRig : BoundControlRigs)
+	{
+		if (ControlRig.IsValid())
+		{
+			if (InContext.PrimaryObject == ControlRig.Get())
+			{
+				return true;
+			}
+			for (const TPair<UObject*, FTransactionObjectEvent>& ObjectTransactionPair : TransactionObjectContexts)
+			{
+				if (ObjectTransactionPair.Get<0>() == ControlRig.Get())
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
 
 void SSelectionSets::HandleControlSelected(UControlRig* Subject, FRigControlElement* ControlElement, bool bSelected)
 {
