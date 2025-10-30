@@ -6,18 +6,7 @@ LIBRARY_NAME="OpenEXR"
 REPOSITORY_NAME="openexr"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=3.3.2
-
-# If building OpenEXR version 3.3.2, be sure to apply this patch to address
-# an issue with reading very small images using the stream API.
-# From the "openexr-3.3.2" source directory, run:
-#     git apply ../openexr_v3.3.2_small_images_PR_1985.patch
-
-# If building OpenEXR version 3.3.2, be sure to apply this patch to disable
-# building the website example code. It does not link correctly, but it does
-# not get installed anyway.
-# From the "openexr-3.3.2" source directory, run:
-#     git apply ../openexr_v3.3.2_disable_website_example.patch
+CURRENT_LIBRARY_VERSION=3.4.2
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -57,7 +46,7 @@ fi
 UE_MODULE_LOCATION=$BUILD_SCRIPT_DIR
 UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
 UE_ENGINE_LOCATION=`cd $UE_SOURCE_THIRD_PARTY_LOCATION/../..; pwd`
-IMATH_CMAKE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.12/Unix/$ARCH_NAME/lib/cmake/Imath"
+IMATH_CMAKE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.2.2/Unix/$ARCH_NAME/lib/cmake/Imath"
 
 SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
@@ -91,6 +80,10 @@ UE_TOOLCHAIN_ARCH_LIB_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64"
 C_FLAGS=""
 CXX_FLAGS="-nostdinc++ -I$UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION -fvisibility=hidden"
 LINKER_FLAGS="-fuse-ld=lld -nodefaultlibs -stdlib=libc++ $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++.a $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++abi.a -lm -lc -lgcc_s -lgcc"
+
+# Hack for building OpenJPH on Rocky Linux 8 for aarch64 Linux where
+# this ends up undefined while checking hardware capabilities.
+CXX_FLAGS="$CXX_FLAGS -DHWCAP2_SVE2=2"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -175,5 +168,9 @@ echo Installing $LIBRARY_NAME for Release...
 cmake --install .
 
 popd > /dev/null
+
+echo Removing pkgconfig files...
+rm -f "$INSTALL_LOCATION/$INSTALL_LIB_DIR/pkgconfig/openjph.pc"
+rmdir "$INSTALL_LOCATION/$INSTALL_LIB_DIR/pkgconfig"
 
 echo Done.

@@ -6,12 +6,13 @@ LIBRARY_NAME="OpenEXR"
 REPOSITORY_NAME="openexr"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=3.3.2
+CURRENT_LIBRARY_VERSION=3.4.2
 
-# If building OpenEXR version 3.3.2, be sure to apply this patch to address
-# an issue with reading very small images using the stream API.
-# From the "openexr-3.3.2" source directory, run:
-#     git apply ../openexr_v3.3.2_small_images_PR_1985.patch
+# If building OpenEXR version 3.4.2, be sure to apply this patch to disable
+# SIMD when building OpenJPH for macOS to ensure that universal binaries can
+# be built successfully.
+# From the "openexr-3.4.2" source directory, run:
+#     git apply ../openexr_v3.4.2_macos_openjph_disable_simd.patch
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -41,7 +42,7 @@ fi
 
 UE_MODULE_LOCATION=$BUILD_SCRIPT_DIR
 UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
-IMATH_CMAKE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.12/Mac/lib/cmake/Imath"
+IMATH_CMAKE_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.2.2/Mac/lib/cmake/Imath"
 
 SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
@@ -82,7 +83,7 @@ CMAKE_ARGS=(
     -DOPENEXR_INSTALL_PKG_CONFIG=OFF
 )
 
-NUM_CPU=8
+NUM_CPU=`sysctl -n hw.ncpu`
 
 echo Configuring build for $LIBRARY_NAME version $LIBRARY_VERSION...
 cmake -G "Xcode" $SOURCE_LOCATION "${CMAKE_ARGS[@]}"
@@ -100,5 +101,9 @@ echo Installing $LIBRARY_NAME for Release...
 cmake --install . --config Release
 
 popd > /dev/null
+
+echo Removing pkgconfig files...
+rm -f "$INSTALL_LOCATION/$INSTALL_LIB_DIR/pkgconfig/openjph.pc"
+rmdir "$INSTALL_LOCATION/$INSTALL_LIB_DIR/pkgconfig"
 
 echo Done.
