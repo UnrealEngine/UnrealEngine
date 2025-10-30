@@ -85,8 +85,7 @@ FReply SMessageDialog::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& I
 		return FReply::Handled();
 	}
 
-	//if it was some other button, ignore it
-	return FReply::Unhandled();
+	return SCustomDialog::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 FReply SMessageDialog::OnCopyMessage()
