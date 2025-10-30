@@ -9,7 +9,6 @@
 #include "Async/ParallelFor.h"
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
-#include "Templates/IsMemberPointer.h"
 #include "IndexTypes.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -906,3 +905,7 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::TryDelaunayFlip( i
 
 } // namespace Geometry
 } // namespace UE
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Templates/IsMemberPointer.h"
+#endif

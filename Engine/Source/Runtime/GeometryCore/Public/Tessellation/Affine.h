@@ -3,11 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/FloatingPoint.h"
 #include "Math/Vector.h"
-
-#include "Templates/EnableIf.h"
-#include "Templates/IsFloatingPoint.h"
-#include "Templates/IsMemberPointer.h"
 
 namespace UE {
 namespace Geometry {
@@ -116,9 +113,9 @@ struct TAffine
 
 	// Smaller than (v|v)
 	// require that T has SizeSquared and declares floating point type FReal 
-	template <typename Q = T> FORCEINLINE
-	typename TEnableIf<TIsFloatingPoint<typename Q::FReal>::Value && TIsMemberPointer<decltype(&Q::SizeSquared)>::Value, TAffine<typename Q::FReal, Num>>::type
-	SizeSquared() const
+	template <typename Q = T>
+		requires (UE::CFloatingPoint<typename Q::FReal> && std::is_member_function_pointer_v<decltype(&Q::SizeSquared)>)
+	FORCEINLINE TAffine<typename Q::FReal, Num> SizeSquared() const
 	{
 		using FReal = typename Q::FReal;
 
@@ -184,9 +181,8 @@ FORCEINLINE TAffine< float, Num > operator|( const TAffine< T, Num >& A, const T
 	return Result;
 }
 
-template <typename T, uint32 Num> FORCEINLINE
-typename TEnableIf<TIsFloatingPoint<T>::Value, TAffine<T, Num>>::type
-Clamp( const TAffine< T, Num >& x, T Min, T Max )
+template <UE::CFloatingPoint T, uint32 Num>
+FORCEINLINE TAffine<T, Num> Clamp( const TAffine< T, Num >& x, T Min, T Max )
 {
 	// Using Chebyshev approximation
 	T xMin = x.GetMin();
@@ -214,9 +210,8 @@ Clamp( const TAffine< T, Num >& x, T Min, T Max )
 	return Result;
 }
 
-template <typename T, uint32 Num> FORCEINLINE
-typename TEnableIf<TIsFloatingPoint<T>::Value, TAffine<T, Num>>::type
-InvSqrt( const TAffine< T, Num >& x )
+template <UE::CFloatingPoint T, uint32 Num>
+FORCEINLINE TAffine<T, Num> InvSqrt( const TAffine< T, Num >& x )
 {
 	// Using min range approximation
 	T xMin = FMath::Max( T(1.e-4), x.GetMin() );
@@ -247,3 +242,9 @@ FORCEINLINE TAffine< T, Num > Normalize( const TAffine< T, Num >& x )
 
 } // namespace Geometry
 } // namespace UE
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Templates/EnableIf.h"
+#include "Templates/IsFloatingPoint.h"
+#include "Templates/IsMemberPointer.h"
+#endif
