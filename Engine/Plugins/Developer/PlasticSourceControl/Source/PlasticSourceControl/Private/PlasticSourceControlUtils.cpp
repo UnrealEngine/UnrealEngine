@@ -1468,3 +1468,7 @@ void SwitchVerboseLogs(const bool bInEnable)
 }
 
 } // namespace PlasticSourceControlUtils
+
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif

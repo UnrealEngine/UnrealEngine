@@ -1689,6 +1689,7 @@ void LiveCodingTriggerReload()
 	GTriggerReload = true;
 }
 
+#include "Windows/HideWindowsPlatformTypes.h"
 #undef LOCTEXT_NAMESPACE
 
 #endif // LC_VERSION == 1

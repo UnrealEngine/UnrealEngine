@@ -309,6 +309,11 @@ void * example_jobify_init()
 
 #endif
 
+#if defined(UE_BUILD_DEBUG) || defined(UE_BUILD_DEVELOPMENT) || defined(UE_BUILD_TEST) || defined(UE_BUILD_SHIPPING)
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
+
 #endif // OOEX_PLATFORM_NT
 
 

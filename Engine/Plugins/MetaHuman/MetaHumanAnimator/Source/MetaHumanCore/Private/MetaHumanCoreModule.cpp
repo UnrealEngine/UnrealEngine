@@ -68,4 +68,8 @@ private:
 
 IMPLEMENT_MODULE(FMetaHumanCoreModule, MetaHumanCore)
 
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 #undef LOCTEXT_NAMESPACE
