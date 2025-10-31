@@ -50,9 +50,14 @@ public class FoundationTests : TestModuleRules
 				"CoreUObject",
 				"TelemetryUtils",
 				"AssetRegistry",
-				"Serialization",
-				"ZenOplogUtils"
+				"Serialization"
 			});
+
+		// ZenOplogUtils relies on BuildServiceInterface which only runs on desktop platforms
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
+		{
+			PrivateDependencyModuleNames.Add("ZenOplogUtils");
+		}
 
 		PrivateIncludePathModuleNames.AddRange(new string[] { 
 			"NetCore"
