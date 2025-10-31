@@ -35,9 +35,10 @@ void UPoseSearchFeatureChannel_TimeToEvent::BuildQuery(UE::PoseSearch::FSearchCo
 	if (SearchContext.GetContexts().IsEmpty())
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchFeatureChannel_Position::BuildQuery - no provided anim contexts!"));
+		return;
 	}
 	
-	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetContexts()[0]->GetFirstObjectParam()))
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(SearchContext.GetContexts()[0])))
 	{
 		const float TimeToEvent = BP_GetTimeToEvent(AnimInstance);
 		FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, TimeToEvent);

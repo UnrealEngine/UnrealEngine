@@ -328,6 +328,8 @@ uint32 FInteractionSearchContextBase::CalculateHashForEquivalence() const
 	// skipping bDisableCollisions and PoseHistories for hashing
 	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
 	{
+		// AnimContexts must be sorted to have deterministic searches across multiple frames
+		check(Index == 0 || AnimContexts[Index - 1] < AnimContexts[Index]);
 		Hash = HashCombineFast(Hash, GetTypeHash(AnimContexts[Index]));
 	}
 
@@ -361,11 +363,13 @@ void FInteractionSearchContextBase::AddReferencedObjects(FReferenceCollector& Co
 
 void FInteractionSearchContextBase::Add(const UObject* AnimContext, const IPoseHistory* PoseHistory, const FRole Role, bool bWantsDisableCollisions)
 {
+	// trying to inefficiently call Add again after having calculated the hash via CalculateHashForEquivalence?
+	check(CachedHashForEquivalence == InvalidCachedHashForEquivalence);
+
 	check(AnimContext && PoseHistory);
 
 	// AnimContexts must be sorted to have deterministic searches across multiple frames
-	// as well as for faster IsEquivalent implementation
-	check(AnimContexts.IsEmpty() || GetAnimContext(AnimContexts.Num() - 1) < AnimContext);
+	check(AnimContexts.IsEmpty() || AnimContexts.Last() < AnimContext);
 
 	AnimContexts.Add(AnimContext);
 	PoseHistories.Add(PoseHistory->AsWeak());

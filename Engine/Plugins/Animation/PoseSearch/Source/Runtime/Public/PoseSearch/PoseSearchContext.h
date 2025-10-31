@@ -23,9 +23,10 @@ namespace UE::PoseSearch
 typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackAssetSet;
 
 // Utils functions
-const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsInGameThread = true);
+const UObject* GetAnimContext(const FChooserEvaluationContext* Context);
+// Experimental, this feature might be removed without warning, not for production use
+UE_API const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 const USkeleton* GetContextSkeleton(const UObject* AnimContext, bool bCheckIsInGameThread = true);
-const USkeleton* GetContextSkeleton(FChooserEvaluationContext& AnimContext, bool bCheckIsInGameThread = true);
 const AActor* GetContextOwningActor(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 FVector GetContextLocation(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 

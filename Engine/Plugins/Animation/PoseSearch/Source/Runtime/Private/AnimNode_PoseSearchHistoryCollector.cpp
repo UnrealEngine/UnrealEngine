@@ -7,6 +7,7 @@
 #include "Animation/AnimStats.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
+#include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchHistoryAttribute.h"
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 
@@ -30,7 +31,14 @@ void FAnimNode_PoseSearchHistoryCollector_Base::OnInitializeAnimInstance(const F
 
 void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
+	using namespace UE::PoseSearch;
+
 	Super::Initialize_AnyThread(Context);
+
+	check(Context.AnimInstanceProxy);
+	const UObject* AnimContext = Context.AnimInstanceProxy->GetAnimInstanceObject();
+	check(AnimContext);
+	CheckInteractionThreadSafety(AnimContext);
 
 	// reinitializing PoseHistoryPtr if invalid here. it could happen when recompiling animation 
 	// blue prints when OnInitializeAnimInstance is not called
@@ -47,7 +55,11 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnim
 	{
 		PoseHistoryPtr->EvaluateComponentSpace_AnyThread(0.f, ComponentSpacePoseProvider, bStoreScales,
 			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, true, true,
-			GetRequiredBones(Context.AnimInstanceProxy), FBlendedCurve(), MakeConstArrayView(CollectedCurves));
+			GetRequiredBones(Context.AnimInstanceProxy), FBlendedCurve(), MakeConstArrayView(CollectedCurves)
+#if WITH_EDITORONLY_DATA
+			, GetContextTransform(AnimContext, false)
+#endif //WITH_EDITORONLY_DATA
+		);
 	}
 }
 
@@ -149,7 +161,9 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 	Source.Evaluate(Output);
 
 	check(Output.AnimInstanceProxy);
-	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject());
+	const UObject* AnimContext = Output.AnimInstanceProxy->GetAnimInstanceObject();
+	check(AnimContext);
+	CheckInteractionThreadSafety(AnimContext);
 
 	const bool bNeedsReset = bResetOnBecomingRelevant && UpdateCounter.HasEverBeenUpdated() && !UpdateCounter.WasSynchronizedCounter(Output.AnimInstanceProxy->GetUpdateCounter());
 
@@ -168,7 +182,11 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 		UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
 		PoseHistory->EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
 			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
-			RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
+			RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves)
+#if WITH_EDITORONLY_DATA
+			, GetContextTransform(AnimContext, false)
+#endif //WITH_EDITORONLY_DATA
+		);
 
 		// Fill in the pose history into a custom attribute for access downstream
 		if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
@@ -225,7 +243,9 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 	Source.EvaluateComponentSpace(Output);
 
 	check(Output.AnimInstanceProxy);
-	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject());
+	const UObject* AnimContext = Output.AnimInstanceProxy->GetAnimInstanceObject();
+	check(AnimContext);
+	CheckInteractionThreadSafety(AnimContext);
 
 	const bool bNeedsReset = bResetOnBecomingRelevant && UpdateCounter.HasEverBeenUpdated() && !UpdateCounter.WasSynchronizedCounter(Output.AnimInstanceProxy->GetUpdateCounter());
 
@@ -241,7 +261,11 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 		UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(Output.Pose);
 		PoseHistory->EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
 			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
-			RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
+			RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves)
+#if WITH_EDITORONLY_DATA
+			, GetContextTransform(AnimContext, false)
+#endif //WITH_EDITORONLY_DATA
+		);
 
 		// Fill in the pose history into a custom attribute for access downstream
 		if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))

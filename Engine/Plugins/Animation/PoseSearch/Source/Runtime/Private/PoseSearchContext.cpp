@@ -17,6 +17,12 @@
 namespace UE::PoseSearch
 {
 	
+const UObject* GetAnimContext(const FChooserEvaluationContext* Context)
+{
+	check(Context);
+	return Context->GetFirstObjectParam();
+}
+
 const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
 	check(!bCheckIsInGameThread || IsInGameThread());
@@ -70,14 +76,6 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext, bool bCheckIsInG
 	return Skeleton;
 }
 	
-const USkeleton* GetContextSkeleton(FChooserEvaluationContext& Context, bool bCheckIsInGameThread)
-{
-	check(!bCheckIsInGameThread || IsInGameThread());
-	check(!Context.ObjectParams.IsEmpty());
-
-	return GetContextSkeleton(Context.ObjectParams[0].Object, bCheckIsInGameThread);
-}
-
 const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
 	check(!bCheckIsInGameThread || IsInGameThread());
@@ -165,19 +163,18 @@ public:
 	}
 };
 
-static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<FChooserEvaluationContext*> AnimContexts)
+static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<FChooserEvaluationContext*> Contexts)
 {
-	if (!AnimContexts.IsEmpty())
+	if (!Contexts.IsEmpty())
 	{
-		return UAnimInstanceProxyProvider::GetAnimInstanceProxy(Cast<UAnimInstance>(AnimContexts[0]->GetFirstObjectParam()));
+		return UAnimInstanceProxyProvider::GetAnimInstanceProxy(Cast<UAnimInstance>(GetAnimContext(Contexts[0])));
 	}
 	return nullptr;
 }
 
-static const USkinnedMeshComponent* GetMesh(TConstArrayView<FChooserEvaluationContext*> AnimContexts, int32 RoleIndex = 0)
+static const USkinnedMeshComponent* GetMesh(TConstArrayView<FChooserEvaluationContext*> Contexts, int32 RoleIndex = 0)
 {
-	check(AnimContexts.IsValidIndex(RoleIndex));
-	return Cast<USkinnedMeshComponent>(AnimContexts[RoleIndex]->GetFirstObjectParam());
+	return Cast<USkinnedMeshComponent>(GetAnimContext(Contexts[RoleIndex]));
 }
 
 static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimContexts)

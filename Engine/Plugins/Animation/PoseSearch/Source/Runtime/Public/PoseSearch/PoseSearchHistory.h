@@ -94,7 +94,15 @@ struct FPoseHistoryEntry
 	TArray<float> CurveValues;
 	float AccumulatedSeconds = 0.f;
 
-	void Update(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves);
+#if WITH_EDITORONLY_DATA
+	FTransform DebugMeshTransform;
+#endif // WITH_EDITORONLY_DATA
+
+	void Update(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves
+#if WITH_EDITORONLY_DATA
+		, const FTransform& InDebugMeshTransform = FTransform::Identity
+#endif // WITH_EDITORONLY_DATA
+	);
 
 	POSESEARCH_API void SetNum(int32 Num, bool bStoreScales);
 	int32 Num() const;
@@ -194,7 +202,11 @@ struct FPoseHistory : public IPoseHistory
 	UE_API void EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
 		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
 		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones, 
-		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& InCollectedCurves = TConstArrayView<FName>());
+		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& InCollectedCurves = TConstArrayView<FName>()
+#if WITH_EDITORONLY_DATA
+		, const FTransform& InDebugMeshTransform = FTransform::Identity
+#endif //WITH_EDITORONLY_DATA
+	);
 
 	// IPoseHistory interface
 	UE_API virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
@@ -295,12 +307,20 @@ struct FMemStackPoseHistory : public IPoseHistory
 	// End of IPoseHistory interface
 
 	UE_API void AddFutureRootBone(float Time, const FTransform& FutureRootBoneTransform, bool bStoreScales);
-	UE_API void AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves = FBlendedCurve());
+	UE_API void AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves = FBlendedCurve()
+#if WITH_EDITORONLY_DATA
+		, const FTransform& InDebugMeshTransform = FTransform::Identity
+#endif //WITH_EDITORONLY_DATA
+	);
 	
 	// Experimental, this feature might be removed without warning, not for production use
 	// extracting a pose from AnimationAsset at AnimationTime and  (using BlendParameters in case it's a blend space) and placing it in the FMemStackPoseHistory at IntervalTime seconds
 	// if FiniteDeltaTime is > FiniteDeltaTime a second pose will be extracted at AnimationTime - FiniteDeltaTime and placed at IntervalTime - FiniteDeltaTime (for MM to be able to calculate velocities)
-	UE_API void ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParameters, float IntervalTime, const USkeleton* OverrideSkeleton = nullptr, bool bUseRefPoseRootBone = false);
+	UE_API void ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParameters, float IntervalTime, const USkeleton* OverrideSkeleton = nullptr, bool bUseRefPoseRootBone = false
+#if WITH_EDITORONLY_DATA
+		, const FTransform& InDebugMeshTransform = FTransform::Identity
+#endif //WITH_EDITORONLY_DATA
+	);
 
 	const IPoseHistory* GetThisOrPoseHistory() const { return FutureEntries.IsEmpty() ? PoseHistory : this; }
 

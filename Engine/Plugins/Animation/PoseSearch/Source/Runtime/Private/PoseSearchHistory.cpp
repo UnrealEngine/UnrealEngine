@@ -338,8 +338,16 @@ const USkeleton* FAIPComponentSpacePoseProvider::GetSkeletonAsset() const
 
 //////////////////////////////////////////////////////////////////////////
 // FPoseHistoryEntry
-void FPoseHistoryEntry::Update(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves)
+void FPoseHistoryEntry::Update(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves
+#if WITH_EDITORONLY_DATA
+	, const FTransform& InDebugMeshTransform
+#endif //WITH_EDITORONLY_DATA
+)
 {
+#if WITH_EDITORONLY_DATA
+	DebugMeshTransform = InDebugMeshTransform;
+#endif //WITH_EDITORONLY_DATA
+
 	AccumulatedSeconds = Time;
 
 	const USkeleton* Skeleton = ComponentSpacePoseProvider.GetSkeletonAsset();
@@ -431,6 +439,11 @@ FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry)
 	Ar << Entry.ComponentSpaceScales;
 	Ar << Entry.CurveValues;
 	Ar << Entry.AccumulatedSeconds;
+
+#if WITH_EDITORONLY_DATA
+	Ar << Entry.DebugMeshTransform;
+#endif // WITH_EDITORONLY_DATA
+
 	return Ar;
 }
 
@@ -603,6 +616,13 @@ void FArchivedPoseHistory::DebugDraw(const UWorld* World, FColor Color) const
 			PrevGlobalTransforms.SetNum(Max, EAllowShrinking::No);
 
 			const bool bIsCurrentTimeEntry = FMath::IsNearlyZero(Entry.AccumulatedSeconds);
+
+#if WITH_EDITORONLY_DATA
+			if (bIsCurrentTimeEntry)
+			{
+				DrawDebugLine(World, Entry.DebugMeshTransform.GetTranslation(), Entry.DebugMeshTransform.GetTranslation() + Entry.DebugMeshTransform.GetUnitAxis(EAxis::Type::X) * 30.f, FColor::Turquoise, false, -1.f, SDPG_Foreground);
+			}
+#endif // WITH_EDITORONLY_DATA
 
 			for (int32 i = 0; i < Entry.Num(); ++i)
 			{
@@ -951,7 +971,11 @@ void FPoseHistory::SetTrajectory(const FTransformTrajectory& InTrajectory, float
 void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
 	float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
 	bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
-	const FBlendedCurve& Curves, const TConstArrayView<FName>& InCollectedCurves)
+	const FBlendedCurve& Curves, const TConstArrayView<FName>& InCollectedCurves
+#if WITH_EDITORONLY_DATA
+	, const FTransform& InDebugMeshTransform
+#endif //WITH_EDITORONLY_DATA
+	)
 {
 	UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
 
@@ -1026,7 +1050,11 @@ void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentS
 
 	// Regardless of the retention policy, we always update the most recent Entry
 	FPoseHistoryEntry& MostRecentEntry = Entries.Last();
-	MostRecentEntry.Update(0.f, ComponentSpacePoseProvider, BoneToTransformMap, bStoreScales, Curves, CollectedCurves);
+	MostRecentEntry.Update(0.f, ComponentSpacePoseProvider, BoneToTransformMap, bStoreScales, Curves, CollectedCurves
+#if WITH_EDITORONLY_DATA
+		, InDebugMeshTransform
+#endif //WITH_EDITORONLY_DATA
+	);
 
 	if (RootBoneRecoveryTime > 0.f && !Trajectory.Samples.IsEmpty())
 	{
@@ -1208,16 +1236,28 @@ void FMemStackPoseHistory::AddFutureRootBone(float Time, const FTransform& Futur
 	FutureEntry.AccumulatedSeconds = Time;
 }
 
-void FMemStackPoseHistory::AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves)
+void FMemStackPoseHistory::AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves
+#if WITH_EDITORONLY_DATA
+	, const FTransform& InDebugMeshTransform
+#endif //WITH_EDITORONLY_DATA
+	)
 {
 	// we don't allow to add "past" or "present" poses to FutureEntries
 	check(Time > 0.f);
 	check(PoseHistory);	
 	const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
-	FutureEntries.InsertDefaulted_GetRef(LowerBoundIdx).Update(Time, ComponentSpacePoseProvider, GetBoneToTransformMap(), true, Curves, MakeConstArrayView(GetCollectedCurves()));
+	FutureEntries.InsertDefaulted_GetRef(LowerBoundIdx).Update(Time, ComponentSpacePoseProvider, GetBoneToTransformMap(), true, Curves, MakeConstArrayView(GetCollectedCurves())
+#if WITH_EDITORONLY_DATA
+	, InDebugMeshTransform
+#endif //WITH_EDITORONLY_DATA
+	);
 }
 
-void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParame1ters, float IntervalTime, const USkeleton* OverrideSkeleton, bool bUseRefPoseRootBone)
+void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParame1ters, float IntervalTime, const USkeleton* OverrideSkeleton, bool bUseRefPoseRootBone
+#if WITH_EDITORONLY_DATA
+	, const FTransform& InDebugMeshTransform
+#endif //WITH_EDITORONLY_DATA
+)
 {
 	FMemMark Mark(FMemStack::Get());
 
@@ -1284,7 +1324,14 @@ void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* Anima
 
 		ComponentSpacePose.InitPose(Pose);
 		FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
-		AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
+		AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider
+#if WITH_EDITORONLY_DATA
+			, FBlendedCurve()
+			// @todo: calculate the predicted future InDebugMeshTransform properly, by extracting the delta transform between the 
+			//        FuturePoseExtractionTime - IntervalTime and FuturePoseExtractionTime and applying it to InDebugMeshTransform!
+			, InDebugMeshTransform
+#endif // WITH_EDITORONLY_DATA
+		);
 	}
 }
 

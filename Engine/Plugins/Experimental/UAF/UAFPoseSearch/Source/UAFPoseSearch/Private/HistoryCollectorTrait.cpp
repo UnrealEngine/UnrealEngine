@@ -7,8 +7,9 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "GenerationTools.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "TraitCore/NodeInstance.h"
 #include "PoseHistoryEvaluation.h"
+#include "PoseSearch/PoseSearchContext.h"
+#include "TraitCore/NodeInstance.h"
 
 namespace UE::UAF
 {
@@ -158,7 +159,12 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			FComponentSpacePoseProvider ComponentSpacePoseProvider(Pose);
 			PoseHistory->EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales,
 				SharedData->RootBoneRecoveryTime, SharedData->RootBoneTranslationRecoveryRatio, SharedData->RootBoneRotationRecoveryRatio,
-				bNeedsReset, bCacheBones, BoneIndicesWithParents);
+				bNeedsReset, bCacheBones, BoneIndicesWithParents
+#if WITH_EDITORONLY_DATA
+				, FBlendedCurve(), TConstArrayView<FName>()
+				, AnimContext.IsValid() ? UE::PoseSearch::GetContextTransform(AnimContext.Pin().Get(), false) : FTransform::Identity
+#endif //WITH_EDITORONLY_DATA
+			);
 		}
 	}
 }
@@ -274,6 +280,14 @@ namespace UE::UAF
 		Task.bStoreScales = bStoreScales;
 		Task.DeltaTime = InstanceData->DeltaTime;
 		Task.HostObject = Context.GetHostObject();
+
+#if WITH_EDITORONLY_DATA
+		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+		{
+			Task.AnimContext = ModuleInstance->GetObject();
+		}
+#endif // WITH_EDITORONLY_DATA
+
 		Context.AppendTask(Task);
 	}
 

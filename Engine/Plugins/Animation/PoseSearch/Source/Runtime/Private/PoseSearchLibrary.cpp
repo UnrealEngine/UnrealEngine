@@ -655,9 +655,9 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	float RecordingTime = 0.f;
 	if (!SearchContext.GetContexts().IsEmpty())
 	{
-		if (const UObject* FirstObject = SearchContext.GetContexts()[0]->GetFirstObjectParam())
+		if (const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[0]))
 		{
-			RecordingTime = FObjectTrace::GetWorldElapsedTime(FirstObject->GetWorld());
+			RecordingTime = FObjectTrace::GetWorldElapsedTime(AnimContext->GetWorld());
 		}
 	}
 
@@ -672,39 +672,35 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
-		if (const FChooserEvaluationContext* AnimContext = SearchContext.GetContexts()[AnimInstanceIndex])
+		const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[AnimInstanceIndex]);
+		const UObject* SkeletalMeshComponent = nullptr;
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 		{
-			const UObject* FirstObject = AnimContext->GetFirstObjectParam();
-			const UObject* SkeletalMeshComponent = nullptr;
-			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(FirstObject))
-			{
-				SkeletalMeshComponent = AnimInstance->GetOuter();
-			}
-			else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(FirstObject))
-			{
-				const AActor* Actor = ActorComponent->GetOwner();
-				check(Actor);
-				
-				SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
-			}
-
-			if (!SkeletalMeshComponent || CANNOT_TRACE_OBJECT(SkeletalMeshComponent))
-			{
-				return;
-			}
-			
-			TRACE_OBJECT(SkeletalMeshComponent);
-			TraceState.SkeletalMeshComponentIds[AnimInstanceIndex] = FObjectTrace::GetObjectId(SkeletalMeshComponent);
+			SkeletalMeshComponent = AnimInstance->GetOuter();
 		}
+		else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+		{
+			const AActor* Actor = ActorComponent->GetOwner();
+			check(Actor);
+				
+			SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
+		}
+
+		if (!SkeletalMeshComponent || CANNOT_TRACE_OBJECT(SkeletalMeshComponent))
+		{
+			return;
+		}
+			
+		TRACE_OBJECT(SkeletalMeshComponent);
+		TraceState.SkeletalMeshComponentIds[AnimInstanceIndex] = FObjectTrace::GetObjectId(SkeletalMeshComponent);
 	}
 
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
-		const FChooserEvaluationContext* Context = SearchContext.GetContexts()[AnimInstanceIndex];
-		if (const UObject* Object = Context->GetFirstObjectParam())
+		if (const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[AnimInstanceIndex]))
 		{
-			TRACE_OBJECT(Object);
-			SearchId = HashCombineFast(SearchId, GetTypeHash(FObjectTrace::GetObjectId(Object)));
+			TRACE_OBJECT(AnimContext);
+			SearchId = HashCombineFast(SearchId, GetTypeHash(FObjectTrace::GetObjectId(AnimContext)));
 		}
 	}
 
@@ -786,7 +782,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	float DeltaTime = FiniteDelta;
 	if (!SearchContext.GetContexts().IsEmpty())
 	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetContexts()[0]->GetFirstObjectParam()))
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(SearchContext.GetContexts()[0])))
 		{
 			DeltaTime = AnimInstance->GetDeltaSeconds();
 		}
@@ -861,7 +857,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	// @todo: avoid publishing duplicated TraceState in ALL the AnimContexts! -currently necessary for multi character-
 	for (const FChooserEvaluationContext* Context : SearchContext.GetContexts())
 	{
-		const UObject* AnimContextObject = Context->GetFirstObjectParam();
+		const UObject* AnimContextObject = GetAnimContext(Context);
 		TRACE_OBJECT(AnimContextObject);
 		TraceState.AnimInstanceId = FObjectTrace::GetObjectId(AnimContextObject);
 		TraceState.NodeId = SearchId;
@@ -1252,7 +1248,7 @@ void UPoseSearchLibrary::MotionMatch(
 		{
 			if (const IPoseHistory* PoseHistory = InternalPoseHistories[RoleIndex])
 			{
-				const USkeleton* Skeleton = GetContextSkeleton(Contexts[RoleIndex], false);
+				const USkeleton* Skeleton = GetContextSkeleton(GetAnimContext(&Contexts[RoleIndex]), false);
 				check(Skeleton);
 				// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
 				const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
@@ -1269,7 +1265,12 @@ void UPoseSearchLibrary::MotionMatch(
 				}
 
 				MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
-				MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton);
+				MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton
+#if WITH_EDITORONLY_DATA
+				, false
+				, GetContextTransform(GetAnimContext(&Contexts[RoleIndex]), false)
+#endif //WITH_EDITORONLY_DATA
+				);
 				InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
 			}
 		}

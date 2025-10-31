@@ -757,6 +757,7 @@ TSharedRef<SHorizontalBox> SDebuggerView::GenerateReturnButtonView()
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("PoseSearchDebuggerDrawHistory", "Draw History"))
+					.ToolTipText(LOCTEXT("PoseSearchDebuggerDrawHistory_ToolTip", "Draws recorded bones paths in red. Additionally draws the previous frame directions of the root bone in White, the trajectory in Black, and the mesh at the time of the search in Turquoise"))
 				]
 			]
 		]

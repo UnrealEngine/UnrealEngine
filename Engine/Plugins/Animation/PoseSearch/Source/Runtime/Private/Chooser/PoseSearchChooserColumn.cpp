@@ -642,7 +642,7 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 					{
 						// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
 						float DeltaTime = FiniteDelta;
-						if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context.GetFirstObjectParam()))
+						if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
 						{
 							DeltaTime = AnimInstance->GetDeltaSeconds();
 						}
@@ -675,7 +675,7 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 						{
 							// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
 							float DeltaTime = FiniteDelta;
-							if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context.GetFirstObjectParam()))
+							if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
 							{
 								DeltaTime = AnimInstance->GetDeltaSeconds();
 							}

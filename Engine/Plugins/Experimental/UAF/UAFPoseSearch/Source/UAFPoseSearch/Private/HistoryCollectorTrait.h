@@ -27,6 +27,9 @@ struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 	bool bStoreScales = false;
 	float DeltaTime = 0.f;
 	TWeakObjectPtr<const UObject> HostObject;
+#if WITH_EDITORONLY_DATA
+	TWeakObjectPtr<const UObject> AnimContext;
+#endif // WITH_EDITORONLY_DATA
 };
 
 namespace UE::UAF
