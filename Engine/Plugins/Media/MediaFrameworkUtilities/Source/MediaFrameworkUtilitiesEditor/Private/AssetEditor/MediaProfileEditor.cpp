@@ -587,7 +587,15 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 				}
 			}
 		}
-	}	
+	}
+
+	if (GetDefault<UMediaProfileSettings>()->bAutosaveAfterChange)
+	{
+		if (MediaProfileBeingEdited && MediaProfileBeingEdited->GetPackage() != GetTransientPackage())
+		{
+			SaveAsset_Execute();
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -34,6 +34,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="MediaProfile")
 	bool bApplyInCommandlet;
 
+#if WITH_EDITORONLY_DATA
+	/** 
+	 * Forces the media profile to save itself after a property change (if the profile was already saved once)
+	 */
+	UPROPERTY(Config)
+	bool bAutosaveAfterChange = false;
+#endif
+
 private:
 
 	UPROPERTY(AdvancedDisplay, Config, EditAnywhere, Category="MediaProfile")
