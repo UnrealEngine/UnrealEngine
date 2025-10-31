@@ -2306,7 +2306,12 @@ void FControlRigSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 		if (VisibilityMap & (1 << ViewIndex))
 		{
 			const FSceneView* View = Views[ViewIndex];
+
+#if UE_ENABLE_DEBUG_DRAWING
+			FPrimitiveDrawInterface* PDI = Collector.GetDebugPDI(ViewIndex);
+#else
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+#endif
 
 			bool bShouldDrawBones = ControlRigComponent->bDrawBones && ControlRigComponent->ControlRig != nullptr;
 
