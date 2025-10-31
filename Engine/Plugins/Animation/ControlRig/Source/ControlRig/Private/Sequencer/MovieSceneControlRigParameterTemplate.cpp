@@ -1552,6 +1552,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 
 		// this is the default's section rig. when bIsGameWorld is false, InControlRigInstance should be equal to SectionRig
 		const UControlRig* SectionRig = Section->GetControlRig();
+		const bool bIsRigInstanceSectionRig = InControlRigInstance == SectionRig;
 
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(BoundObjectWorld);
 		const TArray< TWeakObjectPtr<UTickableConstraint>> Constraints = Controller.GetAllConstraints();
@@ -1573,8 +1574,8 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 				}
 				else
 				{
-					// switch from the game instance to the section's rig
-					if (WasAGameInstance(ParentControlHandle->ControlRig.Get()))
+					// resolve to the incoming rig instance if it's the default rig for the section or if the previous one was a game instance
+					if (WasAGameInstance(ParentControlHandle->ControlRig.Get()) || bIsRigInstanceSectionRig)
 					{
 						ParentControlHandle->ResolveBoundObjects(InOperand.SequenceID, InSharedPlaybackState, InControlRigInstance);
 						TransformConstraint->EnsurePrimaryDependency(BoundObjectWorld);
