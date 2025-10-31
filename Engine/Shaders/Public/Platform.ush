@@ -520,23 +520,25 @@
 #define UB_CB_MEMBER_ACCESS(         UBName,         MemberName) UBName##_##MemberName
 #define UB_CB_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
 
-#define UB_CB_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
-#define UB_CB_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
+#define UB_CB_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
+#define UB_CB_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
 #define UB_CB_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CB_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
 
 #if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT
-	#define UB_CBO_DEFINITION_START(      UBName                    ) struct F##UBName##Constants {
+	#define UB_CBO_TYPE(UBName) F##UBName##Constants
+
+	#define UB_CBO_DEFINITION_START(      UBName                    ) struct UB_CBO_TYPE(UBName) {
 	#define UB_CBO_DEFINITION_START_REG(  UBName, Register, Space   ) UB_CBO_DEFINITION_START(UBName)
 	#define UB_CBO_MEMBER_NAME(           UBName,         MemberName) MemberName
 	#define UB_CBO_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##MemberName
-	#define UB_CBO_DEFINITION_END(        UBName                    ) }; ConstantBuffer<F##UBName##Constants> UBName;
-	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) }; ConstantBuffer<F##UBName##Constants> UBName : register(b##Register, space##Space);
+	#define UB_CBO_DEFINITION_END(        UBName                    ) }; ConstantBuffer<UB_CBO_TYPE(UBName)> UBName;
+	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) }; ConstantBuffer<UB_CBO_TYPE(UBName)> UBName : register(b##Register, space##Space);
 	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UBName##.##MemberName
 	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UBName##.##Prefix##MemberName
 
-	#define UB_CBO_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
-	#define UB_CBO_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
+	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
+	#define UB_CBO_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
 	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CBO_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
 
@@ -550,8 +552,8 @@
 	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UB_CB_MEMBER_ACCESS(UBName,MemberName)
 	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UB_CB_PREFIXED_MEMBER_ACCESS(UBName,Prefix,MemberName)
 
-	#define UB_CBO_DECL_PARAMETER(UBName, StructName, GlobalName) UB_CB_DECL_PARAMETER(UBName,StructName,GlobalName)
-	#define UB_CBO_DECL_RESOURCE( UBName, StructName, GlobalName) UB_CB_DECL_RESOURCE(UBName,StructName,GlobalName)
+	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UB_CB_REMAP_PARAMETER(UBName,StructName,GlobalName)
+	#define UB_CBO_REMAP_RESOURCE( UBName, StructName, GlobalName) UB_CB_REMAP_RESOURCE(UBName,StructName,GlobalName)
 
 	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_CB_UNIFORM_BLOCK(UBName, MemberName)
 #endif
