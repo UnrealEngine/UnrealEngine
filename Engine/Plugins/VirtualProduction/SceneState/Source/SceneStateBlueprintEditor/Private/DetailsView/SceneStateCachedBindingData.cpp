@@ -78,21 +78,20 @@ void FSceneStateCachedBindingData::UpdatePropertyReferenceTooltip(const FPropert
 		}
 	}
 }
-
-bool FSceneStateCachedBindingData::GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const
+FSceneStateCachedBindingData::FPinInfo FSceneStateCachedBindingData::GetPinInfoForProperty(TNotNull<const FProperty*> InProperty, FPropertyBindingDataView InTargetDataView) const
 {
-	if (UE::SceneState::IsPropertyReference(&InProperty) && InTargetDataView.IsValid())
+	FPinInfo Result = Super::GetPinInfoForProperty(InProperty, InTargetDataView);
+	if (UE::SceneState::IsPropertyReference(InProperty) && InTargetDataView.IsValid())
 	{
 		// Use internal type to construct PinType if it's property of PropertyRef type.
 		TArray<FPropertyBindingPathIndirection> TargetIndirections;
 		if (ensure(GetTargetPath().ResolveIndirectionsWithValue(InTargetDataView, TargetIndirections)))
 		{
-			OutPinType = GetPropertyReferencePinType(&InProperty, TargetIndirections.Last().GetPropertyAddress());
+			Result.Type = GetPropertyReferencePinType(InProperty, TargetIndirections.Last().GetPropertyAddress());
 		}
-		OutIconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
-		return true;
+		Result.IconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
 	}
-	return false;
+	return Result;
 }
 
 bool FSceneStateCachedBindingData::IsPropertyReference(const FProperty& InProperty)

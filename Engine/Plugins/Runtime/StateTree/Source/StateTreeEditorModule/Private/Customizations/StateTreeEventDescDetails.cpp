@@ -10,6 +10,7 @@
 #include "PropertyBindingExtension.h"
 #include "StateTreeBindingExtension.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeGraphSchema.h"
 #include "Styling/StyleColors.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Widgets/Images/SImage.h"
@@ -140,7 +141,9 @@ private:
 
 	TSharedRef<SWidget> GenerateValueWidget(const FProperty& Property) const
 	{
-		const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+		using namespace UE::StateTree::Editor;
+
+		const UEdGraphSchema_StateTree* Schema = GetDefault<UEdGraphSchema_StateTree>();
 		FEdGraphPinType PinType;
 		Schema->ConvertPropertyToPinType(&Property, PinType);
 
@@ -171,6 +174,8 @@ private:
 
 	static FText GetPinTypeText(const FEdGraphPinType& PinType)
 	{
+		using namespace UE::StateTree::Editor;
+
 		const FName PinSubCategory = PinType.PinSubCategory;
 		const UObject* PinSubCategoryObject = PinType.PinSubCategoryObject.Get();
 		if (PinSubCategory != UEdGraphSchema_K2::PSC_Bitmask && PinSubCategoryObject)
@@ -182,7 +187,7 @@ private:
 			return FText::FromString(PinSubCategoryObject->GetName());
 		}
 
-		return UEdGraphSchema_K2::GetCategoryText(PinType.PinCategory, NAME_None, true);
+		return UEdGraphSchema_StateTree::GetCategoryText(PinType.PinCategory, NAME_None, true);
 	}
 
 	FName Name;

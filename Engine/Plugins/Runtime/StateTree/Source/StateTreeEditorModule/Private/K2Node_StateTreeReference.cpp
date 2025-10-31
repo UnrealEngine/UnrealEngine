@@ -6,7 +6,6 @@
 #include "BlueprintNodeSpawner.h"
 #include "EditorCategoryUtils.h"
 #include "EdGraph/EdGraphPin.h"
-#include "EdGraphSchema_K2.h"
 #include "K2Node_Variable.h"
 #include "KismetCompiler.h"
 #include "KismetCompilerMisc.h"
@@ -14,6 +13,7 @@
 #include "StateTree.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeFunctionLibrary.h"
+#include "StateTreeGraphSchema.h"
 #include "StateTreeReference.h"
 #include "StructUtils/PropertyBag.h"
 
@@ -52,6 +52,8 @@ namespace UE::StateTreeEditor::Private
 
 	bool DoRenamedPinsMatch(UStateTree* StateTree, const UEdGraphPin* NewPin, const UEdGraphPin* OldPin)
 	{
+		using namespace UE::StateTree::Editor;
+
 		if (StateTree == nullptr
 			|| NewPin == nullptr
 			|| OldPin == nullptr
@@ -66,7 +68,7 @@ namespace UE::StateTreeEditor::Private
 			return false;
 		}
 
-		const bool bCompatible = GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(NewPin->PinType, OldPin->PinType);
+		const bool bCompatible = GetDefault<UEdGraphSchema_StateTree>()->ArePinTypesCompatible(NewPin->PinType, OldPin->PinType);
 		if (!bCompatible)
 		{
 			return false;
@@ -131,11 +133,10 @@ FLinearColor UK2Node_MakeStateTreeReference::GetNodeTitleColor() const
 {
 	auto MakeTitleColor = []() -> FLinearColor
 		{
-			const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 			FEdGraphPinType PinType;
 			PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
 			PinType.PinSubCategoryObject = FStateTreeReference::StaticStruct();
-			return K2Schema->GetPinTypeColor(PinType);
+			return GetDefault<UE::StateTree::Editor::UEdGraphSchema_StateTree>()->GetPinTypeColor(PinType);
 		};
 
 	static FLinearColor LocalCachedTitleColor = MakeTitleColor();

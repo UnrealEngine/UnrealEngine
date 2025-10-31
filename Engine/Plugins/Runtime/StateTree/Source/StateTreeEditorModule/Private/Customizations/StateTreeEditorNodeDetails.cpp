@@ -43,6 +43,7 @@
 #include "SourceCodeNavigation.h"
 #include "StateTreeDelegate.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
+#include "StateTreeGraphSchema.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
@@ -77,6 +78,8 @@ namespace UE::StateTreeEditor::Internal
 	/** @return text describing the pin type, matches SPinTypeSelector. */
 	FText GetPinTypeText(const FEdGraphPinType& PinType)
 	{
+		using namespace UE::StateTree::Editor;
+
 		const FName PinSubCategory = PinType.PinSubCategory;
 		const UObject* PinSubCategoryObject = PinType.PinSubCategoryObject.Get();
 		if (PinSubCategory != UEdGraphSchema_K2::PSC_Bitmask && PinSubCategoryObject)
@@ -88,7 +91,7 @@ namespace UE::StateTreeEditor::Internal
 			return FText::FromString(PinSubCategoryObject->GetName());
 		}
 
-		return UEdGraphSchema_K2::GetCategoryText(PinType.PinCategory, NAME_None, true);
+		return UEdGraphSchema_StateTree::GetCategoryText(PinType.PinCategory, NAME_None, true);
 	}
 
 	/** @return if property is struct property of DelegateDispatcher type. */
@@ -125,6 +128,8 @@ namespace UE::StateTreeEditor::Internal
 
 	void ModifyRow(IDetailPropertyRow& ChildRow, const FGuid& ID, UStateTreeEditorData* EditorData)
 	{
+		using namespace UE::StateTree::Editor;
+
 		FStateTreeEditorPropertyBindings* EditorPropBindings = EditorData ? EditorData->GetPropertyEditorBindings() : nullptr;
 		if (!EditorPropBindings)
 		{
@@ -162,7 +167,7 @@ namespace UE::StateTreeEditor::Internal
 			if (bValidUsage || bIsDelegateDispatcher)
 			{
 				FEdGraphPinType PinType;
-				const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+				const UEdGraphSchema_StateTree* Schema = GetDefault<UEdGraphSchema_StateTree>();
 
 				// Show referenced type for property refs.
 				if (UE::StateTree::PropertyRefHelpers::IsPropertyRef(*Property))
@@ -204,7 +209,8 @@ namespace UE::StateTreeEditor::Internal
 					LabelToolTip = LOCTEXT("DelegateToolTip", "This is Delegate Dispatcher. You can bind to it from listeners.");
 
 					FEdGraphPinType DelegatePinType;
-					DelegatePinType.PinCategory = UEdGraphSchema_K2::PC_Delegate;
+					DelegatePinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+					DelegatePinType.PinSubCategoryObject = FStateTreeDelegateDispatcher::StaticStruct();
 					IconColor = Schema->GetPinTypeColor(DelegatePinType);
 				}
 				else if (Usage == EStateTreePropertyUsage::Input)

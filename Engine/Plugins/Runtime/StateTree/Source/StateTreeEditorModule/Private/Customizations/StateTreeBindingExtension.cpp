@@ -4,13 +4,13 @@
 
 #include "ScopedTransaction.h"
 #include "DetailLayoutBuilder.h"
-#include "EdGraphSchema_K2.h"
 #include "Features/IModularFeatures.h"
 #include "IPropertyAccessEditor.h"
 #include "IPropertyUtilities.h"
 #include "StateTreeAnyEnum.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeEditorPropertyBindings.h"
+#include "StateTreeGraphSchema.h"
 #include "StateTreeNodeBase.h"
 #include "UObject/EnumProperty.h"
 #include "Widgets/Images/SImage.h"
@@ -191,6 +191,11 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		}
 	}
 
+	virtual TNotNull<const UEdGraphSchema_K2*> GetEdGraphSchema() const override
+	{
+		return GetDefault<UE::StateTree::Editor::UEdGraphSchema_StateTree>();
+	}
+
 	virtual bool AddBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor,
 		FPropertyBindingPath& InOutSourcePath,
 		const FPropertyBindingPath& InTargetPath) override
@@ -289,30 +294,33 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		}
 	}
 
-	virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const override
+	virtual FPinInfo GetPinInfoForProperty(TNotNull<const FProperty*> InProperty, FPropertyBindingDataView InTargetDataView) const override
 	{
-		const bool bIsPropertyRef = PropertyRefHelpers::IsPropertyRef(InProperty);;
+		const bool bIsPropertyRef = PropertyRefHelpers::IsPropertyRef(*InProperty);
 		if (bIsPropertyRef && InTargetDataView.IsValid())
 		{
+			FPinInfo Result = Super::GetPinInfoForProperty(InProperty, InTargetDataView);
 			// Use internal type to construct PinType if it's property of PropertyRef type.
 			TArray<FPropertyBindingPathIndirection> TargetIndirections;
 			if (ensure(GetTargetPath().ResolveIndirectionsWithValue(InTargetDataView, TargetIndirections)))
 			{
 				const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
-				OutPinType = PropertyRefHelpers::GetPropertyRefInternalTypeAsPin(InProperty, PropertyRef);
+				Result.Type = PropertyRefHelpers::GetPropertyRefInternalTypeAsPin(*InProperty, PropertyRef);
 			}
-			OutIconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
-			return true;
+			return Result;
 		}
 
-		if (IsDelegateListenerProperty(&InProperty))
+		if (IsDelegateListenerProperty(InProperty))
 		{
-			OutPinType.PinCategory = UEdGraphSchema_K2::PC_Delegate;
-			OutIconBrush = FAppStyle::GetBrush("Icons.Event");
-			return true;
+			FPinInfo Result;
+			Result.Type.PinCategory = UEdGraphSchema_K2::PC_Struct;
+			Result.Type.PinSubCategoryObject = FStateTreeDelegateListener::StaticStruct();
+			Result.IconBrush = FAppStyle::GetBrush("Icons.Event");
+			Result.IconColor = FLinearColor::White;
+			return Result;
 		}
 
-		return false;
+		return Super::GetPinInfoForProperty(InProperty, InTargetDataView);
 	}
 
 	virtual bool IsPropertyReference(const FProperty& InProperty) override
@@ -787,6 +795,8 @@ bool FStateTreeBindingExtension::CanBindToProperty(const FPropertyBindingPath& I
 
 void FStateTreeBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc, FBindingContextStruct& InOutContextStruct, TMap<FString, FText>& InOutSectionNames) const
 {
+	using namespace UE::StateTree::Editor;
+
 	const FStateTreeBindableStructDesc& StructDesc = InStructDesc.Get<FStateTreeBindableStructDesc>();
 	// Mare sure same section names get exact same FText representation (binding widget uses IsIdentical() to compare the section names).
 	if (const FText* SectionText = InOutSectionNames.Find(StructDesc.StatePath))
@@ -803,7 +813,7 @@ void FStateTreeBindingExtension::UpdateContextStruct(TConstStructView<FPropertyB
 	{
 		if (const FProperty* OutputProperty = UE::StateTree::GetStructSingleOutputProperty(*StructDesc.Struct))
 		{
-			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+			const UEdGraphSchema_StateTree* Schema = GetDefault<UEdGraphSchema_StateTree>();
 			check(Schema);
 
 			FEdGraphPinType PinType;
@@ -849,6 +859,11 @@ void FStateTreeBindingsChildrenCustomization::CustomizeChildren(IDetailChildrenB
 			ChildrenBuilder.AddChildStructure(InPropertyHandle.ToSharedRef(), StructProvider, UniqueName);
 		}
 	}
+}
+
+TNotNull<const UEdGraphSchema_K2*> FStateTreeBindingExtension::GetEdGraphSchema() const
+{
+	return GetDefault<UE::StateTree::Editor::UEdGraphSchema_StateTree>();
 }
 
 void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, IPropertyBindingBindingCollectionOwner* InBindingsOwner,

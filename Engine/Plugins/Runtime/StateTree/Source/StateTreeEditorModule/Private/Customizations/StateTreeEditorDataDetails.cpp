@@ -12,6 +12,7 @@
 #include "StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeGraphSchema.h"
 #include "StateTreeSchema.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
@@ -27,6 +28,8 @@ TSharedRef<IDetailCustomization> FStateTreeEditorDataDetails::MakeInstance()
 
 void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	using namespace UE::StateTree::Editor;
+
 	const TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
 	WeakPropertyUtilities = PropUtils.ToWeakPtr();
 
@@ -82,7 +85,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 			}
 			PinType.PinSubCategoryObject = const_cast<UStruct*>(ContextData.Struct.Get());
 
-			const UEdGraphSchema_K2* EdGraphSchema = GetDefault<UEdGraphSchema_K2>();
+			const UEdGraphSchema_StateTree* EdGraphSchema = GetDefault<UEdGraphSchema_StateTree>();
 			const FSlateBrush* Icon = FBlueprintEditorUtils::GetIconFromPin(PinType, true);
 			const FLinearColor Color = EdGraphSchema->GetPinTypeColor(PinType);
 
