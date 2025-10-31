@@ -17,12 +17,8 @@ FZenCookArtifactReader::FZenCookArtifactReader(
 #if !UE_BUILD_SHIPPING
 	: ScopeZenService(MakeUnique<UE::Zen::FScopeZenService>())
 	, ZenRootPath(InputPath)
-	, StorageServerPlatformFile(IStorageServerClientModule::Get().TryCreateCustomPlatformFile(*InputPath, &FPlatformFileManager::Get().GetPlatformFile()))
+	, StorageServerPlatformFile(nullptr)
 {
-	if (StorageServerPlatformFile)
-	{
-		StorageServerPlatformFile->SetLowerLevel(nullptr);
-	}
 }
 #else
 {
@@ -33,8 +29,24 @@ FZenCookArtifactReader::~FZenCookArtifactReader()
 {
 }
 
+void FZenCookArtifactReader::InitializeConnection()
+{
+	if (StorageServerPlatformFile)
+	{
+		return;
+	}
+
+	StorageServerPlatformFile.Reset(IStorageServerClientModule::Get().TryCreateCustomPlatformFile(*ZenRootPath,
+		&FPlatformFileManager::Get().GetPlatformFile()));
+	if (StorageServerPlatformFile)
+	{
+		StorageServerPlatformFile->SetLowerLevel(nullptr);
+	}
+}
+
 void FZenCookArtifactReader::Initialize(bool bCleanBuild)
 {
+	InitializeConnection();
 #if !UE_BUILD_SHIPPING
 	if (bCleanBuild && StorageServerPlatformFile)
 	{

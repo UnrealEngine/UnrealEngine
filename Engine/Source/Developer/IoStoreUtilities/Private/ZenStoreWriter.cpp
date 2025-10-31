@@ -207,8 +207,8 @@ void FZenStoreWriter::StaticInit()
 }
 
 FZenStoreWriter::FZenStoreWriter(
-	const FString& InOutputPath, 
-	const FString& InMetadataDirectoryPath, 
+	const FString& InOutputPath,
+	const FString& InMetadataDirectoryPath,
 	const ITargetPlatform* InTargetPlatform,
 	TSharedRef<ICookArtifactReader> InCookArtifactReader
 )
@@ -220,6 +220,7 @@ FZenStoreWriter::FZenStoreWriter(
 	, PackageStoreOptimizer(new FPackageStoreOptimizer())
 	, CookMode(ICookedPackageWriter::FCookInfo::CookByTheBookMode)
 	, bInitialized(false)
+	, bInitializedConnection(false)
 	, bProvidePerPackageResults(false)
 {
 	StaticInit();
@@ -230,7 +231,7 @@ FZenStoreWriter::FZenStoreWriter(
 	{
 		OplogId = InTargetPlatform->PlatformName();
 	}
-	
+
 	HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
 
 #if UE_WITH_ZEN
@@ -256,9 +257,9 @@ FZenStoreWriter::FZenStoreWriter(
 	PackageStoreOptimizer->Initialize();
 
 	ZenFileSystemManifest = MakeUnique<FZenFileSystemManifest>(TargetPlatform, OutputPath);
-	
+
 	CommitQueue = MakeUnique<FCommitQueue>();
-	
+
 	Compressor = FOodleDataCompression::ECompressor::Mermaid;
 	CompressionLevel = FOodleDataCompression::ECompressionLevel::VeryFast;
 }
@@ -465,12 +466,43 @@ void FZenStoreWriter::RegisterDeterminismHelper(UObject* SourceObject,
 	}
 }
 
+FString FZenStoreWriter::GetProjectStorePath() const
+{
+	return OutputPath / TEXT("ue.projectstore");
+}
+
+void FZenStoreWriter::InitializeConnection()
+{
+	if (bInitializedConnection)
+	{
+		return;
+	}
+	WriteProjectStoreFile();
+	bInitializedConnection = true;
+}
+
+void FZenStoreWriter::WriteProjectStoreFile()
+{
+	// We need to write the ProjectStore file early, for use both during this->Initialize and by
+	// FZenCookArtifactReader->InitializeConnection.
+	FStringView ServiceHostName = TEXT("localhost");
+	uint16 ServicePort = 8558;
+	Zen::FZenProjectStoreWriter ProjectStoreWriter(*GetProjectStorePath());
+#if UE_WITH_ZEN
+	const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
+	ServiceHostName = ZenServiceInstance.GetEndpoint().GetName();
+	ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
+#endif
+	ProjectStoreWriter.Write(ServiceHostName, ServicePort, IsLocalConnection, *ProjectId, *OplogId, TargetPlatformFName);
+}
+
 void FZenStoreWriter::Initialize(const FCookInfo& Info)
 {
 	CookMode = Info.CookMode;
 
 	if (!bInitialized)
 	{
+		InitializeConnection();
 		bool CleanBuild = Info.bFullBuild && !Info.bWorkerOnSharedSandbox;
 		if (CleanBuild)
 		{
@@ -483,28 +515,15 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 			IFileManager::Get().DeleteDirectory(*OutputPath, bRequireExists, bTree);
 		}
 
-		FString OplogLifetimeMarkerPath = OutputPath / TEXT("ue.projectstore");
-		Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
-
-		bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, OplogLifetimeMarkerPath);
-
-		FStringView ServiceHostName = TEXT("localhost");
-		uint16 ServicePort = 8558;
-		bool IsRunningLocally = false;
-
-#if UE_WITH_ZEN
-		const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
-		IsRunningLocally = ZenServiceInstance.IsServiceRunningLocally();
-		ServiceHostName = ZenServiceInstance.GetEndpoint().GetName();
-		ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
-#endif
-
-		ProjectStoreWriter.Write(ServiceHostName, ServicePort, IsRunningLocally, *ProjectId, *OplogId, TargetPlatformFName);
-
-		if (!bOplogEstablished && CleanBuild)
+		// If we deleted the directory above for a clean build, or the cooker deleted it, then rewrite
+		// the ProjectStorePath for use by TryCreateOplog and any other systems that want to query the oplog
+		// during cook.
+		if (!IFileManager::Get().FileExists(*GetProjectStorePath()))
 		{
-			IFileManager::Get().Delete(*OplogLifetimeMarkerPath);
+			WriteProjectStoreFile();
 		}
+
+		bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, GetProjectStorePath());
 		UE_CLOG(!bOplogEstablished, LogZenStoreWriter, Fatal, TEXT("Failed to establish oplog on the ZenServer"));
 
 		if (!Info.bFullBuild)
