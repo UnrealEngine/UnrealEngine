@@ -19,7 +19,7 @@ namespace UE::ControlRigEditor
 {	
 	/** 
 	 * A widget to edit the numeric value of a control proxy, with features specific to the anim details view's needs.
-	 * The numeric entry box always only uses the first object value and propagonates changes to other objects and other selected properties.
+	 * The numeric entry box always only uses the first object value and propagates changes to other objects and other selected properties.
 	 */
 	template <typename NumericType>
 	class SAnimDetailsValueNumeric 

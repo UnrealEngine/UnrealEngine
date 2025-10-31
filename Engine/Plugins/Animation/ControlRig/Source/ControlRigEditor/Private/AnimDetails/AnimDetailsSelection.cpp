@@ -173,7 +173,7 @@ void UAnimDetailsSelection::SelectPropertyInProxies(const TArray<UAnimDetailsPro
 		}
 	}
 
-	RequestPropagonateSelectionToCurveEditor();
+	RequestPropagateSelectionToCurveEditor();
 }
 
 void UAnimDetailsSelection::ClearSelection()
@@ -183,7 +183,7 @@ void UAnimDetailsSelection::ClearSelection()
 		PropertyIDToPropertyDataPair.Value.SetSelected(false);
 	}
 
-	RequestPropagonateSelectionToCurveEditor();
+	RequestPropagateSelectionToCurveEditor();
 }
 
 bool UAnimDetailsSelection::IsPropertySelected(const UAnimDetailsProxyBase* Proxy, const FName& PropertyName) const
@@ -303,7 +303,7 @@ void UAnimDetailsSelection::OnProxiesChanged()
 
 			if (AnimLayers)
 			{
-				AnimLayers->GetOnSelectionChanged().AddUObject(this, &UAnimDetailsSelection::RequestPropagonateSelectionToCurveEditor);
+				AnimLayers->GetOnSelectionChanged().AddUObject(this, &UAnimDetailsSelection::RequestPropagateSelectionToCurveEditor);
 			}
 		}
 	}
@@ -353,7 +353,7 @@ void UAnimDetailsSelection::OnAnimLayersSelected()
 			if (WeakThis.IsValid())
 			{
 				bIsAnimLayersChangingSelection = false;
-				PropagonateSelectionToCurveEditor();
+				PropagateSelectionToCurveEditor();
 			}
 		}));
 }
@@ -384,17 +384,17 @@ void UAnimDetailsSelection::OnFilterChanged()
 	}
 }
 
-void UAnimDetailsSelection::RequestPropagonateSelectionToCurveEditor()
+void UAnimDetailsSelection::RequestPropagateSelectionToCurveEditor()
 {
 	if (ensureMsgf(IsInGameThread(), TEXT("Anim Details selection can only be updated in game thread. Ignoring call")) &&
-		!PropagonateSelectionToCurveEditorTimerHandle.IsValid())
+		!PropagateSelectionToCurveEditorTimerHandle.IsValid())
 	{
-		PropagonateSelectionToCurveEditorTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(
-			FTimerDelegate::CreateUObject(this, &UAnimDetailsSelection::PropagonateSelectionToCurveEditor));
+		PropagateSelectionToCurveEditorTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(
+			FTimerDelegate::CreateUObject(this, &UAnimDetailsSelection::PropagateSelectionToCurveEditor));
 	}
 }
 
-void UAnimDetailsSelection::PropagonateSelectionToCurveEditor()
+void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Anim Details selection can only be updated in game thread. Ignoring call")))
 	{
@@ -404,7 +404,7 @@ void UAnimDetailsSelection::PropagonateSelectionToCurveEditor()
 	using namespace UE::Sequencer;
 	using namespace UE::ControlRigEditor;
 
-	PropagonateSelectionToCurveEditorTimerHandle.Invalidate();
+	PropagateSelectionToCurveEditorTimerHandle.Invalidate();
 
 	UAnimDetailsProxyManager* ProxyManager = GetTypedOuter<UAnimDetailsProxyManager>();
 	const TSharedPtr<ISequencer> Sequencer = ProxyManager ? ProxyManager->GetSequencer() : nullptr;
@@ -466,7 +466,7 @@ void UAnimDetailsSelection::PropagonateSelectionToCurveEditor()
 		}
 	}
 
-	// Propagonate selection
+	// Propagate selection
 	const FAnimDetailsFilter& Filter = ProxyManager->GetAnimDetailsFilter();
 	const bool bAnimDetailsHasSelection = GetNumSelectedProperties() > 0;
 	for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& PropertyIDToPropertyDataPair : PropertyIDToPropertyDataMap)

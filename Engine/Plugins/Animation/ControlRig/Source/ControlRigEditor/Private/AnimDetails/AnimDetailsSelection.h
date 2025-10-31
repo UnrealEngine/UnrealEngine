@@ -126,11 +126,11 @@ private:
 	/** Called when the filter changed */
 	void OnFilterChanged();
 
-	/** Propagonates the selection to curve editor on the next tick */
-	void RequestPropagonateSelectionToCurveEditor();
+	/** Propagates the selection to curve editor on the next tick */
+	void RequestPropagateSelectionToCurveEditor();
 		
-	/** Propagonates the selection to curve editor */
-	void PropagonateSelectionToCurveEditor();
+	/** Propagates the selection to curve editor */
+	void PropagateSelectionToCurveEditor();
 
 	/** 
 	 * Creates a property ID common to the proxies. Note the proxies are expected to share the same detail row ID (ensured).
@@ -154,6 +154,6 @@ private:
 	/** The current anim layers */
 	TWeakObjectPtr<UAnimLayers> WeakAnimLayers;
 
-	/** Timer handle to propagonate the selection to the curve editor */
-	FTimerHandle PropagonateSelectionToCurveEditorTimerHandle;
+	/** Timer handle to propagate the selection to the curve editor */
+	FTimerHandle PropagateSelectionToCurveEditorTimerHandle;
 };

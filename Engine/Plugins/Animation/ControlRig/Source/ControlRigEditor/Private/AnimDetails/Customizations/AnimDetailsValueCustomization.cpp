@@ -506,7 +506,7 @@ namespace UE::ControlRigEditor
 
 		const FScopedTransaction ResetValueToDefaultTransaction(LOCTEXT("ResetValueToDefaultTransaction", "Reset Value To Default"));
 
-		// Reset all then propagonate all values so all is evaluated in the new state
+		// Reset all then Propagate all values so all is evaluated in the new state
 		for (UObject* OuterObject : OuterObjects)
 		{
 			if (UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(OuterObject))
@@ -520,7 +520,7 @@ namespace UE::ControlRigEditor
 		{
 			if (UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(OuterObject))
 			{
-				Proxy->PropagonateValues();
+				Proxy->PropagateValues();
 			}
 		}
 	}

@@ -661,7 +661,7 @@ const FName& UAnimDetailsProxyBase::GetControlName() const
 	return GetControlElementKey().Name;
 }
 
-void UAnimDetailsProxyBase::PropagonateValues()
+void UAnimDetailsProxyBase::PropagateValues()
 {
 	FRigControlModifiedContext Context;
 	Context.SetKey = EControlRigSetKey::DoNotCare;
@@ -887,8 +887,8 @@ void UAnimDetailsProxyBase::PostEditChangeChainProperty(FPropertyChangedChainEve
 			EControlRigContextChannelToKey ChannelToKeyContext = GetChannelToKeyFromPropertyName(Property->GetFName());
 			AddControlRigInteractionScope(ChannelToKeyContext, PropertyChangedEvent.ChangeType);
 
-			// Propagonate the values to the control rig
-			PropagonateValues();
+			// Propagate the values to the control rig
+			PropagateValues();
 
 			if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 			{
@@ -896,7 +896,7 @@ void UAnimDetailsProxyBase::PostEditChangeChainProperty(FPropertyChangedChainEve
 			}
 
 			// Adopt values from the rig or sequencer binding. 
-			// They may be different than what was propagonated, e.g. due to constraints.
+			// They may be different than what was propagated, e.g. due to constraints.
 			AdoptValues(ERigControlValueType::Current);
 		}
 	}

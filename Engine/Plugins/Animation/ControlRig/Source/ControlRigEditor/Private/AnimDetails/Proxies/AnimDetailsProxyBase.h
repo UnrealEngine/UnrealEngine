@@ -56,8 +56,8 @@ public:
 	/** Returns the sequencer binding, or nullptr if this proxy is not assigned to a seqeuncer object, const version */
 	const FAnimDetailsSequencerProxyItem& GetSequencerItem() const { return SequencerItem; }
 
-	/** Propagonates the current proxy values to control rig or the bound sequencer object */
-	void PropagonateValues();
+	/** Propagates the current proxy values to control rig or the bound sequencer object */
+	void PropagateValues();
 
 	/** Returns the display name for this proxy as text */
 	FText GetDisplayNameText(const EElementNameDisplayMode ElementNameDisplayMode = EElementNameDisplayMode::Auto) const;
