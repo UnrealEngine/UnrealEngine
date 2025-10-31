@@ -3,7 +3,7 @@
 #pragma once
 
 #include "HAL/LowLevelMemTracker.h"
-#include "Logging/LogMacros.h"
+#include "Logging/LogCategory.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDerivedDataCache, Log, All);
 
