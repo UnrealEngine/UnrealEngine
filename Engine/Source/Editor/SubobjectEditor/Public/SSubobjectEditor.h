@@ -49,9 +49,7 @@ public:
 	
 	UE_API explicit FSubobjectEditorTreeNode(const FSubobjectDataHandle& DataSource, bool InbIsSeperator = false);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // complains about ParentNodePtr otherwise
 	~FSubobjectEditorTreeNode() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool IsSeperator() const { return bIsSeperator; } 
 
@@ -68,7 +66,7 @@ public:
 	FSubobjectDataHandle GetDataHandle() const { return DataHandle; }
 
 	/** Get the slate parent of this single tree node */
-	FSubobjectEditorTreeNodePtrType GetParent() const { return Parent.Pin(); }
+	FSubobjectEditorTreeNodePtrType GetParent() const { return ParentNodePtr; }
 
 	/** Get the display name of this single tree node */
 	UE_API FString GetDisplayString() const;
@@ -143,13 +141,13 @@ public:
 	/** Sets up the delegate for a rename operation */
 	void SetRenameRequestedDelegate(FOnRenameRequested InRenameRequested) { RenameRequestedDelegate = InRenameRequested; }
 	FOnRenameRequested GetRenameRequestedDelegate() { return RenameRequestedDelegate; }
-
+	
+	void ForEachNodeImpl(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor);
+	void DisposeUnsafe();
 protected: 
 
-	UE_DEPRECATED(5.7, "Use the Parent weak pointer instead.")
+	/** Pointer to the parent of this subobject */
 	FSubobjectEditorTreeNodePtrType ParentNodePtr;
-	
-	TWeakPtr<FSubobjectEditorTreeNode> Parent;
 	
 	// Scope the creation of a node which ends when the initial 'name' is given/accepted by the user, which can be several frames after the node was actually created.
 	TUniquePtr<FScopedTransaction> OngoingCreateTransaction;
@@ -802,6 +800,7 @@ protected:
 		static void PopulateHandlesArray(const TArray<FSubobjectEditorTreeNodePtrType>& SlateNodePtrs, TArray<FSubobjectDataHandle>& OutHandles);
 	};
 
+	void ForEachNode(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor);
 private:
 	FName SelectionSetName;
 };

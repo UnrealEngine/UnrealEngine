@@ -29,8 +29,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+
 FSubobjectData::FSubobjectData()
 	: WeakObjectPtr(nullptr)
+	, ParentObjectHandle(FSubobjectDataHandle::InvalidHandle)
 	, SCSNodePtr(nullptr)
 {
 	// By Default the handle will be invalid, it will only
@@ -38,6 +40,7 @@ FSubobjectData::FSubobjectData()
 }
 
 FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& InParentHandle, const bool bInIsInheritedSCS)
+	: ParentObjectHandle(InParentHandle)
 {
 	Initialize(ContextObject, InParentHandle, bInIsInheritedSCS);
 }
@@ -94,7 +97,7 @@ void FSubobjectData::Initialize(TInstancedStruct<FSubobjectDataSubsystemContextD
 	}
 
 	ContextData = MoveTemp(InContextData);
-	ParentObjectHandle = ParentHandle.GetSharedDataPtr();
+	ParentObjectHandle = ParentHandle;
 }
 
 bool FSubobjectData::CanEdit() const
@@ -676,7 +679,7 @@ void FSubobjectData::SetupAttachment(FName SocketName, const FSubobjectDataHandl
 
 FSubobjectDataHandle FSubobjectData::GetRootSubobject() const
 {
-	FSubobjectDataHandle Current = ParentObjectHandle.Pin();
+	FSubobjectDataHandle Current = ParentObjectHandle;
 	while(Current.IsValid() && Current.GetSharedDataPtr()->HasParent())
 	{
 		Current = Current.GetSharedDataPtr()->GetParentHandle();
@@ -736,7 +739,7 @@ FSubobjectDataHandle FSubobjectData::FindChildByObject(UObject* ContextObject) c
 bool FSubobjectData::AddChildHandleOnly(const FSubobjectDataHandle& InHandle)
 {
 	// If we already have this child, then don't both with adding it
-	if (HasChild(InHandle) || !InHandle.IsValid() || InHandle == Handle.Pin())
+	if (HasChild(InHandle) || !InHandle.IsValid() || InHandle == Handle)
 	{
 		return false;
 	}
@@ -744,7 +747,7 @@ bool FSubobjectData::AddChildHandleOnly(const FSubobjectDataHandle& InHandle)
 	ChildrenHandles.Add(InHandle);
 	if(FSubobjectData* NewChildData = InHandle.GetData())
 	{
-		NewChildData->SetParentHandle(Handle.Pin());		
+		NewChildData->SetParentHandle(Handle);		
 	}
 
 	return true;
@@ -989,6 +992,12 @@ FText FSubobjectData::GetActorDisplayText() const
 	return FText::GetEmpty();
 }
 
+void FSubobjectData::DisposeUnsafe()
+{
+	Handle = FSubobjectDataHandle();
+	ParentObjectHandle = FSubobjectDataHandle();
+}
+
 const UObject* FSubobjectData::GetObject(bool bEvenIfPendingKill) const
 {
 	return WeakObjectPtr.Get(bEvenIfPendingKill);
@@ -1203,7 +1212,7 @@ bool FSubobjectData::IsInstancedInheritedComponent() const
 	{
 		return false;
 	}
-	FSubobjectDataHandle CurrentHandle = ParentObjectHandle.Pin();
+	FSubobjectDataHandle CurrentHandle = ParentObjectHandle;
 	FSubobjectData* CurrentData = CurrentHandle.GetData();
 			
 	while(CurrentHandle.IsValid() && CurrentData && !CurrentData->IsActor())
@@ -1219,7 +1228,7 @@ bool FSubobjectData::IsAttachedTo(const FSubobjectDataHandle& InHandle) const
 {
 	REDIRECT_TO_ADAPTER(IsAttachedTo, InHandle)
 
-	FSubobjectDataHandle TestParentHandle = ParentObjectHandle.Pin();
+	FSubobjectDataHandle TestParentHandle = ParentObjectHandle;
 
 	while (TestParentHandle.IsValid())
 	{

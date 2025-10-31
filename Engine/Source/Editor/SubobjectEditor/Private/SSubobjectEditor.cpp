@@ -198,7 +198,7 @@ bool FSubobjectEditorTreeNode::IsNativeComponent() const
 bool FSubobjectEditorTreeNode::IsRootActorNode() const
 {
 	// If there is no parent node pointer then this has to be top of the tree
-	return !Parent.IsValid();
+	return ParentNodePtr == nullptr;
 }
 
 FName FSubobjectEditorTreeNode::GetVariableName() const
@@ -238,7 +238,7 @@ bool FSubobjectEditorTreeNode::IsChildSubtreeNode() const
 
 bool FSubobjectEditorTreeNode::IsAttachedTo(FSubobjectEditorTreeNodePtrType InNodePtr) const
 {
-	FSubobjectEditorTreeNodePtrType TestParentPtr = Parent.Pin();
+	FSubobjectEditorTreeNodePtrType TestParentPtr = ParentNodePtr;
 	while (TestParentPtr.IsValid())
 	{
 		if (TestParentPtr == InNodePtr)
@@ -246,7 +246,7 @@ bool FSubobjectEditorTreeNode::IsAttachedTo(FSubobjectEditorTreeNodePtrType InNo
 			return true;
 		}
 
-		TestParentPtr = TestParentPtr->Parent.Pin();
+		TestParentPtr = TestParentPtr->ParentNodePtr;
 	}
 
 	return false;
@@ -254,7 +254,7 @@ bool FSubobjectEditorTreeNode::IsAttachedTo(FSubobjectEditorTreeNodePtrType InNo
 
 bool FSubobjectEditorTreeNode::IsDirectlyAttachedTo(FSubobjectEditorTreeNodePtrType InNodePtr) const
 {
-	return Parent.Pin() == InNodePtr;
+	return ParentNodePtr == InNodePtr;
 }
 
 bool FSubobjectEditorTreeNode::CanDelete() const
@@ -286,13 +286,13 @@ void FSubobjectEditorTreeNode::AddChild(FSubobjectEditorTreeNodePtrType AttachTo
 	}
 	
 	Children.AddUnique(AttachToPtr);
-	AttachToPtr->Parent = AsShared();
+	AttachToPtr->ParentNodePtr = AsShared();
 }
 
 void FSubobjectEditorTreeNode::RemoveChild(FSubobjectEditorTreeNodePtrType InChildNodePtr)
 {
 	Children.Remove(InChildNodePtr);
-	InChildNodePtr->Parent.Reset();
+	InChildNodePtr->ParentNodePtr.Reset();
 }
 
 FSubobjectEditorTreeNodePtrType FSubobjectEditorTreeNode::FindChild(const FSubobjectDataHandle& InHandle)
@@ -347,15 +347,15 @@ void FSubobjectEditorTreeNode::SetCachedFilterState(bool bMatchesFilter, bool bU
 void FSubobjectEditorTreeNode::ApplyFilteredStateToParent()
 {
 	FSubobjectEditorTreeNode* Child = this;
-	while (Child->Parent.IsValid())
+	while (Child->ParentNodePtr.IsValid())
 	{
-		FSubobjectEditorTreeNode* CurrentParent = Child->Parent.Pin().Get();
+		FSubobjectEditorTreeNode* Parent = Child->ParentNodePtr.Get();
 
 		if (!IsFlaggedForFiltration())
 		{
-			if ((CurrentParent->FilterFlags & EFilteredState::ChildMatches) == 0)
+			if ((Parent->FilterFlags & EFilteredState::ChildMatches) == 0)
 			{
-				CurrentParent->FilterFlags |= EFilteredState::ChildMatches;
+				Parent->FilterFlags |= EFilteredState::ChildMatches;
 			}
 			else
 			{
@@ -364,10 +364,10 @@ void FSubobjectEditorTreeNode::ApplyFilteredStateToParent()
 			}
 		}
 		// have to see if this was the only child contributing to this flag
-		else if (CurrentParent->FilterFlags & EFilteredState::ChildMatches)
+		else if (Parent->FilterFlags & EFilteredState::ChildMatches)
 		{
-			CurrentParent->FilterFlags &= ~EFilteredState::ChildMatches;
-			for (const FSubobjectEditorTreeNodePtrType& Sibling : CurrentParent->Children)
+			Parent->FilterFlags &= ~EFilteredState::ChildMatches;
+			for (const FSubobjectEditorTreeNodePtrType& Sibling : Parent->Children)
 			{
 				if (Sibling.Get() == Child)
 				{
@@ -376,18 +376,18 @@ void FSubobjectEditorTreeNode::ApplyFilteredStateToParent()
 
 				if (Sibling->FilterFlags & EFilteredState::FilteredInMask)
 				{
-					CurrentParent->FilterFlags |= EFilteredState::ChildMatches;
+					Parent->FilterFlags |= EFilteredState::ChildMatches;
 					break;
 				}
 			}
 
-			if (CurrentParent->FilterFlags & EFilteredState::ChildMatches)
+			if (Parent->FilterFlags & EFilteredState::ChildMatches)
 			{
 				// another child added the flag back
 				break;
 			}
 		}
-		Child = CurrentParent;
+		Child = Parent;
 	}
 }
 
@@ -486,6 +486,25 @@ void FSubobjectEditorTreeNode::SetOngoingCreateTransaction(TUniquePtr<FScopedTra
 void FSubobjectEditorTreeNode::CloseOngoingCreateTransaction()
 {
 	OngoingCreateTransaction.Reset();
+}
+
+void FSubobjectEditorTreeNode::ForEachNodeImpl(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor)
+{
+	for(const FSubobjectEditorTreeNodePtrType& Child : Children)
+	{
+		Child->ForEachNodeImpl(Ftor);
+	}
+	
+	Ftor(*this);
+}
+
+void FSubobjectEditorTreeNode::DisposeUnsafe()
+{
+	if(FSubobjectData* Data = GetDataSource())
+	{
+		Data->DisposeUnsafe();
+	}
+	ParentNodePtr = FSubobjectEditorTreeNodePtrType();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -2539,6 +2558,13 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 		{
 			TreeWidget->ClearSelection();
 		}
+		// recursively purge nodes because their ownership is a mess - and the expected
+		// cascaded delete does not happen automatically:
+		ForEachNode([](FSubobjectEditorTreeNode& Tree) 
+			{
+				Tree.DisposeUnsafe();
+			}
+		);
 		RootNodes.Empty();
 
 		if (GetDesiredVisibility() == EVisibility::Visible)
@@ -3774,6 +3800,14 @@ void SSubobjectEditor::Utils::PopulateHandlesArray(const TArray<FSubobjectEditor
     {
     	OutHandles.Add(DroppedNodePtr->GetDataHandle());
     }
+}
+
+void SSubobjectEditor::ForEachNode(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor)
+{
+	for(const TSharedPtr<class FSubobjectEditorTreeNode>& Node : RootNodes)
+	{
+		Node->ForEachNodeImpl(Ftor);
+	}
 }
 
 void SSubobjectEditor::RefreshComponentTypesList()

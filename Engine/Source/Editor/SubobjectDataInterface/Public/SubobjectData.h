@@ -183,9 +183,9 @@ public:
 	UE_API void SetSocketName(FName InNewName);
 	UE_API void SetupAttachment(FName SocketName, const FSubobjectDataHandle& AttachParentHandle = FSubobjectDataHandle::InvalidHandle);
 
-	FSubobjectDataHandle GetHandle() const { return Handle.Pin(); }
-	FSubobjectDataHandle GetParentHandle() const { return ParentObjectHandle.Pin(); }
-	FSubobjectData* GetParentData() const { return ParentObjectHandle.Pin().Get(); }
+	FSubobjectDataHandle GetHandle() const { return Handle; }
+	FSubobjectDataHandle GetParentHandle() const { return ParentObjectHandle; }
+	FSubobjectData* GetParentData() const { return ParentObjectHandle.GetData(); }
 	bool HasParent() const { return ParentObjectHandle.IsValid(); }
 	const TArray<FSubobjectDataHandle>& GetChildrenHandles() const { return ChildrenHandles; }
 	
@@ -231,6 +231,11 @@ public:
 
 	UE_API FText GetActorDisplayText() const;
 
+	/** 
+	 * This type has livliness problems due to cycles in the shared pointer graph. This function clears the pointers 
+	 *	involved in cycles, but live FSubobjectDatas will start to behave strangely once it is called
+	 */
+	UE_API void DisposeUnsafe();
 private:
 	/**
 	* Add the given subobject handle as a child of this.
@@ -248,18 +253,20 @@ private:
 	*/
 	UE_API bool RemoveChildHandleOnly(const FSubobjectDataHandle& InHandle);
 
-	void SetParentHandle(const FSubobjectDataHandle& NewParentHandle) { ParentObjectHandle = NewParentHandle.GetSharedDataPtr(); }
-	void ClearParentHandle() { ParentObjectHandle.Reset(); }
+	void SetParentHandle(const FSubobjectDataHandle& NewParentHandle) { ParentObjectHandle = NewParentHandle; }
+	void ClearParentHandle() { ParentObjectHandle = FSubobjectDataHandle::InvalidHandle; }
 	
 	// Weak ptr to the object instance represented by this node (e.g. component template)
 	UPROPERTY()
 	TWeakObjectPtr<UObject> WeakObjectPtr;
 
-	// Handle to this object
-	TWeakPtr<FSubobjectData> Handle;
+	// Handle that will have a globally unique ID when it is constructed (i.e. when this is constructed)
+	UPROPERTY()
+	FSubobjectDataHandle Handle;
 
 	// Handle to this object's parent. If this is invalid, then it is the root subobject.
-	TWeakPtr<FSubobjectData> ParentObjectHandle;
+	UPROPERTY()
+	FSubobjectDataHandle ParentObjectHandle;
 
 	// Set of child subobjects that use this subobject as a parent
 	UPROPERTY()
