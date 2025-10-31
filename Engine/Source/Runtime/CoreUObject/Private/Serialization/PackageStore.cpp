@@ -552,7 +552,7 @@ void FPackageStore::Mount(TSharedRef<IPackageStoreBackend> Backend, int32 Priori
 }
 
 EPackageStoreEntryStatus FPackageStore::GetPackageStoreEntry(FPackageId PackageId, FName PackageName,
-	FPackageStoreEntry& OutPackageStoreEntry)
+	FPackageStoreEntry& OutPackageStoreEntry, TSharedPtr<IPackageStoreBackend>* FoundBackend /*= nullptr*/)
 {
 	check(ThreadReadCount);
 	for (const FBackendAndPriority& Backend : Backends)
@@ -564,6 +564,11 @@ EPackageStoreEntryStatus FPackageStore::GetPackageStoreEntry(FPackageId PackageI
 
 		if (!bContinueSearch)
 		{
+			if (FoundBackend)
+			{
+				*FoundBackend = Backend.Value;
+			}
+
 			checkSlow((Backend.Value->GetSupportedLoaders() & OutPackageStoreEntry.LoaderType));
 			return Status;
 		}

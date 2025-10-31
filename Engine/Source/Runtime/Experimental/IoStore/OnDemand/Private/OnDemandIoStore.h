@@ -388,6 +388,7 @@ public:
 	virtual FIoStatus					Unmount(FStringView MountId) override;
 	virtual TIoStatusOr<FOnDemandInstallSizeResult> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const override;
 	virtual FIoStatus					GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const override;
+	virtual FIoStatus					GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArgs> Args, TArrayView<FOnDemandIsOnDemandResult> OutResults) const override;
 	virtual FOnDemandCacheUsage			GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const override;
 	virtual void						DumpMountedContainersToLog() const override;
 	virtual bool						IsOnDemandStreamingEnabled() const override;
@@ -406,6 +407,9 @@ public:
 private:
 	friend class FOnDemandContentInstaller;
 
+	FIoStatus							GetContainersForInstall(
+											FStringView MountId, 
+											TSet<FSharedOnDemandContainer>& OutContainersForInstallation) const;
 	FIoStatus							GetContainersAndPackagesForInstall(
 											FStringView MountId,
 											const TArray<FString>& TagSets,

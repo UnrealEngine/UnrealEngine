@@ -457,6 +457,31 @@ struct FOnDemandInstallSizeResult
 	TOptional<uint64> DownloadSize = 0;
 };
 
+/** Options for controlling the behavior of the GetIsOnDemand request. */
+enum class EOnDemandIsOnDemandOptions
+{
+	/** No additional options. */
+	None = 0,
+	/** Follow soft references when gathering packages. */
+	IncludeSoftReferences = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EOnDemandIsOnDemandOptions);
+
+/** Arguments for checking if any on-demand content exists in the dependecy graph. */
+struct FOnDemandIsOnDemandArgs
+{
+	/** Return true if any of the specified package IDs has on-demand dependencies. */
+	TArray<FPackageId> PackageIds;
+	/** Options */
+	EOnDemandIsOnDemandOptions Options = EOnDemandIsOnDemandOptions::None;
+};
+
+/** Results for GetIsOnDemand */
+struct FOnDemandIsOnDemandResult
+{
+	bool bIsOnDemand = false;
+};
+
 /** Options for controlling the behavior of the install size request. */
 enum class EOnDemandGetCacheUsageOptions
 {
@@ -643,6 +668,18 @@ public:
 	 * @return		The total size by mount ID.
 	 */
 	virtual FIoStatus GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const = 0;
+	/**
+	 * Query whether any of the specified packages have on-demand dependencies.
+	 * @param Args	Array of package sets to query.
+	 * @return		One result per package set, in the same order as Args.
+	 */
+	virtual FIoStatus GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArgs> Args, TArrayView<FOnDemandIsOnDemandResult> OutResults) const = 0;
+	/**
+	 * Query whether any of the specified packages have on-demand dependencies.
+	 * @param Args	Package set to query.
+	 * @return		Results indicating whether on-demand depedencies exist.
+	 */
+	TIoStatusOr<FOnDemandIsOnDemandResult> GetIsOnDemand(const FOnDemandIsOnDemandArgs& Args) const;
 	/** Returns the total cache size in bytes. */
 	virtual FOnDemandCacheUsage GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const = 0;
 	/** Dump information about mounted containers to the log */

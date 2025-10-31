@@ -4,6 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "Containers/Set.h"
+#include "Containers/RingBuffer.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandError.h"
@@ -14,11 +15,13 @@
 #include "IO/HttpIoDispatcher.h"
 #include "Misc/TVariant.h"
 #include "OnDemandIoStore.h"
+#include "Serialization/PackageStore.h"
 #include "Tasks/Pipe.h"
 
 #include <atomic>
 
 class FIoBuffer;
+class FPackageStoreReadScope;
 struct FAnalyticsEventAttribute;
 
 namespace UE::IoStore
@@ -41,11 +44,91 @@ struct FResolvedContainerChunks
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+template<typename VisitorType>
+void TVisitPackageDependencies(const TSet<FPackageId>& PackageIds, bool bIncludeSoftReferences, const VisitorType& Visitor, FPackageStoreReadScope* InReadScope = nullptr)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::TVisitPackageDependencies);
+
+	TRingBuffer<FPackageId> Queue;
+	TSet<FPackageId>		Visitied;
+
+	Visitied.Reserve(PackageIds.Num());
+	Queue.Reserve(PackageIds.Num());
+	for (const FPackageId& PackageId : PackageIds)
+	{
+		Queue.Add(PackageId);
+	}
+
+	FPackageStore& PackageStore = FPackageStore::Get();
+	TOptional<FPackageStoreReadScope> ReadScope;
+	if (InReadScope == nullptr)
+	{
+		ReadScope.Emplace(PackageStore);
+	}
+
+	while (!Queue.IsEmpty())
+	{
+		FPackageId PackageId = Queue.PopFrontValue();
+		{
+			FName		SourcePackageName;
+			FPackageId	RedirectedToPackageId;
+			if (PackageStore.GetPackageRedirectInfo(PackageId, SourcePackageName, RedirectedToPackageId))
+			{
+				PackageId = RedirectedToPackageId;
+			}
+		}
+
+		bool bIsAlreadyInSet = false;
+		Visitied.Add(PackageId, &bIsAlreadyInSet);
+		if (bIsAlreadyInSet)
+		{
+			continue;
+		}
+
+		FPackageStoreEntry PackageStoreEntry;
+		TSharedPtr<IPackageStoreBackend> Backend;
+		const EPackageStoreEntryStatus EntryStatus = PackageStore.GetPackageStoreEntry(PackageId, NAME_None, PackageStoreEntry, &Backend);
+
+		const bool bContinue = Visitor(PackageId, EntryStatus, PackageStoreEntry, Backend);
+		if (bContinue == false)
+		{
+			break;
+		}
+
+		if (EntryStatus != EPackageStoreEntryStatus::Missing)
+		{
+			for (const FPackageId& ImportedPackageId : PackageStoreEntry.ImportedPackageIds)
+			{
+				if (!Visitied.Contains(ImportedPackageId))
+				{
+					Queue.Add(ImportedPackageId);
+				}
+			}
+
+			if (bIncludeSoftReferences)
+			{
+				TConstArrayView<FPackageId> SoftReferences;
+				TConstArrayView<uint32> Indices = PackageStore.GetSoftReferences(PackageId, SoftReferences);
+				for (uint32 Idx : Indices)
+				{
+					const FPackageId& SoftRef = SoftReferences[Idx];
+					if (!Visitied.Contains(SoftRef))
+					{
+						Queue.Add(SoftRef);
+					}
+				}
+			}
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void ResolvePackageDependencies(
 	const TSet<FPackageId>& PackageIds,
 	bool bIncludeSoftReferences,
 	TSet<FPackageId>& OutResolved,
-	TSet<FPackageId>& OutMissing);
+	TSet<FPackageId>& OutMissing,
+	FPackageStoreReadScope* ReadScope = nullptr);
 
 ////////////////////////////////////////////////////////////////////////////////
 void ResolveChunksToInstall(

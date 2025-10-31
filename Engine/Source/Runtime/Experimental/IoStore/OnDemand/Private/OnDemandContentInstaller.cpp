@@ -4,7 +4,6 @@
 
 #include "Algo/Accumulate.h"
 #include "Async/UniqueLock.h"
-#include "Containers/RingBuffer.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/Platform.h"
 #include "IO/IoBuffer.h"
@@ -18,7 +17,6 @@
 #include "OnDemandInstallCache.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandPackageStoreBackend.h"
-#include "Serialization/PackageStore.h"
 #include "Statistics.h"
 #include "Templates/Overload.h"
 #include <atomic>
@@ -99,74 +97,30 @@ void ResolvePackageDependencies(
 	const TSet<FPackageId>& PackageIds,
 	bool bIncludeSoftReferences,
 	TSet<FPackageId>& OutResolved,
-	TSet<FPackageId>& OutMissing)
+	TSet<FPackageId>& OutMissing,
+	FPackageStoreReadScope* InReadScope /*= nullptr*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolvePackageDependencies);
 
-	TRingBuffer<FPackageId> Queue;
-	TSet<FPackageId>		Visitied;
-
-	Visitied.Reserve(PackageIds.Num());
-	Queue.Reserve(PackageIds.Num());
-	for (const FPackageId& PackageId : PackageIds)
+	auto Visitor = [&OutResolved, &OutMissing](
+		FPackageId PackageId,
+		EPackageStoreEntryStatus EntryStatus,
+		const FPackageStoreEntry& PackageStoreEntry,
+		const TSharedPtr<IPackageStoreBackend>& Backend) -> bool
 	{
-		Queue.Add(PackageId);
-	}
-
-	FPackageStore& PackageStore = FPackageStore::Get();
-	FPackageStoreReadScope _(PackageStore);
-
-	while (!Queue.IsEmpty())
-	{
-		FPackageId PackageId = Queue.PopFrontValue();
-		{
-			FName		SourcePackageName;
-			FPackageId	RedirectedToPackageId;
-			if (PackageStore.GetPackageRedirectInfo(PackageId, SourcePackageName, RedirectedToPackageId))
-			{
-				PackageId = RedirectedToPackageId;
-			}
-		}
-
-		bool bIsAlreadyInSet = false;
-		Visitied.Add(PackageId, &bIsAlreadyInSet);
-		if (bIsAlreadyInSet)
-		{
-			continue;
-		}
-
-		FPackageStoreEntry PackageStoreEntry;
-		const EPackageStoreEntryStatus EntryStatus = PackageStore.GetPackageStoreEntry(PackageId, NAME_None, PackageStoreEntry);
 		if (EntryStatus != EPackageStoreEntryStatus::Missing)
 		{
 			OutResolved.Add(PackageId);
-			for (const FPackageId& ImportedPackageId : PackageStoreEntry.ImportedPackageIds)
-			{
-				if (!Visitied.Contains(ImportedPackageId))
-				{
-					Queue.Add(ImportedPackageId);
-				}
-			}
-
-			if (bIncludeSoftReferences)
-			{
-				TConstArrayView<FPackageId> SoftReferences;
-				TConstArrayView<uint32> Indices = PackageStore.GetSoftReferences(PackageId, SoftReferences);
-				for (uint32 Idx : Indices)
-				{
-					const FPackageId& SoftRef = SoftReferences[Idx];
-					if (!Visitied.Contains(SoftRef))
-					{
-						Queue.Add(SoftRef);
-					}
-				}
-			}
 		}
 		else
 		{
 			OutMissing.Add(PackageId);
 		}
-	}
+
+		return true;
+	};
+
+	TVisitPackageDependencies(PackageIds, bIncludeSoftReferences, Visitor, InReadScope);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -181,6 +135,7 @@ void ResolveChunksToInstall(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolveChunksToInstall);
 
 	// For now we always download these required chunks
+	// TODO: only add these if we ref packages from that container
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
 		FResolvedContainerChunks& ResolvedChunks = OutResolvedContainerChunks.AddDefaulted_GetRef();

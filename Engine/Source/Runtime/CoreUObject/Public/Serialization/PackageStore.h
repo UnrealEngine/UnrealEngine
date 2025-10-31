@@ -235,7 +235,7 @@ public:
 
 	/* Returns the package store entry data with export info and imported packages for the specified package ID. */
 	COREUOBJECT_API EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, 
-		FPackageStoreEntry& OutPackageStoreEntry);
+		FPackageStoreEntry& OutPackageStoreEntry, TSharedPtr<IPackageStoreBackend>* FoundBackend = nullptr);
 
 	/* Returns the redirected package ID and source package name for the specified package ID if it's being redirected. */
 	COREUOBJECT_API bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId);

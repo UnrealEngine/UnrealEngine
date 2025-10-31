@@ -901,6 +901,75 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 	return EIoErrorCode::Ok;
 }
 
+FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArgs> InArgs, TArrayView<FOnDemandIsOnDemandResult> OutResults) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetIsOnDemand);
+
+	using namespace UE::IoStore::Private;
+
+	if (InArgs.Num() != OutResults.Num())
+	{
+		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::InvalidParameter)
+			<< TEXT("Result count must match arg count");
+		return Status;
+	}
+
+	if (InArgs.Num() == 0)
+	{
+		// trivial success
+		return EIoErrorCode::Ok;
+	}
+
+	TSet<FSharedOnDemandContainer> ContainersForInstallation;
+	if (FIoStatus Status = GetContainersForInstall({}, ContainersForInstallation);
+		Status.IsOk() == false)
+	{
+		return Status;
+	}
+
+	auto PackageVisitor = [this, OutResults](
+		int32 ResultIndex,
+		FPackageId PackageId,
+		EPackageStoreEntryStatus EntryStatus,
+		const FPackageStoreEntry& PackageStoreEntry,
+		const TSharedPtr<IPackageStoreBackend>& Backend) -> bool
+	{
+		if (Backend == PackageStoreBackend)
+		{
+			OutResults[ResultIndex].bIsOnDemand = true;
+			return false; // Don't continue
+		}
+
+		return true; // continue
+	};
+
+	FPackageStoreReadScope ReadScope(FPackageStore::Get());
+
+	// TODO: Parallel for here? Is that safe?
+	for (int Index = 0; const FOnDemandIsOnDemandArgs& Args : InArgs)
+	{
+		OutResults[Index].bIsOnDemand = false;
+
+		const bool bIncludeSoftReferences = EnumHasAnyFlags(Args.Options, EOnDemandIsOnDemandOptions::IncludeSoftReferences);
+
+		TVisitPackageDependencies(TSet<FPackageId>(Args.PackageIds), bIncludeSoftReferences,
+			[PackageVisitor, Index](
+				FPackageId PackageId,
+				EPackageStoreEntryStatus EntryStatus,
+				const FPackageStoreEntry& PackageStoreEntry,
+				const TSharedPtr<IPackageStoreBackend>& Backend) 
+			{
+				return PackageVisitor(Index, PackageId, EntryStatus, PackageStoreEntry, Backend);
+			},
+			&ReadScope
+		);
+
+		++Index;
+	}
+
+	return EIoErrorCode::Ok;
+}
+
 FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& ChunkId)
 {
 	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand;
@@ -1850,6 +1919,45 @@ void FOnDemandIoStore::FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnD
 	Installer->EnqueueFlushLastAccessRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
+FIoStatus FOnDemandIoStore::GetContainersForInstall(
+	FStringView MountId, 
+	TSet<FSharedOnDemandContainer>& OutContainersForInstallation) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetContainersForInstall);
+
+	UE::TUniqueLock Lock(ContainerMutex);
+
+	OutContainersForInstallation.Reserve(Containers.Num());
+	for (const FSharedOnDemandContainer& Container : Containers)
+	{
+		if (Container->HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand) == false)
+		{
+			continue;
+		}
+
+		if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingEncryptionKey))
+		{
+			check(Container->HasAnyFlags(EOnDemandContainerFlags::Mounted) == false);
+			if (MountId == Container->MountId)
+			{
+				check(EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Mounted) == false);
+				FIoStatus Status = FIoStatusBuilder(EIoErrorCode::PendingEncryptionKey)
+					<< TEXT("Trying to install content from encrypted container '")
+					<< Container->Name
+					<< TEXT("'");
+				return Status;
+			}
+
+			continue;
+		}
+
+		check(Container->HasAnyFlags(EOnDemandContainerFlags::Mounted));
+		OutContainersForInstallation.Add(Container);
+	}
+
+	return FIoStatus::Ok;
+}
+
 FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	FStringView MountId,
 	const TArray<FString>& TagSets,
@@ -1857,36 +1965,13 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	TSet<FSharedOnDemandContainer>& OutContainersForInstallation, 
 	TSet<FPackageId>& OutPackageIdsToInstall) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetContainersAndPackagesForInstall);
+
 	OutContainersForInstallation.Reset();
+	if (FIoStatus Status = GetContainersForInstall(MountId, OutContainersForInstallation);
+		Status.IsOk() == false)
 	{
-		UE::TUniqueLock Lock(ContainerMutex);
-
-		OutContainersForInstallation.Reserve(Containers.Num());
-		for (const FSharedOnDemandContainer& Container : Containers)
-		{
-			if (Container->HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand) == false)
-			{
-				continue;
-			}
-
-			if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingEncryptionKey))
-			{
-				check(Container->HasAnyFlags(EOnDemandContainerFlags::Mounted) == false);
-				if (MountId == Container->MountId)
-				{
-					check(EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Mounted) == false);
-					FIoStatus Status = FIoStatusBuilder(EIoErrorCode::PendingEncryptionKey)
-						<< TEXT("Trying to install content from encrypted container '")
-						<< Container->Name
-						<< TEXT("'");
-					return Status;
-				}
-
-				continue;
-			}
-			check(Container->HasAnyFlags(EOnDemandContainerFlags::Mounted));
-			OutContainersForInstallation.Add(Container);
-		}
+		return Status;
 	}
 
 	// It's not allowed to install all content
