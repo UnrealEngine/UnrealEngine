@@ -372,11 +372,14 @@ namespace Jupiter.Controllers
 								}
 								catch (PartialReferenceResolveException)
 								{
+									Tracer.CurrentSpan.SetAttribute("error-type", "MissingContentIds");
 									return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing some content ids" });
 								}
-								catch (ReferenceIsMissingBlobsException)
+								catch (ReferenceIsMissingBlobsException e)
 								{
-									return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing some blobs" });
+									BlobId? blobId = e.MissingBlobs.FirstOrDefault();
+									Tracer.CurrentSpan.SetAttribute("error-type", "MissingBlobs");
+									return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing {e.MissingBlobs.Count} blobs. Sample: {blobId}" });
 								}
 
 								if (referencedBlobs.Count == 1)
