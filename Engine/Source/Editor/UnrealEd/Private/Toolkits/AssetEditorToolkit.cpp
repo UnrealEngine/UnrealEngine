@@ -210,6 +210,11 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 				check(false);
 			}
 
+			if (FName OverrideTabId = GetOverrideTabId(); !OverrideTabId.IsNone())
+			{
+				PlaceholderId = OverrideTabId;
+			}
+
 			FGlobalTabmanager::Get()->InsertNewDocumentTab(PlaceholderId, *SearchPreference, NewMajorTab.ToSharedRef());
 
 			// Bring the window to front.  The tab manager will not do this for us to avoid intrusive stealing focus behavior

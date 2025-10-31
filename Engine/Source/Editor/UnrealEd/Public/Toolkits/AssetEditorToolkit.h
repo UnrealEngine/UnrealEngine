@@ -478,6 +478,12 @@ protected:
 	 */
 	UNREALED_API void RestoreFromLayout(const TSharedRef<FTabManager::FLayout>& NewLayout, bool bLoadUserLayout);
 
+	/** 
+	 * Enables standalone toolkit implementations to override the tab layout identifier so it differs from "StandaloneToolkit" or one of its variations. 
+	 * If it's not overridden or NAME_None is returned, the default id will be used.
+	 */
+	virtual FName GetOverrideTabId() const { return NAME_None; }
+
 private:
 	// Callback for persisting the Asset Editor's layout.
 	void HandleTabManagerPersistLayout( const TSharedRef<FTabManager::FLayout>& LayoutToSave )
