@@ -163,20 +163,25 @@ TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateWidget(UE::Editor::Dat
 
 	TSharedPtr<SWidget> Result = SNullWidget::NullWidget;
 
+	bool bEditable = false;
+	
 	FMetaDataEntryView MetaDataEntryView = Arguments.FindForColumn<FTypedElementLabelColumn>(IsEditableName);
 
 	if (MetaDataEntryView.IsSet())
 	{
-		const bool* IsEditable = MetaDataEntryView.TryGetExact<bool>();
-
-		if (IsEditable && *IsEditable)
+		if (const bool* EditableMetaDataPtr = MetaDataEntryView.TryGetExact<bool>())
 		{
-			Result = CreateEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
+			bEditable = *EditableMetaDataPtr;
 		}
-		else
-		{
-			Result = CreateNonEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
-		}
+	}
+	
+	if (bEditable)
+	{
+		Result = CreateEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
+	}
+	else
+	{
+		Result = CreateNonEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
 	}
 	
 	
