@@ -328,7 +328,7 @@ FReply FDataflowOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
 		}
 		else if (InKeyEvent.GetKey() == EKeys::H)
 		{
-			const bool bIsVisible = InKeyEvent.IsControlDown() ? true : false;
+			const bool bIsVisible = (InKeyEvent.IsShiftDown() || InKeyEvent.IsControlDown()) ? true : false;
 			for(TWeakPtr<ISceneOutlinerTreeItem>& SelectedItem : Selection.SelectedItems)
 			{
 				if(UPrimitiveComponent* SelectedComponent = UE::Dataflow::Private::GetOutlinerItemObject<UPrimitiveComponent>(SelectedItem))
