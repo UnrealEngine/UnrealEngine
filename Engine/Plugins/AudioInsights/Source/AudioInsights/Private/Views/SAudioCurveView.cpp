@@ -582,6 +582,12 @@ int32 SAudioCurveView::PaintCurves(const FGeometry& AllottedGeometry, const FSla
 	}
 
 	const SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen(ViewRange.Get(), AllottedGeometry.GetLocalSize());
+
+	if (RangeToScreen.ViewInput.IsEmpty())
+	{
+		return LayerId;
+	}
+
 	LayerId = PaintGridLines(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled, RangeToScreen);
 	LayerId = PaintCrosshair(AllottedGeometry, OutDrawElements, LayerId, RangeToScreen);
 	
