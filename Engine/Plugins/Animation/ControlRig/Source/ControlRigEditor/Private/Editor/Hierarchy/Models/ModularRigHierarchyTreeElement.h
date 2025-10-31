@@ -39,7 +39,7 @@ public:
 	static TArray<TStrongObjectPtr<UTexture2D>> Icons;
 
 	/** The brush to use when rendering an icon */
-	const FSlateBrush* IconBrush = nullptr;
+	const FSlateBrush* IconBrush;
 
 	/** The color to use when rendering an icon */
 	FSlateColor IconColor;

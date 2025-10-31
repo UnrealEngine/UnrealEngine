@@ -13,11 +13,10 @@
 
 #define LOCTEXT_NAMESPACE "SModularRigTreeView"
 
-const FName SModularRigTreeView::Column_Warnings = TEXT("Warnings");
+const FName SModularRigTreeView::Column_Module = TEXT("Module");
+const FName SModularRigTreeView::Column_Tags = TEXT("Tags");
 const FName SModularRigTreeView::Column_Connector = TEXT("Connector");
-const FName SModularRigTreeView::Column_Actions = TEXT("Actions");
-const FName SModularRigTreeView::Column_ModuleName = TEXT("ModuleName");
-const FName SModularRigTreeView::Column_ModuleClass = TEXT("ModuleClass");
+const FName SModularRigTreeView::Column_Buttons = TEXT("Actions");
 
 void SModularRigTreeView::Construct(const FArguments& InArgs)
 {
@@ -33,12 +32,12 @@ void SModularRigTreeView::Construct(const FArguments& InArgs)
 	SuperArgs.OnGenerateRow(this, &SModularRigTreeView::MakeTableRowWidget, false);
 	SuperArgs.OnGetChildren(this, &SModularRigTreeView::HandleGetChildrenForTree);
 	SuperArgs.OnSelectionChanged(FOnModularRigTreeSelectionChanged::CreateRaw(&Delegates, &FModularRigHierarchyTreeDelegates::HandleSelectionChanged));
-	//SuperArgs.OnContextMenuOpening(Delegates.OnContextMenuOpening); 
+	SuperArgs.OnContextMenuOpening(Delegates.OnContextMenuOpening);
 	SuperArgs.HighlightParentNodesForSelection(true);
 	SuperArgs.AllowInvisibleItemSelection(true);  //without this we deselect everything when we filter or we collapse
 	SuperArgs.OnMouseButtonClick(Delegates.OnMouseButtonClick);
 	SuperArgs.OnMouseButtonDoubleClick(Delegates.OnMouseButtonDoubleClick);
-
+	
 	SuperArgs.ShouldStackHierarchyHeaders_Lambda([]() -> bool {
 		return UControlRigEditorSettings::Get()->bShowStackedHierarchy;
 	});

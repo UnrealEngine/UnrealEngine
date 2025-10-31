@@ -116,64 +116,41 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 	Delegates.OnDisconnectConnector = FOnModularRigTreeDisconnectConnector::CreateSP(this, &SModularRigHierarchy::HandleConnectorDisconnect);
 	Delegates.OnSelectionChanged = FOnModularRigTreeSelectionChanged::CreateSP(this, &SModularRigHierarchy::HandleSelectionChanged);
 	Delegates.OnAlwaysShowConnector = FOnModularRigTreeAlwaysShowConnector::CreateSP(this, &SModularRigHierarchy::ShouldAlwaysShowConnector);
-	
-	const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
-	
+
 	HeaderRowWidget = SNew(SHeaderRow)
-		.CanSelectGeneratedColumn(true)
-		.HiddenColumnsList(Settings->ModularRigHierarchyHiddenColums)
-		.OnHiddenColumnsListChanged(this, &SModularRigHierarchy::OnHiddenColumnsListChanged)
-	
-	+ SHeaderRow::Column(SModularRigTreeView::Column_Warnings)
-		.ShouldGenerateWidget(true)
-		.DefaultLabel(LOCTEXT("WarningsColumnLabel", "Warnings"))
-		.DefaultTooltip(LOCTEXT("WarningsColumnTooltip", "Warnings"))
-		.HAlignCell(HAlign_Center)
-		.VAlignCell(VAlign_Center)
-		.HAlignHeader(HAlign_Center)
-		.VAlignHeader(VAlign_Center)
+		.Visibility(EVisibility::Visible);
+
+	HeaderRowWidget->AddColumn(
+		SHeaderRow::Column(SModularRigTreeView::Column_Module)
+		.DefaultLabel(FText::FromName(SModularRigTreeView::Column_Module))
+		.HAlignCell(HAlign_Left)
+		.HAlignHeader(HAlign_Left)
+		.VAlignCell(VAlign_Top)
+	);
+	HeaderRowWidget->AddColumn(
+		SHeaderRow::Column(SModularRigTreeView::Column_Tags)
+		.DefaultLabel(FText())
+		.HAlignCell(HAlign_Fill)
+		.HAlignHeader(HAlign_Fill)
 		.FixedWidth(16.f)
-		[
-			SNew(SImage)
-			.DesiredSizeOverride(FVector2D(10.0, 10.0))
-			.Image(FAppStyle::GetBrush("Icons.Warning"))
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		]
-
-	+ SHeaderRow::Column(SModularRigTreeView::Column_ModuleName)
-		.ShouldGenerateWidget(true)
-		.DefaultLabel(LOCTEXT("ModuleNameColumnLabel", "Module"))
+		.VAlignCell(VAlign_Top)
+	);
+	HeaderRowWidget->AddColumn(
+		SHeaderRow::Column(SModularRigTreeView::Column_Connector)
+		.DefaultLabel(FText::FromName(SModularRigTreeView::Column_Connector))
 		.HAlignCell(HAlign_Left)
-		.VAlignCell(VAlign_Center)
 		.HAlignHeader(HAlign_Left)
-		.VAlignHeader(VAlign_Center)
-		.MinSize(60.f)
-
-	+ SHeaderRow::Column(SModularRigTreeView::Column_Connector)
-		.DefaultLabel(LOCTEXT("ConnectorColumnLabel", "Connector"))
+		.VAlignCell(VAlign_Top)
+	);
+	HeaderRowWidget->AddColumn(
+		SHeaderRow::Column(SModularRigTreeView::Column_Buttons)
+		.DefaultLabel(FText::FromName(SModularRigTreeView::Column_Buttons))
+		.ManualWidth(60)
 		.HAlignCell(HAlign_Left)
-		.VAlignCell(VAlign_Center)
 		.HAlignHeader(HAlign_Left)
-		.VAlignHeader(VAlign_Center)
-		.MinSize(16.f)
-
-	+ SHeaderRow::Column(SModularRigTreeView::Column_Actions)
-		.DefaultLabel(LOCTEXT("ActionsColumnLabel", "Actions"))
-		.ManualWidth(60.f)
-		.HAlignCell(HAlign_Left)
-		.VAlignCell(VAlign_Center)
-		.HAlignHeader(HAlign_Left)
-		.VAlignHeader(VAlign_Center)
-		.MinSize(16.f)
-
-	+ SHeaderRow::Column(SModularRigTreeView::Column_ModuleClass)
-		.DefaultLabel(LOCTEXT("ModuleClassColumnLabel", "Module Class"))
-		.HAlignCell(HAlign_Left)
-		.VAlignCell(VAlign_Center)
-		.HAlignHeader(HAlign_Left)
-		.VAlignHeader(VAlign_Center)
-		.MinSize(16.f);
-
+		.VAlignCell(VAlign_Top)
+	);
+	
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -390,20 +367,6 @@ void SModularRigHierarchy::RefreshTreeView(bool bRebuildContent)
 	TGuardValue<bool> SuspendDetailsPanelRefreshGuard(*SuspensionFlagPtr, true);
 
 	TreeView->RefreshTreeView(bRebuildContent);
-}
-
-void SModularRigHierarchy::OnHiddenColumnsListChanged()
-{
-	const TSharedPtr<SHeaderRow> HeaderRow = TreeView.IsValid() ? TreeView->GetHeaderRow() : nullptr;
-	if (TreeView.IsValid() && HeaderRow.IsValid())
-	{
-		UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
-		Settings->ModularRigHierarchyHiddenColums = HeaderRow->GetHiddenColumnIds();
-
-		Settings->SaveConfig();
-
-		TreeView->RequestTreeRefresh();
-	}
 }
 
 TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SModularRigHierarchy::GetSelectedItems() const

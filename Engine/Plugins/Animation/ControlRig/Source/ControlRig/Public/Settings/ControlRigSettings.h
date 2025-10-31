@@ -203,10 +203,6 @@ public:
 	UPROPERTY(config)
 	FRigVMMirrorSettings MirrorSettings;
 
-	/** Hidden columns in the modular rig hierarchy tree view */
-	UPROPERTY(config)
-	TArray<FName> ModularRigHierarchyHiddenColums = { "ModuleClass" };
-
 private:
 	/**
 	 * Visibility flags for different types of connectors in the rig hierarchy.
