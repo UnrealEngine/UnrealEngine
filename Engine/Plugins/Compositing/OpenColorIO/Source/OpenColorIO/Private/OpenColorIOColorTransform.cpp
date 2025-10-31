@@ -496,23 +496,6 @@ bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFea
 	return OutShaderResource != nullptr;
 }
 
-// Deprecated
-bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources) const
-{
-	TArray<TWeakObjectPtr<UTexture>> OutTextureArray;
-	if (GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureArray))
-	{
-		for (int32 Index = 0; Index < OutTextureArray.Num(); Index++)
-		{
-			OutTextureResources.Emplace(Index, OutTextureArray[Index]);
-		}
-
-		return true;
-	}
-
-	return false;
-}
-
 bool UOpenColorIOColorTransform::AreRenderResourcesReady() const
 {
 	check(IsInGameThread());

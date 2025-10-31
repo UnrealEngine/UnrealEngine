@@ -22,9 +22,6 @@
 #include "ShaderParameterStruct.h"
 #include "TextureResource.h"
 
-
-float FOpenColorIORendering::DefaultDisplayGamma = 2.2f;
-
 // static
 void FOpenColorIORendering::AddPass_RenderThread(
 	FRDGBuilder& GraphBuilder,

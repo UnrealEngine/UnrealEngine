@@ -454,16 +454,6 @@ public:
 
 	const FString& GetFriendlyName()	const { return FriendlyName; }
 
-	UE_DEPRECATED(5.6, "This method is deprecated, please use the one with a shader parameter metadata instead.")
-	void SetupResource(
-		ERHIFeatureLevel::Type InFeatureLevel,
-		const FString& InShaderCodeHash,
-		const FString& InShadercode,
-		const FString& InRawConfigHash,
-		const FString& InFriendlyName,
-		const FName& InAssetPath
-	) { }
-
 	// Note: Takes ownership of the shader parameter metadata.
 	OPENCOLORIO_API void SetupResource(
 		ERHIFeatureLevel::Type InFeatureLevel,

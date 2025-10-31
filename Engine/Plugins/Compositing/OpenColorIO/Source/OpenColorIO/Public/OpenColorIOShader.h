@@ -26,12 +26,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FOpenColorIOPixelShaderParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-namespace OpenColorIOShader
-{
-	UE_DEPRECATED(5.6, "This limit is now deprecated.")
-	static constexpr uint32 MaximumTextureSlots = 8;
-}
-
 class FOpenColorIOPixelShader : public FGlobalShader
 {
 	DECLARE_EXPORTED_SHADER_TYPE(FOpenColorIOPixelShader, OpenColorIO, OPENCOLORIO_API);
@@ -62,8 +56,5 @@ public:
 
 	using FParameters = FOpenColorIOInvalidShaderParameters;
 };
-
-UE_DEPRECATED(5.6, "This shader parameter binding function is now deprecated.")
-OPENCOLORIO_API bool OpenColorIOBindTextureResources(FOpenColorIOPixelShaderParameters* Parameters, const TSortedMap<int32, FTextureResource*>& InTextureResources);
 
 FRHITexture* OpenColorIOGetMiniFontTexture();

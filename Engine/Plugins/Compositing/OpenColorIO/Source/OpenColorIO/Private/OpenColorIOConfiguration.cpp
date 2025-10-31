@@ -83,19 +83,6 @@ bool UOpenColorIOConfiguration::GetRenderResources(ERHIFeatureLevel::Type InFeat
 	return false;
 }
 
-bool UOpenColorIOConfiguration::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources)
-{
-	TObjectPtr<const UOpenColorIOColorTransform> Transform = FindTransform(InSettings);
-	if (IsValid(Transform))
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Transform->GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureResources);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	return false;
-}
-
 bool UOpenColorIOConfiguration::HasTransform(const FString& InSourceColorSpace, const FString& InDestinationColorSpace)
 {
 	TObjectPtr<UOpenColorIOColorTransform>* TransformData = ColorTransforms.FindByPredicate([&](const UOpenColorIOColorTransform* InTransformData)

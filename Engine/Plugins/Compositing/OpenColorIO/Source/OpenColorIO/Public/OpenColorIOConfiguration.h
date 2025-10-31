@@ -41,9 +41,6 @@ public:
 
 	/** Get the shader and optionally lookup texture resources to be used by the color transform render pass specified by the settings parameter. */
 	UE_API bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TArray<TWeakObjectPtr<UTexture>>& OutTextureResources);
-
-	UE_DEPRECATED(5.6, "This method is deprecated, please use the one with an array of textures instead.")
-	UE_API bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, const FOpenColorIOColorConversionSettings& InSettings, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources);
 	
 	/** Check if this configuration contains a transform from the specified source & destination color spaces. */
 	UE_API bool HasTransform(const FString& InSourceColorSpace, const FString& InDestinationColorSpace);
