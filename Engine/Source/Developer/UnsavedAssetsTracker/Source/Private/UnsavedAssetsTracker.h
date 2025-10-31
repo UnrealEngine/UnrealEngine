@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
-#include "DataStorage/Handles.h"
 #include "HAL/CriticalSection.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectSaveContext.h"
@@ -136,9 +135,6 @@ private:
 
 	/** Whether the specified package should be tracked. */
 	bool ShouldTrackDirtyPackage(const UPackage* Package);
-	
-	/** Adds the Dirty tag to the Package and its contained object rows */
-	void UpdateTEDSPackage(const FString& PackagePathname, const bool bIsDirty) const;
 
 private:
 	/** Supports multithreaded Dirty notifications. */

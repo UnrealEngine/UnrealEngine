@@ -21,12 +21,7 @@
 
 namespace UE::Editor::RevisionControl::Private
 {
-	static bool bAutoPopulateRevisionControlState = false;
-	FAutoConsoleVariableRef CVarAutoPopulateState(
-		TEXT("TEDS.RevisionControl.AutoPopulateState"),
-		bAutoPopulateRevisionControlState,
-		TEXT("Automatically query revision control provider and fill information into TEDS")
-	);
+	extern FAutoConsoleVariableRef CVarAutoPopulateState;
 
 	// Update the overlay color for all rows with InColumn
 	void UpdateSCCOverlayStates(const UScriptStruct* InColumn)

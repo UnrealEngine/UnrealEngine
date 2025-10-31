@@ -2,12 +2,10 @@
 
 #include "Queries/ObjectPackagePathToColumnQueries.h"
 
-#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementRevisionControlColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
-#include "Engine/Blueprint.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -19,14 +17,14 @@ namespace UE::Editor::RevisionControl::Private
 {
 	using namespace UE::Editor::DataStorage;
 
-	static bool bAutoSyncPackageInformation = true;
-    FAutoConsoleVariableRef CVarSyncPackageInformation(
-    	TEXT("TEDS.RevisionControl.SyncPackageInformation"),
-    	bAutoSyncPackageInformation,
-    	TEXT("Automatically query package information and fill information into TEDS")
-    );
+	static bool bAutoPopulateRevisionControlState = false;
+	FAutoConsoleVariableRef CVarAutoPopulateState(
+		TEXT("TEDS.RevisionControl.AutoPopulateState"),
+		bAutoPopulateRevisionControlState,
+		TEXT("Automatically query revision control provider and fill information into TEDS")
+	);
 
-	static void ResolvePackageReference(IQueryContext& Context, const UPackage* Package, const UObject* Object, RowHandle Row, RowHandle PackageRow)
+	static void ResolvePackageReference(IQueryContext& Context, const UPackage* Package, RowHandle Row, RowHandle PackageRow)
 	{
 		FTypedElementPackageReference PackageReference;
 		PackageReference.Row = PackageRow;
@@ -41,58 +39,17 @@ namespace UE::Editor::RevisionControl::Private
 		Context.AddColumn(PackageRow, MoveTemp(PathColumn));
 		Context.AddColumn(PackageRow, MoveTemp(LoadedPathColumn));
 
-		if (const UObject* PackageInstance = Package->FindAssetInPackage())
-		{
-			if (Object == PackageInstance)
-			{
-				Context.AddColumns<FTedsPrimaryPackageObjectTag>(Row);
-			}
-			// If the Row Object is a CDO, we have to compare the CDO of the primary package object instead of the object itself
-			else if (Context.HasColumn<FTypedElementClassDefaultObjectTag>())
-			{
-				const UObject* PackageObjectCDO = nullptr;
-				// Check if it was BP generated and get the Default Object of that generated class if so
-				if(const UBlueprint* PackageObjectBP = Cast<UBlueprint>(Object))
-				{
-					if (const TSubclassOf<UObject> PackageObjectBPGeneratedClass = PackageObjectBP->GeneratedClass)
-					{
-						PackageObjectCDO = PackageObjectBPGeneratedClass->GetDefaultObject();
-					}
-				}
-				else
-				{
-					PackageObjectCDO = Object->GetClass()->GetDefaultObject();
-				}
-				
-				if (Object == PackageObjectCDO)
-				{
-					Context.AddColumns<FTedsPrimaryPackageObjectTag>(Row);
-				}
-			}
-		}
-
-		Context.SetParentRow(Row, PackageRow);
+		FTypedElementPackageReference PackageBackReference;
+		PackageBackReference.Row = Row;
+		Context.AddColumn(PackageRow, MoveTemp(PackageBackReference));
 	};
-} // namespace UE::Editor::RevisionControl::Private
-
-
-void UTypedElementUObjectPackagePathFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)
-{
-	using namespace UE::Editor::DataStorage;
-
-	const FHierarchyRegistrationParams Params
-	{
-		.Name = PackageHierarchyName,
-	};
-
-	DataStorage.RegisterHierarchy(Params);
-}
+} // namespace UE::Editor::DataStorage
 
 void UTypedElementUObjectPackagePathFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
-	UE::Editor::RevisionControl::Private::CVarSyncPackageInformation->AsVariable()->OnChangedDelegate().AddLambda(
+	UE::Editor::RevisionControl::Private::CVarAutoPopulateState->AsVariable()->OnChangedDelegate().AddLambda(
 		[this, &DataStorage](IConsoleVariable* AutoPopulate)
 		{
 			if (AutoPopulate->GetBool())
@@ -125,12 +82,11 @@ void UTypedElementUObjectPackagePathFactory::RegisterQueries(UE::Editor::DataSto
 				const UPackage* Package = ObjectInstance->GetPackage();
 				Context.RemoveColumns(Row, { FTypedElementPackageUnresolvedReference::StaticStruct() });
 
-				UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Package, ObjectInstance, Row, PackageRow);
+				UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Package, Row, PackageRow);
 			})
-		.AccessesHierarchy(UE::Editor::DataStorage::PackageHierarchyName)
 		.Compile());
 
-	if (UE::Editor::RevisionControl::Private::CVarSyncPackageInformation->GetBool())
+	if (UE::Editor::RevisionControl::Private::CVarAutoPopulateState->GetBool())
 	{
 		RegisterTryAddPackageRef(DataStorage);
 	}
@@ -138,40 +94,7 @@ void UTypedElementUObjectPackagePathFactory::RegisterQueries(UE::Editor::DataSto
 
 void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
-
-	struct FRegisterPackageRowCommand
-	{
-		void operator()()
-		{
-			if (CoreProvider)
-			{
-				// Check in case this row was mapped before this command was pushed 
-				RowHandle PackageRow = CoreProvider->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(PackagePathname));
-				if (!CoreProvider->IsRowAvailable(PackageRow))
-				{
-					const RowHandle RevisionControlTable = CoreProvider->FindTable(FName("Editor_RevisionControlTable"));
-					if (RevisionControlTable != InvalidRowHandle)
-					{
-						RowHandle Row = CoreProvider->AddRow(RevisionControlTable);
-						CoreProvider->MapRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(PackagePathname), Row);
-						if (bIsMapPackage)
-						{
-							// Also map to the .uasset path
-							CoreProvider->MapRow(
-								UE::Editor::RevisionControl::MappingDomain,
-								FMapKey(FPaths::ChangeExtension(PackagePathname, FPackageName::GetAssetPackageExtension())),
-								Row);
-						}
-					}
-				}
-			}
-		}
-		FString PackagePathname;
-		ICoreProvider* CoreProvider = nullptr;
-		bool bIsMapPackage = false;
-	};
 	
 	TryAddPackageRef = DataStorage.RegisterQuery(
 		Select(
@@ -196,15 +119,9 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor
 						return;
 					}
 
-					// Certain Package utilities don't get the .umap and will return the .uasset instead so we want to map this row to both of those
-					FString PackageExtension = FPackageName::GetAssetPackageExtension();
-
-					bool bIsMapPackage = false;
-					if (Target->ContainsMap())
-					{
-						bIsMapPackage = true;
-						PackageExtension = FPackageName::GetMapPackageExtension();
-					}
+					const FString PackageExtension = Target->ContainsMap()
+						? FPackageName::GetMapPackageExtension()
+						: FPackageName::GetAssetPackageExtension();
 
 					FString Path;
 					Target->GetPathName(nullptr, Path);
@@ -217,25 +134,16 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor
 						if (Context.IsRowAvailable(PackageRow))
 						{
 							const UPackage* Package = ObjectInstance->GetPackage();
-							UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Package, ObjectInstance, Row, PackageRow);
+							UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Package, Row, PackageRow);
 						}
 						else
 						{
 							FTypedElementPackageUnresolvedReference UnresolvedPackageReference;
-							UnresolvedPackageReference.PathOnDisk = FullPackageFilename;
+							UnresolvedPackageReference.PathOnDisk = MoveTemp(FullPackageFilename);
 							Context.AddColumn(Row, MoveTemp(UnresolvedPackageReference));
-
-							FRegisterPackageRowCommand Command
-							{
-								.PackagePathname = FullPackageFilename,
-								.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName),
-								.bIsMapPackage = bIsMapPackage
-							};
-							Context.PushCommand(Command);
 						}
 					}
 				}
 			})
-		.AccessesHierarchy(PackageHierarchyName)
 		.Compile());
 }

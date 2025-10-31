@@ -25,11 +25,6 @@
 #include "IAssetTools.h"
 #include "UObject/UObjectGlobals.h"
 
-#include "DataStorage/Features.h"
-#include "Elements/Columns/TypedElementPackageColumns.h"
-#include "Elements/Columns/TypedElementRevisionControlColumns.h"
-#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-
 #define LOCTEXT_NAMESPACE "UnsavedAssetsTracker"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnsavedAssetsTracker, Log, All);
@@ -439,8 +434,6 @@ void FUnsavedAssetsTracker::StartTrackingDirtyPackage(const UPackage* Package)
 		AbsPackageFilePathname,
 		FSourceControlFileStatusMonitor::FOnSourceControlFileStatus::CreateSP(this, &FUnsavedAssetsTracker::OnSourceControlFileStatusUpdate));
 
-	UpdateTEDSPackage(PackagePathname, true);
-
 	FUnsavedAssetsTrackerModule::Get().OnUnsavedAssetAdded.Broadcast(AbsPackageFilePathname);
 
 	UE_LOG(LogUnsavedAssetsTracker, Verbose, TEXT("Added file to the unsaved asset list: %s (%s)"), *GetHumanFriendlyAssetName(Package), *PackagePathname);
@@ -458,8 +451,6 @@ void FUnsavedAssetsTracker::StopTrackingDirtyPackage(const FString& PackagePathn
 		WarningPackagePathnames.Remove(PackagePathname);
 		UnsavedAbsFilePathames.Remove(AbsPackageFilePathname);
 
-		UpdateTEDSPackage(PackagePathname, false);
-
 		ISourceControlModule::Get().GetSourceControlFileStatusMonitor().StopMonitoringFile(reinterpret_cast<uintptr_t>(this), AbsPackageFilePathname);
 		FUnsavedAssetsTrackerModule::Get().OnUnsavedAssetRemoved.Broadcast(AbsPackageFilePathname);
 
@@ -469,39 +460,6 @@ void FUnsavedAssetsTracker::StopTrackingDirtyPackage(const FString& PackagePathn
 		}
 
 		UE_LOG(LogUnsavedAssetsTracker, Verbose, TEXT("Removed file from the unsaved asset list: %s"), *PackagePathname);
-	}
-}
-
-void FUnsavedAssetsTracker::UpdateTEDSPackage(const FString& PackagePathname, const bool bIsDirty) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-	{
-		FString FullPackagePath = FPackageName::LongPackageNameToFilename(PackagePathname, FPackageName::GetAssetPackageExtension());
-		FullPackagePath = FPaths::ConvertRelativePathToFull(FullPackagePath);
-		const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackagePath));
-		if (Storage->IsRowAvailable(PackageRow))
-		{
-			TArray<RowHandle> ChildrenRowHandles;
-			auto GetChildRows = [&ChildrenRowHandles](const ICoreProvider& Context, RowHandle, RowHandle TargetRow)
-			{
-				ChildrenRowHandles.Add(TargetRow);
-			};
-			Storage->WalkDepthFirst(Storage->FindHierarchyByName(PackageHierarchyName), PackageRow, GetChildRows);
-
-			for (RowHandle ChildRow : ChildrenRowHandles)
-			{
-				if (bIsDirty)
-				{
-					Storage->AddColumns<FTedsPackageDirtyTag>(ChildRow);
-				}
-				else
-				{
-					Storage->RemoveColumn<FTedsPackageDirtyTag>(ChildRow);
-				}
-			}
-		}
 	}
 }
 
