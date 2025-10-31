@@ -10,6 +10,7 @@
 #include "ContextObjectStore.h"
 #include "Dataflow/DataflowContextObject.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowObject.h"
 #include "ChaosClothAsset/TransferSkinWeightsNode.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "InteractiveToolObjects.h"
@@ -192,6 +193,10 @@ void UClothTransferSkinWeightsTool::Shutdown(EToolShutdownType ShutdownType)
 		TransferSkinWeightsNode->SkeletalMesh = ToolProperties->SourceMesh;
 		TransferSkinWeightsNode->Transform = TransformFromProperties();
 		TransferSkinWeightsNode->Invalidate();
+		if (UDataflow* const Dataflow = DataflowContextObject? DataflowContextObject->GetDataflowAsset(): nullptr)
+		{
+			Dataflow->MarkPackageDirty();
+		}
 	}
 
 	if (SourceMeshTransformProxy)
