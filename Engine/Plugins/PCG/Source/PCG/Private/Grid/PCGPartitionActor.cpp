@@ -220,9 +220,15 @@ void APCGPartitionActor::BeginPlay()
 			UPCGComponent* LocalComponent = It.Value;
 			if (OriginalComponent && LocalComponent)
 			{
+				// If OriginalComponent was already generated when loading then our LocalComponent should be in the same situation, we want to avoid generating and instead warn.
+				if (OriginalComponent->GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnDemand && OriginalComponent->IsGeneratedOffline())
+				{
+					LocalComponent->GenerationTrigger = OriginalComponent->GenerationTrigger;
+					UE_CLOG(!LocalComponent->bGenerated, LogPCG, Warning, TEXT("PartitionActor '%s' has a Local component '%s' which should have been generated offline"), *GetName(), *LocalComponent->GetName());
+				}
 				// If we have an original component that is generated (or generating), this one is automatically generated => GenerateOnLoad.
 				// But if its runtime generated then it's handled by the runtime generation scheduler.
-				if ((OriginalComponent->bGenerated || OriginalComponent->IsGenerating()) && ensure(!OriginalComponent->IsManagedByRuntimeGenSystem()))
+				else if ((OriginalComponent->bGenerated || OriginalComponent->IsGenerating()) && ensure(!OriginalComponent->IsManagedByRuntimeGenSystem())) 
 				{
 					LocalComponent->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnLoad;
 				}

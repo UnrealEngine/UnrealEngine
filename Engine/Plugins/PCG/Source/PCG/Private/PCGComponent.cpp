@@ -1902,7 +1902,6 @@ void UPCGComponent::BeginPlay()
 	if (OriginalComponent && bActivated && !bAlreadyGenerated && GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnLoad)
 	{
 		GenerateInternal(/*bForce=*/false, EPCGHiGenGrid::Uninitialized, EPCGComponentGenerationTrigger::GenerateOnLoad, {});
-		bRuntimeGenerated = true;
 	}
 }
 
@@ -2264,6 +2263,9 @@ void UPCGComponent::PostLoad()
 		SchedulingPolicy->SetShouldDisplayProperties(IsManagedByRuntimeGenSystem());
 #endif
 	}
+
+	// keep track if component was already generated when it got loaded
+	bGeneratedOffline = bGenerated;
 }
 
 #if WITH_EDITOR
@@ -4325,6 +4327,7 @@ FPCGComponentInstanceData::FPCGComponentInstanceData(const UPCGComponent* InSour
 	, CurrentEditingMode(InSourceComponent->CurrentEditingMode)
 	, PreviousEditingMode(InSourceComponent->PreviousEditingMode)
 	, bForceGenerateOnBPAddedToWorld(InSourceComponent->bForceGenerateOnBPAddedToWorld)
+	, bGeneratedOffline(InSourceComponent->bGeneratedOffline)
 #endif
 {
 #if WITH_EDITOR
@@ -4379,6 +4382,7 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 		PCGComponent->bForceGenerateOnBPAddedToWorld = bForceGenerateOnBPAddedToWorld;
 		PCGComponent->PreviousEditingMode = PreviousEditingMode;	
 		PCGComponent->CurrentEditingMode = CurrentEditingMode;
+		PCGComponent->bGeneratedOffline = bGeneratedOffline;
 
 		for (const FDynamicTrackedKeyInstanceData& DynamicTrackedKeyInstanceData : DynamicallyTrackedKeysToSettings)
 		{

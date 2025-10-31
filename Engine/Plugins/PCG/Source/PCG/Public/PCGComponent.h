@@ -384,6 +384,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Debug, NonTransactional, meta = (NoResetToDefault))
 	bool bGenerated = false;
 
+	UE_DEPRECATED(5.8, "No longer used.")
 	UPROPERTY(NonPIEDuplicateTransient)
 	bool bRuntimeGenerated = false;
 
@@ -396,6 +397,9 @@ public:
 	/** Return if we are currently generating the graph for this component */
 	bool IsGenerating() const { return CurrentGenerationTask != InvalidPCGTaskId; }
 	bool IsCleaningUp() const { return CurrentCleanupTask != InvalidPCGTaskId; }
+
+	/** Return if this component was already generated when it was loaded */
+	bool IsGeneratedOffline() const { return bGeneratedOffline; }
 
 	/** Returns task ids to do internal chaining */
 	FPCGTaskId GetGenerationTaskId() const { return CurrentGenerationTask; }
@@ -750,6 +754,9 @@ private:
 	// When doing a cleanup, locking resource modification. Used as sentinel.
 	bool GeneratedResourcesInaccessible = false;
 
+	// Flag to indicate whether this component was already generated on load.
+	bool bGeneratedOffline = false;
+
 	UPROPERTY(VisibleInstanceOnly, Category = Debug)
 	FBox LastGeneratedBounds = FBox(EForceInit::ForceInit);
 
@@ -874,6 +881,10 @@ protected:
 	// UPCGComponent::bForceGenerateOnBPAddedToWorld is not a visible property so we need to capture/apply it ourselves
 	UPROPERTY()
 	bool bForceGenerateOnBPAddedToWorld = false;
+
+	// UPCGComponent::bGeneratedOffline is not a property so we need to capture/apply it ourselves
+	UPROPERTY()
+	bool bGeneratedOffline = false;
 
 	// UPCGComponent::DynamicallyTrackedKeysToSettings is not a property so we need to capture/apply it ourselves.
 	// To avoid having to write custom serialization code the map is converted into an array for serialization.
