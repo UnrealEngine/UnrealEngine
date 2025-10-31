@@ -2588,7 +2588,7 @@ FStateTreeDataView FStateTreeExecutionContext::MoveTemporaryToInstance(const FSt
 			FStateTreeInstanceObjectWrapper* Wrapper = Struct.GetMutablePtr<FStateTreeInstanceObjectWrapper>();
 			if (Wrapper->InstanceObject)
 			{
-				const bool bDuplicate = true;
+				constexpr bool bDuplicate = false;
 				Wrapper->InstanceObject = UE::StateTree::InstanceData::Private::CopyNodeInstance(Wrapper->InstanceObject, &Owner, bDuplicate);
 			}
 			Struct = FStateTreeDataView(Wrapper->InstanceObject);
