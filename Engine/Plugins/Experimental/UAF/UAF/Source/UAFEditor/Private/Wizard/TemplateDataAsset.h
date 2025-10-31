@@ -8,6 +8,8 @@
 
 #include "TemplateDataAsset.generated.h"
 
+class UAnimNextModule;
+
 UCLASS()
 class UUAFTemplateDataAsset : public UPrimaryDataAsset
 {
@@ -32,11 +34,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = Default)
 	FSlateBrush DetailsImage;
 
+	// These are the assets that form this template. Each of these will be duplicated into the user's chosen directory (with references patched).
 	UPROPERTY(EditAnywhere, Category = Default)
 	TArray<TObjectPtr<UObject>> Assets;
 
+	// This is the asset that will be opened automatically once the wizard has finished creating the assets for this template.
 	UPROPERTY(EditAnywhere, Category = Default)
 	TObjectPtr<UObject> AssetToOpen;
+
+	// This is the UAF system that we will assign to the UAF component if the user is configuring a blueprint.
+	UPROPERTY(EditAnywhere, Category = Default)
+	TObjectPtr<UAnimNextModule> SystemToAssignToComponent;
 
 	UPROPERTY(EditAnywhere, Category = Default)
 	FString DefaultBlueprintAssetName;

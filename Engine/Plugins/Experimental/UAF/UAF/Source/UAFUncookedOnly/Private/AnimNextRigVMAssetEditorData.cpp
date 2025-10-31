@@ -359,6 +359,14 @@ void UAnimNextRigVMAssetEditorData::PreDuplicate(FObjectDuplicationParameters& D
 	FExternalPackageHelper::DuplicateExternalPackages(this, DupParams);
 }
 
+void UAnimNextRigVMAssetEditorData::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	ReconstructAllNodes();
+	//RecompileVM();
+}
+
 void UAnimNextRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageContext& Context)
 {
 	if (!Context.LoadedPackages.Contains(GetPackage()))

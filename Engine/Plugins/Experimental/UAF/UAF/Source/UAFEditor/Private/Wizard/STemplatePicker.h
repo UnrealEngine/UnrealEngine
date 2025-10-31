@@ -45,7 +45,7 @@ namespace UE::UAF::Editor
 
 		void HandleBlueprintToModifyChanged();
 
-		void RebuildIncludedAssetsListView();
+		void UpdateUserAssetNames();
 
 		bool CanCreateAssets() const;
 		
@@ -85,6 +85,8 @@ namespace UE::UAF::Editor
 		TObjectPtr<UUAFTemplateConfig> TemplateConfig;
 		
 		TSharedPtr<SListView<TSharedPtr<FAssetMetadata>>> IncludedAssetsListView;
+
+		mutable FText ErrorText;
 	};
 
 	class SModuleTemplate : public STableRow<TSharedPtr<STemplatePicker::FTemplate>>

@@ -26,102 +26,94 @@
 #include "TemplateConfig.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
+#include "UObject/SavePackage.h"
+#include "PackageTools.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Editor::Wizard"
 
 namespace UE::UAF::Editor
 {
-	void FAssetWizard::HandleTemplateSelected(const TObjectPtr<const UUAFTemplateDataAsset> Template, const TObjectPtr<const UUAFTemplateConfig> TemplateConfig)
+	void FAssetWizard::CreateAssets(const TObjectPtr<const UUAFTemplateDataAsset> Template, const TObjectPtr<const UUAFTemplateConfig> TemplateConfig)
 	{
-		struct FAssetPair
-		{
-			TObjectPtr<UObject> TemplateAsset;
-			TObjectPtr<UObject> UserAsset;
-		};
-		TArray<FAssetPair> Assets;
+		FScopedSlowTask SlowTask(4.0f, LOCTEXT("SlowTask", "Creating Assets from Template"));
+		SlowTask.MakeDialog(false);
 
-		bool bFailedToInstantiateTemplateAssets = false;
+		TMap<UObject*, UObject*> TemplateToUserAssetMap;
 
-		for (int32 TemplateAssetIndex = 0; TemplateAssetIndex < Template->Assets.Num(); ++TemplateAssetIndex)
+		// 1. Start by duplicating all the template assets into the user's chosen directory.
 		{
-			TObjectPtr<UObject> TemplateAsset  = Template->Assets[TemplateAssetIndex];
+			SlowTask.EnterProgressFrame(1.0f, LOCTEXT("CreateAssets", "Duplicating template assets"));
+
+			bool bFailedToInstantiateTemplateAssets = false;
 			
-			FAssetData AssetData(TemplateAsset);
-
-			const FString AssetName = TemplateConfig->AssetNaming[TemplateAssetIndex];
-			TObjectPtr<UObject> NewAsset = IAssetTools::Get().DuplicateAsset(AssetName, TemplateConfig->OutputPath.Path, TemplateAsset);
-			
-			if (NewAsset != nullptr)
+			for (int32 TemplateAssetIndex = 0; TemplateAssetIndex < Template->Assets.Num(); ++TemplateAssetIndex)
 			{
-				FAssetPair& AssetPair = Assets.AddDefaulted_GetRef();
-				AssetPair.TemplateAsset = TemplateAsset;
-				AssetPair.UserAsset = NewAsset;
-			}
-			else
-			{
-				// Failed to instantiate template
-				bFailedToInstantiateTemplateAssets = true;
-				break;
-			}
-		}
-
-		if (bFailedToInstantiateTemplateAssets)
-		{
-			for (FAssetPair& Asset : Assets)
-			{
-				ObjectTools::DeleteSingleObject(Asset.UserAsset);
-			}
-
-			UE_LOG(LogAnimation, Warning, TEXT("Failed to instantiate template assets"));
-			return;
-		}
-		
-		for (int32 AssetIndex = 0; AssetIndex < Assets.Num(); ++AssetIndex)
-		{
-			// This asset will have all of its references to any of the template assets updates to point to the new user asset.
-			// Any references inside this asset to other assets not part of the template asset pack will remain the same.
-			TObjectPtr<UObject> AssetToRepair = Assets[AssetIndex].UserAsset;
-
-			TMap<UObject*, UObject*> ReplaceMap;
-			
-			for (int32 OtherAssetIndex = 0; OtherAssetIndex < Assets.Num(); ++OtherAssetIndex)
-			{
-				if (AssetIndex != OtherAssetIndex)
+				TObjectPtr<UObject> TemplateAsset  = Template->Assets[TemplateAssetIndex];
+				
+				const FString UserAssetName = TemplateConfig->AssetNaming[TemplateAssetIndex];
+				
+				if (TObjectPtr<UObject> UserAsset = IAssetTools::Get().DuplicateAsset(UserAssetName, TemplateConfig->OutputPath.Path, TemplateAsset))
 				{
-					FAssetPair OtherAssetPair = Assets[OtherAssetIndex];
-					ReplaceMap.Add(OtherAssetPair.TemplateAsset, OtherAssetPair.UserAsset);
+					TemplateToUserAssetMap.Add(TemplateAsset, UserAsset);
+				}
+				else
+				{
+					UE_LOG(LogAnimation, Warning, TEXT("Asset Wizard: Failed to duplicate asset: %s"), *TemplateAsset->GetFullName());
+					bFailedToInstantiateTemplateAssets = true;
+					break;
 				}
 			}
-			
-			FArchiveReplaceObjectRef<UObject> ReplaceAr(AssetToRepair, ReplaceMap);
-			AssetToRepair->PostEditChange();
-		}
-		
-		if (Template->AssetToOpen)
-		{
-			const int32 AssetIndex = Assets.IndexOfByPredicate([Template](const FAssetPair& InAssetPair){ return InAssetPair.TemplateAsset == Template->AssetToOpen; });
 
-			if (Assets.IsValidIndex(AssetIndex))
+			if (bFailedToInstantiateTemplateAssets)
 			{
-				TObjectPtr<UObject> AssetToOpen = Assets[AssetIndex].UserAsset;
-				
-				Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
-				Workspace::IWorkspaceEditor* WorkspaceEditor = WorkspaceEditorModule.OpenWorkspaceForObject(AssetToOpen, Workspace::EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass());
-
-				UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
-				EditorMode->HandleCompile();
+				for (TPair<UObject*, UObject*> AssetPair : TemplateToUserAssetMap)
+				{
+					UObject* UserAsset = AssetPair.Value;
+					ObjectTools::DeleteSingleObject(UserAsset);
+				}
+				return;
 			}
 		}
 
-		if (TemplateConfig->BlueprintMode == ETemplateBlueprintMode::CreateNewBlueprint || TemplateConfig->BlueprintMode == ETemplateBlueprintMode::ModifyExistingBlueprint)
-		{
-			TObjectPtr<UBlueprint> Blueprint = [TemplateConfig]()
+		// 2. Scan for all references within our new user assets that refer to the template assets and replace them with their user asset counterpart.
+		{		
+			SlowTask.EnterProgressFrame(1.0f, LOCTEXT("FixingReferences", "Fixing asset references"));
+
+			for (TPair<UObject*, UObject*> AssetPair : TemplateToUserAssetMap)
 			{
+				UObject* UserAsset = AssetPair.Value;
+
+				FArchiveReplaceObjectRef<UObject> ReplaceAr(UserAsset, TemplateToUserAssetMap);
+				UserAsset->Serialize(ReplaceAr);
+
+				UserAsset->MarkPackageDirty();
+
+				FString PackageFileName = FPackageName::LongPackageNameToFilename(
+					UserAsset->GetPackage()->GetName(),
+					FPackageName::GetAssetPackageExtension()
+				);
+
+				FSavePackageArgs Args;
+				Args.TopLevelFlags = RF_Public | RF_Standalone;
+				Args.Error = GError;
+
+				UPackage::SavePackage(UserAsset->GetPackage(), UserAsset, *PackageFileName, Args);
+			}
+		}
+
+		// 3. Create a blueprint asset depending on the template config
+		{
+			SlowTask.EnterProgressFrame(1.0f, LOCTEXT("ConstructingBlueprint", "Constructing blueprint"));
+
+			if (TemplateConfig->BlueprintMode == ETemplateBlueprintMode::CreateNewBlueprint || TemplateConfig->BlueprintMode == ETemplateBlueprintMode::ModifyExistingBlueprint)
+			{
+				UBlueprint* Blueprint = nullptr;
+
 				if (TemplateConfig->BlueprintMode == ETemplateBlueprintMode::CreateNewBlueprint)
 				{
 					TObjectPtr<UBlueprintFactory> BlueprintFactory = NewObject<UBlueprintFactory>();
 					BlueprintFactory->AddToRoot();
-			
+
 					BlueprintFactory->ParentClass = TemplateConfig->BlueprintClass.Get()
 						? TemplateConfig->BlueprintClass.Get()
 						: AActor::StaticClass();
@@ -130,87 +122,114 @@ namespace UE::UAF::Editor
 					IAssetTools& AssetTools = AssetToolsModule.Get();
 
 					TObjectPtr<UObject> NewAsset = AssetTools.CreateAsset(TemplateConfig->BlueprintAssetName, TemplateConfig->OutputPath.Path, UBlueprint::StaticClass(), BlueprintFactory);
+					Blueprint = Cast<UBlueprint>(NewAsset);
 
-					return Cast<UBlueprint>(NewAsset);
+					if (!Blueprint)
+					{
+						UE_LOG(LogAnimation, Error, TEXT("Asset Wizard: Failed to create blueprint"));
+					}
 				}
 				else
 				{
-					return TemplateConfig->BlueprintToModify.LoadSynchronous();
-				}
-			}();
+					Blueprint = TemplateConfig->BlueprintToModify.LoadSynchronous();
 
-			if (!Blueprint)
-			{
-				UE_LOG(LogAnimation, Error, TEXT("UAF asset wizard failed to create/update a blueprint"));
-				return;
-			}
-			
-			TObjectPtr<AActor> Actor = CastChecked<AActor>(Blueprint->GeneratedClass->GetDefaultObject());
-
-			USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(Actor->GetComponentByClass(USkeletalMeshComponent::StaticClass()));
-			UAnimNextComponent* UAFComp = Cast<UAnimNextComponent>(Actor->GetComponentByClass(UAnimNextComponent::StaticClass()));
-
-			const FAssetPair* ModuleAssetPair = Assets.FindByPredicate([](const FAssetPair& InAssetPair)
-			{
-				return InAssetPair.UserAsset->GetClass() == UAnimNextModule::StaticClass();
-			});
-
-			// Create BP components
-			{
-				USimpleConstructionScript* ConstructionScript = Blueprint->SimpleConstructionScript;
-				USCS_Node* DefaultRootNode = ConstructionScript->GetDefaultSceneRootNode();
-				
-				if (!SkelMeshComp)
-				{
-					// No SkelMesh component exists in this blueprint so create one
-					USCS_Node* SkelMeshCompNode = ConstructionScript->CreateNode(USkeletalMeshComponent::StaticClass(), "Mesh");
-					if (DefaultRootNode)
+					if (!Blueprint)
 					{
-						DefaultRootNode->AddChildNode(SkelMeshCompNode);
+						UE_LOG(LogAnimation, Error, TEXT("Asset Wizard: Failed to load blueprint to modify"));
 					}
-					else
+				}
+
+				if (Blueprint)
+				{
+					AActor* Actor = CastChecked<AActor>(Blueprint->GeneratedClass->GetDefaultObject());
+
+					USkeletalMeshComponent* SkelMeshComp = Actor->GetComponentByClass<USkeletalMeshComponent>();
+					UAnimNextComponent* UAFComp = Actor->GetComponentByClass<UAnimNextComponent>();
+
+					// Create a USkeletalMeshComponent and/or a UAnimNextComponent if either are missing
 					{
-						ConstructionScript->AddNode(SkelMeshCompNode);
+						USimpleConstructionScript* ConstructionScript = Blueprint->SimpleConstructionScript;
+						USCS_Node* DefaultRootNode = ConstructionScript->GetDefaultSceneRootNode();
+
+						if (!SkelMeshComp)
+						{
+							USCS_Node* SkelMeshCompNode = ConstructionScript->CreateNode(USkeletalMeshComponent::StaticClass(), "Mesh");
+							if (DefaultRootNode)
+							{
+								DefaultRootNode->AddChildNode(SkelMeshCompNode);
+							}
+							else
+							{
+								ConstructionScript->AddNode(SkelMeshCompNode);
+							}
+
+							SkelMeshComp = CastChecked<USkeletalMeshComponent>(SkelMeshCompNode->ComponentTemplate);
+						}
+
+						if (!UAFComp)
+						{
+							USCS_Node* UAFCompNode = ConstructionScript->CreateNode(UAnimNextComponent::StaticClass(), "AnimationFramework");
+							ConstructionScript->AddNode(UAFCompNode);
+
+							UAFComp = CastChecked<UAnimNextComponent>(UAFCompNode->ComponentTemplate);
+						}
 					}
 
-					SkelMeshComp = CastChecked<USkeletalMeshComponent>(SkelMeshCompNode->ComponentTemplate);
-				}
+					// Configure components
+					{
+						check(SkelMeshComp && UAFComp);
 
-				if (!UAFComp)
-				{
-					// No AnimNext component exists in this blueprint so create one
-					USCS_Node* UAFCompNode = ConstructionScript->CreateNode(UAnimNextComponent::StaticClass(), "AnimationFramework");
-					ConstructionScript->AddNode(UAFCompNode);
+						SkelMeshComp->SetSkeletalMesh(TemplateConfig->SkeletalMesh.LoadSynchronous());
+						SkelMeshComp->SetEnableAnimation(false);
 
-					UAFComp = CastChecked<UAnimNextComponent>(UAFCompNode->ComponentTemplate);
+						FTransform RelativeTransform;
+						RelativeTransform.SetTranslation(FVector(0, 0, -90.0));
+						RelativeTransform.SetRotation(FQuat::MakeFromEuler(FVector(0, 0, -90.0)));
+						SkelMeshComp->SetRelativeTransform(RelativeTransform);
+
+						if (Template->SystemToAssignToComponent)
+						{
+							UObject** UserAssetToAssignPtr = TemplateToUserAssetMap.Find(Template->SystemToAssignToComponent);
+							if (ensureAlwaysMsgf(UserAssetToAssignPtr, TEXT("Asset Wizard: Could not find user system asset counterpart for '%s' to assign to the UAF component. Is the template itself misconfigured?"), *Template->AssetToOpen->GetFullName()))
+							{
+								UAFComp->SetAsset(*UserAssetToAssignPtr);
+							}
+						}
+					}
+
+					FKismetEditorUtilities::CompileBlueprint(Blueprint);
 				}
 			}
+		}
 
-			// Configure BP components
+		// 4. Open up one of the newly created assets as determined by the template.
+		{
+			SlowTask.EnterProgressFrame(1.0f, LOCTEXT("Finalising", "Finalising"));
+
+			if (Template->AssetToOpen)
 			{
-				if (SkelMeshComp)
+				UObject** UserAssetToOpenPtr = TemplateToUserAssetMap.Find(Template->AssetToOpen);
+				if (ensureAlwaysMsgf(UserAssetToOpenPtr, TEXT("Asset Wizard: Could not open user asset counterpart for '%s' to open. Is the template itself misconfigured?"), *Template->AssetToOpen->GetFullName()))
 				{
-					SkelMeshComp->SetSkeletalMesh(TemplateConfig->SkeletalMesh.LoadSynchronous());
-					SkelMeshComp->SetEnableAnimation(false);
-					
-					FTransform RelativeTransform;
-					RelativeTransform.SetTranslation(FVector(0, 0, -90.0));
-					RelativeTransform.SetRotation(FQuat::MakeFromEuler(FVector(0, 0, -90.0)));
-					SkelMeshComp->SetRelativeTransform(RelativeTransform);
-				}
+					Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
+					Workspace::IWorkspaceEditor* WorkspaceEditor = WorkspaceEditorModule.OpenWorkspaceForObject(*UserAssetToOpenPtr, Workspace::EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass());
 
-				if (UAFComp && ModuleAssetPair && SkelMeshComp && SkelMeshComp->GetSkeletalMeshAsset())
-				{
-					UAFComp->SetAsset(CastChecked<UAnimNextModule>(ModuleAssetPair->UserAsset.Get()));
+					UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
+					EditorMode->HandleCompile();
 				}
 			}
-
-			FKismetEditorUtilities::CompileBlueprint(Blueprint);
 		}
 	}
 
 	void FAssetWizard::ShowTemplatePicker()
 	{
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+
+		TArray<FString> SelectedPaths;
+		const FContentBrowserItemPath CurrentPath = ContentBrowserModule.Get().GetCurrentPath();
+
+		GetMutableDefault<UUAFTemplateConfig>()->OutputPath.Path = CurrentPath.HasInternalPath() ? CurrentPath.GetInternalPathString() : TEXT("/Game");
+
 		TSharedRef<SWindow> TemplateWindow = SNew(SWindow)
 			.Title(LOCTEXT("AssetWizard", "UAF Asset Wizard"))
 			.ClientSize(FVector2D(1200, 800))
@@ -221,7 +240,7 @@ namespace UE::UAF::Editor
 			SNew(STemplatePicker)
 			.OnTemplateSelected_Lambda([TemplateWindow](const TObjectPtr<const UUAFTemplateDataAsset> InTemplate, const TObjectPtr<const UUAFTemplateConfig> InTemplateConfig) mutable
 			{
-				HandleTemplateSelected(InTemplate, InTemplateConfig);
+				FAssetWizard::CreateAssets(InTemplate, InTemplateConfig);
 				FSlateApplication::Get().RequestDestroyWindow(TemplateWindow);
 			})
 			.OnCancel_Lambda([TemplateWindow]()
@@ -229,13 +248,6 @@ namespace UE::UAF::Editor
 				FSlateApplication::Get().RequestDestroyWindow(TemplateWindow);
 			})
 		);
-
-		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-
-		TArray<FString> SelectedPaths;
-		const FContentBrowserItemPath CurrentPath = ContentBrowserModule.Get().GetCurrentPath();
-
-		GetMutableDefault<UUAFTemplateConfig>()->OutputPath.Path = CurrentPath.HasInternalPath() ? CurrentPath.GetInternalPathString() : TEXT("/Game");
 
 		FSlateApplication::Get().AddWindow(TemplateWindow);
 	}

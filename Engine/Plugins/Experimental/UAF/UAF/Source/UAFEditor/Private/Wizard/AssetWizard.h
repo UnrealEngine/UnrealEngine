@@ -17,7 +17,7 @@ namespace UE::UAF::Editor
 		
 	private:
 		static void ShowTemplatePicker();
-		
-		static void HandleTemplateSelected(const TObjectPtr<const UUAFTemplateDataAsset> Template, const TObjectPtr<const UUAFTemplateConfig> TemplateConfig);
+
+		static void CreateAssets(const TObjectPtr<const UUAFTemplateDataAsset> Template, const TObjectPtr<const UUAFTemplateConfig> TemplateConfig);
 	};
 }

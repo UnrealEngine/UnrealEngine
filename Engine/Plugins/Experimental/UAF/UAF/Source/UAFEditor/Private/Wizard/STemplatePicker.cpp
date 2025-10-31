@@ -292,6 +292,7 @@ namespace UE::UAF::Editor
 							.BodyContent()
 							[
 								SAssignNew(IncludedAssetsListView, SListView<TSharedPtr<FAssetMetadata>>)
+								.SelectionMode(ESelectionMode::None)
 								.ListItemsSource(&IncludedAssets)
 								.OnGenerateRow_Lambda([this](TSharedPtr<FAssetMetadata> InAsset, const TSharedRef<STableViewBase>& InTableView)
 								{
@@ -321,8 +322,20 @@ namespace UE::UAF::Editor
 											.VAlign(VAlign_Center)
 											.Padding(4.0f)
 											[
-												SNew(STextBlock)
-												.Text(FText::FromName(InAsset->AssetData.AssetName))
+												SNew(SVerticalBox)
+												+ SVerticalBox::Slot()
+												.AutoHeight()
+												[
+													SNew(STextBlock)
+													.Text(FText::FromName(InAsset->AssetData.AssetName))
+												]
+												+ SVerticalBox::Slot()
+												.AutoHeight()
+												[
+													SNew(STextBlock)
+													.TextStyle(&FAppStyle::Get(), "SmallText.Subdued")
+													.Text(InAsset->AssetData.GetClass()->GetDisplayNameText())
+												]
 											]
 										]
 										+ SHorizontalBox::Slot()
@@ -339,15 +352,30 @@ namespace UE::UAF::Editor
 											{
 												InAsset->AssetRename = InText.ToString();
 											})
-											.OnVerifyTextChanged_Lambda([this](const FText& InNewText, FText& OutErrorMessage)
+											.OnVerifyTextChanged_Lambda([this, InAsset](const FText& InNewText, FText& OutErrorMessage)
 											{
 												UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
 
-												const FString AssetPath = FPaths::Combine( TemplateConfig->OutputPath.Path, InNewText.ToString());
+												const FString AssetPath = FPaths::Combine(TemplateConfig->OutputPath.Path, InNewText.ToString());
 
 												if (EditorAssetSubsystem->DoesAssetExist(AssetPath))
 												{
-													OutErrorMessage = LOCTEXT("AssetAlreadyExists", "An asset with that name already exists");
+													OutErrorMessage = LOCTEXT("AssetAlreadyExists", "Name clashes with an existing asset");
+													return false;
+												}
+
+												for (TSharedPtr<FAssetMetadata> OtherAsset : IncludedAssets)
+												{
+													if (InAsset != OtherAsset && OtherAsset->AssetRename.Equals(InNewText.ToString()))
+													{
+														OutErrorMessage = LOCTEXT("AssetNameClash", "Name clashes with another template asset");
+														return false;
+													}
+												}
+
+												if (TemplateConfig->BlueprintMode == ETemplateBlueprintMode::CreateNewBlueprint && TemplateConfig->BlueprintAssetName.Equals(InNewText.ToString()))
+												{
+													OutErrorMessage = LOCTEXT("AssetNameClashWithBlueprint", "Name clashes with blueprint asset name");
 													return false;
 												}
 												
@@ -385,6 +413,32 @@ namespace UE::UAF::Editor
 				.HAlign(HAlign_Right)
 				[
 					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Visibility_Lambda([this]()
+						{
+							return ErrorText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+						})
+						.ColorAndOpacity(FStyleColors::Error)
+						.Image(FAppStyle::GetBrush("Icons.Error"))
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(FMargin(4.0f, 0.0f, 8.0f, 0.0f))
+					[
+						SNew(STextBlock)
+						.ColorAndOpacity(FStyleColors::Error)
+						.Text_Lambda([this]()
+						{
+							return ErrorText;
+						})
+					]
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
 					.AutoWidth()
@@ -485,7 +539,7 @@ namespace UE::UAF::Editor
 
 	void STemplatePicker::HandleOutputPathChanged()
 	{
-		RebuildIncludedAssetsListView();
+		UpdateUserAssetNames();
 	}
 
 	void STemplatePicker::HandleBlueprintToModifyChanged()
@@ -503,9 +557,28 @@ namespace UE::UAF::Editor
 		}
 	}
 
-	void STemplatePicker::RebuildIncludedAssetsListView()
+	void STemplatePicker::UpdateUserAssetNames()
 	{
 		UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+
+		const auto GetNewUserAssetName = [&, this](const FString BaseAssetName)
+			{
+				if (!EditorAssetSubsystem->DoesAssetExist(FPaths::Combine(TemplateConfig->OutputPath.Path, BaseAssetName)))
+				{
+					return BaseAssetName;
+				}
+
+				FString OutAssetName = BaseAssetName;
+				int32 Suffix = 1;
+
+				while (EditorAssetSubsystem->DoesAssetExist(FPaths::Combine(TemplateConfig->OutputPath.Path, OutAssetName)))
+				{
+					OutAssetName = BaseAssetName + FString::FromInt(Suffix++);
+				}
+
+				return OutAssetName;
+			};
+
 		
 		IncludedAssets.Empty();
 
@@ -513,30 +586,15 @@ namespace UE::UAF::Editor
 		{
 			check(SelectedTemplate->Template);
 			
+			TemplateConfig->BlueprintAssetName = GetNewUserAssetName(SelectedTemplate->Template->DefaultBlueprintAssetName);
+
 			for (const TObjectPtr<UObject>& Asset : SelectedTemplate->Template->Assets)
 			{
 				TSharedPtr<FAssetMetadata> AssetMetadata = MakeShared<FAssetMetadata>();
 				AssetMetadata->AssetData = FAssetData(Asset);
-				
-				const FString BaseAssetName = AssetMetadata->AssetData.AssetName.ToString();
-				AssetMetadata->AssetRename = BaseAssetName;
-				
-				FString NewAssetPath = FPaths::Combine(TemplateConfig->OutputPath.Path, AssetMetadata->AssetRename);
-				if (EditorAssetSubsystem->DoesAssetExist(NewAssetPath))
-				{
-					int32 Suffix = 1;
-					
-					while (true)
-					{
-						AssetMetadata->AssetRename = BaseAssetName + "_" + FString::FromInt(Suffix++);
-						NewAssetPath = FPaths::Combine(TemplateConfig->OutputPath.Path, AssetMetadata->AssetRename);
 
-						if (!EditorAssetSubsystem->DoesAssetExist(NewAssetPath))
-						{
-							break;
-						}
-					}
-				}
+				const FString BaseAssetName = AssetMetadata->AssetData.AssetName.ToString();
+				AssetMetadata->AssetRename = GetNewUserAssetName(BaseAssetName);
 				
 				IncludedAssets.Add(AssetMetadata);
 			}
@@ -576,7 +634,7 @@ namespace UE::UAF::Editor
 			}
 		}
 		
-		RebuildIncludedAssetsListView();
+		UpdateUserAssetNames();
 	}
 	
 	void STemplatePicker::RefreshModuleTemplates()
@@ -600,6 +658,8 @@ namespace UE::UAF::Editor
 
 	bool STemplatePicker::CanCreateAssets() const
 	{
+		ErrorText = FText::GetEmpty();
+
 		if (!SelectedTemplate.IsValid())
 		{
 			return false;
@@ -608,16 +668,44 @@ namespace UE::UAF::Editor
 		switch (TemplateConfig->BlueprintMode)
 		{
 		case ETemplateBlueprintMode::CreateNewBlueprint:
-			return !TemplateConfig->BlueprintAssetName.IsEmpty()
-				&& TemplateConfig->BlueprintClass.Get()
-				&& !TemplateConfig->SkeletalMesh.IsNull();
+			if (TemplateConfig->BlueprintAssetName.IsEmpty())
+			{
+				ErrorText = LOCTEXT("InvalidBlueprintAssetName", "Invalid blueprint asset name");
+				return false;
+			}
+			if (TemplateConfig->BlueprintClass.Get() == nullptr)
+			{
+				ErrorText = LOCTEXT("InvalidBlueprintClass", "Invalid blueprint class");
+				return false;
+			}
+			if (TemplateConfig->SkeletalMesh.IsNull())
+			{
+				ErrorText = LOCTEXT("InvalidSkeletalMesh", "Invalid skeletal mesh");
+				return false;
+			}
+			break;
 		case ETemplateBlueprintMode::ModifyExistingBlueprint:
-			return !TemplateConfig->BlueprintToModify.IsNull();
-		case ETemplateBlueprintMode::DoNothing:
-			return true;
+			if (TemplateConfig->BlueprintToModify.IsNull())
+			{
+				ErrorText = LOCTEXT("InvalidBlueprintToModify", "Invalid blueprint to modify");
+				return false;
+			}
+			break;
 		}
 
-		return false;
+		if (TemplateConfig->BlueprintMode == ETemplateBlueprintMode::CreateNewBlueprint)
+		{
+			for (TSharedPtr<FAssetMetadata> Asset : IncludedAssets)
+			{
+				if (Asset->AssetRename.Equals(TemplateConfig->BlueprintAssetName))
+				{
+					ErrorText = LOCTEXT("InvalidAssetNames", "Blueprint asset name clashes with template asset name");
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 	
 	void SModuleTemplate::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)

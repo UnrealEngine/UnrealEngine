@@ -291,6 +291,7 @@ protected:
 	virtual bool IsEditorOnly() const override { return true; }
 	UE_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;	
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 
 	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
 	UE_API void HandlePackageDone();
