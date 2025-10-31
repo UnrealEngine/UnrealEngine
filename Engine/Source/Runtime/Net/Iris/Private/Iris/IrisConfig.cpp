@@ -25,7 +25,7 @@ void SetUseIrisReplication(bool EnableIrisReplication)
 EReplicationSystem GetUseIrisReplicationCmdlineValue()
 {
 	int32 UseIrisReplication=0;
-	if (FParse::Value(FCommandLine::Get(), TEXT("UseIrisReplication="), UseIrisReplication))
+	if (FParse::Value(FCommandLine::Get(), TEXT("-UseIrisReplication="), UseIrisReplication))
 	{
 		// Try to force the requested system if the cmdline is present
 		return UseIrisReplication > 0 ? EReplicationSystem::Iris : EReplicationSystem::Generic;
