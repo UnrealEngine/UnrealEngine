@@ -659,7 +659,8 @@ void RENDERER_API AddDrawTexturePass(
 	FRDGTextureRef OutputTexture,
 	FIntPoint InputPosition = FIntPoint::ZeroValue,
 	FIntPoint OutputPosition = FIntPoint::ZeroValue,
-	FIntPoint Size = FIntPoint::ZeroValue);
+	FIntPoint Size = FIntPoint::ZeroValue,
+	FRHISamplerState* Sampler = nullptr);
 
 void RENDERER_API AddDrawTexturePass(
 	FRDGBuilder& GraphBuilder,
@@ -669,7 +670,8 @@ void RENDERER_API AddDrawTexturePass(
 	FIntPoint InputPosition,
 	FIntPoint InputSize,
 	FIntPoint OutputPosition,
-	FIntPoint OutputSize);
+	FIntPoint OutputSize,
+	FRHISamplerState* Sampler = nullptr);
 
 /** Helper variant which takes a shared viewport instead of unique input / output positions. */
 inline void AddDrawTexturePass(

@@ -414,6 +414,7 @@ private:
 		SetVisualizeVirtualTexture(false);
 		SetVectorFields(false);
 		SetGBufferHints(false);
+		SetVisualizeColorGrading(false);
 		SetCompositeEditorPrimitives(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
 #if UE_ENABLE_DEBUG_DRAWING
 		SetCompositeDebugPrimitives(true);

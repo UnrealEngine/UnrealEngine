@@ -52,6 +52,7 @@
 #include "LightFunctionAtlas.h"
 #include "SceneRenderBuilder.h"
 #include "MeshEdgesRendering.h"
+#include "PostProcess/VisualizeColorGrading.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Skinning/SkinnedMeshDebugView.h"
 #include "InstanceDataSceneProxy.h"
@@ -129,6 +130,7 @@ void FRendererModule::StartupModule()
 		{
 			InitMeshEdgesViewExtension();
 			InitSkinnedMeshDebugViewExtension();
+			InitVisualizeColorGradingExtension();
 		});
 	}
 }

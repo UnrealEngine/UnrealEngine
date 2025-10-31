@@ -295,7 +295,8 @@ void AddDrawTexturePass(
 	FIntPoint InputPosition,
 	FIntPoint InputSize,
 	FIntPoint OutputPosition,
-	FIntPoint OutputSize)
+	FIntPoint OutputSize,
+	FRHISamplerState* Sampler)
 {
 	const FRDGTextureDesc& InputDesc = InputTexture->Desc;
 	const FRDGTextureDesc& OutputDesc = OutputTexture->Desc;
@@ -324,7 +325,7 @@ void AddDrawTexturePass(
 
 	FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
 	Parameters->InputTexture = InputTexture;
-	Parameters->InputSampler = TStaticSamplerState<>::GetRHI();
+	Parameters->InputSampler = Sampler ? Sampler : TStaticSamplerState<>::GetRHI();
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, LoadAction);
 
 	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DrawTexture"), ViewInfo, OutputViewport, InputViewport, PixelShader, Parameters);
@@ -337,7 +338,8 @@ void AddDrawTexturePass(
 	FRDGTextureRef OutputTexture,
 	FIntPoint InputPosition,
 	FIntPoint OutputPosition,
-	FIntPoint Size)
+	FIntPoint Size,
+	FRHISamplerState* Sampler)
 {
 	AddDrawTexturePass(
 		GraphBuilder,
@@ -347,7 +349,8 @@ void AddDrawTexturePass(
 		InputPosition,
 		Size,
 		OutputPosition,
-		Size);
+		Size,
+		Sampler);
 }
 
 void AddDrawTexturePass(

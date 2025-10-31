@@ -703,6 +703,11 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		EngineShowFlags.SetBloom(false);
 	}
 
+	if (EngineShowFlags.VisualizeColorGrading)
+	{
+		EngineShowFlags.SetCompositeEditorPrimitives(false);
+	}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	{
 		static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LimitRenderingFeatures"));
