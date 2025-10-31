@@ -606,12 +606,18 @@ void FWaveformEditor::DeleteMarker()
 {
 	check(SoundWave);
 	check(GEditor != nullptr);
+
+	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
+
+	if (MarkerTransformation == nullptr)
+	{
+		return;
+	}
+
+	check(MarkerTransformation->Markers);
+	
 	GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransactionDeleteMarker", "DeleteMarker"), nullptr);
 	SoundWave->Modify();
-
-	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetOrAddMarkerTransformation();
-	check(MarkerTransformation);
-	check(MarkerTransformation->Markers);
 
 	int32 CueToDelete = MarkerTransformation->Markers->SelectedCue;
 
