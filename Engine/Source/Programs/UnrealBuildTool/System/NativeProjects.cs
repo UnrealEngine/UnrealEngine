@@ -46,22 +46,21 @@ namespace UnrealBuildTool
 					if (CachedTargetNameToProjectFile == null)
 					{
 						using ITimelineEvent _ = Timeline.ScopeEvent("Find target files");
-						Dictionary<string, FileReference> TargetNameToProjectFile = new Dictionary<string, FileReference>();
+						Dictionary<string, FileReference> TargetNameToProjectFile = [];
+
+						IEnumerable<DirectoryReference> AllPotentialTargetDirectories = EnumerateProjectFiles(Logger)
+							.SelectMany(ProjectFile => Unreal.GetExtensionDirs(ProjectFile.Directory))
+							.SelectMany(ExpandSource);
+						Rules.Populate(AllPotentialTargetDirectories);
+
 						foreach (FileReference ProjectFile in EnumerateProjectFiles(Logger))
 						{
-							foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(ProjectFile.Directory))
+							IEnumerable<DirectoryReference> ProjectTargetDirectories = Unreal.GetExtensionDirs(ProjectFile.Directory).SelectMany(ExpandSource);
+							List<FileReference> TargetFiles = Rules.Get(ProjectTargetDirectories, Rules.RulesFileType.Target);
+							foreach (FileReference TargetFile in TargetFiles)
 							{
-								DirectoryReference SourceDirectory = DirectoryReference.Combine(ExtensionDir, "Source");
-								if (DirectoryLookupCache.DirectoryExists(SourceDirectory))
-								{
-									FindTargetFiles(SourceDirectory, TargetNameToProjectFile, ProjectFile);
-								}
-
-								DirectoryReference IntermediateSourceDirectory = DirectoryReference.Combine(ExtensionDir, "Intermediate", "Source");
-								if (DirectoryLookupCache.DirectoryExists(IntermediateSourceDirectory))
-								{
-									FindTargetFiles(IntermediateSourceDirectory, TargetNameToProjectFile, ProjectFile);
-								}
+								string TargetName = TargetFile.GetFileNameWithoutAnyExtensions();
+								TargetNameToProjectFile[TargetName] = ProjectFile;
 							}
 
 							// Programs are a special case where the .uproject files are separated from the main project source code- in this case,
@@ -230,6 +229,12 @@ namespace UnrealBuildTool
 				return true;
 			}
 			return false;
+		}
+
+		private static IEnumerable<DirectoryReference> ExpandSource(DirectoryReference Item)
+		{
+			yield return DirectoryReference.Combine(Item, "Source");
+			yield return DirectoryReference.Combine(Item, "Intermediate", "Source");
 		}
 
 		private static bool RequiresTempTarget(FileReference UProjectFile, List<UnrealTargetConfiguration> Configurations, [NotNullWhen(true)] out string? Reason, ILogger Logger)

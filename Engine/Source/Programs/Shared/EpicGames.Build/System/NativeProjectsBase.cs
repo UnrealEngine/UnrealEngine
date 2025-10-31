@@ -180,36 +180,6 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
-		/// Finds all target files under a given folder, and add them to the target name to project file map
-		/// </summary>
-		/// <param name="Directory">Directory to search</param>
-		/// <param name="TargetNameToProjectFile">Map from target name to project file</param>
-		/// <param name="ProjectFile">The project file for this directory</param>
-		protected static void FindTargetFiles(DirectoryReference Directory, Dictionary<string, FileReference> TargetNameToProjectFile, FileReference ProjectFile)
-		{
-			// Search for all target files within this directory
-			bool bSearchSubFolders = true;
-			foreach (FileReference File in DirectoryLookupCache.EnumerateFiles(Directory))
-			{
-				if (File.HasExtension(".target.cs"))
-				{
-					string TargetName = Path.GetFileNameWithoutExtension(File.GetFileNameWithoutExtension());
-					TargetNameToProjectFile[TargetName] = ProjectFile;
-					bSearchSubFolders = false;
-				}
-			}
-
-			// If we didn't find anything, recurse through the subfolders
-			if(bSearchSubFolders)
-			{
-				foreach(DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(Directory))
-				{
-					FindTargetFiles(SubDirectory, TargetNameToProjectFile, ProjectFile);
-				}
-			}
-		}
-
-		/// <summary>
 		/// Checks if a given project is a native project
 		/// </summary>
 		/// <param name="ProjectFile">The project file to check</param>
