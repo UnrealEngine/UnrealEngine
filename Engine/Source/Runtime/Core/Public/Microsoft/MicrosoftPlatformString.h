@@ -72,6 +72,13 @@ struct FMicrosoftPlatformString :
 
 	static inline WIDECHAR* Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen)
 	{
+#if DO_CHECK
+		if (UNLIKELY(MaxLen == 0))
+		{
+			ReportZeroStrncpySize();
+		}
+#endif
+
 		_tcsncpy(Dest, Src, MaxLen-1);
 		Dest[MaxLen-1] = 0;
 		return Dest;
@@ -202,6 +209,13 @@ struct FMicrosoftPlatformString :
 
 	static inline ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
 	{
+#if DO_CHECK
+		if (UNLIKELY(MaxLen == 0))
+		{
+			ReportZeroStrncpySize();
+		}
+#endif
+
 		strncpy(Dest, Src, MaxLen);
 		Dest[MaxLen-1] = 0;
 		return Dest;

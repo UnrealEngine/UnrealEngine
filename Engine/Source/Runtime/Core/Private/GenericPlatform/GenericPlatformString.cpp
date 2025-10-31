@@ -25,6 +25,13 @@ void* FGenericPlatformString::Memcpy(void* Dest, const void* Src, SIZE_T Count)
 	return FMemory::Memcpy(Dest, Src, Count);
 }
 
+#if DO_CHECK
+void FGenericPlatformString::ReportZeroStrncpySize()
+{
+	checkf(false, TEXT("MaxLen cannot be zero as Strncpy expects to append a zero terminator"));
+}
+#endif
+
 namespace
 {
 	// Output iterator which will not overflow the destination buffer but will keep track of how many characters have been written.

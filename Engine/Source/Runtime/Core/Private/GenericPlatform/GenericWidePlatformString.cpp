@@ -32,6 +32,13 @@ WIDECHAR* FGenericWidePlatformString::Strcpy(WIDECHAR* Dest, const WIDECHAR* Src
 
 WIDECHAR* FGenericWidePlatformString::Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen)
 {
+#if DO_CHECK
+	if (UNLIKELY(MaxLen == 0))
+	{
+		ReportZeroStrncpySize();
+	}
+#endif
+
 	TCHAR *BufPtr = Dest;
 	
 	// the spec says that strncpy should fill the buffer with zeroes

@@ -61,6 +61,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	static inline WIDECHAR* Strncpy(WIDECHAR* Dest, const WIDECHAR* Src, SIZE_T MaxLen)
 	{
+#if DO_CHECK
+		if (UNLIKELY(MaxLen == 0))
+		{
+			ReportZeroStrncpySize();
+		}
+#endif
+
 // Skip suggestions about using wcsncpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		wcsncpy(Dest, Src, MaxLen-1);
@@ -206,6 +213,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	static inline ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
 	{
+#if DO_CHECK
+		if (UNLIKELY(MaxLen == 0))
+		{
+			ReportZeroStrncpySize();
+		}
+#endif
+
 // Skip suggestions about using strncpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		::strncpy(Dest, Src, MaxLen);

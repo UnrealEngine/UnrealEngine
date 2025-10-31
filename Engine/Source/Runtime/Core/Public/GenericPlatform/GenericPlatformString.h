@@ -357,4 +357,9 @@ private:
 	 * @return      Dest
 	 */
 	static CORE_API void* Memcpy(void* Dest, const void* Src, SIZE_T Count);
+
+protected:
+#if DO_CHECK
+	static CORE_API void ReportZeroStrncpySize();
+#endif
 };

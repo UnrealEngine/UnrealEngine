@@ -305,7 +305,11 @@ void Writer_InitializeControl()
 					{
 						MaxLen = HostNameBufferSize;
 					}
-					FPlatformString::Strncpy(HostNameBuffer, ArgV[0], MaxLen);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// We can't use FPlatformString::Strncpy because of circular module dependencies
+					strncpy(HostNameBuffer, ArgV[0], MaxLen);
+					HostNameBuffer[MaxLen - 1] = '\0';
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					Host = HostNameBuffer;
 					Port = uint32(FPlatformString::Atoi(PortStr));
 				}
@@ -334,7 +338,11 @@ void Writer_InitializeControl()
 			ANSICHAR Channels[BufferSize] = {};
 			ANSICHAR* Ctx;
 			const bool bState = (ArgV[1][0] != '0');
-			FPlatformString::Strncpy(Channels, ArgV[0], BufferSize);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// We can't use FPlatformString::Strncpy because of circular module dependencies
+			strncpy(Channels, ArgV[0], BufferSize);
+			Channels[BufferSize - 1] = '\0';
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ANSICHAR* Channel = FCStringAnsi::Strtok(Channels, ",", &Ctx);
 			while (Channel)
 			{
