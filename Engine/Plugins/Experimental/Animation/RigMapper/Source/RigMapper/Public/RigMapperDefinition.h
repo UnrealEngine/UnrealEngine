@@ -437,6 +437,8 @@ public:
 	 */
 	UE_API FRigMapperFeature* GetFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType);
 
+	UE_API bool DeleteFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType);
+
 private:
 	bool LoadInputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject);
 	bool LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, TArray<FString>& FeatureNames);

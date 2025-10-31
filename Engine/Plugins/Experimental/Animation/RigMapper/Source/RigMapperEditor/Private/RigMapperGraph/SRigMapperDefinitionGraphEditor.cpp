@@ -5,6 +5,7 @@
 #include "RigMapperDefinitionEditorGraph.h"
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperDefinitionEditorGraphSchema.h"
+#include "RigMapperDefinition.h"
 #include "GraphEditorActions.h"
 #include "ScopedTransaction.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -290,6 +291,10 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 		Node->DestroyNode();
 	}
 	GraphEditor->ClearSelectionSet();
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(CurrentGraph))
+	{
+		RigMapperGraph->GetDefinition()->OnRigMapperDefinitionUpdated.Broadcast();
+	}
 }
 
 bool SRigMapperDefinitionGraphEditor::CanDeleteNodes()

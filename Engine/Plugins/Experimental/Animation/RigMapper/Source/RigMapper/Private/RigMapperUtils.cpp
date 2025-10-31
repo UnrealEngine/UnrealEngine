@@ -67,10 +67,6 @@ FString FRigMapperUtils::GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapp
 				return Prefix + InDesiredName;
 			}();
 	}
-	if (!InDesiredName.IsEmpty() && !ExistingNames.Contains(InDesiredName))
-	{
-		return InDesiredName;
-	}
 
 	if (InDesiredName.IsEmpty())
 	{

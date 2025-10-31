@@ -158,6 +158,7 @@ bool URigMapperDefinitionEditorGraph::UpdateNodeNameInMap(const FString& InOldNa
 
 bool URigMapperDefinitionEditorGraph::RemoveNodeFromMap(const FString& InNodeName, const ERigMapperFeatureType InNodeType)
 {
+	WeakDefinition->DeleteFeature(InNodeName, InNodeType);
 	switch (InNodeType)
 	{
 	case ERigMapperFeatureType::WeightedSum:

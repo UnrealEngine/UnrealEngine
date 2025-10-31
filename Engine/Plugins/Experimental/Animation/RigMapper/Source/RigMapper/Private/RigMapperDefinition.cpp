@@ -723,6 +723,43 @@ FRigMapperFeature* URigMapperDefinition::GetFeature(const FString& InFeatureName
 	return nullptr;
 }
 
+bool URigMapperDefinition::DeleteFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType)
+{
+	switch (InFeatureType)
+	{
+	case ERigMapperFeatureType::Multiply:
+		return Features.Multiply.RemoveAll([InFeatureName](const FRigMapperFeature& InOther) { return InOther.Name == InFeatureName; }) != 0;		
+
+	case ERigMapperFeatureType::WeightedSum:
+		return Features.WeightedSums.RemoveAll([InFeatureName](const FRigMapperWsFeature& Other) { return Other.Name == InFeatureName; }) != 0;
+
+	case ERigMapperFeatureType::SDK:
+		return Features.SDKs.RemoveAll([InFeatureName](const FRigMapperSdkFeature& Other) { return Other.Name == InFeatureName; }) != 0;
+
+	case ERigMapperFeatureType::Input:	
+		if (Features.Inputs.RemoveAll([InFeatureName](const FRigMapperFeature& Other) { return Other.Name == InFeatureName; }) != 0)
+		{
+			return Inputs.Remove(InFeatureName) != 0;
+		}
+		break;
+	case ERigMapperFeatureType::Output:		
+		if (Features.Outputs.RemoveAll([InFeatureName](const FRigMapperOutputFeature& Other) { return Other.Name == InFeatureName; }) != 0)
+		{
+			return Outputs.Remove(InFeatureName) != 0;
+		}
+		break;
+	case ERigMapperFeatureType::NullOutput:
+		if (Features.NullOutputs.RemoveAll([InFeatureName](const FRigMapperNullOutputFeature& Other) { return Other.Name == InFeatureName; }) != 0)
+		{
+			return NullOutputs.Remove(InFeatureName) != 0;
+		}
+		break;
+	default:
+		break;
+	}
+	return false;
+}
+
 bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 {
 	if (!bForce && WasDefinitionValidated())
@@ -982,7 +1019,14 @@ void FRigMapperWsFeature::RelinkFeature(const FString& InNewInput, const int32 I
 		{
 			double TempValue = MoveTemp(*Weight);
 			Inputs.Remove(OldInput);
-			Inputs.Add(InNewInput, TempValue);
+			if (!Inputs.Contains(InNewInput))
+			{
+				Inputs.Add(InNewInput, TempValue);
+			}
+			else
+			{
+				Inputs[InNewInput] += TempValue;
+			}
 			OrderedInputs[InputIndex].Name = InNewInput;
 		}
 	}
