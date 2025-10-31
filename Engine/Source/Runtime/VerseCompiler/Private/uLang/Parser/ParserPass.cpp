@@ -991,7 +991,7 @@ namespace uLang
             return TSRef<CharLiteral>::New(
                 CUTF8StringView((UTF8Char*)&Char8, (UTF8Char*)&Char8 + 1),  //AsStringView(Snippet.Text),
                 CharLiteral::EFormat::UTF8CodeUnit,
-                Char8,
+                (char32)Char8,
                 AsLocus(Snippet));
         }
 
