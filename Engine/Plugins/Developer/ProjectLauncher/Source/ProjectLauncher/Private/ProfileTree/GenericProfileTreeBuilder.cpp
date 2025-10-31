@@ -333,47 +333,27 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
-		auto GetDisplayName = []( ELauncherProfileIncrementalCookMode::Type Mode)
-		{
-			switch (Mode)
+		HeadingNode.AddBoolean( LOCTEXT("IncrementalCookLabel", "Incremental Cook"),
 			{
-				case ELauncherProfileIncrementalCookMode::None:                    return LOCTEXT("IncrementalCookNone",                 "None");
-				case ELauncherProfileIncrementalCookMode::ModifiedOnly:            return LOCTEXT("IncrementalCookModified",             "Modified Only (legacy)");
-				case ELauncherProfileIncrementalCookMode::ModifiedAndDependencies: return LOCTEXT("IncrementalCookModifiedDependencies", "Modified & Dependencies (recommended)");
-			}
-			return FText::GetEmpty();
-		};
-
-		auto GetToolTip = []( ELauncherProfileIncrementalCookMode::Type Mode)
-		{
-			switch (Mode)
-			{
-				case ELauncherProfileIncrementalCookMode::None:                    return LOCTEXT("IncrementalCookNoneTip",                 "This will try to cook everything");
-				case ELauncherProfileIncrementalCookMode::ModifiedOnly:            return LOCTEXT("IncrementalCookModifiedTip",             "This will only try to cook any modified assets but won't try to cook anything that depends on these assets. This is the old, legacy option and is faster but unreliable");
-				case ELauncherProfileIncrementalCookMode::ModifiedAndDependencies: return LOCTEXT("IncrementalCookModifiedDependenciesTip", "This will try to cook any modified assets and those assets that depend on them. This is the new method and is much more reliable but is a little slower");
-			}
-			return FText::GetEmpty();
-		};
-
-		HeadingNode.AddWidget( LOCTEXT("IncrementalCookLabel", "Incremental Cook"),
-			{
-				.IsDefault = [this]()		{ return GetIncrementalCookMode() == DefaultProfile->GetIncrementalCookMode(); },
-				.SetToDefault = [this]()	{ SetIncrementalCookMode(DefaultProfile->GetIncrementalCookMode()); },
+				.GetValue = [this]()			{ return Profile->IsCookingIncrementally(); },
+				.SetValue = [this](bool bValue)	{ Profile->SetIncrementalCooking(bValue); },
+				.GetDefaultValue = [this]()		{ return DefaultProfile->IsCookingIncrementally(); },
 				.IsVisible = ForEnabledCooked,
 				.Validation = FValidation({ELauncherProfileValidationErrors::UnversionedAndIncremental}),
-			},
-			SNew(SCustomLaunchCombo<ELauncherProfileIncrementalCookMode::Type>)
-			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetIncrementalCookMode)
-			.SelectedItem(this, &FGenericProfileTreeBuilder::GetIncrementalCookMode)
-			.GetDisplayName_Lambda(GetDisplayName)
-			.GetItemToolTip_Lambda(GetToolTip)
-			.Items( TArray<ELauncherProfileIncrementalCookMode::Type>(
-				{
-					ELauncherProfileIncrementalCookMode::None,
-					ELauncherProfileIncrementalCookMode::ModifiedOnly,
-					ELauncherProfileIncrementalCookMode::ModifiedAndDependencies,
-				})
-			)
+			}
+		);
+	}
+
+	void FGenericProfileTreeBuilder::AddUnversionedCookProperty( FLaunchProfileTreeNode& HeadingNode )
+	{
+		HeadingNode.AddBoolean( LOCTEXT("UnversionedCookLabel", "Unversioned Cook"),
+			{
+				.GetValue = [this]()			{ return Profile->IsCookingUnversioned(); },
+				.SetValue = [this](bool bValue)	{ Profile->SetUnversionedCooking(bValue); },
+				.GetDefaultValue = [this]()		{ return DefaultProfile->IsCookingUnversioned(); },
+				.IsVisible = ForEnabledCooked,
+				.Validation = FValidation({ELauncherProfileValidationErrors::UnversionedAndIncremental}),
+			}
 		);
 	}
 
@@ -1044,22 +1024,6 @@ namespace ProjectLauncher
 		}
 		return (InProfile->GetCookMode() != ELauncherProfileCookModes::DoNotCook);
 	}
-
-
-	void FGenericProfileTreeBuilder::SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode )
-	{
-		Profile->SetIncrementalCookMode(Mode);
-		// should always use unversioned, except the LegacyIterative cook (-iterate commandline argument) because it does not handle invalidation due to c++ changes.
-		Profile->SetUnversionedCooking(Mode != ELauncherProfileIncrementalCookMode::ModifiedOnly);
-		OnPropertyChanged();
-	}
-
-	ELauncherProfileIncrementalCookMode::Type FGenericProfileTreeBuilder::GetIncrementalCookMode() const
-	{
-		return Profile->GetIncrementalCookMode();
-	}
-
-
 
 	void FGenericProfileTreeBuilder::SetMapsToCook(TArray<FString> MapsToCook)
 	{

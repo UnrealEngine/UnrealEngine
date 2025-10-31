@@ -56,6 +56,7 @@ namespace ProjectLauncher
 		UE_API void AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddZenPakStreamingPathProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode );
+		UE_API void AddUnversionedCookProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddCookProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddMapsToCookProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddAdditionalCookerOptionsProperty( FLaunchProfileTreeNode& HeadingNode );
@@ -126,9 +127,6 @@ namespace ProjectLauncher
 
 		UE_API void SetCook( bool bCook );
 		UE_API bool GetCook( ILauncherProfilePtr InProfile = nullptr ) const;
-
-		UE_API void SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode );
-		UE_API ELauncherProfileIncrementalCookMode::Type GetIncrementalCookMode() const;
 
 		UE_API void SetMapsToCook(TArray<FString> MapsToCook);
 		UE_API TArray<FString> GetMapsToCook() const;

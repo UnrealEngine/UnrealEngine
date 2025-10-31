@@ -34,6 +34,7 @@ namespace ProjectLauncher
 		FLaunchProfileTreeNode& MapsAndCookingHeader = TreeData->AddHeading( TEXT("Cooking"), LOCTEXT("CookingHeading", "Maps And Cooking") );
 		AddCookProperty(MapsAndCookingHeader);
 		AddIncrementalCookProperty(MapsAndCookingHeader);
+		AddUnversionedCookProperty(MapsAndCookingHeader);
 		AddMapsToCookProperty(MapsAndCookingHeader);
 		AddAdditionalCookerOptionsProperty(MapsAndCookingHeader);
 

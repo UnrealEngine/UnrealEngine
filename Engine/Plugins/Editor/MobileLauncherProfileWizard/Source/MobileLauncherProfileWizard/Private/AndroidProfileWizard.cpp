@@ -49,7 +49,7 @@ static void SetupAndroidAppProfile(ILauncherProfileRef& AppProfile, const FProfi
 	// Release settings
 	AppProfile->SetCreateReleaseVersion(true);
 	AppProfile->SetCreateReleaseVersionName(AndroidProfileConstants::AppReleaseName);
-	AppProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
+	AppProfile->SetIncrementalCooking(false);
 	AppProfile->SetCompressed(false);
 	AppProfile->SetDeployWithUnrealPak(true);
 
@@ -107,7 +107,7 @@ static void SetupAndroidDLCProfile(ILauncherProfileRef& DLCProfile, const FProfi
 	DLCProfile->SetDLCName(AndroidProfileConstants::DLCName);
 	DLCProfile->SetDLCIncludeEngineContent(true);
 		
-	DLCProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
+	DLCProfile->SetIncrementalCooking(false);
 	DLCProfile->SetCompressed(false);
 	DLCProfile->SetDeployWithUnrealPak(true);
 

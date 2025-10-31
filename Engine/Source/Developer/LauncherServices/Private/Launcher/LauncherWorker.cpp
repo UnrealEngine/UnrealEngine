@@ -975,19 +975,9 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		UATCommand += TEXT(" -distribution");
 	}
 
-	switch (InProfile->GetIncrementalCookMode())
+	if (InProfile->IsCookingIncrementally())
 	{
-		case ELauncherProfileIncrementalCookMode::ModifiedOnly:
-		{
-			UATCommand += TEXT(" -iterativecooking");
-		}
-		break;
-
-		case ELauncherProfileIncrementalCookMode::ModifiedAndDependencies:
-		{
-			UATCommand += TEXT(" -cookincremental");
-		}
-		break;
+		UATCommand += TEXT(" -iterativecooking");
 	}
 
 	if ( InProfile->IsIterateSharedCookedBuild() )

@@ -36,7 +36,7 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 		case ELauncherProfileValidationErrors::NoPlatformSDKInstalled:
 			return LOCTEXT("NoPlatformSDKInstalled", "A required platform SDK is missing.").ToString();
 		case ELauncherProfileValidationErrors::UnversionedAndIncremental:
-			return LOCTEXT("UnversionedAndIncremental", "Unversioned build cannot be incremental.").ToString();
+			return LOCTEXT("UnversionedAndIncremental", "Unversioned build cannot be incremental when using LegacyIterative cook setting.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingPatchesCanOnlyRunFromByTheBookCookMode:
 			return LOCTEXT("GeneratingPatchesCanOnlyRunFromByTheBookCookMode", "Generating patch requires cooking or zen snapshot import.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingMultiLevelPatchesRequiresGeneratePatch:

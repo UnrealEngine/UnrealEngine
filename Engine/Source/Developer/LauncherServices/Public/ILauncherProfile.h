@@ -902,7 +902,6 @@ public:
 	 * @return true if cooking incrementally, false otherwise.
 	 * @see SetIncrementalCooking
 	 */
-	UE_DEPRECATED(5.6, "Use GetIncrementalCookMode instead")
 	virtual bool IsCookingIncrementally( ) const = 0;
 
 	/**
@@ -911,6 +910,7 @@ public:
 	 * @return incremental cook mode
 	 * @see SetIncrementalCookMode
 	 */ 
+	UE_DEPRECATED(5.8, "Use IsCookingIncrementally again instead")
 	virtual ELauncherProfileIncrementalCookMode::Type GetIncrementalCookMode() const = 0;
 
 
@@ -1328,7 +1328,6 @@ public:
 	 * @param Incremental Whether cooking should be incremental.
 	 * @see IsCookingIncrementally
 	 */
-	UE_DEPRECATED(5.6, "Use SetIncrementalCookMode instead")
 	virtual void SetIncrementalCooking( bool Incremental ) = 0;
 
 	/**
@@ -1337,6 +1336,7 @@ public:
 	 * @param Mode the incremental cooking mode to use
 	 * @see GetIncrementalCookMode
 	 */
+	UE_DEPRECATED(5.8, "Use SetIncrementalCooking again instead")
 	virtual void SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode ) = 0;
 
 

@@ -1305,8 +1305,7 @@ void SProjectLauncherCookByTheBookSettings::HandleIncrementalCheckBoxCheckStateC
 
 	if (SelectedProfile.IsValid())
 	{
-		bool bIncremental = (NewState == ECheckBoxState::Checked);
-		SelectedProfile->SetIncrementalCookMode( bIncremental ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None);
+		SelectedProfile->SetIncrementalCooking(NewState == ECheckBoxState::Checked);
 	}
 }
 
@@ -1317,7 +1316,7 @@ ECheckBoxState SProjectLauncherCookByTheBookSettings::HandleIncrementalCheckBoxI
 
 	if (SelectedProfile.IsValid())
 	{
-		if (SelectedProfile->GetIncrementalCookMode() != ELauncherProfileIncrementalCookMode::None)
+		if (SelectedProfile->IsCookingIncrementally())
 		{
 			return ECheckBoxState::Checked;
 		}
