@@ -113,6 +113,11 @@ namespace Chaos::Softs
 			ApplyInParallel(Range, Dt);
 		}
 
+		void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const
+		{
+			ApplyInParallel(Particles, Dt);
+		}
+
 		const TArray<TArray<int32>>& GetIndices()
 		{
 			return Indices;
