@@ -40,6 +40,8 @@ struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 	/** override the bone transforms */
 	UE_API void OverrideBoneTransforms(const TArray<FTransform>& InBoneTransforms);
 
+	UE_API const FReferenceSkeleton& GetReferenceSkeleton() const;
+
 	/** Delegate to broadcast bones selection changes */
 	FDataflowBoneSelectionChangedNotifyDelegate OnBoneSelectionChanged;
 

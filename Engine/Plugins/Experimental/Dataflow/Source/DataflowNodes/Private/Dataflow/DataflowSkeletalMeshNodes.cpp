@@ -44,6 +44,11 @@ void FDataflowDebugDrawSkeletonObject::OverrideBoneTransforms(const TArray<FTran
 	TransformOverrides = InBoneTransforms;
 }
 
+const FReferenceSkeleton& FDataflowDebugDrawSkeletonObject::GetReferenceSkeleton() const
+{
+	return ReferenceSkeleton;
+}
+
 void FDataflowDebugDrawSkeletonObject::PopulateDataflowElements()
 {
 	ElementsOffset = DataflowElements.Num();
@@ -155,7 +160,13 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 
 	if(bSelectionChanged)
 	{
-		OnBoneSelectionChanged.Broadcast(BoneNames);
+		// this method can be called on a different thread than the game thread 
+		// let's make sure the bon change broadcast happens on the game thread
+		Async(EAsyncExecution::TaskGraphMainTick,
+			[this, BoneNames]
+			{
+				OnBoneSelectionChanged.Broadcast(BoneNames);
+			});
 	}
 	if(bBonesVisible)
 	{
