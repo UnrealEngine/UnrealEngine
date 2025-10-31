@@ -162,8 +162,13 @@ void UMorphTarget::Serialize( FArchive& Ar )
 					
 					TArray<UE::MorphTargetVertexCodec::FDeltaBatchHeader> PackedDeltaHeaders;
 					TArray<uint32> PackedDeltaData;
+					const FSkeletalMeshLODInfo* LODInfo = nullptr;
+					if (SkeletalMesh)
+					{
+						LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+					}
 					float PositionPrecision = UE::MorphTargetVertexCodec::ComputePositionPrecision(
-						SkeletalMesh ? SkeletalMesh->GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance : DefaultLODInfo.MorphTargetPositionErrorTolerance);
+						LODInfo ? LODInfo->MorphTargetPositionErrorTolerance : DefaultLODInfo.MorphTargetPositionErrorTolerance);
 
 					UE::MorphTargetVertexCodec::Encode(LODModel.Vertices, nullptr,
 						PositionPrecision, TangentPrecision, PackedDeltaHeaders, PackedDeltaData);
