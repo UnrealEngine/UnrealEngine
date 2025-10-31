@@ -392,9 +392,6 @@ private:
 	/** Path to the property we are bound to */
 	FString PropertyPath;
 
-	/** Name of the function to call to set values */
-	FName FunctionName;
-
 	/** Actual name of the property we are bound to */
 	FName PropertyName;
 
