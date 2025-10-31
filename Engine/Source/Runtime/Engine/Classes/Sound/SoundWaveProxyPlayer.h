@@ -5,6 +5,7 @@
 #include "AudioDecompress.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "DSP/ChannelMap.h"
 #include "DSP/ConvertDeinterleave.h"
 #include "DSP/RuntimeResampler.h"
 #include "HAL/Platform.h"
@@ -27,6 +28,7 @@ public:
 			, OutputNumChannels(InOutputNumChannels)
 			, NumFramesPerBlock(InNumFramesPerBlock)
 		{
+			check(NumFramesPerBlock > 0);
 			check(OutputSampleRate > 0.0f);
 			check(OutputNumChannels > 0);
 			check(OutputNumChannels <= 8);
@@ -34,6 +36,8 @@ public:
 		
 		float OutputSampleRate = 0.0f;
 		int32 OutputNumChannels = 0;
+		// Method for upmixing mono audio to multichannel output
+		Audio::EChannelMapMonoUpmixMethod MonoUpmixMethod = Audio::EChannelMapMonoUpmixMethod::FullVolume;
 		int32 NumFramesPerBlock = 0;
 		int32 MaxDecodeSizeFrames = 1024;
 		bool bMaintainAudioSync = false;

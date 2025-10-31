@@ -64,25 +64,23 @@ bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
 	SoundWave = InWaveProxy;
 	SourceFrameIndex = 0;
 	AudioSyncFrameIndex = 0;
-	// update the loop with the cached loop settings to update the new
+	// update the loop with the cached loop settings to update the loop start/end frames
 	SetLoop(bIsLooping, CurrentLoopStartTime, CurrentLoopDuration);
 	bFallbackSeekMethodWarningLogged = false;
-	bRequiresResampling = false;
 	bHasNearlyFinished = false;
 	SortedCuePoints = SoundWave->GetCuePointsAndLoopRegions();
 	Algo::SortBy(SortedCuePoints, &FSoundWaveCuePoint::FramePosition);
 
+	bRequiresResampling = false;
 	RuntimeResampler.Reset(NumChannels);
+	ResampledAudio.Reset();
+	SourceAudio.Reset();
 	
 	// Create algorithm for channel conversion and deinterleave 
 	Audio::FConvertDeinterleaveParams ConvertDeinterleaveParams;
 	ConvertDeinterleaveParams.NumInputChannels = NumChannels;
 	ConvertDeinterleaveParams.NumOutputChannels = Settings.OutputNumChannels;
-	// Original implementation of MetaSound WavePlayer upmixed 
-	// mono using FullVolume. In the future, the mono upmix 
-	// method may be exposed as a node input to facilitate 
-	// better control.
-	ConvertDeinterleaveParams.MonoUpmixMethod = Audio::EChannelMapMonoUpmixMethod::FullVolume;
+	ConvertDeinterleaveParams.MonoUpmixMethod = Settings.MonoUpmixMethod;
 	ConvertDeinterleave = Audio::IConvertDeinterleave::Create(ConvertDeinterleaveParams);
 
 	return true;
@@ -666,6 +664,7 @@ bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
 	bRequiresResampling = false;
 	RuntimeResampler.Reset(NumChannels);
 	ResampledAudio.Reset();
+	SourceAudio.Reset();
 
 	// reset the "NearlyFinished" flag
 	bHasNearlyFinished = false;
