@@ -18,6 +18,9 @@ protected:
 	virtual bool IsAtEnd() const override;
 
 public:
+	virtual bool HasError() const override;
+	virtual int32 GetErrorCode() const override;
+	virtual FString GetErrorMessage() const override;
 	virtual int32 GetRecordCount() const override;
 	virtual FString GetString(const TCHAR* Column) const override;
 	virtual int32 GetInt(const TCHAR* Column) const override;
@@ -32,5 +35,6 @@ private:
 	FSQLitePreparedStatement PreparedStatement;
 	TArray<FDatabaseColumnInfo> ColumnInfos;
 	int32 NumberOfRecords = 0;
+	int32 StepResultCode = 0;
 	ESQLitePreparedStatementStepResult StepResult = ESQLitePreparedStatementStepResult::Done;
 };

@@ -2,6 +2,7 @@
 
 #include "SQLiteResultSet.h"
 #include "CoreGlobals.h"
+#include "SQLiteDatabase.h"
 #include "SQLiteTypes.h"
 
 FSQLiteResultSet::FSQLiteResultSet(FSQLitePreparedStatement&& InPreparedStatement)
@@ -9,7 +10,7 @@ FSQLiteResultSet::FSQLiteResultSet(FSQLitePreparedStatement&& InPreparedStatemen
 {
 	check(PreparedStatement.IsValid());
 
-	StepResult = PreparedStatement.Step();
+	StepResult = PreparedStatement.Step(&StepResultCode);
 	if (StepResult == ESQLitePreparedStatementStepResult::Row)
 	{
 		const TArray<FString>& ColumnNames = PreparedStatement.GetColumnNames();
@@ -108,13 +109,28 @@ bool FSQLiteResultSet::IsAtEnd() const
 	return StepResult == ESQLitePreparedStatementStepResult::Done;
 }
 
+bool FSQLiteResultSet::HasError() const
+{
+	return StepResult == ESQLitePreparedStatementStepResult::Error;
+}
+
+int32 FSQLiteResultSet::GetErrorCode() const
+{
+	return StepResultCode;
+}
+
+FString FSQLiteResultSet::GetErrorMessage() const
+{
+	return FString::Printf(TEXT("%s(%d)"), *FSQLiteDatabase::GetErrorForCode(StepResultCode), StepResultCode);
+}
+
 void FSQLiteResultSet::MoveToNext()
 {
-	StepResult = PreparedStatement.Step();
+	StepResult = PreparedStatement.Step(&StepResultCode);
 }
 
 void FSQLiteResultSet::MoveToFirst()
 {
 	PreparedStatement.Reset();
-	StepResult = PreparedStatement.Step();
+	StepResult = PreparedStatement.Step(&StepResultCode);
 }

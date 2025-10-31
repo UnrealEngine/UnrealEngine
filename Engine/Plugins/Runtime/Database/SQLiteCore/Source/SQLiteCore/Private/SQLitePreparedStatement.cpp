@@ -420,10 +420,14 @@ int64 FSQLitePreparedStatement::Execute(TFunctionRef<ESQLitePreparedStatementExe
 		: RowCount;
 }
 
-ESQLitePreparedStatementStepResult FSQLitePreparedStatement::Step()
+ESQLitePreparedStatementStepResult FSQLitePreparedStatement::Step(int32* OutResultCode)
 {
 	if (!Statement)
 	{
+		if (OutResultCode)
+		{
+			*OutResultCode = SQLITE_ERROR;
+		}
 		return ESQLitePreparedStatementStepResult::Error;
 	}
 
@@ -437,6 +441,10 @@ ESQLitePreparedStatementStepResult FSQLitePreparedStatement::Step()
 	case SQLITE_BUSY:
 		return ESQLitePreparedStatementStepResult::Busy;
 	default:
+		if (OutResultCode)
+		{
+			*OutResultCode = Result;
+		}
 		return ESQLitePreparedStatementStepResult::Error;
 	}
 }

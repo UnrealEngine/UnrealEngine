@@ -194,6 +194,15 @@ FSQLitePreparedStatement FSQLiteDatabase::PrepareStatement(const TCHAR* InStatem
 		: FSQLitePreparedStatement();
 }
 
+FString FSQLiteDatabase::GetErrorForCode(const int32 ResultCode)
+{
+	if (const char* ErrorStr = sqlite3_errstr(ResultCode))
+	{
+		return UTF8_TO_TCHAR(ErrorStr);
+	}
+	return FString();
+}
+
 FString FSQLiteDatabase::GetLastError() const
 {
 	const char* ErrorStr = Database ? sqlite3_errmsg(Database) : nullptr;
