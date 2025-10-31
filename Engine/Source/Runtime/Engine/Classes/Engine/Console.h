@@ -213,8 +213,8 @@ class UConsole
 	/** Virtual function to allow subclasses of UConsole to add additional commands */
 	ENGINE_API virtual void AugmentRuntimeAutoCompleteList(TArray<FAutoCompleteCommand>& List);
 	
-	/** Update the auto complete indices from the typed string */
-	ENGINE_API virtual void UpdateCompleteIndices();
+	/** Update the auto complete indices from the typed string, optionally using a hint about whether our search term has just gotten more specific (i.e. narrowing down the search) */
+	ENGINE_API virtual void UpdateCompleteIndices(bool bIsSearchNarrowing = false);
 
 	/**
 	 * Process a character input event (typing) routed through unrealscript from another object. This method is assigned as the value for the

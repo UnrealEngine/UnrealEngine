@@ -476,11 +476,19 @@ void CommandToStringArray(const FAutoCompleteCommand& Command, OUT TArray< FStri
 	StringArray.Add(Command.Command);
 }
 
-void UConsole::UpdateCompleteIndices()
+void UConsole::UpdateCompleteIndices(bool bIsSearchNarrowing /*= false*/)
 {
 	if (!bIsRuntimeAutoCompleteUpToDate)
 	{
 		BuildRuntimeAutoCompleteList(true);
+	}
+
+	// If we've just narrowed our search by appending characters to the end, yet we've already determined that
+	// no console commands match our entry, then early out.  It's impossible to discover any new suggestions
+	// by appending text.
+	if (bIsSearchNarrowing && AutoComplete.IsEmpty())
+	{
+		return;
 	}
 
 	AutoComplete.Empty();
@@ -809,23 +817,34 @@ bool UConsole::ProcessShiftKey(FKey Key, EInputEvent Event)
 
 void UConsole::AppendInputText(const FString& Text)
 {
-	FString TextMod = Text;
-	while (TextMod.Len() > 0)
-	{
-		int32 Character = **TextMod.Left(1);
-		TextMod.MidInline(1, MAX_int32, EAllowShrinking::No);
+	// If we already have text, and our insertion point is at the end, then we're appending this text.
+	// Later, we'll pass this hint along to the autocomplete code, who uses it to potentially bypass a LOT of expensive code.
+	const bool bIsAppending = (TypedStrPos > 0 && TypedStrPos == TypedStr.Len());
 
-		// Discard control characters, and allow more than extended ASCII (0xff) for Arabic etc
-		if (Character >= 0x20)
+	FString TextMod = Text;
+	int32 CurrentPos = 0;
+
+	while (CurrentPos < TextMod.Len())
+	{
+		const int32 Character = static_cast<int32>(TextMod[CurrentPos]);
+
+		// Omit all control characters
+		if (Character < 0x20)
 		{
-			TCHAR Temp[2];
-			Temp[0] = Character;
-			Temp[1] = 0;
-			SetInputText(FString::Printf(TEXT("%s%s%s"), *TypedStr.Left(TypedStrPos), Temp, *TypedStr.Right(TypedStr.Len() - TypedStrPos)));
-			SetCursorPos(TypedStrPos + 1);
+			TextMod.RemoveAt(CurrentPos, EAllowShrinking::No);	// No reallocs
 		}
-	};
-	UpdateCompleteIndices();
+		else
+		{
+			++CurrentPos;
+		}
+	}
+
+	SetInputText(
+		FString::Format(TEXT("{0}{1}{2}"), { FStringView(TypedStr).Left(TypedStrPos), TextMod, FStringView(TypedStr).Right(TypedStr.Len() - TypedStrPos) }));
+
+	SetCursorPos(TypedStrPos + TextMod.Len());
+
+	UpdateCompleteIndices(bIsAppending);
 	UpdatePrecompletedInputLine();
 }
 
@@ -1109,8 +1128,14 @@ bool UConsole::InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent
 					NewPos = TypedStrPos - 1;
 				}
 
-				SetInputText(FString::Printf(TEXT("%s%s"), *TypedStr.Left(NewPos), *TypedStr.Right(TypedStr.Len() - TypedStrPos)));
+				SetInputText(
+					FString::Format(TEXT("{0}{1}"), { FStringView(TypedStr).Left(NewPos), FStringView(TypedStr).Right(TypedStr.Len() - TypedStrPos) }));
+
 				SetCursorPos(NewPos);
+
+				// Update autocomplete
+				UpdateCompleteIndices();
+				UpdatePrecompletedInputLine();
 
 				// unlock auto-complete (@todo - track the lock position so we don't bother unlocking under bogus cases)
 				bAutoCompleteLocked = false;
@@ -1133,7 +1158,12 @@ bool UConsole::InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent
 					RightStart = TypedStrPos + 1;
 				}
 
-				SetInputText(FString::Printf(TEXT("%s%s"), *TypedStr.Left(TypedStrPos), *TypedStr.Right(TypedStr.Len() - RightStart)));
+				SetInputText(
+					FString::Format(TEXT("{0}{1}"), { FStringView(TypedStr).Left(TypedStrPos), FStringView(TypedStr).Right(TypedStr.Len() - RightStart) }));
+
+				// Update autocomplete
+				UpdateCompleteIndices();
+				UpdatePrecompletedInputLine();
 			}
 			return true;
 		}
