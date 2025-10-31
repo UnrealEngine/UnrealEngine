@@ -111,7 +111,8 @@ TSharedRef<SWidget> FControlRigShapeNameList::MakeShapeNameListItemWidget(TShare
 
 	return SNew(STextBlock)
 		.Text(ItemText)
-		.Font(IDetailLayoutBuilder::GetDetailFont());
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground());
 }
 	
 void FControlRigShapeNameList::OnShapeNameListChanged(TSharedPtr<FRigVMStringWithTag> NewSelection, ESelectInfo::Type SelectInfo)
