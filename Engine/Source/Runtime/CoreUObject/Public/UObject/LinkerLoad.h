@@ -915,6 +915,25 @@ private:
 	 */
 	UClass* TryCreatePlaceholderClassImport(int32 ImportIndex);
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// Universal placeholders force the loader to make placeholders for all objects
+	// inferring what it can about the objects within the package and creating
+	// placeholder imports to serve only the interests of the objects within the
+	// package. To understand these functions simply read CreateUniversalPlaceholders
+	void CreateUniversalPlaceholders();
+	void TryCreateImportedPackage(FObjectImport& Import);
+	void TryCreatePlaceholderClassExport(const FObjectExport& Export);
+	void TryCreateImportedClassForExport(const FObjectExport& Export);
+	void TryCreateImportedClassesForImports();
+	UClass* ForceCreatePlaceholderClassImport(int32 ImportIndex, UClass* SuperClassOverride = nullptr);
+	
+	// FArchive bounds implementation - needed for high placeholder environments but
+	// likely useful everywhere that can afford them:
+	COREUOBJECT_API virtual void SetBoundsImpl(FArchiveBounds NewBounds) override;
+	COREUOBJECT_API virtual FArchiveBounds GetBoundsImpl() const override;
+	FArchiveBounds CurrentBounds;
+#endif
+
 	/**
 	 * Utility function to create a placeholder class for the specified export.
 	 * This will be called if the export could not resolve its LoadClass import.
@@ -1076,7 +1095,7 @@ private:
 #endif // WITH_EDITOR
 
 		checkSlow(FPlatformTLS::GetCurrentThreadId() == OwnerThread);
-#if WITH_EDITOR
+#if WITH_EDITOR && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		// This handles the case where we're only serializing to a property bag and we don't immediately know where the script
 		// property data starts/ends in the object's data stream. Allows for loading from packages saved with an older version.
 		if (UNLIKELY(IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties))
@@ -1084,7 +1103,19 @@ private:
 			Loader->Seek(Tell() + Length);
 		}
 		else
-#endif
+#elif UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// Similar to above, but UE_INTERNAL_UNIVERSAL_PLACEHOLDERS has more bounds available:
+		const bool bOutOfBounds = Tell() + Length > CurrentBounds.BoundsBasis + CurrentBounds.BoundsSize;
+		if (UNLIKELY((IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties) || bOutOfBounds))
+		{
+			Loader->Seek(Tell() + Length);
+			if(bOutOfBounds)
+			{
+				SetCriticalError(); // report misread to FPropertyTag so we can skip bad data
+			}
+		}
+		else
+#endif // WITH_EDITOR / UE_INTERNAL_UNIVERSAL_PLACEHOLDERS related extensions
 		{
 			Loader->Serialize(V, Length);
 		}

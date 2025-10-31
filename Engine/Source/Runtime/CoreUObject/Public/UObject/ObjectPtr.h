@@ -854,6 +854,22 @@ namespace ObjectPtr_Private
 		FORCEINLINE static FArchive& Serialize(FArchive& Ar, TObjectPtr<T>& InObjectPtr)
 		{
 			Ar << InObjectPtr.ObjectPtr;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			if( Ar.IsLoading() )
+			{
+				// Prevent incompatibly mocked objects from leaking to callers.. this can happen
+				// because of CoreUObject types (e.g. UScriptStruct) being extended in modules
+				// which are unavailable in UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environments. In this case
+				// the type that CoreUObject wants to use is erased above so the linker
+				// can't create a placeholder that necessarily conforms to the native code's
+				// requirements.
+				const UObject* Resolved = InObjectPtr;
+				if(Resolved && !(Resolved->IsA<T>()))
+				{
+					InObjectPtr = nullptr;
+				}
+			}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			return Ar;
 		}
 

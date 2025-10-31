@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/LinkerLoad.h"
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#include "Algo/ForEach.h"
+#include "Algo/TopologicalSort.h"
+#endif// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 #include "AssetRegistry/AssetData.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -585,6 +589,10 @@ void FLinkerLoad::SetLoader(FArchive* InLoader, bool bInLoaderNeedsEngineVersion
 {
 	Loader = InLoader;
 	bLoaderNeedsEngineVersionChecks = bInLoaderNeedsEngineVersionChecks;
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	CurrentBounds.BoundsSize = InLoader->TotalSize();
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	check(StructuredArchive == nullptr);
 	check(!StructuredArchiveRootRecord.IsSet());
@@ -4436,6 +4444,374 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 	return ClassObject;
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FLinkerLoad::CreateUniversalPlaceholders()
+{
+	// Pass 0: Create necessary packages:
+	Algo::ForEach( ImportMap, [this](FObjectImport& Import)
+	{
+		TryCreateImportedPackage(Import);
+	});
+	// Pass 1: Create placeholder classes for classes that are declared in this 
+	// package:
+	Algo::ForEach( ExportMap, [this](const FObjectExport& Export)
+	{
+		TryCreatePlaceholderClassExport(Export);
+	});
+	// Pass 2: Create placeholder classes for exports that import their types.
+	// If you do this in pass 1 you'll not give classes within the package a chance
+	// to create themselves reasonably...
+	Algo::ForEach( ExportMap, [this](const FObjectExport& Export)
+	{
+		TryCreateImportedClassForExport(Export);
+	});
+	// Pass 3: Create remaining placeholder classes for imports:
+	TryCreateImportedClassesForImports();
+	// The required classes are now mostly created, but more placeholders may
+	// be created as we read properties from the objects (either from 
+	// LoadAllObjects or EndLoad)
+}
+
+void FLinkerLoad::TryCreateImportedPackage(FObjectImport& Import)
+{
+	if( !Import.OuterIndex.IsNull() )
+	{
+		return;
+	}
+	
+	FName ObjectName = InstancingContext.RemapPackage(Import.ObjectName);
+	UPackage* Pkg = CreatePackage(*ObjectName.ToString());
+	Pkg->SetPackageFlags(PKG_InMemoryOnly); // tag as in memory so we don't check for a corresponding FLinker
+	Import.XObject = Pkg;
+}
+
+void FLinkerLoad::TryCreatePlaceholderClassExport(const FObjectExport& Export)
+{
+	if(!Export.ClassIndex.IsExport())
+	{
+		return;
+	}
+	
+	const int32 ExportIndex = Export.ClassIndex.ToExport();
+	FObjectExport& ExportClass = ExportMap[ExportIndex];
+	if (ExportClass.Object)
+	{
+		check(ExportClass.Object->IsA<UClass>());
+		return;
+	}
+
+	// We need two pieces of external information to create the class defined
+	// in this package:
+	//	1. The class of the class (e.g. UClass::StaticClass(), or 
+	//		UBlueprintGeneratedClass::StaticClass())
+	//	2. The class that the class inherits from (e.g. AActor::StaticClass())
+	// Find or create both of them - at the moment these are always import so no
+	// topo sort is needed for exports:
+	check(ExportClass.ClassIndex.IsImport());
+	UClass* const ClassOfClass = ForceCreatePlaceholderClassImport(
+		ExportClass.ClassIndex.ToImport(), UClass::StaticClass());
+		
+	check(ExportClass.SuperIndex.IsImport());
+	UClass* const SuperClass = ForceCreatePlaceholderClassImport(
+		ExportClass.SuperIndex.ToImport());
+
+	// With required imports resolved, we can now create the export object (which is
+	// a class) and its cdo:
+	UClass* const ClassObject = 
+		Cast<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+			LinkerRoot, ClassOfClass, ExportClass.ObjectName, RF_Public, SuperClass));
+	ClassObject->SetLinker(this, ExportIndex);
+	ClassObject->SetFlags(
+		ExportClass.ObjectFlags|
+		RF_NeedLoad|RF_NeedPostLoad|RF_NeedPostLoadSubobjects|RF_WasLoaded);
+	FUObjectThreadContext::Get().GetSerializeContext()->AddLoadedObject(ClassObject);
+	ExportClass.Object = ClassObject;
+
+	UObject* const ClassCDO = ClassObject->GetDefaultObject(false);
+	// find export index for the cdo, if any:
+	const FName CDOName = ClassCDO->GetFName();
+	const int32 CDOIndex = ExportMap.IndexOfByPredicate(
+		[CDOName, ExportIndex](const FObjectExport& Export)
+		{
+			return Export.ObjectName == CDOName &&
+				Export.ClassIndex.IsExport() &&
+				Export.ClassIndex.ToExport() == ExportIndex;
+		}
+	);
+	if(CDOIndex != INDEX_NONE)
+	{
+		ClassCDO->SetFlags(
+			RF_NeedLoad|RF_NeedPostLoad|RF_NeedPostLoadSubobjects|RF_WasLoaded);
+		FObjectExport& CDOExport = ExportMap[CDOIndex];
+		FUObjectThreadContext::Get().GetSerializeContext()->AddLoadedObject(ClassCDO);
+		CDOExport.Object = ClassCDO;
+		ClassCDO->SetLinker(this, CDOIndex);
+	}
+}
+
+void FLinkerLoad::TryCreateImportedClassForExport(const FObjectExport& Export)
+{
+	if(!Export.ClassIndex.IsImport())
+	{
+		return;
+	}
+
+	FObjectImport& Import = ImportMap[ Export.ClassIndex.ToImport() ];
+	if(Import.XObject != nullptr) // already resolved, living with whatever we've found
+	{
+		return;
+	}
+
+	// Look for an object that already exists, even in our reduced condition - 
+	// this allows coreuobject to function without any placeholders for coreuobject
+	// level types:
+	FObjectImport& OuterImport = ImportMap[ Import.OuterIndex.ToImport() ];
+	if(!OuterImport.XObject)
+	{
+		OuterImport.XObject = FindObjectFast<UPackage>(
+			nullptr, OuterImport.ObjectName, EFindObjectFlags::ExactClass);
+	}
+
+	if(OuterImport.XObject)
+	{
+		Import.XObject = StaticFindObjectFastInternal(
+			nullptr, OuterImport.XObject, Import.ObjectName, EFindObjectFlags::ExactClass);
+	}
+
+	// failed to resolve, create the placeholder:
+	if(!Import.XObject)
+	{
+		ForceCreatePlaceholderClassImport(Export.ClassIndex.ToImport());
+	}
+}
+
+void FLinkerLoad::TryCreateImportedClassesForImports()
+{
+	// The purpose of this function is to build a complete and correct view of
+	// *imported* classes, including consistent use of custom class types that
+	// are not knowably derived from uclass because their associated native
+	// code is not loaded.
+	
+	// Helper function to build a FSoftObjectPath from a not yet loaded FObjectImport:
+	const auto ObjectImportToSoftObjectPath = [this](const FObjectImport& Import) -> FSoftObjectPath
+	{
+		if(Import.OuterIndex.IsNull())
+		{
+			return FSoftObjectPath(FTopLevelAssetPath(Import.ObjectName, FName()));
+		}
+
+		// common case is root level import, so preallocating for that:
+		TArray<FName, TInlineAllocator<2>> Names;
+		const FObjectResource* Current = &Import;
+
+		while (Current)
+		{
+			Names.Add(Current->ObjectName);
+			if (Current->OuterIndex.IsNull())
+			{
+				break;
+			}
+			Current = &ImpExp(Current->OuterIndex);
+		}
+		check(Names.Num() >= 2);
+		FTopLevelAssetPath Path(Names[Names.Num() - 1], Names[Names.Num() - 2]);
+		FUtf8String SubPath;
+		if(Names.Num() > 2 )
+		{
+			for( int32 Iter = Names.Num() - 3; Iter >= 0; --Iter )
+			{
+				SubPath.Append(Names[Iter].ToString());
+				if(Iter >= 1)
+				{
+					SubPath.Append(".");
+				}
+			}
+		}
+		
+		return FSoftObjectPath(Path, SubPath);
+	};
+
+	// Gather all identities of all objects used as a class in
+	// the import table:
+	TSet<FSoftObjectPath> ImportedClasses;
+	Algo::Transform( ImportMap, ImportedClasses, [&](const FObjectImport& Import)
+	{
+		return FSoftObjectPath(
+			FTopLevelAssetPath(Import.ClassPackage, Import.ClassName)
+		);
+	});
+
+	// root classes identified by usage as a class in an import
+	// now look for classes that are instances of classes:
+	TMap<FSoftObjectPath, int32> ClassToImportIndex;
+	TMap<FSoftObjectPath, FSoftObjectPath> AllClassesWithClassTypes;
+	TSet<FSoftObjectPath> DiscoveredClassTypes;
+	const FSoftObjectPath ClassPath(UClass::StaticClass());
+	const FSoftObjectPath ObjectPath(UObject::StaticClass());
+
+	for( int32 ImportIndex = 0; ImportIndex < ImportMap.Num(); ++ImportIndex )
+	{
+		const FObjectImport& Import = ImportMap[ImportIndex];
+		// This import may be a UClass, test it by seeing if it's used as
+		// an imported class:
+		FSoftObjectPath ImportPath = ObjectImportToSoftObjectPath(Import);
+		if( ImportedClasses.Contains(ImportPath) )
+		{
+			ClassToImportIndex.Add(ImportPath, ImportIndex);
+			check(!AllClassesWithClassTypes.Contains(ImportPath)); // duplicate import map?
+			FSoftObjectPath ImportClassPath(
+				FTopLevelAssetPath(Import.ClassPackage, Import.ClassName)
+			);
+			if(ImportClassPath == ClassPath)
+			{
+				// a normal class type:
+				AllClassesWithClassTypes.Add( 
+					ImportPath, 
+					ObjectPath
+				);
+			}
+			else
+			{
+				// a custom class type:
+				AllClassesWithClassTypes.Add( 
+					ImportPath, 
+					ImportClassPath
+				);
+				DiscoveredClassTypes.Add(ImportClassPath);
+			}
+		}
+	}
+
+	// All imports categorized, finally categorize implicitly used
+	// classes that are themselves not an import:
+	// would prevent toposort from organizing our classes:
+	AllClassesWithClassTypes.Add(ObjectPath, FSoftObjectPath());
+	AllClassesWithClassTypes.Add(ClassPath, ObjectPath);
+	for(const FSoftObjectPath& ImplicitClass : ImportedClasses)
+	{
+		if(!AllClassesWithClassTypes.Contains(ImplicitClass))
+		{
+			ClassToImportIndex.Add(ImplicitClass, INDEX_NONE);
+			if(!DiscoveredClassTypes.Contains(ImplicitClass))
+			{
+				AllClassesWithClassTypes.Add(
+					ImplicitClass, ObjectPath
+				);
+			}
+			else
+			{
+				AllClassesWithClassTypes.Add(
+					ImplicitClass, ClassPath
+				);
+			}
+		}
+	}
+
+	// topological sort of the classes - check for cycles
+	TArray<FSoftObjectPath> AllClassesOrdered;
+	AllClassesWithClassTypes.GenerateKeyArray(AllClassesOrdered);
+
+	const bool bOrderedClassNodes = Algo::TopologicalSort(AllClassesOrdered,
+		[&AllClassesWithClassTypes](const FSoftObjectPath& Node)
+		{
+			TArray<FSoftObjectPath> Deps;
+			// This lambda defines dependencies for each node
+			// i.e. which nodes must come before this one.
+			if (const FSoftObjectPath* Parent = AllClassesWithClassTypes.Find(Node))
+			{
+				Deps.Add(*Parent);
+			}
+			return Deps;
+		}
+	);
+	check(bOrderedClassNodes); // cycles in class hierarchy, this should never have happened
+
+	// Classes have been ordered and discovered, we can now create remaining placeholder
+	// classes:
+	for(const FSoftObjectPath& Node : AllClassesOrdered)
+	{
+		const UObject* Existing = Node.ResolveObject();
+		if(Existing)
+		{
+			continue;
+		}
+
+		const int32 ImportIndex = ClassToImportIndex.FindChecked(Node);
+		if(ImportIndex != INDEX_NONE)
+		{
+			ForceCreatePlaceholderClassImport(ImportIndex);
+		}
+		else
+		{
+			// implicit import, just create the class (with a package if necessary):
+			const FName PackageName = Node.GetLongPackageFName();
+			UPackage* ClassPackage = FindObjectFast<UPackage>( 
+				nullptr, PackageName, EFindObjectFlags::None );
+			if(!ClassPackage)
+			{
+				ClassPackage = CreatePackage(*PackageName.ToString());
+				// tag as in memory so no code checks for a corresponding FLinker:
+				ClassPackage->SetPackageFlags(PKG_InMemoryOnly);
+			}
+			const FSoftObjectPath& CustomClass = AllClassesWithClassTypes.FindChecked(Node);
+			UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+				ClassPackage, 
+				UClass::StaticClass(), 
+				Node.GetAssetPath().GetAssetName(), 
+				RF_Public, 
+				CastChecked<UClass>(CustomClass.ResolveObject()));
+		}
+	}
+}
+
+UClass* FLinkerLoad::ForceCreatePlaceholderClassImport(int32 ImportIndex, UClass* SuperClassOverride)
+{
+	FObjectImport& Import = ImportMap[ImportIndex];
+
+	// Placeholder already created:
+	if (Import.XObject)
+	{
+		return CastChecked<UClass>(Import.XObject);
+	}
+
+	if(!SuperClassOverride)
+	{
+		SuperClassOverride = UObject::StaticClass();
+	}
+
+	UObject* ImportClassPackage = FindObjectFast<UPackage>(nullptr, Import.ClassPackage, EFindObjectFlags::ExactClass);
+	UClass* ImportClass = FindObjectFast<UClass>(ImportClassPackage, Import.ClassName, EFindObjectFlags::None);
+	if(!ImportClass)
+	{
+		ImportClass = UClass::StaticClass();
+	}
+
+	// outer should have already been created by pass 0:
+	UPackage* ClassObjectPackage = Cast<UPackage>(IndexToObject(Import.OuterIndex));
+	check(ClassObjectPackage);
+	
+	UClass* PlaceholderClass = FindObjectFast<UClass>( ClassObjectPackage, Import.ObjectName, EFindObjectFlags::None );
+	if(!PlaceholderClass)
+	{
+		PlaceholderClass = CastChecked<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+			ClassObjectPackage, ImportClass, Import.ObjectName, RF_Public, SuperClassOverride));
+	}
+
+	Import.XObject = PlaceholderClass;
+	return PlaceholderClass;
+}
+
+void FLinkerLoad::SetBoundsImpl(FArchiveBounds NewBounds)
+{
+	CurrentBounds = NewBounds;
+}
+
+FArchiveBounds FLinkerLoad::GetBoundsImpl() const
+{
+	return CurrentBounds;
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 UClass* FLinkerLoad::TryCreatePlaceholderClassForExport(int32 ExportIndex)
 {
 	UClass* ClassObject = nullptr;
@@ -4550,7 +4926,10 @@ void FLinkerLoad::LoadAllObjects(bool bForcePreload)
 
 	// Tick the heartbeat if we're loading on the game thread
 	const bool bShouldTickHeartBeat = IsInGameThread();
-
+	
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	CreateUniversalPlaceholders();
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	for(int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
 	{
 #if WITH_EDITOR
@@ -4813,6 +5192,7 @@ void FLinkerLoad::Preload( UObject* Object )
 				const bool bDoesSavedClassMatchActualClass = DoesSavedClassMatchActualClass(ExportIndex);
 				bool& bIsLoadingToPropertyBagObject = FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToPropertyBagObject;
 				TGuardValue<bool> ScopeGuard(bIsLoadingToPropertyBagObject, UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object));
+				bool bCanRunNativeSerialize = !bIsLoadingToPropertyBagObject;
 				if (UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 				{
 					if (bIsLoadingToPropertyBagObject || !bDoesSavedClassMatchActualClass)
@@ -4820,7 +5200,12 @@ void FLinkerLoad::Preload( UObject* Object )
 						// note: script start/end offsets are relative to the export's offset in the file
 						StartPos += Export.ScriptSerializationStartOffset;
 						ExpectedSerialSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
-						bSerializeOnlyScriptProperties = true;	// signals that we can safely narrow the load to SerializeScriptProperties()
+						// Some UObjects (e.g. URigHierarchy) don't invoke base serialize, and thus won't write out any tagged data to read, even the
+						// none terminator. We can detect those by checking for 0 bytes expected and skip tagged serialization
+						bSerializeOnlyScriptProperties = ExpectedSerialSize != 0;	// signals that we can safely narrow the load to SerializeScriptProperties()
+						// even if we can't serialize the script properties, when
+						// the above conditions are met we don't want to run the native serializer:
+						bCanRunNativeSerialize = false;
 					}
 				}
 #endif
@@ -4964,7 +5349,7 @@ void FLinkerLoad::Preload( UObject* Object )
 							{
 								Object->SerializeScriptProperties(*this);
 							}
-							else
+							else if (bCanRunNativeSerialize)
 #endif
 							{
 								Object->Serialize(*this);
@@ -5052,7 +5437,9 @@ void FLinkerLoad::Preload( UObject* Object )
 					}
 					else
 					{
+#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 						UE_ASSET_LOG(LogLinker, Fatal, PackagePath, TEXT("%s: Serial size mismatch: Got %d, Expected %" INT64_FMT), *Object->GetFullName(), (int32)SizeSerialized, ExpectedSerialSize);
+#endif //!UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 					}
 				}
 
@@ -5986,6 +6373,29 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 
 						// Find object now that we know it's class, outer and name.
 						FindObject = FindImportFast(FindClass, FindOuter, Import.ObjectName);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+						if(!FindObject)
+						{
+							if(FindClass->IsChildOf(UClass::StaticClass()))
+							{
+								ForceCreatePlaceholderClassImport(Index);
+							}
+							else
+							{
+								FindObject = NewObject<UObject>(FindOuter, FindClass, Import.ObjectName, RF_Public);
+								if(UScriptStruct* Struct = Cast<UScriptStruct>(FindObject))
+								{
+									// add a single property to avoid creating a 0 sized struct. Zero sized allocations
+									// are supported by some systems, but containers are generally unhappy with zero stride
+									// container elements. We can't just use the fallback struct as we want a proper
+									// object name:
+									FBoolProperty* Property = new FBoolProperty(Struct, "__PlaceholderSentinel", RF_NoFlags);
+									Struct->ChildProperties = Property;
+									Struct->StaticLink(true); // make the struct roughly usable, it's just a dummy type
+								}
+							}
+						}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 					}
 
 					if( FindObject )
@@ -6383,7 +6793,9 @@ FArchive& FLinkerLoad::operator<<( UObject*& Object )
 	Ar << Index;
 
 	Object = ResolveResource(Index);
-#if WITH_EDITOR
+	// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS disables this because some native facilities like ObjectRedirectors
+	// do not provide a ObjectProperty and we want to allow them to resolve objects:
+#if WITH_EDITOR && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	if (Object && UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 	{
 		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::SerializeExportReferencesOnLoad))
@@ -6430,6 +6842,10 @@ FArchive& FLinkerLoad::operator<<(FObjectPtr& ObjectPtr)
 					// This resolves to NULL on access since the reference can't be cast to a pointer bound to its original type.
 					// However, the underlying value (when serialized) will always resolve to the placeholder object (e.g. for GC).
 					return FObjectPtr(FObjectHandle{ UE::CoreUObject::Private::MakePackedObjectRef(ResolvedObject).EncodedRef });
+#elif UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+					// Type hierarchies can be incomplete in UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environments, 
+					// but unless there's native code using the object we can allow the reference to exist:
+					return FObjectPtr(ResolvedObject); 
 #else
 					// If type safety features are disabled, serialize it as an unsafe reference to a placeholder-typed object.
 					// Note: Similar to hard references above, this means we won't find it for replacement at reinstancing time.
@@ -7119,6 +7535,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 
 			// ActorComponents outered to a BlueprintGeneratedClass (or even older ones that are outered to Blueprint) need to be marked RF_Public, but older content was
 			// not created as such.  This updates the ExportTable such that they are correctly flagged when created and when other packages validate their imports.
+#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			if (UEVer() < VER_UE4_BLUEPRINT_GENERATED_CLASS_COMPONENT_TEMPLATES_PUBLIC)
 			{
 				if ((Export.ObjectFlags & RF_Public) == 0)
@@ -7145,6 +7562,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					}
 				}
 			}
+#endif // !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 			// Look for subobject redirects and instance redirects
 			FCoreRedirectObjectName OldClassName(NameClass, NAME_None, NamePackage);

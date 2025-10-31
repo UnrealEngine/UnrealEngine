@@ -718,7 +718,15 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 				}
 			}
 
-			MapHelper.Rehash();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// In UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environs we may lose user types
+			// and contained data will thus be unhashable - we could fix this
+			// with even better placeholder support
+			if(KeyProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash)) 
+#endif
+			{
+				MapHelper.Rehash();
+			}
 		}
 		else // Slower loading path that mutates non-empty map
 		{
@@ -1459,8 +1467,31 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	}
 	else
 	{
+		const auto IsPotentiallyUnsafeByteProperty = []( const FProperty* P )
+		{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			if(const FByteProperty* ByteProperty = CastField<FByteProperty>(P))
+			{
+				// byte properties with enums are unambiguously enum properties
+				// but if no enum was declared we cannot know if it's a pure
+				// byte property or an enum property that lost its enum:
+				// disaster recovery is possible, but better to just resave the asset
+				// post PROPERTY_TAG_COMPLETE_TYPE_NAME:
+				return ByteProperty->Enum == nullptr;
+			}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			return false;
+		};
 		bCanSerializeKey = (KeyTypeName == KeyProp->GetID());
+		if(bCanSerializeKey && IsPotentiallyUnsafeByteProperty(KeyProp))
+		{
+			return EConvertFromTypeResult::CannotConvert;
+		}
 		bCanSerializeValue = (ValueTypeName == ValueProp->GetID());
+		if(bCanSerializeValue && IsPotentiallyUnsafeByteProperty(ValueProp))
+		{
+			return EConvertFromTypeResult::CannotConvert;
+		}
 		if ((bCanSerializeKey || KeyTypeName.IsNone()) && (bCanSerializeValue || ValueTypeName.IsNone()))
 		{
 			return EConvertFromTypeResult::UseSerializeItem;

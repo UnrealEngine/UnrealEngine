@@ -20,6 +20,11 @@
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
 
+#if WITH_EDITORONLY_DATA
+#include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/PropertyBagRepository.h"
+#endif// WITH_EDITORONLY_DATA
+
 namespace UE::Private
 {
 
@@ -45,6 +50,15 @@ struct FPackageReferenceFinder : public FArchiveUObject
 		{
 			((UObject*)Obj)->Serialize(*this);
 		}
+		
+#if WITH_EDITORONLY_DATA
+		UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+		const UObject* InstanceDataObject = Repository.FindInstanceDataObject(Obj);
+		if (InstanceDataObject)
+		{
+			InstanceDataObject->GetClass()->SerializeBin(*this, (UObject*)InstanceDataObject);
+		}
+#endif//WITH_EDITORONLY_DATA
 	}
 
 private:
@@ -146,6 +160,9 @@ static void GatherExports(
 
 		OutExports.Add(Iter);
 
+		// The object graph is incomplete when using UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// and so we won't be able to do full graph analysis:
+#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		ScratchRefs.Add(Iter->GetClass());
 		FPackageReferenceFinder ReferencedObjects(Iter, ScratchRefs, bFilterEditorOnly);
 		for (const UObject* Obj : ScratchRefs)
@@ -180,7 +197,24 @@ static void GatherExports(
 			PendingRefs.Add(Obj);
 		}
 		ScratchRefs.Reset();
+#endif
 	}
+	
+	// Instead in UE_INTERNAL_UNIVERSAL_PLACEHOLDERS we treat all
+	// roots as UPackage and gather all children recursively.
+	// In this configuration we cannot reliably categorize objects as
+	// editor only vs. not because that determination is made
+	// by native code and uproject/uplugin structure - neither of 
+	// which are loaded when using placeholders:
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	checkf(!bFilterEditorOnly, TEXT("Cannot reliably filter editor only objects in this configuration"));
+	for(const UObject* Root : OutRoots)
+	{
+		TArray<UObject*> ObjectInners;
+		GetObjectsWithOuter(Root, ObjectInners, true, RF_Transient);
+		OutExports.Append(ObjectInners);
+	}
+#endif
 }
 
 static void WriteObjectPath(FUtf8StringBuilderBase& OutPath, const UObject* ForObject, const UObject* OuterLimit)
@@ -348,6 +382,9 @@ void FJsonStringifyImpl::WriteObjectToJson(const UObject* Object)
 
 		WriteIdentifierAndValueToJson(Object, ValidatedArchtype, Property);
 	}
+#if WITH_EDITORONLY_DATA
+	WriteInstanceDataObjectProperties(Object);
+#endif // WITH_EDITORONLY_DATA
 	// We may have inner objects that were not referenced directly by this object, 
 	// but will be referenced by other objects in the graph. We must write them here, or we
 	// would have to encode them at the root level, which would disrupt locality.
@@ -411,6 +448,23 @@ void FJsonStringifyImpl::WriteNativeObjectData()
 		}
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+void FJsonStringifyImpl::WriteInstanceDataObjectProperties(const UObject* ForObject)
+{
+	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+	const UObject* InstanceDataObject = Repository.FindInstanceDataObject(ForObject);
+	if (!InstanceDataObject)
+	{
+		return;
+	}
+
+	for (TFieldIterator<FProperty> FieldIt(InstanceDataObject->GetClass()); FieldIt; ++FieldIt)
+	{
+		WriteIdentifierAndValueToJson(InstanceDataObject, nullptr, *FieldIt);
+	}
+}
+#endif// WITH_EDITORONLY_DATA
 
 void FJsonStringifyImpl::WriteIndirectlyReferencedContainedObjects(const UObject* ForObject)
 {

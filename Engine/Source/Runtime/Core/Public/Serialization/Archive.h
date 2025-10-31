@@ -66,6 +66,35 @@ struct FArchiveCookContext;
 //       This will also make TSAN happy when multiple threads are hitting the same bitfield during concurrent saves.
 #define FArchive_Serialize_BitfieldBool(ARCHIVE, BITFIELD_BOOL) { bool TEMP_BITFIELD_BOOL = BITFIELD_BOOL; ARCHIVE << TEMP_BITFIELD_BOOL; if (BITFIELD_BOOL != TEMP_BITFIELD_BOOL) { BITFIELD_BOOL = TEMP_BITFIELD_BOOL; } }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+// Named pair to identify bounds, used by some FArchive implementations
+struct FArchiveBounds
+{
+	int64_t BoundsBasis = 0;
+	int64_t BoundsSize = 0;
+};
+
+// Helper for scoping bounds of a read from buffer aka load operation
+// meant to be created via FArchive::SetBounds. This is only used in
+// high placeholder environments but could be appropriate for other
+// unreliable reads as well.
+struct FArchiveBoundsScope
+{
+	CORE_API ~FArchiveBoundsScope();
+private:
+	friend class FArchive;
+
+	FArchiveBoundsScope(FArchive* InOwner, FArchiveBounds Bounds);
+	FArchive* Owner;
+	FArchiveBounds OriginalBounds;
+
+	FArchiveBoundsScope& operator=(const FArchiveBoundsScope&) = delete;
+	FArchiveBoundsScope(const FArchiveBoundsScope&) = delete;
+	FArchiveBoundsScope& operator=(FArchiveBoundsScope&&) = delete;
+	FArchiveBoundsScope(FArchiveBoundsScope&&) = delete;
+};
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 struct FArchiveState
 {
 private:
@@ -118,6 +147,13 @@ public:
 	 * Sets the archiver IsCriticalError and IsError to true. Also sets CriticalError in the proxy archiver if one is wrapping this.
 	 */
 	CORE_API void SetCriticalError();
+	
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	/**
+	 * Sets ArIsError and ArIsCriticalError to false, useful only if recoverable bounds are available
+	 */
+	CORE_API void ClearCriticalError();
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	/**
 	 * Called to get the computed size from a size-detecting archive after it has finished serializing.
@@ -1741,6 +1777,9 @@ public:
 	using FArchiveState::SetError;
 	using FArchiveState::ClearError;
 	using FArchiveState::SetCriticalError;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	using FArchiveState::ClearCriticalError;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	using FArchiveState::GetInnermostState;
 	using FArchiveState::CountBytes;
 	using FArchiveState::GetArchiveName;
@@ -1938,6 +1977,18 @@ public:
 	 */
 	virtual void MarkScriptSerializationEnd(const UObject* Obj) { }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	/**
+	 * Update the bounds the archive should be reading from, this is meant to be a number
+	 * of expected bytes from the current archive position (established by Tell()).
+	 * Bounds are expected to be recursively narrowed by the FArchiveBoundsScope, with outer
+	 * bounds restored by inner scopes upon scope exit. This is currently only used in 
+	 * a UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environment and implemented only by
+	 * FLinkerLoad, but it could be generally useful.
+	 */
+	CORE_API [[nodiscard]] FArchiveBoundsScope SetBounds(int64_t Size);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 	/**
 	 * Called to register a reference to a specific name value, of type TypeObject (UEnum or UStruct normally). Const so it can be called from PostSerialize
 	 */
@@ -1947,6 +1998,14 @@ public:
 
 private:
 	CORE_API void VARARGS LogfImpl(const TCHAR* Fmt, ...);
+	
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// impl functions for archives that want to support bounds checking
+	// this default implementation does nothing:
+	CORE_API virtual void SetBoundsImpl(FArchiveBounds NewBounds);
+	CORE_API virtual FArchiveBounds GetBoundsImpl() const;
+	friend struct FArchiveBoundsScope;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 public:
 	// Logf implementation for convenience.

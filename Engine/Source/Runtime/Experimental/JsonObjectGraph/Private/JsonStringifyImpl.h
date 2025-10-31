@@ -47,6 +47,9 @@ private:
 	// data is placed into a special key for a loader that needs to order
 	// UObject construction (find archetypes, UClasses, UStructs, etc):
 	void WriteNativeObjectData();
+#if WITH_EDITORONLY_DATA
+	void WriteInstanceDataObjectProperties(const UObject* ForObject);
+#endif // WITH_EDITORONLY_DATA
 	void WriteIndirectlyReferencedContainedObjects(const UObject* ForObject);
 	FUtf8String WriteObjectReference(const UObject* Object) const;
 	FUtf8String WriteFieldReference(const FField* Value) const;

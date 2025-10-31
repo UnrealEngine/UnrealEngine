@@ -349,7 +349,15 @@ void FSetProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 			}
 		}
 
-		SetHelper.Rehash();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// In UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environs we may lose user types
+		// and contained data will thus be unhashable - we could fix this
+		// with even better placeholder support
+		if(ElementProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash)) 
+#endif
+		{
+			SetHelper.Rehash();
+		}
 	}
 	else
 	{

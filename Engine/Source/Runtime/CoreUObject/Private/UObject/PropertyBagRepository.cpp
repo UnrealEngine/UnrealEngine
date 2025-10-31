@@ -689,7 +689,7 @@ void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 				}
 			}
 
-#if !UE_BUILD_SHIPPING_WITH_EDITOR
+#if !UE_BUILD_SHIPPING_WITH_EDITOR && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			// Run IDT operations on this instance to recover data
 			TObjectPtr<UObject> InOutInstance = const_cast<UObject*>(Owner);
 			UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(BagData->InstanceDataObject, InOutInstance);
@@ -945,9 +945,15 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 	// Load the IDO.
 	if (StartOffset != EndOffset)
 	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// we don't need archetype matching and the FArchetypeMatchingArchive doesn't bounds
+		// check so is unsafe in universal placeholder contexts
+		FArchive& ArchiveWrapper = Archive;
+#else // !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		// We want to force the template we used as the archetype during SerializeScriptProperties. For this reason 
 		// we wrap the archive in a proxy that will return the correct archetype.
 		FArchetypeMatchingArchive ArchiveWrapper(Archive, InstanceDataObject, Template);
+#endif
 
 		const int64 OffsetToRestore = ArchiveWrapper.Tell();
 		FScopedObjectSerializeContext ObjectSerializeContext(InstanceDataObject, ArchiveWrapper);
@@ -1067,7 +1073,13 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 	{
 		// Create and configure its CDO as if it were loaded - for non-native class types, this is required.
 		UObject* PlaceholderClassDefaults = PlaceholderTypeAsClass->GetDefaultObject();
-		PlaceholderTypeAsClass->PostLoadDefaultObject(PlaceholderClassDefaults);
+		// CDOs for UClasses themselves cannot typically be post loaded
+		// because they will attempt to bind to their native constructor
+		// and there may be none for placeholder types..
+		if(!PlaceholderClassDefaults->IsA<UClass>())
+		{
+			PlaceholderTypeAsClass->PostLoadDefaultObject(PlaceholderClassDefaults);
+		}
 
 		// This class is for internal use and should not be exposed for selection or instancing in the editor.
 		PlaceholderTypeAsClass->ClassFlags |= CLASS_Hidden | CLASS_HideDropDown;

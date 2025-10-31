@@ -54,6 +54,36 @@ FArchive& SerializeByteOrderSwapped(FArchive& Ar, T& Value)
 
 } // namespace ArchiveUtil
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+FArchiveBoundsScope::FArchiveBoundsScope(FArchive* InOwner, FArchiveBounds InOriginalBounds)
+	: Owner(InOwner)
+	, OriginalBounds(InOriginalBounds)
+{
+	check(Owner);
+}
+
+FArchiveBoundsScope::~FArchiveBoundsScope()
+{
+	check(Owner);
+	Owner->SetBoundsImpl(OriginalBounds);
+}
+
+FArchiveBoundsScope FArchive::SetBounds(int64_t Size)
+{
+	FArchiveBounds PrevBounds = GetBoundsImpl();
+	SetBoundsImpl({ Tell(), Size});
+	return FArchiveBoundsScope(this, PrevBounds);
+}
+
+void FArchive::SetBoundsImpl(FArchiveBounds NewBounds)
+{
+}
+
+FArchiveBounds FArchive::GetBoundsImpl() const
+{
+	return {};
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 /*-----------------------------------------------------------------------------
 	FArchive implementation.
@@ -320,6 +350,13 @@ void FArchiveState::SetCriticalError()
 {
 	ForEachState([](FArchiveState& State) { State.ArIsError = State.ArIsCriticalError = true; });
 }
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FArchiveState::ClearCriticalError()
+{
+	ForEachState([](FArchiveState& State) { State.ArIsError = State.ArIsCriticalError = false; });
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 void FArchiveState::ClearError()
 {
