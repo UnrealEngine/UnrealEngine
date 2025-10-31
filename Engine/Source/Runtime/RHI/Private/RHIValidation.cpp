@@ -332,7 +332,12 @@ namespace RHIValidation
 
 				if (!bFound)
 				{
-					check(UniqueIdentities.Num() < GRHIGlobals.MaxSimultaneousUAVs);
+					RHI_VALIDATION_CONTEXT_CHECK(UniqueIdentities.Num() < GRHIGlobals.MaxSimultaneousUAVs, 
+										BarrierTracker,
+										*FString::Printf(TEXT("Using too many unique UAV's, Max UAV count is %d, current index %d"),
+										GRHIGlobals.MaxSimultaneousUAVs,
+										UniqueIdentities.Num() - 1));
+					
 					UniqueIdentities.Add(Identity);
 
 					// Assert unique resources have the required state.
@@ -1228,7 +1233,22 @@ void FValidationRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHI
 	RHI->RHIBindDebugLabelName(RHICmdList, UnorderedAccessViewRHI, Name);
 }
 
-void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage)
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, RHIValidation::FTracker* Tracker)
+{
+	ReportValidationFailure(InMessage, Tracker->GetExecutingCmdList());
+}
+
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FValidationComputeContext* Context)
+{
+	ReportValidationFailure(InMessage, &Context->RHIContext->GetExecutingCommandList());
+}
+
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FValidationContext* Context)
+{
+	ReportValidationFailure(InMessage, &Context->RHIContext->GetExecutingCommandList());
+}
+
+void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FRHICommandListBase* CmdList)
 {
 	// Report failures only once per session, since many of them will happen repeatedly. This is similar to what ensure() does, but
 	// ensure() looks at the source location to determine if it's seen the error before. We want to look at the actual message, since
@@ -1247,16 +1267,28 @@ void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage)
 	}
 
 	FString Message;
-	FString BreadcrumbPath = GetBreadcrumbPath();
-	if (!BreadcrumbPath.IsEmpty())
+	FString BreadcrumbPath;
+	
+	if (CmdList)
+	{
+		FRHIBreadcrumbNode* BreadcrumbNode = CmdList->GetCurrentBreadcrumbRef();
+		BreadcrumbPath = BreadcrumbNode ? BreadcrumbNode->GetFullPath() : TEXT("NoBreadcrumb");
+	}
+	else 
+	{
+		BreadcrumbPath = GetBreadcrumbPath();
+	}
+	
+	if(!BreadcrumbPath.IsEmpty())
 	{
 		Message = FString::Printf(
-			TEXT("%s")
-			TEXT("Breadcrumbs: %s\n")
-			TEXT("--------------------------------------------------------------------\n"),
-			InMessage, *BreadcrumbPath);
+					  TEXT("%s\n")
+					  TEXT("Breadcrumbs: %s\n")
+					  TEXT("--------------------------------------------------------------------\n"),
+					  InMessage, *BreadcrumbPath);
 	}
-	else
+	
+	if(Message.IsEmpty())
 	{
 		Message = InMessage;
 	}
@@ -1273,7 +1305,7 @@ void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage)
 	}
 }
 
-static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation::FStaticUniformBuffers& StaticUniformBuffers, const RHIValidation::FStageBoundUniformBuffers& BoundUniformBuffers)
+static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation::FStaticUniformBuffers& StaticUniformBuffers, const RHIValidation::FStageBoundUniformBuffers& BoundUniformBuffers, FRHICommandListBase* InCmdList)
 {
 	const TCHAR* FreqName = GetShaderFrequencyString(Shader->GetFrequency(), false);
 	const TArray<uint32>& LayoutHashes = Shader->GetShaderResourceTable().ResourceTableLayoutHashes;
@@ -1281,7 +1313,7 @@ static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation:
 	const TArray<FUniformBufferStaticSlot>& StaticSlots = Shader->GetStaticSlots();
 	if (LayoutHashes.Num() != StaticSlots.Num())
 	{
-		RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Shader %s(%s): The number of layout hashes (%d) is different from the number of static slots (%d)."), Shader->GetShaderName(), FreqName, LayoutHashes.Num(), StaticSlots.Num()));
+		RHI_VALIDATION_CONTEXT_CHECK(false, InCmdList, *FString::Printf(TEXT("Shader %s(%s): The number of layout hashes (%d) is different from the number of static slots (%d)."), Shader->GetShaderName(), FreqName, LayoutHashes.Num(), StaticSlots.Num()));
 		return;
 	}
 
@@ -1315,12 +1347,12 @@ static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation:
 		{
 			const FRHIUniformBufferLayout& Layout = BoundBuffer->GetLayout();
 			uint32 UniformBufferHash = Layout.GetHash();
-			RHI_VALIDATION_CHECK(UniformBufferHash == ExpectedLayoutHash, *FString::Printf(TEXT("Shader %s(%s): Invalid layout hash %u for uniform buffer \"%s\" at bind index %d (static: %s). Expecting a buffer called \"%s\", hash %u.)"),
+			RHI_VALIDATION_CONTEXT_CHECK(UniformBufferHash == ExpectedLayoutHash, InCmdList, *FString::Printf(TEXT("Shader %s(%s): Invalid layout hash %u for uniform buffer \"%s\" at bind index %d (static: %s). Expecting a buffer called \"%s\", hash %u.)"),
 				Shader->GetShaderName(), FreqName, UniformBufferHash, *Layout.GetDebugName(), BindIndex, bIsStatic ? TEXT("yes") : TEXT("no"), *Shader->GetUniformBufferName(BindIndex), ExpectedLayoutHash));
 		}
 		else
 		{
-			RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Shader %s(%s): missing uniform buffer \"%s\" at index %d."),
+			RHI_VALIDATION_CONTEXT_CHECK(false, InCmdList, *FString::Printf(TEXT("Shader %s(%s): missing uniform buffer \"%s\" at index %d."),
 				Shader->GetShaderName(), FreqName , *Shader->GetUniformBufferName(BindIndex), BindIndex));
 		}
 	}
@@ -1337,11 +1369,11 @@ void FValidationComputeContext::ValidateDispatch()
 {
 	if (State.BoundShader == nullptr)
 	{
-		RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set before dispatching a compute shader."));
+		RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set before dispatching a compute shader."));
 		return;
 	}
 
-	ValidateBoundUniformBuffers(State.BoundShader, State.StaticUniformBuffers, State.BoundUniformBuffers);
+	ValidateBoundUniformBuffers(State.BoundShader, State.StaticUniformBuffers, State.BoundUniformBuffers, &GetExecutingCommandList());
 }
 
 void FValidationComputeContext::FState::Reset()
@@ -1387,7 +1419,7 @@ void FValidationContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRH
 	Tracker->Assert(SourceBufferRHI->GetWholeResourceIdentity(), ERHIAccess::CopySrc);
 	if (GRHIValidateBufferSourceCopy)
 	{
-		RHI_VALIDATION_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
+		RHI_VALIDATION_CONTEXT_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), this, *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
 	}
 	RHIContext->RHICopyToStagingBuffer(SourceBufferRHI, DestinationStagingBufferRHI, InOffset, InNumBytes);
 }
@@ -1398,7 +1430,7 @@ void FValidationComputeContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferR
 	Tracker->Assert(SourceBufferRHI->GetWholeResourceIdentity(), ERHIAccess::CopySrc);
 	if (GRHIValidateBufferSourceCopy)
 	{
-		RHI_VALIDATION_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
+		RHI_VALIDATION_CONTEXT_CHECK(EnumHasAnyFlags(SourceBufferRHI->GetUsage(), BUF_SourceCopy), this, *GetReasonString_SourceCopyFlagMissing(SourceBufferRHI));
 	}
 	RHIContext->RHICopyToStagingBuffer(SourceBufferRHI, DestinationStagingBufferRHI, InOffset, InNumBytes);
 }
@@ -1407,18 +1439,18 @@ void FValidationContext::ValidateDispatch()
 {
 	if (State.BoundShaders[SF_Compute] == nullptr)
 	{
-		RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set before dispatching a compute shader."));
+		RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set before dispatching a compute shader."));
 		return;
 	}
 
-	ValidateBoundUniformBuffers(State.BoundShaders[SF_Compute], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(SF_Compute));
+	ValidateBoundUniformBuffers(State.BoundShaders[SF_Compute], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(SF_Compute), &RHIContext->GetExecutingCommandList());
 }
 
 void FValidationContext::ValidateDrawing()
 {
 	if (!State.bGfxPSOSet)
 	{
-		RHI_VALIDATION_CHECK(false, TEXT("A graphics PSO has to be set in order to be able to draw!"));
+		RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A graphics PSO has to be set in order to be able to draw!"));
 		return;
 	}
 
@@ -1427,7 +1459,7 @@ void FValidationContext::ValidateDrawing()
 		EShaderFrequency Frequency = (EShaderFrequency)FrequencyIndex;
 		if (IsValidGraphicsFrequency(Frequency) && State.BoundShaders[Frequency])
 		{
-			ValidateBoundUniformBuffers(State.BoundShaders[Frequency], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(Frequency));
+			ValidateBoundUniformBuffers(State.BoundShaders[Frequency], State.StaticUniformBuffers, State.BoundUniformBuffers.Get(Frequency), & GetExecutingCommandList());
 		}
 	}
 }

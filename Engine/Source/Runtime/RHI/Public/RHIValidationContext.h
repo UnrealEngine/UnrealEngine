@@ -43,6 +43,8 @@ public:
 	{
 		IRHIComputeContext::SetExecutingCommandList(InCmdList);
 		RHIContext->SetExecutingCommandList(InCmdList);
+		
+		Tracker->SetExecutingCmdList(InCmdList);
 	}
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override final
@@ -177,10 +179,11 @@ public:
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
-
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("A shader bundle must be dispatched with at least one record."));
+		
 		for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
 		{
 			if (!Dispatch.IsValid())
@@ -218,12 +221,13 @@ public:
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
 
 		// TODO:
 #if 0
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("A shader bundle must be dispatched with at least one record."));
+		
 		for (const FRHIShaderBundleGraphicsDispatch& Dispatch : Dispatches)
 		{
 			if (!Dispatch.IsValid())
@@ -284,13 +288,13 @@ public:
 	{
 		if (State.BoundShader == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
 		if (Shader != State.BoundShader)
 		{
-			RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShader->GetShaderName()));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShader->GetShaderName()));
 			return;
 		}
 
@@ -304,7 +308,7 @@ public:
 	{
 		if (State.BoundShader == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
@@ -486,6 +490,8 @@ public:
 	{
 		IRHICommandContext::SetExecutingCommandList(InCmdList);
 		RHIContext->SetExecutingCommandList(InCmdList);
+		
+		Tracker->SetExecutingCmdList(InCmdList);
 	}
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override final
@@ -561,10 +567,11 @@ public:
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
 
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("A shader bundle must be dispatched with at least one record."));
+		
 		RHIValidation::FStageBoundUniformBuffers& BoundUniformBuffers = State.BoundUniformBuffers.Get(SF_Compute);
 
 		for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
@@ -604,12 +611,13 @@ public:
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
 
 		// TODO
 #if 0
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+
 		for (const FRHIShaderBundleGraphicsDispatch& Dispatch : Dispatches)
 		{
 			if (!Dispatch.IsValid())
@@ -850,7 +858,7 @@ public:
 	{
 		if (!State.bGfxPSOSet)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A graphics PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A graphics PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
@@ -868,13 +876,13 @@ public:
 	{
 		if (State.BoundShaders[SF_Compute] == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
 		if (Shader != State.BoundShaders[SF_Compute])
 		{
-			RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShaders[SF_Compute]->GetShaderName()));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShaders[SF_Compute]->GetShaderName()));
 			return;
 		}
 
@@ -890,7 +898,7 @@ public:
 	{
 		if (!State.bGfxPSOSet)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A graphics PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A graphics PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
@@ -901,7 +909,7 @@ public:
 	{
 		if (State.BoundShaders[SF_Compute] == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 

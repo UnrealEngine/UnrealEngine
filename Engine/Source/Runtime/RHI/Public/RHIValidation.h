@@ -27,6 +27,18 @@ extern RHI_API bool GRHIValidateBufferSourceCopy;
 		} \
 	}while(0)
 
+#define RHI_VALIDATION_CONTEXT_CHECK(InExpression, Context, InMessage) \
+	do \
+	{ \
+		if(UNLIKELY(!(InExpression))) \
+		{ \
+			FValidationRHI::ReportValidationFailure(InMessage, Context); \
+		} \
+	}while(0)
+
+class FValidationComputeContext;
+class FValidationContext;
+
 class FValidationRHI : public FDynamicRHI
 {
 public:
@@ -1113,7 +1125,10 @@ public:
 	}
 
 //protected:
-	static void ReportValidationFailure(const TCHAR* InMessage);
+	static void ReportValidationFailure(const TCHAR* InMessage, RHIValidation::FTracker* Tracker);
+	static void ReportValidationFailure(const TCHAR* InMessage, FValidationComputeContext* Context);
+	static void ReportValidationFailure(const TCHAR* InMessage, FValidationContext* Context);
+	static void ReportValidationFailure(const TCHAR* InMessage, FRHICommandListBase* CmdList = nullptr);
 
 	FDynamicRHI*				RHI;
 	TMap<FRHIDepthStencilState*, FDepthStencilStateInitializerRHI> DepthStencilStates;

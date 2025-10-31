@@ -1076,6 +1076,16 @@ namespace RHIValidation
 				ResetUAVState(EUAVMode(Index));
 			}
 		}
+		
+		void SetExecutingCmdList(FRHICommandListBase* InCmdList)
+		{
+			ExecutingCmdList = InCmdList;
+		}
+		
+		FRHICommandListBase* GetExecutingCmdList()
+		{
+			return ExecutingCmdList;
+		}
 
 		static FOpQueueState& GetQueue(ERHIPipeline Pipeline);
 
@@ -1085,7 +1095,8 @@ namespace RHIValidation
 		const ERHIPipeline Pipeline;
 		TArray<FOperation> CurrentList;
 		FUAVTracker UAVTrackers[int32(EUAVMode::Num)];
-
+		FRHICommandListBase* ExecutingCmdList = nullptr;
+		
 		friend FOperation;
 		static RHI_API FOpQueueState OpQueues[int32(ERHIPipeline::Num)];
 	};
