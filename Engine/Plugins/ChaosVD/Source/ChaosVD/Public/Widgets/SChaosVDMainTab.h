@@ -261,6 +261,8 @@ private:
 	TSharedPtr<FChaosVDRecordingControls> RecordingControls;
 
 	static const FName MainToolBarName;
+
+	static const FName MainMenuName;
 };
 
 template <typename TabType>
