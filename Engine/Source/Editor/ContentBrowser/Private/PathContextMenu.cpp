@@ -141,7 +141,7 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 						"NewAsset",
 						LOCTEXT("AddImportLabel", "Add/Import Content"),
 						NewAssetToolTip,
-						FNewToolMenuDelegate::CreateRaw(this, &FPathContextMenu::MakeNewAssetSubMenu),
+						FNewToolMenuDelegate::CreateSP(this, &FPathContextMenu::MakeNewAssetSubMenu),
 						FUIAction(),
 						EUserInterfaceActionType::Button,
 						false,
@@ -191,7 +191,7 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 					"SetColor",
 					LOCTEXT("SetColor", "Set Color"),
 					LOCTEXT("SetColorTooltip", "Sets the color this folder should appear as."),
-					FNewToolMenuDelegate::CreateRaw( this, &FPathContextMenu::MakeSetColorSubMenu ),
+					FNewToolMenuDelegate::CreateSP( this, &FPathContextMenu::MakeSetColorSubMenu ),
 					false,
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Color")
 					);
@@ -355,7 +355,10 @@ void FPathContextMenu::MakeSetColorSubMenu(UToolMenu* Menu)
 
 void FPathContextMenu::ExecuteExplore()
 {
-	ContentBrowserUtils::ExploreFolders(SelectedFolders, ParentContent.Pin().ToSharedRef());
+	if (TSharedPtr<SWidget> PinnedParentContent = ParentContent.Pin())
+	{
+		ContentBrowserUtils::ExploreFolders(SelectedFolders, PinnedParentContent.ToSharedRef());
+	}
 }
 
 bool FPathContextMenu::CanExecuteRename() const

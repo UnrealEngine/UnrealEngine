@@ -101,6 +101,8 @@ public:
 
 	SLATE_END_ARGS()
 
+	~SCollectionView();
+
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs );
 
@@ -334,9 +336,6 @@ private:
 	/** The collection container to view */
 	TSharedPtr<ICollectionContainer> CollectionContainer;
 
-	/** The collection search interface */
-	TSharedPtr<FSourcesSearch> SearchPtr;
-
 	/** The collection external search interface (if any) */
 	TSharedPtr<FSourcesSearch> ExternalSearchPtr;
 
@@ -398,6 +397,9 @@ private:
 	 * We keep a weak pointer to this so we can tell if that drag and drop is still ongoing, and if so, what collections it affects 
 	 */
 	TWeakPtr<class FCollectionDragDropOp> CurrentCollectionDragDropOp;
+
+	/** Delegate handle for the HandleSourceControlProviderChanged function callback */
+	FDelegateHandle SourceControlProviderChangedHandle;
 
 	/** Delegate handle for the HandleSourceControlStateChanged function callback */
 	FDelegateHandle SourceControlStateChangedDelegateHandle;

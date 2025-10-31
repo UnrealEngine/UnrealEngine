@@ -1213,10 +1213,29 @@ SAssetView::~SAssetView()
 	// Remove the listener for when view settings are changed
 	UContentBrowserSettings::OnSettingChanged().RemoveAll(this);
 
+	TSet<TSharedPtr<ICollectionContainer>> UniqueCollectionContainers;
+	for (const FCollectionRef& Collection : ContentSources.GetCollections())
+	{
+		bool bIsAlreadyInSet = false;
+		UniqueCollectionContainers.Add(Collection.Container, &bIsAlreadyInSet);
+		if (!bIsAlreadyInSet)
+		{
+			Collection.Container->OnAssetsAddedToCollection().RemoveAll(this);
+			Collection.Container->OnAssetsRemovedFromCollection().RemoveAll(this);
+			Collection.Container->OnCollectionRenamed().RemoveAll(this);
+			Collection.Container->OnCollectionUpdated().RemoveAll(this);
+		}
+	}
+
 	if ( FrontendFilters.IsValid() )
 	{
 		// Clear the frontend filter changed delegate
 		FrontendFilters->OnChanged().RemoveAll( this );
+	}
+
+	if (TextFilter.IsValid())
+	{
+		TextFilter->OnChanged().RemoveAll(this);
 	}
 }
 

@@ -246,7 +246,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							LOCTEXT("ThumbnailsHeading", "Thumbnails"),
 							ThumbnailSectionInsert);
 
-						auto CreateThumbnailSizeSubMenu = [AssetView](UToolMenu* SubMenu)
+						auto CreateThumbnailSizeSubMenu = [AssetView = &AssetView.Get()](UToolMenu* SubMenu)
 						{
 							FToolMenuSection& SizeSection = SubMenu->FindOrAddSection("ThumbnailSizes");
 
@@ -279,7 +279,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							"ThumbnailSize",
 							FToolUIActionChoice(),
 							Private::GetThumbnailSizeWidget(),
-							FNewToolMenuDelegate::CreateLambda(CreateThumbnailSizeSubMenu)
+							FNewToolMenuDelegate::CreateSPLambda(AssetView, CreateThumbnailSizeSubMenu)
 						));
 
 						ThumbnailSection.AddMenuEntry(
@@ -590,17 +590,13 @@ FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 							const TAttribute<FSlateIcon> GetIcon = TAttribute<FSlateIcon>::Create(
 								TAttribute<FSlateIcon>::FGetter::CreateSPLambda(
 									AssetView,
-									[WeakMenuContext = MakeWeakObjectPtr(Context)]()
+									[AssetView = &AssetView.Get()]()
 									{
 										EColumnSortMode::Type ActiveSortMode = EColumnSortMode::Ascending;
-										if (WeakMenuContext.IsValid() && WeakMenuContext->AssetView.IsValid())
+										if (const TSharedPtr<FAssetViewSortManager> StrongSortManager = AssetView->GetSortManager().Pin())
 										{
-											const TSharedPtr<SAssetView> AssetViewForIcon = WeakMenuContext->AssetView.Pin();
-											if (const TSharedPtr<FAssetViewSortManager> StrongSortManager = AssetViewForIcon->GetSortManager().Pin())
-											{
-												// @note: we don't use Secondary priorities, so this should change if/when we do
-												ActiveSortMode = StrongSortManager->GetSortMode(EColumnSortPriority::Primary);
-											}
+											// @note: we don't use Secondary priorities, so this should change if/when we do
+											ActiveSortMode = StrongSortManager->GetSortMode(EColumnSortPriority::Primary);
 										}
 
 										return ActiveSortMode == EColumnSortMode::Ascending
@@ -611,7 +607,7 @@ FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 							FToolUIAction SortAction;
 							SortAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateSPLambda(
 								AssetView,
-								[AssetView](const FToolMenuContext&)
+								[AssetView = &AssetView.Get()](const FToolMenuContext&)
 								{
 									// Sort button only visible in Tile view mode - others have their own sorting UI representation.
 									return AssetView->IsCurrentViewType(EAssetViewType::Tile);

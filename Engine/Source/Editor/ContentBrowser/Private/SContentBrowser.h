@@ -731,7 +731,7 @@ private:
 		TSharedPtr<SBox> VerticalFilterViewContainer;
 	};
 
-	TSharedPtr<FLegacyContentSourceWidgets> LegacyContentSourceWidgets;
+	TUniquePtr<FLegacyContentSourceWidgets> LegacyContentSourceWidgets;
 
 	/** The tab that contains this browser */
 	TWeakPtr<SDockTab> ContainingTab;

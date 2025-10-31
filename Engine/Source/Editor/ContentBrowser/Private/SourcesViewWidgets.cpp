@@ -565,10 +565,13 @@ void SCollectionTreeItem::HandleNameCommitted( const FText& NewText, ETextCommit
 			{
 				FText WarningMessage;
 				bool bIsCommitted = (CommitInfo != ETextCommit::OnCleared);
-				if ( !OnNameChangeCommit.Execute(CollectionItemPtr, NewText.ToString(), bIsCommitted, WarningMessage) && ParentWidget.IsValid() && bIsCommitted )
+				if ( !OnNameChangeCommit.Execute(CollectionItemPtr, NewText.ToString(), bIsCommitted, WarningMessage) && bIsCommitted )
 				{
-					// Failed to rename/create a collection, display a warning.
-					ContentBrowserUtils::DisplayMessage(WarningMessage, CachedGeometry.GetLayoutBoundingRect(), ParentWidget.ToSharedRef(), ContentBrowserUtils::EDisplayMessageType::Error);
+					if (TSharedPtr<SWidget> PinnedParentWidget = ParentWidget.Pin())
+					{
+						// Failed to rename/create a collection, display a warning.
+						ContentBrowserUtils::DisplayMessage(WarningMessage, CachedGeometry.GetLayoutBoundingRect(), PinnedParentWidget.ToSharedRef(), ContentBrowserUtils::EDisplayMessageType::Error);
+					}
 				}
 			}				
 		}

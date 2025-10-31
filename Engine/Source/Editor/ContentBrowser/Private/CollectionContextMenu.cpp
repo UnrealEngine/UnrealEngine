@@ -131,7 +131,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("NewChildCollection", "New..."),
 				LOCTEXT("NewChildCollectionTooltip", "Create a child collection."),
-				FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeNewCollectionSubMenu, ECollectionStorageMode::Static, SCollectionView::FCreateCollectionPayload( ParentCollection ) ),
+				FNewMenuDelegate::CreateSP( this, &FCollectionContextMenu::MakeNewCollectionSubMenu, ECollectionStorageMode::Static, SCollectionView::FCreateCollectionPayload( ParentCollection ) ),
 				FUIAction(
 					FExecuteAction(),
 					FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection && !bIsFirstSelectedCollectionReadOnly && bIsFirstSelectedCollectionStatic; } )
@@ -148,7 +148,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("SetCollectionShareType", "Set Share Type"),
 			LOCTEXT("SetCollectionShareTypeTooltip", "Change the share type of this collection."),
-			FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeCollectionShareTypeSubMenu ),
+			FNewMenuDelegate::CreateSP( this, &FCollectionContextMenu::MakeCollectionShareTypeSubMenu ),
 			FUIAction(
 				FExecuteAction(),
 				FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection && !bIsFirstSelectedCollectionReadOnly; } )
@@ -164,7 +164,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("SetColor", "Set Color"),
 				LOCTEXT("SetCollectionColorTooltip", "Sets the color this collection should appear as."),
-				FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeSetColorSubMenu )
+				FNewMenuDelegate::CreateSP( this, &FCollectionContextMenu::MakeSetColorSubMenu )
 				);
 		}
 		else

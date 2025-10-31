@@ -197,17 +197,19 @@ class SContentBrowser::FCollectionSource
 {
 public:
 	FCollectionSource(SContentBrowser& InContentBrowser, const TSharedRef<ICollectionContainer>& InCollectionContainer)
-		: ContentBrowser(InContentBrowser)
 	{
 		CollectionSearch = MakeShared<FSourcesSearch>();
 		CollectionSearch->Initialize();
 		CollectionSearch->SetHintText(LOCTEXT("CollectionsViewSearchBoxHint", "Search Collections"));
 
 		CollectionViewPtr = SNew(SCollectionView)
-			.OnCollectionSelected_Lambda([this](const FCollectionNameType& SelectedCollection)
+			.OnCollectionSelected_Lambda([ContentBrowser = StaticCastWeakPtr<SContentBrowser>(InContentBrowser.AsWeak()), CollectionContainer = InCollectionContainer](const FCollectionNameType& SelectedCollection)
+			{
+				if (TSharedPtr<SContentBrowser> PinnedContentBrowser = ContentBrowser.Pin())
 				{
-					ContentBrowser.CollectionSelected(GetCollectionContainer(), SelectedCollection);
-				})
+					PinnedContentBrowser->CollectionSelected(CollectionContainer, SelectedCollection);
+				}
+			})
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserCollections")))
 			.AllowCollectionDrag(true)
 			.AllowQuickAssetManagement(true)
@@ -248,22 +250,6 @@ public:
 		CollectionArea->SaveSettings(EditorPerProjectIni, SettingsIniSection, SettingsString);
 	}
 
-	SSplitter::ESizeRule GetCollectionsAreaSizeRule() const
-	{
-		// Make sure the area is expanded
-		return CollectionArea->IsExpanded() ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent;
-	}
-
-	/** Handler for clicking the add collection button */
-	FReply OnAddCollectionClicked()
-	{
-		CollectionArea->SetExpanded(true);
-
-		CollectionViewPtr->MakeAddCollectionMenu(ContentBrowser.AsShared());
-
-		return FReply::Handled();
-	}
-
 private:
 	FString GetSettingsString(const FName& InInstanceName) const
 	{
@@ -279,8 +265,6 @@ private:
 	}
 
 public:
-	SContentBrowser& ContentBrowser;
-
 	/** The sources search for collections*/
 	TSharedPtr<FSourcesSearch> CollectionSearch;
 
@@ -304,6 +288,17 @@ SContentBrowser::~SContentBrowser()
 	if (FCollectionManagerModule::IsModuleAvailable())
 	{
 		FCollectionManagerModule& CollectionManagerModule = FCollectionManagerModule::GetModule();
+
+		TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
+		CollectionManagerModule.Get().GetCollectionContainers(CollectionContainers);
+
+		for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
+		{
+			CollectionContainer->OnIsHiddenChanged().RemoveAll(this);
+			CollectionContainer->OnCollectionRenamed().RemoveAll(this);
+			CollectionContainer->OnCollectionDestroyed().RemoveAll(this);
+			CollectionContainer->OnCollectionUpdated().RemoveAll(this);
+		}
 
 		CollectionManagerModule.Get().OnCollectionContainerCreated().RemoveAll(this);
 		CollectionManagerModule.Get().OnCollectionContainerDestroyed().RemoveAll(this);
@@ -955,7 +950,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 					.CanChangeOrientation(true)
 					.OnFilterBarLayoutChanging(this, &SContentBrowser::OnFilterBarLayoutChanging)
 					.UseSharedSettings(true)
-					.CreateTextFilter(SFilterList::FCreateTextFilter::CreateLambda([this]
+					.CreateTextFilter(SFilterList::FCreateTextFilter::CreateSPLambda(this, [this]
 					{
 						TSharedPtr<FFrontendFilter_CustomText> NewFilter = MakeShared<FFrontendFilter_CustomText>();
 
@@ -1055,8 +1050,14 @@ SContentBrowser::FCollectionSource& SContentBrowser::AddSlotForCollectionContain
 	{
 		const float SourceTreeHeaderHeightMin = 26.0f + 3.0f;
 
+		const TSharedRef<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> CollectionArea = CreateCollectionsView(*CollectionSource);
+
 		LegacyContentSourceWidgets->PathFavoriteSplitterPtr->AddSlot(SlotIndex)
-			.SizeRule_Raw(CollectionSource.Get(), &FCollectionSource::GetCollectionsAreaSizeRule)
+			.SizeRule_Lambda([CollectionArea]()
+			{
+				// Make sure the area is expanded
+				return CollectionArea->IsExpanded() ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent;
+			})
 			.MinSize(SourceTreeHeaderHeightMin)
 			.Value(0.4f)
 			[
@@ -1064,7 +1065,7 @@ SContentBrowser::FCollectionSource& SContentBrowser::AddSlotForCollectionContain
 					.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 					.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 					[
-						CreateCollectionsView(*CollectionSource)
+						CollectionArea
 					]
 			];
 
@@ -1169,7 +1170,7 @@ TSharedRef<SWidget> SContentBrowser::CreatePathView(const FContentBrowserConfig*
 		.FocusSearchBoxWhenOpened(false)
 		.ShowTreeTitle(false)
 		.ShowSeparator(false)
-		.ShowRedirectors_Lambda([this]() { return ContentBrowserUtils::ShouldShowRedirectors(LegacyContentSourceWidgets->FilterListPtr); })
+		.ShowRedirectors(MakeAttributeSPLambda(this, [this]() { return ContentBrowserUtils::ShouldShowRedirectors(LegacyContentSourceWidgets->FilterListPtr); }))
 		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSources")))
 		.ExternalSearch(SourcesSearch)
 		.PluginPathFilters(PluginPathFilters)
@@ -1217,7 +1218,20 @@ TSharedRef<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> S
 					SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 						.ToolTipText(LOCTEXT("AddCollectionButtonTooltip", "Add a collection."))
-						.OnClicked_Raw(&CollectionSource, &FCollectionSource::OnAddCollectionClicked)
+						.OnClicked(FOnClicked::CreateSPLambda(this, [this, CollectionContainer = CollectionSource.GetCollectionContainer()]()
+						{
+							for (const TUniquePtr<FCollectionSource>& CollectionSource : CollectionSources)
+							{
+								if (CollectionSource->GetCollectionContainer() == CollectionContainer)
+								{
+									CollectionSource->CollectionArea->SetExpanded(true);
+									CollectionSource->CollectionViewPtr->MakeAddCollectionMenu(SharedThis(this));
+									break;
+								}
+							}
+
+							return FReply::Handled();
+						}))
 						.ContentPadding(FMargin(1, 0))
 						.Visibility_Lambda([CollectionContainer = CollectionSource.GetCollectionContainer()]() { return !CollectionContainer->IsReadOnly(ECollectionShareType::CST_All) ? EVisibility::Visible : EVisibility::Collapsed; })
 						[
@@ -1227,9 +1241,9 @@ TSharedRef<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea> S
 						]
 				]
 		]
-		.IsEmpty_Lambda([PathView = CollectionSource.CollectionViewPtr]
+		.IsEmpty_Lambda([CollectionView = CollectionSource.CollectionViewPtr]
 		{
-			return PathView->IsEmpty();
+			return CollectionView->IsEmpty();
 		})
 		.EmptyBodyLabel_Lambda([CollectionContainer = CollectionSource.GetCollectionContainer()]()
 		{
@@ -2432,10 +2446,7 @@ void SContentBrowser::OnSaveSearchButtonClicked(const FText& InSearchText)
 				MenuBuilder.AddSubMenu(
 					CollectionContainer->GetCollectionSource()->GetTitle(),
 					TAttribute<FText>(),
-					FNewMenuDelegate::CreateLambda([CollectionView = CollectionSource->CollectionViewPtr, FinalQueryText](FMenuBuilder& InSubMenuBuilder)
-						{
-							CollectionView->MakeSaveDynamicCollectionMenu(InSubMenuBuilder, FinalQueryText);
-						}));
+					FNewMenuDelegate::CreateSP(CollectionSource->CollectionViewPtr.ToSharedRef(), &SCollectionView::MakeSaveDynamicCollectionMenu, FinalQueryText));
 			}
 
 			MenuBuilder.EndSection();
@@ -3260,7 +3271,6 @@ void SContentBrowser::OnLegacyContentSourceDisabled()
 	TArray<TSharedPtr<ICollectionContainer>> CollectionContainers;
 	CollectionManagerModule.Get().GetCollectionContainers(CollectionContainers);
 
-	int32 InsertIndex = 0;
 	for (const TSharedPtr<ICollectionContainer>& CollectionContainer : CollectionContainers)
 	{
 		CollectionContainer->OnIsHiddenChanged().RemoveAll(this);
@@ -3280,7 +3290,7 @@ void SContentBrowser::OnLegacyContentSourceDisabled()
 
 TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 {
-	LegacyContentSourceWidgets = MakeShared<FLegacyContentSourceWidgets>();
+	LegacyContentSourceWidgets = MakeUnique<FLegacyContentSourceWidgets>();
 	
 	using namespace UE::Editor::ContentBrowser::Private;
 
@@ -4073,7 +4083,7 @@ void SContentBrowser::HandleDeleteFavorite(TSharedPtr<SWidget> ParentWidget)
 			LOCTEXT("FavoriteRemoveConfirm_Yes", "Remove"),
 			LOCTEXT("FavoriteRemoveConfirm_No", "Cancel"),
 			ParentWidget.ToSharedRef(),
-			FOnClicked::CreateLambda([this, SelectedFolders]() -> FReply
+			FOnClicked::CreateSPLambda(this, [this, SelectedFolders]() -> FReply
 			{
 				for (const FContentBrowserItem& Folder : SelectedFolders)
 				{

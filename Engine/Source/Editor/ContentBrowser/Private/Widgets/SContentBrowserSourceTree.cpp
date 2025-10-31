@@ -329,20 +329,19 @@ namespace UE::Editor::ContentBrowser::Private
 			SearchButtonWidget =
 				SAssignNew(SearchToggleButton, SSearchToggleButton, Search->GetWidget())
 				.Visibility(this, &SContentBrowserSourceTreeArea::GetHeaderSearchActionVisibility)
-				.OnSearchBoxShown_Lambda([this]() { SetExpanded(true); });
+				.OnSearchBoxShown(FOnSearchBoxShown::CreateSPLambda(this, [this]() { SetExpanded(true); }));
 		}
 
 		TAttribute<int32> BodyContentIndexAttribute;
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled()
 			&& (InArgs._IsEmpty.IsSet() || InArgs._IsEmpty.IsBound()))
 		{
-			BodyContentIndexAttribute = TAttribute<int32>::Create(
-			TAttribute<int32>::FGetter::CreateSPLambda(
+			BodyContentIndexAttribute = MakeAttributeSPLambda(
 				this,
-				[IsEmptyAttribute = InArgs._IsEmpty]()
-			{
-				return IsEmptyAttribute.Get() ? 1 : 0;
-			}));
+				[this]()
+				{
+					return IsEmpty() ? 1 : 0;
+				});
 		}
 		else
 		{

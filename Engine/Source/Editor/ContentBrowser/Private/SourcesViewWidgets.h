@@ -251,8 +251,8 @@ private:
 	void BuildToolTipInfo(const FOnBuildAssetTagItemToolTipInfoEntry& InCallback) const;
 
 private:
-	/** A shared pointer to the parent widget. */
-	TSharedPtr<SWidget> ParentWidget;
+	/** A weak pointer to the parent widget. */
+	TWeakPtr<SWidget> ParentWidget;
 
 	/** The data for this item */
 	TWeakPtr<FCollectionItem> CollectionItem;
