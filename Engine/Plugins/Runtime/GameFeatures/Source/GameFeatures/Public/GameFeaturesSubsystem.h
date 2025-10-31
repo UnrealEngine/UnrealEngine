@@ -221,6 +221,8 @@ using FMultipleGameFeaturePluginChangeStateComplete = TDelegate<void(const TMap<
 
 using FBuiltInGameFeaturePluginsLoaded = FMultipleGameFeaturePluginChangeStateComplete;
 using FMultipleGameFeaturePluginsLoaded = FMultipleGameFeaturePluginChangeStateComplete;
+using FMultipleGameFeaturePluginsDeactivate = FMultipleGameFeaturePluginChangeStateComplete;
+using FMultipleGameFeaturePluginsUnload = FMultipleGameFeaturePluginChangeStateComplete;
 using FMultipleGameFeaturePluginsReleased = FMultipleGameFeaturePluginChangeStateComplete;
 using FMultipleGameFeaturePluginsTerminated = FMultipleGameFeaturePluginChangeStateComplete;
 
@@ -624,15 +626,17 @@ public:
 	/** Determines if a plugin is up to date or needs an update. Returns true if an update is available.*/
 	UE_API bool DoesGameFeaturePluginNeedUpdate(const FString& PluginURL) const;
 
-	/** Deactivates the specified plugin */
+	/** Deactivates the specified plugin. Transition to [Terminal, Loaded] */
 	UE_API void DeactivateGameFeaturePlugin(const FString& PluginURL);
 	UE_API void DeactivateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginDeactivateComplete& CompleteDelegate);
+	UE_API void DeactivateGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsDeactivate& CompleteDelegate);
 
-	/** Unloads the specified game feature plugin. */
+	/** Unloads the specified game feature plugin. Transition to bKeepRegistered = false -> [Terminal, Installed], bKeepRegistered = true -> [Terminal, Registered]*/
 	UE_API void UnloadGameFeaturePlugin(const FString& PluginURL, bool bKeepRegistered = false);
 	UE_API void UnloadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginUnloadComplete& CompleteDelegate, bool bKeepRegistered = false);
+	UE_API void UnloadGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsUnload& CompleteDelegate, bool bKeepRegistered = false);
 
-	/** Releases any game data stored for this GameFeaturePlugin. Does not uninstall data and it will remain on disk. */
+	/** Releases any game data stored for this GameFeaturePlugin. Does not uninstall data and it will remain on disk. [Terminal, StatusKnown] */
 	UE_API void ReleaseGameFeaturePlugin(const FString& PluginURL);
 	UE_API void ReleaseGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginReleaseComplete& CompleteDelegate);
 	UE_API void ReleaseGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsReleased& CompleteDelegate);
@@ -644,11 +648,11 @@ public:
 	UE_API void UninstallGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginUninstallComplete& CompleteDelegate = FGameFeaturePluginUninstallComplete());
 	UE_API void UninstallGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginUninstallComplete& CompleteDelegate = FGameFeaturePluginUninstallComplete());
 
-	/** Terminate the GameFeaturePlugin and remove all associated plugin tracking data. */
+	/** Terminate the GameFeaturePlugin and remove all associated plugin tracking data. Transition to [Terminal, Terminal] */
 	UE_API void TerminateGameFeaturePlugin(const FString& PluginURL);
 	UE_API void TerminateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginTerminateComplete& CompleteDelegate);
 	UE_API void TerminateGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsTerminated& CompleteDelegate);
-	
+
 	/** Attempt to cancel any state change. Calls back when cancelation is complete. Any other pending callbacks will be called with a canceled error. */
 	UE_API void CancelGameFeatureStateChange(const FString& PluginURL);
 	UE_API void CancelGameFeatureStateChange(const FString& PluginURL, const FGameFeaturePluginChangeStateComplete& CompleteDelegate);
