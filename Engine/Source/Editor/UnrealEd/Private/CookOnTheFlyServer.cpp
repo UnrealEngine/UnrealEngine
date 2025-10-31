@@ -10606,9 +10606,6 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 		CookArtifactReader = LayeredReader;
 		FZenStoreWriter* ZenWriter = new FZenStoreWriter(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform, LayeredReader);
 		ZenWriter->SetCooker(this);
-		// Reader InitializeConnection must come after writer InitializeConnection, it uses data written by that function.
-		ZenWriter->InitializeConnection();
-		ZenReader->InitializeConnection();
 		PackageWriter = ZenWriter;
 		WriterDebugName = TEXT("ZenStore");
 	}
