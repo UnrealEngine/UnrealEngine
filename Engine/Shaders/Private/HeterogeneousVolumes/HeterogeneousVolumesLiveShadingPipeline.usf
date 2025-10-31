@@ -89,6 +89,11 @@ float VolumetricScatteringIntensity;
 
 // Shadowing
 uint VirtualShadowMapId;
+uint GetVirtualShadowMapId()
+{
+	return VirtualShadowMapId;
+}
+
 float ShadowStepSize;
 float ShadowStepFactor;
 

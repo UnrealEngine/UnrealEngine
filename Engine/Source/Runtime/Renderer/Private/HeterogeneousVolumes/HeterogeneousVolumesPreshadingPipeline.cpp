@@ -14,194 +14,35 @@
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
 
-class FGenerateRayMarchingTiles : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FGenerateRayMarchingTiles);
-	SHADER_USE_PARAMETER_STRUCT(FGenerateRayMarchingTiles, FGlobalShader);
+IMPLEMENT_UNIFORM_BUFFER_STRUCT(FPreshadingUniformBufferParameters, "PreshadingUniformBuffer");
 
-	class FDebugDim : SHADER_PERMUTATION_BOOL("DIM_DEBUG");
-	class FVoxelCullingDim : SHADER_PERMUTATION_BOOL("DIM_VOXEL_CULLING");
-	using FPermutationDomain = TShaderPermutationDomain<FDebugDim, FVoxelCullingDim>;
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesPreshadingPixelFormat(
+	TEXT("r.HeterogeneousVolumes.Preshading.PixelFormat"),
+	2,
+	TEXT("Determines the pixel format for preshaded results (Default = 2)\n")
+	TEXT("0: PF_R16F\n")
+	TEXT("1: PF_FloatR11G11B10\n")
+	TEXT("2: PF_FloatRGB\n"),
+	ECVF_RenderThreadSafe
+);
 
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		// Scene data
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
-
-		// Object data
-		SHADER_PARAMETER(FMatrix44f, LocalToWorld)
-		SHADER_PARAMETER(FMatrix44f, WorldToLocal)
-
-		// Sparse voxel data
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSparseVoxelUniformBufferParameters, SparseVoxelUniformBuffer)
-
-		// Ray data
-		SHADER_PARAMETER(float, MaxTraceDistance)
-		SHADER_PARAMETER(float, StepSize)
-		SHADER_PARAMETER(int, MaxStepCount)
-		SHADER_PARAMETER(int, bJitter)
-
-		// Dispatch data
-		SHADER_PARAMETER(FIntVector, GroupCount)
-		SHADER_PARAMETER(int32, DownsampleFactor)
-
-		// Debug Output
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<Volumes::FRayMarchingDebug>, RWRayMarchingDebugBuffer)
-
-		// Output
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWNumRayMarchingTilesBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<Volumes::FRayMarchingTile>, RWRayMarchingTilesBuffer)
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWNumVoxelsPerTileBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FVoxelDataPacked>, RWVoxelsPerTileBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(
-		const FGlobalShaderPermutationParameters& Parameters
-	)
+namespace HeterogeneousVolumes {
+	EPixelFormat GetPreshadingPixelFormat()
 	{
-		return DoesPlatformSupportHeterogeneousVolumes(Parameters.Platform);
+		int Value = CVarHeterogeneousVolumesPreshadingPixelFormat.GetValueOnAnyThread();
+		switch (Value)
+		{
+		case 0:
+			return PF_R16F;
+		case 1:
+			return PF_FloatR11G11B10;
+		case 2:
+		default:
+			return PF_FloatRGB;
+		}
 	}
 
-	static void ModifyCompilationEnvironment(
-		const FGlobalShaderPermutationParameters& Parameters,
-		FShaderCompilerEnvironment& OutEnvironment
-	)
-	{
-		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), GetThreadGroupSize1D());
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_2D"), GetThreadGroupSize2D());
-
-		// This shader takes a very long time to compile with FXC, so we pre-compile it with DXC first and then forward the optimized HLSL to FXC.
-		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
-	}
-
-	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }
-	static int32 GetThreadGroupSize2D() { return 8; }
-};
-
-IMPLEMENT_GLOBAL_SHADER(FGenerateRayMarchingTiles, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesPreshadingPipeline.usf", "GenerateRayMarchingTiles", SF_Compute);
-
-namespace HeterogeneousVolumes
-{
-	struct FRayMarchingTile
-	{
-		FIntPoint PixelOffset;
-		uint32 Voxels[2];
-
-		uint32 Id;
-		uint32 Padding[3];
-	};
-
-	struct FRayMarchingDebug
-	{
-		FVector4f Planes[5];
-		FVector4f BBox[2];
-
-		float Padding[4];
-	};
-}
-
-void GenerateRayMarchingTiles(
-	FRDGBuilder& GraphBuilder,
-	// Scene data
-	const FScene* Scene,
-	const FViewInfo& View,
-	const FSceneTextures& SceneTextures,
-	// Object data
-	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
-	// Sparse voxel data
-	FRDGBufferRef NumVoxelsBuffer,
-	const TRDGUniformBufferRef<FSparseVoxelUniformBufferParameters>& SparseVoxelUniformBuffer,
-	// Output
-	FRDGBufferRef& NumRayMarchingTilesBuffer,
-	FRDGBufferRef& RayMarchingTilesBuffer,
-	FRDGBufferRef& VoxelsPerTileBuffer
-)
-{
-	FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(HeterogeneousVolumes::GetScaledViewRect(View.ViewRect), FGenerateRayMarchingTiles::GetThreadGroupSize2D());
-	uint32 NumTiles = GroupCount.X * GroupCount.Y;
-
-	NumRayMarchingTilesBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1),
-		TEXT("HeterogeneousVolume.NumRayMarchingTilesBuffer")
-	);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumRayMarchingTilesBuffer, PF_R32_UINT), 0);
-
-	RayMarchingTilesBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(HeterogeneousVolumes::FRayMarchingTile), NumTiles),
-		TEXT("HeterogeneousVolumes.RayMarchingTileBuffer")
-	);
-
-	FRDGBufferRef RayMarchingDebugBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(HeterogeneousVolumes::FRayMarchingDebug), NumTiles),
-		TEXT("HeterogeneousVolume.RayMarchingDebugBuffer")
-	);
-
-	FRDGBufferRef NumVoxelsPerTileBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumTiles),
-		TEXT("HeterogeneousVolume.NumVoxelsPerTileBuffer")
-	);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumVoxelsPerTileBuffer, PF_R32_UINT), 0);
-
-	FIntVector VolumeResolution = SparseVoxelUniformBuffer->GetParameters()->VolumeResolution;
-	uint32 SparseMipLevel = SparseVoxelUniformBuffer->GetParameters()->MipLevel;
-	FIntVector SparseVolumeResolution = FIntVector(VolumeResolution.X >> SparseMipLevel,
-		VolumeResolution.Y >> SparseMipLevel,
-		VolumeResolution.Z >> SparseMipLevel
-	);
-
-	// TODO: Tight frustum culling guarantees no more than Length(SparseVolumeResolution) but approximate intersection cannot guarantee even L1 distance..
-	//uint32 DiagonalLength = FMath::CeilToInt(FMath::Sqrt(SparseVolumeResolution.X * SparseVolumeResolution.Y * SparseVolumeResolution.Z));
-	uint32 DiagonalLength = SparseVolumeResolution.X * SparseVolumeResolution.Y * SparseVolumeResolution.Z;
-
-	VoxelsPerTileBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(FVoxelDataPacked), NumTiles * DiagonalLength),
-		TEXT("HeterogeneousVolumes.VoxelsPerTileBuffer")
-	);
-
-	FGenerateRayMarchingTiles::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateRayMarchingTiles::FParameters>();
-	{
-		// Scene data
-		PassParameters->View = View.ViewUniformBuffer;
-
-		// Sparse voxel data
-		PassParameters->SparseVoxelUniformBuffer = SparseVoxelUniformBuffer;
-
-		// Ray data
-		PassParameters->MaxTraceDistance = HeterogeneousVolumes::GetMaxTraceDistance();
-		PassParameters->StepSize = HeterogeneousVolumes::GetStepSize();
-		PassParameters->MaxStepCount = HeterogeneousVolumes::GetMaxStepCount();
-		PassParameters->bJitter = HeterogeneousVolumes::ShouldJitter();
-
-		// Dispatch data
-		PassParameters->GroupCount = GroupCount;
-		PassParameters->DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();
-
-		// Debug
-		PassParameters->RWRayMarchingDebugBuffer = GraphBuilder.CreateUAV(RayMarchingDebugBuffer);
-
-		// Output
-		PassParameters->RWNumRayMarchingTilesBuffer = GraphBuilder.CreateUAV(NumRayMarchingTilesBuffer, PF_R32_UINT);
-		PassParameters->RWRayMarchingTilesBuffer = GraphBuilder.CreateUAV(RayMarchingTilesBuffer);
-
-		PassParameters->RWNumVoxelsPerTileBuffer = GraphBuilder.CreateUAV(NumVoxelsPerTileBuffer, PF_R32_UINT);
-		PassParameters->RWVoxelsPerTileBuffer = GraphBuilder.CreateUAV(VoxelsPerTileBuffer);
-	}
-
-	FGenerateRayMarchingTiles::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FGenerateRayMarchingTiles::FDebugDim>(HeterogeneousVolumes::GetDebugMode() != 0);
-	PermutationVector.Set<FGenerateRayMarchingTiles::FVoxelCullingDim>(HeterogeneousVolumes::UseSparseVoxelPerTileCulling());
-
-	TShaderRef<FGenerateRayMarchingTiles> ComputeShader = View.ShaderMap->GetShader<FGenerateRayMarchingTiles>(PermutationVector);
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("FGenerateRayMarchingTiles"),
-		ComputeShader,
-		PassParameters,
-		GroupCount
-	);
-}
+} // namespace HeterogeneousVolumes
 
 class FRenderLightingCacheWithPreshadingCS : public FGlobalShader
 {
@@ -242,15 +83,21 @@ class FRenderLightingCacheWithPreshadingCS : public FGlobalShader
 		SHADER_PARAMETER(float, IndirectInscatteringFactor)
 
 		// Volume structures
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSparseVoxelUniformBufferParameters, SparseVoxelUniformBuffer)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FPreshadingUniformBufferParameters, PreshadingUniformBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightingCacheParameters, LightingCache)
 
 		// Ray data
-		SHADER_PARAMETER(float, MaxShadowTraceDistance)
 		SHADER_PARAMETER(float, StepSize)
-		SHADER_PARAMETER(int, MipLevel)
+		SHADER_PARAMETER(float, StepFactor)
+		SHADER_PARAMETER(float, ShadowStepSize)
+		SHADER_PARAMETER(float, ShadowStepFactor)
+
+		SHADER_PARAMETER(float, MaxTraceDistance)
+		SHADER_PARAMETER(float, MaxShadowTraceDistance)
 		SHADER_PARAMETER(int, MaxStepCount)
+		SHADER_PARAMETER(int, MipLevel)
 		SHADER_PARAMETER(int, bJitter)
+		SHADER_PARAMETER(int, StochasticFilteringMode)
 
 		// Output
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float>, RWLightingCacheTexture)
@@ -352,25 +199,25 @@ class FRenderSingleScatteringWithPreshadingCS : public FGlobalShader
 		// Indirect Lighting
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenTranslucencyLightingUniforms, LumenGIVolumeStruct)
 
-		// Volume data
-		SHADER_PARAMETER(int, MipLevel)
-
 		// Volume structures
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSparseVoxelUniformBufferParameters, SparseVoxelUniformBuffer)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FPreshadingUniformBufferParameters, PreshadingUniformBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightingCacheParameters, LightingCache)
 
 		// Ray data
-		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, StepSize)
+		SHADER_PARAMETER(float, StepFactor)
+		SHADER_PARAMETER(float, ShadowStepSize)
+		SHADER_PARAMETER(float, ShadowStepFactor)
+
+		SHADER_PARAMETER(float, MaxTraceDistance)
+		SHADER_PARAMETER(float, MaxShadowTraceDistance)
 		SHADER_PARAMETER(int, MaxStepCount)
+		SHADER_PARAMETER(int, MipLevel)
 		SHADER_PARAMETER(int, bJitter)
+		SHADER_PARAMETER(int, StochasticFilteringMode)
 
-		// Ray marching data
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<Volumes::FRayMarchingTile>, RayMarchingTilesBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVoxelDataPacked>, VoxelsPerTileBuffer)
-
-		// Indirect args
-		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+		// Dispatch data
+		SHADER_PARAMETER(FIntVector, GroupCount)
 		SHADER_PARAMETER(int32, DownsampleFactor)
 
 		// Output
@@ -456,6 +303,7 @@ class FRenderSingleScatteringWithPreshadingCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FRenderSingleScatteringWithPreshadingCS, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesPreshadingPipeline.usf", "RenderSingleScatteringWithPreshadingCS", SF_Compute);
 
+
 void RenderLightingCacheWithPreshadingCompute(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
@@ -473,13 +321,8 @@ void RenderLightingCacheWithPreshadingCompute(
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
-	// Sparse voxel data
-	FRDGBufferRef NumVoxelsBuffer,
-	const TRDGUniformBufferRef<FSparseVoxelUniformBufferParameters>& SparseVoxelUniformBuffer,
-	// Ray marching tiles
-	FRDGBufferRef NumRayMarchingTilesBuffer,
-	FRDGBufferRef RayMarchingTilesBuffer,
-	FRDGBufferRef VoxelsPerTileBuffer,
+	// Preshading data
+	const TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer,
 	// Output
 	FRDGTextureRef& LightingCacheTexture
 )
@@ -489,6 +332,7 @@ void RenderLightingCacheWithPreshadingCompute(
 	TUniformBufferRef<FDeferredLightUniformStruct> DeferredLightUB = CreateUniformBufferImmediate(DeferredLightUniform, UniformBuffer_SingleDraw);
 
 	HeterogeneousVolumes::FLODValue LODValue = HeterogeneousVolumes::CalcLOD(View, HeterogeneousVolumeInterface);
+	float LODFactor = HeterogeneousVolumes::CalcLODFactor(LODValue.LOD, LODValue.Bias);
 
 	FRenderLightingCacheWithPreshadingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightingCacheWithPreshadingCS::FParameters>();
 	{
@@ -506,7 +350,7 @@ void RenderLightingCacheWithPreshadingCompute(
 		PassParameters->VolumetricScatteringIntensity = LightSceneInfo->Proxy->GetVolumetricScatteringIntensity();
 
 		// Sparse voxel data
-		PassParameters->SparseVoxelUniformBuffer = SparseVoxelUniformBuffer;
+		PassParameters->PreshadingUniformBuffer = PreshadingUniformBuffer;
 
 		// Transmittance volume
 		PassParameters->LightingCache.LightingCacheResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolumeInterface, LODValue);
@@ -514,10 +358,17 @@ void RenderLightingCacheWithPreshadingCompute(
 		PassParameters->LightingCache.LightingCacheTexture = LightingCacheTexture;
 
 		// Ray data
-		//PassParameters->StepSize = HeterogeneousVolumes::GetStepSize();
+		PassParameters->StepSize = HeterogeneousVolumes::GetStepSize();
+		PassParameters->StepFactor = HeterogeneousVolumeInterface->GetStepFactor() * LODFactor;
+		PassParameters->ShadowStepSize = HeterogeneousVolumes::GetShadowStepSize();
+		PassParameters->ShadowStepFactor = HeterogeneousVolumeInterface->GetShadowStepFactor() * LODFactor;
+
+		PassParameters->MaxTraceDistance = HeterogeneousVolumes::GetMaxTraceDistance();
+		PassParameters->MaxShadowTraceDistance = HeterogeneousVolumes::GetMaxShadowTraceDistance();
 		PassParameters->MaxStepCount = HeterogeneousVolumes::GetMaxStepCount();
-		PassParameters->bJitter = HeterogeneousVolumes::ShouldJitter();
 		PassParameters->MipLevel = HeterogeneousVolumes::GetMipLevel();
+		PassParameters->bJitter = HeterogeneousVolumes::ShouldJitter();
+		PassParameters->StochasticFilteringMode = static_cast<int32>(HeterogeneousVolumes::GetStochasticFilteringMode());
 
 		// Shadow data
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
@@ -611,22 +462,14 @@ void RenderSingleScatteringWithPreshadingCompute(
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
-	// Sparse voxel data
-	FRDGBufferRef NumVoxelsBuffer,
-	const TRDGUniformBufferRef<FSparseVoxelUniformBufferParameters>& SparseVoxelUniformBuffer,
+	// Preshading data
+	const TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer,
 	FRDGTextureRef LightingCacheTexture,
-	// Ray marching tiles
-	FRDGBufferRef NumRayMarchingTilesBuffer,
-	FRDGBufferRef RayMarchingTilesBuffer,
-	FRDGBufferRef VoxelsPerTileBuffer,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeTexture
 )
 {
-	FRDGBufferRef VoxelOutputBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(FVoxelDataPacked), HeterogeneousVolumes::GetVoxelCount(SparseVoxelUniformBuffer->GetParameters()->VolumeResolution)),
-		TEXT("HeterogeneousVolumes.VoxelOutputBuffer")
-	);
+	FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(HeterogeneousVolumes::GetScaledViewRect(View.ViewRect), FRenderSingleScatteringWithPreshadingCS::GetThreadGroupSize2D());
 
 	// Note must be done in the same scope as we add the pass otherwise the UB lifetime will not be guaranteed
 	FDeferredLightUniformStruct DeferredLightUniform;
@@ -635,6 +478,9 @@ void RenderSingleScatteringWithPreshadingCompute(
 		DeferredLightUniform = GetDeferredLightParameters(View, *LightSceneInfo);
 	}
 	TUniformBufferRef<FDeferredLightUniformStruct> DeferredLightUB = CreateUniformBufferImmediate(DeferredLightUniform, UniformBuffer_SingleDraw);
+
+	HeterogeneousVolumes::FLODValue LODValue = HeterogeneousVolumes::CalcLOD(View, HeterogeneousVolumeInterface);
+	//FIntVector LightingCacheResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolumeInterface, LODValue);
 
 	bool bWriteVelocity = HeterogeneousVolumes::ShouldWriteVelocity() && HasBeenProduced(SceneTextures.Velocity);
 	FRenderSingleScatteringWithPreshadingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderSingleScatteringWithPreshadingCS::FParameters>();
@@ -690,12 +536,11 @@ void RenderSingleScatteringWithPreshadingCompute(
 		PassParameters->MipLevel = HeterogeneousVolumes::GetMipLevel();
 
 		// Sparse voxel data
-		PassParameters->SparseVoxelUniformBuffer = SparseVoxelUniformBuffer;
+		PassParameters->PreshadingUniformBuffer = PreshadingUniformBuffer;
 
 		// Transmittance volume
 		if ((HeterogeneousVolumes::UseLightingCacheForTransmittance() && bApplyShadowTransmittance) || HeterogeneousVolumes::UseLightingCacheForInscattering())
 		{
-			HeterogeneousVolumes::FLODValue LODValue = HeterogeneousVolumes::CalcLOD(View, HeterogeneousVolumeInterface);
 			PassParameters->LightingCache.LightingCacheResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolumeInterface, LODValue);
 			PassParameters->LightingCache.LightingCacheVoxelBias = HeterogeneousVolumeInterface->GetShadowBiasFactor();
 			PassParameters->LightingCache.LightingCacheTexture = LightingCacheTexture;
@@ -708,17 +553,19 @@ void RenderSingleScatteringWithPreshadingCompute(
 		}
 
 		// Ray data
+		float LODFactor = HeterogeneousVolumes::CalcLODFactor(LODValue.LOD, LODValue.Bias);
 		PassParameters->MaxTraceDistance = HeterogeneousVolumes::GetMaxTraceDistance();
+		PassParameters->MaxShadowTraceDistance = HeterogeneousVolumes::GetMaxShadowTraceDistance();
 		PassParameters->StepSize = HeterogeneousVolumes::GetStepSize();
+		PassParameters->StepFactor = HeterogeneousVolumeInterface->GetStepFactor() * LODFactor;
+		PassParameters->ShadowStepSize = HeterogeneousVolumes::GetShadowStepSize();
+		PassParameters->ShadowStepFactor = HeterogeneousVolumeInterface->GetShadowStepFactor() * LODFactor;
 		PassParameters->MaxStepCount = HeterogeneousVolumes::GetMaxStepCount();
 		PassParameters->bJitter = HeterogeneousVolumes::ShouldJitter();
-
-		// Ray marching data
-		PassParameters->RayMarchingTilesBuffer = GraphBuilder.CreateSRV(RayMarchingTilesBuffer);
-		PassParameters->VoxelsPerTileBuffer = GraphBuilder.CreateSRV(VoxelsPerTileBuffer);
+		PassParameters->StochasticFilteringMode = static_cast<int32>(HeterogeneousVolumes::GetStochasticFilteringMode());
 
 		// Dispatch data
-		PassParameters->IndirectArgs = NumRayMarchingTilesBuffer;
+		PassParameters->GroupCount = GroupCount;
 		PassParameters->DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();
 
 		// Output
@@ -727,7 +574,6 @@ void RenderSingleScatteringWithPreshadingCompute(
 		{
 			PassParameters->RWVelocityTexture = GraphBuilder.CreateUAV(SceneTextures.Velocity);
 		}
-		PassParameters->RWVoxelOutputBuffer = GraphBuilder.CreateUAV(VoxelOutputBuffer);
 	}
 
 	FString LightName = "none";
@@ -758,8 +604,8 @@ void RenderSingleScatteringWithPreshadingCompute(
 		RDG_EVENT_NAME("RenderSingleScatteringWithPreshadingCS (Light = %s)", *LightName),
 		ComputeShader,
 		PassParameters,
-		PassParameters->IndirectArgs,
-		0);
+		GroupCount
+	);
 }
 
 void RenderWithInscatteringVolumePipelineWithPreshadingCompute(
@@ -774,13 +620,8 @@ void RenderWithInscatteringVolumePipelineWithPreshadingCompute(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	// Sparse voxel data
-	FRDGBufferRef NumVoxelsBuffer,
-	TRDGUniformBufferRef<FSparseVoxelUniformBufferParameters>& SparseVoxelUniformBuffer,
-	// Render tile data
-	FRDGBufferRef NumRayMarchingTilesBuffer,
-	FRDGBufferRef RayMarchingTilesBuffer,
-	FRDGBufferRef VoxelsPerTileBuffer,
+	// Prreshading data
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer,
 	// Output
 	FRDGTextureRef& LightingCacheTexture,
 	FRDGTextureRef& HeterogeneousVolumeRadiance
@@ -847,14 +688,8 @@ void RenderWithInscatteringVolumePipelineWithPreshadingCompute(
 				VirtualShadowMapArray,
 				// Object data
 				HeterogeneousVolumeInterface,
-				// Volume data
-				NumVoxelsBuffer,
 				// Sparse voxel data
-				SparseVoxelUniformBuffer,
-				// Ray marching tile
-				NumRayMarchingTilesBuffer,
-				RayMarchingTilesBuffer,
-				VoxelsPerTileBuffer,
+				PreshadingUniformBuffer,
 				// Output
 				LightingCacheTexture
 			);
@@ -890,142 +725,9 @@ void RenderWithInscatteringVolumePipelineWithPreshadingCompute(
 			VirtualShadowMapArray,
 			// Object
 			HeterogeneousVolumeInterface,
-			// Volume data
-			NumVoxelsBuffer,
 			// Sparse voxel data
-			SparseVoxelUniformBuffer,
+			PreshadingUniformBuffer,
 			LightingCacheTexture,
-			// Ray marching tile
-			NumRayMarchingTilesBuffer,
-			RayMarchingTilesBuffer,
-			VoxelsPerTileBuffer,
-			// Output
-			HeterogeneousVolumeRadiance
-		);
-	}
-}
-
-void RenderWithTransmittanceVolumePipelineWithPreshadingCompute(
-	FRDGBuilder& GraphBuilder,
-	// Scene data
-	const FSceneTextures& SceneTextures,
-	const FScene* Scene,
-	FViewInfo& View, int32 ViewIndex,
-	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
-	const FVirtualShadowMapArray& VirtualShadowMapArray,
-	// Object data
-	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
-	const FMaterialRenderProxy* MaterialRenderProxy,
-	// Sparse voxel data
-	FRDGBufferRef NumVoxelsBuffer,
-	TRDGUniformBufferRef<FSparseVoxelUniformBufferParameters>& SparseVoxelUniformBuffer,
-	// Render tile data
-	FRDGBufferRef NumRayMarchingTilesBuffer,
-	FRDGBufferRef RayMarchingTilesBuffer,
-	FRDGBufferRef VoxelsPerTileBuffer,
-	// Output
-	FRDGTextureRef& LightingCacheTexture,
-	FRDGTextureRef& HeterogeneousVolumeRadiance
-)
-{
-	RDG_EVENT_SCOPE(GraphBuilder, "Direct Volume Rendering");
-
-	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask) &&
-			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
-
-	// Single-scattering
-	int32 NumPasses = FMath::Max(LightSceneInfoCompact.Num(), 1);
-	for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
-	{
-		bool bApplyEmissionAndTransmittance = PassIndex == 0;
-		bool bApplyDirectLighting = !LightSceneInfoCompact.IsEmpty();
-		bool bApplyShadowTransmittance = false;
-
-		uint32 LightType = 0;
-		FLightSceneInfo* LightSceneInfo = nullptr;
-		const FVisibleLightInfo* VisibleLightInfo = nullptr;
-		if (bApplyDirectLighting)
-		{
-			LightType = LightSceneInfoCompact[PassIndex].LightType;
-			LightSceneInfo = LightSceneInfoCompact[PassIndex].LightSceneInfo;
-			check(LightSceneInfo != nullptr);
-
-			bApplyDirectLighting = (LightSceneInfo != nullptr);
-			if (LightSceneInfo)
-			{
-				VisibleLightInfo = &VisibleLightInfos[LightSceneInfo->Id];
-				bApplyShadowTransmittance = LightSceneInfo->Proxy->CastsVolumetricShadow();
-			}
-		}
-
-		if (HeterogeneousVolumes::UseLightingCacheForTransmittance() && bApplyShadowTransmittance)
-		{
-			RenderLightingCacheWithPreshadingCompute(
-				GraphBuilder,
-				// Scene data
-				Scene,
-				View, ViewIndex,
-				SceneTextures,
-				// Light data
-				bApplyEmissionAndTransmittance,
-				bApplyDirectLighting,
-				bApplyShadowTransmittance,
-				LightType,
-				LightSceneInfo,
-				// Shadow data
-				VisibleLightInfo,
-				VirtualShadowMapArray,
-				// Object data
-				HeterogeneousVolumeInterface,
-				// Volume data
-				NumVoxelsBuffer,
-				// Sparse voxel data
-				SparseVoxelUniformBuffer,
-				// Ray marching tile
-				NumRayMarchingTilesBuffer,
-				RayMarchingTilesBuffer,
-				VoxelsPerTileBuffer,
-				// Output
-				LightingCacheTexture
-			);
-		}
-
-		RenderSingleScatteringWithPreshadingCompute(
-			GraphBuilder,
-			// Scene
-			Scene,
-			View, ViewIndex,
-			SceneTextures,
-			// Light
-			bApplyEmissionAndTransmittance,
-			bApplyDirectLighting,
-			bApplyShadowTransmittance,
-			LightType,
-			LightSceneInfo,
-			// Shadow
-			VisibleLightInfo,
-			VirtualShadowMapArray,
-			// Object
-			HeterogeneousVolumeInterface,
-			// Volume data
-			NumVoxelsBuffer,
-			// Sparse voxel data
-			SparseVoxelUniformBuffer,
-			LightingCacheTexture,
-			// Ray marching tile
-			NumRayMarchingTilesBuffer,
-			RayMarchingTilesBuffer,
-			VoxelsPerTileBuffer,
 			// Output
 			HeterogeneousVolumeRadiance
 		);
@@ -1044,9 +746,8 @@ void RenderWithPreshadingCompute(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	// Sparse voxel data
-	FRDGBufferRef NumVoxelsBuffer,
-	TRDGUniformBufferRef<FSparseVoxelUniformBufferParameters>& SparseVoxelUniformBuffer,
+	// Preshading data
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer,
 	// Output
 	FRDGTextureRef& LightingCacheTexture,
 	FRDGTextureRef& HeterogeneousVolumeRadiance
@@ -1054,82 +755,24 @@ void RenderWithPreshadingCompute(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "Software Ray Tracing");
 
-	FRDGBufferRef NumRayMarchingTilesBuffer;
-	FRDGBufferRef RayMarchingTilesBuffer;
-	FRDGBufferRef VoxelsPerTileBuffer;
-	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Ray Tile Generation");
-		GenerateRayMarchingTiles(
-			GraphBuilder,
-			// Scene
-			Scene,
-			View,
-			SceneTextures,
-			// Object
-			HeterogeneousVolumeInterface,
-			// Volume data
-			NumVoxelsBuffer,
-			// Sparse voxel data
-			SparseVoxelUniformBuffer,
-			// Output
-			NumRayMarchingTilesBuffer,
-			RayMarchingTilesBuffer,
-			VoxelsPerTileBuffer
-		);
-	}
-
-	if (HeterogeneousVolumes::UseLightingCacheForInscattering())
-	{
-		RenderWithInscatteringVolumePipelineWithPreshadingCompute(
-			GraphBuilder,
-			// Scene data
-			SceneTextures,
-			Scene,
-			View, ViewIndex,
-			// Shadow data
-			VisibleLightInfos,
-			VirtualShadowMapArray,
-			// Object data
-			HeterogeneousVolumeInterface,
-			MaterialRenderProxy,
-			// Sparse voxel data
-			NumVoxelsBuffer,
-			SparseVoxelUniformBuffer,
-			// Render tile data
-			NumRayMarchingTilesBuffer,
-			RayMarchingTilesBuffer,
-			VoxelsPerTileBuffer,
-			// Output
-			LightingCacheTexture,
-			HeterogeneousVolumeRadiance
-		);
-	}
-	else
-	{
-		RenderWithTransmittanceVolumePipelineWithPreshadingCompute(
-			GraphBuilder,
-			// Scene data
-			SceneTextures,
-			Scene,
-			View, ViewIndex,
-			// Shadow data
-			VisibleLightInfos,
-			VirtualShadowMapArray,
-			// Object data
-			HeterogeneousVolumeInterface,
-			MaterialRenderProxy,
-			// Sparse voxel data
-			NumVoxelsBuffer,
-			SparseVoxelUniformBuffer,
-			// Render tile data
-			NumRayMarchingTilesBuffer,
-			RayMarchingTilesBuffer,
-			VoxelsPerTileBuffer,
-			// Output
-			LightingCacheTexture,
-			HeterogeneousVolumeRadiance
-		);
-	}
+	RenderWithInscatteringVolumePipelineWithPreshadingCompute(
+		GraphBuilder,
+		// Scene data
+		SceneTextures,
+		Scene,
+		View, ViewIndex,
+		// Shadow data
+		VisibleLightInfos,
+		VirtualShadowMapArray,
+		// Object data
+		HeterogeneousVolumeInterface,
+		MaterialRenderProxy,
+		// Preshading data
+		PreshadingUniformBuffer,
+		// Output
+		LightingCacheTexture,
+		HeterogeneousVolumeRadiance
+	);
 }
 
 void RenderWithInscatteringVolumePipelineWithPreshadingHardwareRayTracing(
@@ -1600,6 +1243,13 @@ void GenerateMips3D(
 		GroupCount);
 }
 
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesPreshadingCLOD(
+	TEXT("r.HeterogeneousVolumes.Preshading.CLOD"),
+	1,
+	TEXT("Enables continuous level-of-detail for preshading resolution (Default = 1)"),
+	ECVF_RenderThreadSafe
+);
+
 void RenderWithPreshading(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
@@ -1612,7 +1262,7 @@ void RenderWithPreshading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
+	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
 	const FBoxSphereBounds LocalBoxSphereBounds,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
@@ -1622,16 +1272,31 @@ void RenderWithPreshading(
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
 
-	// Determine baking voxel resolution
-	float LODFactor = HeterogeneousVolumes::CalcLODFactor(View, HeterogeneousVolumeInterface);
 	FIntVector VolumeResolution = HeterogeneousVolumes::GetVolumeResolution(HeterogeneousVolumeInterface);
-	// TODO: Modify volume resolution by LODFactor??
+	FIntVector BakingResolution = VolumeResolution;
+	if (CVarHeterogeneousVolumesPreshadingCLOD.GetValueOnAnyThread() == 1)
+	{
+		// Determine baking voxel resolution
+		float LODFactor = HeterogeneousVolumes::CalcLODFactor(View, HeterogeneousVolumeInterface);
+		BakingResolution = FIntVector(BakingResolution / LODFactor);
+		BakingResolution.X = FMath::Clamp(BakingResolution.X, 1, 1024);
+		BakingResolution.Y = FMath::Clamp(BakingResolution.Y, 1, 1024);
+		BakingResolution.Z = FMath::Clamp(BakingResolution.Z, 1, 1024);
+
+	}
+	else if (CVarHeterogeneousVolumesPreshadingCLOD.GetValueOnAnyThread() == 2)
+	{
+		HeterogeneousVolumes::FLODValue LODValue = HeterogeneousVolumes::CalcLOD(View, HeterogeneousVolumeInterface);
+		BakingResolution = HeterogeneousVolumes::GetLightingCacheResolution(HeterogeneousVolumeInterface, LODValue);
+	}
 
 	// Create baked material grids
-	uint32 NumMips = FMath::Log2(float(FMath::Min(FMath::Min(VolumeResolution.X, VolumeResolution.Y), VolumeResolution.Z))) + 1;
+	const uint32 NumMips = 1;
+	const EPixelFormat PixelFormat = HeterogeneousVolumes::GetPreshadingPixelFormat();
+
 	FRDGTextureDesc BakedMaterialDesc = FRDGTextureDesc::Create3D(
-		VolumeResolution,
-		PF_FloatR11G11B10,
+		BakingResolution,
+		PixelFormat,
 		FClearValueBinding::Black,
 		TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling,
 		NumMips
@@ -1641,82 +1306,32 @@ void RenderWithPreshading(
 	FRDGTextureRef EmissionTexture = GraphBuilder.CreateTexture(BakedMaterialDesc, TEXT("HeterogeneousVolumes.EmissionTexture"));
 	FRDGTextureRef AlbedoTexture = GraphBuilder.CreateTexture(BakedMaterialDesc, TEXT("HeterogeneousVolumes.AlbedoTexture"));
 
-	// Preshading pipeline
+	// Material baking
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Preshading Pipeline");
+		RDG_EVENT_SCOPE(GraphBuilder, "Material Baking");
 		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesMaterialBaking);
 
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "Material Baking");
-
-			ComputeHeterogeneousVolumeBakeMaterial(
-				GraphBuilder,
-				// Scene data
-				Scene,
-				View,
-				// Object data
-				HeterogeneousVolumeInterface,
-				MaterialRenderProxy,
-				PersistentPrimitiveIndex,
-				LocalBoxSphereBounds,
-				// Volume data
-				VolumeResolution,
-				// Output
-				ExtinctionTexture,
-				EmissionTexture,
-				AlbedoTexture
-			);
-		}
-
-		// MIP Generation
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "MIP Generation");
-			for (uint32 MipLevel = 1; MipLevel < NumMips; ++MipLevel)
-			{
-				GenerateMips3D<FGenerateMips3D>(GraphBuilder, View, ExtinctionTexture, MipLevel);
-				// TODO: Reinstate once ray-marching determines appropriate MIP level to sample
-				//GenerateMips3D<FGenerateMips3D>(GraphBuilder, View, EmissionTexture, MipLevel);
-				//GenerateMips3D<FGenerateMips3D>(GraphBuilder, View, AlbedoTexture, MipLevel);
-			}
-		}
+		ComputeHeterogeneousVolumeBakeMaterial(
+			GraphBuilder,
+			// Scene data
+			Scene,
+			View,
+			// Object data
+			HeterogeneousVolumeInterface,
+			MaterialRenderProxy,
+			PersistentPrimitiveIndex,
+			LocalBoxSphereBounds,
+			// Volume data
+			BakingResolution,
+			// Output
+			ExtinctionTexture,
+			EmissionTexture,
+			AlbedoTexture
+		);
 	}
 
-	// Sparse Voxel Pipeline
-	int32 MipBias = HeterogeneousVolumes::GetSparseVoxelMipBias();
-	uint32 SparseMipLevel = FMath::Clamp(int32(NumMips) - MipBias, 0, int32(NumMips) - 1);
-
-	FRDGTextureRef MinTexture;
-	FRDGBufferRef NumVoxelsBuffer;
-	FRDGBufferRef VoxelBuffer;
-	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Sparse Voxel Pipeline");
-		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesMaterialBaking);
-
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "Min Generation");
-
-			FRDGTextureDesc MinTextureDesc = ExtinctionTexture->Desc;
-			MinTextureDesc.Extent.X = FMath::Max(MinTextureDesc.Extent.X >> SparseMipLevel, 1);
-			MinTextureDesc.Extent.Y = FMath::Max(MinTextureDesc.Extent.Y >> SparseMipLevel, 1);
-			MinTextureDesc.Depth = FMath::Max(MinTextureDesc.Depth >> SparseMipLevel, 1);
-			MinTextureDesc.NumMips = FMath::Log2(float(FMath::Min(FMath::Min(MinTextureDesc.Extent.X, MinTextureDesc.Extent.Y), (int32)MinTextureDesc.Depth))) + 1;
-
-			MinTexture = GraphBuilder.CreateTexture(MinTextureDesc, TEXT("HeterogeneousVolumes.MinTexture"));
-			CopyTexture3D(GraphBuilder, View, ExtinctionTexture, SparseMipLevel, MinTexture);
-			for (uint32 MipLevel = 1; MipLevel < MinTextureDesc.NumMips; ++MipLevel)
-			{
-				GenerateMips3D<FGenerateMin3D>(GraphBuilder, View, MinTexture, MipLevel);
-			}
-		}
-
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "Sparse Voxel Generation");
-			GenerateSparseVoxels(GraphBuilder, View, MinTexture, VolumeResolution, SparseMipLevel, NumVoxelsBuffer, VoxelBuffer);
-		}
-	}
-
-	// Create Sparse Voxel UniformBuffer
-	FSparseVoxelUniformBufferParameters* SparseVoxelUniformBufferParameters = GraphBuilder.AllocParameters<FSparseVoxelUniformBufferParameters>();
+	// Create Preshading UniformBuffer
+	FPreshadingUniformBufferParameters* PreshadingUniformBufferParameters = GraphBuilder.AllocParameters<FPreshadingUniformBufferParameters>();
 	{
 		// Object data
 		// TODO: Convert to relative-local space
@@ -1724,85 +1339,40 @@ void RenderWithPreshading(
 		//FMatrix44f RelativeLocalToWorld = FDFMatrix::MakeToRelativeWorldMatrix(ViewOriginHigh, HeterogeneousVolumeInterface->GetLocalToWorld()).M;
 		FMatrix InstanceToLocal = HeterogeneousVolumeInterface->GetInstanceToLocal();
 		FMatrix LocalToWorld = HeterogeneousVolumeInterface->GetLocalToWorld();
-		SparseVoxelUniformBufferParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
-		SparseVoxelUniformBufferParameters->WorldToLocal = SparseVoxelUniformBufferParameters->LocalToWorld.Inverse();
+		PreshadingUniformBufferParameters->LocalToWorld = FMatrix44f(InstanceToLocal * LocalToWorld);
+		PreshadingUniformBufferParameters->WorldToLocal = PreshadingUniformBufferParameters->LocalToWorld.Inverse();
 
 		FMatrix LocalToInstance = InstanceToLocal.Inverse();
 		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
-		SparseVoxelUniformBufferParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
-		SparseVoxelUniformBufferParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
+		PreshadingUniformBufferParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
+		PreshadingUniformBufferParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 
 		// Volume data
-		SparseVoxelUniformBufferParameters->VolumeResolution = VolumeResolution;
-		SparseVoxelUniformBufferParameters->ExtinctionTexture = ExtinctionTexture;
-		SparseVoxelUniformBufferParameters->EmissionTexture = EmissionTexture;
-		SparseVoxelUniformBufferParameters->AlbedoTexture = AlbedoTexture;
-		SparseVoxelUniformBufferParameters->TextureSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
-		// Sparse voxel data
-		SparseVoxelUniformBufferParameters->NumVoxelsBuffer = GraphBuilder.CreateSRV(NumVoxelsBuffer, PF_R32_UINT);
-		SparseVoxelUniformBufferParameters->VoxelBuffer = GraphBuilder.CreateSRV(VoxelBuffer);
-		SparseVoxelUniformBufferParameters->MipLevel = SparseMipLevel;
-
-		// Traversal hints
-		SparseVoxelUniformBufferParameters->MaxTraceDistance = HeterogeneousVolumes::GetMaxTraceDistance();
-		SparseVoxelUniformBufferParameters->MaxShadowTraceDistance = HeterogeneousVolumes::GetMaxShadowTraceDistance();
-		SparseVoxelUniformBufferParameters->StepSize = HeterogeneousVolumes::GetStepSize();
-		SparseVoxelUniformBufferParameters->StepFactor = HeterogeneousVolumeInterface->GetStepFactor() * LODFactor;
-		SparseVoxelUniformBufferParameters->ShadowStepSize = HeterogeneousVolumes::GetShadowStepSize();
-		SparseVoxelUniformBufferParameters->ShadowStepFactor = HeterogeneousVolumeInterface->GetShadowStepFactor() * LODFactor;
-		SparseVoxelUniformBufferParameters->bApplyHeightFog = HeterogeneousVolumes::ShouldApplyHeightFog();
-		SparseVoxelUniformBufferParameters->bApplyVolumetricFog = HeterogeneousVolumes::ShouldApplyVolumetricFog();
-		SparseVoxelUniformBufferParameters->IndirectInscatteringFactor = HeterogeneousVolumes::GetIndirectLightingFactor();
+		PreshadingUniformBufferParameters->VolumeResolution = VolumeResolution;
+		PreshadingUniformBufferParameters->ExtinctionTexture = ExtinctionTexture;
+		PreshadingUniformBufferParameters->EmissionTexture = EmissionTexture;
+		PreshadingUniformBufferParameters->AlbedoTexture = AlbedoTexture;
+		PreshadingUniformBufferParameters->TextureSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
-	TRDGUniformBufferRef<FSparseVoxelUniformBufferParameters> SparseVoxelUniformBuffer = GraphBuilder.CreateUniformBuffer(SparseVoxelUniformBufferParameters);
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer = GraphBuilder.CreateUniformBuffer(PreshadingUniformBufferParameters);
 
-	// Hardware ray tracing
-	if (HeterogeneousVolumes::UseHardwareRayTracing())
-	{
-		RenderWithPreshadingHardwareRayTracing(
-			GraphBuilder,
-			// Scene data
-			SceneTextures,
-			Scene,
-			View, ViewIndex,
-			// Shadow data
-			VisibleLightInfos,
-			VirtualShadowMapArray,
-			// Object data
-			HeterogeneousVolumeInterface,
-			MaterialRenderProxy,
-			// Sparse voxel data
-			NumVoxelsBuffer,
-			SparseVoxelUniformBuffer,
-			// Transmittance acceleration
-			LightingCacheTexture,
-			// Output
-			HeterogeneousVolumeRadiance
-		);
-	}
-	// Software ray tracing
-	else
-	{
-		RenderWithPreshadingCompute(
-			GraphBuilder,
-			// Scene data
-			SceneTextures,
-			Scene,
-			View, ViewIndex,
-			// Shadow data
-			VisibleLightInfos,
-			VirtualShadowMapArray,
-			// Object data
-			HeterogeneousVolumeInterface,
-			MaterialRenderProxy,
-			// Sparse voxel data
-			NumVoxelsBuffer,
-			SparseVoxelUniformBuffer,
-			// Transmittance acceleration
-			LightingCacheTexture,
-			// Output
-			HeterogeneousVolumeRadiance
-		);
-	}
+	RenderWithPreshadingCompute(
+		GraphBuilder,
+		// Scene data
+		SceneTextures,
+		Scene,
+		View, ViewIndex,
+		// Shadow data
+		VisibleLightInfos,
+		VirtualShadowMapArray,
+		// Object data
+		HeterogeneousVolumeInterface,
+		MaterialRenderProxy,
+		// Preshading data
+		PreshadingUniformBuffer,
+		// Transmittance acceleration
+		LightingCacheTexture,
+		// Output
+		HeterogeneousVolumeRadiance
+	);
 }

@@ -391,6 +391,10 @@ float VolumetricScatteringIntensity;
 
 // Shadowing
 uint VirtualShadowMapId;
+uint GetVirtualShadowMapId()
+{
+	return VirtualShadowMapId;
+}
 
 float3 ComputeTransmittanceHardwareRayTracing(
 	float3 Origin,

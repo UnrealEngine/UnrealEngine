@@ -267,6 +267,21 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FSparseVoxelUniformBufferParameters, )
 	SHADER_PARAMETER(int, bApplyVolumetricFog)
 END_UNIFORM_BUFFER_STRUCT()
 
+BEGIN_UNIFORM_BUFFER_STRUCT(FPreshadingUniformBufferParameters, )
+	// Object data
+	SHADER_PARAMETER(FMatrix44f, LocalToWorld)
+	SHADER_PARAMETER(FMatrix44f, WorldToLocal)
+	SHADER_PARAMETER(FVector3f, LocalBoundsOrigin)
+	SHADER_PARAMETER(FVector3f, LocalBoundsExtent)
+
+	// Volume data
+	SHADER_PARAMETER(FIntVector, VolumeResolution)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, ExtinctionTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, EmissionTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, AlbedoTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
+END_UNIFORM_BUFFER_STRUCT()
+
 BEGIN_SHADER_PARAMETER_STRUCT(FLightingCacheParameters, )
 	SHADER_PARAMETER(FIntVector, LightingCacheResolution)
 	SHADER_PARAMETER(float, LightingCacheVoxelBias)

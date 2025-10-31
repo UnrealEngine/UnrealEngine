@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 int3 WeightedReservoir(int i, int j, float Prob, int3 Index, inout float Rand)
 {
 	if (Rand < Prob)
