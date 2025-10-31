@@ -3056,6 +3056,21 @@ void SSequencer::OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, cons
 	}
 }
 
+FReply SSequencer::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	// A toolkit tab is active, so direct all command processing to it
+	TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
+	if (SequencerPin.IsValid())
+	{
+		if (SequencerPin->GetCommandBindings()->ProcessCommandBindings(MouseEvent))
+		{
+			return FReply::Handled();
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
 void SSequencer::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
