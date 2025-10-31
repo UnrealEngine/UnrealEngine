@@ -233,7 +233,6 @@ namespace MeshCut
 
 		void InsertEdgeVertices()
 		{
-			FTriangle3d Tri;
 			TArray<int> PtIndices;
 				
 			while (EdgeVertices.Num() > 0)

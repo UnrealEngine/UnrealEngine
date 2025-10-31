@@ -790,7 +790,6 @@ FGuid UAIESelectionSets::CreateMirror(TSharedPtr<ISequencer>& InSequencer, const
 	if (const FAIESelectionSetItem* CurrentSetItem = SelectionSets.Find(InGuid))
 	{
 		const FScopedTransaction Transaction(LOCTEXT("CreateMirrorSelectionSet", "Create Mirror Selection Set"), !GIsTransacting);
-		FControlRigPoseMirrorTable MirrorTable;
 		bool bNoteSelectionChange = false;
 		FAIESelectionSetItem Item;
 		NewGuid = FGuid::NewGuid();
