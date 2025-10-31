@@ -1000,9 +1000,22 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 #undef UE_PREFIX
 		};
 
+		uint32 TtfbMs = 0;
+		if (IOnDemandIoStore* Store = TryGetOnDemandIoStore(); Store != nullptr)
+		{
+			FOnDemandHttpStats Stats;
+			Store->GetHttpStats(Stats);
+
+			TtfbMs = Stats.GetTimeToFirstByteMs();
+		}
+
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+			, TEXT("IaxTtfbMs"), TtfbMs
+			, TEXT("HttpIoDispatcherEnabled"), GHttpIoDispatcherEnabled
+		);
+
 		ReportHttpStats(TEXT("Ias"), EHttpRequestType::Streaming);
 		ReportHttpStats(TEXT("Iad"), EHttpRequestType::Installed);
-		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("HttpIoDispatcherEnabled"), GHttpIoDispatcherEnabled);
 	}
 
 	if (GIasReportCacheAnalyticsEnabled)
