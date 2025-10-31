@@ -725,12 +725,16 @@ void StatelessConnectHandlerComponent::SendToServer(EHandshakeVersion HandshakeV
 				FOutPacketTraits Traits;
 
 				Driver->ServerConnection->LowLevelSend(Packet.GetData(), Packet.GetNumBits(), Traits);
+				LastClientSendTimestamp = Driver->GetElapsedTime();
+			}
+			else
+			{
+				// ignore resent interval, send initial packet on "next frame" as the socket will be ready by then
+				LastClientSendTimestamp = Driver->GetElapsedTime() - UE::Net::HandshakeResendInterval + 0.01f;
 			}
 		}
 
 		Handler->SetRawSend(false);
-
-		LastClientSendTimestamp = Driver->GetElapsedTime();
 	}
 }
 
