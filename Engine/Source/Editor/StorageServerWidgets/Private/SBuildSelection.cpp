@@ -205,20 +205,21 @@ void SBuildSelection::RebuildLists()
 	using namespace UE::BuildSelection::Internal;
 
 	BuildListRefreshesInProgress.fetch_add(1);
-	BucketsToNamespaces.Empty();
 	StreamList.Empty();
 	ProjectList.Empty();
 	BuildTypeList.Empty();
 	PlatformList.Empty();
 
+	TArray<FString> Namespaces;
+	TMultiMap<FString, FString> NamespacesAndBuckets;
+
 	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		TArray<FString> Namespaces;
 		TArray<FString> Projects;
 		TArray<FString> Streams;
 		TArray<FString> BuildTypes;
 		TArray<FString> Platforms;
-		TMultiMap<FString, FString> NamespacesAndBuckets = ServiceInstance->GetNamespacesAndBuckets();
+		NamespacesAndBuckets = ServiceInstance->GetNamespacesAndBuckets();
 
 		auto StringToSegmentViews = [](const FString& Str, TArray<FStringView>& OutViews)
 			{
@@ -276,7 +277,6 @@ void SBuildSelection::RebuildLists()
 		TMultiMap<FStringView, TArray<FStringView>> NamespacesToBucketSegmentViews;
 		for (const TPair<FString, FString>& NamespaceAndBucket : NamespacesAndBuckets)
 		{
-			BucketsToNamespaces.AddUnique(NamespaceAndBucket.Value, NamespaceAndBucket.Key);
 			TArray<FStringView>& BucketSegmentViews = NamespacesToBucketSegmentViews.Add(NamespaceAndBucket.Key);
 			StringToSegmentViews(NamespaceAndBucket.Value, BucketSegmentViews);
 
@@ -411,36 +411,42 @@ void SBuildSelection::RebuildLists()
 
 	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		TArray<FNamespacePlatformBucketTuple> NamespacePlatformBucketTuples;
-		for (TSharedPtr<FString> Platform : PlatformList)
+		FString BucketRegex = FString::Printf(TEXT("%s\\.%s\\.%s\\..*"), **SelectedProject, **SelectedBuildType, **SelectedStream);
+		FString BucketPrefix = FString::Printf(TEXT("%s.%s.%s."), **SelectedProject, **SelectedBuildType, **SelectedStream);
+
+		TArray<FString> NamespacesToQuery;
+
+		for (const FString& Namespace : Namespaces)
 		{
-			FString Bucket = FString::Printf(TEXT("%s.%s.%s.%s"), **SelectedProject, **SelectedBuildType, **SelectedStream, **Platform);
-			TArray<FString> NamespacesForBucket;
-			BucketsToNamespaces.MultiFind(Bucket, NamespacesForBucket);
-			for (FString& Namespace : NamespacesForBucket)
+			TArray<FString> BucketsInNamespace;
+			NamespacesAndBuckets.MultiFind(Namespace, BucketsInNamespace);
+			for (const FString& Bucket : BucketsInNamespace)
 			{
-				NamespacePlatformBucketTuples.Emplace(MoveTemp(Namespace), *Platform, Bucket);
+				if (Bucket.StartsWith(BucketPrefix))
+				{
+					NamespacesToQuery.Add(Namespace);
+					break;
+				}
 			}
 		}
 
 		TSharedPtr<FListBuildsState> PendingQueryState = MakeShared<FListBuildsState>();
-		PendingQueryState->PendingQueries = NamespacePlatformBucketTuples.Num();
-		PendingQueryState->QueryState.SetNum(NamespacePlatformBucketTuples.Num());
+		PendingQueryState->PendingQueries = NamespacesToQuery.Num();
+		PendingQueryState->QueryState.SetNum(NamespacesToQuery.Num());
 		uint32 QueryIndex = 0;
 
 		++BuildRefreshGeneration;
 		BuildGroups.Empty();
 
-		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespacePlatformBucketTuples)
+		for (const FString& Namespace : NamespacesToQuery)
 		{
-			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket, FCbObject(),
-			[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace, Platform = NamespacePlatformBucket.Platform,
+			ServiceInstance->ListBuildsAcrossBuckets(Namespace, BucketRegex, FCbObject(),
+			[this, QueryIndex, Namespace = FString(Namespace),
 				ExpectedBuildRefreshGeneration = BuildRefreshGeneration.load(), PendingQueryState]
 			(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
 				{
 					FBuildState& NewBuildState = PendingQueryState->QueryState[QueryIndex];
 					NewBuildState.Namespace = MoveTemp(Namespace);
-					NewBuildState.Platform = MoveTemp(Platform);
 					NewBuildState.Results = MoveTemp(Results);
 
 					if (--PendingQueryState->PendingQueries == 0)
@@ -472,7 +478,7 @@ void SBuildSelection::RebuildLists()
 			++QueryIndex;
 		}
 
-		if (NamespacePlatformBucketTuples.IsEmpty())
+		if (NamespacesToQuery.IsEmpty())
 		{
 			BuildListRefreshesInProgress.fetch_sub(1);
 		}
@@ -567,11 +573,6 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 					ArtifactName.Empty();
 				}
 			}
-
-			if (ArtifactName.IsEmpty())
-			{
-				ArtifactName = BuildState.Platform;
-			}
 			
 			if (BuildGroup->DisplayName.IsEmpty())
 			{
@@ -644,6 +645,7 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 		}
 	}
 
+	ArtifactNameSet.StableSort(TLess());
 	KeyedGroups.GenerateValueArray(BuildGroups);
 	ConditionalSortBuildGroups();
 }

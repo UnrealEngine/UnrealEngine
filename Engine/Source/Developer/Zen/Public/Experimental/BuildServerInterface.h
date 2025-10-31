@@ -86,6 +86,7 @@ public:
 		FCbObject Metadata;
 
 		UE_API FString GetCommitIdentifier() const;
+		UE_API FString GetCookPlatform() const;
 	};
 
 	struct FBuildTransfer
@@ -137,6 +138,7 @@ public:
 	inline const TMultiMap<FString, FString>& GetNamespacesAndBuckets() const { return NamespacesAndBuckets; }
 
 	UE_API void ListBuilds(FStringView Namespace, FStringView Bucket, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete);
+	UE_API void ListBuildsAcrossBuckets(FStringView Namespace, FStringView BucketRegex, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete);
 
 	UE_API FBuildTransfer StartBuildTransfer(
 		const FCbObjectId& BuildId,

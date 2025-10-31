@@ -397,7 +397,9 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 	{
 		TUniquePtr<FArchive> QueryFileArchive(IFileManager::Get().CreateFileWriter(*QueryFilePath, FILEWRITE_NoFail));
 		FCbWriter Writer;
+		Writer.BeginObject();
 		Writer.AddObject("query", Query);
+		Writer.EndObject();
 		Writer.Save(*QueryFileArchive);
 	};
 
@@ -439,6 +441,90 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 			{
 				FBuildRecord BuildRecord;
 				if (LoadFromCompactBinary(ResultField, Bucket, BuildRecord))
+				{
+					BuildRecords.Emplace(MoveTemp(BuildRecord));
+				}
+			}
+			InOnListBuildsComplete(MoveTemp(BuildRecords));
+		}
+	});
+}
+
+void
+FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringView BucketRegex, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete)
+{
+	if (ConnectionState.load(std::memory_order_relaxed) != EConnectionState::ConnectionSucceeded)
+	{
+		if (InOnListBuildsComplete)
+		{
+			InOnListBuildsComplete({});
+		}
+		return;
+	}
+
+	FString QueryFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("BuildListQuery"), TEXT(".cbo"));
+	FPaths::MakePlatformFilename(QueryFilePath);
+
+	FString OutputFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("BuildList"), TEXT(".cbo"));
+	FPaths::MakePlatformFilename(OutputFilePath);
+
+	FString CommandLineArgs = FString::Printf(TEXT("builds list --namespace \"%s\" \"%s\" \"%s\""),
+		*WriteToString<64>(Namespace), *QueryFilePath, *OutputFilePath);
+	CommandLineArgs = AddZenUtilityBuildServerArguments(*CommandLineArgs);
+
+	auto PreInvoke = [QueryFilePath, BucketRegex = FString(BucketRegex), Query = MoveTemp(Query)](FString& CommandLineArgs)
+	{
+		TUniquePtr<FArchive> QueryFileArchive(IFileManager::Get().CreateFileWriter(*QueryFilePath, FILEWRITE_NoFail));
+		FCbWriter Writer;
+		Writer.BeginObject();
+		Writer.AddString("bucketRegex", BucketRegex);
+		Writer.AddObject("query", Query);
+		Writer.BeginObject("options");
+		Writer.AddInteger("limit", 5000);
+		Writer.AddInteger("max", 50000);
+		Writer.EndObject();
+		Writer.EndObject();
+		Writer.Save(*QueryFileArchive);
+	};
+
+	InvokeZenUtility(CommandLineArgs, MoveTemp(PreInvoke),
+	[QueryFilePath = MoveTemp(QueryFilePath), OutputFilePath = MoveTemp(OutputFilePath), InOnListBuildsComplete = MoveTemp(InOnListBuildsComplete)](bool bSuccessful) mutable
+	{
+		ON_SCOPE_EXIT
+		{
+			IFileManager & FileManager = IFileManager::Get();
+			FileManager.Delete(*QueryFilePath, false, false, true);
+			FileManager.Delete(*OutputFilePath, false, false, true);
+		};
+
+		if (!bSuccessful)
+		{
+			if (InOnListBuildsComplete)
+			{
+				InOnListBuildsComplete({});
+			}
+			return;
+		}
+
+		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*OutputFilePath));
+		if (!Ar)
+		{
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Missing output file from zen utility when gathering build data: '%s'"), *OutputFilePath);
+			if (InOnListBuildsComplete)
+			{
+				InOnListBuildsComplete({});
+			}
+			return;
+		}
+
+		if (InOnListBuildsComplete)
+		{
+			FCbObject OutputObject = LoadCompactBinary(*Ar).AsObject();
+			TArray<FBuildRecord> BuildRecords;
+			for (FCbFieldView ResultField : OutputObject["results"].AsArrayView())
+			{
+				FBuildRecord BuildRecord;
+				if (LoadFromCompactBinary(ResultField, {}, BuildRecord))
 				{
 					BuildRecords.Emplace(MoveTemp(BuildRecord));
 				}
@@ -593,6 +679,17 @@ FString FBuildServiceInstance::FBuildRecord::GetCommitIdentifier() const
 	}
 
 	return CommitIdentifier;
+}
+
+FString FBuildServiceInstance::FBuildRecord::GetCookPlatform() const
+{
+	FString CookPlatform;
+	if (FCbFieldView CookPlatformField = Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
+	{
+		CookPlatform = *WriteToString<64>(CookPlatformField.AsString());
+	}
+
+	return CookPlatform;
 }
 
 FString

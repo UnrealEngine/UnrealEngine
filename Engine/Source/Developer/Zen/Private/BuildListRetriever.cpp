@@ -66,11 +66,6 @@ void FBuildListRetriever::IssueBuildQueries()
 	check(IsInGameThread());
 
 	TMultiMap<FString, FString> NamespacesAndBuckets = ServiceInstance->GetNamespacesAndBuckets();
-	TMultiMap<FString, FString> BucketsToNamespaces;
-	for (const TPair<FString, FString>& NamespaceAndBucket : NamespacesAndBuckets)
-	{
-		BucketsToNamespaces.AddUnique(NamespaceAndBucket.Value, NamespaceAndBucket.Key);
-	}
 	
 	auto StringToSegmentViews = [](const FString& Str, TArray<FStringView>& OutViews)
 		{
@@ -90,87 +85,51 @@ void FBuildListRetriever::IssueBuildQueries()
 			}
 		};
 
-	TMultiMap<FStringView, TArray<FStringView>> NamespacesToBucketSegmentViews;
-	for (const TPair<FString, FString>& NamespaceAndBucket : NamespacesAndBuckets)
-	{
-		BucketsToNamespaces.AddUnique(NamespaceAndBucket.Value, NamespaceAndBucket.Key);
-		TArray<FStringView>& BucketSegmentViews = NamespacesToBucketSegmentViews.Add(NamespaceAndBucket.Key);
-		StringToSegmentViews(NamespaceAndBucket.Value, BucketSegmentViews);
-	}
+	FString BucketRegex = FString::Printf(TEXT("%s\\.%s\\.%s\\..*"), *ProjectName, *BuildType, *Stream);
+	FString BucketPrefix = FString::Printf(TEXT("%s.%s.%s."), *ProjectName, *BuildType, *Stream);
+	TArray<FString> Namespaces;
+	TArray<FString> NamespacesToQuery;
+	NamespacesAndBuckets.GetKeys(Namespaces);
 
-	const uint32 SegmentIndexProject = 0;
-	const uint32 SegmentIndexBuildType = 1;
-	const uint32 SegmentIndexStream = 2;
-	const uint32 SegmentIndexPlatform = 3;
-	const uint32 SegmentIndexNum = 4;
-
-	// Platform list generation
-	TArray<FString> Platforms;
-	for (const TPair<FStringView, TArray<FStringView>>& NamespaceToBucketSegmentViews : NamespacesToBucketSegmentViews)
+	for (const FString& Namespace : Namespaces)
 	{
-		const TArray<FStringView>& BucketSegmentViews = NamespaceToBucketSegmentViews.Value;
-		if (BucketSegmentViews.Num() == SegmentIndexNum)
+		TArray<FString> BucketsInNamespace;
+		NamespacesAndBuckets.MultiFind(Namespace, BucketsInNamespace);
+		for (const FString& Bucket : BucketsInNamespace)
 		{
-			if (BucketSegmentViews[SegmentIndexStream] != Stream)
+			if (Bucket.StartsWith(BucketPrefix))
 			{
-				continue;
+				NamespacesToQuery.Add(Namespace);
+				break;
 			}
-
-			if (BucketSegmentViews[SegmentIndexProject] != ProjectName)
-			{
-				continue;
-			}
-
-			if (BucketSegmentViews[SegmentIndexBuildType] != BuildType)
-			{
-				continue;
-			}
-
-			Platforms.AddUnique(FString(BucketSegmentViews[SegmentIndexPlatform]));
 		}
 	}
 
-	TArray<FNamespacePlatformBucketTuple> NamespacePlatformBucketTuples;
-	for (const FString& Platform : Platforms)
-	{
-		FString Bucket = FString::Printf(TEXT("%s.%s.%s.%s"), *ProjectName, *BuildType, *Stream, *Platform);
-		// TODO: replace with passed in namespace
-		TArray<FString> NamespacesForBucket;
-		BucketsToNamespaces.MultiFind(Bucket, NamespacesForBucket);
-		for (FString& Namespace : NamespacesForBucket)
-		{
-			NamespacePlatformBucketTuples.Emplace(MoveTemp(Namespace), *Platform, Bucket);
-		}
-	}
-
-	if (NamespacePlatformBucketTuples.Num() > 0)
+	if (NamespacesToQuery.Num() > 0)
 	{
 		ReadyToIssueBuildQuery = false;
 		
 		TSharedPtr<FListBuildsState> PendingQueryState = MakeShared<FListBuildsState>();
-		PendingQueryState->PendingQueries = NamespacePlatformBucketTuples.Num();
-		PendingQueryState->QueryState.SetNum(NamespacePlatformBucketTuples.Num());
+		PendingQueryState->PendingQueries = NamespacesToQuery.Num();
+		PendingQueryState->QueryState.SetNum(NamespacesToQuery.Num());
 		uint32 QueryIndex = 0;
 
-		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespacePlatformBucketTuples)
+		for (const FString& Namespace : NamespacesToQuery)
 		{
 			FCbWriter QueryWriter;
 			QueryWriter.BeginObject();
-			QueryWriter.BeginObject("query");
 			QueryWriter.BeginObject("isPreflight");
 			QueryWriter.AddString("$eq", "false");
 			QueryWriter.EndObject();// isPreflight
 			QueryWriter.EndObject();// query
-			QueryWriter.EndObject();
 
-			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket, QueryWriter.Save().AsObject(),
-				[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace, Platform = NamespacePlatformBucket.Platform,
+			ServiceInstance->ListBuildsAcrossBuckets(Namespace, BucketRegex, QueryWriter.Save().AsObject(),
+				[this, QueryIndex, Namespace = FString(Namespace),
 				PendingQueryState]
 				(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
 				{
 					FBuildState& NewBuildState = PendingQueryState->QueryState[QueryIndex];
 					NewBuildState.Namespace = MoveTemp(Namespace);
-					NewBuildState.Platform = MoveTemp(Platform);
 					NewBuildState.Results = MoveTemp(Results);
 
 					if (--PendingQueryState->PendingQueries == 0)
@@ -202,7 +161,7 @@ void FBuildListRetriever::ExtractBuildsFromQueryResult(FListBuildsState& ListBui
 	{
 		for (FBuildServiceInstance::FBuildRecord& BuildRecord : BuildState.Results)
 		{
-			TArray<int32>& Builds = PerPlatformBuilds.FindOrAdd(BuildState.Platform);
+			TArray<int32>& Builds = PerPlatformBuilds.FindOrAdd(BuildRecord.GetCookPlatform());
 			FString CommitIdentifier = BuildRecord.GetCommitIdentifier();
 			Builds.Add(FCString::Atoi(*CommitIdentifier));
 		}

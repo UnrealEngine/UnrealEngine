@@ -6,17 +6,9 @@
 
 namespace UE::Zen::Build
 {
-	struct FNamespacePlatformBucketTuple
-	{
-		FString Namespace;
-		FString Platform;
-		FString Bucket;
-	};
-
 	struct FBuildState
 	{
 		FString Namespace;
-		FString Platform;
 		TArray<UE::Zen::Build::FBuildServiceInstance::FBuildRecord> Results;
 	};
 
