@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Serialization;
 using EpicGames.Core;
 
 namespace UnrealBuildTool
@@ -23,7 +22,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Unique build id for the modules described in the manifest.
 		/// </summary>
-		public required string BuildId;
+		public string BuildId;
 
 		/// <summary>
 		/// Map of module name to file name.
@@ -39,15 +38,9 @@ namespace UnrealBuildTool
 		/// Constructs the module map with the given changelist
 		/// </summary>
 		/// <param name="InBuildId">The unique build id</param>
-		[SetsRequiredMembers]
 		public ModuleManifest(string InBuildId)
 		{
 			BuildId = InBuildId;
-		}
-
-		[JsonConstructor]
-		private ModuleManifest()
-		{
 		}
 
 		/// <summary>

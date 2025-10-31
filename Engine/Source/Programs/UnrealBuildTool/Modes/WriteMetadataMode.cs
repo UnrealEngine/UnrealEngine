@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -27,7 +26,7 @@ namespace UnrealBuildTool
 	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules)
 	{
 		/// <summary>
-		/// Map of load order manifest filenames to their locations on disk (generally, at most one load order manifest is expected).
+		/// Map of load order manifest filenames to their locations on disk (generally, at most one load oder manifest is expected).
 		/// </summary>
 		public Dictionary<FileReference, LoadOrderManifest> FileToLoadOrderManifest { get; init; } = FileToLoadOrderManifest ?? [];
 	}
@@ -43,14 +42,6 @@ namespace UnrealBuildTool
 		/// The action graph is regenerated whenever UBT is rebuilt, so this should always match.
 		/// </summary>
 		public const int CurrentVersionNumber = 2;
-
-		/// <summary>
-		/// Serializer options for serializing <see cref="WriteMetadataTargetInfo"/> instances.
-		/// </summary>
-		internal static readonly JsonSerializerOptions SerializerOptions = new()
-		{
-			IncludeFields = true,
-		};
 
 		/// <summary>
 		/// Execute the command
@@ -78,14 +69,7 @@ namespace UnrealBuildTool
 		private Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Read the target info
-			FileReference FilePath = Arguments.GetFileReference("-Input=");
-			WriteMetadataTargetInfo TargetInfo;
-			using (FileStream FileStream = FileReference.Open(FilePath, FileMode.Open))
-			{
-				WriteMetadataTargetInfo? MaybeTargetInfo = JsonSerializer.Deserialize<WriteMetadataTargetInfo>(FileStream, SerializerOptions);
-				TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", FilePath);
-			}
-
+			WriteMetadataTargetInfo TargetInfo = BinaryFormatterUtils.Load<WriteMetadataTargetInfo>(Arguments.GetFileReference("-Input="));
 			bool bNoManifestChanges = Arguments.HasOption("-NoManifestChanges");
 			int VersionNumber = Arguments.GetInteger("-Version=");
 			Arguments.CheckAllArgumentsUsed();

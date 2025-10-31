@@ -41,23 +41,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Suffix to use for the next hot reload invocation
 		/// </summary>
-		public int NextSuffix { get; set; } = 1;
+		public int NextSuffix = 1;
 
 		/// <summary>
 		/// Map from original filename in the action graph to hot reload file
 		/// </summary>
-		public Dictionary<FileReference, FileReference> OriginalFileToHotReloadFile { get; set; } = [];
+		public Dictionary<FileReference, FileReference> OriginalFileToHotReloadFile = new Dictionary<FileReference, FileReference>();
 
 		/// <summary>
 		/// Set of all temporary files created for hot reload
 		/// </summary>
-		public HashSet<FileReference> TemporaryFiles { get; set; } = [];
+		public HashSet<FileReference> TemporaryFiles = new HashSet<FileReference>();
 
 		/// <summary>
 		/// Public constructor
 		/// </summary>
 		public HotReloadState()
 		{
+		}
+
+		/// <summary>
+		/// Private constructor
+		/// </summary>
+		/// <param name="Reader"></param>
+		HotReloadState(BinaryArchiveReader Reader)
+		{
+			int ArchiveVersion = Reader.ReadInt();
+			if (CurrentVersion == ArchiveVersion)
+			{
+				NextSuffix = Reader.ReadInt();
+				OriginalFileToHotReloadFile = Reader.ReadDictionary(Reader.ReadFileReference, Reader.ReadFileReference) ?? [];
+				TemporaryFiles = Reader.ReadHashSet(Reader.ReadFileReference) ?? [];
+			}
 		}
 
 		/// <summary>
@@ -134,7 +149,7 @@ namespace UnrealBuildTool
 		public static FileReference GetLocation(FileReference? ProjectFile, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures)
 		{
 			DirectoryReference BaseDir = DirectoryReference.FromFile(ProjectFile) ?? Unreal.EngineDirectory;
-			return FileReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), TargetName, Configuration.ToString(), "HotReloadState.json");
+			return FileReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), TargetName, Configuration.ToString(), "HotReloadState.bin");
 		}
 
 		/// <summary>
@@ -144,9 +159,8 @@ namespace UnrealBuildTool
 		/// <returns>New hot reload state instance</returns>
 		public static HotReloadState Load(FileReference Location)
 		{
-			using FileStream FileStream = FileReference.Open(Location, FileMode.Open);
-			HotReloadState? MaybeState = JsonSerializer.Deserialize<HotReloadState>(FileStream);
-			return MaybeState ?? throw new BuildLogEventException("Hot reload state file '{FilePath}' was invalid", Location);
+			using BinaryArchiveReader Reader = new(Location);
+			return new(Reader);
 		}
 
 		/// <summary>
@@ -156,8 +170,11 @@ namespace UnrealBuildTool
 		public void Save(FileReference Location)
 		{
 			DirectoryReference.CreateDirectory(Location.Directory);
-			using FileStream stream = new(Location.FullName, FileMode.Create, FileAccess.Write);
-			JsonSerializer.Serialize(stream, this);
+			using BinaryArchiveWriter Writer = new(Location);
+			Writer.WriteInt(CurrentVersion);
+			Writer.WriteInt(NextSuffix);
+			Writer.WriteDictionary(OriginalFileToHotReloadFile, Writer.WriteFileReference, Writer.WriteFileReference);
+			Writer.WriteHashSet(TemporaryFiles, Writer.WriteFileReference);
 		}
 	}
 
@@ -1277,12 +1294,7 @@ namespace UnrealBuildTool
 					{
 						throw new Exception(String.Format("Unable to find metadata file to patch action graph ({0})", TargetInfoFile));
 					}
-					WriteMetadataTargetInfo TargetInfo;
-					using (FileStream FileStream = FileReference.Open(TargetInfoFile, FileMode.Open))
-					{
-						WriteMetadataTargetInfo? MaybeTargetInfo = JsonSerializer.Deserialize<WriteMetadataTargetInfo>(FileStream, WriteMetadataMode.SerializerOptions);
-						TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", TargetInfoFile);
-					}
+					WriteMetadataTargetInfo TargetInfo = BinaryFormatterUtils.Load<WriteMetadataTargetInfo>(TargetInfoFile);
 
 					// Update the module names
 					bool bHasUpdatedModuleNames = false;
@@ -1305,10 +1317,8 @@ namespace UnrealBuildTool
 					// Write the hot-reload metadata file and update the argument list
 					if (bHasUpdatedModuleNames)
 					{
-						FileReference HotReloadTargetInfoFile = FileReference.Combine(TargetInfoFile.Directory, "Metadata-HotReload.json");
-						byte[] InfoBytes = JsonSerializer.SerializeToUtf8Bytes(TargetInfo, WriteMetadataMode.SerializerOptions);
-						DirectoryReference.CreateDirectory(HotReloadTargetInfoFile.Directory);
-						FileReference.WriteAllBytesIfDifferent(HotReloadTargetInfoFile, InfoBytes);
+						FileReference HotReloadTargetInfoFile = FileReference.Combine(TargetInfoFile.Directory, "Metadata-HotReload.dat");
+						BinaryFormatterUtils.SaveIfDifferent(HotReloadTargetInfoFile, TargetInfo);
 
 						Action NewAction = new Action(Action.Inner);
 
