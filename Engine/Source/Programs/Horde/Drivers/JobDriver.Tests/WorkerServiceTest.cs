@@ -82,10 +82,8 @@ namespace JobDriver.Tests
 					return JobStepOutcome.Success;
 				});
 
-				(JobStepOutcome stepOutcome, JobStepState stepState) = await executor.ExecuteStepAsync(null!, NullLogger.Instance,
-					cancelSource.Token, stepCancelSource.Token);
-				Assert.AreEqual(JobStepOutcome.Failure, stepOutcome);
-				Assert.AreEqual(JobStepState.Aborted, stepState);
+				await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => executor.ExecuteStepAsync(
+					null!, NullLogger.Instance, cancelSource.Token, stepCancelSource.Token));
 			}
 
 			{
