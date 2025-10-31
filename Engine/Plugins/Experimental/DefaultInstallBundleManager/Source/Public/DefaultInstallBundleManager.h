@@ -379,14 +379,14 @@ protected:
 	struct FContentRequest : FCacheEvictionRequestor
 	{
 		~FContentRequest();
-
+		
+		int32 iStep = INDEX_NONE;
 		EContentRequestStepResult StepResult = EContentRequestStepResult::Done;
 		TArray<EContentRequestState> Steps;
-		int32 iStep = INDEX_NONE;
 		TStaticArray<int32, EContentRequestBatch::Count> iOnCanceledStep{ InPlace, INDEX_NONE };
 
-		TArray<EBundlePrereqs> Prereqs;
 		int32 iPrereq = INDEX_NONE;
+		TArray<EBundlePrereqs> Prereqs;
 		FDelegateHandle CheckLastestClientDelegateHandle;
 
 		EInstallBundleRequestFlags Flags = EInstallBundleRequestFlags::None;
@@ -398,12 +398,12 @@ protected:
 		bool bFinishWhenCanceled = true;  // Whether to run cleanup and callback when canceled
 		bool bDidCacheHintRequested = false; // Whether this request hinted to the bundle caches that the bundle was requested
 		bool bContentWasInstalled = false;
-		EInstallBundleResult Result = EInstallBundleResult::OK;
-
 		FName BundleName;
 
-		TMap<FInstallBundleSourceType, EInstallBundlePauseFlags> SourcePauseFlags;
+		EInstallBundleResult Result = EInstallBundleResult::OK;
+
 		EInstallBundlePauseFlags LastSentPauseFlags = EInstallBundlePauseFlags::None;
+		TMap<FInstallBundleSourceType, EInstallBundlePauseFlags> SourcePauseFlags;
 		bool bForcePauseCallback = false;
 
 		EInstallBundleCacheReserveResult LastCacheReserveResult = EInstallBundleCacheReserveResult::Success;
