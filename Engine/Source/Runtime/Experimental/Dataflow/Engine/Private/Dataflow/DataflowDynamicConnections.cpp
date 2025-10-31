@@ -51,6 +51,13 @@ void FDataflowDynamicConnections::Refresh()
 		return;
 	}
 
+	// prevent re-entrance
+	if (bIsRefreshing)
+	{
+		return;
+	}
+	bIsRefreshing = true;
+
 	OwnerNode->PauseInvalidations();
 
 	// save the remote connections from the dynamic connections
@@ -119,6 +126,8 @@ void FDataflowDynamicConnections::Refresh()
 	OwnerNode->Invalidate();
 
 	DataflowAsset->RefreshEdNodeByGuid(OwnerNode->GetGuid());
+
+	bIsRefreshing = false;
 }
 
 FDataflowConnection* FDataflowDynamicConnections::AddNewConnectionFromPropertyDesc(const FPropertyBagPropertyDesc& PropertyDesc)

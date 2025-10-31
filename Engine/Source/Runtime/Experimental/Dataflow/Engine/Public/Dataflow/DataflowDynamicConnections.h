@@ -53,4 +53,8 @@ private:
 	UE::Dataflow::FPin::EDirection PinDirection = UE::Dataflow::FPin::EDirection::NONE;
 	IOwnerInterface* OwnerInterface;
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
+
+	// used to prevent re-entrance of the refresh function
+	// this happens if subgraph  includes a node to itself and am output pin is connected to another node
+	bool bIsRefreshing = false;
 };

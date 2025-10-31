@@ -19,6 +19,8 @@ namespace UE::Dataflow::SubGraphNodes::Private
 {
 	class FContextSubGraph: public FEngineContext
 	{
+		static constexpr int32 MaxSubGraphNestingDepth = 20;
+
 	public:
 		DATAFLOW_CONTEXT_INTERNAL(FEngineContext, FContextSubGraph);
 
@@ -29,6 +31,12 @@ namespace UE::Dataflow::SubGraphNodes::Private
 		{
 			// make sure to match the threaded mode
 			SetThreaded(ParentContext.IsThreaded());
+
+			// Record the subgraph nesting depth
+			if (const FContextSubGraph* ParentSubGraphContext = ParentContext.AsType<FContextSubGraph>())
+			{
+				SubGraphNestingDepth = ParentSubGraphContext->SubGraphNestingDepth + 1;
+			}
 		}
 
 		virtual void SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry) override
@@ -63,6 +71,13 @@ namespace UE::Dataflow::SubGraphNodes::Private
 
 		bool EvaluateSubGraph(const FDataflowSubGraphOutputNode& SubGraphOutputNode, const FDataflowNode& CallerNode, const FDataflowOutput& CallerOutput)
 		{
+			if (SubGraphNestingDepth >= MaxSubGraphNestingDepth)
+			{
+				ParentContext.Error("Maximum nesting depth reached - skipping evaluation (Potential recursive subgraph call)", &CallerNode, &CallerOutput);
+				CallerOutput.SetNullValue(*this);
+				return false;
+			}
+
 			auto OnInfo = [this](const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info)
 				{
 					ParentContext.Info(Info, Node, Output);
@@ -154,6 +169,7 @@ namespace UE::Dataflow::SubGraphNodes::Private
 
 	private:
 		int32 CurrentArrayIndex = 0;
+		int32 SubGraphNestingDepth = 0;
 		FContext& ParentContext;
 		const UE::Dataflow::ISubGraphContextCallback& SubGraphCallback;
 	};
