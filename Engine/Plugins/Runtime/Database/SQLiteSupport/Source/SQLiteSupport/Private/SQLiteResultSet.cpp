@@ -10,7 +10,7 @@ FSQLiteResultSet::FSQLiteResultSet(FSQLitePreparedStatement&& InPreparedStatemen
 {
 	check(PreparedStatement.IsValid());
 
-	StepResult = PreparedStatement.Step(&StepResultCode);
+	StepResult = PreparedStatement.Step(&StepResultErrorCode);
 	if (StepResult == ESQLitePreparedStatementStepResult::Row)
 	{
 		const TArray<FString>& ColumnNames = PreparedStatement.GetColumnNames();
@@ -116,21 +116,21 @@ bool FSQLiteResultSet::HasError() const
 
 int32 FSQLiteResultSet::GetErrorCode() const
 {
-	return StepResultCode;
+	return StepResultErrorCode;
 }
 
 FString FSQLiteResultSet::GetErrorMessage() const
 {
-	return FString::Printf(TEXT("%s(%d)"), *FSQLiteDatabase::GetErrorForCode(StepResultCode), StepResultCode);
+	return FString::Printf(TEXT("%s(%d)"), *FSQLiteDatabase::GetErrorForCode(StepResultErrorCode), StepResultErrorCode);
 }
 
 void FSQLiteResultSet::MoveToNext()
 {
-	StepResult = PreparedStatement.Step(&StepResultCode);
+	StepResult = PreparedStatement.Step(&StepResultErrorCode);
 }
 
 void FSQLiteResultSet::MoveToFirst()
 {
 	PreparedStatement.Reset();
-	StepResult = PreparedStatement.Step(&StepResultCode);
+	StepResult = PreparedStatement.Step(&StepResultErrorCode);
 }

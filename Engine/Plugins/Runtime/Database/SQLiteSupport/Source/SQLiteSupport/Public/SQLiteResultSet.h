@@ -35,6 +35,6 @@ private:
 	FSQLitePreparedStatement PreparedStatement;
 	TArray<FDatabaseColumnInfo> ColumnInfos;
 	int32 NumberOfRecords = 0;
-	int32 StepResultCode = 0;
+	int32 StepResultErrorCode = 0;
 	ESQLitePreparedStatementStepResult StepResult = ESQLitePreparedStatementStepResult::Done;
 };
