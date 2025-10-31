@@ -816,7 +816,9 @@ namespace UnrealBuildTool
 					List<IWYUInfo> generatedHeaders = entry.generatedHeaders;
 					var exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
 					foreach (var generatedHeader in generatedHeaders)
-						exists.Union(generatedHeader.IncludesSeenInFile);
+					{
+						exists.UnionWith(generatedHeader.IncludesSeenInFile);
+					}
 
 					foreach (var generatedHeader in generatedHeaders)
 					{
