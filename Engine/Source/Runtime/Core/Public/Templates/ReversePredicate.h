@@ -23,6 +23,6 @@ public:
 	template <typename T>
 	UE_FORCEINLINE_HINT bool operator()( T&& A, T&& B ) const
 	{
-		return Invoke( Predicate, Forward<T>(B), Forward<T>(A) );
+		return ::Invoke( Predicate, Forward<T>(B), Forward<T>(A) );
 	}
 };
