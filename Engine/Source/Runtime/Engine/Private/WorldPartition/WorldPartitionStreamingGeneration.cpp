@@ -233,11 +233,6 @@ bool FStreamingGenerationActorDescView::GetIsSpatiallyLoaded() const
 		return ParentView->GetIsSpatiallyLoaded();
 	}
 
-	if (bIsSpatiallyLoaded.IsSet())
-	{
-		return bIsSpatiallyLoaded.GetValue();
-	}
-
 	return Super::GetIsSpatiallyLoaded();
 }
 
@@ -303,103 +298,19 @@ bool FStreamingGenerationActorDescView::IsEditorOnlyReference(const FGuid& Refer
 
 FString FStreamingGenerationActorDescView::ToString(FWorldPartitionActorDesc::EToStringMode Mode) const
 {
-	return ToString(FStreamingGenerationActorDescView::EToStringMode::Full, Mode, [](const TArray<FName>&, TArray<const UDataLayerInstance*>&) { return false; });
-}
-
-FString FStreamingGenerationActorDescView::ToString(FStreamingGenerationActorDescView::EToStringMode ActorDescViewMode, FWorldPartitionActorDesc::EToStringMode ActorDescMode, TFunctionRef<bool(const TArray<FName>&, TArray<const UDataLayerInstance*>&)> GetRuntimeDataLayerInstancesFromNamesFunc) const
-{
-	FWorldPartitionActorDescStringBuilder Result(ActorDescMode);
-
-	if (ActorDescMode >= FWorldPartitionActorDesc::EToStringMode::Compact)
+	FString Result = Super::ToString(Mode);
+	if (Mode >= FWorldPartitionActorDesc::EToStringMode::Compact)
 	{
-		if (GetIsSpatiallyLoaded() != GetActorDesc()->GetIsSpatiallyLoaded())
-		{
-			Result.AppendFromBool(TEXT("SpatiallyLoaded"), GetIsSpatiallyLoaded());
-			if (bIsForcedNonSpatiallyLoaded)
-			{
-				Result.AppendFromBool(TEXT("IsForcedNonSpatiallyLoaded"), bIsForcedNonSpatiallyLoaded);
-			}
-		}
-
-		if (!GetEditorBounds().Equals(GetActorDesc()->GetEditorBounds()))
-		{
-			Result.AppendToString(TEXT("EditorBounds"), GetEditorBounds());
-		}
-
-		if (!GetRuntimeBounds().Equals(GetActorDesc()->GetRuntimeBounds()))
-		{
-			Result.AppendToString(TEXT("RuntimeBounds"), GetRuntimeBounds());
-		}
-
-		if (GetRuntimeGrid() != GetActorDesc()->GetRuntimeGrid())
-		{
-			Result.AppendToString(TEXT("RuntimeGrid"), GetRuntimeGrid());
-			if (bIsForcedNoRuntimeGrid)
-			{
-				Result.AppendFromBool(TEXT("IsForcedNoRuntimeGrid"), bIsForcedNoRuntimeGrid);
-			}
-		}
-
-		if (GetHLODLayer() != GetActorDesc()->GetHLODLayer())
-		{
-			Result.AppendToString(TEXT("HLODLayer"), GetHLODLayer());
-			if (bIsForceNoHLODLayer)
-			{
-				Result.AppendFromBool(TEXT("IsForceNoHLODLayer"), bIsForceNoHLODLayer);
-			}
-		}
-
-		if (GetActorIsHLODRelevant() != GetActorDesc()->GetActorIsHLODRelevant())
-		{
-			Result.AppendFromBool(TEXT("HLODRelevant"), GetActorIsHLODRelevant());
-			if (bIsForcedHLODIrrelevant)
-			{
-				Result.AppendFromBool(TEXT("IsForcedHLODIrrelevant"), bIsForcedHLODIrrelevant);
-			}
-		}
-
-		if (ActorDescMode >= FWorldPartitionActorDesc::EToStringMode::Full)
-		{
-			TArray<const UDataLayerInstance*> DataLayerInstances;
-			if (GetRuntimeDataLayerInstancesFromNamesFunc(GetRuntimeDataLayerInstanceNames().ToArray(), DataLayerInstances))
-			{
-				TArray<FName> DataLayerInstanceDisplayNames;
-				Algo::Transform(DataLayerInstances, DataLayerInstanceDisplayNames, [&](const UDataLayerInstance* DataLayerInstance)
-				{
-					return FName(*DataLayerInstance->GetDataLayerFullName());
-				});
-				if ((DataLayerInstanceDisplayNames.Num() != GetActorDesc()->GetDataLayers().Num()) ||
-					(!TSet(DataLayerInstanceDisplayNames).Includes(TSet(GetActorDesc()->GetDataLayers()))))
-				{
-					Result.AppendFromString(TEXT("DataLayers"), DataLayerInstanceDisplayNames.IsEmpty() ? TEXT("<Empty>") : FString::JoinBy(DataLayerInstanceDisplayNames, TEXT(","), [&](const FName& DataLayerName) { return DataLayerName.ToString(); }));
-					if (bIsForcedNoDataLayers)
-					{
-						Result.AppendFromBool(TEXT("IsForcedNoDataLayers"), bIsForcedNoDataLayers);
-					}
-				}
-			}
-		}
+		Result += FString::Printf(TEXT(" View=(RuntimeGrid=%s RuntimeHLODLayer=%s bIsForcedNonSpatiallyLoaded=%s bIsForcedNoRuntimeGrid=%s bIsForcedNoDataLayers=%s bIsForceNoHLODLayer=%s bIsForcedHLODIrrelevant=%s)"), 
+			ResolvedRuntimeGrid.IsSet() ? *ResolvedRuntimeGrid->ToString() : TEXT("none"),
+			RuntimeHLODLayer.IsSet() ? *RuntimeHLODLayer->ToString() : TEXT("none"),
+			*LexToString(bIsForcedNonSpatiallyLoaded),
+			*LexToString(bIsForcedNoRuntimeGrid),
+			*LexToString(bIsForcedNoDataLayers),
+			*LexToString(bIsForceNoHLODLayer),
+			*LexToString(bIsForcedHLODIrrelevant));
 	}
-
-	FWorldPartitionActorDescStringBuilder FinalResult(ActorDescMode);
-	if (ActorDescViewMode == FStreamingGenerationActorDescView::EToStringMode::ViewOnly)
-	{
-		if (Result.Len())
-		{
-			FinalResult.AppendToString(TEXT("Guid"), GetGuid(), false);
-			FinalResult.Append(Result.ToString());
-		}
-		return FinalResult.ToString();
-	}
-	
-	FinalResult.Append(Super::ToString(ActorDescMode));
-	if (Result.Len())
-	{
-		FinalResult.Append(TEXT(" View=("));
-		FinalResult.Append(Result.ToString());
-		FinalResult.Append(TEXT(" )"));
-	}
-	return FinalResult.ToString();
+	return Result;
 }
 
 const TArray<FGuid>& FStreamingGenerationActorDescView::GetEditorReferences() const
@@ -454,11 +365,6 @@ void FStreamingGenerationActorDescView::AddForcedInvalidReference(const FStreami
 	}
 }
 
-void FStreamingGenerationActorDescView::SetIsSpatiallyLoaded(bool bValue)
-{
-	bIsSpatiallyLoaded = bValue;
-}
-
 void FStreamingGenerationActorDescView::SetForcedNonSpatiallyLoaded()
 {
 	if (!bIsForcedNonSpatiallyLoaded)
@@ -498,8 +404,7 @@ void FStreamingGenerationActorDescView::SetForcedNoDataLayers()
 
 void FStreamingGenerationActorDescView::SetRuntimeDataLayerInstanceNames(const FDataLayerInstanceNames& InRuntimeDataLayerInstanceNames)
 {
-	check(!InRuntimeDataLayerInstanceNames.IsForcedEmptyNonExternalDataLayers() ||
-		(RuntimeDataLayerInstanceNames.IsSet() && (RuntimeDataLayerInstanceNames->IsForcedEmptyNonExternalDataLayers() == InRuntimeDataLayerInstanceNames.IsForcedEmptyNonExternalDataLayers())));
+	check(!InRuntimeDataLayerInstanceNames.IsForcedEmptyNonExternalDataLayers())
 	RuntimeDataLayerInstanceNames = InRuntimeDataLayerInstanceNames;
 	if (bIsForcedNoDataLayers)
 	{
@@ -661,15 +566,17 @@ class FWorldPartitionStreamingGenerator
 					if (bContainsUnfilteredActors)
 					{
 						FActorSetInstance& ActorSetInstance = ActorSetInstances.Emplace_GetRef();
+						const FContainerCollectionInstanceDescriptor::FPerInstanceData& PerInstanceData = ContainerCollectionInstanceDescriptor.GetPerInstanceData(ReferenceActorDescView.GetGuid());
+
 						ActorSetInstance.ActorSetContainerInstance = &ActorSetContainer;
 						ActorSetInstance.ActorSet = &ActorSet;
 						ActorSetInstance.FilteredActors = FilteredActors;
 						ActorSetInstance.ContainerID = ContainerCollectionInstanceDescriptor.ID;
 						ActorSetInstance.Transform = ContainerCollectionInstanceDescriptor.Transform;
-						ActorSetInstance.bIsSpatiallyLoaded = ReferenceActorDescView.GetIsSpatiallyLoaded(); //PerInstanceData.bIsSpatiallyLoaded;
+						ActorSetInstance.bIsSpatiallyLoaded = PerInstanceData.bIsSpatiallyLoaded;
 						ActorSetInstance.ContentBundleID = ContainerCollectionInstanceDescriptor.ContentBundleID;
-						ActorSetInstance.RuntimeGrid = ReferenceActorDescView.GetRuntimeGrid(); //PerInstanceData.RuntimeGrid;
-						ActorSetInstance.DataLayers = StreamingGenerator->GetRuntimeDataLayerInstances(ReferenceActorDescView.GetRuntimeDataLayerInstanceNames().ToArray());
+						ActorSetInstance.RuntimeGrid = PerInstanceData.RuntimeGrid;
+						ActorSetInstance.DataLayers = StreamingGenerator->GetRuntimeDataLayerInstances(PerInstanceData.DataLayers);
 
 						ActorSetInstance.Bounds.Init();
 						ActorSetInstance.ForEachActor([this, &ActorSetInstance](const FGuid& ActorGuid)
@@ -780,15 +687,69 @@ class FWorldPartitionStreamingGenerator
 		/** List of actor clusters for this descriptor */
 		TArray<TArray<FGuid>> Clusters;
 
-		struct FCombinedData
+		struct FPerInstanceData
 		{
 			bool bIsSpatiallyLoaded;
 			FName RuntimeGrid;
-			FDataLayerInstanceNames RuntimeDataLayerInstanceNames;
+			TArray<FName> DataLayers;
+
+			inline bool operator==(const FPerInstanceData& Other) const
+			{
+				// Assumes DataLayers are sorted
+				return
+					(bIsSpatiallyLoaded == Other.bIsSpatiallyLoaded) &&
+					(RuntimeGrid == Other.RuntimeGrid) &&
+					(DataLayers == Other.DataLayers);
+			}
+
+			inline bool operator!=(const FPerInstanceData& Other) const
+			{
+				return !operator==(Other);
+			}
+
+			friend inline uint32 GetTypeHash(const FPerInstanceData& InPerInstanceData)
+			{
+				FHashBuilder HashBuilder;
+				HashBuilder << InPerInstanceData.bIsSpatiallyLoaded << InPerInstanceData.RuntimeGrid << InPerInstanceData.DataLayers;
+				return HashBuilder.GetHash();
+			}
 		};
 
-		/** Data that contains the result of combining parent's FCombinedData with ContainerCollectionInstanceView */
-		FCombinedData ContainerCombinedData;
+		void AddPerInstanceData(const FGuid& ActorGuid, const FPerInstanceData& ActorInstanceData)
+		{
+			if (ActorInstanceData != InstanceData)
+			{
+				const FSetElementId UniquePerInstanceDataId = UniquePerInstanceData.Add(ActorInstanceData);
+				PerInstanceData.Emplace(ActorGuid, UniquePerInstanceDataId);
+			}
+		}
+
+		FPerInstanceData& GetPerInstanceData(const FGuid& ActorGuid)
+		{
+			if (const FSetElementId* PerInstanceDataId = PerInstanceData.Find(ActorGuid))
+			{
+				check(UniquePerInstanceData.IsValidId(*PerInstanceDataId));
+				return UniquePerInstanceData[*PerInstanceDataId];
+			}
+
+			return InstanceData;
+		}
+
+		const FPerInstanceData& GetPerInstanceData(const FGuid& ActorGuid) const
+		{
+			if (const FSetElementId* PerInstanceDataId = PerInstanceData.Find(ActorGuid))
+			{
+				check(UniquePerInstanceData.IsValidId(*PerInstanceDataId));
+				return UniquePerInstanceData[*PerInstanceDataId];
+			}
+
+			return InstanceData;
+		}
+
+		/** Per instance data */
+		FPerInstanceData InstanceData;
+		TSet<FPerInstanceData> UniquePerInstanceData;
+		TMap<FGuid, FSetElementId> PerInstanceData;
 
 		/** Map of actor descriptor mutators */
 		TMap<FGuid, FActorDescViewMutator> ActorDescViewMutators;
@@ -1145,16 +1106,15 @@ class FWorldPartitionStreamingGenerator
 	void CreateActorDescriptorViewsRecursive(FContainerCollectionInstanceDescriptor&& InContainerCollectionInstanceDescriptor)
 	{
 		// Inherited parent per-instance data logic
-		auto InheritParentContainerData = [this](const FContainerCollectionInstanceDescriptor& ParentContainerCollectionInstanceDescriptor, const FStreamingGenerationActorDescView& InActorDescView)
+		auto InheritParentContainerPerInstanceData = [this](const FContainerCollectionInstanceDescriptor& ParentContainerCollectionInstanceDescriptor, const FStreamingGenerationActorDescView& InActorDescView)
 		{
-			const FContainerCollectionInstanceDescriptor::FCombinedData& InParentData = ParentContainerCollectionInstanceDescriptor.ContainerCombinedData;
-			FContainerCollectionInstanceDescriptor::FCombinedData OutCombinedData;
+			FContainerCollectionInstanceDescriptor::FPerInstanceData ResultPerInstanceData;
 
 			// Apply AND logic on spatially loaded flag
-			OutCombinedData.bIsSpatiallyLoaded = InActorDescView.GetIsSpatiallyLoaded() && InParentData.bIsSpatiallyLoaded;
+			ResultPerInstanceData.bIsSpatiallyLoaded = InActorDescView.GetIsSpatiallyLoaded() && ParentContainerCollectionInstanceDescriptor.InstanceData.bIsSpatiallyLoaded;
 
 			// Runtime grid is inherited from the main world if the actor has its runtime grid set to none.
-			OutCombinedData.RuntimeGrid = (ParentContainerCollectionInstanceDescriptor.ID.IsMainContainer() || InParentData.RuntimeGrid.IsNone()) ? InActorDescView.GetRuntimeGrid() : InParentData.RuntimeGrid;
+			ResultPerInstanceData.RuntimeGrid = (ParentContainerCollectionInstanceDescriptor.ID.IsMainContainer() || ParentContainerCollectionInstanceDescriptor.InstanceData.RuntimeGrid.IsNone()) ? InActorDescView.GetRuntimeGrid() : ParentContainerCollectionInstanceDescriptor.InstanceData.RuntimeGrid;
 
 			// Set RuntimeGrid for Custom HLOD Actor based on actor's HLOD Layer to have it directly included in the appropriate grid
 			if (InActorDescView.GetActorNativeClass()->IsChildOf<AWorldPartitionCustomHLOD>())
@@ -1163,19 +1123,27 @@ class FWorldPartitionStreamingGenerator
 				{
 					if (HLODLayer->GetLayerType() == EHLODLayerType::CustomHLODActor)
 					{
-						FName ResolvedRuntimeGrid = GetResolvedRuntimeGridForHLODLayer(OutCombinedData.RuntimeGrid, InActorDescView.GetHLODLayer());
+						FName ResolvedRuntimeGrid = GetResolvedRuntimeGridForHLODLayer(ResultPerInstanceData.RuntimeGrid, InActorDescView.GetHLODLayer());
 						if (!ResolvedRuntimeGrid.IsNone())
 						{
-							OutCombinedData.RuntimeGrid = ResolvedRuntimeGrid;
+							ResultPerInstanceData.RuntimeGrid = ResolvedRuntimeGrid;
 						}
 					}
 				}
 			}
 
 			// Data layers are accumulated down the hierarchy chain, since level instances supports data layers assignation on actors
-			OutCombinedData.RuntimeDataLayerInstanceNames = InActorDescView.GetRuntimeDataLayerInstanceNames();
-			OutCombinedData.RuntimeDataLayerInstanceNames.Append(InParentData.RuntimeDataLayerInstanceNames);
-			return OutCombinedData;
+			ResultPerInstanceData.DataLayers = InActorDescView.GetRuntimeDataLayerInstanceNames().ToArray();
+			ResultPerInstanceData.DataLayers.Append(ParentContainerCollectionInstanceDescriptor.InstanceData.DataLayers);
+			ResultPerInstanceData.DataLayers.Sort(FNameFastLess());
+
+			if (ParentContainerCollectionInstanceDescriptor.InstanceData.DataLayers.Num())
+			{
+				// Remove potential duplicates from sorted data layers array
+				ResultPerInstanceData.DataLayers.SetNum(Algo::Unique(ResultPerInstanceData.DataLayers));
+			}
+
+			return ResultPerInstanceData;
 		};
 
 		// Hold on to ID
@@ -1253,7 +1221,7 @@ class FWorldPartitionStreamingGenerator
 				// Since Content Bundles streaming generation happens in its own context, all actor set instances must have the same content bundle GUID for now, so Level Instances
 				// placed inside a Content Bundle will propagate their Content Bundle GUID to child instances.
 				SubContainerInstanceDescriptor.ContentBundleID = ContainerCollectionInstanceDescriptor.ContentBundleID;
-				SubContainerInstanceDescriptor.ContainerCombinedData = InheritParentContainerData(ContainerCollectionInstanceDescriptor, ContainerCollectionInstanceView);
+				SubContainerInstanceDescriptor.InstanceData = InheritParentContainerPerInstanceData(ContainerCollectionInstanceDescriptor, ContainerCollectionInstanceView);
 				SubContainerInstanceDescriptor.HLODLayer = ContainerCollectionInstanceView.GetHLODLayer().IsValid() ? ContainerCollectionInstanceView.GetHLODLayer() : ContainerCollectionInstanceDescriptor.HLODLayer;
 				SubContainerInstanceDescriptor.bIsHLODRelevant = ContainerCollectionInstanceView.GetActorIsHLODRelevant() && ContainerCollectionInstanceDescriptor.bIsHLODRelevant;
 
@@ -1278,13 +1246,12 @@ class FWorldPartitionStreamingGenerator
 			ParentContainerCollection.Bounds += ContainerCollectionInstanceDescriptor.Bounds;
 		}
 
-		// Apply parent container data
-		ContainerCollectionInstanceDescriptor.ActorDescViewMap->ForEachActorDescView([&ContainerCollectionInstanceDescriptor, &InheritParentContainerData](FStreamingGenerationActorDescView& ActorDescView)
+		// Apply per-instance data
+		ContainerCollectionInstanceDescriptor.PerInstanceData.Reserve(ContainerCollectionInstanceDescriptor.ActorDescViewMap->Num());
+		ContainerCollectionInstanceDescriptor.ActorDescViewMap->ForEachActorDescView([&ContainerCollectionInstanceDescriptor, &InheritParentContainerPerInstanceData](FStreamingGenerationActorDescView& ActorDescView)
 		{
-			const FContainerCollectionInstanceDescriptor::FCombinedData CombinedData = InheritParentContainerData(ContainerCollectionInstanceDescriptor, ActorDescView);
-			ActorDescView.SetIsSpatiallyLoaded(CombinedData.bIsSpatiallyLoaded);
-			ActorDescView.SetRuntimeGrid(CombinedData.RuntimeGrid);
-			ActorDescView.SetRuntimeDataLayerInstanceNames(CombinedData.RuntimeDataLayerInstanceNames);
+			const FContainerCollectionInstanceDescriptor::FPerInstanceData PerInstanceData = InheritParentContainerPerInstanceData(ContainerCollectionInstanceDescriptor, ActorDescView);
+			ContainerCollectionInstanceDescriptor.AddPerInstanceData(ActorDescView.GetGuid(), PerInstanceData);
 		});
 	}
 
@@ -1300,7 +1267,7 @@ class FWorldPartitionStreamingGenerator
 		MainContainerCollectionInstance.ClusterMode = EContainerClusterMode::Partitioned;
 		MainContainerCollectionInstance.OwnerName = TEXT("MainContainer");
 		MainContainerCollectionInstance.ContentBundleID = InContainerInstanceCollection.GetContentBundleGuid();
-		MainContainerCollectionInstance.ContainerCombinedData.bIsSpatiallyLoaded = true; // Since we apply AND logic on spatially loaded flag recursively, startup value must be true
+		MainContainerCollectionInstance.InstanceData.bIsSpatiallyLoaded = true; // Since we apply AND logic on spatially loaded flag recursively, startup value must be true
 		MainContainerCollectionInstance.HLODLayer = WorldPartitionContext ? FSoftObjectPath(WorldPartitionContext->GetDefaultHLODLayer()) : FSoftObjectPath();
 		MainContainerCollectionInstance.bIsHLODRelevant = true;
 
@@ -1776,18 +1743,19 @@ class FWorldPartitionStreamingGenerator
 
 					for (const auto& [ActorGuid, ActorDescViewMutator] : ActorDescViewMutators)
 					{
-						if (FStreamingGenerationActorDescView* ActorDescView = ContainerCollectionInstanceDescriptor.ActorDescViewMap->FindByGuid(ActorGuid))
-						{
-							if (ActorDescViewMutator.bIsSpatiallyLoaded.IsSet())
-							{
-								ActorDescView->SetIsSpatiallyLoaded(ActorDescViewMutator.bIsSpatiallyLoaded.GetValue());
-							}
+						FContainerCollectionInstanceDescriptor::FPerInstanceData PerInstanceData = ContainerCollectionInstanceDescriptor.GetPerInstanceData(ActorGuid);
 
-							if (ActorDescViewMutator.RuntimeGrid.IsSet())
-							{
-								ActorDescView->SetRuntimeGrid(ActorDescViewMutator.RuntimeGrid.GetValue());
-							}
+						if (ActorDescViewMutator.bIsSpatiallyLoaded.IsSet())
+						{
+							PerInstanceData.bIsSpatiallyLoaded = ActorDescViewMutator.bIsSpatiallyLoaded.GetValue();
 						}
+
+						if (ActorDescViewMutator.RuntimeGrid.IsSet())
+						{
+							PerInstanceData.RuntimeGrid = ActorDescViewMutator.RuntimeGrid.GetValue();
+						}
+
+						ContainerCollectionInstanceDescriptor.AddPerInstanceData(ActorGuid, PerInstanceData);
 					}
 
 					TArray<FActorContainerID> ChildContainersIDs;
@@ -1841,16 +1809,18 @@ class FWorldPartitionStreamingGenerator
 
 			ContainerCollectionInstanceDescriptor.ActorDescViewMap->ForEachActorDescView([this, &ContainerCollectionInstanceDescriptor, &NbErrorsDetected, PassType](FStreamingGenerationActorDescView& ActorDescView)
 			{
+				FContainerCollectionInstanceDescriptor::FPerInstanceData& PerInstanceData = ContainerCollectionInstanceDescriptor.GetPerInstanceData(ActorDescView.GetGuid());
+
 				// Report invalid grid usage by spatially loaded actors
-				if (ActorDescView.GetIsSpatiallyLoaded() && !IsValidGrid(ActorDescView.GetRuntimeGrid(), ActorDescView.GetActorNativeClass()))
+				if (PerInstanceData.bIsSpatiallyLoaded && !IsValidGrid(PerInstanceData.RuntimeGrid, ActorDescView.GetActorNativeClass()))
 				{
 					if (PassType == EPassType::ErrorReporting)
 					{
-						ErrorHandler->OnInvalidRuntimeGrid(ActorDescView, ActorDescView.GetRuntimeGrid());
+						ErrorHandler->OnInvalidRuntimeGrid(ActorDescView, PerInstanceData.RuntimeGrid);
 					}
 					else
 					{
-						ActorDescView.SetRuntimeGrid(NAME_None);
+						PerInstanceData.RuntimeGrid = NAME_None;
 					}
 
 					NbErrorsDetected++;
@@ -1860,7 +1830,7 @@ class FWorldPartitionStreamingGenerator
 				// Validate that the HLOD layer + runtime grid combination is expected.
 				if (IWorldPartitionEditorModule::Get().GetRequireExplicitHLODLayerPartitionAssignation())
 				{
-				    if (ActorDescView.GetIsSpatiallyLoaded() && ActorDescView.GetHLODLayer().IsValid() && !IsValidHLODLayer(ActorDescView.GetRuntimeGrid(), ActorDescView.GetHLODLayer()))
+				    if (ActorDescView.GetIsSpatiallyLoaded() && ActorDescView.GetHLODLayer().IsValid() && !IsValidHLODLayer(PerInstanceData.RuntimeGrid, ActorDescView.GetHLODLayer()))
 				    {
 					    if (PassType == EPassType::ErrorReporting)
 					    {
@@ -2074,9 +2044,6 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FWorldPartitionStreamingGenerator::DumpStateLog);
 
-		// Force mode to EToStringMode::Full when running automated tests
-		FWorldPartitionActorDesc::EToStringMode Mode = GIsAutomationTesting ? FWorldPartitionActorDesc::EToStringMode::Full : FWorldPartitionActorDesc::EToStringMode::Compact;
-
 		// Build the containers tree representation
 		TMultiMap<FActorContainerID, FActorContainerID> InvertedContainersHierarchy;
 		for (auto& [ContainerID, ContainerCollectionInstanceDescriptor] : ContainerCollectionInstanceDescriptorsMap)
@@ -2102,32 +2069,47 @@ public:
 
 			UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Container: %s"), *ContainerPackageName));
 
-			const UActorDescContainerInstance* Container = ContainerCollectionInstanceDescriptor.ContainerInstanceCollection->GetBaseContainerInstance();
-			if (Container->GetContainer()->GetActorDescCount())
+			if (ContainerCollectionInstanceDescriptor.ActorDescViewMap->Num())
 			{
 				UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("ActorDescs:")));
 
-				FActorDescList::FGuidActorDescMap SortedActorsByGuid = Container->GetContainer()->GetActorsByGuid();
-				SortedActorsByGuid.KeySort([](const FGuid& GuidA, const FGuid& GuidB) { return GuidA < GuidB; });
+				TMap<FGuid, FStreamingGenerationActorDescView*> SortedActorDescViewMap = ContainerCollectionInstanceDescriptor.ActorDescViewMap->ActorDescViewsByGuid;
+				SortedActorDescViewMap.KeySort([](const FGuid& GuidA, const FGuid& GuidB) { return GuidA < GuidB; });
 
-				for (auto& [ActorGuid, ActorDesc] : SortedActorsByGuid)
+				for (auto& [ActorGuid, ActorDescView] : SortedActorDescViewMap)
 				{
-					Ar.Print(*((*ActorDesc)->ToString(Mode)));
+					Ar.Print(*ActorDescView->ToString(FWorldPartitionActorDesc::EToStringMode::Compact));
+				}
+			}
+
+			if (ContainerCollectionInstanceDescriptor.Clusters.Num())
+			{
+				UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Clusters:")));
+
+				TArray<TArray<FGuid>> SortedClusters = ContainerCollectionInstanceDescriptor.Clusters;
+				for (TArray<FGuid>& ActorGuids : SortedClusters)
+				{
+					ActorGuids.Sort([](const FGuid& GuidA, const FGuid& GuidB) { return GuidA < GuidB; });
+				}
+				SortedClusters.Sort([](const TArray<FGuid>& GuidA, const TArray<FGuid>& GuidB) { return GuidA[0] < GuidB[0]; });
+
+				int ClusterIndex = 0;
+				for (TArray<FGuid>& ActorGuids : SortedClusters)
+				{
+					UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("[%3d]"), ClusterIndex++));
+					for (const FGuid& ActorGuid : ActorGuids)
+					{
+						const FStreamingGenerationActorDescView& ActorDescView = ContainerCollectionInstanceDescriptor.ActorDescViewMap->FindByGuidChecked(ActorGuid);
+						Ar.Print(*ActorDescView.ToString(FWorldPartitionActorDesc::EToStringMode::Compact));
+					}
 				}
 			}
 		}
 
-		TSet<uint64> UniqueClusters;
-		auto GetRuntimeDataLayerInstancesFromNames = [this](const TArray<FName>& InDataLayerInstanceNames, TArray<const UDataLayerInstance*>& OutDataLayerInstances)
-		{
-			OutDataLayerInstances = GetRuntimeDataLayerInstances(InDataLayerInstanceNames);
-			return true;
-		};
-
 		Ar.Printf(TEXT("ContainerInstances:"));
-		auto DumpContainerInstances = [this, &InvertedContainersHierarchy, &Ar, Mode, &GetRuntimeDataLayerInstancesFromNames, &UniqueClusters](const FActorContainerID& ContainerID)
+		auto DumpContainerInstances = [this, &InvertedContainersHierarchy, &Ar](const FActorContainerID& ContainerID)
 		{
-			auto DumpContainerInstancesRecursive = [this, &InvertedContainersHierarchy, &Ar, Mode, &GetRuntimeDataLayerInstancesFromNames, &UniqueClusters](const FActorContainerID& ContainerID, auto& RecursiveFunc) -> void
+			auto DumpContainerInstancesRecursive = [this, &InvertedContainersHierarchy, &Ar](const FActorContainerID& ContainerID, auto& RecursiveFunc) -> void
 			{
 				const FContainerCollectionInstanceDescriptor& ContainerInstanceDescriptor = ContainerCollectionInstanceDescriptorsMap.FindChecked(ContainerID);
 
@@ -2140,68 +2122,6 @@ public:
 					Ar.Printf(TEXT("   Transform: %s"), *ContainerInstanceDescriptor.Transform.ToString());
 					Ar.Printf(TEXT("   Container: %s"), *ContainerInstanceDescriptor.ContainerInstanceCollection->GetBaseContainerInstancePackageName().ToString());
 					Ar.Printf(TEXT("HLODRelevant: %s"), ContainerInstanceDescriptor.bIsHLODRelevant ? TEXT("true") : TEXT("false"));
-
-					if (ContainerInstanceDescriptor.Clusters.Num())
-					{
-						TArray<TArray<FGuid>> SortedClusters = ContainerInstanceDescriptor.Clusters;
-						for (TArray<FGuid>& ActorGuids : SortedClusters)
-						{
-							ActorGuids.Sort([](const FGuid& GuidA, const FGuid& GuidB) { return GuidA < GuidB; });
-						}
-						SortedClusters.Sort([](const TArray<FGuid>& GuidA, const TArray<FGuid>& GuidB) { return GuidA[0] < GuidB[0]; });
-
-						FHashBuilder HashBuilder;
-						for (TArray<FGuid>& ActorGuids : SortedClusters)
-						{
-							for (const FGuid& ActorGuid : ActorGuids)
-							{
-								HashBuilder << ActorGuid;
-							}
-						}
-						const uint64 ClustersHash = HashBuilder.GetHash();
-						bool bIsAlreadySet = false;
-						UniqueClusters.Add(ClustersHash, &bIsAlreadySet);
-						
-						UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Clusters (Hash:%llX)%s"), ClustersHash, bIsAlreadySet ? TEXT("") : TEXT(":")));
-
-						if (!bIsAlreadySet)
-						{
-							int ClusterIndex = 0;
-							for (TArray<FGuid>& ActorGuids : SortedClusters)
-							{
-								UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("[%3d]"), ClusterIndex++));
-								for (const FGuid& ActorGuid : ActorGuids)
-								{
-									const FStreamingGenerationActorDescView& ActorDescView = ContainerInstanceDescriptor.ActorDescViewMap->FindByGuidChecked(ActorGuid);
-									Ar.Print(*ActorDescView.ToString(FWorldPartitionActorDesc::EToStringMode::Guid));
-								}
-							}
-						}
-					}
-
-					TArray<FString> ActorDescViews;
-					if (ContainerInstanceDescriptor.ActorDescViewMap->Num())
-					{
-						TMap<FGuid, FStreamingGenerationActorDescView*> SortedActorDescViewMap = ContainerInstanceDescriptor.ActorDescViewMap->ActorDescViewsByGuid;
-						SortedActorDescViewMap.KeySort([](const FGuid& GuidA, const FGuid& GuidB) { return GuidA < GuidB; });
-						for (auto& [ActorGuid, ActorDescView] : SortedActorDescViewMap)
-						{
-							FString ActorDescViewResult = ActorDescView->ToString(FStreamingGenerationActorDescView::EToStringMode::ViewOnly, Mode, GetRuntimeDataLayerInstancesFromNames);
-							if (ActorDescViewResult.Len())
-							{
-								ActorDescViews.Add(MoveTemp(ActorDescViewResult));
-							}
-						}
-					}
-
-					if (ActorDescViews.Num())
-					{
-						UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("ActorDescViews:")));
-						for (const FString& ActorDescView : ActorDescViews)
-						{
-							Ar.Print(*ActorDescView);
-						}
-					}
 				}
 
 				TArray<FActorContainerID> ChildContainersIDs;

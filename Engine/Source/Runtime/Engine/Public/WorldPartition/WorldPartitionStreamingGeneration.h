@@ -44,12 +44,6 @@ public:
 		FTopLevelAssetPath NativeClass;
 	};
 
-	enum class EToStringMode : uint8
-	{
-		ViewOnly,
-		Full
-	};
-
 	FStreamingGenerationActorDescView(const FStreamingGenerationActorDescViewMap& InActorDescViewMap, const FWorldPartitionActorDescInstance* InActorDescInstance, bool bInUnsaved = false)
 		: FStreamingGenerationActorDescView(InActorDescInstance)
 	{
@@ -78,7 +72,6 @@ public:
 
 	ENGINE_API void AddForcedInvalidReference(const FStreamingGenerationActorDescView* ReferenceView);
 	ENGINE_API const FInvalidReference* GetInvalidReference(const FGuid& InGuid) const;
-	ENGINE_API void SetIsSpatiallyLoaded(bool bValue);
 	ENGINE_API void SetForcedNonSpatiallyLoaded();
 	ENGINE_API void SetForcedNoRuntimeGrid();
 	ENGINE_API void SetForcedNoDataLayers();
@@ -106,8 +99,6 @@ public:
 	}
 
 private:
-	ENGINE_API FString ToString(EToStringMode ActorDescViewMode, FWorldPartitionActorDesc::EToStringMode ActorDescMode, TFunctionRef<bool(const TArray<FName>&, TArray<const UDataLayerInstance*>&)> GetRuntimeDataLayerInstancesFromNamesFunc) const;
-
 	const FStreamingGenerationActorDescViewMap* ActorDescViewMap;
 	const FStreamingGenerationActorDescView* ParentView;
 
@@ -127,7 +118,6 @@ private:
 	TOptional<FName> ResolvedRuntimeGrid;
 	TOptional<FDataLayerInstanceNames> ResolvedDataLayerInstanceNames;
 	TOptional<FDataLayerInstanceNames> RuntimeDataLayerInstanceNames;
-	TOptional<bool> bIsSpatiallyLoaded;
 	TOptional<TArray<FGuid>> RuntimeReferences;
 	TOptional<FSoftObjectPath> RuntimeHLODLayer;
 	TArray<FGuid> EditorReferences;

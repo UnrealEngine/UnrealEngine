@@ -540,72 +540,121 @@ void FWorldPartitionActorDesc::RegisterActorDescDeprecator(TSubclassOf<AActor> A
 
 FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 {
-	FWorldPartitionActorDescStringBuilder Result(Mode);
-	Result.AppendToString(TEXT("Guid"), Guid, false);
+	TStringBuilder<1024> Result;
+	const TCHAR LineStart = (Mode == EToStringMode::ForDiff) ? TEXT('\t') : TEXT(' ');
+	const TCHAR* LineEnd = (Mode == EToStringMode::ForDiff) ? LINE_TERMINATOR : nullptr;
+	
+	Result.Appendf(TEXT("Guid:%s%s"), *Guid.ToString(), LineEnd ? LineEnd : TEXT(""));
+
+	auto Append = [&Result, LineStart, LineEnd](const TCHAR* Name, const TCHAR* Value)
+	{
+		Result.AppendChar(LineStart);
+		Result.Append(Name);
+		Result.AppendChar(TEXT(':'));
+		Result.Append(Value);
+
+		if (LineEnd)
+		{
+			Result.Append(LineEnd);
+		}
+	};
+
+	auto AppendFromString = [&Append](const TCHAR* Name, const FString& Value)
+	{
+		Append(Name, *Value);
+	};
+
+	auto AppendToString = [&Append, &AppendFromString]<typename Type>(const TCHAR* Name, const Type& Value)
+	{
+		if constexpr (std::is_same_v<Type, FBox>)
+		{
+			if (!Value.IsValid)
+			{
+				Append(Name, TEXT("IsValid=false"));
+				return;
+			}
+		}
+
+		if constexpr (std::is_same_v<Type, FWorldPartitionRelativeBounds>)
+		{
+			if (!Value.IsValid())
+			{
+				Append(Name, TEXT("IsValid=false"));
+				return;
+			}
+		}
+
+		AppendFromString(Name, Value.ToString());
+	};
+
+	auto AppendFromBool = [&Append, Mode](const TCHAR* Name, bool bValue)
+	{
+		Append(Name, *LexToString(bValue));
+	};
 
 	if (Mode >= EToStringMode::Compact)
 	{
 		if (BaseClass.IsValid())
 		{
-			Result.AppendToString(TEXT("BaseClass"), BaseClass);
+			AppendToString(TEXT("BaseClass"), BaseClass);
 		}
 
-		Result.AppendToString(TEXT("NativeClass"), NativeClass);
-		Result.AppendFromString(TEXT("Name"), GetActorNameString());
+		AppendToString(TEXT("NativeClass"), NativeClass);
+		AppendFromString(TEXT("Name"), GetActorNameString());
 
 		if (Mode >= EToStringMode::Verbose)
 		{
-			Result.AppendToString(TEXT("ActorPackage"), ActorPackage);
-			Result.AppendToString(TEXT("ActorPath"), ActorPath);
+			AppendToString(TEXT("ActorPackage"), ActorPackage);
+			AppendToString(TEXT("ActorPath"), ActorPath);
 		}
 
 		if (ComponentDescs.Num())
 		{
-			Result.AppendFromString(TEXT("Components"), FString::JoinBy(ComponentDescs, TEXT(","),
+			AppendFromString(TEXT("Components"), FString::JoinBy(ComponentDescs, TEXT(","), 
 				[&](const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc)
 				{
 					return ComponentDesc->ToString();
 				}));
 		}
 
-		Result.AppendToString(TEXT("Label"), GetActorLabel());
-		Result.AppendFromBool(TEXT("SpatiallyLoaded"), bIsSpatiallyLoaded);
-		Result.AppendToString(TEXT("EditorBounds"), EditorBounds);
-		Result.AppendToString(TEXT("EditorBoundsRelative"), EditorBoundsRelative);
-		Result.AppendToString(TEXT("RuntimeBounds"), RuntimeBounds);
-		Result.AppendToString(TEXT("RuntimeBoundsRelative"), RuntimeBoundsRelative);
-		Result.AppendToString(TEXT("RuntimeGrid"), RuntimeGrid);
-		Result.AppendFromBool(TEXT("EditorOnly"), bActorIsEditorOnly);
-		Result.AppendFromBool(TEXT("RuntimeOnly"), bActorIsRuntimeOnly);
-		Result.AppendFromBool(TEXT("HLODRelevant"), bActorIsHLODRelevant);
-		Result.AppendFromBool(TEXT("ListedInSceneOutliner"), bActorIsListedInSceneOutliner);
-		Result.AppendFromBool(TEXT("IsMainWorldOnly"), IsMainWorldOnly());
+		AppendToString(TEXT("Label"), GetActorLabel());
+		AppendFromBool(TEXT("SpatiallyLoaded"), bIsSpatiallyLoaded);
+		AppendToString(TEXT("EditorBounds"), EditorBounds);
+		AppendToString(TEXT("EditorBoundsRelative"), EditorBoundsRelative);
+		AppendToString(TEXT("RuntimeBounds"), RuntimeBounds);
+		AppendToString(TEXT("RuntimeBoundsRelative"), RuntimeBoundsRelative);
+		AppendToString(TEXT("RuntimeGrid"), RuntimeGrid);
+		AppendFromBool(TEXT("EditorOnly"), bActorIsEditorOnly);
+		AppendFromBool(TEXT("RuntimeOnly"), bActorIsRuntimeOnly);
+		AppendFromBool(TEXT("HLODRelevant"), bActorIsHLODRelevant);
+		AppendFromBool(TEXT("ListedInSceneOutliner"), bActorIsListedInSceneOutliner);
+		AppendFromBool(TEXT("IsMainWorldOnly"), IsMainWorldOnly());
 
 		if (ParentActor.IsValid())
 		{
-			Result.AppendToString(TEXT("Parent"), ParentActor);
+			AppendToString(TEXT("Parent"), ParentActor);
 		}
 
 		if (HLODLayer.IsValid())
 		{
-			Result.AppendToString(TEXT("HLODLayer"), HLODLayer);
+			AppendToString(TEXT("HLODLayer"), HLODLayer);
 		}
 
 		if (!FolderPath.IsNone())
 		{
-			Result.AppendToString(TEXT("FolderPath"), FolderPath);
+			AppendToString(TEXT("FolderPath"), FolderPath);
 		}
 
 		if (FolderGuid.IsValid())
 		{
-			Result.AppendToString(TEXT("FolderGuid"), FolderGuid);
+			AppendToString(TEXT("FolderGuid"), FolderGuid);
 		}
 
 		if (Mode >= EToStringMode::Full)
 		{
 			if (References.Num())
 			{
-				Result.AppendFromString(TEXT("References"), FString::JoinBy(References, TEXT(","),
+				AppendFromString(TEXT("References"), FString::JoinBy(References, TEXT(","), 
 					[&](const FGuid& ReferenceGuid)
 					{
 						return ReferenceGuid.ToString();
@@ -614,7 +663,7 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 
 			if (EditorOnlyReferences.Num())
 			{
-				Result.AppendFromString(TEXT("EditorOnlyReferences"), FString::JoinBy(EditorOnlyReferences, TEXT(","),
+				AppendFromString(TEXT("EditorOnlyReferences"), FString::JoinBy(EditorOnlyReferences, TEXT(","), 
 					[&](const FGuid& ReferenceGuid)
 					{
 						return ReferenceGuid.ToString();
@@ -623,7 +672,7 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 
 			if (Tags.Num())
 			{
-				Result.AppendFromString(TEXT("Tags"), FString::JoinBy(Tags, TEXT(","),
+				AppendFromString(TEXT("Tags"), FString::JoinBy(Tags, TEXT(","), 
 					[&](const FName& TagName)
 					{
 						return TagName.ToString();
@@ -632,12 +681,12 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 
 			if (Properties.Num())
 			{
-				Result.AppendToString(TEXT("Properties"), Properties);
+				AppendToString(TEXT("Properties"), Properties);
 			}
 
 			if (DataLayers.Num())
 			{
-				Result.AppendFromString(TEXT("DataLayers"), FString::JoinBy(DataLayers, TEXT(","),
+				AppendFromString(TEXT("DataLayers"), FString::JoinBy(DataLayers, TEXT(","), 
 					[&](const FName& DataLayerName)
 					{
 						return DataLayerName.ToString();
@@ -646,7 +695,7 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 
 			if (ExternalDataLayerAsset.IsValid())
 			{
-				Result.AppendToString(TEXT("ExternalDataLayerAsset"), ExternalDataLayerAsset);
+				AppendToString(TEXT("ExternalDataLayerAsset"), ExternalDataLayerAsset);
 			}
 		}
 	}
@@ -1122,39 +1171,6 @@ void FWorldPartitionActorDesc::FixupStreamingBounds()
 		UE_LOG(LogWorldPartition, Log, TEXT("Invalid streaming bounds for actor descriptor '%s'"), *ToString(EToStringMode::Compact));
 		RuntimeBounds.Init();		
 		EditorBounds.Init();
-	}
-}
-
-FWorldPartitionActorDescStringBuilder::FWorldPartitionActorDescStringBuilder(FWorldPartitionActorDesc::EToStringMode InMode)
-	: Mode(InMode)
-	, LineStart((Mode == FWorldPartitionActorDesc::EToStringMode::ForDiff) ? TEXT('\t') : TEXT(' '))
-	, LineEnd((Mode == FWorldPartitionActorDesc::EToStringMode::ForDiff) ? LINE_TERMINATOR : nullptr)
-{
-}
-
-void FWorldPartitionActorDescStringBuilder::AppendFromString(const TCHAR* Name, const FString& Value, bool bUseLineStart)
-{
-	AppendPair(Name, *Value, bUseLineStart);
-}
-
-void FWorldPartitionActorDescStringBuilder::AppendFromBool(const TCHAR* Name, bool bValue, bool bUseLineStart)
-{
-	AppendPair(Name, *LexToString(bValue), bUseLineStart);
-}
-
-void FWorldPartitionActorDescStringBuilder::AppendPair(const TCHAR* Name, const TCHAR* Value, bool bUseLineStart)
-{
-	if (bUseLineStart)
-	{
-		AppendChar(LineStart);
-	}
-	Append(Name);
-	AppendChar(TEXT(':'));
-	Append(Value);
-
-	if (LineEnd)
-	{
-		Append(LineEnd);
 	}
 }
 
