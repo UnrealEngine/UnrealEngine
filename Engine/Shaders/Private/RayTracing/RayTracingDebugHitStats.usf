@@ -3,7 +3,7 @@
 #include "../Common.ush"
 #include "RayTracingDebugUtils.ush"
 
-#include "/Engine/Shared/RayTracingDebugDefinitions.h"
+#include "/Engine/Shared/RaytracingDebugDefinitions.h"
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 
 uint OpaqueOnly;

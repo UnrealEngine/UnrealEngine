@@ -604,7 +604,7 @@ struct FRayTracingProcessFeedbackCS : public FGlobalShader
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FRayTracingProcessFeedbackCS, "/Engine/Private/Raytracing/RayTracingFeedback.usf", "RayTracingProcessFeedbackCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRayTracingProcessFeedbackCS, "/Engine/Private/RayTracing/RayTracingFeedback.usf", "RayTracingProcessFeedbackCS", SF_Compute);
 
 struct FRayTracingUpdateGeometryHitCountCS : public FGlobalShader
 {
@@ -640,7 +640,7 @@ struct FRayTracingUpdateGeometryHitCountCS : public FGlobalShader
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FRayTracingUpdateGeometryHitCountCS, "/Engine/Private/Raytracing/RayTracingFeedback.usf", "RayTracingUpdateGeometryHitCountCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRayTracingUpdateGeometryHitCountCS, "/Engine/Private/RayTracing/RayTracingFeedback.usf", "RayTracingUpdateGeometryHitCountCS", SF_Compute);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FFeedbackReadbackPassParameters, )
 	RDG_BUFFER_ACCESS(HandleBuffer, ERHIAccess::CopySrc)
