@@ -71,6 +71,7 @@ class FComposeMeshEdgesPS : public FGlobalShader
 
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		
+		SHADER_PARAMETER(float, Gamma)
 		SHADER_PARAMETER(float, Opacity)
 		
 		RENDER_TARGET_BINDING_SLOTS()
@@ -457,6 +458,7 @@ void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 	PassParameters->DepthTexture = SceneDepth.Texture;
 	PassParameters->DepthSampler = PointClampSampler;
 	PassParameters->DepthTextureJitter = FVector2f(View.TemporalJitterPixels);
+	PassParameters->Gamma = GEngine->DisplayGamma;
 	PassParameters->Opacity = ViewSettings.Opacity;
 
 	for (int32 i = 0; i < int32(NumMSAASamples); i++)
