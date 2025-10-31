@@ -27,7 +27,7 @@ public:
 	~FPerParticleDampVelocity() = default;
 
 	void UpdatePositionBasedState(const FSolverParticles& Particles, const int32 Offset, const int32 Range);
-	void UpdatePositionBasedState(const FSolverParticlesRange& Particles);
+	UE_INTERNAL CHAOS_API void UpdatePositionBasedState(const FSolverParticlesRange& Particles);
 
 	// Apply damping without first checking for kinematic particles
 	void ApplyFast(FSolverParticles& Particles, const FSolverReal /*Dt*/, const int32 Index) const
@@ -52,7 +52,7 @@ public:
 		return LocalDampingSpace == EChaosSoftsLocalDampingSpace::CenterOfMass;
 	}
 
-	void SetProperties(
+	UE_INTERNAL CHAOS_API void SetProperties(
 		const FCollectionPropertyConstFacade& PropertyCollection,
 		const FSolverVec3& ReferenceLocation,
 		const FSolverVec3& ReferenceVelocity,
