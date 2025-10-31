@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIM.h"
 
@@ -6,7 +6,6 @@
 #include "Misc/SlateIMManager.h"
 #include "Misc/SlateIMSlotData.h"
 #include "Misc/SlateIMWidgetScope.h"
-#include "SSearchableComboBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSlider.h"
@@ -566,96 +565,6 @@ namespace SlateIM
 				ProgressBarWidget->SetStyle(ProgressBarStyle);
 			}
 		}
-	}
-
-	bool SearchableComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
-	{
-		FWidgetScope<SSearchableComboBox> Scope;
-		TSharedPtr<SSearchableComboBox> ComboWidget = Scope.GetWidget();
-		
-		using FComboBoxData = FSlateIMDataStore<TArray<TSharedPtr<FString>>>;
-		
-		auto BuildComboOptions = [&]()
-		{
-			TArray<TSharedPtr<FString>> Options;
-			Options.Reserve(ComboItems.Num());
-
-			for (const FString& Item : ComboItems)
-			{
-				Options.Add(MakeShared<FString>(Item));
-			}
-			return Options;
-		};
-
-		bool bValueChanged = false;
-		if (!ComboWidget)
-		{
-
-			TSharedRef<STextBlock> ComboText = SNew(STextBlock);
-			TSharedRef<FComboBoxData> WidgetIMData = MakeShared<FComboBoxData>(BuildComboOptions());
-
-			SAssignNew(ComboWidget, SSearchableComboBox)
-			.OptionsSource(&WidgetIMData->Data)
-			.InitiallySelectedItem(WidgetIMData->Data.IsValidIndex(InOutSelectedItemIndex) ? WidgetIMData->Data[InOutSelectedItemIndex] : nullptr)
-			.ComboBoxStyle(InComboStyle ? InComboStyle : &FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>("ComboBox"))
-			.Content()[ComboText]
-			.OnSelectionChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
-			{
-				FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
-			})
-			.OnGenerateWidget_Lambda([] (TSharedPtr<FString> InItem)
-			{
-				return SNew(STextBlock)
-					.Text(FText::FromString(*InItem));
-			});
-
-			const TAttribute<FText> ComboTextAttribute = TAttribute<FText>::CreateLambda(
-				[WeakComboWidget = ComboWidget->AsWeak()]()
-				{
-					if (TSharedPtr<SSearchableComboBox> PinnedComboWidget = StaticCastSharedPtr<SSearchableComboBox>(WeakComboWidget.Pin()))
-					{
-						TSharedPtr<FString> SelectedText = PinnedComboWidget->GetSelectedItem();
-						if (SelectedText.IsValid())
-						{
-							return FText::FromString(*SelectedText);
-						}
-					}
-
-					return FText::FromString(TEXT("Select..."));
-				}
-			);
-
-			ComboText->SetText(ComboTextAttribute);
-
-			ComboWidget->AddMetadata(WidgetIMData);
-
-			Scope.UpdateWidget(ComboWidget);
-		}
-		else
-		{
-			TSharedPtr<FComboBoxData> ComboBoxData = ComboWidget->GetMetaData<FComboBoxData>();
-			if (bForceRefresh)
-			{
-				ComboBoxData->Data = BuildComboOptions();
-				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen() && ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
-				{
-					ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
-				}
-			}
-			else
-			{
-				bValueChanged = Scope.IsActivatedThisFrame();
-				if (bValueChanged)
-				{
-					TSharedPtr<FString> SelectedItem = ComboWidget->GetSelectedItem();
-					const int32 NewSelectedIndex = SelectedItem.IsValid() ? ComboBoxData->Data.IndexOfByKey(SelectedItem) : INDEX_NONE;
-					UE_LOG(LogSlateIM, Verbose, TEXT("Combo Selection Changed %d -> %d"), InOutSelectedItemIndex, NewSelectedIndex);
-					InOutSelectedItemIndex = NewSelectedIndex;
-				}
-			}
-		}
-
-		return bValueChanged;
 	}
 
 	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
