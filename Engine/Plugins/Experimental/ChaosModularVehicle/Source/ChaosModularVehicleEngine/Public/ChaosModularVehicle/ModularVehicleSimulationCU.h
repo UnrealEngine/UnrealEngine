@@ -37,10 +37,10 @@ namespace Chaos
 {
 	class FClusterUnionPhysicsProxy;
 	class FSingleParticlePhysicsProxy;
-	DECLARE_MULTICAST_DELEGATE_SixParams(FModularVehicleSimulationCallback, float, const FModularVehicleAsyncInput&, FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
-	
 }
 
+class FModularVehicleSimulation;
+DECLARE_MULTICAST_DELEGATE_EightParams(FModularVehicleSimulationCallback, FModularVehicleSimulation*, UWorld*, float, const FModularVehicleAsyncInput&, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
 
 class FModularVehicleSimulation
 {
@@ -138,7 +138,7 @@ public:
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
 	
-	Chaos::FModularVehicleSimulationCallback VehicleSimulationCallback;
+	FModularVehicleSimulationCallback VehicleSimulationCallback;
 };
 
 #undef UE_API
