@@ -30,13 +30,8 @@ namespace uLang
         using FunctionType = uLang::TFunction<void(ParamTypes...)>;
         using SubscriberId = EventSubscriberId;
 
-        template <
-            typename FunctorType,
-            typename = typename TEnableIf<
-                !TIsTFunction<typename TDecay<FunctorType>::Type>::Value &&
-                Private::TFuncCanBindToFunctor<void(ParamTypes...), FunctorType>::Value
-            >::Type
-        >
+        template <typename FunctorType>
+        requires (!TIsTFunction<typename TDecay<FunctorType>::Type>::Value && Private::TFuncCanBindToFunctor<void(ParamTypes...), FunctorType>::Value)
         SubscriberId Subscribe(FunctorType&& InFunc)
         {
             _Listeners.Emplace(SRegisteredListener{ _NextId, FunctionType(InFunc) });

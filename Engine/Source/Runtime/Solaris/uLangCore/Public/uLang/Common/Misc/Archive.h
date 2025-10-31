@@ -30,7 +30,8 @@ public:
 
     // Convenience operator for serializing integers and floats
     template<class T>
-    ULANG_FORCEINLINE friend typename TEnableIf<TIsArithmetic<T>::Value, CArchive&>::Type operator<<(CArchive& Ar, T& Value) { Ar.Serialize(&Value, sizeof(Value)); return Ar; }
+    requires (TIsArithmetic<T>::Value)
+    ULANG_FORCEINLINE friend CArchive& operator<<(CArchive& Ar, T& Value) { Ar.Serialize(&Value, sizeof(Value)); return Ar; }
 
     // Convenience operator for serializing a string
     ULANG_FORCEINLINE friend CArchive& operator<<(CArchive& Ar, CUTF8String& Value)

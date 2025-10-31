@@ -5,7 +5,6 @@
 
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Containers/RangeView.h"
-#include "uLang/Common/Templates/Conditionals.h"
 #include "uLang/Common/Templates/Invoke.h"
 #include "uLang/Common/Templates/TypeTraits.h"
 #include "uLang/Common/Memory/MemoryOps.h"
@@ -26,7 +25,8 @@ namespace uLang
  * Generically gets the data pointer of a contiguous container
  * Named differently from GetData() in UnrealTemplate.h to avoid ambiguous overload resolution.
  */
-template<typename T, typename = typename TEnableIf<TIsContiguousContainer<T>::Value>::Type>
+template<typename T>
+requires (TIsContiguousContainer<T>::Value)
 auto ULangGetData(T&& Container) -> decltype(Container.GetData())
 {
     return Container.GetData();
@@ -54,7 +54,8 @@ constexpr FirstIterator ULangGetData(const TRangeView<FirstIterator, LastIterato
 * Generically gets the number of items in a contiguous container
  * Named differently from GetNum() in UnrealTemplate.h to avoid ambiguous overload resolution.
 */
-template<typename T, typename = typename TEnableIf<TIsContiguousContainer<T>::Value>::Type>
+template<typename T>
+requires (TIsContiguousContainer<T>::Value)
 size_t ULangGetNum(T&& Container)
 {
     return (size_t)Container.Num();
@@ -127,7 +128,7 @@ template <typename T>
 struct TUseBitwiseSwap
 {
     // We don't use bitwise swapping for 'register' types because this will force them into memory and be slower.
-    enum { Value = !(__is_enum(T) || TIsPointer<T>::Value || TIsArithmetic<T>::Value) };
+    static constexpr bool Value = !(__is_enum(T) || TIsPointer<T>::Value || TIsArithmetic<T>::Value);
 };
 
 
@@ -135,7 +136,8 @@ struct TUseBitwiseSwap
  * Swap two values.  Assumes the types are trivially relocatable.
  */
 template <typename T>
-inline typename TEnableIf<TUseBitwiseSwap<T>::Value>::Type Swap(T& A, T& B)
+requires (TUseBitwiseSwap<T>::Value)
+inline void Swap(T& A, T& B)
 {
     if (ULANG_LIKELY(&A != &B))
     {
@@ -149,7 +151,8 @@ inline typename TEnableIf<TUseBitwiseSwap<T>::Value>::Type Swap(T& A, T& B)
 }
 
 template <typename T>
-inline typename TEnableIf<!TUseBitwiseSwap<T>::Value>::Type Swap(T& A, T& B)
+requires (!TUseBitwiseSwap<T>::Value)
+inline void Swap(T& A, T& B)
 {
     T Temp = uLang::Move(A);
     A = uLang::Move(B);
@@ -220,7 +223,8 @@ private:
 template <typename Function>
 struct TGuard : private CNoncopyable
 {
-    template <typename... TArgs, typename = TEnableIfT<std::is_constructible_v<Function, TArgs&&...>>>
+    template <typename... TArgs>
+    requires (std::is_constructible_v<Function, TArgs&&...>)
     explicit TGuard(TArgs&&... Args)
         : _Function(uLang::ForwardArg<TArgs>(Args)...)
     {

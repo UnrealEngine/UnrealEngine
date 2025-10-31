@@ -9,6 +9,8 @@
 #include "uLang/Common/Misc/MathUtils.h"
 #include "uLang/Common/Templates/Sorting.h"
 
+#include <type_traits>
+
 namespace uLang
 {
 
@@ -22,16 +24,13 @@ namespace Private
         using FromElementType = typename FromArrayType::ElementType;
         using ToElementType = typename ToArrayType::ElementType;
 
-        enum
-        {
-            Value =
-                TAreTypesEqual<FromAllocatorType, ToAllocatorType>::Value && // Allocators must be equal
-                TContainerTraits<FromArrayType>::MoveWillEmptyContainer &&   // A move must be allowed to leave the source array empty
-                (
-                    TAreTypesEqual         <ToElementType, FromElementType>::Value || // The element type of the container must be the same, or...
-                    TIsBitwiseConstructible<ToElementType, FromElementType>::Value    // ... the element type of the source container must be bitwise constructible from the element type in the destination container
-                )
-        };
+        static constexpr bool Value =
+            TAreTypesEqual<FromAllocatorType, ToAllocatorType>::Value && // Allocators must be equal
+            TContainerTraits<FromArrayType>::MoveWillEmptyContainer &&   // A move must be allowed to leave the source array empty
+            (
+                TAreTypesEqual         <ToElementType, FromElementType>::Value || // The element type of the container must be the same, or...
+                TIsBitwiseConstructible<ToElementType, FromElementType>::Value    // ... the element type of the source container must be bitwise constructible from the element type in the destination container
+            );
     };
 }
 
@@ -184,7 +183,8 @@ private:
      * @param FromArray Array to move from.
      */
     template <typename FromArrayType, typename ToArrayType>
-    static ULANG_FORCEINLINE typename TEnableIf<Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value>::Type MoveOrCopy(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax)
+    requires (Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value)
+    static ULANG_FORCEINLINE void MoveOrCopy(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax)
     {
         ToArray._ElementStorage.MoveToEmpty(FromArray._ElementStorage);
 
@@ -205,7 +205,8 @@ private:
      *                   at the end of the array in the number of elements.
      */
     template <typename FromArrayType, typename ToArrayType>
-    static ULANG_FORCEINLINE typename TEnableIf<!Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value>::Type MoveOrCopy(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax)
+    requires (!Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value)
+    static ULANG_FORCEINLINE void MoveOrCopy(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax)
     {
         ToArray._ElementStorage.SetRawAllocator(FromArray._ElementStorage.GetRawAllocator());
         ToArray.CopyToEmpty(FromArray.GetData(), FromArray.Num(), PrevMax, 0);
@@ -222,7 +223,8 @@ private:
      *                   at the end of the array in the number of elements.
      */
     template <typename FromArrayType, typename ToArrayType>
-    static ULANG_FORCEINLINE typename TEnableIf<Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value>::Type MoveOrCopyWithSlack(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax, int32_t ExtraSlack)
+    requires (Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value)
+    static ULANG_FORCEINLINE void MoveOrCopyWithSlack(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax, int32_t ExtraSlack)
     {
         MoveOrCopy(ToArray, FromArray, PrevMax);
 
@@ -240,7 +242,8 @@ private:
      *                   at the end of the array in the number of elements.
      */
     template <typename FromArrayType, typename ToArrayType>
-    static ULANG_FORCEINLINE typename TEnableIf<!Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value>::Type MoveOrCopyWithSlack(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax, int32_t ExtraSlack)
+    requires (!Private::TCanMoveTArrayPointersBetweenArrayTypes<FromArrayType, ToArrayType>::Value)
+    static ULANG_FORCEINLINE void MoveOrCopyWithSlack(ToArrayType& ToArray, FromArrayType& FromArray, int32_t PrevMax, int32_t ExtraSlack)
     {
         ToArray._ElementStorage.SetRawAllocator(FromArray._ElementStorage.GetRawAllocator());
         ToArray.CopyToEmpty(FromArray.GetData(), FromArray.Num(), PrevMax, ExtraSlack);
@@ -2078,11 +2081,10 @@ private:
 
 protected:
 
-    using ElementStorageType = typename TChooseClass<
+    using ElementStorageType = typename std::conditional_t<
         ElementAllocatorType::NeedsElementType,
         typename ElementAllocatorType::template ForElementType<ElementType>,
-        typename ElementAllocatorType::ForAnyElementType
-        >::Result;
+        typename ElementAllocatorType::ForAnyElementType>;
 
     ElementStorageType _ElementStorage;
     int32_t            _ArrayNum;
@@ -2101,20 +2103,20 @@ using TArrayA = TArrayG<ElementType, TDefaultElementAllocator<CInstancedRawAlloc
 template <typename ElementType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsZeroConstructType<TArrayG<ElementType, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct };
+    static constexpr bool Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct;
 };
 
 template <typename ElementType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TContainerTraits<TArrayG<ElementType, ElementAllocatorType, RawAllocatorArgsType...>> : public TContainerTraitsBase<TArrayG<ElementType, ElementAllocatorType, RawAllocatorArgsType...>>
 {
     static_assert(TAllocatorTraits<ElementAllocatorType>::SupportsMove, "TArrayG no longer supports move-unaware allocators");
-    enum { MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove };
+    static constexpr bool MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove;
 };
 
 template <typename ElementType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsContiguousContainer<TArrayG<ElementType, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 

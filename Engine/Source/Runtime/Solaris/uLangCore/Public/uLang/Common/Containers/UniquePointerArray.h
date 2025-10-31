@@ -598,18 +598,17 @@ public:
     }
 
     /**
-     * Adds new items to the end of the array, possibly reallocating the whole
-     * array to fit. The new items will be zeroed.
+     * Adds a new item to the end of the array, possibly reallocating the whole
+     * array to fit. The new item will be zeroed.
      *
      * Caution, AddZeroed() will create elements without calling the
      * constructor and this is not appropriate for element types that require
      * a constructor to function properly.
      *
-     * @param  Count  The number of new items to add.
      * @return Index to the first of the new items.
      * @see Add, AddDefaulted, AddUnique, Append, Insert
      */
-    int32_t AddZeroed(int32_t Count = 1)
+    int32_t AddZeroed()
     {
         return _PointerStorage.AddZeroed();
     }
@@ -709,9 +708,11 @@ public:
     /**
      * Casts TUPtrArray<T>& -> TUPtrArray<U>& if T is castable to U.
      */
-    template<class OtherElementType, bool OtherAllowNull = AllowNull, typename = typename TEnableIf<TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull)>::Type>
+    template<class OtherElementType, bool OtherAllowNull = AllowNull>
+    requires (TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull))
     ULANG_FORCEINLINE TUPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() { return *reinterpret_cast<TUPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
-    template<class OtherElementType, bool OtherAllowNull = AllowNull, typename = typename TEnableIf<TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull)>::Type>
+    template<class OtherElementType, bool OtherAllowNull = AllowNull>
+    requires (TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull))
     ULANG_FORCEINLINE const TUPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() const { return *reinterpret_cast<const TUPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
 
 public:
@@ -777,20 +778,20 @@ using TURefArrayA = TUPtrArrayG<ElementType, false, TDefaultElementAllocator<CIn
 template <typename ElementType, bool AllowNull, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsZeroConstructType<TUPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct };
+    static constexpr bool Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct;
 };
 
 template <typename ElementType, bool AllowNull, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TContainerTraits<TUPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>> : public TContainerTraitsBase<TUPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
     static_assert(TAllocatorTraits<ElementAllocatorType>::SupportsMove, "TUPtrArray no longer supports move-unaware allocators");
-    enum { MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove };
+    static constexpr bool MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove;
 };
 
 template <typename ElementType, bool AllowNull, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsContiguousContainer<TUPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 }

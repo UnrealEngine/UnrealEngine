@@ -19,7 +19,8 @@ public:
 
     ULANG_FORCEINLINE TUPtrG(NullPtrType NullPtr = nullptr) : _Object(nullptr), _Allocator(DefaultInit) { static_assert(AllowNull, "Cannot default construct a unique reference, as it is not allowed to be null."); }
     ULANG_FORCEINLINE TUPtrG(TUPtrG && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { Other._Object = nullptr; } // Note: We null here even when AllowNull==false since 99% likely will be destructed immediately after anyway
-    template<class OtherObjectType, bool OtherAllowNull, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value && (AllowNull || !OtherAllowNull)>::Type>
+    template<class OtherObjectType, bool OtherAllowNull>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value && (AllowNull || !OtherAllowNull))
     ULANG_FORCEINLINE TUPtrG(TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { Other._Object = nullptr; } // Note: We null here even when AllowNull==false since 99% likely will be destructed immediately after anyway
     ULANG_FORCEINLINE ~TUPtrG() { if (_Object) Release(); }
 
@@ -39,7 +40,8 @@ public:
 
     ULANG_FORCEINLINE TUPtrG & operator=(NullPtrType) { Reset(); return *this; }
     ULANG_FORCEINLINE TUPtrG & operator=(TUPtrG && Other) { return AssignMove(ForwardArg<TUPtrG>(Other)); }
-    template<class OtherObjectType, bool OtherAllowNull, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value && (AllowNull || !OtherAllowNull)>::Type>
+    template<class OtherObjectType, bool OtherAllowNull>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value && (AllowNull || !OtherAllowNull))
     ULANG_FORCEINLINE TUPtrG & operator=(TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) { return AssignMove(ForwardArg<TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...>>(Other)); }
 
     // Conversion methods
@@ -69,9 +71,11 @@ public:
         ULANG_ASSERTF(_Object, "Converting null pointer to reference!");
         return reinterpret_cast<const TUPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...>&>(*this);
     }
-    template<class OtherObjectType, typename = typename TEnableIf<TPointerIsStaticCastableFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType>
+    requires (TPointerIsStaticCastableFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TUPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...>& As() { return *reinterpret_cast<TUPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...> *>(this); }
-    template<class OtherObjectType, typename = typename TEnableIf<TPointerIsStaticCastableFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType>
+    requires (TPointerIsStaticCastableFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE const TUPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...>& As() const { return *reinterpret_cast<const TUPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...> *>(this); }
 
     // Comparison operators

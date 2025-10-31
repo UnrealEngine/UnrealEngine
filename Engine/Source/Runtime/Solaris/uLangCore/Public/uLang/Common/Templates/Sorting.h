@@ -87,9 +87,11 @@ struct TDereferenceWrapper
 
     /** Pass through for non-pointer types */
     template<class T>
-    ULANG_FORCEINLINE typename TEnableIf<TIsPointer<T>::Value, bool>::Type operator()(const T A, const T B) const { return _Predicate(*A, *B); }
+    requires (TIsPointer<T>::Value)
+    ULANG_FORCEINLINE bool operator()(const T A, const T B) const { return _Predicate(*A, *B); }
     template<class T>
-    ULANG_FORCEINLINE typename TEnableIf<!TIsPointer<T>::Value, bool>::Type operator()(const T& A, const T& B) const { return _Predicate(A, B); }
+    requires (!TIsPointer<T>::Value)
+    ULANG_FORCEINLINE bool operator()(const T& A, const T& B) const { return _Predicate(A, B); }
 };
 
 }

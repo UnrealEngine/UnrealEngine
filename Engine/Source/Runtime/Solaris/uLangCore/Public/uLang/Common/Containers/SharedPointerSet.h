@@ -286,20 +286,20 @@ using TSRefSetA = TSPtrSetG<ElementType, false, KeyType, TDefaultElementAllocato
 template <typename ElementType, bool AllowNull, typename KeyType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsZeroConstructType<TSPtrSetG<ElementType, AllowNull, KeyType, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct };
+    static constexpr bool Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct;
 };
 
 template <typename ElementType, bool AllowNull, typename KeyType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TContainerTraits<TSPtrSetG<ElementType, AllowNull, KeyType, ElementAllocatorType, RawAllocatorArgsType...>> : public TContainerTraitsBase<TSPtrSetG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    static_assert(TAllocatorTraits<ElementAllocatorType>::SupportsMove, "TSPtrArray no longer supports move-unaware allocators");
-    enum { MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove };
+    static_assert(TAllocatorTraits<ElementAllocatorType>::SupportsMove, "TSPtrSet no longer supports move-unaware allocators");
+    static constexpr bool MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove;
 };
 
 template <typename ElementType, bool AllowNull, typename KeyType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsContiguousContainer<TSPtrSetG<ElementType, AllowNull, KeyType, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 }

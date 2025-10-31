@@ -7,6 +7,7 @@
 #include "uLang/Common/Templates/Storage.h"
 
 #include <string.h>
+#include <type_traits>
 
 // Disable visualization hack for shipping builds.
 #if !ULANG_BUILD_SHIPPING && ULANG_DO_CHECK
@@ -160,7 +161,7 @@ namespace Private
     template <typename T, bool bOnHeap>
     struct TFunction_OwnedObject : public
 #if ULANG_FUNCTION_USES_INLINE_STORAGE
-        TChooseClass<bOnHeap, IFunction_OwnedObject_OnHeap<T>, IFunction_OwnedObject_Inline<T>>::Result
+        std::conditional_t<bOnHeap, IFunction_OwnedObject_OnHeap<T>, IFunction_OwnedObject_Inline<T>>
 #else
         IFunction_OwnedObject_OnHeap<T>
 #endif
@@ -229,16 +230,14 @@ namespace Private
     template <typename T>
     struct TIsNullableBinding
     {
-        enum
-        {
-            Value = TIsPointer<T>::Value || 
-				TIsMemberPointer<T>::Value || 
-				TIsTFunction<T>::Value
-        };
+        static constexpr bool Value = TIsPointer<T>::Value ||
+			TIsMemberPointer<T>::Value ||
+			TIsTFunction<T>::Value;
     };
 
     template <typename T>
-    ULANG_FORCEINLINE typename TEnableIf<TIsNullableBinding<T>::Value, bool>::Type IsBound(const T& Func)
+    requires (TIsNullableBinding<T>::Value)
+    ULANG_FORCEINLINE bool IsBound(const T& Func)
     {
         // Function pointers, data member pointers, member function pointers and TFunctions
         // can all be null/unbound, so test them using their boolean state.
@@ -246,7 +245,8 @@ namespace Private
     }
 
     template <typename T>
-    ULANG_FORCEINLINE typename TEnableIf<!TIsNullableBinding<T>::Value, bool>::Type IsBound(const T& Func)
+    requires (!TIsNullableBinding<T>::Value)
+    ULANG_FORCEINLINE bool IsBound(const T& Func)
     {
         // We can't tell if any other generic callable can be invoked, so just assume they can be.
         return true;
@@ -551,12 +551,8 @@ namespace Private
             }
         }
 
-        template <
-            typename FunctorType,
-            typename = typename TEnableIf<
-                !std::is_same_v<TFunctionRefBase, typename TDecay<FunctorType>::Type>
-            >::Type
-        >
+        template <typename FunctorType>
+        requires (!std::is_same_v<TFunctionRefBase, typename TDecay<FunctorType>::Type>)
         TFunctionRefBase(FunctorType&& InFunc)
         {
             if (auto* Binding = Storage.Bind(ForwardArg<FunctorType>(InFunc)))
@@ -653,11 +649,8 @@ namespace Private
     template <typename FunctorType, typename Ret, typename... ParamTypes>
     struct TFuncCanBindToFunctor<Ret(ParamTypes...), FunctorType>
     {
-        enum
-        {
-            Value = TIsInvocable<FunctorType, ParamTypes...>::Value &&
-                TFunctorReturnTypeIsCompatible<FunctorType, Ret, ParamTypes...>::Value
-        };
+        static constexpr bool Value = TIsInvocable<FunctorType, ParamTypes...>::Value &&
+            TFunctorReturnTypeIsCompatible<FunctorType, Ret, ParamTypes...>::Value;
     };
 
     template <typename FunctorType, typename... ParamTypes>
@@ -766,13 +759,8 @@ public:
     /**
      * Constructor which binds a TFunctionRef to a callable object.
      */
-    template <
-        typename FunctorType,
-        typename = typename TEnableIf<
-            !TIsTFunctionRef<typename TDecay<FunctorType>::Type>::Value &&
-            Private::TFuncCanBindToFunctor<FuncType, typename TDecay<FunctorType>::Type>::Value
-        >::Type
-    >
+    template <typename FunctorType>
+    requires (!TIsTFunctionRef<typename TDecay<FunctorType>::Type>::Value && Private::TFuncCanBindToFunctor<FuncType, typename TDecay<FunctorType>::Type>::Value)
     TFunctionRef(FunctorType&& InFunc)
         : Super(ForwardArg<FunctorType>(InFunc))
     {
@@ -841,13 +829,8 @@ public:
     /**
      * Constructor which binds a TFunction to any function object.
      */
-    template <
-        typename FunctorType,
-        typename = typename TEnableIf<
-            !TIsTFunction<typename TDecay<FunctorType>::Type>::Value &&
-            Private::TFuncCanBindToFunctor<FuncType, FunctorType>::Value
-        >::Type
-    >
+    template <typename FunctorType>
+    requires (!TIsTFunction<typename TDecay<FunctorType>::Type>::Value && Private::TFuncCanBindToFunctor<FuncType, FunctorType>::Value)
     TFunction(FunctorType&& InFunc)
         : Super(ForwardArg<FunctorType>(InFunc))
     {
@@ -936,14 +919,9 @@ public:
     /**
      * Constructor which binds a TFunction to any function object.
      */
-    template <
-        typename FunctorType,
-        typename = typename TEnableIf<
-            Private::TFuncCanBindToFunctor<FuncType, FunctorType>::Value && 
-				!(TIsTUniqueFunction<typename TDecay<FunctorType>::Type>::Value ||
-                  TIsTFunction<typename TDecay<FunctorType>::Type>::Value)
-        >::Type
-    >
+    template <typename FunctorType>
+    requires (Private::TFuncCanBindToFunctor<FuncType, FunctorType>::Value &&
+        !(TIsTUniqueFunction<typename TDecay<FunctorType>::Type>::Value || TIsTFunction<typename TDecay<FunctorType>::Type>::Value))
     TUniqueFunction(FunctorType&& InFunc)
         : Super(ForwardArg<FunctorType>(InFunc))
     {

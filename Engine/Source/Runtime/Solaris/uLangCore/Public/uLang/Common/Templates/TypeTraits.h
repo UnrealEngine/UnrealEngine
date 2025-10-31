@@ -4,7 +4,6 @@
 #pragma once
 
 #include "uLang/Common/Common.h"
-#include "uLang/Common/Templates/Conditionals.h"
 #include <initializer_list>
 #include <type_traits>
 
@@ -34,13 +33,13 @@ struct TAreTypesEqual;
 template<typename, typename>
 struct TAreTypesEqual
 {
-    enum { Value = false };
+    static constexpr bool Value = false;
 };
 
 template<typename A>
 struct TAreTypesEqual<A, A>
 {
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 //------------------------------------------------------------------
@@ -49,7 +48,7 @@ struct TAreTypesEqual<A, A>
 template <typename T>
 struct TIsEnum
 {
-    enum { Value = __is_enum(T) };
+    static constexpr bool Value = __is_enum(T);
 };
 
 //------------------------------------------------------------------
@@ -61,27 +60,27 @@ struct TIsEnum
 template <typename T>
 struct TIsArithmetic
 {
-    enum { Value = false };
+    static constexpr bool Value = false;
 };
 
-template <> struct TIsArithmetic<float>       { enum { Value = true }; };
-template <> struct TIsArithmetic<double>      { enum { Value = true }; };
-template <> struct TIsArithmetic<long double> { enum { Value = true }; };
-template <> struct TIsArithmetic<uint8_t>     { enum { Value = true }; };
-template <> struct TIsArithmetic<uint16_t>    { enum { Value = true }; };
-template <> struct TIsArithmetic<uint32_t>    { enum { Value = true }; };
-template <> struct TIsArithmetic<uint64_t>    { enum { Value = true }; };
-template <> struct TIsArithmetic<int8_t>      { enum { Value = true }; };
-template <> struct TIsArithmetic<int16_t>     { enum { Value = true }; };
-template <> struct TIsArithmetic<int32_t>     { enum { Value = true }; };
-template <> struct TIsArithmetic<int64_t>     { enum { Value = true }; };
-template <> struct TIsArithmetic<bool>        { enum { Value = true }; };
-template <> struct TIsArithmetic<char>        { enum { Value = true }; };
-template <> struct TIsArithmetic<wchar_t>     { enum { Value = true }; };
+template <> struct TIsArithmetic<float>       { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<double>      { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<long double> { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<uint8_t>     { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<uint16_t>    { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<uint32_t>    { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<uint64_t>    { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<int8_t>      { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<int16_t>     { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<int32_t>     { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<int64_t>     { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<bool>        { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<char>        { static constexpr bool Value = true; };
+template <> struct TIsArithmetic<wchar_t>     { static constexpr bool Value = true; };
 
-template <typename T> struct TIsArithmetic<const          T> { enum { Value = TIsArithmetic<T>::Value }; };
-template <typename T> struct TIsArithmetic<      volatile T> { enum { Value = TIsArithmetic<T>::Value }; };
-template <typename T> struct TIsArithmetic<const volatile T> { enum { Value = TIsArithmetic<T>::Value }; };
+template <typename T> struct TIsArithmetic<const          T> { static constexpr bool Value = TIsArithmetic<T>::Value; };
+template <typename T> struct TIsArithmetic<      volatile T> { static constexpr bool Value = TIsArithmetic<T>::Value; };
+template <typename T> struct TIsArithmetic<const volatile T> { static constexpr bool Value = TIsArithmetic<T>::Value; };
 
 //------------------------------------------------------------------
 // From IsIntegral.h
@@ -92,28 +91,28 @@ template <typename T> struct TIsArithmetic<const volatile T> { enum { Value = TI
 template <typename T>
 struct TIsIntegral
 {
-    enum { Value = false };
+    static constexpr bool Value = false;
 };
 
-template <> struct TIsIntegral<         bool>      { enum { Value = true }; };
-template <> struct TIsIntegral<         char>      { enum { Value = true }; };
-template <> struct TIsIntegral<signed   char>      { enum { Value = true }; };
-template <> struct TIsIntegral<unsigned char>      { enum { Value = true }; };
-template <> struct TIsIntegral<         char16_t>  { enum { Value = true }; };
-template <> struct TIsIntegral<         char32_t>  { enum { Value = true }; };
-template <> struct TIsIntegral<         wchar_t>   { enum { Value = true }; };
-template <> struct TIsIntegral<         short>     { enum { Value = true }; };
-template <> struct TIsIntegral<unsigned short>     { enum { Value = true }; };
-template <> struct TIsIntegral<         int>       { enum { Value = true }; };
-template <> struct TIsIntegral<unsigned int>       { enum { Value = true }; };
-template <> struct TIsIntegral<         long>      { enum { Value = true }; };
-template <> struct TIsIntegral<unsigned long>      { enum { Value = true }; };
-template <> struct TIsIntegral<         long long> { enum { Value = true }; };
-template <> struct TIsIntegral<unsigned long long> { enum { Value = true }; };
+template <> struct TIsIntegral<         bool>      { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         char>      { static constexpr bool Value = true; };
+template <> struct TIsIntegral<signed   char>      { static constexpr bool Value = true; };
+template <> struct TIsIntegral<unsigned char>      { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         char16_t>  { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         char32_t>  { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         wchar_t>   { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         short>     { static constexpr bool Value = true; };
+template <> struct TIsIntegral<unsigned short>     { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         int>       { static constexpr bool Value = true; };
+template <> struct TIsIntegral<unsigned int>       { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         long>      { static constexpr bool Value = true; };
+template <> struct TIsIntegral<unsigned long>      { static constexpr bool Value = true; };
+template <> struct TIsIntegral<         long long> { static constexpr bool Value = true; };
+template <> struct TIsIntegral<unsigned long long> { static constexpr bool Value = true; };
 
-template <typename T> struct TIsIntegral<const          T> { enum { Value = TIsIntegral<T>::Value }; };
-template <typename T> struct TIsIntegral<      volatile T> { enum { Value = TIsIntegral<T>::Value }; };
-template <typename T> struct TIsIntegral<const volatile T> { enum { Value = TIsIntegral<T>::Value }; };
+template <typename T> struct TIsIntegral<const          T> { static constexpr bool Value = TIsIntegral<T>::Value; };
+template <typename T> struct TIsIntegral<      volatile T> { static constexpr bool Value = TIsIntegral<T>::Value; };
+template <typename T> struct TIsIntegral<const volatile T> { static constexpr bool Value = TIsIntegral<T>::Value; };
 
 //------------------------------------------------------------------
 // From IsPointer.h
@@ -124,14 +123,14 @@ template <typename T> struct TIsIntegral<const volatile T> { enum { Value = TIsI
 template <typename T>
 struct TIsPointer
 {
-    enum { Value = false };
+    static constexpr bool Value = false;
 };
 
-template <typename T> struct TIsPointer<T*> { enum { Value = true }; };
+template <typename T> struct TIsPointer<T*> { static constexpr bool Value = true; };
 
-template <typename T> struct TIsPointer<const          T> { enum { Value = TIsPointer<T>::Value }; };
-template <typename T> struct TIsPointer<      volatile T> { enum { Value = TIsPointer<T>::Value }; };
-template <typename T> struct TIsPointer<const volatile T> { enum { Value = TIsPointer<T>::Value }; };
+template <typename T> struct TIsPointer<const          T> { static constexpr bool Value = TIsPointer<T>::Value; };
+template <typename T> struct TIsPointer<      volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
+template <typename T> struct TIsPointer<const volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
 
 //------------------------------------------------------------------
 // From IsMemberPointer.h
@@ -142,14 +141,14 @@ template <typename T> struct TIsPointer<const volatile T> { enum { Value = TIsPo
 template <typename T>
 struct TIsMemberPointer
 {
-    enum { Value = false };
+    static constexpr bool Value = false;
 };
 
-template <typename T, typename U> struct TIsMemberPointer<T U::*> { enum { Value = true }; };
+template <typename T, typename U> struct TIsMemberPointer<T U::*> { static constexpr bool Value = true; };
 
-template <typename T> struct TIsMemberPointer<const          T> { enum { Value = TIsPointer<T>::Value }; };
-template <typename T> struct TIsMemberPointer<      volatile T> { enum { Value = TIsPointer<T>::Value }; };
-template <typename T> struct TIsMemberPointer<const volatile T> { enum { Value = TIsPointer<T>::Value }; };
+template <typename T> struct TIsMemberPointer<const          T> { static constexpr bool Value = TIsPointer<T>::Value; };
+template <typename T> struct TIsMemberPointer<      volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
+template <typename T> struct TIsMemberPointer<const volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
 
 //------------------------------------------------------------------
 // From IsPODType.h
@@ -167,7 +166,7 @@ template <typename T> struct TIsMemberPointer<const volatile T> { enum { Value =
 template <typename T>
 struct TIsPODType
 {
-    enum { Value = __is_pod(T) || __is_enum(T) || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
+    static constexpr bool Value = __is_pod(T) || __is_enum(T) || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
 };
 
 #if defined(_MSC_VER) && _MSC_VER >= 1900
@@ -188,13 +187,13 @@ private:
     static uint16_t Test(To*);
 
 public:
-    enum { Value = sizeof(Test((From*)nullptr)) - 1 };
+    static constexpr bool Value = sizeof(Test((From*)nullptr)) - 1;
 };
 
 template <typename T1, typename T2>
 struct TPointerIsStaticCastableFromTo
 {
-    enum { Value = static_cast<size_t>(TPointerIsConvertibleFromTo<T1, T2>::Value) | static_cast<size_t>(TPointerIsConvertibleFromTo<T2, T1>::Value) };
+    static constexpr bool Value = static_cast<size_t>(TPointerIsConvertibleFromTo<T1, T2>::Value) || static_cast<size_t>(TPointerIsConvertibleFromTo<T2, T1>::Value);
 };
 
 class TPointerIsConvertibleFromTo_TestBase
@@ -235,7 +234,7 @@ static_assert(!TPointerIsConvertibleFromTo<void, bool>::Value, "Platform TPointe
 template <typename T, typename... Args>
 struct TIsConstructible
 {
-    enum { Value = __is_constructible(T, Args...) };
+    static constexpr bool Value = __is_constructible(T, Args...);
 };
 
 //------------------------------------------------------------------
@@ -247,7 +246,7 @@ struct TIsConstructible
 template <typename T>
 struct TIsTriviallyDestructible
 {
-    enum { Value = std::is_trivially_destructible_v<T> };
+    static constexpr bool Value = std::is_trivially_destructible_v<T>;
 };
 
 //------------------------------------------------------------------
@@ -261,7 +260,7 @@ struct TIsTriviallyDestructible
 template <typename T>
 struct TIsContiguousContainer
 {
-    enum { Value = false };
+    static constexpr bool Value = false;
 };
 
 template <typename T> struct TIsContiguousContainer<             T& > : TIsContiguousContainer<T> {};
@@ -273,10 +272,10 @@ template <typename T> struct TIsContiguousContainer<const volatile T> : TIsConti
 /**
  * Specialization for C arrays (always contiguous)
  */
-template <typename T, size_t N> struct TIsContiguousContainer<               T[N]> { enum { Value = true }; };
-template <typename T, size_t N> struct TIsContiguousContainer<const          T[N]> { enum { Value = true }; };
-template <typename T, size_t N> struct TIsContiguousContainer<      volatile T[N]> { enum { Value = true }; };
-template <typename T, size_t N> struct TIsContiguousContainer<const volatile T[N]> { enum { Value = true }; };
+template <typename T, size_t N> struct TIsContiguousContainer<               T[N]> { static constexpr bool Value = true; };
+template <typename T, size_t N> struct TIsContiguousContainer<const          T[N]> { static constexpr bool Value = true; };
+template <typename T, size_t N> struct TIsContiguousContainer<      volatile T[N]> { static constexpr bool Value = true; };
+template <typename T, size_t N> struct TIsContiguousContainer<const volatile T[N]> { static constexpr bool Value = true; };
 
 /**
  * Specialization for initializer lists (also always contiguous)
@@ -284,38 +283,30 @@ template <typename T, size_t N> struct TIsContiguousContainer<const volatile T[N
 template <typename T>
 struct TIsContiguousContainer<std::initializer_list<T>>
 {
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 //------------------------------------------------------------------
 // From UnrealTypeTraits.h
 
 /**
- * TIsSame
- *
- * Unreal implementation of std::is_same trait.
- */
-template<typename A, typename B>    struct TIsSame { enum { Value = false }; };
-template<typename T>                struct TIsSame<T, T> { enum { Value = true }; };
-
-/**
  * TIsReferenceType
  */
-template<typename T> struct TIsReferenceType      { enum { Value = false }; };
-template<typename T> struct TIsReferenceType<T&>  { enum { Value = true }; };
-template<typename T> struct TIsReferenceType<T&&> { enum { Value = true }; };
+template<typename T> struct TIsReferenceType      { static constexpr bool Value = false; };
+template<typename T> struct TIsReferenceType<T&>  { static constexpr bool Value = true; };
+template<typename T> struct TIsReferenceType<T&&> { static constexpr bool Value = true; };
 
 /**
  * TIsLValueReferenceType
  */
-template<typename T> struct TIsLValueReferenceType     { enum { Value = false }; };
-template<typename T> struct TIsLValueReferenceType<T&> { enum { Value = true }; };
+template<typename T> struct TIsLValueReferenceType     { static constexpr bool Value = false; };
+template<typename T> struct TIsLValueReferenceType<T&> { static constexpr bool Value = true; };
 
 /**
  * TIsRValueReferenceType
  */
-template<typename T> struct TIsRValueReferenceType      { enum { Value = false }; };
-template<typename T> struct TIsRValueReferenceType<T&&> { enum { Value = true }; };
+template<typename T> struct TIsRValueReferenceType      { static constexpr bool Value = false; };
+template<typename T> struct TIsRValueReferenceType<T&&> { static constexpr bool Value = true; };
 
 /**
  * TIsZeroConstructType
@@ -323,7 +314,7 @@ template<typename T> struct TIsRValueReferenceType<T&&> { enum { Value = true };
 template<typename T>
 struct TIsZeroConstructType
 {
-    enum { Value = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
+    static constexpr bool Value = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
 };
 
 /*-----------------------------------------------------------------------------
@@ -370,7 +361,7 @@ template <typename T>
 struct TCallTraitsBase
 {
 private:
-    enum { PassByValue = ((sizeof(T) <= sizeof(void*)) && TIsPODType<T>::Value) || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
+    static constexpr bool PassByValue = ((sizeof(T) <= sizeof(void*)) && TIsPODType<T>::Value) || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
 
 public:
     using ValueType = T;
@@ -437,7 +428,7 @@ struct TTypeTraitsBase
 
     // There's no good way of detecting this so we'll just assume it to be true for certain known types and expect
     // users to customize it for their custom types.
-    enum { IsBytewiseComparable = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value };
+    static constexpr bool IsBytewiseComparable = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
 };
 
 /**
@@ -451,7 +442,7 @@ template<typename T> struct TTypeTraits : public TTypeTraitsBase<T> {};
 template<typename T> struct TContainerTraitsBase
 {
     // This should be overridden by every container that supports emptying its contents via a move operation.
-    enum { MoveWillEmptyContainer = false };
+    static constexpr bool MoveWillEmptyContainer = false;
 };
 
 template<typename T> struct TContainerTraits : public TContainerTraitsBase<T> {};
@@ -483,14 +474,14 @@ struct TIsBitwiseConstructible
         "TIsBitwiseConstructible is not designed to accept qualified types");
 
     // Assume no bitwise construction in general
-    enum { Value = false };
+    static constexpr bool Value = false;
 };
 
 template <typename T>
 struct TIsBitwiseConstructible<T, T>
 {
     // Ts can always be bitwise constructed from itself if it is trivially copyable.
-    enum { Value = std::is_trivially_copy_constructible_v<T> };
+    static constexpr bool Value = std::is_trivially_copy_constructible_v<T>;
 };
 
 template <typename T, typename U>
@@ -506,18 +497,18 @@ template <typename T>
 struct TIsBitwiseConstructible<const T*, T*>
 {
     // Constructing a const T is the same as constructing a T
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 // Unsigned types can be bitwise converted to their signed equivalents, and vice versa.
 // (assuming two's-complement, which we are)
-template <> struct TIsBitwiseConstructible< uint8_t,   int8_t> { enum { Value = true }; };
-template <> struct TIsBitwiseConstructible<  int8_t,  uint8_t> { enum { Value = true }; };
-template <> struct TIsBitwiseConstructible<uint16_t,  int16_t> { enum { Value = true }; };
-template <> struct TIsBitwiseConstructible< int16_t, uint16_t> { enum { Value = true }; };
-template <> struct TIsBitwiseConstructible<uint32_t,  int32_t> { enum { Value = true }; };
-template <> struct TIsBitwiseConstructible< int32_t, uint32_t> { enum { Value = true }; };
-template <> struct TIsBitwiseConstructible<uint64_t,  int64_t> { enum { Value = true }; };
-template <> struct TIsBitwiseConstructible< int64_t, uint64_t> { enum { Value = true }; };
+template <> struct TIsBitwiseConstructible< uint8_t,   int8_t> { static constexpr bool Value = true; };
+template <> struct TIsBitwiseConstructible<  int8_t,  uint8_t> { static constexpr bool Value = true; };
+template <> struct TIsBitwiseConstructible<uint16_t,  int16_t> { static constexpr bool Value = true; };
+template <> struct TIsBitwiseConstructible< int16_t, uint16_t> { static constexpr bool Value = true; };
+template <> struct TIsBitwiseConstructible<uint32_t,  int32_t> { static constexpr bool Value = true; };
+template <> struct TIsBitwiseConstructible< int32_t, uint32_t> { static constexpr bool Value = true; };
+template <> struct TIsBitwiseConstructible<uint64_t,  int64_t> { static constexpr bool Value = true; };
+template <> struct TIsBitwiseConstructible< int64_t, uint64_t> { static constexpr bool Value = true; };
 
 }

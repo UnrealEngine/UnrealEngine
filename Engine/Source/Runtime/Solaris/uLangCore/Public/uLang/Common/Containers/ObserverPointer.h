@@ -47,21 +47,27 @@ public:
 
     ULANG_FORCEINLINE TOPtr() : _Object(nullptr), _ObserverId(ObserverId_Null) {}
     ULANG_FORCEINLINE TOPtr(const TOPtr & Other) : _Object(Other._Object), _ObserverId(Other._ObserverId) {}
-    template<class OtherObjectType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr(const TOPtr<OtherObjectType> & Other) : _Object(Other._Object), _ObserverId(Other._ObserverId) {}
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) : _Object(SharedPtr.Get()), _ObserverId(GetId(SharedPtr.Get(), SharedPtr.GetAllocator())) {}
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) : _Object(UniquePtr.Get()), _ObserverId(GetId(UniquePtr.Get(), UniquePtr.GetAllocator())) {}
 
     // Assignment
 
     ULANG_FORCEINLINE TOPtr & operator=(const TOPtr & Other) { _Object = Other._Object; _ObserverId = Other._ObserverId; return *this; }
-    template<class OtherObjectType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr & operator=(const TOPtr<OtherObjectType> & Other) { _Object = Other._Object; _ObserverId = Other._ObserverId; return *this; }
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) { _Object = SharedPtr.Get(); _ObserverId = GetId(SharedPtr.Get(), SharedPtr.GetAllocator()); return *this; }
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr & operator=(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) { _Object = UniquePtr.Get(); _ObserverId = GetId(UniquePtr.Get(), UniquePtr.GetAllocator()); return *this; }
 
     // Conversion methods
@@ -142,21 +148,27 @@ public:
 
     ULANG_FORCEINLINE TOPtr() : _Object(nullptr) {}
     ULANG_FORCEINLINE TOPtr(const TOPtr & Other) : _Object(Other._Object) {}
-    template<class OtherObjectType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr(const TOPtr<OtherObjectType> & Other) : _Object(Other._Object) {}
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) : _Object(SharedPtr.Get()) {}
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) : _Object(UniquePtr.Get()) {}
 
     // Assignment
 
     ULANG_FORCEINLINE TOPtr & operator=(const TOPtr & Other) { _Object = Other._Object; return *this; }
-    template<class OtherObjectType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr & operator=(const TOPtr<OtherObjectType> & Other) { _Object = Other._Object; return *this; }
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) { _Object = SharedPtr.Get(); return *this; }
-    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType, typename = typename TEnableIf<TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value>::Type>
+    template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
+    requires (TPointerIsConvertibleFromTo<OtherObjectType, ObjectType>::Value)
     ULANG_FORCEINLINE TOPtr & operator=(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) { _Object = UniquePtr.Get(); return *this; }
 
     // Conversion methods

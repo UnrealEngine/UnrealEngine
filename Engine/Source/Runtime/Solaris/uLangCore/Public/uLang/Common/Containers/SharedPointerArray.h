@@ -40,7 +40,8 @@ public:
     /**
      * Initializer list constructor
      */
-    template<typename OtherElementType, bool OtherAllowNull, typename = typename TEnableIf<std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull)>::Type>
+    template<typename OtherElementType, bool OtherAllowNull>
+    requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
     ULANG_FORCEINLINE TSPtrArrayG(std::initializer_list<TSPtrG<OtherElementType, OtherAllowNull, typename InElementAllocatorType::RawAllocatorType, RawAllocatorArgsType...>> InitList, RawAllocatorArgsType&&... RawAllocatorArgs)
         : _PointerStorage(uLang::ForwardArg<RawAllocatorArgsType>(RawAllocatorArgs)...)
         , _DereferenceFunc(nullptr)
@@ -56,7 +57,8 @@ public:
      *
      * @param Other The source array to copy.
      */
-    template<typename OtherElementType, bool OtherAllowNull, typename = typename TEnableIf<std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull)>::Type>
+    template<typename OtherElementType, bool OtherAllowNull>
+    requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
     ULANG_FORCEINLINE TSPtrArrayG(const TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>& Other)
         : _PointerStorage(Other._PointerStorage)
     {
@@ -83,7 +85,8 @@ public:
      * @param ExtraSlack Tells how much extra memory should be preallocated
      *                   at the end of the array in the number of elements.
      */
-    template<typename OtherElementType, bool OtherAllowNull, typename = typename TEnableIf<std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull)>::Type>
+    template<typename OtherElementType, bool OtherAllowNull>
+    requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
     ULANG_FORCEINLINE TSPtrArrayG(const TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>& Other, int32_t ExtraSlack)
         : _PointerStorage(Other._PointerStorage, ExtraSlack)
     {
@@ -97,7 +100,8 @@ public:
      *
      * @param Other The source array to assign from.
      */
-    template<typename OtherElementType, bool OtherAllowNull, typename = typename TEnableIf<std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull)>::Type>
+    template<typename OtherElementType, bool OtherAllowNull>
+    requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
     TSPtrArrayG& operator=(const TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>& Other)
     {
         if (this != &Other)
@@ -131,7 +135,8 @@ public:
      *
      * @param Other Array to move from.
      */
-    template<typename OtherElementType, bool OtherAllowNull, typename = typename TEnableIf<std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull)>::Type>
+    template<typename OtherElementType, bool OtherAllowNull>
+    requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
     ULANG_FORCEINLINE TSPtrArrayG(TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>&& Other)
         : _PointerStorage(ForwardArg<PointerStorageType>(Other._PointerStorage))
     {
@@ -156,7 +161,8 @@ public:
      * @param ExtraSlack Tells how much extra pointer memory should be preallocated
      *                   at the end of the array in the number of elements.
      */
-    template<class OtherElementType, bool OtherAllowNull, typename = typename TEnableIf<std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull)>::Type>
+    template<class OtherElementType, bool OtherAllowNull>
+    requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
     TSPtrArrayG(TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>&& Other, int32_t ExtraSlack)
         : _PointerStorage(ForwardArg<PointerStorageType>(Other._PointerStorage), ExtraSlack)
     {
@@ -168,7 +174,8 @@ public:
      *
      * @param Other Array to assign and move from.
      */
-    template<class OtherElementType, bool OtherAllowNull, typename = typename TEnableIf<std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull)>::Type>
+    template<class OtherElementType, bool OtherAllowNull>
+    requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
     TSPtrArrayG& operator=(TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>&& Other)
     {
         if (this != &Other)
@@ -829,18 +836,17 @@ public:
     }
 
     /**
-     * Adds new items to the end of the array, possibly reallocating the whole
-     * array to fit. The new items will be zeroed.
+     * Adds a new item to the end of the array, possibly reallocating the whole
+     * array to fit. The new item will be zeroed.
      *
      * Caution, AddZeroed() will create elements without calling the
      * constructor and this is not appropriate for element types that require
      * a constructor to function properly.
      *
-     * @param  Count  The number of new items to add.
      * @return Index to the first of the new items.
      * @see Add, AddDefaulted, AddUnique, Append, Insert
      */
-    int32_t AddZeroed(int32_t Count = 1)
+    int32_t AddZeroed()
     {
         EnableDereference();
         return _PointerStorage.AddZeroed();
@@ -1017,9 +1023,11 @@ public:
     /**
      * Casts TSPtrArray<T>& -> TSPtrArray<U>& if T is castable to U.
      */
-    template<class OtherElementType, bool OtherAllowNull = AllowNull, typename = typename TEnableIf<TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull)>::Type>
+    template<class OtherElementType, bool OtherAllowNull = AllowNull>
+    requires (TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull))
     ULANG_FORCEINLINE TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() { return *reinterpret_cast<TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
-    template<class OtherElementType, bool OtherAllowNull = AllowNull, typename = typename TEnableIf<TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull)>::Type>
+    template<class OtherElementType, bool OtherAllowNull = AllowNull>
+    requires (TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull))
     ULANG_FORCEINLINE const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() const { return *reinterpret_cast<const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
 
 public:
@@ -1145,20 +1153,20 @@ using TSRefArrayA = TSPtrArrayG<ElementType, false, TDefaultElementAllocator<CIn
 template <typename ElementType, bool AllowNull, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsZeroConstructType<TSPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct };
+    static constexpr bool Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct;
 };
 
 template <typename ElementType, bool AllowNull, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TContainerTraits<TSPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>> : public TContainerTraitsBase<TSPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
     static_assert(TAllocatorTraits<ElementAllocatorType>::SupportsMove, "TSPtrArray no longer supports move-unaware allocators");
-    enum { MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove };
+    static constexpr bool MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove;
 };
 
 template <typename ElementType, bool AllowNull, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsContiguousContainer<TSPtrArrayG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 }

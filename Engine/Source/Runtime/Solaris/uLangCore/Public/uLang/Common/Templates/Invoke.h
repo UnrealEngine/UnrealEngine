@@ -17,15 +17,15 @@ namespace uLang
 namespace Private
 {
     template <typename BaseType, typename CallableType>
-    ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable)
-        -> typename TEnableIf<TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value, decltype((CallableType&&)Callable)>::Type
+    requires (TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value)
+    ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable) -> decltype((CallableType&&)Callable)
     {
         return (CallableType&&)Callable;
     }
 
     template <typename BaseType, typename CallableType>
-    ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable)
-        -> typename TEnableIf<!TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value, decltype(*(CallableType&&)Callable)>::Type
+    requires (!TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value)
+    ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable) -> decltype(*(CallableType&&)Callable)
     {
         return *(CallableType&&)Callable;
     }
@@ -131,13 +131,13 @@ namespace Private
     template <typename, typename CallableType, typename... ArgTypes>
     struct TIsInvocableImpl
     {
-        enum { Value = false };
+        static constexpr bool Value = false;
     };
 
     template <typename CallableType, typename... ArgTypes>
     struct TIsInvocableImpl<typename TVoid<decltype(uLang::Invoke(DeclVal<CallableType>(), DeclVal<ArgTypes>()...))>::Type, CallableType, ArgTypes...>
     {
-        enum { Value = true };
+        static constexpr bool Value = true;
     };
 }
 
