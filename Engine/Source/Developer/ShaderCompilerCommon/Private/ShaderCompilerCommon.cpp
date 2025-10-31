@@ -102,7 +102,9 @@ void UE::ShaderCompilerCommon::BuildShaderResourceTable(const FShaderCompilerRes
 
 static bool DoesUniformBufferNeedReflectedMembers(const TMap<FString, FUniformBufferEntry>& UniformBufferMap, FStringView UniformBufferName)
 {
-	if (const FUniformBufferEntry* Entry = UniformBufferMap.FindByHash(GetTypeHash(UniformBufferName), UniformBufferName))
+	FStringView AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));
+
+	if (const FUniformBufferEntry* Entry = UniformBufferMap.FindByHash(GetTypeHash(AdjustedUniformBufferName), AdjustedUniformBufferName))
 	{
 		return EnumHasAnyFlags(Entry->Flags, ERHIUniformBufferFlags::NeedsReflectedMembers);
 	}
@@ -667,14 +669,14 @@ void HandleReflectedRootConstantBuffer(
 }
 
 void HandleReflectedUniformBuffer(
-	const FString& UniformBufferName,
+	FStringView UniformBufferName,
 	int32 ReflectionSlot,
 	int32 BaseIndex,
 	int32 BufferSize,
 	FShaderCompilerOutput& CompilerOutput
 )
 {
-	FString AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));
+	FStringView AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));
 
 	CompilerOutput.ParameterMap.AddParameterAllocation(
 		AdjustedUniformBufferName,

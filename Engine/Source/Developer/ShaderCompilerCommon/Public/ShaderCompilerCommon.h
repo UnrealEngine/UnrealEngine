@@ -240,19 +240,19 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedRootConstantBuffer(
 );
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedUniformBuffer(
-	const FString& UniformBufferName,
+	FStringView UniformBufferName,
 	int32 ReflectionSlot,
 	int32 BaseIndex,
 	int32 BufferSize,
 	FShaderCompilerOutput& CompilerOutput
 );
 
-inline void HandleReflectedUniformBuffer(const FString& UniformBufferName, int32 ReflectionSlot, int32 BufferSize, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, int32 BufferSize, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, BufferSize, CompilerOutput);
 }
 
-inline void HandleReflectedUniformBuffer(const FString& UniformBufferName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, CompilerOutput);
 }
