@@ -464,6 +464,67 @@ FRHIUniformBufferLayout::FRHIUniformBufferLayout(const FRHIUniformBufferLayoutIn
 {
 }
 
+FRHIUniformBuffer::~FRHIUniformBuffer()
+{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	UE::RHI::UniformBufferContentMap::Remove(this);
+#endif
+}
+
+static bool GRHIUniformBufferContentMapEnable = false;
+static FAutoConsoleVariableRef CVarRHIUniformBufferContentMapEnable(
+	TEXT("r.RHI.UniformBufferContentMap.Enable"),
+	GRHIUniformBufferContentMapEnable,
+	TEXT("When true, a copy of each FUniformBuffer content is maintained and updated on CPU inside FRHIUniformBufferContentMap."),
+	ECVF_ReadOnly);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+namespace UE::RHI::UniformBufferContentMap
+{
+	static FCriticalSection CriticalSection;
+	static TMap<const FRHIUniformBuffer*, TArray<uint8>> UniformBufferContentMap;
+
+	void Update(const FRHIUniformBuffer* InUniformBuffer, const void* Contents)
+	{
+		if (GRHIUniformBufferContentMapEnable)
+		{
+			check(InUniformBuffer);
+			FScopeLock ScopeLock(&CriticalSection);
+			if (Contents)
+			{
+				UniformBufferContentMap.Emplace(InUniformBuffer, TArray<uint8>((const uint8*)Contents, InUniformBuffer->GetSize()));
+			}
+			else
+			{
+				UniformBufferContentMap.Emplace(InUniformBuffer, TArray<uint8>());
+			}
+		}
+	}
+
+	void Remove(const FRHIUniformBuffer* InUniformBuffer)
+	{
+		if (GRHIUniformBufferContentMapEnable)
+		{
+			check(InUniformBuffer);
+			FScopeLock ScopeLock(&CriticalSection);
+			UniformBufferContentMap.Remove(InUniformBuffer);
+		}
+	}
+
+	const void* Get(const FRHIUniformBuffer* InUniformBuffer)
+	{
+		if (GRHIUniformBufferContentMapEnable)
+		{
+			check(InUniformBuffer);
+			FScopeLock ScopeLock(&CriticalSection);
+			TArray<uint8>* Result = UniformBufferContentMap.Find(InUniformBuffer);
+			return (Result != nullptr) ? (void*)Result->GetData() : nullptr;
+		}
+		return nullptr;
+	}
+}
+#endif
+
 uint32 FRayTracingPipelineStateInitializer::GetMaxLocalBindingDataSize() const
 {
 	uint32 MaxLocalBindingDataSize = 0;

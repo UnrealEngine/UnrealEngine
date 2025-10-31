@@ -892,6 +892,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		FRHICommandListScopedPipelineGuard ScopedPipeline(*this);
 		GDynamicRHI->RHIUpdateUniformBuffer(*this, UniformBufferRHI, Contents);
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		UE::RHI::UniformBufferContentMap::Update(UniformBufferRHI, Contents);
+#endif
 	}
 
 	inline void UpdateStreamSourceSlot(FRHIStreamSourceSlot* StreamSourceSlotRHI, FRHIBuffer* BufferRHI)

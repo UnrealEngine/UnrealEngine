@@ -1254,12 +1254,23 @@ public:
 protected:
 	TArray<TRefCountPtr<FRHIResource>> ResourceTable;
 
+	RHI_API virtual ~FRHIUniformBuffer();
+
 private:
 	/** Layout of the uniform buffer. */
 	TRefCountPtr<const FRHIUniformBufferLayout> Layout;
 
 	uint32 LayoutConstantBufferSize;
 };
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+namespace UE::RHI::UniformBufferContentMap
+{
+	RHI_API void Update(const FRHIUniformBuffer* InUniformBuffer, const void* Contents);
+	RHI_API void Remove(const FRHIUniformBuffer* InUniformBuffer);
+	RHI_API const void* Get(const FRHIUniformBuffer* InUniformBuffer);
+}
+#endif
 
 class FRHIViewableResource : public FRHIResource
 {

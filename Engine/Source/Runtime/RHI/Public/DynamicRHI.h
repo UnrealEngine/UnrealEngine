@@ -1221,7 +1221,11 @@ inline FUniformBufferLayoutRHIRef RHICreateUniformBufferLayout(const FRHIUniform
 inline FUniformBufferRHIRef RHICreateUniformBuffer(const void* Contents, const FRHIUniformBufferLayout* Layout, EUniformBufferUsage Usage, EUniformBufferValidation Validation = EUniformBufferValidation::ValidateResources)
 {
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/CreateUniformBuffer"));
-	return GDynamicRHI->RHICreateUniformBuffer(Contents, Layout, Usage, Validation);
+	FUniformBufferRHIRef Result = GDynamicRHI->RHICreateUniformBuffer(Contents, Layout, Usage, Validation);
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	UE::RHI::UniformBufferContentMap::Update(Result.GetReference(), Contents);
+#endif
+	return Result;
 }
 
 inline FRHICalcTextureSizeResult RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex = 0)
