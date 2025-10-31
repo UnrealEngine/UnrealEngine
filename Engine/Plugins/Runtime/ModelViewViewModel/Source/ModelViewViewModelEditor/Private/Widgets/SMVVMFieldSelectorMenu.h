@@ -9,6 +9,7 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMVVMViewModelBindingListWidget.h"
 
 class SPrimaryButton;
 
@@ -17,9 +18,10 @@ class ITableRow;
 class SSearchBox;
 class SReadOnlyHierarchyView;
 class STableViewBase;
+
+class SPropertyPath;
 template <typename ItemType> class SListView;
 template <typename ItemType> class STreeView;
-namespace UE::MVVM {class SSourceBindingList; }
 
 class UWidgetBlueprint;
 
@@ -101,16 +103,26 @@ public:
 
 	DECLARE_DELEGATE_RetVal(FFieldSelectionContext, FOnGetFieldSelectionContext);
 	DECLARE_DELEGATE_TwoParams(FOnLinkedValueSelected, FMVVMLinkedPinValue, ESelectionType);
+	DECLARE_DELEGATE_ThreeParams(FOnLinkedValueConversionSelected, FMVVMLinkedPinValue, const FMVVMFieldConversion&, ESelectionType);
 
 	SLATE_BEGIN_ARGS(SFieldSelectorMenu){}
 		SLATE_ARGUMENT(TOptional<FMVVMLinkedPinValue>, CurrentSelected)
 		SLATE_EVENT(FOnLinkedValueSelected, OnSelected)
+		SLATE_EVENT(FOnLinkedValueConversionSelected, OnSelectedConversion)
 		SLATE_EVENT(FSimpleDelegate, OnMenuCloseRequested)
 		SLATE_ARGUMENT(FFieldSelectionContext, SelectionContext)
 		SLATE_ARGUMENT_DEFAULT(bool, IsBindingToEvent) { false };
 		SLATE_ARGUMENT_DEFAULT(bool, CanCreateEvent) { false };
 		SLATE_ARGUMENT_DEFAULT(bool, IsEnableContextToggleAvailable) { true };
 		SLATE_ARGUMENT_DEFAULT(bool, IsClearEnableable) { true };
+		SLATE_ARGUMENT_DEFAULT(bool, ShowTooltipText) { false };
+
+		/**
+		* If CanConvertField is set to true
+		* - Menu will display Fields that can be converted to the Selected Property.
+		* - Selections will be return via OnSelectedConversion
+		*/
+		SLATE_ARGUMENT_DEFAULT(bool, CanConvertField) { false };
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const UWidgetBlueprint* InWidgetBlueprint);
@@ -166,6 +178,11 @@ private:
 
 	TOptional<FMVVMLinkedPinValue> GetCurrentSelection() const;
 	void UpdateSelection();
+	void SetSelectedValue(const TOptional<FMVVMLinkedPinValue>& NewSelection);
+
+	FText GetTooltipText() const;
+	FText GetAdditionalTooltipText() const;
+	FMVVMBlueprintPropertyPath GetTooltipPropertyPath() const;
 
 	bool IsSelectEnabled() const;
 	bool IsEventSelectEnabled() const;
@@ -175,9 +192,13 @@ private:
 	FReply HandleClearClicked();
 	FReply HandleCancelClicked();
 
+	FReply PromptConversionSelection();
+
 private:
 	TWeakObjectPtr<const UWidgetBlueprint> WidgetBlueprint;
 	FOnLinkedValueSelected OnSelected;
+	FOnLinkedValueConversionSelected OnSelectedConversion;
+
 	FSimpleDelegate OnMenuCloseRequested;
 	FFieldSelectionContext SelectionContext;
 
@@ -204,11 +225,15 @@ private:
 	TSharedPtr<SListView<UE::MVVM::FConversionFunctionValue>> ConversionFunctionList;
 	TArray<UE::MVVM::FConversionFunctionValue> ConversionFunctions;
 	TArray<UE::MVVM::FConversionFunctionValue> FilteredConversionFunctions;
+	TArray<FMVVMFieldConversion> AvailableFieldConversions;
 
 	TOptional<FMVVMLinkedPinValue> CurrentSelectedValue;
+	TOptional<FMVVMFieldConversion> CurrentSelectedConversionValue;
 
 	bool bIsMenuInitialized = false;
-	bool bCanCreateEvent = false;
-}; 
+	bool bCanCreateEvent = false;	
+	bool bCanConvertField = false;
+	bool bIsSelectingConversion = false;
+};
 
 } // namespace UE::MVVM

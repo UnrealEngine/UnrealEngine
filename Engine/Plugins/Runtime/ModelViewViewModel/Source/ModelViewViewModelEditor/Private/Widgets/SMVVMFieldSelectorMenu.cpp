@@ -17,6 +17,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "Types/MVVMBindingMode.h"
 #include "Widgets/SMVVMFieldEntry.h"
+#include "Widgets/SMVVMFieldIcon.h"
 #include "Widgets/SMVVMPropertyPath.h"
 #include "Widgets/SMVVMSourceEntry.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -26,7 +27,6 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SMVVMCachedViewBindingPropertyPath.h"
 #include "Widgets/SMVVMCachedViewBindingConversionFunction.h"
-#include "Widgets/SMVVMViewModelBindingListWidget.h"
 #include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "MVVMFieldSelectorMenu"
@@ -65,9 +65,11 @@ void SFieldSelectorMenu::Construct(const FArguments& InArgs, const UWidgetBluepr
 	check(InWidgetBlueprint);
 
 	OnSelected = InArgs._OnSelected;
+	OnSelectedConversion = InArgs._OnSelectedConversion;
 	OnMenuCloseRequested = InArgs._OnMenuCloseRequested;
 	SelectionContext = InArgs._SelectionContext;
 	bCanCreateEvent = InArgs._CanCreateEvent;
+	bCanConvertField = InArgs._CanConvertField;
 
 	bIsMenuInitialized = false;
 	const bool bIsClearEnabled = InArgs._CurrentSelected.IsSet() && InArgs._CurrentSelected.GetValue().IsValid() && InArgs._IsClearEnableable;
@@ -77,42 +79,79 @@ void SFieldSelectorMenu::Construct(const FArguments& InArgs, const UWidgetBluepr
 
 	AssignableToProperty = SelectionContext.AssignableTo;
 
-	if (bShowConversionFunctions)
+	if (bShowConversionFunctions || bCanConvertField)
 	{
 		GenerateConversionFunctionItems();
 	}
 
 	TSharedRef<SVerticalBox> VBox = SNew(SVerticalBox)
-	+ SVerticalBox::Slot()
-	.HAlign(HAlign_Fill)
-	.VAlign(VAlign_Top)
-	.Padding(0, 4, 0, 4)
-	.AutoHeight()
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.Padding(3.f, 0.f, 3.f, 0.f)	
+		+ SVerticalBox::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Top)
+		.Padding(0, 4, 0, 4)
+		.AutoHeight()
 		[
-			SAssignNew(SearchBox, SSearchBox)
-			.OnTextChanged(this, &SFieldSelectorMenu::HandleSearchBoxTextChanged)
-		]
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SCheckBox)
-			.OnCheckStateChanged(this, &SFieldSelectorMenu::HandleEnabledContextToggleChanged)
-			.IsChecked(this, &SFieldSelectorMenu::ToggleEnabledContext)
-			.Visibility(InArgs._IsEnableContextToggleAvailable ? EVisibility::Visible : EVisibility::Collapsed)
-			.ToolTipText(LOCTEXT("ContextFlagToolTip", "Should the list be filtered to only properties and functions that make sense in the current context?"))
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.Padding(3.f, 0.f, 3.f, 0.f)
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("MVVMContextSensitiveToggle", "Context Sensitive"))
+				SAssignNew(SearchBox, SSearchBox)
+				.OnTextChanged(this, &SFieldSelectorMenu::HandleSearchBoxTextChanged)
 			]
-		]
-	];
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.OnCheckStateChanged(this, &SFieldSelectorMenu::HandleEnabledContextToggleChanged)
+				.IsChecked(this, &SFieldSelectorMenu::ToggleEnabledContext)
+				.Visibility(InArgs._IsEnableContextToggleAvailable ? EVisibility::Visible : EVisibility::Collapsed)
+				.ToolTipText(LOCTEXT("ContextFlagToolTip", "Should the list be filtered to only properties and functions that make sense in the current context?"))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("MVVMContextSensitiveToggle", "Context Sensitive"))
+				]
+			]
+		];
+
+	if (InArgs._ShowTooltipText)
+	{
+		VBox->AddSlot()
+			.AutoHeight()
+			.Padding(3.0, 5.0, 3.0, 5.0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(this, &SFieldSelectorMenu::GetTooltipText)
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(SCachedViewBindingPropertyPath, WidgetBlueprint.Get())
+					.ShowContext(false)
+					.ShowFieldNotify(false)
+					.ShowOnlyLastPath(true)
+					.OnGetPropertyPath(this, &SFieldSelectorMenu::GetTooltipPropertyPath)
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(this, &SFieldSelectorMenu::GetAdditionalTooltipText)
+				]
+			];
+	}
 
 	VBox->AddSlot()
 		.FillHeight(1.0f)
@@ -151,48 +190,48 @@ void SFieldSelectorMenu::Construct(const FArguments& InArgs, const UWidgetBluepr
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SAssignNew(EventSelectButton, SPrimaryButton)
-				.OnClicked(this, &SFieldSelectorMenu::HandleEventSelectClicked)
-				.Text(LOCTEXT("EventSelect", "Event"))
-				.ToolTipText(LOCTEXT("SelectorEventTooltip", "Create an event.") )
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SPrimaryButton)
-				.OnClicked(this, &SFieldSelectorMenu::HandleSelectClicked)
-				.IsEnabled(this, &SFieldSelectorMenu::IsSelectEnabled)
-				.Text(LOCTEXT("Select", "Select"))
-				.ToolTipText(LOCTEXT("SelectorBindingTooltip", "Create a binding with the field."))
-			]
-			+ SHorizontalBox::Slot()
-			.Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.OnClicked(this, &SFieldSelectorMenu::HandleClearClicked)
-				.IsEnabled(bIsClearEnabled)
-				.HAlign(HAlign_Center)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
 				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("Clear", "Clear"))
+					SAssignNew(EventSelectButton, SPrimaryButton)
+						.OnClicked(this, &SFieldSelectorMenu::HandleEventSelectClicked)
+						.Text(LOCTEXT("EventSelect", "Event"))
+						.ToolTipText(LOCTEXT("SelectorEventTooltip", "Create an event."))
 				]
-			]
-			+ SHorizontalBox::Slot()
-			.Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.OnClicked(this, &SFieldSelectorMenu::HandleCancelClicked)
-				.HAlign(HAlign_Center)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
 				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("Cancel", "Cancel"))
+					SNew(SPrimaryButton)
+						.OnClicked(this, &SFieldSelectorMenu::HandleSelectClicked)
+						.IsEnabled(this, &SFieldSelectorMenu::IsSelectEnabled)
+						.Text(LOCTEXT("Select", "Select"))
+						.ToolTipText(LOCTEXT("SelectorBindingTooltip", "Create a binding with the field."))
 				]
-			]
+			+ SHorizontalBox::Slot()
+				.Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
+				.AutoWidth()
+				[
+					SNew(SButton)
+						.OnClicked(this, &SFieldSelectorMenu::HandleClearClicked)
+						.IsEnabled(bIsClearEnabled)
+						.HAlign(HAlign_Center)
+						[
+							SNew(STextBlock)
+								.Text(LOCTEXT("Clear", "Clear"))
+						]
+				]
+			+ SHorizontalBox::Slot()
+				.Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
+				.AutoWidth()
+				[
+					SNew(SButton)
+						.OnClicked(this, &SFieldSelectorMenu::HandleCancelClicked)
+						.HAlign(HAlign_Center)
+						[
+							SNew(STextBlock)
+								.Text(LOCTEXT("Cancel", "Cancel"))
+						]
+				]
 		];
 
 	TSharedRef<SWidget> MenuWidget = SNew(SBox)
@@ -200,17 +239,17 @@ void SFieldSelectorMenu::Construct(const FArguments& InArgs, const UWidgetBluepr
 		.MinDesiredHeight(200.0f)
 		[
 			SNew(SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
-			.Padding(FMargin(8.0f, 2.0f, 8.0f, 3.0f))
-			[
-				VBox
-			]
+				.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+				.Padding(FMargin(8.0f, 2.0f, 8.0f, 3.0f))
+				[
+					VBox
+				]
 		];
 
 	ChildSlot
-	[
-		MenuWidget
-	];
+		[
+			MenuWidget
+		];
 
 	bIsMenuInitialized = true;
 	UpdateSelection();
@@ -222,7 +261,7 @@ void SFieldSelectorMenu::Tick(const FGeometry& AllottedGeometry, const double In
 	TOptional<FMVVMLinkedPinValue> NewSelection = GetCurrentSelection();
 	if (NewSelection != CurrentSelectedValue)
 	{
-		CurrentSelectedValue = NewSelection;
+		SetSelectedValue(NewSelection);
 		UpdateSelection();
 	}
 }
@@ -230,7 +269,90 @@ void SFieldSelectorMenu::Tick(const FGeometry& AllottedGeometry, const double In
 void SFieldSelectorMenu::UpdateSelection()
 {
 	check(EventSelectButton);
-	EventSelectButton->SetVisibility(IsEventSelectEnabled()? EVisibility::Visible : EVisibility::Collapsed);
+	EventSelectButton->SetVisibility(IsEventSelectEnabled() ? EVisibility::Visible : EVisibility::Collapsed);
+
+	if(!bIsSelectingConversion && ConversionFunctionCategoryTree.IsValid())
+	{
+		// If users enabled auto-conversion, do not show the conversion function selection tree. Users will select conversion function when auto-converting
+		ConversionFunctionCategoryTree->SetVisibility(BindingList->IsConversionEnabled() ? EVisibility::Collapsed : EVisibility::Visible);
+	}
+
+	if (bIsSelectingConversion)
+	{
+		if (BindingList.IsValid())
+		{
+			BindingList->SetEnabled(false);
+			BindingList->ClearSources();
+		}
+
+		if (ViewModelList.IsValid())
+		{
+			ViewModelList->SetEnabled(false);
+			ViewModelList->ClearSelection();
+		}
+
+		if (WidgetList.IsValid())
+		{
+			WidgetList->SetEnabled(false);
+			WidgetList->ClearSelection();
+		}
+	}
+
+	Invalidate(EInvalidateWidgetReason::Layout);
+}
+
+void SFieldSelectorMenu::SetSelectedValue(const TOptional<FMVVMLinkedPinValue>& NewSelection)
+{
+	if (bIsSelectingConversion)
+	{
+		if (NewSelection.IsSet())
+		{
+			// Find the available conversion
+			for (const FMVVMFieldConversion& AvailableConversion : AvailableFieldConversions)
+			{
+				if (NewSelection->IsConversionFunction() && AvailableConversion.Function.IsFunction()
+					&& AvailableConversion.Function.GetFunction()->GetFName() == NewSelection->GetConversionFunction()->GetFName())
+				{
+					CurrentSelectedConversionValue = AvailableConversion;
+					break;
+				}
+				if (NewSelection->IsConversionNode() && AvailableConversion.Function.IsNode()
+					&& AvailableConversion.Function.GetNode()->GetFName() == NewSelection->GetConversionNode()->GetFName())
+				{
+					CurrentSelectedConversionValue = AvailableConversion;
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		CurrentSelectedValue = NewSelection;
+	}
+}
+
+
+FText SFieldSelectorMenu::GetTooltipText() const
+{
+	if (CurrentSelectedValue.IsSet())
+	{
+		return LOCTEXT("FieldSelector_TooltipBindTo", "Bind to ");
+	}
+	return LOCTEXT("FieldSelector_Tooltip", "Select a property to bind to");
+}
+
+FText SFieldSelectorMenu::GetAdditionalTooltipText() const
+{
+	if (bIsSelectingConversion)
+	{
+		return LOCTEXT("FieldSelector_TooltipConversion", " with conversion function");
+	}
+	return FText::GetEmpty();
+}
+
+FMVVMBlueprintPropertyPath SFieldSelectorMenu::GetTooltipPropertyPath() const
+{
+	return CurrentSelectedValue.Get(FMVVMLinkedPinValue()).GetPropertyPath();
 }
 
 TSharedRef<SWidget> SFieldSelectorMenu::GetWidgetToFocus() const
@@ -268,6 +390,11 @@ TOptional<FMVVMLinkedPinValue> SFieldSelectorMenu::GetCurrentSelection() const
 
 bool SFieldSelectorMenu::IsSelectEnabled() const
 {
+	if (bIsSelectingConversion)
+	{
+		return CurrentSelectedConversionValue.IsSet();
+	}
+
 	return CurrentSelectedValue.IsSet();
 }
 
@@ -282,20 +409,19 @@ bool SFieldSelectorMenu::IsEventSelectEnabled() const
 
 FReply SFieldSelectorMenu::HandleSelectClicked()
 {
-	if (OnSelected.IsBound())
+	if (bCanConvertField)
 	{
-		OnSelected.Execute(CurrentSelectedValue.Get(FMVVMLinkedPinValue()), ESelectionType::Binding);
+		return PromptConversionSelection();
 	}
+
+	OnSelected.ExecuteIfBound(CurrentSelectedValue.Get(FMVVMLinkedPinValue()), ESelectionType::Binding);
 
 	return FReply::Handled();
 }
 
 FReply SFieldSelectorMenu::HandleEventSelectClicked()
 {
-	if (OnSelected.IsBound())
-	{
-		OnSelected.Execute(CurrentSelectedValue.Get(FMVVMLinkedPinValue()), ESelectionType::Event);
-	}
+	OnSelected.ExecuteIfBound(CurrentSelectedValue.Get(FMVVMLinkedPinValue()), ESelectionType::Event);
 
 	return FReply::Handled();
 }
@@ -322,9 +448,53 @@ FReply SFieldSelectorMenu::HandleCancelClicked()
 	return FReply::Handled();
 }
 
+
+FReply SFieldSelectorMenu::PromptConversionSelection()
+{
+	if (!bIsSelectingConversion)
+	{
+		check(BindingList);
+		AvailableFieldConversions = BindingList->GetSelectedConversions();
+
+		if (AvailableFieldConversions.Num() == 0)
+		{
+			OnSelectedConversion.ExecuteIfBound(CurrentSelectedValue.Get(FMVVMLinkedPinValue()), FMVVMFieldConversion(), ESelectionType::Binding);
+		}
+		else if (AvailableFieldConversions.Num() == 1)
+		{
+			CurrentSelectedConversionValue = AvailableFieldConversions[0];
+			OnSelectedConversion.ExecuteIfBound(CurrentSelectedValue.Get(FMVVMLinkedPinValue()), CurrentSelectedConversionValue.Get(FMVVMFieldConversion()), ESelectionType::Binding);
+		}
+		else if (AvailableFieldConversions.Num() > 1)
+		{
+			// If multiple are available, display conversion function list and wait for users to select.
+			bIsSelectingConversion = true;
+
+			UpdateSelection();
+			Algo::SortBy(ConversionFunctions, &FConversionFunctionValue::GetDisplayName, FText::FSortPredicate());
+			FilterConversionFunctions();
+
+			if (ConversionFunctionList.IsValid())
+			{
+				ConversionFunctionList->SetVisibility(EVisibility::Visible);
+				ConversionFunctionList->RequestListRefresh();
+			}
+		}
+
+		return FReply::Handled();
+	}
+
+	// If we are selecting conversion, the select button is disabled until a valid conversion is selected
+	bIsSelectingConversion = false;
+	AvailableFieldConversions.Empty();
+	OnSelectedConversion.ExecuteIfBound(CurrentSelectedValue.Get(FMVVMLinkedPinValue()), CurrentSelectedConversionValue.Get(FMVVMFieldConversion()), ESelectionType::Binding);
+
+	return FReply::Handled();
+}
+
 void SFieldSelectorMenu::SetPropertyPathSelection(const FMVVMBlueprintPropertyPath& SelectedPath)
 {
-	CurrentSelectedValue = FMVVMLinkedPinValue(SelectedPath);
+	SetSelectedValue(FMVVMLinkedPinValue(SelectedPath));
 	if (IsEventSelectEnabled())
 	{
 		HandleEventSelectClicked();
@@ -337,7 +507,7 @@ void SFieldSelectorMenu::SetPropertyPathSelection(const FMVVMBlueprintPropertyPa
 
 void SFieldSelectorMenu::SetConversionFunctionSelection(const FConversionFunctionValue SelectedFunction)
 {
-	CurrentSelectedValue = FMVVMLinkedPinValue(SelectedFunction);
+	SetSelectedValue(FMVVMLinkedPinValue(SelectedFunction));
 	if (IsEventSelectEnabled())
 	{
 		HandleEventSelectClicked();
@@ -922,6 +1092,12 @@ TSharedRef<SWidget> SFieldSelectorMenu::CreateBindingContextPanel(const FArgumen
 			}
 		}
 
+		// bCanConvertField handles visibility of this
+		if (!SelectionContext.bAllowConversionFunctions)
+		{
+			ConversionFunctionCategoryTree->SetVisibility(EVisibility::Collapsed);
+		}
+
 		StackedSourcePicker->AddSlot()
 			.AutoHeight()
 			[
@@ -939,7 +1115,8 @@ TSharedRef<SWidget> SFieldSelectorMenu::CreateBindingListPanel(const FArguments&
 		.OnDoubleClicked(this, &SFieldSelectorMenu::SetPropertyPathSelection)
 		.FieldVisibilityFlags(Private::GetFieldVisibilityFlags(SelectionContext.BindingMode, SelectionContext.bReadable, SelectionContext.bWritable))
 		.AssignableTo(AssignableToProperty)
-		.IsBindingToEvent(InArgs._IsBindingToEvent);
+		.IsBindingToEvent(InArgs._IsBindingToEvent)
+		.bEnableConversion(bCanConvertField);
 
 	const bool bValidSelectedProperty = InArgs._CurrentSelected.IsSet() && InArgs._CurrentSelected.GetValue().IsPropertyPath();
 
@@ -966,7 +1143,7 @@ TSharedRef<SWidget> SFieldSelectorMenu::CreateBindingListPanel(const FArguments&
 			BindingList.ToSharedRef()
 		];
 
-	if (SelectionContext.bAllowConversionFunctions)
+	if (SelectionContext.bAllowConversionFunctions || bCanConvertField)
 	{
 		const bool bValidSelectedFunction = InArgs._CurrentSelected.IsSet() && (InArgs._CurrentSelected.GetValue().IsConversionFunction() || InArgs._CurrentSelected.GetValue().IsConversionNode());
 
@@ -987,6 +1164,11 @@ TSharedRef<SWidget> SFieldSelectorMenu::CreateBindingListPanel(const FArguments&
 				: FConversionFunctionValue(InArgs._CurrentSelected.GetValue().GetConversionNode());
 			ConversionFunctionList->SetItemSelection(ConversionFunctionValue, true);
 		}
+
+		if (bCanConvertField)
+		{
+			ConversionFunctionList->SetVisibility(EVisibility::Collapsed);
+		}
 	}
 
 	return BindingListVBox;
@@ -1000,6 +1182,8 @@ void SFieldSelectorMenu::HandleEnabledContextToggleChanged(ECheckBoxState CheckS
 	FMVVMViewBindingFilterSettings FilterSettings = ExtensionView->GetFilterSettings();
 	FilterSettings.FilterFlags = CheckState == ECheckBoxState::Checked ? EFilterFlag::All : EFilterFlag::None;
 	ExtensionView->SetFilterSettings(FilterSettings);
+
+	BindingList->EnableConversion(bCanConvertField && FilterSettings.FilterFlags == EFilterFlag::All);
 
 	if (WidgetList.IsValid() && WidgetList->GetSelectedWidgets().Num() > 0)
 	{
@@ -1142,6 +1326,19 @@ void SFieldSelectorMenu::AddConversionFunctionChildrenRecursive(const TSharedPtr
 
 void SFieldSelectorMenu::FilterConversionFunctions()
 {
+	if (bIsSelectingConversion)
+	{
+		FilteredConversionFunctions.Reset();
+		for (const FMVVMFieldConversion& AvailableConversion : AvailableFieldConversions)
+		{
+			if (AvailableConversion.IsValid())
+			{
+				FilteredConversionFunctions.Add(AvailableConversion.Function);
+			}
+		}
+		return;
+	}
+
 	TArray<FString> FilterStrings;
 	if (SearchBox.IsValid())
 	{

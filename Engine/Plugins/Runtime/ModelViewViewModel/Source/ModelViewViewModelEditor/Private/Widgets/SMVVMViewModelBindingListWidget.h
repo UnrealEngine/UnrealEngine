@@ -4,7 +4,10 @@
 
 #include "Framework/PropertyViewer/IFieldExpander.h"
 #include "Framework/PropertyViewer/IFieldIterator.h"
+#include "MVVMBlueprintPin.h"
+#include "MVVMBlueprintFunctionReference.h"
 #include "MVVMPropertyPath.h"
+#include "Types/MVVMConversionFunctionValue.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 
 namespace UE::MVVM { struct FBindingSource; }
@@ -33,7 +36,7 @@ namespace UE::MVVM
 	class FFieldIterator_Bindable : public UE::PropertyViewer::FFieldIterator_BlueprintVisible
 	{
 	public:
-		FFieldIterator_Bindable(const UWidgetBlueprint* WidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo = nullptr, const bool InIsBindingToEvent = false);
+		FFieldIterator_Bindable(const UWidgetBlueprint* WidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo = nullptr, const bool InIsBindingToEvent = false, const bool bEnableConversion = false);
 		virtual TArray<FFieldVariant> GetFields(const UStruct* Struct, const FName FieldName, const UStruct* Container) const override;
 		EFieldVisibility GetFieldVisibilityFlags() const
 		{
@@ -43,12 +46,20 @@ namespace UE::MVVM
 		{
 			return AssignableTo;
 		}
-
+		bool IsConversionEnabled() const
+		{
+			return bEnableConversion;
+		}
+		void EnableConversion(bool InEnabled)
+		{
+			bEnableConversion = InEnabled;
+		}
 	private:
 		TWeakObjectPtr<const UWidgetBlueprint> WidgetBlueprint; 
 		EFieldVisibility FieldVisibilityFlags = EFieldVisibility::All;
 		const FProperty* AssignableTo = nullptr;
 		bool bIsBindingToEvent = false;
+		bool bEnableConversion = false;
 	};
 
 	/**
@@ -65,6 +76,19 @@ namespace UE::MVVM
 
 	/** Genereate the icon for the binding type. */
 	TSharedRef<SWidget> ConstructFieldPreSlot(const UWidgetBlueprint* WidgetBlueprint, UE::PropertyViewer::SPropertyViewer::FHandle Handle, const FFieldVariant FieldPath, const bool bIsForEvent = false);
+
+	struct FMVVMFieldConversion : TSharedFromThis<FMVVMFieldConversion>
+	{
+		FMVVMFieldConversion() = default;
+		FMVVMFieldConversion(FConversionFunctionValue Function, FMVVMBlueprintPinId ParameterId);
+
+		FConversionFunctionValue Function;
+		FMVVMBlueprintPinId ParameterId;
+
+		bool IsValid() const; 
+		FName GetFName() const;
+		FMVVMBlueprintFunctionReference ToBlueprintFunctionReference(UBlueprint* Blueprint) const;
+	};
 
 	/** 
 	 * 
@@ -87,6 +111,12 @@ namespace UE::MVVM
 			 */
 			SLATE_ARGUMENT_DEFAULT(const FProperty*, AssignableTo) = nullptr;
 
+			/**
+			* If enabled, will show properties that can be converted to AssignableTo. 
+			* The compatible conversion functions will be accessible via GetSelectedConversions
+			*/
+			SLATE_ARGUMENT_DEFAULT(bool, bEnableConversion) = false;
+
 			SLATE_EVENT(FOnDoubleClicked, OnDoubleClicked)
 		SLATE_END_ARGS()
 
@@ -104,7 +134,12 @@ namespace UE::MVVM
 		FMVVMBlueprintPropertyPath GetSelectedProperty() const; 
 		void SetSelectedProperty(const FMVVMBlueprintPropertyPath& Property);
 
+		TArray<FMVVMFieldConversion> GetSelectedConversions() const;
+
 		void SetRawFilterText(const FText& InFilterText);
+
+		void EnableConversion(bool InEnabled);
+		bool IsConversionEnabled() const;
 
 	private:
 		using SPropertyViewer = UE::PropertyViewer::SPropertyViewer;

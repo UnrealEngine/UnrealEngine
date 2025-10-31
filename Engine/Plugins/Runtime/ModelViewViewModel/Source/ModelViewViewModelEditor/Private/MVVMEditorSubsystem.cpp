@@ -1392,6 +1392,56 @@ TArray<UE::MVVM::FConversionFunctionValue> UMVVMEditorSubsystem::GetConversionFu
 	return TArray<UE::MVVM::FConversionFunctionValue>();
 }
 
+TArray<FMVVMBlueprintPinId> UMVVMEditorSubsystem::GetConversionFunctionPins(const UWidgetBlueprint* WidgetBlueprint, const UE::MVVM::FConversionFunctionValue& Function, const FProperty* ExpectedArgumentType) const
+{
+	TArray<FMVVMBlueprintPinId> OutPins;
+	if (Function.IsFunction())
+	{
+		TValueOrError<TArray<const FProperty*>, FText> ArgumentsResult = UE::MVVM::BindingHelper::TryGetArgumentsForConversionFunction(Function.GetFunction());
+		if (ArgumentsResult.HasError())
+		{
+			return OutPins;
+		}
+		for (const FProperty* ArgumentProperty : ArgumentsResult.GetValue())
+		{
+			if (UE::MVVM::BindingHelper::ArePropertiesCompatible(ExpectedArgumentType, ArgumentProperty))
+			{
+				TArray<FName> Names = { ArgumentProperty->GetFName() };
+				OutPins.Add(FMVVMBlueprintPinId(MoveTemp(Names)));
+			}
+		}
+
+		return OutPins;
+	}
+	else if (Function.IsNode())
+	{
+		FEdGraphPinType SourcePinType;
+		if (!GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(ExpectedArgumentType, SourcePinType))
+		{
+			return OutPins;
+		}
+
+		TArray<UEdGraphPin*> InputPins = UE::MVVM::ConversionFunctionHelper::FindInputPins(Function.GetNode().GetDefaultObject());
+		if (InputPins.Num() == 0)
+		{
+			return OutPins;
+		}
+
+		UClass* CallingContext = UE::MVVM::Private::GetCallingContext(WidgetBlueprint);
+
+		bool bAnyCompatible = false;
+		for (const UEdGraphPin* ArgumentPin : InputPins)
+		{
+			bool bIgnoreArray = true;
+			if (GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(SourcePinType, ArgumentPin->PinType, CallingContext, bIgnoreArray))
+			{
+				OutPins.Add(FMVVMBlueprintPinId(UE::MVVM::ConversionFunctionHelper::FindPinId(ArgumentPin)));
+			}
+		}
+	}
+	return OutPins;
+}
+
 FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::GetPathForConversionFunctionArgument(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintViewBinding& Binding,  const FMVVMBlueprintPinId& ParameterId, bool bSourceToDestination) const
 {
 	UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(bSourceToDestination);

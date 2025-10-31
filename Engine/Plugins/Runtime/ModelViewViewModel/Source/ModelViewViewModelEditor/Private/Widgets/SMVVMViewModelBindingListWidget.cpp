@@ -7,9 +7,12 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "BlueprintEditorSettings.h"
+#include "Editor/EditorEngine.h"
 #include "Extensions/UIComponentContainer.h"
 #include "GraphEditorSettings.h"
+#include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintViewModelContext.h"
+#include "MVVMEditorSubsystem.h"
 #include "MVVMDeveloperProjectSettings.h"
 #include "MVVMSubsystem.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
@@ -17,12 +20,16 @@
 #include "Styling/MVVMEditorStyle.h"
 #include "Types/MVVMAvailableBinding.h"
 #include "Types/MVVMBindingSource.h"
+#include "Types/MVVMConversionFunctionValue.h"
 #include "UIComponentWidgetBlueprintExtension.h"
 #include "WidgetBlueprint.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 
+
 #define LOCTEXT_NAMESPACE "SSourceBindingList"
+
+extern UNREALED_API UEditorEngine* GEditor;
 
 using UE::PropertyViewer::SPropertyViewer;
 
@@ -31,26 +38,60 @@ namespace UE::MVVM
 
 namespace Private
 {
-	TOptional<FFieldVariant> PassFilter(const UBlueprint* Blueprint, const FMVVMAvailableBinding& Binding, const UStruct* Struct, const FMVVMFieldVariant& FieldVariant, EFieldVisibility FieldVisibilityFlags, const FProperty* AssignableTo, bool bDoObjectProperty, bool bAllowComponentProperty = false);
-	TOptional<FFieldVariant> PassFilter(const UBlueprint* Blueprint, const FMVVMAvailableBinding& Binding, const UStruct* Struct, EFieldVisibility FieldVisibilityFlags, const FProperty* AssignableTo, bool bDoObjectProperty, bool bAllowComponentProperty = false);
-
-	TOptional<FFieldVariant> PassFilter(const UBlueprint* Blueprint, const FMVVMAvailableBinding& Binding, const UStruct* Struct, EFieldVisibility FieldVisibilityFlags, const FProperty* AssignableTo, bool bDoObjectProperty, bool bAllowComponentProperty)
+	struct FPassFilterInputs
 	{
-		if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Readable) && !Binding.IsReadable())
+		FPassFilterInputs(
+			const UWidgetBlueprint* WidgetBlueprint,
+			const FMVVMAvailableBinding Binding,
+			const UStruct* Struct,
+			EFieldVisibility FieldVisibilityFlags,
+			const FProperty* AssignableTo,
+			bool bDoObjectProperty,
+			bool bAllowComponentProperty,
+			bool bCanConvert)
+			: WidgetBlueprint(WidgetBlueprint)
+			, Binding(Binding)
+			, Struct(Struct)
+			, FieldVisibilityFlags(FieldVisibilityFlags)
+			, AssignableTo(AssignableTo)
+			, bDoObjectProperty(bDoObjectProperty)
+			, bAllowComponentProperty(bAllowComponentProperty)
+			, bCanConvert(bCanConvert)
+		{}
+
+		const UWidgetBlueprint* WidgetBlueprint;
+		const FMVVMAvailableBinding Binding;
+		const UStruct* Struct;
+		EFieldVisibility FieldVisibilityFlags;
+		const FProperty* AssignableTo;
+		bool bDoObjectProperty;
+		bool bAllowComponentProperty;
+		bool bCanConvert;
+	};
+
+	TOptional<FFieldVariant> PassFilter(const FPassFilterInputs& Inputs, const FMVVMFieldVariant& FieldVariant);
+	TOptional<FFieldVariant> PassFilter(const FPassFilterInputs& Inputs);
+	bool PassFilter_ConversionFunction(const FPassFilterInputs& Inputs, const FProperty* Source);
+
+	TArray<FMVVMFieldConversion> GetCompatibleSourceConversions(const UWidgetBlueprint* WidgetBlueprint, const FProperty* Source, const FProperty* Destination, bool bReturnFirst);
+
+	TOptional<FFieldVariant> PassFilter(const FPassFilterInputs& Inputs)
+	{
+		if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Readable) && !Inputs.Binding.IsReadable())
 		{
 			return TOptional<FFieldVariant>();
 		}
 
-		if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Notify | EFieldVisibility::Readable) && !Binding.HasNotify())
+		if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Notify | EFieldVisibility::Readable) && !Inputs.Binding.HasNotify())
 		{
 			return TOptional<FFieldVariant>();
 		}
 
-		FMVVMFieldVariant FieldVariant = BindingHelper::FindFieldByName(Struct, Binding.GetBindingName());
-		return PassFilter(Blueprint, Binding, Struct, FieldVariant, FieldVisibilityFlags, AssignableTo, bDoObjectProperty, bAllowComponentProperty);
+		FMVVMFieldVariant FieldVariant = BindingHelper::FindFieldByName(Inputs.Struct, Inputs.Binding.GetBindingName());
+		return PassFilter(Inputs, FieldVariant);
 	}
 
-	TOptional<FFieldVariant> PassFilter(const UBlueprint* Blueprint, const FMVVMAvailableBinding& Binding, const UStruct* Struct, const FMVVMFieldVariant& FieldVariant, EFieldVisibility FieldVisibilityFlags, const FProperty* AssignableTo, bool bDoObjectProperty, bool bAllowComponentProperty)
+	TOptional<FFieldVariant> PassFilter(const FPassFilterInputs& Inputs, const FMVVMFieldVariant& FieldVariant)
 	{
 		static FName NAME_Hidden("Hidden");
 		if (ensure(!FieldVariant.IsEmpty()))
@@ -63,19 +104,24 @@ namespace Private
 					return TOptional<FFieldVariant>();
 				}
 
+				if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Inputs.WidgetBlueprint, Cast<const UClass>(Inputs.Struct), Function))
+				{
+					return TOptional<FFieldVariant>();
+				}
+
 				const FProperty* ReturnProperty = BindingHelper::GetReturnProperty(Function);
-				bool bDoCompatibleTest = ReturnProperty == nullptr || AssignableTo != nullptr;
+				bool bDoCompatibleTest = ReturnProperty == nullptr || Inputs.AssignableTo != nullptr;
 				bool bDoWritableTest = true;
 				// Do we allow walking up the tree
 				if (CastField<FObjectPropertyBase>(ReturnProperty))
 				{
-					bDoCompatibleTest = bDoCompatibleTest && bDoObjectProperty;
-					bDoWritableTest = bDoObjectProperty;
+					bDoCompatibleTest = bDoCompatibleTest && Inputs.bDoObjectProperty;
+					bDoWritableTest = Inputs.bDoObjectProperty;
 				}
 
 				if (bDoWritableTest)
 				{
-					if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Writable) && !Binding.IsWritable())
+					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Writable) && !Inputs.Binding.IsWritable())
 					{
 						return TOptional<FFieldVariant>();
 					}
@@ -83,25 +129,23 @@ namespace Private
 
 				if (bDoCompatibleTest)
 				{
-					if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Writable))
+					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Writable))
 					{
-						if (AssignableTo && !BindingHelper::ArePropertiesCompatible(AssignableTo, BindingHelper::GetFirstArgumentProperty(Function)))
+						if (Inputs.AssignableTo && !BindingHelper::ArePropertiesCompatible(Inputs.AssignableTo, BindingHelper::GetFirstArgumentProperty(Function)))
+						{
+							if (Inputs.bCanConvert && PassFilter_ConversionFunction(Inputs, ReturnProperty))
+							{
+								return FFieldVariant(ReturnProperty);
+							}
+						}
+					}
+					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Readable))
+					{
+						if (Inputs.AssignableTo && !BindingHelper::ArePropertiesCompatible(ReturnProperty, Inputs.AssignableTo))
 						{
 							return TOptional<FFieldVariant>();
 						}
 					}
-					if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Readable))
-					{
-						if (AssignableTo && !BindingHelper::ArePropertiesCompatible(ReturnProperty, AssignableTo))
-						{
-							return TOptional<FFieldVariant>();
-						}
-					}
-				}
-
-				if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Blueprint, Cast<const UClass>(Struct), Function))
-				{
-					return TOptional<FFieldVariant>();
 				}
 
 				return FFieldVariant(Function);
@@ -114,19 +158,24 @@ namespace Private
 					return TOptional<FFieldVariant>();
 				}
 
-				bool bDoCompatibleTest = AssignableTo != nullptr;
+				if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Inputs.WidgetBlueprint, Inputs.Struct, Property))
+				{
+					return TOptional<FFieldVariant>();
+				}
+
+				bool bDoCompatibleTest = Inputs.AssignableTo != nullptr;
 				bool bDoWritableTest = true;
 				// Do we allow walking up the tree
 				if (CastField<FObjectPropertyBase>(Property))
 				{
-					bDoCompatibleTest = bDoCompatibleTest && bDoObjectProperty;
-					bDoWritableTest = bDoObjectProperty;
+					bDoCompatibleTest = bDoCompatibleTest && Inputs.bDoObjectProperty;
+					bDoWritableTest = Inputs.bDoObjectProperty;
 				}
 
 				// If the path ends with the object property, then it needs to follow the writable rule
 				if (bDoWritableTest)
 				{
-					if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Writable) && !Binding.IsWritable())
+					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Writable) && !Inputs.Binding.IsWritable())
 					{
 						return TOptional<FFieldVariant>();
 					}
@@ -134,16 +183,19 @@ namespace Private
 
 				if (bDoCompatibleTest)
 				{
-					if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Writable))
+					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Writable))
 					{
-						if (!BindingHelper::ArePropertiesCompatible(AssignableTo, Property))
+						if (!BindingHelper::ArePropertiesCompatible(Inputs.AssignableTo, Property))
 						{
-							return TOptional<FFieldVariant>();
+							if (Inputs.bCanConvert && PassFilter_ConversionFunction(Inputs, Property))
+							{
+								return FFieldVariant(Property);
+							}
 						}
 					}
-					if (EnumHasAllFlags(FieldVisibilityFlags, EFieldVisibility::Readable))
+					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Readable))
 					{
-						if (!BindingHelper::ArePropertiesCompatible(Property, AssignableTo))
+						if (!BindingHelper::ArePropertiesCompatible(Property, Inputs.AssignableTo))
 						{
 							return TOptional<FFieldVariant>();
 						}
@@ -152,12 +204,7 @@ namespace Private
 
 				// Hide the component property on the userwidget. It should only be visible from the owning widget.
 				// The metadata helps us determine whether this is a component property generated by the compiler or not. We want to filter only those ones when bAllowComponentProperty is false.
-				if (Property->HasMetaData(UUIComponentWidgetBlueprintExtension::MD_ComponentVariable) && !bAllowComponentProperty)
-				{
-					return TOptional<FFieldVariant>();
-				}
-
-				if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Blueprint, Struct, Property))
+				if (Property->HasMetaData(UUIComponentWidgetBlueprintExtension::MD_ComponentVariable) && !Inputs.bAllowComponentProperty)
 				{
 					return TOptional<FFieldVariant>();
 				}
@@ -168,13 +215,51 @@ namespace Private
 
 		return TOptional<FFieldVariant>();
 	}
+
+	bool PassFilter_ConversionFunction(const FPassFilterInputs& Inputs, const FProperty* Source)
+	{
+		const TArray<FMVVMFieldConversion>& Conversions = GetCompatibleSourceConversions(Inputs.WidgetBlueprint, Source, Inputs.AssignableTo, true);
+		return Conversions.Num() > 0;
+	}
+
+	TArray<FMVVMFieldConversion> GetCompatibleSourceConversions(const UWidgetBlueprint* WidgetBlueprint, const FProperty* Source, const FProperty* Destination, bool bReturnFirst)
+	{
+		TArray<FMVVMFieldConversion> OutConversions;
+
+		// No conversion necessary
+		if (BindingHelper::ArePropertiesCompatible(Source, Destination))
+		{
+			return OutConversions;
+		}
+
+		if (UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+		{
+			TArray<FConversionFunctionValue> ConversionFunctions = Subsystem->GetConversionFunctions(WidgetBlueprint, Source, Destination);
+			for (const FConversionFunctionValue& ConversionFunction : ConversionFunctions)
+			{
+				TArray<FMVVMBlueprintPinId> ArgumentPins = Subsystem->GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, Source);
+					// TODO: Find first argument that matches type
+				if (ArgumentPins.Num() == 1) // TODO: Should we pick first available parameter that matched type? Or skip?
+				{
+					FMVVMFieldConversion Conversion(ConversionFunction, ArgumentPins[0]);
+					OutConversions.Add(Conversion);
+					if (bReturnFirst)
+					{
+						break;
+					}
+				}
+			}
+		}
+		return OutConversions;
+	}
 }
 
-FFieldIterator_Bindable::FFieldIterator_Bindable(const UWidgetBlueprint* InWidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo, const bool InIsBindingToEvent) :
+FFieldIterator_Bindable::FFieldIterator_Bindable(const UWidgetBlueprint* InWidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo, const bool InIsBindingToEvent, const bool bEnableConversion) :
 	WidgetBlueprint(InWidgetBlueprint),
 	FieldVisibilityFlags(InVisibilityFlags),
 	AssignableTo(InAssignableTo),
-	bIsBindingToEvent(InIsBindingToEvent)
+	bIsBindingToEvent(InIsBindingToEvent),
+	bEnableConversion(bEnableConversion)
 {
 }
 
@@ -201,11 +286,13 @@ TArray<FFieldVariant> FFieldIterator_Bindable::GetFields(const UStruct* Struct, 
 			TOptional<FFieldVariant> PassResult;
 			if (FilterFlags == EFilterFlag::All)
 			{
-				PassResult = Private::PassFilter(WidgetBlueprint.Get(), Value, Struct, FieldVisibilityFlags, AssignableTo, false, bAllowComponentProperty);
+				const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Value, Struct, FieldVisibilityFlags, AssignableTo, false, bAllowComponentProperty, bEnableConversion);
+				PassResult = Private::PassFilter(Params);
 			}
 			else
 			{
-				PassResult = Private::PassFilter(WidgetBlueprint.Get(), Value, Struct, EFieldVisibility::None, nullptr, false, bAllowComponentProperty);
+				const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Value, Struct, EFieldVisibility::None, nullptr, false, bAllowComponentProperty, bEnableConversion);
+				PassResult = Private::PassFilter(Params);
 			}
 			if (PassResult.IsSet())
 			{
@@ -417,10 +504,40 @@ TSharedRef<SWidget> ConstructFieldPreSlot(const UWidgetBlueprint* WidgetBlueprin
 }
 
 /** */
+
+FMVVMFieldConversion::FMVVMFieldConversion(FConversionFunctionValue Function, FMVVMBlueprintPinId ParameterId)
+	: Function(Function), ParameterId(ParameterId)
+{
+}
+
+bool FMVVMFieldConversion::IsValid() const
+{
+	return Function.IsValid() && ParameterId.IsValid(); 
+}
+
+FName FMVVMFieldConversion::GetFName() const
+{ 
+	return Function.GetFName(); 
+}
+
+FMVVMBlueprintFunctionReference FMVVMFieldConversion::ToBlueprintFunctionReference(UBlueprint* Blueprint) const
+{
+	if (Function.IsFunction())
+	{
+		return FMVVMBlueprintFunctionReference(Blueprint, Function.GetFunction());
+	}
+	else if (Function.IsNode())
+	{
+		return FMVVMBlueprintFunctionReference(Function.GetNode());
+	}
+	return FMVVMBlueprintFunctionReference();
+}
+
+/** */
 void SSourceBindingList::Construct(const FArguments& InArgs, const UWidgetBlueprint* InWidgetBlueprint)
 {
 	WidgetBlueprint = InWidgetBlueprint;
-	FieldIterator = MakeUnique<FFieldIterator_Bindable>(InWidgetBlueprint, InArgs._FieldVisibilityFlags, InArgs._AssignableTo, InArgs._IsBindingToEvent);
+	FieldIterator = MakeUnique<FFieldIterator_Bindable>(InWidgetBlueprint, InArgs._FieldVisibilityFlags, InArgs._AssignableTo, InArgs._IsBindingToEvent, InArgs._bEnableConversion);
 	FieldExpander = MakeUnique<FFieldExpander_Bindable>();
 
 	bIsBindingToEvent = InArgs._IsBindingToEvent;
@@ -700,11 +817,13 @@ FMVVMBlueprintPropertyPath SSourceBindingList::CreateBlueprintPropertyPath(SProp
 
 					if (FilterFlags == EFilterFlag::All)
 					{
-						bPassFilter = Private::PassFilter(WidgetBlueprint.Get(), Binding, OwnerClass, FieldIterator->GetFieldVisibilityFlags(), FieldIterator->GetAssignableTo(), true).IsSet();
+						const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, OwnerClass, FieldIterator->GetFieldVisibilityFlags(), FieldIterator->GetAssignableTo(), true, false, IsConversionEnabled());
+						bPassFilter = Private::PassFilter(Params).IsSet();
 					}
 					else
 					{
-						bPassFilter = Private::PassFilter(WidgetBlueprint.Get(), Binding, OwnerClass, EFieldVisibility::None, nullptr, true).IsSet();
+						const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, OwnerClass, EFieldVisibility::None, nullptr, true, false, IsConversionEnabled());
+						bPassFilter = Private::PassFilter(Params).IsSet();
 					}
 				}
 				break;
@@ -776,11 +895,13 @@ FMVVMBlueprintPropertyPath SSourceBindingList::CreateBlueprintPropertyPath(SProp
 
 			if (FilterFlags == EFilterFlag::All)
 			{
-				bPassFilter = Private::PassFilter(WidgetBlueprint.Get(), Binding, AccessorClass, FieldIterator->GetFieldVisibilityFlags(), FieldIterator->GetAssignableTo(), true).IsSet();
+				const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, AccessorClass, FieldIterator->GetFieldVisibilityFlags(), FieldIterator->GetAssignableTo(), true, false, IsConversionEnabled());
+				bPassFilter = Private::PassFilter(Params).IsSet();
 			}
 			else
 			{
-				bPassFilter = Private::PassFilter(WidgetBlueprint.Get(), Binding, AccessorClass, EFieldVisibility::None, nullptr, true).IsSet();
+				const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, AccessorClass, EFieldVisibility::None, nullptr, true, false, IsConversionEnabled());
+				bPassFilter = Private::PassFilter(Params).IsSet();
 			}
 			if (bPassFilter)
 			{
@@ -821,6 +942,26 @@ void SSourceBindingList::SetRawFilterText(const FText& InFilterText)
 	{
 		PropertyViewer->SetRawFilterText(InFilterText);
 	}
+}
+
+void SSourceBindingList::EnableConversion(bool InEnabled)
+{
+	if (FieldIterator)
+	{
+		FieldIterator->EnableConversion(InEnabled);
+	}
+
+	Invalidate(EInvalidateWidgetReason::Layout);
+}
+
+bool SSourceBindingList::IsConversionEnabled() const
+{
+	if (FieldIterator)
+	{
+		return FieldIterator->IsConversionEnabled();
+	}
+
+	return false;
 }
 
 FMVVMBlueprintPropertyPath SSourceBindingList::GetSelectedProperty() const
@@ -873,6 +1014,46 @@ void SSourceBindingList::SetSelectedProperty(const FMVVMBlueprintPropertyPath& P
 	}
 	
 	PropertyViewer->SetSelection(SelectedHandle, FieldPath);
+}
+
+TArray<FMVVMFieldConversion> SSourceBindingList::GetSelectedConversions() const
+{
+	TArray<FMVVMFieldConversion> SelectedConversions;
+
+	if (!PropertyViewer.IsValid())
+	{
+		return SelectedConversions;
+	}
+
+	const UWidgetBlueprint* WidgetBlueprintPtr = WidgetBlueprint.Get();
+	if (!WidgetBlueprintPtr)
+	{
+		return SelectedConversions;
+	}
+
+	TArray<SPropertyViewer::FSelectedItem> SelectedItems = PropertyViewer->GetSelectedItems();
+	for (const SPropertyViewer::FSelectedItem& SelectedItem : SelectedItems)
+	{
+		if (SelectedItem.Fields.IsEmpty())
+		{
+			continue;
+		}
+
+		for(const TArray<FFieldVariant>& Fields : SelectedItem.Fields)
+		{
+			if (Fields.IsEmpty())
+			{
+				continue;
+			}
+
+			if (FProperty* Property = CastField<FProperty>(Fields.Last().ToField()))
+			{
+				TArray<FMVVMFieldConversion> Conversions = Private::GetCompatibleSourceConversions(WidgetBlueprintPtr, Property, FieldIterator->GetAssignableTo(), false);
+				SelectedConversions.Append(MoveTemp(Conversions));
+			}
+		}
+	}
+	return SelectedConversions;
 }
 
 } // namespace UE::MVVM
