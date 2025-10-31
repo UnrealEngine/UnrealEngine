@@ -2,6 +2,8 @@
 
 #include "DataRecoveryTool.h"
 
+
+
 #include "DataRecoveryToolStyleSheet.h"
 #include "DataStorage/Features.h"
 #include "DetailTreeNode.h"
@@ -25,14 +27,23 @@
 #include "TedsTableViewer/Public/Widgets/STedsTableViewer.h"
 #include "UObject/InstanceDataTransforms.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Serialization/ObjectWriter.h"
 #include "Misc/ScopedSlowTask.h"
 
+
+#define USE_SAVE_BUTTON 0
+#if USE_SAVE_BUTTON
+#include "Widgets/Layout/SSeparator.h"
+#endif // USE_SAVE_BUTTON
+
+#define USE_OPEN_EXTERNAL_BUTTON 0
+
 #define LOCTEXT_NAMESPACE "DataRecoveryTool"
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+
 
 using namespace UE::DataRecoveryTool::StyleSheet;
 
@@ -78,6 +89,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 		.Padding(Padding::None)
 		[
 			SNew(SHorizontalBox)
+#if USE_SAVE_BUTTON
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(0)
@@ -95,66 +107,67 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 				]
 			]
 			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Fill)
-				[
-					SNew(SSeparator)
-					.Thickness(Padding::Small * .5f)
-					.Orientation(Orient_Vertical)
-					.SeparatorImage(FAppStyle::Get().GetBrush("Brushes.Background"))
-				]
+			.AutoWidth()
+			.VAlign(VAlign_Fill)
+			[
+				SNew(SSeparator)
+				.Thickness(Padding::Small * .5f)
+				.Orientation(Orient_Vertical)
+				.SeparatorImage(FAppStyle::Get().GetBrush("Brushes.Background"))
+			]
+#endif // USE_SAVE_BUTTON
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
-				.FillWidth(1.f)
+				.AutoWidth()
+				.HAlign(HAlign_Left)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.HAlign(HAlign_Left)
-					[
-						SNew(SButton)
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						.ContentPadding(Padding::Normal)
-						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-						.OnClicked(this, &SDataRecoveryTool::OnApplyClicked)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							[
-								SNew(SImage)
-								.Image(FAppStyle::GetBrush("LevelEditor.Recompile.Small"))
-							]
-							+ SHorizontalBox::Slot()
-							.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
-							.AutoWidth()
-							[
-								SNew(STextBlock)
-								.Text(LOCTEXT("ApplyButtonText", "Apply"))
-							]
-						]
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.f)
-					[
-						SNullWidget::NullWidget
-					]
-
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					[
-						SNew(SButton)
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						.ContentPadding(Padding::Normal)
-						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ContentPadding(Padding::Normal)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.OnClicked(this, &SDataRecoveryTool::OnApplyClicked)
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
 							SNew(SImage)
-							.Image(GetOpenExternalImage())
+							.Image(FAppStyle::GetBrush("LevelEditor.Recompile.Small"))
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("ApplyButtonText", "Apply"))
+						]
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				[
+					SNullWidget::NullWidget
+				]
+#if USE_OPEN_EXTERNAL_BUTTON
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ContentPadding(Padding::Normal)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("Icons.OpenInExternalEditor"))
 						]
 						+ SHorizontalBox::Slot()
 						.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
@@ -165,6 +178,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 						]
 					]
 				]
+#endif // USE_OPEN_EXTERNAL_BUTTON
 			]
 		];
 }
@@ -199,7 +213,7 @@ FReply SDataRecoveryTool::OnApplyClicked() const
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
-
+	using namespace UE::DataRecoveryTool::Utils;
 	// for now just apply the transforms to all instances of every listed class. This may be slow!
 
 	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -217,41 +231,40 @@ FReply SDataRecoveryTool::OnApplyClicked() const
 
 		if (const UClass* Class = TypeInfo->TypeInfo.Get())
 		{
-			bool bClassStillRequiresFixup = false;
 			const FTopLevelAssetPath ClassPath = Class->GetClassPathName();
 
 			ApplyAllTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("ApplyToSlow", "Applying transforms to {0}"), FText::FromString(ClassPath.ToString())));
 
-			const UE::FInstanceDataTransformSet* TransformSet = StagedTransforms->Find(ClassPath);
-
-			if (TransformSet == nullptr)
-			{
-				continue;
-			}
-
 			TArray<UObject*> AllInstancesOfClasses;
 
-			// Could not use ApplyTransformSet inside ForEachObjectOfClass lambda, so we have to get the objects first
+			uint8 InstanceWithUnknownPropertiesCount = 0;
+
 			GetObjectsOfClass(Class, AllInstancesOfClasses);
 
 			for (UObject* Instance : AllInstancesOfClasses)
 			{
 				if (UObject* Ido = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Instance))
 				{
-					UE::FInstanceDataTransforms::Get().ApplyTransformSet(*TransformSet, Ido, Instance);
-
-					if (!bClassStillRequiresFixup && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+					if (!Snapshot::IsASnapshot(Instance) && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
 					{
-						bClassStillRequiresFixup = true;
+						ApplyTransforms(StagedTransforms, Ido, Instance);
+
+						++InstanceWithUnknownPropertiesCount;
 					}
 				}
 			}
 
-			if (!bClassStillRequiresFixup)
+			if (InstanceWithUnknownPropertiesCount == 0)
 			{
 				Storage->RemoveColumn<FHasUnknownPropertiesTag>(Row);
 				Storage->AddColumn<FTypedElementSyncBackToWorldTag>(Row);
 			}
+			else
+			{
+				UpdateTedsIdoAlertColumn(Storage, Row, InstanceWithUnknownPropertiesCount);
+			}
+
+			DiffView->GenerateDetailsViews();
 		}
 	}
 
@@ -287,7 +300,6 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 
 		if (const UClass* Class = TypeInfo->TypeInfo.Get())
 		{
-			bool bClassStillRequiresFixup = false;
 			const FTopLevelAssetPath ClassPath = Class->GetClassPathName();
 
 			PatchAllTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("PatchToSlow", "Patching transforms to {0}"), FText::FromString(ClassPath.ToString())));
@@ -301,6 +313,8 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 
 			TArray<UObject*> AllInstancesOfClasses;
 
+			uint8 InstanceWithUnknownPropertiesCount = 0;
+
 			// Could not use PatchTransformSet inside ForEachObjectOfClass lambda, so we have to get the objects first
 			GetObjectsOfClass(Class, AllInstancesOfClasses);
 
@@ -308,20 +322,26 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 			{
 				if (UObject* Ido = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Instance))
 				{
-					UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Ido, Instance);
-
-					if (!bClassStillRequiresFixup && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+					if (!UE::DataRecoveryTool::Utils::Snapshot::IsASnapshot(Instance) && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
 					{
-						bClassStillRequiresFixup = true;
+						UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Ido, Instance);
+
+						++InstanceWithUnknownPropertiesCount;
 					}
 				}
 			}
 
-			if (!bClassStillRequiresFixup)
+			if (InstanceWithUnknownPropertiesCount == 0)
 			{
 				Storage->RemoveColumn<FHasUnknownPropertiesTag>(Row);
 				Storage->AddColumn<FTypedElementSyncBackToWorldTag>(Row);
 			}
+			else
+			{
+				UE::DataRecoveryTool::Utils::UpdateTedsIdoAlertColumn(Storage, Row, InstanceWithUnknownPropertiesCount);
+			}
+
+			DiffView->GenerateDetailsViews();
 		}
 	}
 
@@ -500,7 +520,6 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 
 	ClassesTableViewer = SNew(STedsTableViewer)
 		.QueryStack(SearchNode)
-		.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "No loose properties found"))
 		.Columns({ FTypedElementClassTypeInfoColumn::StaticStruct(), FTedsAlertColumn::StaticStruct() })
 		.ListSelectionMode(ESelectionMode::Single)
 		.OnSelectionChanged(this, &SDataRecoveryTool::OnListSelectionChanged);
@@ -540,3 +559,5 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #undef LOCTEXT_NAMESPACE
 
+#undef USE_OPEN_EXTERNAL_BUTTON
+#undef USE_SAVE_BUTTON

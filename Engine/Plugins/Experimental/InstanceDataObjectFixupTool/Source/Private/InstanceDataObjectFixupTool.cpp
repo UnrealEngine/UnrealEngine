@@ -5,7 +5,6 @@
 #include "InstanceDataObjectFixupPanel.h"
 #include "DetailTreeNode.h"
 #include "SlateOptMacros.h"
-#include "PropertyEditorModule.h"
 #include "SDetailsSplitter.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "Widgets/Input/SButton.h"
@@ -15,8 +14,9 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Engine.h"
 
-#define LOCTEXT_NAMESPACE "InstanceDataObjectFixupTool"
+#define USE_SNAPSHOT_INSTANCE 0
 
+#define LOCTEXT_NAMESPACE "InstanceDataObjectFixupTool"
 using namespace UE::DataRecoveryTool::StyleSheet;
 
 class FInstanceDataObjectFixupSpecification : public TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>
@@ -105,6 +105,10 @@ void SInstanceDataObjectFixupTool::ResetDiff()
 
 TObjectPtr<UObject> SInstanceDataObjectFixupTool::CreateInstanceDataObjectSnapshot()
 {
+	using namespace UE::DataRecoveryTool::Utils;
+	using namespace UE::DataRecoveryTool::Utils::Snapshot;
+
+
 	const TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
 
 	if (!ClassPath)
@@ -114,18 +118,14 @@ TObjectPtr<UObject> SInstanceDataObjectFixupTool::CreateInstanceDataObjectSnapsh
 
 	TObjectPtr<UObject> Owner;
 
-	if (UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelectedClassPath(*ClassPath, &Owner) == nullptr)
+	if (GetInstanceDataObjectFromSelectedClassPath(*ClassPath, &Owner) == nullptr)
 	{
 		return nullptr;
 	}
 
 	// CPFUO the instance
-	constexpr EObjectFlags FlagsToRemove = RF_Public | RF_Standalone;
-	constexpr EObjectFlags FlagsToAdd = RF_Transient | RF_DuplicateTransient;
 
-	constexpr EObjectFlags Flags = FlagsToAdd & ~FlagsToRemove;
-
-	UObject* OwnerSnapshot = NewObject<UObject>(GetTransientPackage(), Owner->GetClass(), NAME_None, Flags);
+	UObject* OwnerSnapshot = NewObject<UObject>(GetTransientPackage(), Owner->GetClass(), NAME_None, FlagsToAdd & ~FlagsToRemove);
 
 	TMap<UObject*, UObject*> ReplacementMap;
 	ReplacementMap.Add(Owner, OwnerSnapshot);
@@ -233,26 +233,40 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 
 void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 {
-	TObjectPtr<UObject> InstanceDataObjectSnapshot = CreateInstanceDataObjectSnapshot();
 
-	if (InstanceDataObjectSnapshot == nullptr)
+#if USE_SNAPSHOT_INSTANCE
+	UObject* InstanceDataObject = CreateInstanceDataObjectSnapshot();
+
+	if (InstanceDataObject == nullptr)
+	{
+		ResetDiff();
+		return;
+	}
+#else
+	const TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
+
+	if (!ClassPath)
 	{
 		ResetDiff();
 		return;
 	}
 
-	// apply staged transforms if any
-	if (TSharedPtr Transforms = StagedTransforms.Pin(); const UE::FInstanceDataTransformSet* TransformSet = Transforms->Find(*SelectedClassPath.Pin()))
+	UObject* InstanceDataObject = UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelectedClassPath(*ClassPath);
+	if (!InstanceDataObject)
 	{
-		const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObjectSnapshot);
-		InstanceDataObjectSnapshot = UE::FInstanceDataTransforms::Get().ApplyTransformSet(*TransformSet, InstanceDataObjectSnapshot, const_cast<UObject*>(Owner));
+		ResetDiff();
+		return;
 	}
+#endif
+
+	UObject* Owner = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObject));
+	UE::DataRecoveryTool::Utils::ApplyTransforms(StagedTransforms, InstanceDataObject, Owner);
 
 	constexpr int32 LeftIndex = 0;
 	constexpr int32 RightIndex = 1;
 
-	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObjectSnapshot, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel, StagedTransforms);
-	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObjectSnapshot, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel, StagedTransforms);
+	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel, StagedTransforms);
+	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel, StagedTransforms);
 
 	// generate the panels
 	Panels[LeftIndex]->GenerateDetailsView(true);
@@ -347,19 +361,31 @@ FReply SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot()
 		return FReply::Unhandled();
 	}
 
-	UClass* LoadedClass = Cast<UClass>(StaticLoadObject(UClass::StaticClass(), nullptr, ClassPath->ToString()));
-	if (LoadedClass == nullptr)
+	if (const TSharedPtr Transforms = StagedTransforms.Pin())
 	{
-		return FReply::Unhandled();
+		for (const TPair<FTopLevelAssetPath, UE::FInstanceDataTransformSet>& TransformPair : *Transforms)
+		{
+			if (FTopLevelAssetPath TransformPath = TransformPair.Key;
+				UE::DataRecoveryTool::Utils::ContainsPath(*ClassPath, TransformPath))
+			{
+				if (UE::FInstanceDataTransformSet* TransformSet = Transforms->Find(TransformPath))
+				{
+					if (UStruct* LoadedStruct = Cast<UStruct>(StaticLoadObject(UStruct::StaticClass(), nullptr, TransformPath.ToString())))
+					{
+						*TransformSet = UE::FInstanceDataTransforms::Get().GetTransformSet(*LoadedStruct);
+					}
+					else
+					{
+						return FReply::Unhandled();
+					}
+				}
+				else
+				{
+					return FReply::Unhandled();
+				}
+			}
+		}
 	}
-
-	UE::FInstanceDataTransformSet* TransformSet = StagedTransforms.Pin()->Find(*ClassPath);
-	if (TransformSet == nullptr)
-	{
-		return FReply::Unhandled();
-	}
-
-	*TransformSet = UE::FInstanceDataTransforms::Get().GetTransformSet(*LoadedClass);
 
 	GenerateDetailsViews();
 
@@ -369,16 +395,36 @@ FReply SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot()
 
 bool SInstanceDataObjectFixupTool::CanResetInstanceDataObjectSnapshot() const
 {
-	const UE::FInstanceDataTransformSet* TransformSet = GetSelectedStagedTransforms();
+	TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
+	if (ClassPath == nullptr)
+	{
+		return false;
+	}
 
-	return TransformSet && !TransformSet->Operations.IsEmpty();
+	if (const TSharedPtr Transforms = StagedTransforms.Pin())
+	{
+		for (const TPair<FTopLevelAssetPath, UE::FInstanceDataTransformSet>& TransformPair : *Transforms)
+		{
+			if (FTopLevelAssetPath TransformPath = TransformPair.Key;
+				UE::DataRecoveryTool::Utils::ContainsPath(*ClassPath, TransformPath))
+			{
+				UE::FInstanceDataTransformSet* TransformSet = Transforms->Find(TransformPath);
+				if (TransformSet && TransformSet->Operations.Num() > 0)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
 }
 
 UE::FInstanceDataTransformSet* SInstanceDataObjectFixupTool::GetSelectedStagedTransforms() const
 {
 	if (const TSharedPtr<FTopLevelAssetPath> SelectedPath = SelectedClassPath.Pin())
 	{
-		if (const TSharedPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> Transforms = StagedTransforms.Pin())
+		if (const TSharedPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>>& Transforms = StagedTransforms.Pin())
 		{
 			if (UE::FInstanceDataTransformSet* Found = Transforms->Find(*SelectedPath))
 			{
@@ -394,3 +440,4 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #undef LOCTEXT_NAMESPACE
 
+#undef USE_SNAPSHOT_INSTANCE

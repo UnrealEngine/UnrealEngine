@@ -28,6 +28,7 @@ public class TedsTypeInfo : ModuleRules
 					"Engine",
 					"TypedElementFramework",
 					"UnrealEd",
+					"TedsAlerts",
 				});
 
 			PublicDependencyModuleNames.AddRange(

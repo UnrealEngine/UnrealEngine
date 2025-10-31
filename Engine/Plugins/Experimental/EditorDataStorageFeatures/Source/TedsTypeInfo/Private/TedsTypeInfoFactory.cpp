@@ -14,6 +14,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsAlerts.h"
+#include "TedsAlertColumns.h"
 
 #include "HAL/IConsoleManager.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -279,12 +281,37 @@ void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& Dat
 {
 	using namespace UE::Editor::DataStorage;
 
+
 	checkf(InVerseTypeInfo, TEXT("Attempted to add type info columns with null VerseTypeInfo"));
 
 	// Try find an InstanceDataObject from type
 	if (UE::FPropertyBagRepository::Get().FindFirstInstanceThatNeedsFixup(InVerseTypeInfo) != nullptr)
 	{
 		DataStorage.AddColumn<FHasUnknownPropertiesTag>(TypeRowHandle);
+
+		TArray<UObject*> AllInstances;
+		GetObjectsOfClass(InVerseTypeInfo, AllInstances, /*bIncludeDerivedClasses =*/ false);
+
+		uint8 InstanceWithUnknownPropertiesCount = 0;
+		for (UObject* Instance : AllInstances)
+		{
+			if (UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+			{
+				++InstanceWithUnknownPropertiesCount;
+			}
+		}
+
+		const FText AlertMessagePattern = NSLOCTEXT("InstanceDataObjectTypes", "UnknownPropertiesAlertMessage",
+			"Unknown properties found in {InstanceCount} {InstanceCount}|plural(one=instance, other=instances).");
+
+		FFormatNamedArguments AlertMessageArgs;
+		AlertMessageArgs.Add(TEXT("InstanceCount"), InstanceWithUnknownPropertiesCount);
+
+		const FText AlertMessage = FText::Format(AlertMessagePattern, AlertMessageArgs);
+
+		static FName AlertName("UnknownPropertiesAlert");
+
+		Alerts::AddAlert(DataStorage, TypeRowHandle, AlertName, AlertMessage, Columns::FAlertColumnType::Warning);
 	}
 }
 

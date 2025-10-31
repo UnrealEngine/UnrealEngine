@@ -7,22 +7,31 @@
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/PropertyPathName.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/InstanceDataTransforms.h"
+#include "TedsAlertColumns.h"
+#include "TedsAlerts.h"
+
 
 namespace UE::DataRecoveryTool::Utils
 {
-	inline TObjectPtr<UObject> GetInstanceDataObjectFromSelectedClassPath(const FTopLevelAssetPath& ClassPath, TObjectPtr<UObject>* OutOwner = nullptr)
+	TObjectPtr<UObject> GetInstanceDataObjectFromSelectedClassPath(const FTopLevelAssetPath& ClassPath, TObjectPtr<UObject>* OutOwner = nullptr);
+
+	void ApplyTransforms(const TWeakPtr<TMap<FTopLevelAssetPath, FInstanceDataTransformSet>>& StagedTransformsWeak, UObject*& IDO, TNotNull<UObject*> Owner);
+
+	bool ContainsPath(const FTopLevelAssetPath& Parent, const FTopLevelAssetPath& Candidate);
+
+	namespace Snapshot
 	{
-		const UClass* LoadedClass = Cast<UClass>(StaticLoadObject(UClass::StaticClass(), nullptr, ClassPath.ToString()));
+		constexpr EObjectFlags FlagsToAdd = RF_Transient | RF_DuplicateTransient;
+		constexpr EObjectFlags FlagsToRemove = RF_Public | RF_Standalone;
 
-		const UObject* FoundInstance = FPropertyBagRepository::Get().FindFirstInstanceThatNeedsFixup(LoadedClass);
-
-		if (OutOwner)
-		{
-			*OutOwner = const_cast<UObject*>(FoundInstance);
-		}
-
-		return FoundInstance ? FPropertyBagRepository::Get().FindInstanceDataObject(FoundInstance) : nullptr;
+		bool IsASnapshot(const UObject* Instance);
 	}
 
-	
+	void UpdateTedsIdoAlertColumn(
+		Editor::DataStorage::ICoreProvider* Storage,
+		Editor::DataStorage::RowHandle Row,
+		const uint32 InstanceWithIdoCount
+	);
 }
+

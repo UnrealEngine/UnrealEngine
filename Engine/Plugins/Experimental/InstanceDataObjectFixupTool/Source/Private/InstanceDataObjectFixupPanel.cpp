@@ -4,6 +4,8 @@
 #include "InstanceDataObjectFixupPanel.h"
 
 #include "AsyncDetailViewDiff.h"
+#include "DataRecoveryToolStyleSheet.h"
+#include "DataRecoveryToolUtils.h"
 #include "DetailTreeNode.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "InstanceDataObjectFixupDetailCustomization.h"
@@ -381,7 +383,7 @@ void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, 
 		Transforms->Operations.Add({ .OpCode = TEXT("RedirectProperty"), .Params = Params });
 
 		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
-		InstanceDataObject = UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
+		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
 
 		RefreshDetailsView();
 	}
@@ -436,7 +438,7 @@ void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPa
 		Transforms->Operations.Add({ .OpCode = TEXT("RemoveProperty"), .Params = Params });
 
 		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
-		InstanceDataObject = UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
+		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
 	}
 
 	RefreshDetailsView();
