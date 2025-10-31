@@ -26,6 +26,7 @@ protected:
 
 private:
 	bool UpdateUserIdleTime(double CurrTimeSecs, bool bReset);
+	void UpdateUserFocusTimes(double CurrTimeSecs);
 	void OnSlateUserInteraction(double CurrSlateInteractionTime);
 	void OnEnterPIE(const bool /*bIsSimulating*/);
 	void OnExitPIE(const bool /*bIsSimulating*/);
@@ -37,6 +38,9 @@ private:
 
 	/** The number of idle seconds in the current idle sequence that were accounted (saved in the session) for the user idle counters. */
 	std::atomic<double> AccountedUserIdleSecs;
+
+	/** Time since we last updated our focus stats */
+	std::atomic<double> TimeOfLastUpdate;
 };
 
 #endif // WITH_EDITOR

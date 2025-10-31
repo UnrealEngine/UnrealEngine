@@ -1216,6 +1216,18 @@ bool SDockingTabStack::IsTabAllowedInSidebar(TSharedPtr<SDockTab> Tab) const
 	return false;
 }
 
+TSharedPtr<SDockTab> SDockingTabStack::GetSelectedTabFromWell()
+{
+	if (TabWell.IsValid())
+	{
+		return TabWell->GetForegroundTab();
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
 SSplitter::ESizeRule SDockingTabStack::GetSizeRule() const
 {
 	int32 NumTabs = this->GetNumTabs();

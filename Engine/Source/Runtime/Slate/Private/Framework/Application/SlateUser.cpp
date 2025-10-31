@@ -620,6 +620,16 @@ void FSlateUser::SetUserNavigationConfig(TSharedPtr<FNavigationConfig> InNavigat
 #endif // WITH_SLATE_DEBUGGING
 }
 
+bool FSlateUser::HasValidFocusPath() const 
+{
+	return WeakFocusPath.IsValid();
+}
+
+const FWeakWidgetPath& FSlateUser::GetWeakFocusPath() const
+{
+	return WeakFocusPath;
+}
+
 bool FSlateUser::IsTouchPointerActive(int32 TouchPointerIndex) const
 {
 	return TouchPointerIndex < (int32)ETouchIndex::CursorPointerIndex && PointerPositionsByIndex.Contains(TouchPointerIndex);

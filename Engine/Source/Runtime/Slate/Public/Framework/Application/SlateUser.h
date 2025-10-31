@@ -126,13 +126,13 @@ public:
 	SLATE_API void SetUserNavigationConfig(TSharedPtr<FNavigationConfig> InNavigationConfig);
 	TSharedPtr<FNavigationConfig> GetUserNavigationConfig() const { return UserNavigationConfig; }
 
+	SLATE_API bool HasValidFocusPath() const;
+	SLATE_API const FWeakWidgetPath& GetWeakFocusPath() const;
+
 SLATE_SCOPE:
 	static TSharedRef<FSlateUser> Create(int32 InUserIndex, TSharedPtr<ICursor> InCursor);
 	static SLATE_API TSharedRef<FSlateUser> Create(FPlatformUserId InPlatformUserId, TSharedPtr<ICursor> InCursor);
-	
-	inline bool HasValidFocusPath() const { return WeakFocusPath.IsValid(); }
-	inline const FWeakWidgetPath& GetWeakFocusPath() const { return WeakFocusPath; }
-	
+
 	inline TSharedRef<FWidgetPath> GetFocusPath() const
 	{
 		if (!StrongFocusPath.IsValid())

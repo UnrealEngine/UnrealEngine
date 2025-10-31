@@ -140,6 +140,8 @@ public:
 
 	SLATE_API virtual TSharedPtr<FTabManager::FLayoutNode> GatherPersistentLayout() const override;
 
+	SLATE_API TSharedPtr<SDockTab> GetSelectedTabFromWell();
+
 	/** Elements for which we might want to reserve space. */
 	enum class EChromeElement
 	{
