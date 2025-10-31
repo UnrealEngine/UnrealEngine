@@ -123,7 +123,7 @@ namespace UE::Editor::ContentBrowser::Private
 			[this, HostSplitter = Splitter](const FSlot* InSlotAdded, int32 InSlotIdx)
 			{
 				// When the slot is added, also add it to the splitter
-				HostSplitter->AddSlot()
+				HostSplitter->AddSlot(InSlotIdx)
 				.Value(InSlotAdded->GetInitialSlotSize())
 				.SizeRule(this, &SContentBrowserSourceTree::GetExpandedSizeRule, InSlotAdded->GetEntryWidget())
 				.MinSize(this, &SContentBrowserSourceTree::GetMinHeight, InSlotAdded->GetEntryWidget())
