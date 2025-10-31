@@ -59,8 +59,6 @@ public:
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("UnknownChildren", _UnknownChildren); }
 
-    virtual bool operator==(const CExpressionBase& Other) const override { return false; } // Never equal
-
 private:
     TUPtr<CUnknownType> _ExprType;
     TSPtrArray<CAstNode> _UnknownChildren;
@@ -78,8 +76,6 @@ public:
     virtual EAstNodeType GetNodeType() const override    { return EAstNodeType::Placeholder_; }
     virtual CUTF8String GetErrorDesc() const override    { return "placeholder"; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
-
-    virtual bool operator==(const CExpressionBase& Other) const override { return false; } // Never equal
 
 private:
     TUPtr<CUnknownType> _ExprType;

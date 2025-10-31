@@ -111,13 +111,6 @@ const CExpressionBase* CExprCompoundBase::FindFirstAsyncSubExpr(const CSemanticP
     return nullptr;
 }
 
-//---------------------------------------------------------------------------------------
-bool CExprCompoundBase::operator==(const CExpressionBase& Other) const
-{
-    return BaseCompare(*this, Other)
-        && AreSubExprsEqual(_SubExprs, static_cast<const CExprCompoundBase&>(Other)._SubExprs);
-}
-
 //=======================================================================================
 // CNoop Methods
 //=======================================================================================
@@ -205,27 +198,6 @@ const CDefinition* CExprEnumLiteral::IdentifierDefinition() const
 //=======================================================================================
 // CExprDefinition Methods
 //=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprDefinition::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() == EAstNodeType::Definition)
-    {
-        const CExprDefinition& OthrDef = static_cast<const CExprDefinition&>(Other);
-        const CExprDefinition& ThisDef = *this;
-
-        return Other.GetNodeType() == EAstNodeType::Definition
-            && (ThisDef._Name == OthrDef._Name)
-            && (IsSubExprEqual(ThisDef.Element(), OthrDef.Element()))
-            && (IsSubExprEqual(ThisDef.ValueDomain(), OthrDef.ValueDomain()))
-            && (IsSubExprEqual(ThisDef.Value(), OthrDef.Value()));
-    }
-    else
-    {
-        return false;
-    }
-
-}
 
 //---------------------------------------------------------------------------------------
 bool CExprDefinition::CanFail(const CAstPackage* Package) const
@@ -517,14 +489,6 @@ bool CExprInvocation::CanFail(const CAstPackage* Package) const
     return false;
 }
 
-//---------------------------------------------------------------------------------------
-bool CExprInvocation::operator==(const CExpressionBase& Other) const
-{
-    return BaseCompare(*this, Other)
-        && IsSubExprEqual(_Callee, static_cast<const CExprInvocation&>(Other)._Callee)
-        && IsSubExprEqual(_Argument, static_cast<const CExprInvocation&>(Other)._Argument);
-}
-
 const CExprIdentifierFunction* GetConstructorInvocationCallee(const CExprInvocation& Invocation)
 {
     const TSPtr<CExpressionBase>& Callee = Invocation.GetCallee();
@@ -563,20 +527,6 @@ bool IsConstructorInvocation(const CExpressionBase& Expression)
 // CExprTupleElement Methods
 //=======================================================================================
 
-//---------------------------------------------------------------------------------------
-bool CExprTupleElement::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Invoke_TupleElement)
-    {
-        return false;
-    }
-
-    const CExprTupleElement& OtherTupleElement = static_cast<const CExprTupleElement&>(Other);
-
-    return (_ElemIdx == OtherTupleElement._ElemIdx)
-        && IsSubExprEqual(_TupleExpr, OtherTupleElement._TupleExpr);
-}
-
 bool CExprTupleElement::CanFail(const CAstPackage* Package) const
 {
     if (!VerseFN::UploadedAtFNVersion::EnforceTupleElementExprFallibility(Package->_UploadedAtFNVersion))
@@ -586,46 +536,6 @@ bool CExprTupleElement::CanFail(const CAstPackage* Package) const
     return _TupleExpr->CanFail(Package) || (_ElemIdxExpr && _ElemIdxExpr->CanFail(Package));
 }
 
-
-//=======================================================================================
-// CExprAssignment Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprAssignment::operator==(const CExpressionBase& Other) const
-{
-    return Other.GetNodeType() == EAstNodeType::Assignment
-        && IsSubExprEqual(_Lhs, static_cast<const CExprAssignment&>(Other)._Lhs)
-        && IsSubExprEqual(_Rhs, static_cast<const CExprAssignment&>(Other)._Rhs);
-}
-
-
-//=======================================================================================
-// CExprShortCircuitAnd Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprShortCircuitAnd::operator==(const CExpressionBase& Other) const
-{
-    return Other.GetNodeType() == EAstNodeType::Invoke_ShortCircuitAnd
-        && IsSubExprEqual(Lhs(), static_cast<const CExprShortCircuitAnd&>(Other).Lhs())
-        && IsSubExprEqual(Rhs(), static_cast<const CExprShortCircuitAnd&>(Other).Rhs());
-}
-
-
-//=======================================================================================
-// CExprShortCircuitOr Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprShortCircuitOr::operator==(const CExpressionBase& Other) const
-{
-    return Other.GetNodeType() == EAstNodeType::Invoke_ShortCircuitOr
-        && IsSubExprEqual(Lhs(), static_cast<const CExprShortCircuitOr&>(Other).Lhs())
-        && IsSubExprEqual(Rhs(), static_cast<const CExprShortCircuitOr&>(Other).Rhs());
-}
-
-
 //=======================================================================================
 // CExprLogicalNot Methods
 //=======================================================================================
@@ -633,13 +543,6 @@ bool CExprShortCircuitOr::operator==(const CExpressionBase& Other) const
 const CTypeBase* CExprLogicalNot::GetResultType(const CSemanticProgram& Program) const
 {
     return &Program._logicType;
-}
-
-//---------------------------------------------------------------------------------------
-bool CExprLogicalNot::operator==(const CExpressionBase& Other) const
-{
-    return Other.GetNodeType() == EAstNodeType::Invoke_LogicalNot
-        && IsSubExprEqual(Operand(), static_cast<const CExprLogicalNot&>(Other).Operand());
 }
 
 
@@ -661,26 +564,6 @@ CUTF8String CExprComparison::GetErrorDesc() const
     default:
         ULANG_UNREACHABLE();
     }
-}
-
-
-//---------------------------------------------------------------------------------------
-bool CExprComparison::operator==(const CExpressionBase& Other) const
-{
-    return CExprInvocation::operator==(Other)
-        && _Op == static_cast<const CExprComparison&>(Other)._Op;
-}
-
-
-//=======================================================================================
-// CExprMakeOption Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprMakeOption::operator==(const CExpressionBase& Other) const
-{
-    return Other.GetNodeType() == EAstNodeType::Invoke_MakeOption
-        && IsSubExprEqual(Operand(), static_cast<const CExprMakeOption&>(Other).Operand());
 }
 
 
@@ -719,25 +602,6 @@ const CTypeType& CExprSubtype::GetSubtypeType() const
 }
 
 //=======================================================================================
-// CExprTupleType Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprTupleType::operator==(const CExpressionBase& Other) const
-{
-    if (!BaseCompare(*this, Other))
-    {
-        return false;
-    }
-
-    const CExprTupleType* OtherTupleType = static_cast<const CExprTupleType*>(&Other);
-
-    return (_TypeType && (_TypeType == OtherTupleType->_TypeType))
-        || AreSubExprsEqual(_ElementTypeExprs, OtherTupleType->_ElementTypeExprs);
-}
-
-
-//=======================================================================================
 // CExprMakeMap Methods
 //=======================================================================================
 
@@ -758,39 +622,6 @@ bool CExprMakeMap::CanFail(const CAstPackage* Package) const
 
     return false;
 }
-
-
-//=======================================================================================
-// CExprMakeRange Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprMakeRange::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Invoke_MakeRange)
-    {
-        return false;
-    }
-    const CExprMakeRange& OtherCtor = static_cast<const CExprMakeRange&>(Other);
-
-    if (_Report != OtherCtor._Report)
-    {
-        return false;
-    }
-
-    if (_Lhs != OtherCtor._Lhs)
-    {
-        return false;
-    }
-
-    if (_Rhs != OtherCtor._Rhs)
-    {
-        return false;
-    }
-
-    return true;
-}
-
 
 //=======================================================================================
 // CExprInvokeType Methods
@@ -828,42 +659,9 @@ const CExpressionBase* CExprInvokeType::FindFirstAsyncSubExpr(const CSemanticPro
     return nullptr;
 }
 
-//---------------------------------------------------------------------------------------
-bool CExprInvokeType::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Invoke_Type)
-    {
-        return false;
-    }
-    const CExprInvokeType& OtherInvokeType = static_cast<const CExprInvokeType&>(Other);
-    return _Report == OtherInvokeType._Report
-        && _NegativeType == OtherInvokeType._NegativeType
-        && _bIsFallible == OtherInvokeType._bIsFallible
-        && _TypeAst == OtherInvokeType._TypeAst
-        && _Argument == OtherInvokeType._Argument;
-}
-
-
 //=======================================================================================
 // CExprPointerToReference Methods
 //=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprPointerToReference::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Invoke_PointerToReference)
-    {
-        return false;
-    }
-    const CExprPointerToReference& OtherPointerToReference = static_cast<const CExprPointerToReference&>(Other);
-
-    if (Operand() != OtherPointerToReference.Operand())
-    {
-        return false;
-    }
-
-    return true;
-}
 
 //---------------------------------------------------------------------------------------
 const CTypeBase* CExprPointerToReference::GetResultType(const CSemanticProgram& Program) const
@@ -896,60 +694,6 @@ const CTypeBase* CExprPointerToReference::GetResultType(const CSemanticProgram& 
     return &const_cast<CSemanticProgram&>(Program).GetOrCreateReferenceType(
         NegativeValueType,
         OperandPointerType->PositiveValueType());
-}
-
-//=======================================================================================
-// CExprSet Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprSet::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Invoke_Set)
-    {
-        return false;
-    }
-    const CExprSet& OtherSet = static_cast<const CExprSet&>(Other);
-    if (_bIsLive != OtherSet._bIsLive)
-    {
-        return false;
-    }
-    if (!IsSubExprEqual(Operand(), OtherSet.Operand()))
-    {
-        return false;
-    }
-    return true;
-}
-
-//=======================================================================================
-// CExprNewPointer Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprNewPointer::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Invoke_NewPointer)
-    {
-        return false;
-    }
-    const CExprNewPointer& OtherNewPointer = static_cast<const CExprNewPointer&>(Other);
-
-    if (_Report != OtherNewPointer._Report)
-    {
-        return false;
-    }
-
-    if (_LiveScope != OtherNewPointer._LiveScope)
-    {
-        return false;
-    }
-
-    if (_Value != OtherNewPointer._Value)
-    {
-        return false;
-    }
-
-    return true;
 }
 
 //=======================================================================================
@@ -1035,20 +779,6 @@ bool CExprIf::CanFail(const CAstPackage* Package) const
         || (_ElseClause && _ElseClause->CanFail(Package));
 }
 
-//---------------------------------------------------------------------------------------
-bool CExprIf::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Flow_If)
-    {
-        return false;
-    }
-
-    const CExprIf& OtherIf = static_cast<const CExprIf&>(Other);
-    return _Condition == OtherIf._Condition
-        && _ThenClause == OtherIf._ThenClause
-        && _ElseClause == OtherIf._ElseClause;
-}
-
 //=======================================================================================
 // CExprIteration Methods
 //=======================================================================================
@@ -1068,85 +798,9 @@ const CExpressionBase* CExprIteration::FindFirstAsyncSubExpr(const CSemanticProg
     return _Body.IsValid() ? _Body->FindFirstAsyncSubExpr(Program) : nullptr;
 }
 
-//---------------------------------------------------------------------------------------
-bool CExprIteration::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != GetNodeType())
-    {
-        return false;
-    }
-    const CExprIteration& OtherIteration = static_cast<const CExprIteration&>(Other);
-
-    if (_Filters.Num() != OtherIteration._Filters.Num())
-    {
-        return false;
-    }
-    for (int32_t FilterIndex = 0; FilterIndex < _Filters.Num(); ++FilterIndex)
-    {
-        if (!IsSubExprEqual(_Filters[FilterIndex], OtherIteration._Filters[FilterIndex]))
-        {
-            return false;
-        }
-    }
-
-    if (!IsSubExprEqual(_Body, OtherIteration._Body) ||
-        OtherIteration._AssociatedScope.IsValid() != _AssociatedScope.IsValid())
-    {
-        return false;
-    }
-
-    if (_AssociatedScope)
-    {
-        const TArray<TSRef<CDefinition>>& ItDefs = _AssociatedScope->GetDefinitions();
-        const TArray<TSRef<CDefinition>>& OtherItDefs = OtherIteration._AssociatedScope->GetDefinitions();
-        if (ItDefs.Num() != OtherItDefs.Num())
-        {
-            return false;
-        }
-
-        for (int32_t DefIndex = 0; DefIndex < ItDefs.Num(); ++DefIndex)
-        {
-            if (ItDefs[DefIndex] != OtherItDefs[DefIndex])
-            {
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
-
-//=======================================================================================
-// CIrArrayAdd Methods
-//=======================================================================================
-
-bool CIrArrayAdd::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != GetNodeType())
-    {
-        return false;
-    }
-
-    const CIrArrayAdd& OtherArrayAdd = static_cast<const CIrArrayAdd&>(Other);
-
-    return *_Source == *OtherArrayAdd._Source;
-}
-
 //=======================================================================================
 // CIrMapAdd Methods
 //=======================================================================================
-
-bool CIrMapAdd::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != GetNodeType())
-    {
-        return false;
-    }
-    const CIrMapAdd& OtherMapAdd = static_cast<const CIrMapAdd&>(Other);
-    return
-        *_Key == *OtherMapAdd._Key &&
-        *_Value == *OtherMapAdd._Value;
-}
 
 const CExpressionBase* CIrMapAdd::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
 {
@@ -1166,22 +820,6 @@ void CIrMapAdd::VisitChildren(SAstVisitor& Visitor) const
 {
     Visitor.Visit("Key", _Key);
     Visitor.Visit("Value", _Value);
-}
-
-//=======================================================================================
-// CIrArrayUnsafeCall Methods
-//=======================================================================================
-
-bool CIrArrayUnsafeCall::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != GetNodeType())
-    {
-        return false;
-    }
-    const CIrArrayUnsafeCall& OtherArrayUnsafeCall = static_cast<const CIrArrayUnsafeCall&>(Other);
-    return
-        *_Callee == *OtherArrayUnsafeCall._Callee &&
-        *_Argument == *OtherArrayUnsafeCall._Argument;
 }
 
 
@@ -1222,44 +860,6 @@ const CExpressionBase* CIrFor::FindFirstAsyncSubExpr(const CSemanticProgram& Pro
     return _Body.IsValid() ? _Body->FindFirstAsyncSubExpr(Program) : nullptr;
 }
 
-//---------------------------------------------------------------------------------------
-bool CIrFor::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != GetNodeType())
-    {
-        return false;
-    }
-
-    const CIrFor& OtherFor = static_cast<const CIrFor&>(Other);
-    
-    if (!IsSubExprEqual(*_Definition, *OtherFor._Definition) ||
-        !IsSubExprEqual(_Body, OtherFor._Body) ||
-        OtherFor._AssociatedScope.IsValid() != _AssociatedScope.IsValid())
-    {
-        return false;
-    }
-
-    if (_AssociatedScope)
-    {
-        const TArray<TSRef<CDefinition>>& ItDefs = _AssociatedScope->GetDefinitions();
-        const TArray<TSRef<CDefinition>>& OtherItDefs = OtherFor._AssociatedScope->GetDefinitions();
-        if (ItDefs.Num() != OtherItDefs.Num())
-        {
-            return false;
-        }
-
-        for (int32_t DefIndex = 0; DefIndex < ItDefs.Num(); ++DefIndex)
-        {
-            if (ItDefs[DefIndex] != OtherItDefs[DefIndex])
-            {
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
-
 //=======================================================================================
 // CIrForBody Methods
 //=======================================================================================
@@ -1268,19 +868,6 @@ bool CIrFor::operator==(const CExpressionBase& Other) const
 const CExpressionBase* CIrForBody::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
 {
     return _Body.IsValid() ? _Body->FindFirstAsyncSubExpr(Program) : nullptr;
-}
-
-//---------------------------------------------------------------------------------------
-bool CIrForBody::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != GetNodeType())
-    {
-        return false;
-    }
-
-    const CIrForBody& OtherForBody = static_cast<const CIrForBody&>(Other);
-
-    return IsSubExprEqual(_Body, OtherForBody._Body);
 }
 
 //=======================================================================================
@@ -1307,27 +894,6 @@ const CNominalType* CExprArchetypeInstantiation::GetClassOrInterface(const CSema
     }
 
     return &ResultType->GetNormalType().AsChecked<CClass>();
-}
-
-bool CExprArchetypeInstantiation::operator==(const CExpressionBase& Other) const
-{
-    if (!BaseCompare(*this, Other))
-    {
-        return false;
-    }
-    const CExprArchetypeInstantiation& OtherInstantiation = static_cast<const CExprArchetypeInstantiation&>(Other);
-
-    if (!IsSubExprEqual(_ClassAst.Get(), OtherInstantiation._ClassAst.Get()))
-    {
-        return false;
-    }
-
-    if (!AreSubExprsEqual(_Arguments, OtherInstantiation._Arguments))
-    {
-        return false;
-    }
-
-    return true;
 }
 
 
@@ -1851,51 +1417,6 @@ void CExprImport::VisitImmediates(SAstVisitor& Visitor) const
         Visitor.VisitImmediate("ModuleAlias", *_ModuleAlias);
     }
 }
-
-
-//=======================================================================================
-// CExprVar Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprVar::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Definition_Var)
-    {
-        return false;
-    }
-    const CExprVar& OtherVar = static_cast<const CExprVar&>(Other);
-    if (_bIsLive != OtherVar._bIsLive)
-    {
-        return false;
-    }
-    if (!IsSubExprEqual(Operand(), OtherVar.Operand()))
-    {
-        return false;
-    }
-    return true;
-}
-
-
-//=======================================================================================
-// CExprLive Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-bool CExprLive::operator==(const CExpressionBase& Other) const
-{
-    if (Other.GetNodeType() != EAstNodeType::Definition_Live)
-    {
-        return false;
-    }
-    const CExprLive& OtherVar = static_cast<const CExprLive&>(Other);
-    if (!IsSubExprEqual(Operand(), OtherVar.Operand()))
-    {
-        return false;
-    }
-    return true;
-}
-
 
 //=======================================================================================
 // CAstPackage Methods

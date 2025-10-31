@@ -432,23 +432,6 @@ public:
     
     bool IsAnalyzed() const { return _Report.IsSet(); }
 
-    //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // Comparison
-    static bool BaseCompare(const CExpressionBase& A, const CExpressionBase& B)
-    {
-        return
-            A.GetNodeType() == B.GetNodeType() &&
-            A._Report == B._Report;
-    }
-    virtual bool operator==(const CExpressionBase& Other) const = 0;
-    bool operator!=(const CExpressionBase& Other) const { return !(*this == Other); }
-    static bool IsSubExprEqual(const CExpressionBase* Lhs, const CExpressionBase* Rhs);
-    static bool IsSubExprEqual(const CExpressionBase& Lhs, const CExpressionBase& Rhs);
-    static bool IsSubExprEqual(const TSPtr<CExpressionBase>& Lhs, const TSPtr<CExpressionBase>& Rhs);
-    static bool IsSubExprEqual(const TSRef<CExpressionBase>& Lhs, const TSRef<CExpressionBase>& Rhs);
-    template <typename TRange1, typename TRange2>
-    static bool AreSubExprsEqual(const TRange1&, const TRange2&);
-
     const CTypeBase* IrGetResultType() const { return _Report ? _Report->ResultType : nullptr; }
     void IrSetResultType(const CTypeBase* TypeBase)
     {
@@ -523,7 +506,6 @@ public:
     UE_API virtual bool CanFail(const CAstPackage* Package) const override;
     UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override  { Visitor.VisitArray("SubExprs", _SubExprs); }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
 protected:
 
@@ -567,7 +549,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Noop_; }
     virtual CUTF8String  GetErrorDesc() const override { return "noop_{}"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Noop_; }
 };
 
 // Note - if these subclasses of CExpressionBase become more sophisticated they should
@@ -586,7 +567,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::External; }
     virtual CUTF8String  GetErrorDesc() const override { return "external{}"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::External; }
 };
 
 
@@ -603,7 +583,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Literal_Logic; }
     virtual CUTF8String  GetErrorDesc() const override  { return _Value ? "true" : "false"; }
-    virtual bool operator==(const CExpressionBase& Other) const override  { return BaseCompare(*this, Other) && _Value == static_cast<const CExprLogic&>(Other)._Value; }
 
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Value", _Value); }
 };
@@ -641,9 +620,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Literal_Number; }
     virtual CUTF8String  GetErrorDesc() const override  { return _bIsFloat ? "float literal" : "integer literal"; }
-    virtual bool operator==(const CExpressionBase& Other) const override {
-        return BaseCompare(*this, Other) && this->_IntValue == static_cast<const CExprNumber&>(Other)._IntValue;
-    }
 
     virtual void VisitImmediates(SAstVisitor& Visitor) const override
     {
@@ -706,7 +682,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Literal_Char; }
     virtual CUTF8String  GetErrorDesc() const override  { return "char literal"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Literal_Char && _CodePoint == static_cast<const CExprChar&>(Other)._CodePoint; }
 
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("CodePoint", static_cast<int64_t>(_CodePoint)); }
 };
@@ -728,7 +703,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Literal_String; }
     virtual CUTF8String  GetErrorDesc() const override  { return "string literal"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Literal_String && _String == static_cast<const CExprString&>(Other)._String; }
 
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("String", _String); }
 };
@@ -747,7 +721,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Literal_Path; }
     virtual CUTF8String  GetErrorDesc() const override { return "path literal"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Literal_Path && _Path == static_cast<const CExprPath&>(Other)._Path; }
 
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Path", _Path); }
 };
@@ -765,7 +738,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::PathPlusSymbol; }
     virtual CUTF8String  GetErrorDesc() const override { return "path plus symbol"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::PathPlusSymbol && _Symbol == static_cast<const CExprPathPlusSymbol&>(Other)._Symbol; }
 };
 
 /**
@@ -807,12 +779,6 @@ public:
          if (!AsyncExpr && _Qualifier) { AsyncExpr =  _Qualifier->FindFirstAsyncSubExpr(Program); }
          return AsyncExpr;
     }
-    virtual bool operator==(const CExpressionBase& Other) const override
-    {
-        return CExpressionBase::BaseCompare(*this, Other)
-            && _Context == static_cast<const CExprIdentifierBase&>(Other)._Context
-            && _Qualifier == static_cast<const CExprIdentifierBase&>(Other)._Qualifier;
-    }
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override
     {
@@ -851,7 +817,6 @@ public:
     virtual EAstNodeType     GetNodeType() const override   { return EAstNodeType::Literal_Enum; }
     virtual CUTF8String      GetErrorDesc() const override  { return "enumerator"; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && _Enumerator == static_cast<const CExprEnumLiteral&>(Other)._Enumerator; }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
     virtual const CDefinition* IdentifierDefinition() const override;
 };
@@ -884,7 +849,6 @@ public:
 
     virtual EAstNodeType     GetNodeType() const override   { return EAstNodeType::Literal_Type; }
     virtual CUTF8String      GetErrorDesc() const override  { return "type"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return GetNodeType() == Other.GetNodeType() && IsSubExprEqual(_AbstractValue, static_cast<const CExprType&>(Other)._AbstractValue); }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("AbstractValue", _AbstractValue); }
 };
 
@@ -908,12 +872,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override  { return EAstNodeType::Literal_Function; }
     virtual CUTF8String  GetErrorDesc() const override { return "function literal"; }
-    virtual bool operator==(const CExpressionBase& Other) const override
-    {
-        return GetNodeType() == Other.GetNodeType()
-            && IsSubExprEqual(_Domain, static_cast<const CExprFunctionLiteral&>(Other)._Domain)
-            && IsSubExprEqual(_Range, static_cast<const CExprFunctionLiteral&>(Other)._Range);
-    }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Domain", _Domain); Visitor.Visit("Range", _Range); }
 
 private:
@@ -986,7 +944,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Identifier_BuiltInMacro; }
     virtual CUTF8String GetErrorDesc() const override { return _Symbol.AsStringView(); }
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && _Symbol == static_cast<const CExprIdentifierBuiltInMacro&>(Other)._Symbol; }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Symbol", _Symbol.AsStringView()); }
 };
 
@@ -1019,7 +976,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Identifier_Unresolved; }
     virtual bool MayHaveAttributes() const override { return true; }
     virtual CUTF8String  GetErrorDesc() const override { return _Symbol.AsString(); }
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && _Symbol == static_cast<const CExprIdentifierUnresolved&>(Other)._Symbol; }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Symbol", _Symbol.AsStringView()); }
 };
 
@@ -1135,7 +1091,6 @@ public:
     virtual EAstNodeType     GetNodeType() const override   { return EAstNodeType::Identifier_Data; }
     virtual CUTF8String      GetErrorDesc() const override  { return _DataDefinition.AsNameStringView(); }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && &_DataDefinition == &static_cast<const CExprIdentifierData&>(Other)._DataDefinition; }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("DataDefinition", _DataDefinition); }
 };
 
@@ -1154,7 +1109,6 @@ public:
     virtual EAstNodeType     GetNodeType() const override   { return EAstNodeType::Identifier_TypeAlias; }
     virtual CUTF8String      GetErrorDesc() const override  { return "type alias identifier"; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && &_TypeAlias == &static_cast<const CExprIdentifierTypeAlias&>(Other)._TypeAlias; }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
 };
 
@@ -1172,7 +1126,6 @@ public:
 
     virtual EAstNodeType     GetNodeType() const override   { return EAstNodeType::Identifier_TypeVariable; }
     virtual CUTF8String      GetErrorDesc() const override  { return "type variable identifier"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && &_TypeVariable == &static_cast<const CExprIdentifierTypeVariable&>(Other)._TypeVariable; }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
 };
 
@@ -1210,7 +1163,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Identifier_Function; }
     virtual CUTF8String GetErrorDesc() const override { return "function identifier"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && &_Function == &static_cast<const CExprIdentifierFunction&>(Other)._Function; }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
 };
 
@@ -1242,12 +1194,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Identifier_OverloadedFunction; }
     virtual CUTF8String GetErrorDesc() const override { return "overloaded function identifier"; }
-    virtual bool operator==(const CExpressionBase& Other) const override 
-    {
-        return CExprIdentifierBase::operator==(Other) 
-            && _FunctionOverloads == static_cast<const CExprIdentifierOverloadedFunction&>(Other)._FunctionOverloads 
-            && _TypeOverload == static_cast<const CExprIdentifierOverloadedFunction&>(Other)._TypeOverload;
-    }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
 };
 
@@ -1299,7 +1245,6 @@ public:
     virtual bool MayHaveAttributes() const override { return true; }
 
     // CExpressionBase interface.
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     UE_API virtual bool CanFail(const CAstPackage* Package) const override;
     UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
 
@@ -1430,7 +1375,6 @@ private:
     // Inherited via CExpressionBase
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::MacroCall; }
     virtual CUTF8String GetErrorDesc() const override { return "macro invocation"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return BaseCompare(*this,Other); }
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override
     {
@@ -1540,7 +1484,6 @@ public:
             Visitor.VisitImmediate("ResolvedCalleeType", _ResolvedCalleeType);
         }
     }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
 private:
     // Callee subexpression - The function to call.
@@ -1587,7 +1530,6 @@ public:
     virtual void VisitImmediates(SAstVisitor& Visitor) const override         { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("ElemIdx", _ElemIdx); }
     virtual EAstNodeType   GetNodeType() const override                       { return EAstNodeType::Invoke_TupleElement; }
     virtual CUTF8String    GetErrorDesc() const override                      { return "tuple element access"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 };
 
 
@@ -1621,7 +1563,6 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return _Lhs->CanFail(Package) || _Rhs->CanFail(Package); }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Lhs", _Lhs); Visitor.Visit("Rhs", _Rhs); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", Verse::Vst::AssignmentOpAsCString(_Op)); }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     //~ End CExpressionBase interface
 
 private:
@@ -1689,7 +1630,6 @@ private:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_UnaryArithmetic; }
     virtual bool CanFail(const CAstPackage* Package) const override { return false; }
     virtual CUTF8String GetErrorDesc() const override { return "unary negation"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprInvocation::operator==(Other); }
 
     EOp _Op;
 };
@@ -1727,7 +1667,6 @@ private:
         default: ULANG_UNREACHABLE();
         };
     }
-    virtual bool operator==(const CExpressionBase& Other) const override { return CExprInvocation::operator==(Other) && _Op == static_cast<const CExprBinaryArithmetic&>(Other)._Op; }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override
     {
         CExpressionBase::VisitImmediates(Visitor);
@@ -1759,7 +1698,6 @@ public:
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override { return Rhs()->GetResultType(Program); }
     virtual bool CanFail(const CAstPackage* Package) const override { return true; }
     virtual CUTF8String GetErrorDesc() const override    { return "logical '&&'"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 };
 
 
@@ -1782,7 +1720,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_ShortCircuitOr; }
     virtual bool CanFail(const CAstPackage* Package) const override { return Rhs()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override    { return "logical '||'"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
 private:
 
@@ -1802,7 +1739,6 @@ public:
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual bool CanFail(const CAstPackage* Package) const override { return true; }
     virtual CUTF8String GetErrorDesc() const override    { return "logical 'not'"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 };
 
 
@@ -1823,7 +1759,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Comparison; }
     UE_API virtual CUTF8String GetErrorDesc() const override;
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", Verse::Vst::BinaryCompareOpAsCString(_Op)); }
 
     EOp Op() const { return _Op; }
@@ -1873,7 +1808,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MakeOption; }
     virtual bool CanFail(const CAstPackage* Package) const override { return false; }
     virtual CUTF8String GetErrorDesc() const override { return "option value constructor"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 };
 
 
@@ -1959,7 +1893,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MakeRange; }
     virtual bool CanFail(const CAstPackage* Package) const override { return _Lhs->CanFail(Package) || _Rhs->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "range constructor"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     //~ End CExpressionBase interface
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override
@@ -1988,7 +1921,6 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return _bIsFallible || _Argument->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Type; }
     virtual CUTF8String GetErrorDesc() const override { return "type invocation"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("TypeAst", _TypeAst); Visitor.Visit("Argument", _Argument); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override
     {
@@ -2016,7 +1948,6 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_PointerToReference; }
     virtual CUTF8String GetErrorDesc() const override { return "pointer to reference"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     //~ End CExpressionBase interface
 
@@ -2045,7 +1976,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Set; }
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "set"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
     bool _bIsLive;
     const CCaptureControlScope* _LiveScope = nullptr;
@@ -2071,7 +2001,6 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return _Value->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_NewPointer; }
     virtual CUTF8String GetErrorDesc() const override { return "pointer new"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Value", _Value); }
     //~ End CExpressionBase interface
 };
@@ -2088,7 +2017,6 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_ReferenceToValue; }
     virtual CUTF8String GetErrorDesc() const override { return "convert reference to value"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Invoke_ReferenceToValue && (*this) == static_cast<const CExprUnaryOp&>(Other); }
     //~ End CExpressionBase interface
 };
 
@@ -2147,7 +2075,6 @@ public:
     virtual bool MayHaveAttributes() const override { return true; }
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Result", _Result); }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Flow_Return && IsSubExprEqual(_Result, static_cast<const CExprReturn&>(Other)._Result); }
 
 private:
     
@@ -2187,7 +2114,6 @@ public:
     virtual CUTF8String     GetErrorDesc() const override { return "if"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Condition", _Condition); Visitor.Visit("ThenClause", _ThenClause); Visitor.Visit("ElseClause", _ElseClause); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("bIsFilter", _bIsFilter); }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
     // If can be used as a filter in a for(..) { }. Code generation need to know.
     bool _bIsFilter{ false }; 
@@ -2216,7 +2142,6 @@ public:
     virtual EAstNodeType   GetNodeType() const override  { return EAstNodeType::Flow_Iteration; }
     virtual CUTF8String    GetErrorDesc() const override { return "for"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Filters", _Filters); Visitor.Visit("Body", _Body); }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
 public:
     // The scope containing the variables used for iterating
@@ -2316,7 +2241,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_ArrayFormer; }
     virtual CUTF8String GetErrorDesc() const override { return "array type"; }
-    bool operator==(const CExpressionBase& Other) const override { return false; }
     
     const CArrayType* GetArrayType() const
     {
@@ -2334,7 +2258,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_GeneratorFormer; }
     virtual CUTF8String GetErrorDesc() const override { return "generator(..)"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return false; }
 
     const CGeneratorType* GetGeneratorType() const
     {
@@ -2355,7 +2278,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MapFormer; }
     virtual CUTF8String GetErrorDesc() const override { return "map type"; }
-    bool operator==(const CExpressionBase& Other) const override { return false; }
     
     const TArray<TSRef<CExpressionBase>>& KeyTypeAsts() const { return _KeyTypeAsts; }
     void SetKeyTypeAst(TSRef<CExpressionBase>&& KeyTypeAst, int32_t Index) { _KeyTypeAsts[Index] = Move(KeyTypeAst); }
@@ -2389,7 +2311,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_OptionFormer; }
     virtual CUTF8String GetErrorDesc() const override { return "option type"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return false; }
 
     const COptionType* GetOptionType() const
     {
@@ -2406,7 +2327,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Subtype; }
     virtual CUTF8String GetErrorDesc() const override;
-    virtual bool operator==(const CExpressionBase& Other) const override { return false; }
     
     UE_API const CTypeType& GetSubtypeType() const;
 
@@ -2431,7 +2351,6 @@ public:
     virtual EAstNodeType   GetNodeType() const override                      { return EAstNodeType::Invoke_TupleType; }
     virtual CUTF8String    GetErrorDesc() const override                     { return "tuple(..)"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override          { Visitor.VisitArray("ElemTypeExprs", _ElementTypeExprs); }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
     
     const CTupleType* GetTupleType() const
     {
@@ -2465,12 +2384,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Arrow; }
     virtual CUTF8String  GetErrorDesc() const override { return "function type"; }
-    virtual bool operator==(const CExpressionBase& Other) const override
-    {
-        return GetNodeType() == Other.GetNodeType()
-            && IsSubExprEqual(_Domain, static_cast<const CExprArrow&>(Other)._Domain)
-            && IsSubExprEqual(_Range, static_cast<const CExprArrow&>(Other)._Range);
-    }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Domain", _Domain); Visitor.Visit("Range", _Range); }
 
     const CFunctionType* GetFunctionType() const
@@ -2536,8 +2449,6 @@ public:
         Visitor.VisitImmediate("BodyAstTag", MacroClauseTagAsCString(_BodyAst.Tag()));
         Visitor.VisitImmediate("BodyAstForm", MacroClauseFormAsCString(_BodyAst.Form()));
     }
-
-    UE_API bool operator==(const CExpressionBase& Other) const override;
 
     TSRef<CExpressionBase> _ClassAst;
     CExprMacroCall::CClause _BodyAst;
@@ -2622,10 +2533,6 @@ public:
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return nullptr; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("BlockExpr", _BlockExpr); }
-    virtual bool operator==(const CExpressionBase& Other) const override
-    {
-        return (Other.GetNodeType() == GetNodeType()) && IsSubExprEqual(_BlockExpr, static_cast<const CExprSubBlockBase&>(Other)._BlockExpr);
-    }
 };
 
 
@@ -2725,14 +2632,6 @@ public:
         return nullptr;
     }
 
-    virtual bool operator==(const CExpressionBase& Other) const override
-    {
-        return
-            Other.GetNodeType() == GetNodeType() &&
-            AreSubExprsEqual(_DomainExprs, static_cast<const CExprBinaryAwaitOp&>(Other)._DomainExprs) &&
-            AreSubExprsEqual(_RangeExprs, static_cast<const CExprBinaryAwaitOp&>(Other)._RangeExprs);
-    }
-
     const TSRefArray<CExpressionBase>& GetDomainExprs() const
     {
         return _DomainExprs;
@@ -2826,7 +2725,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override           { return EAstNodeType::Flow_Break; }
     virtual CUTF8String  GetErrorDesc() const override          { return "break"; }
-    virtual bool operator==(const CExpressionBase& Other) const override  { return Other.GetNodeType() == EAstNodeType::Flow_Break; }
     virtual bool MayHaveAttributes() const override { return true; }
     
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
@@ -2866,7 +2764,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Context_Snippet; }
     virtual CUTF8String  GetErrorDesc() const override { return "snippet"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Context_Snippet && static_cast<const CExprSnippet&>(Other)._SemanticSnippet == _SemanticSnippet; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Path", _Path); }
@@ -2891,7 +2788,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Module; }
     virtual CUTF8String  GetErrorDesc() const override { return "module definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Module && static_cast<const CExprModuleDefinition&>(Other)._SemanticModule == _SemanticModule; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Name", _Name); }
@@ -2913,7 +2809,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Enum; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "enum definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Enum && &static_cast<const CExprEnumDefinition&>(Other)._Enum == &_Enum; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Members", _Members); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
@@ -2936,7 +2831,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_ScopedAccessLevel; }
     virtual CUTF8String  GetErrorDesc() const override { return "scoped access level"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_ScopedAccessLevel && static_cast<const CExprScopedAccessLevelDefinition&>(Other)._AccessLevelDefinition == _AccessLevelDefinition; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Scopes", _ScopeReferenceExprs); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
 };
@@ -2963,7 +2857,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Interface; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "interface definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Interface && &static_cast<const CExprInterfaceDefinition&>(Other)._Interface == &_Interface; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
     virtual bool MayHaveAttributes() const override { return true; }
@@ -2996,7 +2889,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Class; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "class definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Class && &static_cast<const CExprClassDefinition&>(Other)._Class == &_Class; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override; 
     virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
@@ -3017,7 +2909,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Data; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "data definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Data && &static_cast<const CExprDataDefinition&>(Other)._DataMember == &_DataMember; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitImmediates(SAstVisitor& Visitor) const override    { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("DataMember", *_DataMember); }
 };
@@ -3042,7 +2933,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_IterationPair; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "iteration pair definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_IterationPair && static_cast<const CExprIterationPairDefinition&>(Other)._KeyDefinition == _KeyDefinition && static_cast<const CExprIterationPairDefinition&>(Other)._ValueDefinition == _ValueDefinition; }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override    { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("KeyDefinition", *_KeyDefinition); Visitor.VisitImmediate("ValueDefinition", *_ValueDefinition); }
 };
 
@@ -3062,7 +2952,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_ArrayAdd; }
     virtual CUTF8String  GetErrorDesc() const override { return "array add"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override {return _Source->FindFirstAsyncSubExpr(Program); }
     virtual bool CanFail(const CAstPackage* Package) const override { return _Source->CanFail(Package); }
@@ -3084,7 +2973,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_MapAdd; }
     virtual CUTF8String  GetErrorDesc() const override { return "map add"; }
-    UE_API virtual bool operator==(const CExpressionBase&) const override;
     UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram&) const override;
     UE_API virtual bool CanFail(const CAstPackage* Package) const override;
     UE_API virtual void VisitChildren(SAstVisitor& Visitor) const override;
@@ -3105,8 +2993,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_ArrayUnsafeCall; }
 
     virtual CUTF8String  GetErrorDesc() const override { return "array unsafe call"; }
-
-    UE_API virtual bool operator==(const CExpressionBase&) const override;
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override
     {
@@ -3142,7 +3028,6 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_ConvertToDynamic; }
     virtual CUTF8String GetErrorDesc() const override { return "convert value to dynamically typed value"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Ir_ConvertToDynamic && (*this) == static_cast<const CExprUnaryOp&>(Other); }
     //~ End CExpressionBase interface
 };
 
@@ -3158,7 +3043,6 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_ConvertFromDynamic; }
     virtual CUTF8String GetErrorDesc() const override { return "convert value from dynamically typed value"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Ir_ConvertFromDynamic && (*this) == static_cast<const CExprUnaryOp&>(Other); }
     //~ End CExpressionBase interface
 };
 
@@ -3207,7 +3091,6 @@ public:
 
     virtual EAstNodeType   GetNodeType() const override { return EAstNodeType::Ir_For; }
     virtual CUTF8String    GetErrorDesc() const override { return "ir_for"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
 public:
     // The scope containing the variables used for iterating
@@ -3237,7 +3120,6 @@ public:
 
     virtual EAstNodeType   GetNodeType() const override { return EAstNodeType::Ir_ForBody; }
     virtual CUTF8String    GetErrorDesc() const override { return "ir_for_body"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
 public:
     // Expression to evaluate outside the failure contexts of the enclosing CIrFor
@@ -3259,7 +3141,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Function; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "function definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Function && static_cast<const CExprFunctionDefinition&>(Other)._Function == _Function; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
 };
 
@@ -3276,7 +3157,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_TypeAlias; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "type alias definition"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_TypeAlias && static_cast<const CExprTypeAliasDefinition&>(Other)._TypeAlias == _TypeAlias; }
 };
 
 /**
@@ -3294,7 +3174,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Using; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "using"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Using && static_cast<const CExprUsing&>(Other)._Module == _Module; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Context", _Context); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
@@ -3308,7 +3187,6 @@ class CExprProfileBlock : public CExprSubBlockBase
 public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Flow_ProfileBlock; }
     virtual CUTF8String  GetErrorDesc() const override { return "profile"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Flow_ProfileBlock; }
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override { return _BlockExpr->GetResultType(Program); }
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return _BlockExpr->FindFirstAsyncSubExpr(Program); }
 
@@ -3347,7 +3225,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Import; }
     virtual CUTF8String  GetErrorDesc() const override { return "import"; }
-    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Import; }
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Path", _Path); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
@@ -3365,18 +3242,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Where; }
 
     virtual CUTF8String GetErrorDesc() const override { return "where"; }
-
-    virtual bool operator==(const CExpressionBase& Right) const override
-    {
-        if (!BaseCompare(*this, Right))
-        {
-            return false;
-        }
-        const CExprWhere& RightWhere = static_cast<const CExprWhere&>(Right);
-        return
-            IsSubExprEqual(_Lhs, RightWhere._Lhs) &&
-            AreSubExprsEqual(_Rhs, RightWhere._Rhs);
-    }
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override
     {
@@ -3426,7 +3291,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Var; }
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "var"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
     bool _bIsLive;
 };
@@ -3443,7 +3307,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Live; }
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "live"; }
-    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 };
 
 /**
@@ -3471,19 +3334,6 @@ public:
     void SetValue(TSPtr<CExpressionBase> Value)        { _Value = Move(Value); }
     virtual EAstNodeType GetNodeType() const override  { return EAstNodeType::Invoke_MakeNamed; }
     virtual CUTF8String  GetErrorDesc() const override { return "named"; }
-
-    virtual bool operator==(const CExpressionBase& Right) const override
-    {
-        if (!BaseCompare(*this, Right))
-        {
-            return false;
-        }
-        const CExprMakeNamed& RightNamedArgument = static_cast<const CExprMakeNamed&>(Right);
-        return
-            _Name == RightNamedArgument._Name &&
-            _NameIdentifier == RightNamedArgument._NameIdentifier &&
-            IsSubExprEqual(_Value, RightNamedArgument._Value);
-    }
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override
     {
@@ -3657,53 +3507,6 @@ void CAstNode::VisitChildrenLambda(FunctionType&& Function) const
 {
     TAstFunctionVisitor<FunctionType> FunctionVisitor(ForwardArg<FunctionType>(Function));
     VisitChildren(FunctionVisitor);
-}
-
-//=======================================================================================
-// CExpressionBase Inline Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CExpressionBase::IsSubExprEqual(const CExpressionBase* Lhs, const CExpressionBase* Rhs)
-{
-    return !Lhs == !Rhs && (!Lhs || *Lhs == *Rhs);
-}
-
-ULANG_FORCEINLINE bool CExpressionBase::IsSubExprEqual(const CExpressionBase& Lhs, const CExpressionBase& Rhs)
-{
-    return IsSubExprEqual(&Lhs, &Rhs);
-}
-
-//---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CExpressionBase::IsSubExprEqual(const TSPtr<CExpressionBase>& Lhs, const TSPtr<CExpressionBase>& Rhs)
-{
-    return IsSubExprEqual(Lhs.Get(), Rhs.Get());
-}
-
-//---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CExpressionBase::IsSubExprEqual(const TSRef<CExpressionBase>& Lhs, const TSRef<CExpressionBase>& Rhs)
-{
-    return IsSubExprEqual(Lhs.Get(), Rhs.Get());
-}
-
-//---------------------------------------------------------------------------------------
-template <typename TRange1, typename TRange2>
-ULANG_FORCEINLINE bool CExpressionBase::AreSubExprsEqual(const TRange1& Lhs, const TRange2& Rhs)
-{
-    if (Lhs.Num() != Rhs.Num())
-    {
-        return false;
-    }
-
-    for (int32_t i = 0; i < Lhs.Num(); ++i)
-    {
-        if (!IsSubExprEqual(Lhs[i], Rhs[i]))
-        {
-            return false;
-        }
-    }
-
-    return true;
 }
 
 //---------------------------------------------------------------------------------------
