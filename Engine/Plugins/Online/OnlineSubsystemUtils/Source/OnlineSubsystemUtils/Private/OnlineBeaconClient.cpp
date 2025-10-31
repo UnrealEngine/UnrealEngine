@@ -143,20 +143,21 @@ FUniqueNetIdRepl GetFirstPlayerAccountId(UWorld* World)
 }
 }
 
-bool AOnlineBeaconClient::InitClient(FURL& URL)
+bool AOnlineBeaconClient::InitClient(const FOnlineBeaconClientInitParams& Params)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_OnlineBeaconClient_InitClient);
 
 	bool bSuccess = false;
 
-	if(URL.Valid)
+	if(Params.URL.Valid)
 	{
 		if (InitBase() && NetDriver)
 		{
 			NetDriver->SetWorld(GetWorld());
+			NetDriver->SetReplicateTransactionally(Params.bReplicateTransactionally);
 
 			FString Error;
-			if (NetDriver->InitConnect(this, URL, Error))
+			if (NetDriver->InitConnect(this, Params.URL, Error))
 			{
 				check(NetDriver->ServerConnection);
 				UWorld* World = GetWorld();
@@ -239,6 +240,13 @@ bool AOnlineBeaconClient::InitClient(FURL& URL)
 	}
 
 	return bSuccess;
+}
+
+bool AOnlineBeaconClient::InitClient(FURL& URL)
+{
+	FOnlineBeaconClientInitParams Params;
+	Params.URL = URL;
+	return InitClient(Params);
 }
 
 void AOnlineBeaconClient::Tick(float DeltaTime)

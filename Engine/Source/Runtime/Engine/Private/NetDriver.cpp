@@ -7505,25 +7505,29 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 		}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		Params.ObjectToNetRefHandleSerial.BindLambda([](const TObjectPtr<const UObject>& ObjectPtr)
+		if (ProxyType == UE::Net::EProxyType::None)
 		{
-			const FRemoteObjectId RemoteObjectId = ObjectPtr.GetRemoteId();
-			const uint64 RemoteObjectIdValue = RemoteObjectId.GetIdNumber();
+			Params.ObjectToNetRefHandleSerial.BindLambda([](const TObjectPtr<const UObject>& ObjectPtr)
+			{
+				const FRemoteObjectId RemoteObjectId = ObjectPtr.GetRemoteId();
+				const uint64 RemoteObjectIdValue = RemoteObjectId.GetIdNumber();
 
-			// Shift away the reserved bit in FRemoteObjectId so we're just left with the server id and serial number
-			// which will be embedded in the NetRefHandle serial.
-			const uint64 Serial = (RemoteObjectIdValue >> 1);
+				// Shift away the reserved bit in FRemoteObjectId so we're just left with the server id and serial number
+				// which will be embedded in the NetRefHandle serial.
+				const uint64 Serial = (RemoteObjectIdValue >> 1);
 
-			return Serial;
-		});
+				return Serial;
+			});
 
-		// Disabled until the calling code in Iris has been transactionalized.
-		/*Params.NetRefHandleSerialToObject.BindLambda([](const uint64 Serial)
-		{
-			const FRemoteObjectId RemoteObjectId = FRemoteObjectId::CreateFromInt(Serial).GetLocalized();
-			TObjectPtr<UObject> RemoteObjectPtr = TObjectPtr<UObject>(FObjectPtr(RemoteObjectId));
-			return RemoteObjectPtr;
-		});*/
+			Params.NetRefHandleSerialToObject.BindLambda([this](const uint64 Serial)
+			{
+				// Shift left to made room for the reserved bit on FRemoteObjectId.
+				const uint64 RemoteObjectIdValue = (Serial << 1);
+				const FRemoteObjectId RemoteObjectId = FRemoteObjectId::CreateFromInt(RemoteObjectIdValue).GetLocalized();
+
+				return TObjectPtr<UObject>(FObjectPtr(RemoteObjectId));
+			});
+		}
 #endif
 
 		SetReplicationSystem(UE::Net::FReplicationSystemFactory::CreateReplicationSystem(Params));

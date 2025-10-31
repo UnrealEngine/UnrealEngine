@@ -97,15 +97,17 @@ void AMultiServerBeaconClient::ConnectToServer(const FString& ConnectInfo)
 {
 	bool bSuccess = false;
 
-	FURL ConnectURL(NULL, *ConnectInfo, TRAVEL_Absolute);
-	if (InitClient(ConnectURL))
+	FOnlineBeaconClientInitParams Params;
+	Params.URL = FURL(nullptr, *ConnectInfo, TRAVEL_Absolute);
+	Params.bReplicateTransactionally = false;
+
+	if (InitClient(Params))
 	{
-		NetDriver->SetReplicateTransactionally(false);
 		bSuccess = true;
 	}
 	else
 	{
-		UE_LOG(LogMultiServerBeacon, Warning, TEXT("ConnectToRelay: Failure to init client beacon with %s."), *ConnectURL.ToString());
+		UE_LOG(LogMultiServerBeacon, Warning, TEXT("ConnectToRelay: Failure to init client beacon with %s."), *Params.URL.ToString());
 	}
 
 	if (!bSuccess)

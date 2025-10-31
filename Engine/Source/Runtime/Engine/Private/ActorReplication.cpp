@@ -1105,7 +1105,14 @@ void AActor::UpdateOwningNetConnection()
 	{
 		if (AActor* Actor = EveryChildren.Pop(EAllowShrinking::No))
 		{
-			EveryChildren.Append(Actor->Children);
+			for (TObjectPtr<AActor>& ActorChildPtr : Actor->Children)
+			{
+				if (!ActorChildPtr.IsRemote())
+				{
+					AActor* ActorChild = ActorChildPtr;
+					EveryChildren.Push(ActorChild);
+				}
+			}
 
 			if (Actor->GetIsReplicated())
 			{

@@ -1186,16 +1186,18 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 			{
 				UObject* ReplicatedOuter = nullptr;
 
-				if (NetRefHandleSerialToObject.IsBound())
-				{
-					ReplicatedOuter = NetRefHandleSerialToObject.Execute(Reference.GetRefHandle().GetSerial());
-				}
-
 				if (ReplicatedOuter == nullptr)
 				{
 					bool bLocalMustBeMapped = false;
 					ReplicatedOuter = ResolveObjectReferenceHandleInternal(Reference.GetRefHandle(), ResolveContext, bLocalMustBeMapped);
 				}
+				
+				if (ReplicatedOuter == nullptr && NetRefHandleSerialToObject.IsBound())
+				{
+					const uint64 Serial = Reference.GetRefHandle().GetSerial();
+					ReplicatedOuter = NetRefHandleSerialToObject.Execute(Serial);
+				}
+
 				ResolvedObject = ReplicatedOuter ? StaticFindObject(UObject::StaticClass(), ReplicatedOuter, ToCStr(ObjectPath), EFindObjectFlags::None) : nullptr;
 
 				if (ResolvedObject == nullptr)
@@ -1231,6 +1233,12 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 	else
 	{
 		ResolvedObject = ResolveObjectReferenceHandleInternal(Reference.GetRefHandle(), ResolveContext, bMustBeMapped);
+
+		if (ResolvedObject == nullptr && Reference.GetRefHandle().IsValid() && NetRefHandleSerialToObject.IsBound())
+		{
+			const uint64 Serial = Reference.GetRefHandle().GetSerial();
+			ResolvedObject = NetRefHandleSerialToObject.Execute(Reference.GetRefHandle().GetSerial());
+		}
 	}
 	
 	ENetObjectReferenceResolveResult Result = ENetObjectReferenceResolveResult::None;

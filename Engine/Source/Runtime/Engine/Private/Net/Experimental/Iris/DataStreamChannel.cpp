@@ -46,6 +46,8 @@ namespace UE::Net::Private
 	static int32 GReplicationWriterMaxAllowedPacketsIfNotHugeObject = 3;
 	static FAutoConsoleVariableRef CVarReplicationWriterMaxAllowedPacketsIfNotHugeObject(TEXT("net.Iris.ReplicationWriterMaxAllowedPacketsIfNotHugeObject"), GReplicationWriterMaxAllowedPacketsIfNotHugeObject,
 		TEXT("Allow ReplicationWriter to overcommit data if we have more data to write."));
+
+	static FName ReceivedBunchTransactionName("UDataStreamChannel::ReceivedBunch");
 }
 
 UDataStreamChannel::UDataStreamChannel(const FObjectInitializer& ObjectInitializer)
@@ -132,7 +134,19 @@ void UDataStreamChannel::ReceivedBunch(FInBunch& Bunch)
 	// For packet stats
 	SerializationContext.SetTraceCollector(Connection->GetInTraceCollector());
 
-	DataStreamManager->ReadData(SerializationContext);
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	if (Connection->Driver->ShouldReplicateTransactionally())
+	{
+		UE::RemoteExecutor::ExecuteTransactional(UE::Net::Private::ReceivedBunchTransactionName, [this, &SerializationContext]()
+		{
+			DataStreamManager->ReadData(SerializationContext);
+		});
+	}
+	else
+#endif
+	{
+		DataStreamManager->ReadData(SerializationContext);
+	}
 
 	// Set the bunch at the end
 	Bunch.SetAtEnd();

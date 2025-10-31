@@ -28,6 +28,15 @@ enum class EBeaconConnectionState : uint8
 };
 
 /**
+ * Parameters used when initializing AOnlineBeaconClient.
+ */
+struct FOnlineBeaconClientInitParams
+{
+	FURL URL;
+	bool bReplicateTransactionally = true;
+};
+
+/**
  * Delegate triggered on failures to connect to a host beacon
  */
 DECLARE_DELEGATE(FOnHostConnectionFailure);
@@ -61,6 +70,16 @@ class AOnlineBeaconClient : public AOnlineBeacon
 	UE_API virtual void OnFailure() override;
 	UE_API virtual void DestroyBeacon() override;
 	//~ End OnlineBeacon Interface
+	
+	/**
+	 * Initialize the client beacon with connection endpoint
+	 *	Creates the net driver and attempts to connect with the destination
+	 *
+	 * @param Params Parameters used for initialization of the client.
+	 *
+	 * @return true if connection is being attempted, false otherwise
+	 */
+	UE_API bool InitClient(const FOnlineBeaconClientInitParams& Params);
 
 	/**
 	 * Initialize the client beacon with connection endpoint

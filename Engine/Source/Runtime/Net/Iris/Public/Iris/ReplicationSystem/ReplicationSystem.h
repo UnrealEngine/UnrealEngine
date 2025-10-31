@@ -192,7 +192,9 @@ public:
 		UE::Net::FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
 
 		/** 
-		 * Map a unique serial field from a NetRefHandle to a UObject pointer.
+		 * Map a unique serial field from a NetRefHandle serial to a UObject pointer.
+		 *
+		 * Will always be passed a serial field that is greater than 0. 
 		 *
 		 * Assumes there's a one-to-one mapping between UObjects registered
 		 * for replication and the serial field in NetRefHandle.
@@ -756,6 +758,8 @@ public:
 	 * @see SetConnectionUserData
 	 */
 	IRISCORE_API UObject* GetConnectionUserData(uint32 ConnectionId) const;
+
+	bool IsReplicatingTransactionally() const { return bReplicateTransactionally; }
 
 	int32 GetPIEInstanceID() const { return PIEInstanceID; }
 
