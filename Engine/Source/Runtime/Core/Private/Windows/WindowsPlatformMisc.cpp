@@ -715,6 +715,30 @@ const TCHAR* LexToString(EStorageDeviceType StorageType)
 	}
 }
 
+const TCHAR* LexToString(ETDRLevel TDRLevel)
+{
+	switch (TDRLevel)
+	{
+	case ETDRLevel::Disabled:
+		return TEXT("Disabled");
+		break;
+	case ETDRLevel::BugCheck:
+		return TEXT("BugCheck");
+		break;
+	case ETDRLevel::RecoverVGA:
+		return TEXT("RecoverVGA");
+		break;
+	case ETDRLevel::Recover:
+		return TEXT("Recover");
+		break;
+	case ETDRLevel::Invalid:
+		[[fallthrough]];
+	default:
+		return TEXT("Invalid");
+		break;
+	}
+}
+
 #include "Windows/HideWindowsPlatformTypes.h"
 
 /** 
@@ -4029,6 +4053,37 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 	}
 
 	return Ret;
+}
+
+FTDRInfo FWindowsPlatformMisc::GetTDRInfo()
+{
+	FTDRInfo TDRInfo;
+	TDRInfo.Level = ETDRLevel::Recover;
+	TDRInfo.Delay = FTDRInfo::DefaultDelay;
+	TDRInfo.DdiDelay = FTDRInfo::DefaultDdiDelay;
+
+	const TCHAR* GraphicsDriverKey = TEXT("System\\CurrentControlSet\\Control\\GraphicsDrivers");
+
+	FString TDRLevel;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, GraphicsDriverKey, TEXT("TdrLevel"), TDRLevel))
+	{
+		int32 Value = FCString::Atoi(*TDRLevel);
+		TDRInfo.Level = (Value >= 0 && Value < int32(ETDRLevel::Invalid)) ? ETDRLevel(Value) : ETDRLevel::Invalid;
+	}
+
+	FString TDRDelay;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, GraphicsDriverKey, TEXT("TdrDelay"), TDRDelay))
+	{
+		LexFromString(TDRInfo.Delay, *TDRDelay);
+	}
+
+	FString TDRDdiDelay;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, GraphicsDriverKey, TEXT("TdrDdiDelay"), TDRDdiDelay))
+	{
+		LexFromString(TDRInfo.DdiDelay, *TDRDdiDelay);
+	}
+
+	return TDRInfo;
 }
 
 #include "Windows/HideWindowsPlatformTypes.h"

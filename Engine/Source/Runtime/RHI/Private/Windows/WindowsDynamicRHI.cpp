@@ -1144,6 +1144,25 @@ static bool HandleUnsupportedRHI(EWindowsRHI& WindowsRHI, ERHIFeatureLevel::Type
 	return false;
 }
 
+static void LogTDRSummary()
+{
+	FTDRInfo TDRInfo = FWindowsPlatformMisc::GetTDRInfo();
+	FString TDRSummary;
+	if (TDRInfo.Level == ETDRLevel::Recover &&
+		TDRInfo.Delay == FTDRInfo::DefaultDelay &&
+		TDRInfo.DdiDelay == FTDRInfo::DefaultDdiDelay)
+	{
+		TDRSummary += FString::Printf(TEXT("\r\n\t- TDR settings OK"));
+	}
+	else
+	{
+		TDRSummary += FString::Printf(TEXT("\r\n\t- TDR using non-default settings"));
+	}
+
+	TDRSummary += FString::Printf(TEXT(" - Level: %s, Delay: %d, DdiDelay: %d"), LexToString(TDRInfo.Level), TDRInfo.Delay, TDRInfo.DdiDelay);
+	UE_LOG(LogRHI, Display, TEXT("Timeout Detection and Recovery (TDR) summary: %s"), *TDRSummary)
+}
+
 static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFeatureLevel, const TCHAR*& LoadedRHIModuleName)
 {
 	// Make sure the DDSPI is initialized before we try and read from it
@@ -1254,6 +1273,8 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 		DynamicRHI = DynamicRHIModule->CreateRHI(RequestedFeatureLevel);
 		GLoadedRHIModuleName = LoadedRHIModuleName;
 	}
+
+	LogTDRSummary();
 
 	return DynamicRHI;
 }

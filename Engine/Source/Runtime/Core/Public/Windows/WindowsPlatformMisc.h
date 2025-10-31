@@ -90,6 +90,39 @@ struct FPlatformDriveStats
 	EStorageDeviceType DriveType;
 };
 
+enum class ETDRLevel
+{
+	/** TDR was disabled explicitly */
+	Disabled = 0,
+
+	/** Don't attempt to recover from a GPU or driver timeout and display a bugcheck screen instead */
+	BugCheck,
+
+	/** Not implemented */
+	RecoverVGA,
+
+	/** Recover adapter/driver on timeout (Default) */
+	Recover,
+
+	Invalid
+};
+
+CORE_API const TCHAR* LexToString(ETDRLevel TDRLevel);
+
+
+/**
+ *	Information about Windows' Timeout Detection and Recovery (TDR) mechanism for detecting display adapter hangs
+ */
+struct FTDRInfo
+{
+	static constexpr uint32 DefaultDelay = 2;
+	static constexpr uint32 DefaultDdiDelay = 5;
+
+	ETDRLevel Level;
+	uint32 Delay;		// GPU timeout threshold in seconds after which TDR will kick in
+	uint32 DdiDelay;	// Graphics driver timeout threshold in seconds after which TDR will kick in
+};
+
 /**
 * Windows implementation of the misc OS functions
 **/
@@ -258,6 +291,7 @@ struct FWindowsPlatformMisc
 
 	static CORE_API FString GetPrimaryGPUBrand();
 	static CORE_API struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription, bool bVerbose = true);
+	static CORE_API struct FTDRInfo GetTDRInfo();
 	static CORE_API void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );
 	static CORE_API FString GetOSVersion();
 	static CORE_API bool GetDiskTotalAndFreeSpace( const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes );
