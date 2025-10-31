@@ -105,7 +105,10 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 				FVector ImpulseToApply = -FractionalGroundReactionImpulse * CharacterMass * JumpVelocity;
 				if (Chaos::FPBDRigidParticleHandle* GroundParticle = Interface.GetRigidParticle(GroundObject))
 				{
-					Private::ApplyImpulse(GroundParticle, ImpulseToApply, FloorResult.HitResult.ImpactPoint);
+					if (GroundParticle->IsDynamic())
+					{
+						Private::ApplyImpulse(GroundParticle, ImpulseToApply, FloorResult.HitResult.ImpactPoint);
+					}
 				}
 			}
 		}
