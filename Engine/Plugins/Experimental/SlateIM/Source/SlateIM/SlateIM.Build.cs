@@ -19,9 +19,10 @@ public class SlateIM : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"InputCore",
 				"Slate",
 				"SlateCore",
-				"InputCore",
+				"ToolWidgets",
 			}
 		);
 

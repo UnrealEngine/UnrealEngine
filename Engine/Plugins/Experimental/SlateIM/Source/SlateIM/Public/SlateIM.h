@@ -517,6 +517,18 @@ namespace SlateIM
 	SLATEIM_API bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh = false, const FComboBoxStyle* InComboStyle = nullptr);
 
 	/**
+	 * Display a searchable dropdown of text options
+	 * 
+	 * @param ComboItems The options the user can choose from
+	 * @param InOutSelectedItemIndex The index of the currently selected option
+	 * @param bForceRefresh (optional) Whether to force a refresh of the available options or the selected option (set to true for a frame when changing the list of options or manually setting the selected index)
+	 * @param InComboStyle (optional) A Combo Box Style to override the default style. Only the initial style is applied
+	 *					   
+	 * @return Whether the user changed the selected option this frame
+	 */
+	SLATEIM_API bool SearchableComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh = false, const FComboBoxStyle* InComboStyle = nullptr);
+
+	/**
 	 * Display a list of text options
 	 * 
 	 * @param ListItems The list of options the user can choose from
