@@ -1743,7 +1743,7 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 			return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
 		}
 		
-		SetInstructionIndex(Context, (uint16)ByteCode.GetEntry(EntryIndex).InstructionIndex);
+		SetInstructionIndex(Context, ByteCode.GetEntry(EntryIndex).InstructionIndex);
 		EntryIndexToPush = EntryIndex;
 
 		if(bIsRootEntry)
@@ -1881,6 +1881,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 {
 	// make we are already executing this VM
 	check(!Context.CurrentVMMemory.IsEmpty());
+	check(InFirstInstruction <= InLastInstruction);
 
 	FRigVMExecuteContext& ContextPublicData = Context.GetPublicData<>();
 	TGuardValue<int32> InstructionIndexGuard(ContextPublicData.InstructionIndex, InFirstInstruction);
@@ -1912,7 +1913,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 		}
 #endif
 		
-		if(ContextPublicData.InstructionIndex > (uint16)InLastInstruction)
+		if(ContextPublicData.InstructionIndex > InLastInstruction)
 		{
 			return Context.CurrentExecuteResult = ERigVMExecuteResult::Succeeded;
 		}

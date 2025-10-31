@@ -981,7 +981,7 @@ private:
 
 protected:
 
-	virtual void SetInstructionIndex(FRigVMExtendedExecuteContext& Context, uint16 InInstructionIndex) { Context.GetPublicData<>().InstructionIndex = InInstructionIndex; }
+	virtual void SetInstructionIndex(FRigVMExtendedExecuteContext& Context, int32 InInstructionIndex) { Context.GetPublicData<>().InstructionIndex = InInstructionIndex; }
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(transient)
