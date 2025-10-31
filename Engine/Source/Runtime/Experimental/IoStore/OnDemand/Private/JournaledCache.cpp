@@ -793,9 +793,11 @@ bool FDiskCache::Evict(uint64 Key)
 
 	const TPair<uint64, FMapEntry>& Element = DataMap.Get(Id);
 	MappedBytes -= Element.Value.Size;
-	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes);
 
 	DataMap.Remove(Id);
+
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes, DataMap.Num());
+
 	return true;
 }
 
@@ -898,7 +900,10 @@ uint64 FDiskCache::Insert(uint64 DataBase, const FDataEntry* Entries, uint32 Ent
 	}
 
 	MappedBytes += TotalSize;
-	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes);
+
+	// DataMap is updated in the ::Insert call above
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes, DataMap.Num());
+
 	return MappedBytes;
 }
 
@@ -973,7 +978,7 @@ void FDiskCache::Drop()
 	MappedBytes = 0;
 	DataMap.Reset();
 
-	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes);
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes, DataMap.Num());
 
 	OpenDataFile();
 }

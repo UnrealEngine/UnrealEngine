@@ -83,7 +83,7 @@ public:
 	void OnCachePutExisting(uint64 DataSize) IAS_STATISTICS_IMPL()
 	void OnCachePutReject(uint64 DataSize) IAS_STATISTICS_IMPL()
 	void OnCachePendingBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
-	void OnCachePersistedBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
+	void OnCachePersistedBytes(uint64 TotalSize, int32 NumEntries) IAS_STATISTICS_IMPL()
 	void OnCacheWriteBytes(uint64 WriteSize) IAS_STATISTICS_IMPL()
 	void OnCacheSetMaxBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
 	void OnCacheSuspended(double Seconds) IAS_STATISTICS_IMPL()
