@@ -954,7 +954,45 @@ void UEditorTRSGizmo::SetupBehaviors()
 void UEditorTRSGizmo::SetupIndirectBehaviors()
 {
 	static constexpr int INDIRECT_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY-1;
-	
+
+	// When bCtrlMiddleDoesY we want Ctrl + LMB + RMB to trigger indirect uniform scaling
+	ULocalViewportClickDragBehavior* UniformScaleIndirectBehavior = NewObject<ULocalViewportClickDragBehavior>();
+	UniformScaleIndirectBehavior->Initialize();
+	UniformScaleIndirectBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
+	UniformScaleIndirectBehavior->SetDragConfirmedPriority(INDIRECT_GIZMO_PRIORITY);
+	UniformScaleIndirectBehavior->EnableButton(EKeys::LeftMouseButton);
+	UniformScaleIndirectBehavior->EnableButton(EKeys::RightMouseButton);
+	UniformScaleIndirectBehavior->ModifierCheckFunc = FInputDeviceState::IsCtrlKeyDown;
+	UniformScaleIndirectBehavior->SetRequireAllButtons(true);
+	UniformScaleIndirectBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	{
+		static const FInputRayHit InvalidRayHit;
+		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
+		return bCtrlMiddleDoesY && CurrentMode == EGizmoTransformMode::Scale && CanInteract() ? ValidRayHit : InvalidRayHit;
+	};
+	UniformScaleIndirectBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
+	{
+		bIndirectManipulation = true;
+		LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
+		return OnClickPress(InDragStartPos);
+	};
+	UniformScaleIndirectBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
+	{
+		bIndirectManipulation = true;
+		return OnClickDrag(InDragPos);
+	};
+	UniformScaleIndirectBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
+	{
+		bIndirectManipulation = false;
+		return OnClickRelease(InDragEndPos, true);
+	};
+	UniformScaleIndirectBehavior->OnTerminateFunc = [this]()
+	{
+		bIndirectManipulation = false;
+		return OnTerminateDragSequence();
+	};
+	AddInputBehavior(UniformScaleIndirectBehavior);
+
 	// Add middle mouse input behavior for indirect manipulation
 	ULocalViewportClickDragBehavior* MiddleClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	MiddleClickDragBehavior->Initialize();
@@ -970,7 +1008,12 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
 	{
 		bIndirectManipulation = true;
-		if (LastHitPart == ETransformGizmoPartIdentifier::Default)
+		// Check if scaling should always be uniform
+		if (CurrentMode == EGizmoTransformMode::Scale && !bCtrlMiddleDoesY)
+		{
+			LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
+		}
+		else if (LastHitPart == ETransformGizmoPartIdentifier::Default)
 		{
 			LastHitPart = GetCurrentModeLastHitPart();
 		}
@@ -1021,7 +1064,12 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	IndirectClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
 	{
 		bIndirectManipulation = true;
-		if (LastHitPart == ETransformGizmoPartIdentifier::Default)
+		// Check if scaling should always be uniform
+		if (CurrentMode == EGizmoTransformMode::Scale && !bCtrlMiddleDoesY)
+		{
+			LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
+		}
+		else if (LastHitPart == ETransformGizmoPartIdentifier::Default)
 		{
 			LastHitPart = GetCurrentModeLastHitPart();
 		}
