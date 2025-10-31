@@ -1149,6 +1149,12 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(EWorldPartitionRuntime
 					bSkipCell = Cell->GetIsHLOD();
 				}
 
+				// Don't consider Custom HLOD Placeholder cells as they have no level streaming object
+				if (!bSkipCell && Cell->GetIsCustomHLODPlaceholderCell())
+				{
+					bSkipCell = true;
+				}
+
 				if (!bSkipCell && Cell->HasDataLayers())
 				{
 					if (!bAreQueryDLsInTargetState)
