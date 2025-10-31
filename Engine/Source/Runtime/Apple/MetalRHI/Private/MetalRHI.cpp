@@ -194,13 +194,10 @@ static void VerifyMetalCompiler()
 
 FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	: Device(FMetalDevice::CreateDevice())
+#if (RHI_NEW_GPU_PROFILER == 0)
 	, ImmediateContext(*Device, nullptr)
+#endif
 {
-	FMetalRHICommandContext* RHICommandContext = static_cast<FMetalRHICommandContext*>(RHIGetDefaultContext());
-	METAL_GPUPROFILE(FMetalProfiler::CreateProfiler(*RHICommandContext));
-	
-	RHICommandContext->ResetContext();
-	
 	check(Singleton == nullptr);
 	Singleton = this;
 
@@ -1197,7 +1194,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	
 	GIsMetalInitialized = true;
 
-	ImmediateContext.SetProfiler(nullptr);
 #if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
 	FMetalProfiler* Profiler = FMetalProfiler::CreateProfiler(ImmediateContext);
 	ImmediateContext.SetProfiler(Profiler);
@@ -1554,12 +1550,20 @@ MTL::Device* FMetalDynamicRHI::RHIGetDevice()
 
 void* FMetalDynamicRHI::RHIGetNativeGraphicsQueue()
 {
+#if RHI_NEW_GPU_PROFILER
+	return nullptr;
+#else
 	return ImmediateContext.GetCommandQueue().GetQueue();
+#endif
 }
 
 void* FMetalDynamicRHI::RHIGetNativeComputeQueue()
 {
+#if RHI_NEW_GPU_PROFILER
+	return nullptr;
+#else
 	return ImmediateContext.GetCommandQueue().GetQueue();
+#endif
 }
 
 uint16 FMetalDynamicRHI::RHIGetPlatformTextureMaxSampleCount()
@@ -1613,7 +1617,13 @@ void FMetalDynamicRHI::RHIBlockUntilGPUIdle()
 
 IRHICommandContext* FMetalDynamicRHI::RHIGetDefaultContext()
 {
+#if RHI_NEW_GPU_PROFILER
+	// There is no "default"/"immediate" context in Metal now, just return a regular (i.e. parallel) RHI context.
+	// Forward this call through the GDynamicRHI pointer so the validation layer can still do its per-context setup.
+	return static_cast<IRHICommandContext*>(&GDynamicRHI->RHIGetCommandContext(ERHIPipeline::Graphics)->GetLowestLevelContext());
+#else
 	return &ImmediateContext;
+#endif
 }
 
 IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)

@@ -306,7 +306,9 @@ public:
 private:
 	FMetalDevice* Device;
 	FTextureMemoryStats MemoryStats;
+#if (RHI_NEW_GPU_PROFILER == 0)
 	FMetalRHICommandContext ImmediateContext;
+#endif
 	TMap<uint32, FVertexDeclarationRHIRef> VertexDeclarationCache;
 	TLockFreePointerListUnordered<FMetalRHICommandContext, PLATFORM_CACHE_LINE_SIZE> MetalCommandContextPool;
 	
