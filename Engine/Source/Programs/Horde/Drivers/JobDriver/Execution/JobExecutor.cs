@@ -446,7 +446,6 @@ namespace JobDriver.Execution
 				}
 			}
 
-			// TODO move this after FinishBatchAsync?
 			// If this lease was cancelled, don't bother updating the job state.
 			cancellationToken.ThrowIfCancellationRequested();
 
