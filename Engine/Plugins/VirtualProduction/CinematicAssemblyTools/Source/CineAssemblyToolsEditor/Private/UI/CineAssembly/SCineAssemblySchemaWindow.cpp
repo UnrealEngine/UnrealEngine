@@ -14,7 +14,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
+#include "MovieScene.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
@@ -115,6 +117,10 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 	SequencerInitParams.PlaybackContext.Bind(this, &SCineAssemblySchemaWindow::GetPlaybackContextForSequencer);
 
 	SequencerInitParams.ViewParams.UniqueName = TEXT("CineAssemblySchemaTemplateSequencer");
+
+	SequencerInitParams.ViewParams.ToolbarExtender = MakeShared<FExtender>();
+	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("Snapping", EExtensionHook::After, nullptr, FToolBarExtensionDelegate::CreateSP(this, &SCineAssemblySchemaWindow::AddSequencerToolbarExtension));
+
 	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = false;
 
 	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
@@ -1520,6 +1526,46 @@ UObject* SCineAssemblySchemaWindow::GetPlaybackContextForSequencer() const
 	}
 
 	return EditorWorld;
+}
+
+void SCineAssemblySchemaWindow::AddSequencerToolbarExtension(FToolBarBuilder& Builder)
+{
+	constexpr bool bShouldHaveSeparator = false;
+	Builder.BeginSection("CineAssemblySchemaExtensions", bShouldHaveSeparator);
+
+	TSharedPtr<SWidget> DisplayRateWarningWidget = SNew(SBox)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.ToolTipText(LOCTEXT("DisplayRateWarning", "New Cine Assemblies will be initialized with the Active Production's display rate, not the display rate of this template."))
+		.Visibility(this, &SCineAssemblySchemaWindow::GetDisplayRateWarningVisibility)
+		[
+			SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+				.ColorAndOpacity(FStyleColors::Warning)
+		];
+
+	Builder.AddWidget(DisplayRateWarningWidget.ToSharedRef());
+	Builder.EndSection();
+}
+
+EVisibility SCineAssemblySchemaWindow::GetDisplayRateWarningVisibility() const
+{
+	if (const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>())
+	{
+		TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+		if (ActiveProduction.IsSet() && SchemaToConfigure && SchemaToConfigure->TemplateSequence && SchemaToConfigure->TemplateSequence->MovieScene)
+		{
+			const FFrameRate TemplateDisplayRate = SchemaToConfigure->TemplateSequence->MovieScene->GetDisplayRate();
+			const FFrameRate ActiveProductionDisplayRate = ActiveProduction.GetValue().DefaultDisplayRate;
+
+			if (TemplateDisplayRate != ActiveProductionDisplayRate)
+			{
+				return EVisibility::Visible;
+			}
+		}
+	}
+
+	return EVisibility::Collapsed;
 }
 
 FReply SCineAssemblySchemaWindow::OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

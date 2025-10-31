@@ -8,6 +8,7 @@
 #include "JsonObjectConverter.h"
 #include "LevelSequenceShotMetaDataLibrary.h"
 #include "MovieScene.h"
+#include "MovieSceneFolder.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Serialization/JsonReader.h"
@@ -147,7 +148,12 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 			return;
 		}
 
+		// Cache the display rate of the original initialized movie scene, which will be restored after the movie scene is replaced with the one from the template
+		const FFrameRate OriginalDisplayRate = MovieScene->GetDisplayRate();
+
 		MovieScene = DuplicateMovieScene;
+
+		MovieScene->SetDisplayRate(OriginalDisplayRate);
 
 		// Fix up supported bindings
 		if (const FMovieSceneBindingReferences* TemplateBindingReferences = Template->GetBindingReferences())
@@ -165,8 +171,60 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 				ThisBindingReferencesRef.AddBinding(Reference.ID, MoveTemp(NewLocator), Reference.ResolveFlags, CustomBindingDuplicate);
 			}
 		}
+
+#if WITH_EDITOR
+		// Recursively gather all of the folders in the movie scene
+		TArray<UMovieSceneFolder*> AllFolders;
+		for (UMovieSceneFolder* RootFolder : MovieScene->GetRootFolders())
+		{
+			AllFolders.Add(RootFolder);
+			GetAllMovieSceneFoldersRecursive(RootFolder, AllFolders);
+		}
+
+		// Resolve the tokens in each folder name
+		for (UMovieSceneFolder* Folder : AllFolders)
+		{
+			const FText ResolvedFolderName = UCineAssemblyNamingTokens::GetResolvedText(Folder->GetFolderName().ToString(), this);
+			Folder->SetFolderName(*ResolvedFolderName.ToString());
+		}
+
+		// Resolve the tokens in each track name
+		for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+		{
+			if (UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(Track))
+			{
+				const FText ResolvedTrackName = UCineAssemblyNamingTokens::GetResolvedText(NameableTrack->GetDisplayName().ToString(), this);
+				NameableTrack->SetDisplayName(ResolvedTrackName);
+			}
+		}
+
+		const TArray<FMovieSceneBinding>& Bindings = Cast<const UMovieScene>(MovieScene)->GetBindings();
+		for (const FMovieSceneBinding& Binding : Bindings)
+		{
+			TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneNameableTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+			for (UMovieSceneTrack* Track : Tracks)
+			{
+				if (UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(Track))
+				{
+					const FText ResolvedTrackName = UCineAssemblyNamingTokens::GetResolvedText(NameableTrack->GetDisplayName().ToString(), this);
+					NameableTrack->SetDisplayName(ResolvedTrackName);
+				}
+			}
+		}
+#endif // WITH_EDITOR
 	}
 }
+
+#if WITH_EDITOR
+void UCineAssembly::GetAllMovieSceneFoldersRecursive(UMovieSceneFolder* RootFolder, TArray<UMovieSceneFolder*>& OutFolders)
+{
+	for (UMovieSceneFolder* ChildFolder : RootFolder->GetChildFolders())
+	{
+		OutFolders.Add(ChildFolder);
+		GetAllMovieSceneFoldersRecursive(ChildFolder, OutFolders);
+	}
+}
+#endif // WITH_EDITOR
 
 FGuid UCineAssembly::GetAssemblyGuid() const
 {

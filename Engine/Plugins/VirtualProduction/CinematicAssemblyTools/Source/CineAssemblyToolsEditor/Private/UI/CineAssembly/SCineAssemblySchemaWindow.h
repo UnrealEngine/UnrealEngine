@@ -276,6 +276,12 @@ private:
 	/** Returns the current editor world to use as the playback context for the timeline template */
 	UObject* GetPlaybackContextForSequencer() const;
 
+	/** Extends the sequencer widget's toolbar */
+	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);
+
+	/** Returns the visibility of the display rate warning toolbar widget */
+	EVisibility GetDisplayRateWarningVisibility() const;
+
 	/** Cached content browser settings, used to restore defaults when closing the window */
 	bool bShowEngineContentCached = false;
 	bool bShowPluginContentCached = false;

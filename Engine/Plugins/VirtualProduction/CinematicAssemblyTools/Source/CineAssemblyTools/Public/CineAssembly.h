@@ -10,6 +10,7 @@
 
 #include "CineAssembly.generated.h"
 
+class UMovieSceneFolder;
 class UMovieSceneSubSection;
 
 /** 
@@ -184,6 +185,11 @@ private:
 
 	/** Get the created FDateTime in local time. If no metadata found, returns an unset optional. */
 	TOptional<FDateTime> TryGetCreatedAsLocalTime() const;
+
+#if WITH_EDITOR
+	/** Recursively gather the movie scene folders within a root folder */
+	void GetAllMovieSceneFoldersRecursive(UMovieSceneFolder* RootFolder, TArray<UMovieSceneFolder*>& OutFolders);
+#endif // WITH_EDITOR
 
 public:
 	/** The assembly name, which supports tokens */
