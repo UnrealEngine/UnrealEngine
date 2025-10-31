@@ -157,6 +157,10 @@ namespace HordeAgent.Leases.Handlers
 				logger.LogError(ex, "Unhandled exception: {Message}", ex.Message);
 				exception = ex;
 			}
+			finally
+			{
+				_driverCancelEvent?.Reset();
+			}
 
 			if (exception != null || exitCode != 0)
 			{
