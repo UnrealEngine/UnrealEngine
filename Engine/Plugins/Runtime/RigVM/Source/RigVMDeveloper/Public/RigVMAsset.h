@@ -377,13 +377,15 @@ public:
 
 	/** Returns the names of the plugins required to be loaded for this asset to work */
 	virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const = 0;
-	
+
+	/** Returns the variant of this asset */
+	virtual const FRigVMVariant& GetAssetVariant() const { return const_cast<IRigVMAssetInterface*>(this)->GetAssetVariant(); }
+
 protected:
 	IRigVMAssetInterface() {}
 	IRigVMAssetInterface(const FObjectInitializer& ObjectInitializer);
 
 	virtual FRigVMVariant& GetAssetVariant() = 0;
-	virtual const FRigVMVariant& GetAssetVariant() const { return const_cast<IRigVMAssetInterface*>(this)->GetAssetVariant(); }
 	virtual FRigVMVariantRef GetAssetVariantRef() const = 0;
 	virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() = 0;
 	

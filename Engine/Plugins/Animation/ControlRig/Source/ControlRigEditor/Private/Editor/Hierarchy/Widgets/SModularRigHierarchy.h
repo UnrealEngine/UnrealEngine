@@ -39,7 +39,6 @@ public:
 	}
 
 private:
-
 	void OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint);
 
 	/** Bind commands that this widget handles */
@@ -51,6 +50,9 @@ private:
 
 	/** Rebuild the tree view */
 	void RefreshTreeView(bool bRebuildContent = true);
+
+	/** Called when the hidden columns list changed */
+	void OnHiddenColumnsListChanged();
 
 	/** Returns all selected items */
 	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> GetSelectedItems() const;
