@@ -192,6 +192,7 @@ bool FMoverDefaultSyncState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 	else if (Ar.IsLoading())
 	{
 		MovementBase = nullptr;
+		MovementBaseBoneName = NAME_None;
 	}
 
 	bOutSuccess = true;
