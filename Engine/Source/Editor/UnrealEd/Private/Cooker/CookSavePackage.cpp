@@ -548,9 +548,9 @@ void FSaveCookedPackageContext::FinishPlatform()
 			}
 			else
 			{
-				++COTFS.CookedPackageCountSinceLastGC;
 				StackData.ResultFlags |= UCookOnTheFlyServer::COSR_CookedPackage;
 			}
+			++COTFS.CookedPackageCountSinceLastGC;
 		}
 
 		// Accumulate results for SaveCookedPackage_Finish
