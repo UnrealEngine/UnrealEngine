@@ -11,7 +11,7 @@ namespace UE
 {
 
 /**
- * A recursive mutex that is the size of a pointer and does not depend on ParkingLot.
+ * A recursive mutex that is the size of two pointers and does not depend on ParkingLot.
  *
  * Prefer FRecursiveMutex to FRecursiveWordMutex whenever possible.
  * This mutex is not fair and supports recursive locking.
