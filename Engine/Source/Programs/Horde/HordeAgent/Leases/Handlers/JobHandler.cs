@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Agents.Leases;
@@ -19,11 +21,74 @@ namespace HordeAgent.Leases.Handlers
 	class JobHandler : LeaseHandler<ExecuteJobTask>
 	{
 		private readonly IOptionsMonitor<AgentSettings> _settings;
-		
+
+		private ManagedProcess? _driverProcess;
+		private ManagedProcessGroup? _driverProcessGroup;
+		private readonly string? _driverCancelEventName;
+		private readonly EventWaitHandle? _driverCancelEvent;
+		private const string DriverCancelEventKeyName = "UE_HORDE_JOB_EXECUTOR_ABORT_EVENT_NAME";
+
+		/// <summary>
+		/// The cancellation source to make sure the job driver is always terminated 
+		/// </summary>
+		private readonly CancellationTokenSource _cancellationSource = new();
+
+		/// <summary>
+		/// How long to give the job driver child process to handle the shutdown request before terminating the process ourselves
+		/// </summary>
+		private readonly TimeSpan _driverCancelGracePeriod = TimeSpan.FromSeconds(30);
+
 		public JobHandler(RpcLease lease, IOptionsMonitor<AgentSettings> settings)
 			: base(lease)
 		{
 			_settings = settings;
+
+			(_driverCancelEvent, _driverCancelEventName) = CreateDriverCancelEvent("Horde.JobDriver.Cancel");
+		}
+
+		private static (EventWaitHandle?, string?) CreateDriverCancelEvent(string name)
+		{
+			// Named events across processes are only supported on Windows
+			if (!OperatingSystem.IsWindows())
+			{
+				return (null, null);
+			}
+
+			// Must have a unique name per job to avoid a previous shared signaled event being used and the job driver exiting immediately
+			string uniqueName = $"{name}.{Guid.NewGuid()}";
+
+			bool createdNew = false;
+			EventWaitHandle? eventObj = null;
+			try
+			{
+				eventObj = new EventWaitHandle(false, EventResetMode.ManualReset, uniqueName, out createdNew);
+			}
+			catch
+			{
+				// ignored
+			}
+			finally
+			{
+				if (!createdNew)
+				{
+					eventObj?.Dispose();
+					eventObj = null;
+				}
+			}
+
+			return createdNew ? (eventObj, uniqueName) : (null, null);
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				_driverProcess?.Dispose();
+				_driverProcessGroup?.Dispose();
+				_driverCancelEvent?.Dispose();
+				_cancellationSource.Dispose();
+			}
+			base.Dispose(disposing);
 		}
 
 		/// <inheritdoc/>
@@ -67,8 +132,20 @@ namespace HordeAgent.Leases.Handlers
 					environment["UE_HORDE_TEMP_STORAGE_MAX_BATCH_SIZE"] = Convert.ToString(_settings.CurrentValue.TempStorageMaxBatchSize.Value, CultureInfo.InvariantCulture);
 				}
 
-				exitCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger, cancellationToken);
-				logger.LogInformation("Driver finished with exit code {ExitCode}", exitCode);				
+				if (_driverCancelEventName != null)
+				{
+					environment[DriverCancelEventKeyName] = _driverCancelEventName;
+				}
+
+				// Need to know the driver process ID for cancellation, use an alternative to RunDotNetProcessAsync
+				StartDriverProcess(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger);
+				await using (cancellationToken.Register(DriverCancelHandler))
+				{
+					exitCode = await WaitForDriverProcessExitAsync(logger, _cancellationSource.Token);
+				}
+
+				cancellationToken.ThrowIfCancellationRequested();
+				logger.LogInformation("Driver finished with exit code {ExitCode}", exitCode);
 			}
 			catch (OperationCanceledException ex)
 			{
@@ -106,6 +183,117 @@ namespace HordeAgent.Leases.Handlers
 			}
 
 			return (exitCode == 0) ? LeaseResult.Success : LeaseResult.Failed;
+		}
+
+		private void DriverCancelHandler()
+		{
+			bool handled = false;
+			if (_driverCancelEvent != null)
+			{
+				_driverCancelEvent.Set();
+				handled = true;
+			}
+			else if (!OperatingSystem.IsWindows())
+			{
+				// Cannot use named events on non-Windows OSes, instead send SIGTERM to the job driver process
+				if (_driverProcess != null)
+				{
+					handled = SendSigTerm(_driverProcess.Id);
+				}
+			}
+
+			// Whether the job driver process was signaled to abort, the job driver must be terminated
+			if (handled)
+			{
+				_cancellationSource.CancelAfter(_driverCancelGracePeriod);
+			}
+			else
+			{
+				_cancellationSource.Cancel();
+			}
+		}
+
+		private void StartDriverProcess(FileReference entryAssembly, IEnumerable<string> arguments, IReadOnlyDictionary<string, string>? environment, bool useNativeHost, ILogger logger)
+		{
+			if (useNativeHost)
+			{
+				FileReference nativeHost = entryAssembly.ChangeExtension(OperatingSystem.IsWindows() ? ".exe" : null);
+				StartDriverProcess(nativeHost.FullName, arguments, environment, logger);
+			}
+			else
+			{
+				IEnumerable<string> allArguments = arguments.Prepend(entryAssembly.FullName);
+				StartDriverProcess("dotnet", allArguments, environment, logger);
+			}
+		}
+
+		private void StartDriverProcess(string executable, IEnumerable<string> arguments, IReadOnlyDictionary<string, string>? environment, ILogger logger)
+		{
+			string commandLine = CommandLineArguments.Join(arguments);
+			logger.LogInformation("Starting child process: {Executable} {CommandLine}", CommandLineArguments.Quote(executable), commandLine);
+			try
+			{
+				_driverProcessGroup = new ManagedProcessGroup();
+				_driverProcess = new ManagedProcess(_driverProcessGroup, executable, commandLine, null, environment, ProcessPriorityClass.Normal);
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to start process: {Message}", ex.Message);
+				throw;
+			}
+		}
+
+		private async Task<int> WaitForDriverProcessExitAsync(ILogger logger, CancellationToken cancellationToken)
+		{
+			if (_driverProcess == null)
+			{
+				throw new InvalidOperationException("Job Driver process not created");
+			}
+
+			try
+			{
+				for (; ; )
+				{
+					string? line = await _driverProcess.ReadLineAsync(cancellationToken);
+					if (line == null)
+					{
+						break;
+					}
+
+					JsonLogEvent jsonLogEvent;
+					if (JsonLogEvent.TryParse(line, out jsonLogEvent))
+					{
+						logger.LogJsonLogEvent(jsonLogEvent);
+					}
+					else
+					{
+						logger.LogInformation("{Line}", line);
+					}
+				}
+
+				await _driverProcess.WaitForExitAsync(CancellationToken.None);
+				return _driverProcess.ExitCode;
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to run process: {Message}", ex.Message);
+				throw;
+			}
+		}
+
+		[DllImport("libc", SetLastError = true)]
+		private static extern int kill(int pid, int sig);
+
+		private static bool SendSigTerm(int processId)
+		{
+			if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+			{
+				throw new PlatformNotSupportedException($"{nameof(SendSigTerm)} not supported");
+			}
+
+			const int SigTerm = 15;
+			int result = kill(processId, SigTerm);
+			return result == 0;
 		}
 	}
 

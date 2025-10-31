@@ -251,6 +251,31 @@ namespace JobDriver.Execution
 		/// </summary>
 		internal TimeSpan _stepAbortPollRetryDelay = TimeSpan.FromSeconds(30);
 
+		/// <summary>
+		/// Cancellation source for the job executor. Will be cancelled when <see cref="_abortHandle"/> is signaled
+		/// </summary>
+		/// <remarks>
+		/// Exposed as internal to ease testing.
+		/// </remarks>
+		internal CancellationTokenSource _abortCancellationSource = new();
+
+		/// <summary>
+		/// The event handle that will be signaled for the job executor to abort.
+		/// If the event is not created the process can still be canceled by the parent process but without the chance to complete 
+		/// </summary>
+		/// <remarks>
+		/// On Windows will be a shared named event created by the job handler parent process.
+		/// On Linux and macOS will be a local event that is signaled upon receiving a SIGTERM signal. 
+		/// </remarks>
+		/// <remarks>
+		/// Exposed as internal to ease testing.
+		/// </remarks>
+		internal EventWaitHandle? _abortHandle;
+
+		const string AbortEventKeyName = "UE_HORDE_JOB_EXECUTOR_ABORT_EVENT_NAME";
+
+		readonly PosixSignalRegistration? _sigTermHandler;
+
 		protected JobExecutor(JobExecutorOptions options, Tracer tracer, ILogger logger)
 		{
 			HordeClient = options.HordeClient;
@@ -267,6 +292,41 @@ namespace JobDriver.Execution
 
 			Tracer = tracer;
 			Logger = logger;
+
+			(_abortHandle, _sigTermHandler) = CreateAbortEvent(Environment.GetEnvironmentVariable(AbortEventKeyName), SigTermHandler);
+		}
+
+		private static (EventWaitHandle?, PosixSignalRegistration?) CreateAbortEvent(string? name, Action<PosixSignalContext> handler)
+		{
+			EventWaitHandle? ewh = null;
+			PosixSignalRegistration? psr = null;
+
+			if (OperatingSystem.IsWindows())
+			{
+				if (!String.IsNullOrEmpty(name))
+				{
+					try
+					{
+						EventWaitHandle.TryOpenExisting(name, out ewh);
+					}
+					catch
+					{
+						// ignored
+					}
+				}
+				else
+				{
+					// To ease testing on Windows; there won't be a shared event on Windows during tests
+					ewh = new EventWaitHandle(false, EventResetMode.ManualReset);
+				}
+			}
+			else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+			{
+				psr = PosixSignalRegistration.Create(PosixSignal.SIGTERM, handler);
+				ewh = new EventWaitHandle(false, EventResetMode.ManualReset);
+			}
+
+			return (ewh, psr);
 		}
 
 		/// <inheritdoc/>
@@ -278,6 +338,30 @@ namespace JobDriver.Execution
 
 		protected virtual void Dispose(bool disposing)
 		{
+			if (disposing)
+			{
+				_sigTermHandler?.Dispose();
+				_abortHandle?.Dispose();
+				_abortCancellationSource.Dispose();
+			}
+		}
+
+		void SigTermHandler(PosixSignalContext context)
+		{
+			if (_abortHandle == null)
+			{
+				return;
+			}
+
+			try
+			{
+				_abortHandle.Set();
+				context.Cancel = true;
+			}
+			catch
+			{
+				// ignored
+			}
 		}
 
 		public async Task ExecuteAsync(ILogger logger, CancellationToken cancellationToken)
@@ -289,6 +373,40 @@ namespace JobDriver.Execution
 			span.SetAttribute("horde.lease.id", LeaseId.ToString());
 			JobOptions.DecorateSpan(span);
 
+			using CancellationTokenSource stopAbortTask = new();
+			Task abortTask = CancelOnEventAsync(_abortHandle, _abortCancellationSource, logger, stopAbortTask.Token);
+			using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(_abortCancellationSource.Token, cancellationToken);
+
+			try
+			{
+				await ExecuteInternalAsync(logger, combined.Token);
+			}
+			finally
+			{
+				await stopAbortTask.CancelAsync();
+				await abortTask;
+			}
+		}
+
+		static Task CancelOnEventAsync(EventWaitHandle? eventHandle, CancellationTokenSource cancellationSource, ILogger logger, CancellationToken cancellationToken = default)
+		{
+			return Task.Run(async () =>
+			{
+				if (eventHandle != null)
+				{
+					WaitHandle[] handles = [eventHandle, cancellationToken.WaitHandle];
+					int index = WaitHandle.WaitAny(handles);
+					if (index == Array.IndexOf(handles, eventHandle))
+					{
+						logger.LogInformation("Recieved cancellation request via an abort signal");
+						await cancellationSource.CancelAsync();
+					}
+				}
+			}, CancellationToken.None);
+		}
+
+		protected virtual async Task ExecuteInternalAsync(ILogger logger, CancellationToken cancellationToken)
+		{
 			string? cleanupVar = Environment.GetEnvironmentVariable("UE_HORDE_JOB_BATCH_CLEANUP");
 			if (cleanupVar != null && Int32.TryParse(cleanupVar, out int v) && v != 0)
 			{
@@ -328,6 +446,7 @@ namespace JobDriver.Execution
 				}
 			}
 
+			// TODO move this after FinishBatchAsync?
 			// If this lease was cancelled, don't bother updating the job state.
 			cancellationToken.ThrowIfCancellationRequested();
 
@@ -464,6 +583,8 @@ namespace JobDriver.Execution
 					// Print the finishing state
 					stepTimer.Stop();
 					logger.LogInformation("Completed in {Time}", stepTimer.Elapsed);
+
+					cancellationToken.ThrowIfCancellationRequested();
 				}
 			}
 			catch (Exception ex)
@@ -517,7 +638,7 @@ namespace JobDriver.Execution
 				if (cancellationToken.IsCancellationRequested && IsCancellationException(ex))
 				{
 					stepLogger.LogError("The step was cancelled by batch/lease");
-					throw;
+					return (JobStepOutcome.Failure, JobStepState.Aborted);
 				}
 
 				if (stepCancellationToken.IsCancellationRequested && IsCancellationException(ex))

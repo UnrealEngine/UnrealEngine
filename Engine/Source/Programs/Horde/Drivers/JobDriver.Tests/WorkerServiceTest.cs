@@ -82,8 +82,10 @@ namespace JobDriver.Tests
 					return JobStepOutcome.Success;
 				});
 
-				await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => executor.ExecuteStepAsync(
-					null!, NullLogger.Instance, cancelSource.Token, stepCancelSource.Token));
+				(JobStepOutcome stepOutcome, JobStepState stepState) = await executor.ExecuteStepAsync(null!, NullLogger.Instance,
+					cancelSource.Token, stepCancelSource.Token);
+				Assert.AreEqual(JobStepOutcome.Failure, stepOutcome);
+				Assert.AreEqual(JobStepState.Aborted, stepState);
 			}
 
 			{
@@ -152,6 +154,30 @@ namespace JobDriver.Tests
 			Assert.AreEqual(JobStepState.Aborted, (JobStepState)client.UpdateStepRequests[1].State);
 			Assert.AreEqual(JobStepOutcome.Success, (JobStepOutcome)client.UpdateStepRequests[2].Outcome);
 			Assert.AreEqual(JobStepState.Completed, (JobStepState)client.UpdateStepRequests[2].State);
+		}
+
+		[TestMethod]
+		[DataRow(true, DisplayName = "Cancel job executor when abort is signaled")]
+		[DataRow(false, DisplayName = "Complete job executor when abort is not signaled")]
+		public async Task AbortRequestedTestAsync(bool abort)
+		{
+			using AbortTestExecutor executor = new((logger, cancelToken) => Task.CompletedTask);
+
+			if (abort)
+			{
+				executor._abortHandle?.Set();
+			}
+
+			await executor.ExecuteAsync(NullLogger.Instance, CancellationToken.None);
+
+			if (abort)
+			{
+				Assert.IsTrue(executor._abortCancellationSource.IsCancellationRequested);
+			}
+			else
+			{
+				Assert.IsFalse(executor._abortCancellationSource.IsCancellationRequested);
+			}
 		}
 
 		[Ignore]
