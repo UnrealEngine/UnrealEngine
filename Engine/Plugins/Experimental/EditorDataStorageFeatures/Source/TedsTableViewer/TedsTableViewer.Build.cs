@@ -18,7 +18,8 @@ public class TedsTableViewer : ModuleRules
 				new string[]
 				{
 					"TypedElementFramework",
-					"TedsQueryStack"
+					"TedsQueryStack",
+					"ToolWidgets"
 				});
 
 			PrivateDependencyModuleNames.AddRange(
@@ -33,9 +34,10 @@ public class TedsTableViewer : ModuleRules
 					"SlateCore",
 					"WorkspaceMenuStructure",
 					"ToolMenus",
-					"ToolWidgets",
 					"TedsOperations",
-					"TedsDropOperations"
+					"TedsDropOperations",
+					"UnrealEd",
+					"TypedElementRuntime"
 				});
 		}
 	}
