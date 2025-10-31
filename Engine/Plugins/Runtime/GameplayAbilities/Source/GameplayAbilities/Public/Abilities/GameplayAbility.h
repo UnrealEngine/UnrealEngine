@@ -86,25 +86,6 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnGameplayAbilityStateEnded, FName);
 /** Used to delay execution until we leave a critical section */
 DECLARE_DELEGATE(FPostLockDelegate);
 
-/** Structure that defines how an ability will be triggered by external events */
-USTRUCT()
-struct FAbilityTriggerData
-{
-	GENERATED_USTRUCT_BODY()
-
-	FAbilityTriggerData() 
-	: TriggerSource(EGameplayAbilityTriggerSource::GameplayEvent)
-	{}
-
-	/** The tag to respond to */
-	UPROPERTY(EditAnywhere, Category=TriggerData, meta=(Categories="TriggerTagCategory"))
-	FGameplayTag TriggerTag;
-
-	/** The type of trigger to respond to */
-	UPROPERTY(EditAnywhere, Category=TriggerData)
-	TEnumAsByte<EGameplayAbilityTriggerSource::Type> TriggerSource;
-};
-
 /** Abilities define custom gameplay logic that can be activated by players or external game logic */
 UCLASS(Blueprintable, MinimalAPI)
 class UGameplayAbility : public UObject, public IGameplayTaskOwnerInterface

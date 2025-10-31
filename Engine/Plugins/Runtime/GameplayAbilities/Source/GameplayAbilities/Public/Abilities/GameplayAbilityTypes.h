@@ -11,6 +11,7 @@
 #include "GameplayEffectTypes.h"
 #include "GameplayPrediction.h"
 #include "GameplayAbilitySpec.h"
+#include "Abilities/GameplayAbilityTriggerType.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 
 #include "GameplayAbilityTypes.generated.h"
@@ -107,24 +108,6 @@ namespace EGameplayAbilityReplicationPolicy
 		ReplicateYes		UMETA(DisplayName = "Replicate"),
 	};
 }
-
-UENUM(BlueprintType)
-namespace EGameplayAbilityTriggerSource
-{
-	/**	Defines what type of trigger will activate the ability, paired to a tag */
-	enum Type : int
-	{
-		/** Triggered by an external gameplay event. The ability will receive a GameplayEvent payload. */
-		GameplayEvent      UMETA(DisplayName = "On Gameplay Event"),
-		
-		/** Triggered when the owner gains the specified tag. Will not cancel when the tag is removed. */
-		OwnedTagAdded      UMETA(DisplayName = "When Tag Is Added"),
-		
-		/** Triggered when the owner has the specified tag. The ability will be canceled if the tag is later removed. */
-		OwnedTagPresent    UMETA(DisplayName = "When Tag Is Present"),
-	};
-}
-
 
 /**
  *	FGameplayAbilityActorInfo

@@ -1932,7 +1932,13 @@ bool UGameplayAbility::IsTriggered() const
 {
 	// Assume that if there is triggered data, then we are triggered. 
 	// If we need to support abilities that can be both, this will need to be expanded.
-	return AbilityTriggers.Num() > 0;
+	if (AbilityTriggers.IsEmpty())
+	{
+		const FGameplayAbilitySpec* AbilitySpec = GetCurrentAbilitySpec();
+		return AbilitySpec != nullptr && !AbilitySpec->DynamicAbilityTriggers.IsEmpty();
+	}
+
+	return true;
 }
 
 bool UGameplayAbility::IsPredictingClient() const

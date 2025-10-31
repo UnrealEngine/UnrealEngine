@@ -553,11 +553,28 @@ void UAbilitySystemComponent::OnGiveAbility(FGameplayAbilitySpec& Spec)
 		}
 	}
 
-	for (const FAbilityTriggerData& TriggerData : Spec.Ability->AbilityTriggers)
+	RegisterAbilityTriggers(Spec, Spec.Ability->AbilityTriggers);
+	RegisterAbilityTriggers(Spec, Spec.DynamicAbilityTriggers);
+
+	// If there's already a primary instance, it should be the one to receive the OnGiveAbility call
+	UGameplayAbility* PrimaryInstance = bInstancedPerActor ? Spec.GetPrimaryInstance() : nullptr;
+	if (PrimaryInstance)
+	{
+		PrimaryInstance->OnGiveAbility(AbilityActorInfo.Get(), Spec);
+	}
+	else
+	{
+		Spec.Ability->OnGiveAbility(AbilityActorInfo.Get(), Spec);
+	}
+}
+
+void UAbilitySystemComponent::RegisterAbilityTriggers(const FGameplayAbilitySpec& Spec, TConstArrayView<FAbilityTriggerData> AbilityTriggers)
+{
+	for (const FAbilityTriggerData& TriggerData : AbilityTriggers)
 	{
 		FGameplayTag EventTag = TriggerData.TriggerTag;
 
-		auto& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
+		TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
 
 		if (TriggeredAbilityMap.Contains(EventTag))
 		{
@@ -581,17 +598,6 @@ void UAbilitySystemComponent::OnGiveAbility(FGameplayAbilitySpec& Spec)
 			}
 		}
 	}
-
-	// If there's already a primary instance, it should be the one to receive the OnGiveAbility call
-	UGameplayAbility* PrimaryInstance = bInstancedPerActor ? Spec.GetPrimaryInstance() : nullptr;
-	if (PrimaryInstance)
-	{
-		PrimaryInstance->OnGiveAbility(AbilityActorInfo.Get(), Spec);
-	}
-	else
-	{
-		Spec.Ability->OnGiveAbility(AbilityActorInfo.Get(), Spec);
-	}
 }
 
 void UAbilitySystemComponent::OnRemoveAbility(FGameplayAbilitySpec& Spec)
@@ -606,22 +612,8 @@ void UAbilitySystemComponent::OnRemoveAbility(FGameplayAbilitySpec& Spec)
 	UE_LOG(LogAbilitySystem, Log, TEXT("%s: Removing Ability [%s] %s Level: %d"), *GetNameSafe(GetOwner()), *Spec.Handle.ToString(), *GetNameSafe(Spec.Ability), Spec.Level);
 	UE_VLOG(GetOwner(), VLogAbilitySystem, Log, TEXT("Removing Ability [%s] %s Level: %d"), *Spec.Handle.ToString(), *GetNameSafe(Spec.Ability), Spec.Level);
 
-	for (const FAbilityTriggerData& TriggerData : Spec.Ability->AbilityTriggers)
-	{
-		FGameplayTag EventTag = TriggerData.TriggerTag;
-
-		auto& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
-
-		if (ensureMsgf(TriggeredAbilityMap.Contains(EventTag), 
-			TEXT("%s::%s not found in TriggeredAbilityMap while removing, TriggerSource: %d"), *Spec.Ability->GetName(), *EventTag.ToString(), (int32)TriggerData.TriggerSource))
-		{
-			TriggeredAbilityMap[EventTag].Remove(Spec.Handle);
-			if (TriggeredAbilityMap[EventTag].Num() == 0)
-			{
-				TriggeredAbilityMap.Remove(EventTag);
-			}
-		}
-	}
+	UnregisterAbilityTriggers(Spec, Spec.Ability->AbilityTriggers);
+	UnregisterAbilityTriggers(Spec, Spec.DynamicAbilityTriggers);
 
 	TArray<UGameplayAbility*> Instances = Spec.GetAbilityInstances();
 
@@ -722,6 +714,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Spec.ReplicatedInstances.Empty();
 	Spec.NonReplicatedInstances.Empty();
+}
+
+void UAbilitySystemComponent::UnregisterAbilityTriggers(const FGameplayAbilitySpec& Spec, TConstArrayView<FAbilityTriggerData> AbilityTriggers)
+{
+	for (const FAbilityTriggerData& TriggerData : AbilityTriggers)
+	{
+		FGameplayTag EventTag = TriggerData.TriggerTag;
+
+		TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
+
+		if (ensureMsgf(TriggeredAbilityMap.Contains(EventTag),
+			TEXT("%s::%s not found in TriggeredAbilityMap while removing, TriggerSource: %d"), *Spec.Ability->GetName(), *EventTag.ToString(), (int32)TriggerData.TriggerSource))
+		{
+			TriggeredAbilityMap[EventTag].Remove(Spec.Handle);
+			if (TriggeredAbilityMap[EventTag].Num() == 0)
+			{
+				TriggeredAbilityMap.Remove(EventTag);
+			}
+		}
+	}
 }
 
 void UAbilitySystemComponent::CheckForClearedAbilities()
@@ -2635,6 +2647,7 @@ void UAbilitySystemComponent::MonitoredTagChanged(const FGameplayTag Tag, int32 
 			if (Spec->Ability)
 			{
 				TArray<FAbilityTriggerData> AbilityTriggers = Spec->Ability->AbilityTriggers;
+				AbilityTriggers.Append(Spec->DynamicAbilityTriggers);
 				for (const FAbilityTriggerData& TriggerData : AbilityTriggers)
 				{
 					FGameplayTag EventTag = TriggerData.TriggerTag;
