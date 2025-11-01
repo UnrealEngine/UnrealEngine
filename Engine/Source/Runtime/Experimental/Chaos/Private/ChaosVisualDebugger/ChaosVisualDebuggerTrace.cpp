@@ -1424,16 +1424,19 @@ void FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(TConstArrayVi
 	UE_LOG(LogChaos, Log, TEXT("[%s] Channel list override provided - Enabling [%d] Requested channels..."), ANSI_TO_TCHAR(__FUNCTION__), EnabledDataChannelsOverrideList.Num());
 
 	using namespace Chaos::VisualDebugger;
-	FChaosVDDataChannelsManager::Get().EnumerateChannels([&EnabledDataChannelsOverrideList](const TSharedRef<FChaosVDOptionalDataChannel>& Channel)
+	FChaosVDDataChannelsManager::Get().EnumerateDataChannels([&EnabledDataChannelsOverrideList](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)
 	{
-		if (Channel->CanChangeEnabledState())
+		if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannel = Channel.Pin())
 		{
-			// This is far from efficient, but this will be called once when the recording start command is executed, and we only have a handful of channels
-			const FString ChannelIdAsString = Channel->GetId().ToString();
-			const bool bChannelShouldBeEnabled = EnabledDataChannelsOverrideList.Contains(ChannelIdAsString);
-			Channel->SetChannelEnabled(bChannelShouldBeEnabled);
+			if (LockedChannel->CanChangeEnabledState())
+			{
+				// This is far from efficient, but this will be called once when the recording start command is executed, and we only have a handful of channels
+				const FString ChannelIdAsString = LockedChannel->GetId().ToString();
+				const bool bChannelShouldBeEnabled = EnabledDataChannelsOverrideList.Contains(ChannelIdAsString);
+				LockedChannel->SetChannelEnabled(bChannelShouldBeEnabled);
 
-			UE_LOG(LogChaos, Log, TEXT("[%s] Setting enabled state for channel [%s] to [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
+				UE_LOG(LogChaos, Log, TEXT("[%s] Setting enabled state for channel [%s] to [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
+			}
 		}
 		return true;
 	});

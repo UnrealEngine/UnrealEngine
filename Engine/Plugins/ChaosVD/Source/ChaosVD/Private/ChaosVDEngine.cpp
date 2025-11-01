@@ -153,11 +153,14 @@ void FChaosVDEngine::RestoreDataChannelsEnabledStateFromSave()
 	}
 
 	using namespace Chaos::VisualDebugger;
-	FChaosVDDataChannelsManager::Get().EnumerateChannels([MiscSettings](const TSharedRef<FChaosVDOptionalDataChannel>& Channel)
+	FChaosVDDataChannelsManager::Get().EnumerateDataChannels([MiscSettings](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)
 	{
-		if (bool* SavedEnabledState = MiscSettings->DataChannelEnabledState.Find(Channel->GetId().ToString()))
+		if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannel = Channel.Pin())
 		{
-			Channel->SetChannelEnabled(*SavedEnabledState);
+			if (bool* SavedEnabledState = MiscSettings->DataChannelEnabledState.Find(LockedChannel->GetId().ToString()))
+			{
+				LockedChannel->SetChannelEnabled(*SavedEnabledState);
+			}
 		}
 		return true;
 	});

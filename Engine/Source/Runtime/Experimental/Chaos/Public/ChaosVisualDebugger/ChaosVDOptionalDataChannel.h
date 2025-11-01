@@ -32,6 +32,8 @@ namespace Chaos::VisualDebugger
 			bCanChangeEnabledState = EnumHasAnyFlags(InitializationFlags, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState);
 		}
 
+		virtual ~FChaosVDOptionalDataChannel();
+
 		/** Registers itself with the optional channel data manager */
 		void Initialize();
 
@@ -77,11 +79,29 @@ namespace Chaos::VisualDebugger
 		 * If the callback returns false, the iteration will be stopped.
 		 */
 		template<typename TCallback>
+		UE_DEPRECATED(5.9, "please use EnumerateDataChannels instead")
 		void EnumerateChannels(TCallback Callback)
 		{
-			for (const TPair<FName, TSharedPtr<FChaosVDOptionalDataChannel>>& ChannelWithName : AvailableChannels)
+			for (const TPair<FName, TWeakPtr<FChaosVDOptionalDataChannel>>& ChannelWithName : AvailableChannels)
 			{
-				if (!Callback(ChannelWithName.Value.ToSharedRef()))
+				if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannel = ChannelWithName.Value.Pin())
+				{
+					if (!Callback(LockedChannel))
+					{
+						return;
+					}
+				}
+			}
+		}
+
+		/** Iterates through all the available data channels and executes the provided callback passing each channel as an argument.
+		 * If the callback returns false, the iteration will be stopped.
+		 */
+		void EnumerateDataChannels(TFunction<bool(const TWeakPtr<FChaosVDOptionalDataChannel>&)> Callback)
+		{
+			for (const TPair<FName, TWeakPtr<FChaosVDOptionalDataChannel>>& ChannelWithName : AvailableChannels)
+			{
+				if (!Callback(ChannelWithName.Value))
 				{
 					return;
 				}
@@ -89,9 +109,9 @@ namespace Chaos::VisualDebugger
 		}
 
 		/** Returns the CVD Data Channel instance for the provided ID*/
-		TSharedPtr<FChaosVDOptionalDataChannel> GetChannelById(FName ChannelId)
+		TWeakPtr<FChaosVDOptionalDataChannel> GetChannelById(FName ChannelId)
 		{
-			if (TSharedPtr<FChaosVDOptionalDataChannel>* ChannelFound = AvailableChannels.Find(ChannelId))
+			if (TWeakPtr<FChaosVDOptionalDataChannel>* ChannelFound = AvailableChannels.Find(ChannelId))
 			{
 				return *ChannelFound;
 			}
@@ -112,12 +132,21 @@ namespace Chaos::VisualDebugger
 	private:
 		
 		/** Registers a CVD Data channel instance - Do not call directly */
-		void RegisterChannel(const TSharedRef<FChaosVDOptionalDataChannel>& NewChannel)
+		void RegisterChannel(const TWeakPtr<FChaosVDOptionalDataChannel>& NewChannel)
 		{
-			AvailableChannels.Add(NewChannel->GetId(), NewChannel);
+			if (TSharedPtr<FChaosVDOptionalDataChannel> LockedNewChannel = NewChannel.Pin())
+			{
+				AvailableChannels.Add(LockedNewChannel->GetId(), NewChannel);
+			}
+		}
+		
+		/** Remove a CVD Data channel instance - Do not call directly */
+		void UnregisterChannel(FName ChannelId)
+		{
+			AvailableChannels.Remove(ChannelId);
 		}
 
-		TMap<FName, TSharedPtr<FChaosVDOptionalDataChannel>> AvailableChannels;
+		TMap<FName, TWeakPtr<FChaosVDOptionalDataChannel>> AvailableChannels;
 
 		friend FChaosVDOptionalDataChannel;
 	};
@@ -125,7 +154,11 @@ namespace Chaos::VisualDebugger
 	void ParseChannelListFromCommandArgument(TArray<FString>& OutParsedChannelList, const FString& InCommandArgument);
 
 	/** Creates a CVD Data Channel Instance - Only to be used by the CVD Macros */
+	UE_DEPRECATED(5.9, "please use CreateDataChannelShared instead to keep the lifetime of the channel explicit");
 	CHAOS_API TSharedRef<FChaosVDOptionalDataChannel> CreateDataChannel(FName InChannelID, const TSharedRef<FText>& InDisplayName, EChaosVDDataChannelInitializationFlags InitializationFlags);
+
+	/** Creates a CVD Data Channel Instance - Only to be used by the CVD Macros */
+	CHAOS_API TSharedPtr<FChaosVDOptionalDataChannel> CreateDataChannelShared(FName InChannelID, const TSharedRef<FText>& InDisplayName, EChaosVDDataChannelInitializationFlags InitializationFlags);
 }
 
 #endif //WITH_CHAOS_VISUAL_DEBUGGER
@@ -151,19 +184,19 @@ namespace Chaos::VisualDebugger
 /** Declares an Optional CVD Data channel to be available globally. The data channel can be accessed by using CVDDC_TheNameOfTheChannelUsedWithThisMacro */
 #ifndef CVD_DECLARE_OPTIONAL_DATA_CHANNEL
 	#define CVD_DECLARE_OPTIONAL_DATA_CHANNEL(DataChannelName) \
-			extern CHAOS_API TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CVDDC_##DataChannelName;
+			extern CHAOS_API TSharedPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CVDDC_##DataChannelName;
 #endif
 
 /** Declares an Optional CVD Data channel outside the Chaos Module to be available globally. The data channel can be accessed by using CVDDC_TheNameOfTheChannelUsedWithThisMacro */
 #ifndef CVD_DECLARE_OPTIONAL_DATA_CHANNEL_EXTERN
 	#define CVD_DECLARE_OPTIONAL_DATA_CHANNEL_EXTERN(DataChannelName, ModuleAPI) \
-		extern ModuleAPI TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CVDDC_##DataChannelName;
+		extern ModuleAPI TSharedPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CVDDC_##DataChannelName;
 #endif
 
 /** Defines and initializes an Optional CVD Data Channel */
 #ifndef CVD_DEFINE_OPTIONAL_DATA_CHANNEL
 	#define CVD_DEFINE_OPTIONAL_DATA_CHANNEL(DataChannelName, InitializationFlags) \
-			TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CVDDC_##DataChannelName = Chaos::VisualDebugger::CreateDataChannel(#DataChannelName, MakeShared<FText>(NSLOCTEXT(CVD_STRINGIZE(ChaosVisualDebugger), CVD_STRINGIZE(CVD_CONCAT(DataChannelName,_ChannelName)), #DataChannelName)), InitializationFlags);
+			TSharedPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CVDDC_##DataChannelName = Chaos::VisualDebugger::CreateDataChannel(#DataChannelName, MakeShared<FText>(NSLOCTEXT(CVD_STRINGIZE(ChaosVisualDebugger), CVD_STRINGIZE(CVD_CONCAT(DataChannelName,_ChannelName)), #DataChannelName)), InitializationFlags);
 #endif
 
 

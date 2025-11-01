@@ -640,9 +640,10 @@ void FChaosVDRemoteSessionsManager::HandleChangeDataChannelStateCommandMessage(c
 	UE_AUTORTFM_ONCOMMIT(InMessage)
 	{
 		using namespace Chaos::VisualDebugger;
-		if (TSharedPtr<FChaosVDOptionalDataChannel> ChannelInstance = FChaosVDDataChannelsManager::Get().GetChannelById(FName(InMessage.NewState.ChannelName)))
+		TWeakPtr<FChaosVDOptionalDataChannel> ChannelInstance = FChaosVDDataChannelsManager::Get().GetChannelById(FName(InMessage.NewState.ChannelName));
+		if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannelInstance = ChannelInstance.Pin())
 		{
-			ChannelInstance->SetChannelEnabled(InMessage.NewState.bIsEnabled);
+			LockedChannelInstance->SetChannelEnabled(InMessage.NewState.bIsEnabled);
 		}
 	};
 #endif
@@ -677,10 +678,13 @@ void FChaosVDRemoteSessionsManager::HandleFullSessionStateRequestMessage(const F
 		FullSessionStateResponse->bIsRecording = FChaosVDRuntimeModule::Get().IsRecording();
 
 		using namespace Chaos::VisualDebugger;
-		FChaosVDDataChannelsManager::Get().EnumerateChannels([&FullSessionStateResponse](const TSharedRef<FChaosVDOptionalDataChannel>& Channel)
+		FChaosVDDataChannelsManager::Get().EnumerateDataChannels([&FullSessionStateResponse](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)
 		{
-			FChaosVDChannelStateChangeCommandMessage DataChannelStateMessage = {Channel->GetId().ToString(), Channel->IsChannelEnabled(), Channel->CanChangeEnabledState() };
-			FullSessionStateResponse->DataChannelsStates.Emplace(DataChannelStateMessage.NewState);
+			if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannel = Channel.Pin())
+			{
+				FChaosVDChannelStateChangeCommandMessage DataChannelStateMessage = { LockedChannel->GetId().ToString(), LockedChannel->IsChannelEnabled(), LockedChannel->CanChangeEnabledState() };
+				FullSessionStateResponse->DataChannelsStates.Emplace(DataChannelStateMessage.NewState);
+			}
 			return true;
 		});
 #endif

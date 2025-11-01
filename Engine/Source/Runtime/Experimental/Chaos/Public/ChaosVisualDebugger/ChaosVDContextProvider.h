@@ -35,15 +35,25 @@ struct FChaosVDContext
 	int32 Type = INDEX_NONE;
 	int32 Attributes = 0;
 
-	FORCEINLINE void SetDataChannel(const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
+	FORCEINLINE void SetDataChannel(const TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
 	{
 		CurrentDataChannel = NewDataChannel;
 	}
 
-	FORCEINLINE bool IsDataChannelEnabled() const { return CurrentDataChannel->IsChannelEnabled(); }
+	FORCEINLINE bool IsDataChannelEnabled() const
+	{
+		if (TSharedPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> LockedCurrentDataChannel = CurrentDataChannel.Pin())
+		{
+			return LockedCurrentDataChannel->IsChannelEnabled();
+		}
+		else
+		{
+			return false;
+		}
+	}
 
 private:
-	TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CurrentDataChannel = CVDDC_Default;
+	TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CurrentDataChannel = CVDDC_Default;
 };
 
 UE_DECLARE_THREAD_SINGLETON_TLS(class FChaosVDThreadContext, CHAOS_API)
@@ -141,7 +151,7 @@ struct FChaosVDScopeContext
 
 struct FChaosCVDScopedDataChannelOverride
 {
-	FChaosCVDScopedDataChannelOverride(const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
+	FChaosCVDScopedDataChannelOverride(const TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& NewDataChannel)
 	{
 		if (const FChaosVDContext* CVDContextData = FChaosVDThreadContext::Get().GetCurrentContext())
 		{

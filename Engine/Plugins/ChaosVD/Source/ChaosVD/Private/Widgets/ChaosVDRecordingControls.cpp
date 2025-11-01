@@ -1009,14 +1009,20 @@ void FChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, cons
 		RecordingParams.Target = LocalIP->ToString(bAppendPort);
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-		Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().EnumerateChannels([&RecordingParams](const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& Channel)
 		{
-			if (Channel->IsChannelEnabled())
+			using namespace Chaos::VisualDebugger;
+			FChaosVDDataChannelsManager::Get().EnumerateDataChannels([&RecordingParams](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)
 			{
-				RecordingParams.DataChannelsEnabledOverrideList.Add(Channel->GetId().ToString());
-			}
-			return true;
-		});
+				if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannel = Channel.Pin())
+				{
+					if (LockedChannel->IsChannelEnabled())
+					{
+						RecordingParams.DataChannelsEnabledOverrideList.Add(LockedChannel->GetId().ToString());
+					}
+				}
+				return true;
+			});
+		}
 #endif
 
 		if (RecordingParams.TransportMode == EChaosVDTransportMode::Direct)
