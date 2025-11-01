@@ -262,7 +262,7 @@ void TrashObject(TNotNull<UObject* const> Object)
 
 		const FName BaseName = bIsAPackage ? NAME_TrashedPackage : NAME_None;
 
-		const FName NewName = MakeUniqueObjectName(nullptr, Object->GetClass(), BaseName);
+		const FName NewName = MakeUniqueObjectName(Object->GetOuter(), Object->GetClass(), BaseName);
 		Object->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 
 		if (bIsAPackage)
