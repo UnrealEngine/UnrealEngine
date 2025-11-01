@@ -4433,10 +4433,27 @@ bool USoundWave::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMake
 	return true;
 }
 
-void USoundWave::TriggerWaveDataRefresh()
+void USoundWave::OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 InSampleRate)
 {
-	SoundWaveDataPtr.Fork();
-	Proxy = CreateSoundWaveProxy();
+	check(InNumChannels > 0);
+	check(InSampleRate > 0);
+
+	if (!SoundWaveDataPtr.IsValid())
+	{
+		return;
+	}
+
+	if (InNumChannels != SoundWaveDataPtr->NumChannels || InNumFrames != SoundWaveDataPtr->NumFrames || InSampleRate != SoundWaveDataPtr->SampleRate)
+	{
+		// Replace our SoundWaveData with one with the bare minimum information needed to use it for playback.
+		SoundWaveDataPtr.Fork();
+		SoundWaveDataPtr->NumChannels = InNumChannels;
+		SoundWaveDataPtr->NumFrames = InNumFrames;
+		SoundWaveDataPtr->SampleRate = InSampleRate;
+		SoundWaveDataPtr->Duration = InNumFrames / float(InSampleRate);
+		SoundWaveDataPtr->NameCached = GetFName();
+		Proxy = CreateSoundWaveProxy();
+	}
 }
 
 uint32 USoundWave::GetInterpolatedCookedFFTDataForTimeInternal(float InTime, uint32 StartingIndex, TArray<FSoundWaveSpectralData>& OutData, bool bLoop)

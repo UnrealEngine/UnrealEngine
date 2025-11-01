@@ -1558,9 +1558,9 @@ public:
 		return (ESoundWavePrecacheState)PrecacheState.GetValue();
 	}
 
-	// Call this to artificially cause any consumers of the wave data to refresh their state.
+	// Call this if you intend to supply an overriden decoder at playback time.
 	UE_EXPERIMENTAL(5.8, "May be altered or removed")
-	ENGINE_API void TriggerWaveDataRefresh();
+	ENGINE_API void OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 InSampleRate);
 
 private:
 	TSharedRef<TDataSnapshotProducer<FSoundWaveData>> SoundWaveData = MakeShared<TDataSnapshotProducer<FSoundWaveData>>();
@@ -1702,7 +1702,7 @@ private:
 	ESoundWaveLoadingBehavior LoadingBehavior = ESoundWaveLoadingBehavior::Uninitialized;
 
 #if WITH_EDITORONLY_DATA
-	// Set by CacheInheritedLoadingBehavior after traversing the Soundclass heirarchy 
+	// Set by CacheInheritedLoadingBehavior after traversing the Soundclass hierarchy 
 	FPerPlatformFloat SizeOfFirstAudioChunkInSeconds = 0.f;
 #endif //WITH_EDITORONLY_DATA
 	

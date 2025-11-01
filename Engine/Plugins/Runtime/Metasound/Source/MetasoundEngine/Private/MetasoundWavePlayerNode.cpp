@@ -827,6 +827,9 @@ namespace Metasound
 
 			if (WaveProxy.IsValid())
 			{
+				// Make sure we have up-to-date SoundWaveData
+				WaveProxy->TryGetLatest();
+
 				UE_LOG(LogMetaSound, Verbose, TEXT("Starting Sound: '%s'"), *CurrentWaveAsset->GetFName().ToString());
 
 				// Create local sorted copy of cue points and loop regions.
