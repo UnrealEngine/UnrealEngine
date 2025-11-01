@@ -1927,7 +1927,7 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 ERayTracingProxyType FPrimitiveSceneProxy::GetRayTracingProxyType() const
 {
 	ERayTracingProxyType ProxyType = ERayTracingProxyType::None;
-	if (bIsStaticMesh)
+	if (bIsStaticMesh || bIsNaniteMesh)
 	{
 		EnumAddFlags(ProxyType, ERayTracingProxyType::StaticMesh);
 	}
