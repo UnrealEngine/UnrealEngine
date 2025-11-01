@@ -70,6 +70,19 @@ struct FCsvDeclaredStat;
 		FCsvProfiler::RecordEventfNoLog( CSV_CATEGORY_INDEX_GLOBAL, Format, ##__VA_ARGS__ ); \
 		TRACE_BOOKMARK(Format, ##__VA_ARGS__)
 
+	#define CSV_REGION_BEGIN(Category, RegionName) \
+		FCsvProfiler::BeginRegion(CSV_CATEGORY_INDEX(Category), RegionName);
+
+	#define CSV_REGION_END(Category, RegionName) \
+		FCsvProfiler::EndRegion(CSV_CATEGORY_INDEX(Category), RegionName);
+
+	#define CSV_REGION_BEGIN_GLOBAL(RegionName) \
+		FCsvProfiler::BeginRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName);
+
+	#define CSV_REGION_END_GLOBAL(RegionName) \
+		FCsvProfiler::EndRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName);
+
+
 	// Metadata
 	#define CSV_METADATA(Key,Value)									FCsvProfiler::SetMetadata( Key, Value )
 	#define CSV_NON_PERSISTENT_METADATA(Key,Value)					FCsvProfiler::SetNonPersistentMetadata( Key, Value )
@@ -90,6 +103,10 @@ struct FCsvDeclaredStat;
 	#define CSV_EVENT_GLOBAL(Format, ...)
 	#define CSV_EVENT_NOLOG(Category, Format, ...) 						
 	#define CSV_EVENT_GLOBAL_NOLOG(Format, ...)
+	#define CSV_REGION_BEGIN(Category, RegionName)
+	#define CSV_REGION_END(Category, RegionName)
+	#define CSV_REGION_BEGIN_GLOBAL(RegionName)
+	#define CSV_REGION_END_GLOBAL(RegionName)
 	#define CSV_METADATA(Key,Value)
 	#define CSV_NON_PERSISTENT_METADATA(Key,Value)
 	#define CSV_CUSTOM_STAT_MINIMAL(Category,StatName,Value,Op)
@@ -216,9 +233,10 @@ struct FCsvDeclaredStat
 
 enum class ECsvProfilerFlags
 {
-	None = 0,
-	WriteCompletionFile = 1,
-	CompressOutput = 2
+	None = 0x0,
+	WriteCompletionFile = 0x1,
+	CompressOutput = 0x2,
+	BootCapture = 0x4
 };
 ENUM_CLASS_FLAGS(ECsvProfilerFlags);
 
@@ -443,6 +461,9 @@ public:
 
 	CORE_API static void BeginWait();
 	CORE_API static void EndWait();
+
+	CORE_API static void BeginRegion(int32 CategoryIndex, const TCHAR* RegionName);
+	CORE_API static void EndRegion(int32 CategoryIndex, const TCHAR* RegionName);
 
 	CORE_API static FString GetDefaultDirectory();
 
