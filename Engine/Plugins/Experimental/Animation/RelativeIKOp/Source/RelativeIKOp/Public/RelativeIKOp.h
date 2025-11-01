@@ -22,11 +22,10 @@ class URelativePropsBakeAnimNotify;
 // Debug info for individual body pair contributions
 struct FDebugRelativeTargetPairSpace
 {
-	FVector PairTarget;
-	
 	FVector PairRangeStart;
 	FVector PairRangeEnd;
-	
+
+	double TargetAlpha;
 	FDoubleInterval FeasibleRange;
 };
 
@@ -169,17 +168,17 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
 
-	// Use distance to pair contact to blend towards direct contact
-	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
-	bool bTestDistContactAlpha = true;
+	// // Distance blend contact bodies towards domain bodies
+	// UPROPERTY(BlueprintReadWrite, Category = "Test Features")
+	// bool bTestDistContactAlpha = true;
+	//
+	// // Reduce distance contact blending based on feasibility length of target bone chain
+	// UPROPERTY(BlueprintReadWrite, Category = "Test Features")
+	// bool bTestFeasibilityWeight = true;
 
-	// Dial back distance weighting based on feasibility length of target bone chain
-	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
-	bool bTestFeasibilityWeight = true;
-
-	/*// Use target (default) when computing pair alternate representations
-	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
-	bool bTestRetargetScale = true;*/
+	// Distance blend body pairs towards each contact position if both can move
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bBidirectionalDistanceContactBlend = true;
 
 	// Apply prop pin post-solve
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -245,6 +244,8 @@ private:
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
 
+	void DropPropDomainBodyEffects(int32 PairOffset);
+	
 	void ComputeFramePairSpaces(
 		double SourceScale,
 		const TArray<FTransform>& SourcePose,
@@ -305,7 +306,7 @@ private:
 	static FVector ApplyBodyTransform(const FBodyTransform& Transform, const FVector& LocalPos);
 	static FVector InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos);
 	
-	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
+	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, const FVector& BoneLoc, const FVector& TargetOffsetVec);
 	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time, float SampleRate, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
@@ -380,7 +381,8 @@ private:
 	TArray<FName> CacheSourceDomainBones;
 	TSet<FName> CacheBodyBones;
 	TArray<double> FrameBoneWeights;
-	TArray<FVector> FrameBoneTargets;
+	TArray<FVector> FrameBonePositions;
+	TArray<FVector> FrameBoneOffsets;
 
 	// Cache skel and IK goal info
 	TArray<FTransform> CacheSourceBoneInitTfm;
