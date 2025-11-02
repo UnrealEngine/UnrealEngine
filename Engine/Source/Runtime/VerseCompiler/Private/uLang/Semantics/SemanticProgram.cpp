@@ -1427,7 +1427,7 @@ void CSemanticProgram::PopulateCoreAPI()
     // Map generics
     //
     {
-        // tuple(ref([t]u, [comparable]v), t) -> ref(u, v)
+        // tuple(ref([t]u, [t]v), t) -> ref(u, v)
         _MapRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _MapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
@@ -1442,7 +1442,7 @@ void CSemanticProgram::PopulateCoreAPI()
             _typeType,
             _typeType);
         CMapType& MapNegativeType = GetOrCreateMapType(KeyType.Get(), ValueNegativeType.Get());
-        CMapType& MapPositiveType = GetOrCreateMapType(&_comparableType, ValuePositiveType.Get());
+        CMapType& MapPositiveType = GetOrCreateMapType(KeyType.Get(), ValuePositiveType.Get());
         CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapNegativeType, &MapPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
@@ -1529,7 +1529,7 @@ void CSemanticProgram::PopulateCoreAPI()
     }
 
     {
-        // tuple(ref(weak_map(t, u), weak_map(comparable, v)), t) -> ref(u, v)
+        // tuple(ref(weak_map(t, u), weak_map(t, v)), t) -> ref(u, v)
         _WeakMapRefCallOp0 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _WeakMapRefCallOp0->CreateTypeVariable(
             _Symbols->AddChecked("t"),
@@ -1544,7 +1544,7 @@ void CSemanticProgram::PopulateCoreAPI()
             _typeType,
             _typeType);
         CMapType& WeakMapNegativeType = GetOrCreateWeakMapType(*KeyType, *ValueNegativeType);
-        CMapType& WeakMapPositiveType = GetOrCreateWeakMapType(_comparableType, *ValuePositiveType);
+        CMapType& WeakMapPositiveType = GetOrCreateWeakMapType(*KeyType, *ValuePositiveType);
         CReferenceType& WeakMapReferenceType = GetOrCreateReferenceType(&WeakMapNegativeType, &WeakMapPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&WeakMapReferenceType, KeyType.Get()}),
