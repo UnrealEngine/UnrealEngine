@@ -83,61 +83,54 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, 
     return TOptional<uint64_t>{};
 }
 
-// TODO: @available isn't applied to CModulePart correctly - CModuleParts cannot themselves hold attributes, so this snippet becomes a problem:
-// 
-// @available{ MinUploadedAtFNVersion: = 3000 }
-// M<public>: = module {...}
-//
-// @available{ MinUploadedAtFNVersion: = 4000 }
-// M<public>: = module {...}
-//
-// The first module-M gets an available version of 3000. The second @available attribute is processed, but isn't applied to the CModule type. 
-// This kind of attribute should be held on the CModulePart instead. As of this writing, @available can be applied to module parts, but all 
-// parts must have the same version.
-//
 // Combine the available-attribute version with any available-attributes found on the parent scopes.
 // A likely case: 
 //    @available{MinUploadedAtFNVersion:=3000} 
 //    C := class { Value:int=42 }
 // The combined available-version for Value is 3000 given it's parent context. This also applies if there
 // are multiple versions at different containing scopes - the final applicable version is the most-restrictive one.
-uint64_t CalculateCombinedAvailableAttributeVersion(const CDefinition& Definition, const CSemanticProgram& SemanticProgram)
+TOptional<uint64_t> CalculateCombinedAvailableAttributeVersion(const CDefinition& Definition, const CSemanticProgram& SemanticProgram)
 {
-    // have we already calculated the combined @available version for this definition?
-    if (TOptional<uint64_t> CachedVersion = Definition.GetCombinedAvailableVersion())
-    {
-        return CachedVersion.GetValue();
-    }
+    auto CombineResultsHelper = [&SemanticProgram](const CDefinition* Definition, const TOptional<uint64_t>& CurrentResult) -> TOptional<uint64_t> {
+        TOptional<uint64_t> Result = CurrentResult;
+        if (TOptional<uint64_t> AttributeValue = GetAvailableAttributeVersion(*Definition, SemanticProgram))
+        {
+            Result = CMath::Max(CurrentResult.Get(0), AttributeValue.GetValue());
+        }
+        return Result;
+    };
 
-    // If not, get any direct @available attributes attached to this definition
-    uint64_t CombinedResult = GetAvailableAttributeVersion(Definition, SemanticProgram).Get(0);
+    TOptional<uint64_t> CombinedResult = CombineResultsHelper(&Definition, TOptional<uint64_t>());
 
-    // Now walk up the scopes hierarchy and combine the versions as we go. We'll also stash the combined
-    // versions at each scope so later checks don't have to calculate it from nothing.
+    // TODO: @available isn't applied to CModulePart correctly - CModuleParts cannot themselves hold attributes, so this snippet becomes a problem:
+    // 
+    // @available{ MinUploadedAtFNVersion: = 3000 }
+    // M<public>: = module {...}
+    //
+    // @available{ MinUploadedAtFNVersion: = 4000 }
+    // M<public>: = module {...}
+    //
+    // The first module-M gets an available version of 3000. The second @available attribute is processed, but isn't applied to the CModule type. 
+    // This kind of attribute should be held on the CModulePart instead.
     const CScope* Scope = &Definition._EnclosingScope;
     while (Scope != nullptr)
     {
         if (const CDefinition* ScopeDefinition = Scope->ScopeAsDefinition())
         {
-            uint64_t ScopeResult = CalculateCombinedAvailableAttributeVersion(*ScopeDefinition, SemanticProgram);
-            CombinedResult = CMath::Max(CombinedResult, ScopeResult);
-
-            // The recursion completed the walk for us. No need to continue.
-            break;
+            CombinedResult = CombineResultsHelper(ScopeDefinition, CombinedResult.Get(0));
         }
         Scope = Scope->GetParentScope();
     }
-
-    // Whatever we found, we should cache it - even undefined
-    Definition.SetCombinedAvailableVersion(CombinedResult);
-
     return CombinedResult;
 }
-
 bool IsDefinitionAvailableAtVersion(const CDefinition& Definition, uint64_t Version, const CSemanticProgram& SemanticProgram)
 {
-    uint64_t AttributeVersion = CalculateCombinedAvailableAttributeVersion(Definition, SemanticProgram);
-    return AttributeVersion <= Version;
+    if (TOptional<uint64_t> AttributeVersion = CalculateCombinedAvailableAttributeVersion(Definition, SemanticProgram))
+    {
+        return AttributeVersion.GetValue() <= Version;
+    }
+    // Not version-filtered
+    return true;
 }
 
 } // namespace uLang
