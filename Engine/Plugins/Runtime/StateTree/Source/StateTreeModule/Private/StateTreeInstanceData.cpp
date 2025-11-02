@@ -1047,7 +1047,7 @@ void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStru
 void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<FInstancedStruct*> InInstancesToMove, FAddArgs Args)
 {
 	check(InStructs.Num() == InInstancesToMove.Num());
-	
+
 	FStateTreeInstanceStorage& Storage = GetMutableStorage();
 
 	const int32 StartIndex = Storage.InstanceStructs.Num();
@@ -1073,6 +1073,48 @@ void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStru
 			}
 			else if (FStateTreeInstanceObjectWrapper* Wrapper = Struct.GetPtr<FStateTreeInstanceObjectWrapper>())
 			{
+				if (Wrapper->InstanceObject)
+				{
+					const bool bDuplicate = Args.bDuplicateWrappedObject || &InOwner != Wrapper->InstanceObject->GetOuter();
+					Wrapper->InstanceObject = UE::StateTree::InstanceData::Private::CopyNodeInstance(Wrapper->InstanceObject, &InOwner, bDuplicate);
+				}
+			}
+		}
+	}
+}
+
+void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<TOptional<FInstancedStruct*>> InInstancesToMove, FAddArgs Args)
+{
+	check(InStructs.Num() == InInstancesToMove.Num());
+
+	FStateTreeInstanceStorage& Storage = GetMutableStorage();
+
+	const int32 StartIndex = Storage.InstanceStructs.Num();
+	//The Append will not duplicate the UObject.
+	Storage.InstanceStructs.Append(InStructs);
+
+	for (int32 Index = StartIndex; Index < Storage.InstanceStructs.Num(); Index++)
+	{
+		FStructView Struct = Storage.InstanceStructs[Index];
+		const TOptional<FInstancedStruct*>& OptionalSource = InInstancesToMove[Index - StartIndex];
+
+		// The source is used to move temporary instance data into instance data. Not all entries may have it.
+		// The instance struct can be empty, in which case the temporary instance is ignored.
+		// If the source is specified, move it to the instance data.
+		// We assume that if the source is object wrapper, it is already the instance we want.
+		if (Struct.IsValid() && OptionalSource.IsSet())
+		{
+			FInstancedStruct* Source = OptionalSource.GetValue();
+			if (Source && Source->IsValid())
+			{
+				check(Struct.GetScriptStruct() == Source->GetScriptStruct());
+
+				FMemory::Memswap(Struct.GetMemory(), Source->GetMutableMemory(), Struct.GetScriptStruct()->GetStructureSize());
+				Source->Reset();
+			}
+			else if (FStateTreeInstanceObjectWrapper* Wrapper = Struct.GetPtr<FStateTreeInstanceObjectWrapper>())
+			{
+				// The source is explicitly set to nullptr. Duplicate the UObject.
 				if (Wrapper->InstanceObject)
 				{
 					const bool bDuplicate = Args.bDuplicateWrappedObject || &InOwner != Wrapper->InstanceObject->GetOuter();

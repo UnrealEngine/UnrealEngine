@@ -459,8 +459,16 @@ struct FStateTreeInstanceData
 	UE_API void Append(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args = FAddArgs::Default);
 	UE_API void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args = FAddArgs::Default);
 
-	/** Appends new items to the instance, and moves existing data into the allocated instances. */
+	/**
+	 * Appends new items to the instance, and moves existing data into the allocated instances.
+	 * If the struct is of type FStateTreeInstanceObjectWrapper then this will duplicate the UObject instance.
+	 */
 	UE_API void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<FInstancedStruct*> InInstancesToMove, FAddArgs Args = FAddArgs::Default);
+	/**
+	 * Appends new items to the instance, and moves existing data into the allocated instances, if provided.
+	 * If the struct is of type FStateTreeInstanceObjectWrapper then this will duplicate the UObject instance only if the InstanceToMove is set.
+	 */
+	UE_API void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<TOptional<FInstancedStruct*>> InInstancesToMove, FAddArgs Args = FAddArgs::Default);
 
 	/** Shrinks the array sizes to specified lengths. Sizes must be small or equal than current size. */
 	UE_API void ShrinkTo(const int32 Num);
