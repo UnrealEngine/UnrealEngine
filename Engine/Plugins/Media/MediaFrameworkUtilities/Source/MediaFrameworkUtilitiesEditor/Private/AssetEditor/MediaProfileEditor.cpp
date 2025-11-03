@@ -589,11 +589,14 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 		}
 	}
 
-	if (GetDefault<UMediaProfileSettings>()->bAutosaveAfterChange)
+	if (MediaProfileBeingEdited == InObject)
 	{
-		if (MediaProfileBeingEdited && MediaProfileBeingEdited->GetPackage() != GetTransientPackage())
+		if (GetDefault<UMediaProfileSettings>()->bAutosaveAfterChange)
 		{
-			SaveAsset_Execute();
+			if (MediaProfileBeingEdited && MediaProfileBeingEdited->GetPackage() != GetTransientPackage())
+			{
+				SaveAsset_Execute();
+			}
 		}
 	}
 }
