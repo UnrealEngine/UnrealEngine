@@ -109,11 +109,8 @@ private:
 	/** Getter for the frame render work, either from the actor or default. */
 	const UE::CompositeCore::FRenderWork& GetRenderWork() const;
 
-	/** Active view family check to avoid work in post-processing. */
-	bool IsActiveForViewFamily(const FSceneViewFamily& InViewFamily) const;
-
-	/** Active check to avoid work in post-processing. */
-	bool IsActiveForView(const FSceneView& InView) const;
+	/** Check if render work is allowed on the view family. */
+	bool IsAllowedForViewFamily(const FSceneViewFamily& InViewFamily) const;
 
 	/** Once-per frame external resource processing passes. */
 	void ApplyPreprocessing(FRDGBuilder& GraphBuilder, FSceneView& InView) const;
