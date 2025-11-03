@@ -54,14 +54,17 @@ if exist %INSTALL_WIN_ARCH_LOCATION% (
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-set NUM_CPU=8
+for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
+set NUM_CPU=%NumberOfCores%
 
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
     -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
+    -DCMAKE_INSTALL_INCLUDEDIR="%INSTALL_INCLUDEDIR%"^
     -DCMAKE_BINDIR_BASE="%INSTALL_BIN_DIR%"^
     -DCMAKE_LIBDIR_BASE="%INSTALL_LIB_DIR%"^
+    -DCMAKE_INSTALL_BINDIR="%INSTALL_BIN_DIR%"^
     -DCMAKE_INSTALL_LIBDIR="%INSTALL_LIB_DIR%"^
     -DPython_EXECUTABLE="%PYTHON_EXECUTABLE_LOCATION%"^
     -DCMAKE_DEBUG_POSTFIX=_d^
@@ -98,12 +101,6 @@ cmake --install . --config Release
 if %errorlevel% neq 0 exit /B %errorlevel%
 
 popd
-
-rem Remove the installed bin dir. The only thing in there will be stringify.exe
-rem which we don't need.
-echo Removing unused executables in bin directory...
-if exist "%INSTALL_LOCATION%\%INSTALL_BIN_DIR%" (
-    rmdir "%INSTALL_LOCATION%\%INSTALL_BIN_DIR%" /S /Q)
 
 echo Done.
 
