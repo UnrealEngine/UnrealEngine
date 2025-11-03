@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
 #include <stdlib.h>  // size_t etc.
 #include <stdint.h>  // Sized integer types, minimums and maximums: int##_t, uint##_t, INT##_MAX, UINT##_MAX
 #include <new>       // placement new
@@ -64,11 +66,6 @@
 
 //------------------------------------------------------------------
 // DLL API
-
-#ifndef DLLIMPORT
-    #define DLLIMPORT ULANG_DLLIMPORT
-    #define DLLEXPORT ULANG_DLLEXPORT
-#endif
 
 #ifndef DLLIMPORT_VTABLE
     #define DLLIMPORT_VTABLE ULANG_DLLIMPORT_VTABLE

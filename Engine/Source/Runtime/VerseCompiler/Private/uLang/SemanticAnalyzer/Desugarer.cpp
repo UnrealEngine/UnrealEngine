@@ -1944,7 +1944,7 @@ private:
 
     CSymbol VerifyAddSymbol(const Vst::Node* VstNode, const CUTF8StringView& Text)
     {
-        TOptional<CSymbol> OptionalSymbol = _Symbols.Add(Text);
+        uLang::TOptional<CSymbol> OptionalSymbol = _Symbols.Add(Text);
         if (!OptionalSymbol.IsSet())
         {
             AppendGlitch(VstNode, EDiagnostic::ErrSemantic_TooLongIdentifier);
