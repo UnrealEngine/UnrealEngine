@@ -130,6 +130,7 @@ public:
 	IOSTOREUTILITIES_API virtual void RegisterDeterminismHelper(UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
 
+	IOSTOREUTILITIES_API void InitializeConnection();
 	IOSTOREUTILITIES_API virtual void Initialize(const FCookInfo& Info) override;
 	IOSTOREUTILITIES_API virtual void BeginCook(const FCookInfo& Info) override;
 	IOSTOREUTILITIES_API virtual void EndCook(const FCookInfo& Info) override;
@@ -252,6 +253,8 @@ private:
 	void CommitPackageInternal(FZenCommitInfo&& CommitInfo);
 	FCbAttachment CreateAttachment(FSharedBuffer Buffer) const;
 	FCbAttachment CreateAttachment(FIoBuffer Buffer) const;
+	FString GetProjectStorePath() const;
+	void WriteProjectStoreFile();
 
 	FCriticalSection								PackagesCriticalSection;
 	TMap<FName, TUniquePtr<FPendingPackageState>>	PendingPackages;
@@ -296,6 +299,7 @@ private:
 	TFuture<void>						CommitThread;
 
 	bool								bInitialized;
+	bool								bInitializedConnection;
 	bool								bProvidePerPackageResults;
 
 	static void StaticInit();
