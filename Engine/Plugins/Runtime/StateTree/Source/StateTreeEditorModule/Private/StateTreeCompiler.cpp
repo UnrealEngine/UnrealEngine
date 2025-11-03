@@ -78,14 +78,14 @@ namespace UE::StateTree::Compiler
 		TEXT("SharedInstance is the previous behavior that is deprecated.")
 	);
 
-	bool bEnableConditionWithEvaluationScopeInstanceData = true;
+	bool bEnableConditionWithEvaluationScopeInstanceData = false;
 	FAutoConsoleVariableRef CVarEnableConditionWithEvaluationScopeInstanceData(
 		TEXT("StateTree.Compiler.EnableConditionWithEvaluationScopeInstanceData"),
 		bEnableConditionWithEvaluationScopeInstanceData,
 		TEXT("Use EvaluationScope data for conditions instead of SharedInstance data.")
 	);
 
-	bool bEnableUtilityConsiderationWithEvaluationScopeInstanceData = true;
+	bool bEnableUtilityConsiderationWithEvaluationScopeInstanceData = false;
 	FAutoConsoleVariableRef CVarEnableUtilityConsiderationWithEvaluationScopeInstanceData(
 		TEXT("StateTree.Compiler.EnableUtilityConsiderationWithEvaluationScopeInstanceData"),
 		bEnableUtilityConsiderationWithEvaluationScopeInstanceData,
