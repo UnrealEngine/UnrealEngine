@@ -4963,6 +4963,12 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 		Set( "EditorViewport.CollisionPawn",          new IMAGE_BRUSH_SVG("Starship/Common/PlayerCollision", Icon16x16 ) );
 		Set( "EditorViewport.CollisionVisibility",    new IMAGE_BRUSH_SVG("Starship/Common/VisibilityCollision", Icon16x16 ) );
 
+		Set( "EditorViewport.AllChannelsMask",   new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelRGB", Icon16x16 ) );
+		Set( "EditorViewport.RedChannelMask",   new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelRed", Icon16x16 ) );
+		Set( "EditorViewport.GreenChannelMask", new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelGreen", Icon16x16 ) );
+		Set( "EditorViewport.BlueChannelMask",  new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelBlue", Icon16x16 ) );
+		Set( "EditorViewport.AlphaChannelMask", new IMAGE_BRUSH_SVG("Starship/Common/ColorChannelAlpha", Icon16x16 ) );
+
 		Set( "EditorViewport.Perspective", new IMAGE_BRUSH_SVG("Starship/Common/ViewPerspective", Icon16x16 ) );
 		Set( "EditorViewport.Top",         new IMAGE_BRUSH_SVG("Starship/Common/ViewTop", Icon16x16 ) );
 		Set( "EditorViewport.Left",        new IMAGE_BRUSH_SVG("Starship/Common/ViewLeft", Icon16x16 ) );

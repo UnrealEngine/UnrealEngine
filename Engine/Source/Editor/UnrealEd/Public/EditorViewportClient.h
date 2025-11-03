@@ -40,6 +40,7 @@ class SEditorViewport;
 class UActorFactory;
 class UTypedElementViewportInteraction;
 enum class EViewStatusForScreenPercentage;
+enum class EColorChannelMask : int8;
 struct FGizmoState;
 struct FViewportClientNavigationHelper;
 namespace UE::RenderViewportFeedback
@@ -491,6 +492,12 @@ public:
 
 	/** Callback for checking the geometry inspection show wireframe flag. */
 	UNREALED_API bool IsSetGeometryInspectionShowWireframe() const;
+
+	/** Callback for setting a specific channel mask flag */
+	UNREALED_API void SetChannelMask(EColorChannelMask InColorChannelMask);
+
+	/** Callback for checking a specific channel mask flag */
+	UNREALED_API bool IsChannelBeingMasked(EColorChannelMask InColorChannelMask) const;
 
 	/** Gets ViewportCameraTransform object for the current viewport type */
 	FViewportCameraTransform& GetViewTransform()
@@ -2009,6 +2016,21 @@ public:
 
 	// Override the LOD of landscape in this viewport
 	int8 LandscapeLODOverride;
+
+	/** Parameters for masking specific color channels for visualization */
+	struct FColorChannelMaskParams
+	{
+		/** The color channel to mask to, whose value will be output as a grayscale color */
+		EColorChannelMask ColorChannelMask;
+
+		/** When true, the alpha channel is inverted when being visualized; does not effect the actual alpha value, just its visualization */
+		bool bInvertAlphaChannelMask;
+
+		/** Indicates that a checkerboard should be alpha blended underneath the viewport to help visualize the view's alpha */
+		bool bDrawAlphaBlendedCheckerboard;
+
+		FColorChannelMaskParams();
+	} ChannelMaskParams;
 
 	/** If true, draw vertices for selected BSP brushes and static meshes if the large vertices show flag is set. */
 	bool bDrawVertices;

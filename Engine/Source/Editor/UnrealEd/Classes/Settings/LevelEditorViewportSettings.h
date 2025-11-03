@@ -119,6 +119,9 @@ struct FLevelEditorViewportInstanceSettings
 		, VirtualTextureVisualizationMode()
 		, RayTracingDebugVisualizationMode()
 		, GPUSkinCacheVisualizationMode()
+		, ColorChannelMask(INDEX_NONE)
+		, bInvertAlphaChannelMask(true)
+		, bDrawAlphaBlendedCheckerboard(false)
 		, ExposureSettings()
 		, FOVAngle(EditorViewportDefs::DefaultPerspectiveFOVAngle)
 		, FarViewPlane(0)
@@ -192,6 +195,18 @@ struct FLevelEditorViewportInstanceSettings
 	UPROPERTY(config)
 	FName GPUSkinCacheVisualizationMode;
 
+	/** The color channel to display for this viewport */
+	UPROPERTY(config)
+	int32 ColorChannelMask;
+
+	/** Whether to invert the alpha channel when displaying it */
+	UPROPERTY(config)
+	bool bInvertAlphaChannelMask;
+
+	/** Whether to display an alpha-blended checkerboard beneath the viewport to help visualize alpha in the viewport */
+	UPROPERTY(config)
+	bool bDrawAlphaBlendedCheckerboard;
+	
 	/** Setting to allow designers to override the automatic expose. */
 	UPROPERTY(config)
 	FExposureSettings ExposureSettings;
@@ -643,6 +658,10 @@ public:
 	/** Property coloration color for matching objects */
 	UPROPERTY(EditAnywhere, config, Category = LookAndFeel)
 	FColor PropertyColorationColorForMatchingObjects = FColor::Red;
+
+	/** When enabled, the channel mask menu will show up in the editor toolbar next to the View Modes button */
+	UPROPERTY(config)
+	uint32 bShowChannelsInToolbar:1;
 
 private:
 

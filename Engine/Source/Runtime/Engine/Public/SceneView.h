@@ -1411,6 +1411,15 @@ enum class EViewWaterIntersection : uint8
 	InsideWater
 };
 
+enum class EColorChannelMask : int8
+{
+	All = INDEX_NONE,
+	Red = 0,
+	Green = 1,
+	Blue = 2,
+	Alpha = 3
+};
+
 // Hacky base class to avoid 8 bytes of padding after the vtable
 class FSceneViewFixLayout
 {
@@ -2408,6 +2417,19 @@ public:
 
 	/** True if scenecolor and depth should be multiview-allocated */
 	bool bRequireMultiView;
+
+	/** Parameters for masking specific color channels for visualization */
+	struct FColorChannelMaskParams
+	{
+		/** The color channel to mask to, whose value will be output as a grayscale color */
+		EColorChannelMask ColorChannelMask = EColorChannelMask::All;
+
+		/** When true, the alpha channel is inverted when being visualized; does not effect the actual alpha value, just its visualization */
+		bool bInvertAlphaChannelMask = false;
+
+		/** Indicates that a checkerboard should be alpha blended underneath the viewport to help visualize the view's alpha */
+		bool bDrawAlphaBlendedCheckerboard = false;
+	} ChannelMaskParams;
 	
 	/** DPI scale to be used for debugging font. */
 	float DebugDPIScale = 1.0f;

@@ -632,6 +632,9 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 	LevelViewportClient->CurrentVirtualTextureVisualizationMode = ViewportInstanceSettings.VirtualTextureVisualizationMode;
 	LevelViewportClient->CurrentRayTracingDebugVisualizationMode = ViewportInstanceSettings.RayTracingDebugVisualizationMode;
 	LevelViewportClient->CurrentGPUSkinCacheVisualizationMode = ViewportInstanceSettings.GPUSkinCacheVisualizationMode;
+	LevelViewportClient->ChannelMaskParams.ColorChannelMask = (EColorChannelMask)ViewportInstanceSettings.ColorChannelMask;
+	LevelViewportClient->ChannelMaskParams.bInvertAlphaChannelMask = ViewportInstanceSettings.bInvertAlphaChannelMask;
+	LevelViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = ViewportInstanceSettings.bDrawAlphaBlendedCheckerboard;
 	LevelViewportClient->ExposureSettings = ViewportInstanceSettings.ExposureSettings;
 	if(ViewportInstanceSettings.ViewportType == LVT_Perspective)
 	{
@@ -2331,6 +2334,10 @@ FName SLevelViewport::RegisterViewportToolbar() const
 				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
+			{
+				RightSection.AddEntry(UE::LevelEditor::CreateDynamicChannelsSubmenu());
+			}
+
 			// Add the "Show" submenu.
 			{
 				// Stay backward-compatible with the old viewport toolbar.
@@ -3048,6 +3055,9 @@ void SLevelViewport::SaveConfig(const FString& ConfigName) const
 		ViewportInstanceSettings.VirtualTextureVisualizationMode = LevelViewportClient->CurrentVirtualTextureVisualizationMode;
 		ViewportInstanceSettings.RayTracingDebugVisualizationMode = LevelViewportClient->CurrentRayTracingDebugVisualizationMode;
 		ViewportInstanceSettings.GPUSkinCacheVisualizationMode = LevelViewportClient->CurrentGPUSkinCacheVisualizationMode;
+		ViewportInstanceSettings.ColorChannelMask = (int32)LevelViewportClient->ChannelMaskParams.ColorChannelMask;
+		ViewportInstanceSettings.bInvertAlphaChannelMask = LevelViewportClient->ChannelMaskParams.bInvertAlphaChannelMask;
+		ViewportInstanceSettings.bDrawAlphaBlendedCheckerboard = LevelViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
 		ViewportInstanceSettings.ExposureSettings = LevelViewportClient->ExposureSettings;
 		ViewportInstanceSettings.FOVAngle = LevelViewportClient->FOVAngle;
 		ViewportInstanceSettings.bAllowCinematicControl = LevelViewportClient->AllowsCinematicControl();

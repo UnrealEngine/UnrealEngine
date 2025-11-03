@@ -904,6 +904,165 @@ TSharedRef<SWidget> CreateOrthographicViewportGestureDirectionWidget()
 	return SNullWidget::NullWidget;
 }
 
+FToolMenuEntry CreateChannelsSubmenu(const TWeakPtr<::SLevelViewport>& LevelViewportWeak, bool bUseFullLabel)
+{
+	static FText ChannelLabels[] =
+	{
+		LOCTEXT("ChannelRGB_Label", "RGB"),
+		LOCTEXT("ChannelRed_Label", "Red"),
+		LOCTEXT("ChannelGreen_Label", "Green"),
+		LOCTEXT("ChannelBlue_Label", "Blue"),
+		LOCTEXT("ChannelAlpha_Label", "Alpha")
+	};
+
+	static FName ChannelIcons[] =
+	{
+		"EditorViewport.AllChannelsMask",
+		"EditorViewport.RedChannelMask",
+		"EditorViewport.GreenChannelMask",
+		"EditorViewport.BlueChannelMask",
+		"EditorViewport.AlphaChannelMask"
+	};
+
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"Channels",
+		TAttribute<FText>::CreateLambda([LevelViewportWeak, bUseFullLabel]
+		{
+			if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+			{
+				const int8 ChannelMaskIndex = (int8)Viewport->GetViewportClient()->ChannelMaskParams.ColorChannelMask;
+				return bUseFullLabel
+					? FText::Format(LOCTEXT("ChannelsMenu_LabelFormat", "Channels ({0})"), ChannelLabels[ChannelMaskIndex + 1])
+					: ChannelLabels[ChannelMaskIndex + 1];
+			}
+
+			return FText::GetEmpty();
+		}),
+		LOCTEXT("ChannelsMenu_ToolTip", "Display specific color channels in this viewport"),
+		FNewToolMenuDelegate::CreateLambda([LevelViewportWeak](UToolMenu* InMenu)
+		{
+			FToolMenuSection& ChannelsSubMenuSection =
+				InMenu->AddSection("ChannelsSubMenuSection", LOCTEXT("ChannelsSubMenuSectionHeader", "Channels"));
+
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().AllChannelsMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().RedChannelMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().GreenChannelMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().BlueChannelMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().AlphaChannelMask);
+
+			FToolMenuSection& OptionsSubMenuSection =
+				InMenu->AddSection("OptionsSubMenuSection", LOCTEXT("OptionsSubMenuSectionHeader", "Options"));
+
+			OptionsSubMenuSection.AddMenuEntry(
+				"ShowChannelsInViewportToolbar",
+				LOCTEXT("ShowChannelsInToolbarLabel", "Show Channels in Viewport Toolbar"),
+				LOCTEXT("ShowChannelsInToolbarToolTip", "Show the channel selector in the level editor toolbar"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([]()
+					{
+						if (ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>())
+						{
+							Settings->bShowChannelsInToolbar = !Settings->bShowChannelsInToolbar;
+						}
+					}),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([]()
+					{
+						return GetDefault<ULevelEditorViewportSettings>()->bShowChannelsInToolbar ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				),
+				EUserInterfaceActionType::ToggleButton
+			);
+
+			OptionsSubMenuSection.AddMenuEntry(
+				"InvertAlpha",
+				LOCTEXT("InvertAlphaLabel", "View Alpha as Inverted"),
+				LOCTEXT("InvertAlphaToolTip", "Invert the alpha value displayed when viewing the alpha channel"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([LevelViewportWeak]
+					{
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask = !Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask;
+							if (!Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask)
+							{
+								// Disable the checkerboard blend when not inverting alpha as it will be broken due to UE conventions around alpha
+								Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = false;
+							}
+							
+							Viewport->GetViewportClient()->Invalidate();
+						}
+					}),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([LevelViewportWeak]
+					{
+						bool bChecked = false;
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							bChecked = Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask; 
+						}
+
+						return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				),
+				EUserInterfaceActionType::ToggleButton
+			);
+
+			OptionsSubMenuSection.AddMenuEntry(
+				"VisualizeAlphaWithCheckerboard",
+				LOCTEXT("VisualizeWithCheckerboardLabel", "Visualize Alpha with Checkerboard"),
+				LOCTEXT("VisualizeWithCheckerboardToolTip", "Displays a checkerboard underneath the viewport to help visualize the alpha channel"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([LevelViewportWeak]
+					{
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = !Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
+							Viewport->GetViewportClient()->Invalidate();
+						}
+					}),
+					FCanExecuteAction::CreateLambda([LevelViewportWeak]
+					{
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							return Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask;
+						}
+
+						return false;
+					}),
+					FGetActionCheckState::CreateLambda([LevelViewportWeak]
+					{
+						bool bChecked = false;
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							bChecked = Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard; 
+						}
+
+						return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				),
+				EUserInterfaceActionType::ToggleButton
+			);
+		}),
+		/*bInOpenSubMenuOnClick=*/false,
+		TAttribute<FSlateIcon>::CreateLambda(
+			[LevelViewportWeak]
+			{
+				if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+				{
+					const int8 ChannelMaskIndex = (int8)Viewport->GetViewportClient()->ChannelMaskParams.ColorChannelMask;
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), ChannelIcons[ChannelMaskIndex + 1]);
+				}
+				return FSlateIcon();
+			})
+	);
+
+	return Entry;
+}
+
 } // namespace UE::LevelEditor::Private
 
 namespace UE::LevelEditor
@@ -1186,6 +1345,14 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			/* bInOpenSubMenuOnClick = */ false,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeActorColorationMode")
 		);
+	}
+
+	{
+		FToolMenuSection& Section =
+			InMenu->AddSection("LevelViewportChannels", LOCTEXT("ChannelsHeader", "Channels"), InsertPosition);
+
+		constexpr bool bUseFullLabel = true;
+		Section.AddEntry(UE::LevelEditor::Private::CreateChannelsSubmenu(LevelViewport.ToWeakPtr(), bUseFullLabel));
 	}
 
 	{
@@ -1937,6 +2104,29 @@ FToolMenuEntry CreateShowStatsSubmenu(bool bInAddToggleStatsCheckbox, TAttribute
 	);
 }
 #endif
+
+FToolMenuEntry CreateDynamicChannelsSubmenu()
+{
+	// This has to be a dynamic entry for the ViewModes submenu's label to be able to access the context.
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicChannels",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				if (ULevelViewportContext* const LevelViewportContext = InDynamicSection.FindContext<ULevelViewportContext>())
+				{
+					constexpr bool bUseFullLabel = false;
+					FToolMenuEntry& Entry = InDynamicSection.AddEntry(UE::LevelEditor::Private::CreateChannelsSubmenu(LevelViewportContext->LevelViewport, bUseFullLabel));
+					Entry.Visibility = TAttribute<bool>::CreateLambda([]
+					{
+						return (bool)GetDefault<ULevelEditorViewportSettings>()->bShowChannelsInToolbar;
+					});
+					Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+				}
+			}
+		)
+	);
+}
 
 FToolMenuEntry CreateShowSubmenu()
 {

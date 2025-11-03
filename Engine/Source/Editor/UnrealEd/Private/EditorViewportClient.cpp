@@ -675,6 +675,13 @@ FEditorViewportClient::~FEditorViewportClient()
 	FEditorDelegates::MapChange.RemoveAll(this);
 }
 
+FEditorViewportClient::FColorChannelMaskParams::FColorChannelMaskParams()
+	: ColorChannelMask(EColorChannelMask::All)
+	, bInvertAlphaChannelMask(false)
+	, bDrawAlphaBlendedCheckerboard(false)
+{
+}
+
 FLevelEditorViewportClient::FRealtimeOverride::FRealtimeOverride(bool bInIsRealtime, FText InSystemDisplayName)
 	: SystemDisplayName(InSystemDisplayName)
 	, bIsRealtime(bInIsRealtime)
@@ -4792,6 +4799,9 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	ViewFamily.DebugDPIScale = GetDPIScale();
 
 	ViewFamily.EngineShowFlags = UseEngineShowFlags;
+	ViewFamily.ChannelMaskParams.ColorChannelMask = ChannelMaskParams.ColorChannelMask;
+	ViewFamily.ChannelMaskParams.bInvertAlphaChannelMask = ChannelMaskParams.bInvertAlphaChannelMask;
+	ViewFamily.ChannelMaskParams.bDrawAlphaBlendedCheckerboard = ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
 
 	ViewFamily.bIsHDR = Viewport->IsHDRViewport();
 	
@@ -6374,6 +6384,26 @@ void FEditorViewportClient::ToggleGeometryInspectionShowWireframe()
 bool FEditorViewportClient::IsSetGeometryInspectionShowWireframe() const
 {
 	return bIsGeometryInspectionWireframeOn;
+}
+
+void FEditorViewportClient::SetChannelMask(EColorChannelMask InColorChannelMask)
+{
+	// If the color channel mask is already set to the specified mask, toggle it off by setting the mask to All
+	if (ChannelMaskParams.ColorChannelMask == InColorChannelMask)
+	{
+		ChannelMaskParams.ColorChannelMask = EColorChannelMask::All;
+	}
+	else
+	{
+		ChannelMaskParams.ColorChannelMask = InColorChannelMask;
+	}
+	
+	Invalidate();
+}
+
+bool FEditorViewportClient::IsChannelBeingMasked(EColorChannelMask InColorChannelMask) const
+{
+	return ChannelMaskParams.ColorChannelMask == InColorChannelMask;
 }
 
 void FEditorViewportClient::SetViewMode(EViewModeIndex InViewModeIndex)

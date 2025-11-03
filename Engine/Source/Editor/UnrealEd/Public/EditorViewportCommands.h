@@ -166,6 +166,13 @@ public:
 	TSharedPtr< FUICommandInfo > GeometryInspectionRandomColorMode;
 	TSharedPtr< FUICommandInfo > GeometryInspectionShowWireframe;
 
+	/** Changes the viewport to show only specific color channels */
+	TSharedPtr< FUICommandInfo > AllChannelsMask;
+	TSharedPtr< FUICommandInfo > RedChannelMask;
+	TSharedPtr< FUICommandInfo > GreenChannelMask;
+	TSharedPtr< FUICommandInfo > BlueChannelMask;
+	TSharedPtr< FUICommandInfo > AlphaChannelMask;
+
 	/** Toggles realtime rendering in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleRealTime;
 
