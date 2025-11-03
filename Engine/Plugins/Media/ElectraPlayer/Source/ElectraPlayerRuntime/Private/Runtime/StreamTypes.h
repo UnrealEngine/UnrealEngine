@@ -709,6 +709,8 @@ namespace Electra
 	{
 		static const FName DecoderConfigurationRecord(TEXT("dcr"));
 		static const FName VPccBox(TEXT("vpcC_box"));
+		static const FName AV1cBox(TEXT("av1C_box"));
+		static const FName ColrBox(TEXT("colr_box"));
 		static const FName DOpsBox(TEXT("dOps_box"));
 		static const FName ChanBox(TEXT("chan_box"));
 		static const FName SamplesPerBlock(TEXT("samples_per_block"));
