@@ -34,6 +34,7 @@ public class RigVMDeveloper : ModuleRules
 					"MessageLog",
 					"BlueprintGraph",
 					"GraphEditor",
+					"ApplicationCore",
                 }
 			);
 
