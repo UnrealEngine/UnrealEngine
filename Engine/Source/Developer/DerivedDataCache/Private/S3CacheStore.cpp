@@ -3,6 +3,8 @@
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataLegacyCacheStore.h"
 
+#include "Logging/LogMacros.h"
+
 #if WITH_S3_DDC_BACKEND
 
 #if PLATFORM_MICROSOFT
