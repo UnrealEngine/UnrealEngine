@@ -45,9 +45,9 @@ namespace UE::Audio::Insights
 		void ResetCache(TraceServices::FSlabAllocator& Allocator);
 		void ReserveNewChunks(TraceServices::FSlabAllocator& Allocator, const uint32 NumToReserve);
 
-		uint32 Capacity() const;
-		uint32 GetNextIndex(uint32 ReadIndex) const;
-		uint32 GetPreviousIndex(uint32 ReadIndex) const;
+		UE_API uint32 Capacity() const;
+		UE_API uint32 GetNextIndex(uint32 ReadIndex) const;
+		UE_API uint32 GetPreviousIndex(uint32 ReadIndex) const;
 
 	private:
 #if !WITH_EDITOR
