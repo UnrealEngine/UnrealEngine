@@ -35,7 +35,7 @@ public:
 
 	/** Get the name of the TabLayout for a given mode. */
 	FName GetLayoutName(FName ModeName);
-	
+
 	/** Get the list of modes that were registered with the app. */
 	TArray<FName> GetApplicationModes() const;
 
@@ -92,6 +92,7 @@ protected:
 	virtual void MapToolkitCommands() {}
 	virtual FText GetToolkitName() const override;
 	virtual FText GetToolkitToolTipText() const override;
+	virtual FName GetOverrideTabId() const override { return "LiveLinkHub"; }
 	//~ End AssetEditorToolkit interface
 
 	/** Iterate through layout directories to find .llhlayout files. */
