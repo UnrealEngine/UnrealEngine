@@ -884,11 +884,7 @@ namespace UE
 		bool bHasFlags = false;
 
 		// Use the original type name because the template may be a fallback enum or an IDO.
-		FPropertyTypeName EnumTypeName;
-		{
-			TGuardValue<bool> ImpersonateScope(FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties, true);
-			EnumTypeName = FindOriginalType(Property);
-		}
+		FPropertyTypeName EnumTypeName = FindOriginalType(Property);
 		if (EnumTypeName.IsEmpty())
 		{
 			FPropertyTypeNameBuilder Builder;
@@ -1039,8 +1035,7 @@ namespace UE
 			{
 				//@note: Transfer existing metadata over as we build the InstanceDataObject from the struct or it owners, if any, this is useful for testing purposes
 				TStringBuilder<256> OriginalName;
-				if (TGuardValue<bool> ImpersonateScope(FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties, true);
-					const FString* OriginalType = FindOriginalTypeName(AsStructProperty))
+				if (const FString* OriginalType = FindOriginalTypeName(AsStructProperty))
 				{
 					OriginalName << *OriginalType;
 				}

@@ -343,8 +343,6 @@ UE::FInstanceDataTransformSet* FInstanceDataObjectFixupPanel::GetStagedTransform
 
 void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, const FPropertyPath& To)
 {
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
 	TArray<UE::FPropertyPathName> FromPathNames = From.ToPropertyPathName();
 	TArray<UE::FPropertyPathName> ToPathNames = To.ToPropertyPathName();
 
@@ -406,8 +404,6 @@ bool FInstanceDataObjectFixupPanel::PropertyNeedsRedirect(const FPropertyPath& P
 		return false;
 	}
 
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
 	TArray<UE::FPropertyPathName> PathNames = Path.ToPropertyPathName();
 	if (PathNames.Num() != 1)
 	{
@@ -420,8 +416,6 @@ bool FInstanceDataObjectFixupPanel::PropertyNeedsRedirect(const FPropertyPath& P
 
 void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPath)
 {
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
 	TArray<UE::FPropertyPathName> srcPathNames = CurrentPath.ToPropertyPathName();
 
 	if (srcPathNames.Num() != 1)

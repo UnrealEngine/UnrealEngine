@@ -234,14 +234,9 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 
 static FProperty* FindPropertyByNameAndType(const UStruct* Struct, const FProperty* SourceProperty)
 {
-	// use property impersonation for SaveTypeName so that keys of IDOs and non-IDOs match
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
-
 	return FindPropertyByNameAndTypeName(Struct, SourceProperty->GetFName(), FPropertyTypeName(SourceProperty));
 }
 
-	
 static void CopyProperty(const FProperty* SourceProperty, const void* SourceValue, const FProperty* DestProperty, void* DestValue)
 {
 	check(SourceProperty->GetID() == DestProperty->GetID());
@@ -733,9 +728,6 @@ bool FPropertyBagRepository::RequiresFixup(const UObject* Object, const FPropert
 	{
 		return false;
 	}
-
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
 
 	// look for either the full path in the tree, or a leaf node in the tree that matches the beginning of the path.
 	// the latter scenario can occur because if a struct is a leaf, all it's child nodes are implicitly also unknown properties so they're not included in the tree

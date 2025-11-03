@@ -304,9 +304,6 @@ namespace UE::Private::IDT
 	 */
 	ETransformResult RemoveProperty(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FPropertyPathName& BasePath, const FTransformParams& Params)
 	{
-		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
-
 		TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).FindOrCreate();
 		FUnknownEnumNames UnknownEnumNames = FUnknownEnumNames(Owner);
 
@@ -355,9 +352,6 @@ namespace UE::Private::IDT
 	 */
 	ETransformResult RedirectProperty(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FPropertyPathName& BasePath, const FTransformParams& Params)
 	{
-		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
-
 		TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).FindOrCreate();
 		FUnknownEnumNames UnknownEnumNames = FUnknownEnumNames(Owner);
 

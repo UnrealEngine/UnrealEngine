@@ -327,20 +327,11 @@ UObject* FindObjectByTypePath(UClass* Class, FPropertyTypeName TypePath)
 #if WITH_EDITORONLY_DATA
 const FString* FindOriginalTypeName(const UField* Field)
 {
-	if (Field && FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties)
-	{
-		return Field->FindMetaData(NAME_OriginalType);
-	}
-	return nullptr;
+	return Field ? Field->FindMetaData(NAME_OriginalType) : nullptr;
 }
 
 const FString* FindOriginalTypeName(const FProperty* Property)
 {
-	if (!FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties)
-	{
-		return nullptr;
-	}
-
 	// Prioritize metadata on the property over metadata on the type.
 	if (const FString* OriginalType = Property->FindMetaData(NAME_OriginalType))
 	{

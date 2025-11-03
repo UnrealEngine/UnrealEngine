@@ -302,7 +302,6 @@ void FEnumProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 			if (UNLIKELY(SerializeContext->bTrackUnknownEnumNames))
 			{
-				TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
 				UE::FUnknownEnumNames(SerializeContext->SerializedObject).Add(Enum, UE::FindOriginalType(this), EnumValueName);
 			}
 		#endif
@@ -332,13 +331,9 @@ void FEnumProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 
 				#if WITH_EDITORONLY_DATA
 					// Fix up the type name when this property is impersonating another enum type.
-					FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-					if (SerializeContext->bImpersonateProperties)
+					if (UE::FPropertyTypeName OriginalType = UE::FindOriginalType(this); !OriginalType.IsEmpty())
 					{
-						if (UE::FPropertyTypeName OriginalType = UE::FindOriginalType(this); !OriginalType.IsEmpty())
-						{
-							EnumValueName = FName(EnumValueName.ToString().Replace(*Enum->GetName(), *OriginalType.GetName().ToString()));
-						}
+						EnumValueName = FName(EnumValueName.ToString().Replace(*Enum->GetName(), *OriginalType.GetName().ToString()));
 					}
 				#endif
 				}

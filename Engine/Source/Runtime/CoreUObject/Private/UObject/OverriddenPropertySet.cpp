@@ -324,17 +324,11 @@ FString FOverriddenPropertyPath::ToString() const
 //----------------------------------------------------------------------//
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> Property)
 {
+	Path = Property->GetFName();
+
 	// append typename to the end of the property ID
 	UE::FPropertyTypeNameBuilder TypeNameBuilder;
-#if WITH_EDITORONLY_DATA
-	{
-		// use property impersonation for SaveTypeName so that keys don't change when classes die
-		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-        TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
-        Property->SaveTypeName(TypeNameBuilder);
-	}
-#endif
-	Path = Property->GetFName();
+	Property->SaveTypeName(TypeNameBuilder);
 	for (const UE::FPropertyTypeNameNode& Node : TypeNameBuilder)
 	{
 		Path += Node.Name;
