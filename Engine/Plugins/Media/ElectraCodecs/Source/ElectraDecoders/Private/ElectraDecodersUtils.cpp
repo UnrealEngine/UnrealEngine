@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ElectraDecodersUtils.h"
+#include "Utilities/UtilitiesMP4.h"
 
 
 namespace ElectraDecodersUtil
@@ -297,6 +298,170 @@ bool ParseCodecVP9(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 				OutInfo.Extras[5] = Components[5];
 				OutInfo.Extras[6] = Components[6];
 				OutInfo.Extras[7] = Components[7];
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat, const TArray<uint8>& Inav1CBox, const TArray<uint8>& IncolrBox)
+{
+	if (InCodecFormat.StartsWith("av01"))
+	{
+		FString oti = InCodecFormat;
+		if (!Inav1CBox.IsEmpty())
+		{
+			// Enough data to represent the `av1C` box, and is it of version 1?
+			if (Inav1CBox.Num() < 4 || Inav1CBox[0] != 0x81)
+			{
+				return false;
+			}
+			auto high_bitdepth = [&]() -> bool { return (Inav1CBox[2] & 0x40) == 0x40; };
+			auto twelve_bit = [&]() -> bool { return (Inav1CBox[2] & 0x20) == 0x20; };
+
+			OutInfo.Codec = TEXT("av01");
+			OutInfo.Extras[0] = OutInfo.Profile = Inav1CBox[1] >> 5;	// profile
+			OutInfo.Extras[1] = OutInfo.Level = Inav1CBox[1] & 31;		// level
+			OutInfo.Extras[2] = OutInfo.Tier = Inav1CBox[2] >> 7;		// tier
+			uint8 NumBitsLuma = 8;
+			if (OutInfo.Profile == 2 && high_bitdepth())
+			{
+				NumBitsLuma = twelve_bit() ? 12 : 10;
+			}
+			else if (OutInfo.Profile <= 2)
+			{
+				NumBitsLuma = high_bitdepth() ? 10 : 8;
+			}
+			OutInfo.Extras[3] = OutInfo.NumBitsLuma = NumBitsLuma;		// bitDepth
+			OutInfo.Extras[4] = (Inav1CBox[2] >> 4) & 1;				// monochrome
+			OutInfo.Extras[5] = (Inav1CBox[2] >> 3) & 1;				// chromaSubsamplingX
+			OutInfo.Extras[6] = (Inav1CBox[2] >> 2) & 1;				// chromaSubsamplingY
+			OutInfo.Extras[7] = (Inav1CBox[2]) & 3;						// chromaSamplePosition
+			// Use defaults for values that have to come in from a 'colr' box.
+			OutInfo.Extras[8] = 1;										// colorPrimaries
+			OutInfo.Extras[9] = 1;										// transferCharacteristics
+			OutInfo.Extras[10] = 1;										// matrixCoefficients
+			OutInfo.Extras[11] = 0;										// videoFullRangeFlag
+
+			// Is a 'colr' box provided? And does it contain the mandated 'nclx' box?
+			Electra::UtilitiesMP4::FMP4AtomReader boxReader(IncolrBox);
+			uint32 Type;
+			if (boxReader.Read(Type) && Type == Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x'))
+			{
+				uint16 colour_primaries, transfer_characteristics, matrix_coeffs;
+				uint8 video_full_range_flag = 0;
+				if (boxReader.Read(colour_primaries) && boxReader.Read(transfer_characteristics) && boxReader.Read(matrix_coeffs) && boxReader.Read(video_full_range_flag))
+				{
+					OutInfo.Extras[8] = colour_primaries;
+					OutInfo.Extras[9] = transfer_characteristics;
+					OutInfo.Extras[10] = matrix_coeffs;
+					OutInfo.Extras[11] = video_full_range_flag;
+				}
+			}
+			return true;
+		}
+		if (oti.Len() > 4)
+		{
+			OutInfo.Codec = TEXT("av01");
+			TArray<FString> Parts;
+			InCodecFormat.ParseIntoArray(Parts, TEXT("."), false);
+			// Profile, level, tier and bitdepth are required.
+			if (Parts.Num() >= 4)
+			{
+				// Set defaults
+				OutInfo.Extras[4] = 0;			// monochrome
+				OutInfo.Extras[5] = 1;			// chromaSubsamplingX
+				OutInfo.Extras[6] = 1;			// chromaSubsamplingY
+				OutInfo.Extras[7] = 0;			// chromaSamplingPosition
+				OutInfo.Extras[8] = 1;			// colorPrimaries
+				OutInfo.Extras[9] = 1;			// transferCharacteristics
+				OutInfo.Extras[10] = 1;			// matrixCoefficients
+				OutInfo.Extras[11] = 0;			// videoFullRangeFlag
+				for(int32 i=1; i<Parts.Num(); ++i)
+				{
+					switch(i)
+					{
+						case 1:
+						{
+							// Profile. Has to be a single digit.
+							LexFromString(OutInfo.Profile, *Parts[i]);
+							OutInfo.Extras[0] = OutInfo.Profile;
+							break;
+						}
+						case 2:
+						{
+							// Level and tier. Needs to be 2 digits and an 'M' or 'H'.
+							if (Parts[i].Len() != 3 || (Parts[i][2]!=TCHAR('M') && Parts[i][2]!=TCHAR('m') && Parts[i][2]!=TCHAR('H') && Parts[i][2]!=TCHAR('h')))
+							{
+								return false;
+							}
+							OutInfo.Extras[2] = OutInfo.Tier = Parts[i][2]==TCHAR('H') || Parts[i][2]==TCHAR('h') ? 1 : 0;
+							Parts[i].LeftChopInline(1);
+							LexFromString(OutInfo.Level, *Parts[i]);
+							OutInfo.Extras[1] = OutInfo.Level;
+							break;
+						}
+						case 3:
+						{
+							// Bitdepth, 2 digits
+							LexFromString(OutInfo.NumBitsLuma, *Parts[i]);
+							OutInfo.Extras[3] = OutInfo.NumBitsLuma;
+							break;
+						}
+						/*
+							From this point on missing or malformed components are not critical. As per the standard:
+								"If any character that is not '.', digits, part of the AV1 4CC, or a tier value is encountered,
+								the string SHALL be interpreted ignoring all the characters starting from that character."
+						*/
+						case 4:
+						{
+							// Monochrome, 1 digit
+							LexFromString(OutInfo.Extras[4], *Parts[i]);
+							break;
+						}
+						case 5:
+						{
+							// Chroma subsampling, 3 digits
+							if (Parts[i].Len() != 3)
+							{
+								return true;
+							}
+							if (FChar::IsDigit(Parts[i][0])) OutInfo.Extras[5] = Parts[i][0]-TCHAR('0'); else return true;
+							if (FChar::IsDigit(Parts[i][1])) OutInfo.Extras[6] = Parts[i][1]-TCHAR('0'); else return true;
+							if (FChar::IsDigit(Parts[i][2])) OutInfo.Extras[7] = Parts[i][2]-TCHAR('0'); else return true;
+							break;
+						}
+						case 6:
+						{
+							// colorPrimaries.
+							LexFromString(OutInfo.Extras[8], *Parts[i]);
+							break;
+						}
+						case 7:
+						{
+							// transferCharacteristics.
+							LexFromString(OutInfo.Extras[9], *Parts[i]);
+							break;
+						}
+						case 8:
+						{
+							// matrixCoefficients.
+							LexFromString(OutInfo.Extras[10], *Parts[i]);
+							break;
+						}
+						case 9:
+						{
+							// videoFullRangeFlag.
+							LexFromString(OutInfo.Extras[11], *Parts[i]);
+							break;
+						}
+						default:
+						{
+							break;
+						}
+					}
+				}
 				return true;
 			}
 		}
