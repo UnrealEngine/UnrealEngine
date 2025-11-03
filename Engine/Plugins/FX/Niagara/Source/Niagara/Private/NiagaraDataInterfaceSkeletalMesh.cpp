@@ -30,6 +30,10 @@
 #include "CachedGeometry.h"
 #include "SkeletalRenderPublic.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceSkeletalMesh)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceSkeletalMesh"
@@ -2364,14 +2368,20 @@ void UNiagaraDataInterfaceSkeletalMesh::PostEditChangeProperty(FPropertyChangedE
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	ChangeId++;
 
-	if (PropertyChangedEvent.Property &&
-		PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SourceMode) &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Default &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Source)
+	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SourceMode))
 	{
-		// Clear out any source that is set to prevent unnecessary references, since we won't even consider them
-		SoftSourceActor = nullptr;
-		SourceComponent = nullptr;
+		if (SourceMode != ENDISkeletalMesh_SourceMode::Default && SourceMode != ENDISkeletalMesh_SourceMode::Source)
+		{
+			// Ensure we don't have any reference to a source actor that we'll never use
+			SoftSourceActor = nullptr;
+			SourceComponent = nullptr;
+		}
+
+		if (SourceMode != ENDISkeletalMesh_SourceMode::Default && SourceMode != ENDISkeletalMesh_SourceMode::DefaultMeshOnly)
+		{
+			// Ensure we don't cook in a default mesh we'll never use
+			DefaultMesh = nullptr;
+		}
 	}
 }
 
@@ -2382,12 +2392,14 @@ bool UNiagaraDataInterfaceSkeletalMesh::CanEditChange(const FProperty* InPropert
 		return false;
 	}
 
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SoftSourceActor) &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Default &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Source)
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SoftSourceActor) || InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SourceComponent))
 	{
-		// Disable "Source" if it won't be considered
-		return false;
+		return SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::Source;
+	}
+
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, DefaultMesh))
+	{
+		return SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::DefaultMeshOnly;
 	}
 
 	return true;
@@ -2633,7 +2645,6 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 	USkeletalMesh* SkelMesh = GetSkeletalMesh(Component);
 
 	// Collect Errors
-#if WITH_EDITORONLY_DATA
 	if (SkelMesh != nullptr)
 	{
 		bool bHasCPUAccess = true;
@@ -2773,7 +2784,6 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 			);
 		}
 	}
-#endif
 
 	if (SoftSourceActor.Get() == nullptr && bHasNoMeshAssignedWarning)
 	{
@@ -2782,6 +2792,23 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 			FNiagaraDataInterfaceFix());
 
 		OutWarnings.Add(NoMeshAssignedError);
+	}
+
+	if (SourceMode == ENDISkeletalMesh_SourceMode::Default && DefaultMesh != nullptr)
+	{
+		OutWarnings.Emplace(
+			LOCTEXT("DefaultSourceAndDefaultMesh", "Default Mesh is set but Source Mode is set to Default.  Verify you have not left it set incorrectly to avoid unused meshes being referenced."),
+			LOCTEXT("DefaultSourceAndDefaultMeshSummary", "Potentially unused Default Mesh set!"),
+			FNiagaraDataInterfaceFix::CreateLambda(
+				[this]()
+				{
+					FScopedTransaction ST(LOCTEXT("ClearDefaultMesh", "Clear Default Mesh"));
+					Modify();
+					DefaultMesh = nullptr;
+					return true;
+				}
+			)
+		);
 	}
 
 	// Look for bones being used that are LOD'ed out

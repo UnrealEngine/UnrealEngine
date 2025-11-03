@@ -31,6 +31,7 @@
 #include "INiagaraEditorOnlyDataUtlities.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraModule.h"
+#include "ScopedTransaction.h"
 #endif
 
 #include "Engine/StaticMeshActor.h"
@@ -544,7 +545,7 @@ namespace NDIStaticMeshLocal
 			bIsValid = false;
 
 		#if STATS
-			INC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GPUMemoryUsage);
+			DEC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GPUMemoryUsage);
 			GPUMemoryUsage = 0;
 		#endif
 
@@ -725,7 +726,7 @@ namespace NDIStaticMeshLocal
 			int32 MaxSampleLOD = StaticMesh->GetNumLODs() - 1;
 
 			OutLOD = RequestedLOD >= 0 ? RequestedLOD : (StaticMesh->GetNumLODs() + RequestedLOD);
-			OutLOD = FMath::Clamp(CachedLODIdx, MinSampleLOD, MaxSampleLOD);
+			OutLOD = FMath::Clamp(OutLOD, MinSampleLOD, MaxSampleLOD);
 
 			return StaticMesh->GetRenderData()->LODResources.IsValidIndex(OutLOD);
 		}
@@ -3414,6 +3415,23 @@ void UNiagaraDataInterfaceStaticMesh::GetFeedback(UNiagaraSystem* Asset, UNiagar
 		OutWarnings.Add(NoMeshAssignedError);
 	}
 
+	if (SourceMode == ENDIStaticMesh_SourceMode::Default && DefaultMesh != nullptr)
+	{
+		OutWarnings.Emplace(
+			LOCTEXT("DefaultSourceAndDefaultMesh", "Default Mesh is set but Source Mode is set to Default.  Verify you have not left it set incorrectly to avoid unused meshes being referenced."),
+			LOCTEXT("DefaultSourceAndDefaultMeshSummary", "Potentially unused Default Mesh set!"),
+			FNiagaraDataInterfaceFix::CreateLambda(
+				[this]()
+				{
+					FScopedTransaction ST(LOCTEXT("ClearDefaultMesh", "Clear Default Mesh"));
+					Modify();
+					DefaultMesh = nullptr;
+					return true;
+				}
+			)
+		);
+	}
+
 	if (GetDefault<UNiagaraSettings>()->NDIStaticMesh_AllowDistanceFields == false)
 	{
 		auto GenerateWarnings = 
@@ -3604,8 +3622,8 @@ void UNiagaraDataInterfaceStaticMesh::VMGetMeshBounds(FVectorVMExternalFunctionC
 	const FBox MeshBounds(StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsCenter - StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsExtents, StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsCenter + StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsExtents);
 	const FBox WorldBounds = MeshBounds.TransformBy(StaticMeshHelper.InstanceData->Transform);
 
-	const FVector3f Center = bLocalSpace ? FVector3f(MeshBounds.GetCenter())  : FVector3f(WorldBounds.GetCenter());
-	const FVector3f HalfExtents = FVector3f(WorldBounds.GetExtent());
+	const FVector3f Center = bLocalSpace ? FVector3f(MeshBounds.GetCenter()) : FVector3f(WorldBounds.GetCenter());
+	const FVector3f HalfExtents = bLocalSpace ? FVector3f(MeshBounds.GetExtent()) : FVector3f(WorldBounds.GetExtent());
 	const FVector3f Extents = HalfExtents * 2.0f;
 	const FVector3f ExtentsMin = Center - HalfExtents;
 	const FVector3f ExtentsMax = Center + HalfExtents;
