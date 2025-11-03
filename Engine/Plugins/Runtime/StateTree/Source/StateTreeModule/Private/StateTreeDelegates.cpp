@@ -15,10 +15,7 @@ namespace UE::StateTree::Delegates
 	FOnStateParametersChanged OnStateParametersChanged;
 	FOnBreakpointsChanged OnBreakpointsChanged;
 	FOnPostCompile OnPostCompile;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	//Deprecated
 	FOnRequestCompile OnRequestCompile;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FOnRequestEditorHash OnRequestEditorHash;
 #endif // WITH_EDITOR
 
@@ -35,11 +32,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace UE::StateTree::Delegates::Private
 {
-	FOnStateTreeAssetLoaded OnStateTreeAssetLoaded;
 #if WITH_EDITOR
-	FOnCompileIfChanged OnCompileIfChanged;
 	FOnStateTreeRequestAssetRegistryTags OnRequestAssetRegistryTags;
 	FOnAppendToClassSchema OnAppendToClassSchema;
-	FOnStateTreeAssetLoaded OnPreCookStateTreeAsset;
 #endif
 } //UE::StateTree::Delegates::Private

@@ -2,14 +2,12 @@
 
 #include "StateTreeState.h"
 #include "StateTree.h"
-#include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeDelegates.h"
 #include "StateTreePropertyHelpers.h"
-
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeState)
@@ -136,13 +134,12 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	static const FStateTreeEditPropertyPath StateTransitionsConditionsPath(UStateTreeState::StaticClass(), TEXT("Transitions.Conditions"));
 	static const FStateTreeEditPropertyPath StateTransitionsIDPath(UStateTreeState::StaticClass(), TEXT("Transitions.ID"));
 
-	UStateTree* StateTree = GetTypedOuter<UStateTree>();
-	ensure(StateTree);
 
 	// Broadcast name changes so that the UI can update.
 	if (ChangePropertyPath.IsPathExact(StateNamePath))
 	{
-		if (StateTree)
+		const UStateTree* StateTree = GetTypedOuter<UStateTree>();
+		if (ensure(StateTree))
 		{
 			UE::StateTree::Delegates::OnIdentifierChanged.Broadcast(*StateTree);
 		}
@@ -151,7 +148,8 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	if (ChangePropertyPath.IsPathExact(SelectionBehaviorPath))
 	{
 		// Broadcast selection type changes so that the UI can update.
-		if (StateTree)
+		const UStateTree* StateTree = GetTypedOuter<UStateTree>();
+		if (ensure(StateTree))
 		{
 			UE::StateTree::Delegates::OnIdentifierChanged.Broadcast(*StateTree);
 		}
@@ -218,7 +216,8 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	// Broadcast subtree parameter layout edits so that the linked states can adapt, and bindings can update.
 	if (ChangePropertyPath.IsPathExact(StateParametersPath))
 	{
-		if (StateTree)
+		const UStateTree* StateTree = GetTypedOuter<UStateTree>();
+		if (ensure(StateTree))
 		{
 			UE::StateTree::Delegates::OnStateParametersChanged.Broadcast(*StateTree, ID);
 		}
@@ -254,11 +253,6 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 				Transition.ID = FGuid::NewGuid();
 			}
 		}
-	}
-
-	if (StateTree)
-	{
-		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
 	}
 
 	if (UStateTreeEditorData* TreeData = GetTypedOuter<UStateTreeEditorData>())

@@ -132,11 +132,7 @@ public:
 	UE_API TNonNullSubclassOf<UStateTreeEditorSchema> GetEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
 
 private:
-	uint32 HandleRequestEditorHash(const UStateTree& InStateTree);
-	void HandleCompileIfChanged(TNotNull<UStateTree*> InStateTree);
 	void HandleRequestAssetRegistryTags(TNotNull<const UStateTree*> InStateTree, FAssetRegistryTagsContext& Context);
-	void HandleStateTreeAssetLoaded(TNotNull<UStateTree*> InStateTree);
-	void HandleAppendToStateTreeClassSchema(FAppendToClassSchemaContext& Context);
 
 protected:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;

@@ -75,6 +75,9 @@ bool UStateTreeCompileAllCommandlet::CompileAndSaveStateTree(TNonNullPtr<UStateT
 	const FString PackageFileName = SourceControlHelpers::PackageFilename(Package);
 
 	// Compile the StateTree asset.
+	UStateTreeEditingSubsystem::ValidateStateTree(StateTree);
+	const uint32 EditorDataHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
+
 	FStateTreeCompilerLog Log;
 	const bool bSuccess = UStateTreeEditingSubsystem::CompileStateTree(StateTree, Log);
 

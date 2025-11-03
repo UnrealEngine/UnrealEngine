@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "StateTree.h"
 #include "StateTreePropertyBindingCompiler.h"
 
 #define UE_API STATETREEEDITORMODULE_API
@@ -15,6 +14,7 @@ enum class EStateTreePropertyUsage : uint8;
 struct FStateTreeDataView;
 struct FStateTreeStateHandle;
 
+class UStateTree;
 class UStateTreeState;
 class UStateTreeEditorData;
 class UStateTreeExtension;
@@ -25,6 +25,8 @@ struct FStateTreeNodeBase;
 
 namespace UE::StateTree::Compiler
 {
+	// Compiler steps: PrePublic, PostPublic, PreInternal, PostInternal
+
 	/**
 	 * Compiler context for when the state tree fully compiled and succeeded.
 	 * This is the last compilation step.
@@ -54,29 +56,12 @@ public:
 	{
 	}
 
-	/** Compile the public step of a state tree asset. */
-	UE_API bool CompilePublic(TNotNull<UStateTree*> StateTree);
-
-	/** Compile the internal step of a state tree asset. */
-	UE_API bool CompileInternal(TNotNull<UStateTree*> StateTree);
-
-	/** Compile the public and internal steps of a state tree asset. */
 	UE_API bool Compile(TNotNull<UStateTree*> StateTree);
-
-	/** Compile the public and internal steps of a state tree asset. */
 	UE_API bool Compile(UStateTree& InStateTree);
 
-	/**
-	 * Append config values that can change how state tree asset compiles when cooked.
-	 * When the context is different from the previous result, then a cook is needed.
-	 */
-	UE_API static void AppendToStateTreeClassSchema(FAppendToClassSchemaContext& Context);
+	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 
 private:
-	bool PreCompile(TNotNull<UStateTree*> StateTree);
-	bool CompileInternalImpl();
-	bool FailCompilation(UStateTree::ECompileStatus Status) const;
-
 	/** Resolves the state a transition points to, and the optional fallback for failing to enter the state. SourceState is nullptr for global tasks. */
 	bool ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const;
 	FStateTreeStateHandle GetStateHandle(const FGuid& StateID) const;
@@ -124,11 +109,11 @@ private:
 	bool CompileAndValidateNode(const UStateTreeState* SourceState, const FStateTreeBindableStructDesc& InstanceDesc, FStructView NodeView, const FStateTreeDataView InstanceData);
 
 	void InstantiateStructSubobjects(FStructView Struct);
-
+        
 	bool NotifyInternalPost();
 	
 	void CreateBindingSourceStructsForNode(const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& InstanceDesc);
-
+      
 private:
 	FStateTreeCompilerLog& Log;
 	TObjectPtr<UStateTree> StateTree = nullptr;
@@ -149,9 +134,6 @@ private:
 	int32 GlobalTaskEndBit = 0;
 
 	FStateTreePropertyBindingCompiler BindingsCompiler;
-
-	/** The state tree hash. */
-	TOptional<uint32> EditorDataHash;
 
 	/** The Compile function executed. */
 	bool bCompiled = false;

@@ -5,7 +5,6 @@
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeDelegates.h"
-#include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorSchema.h"
@@ -204,7 +203,7 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 
 	if (MemberProperty && Property)
 	{
-		UStateTree* StateTree = GetTypedOuter<UStateTree>();
+		const UStateTree* StateTree = GetTypedOuter<UStateTree>();
 		checkf(StateTree, TEXT("UStateTreeEditorData should only be allocated within a UStateTree"));
 		
 		const FName MemberName = MemberProperty->GetFName();
@@ -216,36 +215,10 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 				Extensions.Reset();
 			}
 			UE::StateTree::Delegates::OnSchemaChanged.Broadcast(*StateTree);
-			UStateTreeEditingSubsystem::MarkAsModified(StateTree);
 		}
 		else if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag))
 		{
 			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);
-			UStateTreeEditingSubsystem::MarkAsPubliclyModified(StateTree);
-		}
-		// Notify that the color data has changed and fix existing data
-		else if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Colors))
-		{
-			if (Colors.IsEmpty())
-			{
-				// Add default color
-				Colors.Add(UE::StateTree::Editor::CreateDefaultColor());
-			}
-			VisitHierarchy([Self = this](UStateTreeState& State, UStateTreeState* ParentState)
-				{
-					if (!Self->FindColor(State.ColorRef))
-					{
-						State.Modify();
-						State.ColorRef = FStateTreeEditorColorRef();
-					}
-					return EStateTreeVisitor::Continue;
-				});
-
-			UE::StateTree::Delegates::OnVisualThemeChanged.Broadcast(*StateTree);
-		}
-		else
-		{
-			UStateTreeEditingSubsystem::MarkAsModified(StateTree);
 		}
 
 		// Ensure unique ID on duplicated items.
@@ -289,6 +262,27 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 			|| MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks))
 		{
 			UE::StateTree::Delegates::OnGlobalDataChanged.Broadcast(*StateTree);
+		}
+
+		// Notify that the color data has changed and fix existing data
+		if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Colors))
+		{
+			if (Colors.IsEmpty())
+			{
+				// Add default color
+				Colors.Add(UE::StateTree::Editor::CreateDefaultColor());
+			}
+			VisitHierarchy([Self=this](UStateTreeState& State, UStateTreeState* ParentState)
+			{
+				if (!Self->FindColor(State.ColorRef))
+				{
+					State.Modify();
+					State.ColorRef = FStateTreeEditorColorRef();
+				}
+				return EStateTreeVisitor::Continue;
+			});
+
+			UE::StateTree::Delegates::OnVisualThemeChanged.Broadcast(*StateTree);
 		}
 	}
 
@@ -746,13 +740,6 @@ void UStateTreeEditorData::ReparentStates()
 		
 		return EStateTreeVisitor::Continue;
 	});
-}
-
-void UStateTreeEditorData::CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs)
-{
-	UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, RootParameterPropertyBag);
-	UStateTree* StateTree = GetTypedOuter<UStateTree>();
-	UStateTreeEditingSubsystem::MarkAsPubliclyModified(StateTree);
 }
 
 void UStateTreeEditorData::FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node)

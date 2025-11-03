@@ -411,7 +411,7 @@ namespace UE::StateTree::Compiler
 
 }; // UE::StateTree::Compiler
 
-void FStateTreeCompiler::AppendToStateTreeClassSchema(FAppendToClassSchemaContext& Context)
+void FStateTreeCompiler::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Context.Update(&UE::StateTree::Compiler::ClassSchemaVersion, sizeof(UE::StateTree::Compiler::ClassSchemaVersion));
 
@@ -428,15 +428,12 @@ void FStateTreeCompiler::AppendToStateTreeClassSchema(FAppendToClassSchemaContex
 	UpdateContext(TEXT("StateTree.Compiler.EnableUtilityConsiderationWithEvaluationScopeInstanceData"));
 }
 
-
-bool FStateTreeCompiler::FailCompilation(UStateTree::ECompileStatus Status) const
+bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 {
-	StateTree->ResetCompiled();
-	StateTree->CompileStatus = Status;
-	return false;
+	return Compile(&InStateTree);
 }
 
-bool FStateTreeCompiler::PreCompile(TNotNull<UStateTree*> InStateTree)
+bool FStateTreeCompiler::Compile(TNotNull<UStateTree*> InStateTree)
 {
 	if (bCompiled)
 	{
@@ -447,9 +444,16 @@ bool FStateTreeCompiler::PreCompile(TNotNull<UStateTree*> InStateTree)
 
 	StateTree = InStateTree;
 	EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
+
+	auto FailCompilation = [StateTree=StateTree]()
+		{
+			StateTree->ResetCompiled();
+			return false;
+		};
+
 	if (!EditorData)
 	{
-		return false;
+		return FailCompilation();
 	}
 	
 	// Cleanup existing state
@@ -458,52 +462,28 @@ bool FStateTreeCompiler::PreCompile(TNotNull<UStateTree*> InStateTree)
 	if (!EditorData->Schema)
 	{
 		Log.Reportf(EMessageSeverity::Error, TEXT("Missing Schema. Please set valid schema in the State Tree Asset settings."));
-		return false;
+		return FailCompilation();
 	}
 
 	if (!BindingsCompiler.Init(StateTree->PropertyBindings, Log))
 	{
-		return false;
+		return FailCompilation();
 	}
 
 	EditorData->GetAllStructValues(IDToStructValue);
 
-	return true;
-}
-
-bool FStateTreeCompiler::CompilePublic(TNotNull<UStateTree*> InStateTree)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FStateTreeCompiler::CompilePublic)
-	if (!PreCompile(InStateTree))
-	{
-		return FailCompilation(UStateTree::ECompileStatus::PublicDirty);
-	}
+	// Copy schema the EditorData
+	StateTree->Schema = DuplicateObject(EditorData->Schema, StateTree);
 
 	if (!CreateParameters())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::PublicDirty);
+		return FailCompilation();
 	}
-
-	// Public succeeded, the next step is dirty
-	StateTree->CompileStatus = UStateTree::ECompileStatus::InternalDirty;
-
-	return true;
-}
-
-bool FStateTreeCompiler::CompileInternalImpl()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FStateTreeCompiler::CompileInternal)
-
-	check(StateTree);
-	check(EditorData);
-
-	// Copy schema the EditorData
-	StateTree->Schema = DuplicateObject(EditorData->Schema, StateTree);
 
 	int32 ContextDataIndex = 0;
 
 	// Mark all named external values as binding source
-	if (ensure(StateTree->Schema))
+	if (StateTree->Schema)
 	{
 		StateTree->ContextDataDescs = StateTree->Schema->GetContextDataDescs();
 		for (FStateTreeExternalDataDesc& Desc : StateTree->ContextDataDescs)
@@ -522,7 +502,7 @@ bool FStateTreeCompiler::CompileInternalImpl()
 				if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(ContextDataIndex); Validation.DidFail())
 				{
 					Validation.Log(Log, TEXT("ExternalStructIndex"), ExtDataDesc);
-					return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+					return FailCompilation();
 				}
 				Desc.Handle.DataHandle = ExtDataDesc.DataHandle;
 			}
@@ -532,13 +512,13 @@ bool FStateTreeCompiler::CompileInternalImpl()
 	if (const UE::StateTree::Compiler::FValidationResult Validation = UE::StateTree::Compiler::IsValidIndex16(ContextDataIndex); Validation.DidFail())
 	{
 		Validation.Log(Log, TEXT("NumContextData"));
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 	StateTree->NumContextData = static_cast<uint16>(ContextDataIndex);
 
 	if (!CreateStates())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 
 	// Eval and Global task methods use InstanceStructs.Num() as ID generator.
@@ -546,35 +526,35 @@ bool FStateTreeCompiler::CompileInternalImpl()
 	
 	if (!CreateEvaluators())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 
 	if (!CreateGlobalTasks())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 
 	const int32 NumGlobalInstanceData = InstanceStructs.Num();
 	if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(NumGlobalInstanceData); Validation.DidFail())
 	{
 		Validation.Log(Log, TEXT("NumGlobalInstanceData"));
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 	StateTree->NumGlobalInstanceData = uint16(NumGlobalInstanceData);
 
 	if (!CreateStateTasksAndParameters())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 
 	if (!CreateStateTransitions())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 
 	if (!CreateStateConsiderations())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 
 	StateTree->Nodes = Nodes;
@@ -588,13 +568,10 @@ bool FStateTreeCompiler::CompileInternalImpl()
 
 	BindingsCompiler.Finalize();
 
-	// Internal succeeded, the next step is dirty
-	StateTree->CompileStatus = UStateTree::ECompileStatus::LinkDirty;
-
 	if (!StateTree->Link())
 	{
 		Log.Reportf(EMessageSeverity::Error, TEXT("Unexpected failure to link the StateTree asset. See log for more info."));
-		return FailCompilation(UStateTree::ECompileStatus::LinkDirty);
+		return FailCompilation();
 	}
 
 	// Store mapping between node unique ID and their compiled index. Used for debugging purposes.
@@ -617,14 +594,11 @@ bool FStateTreeCompiler::CompileInternalImpl()
 
 	if (!NotifyInternalPost())
 	{
-		return FailCompilation(UStateTree::ECompileStatus::InternalDirty);
+		return FailCompilation();
 	}
 
-	{
-		// Test if there are invalid reference
-		UE::StateTree::Compiler::FCheckOutersArchive CheckOuters(*StateTree, *EditorData, Log);
-		StateTree->Serialize(CheckOuters);
-	}
+	UE::StateTree::Compiler::FCheckOutersArchive CheckOuters(*StateTree, *EditorData, Log);
+	StateTree->Serialize(CheckOuters);
 
 	if (UE::StateTree::Compiler::CVarLogCompiledStateTree->GetBool())
 	{
@@ -632,26 +606,6 @@ bool FStateTreeCompiler::CompileInternalImpl()
 	}
 
 	return true;
-}
-
-bool FStateTreeCompiler::CompileInternal(TNotNull<UStateTree*> InStateTree)
-{
-	// For now, don't take any chances and also compile the public.
-	if (!CompilePublic(InStateTree))
-	{
-		return FailCompilation(UStateTree::ECompileStatus::PublicDirty);
-	}
-	return CompileInternalImpl();
-}
-
-bool FStateTreeCompiler::Compile(TNotNull<UStateTree*> InStateTree)
-{
-	return CompileInternal(InStateTree);
-}
-
-bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
-{
-	return Compile(&InStateTree);
 }
 
 FStateTreeStateHandle FStateTreeCompiler::GetStateHandle(const FGuid& StateID) const

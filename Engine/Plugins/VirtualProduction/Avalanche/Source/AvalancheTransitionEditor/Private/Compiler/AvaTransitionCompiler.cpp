@@ -103,6 +103,7 @@ bool FAvaTransitionCompiler::Compile(EAvaTransitionEditorMode InCompileMode)
 	{
 		// Make sure not to leave stale data on failed compile.
 		TransitionTree->ResetCompiled();
+		TransitionTree->LastCompiledEditorDataHash = 0;
 		OnCompileFail.ExecuteIfBound();
 	}
 

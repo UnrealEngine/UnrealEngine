@@ -67,13 +67,9 @@ extern UE_API FOnBreakpointsChanged OnBreakpointsChanged;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostCompile, const UStateTree& /*StateTree*/);
 extern UE_API FOnPostCompile OnPostCompile;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UE_DEPRECATED(5.8, "Use the UStateTreeEditingSubsystem to trigger a compilation.")
 /** Request StateTree compilation. */
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnRequestCompile, UStateTree& /*StateTreeToCompile*/);
-UE_DEPRECATED(5.8, "Use the UStateTreeEditingSubsystem to trigger a compilation.")
 extern UE_API FOnRequestCompile OnRequestCompile;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Request the editor hash of the given state tree. */
 DECLARE_DELEGATE_RetVal_OneParam(uint32, FOnRequestEditorHash, const UStateTree& /*StateTreeToHash*/);

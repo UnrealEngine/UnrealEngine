@@ -18,15 +18,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditingSubsystem)
 
-namespace UE::StateTree::Editor
-{
-	bool bEnableQueuedCompilationWhenAssetDirty = false;
-	FAutoConsoleVariableRef CVarbEnableQueuedCompilationWhenAssetDirty(
-		TEXT("StateTree.Compiler.EnableQueuedCompilationWhenAssetDirty"),
-		bEnableQueuedCompilationWhenAssetDirty,
-		TEXT("When the asset is modified, automatically queue the asset compilation.")
-	);
-}
 
 UStateTreeEditingSubsystem::UStateTreeEditingSubsystem()
 {
@@ -44,32 +35,6 @@ void UStateTreeEditingSubsystem::BeginDestroy()
 bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog)
 {
 	return UE::StateTree::Compiler::FCompilerManager::CompileSynchronously(InStateTree, InOutLog);
-}
-
-bool UStateTreeEditingSubsystem::NeedsRecompile(TNotNull<const UStateTree*> InStateTree)
-{
-	const uint32 CurrentHash = CalculateStateTreeHash(InStateTree);
-	return InStateTree->LastCompiledEditorDataHash != CurrentHash;
-}
-
-void UStateTreeEditingSubsystem::MarkAsPubliclyModified(TNotNull<UStateTree*> InStateTree)
-{
-	constexpr bool bPubliclyModified = true;
-	InStateTree->MarkAsModified(bPubliclyModified);
-	if (UE::StateTree::Editor::bEnableQueuedCompilationWhenAssetDirty)
-	{
-		UE::StateTree::Compiler::FCompilerManager::QueueForCompilation(InStateTree);
-	}
-}
-
-void UStateTreeEditingSubsystem::MarkAsModified(TNotNull<UStateTree*> InStateTree)
-{
-	constexpr bool bPubliclyModified = false;
-	InStateTree->MarkAsModified(bPubliclyModified);
-	if (UE::StateTree::Editor::bEnableQueuedCompilationWhenAssetDirty)
-	{
-		UE::StateTree::Compiler::FCompilerManager::QueueForCompilation(InStateTree);
-	}
 }
 
 TSharedPtr<FStateTreeViewModel> UStateTreeEditingSubsystem::FindViewModel(TNotNull<const UStateTree*> InStateTree) const
@@ -123,8 +88,6 @@ TSharedRef<SWidget> UStateTreeEditingSubsystem::GetStateTreeView(TSharedRef<FSta
 
 void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InStateTree)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UStateTreeEditingSubsystem::ValidateStateTree)
-
 	auto FixChangedStateLinkName = [](FStateTreeStateLink& StateLink, const TMap<FGuid, FName>& IDToName) -> bool
 		{
 			if (StateLink.ID.IsValid())
@@ -321,6 +284,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		{
 			FStateTreeEditorModule::GetModule().OnPreValidateStateTree().Broadcast(InStateTree);
 
+			// Schema validation
 			if (EditorData->EditorSchema)
 			{
 				EditorData->EditorSchema->PreValidate(InStateTree);
@@ -350,6 +314,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		{
 			FStateTreeEditorModule::GetModule().OnValidateStateTree().Broadcast(InStateTree);
 
+			// Schema validation
 			if (EditorData->EditorSchema)
 			{
 				EditorData->EditorSchema->Validate(InStateTree);

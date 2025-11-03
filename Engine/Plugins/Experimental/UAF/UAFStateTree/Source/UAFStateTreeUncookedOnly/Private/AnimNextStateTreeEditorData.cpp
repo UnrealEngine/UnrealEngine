@@ -5,7 +5,6 @@
 #include "UncookedOnlyUtils.h"
 #include "AnimNextStateTree_EditorData.h"
 #include "StateTreeDelegates.h"
-#include "StateTreeEditingSubsystem.h"
 
 void UAnimNextStateTreeTreeEditorData::PostLoad()
 {
@@ -60,9 +59,8 @@ void UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges(UAnimNextRigV
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 	case EAnimNextEditorDataNotifType::VariableBindingChanged:
 		{			
-			UStateTree* StateTree = GetTypedOuter<UStateTree>();
-			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);
-			UStateTreeEditingSubsystem::MarkAsPubliclyModified(StateTree);
+			const UStateTree* StateTree = GetTypedOuter<UStateTree>();
+			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);	
 		}		
 		break;
 	default:
