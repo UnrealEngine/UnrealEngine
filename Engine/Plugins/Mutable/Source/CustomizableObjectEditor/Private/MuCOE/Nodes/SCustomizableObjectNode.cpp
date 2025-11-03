@@ -72,7 +72,8 @@ void SCustomizableObjectNode::CreateInputSideAddButton(TSharedPtr<SVerticalBox> 
 		{
 			TSharedRef<SWidget> AddPinButton = AddPinButtonContent(
 			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton", "Add pin"),
-			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton_ToolTip", "Add new pin"));
+			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton_ToolTip", "Add new pin"),
+			false);
 
 			FMargin AddPinPadding = Settings->GetOutputPinPadding();
 			AddPinPadding.Top += 6.0f;

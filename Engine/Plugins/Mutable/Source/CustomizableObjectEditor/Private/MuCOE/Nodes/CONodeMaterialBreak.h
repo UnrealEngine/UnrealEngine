@@ -58,6 +58,7 @@ public:
 	UE_API virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const override;
+	UE_API virtual bool IsExperimental() const override;
 
 	// Own interface
 	FName GetPinParameterName(const UEdGraphPin& Pin) const;

@@ -172,4 +172,10 @@ FName UCONodeMaterialBreak::GetPinParameterName(const UEdGraphPin& Pin) const
 }
 
 
+bool UCONodeMaterialBreak::IsExperimental() const
+{
+	return true;
+}
+
+
 #undef LOCTEXT_NAMESPACE
