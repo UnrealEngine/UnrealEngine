@@ -35,9 +35,7 @@ void UCompositeLayerSceneCapture::OnRemoved(ACompositeActor* LastOwner)
 		LastOwner->DestroySceneCaptures(this);
 	}
 
-	// Restore to class default
-	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
-	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly);
+	RestorePrimitiveVisibilityState();
 }
 
 void UCompositeLayerSceneCapture::BeginDestroy()
@@ -48,6 +46,23 @@ void UCompositeLayerSceneCapture::BeginDestroy()
 }
 
 #if WITH_EDITOR
+void UCompositeLayerSceneCapture::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyAboutToChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
+	{
+		RestorePrimitiveVisibilityState();
+	}
+}
+
 void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -71,6 +86,8 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 void UCompositeLayerSceneCapture::PreEditUndo()
 {
 	Super::PreEditUndo();
+
+	RestorePrimitiveVisibilityState();
 }
 
 void UCompositeLayerSceneCapture::PostEditUndo()
@@ -142,6 +159,8 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() co
 
 void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
 {
+	RestorePrimitiveVisibilityState();
+
 	Actors = MoveTemp(InActors);
 
 	UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
@@ -223,6 +242,14 @@ void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState(bool bInVisible
 			}
 		}
 	}
+}
+
+void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState() const
+{
+	// First, we restore current actors to class default, in case they have been deleted.
+	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
+
+	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly);
 }
 
 void UCompositeLayerSceneCapture::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const

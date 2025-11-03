@@ -47,6 +47,7 @@ public:
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
@@ -79,7 +80,10 @@ public:
 
 private:
 	/** Update scene capture visibility on registered mesh actors primitives. */
-	void UpdatePrimitiveVisibilityState(bool bInHiddenInSceneCapture, bool bInAffectIndirectLightingWhileHidden, bool bInCastHiddenShadow);
+	void UpdatePrimitiveVisibilityState(bool bInHiddenInSceneCapture, bool bInAffectIndirectLightingWhileHidden, bool bInCastHiddenShadow) const;
+
+	/** Restore scene capture visibility on registered mesh actors primitives. */
+	void RestorePrimitiveVisibilityState() const;
 
 	/** Update scene capture hidden components. */
 	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
