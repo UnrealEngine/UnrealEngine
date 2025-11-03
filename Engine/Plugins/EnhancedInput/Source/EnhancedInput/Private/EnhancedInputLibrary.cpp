@@ -10,11 +10,29 @@
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "InputTriggers.h"
 #include "PlayerMappableKeySettings.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedInputLibrary)
+
+namespace UE::Input
+{
+	static void RebuildAllControlMappings(const TArray<FString>& Args)
+	{
+		UEnhancedInputLibrary::ForEachSubsystem([Args](IEnhancedInputSubsystemInterface* Subsystem)
+		{
+			Subsystem->RequestRebuildControlMappings();
+		});
+	}
+
+	static FAutoConsoleCommand ConsoleCommandDumpProfileToLog(
+		TEXT("EnhancedInput.RebuildControlMappings"),
+		TEXT("Calls RequestRebuildControlMappings on every available Enhanced Input Subsystem"),
+		FConsoleCommandWithArgsDelegate::CreateStatic(UE::Input::RebuildAllControlMappings));
+}
+
 
 void UEnhancedInputLibrary::ForEachSubsystem(TFunctionRef<void(IEnhancedInputSubsystemInterface*)> SubsystemPredicate)
 {
