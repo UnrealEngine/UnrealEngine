@@ -449,8 +449,8 @@ namespace UE::Core::Private
 			return
 				!TLosesQualifiersFromTo_V<FromElementType, ToElementType> &&
 				(
-					std::is_same_v         <const ToElementType, const FromElementType> ||               // The element type of the container must be the same, or...
-					TIsBitwiseConstructible<UnqualifiedToElementType, UnqualifiedFromElementType>::Value // ... the element type of the source container must be bitwise constructible from the element type in the destination container
+					std::is_same_v           <const ToElementType, const FromElementType> ||               // The element type of the container must be the same, or...
+					::TIsBitwiseConstructible<UnqualifiedToElementType, UnqualifiedFromElementType>::Value // ... the element type of the source container must be bitwise constructible from the element type in the destination container
 				);
 		}
 		else
@@ -495,11 +495,11 @@ namespace UE::Core::Private
 	UE_NODEBUG [[nodiscard]] constexpr uint32 GetAllocatorFlags()
 	{
 		uint32 Result = 0;
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
 		{
 			Result |= 1;
 		}
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsSlackTracking)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsSlackTracking)
 		{
 			Result |= 2;
 		}
@@ -936,7 +936,7 @@ private:
 	UE_FORCEINLINE_HINT void SlackTrackerNumChanged()
 	{
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-		if constexpr (TAllocatorTraits<InAllocatorType>::SupportsSlackTracking)
+		if constexpr (::TAllocatorTraits<InAllocatorType>::SupportsSlackTracking)
 		{
 			AllocatorInstance.SlackTrackerLogNum(ArrayNum);
 		}
@@ -2574,7 +2574,7 @@ public:
 	template <
 		typename RangeType
 		UE_REQUIRES(
-			TIsContiguousContainer<RangeType>::Value &&
+			::TIsContiguousContainer<RangeType>::Value &&
 			!UE::Core::Private::TIsTArrayOrDerivedFromTArray_V<std::remove_reference_t<RangeType>> &&
 			UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, TElementType_T<RangeType>>
 		)
@@ -3674,7 +3674,7 @@ protected:
 public:
 	void WriteMemoryImage(FMemoryImageWriter& Writer) const
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			this->AllocatorInstance.WriteMemoryImage(Writer, StaticGetTypeLayoutDesc<ElementType>(), this->ArrayNum);
 			Writer.WriteBytes(this->ArrayNum);
@@ -3691,7 +3691,7 @@ public:
 
 	void CopyUnfrozen(const FMemoryUnfreezeContent& Context, void* Dst) const
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			TArray* DstArray = ::new(Dst) TArray();
 			DstArray->SetNumZeroed(this->ArrayNum);
@@ -3705,7 +3705,7 @@ public:
 
 	static void AppendHash(const FPlatformTypeLayoutParameters& LayoutParams, FSHA1& Hasher)
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			Freeze::AppendHash(StaticGetTypeLayoutDesc<ElementType>(), LayoutParams, Hasher);
 		}
@@ -3713,7 +3713,7 @@ public:
 
 	void ToString(const FPlatformTypeLayoutParameters& LayoutParams, FMemoryToStringContext& OutContext) const
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			this->AllocatorInstance.ToString(StaticGetTypeLayoutDesc<ElementType>(), this->ArrayNum, this->ArrayMax, LayoutParams, OutContext);
 		}
@@ -4054,7 +4054,7 @@ DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template <typename T, typename Allocator
 template <typename InElementType, typename AllocatorType>
 struct TIsZeroConstructType<TArray<InElementType, AllocatorType>>
 {
-	enum { Value = TAllocatorTraits<AllocatorType>::IsZeroConstruct };
+	enum { Value = ::TAllocatorTraits<AllocatorType>::IsZeroConstruct };
 };
 
 template <typename T, typename AllocatorType>

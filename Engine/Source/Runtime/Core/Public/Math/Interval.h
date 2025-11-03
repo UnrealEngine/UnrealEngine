@@ -13,7 +13,7 @@
  */
 template <typename ElementType> struct TIntervalTraits
 {
-	static_assert(TIsArithmetic<ElementType>::Value, "Incompatible TInterval element type.");
+	static_assert(::TIsArithmetic<ElementType>::Value, "Incompatible TInterval element type.");
 
 	static ElementType Max()
 	{

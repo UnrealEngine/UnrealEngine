@@ -16,7 +16,7 @@ namespace UE::Core::Private::MemoryOps
 	template <typename DestinationElementType, typename SourceElementType>
 	constexpr inline bool TCanBitwiseRelocate_V =
 		std::is_same_v<DestinationElementType, SourceElementType> || (
-			TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value &&
+			::TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value &&
 			std::is_trivially_destructible_v<SourceElementType>
 		);
 }
@@ -105,7 +105,7 @@ AUTORTFM_INFER FORCENOINLINE constexpr void DestructItems(ElementType* Element, 
  * @param	Count		The number of elements to copy.
  */
 template <typename DestinationElementType, typename SourceElementType, typename SizeType>
-	requires (sizeof(DestinationElementType) > 0 && sizeof(SourceElementType) > 0 && !!TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
+	requires (sizeof(DestinationElementType) > 0 && sizeof(SourceElementType) > 0 && !!::TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
 FORCEINLINE void ConstructItems(void* Dest, const SourceElementType* Source, SizeType Count)
 {
 	if (Count)
@@ -114,7 +114,7 @@ FORCEINLINE void ConstructItems(void* Dest, const SourceElementType* Source, Siz
 	}
 }
 template <typename DestinationElementType, typename SourceElementType, typename SizeType>
-	requires (sizeof(DestinationElementType) > 0 && sizeof(SourceElementType) > 0 && !TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
+	requires (sizeof(DestinationElementType) > 0 && sizeof(SourceElementType) > 0 && !::TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
 AUTORTFM_INFER FORCENOINLINE void ConstructItems(void* Dest, const SourceElementType* Source, SizeType Count)
 {
 	while (Count)
