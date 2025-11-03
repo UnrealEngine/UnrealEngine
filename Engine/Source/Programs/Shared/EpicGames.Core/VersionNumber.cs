@@ -4,8 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace EpicGames.Core
 {
@@ -13,7 +11,6 @@ namespace EpicGames.Core
 	/// Stores a numeric version consisting of any number of components.
 	/// </summary>
 	[Serializable]
-	[JsonConverter(typeof(VersionNumberJsonConverter))]
 	public class VersionNumber : IComparable<VersionNumber>
 	{
 		/// <summary>
@@ -243,34 +240,6 @@ namespace EpicGames.Core
 				}
 			}
 			return result.ToString();
-		}
-	}
-
-	internal class VersionNumberJsonConverter : JsonConverter<VersionNumber>
-	{
-		public override VersionNumber? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-		{
-			string? versionNumber = reader.GetString();
-			return versionNumber is null ? null : VersionNumber.Parse(versionNumber);
-		}
-
-		public override VersionNumber ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-		{
-			if (reader.TokenType != JsonTokenType.PropertyName)
-			{
-				throw new JsonException("VersionNumber keys must be represented as JSON strings");
-			}
-			return VersionNumber.Parse(reader.GetString()!);
-		}
-
-		public override void Write(Utf8JsonWriter writer, VersionNumber value, JsonSerializerOptions options)
-		{
-			writer.WriteStringValue(value.ToString());
-		}
-
-		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] VersionNumber value, JsonSerializerOptions options)
-		{
-			writer.WritePropertyName(value.ToString());
 		}
 	}
 }

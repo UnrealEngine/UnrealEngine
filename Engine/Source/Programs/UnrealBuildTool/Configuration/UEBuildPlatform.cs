@@ -184,7 +184,7 @@ namespace UnrealBuildTool
 		protected UnrealArchitectureConfig(UnrealArchitectureMode Mode, IEnumerable<UnrealArch> SupportedArchitectures)
 		{
 			this.Mode = Mode;
-			AllSupportedArchitectures = new UnrealArchitectures(SupportedArchitectures.ToList());
+			AllSupportedArchitectures = new UnrealArchitectures(SupportedArchitectures);
 		}
 	}
 

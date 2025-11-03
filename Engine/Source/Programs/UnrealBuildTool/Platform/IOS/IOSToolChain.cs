@@ -11,7 +11,6 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using System.Text.Json;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -1129,12 +1128,8 @@ namespace UnrealBuildTool
 				}
 
 				IOSPostBuildSyncTarget PostBuildSyncTarget = new IOSPostBuildSyncTarget(Target, Executable.Location, BinaryLinkEnvironment.IntermediateDirectory, UPLScripts, SdkVersion, FrameworkNameToSourceDir);
-				FileReference PostBuildSyncFile = FileReference.Combine(BinaryLinkEnvironment.IntermediateDirectory!, "PostBuildSync.json");
-				DirectoryReference.CreateDirectory(PostBuildSyncFile.Directory);
-				using (FileStream stream = new(PostBuildSyncFile.FullName, FileMode.Create, FileAccess.Write))
-				{
-					JsonSerializer.Serialize(stream, PostBuildSyncTarget, SerializerOptions);
-				}
+				FileReference PostBuildSyncFile = FileReference.Combine(BinaryLinkEnvironment.IntermediateDirectory!, "PostBuildSync.dat");
+				BinaryFormatterUtils.Save(PostBuildSyncFile, PostBuildSyncTarget);
 
 				string PostBuildSyncArguments = String.Format("-Input=\"{0}\" -XmlConfigCache=\"{1}\" -remoteini=\"{2}\" -legacyxcode", PostBuildSyncFile, XmlConfig.CacheFile, UnrealBuildTool.GetRemoteIniPath());
 
