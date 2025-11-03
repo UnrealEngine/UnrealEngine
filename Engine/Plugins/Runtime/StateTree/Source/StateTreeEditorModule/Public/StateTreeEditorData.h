@@ -359,7 +359,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Colors.Find(FStateTreeEditorColor(ColorRef));
 	}
 
-	virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) { UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, RootParameterPropertyBag); }
+	UE_API virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs);
 
 private:
 	UE_API void FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);

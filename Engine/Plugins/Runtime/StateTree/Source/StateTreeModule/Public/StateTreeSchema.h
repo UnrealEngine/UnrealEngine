@@ -129,6 +129,12 @@ public:
 	{
 		return true;
 	}
+
+	/** @return Whether the compilation of the state tree is allowed to be queued. */
+	virtual bool AllowQueuedCompilation() const
+	{
+		return true;
+	}
 #endif // WITH_EDITOR
 };
 

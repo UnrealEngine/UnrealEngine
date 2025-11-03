@@ -39,6 +39,7 @@
 #include "StateTreeEditorStyle.h"
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
+#include "Templates/GuardValueAccessors.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
@@ -49,12 +50,20 @@ IMPLEMENT_MODULE(FStateTreeEditorModule, StateTreeEditorModule)
 
 namespace UE::StateTree::Editor
 {
-	// @todo Could we make this a IModularFeature?
-	static bool CompileStateTree(UStateTree& StateTree)
-	{
-		FStateTreeCompilerLog Log;
-		return UStateTreeEditingSubsystem::CompileStateTree(&StateTree, Log);
-	}
+	/**
+	 * If disabled, the dependencies won't be taken into consideration.
+	 * The PostLoad calls ConditionalPostLoad on the editor data. That calls ConditionalPostLoad on all editor nodes.
+	 * The editor node call ConditionalPostLoad on the other state tree assets.
+	 * That ensures that dependent state tree assets are compiled before being used.
+	 * When compiling in the editor (once the asset are loaded), you might have a dependency bug.
+	 */
+	bool bEnableQueuedCompilationOnAssetLoad = false;
+	FAutoConsoleVariableRef CVarEnableQueuedCompilationOnAssetLoad(
+		TEXT("StateTree.Compiler.EnableQueuedCompilationOnAssetLoad"),
+		bEnableQueuedCompilationOnAssetLoad,
+		TEXT("On state tree asset load, queue the asset compilation. The asset will be compiled when needed.\n")
+		TEXT("If false, then then asset is compiled when loaded.")
+	);
 
 	static TSharedRef<FStateTreeNodeClassCache> InitNodeClassCache()
 	{
@@ -86,17 +95,13 @@ FStateTreeEditorModule* FStateTreeEditorModule::GetModulePtr()
 
 void FStateTreeEditorModule::StartupModule()
 {
-	UE::StateTree::Delegates::OnRequestEditorHash.BindLambda([](const UStateTree& InStateTree) -> uint32
-		{
-			return UStateTreeEditingSubsystem::CalculateStateTreeHash(&InStateTree);
-		});
-	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.BindRaw(this, &FStateTreeEditorModule::HandleRequestAssetRegistryTags);
-	UE::StateTree::Delegates::Private::OnAppendToClassSchema.BindLambda([](FAppendToClassSchemaContext& Context)
-		{
-			FStateTreeCompiler::AppendToClassSchema(Context);
-		});
-
 	UE::StateTree::Compiler::FCompilerManager::Startup();
+
+	UE::StateTree::Delegates::OnRequestEditorHash.BindRaw(this, &FStateTreeEditorModule::HandleRequestEditorHash);
+	UE::StateTree::Delegates::Private::OnCompileIfChanged.BindRaw(this, &FStateTreeEditorModule::HandleCompileIfChanged);
+	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.BindRaw(this, &FStateTreeEditorModule::HandleRequestAssetRegistryTags);
+	UE::StateTree::Delegates::Private::OnStateTreeAssetLoaded.BindRaw(this, &FStateTreeEditorModule::HandleStateTreeAssetLoaded);
+	UE::StateTree::Delegates::Private::OnAppendToClassSchema.BindRaw(this, &FStateTreeEditorModule::HandleAppendToStateTreeClassSchema);
 
 	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 		{
@@ -179,7 +184,9 @@ void FStateTreeEditorModule::ShutdownModule()
 	UE::StateTree::Compiler::FCompilerManager::Shutdown();
 
 	UE::StateTree::Delegates::Private::OnAppendToClassSchema.Unbind();
+	UE::StateTree::Delegates::Private::OnStateTreeAssetLoaded.Unbind();
 	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.Unbind();
+	UE::StateTree::Delegates::Private::OnCompileIfChanged.Unbind();
 	UE::StateTree::Delegates::OnRequestEditorHash.Unbind();
 }
 
@@ -187,6 +194,10 @@ TSharedRef<IStateTreeEditor> FStateTreeEditorModule::CreateStateTreeEditor(const
 {
 	TSharedRef<FStateTreeEditor> NewEditor(new FStateTreeEditor());
 	NewEditor->InitEditor(Mode, InitToolkitHost, StateTree);
+	if (StateTree->LastCompiledEditorDataHash == 0)
+	{
+		UE::StateTree::Compiler::FCompilerManager::CompileSynchronously(StateTree);
+	}
 	return NewEditor;
 }
 
@@ -200,6 +211,16 @@ TSharedPtr<FStateTreeNodeClassCache> FStateTreeEditorModule::GetNodeClassCache()
 {
 	check(NodeClassCache.IsValid());
 	return NodeClassCache;
+}
+
+uint32 FStateTreeEditorModule::HandleRequestEditorHash(const UStateTree& InStateTree)
+{
+	return UStateTreeEditingSubsystem::CalculateStateTreeHash(&InStateTree);
+}
+
+void FStateTreeEditorModule::HandleCompileIfChanged(const TNotNull<UStateTree*> InStateTree)
+{
+	UE::StateTree::Compiler::FCompilerManager::CompileIfNeededSynchronously(InStateTree);
 }
 
 void FStateTreeEditorModule::HandleRequestAssetRegistryTags(TNotNull<const UStateTree*> InStateTree, FAssetRegistryTagsContext& Context)
@@ -225,6 +246,25 @@ void FStateTreeEditorModule::HandleRequestAssetRegistryTags(TNotNull<const UStat
 		const FString SchemaClassName = EditorData->Schema ? EditorData->Schema->GetClass()->GetPathName() : TEXT("");
 		Context.AddTag(UObject::FAssetRegistryTag(UE::StateTree::SchemaTag, SchemaClassName, UObject::FAssetRegistryTag::TT_Alphabetical));
 	}
+}
+
+void FStateTreeEditorModule::HandleStateTreeAssetLoaded(TNotNull<UStateTree*> InStateTree)
+{
+	TGuardValueAccessors<bool> IsEditorLoadingPackageGuard(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, true);
+	if (UE::StateTree::Editor::bEnableQueuedCompilationOnAssetLoad)
+	{
+		UE::StateTree::Compiler::FCompilerManager::QueueForCompilation(InStateTree);
+	}
+	else
+	{
+		FStateTreeCompilerLog Log;
+		UE::StateTree::Compiler::FCompilerManager::CompileSynchronously(InStateTree, Log);
+	}
+}
+
+void FStateTreeEditorModule::HandleAppendToStateTreeClassSchema(FAppendToClassSchemaContext& Context)
+{
+	FStateTreeCompiler::AppendToStateTreeClassSchema(Context);
 }
 
 bool FStateTreeEditorModule::FEditorTypes::HasData() const

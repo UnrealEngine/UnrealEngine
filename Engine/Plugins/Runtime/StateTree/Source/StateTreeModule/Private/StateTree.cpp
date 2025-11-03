@@ -23,9 +23,6 @@
 #include <atomic>
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "StructUtils/UserDefinedStruct.h"
-#include "Templates/GuardValueAccessors.h"
 #include "UObject/LinkerLoad.h"
 #endif
 
@@ -41,8 +38,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UStateTree::IsReadyToRun() const
 {
+#if WITH_EDITOR
+	// The asset can be in the compiler queue. Compile the asset sync.
+	const_cast<UStateTree*>(this)->CompileIfChanged();
+#endif
+
 	// Valid tree must have at least one state and valid instance data.
-	return States.Num() > 0 && bIsLinked && PropertyBindings.IsValid();
+	return States.Num() > 0 && CompileStatus == ECompileStatus::Executable && PropertyBindings.IsValid();
 }
 
 FConstStructView UStateTree::GetNode(const int32 NodeIndex) const
@@ -273,6 +275,9 @@ void UStateTree::ResetCompiled()
 	
 	ResetLinked();
 
+	CompileStatus = ECompileStatus::PublicDirty;
+	LastCompiledEditorDataHash = 0;
+
 	// Remove objects created from last compilation.
 	{
 		TArray<UObject*, TInlineAllocator<32>> Children;
@@ -292,6 +297,11 @@ void UStateTree::ResetCompiled()
 	}
 }
 
+void UStateTree::MarkAsModified(const bool bPubliclyModified)
+{
+	CompileStatus = bPubliclyModified ? ECompileStatus::PublicDirty : ECompileStatus::InternalDirty;
+}
+
 void UStateTree::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
@@ -302,6 +312,12 @@ void UStateTree::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.ExecuteIfBound(this, Context);
 	Super::GetAssetRegistryTags(Context);
+}
+
+void UStateTree::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	UE::StateTree::Delegates::Private::OnPreCookStateTreeAsset.ExecuteIfBound(this);
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 }
 
 void UStateTree::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
@@ -375,16 +391,16 @@ void UStateTree::PostLoad()
 		if (FStateTreeNodeBase* Node = NodeView.GetPtr<FStateTreeNodeBase>())
 		{
 			auto PostLoadInstance = [&Node]<typename T>(T & Container, FStateTreeIndex16 Index)
-			{
-				if (Container.IsObject(Index.Get()))
 				{
-					Node->PostLoad(Container.GetMutableObject(Index.Get()));
-				}
-				else
-				{
-					Node->PostLoad(Container.GetMutableStruct(Index.Get()));
-				}
-			};
+					if (Container.IsObject(Index.Get()))
+					{
+						Node->PostLoad(Container.GetMutableObject(Index.Get()));
+					}
+					else
+					{
+						Node->PostLoad(Container.GetMutableStruct(Index.Get()));
+					}
+				};
 			if (Node->InstanceTemplateIndex.IsValid())
 			{
 				const bool bIsUsingSharedInstanceData = Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
@@ -407,26 +423,6 @@ void UStateTree::PostLoad()
 		}
 	}
 
-#if WITH_EDITOR
-	if (EditorData)
-	{
-		// Make sure all the fix up logic in the editor data has had chance to happen.
-		EditorData->ConditionalPostLoad();
-
-		TGuardValueAccessors<bool> IsEditorLoadingPackageGuard(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, true);
-		Compile();
-	}
-#else
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const int32 CurrentVersion = GetLinkerCustomVersion(FStateTreeCustomVersion::GUID);
-	if (CurrentVersion < FStateTreeCustomVersion::LatestVersion)
-	{		
-		UE_LOG(LogStateTree, Error, TEXT("%s: compiled data is in older format. Please recompile the StateTree asset."), *GetPathName());
-		return;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-
 	if (Schema)
 	{
 		Schema->ConditionalPostLoad();
@@ -440,9 +436,27 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	if (!Link())
+	// Request a link
+	CompileStatus = ECompileStatus::LinkDirty;
+
+#if WITH_EDITOR
+	if (EditorData)
 	{
-		UE_LOG(LogStateTree, Log, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetPathName());
+		// Make sure all the fix up logic in the editor data has had chance to happen.
+		EditorData->ConditionalPostLoad();
+		ResetCompiled();
+	}
+#endif
+
+	// Request a compilation (can be async or sync).
+	UE::StateTree::Delegates::Private::OnStateTreeAssetLoaded.ExecuteIfBound(this);
+
+	if (CompileStatus == ECompileStatus::LinkDirty && LastCompiledEditorDataHash != 0)
+	{
+		if (!Link())
+		{
+			UE_CLOG(CompileStatus == ECompileStatus::LinkDirty, LogStateTree, Warning, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetPathName());
+		}
 	}
 }
 
@@ -491,7 +505,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UStateTree::ResetLinked()
 {
-	bIsLinked = false;
+	if (CompileStatus == ECompileStatus::Executable)
+	{
+		CompileStatus = ECompileStatus::LinkDirty;
+	}
+
 	ExternalDataDescs.Reset();
 
 #if WITH_EDITOR
@@ -649,6 +667,11 @@ bool UStateTree::ValidateInstanceData()
 
 bool UStateTree::Link()
 {
+	if (CompileStatus == ECompileStatus::PublicDirty || CompileStatus == ECompileStatus::InternalDirty)
+	{
+		return false;
+	}
+
 	// Initialize the instance data default value.
 	// This data will be used to allocate runtime instance on all StateTree users.
 	ResetLinked();
@@ -760,7 +783,7 @@ bool UStateTree::Link()
 	}
 
 	// Link succeeded, setup tree to be ready to run
-	bIsLinked = true;
+	CompileStatus = ECompileStatus::Executable;
 	
 	return true;
 }
@@ -1208,7 +1231,7 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 	TArray<FStateTreeMemoryUsage> MemoryUsages;
 	TArray<TPair<int32, int32>> StateLinks;
 
-	if (!bIsLinked
+	if (CompileStatus != ECompileStatus::Executable
 		|| States.IsEmpty()
 		|| !Nodes.IsValid())
 	{
@@ -1422,33 +1445,11 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 
 void UStateTree::CompileIfChanged()
 {
-	if (UE::StateTree::Delegates::OnRequestCompile.IsBound() && UE::StateTree::Delegates::OnRequestEditorHash.IsBound())
+	// Same check are in the compiler manager. But do it here also as a quick optimization.
+	if (CompileStatus == UStateTree::ECompileStatus::PublicDirty
+		|| CompileStatus == UStateTree::ECompileStatus::InternalDirty)
 	{
-		const uint32 CurrentHash = UE::StateTree::Delegates::OnRequestEditorHash.Execute(*this);
-		if (LastCompiledEditorDataHash != CurrentHash)
-		{
-			UE_LOG(LogStateTree, Log, TEXT("%s: Editor data has changed. Recompiling state tree."), *GetPathName());
-			UE::StateTree::Delegates::OnRequestCompile.Execute(*this);
-		}
-	}
-	else
-	{
-		ResetCompiled();
-		UE_LOG(LogStateTree, Warning, TEXT("%s: could not compile. Please resave the StateTree asset."), *GetPathName());
-	}
-}
-
-void UStateTree::Compile()
-{
-	if (UE::StateTree::Delegates::OnRequestCompile.IsBound())
-	{
-		UE_LOG(LogStateTree, Log, TEXT("%s: Editor data has changed. Recompiling state tree."), *GetPathName());
-		UE::StateTree::Delegates::OnRequestCompile.Execute(*this);
-	}
-	else
-	{
-		ResetCompiled();
-		UE_LOG(LogStateTree, Warning, TEXT("%s: could not compile. Please resave the StateTree asset."), *GetPathName());
+		UE::StateTree::Delegates::Private::OnCompileIfChanged.ExecuteIfBound(this);
 	}
 }
 #endif //WITH_EDITOR
