@@ -1241,7 +1241,11 @@ namespace UnrealBuildTool
 				vm_statistics64 VMStats;
 				uint StructSize = (uint)HOST_VM_INFO64_COUNT;
 				IntPtr Host = mach_host_self();
-				host_statistics64(Host, HOST_VM_INFO64, out VMStats, ref StructSize);
+				if (host_statistics64(Host, HOST_VM_INFO64, out VMStats, ref StructSize) != 0)
+				{
+					// Return the dotnet memory estimate if the OS call fails
+					return FreeMemoryBytes;
+				}
 
 				int PageSize = 0;
 				ulong OutSize = 4;
@@ -1292,8 +1296,16 @@ namespace UnrealBuildTool
 				{
 					if (PdhOpenQueryW(null, UIntPtr.Zero, out CpuQuery) == ERROR_SUCCESS)
 					{
-						PdhAddCounter(CpuQuery, "\\Processor(_Total)\\% Processor Time", IntPtr.Zero, out CpuTotal);
-						PdhCollectQueryData(CpuQuery);
+						if (PdhAddCounter(CpuQuery, "\\Processor(_Total)\\% Processor Time", IntPtr.Zero, out CpuTotal) != ERROR_SUCCESS)
+						{
+							return false;
+						}
+
+						if (PdhCollectQueryData(CpuQuery) != ERROR_SUCCESS)
+						{
+							return false;
+						}
+
 						CpuInitialized = true;
 					}
 				}
@@ -1303,8 +1315,16 @@ namespace UnrealBuildTool
 					const uint PDH_FMT_DOUBLE = 0x00000200;
 
 					PDH_FMT_COUNTERVALUE counterVal;
-					PdhCollectQueryData(CpuQuery);
-					PdhGetFormattedCounterValue(CpuTotal, PDH_FMT_DOUBLE, IntPtr.Zero, out counterVal);
+					if (PdhCollectQueryData(CpuQuery) != ERROR_SUCCESS)
+					{
+						return false;
+					}
+
+					if (PdhGetFormattedCounterValue(CpuTotal, PDH_FMT_DOUBLE, IntPtr.Zero, out counterVal) != ERROR_SUCCESS)
+					{
+						return false;
+					}
+
 					Utilization = (float)counterVal.doubleValue;
 					return true;
 				}

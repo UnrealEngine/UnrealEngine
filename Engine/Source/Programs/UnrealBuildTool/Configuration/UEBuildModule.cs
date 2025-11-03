@@ -471,7 +471,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected HashSet<string> HashSetFromOptionalEnumerableStringParameter(IEnumerable<string> InEnumerableStrings)
 		{
-			InEnumerableStrings.TryGetNonEnumeratedCount(out int estimatedCount);
+			_ = InEnumerableStrings.TryGetNonEnumeratedCount(out int estimatedCount);
 			HashSet<string> hashSet = new(estimatedCount);
 			foreach (string s in InEnumerableStrings)
 			{

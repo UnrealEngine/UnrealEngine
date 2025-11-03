@@ -120,20 +120,20 @@ namespace UnrealBuildTool
 								string? Temp;
 								if (ParsedSection.TryGetValue("bIsConfidential", out Temp))
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bIsConfidential);
+									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bIsConfidential);
 								}
 								// unspecified means true for this property
 								NewInfo.bCanUseCrashReporter = true;
 								if (ParsedSection.TryGetValue("bCanUseCrashReporter", out Temp))
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bCanUseCrashReporter);
+									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bCanUseCrashReporter);
 								}
 
 								string HostKey = ConfigHierarchy.GetIniPlatformName(BuildHostPlatform.Current.Platform) + ":bIsEnabled";
 								string NormalKey = "bIsEnabled";
 								if (ParsedSection.TryGetValue(HostKey, out Temp) == true || ParsedSection.TryGetValue(NormalKey, out Temp) == true)
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bIsEnabled);
+									_ =ConfigHierarchy.TryParse(Temp, out NewInfo.bIsEnabled);
 								}
 
 								if (ParsedSection.TryGetValue("HardwareCompressionFormat", out NewInfo.HardwareCompressionFormat) == false)
@@ -144,7 +144,7 @@ namespace UnrealBuildTool
 								NewInfo.bNoAccountOverride = false;
 								if (ParsedSection.TryGetValue("bNoAccountOverride", out Temp))
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bNoAccountOverride);
+									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bNoAccountOverride);
 								}
 
 								// get a list of additional restricted folders

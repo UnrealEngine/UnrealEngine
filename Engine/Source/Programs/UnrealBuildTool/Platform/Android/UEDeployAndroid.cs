@@ -4842,7 +4842,11 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				string CompileSDKVersion = SDKAPILevel.Replace("android-", "");
 				string CompileSDKMin = UPL.ProcessPluginNode(NDKArch, "minimumSDKAPI", "");
 				int CompileSDKVersionInt = MinimumSDKLevel;
-				Int32.TryParse(CompileSDKVersion, out CompileSDKVersionInt);
+				if (!Int32.TryParse(CompileSDKVersion, out CompileSDKVersionInt))
+				{
+					Logger.LogError("Failed to parse SDK version from text '{SDKVersion}'", CompileSDKVersion);
+				}
+
 				if (!String.IsNullOrEmpty(CompileSDKMin))
 				{
 					if (!Int32.TryParse(CompileSDKVersion, out CompileSDKVersionInt))

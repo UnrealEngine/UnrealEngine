@@ -162,7 +162,7 @@ namespace UnrealBuildTool
 			UnrealTargetConfiguration Configuration = UnrealTargetConfiguration.Unknown;
 			if (ParseSubValue(PlatformConfiguration, "Configuration=", out ConfigurationName))
 			{
-				Enum.TryParse(ConfigurationName, out Configuration);
+				_ = Enum.TryParse(ConfigurationName, out Configuration);
 			}
 			if (Configuration == UnrealTargetConfiguration.Unknown)
 			{
@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 			EProjectType ProjectType = EProjectType.Any;
 			if (ParseSubValue(PlatformConfiguration, "ProjectType=", out ProjectTypeName))
 			{
-				Enum.TryParse(ProjectTypeName, out ProjectType);
+				_ = Enum.TryParse(ProjectTypeName, out ProjectType);
 			}
 			if (ProjectType == EProjectType.Unknown)
 			{

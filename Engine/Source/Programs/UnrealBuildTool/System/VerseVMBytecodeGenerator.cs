@@ -820,7 +820,7 @@ namespace UnrealBuildTool
 		public static void Generate(ILogger Logger, DirectoryReference Directory)
 		{
 			Logger.LogDebug($"VerseVMBytecodeGenerator.Generate, generating CPP headers in: '{Directory}'");
-			new VerseVMBytecodeGenerator(Logger, Directory);
+			_ = new VerseVMBytecodeGenerator(Logger, Directory);
 		}
 
 		void DefineOps()

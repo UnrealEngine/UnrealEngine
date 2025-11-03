@@ -1245,7 +1245,7 @@ namespace UnrealBuildTool
 					if (c != '.' && c != '_' && !Char.IsLetterOrDigit(c))
 					{
 						Trace.TraceWarning("Project name contains illegal characters (only letters, numbers, and underscore allowed); please replace [PROJECT] with a valid name");
-						ProjectName.Replace(c, '_');
+						ProjectName = ProjectName.Replace(c, '_');
 					}
 				}
 

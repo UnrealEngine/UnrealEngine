@@ -102,7 +102,8 @@ namespace UnrealBuildTool
 			string? IntermediateEnvironmentStr = Reader.ReadString();
 			if (IntermediateEnvironmentStr != null)
 			{
-				UnrealIntermediateEnvironment.TryParse(IntermediateEnvironmentStr, out IntermediateEnvironment);
+				// @TODO Should this log or throw on failure?
+				_ = UnrealIntermediateEnvironment.TryParse(IntermediateEnvironmentStr, out IntermediateEnvironment);
 			}
 
 			Arguments = ArgumentStrs == null ? null : new CommandLineArguments(ArgumentStrs);

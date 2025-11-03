@@ -959,7 +959,7 @@ namespace UnrealBuildTool
 				ReceiptProperty? SdkVersionProperty = Receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "SDK");
 				if (SdkVersionProperty != null)
 				{
-					VersionNumber.TryParse(SdkVersionProperty.Value, out SdkVersion);
+					_ = VersionNumber.TryParse(SdkVersionProperty.Value, out SdkVersion);
 				}
 			}
 			return SdkVersion;
