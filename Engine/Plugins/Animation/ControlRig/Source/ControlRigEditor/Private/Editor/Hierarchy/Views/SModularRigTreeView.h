@@ -19,10 +19,11 @@ class SModularRigTreeView : public STreeView<TSharedPtr<FModularRigHierarchyTree
 
 public:
 
-	static const FName Column_Module;
-	static const FName Column_Tags;
+	static const FName Column_ModuleName;
+	static const FName Column_Warnings;
 	static const FName Column_Connector;
-	static const FName Column_Buttons;
+	static const FName Column_Actions;
+	static const FName Column_ModuleClass;
 
 	SLATE_BEGIN_ARGS(SModularRigTreeView)
 		: _AutoScrollEnabled(false)
