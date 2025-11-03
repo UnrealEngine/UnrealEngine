@@ -17,14 +17,14 @@ namespace uLang
 namespace Private
 {
     template <typename BaseType, typename CallableType>
-    requires (TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value)
+    requires (std::is_convertible_v<typename TDecay<CallableType>::Type*, typename TDecay<BaseType>::Type*>)
     ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable) -> decltype((CallableType&&)Callable)
     {
         return (CallableType&&)Callable;
     }
 
     template <typename BaseType, typename CallableType>
-    requires (!TPointerIsConvertibleFromTo<typename TDecay<CallableType>::Type, typename TDecay<BaseType>::Type>::Value)
+    requires (!std::is_convertible_v<typename TDecay<CallableType>::Type*, typename TDecay<BaseType>::Type*>)
     ULANG_FORCEINLINE auto DereferenceIfNecessary(CallableType&& Callable) -> decltype(*(CallableType&&)Callable)
     {
         return *(CallableType&&)Callable;

@@ -1024,10 +1024,10 @@ public:
      * Casts TSPtrArray<T>& -> TSPtrArray<U>& if T is castable to U.
      */
     template<class OtherElementType, bool OtherAllowNull = AllowNull>
-    requires (TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull))
+    requires ((std::is_convertible_v<OtherElementType*, ElementType*> || std::is_convertible_v<ElementType*, OtherElementType*>) && (AllowNull == OtherAllowNull || OtherAllowNull))
     ULANG_FORCEINLINE TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() { return *reinterpret_cast<TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
     template<class OtherElementType, bool OtherAllowNull = AllowNull>
-    requires (TPointerIsStaticCastableFromTo<OtherElementType, ElementType>::Value && (AllowNull == OtherAllowNull || OtherAllowNull))
+    requires ((std::is_convertible_v<OtherElementType*, ElementType*> || std::is_convertible_v<ElementType*, OtherElementType*>) && (AllowNull == OtherAllowNull || OtherAllowNull))
     ULANG_FORCEINLINE const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() const { return *reinterpret_cast<const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
 
 public:
