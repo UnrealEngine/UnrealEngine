@@ -439,6 +439,11 @@ RENDERCORE_API bool UseNanite(EShaderPlatform ShaderPlatform, bool bCheckForAtom
 RENDERCORE_API bool AreNaniteFallbackMeshesEnabledForPlatform(const FStaticShaderPlatform Platform);
 
 /**
+* Returns true if classic (non-virtual) shadow map techniques are supported on the given shader platform.
+*/
+RENDERCORE_API bool DoesPlatformSupportClassicShadowMaps(EShaderPlatform Platform);
+
+/**
  * Returns true if Virtual Shadow Maps should be used for the given shader platform.
  * Note: Virtual Shadow Maps require Nanite support.
  */

@@ -4076,7 +4076,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 		ShadowDepthPassParameters->ProjectionMatrix = FMatrix44f::Identity;
 		ShadowDepthPassParameters->ViewMatrix = FMatrix44f::Identity;
 		ShadowDepthPassParameters->ShadowParams = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
-		ShadowDepthPassParameters->bRenderToVirtualShadowMap = true;
+		ShadowDepthPassParameters->ShadowDepthType = (uint32)EShadowDepthType::VSM;
 
 		ShadowDepthPassParameters->VirtualSmPageTable = PageTableRDG;
 		ShadowDepthPassParameters->PackedNaniteViews = GraphBuilder.CreateSRV(VirtualShadowViewsRDG);

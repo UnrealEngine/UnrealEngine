@@ -12,17 +12,6 @@
 #define SHADOW_DEPTH_SHADER 1
 #define USE_STENCIL_LOD_DITHER	0
 
-#ifndef ENABLE_NON_NANITE_VSM
-#error "ENABLE_NON_NANITE_VSM should be defined to either 0 or 1!"
-#endif
-
-
-#if ENABLE_NON_NANITE_VSM
-	#define VIRTUAL_SM_ENABLED (!(ONEPASS_POINTLIGHT_SHADOW || PERSPECTIVE_CORRECT_DEPTH))
-#else
-	#define VIRTUAL_SM_ENABLED 0
-#endif
-
 #include "Nanite/NanitePackedNaniteView.ush"
 #include "Common.ush"
 
@@ -39,23 +28,17 @@
 #include "/Engine/Generated/VertexFactory.ush"
 #include "ShadowDepthCommon.ush"
 
-
-#if VIRTUAL_SM_ENABLED
+#if SUPPORT_SHADOW_DEPTH_VSM
 #include "Nanite/NaniteDataDecode.ush"
 #include "SceneData.ush"
 #include "VirtualShadowMaps/VirtualShadowMapPageAccessCommon.ush"
 #endif
 
-#define SECONDARY_OCCLUSION			1
-
 void Main( 
 	FShadowDepthVSToPS Inputs,
-#if VIRTUAL_SM_ENABLED
-	nointerpolation uint PackedPageInfo : TEXCOORD8,
-#endif
 	in float4 SvPosition : SV_Position		// after all interpolators
-#if PERSPECTIVE_CORRECT_DEPTH
-	,out float OutDepth : SV_DEPTH
+#if SUPPORT_SHADOW_DEPTH_SPOT
+	, out float OutDepth : SV_DEPTH
 #endif
 	)
 {
@@ -94,7 +77,7 @@ void Main(
 	ClipLODTransition(SvPosition.xy);
 #endif
 
-#if PERSPECTIVE_CORRECT_DEPTH
+#if SUPPORT_SHADOW_DEPTH_SPOT
 	const float InvMaxSubjectDepth = PassStruct.ShadowParams.w;
 	Inputs.ShadowDepth = 1 - Inputs.ShadowDepth * InvMaxSubjectDepth;
 	Inputs.ShadowDepth += Inputs.DepthBias;
@@ -102,11 +85,11 @@ void Main(
 	OutDepth = saturate(Inputs.ShadowDepth);
 #endif
 
-#if ENABLE_NON_NANITE_VSM && VIRTUAL_TEXTURE_TARGET
+#if SUPPORT_SHADOW_DEPTH_VSM
 	uint2 vAddress = (uint2)SvPosition.xy;
 	float DeviceZ = SvPosition.z;
 
-	FPageInfo PageInfo = UnpackPageInfo( PackedPageInfo );
+	FPageInfo PageInfo = UnpackPageInfo( Inputs.PackedPageInfo );
 	FNaniteView NaniteView = UnpackNaniteView( PassStruct.PackedNaniteViews[ PageInfo.ViewId ] );
 
 	// Note: not the usual UB

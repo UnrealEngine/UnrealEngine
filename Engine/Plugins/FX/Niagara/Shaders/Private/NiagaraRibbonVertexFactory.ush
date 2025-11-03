@@ -109,7 +109,7 @@ struct FVertexFactoryInput
 	uint InterpVtxId					: SV_VertexID;
 
 	// Optional instance ID for vertex layered rendering
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && ONEPASS_POINTLIGHT_SHADOW && USING_VERTEX_SHADER_LAYER
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && SUPPORT_SHADOW_DEPTH_POINT && USING_VERTEX_SHADER_LAYER
 	#undef GetInstanceIdFromVF
 	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
 	uint InstanceId					: SV_InstanceID;
@@ -999,7 +999,7 @@ FVertexFactoryInput LoadVertexFactoryInputForDynamicUpdate(uint TriangleIndex, i
 		Input.InterpVtxId = NiagaraRibbonVFLooseParameters.IndexBuffer[Input.InterpVtxId];
 	}
 
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && ONEPASS_POINTLIGHT_SHADOW && USING_VERTEX_SHADER_LAYER
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && SUPPORT_SHADOW_DEPTH_POINT && USING_VERTEX_SHADER_LAYER
 	Input.InstanceId = 0;
 #endif
 	return Input;
@@ -1019,7 +1019,7 @@ FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexI
 	FTriangleBaseAttributes Tri = LoadTriangleBaseAttributes(TriangleIndex);
 	uint VertexId = Tri.Indices[VertexIndex];
 	Input.InterpVtxId = VertexId;
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && ONEPASS_POINTLIGHT_SHADOW && USING_VERTEX_SHADER_LAYER
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && SUPPORT_SHADOW_DEPTH_POINT && USING_VERTEX_SHADER_LAYER
 	Input.InstanceId = 0;
 #endif
 	return Input;
@@ -1128,7 +1128,7 @@ FVertexFactoryInput NiagaraVertexFactoryExport_InitVertexFactoryInput(uint Trian
 	Input.InterpVtxId = TriangleIndex * 3 + VertexIndex;
 	Input.InterpVtxId = NiagaraRibbonVFLooseParameters.IndexBuffer[Input.InterpVtxId];
 
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && ONEPASS_POINTLIGHT_SHADOW && USING_VERTEX_SHADER_LAYER
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && SUPPORT_SHADOW_DEPTH_POINT && USING_VERTEX_SHADER_LAYER
 	Input.InstanceId = 0;
 #endif
 	return Input;

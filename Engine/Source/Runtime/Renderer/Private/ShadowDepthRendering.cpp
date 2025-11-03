@@ -171,6 +171,8 @@ void SetupShadowDepthPassUniformBuffer(
 	ShadowDepthPassParameters.ShadowParams = FVector4f(ShadowInfo->GetShaderDepthBias(), bCSMCachingEnabled ? 0.0f : ShadowInfo->GetShaderSlopeDepthBias(), ShadowInfo->GetShaderMaxSlopeDepthBias(), ShadowInfo->bOnePassPointLightShadow ? 1 : ShadowInfo->InvMaxSubjectDepth);
 	ShadowDepthPassParameters.bClampToNearPlane = ShadowInfo->ShouldClampToNearPlane() ? 1.0f : 0.0f;
 
+	ShadowDepthPassParameters.ShadowDepthType = (uint32)ShadowInfo->GetShadowDepthType();
+
 	if (ShadowInfo->bOnePassPointLightShadow)
 	{
 		check(ShadowInfo->BorderSize == 0);
@@ -185,7 +187,6 @@ void SetupShadowDepthPassUniformBuffer(
 		}
 	}
 
-	ShadowDepthPassParameters.bRenderToVirtualShadowMap = false;
 	// Reference dummy data in the UB initially
 	const uint32 DummyPageTableElement = 0xFFFFFFFF;
 	ShadowDepthPassParameters.VirtualSmPageTable = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, DummyPageTableElement);
@@ -195,7 +196,7 @@ void SetupShadowDepthPassUniformBuffer(
 	ShadowDepthPassParameters.UncachedPageRectBounds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector4)));
 
 	FRDGTextureRef DepthBufferArray = GraphBuilder.CreateTexture( FRDGTextureDesc::Create2DArray( FIntPoint(4,4), PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV, 1 ), TEXT("Dummy-OutDepthBuffer") );
-
+	
 	ShadowDepthPassParameters.OutDepthBufferArray = GraphBuilder.CreateUAV( DepthBufferArray );
 }
 
@@ -212,6 +213,8 @@ void SetupShadowDepthPassUniformBuffer(
 
 	ShadowDepthPassParameters.ShadowParams = FVector4f(ShadowInfo->GetShaderDepthBias(), ShadowInfo->GetShaderSlopeDepthBias(), ShadowInfo->GetShaderMaxSlopeDepthBias(), ShadowInfo->InvMaxSubjectDepth);
 	ShadowDepthPassParameters.bClampToNearPlane = ShadowInfo->ShouldClampToNearPlane() ? 1.0f : 0.0f;
+
+	ShadowDepthPassParameters.ShadowDepthType = (uint32)ShadowInfo->GetShadowDepthType();
 
 	if (ShadowInfo->bOnePassPointLightShadow)
 	{
@@ -293,14 +296,6 @@ private:
 	LAYOUT_FIELD(FShaderParameter, bUseGpuSceneInstancing);
 };
 
-enum EShadowDepthVertexShaderMode
-{
-	VertexShadowDepth_PerspectiveCorrect,
-	VertexShadowDepth_OutputDepth,
-	VertexShadowDepth_OnePassPointLight,
-	VertexShadowDepth_VirtualShadowMap,
-};
-
 static TAutoConsoleVariable<int32> CVarSupportPointLightWholeSceneShadows(
 	TEXT("r.SupportPointLightWholeSceneShadows"),
 	1,
@@ -315,7 +310,6 @@ static bool MobileUsesPerspectiveCorrectShadowPermutation(EShaderPlatform Shader
 	return bMobileEnableMovableSpotlightShadows;
 }
 
-
 static TAutoConsoleVariable<int32> CVarDetectVertexShaderLayerAtRuntime(
 	TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"),
 	0,
@@ -323,11 +317,97 @@ static TAutoConsoleVariable<int32> CVarDetectVertexShaderLayerAtRuntime(
 	TEXT("Enabled by default for windows/SM5 as DX11 almost universally supports this at runtime."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+enum class EShadowDepthShaderMode
+{
+	PerspectiveCorrect,
+	OutputDepth,
+	OnePassPointLight,
+	VirtualShadowMap,
+	Combined,
+};
+
+// Returns bitfield of shadow depth types supported by the given shader mode
+// NOTE: By default any modes covered by the "Combined" mode will not be included as separate shader permutations,
+// and instead that mode will be used for any passes requesting the individual modes.
+static constexpr EShadowDepthType GetShadowDepthTypesForMode(EShadowDepthShaderMode Mode)
+{
+	switch (Mode)
+	{
+		case EShadowDepthShaderMode::PerspectiveCorrect: 	return EShadowDepthType::Spot;
+		case EShadowDepthShaderMode::OutputDepth: 			return EShadowDepthType::Directional;
+		case EShadowDepthShaderMode::OnePassPointLight: 	return EShadowDepthType::OnePassPoint;
+		case EShadowDepthShaderMode::VirtualShadowMap: 		return EShadowDepthType::VSM;
+		case EShadowDepthShaderMode::Combined: 				return EShadowDepthType::VSM | EShadowDepthType::OnePassPoint;
+		default: return EShadowDepthType::None;
+	}
+}
+
+static constexpr bool IsShadowDepthTypeInCombinedMode(EShadowDepthType Types)
+{
+	EShadowDepthType CombinedShadowDepthTypes = GetShadowDepthTypesForMode(EShadowDepthShaderMode::Combined);
+	// NOTE: This is slightly messy, but the shadow depth types for mesh passes get set to "VSM | Spot" or similar
+	// in the VSM case. In these cases we only need the VSM permutation, so using "Any" allows them to correctly
+	// route down to the combined permutation.
+	return EnumHasAnyFlags(CombinedShadowDepthTypes, Types);
+}
+
+static constexpr EShadowDepthType GetShadowDepthTypesThatRequirePS()
+{
+	return EShadowDepthType::VSM | EShadowDepthType::Spot;
+}
+
+// Returns a bitfield of shadow depth types supported on the given platform
+// TODO: Cache result for current platform...?
+EShadowDepthType GetPlatformSupportedShadowDepthTypes(EShaderPlatform Platform)
+{
+	// Compile VS layer permutation if RHI supports it unconditionally OR we have forced it on (default for DX11&12 at SM5)
+	static FShaderPlatformCachedIniValue<bool> DetectVertexShaderLayerRuntimeIniValue(TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"));
+	const bool bShouldCompileVSLayer = RHISupportsVertexShaderLayer(Platform) || DetectVertexShaderLayerRuntimeIniValue.Get(Platform) != 0;
+	
+	EShadowDepthType Types = EShadowDepthType::None;
+
+	if (!IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5))
+	{
+		// Mobile only needs OutputDepth, and optionally PerspectiveCorrect and OnePassPointLight
+		Types |= EShadowDepthType::Directional
+			| (MobileUsesPerspectiveCorrectShadowPermutation(Platform) ? EShadowDepthType::Spot : EShadowDepthType::None)
+			| (FReadOnlyCVARCache::EnablePointLightShadows(Platform) && bShouldCompileVSLayer ? EShadowDepthType::OnePassPoint : EShadowDepthType::None);
+	}
+	else
+	{
+		Types |= EShadowDepthType::Directional
+			| EShadowDepthType::Spot
+			| (bShouldCompileVSLayer ? EShadowDepthType::OnePassPoint : EShadowDepthType::None)
+			| (DoesPlatformSupportNonNaniteVirtualShadowMaps(Platform) ? EShadowDepthType::VSM : EShadowDepthType::None);
+	}
+
+	// If classic shadow maps are disabled at the platform/project level, remove those permutations
+	if (!DoesPlatformSupportClassicShadowMaps(Platform))
+	{
+		Types &= ~(EShadowDepthType::Directional | EShadowDepthType::Spot | EShadowDepthType::OnePassPoint);
+	}
+
+	return Types;
+}
+
+// Get the "effective" supported shadow depth types for a given mode given both the mode and platform support.
+EShadowDepthType GetEffectiveShadowDepthTypes(EShaderPlatform Platform, EShadowDepthShaderMode Mode)
+{
+	return GetShadowDepthTypesForMode(Mode) & GetPlatformSupportedShadowDepthTypes(Platform);
+}
+
+void SetEnvironmentDefinesForShadowDepthTypes(FShaderCompilerEnvironment& OutEnvironment, EShadowDepthType Types)
+{
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_VSM"), 			EnumHasAnyFlags(Types, EShadowDepthType::VSM));
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_DIRECTIONAL"), 	EnumHasAnyFlags(Types, EShadowDepthType::Directional));
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_SPOT"), 		EnumHasAnyFlags(Types, EShadowDepthType::Spot));
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_POINT"), 		EnumHasAnyFlags(Types, EShadowDepthType::OnePassPoint));
+}
 
 /**
 * A vertex shader for rendering the depth of a mesh.
 */
-template <EShadowDepthVertexShaderMode ShaderMode, bool bUsePositionOnlyStream>
+template <EShadowDepthShaderMode ShaderMode, bool bUsePositionOnlyStream>
 class TShadowDepthVS : public FShadowDepthVS
 {
 public:
@@ -335,36 +415,19 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		const EShaderPlatform Platform = Parameters.Platform;
-
-		static const auto SupportAllShaderPermutationsVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportAllShaderPermutations"));
-		const bool bForceAllPermutations = SupportAllShaderPermutationsVar && SupportAllShaderPermutationsVar->GetValueOnAnyThread() != 0;
-		const bool bSupportPointLightWholeSceneShadows = CVarSupportPointLightWholeSceneShadows.GetValueOnAnyThread() != 0 || bForceAllPermutations;
-
-		// Mobile only needs OutputDepth, and optionally PerspectiveCorrect and OnePassPointLight
-		if (!IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) &&
-			!(ShaderMode == VertexShadowDepth_OutputDepth || 
-				(ShaderMode == VertexShadowDepth_PerspectiveCorrect && MobileUsesPerspectiveCorrectShadowPermutation(Platform))
-					 || ((ShaderMode == VertexShadowDepth_OnePassPointLight) && FReadOnlyCVARCache::EnablePointLightShadows(Platform))))
+		EShadowDepthType ShadowDepthTypes = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		if (ShadowDepthTypes == EShadowDepthType::None)
 		{
 			return false;
 		}
 
-		// Compile VS layer permutation if RHI supports it unconditionally OR we have forced it on (default for DX11&12 at SM5)
-		static FShaderPlatformCachedIniValue<bool> DetectVertexShaderLayerRuntimeIniValue(TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"));
-		const bool bShouldCompileVSLayer = RHISupportsVertexShaderLayer(Platform) || DetectVertexShaderLayerRuntimeIniValue.Get(Platform) != 0;
-		if (ShaderMode == VertexShadowDepth_OnePassPointLight && !bShouldCompileVSLayer)
+		// Don't include this permutation if it is not the combined mode, but the depth types are covered by it
+		if (ShaderMode != EShadowDepthShaderMode::Combined && IsShadowDepthTypeInCombinedMode(ShadowDepthTypes))
 		{
 			return false;
 		}
 
-		if (ShaderMode == VertexShadowDepth_VirtualShadowMap && !DoesPlatformSupportNonNaniteVirtualShadowMaps(Platform))
-		{
-			return false;
-		}
-
-
-		//Note: This logic needs to stay in sync with UseDefaultMaterialForShadowDepth!
+		// Note: This logic needs to stay in sync with UseDefaultMaterialForShadowDepth!
 		return (Parameters.MaterialParameters.bIsSpecialEngineMaterial
 			// Masked and WPO materials need their shaders but cannot be used with a position only stream.
 			|| ((!Parameters.MaterialParameters.bWritesEveryPixelShadowPass || Parameters.MaterialParameters.bMaterialMayModifyMeshPosition) && !bUsePositionOnlyStream))
@@ -378,19 +441,21 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FShadowDepthVS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PERSPECTIVE_CORRECT_DEPTH"), (uint32)(ShaderMode == VertexShadowDepth_PerspectiveCorrect));
-		OutEnvironment.SetDefine(TEXT("ONEPASS_POINTLIGHT_SHADOW"), (uint32)(ShaderMode == VertexShadowDepth_OnePassPointLight));
+
+		EShadowDepthType Types = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		check(Types != EShadowDepthType::None);		// Should have been killed by ShouldCompilePermutation
+		SetEnvironmentDefinesForShadowDepthTypes(OutEnvironment, Types);
+		
 		OutEnvironment.SetDefine(TEXT("POSITION_ONLY"), (uint32)bUsePositionOnlyStream);
 
-		bool bEnableNonNaniteVSM = (ShaderMode == VertexShadowDepth_VirtualShadowMap);
-		OutEnvironment.SetDefine(TEXT("ENABLE_NON_NANITE_VSM"), bEnableNonNaniteVSM ? 1 : 0);
-		if (bEnableNonNaniteVSM)
+		if (EnumHasAnyFlags(Types, EShadowDepthType::VSM))
 		{
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		}
 
-		if (ShaderMode == VertexShadowDepth_OnePassPointLight)
+		if (EnumHasAnyFlags(Types, EShadowDepthType::OnePassPoint))
 		{
+			// TODO: This is possibly harmful for other shadow depth modes in the combined case
 			OutEnvironment.CompilerFlags.Add(CFLAG_VertexUseAutoCulling);
 		}
 	}
@@ -402,24 +467,16 @@ public:
 };
 
 #define IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(ShaderMode) \
-	typedef TShadowDepthVS<ShaderMode, false> TShadowDepthVS##ShaderMode; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVS##ShaderMode, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("Main"),       SF_Vertex);
+	typedef TShadowDepthVS<EShadowDepthShaderMode::ShaderMode, false> TShadowDepthVS##ShaderMode; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVS##ShaderMode, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("Main"), SF_Vertex); \
+	typedef TShadowDepthVS<EShadowDepthShaderMode::ShaderMode, true> TShadowDepthVSPositionOnly##ShaderMode; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSPositionOnly##ShaderMode, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
 
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_PerspectiveCorrect);
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_OutputDepth);
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_OnePassPointLight);
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_VirtualShadowMap);
-
-// Position only vertex shaders.
-typedef TShadowDepthVS<VertexShadowDepth_PerspectiveCorrect, true> TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly;
-typedef TShadowDepthVS<VertexShadowDepth_OutputDepth,        true> TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly;
-typedef TShadowDepthVS<VertexShadowDepth_OnePassPointLight,  true> TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly;
-typedef TShadowDepthVS<VertexShadowDepth_VirtualShadowMap,   true> TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly;
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly,        TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly,  TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly,   TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(PerspectiveCorrect);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(OutputDepth);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(OnePassPointLight);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VirtualShadowMap);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(Combined);
 
 /**
 * A pixel shader for rendering the depth of a mesh.
@@ -448,15 +505,7 @@ public:
 	FShadowDepthBasePS() = default;
 };
 
-enum EShadowDepthPixelShaderMode
-{
-	PixelShadowDepth_NonPerspectiveCorrect,
-	PixelShadowDepth_PerspectiveCorrect,
-	PixelShadowDepth_OnePassPointLight,
-	PixelShadowDepth_VirtualShadowMap
-};
-
-template <EShadowDepthPixelShaderMode ShaderMode>
+template <EShadowDepthShaderMode ShaderMode>
 class TShadowDepthPS : public FShadowDepthBasePS
 {
 	DECLARE_SHADER_TYPE(TShadowDepthPS, MeshMaterial);
@@ -464,23 +513,19 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		const EShaderPlatform Platform = Parameters.Platform;
-
-		// Mobile only needs NonPerspectiveCorrect, and optionally PerspectiveCorrect and OnePassPointLight
-		if (!IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) &&
-			!(ShaderMode == PixelShadowDepth_NonPerspectiveCorrect || 
-				(ShaderMode == PixelShadowDepth_PerspectiveCorrect && MobileUsesPerspectiveCorrectShadowPermutation(Platform))
-					|| ((ShaderMode == PixelShadowDepth_OnePassPointLight) && FReadOnlyCVARCache::EnablePointLightShadows(Platform))))
+		EShadowDepthType ShadowDepthTypes = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		if (ShadowDepthTypes == EShadowDepthType::None)
 		{
 			return false;
 		}
 
-		if (ShaderMode == PixelShadowDepth_VirtualShadowMap && !DoesPlatformSupportNonNaniteVirtualShadowMaps(Platform))
+		// Don't include this permutation if it is not the combined mode, but the depth types are covered by it
+		if (ShaderMode != EShadowDepthShaderMode::Combined && IsShadowDepthTypeInCombinedMode(ShadowDepthTypes))
 		{
 			return false;
 		}
 
-		bool bModeRequiresPS = ShaderMode == PixelShadowDepth_PerspectiveCorrect || ShaderMode == PixelShadowDepth_VirtualShadowMap;
+		const bool bModeRequiresPS = EnumHasAnyFlags(GetShadowDepthTypesThatRequirePS(), ShadowDepthTypes);
 
 		//Note: This logic needs to stay in sync with UseDefaultMaterialForShadowDepth!
 		return (Parameters.MaterialParameters.bIsSpecialEngineMaterial
@@ -497,13 +542,12 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FShadowDepthBasePS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PERSPECTIVE_CORRECT_DEPTH"), (uint32)(ShaderMode == PixelShadowDepth_PerspectiveCorrect));
-		OutEnvironment.SetDefine(TEXT("ONEPASS_POINTLIGHT_SHADOW"), (uint32)(ShaderMode == PixelShadowDepth_OnePassPointLight));
-		OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_TARGET"), (uint32)(ShaderMode == PixelShadowDepth_VirtualShadowMap));
 
-		bool bEnableNonNaniteVSM = (ShaderMode == PixelShadowDepth_VirtualShadowMap);
-		OutEnvironment.SetDefine(TEXT("ENABLE_NON_NANITE_VSM"), bEnableNonNaniteVSM ? 1 : 0);
-		if (bEnableNonNaniteVSM != 0)
+		EShadowDepthType Types = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		check(Types != EShadowDepthType::None);		// Should have been killed by ShouldCompilePermutation
+		SetEnvironmentDefinesForShadowDepthTypes(OutEnvironment, Types);		
+
+		if (EnumHasAnyFlags(Types, EShadowDepthType::VSM))
 		{
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		}
@@ -521,13 +565,14 @@ public:
 
 // typedef required to get around macro expansion failure due to commas in template argument list for TShadowDepthPixelShader
 #define IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(ShaderMode) \
-	typedef TShadowDepthPS<ShaderMode> TShadowDepthPS##ShaderMode; \
+	typedef TShadowDepthPS<EShadowDepthShaderMode::ShaderMode> TShadowDepthPS##ShaderMode; \
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TShadowDepthPS##ShaderMode,TEXT("/Engine/Private/ShadowDepthPixelShader.usf"),TEXT("Main"),SF_Pixel);
 
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_NonPerspectiveCorrect);
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_PerspectiveCorrect);
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_OnePassPointLight);
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_VirtualShadowMap);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PerspectiveCorrect);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(OutputDepth);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(OnePassPointLight);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(VirtualShadowMap);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(Combined);
 
 /**
  * Check if default material can be used for shadow depth rendering 
@@ -560,34 +605,81 @@ bool GetShadowDepthPassShaders(
 		&& Material.WritesEveryPixel(true, bVFTypeSupportsNullPixelShader)
 		&& !bMaterialModifiesMeshPosition;
 
-	// Use perspective correct shadow depths for shadow types which typically render low poly meshes into the shadow depth buffer.
-	// Depth will be interpolated to the pixel shader and written out, which disables HiZ and double speed Z.
-	// Directional light shadows use an ortho projection and can use the non-perspective correct path without artifacts.
-	// One pass point lights don't output a linear depth, so they are already perspective correct.
-	bool bUsePerspectiveCorrectShadowDepths = !EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Directional | EShadowDepthType::OnePassPoint);
-	bool bOnePassPointLightShadow = EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::OnePassPoint);
-
-	bool bVirtualShadowMap = EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::VSM);
-	if (bVirtualShadowMap)
-	{
-		bUsePerspectiveCorrectShadowDepths = false;
-		bOnePassPointLightShadow = false;
-	}
+	const EShaderPlatform Platform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 	FMaterialShaderTypes ShaderTypes;
 
-	// Vertex related shaders
-	if (bOnePassPointLightShadow)
+	const bool bUseCombinedMode = IsShadowDepthTypeInCombinedMode(ShadowDepthType);
+
+	// Vertex shaders
+	if (bUseCombinedMode)
 	{
-		if (DoesRuntimeSupportOnePassPointLightShadows(GShaderPlatformForFeatureLevel[FeatureLevel]))
+		if (bPositionOnlyVS)
 		{
-			if (bPositionOnlyVS)
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::Combined, true>>();
+		}
+		else
+		{
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::Combined, false>>();
+		}
+	}
+	else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::VSM))
+	{
+		if (bPositionOnlyVS)
+		{
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::VirtualShadowMap, true>>();
+		}
+		else
+		{
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::VirtualShadowMap, false>>();
+		}
+	}
+	else
+	{
+		// Classic shadow map techniques. If disabled, we bail as we can't render this batch.
+		if (!DoesPlatformSupportClassicShadowMaps(Platform))
+		{
+			return false;
+		}
+
+		if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::OnePassPoint))
+		{
+			if (DoesRuntimeSupportOnePassPointLightShadows(Platform))
 			{
-				ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OnePassPointLight, true>>();
+				if (bPositionOnlyVS)
+				{
+					ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OnePassPointLight, true>>();
+				}
+				else
+				{
+					ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OnePassPointLight, false>>();
+				}
 			}
 			else
 			{
-				ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OnePassPointLight, false>>();
+				return false;
+			}
+		}
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Spot))
+		{
+			if (bPositionOnlyVS)
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::PerspectiveCorrect, true>>();
+			}
+			else
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::PerspectiveCorrect, false>>();
+			}
+		}
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Directional))
+		{
+			if (bPositionOnlyVS)
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OutputDepth, true>>();
+			}
+			else
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OutputDepth, false>>();
 			}
 		}
 		else
@@ -595,59 +687,35 @@ bool GetShadowDepthPassShaders(
 			return false;
 		}
 	}
-	else if (bVirtualShadowMap)
-	{
-		if (bPositionOnlyVS)
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_VirtualShadowMap, true>>();
-		}
-		else
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_VirtualShadowMap, false>>();
-		}
-	}
-	else if (bUsePerspectiveCorrectShadowDepths)
-	{
-		if (bPositionOnlyVS)
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_PerspectiveCorrect, true>>();
-		}
-		else
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_PerspectiveCorrect, false>>();
-		}
-	}
-	else
-	{
-		if (bPositionOnlyVS)
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OutputDepth, true>>();
-		}
-		else
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OutputDepth, false>>();
-		}
-	}
 
 	// Pixel shaders
-	const bool bNullPixelShader = Material.WritesEveryPixel(true, bVFTypeSupportsNullPixelShader) && !bUsePerspectiveCorrectShadowDepths && !bVirtualShadowMap && bVFTypeSupportsNullPixelShader;
+	const bool bNullPixelShader = 
+		bVFTypeSupportsNullPixelShader &&
+		Material.WritesEveryPixel(true, bVFTypeSupportsNullPixelShader) &&
+		!EnumHasAnyFlags(GetShadowDepthTypesThatRequirePS(), ShadowDepthType);
+
 	if (!bNullPixelShader)
 	{
-		if (bVirtualShadowMap)
+		// TODO: Move this around to the same branch above, just respect NullPixelShader as appropriate
+		if (bUseCombinedMode)
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_VirtualShadowMap>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::Combined>>();
 		}
-		else if (bUsePerspectiveCorrectShadowDepths)
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::VSM))
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_PerspectiveCorrect>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::VirtualShadowMap>>();
 		}
-		else if (bOnePassPointLightShadow)
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::OnePassPoint))
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_OnePassPointLight>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::OnePassPointLight>>();
+		}
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Spot))
+		{
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::PerspectiveCorrect>>();
 		}
 		else
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_NonPerspectiveCorrect>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::OutputDepth>>();
 		}
 	}
 

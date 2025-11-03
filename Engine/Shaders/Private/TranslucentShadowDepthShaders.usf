@@ -34,7 +34,7 @@ void SetShadowDepthOutputs(float4 WorldPosition, out float4 OutPosition, out flo
 		OutPosition.w = 1.0f;
 	}
 
-	#if PERSPECTIVE_CORRECT_DEPTH
+	#if SUPPORT_SHADOW_DEPTH_SPOT
 		ShadowDepth = OutPosition.z;
 	#else
 		float InvMaxSubjectDepth = TranslucentDepthPass.InvMaxSubjectDepth;
@@ -120,7 +120,7 @@ void MainOpacityPS(
 
 	Density *= GetMaterialTranslucentShadowDensityScale();
 
-#if PERSPECTIVE_CORRECT_DEPTH
+#if SUPPORT_SHADOW_DEPTH_SPOT
 	/** Used to normalize the outputted depth */
 	Inputs.ShadowDepth *= TranslucentDepthPass.InvMaxSubjectDepth;
 #endif

@@ -87,7 +87,7 @@ enum class EShadowDepthType
 	None = 0,
 	VSM = 1 << 0,
 	Directional = 1 << 1,
-	Point = 1 << 2,
+	Spot = 1 << 2,
 	OnePassPoint = 1 << 3
 };
 
@@ -254,7 +254,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FShadowDepthPassUniformParameters,)
 	SHADER_PARAMETER(float, bClampToNearPlane)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, ShadowViewProjectionMatrices, [6])
 	SHADER_PARAMETER_ARRAY(FMatrix44f, ShadowViewMatrices, [6])
-	SHADER_PARAMETER(int, bRenderToVirtualShadowMap)
+	SHADER_PARAMETER(uint32, ShadowDepthType)
 
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VirtualSmPageTable)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPackedNaniteView >, PackedNaniteViews)
@@ -270,6 +270,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileShadowDepthPassUniformParameters, RE
 	SHADER_PARAMETER(FVector4f, ShadowParams)
 	SHADER_PARAMETER(float, bClampToNearPlane)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, ShadowViewProjectionMatrices, [6])
+	SHADER_PARAMETER(uint32, ShadowDepthType)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /**
@@ -796,7 +797,7 @@ public:
 		}
 		else
 		{
-			ShadowDepthType |= EShadowDepthType::Point;
+			ShadowDepthType |= EShadowDepthType::Spot;
 		}
 
 		return ShadowDepthType;
