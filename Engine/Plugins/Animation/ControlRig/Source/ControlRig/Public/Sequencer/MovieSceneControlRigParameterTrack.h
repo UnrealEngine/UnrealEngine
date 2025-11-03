@@ -85,14 +85,17 @@ public:
 	virtual bool GetFbxCurveDataFromChannelMetadata(const FMovieSceneChannelMetaData& MetaData, FControlRigFbxCurveData& OutCurveData) override;
 #endif // WITH_EDITOR
 
+	CONTROLRIG_API void BindControlRigDelegates();
+private:
+	void UnbindControlRigDelegates();
+	void BindGameWorldControlRigDelegates(UControlRig* GameWorldControlRig);
+	void UnbindGameWorldControlRigDelegates(UControlRig* GameWorldControlRig);
+	
 	//UControlRig Delegates
-	void HandleOnPreConstruct_GameThread();
-	void HandleOnPreConstruct(UControlRig* Subject, const FName& InEventName);
+	void HandleOnPreConstruct_AnyThread(UControlRig* Subject, const FName& InEventName);
 	void HandleOnPostConstructed_GameThread();
 	void HandleOnPostConstructed(UControlRig* Subject, const FName& InEventName);
 
-	CONTROLRIG_API void BindControlRigDelegates();
-	void UnbindControlRigDelegates();
 
 #if WITH_EDITOR
 	void HandlePackageDone(const FEndLoadPackageContext& Context);
@@ -146,7 +149,7 @@ public:
 	CONTROLRIG_API class UMovieSceneSection* FindOrAddSection(FFrameNumber Time, bool& bSectionAdded);
 
 	/**
-	 * Set the section we want to key and recieve globally changed values.
+	 * Set the section we want to key and receive globally changed values.
 	 *
 	 * @param Section The section that changes.
 	 */
@@ -154,7 +157,7 @@ public:
 	virtual void SetSectionToKey(UMovieSceneSection* Section) override;
 
 	/**
-	 * Finds a section we want to key and recieve globally changed values.
+	 * Finds a section we want to key and receive globally changed values.
 	 * @return The Section that changes.
 	 */
 	virtual UMovieSceneSection* GetSectionToKey() const override;
@@ -177,7 +180,7 @@ public:
 	IMovieSceneConstrainedSection::FConstraintChannelAddedEvent& ConstraintChannelAdded() { return OnConstraintChannelAdded; }
 
 	CONTROLRIG_API void UpdateControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides);
-	CONTROLRIG_API void ApplyControlRigSettingsOverrides();
+	CONTROLRIG_API void ApplyControlRigSettingsOverrides(UControlRig* InControlRig);
 	
 public:
 	CONTROLRIG_API TArray<FName> GetControlsWithDifferentRotationOrders() const;
@@ -261,7 +264,7 @@ public:
 	static CONTROLRIG_API FColor LayeredRigTrackColor;
 
 public:
-	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld);
+	UControlRig* GetGameWorldControlRig(UWorld* InWorld);
 	bool IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld = false) const;
     
 private:
