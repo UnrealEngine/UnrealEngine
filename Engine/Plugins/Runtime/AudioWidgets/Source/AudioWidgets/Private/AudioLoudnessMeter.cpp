@@ -120,11 +120,14 @@ namespace AudioWidgets
 
 	void FAudioLoudnessMeter::Teardown()
 	{
-		if (LKFSAnalyzer.IsValid() && LKFSAnalyzer->IsValidLowLevel())
+		if (UObjectInitialized() && LKFSAnalyzer.IsValid() && LKFSAnalyzer->IsValidLowLevel())
 		{
 			LKFSAnalyzer->StopAnalyzing();
 			ReleaseLKFSAnalyzer();
 		}
+
+		LatestOverallLKFSResultsDelegateHandle.Reset();
+		LKFSAnalyzer.Reset();
 
 		AudioBus.Reset();
 		LKFSSettings.Reset();
