@@ -209,12 +209,12 @@ namespace JobDriver.Tests.Execution
 
 			IReadOnlyDictionary<string, string> envVars = executor.GetEnvVars();
 			Assert.AreEqual("1", envVars["IsBuildMachine"]);
-			Assert.AreEqual(_workspace.DirectoryPath.FullName, envVars["uebp_LOCAL_ROOT"]);
+			Assert.AreEqual(_workspace.SyncDir.FullName, envVars["uebp_LOCAL_ROOT"]);
 			Assert.AreEqual(batch.StreamName, envVars["uebp_BuildRoot_P4"]);
 			Assert.AreEqual("++UE5+Main", envVars["uebp_BuildRoot_Escaped"]);
 			Assert.AreEqual("1", envVars["uebp_CL"]);
 			Assert.AreEqual("0", envVars["uebp_CodeCL"]);
-			Assert.AreEqual(_autoSdkWorkspace.DirectoryPath.FullName, envVars["UE_SDKS_ROOT"]);
+			Assert.AreEqual(_autoSdkWorkspace.SyncDir.FullName, envVars["UE_SDKS_ROOT"]);
 
 			await executor.FinalizeAsync(_logger, CancellationToken.None);
 		}
@@ -254,7 +254,7 @@ namespace JobDriver.Tests.Execution
 
 		private static void AssertWorkspaceFile(IWorkspaceMaterializer workspace, string relativePath, string expectedContent)
 		{
-			DirectoryReference workspaceDir = workspace.DirectoryPath;
+			DirectoryReference workspaceDir = workspace.SyncDir;
 			Assert.AreEqual(expectedContent, File.ReadAllText(Path.Join(workspaceDir.FullName, relativePath)));
 		}
 	}

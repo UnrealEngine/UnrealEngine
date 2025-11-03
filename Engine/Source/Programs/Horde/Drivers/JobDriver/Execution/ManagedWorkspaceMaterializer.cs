@@ -29,7 +29,10 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	private readonly ILogger _logger;
 
 	/// <inheritdoc/>
-	public DirectoryReference DirectoryPath => _workspace.WorkspaceDir;
+	public DirectoryReference SyncDir => _workspace.WorkspaceDir;
+	
+	/// <inheritdoc/>
+	public DirectoryReference BaseDir => _workspace.MetadataDir;
 	
 	/// <inheritdoc/>
 	public string Name => TypeName;
@@ -137,6 +140,13 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 			using IPerforceConnection perforceClient = await PerforceConnection.CreateAsync(_workspace.PerforceSettings, _logger);
 			await _workspace.CleanAsync(perforceClient, cancellationToken);
 		}
+	}
+
+	/// <inheritdoc/>
+	public Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken)
+	{
+		// Implemented in PerforceExecutor.ConformAsync
+		return Task.CompletedTask;
 	}
 
 	/// <summary>

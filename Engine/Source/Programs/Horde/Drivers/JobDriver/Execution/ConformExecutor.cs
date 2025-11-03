@@ -19,17 +19,20 @@ namespace JobDriver.Execution
 		readonly DirectoryReference _workingDir;
 		readonly AgentId _agentId;
 		readonly LeaseId _leaseId;
+		readonly IEnumerable<IWorkspaceMaterializerFactory> _materializerFactories;
 		readonly ConformTask _conformTask;
 		readonly DriverSettings _driverSettings;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
-		public ConformExecutor(IHordeClient hordeClient, DirectoryReference workingDir, AgentId agentId, LeaseId leaseId, ConformTask conformTask, DriverSettings driverSettings, Tracer tracer, ILogger logger)
+		public ConformExecutor(IHordeClient hordeClient, IEnumerable<IWorkspaceMaterializerFactory> materializerFactories,
+			DirectoryReference workingDir, AgentId agentId, LeaseId leaseId, ConformTask conformTask, DriverSettings driverSettings, Tracer tracer, ILogger logger)
 		{
 			_hordeClient = hordeClient;
 			_workingDir = workingDir;
 			_agentId = agentId;
 			_leaseId = leaseId;
+			_materializerFactories = materializerFactories;
 			_conformTask = conformTask;
 			_driverSettings = driverSettings;
 			_tracer = tracer;
@@ -61,16 +64,32 @@ namespace JobDriver.Execution
 				bool isPerforceExecutor = _driverSettings.Executor.Equals(PerforceExecutor.Name, StringComparison.OrdinalIgnoreCase);
 				bool isWorkspaceExecutor = _driverSettings.Executor.Equals(WorkspaceExecutor.Name, StringComparison.OrdinalIgnoreCase);
 
+				List<RpcAgentWorkspace> managedWorkspaces = pendingWorkspaces.Where(x => PerforceExecutor.GetMaterializerName(x.Method) != PerforceExecutor.Name).ToList();
+				List<RpcAgentWorkspace> perforceWorkspaces = pendingWorkspaces.Where(x => PerforceExecutor.GetMaterializerName(x.Method) == PerforceExecutor.Name).ToList();
+				
 				// When using WorkspaceExecutor, only job options can override exact materializer to use
 				// It will default to ManagedWorkspaceMaterializer, which is compatible with the conform call below
 				// Therefore, compatibility is assumed for now. Exact materializer to use should be changed to a per workspace setting.
 				// See WorkspaceExecutorFactory.CreateExecutor
 				bool isExecutorConformCompatible = isPerforceExecutor || isWorkspaceExecutor;
 
+				if (managedWorkspaces.Count > 0 && perforceWorkspaces.Count > 0)
+				{
+					_logger.LogInformation("Agent contains a mix of workspace materializers:\n{ManagedWorkspaces}\n{PerforceWorkspaces}",
+						managedWorkspaces, perforceWorkspaces);
+				}
+
 				// Run the conform task
 				if (isExecutorConformCompatible && _driverSettings.PerforceExecutor.RunConform)
 				{
-					await PerforceExecutor.ConformAsync(_workingDir, pendingWorkspaces, removeUntrackedFiles, _tracer, _logger, cancellationToken);
+					if (managedWorkspaces.Count > 0)
+					{
+						await PerforceExecutor.ConformAsync(_workingDir, managedWorkspaces, removeUntrackedFiles, _tracer, _logger, cancellationToken);	
+					}
+					if (perforceWorkspaces.Count > 0)
+					{
+						await PerforceExecutor.ConformMaterializersAsync(_materializerFactories, _workingDir, perforceWorkspaces, removeUntrackedFiles, _tracer, _logger, cancellationToken);	
+					}
 				}
 				else
 				{

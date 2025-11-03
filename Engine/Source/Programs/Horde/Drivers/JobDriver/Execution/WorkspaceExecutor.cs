@@ -61,7 +61,7 @@ namespace JobDriver.Execution
 				await _workspace.SyncAsync(Batch.Change, Batch.PreflightChange, new SyncOptions(), cancellationToken);
 
 				// TODO: Purging of cache for ManagedWorkspace did happen here in WorkspaceInfo
-				DeleteCachedBuildGraphManifests(_workspace.DirectoryPath, logger);
+				DeleteCachedBuildGraphManifests(_workspace.SyncDir, logger);
 			}
 
 			// Remove all the local settings directories
@@ -72,12 +72,12 @@ namespace JobDriver.Execution
 			{
 				string escapedStreamName = Regex.Replace(Batch.StreamName, "[^a-zA-Z0-9_-]", "+");
 				_sharedStorageDir = DirectoryReference.Combine(new DirectoryReference(Batch.TempStorageDir), escapedStreamName, $"CL {Batch.Change} - Job {JobId}");
-				CopyAutomationTool(_sharedStorageDir, _workspace.DirectoryPath, logger);
+				CopyAutomationTool(_sharedStorageDir, _workspace.SyncDir, logger);
 			}
 
 			// Set any non-materializer specific environment variables for jobs
 			_envVars["IsBuildMachine"] = "1";
-			_envVars["uebp_LOCAL_ROOT"] = GetUnrealRootDirectoryFromWorkspace(_workspace.DirectoryPath).FullName;
+			_envVars["uebp_LOCAL_ROOT"] = GetUnrealRootDirectoryFromWorkspace(_workspace.SyncDir).FullName;
 			_envVars["uebp_BuildRoot_P4"] = Batch.StreamName;
 			_envVars["uebp_BuildRoot_Escaped"] = Batch.StreamName.Replace('/', '+');
 			_envVars["uebp_CL"] = Batch.Change.ToString();
@@ -90,7 +90,7 @@ namespace JobDriver.Execution
 
 			if (_autoSdkWorkspace != null)
 			{
-				_envVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.DirectoryPath.FullName;
+				_envVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.SyncDir.FullName;
 			}
 		}
 
@@ -98,7 +98,7 @@ namespace JobDriver.Execution
 		protected override async Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Loop back to JobExecutor's SetupAsync again, but with workspace and shared storage dir set
-			DirectoryReference workspaceDir = _workspace.DirectoryPath;
+			DirectoryReference workspaceDir = _workspace.SyncDir;
 			return await SetupAsync(step, workspaceDir, _workspace.IsPerforceWorkspace, GetLogger(logger), cancellationToken);
 		}
 
@@ -106,14 +106,14 @@ namespace JobDriver.Execution
 		protected override async Task<bool> ExecuteAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Loop back to JobExecutor's ExecuteAsync again, but with workspace and shared storage dir set
-			DirectoryReference workspaceDir = _workspace.DirectoryPath;
+			DirectoryReference workspaceDir = _workspace.SyncDir;
 			return await ExecuteAsync(step, workspaceDir, _workspace.IsPerforceWorkspace, GetLogger(logger), cancellationToken);
 		}
 
 		/// <inheritdoc/>
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
-			DirectoryReference workspaceDir = _workspace.DirectoryPath;
+			DirectoryReference workspaceDir = _workspace.SyncDir;
 			await ExecuteLeaseCleanupScriptAsync(workspaceDir, logger);
 			await TerminateProcessesAsync(TerminateCondition.AfterBatch, logger);
 

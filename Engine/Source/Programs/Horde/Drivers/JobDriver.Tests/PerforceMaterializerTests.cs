@@ -9,9 +9,11 @@ using System.Threading.Tasks;
 using EpicGames.Perforce.Fixture;
 using HordeCommon.Rpc.Messages;
 using JobDriver.Execution;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpenTelemetry.Trace;
+using FileSet = System.Collections.Generic.HashSet<(string clientFile, long size, string digest)>;
 
 namespace JobDriver.Tests;
 
@@ -20,6 +22,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 {
 	private static Tracer NoOpTracer { get; } = TracerProvider.Default.GetTracer("NoOp");
 	private static int s_idCounter = 0;
+	private readonly (string clientFile, long size, string digest, string content) _untrackedFile = ("random.txt", 11, "3E25960A79DBC69B674CD4EC67A72C62", "Hello world");
 
 	[TestMethod]
 	public async Task WalkChangeListsWithReusedMaterializerAsync()
@@ -31,18 +34,18 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		foreach (StreamState ss in states)
 		{
 			await pm.SyncAsync(ss.Cl, ss.ShelvedCl, new SyncOptions(), ct);
-			Fixture.StreamFooMain.GetChangelist(ss.ShelvedCl > 0 ? ss.ShelvedCl : ss.Cl).AssertDepotFiles(pm.DirectoryPath.FullName);
+			Fixture.StreamFooMain.GetChangelist(ss.ShelvedCl > 0 ? ss.ShelvedCl : ss.Cl).AssertDepotFiles(pm.SyncDir.FullName);
 			await pm.FinalizeAsync(ct);
 		}
 	}
 
 	[TestMethod]
-	public async Task SyncLatestAsync()
+	public async Task Sync_Latest_Async()
 	{
 		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
 		
 		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.DirectoryPath.FullName);
+		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
@@ -50,19 +53,86 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	}
 	
 	[TestMethod]
+	public async Task Sync_SameChangelistTwice_Async()
+	{
+		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		
+		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.SyncDir.FullName);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(IWorkspaceMaterializer.LatestChangeNumber, state!.Changelist);
+	}
+	
+	[TestMethod]
 	[Ignore] // Views not implemented
 	public async Task SyncWithViewAsync()
 	{
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain, view: ["-/Data/...", "/Data/moredata.txt"]);
-		
+		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
 		await pm.SyncAsync(7, -1, new SyncOptions(), CancellationToken.None);
 		ChangelistFixture cl = Fixture.StreamFooMain.GetChangelist(7);
 		ChangelistFixture clWithView = new (cl.Number, cl.Description, cl.StreamFiles.Where(x => x.ClientFile != "Data/data.txt").ToList());
-		clWithView.AssertDepotFiles(pm.DirectoryPath.FullName);
+		clWithView.AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(CancellationToken.None);
 		
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
 		Assert.AreEqual(7, state!.Changelist);
+	}
+	
+	[TestMethod]
+	public async Task Conform_RemoveUntracked_Async()
+	{
+		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
+		await File.WriteAllTextAsync(Path.Join(pm.SyncDir.FullName, _untrackedFile.clientFile), _untrackedFile.content);
+		
+		await pm.ConformAsync(true, CancellationToken.None);
+		Fixture.StreamFooMain.Head.AssertDepotFiles(pm.SyncDir.FullName);
+	}
+	
+	[TestMethod]
+	public async Task Conform_KeepUntracked_Async()
+	{
+		// Arrange
+		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
+		await File.WriteAllTextAsync(Path.Join(pm.SyncDir.FullName, _untrackedFile.clientFile), _untrackedFile.content);
+		
+		// Act
+		await pm.ConformAsync(false, CancellationToken.None);
+		
+		// Assert
+		(FileSet localFiles, FileSet expectedFiles) = Fixture.StreamFooMain.Head.GetFileSets(pm.SyncDir.FullName);
+		expectedFiles.Add((_untrackedFile.clientFile, _untrackedFile.size, _untrackedFile.digest));
+		ChangelistFixture.AssertFileSets(localFiles, expectedFiles);
+	}
+	
+	[TestMethod]
+	[DataRow(true, DisplayName = "Remove untracked files")]
+	[DataRow(false, DisplayName = "Keep untracked files")]
+	public async Task Conform_EndToEnd_Async(bool removeUntrackedFiles )
+	{
+		string identifier = "end-to-end";
+		RpcAgentWorkspace raw = new ()
+		{
+			ServerAndPort = PerforceConnection.ServerAndPort,
+			UserName = PerforceConnection.UserName,
+			Password = PerforceConnection.Settings.Password,
+			Identifier = $"{TestGuid}-{identifier}",
+			Stream = Fixture.StreamFooMain.Root,
+			Method = "name=perforce"
+		};
+		
+		ILogger logger = LoggerFactory.CreateLogger("PM");
+		ServiceCollection services = [];
+		services.AddSingleton<ILogger<PerforceMaterializer>>(x => LoggerFactory.CreateLogger<PerforceMaterializer>());
+		services.AddSingleton<Tracer>(x => NoOpTracer);
+		IServiceProvider serviceProvider = services.BuildServiceProvider();
+		List<IWorkspaceMaterializerFactory> factories = [new PerforceMaterializerFactory(serviceProvider)];
+		
+		await PerforceExecutor.ConformMaterializersAsync(factories, TempDir, [raw], removeUntrackedFiles, NoOpTracer, logger, CancellationToken.None);
 	}
 	
 	private const string Stream = "//Foo/Main";
@@ -170,7 +240,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	private static async Task SyncToStateAsync(PerforceMaterializer pm, StreamState state, CancellationToken cancellationToken)
 	{
 		await pm.SyncAsync(state.Cl, state.ShelvedCl, new SyncOptions(), cancellationToken);
-		state.Stream.GetChangelist(state.ShelvedCl > 0 ? state.ShelvedCl : state.Cl).AssertDepotFiles(pm.DirectoryPath.FullName);
+		state.Stream.GetChangelist(state.ShelvedCl > 0 ? state.ShelvedCl : state.Cl).AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(cancellationToken);
 		
 		PerforceMaterializer.State? pmState = await pm.LoadStateForTestAsync(cancellationToken);

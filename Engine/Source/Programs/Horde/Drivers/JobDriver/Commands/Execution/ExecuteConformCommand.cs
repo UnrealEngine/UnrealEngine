@@ -32,12 +32,14 @@ namespace JobDriver.Commands.Execution
 		public DirectoryReference WorkingDir { get; set; } = null!;
 
 		readonly HordeClientFactory _hordeClientFactory;
+		readonly IEnumerable<IWorkspaceMaterializerFactory> _materializerFactories;
 		readonly IOptions<DriverSettings> _driverSettings;
 		readonly Tracer _tracer;
 
-		public ExecuteConformCommand(HordeClientFactory hordeClientFactory, IOptions<DriverSettings> driverSettings, Tracer tracer)
+		public ExecuteConformCommand(HordeClientFactory hordeClientFactory, IEnumerable<IWorkspaceMaterializerFactory> materializerFactories, IOptions<DriverSettings> driverSettings, Tracer tracer)
 		{
 			_hordeClientFactory = hordeClientFactory;
+			_materializerFactories = materializerFactories;
 			_driverSettings = driverSettings;
 			_tracer = tracer;
 		}
@@ -50,7 +52,7 @@ namespace JobDriver.Commands.Execution
 
 			await using HordeClient hordeClient = _hordeClientFactory.Create();
 
-			ConformExecutor conformExecutor = new ConformExecutor(hordeClient, WorkingDir, AgentId, LeaseId, conformTask, _driverSettings.Value, _tracer, logger);
+			ConformExecutor conformExecutor = new ConformExecutor(hordeClient, _materializerFactories, WorkingDir, AgentId, LeaseId, conformTask, _driverSettings.Value, _tracer, logger);
 			await conformExecutor.ExecuteAsync(CancellationToken.None);
 
 			return 0;

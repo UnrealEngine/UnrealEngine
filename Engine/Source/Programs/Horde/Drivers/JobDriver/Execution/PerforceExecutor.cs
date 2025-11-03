@@ -2,6 +2,7 @@
 
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Web;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using EpicGames.Perforce.Managed;
@@ -425,6 +426,157 @@ namespace JobDriver.Execution
 				{
 					perforceConnection.Dispose();
 				}
+			}
+		}
+
+		internal static string? GetMaterializerName(string method)
+		{
+			if (!String.IsNullOrEmpty(method))
+			{
+				string? materializerName = HttpUtility.ParseQueryString(method)["name"];
+				if (materializerName != null)
+				{
+					return materializerName;
+				}
+			}
+
+			return null;
+		}
+
+		public static async Task ConformMaterializersAsync(
+			IEnumerable<IWorkspaceMaterializerFactory> factories,
+			DirectoryReference rootDir,
+			IList<RpcAgentWorkspace> workspaces,
+			bool removeUntrackedFiles,
+			Tracer tracer,
+			ILogger logger,
+			CancellationToken cancellationToken)
+		{
+			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(PerforceExecutor)}.{nameof(ConformMaterializersAsync)}");
+			span.SetAttribute("horde.perforce.workspaces", String.Join(',', workspaces.Select(x => x.Identifier)));
+			span.SetAttribute("horde.perforce.remove_untracked", removeUntrackedFiles);
+
+			WorkspaceMaterializerFactory factory = new(factories);
+			
+			// Make workspaces for all the unique configurations on this agent
+			List<IWorkspaceMaterializer> materializers = [];
+			
+			// Set up all the materializers
+			logger.LogInformation("Workspaces:");
+			foreach (RpcAgentWorkspace workspace in workspaces)
+			{
+				logger.LogInformation("  Identifier={Identifier}, Stream={StreamName}, Incremental={Incremental} Method={Method} Partitioned={Partitioned}",
+					workspace.Identifier, workspace.Stream, workspace.Incremental, workspace.Method, workspace.Partitioned);
+				
+				string? materializerName = GetMaterializerName(workspace.Method);
+				if (materializerName != null)
+				{
+					materializers.Add(await factory.CreateMaterializerOrThrowAsync(materializerName, workspace, rootDir, false, cancellationToken));	
+				}
+			}
+			
+			// TODO: Remove unused clients
+
+			// Delete all the directories that aren't a workspace root
+			if (DirectoryReference.Exists(rootDir))
+			{
+				// Delete all the files in the root
+				foreach (FileInfo file in rootDir.ToDirectoryInfo().EnumerateFiles())
+				{
+					FileUtils.ForceDeleteFile(file);
+				}
+
+				// Build a set of directories to protect
+				HashSet<DirectoryReference> protectDirs = [];
+				protectDirs.Add(DirectoryReference.Combine(rootDir, "Leases")); // Current lease may be writing a log here
+				if (!removeUntrackedFiles)
+				{
+					protectDirs.Add(DirectoryReference.Combine(rootDir, "Temp"));
+					protectDirs.Add(DirectoryReference.Combine(rootDir, "Saved"));
+				}
+				// protectDirs.UnionWith(workspaces.Select(x => x.MetadataDir));
+				protectDirs.UnionWith(materializers.Select(x => x.BaseDir));
+
+				// Delete all the directories which aren't a workspace root
+				foreach (DirectoryReference dir in DirectoryReference.EnumerateDirectories(rootDir))
+				{
+					if (protectDirs.Contains(dir))
+					{
+						logger.LogInformation("Keeping directory {KeepDir}", dir);
+					}
+					else
+					{
+						logger.LogInformation("Deleting directory {DeleteDir}", dir);
+						FileUtils.ForceDeleteDirectory(dir);
+					}
+				}
+				logger.LogInformation("");
+			}
+
+			// Revert any open files in any workspace
+			foreach (IWorkspaceMaterializer materializer in materializers)
+			{
+				await materializer.ConformAsync(removeUntrackedFiles, cancellationToken);
+			}
+		}
+
+		/// <summary>
+		/// Deletes Perforce client workspaces that are no longer needed,
+		/// cleaning up old or orphaned clients on the current machine under the specified root directory.
+		/// </summary>
+		/// <param name="perforce">The Perforce connection to use for querying and deleting clients</param>
+		/// <param name="clientsToKeep">List of client names that should be preserved and not deleted</param>
+		/// <param name="rootDir">The root directory under which clients will be considered for deletion</param>
+		/// <param name="logger">Logger</param>
+		/// <param name="cancellationToken">Cancellation token</param>
+		public static async Task DeleteUnusedClientsAsync(IPerforceConnection perforce, List<string> clientsToKeep, DirectoryReference rootDir, ILogger logger, CancellationToken cancellationToken)
+		{
+			// Get the server info
+			InfoRecord info = await perforce.GetInfoAsync(InfoOptions.ShortOutput, cancellationToken);
+
+			// Enumerate all the clients on the server
+			List<ClientsRecord> clients = await perforce.GetClientsAsync(ClientsOptions.None, null, -1, null, perforce.Settings.UserName, cancellationToken);
+			foreach (ClientsRecord client in clients)
+			{
+				// Check the host matches
+				if (!String.Equals(client.Host, info.ClientHost, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+
+				// Check the edge server id matches
+				if (!String.IsNullOrEmpty(client.ServerId) && !String.Equals(client.ServerId, info.ServerId, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+
+				// Check it's under the managed root directory
+				DirectoryReference? clientRoot;
+				try
+				{
+					clientRoot = new DirectoryReference(client.Root);
+				}
+				catch
+				{
+					clientRoot = null;
+				}
+
+				if (clientRoot == null || !clientRoot.IsUnderDirectory(rootDir))
+				{
+					continue;
+				}
+
+				// Check it doesn't match one of the clients we want to keep
+				if (clientsToKeep.Exists(x => String.Equals(client.Name, x, StringComparison.OrdinalIgnoreCase)))
+				{
+					continue;
+				}
+
+				// Revert all the files in this clientspec and delete it
+				logger.LogInformation("Deleting client {ClientName}...", client.Name);
+				using IPerforceConnection perforceClient = await perforce.WithClientAsync(client.Name);
+				await WorkspaceInfo.RevertAllChangesAsync(perforceClient, logger, cancellationToken);
+				await perforce.DeleteClientAsync(DeleteClientOptions.None, client.Name, cancellationToken);
 			}
 		}
 	}

@@ -17,9 +17,10 @@ namespace JobDriver.Tests;
 
 internal class MaterializerStub(string name) : IWorkspaceMaterializer
 {
-	public void Dispose() { }
+	public void Dispose() { } 
 	public string Name { get; } = name;
-	public DirectoryReference DirectoryPath { get; } = new("not-set");
+	public DirectoryReference SyncDir { get; } = new("not-set");
+	public DirectoryReference BaseDir { get; } = new("not-set");
 	public string Identifier { get; } = "not-set";
 	public IReadOnlyDictionary<string, string> EnvironmentVariables { get; } = new Dictionary<string, string>();
 	public bool IsPerforceWorkspace { get; } = false;
@@ -28,6 +29,11 @@ internal class MaterializerStub(string name) : IWorkspaceMaterializer
 		throw new NotImplementedException();
 	}
 	public Task FinalizeAsync(CancellationToken cancellationToken)
+	{
+		throw new NotImplementedException();
+	}
+
+	public Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken)
 	{
 		throw new NotImplementedException();
 	}

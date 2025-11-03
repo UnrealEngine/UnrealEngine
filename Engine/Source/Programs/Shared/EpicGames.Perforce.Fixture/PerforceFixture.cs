@@ -68,7 +68,16 @@ public class ChangelistFixture
 	public void AssertDepotFiles(string clientRoot)
 	{
 		(FileSet actual, FileSet expected) = GetFileSets(clientRoot);
-
+		AssertFileSets(actual, expected);
+	}
+	
+	/// <summary>
+	/// Assert directory contains exactly the specified file set
+	/// </summary>
+	/// <param name="actual">Actual file set on disk</param>
+	/// <param name="expected">Expected file set to exist on disk</param>
+	public static void AssertFileSets(FileSet actual, FileSet expected)
+	{
 		if (!expected.SetEquals(actual))
 		{
 			List<(string clientFile, long size, string digest)> expectedList = new(expected);
@@ -135,7 +144,7 @@ public class ChangelistFixture
 		}
 	}
 
-	private (FileSet localFiles, FileSet streamFiles) GetFileSets(string clientRoot)
+	public (FileSet localFiles, FileSet streamFiles) GetFileSets(string clientRoot)
 	{
 		FileSet streamFiles = new(StreamFiles.Select(x => (x.ClientFile, x.Size, x.Digest)));
 		FileSet localFiles = GetLocalFileSet(clientRoot);
@@ -189,12 +198,14 @@ public class StreamFixture
 {
 	public string Root { get; }
 	public IEnumerable<ChangelistFixture> Changelists => _changelists.Where(x => !x.IsShelved);
+	public ChangelistFixture Head { get; }
 	private readonly IReadOnlyList<ChangelistFixture> _changelists;
 
-	public StreamFixture(string root, IReadOnlyList<ChangelistFixture> changelists)
+	public StreamFixture(string root, int headCl, IReadOnlyList<ChangelistFixture> changelists)
 	{
 		Root = root;
 		_changelists = changelists;
+		Head = changelists.FirstOrDefault(x => x.Number == headCl) ?? throw new Exception($"Head CL {headCl} not found");
 	}
 
 	public ChangelistFixture LatestChangelist => Changelists.Last();
@@ -216,7 +227,7 @@ public class StreamFixture
 
 public class PerforceFixture
 {
-	public StreamFixture StreamFooMain { get; } = new("//Foo/Main",
+	public StreamFixture StreamFooMain { get; } = new("//Foo/Main", 7,
 		new List<ChangelistFixture>
 		{
 			new(0, ChangelistFixture.Placeholder, new List<DepotFileFixture>()),
@@ -283,7 +294,7 @@ public class PerforceFixture
 				}, true),
 		});
 
-	public StreamFixture StreamFooRelease { get; } = new("//Foo/Release",
+	public StreamFixture StreamFooRelease { get; } = new("//Foo/Release", 11,
 		new List<ChangelistFixture>
 		{
 			new(10, "Initial import",

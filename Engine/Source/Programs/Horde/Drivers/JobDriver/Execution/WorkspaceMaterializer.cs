@@ -61,7 +61,12 @@ public interface IWorkspaceMaterializer : IDisposable
 	/// <summary>
 	/// Path to local file system directory where files from changelist are materialized
 	/// </summary>
-	DirectoryReference DirectoryPath { get; }
+	DirectoryReference SyncDir { get; }
+	
+	/// <summary>
+	/// Path to local file system directory where materializer contain all its metadata, state and synchronized files
+	/// </summary>
+	DirectoryReference BaseDir { get; }
 
 	/// <summary>
 	/// Identifier for this workspace
@@ -94,11 +99,22 @@ public interface IWorkspaceMaterializer : IDisposable
 	Task SyncAsync(int changeNum, int shelveChangeNum, SyncOptions options, CancellationToken cancellationToken);
 
 	/// <summary>
-	/// Finalize and clean file system
+	/// Finalize and clean file system.
+	/// Usually called after the workspace has been used (e.g a build operation completed)
 	/// </summary>
 	/// <param name="cancellationToken">Cancellation token for the call</param>
 	/// <returns>Async task</returns>
 	Task FinalizeAsync(CancellationToken cancellationToken);
+	
+	/// <summary>
+	/// Resets a workspace
+	/// Removes unneeded files from workspace as well as cleaning up resources or state in VCS server (e.g workspaces/clients)
+	/// and syncs
+	/// </summary>
+	/// <param name="removeUntrackedFiles">Whether to remove local files not found on or tracked by VCS server</param>
+	/// <param name="cancellationToken">Cancellation token for the call</param>
+	/// <returns>Async task</returns>
+	Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -117,3 +133,39 @@ public interface IWorkspaceMaterializerFactory
 	/// <returns>A new workspace materializer instance</returns>
 	Task<IWorkspaceMaterializer?> CreateMaterializerAsync(string name, RpcAgentWorkspace workspaceInfo, DirectoryReference workingDir, bool forAutoSdk = false, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Helper class for creating workspace materializer
+/// </summary>
+/// <param name="factories">List of materializer factories</param>
+public class WorkspaceMaterializerFactory(IEnumerable<IWorkspaceMaterializerFactory> factories) : IWorkspaceMaterializerFactory
+{
+	/// <inheritdoc/>
+	public async Task<IWorkspaceMaterializer?> CreateMaterializerAsync(string name, RpcAgentWorkspace agentWorkspace, DirectoryReference workingDir, bool forAutoSdk = false, CancellationToken cancellationToken = default)
+	{
+		foreach (IWorkspaceMaterializerFactory factory in factories)
+		{
+			IWorkspaceMaterializer? materializer = await factory.CreateMaterializerAsync(name, agentWorkspace, workingDir, forAutoSdk, cancellationToken);
+			if (materializer != null)
+			{
+				return materializer;
+			}
+		}
+		return null;
+	}
+	
+	/// <summary>
+	/// Creates a new workspace materializer instance, throws an exception if not found
+	/// </summary>
+	/// <param name="name">Name of the materializer to create</param>
+	/// <param name="workspaceInfo">Agent workspace</param>
+	/// <param name="workingDir">Working directory for the agent (ie. the root directory, not the workspace location)</param>
+	/// <param name="forAutoSdk">Whether intended for AutoSDK materialization</param>
+	/// <param name="cancellationToken">Cancellation token for the operation</param>
+	/// <returns>A new workspace materializer instance</returns>
+	public async Task<IWorkspaceMaterializer> CreateMaterializerOrThrowAsync(string name, RpcAgentWorkspace workspaceInfo, DirectoryReference workingDir, bool forAutoSdk = false, CancellationToken cancellationToken = default)
+	{
+		return await CreateMaterializerAsync(name, workspaceInfo, workingDir, forAutoSdk, cancellationToken) ?? throw new ArgumentException($"Unable to find materializer type '{name}'");
+	}
+}
+

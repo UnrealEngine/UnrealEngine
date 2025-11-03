@@ -54,7 +54,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		int ShelvedChangelist);
 	
     /// <inheritdoc/>
-	public DirectoryReference DirectoryPath { get; }
+	public DirectoryReference SyncDir { get; }
+    
+	/// <inheritdoc/>
+	public DirectoryReference BaseDir { get; }
 
     /// <inheritdoc/>
 	public string Name => TypeName;
@@ -78,6 +81,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	private IPerforceConnection? _perforceWithoutClient;
 	private IPerforceConnection? _perforceWithClient;
 	private const string StateFilename = "State.json";
+	private const bool PreferNativePerforceClient = true;
 	private readonly string _stateFile;
 	private readonly string _stateTempFile;
 
@@ -95,7 +99,8 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		_workspaceDir = DirectoryReference.Combine(_metadataDir, "Sync");
 		_stateFile = Path.Join(_metadataDir.FullName, StateFilename);
 		_stateTempFile = Path.Join(_metadataDir.FullName, StateFilename + ".tmp");
-		DirectoryPath = _workspaceDir;
+		SyncDir = _workspaceDir;
+		BaseDir = _metadataDir;
 	}
 	
 	/// <inheritdoc/>
@@ -107,6 +112,11 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	
 	private async Task InitializeAsync(CancellationToken cancellationToken)
 	{
+		if (_perforceSettings != null)
+		{
+			return;
+		}
+		
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(InitializeAsync)}");
 		using ILoggerProgress status = _logger.BeginProgressScope("Initializing...");
 		Stopwatch timer = Stopwatch.StartNew();
@@ -232,9 +242,15 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 				EpicGames.Perforce.SyncOptions.None, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
 				-1, -1, changeNumStr, cancellationToken);
 
+			reportedSyncChangeNum = changeNum;
+			
 			// The sync summary will only report the correct CL if #head was used, and we only need it in that case.
 			// Otherwise, just use the explicit change number passed as the parameter.
-			reportedSyncChangeNum = changeNum == IWorkspaceMaterializer.LatestChangeNumber ? syncSummaries.Max(x => x.Change) : changeNum;
+			if (changeNum == IWorkspaceMaterializer.LatestChangeNumber)
+			{
+				// If no files are synced, and we specified #head, we never get back a valid CL in the sync summary.
+				reportedSyncChangeNum = syncSummaries.Count > 0 ? syncSummaries.Max(x => x.Change) : IWorkspaceMaterializer.LatestChangeNumber;
+			}
 
 			long totalFileCount = syncSummaries.Sum(x => x.TotalFileCount);
 			long totalFileSize = syncSummaries.Sum(x => x.TotalFileSize);
@@ -271,6 +287,112 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		{
 			await RevertInternalAsync(_perforceWithClient, cancellationToken);
 		}
+	}
+
+	/// <inheritdoc/>
+	public async Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken)
+	{
+		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(ConformAsync)}");
+		using ILoggerProgress status = _logger.BeginProgressScope("Conforming...");
+		
+		await InitializeAsync(cancellationToken);
+		IPerforceConnection perforceWithClient = await GetPerforceWithClientAsync();
+
+		if (removeUntrackedFiles)
+		{
+			using TelemetrySpan cleanSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(ConformAsync)}.Clean");
+			using ILoggerProgress cleanStatus = _logger.BeginProgressScope("Cleaning files...");
+			Stopwatch cleanTimer = Stopwatch.StartNew();
+			CleanOptions cleanOptions = CleanOptions.ModifiedTimes | CleanOptions.Added | CleanOptions.Deleted | CleanOptions.Edited;
+			PerforceResponseList<CleanRecord> cleanRes = await perforceWithClient.TryCleanAsync(cleanOptions, new List<string>() { "//..."}, cancellationToken);
+			if (!cleanRes.Succeeded)
+			{
+				_logger.LogInformation("Clean skipped.");
+			}
+			cleanStatus.Progress = $"({cleanTimer.Elapsed.TotalSeconds:0.0}s)";
+		}
+
+		// Sync from scratch again. Any files are reverted by SyncAsync
+		// TODO: Call ResetState() to ensure a complete sync is performed?
+		SyncOptions syncOptions = new () { RemoveUntracked = removeUntrackedFiles };
+		await SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, 0, syncOptions, cancellationToken);
+	}
+	
+	internal static async Task<IPerforceConnection> CreatePerforceWithoutClientAsync(RpcAgentWorkspace agentWorkspace, ILogger logger, CancellationToken cancellationToken)
+	{
+		RpcAgentWorkspace raw = agentWorkspace;
+		PerforceSettings tempSettings = new(raw.ServerAndPort, raw.UserName) { PreferNativeClient = PreferNativePerforceClient, Password = raw.Ticket };
+		IPerforceConnection perforceWithoutClient = await PerforceConnection.CreateAsync(tempSettings, logger);
+		
+		if (raw.UserName != null)
+		{
+			if (!String.IsNullOrEmpty(raw.Ticket))
+			{
+				Environment.SetEnvironmentVariable("P4PASSWD", raw.Ticket);
+			}
+			if (!String.IsNullOrEmpty(raw.Password))
+			{
+				await perforceWithoutClient.LoginAsync(raw.Password, cancellationToken);
+			}
+			else
+			{
+				logger.LogInformation("Using locally logged in session for {UserName}", raw.UserName);
+			}
+		}
+
+		return perforceWithoutClient;
+	}
+	
+	internal static async Task<string> GetClientNameAsync(IPerforceConnection perforce, string prefix, string workspaceIdentifier, CancellationToken cancellationToken)
+	{
+		// Get the host name, and fill in any missing metadata about the connection
+		InfoRecord info = await perforce.GetInfoAsync(InfoOptions.ShortOutput, cancellationToken);
+		
+		string? hostName = info.ClientHost;
+		if (hostName == null)
+		{
+			throw new Exception("Unable to determine Perforce host name");
+		}
+		
+		// Replace invalid characters in the workspace identifier with a '+' character
+		// Append the slot index, if it's non-zero
+		//			my $slot_idx = $optional_arguments->{'slot_idx'} || 0;
+		//			$workspace_identifier .= sprintf("+%02d", $slot_idx) if $slot_idx;
+		// If running on an edge server, append the server ID to the client name
+		string edgeSuffix = String.Empty;
+		if (info is { Services: not null, ServerId: not null })
+		{
+			string[] services = info.Services.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+			if (services.Any(x => x.Equals("edge-server", StringComparison.OrdinalIgnoreCase)))
+			{
+				edgeSuffix = $"+{info.ServerId}";
+			}
+		}
+		
+		string clientName = $"{prefix}{WorkspaceInfo.GetNormalizedHostName(hostName)}+{workspaceIdentifier}{edgeSuffix}";
+		return clientName;
+	}
+
+	internal static async Task<IPerforceConnection> CreatePerforceWithClientAsync(RpcAgentWorkspace agentWorkspace, ILogger logger, CancellationToken cancellationToken)
+	{
+		IPerforceConnection perforceWithoutClient = await CreatePerforceWithoutClientAsync(agentWorkspace, logger, cancellationToken);
+		string clientName = await GetClientNameAsync(perforceWithoutClient, "Horde+PM+", agentWorkspace.Identifier, cancellationToken);
+		PerforceSettings perforceSettings = new (perforceWithoutClient.Settings) { ClientName = clientName, PreferNativeClient = PreferNativePerforceClient };
+		return await PerforceConnection.CreateAsync(perforceSettings, logger);
+	}
+
+	private async Task<IPerforceConnection> GetPerforceWithClientAsync()
+	{
+		if (_perforceWithClient != null)
+		{
+			return _perforceWithClient;
+		}
+		if (_perforceSettings == null)
+		{
+			throw new WorkspaceMaterializationException("Perforce settings/client not initialized!");
+		}
+		_perforceWithClient = await PerforceConnection.CreateAsync(_perforceSettings, _logger);
+		return _perforceWithClient;
 	}
 
 	private async Task RevertInternalAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
@@ -415,7 +537,15 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			return null;
 		}
 	}
-	
+
+	private void ResetState()
+	{
+		if (File.Exists(_stateFile))
+		{
+			File.Delete(_stateFile);
+		}
+	}
+
 	private static int GetDefaultThreadCount(int defaultValue) => Math.Min(defaultValue, Math.Max(Environment.ProcessorCount - 1, 1));
 	
 	internal async Task DeleteClientForTestAsync(CancellationToken cancellationToken)
