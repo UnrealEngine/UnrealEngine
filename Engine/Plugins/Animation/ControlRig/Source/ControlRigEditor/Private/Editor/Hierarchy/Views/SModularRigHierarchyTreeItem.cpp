@@ -542,7 +542,7 @@ const TScriptInterface<const IRigVMAssetInterface> SModularRigHierarchyTreeItem:
 	const UControlRig* ModuleRig = Module ? Module->GetRig() : nullptr;
 	
 	return ModuleRig ? 
-		IRigVMAssetInterface::GetInterfaceOuter(ModuleRig->GetClass()->ClassGeneratedBy) :
+		TScriptInterface<const IRigVMAssetInterface>(ModuleRig->GetClass()->ClassGeneratedBy) :
 		nullptr;
 }
 
