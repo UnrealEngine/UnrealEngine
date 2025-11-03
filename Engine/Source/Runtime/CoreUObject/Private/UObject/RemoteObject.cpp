@@ -76,6 +76,7 @@ namespace UE::RemoteObject::Private
 std::atomic<uint64> RemoteObjectSerialNumber(1);
 std::atomic<uint64> AssetObjectSerialNumber(1);
 int32 UnsafeToMigrateObjects = 0; // This should go into TLS
+int32 GForceReturnObjectHandles = 0; // This should go into TLS
 int32 GInitRemoteServerIdBeforeUObjectInit = 0; // Initializes remote server id before UObject system is initialized
 
 class FRemoteObjectStubMap : private TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>
@@ -479,6 +480,22 @@ bool IsSafeToMigrateObjects()
 	return !(GIsGarbageCollecting || UnsafeToMigrateObjects);
 }
 
+bool IsForceReturnObjectHandles()
+{
+	return GForceReturnObjectHandles > 0;
+}
+
+FScopedForceReturnObjectHandles::FScopedForceReturnObjectHandles()
+{
+	Private::GForceReturnObjectHandles++;
+}
+
+FScopedForceReturnObjectHandles::~FScopedForceReturnObjectHandles()
+{
+	Private::GForceReturnObjectHandles--;
+	check(Private::GForceReturnObjectHandles >= 0);
+}
+
 } // namespace UE::RemoteObject::Private
 
 namespace UE::RemoteObject::Handle
@@ -745,6 +762,18 @@ void UpdateAllPhysicsLocalIslandId(const TMap<uint32, uint32>& PhysicsLocalIslan
 #endif
 }
 
+FRemoteObjectId GetRemoteObjectId(TFunctionRef<const UObject*()> CodeThatReturnsRawUObjectPtr)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	Private::FScopedForceReturnObjectHandles DisallowMigrationsAndForceHandlesToBeReturned;
+	FObjectHandle ObjectHandle{ CodeThatReturnsRawUObjectPtr() };
+
+	return ObjectHandle.GetRemoteId();
+#else
+	return FRemoteObjectId{};
+#endif
+}
+
 UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
 {
 	using namespace UE::RemoteExecutor;
@@ -775,6 +804,14 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 	bool bRemoteObject = !Object || IsRemote(Object);
 	if (bRemoteObject)
 	{
+		#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (IsForceReturnObjectHandles())
+		{
+			// Re-encode this as the FObjectHandle (which has bitfield rules)
+			return reinterpret_cast<UObject*>(FObjectHandle(Stub).PointerOrHandle);
+		}
+		#endif
+
 		checkf(!GIsGarbageCollecting, TEXT("Resolving remote objects while collecting garbage is not allowed (trying to resolve object %s (%s)"), *Stub->Id.ToString(), *Stub->Name.ToString());
 
 		MigrateObjectFromRemoteServer(Stub->Id, Stub->ResidentServerId);

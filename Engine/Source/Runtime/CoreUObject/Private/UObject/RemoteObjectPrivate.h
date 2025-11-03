@@ -90,6 +90,12 @@ namespace UE::RemoteObject::Private
 		~FUnsafeToMigrateScope();
 	};
 
+	struct FScopedForceReturnObjectHandles : FNoncopyable
+	{
+		FScopedForceReturnObjectHandles();
+		~FScopedForceReturnObjectHandles();
+	};
+
 	struct FRemoteIdLocalizationHelper
 	{
 		inline static FRemoteServerId GetLocalized(FRemoteServerId InId)

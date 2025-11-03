@@ -247,6 +247,40 @@ namespace
 		DescribeFTimerDataSafely(Output, Data);
 		return MoveTemp(Output);
 	}
+
+	#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/**
+	* Returns true if the TimerData target is locally resident. When a target is locally resident, you can
+	* execute the TimerDelegate without causing (an initial) migration. The delegate itself may cause other migrations.
+	*/
+	bool IsTimerTargetResident(const FTimerUnifiedDelegate& TimerDelegate)
+	{
+		FRemoteObjectId RemoteObjectId = UE::RemoteObject::Handle::GetRemoteObjectId([&TimerDelegate]()
+		{
+			const UObject* TargetObject;
+			switch (TimerDelegate.VariantDelegate.GetIndex())
+			{
+				case FTimerDelegateVariant::IndexOfType<FTimerDelegate>():
+					TargetObject = TimerDelegate.VariantDelegate.Get<FTimerDelegate>().GetUObject();
+					break;
+
+				case FTimerDelegateVariant::IndexOfType<FTimerDynamicDelegate>():
+					TargetObject = TimerDelegate.VariantDelegate.Get<FTimerDynamicDelegate>().GetUObject();
+					break;
+
+				case FTimerDelegateVariant::IndexOfType<FTimerFunction>():
+					// fallthrough -- TFunction does not know about an underlying UObject, so we always consider it local.
+				default:
+					TargetObject = nullptr;
+					break;
+			}
+
+			return TargetObject;
+		});
+
+		return !UE::RemoteObject::Handle::IsRemote(RemoteObjectId);
+	}
+	#endif
 }
 
 struct FTimerHeapOrder
@@ -1116,8 +1150,16 @@ void FTimerManager::Tick(float DeltaTime)
 			// test to ensure it didn't get cleared during execution
 			if (Top)
 			{
+				#if UE_WITH_REMOTE_OBJECT_HANDLE
+				// IsBound can cause a migration (and we are not inside a transaction).
+				// If the Delegate's Target is non-Resident, then we should reschedule and only do IsBound() when it's Resident.
+				const bool bForceLoopingTimerReschedule = !IsTimerTargetResident(Top->TimerDelegate);
+				#else
+				constexpr bool bForceLoopingTimerReschedule = false;
+				#endif
+
 				// if timer requires a delegate, make sure it's still validly bound (i.e. the delegate's object didn't get deleted or something)
-				if (Top->bLoop && (!Top->bRequiresDelegate || Top->TimerDelegate.IsBound()))
+				if (Top->bLoop && (bForceLoopingTimerReschedule || !Top->bRequiresDelegate || Top->TimerDelegate.IsBound()))
 				{
 					// Put this timer back on the heap
 					Top->ExpireTime += CallCount * Top->Rate;

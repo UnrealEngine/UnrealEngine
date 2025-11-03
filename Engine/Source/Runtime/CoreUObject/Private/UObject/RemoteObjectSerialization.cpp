@@ -7,6 +7,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/ObjectHandle.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/UObjectThreadContext.h"
@@ -975,7 +976,7 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const TAr
 		FRemoteObjectConstructionParams& Params = Overrides.Emplace_GetRef();
 		Params.Name = Header.Name;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		Params.OuterId = GetRemoteObjectId(Header.Outer.GetHandle());
+		Params.OuterId = ::GetRemoteObjectId(Header.Outer.GetHandle());
 #endif
 		Params.RemoteId = Header.RemoteId;
 		Params.SerialNumber = Header.SerialNumber;

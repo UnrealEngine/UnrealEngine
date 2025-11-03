@@ -148,11 +148,11 @@ namespace UE::CoreUObject::Private
 		};
 
 		FRemoteObjectHandlePrivate() = default;
-		explicit constexpr FRemoteObjectHandlePrivate(UObject* Object)
+		explicit constexpr FRemoteObjectHandlePrivate(const UObject* Object)
 			: Pointer(Object)
 		{
 		}
-		explicit FRemoteObjectHandlePrivate(UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
+		explicit FRemoteObjectHandlePrivate(const UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
 		{
 			PointerOrHandle = UPTRINT(RemoteInfo) | 1;
 		}

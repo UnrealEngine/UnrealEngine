@@ -154,6 +154,17 @@ namespace UE::RemoteObject::Handle
 	};
 
 	/**
+	 * Advanced use only.
+	 * If you are in a situation where you are using raw pointer API's that potentially cause migrations, but you need to
+	 * grab the FRemoteObjectId of that UObject, you can use this function.
+	 * For the duration of the passed-in CodeThatReturnsRawUObjectPtr, we will disable attempts to resolve remote object pointers.
+	 * The UObject that is returned from CodeThatReturnsRawUObjectPtr will be converted to a FRemoteObjectId.
+	 * @param CodeThatReturnsRawUObjectPtr a short lambda or function that accesses nothing but the single UObject it is returning.
+	 * @return the FRemoteObjectId for the returned value. It can be invalid (in the case of nullptr).
+	 */
+	COREUOBJECT_API FRemoteObjectId GetRemoteObjectId(TFunctionRef<const UObject*()> CodeThatReturnsRawUObjectPtr);
+
+	/**
 	* Resolves a remote object given its stub, aborting the active transaction if the object is unavailable
 	* @param Stub Basic data required to migrate a remote object
 	* @param RefType Reference type that wants to resolve an object
