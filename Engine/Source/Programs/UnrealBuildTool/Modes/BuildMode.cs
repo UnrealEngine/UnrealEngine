@@ -1304,7 +1304,7 @@ namespace UnrealBuildTool
 									}
 
 									// Build the target
-									UEBuildTarget.BuildContext context = buildTarget.BuildMakefile1(descriptor, logger, sourceFileMetaDataCache);
+									UEBuildTarget.BuildContext context = buildTarget.BuildMakefile1(buildConfiguration, descriptor, logger, sourceFileMetaDataCache);
 									buildContexts[index] = context;
 
 									makefile = context.Makefile;

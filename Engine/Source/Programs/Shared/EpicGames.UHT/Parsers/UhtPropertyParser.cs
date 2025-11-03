@@ -378,17 +378,30 @@ namespace EpicGames.UHT.Parsers
 		protected override string PGetMacroText => "invalid";
 
 		/// <summary>
-		/// Property settings being parsed
-		/// </summary>
-		public UhtPropertySettings PropertySettings { get; set; }
-
-		/// <summary>
 		/// Construct a new property to be resolved
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
 		public UhtPreResolveProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
-			PropertySettings = propertySettings;
+		}
+
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtPreResolveProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

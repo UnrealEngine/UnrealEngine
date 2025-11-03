@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading;
+using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -769,6 +770,19 @@ namespace EpicGames.UHT.Types
 		/// Float properties must have a range specified
 		/// </summary>
 		public bool FloatRangesRequired { get; set; }
+
+		/// <summary>
+		/// Write the structure contents
+		/// </summary>
+		/// <param name="writer">Destination writer</param>
+		public void Write(IMemoryWriter writer)
+		{
+			writer.WriteBoolean(ClassOrStructCommentRequired);
+			writer.WriteBoolean(FunctionToolTipsRequired);
+			writer.WriteBoolean(MemberToolTipsRequired);
+			writer.WriteBoolean(ParameterToolTipsRequired);
+			writer.WriteBoolean(FloatRangesRequired);
+		}
 	};
 
 	/// <summary>
@@ -992,8 +1006,8 @@ namespace EpicGames.UHT.Types
 		/// <param name="metaData">Optional meta data to be associated with the type.</param>
 		protected UhtType(UhtHeaderFile headerFile, UhtType outer, int lineNumber, UhtMetaData? metaData = null)
 		{
-			Module = headerFile.Module;
 			_headerFile = headerFile;
+			Module = _headerFile.Module;
 			Outer = outer;
 			SourceName = String.Empty;
 			LineNumber = lineNumber;
@@ -1001,6 +1015,44 @@ namespace EpicGames.UHT.Types
 			MetaData = metaData ?? new UhtMetaData(this, Session.Config);
 			MetaData.MessageSite = this; // Make sure the site is correct
 			MetaData.Config = Session.Config;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtType(UhtInputCacheReader reader, UhtType outer)
+		{
+			reader.AddType(this);
+			_headerFile = reader.Header;
+			Module = _headerFile.Module;
+			Outer = outer;
+			TypeIndex = Session.GetNextTypeIndex();
+			MetaData = new UhtMetaData(this, Session.Config);
+			MetaData.MessageSite = this; // Make sure the site is correct
+			MetaData.Config = Session.Config;
+
+			LineNumber = reader.ReadInt32();
+			MetaData.Read(reader);
+			SourceName = reader.ReadString();
+			_engineName = reader.ReadOptionalString();
+			DefineScope = (UhtDefineScope)reader.ReadUInt64();
+			IsValid = reader.ReadBoolean();
+		}
+
+		/// <summary>
+		/// Write the type to the archive writer
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public virtual void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteInt32(LineNumber);
+			MetaData.Write(writer);
+			writer.WriteString(SourceName);
+			writer.WriteOptionalString(_engineName);
+			writer.WriteUInt64((ulong)DefineScope);
+			writer.WriteBoolean(IsValid);
 		}
 
 		/// <summary>

@@ -1132,17 +1132,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Return the latest of two date/times
-		/// </summary>
-		/// <param name="Lhs">First date/time to compare</param>
-		/// <param name="Rhs">Second date/time to compare</param>
-		/// <returns>Latest of the two dates</returns>
-		private static DateTime LatestDateTime(DateTime Lhs, DateTime Rhs)
-		{
-			return Lhs > Rhs ? Lhs : Rhs;
-		}
-
-		/// <summary>
 		/// Will prepopulate DirectoryInfo cache with files that will be written.
 		/// This can be combined with ExecuteHeaderToolIfNecessaryAsync(resetDirectoryCaches = false) and WaitForExecution
 		/// </summary>
@@ -1290,14 +1279,7 @@ namespace UnrealBuildTool
 					string UhtAssemblyPath = typeof(UhtSession).Assembly.Location;
 
 					// Get a composite date/time for critical assemblies being used
-					DateTime CompositeTimestamp = LatestDateTime(new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc, new FileInfo(UhtAssemblyPath).LastWriteTimeUtc);
-					if (Makefile.EnabledUhtPlugins != null)
-					{
-						foreach (FileReference Plugin in Makefile.EnabledUhtPlugins)
-						{
-							CompositeTimestamp = LatestDateTime(CompositeTimestamp, new FileInfo(Plugin.FullName).LastWriteTimeUtc);
-						}
-					}
+					DateTime CompositeTimestamp = UhtUtilities.GetLatestAssemblyDateTime(Makefile.EnabledUhtPlugins?.Select(x => x.FullName));
 
 					bool bUHTNeedsToRun = false;
 
@@ -1320,7 +1302,8 @@ namespace UnrealBuildTool
 								{
 									bUHTNeedsToRun = true;
 								}
-							} catch (Exception)
+							} 
+							catch (Exception)
 							{
 								bUHTNeedsToRun = true;
 							}

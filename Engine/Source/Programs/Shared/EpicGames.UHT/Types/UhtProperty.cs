@@ -1259,6 +1259,72 @@ namespace EpicGames.UHT.Types
 			TypeTokens = propertySettings.TypeTokens;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			VerseNameOverride = reader.ReadString();
+			PropertyCategory = (UhtPropertyCategory)reader.ReadUInt64();
+			PropertyFlags = (EPropertyFlags)reader.ReadUInt64();
+			PropertyCaps = (UhtPropertyCaps)reader.ReadUInt64();
+			DisallowPropertyFlags = (EPropertyFlags)reader.ReadUInt64();
+			PropertyExportFlags = (UhtPropertyExportFlags)reader.ReadUInt64();
+			Allocator = (UhtPropertyAllocator)reader.ReadUInt64();
+			RefQualifier = (UhtPropertyRefQualifier)reader.ReadUInt64();
+			PointerType = (UhtPointerType)reader.ReadUInt64();
+			RepNotifyName = reader.ReadOptionalString();
+			ArrayDimensions = reader.ReadOptionalString();
+			Setter = reader.ReadOptionalString();
+			Getter = reader.ReadOptionalString();
+			DefaultValueTokens = reader.ReadOptionalTokenList();
+			IsBitfield = reader.ReadBoolean();
+
+			if (Outer is UhtProperty outerProperty)
+			{
+				TypeTokens = new(outerProperty.TypeTokens.AllTokens, outerProperty.TypeTokens.Segments, reader);
+			}
+			else
+			{
+				UhtToken[] allTokens = reader.ReadTokenArray()!;
+				UhtTypeSegment[] segments = reader.ReadVariableLengthArray((reader) => new UhtTypeSegment(reader))!;
+				TypeTokens = new(allTokens, segments, reader);
+			}
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteString(VerseNameOverride);
+			writer.WriteUInt64((ulong)PropertyCategory);
+			writer.WriteUInt64((ulong)PropertyFlags);
+			writer.WriteUInt64((ulong)PropertyCaps);
+			writer.WriteUInt64((ulong)DisallowPropertyFlags);
+			writer.WriteUInt64((ulong)PropertyExportFlags);
+			writer.WriteUInt64((ulong)Allocator);
+			writer.WriteUInt64((ulong)RefQualifier);
+			writer.WriteUInt64((ulong)PointerType);
+			writer.WriteOptionalString(RepNotifyName);
+			writer.WriteOptionalString(ArrayDimensions);
+			writer.WriteOptionalString(Setter);
+			writer.WriteOptionalString(Getter);
+			writer.WriteOptionalVariableLengthTokenArray(DefaultValueTokens);
+			writer.WriteBoolean(IsBitfield);
+
+			if (Outer is not UhtProperty)
+			{
+				writer.WriteVariableLengthTokenArray(TypeTokens.AllTokens.Span);
+				writer.WriteVariableLengthArray(TypeTokens.Segments.Span, (writer, x) => x.Write(writer));
+			}
+			TypeTokens.Write(writer);
+		}
+
 		#region Text and code generation support
 		/// <summary>
 		/// Internal version of AppendText.  Don't append any text to the builder to get the default behavior

@@ -101,6 +101,28 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtByteProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			Enum = reader.ReadType() as UhtEnum;
+			CppForm = (UhtByteCppForm)reader.ReadUInt8();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(Enum);
+			writer.WriteUInt8((byte)CppForm);
+		}
+
 		/// <inheritdoc/>
 		public override IEnumerable<UhtType> EnumerateReferencedTypes()
 		{

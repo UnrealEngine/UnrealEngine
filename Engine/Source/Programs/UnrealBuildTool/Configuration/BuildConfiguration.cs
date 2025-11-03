@@ -133,6 +133,10 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UEBuildConfiguration")]
 		public bool bForceHeaderGeneration { get; set; } = false;
 
+		[CommandLine("-EnableUHTInputCache")]
+		[XmlConfigFile(Category = "UEBuildConfiguration")]
+		public bool bEnableUHTInputCache { get; set; } = false;
+
 		/// <summary>
 		/// If true, do not build UHT, assume it is already built.
 		/// </summary>

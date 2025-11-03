@@ -264,6 +264,28 @@ namespace EpicGames.UHT.Types
 		/// If this declaration is part of a UFUNCTION, this will be set
 		/// </summary>
 		public UhtFunction? Function { get; set; }
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtDeclaration(UhtInputCacheReader reader)
+		{
+			CompilerDirectives = (UhtCompilerDirective)reader.ReadUInt64();
+			Tokens = reader.ReadTokenArray()!;
+			Function = reader.ReadType() as UhtFunction;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public readonly void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteUInt64((ulong)CompilerDirectives);
+			writer.WriteVariableLengthTokenArray(Tokens);
+			writer.WriteType(Function);
+		}
 	}
 
 	/// <summary>
@@ -552,18 +574,6 @@ namespace EpicGames.UHT.Types
 		public UhtClass? SuperClass => (UhtClass?)Super;
 
 		/// <summary>
-		/// Construct a new instance of the class
-		/// </summary>
-		/// <param name="headerFile">Header being parsed</param>
-		/// <param name="namespaceObj">Namespace where the field was defined</param>
-		/// <param name="outer">The outer type</param>
-		/// <param name="lineNumber">Line number where class begins</param>
-		public UhtClass(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
-		{
-			ClassWithin = this;
-		}
-
-		/// <summary>
 		/// True if this class inherits from AActor
 		/// </summary>
 		[JsonIgnore]
@@ -635,6 +645,87 @@ namespace EpicGames.UHT.Types
 		private List<UhtClass>? _flattenedVerseInterfaces = null;
 
 		/// <summary>
+		/// Construct a new instance of the class
+		/// </summary>
+		/// <param name="headerFile">Header being parsed</param>
+		/// <param name="namespaceObj">Namespace where the field was defined</param>
+		/// <param name="outer">The outer type</param>
+		/// <param name="lineNumber">Line number where class begins</param>
+		public UhtClass(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
+		{
+			ClassWithin = this;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtClass(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			ClassWithin = this;
+			_declarations = reader.ReadOptionalList<UhtDeclaration>((reader) => new(reader));
+			Config = reader.ReadString();
+			SerializerDefineScope = (UhtDefineScope)reader.ReadUInt64();
+			ClassFlags = (EClassFlags)reader.ReadUInt64();
+			ClassCastFlags = (EClassCastFlags)reader.ReadUInt64();
+			ClassExportFlags = (UhtClassExportFlags)reader.ReadUInt64();
+			ClassType = (UhtClassType)reader.ReadUInt8();
+			SerializerArchiveType = (UhtSerializerArchiveType)reader.ReadUInt8();
+			PrologLineNumber = reader.ReadInt32();
+			GeneratedBodyLineNumber = reader.ReadInt32();
+			GeneratedBodyAccessSpecifier = (UhtAccessSpecifier)reader.ReadUInt8();
+			HasGeneratedBody = reader.ReadBoolean();
+			RemovedClassFlags = (EClassFlags)reader.ReadUInt64();
+			ClassWithinIdentifier = reader.ReadString();
+			ShowCategories = reader.ReadList((reader) => reader.ReadString());
+			HideCategories = reader.ReadList((reader) => reader.ReadString());
+			AutoExpandCategories = reader.ReadList((reader) => reader.ReadString());
+			AutoCollapseCategories = reader.ReadList((reader) => reader.ReadString());
+			PrioritizeCategories = reader.ReadList((reader) => reader.ReadString());
+			ShowFunctions = reader.ReadList((reader) => reader.ReadString());
+			HideFunctions = reader.ReadList((reader) => reader.ReadString());
+			SparseClassDataTypes = reader.ReadList((reader) => reader.ReadString());
+			ClassGroupNames = reader.ReadList((reader) => reader.ReadString());
+			VerseInterfacesLine = reader.ReadInt32();
+			VerseInterfaceIdentifiers = reader.ReadOptionalList((reader) => reader.ReadTokenArray());
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteOptionalVariableLengthArray(_declarations, (writer, x) => { x.Write(writer); });
+			writer.WriteString(Config);
+			writer.WriteUInt64((ulong)SerializerDefineScope);
+			writer.WriteUInt64((ulong)ClassFlags);
+			writer.WriteUInt64((ulong)ClassCastFlags);
+			writer.WriteUInt64((ulong)ClassExportFlags);
+			writer.WriteUInt8((byte)ClassType);
+			writer.WriteUInt8((byte)SerializerArchiveType);
+			writer.WriteInt32(PrologLineNumber);
+			writer.WriteInt32(GeneratedBodyLineNumber);
+			writer.WriteUInt8((byte)GeneratedBodyAccessSpecifier);
+			writer.WriteBoolean(HasGeneratedBody);
+			writer.WriteUInt64((ulong)RemovedClassFlags);
+			writer.WriteString(ClassWithinIdentifier);
+			writer.WriteVariableLengthArray(ShowCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(HideCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(AutoExpandCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(AutoCollapseCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(PrioritizeCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(ShowFunctions, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(HideFunctions, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(SparseClassDataTypes, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(ClassGroupNames, (writer, x) => writer.WriteString(x));
+			writer.WriteInt32(VerseInterfacesLine);
+			writer.WriteOptionalVariableLengthArray(VerseInterfaceIdentifiers, (writer, x) => writer.WriteVariableLengthTokenArray(x.AsSpan()));
+		}
+
+		/// <summary>
 		/// Add the given list of tokens as a possible declaration
 		/// </summary>
 		/// <param name="compilerDirectives">Currently active compiler directives</param>
@@ -642,8 +733,8 @@ namespace EpicGames.UHT.Types
 		/// <param name="function">If parsed as part of a UFUNCTION, this will reference it</param>
 		public void AddDeclaration(UhtCompilerDirective compilerDirectives, List<UhtToken> tokens, UhtFunction? function)
 		{
-			_declarations ??= new List<UhtDeclaration>();
-			_declarations.Add(new UhtDeclaration { CompilerDirectives = compilerDirectives, Tokens = tokens.ToArray(), Function = function });
+			_declarations ??= [];
+			_declarations.Add(new UhtDeclaration { CompilerDirectives = compilerDirectives, Tokens = [.. tokens], Function = function });
 		}
 
 		/// <summary>

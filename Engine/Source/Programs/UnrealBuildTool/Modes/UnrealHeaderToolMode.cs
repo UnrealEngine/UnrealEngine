@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using UnrealBuildBase;
@@ -95,7 +96,7 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// If true, UInterface properties are enabled in RigVM
 		/// </summary>
-		private readonly bool _areRigVMUInterfaceProeprtiesEnabled = false;
+		private readonly bool _areRigVMUInterfacePropertiesEnabled = false;
 
 		/// <summary>
 		/// Collection of known documentation policies
@@ -145,7 +146,7 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// If true, UInterface properties are enabled in RigVM
 		/// </summary>
-		public bool AreRigVMUInterfaceProeprtiesEnabled => _areRigVMUInterfaceProeprtiesEnabled;
+		public bool AreRigVMUInterfacePropertiesEnabled => _areRigVMUInterfacePropertiesEnabled;
 
 		/// <summary>
 		/// If true, deprecation warnings should be shown
@@ -242,6 +243,31 @@ namespace UnrealBuildTool.Modes
 			_ini.GetBool("UnrealHeaderTool", Name, out bool Value);
 			return Value;
 		}
+
+		/// <inheritdoc/>
+		public void Write(IMemoryWriter writer)
+		{
+			writer.WriteDictionary(_typeRedirectMap, (writer, key) => writer.WriteString(key.ToString()), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteDictionary(_metaDataRedirectMap, (writer, key) => writer.WriteString(key), (writer, value) => writer.WriteString(value));
+			writer.WriteVariableLengthArray(_structsWithNoPrefix.ToArray(), (writer, key) => writer.WriteString(key.ToString()));
+			writer.WriteVariableLengthArray(_structsWithTPrefix.ToArray(), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteVariableLengthArray(_units.ToArray(), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteVariableLengthArray(_delegateParameterCountStrings.ToArray(), (writer, value) => writer.WriteString(value.ToString()));
+			writer.WriteInt32((int)_defaultGeneratedCodeVersion);
+			_nativePointerMemberBehavior.Write(writer);
+			_objectPtrMemberBehavior.Write(writer);
+			_missingGeneratedHeaderIncludeBehavior.Write(writer);
+			_enumUnderlyingTypeNotSet.Write(writer);
+			writer.WriteBoolean(_areRigVMUObjectPropertiesEnabled);
+			writer.WriteBoolean(_areRigVMUInterfacePropertiesEnabled);
+			writer.WriteBoolean(_showDeprecations);
+			writer.WriteDictionary(_documentationPolicies, (writer, key) => writer.WriteString(key.ToString()), (writer, value) => value.Write(writer));
+			writer.WriteString(_defaultDocumentationPolicy);
+			writer.WriteString(_valkyrieDevelopmentStatusKey);
+			writer.WriteString(_valkyrieDevelopmentStatusValueExperimental);
+			writer.WriteString(_valkyrieDeprecationStatusKey);
+			writer.WriteString(_valkyrieDeprecationStatusValueDeprecated);
+		}
 		#endregion
 
 		/// <summary>
@@ -265,7 +291,7 @@ namespace UnrealBuildTool.Modes
 			_missingGeneratedHeaderIncludeBehavior = GetIssueBehaviorSet2("UnrealHeaderTool", "MissingGeneratedHeaderIncludeBehavior", _missingGeneratedHeaderIncludeBehavior);
 			_enumUnderlyingTypeNotSet = GetIssueBehaviorSet2("UnrealHeaderTool", "EnumUnderlyingTypeNotSet", _enumUnderlyingTypeNotSet);
 			_areRigVMUObjectPropertiesEnabled = GetBoolean("UnrealHeaderTool", "AreRigVMUObjectPropertiesEnabled", false);
-			_areRigVMUInterfaceProeprtiesEnabled = GetBoolean("UnrealHeaderTool", "AreRigVMUInterfaceProeprtiesEnabled", false);
+			_areRigVMUInterfacePropertiesEnabled = GetBoolean("UnrealHeaderTool", "AreRigVMUInterfacePropertiesEnabled", false);
 			_showDeprecations = GetBoolean("UnrealHeaderTool", "ShowDeprecations", true);
 			GetDocumentationPolicies("UnrealHeaderTool", "DocumentationPolicies");
 			_defaultDocumentationPolicy = GetString("UnrealHeaderTool", "DefaultDocumentationPolicy", "");
@@ -503,6 +529,9 @@ namespace UnrealBuildTool.Modes
 		[CommandLine(Prefix = "--help")]
 		public bool bGetHelp = false;
 
+		[CommandLine("-Mode", Description = "Optional UBT mode used to invoke the tool")]
+		public string? Mode = null;
+
 		/// <summary>
 		/// The amount of detail to write to the log
 		/// </summary>
@@ -560,6 +589,18 @@ namespace UnrealBuildTool.Modes
 
 		[CommandLine("-EnableAllCodeGen", Description = "Include both the params and constinit code generation")]
 		public bool bEnableAllCodeGen = false;
+
+		[CommandLine("-EnableInputCache", Description = "Enable the input cache in read/write mode")]
+		public bool bEnableInputCache = false;
+
+		[CommandLine("-EnableInputCacheRead", Description = "Enable the input cache in read mode")]
+		public bool bEnableInputCacheRead = false;
+
+		[CommandLine("-EnableInputCacheWrite", Description = "Enable the input cache in write mode")]
+		public bool bEnableInputCacheWrite = false;
+
+		[CommandLine("-ReportEmptyHeaders", Description = "Report on any headers that don't contain types but were parsed")]
+		public bool bReportEmptyHeaders = false;
 
 		/// <summary>
 		/// Initialize the options with the given command line arguments
@@ -785,8 +826,23 @@ namespace UnrealBuildTool.Modes
 					NoOutput = Options.bNoOutput,
 					IncludeDebugOutput = Options.bIncludeDebugOutput,
 					NoDefaultExporters = Options.bNoDefaultExporters,
-					EnableAllCodeGen = Options.bEnableAllCodeGen,
+					ReportEmptyHeaders = Options.bReportEmptyHeaders,
 				};
+
+				if (Options.bEnableInputCacheRead | Options.bEnableInputCache)
+				{
+					Session.EnableInputCacheRead = true;
+				}
+
+				if (Options.bEnableInputCacheWrite | Options.bEnableInputCache)
+				{
+					Session.EnableInputCacheWrite = true;
+				}
+
+				if (Options.bEnableAllCodeGen)
+				{
+					Session.CompiledInObjectFormat = UhtCompiledInObjectFormat.All;
+				}
 
 				if (Options.bWriteRef)
 				{
@@ -803,12 +859,18 @@ namespace UnrealBuildTool.Modes
 
 				// Generate summary message
 				stopwatch.Stop();
+				double elapsed = stopwatch.Elapsed.TotalSeconds;
+				LogLevel level = elapsed > 5 || Options.Mode != null ? LogLevel.Information : LogLevel.Debug;
 				if (!Session.HasErrors || Session.TotalFilesWritten != 0)
 				{
-					double elapsed = stopwatch.Elapsed.TotalSeconds;
 					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
-					LogLevel level = elapsed > 5 ? LogLevel.Information : LogLevel.Debug;
-					Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} files written)", ActualTargetName, elapsed, Session.TotalFilesWritten);
+					Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} files written, {TotalFilesRead} files read, {TotalFilesCacheRead} files cache read)",
+						ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten, Session.TotalFilesRead, Session.TotalFilesCacheRead);
+				}
+				if (Session.TotalFilesCacheReadErrors != 0 || Session.TotalFilesCacheWriteErrors != 0)
+				{
+					Logger.Log(level, "UHT input cache had errors ({TotalFilesCacheReadErrors} file failed deserialization, {TotalFilesCacheReadErrors} files failed serialization)",
+						Session.TotalFilesCacheReadErrors, Session.TotalFilesCacheWriteErrors);
 				}
 
 				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);

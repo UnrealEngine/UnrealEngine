@@ -8,6 +8,8 @@ using System.Linq;
 using System.Reflection;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
+using EpicGames.UHT.Types;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace EpicGames.UHT.Utils
@@ -496,10 +498,16 @@ namespace EpicGames.UHT.Utils
 		public UhtLocTextDefaultValueTable LocTextDefaultValueTable { get; } = new UhtLocTextDefaultValueTable();
 
 		/// <summary>
-		/// 
+		/// Collection of methods used to inject code into the code generator
 		/// </summary>
 		public UhtCodeGeneratorInjectorTable CodeGeneratorInjectorTable { get; } = new UhtCodeGeneratorInjectorTable();
-		
+
+		/// <summary>
+		/// Collection of all known UhtTypes
+		/// </summary>
+		public IReadOnlyList<Type> KnownTypes => _knownTypes;
+		private readonly List<Type> _knownTypes = [];
+
 		/// <summary>
 		/// Construct a new table collection
 		/// </summary>
@@ -597,7 +605,43 @@ namespace EpicGames.UHT.Utils
 				foreach (Type type in assembly.SafeGetLoadedTypes())
 				{
 					CheckForAttributes(type);
+					if (type == typeof(UhtType) || type.IsSubclassOf(typeof(UhtType)))
+					{
+						_knownTypes.Add(type);
+					}
 				}
+			}
+		}
+
+		/// <summary>
+		/// Verify that all the known types support caching
+		/// </summary>
+		/// <param name="logger"></param>
+		/// <exception cref="UhtException"></exception>
+		public void ValidateCacheableTypes(ILogger logger)
+		{
+			bool hasBadType = false;
+			foreach (Type type in _knownTypes)
+			{
+				if (type != typeof(UhtPackage))
+				{
+					ConstructorInfo? constructor = type.GetConstructor([typeof(UhtInputCacheReader), typeof(UhtType)]);
+					if (constructor == null)
+					{
+						logger.LogError("The UhtType '{TypeName}' must defined the constructor '{TypeName}(UhtInputCacheReader reader, UhtType outer)'", type.Name, type.Name);
+						hasBadType = true;
+					}
+					MethodInfo? method = type.GetMethod("Write", [typeof(UhtInputCacheWriter)]);
+					if (method == null || method.DeclaringType != type)
+					{
+						logger.LogError("The UhtType '{TypeName}' must defined the method 'public override void Write(UhtInputCacheWriter writer)'", type.Name);
+						hasBadType = true;
+					}
+				}
+			}
+			if (hasBadType)
+			{
+				throw new UhtIceException("Not all types implement the expect input cache methods");
 			}
 		}
 

@@ -133,6 +133,26 @@ namespace EpicGames.UHT.Types
 			BoolType = boolType;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtBoolProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			BoolType = (UhtBoolType)reader.ReadUInt8();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteUInt8((byte)BoolType);
+		}
+
 		/// <inheritdoc/>
 		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{

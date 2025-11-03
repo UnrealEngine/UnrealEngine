@@ -155,6 +155,11 @@ namespace EpicGames.UHT.Tokenizer
 		public StringView Value { get; set; }
 
 		/// <summary>
+		/// If true, this token is part of the header input stream
+		/// </summary>
+		public bool IsInHeader { get; set; }
+
+		/// <summary>
 		/// Construct a new token
 		/// </summary>
 		/// <param name="tokenType">Type of the token</param>
@@ -166,6 +171,7 @@ namespace EpicGames.UHT.Tokenizer
 			InputStartPos = 0;
 			InputLine = 0;
 			Value = new StringView();
+			IsInHeader = false;
 		}
 
 		/// <summary>
@@ -177,7 +183,8 @@ namespace EpicGames.UHT.Tokenizer
 		/// <param name="inputStartPos">Start position of value</param>
 		/// <param name="inputLine">Line of value</param>
 		/// <param name="value">Token value</param>
-		public UhtToken(UhtTokenType tokenType, int ungetPos, int ungetLine, int inputStartPos, int inputLine, StringView value)
+		/// <param name="isInHeader">If true, the token is from a header</param>
+		public UhtToken(UhtTokenType tokenType, int ungetPos, int ungetLine, int inputStartPos, int inputLine, StringView value, bool isInHeader = true)
 		{
 			TokenType = tokenType;
 			UngetPos = ungetPos;
@@ -185,6 +192,50 @@ namespace EpicGames.UHT.Tokenizer
 			InputStartPos = inputStartPos;
 			InputLine = inputLine;
 			Value = value;
+			IsInHeader = isInHeader;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtToken(UhtInputCacheReader reader)
+		{
+			TokenType = (UhtTokenType)reader.ReadInt32();
+			UngetPos = 0;
+			UngetLine = 0;
+			InputStartPos = reader.ReadInt32();
+			InputLine = reader.ReadInt32();
+			IsInHeader = reader.ReadBoolean();
+			if (IsInHeader)
+			{
+				int length = reader.ReadInt32();
+				Value = new(reader.Header.Data.Memory.Slice(InputStartPos, length));
+			}
+			else
+			{
+				Value = reader.ReadString();
+			}
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public readonly void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteInt32((int)TokenType);
+			writer.WriteInt32((int)InputStartPos);
+			writer.WriteInt32((int)InputLine);
+			writer.WriteBoolean(IsInHeader);
+			if (IsInHeader)
+			{
+				writer.WriteInt32((int)Value.Length);
+			}
+			else
+			{
+				writer.WriteString(Value.Span);
+			}
 		}
 
 		/// <summary>

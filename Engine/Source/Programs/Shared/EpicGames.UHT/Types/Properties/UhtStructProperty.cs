@@ -53,6 +53,27 @@ namespace EpicGames.UHT.Types
 			UpdateCaps();
 		}
 
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtStructProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			ScriptStruct = (reader.ReadType() as UhtScriptStruct)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(ScriptStruct);
+		}
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
@@ -528,6 +549,28 @@ namespace EpicGames.UHT.Types
 		{
 			TemplateWrapperName = templateWrapperName;
 			TemplateArgumentStruct = templateArgumentStruct;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtTemplateStructProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			TemplateWrapperName = reader.ReadString();
+			TemplateArgumentStruct = (reader.ReadType() as UhtScriptStruct)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteString(TemplateWrapperName);
+			writer.WriteType(TemplateArgumentStruct);
 		}
 
 		/// <inheritdoc/>

@@ -76,6 +76,17 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// Write the structure contents
+		/// </summary>
+		/// <param name="writer">Destination writer</param>
+		public void Write(IMemoryWriter writer)
+		{
+			writer.WriteInt32((int)Engine);
+			writer.WriteInt32((int)EnginePlugin);
+			writer.WriteInt32((int)NonEngine);
+		}
+
+		/// <summary>
 		/// Return the behavior based on the module type
 		/// </summary>
 		/// <param name="module"></param>
@@ -130,7 +141,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// If true, UInterface properties are enabled in RigVM
 		/// </summary>
-		public bool AreRigVMUInterfaceProeprtiesEnabled { get; }
+		public bool AreRigVMUInterfacePropertiesEnabled { get; }
 
 		/// <summary>
 		/// Collection of all known documentation policies
@@ -210,5 +221,12 @@ namespace EpicGames.UHT.Utils
 		/// <param name="name">Name of the exporter</param>
 		/// <returns>True if the exporter is enabled, false if not</returns>
 		public bool IsExporterEnabled(string name);
+
+		/// <summary>
+		/// Write the current configuration to the given writer.  This is used to check and see if 
+		/// the configuration has changed forcing sources to be parsed.
+		/// </summary>
+		/// <param name="writer">Destination writer</param>
+		public void Write(IMemoryWriter writer);
 	}
 }

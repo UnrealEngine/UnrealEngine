@@ -104,7 +104,28 @@ namespace EpicGames.UHT.Types
 		/// Value of the enumeration or -1 if not parsed.
 		/// </summary>
 		public long Value { get; set; }
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtEnumValue(UhtInputCacheReader reader)
+		{
+			Name = reader.ReadString();
+			Value = reader.ReadInt64();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteString(Name);
+			writer.WriteInt64(Value);
+		}
 	}
+
 	/// <summary>
 	/// Series of flags not part of the engine's enum flags that affect code generation or verification
 	/// </summary>
@@ -250,6 +271,37 @@ namespace EpicGames.UHT.Types
 		{
 			MetaData.KeyConversion = this;
 			EnumValues = new List<UhtEnumValue>();
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtEnum(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			MetaData.KeyConversion = this;
+			EnumFlags = (EEnumFlags)reader.ReadUInt64();
+			EnumExportFlags = (UhtEnumExportFlags)reader.ReadUInt64();
+			CppForm = (UhtEnumCppForm)reader.ReadUInt8();
+			UnderlyingType = (UhtEnumUnderlyingType)reader.ReadUInt8();
+			CppType = reader.ReadString()!;
+			EnumValues = reader.ReadList((reader) => new UhtEnumValue(reader));
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteUInt64((ulong)EnumFlags);
+			writer.WriteUInt64((ulong)EnumExportFlags);
+			writer.WriteUInt8((byte)CppForm);
+			writer.WriteUInt8((byte)UnderlyingType);
+			writer.WriteString(CppType);
+			writer.WriteVariableLengthArray(EnumValues, (writer, x) => x.Write(writer));
 		}
 
 		/// <inheritdoc/>

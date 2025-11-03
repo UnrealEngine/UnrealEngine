@@ -18,6 +18,7 @@ namespace EpicGames.UHT.Types
 	{
 		private readonly List<UhtHeaderFile> _headers = new();
 		private readonly SortedDictionary<string, UhtPackage> _packages = new();
+		private readonly Lazy<UhtInputCache> _inputCache;
 
 		/// <summary>
 		/// The running session
@@ -179,6 +180,8 @@ namespace EpicGames.UHT.Types
 			NonAttributedApi = $"{ShortName.ToUpper()}_NON_ATTRIBUTED_API ";
 
 			ScriptPackage = new(this, packageName, packageFlags);
+
+			_inputCache = new(() => UhtInputCache.Read(this, Session.ConfigData.Span));
 		}
 
 		/// <summary>
@@ -216,6 +219,23 @@ namespace EpicGames.UHT.Types
 				_packages.Add(packageName, package);
 				return package;
 			}
+		}
+
+		/// <summary>
+		/// Try to fetch a cached version of the file from the input cache
+		/// </summary>
+		/// <param name="fileName"></param>
+		/// <param name="entry"></param>
+		/// <returns></returns>
+		public bool TryGetCachedInput(string fileName, out UhtInputCacheEntry entry)
+		{
+			if (!Session.EnableInputCacheRead)
+			{
+				entry = new();
+				return false;
+			}
+
+			return _inputCache.Value.TryGetFile(fileName, out entry);
 		}
 
 		/// <summary>

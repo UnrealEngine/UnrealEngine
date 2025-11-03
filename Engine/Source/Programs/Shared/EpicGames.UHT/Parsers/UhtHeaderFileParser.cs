@@ -389,11 +389,10 @@ namespace EpicGames.UHT.Parsers
 		/// Parse the given header file
 		/// </summary>
 		/// <param name="headerFile">Header file to parse</param>
-		/// <param name="globalNamespace">Global namespace</param>
 		/// <returns>Parser</returns>
-		public static UhtHeaderFileParser Parse(UhtHeaderFile headerFile, UhtNamespace globalNamespace)
+		public static UhtHeaderFileParser Parse(UhtHeaderFile headerFile)
 		{
-			UhtHeaderFileParser headerParser = new(headerFile, globalNamespace);
+			UhtHeaderFileParser headerParser = new(headerFile);
 			using UhtParsingScope topScope = new(headerParser, headerFile.Session.GetKeywordTable(UhtTableNames.Global));
 			headerParser.ParseStatements();
 
@@ -443,8 +442,9 @@ namespace EpicGames.UHT.Parsers
 			return headerParser;
 		}
 
-		private UhtHeaderFileParser(UhtHeaderFile headerFile, UhtNamespace globalNamespace)
+		private UhtHeaderFileParser(UhtHeaderFile headerFile)
 		{
+			UhtNamespace globalNamespace = headerFile.Session.GlobalNamespace;
 			TokenReader = new UhtTokenBufferReader(headerFile, headerFile.Data.Memory);
 			HeaderFile = headerFile;
 			TokenReader.TokenPreprocessor = this;

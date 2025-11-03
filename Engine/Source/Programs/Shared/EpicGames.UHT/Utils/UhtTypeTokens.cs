@@ -46,6 +46,32 @@ namespace EpicGames.UHT.Utils
 		public UhtTypeSegment()
 		{
 		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtTypeSegment(UhtInputCacheReader reader)
+		{
+			Start = reader.ReadInt32();
+			End = reader.ReadInt32();
+			TypeStart = reader.ReadInt32();
+			TypeEnd = reader.ReadInt32();
+			FindFilter = (UhtFindOptions)reader.ReadUInt64();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteInt32(Start);
+			writer.WriteInt32(End);
+			writer.WriteInt32(TypeStart);
+			writer.WriteInt32(TypeEnd);
+			writer.WriteUInt64((ulong)FindFilter);
+		}
 	}
 
 	/// <summary>
@@ -360,6 +386,30 @@ namespace EpicGames.UHT.Utils
 			Segments = typeTokens.Segments;
 			DeclarationSegmentIndex = declarationSegmentIndex;
 			FullDeclarationSegmentIndex = fullDeclarationSegmentIndex;
+		}
+
+		/// <summary>
+		/// Construct a new instance of a type tokens
+		/// </summary>
+		/// <param name="allTokens">Collection of tokens</param>
+		/// <param name="segments">Collection of segments</param>
+		/// <param name="reader">Binary archive</param>
+		public UhtTypeTokensRef(ReadOnlyMemory<UhtToken> allTokens, ReadOnlyMemory<UhtTypeSegment> segments, UhtInputCacheReader reader)
+		{
+			AllTokens = allTokens;
+			Segments = segments;
+			DeclarationSegmentIndex = reader.ReadInt32();
+			FullDeclarationSegmentIndex = reader.ReadInt32();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteInt32(DeclarationSegmentIndex);
+			writer.WriteInt32(FullDeclarationSegmentIndex);
 		}
 
 		/// <inheritdoc/>

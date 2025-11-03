@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
 using System.IO.Enumeration;
 using System.Linq;
@@ -638,32 +639,7 @@ namespace EpicGames.UHT.Utils
 	public partial class UhtSession : IUhtMessageSite, IUhtMessageSession
 	{
 
-		/// <summary>
-		/// Helper class for returning a sequence of auto-incrementing indices
-		/// </summary>
-		private class TypeCounter
-		{
-
-			/// <summary>
-			/// Current number of types
-			/// </summary>
-			private int _count = 0;
-
-			/// <summary>
-			/// Get the next type index
-			/// </summary>
-			/// <returns>Index starting at zero</returns>
-			public int GetNext()
-			{
-				return Interlocked.Increment(ref _count) - 1;
-			}
-
-			/// <summary>
-			/// The number of times GetNext was called.
-			/// </summary>
-			public int Count => Interlocked.Add(ref _count, 0) + 1;
-		}
-
+		#region Local structures and enumerations
 		/// <summary>
 		/// Pair that represents a specific value for an enumeration
 		/// </summary>
@@ -672,14 +648,9 @@ namespace EpicGames.UHT.Utils
 			public UhtEnum Enum { get; set; }
 			public long Value { get; set; }
 		}
-
-		/// <summary>
-		/// Collection of reserved names
-		/// </summary>
-		private static readonly HashSet<string> s_reservedNames = new() { "none" };
+		#endregion
 
 		#region Configurable settings
-
 		/// <summary>
 		/// Logger interface.
 		/// </summary>
@@ -731,16 +702,6 @@ namespace EpicGames.UHT.Utils
 		public bool WarningsAsErrors { get; set; } = false;
 
 		/// <summary>
-		/// What format of code to generate for compiled-in UObject instances such as UClass instances
-		/// </summary>
-		public UhtCompiledInObjectFormat CompiledInObjectFormat => Manifest?.TargetSettings.CompiledInObjectFormat ?? UhtCompiledInObjectFormat.Default;
-
-		/// <summary>
-		/// Access to target-wide settings for code generation etc.
-		/// </summary>
-		public UHTTargetSettings? TargetSettings => Manifest?.TargetSettings;
-
-		/// <summary>
 		/// If true, include relative file paths in the log file
 		/// </summary>
 		public bool RelativePathInLog { get; set; } = false;
@@ -782,9 +743,62 @@ namespace EpicGames.UHT.Utils
 		public bool CacheMessages { get; set; } = false;
 
 		/// <summary>
-		/// If true, force the target settings to generate all forms of code gen
+		/// Report on any header that didn't contain any types
 		/// </summary>
-		public bool EnableAllCodeGen { get; set; } = false;
+		public bool ReportEmptyHeaders { get; set; } = false;
+		#endregion
+
+		#region Target settings reflection and overrides
+		/// <summary>
+		/// Access to target-wide settings for code generation etc.
+		/// </summary>
+		public UHTTargetSettings? TargetSettings => Manifest?.TargetSettings;
+
+		/// <summary>
+		/// What format of code to generate for compiled-in UObject instances such as UClass instances
+		/// </summary>
+		public UhtCompiledInObjectFormat CompiledInObjectFormat
+		{
+			get => _compiledInObjectFormat ?? Manifest?.TargetSettings.CompiledInObjectFormat ?? UhtCompiledInObjectFormat.Default;
+			set => _compiledInObjectFormat = value;
+		}
+		private UhtCompiledInObjectFormat? _compiledInObjectFormat = null;
+
+		/// <summary>
+		/// If true, input cache read will be enabled from the UHT command line.  Use Manifest.TargetSettings to 
+		/// query this setting.
+		/// </summary>
+		public bool EnableInputCacheRead
+		{
+			get => _enableInputCacheRead ?? Manifest?.TargetSettings.EnableInputCacheRead ?? false;
+			set => _enableInputCacheRead = value;
+		}
+		private bool? _enableInputCacheRead = null;
+
+		/// <summary>
+		/// If true, input cache write will be enabled from the UHT command line.  Use Manifest.TargetSettings to 
+		/// query this setting.
+		/// </summary>
+		public bool EnableInputCacheWrite
+		{
+			get => _enableInputCacheWrite ?? Manifest?.TargetSettings.EnableInputCacheWrite ?? false;
+			set => _enableInputCacheWrite = value;
+		}
+		private bool? _enableInputCacheWrite = null;
+
+		/// <summary>
+		/// Returns whether UHT should generate a certain type of code for compiled-in object instances
+		/// </summary>
+		/// <param name="format">Format to test for</param>
+		/// <returns>Whether the given format is active - multiple formats may be active in certain development modes</returns>
+		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format) => (CompiledInObjectFormat & format) != UhtCompiledInObjectFormat.None;
+
+		/// <summary>
+		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
+		/// code should be surrounded by preprocessor checks
+		/// </summary>
+		public bool IsUsingMultipleCompiledInObjectFormats => Int32.PopCount((int)CompiledInObjectFormat) > 1;
+		#endregion
 
 		/// <summary>
 		/// Collection of UHT tables
@@ -795,7 +809,6 @@ namespace EpicGames.UHT.Utils
 		/// Configuration for the session
 		/// </summary>
 		public IUhtConfig? Config { get; set; }
-		#endregion
 
 		/// <summary>
 		/// Manifest file
@@ -808,241 +821,131 @@ namespace EpicGames.UHT.Utils
 		public UHTManifest? Manifest => ManifestFile?.Manifest;
 
 		/// <summary>
+		/// Block of configuration data from the config and manifest.  Used by the input cache.
+		/// </summary>
+		public ReadOnlyMemory<byte> ConfigData { get; set; } = new();
+
+		/// <summary>
 		/// Collection of modules from the manifest
 		/// </summary>
 		public IReadOnlyList<UhtModule> Modules => _modules;
+		private readonly List<UhtModule> _modules = [];
 
 		/// <summary>
 		/// Collection of header files from the manifest.  The header files will also appear as the children 
 		/// of the packages
 		/// </summary>
 		public IReadOnlyList<UhtHeaderFile> HeaderFiles => _headerFiles;
+		private readonly List<UhtHeaderFile> _headerFiles = [];
 
 		/// <summary>
 		/// Collection of header files topologically sorted.  This will not be populated until after header files
 		/// are parsed and resolved.
 		/// </summary>
 		public IReadOnlyList<UhtHeaderFile> SortedHeaderFiles => _sortedHeaderFiles;
+		private readonly List<UhtHeaderFile> _sortedHeaderFiles = [];
 
 		/// <summary>
 		/// Dictionary of stripped file name to the header file
 		/// </summary>
 		public IReadOnlyDictionary<string, UhtHeaderFile> HeaderFileDictionary => _headerFileDictionary;
+		private readonly Dictionary<string, UhtHeaderFile> _headerFileDictionary = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Gets the version of the engine this session belongs to.
 		/// </summary>
 		public EngineVersion EngineVersion => _engineVersion.Value;
+		private readonly Lazy<EngineVersion> _engineVersion;
 
+		/// <summary>
+		/// Latest date/time for the main UHT assembly and the plugins
+		/// </summary>
+		public DateTime AssemblyDateTime = DateTime.MaxValue;
+
+		#region Well known types (only avialable after symbol table is built
 		/// <summary>
 		/// After headers are parsed, returns the UObject class.
 		/// </summary>
-		public UhtClass UObject
-		{
-			get
-			{
-				if (_uobject == null)
-				{
-					throw new UhtIceException("UObject was not defined.");
-				}
-				return _uobject;
-			}
-		}
+		public UhtClass UObject => CheckNull(_uobject, "UObject");
+		private UhtClass? _uobject = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UPackage class.
 		/// </summary>
-		public UhtClass UPackage
-		{
-			get
-			{
-				if (_upackage == null)
-				{
-					throw new UhtIceException("UPackage was not defined.");
-				}
-				return _upackage;
-			}
-		}
+		public UhtClass UPackage => CheckNull(_upackage, "UPackage");
+		private UhtClass? _upackage = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UClass class.
 		/// </summary>
-		public UhtClass UClass
-		{
-			get
-			{
-				if (_uclass == null)
-				{
-					throw new UhtIceException("UClass was not defined.");
-				}
-				return _uclass;
-			}
-		}
+		public UhtClass UClass => CheckNull(_uclass, "UClass");
+		private UhtClass? _uclass = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UClass class.
 		/// </summary>
-		public UhtClass UVerseClass
-		{
-			get
-			{
-				if (_uverseclass == null)
-				{
-					throw new UhtIceException("UVerseClass was not defined.");
-				}
-				return _uverseclass;
-			}
-		}
+		public UhtClass UVerseClass => CheckNull(_uverseclass, "UVerseClass");
+		private UhtClass? _uverseclass = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UScriptStruct class.
 		/// </summary>
-		public UhtClass UScriptStruct
-		{
-			get
-			{
-				if (_uscriptstruct == null)
-				{
-					throw new UhtIceException("UScriptStruct was not defined.");
-				}
-				return _uscriptstruct;
-			}
-		}
+		public UhtClass UScriptStruct => CheckNull(_uscriptstruct, "UScriptStruct");
+		private UhtClass? _uscriptstruct = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UScriptStruct class.
 		/// </summary>
-		public UhtClass UVerseStruct
-		{
-			get
-			{
-				if (_uversestruct == null)
-				{
-					throw new UhtIceException("UVerseStruct was not defined.");
-				}
-				return _uversestruct;
-			}
-		}
+		public UhtClass UVerseStruct => CheckNull(_uversestruct, "UVerseStruct");
+		private UhtClass? _uversestruct = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UFunction class.
 		/// </summary>
-		public UhtClass UFunction
-		{
-			get
-			{
-				if (_ufunction == null)
-				{
-					throw new UhtIceException("UFunction was not defined.");
-				}
-				return _ufunction;
-			}
-		}
-
-		/// <summary>
-		/// After headers are parsed, returns the UFunction class.
-		/// </summary>
-		public UhtClass UVerseFunction
-		{
-			get
-			{
-				if (_uversefunction == null)
-				{
-					throw new UhtIceException("UVerseFunction was not defined.");
-				}
-				return _uversefunction;
-			}
-		}
+		public UhtClass UFunction => CheckNull(_ufunction, "UFunction");
+		private UhtClass? _ufunction = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UDelegateFunction class.
 		/// </summary>
-		public UhtClass UDelegateFunction
-		{
-			get
-			{
-				if (_udelegatefunction == null)
-				{
-					throw new UhtIceException("UDelegateFunction was not defined.");
-				}
-				return _udelegatefunction;
-			}
-		}
+		public UhtClass UDelegateFunction => CheckNull(_udelegatefunction, "UDelegateFunction");
+		private UhtClass? _udelegatefunction = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the USparseDelegateFunction class.
 		/// </summary>
-		public UhtClass USparseDelegateFunction
-		{
-			get
-			{
-				if (_usparsedelegatefunction == null)
-				{
-					throw new UhtIceException("USparseDelegateFunction was not defined.");
-				}
-				return _usparsedelegatefunction;
-			}
-		}
+		public UhtClass USparseDelegateFunction => CheckNull(_usparsedelegatefunction, "USparseDelegateFunction");
+		private UhtClass? _usparsedelegatefunction = null;
+
+		/// <summary>
+		/// After headers are parsed, returns the UFunction class.
+		/// </summary>
+		public UhtClass UVerseFunction => CheckNull(_uversefunction, "UVerseFunction");
+		private UhtClass? _uversefunction = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UEnum class.
 		/// </summary>
-		public UhtClass UEnum
-		{
-			get
-			{
-				if (_uenum == null)
-				{
-					throw new UhtIceException("UEnum was not defined.");
-				}
-				return _uenum;
-			}
-		}
+		public UhtClass UEnum => CheckNull(_uenum, "UEnum");
+		private UhtClass? _uenum = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UEnum class.
 		/// </summary>
-		public UhtClass UVerseEnum
-		{
-			get
-			{
-				if (_uverseenum == null)
-				{
-					throw new UhtIceException("UVerseEnum was not defined.");
-				}
-				return _uverseenum;
-			}
-		}
+		public UhtClass UVerseEnum => CheckNull(_uverseenum, "UVerseEnum");
+		private UhtClass? _uverseenum = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the UInterface class.
 		/// </summary>
-		public UhtClass UInterface
-		{
-			get
-			{
-				if (_uinterface == null)
-				{
-					throw new UhtIceException("UInterface was not defined.");
-				}
-				return _uinterface;
-			}
-		}
+		public UhtClass UInterface => CheckNull(_uinterface, "UInterface");
+		private UhtClass? _uinterface = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the IInterface class.
 		/// </summary>
-		public UhtClass IInterface
-		{
-			get
-			{
-				if (_iinterface == null)
-				{
-					throw new UhtIceException("IInterface was not defined.");
-				}
-				return _iinterface;
-			}
-		}
+		public UhtClass IInterface => CheckNull(_iinterface, "IInterface");
+		private UhtClass? _iinterface = null;
 
 		/// <summary>
 		/// After headers are parsed, returns the AActor class.  Unlike such properties as "UObject", there
@@ -1080,61 +983,141 @@ namespace EpicGames.UHT.Utils
 		public UhtHeaderFile? NoExportTypesHeader { get; private set; } = null;
 
 		/// <summary>
-		/// Number of new/modified files written to disk
+		/// Given a nullable type, throw an exception if not set.
 		/// </summary>
-		public int TotalFilesWritten { get; internal set; }
+		/// <typeparam name="T">Type of the object</typeparam>
+		/// <param name="type">Type to return</param>
+		/// <param name="typeName">Name of the type</param>
+		/// <returns>The type</returns>
+		private static T CheckNull<T>(T? type, string typeName) where T : class
+		{
+			if (type == null)
+			{
+				throw new UhtIceException($"{typeName} was not defined.");
 
-		private readonly List<UhtModule> _modules = [];
-		private readonly List<UhtHeaderFile> _headerFiles = [];
-		private readonly List<UhtHeaderFile> _sortedHeaderFiles = [];
-		private readonly Dictionary<string, UhtHeaderFile> _headerFileDictionary = new(StringComparer.OrdinalIgnoreCase);
-		private readonly Lazy<EngineVersion> _engineVersion;
-		private long _errorCount = 0;
-		private long _warningCount = 0;
-		private readonly List<UhtMessage> _messages = [];
-		private Task? _messageTask = null;
-		private UhtClass? _uobject = null;
-		private UhtClass? _upackage = null;
-		private UhtClass? _uclass = null;
-		private UhtClass? _uverseclass = null;
-		private UhtClass? _uscriptstruct = null;
-		private UhtClass? _uversestruct = null;
-		private UhtClass? _ufunction = null;
-		private UhtClass? _uversefunction = null;
-		private UhtClass? _udelegatefunction = null;
-		private UhtClass? _usparsedelegatefunction = null;
-		private UhtClass? _uenum = null;
-		private UhtClass? _uverseenum = null;
-		private UhtClass? _uinterface = null;
-		private UhtClass? _iinterface = null;
-		private readonly TypeCounter _typeCounter = new();
-		private readonly TypeCounter _packageTypeCount = new();
-		private readonly TypeCounter _headerFileTypeCount = new();
-		private readonly TypeCounter _objectTypeCount = new();
-		private UhtSymbolTable _sourceNameSymbolTable = new(0);
-		private UhtSymbolTable _engineNameSymbolTable = new(0);
-		private bool _symbolTablePopulated = false;
-		private Task? _referenceDeleteTask = null;
-		private readonly Dictionary<string, bool> _exporterStates = new(StringComparer.OrdinalIgnoreCase);
-		private readonly Dictionary<string, EnumAndValue> _fullEnumValueLookup = [];
-		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
-		private JsonDocument? _projectJson = null;
-		private readonly ConcurrentDictionary<string, UhtNamespace> _namespaces = [];
+			}
+			return type;
+		}
 
+		/// <summary>
+		/// Look up all the commonly needed types from the symbol table
+		/// </summary>
+		private void ResolveWellKnownTypes()
+		{
+			_uobject = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UObject");
+			_upackage = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UPackage");
+			_uclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UClass");
+			_uverseclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseClass");
+			_uscriptstruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UScriptStruct");
+			_uversestruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseStruct");
+			_ufunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UFunction");
+			_uversefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseFunction");
+			_udelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UDelegateFunction");
+			_usparsedelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "USparseDelegateFunction");
+			_uenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UEnum");
+			_uverseenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseEnum");
+			_uinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UInterface");
+			_iinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "IInterface");
+			EVerseNativeCallResult = (UhtEnum?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Enum, "EVerseNativeCallResult");
+			AActor = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "AActor");
+			INotifyFieldValueChanged = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "INotifyFieldValueChanged");
+			FInstancedStruct = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FInstancedStruct");
+			FStateTreePropertyRef = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
+		}
+		#endregion
+
+
+		#region Statistics
 		/// <summary>
 		/// The number of errors
 		/// </summary>
 		public long ErrorCount => Interlocked.Read(ref _errorCount);
+		private long _errorCount = 0;
 
 		/// <summary>
 		/// The number of warnings
 		/// </summary>
 		public long WarningCount => Interlocked.Read(ref _warningCount);
+		private long _warningCount = 0;
 
 		/// <summary>
 		/// True if any errors have occurred or warnings if warnings are to be treated as errors 
 		/// </summary>
 		public bool HasErrors => ErrorCount > 0 || (WarningsAsErrors && WarningCount > 0);
+
+		/// <summary>
+		/// Number of new/modified files written to disk
+		/// </summary>
+		public int TotalFilesWritten => Interlocked.Add(ref _totalFilesWritten, 0);
+		private int _totalFilesWritten = 0;
+
+		/// <summary>
+		/// Number of source files read directly from disk
+		/// </summary>
+		public int TotalFilesRead => Interlocked.Add(ref _totalFilesRead, 0);
+		private int _totalFilesRead = 0;
+
+		/// <summary>
+		/// Number of source files read from cache
+		/// </summary>
+		public int TotalFilesCacheRead => Interlocked.Add(ref _totalFilesCacheRead, 0);
+		private int _totalFilesCacheRead = 0;
+
+		/// <summary>
+		/// Number of source files failed to deserialize
+		/// </summary>
+		public int TotalFilesCacheReadErrors => Interlocked.Add(ref _totalFilesCacheReadErrors, 0);
+		private int _totalFilesCacheReadErrors = 0;
+
+		/// <summary>
+		/// Number of source files failed to serialize
+		/// </summary>
+		public int TotalFilesCacheWriteErrors => Interlocked.Add(ref _totalFilesCacheWriteErrors, 0);
+		private int _totalFilesCacheWriteErrors = 0;
+
+		/// <summary>
+		/// Increment the total number of files read from disk
+		/// </summary>
+		/// <returns></returns>
+		public int IncrementTotalFilesRead()
+		{
+			return Interlocked.Increment(ref _totalFilesRead);
+		}
+
+		/// <summary>
+		/// Increment the total number of files read from cache
+		/// </summary>
+		/// <returns></returns>
+		public int IncrementTotalFilesCacheRead()
+		{
+			return Interlocked.Increment(ref _totalFilesCacheRead);
+		}
+
+		/// <summary>
+		/// Increment the total number of errors deserializing cached files
+		/// </summary>
+		/// <returns></returns>
+		public int IncrementTotalFileCacheReadErrors()
+		{
+			return Interlocked.Increment(ref _totalFilesCacheReadErrors);
+		}
+
+		/// <summary>
+		/// Increment the total number of errors serializing cached files
+		/// </summary>
+		/// <returns></returns>
+		public int IncrementTotalFileCacheWriteErrors()
+		{
+			return Interlocked.Increment(ref _totalFilesCacheWriteErrors);
+		}
+		#endregion
+
+		private Task? _referenceDeleteTask = null;
+		private Task[]? _inputCacheWriteTasks = null;
+		private readonly Dictionary<string, bool> _exporterStates = new(StringComparer.OrdinalIgnoreCase);
+		private readonly Dictionary<string, EnumAndValue> _fullEnumValueLookup = [];
+		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
+		private JsonDocument? _projectJson = null;
 
 		#region IUHTMessageSession implementation
 		/// <inheritdoc/>
@@ -1154,6 +1137,34 @@ namespace EpicGames.UHT.Utils
 			Logger = logger;
 
 			_engineVersion = new Lazy<EngineVersion>(() => LoadEngineVersion(), true);
+			_namespaces.TryAdd(GlobalNamespace.SourceName, GlobalNamespace);
+		}
+
+		#region Type counters
+		/// <summary>
+		/// Helper class for returning a sequence of auto-incrementing indices
+		/// </summary>
+		private class TypeCounter
+		{
+
+			/// <summary>
+			/// Current number of types
+			/// </summary>
+			private int _count = 0;
+
+			/// <summary>
+			/// Get the next type index
+			/// </summary>
+			/// <returns>Index starting at zero</returns>
+			public int GetNext()
+			{
+				return Interlocked.Increment(ref _count) - 1;
+			}
+
+			/// <summary>
+			/// The number of times GetNext was called.
+			/// </summary>
+			public int Count => Interlocked.Add(ref _count, 0) + 1;
 		}
 
 		/// <summary>
@@ -1169,6 +1180,7 @@ namespace EpicGames.UHT.Utils
 		/// Return the number of types that have been defined.  This includes all types.
 		/// </summary>
 		public int TypeCount => _typeCounter.Count;
+		private readonly TypeCounter _typeCounter = new();
 
 		/// <summary>
 		/// Return the index for a newly defined packaging
@@ -1183,6 +1195,7 @@ namespace EpicGames.UHT.Utils
 		/// Return the number of headers that have been defined
 		/// </summary>
 		public int HeaderFileTypeCount => _headerFileTypeCount.Count;
+		private readonly TypeCounter _headerFileTypeCount = new();
 
 		/// <summary>
 		/// Return the index for a newly defined package
@@ -1197,6 +1210,7 @@ namespace EpicGames.UHT.Utils
 		/// Return the number of UPackage types that have been defined
 		/// </summary>
 		public int PackageTypeCount => _packageTypeCount.Count;
+		private readonly TypeCounter _packageTypeCount = new();
 
 		/// <summary>
 		/// Return the index for a newly defined object
@@ -1211,6 +1225,8 @@ namespace EpicGames.UHT.Utils
 		/// Return the total number of UObject types that have been defined
 		/// </summary>
 		public int ObjectTypeCount => _objectTypeCount.Count;
+		private readonly TypeCounter _objectTypeCount = new();
+		#endregion
 
 		/// <summary>
 		/// Return the collection of exporters
@@ -1311,19 +1327,6 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Returns whether UHT should generate a certain type of code for compiled-in object instances
-		/// </summary>
-		/// <param name="format">Format to test for</param>
-		/// <returns>Whether the given format is active - multiple formats may be active in certain development modes</returns>
-		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format) => (CompiledInObjectFormat & format) != UhtCompiledInObjectFormat.None;
-
-		/// <summary>
-		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
-		/// code should be surrounded by preprocessor checks
-		/// </summary>
-		public bool IsUsingMultipleCompiledInObjectFormats => Int32.PopCount((int)CompiledInObjectFormat) > 1;
-
-		/// <summary>
 		/// Run UHT on the given manifest.  Use the bHasError property to see if process was successful.
 		/// </summary>
 		/// <param name="manifestFilePath">Path to the manifest file</param>
@@ -1401,6 +1404,14 @@ namespace EpicGames.UHT.Utils
 
 			StepReadManifestFile(manifestFilePath);
 
+			// Create a binary buffer that describes the configuration used for parsing
+			{
+				using ChunkedMemoryWriter writer = new();
+				Config!.Write(writer);
+				Manifest!.TargetSettings.Write(writer);
+				ConfigData = writer.ToByteArray();
+			}
+
 			if (arguments != null)
 			{
 				foreach (UhtExporter exporter in ExporterTable)
@@ -1419,6 +1430,7 @@ namespace EpicGames.UHT.Utils
 			StepPrepareModules();
 			StepPrepareHeaders();
 			StepParseHeaders();
+			StepWriteInputCache();
 			StepPopulateTypeTable();
 			StepResolveInvalidCheck();
 			StepBindSuperAndBases();
@@ -1439,12 +1451,19 @@ namespace EpicGames.UHT.Utils
 
 			Logger.LogTrace("Step - Starting exporters.");
 			StepExport();
+
+			// If we are writing input cache files, wait for completion
+			if (_inputCacheWriteTasks != null)
+			{
+				Logger.LogTrace("Step - Waiting input cache files to be written.");
+				Task.WaitAll(_inputCacheWriteTasks);
+			}
 		}
 
 		/// <summary>
 		/// Try the given action.  If an exception occurs that doesn't have the required
 		/// context, use the supplied context to generate the message.  If a previous error
-		/// has occured, the action will not be executed
+		/// has occurred, the action will not be executed
 		/// </summary>
 		/// <param name="messageSource">Message context for when the exception doesn't contain a context.</param>
 		/// <param name="action">The lambda to be invoked</param>
@@ -1510,6 +1529,7 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
+		#region File manager forwording methods
 		/// <summary>
 		/// Read the given source file
 		/// </summary>
@@ -1558,6 +1578,717 @@ namespace EpicGames.UHT.Utils
 				new UhtSimpleFileMessageSite(this, newFilePath).LogError($"Failed to rename exported file: '{oldFilePath}'");
 			}
 		}
+		#endregion
+
+		/// <summary>
+		/// Search for the given header file by just the file name
+		/// </summary>
+		/// <param name="name">Name to be found</param>
+		/// <returns></returns>
+		public UhtHeaderFile? FindHeaderFile(string name)
+		{
+			if (_headerFileDictionary.TryGetValue(name, out UhtHeaderFile? headerFile))
+			{
+				return headerFile;
+			}
+			return null;
+		}
+
+		#region Namespace support
+		/// <summary>
+		/// Collection of all defined namespaces
+		/// </summary>
+		private readonly ConcurrentDictionary<string, UhtNamespace> _namespaces = [];
+
+		/// <summary>
+		/// Global namespace
+		/// </summary>
+		public UhtNamespace GlobalNamespace { get; } = new(null, "", "", true);
+
+		/// <summary>
+		/// Get the given namespace
+		/// </summary>
+		/// <param name="namespaceElements">Elements of the namespace</param>
+		/// <param name="headerNamespaceLookupCache">Header file local version of the namespace cache (to avoid locking)</param>
+		/// <returns></returns>
+		/// <exception cref="UhtIceException"></exception>
+		public UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, Dictionary<string, UhtNamespace> headerNamespaceLookupCache)
+		{
+			if (namespaceElements.Count == 0)
+			{
+				throw new UhtIceException("Namespace stack must have at least one element");
+			}
+
+			int index = namespaceElements.Count - 1;
+			if (namespaceElements[index].Namespace != null)
+			{
+				return namespaceElements[index].Namespace!;
+			}
+
+			int firstUnresolved = namespaceElements.FindIndex(x => x.Namespace == null);
+			StringBuilder builder = new();
+			builder.Append(namespaceElements[firstUnresolved - 1].Namespace!.FullSourceName);
+			foreach (UhtNamespaceElement namespaceElement in namespaceElements[firstUnresolved..])
+			{
+				builder.Append(namespaceElement.Name);
+				builder.Append("::");
+			}
+
+			string fullName = builder.ToString();
+			if (headerNamespaceLookupCache.TryGetValue(fullName, out UhtNamespace? namespaceObj))
+			{
+				return namespaceObj;
+			}
+
+			return GetNamespace(namespaceElements, index, builder.ToString(), headerNamespaceLookupCache);
+		}
+
+		/// <summary>
+		/// Given a complete string (no leading ::), return the namespace
+		/// </summary>
+		/// <param name="fullName">Namespace name</param>
+		/// <returns>Namespace</returns>
+		public UhtNamespace GetNamespace(string fullName)
+		{
+			if (String.IsNullOrEmpty(fullName))
+			{
+				return GlobalNamespace;
+			}
+
+			List<UhtNamespaceElement> elements = [];
+			elements.Add(new("", GlobalNamespace));
+
+			StringView parts = new(fullName);
+			while (parts.Length > 0)
+			{
+				int sep = parts.Span.IndexOf("::");
+				if (sep == -1)
+				{
+					sep = parts.Length;
+				}
+				elements.Add(new(new(parts.Memory[..sep]), null));
+				if (sep == parts.Length)
+				{
+					break;
+				}
+				parts = new(parts.Memory[(sep + 2)..]);
+			}
+
+			return GetNamespace(elements, elements.Count - 1, fullName, null);
+		}
+
+		private UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, int index, string fullName, Dictionary<string, UhtNamespace>? headerNamespaceLookupCache)
+		{
+			if (!_namespaces.TryGetValue(fullName, out UhtNamespace? namespaceObj))
+			{
+				if (namespaceElements[index - 1].Namespace == null)
+				{
+					GetNamespace(namespaceElements, index - 1, fullName.Substring(0, fullName.Length - 2 - namespaceElements[index].Name.Length), headerNamespaceLookupCache);
+				}
+				namespaceObj = _namespaces.GetOrAdd(fullName, (x) =>
+				{
+					return new(namespaceElements[index - 1].Namespace, namespaceElements[index].Name.ToString(), fullName, false);
+				});
+			}
+			headerNamespaceLookupCache?.TryAdd(fullName, namespaceObj);
+			namespaceElements[index] = new(namespaceElements[index].Name, namespaceObj);
+			return namespaceObj;
+		}
+		#endregion
+
+		#region IUHTMessageSource implementation
+		private readonly List<UhtMessage> _messages = [];
+		private Task? _messageTask = null;
+
+		/// <summary>
+		/// Add a message to the collection of output messages
+		/// </summary>
+		/// <param name="message">Message being added</param>
+		public void AddMessage(UhtMessage message)
+		{
+			if (message.MessageType == UhtMessageType.Deprecation && !Config!.ShowDeprecations)
+			{
+				return;
+			}
+
+			lock (_messages)
+			{
+				_messages.Add(message);
+
+				// If we aren't caching messages and this is the first message,
+				// start a task to flush the messages.
+				if (!CacheMessages && _messageTask == null)
+				{
+					_messageTask = Task.Factory.StartNew(() => FlushMessages(), CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
+				}
+			}
+
+			switch (message.MessageType)
+			{
+				case UhtMessageType.Error:
+				case UhtMessageType.Ice:
+					SignalError();
+					break;
+
+				case UhtMessageType.Warning:
+					Interlocked.Increment(ref _warningCount);
+					break;
+
+				case UhtMessageType.Info:
+				case UhtMessageType.Trace:
+				case UhtMessageType.Deprecation:
+					break;
+			}
+		}
+		#endregion
+
+		#region Message and error support
+		/// <summary>
+		/// Register than an error has happened
+		/// </summary>
+		public void SignalError()
+		{
+			Interlocked.Increment(ref _errorCount);
+		}
+
+		/// <summary>
+		/// Log all the collected messages to the log/console.  If messages aren't being
+		/// cached, then this just waits until the flush task has completed.  If messages
+		/// are being cached, they are sorted by file name and line number to ensure the 
+		/// output is stable.
+		/// </summary>
+		public void LogMessages()
+		{
+			Task? messageTask = null;
+			lock (_messages)
+			{
+				messageTask = _messageTask;
+			}
+			messageTask?.Wait();
+
+			foreach (UhtMessage message in FetchOrderedMessages())
+			{
+				LogMessage(message);
+			}
+		}
+
+		/// <summary>
+		/// Flush all pending messages to the logger
+		/// </summary>
+		private void FlushMessages()
+		{
+			while (true)
+			{
+				UhtMessage[]? messageArray = null;
+				lock (_messages)
+				{
+					messageArray = _messages.ToArray();
+					_messages.Clear();
+					if (messageArray.Length == 0)
+					{
+						_messageTask = null;
+						return;
+					}
+				}
+
+				foreach (UhtMessage message in messageArray)
+				{
+					LogMessage(message);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Log the given message
+		/// </summary>
+		/// <param name="msg">The message to be logged</param>
+		private void LogMessage(UhtMessage msg)
+		{
+			LogLevel logLevel;
+			switch (msg.MessageType)
+			{
+				default:
+				case UhtMessageType.Error:
+				case UhtMessageType.Ice:
+					logLevel = LogLevel.Error;
+					break;
+
+				case UhtMessageType.Warning:
+					logLevel = LogLevel.Warning;
+					break;
+
+				case UhtMessageType.Deprecation:
+					logLevel = LogLevel.Information;
+					break;
+
+				case UhtMessageType.Info:
+					logLevel = LogLevel.Information;
+					break;
+
+				case UhtMessageType.Trace:
+					logLevel = LogLevel.Trace;
+					break;
+			}
+
+			GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
+			Logger.Log(logLevel, KnownLogEvents.UHT, "{File}({Line}){FileFragment}: {Severity}: {Message}", 
+				new FileReference(filePath), 
+				new LogValue(LogValueType.LineNumber, lineNumber.ToString()), 
+				fragmentPath, 
+				new LogValue(LogValueType.Severity, severity), 
+				new LogValue(LogValueType.Message, message));
+		}
+
+		/// <summary>
+		/// Return all of the messages into a list
+		/// </summary>
+		/// <returns>List of all the messages</returns>
+		public List<string> CollectMessages()
+		{
+			List<string> messages = new();
+			foreach (UhtMessage msg in FetchOrderedMessages())
+			{
+				GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
+				messages.Add($"{filePath}({lineNumber}){fragmentPath}: {severity}: {message}");
+			}
+			return messages;
+		}
+
+		/// <summary>
+		/// Return an ordered enumeration of all messages.
+		/// </summary>
+		/// <returns>Enumerator</returns>
+		private IOrderedEnumerable<UhtMessage> FetchOrderedMessages()
+		{
+			List<UhtMessage> messages = new();
+			lock (_messages)
+			{
+				messages.AddRange(_messages);
+				_messages.Clear();
+			}
+			return messages.OrderBy(context => context.FilePath).ThenBy(context => context.LineNumber + context.MessageSource?.MessageFragmentLineNumber);
+		}
+
+		/// <summary>
+		/// Extract the part of a message
+		/// </summary>
+		/// <param name="msg">Message being consider</param>
+		/// <param name="filePath">Full path of file where error happened</param>
+		/// <param name="lineNumber">Line number where error happened</param>
+		/// <param name="fragmentPath">For multi-part files (test harness), the inner file</param>
+		/// <param name="severity">Severity of the error</param>
+		/// <param name="message">Text of the message</param>
+		private void GetMessageParts(UhtMessage msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message)
+		{
+			filePath = "";
+			fragmentPath = "";
+			lineNumber = msg.LineNumber;
+			if (msg.FilePath != null)
+			{
+				filePath = msg.FilePath;
+			}
+			else if (msg.MessageSource != null)
+			{
+				if (msg.MessageSource.MessageIsFragment)
+				{
+					if (RelativePathInLog)
+					{
+						filePath = msg.MessageSource.MessageFragmentFilePath;
+					}
+					else
+					{
+						filePath = msg.MessageSource.MessageFragmentFullFilePath;
+					}
+					fragmentPath = $"[{msg.MessageSource.MessageFilePath}]";
+					lineNumber += msg.MessageSource.MessageFragmentLineNumber;
+				}
+				else
+				{
+					if (RelativePathInLog)
+					{
+						filePath = msg.MessageSource.MessageFilePath;
+					}
+					else
+					{
+						filePath = msg.MessageSource.MessageFullFilePath;
+					}
+				}
+			}
+
+			if (String.IsNullOrEmpty(filePath))
+			{
+				filePath = "UnknownSource";
+			}
+
+			switch (msg.MessageType)
+			{
+				case UhtMessageType.Error:
+					severity = "Error";
+					break;
+				case UhtMessageType.Warning:
+					severity = "Warning";
+					break;
+				case UhtMessageType.Info:
+					severity = "Info";
+					break;
+				case UhtMessageType.Trace:
+					severity = "Trace";
+					break;
+				case UhtMessageType.Deprecation:
+					severity = "Deprecation";
+					break;
+				default:
+				case UhtMessageType.Ice:
+					severity = "Internal Compiler Error";
+					break;
+			}
+
+			message = msg.Message;
+		}
+
+		/// <summary>
+		/// Handle the given exception with the provided message context
+		/// </summary>
+		/// <param name="messageSource">Context for the exception.  Required to handled all exceptions other than UHTException</param>
+		/// <param name="e">Exception being handled</param>
+		private void HandleException(IUhtMessageSource? messageSource, Exception e)
+		{
+			switch (e)
+			{
+				case UhtException uhtException:
+					UhtMessage message = uhtException.UhtMessage;
+					message.MessageSource ??= messageSource;
+					AddMessage(message);
+					break;
+
+				case JsonException jsonException:
+					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Error, messageSource, null, (int)(jsonException.LineNumber + 1 ?? 1), jsonException.Message));
+					break;
+
+				default:
+					//Log.TraceInformation("{0}", E.StackTrace);
+					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSource, null, 1, $"{e.GetType()} - {e.Message}"));
+					break;
+			}
+		}
+		#endregion
+
+		[GeneratedRegex(@"^\#define\s+ENGINE_(?<Name>[A-Z]+)_VERSION\s+(?<Number>\d+)\s*$")]
+		private static partial Regex GetEngineVersionFragmentRegex();
+
+		private EngineVersion LoadEngineVersion()
+		{
+			if (EngineDirectory == null)
+			{
+				throw new UhtException("Can't parse engine version without an engine directory");
+			}
+
+			string versionHeader = Path.Combine(EngineDirectory, "Source", "Runtime", "Launch", "Resources", "Version.h");
+			Logger.LogDebug("Reading engine version from file: {VersionHeader}", versionHeader);
+			string[] lines;
+			try
+			{
+				lines = File.ReadAllLines(versionHeader);
+			}
+			catch (Exception ex)
+			{
+				throw new UhtException(String.Format("Error reading engine version header '{0}': {1}", versionHeader, ex));
+			}
+
+			EngineVersion loadedVersion = new EngineVersion();
+			bool gotMajor = false, gotMinor = false, gotPatch = false;
+			Regex versionRegex = GetEngineVersionFragmentRegex();
+			foreach (string line in lines)
+			{
+				Match match = versionRegex.Match(line);
+				if (match.Success)
+				{
+					int matchNumber = Int32.Parse(match.Groups["Number"].Value);
+					switch (match.Groups["Name"].Value)
+					{
+						case "MAJOR":
+							loadedVersion.MajorVersion = matchNumber;
+							gotMajor = true;
+							break;
+						case "MINOR":
+							loadedVersion.MinorVersion = matchNumber;
+							gotMinor = true;
+							break;
+						case "PATCH":
+							loadedVersion.PatchVersion = matchNumber;
+							gotPatch = true;
+							break;
+					}
+
+					if (gotMajor && gotMinor && gotPatch)
+					{
+						break;
+					}
+				}
+			}
+
+			if (!gotMajor || !gotMinor || !gotPatch)
+			{
+				throw new UhtException(String.Format("Got incomplete engine version {0}", loadedVersion));
+			}
+
+			Logger.LogDebug("Got engine version {EngineVersion}", loadedVersion);
+			return loadedVersion;
+		}
+
+		#region Run steps
+		private void StepReadManifestFile(string manifestFilePath)
+		{
+			ManifestFile = new UhtManifestFile(this, manifestFilePath);
+
+			Try(ManifestFile.MessageSource, () =>
+			{
+				Logger.LogTrace("Step - Read Manifest File");
+
+				ManifestFile.Read();
+
+				if (Tables != null)
+				{
+				if (Manifest != null)
+				{
+						Tables.AddPlugins(Manifest.UhtPlugins);
+					}
+					if (EnableInputCacheRead || EnableInputCacheWrite)
+					{
+						Tables.ValidateCacheableTypes(Logger);
+					}
+					}
+
+				if (Manifest != null)
+					{
+					AssemblyDateTime = UhtUtilities.GetLatestAssemblyDateTime(Manifest.UhtPlugins);
+				}
+				Logger.LogInformation("UHT compiled-in object format {CompiledInObjectFormat}", CompiledInObjectFormat);
+			});
+		}
+
+		private void StepPrepareModules()
+		{
+			if (ManifestFile == null || ManifestFile.Manifest == null)
+			{
+				return;
+			}
+
+			Try(ManifestFile.MessageSource, () =>
+			{
+				Logger.LogTrace("Step - Prepare Modules");
+
+				foreach (UHTManifest.Module manifestModule in ManifestFile.Manifest.Modules)
+				{
+					UhtModule module = new(this, manifestModule);
+					_modules.Add(module);
+				}
+			});
+		}
+
+		private void StepPrepareHeaders()
+		{
+			if (ManifestFile == null)
+			{
+				return;
+			}
+
+			Try(ManifestFile.MessageSource, () =>
+			{
+				Logger.LogTrace("Step - Prepare Headers");
+
+				foreach (UhtModule module in Modules)
+				{
+					module.PrepareHeaders(headerFile =>
+					{
+						_headerFiles.Add(headerFile);
+						_headerFileDictionary.Add(Path.GetFileName(headerFile.FilePath), headerFile);
+					});
+				}
+
+				// Locate the NoExportTypes.h file
+				if (_headerFileDictionary.TryGetValue("NoExportTypes.h", out UhtHeaderFile? noExportTypes))
+				{
+					NoExportTypesHeader = noExportTypes;
+				}
+			});
+		}
+
+		private void StepParseHeaders()
+		{
+			if (HasErrors)
+			{
+				return;
+			}
+
+			Logger.LogDebug("Step - Parse Headers");
+			ForEachHeader(headerFile =>
+			{
+				headerFile.ReadFromCache();
+				if (!headerFile.WasCached)
+				{
+				headerFile.Read();
+					UhtHeaderFileParser.Parse(headerFile);
+
+					if (EnableInputCacheWrite && !headerFile.WasCached)
+					{
+						try
+						{
+							//using MemoryStream stream = new MemoryStream();
+							using UhtInputCacheWriter writer = new(headerFile);
+							headerFile.InputCacheEntry = writer.WriteHeader(headerFile.InputCacheEntry.LastWriteTimeUtc);
+						}
+						catch (Exception ex)
+						{
+							Logger.LogInformation("File {Filename} failed to serialize to input cache: {Message}", headerFile.FilePath, ex.Message);
+							IncrementTotalFileCacheWriteErrors();
+						}
+					}
+
+					if (ReportEmptyHeaders)
+					{
+						Logger.LogWarning("Header '{Filename}' was parsed but contains no definitions.", headerFile.FilePath);
+					}
+				}
+			}, true);
+		}
+
+		private void StepWriteInputCache()
+		{
+			if (HasErrors)
+			{
+				return;
+			}
+
+			if (EnableInputCacheWrite)
+			{
+				Logger.LogDebug("Step - Write Input Caches");
+				List<Task> tasks = [];
+				foreach (UhtModule module in Modules)
+				{
+					bool isDirty = false;
+					foreach (UhtHeaderFile header in module.Headers)
+					{
+						if (!header.WasCached)
+						{
+							isDirty = true;
+							break;
+						}
+					}
+					if (isDirty)
+					{
+						tasks.Add(Task.Factory.StartNew(() => { UhtInputCache.Write(module, ConfigData.Span); }, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default));
+					}
+				}
+				_inputCacheWriteTasks = tasks.ToArray();
+			}
+		}
+
+		private void StepPopulateTypeTable()
+		{
+			Try(null, () =>
+			{
+				Logger.LogDebug("Step - Populate symbol table");
+
+				_sourceNameSymbolTable = new UhtSymbolTable(TypeCount);
+				_engineNameSymbolTable = new UhtSymbolTable(TypeCount);
+
+				PopulateSymbolTable();
+
+				ResolveWellKnownTypes();
+			});
+		}
+
+		private void StepBindSuperAndBases()
+		{
+			Logger.LogTrace("Step - Bind super and bases");
+			ForEachHeader(headerFile => headerFile.BindSuperAndBases(), true);
+		}
+
+		private void StepResolveBases()
+		{
+			Logger.LogTrace("Step - Resolve bases");
+			ResolveAllHeaders(UhtResolvePhase.Bases);
+		}
+
+		private void StepResolveInvalidCheck()
+		{
+			Logger.LogTrace("Step - Resolve invalid check");
+			ResolveAllHeaders(UhtResolvePhase.InvalidCheck);
+		}
+
+		private void StepResolveProperties()
+		{
+			Logger.LogTrace("Step - Resolve properties");
+			ResolveAllHeaders(UhtResolvePhase.Properties);
+		}
+
+		private void StepResolveFinal()
+		{
+			Logger.LogTrace("Step - Resolve final");
+			ResolveAllHeaders(UhtResolvePhase.Final);
+		}
+
+		private void StepResolveValidate()
+		{
+			Logger.LogTrace("Step - Resolve validate");
+			ForEachHeader(headerFile => headerFile.Validate(UhtValidationOptions.None), true);
+		}
+
+		private void StepCollectReferences()
+		{
+			Logger.LogTrace("Step - Collect references");
+			ForEachHeader(headerFile => headerFile.CollectReferences(), true);
+		}
+
+		private void ResolveAllHeaders(UhtResolvePhase resolvePhase)
+		{
+			ForEachHeader(headerFile => headerFile.Resolve(resolvePhase), resolvePhase.IsMultiThreadedResolvePhase());
+			if (resolvePhase == UhtResolvePhase.InvalidCheck)
+			{
+				foreach (UhtModule module in Modules)
+				{
+					foreach (UhtPackage package in module.Packages)
+					{
+						package.RemoveInvalidChildren();
+					}
+				}
+			}
+		}
+
+		private void TryHeader(Action<UhtHeaderFile> action, UhtHeaderFile headerFile)
+		{
+			try
+			{
+				action(headerFile);
+			}
+			catch (Exception e)
+			{
+				HandleException(headerFile.MessageSource, e);
+			}
+		}
+		#endregion
+
+		#region Symbol table support
+		/// <summary>
+		/// Collection of reserved names
+		/// </summary>
+		private static readonly HashSet<string> s_reservedNames = new() { "none" };
+
+		/// <summary>
+		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
+		/// </summary>
+		private UhtSymbolTable _sourceNameSymbolTable = new(0);
+
+		/// <summary>
+		/// Symbol table for the engine names derived from the source name.  This is case insensitive
+		/// </summary>
+		private UhtSymbolTable _engineNameSymbolTable = new(0);
+
+		/// <summary>
+		/// If true, the symbol tables have been created following parsing
+		/// </summary>
+		private bool _symbolTablePopulated = false;
 
 		/// <summary>
 		/// Given the name of a regular enum value, return the enum type
@@ -1566,7 +2297,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Associated regular enum type or null if not found or enum isn't a regular enum.</returns>
 		public UhtEnum? FindRegularEnumValue(string name)
 		{
-			//COMPATIBILITY-TODO - See comment below on a more rebust version of the enum lookup
+			//COMPATIBILITY-TODO - See comment below on a more robust version of the enum lookup
 			//if (RegularEnumValueLookup.TryGetValue(name, out UhtEnum? enumObj))
 			//{
 			//	return enumObj;
@@ -1856,230 +2587,6 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Search for the given header file by just the file name
-		/// </summary>
-		/// <param name="name">Name to be found</param>
-		/// <returns></returns>
-		public UhtHeaderFile? FindHeaderFile(string name)
-		{
-			if (_headerFileDictionary.TryGetValue(name, out UhtHeaderFile? headerFile))
-			{
-				return headerFile;
-			}
-			return null;
-		}
-
-		/// <summary>
-		/// Get the given namespace
-		/// </summary>
-		/// <param name="namespaceElements">Elements of the namespace</param>
-		/// <param name="headerNamespaceLookupCache">Header file local version of the namespace cache (to avoid locking)</param>
-		/// <returns></returns>
-		/// <exception cref="UhtIceException"></exception>
-		public UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, Dictionary<string, UhtNamespace> headerNamespaceLookupCache)
-		{
-			if (namespaceElements.Count == 0)
-			{
-				throw new UhtIceException("Namespace stack must have at least one element");
-			}
-
-			int index = namespaceElements.Count - 1;
-			if (namespaceElements[index].Namespace != null)
-			{
-				return namespaceElements[index].Namespace!;
-			}
-
-			int firstUnresolved = namespaceElements.FindIndex(x => x.Namespace == null);
-			StringBuilder builder = new();
-			builder.Append(namespaceElements[firstUnresolved - 1].Namespace!.FullSourceName);
-			foreach (UhtNamespaceElement namespaceElement in namespaceElements[firstUnresolved..])
-			{
-				builder.Append(namespaceElement.Name);
-				builder.Append("::");
-			}
-
-			string fullName = builder.ToString();
-			if (headerNamespaceLookupCache.TryGetValue(fullName, out UhtNamespace? namespaceObj))
-			{
-				return namespaceObj;
-			}
-
-			return GetNamespace(namespaceElements, index, builder.ToString(), headerNamespaceLookupCache);
-		}
-
-		private UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, int index, string fullName, Dictionary<string, UhtNamespace> headerNamespaceLookupCache)
-		{
-			if (!_namespaces.TryGetValue(fullName, out UhtNamespace? namespaceObj))
-			{
-				if (namespaceElements[index - 1].Namespace == null)
-				{
-					GetNamespace(namespaceElements, index - 1, fullName.Substring(0, fullName.Length - 2 - namespaceElements[index].Name.Length), headerNamespaceLookupCache);
-				}
-				namespaceObj = _namespaces.GetOrAdd(fullName, (x) =>
-				{
-					return new(namespaceElements[index - 1].Namespace, namespaceElements[index].Name.ToString(), fullName, false);
-				});
-			}
-			headerNamespaceLookupCache.TryAdd(fullName, namespaceObj);
-			namespaceElements[index] = new(namespaceElements[index].Name, namespaceObj);
-			return namespaceObj;
-		}
-
-		#region IUHTMessageSource implementation
-		/// <summary>
-		/// Add a message to the collection of output messages
-		/// </summary>
-		/// <param name="message">Message being added</param>
-		public void AddMessage(UhtMessage message)
-		{
-			if (message.MessageType == UhtMessageType.Deprecation && !Config!.ShowDeprecations)
-			{
-				return;
-			}
-
-			lock (_messages)
-			{
-				_messages.Add(message);
-
-				// If we aren't caching messages and this is the first message,
-				// start a task to flush the messages.
-				if (!CacheMessages && _messageTask == null)
-				{
-					_messageTask = Task.Factory.StartNew(() => FlushMessages(), CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
-				}
-			}
-
-			switch (message.MessageType)
-			{
-				case UhtMessageType.Error:
-				case UhtMessageType.Ice:
-					SignalError();
-					break;
-
-				case UhtMessageType.Warning:
-					Interlocked.Increment(ref _warningCount);
-					break;
-
-				case UhtMessageType.Info:
-				case UhtMessageType.Trace:
-				case UhtMessageType.Deprecation:
-					break;
-			}
-		}
-		#endregion
-
-		/// <summary>
-		/// Register than an error has happened
-		/// </summary>
-		public void SignalError()
-		{
-			Interlocked.Increment(ref _errorCount);
-		}
-
-		/// <summary>
-		/// Log all the collected messages to the log/console.  If messages aren't being
-		/// cached, then this just waits until the flush task has completed.  If messages
-		/// are being cached, they are sorted by file name and line number to ensure the 
-		/// output is stable.
-		/// </summary>
-		public void LogMessages()
-		{
-			Task? messageTask = null;
-			lock (_messages)
-			{
-				messageTask = _messageTask;
-			}
-			messageTask?.Wait();
-
-			foreach (UhtMessage message in FetchOrderedMessages())
-			{
-				LogMessage(message);
-			}
-		}
-
-		/// <summary>
-		/// Flush all pending messages to the logger
-		/// </summary>
-		private void FlushMessages()
-		{
-			while (true)
-			{
-				UhtMessage[]? messageArray = null;
-				lock (_messages)
-				{
-					messageArray = _messages.ToArray();
-					_messages.Clear();
-					if (messageArray.Length == 0)
-					{
-						_messageTask = null;
-						return;
-					}
-				}
-
-				foreach (UhtMessage message in messageArray)
-				{
-					LogMessage(message);
-				}
-			}
-		}
-
-		/// <summary>
-		/// Log the given message
-		/// </summary>
-		/// <param name="msg">The message to be logged</param>
-		private void LogMessage(UhtMessage msg)
-		{
-			LogLevel logLevel;
-			switch (msg.MessageType)
-			{
-				default:
-				case UhtMessageType.Error:
-				case UhtMessageType.Ice:
-					logLevel = LogLevel.Error;
-					break;
-
-				case UhtMessageType.Warning:
-					logLevel = LogLevel.Warning;
-					break;
-
-				case UhtMessageType.Deprecation:
-					logLevel = LogLevel.Information;
-					break;
-
-				case UhtMessageType.Info:
-					logLevel = LogLevel.Information;
-					break;
-
-				case UhtMessageType.Trace:
-					logLevel = LogLevel.Trace;
-					break;
-			}
-
-			GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
-			(Logger??Log.Logger).Log(logLevel, KnownLogEvents.UHT, "{File}({Line}){FileFragment}: {Severity}: {Message}", 
-				new FileReference(filePath), 
-				new LogValue(LogValueType.LineNumber, lineNumber.ToString()), 
-				fragmentPath, 
-				new LogValue(LogValueType.Severity, severity), 
-				new LogValue(LogValueType.Message, message));
-		}
-
-		/// <summary>
-		/// Return all of the messages into a list
-		/// </summary>
-		/// <returns>List of all the messages</returns>
-		public List<string> CollectMessages()
-		{
-			List<string> messages = new();
-			foreach (UhtMessage msg in FetchOrderedMessages())
-			{
-				GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
-				messages.Add($"{filePath}({lineNumber}){fragmentPath}: {severity}: {message}");
-			}
-			return messages;
-		}
-
-		/// <summary>
 		/// Given an existing and a new instance, replace the given type in the symbol table.
 		/// This is used by the property resolution system to replace properties created during
 		/// the parsing phase that couldn't be resoled until after all headers are parsed.
@@ -2108,390 +2615,6 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		/// <summary>
-		/// Return an ordered enumeration of all messages.
-		/// </summary>
-		/// <returns>Enumerator</returns>
-		private IOrderedEnumerable<UhtMessage> FetchOrderedMessages()
-		{
-			List<UhtMessage> messages = new();
-			lock (_messages)
-			{
-				messages.AddRange(_messages);
-				_messages.Clear();
-			}
-			return messages.OrderBy(context => context.FilePath).ThenBy(context => context.LineNumber + context.MessageSource?.MessageFragmentLineNumber);
-		}
-
-		/// <summary>
-		/// Extract the part of a message
-		/// </summary>
-		/// <param name="msg">Message being consider</param>
-		/// <param name="filePath">Full path of file where error happened</param>
-		/// <param name="lineNumber">Line number where error happened</param>
-		/// <param name="fragmentPath">For multi-part files (test harness), the inner file</param>
-		/// <param name="severity">Severity of the error</param>
-		/// <param name="message">Text of the message</param>
-		private void GetMessageParts(UhtMessage msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message)
-		{
-			filePath = "";
-			fragmentPath = "";
-			lineNumber = msg.LineNumber;
-			if (msg.FilePath != null)
-			{
-				filePath = msg.FilePath;
-			}
-			else if (msg.MessageSource != null)
-			{
-				if (msg.MessageSource.MessageIsFragment)
-				{
-					if (RelativePathInLog)
-					{
-						filePath = msg.MessageSource.MessageFragmentFilePath;
-					}
-					else
-					{
-						filePath = msg.MessageSource.MessageFragmentFullFilePath;
-					}
-					fragmentPath = $"[{msg.MessageSource.MessageFilePath}]";
-					lineNumber += msg.MessageSource.MessageFragmentLineNumber;
-				}
-				else
-				{
-					if (RelativePathInLog)
-					{
-						filePath = msg.MessageSource.MessageFilePath;
-					}
-					else
-					{
-						filePath = msg.MessageSource.MessageFullFilePath;
-					}
-				}
-			}
-
-			if (String.IsNullOrEmpty(filePath))
-			{
-				filePath = "UnknownSource";
-			}
-
-			switch (msg.MessageType)
-			{
-				case UhtMessageType.Error:
-					severity = "Error";
-					break;
-				case UhtMessageType.Warning:
-					severity = "Warning";
-					break;
-				case UhtMessageType.Info:
-					severity = "Info";
-					break;
-				case UhtMessageType.Trace:
-					severity = "Trace";
-					break;
-				case UhtMessageType.Deprecation:
-					severity = "Deprecation";
-					break;
-				default:
-				case UhtMessageType.Ice:
-					severity = "Internal Compiler Error";
-					break;
-			}
-
-			message = msg.Message;
-		}
-
-		/// <summary>
-		/// Handle the given exception with the provided message context
-		/// </summary>
-		/// <param name="messageSource">Context for the exception.  Required to handled all exceptions other than UHTException</param>
-		/// <param name="e">Exception being handled</param>
-		private void HandleException(IUhtMessageSource? messageSource, Exception e)
-		{
-			switch (e)
-			{
-				case UhtException uhtException:
-					UhtMessage message = uhtException.UhtMessage;
-					message.MessageSource ??= messageSource;
-					AddMessage(message);
-					break;
-
-				case JsonException jsonException:
-					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Error, messageSource, null, (int)(jsonException.LineNumber + 1 ?? 1), jsonException.Message));
-					break;
-
-				default:
-					//Log.TraceInformation("{0}", E.StackTrace);
-					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSource, null, 1, $"{e.GetType()} - {e.Message}"));
-					break;
-			}
-		}
-
-		[GeneratedRegex(@"^\#define\s+ENGINE_(?<Name>[A-Z]+)_VERSION\s+(?<Number>\d+)\s*$")]
-		private static partial Regex GetEngineVersionFragmentRegex();
-
-		private EngineVersion LoadEngineVersion()
-		{
-			if (EngineDirectory == null)
-			{
-				throw new UhtException("Can't parse engine version without an engine directory");
-			}
-
-			string versionHeader = Path.Combine(EngineDirectory, "Source", "Runtime", "Launch", "Resources", "Version.h");
-			Log.Logger.LogDebug("Reading engine version from file: {VersionHeader}", versionHeader);
-			string[] lines;
-			try
-			{
-				lines = File.ReadAllLines(versionHeader);
-			}
-			catch (Exception ex)
-			{
-				throw new UhtException(String.Format("Error reading engine version header '{0}': {1}", versionHeader, ex));
-			}
-
-			EngineVersion loadedVersion = new EngineVersion();
-			bool gotMajor = false, gotMinor = false, gotPatch = false;
-			Regex versionRegex = GetEngineVersionFragmentRegex();
-			foreach (string line in lines)
-			{
-				Match match = versionRegex.Match(line);
-				if (match.Success)
-				{
-					int matchNumber = Int32.Parse(match.Groups["Number"].Value);
-					switch (match.Groups["Name"].Value)
-					{
-						case "MAJOR":
-							loadedVersion.MajorVersion = matchNumber;
-							gotMajor = true;
-							break;
-						case "MINOR":
-							loadedVersion.MinorVersion = matchNumber;
-							gotMinor = true;
-							break;
-						case "PATCH":
-							loadedVersion.PatchVersion = matchNumber;
-							gotPatch = true;
-							break;
-					}
-
-					if (gotMajor && gotMinor && gotPatch)
-					{
-						break;
-					}
-				}
-			}
-
-			if (!gotMajor || !gotMinor || !gotPatch)
-			{
-				throw new UhtException(String.Format("Got incomplete engine version {0}", loadedVersion));
-			}
-
-			Log.Logger.LogDebug("Got engine version {EngineVersion}", loadedVersion);
-			return loadedVersion;
-		}
-
-		#region Run steps
-		private void StepReadManifestFile(string manifestFilePath)
-		{
-			ManifestFile = new UhtManifestFile(this, manifestFilePath);
-
-			Try(ManifestFile.MessageSource, () =>
-			{
-				Log.Logger.LogTrace("Step - Read Manifest File");
-
-				ManifestFile.Read();
-
-				if (Manifest != null)
-				{
-					if (EnableAllCodeGen)
-					{
-						UHTTargetSettings targetSettings = Manifest.TargetSettings;
-						targetSettings.CompiledInObjectFormat = UhtCompiledInObjectFormat.All;
-						Manifest.TargetSettings = targetSettings;
-					}
-					if (Tables != null)
-					{
-						Tables.AddPlugins(Manifest.UhtPlugins);
-					}
-					Logger.LogInformation("UHT compiled-in object format {CompiledInObjectFormat}", Manifest.TargetSettings.CompiledInObjectFormat);
-				}
-			});
-		}
-
-		private void StepPrepareModules()
-		{
-			if (ManifestFile == null || ManifestFile.Manifest == null)
-			{
-				return;
-			}
-
-			Try(ManifestFile.MessageSource, () =>
-			{
-				Log.Logger.LogTrace("Step - Prepare Modules");
-
-				foreach (UHTManifest.Module manifestModule in ManifestFile.Manifest.Modules)
-				{
-					UhtModule module = new(this, manifestModule);
-					_modules.Add(module);
-				}
-			});
-		}
-
-		private void StepPrepareHeaders()
-		{
-			if (ManifestFile == null)
-			{
-				return;
-			}
-
-			Try(ManifestFile.MessageSource, () =>
-			{
-				Log.Logger.LogTrace("Step - Prepare Headers");
-
-				foreach (UhtModule module in Modules)
-				{
-					module.PrepareHeaders(headerFile =>
-					{
-						_headerFiles.Add(headerFile);
-						_headerFileDictionary.Add(Path.GetFileName(headerFile.FilePath), headerFile);
-					});
-				}
-
-				// Locate the NoExportTypes.h file and add it to every other header file
-				if (_headerFileDictionary.TryGetValue("NoExportTypes.h", out UhtHeaderFile? noExportTypes))
-				{
-					NoExportTypesHeader = noExportTypes;
-					foreach (UhtHeaderFile headerFile in _headerFiles)
-					{
-						if (headerFile != noExportTypes)
-						{
-							headerFile.AddReferencedHeader(noExportTypes, UhtHeaderReferenceType.Passive);
-						}
-					}
-				}
-			});
-		}
-
-		private void StepParseHeaders()
-		{
-			if (HasErrors)
-			{
-				return;
-			}
-
-			Log.Logger.LogTrace("Step - Parse Headers");
-			UhtNamespace globalNamespace = new UhtNamespace(null, "", "", true);
-			_namespaces.TryAdd("", globalNamespace);
-			ForEachHeader(headerFile =>
-			{
-				headerFile.Read();
-				UhtHeaderFileParser.Parse(headerFile, globalNamespace);
-			}, true);
-		}
-
-		private void StepPopulateTypeTable()
-		{
-			Try(null, () =>
-			{
-				Log.Logger.LogTrace("Step - Populate symbol table");
-
-				_sourceNameSymbolTable = new UhtSymbolTable(TypeCount);
-				_engineNameSymbolTable = new UhtSymbolTable(TypeCount);
-
-				PopulateSymbolTable();
-
-				_uobject = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UObject");
-				_upackage = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UPackage");
-				_uclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UClass");
-				_uverseclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseClass");
-				_uscriptstruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UScriptStruct");
-				_uversestruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseStruct");
-				_ufunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UFunction");
-				_uversefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseFunction");
-				_udelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UDelegateFunction");
-				_usparsedelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "USparseDelegateFunction");
-				_uenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UEnum");
-				_uverseenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseEnum");
-				_uinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UInterface");
-				_iinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "IInterface");
-				EVerseNativeCallResult = (UhtEnum?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Enum, "EVerseNativeCallResult");
-				AActor = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "AActor");
-				INotifyFieldValueChanged = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "INotifyFieldValueChanged");
-				FInstancedStruct = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FInstancedStruct");
-				FStateTreePropertyRef = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
-			});
-		}
-
-		private void StepBindSuperAndBases()
-		{
-			Log.Logger.LogTrace("Step - Bind super and bases");
-			ForEachHeader(headerFile => headerFile.BindSuperAndBases(), true);
-		}
-
-		private void StepResolveBases()
-		{
-			Log.Logger.LogTrace("Step - Resolve bases");
-			ResolveAllHeaders(UhtResolvePhase.Bases);
-		}
-
-		private void StepResolveInvalidCheck()
-		{
-			Log.Logger.LogTrace("Step - Resolve invalid check");
-			ResolveAllHeaders(UhtResolvePhase.InvalidCheck);
-		}
-
-		private void StepResolveProperties()
-		{
-			Log.Logger.LogTrace("Step - Resolve properties");
-			ResolveAllHeaders(UhtResolvePhase.Properties);
-		}
-
-		private void StepResolveFinal()
-		{
-			Log.Logger.LogTrace("Step - Resolve final");
-			ResolveAllHeaders(UhtResolvePhase.Final);
-		}
-
-		private void StepResolveValidate()
-		{
-			Log.Logger.LogTrace("Step - Resolve validate");
-			ForEachHeader(headerFile => headerFile.Validate(UhtValidationOptions.None), true);
-		}
-
-		private void StepCollectReferences()
-		{
-			Log.Logger.LogTrace("Step - Collect references");
-			ForEachHeader(headerFile => headerFile.CollectReferences(), true);
-		}
-
-		private void ResolveAllHeaders(UhtResolvePhase resolvePhase)
-		{
-			ForEachHeader(headerFile => headerFile.Resolve(resolvePhase), resolvePhase.IsMultiThreadedResolvePhase());
-			if (resolvePhase == UhtResolvePhase.InvalidCheck)
-			{
-				foreach (UhtModule module in Modules)
-				{
-					foreach (UhtPackage package in module.Packages)
-					{
-						package.RemoveInvalidChildren();
-					}
-				}
-			}
-		}
-
-		private void TryHeader(Action<UhtHeaderFile> action, UhtHeaderFile headerFile)
-		{
-			try
-			{
-				action(headerFile);
-			}
-			catch (Exception e)
-			{
-				HandleException(headerFile.MessageSource, e);
-			}
-		}
-		#endregion
-
-		#region Symbol table initialization
 		private void PopulateSymbolTable()
 		{
 			foreach (UhtHeaderFile headerFile in _headerFiles)
@@ -2645,7 +2768,7 @@ namespace EpicGames.UHT.Utils
 		{
 			Try(null, () =>
 			{
-				Log.Logger.LogTrace("Step - Topological Sort Header Files");
+				Logger.LogTrace("Step - Topological Sort Header Files");
 
 				// Initialize a scratch table for topological states
 				_sortedHeaderFiles.Capacity = HeaderFileTypeCount;
@@ -2746,7 +2869,7 @@ namespace EpicGames.UHT.Utils
 		{
 			Try(null, () =>
 			{
-				Log.Logger.LogTrace("Step - Check for recursive structs");
+				Logger.LogTrace("Step - Check for recursive structs");
 
 				// Initialize a scratch table for topological states
 				List<TopologicalState> states = new(ObjectTypeCount);
@@ -2933,7 +3056,7 @@ namespace EpicGames.UHT.Utils
 						{
 							if (output.Saved)
 							{
-								TotalFilesWritten++;
+								Interlocked.Increment(ref _totalFilesWritten);
 							}
 						}
 						foreach (string dep in factory.ExternalDependencies)

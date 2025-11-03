@@ -468,6 +468,52 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtFunction(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			_strippedFunctionName = reader.ReadOptionalString();
+			FunctionFlags = (EFunctionFlags)reader.ReadUInt64();
+			FunctionExportFlags = (UhtFunctionExportFlags)reader.ReadUInt64();
+			FunctionType = (UhtFunctionType)reader.ReadUInt64();
+			MacroLineNumber = reader.ReadInt32();
+			SparseOwningClassName = reader.ReadOptionalString();
+			SparseDelegateName = reader.ReadOptionalString();
+			RPCId = reader.ReadUInt16();
+			RPCResponseId = reader.ReadUInt16();
+			CppImplName = reader.ReadString();
+			CppValidationImplName = reader.ReadString();
+			MarshalAndCallName = reader.ReadString();
+			UnMarshalAndCallName = reader.ReadString();
+			EndpointName = reader.ReadString();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteOptionalString(_strippedFunctionName);
+			writer.WriteUInt64((ulong)FunctionFlags);
+			writer.WriteUInt64((ulong)FunctionExportFlags);
+			writer.WriteUInt64((ulong)FunctionType);
+			writer.WriteInt32(MacroLineNumber);
+			writer.WriteOptionalString(SparseOwningClassName);
+			writer.WriteOptionalString(SparseDelegateName);
+			writer.WriteUInt16(RPCId);
+			writer.WriteUInt16(RPCResponseId);
+			writer.WriteString(CppImplName);
+			writer.WriteString(CppValidationImplName);
+			writer.WriteString(MarshalAndCallName);
+			writer.WriteString(UnMarshalAndCallName);
+			writer.WriteString(EndpointName);
+		}
+
 		/// <inheritdoc/>
 		public override void AddChild(UhtType type)
 		{

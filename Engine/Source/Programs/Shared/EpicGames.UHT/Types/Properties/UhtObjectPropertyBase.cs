@@ -495,6 +495,32 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtObjectPropertyBase(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			ReferencedClass = (reader.ReadType() as UhtClass)!;
+			Class = (reader.ReadType() as UhtClass)!;
+			MetaClass = reader.ReadType() as UhtClass;
+			CppForm = (UhtObjectCppForm)reader.ReadUInt8();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(ReferencedClass);
+			writer.WriteType(Class);
+			writer.WriteType(MetaClass);
+			writer.WriteUInt8((byte)CppForm);
+		}
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{

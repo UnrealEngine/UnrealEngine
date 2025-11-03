@@ -105,7 +105,7 @@ namespace EpicGames.UHT.Parsers
 			classObj.GeneratedBodyAccessSpecifier = UhtAccessSpecifier.Public;
 			classObj.PrologLineNumber = topScope.TokenReader.InputLine;
 			classObj.ClassFlags |= EClassFlags.Native;
-			classObj.SuperIdentifier = [new UhtToken(UhtTokenType.Identifier, token.UngetPos, token.UngetLine, token.InputStartPos, token.InputLine, "UObject")];
+			classObj.SuperIdentifier = [new UhtToken(UhtTokenType.Identifier, token.UngetPos, token.UngetLine, token.InputStartPos, token.InputLine, "UObject", false)];
 
 			topScope.AddFormattedCommentsAsTooltipMetaData();
 

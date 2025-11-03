@@ -2676,7 +2676,7 @@ namespace UnrealBuildTool
 		public (TargetMakefile, Task?) BuildMakefile(BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, TargetDescriptor TargetDescriptor, ILogger Logger, bool bInitOnly = false)
 		{
 			SourceFileMetadataCache cache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
-			BuildContext context = BuildMakefile1(TargetDescriptor, Logger, cache);
+			BuildContext context = BuildMakefile1(BuildConfiguration, TargetDescriptor, Logger, cache);
 
 			// UHT mode uses this to create the makefile at least to the point where UHT would have valid manifest information
 			if (bInitOnly)
@@ -2720,7 +2720,7 @@ namespace UnrealBuildTool
 			required internal List<GenerateHeaderFunc> GenerateHeaderFuncs;
 		}
 
-		internal BuildContext BuildMakefile1(TargetDescriptor TargetDescriptor, ILogger Logger, SourceFileMetadataCache MetadataCache)
+		internal BuildContext BuildMakefile1(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ILogger Logger, SourceFileMetadataCache MetadataCache)
 		{
 			CppConfiguration CppConfiguration = GetCppConfiguration(Configuration);
 			CppCompileEnvironment GlobalCompileEnvironment = new CppCompileEnvironment(Platform, CppConfiguration, Architectures, MetadataCache);
@@ -2832,6 +2832,10 @@ namespace UnrealBuildTool
 				// Generate max name/value pairs for UENUMs in the compiled-in data
 				Makefile.UHTTargetSettings.GenerateEnumMaxValues = true;
 			}
+
+			Makefile.UHTTargetSettings.EnableInputCacheRead = BuildConfiguration.bEnableUHTInputCache && !BuildConfiguration.bForceHeaderGeneration;
+			Makefile.UHTTargetSettings.EnableInputCacheWrite = BuildConfiguration.bEnableUHTInputCache;
+
 
 #if __VPROJECT_AVAILABLE__
 			{

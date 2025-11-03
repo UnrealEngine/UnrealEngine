@@ -4,10 +4,11 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using EpicGames.Core;
-using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
 {
@@ -116,6 +117,39 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public static class UhtUtilities
 	{
+
+		/// <summary>
+		/// Return the latest of two date/times
+		/// </summary>
+		/// <param name="lhs">First date/time to compare</param>
+		/// <param name="rhs">Second date/time to compare</param>
+		/// <returns>Latest of the two dates</returns>
+		private static DateTime LatestDateTime(DateTime lhs, DateTime rhs)
+		{
+			return lhs > rhs ? lhs : rhs;
+		}
+
+		/// <summary>
+		/// Return the latest date time between UBT and UHT assembly and all plugin assemblies
+		/// </summary>
+		/// <param name="plugins"></param>
+		/// <returns></returns>
+		public static DateTime GetLatestAssemblyDateTime(IEnumerable<string>? plugins)
+		{
+			// Combined time of UBT and UHT
+			DateTime compositeTimestamp = LatestDateTime(
+				new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc, 
+				new FileInfo(typeof(UhtSession).Assembly.Location).LastWriteTimeUtc);
+
+			if (plugins != null)
+			{
+				foreach (string plugin in plugins)
+				{
+					compositeTimestamp = LatestDateTime(compositeTimestamp, new FileInfo(plugin).LastWriteTimeUtc);
+				}
+			}
+			return compositeTimestamp;
+		}
 
 		/// <summary>
 		/// Given a collection of names, return a string containing the text of those names concatenated.

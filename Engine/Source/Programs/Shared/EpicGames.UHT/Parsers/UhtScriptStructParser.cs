@@ -170,7 +170,7 @@ namespace EpicGames.UHT.Parsers
 				UhtRigVMStructInfo? structInfo = scriptStruct.RigVMStructInfo;
 				if (structInfo == null)
 				{
-					structInfo = new UhtRigVMStructInfo();
+					structInfo = new();
 					structInfo.Name = scriptStruct.EngineName;
 					scriptStruct.RigVMStructInfo = structInfo;
 				}

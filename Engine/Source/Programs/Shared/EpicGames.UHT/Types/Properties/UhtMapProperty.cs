@@ -76,6 +76,26 @@ namespace EpicGames.UHT.Types
 			KeyProperty.PropertyFlags &= ~EPropertyFlags.Deprecated;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtMapProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			KeyProperty = (reader.ReadType() as UhtProperty)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(KeyProperty);
+		}
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{

@@ -150,10 +150,16 @@ namespace EpicGames.Core
 			GenerateEnumMaxValues = reader.ReadBool();
 		}
 
-		public void Write(BinaryArchiveWriter writer)
+		public readonly void Write(BinaryArchiveWriter writer)
 		{
 			writer.WriteString(CompiledInObjectFormat.ToString());
 			writer.WriteBool(GenerateEnumMaxValues);
+		}
+
+		public readonly void Write(IMemoryWriter writer)
+		{
+			writer.WriteString(CompiledInObjectFormat.ToString());
+			writer.WriteBoolean(GenerateEnumMaxValues);
 		}
 
 		/// <summary>
@@ -167,6 +173,16 @@ namespace EpicGames.Core
 		/// If this is false, the UEnum code will generate it at runtime if it can do so without creating a collision. 
 		/// </summary>
 		public bool GenerateEnumMaxValues { get; set; } = false;
+
+		/// <summary>
+		/// If true, enable the input cache read
+		/// </summary>
+		public bool EnableInputCacheRead { get; set; } = false;
+
+		/// <summary>
+		/// If true, enable the input cache write
+		/// </summary>
+		public bool EnableInputCacheWrite { get; set; } = false;
 	}
 
 	public class UHTManifest

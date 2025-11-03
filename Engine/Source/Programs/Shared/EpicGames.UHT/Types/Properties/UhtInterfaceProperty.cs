@@ -49,10 +49,30 @@ namespace EpicGames.UHT.Types
 			PropertyFlags |= EPropertyFlags.UObjectWrapper;
 			PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.PassCppArgsByRef;
 			PropertyCaps &= ~(UhtPropertyCaps.CanHaveConfig | UhtPropertyCaps.CanBeContainerKey);
-			if (Session.Config!.AreRigVMUInterfaceProeprtiesEnabled)
+			if (Session.Config!.AreRigVMUInterfacePropertiesEnabled)
 			{
 				PropertyCaps |= UhtPropertyCaps.SupportsRigVM;
 			}
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtInterfaceProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			InterfaceClass = (reader.ReadType() as UhtClass)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(InterfaceClass);
 		}
 
 		/// <inheritdoc/>

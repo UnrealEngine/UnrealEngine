@@ -319,7 +319,7 @@ namespace EpicGames.UHT.Tokenizer
 			{
 				UhtToken lastToken = _tokens.Span[_tokens.Length - 1];
 				int endPos = lastToken.InputEndPos;
-				_currentToken = new UhtToken(_endTokenType, endPos, lastToken.InputLine, endPos, lastToken.InputLine, new StringView());
+				_currentToken = new UhtToken(_endTokenType, endPos, lastToken.InputLine, endPos, lastToken.InputLine, new StringView(_data[endPos..endPos]));
 			}
 			_hasToken = true;
 			return ref _currentToken;

@@ -144,6 +144,32 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtField(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			Namespace = reader.ReadNamespace();
+			FieldExportFlags = (UhtFieldExportFlags)reader.ReadUInt64();
+			VerseModule = reader.ReadOptionalString();
+			VerseName = reader.ReadOptionalString();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteNamespace(Namespace);
+			writer.WriteUInt64((ulong)FieldExportFlags);
+			writer.WriteOptionalString(VerseModule);
+			writer.WriteOptionalString(VerseName);
+		}
+
+		/// <summary>
 		/// Return the scope and name of the verse type (scope:)name
 		/// </summary>
 		/// <param name="mode">Controls how the name is generated</param>

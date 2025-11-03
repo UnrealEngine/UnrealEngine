@@ -149,6 +149,30 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadUInt8();
+			SuperIdentifier = reader.ReadTokenArray();
+			BaseIdentifiers = reader.ReadOptionalList<UhtToken[]>((reader) => reader.ReadTokenArray());
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteUInt8((byte)GeneratedCodeVersion);
+			writer.WriteVariableLengthTokenArray(SuperIdentifier);
+			writer.WriteOptionalVariableLengthArray(BaseIdentifiers, (writer, tokens) => writer.WriteVariableLengthTokenArray(tokens));
+		}
+
+		/// <summary>
 		/// Test to see if the given struct is derived from the base structure
 		/// </summary>
 		/// <param name="baseStruct">Base structure.</param>

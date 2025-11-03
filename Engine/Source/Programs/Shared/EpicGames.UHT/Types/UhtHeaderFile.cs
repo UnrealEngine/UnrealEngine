@@ -6,6 +6,8 @@ using System.IO;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
+using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 
 namespace EpicGames.UHT.Types
 {
@@ -188,6 +190,19 @@ namespace EpicGames.UHT.Types
 		public int HeaderFileTypeIndex { get; }
 
 		/// <summary>
+		/// If true, this header file came from the input cache
+		/// </summary>
+		[JsonIgnore]
+		public bool WasCached { get; set; }
+
+		/// <summary>
+		/// Contains the last write time of the source file or cached source.
+		/// If the file was cached, then the data is the cached contents
+		/// </summary>
+		[JsonIgnore]
+		public UhtInputCacheEntry InputCacheEntry { get; set; }
+
+		/// <summary>
 		/// UHT flags for the header
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
@@ -261,7 +276,53 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public void Read()
 		{
+			Reset();
+			if (!IsNoExportTypes && Session.NoExportTypesHeader != null)
+			{
+				AddReferencedHeader(Session.NoExportTypesHeader, UhtHeaderReferenceType.Passive);
+			}
 			_sourceFile.Read();
+			Session.IncrementTotalFilesRead();
+		}
+
+		/// <summary>
+		/// Attempt to read the file from the cache
+		/// </summary>
+		public void ReadFromCache()
+		{
+			Reset();
+			FileItem headerFile = FileItem.GetItemByFileReference(new FileReference(_sourceFile.FilePath));
+			WasCached = Module.TryGetCachedInput(_sourceFile.FilePath, out UhtInputCacheEntry entry);
+			if (WasCached)
+			{
+				if (headerFile.LastWriteTimeUtc > entry.LastWriteTimeUtc)
+				{
+					WasCached = false;
+				}
+				else
+				{
+					InputCacheEntry = entry;
+				}
+			}
+
+			if (WasCached)
+			{
+				try
+				{
+					UhtInputCacheReader reader = new(this, entry);
+					reader.ReadHeader();
+					Session.IncrementTotalFilesCacheRead();
+				}
+				catch (Exception ex)
+				{
+					Session.IncrementTotalFileCacheReadErrors();
+					Session.Logger.LogInformation("File {FileName} failed to deserialize from input cache: {Message}", _sourceFile.FilePath, ex.Message);
+				}
+			}
+			else
+			{
+				InputCacheEntry = new() { LastWriteTimeUtc = headerFile.LastWriteTimeUtc };
+			}
 		}
 
 		/// <summary>
@@ -271,8 +332,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="referenceType">How is the include in question referenced</param>
 		public void AddReferencedHeader(string id, UhtHeaderReferenceType referenceType)
 		{
-			string shortPath = Path.GetFileName(id);
-			UhtHeaderFile? headerFile = Session.FindHeaderFile(shortPath);
+			UhtHeaderFile? headerFile = FindHeaderFile(id);
 			// Check that the found header file matches the path fragment from the include
 			// directive as the session currently only maps header files by their leaf file name
 			// and does not mimic full C++ include paths
@@ -355,6 +415,31 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Write the header to the archive writer
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteString(Data.Span);
+			writer.WriteUInt64((ulong)HeaderFileExportFlags);
+			writer.WriteVariableLengthArray(_referencedHeaders, (writer, x) => writer.WriteString(x.FilePath));
+			writer.WriteVariableLengthArray(IncludedHeaders, (writer, x) => writer.WriteString(x.FilePath));
+		}
+
+		/// <summary>
+		/// Read the header from the archive
+		/// </summary>
+		/// <param name="reader">Source reader</param>
+		public void Read(UhtInputCacheReader reader)
+		{
+			string source = reader.ReadString();
+			_sourceFile.SetSource(source);
+			HeaderFileExportFlags = (UhtHeaderFileExportFlags)reader.ReadUInt64();
+			ReadHeaderFiles(reader, _referencedHeaders);
+			ReadHeaderFiles(reader, IncludedHeaders);
+		}
+
+		/// <summary>
 		/// Add a type as a child
 		/// </summary>
 		/// <param name="child">The child to be added.</param>
@@ -369,6 +454,22 @@ namespace EpicGames.UHT.Types
 		/// <param name="resolvePhase">Phase of the resolution process</param>
 		public void Resolve(UhtResolvePhase resolvePhase)
 		{
+
+			// Use the invalid check which happens prior to all other phase to propagate the UhtHeaderFileExportFlags.Referenced hack.
+			// This is only needed when we are reading from the input cache.
+			if (Session.EnableInputCacheRead && resolvePhase == UhtResolvePhase.InvalidCheck)
+			{
+				foreach (UhtHeaderFile headerFile in _referencedHeaders)
+				{
+					// There is questionable compatibility hack where a source file will always be exported
+					// regardless of having types when it is being included by the SAME package.
+					if (headerFile.Module == Module)
+					{
+						headerFile.HeaderFileExportFlags |= UhtHeaderFileExportFlags.Referenced;
+					}
+				}
+			}
+
 			UhtType.ResolveChildren(_children, resolvePhase);
 		}
 
@@ -464,6 +565,31 @@ namespace EpicGames.UHT.Types
 			foreach (UhtHeaderFile refHeaderFile in References.ReferencedHeaders)
 			{
 				AddReferencedHeader(refHeaderFile, UhtHeaderReferenceType.Passive);
+			}
+		}
+
+		private void Reset()
+		{
+			HeaderFileExportFlags = UhtHeaderFileExportFlags.None;
+			_referencedHeaders.Clear();
+			IncludedHeaders.Clear();
+		}
+
+		private UhtHeaderFile? FindHeaderFile(string filePath)
+		{
+			string shortPath = Path.GetFileName(filePath);
+			return Session.FindHeaderFile(shortPath);
+		}
+
+		private void ReadHeaderFiles(UhtInputCacheReader reader, List<UhtHeaderFile> output)
+		{
+			List<UhtHeaderFile?> list = reader.ReadList<UhtHeaderFile?>((reader) => FindHeaderFile(reader.ReadString()));
+			foreach (UhtHeaderFile? headerFile in list)
+			{
+				if (headerFile != null)
+				{
+					output.Add(headerFile);
+				}
 			}
 		}
 	}

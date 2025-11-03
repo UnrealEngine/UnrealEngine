@@ -8,6 +8,7 @@ using EpicGames.Core;
 using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
+using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
@@ -276,6 +277,34 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtRigVMParameter(UhtInputCacheReader reader)
+		{
+			Property = reader.ReadType() as UhtProperty;
+			Name = reader.ReadString();
+			Type = reader.ReadString();
+			CastName = reader.ReadOptionalString();
+			CastType = reader.ReadOptionalString();
+			ParameterFlags = (UhtRigVMParameterFlags)reader.ReadUInt64();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteType(Property);
+			writer.WriteString(Name);
+			writer.WriteString(Type);
+			writer.WriteOptionalString(CastName);
+			writer.WriteOptionalString(CastType);
+			writer.WriteUInt64((ulong)ParameterFlags);
+		}
+
+		/// <summary>
 		/// Get the name of the parameter
 		/// </summary>
 		/// <param name="castName">If true, return the cast name</param>
@@ -513,7 +542,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Method parameters
 		/// </summary>
-		public List<UhtRigVMParameter> Parameters { get; } = new List<UhtRigVMParameter>();
+		public List<UhtRigVMParameter> Parameters { get; } = [];
 
 		/// <summary>
 		/// If the method has a return value, return "return".  Otherwise return nothing.
@@ -534,6 +563,39 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <returns>True if this method is a predicate</returns>
 		public string DllStorage { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		public UhtRigVMMethodInfo()
+		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtRigVMMethodInfo(UhtInputCacheReader reader)
+		{
+			ReturnType = reader.ReadString();
+			Name = reader.ReadString();
+			Parameters = reader.ReadList((reader) => new UhtRigVMParameter(reader));
+			IsPredicate = reader.ReadBoolean();
+			DllStorage = reader.ReadString();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteString(ReturnType);
+			writer.WriteString(Name);
+			writer.WriteVariableLengthArray(Parameters, (writer, x) => x.Write(writer));
+			writer.WriteBoolean(IsPredicate);
+			writer.WriteString(DllStorage);
+		}
 	}
 
 	/// <summary>
@@ -576,12 +638,51 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// List of the members
 		/// </summary>
-		public List<UhtRigVMParameter> Members { get; } = new List<UhtRigVMParameter>();
+		public List<UhtRigVMParameter> Members { get; } = [];
 
 		/// <summary>
 		/// List of the methods
 		/// </summary>
-		public List<UhtRigVMMethodInfo> Methods { get; } = new List<UhtRigVMMethodInfo>();
+		public List<UhtRigVMMethodInfo> Methods { get; } = [];
+
+		/// <summary>
+		/// Construct a default instance
+		/// </summary>
+		public UhtRigVMStructInfo()
+		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtRigVMStructInfo(UhtInputCacheReader reader)
+		{
+			HasGetUpgradeInfoMethod = reader.ReadBoolean();
+			HasGetNextAggregateNameMethod = reader.ReadBoolean();
+			Name = reader.ReadString();
+			ExecuteContextType = reader.ReadString();
+			ExecuteContextMember = reader.ReadString();
+			HasAnyExecuteContextMember = reader.ReadBoolean();
+			Members = reader.ReadList((reader) => new UhtRigVMParameter(reader));
+			Methods = reader.ReadList((reader) => new UhtRigVMMethodInfo(reader));
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteBoolean(HasGetUpgradeInfoMethod);
+			writer.WriteBoolean(HasGetNextAggregateNameMethod);
+			writer.WriteString(Name);
+			writer.WriteString(ExecuteContextType);
+			writer.WriteString(ExecuteContextMember);
+			writer.WriteBoolean(HasAnyExecuteContextMember);
+			writer.WriteVariableLengthArray(Members, (writer, x) => x.Write(writer));
+			writer.WriteVariableLengthArray(Methods, (writer, x) => x.Write(writer));
+		}
 	};
 
 	/// <summary>
@@ -763,6 +864,32 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">Line number of the definition</param>
 		public UhtScriptStruct(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtScriptStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			ScriptStructFlags = (EStructFlags)reader.ReadUInt64();
+			ScriptStructExportFlags = (UhtScriptStructExportFlags)reader.ReadUInt64();
+			MacroDeclaredLineNumber = reader.ReadInt32();
+			RigVMStructInfo = reader.ReadOptionalObject<UhtRigVMStructInfo>((reader) => new UhtRigVMStructInfo(reader));
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteUInt64((ulong)ScriptStructFlags);
+			writer.WriteUInt64((ulong)ScriptStructExportFlags);
+			writer.WriteInt32(MacroDeclaredLineNumber);
+			writer.WriteOptionalObject(RigVMStructInfo, (reader) => RigVMStructInfo!.Write(writer));
 		}
 
 		#region Resolution support

@@ -53,6 +53,26 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Read from the archive reader
+		/// </summary>
+		/// <param name="reader">Source cache reader</param>
+		public UhtMetaDataKey(UhtInputCacheReader reader)
+		{
+			Name = reader.ReadString();
+			Index = reader.ReadInt32();
+		}
+
+		/// <summary>
+		/// Write to the archive writer
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteString(Name);
+			writer.WriteInt32(Index);
+		}
+
+		/// <summary>
 		/// Convert the key to a string
 		/// </summary>
 		/// <returns>String representation</returns>
@@ -182,6 +202,45 @@ namespace EpicGames.UHT.Types
 		{
 			MessageSite = messageSite;
 			Config = config;
+		}
+
+		/// <summary>
+		/// Read from the archive reader
+		/// </summary>
+		/// <param name="reader">Source reader</param>
+		public void Read(UhtInputCacheReader reader)
+		{
+			LineNumber = reader.ReadInt32();
+
+			int count = reader.ReadInt32();
+			for (int index = 0; index < count; index++)
+			{
+				UhtMetaDataKey key = new(reader);
+				string value = reader.ReadString();
+				GetDictionary().Add(key, value);
+			}
+		}
+
+		/// <summary>
+		/// Write to the archive writer
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteInt32(LineNumber);
+			if (Dictionary == null)
+			{
+				writer.WriteInt32(0);
+			}
+			else
+			{
+				writer.WriteInt32(Dictionary.Count);
+				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in Dictionary)
+				{
+					kvp.Key.Write(writer);
+					writer.WriteString(kvp.Value);
+				}
+			}
 		}
 
 		/// <summary>
