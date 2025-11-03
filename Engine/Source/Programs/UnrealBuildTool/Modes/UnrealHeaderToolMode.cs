@@ -864,7 +864,7 @@ namespace UnrealBuildTool.Modes
 				if (!Session.HasErrors || Session.TotalFilesWritten != 0)
 				{
 					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
-					Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} files written, {TotalFilesRead} files read, {TotalFilesCacheRead} files cache read)",
+					Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written, {TotalFilesRead} H files read, {TotalFilesCacheRead} H files read from cache)",
 						ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten, Session.TotalFilesRead, Session.TotalFilesCacheRead);
 				}
 				if (Session.TotalFilesCacheReadErrors != 0 || Session.TotalFilesCacheWriteErrors != 0)

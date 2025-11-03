@@ -623,12 +623,12 @@ namespace EpicGames.UHT.Utils
 			bool hasBadType = false;
 			foreach (Type type in _knownTypes)
 			{
-				if (type != typeof(UhtPackage))
+				if (type != typeof(UhtPackage) && !type.IsAbstract)
 				{
 					ConstructorInfo? constructor = type.GetConstructor([typeof(UhtInputCacheReader), typeof(UhtType)]);
 					if (constructor == null)
 					{
-						logger.LogError("The UhtType '{TypeName}' must defined the constructor '{TypeName}(UhtInputCacheReader reader, UhtType outer)'", type.Name, type.Name);
+						logger.LogError("The UhtType '{TypeName}' must defined the constructor '{ConstructorName}(UhtInputCacheReader reader, UhtType outer)'", type.Name, type.Name);
 						hasBadType = true;
 					}
 					MethodInfo? method = type.GetMethod("Write", [typeof(UhtInputCacheWriter)]);
