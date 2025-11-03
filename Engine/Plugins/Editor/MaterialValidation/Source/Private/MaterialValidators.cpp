@@ -3,6 +3,7 @@
 #include "MaterialValidators.h"
 
 #include "AssetRegistry/AssetDataToken.h"
+#include "Editor.h"
 #include "Logging/TokenizedMessage.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
@@ -10,36 +11,95 @@
 #include "MaterialValidationConfig.h"
 #include "MaterialValidationGroup.h"
 #include "MaterialValidationLibrary.h"
+#include "Misc/DataValidation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialValidators)
 
 #define LOCTEXT_NAMESPACE "MaterialValidation"
 
+/**
+ * Get the number of shaders associated with a material instance.
+ * These _may_ be deduplicated with other material instances, so this is an upper
+ * limit estimate of the cost.
+ * todo: Calculate for other platforms, or at least the current preview platform.
+ * todo: Can we get an estimate of memory cost too?
+ */
+static int32 GetShaderCount(UMaterialInterface* InMaterial)
+{
+	TArray<FDebugShaderTypeInfo> ShaderInfos;
+	InMaterial->GetShaderTypes(GMaxRHIShaderPlatform, nullptr, ShaderInfos);
+
+	int NumShaders = 0;
+	for (FDebugShaderTypeInfo const& ShaderInfo : ShaderInfos)
+	{
+		NumShaders += ShaderInfo.ShaderTypes.Num();
+		for (FDebugShaderPipelineInfo const& PipelineInfo : ShaderInfo.Pipelines)
+		{
+			NumShaders += PipelineInfo.ShaderTypes.Num();
+		}
+	}
+	return NumShaders;
+}
+
 bool UEditorValidator_MaterialPermutation::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const
 {
-	return Cast<UMaterial>(InAsset) != nullptr;
+	const EDataValidationUsecase Usecase = InContext.GetValidationUsecase();
+	if (Usecase != EDataValidationUsecase::Commandlet && Usecase != EDataValidationUsecase::PreSubmit)
+	{
+		return false;
+	}
+	if (Cast<UMaterialInstanceConstant>(InAsset) == nullptr && Cast<UMaterial>(InAsset) == nullptr)
+	{
+		return false;
+	}
+	return true;
 }
 
 EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext)
 {
-	if (UMaterial* Material = Cast<UMaterial>(InAsset))
+	UMaterial* Material = Cast<UMaterial>(InAsset);
+	UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(InAsset);
+
+	if (Material || MaterialInstance)
 	{
 		TArray<UMaterialValidationGroup*> Groups;
 		UMaterialValidationLibrary::GetAllGroups(Groups, /*bInSyncLoad*/true);
 
+		int32 NumShaders = 0;
+
 		for (UMaterialValidationGroup* Group : Groups)
 		{
-			if (!UMaterialValidationLibrary::ValidateMaterialInGroup(Group, Material))
+			if (Material && !UMaterialValidationLibrary::ValidateMaterialInGroup(Group, Material))
 			{
-				UMaterialValidationConfig const* Config = GetDefault<UMaterialValidationConfig>();
-				const EMessageSeverity::Type MessageSeverity = Config->ValidationLevel == EMaterialValidationLevel::DisplayOnly ? EMessageSeverity::Info : EMessageSeverity::Error;
+				NumShaders = GetShaderCount(Material);
+				break;
+			}
+			
+			if (MaterialInstance && !UMaterialValidationLibrary::ValidateMaterialInstanceInGroup(Group, MaterialInstance))
+			{
+				NumShaders = GetShaderCount(MaterialInstance);
+				break;
+			}
+		}
 
-				TWeakObjectPtr<UMaterial> WeakMaterialPtr = MakeWeakObjectPtr(Material);
-				TWeakObjectPtr<UMaterialValidationGroup> WeakGroupPtr = MakeWeakObjectPtr(Group);
+		if (NumShaders > 0)
+		{
+			AccumulatedShaderCount += NumShaders;
 
-				TSharedRef<FTokenizedMessage> Message = AssetMessage(MessageSeverity);
-				Message->AddText(LOCTEXT("Fail_NewMaterial", "This is an unapproved new material in:"));
-				Message->AddToken(FAssetDataToken::Create(Group));
+			// Need to register callback to reset AccumulatedShaderCount after validation is complete.
+			if (!OnPostValidationHandle.IsValid())
+			{
+				OnPostValidationHandle = FEditorDelegates::OnPostAssetValidation.AddUObject(this, &UEditorValidator_MaterialPermutation::OnPostValidation);
+			}
+
+			AssetMessage(EMessageSeverity::Info)->AddText(LOCTEXT("ShaderBudget_Info", "Adds new shaders: {0}"), FText::AsNumber(NumShaders));
+			AssetMessage(EMessageSeverity::Info)->AddText(LOCTEXT("ShaderBudget_Delta", "ShaderBudgetDelta: {0}"), FText::AsNumber(AccumulatedShaderCount));
+
+			UMaterialValidationConfig const* Config = GetDefault<UMaterialValidationConfig>();
+			const int32 Threshold = Config->ShaderBudgetThreshold;
+			if (Threshold > 0 && AccumulatedShaderCount >= Threshold)
+			{
+				AssetMessage(EMessageSeverity::Info)->AddText(LOCTEXT("ShaderBudget_IntegrationRequest", "ShaderBudgetIntegrationRequest"));
 			}
 		}
 	}
@@ -52,65 +112,13 @@ EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_
 	return GetValidationResult();
 }
 
-bool UEditorValidator_MaterialInstancePermutation::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const
+void UEditorValidator_MaterialPermutation::OnPostValidation()
 {
-	return Cast<UMaterialInstanceConstant>(InAsset) != nullptr;
-}
+	AccumulatedShaderCount = 0;
 
-EDataValidationResult UEditorValidator_MaterialInstancePermutation::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext)
-{
-	if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(InAsset))
-	{
-		TArray<UMaterialValidationGroup*> Groups;
-		UMaterialValidationLibrary::GetAllGroups(Groups, /*bInSyncLoad*/true);
-
-		for (UMaterialValidationGroup* Group : Groups)
-		{
-			if (!UMaterialValidationLibrary::ValidateMaterialInstanceInGroup(Group, MaterialInstance))
-			{
-				UMaterialValidationConfig const* Config = GetDefault<UMaterialValidationConfig>();
-				const EMessageSeverity::Type MessageSeverity = Config->ValidationLevel == EMaterialValidationLevel::DisplayOnly ? EMessageSeverity::Info : EMessageSeverity::Error;
-
-				TWeakObjectPtr<UMaterialInstance> WeakMaterialInstancePtr = MakeWeakObjectPtr(MaterialInstance);
-				TWeakObjectPtr<UMaterialValidationGroup> WeakGroupPtr = MakeWeakObjectPtr(Group);
-
-				TSharedRef<FTokenizedMessage> Message = AssetMessage(MessageSeverity);
-				Message->AddText(LOCTEXT("Fail_NewPermutation", "The material instance creates a new material permutation in:"));
-				Message->AddToken(FAssetDataToken::Create(Group));
-			}
-		}
-	}
-
-	if (GetValidationResult() != EDataValidationResult::Invalid)
-	{
-		AssetPasses(InAsset);
-	}
-
-	return GetValidationResult(); 
-}
-
-/** 
- * Get the number of shaders associated with a material instance.
- * These _may_ be deduplicated with other material instances, so this is an upper
- * limit estimate of the cost.
- * todo: Calculate for other platforms, or at least the current preview platform.
- * todo: Can we get an estimate of memory cost too?
- */
-static int32 GetShaderCount(UMaterialInstance* InMaterialInstance)
-{
-	TArray<FDebugShaderTypeInfo> ShaderInfos;
-	InMaterialInstance->GetShaderTypes(GMaxRHIShaderPlatform, nullptr, ShaderInfos);
-	
-	int NumShaders = 0;
-	for (FDebugShaderTypeInfo const& ShaderInfo : ShaderInfos)
-	{
-		NumShaders += ShaderInfo.ShaderTypes.Num();
-		for (FDebugShaderPipelineInfo const& PipelineInfo : ShaderInfo.Pipelines)
-		{
-			NumShaders += PipelineInfo.ShaderTypes.Num();
-		}
-	}
-	return NumShaders;
+	// Remove delegate until next validation.
+	FEditorDelegates::OnPostAssetValidation.Remove(OnPostValidationHandle);
+	OnPostValidationHandle.Reset();
 }
 
 bool UMaterialEditorValidator_Permutation::Validate(UMaterialInterface* InMaterial, FMaterialEditorValidatorContext& InContext) const

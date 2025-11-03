@@ -41,13 +41,9 @@ void FMaterialValidationModule::OnEditorInitialized(double Duration)
 
 		if (UEditorValidatorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
 		{
-			UEditorValidatorBase* ValidatorMaterialInstance = NewObject<UEditorValidator_MaterialInstancePermutation>();
-			Subsystem->AddValidator(ValidatorMaterialInstance);
-			EditorValidators.Add(ValidatorMaterialInstance);
-
-			UEditorValidatorBase* ValidatorMaterial = NewObject<UEditorValidator_MaterialPermutation>();
-			Subsystem->AddValidator(ValidatorMaterial);
-			EditorValidators.Add(ValidatorMaterial);
+			UEditorValidatorBase* Validator = NewObject<UEditorValidator_MaterialPermutation>();
+			Subsystem->AddValidator(Validator);
+			EditorValidators.Add(Validator);
 		}
 	}
 }

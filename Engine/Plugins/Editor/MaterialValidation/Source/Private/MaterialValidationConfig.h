@@ -9,15 +9,6 @@
 
 class UMaterialValidationGroup;
 
-/** Enumeration defining at what level validation is run. */
-UENUM()
-enum class EMaterialValidationLevel
-{
-	DisplayOnly UMETA(ToolTip = "Only show validation result in Material Editor UI."),
-	OnSave UMETA(ToolTip = "Show in Material Editor UI and validate on save."),
-	OnSubmit UMETA(ToolTip = "Show in Material Editor UI and validate on both save and submit."),
-};
-
 /** Configuration for the material validation system. */
 UCLASS(config = Editor, defaultconfig, meta = (DisplayName = "Data Validation Settings"), MinimalAPI)
 class UMaterialValidationConfig : public UDeveloperSettings
@@ -31,9 +22,11 @@ public:
 	/** Set true to enable validation. */
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (DisplayName = "Enable Validation"))
 	bool bEnable = false;
-	/** Set levels where validation occurs. */
+
+	/** Threshold for shader count increase before triggering further submit approval. */
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (EditCondition = "bEnable"))
-	EMaterialValidationLevel ValidationLevel = EMaterialValidationLevel::DisplayOnly;
+	int32 ShaderBudgetThreshold = 0;
+
 	/** An array of Material Validation Groups to use during validation. */
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (EditCondition = "bEnable", DisplayName = "Material Validation Groups"))
 	TArray<TSoftObjectPtr<UMaterialValidationGroup>> Groups;

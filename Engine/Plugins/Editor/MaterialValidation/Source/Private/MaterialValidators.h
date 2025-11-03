@@ -15,16 +15,12 @@ class UEditorValidator_MaterialPermutation : public UEditorValidatorBase
 
 	virtual bool CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const override;
 	virtual EDataValidationResult ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) override;
-};
 
-/** Implementation of UEditorValidatorBase that applies validation for limiting the addition of material permutations from UMaterialInstances. */
-UCLASS()
-class UEditorValidator_MaterialInstancePermutation : public UEditorValidatorBase
-{
-	GENERATED_BODY()
+private:
+	int32 AccumulatedShaderCount = 0;
 
-	virtual bool CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const override;
-	virtual EDataValidationResult ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) override;
+	FDelegateHandle OnPostValidationHandle;
+	void OnPostValidation();
 };
 
 /** Implementation of UMaterialEditorValidatorBase that applies validation for limiting the addition of material permutations. */
