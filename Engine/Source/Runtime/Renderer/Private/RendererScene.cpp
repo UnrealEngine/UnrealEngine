@@ -4168,7 +4168,46 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 	}
 }
 
+void FScene::ReleaseUnusedPersistentSBTs()
+{
+	// This function is called at the end of frame, after all viewfamilies being rendered
+	// had a chance to mark used SBTs as such.
+
+	// Helper to release if unused this frame
+	auto ReleaseSBTIfUnused = [&](FRayTracingPersistentSBTState::FTrackedSBT& TrackedSBT)
+	{
+		if (TrackedSBT.ID != INDEX_NONE && !TrackedSBT.bUsedThisFrame)
+		{
+			RayTracingSBT.ReleasePersistentSBT(TrackedSBT.ID);
+			TrackedSBT.Reset();
+		}
+	};
+
+	// Check and release each SBT type
+	ReleaseSBTIfUnused(RayTracingPersistentSBTState.MaterialSBT);
+	ReleaseSBTIfUnused(RayTracingPersistentSBTState.LumenSBT);
+	ReleaseSBTIfUnused(RayTracingPersistentSBTState.InlineSBT);
+
+	// Reset our frame usage flags since this function is meant to be called once per scene at the end of the frame.
+	RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
+	RayTracingPersistentSBTState.LumenSBT.bUsedThisFrame = false;
+	RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
+}
+
 #endif // RHI_RAYTRACING
+
+void FScene::EndFrame(FRHICommandListImmediate& RHICmdList)
+{
+	// Performs a final update of any queued scene primitives in the case where the scene wasn't rendered to avoid a build-up of queued data that is never flushed.
+	if (LastUpdateFrameCounter != GFrameCounterRenderThread)
+	{
+		UpdateAllPrimitiveSceneInfos(RHICmdList);
+	}
+
+#if RHI_RAYTRACING
+	ReleaseUnusedPersistentSBTs();
+#endif
+}
 
 /**
  * @return		true if hit proxies should be rendered in this scene.

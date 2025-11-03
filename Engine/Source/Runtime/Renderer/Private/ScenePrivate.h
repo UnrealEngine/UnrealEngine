@@ -2899,6 +2899,9 @@ public:
 #if RHI_RAYTRACING
 	/** Force a refresh of all cached ray tracing data in the scene (when path tracing mode changes or coarse mesh streaming for example). */
 	void RefreshCachedRayTracingData();
+
+	/** Release unused persistent ray tracing SBTs at end of frame */
+	void ReleaseUnusedPersistentSBTs();
 #endif
 
 	/** Nanite shading material commands. These are stored on the scene as they are computed at FPrimitiveSceneInfo::AddToScene time. */
@@ -3187,9 +3190,31 @@ public:
 	
 	/** SBT object to be used with hardware ray tracing */
 	FRayTracingShaderBindingTable RayTracingSBT;
-	FRayTracingPersistentShaderBindingTableID MaterialRayTracingSBTID = INDEX_NONE;
-	FRayTracingPersistentShaderBindingTableID LumenRayTracingSBTID = INDEX_NONE;
-	FRayTracingPersistentShaderBindingTableID InlineRayTracingSBTID = INDEX_NONE;
+
+	/** State tracking for persistent ray tracing SBTs to support multi-viewfamily scenarios */
+	struct FRayTracingPersistentSBTState
+	{
+		struct FTrackedSBT
+		{
+			FRayTracingPersistentShaderBindingTableID ID = INDEX_NONE;
+			bool bUsedThisFrame = false;
+			FRayTracingPipelineState* LastValidPipelineState = nullptr;  // Cached fallback pipeline state from last ViewFamily that created it
+
+			/** Resets the state, call after associated SBT is released. */
+			void Reset()
+			{
+				ID = INDEX_NONE;
+				bUsedThisFrame = false;
+				LastValidPipelineState = nullptr;
+			}
+		};
+
+		FTrackedSBT MaterialSBT;
+		FTrackedSBT LumenSBT;
+		FTrackedSBT InlineSBT;
+	};
+
+	FRayTracingPersistentSBTState RayTracingPersistentSBTState;
 #endif // RHI_RAYTRACING
 
 	/** Distance field object scene data. */
@@ -3713,14 +3738,7 @@ public:
 		VelocityData.StartFrame(this);
 	}
 
-	virtual void EndFrame(FRHICommandListImmediate& RHICmdList) override
-	{
-		// Performs a final update of any queued scene primitives in the case where the scene wasn't rendered to avoid a build-up of queued data that is never flushed.
-		if (LastUpdateFrameCounter != GFrameCounterRenderThread)
-		{
-			UpdateAllPrimitiveSceneInfos(RHICmdList);
-		}
-	}
+	virtual void EndFrame(FRHICommandListImmediate& RHICmdList) override;
 
 	/**
 	 * Returns the current "FrameNumber" where frame corresponds to how many times FRendererModule::BeginRenderingViewFamilies has been called.

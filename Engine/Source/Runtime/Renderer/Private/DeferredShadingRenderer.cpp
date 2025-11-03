@@ -670,6 +670,9 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	bool bMaterialRayTracingSBTRequired = false;
 	bool bLumenRayTracingSBTRequired = false;
 
+	// Existing Scene SBTs (Material, Lumen, Inline) are populated even if this particular ViewFamily doesn't use them all,
+	// to keep records consistent across multiple ViewFamilies rendering the same Scene.
+
 	if (GRHISupportsRayTracingShaders)
 	{
 		// #dxr_todo: UE-72565: refactor ray tracing effects to not be member functions of DeferredShadingRenderer. 
@@ -736,9 +739,9 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 		if (RayGenShaders.Num())
 		{
-			// Create RTPSO and kick off high-level material parameter binding tasks which will be consumed during RDG execution in BindRayTracingMaterialPipeline()			
+			// Create RTPSO and kick off high-level material parameter binding tasks which will be consumed during RDG execution in BindRayTracingMaterialPipeline()
 			CreateMaterialRayTracingMaterialPipeline(GraphBuilder, RayGenShaders, MaxLocalBindingDataSize, bOutIsUsingFallbackRTPSO);
-			
+
 			// Need RTPSO
 			EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
 
@@ -746,20 +749,14 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			// Allocate persistent SBT RHI if necessary
 			// (only when shader binding layout is enabled which is required to be able to share SBT between views)
-			if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported && Scene->MaterialRayTracingSBTID == INDEX_NONE)
+			if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported
+				&& Scene->RayTracingPersistentSBTState.MaterialSBT.ID == INDEX_NONE)
 			{
-				Scene->MaterialRayTracingSBTID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
+				Scene->RayTracingPersistentSBTState.MaterialSBT.ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
 			}
-		}
-		else
-		{
-			// release material persistent SBT when not needed
 
-			if (Scene->MaterialRayTracingSBTID != INDEX_NONE)
-			{
-				Scene->RayTracingSBT.ReleasePersistentSBT(Scene->MaterialRayTracingSBTID);
-				Scene->MaterialRayTracingSBTID = INDEX_NONE;
-			}
+			// Material SBT release handled by ReleaseUnusedRayTracingSBTs
+			Scene->RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = true;
 		}
 	}
 
@@ -808,37 +805,29 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			// Allocate persistent SBT RHI if necessary
 			// (only when shader binding layout is enabled which is required to be able to share SBT between views)
-			if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported && Scene->LumenRayTracingSBTID == INDEX_NONE)
+			if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported
+				&& Scene->RayTracingPersistentSBTState.LumenSBT.ID == INDEX_NONE)
 			{
-				Scene->LumenRayTracingSBTID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
+				Scene->RayTracingPersistentSBTState.LumenSBT.ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
 			}
-		}
-		else
-		{
-			// release Lumen persistent SBT when not needed
 
-			if (Scene->LumenRayTracingSBTID != INDEX_NONE)
-			{
-				Scene->RayTracingSBT.ReleasePersistentSBT(Scene->LumenRayTracingSBTID);
-				Scene->LumenRayTracingSBTID = INDEX_NONE;
-			}
+			// Lumen SBT release handled by ReleaseUnusedRayTracingSBTs
+			Scene->RayTracingPersistentSBTState.LumenSBT.bUsedThisFrame = true;
 		}
 	}
 
-	// Check if inline SBT is needed or not			
+	// Check if inline SBT is needed or not
 	if (bAnyInlineHardwareRayTracingPassEnabled && GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
 	{
-		if (Scene->InlineRayTracingSBTID == INDEX_NONE)
+		if (Scene->RayTracingPersistentSBTState.InlineSBT.ID == INDEX_NONE)
 		{
-			Scene->InlineRayTracingSBTID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::Inline);
+			Scene->RayTracingPersistentSBTState.InlineSBT.ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::Inline);
 		}
-		
+
+		// Inline SBT release handled by ReleaseUnusedRayTracingSBTs
+		Scene->RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = true;
+
 		EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline);
-	}
-	else if (Scene->InlineRayTracingSBTID != INDEX_NONE)
-	{
-		Scene->RayTracingSBT.ReleasePersistentSBT(Scene->InlineRayTracingSBTID);
-		Scene->InlineRayTracingSBTID = INDEX_NONE;
 	}
 
 	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
@@ -849,9 +838,6 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 		{
 			// share persistent SBT across all views
 
-			FRHIShaderBindingTable* MaterialSBT = Scene->MaterialRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->MaterialRayTracingSBTID) : nullptr;
-			FRHIShaderBindingTable* LumenSBT = Scene->LumenRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->LumenRayTracingSBTID) : nullptr;
-
 			bool bFirstViewWithRayTracingPass = true;
 
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
@@ -860,8 +846,46 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 				if (View.bHasAnyRayTracingPass)
 				{
-					View.MaterialRayTracingData.ShaderBindingTable = MaterialSBT;
-					View.LumenRayTracingData.ShaderBindingTable = LumenSBT;
+					if (Scene->RayTracingPersistentSBTState.MaterialSBT.ID != INDEX_NONE)
+					{
+						View.MaterialRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(Scene->RayTracingPersistentSBTState.MaterialSBT.ID);
+
+						// Cache the PipelineState in Scene if View has one, so other ViewFamilies can reuse it
+						if (View.MaterialRayTracingData.PipelineState)
+						{
+							Scene->RayTracingPersistentSBTState.MaterialSBT.LastValidPipelineState = View.MaterialRayTracingData.PipelineState;
+						}
+						// Use cached PipelineState as fallback if View doesn't have one
+						else if (Scene->RayTracingPersistentSBTState.MaterialSBT.LastValidPipelineState)
+						{
+							View.MaterialRayTracingData.PipelineState = Scene->RayTracingPersistentSBTState.MaterialSBT.LastValidPipelineState;
+						}
+					}
+					else
+					{
+						View.MaterialRayTracingData.ShaderBindingTable = nullptr;
+					}
+
+					if (Scene->RayTracingPersistentSBTState.LumenSBT.ID != INDEX_NONE)
+					{
+						View.LumenRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(Scene->RayTracingPersistentSBTState.LumenSBT.ID);
+
+						// Cache the PipelineState in Scene if View has one, so other ViewFamilies can reuse it
+						if (View.LumenRayTracingData.PipelineState)
+						{
+							Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState = View.LumenRayTracingData.PipelineState;
+						}
+						// Use cached PipelineState as fallback if View doesn't have one
+						else if (Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState)
+						{
+							View.LumenRayTracingData.PipelineState = Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState;
+						}
+					}
+					else
+					{
+						View.LumenRayTracingData.ShaderBindingTable = nullptr;
+					}
+
 					View.bOwnsShaderBindingTables = bFirstViewWithRayTracingPass;
 
 					bFirstViewWithRayTracingPass = false;
@@ -893,10 +917,10 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 			}
 		}
 
-		if (Scene->InlineRayTracingSBTID != INDEX_NONE)
+		if (Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE)
 		{
 			// set the same InlineBindingDataBuffer on all views
-			FRDGBufferRef InlineBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, Scene->InlineRayTracingSBTID);
+			FRDGBufferRef InlineBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, Scene->RayTracingPersistentSBTState.InlineSBT.ID);
 
 			for (FViewInfo& View : Views)
 			{
@@ -1067,7 +1091,8 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 	for (const FViewInfo& View : Views)
 	{
-		bRequireBindingsUpdate |= View.MaterialRayTracingData.ShaderBindingTable || View.LumenRayTracingData.ShaderBindingTable || Scene->InlineRayTracingSBTID != INDEX_NONE;
+		// Check if any SBT exists in the Scene (not just this ViewFamily)
+		bRequireBindingsUpdate |= View.MaterialRayTracingData.ShaderBindingTable || View.LumenRayTracingData.ShaderBindingTable || (Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE);
 	}
 
 	if (bRequireBindingsUpdate)
@@ -1102,6 +1127,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 			SetupMaterialRayTracingHitGroupBindings(GraphBuilder, View, View.bTransientShaderBindingTables ? VisibleRayTracingShaderBindings : DirtyPersistentRayTracingShaderBindings);
 		}
 
+		// All ViewFamilies write to Lumen SBT if it exists, using the shared PipelineState
 		if (View.LumenRayTracingData.ShaderBindingTable)
 		{
 			SetupLumenHardwareRayTracingHitGroupBindings(GraphBuilder, View, View.bTransientShaderBindingTables ? VisibleRayTracingShaderBindings : DirtyPersistentRayTracingShaderBindings);
@@ -1157,10 +1183,10 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 			});
 	}
 
-	if (!bIsPathTracing && Scene->InlineRayTracingSBTID != INDEX_NONE)
+	if (!bIsPathTracing && (Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE))
 	{
 		FViewInfo::FRayTracingData InlineRayTracingData;
-		InlineRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(Scene->InlineRayTracingSBTID);
+		InlineRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(Scene->RayTracingPersistentSBTState.InlineSBT.ID);
 
 		// Prepare the local ray tracing shader binding data to update on RHI timeline for Inline SBT
 		{
@@ -1186,7 +1212,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 		{
 			FSetRayTracingBindingsInlinePassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsInlinePassParams>();
-			PassParams->InlineRayTracingBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, Scene->InlineRayTracingSBTID);
+			PassParams->InlineRayTracingBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, Scene->RayTracingPersistentSBTState.InlineSBT.ID);
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindingsInline"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
 				[PassParams, &Allocator = Allocator, InlineRayTracingData = MoveTemp(InlineRayTracingData)](FRDGAsyncTask, FRHICommandList& RHICmdList) mutable
