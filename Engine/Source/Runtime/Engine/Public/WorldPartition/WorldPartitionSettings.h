@@ -56,6 +56,7 @@ public:
 	 * If there are paths in the list however, only these EDLs are cooked, excluding other EDLs not in the list, and most importantly excluding the base map
 	 */
 	static ENGINE_API const TSet<FTopLevelAssetPath>& GetEDLCookFilters();
+	static ENGINE_API const bool ShouldCookEDLGenerator(const UPackage* Generator);
 #endif
 
 protected:
@@ -98,6 +99,17 @@ protected:
 	UPROPERTY(EditAnywhere, Config, Category = WorldPartition, meta=(ToolTip="EDLs to cook in exclusion from base maps and other EDLs"))
 	TSet<TSoftObjectPtr<UExternalDataLayerAsset>> EDLCookFilters;
 #endif
+
+private:
+	struct EDLCookFilterCommandLineLoader
+	{
+		EDLCookFilterCommandLineLoader();
+
+		TSet<FTopLevelAssetPath> EDLFilters;
+		TSet<FName> EDLGeneratorFilters;
+	};
+
+	static const EDLCookFilterCommandLineLoader& GetEDLCookFilterLoader();
 };
 
 #undef UE_API

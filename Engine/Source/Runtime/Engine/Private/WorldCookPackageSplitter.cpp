@@ -140,7 +140,7 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 			}
 
 			// Any sub-splitter can disable save of the map
-			TOptional<bool> SkipSave = WorldCookPackageSplitter->SkipSaveGeneratorPackage();
+			TOptional<bool> SkipSave = WorldCookPackageSplitter->SkipSaveGeneratorPackage(OwnerPackage);
 			if (SkipSave.IsSet())
 			{
 				if (SkipSaveGeneratorPackage.IsSet() && SkipSave.GetValue() != SkipSaveGeneratorPackage.GetValue())

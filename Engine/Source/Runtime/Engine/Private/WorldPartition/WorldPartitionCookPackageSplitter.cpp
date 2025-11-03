@@ -104,10 +104,10 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(ICookPackageSp
 	return bIsSuccess;
 }
 
-TOptional<bool> FWorldPartitionCookPackageSplitter::SkipSaveGeneratorPackage()
+TOptional<bool> FWorldPartitionCookPackageSplitter::SkipSaveGeneratorPackage(const UPackage* OwnerPackage)
 {
 	// If we have EDL cook filters, we are trying to cook the EDLs in isolation. Do not save the map even though it was loaded.
-	if (UWorldPartitionSettings::GetEDLCookFilters().Num() > 0)
+	if (!UWorldPartitionSettings::ShouldCookEDLGenerator(OwnerPackage))
 	{
 		return true;
 	}
