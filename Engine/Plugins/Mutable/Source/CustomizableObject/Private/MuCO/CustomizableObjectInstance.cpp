@@ -1972,8 +1972,8 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 
 	for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < NumInstanceComponents; ++InstanceComponentIndex)
 	{
-		const FInstanceUpdateData::FComponent& Component = Context->InstanceUpdateData.Components[InstanceComponentIndex];
-		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
+		const TSharedRef<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[InstanceComponentIndex];
+		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component->Id;
 		const FName ComponentName = Context->ComponentNames[ObjectComponentIndex.GetValue()];
 		
 		bool bComponentWithMesh = false;
@@ -1984,32 +1984,32 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 
 		bool bMeshChanged = true;
 		
-		if (Component.SkeletalMesh->PassthroughObject)
+		if (Component->SkeletalMesh->PassthroughObject)
 		{
 			if (const FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(ObjectComponentIndex)) // Could be nullptr if the component has not been generated.
 			{
-				bMeshChanged = Component.SkeletalMeshId != ComponentData->LastComponentDescriptor.SkeletalMeshDescriptor;
+				bMeshChanged = Component->SkeletalMeshId != ComponentData->LastComponentDescriptor.SkeletalMeshDescriptor;
 			}
 		}
 		else
 		{
 			// Look for invalid meshes
-			for (int32 LODIndex = FirstLOD; LODIndex < Component.LODCount; ++LODIndex)
+			for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
 			{
-				const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
+				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
-				if (!LOD.Mesh)
+				if (!LOD->Mesh)
 				{
 					bHasInvalidMesh |= bComponentWithMesh; // Mesh will be invalid if the UE::Mutable::Private::mesh is missing on higher LODs.
 					continue;
 				}
 
-				if (LOD.SurfaceCount == 0 && !LOD.Mesh->IsReference())
+				if (LOD->SurfaceCount == 0 && !LOD->Mesh->IsReference())
 				{
 					continue;
 				}
 
-				if (!LOD.Mesh->IsReference() && LOD.Mesh->GetVertexCount() == 0)
+				if (!LOD->Mesh->IsReference() && LOD->Mesh->GetVertexCount() == 0)
 				{
 					UE_LOG(LogMutable, Error, TEXT("Failed to generate SkeletalMesh for CO Instance [%s]. CO [%s] has invalid geometry for LOD [%d] Component [%d]."),
 						*Instance->GetName(), *CustomizableObject->GetName(),
@@ -2017,7 +2017,7 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 					bHasInvalidMesh = true; // Unreal does not support empty LODs.
 				}
 
-				check(LOD.SurfaceCount > 0);
+				check(LOD->SurfaceCount > 0);
 				bComponentWithMesh = true;
 			}
 			
@@ -2204,7 +2204,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 			for (const auto& InstanceUpdateComponent : Context->InstanceUpdateData.Components)
 			{
-				FName InstanceUpdateComponentName = ModelResources.ComponentNamesPerObjectComponent[InstanceUpdateComponent.Id.GetValue()];
+				FName InstanceUpdateComponentName = ModelResources.ComponentNamesPerObjectComponent[InstanceUpdateComponent->Id.GetValue()];
 
 				if (DeletedComponentCandidateName == InstanceUpdateComponentName)
 				{
@@ -2299,7 +2299,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		TSharedPtr<const UE::Mutable::Private::FMesh> ComponentMesh;
 		for (int32 LODIndex = 0; LODIndex < Component->LODCount && !ComponentMesh; ++LODIndex)
 		{
-			ComponentMesh = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex].Mesh;
+			ComponentMesh = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex]->Mesh;
 		}
 		
 		if (!ComponentMesh)
@@ -4133,14 +4133,14 @@ void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& Context, US
 
 	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
-		const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
 
-		if (!LOD.SurfaceCount)
+		if (!LOD->SurfaceCount)
 		{
 			continue;
 		}
 
-		for (int32 SurfaceIndex = 0; SurfaceIndex < LOD.SurfaceCount; ++SurfaceIndex)
+		for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
 		{
 			new(SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections) FSkelMeshRenderSection();
 		}
@@ -4311,9 +4311,9 @@ void BuildOrCopyClothingData(
 			
 		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
-			const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
+			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
 
-			if (TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh)
+			if (TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh)
 			{
 				for (int32 SectionIndex = 0; SectionIndex < MutableMesh->GetSurfaceCount(); ++SectionIndex)
 				{
@@ -4420,9 +4420,9 @@ void BuildOrCopyClothingData(
 
 		for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{
-			const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
+			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
 
-			if (TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh)
+			if (TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh)
 			{
 				GetSectionClothData(*MutableMesh, LODIndex, Context->InstanceUpdateData.ClothingMeshData, SectionsClothData, NumClothingDataNotFound);
 			}
@@ -4600,9 +4600,9 @@ void BuildOrCopyClothingData(
 	// Zero all LODs (even those which do not use cloth).
 	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 	{
-		const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 		
-		TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh;
+		TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
 		if (!MutableMesh)
 		{
 			continue;
@@ -4721,10 +4721,10 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildRenderData);
 		
-		const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
 
 		// There could be components without a mesh in LODs
-		if (!LOD.Mesh || LOD.SurfaceCount == 0)
+		if (!LOD->Mesh || LOD->SurfaceCount == 0)
 		{
 			UE_LOG(LogMutable, Warning, TEXT("Building instance: generated mesh [%s] has LOD [%d] of object component index [%d] with no mesh.")
 				, *SkeletalMesh->GetName()
@@ -4744,11 +4744,11 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		// Set active and required bones
 		{
 			const TArray<UE::Mutable::Private::FBoneName>& ActiveBones = Context->InstanceUpdateData.ActiveBones;
-			LODResource.ActiveBoneIndices.Reserve(LOD.ActiveBoneCount);
+			LODResource.ActiveBoneIndices.Reserve(LOD->ActiveBoneCount);
 
-			for (uint32 Index = 0; Index < LOD.ActiveBoneCount; ++Index)
+			for (uint32 Index = 0; Index < LOD->ActiveBoneCount; ++Index)
 			{
-				const uint16 ActiveBoneIndex = BoneInfoMap[ActiveBones[LOD.FirstActiveBone + Index]].Value;
+				const uint16 ActiveBoneIndex = BoneInfoMap[ActiveBones[LOD->FirstActiveBone + Index]].Value;
 				LODResource.ActiveBoneIndices.Add(ActiveBoneIndex);
 			}
 
@@ -4757,13 +4757,13 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		}
 
 		// Find referenced surface metadata.
-		const int32 MeshNumSurfaces = LOD.Mesh->Surfaces.Num();
+		const int32 MeshNumSurfaces = LOD->Mesh->Surfaces.Num();
 		TArray<const FMutableSurfaceMetadata*> MeshSurfacesMetadata;
 		MeshSurfacesMetadata.Init(nullptr, MeshNumSurfaces);
 
 		for (int32 MeshSectionIndex = 0; MeshSectionIndex < MeshNumSurfaces; ++MeshSectionIndex)
 		{
-			uint32 MeshSurfaceId = LOD.Mesh->GetSurfaceId(MeshSectionIndex);
+			uint32 MeshSurfaceId = LOD->Mesh->GetSurfaceId(MeshSectionIndex);
 			int32 InstanceSurfaceIndex = Context->MutableInstance->FindSurfaceById(InstanceComponentIndex.GetValue(), LODIndex, MeshSurfaceId);
 			
 			if (InstanceSurfaceIndex < 0)
@@ -4781,7 +4781,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 			else
 			{
 				// In case the surface does not have metadata, check if any submesh has surface metadata.
-				for (const UE::Mutable::Private::FSurfaceSubMesh& SubMesh : LOD.Mesh->Surfaces[MeshSectionIndex].SubMeshes)	
+				for (const UE::Mutable::Private::FSurfaceSubMesh& SubMesh : LOD->Mesh->Surfaces[MeshSectionIndex].SubMeshes)	
 				{
 					const FMutableMeshMetadata* FoundMeshMetadata = ModelResources.MeshMetadata.Find(SubMesh.ExternalId);
 
@@ -4805,10 +4805,10 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		// Set RenderSections
 		UnrealConversionUtils::SetupRenderSections(
 			LODResource,
-			LOD.Mesh.Get(),
+			LOD->Mesh.Get(),
 			Context->InstanceUpdateData.BoneMaps,
 			BoneInfoMap,
-			LOD.FirstBoneMap,
+			LOD->FirstBoneMap,
 			MeshSurfacesMetadata);
 
 		// Set SkinWeightProfiles
@@ -4817,7 +4817,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		// Active SkinWeightProfiles ID and Name
 		TArray<TPair<uint32, FName>> ActiveSkinWeightProfiles;
 		
-		const UE::Mutable::Private::FMeshBufferSet& MutableMeshVertexBuffers = LOD.Mesh->GetVertexBuffers();
+		const UE::Mutable::Private::FMeshBufferSet& MutableMeshVertexBuffers = LOD->Mesh->GetVertexBuffers();
 		const int32 NumBuffers = MutableMeshVertexBuffers.GetBufferCount();
 
 		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
@@ -4861,21 +4861,21 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 			// Copy Vertices
 			UnrealConversionUtils::CopyMutableVertexBuffers(
 				LODResource,
-				LOD.Mesh.Get(),
+				LOD->Mesh.Get(),
 				SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess);
 
 			// SurfaceIDs. Required to copy index buffers with padding
 			TArray<uint32> SurfaceIDs;
-			SurfaceIDs.SetNum(LOD.SurfaceCount);
+			SurfaceIDs.SetNum(LOD->SurfaceCount);
 
-			for (int32 SurfaceIndex = 0; SurfaceIndex < LOD.SurfaceCount; ++SurfaceIndex)
+			for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
 			{
-				SurfaceIDs[SurfaceIndex] = LOD.Mesh->GetSurfaceId(SurfaceIndex);
+				SurfaceIDs[SurfaceIndex] = LOD->Mesh->GetSurfaceId(SurfaceIndex);
 			}
 
 			// Copy indices.
 			bool bMarkRenderStateDirty = false;
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, LOD.Mesh.Get(), SurfaceIDs, bMarkRenderStateDirty))
+			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, LOD->Mesh.Get(), SurfaceIDs, bMarkRenderStateDirty))
 			{
 				// End with failure
 				return false;
@@ -4886,19 +4886,19 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 				LODResource,
 				*SkeletalMesh,
 				LODIndex,
-				LOD.Mesh.Get(),
+				LOD->Mesh.Get(),
 				ActiveSkinWeightProfiles);
 		}
-		else // Streamable LOD. 
+		else // Streamable LOD-> 
 		{
 			// Init VertexBuffers for streaming
 			UnrealConversionUtils::InitVertexBuffersWithDummyData(
 				LODResource,
-				LOD.Mesh.Get(),
+				LOD->Mesh.Get(),
 				SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess);
 
 			// Init IndexBuffers for streaming
-			UnrealConversionUtils::InitIndexBuffersWithDummyData(LODResource, LOD.Mesh.Get());
+			UnrealConversionUtils::InitIndexBuffersWithDummyData(LODResource, LOD->Mesh.Get());
 		}
 
 		if (LODResource.StaticVertexBuffers.ColorVertexBuffer.GetNumVertices())
@@ -4968,7 +4968,7 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 
 	TArray<FSoftObjectPath> AssetsToStream;
 
-	TArray<FInstanceUpdateData::FComponent>& Components = Context->InstanceUpdateData.Components;
+	TArray<TSharedRef<FInstanceUpdateData::FComponent>>& Components = Context->InstanceUpdateData.Components;
 	
 	const int32 NumClothingAssets = ModelResources.ClothingAssetsData.Num();
 	InstancePrivate->ClothingPhysicsAssets.Reset(NumClothingAssets);
@@ -5037,16 +5037,16 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	{
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Context->InstanceUpdateData.Components.Num(); ++InstanceComponentIndex)
 		{
-			const FInstanceUpdateData::FComponent& Component = Components[InstanceComponentIndex];
-			FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(Component.Id);
+			const TSharedRef<const FInstanceUpdateData::FComponent>& Component = Components[InstanceComponentIndex];
+			FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(Component->Id);
 			
-			if (Component.SkeletalMesh->PassthroughObject)
+			if (Component->SkeletalMesh->PassthroughObject)
 			{
 				// Pass-through components don't have a Reference Mesh so don't access it
 				continue;
 			}
 			
-			const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
+			const FCustomizableObjectComponentIndex ObjectComponentIndex = Component->Id;
 			const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex.GetValue()];
 
 			for (int32 AssetUserDataIndex : RefSkeletalMeshData.AssetUserDataIndices)
@@ -5057,18 +5057,18 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 				ComponentData->StreamedResourceIndex.AddUnique(AssetUserDataIndex);
 			}
 
-			const FName ComponentName = Context->ComponentNames[Component.Id.GetValue()];
+			const FName ComponentName = Context->ComponentNames[Component->Id.GetValue()];
 
 			if (bUpdateMeshes)
 			{
 				// Morphs
 				{
 					// Data
-					for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Component.LODCount; ++LODIndex)
+					for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 					{
-						const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
+						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
-						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh;
+						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
 						if (!MutableMesh)
 						{
 							continue;
@@ -5082,11 +5082,11 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 						Context->FirstResidentLOD[ComponentName] :
 						Context->GetFirstRequestedLOD()[ComponentName];
 				
-					for (int32 LODIndex = FirstLOD; LODIndex < Component.LODCount; ++LODIndex)
+					for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
 					{
-						const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
+						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
-						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh;
+						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
 						if (!MutableMesh)
 						{
 							continue;
@@ -5100,11 +5100,11 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 				{
 					// Data
 					// From FirstResidentLOD instead of FirstRequestedLOD since clothing we generate all LODs, even the hacky streaming copied ones.
-					for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Component.LODCount; ++LODIndex)
+					for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 					{
-						const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
+						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
-						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh;
+						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
 						if (!MutableMesh)
 						{
 							continue;
@@ -5117,11 +5117,11 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 					}
 
 					// Metadata
-					for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component.LODCount; ++LODIndex)
+					for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 					{
-						const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
+						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
-						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh;
+						TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
 						if (!MutableMesh)
 						{
 							continue;
@@ -5178,11 +5178,11 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 				}
 			}
 			
-			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component.LODCount; ++LODIndex)
+			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 			{
-				const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
+				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
-				TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD.Mesh;
+				TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
 				if (!MutableMesh)
 				{
 					continue;
@@ -5751,9 +5751,9 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 	for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Context->NumInstanceComponents; ++InstanceComponentIndex)
 	{
-		const FInstanceUpdateData::FComponent& Component = Context->InstanceUpdateData.Components[InstanceComponentIndex];
+		const TSharedRef<const FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[InstanceComponentIndex];
 
-		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
+		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component->Id;
 
 		if (!ModelResources.ComponentNamesPerObjectComponent.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
@@ -5783,9 +5783,9 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			ComponentData->OverrideMaterials.Reset();
 			ComponentData->OverlayMaterial = nullptr;
 
-			if (Component.OverlayMaterial)
+			if (Component->OverlayMaterial->PassthroughObject)
 			{
-				ComponentData->OverlayMaterial = Component.OverlayMaterial->PassthroughObject.Get();
+				ComponentData->OverlayMaterial = Component->OverlayMaterial->PassthroughObject.Get();
 				OverlayMaterial = ComponentData->OverlayMaterial;
 			}
 		}
@@ -5810,9 +5810,9 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			Context->FirstLODAvailable[ComponentName] :
 			Context->GetFirstRequestedLOD()[ComponentName];
 
-		for (int32 LODIndex = FirstLOD; LODIndex < Component.LODCount; LODIndex++)
+		for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; LODIndex++)
 		{
-			const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD+LODIndex];
+			const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 			
 			if (!bUseOverrideMaterialsOnly && LODIndex < SkeletalMesh->GetLODNum())
 			{
@@ -5826,12 +5826,12 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				RefSkeletalMeshData = &ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex.GetValue()];
 			}
 
-			for (int32 SurfaceIndex = 0; SurfaceIndex < LOD.SurfaceCount; ++SurfaceIndex)
+			for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
 			{
-				const FInstanceUpdateData::FSurface& Surface = Context->InstanceUpdateData.Surfaces[LOD.FirstSurface + SurfaceIndex];
+				const TSharedRef<const FInstanceUpdateData::FSurface>& Surface = Context->InstanceUpdateData.Surfaces[LOD->FirstSurface + SurfaceIndex];
 
 				// Reuse MaterialSlot from the previous LOD.
-				if (const int32 MaterialIndex = SurfaceIdToMaterialIndex.Find(Surface.SharedSurfaceId); MaterialIndex != INDEX_NONE)
+				if (const int32 MaterialIndex = SurfaceIdToMaterialIndex.Find(Surface->SharedSurfaceId); MaterialIndex != INDEX_NONE)
 				{
 					if (!bUseOverrideMaterialsOnly)
 					{
@@ -5843,7 +5843,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				}
 
 				// Is this a material in a passthrough mesh that we don't modify?
-				if (!Surface.Material)
+				if (!Surface->Material)
 				{
 					Materials.Emplace();
 #if WITH_EDITOR
@@ -5853,7 +5853,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					continue;
 				}
 
-				UMaterialInterface* MaterialTemplate = Surface.Material->PassthroughObject.Get();
+				UMaterialInterface* MaterialTemplate = Surface->Material->PassthroughObject.Get();
 				if (!MaterialTemplate)
 				{
 					// Missing MaterialTemplate. Use DefaultMaterial instead. 
@@ -5863,27 +5863,27 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				}
 
 				// This section will require a new slot
-				SurfaceIdToMaterialIndex.Add(Surface.SharedSurfaceId);
+				SurfaceIdToMaterialIndex.Add(Surface->SharedSurfaceId);
 
 				// Add and set up the material data for this slot
 				const int32 MaterialSlotIndex = Materials.Num();
 				FSkeletalMaterial& MaterialSlot = Materials.AddDefaulted_GetRef();
 				MaterialSlot.MaterialInterface = MaterialTemplate;
 
-				uint32 UsedSurfaceMetadataId = Surface.SurfaceMetadataId;
+				uint32 UsedSurfaceMetadataId = Surface->SurfaceMetadataId;
 				
 				// If the surface metadata is invalid, check if any of the mesh fragments has metadata. 
 				// For now use the first found, an aggregate may be needed. 
-				if (Surface.SurfaceMetadataId == 0 && LOD.Mesh)
+				if (Surface->SurfaceMetadataId == 0 && LOD->Mesh)
 				{
-					int32 MeshSurfaceIndex = LOD.Mesh->Surfaces.IndexOfByPredicate([SurfaceId = Surface.SurfaceId](const UE::Mutable::Private::FMeshSurface& Surface)
+					int32 MeshSurfaceIndex = LOD->Mesh->Surfaces.IndexOfByPredicate([SurfaceId = Surface->SurfaceId](const UE::Mutable::Private::FMeshSurface& Surface)
 					{
 						return SurfaceId == Surface.Id;
 					});
 
 					if (MeshSurfaceIndex != INDEX_NONE)
 					{
-						for (const UE::Mutable::Private::FSurfaceSubMesh& SubMesh : LOD.Mesh->Surfaces[SurfaceIndex].SubMeshes)	
+						for (const UE::Mutable::Private::FSurfaceSubMesh& SubMesh : LOD->Mesh->Surfaces[SurfaceIndex].SubMeshes)	
 						{
 							const FMutableMeshMetadata* FoundMeshMetadata = ModelResources.MeshMetadata.Find(SubMesh.ExternalId);
 
@@ -5939,15 +5939,15 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				{
 					MUTABLE_CPUPROFILER_SCOPE(ParamLoop);
 
-					for (int32 VectorIndex = 0; VectorIndex < Surface.VectorCount; ++VectorIndex)
+					for (int32 VectorIndex = 0; VectorIndex < Surface->VectorCount; ++VectorIndex)
 					{
-						const FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors[Surface.FirstVector + VectorIndex];
+						const FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors[Surface->FirstVector + VectorIndex];
 						MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Vector.Name), Vector.MaterialLayer, Vector.Vector));
 					}
 
-					for (int32 ScalarIndex = 0; ScalarIndex < Surface.ScalarCount; ++ScalarIndex)
+					for (int32 ScalarIndex = 0; ScalarIndex < Surface->ScalarCount; ++ScalarIndex)
 					{
-						const FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars[Surface.FirstScalar + ScalarIndex];
+						const FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars[Surface->FirstScalar + ScalarIndex];
 						MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Scalar.Name), Scalar.MaterialLayer, Scalar.Scalar));
 					}
 				}
@@ -5964,16 +5964,16 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					check((bNeverStream && Context->MipsToSkip == 0) ||
 						(!bNeverStream && Context->MipsToSkip >= 0));
 
-					for (int32 ImageIndex = 0; ImageIndex < Surface.ImageCount; ++ImageIndex)
+					for (int32 ImageIndex = 0; ImageIndex < Surface->ImageCount; ++ImageIndex)
 					{
-						const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[Surface.FirstImage + ImageIndex];
+						const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[Surface->FirstImage + ImageIndex];
 						FString KeyName = Image->Name.ToString();
 						TSharedPtr<const UE::Mutable::Private::FImage> MutableImage = Image->Image;
 
 						UTexture2D* MutableTexture = nullptr; // Texture generated by mutable
 						UTexture* PassThroughTexture = nullptr; // Texture not generated by mutable
 
-						const FTextureReuseCacheKey TextureReuseCacheRef = bReuseTextures ? FTextureReuseCacheKey{Image->BaseLOD, ObjectComponentIndex.GetValue(), Surface.SurfaceId, ImageIndex} : FTextureReuseCacheKey{};
+						const FTextureReuseCacheKey TextureReuseCacheRef = bReuseTextures ? FTextureReuseCacheKey{Image->BaseLOD, ObjectComponentIndex.GetValue(), Surface->SurfaceId, ImageIndex} : FTextureReuseCacheKey{};
 
 #if WITH_EDITOR
 						const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, Context->MipsToSkip, Context->bBake);
@@ -6141,7 +6141,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 													MutableMipDataProviderFactory->CustomizableObjectInstance = Public;
 													check(LODIndex < 256 && InstanceComponentIndex < 256 && ImageIndex < 256);
 													MutableMipDataProviderFactory->ImageRef.ImageID = Image->ImageID;
-													MutableMipDataProviderFactory->ImageRef.SurfaceId = Surface.SurfaceId;
+													MutableMipDataProviderFactory->ImageRef.SurfaceId = Surface->SurfaceId;
 													MutableMipDataProviderFactory->ImageRef.LOD = uint8(Image->BaseLOD);
 													MutableMipDataProviderFactory->ImageRef.Component = uint8(InstanceComponentIndex);
 													MutableMipDataProviderFactory->ImageRef.Image = uint8(ImageIndex);
@@ -6210,8 +6210,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					ReuseMaterialCache.Add(MutableMaterialPlaceholder);
 					
 					FGeneratedMaterial& Material = GeneratedMaterials.AddDefaulted_GetRef();
-					Material.SurfaceId = Surface.SurfaceId;
-					Material.Material = Surface.Material;
+					Material.SurfaceId = Surface->SurfaceId;
+					Material.Material = Surface->Material;
 					Material.MaterialInterface = MaterialInterface;
 
 #if WITH_EDITORONLY_DATA
@@ -6420,7 +6420,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			int32 InstanceComponentIndex = -1;
 			for (int32 CurrentInstanceIndex=0; CurrentInstanceIndex<Context->InstanceUpdateData.Components.Num(); ++CurrentInstanceIndex)
 			{
-				if (Context->InstanceUpdateData.Components[CurrentInstanceIndex].Id.GetValue() == ObjectComponentIndex)
+				if (Context->InstanceUpdateData.Components[CurrentInstanceIndex]->Id.GetValue() == ObjectComponentIndex)
 				{
 					InstanceComponentIndex = CurrentInstanceIndex;
 					break;
