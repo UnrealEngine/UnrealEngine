@@ -572,7 +572,7 @@ namespace uLang
                     // We're just dealing with comments for now.
                     for (const TSRef<Node>& CurNode : Clause3->TokenLeading.Nodes)
                     {
-                        if (CurNode->IsA<Comment>())
+                        if (CurNode->IsA<Verse::Vst::Comment>())
                         {
                             PostClauseNode->AppendPrefixComment(CurNode);
                         }
@@ -787,7 +787,7 @@ namespace uLang
                 FirstNodeInQualifier->SetNumNewLinesBefore(FirstNodeInQualifier->NumNewLinesBefore() + NumLeadingNewLines);
                 for (const TSRef<Node>& CurNode : QualifierBlock.PunctuationLeading.Nodes)
                 {
-                    if (CurNode->IsA<Comment>())
+                    if (CurNode->IsA<Verse::Vst::Comment>())
                     {
                         FirstNodeInQualifier->AppendPrefixComment(CurNode);
                     }
@@ -801,7 +801,7 @@ namespace uLang
                 LastNodeInQualifier->SetNumNewLinesAfter(LastNodeInQualifier->NumNewLinesAfter() + NumTrailingNewLines);
                 for (const TSRef<Node>& CurNode : QualifierBlock.ElementsTrailing.Nodes)
                 {
-                    if (CurNode->IsA<Comment>())
+                    if (CurNode->IsA<Verse::Vst::Comment>())
                     {
                         LastNodeInQualifier->AppendPostfixComment(CurNode);
                     }
@@ -827,7 +827,7 @@ namespace uLang
                 Result->SetNumNewLinesAfter(NumLeadingNewLines);
                 for (const TSRef<Node>& CurNode : QualifierBlock.PunctuationTrailing.Nodes)
                 {
-                    if (CurNode->IsA<Comment>())
+                    if (CurNode->IsA<Verse::Vst::Comment>())
                     {
                         Result->AppendPrefixComment(CurNode);
                     }
@@ -886,7 +886,7 @@ namespace uLang
                 {
                     for (const TSRef<Node>& CurNode : CallBlock.ElementsTrailing.Nodes)
                     {
-                        if (CurNode->IsA<Comment>())
+                        if (CurNode->IsA<Verse::Vst::Comment>())
                         {
                             FinalCallBlockElements.Add(CurNode);
                         }
@@ -899,7 +899,7 @@ namespace uLang
                     const TSRef<Node>& LastElementInCallBlock = CallBlock.Elements.Last();
                     for (const TSRef<Node>& CurNode : CallBlock.ElementsTrailing.Nodes)
                     {
-                        if (CurNode->IsA<Comment>())
+                        if (CurNode->IsA<Verse::Vst::Comment>())
                         {
                             LastElementInCallBlock->AppendPostfixComment(CurNode);
                         }
@@ -1249,7 +1249,7 @@ namespace uLang
                     {
                         for (const TSRef<Node>& CurrentNode : Capture.Nodes)
                         {
-                            if (CurrentNode->IsA<Comment>())
+                            if (CurrentNode->IsA<Verse::Vst::Comment>())
                             {
                                 SyntaxAsIdentifier._QualifierPreComments.Add(CurrentNode);
                             }
@@ -1260,7 +1260,7 @@ namespace uLang
                 }
                 for (const TSRef<Node>& CurrentNode : Capture.Nodes)
                 {
-                    if (CurrentNode->IsA<Comment>())
+                    if (CurrentNode->IsA<Verse::Vst::Comment>())
                     {
                         SyntaxToAppendTo->AppendPrefixComment(CurrentNode);
                     }
@@ -1283,7 +1283,7 @@ namespace uLang
             {
                 for (const TSRef<Node>& Node : Capture.Nodes)
                 {
-                    if (Node->IsA<Comment>())
+                    if (Node->IsA<Verse::Vst::Comment>())
                     {
                         Syntax->AppendPostfixComment(Node);
                     }
@@ -2038,7 +2038,7 @@ namespace uLang
             }
             const CUTF8StringView CommentText = AsStringView(Snippet.Text);
             Capture.String.Append(CommentText);
-            Capture.Nodes.Add(TSRef<Comment>::New(Comment::EType::line, CommentText, AsLocus(Snippet)));
+            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Comment::EType::line, CommentText, AsLocus(Snippet)));
         }
 
         //-------------------------------------------------------------------------------------------------
@@ -2050,7 +2050,7 @@ namespace uLang
             }
             const CUTF8StringView CommentText = AsStringView(Snippet.Text);
             Capture.String.Append(CommentText);
-            Capture.Nodes.Add(TSRef<Comment>::New(Comment::EType::block, CommentText, AsLocus(Snippet)));
+            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Comment::EType::block, CommentText, AsLocus(Snippet)));
         }
 
         //-------------------------------------------------------------------------------------------------
@@ -2062,7 +2062,7 @@ namespace uLang
             }
             const CUTF8StringView CommentText = AsStringView(Snippet.Text);
             Capture.String.Append(CommentText);
-            Capture.Nodes.Add(TSRef<Comment>::New(Comment::EType::ind, CommentText, AsLocus(Snippet)));
+            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Comment::EType::ind, CommentText, AsLocus(Snippet)));
         }
 
         //-------------------------------------------------------------------------------------------------
@@ -2213,7 +2213,7 @@ namespace uLang
                 // If there are no elements in the block, just add any comment nodes as block-level comments.
                 for (const TSRef<Node>& CurNode : Block.PunctuationLeading.Nodes)
                 {
-                    if (CurNode->IsA<Comment>())
+                    if (CurNode->IsA<Verse::Vst::Comment>())
                     {
                         LeadingBlockElements.Add(CurNode);
                     }
@@ -2240,7 +2240,7 @@ namespace uLang
                 {
                     for (const TSRef<Node>& CurNode : Block.ElementsTrailing.Nodes)
                     {
-                        if (CurNode->IsA<Comment>())
+                        if (CurNode->IsA<Verse::Vst::Comment>())
                         {
                             MutableBlockElements.Add(CurNode);
                         }
@@ -2259,7 +2259,7 @@ namespace uLang
                     LastElementInBlock->SetNumNewLinesAfter(NumTrailingNewLines);
                     for (const TSRef<Node>& CurNode : Block.ElementsTrailing.Nodes)
                     {
-                        if (CurNode->IsA<Comment>())
+                        if (CurNode->IsA<Verse::Vst::Comment>())
                         {
                             LastElementInBlock->AppendPostfixComment(CurNode);
                         }
@@ -2308,7 +2308,7 @@ namespace uLang
             ULANG_ASSERT(Result.IsValid());
             for (const TSRef<Node>& CurNode : LeadingBlockElements)
             {
-                ULANG_ASSERT(CurNode->IsA<Comment>());
+                ULANG_ASSERT(CurNode->IsA<Verse::Vst::Comment>());
                 Result->AppendPrefixComment(CurNode);
             }
             if (Result->IsA<Clause>())
@@ -2347,7 +2347,7 @@ namespace uLang
             {
                 for (const TSRef<Node>& Element : InBlock.PunctuationLeading.Nodes)
                 {
-                    if (Element->IsA<Comment>())
+                    if (Element->IsA<Verse::Vst::Comment>())
                     {
                         InClause->AppendPrefixComment(Element);
                     }
@@ -2375,7 +2375,7 @@ namespace uLang
                 {
                     for (const TSRef<Node>& Element : InBlock.ElementsTrailing.Nodes)
                     {
-                        if (Element->IsA<Comment>())
+                        if (Element->IsA<Verse::Vst::Comment>())
                         {
                             InClause->AppendChild(Element);
                         }
@@ -2386,7 +2386,7 @@ namespace uLang
                     NodeToSuffixCommentsTo = InClause->GetChildren().Last();
                     for (const TSRef<Node>& Element : InBlock.ElementsTrailing.Nodes)
                     {
-                        if (Element->IsA<Comment>())
+                        if (Element->IsA<Verse::Vst::Comment>())
                         {
                             NodeToSuffixCommentsTo->AppendPostfixComment(Element);
                         }
@@ -2394,7 +2394,7 @@ namespace uLang
                 }
                 for (const TSRef<Node>& PunctuationElement : InBlock.PunctuationTrailing.Nodes)
                 {
-                    if (PunctuationElement->IsA<Comment>())
+                    if (PunctuationElement->IsA<Verse::Vst::Comment>())
                     {
                         InClause->AppendPostfixComment(PunctuationElement);
                     }
