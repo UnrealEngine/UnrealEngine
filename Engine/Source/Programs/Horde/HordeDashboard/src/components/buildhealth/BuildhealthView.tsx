@@ -1260,6 +1260,7 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         labels: buildHealthState.stepOutcomeEnabledLabelKeys,
         jobHistorySpan,
         includePreflights: buildHealthState.includePreflight,
+        debugMode: buildHealthState.debugMode
     }),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [
@@ -1273,13 +1274,15 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
     const uiOptions = useMemo(() => ({
         includeDateAnchors: buildHealthUIState.includeDateAnchors,
         warningsAsSummaryFailure: buildHealthUIState.warningsAsSummaryFailure,
-        validStates: buildHealthUIState.validStates
+        validStates: buildHealthUIState.validStates,
+        debugMode: buildHealthUIState.debugMode
     }),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [
             buildHealthUIState.includeDateAnchors,
             buildHealthUIState.warningsAsSummaryFailure,
-            buildHealthUIState.validStates
+            buildHealthUIState.validStates,
+            buildHealthUIState.debugMode
         ]);
 
     return (

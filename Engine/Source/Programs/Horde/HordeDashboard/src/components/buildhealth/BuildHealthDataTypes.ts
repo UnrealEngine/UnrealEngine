@@ -12,6 +12,7 @@ export const STATES_URL_PARAM_NAME: string = "states";
 export const PARAMETER_KEY_PREFIX: string = "parameter_key";
 export const TIME_SPAN_URL_PARAM: string = "lastTimeRange";
 export const INCLUDE_PREFLIGHT_PARAM: string = "includePreflight";
+export const DEBUG_MODE_PARAM: string = "debugMode";
 export const KEY_SEPARATOR: string = "::";
 
 export const UI_SUMMARY_WARNING_AS_ERROR_PARAM: string = "warningAsError";

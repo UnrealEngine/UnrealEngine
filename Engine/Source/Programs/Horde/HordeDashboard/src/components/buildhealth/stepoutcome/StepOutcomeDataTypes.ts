@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangeSummaryData, GetJobResponse, GetLabelStateResponse, GetStepResponse, IssueData, JobStepOutcome, JobStepState, LabelOutcome, LabelState } from "horde/backend/Api";
+import { ChangeSummaryData, GetJobResponse, GetJobStepRefResponse, GetLabelStateResponse, GetStepResponse, IssueData, JobStepOutcome, JobStepState, LabelOutcome, LabelState } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 import { StepOutcomeDataHandler, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
 import { action, makeObservable, observable } from "mobx";
@@ -58,13 +58,6 @@ export type ChangeId = {
  */
 export type UpdatedChangeSummaryData = ChangeSummaryData & {
     id: ChangeId
-}
-
-/*
- * Convenience type to fold in extra metadata relevant for the StepResponse.
- */
-export type StepReponseData = GetStepResponse & {
-    stepDurationMs: number;
 }
 
 /*
@@ -357,12 +350,95 @@ export class LabelOutcomeTableEntry extends OutcomeTableEntry {
 }
 
 /**
+ * Ease of use type to support common property access for @see IJobStepAdapter .
+ */
+export type JobStepResponseUnion = GetJobStepRefResponse | GetStepResponse;
+
+/**
+ * Interface that describes the adapter class for the stepId and stepName properties.
+ * This is necessary since the @see GetJobStepRefResponse and @see GetStepResponse have disimilar interfaces into the underlying step structure.
+ */
+export interface IJobStepAdapter {
+    /**
+     * The step's id.
+     */
+    stepId: string;
+
+    /**
+     * The step's name.
+     */
+    stepName: string;
+
+    /**
+     * Gets the base union type for ease of access for common properties.
+     */
+    getBase(): JobStepResponseUnion;
+}
+
+/**
+ * Wrapper implementation for @see GetJobStepRefResponse .
+ */
+export class GetJobStepRefResponseWrapper implements IJobStepAdapter {
+    constructor(private base: GetJobStepRefResponse) { }
+
+    /**
+     * @inheritdoc
+     */
+    get stepId() {
+        return this.base.stepId;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get stepName() {
+        return this.base.stepName!;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    getBase(): GetJobStepRefResponse {
+        return this.base;
+    }
+}
+
+/**
+ * Wrapper implementation for @see GetStepResponse .
+ */
+export class GetStepResponseWrapper implements IJobStepAdapter {
+    constructor(private base: GetStepResponse) { }
+
+    /**
+     * @inheritdoc
+     */
+    get stepId() {
+        return this.base.id;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get stepName() {
+        return this.base.name;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    getBase(): GetStepResponse {
+        return this.base;
+    }
+}
+
+/**
  * Model for a table entry.
  */
 export class StepOutcomeTableEntry extends OutcomeTableEntry {
     // #region -- Private Members --
 
-    private stepResponse: StepReponseData;
+    private stepResponse: IJobStepAdapter;
+    private stepDurationMs : number;
 
     // #endregion -- Private Members --
 
@@ -378,10 +454,11 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
      * @param change The change associated with the table entry.
      * @param changeDate The change submit date associated with the table entry.
      */
-    constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string) {
+    constructor(stepResponse: IJobStepAdapter, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string) {
         super(jobId, jobName, streamId, jobCreateTime, change, changeDate);
 
-        this.stepResponse = { ...stepResponse, stepDurationMs: computeDuration(stepResponse.startTime, stepResponse.finishTime) };
+        this.stepResponse = stepResponse;
+        this.stepDurationMs = computeDuration(stepResponse.getBase().startTime, stepResponse.getBase().finishTime)
     }
 
     // #endregion -- Constructor --
@@ -392,42 +469,35 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
      * @inheritdoc
      */
     get id(): string {
-        return this.stepResponse.id;
+        return this.stepResponse.stepId;
     }
 
     /**
      * @inheritdoc
      */
     get name(): string {
-        return this.stepResponse?.name ?? "";
-    }
-
-    /**
-     * @inheritdoc
-     */
-    get starTime() {
-        return this.stepResponse?.startTime;
+        return this.stepResponse?.stepName ?? "";
     }
 
     /**
      * @inheritdoc
      */
     get state(): JobStepState {
-        return this.stepResponse.state;
+        return this.stepResponse.getBase().state!;
     }
 
     /**
      * @inheritdoc
      */
     get outcome(): JobStepOutcome {
-        return this.stepResponse.outcome;
+        return this.stepResponse.getBase().outcome!;
     }
 
     /**
      * @inheritdoc
      */
     get startTime() {
-        return this.stepResponse.startTime;
+        return this.stepResponse.getBase().startTime;
     }
 
     /**
@@ -436,8 +506,8 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
     toCSVRepresntation(relatedJobContext: JobResponseData | undefined): string {
         let baseUrl = window.location.origin;
         let jobUrl = `${baseUrl}/job/${this.jobId}`;
-        let stepUrl = `${baseUrl}/job/${this.jobId}?step=${this.stepResponse.id}`;
-        return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.stepResponse.name},${this.stepResponse.id},${this.stepResponse.state},${this.stepResponse.outcome},${this.stepResponse.stepDurationMs / 1000},${this.jobCreateTime},${this.stepResponse.startTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${jobUrl},${stepUrl}\n`;
+        let stepUrl = `${baseUrl}/job/${this.jobId}?step=${this.stepResponse.stepId}`;
+        return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.stepResponse.stepName!},${this.stepResponse.stepId},${this.stepResponse.getBase().state},${this.stepResponse.getBase().outcome},${this.stepDurationMs / 1000},${this.jobCreateTime},${this.stepResponse.getBase().startTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${jobUrl},${stepUrl}\n`;
     }
 
     /**
@@ -456,10 +526,10 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
      * @returns The string representation of the step duration.
      */
     getDurationString(): string {
-        let durationStr: string = this.stepResponse.state === SkippedStr ? NOT_APPLICABLE_LABEL : (this.stepResponse.state === WaitingStr || this.stepResponse.state === ReadyStr ? "Not Started" : "Ongoing");
+        let durationStr: string = this.stepResponse.getBase().state === SkippedStr ? NOT_APPLICABLE_LABEL : (this.stepResponse.getBase().state === WaitingStr || this.stepResponse.getBase().state === ReadyStr ? "Not Started" : "Ongoing");
 
-        if (this.stepResponse.stepDurationMs != DURATION_NOT_SET) {
-            durationStr = formatDurationFromMs(this.stepResponse.stepDurationMs);
+        if (this.stepDurationMs != DURATION_NOT_SET) {
+            durationStr = formatDurationFromMs(this.stepDurationMs);
         }
 
         return durationStr;

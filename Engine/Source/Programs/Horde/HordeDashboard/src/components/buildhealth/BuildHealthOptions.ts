@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { makeObservable, observable, runInAction } from "mobx";
-import { INCLUDE_PREFLIGHT_PARAM, LABELS_URL_PARAM_ALL_LABELS, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM, UI_DATE_ANCHORS_PARAM, UI_SUMMARY_WARNING_AS_ERROR_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { DEBUG_MODE_PARAM, INCLUDE_PREFLIGHT_PARAM, LABELS_URL_PARAM_ALL_LABELS, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM, UI_DATE_ANCHORS_PARAM, UI_SUMMARY_WARNING_AS_ERROR_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeLabelKeyFromStrings, encodeStateKeyFromString, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
@@ -38,6 +38,7 @@ type BuildHealthQueryParams = {
     stateNames: string[];
     timeSpanKey: string;
     includePreflight: boolean;
+    debugMode: boolean;
     querySchemaVersion: number;
 };
 
@@ -321,8 +322,11 @@ export function parseBuildHealthQueryParams(location: Location): { buildHealthQu
     const uiWarningsAsErrors = getBoolParam(UI_SUMMARY_WARNING_AS_ERROR_PARAM);
     const uiDateAnchors = getBoolParam(UI_DATE_ANCHORS_PARAM);
 
+    // Debug Modes
+    const debugMode = getBoolParam(DEBUG_MODE_PARAM);
+
     return {
-        buildHealthQueryParams: { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, timeSpanKey, includePreflight, querySchemaVersion },
+        buildHealthQueryParams: { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, timeSpanKey, includePreflight, debugMode, querySchemaVersion },
         buildHealthUIParams: { showDateAnchor: uiDateAnchors, summaryWarningAsErrors: uiWarningsAsErrors }
     };
 }
@@ -387,6 +391,10 @@ export async function loadBuildHealthOptionsFromParams(
     // Handle UI first
     options.setWarningsAsSummaryFailure(uiParams.summaryWarningAsErrors);
     options.setHideDateAnchors(uiParams.showDateAnchor);
+
+    runInAction(() => {
+        optionsWriter.setDebugMode(params.debugMode);
+    })
 
     runInAction(() => {
         optionsWriter.setIncludePreflight(params.includePreflight);
@@ -514,6 +522,7 @@ export class BuildHealthUIOptionsState {
     @observable warningsAsSummaryFailure: boolean = false;
     @observable linkedSelectionModeEnabled: boolean = false;
     @observable validStates: Set<string> = new Set<string>();
+    @observable debugMode: boolean = false;
 
     constructor() {
         makeObservable(this);
@@ -653,6 +662,7 @@ export class BuildHealthOptionsState {
     @observable enabledStates: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
     @observable includePreflight: boolean = false;
+    @observable debugMode: boolean = false;
 
     // #endregion -- User Selected Options --
 

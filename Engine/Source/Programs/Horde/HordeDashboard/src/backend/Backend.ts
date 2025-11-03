@@ -490,6 +490,27 @@ export class Backend {
         });
     }
 
+    getJobStepHistoryBatch(streamId: string, stepNames: string[], count: number = 10, templateId: string) {
+        return new Promise<GetJobStepRefResponse[]>((resolve, reject) => {
+
+            const params: any = {
+                steps: stepNames,
+                count: count,
+                templateId: templateId
+            };
+
+            this._fetch.post(`/api/v1/streams/${streamId}/history`, {}, {
+                params: params
+            }).then((value) => {
+                let results = (value.data ?? []) as GetJobStepRefResponse[];
+                results = results.filter(r => r.outcome !== JobStepOutcome.Unspecified);
+                resolve(results);
+            }).catch(reason => {
+                reject(reason);
+            });
+        });
+    }
+
     getJobStepTrace(jobId: string, batchId: string, stepId: string) {
         return new Promise<GetJobStepTraceResponse>((resolve, reject) => {
             this._fetch.get(`/api/v1/jobs/${jobId}/batches/${batchId}/steps/${stepId}/trace`, {

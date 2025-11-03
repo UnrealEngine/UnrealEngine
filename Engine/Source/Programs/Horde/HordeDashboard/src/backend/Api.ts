@@ -1581,6 +1581,9 @@ export interface GetJobStepRefResponse {
 	/**The job id */
 	jobId: string;
 
+	/**The step name */
+	stepName?: string;
+
 	/**The batch containing the step */
 	batchId: string;
 
@@ -1598,6 +1601,9 @@ export interface GetJobStepRefResponse {
 
 	/** The agent id */
 	agentId?: string;
+
+	/**State of the step. */
+	state?: JobStepState;
 
 	/**Outcome of the step, once complete. */
 	outcome?: JobStepOutcome;

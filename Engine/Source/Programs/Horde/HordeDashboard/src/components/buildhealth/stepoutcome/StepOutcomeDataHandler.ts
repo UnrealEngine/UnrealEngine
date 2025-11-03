@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, IssueQuery, JobStepState, JobStreamQuery, LabelState } from "horde/backend/Api";
+import { GetJobResponse, GetJobStepRefResponse, IssueQuery, JobStepState, JobStreamQuery, LabelState } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
-import { JobResponseData, LabelOutcomeTableEntry, StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
+import { GetJobStepRefResponseWrapper, GetStepResponseWrapper, JobResponseData, LabelOutcomeTableEntry, StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
-import { decodeLabelKey, decodeStepKey, decodeTemplateKey, encodeLabelKeyFromStrings, encodeStepNameFromStrings } from "../BuildHealthUtilities";
+import { decodeLabelKey, decodeStepKey, decodeTemplateKey, encodeLabelKeyFromStrings, encodeStepNameFromStrings, encodeStepNameFromStringsPreserveCase } from "../BuildHealthUtilities";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { summarizeJob } from "./StepOutcomeUtilities";
 
@@ -99,6 +99,7 @@ export interface StepOutcomeFilters {
     labels?: string[];
     maxJobCount?: number;
     includePreflights: boolean;
+    debugMode: boolean;
 }
 
 // #endregion -- API Data Types & Utilities --
@@ -143,6 +144,119 @@ export class StepOutcomeDataHandler extends PollBase {
 
     //#endregion -- Constructor --
 
+    // #region -- Private API --
+
+    private constructStreamJobQueries(templateId: string, jobCount: number, modifiedAfter: string, queries: { streamId: string; query: JobStreamQuery; }[], streamId: string, debugMode: boolean) {
+        let completeFilter: string = !debugMode ? `${this.STREAM_JOBS_FILTER},${this.STREAM_JOBS_BATCH_STEP_FILTER}` : `${this.STREAM_JOBS_FILTER}`
+        const query: JobStreamQuery = {
+            template: [templateId],
+            count: jobCount,
+            filter: completeFilter,
+            modifiedAfter: modifiedAfter
+        };
+
+        queries.push({ streamId, query });
+    }
+
+    private constructJobStepHistoryQueries(stepMap: Map<string, Map<string, Set<string>>>, streamId: string, templateId: string, jobStepHistoryBatchQueries: { streamId: string; stepNames: string[]; count: number; templateId: string; }[]) {
+        let templateMap: Map<string, Set<string>> = stepMap.get(streamId)!;
+        let stepSet = templateMap?.get(templateId);
+        if (stepSet) {
+            jobStepHistoryBatchQueries.push({
+                streamId: streamId, stepNames: Array.from(stepSet).map(x => {
+                    let { streamId, templateId, stepName } = decodeStepKey(x);
+                    return stepName;
+                }), count: 100, templateId: templateId
+            });
+        }
+    }
+
+    private async issueAllStreamJobQueries(streamJobQueries: { streamId: string; query: JobStreamQuery; }[]) {
+        return await Promise.all(
+            streamJobQueries.map(({ streamId, query }) => backend.getStreamJobs(streamId, query))
+        );
+    }
+
+    private async issueAllJobStepHistoryQueries(jobStepHistoryBatchQueries: { streamId: string; stepNames: string[]; count: number; templateId: string; }[]) {
+        return await Promise.all(
+            jobStepHistoryBatchQueries.map(({ streamId, stepNames, count, templateId }) => backend.getJobStepHistoryBatch(streamId, stepNames, count, templateId))
+        );
+    }
+
+    private processJobStepResults(results: GetJobResponse[][], stepMap: Map<string, Map<string, Set<string>>>, labelMap: Map<string, Map<string, Set<string>>>, jobStepKeyToState: Map<string, JobStepState>) {
+        for (const streamResult of results) {
+            // Process all job responses
+            for (const jobResponse of streamResult) {
+                // Filter preflights as appropriate
+                if (!this.activeFilter.includePreflights && (jobResponse.preflightChange || jobResponse.preflightDescription)) {
+                    continue;
+                }
+
+                const batchResponses = jobResponse.batches ?? [];
+                let streamStepSet = stepMap.get(jobResponse.streamId);
+                let streamLabelSet = labelMap.get(jobResponse.streamId);
+                let templateStepSet = streamStepSet ? streamStepSet.get(jobResponse.templateId!) : undefined;
+                let templateLabelSet = streamLabelSet ? streamLabelSet.get(jobResponse.templateId!) : undefined;
+
+                if (templateStepSet && templateStepSet.size >= 0) {
+                    for (const batch of batchResponses) {
+                        for (const step of batch.steps) {
+                            let unifiedKey: string = jobResponse.id + step.id;
+                            if (!jobStepKeyToState.has(unifiedKey)) {
+                                jobStepKeyToState.set(unifiedKey, step.state);
+                            }
+
+                            let fullyQualifiedStepName = encodeStepNameFromStringsPreserveCase(jobResponse.streamId, jobResponse.templateId!, step.name);
+
+                            if (templateStepSet &&
+                                templateStepSet.size >= 0 &&
+                                templateStepSet.has(fullyQualifiedStepName)) {
+                                this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(new GetStepResponseWrapper(step), jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc));
+                            }
+                        }
+                    }
+                }
+
+                // Do not compute label steps if there are no steps for the template.
+                if (templateLabelSet && templateLabelSet.size >= 0) {
+                    const labelResponses = jobResponse.labels ?? [];
+                    for (let idx: number = 0; idx < labelResponses.length; ++idx) {
+                        let label = labelResponses[idx];
+                        let synthesizedStepOutcome: JobStepState | LabelState = LabelState.Unspecified;
+
+                        // Labels lack sufficient cancellation & skipped context, and inferring this from their .steps member is often incorrect (steps may not be present)
+                        // We therefore apply a simple heuristic: if there is cancellation info - we anotate the synthesized step as aborted; else skipped.
+                        if (label.state === LabelState.Unspecified) {
+                            synthesizedStepOutcome = jobResponse.abortedByUserInfo !== undefined ? JobStepState.Aborted : JobStepState.Skipped;
+                        }
+
+                        let fullyQualifiedLabelName = encodeLabelKeyFromStrings(jobResponse.streamId, jobResponse.templateId!, label.dashboardCategory, label.dashboardName).toLocaleLowerCase();
+
+                        if (templateLabelSet &&
+                            templateLabelSet.size >= 0 &&
+                            templateLabelSet.has(fullyQualifiedLabelName)) {
+                            this.stepOutcomeTableData.addEntry(new LabelOutcomeTableEntry(label, idx, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc, synthesizedStepOutcome));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private processJobStepHistoryResults(jobStepHistoryResults: GetJobStepRefResponse[][]) {
+        for (const item of jobStepHistoryResults) {
+            for (const subitem of item) {
+                if (this.jobData.has(subitem.jobId)) {
+                    let jobName: string = this.jobData.get(subitem.jobId)?.name!;
+                    let streamId: string = this.jobData.get(subitem.jobId)?.streamId!;
+                    this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(new GetJobStepRefResponseWrapper(subitem), subitem.jobId, jobName, streamId, subitem.jobStartTime.toString(), subitem.change, this.changeData.get(subitem.change!)?.dateUtc));
+                }
+            }
+        }
+    }
+
+    // #endregion -- Private API --
+
     // #region -- Interface --
 
     @action
@@ -180,7 +294,7 @@ export class StepOutcomeDataHandler extends PollBase {
                 templateMap.set(templateId, new Set());
             }
 
-            templateMap.get(templateId)!.add(step.toLocaleLowerCase());
+            templateMap.get(templateId)!.add(step);
         });
 
         (this.activeFilter.labels ?? []).forEach(label => {
@@ -203,6 +317,7 @@ export class StepOutcomeDataHandler extends PollBase {
         const modifiedAfter = this.activeFilter.jobHistorySpan.start.toISOString();
         const jobCount = this.activeFilter.maxJobCount ?? StepOutcomeDataHandler.MAX_JOB_COUNT_DEFAULT;
         const jobStepKeyToState = new Map<string, JobStepState>();
+
         // Group jobs by streamId
         const jobsByStream: Record<string, string[]> = {};
 
@@ -215,33 +330,28 @@ export class StepOutcomeDataHandler extends PollBase {
             jobsByStream[streamId].push(templateId);
         });
 
-        const queries: { streamId: string; query: JobStreamQuery }[] = [];
         const changeQueries: { streamId: string; query: any }[] = [];
+        const streamJobQueries: { streamId: string; query: JobStreamQuery }[] = [];
+        const jobStepHistoryBatchQueries: { streamId: string; stepNames: string[], count: number, templateId: string }[] = [];
 
+        // Construct queries
         for (const streamId of streamList) {
             const jobsForStream = jobsByStream[streamId] ?? [];
             for (const templateId of jobsForStream) {
-                const query: JobStreamQuery = {
-                    template: [templateId],
-                    count: jobCount,
-                    filter: `${this.STREAM_JOBS_FILTER},${this.STREAM_JOBS_BATCH_STEP_FILTER}`,
-                    modifiedAfter: modifiedAfter
-                };
-                queries.push({ streamId, query });
                 changeQueries.push({ streamId: streamId, query: { filter: this.STREAM_CHANGES_FILTER } });
+                this.constructStreamJobQueries(templateId, jobCount, modifiedAfter, streamJobQueries, streamId, this.activeFilter.debugMode);
+                this.constructJobStepHistoryQueries(stepMap, streamId, templateId, jobStepHistoryBatchQueries);
             }
         }
 
-        // Parallelize backend calls for stream jobs
-        const results = await Promise.all(
-            queries.map(({ streamId, query }) => backend.getStreamJobs(streamId, query))
-        );
+        const jobStepHistoryResults = this.activeFilter.debugMode ? await this.issueAllJobStepHistoryQueries(jobStepHistoryBatchQueries) : undefined;
+        const streamJobResults = await this.issueAllStreamJobQueries(streamJobQueries);
 
         // Annotate the changes that we need to request in getChangeSummaries.
         let jobHistoryCount: Map<string, number[]> = new Map<string, number[]>();
 
-        results.forEach((jobs, i) => {
-            const streamId = queries[i].streamId;
+        streamJobResults.forEach((jobs, i) => {
+            const streamId = streamJobQueries[i].streamId;
 
             const newChanges = jobs
                 .map(job => job.change!)
@@ -257,15 +367,16 @@ export class StepOutcomeDataHandler extends PollBase {
         });
 
         // Flatten all jobData & memoize the summarized outcome
-        this.jobData = new Map<string, JobResponseData>(results.flat().map((job: GetJobResponse): [string, JobResponseData] => (
-            [
+        this.jobData = new Map<string, JobResponseData>(streamJobResults.flat().map((job: GetJobResponse): [string, JobResponseData] => {
+            return [
                 job.id,
                 {
                     ...job,
                     summarizedOutcome: summarizeJob(job)
                 }
             ]
-        )));
+        }
+        ));
 
         if (jobHistoryCount.size > 0) {
             // Parallelize backend calls for change summaries
@@ -283,66 +394,11 @@ export class StepOutcomeDataHandler extends PollBase {
             console.info(`Retrieved: ${flattenedResults.length} change summary results for StepOutcome query.`);
         }
 
-        for (const streamResult of results) {
-            // Process all job responses
-            for (const jobResponse of streamResult) {
-                // Filter preflights as appropriate
-                if (!this.activeFilter.includePreflights && (jobResponse.preflightChange || jobResponse.preflightDescription)) {
-                    continue;
-                }
-
-                const batchResponses = jobResponse.batches ?? [];
-                let streamStepSet = stepMap.get(jobResponse.streamId);
-                let streamLabelSet = labelMap.get(jobResponse.streamId);
-                let templateStepSet = streamStepSet ? streamStepSet.get(jobResponse.templateId!) : undefined;
-                let templateLabelSet = streamLabelSet ? streamLabelSet.get(jobResponse.templateId!) : undefined;
-
-                if (templateStepSet && templateStepSet.size >= 0) {
-                    for (const batch of batchResponses) {
-                        for (const step of batch.steps) {
-                            let unifiedKey: string = jobResponse.id + step.id;
-                            if (!jobStepKeyToState.has(unifiedKey)) {
-                                jobStepKeyToState.set(unifiedKey, step.state);
-                            }
-
-                            let fullyQualifiedStepName = encodeStepNameFromStrings(jobResponse.streamId, jobResponse.templateId!, step.name).toLocaleLowerCase();
-
-                            if (
-                                templateStepSet &&
-                                templateStepSet.size >= 0 &&
-                                templateStepSet.has(fullyQualifiedStepName)
-                            ) {
-                                this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc));
-                            }
-                        }
-                    }
-                }
-
-                // Do not compute label steps if there are no steps for the template.
-                if (templateLabelSet && templateLabelSet.size >= 0) {
-                    const labelResponses = jobResponse.labels ?? [];
-                    for (let idx: number = 0; idx < labelResponses.length; ++idx) {
-                        let label = labelResponses[idx];
-                        let synthesizedStepOutcome: JobStepState | LabelState = LabelState.Unspecified;
-
-                        // Labels lack sufficient cancellation & skipped context, and inferring this from their .steps member is often incorrect (steps may not be present)
-                        // We therefore apply a simple heuristic: if there is cancellation info - we anotate the synthesized step as aborted; else skipped.
-                        if (label.state === LabelState.Unspecified) {
-                            synthesizedStepOutcome = jobResponse.abortedByUserInfo !== undefined ? JobStepState.Aborted : JobStepState.Skipped;
-                        }
-
-                        let fullyQualifiedLabelName = encodeLabelKeyFromStrings(jobResponse.streamId, jobResponse.templateId!, label.dashboardCategory, label.dashboardName).toLocaleLowerCase();
-
-                        if (
-                            templateLabelSet &&
-                            templateLabelSet.size >= 0 &&
-                            templateLabelSet.has(fullyQualifiedLabelName)
-                        ) {
-                            this.stepOutcomeTableData.addEntry(new LabelOutcomeTableEntry(label, idx, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc, synthesizedStepOutcome));
-                        }
-                    }
-                }
-            }
+        if (this.activeFilter.debugMode && jobStepHistoryResults) {
+            this.processJobStepHistoryResults(jobStepHistoryResults);
+        }
+        else if (streamJobResults) {
+            this.processJobStepResults(streamJobResults, stepMap, labelMap, jobStepKeyToState);
         }
 
         this.StepOutcomeTableData.summarize();
@@ -362,6 +418,10 @@ export class StepOutcomeDataHandler extends PollBase {
         return Promise.resolve();
     }
 
+    // #endregion -- Interface --
+
+    // #region -- Public API  --
+
     /**
      * Will populate the provided stepOutcomeTableEntry's issue data field,
      * @param stepOutcomeTableEntry The step outcome table entry to attempt to populate with issue data.
@@ -379,9 +439,6 @@ export class StepOutcomeDataHandler extends PollBase {
         return Promise.resolve();
     }
 
-    // #endregion -- Interface --
-
-    // #region -- Public API  --
 
     /**
      * Gets the last refresh date.

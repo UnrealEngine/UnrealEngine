@@ -81,6 +81,12 @@ export interface IBuildHealthOptionWriter {
     setIncludePreflight(includePreflight: boolean): void;
 
     /**
+     * Sets whether the system is in debug mode or not.
+     * @param debugMode True to indicate debug mode, false otherwise.
+     */
+    setDebugMode(debugMode: boolean): void;
+
+    /**
      * Sets the current job history time span to utilize.
      * @param time The time span to utilize.
      */
@@ -498,6 +504,14 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
     @action
     setIncludePreflight(includePreflight: boolean) {
         this.state.includePreflight = includePreflight;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
+    setDebugMode(debugMode: boolean) {
+        this.state.debugMode = debugMode;
     }
 
     /**
