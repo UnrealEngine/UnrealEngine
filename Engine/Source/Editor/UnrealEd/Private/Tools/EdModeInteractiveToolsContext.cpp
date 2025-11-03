@@ -909,6 +909,12 @@ void UModeManagerInteractiveToolsContext::Tick(FEditorViewportClient* ViewportCl
 		EdModeContext->Tick(ViewportClient, DeltaTime);
 	}
 
+	if (bViewportInteractionsDirty)
+	{
+		bViewportInteractionsDirty = false;
+		RegisterViewportInteractions();
+	}
+
 	if (ViewportInteractionsBehaviorSource)
 	{
 		ViewportInteractionsBehaviorSource->Tick(DeltaTime);
@@ -1508,7 +1514,7 @@ void UModeManagerInteractiveToolsContext::UnregisterViewportInteractions()
 
 void UModeManagerInteractiveToolsContext::OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode)
 {
-	RegisterViewportInteractions();
+	bViewportInteractionsDirty = true;
 }
 
 void UEdModeInteractiveToolsContext::InitializeContextFromModeManagerContext(UModeManagerInteractiveToolsContext* ModeManagerToolsContext)

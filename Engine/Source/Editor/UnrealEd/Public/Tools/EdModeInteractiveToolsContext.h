@@ -481,6 +481,7 @@ protected:
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	bool bUsesViewportInteractions = false;
+	bool bViewportInteractionsDirty = false;
 };
 
 
