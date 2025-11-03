@@ -1417,12 +1417,18 @@ void FStorageServerPlatformFile::InitializeConnection()
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *FailedConnectionText, *FailedConnectionTitle);
 		}
 
-		UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to initialize connection to %s"), *FString::Join(HostAddrs, TEXT("\n")));
+		UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to initialize connection to any of [ %s ]"),
+			*FString::Join(HostAddrs, TEXT(", ")));
+		Connection.Reset();
 		FPlatformMisc::RequestExit(true);
 	}
 	else
 	{
-		UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Failed to initialize connection to %s"), *FString::Join(HostAddrs, TEXT("\n")));
+		// One reason the connection can fail is if the oplog has not yet been created during a new cook:
+		// we will get the message "oplog <PlatformName> not found in project <ProjectName>".
+		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Failed to initialize connection to any of [ %s ]"),
+			*FString::Join(HostAddrs, TEXT(", ")));
+		Connection.Reset();
 	}
 }
 
