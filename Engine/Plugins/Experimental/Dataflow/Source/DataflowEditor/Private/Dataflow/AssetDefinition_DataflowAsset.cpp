@@ -276,7 +276,10 @@ void FDataflowConnectionData::GetNodePropertyAndType(const FString InConnection,
 	if (InConnection.Split(TEXT(":"), &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
 	{
 		// get the node name from "/NodeName"
-		Left.Split(TEXT("/"), nullptr, &OutNode, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+		bool bTrimmed = false;
+		OutNode = Left.TrimChar('/', &bTrimmed);
+
+		checkf(bTrimmed, TEXT("Invalid node name received in GetNodePropertyAndType, Attempted to get node name from: %s"), *Left)
 
 		// get the property and type from "Property|Type"
 		const bool bHasType = Right.Split(TEXT("|"), &OutProperty, &OutType, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
