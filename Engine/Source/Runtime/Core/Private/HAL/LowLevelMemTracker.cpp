@@ -5693,13 +5693,13 @@ bool FLLMTracker::DumpTags()
 		for (FTagData* TagData : (*LLMRef.TagDatas))
 		{
 			Lines.Add(
-				FString::Printf(TEXT("%d,0x%X,%s,%s,%s,%s,%s,%s,%u,%s,%u,%s,%s,%s"),
+				FString::Printf(TEXT("%d,0x%llX,%s,%s,%s,%s,%s,%s,%u,%s,%u,%s,%s,%s"),
 					TagData->GetIndex(),
 					uint64(TagData),
 					*TagData->GetName().ToString(),
 					*TagData->GetDisplayName().ToString(),
 					TagData->IsParentConstructed() ?
-						(TagData->GetParent() ? *FString::Printf(TEXT("0x%X"), uint64(TagData->GetParent())) : TEXT("")) :
+						(TagData->GetParent() ? *FString::Printf(TEXT("0x%llX"), uint64(TagData->GetParent())) : TEXT("")) :
 						*TagData->GetParentName().ToString(),
 					*TagData->GetStatName().ToString(),
 					*TagData->GetSummaryStatName().ToString(),
