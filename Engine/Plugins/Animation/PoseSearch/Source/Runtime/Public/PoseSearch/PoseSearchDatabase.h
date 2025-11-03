@@ -523,14 +523,20 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Database")
 	float LoopingCostBias = -0.005f;
 
-	// Cost added to poses from this database (if setup with UMultiAnimAsset assets in "interaction mode") as continuation of a previous interaction.
+	// Cost added to poses from this database (if setup with UMultiAnimAsset assets in "interaction mode") as continuation of a previous interaction (same anim contexts with the same assigned roles)
 	// This allows users to apply a cost bias (positive or negative) to poses following up an interaction.
 	// This is useful to help the system stay in one animation segment longer, or shorter depending on how you set this bias.
 	// Negative values make it more likely to be picked, or stayed in, positive values make it less likely to be picked or stay in.
 	// Note: excluded from DDC hash, since used only at runtime
+	// Experimental, this feature might be removed without warning, not for production use
 	UPROPERTY(EditAnywhere, Category = "Database", meta = (ExcludeFromHash))
 	float ContinuingInteractionCostBias = 0.f;
 
+	// behaving like ContinuingInteractionCostBias, but for continuing interactions with the same anim contexts (e.g. same actors)
+	// Experimental, this feature might be removed without warning, not for production use
+	UPROPERTY(EditAnywhere, Category = "Database", meta = (ExcludeFromHash))
+	float ContinuingContextInteractionCostBias = 0.f;
+	
 #if WITH_EDITORONLY_DATA
 	// These settings allow users to trim the start and end of animations in the database to preserve start/end frames for blending, and prevent the system from selecting the very last frames before it blends out.
 	// valid animation frames will be AnimationAssetTimeStart + ExcludeFromDatabaseParameters.Min, AnimationAssetTimeEnd + ExcludeFromDatabaseParameters.Max
@@ -728,11 +734,12 @@ private:
 	typedef TArray<int32, TInlineAllocator<256, TMemStackAllocator<>>> FNonSelectableIdx;
 	void PopulateNonSelectableIdx(FNonSelectableIdx& NonSelectableIdx, UE::PoseSearch::FSearchContext& SearchContext
 #if UE_POSE_SEARCH_TRACE_ENABLED
-		, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, TConstArrayView<float> DynamicWeightsSqrt
+		, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, float ContinuingContextInteractionCostAddend, TConstArrayView<float> DynamicWeightsSqrt
 #endif //UE_POSE_SEARCH_TRACE_ENABLED
 	) const;
 
 	void UpdateCachedProperties();
+	void ExtractCostAddends(const UE::PoseSearch::FSearchContext& SearchContext, bool bIsContinuingPoseSearch, float& ContinuingPoseCostAddend, float& ContinuingInteractionCostAddend, float& ContinuingContextInteractionCostAddend) const;
 };
 
 template<typename TDatabaseAnimationAsset>

@@ -125,6 +125,9 @@ struct FPoseSearchContinuingProperties
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
 	bool bIsContinuingInteraction = false;
 
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
+	bool bIsContinuingContextInteraction = false;
+	
 	// database where the PlayingAsset was originally from
 	// (optional property, used to provide an additional database to search for the continuing pose associated to PlayingAsset)
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)

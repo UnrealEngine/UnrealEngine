@@ -330,7 +330,12 @@ struct FSearchContext
 	// Experimental, this feature might be removed without warning, not for production use
 	bool IsContinuingInteraction() const { return bIsContinuingInteraction; }
 	// Experimental, this feature might be removed without warning, not for production use
-	void SetIsContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
+	void SetContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
+
+	// Experimental, this feature might be removed without warning, not for production use
+	bool IsContinuingContextInteraction() const { return bIsContinuingContextInteraction; }
+	// Experimental, this feature might be removed without warning, not for production use
+	void SetContinuingContextInteraction(bool bInIsContinuingContextInteraction) { bIsContinuingContextInteraction = bInIsContinuingContextInteraction; }
 
 private:
 	float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& SampleRole);
@@ -384,9 +389,11 @@ private:
 	// mapping channel unique identifier (hash) to FCachedChannel
 	TMap<uint32, FCachedChannel, TInlineSetAllocator<PreallocatedCachedChannelDataNum, TMemStackSetAllocator<>>> CachedChannels;
 
-	// @todo: add FPoseSearchContinuingProperties here and reconstuct the continuing pose FSearchResult for the previous frame from it
 	// Experimental, this feature might be removed without warning, not for production use
 	bool bIsContinuingInteraction = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	bool bIsContinuingContextInteraction = false;
 
 #if WITH_EDITOR
 	bool bAsyncBuildIndexInProgress = false;
@@ -447,7 +454,7 @@ public:
 	};
 	
 	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx = INDEX_NONE, EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None, const FPoseSearchCost& Cost = FPoseSearchCost());
-	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend);
+	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, float ContinuingContextInteractionCostAddend);
 
 	const TMap<const UPoseSearchDatabase*, FBestPoseCandidates>& GetBestPoseCandidatesMap() const
 	{

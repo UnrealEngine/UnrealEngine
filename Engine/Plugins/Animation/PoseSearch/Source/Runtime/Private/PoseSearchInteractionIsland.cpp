@@ -314,41 +314,62 @@ const UE::PoseSearch::IPoseHistory* FInteractionSearchContextBase::GetPoseHistor
 	return nullptr;
 }
 
-void FInteractionSearchContextBase::CacheHashForEquivalence()
+void FInteractionSearchContextBase::CacheHashesForEquivalence()
 {
-	// trying to inefficiently call CacheHash multiple times?
-	check(CachedHashForEquivalence == InvalidCachedHashForEquivalence);
-	CachedHashForEquivalence = CalculateHashForEquivalence();
+	// trying to inefficiently call CalculateHashesForEquivalence multiple times?
+	check(CachedHashForEquivalence == InvalidCachedHashForEquivalence && CachedContextHashForEquivalence == InvalidCachedHashForEquivalence);
+	CalculateHashesForEquivalence(CachedHashForEquivalence, CachedContextHashForEquivalence);
 }
 
-uint32 FInteractionSearchContextBase::CalculateHashForEquivalence() const
+void FInteractionSearchContextBase::CalculateHashesForEquivalence(uint32& OutCachedHashForEquivalence, uint32& OutCachedContextHashForEquivalence) const
 {
-	uint32 Hash = GetTypeHash(Database);
+	check(!AnimContexts.IsEmpty());
 
-	// skipping bDisableCollisions and PoseHistories for hashing
-	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
+	OutCachedContextHashForEquivalence = GetTypeHash(AnimContexts[0]);
+
+	for (int32 Index = 1; Index < AnimContexts.Num(); ++Index)
 	{
 		// AnimContexts must be sorted to have deterministic searches across multiple frames
-		check(Index == 0 || AnimContexts[Index - 1] < AnimContexts[Index]);
-		Hash = HashCombineFast(Hash, GetTypeHash(AnimContexts[Index]));
+		check(AnimContexts[Index - 1] < AnimContexts[Index]);
+		OutCachedContextHashForEquivalence = HashCombineFast(OutCachedContextHashForEquivalence, GetTypeHash(AnimContexts[Index]));
 	}
+
+	check(OutCachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
+
+	// skipping bDisableCollisions and PoseHistories for hashing
+	OutCachedHashForEquivalence = HashCombineFast(OutCachedContextHashForEquivalence, GetTypeHash(Database));
 
 	for (int32 Index = 0; Index < Roles.Num(); ++Index)
 	{
-		Hash = HashCombineFast(Hash, GetTypeHash(Roles[Index]));
+		OutCachedHashForEquivalence = HashCombineFast(OutCachedHashForEquivalence, GetTypeHash(Roles[Index]));
 	}
 
 	// only an invalid hash is zero!
-	check(Hash != InvalidCachedHashForEquivalence);
-	return Hash;
+	check(OutCachedHashForEquivalence != InvalidCachedHashForEquivalence);
 }
 
 uint32 FInteractionSearchContextBase::GetHashForEquivalence() const
 {
-	check(CachedHashForEquivalence != InvalidCachedHashForEquivalence);
+#if DO_CHECK
+	check(CachedHashForEquivalence != InvalidCachedHashForEquivalence && CachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
 	// making sure properties didn't change without updating CachedHashForEquivalence
-	check(CachedHashForEquivalence == CalculateHashForEquivalence());
+	uint32 TestCachedHashForEquivalence, TestCachedContextHashForEquivalence;
+	CalculateHashesForEquivalence(TestCachedHashForEquivalence, TestCachedContextHashForEquivalence);
+	check(CachedHashForEquivalence == TestCachedHashForEquivalence && CachedContextHashForEquivalence == TestCachedContextHashForEquivalence);
+#endif //DO_CHECK
 	return CachedHashForEquivalence;
+}
+
+uint32 FInteractionSearchContextBase::GetContextHashForEquivalence() const
+{
+#if DO_CHECK
+	check(CachedHashForEquivalence != InvalidCachedHashForEquivalence && CachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
+	// making sure properties didn't change without updating CachedHashForEquivalence
+	uint32 TestCachedHashForEquivalence, TestCachedContextHashForEquivalence;
+	CalculateHashesForEquivalence(TestCachedHashForEquivalence, TestCachedContextHashForEquivalence);
+	check(CachedHashForEquivalence == TestCachedHashForEquivalence && CachedContextHashForEquivalence == TestCachedContextHashForEquivalence);
+#endif // DO_CHECK
+	return CachedContextHashForEquivalence;
 }
 
 void FInteractionSearchContextBase::AddReferencedObjects(FReferenceCollector& Collector)
@@ -364,7 +385,7 @@ void FInteractionSearchContextBase::AddReferencedObjects(FReferenceCollector& Co
 void FInteractionSearchContextBase::Add(const UObject* AnimContext, const IPoseHistory* PoseHistory, const FRole Role, bool bWantsDisableCollisions)
 {
 	// trying to inefficiently call Add again after having calculated the hash via CalculateHashForEquivalence?
-	check(CachedHashForEquivalence == InvalidCachedHashForEquivalence);
+	check(CachedHashForEquivalence == InvalidCachedHashForEquivalence && CachedContextHashForEquivalence == InvalidCachedHashForEquivalence);
 
 	check(AnimContext && PoseHistory);
 
@@ -598,6 +619,8 @@ void FValidInteractionSearch::UndoDisableCollisions()
 			}
 		}
 	}
+
+	DisabledCollisions.Reset();
 }
 
 #if ENABLE_VISUAL_LOG
@@ -666,6 +689,12 @@ void FValidInteractionSearches::Update(TConstArrayView<FInteractionIsland*> Isla
 	UE_MT_SCOPED_WRITE_ACCESS(ThreadSafeCounter);
 #endif //ENABLE_ANIM_DEBUG
 
+	// avoiding ContextsToSearches.Reset() to preserve the array allocations in ContextsToSearches
+	for (TPair<uint32, TArray<uint32>>& ContextToSearches : ContextsToSearches)
+	{
+		ContextToSearches.Value.Reset();
+	}
+
 	FMemMark Mark(FMemStack::Get());
 	TMap<uint32, bool, TInlineSetAllocator<32, TMemStackSetAllocator<>>> ContinuingOrNewValidSearchContexts;
 	for (const FInteractionIsland* Island : Islands)
@@ -677,6 +706,9 @@ void FValidInteractionSearches::Update(TConstArrayView<FInteractionIsland*> Isla
 			{
 				const FInteractionSearchContext& SearchContext = Island->GetSearchContexts()[SearchResult.SearchIndex];
 				const uint32 ValidSearchContextHash = SearchContext.GetHashForEquivalence();
+
+				ContextsToSearches.FindOrAdd(SearchContext.GetContextHashForEquivalence()).Add(ValidSearchContextHash);
+
 				if (FValidInteractionSearch* ContinuingValidInteractionSearch = Searches.Find(ValidSearchContextHash))
 				{
 					ContinuingOrNewValidSearchContexts.Add(ValidSearchContextHash) = true;
@@ -747,8 +779,22 @@ const FValidInteractionSearch* FValidInteractionSearches::Get(const FInteraction
 	UE_MT_SCOPED_READ_ACCESS(ThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
 
-	const uint32 SearchContextHash = SearchContext.GetHashForEquivalence();
-	return Searches.Find(SearchContextHash);
+	const uint32 HashForEquivalence = SearchContext.GetHashForEquivalence();
+	return Searches.Find(HashForEquivalence);
+}
+
+bool FValidInteractionSearches::IsThereAnyValidSearchWithTheSameContexts(const FInteractionSearchContext& SearchContext) const
+{
+#if ENABLE_ANIM_DEBUG
+	UE_MT_SCOPED_READ_ACCESS(ThreadSafeCounter);
+#endif // ENABLE_ANIM_DEBUG
+
+	const uint32 ContextHashForEquivalence = SearchContext.GetContextHashForEquivalence();
+	if (const TArray<uint32>* HashesForEquivalence = ContextsToSearches.Find(ContextHashForEquivalence))
+	{
+		return !HashesForEquivalence->IsEmpty();
+	}
+	return false;
 }
 
 void FValidInteractionSearches::AddReferencedObjects(FReferenceCollector& Collector)
@@ -791,6 +837,7 @@ FPoseSearchContinuingProperties FInteractionSearchContext::GetContinuingProperti
 	ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
 	ContinuingProperties.InterruptMode = InterruptMode;
 	ContinuingProperties.bIsContinuingInteraction = bIsContinuingInteraction;
+	ContinuingProperties.bIsContinuingContextInteraction = bIsContinuingContextInteraction;
 	return ContinuingProperties;
 }
 
@@ -1138,7 +1185,7 @@ void FInteractionIsland::AddTickDependencies(UActorComponent* TickActorComponent
 		}
 
 		// adding prerequisite between actor and skeletal mesh component so CBP runs before ABP parallel execution jobs
-		AddPrerequisite(TickActor->PrimaryActorTick, InteractionSubsystem, TickActorComponent->PrimaryComponentTick);
+		AddPrerequisite(TickActorComponent->PrimaryComponentTick, InteractionSubsystem, TickActor->PrimaryActorTick);
 
 		// @todo: find a better way to do this!
 		// adding prerequisite to the ClosingTickFunction to components having a tick dependency on TickActorComponent, so they can run AFTER the ClosingTickFunction
@@ -1174,6 +1221,70 @@ void FInteractionIsland::AddTickDependencies(UActorComponent* TickActorComponent
 	}
 #endif // ENABLE_ANIM_DEBUG
 }
+
+#if ENABLE_ANIM_DEBUG
+void FInteractionIsland::ValidateTickDependenciesLeaks() const
+{
+	bool bAnyError = false;
+	for (const TObjectPtr<UActorComponent>& TickActorComponentPtr : TickActorComponents)
+	{
+		if (const UActorComponent* TickActorComponent = TickActorComponentPtr.Get())
+		{
+			const AActor* TickActor = TickActorComponent->GetOwner();
+			check(TickActor && TickActor->CanEverTick());
+
+			// checking the TickActor
+			for (const FTickPrerequisite& TickPrerequisite : TickActor->PrimaryActorTick.GetPrerequisites())
+			{
+				if (TickPrerequisite.PrerequisiteTickFunction == &PreTickFunction)
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PreTickFunction leaked in %s =============="), *TickActor->GetName());
+					bAnyError = true;
+				}
+
+				if (TickPrerequisite.PrerequisiteTickFunction == &PostTickFunction)
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PostTickFunction leaked in %s =============="), *TickActor->GetName());
+					bAnyError = true;
+				}
+
+				if (TickPrerequisite.PrerequisiteTickFunction == &ClosingTickFunction)
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! ClosingTickFunction leaked in %s =============="), *TickActor->GetName());
+					bAnyError = true;
+				}
+			}
+
+			// checking the TickActorComponent
+			for (const FTickPrerequisite& TickPrerequisite : TickActorComponent->PrimaryComponentTick.GetPrerequisites())
+			{
+				if (TickPrerequisite.PrerequisiteTickFunction == &PreTickFunction)
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PreTickFunction leaked in %s =============="), *TickActorComponent->GetName());
+					bAnyError = true;
+				}
+
+				if (TickPrerequisite.PrerequisiteTickFunction == &PostTickFunction)
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! PostTickFunction leaked in %s =============="), *TickActorComponent->GetName());
+					bAnyError = true;
+				}
+
+				if (TickPrerequisite.PrerequisiteTickFunction == &ClosingTickFunction)
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("============== FInteractionIsland::ValidateTickDependenciesLeaks failed! ClosingTickFunction leaked in %s =============="), *TickActorComponent->GetName());
+					bAnyError = true;
+				}
+			}
+		}
+	}
+
+	if (bAnyError)
+	{
+		LogTickDependencies();
+	}
+}
+#endif // ENABLE_ANIM_DEBUG
 
 void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 {
@@ -1273,7 +1384,7 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 					{
 						// [undo] adding to TickActorComponent and owner actor TickActor dependencies to the PreTickFunction
 						TickActorComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PreTickFunction);
-						PostTickFunction.RemovePrerequisite(TickActorComponent, TickActorComponent->PrimaryComponentTick);
+						TickActor->PrimaryActorTick.RemovePrerequisite(InteractionSubsystem, PreTickFunction);
 
 						// [undo] add PostTickFunction function dependencies to TickActorComponent and owner actor
 						PostTickFunction.RemovePrerequisite(TickActorComponent, TickActorComponent->PrimaryComponentTick);
@@ -1291,7 +1402,7 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 					}
 
 					// [undo] adding prerequisite between actor and skeletal mesh component so CBP runs before ABP parallel execution jobs
-					TickActor->PrimaryActorTick.RemovePrerequisite(InteractionSubsystem, TickActorComponent->PrimaryComponentTick);
+					TickActorComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, TickActor->PrimaryActorTick);
 				}
 			}
 			bMainActor = false;
@@ -1305,6 +1416,13 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 				PostClosingTickActorComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, ClosingTickFunction);
 			}
 		}
+
+#if ENABLE_ANIM_DEBUG
+		if (GVarPoseSearchInteractionDiagnoseTickDependencies)
+		{
+			ValidateTickDependenciesLeaks();
+		}
+#endif // ENABLE_ANIM_DEBUG
 
 		if (!PreTickFunction.GetPrerequisites().IsEmpty())
 		{

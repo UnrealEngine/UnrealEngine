@@ -373,7 +373,7 @@ FSearchFilters::~FSearchFilters()
 
 bool FSearchFilters::AreFiltersValid(const FSearchIndex& SearchIndex, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, TConstArrayView<float> DynamicWeightsSqrt, int32 PoseIdx
 #if UE_POSE_SEARCH_TRACE_ENABLED
-	, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, const UPoseSearchDatabase* Database
+	, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, float ContinuingContextInteractionCostAddend, const UPoseSearchDatabase* Database
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 ) const
 {
@@ -388,15 +388,15 @@ bool FSearchFilters::AreFiltersValid(const FSearchIndex& SearchIndex, TConstArra
 			}
 			else if (FilterContext.Filter == &SelectableAssetIdxFilter)
 			{
-				SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_AssetIdxFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+				SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_AssetIdxFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 			}
 			else if (FilterContext.Filter == &BlockTransitionFilter)
 			{
-				SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_BlockTransition, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+				SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_BlockTransition, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 			}
 			else
 			{
-				SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_PoseFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+				SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_PoseFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 			}
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 			return false;
@@ -409,7 +409,7 @@ bool FSearchFilters::AreFiltersValid(const FSearchIndex& SearchIndex, TConstArra
 		if (!Filter->IsFilterValid(PoseValues, QueryValues, PoseIdx, SearchIndex.PoseMetadata[PoseIdx]))
 		{
 #if UE_POSE_SEARCH_TRACE_ENABLED
-			SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_PoseFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+			SearchContext.Track(Database, PoseIdx, EPoseCandidateFlags::DiscardedBy_PoseFilter, DynamicWeightsSqrt, ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 			return false;
 		}

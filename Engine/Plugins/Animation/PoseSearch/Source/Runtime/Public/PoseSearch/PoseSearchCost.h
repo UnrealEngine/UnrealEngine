@@ -17,12 +17,13 @@ public:
 	FPoseSearchCost& operator=(const FPoseSearchCost&) = default;
 	FPoseSearchCost& operator=(FPoseSearchCost&&) = default;
 
-	FPoseSearchCost(float DissimilarityCost, float InNotifyCostAddend, float InContinuingPoseCostAddend, float InContinuingInteractionCostAddend = 0.f)
-		: TotalCost(DissimilarityCost + InNotifyCostAddend + InContinuingPoseCostAddend + InContinuingInteractionCostAddend)
+	FPoseSearchCost(float DissimilarityCost, float InNotifyCostAddend = 0.f, float InContinuingPoseCostAddend = 0.f, float InContinuingInteractionCostAddend = 0.f, float InContinuingContextInteractionCostAddend = 0.f)
+		: TotalCost(DissimilarityCost + InNotifyCostAddend + InContinuingPoseCostAddend + InContinuingInteractionCostAddend + InContinuingContextInteractionCostAddend)
 #if WITH_EDITORONLY_DATA
 		, NotifyCostAddend(InNotifyCostAddend)
 		, ContinuingPoseCostAddend(InContinuingPoseCostAddend)
 		, ContinuingInteractionCostAddend(InContinuingInteractionCostAddend)
+		, ContinuingContextInteractionCostAddend(InContinuingContextInteractionCostAddend)
 #endif // WITH_EDITORONLY_DATA
 	{
 	}
@@ -33,11 +34,12 @@ public:
 	operator float() const { return TotalCost; }
 
 #if WITH_EDITORONLY_DATA
-	float GetCostAddend() const { return GetNotifyCostAddend() + GetContinuingPoseCostAddend() + GetContinuingInteractionCostAddend(); }
+	float GetCostAddend() const { return NotifyCostAddend + ContinuingPoseCostAddend + ContinuingInteractionCostAddend + ContinuingContextInteractionCostAddend; }
 
 	float GetNotifyCostAddend() const { return NotifyCostAddend; }
 	float GetContinuingPoseCostAddend() const { return ContinuingPoseCostAddend; }
 	float GetContinuingInteractionCostAddend() const { return ContinuingInteractionCostAddend; }
+	float GetContinuingContextInteractionCostAddend() const { return ContinuingContextInteractionCostAddend; }
 #endif // WITH_EDITORONLY_DATA
 
 	friend FArchive& operator<<(FArchive& Ar, FPoseSearchCost& PoseSearchCost)
@@ -48,13 +50,14 @@ public:
 		Ar << PoseSearchCost.NotifyCostAddend;
 		Ar << PoseSearchCost.ContinuingPoseCostAddend;
 		Ar << PoseSearchCost.ContinuingInteractionCostAddend;
+		Ar << PoseSearchCost.ContinuingContextInteractionCostAddend;
 #endif // WITH_EDITORONLY_DATA
 			
 		return Ar;
 	}
 
 protected:
-	// TotalCost is the sum of all the Cost contributions (dissimilarity, notifies, continuing pose, continuing interaction costs)
+	// TotalCost is the sum of all the Cost contributions (dissimilarity, notifies, continuing pose, continuing interaction, and continuing context interaction costs)
 	UPROPERTY()
 	float TotalCost = MAX_flt;
 
@@ -72,6 +75,11 @@ protected:
 	// Continuing Interaction Cost Bias contribution
 	UPROPERTY()
 	float ContinuingInteractionCostAddend = 0.f;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	// Continuing Context Interaction Cost Bias contribution
+	UPROPERTY()
+	float ContinuingContextInteractionCostAddend = 0.f;
 
 #endif // WITH_EDITORONLY_DATA
 };

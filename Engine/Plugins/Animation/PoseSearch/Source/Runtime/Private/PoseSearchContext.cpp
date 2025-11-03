@@ -1336,7 +1336,7 @@ void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, E
 	}
 }
 
-void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend)
+void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, float ContinuingContextInteractionCostAddend)
 {
 	check(PoseIdx >= 0 && Database && Database->Schema);
 
@@ -1364,7 +1364,7 @@ void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, E
 			TConstArrayView<float> QueryValues = GetOrBuildQuery(Database->Schema);
 			DissimilarityCost = CompareFeatureVectors<false>(SearchIndex.GetPoseValues(PoseIdx), QueryValues, DynamicWeightsSqrt);
 		}
-		const FPoseSearchCost PoseCost(DissimilarityCost, SearchIndex.PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+		const FPoseSearchCost PoseCost(DissimilarityCost, SearchIndex.PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 		Track(Database, PoseIdx, PoseCandidateFlags, PoseCost);
 	}
 }

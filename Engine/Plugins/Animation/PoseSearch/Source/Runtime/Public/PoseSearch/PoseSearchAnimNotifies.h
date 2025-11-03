@@ -66,6 +66,35 @@ public:
 	float CostAddend = -1.0f;
 };
 
+// Pose search cost for the continuing interaction (same anim contexts with the same assigned roles), making the animation segment more or less 
+// likely to be continuing playing based on the notify parameters
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Override Continuing Interaction Cost Bias"))
+class UAnimNotifyState_PoseSearchOverrideContinuingInteractionPoseCostBias : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+
+public:
+
+	// A negative value reduces the cost and makes the segment more likely to continuing playing. A positive value, conversely,
+	// makes the segment less likely to continuing playing
+	UPROPERTY(EditAnywhere, Category = Config, meta = (DisplayName = "Modifier"))
+	float CostAddend = -1.0f;
+};
+
+// Pose search cost for the continuing context interaction (same anim contexts, assigned roles may differ), making the animation segment more or less 
+// likely to be continuing playing based on the notify parameters
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Override Continuing Context Interaction Cost Bias"))
+class UAnimNotifyState_PoseSearchOverrideContinuingContextInteractionCostBias : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+
+public:
+
+	// A negative value reduces the cost and makes selecting a new interaction less likely
+	UPROPERTY(EditAnywhere, Category = Config, meta = (DisplayName = "Modifier"))
+	float CostAddend = -1.0f;
+};
+
 // UPoseSearchFeatureChannel(s) can use this UAnimNotifyState_PoseSearchSamplingEvent to demarcate events identified by SamplingAttributeId
 // during database indexing by specifying their SamplingAttributeId property to match UAnimNotifyState_PoseSearchSamplingAttribute::SamplingAttributeId
 UCLASS(MinimalAPI, Blueprintable, meta = (DisplayName = "Pose Search: Sampling Event"))

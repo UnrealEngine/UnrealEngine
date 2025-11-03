@@ -1185,12 +1185,12 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 							}
 
 							// looking for a preexisting valid interaction resembling SearchContext
-							SearchContext.CacheHashForEquivalence();
+							SearchContext.CacheHashesForEquivalence();
 
 							// looking for a previous valid interaction with the SearchContext properties in ValidInteractionSearches 
-							// (it's using SearchContext.CacheHashForEquivalence to speed up the search)
+							// (it's using SearchContext.CacheHashesForEquivalence to speed up the search)
 							const FValidInteractionSearch* ValidInteractionSearch = ValidInteractionSearches.Get(SearchContext);
-							bool bInIsContinuingInteraction = ValidInteractionSearch != nullptr;
+							const bool bInIsContinuingInteraction = ValidInteractionSearch != nullptr;
 
 							SearchContext.SetContinuingInteraction(bInIsContinuingInteraction);
 
@@ -1228,7 +1228,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 							}
 
 							// Populating Continuing properties by using the ValidInteractionSearch->SearchResult
-							if (ValidInteractionSearch)
+							if (bInIsContinuingInteraction)
 							{
 								const FInteractionSearchResult& PreviousSearchResult = ValidInteractionSearch->GetSearchResult();
 								if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = PreviousSearchResult.GetSearchIndexAsset())
@@ -1248,6 +1248,14 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 											SearchIndexAsset->IsMirrored(), SearchIndexAsset->GetBlendParameters(), InterruptMode);
 									}
 								}
+
+								check(ValidInteractionSearches.IsThereAnyValidSearchWithTheSameContexts(SearchContext));
+								SearchContext.SetContinuingContextInteraction(true);
+							}
+							else
+							{
+								const bool bIsThereAnyValidSearchWithTheSameContexts = ValidInteractionSearches.IsThereAnyValidSearchWithTheSameContexts(SearchContext);
+								SearchContext.SetContinuingContextInteraction(bIsThereAnyValidSearchWithTheSameContexts);
 							}
 
 							SearchContexts.Emplace(SearchContext);

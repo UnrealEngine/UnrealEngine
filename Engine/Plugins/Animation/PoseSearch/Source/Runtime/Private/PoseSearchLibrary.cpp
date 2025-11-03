@@ -1315,7 +1315,8 @@ void UPoseSearchLibrary::MotionMatch(
 	{
 		CurrentAssetToConsider = SearchContext.GetAssetsToConsiderSet();
 	}
-	SearchContext.SetIsContinuingInteraction(ContinuingProperties.bIsContinuingInteraction);
+	SearchContext.SetContinuingInteraction(ContinuingProperties.bIsContinuingInteraction);
+	SearchContext.SetContinuingContextInteraction(ContinuingProperties.bIsContinuingContextInteraction);
 
 	// collecting all the databases searches in AssetsToSearchPerDatabase
 	// and all the continuing pose searches in ContinuingPoseAssetsToSearchPerDatabase

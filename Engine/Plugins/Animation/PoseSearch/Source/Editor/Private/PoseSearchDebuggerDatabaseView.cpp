@@ -211,10 +211,11 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConst
 		}
 		else
 		{
-			// @todo: gather ContinuingPoseCostAddend, ContinuingInteractionCostAddend properly to reconstruct the real FPoseSearchCost
+			// @todo: gather ContinuingPoseCostAddend, ContinuingInteractionCostAddend, and ContinuingContextInteractionCostAddend properly to reconstruct the real FPoseSearchCost
 			const float ContinuingPoseCostAddend = 0.f;
 			const float ContinuingInteractionCostAddend = 0.f;
-			Row->PoseCost = FPoseSearchCost(ArraySum(Row->CostVector, 0, Database->Schema->SchemaCardinality), SearchIndex.PoseMetadata[DbPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+			const float ContinuingContextInteractionCostAddend = 0.f;
+			Row->PoseCost = FPoseSearchCost(ArraySum(Row->CostVector, 0, Database->Schema->SchemaCardinality), SearchIndex.PoseMetadata[DbPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 		}
 
 		if (!SharedData->PCAQueryVector.IsEmpty())
@@ -443,6 +444,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 			AddColumn(MakeShared<FContinuingPoseCost>(ColumnIdx++));
 			AddColumn(MakeShared<FNotifyCost>(ColumnIdx++));
 			AddColumn(MakeShared<FContinuingInteractionCost>(ColumnIdx++));
+			AddColumn(MakeShared<FContinuingContextInteractionCost>(ColumnIdx++));
 		}
 		else
 		{

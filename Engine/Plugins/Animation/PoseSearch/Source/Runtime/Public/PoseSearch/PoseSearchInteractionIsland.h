@@ -39,7 +39,8 @@ struct FInteractionSearchContextBase
 	bool IsDisableCollisions() const { return bDisableCollisions; }
 
 	uint32 GetHashForEquivalence() const;
-	void CacheHashForEquivalence();
+	uint32 GetContextHashForEquivalence() const;
+	void CacheHashesForEquivalence();
 	
 	void SetDatabase(const UPoseSearchDatabase* InDatabase) { Database = InDatabase; }
 	void AddReferencedObjects(FReferenceCollector& Collector);
@@ -50,7 +51,7 @@ struct FInteractionSearchContextBase
 #endif // DO_CHECK
 
 private:
-	uint32 CalculateHashForEquivalence() const;
+	void CalculateHashesForEquivalence(uint32& OutCachedHashForEquivalence, uint32& OutCachedContextHashForEquivalence) const;
 
 	TArray<TObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
 
@@ -64,6 +65,7 @@ private:
 	bool bDisableCollisions = false;
 	enum { InvalidCachedHashForEquivalence = 0 };
 	uint32 CachedHashForEquivalence = InvalidCachedHashForEquivalence;
+	uint32 CachedContextHashForEquivalence = InvalidCachedHashForEquivalence;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -112,8 +114,9 @@ private:
 struct FValidInteractionSearches
 {
 	void Update(TConstArrayView<FInteractionIsland*> Islands);
-	//FValidInteractionSearch* Get(const FInteractionSearchContext& SearchContext);
 	const FValidInteractionSearch* Get(const FInteractionSearchContext& SearchContext) const;
+	// returns true if the tuple of AnimContexts (e.g. pair of AnimInstance(s) ~ Characters) from the SearchContext is used in any FValidInteractionSearch with any assigned roles
+	bool IsThereAnyValidSearchWithTheSameContexts(const FInteractionSearchContext& SearchContext) const;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 private:
@@ -121,7 +124,15 @@ private:
 	static void OnInteractionContinuing(FValidInteractionSearch& ValidInteractionSearch);
 	static void OnInteractionEnd(FValidInteractionSearch& ValidInteractionSearch);
 
+	// mapping from FValidInteractionSearch::GetHashForEquivalence to FValidInteractionSearch
 	TMap<uint32, FValidInteractionSearch> Searches;
+
+	// mapping from FValidInteractionSearch::GetContextHashForEquivalence to FValidInteractionSearch::GetHashForEquivalence(s)
+	// the map Key represents what AnimContexts (e.g. AnimInstance(s), that can be confused with Actors...) can be interacting. 
+	// each map Value represents a possible interaction (associated to a FValidInteractionSearch), and only one will be a valid search,
+	// and all the others are searches that still has been performed (and are valid)
+	TMap<uint32, TArray<uint32>> ContextsToSearches;
+
 #if ENABLE_ANIM_DEBUG
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(ThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
@@ -145,10 +156,12 @@ struct FInteractionSearchContext : public FInteractionSearchContextBase
 	FPoseSearchContinuingProperties GetContinuingProperties() const;
 
 	bool IsContinuingInteraction() const { return bIsContinuingInteraction; }
+	bool IsContinuingContextInteraction() const { return bIsContinuingContextInteraction; }
 #if ENABLE_ANIM_DEBUG
 	float GetDebugBroadPhaseRadius(int32 Index) const;
 #endif // ENABLE_ANIM_DEBUG
 	void SetContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
+	void SetContinuingContextInteraction(bool bInIsContinuingContextInteraction) { bIsContinuingContextInteraction = bInIsContinuingContextInteraction; }
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	void SetContinuingProperties(float InPlayingAssetAccumulatedTime, const UObject* InPlayingAsset,
 		bool bInIsPlayingAssetMirrored, const FVector& InPlayingAssetBlendParameters, EPoseSearchInterruptMode InInterruptMode);
@@ -160,6 +173,7 @@ private:
 	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 	bool bIsContinuingInteraction = false;
+	bool bIsContinuingContextInteraction = false;
 	TArray<int32, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> TickPriorities;
 
 #if ENABLE_ANIM_DEBUG
@@ -209,6 +223,7 @@ struct FInteractionIsland
 private:
 #if ENABLE_ANIM_DEBUG
 	static void LogTickDependencies(const TConstArrayView<UActorComponent*> TickActorComponents, int32 InteractionIslandIndex);
+	void ValidateTickDependenciesLeaks() const;
 #endif // ENABLE_ANIM_DEBUG
 
 	void AddTickDependencies(UActorComponent* TickActorComponent, bool bInIsMainActor);
