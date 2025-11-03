@@ -227,7 +227,7 @@ public:
 	virtual void ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate) override;
 
 	// Creates the project browser for embedding
-	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bInShowHeaderBar = true, bool bInAllowScrolling = true) override;
+	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bOnlyShowList = true, bool bAllowScrolling = true) override;
 
 	// Overrides the functionality of ShowProjectBrowser with the provided delegate
 	virtual FDelegateHandle RegisterShowProjectBrowserOverride(const FShowProjectBrowser& InShowProjectBrowserOverride) override

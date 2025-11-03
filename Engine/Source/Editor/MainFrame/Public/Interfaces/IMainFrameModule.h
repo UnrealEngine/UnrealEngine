@@ -29,7 +29,7 @@ struct FMainFrameDeveloperTool
 };
 
 FUNC_DECLARE_DELEGATE(FShowProjectBrowser, void, bool /*bAllowProjectOpening*/, bool /*bAllowProjectCreate*/);
-FUNC_DECLARE_DELEGATE(FCreateProjectBrowser, TSharedRef<SWidget>, bool /*bInShowHeaderBar*/, bool /*bInAllowScrolling*/);
+FUNC_DECLARE_DELEGATE(FCreateProjectBrowser, TSharedRef<SWidget>, bool /*bOnlyShowList*/, bool /*bAllowScrolling*/);
 
 /**
  * Interface for main frame modules.
@@ -250,7 +250,7 @@ public:
 	/**
 	 * Creates the project browser for embedding.
 	 */
-	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bInShowHeaderBar = true, bool bInAllowScrolling = true) = 0;
+	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bOnlyShowList = true, bool bAllowScrolling = true) = 0;
 
 	/**
 	 * Overrides the functionality of ShowProjectBrowser with the provided delegate.

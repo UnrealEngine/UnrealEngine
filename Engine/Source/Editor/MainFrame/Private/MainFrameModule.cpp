@@ -737,14 +737,14 @@ void FMainFrameModule::ShowProjectBrowser(bool bAllowProjectOpening, bool bAllow
 	FMainFrameActionCallbacks::NewProject(bAllowProjectOpening, bAllowProjectCreate);
 }
 
-TSharedRef<SWidget> FMainFrameModule::CreateProjectBrowser(bool bInShowHeaderBar, bool bInAllowScrolling)
+TSharedRef<SWidget> FMainFrameModule::CreateProjectBrowser(bool bOnlyShowList, bool bAllowScrolling)
 {
 	if (CreateProjectBrowserOverride.IsBound())
 	{
-		return CreateProjectBrowserOverride.Execute(bInShowHeaderBar, bInAllowScrolling);
+		return CreateProjectBrowserOverride.Execute(bOnlyShowList, bAllowScrolling);
 	}
 
-	return FGameProjectGenerationModule::Get().CreateProjectBrowser(bInShowHeaderBar, bInAllowScrolling);
+	return FGameProjectGenerationModule::Get().CreateProjectBrowser(!bOnlyShowList, bAllowScrolling);
 }
 
 void FMainFrameModule::StartupModule( )

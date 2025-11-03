@@ -151,9 +151,9 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateSocialMediaButtons(InstagramButton, TEXT("https://www.instagram.com/unrealengine/"), FAppStyle::GetBrush("SocialMedia.Instagram"));
 
 	// Project Browser
-	constexpr bool bProjectBrowserShowHeaderBar = false;
+	constexpr bool bOnlyShowList = true;
 	constexpr bool bProjectBrowserAllowScrolling = false;
-	ProjectBrowser = IMainFrameModule::Get().CreateProjectBrowser(bProjectBrowserShowHeaderBar, bProjectBrowserAllowScrolling);
+	ProjectBrowser = IMainFrameModule::Get().CreateProjectBrowser(bOnlyShowList, bProjectBrowserAllowScrolling);
 
 	// Check for internet connection on startup
 	CheckInternetConnection();
