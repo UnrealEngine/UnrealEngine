@@ -171,6 +171,9 @@ void UFastGeoWorldSubsystem::PostInitialize()
 	Super::PostInitialize();
 
 	UWorld* World = GetWorld();
+
+	FWorldDelegates::OnWorldCleanup.AddUObject(this, &UFastGeoWorldSubsystem::OnWorldCleanup);
+
 	if (World->IsPartitionedWorld() && World->IsGameWorld())
 	{
 		World->OnAllLevelsChanged().AddUObject(this, &UFastGeoWorldSubsystem::OnUpdateLevelStreaming);
@@ -193,6 +196,8 @@ void UFastGeoWorldSubsystem::PostInitialize()
 void UFastGeoWorldSubsystem::Deinitialize()
 {
 	UWorld* World = GetWorld();
+
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 
 	if (World->IsGameWorld())
 	{
@@ -266,6 +271,22 @@ void UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld(UWorld* World, const 
 
 		FastGeo->Unregister();
 	}
+}
+
+void UFastGeoWorldSubsystem::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	const bool bWaitForCompletion = true;
+	for (const TObjectPtr<UFastGeoContainer>& Container : PendingDestroyContainers)
+	{
+		Container->Tick(bWaitForCompletion);
+		check(!Container->HasAnyPendingDestroyTasks());
+	}
+	PendingDestroyContainers.Reset();
 }
 
 void UFastGeoWorldSubsystem::OnLevelComponentsUpdated(UWorld* World, ULevel* Level)
@@ -462,13 +483,25 @@ bool UFastGeoWorldSubsystem::IsWaitingForCompletion() const
 			GetWorld()->IsBeingCleanedUp();
 }
 
+bool UFastGeoWorldSubsystem::IsTickableInEditor() const
+{
+	return true;
+}
+
 void UFastGeoWorldSubsystem::Tick(float DeltaTime)
 {
 	FWriteScopeLock ScopeLock(Lock);
-
 	++TimeEpoch;
 	UsedAsyncRenderStateTasksTimeBudgetMS = 0;
 	UsedNumComponentsToProcessBudget = 0;
+	
+	for (auto It = PendingDestroyContainers.CreateIterator(); It; ++It)
+	{
+		if (!(*It)->HasAnyPendingDestroyTasks())
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 TStatId UFastGeoWorldSubsystem::GetStatId() const
@@ -518,6 +551,19 @@ void UFastGeoWorldSubsystem::CommitAsyncRenderStateTasksBudget_Concurrent(float 
 		{
 			UsedNumComponentsToProcessBudget += InUsedComponentsBudget;
 		}
+	}
+}
+
+void UFastGeoWorldSubsystem::PushAsyncDestroyContainer(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	check(FastGeo->bIsBeingAsyncDestroyed);
+
+	FastGeo->Unregister();
+
+	if (FastGeo->HasAnyPendingDestroyTasks())
+	{
+		PendingDestroyContainers.Add(FastGeo);
 	}
 }
 

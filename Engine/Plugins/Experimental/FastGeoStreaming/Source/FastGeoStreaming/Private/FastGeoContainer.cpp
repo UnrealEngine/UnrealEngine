@@ -175,6 +175,12 @@ void UFastGeoContainer::Register()
 		return;
 	}
 
+	if (bIsBeingAsyncDestroyed)
+	{
+		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Register() ignored because FastGeo is being destroyed."));
+		return;
+	}
+
 	if (!bIsRegistered)
 	{
 		++RegistrationEpoch;
@@ -205,7 +211,7 @@ void UFastGeoContainer::Register()
 			});
 		});
 
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 		if (!PendingCreate.RenderState.ComponentsToProcess.IsEmpty())
 		{
 			WorldSubsystem->PushAsyncCreateRenderStateJob(this);
@@ -237,6 +243,62 @@ bool UFastGeoContainer::IsRegistered() const
 	return bIsRegistered;
 }
 
+UFastGeoContainer* UFastGeoContainer::CreateTransient(UWorld* InWorld)
+{
+	check(IsInGameThread());
+
+	if (!IsValid(InWorld))
+	{
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::CreateTransient() called with an invalid world."));
+		return nullptr;
+	}
+
+	ULevel* PersistentLevel = InWorld->PersistentLevel;
+	check(PersistentLevel && PersistentLevel->IsPersistentLevel());
+
+	return NewObject<UFastGeoContainer>(PersistentLevel, NAME_None, RF_Transient);
+}
+
+void UFastGeoContainer::DestroyTransient(UFastGeoContainer* InFastGeo)
+{
+	check(IsInGameThread());
+
+	if (!IsValid(InFastGeo))
+	{
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() called on an invalid container."));
+		return;
+	}
+
+	if (!InFastGeo->GetWorld())
+	{
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() called on a container with an invalid world."));
+		return;
+	}
+
+	if (!InFastGeo->HasAnyFlags(RF_Transient))
+	{
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() is meant to be called on a transient container."));
+		return;
+	}
+
+	if (!InFastGeo->GetLevel()->IsPersistentLevel())
+	{
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() expects the transient container to be outered to the persistent level."));
+		return;
+	}
+
+	if (InFastGeo->bIsBeingAsyncDestroyed)
+	{
+		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyTransient() called on a container that is already being destroyed."));
+		return;
+	}
+
+	InFastGeo->bIsBeingAsyncDestroyed = true;
+
+	UFastGeoWorldSubsystem* WorldSubsystem = InFastGeo->GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+	WorldSubsystem->PushAsyncDestroyContainer(InFastGeo);
+}
+
 void UFastGeoContainer::Unregister()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::Unregister);
@@ -264,7 +326,7 @@ void UFastGeoContainer::Unregister()
 
 		UnregisterFromNavigationSystem();
 		
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 		if (!PendingDestroy.RenderState.ComponentsToProcess.IsEmpty())
 		{
 			WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
@@ -284,7 +346,7 @@ void UFastGeoContainer::Tick(bool bWaitForCompletion)
 {
 	UWorld* World = GetWorld();
 	check(World);
-	UFastGeoWorldSubsystem* WorldSubsystem = World->GetSubsystem<UFastGeoWorldSubsystem>();
+	UFastGeoWorldSubsystem* WorldSubsystem = World->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 
 	do
 	{
@@ -430,7 +492,7 @@ void UFastGeoContainer::OnCreateRenderStateBegin_GameThread()
 	check(PendingCreate.RenderState.NumToProcess == 0);
 	check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
 
-	PendingCreate.bIsInBlockingWait = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
+	PendingCreate.bIsInBlockingWait = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
 
 	PendingCreate.RenderState.NumToProcess = PendingCreate.RenderState.ComponentsToProcess.Num() - PendingCreate.RenderState.TotalNumProcessed;
 }
@@ -440,7 +502,7 @@ void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
 	check(PendingDestroy.RenderState.NumToProcess == 0);
 	check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
 
-	PendingDestroy.bIsInBlockingWait = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
+	PendingDestroy.bIsInBlockingWait = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
 
 	// TODO_FASTGEO: Evaluate if we need throttling of the async destruction task
 	PendingDestroy.RenderState.NumToProcess = PendingDestroy.RenderState.ComponentsToProcess.Num();
@@ -458,7 +520,7 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 	int32 AvailableComponentsBudget;
 	int32 TimeEpoch;
 
-	UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+	UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 	WorldSubsystem->RequestAsyncRenderStateTasksBudget_Concurrent(AvailableTimeBudgetMS, AvailableComponentsBudget, TimeEpoch);
 	
 	const int32 ComponentsBudget = FMath::Min(NumComponentsToProcess, AvailableComponentsBudget);
@@ -535,7 +597,7 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 
 	if (PendingCreate.RenderState.TotalNumProcessed < PendingCreate.RenderState.ComponentsToProcess.Num())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 		WorldSubsystem->PushAsyncCreateRenderStateJob(this);
 	}
 }
@@ -552,7 +614,7 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 
 	if (PendingDestroy.RenderState.TotalNumProcessed < PendingDestroy.RenderState.ComponentsToProcess.Num())
 	{
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 		WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
 	}
 }

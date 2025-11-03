@@ -139,10 +139,7 @@ void FFastGeoComponent::MarkRenderStateDirty()
 	{
 		bRenderStateDirty = true;
 
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
-		if (ensure(WorldSubsystem))
-		{
-			WorldSubsystem->AddToComponentsPendingRecreate(this);
-		}
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+		WorldSubsystem->AddToComponentsPendingRecreate(this);
 	}
 }

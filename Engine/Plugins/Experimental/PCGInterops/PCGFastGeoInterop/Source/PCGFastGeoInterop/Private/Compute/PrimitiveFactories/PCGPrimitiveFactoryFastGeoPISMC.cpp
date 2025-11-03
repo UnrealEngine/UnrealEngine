@@ -90,16 +90,12 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	}
 
 	UWorld* World = InContext->ExecutionSource->GetExecutionState().GetWorld();
-	ULevel* Level = World ? World->PersistentLevel.Get() : nullptr;
-
-	if (!Level)
+	UFastGeoContainer* FastGeo = UFastGeoContainer::CreateTransient(World);
+	if (!FastGeo)
 	{
-		UE_LOG(LogPCG, Error, TEXT("No persistent level found, geometry will not be created."));
+		UE_LOG(LogPCG, Error, TEXT("Failed to create a transient FastGeoContainer, geometry will not be created."));
 		return true;
 	}
-
-	// Must be outer'd to level - so pick world persistent level.
-	UFastGeoContainer* FastGeo = FPCGContext::NewObject_AnyThread<UFastGeoContainer>(InContext, Level);
 
 	const FString DebugName = ExecutionSource->GetExecutionState().GetDebugName();
 	TUniquePtr<FFastGeoComponentCluster> ComponentCluster = MakeUnique<FFastGeoComponentCluster>(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *DebugName));

@@ -104,6 +104,17 @@ class FASTGEOSTREAMING_API UFastGeoContainer : public UAssetUserData, public IAs
 	GENERATED_BODY()
 
 public:
+
+	/**
+	 * Creates a transient FastGeoContainer for a specific world (used for runtime).
+	 */
+	static UFastGeoContainer* CreateTransient(UWorld* InWorld);
+
+	/**
+	 * Destroys a transient FastGeoContainer.
+	 */
+	static void DestroyTransient(UFastGeoContainer* InFastGeo);
+
 	void Register();
 	void Unregister();
 	bool IsRegistered() const;
@@ -292,10 +303,12 @@ private:
 	TArray<FNavigationElementHandle> NavigationElementHandles;
 
 	bool bIsRegistered = false;
+	bool bIsBeingAsyncDestroyed = false;
 	int32 RegistrationEpoch = 0;
 
 	FRenderCommandFence DestroyFence;
 
 	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
 	friend struct FFastGeoRegisteredComponent;
+	friend class UFastGeoWorldSubsystem;
 };

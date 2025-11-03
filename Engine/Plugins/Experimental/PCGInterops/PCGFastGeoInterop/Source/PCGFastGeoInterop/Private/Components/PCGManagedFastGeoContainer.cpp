@@ -10,11 +10,7 @@ bool UPCGManagedFastGeoContainer::Release(bool bHardRelease, TSet<TSoftObjectPtr
 
 	if (FastGeo)
 	{
-		FastGeo->Unregister();
-
-		// Note: This may be costly. Monitor performance and possibly build a way to keep the FastGeo container alive until async work is done.
-		FastGeo->Tick(/*bWaitForCompletion=*/true);
-
+		UFastGeoContainer::DestroyTransient(FastGeo);
 		FastGeo = nullptr;
 	}
 

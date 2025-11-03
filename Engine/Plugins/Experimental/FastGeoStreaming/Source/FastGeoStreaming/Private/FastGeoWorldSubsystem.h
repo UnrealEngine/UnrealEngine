@@ -33,6 +33,7 @@ public:
 	//~ End UWorldSubsystem interface.
 
 	//~ Begin UTickableWorldSubsystem interface
+	virtual bool IsTickableInEditor() const override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	//~ End UTickableWorldSubsystem interface
@@ -80,6 +81,7 @@ public:
 
 private:
 	void OnUpdateLevelStreaming();
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void OnLevelStreamingStateChanged(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* LevelIfLoaded, ELevelStreamingState PrevState, ELevelStreamingState NewState);
 	void OnLevelStartedAddToWorld(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* Level);
 	void OnLevelStartedRemoveFromWorld(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* Level);
@@ -97,6 +99,11 @@ private:
 
 	void RequestAsyncRenderStateTasksBudget_Concurrent(float& OutAvailableTimeBudgetMS, int32& OutAvaiableComponentsBudget, int32& OutTimeEpoch);
 	void CommitAsyncRenderStateTasksBudget_Concurrent(float InUsedTimeBudgetMS, int32& InUsedComponentsBudget, int32 TimeEpoch);
+
+	void PushAsyncDestroyContainer(UFastGeoContainer* FastGeo);
+
+	UPROPERTY()
+	TSet<TObjectPtr<UFastGeoContainer>> PendingDestroyContainers;
 
 	FDelegateHandle Handle_OnLevelStreamingStateChanged;
 	FDelegateHandle Handle_OnLevelBeginAddToWorld;
