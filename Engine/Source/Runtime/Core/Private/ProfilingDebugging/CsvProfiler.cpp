@@ -480,6 +480,13 @@ static TArray<FEventExecCmds>* GCsvEventExecCmds = NULL;
 
 bool IsContinuousWriteEnabled(bool bGameThread)
 {
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
+	static bool bContinuousWritesDisabled = FParse::Param(FCommandLine::Get(), TEXT("csvContinuousWritesDisabled"));
+	if (bContinuousWritesDisabled)
+	{
+		return false;
+	}
+#endif
 	int32 CVarValue = -1;
 #if UE_BUILD_SHIPPING
 	CVarValue = bGameThread ? CVarCsvShippingContinuousWrites.GetValueOnGameThread() : CVarCsvShippingContinuousWrites.GetValueOnAnyThread();
@@ -4608,7 +4615,7 @@ void FCsvProfiler::BeginRegion(int32 CategoryIndex, const TCHAR* RegionName)
 		{
 			EventText = FString::Printf(TEXT("Region: %s - Begin"), RegionName);
 		}
-		RecordEvent(CSV_CATEGORY_INDEX_GLOBAL, EventText, true );
+		RecordEvent(CSV_CATEGORY_INDEX_GLOBAL, EventText, false);
 		// TODO: Track timings for each region and output metadata when CSV ends. Or we just use PRT for that...
 	}
 }
@@ -4626,7 +4633,7 @@ void FCsvProfiler::EndRegion(int32 CategoryIndex, const TCHAR* RegionName)
 		{
 			EventText = FString::Printf(TEXT("Region: %s - End"), RegionName);
 		}
-		RecordEvent(CSV_CATEGORY_INDEX_GLOBAL, EventText, true);
+		RecordEvent(CSV_CATEGORY_INDEX_GLOBAL, EventText, false);
 	}
 }
 

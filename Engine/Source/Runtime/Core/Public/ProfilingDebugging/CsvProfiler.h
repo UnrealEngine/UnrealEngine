@@ -41,7 +41,6 @@ class FScopedCsvStat;
 class FScopedCsvStatExclusive;
 struct FCsvDeclaredStat;
 
-
 #if CSV_PROFILER
 	// Helpers
 	#define CSV_CATEGORY_INDEX(CategoryName)									(_GCsvCategory_##CategoryName.Index)
@@ -192,6 +191,14 @@ struct FCsvDeclaredStat;
 	#define CSV_CUSTOM_STAT_DEFINED(StatName,Value,Op)				
 #endif
 
+// Shared macros. These emit trace and CSV instrumentation
+#define CSV_TRACE_REGION_BEGIN_GLOBAL(RegionName) \
+	TRACE_BEGIN_REGION(RegionName) \
+	CSV_REGION_BEGIN_GLOBAL(RegionName)
+
+#define CSV_TRACE_REGION_END_GLOBAL(RegionName) \
+	CSV_REGION_END_GLOBAL(RegionName) \
+	TRACE_END_REGION(RegionName)
 
 #if CSV_PROFILER
 
