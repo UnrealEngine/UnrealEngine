@@ -2,15 +2,7 @@
 
 #include "DerivedDataLegacyCacheStore.h"
 
-#include "Algo/AllOf.h"
-#include "DerivedDataBackendInterface.h"
-#include "DerivedDataCacheInterface.h"
-#include "Misc/Crc.h"
-#include "Misc/ScopeRWLock.h"
-#include "Misc/SecureHash.h"
-#include "Misc/StringBuilder.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "String/BytesToHex.h"
+#include "Async/UniqueLock.h"
 
 namespace UE::DerivedData
 {
@@ -83,97 +75,10 @@ void ILegacyCacheStore::LegacyDelete(
 	CompleteWithStatus(Requests, OnComplete, EStatus::Error);
 }
 
-Private::FLegacyCacheKeyShared::FLegacyCacheKeyShared(const FStringView InFullKey, const int32 InMaxKeyLength)
-	: FullKey(InFullKey)
-	, MaxKeyLength(InMaxKeyLength)
+FLegacyCacheKey::FLegacyCacheKey(const FStringView InFullKey)
+	: Key(ConvertLegacyCacheKey(InFullKey))
+	, FullKey(InFullKey)
 {
-}
-
-const FSharedString& Private::FLegacyCacheKeyShared::GetShortKey()
-{
-	if (FReadScopeLock ReadLock(Lock); !ShortKey.IsEmpty())
-	{
-		return ShortKey;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLegacyCacheKey::GetShortKey);
-
-	FWriteScopeLock WriteLock(Lock);
-	if (!ShortKey.IsEmpty())
-	{
-		return ShortKey;
-	}
-
-	const FStringView LocalFullKey = FullKey;
-	checkf(Algo::AllOf(LocalFullKey, FDerivedDataCacheInterface::IsValidCacheChar),
-		TEXT("Invalid characters in cache key %s. Use SanitizeCacheKey or BuildCacheKey to create valid keys."), *FullKey);
-
-	if (LocalFullKey.Len() <= MaxKeyLength)
-	{
-		ShortKey = FullKey;
-		return ShortKey;
-	}
-
-	const auto FullKeyUCS2 = StringCast<UCS2CHAR>(LocalFullKey.GetData(), LocalFullKey.Len());
-	const int32 FullKeyLength = FullKeyUCS2.Length();
-	const uint32 CRCofPayload(FCrc::MemCrc32(FullKeyUCS2.Get(), FullKeyLength * sizeof(UCS2CHAR)));
-
-	uint8 Hash[FSHA1::DigestSize];
-	FSHA1 HashState;
-	HashState.Update((const uint8*)&FullKeyLength, sizeof(int32));
-	HashState.Update((const uint8*)&CRCofPayload, sizeof(uint32));
-	HashState.Update((const uint8*)FullKeyUCS2.Get(), FullKeyLength * sizeof(UCS2CHAR));
-	HashState.Final();
-	HashState.GetHash(Hash);
-
-	TStringBuilder<256> ShortKeyBuilder;
-	ShortKeyBuilder << LocalFullKey.Left(MaxKeyLength - FSHA1::DigestSize * 2 - 2) << TEXT("__");
-	String::BytesToHex(Hash, ShortKeyBuilder);
-
-	check(ShortKeyBuilder.Len() == MaxKeyLength && ShortKeyBuilder.Len() > 0);
-	ShortKey = ShortKeyBuilder;
-	return ShortKey;
-}
-
-FLegacyCacheKey::FLegacyCacheKey(const FStringView FullKey, const int32 MaxKeyLength)
-	: Key(ConvertLegacyCacheKey(FullKey))
-	, Shared(new Private::FLegacyCacheKeyShared(FullKey, MaxKeyLength))
-{
-}
-
-bool FLegacyCacheKey::ReadValueTrailer(FCompositeBuffer& Value) const
-{
-	if (HasShortKey())
-	{
-		FUtf8StringBuilderBase FullKey;
-		FullKey << GetFullKey();
-		const FMemoryView CompareKey(*FullKey, (FullKey.Len() + 1) * sizeof(UTF8CHAR));
-		if (Value.GetSize() < CompareKey.GetSize())
-		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("FLegacyCacheKey: Hash collision or short value for key %s."), *GetFullKey());
-			return false;
-		}
-		FUniqueBuffer CopyBuffer;
-		const uint64 KeyOffset = Value.GetSize() - CompareKey.GetSize();
-		const FMemoryView ValueKey = Value.ViewOrCopyRange(KeyOffset, CompareKey.GetSize(), CopyBuffer);
-		if (!CompareKey.EqualBytes(ValueKey))
-		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("FLegacyCacheKey: Hash collision for key %s."), *GetFullKey());
-			return false;
-		}
-		Value = Value.Mid(0, KeyOffset);
-	}
-	return true;
-}
-
-void FLegacyCacheKey::WriteValueTrailer(FCompositeBuffer& Value) const
-{
-	if (HasShortKey())
-	{
-		FUtf8StringBuilderBase FullKey;
-		FullKey << GetFullKey();
-		Value = FCompositeBuffer(Value, FSharedBuffer::Clone(*FullKey, (FullKey.Len() + 1) * sizeof(UTF8CHAR)));
-	}
 }
 
 FLegacyCacheValue::FLegacyCacheValue(const FValue& Value)
@@ -204,7 +109,7 @@ Private::FLegacyCacheValueShared::FLegacyCacheValueShared(const FCompositeBuffer
 
 const FValue& Private::FLegacyCacheValueShared::GetValue()
 {
-	FWriteScopeLock WriteLock(Lock);
+	TUniqueLock Lock(Mutex);
 	if (!Value.HasData() && !RawData.IsNull())
 	{
 		Value = FValue::Compress(RawData);
@@ -214,7 +119,7 @@ const FValue& Private::FLegacyCacheValueShared::GetValue()
 
 const FCompositeBuffer& Private::FLegacyCacheValueShared::GetRawData()
 {
-	FWriteScopeLock WriteLock(Lock);
+	TUniqueLock Lock(Mutex);
 	if (RawData.IsNull() && Value.HasData())
 	{
 		RawData = Value.GetData().DecompressToComposite();

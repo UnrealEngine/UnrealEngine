@@ -39,7 +39,6 @@ DEFINE_LOG_CATEGORY(LogDerivedDataCache);
 LLM_DEFINE_TAG(UntaggedDDCResult);
 LLM_DEFINE_TAG(DDCBackend);
 
-#define MAX_BACKEND_KEY_LENGTH (120)
 #define LOCTEXT_NAMESPACE "DerivedDataBackendGraph"
 
 static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
@@ -491,16 +490,6 @@ public:
 	{
 		check(RootCache);
 		return *RootCache;
-	}
-
-	virtual int32 GetMaxKeyLength() const override
-	{
-		return MAX_BACKEND_KEY_LENGTH;
-	}
-
-	virtual void NotifyBootComplete() override
-	{
-		check(RootCache);
 	}
 
 	virtual void WaitForQuiescence(bool bShutdown) override

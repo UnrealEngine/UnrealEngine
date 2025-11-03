@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataPrivate.h"
-#include "HAL/CriticalSection.h"
 #include "Templates/RefCounting.h"
 #include <atomic>
 
@@ -19,7 +19,6 @@ namespace UE::DerivedData { struct FLegacyCacheGetRequest; }
 namespace UE::DerivedData { struct FLegacyCacheGetResponse; }
 namespace UE::DerivedData { struct FLegacyCachePutRequest; }
 namespace UE::DerivedData { struct FLegacyCachePutResponse; }
-namespace UE::DerivedData::Private { class FLegacyCacheKeyShared; }
 namespace UE::DerivedData::Private { class FLegacyCacheValueShared; }
 
 namespace UE::DerivedData
@@ -54,56 +53,18 @@ public:
 	virtual void GatherVerificationStats(FDerivedDataCacheVerificationStats& OutStats) const { }
 };
 
-class Private::FLegacyCacheKeyShared final
-{
-public:
-	FLegacyCacheKeyShared(FStringView FullKey, int32 MaxKeyLength);
-
-	FLegacyCacheKeyShared(const FLegacyCacheKeyShared&) = delete;
-	FLegacyCacheKeyShared& operator=(const FLegacyCacheKeyShared&) = delete;
-
-	inline bool HasShortKey() const { return FullKey.Len() > MaxKeyLength; }
-	inline const FSharedString& GetFullKey() const { return FullKey; }
-	const FSharedString& GetShortKey();
-
-	inline void AddRef()
-	{
-		ReferenceCount.fetch_add(1, std::memory_order_relaxed);
-	}
-
-	inline void Release()
-	{
-		if (ReferenceCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
-		{
-			delete this;
-		}
-	}
-
-private:
-	FSharedString FullKey;
-	FSharedString ShortKey;
-	int32 MaxKeyLength;
-	std::atomic<uint32> ReferenceCount{0};
-	FRWLock Lock;
-};
-
 class FLegacyCacheKey
 {
 public:
 	FLegacyCacheKey() = default;
-	FLegacyCacheKey(FStringView FullKey, int32 MaxKeyLength);
+	explicit FLegacyCacheKey(FStringView FullKey);
 
 	[[nodiscard]] inline const FCacheKey& GetKey() const { return Key; }
-	[[nodiscard]] inline const FSharedString& GetFullKey() const { return Shared ? Shared->GetFullKey() : FSharedString::Empty; }
-	[[nodiscard]] inline const FSharedString& GetShortKey() const { return Shared ? Shared->GetShortKey() : FSharedString::Empty; }
-	[[nodiscard]] inline bool HasShortKey() const { return Shared ? Shared->HasShortKey() : false; }
-
-	[[nodiscard]] bool ReadValueTrailer(FCompositeBuffer& Value) const;
-	void WriteValueTrailer(FCompositeBuffer& Value) const;
+	[[nodiscard]] inline const FSharedString& GetFullKey() const { return FullKey; }
 
 private:
 	FCacheKey Key;
-	TRefCountPtr<Private::FLegacyCacheKeyShared> Shared;
+	FSharedString FullKey;
 };
 
 class Private::FLegacyCacheValueShared final
@@ -138,7 +99,7 @@ private:
 	FValue Value;
 	FCompositeBuffer RawData;
 	std::atomic<uint32> ReferenceCount{0};
-	FRWLock Lock;
+	FMutex Mutex;
 };
 
 class FLegacyCacheValue

@@ -39,16 +39,6 @@ LLM_DECLARE_TAG_API(UntaggedDDCResult, DERIVEDDATACACHE_API);
 namespace UE::DerivedData
 {
 
-enum class EBackendLegacyMode
-{
-	/** Use only GetValue/PutValue. */
-	ValueOnly,
-	/** Use GetValue/PutValue with a fallback to GetCachedData+PutValue for misses. */
-	ValueWithLegacyFallback,
-	/** Use only GetCachedData/PutCachedData. */
-	LegacyOnly,
-};
-
 /**
  * Speed classes. Higher values are faster so > / < comparisons make sense.
  */
@@ -99,13 +89,10 @@ public:
 	 */
 	virtual ILegacyCacheStore& GetRoot() = 0;
 
-	virtual int32 GetMaxKeyLength() const = 0;
-
 	//--------------------
 	// System Interface, copied from FDerivedDataCacheInterface
 	//--------------------
 
-	virtual void NotifyBootComplete() = 0;
 	virtual void AddToAsyncCompletionCounter(int32 Addend) = 0;
 	virtual bool AnyAsyncRequestsRemaining() = 0;
 	virtual bool IsShuttingDown() = 0;
@@ -140,42 +127,6 @@ public:
 };
 
 /** Lexical conversions from and to enums */
-
-[[nodiscard]] inline const TCHAR* LexToString(const EBackendLegacyMode Value)
-{
-	switch (Value)
-	{
-	case EBackendLegacyMode::ValueOnly:
-		return TEXT("ValueOnly");
-	case EBackendLegacyMode::ValueWithLegacyFallback:
-		return TEXT("ValueWithLegacyFallback");
-	case EBackendLegacyMode::LegacyOnly:
-		return TEXT("LegacyOnly");
-	default:
-		checkNoEntry();
-		return TEXT("Unknown");
-	}
-}
-
-[[nodiscard]] inline bool TryLexFromString(EBackendLegacyMode& OutValue, const FStringView String)
-{
-	if (String == TEXTVIEW("ValueOnly"))
-	{
-		OutValue = EBackendLegacyMode::ValueOnly;
-		return true;
-	}
-	if (String == TEXTVIEW("ValueWithLegacyFallback"))
-	{
-		OutValue = EBackendLegacyMode::ValueWithLegacyFallback;
-		return true;
-	}
-	if (String == TEXTVIEW("LegacyOnly"))
-	{
-		OutValue = EBackendLegacyMode::LegacyOnly;
-		return true;
-	}
-	return false;
-}
 
 inline const TCHAR* LexToString(EBackendSpeedClass SpeedClass)
 {

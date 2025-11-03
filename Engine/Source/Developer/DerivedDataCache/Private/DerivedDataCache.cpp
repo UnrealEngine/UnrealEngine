@@ -473,7 +473,7 @@ private:
 			FRequestBarrier Barrier(Owner);
 			FLegacyCacheGetRequest Request;
 			Request.Name = DebugContext;
-			Request.Key = FLegacyCacheKey(CacheKey, Backend->GetMaxKeyLength());
+			Request.Key = FLegacyCacheKey(CacheKey);
 			Backend->GetRoot().LegacyGet({Request}, Owner,
 				[this](FLegacyCacheGetResponse&& Response)
 				{
@@ -631,7 +631,7 @@ private:
 			SCOPE_SECONDS_COUNTER(ThisTime);
 			FLegacyCachePutRequest Request;
 			Request.Name = DebugContext;
-			Request.Key = FLegacyCacheKey(CacheKey, Backend->GetMaxKeyLength());
+			Request.Key = FLegacyCacheKey(CacheKey);
 			Request.Value = FLegacyCacheValue(FCompositeBuffer(FSharedBuffer::Clone(MakeMemoryView(Data))));
 			FRequestOwner AsyncOwner(EPriority::Normal);
 			Backend->GetRoot().LegacyPut({Request}, AsyncOwner, [](auto&&) {});
@@ -858,7 +858,7 @@ public:
 			SCOPE_SECONDS_COUNTER(ThisTime);
 			FLegacyCachePutRequest LegacyRequest;
 			LegacyRequest.Name = DebugContext;
-			LegacyRequest.Key = FLegacyCacheKey(CacheKey, Backend->GetMaxKeyLength());
+			LegacyRequest.Key = FLegacyCacheKey(CacheKey);
 			LegacyRequest.Value = FLegacyCacheValue(FCompositeBuffer(FSharedBuffer::Clone(MakeMemoryView(Data))));
 			FRequestOwner AsyncOwner(EPriority::Normal);
 			Backend->GetRoot().LegacyPut({LegacyRequest}, AsyncOwner, [](auto&&){});
@@ -872,7 +872,7 @@ public:
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_MarkTransient);
 		FLegacyCacheDeleteRequest LegacyRequest;
-		LegacyRequest.Key = FLegacyCacheKey(CacheKey, Backend->GetMaxKeyLength());
+		LegacyRequest.Key = FLegacyCacheKey(CacheKey);
 		LegacyRequest.Name = LegacyRequest.Key.GetFullKey();
 		LegacyRequest.bTransient = true;
 		FRequestOwner BlockingOwner(EPriority::Blocking);
@@ -889,7 +889,7 @@ public:
 		{
 			SCOPE_SECONDS_COUNTER(ThisTime);
 			FLegacyCacheGetRequest LegacyRequest;
-			LegacyRequest.Key = FLegacyCacheKey(CacheKey, Backend->GetMaxKeyLength());
+			LegacyRequest.Key = FLegacyCacheKey(CacheKey);
 			LegacyRequest.Name = LegacyRequest.Key.GetFullKey();
 			LegacyRequest.Policy = ECachePolicy::Query | ECachePolicy::SkipData;
 			FRequestOwner BlockingOwner(EPriority::Blocking);
@@ -917,7 +917,7 @@ public:
 				for (const FString& CacheKey : CacheKeys)
 				{
 					FLegacyCacheGetRequest& LegacyRequest = LegacyRequests.AddDefaulted_GetRef();
-					LegacyRequest.Key = FLegacyCacheKey(CacheKey, Backend->GetMaxKeyLength());
+					LegacyRequest.Key = FLegacyCacheKey(CacheKey);
 					LegacyRequest.Name = LegacyRequest.Key.GetFullKey();
 					LegacyRequest.Policy = ECachePolicy::Query | ECachePolicy::SkipData;
 					LegacyRequest.UserData = uint64(Index);
@@ -957,7 +957,7 @@ public:
 			{
 				FLegacyCacheGetRequest& LegacyRequest = LegacyRequests.AddDefaulted_GetRef();
 				LegacyRequest.Name = Name;
-				LegacyRequest.Key = FLegacyCacheKey(CacheKey, Backend->GetMaxKeyLength());
+				LegacyRequest.Key = FLegacyCacheKey(CacheKey);
 				LegacyRequest.Policy = ECachePolicy::Default | ECachePolicy::SkipData;
 				LegacyRequest.UserData = uint64(Index);
 				++Index;
@@ -980,8 +980,6 @@ public:
 
 	void NotifyBootComplete() override
 	{
-		DDC_SCOPE_CYCLE_COUNTER(DDC_NotifyBootComplete);
-		Backend->NotifyBootComplete();
 	}
 
 	void AddToAsyncCompletionCounter(int32 Addend) override
