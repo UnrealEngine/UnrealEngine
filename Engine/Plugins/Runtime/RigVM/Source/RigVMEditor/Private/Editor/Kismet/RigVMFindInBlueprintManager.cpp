@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if !WITH_RIGVMLEGACYEDITOR
-
 #include "Editor/Kismet/RigVMFindInBlueprintManager.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprintManager)
+
+#if !WITH_RIGVMLEGACYEDITOR
 #include "Misc/CoreMisc.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -61,7 +63,6 @@
 #include "Application/ThrottleManager.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprintManager)
 
 DEFINE_LOG_CATEGORY(LogRigVMFindInBlueprint);
 CSV_DEFINE_CATEGORY(RigVMFindInBlueprint, false);

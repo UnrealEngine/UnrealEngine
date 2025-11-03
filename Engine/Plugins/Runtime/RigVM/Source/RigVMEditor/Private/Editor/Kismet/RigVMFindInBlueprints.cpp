@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if !WITH_RIGVMLEGACYEDITOR
-
 #include "Editor/Kismet/RigVMFindInBlueprints.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprints)
+
+#if !WITH_RIGVMLEGACYEDITOR
 
 #include "Editor/RigVMNewEditor.h"
 #include "BlueprintEditorModule.h"
@@ -94,7 +96,6 @@
 #include "Widgets/Views/STableRow.h"
 #include "RigVMBlueprintLegacy.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprints)
 
 class ITableRow;
 class SWidget;

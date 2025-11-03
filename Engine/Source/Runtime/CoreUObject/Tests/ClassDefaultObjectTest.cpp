@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ClassDefaultObjectTest.h"
+
+#if WITH_TESTS
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClassDefaultObjectTest)
+
 #if WITH_LOW_LEVEL_TESTS
 
-#include "ClassDefaultObjectTest.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include "Async/ManualResetEvent.h"
 #include "Tasks/Task.h"
 #include "UObject/Package.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ClassDefaultObjectTest)
 
 TEST_CASE("UE::CoreUObject::GetDefaultObjectRace", "[CoreUObject][GetDefaultObjectRace]")
 {
@@ -86,3 +89,4 @@ TEST_CASE("UE::CoreUObject::GetDefaultObjectRace", "[CoreUObject][GetDefaultObje
 }
 
 #endif // WITH_LOW_LEVEL_TESTS
+#endif // WITH_TESTS
