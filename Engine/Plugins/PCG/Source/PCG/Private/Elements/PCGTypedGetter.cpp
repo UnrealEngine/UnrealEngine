@@ -17,7 +17,6 @@
 UPCGGetLandscapeSettings::UPCGGetLandscapeSettings()
 {
 	Mode = EPCGGetDataFromActorMode::ParseActorComponents;
-	ActorSelector.bShowActorFilter = false;
 	ActorSelector.bIncludeChildren = false;
 	ActorSelector.bShowActorSelectionClass = false;
 	ActorSelector.bSelectMultiple = true;
