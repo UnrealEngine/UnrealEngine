@@ -7,6 +7,7 @@
 #include "uLang/Common/Templates/Storage.h" // for Swap()
 #include "uLang/Common/Containers/HashTraits.h"
 
+#include <algorithm>
 #include <iterator>
 #include <type_traits>
 
