@@ -258,8 +258,7 @@ namespace UE::PixelStreaming2
 			UE_LOGFMT(LogPixelStreaming2RTC, Log, "Streamer is already streaming. Ignoring subsequent call to StartStreaming!");
 			return;
 		}
-		StreamState = EStreamState::Connecting;
-
+		
 		if (CurrentSignallingServerURL.IsEmpty())
 		{
 			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to start streamer ({0}) but no signalling server URL has been set. Use Streamer->SetConnectionURL(URL) or -PixelStreamingConnectionURL=", StreamerId);
@@ -267,6 +266,8 @@ namespace UE::PixelStreaming2
 		}
 
 		check(EpicRtcConference.IsValid());
+
+		StreamState = EStreamState::Connecting;
 
 		ReconnectTimer->Stop();
 
