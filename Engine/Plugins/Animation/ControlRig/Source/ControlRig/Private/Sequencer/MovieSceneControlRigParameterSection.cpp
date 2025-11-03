@@ -10,6 +10,7 @@
 #include "MovieScene.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Rigs/FKControlRig.h"
 #include "Animation/AnimSequence.h"
@@ -1252,17 +1253,95 @@ void UMovieSceneControlRigParameterSection::PostEditImport()
 void UMovieSceneControlRigParameterSection::PostLoad()
 {
 	Super::PostLoad();
-	//for spawnables the control rig saved in our channels may have changed so we need to update thaem
+	PostLoadConstraintChannels();
+}
+
+void UMovieSceneControlRigParameterSection::PostLoadConstraintChannels()
+{
 	if (ControlRig)
 	{
+		const FSoftObjectPath RigPath(ControlRig);
+		auto UpdateHandle = [&RigPath, NewControlRig = ControlRig.Get(), this](const TObjectPtr<UTransformableHandle>& Handle)
+		{
+			if (UTransformableControlHandle* ControlHandle = ::IsValid(Handle) ? Cast<UTransformableControlHandle>(Handle.Get()) : nullptr)
+			{
+				const FSoftObjectPath& HandleRigPath = ControlHandle->ControlRig.ToSoftObjectPath();
+				if (RigPath.IsSubobject() && HandleRigPath.IsSubobject())
+				{
+					const FSoftObjectPath HandleRigPathInThisAsset(RigPath.GetAssetPath(), HandleRigPath.GetSubPathUtf8String());					
+					if (HandleRigPathInThisAsset == RigPath)
+					{
+						ControlHandle->UpdateControlRig(NewControlRig);						
+					}
+				}
+			}						
+		};
+
+		// update the constraints' handles related to this ControlRig object that live within this section 
 		for (FConstraintAndActiveChannel& ConstraintChannel : ConstraintsChannels)
 		{
 			if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint()))
 			{
-				if (UTransformableControlHandle* Handle = Cast<UTransformableControlHandle>(TransformConstraint->ChildTRSHandle))
+				UpdateHandle(TransformConstraint->ChildTRSHandle);
+				UpdateHandle(TransformConstraint->ParentTRSHandle);
+			}
+		}
+
+		// update the constraints' handles related to this ControlRig object that live within other constrained sections
+		if (const UMovieScene* OuterMovieScene = GetTypedOuter<UMovieScene>())
+		{
+			static const TSet< TSubclassOf<UMovieSceneTrack> > ConstrainedTracks(
+			{
+				UMovieSceneControlRigParameterTrack::StaticClass(),
+				UMovieScene3DTransformTrack::StaticClass()
+			});
+
+			const UObject* OuterTrack = GetOuter();
+			auto ProcessSection = [OuterTrack, &UpdateHandle](UMovieSceneSection* InSection)
+			{
+				if (InSection && InSection->GetOuter() != OuterTrack)
 				{
-					Handle->ControlRig = ControlRig;
+					if (IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(InSection))
+					{
+						for (FConstraintAndActiveChannel& ConstraintChannel: ConstrainedSection->GetConstraintsChannels())
+						{
+							if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint()))
+							{
+								UpdateHandle(TransformConstraint->ParentTRSHandle);
+							}
+						}
+					}
 				}
+			};
+
+			auto ProcessTrack = [&ProcessSection, OuterTrack](const UMovieSceneTrack* InTrack)
+			{
+				if (InTrack && InTrack != OuterTrack)
+				{
+					if (ConstrainedTracks.Contains(InTrack->GetClass()))
+					{
+						for (UMovieSceneSection* Section : InTrack->GetAllSections())
+						{
+							ProcessSection(Section);
+						}
+					}
+				}
+			};
+			
+			for (const FMovieSceneBinding& Binding : OuterMovieScene->GetBindings())
+			{
+				for (const TSubclassOf<UMovieSceneTrack>& TrackClass: ConstrainedTracks)
+				{
+					for (UMovieSceneTrack* Track: OuterMovieScene->FindTracks(TrackClass, Binding.GetObjectGuid()))
+					{
+						ProcessTrack(Track);
+					}
+				}
+			}
+
+			for (UMovieSceneTrack* Track: OuterMovieScene->GetTracks())
+			{
+				ProcessTrack(Track);
 			}
 		}
 	}

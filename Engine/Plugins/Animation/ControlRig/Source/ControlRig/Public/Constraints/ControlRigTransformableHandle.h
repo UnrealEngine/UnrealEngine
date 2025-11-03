@@ -128,6 +128,9 @@ public:
 		UControlRig* InControlRig,
 		FRigControlElement* InControl,
 		const FRigControlModifiedContext& InContext);
+
+	/** Updates the control rig to InControlRig if different and updates the delegates bindings accordingly. */
+	UE_API void UpdateControlRig(UControlRig* InControlRig);
 	
 private:
 

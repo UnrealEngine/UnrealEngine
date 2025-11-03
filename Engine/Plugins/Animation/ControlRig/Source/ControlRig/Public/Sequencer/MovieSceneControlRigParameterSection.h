@@ -279,7 +279,7 @@ public:
 
 
 	UE_API bool RenameParameterName(const FName& OldParameterName, const FName& NewParameterName, TOptional<ERigControlType> ControlType);
-	/** Copy existing internal vector paramter of Position/Rotator/Scale type to a transform parameter type*/
+	/** Copy existing internal vector parameter of Position/Rotator/Scale type to a transform parameter type*/
 	UE_API bool  CopyVectorParameterCurvesToTransform(const FName& InControlName, ERigControlType InType);
 
 #if WITH_EDITOR
@@ -669,6 +669,8 @@ protected:
 	UE_API void UpdateOverrideAssetDelegates();
 
 	FDelegateHandle OnOverrideAssetsChangedHandle;
+
+	void PostLoadConstraintChannels();
 
 	// When true we do not set a key on the section, since it will be set because we changed the value
 	// We need this because control rig notifications are set on every change even when just changing sequencer time

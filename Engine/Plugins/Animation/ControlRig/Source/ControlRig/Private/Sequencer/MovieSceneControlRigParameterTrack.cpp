@@ -161,9 +161,7 @@ void UMovieSceneControlRigParameterTrack::OnEndPIE(bool bIsSimulating)
 				UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(Handle);
 				if (ControlHandle && ControlHandle->ControlRig == GameRig)
 				{
-					ControlHandle->UnregisterDelegates();
-					ControlHandle->ControlRig = DefaultRig;
-					ControlHandle->RegisterDelegates();
+					ControlHandle->UpdateControlRig(DefaultRig);
 				}						
 			};
 

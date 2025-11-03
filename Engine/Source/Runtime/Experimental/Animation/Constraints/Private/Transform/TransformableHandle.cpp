@@ -654,8 +654,11 @@ FString UTransformableComponentHandle::GetLabel() const
 {
 	if (!Component.IsValid())
 	{
-		static const FString DummyLabel;
-		return DummyLabel;
+		if (SocketName != NAME_None)
+		{
+			return FString::Printf(TEXT("(invalid-component)/%s"), *SocketName.ToString());
+		}
+		return TEXT("(invalid-component)");
 	}
 
 	if (SocketName != NAME_None)
@@ -671,8 +674,11 @@ FString UTransformableComponentHandle::GetFullLabel() const
 {
 	if (!Component.IsValid())
 	{
-		static const FString DummyLabel;
-		return DummyLabel;
+		if (SocketName != NAME_None)
+		{
+			return FString::Printf(TEXT("(invalid-component)/%s"), *SocketName.ToString());
+		}
+		return TEXT("(invalid-component)");
 	}
 
 	const AActor* Actor = Component->GetOwner();

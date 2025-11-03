@@ -777,7 +777,7 @@ void SEditableConstraintItem::Construct(
 	FString ParentFullLabel = ParentLabel, ChildFullLabel = ChildLabel;
 	if (IsValid(Constraint.Get()))
 	{
-		Constraint->GetFullLabel().Split(TEXT("."), &ParentFullLabel, &ChildFullLabel);
+		Constraint->GetFullLabel().Split(TEXT("|"), &ParentFullLabel, &ChildFullLabel);
 	}
 
 	// widgets
@@ -831,17 +831,17 @@ void SEditableConstraintItem::Construct(
 				.Padding(0)
 				[
 					SNew( STextBlock )
-					.Text_Lambda( [Constraint, ParentLabel, ChildLabel,World]()
+					.Text_Lambda( [Constraint, ParentLabel, ChildLabel]()
 					{
-							FString CurrentParentLabel = ParentLabel, CurrentChildLabel = ChildLabel;
-							if (Constraint.IsValid() && IsValid(Constraint.Get()) && Constraint->IsValid())
-							{
-								FString Label = Constraint->GetLabel();
-								Label.Split(TEXT("."), &CurrentParentLabel, &CurrentChildLabel);
-							}
-							static constexpr TCHAR LabelFormat[] = TEXT("%s <-- %s");
-							const FString Label = FString::Printf(LabelFormat, *CurrentParentLabel, *CurrentChildLabel);
-							return FText::FromString(Label);
+						FString CurrentParentLabel = ParentLabel, CurrentChildLabel = ChildLabel;
+						if (Constraint.IsValid() && IsValid(Constraint.Get()) && Constraint->IsValid())
+						{
+							FString Label = Constraint->GetLabel();
+							Label.Split(TEXT("|"), &CurrentParentLabel, &CurrentChildLabel);
+						}
+						static constexpr TCHAR LabelFormat[] = TEXT("%s <-- %s");
+						const FString Label = FString::Printf(LabelFormat, *CurrentParentLabel, *CurrentChildLabel);
+						return FText::FromString(Label);
 					})
 					.Font_Lambda([Constraint]()
 					{

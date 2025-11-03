@@ -155,34 +155,24 @@ UTickableConstraint* UTickableTransformConstraint::Duplicate(UObject* NewOuter) 
 
 FString UTickableTransformConstraint::GetLabel() const
 {
-	if (!ChildTRSHandle || !ChildTRSHandle->IsValid())
+	if (::IsValid(ChildTRSHandle) && ::IsValid(ParentTRSHandle))
 	{
-		static const FString DummyLabel;
-		return DummyLabel;
-	}
-	
-	if (ParentTRSHandle && ParentTRSHandle->IsValid())
-	{
-		return FString::Printf(TEXT("%s.%s"), *ParentTRSHandle->GetLabel(), *ChildTRSHandle->GetLabel() );		
+		return FString::Printf(TEXT("%s|%s"), *ParentTRSHandle->GetLabel(), *ChildTRSHandle->GetLabel());
 	}
 
-	return ChildTRSHandle->GetLabel();
+	static const FString DummyLabel;
+	return DummyLabel;
 }
 
 FString UTickableTransformConstraint::GetFullLabel() const
 {
-	if (!ChildTRSHandle || !ChildTRSHandle->IsValid())
+	if (::IsValid(ChildTRSHandle) && ::IsValid(ParentTRSHandle))
 	{
-		static const FString DummyLabel;
-		return DummyLabel;
-	}
-	
-	if (ParentTRSHandle && ParentTRSHandle->IsValid())
-	{
-		return FString::Printf(TEXT("%s.%s"), *ParentTRSHandle->GetFullLabel(), *ChildTRSHandle->GetFullLabel() );		
+		return FString::Printf(TEXT("%s|%s"), *ParentTRSHandle->GetFullLabel(), *ChildTRSHandle->GetFullLabel());
 	}
 
-	return ChildTRSHandle->GetLabel();
+	static const FString DummyLabel;
+	return DummyLabel;
 }
 
 FString UTickableTransformConstraint::GetTypeLabel() const

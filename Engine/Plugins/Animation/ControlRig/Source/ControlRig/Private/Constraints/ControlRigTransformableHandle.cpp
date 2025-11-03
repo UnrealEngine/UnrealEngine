@@ -795,6 +795,16 @@ void UTransformableControlHandle::OnControlModified(
 	}
 }
 
+void UTransformableControlHandle::UpdateControlRig(UControlRig* InControlRig)
+{
+	if (InControlRig && InControlRig != ControlRig)
+	{
+		UnregisterDelegates();
+		ControlRig = InControlRig;
+		RegisterDelegates();
+	}
+}
+
 void UTransformableControlHandle::OnControlRigBound(UControlRig* InControlRig)
 {
 	if (!InControlRig)
@@ -964,9 +974,7 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 			const UObject* Bindable = FControlRigObjectBinding::GetBindableObject(ParentObject.Get());
 			if (InControlRig->GetObjectBinding() && InControlRig->GetObjectBinding()->GetBoundObject() == Bindable)
 			{
-				UnregisterDelegates();
-				ControlRig = InControlRig;
-				RegisterDelegates();
+				UpdateControlRig(InControlRig);
 			}
 		}
 	}
@@ -983,6 +991,23 @@ UTransformableHandle* UTransformableControlHandle::Duplicate(UObject* NewOuter) 
 
 FString UTransformableControlHandle::GetLabel() const
 {
+	const USceneComponent* BoundComponent = GetBoundComponent();
+	if (!BoundComponent)
+	{
+		if (ControlRig.IsValid())
+		{
+			const FString ControlRigLabel = ControlRig->GetName();
+			if (const FRigControlElement* Control = ControlRig->FindControl(ControlName))
+			{
+				return FString::Printf(TEXT("%s(unbound)/%s"), *ControlRigLabel, *Control->GetName() );	
+			}
+			return FString::Printf(TEXT("%s(unbound)/%s(not found)"), *ControlRigLabel, *ControlName.ToString() );			
+		}
+		
+		static const FString DummyLabel;
+		return DummyLabel;
+	}
+	
 	return ControlName.ToString();
 }
 
@@ -991,13 +1016,30 @@ FString UTransformableControlHandle::GetFullLabel() const
 	const USceneComponent* BoundComponent = GetBoundComponent();
 	if (!BoundComponent)
 	{
+		if (ControlRig.IsValid())
+		{
+			const FString ControlRigLabel = ControlRig->GetName();
+			if (const FRigControlElement* Control = ControlRig->FindControl(ControlName))
+			{
+				return FString::Printf(TEXT("%s(unbound)/%s"), *ControlRigLabel, *Control->GetName() );	
+			}
+			return FString::Printf(TEXT("%s(unbound)/%s(not found)"), *ControlRigLabel, *ControlName.ToString() );			
+		}
+		
 		static const FString DummyLabel;
 		return DummyLabel;
 	}
+
+	if (ControlRig.IsValid())
+	{
+		const AActor* Actor = BoundComponent->GetOwner();
+		const FString BoundLabel = Actor ? Actor->GetActorLabel() : BoundComponent->GetName();
+		return FString::Printf(TEXT("%s/%s/%s"), *BoundLabel, *ControlRig->GetName(), *ControlName.ToString() );
+	}
 	
 	const AActor* Actor = BoundComponent->GetOwner();
-	const FString ControlRigLabel = Actor ? Actor->GetActorLabel() : BoundComponent->GetName();
-	return FString::Printf(TEXT("%s/%s"), *ControlRigLabel, *ControlName.ToString() );
+	const FString BoundLabel = Actor ? Actor->GetActorLabel() : BoundComponent->GetName();
+	return FString::Printf(TEXT("%s/%s"), *BoundLabel, *ControlName.ToString() );
 }
 
 void UTransformableControlHandle::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances)
@@ -1006,9 +1048,7 @@ void UTransformableControlHandle::OnObjectsReplaced(const TMap<UObject*, UObject
 	{
 		if (UControlRig* NewControlRig = Cast<UControlRig>(NewObject))
 		{
-			UnregisterDelegates();
-			ControlRig = NewControlRig;
-			RegisterDelegates();
+			UpdateControlRig(NewControlRig);
 		}
 	}
 }
