@@ -185,6 +185,16 @@ ECollisionChannel GetCollisionChannel(const Chaos::Filter::FQueryFilterData& Que
 	return (ECollisionChannel)QueryFilterData.GetCollisionChannelIndex();
 }
 
+bool HasCollisionChannel(const Chaos::Filter::FShapeFilterData& ShapeFilterData, ECollisionChannel Channel)
+{
+	return ShapeFilterData.IsCollisionChannelSet(Channel);
+}
+
+bool HasCollisionChannel(const Chaos::Filter::FQueryFilterData& QueryFilterData, ECollisionChannel Channel)
+{
+	return QueryFilterData.IsCollisionChannelSet(Channel);
+}
+
 FCollisionResponseContainer ExtractCollisionResponseContainer(const Chaos::Filter::FShapeFilterData& ShapeFilterData)
 {
 	FCollisionResponseContainer CollisionResponseContainer;

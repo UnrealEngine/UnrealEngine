@@ -178,6 +178,16 @@ namespace Chaos::Filter
 		return Chaos::Filter::GetCollisionChannelMask64(Word3);
 	}
 
+	bool FShapeFilterData::IsCollisionChannelSet(const uint32 ChannelIndex) const
+	{
+		if (ChannelIndex < 64)
+		{
+			const uint64 Mask = 1LLU << ChannelIndex;
+			return GetCollisionChannelMask() & Mask;
+		}
+		return false;
+	}
+
 	uint64 FShapeFilterData::GetQueryBlockChannels() const
 	{
 		return QueryBlockChannels;
@@ -241,6 +251,16 @@ namespace Chaos::Filter
 	uint64 FQueryFilterData::GetCollisionChannelMask() const
 	{
 		return Chaos::Filter::GetCollisionChannelMask64(Word3);
+	}
+
+	bool FQueryFilterData::IsCollisionChannelSet(const uint32 ChannelIndex) const
+	{
+		if (ChannelIndex < 64)
+		{
+			const uint64 Mask = 1LLU << ChannelIndex;
+			return GetCollisionChannelMask() & Mask;
+		}
+		return false;
 	}
 
 	uint64 FQueryFilterData::GetBlockChannels() const

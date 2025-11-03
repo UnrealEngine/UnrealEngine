@@ -206,6 +206,8 @@ inline void CreateShapeFilterData(
 
 ENGINE_API ECollisionChannel GetCollisionChannel(const Chaos::Filter::FShapeFilterData& ShapeFilterData);
 ENGINE_API ECollisionChannel GetCollisionChannel(const Chaos::Filter::FQueryFilterData& QueryFilterData);
+ENGINE_API bool HasCollisionChannel(const Chaos::Filter::FShapeFilterData& ShapeFilterData, ECollisionChannel Channel);
+ENGINE_API bool HasCollisionChannel(const Chaos::Filter::FQueryFilterData& QueryFilterData, ECollisionChannel Channel);
 
 inline ECollisionChannel GetCollisionChannel(uint32 Word3)
 {

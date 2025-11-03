@@ -125,6 +125,7 @@ namespace Chaos::Filter
 
 		CHAOS_API uint8 GetCollisionChannelIndex() const;
 		CHAOS_API uint64 GetCollisionChannelMask() const;
+		CHAOS_API bool IsCollisionChannelSet(const uint32 ChannelIndex) const;
 
 		CHAOS_API uint64 GetQueryBlockChannels() const;
 		CHAOS_API uint64 GetQueryOverlapChannels() const;
@@ -173,6 +174,7 @@ namespace Chaos::Filter
 		// Channel API
 		CHAOS_API uint8 GetCollisionChannelIndex() const;
 		CHAOS_API uint64 GetCollisionChannelMask() const;
+		CHAOS_API bool IsCollisionChannelSet(const uint32 ChannelIndex) const;
 		CHAOS_API uint64 GetBlockChannels() const;
 		CHAOS_API uint64 GetOverlapChannels() const;
 
