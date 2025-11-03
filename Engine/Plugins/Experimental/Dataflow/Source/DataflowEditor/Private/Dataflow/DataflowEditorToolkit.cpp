@@ -1459,6 +1459,11 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 			
 			FDataflowEditorCommands::OnPropertyValueChanged(DataflowAsset, DataflowContext, LastNodeTimestamp, PropertyChangedEvent, SelectedDataflowNodes);
 
+			if (!SelectedComments.IsEmpty())
+			{
+				FDataflowEditorCommands::OnCommentPropertyValueChanged(PropertyChangedEvent, SelectedComments);
+			}
+
 			// For manual evaluation no need to invalidate the construction scene if we change any parameters
 			// since it will trigger the rendering callbacks with the same cached collection
 			const bool bMakesDirty = (EvaluationMode != EDataflowEditorEvaluationMode::Manual);
@@ -1589,6 +1594,11 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	// update the current selection set and keep the previous one
 	TSet<TObjectPtr<UDataflowEdNode>> PreviouslySelectedNodes = SelectedDataflowNodes;
 	SelectedDataflowNodes = FilterDataflowEdNodesFromSet(InNewSelection);
+
+	SelectedComments.Reset();
+	auto IsACommentNode = [](UObject* Obj) { return Cast<UEdGraphNode_Comment>(Obj) != nullptr; };
+	auto CastToCommentNode = [](UObject* Obj) { return Cast<UEdGraphNode_Comment>(Obj); };
+	Algo::TransformIf(InNewSelection, SelectedComments, IsACommentNode, CastToCommentNode);
 
 	// compute the various delta sets
 	TSet<TObjectPtr<UDataflowEdNode>> DeselectedNodes = PreviouslySelectedNodes.Difference(SelectedDataflowNodes);

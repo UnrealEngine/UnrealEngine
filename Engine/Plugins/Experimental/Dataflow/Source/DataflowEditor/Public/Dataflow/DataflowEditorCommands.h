@@ -18,6 +18,7 @@ class UDataflowEdNode;
 struct FDataflowNode;
 class UEdGraph;
 class UEdGraphNode;
+class UEdGraphNode_Comment;
 class SDataflowGraphEditor;
 class UDataflowBaseContent;
 
@@ -163,6 +164,7 @@ public:
 	*  OnPropertyValueChanged
 	*/
 	static UE_API void OnPropertyValueChanged(UDataflow* Graph, TSharedPtr<UE::Dataflow::FEngineContext>& Context, UE::Dataflow::FTimestamp& OutLastNodeTimestamp, const FPropertyChangedEvent& PropertyChangedEvent, const TSet<TObjectPtr<UDataflowEdNode>>& NewSelection = {});
+	static UE_API void OnCommentPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent, const TSet<TObjectPtr<UEdGraphNode_Comment>>& CommentSelection = {});
 	static UE_API void OnAssetPropertyValueChanged(TObjectPtr<UDataflowBaseContent> Content, const FPropertyChangedEvent& PropertyChangedEvent);
 
 	/*

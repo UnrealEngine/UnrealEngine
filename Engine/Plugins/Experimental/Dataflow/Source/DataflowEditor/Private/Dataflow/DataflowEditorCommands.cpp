@@ -436,6 +436,21 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 	}
 }
 
+void FDataflowEditorCommands::OnCommentPropertyValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent, const TSet<TObjectPtr<UEdGraphNode_Comment>>& SelectedComments)
+{
+	if (InPropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		for (UEdGraphNode_Comment* const SelectedComment : SelectedComments)
+		{
+			if (SelectedComment)
+			{
+				FPropertyChangedEvent NonConstEvent = InPropertyChangedEvent;
+				SelectedComment->PostEditChangeProperty(NonConstEvent);
+			}
+		}
+	}
+}
+
 void FDataflowEditorCommands::FreezeNodes(UE::Dataflow::FContext& Context, const FGraphPanelSelectionSet& SelectedNodes)
 {
 	for (UObject* const SelectedNode : SelectedNodes)

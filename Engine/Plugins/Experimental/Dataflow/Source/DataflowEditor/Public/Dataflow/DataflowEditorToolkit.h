@@ -346,6 +346,7 @@ private:
 
 	// The currently selected set of dataflow nodes. 
 	TSet<TObjectPtr<UDataflowEdNode>> SelectedDataflowNodes;
+	TSet<TObjectPtr<UEdGraphNode_Comment>> SelectedComments;
 
 	/** Pointer to the construction viewport scene. Note this is an alias of ObjectScene in FBaseCharacterFXEditorToolkit but with the specific type */
 	TSharedPtr<FDataflowConstructionScene> ConstructionScene;

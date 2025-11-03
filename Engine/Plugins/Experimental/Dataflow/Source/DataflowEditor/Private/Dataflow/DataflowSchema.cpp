@@ -31,6 +31,8 @@
 
 static const float CDefaultWireThickness = 1.5f;
 
+int32 UDataflowSchema::CurrentCacheRefreshID = 0;
+
 UDataflowSchema::UDataflowSchema()
 {
 }
@@ -863,6 +865,24 @@ FConnectionDrawingPolicy* UDataflowSchema::CreateConnectionDrawingPolicy(int32 I
 {
 	return new FDataflowConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements, InGraphObj);
 }
+
+
+bool UDataflowSchema::IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const
+{
+	return CurrentCacheRefreshID != InVisualizationCacheID;
+}
+
+int32 UDataflowSchema::GetCurrentVisualizationCacheID() const
+{
+	return CurrentCacheRefreshID;
+}
+
+void UDataflowSchema::ForceVisualizationCacheClear() const
+{
+	++CurrentCacheRefreshID;
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDataflowConnectionDrawingPolicy::FDataflowConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraph)
 	: FConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements)

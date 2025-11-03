@@ -67,6 +67,11 @@ private:
 
 	// used by SupportsDropPinOnNode to know which original connection is being dropped
 	mutable UEdGraphPin* PinBeingDropped = nullptr;
+
+	UE_API virtual bool IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const override;
+	UE_API virtual int32 GetCurrentVisualizationCacheID() const override;
+	UE_API virtual void ForceVisualizationCacheClear() const override;
+	static int32 CurrentCacheRefreshID;
 };
 
 class FDataflowConnectionDrawingPolicy : public FConnectionDrawingPolicy, public FGCObject
