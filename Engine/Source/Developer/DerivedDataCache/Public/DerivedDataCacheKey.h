@@ -157,9 +157,18 @@ UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheKey& OutKey);
 /**
  * Constructs a cache key from a legacy cache key.
  *
+ * Keys converted with this function are the same keys used internally by the legacy cache API.
+ *
  * Legacy keys are typically of the form DATATYPENAME_VersionGuid_TypeSpecificSuffix.
  */
 UE_API FCacheKey ConvertLegacyCacheKey(FStringView Key);
+
+/**
+ * Builds a cache key from the same components as the legacy BuildCacheKey API.
+ *
+ * Equivalent to ConvertLegacyCacheKey(FDerivedDataCacheInterface::BuildCacheKey(PluginName, VersionString, PluginSpecificCacheKeySuffix)).
+ */
+UE_API FCacheKey BuildLegacyCacheKey(FStringView PluginName, FStringView VersionString, FStringView PluginSpecificCacheKeySuffix);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
