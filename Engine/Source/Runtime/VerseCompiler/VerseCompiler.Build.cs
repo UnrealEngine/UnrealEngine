@@ -12,6 +12,7 @@ public class VerseCompiler : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"Core",
 				"uLangCore",
 				"uLangJSON"
 			}
