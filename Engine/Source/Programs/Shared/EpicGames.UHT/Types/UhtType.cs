@@ -1022,7 +1022,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="reader">Reader</param>
 		/// <param name="outer">Outer type</param>
-		public UhtType(UhtInputCacheReader reader, UhtType outer)
+		protected UhtType(UhtInputCacheReader reader, UhtType outer)
 		{
 			reader.AddType(this);
 			_headerFile = reader.Header;

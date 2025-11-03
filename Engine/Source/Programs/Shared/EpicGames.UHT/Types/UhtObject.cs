@@ -61,7 +61,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="reader">Reader</param>
 		/// <param name="outer">Outer type</param>
-		public UhtObject(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		protected UhtObject(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
 			ObjectTypeIndex = Session.GetNextObjectTypeIndex();
 		}

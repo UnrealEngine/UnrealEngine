@@ -309,7 +309,7 @@ namespace EpicGames.UHT.Types
 			{
 				try
 				{
-					UhtInputCacheReader reader = new(this, entry);
+					using UhtInputCacheReader reader = new(this, entry);
 					reader.ReadHeader();
 					Session.IncrementTotalFilesCacheRead();
 				}

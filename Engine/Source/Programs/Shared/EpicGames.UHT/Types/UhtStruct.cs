@@ -153,7 +153,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="reader">Reader</param>
 		/// <param name="outer">Outer type</param>
-		public UhtStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		protected UhtStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
 			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadUInt8();
 			SuperIdentifier = reader.ReadTokenArray();

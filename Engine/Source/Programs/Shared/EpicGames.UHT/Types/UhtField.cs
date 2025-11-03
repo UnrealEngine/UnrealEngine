@@ -148,7 +148,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="reader">Reader</param>
 		/// <param name="outer">Outer type</param>
-		public UhtField(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		protected UhtField(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
 			Namespace = reader.ReadNamespace();
 			FieldExportFlags = (UhtFieldExportFlags)reader.ReadUInt64();

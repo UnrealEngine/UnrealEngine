@@ -1264,7 +1264,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="reader">Reader</param>
 		/// <param name="outer">Outer type</param>
-		public UhtProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		protected UhtProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
 			VerseNameOverride = reader.ReadString();
 			PropertyCategory = (UhtPropertyCategory)reader.ReadUInt64();

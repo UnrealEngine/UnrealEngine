@@ -860,7 +860,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Latest date/time for the main UHT assembly and the plugins
 		/// </summary>
-		public DateTime AssemblyDateTime = DateTime.MaxValue;
+		public DateTime AssemblyDateTime { get; private set; } = DateTime.MaxValue;
 
 		#region Well known types (only avialable after symbol table is built
 		/// <summary>

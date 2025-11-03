@@ -53,7 +53,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="reader">Reader</param>
 		/// <param name="outer">Outer type</param>
-		public UhtMulticastDelegateProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		protected UhtMulticastDelegateProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
 			Function = (reader.ReadType() as UhtFunction)!;
 		}

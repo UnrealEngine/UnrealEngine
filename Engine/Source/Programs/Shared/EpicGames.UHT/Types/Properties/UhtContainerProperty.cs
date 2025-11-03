@@ -33,7 +33,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="reader">Reader</param>
 		/// <param name="outer">Outer type</param>
-		public UhtContainerBaseProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		protected UhtContainerBaseProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
 			ValueProperty = (reader.ReadType() as UhtProperty)!;
 		}
