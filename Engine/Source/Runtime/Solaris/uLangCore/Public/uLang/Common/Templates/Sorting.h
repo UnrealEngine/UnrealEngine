@@ -5,6 +5,8 @@
 
 #include "uLang/Common/Templates/References.h"
 
+#include <type_traits>
+
 namespace uLang
 {
 
@@ -87,10 +89,10 @@ struct TDereferenceWrapper
 
     /** Pass through for non-pointer types */
     template<class T>
-    requires (TIsPointer<T>::Value)
+    requires (std::is_pointer_v<T>)
     ULANG_FORCEINLINE bool operator()(const T A, const T B) const { return _Predicate(*A, *B); }
     template<class T>
-    requires (!TIsPointer<T>::Value)
+    requires (!std::is_pointer_v<T>)
     ULANG_FORCEINLINE bool operator()(const T& A, const T& B) const { return _Predicate(A, B); }
 };
 

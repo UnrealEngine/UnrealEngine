@@ -11,174 +11,12 @@ namespace uLang
 {
 
 //------------------------------------------------------------------
-// From RemoveCV.h
-
-/**
- * TRemoveCV<type> will remove any const/volatile qualifiers from a type.
- * (based on std::remove_cv<>
- * note: won't remove the const from "const int*", as the pointer is not const
- */
-template <typename T> struct TRemoveCV                   { using Type = T; };
-template <typename T> struct TRemoveCV<const T>          { using Type = T; };
-template <typename T> struct TRemoveCV<volatile T>       { using Type = T; };
-template <typename T> struct TRemoveCV<const volatile T> { using Type = T; };
-
-//------------------------------------------------------------------
-// From AreTypesEqual.h
-
-/** Tests whether two typenames refer to the same type. */
-template<typename A, typename B>
-struct TAreTypesEqual;
-
-template<typename, typename>
-struct TAreTypesEqual
-{
-    static constexpr bool Value = false;
-};
-
-template<typename A>
-struct TAreTypesEqual<A, A>
-{
-    static constexpr bool Value = true;
-};
-
-//------------------------------------------------------------------
-// From IsEnum.h
-
-template <typename T>
-struct TIsEnum
-{
-    static constexpr bool Value = __is_enum(T);
-};
-
-//------------------------------------------------------------------
-// From IsArithmetic.h
-
-/**
- * Traits class which tests if a type is arithmetic.
- */
-template <typename T>
-struct TIsArithmetic
-{
-    static constexpr bool Value = false;
-};
-
-template <> struct TIsArithmetic<float>       { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<double>      { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<long double> { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<uint8_t>     { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<uint16_t>    { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<uint32_t>    { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<uint64_t>    { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<int8_t>      { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<int16_t>     { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<int32_t>     { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<int64_t>     { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<bool>        { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<char>        { static constexpr bool Value = true; };
-template <> struct TIsArithmetic<wchar_t>     { static constexpr bool Value = true; };
-
-template <typename T> struct TIsArithmetic<const          T> { static constexpr bool Value = TIsArithmetic<T>::Value; };
-template <typename T> struct TIsArithmetic<      volatile T> { static constexpr bool Value = TIsArithmetic<T>::Value; };
-template <typename T> struct TIsArithmetic<const volatile T> { static constexpr bool Value = TIsArithmetic<T>::Value; };
-
-//------------------------------------------------------------------
-// From IsIntegral.h
-
-/**
- * Traits class which tests if a type is integral.
- */
-template <typename T>
-struct TIsIntegral
-{
-    static constexpr bool Value = false;
-};
-
-template <> struct TIsIntegral<         bool>      { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         char>      { static constexpr bool Value = true; };
-template <> struct TIsIntegral<signed   char>      { static constexpr bool Value = true; };
-template <> struct TIsIntegral<unsigned char>      { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         char16_t>  { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         char32_t>  { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         wchar_t>   { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         short>     { static constexpr bool Value = true; };
-template <> struct TIsIntegral<unsigned short>     { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         int>       { static constexpr bool Value = true; };
-template <> struct TIsIntegral<unsigned int>       { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         long>      { static constexpr bool Value = true; };
-template <> struct TIsIntegral<unsigned long>      { static constexpr bool Value = true; };
-template <> struct TIsIntegral<         long long> { static constexpr bool Value = true; };
-template <> struct TIsIntegral<unsigned long long> { static constexpr bool Value = true; };
-
-template <typename T> struct TIsIntegral<const          T> { static constexpr bool Value = TIsIntegral<T>::Value; };
-template <typename T> struct TIsIntegral<      volatile T> { static constexpr bool Value = TIsIntegral<T>::Value; };
-template <typename T> struct TIsIntegral<const volatile T> { static constexpr bool Value = TIsIntegral<T>::Value; };
-
-//------------------------------------------------------------------
-// From IsPointer.h
-
-/**
- * Traits class which tests if a type is a pointer.
- */
-template <typename T>
-struct TIsPointer
-{
-    static constexpr bool Value = false;
-};
-
-template <typename T> struct TIsPointer<T*> { static constexpr bool Value = true; };
-
-template <typename T> struct TIsPointer<const          T> { static constexpr bool Value = TIsPointer<T>::Value; };
-template <typename T> struct TIsPointer<      volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
-template <typename T> struct TIsPointer<const volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
-
-//------------------------------------------------------------------
-// From IsMemberPointer.h
-
-/**
- * Traits class which tests if a type is a pointer to member (data member or member function).
- */
-template <typename T>
-struct TIsMemberPointer
-{
-    static constexpr bool Value = false;
-};
-
-template <typename T, typename U> struct TIsMemberPointer<T U::*> { static constexpr bool Value = true; };
-
-template <typename T> struct TIsMemberPointer<const          T> { static constexpr bool Value = TIsPointer<T>::Value; };
-template <typename T> struct TIsMemberPointer<      volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
-template <typename T> struct TIsMemberPointer<const volatile T> { static constexpr bool Value = TIsPointer<T>::Value; };
-
-//------------------------------------------------------------------
-// From IsPODType.h
-
-/**
- * Traits class which tests if a type is POD.
- */
-
-#if defined(_MSC_VER) && _MSC_VER >= 1900
-    // __is_pod changed in VS2015, however the results are still correct for all usages I've been able to locate.
-    #pragma warning(push)
-    #pragma warning(disable:4647)
-#endif // _MSC_VER == 1900
-
-template <typename T>
-struct TIsPODType
-{
-    static constexpr bool Value = __is_pod(T) || __is_enum(T) || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
-};
-
-#if defined(_MSC_VER) && _MSC_VER >= 1900
-    #pragma warning(pop)
-#endif // _MSC_VER >= 1900
-
-//------------------------------------------------------------------
 // From PointerIsConvertibleFromTo.h
 
 /**
- * Tests if a From* is convertible to a To*
- **/
+ * Tests if a From* is convertible to a To*.
+ * Does not agree with std::is_convertible_v. (We say bool is convertible to void; the standard disagrees.)
+ */
 template <typename From, typename To>
 struct TPointerIsConvertibleFromTo
 {
@@ -238,18 +76,6 @@ struct TIsConstructible
 };
 
 //------------------------------------------------------------------
-// From IsTriviallyDestructible.h
-
-/**
- * Traits class which tests if a type has a trivial destructor.
- */
-template <typename T>
-struct TIsTriviallyDestructible
-{
-    static constexpr bool Value = std::is_trivially_destructible_v<T>;
-};
-
-//------------------------------------------------------------------
 // From IsContiguousContainer.h
 
 /**
@@ -290,31 +116,12 @@ struct TIsContiguousContainer<std::initializer_list<T>>
 // From UnrealTypeTraits.h
 
 /**
- * TIsReferenceType
- */
-template<typename T> struct TIsReferenceType      { static constexpr bool Value = false; };
-template<typename T> struct TIsReferenceType<T&>  { static constexpr bool Value = true; };
-template<typename T> struct TIsReferenceType<T&&> { static constexpr bool Value = true; };
-
-/**
- * TIsLValueReferenceType
- */
-template<typename T> struct TIsLValueReferenceType     { static constexpr bool Value = false; };
-template<typename T> struct TIsLValueReferenceType<T&> { static constexpr bool Value = true; };
-
-/**
- * TIsRValueReferenceType
- */
-template<typename T> struct TIsRValueReferenceType      { static constexpr bool Value = false; };
-template<typename T> struct TIsRValueReferenceType<T&&> { static constexpr bool Value = true; };
-
-/**
  * TIsZeroConstructType
  */
 template<typename T>
 struct TIsZeroConstructType
 {
-    static constexpr bool Value = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
+    static constexpr bool Value = std::is_enum_v<T> || std::is_arithmetic_v<T> || std::is_pointer_v<T>;
 };
 
 /*-----------------------------------------------------------------------------
@@ -361,7 +168,7 @@ template <typename T>
 struct TCallTraitsBase
 {
 private:
-    static constexpr bool PassByValue = ((sizeof(T) <= sizeof(void*)) && TIsPODType<T>::Value) || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
+    static constexpr bool PassByValue = ((sizeof(T) <= sizeof(void*)) && std::is_trivial_v<T> && std::is_standard_layout_v<T>) || std::is_arithmetic_v<T> || std::is_pointer_v<T>;
 
 public:
     using ValueType = T;
@@ -428,7 +235,7 @@ struct TTypeTraitsBase
 
     // There's no good way of detecting this so we'll just assume it to be true for certain known types and expect
     // users to customize it for their custom types.
-    static constexpr bool IsBytewiseComparable = TIsEnum<T>::Value || TIsArithmetic<T>::Value || TIsPointer<T>::Value;
+    static constexpr bool IsBytewiseComparable = std::is_enum_v<T> || std::is_arithmetic_v<T> || std::is_pointer_v<T>;
 };
 
 /**
@@ -464,13 +271,13 @@ template <typename T, typename Arg>
 struct TIsBitwiseConstructible
 {
     static_assert(
-        !TIsReferenceType<T  >::Value &&
-        !TIsReferenceType<Arg>::Value,
+        !std::is_reference_v<T  > &&
+        !std::is_reference_v<Arg>,
         "TIsBitwiseConstructible is not designed to accept reference types");
 
     static_assert(
-        TAreTypesEqual<T,   typename TRemoveCV<T  >::Type>::Value &&
-        TAreTypesEqual<Arg, typename TRemoveCV<Arg>::Type>::Value,
+        std::is_same_v<T,   typename std::remove_cv_t<T  >> &&
+        std::is_same_v<Arg, typename std::remove_cv_t<Arg>>,
         "TIsBitwiseConstructible is not designed to accept qualified types");
 
     // Assume no bitwise construction in general

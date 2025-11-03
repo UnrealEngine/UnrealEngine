@@ -230,8 +230,8 @@ namespace Private
     template <typename T>
     struct TIsNullableBinding
     {
-        static constexpr bool Value = TIsPointer<T>::Value ||
-			TIsMemberPointer<T>::Value ||
+        static constexpr bool Value = std::is_pointer_v<T> ||
+			std::is_member_pointer_v<T> ||
 			TIsTFunction<T>::Value;
     };
 
@@ -662,7 +662,7 @@ namespace Private
     struct FFunctionRefStoragePolicy
     {
         template <typename FunctorType>
-        typename TRemoveReference<FunctorType>::Type* Bind(FunctorType&& InFunc)
+        typename std::remove_reference_t<FunctorType>* Bind(FunctorType&& InFunc)
         {
             ULANG_ASSERTF(IsBound(InFunc), "Cannot bind a null/unbound callable to a TFunctionRef");
 

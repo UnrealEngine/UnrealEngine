@@ -8,6 +8,8 @@
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Templates/TypeTraits.h"
 
+#include <type_traits>
+
 namespace uLang
 {
 
@@ -30,7 +32,7 @@ public:
 
     // Convenience operator for serializing integers and floats
     template<class T>
-    requires (TIsArithmetic<T>::Value)
+    requires (std::is_arithmetic_v<T>)
     ULANG_FORCEINLINE friend CArchive& operator<<(CArchive& Ar, T& Value) { Ar.Serialize(&Value, sizeof(Value)); return Ar; }
 
     // Convenience operator for serializing a string

@@ -5,18 +5,10 @@
 
 #include "uLang/Common/Templates/TypeTraits.h"
 
+#include <type_traits>
+
 namespace uLang
 {
-
-//------------------------------------------------------------------
-// From RemoveReference.h
-
-/**
- * TRemoveReference<type> will remove any references from a type.
- */
-template <typename T> struct TRemoveReference      { using Type = T; };
-template <typename T> struct TRemoveReference<T& > { using Type = T; };
-template <typename T> struct TRemoveReference<T&&> { using Type = T; };
 
 //------------------------------------------------------------------
 // From Decay.h
@@ -26,7 +18,7 @@ namespace Private
     template <typename T>
     struct TDecayNonReference
     {
-        using Type = typename TRemoveCV<T>::Type;
+        using Type = typename std::remove_cv_t<T>;
     };
 
     template <typename T>
@@ -57,7 +49,7 @@ namespace Private
 template <typename T>
 struct TDecay
 {
-    using Type = typename Private::TDecayNonReference<typename TRemoveReference<T>::Type>::Type;
+    using Type = typename Private::TDecayNonReference<typename std::remove_reference_t<T>>::Type;
 };
 
 template <typename T>
@@ -83,13 +75,13 @@ template <typename T> struct TRemovePointer<T*> { typedef T Type; };
  * const object, because we would prefer to be informed when Move will have no effect.
  */
 template <typename T>
-ULANG_FORCEINLINE typename TRemoveReference<T>::Type&& Move(T&& Obj)
+ULANG_FORCEINLINE typename std::remove_reference_t<T>&& Move(T&& Obj)
 {
-    using CastType = typename TRemoveReference<T>::Type;
+    using CastType = typename std::remove_reference_t<T>;
 
     // Validate that we're not being passed an rvalue or a const object - the former is redundant, the latter is almost certainly a mistake
-    static_assert(TIsLValueReferenceType<T>::Value, "Move called on an rvalue");
-    static_assert(!TAreTypesEqual<CastType&, const CastType&>::Value, "Move called on a const object");
+    static_assert(std::is_lvalue_reference_v<T>, "Move called on an rvalue");
+    static_assert(!std::is_same_v<CastType&, const CastType&>, "Move called on a const object");
 
     return (CastType&&)Obj;
 }
@@ -101,9 +93,9 @@ ULANG_FORCEINLINE typename TRemoveReference<T>::Type&& Move(T&& Obj)
  * where you can but not stop compilation.
  */
 template <typename T>
-ULANG_FORCEINLINE typename TRemoveReference<T>::Type&& MoveIfPossible(T&& Obj)
+ULANG_FORCEINLINE typename std::remove_reference_t<T>&& MoveIfPossible(T&& Obj)
 {
-    using CastType = typename TRemoveReference<T>::Type;
+    using CastType = typename std::remove_reference_t<T>;
     return (CastType&&)Obj;
 }
 
@@ -112,13 +104,13 @@ ULANG_FORCEINLINE typename TRemoveReference<T>::Type&& MoveIfPossible(T&& Obj)
  * This is UE's equivalent of std::forward.
  */
 template <typename T>
-ULANG_FORCEINLINE T&& ForwardArg(typename TRemoveReference<T>::Type& Obj)
+ULANG_FORCEINLINE T&& ForwardArg(typename std::remove_reference_t<T>& Obj)
 {
     return (T&&)Obj;
 }
 
 template <typename T>
-ULANG_FORCEINLINE T&& ForwardArg(typename TRemoveReference<T>::Type&& Obj)
+ULANG_FORCEINLINE T&& ForwardArg(typename std::remove_reference_t<T>&& Obj)
 {
     return (T&&)Obj;
 }

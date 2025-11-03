@@ -25,11 +25,11 @@ namespace Private
         using ToElementType = typename ToArrayType::ElementType;
 
         static constexpr bool Value =
-            TAreTypesEqual<FromAllocatorType, ToAllocatorType>::Value && // Allocators must be equal
-            TContainerTraits<FromArrayType>::MoveWillEmptyContainer &&   // A move must be allowed to leave the source array empty
+            std::is_same_v<FromAllocatorType, ToAllocatorType> &&       // Allocators must be equal
+            TContainerTraits<FromArrayType>::MoveWillEmptyContainer &&  // A move must be allowed to leave the source array empty
             (
-                TAreTypesEqual         <ToElementType, FromElementType>::Value || // The element type of the container must be the same, or...
-                TIsBitwiseConstructible<ToElementType, FromElementType>::Value    // ... the element type of the source container must be bitwise constructible from the element type in the destination container
+                std::is_same_v         <ToElementType, FromElementType> ||      // The element type of the container must be the same, or...
+                TIsBitwiseConstructible<ToElementType, FromElementType>::Value  // ... the element type of the source container must be bitwise constructible from the element type in the destination container
             );
     };
 }
@@ -1204,7 +1204,7 @@ public:
     template <typename CountType>
     ULANG_FORCEINLINE void RemoveAt(int32_t Index, CountType Count, bool bAllowShrinking = true)
     {
-        static_assert(!TAreTypesEqual<CountType, bool>::Value, "TArrayG::RemoveAt: unexpected bool passed as the Count argument");
+        static_assert(!std::is_same_v<CountType, bool>, "TArrayG::RemoveAt: unexpected bool passed as the Count argument");
         RemoveAtImpl(Index, Count, bAllowShrinking);
     }
 
@@ -1272,7 +1272,7 @@ public:
     template <typename CountType>
     ULANG_FORCEINLINE void RemoveAtSwap(int32_t Index, CountType Count, bool bAllowShrinking = true)
     {
-        static_assert(!TAreTypesEqual<CountType, bool>::Value, "TArrayG::RemoveAtSwap: unexpected bool passed as the Count argument");
+        static_assert(!std::is_same_v<CountType, bool>, "TArrayG::RemoveAtSwap: unexpected bool passed as the Count argument");
         RemoveAtSwapImpl(Index, Count, bAllowShrinking);
     }
 

@@ -6,6 +6,7 @@
 #include "uLang/Common/Templates/References.h"
 #include "uLang/Common/Templates/Storage.h"
 
+#include <type_traits>
 
 //
 // Macros that can be used to specify multiple template parameters in a macro parameter.
@@ -282,32 +283,32 @@ private:
         PointerType& OutValuePointer
     )
     {
-        if (TAreTypesEqual<TypeA, Subtype>::Value)
+        if (std::is_same_v<TypeA, Subtype>)
         {
             OutIndex = 0;
             OutValuePointer = (PointerType)&Union.Values.A;
         }
-        else if (TAreTypesEqual<TypeB, Subtype>::Value)
+        else if (std::is_same_v<TypeB, Subtype>)
         {
             OutIndex = 1;
             OutValuePointer = (PointerType)&Union.Values.B;
         }
-        else if (TAreTypesEqual<TypeC, Subtype>::Value)
+        else if (std::is_same_v<TypeC, Subtype>)
         {
             OutIndex = 2;
             OutValuePointer = (PointerType)&Union.Values.C;
         }
-        else if (TAreTypesEqual<TypeD, Subtype>::Value)
+        else if (std::is_same_v<TypeD, Subtype>)
         {
             OutIndex = 3;
             OutValuePointer = (PointerType)&Union.Values.D;
         }
-        else if (TAreTypesEqual<TypeE, Subtype>::Value)
+        else if (std::is_same_v<TypeE, Subtype>)
         {
             OutIndex = 4;
             OutValuePointer = (PointerType)&Union.Values.E;
         }
-        else if (TAreTypesEqual<TypeF, Subtype>::Value)
+        else if (std::is_same_v<TypeF, Subtype>)
         {
             OutIndex = 5;
             OutValuePointer = (PointerType)&Union.Values.F;
@@ -315,12 +316,12 @@ private:
         else
         {
             static_assert(
-                TAreTypesEqual<TEMPLATE_PARAMETERS2(TypeA, Subtype)>::Value ||
-                TAreTypesEqual<TEMPLATE_PARAMETERS2(TypeB, Subtype)>::Value ||
-                TAreTypesEqual<TEMPLATE_PARAMETERS2(TypeC, Subtype)>::Value ||
-                TAreTypesEqual<TEMPLATE_PARAMETERS2(TypeD, Subtype)>::Value ||
-                TAreTypesEqual<TEMPLATE_PARAMETERS2(TypeE, Subtype)>::Value ||
-                TAreTypesEqual<TEMPLATE_PARAMETERS2(TypeF, Subtype)>::Value,
+                std::is_same_v<TEMPLATE_PARAMETERS2(TypeA, Subtype)> ||
+                std::is_same_v<TEMPLATE_PARAMETERS2(TypeB, Subtype)> ||
+                std::is_same_v<TEMPLATE_PARAMETERS2(TypeC, Subtype)> ||
+                std::is_same_v<TEMPLATE_PARAMETERS2(TypeD, Subtype)> ||
+                std::is_same_v<TEMPLATE_PARAMETERS2(TypeE, Subtype)> ||
+                std::is_same_v<TEMPLATE_PARAMETERS2(TypeF, Subtype)>,
                 "Type is not subtype of union.");
             OutIndex = uint8_t(-1);
             OutValuePointer = NULL;

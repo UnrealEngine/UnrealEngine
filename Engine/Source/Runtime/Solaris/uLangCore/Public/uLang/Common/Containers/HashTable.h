@@ -8,7 +8,7 @@
 #include "uLang/Common/Containers/HashTraits.h"
 
 #include <iterator>
-#include <algorithm>
+#include <type_traits>
 
 namespace uLang
 {
@@ -444,7 +444,7 @@ protected:
                     {
                         *bAlreadyExists = true;
                     }
-                    if (!TAreTypesEqual<KeyType, KeyValueType>::Value)    // Equality could be stored in the template as constexpr bool bIsSet
+                    if (!std::is_same_v<KeyType, KeyValueType>)    // Equality could be stored in the template as constexpr bool bIsSet
                     {
                         Entry._KeyValue = Move(Value);    // Update value as it might be different
                     }

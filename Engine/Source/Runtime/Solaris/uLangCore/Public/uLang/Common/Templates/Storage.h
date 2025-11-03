@@ -93,7 +93,7 @@ constexpr int32_t ULangGetNum(const TRangeView<FirstIterator, LastIterator>& Vie
 template <typename T>
 ULANG_FORCEINLINE constexpr T AlignUp(T Val, uint64_t Alignment)
 {
-    static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "Align expects an integer or pointer type");
+    static_assert(std::is_integral_v<T> || std::is_pointer_v<T>, "Align expects an integer or pointer type");
 
     return (T)(((uint64_t)Val + Alignment - 1) & ~(Alignment - 1));
 }
@@ -128,7 +128,7 @@ template <typename T>
 struct TUseBitwiseSwap
 {
     // We don't use bitwise swapping for 'register' types because this will force them into memory and be slower.
-    static constexpr bool Value = !(__is_enum(T) || TIsPointer<T>::Value || TIsArithmetic<T>::Value);
+    static constexpr bool Value = !(std::is_enum_v<T> || std::is_pointer_v<T> || std::is_arithmetic_v<T>);
 };
 
 

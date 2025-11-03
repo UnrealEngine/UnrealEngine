@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include <string.h>
 #include "uLang/Common/Templates/TypeTraits.h"
+
+#include <string.h>
+#include <type_traits>
 
 namespace uLang
 {
@@ -13,9 +15,9 @@ namespace Private
     template <typename DestinationElementType, typename SourceElementType>
     struct TCanBitwiseRelocate
     {
-        static constexpr bool Value = TAreTypesEqual<DestinationElementType, SourceElementType>::Value ||
+        static constexpr bool Value = std::is_same_v<DestinationElementType, SourceElementType> ||
             (TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value &&
-             TIsTriviallyDestructible<SourceElementType>::Value);
+             std::is_trivially_destructible_v<SourceElementType>);
     };
 }
 
@@ -58,7 +60,7 @@ ULANG_FORCEINLINE void DefaultConstructElements(void* Elements, int32_t Count)
  * @note: This function is optimized for values of T, and so will not dynamically dispatch destructor calls if T's destructor is virtual.
  */
 template <typename ElementType>
-requires (!TIsTriviallyDestructible<ElementType>::Value)
+requires (!std::is_trivially_destructible_v<ElementType>)
 ULANG_FORCEINLINE void DestructElement(ElementType* Element)
 {
     // We need a typedef here because VC won't compile the destructor call below if ElementType itself has a member called ElementType
@@ -69,7 +71,7 @@ ULANG_FORCEINLINE void DestructElement(ElementType* Element)
 
 
 template <typename ElementType>
-requires (TIsTriviallyDestructible<ElementType>::Value)
+requires (std::is_trivially_destructible_v<ElementType>)
 ULANG_FORCEINLINE void DestructElement(ElementType* Element)
 {
 }
@@ -84,7 +86,7 @@ ULANG_FORCEINLINE void DestructElement(ElementType* Element)
  * @note: This function is optimized for values of T, and so will not dynamically dispatch destructor calls if T's destructor is virtual.
  */
 template <typename ElementType>
-requires (!TIsTriviallyDestructible<ElementType>::Value)
+requires (!std::is_trivially_destructible_v<ElementType>)
 ULANG_FORCEINLINE void DestructElements(ElementType* Element, int32_t Count)
 {
     while (Count > 0)
@@ -100,7 +102,7 @@ ULANG_FORCEINLINE void DestructElements(ElementType* Element, int32_t Count)
 
 
 template <typename ElementType>
-requires (TIsTriviallyDestructible<ElementType>::Value)
+requires (std::is_trivially_destructible_v<ElementType>)
 ULANG_FORCEINLINE void DestructElements(ElementType* Elements, int32_t Count)
 {
 }
