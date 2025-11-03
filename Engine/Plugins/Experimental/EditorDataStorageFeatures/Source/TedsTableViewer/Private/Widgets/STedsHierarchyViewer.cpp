@@ -65,9 +65,9 @@ namespace UE::Editor::DataStorage
 		});
 
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
-		
-		static int InstanceCounter = 0;
-		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("HierarchyViewer", InstanceCounter++), TopLevelRowsNode);
+
+		ExecutorInstanceName = FName("TableViewerModel", InstanceCounter++);
+		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(ExecutorInstanceName, TopLevelRowsNode);
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
@@ -284,8 +284,7 @@ namespace UE::Editor::DataStorage
 	{
 		Model->SetQueryStack(InRowQueryStack);
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
-		static int InstanceCounter = 0;
-		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("HierarchyViewer", InstanceCounter++), TopLevelRowsNode);
+		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(ExecutorInstanceName, TopLevelRowsNode);
 	}
 
 	void SHierarchyViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)

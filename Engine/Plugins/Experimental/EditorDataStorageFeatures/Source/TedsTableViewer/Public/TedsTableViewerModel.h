@@ -174,5 +174,9 @@ namespace UE::Editor::DataStorage
 
 		// TEDS -> UI columns is not a 1:1 mapping, so we cache the name of the UI column so widgets can query it easily
 		FName PrimaryUIColumnName;
+
+		// Store the Instance count and the created name for use by the executor (so it can avoid recreation)
+		inline static int InstanceCounter = 0;
+		FName ExecutorInstanceName;
 	};
 } // namespace UE::Editor::DataStorage

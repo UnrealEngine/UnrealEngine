@@ -191,6 +191,10 @@ namespace UE::Editor::DataStorage
 		// The executor used to update the hierarchy stack.
 		QueryStack::FExplicitUpdateExecutor QueryStackExecutor;
 		
+		// Store the Instance count and the created name for use by the executor (so it can avoid recreation)
+		inline static int InstanceCounter = 0;
+		FName ExecutorInstanceName;
+		
 		// The cached list of top level rows
 		TArray<TableViewerItemPtr> TopLevelRows;
 

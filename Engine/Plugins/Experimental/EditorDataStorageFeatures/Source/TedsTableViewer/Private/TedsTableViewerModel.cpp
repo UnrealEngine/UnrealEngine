@@ -25,7 +25,8 @@ namespace UE::Editor::DataStorage
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-		
+
+		ExecutorInstanceName = FName("TableViewerModel", InstanceCounter++);
 		SetQueryStack(Args.RowQueryStack, false);
 
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTedsTableViewerModel::Tick), 0);
@@ -169,9 +170,8 @@ namespace UE::Editor::DataStorage
 		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
 		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
 		RowQueryStack = RowPrimaryInversionNode;
-
-		static int InstanceCounter = 0;
-		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("TableViewerModel", InstanceCounter++), RowQueryStack);
+		
+		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(ExecutorInstanceName, RowQueryStack);
 
 		if (bUpdateExecutor)
 		{
