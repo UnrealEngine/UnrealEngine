@@ -75,7 +75,7 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API FOnModelChanged& GetOnModelChanged();
 
 		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
-		TEDSTABLEVIEWER_API void SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack);
+		TEDSTABLEVIEWER_API void SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack, bool bUpdateExecutor = true);
 		
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns);

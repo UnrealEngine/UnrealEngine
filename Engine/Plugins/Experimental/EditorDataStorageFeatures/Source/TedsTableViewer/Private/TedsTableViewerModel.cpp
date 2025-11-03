@@ -26,7 +26,7 @@ namespace UE::Editor::DataStorage
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		
-		SetQueryStack(Args.RowQueryStack);
+		SetQueryStack(Args.RowQueryStack, false);
 
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTedsTableViewerModel::Tick), 0);
 
@@ -160,7 +160,7 @@ namespace UE::Editor::DataStorage
 		return OnModelChanged;
 	}
 
-	void FTedsTableViewerModel::SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack)
+	void FTedsTableViewerModel::SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack, bool bUpdateExecutor /*= true*/)
 	{
 		checkf(InRowQueryStack, TEXT("The TEDS Table Viewer requires a valid query stack to provide it with rows to process."));
 		// If the sorting nodes have been made and are just being reset to a new query stack, persist the sorting state
@@ -172,8 +172,12 @@ namespace UE::Editor::DataStorage
 
 		static int InstanceCounter = 0;
 		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("TableViewerModel", InstanceCounter++), RowQueryStack);
+
+		if (bUpdateExecutor)
+		{
+			QueryStackExecutor.Update();
+		}
 		
-		QueryStackExecutor.Update();
 		Refresh();
 	}
 
