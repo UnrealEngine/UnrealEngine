@@ -33,7 +33,7 @@ struct VersionInfo
 // Engine/Extras/Redist/en-us/vc_redist.x64.exe
 inline constexpr VersionInfo MinRedistVersion = { 14, 44, 35211, 0 };
 
-inline constexpr VersionInfo MinGameInputRedistVersion = { 3, 0, 26100, 6154 };
+inline constexpr VersionInfo MinGameInputRedistVersion = { 3, 1, 26100, 6879 };
 
 /** Valid if the specified version is greater or equal than the minimum version. */
 inline bool IsVersionValid(const VersionInfo& Version, const VersionInfo& MinVersion)

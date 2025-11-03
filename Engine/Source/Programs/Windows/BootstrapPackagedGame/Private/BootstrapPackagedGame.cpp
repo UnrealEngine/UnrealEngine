@@ -199,7 +199,7 @@ bool HasGameInputInstalled()
 	WCHAR System32Path[MAX_PATH] = { 0 };
 	PathCombine(System32Path, SystemRoot, L"system32");
 	
-	// Check GameInputRedist.dll version 3.0.26100.6154
+	// Check GameInputRedist.dll version
 	{
 		if (IsDllValid(System32Path, L"GameInputRedist.dll", MinGameInputRedistVersion))
 		{
