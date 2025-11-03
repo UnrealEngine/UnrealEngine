@@ -91,34 +91,37 @@ void DenoiserSpatialCS(
 				float3 DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
 				float3 SpecularLighting = 0.f;
 
-				// Do not modulate/demodulate hair lighting as GetDenoisingModulateFactors() does not work with hair shading (demodulation is done in ShadeLightSamplesCS())
-				// FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
-				// DiffuseLighting *= Factors.Diffuse;
-				// SpecularLighting *= Factors.Specular;
-
-				// Composite diffuse and specular into scene color
-				FLightAccumulator LightAccumulator = (FLightAccumulator)0;
-				LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
-				float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
-
-				const uint TotalNodeCount = HairStrands.HairSampleCount[0];
-				const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
-				const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(ScreenCoord, 0)));
-
-				// If sub-pixel shading is:
-				// * Disabled, splat the first-sample's lighting onto all other samples
-				// * Enabled, lighting has already be written during the shading pass
-				if (bSubPixelShading == 0)
+				if (any(DiffuseLighting) > 0.0f || any(SpecularLighting) > 0.0f)
 				{
-					LOOP
-					for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
-					{
-						const uint LinearCoord = NodeDesc.Offset + SampleIt;
-						const uint2 OutCoord = GetHairSampleCoord(LinearCoord, Resolution);
+					// Do not modulate/demodulate hair lighting as GetDenoisingModulateFactors() does not work with hair shading (demodulation is done in ShadeLightSamplesCS())
+					// FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
+					// DiffuseLighting *= Factors.Diffuse;
+					// SpecularLighting *= Factors.Specular;
 
-						const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[LinearCoord]);
-						const float SampleCoverage = saturate(From8bitCoverage(Sample.Coverage8bit));
-						RWSceneColor[OutCoord] = RWSceneColor[OutCoord] + AccumulatedSceneColor * SampleCoverage;
+					// Composite diffuse and specular into scene color
+					FLightAccumulator LightAccumulator = (FLightAccumulator)0;
+					LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
+					float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
+
+					const uint TotalNodeCount = HairStrands.HairSampleCount[0];
+					const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
+					const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(ScreenCoord, 0)));
+
+					// If sub-pixel shading is:
+					// * Disabled, splat the first-sample's lighting onto all other samples
+					// * Enabled, lighting has already be written during the shading pass
+					if (bSubPixelShading == 0)
+					{
+						LOOP
+						for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
+						{
+							const uint LinearCoord = NodeDesc.Offset + SampleIt;
+							const uint2 OutCoord = GetHairSampleCoord(LinearCoord, Resolution);
+
+							const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[LinearCoord]);
+							const float SampleCoverage = saturate(From8bitCoverage(Sample.Coverage8bit));
+							RWSceneColor[OutCoord] = RWSceneColor[OutCoord] + AccumulatedSceneColor * SampleCoverage;
+						}
 					}
 				}
 			}
@@ -155,11 +158,6 @@ void DenoiserSpatialCS(
 			float DiffuseLightingWeightSum = 1.0f;
 			float SpecularLightingWeightSum = 1.0f;
 
-			uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
-
-			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
-			float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
-
 			bool bFilterDiffuse = false;
 			bool bFilterSpecular = false;
 
@@ -176,11 +174,39 @@ void DenoiserSpatialCS(
 				bFilterDiffuse = true;
 			}
 
+			if (DebugContext.bIsActive)
+			{
+				Print(DebugContext, TEXT("Spatial pass"), FontTitle);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
+				Print(DebugContext, CenterDiffuseStdDev, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("CenterSpecularStdDev  : "));
+				Print(DebugContext, CenterSpecularStdDev, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("NumFramesAccumulated  : "));
+				Print(DebugContext, NumFramesAccumulated, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("DisocclusionFactor    : "));
+				Print(DebugContext, DisocclusionFactor, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("ShadingConfidence     : "));
+				Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.75f, FontYellow, Select(ShadingConfidence > 0.25f, FontWhite, FontGrey)));
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Filter                : "));
+				Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
+				Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
+			}
+
 			const uint NumSamples = lerp(SpatialFilterNumSamples, 2 * SpatialFilterNumSamples, DisocclusionFactor);
 
 			#if SPATIAL_FILTER
 			if (Material.bAllowSpatialFilter && SpatialFilterKernelRadius > 0.0f && (bFilterDiffuse || bFilterSpecular))
 			{
+				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
+				float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
+				uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
+
 				UNROLL_N(2)
 				for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 				{
@@ -243,70 +269,58 @@ void DenoiserSpatialCS(
 			float3 DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
 			float3 SpecularLighting = InverseTonemapLighting(SpecularLightingSum / SpecularLightingWeightSum, DisocclusionFactor);
 
-			FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
-			if (Material.bNeedsSeparateSubsurfaceLightAccumulation && View.bSubsurfacePostprocessEnabled)
+			if (any(DiffuseLighting) > 0.0f || any(SpecularLighting) > 0.0f)
 			{
-				// Subsurface Profile has internal BaseColor demodulation in AdjustBaseColorAndSpecularColorForSubsurfaceProfileLightingCopyHack, which has to be applied before we output final lighting
-				Factors.Diffuse = Material.DiffuseColor;
-			}
-			DiffuseLighting *= Factors.Diffuse;
-			SpecularLighting *= Factors.Specular;
+				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
+				FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
+				if (Material.bNeedsSeparateSubsurfaceLightAccumulation && View.bSubsurfacePostprocessEnabled)
+				{
+					// Subsurface Profile has internal BaseColor demodulation in AdjustBaseColorAndSpecularColorForSubsurfaceProfileLightingCopyHack, which has to be applied before we output final lighting
+					Factors.Diffuse = Material.DiffuseColor;
+				}
+				DiffuseLighting *= Factors.Diffuse;
+				SpecularLighting *= Factors.Specular;
 
-			// Composite diffuse and specular into scene color
-			FLightAccumulator LightAccumulator = (FLightAccumulator)0;
-			LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
-			float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
+				// Composite diffuse and specular into scene color
+				FLightAccumulator LightAccumulator = (FLightAccumulator)0;
+				LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
+				float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
+
+				if (DebugContext.bIsActive)
+				{
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("DemodulateDiffuse     : "));
+					Print(DebugContext, Factors.Diffuse, FontValue, 8, 3);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("DemodulateSpecular    : "));
+					Print(DebugContext, Factors.Specular, FontValue, 8, 3);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("AccumulatedSceneColor : "));
+					Print(DebugContext, AccumulatedSceneColor, FontValue, 8, 3);
+				}
+
+				// Visualize where spatial filter gets applied
+				if (false)
+				{
+					if (bFilterDiffuse || bFilterSpecular)
+					{
+						float4 DebugColor = 0;
+						if (bFilterDiffuse)
+							DebugColor.x = 1.0f;
+						if (bFilterSpecular)
+							DebugColor.y = 1.0f;
+
+						AccumulatedSceneColor = DebugColor;
+					}
+				}
+
+				RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
+			}
 
 			if (DebugContext.bIsActive)
 			{
-				Print(DebugContext, TEXT("Spatial pass"), FontTitle);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("DemodulateDiffuse     : "));
-				Print(DebugContext, Factors.Diffuse, FontValue, 8, 3);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("DemodulateSpecular    : "));
-				Print(DebugContext, Factors.Specular, FontValue, 8, 3);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("AccumulatedSceneColor : "));
-				Print(DebugContext, AccumulatedSceneColor, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
-				Print(DebugContext, CenterDiffuseStdDev, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("CenterSpecularStdDev  : "));
-				Print(DebugContext, CenterSpecularStdDev, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("NumFramesAccumulated  : "));
-				Print(DebugContext, NumFramesAccumulated, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("DisocclusionFactor    : "));
-				Print(DebugContext, DisocclusionFactor, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("ShadingConfidence     : "));
-				Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.75f, FontYellow, Select(ShadingConfidence > 0.25f, FontWhite, FontGrey)));
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("Filter                : "));
-				Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
-				Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
 				AddTextBackground(DebugContext, FontBackground);
 			}
-
-			// Visualize where spatial filter gets applied
-			if (false)
-			{
-				if (bFilterDiffuse || bFilterSpecular)
-				{
-					float4 DebugColor = 0;
-					if (bFilterDiffuse)
-						DebugColor.x = 1.0f;
-					if (bFilterSpecular)
-						DebugColor.y = 1.0f;
-
-					AccumulatedSceneColor = DebugColor;
-				}
-			}
-
-			RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
 		}
 	}
 	#endif
