@@ -2449,11 +2449,12 @@ void FNiagaraGpuComputeDispatch::GenerateSortKeys(FRHICommandListImmediate& RHIC
 			}
 
 			// Choose the shader to bind
+			const int32 NumThreadGroups = FMath::DivideAndRoundUp(SortInfo.ParticleCount, NIAGARA_KEY_GEN_THREAD_COUNT);
 			FComputeShaderUtils::Dispatch(
 				RHICmdList,
 				SortInfo.bEnableCulling ? SortAndCullKeyGenCS : SortKeyGenCS,
 				Params,
-				FIntVector(FMath::DivideAndRoundUp(SortInfo.ParticleCount, NIAGARA_KEY_GEN_THREAD_COUNT), 1, 1)
+				FComputeShaderUtils::GetGroupCountWrapped(NumThreadGroups)
 			);
 		}
 	}

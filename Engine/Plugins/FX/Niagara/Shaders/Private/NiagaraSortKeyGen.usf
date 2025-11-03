@@ -15,6 +15,7 @@
 ------------------------------------------------------------------------------*/
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
 
 Buffer<float> NiagaraParticleDataFloat;
 Buffer<half> NiagaraParticleDataHalf;
@@ -216,9 +217,11 @@ bool CullParticle(in uint ParticleIndex)
 }
 
 [numthreads(THREAD_COUNT,1,1)]
-void GenerateParticleSortKeys(uint ParticleIndex : SV_DispatchThreadID, uint GroupTID : SV_GroupThreadID)
+void GenerateParticleSortKeys(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
 {
-	CullingPrologue(GroupTID);
+	const uint ParticleIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREAD_COUNT);
+	
+	CullingPrologue(GroupThreadIndex);
 
 	const uint GPUParticleCount = GPUParticleCountOffset != -1 ? GPUParticleCountBuffer[GPUParticleCountOffset] : ParticleCount;
 	
@@ -287,6 +290,6 @@ void GenerateParticleSortKeys(uint ParticleIndex : SV_DispatchThreadID, uint Gro
 		OutParticleIndices[OutputOffset + ParticleIndex] = ParticleIndex;
 	}
 
-	CullingEpilogue(bCulled, GroupTID);
+	CullingEpilogue(bCulled, GroupThreadIndex);
 }
 
