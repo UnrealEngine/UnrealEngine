@@ -1350,7 +1350,8 @@ namespace UE::Mutable::Private
 								op->type = EOpType::IN_ADDIMAGE;
 								op->instance = LastSurfOp;
 								op->value = imageAd;
-								op->name = SurfaceNode->Images[ImageIndex].Name;
+								op->name = SurfaceNode->Images[ImageIndex].ParameterInfo.ParameterName;
+								op->LayerIndex = SurfaceNode->Images[ImageIndex].ParameterInfo.MaterialLayerIndex;
 
 								LastSurfOp = op;
 							}
@@ -1550,7 +1551,8 @@ namespace UE::Mutable::Private
 									op->value = imageAd;
 
 									// Name
-									op->name = SurfaceNode->Images[ImageIndex].Name;
+									op->name = SurfaceNode->Images[ImageIndex].ParameterInfo.ParameterName;
+									op->LayerIndex = SurfaceNode->Images[ImageIndex].ParameterInfo.MaterialLayerIndex;
 
 									LastSurfOp = op;
 								}
@@ -1582,7 +1584,8 @@ namespace UE::Mutable::Private
 							op->value = VectorResult.op;
 
 							// Name
-							op->name = SurfaceNode->Vectors[t].Name;
+							op->name = SurfaceNode->Vectors[t].ParameterInfo.ParameterName;
+							op->LayerIndex = SurfaceNode->Vectors[t].ParameterInfo.MaterialLayerIndex;
 
 							LastSurfOp = op;
 						}
@@ -1606,7 +1609,8 @@ namespace UE::Mutable::Private
 							op->value = ScalarResult.op;
 
 							// Name
-							op->name = SurfaceNode->Scalars[t].Name;
+							op->name = SurfaceNode->Scalars[t].ParameterInfo.ParameterName;
+							op->LayerIndex = SurfaceNode->Scalars[t].ParameterInfo.MaterialLayerIndex;
 
 							LastSurfOp = op;
 						}

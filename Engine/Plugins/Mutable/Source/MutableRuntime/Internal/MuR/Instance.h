@@ -28,6 +28,7 @@ namespace UE::Mutable::Private
 		{
 			FImageId Id;
 			FName Name;
+			int32 LayerIndex;
 		};
 
 		TArray<FInstanceImage> Images;
@@ -36,6 +37,7 @@ namespace UE::Mutable::Private
 		{
 			FVector4f Value;
 			FName Name;
+			int32 LayerIndex;
 		};
 
 		TArray<FInstanceVector> Vectors;
@@ -44,6 +46,7 @@ namespace UE::Mutable::Private
 		{
 			float Value;
 			FName Name;
+			int32 LayerIndex;
 		};
 
 		TArray<FInstanceScalar> Scalars;
@@ -188,6 +191,13 @@ namespace UE::Mutable::Private
         //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
 		UE_API FName GetImageName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const;
 
+		//! Get the Layer Index of an image in a Material
+		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
+		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
+		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
+        //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
+		UE_API int32 GetImageLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const;
+
 		//! Get the number of vectors in a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
@@ -208,6 +218,13 @@ namespace UE::Mutable::Private
         //! \param VectorIndex Index of the vector, from 0 to GetVectorCount()-1
 		UE_API FName GetVectorName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex ) const;
 
+		//! Get the Layer Index of a vector in a Material
+		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
+		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
+		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
+		//! \param VectorIndex Index of the vector, from 0 to GetVectorCount()-1
+		UE_API int32 GetVectorLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const;
+
         //! Get the number of scalar values in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
@@ -227,6 +244,13 @@ namespace UE::Mutable::Private
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param ScalarIndex Index of the scalar, from 0 to GetScalarCount()-1
 		UE_API FName GetScalarName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const;
+
+		//! Get the Layer Index of a scalar in a Material
+		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
+		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
+		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
+		//! \param ScalarIndex Index of the scalar, from 0 to GetScalarCount()-1
+		UE_API int32 GetScalarLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const;
 
         //! Get the number of string values in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
@@ -275,11 +299,11 @@ namespace UE::Mutable::Private
 
 		void SetSurfaceName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FName Name);
 
-		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FImageId& Imag, FName Name);
+		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FImageId& Image, FName Name, int32 LayerIndex);
 
-		int32 AddVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f&, FName Name);
+		int32 AddVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f& Vector, FName Name, int32 LayerIndex);
 
-		int32 AddScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float, FName Name);
+		int32 AddScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float Scalar, FName Name, int32 LayerIndex);
 
 		int32 AddString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
 

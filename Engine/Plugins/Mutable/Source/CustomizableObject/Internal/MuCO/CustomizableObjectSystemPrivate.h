@@ -392,18 +392,24 @@ struct FInstanceUpdateData
 
 		bool bIsPassThrough = false;
 		bool bIsNonProgressive = false;
+
+		int32 MaterialLayer;
 	};
 
 	struct FVector
 	{
 		FName Name;
 		FLinearColor Vector;
+
+		int32 MaterialLayer;
 	};
 
 	struct FScalar
 	{
 		FName Name;
 		float Scalar;
+		
+		int32 MaterialLayer;
 	};
 
 	struct FSurface

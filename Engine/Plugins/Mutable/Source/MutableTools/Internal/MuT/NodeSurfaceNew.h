@@ -39,9 +39,21 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeMaterial> Material;
 
+		struct FParameterIdentifier
+		{
+			/** Name of the parameter inside the material. */
+			FString ParameterName;
+
+			/** Index of the Material Layer. If it isn't a layered material then -1. */
+			int32 MaterialLayerIndex = -1;
+
+			//TODO: Add the possibility to modify blend parameters not just layer parameters.
+			//ParameterType: Global, Blend or Layer
+		};
+
 		struct FImageData
 		{
-			FString Name;
+			FParameterIdentifier ParameterInfo;
 			FString MaterialName;
 			FString MaterialParameterName;
 			Ptr<NodeImage> Image;
@@ -54,7 +66,7 @@ namespace UE::Mutable::Private
 
 		struct FVectorData
 		{
-			FString Name;
+			FParameterIdentifier ParameterInfo;
 			Ptr<NodeColour> Vector;
 		};
 
@@ -62,7 +74,7 @@ namespace UE::Mutable::Private
 
 		struct FScalar
 		{
-			FString Name;
+			FParameterIdentifier ParameterInfo;
 			Ptr<NodeScalar> Scalar;
 		};
 

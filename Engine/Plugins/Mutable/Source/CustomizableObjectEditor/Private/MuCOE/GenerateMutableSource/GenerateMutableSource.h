@@ -380,10 +380,17 @@ struct FGroupProjectorImageInfo
 	FString TextureName;
 	FString RealTextureName;
 	int32 UVLayout = 0;
+	int32 LayerIndex = -1;
 
-	FGroupProjectorImageInfo(UE::Mutable::Private::NodeImagePtr InImageNode, const FString& InTextureName, const FString& InRealTextureName, UCustomizableObjectNodeMaterialBase* InTypedNodeMat, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> InSurfNode, int32 InUVLayout)
-		: TypedNodeMat(InTypedNodeMat), TextureName(InTextureName), RealTextureName(InRealTextureName),
-		UVLayout(InUVLayout)
+	FGroupProjectorImageInfo(
+		UE::Mutable::Private::NodeImagePtr InImageNode,
+		const FString& InTextureName,
+		const FString& InRealTextureName,
+		UCustomizableObjectNodeMaterialBase* InTypedNodeMat,
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> InSurfNode,
+		int32 InUVLayout,
+		int32 LayerIndex)
+		: TypedNodeMat(InTypedNodeMat), TextureName(InTextureName), RealTextureName(InRealTextureName), UVLayout(InUVLayout), LayerIndex(LayerIndex)
 	{
 		ImageNode = InImageNode;
 		SurfNode = InSurfNode;

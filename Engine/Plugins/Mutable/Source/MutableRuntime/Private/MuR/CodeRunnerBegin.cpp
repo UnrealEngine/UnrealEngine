@@ -840,7 +840,7 @@ namespace UE::Mutable::Private
 								OP::ADDRESS NameAd = Args.name;
 								check(NameAd < (uint32)Program.ConstantStrings.Num());
 								const FString& Name = Program.ConstantStrings[NameAd];
-								Instance->AddImage(0, 0, 0, ImageId, FName(Name) );
+								Instance->AddImage(0, 0, 0, ImageId, FName(Name), Args.LayerIndex);
 							}
 							
 							StoreInstance(Item, Instance);

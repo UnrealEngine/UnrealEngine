@@ -467,17 +467,17 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 
 		for (int32 l = 0; l < SurfaceNew->Images.Num(); ++l)
 		{
-			AddChildFunc(SurfaceNew->Images[l].Image.get(), FString::Printf(TEXT("IMAGE [%s]"), *SurfaceNew->Images[l].Name));
+			AddChildFunc(SurfaceNew->Images[l].Image.get(), FString::Printf(TEXT("IMAGE [%s]"), *SurfaceNew->Images[l].ParameterInfo.ParameterName));
 		}
 
 		for (int32 l = 0; l < SurfaceNew->Vectors.Num(); ++l)
 		{
-			AddChildFunc(SurfaceNew->Vectors[l].Vector.get(), FString::Printf(TEXT("VECTOR [%s]"), *SurfaceNew->Vectors[l].Name));
+			AddChildFunc(SurfaceNew->Vectors[l].Vector.get(), FString::Printf(TEXT("VECTOR [%s]"), *SurfaceNew->Vectors[l].ParameterInfo.ParameterName));
 		}
 
 		for (int32 l = 0; l < SurfaceNew->Scalars.Num(); ++l)
 		{
-			AddChildFunc(SurfaceNew->Scalars[l].Scalar.get(), FString::Printf(TEXT("SCALAR [%s]"), *SurfaceNew->Scalars[l].Name));
+			AddChildFunc(SurfaceNew->Scalars[l].Scalar.get(), FString::Printf(TEXT("SCALAR [%s]"), *SurfaceNew->Scalars[l].ParameterInfo.ParameterName));
 		}
 
 		for (int32 l = 0; l < SurfaceNew->Strings.Num(); ++l)

@@ -39,7 +39,8 @@ namespace UE::Mutable::Private
 				id == other->id &&
 				ExternalId == other->ExternalId &&
 				SharedSurfaceId == other->SharedSurfaceId &&
-				name == other->name;
+				name == other->name &&
+				LayerIndex == other->LayerIndex;
 		}
 		return false;
 	}
@@ -55,6 +56,7 @@ namespace UE::Mutable::Private
 		n->ExternalId = ExternalId;
 		n->SharedSurfaceId = SharedSurfaceId;
 		n->name = name;
+		n->LayerIndex = LayerIndex;
 		return n;
 	}
 
@@ -111,6 +113,7 @@ namespace UE::Mutable::Private
 			Args.ExternalId = ExternalId;
 			Args.SharedSurfaceId = SharedSurfaceId;
 			Args.name = Program.AddConstant(name);
+			Args.LayerIndex = LayerIndex;
 
 			if (instance) Args.instance = instance->linkedAddress;
 

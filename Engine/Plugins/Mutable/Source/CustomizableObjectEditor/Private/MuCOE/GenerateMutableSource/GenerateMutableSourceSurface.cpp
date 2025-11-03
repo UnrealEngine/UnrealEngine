@@ -276,7 +276,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 
 					check(Props.ImagePropertiesIndex != INDEX_NONE);
 					const FString SurfNodeImageName = FString::Printf(TEXT("%d"), Props.ImagePropertiesIndex);
-					SurfNode->Images[ImageIndex].Name = SurfNodeImageName;
+					const int32 LayerIndex = TypedNodeMat->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
+					SurfNode->Images[ImageIndex].ParameterInfo.ParameterName = SurfNodeImageName;
+					SurfNode->Images[ImageIndex].ParameterInfo.MaterialLayerIndex = LayerIndex;
 					SurfNode->Images[ImageIndex].LayoutIndex = -1;
 					SurfNode->Images[ImageIndex].MaterialName = Material->GetName();
 					SurfNode->Images[ImageIndex].MaterialParameterName = Props.TextureParameterName;
@@ -666,11 +668,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 						check(Props.ImagePropertiesIndex != INDEX_NONE);
 						const FString SurfNodeImageName = FString::Printf(TEXT("%d"), Props.ImagePropertiesIndex);
 
-						// Encoding material layer in mutable name
+						// Name and material layer
 						const int32 LayerIndex = TypedNodeMat->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
-						const FString LayerEncoding = LayerIndex != INDEX_NONE ? "-MutableLayerParam:" + FString::FromInt(LayerIndex) : "";
-						
-						SurfNode->Images[ImageIndex].Name = SurfNodeImageName + LayerEncoding;
+						SurfNode->Images[ImageIndex].ParameterInfo.ParameterName = SurfNodeImageName;
+						SurfNode->Images[ImageIndex].ParameterInfo.MaterialLayerIndex = LayerIndex;
 
 						// If we are generating an implicit component (with a passthrough mesh) we don't apply any layout.
 						int32 UVLayout = -1;
@@ -687,7 +688,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 							// Add to the GroupProjectorLODCache to potentially reuse this projection texture in higher LODs
 							ensure(LOD == GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 							GenerationContext.GroupProjectorLODCache.Add(MaterialImageId,
-								FGroupProjectorImageInfo(ImageNode, ImageName, ImageName, TypedNodeMat, SurfNode, UVLayout));
+								FGroupProjectorImageInfo(ImageNode, ImageName, ImageName, TypedNodeMat, SurfNode, UVLayout, LayerIndex));
 						}
 					}
 				}
@@ -696,7 +697,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 					ensure(LOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 					check(ProjectorInfo->SurfNode->Images[ImageIndex].Image == ProjectorInfo->ImageNode);
 					SurfNode->Images[ImageIndex].Image = ProjectorInfo->ImageNode;
-					SurfNode->Images[ImageIndex].Name = ProjectorInfo->TextureName;
+					SurfNode->Images[ImageIndex].ParameterInfo.ParameterName = ProjectorInfo->TextureName;
+					SurfNode->Images[ImageIndex].ParameterInfo.MaterialLayerIndex = ProjectorInfo->LayerIndex;
 					SurfNode->Images[ImageIndex].LayoutIndex = ProjectorInfo->UVLayout;
 				}
 			}
@@ -721,14 +723,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 				{
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
 
-					// Encoding material layer in mutable name
-					if (const int32 LayerIndex = TypedNodeMat->GetParameterLayerIndex(EMaterialParameterType::Vector, VectorIndex); LayerIndex != INDEX_NONE)
-					{
-						VectorName += "-MutableLayerParam:" + FString::FromInt(LayerIndex);
-					}
-
+					const int32 LayerIndex = TypedNodeMat->GetParameterLayerIndex(EMaterialParameterType::Vector, VectorIndex);
+					SurfNode->Vectors[VectorIndex].ParameterInfo.ParameterName = VectorName;
+					SurfNode->Vectors[VectorIndex].ParameterInfo.MaterialLayerIndex = LayerIndex;
 					SurfNode->Vectors[VectorIndex].Vector = ColorNode;
-					SurfNode->Vectors[VectorIndex].Name = VectorName;
 				}
 			}
 		}
@@ -752,19 +750,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 				{
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 
-					// Encoding material layer in mutable name
-					if (const int32 LayerIndex = TypedNodeMat->GetParameterLayerIndex(EMaterialParameterType::Scalar, ScalarIndex); LayerIndex != INDEX_NONE)
-					{
-						ScalarName += "-MutableLayerParam:" + FString::FromInt(LayerIndex);
-					}
-
+					const int32 LayerIndex = TypedNodeMat->GetParameterLayerIndex(EMaterialParameterType::Scalar, ScalarIndex);
 					SurfNode->Scalars[ScalarIndex].Scalar = ScalarNode;
-					SurfNode->Scalars[ScalarIndex].Name = ScalarName;
+					SurfNode->Scalars[ScalarIndex].ParameterInfo.ParameterName = ScalarName;
+					SurfNode->Scalars[ScalarIndex].ParameterInfo.MaterialLayerIndex = LayerIndex;
 				}
 			}
 		}
-
-		
 
 		for (const FString& Tag : TypedNodeMat->GetEnableTags(&GenerationContext.MacroNodesStack))
 		{

@@ -1756,6 +1756,8 @@ enum class ECustomizableObjectVersions : int32
 
 	AddBonePosePriority,
 
+	RemovedMaterialLayerEncoding,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

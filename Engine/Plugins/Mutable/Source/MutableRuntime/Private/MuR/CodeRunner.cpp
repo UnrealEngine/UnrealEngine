@@ -563,7 +563,7 @@ namespace UE::Mutable::Private
                     check(  nameAd < (uint32)Program.ConstantStrings.Num() );
                     const FString& Name = Program.ConstantStrings[ nameAd ];
 
-                    Result->AddVector( 0, 0, 0, value, FName(Name) );
+                    Result->AddVector( 0, 0, 0, value, FName(Name), Args.LayerIndex );
                 }
                 StoreInstance( Item, Result );
                 break;
@@ -608,7 +608,7 @@ namespace UE::Mutable::Private
                     check(  nameAd < (uint32)Program.ConstantStrings.Num() );
                     const FString& Name = Program.ConstantStrings[ nameAd ];
 
-                    Result->AddScalar( 0, 0, 0, value, FName(Name));
+                    Result->AddScalar( 0, 0, 0, value, FName(Name), Args.LayerIndex);
                 }
                 StoreInstance( Item, Result );
                 break;
@@ -1005,7 +1005,7 @@ namespace UE::Mutable::Private
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
-					Result->AddImage(0, 0, 0, ImageId, FName(Name) );
+					Result->AddImage(0, 0, 0, ImageId, FName(Name), Args.LayerIndex);
                 }
                 StoreInstance( Item, Result );
                 break;

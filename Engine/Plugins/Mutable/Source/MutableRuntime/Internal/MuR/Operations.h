@@ -1103,6 +1103,7 @@ namespace UE::Mutable::Private
 			int32 SharedSurfaceId;
 
             ADDRESS name;
+			int32 LayerIndex; // Will be removed in UE-351597.
         };
 
 		struct InstanceAddExtensionDataArgs

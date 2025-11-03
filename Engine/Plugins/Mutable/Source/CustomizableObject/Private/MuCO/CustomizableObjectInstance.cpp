@@ -5942,65 +5942,13 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					for (int32 VectorIndex = 0; VectorIndex < Surface.VectorCount; ++VectorIndex)
 					{
 						const FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors[Surface.FirstVector + VectorIndex];
-
-						// Decoding Material Layer from Mutable parameter name
-						FString EncodingString = "-MutableLayerParam:";
-
-						FString VectorName = Vector.Name.ToString();
-						int32 EncodingPosition = VectorName.Find(EncodingString);
-						int32 LayerIndex = -1;
-
-						if (EncodingPosition == INDEX_NONE)
-						{
-							MutableMaterialPlaceholder.AddParam(
-								FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Vector.Name), -1, Vector.Vector));
-						}
-						else
-						{
-							//Getting layer index
-							int32 LayerPosition = VectorName.Len() - (EncodingPosition + EncodingString.Len());
-							FString IndexString = VectorName.RightChop(VectorName.Len() - LayerPosition);
-							LayerIndex = FCString::Atof(*IndexString);
-
-							//Getting parameter name
-							FString Sufix = EncodingString + FString::FromInt(LayerIndex);
-							VectorName.RemoveFromEnd(Sufix);
-
-							MutableMaterialPlaceholder.AddParam(
-								FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(VectorName), LayerIndex, Vector.Vector));
-						}
+						MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Vector.Name), Vector.MaterialLayer, Vector.Vector));
 					}
 
 					for (int32 ScalarIndex = 0; ScalarIndex < Surface.ScalarCount; ++ScalarIndex)
 					{
 						const FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars[Surface.FirstScalar + ScalarIndex];
-
-						// Decoding Material Layer from Mutable parameter name
-						FString EncodingString = "-MutableLayerParam:";
-
-						FString ScalarName = Scalar.Name.ToString();
-						int32 EncodingPosition = ScalarName.Find(EncodingString);
-						int32 LayerIndex = -1;
-
-						if (EncodingPosition == INDEX_NONE)
-						{
-							MutableMaterialPlaceholder.AddParam(
-								FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Scalar.Name), -1, Scalar.Scalar));
-						}
-						else
-						{
-							//Getting layer index
-							int32 LayerPosition = ScalarName.Len() - (EncodingPosition + EncodingString.Len());
-							FString IndexString = ScalarName.RightChop(ScalarName.Len() - LayerPosition);
-							LayerIndex = FCString::Atof(*IndexString);
-
-							//Getting parameter name
-							FString Sufix = EncodingString + FString::FromInt(LayerIndex);
-							ScalarName.RemoveFromEnd(Sufix);
-
-							MutableMaterialPlaceholder.AddParam(
-								FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(ScalarName), LayerIndex, Scalar.Scalar));
-						}
+						MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Scalar.Name), Scalar.MaterialLayer, Scalar.Scalar));
 					}
 				}
 
@@ -6208,7 +6156,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 										}
 									}
 									
-									TextureCache.Add(TextureCacheKey, MutableTexture);						
+									TextureCache.Add(TextureCacheKey, MutableTexture);
 								}
 								else
 								{
@@ -6226,28 +6174,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								NewGeneratedTextures.Add(TextureData);
 							}
 
-							// Decoding Material Layer from Mutable parameter name
-							FString ImageName = Image->Name.ToString();
-							FString EncodingString = "-MutableLayerParam:";
-
-							int32 EncodingPosition = ImageName.Find(EncodingString);
-							int32 LayerIndex = -1;
-
-							if (EncodingPosition == INDEX_NONE)
-							{
-								MutableMaterialPlaceholder.AddParam(
-									FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(*Props.TextureParameterName, -1, TextureData));
-							}
-							else
-							{
-								//Getting layer index
-								int32 LayerPosition = ImageName.Len() - (EncodingPosition + EncodingString.Len());
-								FString IndexString = ImageName.RightChop(ImageName.Len() - LayerPosition);
-								LayerIndex = FCString::Atof(*IndexString);
-
-								MutableMaterialPlaceholder.AddParam(
-									FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(*Props.TextureParameterName, LayerIndex, TextureData));
-							}
+							MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(*Props.TextureParameterName, Image->MaterialLayer, TextureData));
 						}
 						else
 						{
@@ -6347,6 +6274,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					{
 						for (const FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam& Param : MutableMaterialPlaceholder.GetParams())
 						{
+							//TODO: Add the possibility to modify blend parameters not just layer parameters.
 							switch (Param.Type)
 							{
 							case FMutableMaterialPlaceholder::EPlaceHolderParamType::Vector:
