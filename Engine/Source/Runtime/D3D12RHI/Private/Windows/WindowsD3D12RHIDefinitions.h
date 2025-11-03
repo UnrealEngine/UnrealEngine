@@ -4,6 +4,8 @@
 
 #include "D3D12ThirdParty.h"
 
+#define UE_D3D12_SDK_VERSION (D3D12_SDK_VERSION)
+
 #define D3D12RHI_DEFAULT_NUM_BACKBUFFER 3
 
 // Windows uses the graphics command list interface for the copy queue.

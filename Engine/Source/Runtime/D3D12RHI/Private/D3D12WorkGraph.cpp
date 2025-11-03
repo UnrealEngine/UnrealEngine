@@ -248,7 +248,7 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 	RootArgStrideInBytes = ((RootArgStrideInBytes + 15) & ~15);
 	MaxRootArgOffset = RootArgOffsets.Last();
 
-#if D3D12_SDK_VERSION < 616
+#if UE_D3D12_SDK_VERSION < 616
 	WorkGraphSubobject->Finalize();
 #endif
 
