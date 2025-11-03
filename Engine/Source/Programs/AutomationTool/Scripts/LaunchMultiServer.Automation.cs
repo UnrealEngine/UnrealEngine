@@ -576,10 +576,10 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
                         ++LaunchedClientCount;
                         if (MaxClientCount != 0 && LaunchedClientCount >= MaxClientCount)
                         {
-                            break;
+							return;
                         }
 					}                
-                }
+				}
             }
 		}
 
