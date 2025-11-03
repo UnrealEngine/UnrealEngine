@@ -2038,7 +2038,7 @@ namespace uLang
             }
             const CUTF8StringView CommentText = AsStringView(Snippet.Text);
             Capture.String.Append(CommentText);
-            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Comment::EType::line, CommentText, AsLocus(Snippet)));
+            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Verse::Vst::Comment::EType::line, CommentText, AsLocus(Snippet)));
         }
 
         //-------------------------------------------------------------------------------------------------
@@ -2050,7 +2050,7 @@ namespace uLang
             }
             const CUTF8StringView CommentText = AsStringView(Snippet.Text);
             Capture.String.Append(CommentText);
-            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Comment::EType::block, CommentText, AsLocus(Snippet)));
+            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Verse::Vst::Comment::EType::block, CommentText, AsLocus(Snippet)));
         }
 
         //-------------------------------------------------------------------------------------------------
@@ -2062,7 +2062,7 @@ namespace uLang
             }
             const CUTF8StringView CommentText = AsStringView(Snippet.Text);
             Capture.String.Append(CommentText);
-            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Comment::EType::ind, CommentText, AsLocus(Snippet)));
+            Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(Verse::Vst::Comment::EType::ind, CommentText, AsLocus(Snippet)));
         }
 
         //-------------------------------------------------------------------------------------------------

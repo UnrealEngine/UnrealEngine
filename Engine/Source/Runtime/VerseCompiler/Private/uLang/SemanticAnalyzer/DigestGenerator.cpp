@@ -185,8 +185,8 @@ private:
         if (!View.StartsWith(LocalHost))
         {
             // Create a convenience full path comment for the module
-            TSRef<Comment> ImportPathComment = TSRef<Comment>::New(
-                Comment::EType::line,
+            TSRef<Verse::Vst::Comment> ImportPathComment = TSRef<Verse::Vst::Comment>::New(
+                Verse::Vst::Comment::EType::line,
                 CUTF8String("# Module import path: %s", *ModuleImportPath),
                 NullWhence());
             ImportPathComment->SetNewLineAfter(true);
@@ -1824,7 +1824,7 @@ private:
             // Replace doc comments with line comments in the digest, regardless of whether it includes epic_internal definitions.
             for (const CUTF8String& CommentString : ReformatDocCommentAsComments(TextValue.GetValue()))
             {
-                TSRef<Comment> NewComment = TSRef<Comment>::New(Comment::EType::line, CommentString, NullWhence());
+                TSRef<Verse::Vst::Comment> NewComment = TSRef<Verse::Vst::Comment>::New(Verse::Vst::Comment::EType::line, CommentString, NullWhence());
                 NewComment->SetNumNewLinesAfter(1);
                 Attributable->AppendPrefixComment(NewComment);
             }
