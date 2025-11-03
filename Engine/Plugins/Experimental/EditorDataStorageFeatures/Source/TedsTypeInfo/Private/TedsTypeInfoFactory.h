@@ -35,8 +35,10 @@ class UTypeInfoFactory final : public UEditorDataStorageFactory
 	GENERATED_BODY()
 
 public:
-	static const FName TypeTableName;
+	static const FName PropertyTableName;
 	static const FName ClassSetupActionName;
+	static const FName ClassHierarchyName;
+	static const FName PropertyHierarchyName;
 
 	virtual ~UTypeInfoFactory() override = default;
 
@@ -48,8 +50,6 @@ public:
 	void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	//~ End UEditorDataStorageFactory interface
 
-	UE::Editor::DataStorage::TableHandle GetTypeTable() const;
-
 	TEDSTYPEINFO_API void ClearAllTypeInfo();
 	TEDSTYPEINFO_API void RefreshAllTypeInfo();
 
@@ -60,10 +60,11 @@ private:
 	template <class Type>
 	void PopulateTypeInfo();
 
-	template <class TypeToClear>
+	template <class TagToClear>
 	void ClearTypeInfoByTag();
 
-	bool TryAddTypeInfoRow(const UStruct* TypeInfo);
+	bool TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* InTypeInfo, UE::Editor::DataStorage::RowHandle& OutTypeRowHandle);
+	void AddPropertyInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle, const UStruct* InTypeInfo);
 
 	bool FilterStructInfo(const UStruct* StructInfo);
 	bool FilterClassInfo(const UClass* ClassInfo);
@@ -74,11 +75,14 @@ private:
 	void AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo);
 	void AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo);
 
+	void AddCommonPropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowhandle,
+		UE::Editor::DataStorage::RowHandle PropertyRowhandle, const FProperty* InPropertyInfo);
+
 	bool bRefreshTypeInfoQueued = false;
 
-	const UE::Editor::DataStorage::IHierarchyAccessInterface* ClassHierarchyAccessInterface = nullptr;
-
 	UE::Editor::DataStorage::TableHandle TypeTable = UE::Editor::DataStorage::InvalidTableHandle;
+	UE::Editor::DataStorage::TableHandle PropertyTable = UE::Editor::DataStorage::InvalidTableHandle;
+	UE::Editor::DataStorage::FHierarchyHandle PropertyHierarchyHandle;
 };
 
 namespace UE::Editor::DataStorage
