@@ -229,8 +229,9 @@ public:
 	 */
 	void WaitOnPath(FStringView LocalPath);
 	/**
-	 * Empty the cache read from disk and the cache used to write to disk. Disable further caching.
-	 * Used to save memory when cooking after the scan is complete.
+	 * Saves the current cache state to disk, then empties the caches holding data read from disk and new data to be 
+	 * written to disk. Disables further caching. Used to save memory when cooking after the scan is complete.
+	 * Saving is best-effort and may fail if the cache files are open for read on the system.
 	*/
 	void ClearCache();
 
@@ -407,8 +408,12 @@ private:
 	 * should be saved, for later saving outside of the critical section.
 	 */
 	void TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave);
-	/** Save cache file for the assetdatas read from package headers, possibly sharded into multiple files. */
-	void SaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave);
+	/** 
+	* Tries to save the cache file for the assetdatas read from package headers, possibly sharded into multiple files. 
+	* If the save fails, bRequestSaveOnFailure specifies whether a save will be requested again to be handled in a future gatherer tick.
+	* Returns whether the save was successful or not.
+	*/
+	bool TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave, bool bRequestSaveOnFailure = false);
 	/**
 	 * If the CacheFilename/AssetsToSave are non empty, save the cache file. 
 	 * This function reads the read-only-after-creation data from each FDiskCachedAssetData*, but otherwise does not use
@@ -601,16 +606,14 @@ private:
 	/** How many uncached asset files had been discovered at the last async cache save */
 	int32 LastCacheSaveNumUncachedAssetFiles;
 	/**
-	 * Incremented when a thread is in the middle of saving any cache and therefore the cache cannot be deleted,
-	 * decremented when the thread is done. Only incremented when bCacheEnabled has been recently confirmed to be true.
-	 */
-	int32 CacheInUseCount;
-	/**
 	 * True if the current TickInternal is synchronous, which may be because !IsSynchronous or because the game thread has
 	 * taken over the tick for a synchronous function.
 	 */
 	bool bSynchronousTick;
-	/** True when a thread is saving an async cache and so another save of the cache should not be triggered. */
+	/** 
+	* True when a thread is saving an async cache and therefore the cache cannot be deleted.
+	* This value resets after the save attempt has completed regardless of whether it was successful or not. 
+	*/
 	bool bIsSavingAsyncCache;
 	/** Packages can be marked for retry up until bInitialPluginsLoaded is set. After it is set, we retry them once. */
 	bool bFlushedRetryFiles;

@@ -338,7 +338,7 @@ TArray<FString> FGatherSettings::FindShardedCacheFiles() const
 
 FGatherSettings GGatherSettings;
 
-#define CACHEFILE_SYSTEMWIDE_WRITELOCK WITH_EDITOR && PLATFORM_WINDOWS
+#define CACHEFILE_SYSTEMWIDE_WRITELOCK WITH_EDITOR
 
 #if CACHEFILE_SYSTEMWIDE_WRITELOCK
 // Attempts to lock a system-wide mutex guarding the writing of AssetRegistry cache files. If already locked, no waiting occurs.
@@ -3821,7 +3821,6 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	, bIsAdditionalMountSearchInProgress(false)
 	, bGatherOnGameThreadOnly(false)
 	, LastCacheSaveNumUncachedAssetFiles(0)
-	, CacheInUseCount(0)
 	, bIsSavingAsyncCache(false)
 	, bFlushedRetryFiles(false)
 {
@@ -4082,15 +4081,11 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 		if (bContributeToCacheSave)
 		{
 			TryReserveSaveCache(bShouldSaveCache, AssetsToSave);
-			if (bShouldSaveCache)
-			{
-				CacheInUseCount++;
-			}
 		}
 	}
 	if (bShouldSaveCache)
 	{
-		SaveCacheFile(AssetsToSave);
+		TrySaveCacheFile(AssetsToSave, true /*bRequestSaveOnFailure*/);
 	}
 	return Result;
 }
@@ -4114,7 +4109,7 @@ UE::AssetRegistry::Impl::EGatherStatus FAssetDataGatherer::TryTickOnBackgroundTh
 	return Status;
 }
 
-void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
+bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave, bool bRequestSaveOnFailure)
 {
 	using namespace UE::AssetDataGather::Private;
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Save Cache")
@@ -4124,6 +4119,7 @@ void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAsset
 	const int32 CacheShards = FMath::RoundUpToPowerOfTwo(FMath::Min((AssetsToSave.Num() + CacheShardAssetCount-1) / CacheShardAssetCount, MaxShards));
 	const int32 ShardMask = CacheShards - 1;
 	std::atomic<int64> TotalCacheSize{0};
+	bool bSuccess = true;
 
 	TArray<TArray<TPair<FName, FDiskCachedAssetData*>>> DataPerShard;
 	{
@@ -4165,57 +4161,66 @@ void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAsset
 		FPlatformProcess::Sleep(static_cast<float>(LastCacheWriteTime + WaitTimeBeforeReopen - CurrentTime));
 	}
 
+#if CACHEFILE_SYSTEMWIDE_WRITELOCK
 	// Attempt to get exclusive write access to the cache files. If we cannot, skip writing
 	// and try again next tick. Failing to get the lock here means another process 
 	// is currently writing so we avoid the possibility of never writing cache files 
-#if CACHEFILE_SYSTEMWIDE_WRITELOCK
 	UE::FPlatformSystemWideMutex CacheFilesLock = TryLockSystemWideCacheFilesWrites();
 	if (!CacheFilesLock.IsValid())
 	{
-		return;
-	}
-#endif
-
-	ParallelFor(CacheShards, [this, &AssetsToSave, &TotalCacheSize, &DataPerShard, ShardMask](int32 Shard) 
-	{
-		TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
-		FString Filename = FString::Printf(TEXT("%s_%d.bin"), *GGatherSettings.GetCacheBaseFilename(), Shard);
-		int64 CacheSize = SaveCacheFileInternal(Filename, ShardData);
-		TotalCacheSize += CacheSize;
-	}, EParallelForFlags::BackgroundPriority);
-
-	UE_LOG(LogAssetRegistry, Display, TEXT("Asset registry cache written as %.1f MiB to %s_*.bin"), 
-		static_cast<float>(TotalCacheSize)/1024.f/1024.f, *GGatherSettings.GetCacheBaseFilename());
-	// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
-	IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
-		true /* EvenReadOnly */, true /* Quiet */);
-	IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
-		false /* bRequireExists */, true /* Tree */);
-
-	// Delete any other shards if number of shards was reduced
-	TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
-	for (const FString& CacheFile : CacheFiles)
-	{
-		FStringView BaseName = FPathViews::GetBaseFilename(CacheFile);
-		if (int32 Index; BaseName.FindLastChar('_', Index))
+		bSuccess = false;
+		if (bRequestSaveOnFailure)
 		{
-			BaseName.MidInline(Index+1);
-			int32 Suffix = 0;
-			LexFromString(Suffix, BaseName);
-			if (Suffix >= CacheShards)
+			RequestAsyncCacheSave();
+		}
+		// Intentionally fall-through to perform necessary cleanup
+	}
+	else
+#endif
+	{
+		ParallelFor(CacheShards, [this, &AssetsToSave, &TotalCacheSize, &DataPerShard, ShardMask](int32 Shard)
+		{
+			TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
+			FString Filename = FString::Printf(TEXT("%s_%d.bin"), *GGatherSettings.GetCacheBaseFilename(), Shard);
+			int64 CacheSize = SaveCacheFileInternal(Filename, ShardData);
+			TotalCacheSize += CacheSize;
+		}, EParallelForFlags::BackgroundPriority);
+
+		UE_LOG(LogAssetRegistry, Display, TEXT("Asset registry cache written as %.1f MiB to %s_*.bin"),
+			static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
+		// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
+		IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
+			true /* EvenReadOnly */, true /* Quiet */);
+		IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
+			false /* bRequireExists */, true /* Tree */);
+
+		// Delete any other shards if number of shards was reduced
+		TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
+		for (const FString& CacheFile : CacheFiles)
+		{
+			FStringView BaseName = FPathViews::GetBaseFilename(CacheFile);
+			if (int32 Index; BaseName.FindLastChar('_', Index))
 			{
-				IFileManager::Get().Delete(*CacheFile);
+				BaseName.MidInline(Index + 1);
+				int32 Suffix = 0;
+				LexFromString(Suffix, BaseName);
+				if (Suffix >= CacheShards)
+				{
+					IFileManager::Get().Delete(*CacheFile);
+				}
 			}
 		}
+
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		LastCacheWriteTime = FPlatformTime::Seconds();
 	}
 
 	FScopedGatheringPause ScopedPause(*this);
 	FGathererScopeLock TickScopeLock(&TickLock);
+	check(bIsSavingAsyncCache);
 	bIsSavingAsyncCache = false;
-	check(CacheInUseCount > 0);
-	CacheInUseCount--;
-	FGathererScopeLock ResultsScopeLock(&ResultsLock);
-	LastCacheWriteTime = FPlatformTime::Seconds();
+
+	return bSuccess;
 }
 
 FAssetDataGatherer::FScopedGatheringPause::FScopedGatheringPause(const FAssetDataGatherer& InOwner)
@@ -4894,14 +4899,19 @@ void FAssetDataGatherer::WaitOnPath(FStringView InPath)
 
 void FAssetDataGatherer::ClearCache()
 {
-	bool bCacheIsInUseOnOtherThread = false;
+	bool bOtherThreadIsSavingAsyncCache = false;
 	bool bWasCacheEnabled = false;
+	bool bShouldSaveCache = false;
+	TArray<TPair<FName, FDiskCachedAssetData*>> AssetsToSave;
 	{
 		FGathererScopeLock TickScopeLock(&TickLock);
+		// Must be done before we disable writing
+		TryReserveSaveCache(bShouldSaveCache, AssetsToSave);
+
 		bWasCacheEnabled = bCacheWriteEnabled || bCacheReadEnabled;
 		bCacheWriteEnabled = false;
 		bCacheReadEnabled = false;
-		bCacheIsInUseOnOtherThread = CacheInUseCount > 0;
+		bOtherThreadIsSavingAsyncCache = bIsSavingAsyncCache && !bShouldSaveCache;
 	}
 
 	if (!bWasCacheEnabled)
@@ -4910,14 +4920,20 @@ void FAssetDataGatherer::ClearCache()
 	}
 
 	// Wait for any cache saves to complete because saves read the cache data we are about to delete.
-	// Saves are executed outside of the lock, but they indicate they are in progress by incrementing CacheInUseCount.
-	// CacheInUseCount is no longer incremented after bCacheEnabled=false which we set above, so starvation should not be possible.
-	while (bCacheIsInUseOnOtherThread)
+	// Saves are executed outside of the lock, but they indicate they are in progress by setting bIsSavingAsyncCache=true.
+	// bIsSavingAsyncCache cannot be set to true after bCacheWriteEnabled=false which we set above, so starvation should not be possible.
+	while (bOtherThreadIsSavingAsyncCache)
 	{
 		constexpr float WaitForSaveCompleteTime = .001f;
 		FPlatformProcess::Sleep(WaitForSaveCompleteTime);
 		FGathererScopeLock TickScopeLock(&TickLock);
-		bCacheIsInUseOnOtherThread = CacheInUseCount > 0;
+		bOtherThreadIsSavingAsyncCache = bIsSavingAsyncCache;
+	}
+
+	if (bShouldSaveCache)
+	{
+		// If this save fails, we don't re-attempt it and accept we couldn't write out the latest state
+		TrySaveCacheFile(AssetsToSave);
 	}
 
 	{
