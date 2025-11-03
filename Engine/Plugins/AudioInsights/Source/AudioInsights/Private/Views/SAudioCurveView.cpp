@@ -338,7 +338,7 @@ void SAudioCurveView::SetCurvesPointData(TSharedPtr<TMap<uint64, TArray<FCurvePo
 {
 	PointDataPerCurve = InPointDataPerCurve;
 
-	if (AutoRangeYAxis.Get())
+	if (PointDataPerCurve.IsValid() && AutoRangeYAxis.Get())
 	{
 		UpdateYDataRange();
 	}
