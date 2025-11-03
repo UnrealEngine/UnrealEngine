@@ -33,6 +33,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
+#include "SControlRigDragDropBox.h"
+#include "Editor/ControlRigShowSchematicViewportOverride.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigModuleDetails"
 
@@ -120,6 +123,8 @@ static UControlRigBlueprint* RigModuleDetails_GetBlueprintFromRig(UModularRig* I
 
 void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	using namespace UE::ControlRigEditor;
+
 	PerModuleInfos.Reset();
 
 	TArray<TWeakObjectPtr<UObject>> DetailObjects;
@@ -392,21 +397,44 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				const FText Label = FText::FromString(Connector.Name);
 				bool bIsArrayConnector = IsArrayConnector[ConnectorIndex].Get(false);
 
-				FRigHierarchyTreeDelegates RigTreeDelegates;
-				RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateLambda([WeakThisPtr]() -> const URigHierarchy*
+				const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[0].ModuleName.ToString(), Connector.Name);
+				const FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
+
+				TOptional<TArray<FRigElementKey>> TargetKeys;
+				for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
 				{
-					if (TSharedPtr<FRigModuleInstanceDetails> StrongThis = WeakThisPtr.Pin())
+					if(const UControlRigBlueprint* Blueprint = PerModuleInfos[ModuleIndex].GetBlueprint())
 					{
-						if (!StrongThis->PerModuleInfos.IsEmpty())
+						const TArray<FRigElementKey> CurrentTargets = Blueprint->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
+						if (!TargetKeys.IsSet())
 						{
-							if (UModularRig* ModularRig = StrongThis->PerModuleInfos[0].GetModularRig())
+							TargetKeys = CurrentTargets;
+						}
+						else
+						{
+							const TArray<FRigElementKey>& FlatKeys = TargetKeys.GetValue();
+							if(FlatKeys.Num() != CurrentTargets.Num())
 							{
-								return ModularRig->GetHierarchy();
+								TargetKeys.Reset();
+								break;
+							}
+
+							for(int32 TargetKeyIndex = 0; TargetKeyIndex < CurrentTargets.Num(); TargetKeyIndex++)
+							{
+								if(FlatKeys[TargetKeyIndex] != CurrentTargets[TargetKeyIndex])
+								{
+									TargetKeys.Reset();
+									break;
+								}
+							}
+
+							if(!TargetKeys.IsSet())
+							{
+								break;
 							}
 						}
 					}
-					return nullptr;
-				});
+				}
 
 				static const FSlateBrush* PrimaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorPrimary");
 				static const FSlateBrush* SecondaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorSecondary");
@@ -414,97 +442,63 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 				const FSlateBrush* IconBrush = Connector.IsPrimary() ? PrimaryBrush : (Connector.IsOptional() ? OptionalBrush : SecondaryBrush);
 
-				TSharedRef<SVerticalBox> ValueContentVerticalBox = SNew(SVerticalBox);
-
-				TOptional<TArray<FRigElementKey>> TargetKeys;
-				if (PerModuleInfos.Num() >= 1)
-				{
-					for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
-					{
-						const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[ModuleIndex].ModuleName.ToString(), Connector.Name);
-						FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-						if(const UControlRigBlueprint* Blueprint = PerModuleInfos[ModuleIndex].GetBlueprint())
-						{
-							const TArray<FRigElementKey> CurrentTargets = Blueprint->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
-							if (!TargetKeys.IsSet())
-							{
-								TargetKeys = CurrentTargets;
-							}
-							else
-							{
-								const TArray<FRigElementKey>& FlatKeys = TargetKeys.GetValue();
-								if(FlatKeys.Num() != CurrentTargets.Num())
-								{
-									TargetKeys.Reset();
-									break;
-								}
-
-								for(int32 TargetKeyIndex = 0; TargetKeyIndex < CurrentTargets.Num(); TargetKeyIndex++)
-								{
-									if(FlatKeys[TargetKeyIndex] != CurrentTargets[TargetKeyIndex])
-									{
-										TargetKeys.Reset();
-										break;
-									}
-								}
-
-								if(!TargetKeys.IsSet())
-								{
-									break;
-								}
-							}
-						}
-					}
-				}
-
-				const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[0].ModuleName.ToString(), Connector.Name);
-				FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-
 				const FText TooltipText = GetTooltipForConnector(ConnectorKey);
+				const EVerticalAlignment ContentVerticalAlignment = bIsArrayConnector ? VAlign_Top : VAlign_Center;
+				const float MarginTop = bIsArrayConnector ? 6.f : 2.f;
 
 				FDetailWidgetRow& ConnectorRow = ConnectionsCategory.AddCustomRow(Label)
 				.NameContent()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Top)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
 				[
-					SNew(SHorizontalBox)
-					.ToolTipText(TooltipText)
+					SNew(SControlRigDragDropBox)
+					.OnDragDetected(this, &FRigModuleInstanceDetails::OnConnectorDragDetected, ConnectorKey)
+					[
+						SNew(SHorizontalBox)
+						.ToolTipText(TooltipText)
 
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(0.f, 0.f, 4.f, 0.f)
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Top)
-					[
-						SNew(SImage)
-						.Image(IconBrush)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.DesiredSizeOverride(FVector2D(16, 16))
-					]
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.f, MarginTop, 2.f, 2.f)
+						.HAlign(HAlign_Left)
+						.VAlign(ContentVerticalAlignment)
+						[
+							SNew(SImage)
+							.Image(IconBrush)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.DesiredSizeOverride(FVector2D(16, 16))
+						]
 									
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(0.f, 0.f, 0.f, 0.f)
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Top)
-					[
-						SNew(STextBlock)
-						.Text(Label)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.IsEnabled(true)
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.f, MarginTop, 2.f, 2.f)
+						.HAlign(HAlign_Left)
+						.VAlign(ContentVerticalAlignment)
+						[
+							SNew(STextBlock)
+							.Text(Label)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.IsEnabled(true)
+						]			
 					]
 				];
 
 				if(TargetKeys.IsSet())
 				{
-					TSharedPtr<SHorizontalBox> HorizontalBox;
-					
-					ConnectorRow
-					.ValueContent()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					[
-						SAssignNew(HorizontalBox, SHorizontalBox)
+					FRigHierarchyTreeDelegates RigTreeDelegates;
+					RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateLambda([WeakThisPtr]() -> const URigHierarchy*
+						{
+							if (TSharedPtr<FRigModuleInstanceDetails> StrongThis = WeakThisPtr.Pin())
+							{
+								if (UModularRig* ModularRig = StrongThis->PerModuleInfos[0].GetModularRig())
+								{
+									return ModularRig->GetHierarchy();
+								}
+							}
+							return nullptr;
+						});
+
+					const TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox)
 						.ToolTipText(TooltipText)
 
 						+SHorizontalBox::Slot()
@@ -519,7 +513,14 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							.Targets(TargetKeys.GetValue())
 							.OnSetTargetArray(FRigConnectorTargetWidget_SetTargetArray::CreateSP(this, &FRigModuleInstanceDetails::OnConnectorTargetChanged, Connector))
 							.RigTreeDelegates(RigTreeDelegates)
-						]
+						];
+					
+					ConnectorRow
+					.ValueContent()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						HorizontalBox
 					];
 
 					if(!bIsArrayConnector)
@@ -1450,6 +1451,30 @@ FReply FRigModuleInstanceDetails::OnClearTargetsForArrayConnector(const FString 
 	}
 	PropertyUtilities->RequestForceRefresh();
 	return FReply::Handled();
+}
+
+FReply FRigModuleInstanceDetails::OnConnectorDragDetected(
+	const FGeometry& MyGeometry, 
+	const FPointerEvent& MouseEvent, 
+	const FRigElementKey ElementKey)
+{
+	const FRigHierarchyKey HierarchyKey = FRigHierarchyKey(ElementKey);
+	if (HierarchyKey.IsValid())
+	{
+		GEditor->GetTimerManager()->SetTimerForNextTick([WeakThis = AsWeak(), this]
+			{
+				if (WeakThis.IsValid())
+				{
+					constexpr bool bShowSchemanticViewport = true;
+					ShowSchematicViewportOverride.OverrideDuringDragDrop(bShowSchemanticViewport);
+				}
+			});
+
+		const TSharedRef<FRigHierarchyElementDragDropOp> DragDropOp = FRigHierarchyElementDragDropOp::New({ HierarchyKey });
+		return FReply::Handled().BeginDragDrop(DragDropOp);
+	}
+
+	return FReply::Unhandled();
 }
 
 FText FRigModuleInstanceDetails::GetTooltipForConnector(const FRigElementKey& ConnectorKey)

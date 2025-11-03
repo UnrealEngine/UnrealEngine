@@ -7,7 +7,7 @@
 
 namespace UE::ControlRigEditor
 {
-	void FModularRigHierarchyShowSchematicViewportOverride::OverrideDuringDragDrop(const bool bOverrideShowSchematicViewport)
+	void FControlRigShowSchematicViewportOverride::OverrideDuringDragDrop(const bool bOverrideShowSchematicViewport)
 	{
 		const bool bDragDropping = FSlateApplication::Get().IsDragDropping();
 		if (bDragDropping && !TickerHandle.IsValid())

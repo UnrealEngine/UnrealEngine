@@ -13,7 +13,7 @@ class IControlRigBaseEditor;
 
 class SRigModuleAssetBrowser : public SBox
 {
-	using FModularRigHierarchyShowSchematicViewportOverride = UE::ControlRigEditor::FModularRigHierarchyShowSchematicViewportOverride;
+	using FControlRigShowSchematicViewportOverride = UE::ControlRigEditor::FControlRigShowSchematicViewportOverride;
 
 public:
 	SLATE_BEGIN_ARGS(SRigModuleAssetBrowser) {}
@@ -46,7 +46,7 @@ private:
 	TSharedPtr<SBox> AssetBrowserBox;
 
 	/** Overrides the per project per user schematic viewport visibility */
-	FModularRigHierarchyShowSchematicViewportOverride ShowSchematicViewportOverride;
+	FControlRigShowSchematicViewportOverride ShowSchematicViewportOverride;
 
 	friend class FControlRigBaseEditor;
 };

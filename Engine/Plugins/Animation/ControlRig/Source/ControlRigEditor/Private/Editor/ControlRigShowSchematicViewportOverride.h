@@ -8,7 +8,7 @@
 namespace UE::ControlRigEditor
 {
 	/** Utility to override per project per user settings schematic viewport visibility */
-	struct FModularRigHierarchyShowSchematicViewportOverride
+	struct FControlRigShowSchematicViewportOverride
 	{
 		/** 
 		 * Overrides the schematic viewport visibililty during a drag drop op.

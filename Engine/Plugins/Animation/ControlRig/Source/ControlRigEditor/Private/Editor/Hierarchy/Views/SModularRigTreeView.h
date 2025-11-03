@@ -15,7 +15,7 @@ class FModularRigHierarchyTreeElement;
 
 class SModularRigTreeView : public STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
-	using FModularRigHierarchyShowSchematicViewportOverride = UE::ControlRigEditor::FModularRigHierarchyShowSchematicViewportOverride;
+	using FControlRigShowSchematicViewportOverride = UE::ControlRigEditor::FControlRigShowSchematicViewportOverride;
 
 public:
 
@@ -110,7 +110,7 @@ private:
 	TAttribute<FText> FilterText;
 
 	/** Overrides the per project per user schematic viewport visibility */
-	FModularRigHierarchyShowSchematicViewportOverride ShowSchematicViewportOverride;
+	FControlRigShowSchematicViewportOverride ShowSchematicViewportOverride;
 
 	friend class SModularRigHierarchy;
 };
