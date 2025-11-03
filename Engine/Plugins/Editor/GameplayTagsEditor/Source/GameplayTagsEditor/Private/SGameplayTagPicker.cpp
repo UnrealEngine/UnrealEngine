@@ -15,6 +15,7 @@
 #include "PropertyHandle.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "GameplayTagsEditorModule.h"
+#include "GameplayTagsModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SAddNewGameplayTagWidget.h"
 #include "SRenameGameplayTagDialog.h"
@@ -111,7 +112,7 @@ void SGameplayTagPicker::Construct(const FArguments& InArgs)
 
 	PostUndoRedoDelegateHandle = FEditorDelegates::PostUndoRedo.AddSP(this, &SGameplayTagPicker::OnPostUndoRedo);
 	
-	UGameplayTagsManager::OnEditorRefreshGameplayTagTree.AddSP(this, &SGameplayTagPicker::RefreshOnNextTick);
+	IGameplayTagsModule::OnGameplayTagTreeChanged.AddSP(this, &SGameplayTagPicker::RefreshOnNextTick);
 	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
 
 	GetFilteredGameplayRootTags(RootFilterString, TagItems);

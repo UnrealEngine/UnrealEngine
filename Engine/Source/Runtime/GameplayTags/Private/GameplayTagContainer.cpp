@@ -1704,12 +1704,13 @@ void FGameplayTag::FromExportString(const FString& ExportString, int32 PortFlags
 
 FGameplayTagNativeAdder::FGameplayTagNativeAdder()
 {
-	UGameplayTagsManager::OnLastChanceToAddNativeTags().AddRaw(this, &FGameplayTagNativeAdder::AddTags);
+	AddTagsHandle = UGameplayTagsManager::CallOrRegister_OnAddNativeTagsDelegate(
+		FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FGameplayTagNativeAdder::AddTags));
 }
 
 FGameplayTagNativeAdder::~FGameplayTagNativeAdder()
 {
-	UGameplayTagsManager::OnLastChanceToAddNativeTags().RemoveAll(this);
+	UGameplayTagsManager::UnregisterNativeTagDelegate(AddTagsHandle);
 }
 
 FGameplayTagQuery::FGameplayTagQuery()

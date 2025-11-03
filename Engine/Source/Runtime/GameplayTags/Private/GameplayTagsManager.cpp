@@ -835,15 +835,33 @@ FGameplayTagNetIndex UGameplayTagsManager::GetNetIndexFromTag(const FGameplayTag
 
 void UGameplayTagsManager::PushDeferOnGameplayTagTreeChangedBroadcast()
 {
-	++bDeferBroadcastOnGameplayTagTreeChanged;
+	++DeferBroadcastOnGameplayTagTreeChanged;
 }
 
 void UGameplayTagsManager::PopDeferOnGameplayTagTreeChangedBroadcast()
 {
-	if (!--bDeferBroadcastOnGameplayTagTreeChanged && bShouldBroadcastDeferredOnGameplayTagTreeChanged)
+	--DeferBroadcastOnGameplayTagTreeChanged;
+	ensure(DeferBroadcastOnGameplayTagTreeChanged >= 0);
+	if (DeferBroadcastOnGameplayTagTreeChanged == 0 && bBroadcastOnGameplayTagTreeChangedWasDeferred)
 	{
-		bShouldBroadcastDeferredOnGameplayTagTreeChanged = false;
-		IGameplayTagsModule::OnGameplayTagTreeChanged.Broadcast();
+		bBroadcastOnGameplayTagTreeChangedWasDeferred = false;
+		BroadcastOnGameplayTagTreeChanged();
+	}
+}
+
+void UGameplayTagsManager::PushDeferGameplayTagTreeRebuilds()
+{
+	++DeferGameplayTagTreeRebuilds;
+}
+
+void UGameplayTagsManager::PopDeferGameplayTagTreeRebuilds()
+{
+	--DeferGameplayTagTreeRebuilds;
+	ensure(DeferGameplayTagTreeRebuilds >= 0);
+	if (DeferGameplayTagTreeRebuilds == 0 && bGameplayTagTreeRebuildWasDeferred)
+	{
+		bGameplayTagTreeRebuildWasDeferred = false;
+		HandleGameplayTagTreeChanged(true);
 	}
 }
 
@@ -889,17 +907,31 @@ void UGameplayTagsManager::ClearShouldUnloadTagsOverride()
 
 void UGameplayTagsManager::SetShouldDeferGameplayTagTreeRebuilds(bool bShouldDeferRebuilds)
 {
+	bool bWasDeferred = ShouldDeferGameplayTagTreeRebuilds.IsSet() && ShouldDeferGameplayTagTreeRebuilds.GetValue();
+
 	ShouldDeferGameplayTagTreeRebuilds = bShouldDeferRebuilds;
+
+	if (!bWasDeferred && bShouldDeferRebuilds)
+	{
+		PushDeferGameplayTagTreeRebuilds();
+	}
+	else if (bWasDeferred && !bShouldDeferRebuilds)
+	{
+		PopDeferGameplayTagTreeRebuilds();
+	}
 }
 
 void UGameplayTagsManager::ClearShouldDeferGameplayTagTreeRebuilds(bool bRebuildTree)
 {
+	bool bWasDeferred = ShouldDeferGameplayTagTreeRebuilds.IsSet() && ShouldDeferGameplayTagTreeRebuilds.GetValue();
+
 	ShouldDeferGameplayTagTreeRebuilds.Reset();
 
-	if (bRebuildTree)
+	if (bWasDeferred)
 	{
-		HandleGameplayTagTreeChanged(true);
-	}
+		// This will do a rebuild if one was queued and there were no other deferrals
+		PopDeferGameplayTagTreeRebuilds();
+	} 
 }
 
 void UGameplayTagsManager::GetRestrictedTagConfigFiles(TArray<FString>& RestrictedConfigFiles) const
@@ -1337,9 +1369,9 @@ void UGameplayTagsManager::MarkChildrenOfNodeConflict(TSharedPtr<FGameplayTagNod
 
 void UGameplayTagsManager::BroadcastOnGameplayTagTreeChanged()
 {
-	if (bDeferBroadcastOnGameplayTagTreeChanged)
+	if (DeferBroadcastOnGameplayTagTreeChanged > 0)
 	{
-		bShouldBroadcastDeferredOnGameplayTagTreeChanged = true;
+		bBroadcastOnGameplayTagTreeChangedWasDeferred = true;
 	}
 	else
 	{
@@ -1352,7 +1384,14 @@ void UGameplayTagsManager::HandleGameplayTagTreeChanged(bool bRecreateTree)
 	// Don't do anything during a reconstruct or before initial native tags are done loading
 	if (!bIsConstructingGameplayTagTree && bDoneAddingNativeTags)
 	{
-		if (bRecreateTree && (!ShouldDeferGameplayTagTreeRebuilds.IsSet() || !ShouldDeferGameplayTagTreeRebuilds.GetValue()))
+		if (bRecreateTree && DeferGameplayTagTreeRebuilds > 0)
+		{
+			// Defer the full rebuild but do the simple one
+			bGameplayTagTreeRebuildWasDeferred = true;
+			bRecreateTree = false;
+		}
+
+		if (bRecreateTree)
 		{
 #if WITH_EDITOR
 			if (GIsEditor)
@@ -1877,9 +1916,11 @@ bool UGameplayTagsManager::GetTagEditorData(FName TagName, FString& OutComment, 
 
 void UGameplayTagsManager::EditorRefreshGameplayTagTree()
 {
-	if (!EditorRefreshGameplayTagTreeSuspendTokens.IsEmpty())
+	if (DeferGameplayTagTreeRebuilds > 0)
 	{
-		bEditorRefreshGameplayTagTreeRequestedDuringSuspend = true;
+		// This will call HandleGameplayTagTreeChanged(true) which comes back to here
+		bGameplayTagTreeRebuildWasDeferred = true;
+
 		return;
 	}
 
@@ -1900,17 +1941,12 @@ void UGameplayTagsManager::EditorRefreshGameplayTagTree()
 
 void UGameplayTagsManager::SuspendEditorRefreshGameplayTagTree(FGuid SuspendToken)
 {
-	EditorRefreshGameplayTagTreeSuspendTokens.Add(SuspendToken);
+	PushDeferGameplayTagTreeRebuilds();
 }
 
 void UGameplayTagsManager::ResumeEditorRefreshGameplayTagTree(FGuid SuspendToken)
 {
-	EditorRefreshGameplayTagTreeSuspendTokens.Remove(SuspendToken);
-	if (EditorRefreshGameplayTagTreeSuspendTokens.IsEmpty() && bEditorRefreshGameplayTagTreeRequestedDuringSuspend)
-	{
-		bEditorRefreshGameplayTagTreeRequestedDuringSuspend = false;
-		EditorRefreshGameplayTagTree();
-;	}
+	PopDeferGameplayTagTreeRebuilds();
 }
 
 #endif //if WITH_EDITOR
@@ -2534,22 +2570,19 @@ FGameplayTag UGameplayTagsManager::AddNativeGameplayTag(FName TagName, const FSt
 		return FGameplayTag();
 	}
 
-	// Unsafe to call after done adding
-	if (ensure(!bDoneAddingNativeTags))
+	FGameplayTag NewTag = FGameplayTag(TagName);
+
+	if (!LegacyNativeTags.Contains(TagName))
 	{
-		FGameplayTag NewTag = FGameplayTag(TagName);
-
-		if (!LegacyNativeTags.Contains(TagName))
-		{
-			LegacyNativeTags.Add(TagName);
-		}
-
-		AddTagTableRow(FGameplayTagTableRow(TagName, TagDevComment), FGameplayTagSource::GetNativeName());
-
-		return NewTag;
+		LegacyNativeTags.Add(TagName);
 	}
 
-	return FGameplayTag();
+	// Add to temporary tree and call nondestructive notify, which won't do anything if we're still in initial startup
+	AddTagTableRow(FGameplayTagTableRow(TagName, TagDevComment), FGameplayTagSource::GetNativeName());
+
+	HandleGameplayTagTreeChanged(false);
+
+	return NewTag;
 }
 
 void UGameplayTagsManager::AddNativeGameplayTag(FNativeGameplayTag* TagSource)
@@ -2575,9 +2608,27 @@ void UGameplayTagsManager::RemoveNativeGameplayTag(const FNativeGameplayTag* Tag
 	HandleGameplayTagTreeChanged(true);
 }
 
-FDelegateHandle UGameplayTagsManager::CallOrRegister_OnDoneAddingNativeTagsDelegate(const FSimpleMulticastDelegate::FDelegate& Delegate) const
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove when OnLastChanceToAddNativeTags is made private
+
+FDelegateHandle UGameplayTagsManager::CallOrRegister_OnAddNativeTagsDelegate(const FSimpleMulticastDelegate::FDelegate& Delegate)
 {
-	if (bDoneAddingNativeTags)
+	UGameplayTagsManager* Manager = UGameplayTagsManager::GetIfAllocated();
+	if (Manager && Manager->bDoneAddingNativeTags)
+	{
+		if (!Manager->HandleModuleObjectsLoadedHandle.IsValid())
+		{
+			// Need to schedule a module loaded callback as this is called from the FGameplayTagNativeAdder constructor which can't safely call the virtual functions at this scope
+			Manager->HandleModuleObjectsLoadedHandle = FModuleManager::Get().OnProcessLoadedObjectsCallback().AddUObject(Manager, &UGameplayTagsManager::HandleModuleObjectsLoaded);
+		}
+	}
+
+	return OnLastChanceToAddNativeTags().Add(Delegate);
+}
+
+FDelegateHandle UGameplayTagsManager::CallOrRegister_OnDoneAddingNativeTagsDelegate(const FSimpleMulticastDelegate::FDelegate& Delegate)
+{
+	UGameplayTagsManager* Manager = UGameplayTagsManager::GetIfAllocated();
+	if (Manager && Manager->bDoneAddingNativeTags)
 	{
 		Delegate.Execute();
 		return FDelegateHandle{};
@@ -2585,6 +2636,17 @@ FDelegateHandle UGameplayTagsManager::CallOrRegister_OnDoneAddingNativeTagsDeleg
 	else
 	{
 		return OnDoneAddingNativeTagsDelegate().Add(Delegate);
+	}
+}
+
+void UGameplayTagsManager::UnregisterNativeTagDelegate(FDelegateHandle DelegateHandle)
+{
+	if (DelegateHandle.IsValid())
+	{
+		if (!OnLastChanceToAddNativeTags().Remove(DelegateHandle))
+		{
+			OnDoneAddingNativeTagsDelegate().Remove(DelegateHandle);
+		}
 	}
 }
 
@@ -2604,12 +2666,17 @@ void UGameplayTagsManager::DoneAddingNativeTags()
 {
 	// Safe to call multiple times, only works the first time, must be called after the engine
 	// is initialized (DoneAddingNativeTags is bound to PostEngineInit to cover anything that's skipped).
+	// CallOrRegister_OnAddNativeTags will execute immediately after the first successful call
 	if (GEngine && !bDoneAddingNativeTags)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UGameplayTagsManager::DoneAddingNativeTags);
+		
+		FSimpleMulticastDelegate& AddNativeTagsDelegate = OnLastChanceToAddNativeTags();
 
-		UE_CLOG(GAMEPLAYTAGS_VERBOSE, LogGameplayTags, Display, TEXT("UGameplayTagsManager::DoneAddingNativeTags. DelegateIsBound: %d"), (int32)OnLastChanceToAddNativeTags().IsBound());
-		OnLastChanceToAddNativeTags().Broadcast();
+		UE_CLOG(GAMEPLAYTAGS_VERBOSE, LogGameplayTags, Display, TEXT("UGameplayTagsManager::DoneAddingNativeTags. DelegateIsBound: %d"), (int32)AddNativeTagsDelegate.IsBound());
+		AddNativeTagsDelegate.Broadcast();
+		AddNativeTagsDelegate.Clear();
+
 		bDoneAddingNativeTags = true;
 
 		bool bNeedsRebuild = bNeedsTreeRebuildOnDoneAddingGameplayTags;
@@ -2644,6 +2711,22 @@ void UGameplayTagsManager::DoneAddingNativeTags()
 		OnDoneAddingNativeTagsDelegate().Broadcast();
 	}
 }
+
+void UGameplayTagsManager::HandleModuleObjectsLoaded(FName InModuleName, bool bCanProcessNewlyLoadedObjects)
+{
+	// Remove the loaded callback
+	FModuleManager::Get().OnProcessLoadedObjectsCallback().Remove(HandleModuleObjectsLoadedHandle);
+	HandleModuleObjectsLoadedHandle.Reset();
+
+	// Handle any pending native tag callbacks from the last load
+	FSimpleMulticastDelegate& AddNativeTagsDelegate = OnLastChanceToAddNativeTags();
+	PushDeferOnGameplayTagTreeChangedBroadcast();
+	AddNativeTagsDelegate.Broadcast();
+	AddNativeTagsDelegate.Clear();
+	PopDeferOnGameplayTagTreeChangedBroadcast();
+}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FGameplayTagContainer UGameplayTagsManager::RequestGameplayTagParents(const FGameplayTag& GameplayTag) const
 {

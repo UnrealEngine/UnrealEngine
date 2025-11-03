@@ -15,7 +15,7 @@
 #include "PropertyHandle.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "GameplayTagsEditorModule.h"
-
+#include "GameplayTagsModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SAddNewGameplayTagWidget.h"
 #include "SAddNewGameplayTagSourceWidget.h"
@@ -88,7 +88,7 @@ void SGameplayTagWidget::Construct(const FArguments& InArgs, const TArray<FEdita
 
 	bRestrictedTags = InArgs._RestrictedTags;
 
-	UGameplayTagsManager::OnEditorRefreshGameplayTagTree.AddSP(this, &SGameplayTagWidget::RefreshOnNextTick);
+	IGameplayTagsModule::OnGameplayTagTreeChanged.AddSP(this, &SGameplayTagWidget::RefreshOnNextTick);
 	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
 
 	GetFilteredGameplayRootTags(RootFilterString, TagItems);

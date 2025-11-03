@@ -73,15 +73,16 @@ class TTypedTagStaticImpl
 	TTypedTagStaticImpl()
 	{ 
 		LLM_SCOPE(ELLMTag::UI);
-		OnLastChanceToAddNativeTagsHandle = UGameplayTagsManager::OnLastChanceToAddNativeTags().AddLambda([this]()
+		OnLastChanceToAddNativeTagsHandle = UGameplayTagsManager::CallOrRegister_OnAddNativeTagsDelegate(
+			FSimpleMulticastDelegate::FDelegate::CreateLambda([this]()
 			{
 				StaticImpl.RootTag = UGameplayTagsManager::Get().AddNativeGameplayTag(TagT::GetRootTagStr());
-			});
+			}));
 	}
 
 	~TTypedTagStaticImpl()
 	{ 
-		UGameplayTagsManager::OnLastChanceToAddNativeTags().Remove(OnLastChanceToAddNativeTagsHandle);
+		UGameplayTagsManager::UnregisterNativeTagDelegate(OnLastChanceToAddNativeTagsHandle);
 	}
 
 	TagT RootTag;

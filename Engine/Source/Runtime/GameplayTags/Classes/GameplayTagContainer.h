@@ -677,6 +677,8 @@ struct FGameplayTagNativeAdder
 	virtual GAMEPLAYTAGS_API ~FGameplayTagNativeAdder();
 
 	virtual void AddTags() = 0;
+	
+	FDelegateHandle AddTagsHandle;
 };
 
 /** Helper struct: drop this in another struct to get an embedded create new tag widget. */
