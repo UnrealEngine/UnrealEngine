@@ -2168,9 +2168,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				GraphBuilder,
 				*InitViewTaskDatas.RayTracingGatherInstances,
 				RayTracingScene,
-				RayTracingSBT,
-				DynamicReadBufferForRayTracing,
-				Allocator);
+				RayTracingSBT);
 		}
 #endif // RHI_RAYTRACING
 

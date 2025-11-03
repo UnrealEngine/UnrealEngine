@@ -815,8 +815,6 @@ namespace RayTracing
 		DynamicIndexBuffer.Commit();
 		RHICmdList->FinishRecording();
 
-		FSceneRenderer::DynamicReadBufferForRayTracing.Commit(InRHICmdList);
-
 		InRHICmdList.QueueAsyncCommandListSubmit(RHICmdList);
 	}
 
@@ -1978,9 +1976,7 @@ namespace RayTracing
 		FRDGBuilder& GraphBuilder,
 		FGatherInstancesTaskData& TaskData,
 		FRayTracingScene& RayTracingScene,
-		FRayTracingShaderBindingTable& RayTracingSBT,
-		FGlobalDynamicReadBuffer& InDynamicReadBuffer,
-		FSceneRenderingBulkObjectAllocator& InBulkAllocator)
+		FRayTracingShaderBindingTable& RayTracingSBT)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_FinishGatherInstances);
 		SCOPE_CYCLE_COUNTER(STAT_RayTracing_FinishGatherInstances);
@@ -2012,6 +2008,8 @@ namespace RayTracing
 			TaskData.GatherDynamicRayTracingInstancesTask.Wait();
 			TaskData.DynamicRayTracingInstancesContext->GatherDynamicRayTracingInstances_RenderThread();
 			TaskData.DynamicRayTracingInstancesContext->Finish(GraphBuilder.RHICmdList);
+
+			FSceneRenderer::DynamicReadBufferForRayTracing.Commit(GraphBuilder.RHICmdList);
 
 			for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
 			{

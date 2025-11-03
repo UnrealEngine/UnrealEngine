@@ -67,9 +67,7 @@ namespace RayTracing
 		FRDGBuilder& GraphBuilder,
 		FGatherInstancesTaskData& TaskData,
 		FRayTracingScene& RayTracingScene,
-		FRayTracingShaderBindingTable& RayTracingSBT,
-		FGlobalDynamicReadBuffer& InDynamicReadBuffer,
-		FSceneRenderingBulkObjectAllocator& InBulkAllocator);
+		FRayTracingShaderBindingTable& RayTracingSBT);
 
 	void WaitForDynamicBindings(FGatherInstancesTaskData& TaskData);
 
