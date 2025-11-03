@@ -114,14 +114,42 @@ bool URigMapperDefinitionEditorGraphSchema::SupportsDropPinOnNode(UEdGraphNode* 
 			OutErrorMessage = LOCTEXT("RigMapperDefinitionEditor_CreateNewConnection_DropPinOnNode", "Create new input pin and connect.");
 			return true;
 		}
-		OutErrorMessage = LOCTEXT("RigMapperDefinitionEditor_CannotCreateConnection_DropPinOnNode", "It is not possible to create new connections on this node.");
+		OutErrorMessage = LOCTEXT("RigMapperDefinitionEditor_CannotCreateConnection_DropPinOnNode", "It is not possible to create new input connections on this node.");
 	}
 	return false;
 }
 
+void URigMapperDefinitionEditorGraphSchema::SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const
+{
+	PinBeingDroppedNodeName = TEXT("");
+	if (!InSourcePin)
+	{
+		return;
+	}
+	if (URigMapperDefinitionEditorGraphNode* SourceNode = Cast<URigMapperDefinitionEditorGraphNode>(InSourcePin->GetOwningNode()))
+	{
+		PinBeingDroppedNodeName = SourceNode->GetNodeName();
+	}
+}
+
 UEdGraphPin* URigMapperDefinitionEditorGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const FName& InSourcePinName, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection) const
 {
-	return Super::DropPinOnNode(InTargetNode, InSourcePinName, InSourcePinType, InSourcePinDirection);
+	if (PinBeingDroppedNodeName.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	UEdGraphPin* NewPin = nullptr;
+	if (InSourcePinDirection == EGPD_Output)
+	{
+		if (URigMapperDefinitionEditorGraphNode* GraphNode = Cast<URigMapperDefinitionEditorGraphNode>(InTargetNode))
+		{
+			NewPin = GraphNode->CreateInputPin();
+			GraphNode->AddNewInputLink(PinBeingDroppedNodeName);
+		}
+	}
+	PinBeingDroppedNodeName = TEXT("");
+	return NewPin;
 }
 
 void URigMapperDefinitionEditorGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
@@ -293,10 +321,6 @@ const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanRelinkCon
 bool URigMapperDefinitionEditorGraphSchema::CreatePromotedConnection(UEdGraphPin* A, UEdGraphPin* B) const
 {
 	return Super::CreatePromotedConnection(A, B);
-}
-
-void URigMapperDefinitionEditorGraphSchema::SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const
-{
 }
 
 bool URigMapperDefinitionEditorGraphSchema::TryRelinkConnectionTarget(UEdGraphPin* SourcePin, UEdGraphPin* OldTargetPin, UEdGraphPin* NewTargetPin, const TArray<UEdGraphNode*>& InSelectedGraphNodes) const

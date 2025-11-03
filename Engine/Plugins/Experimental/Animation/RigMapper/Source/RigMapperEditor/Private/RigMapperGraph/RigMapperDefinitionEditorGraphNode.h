@@ -36,6 +36,7 @@ public:
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	UE_API virtual void AllocateDefaultPins() override;
+	void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	// !UEdGraphNode implementation
 
 	UE_API void SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperFeatureType InNodeType);
@@ -70,6 +71,8 @@ public:
 	UE_API void RelinkFeature(const FString& InNewInput, UEdGraphPin* InputPin);
 	UE_API void AddNewInputLink(const FString& InNewInput);
 	UE_API void RemoveLinksToFeature(const FString& InFeatureName);
+
+
 
 protected:
 	/** Cached title for the node */

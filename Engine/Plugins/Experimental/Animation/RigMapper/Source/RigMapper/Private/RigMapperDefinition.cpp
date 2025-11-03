@@ -736,22 +736,25 @@ bool URigMapperDefinition::DeleteFeature(const FString& InFeatureName, const ERi
 	case ERigMapperFeatureType::SDK:
 		return Features.SDKs.RemoveAll([InFeatureName](const FRigMapperSdkFeature& Other) { return Other.Name == InFeatureName; }) != 0;
 
-	case ERigMapperFeatureType::Input:	
+	case ERigMapperFeatureType::Input:		
 		if (Features.Inputs.RemoveAll([InFeatureName](const FRigMapperFeature& Other) { return Other.Name == InFeatureName; }) != 0)
 		{
-			return Inputs.Remove(InFeatureName) != 0;
+			Inputs.Remove(InFeatureName);
+			return true;
 		}
 		break;
 	case ERigMapperFeatureType::Output:		
 		if (Features.Outputs.RemoveAll([InFeatureName](const FRigMapperOutputFeature& Other) { return Other.Name == InFeatureName; }) != 0)
 		{
-			return Outputs.Remove(InFeatureName) != 0;
+			Outputs.Remove(InFeatureName);
+			return true;
 		}
 		break;
 	case ERigMapperFeatureType::NullOutput:
 		if (Features.NullOutputs.RemoveAll([InFeatureName](const FRigMapperNullOutputFeature& Other) { return Other.Name == InFeatureName; }) != 0)
 		{
-			return NullOutputs.Remove(InFeatureName) != 0;
+			NullOutputs.Remove(InFeatureName);
+			return true;
 		}
 		break;
 	default:

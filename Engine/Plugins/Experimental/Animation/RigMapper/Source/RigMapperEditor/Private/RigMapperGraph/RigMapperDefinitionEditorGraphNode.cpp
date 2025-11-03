@@ -257,6 +257,25 @@ void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& In
 	FeaturePtr->RenameInput(InFeatureName, TEXT(""));
 }
 
+void URigMapperDefinitionEditorGraphNode::PinConnectionListChanged(UEdGraphPin* Pin)
+{
+	FRigMapperFeature* FeaturePtr = GetNodeFeature();
+	if (!FeaturePtr)
+	{
+		return;
+	}
+
+	if (!Pin)
+	{
+		return;
+	}
+
+	if (Pin->Direction == EGPD_Input && Pin->LinkedTo.Num() == 0)
+	{
+		RelinkFeature(TEXT(""), Pin);
+	}
+}
+
 FRigMapperFeature* URigMapperDefinitionEditorGraphNode::GetNodeFeature() const
 {
 	if (Definition.IsValid())
