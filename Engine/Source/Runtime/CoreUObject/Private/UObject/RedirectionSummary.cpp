@@ -212,6 +212,11 @@ FCoreRedirects::FGlobalCoreRedirectAddedEvent& FRedirectionSummary::GetOnGlobalC
 	return OnGlobalCoreRedirectAdded;
 }
 
+void FRedirectionSummary::DebugPrintGlobalCoreRedirects() const
+{
+	GlobalRedirects.DebugPrint();
+}
+
 void FRedirectionSummary::FRedirectContainer::Add(FCoreRedirect&& Redirect)
 {
 	Redirects.Add(MoveTemp(Redirect));
@@ -254,6 +259,15 @@ void FRedirectionSummary::FRedirectContainer::AppendHashInWriteLock(FBlake3& Has
 		bHashDirty = false;
 	}
 	AppendHashWithoutDirtyCheck(Hasher);
+}
+
+void FRedirectionSummary::FRedirectContainer::DebugPrint() const
+{
+	for (const TPair<FCoreRedirect, bool>& Pair : Redirects)
+	{
+		const FCoreRedirect& Redirect = Pair.Key;
+		UE_LOG(LogCoreRedirects, Display, TEXT("%s->%s (%d)"), *Redirect.OldName.ToString(), *Redirect.NewName.ToString(), Redirect.RedirectFlags);
+	}
 }
 
 void FRedirectionSummary::FRedirectContainer::CalculateHash()

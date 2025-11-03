@@ -35,6 +35,8 @@ public:
 
 	FCoreRedirects::FGlobalCoreRedirectAddedEvent& GetOnGlobalCoreRedirectAdded();
 
+	void DebugPrintGlobalCoreRedirects() const;
+
 private:
 	struct FCompareRedirect
 	{
@@ -49,6 +51,7 @@ private:
 		void Empty();
 		bool TryAppendHashInReadLock(FBlake3& Hasher) const;
 		void AppendHashInWriteLock(FBlake3& Hasher);
+		void DebugPrint() const;
 	private:
 		void CalculateHash();
 		void AppendHashWithoutDirtyCheck(FBlake3& Hasher) const;

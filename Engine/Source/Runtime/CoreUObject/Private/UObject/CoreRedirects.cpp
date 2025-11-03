@@ -2037,7 +2037,14 @@ void FCoreRedirects::AppendHashOfGlobalRedirects(FBlake3& Hasher)
 	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
 	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
 	{
-		Context.GetRedirectionSummary().AppendHashGlobal(Hasher);
+		FRedirectionSummary& RedirectionSummary = Context.GetRedirectionSummary();
+		RedirectionSummary.AppendHashGlobal(Hasher);
+
+		static bool bDebugPrintGlobalCoreRedirects = FParse::Param(FCommandLine::Get(), TEXT("DebugPrintGlobalCoreRedirects"));
+		if (bDebugPrintGlobalCoreRedirects)
+		{
+			RedirectionSummary.DebugPrintGlobalCoreRedirects();
+		}
 	}
 }
 
