@@ -21,6 +21,7 @@ class FMessageLog;
 struct FARFilter;
 struct FAssetData;
 class ISourceControlChangelist;
+struct FSourceControlValidationDelegateResult;
 typedef TSharedPtr<class ISourceControlChangelist, ESPMode::ThreadSafe> FSourceControlChangelistPtr;
 typedef TSharedRef<class ISourceControlState, ESPMode::ThreadSafe> FSourceControlStateRef;
 
@@ -437,12 +438,12 @@ protected:
 	/**
 	 * Validates changelist before SCC submit operation
 	 */
-	UE_API void ValidateChangelistPreSubmit(FSourceControlChangelistPtr Changelist, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
+	UE_API void ValidateChangelistPreSubmit(FSourceControlChangelistPtr Changelist, FSourceControlValidationDelegateResult& OutResult) const;
 
 	/**
 	 * Validates files before SCC submit operation
 	 */
-	UE_API void ValidateFilesPreSubmit(TArray<FSourceControlStateRef>& States, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
+	UE_API void ValidateFilesPreSubmit(TArray<FSourceControlStateRef>& States, FSourceControlValidationDelegateResult& OutResult) const;
 
 	/**
 	 * Handle native modules being loaded or unloaded (@see NativeModulesPendingLoad and NativeModulesPendingUnload)

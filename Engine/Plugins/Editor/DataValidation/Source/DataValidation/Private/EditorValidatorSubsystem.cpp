@@ -118,8 +118,8 @@ void UEditorValidatorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	// Register to SCC pre-submit callback
-	ISourceControlModule::Get().RegisterPreSubmitChangelistValidation(FSourceControlPreSubmitChangelistValidationDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateChangelistPreSubmit));
-	ISourceControlModule::Get().RegisterPreSubmitFilesValidation(FSourceControlPreSubmitFilesValidationDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateFilesPreSubmit));
+	ISourceControlModule::Get().RegisterPreSubmitChangelistValidationEx(FSourceControlPreSubmitChangelistValidationExDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateChangelistPreSubmit));
+	ISourceControlModule::Get().RegisterPreSubmitFilesValidationEx(FSourceControlPreSubmitFilesValidationExDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateFilesPreSubmit));
 }
 
 bool UEditorValidatorSubsystem::ShouldValidateAsset(
@@ -966,9 +966,7 @@ void UEditorValidatorSubsystem::ValidateAllSavedPackages()
 
 void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	FSourceControlChangelistPtr InChangelist,
-	EDataValidationResult& 		OutResult,
-	TArray<FText>& 				OutValidationErrors,
-	TArray<FText>& 				OutValidationWarnings) const
+	FSourceControlValidationDelegateResult& OutResult) const
 {
 	check(InChangelist.IsValid());
 
@@ -985,22 +983,25 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	Settings.bShowIfNoFailures = false;
 
 	FValidateAssetsResults Results;
-	OutResult = ValidateChangelist(Changelist, Settings, Results);
+	OutResult.Result = ValidateChangelist(Changelist, Settings, Results);
 	
 	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
 	{
 		const FValidateAssetsDetails& Details = Pair.Value;
 
-		OutValidationWarnings.Append(Details.ValidationWarnings);
-		OutValidationErrors.Append(Details.ValidationErrors);
+		OutResult.Warnings.Append(Details.ValidationWarnings);
+		OutResult.Errors.Append(Details.ValidationErrors);
+		
+		for (TSharedRef<FTokenizedMessage> const& Message : Details.ValidationMessages)
+		{
+			OutResult.AllMessages.Add(Message->ToText());
+		}
 	}
 }
 
 void UEditorValidatorSubsystem::ValidateFilesPreSubmit(
 	TArray<FSourceControlStateRef>& InStates,
-	EDataValidationResult& OutResult,
-	TArray<FText>& OutValidationErrors,
-	TArray<FText>& OutValidationWarnings) const
+	FSourceControlValidationDelegateResult& OutResult) const
 {
 	// Create temporary changelist object to do most of the heavy lifting
 	UDataValidationChangelist* Changelist = NewObject<UDataValidationChangelist>();
@@ -1015,14 +1016,22 @@ void UEditorValidatorSubsystem::ValidateFilesPreSubmit(
 	Settings.bShowIfNoFailures = false;
 
 	FValidateAssetsResults Results;
-	OutResult = ValidateChangelist(Changelist, Settings, Results);
+	OutResult.Result = ValidateChangelist(Changelist, Settings, Results);
 
 	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
 	{
 		const FValidateAssetsDetails& Details = Pair.Value;
 
-		OutValidationWarnings.Append(Details.ValidationWarnings);
-		OutValidationErrors.Append(Details.ValidationErrors);
+		OutResult.Warnings.Append(Details.ValidationWarnings);
+		OutResult.Errors.Append(Details.ValidationErrors);
+
+		for (TSharedRef<FTokenizedMessage> const& Message : Details.ValidationMessages)
+		{
+			if (Message->GetSeverity() == EMessageSeverity::Info)
+			{
+				OutResult.AllMessages.Add(Message->ToText());
+			}
+		}
 	}
 }
 

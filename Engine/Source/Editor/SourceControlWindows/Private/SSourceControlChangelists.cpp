@@ -2337,25 +2337,23 @@ void SSourceControlChangelistsWidget::OnDeleteShelvedFiles()
 
 static bool GetChangelistValidationResult(FSourceControlChangelistPtr InChangelist, FString& OutValidationTitleText, FString& OutValidationWarningsText, FString& OutValidationErrorsText)
 {
-	FSourceControlPreSubmitChangelistValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidation();
+	FSourceControlPreSubmitChangelistValidationExDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidationEx();
 
-	EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
-	TArray<FText> ValidationErrors;
-	TArray<FText> ValidationWarnings;
+	FSourceControlValidationDelegateResult ValidationResult;
 
 	bool bValidationResult = true;
 
-	if (ValidationDelegate.ExecuteIfBound(InChangelist, ValidationResult, ValidationErrors, ValidationWarnings))
+	if (ValidationDelegate.ExecuteIfBound(InChangelist, ValidationResult))
 	{
 		EMessageSeverity::Type MessageSeverity = EMessageSeverity::Info;
 
-		if (ValidationResult == EDataValidationResult::Invalid || ValidationErrors.Num() > 0)
+		if (ValidationResult.Result == EDataValidationResult::Invalid || ValidationResult.Errors.Num() > 0)
 		{
 			OutValidationTitleText = LOCTEXT("SourceControl.Submit.ChangelistValidationError", "Changelist validation failed!").ToString();
 			bValidationResult = false;
 			MessageSeverity = EMessageSeverity::Error;
 		}
-		else if (ValidationResult == EDataValidationResult::NotValidated || ValidationWarnings.Num() > 0)
+		else if (ValidationResult.Result == EDataValidationResult::NotValidated || ValidationResult.Warnings.Num() > 0)
 		{
 			OutValidationTitleText = LOCTEXT("SourceControl.Submit.ChangelistValidationWarning", "Changelist validation has warnings!").ToString();
 			MessageSeverity = EMessageSeverity::Warning;
@@ -2398,8 +2396,8 @@ static bool GetChangelistValidationResult(FSourceControlChangelistPtr InChangeli
 				}
 			};
 
-		AppendInfo(ValidationErrors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
-		AppendInfo(ValidationWarnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
+		AppendInfo(ValidationResult.Errors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
+		AppendInfo(ValidationResult.Warnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
 	}
 
 	return bValidationResult;

@@ -569,32 +569,32 @@ void FSourceControlModule::UnregisterProviderChanged(FDelegateHandle Handle)
 	OnSourceControlProviderChanged.Remove(Handle);
 }
 
-void FSourceControlModule::RegisterPreSubmitChangelistValidation(const FSourceControlPreSubmitChangelistValidationDelegate& PreSubmitChangelistValidationDelegate)
+void FSourceControlModule::RegisterPreSubmitChangelistValidationEx(const FSourceControlPreSubmitChangelistValidationExDelegate& PreSubmitChangelistValidationDelegate)
 {
 	OnSourceControlPreSubmitChangelistValidation = PreSubmitChangelistValidationDelegate;
 }
 
 void FSourceControlModule::UnregisterPreSubmitChangelistValidation()
 {
-	OnSourceControlPreSubmitChangelistValidation = FSourceControlPreSubmitChangelistValidationDelegate();
+	OnSourceControlPreSubmitChangelistValidation = FSourceControlPreSubmitChangelistValidationExDelegate();
 }
 
-FSourceControlPreSubmitChangelistValidationDelegate FSourceControlModule::GetRegisteredPreSubmitChangelistValidation()
+FSourceControlPreSubmitChangelistValidationExDelegate FSourceControlModule::GetRegisteredPreSubmitChangelistValidationEx()
 {
 	return OnSourceControlPreSubmitChangelistValidation;
 }
 
-void FSourceControlModule::RegisterPreSubmitFilesValidation(const FSourceControlPreSubmitFilesValidationDelegate& PreSubmitFilesValidationDelegate)
+void FSourceControlModule::RegisterPreSubmitFilesValidationEx(const FSourceControlPreSubmitFilesValidationExDelegate& PreSubmitFilesValidationDelegate)
 {
 	OnSourceControlPreSubmitFilesValidation = PreSubmitFilesValidationDelegate;
 }
 
 void FSourceControlModule::UnregisterPreSubmitFilesValidation()
 {
-	OnSourceControlPreSubmitFilesValidation = FSourceControlPreSubmitFilesValidationDelegate();
+	OnSourceControlPreSubmitFilesValidation = FSourceControlPreSubmitFilesValidationExDelegate();
 }
 
-FSourceControlPreSubmitFilesValidationDelegate FSourceControlModule::GetRegisteredPreSubmitFilesValidation()
+FSourceControlPreSubmitFilesValidationExDelegate FSourceControlModule::GetRegisteredPreSubmitFilesValidationEx()
 {
 	return OnSourceControlPreSubmitFilesValidation;
 }

@@ -156,7 +156,7 @@ FSubmitOverrideReply FSubmitToolEditorModule::OnSubmitToolOverrideCallback(const
 	{
 		if (NormalizedPath.EndsWith(TEXT(".exe"), ESearchCase::IgnoreCase))
 		{
-			NormalizedPath += NormalizedPath.Replace(TEXT(".exe"), TEXT(""), ESearchCase::IgnoreCase);
+			NormalizedPath = NormalizedPath.Replace(TEXT(".exe"), TEXT(""), ESearchCase::IgnoreCase);
 		}
 	}
 
@@ -456,17 +456,15 @@ bool FSubmitToolEditorModule::GetChangelistValidationResult(ISourceControlProvid
 			break;
 		}
 	}
-	if (ChangelistToProcess->IsValid())
+	if (ChangelistToProcess.IsValid())
 	{
-		FSourceControlPreSubmitChangelistValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidation();
+		FSourceControlPreSubmitChangelistValidationExDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidationEx();
 
-		EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
-		TArray<FText> ValidationErrors;
-		TArray<FText> ValidationWarnings;
+		FSourceControlValidationDelegateResult ValidationResult;
+		
+		ValidationDelegate.ExecuteIfBound(*(ChangelistToProcess), ValidationResult);
 
-		ValidationDelegate.ExecuteIfBound(*(ChangelistToProcess), ValidationResult, ValidationErrors, ValidationWarnings);
-
-		return (ValidationResult == EDataValidationResult::Valid);
+		return (ValidationResult.Result == EDataValidationResult::Valid);
 	}
 	else
 	{

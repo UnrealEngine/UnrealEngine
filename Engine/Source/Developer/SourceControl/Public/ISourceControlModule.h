@@ -58,10 +58,27 @@ DECLARE_DELEGATE_RetVal(bool, FSourceControlProviderChanging);
 /** Delegate called when the active source control provider is changed */
 DECLARE_MULTICAST_DELEGATE_TwoParams( FSourceControlProviderChanged, ISourceControlProvider& /*OldProvider*/, ISourceControlProvider& /*NewProvider*/ );
 
-/** Delegate called on pre-submit for data validation */
+/** Deprecated delegates called on pre-submit for data validation */
 DECLARE_DELEGATE_FourParams(FSourceControlPreSubmitDataValidationDelegate, FSourceControlChangelistPtr /*Changelist*/, EDataValidationResult& /*Result*/, TArray<FText>& /*ValidationErrors*/, TArray<FText>& /*ValidationWarnings*/);
 DECLARE_DELEGATE_FourParams(FSourceControlPreSubmitChangelistValidationDelegate, FSourceControlChangelistPtr /*Changelist*/, EDataValidationResult& /*Result*/, TArray<FText>& /*ValidationErrors*/, TArray<FText>& /*ValidationWarnings*/);
 DECLARE_DELEGATE_FourParams(FSourceControlPreSubmitFilesValidationDelegate, TArray<FSourceControlStateRef>& /*States*/, EDataValidationResult& /*Result*/, TArray<FText>& /*ValidationErrors*/, TArray<FText>& /*ValidationWarnings*/);
+
+/** Structure to hold result of pre-submit data validation. */
+struct FSourceControlValidationDelegateResult
+{
+	/** Validation result. */
+	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	/** Error messages output during validation. */
+	TArray<FText> Errors;
+	/** Warning messages output during validation. */
+	TArray<FText> Warnings;
+	/** All messages (including error and warnings output during validation. */
+	TArray<FText> AllMessages;
+};
+
+/** Delegates called on pre-submit for data validation. */
+DECLARE_DELEGATE_TwoParams(FSourceControlPreSubmitChangelistValidationExDelegate, FSourceControlChangelistPtr /*Changelist*/, FSourceControlValidationDelegateResult& /*Result*/);
+DECLARE_DELEGATE_TwoParams(FSourceControlPreSubmitFilesValidationExDelegate, TArray<FSourceControlStateRef>& /*States*/, FSourceControlValidationDelegateResult& /*Result*/);
 
 /** Delegate that returns directory information on custom projects under source control (first entry is the main project) */
 DECLARE_DELEGATE_RetVal(TArray<FSourceControlProjectInfo>, FSourceControlCustomProjectsDelegate);
@@ -248,27 +265,26 @@ public:
 	 */
 	virtual void UnregisterProviderChanged(FDelegateHandle Handle) = 0;
 
-	/**
-	 * Register a delegate to be called to validate asset changes before submitting changes
-	 */
-	UE_DEPRECATED(5.7, "Use RegisterPreSubmitChangelistValidation instead.")
-	virtual void RegisterPreSubmitDataValidation(const FSourceControlPreSubmitDataValidationDelegate& PreSubmitDataValidationDelegate) { RegisterPreSubmitChangelistValidation(PreSubmitDataValidationDelegate); };
+	// Deprecating pure virtuals using final keyword to catch derived implementations.
+	UE_DEPRECATED(5.7, "Use RegisterPreSubmitChangelistValidationEx instead.")
+	virtual void RegisterPreSubmitDataValidation(const FSourceControlPreSubmitDataValidationDelegate& PreSubmitDataValidationDelegate) final {};
+	UE_DEPRECATED(5.8, "Use RegisterPreSubmitChangelistValidationEx instead.")
+	virtual void RegisterPreSubmitChangelistValidation(const FSourceControlPreSubmitChangelistValidationDelegate& PreSubmitChangelistValidationDelegate) final {};
+	UE_DEPRECATED(5.8, "Use RegisterPreSubmitFilesValidationEx instead.")
+	virtual void RegisterPreSubmitFilesValidation(const FSourceControlPreSubmitFilesValidationDelegate& PreSubmitFilesValidationDelegate) final {};
+	UE_DEPRECATED(5.7, "Use UnregisterPreSubmitChangelistValidation instead.")
+	virtual void UnregisterPreSubmitDataValidation() final {};
+	UE_DEPRECATED(5.7, "Use GetRegisteredPreSubmitChangelistValidation instead.")
+	virtual FSourceControlPreSubmitDataValidationDelegate GetRegisteredPreSubmitDataValidation() final { return FSourceControlPreSubmitDataValidationDelegate(); };
+	UE_DEPRECATED(5.8, "Use GetRegisteredPreSubmitChangelistValidationEx instead.")
+	virtual FSourceControlPreSubmitChangelistValidationDelegate GetRegisteredPreSubmitChangelistValidation() final { return FSourceControlPreSubmitChangelistValidationDelegate(); };
+	UE_DEPRECATED(5.8, "Use GetRegisteredPreSubmitFilesValidationEx instead.")
+	virtual FSourceControlPreSubmitFilesValidationDelegate GetRegisteredPreSubmitFilesValidation() final { return FSourceControlPreSubmitFilesValidationDelegate(); };
 
 	/**
 	 * Register a delegate to be called to validate asset changes by changelist before submitting changes
 	 */
-	virtual void RegisterPreSubmitChangelistValidation(const FSourceControlPreSubmitChangelistValidationDelegate& PreSubmitChangelistValidationDelegate) = 0;
-
-	/**
-	 * Register a delegate to be called to validate asset changes by files before submitting changes
-	 */
-	virtual void RegisterPreSubmitFilesValidation(const FSourceControlPreSubmitFilesValidationDelegate& PreSubmitFilesValidationDelegate) = 0;
-
-	/**
-	 * Unregister a delegate called before submitting changes
-	 */
-	UE_DEPRECATED(5.7, "Use UnregisterPreSubmitChangelistValidation instead.")
-	virtual void UnregisterPreSubmitDataValidation() { UnregisterPreSubmitChangelistValidation(); };
+	virtual void RegisterPreSubmitChangelistValidationEx(const FSourceControlPreSubmitChangelistValidationExDelegate& PreSubmitChangelistValidationDelegate) = 0;
 
 	/**
 	 * Unregister a delegate called before submitting changes
@@ -276,25 +292,24 @@ public:
 	virtual void UnregisterPreSubmitChangelistValidation() = 0;
 
 	/**
+	 * Gets currently registered delegates for pre-submit changelist validation
+	 */
+	virtual FSourceControlPreSubmitChangelistValidationExDelegate GetRegisteredPreSubmitChangelistValidationEx() = 0;
+
+	/**
+	 * Register a delegate to be called to validate asset changes by files before submitting changes
+	 */
+	virtual void RegisterPreSubmitFilesValidationEx(const FSourceControlPreSubmitFilesValidationExDelegate& PreSubmitFilesValidationDelegate) = 0;
+
+	/**
 	 * Unregister a delegate called before submitting changes
 	 */
 	virtual void UnregisterPreSubmitFilesValidation() = 0;
 
 	/**
-	 * Gets currently registered delegates for pre-submit data validation
-	 */
-	UE_DEPRECATED(5.7, "Use GetRegisteredPreSubmitChangelistValidation instead.")
-	virtual FSourceControlPreSubmitDataValidationDelegate GetRegisteredPreSubmitDataValidation() { return GetRegisteredPreSubmitChangelistValidation(); };
-
-	/**
-	 * Gets currently registered delegates for pre-submit changelist validation
-	 */
-	virtual FSourceControlPreSubmitChangelistValidationDelegate GetRegisteredPreSubmitChangelistValidation() = 0;
-
-	/**
 	 * Gets currently registered delegates for pre-submit files validation
 	 */
-	virtual FSourceControlPreSubmitFilesValidationDelegate GetRegisteredPreSubmitFilesValidation() = 0;
+	virtual FSourceControlPreSubmitFilesValidationExDelegate GetRegisteredPreSubmitFilesValidationEx() = 0;
 
 	/** 
 	 * Register a delegate that is invokes right before files are submitted to source control. @see FSourceControlPreSubmitFinalizeDelegate
