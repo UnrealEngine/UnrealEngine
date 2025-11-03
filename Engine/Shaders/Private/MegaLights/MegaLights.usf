@@ -211,7 +211,7 @@ void HairTransmittanceCS(
 			const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 
 			// Early out when the ray is already occluded
-			if (LightSampleRay.bCompleted)
+			if (LightSampleRay.bCompleted && LightSampleRay.RayDistance < LIGHT_SAMPLE_RAY_MAX_DISTANCE)
 			{
 				RWTransmittanceMaskTexture[SampleCoord] = 0;					
 				return;
