@@ -2641,7 +2641,7 @@ FDelegateHandle UGameplayTagsManager::CallOrRegister_OnDoneAddingNativeTagsDeleg
 
 void UGameplayTagsManager::UnregisterNativeTagDelegate(FDelegateHandle DelegateHandle)
 {
-	if (DelegateHandle.IsValid())
+	if (DelegateHandle.IsValid() && !IsEngineExitRequested())
 	{
 		if (!OnLastChanceToAddNativeTags().Remove(DelegateHandle))
 		{
