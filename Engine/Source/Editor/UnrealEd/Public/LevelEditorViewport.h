@@ -690,6 +690,15 @@ public:
 	 */
 	UNREALED_API void SetEditingThroughMovementWidget();
 
+	/**
+	 * Duplicates the current Level Editor selection. Newly created elements can be selected after creation or not.
+	 * E.g. Alt + Gizmo Drag creates a copy and then selects it, while pressing Alt while Gizmo Drag is being performed
+	 * "stamps" a duplicate of the dragged selection, without selecting it.
+	 *
+	 * @param bInSelectNewElements whether the duplicates should be selected or not
+	 */
+	UNREALED_API void DuplicateSelection(bool bInSelectNewElements);
+
 protected:
 	/**
 	* Sets the state of creating a preview actor in the viewport.

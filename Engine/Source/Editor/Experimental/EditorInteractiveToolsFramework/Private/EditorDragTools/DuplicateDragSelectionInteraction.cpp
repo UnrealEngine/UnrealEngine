@@ -163,7 +163,7 @@ void UDuplicateDragSelectionInteraction::OnGizmoMovementEnd(UTransformProxy* InT
 	DuplicateTransaction.Reset();
 }
 
-void UDuplicateDragSelectionInteraction::DuplicateSelection(bool bInSelectNewElements) const
+void UDuplicateDragSelectionInteraction::DuplicateSelection(bool bInSelectNewElements)
 {
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
 	if (GUnrealEd->ComponentVisManager.IsActive())
@@ -173,46 +173,7 @@ void UDuplicateDragSelectionInteraction::DuplicateSelection(bool bInSelectNewEle
 
 	if (GCurrentLevelEditingViewportClient)
 	{
-		if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
-		{
-			if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
-			{
-				FToolBuilderState State;
-				if (IAssetEditorContextInterface* AssetEditorContext =
-						ToolManager->GetContextObjectStore()->FindContext<IAssetEditorContextInterface>())
-				{
-					if (UTypedElementSelectionSet* MutableSelectionSet = AssetEditorContext->GetMutableSelectionSet())
-					{
-						const TArray<FTypedElementHandle> DuplicatedElements = CommonActions->DuplicateSelectedElements(
-							MutableSelectionSet, LevelEditor->GetWorld(), FVector::ZeroVector
-						);
-						if (DuplicatedElements.Num() > 0)
-						{
-							// (assuming chosen modifier key is Alt)
-							// Alt Duplicate has 2 modes:
-							// 1 - with Alt pressed, dragging will create and select a copy, then drag it
-							// 2 - while dragging, hitting Alt will crate a copy, NOT selecting it
-
-							// Select newly created elements: Alt + Drag only
-							if (bInSelectNewElements)
-							{
-								// Select the newly created elements
-								MutableSelectionSet->SetSelection(DuplicatedElements, FTypedElementSelectionOptions());
-								MutableSelectionSet->NotifyPendingChanges();
-							}
-
-							// Notify the global mode tools, the selection set should be identical to the new actors at this point
-							TArray<AActor*> SelectedActors = MutableSelectionSet->GetSelectedObjects<AActor>();
-							constexpr bool bDidOffsetDuplicate = false;
-							GLevelEditorModeTools().ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
-						}
-
-						// Invalidate all viewports, so the new gizmo is rendered in each one
-						GEditor->RedrawLevelEditingViewports();
-					}
-				}
-			}
-		}
+		GCurrentLevelEditingViewportClient->DuplicateSelection(bInSelectNewElements);
 	}
 }
 

@@ -31,6 +31,12 @@ public:
 	virtual ~UDuplicateDragSelectionInteraction() override;
 
 protected:
+	/**
+	 * Duplicate the current selection
+	 * @param bInSelectNewElements if newly created elements should be selected right after duplication
+	 */
+	static void DuplicateSelection(bool bInSelectNewElements);
+
 	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
 	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
 
@@ -41,12 +47,6 @@ protected:
 	void OnUsesNewTRSGizmosChanged(bool bInUseNewTRSGizmos);
 
 	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
-
-	/**
-	 * Duplicate the current selection
-	 * @param bInSelectNewElements if newly created elements should be selected right after duplication
-	 */
-	void DuplicateSelection(bool bInSelectNewElements) const;
 
 private:
 	void OnModifierKeyChanged(bool bInIsDown);

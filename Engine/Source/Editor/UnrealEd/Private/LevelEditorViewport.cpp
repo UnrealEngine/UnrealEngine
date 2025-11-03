@@ -3295,55 +3295,9 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 						if ( !Drag.IsNearlyZero() || !Rot.IsZero() )
 						{
 							bDuplicateOnNextDrag = false;
-							
-							TSharedPtr<ILevelEditor> LevelEditor = ParentLevelEditor.Pin();
-							UTypedElementCommonActions* CommonActions = LevelEditor ? LevelEditor->GetCommonActions() : nullptr;
-							if (CommonActions)
-							{
-								FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
-								TArray<FTypedElementHandle> DuplicatedElements;
-								{
-									// Do not used the cached manipulation list here here, as it will have removed attachments, and we do want to duplicate those
-									DuplicatedElements = CommonActions->DuplicateSelectedElements(GetSelectionSet(), GetWorld(), FVector::ZeroVector);
-								}
 
-								// Exclusively select the new elements, so that future gizmo interaction manipulates those items instead
-								if (DuplicatedElements.Num() > 0)
-								{
-									// We need to end the gizmo manipulation on the current selection, as they won't be moved again this drag...
-									if (bHasBegunGizmoManipulation)
-									{
-										ViewportInteraction->EndGizmoManipulation(ElementsToManipulate, GetWidgetMode(), ETypedElementViewportInteractionGizmoManipulationType::Click);
-										// Note: We don't reset bHasBegunGizmoManipulation here, as we test it again below to begin manipulating the duplicated selection
-									}
-
-									UTypedElementSelectionSet* SelectionSet = GetMutableSelectionSet();
-
-									const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
-										.SetAllowLegacyNotifications(false); // Old drag duplicate code didn't used to notify about this selection change
-
-									SelectionSet->SetSelection(DuplicatedElements, SelectionOptions);
-
-									// Selected actors are the same as the selection set at this point, send the legacy mode tools update
-									{
-										TArray<AActor*> SelectedActors = SelectionSet->GetSelectedObjects<AActor>();
-										constexpr bool bDidOffsetDuplicate = false;
-										ModeTools->ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
-									}
-
-									// Force the cached manipulation list to update, as we don't notify about the change above
-									ResetElementsToManipulate();
-
-									// We need to start gizmo manipulation on the duplicated selection, as they may continue to move as part of this drag duplicate
-									if (bHasBegunGizmoManipulation)
-									{
-										ElementsToManipulate = GetElementsToManipulate();
-										ViewportInteraction->BeginGizmoManipulation(ElementsToManipulate, GetWidgetMode());
-									}
-								}
-
-								RedrawAllViewportsIntoThisScene();
-							}
+							constexpr bool bSelectNewElements = true;
+							DuplicateSelection(bSelectNewElements);
 						}
 					}
 				}
@@ -3652,28 +3606,8 @@ bool FLevelEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 	// Stamp a duplicate at the current position during a drag when ALT is pressed and we're dragging with a transaction open, and there is no component visualizer
 	else if ( bAltIsBeingPressed && bDraggingByHandle && TrackingTransaction.IsActive() && GUnrealEd->ComponentVisManager.GetActiveComponentVis() == nullptr )
 	{
-		TSharedPtr<ILevelEditor> LevelEditor = ParentLevelEditor.Pin();
-		UTypedElementCommonActions* CommonActions = LevelEditor ? LevelEditor->GetCommonActions() : nullptr;
-		if (CommonActions)
-		{
-			FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
-			TArray<FTypedElementHandle> DuplicatedElements;
-			{
-				// Do not used the cached manipulation list here here, as it will have removed attachments, and we do want to duplicate those
-				DuplicatedElements = CommonActions->DuplicateSelectedElements(GetSelectionSet(), GetWorld(), FVector::ZeroVector);
-			}
-
-			// Do not select the duplicate actors so that the drag operation can continue freely
-			if (DuplicatedElements.Num() > 0)
-			{
-				// Although we did not change the selection, we still need to notify legacy mode tools of the duplication
-				TArray<AActor*> SelectedActors = GetSelectionSet()->GetSelectedObjects<AActor>();
-				constexpr bool bDidOffsetDuplicate = false;
-				ModeTools->ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
-			}
-
-			RedrawAllViewportsIntoThisScene();
-		}
+		constexpr bool bSelectNewElements = false;
+		DuplicateSelection(bSelectNewElements);
 	}
 
 	
@@ -5951,5 +5885,71 @@ void FLevelEditorViewportClient::SetEditingThroughMovementWidget()
 	bCurrentlyEditingThroughMovementWidget = true;
 }
 
+void FLevelEditorViewportClient::DuplicateSelection(bool bInSelectNewElements)
+{
+	TSharedPtr<ILevelEditor> LevelEditor = ParentLevelEditor.Pin();
+	if (!LevelEditor)
+	{
+		return;
+	}
+
+	if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
+	{
+		FToolBuilderState State;
+		if (UTypedElementSelectionSet* MutableSelectionSet = GetMutableSelectionSet())
+		{
+			// Do not use the cached manipulation list here, as it will have removed attachments, and we do want to duplicate those
+			const TArray<FTypedElementHandle> DuplicatedElements = CommonActions->DuplicateSelectedElements(
+				GetSelectionSet(), LevelEditor->GetWorld(), FVector::ZeroVector
+			);
+
+			if (DuplicatedElements.Num() > 0)
+			{
+				// (assuming chosen modifier key is Alt)
+				// Alt Duplicate has 2 modes:
+				// 1 - with Alt pressed, dragging will create and select a copy, then drag it
+				// 2 - while dragging, hitting Alt will crate a copy, NOT selecting it
+
+				// Select newly created elements: Alt + Drag only
+				if (bInSelectNewElements)
+				{
+					// We need to end the gizmo manipulation on the current selection, as they won't be moved again this drag...
+					if (bHasBegunGizmoManipulation)
+					{
+						ViewportInteraction->EndGizmoManipulation(GetElementsToManipulate(), GetWidgetMode(), ETypedElementViewportInteractionGizmoManipulationType::Click);
+						// Note: We don't reset bHasBegunGizmoManipulation here, as we test it again below to begin manipulating the duplicated selection
+					}
+
+					// Select the newly created elements
+					const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+										.SetAllowLegacyNotifications(false); // Old drag duplicate code didn't used to notify about this selection change
+
+					MutableSelectionSet->SetSelection(DuplicatedElements, SelectionOptions);
+					MutableSelectionSet->NotifyPendingChanges();
+
+					// Force the cached manipulation list to update, as we don't notify about the change above
+					ResetElementsToManipulate();
+
+					// We need to start gizmo manipulation on the duplicated selection, as they may continue to move as part of this drag duplicate
+					if (bHasBegunGizmoManipulation)
+					{
+						ViewportInteraction->BeginGizmoManipulation(GetElementsToManipulate(), GetWidgetMode());
+					}
+				}
+
+				// Notify the global mode tools, the selection set should be identical to the new actors at this point
+				TArray<AActor*> SelectedActors = MutableSelectionSet->GetSelectedObjects<AActor>();
+				constexpr bool bDidOffsetDuplicate = false;
+				GLevelEditorModeTools().ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
+			}
+
+			// Invalidate all viewports, so the new gizmo is rendered in each one
+			RedrawAllViewportsIntoThisScene();
+
+			// Prevent issues with dragged elements sometimes being set back to their starting position after stamping the duplicate
+			PreDragActorTransforms.Empty();
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE
