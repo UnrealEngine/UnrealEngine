@@ -30,6 +30,7 @@
 #include "Kismet2/EnumEditorUtils.h"
 #include "EnumColumn.h"
 #include "UObject/UObjectIterator.h"
+#include "SChooserTableWidget.h"
 
 #define LOCTEXT_NAMESPACE "ChooserEditorModule"
 
@@ -54,7 +55,17 @@ void FEnumChangedListener::PostChange(const UUserDefinedEnum* Changed, FEnumEdit
 	}
 }
 
-void FModule::StartupModule()
+TSharedPtr<IChooserTableViewModel> FChooserEditorModule::CreateChooserTableViewModel(UChooserTable* ChooserTable)
+{
+	return MakeShared<FChooserTableViewModel>(ChooserTable);
+}
+
+TSharedPtr<SWidget> FChooserEditorModule::CreateChooserTableView(TSharedPtr<IChooserTableViewModel> ViewModel, TSharedPtr<FUICommandList> CommandList)
+{
+	return SNew(SChooserTableWidget).ViewModel(ViewModel).Commands(CommandList);
+}
+
+void FChooserEditorModule::StartupModule()
 {
 	FChooserEditorStyle::Initialize();
 	
@@ -92,7 +103,7 @@ void FModule::StartupModule()
 	FEnumEditorUtils::FEnumEditorManager::Get().AddListener(&EnumChanged);
 }
 
-void FModule::ShutdownModule()
+void FChooserEditorModule::ShutdownModule()
 {
 	IModularFeatures::Get().UnregisterModularFeature( IRewindDebuggerExtension::ModularFeatureName, &RewindDebuggerChooser);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GChoosersTrackCreator);
@@ -106,6 +117,6 @@ void FModule::ShutdownModule()
 
 }
 
-IMPLEMENT_MODULE(UE::ChooserEditor::FModule, ChooserEditor);
+IMPLEMENT_MODULE(UE::ChooserEditor::FChooserEditorModule, ChooserEditor);
 
 #undef LOCTEXT_NAMESPACE

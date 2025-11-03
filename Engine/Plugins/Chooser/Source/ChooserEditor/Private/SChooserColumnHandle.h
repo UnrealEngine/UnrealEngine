@@ -6,18 +6,18 @@
 namespace UE::ChooserEditor
 {
 
-class FChooserTableEditor;
+class FChooserTableViewModel;
 
 class FChooserColumnDragDropOp : public FDecoratedDragDropOp
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FChooserColumnDragDropOp, FDecoratedDragDropOp)
 
-	FChooserTableEditor* ChooserEditor;
+	TSharedPtr<FChooserTableViewModel> ChooserViewModel;
 	uint32 ColumnIndex;
 
 	/** Constructs the drag drop operation */
-	static TSharedRef<FChooserColumnDragDropOp> New(FChooserTableEditor* InEditor, uint32 InColumnIndex);
+	static TSharedRef<FChooserColumnDragDropOp> New(TSharedPtr<FChooserTableViewModel> InViewModel, uint32 InColumnIndex);
 };
 
 class SChooserColumnHandle : public SCompoundWidget
@@ -26,9 +26,10 @@ public:
 	SLATE_BEGIN_ARGS(SChooserColumnHandle)
 	{}
 	SLATE_DEFAULT_SLOT(FArguments, Content)
-	SLATE_ARGUMENT(FChooserTableEditor*, ChooserEditor)
+	SLATE_ARGUMENT(TSharedPtr<FChooserTableViewModel>, ViewModel)
 	SLATE_ARGUMENT(uint32, ColumnIndex)
 	SLATE_ARGUMENT(bool, NoDropAfter)
+	SLATE_ATTRIBUTE(bool, TableHasFocus);
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -41,7 +42,8 @@ public:
 	FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 private:
-	FChooserTableEditor* ChooserEditor = nullptr;
+	TAttribute<bool> TableHasFocus;
+	TSharedPtr<FChooserTableViewModel> ChooserViewModel;
 	int32 ColumnIndex = 0;
 	int32 DragActiveCounter = 0;
 	bool bDragActive = false;

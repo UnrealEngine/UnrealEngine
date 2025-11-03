@@ -89,7 +89,7 @@ public:
 	
 	virtual FName RowValuesPropertyName() { return FName(); }
 	virtual void SetNumRows(int32 NumRows) {}
-	virtual void DeleteRows(const TArray<uint32> & RowIndices) {}
+	virtual void DeleteRows(TArrayView<int> RowIndices) {}
 	virtual void MoveRow(int SourceIndex, int TargetIndex) {}
 	virtual void InsertRows(int Index, int Count) {}
 	virtual void CopyRow(FChooserColumnBase& SourceColumn, int SourceIndex, int TargetIndex) {}
@@ -151,11 +151,14 @@ enum {  ChooserColumn_SpecialIndex_Fallback = -2 };
 			RowValuesProperty.Insert(DefaultRowValue, Index);\
 		}\
 	}\
-	virtual void DeleteRows(const TArray<uint32> & RowIndices ) override\
+	virtual void DeleteRows(TArrayView<int> RowIndices ) override\
 	{\
-		for(uint32 Index : RowIndices)\
+		for(int32 Index : RowIndices)\
 		{\
-			RowValuesProperty.RemoveAt(Index);\
+			if (RowValuesProperty.IsValidIndex(Index)) \
+			{\
+				RowValuesProperty.RemoveAt(Index);\
+			}\
 		}\
 	}\
 	virtual void MoveRow(int SourceRowIndex, int TargetRowIndex) override\

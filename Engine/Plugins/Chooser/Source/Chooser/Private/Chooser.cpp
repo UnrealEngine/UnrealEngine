@@ -260,7 +260,7 @@ void UChooserTable::RemoveDisabledData()
 	});
 	
 	// remove disabled rows and corresponding row data from columns
-	TArray<uint32> RowsToDelete;
+	TArray<int> RowsToDelete;
 	const int NumResults = ResultsStructs.Num();
 	for (int ResultIndex = NumResults - 1; ResultIndex>=0; ResultIndex--)
 	{
@@ -297,6 +297,7 @@ EDataValidationResult UChooserTable::IsDataValid(FDataValidationContext& Context
 {
 	// todo: implement a const Compile which knows if it passed or failed
 	const_cast<UChooserTable*>(this)->Compile(true);
+	
 	return Super::IsDataValid(Context);
 }
 

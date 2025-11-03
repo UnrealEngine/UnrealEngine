@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Modules/ModuleManager.h"
+#include "Misc/NotifyHook.h"
+
+class FUICommandList;
+class UChooserTable;
+
+namespace UE::ChooserEditor
+{
+
+DECLARE_DELEGATE_OneParam(FShowDetails, const TArray<UObject*>&);
+
+class IChooserTableViewModel : public TSharedFromThis<IChooserTableViewModel>, public FNotifyHook
+{
+public:
+	virtual ~IChooserTableViewModel() {}
+
+	virtual void SetShowDetailsDelegate(FShowDetails InShowDetailsDelegate) = 0;
+	virtual void RegisterMenus(TSharedPtr<FUICommandList> CommandList) = 0;
+
+	virtual const UChooserTable* GetRootChooser() const = 0;
+	virtual UChooserTable* GetRootChooser() = 0;
+	virtual UChooserTable* GetChooser() = 0;
+	virtual const UChooserTable* GetChooser() const = 0;
+	virtual void SetChooser(UChooserTable* Chooser) = 0;
+
+	virtual void RefreshAll() = 0;
+	virtual void AutoPopulateAll() = 0;
+	virtual void SelectRootProperties() = 0;
+};
+
+}

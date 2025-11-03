@@ -13,7 +13,7 @@
 #include "Toolkits/IToolkitHost.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Views/SListView.h"
-#include "Widgets/Views/STableViewBase.h"
+#include "ChooserTableViewModel.h"
 #include "ChooserTableEditor.generated.h"
 
 class SComboButton;
@@ -22,24 +22,13 @@ class SEditableText;
 class IDetailsView;
 class UChooserRowDetails;
 
-// Class used for chooser editor details customization
-UCLASS()
-class UChooserColumnDetails : public UObject
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY(EditAnywhere, Instanced, Category="Hidden")
-	TObjectPtr<UChooserTable> Chooser;
-	int Column = -1;
-};
-
-
 namespace UE::ChooserEditor
 {
+	class SChooserTableWidget;
 	class SNestedChooserTree;
 	struct FChooserTableRow;
-	
-	class FChooserTableEditor : public FAssetEditorToolkit, public FSelfRegisteringEditorUndoClient, public FNotifyHook
+
+	class FChooserTableEditor : public FAssetEditorToolkit
 	{
 	public:
 		
@@ -61,6 +50,8 @@ namespace UE::ChooserEditor
 
 		virtual void FocusWindow(UObject* ObjectToFocusOn) override;
 
+		FChooserTableEditor();
+		
 		/** Destructor */
 		virtual ~FChooserTableEditor();
 
@@ -78,105 +69,27 @@ namespace UE::ChooserEditor
 		virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 		virtual void SaveAsset_Execute() override;
 
-		/** FEditorUndoClient Interface */
-		virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const override;
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
-		
-		/** Begin FNotifyHook Interface */
-		virtual void NotifyPreChange( FProperty* PropertyAboutToChange ) override;
-		virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
-		const UChooserTable* GetRootChooser() const { return RootChooser; }
-		UChooserTable* GetRootChooser() { return RootChooser; }
-		UChooserTable* GetChooser() { return BreadcrumbTrail->PeekCrumb(); }
-		const UChooserTable* GetChooser() const { return BreadcrumbTrail->PeekCrumb(); }
-
-		void PushChooserTableToEdit(UChooserTable* Chooser);
-		void PopChooserTableToEdit();
-		void RefreshAll();
-		void QueueRefreshAll();
-		void RefreshNestedObjectTree();
-	
 		/** Used to show or hide certain properties */
 		void SetPropertyVisibilityDelegate(FIsPropertyVisible InVisibilityDelegate);
 		/** Can be used to disable the details view making it read-only */
 		void SetPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled InPropertyEditingDelegate);
-
-		bool HasSelection() const;
-		bool HasRowsSelected() const;
-		bool HasColumnSelected() const;
-		bool IsSelectionDisabled() const;
-		void ToggleDisableSelection();
-		void DeleteSelection();
-		void DuplicateSelection();
-		bool HasFallbackSelected();
-
-		bool CanMoveRowsUp();
-		void MoveRowsUp();
-		bool CanMoveRowsDown();
-		void MoveRowsDown();
-		bool CanMoveColumnLeft();
-		void MoveColumnLeft();
-		bool CanMoveColumnRight();
-		void MoveColumnRight();
 		
-		void CopySelection();
-        void CutSelection();
-        		
-
-		void AutoPopulateColumn(FChooserColumnBase& Column);
-		void AutoPopulateRow(int Index);
-		bool CanAutoPopulateSelection();
-		void AutoPopulateSelection();
-		void AutoPopulateAll();
-		
-		void UpdateTableRows();
-		void SelectColumn(UChooserTable* Chooser, int Index);
-		void ClearSelectedColumn();
-		void DeleteColumn(int Index);
-		void AddColumn(const UScriptStruct* ColumnType);
-		void RefreshRowSelectionDetails();
-		TSharedRef<SWidget> MakeChoosersMenu(UObject* RootObject);
-		void MakeChoosersMenuRecursive(UObject* Outer, FMenuBuilder& MenuBuilder, const FString& Indent);
-		int32 DeleteSelectedRows(int32 RowIndexToRemember = 0);
-		int32 DeleteSelectedRowsInternal(int32 RowIndexToRemember = 0);
-		void MoveRows(int TargetIndex);
-		int MoveRow(int SourceRowIndex, int TargetIndex);
-		int MoveColumn(int SourceIndex, int TargetIndex);
-		void SelectRows(const TArrayView<int32>& Rows);
-		void SelectRow(int32 RowIndex, bool bClear = true);
-		void ClearSelectedRows(); 
-		bool IsRowSelected(int32 RowIndex);
-		bool IsColumnSelected(int32 ColumnIndex);
-		
+		UChooserTable* GetRootChooser();
+		void PushChooserTableToEdit(UChooserTable* Chooser);
 		void SetChooserTableToEdit(UChooserTable* Chooser, bool bApplyToHistory = true);
-
-		enum class ESelectionType
-		{
-			Root, Rows, Column
-		};
-		
-		ESelectionType GetCurrentSelectionType() const { return CurrentSelectionType; }
-
-		UChooserTable* CopySelectionInternal();
-		void PasteInternal(UChooserTable* PasteObject, int PasteRowIndex=-1);
-
-		bool TableHasFocus() const { return TableView->HasKeyboardFocus(); }
 	private:
+		void AddHistory();
+		bool CanNavigateBack() const;
+		void NavigateBack();
+		bool CanNavigateForward() const;
+		void NavigateForward();
+		void PopChooserTableToEdit();
 		
-		void SelectRootProperties();
-		void RemoveDisabledData();
 		void RegisterToolbar();
 		void RegisterMenus();
 
-
-		void Paste();
-		bool CanPaste() const;
-		void BindCommands();
-		void OnObjectsTransacted(UObject* Object, const FTransactionObjectEvent& Event);
 		void MakeDebugTargetMenu(UToolMenu* InToolMenu);
-		TSharedPtr<SWidget> GenerateRowContextMenu();
 	
 		/** Create the properties tab and its content */
 		TSharedRef<SDockTab> SpawnPropertiesTab( const FSpawnTabArgs& Args );
@@ -187,21 +100,13 @@ namespace UE::ChooserEditor
 		/** Create the nested tables list tab and its content */
 		TSharedRef<SDockTab> SpawnNestedTablesTreeTab( const FSpawnTabArgs& Args );
 	
-		TSharedRef<ITableRow> GenerateTableRow(TSharedPtr<FChooserTableRow> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-
 		/** Called when objects need to be swapped out for new versions, like after a blueprint recompile. */
 		void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
 		/** Details view */
 		TSharedPtr< class IDetailsView > DetailsView;
 
-		
-		bool bQueueRefreshAll = false;
-
-		FTSTicker::FDelegateHandle TickDelegateHandle;
-		
-		bool HandleTicker(float DeltaTime);
-		
+	
 		/** App Identifier. */
 		static const FName ChooserEditorAppIdentifier;
 
@@ -211,40 +116,22 @@ namespace UE::ChooserEditor
 		static const FName TableTabId;
 		static const FName NestedTablesTreeTabId;
 		
-		void AddHistory();
-		bool CanNavigateBack() const;
-		void NavigateBack();
-		bool CanNavigateForward() const;
-		void NavigateForward();
-
-		/** The root chooser asset being edited in this editor */
-		UChooserTable* RootChooser = nullptr;
-
-		TStrongObjectPtr<UChooserColumnDetails> SelectedColumn;
-		TArray<TObjectPtr<UChooserRowDetails>> SelectedRows;
-		// cache of objects to reuse for SelectedRows
-		TArray<TStrongObjectPtr<UChooserRowDetails>> SelectedRowsCache;
-
-		TSharedPtr<SBreadcrumbTrail<UChooserTable*>> BreadcrumbTrail;
+		void RefreshNestedObjectTree();
+	
+		TSharedPtr<IChooserTableViewModel> ViewModel;
+		
+		TSharedPtr<SChooserTableWidget> ChooserTableWidget;
+		
 		TRingBuffer<UChooserTable*> History;
 		int32 HistoryIndex = 0;
+		TSharedPtr<SBreadcrumbTrail<UChooserTable*>> BreadcrumbTrail;
 		
-		void UpdateTableColumns();
-		TArray<TSharedPtr<FChooserTableRow>> TableRows;
-	
-		TSharedPtr<SPositiveActionButton> CreateColumnComboButton;
-		TSharedPtr<SWidget> CreateRowComboButton;
-
-		TSharedPtr<SHeaderRow> HeaderRow;
-		TSharedPtr<SListView<TSharedPtr<FChooserTableRow>>> TableView;
-
-		ESelectionType CurrentSelectionType = ESelectionType::Root;
-
-		TSharedRef<SWidget>	MakeCreateRowMenu();
-		TSharedRef<SWidget>	MakeCreateColumnMenu();
+		
+		TSharedRef<SWidget> MakeChoosersMenu(UObject* RootObject);
+		void MakeChoosersMenuRecursive(UObject* Outer, FMenuBuilder& MenuBuilder, const FString& Indent);
+		
 	public:
 
-		TSharedPtr<SWidget>& GetCreateRowComboButton() { return CreateRowComboButton; };
 		TSharedPtr<SNestedChooserTree> NestedChooserTree;
 
 		/** The name given to all instances of this type of editor */

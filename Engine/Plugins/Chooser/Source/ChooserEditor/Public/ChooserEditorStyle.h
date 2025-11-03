@@ -14,7 +14,7 @@ public:
 	static void Initialize();
 	static void Shutdown();
 
-	static const ISlateStyle& Get();
+	CHOOSEREDITOR_API static const ISlateStyle& Get();
 
 private:
 

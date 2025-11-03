@@ -141,7 +141,7 @@ private:
 	virtual FName RowValuesPropertyName() override;
 	virtual void SetNumRows(int32 NumRows) override;
 	virtual void InsertRows(int Index, int Count) override;
-	virtual void DeleteRows(const TArray<uint32>& RowIndices) override;
+	virtual void DeleteRows(TArrayView<int> RowIndices) override;
 	virtual void MoveRow(int SourceRowIndex, int TargetRowIndex) override;
 	virtual void CopyRow(FChooserColumnBase& SourceColumn, int SourceRowIndex, int TargetRowIndex) override;
 	virtual UScriptStruct* GetInputBaseType() const override;
@@ -150,6 +150,11 @@ private:
 	
 	virtual bool AutoPopulates() const override { return true; }
 	virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) override;
+	
+	virtual bool HasPrimaryInput() override
+	{
+		return false;
+	}
 
 #endif // WITH_EDITOR
 	virtual FChooserParameterBase* GetInputValue() override;

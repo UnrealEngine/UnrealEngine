@@ -2,6 +2,7 @@
 
 #include "ChooserEditorWidgets.h"
 
+#include "AssetTypeCategories.h"
 #include "Chooser.h"
 #include "ChooserEditorStyle.h"
 #include "ChooserTableEditor.h"
@@ -31,6 +32,11 @@ TSharedRef<SWidget> CreateAssetWidget(bool bReadOnly, UObject* TransactionObject
 
 	UObject* Asset = DIAsset->Asset;
 	
+	FAssetReferenceFilterContext AssetReferenceFilterContext;
+	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;	
+	
+	
 	return SNew(SObjectPropertyEntryBox)
 		.IsEnabled(!bReadOnly)
 		.AllowedClass(ResultBaseClass ? ResultBaseClass : UObject::StaticClass())
@@ -42,6 +48,14 @@ TSharedRef<SWidget> CreateAssetWidget(bool bReadOnly, UObject* TransactionObject
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
 			ValueChanged.ExecuteIfBound();
+		})
+		.OnShouldFilterAsset_Lambda([AssetReferenceFilter](const FAssetData& AssetData)
+		{
+			if (AssetReferenceFilter.IsValid())
+			{
+				return !AssetReferenceFilter->PassesFilter(AssetData);
+			}
+			return false;
 		});
 }
 	
@@ -49,6 +63,10 @@ TSharedRef<SWidget> CreateSoftAssetWidget(bool bReadOnly, UObject* TransactionOb
 {
 	FSoftAssetChooser* DIAsset = static_cast<FSoftAssetChooser*>(Value);
 
+	FAssetReferenceFilterContext AssetReferenceFilterContext;
+	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
+	
 	return SNew(SObjectPropertyEntryBox)
 		.IsEnabled(!bReadOnly)
 		.AllowedClass(ResultBaseClass ? ResultBaseClass : UObject::StaticClass())
@@ -59,14 +77,23 @@ TSharedRef<SWidget> CreateSoftAssetWidget(bool bReadOnly, UObject* TransactionOb
 			TransactionObject->Modify(true);
 			DIAsset->Asset = AssetData.GetAsset();
 			ValueChanged.ExecuteIfBound();
+		})
+		.OnShouldFilterAsset_Lambda([AssetReferenceFilter](const FAssetData& AssetData)
+		{
+			if (AssetReferenceFilter.IsValid())
+			{
+				return !AssetReferenceFilter->PassesFilter(AssetData);
+			}
+			return false;
 		});
 }
-	
+
 TSharedRef<SWidget> CreateClassWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	FClassChooser* ClassChooser = static_cast<FClassChooser*>(Value);
 
 	UClass* Class = ClassChooser->Class;
+	
 
 	return SNew(SClassPropertyEntryBox)
 			.IsEnabled(!bReadOnly)
@@ -86,14 +113,27 @@ TSharedRef<SWidget> CreateClassWidget(bool bReadOnly, UObject* TransactionObject
 TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
 	FEvaluateChooser* EvaluateChooser = static_cast<FEvaluateChooser*>(Value);
+
+	FAssetReferenceFilterContext AssetReferenceFilterContext;
+	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
 	
 	return SNew(SObjectPropertyEntryBox)
 		.IsEnabled(!bReadOnly)
 		.AllowedClass(UChooserTable::StaticClass())
 		.bOnlyRecognizeOnDragEnter(true)
 		.ObjectPath_Lambda([EvaluateChooser](){ return EvaluateChooser->Chooser ? EvaluateChooser->Chooser.GetPath() : "";})
-		.OnShouldFilterAsset_Lambda([ResultBaseClass](const FAssetData& InAssetData)
+		.OnShouldFilterAsset_Lambda([ResultBaseClass, AssetReferenceFilter](const FAssetData& InAssetData)
 		{
+			if (AssetReferenceFilter.IsValid())
+			{
+				if (!AssetReferenceFilter->PassesFilter(InAssetData))
+				{
+					// filter for assets outside the current plugin scope etc.
+					return true;
+				}
+			}
+				
 			if (ResultBaseClass == nullptr)
 		 	{
 		 		return false;
@@ -281,11 +321,9 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 				{
 					UObject* RootChooser = TransactionObject->GetPackage()->FindAssetInPackage();
 					IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(RootChooser, false);
-					if (Editor && Editor->GetEditorName() == FChooserTableEditor::EditorName)
+					if (Editor)
 					{
-						// currently nested tables are only editable in the Chooser Table Editor
-						FChooserTableEditor* ChooserEditor = static_cast<FChooserTableEditor*>(Editor);
-						ChooserEditor->PushChooserTableToEdit(NestedChooser->Chooser);
+						Editor->FocusWindow(NestedChooser->Chooser);
 					}
 				}
 				return FReply::Handled();

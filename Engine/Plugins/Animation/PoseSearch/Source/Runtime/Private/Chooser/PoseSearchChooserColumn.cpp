@@ -223,14 +223,14 @@ void FPoseSearchColumn::InsertRows(int Index, int Count)
 	CheckConsistency();
 }
 
-void FPoseSearchColumn::DeleteRows(const TArray<uint32>& RowIndices)
+void FPoseSearchColumn::DeleteRows(TArrayView<int> RowIndices)
 {
 	using namespace UE::PoseSearch;
 
 	check(InternalDatabase);
 	InternalDatabase->Modify();
 	
-	for (uint32 RowIndex : RowIndices)
+	for (int RowIndex : RowIndices)
 	{
 		const int32 DatabaseAssetIndex = GetDatabaseAssetIndex(RowIndex);
 		InternalDatabase->RemoveAnimationAssetAt(DatabaseAssetIndex);

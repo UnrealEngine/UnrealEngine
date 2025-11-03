@@ -16,6 +16,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Layout/SSeparator.h"
 
+#include "SChooserCreateRowButton.h"
+
 #define LOCTEXT_NAMESPACE "ChooserTableRow"
 
 namespace UE::ChooserEditor
@@ -26,9 +28,11 @@ namespace UE::ChooserEditor
 	
 	void SChooserTableRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
 	{
+		TableHasFocus = Args._TableHasFocus;
 		RowIndex = Args._Entry;
 		Chooser = Args._Chooser;
-		Editor = Args._Editor;
+		ChooserViewModel = Args._ViewModel;
+		check(ChooserViewModel);
 
 		SMultiColumnTableRow<TSharedPtr<FChooserTableRow>>::Construct(
 			FSuperRowType::FArguments(),
@@ -94,7 +98,7 @@ namespace UE::ChooserEditor
 				return SNew(SOverlay)
 						+ SOverlay::Slot()
 						[
-							SNew(SChooserRowHandle, bShowHandleImage).ChooserEditor(Editor).RowIndex(RowIndex->RowIndex)
+							SNew(SChooserRowHandle, bShowHandleImage).ViewModel(ChooserViewModel).RowIndex(RowIndex->RowIndex)
 						]
 						+ SOverlay::Slot()
 						[
@@ -115,8 +119,8 @@ namespace UE::ChooserEditor
 			{
 				FChooserWidgetValueChanged ChooserWidgetValueChanged = FChooserWidgetValueChanged::CreateLambda([this]()
 					{
-						check(Editor);
-						Editor->AutoPopulateRow(RowIndex->RowIndex);
+						check(ChooserViewModel);
+						ChooserViewModel->AutoPopulateRow(RowIndex->RowIndex);
 					});
 
 				UChooserTable* ContextOwner = Chooser->GetRootChooser();
@@ -192,11 +196,11 @@ namespace UE::ChooserEditor
 								SNew(SOverlay)
 								+ SOverlay::Slot()
 								[
-									SNew(SColorBlock).Color_Lambda([this, ColumnIndex](){ return Editor->TableHasFocus() ? FStyleColors::Select.GetSpecifiedColor() : FStyleColors::SelectInactive.GetSpecifiedColor(); } )
+									SNew(SColorBlock).Color_Lambda([this, ColumnIndex](){ return TableHasFocus.Get() ? FStyleColors::Select.GetSpecifiedColor() : FStyleColors::SelectInactive.GetSpecifiedColor(); } )
 										.Visibility_Lambda(
 										[this, ColumnIndex]()
 										{
-											if (Editor->IsColumnSelected(ColumnIndex))
+											if (ChooserViewModel->IsColumnSelected(ColumnIndex))
 											{
 												return EVisibility::Visible;
 											}
@@ -302,8 +306,8 @@ namespace UE::ChooserEditor
 			{
 				FChooserWidgetValueChanged ChooserWidgetValueChanged = FChooserWidgetValueChanged::CreateLambda([this]()
 					{
-						check(Editor);
-						Editor->AutoPopulateRow(RowIndex->RowIndex);
+						check(ChooserViewModel);
+						ChooserViewModel->AutoPopulateRow(RowIndex->RowIndex);
 					});
 
 				UChooserTable* ContextOwner = Chooser->GetRootChooser();
@@ -362,11 +366,11 @@ namespace UE::ChooserEditor
 									SNew(SOverlay)
 									+SOverlay::Slot()
 									[
-										SNew(SColorBlock).Color_Lambda([this, ColumnIndex](){ return Editor->TableHasFocus() ? FStyleColors::Select.GetSpecifiedColor() : FStyleColors::SelectInactive.GetSpecifiedColor(); } )
+										SNew(SColorBlock).Color_Lambda([this, ColumnIndex](){ return TableHasFocus.Get() ? FStyleColors::Select.GetSpecifiedColor() : FStyleColors::SelectInactive.GetSpecifiedColor(); } )
 											.Visibility_Lambda(
 											[this, ColumnIndex]()
 											{
-												if (Editor->IsColumnSelected(ColumnIndex))
+												if (ChooserViewModel->IsColumnSelected(ColumnIndex))
 												{
 													return EVisibility::Visible;
 												}
@@ -405,7 +409,7 @@ namespace UE::ChooserEditor
 				return SNew(SHorizontalBox)
 								+SHorizontalBox::Slot().AutoWidth()
 								[
-									Editor->GetCreateRowComboButton().ToSharedRef()
+									SNew(SChooserCreateRowButton).ViewModel(ChooserViewModel)
 								];
 			}
 		}
@@ -499,7 +503,7 @@ namespace UE::ChooserEditor
 			{
 				NewRowIndex = RowIndex->RowIndex+1;
 			}
-			Editor->PasteInternal(Operation->RowData, NewRowIndex);
+			ChooserViewModel->PasteInternal(Operation->RowData, NewRowIndex);
 			GEditor->EndTransaction();
 		}
 		else if (TSharedPtr<FAssetDragDropOp> ContentDragDropOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
@@ -558,17 +562,17 @@ namespace UE::ChooserEditor
 						Column.InsertRows(InsertRowIndex, NewResults.Num());
 					}
 
-					Editor->ClearSelectedRows();
-					Editor->RefreshAll();
+					ChooserViewModel->ClearSelectedRows();
+					ChooserViewModel->RefreshAll();
 					
 					TArray<int32, TInlineAllocator<256>> RowsToSelect;
 					RowsToSelect.Reserve(NewResults.Num());
 					for(int Index = InsertRowIndex; Index < InsertRowIndex + NewResults.Num(); Index++)
 					{
-						Editor->AutoPopulateRow(Index);
+						ChooserViewModel->AutoPopulateRow(Index);
 						RowsToSelect.Add(Index);
 					}
-					Editor->SelectRows(RowsToSelect);
+					ChooserViewModel->SelectRows(RowsToSelect);
 				}
 			}
 		}
