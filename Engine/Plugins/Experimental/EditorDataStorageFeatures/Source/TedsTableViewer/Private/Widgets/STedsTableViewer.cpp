@@ -2,6 +2,7 @@
 
 #include "Widgets/STedsTableViewer.h"
 
+#include "TableViewerWidgetDropHandler.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
@@ -26,9 +27,15 @@ namespace UE::Editor::DataStorage
 
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
+		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+
+		if (!ensureMsgf(StorageUi, TEXT("Cannot use STedsTableViewer without TEDS UI being initialized")))
+		{
+			return;
+		}
+
 		if (!CellWidgetPurpose.IsSet())
 		{
-			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 			CellWidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
 		}
 
@@ -50,18 +57,13 @@ namespace UE::Editor::DataStorage
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
-		
-		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 
-		if (ensure(StorageUi))
-		{
-			TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
+		TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
 			
-			ChildSlot
-			[
-				TedsWidget->AsWidget()
-			];
-		}
+		ChildSlot
+		[
+			TedsWidget->AsWidget()
+		];
 		
 		AddWidgetColumns();
 
@@ -92,6 +94,34 @@ namespace UE::Editor::DataStorage
 			ListView->RequestListRefresh();
 			CreateInternalWidget();
 		});
+
+		DropHandler = MakePimpl<Widgets::FTableViewerWidgetDropHandler>(SharedThis(this));
+	}
+
+	void STedsTableViewer::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		if (DropHandler)
+		{
+			DropHandler->OnDragEnter(MyGeometry, DragDropEvent);
+		}
+	}
+
+	FReply STedsTableViewer::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		return DropHandler ? DropHandler->OnDragOver(MyGeometry, DragDropEvent) : FReply::Unhandled();
+	}
+
+	void STedsTableViewer::OnDragLeave(const FDragDropEvent& DragDropEvent)
+	{
+		if (DropHandler)
+		{
+			DropHandler->OnDragLeave(DragDropEvent);
+		}
+	}
+
+	FReply STedsTableViewer::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		return DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
 	}
 
 	void STedsTableViewer::AddWidgetColumns()

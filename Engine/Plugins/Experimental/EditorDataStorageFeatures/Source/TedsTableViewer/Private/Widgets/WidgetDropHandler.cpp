@@ -147,7 +147,7 @@ FDragDropOperation* FWidgetDropHandler::GetCurrentOperation() const
 	return CurrentOperation;
 }
 
-void FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem, const FDragDropOperation& Operation)
+bool FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem, const FDragDropOperation& Operation)
 {
 	using namespace UE::Editor::DataStorage;
 	
@@ -155,10 +155,10 @@ void FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDrop
 	DragAndDrop::GetRowsFromData(SourceRows, Operation);
 	SourceRows.Remove(InvalidRowHandle);
 	
-	PrepareInput(Storage, DropSystem, SourceRows.GetRows());
+	return PrepareInput(Storage, DropSystem, SourceRows.GetRows());
 }
 
-void FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem,
+bool FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem,
 	DataStorage::FRowHandleArrayView SourceRows)
 {
 	using namespace UE::Editor::DataStorage;
@@ -167,7 +167,7 @@ void FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDrop
 	TableHandle Table = DropSystem.GetInputTable();
 	if (Table == InvalidTableHandle)
 	{
-		return;
+		return false;
 	}
 
 	const RowHandle* SourceRowPtr = SourceRows.begin();
@@ -180,6 +180,8 @@ void FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDrop
 				DropEntries.Add(FDropEntry{ .InputRow = InputRow });
 			}
 		});
+
+	return true;
 }
 
 FWidgetDropHandler::FDropResult FWidgetDropHandler::ResetOperations(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem)
@@ -226,13 +228,15 @@ FWidgetDropHandler::FDropResult FWidgetDropHandler::Start(DataStorage::ICoreProv
 	
 	CurrentOperation = &Operation;
 	
-	PrepareInput(Storage, DropSystem, Operation);
-	(void)UpdateInput(Storage, Geometry, InputEvent);
-	FDropResult Result = ResetOperations(Storage, DropSystem);
-	if (!bIsValidDrop)
+	if (!PrepareInput(Storage, DropSystem, Operation))
 	{
 		Stop(Storage);
+		return FDropResult{bIsValidDrop = false};
 	}
+	(void)UpdateInput(Storage, Geometry, InputEvent);
+	FDropResult Result = ResetOperations(Storage, DropSystem);
+
+	
 	return Result;
 }
 
@@ -275,7 +279,7 @@ void FWidgetDropHandler::Drop(DataStorage::ICoreProvider& Storage)
 
 	FRowHandleArray RowsToSelect;
 	{
-		FScopedTransaction Transaction(LOCTEXT("Drop_Transaction", "Drop on viewport."));
+		FScopedTransaction Transaction(LOCTEXT("Drop_Transaction", "Drop"));
 		for (const FDropEntry& Entry : DropEntries)
 		{
 			const Operations::FApplyColumn* Column = Storage.GetColumn<Operations::FApplyColumn>(Entry.OperationRow);

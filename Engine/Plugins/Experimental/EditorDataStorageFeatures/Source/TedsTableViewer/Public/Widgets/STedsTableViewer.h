@@ -16,6 +16,10 @@ class SHeaderRow;
 namespace UE::Editor::DataStorage
 {
 	class ITedsWidget;
+	namespace Widgets
+	{
+		class FTableViewerWidgetDropHandler;
+	}
 }
 
 namespace UE::Editor::DataStorage
@@ -117,6 +121,13 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API virtual bool IsSelected(RowHandle InRow) const override;
 
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
+
+		// Drag and Drop handlers
+		TEDSTABLEVIEWER_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+		TEDSTABLEVIEWER_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+		TEDSTABLEVIEWER_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+		TEDSTABLEVIEWER_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+
 	protected:
 		
 		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -155,5 +166,8 @@ namespace UE::Editor::DataStorage
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		TAttribute<FText> EmptyRowsMessage;
+
+		// Drag and Drop Handler
+		TPimplPtr<Widgets::FTableViewerWidgetDropHandler> DropHandler;
 	};
 }

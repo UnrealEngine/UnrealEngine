@@ -62,6 +62,17 @@ struct FTedsTableViewerRenameSelectionColumn : public FEditorDataStorageColumn
 };
 
 /**
+ * Column on the table viewer row that contains information about an ongoing drag and drop event
+ */
+USTRUCT(meta = (DisplayName = "Table Viewer drop info"))
+struct FTedsTableViewerDropInfoColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UE::Editor::DataStorage::RowHandle DropTarget;
+};
+
+/**
  * Column on widget rows that contains a weak ptr to the hierarchy data used by the hierarchy viewer to display rows (if present).
  * This is useful if your widget is meant to be displayed in a hierarchy view and needs access to data on the visual parent of the data row
  * or do a ForEachChild.
@@ -76,10 +87,24 @@ struct FTedsHierarchyViewerDataColumn : public FEditorDataStorageColumn
 	TWeakPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData;
 };
 
+/**
+ * Column on the hierarchy viewer widget row that contains the root of the tree. If there are multiple top level items, the
+ * root is the first one (taking sorting into account)
+ */
+USTRUCT(meta = (DisplayName = "Hierarchy Viewer root item"))
+struct FTedsHierarchyViewerRootColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UE::Editor::DataStorage::RowHandle Root;
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FTableViewerReferenceColumn = FTedsTableViewerReferenceColumn;
+	using FTableViewerDropInfoColumn = FTedsTableViewerDropInfoColumn;
 	using FTableViewerSelectionChangedColumn = FTedsTableViewerSelectionChangedColumn;
 	using FTableViewerRenameSelectionColumn = FTedsTableViewerRenameSelectionColumn;
 	using FHierarchyViewerDataColumn = FTedsHierarchyViewerDataColumn;
+	using FHierarchyViewerRootColumn = FTedsHierarchyViewerRootColumn;
 }

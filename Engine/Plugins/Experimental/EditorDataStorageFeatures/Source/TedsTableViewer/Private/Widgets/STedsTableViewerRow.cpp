@@ -19,44 +19,6 @@
 
 namespace UE::Editor::DataStorage
 {
-	namespace TedsTableViewerRow_Private
-	{
-		struct FDropResult
-		{
-			bool  bCanDrop = false;
-			FText Hint     = FText();
-		};
-
-		static void UpdateOperationDecorator(FDragDropOperation& Operation, TOptional<FDropResult> Result)
-		{
-			Operation.SetDecoratorVisibility(true);
-			if (Operation.IsOfType<FDecoratedDragDropOp>())
-			{
-				static constexpr TCHAR BrushName_Ok[] = TEXT("Graph.ConnectorFeedback.OK");
-				static constexpr TCHAR BrushName_Error[] = TEXT("Graph.ConnectorFeedback.Error");
-
-				FDecoratedDragDropOp& DecoratedOp = static_cast<FDecoratedDragDropOp&>(Operation);
-				if (Result)
-				{
-					DecoratedOp.SetToolTip(Result->Hint, FAppStyle::GetBrush(Result->bCanDrop ? BrushName_Ok : BrushName_Error));
-				}
-				else
-				{
-					DecoratedOp.ResetToDefaultToolTip();
-				}
-
-			}
-			else if (Result)
-			{
-				Operation.SetCursorOverride(Result->bCanDrop ? EMouseCursor::Default : EMouseCursor::SlashedCircle);
-			}
-			else
-			{
-				Operation.SetCursorOverride({});
-			}
-		}
-	}
-
 	void STedsTableViewerRow::Construct(const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, TSharedRef<FTedsTableViewerModel> InTableViewerModel, TWeakPtr<const ITableViewer> InTableViewer)
 	{
 		Item = InArgs._Item;
@@ -69,7 +31,6 @@ namespace UE::Editor::DataStorage
 		.Padding(InArgs._Padding)
 		.OnDragDetected(this, &STedsTableViewerRow::HandleOnDragDetected)
 		.OnDragEnter(this, &STedsTableViewerRow::HandleOnDragEnter)
-		.OnAcceptDrop(this, &STedsTableViewerRow::HandleOnAcceptDrop)
 		.OnDragLeave(this, &STedsTableViewerRow::HandleOnDragLeave)
 		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
 
@@ -116,119 +77,54 @@ namespace UE::Editor::DataStorage
 		return ItemHeight.IsSet() ? ItemHeight.Get() : FOptionalSize();
 	}
 
+	FReply STedsTableViewerRow::HandleOnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+		{
+			if (TSharedPtr<const ITableViewer> Viewer = WeakTableViewer.Pin())
+			{
+				// Add a column noting that a drop event is currently in progress
+				if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
+				{
+					Storage->AddColumn(ParentWidgetRowHandle, FTableViewerDropInfoColumn{.DropTarget = InvalidRowHandle});
+				}
+
+				FRowHandleArray Rows;
+				Viewer->ForEachSelectedRow([&Rows](RowHandle Row)
+				{
+					Rows.Add(Row);
+				});
+			
+				TSharedRef<Widgets::FTedsDragDropOp> Operation = Widgets::FTedsDragDropOp::New(MoveTemp(Rows));
+				return FReply::Handled().BeginDragDrop(Operation);
+			}
+			
+		}
+
+		return FReply::Unhandled();
+	}
+
 	void STedsTableViewerRow::HandleOnDragEnter(const FDragDropEvent& DragDropEvent)
 	{
-		ensureMsgf(ValidDropOperation == nullptr, TEXT("Expected last drop operation to be cleared."));
-
-		if (TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation())
-		{
-			TedsTableViewerRow_Private::FDropResult Result;
+		// If the drag enters this widget, the row handle corresponding to it is the drop target
+		// The actual drop logic is handled in the table viewer widget itself
 		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
 		{
-			if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
-			{
-					RowHandle TargetRow = Item;
-
-					FRowHandleArray DraggedRows;
-					UE::Editor::DataStorage::DragAndDrop::GetRowsFromData(DraggedRows, *Operation);
-					for (RowHandle SourceRow : DraggedRows.GetRows())
-					{
-						FScopedRow InputRow = DropFactory->CreateInputRowScoped(TargetRow, SourceRow, true);
-
-						Result.bCanDrop = DropFactory->Test(InputRow.GetRow()) != InvalidRowHandle;
-
-						// Currently the description of the last operation will take precedence, we might want support for batched tests in the future
-						if (const FText* Description = DragAndDrop::Helpers::GetDescription(*Storage, InputRow.GetRow()))
-						{
-							Result.Hint = *Description;
-						}
-
-						// No need to test further if any operation failed
-						if (!Result.bCanDrop)
-						{
-							break;
-						}
-					}
-						}
-					}
-
-			if (Result.bCanDrop)
-			{
-				ValidDropOperation = Operation.Get();
-				}
-			else if (Result.Hint.IsEmpty())
-			{
-				Result.Hint = LOCTEXT("InvalidDropOp", "Invalid drop operation.");
-			}
-
-			TedsTableViewerRow_Private::UpdateOperationDecorator(*Operation, MoveTemp(Result));
+			Storage->AddColumn(ParentWidgetRowHandle, FTableViewerDropInfoColumn{.DropTarget = Item});
 		}
 	}
 
 	void STedsTableViewerRow::HandleOnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
-		TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
-		ensureMsgf(!ValidDropOperation || ValidDropOperation == Operation.Get(), TEXT("Expected to leave correct operation."));
-
-		if (Operation)
-			{
-			if (ValidDropOperation == Operation.Get())
-				{
-				ValidDropOperation = nullptr;
-			}
-
-			TedsTableViewerRow_Private::UpdateOperationDecorator(*Operation, {});
-		}
-	}
-
-	FReply STedsTableViewerRow::HandleOnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TableViewerItemPtr InItem)
-	{
-		TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
-		ensureMsgf(!ValidDropOperation || ValidDropOperation == Operation.Get(), TEXT("Expected to drop correct operation."));
-
-		if (ValidDropOperation && ValidDropOperation == Operation.Get())
-		{
-			ValidDropOperation = nullptr;
-
+		// If the drag exits this widget, remove the corresponding row handle as the drop target
+		// The actual drop logic is handled in the table viewer widget itself
 		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
 		{
-			if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
+			if (FTableViewerDropInfoColumn* DropInfoColumn = Storage->GetColumn<FTableViewerDropInfoColumn>(ParentWidgetRowHandle))
 			{
-						RowHandle TargetRow = Item;
-
-					FRowHandleArray DraggedRows;
-					UE::Editor::DataStorage::DragAndDrop::GetRowsFromData(DraggedRows, *Operation);
-					for (RowHandle SourceRow : DraggedRows.GetRows())
-						{
-							FScopedRow InputRow = DropFactory->CreateInputRowScoped(TargetRow, SourceRow, false);
-						(void)DropFactory->Apply(InputRow.GetRow());
-						}
-						return FReply::Handled();
-					}
-				}
-			}
-		return FReply::Unhandled();
-	}
-
-	FReply STedsTableViewerRow::HandleOnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-	{
-		// TEDS UI TODO: some way to check whether this table viewer allows drag/drop? Column on widget row?
-		if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-		{
-			if (TSharedPtr<const ITableViewer> TableViewer = WeakTableViewer.Pin())
-			{
-				FRowHandleArray Rows;
-				TableViewer->ForEachSelectedRow([&Rows](RowHandle Row)
-				{
-					Rows.Add(Row);
-				});
-				
-				TSharedRef<Widgets::FTedsDragDropOp> Operation = Widgets::FTedsDragDropOp::New(MoveTemp(Rows));
-				return FReply::Handled().BeginDragDrop(Operation);
+				DropInfoColumn->DropTarget = InvalidRowHandle;
 			}
 		}
-
-		return FReply::Unhandled();
 	}
 
 	TSharedRef<SWidget> SHierarchyViewerRow::GenerateWidgetForColumn(const FName& ColumnName)

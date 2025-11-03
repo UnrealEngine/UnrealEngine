@@ -59,8 +59,6 @@ namespace UE::Editor::DataStorage
 		void HandleOnDragEnter(const FDragDropEvent& DragDropEvent);
 		void HandleOnDragLeave(const FDragDropEvent& DragDropEvent);
 		FReply HandleOnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-		FReply HandleOnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TableViewerItemPtr Item);
-
 
 	protected:
 		TAttribute<float> ItemHeight;
@@ -68,8 +66,6 @@ namespace UE::Editor::DataStorage
 		TSharedPtr<FTedsTableViewerModel> TableViewerModel;
 		TWeakPtr<const ITableViewer> WeakTableViewer;
 		TableViewerItemPtr Item;
-
-		FDragDropOperation* ValidDropOperation = nullptr; // Not for use, just to denote if a valid drop operation is hovering.
 	};
 
 	/** Widget that represents a row in the hierarchy viewers.  Generates widgets for each column and adds an expander arrow to the very first column. */

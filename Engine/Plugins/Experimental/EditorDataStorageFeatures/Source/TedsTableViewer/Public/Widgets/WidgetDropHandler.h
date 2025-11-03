@@ -53,9 +53,9 @@ public:
 
 protected:
 	/** Creates input rows for the given drag&drop input event. */
-	UE_API virtual void PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem, const FDragDropOperation& Operation);
+	UE_API virtual bool PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem, const FDragDropOperation& Operation);
 	/** Creates input rows for the given drag&drop input event. */
-	UE_API virtual void PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem, DataStorage::FRowHandleArrayView SourceRows);
+	UE_API virtual bool PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem, DataStorage::FRowHandleArrayView SourceRows);
 	/** Finds suitable operations for the given input rows and sets 'bIsValidDrop'. */
 	UE_API virtual FDropResult ResetOperations(DataStorage::ICoreProvider& Storage, UDropOperationsFactory& DropSystem);
 	/** Updates all input rows for the updated input parameters. May also set status vars like 'bIsValidDrop'. */

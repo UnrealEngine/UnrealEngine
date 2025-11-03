@@ -22,6 +22,10 @@ namespace UE::Editor::DataStorage
 	class ITedsWidget;
 	class STedsTreeView;
 
+	namespace Widgets
+	{
+		class FTableViewerWidgetDropHandler;
+	}
 }
 
 namespace UE::Editor::DataStorage
@@ -155,6 +159,12 @@ namespace UE::Editor::DataStorage
 
 		void SetExpansionState_Internal(FRowHandleArrayView Rows, bool bExpanded) const;
 
+		// Drag and Drop handlers
+		TEDSTABLEVIEWER_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+		TEDSTABLEVIEWER_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+		TEDSTABLEVIEWER_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+		TEDSTABLEVIEWER_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+
 	private:
 
 		// The actual ListView widget that displays the rows
@@ -190,5 +200,7 @@ namespace UE::Editor::DataStorage
 		// If we need to update the expansion state of all rows the next time the model changes
 		mutable TOptional<bool> bExpansionStateChangeRequested;
 
+		// Drag and Drop Handler
+		TPimplPtr<Widgets::FTableViewerWidgetDropHandler> DropHandler;
 	};
 }

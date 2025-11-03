@@ -2,6 +2,11 @@
 
 #include "Widgets/STedsHierarchyViewer.h"
 
+#include "TableViewerWidgetDropHandler.h"
+#include "TedsDragDropOp.h"
+#include "TedsDropOperationsColumnsHelpers.h"
+#include "TedsDropOperationsFactory.h"
+#include "TedsDropOperationsUtility.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
@@ -94,6 +99,8 @@ namespace UE::Editor::DataStorage
 
 		// Whenever the model changes, refresh the list to update the UI
 		Model->GetOnModelChanged().AddRaw(this, &SHierarchyViewer::OnModelChanged);
+
+		DropHandler = MakePimpl<Widgets::FTableViewerWidgetDropHandler>(SharedThis(this));
 	}
 
 	void SHierarchyViewer::OnModelChanged()
@@ -112,6 +119,18 @@ namespace UE::Editor::DataStorage
 			{
 				FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
 				TopLevelRows.Add(TedsRowHandle);
+			}
+		}
+
+		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
+		{
+			if (!Rows.IsEmpty())
+			{
+				DataStorage->AddColumn(GetWidgetRowHandle(), FHierarchyViewerRootColumn{.Root = Rows[0]});
+			}
+			else
+			{
+				DataStorage->RemoveColumn<FHierarchyViewerRootColumn>(GetWidgetRowHandle());
 			}
 		}
 
@@ -137,11 +156,37 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	void SHierarchyViewer::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		if (DropHandler)
+		{
+			DropHandler->OnDragEnter(MyGeometry, DragDropEvent);
+		}
+	}
+
+	FReply SHierarchyViewer::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		return DropHandler ? DropHandler->OnDragOver(MyGeometry, DragDropEvent) : FReply::Unhandled();
+	}
+
+	void SHierarchyViewer::OnDragLeave(const FDragDropEvent& DragDropEvent)
+	{
+		if (DropHandler)
+		{
+			DropHandler->OnDragLeave(DragDropEvent);
+		}
+	}
+
+	FReply SHierarchyViewer::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		return DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+	}
+
 	void SHierarchyViewer::AddWidgetColumns()
 	{
 		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
 		{
-			const RowHandle WidgetRowHandle = TedsWidget->GetRowHandle();
+			const RowHandle WidgetRowHandle = GetWidgetRowHandle();
 		
 			if(DataStorage->IsRowAvailable(WidgetRowHandle))
 			{
@@ -157,14 +202,19 @@ namespace UE::Editor::DataStorage
 
 	TableViewerItemPtr SHierarchyViewer::GetParentRow(TableViewerItemPtr InItem) const
 	{
-		// To work around unreliable query stack update timings, in case the widget queries parents before the top level rows node has updated
-		// but after the hierarchies themselves have updated since HierarchyInterface directly queries TEDS. 
-		if (TopLevelRows.Contains(InItem) || !HierarchyInterface)
+		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			return FTedsRowHandle(InvalidRowHandle);
-		}
+			// To work around unreliable query stack update timings, in case the widget queries parents before the top level rows node has updated
+			// but after the hierarchies themselves have updated since HierarchyInterface directly queries TEDS. 
+			if (TopLevelRows.Contains(InItem) || !HierarchyInterface)
+			{
+				return FTedsRowHandle(InvalidRowHandle);
+			}
 		
-		return FTedsRowHandle(HierarchyInterface->GetParent(*Model->GetDataStorageInterface(), InItem));
+			return FTedsRowHandle(HierarchyInterface->GetParent(*Storage, InItem));
+		}
+
+		return FTedsRowHandle(InvalidRowHandle);
 	}
 
 	void SHierarchyViewer::CreateInternalWidget()
