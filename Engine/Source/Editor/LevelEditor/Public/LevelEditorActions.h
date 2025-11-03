@@ -89,6 +89,7 @@ public:
 	TSharedPtr< FUICommandInfo > BuildGeometryOnly_OnlyCurrentLevel;
 	TSharedPtr< FUICommandInfo > BuildPathsOnly;
 	TSharedPtr< FUICommandInfo > BuildHLODs;
+	TSharedPtr< FUICommandInfo > BuildHLODs_SelectedActors;
 	TSharedPtr< FUICommandInfo > BuildMinimap;
 	TSharedPtr< FUICommandInfo > BuildLandscapeSplineMeshes;
 	TSharedPtr< FUICommandInfo > BuildTextureStreamingOnly;
@@ -853,6 +854,7 @@ public:
 	static UE_API bool IsWorldPartitionEnabled();
 	static UE_API bool IsWorldPartitionStreamingEnabled();
 	static UE_API void BuildHLODs_Execute();
+	static UE_API void BuildHLODs_SelectedActors_Execute();
 	static UE_API void BuildMinimap_Execute();
 	static UE_API void BuildLandscapeSplineMeshes_Execute();
 	static UE_API void BuildTextureStreamingOnly_Execute();

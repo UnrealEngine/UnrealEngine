@@ -25,6 +25,13 @@ class UWorldPartitionHLODsBuilder : public UWorldPartitionBuilder
 {
 	GENERATED_UCLASS_BODY()
 public:
+	virtual void SetUseSlowTask(bool bInUseSlowTask) { bUseSlowTask = bInUseSlowTask; }
+	virtual void SetSaveActors(bool bInSaveActors) { bSaveActors = bInSaveActors; }
+	virtual void SetConsiderUnsavedHLODActors(bool bInConsiderUnsavedHLODActors) { bConsiderUnsavedHLODActors = bInConsiderUnsavedHLODActors; }
+	virtual void SetFilters(const TArray<TSharedPtr<IHLODCreationFilter>> InFilters) { Filters = InFilters; }
+
+	UNREALED_API static bool BuildWithFilters(UWorld* InWorld, const TArray<TSharedPtr<IHLODCreationFilter>>& InFilters);
+
 	// UWorldPartitionBuilder interface begin
 	UNREALED_API virtual bool RequiresCommandletRendering() const override;
 	virtual ELoadingMode GetLoadingMode() const override { return ELoadingMode::Custom; }
@@ -101,4 +108,8 @@ private:
 	bool bBuildingStandaloneHLOD;
 	TArray<TObjectPtr<UWorldPartition>> AdditionalWorldPartitionsForStandaloneHLOD;
 	TArray<FString> StandaloneHLODWorkingDirs;
+	bool bUseSlowTask;
+	bool bSaveActors;
+	bool bConsiderUnsavedHLODActors;
+	TArray<TSharedPtr<IHLODCreationFilter>> Filters;
 };

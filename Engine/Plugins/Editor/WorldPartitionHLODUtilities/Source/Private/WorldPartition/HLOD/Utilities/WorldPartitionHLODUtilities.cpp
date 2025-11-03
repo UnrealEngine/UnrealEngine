@@ -11,6 +11,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/HLOD/CustomHLODActor.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
@@ -269,6 +270,26 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		{
 			InCreationContext.ActorReferences.Add(HLODActorHandle.ToReference());
 			HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorHandle.GetActor());
+		}
+
+		// If there was no ActorDesc found, check if we can find this actor in UnsavedHLODActors
+		TWeakObjectPtr<AWorldPartitionHLOD> HLODActorPtr;
+		if (HLODActor == nullptr && InCreationContext.UnsavedHLODActors.RemoveAndCopyValue(HLODActorName, HLODActorPtr))
+		{
+			HLODActor = HLODActorPtr.Get();
+		}
+
+		FHLODCreationFilterContext FilterContext;
+		FilterContext.Bounds = Bounds;
+		const bool bPassesAllFilters = UE::HLOD::CreationFilter::PassesFilters(InCreationParams.Filters, FilterContext);
+		if (!bPassesAllFilters)
+		{
+			if (HLODActor)
+			{
+				// If HLOD actor doesn't pass any of the filters, don't create it or update it. But if it exists, add it to HLODActors, so that it can be used when processing next layer
+				HLODActors.Add(HLODActor);
+			}
+			continue;
 		}
 
 		bool bNewActor = HLODActor == nullptr;

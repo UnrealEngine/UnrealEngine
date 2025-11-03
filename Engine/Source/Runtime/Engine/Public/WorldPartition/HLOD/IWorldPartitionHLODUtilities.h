@@ -20,10 +20,13 @@ class UHLODBuilder;
 class UHLODBuilderSettings;
 class AWorldPartitionHLOD;
 
+struct IHLODCreationFilter;
+
 struct FHLODCreationContext
 {
 	TMap<FName, FWorldPartitionHandle> HLODActorDescs;
 	TArray<FWorldPartitionReference> ActorReferences;
+	TMap<FName, TWeakObjectPtr<AWorldPartitionHLOD>> UnsavedHLODActors;
 };
 
 struct FHLODCreationParams
@@ -38,6 +41,7 @@ struct FHLODCreationParams
 	FGuid ContentBundleGuid;
 	TArray<const UDataLayerInstance*> DataLayerInstances;
 	bool bIsStandalone;
+	TArray<TSharedPtr<IHLODCreationFilter>> Filters;
 
 	const UExternalDataLayerAsset* GetExternalDataLayerAsset() const
 	{

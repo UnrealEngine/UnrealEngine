@@ -9,6 +9,7 @@
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 
 #include "Editor/UnrealEd/Public/EditorLevelUtils.h" // MoveActorsToLevel
+#include "EngineUtils.h"
 #include "UObject/Linker.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
@@ -59,6 +60,63 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 	}
 
 	TArray<FWorldPartitionRuntimeCellObjectMapping> ActorsCopy = Actors;
+
+	// Find dirty source HLOD actors and duplicate them instead of loading them from disk
+	TArray<AActor*> DirtySourceActors;
+	for (TActorIterator<AWorldPartitionHLOD> It(SourceWorld); It; ++It)
+	{
+		AActor* SourceActor = *It;
+		if (UPackage* SourceActorPackage = SourceActor->GetPackage())
+		{
+			if (SourceActorPackage->IsDirty())
+			{
+				int32 Index = ActorsCopy.IndexOfByPredicate([UnsavedActorGuid = SourceActor->GetActorInstanceGuid()](FWorldPartitionRuntimeCellObjectMapping Actor)
+				{
+					return UnsavedActorGuid == Actor.ActorInstanceGuid;
+				});
+
+				if (Index != INDEX_NONE)
+				{
+					DirtySourceActors.Add(SourceActor);
+					ActorsCopy.RemoveAtSwap(Index);
+				}
+			}
+		}
+	}
+
+	if (DirtySourceActors.Num())
+	{
+		UActorContainer* ActorContainer = NewObject<UActorContainer>(SourceWorld->PersistentLevel);
+
+		for (AActor* DirtySourceActor : DirtySourceActors)
+		{
+			DirtySourceActor->UObject::Rename(nullptr, ActorContainer, REN_DoNotDirty);
+			ActorContainer->Actors.Add(DirtySourceActor->GetFName(), DirtySourceActor);
+		}
+
+		FObjectDuplicationParameters Parameters(ActorContainer, TargetWorld->PersistentLevel);
+		Parameters.DestClass = ActorContainer->GetClass();
+		Parameters.FlagMask = RF_AllFlags & ~(RF_MarkAsRootSet | RF_MarkAsNative | RF_HasExternalPackage);
+		Parameters.InternalFlagMask = EInternalObjectFlags_AllFlags;
+		Parameters.DuplicationSeed.Add(SourceWorld->PersistentLevel, TargetWorld->PersistentLevel);
+
+		UActorContainer* ActorContainerDup = (UActorContainer*)StaticDuplicateObjectEx(Parameters);
+		check(ActorContainerDup);
+
+		for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
+		{
+			AActor* DuplicatedActor = Pair.Value;
+			DuplicatedActor->Rename(nullptr, TargetWorld->PersistentLevel, REN_DoNotDirty);
+		}
+
+		for (AActor* DirtySourceActor : DirtySourceActors)
+		{
+			DirtySourceActor->UObject::Rename(nullptr, SourceWorld->PersistentLevel, REN_DoNotDirty);
+		}
+
+		ActorContainer->MarkAsGarbage();
+		ActorContainerDup->MarkAsGarbage();
+	}
 
 	FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
 	FWorldPartitionLevelHelper::FLoadActorsParams Params = FWorldPartitionLevelHelper::FLoadActorsParams()

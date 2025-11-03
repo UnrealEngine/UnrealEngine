@@ -12,6 +12,7 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
@@ -23,6 +24,7 @@
 #if WITH_EDITOR
 #include "EditorLevelUtils.h"
 #include "EditorWorldUtils.h"
+#include "EngineUtils.h"
 #endif
 
 #include "UObject/SavePackage.h"
@@ -195,6 +197,20 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			HLODCreationContext.HLODActorDescs.Emplace(HLODIterator->GetActorName(), MoveTemp(HLODActorHandle));
 		}
 	});
+
+	TArray<TUniquePtr<FWorldPartitionActorDesc> > UnsavedHLODActorDescs;
+	TArray<TUniquePtr<FWorldPartitionActorDescInstance> > UnsavedHLODActorDescInstances;
+	
+	if (Params.bConsiderUnsavedHLODActors)
+	{
+		for (TActorIterator<AWorldPartitionHLOD> It(WorldPartition->GetWorld()); It; ++It)
+		{
+			if (!HLODCreationContext.HLODActorDescs.Contains(It->GetFName()))
+			{
+				HLODCreationContext.UnsavedHLODActors.Emplace(It->GetFName(), *It);
+			}
+		}
+	}
 
 	TUniquePtr<IStreamingGenerationContext> CurrentHLODStreamingGenerationContext = MakeUnique<FStreamingGenerationContextProxy>(StreamingGenerationContext);
 
@@ -387,6 +403,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				HLODCreationParams.ContentBundleGuid = CellDescInstance.ContentBundleID;
 				HLODCreationParams.DataLayerInstances = CellDescInstance.DataLayerInstances;
 				HLODCreationParams.bIsStandalone = false;
+				HLODCreationParams.Filters = Params.Filters;
 
 				if (WorldPartition->HasStandaloneHLOD())
 				{
@@ -433,7 +450,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 						NumNextLayerHLODActors += CellHLODActor->GetHLODLayer() ? 1 : 0;
 					}
 
-					if (!Params.bReportOnly)
+					if (!Params.bReportOnly && Params.bSaveActors)
 					{
 						for (AWorldPartitionHLOD* CellHLODActor : CellHLODActors)
 						{
@@ -455,6 +472,18 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 		// Build the next HLOD generation context
 		if (NumNextLayerHLODActors)
 		{
+			TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD> > UnsavedHLODActors;
+			if (Params.bConsiderUnsavedHLODActors)
+			{
+				for (TActorIterator<AWorldPartitionHLOD> It(WorldPartition->GetWorld()); It; ++It)
+				{	
+					if (It->GetPackage() && It->GetPackage()->IsDirty())
+					{
+						UnsavedHLODActors.Add(It->GetActorGuid(), *It);
+					}
+				}
+			}
+
 			CurrentHLODStreamingGenerationContext = MakeUnique<FHLODStreamingGenerationContext>();
 			FHLODStreamingGenerationContext* HLODStreamingGenerationContext = (FHLODStreamingGenerationContext*)CurrentHLODStreamingGenerationContext.Get();
 
@@ -475,7 +504,29 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			UE_LOG(LogWorldPartition, Log, TEXT("%s"), *LOCTEXT("CreatingHLODContext:", "Creating HLOD context:").ToString());
 			for (const FGuid& HLODActorGuid : HLODActorGuids)
 			{
-				FWorldPartitionActorDescInstance* HLODActorDescInstance = CurrentWorldPartition->GetActorDescInstance(HLODActorGuid);
+				FWorldPartitionActorDescInstance* HLODActorDescInstance = nullptr;
+				if (Params.bConsiderUnsavedHLODActors)
+				{
+					if (TWeakObjectPtr<AWorldPartitionHLOD>* UnsavedHLODActorPtr = UnsavedHLODActors.Find(HLODActorGuid))
+					{
+						if (AWorldPartitionHLOD* UnsavedHLODActor = UnsavedHLODActorPtr->Get())
+						{
+							if (UActorDescContainerInstance* HandlingContainer = const_cast<UActorDescContainerInstance*>(BaseContainerInstanceCollection->FindHandlingContainerInstance(UnsavedHLODActor).Get()))
+							{
+								TUniquePtr<FWorldPartitionActorDesc>& UnsavedHLODActorDesc = UnsavedHLODActorDescs.Add_GetRef(UnsavedHLODActor->CreateActorDesc());
+								TUniquePtr<FWorldPartitionActorDescInstance>& UnsavedHLODActorDescInstance = UnsavedHLODActorDescInstances.Add_GetRef(MakeUnique<FWorldPartitionActorDescInstance>(HandlingContainer, UnsavedHLODActorDesc.Get()));
+								DataLayerManager->ResolveActorDescInstanceDataLayers(UnsavedHLODActorDescInstance.Get());
+
+								HLODActorDescInstance = UnsavedHLODActorDescInstance.Get();
+							}
+						}
+					}
+				}
+
+				if (!HLODActorDescInstance)
+				{
+					HLODActorDescInstance = CurrentWorldPartition->GetActorDescInstance(HLODActorGuid);
+				}
 				check(HLODActorDescInstance);
 
 				FStreamingGenerationActorDescView* HLODActorDescView = HLODStreamingGenerationContext->ActorDescViewMap.Emplace(HLODActorDescInstance);
@@ -514,7 +565,28 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 		for (const auto& HLODActorPair : HLODCreationContext.HLODActorDescs)
 		{
 			check(HLODActorPair.Value.IsValid());
-			PrivateUtils::DeletePackage(WorldPartition, HLODActorPair.Value, Params.SourceControlHelper);
+
+			FHLODCreationFilterContext FilterContext;
+			FilterContext.Bounds = HLODActorPair.Value->GetRuntimeBounds();
+			const bool bPassesAllFilters = UE::HLOD::CreationFilter::PassesFilters(Params.Filters, FilterContext);
+
+			if (bPassesAllFilters)
+			{
+				if (Params.bSaveActors)
+				{
+					PrivateUtils::DeletePackage(WorldPartition, HLODActorPair.Value, Params.SourceControlHelper);
+				}
+				else
+				{
+					FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
+					AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor());
+					
+					ResetLoaders(HLODActor);
+					WorldPartition->GetWorld()->EditorDestroyActor(HLODActor, /*bShouldModifyLevel=*/false);
+					WorldPartition->OnPackageDeleted(HLODActor->GetPackage());
+					HLODActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				}
+			}
 		}
 	}
 

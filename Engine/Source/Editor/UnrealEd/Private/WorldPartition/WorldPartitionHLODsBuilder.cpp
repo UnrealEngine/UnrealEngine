@@ -10,10 +10,13 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/OutputDeviceNull.h"
 #include "Misc/BufferedOutputDevice.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Algo/ForEach.h"
 #include "UObject/Linker.h"
+#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/SavePackage.h"
 
 #include "ActorFolder.h"
@@ -39,9 +42,11 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODSourceActors.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODProviderInterface.h"
+#include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/HLOD/StandaloneHLODSubsystem.h"
@@ -62,6 +67,23 @@ static const FString BuildProductsFileName = TEXT("BuildProducts.txt");
 
 FString GetHLODBuilderFolderName(uint32 BuilderIndex) { return FString::Printf(TEXT("HLODBuilder%d"), BuilderIndex); }
 FString GetToSubmitFolderName() { return TEXT("ToSubmit"); }
+
+void CacheUnsavedHLODActors(UWorld* InWorld, TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD> >& OutUnsavedHLODActors)
+{
+	if (InWorld)
+	{
+		for (TActorIterator<AWorldPartitionHLOD> It(InWorld); It; ++It)
+		{
+			if (UPackage* Package = It->GetPackage())
+			{
+				if (Package->IsDirty())
+				{
+					OutUnsavedHLODActors.Add(It->GetActorGuid(), *It);
+				}
+			}
+		}
+	}
+}
 
 namespace BuildEvaluationStats
 {
@@ -128,6 +150,9 @@ UWorldPartitionHLODsBuilder::UWorldPartitionHLODsBuilder(const FObjectInitialize
 	, BuilderIdx(INDEX_NONE)
 	, BuilderCount(INDEX_NONE)
 	, bBuildingStandaloneHLOD(false)
+	, bUseSlowTask(false)
+	, bSaveActors(true)
+	, bConsiderUnsavedHLODActors(false)
 {
 	if (!IsTemplate())
 	{
@@ -165,6 +190,57 @@ UWorldPartitionHLODsBuilder::UWorldPartitionHLODsBuilder(const FObjectInitialize
 
 		UExternalDataLayerEngineSubsystem::Get().OnExternalDataLayerOverrideInjection.AddUObject(this, &UWorldPartitionHLODsBuilder::AllowExternalDataLayerInjection);
 	}
+}
+
+bool UWorldPartitionHLODsBuilder::BuildWithFilters(UWorld* InWorld, const TArray<TSharedPtr<IHLODCreationFilter>>& InFilters)
+{
+	bool bResult = false;
+
+	bool bUnsavedActorsPassingFilters = false;
+	for (TActorIterator<AActor> It(InWorld); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor && !Actor->IsA<AWorldPartitionHLOD>() && Actor->GetPackage()->IsDirty())
+		{
+			FBox RuntimeBounds;
+			FBox EditorBounds;
+			Actor->GetStreamingBounds(RuntimeBounds, EditorBounds);
+
+			FHLODCreationFilterContext FilterContext;
+			FilterContext.Bounds = RuntimeBounds;
+			if (UE::HLOD::CreationFilter::PassesFilters(InFilters, FilterContext))
+			{
+				bUnsavedActorsPassingFilters = true;
+				break;
+			}
+		}
+	}
+
+	if (bUnsavedActorsPassingFilters)
+	{
+		EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo,
+			LOCTEXT("HLODBuildUnsavedActorsMessage", "There are unsaved actors that won't be included in this HLOD build. Do you want to continue?"));
+
+		if (Response == EAppReturnType::No)
+		{
+			return false;
+		}
+	}
+
+	UWorldPartitionHLODsBuilder* Builder = NewObject<UWorldPartitionHLODsBuilder>(GetTransientPackage(), UWorldPartitionHLODsBuilder::StaticClass());
+	Builder->SetUseSlowTask(true);
+	Builder->SetSaveActors(false);
+	Builder->SetConsiderUnsavedHLODActors(true);
+	Builder->SetFilters(InFilters);
+
+	{
+		FGCObjectScopeGuard BuilderGuard(Builder);
+		bResult = Builder->RunBuilder(InWorld);
+	}
+
+	GEditor->RedrawLevelEditingViewports();
+
+	return bResult;
 }
 
 void UWorldPartitionHLODsBuilder::AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection)
@@ -326,13 +402,19 @@ bool UWorldPartitionHLODsBuilder::RunInternal(UWorld* InWorld, const FCellInfo& 
 	World = InWorld;
 	WorldPartition = World->GetWorldPartition();
 
+	FScopedSlowTask SlowTask(2.f, LOCTEXT("BuildingHLODs", "Building HLODs..."), bUseSlowTask);
+	SlowTask.MakeDialog(true);
+
 	if (WorldPartition != nullptr)
 	{
 		bBuildingStandaloneHLOD = WorldPartition->HasStandaloneHLOD();
 	}
 	
-	// Allows HLOD Streaming levels to be GCed properly
-	FLevelStreamingGCHelper::EnableForCommandlet();
+	if (IsRunningCommandlet())
+	{
+		// Allows HLOD Streaming levels to be GCed properly
+		FLevelStreamingGCHelper::EnableForCommandlet();
+	}
 
 	SourceControlHelper = new FSourceControlHelper(PackageHelper, ModifiedFiles);
 
@@ -340,6 +422,7 @@ bool UWorldPartitionHLODsBuilder::RunInternal(UWorld* InWorld, const FCellInfo& 
 
 	if (bRet && ShouldRunStep(EHLODBuildStep::HLOD_Setup))
 	{
+		SlowTask.EnterProgressFrame(1.f, LOCTEXT("SetupHLODActors", "Setup HLOD Actors"));
 		bRet = SetupHLODActors();
 	}
 
@@ -347,6 +430,7 @@ bool UWorldPartitionHLODsBuilder::RunInternal(UWorld* InWorld, const FCellInfo& 
 	{
 		if (bRet && ShouldRunStep(EHLODBuildStep::HLOD_Build))
 		{
+			SlowTask.EnterProgressFrame(1.f, LOCTEXT("BuildHLODActors", "Build HLOD Actors"));
 			bRet = BuildHLODActors();
 		}
 
@@ -396,7 +480,10 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 
 		UWorldPartition::FSetupHLODActorsParams SetupHLODActorsParams = UWorldPartition::FSetupHLODActorsParams()
 			.SetSourceControlHelper(SourceControlHelper)
-			.SetReportOnly(bReportOnly);
+			.SetReportOnly(bReportOnly)
+			.SetConsiderUnsavedHLODActors(bConsiderUnsavedHLODActors)
+			.SetSaveActors(bSaveActors)
+			.SetFilters(Filters);
 
 		WorldPartition->SetupHLODActors(SetupHLODActorsParams);
 
@@ -440,7 +527,7 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### World HLOD actors ####"));
 
 		int32 NumActors = 0;
-		TFunction<void(UWorldPartition*)> ListHLODActors = [&NumActors](UWorldPartition* WorldPartitionToProcess)
+		TFunction<void(UWorldPartition*)> ListHLODActors = [&NumActors, bConsiderUnsavedHLODActors = bConsiderUnsavedHLODActors](UWorldPartition* WorldPartitionToProcess)
 		{
 			for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartitionToProcess); HLODIterator; ++HLODIterator)
 			{
@@ -450,6 +537,21 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("    [%d] %s"), NumActors, *PackageName);
 
 				NumActors++;
+			}
+
+			if (bConsiderUnsavedHLODActors)
+			{
+				if (UWorld* World = WorldPartitionToProcess->GetWorld())
+				{
+					for (TActorIterator<AWorldPartitionHLOD> It(World); It; ++It)
+					{
+						if (!WorldPartitionToProcess->GetActorDescInstance(It->GetActorGuid()))
+						{
+							UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("    [%d] %s"), NumActors, *It->GetPackage()->GetName());
+							NumActors++;
+						}
+					}
+				}
 			}
 		};
 
@@ -615,16 +717,19 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 
 	auto SaveHLODActor = [this](AWorldPartitionHLOD* HLODActor)
 	{
-		UPackage* ActorPackage = HLODActor->GetPackage();
-		if (ActorPackage->IsDirty())
+		if (bSaveActors)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("HLOD actor %s was modified, saving..."), *HLODActor->GetActorLabel());
-
-			bool bSaved = SourceControlHelper->Save(ActorPackage);
-			if (!bSaved)
+			UPackage* ActorPackage = HLODActor->GetPackage();
+			if (ActorPackage->IsDirty())
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(ActorPackage));
-				return false;
+				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("HLOD actor %s was modified, saving..."), *HLODActor->GetActorLabel());
+
+				bool bSaved = SourceControlHelper->Save(ActorPackage);
+				if (!bSaved)
+				{
+					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(ActorPackage));
+					return false;
+				}
 			}
 		}
 
@@ -646,14 +751,30 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 			return false;
 		}
 
+		FScopedSlowTask SlowTask(static_cast<float>(HLODActorsToBuild.Num() - ResumeBuildIndex), LOCTEXT("BuildingHLODActors", "Building HLOD Actors"), bUseSlowTask);
+
 		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Building %d HLOD actors ####"), HLODActorsToBuild.Num());
 		if (bResumeBuild)
 		{
 			UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Resuming build at %d ####"), ResumeBuildIndex);
 		}
 
+		// Cache all unsaved HLOD actors
+		TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD>> UnsavedHLODActors;
+		if (bConsiderUnsavedHLODActors)
+		{
+			CacheUnsavedHLODActors(WorldPartition->GetWorld(), UnsavedHLODActors);
+		}
+
+		int32 BuiltHLODActors = 0;
 		for (int32 CurrentActor = ResumeBuildIndex; CurrentActor < HLODActorsToBuild.Num(); ++CurrentActor)
 		{
+			if (SlowTask.ShouldCancel())
+			{
+				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### HLOD build cancelled ####"));
+				break;
+			}
+
 			TRACE_BOOKMARK(TEXT("BuildHLOD Start - %d"), CurrentActor);
 
 			UPackage* HLODActorPackage = nullptr;
@@ -661,14 +782,32 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 				const FGuid& HLODActorGuid = HLODActorsToBuild[CurrentActor];
 
 				FWorldPartitionReference ActorRef(WorldPartition, HLODActorGuid);
+				AWorldPartitionHLOD* HLODActor = nullptr;
+				if (ActorRef.IsValid())
+				{ 
+					HLODActor = CastChecked<AWorldPartitionHLOD>(ActorRef.GetActor());
+				}
+				else if (bConsiderUnsavedHLODActors)
+				{
+					if (TWeakObjectPtr<AWorldPartitionHLOD>* UnsavedHLODActorPtr = UnsavedHLODActors.Find(HLODActorGuid))
+					{
+						HLODActor = UnsavedHLODActorPtr->Get();
+					}
 
-				AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(ActorRef.GetActor());
+				}
+				check(HLODActor);
+
+				SlowTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("BuildingHLODActor", "Building HLOD actor: {0}"), FText::FromString(HLODActor->GetActorLabel())));
+
 				HLODActorPackage = HLODActor->GetPackage();
 
 				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("[%d / %d] %s %s..."), CurrentActor + 1, HLODActorsToBuild.Num(), *LOCTEXT("BuildingHLODActor", "Building HLOD actor").ToString(), *HLODActor->GetActorLabel());
 
-				// Simulate an engine tick to make sure engine & render resources that are queued for deletion are processed.
-				FWorldPartitionHelpers::FakeEngineTick(World);
+				if (IsRunningCommandlet())
+				{
+					// Simulate an engine tick to make sure engine & render resources that are queued for deletion are processed.
+					FWorldPartitionHelpers::FakeEngineTick(World);
+				}
 
 				HLODActor->BuildHLOD(bForceBuild);
 
@@ -693,9 +832,11 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 			{
 				FWorldPartitionHelpers::DoCollectGarbage();
 			}
+
+			BuiltHLODActors++;
 		}
 
-		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Built %d HLOD actors ####"), HLODActorsToBuild.Num());
+		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Built %d HLOD actors ####"), BuiltHLODActors);
 	}
 	else
 	{
@@ -955,42 +1096,101 @@ TArray<UWorldPartitionHLODsBuilder::FHLODWorkload> UWorldPartitionHLODsBuilder::
 
 	// Build a mapping of 1 HLOD[Level] -> N HLOD[Level - 1]
 	TMap<FGuid, TArray<FGuid>>	HLODParenting;
-	TFunction<void(UWorldPartition*, uint32)> ProcessWorldPartition = [this, &HLODParenting, &HLODActorToWorldPartitionIndex, bShouldConsiderExternalHLODActors](UWorldPartition* WorldPartitionToProcess, uint32 WorldPartitionIndex)
+
+	TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD> > UnsavedHLODActors;
+	if (bConsiderUnsavedHLODActors)
 	{
-		for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartitionToProcess); HLODIterator; ++HLODIterator)
+		CacheUnsavedHLODActors(WorldPartition->GetWorld(), UnsavedHLODActors);
+	}
+
+	TFunction<void(const FHLODActorDesc&, const FGuid&, uint32)> ProcessHLODActor = [this, &HLODParenting, &HLODActorToWorldPartitionIndex, bShouldConsiderExternalHLODActors](const FHLODActorDesc& HLODActorDesc, const FGuid& ActorGuid, uint32 WorldPartitionIndex)
+	{
+		// Filter by HLOD actor
+		if (!HLODActorToBuild.IsNone() && HLODActorDesc.GetActorLabel() != HLODActorToBuild)
 		{
-			const FHLODActorDesc& HLODActorDesc = *(FHLODActorDesc*)HLODIterator->GetActorDesc();
-			// Filter by HLOD actor
-			if (!HLODActorToBuild.IsNone() && HLODActorDesc.GetActorLabel() != HLODActorToBuild)
+			return;
+		}
+
+		// Filter by HLOD layer
+		if (!HLODLayerToBuild.IsNone() && HLODActorDesc.GetSourceHLODLayer().GetAssetName() != HLODLayerToBuild)
+		{
+			return;
+		}
+		
+		FHLODCreationFilterContext FilterContext;
+		FilterContext.Bounds = HLODActorDesc.GetRuntimeBounds();
+		const bool bPassesAllFilters = UE::HLOD::CreationFilter::PassesFilters(Filters, FilterContext);
+
+		if (!bPassesAllFilters)
+		{
+			return;
+		}
+
+		if (bBuildingStandaloneHLOD && IsDistributedBuild())
+		{
+			HLODActorToWorldPartitionIndex.Add(ActorGuid, WorldPartitionIndex);
+		}
+
+		// When requested to build a single HLOD Layer, skip the child actors
+		if (HLODLayerToBuild.IsNone())
+		{
+			TArray<FGuid>& ChildActors = HLODParenting.Add(ActorGuid, HLODActorDesc.GetChildHLODActors());
+
+			if (bShouldConsiderExternalHLODActors)
 			{
-				continue;
+				ChildActors.Append(HLODActorDesc.GetExternalChildHLODActors());
 			}
+		}
+		else
+		{
+			HLODParenting.Add(ActorGuid);
+		}
+	};
 
-			// Filter by HLOD layer
-			if (!HLODLayerToBuild.IsNone() && HLODActorDesc.GetSourceHLODLayer().GetAssetName() != HLODLayerToBuild)
+	TFunction<void(UWorldPartition*, uint32)> ProcessWorldPartition = [this, &HLODParenting, &HLODActorToWorldPartitionIndex, &UnsavedHLODActors, bShouldConsiderExternalHLODActors, &ProcessHLODActor](UWorldPartition* WorldPartitionToProcess, uint32 WorldPartitionIndex)
+	{
+		// If considering unsaved HLOD Actors, process them first to use current state for filtering
+		// For remaining actors, use their saved ActorDesc
+		TSet<FGuid> ProcessedLoadedActors;
+		if (bConsiderUnsavedHLODActors)
+		{
+			for (const TPair<FGuid, TWeakObjectPtr<AWorldPartitionHLOD>>& Pair : UnsavedHLODActors)
 			{
-				continue;
-			}
-
-			if (bBuildingStandaloneHLOD && IsDistributedBuild())
-			{
-				HLODActorToWorldPartitionIndex.Add(HLODIterator->GetGuid(), WorldPartitionIndex);
-			}
-
-			// When requested to build a single HLOD Layer, skip the child actors
-			if (HLODLayerToBuild.IsNone())
-			{
-				TArray<FGuid>& ChildActors = HLODParenting.Add(HLODIterator->GetGuid(), HLODActorDesc.GetChildHLODActors());
-
-				if (bShouldConsiderExternalHLODActors)
+				if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Pair.Value))
 				{
-					ChildActors.Append(HLODActorDesc.GetExternalChildHLODActors());
+					ProcessedLoadedActors.Add(HLODActor->GetActorGuid());
+					TUniquePtr<FWorldPartitionActorDesc> HLODActorDescPtr = HLODActor->CreateActorDesc();
+					const FHLODActorDesc& HLODActorDesc = *(FHLODActorDesc*)HLODActorDescPtr.Get();
+					ProcessHLODActor(HLODActorDesc, HLODActor->GetActorGuid(), WorldPartitionIndex);
+
+					// Unsaved HLOD actors might use other unsaved HLOD actors as ChildActors. If a ChildActor was never saved, it won't appear in ChildActors list generated by CreateActorDesc. Add them now.
+					if (UWorldPartitionHLODSourceActorsFromCell* SourceActors = Cast<UWorldPartitionHLODSourceActorsFromCell>(HLODActor->GetSourceActors()))
+					{
+						if (TArray<FGuid>* ChildActorsPtr = HLODParenting.Find(HLODActor->GetActorGuid()))
+						{
+							TArray<FGuid>& ChildActors = *ChildActorsPtr;
+							for (const FWorldPartitionRuntimeCellObjectMapping& SourceActor : SourceActors->GetActors())
+							{
+								if (UnsavedHLODActors.Contains(SourceActor.ActorInstanceGuid) && !ChildActors.Contains(SourceActor.ActorInstanceGuid))
+								{
+									ChildActors.Add(SourceActor.ActorInstanceGuid);
+								}
+							}
+						}
+					}
 				}
 			}
-			else
+		}
+
+		for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartitionToProcess); HLODIterator; ++HLODIterator)
+		{
+			if (bConsiderUnsavedHLODActors && ProcessedLoadedActors.Contains(HLODIterator->GetGuid()))
 			{
-				HLODParenting.Add(HLODIterator->GetGuid());
+				continue;
 			}
+
+			const FHLODActorDesc& HLODActorDesc = *(FHLODActorDesc*)HLODIterator->GetActorDesc();
+			ProcessHLODActor(HLODActorDesc, HLODIterator->GetGuid(), WorldPartitionIndex);
 		}
 	};
 
@@ -1114,25 +1314,48 @@ bool UWorldPartitionHLODsBuilder::ValidateWorkload(const FHLODWorkload& Workload
 	for (int32 WorldIndex = 0; WorldIndex < Workload.PerWorldHLODWorkloads.Num(); WorldIndex++)
 	{
 		UWorldPartition* CurrentWorldPartition = (bBuildingStandaloneHLOD && IsDistributedBuild()) ? AdditionalWorldPartitionsForStandaloneHLOD[WorldIndex].Get() : WorldPartition;
+
+		TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD>> UnsavedHLODActors;
+		if (bConsiderUnsavedHLODActors)
+		{
+			CacheUnsavedHLODActors(CurrentWorldPartition->GetWorld(), UnsavedHLODActors);
+		}
+
 		for (const FGuid& HLODActorGuid : Workload.PerWorldHLODWorkloads[WorldIndex])
 		{
 			const FWorldPartitionActorDescInstance* ActorDescInstance = CurrentWorldPartition->GetActorDescInstance(HLODActorGuid);
-			if(!ActorDescInstance)
+			bool bUsingUnsavedHLODActor = false;
+			TUniquePtr<FWorldPartitionActorDesc> UnsavedHLODActorDesc;
+			if (bConsiderUnsavedHLODActors && !ActorDescInstance)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unknown actor guid found (\"%s\"), your HLOD actors are probably out of date. Run with -SetupHLODs to fix this. Exiting..."), *HLODActorGuid.ToString());
-				return false;
+				if (TWeakObjectPtr<AWorldPartitionHLOD>* UnsavedHLODActorPtr = UnsavedHLODActors.Find(HLODActorGuid))
+				{
+					UnsavedHLODActorDesc = (*UnsavedHLODActorPtr)->CreateActorDesc();
+					bUsingUnsavedHLODActor = true;
+				}
 			}
 
-			if (!ActorDescInstance->GetActorNativeClass()->IsChildOf<AWorldPartitionHLOD>())
+			if (!bUsingUnsavedHLODActor)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unexpected actor guid found in HLOD workload (\"%s\"), exiting..."), *HLODActorGuid.ToString());
-				return false;
+				if (!ActorDescInstance)
+				{
+					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unknown actor guid found (\"%s\"), your HLOD actors are probably out of date. Run with -SetupHLODs to fix this. Exiting..."), *HLODActorGuid.ToString());
+					return false;
+				}
+
+				if (!ActorDescInstance->GetActorNativeClass()->IsChildOf<AWorldPartitionHLOD>())
+				{
+					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unexpected actor guid found in HLOD workload (\"%s\"), exiting..."), *HLODActorGuid.ToString());
+					return false;
+				}
 			}
 
 			// When requested to build a single HLOD Layer, do not validate that child actors are included
-			if (HLODLayerToBuild.IsNone())
+			// Don't validate when using Volume Filter, as not all child actors have to pass the volume Volume Filter
+			const bool bHasAnyActiveFilters = UE::HLOD::CreationFilter::HasAnyActiveFilters(Filters);
+			if (HLODLayerToBuild.IsNone() && !bHasAnyActiveFilters)
 			{
-				const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(ActorDescInstance->GetActorDesc());
+				const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(bUsingUnsavedHLODActor ? UnsavedHLODActorDesc.Get() : ActorDescInstance->GetActorDesc());
 
 				for (const FGuid& ChildHLODActorGuid : HLODActorDesc->GetChildHLODActors())
 				{

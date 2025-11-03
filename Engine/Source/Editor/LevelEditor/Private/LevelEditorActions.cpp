@@ -43,8 +43,10 @@
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionEditorHash.h"
+#include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldBrowserModule.h"
 #include "ExternalPackageHelper.h"
 
@@ -1029,6 +1031,39 @@ void FLevelEditorActionCallbacks::BuildHLODs_Execute()
 {
 	// Build HLOD
 	FEditorBuildUtils::EditorBuild(GetWorld(), FBuildOptions::BuildHierarchicalLOD);
+}
+
+void FLevelEditorActionCallbacks::BuildHLODs_SelectedActors_Execute()
+{
+	TArray<FBox> FilterVolumes;
+	for (FSelectionIterator It = GEditor->GetSelectedActorIterator(); It; ++It)
+	{
+		if (AActor* Actor = Cast<AActor>(*It))
+		{
+			FBox RuntimeBounds;
+			FBox EditorBounds;
+			Actor->GetStreamingBounds(RuntimeBounds, EditorBounds);
+			FilterVolumes.Add(RuntimeBounds);
+		}
+	}
+
+	UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld());
+	if (WorldPartitionSubsystem)
+	{
+		for (const FWorldPartitionHandle& SelectedActorHandle : WorldPartitionSubsystem->SelectedActorHandles)
+		{
+			FilterVolumes.Add(SelectedActorHandle->GetRuntimeBounds());
+		}
+	}
+
+	if (FilterVolumes.Num() > 0)
+	{
+		UWorldPartitionHLODsBuilder::BuildWithFilters(GetWorld(), { MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes)) });
+	}
+	else
+	{
+		UE_LOG(LevelEditorActions, Warning, TEXT("Build HLODs - No actors selected"));
+	}
 }
 
 void FLevelEditorActionCallbacks::BuildMinimap_Execute()
@@ -4208,6 +4243,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( BuildGeometryOnly_OnlyCurrentLevel, "Build Geometry (Current Level)", "Builds geometry, only for the current level", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildPathsOnly, "Build Paths", "Only builds paths (all levels.)", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildHLODs, "Build HLODs", "Builds all HLODs for the current world", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( BuildHLODs_SelectedActors, "Build HLODs (Selected Actors)", "Builds HLODs that are affected by selected actors", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildMinimap, "Build World Partition Editor Minimap", "Builds the minimap for the current world", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildLandscapeSplineMeshes, "Build Landscape Spline Meshes", "Builds landscape spline meshes for the current world", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND( BuildTextureStreamingOnly, "Build Texture Streaming", "Build texture streaming data", EUserInterfaceActionType::Button, FInputChord() );

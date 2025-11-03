@@ -55,6 +55,7 @@ class UExternalDataLayerManager;
 class IWorldPartitionCookPackageObject;
 
 struct IWorldPartitionStreamingSourceProvider;
+struct IHLODCreationFilter;
 
 enum class EWorldPartitionRuntimeCellState : uint8;
 enum class EWorldPartitionStreamingPerformance : uint8;
@@ -367,14 +368,22 @@ public:
 		FSetupHLODActorsParams()
 			: SourceControlHelper(nullptr)
 			, bReportOnly(false)
+			, bConsiderUnsavedHLODActors(false)
+			, bSaveActors(true)
 		{}
 
 		ISourceControlHelper* SourceControlHelper;
 		bool bReportOnly;
+		bool bConsiderUnsavedHLODActors;
+		bool bSaveActors;
 		mutable TArray<TObjectPtr<UWorldPartition>> OutAdditionalWorldPartitionsForStandaloneHLOD;
+		TArray<TSharedPtr<IHLODCreationFilter> > Filters;
 
 		FSetupHLODActorsParams& SetSourceControlHelper(ISourceControlHelper* InSourceControlHelper) { SourceControlHelper = InSourceControlHelper; return *this; }
 		FSetupHLODActorsParams& SetReportOnly(bool bInReportOnly) { bReportOnly = bInReportOnly; return *this; }
+		FSetupHLODActorsParams& SetConsiderUnsavedHLODActors(bool bInConsiderUnsavedHLODActors) { bConsiderUnsavedHLODActors = bInConsiderUnsavedHLODActors; return *this; }
+		FSetupHLODActorsParams& SetSaveActors(bool bInSaveActors) { bSaveActors = bInSaveActors; return *this; }
+		FSetupHLODActorsParams& SetFilters(const TArray<TSharedPtr<IHLODCreationFilter> >& InFilters) { Filters = InFilters; return *this; }
 	};
 
 	ENGINE_API void SetupHLODActors(const FSetupHLODActorsParams& Params);

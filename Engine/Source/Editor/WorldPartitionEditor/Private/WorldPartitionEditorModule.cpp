@@ -21,6 +21,7 @@
 #include "WorldPartition/WorldPartitionConvertOptions.h"
 #include "WorldPartition/WorldPartitionEditorSettings.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/SWorldPartitionBuildHLODsDialog.h"
 #include "WorldPartition/HLOD/HLODEditorSubsystem.h"
 #include "WorldPartition/WorldPartitionClassDescRegistry.h"
@@ -122,7 +123,7 @@ static bool CanLoadUnloadSelectedVolumes(TArray<TWeakObjectPtr<AActor>> Volumes,
 	return false;
 }
 
-static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TArray<TWeakObjectPtr<AActor>> Volumes, FBox SelectionBox)
+static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TArray<TWeakObjectPtr<AActor>> Volumes, FBox SelectionBox, TSharedPtr<FHLODCreationVolumeFilter> VolumeFilter)
 {
 	MenuBuilder.BeginSection("WorldPartition", LOCTEXT("WorldPartition", "World Partition"));
 	
@@ -179,7 +180,30 @@ static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TAr
 			})
 		);
 
+
+
 		MenuBuilder.AddMenuEntry(LOCTEXT("LoadRegionFromSelection", "Load Region From Selection"), LOCTEXT("LoadRegionFromSelection_Tooltip", "Load region from selected actor(s) bounds"), FSlateIcon(), LoadRegion);
+	}
+
+	if (GCurrentLevelEditingViewportClient && VolumeFilter->IsActive())
+	{
+		TWeakObjectPtr<UWorld> World = GCurrentLevelEditingViewportClient->GetWorld();
+
+		FUIAction BuildHLODsFromSelection(
+			FExecuteAction::CreateLambda([World, VolumeFilter]()
+			{
+				if (World.IsValid())
+				{
+					UWorldPartitionHLODsBuilder::BuildWithFilters(World.Get(), { VolumeFilter });
+				}
+			}),
+			FCanExecuteAction::CreateLambda([World]()
+			{
+				return (World.IsValid());
+			})
+		);
+
+		MenuBuilder.AddMenuEntry(LOCTEXT("BuildHLODsFromSelection", "Build HLODs From Selection"), LOCTEXT("BuildHLODSFromSelection_Tooltip", "Build HLODs from selected actor(s) bounds"), FSlateIcon(), BuildHLODsFromSelection);
 	}
 	
 	MenuBuilder.EndSection();
@@ -191,6 +215,7 @@ static TSharedRef<FExtender> OnExtendLevelEditorMenu(const TSharedRef<FUICommand
 
 	TArray<TWeakObjectPtr<AActor>> Volumes;
 	FBoxSphereBounds::Builder BoundsBuilder;
+	TArray<FBox> FilterVolumes;
 
 	for (AActor* Actor : SelectedActors)
 	{
@@ -202,15 +227,22 @@ static TSharedRef<FExtender> OnExtendLevelEditorMenu(const TSharedRef<FUICommand
 		FBoxSphereBounds ActorBounds;
 		Actor->GetActorBounds(false, ActorBounds.Origin, ActorBounds.BoxExtent);
 		BoundsBuilder += ActorBounds;
+
+		FBox RuntimeBounds;
+		FBox EditorBounds;
+		Actor->GetStreamingBounds(RuntimeBounds, EditorBounds);
+		FilterVolumes.Add(RuntimeBounds);
 	}
 
-	if (!Volumes.IsEmpty() || BoundsBuilder.IsValid())
+	TSharedPtr<FHLODCreationVolumeFilter> VolumeFilter = MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes));
+
+	if (!Volumes.IsEmpty() || BoundsBuilder.IsValid() || VolumeFilter->IsActive())
 	{
 		Extender->AddMenuExtension(
 			"ActorTypeTools",
 			EExtensionHook::After,
 			nullptr,
-			FMenuExtensionDelegate::CreateStatic(&CreateLevelViewportContextMenuEntries, Volumes, FBoxSphereBounds(BoundsBuilder).GetBox()));
+			FMenuExtensionDelegate::CreateStatic(&CreateLevelViewportContextMenuEntries, Volumes, FBoxSphereBounds(BoundsBuilder).GetBox(), VolumeFilter));
 	}
 
 	return Extender;

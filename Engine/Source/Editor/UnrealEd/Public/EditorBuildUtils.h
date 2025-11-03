@@ -34,6 +34,8 @@ struct FBuildOptions
 	UNREALED_API static const FName BuildAllOnlySelectedPaths;
 	/** Build HLODs */
 	UNREALED_API static const FName BuildHierarchicalLOD;
+	/** Build HLODs for selected actors */
+	UNREALED_API static const FName BuildHierarchicalLOD_SelectedActors;
 	/** Build minimap */
 	UNREALED_API static const FName BuildMinimap;
 	/** Build landscape spline meshes */

@@ -10,6 +10,7 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
@@ -229,6 +230,7 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 				CreationParams.ContentBundleGuid = GridCellDataChunk.GetContentBundleID();
 				CreationParams.DataLayerInstances = GridCellDataChunk.GetDataLayers();
 				CreationParams.bIsStandalone = false;
+				CreationParams.Filters = Params.Filters;
 
 				TArray<AWorldPartitionHLOD*> CellHLODActors = WPHLODUtilities->CreateHLODActors(Context, CreationParams, ActorInstances);
 				if (!CellHLODActors.IsEmpty())
@@ -615,11 +617,31 @@ bool UWorldPartitionRuntimeSpatialHash::SetupHLODActors(const IStreamingGenerati
 	// Destroy all unreferenced HLOD actors
 	for (const auto& HLODActorPair : Context.HLODActorDescs)
 	{
-		DeletedActors.Add(HLODActorPair.Key);
+		FHLODCreationFilterContext FilterContext;
+		FilterContext.Bounds = HLODActorPair.Value->GetRuntimeBounds();
+		const bool bPassesAllFilters = UE::HLOD::CreationFilter::PassesFilters(Params.Filters, FilterContext);
 
-		if (!Params.bReportOnly)
+		if (bPassesAllFilters)
 		{
-			DeleteHLODActor(HLODActorPair.Value);
+			DeletedActors.Add(HLODActorPair.Key);
+
+			if (!Params.bReportOnly)
+			{
+				if (Params.bSaveActors)
+				{
+					DeleteHLODActor(HLODActorPair.Value);
+				}
+				else
+				{
+					FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
+					AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor());
+
+					ResetLoaders(HLODActor);
+					WorldPartition->GetWorld()->EditorDestroyActor(HLODActor, /*bShouldModifyLevel=*/false);
+					WorldPartition->OnPackageDeleted(HLODActor->GetPackage());
+					HLODActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				}
+			}
 		}
 	}
 
