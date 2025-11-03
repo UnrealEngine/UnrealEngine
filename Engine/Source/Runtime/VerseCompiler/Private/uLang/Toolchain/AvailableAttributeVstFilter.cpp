@@ -3,6 +3,7 @@
 #include "uLang/Toolchain/AvailableAttributeVstFilter.h"
 
 #include "uLang/Common/Containers/SharedPointer.h"
+#include "uLang/Common/Misc/Optional.h"
 
 namespace
 {
@@ -22,7 +23,7 @@ namespace
         return nullptr;
     }
 
-    TOptional<int64_t> FindIntegerInitValueByName(const char* TargetIdentifier, const Verse::Vst::Clause* ParentClause)
+    uLang::TOptional<int64_t> FindIntegerInitValueByName(const char* TargetIdentifier, const Verse::Vst::Clause* ParentClause)
     {
         for (const Verse::Vst::Node* ChildNode : ParentClause->GetChildren())
         {
@@ -40,14 +41,14 @@ namespace
                             {
                                 const Verse::string& IntValue = IntValueLiteral->GetStringValue();
                                 long long value = ::strtoll(IntValue.AsCString(), nullptr, 0);
-                                return TOptional<int64_t>(value);
+                                return uLang::TOptional<int64_t>(value);
                             }
                         }
                     }
                 }
             }
         }
-        return TOptional<int64_t>();
+        return uLang::TOptional<int64_t>();
     }
 
     bool ExtractAvailableAttribute(TSPtr<Verse::Vst::Node> DefinitionVstNode, const SBuildVersionInfo& BuildVersion)
@@ -80,7 +81,7 @@ namespace
                                 if (Verse::Vst::Clause* VersionBodyClause = VersionAttribMacro->GetClause(0))
                                 {
                                     // Each child is a Clause/Definition representing one initialized value
-                                    if (TOptional<int64_t> MinUploadedAtFNVersion = FindIntegerInitValueByName("MinUploadedAtFNVersion", VersionBodyClause))
+                                    if (uLang::TOptional<int64_t> MinUploadedAtFNVersion = FindIntegerInitValueByName("MinUploadedAtFNVersion", VersionBodyClause))
                                     {
                                         if (MinUploadedAtFNVersion.GetValue() > BuildVersion.UploadedAtFNVersion)
                                         {
