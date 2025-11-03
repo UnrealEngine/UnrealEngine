@@ -37,6 +37,9 @@ struct FDaySequenceCollectionEntry
 	/* The set of conditions which must evaluate to their expected values for this entry to be active. */
 	UPROPERTY(EditAnywhere, Category="Day Sequence")
 	FDaySequenceConditionSet Conditions;
+
+	UPROPERTY(EditAnywhere, Category="Day Sequence", AdvancedDisplay)
+	bool bEnableHierarchicalBlending = true;
 };
 
 UCLASS(MinimalAPI)
