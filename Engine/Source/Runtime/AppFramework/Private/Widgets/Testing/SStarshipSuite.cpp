@@ -19,12 +19,10 @@
 
 #include "Brushes/SlateDynamicImageBrush.h"
 
-void RestoreStarshipSuite()
+const FLazyName StarshipGalleryTabName("STARSHIP GALLERY");
+
+void RegisterStarshipGalleryTabSpawner()
 {
-
-	// Need to load this module so we have the widget reflector tab available
-	FModuleManager::LoadModuleChecked<ISlateReflectorModule>("SlateReflector");
-
 	auto SpawnGallery = [](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
 	{
 		return SNew(SDockTab)
@@ -33,7 +31,21 @@ void RestoreStarshipSuite()
 				MakeStarshipGallery()
 			];
 	};
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner("STARSHIP GALLERY", FOnSpawnTab::CreateLambda(SpawnGallery));
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(StarshipGalleryTabName, FOnSpawnTab::CreateLambda(SpawnGallery));
+}
+
+void UnregisterStarshipGalleryTabSpawner()
+{
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(StarshipGalleryTabName);
+}
+
+void RestoreStarshipSuite()
+{
+
+	// Need to load this module so we have the widget reflector tab available
+	FModuleManager::LoadModuleChecked<ISlateReflectorModule>("SlateReflector");
+
+	RegisterStarshipGalleryTabSpawner();
 	
 	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout( "StarshipSuite_Layout" )
 	->AddArea
@@ -42,9 +54,9 @@ void RestoreStarshipSuite()
 		->Split
 		(
 			FTabManager::NewStack()
-			->AddTab("STARSHIP GALLERY", ETabState::OpenedTab)
+			->AddTab(StarshipGalleryTabName, ETabState::OpenedTab)
 			->AddTab("WidgetReflector", ETabState::OpenedTab)
-			->SetForegroundTab(FName("STARSHIP GALLERY"))
+			->SetForegroundTab(FName(StarshipGalleryTabName))
 		)
 	);
 

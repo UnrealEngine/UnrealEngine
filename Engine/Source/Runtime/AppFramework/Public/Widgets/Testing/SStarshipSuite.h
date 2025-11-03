@@ -7,6 +7,9 @@
 
 #if !UE_BUILD_SHIPPING
 
+extern APPFRAMEWORK_API const FLazyName StarshipGalleryTabName;
+APPFRAMEWORK_API void RegisterStarshipGalleryTabSpawner();
+APPFRAMEWORK_API void UnregisterStarshipGalleryTabSpawner();
 APPFRAMEWORK_API void RestoreStarshipSuite();
 
 #endif // #if !UE_BUILD_SHIPPING
