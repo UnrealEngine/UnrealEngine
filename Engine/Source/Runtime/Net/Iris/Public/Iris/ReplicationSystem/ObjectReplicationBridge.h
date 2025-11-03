@@ -268,6 +268,9 @@ public:
 		/** When enabled we ignore the class config for this object and instead use the one specified by ExplicitDynamicFilter */
 		bool bUseExplicitDynamicFilter = false;
 
+		/** Set to true to prevent the replication system from reusing a NetRefHandle previously assigned to the object. Useful if the object had stopped replicating and that old representation is considered to be destroyed. */
+		bool bForceNewHandle = false;
+
 		/** 
 		* The name of the dynamic filter to use for this object (instead of asking the class config).
 		* Can be none so that no dynamic filter is assigned to the object.
@@ -298,6 +301,9 @@ public:
 
 		/** Optional enum to select where in the list this subobject will be inserted */
 		UE::Net::ESubObjectInsertionOrder InsertionOrder = UE::Net::ESubObjectInsertionOrder::None;
+
+		/** Set to true to prevent the replication system from reusing a NetRefHandle previously assigned to the object. Useful if the object had stopped replicating and that old representation is considered to be destroyed. */
+		bool bForceNewHandle = false;
 	};
 
 public:
@@ -481,7 +487,7 @@ private:
 	float GetPollFrequencyOfRootObject(UE::Net::Private::FInternalNetRefIndex RootObjectIndex) const;
 
 	/** Does all that is necessary to replicate any given UObject. Returns the object's handle if successful  */
-	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId);
+	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle);
 
 	/** Retrieves the prioritizer to set for the given class. If bRequireForceEnabled the config needs to have bForceEnableOnAllInstances set in order for this method to return the configured prioritizer. Returns an invalid handle if no prioritizer should be set. */
 	UE::Net::FNetObjectPrioritizerHandle GetPrioritizer(const UClass* Class, bool bRequireForceEnabled);

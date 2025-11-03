@@ -57,10 +57,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogIrisReferences, Log, UE_NET_REFERENCECACHE_LOG_COM
 #define UE_LOG_REFERENCECACHE(Verbosity, Format, ...)  UE_LOG(LogIrisReferences, Verbosity, Format, ##__VA_ARGS__)
 #define UE_CLOG_REFERENCECACHE(Condition, Verbosity, Format, ...)  UE_CLOG(Condition, LogIrisReferences, Verbosity, Format, ##__VA_ARGS__)
 
-// $TODO: If we add information about why a dynamic object is being destroyed (filtering or actual destroy) then we can 
-// try to clean up references to reduce cache pollution
-#define UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER 0
-
 namespace UE::Net::Private
 {
 
@@ -86,6 +82,16 @@ FAutoConsoleVariableRef CVarIrisAsyncLoadingFailAllLoads(TEXT("net.Iris.AsyncLoa
 static bool bIrisEnableRemoveReferenceFallbackPath = true;
 FAutoConsoleVariableRef CVarIrisEnableRemoveReferenceFallbackPath(TEXT("net.iris.ObjectReferenceCache.EnableRemoveReferenceFallbackPath"), bIrisEnableRemoveReferenceFallbackPath, TEXT("Whether to enable the slow fallback path or not when ObjectReferenceCache::RemoveReference is passed a null pointer object."), ECVF_Default);
 
+/**
+ * Don't allow infinite recursion of InternalLoadObject - an attacker could
+ * send malicious packets that cause a stack overflow on the server.
+ */
+static const int INTERNAL_READ_REF_RECURSION_LIMIT = 16;
+
+
+//------------------------------------------------------------------------
+// FPendingAsyncLoadRequest
+//------------------------------------------------------------------------
 
 FObjectReferenceCache::FPendingAsyncLoadRequest::FPendingAsyncLoadRequest(FNetRefHandle InNetRefHandle, double InRequestStartTime)
 : RequestStartTime(InRequestStartTime)
@@ -106,16 +112,11 @@ void FObjectReferenceCache::FPendingAsyncLoadRequest::Merge(FNetRefHandle InNetR
 	NetRefHandles.AddUnique(InNetRefHandle);
 }
 
-/**
- * Don't allow infinite recursion of InternalLoadObject - an attacker could
- * send malicious packets that cause a stack overflow on the server.
- */
-static const int INTERNAL_READ_REF_RECURSION_LIMIT = 16;
+//------------------------------------------------------------------------
+// FObjectReferenceCache
+//------------------------------------------------------------------------
 
 FObjectReferenceCache::FObjectReferenceCache()
-: bIsAuthority(false)
-, AsyncLoadMode(EAsyncLoadMode::UseCVar)
-, bCachedCVarAllowAsyncLoading(false)
 {
 	SetAsyncLoadMode(EAsyncLoadMode::UseCVar);
 }
@@ -144,7 +145,6 @@ bool FObjectReferenceCache::SupportsObjectInternal(const UObject* Object) const
 	return false;
 }
 
-// $IRIS: $TODO: refactor into utility methods as this is coped from GUIDCache
 bool FObjectReferenceCache::IsDynamicObject(const UObject* Object) const
 {
 	checkSlow(Object != nullptr);
@@ -158,11 +158,6 @@ bool FObjectReferenceCache::IsDynamicInternal(const UObject* Object) const
 {
 	// Any non net addressable object is dynamic
 	return !Object->IsFullNameStableForNetworking();
-}
-
-bool FObjectReferenceCache::IsAuthority() const
-{
-	return bIsAuthority;
 }
 
 bool FObjectReferenceCache::CanClientLoadObjectInternal(const UObject* Object, bool bIsDynamic) const
@@ -249,6 +244,29 @@ FNetRefHandle FObjectReferenceCache::CreateObjectReferenceHandle(const UObject* 
 	CreateObjectReferenceInternal(Object, Ref, ReplicationSystem);
 
 	return Ref.GetRefHandle();
+}
+
+FNetRefHandle FObjectReferenceCache::ReassignObjectRefHandle(const UObject* Object, UReplicationSystem* ReplicationSystem)
+{
+	// Clear the handle already assigned to the pointer.
+	const FSetElementId ObjectToNetRefId = ObjectToNetReferenceHandle.FindId(Object);
+	if (ObjectToNetRefId.IsValidId())
+	{
+		// TODO: Should we remove old NetRefHandle -> Object map entry ?
+		//		 It depends if the RepSystem will want to access the object via the old NetRefHandle later.
+		//		 But since the handle is supposed to be in a Destroyed/StopReplication state its already dangerous to access  the object.
+		//		 We might want to mark the entry + netrefhandle as deprecated on StopReplication directly and only access the object via an Explicit call if it is actually neeeded.
+		//const FNetRefHandle DeprecatedRefHandle = ObjectToNetReferenceHandle.Get(ObjectToNetRefId);
+		//ReferenceHandleToCachedReference.Remove(DeprecatedRefHandle);
+
+		// Only remove the object->handle map for now.
+		ObjectToNetReferenceHandle.Remove(ObjectToNetRefId);
+	}
+
+	FNetObjectReference ObjectRef;
+	bool bSuccess = CreateObjectReferenceInternal(Object, ObjectRef, ReplicationSystem);
+
+	return bSuccess ? ObjectRef.GetRefHandle() : FNetRefHandle::GetInvalid();
 }
 
 FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem)
@@ -565,8 +583,9 @@ void FObjectReferenceCache::BindRemoteReference(FNetRefHandle RefHandle, const U
 		{
 			if (ExistingCachedObject->NetRefHandle != RefHandle)
 			{
-				UE_LOG_REFERENCECACHE(Warning, TEXT("%hs: Detected conflicting Ref %s: Received: %s, Object: %s (0x%p)"), __FUNCTION__, *ExistingCachedObject.NetRefHandle.ToString(),
+				UE_LOG_REFERENCECACHE(Warning, TEXT("%hs: Detected conflicting Ref %s: Received: %s, Object: %s (0x%p)"), __FUNCTION__, *ExistingCachedObject->NetRefHandle.ToString(),
 									  *RefHandle.ToString(), *GetNameSafe(Object), Object);
+				ensure(false);
 			}
 		}
 	}
@@ -795,7 +814,6 @@ bool FObjectReferenceCache::IsNetRefHandlePending(FNetRefHandle NetRefHandle, co
 	return false;
 }
 
-// $IRIS: $TODO: Most of the logic comes from GUIDCache::GetObjectFromNetGUID so we want to keep this in sync
 UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext, bool& bOutMustBeMapped)
 {
 	FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(RefHandle);
@@ -816,15 +834,15 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		// $IRIS: $TODO: Consider using FNames over string tokens, or store FNames in cache and fixup when resolving?
 #if UE_NET_VALIDATE_REFERENCECACHE
 		{			
-			FString ObjectPath(StringTokenStore->ResolveRemoteToken(CacheObjectPtr->RelativePath, *ResolveContext.RemoteNetTokenStoreState));
-			constexpr bool bReading = true;
-			RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading, ResolveContext.ReplicationSystem);
-			check(ObjectPath == Object->GetFName().ToString() || RefHandle.IsDynamic() || IsAuthority());
+			//FString ObjectPath(StringTokenStore->ResolveRemoteToken(CacheObjectPtr->RelativePath, *ResolveContext.RemoteNetTokenStoreState));
+			//constexpr bool bReading = true;
+			//RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading, ResolveContext.ReplicationSystem);
+			//check(ObjectPath == Object->GetFName().ToString() || RefHandle.IsDynamic() || IsAuthority());
 
 			FNetRefHandle* ExistingRefHandle = ObjectToNetReferenceHandle.Find(Object);
 			if (ExistingRefHandle && *ExistingRefHandle != RefHandle)
 			{
-				UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::ResolveObjectRefererenceHandle detected potential conflicting references: %s and %s"), *RefHandle.ToString(), *(*ExistingRefHandle).ToString());
+				UE_LOG_REFERENCECACHE(Warning, TEXT("ObjectReferenceCache::ResolveObjectRefererenceHandle detected potential conflicting references: %s and %s"), *RefHandle.ToString(), *(ExistingRefHandle->ToString()));
 			}
 		}
 #endif

@@ -38,6 +38,11 @@ struct FObjectReferenceCacheParams
 	FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 };
 
+// $TODO: If we add information about why a dynamic object is being destroyed (filtering or actual destroy) then we can 
+// try to clean up references to reduce cache pollution
+#define UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER 0
+
+
 // A lot of code in this class is extracted from the re-factored GUIDCache/ClientPackageMap and must be kept up to sync once they are submitted
 // Hopefully we can merge parts of this back together later on
 
@@ -53,10 +58,16 @@ public:
 	bool IsDynamicObject(const UObject* Object) const;
 
 	// Are we allowed to create new NetHandles to reference objects?
-	bool IsAuthority() const;
+	bool IsAuthority() const
+	{
+		return bIsAuthority;
+	}
 
 	// Create and assign a new NetHandle to the object
 	FNetRefHandle CreateObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem);
+
+	// Remove any previous Object->NetRefHandle maps and ensures a new NetRefHandle is assigned to the object.
+	FNetRefHandle ReassignObjectRefHandle(const UObject* Object, UReplicationSystem* ReplicationSystem);
 
 	// Create and assign a new pre-registered NetHandle to the object
 	FNetRefHandle PreRegisterObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem);
@@ -251,12 +262,11 @@ private:
 	// Map ReferenceHandle -> CachedReference
 	TMap<FNetRefHandle, FCachedNetObjectReference> ReferenceHandleToCachedReference;
 
+#if UE_NET_CLEANUP_REFERENCES_WITH_DYNAMIC_OUTER
 	// To properly clean up stale references referencing dynamic objects we need to track them
 	TMultiMap<FNetRefHandle, FNetRefHandle> HandleToDynamicOuter;
+#endif
 	
-	// Do we have authority to create references?
-	uint32 bIsAuthority : 1;
-
 	/**
 	 * Set of all current Objects that we've been requested to be referenced while we are doing async loading.
 	 * This is used to prevent objects (especially async load objects,
@@ -265,12 +275,16 @@ private:
 	 */
 	TMap<FNetRefHandle, FQueuedBatchObjectReference> QueuedBatchObjectReferences;
 
-	EAsyncLoadMode AsyncLoadMode;
-	bool bCachedCVarAllowAsyncLoading;
+	EAsyncLoadMode AsyncLoadMode = EAsyncLoadMode::UseCVar;
+	bool bCachedCVarAllowAsyncLoading = false;
+	
+	// Do we have authority to create references?
+	bool bIsAuthority = false;
 
 	/** Set of packages that are currently pending async loads, referenced by package name. */
 	TMap<FName, FPendingAsyncLoadRequest> PendingAsyncLoadRequests;
 
+	/** Optional delegates that can be used to override the UObject<->NetRefHandle id assignments */
 	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
 	FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 
@@ -295,8 +309,8 @@ private:
 
 inline UObject* FObjectReferenceCache::ResolveObjectReferenceHandle(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext)
 {
-	bool bMustBeMapped;
-	return ResolveObjectReferenceHandleInternal(RefHandle, ResolveContext, bMustBeMapped);
+	bool bOutMustBeMapped;
+	return ResolveObjectReferenceHandleInternal(RefHandle, ResolveContext, bOutMustBeMapped);
 }
 
 inline UObject* FObjectReferenceCache::ResolveObjectReference(const FNetObjectReference& ObjectRef, const FNetObjectResolveContext& ResolveContext)

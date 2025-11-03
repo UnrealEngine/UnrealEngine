@@ -439,7 +439,7 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 		TArray<FInternalNetRefIndex, TInlineAllocator<384>> ObjectIndicesToRemove;	
 		for (uint32 InternalObjectIndex : MakeArrayView(Group->Members))
 		{
-			if (NetRefHandleManager->GetIsDestroyedStartupObject(InternalObjectIndex))
+			if (NetRefHandleManager->IsDestroyedStartupObject(InternalObjectIndex))
 			{
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
 				if (StaticObjectsPendingDestroy.Remove(ObjectData.RefHandle))
@@ -567,27 +567,43 @@ void UObjectReplicationBridge::PreRegisterObjectWithReferenceHandle(const UObjec
 	ObjectReferenceCache->AddPreRegisteredReference(Handle, Instance, ReplicationSystem);
 }
 
-UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId)
+UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	FNetRefHandle AllocatedRefHandle = ObjectReferenceCache->CreateObjectReferenceHandle(Instance, GetReplicationSystem());
+	FNetRefHandle AllocatedRefHandle = ObjectReferenceCache->CreateObjectReferenceHandle(Instance, ReplicationSystem);
 
-	// If we failed to assign a handle, or if the Handle already is replicating, just return the handle
+	// If we failed to assign a handle
 	if (!AllocatedRefHandle.IsValid())
 	{
 		return FNetRefHandle::GetInvalid();
 	}
 
+	// The instance is already replicating, just return the handle
 	if (IsReplicatedHandle(AllocatedRefHandle))
 	{
+		ensureMsgf(bForceNewHandle == false, TEXT("bForceNewHandle was requested for %s but it is already replicating. The object must stop replicating first."), *PrintObjectFromNetRefHandle(AllocatedRefHandle));
 		return AllocatedRefHandle;
+	}
+
+	//TODO: We could decide to automatically assign a new handle to objects that changed from Stable to Dynamic
+	//		Or objects that were renamed or changed their Outer since the last time they were replicating.
+	//		We could even do it for objects that can change protocols.
+	if (bForceNewHandle)
+	{
+		AllocatedRefHandle = ObjectReferenceCache->ReassignObjectRefHandle(Instance, ReplicationSystem);
+
+		if (!AllocatedRefHandle.IsValid())
+		{
+			ensureMsgf(AllocatedRefHandle.IsValid(), TEXT("Reassignement for %s failed to return a valid handle"), *GetNameSafe(Instance));
+			return FNetRefHandle::GetInvalid();
+		}
 	}
 
 	IRIS_PROFILER_SCOPE(StartReplicatingNetObject);
 	
-	FFragmentRegistrationContext FragmentRegistrationContext(GetReplicationStateDescriptorRegistry(), GetReplicationSystem(), Traits, Instance);
+	FFragmentRegistrationContext FragmentRegistrationContext(GetReplicationStateDescriptorRegistry(), ReplicationSystem, Traits, Instance);
 
 	// For everything derived from UObject we can call the virtual function RegisterReplicationFragments	
 	CallRegisterReplicationFragments(Instance, FragmentRegistrationContext, EFragmentRegistrationFlags::None);
@@ -701,7 +717,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).NetFactoryId = NetFactoryId;
 
 	// Initialize conditionals
-	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
+	FReplicationSystemInternal* ReplicationSystemInternal = ReplicationSystem->GetReplicationSystemInternal();
 	ReplicationSystemInternal->GetConditionals().InitPropertyCustomConditions(InternalReplicationIndex);
 
 	// Keep track of handles with object references for garbage collection's sake.
@@ -741,7 +757,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObj
 	Traits |= Params.bNeedsPreUpdate ? EReplicationFragmentTraits::NeedsPreSendUpdate : EReplicationFragmentTraits::None;
 
 	// Register the object
-	FNetRefHandle RefHandle = StartReplicatingNetObject(Instance, Traits, NetFactoryId);
+	FNetRefHandle RefHandle = StartReplicatingNetObject(Instance, Traits, NetFactoryId, Params.bForceNewHandle);
 
 	if (!RefHandle.IsValid())
 	{
@@ -866,12 +882,14 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	}
 
 	// Pre-registering subobjects is not supported
-	FNetRefHandle PotentiallyPreRegisteredHandle = GetObjectReferenceCache()->GetObjectReferenceHandleFromObject(Instance);
-	if (PotentiallyPreRegisteredHandle.IsValid() && IsNetRefHandlePreRegistered(PotentiallyPreRegisteredHandle))
 	{
-		UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("StartReplicatingSubObject attempted to replicate pre-registered object %s."), *GetFullNameSafe(Instance));
-		ensureMsgf(false, TEXT("Attempted to replicate a pre-registered subobject"));
-		return FNetRefHandle::GetInvalid();
+		const FNetRefHandle PotentiallyPreRegisteredHandle = GetObjectReferenceCache()->GetObjectReferenceHandleFromObject(Instance);
+		if (PotentiallyPreRegisteredHandle.IsValid() && IsNetRefHandlePreRegistered(PotentiallyPreRegisteredHandle))
+		{
+			UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("StartReplicatingSubObject attempted to replicate pre-registered object %s."), *GetFullNameSafe(Instance));
+			ensureMsgf(false, TEXT("Attempted to replicate a pre-registered subobject"));
+			return FNetRefHandle::GetInvalid();
+		}
 	}
 
 	FNetRefHandle SubObjectRefHandle = GetReplicatedRefHandle(Instance);
@@ -889,7 +907,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	}
 
 	const EReplicationFragmentTraits Traits = EReplicationFragmentTraits::CanReplicate;
-	SubObjectRefHandle = StartReplicatingNetObject(Instance, Traits, NetFactoryId);
+	SubObjectRefHandle = StartReplicatingNetObject(Instance, Traits, NetFactoryId, Params.bForceNewHandle);
 
 	if (!SubObjectRefHandle.IsValid())
 	{
