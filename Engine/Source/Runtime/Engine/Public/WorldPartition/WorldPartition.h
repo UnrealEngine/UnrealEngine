@@ -127,6 +127,8 @@ struct FRuntimeCellTransformerInstance
 	inline void Transform(ULevel* InLevel) const { if (CanTransform(InLevel)) { Instance->Transform(InLevel); } }
 	inline void PostTransform(ULevel* InLevel) const { if (CanTransform(InLevel)) { Instance->PostTransform(InLevel); } }
 
+	inline void TransformRuntimeCell(UWorldPartitionRuntimeCell* InCell) const { if (CanTransform(InCell)) { Instance->TransformRuntimeCell(InCell); } }
+
 	/** Runtime cell transformer class */
 	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, AdvancedDisplay)
 	TSubclassOf<UWorldPartitionRuntimeCellTransformer> Class;
@@ -137,6 +139,7 @@ struct FRuntimeCellTransformerInstance
 
 private:
 	inline bool CanTransform(ULevel* InLevel) const { return Instance && Instance->IsEnabled() && Instance->IsLevelTransformable(InLevel); }
+	inline bool CanTransform(UWorldPartitionRuntimeCell* InCell) const { return Instance && Instance->IsEnabled() && Instance->IsCellTransformable(InCell); }
 #endif
 };
 
@@ -350,6 +353,7 @@ public:
 	ENGINE_API FBox GetRuntimeWorldBounds() const;
 
 	inline TConstArrayView<FRuntimeCellTransformerInstance> GetRuntimeCellsTransformerStack() const { return RuntimeCellsTransformerStack; }
+	ENGINE_API void ApplyRuntimeCellsTransformerStack(UWorldPartitionRuntimeCell* InCell);
 	ENGINE_API void ApplyRuntimeCellsTransformerStack(ULevel* InLevel);
 	ENGINE_API bool HasRuntimeCellTransformerOfType(const UClass* InCellTransformerClass);
 	ENGINE_API void AddRuntimeCellTransformerOfType(TSubclassOf<UWorldPartitionRuntimeCellTransformer> InCellTransformerClass, int32 PositionToInsert = -1);

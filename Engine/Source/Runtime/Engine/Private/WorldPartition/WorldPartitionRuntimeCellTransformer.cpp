@@ -39,6 +39,15 @@ void UWorldPartitionRuntimeCellTransformer::PostTransform(ULevel* InLevel)
 {
 }
 
+bool UWorldPartitionRuntimeCellTransformer::IsCellTransformable(UWorldPartitionRuntimeCell* InCell) const
+{
+	return true;
+}
+
+void UWorldPartitionRuntimeCellTransformer::TransformRuntimeCell(UWorldPartitionRuntimeCell* InCell)
+{
+}
+
 void UWorldPartitionRuntimeCellTransformer::ForEachIgnoredComponentClass(TFunctionRef<bool(const TSubclassOf<UActorComponent>&)> Func) const
 {
 	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : GetDefault<UWorldPartitionRuntimeCellTransformerSettings>()->IgnoredComponentClasses)

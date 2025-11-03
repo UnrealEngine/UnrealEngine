@@ -2493,11 +2493,35 @@ FBox UWorldPartition::GetRuntimeWorldBounds() const
 	return FBox();
 }
 
+void UWorldPartition::ApplyRuntimeCellsTransformerStack(UWorldPartitionRuntimeCell* InCell)
+{
+	if (!RuntimeCellsTransformerStack.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ApplyRuntimeCellsTransformerStack_RuntimeCell);
+
+		for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
+		{
+			if (TransformerInstance.Class)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*TransformerInstance.Class->GetName());
+
+				TPair<double, int32>& TotalStats = RuntimeCellsTransformerStackTimes.FindOrAdd(TransformerInstance.Class);
+				TotalStats.Key -= FPlatformTime::Seconds();
+
+				TransformerInstance.TransformRuntimeCell(InCell);
+
+				TotalStats.Key += FPlatformTime::Seconds();
+				TotalStats.Value++;
+			}
+		}
+	}
+}
+
 void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 {
 	if (!RuntimeCellsTransformerStack.IsEmpty())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ApplyRuntimeCellsTransformerStack);
+		TRACE_CPUPROFILER_EVENT_SCOPE(ApplyRuntimeCellsTransformerStack_Level);
 
 		auto ApplyTransformPhase = [this, InLevel](TFunction<void(const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level)> Func)
 		{

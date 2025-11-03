@@ -208,6 +208,8 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 
 				PopulateRuntimeCell(RuntimeCell, CellActorInstances, OutPackagesToGenerate);
 
+				WorldPartition->ApplyRuntimeCellsTransformerStack(RuntimeCell);
+
 				// Save HLOD actor GUID -> Cell GUID mapping to use it for Standalone HLOD source cell override
 				for (const IStreamingGenerationContext::FActorInstance& ActorInstance : CellActorInstances)
 				{

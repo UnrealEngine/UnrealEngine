@@ -5,6 +5,8 @@
 #include "Components/ActorComponent.h"
 #include "WorldPartitionRuntimeCellTransformer.generated.h"
 
+class UWorldPartitionRuntimeCell;
+
 #define UE_API ENGINE_API
 
 UCLASS(MinimalAPI, Config=Engine)
@@ -38,6 +40,15 @@ public:
 	UE_API virtual void PreTransform(ULevel* InLevel);
 	UE_API virtual void Transform(ULevel* InLevel);
 	UE_API virtual void PostTransform(ULevel* InLevel);
+
+	/** Whether the cell can be process by the transformer. */
+	UE_API virtual bool IsCellTransformable(UWorldPartitionRuntimeCell* InCell) const;
+	/**
+	 * Hook to transform the runtime cell structure itself.
+	 * Note: Modification of the cell contents must be done in the ULevel* hook.
+	 */
+	UE_API virtual void TransformRuntimeCell(UWorldPartitionRuntimeCell* InCell);
+
 	UE_API virtual void ForEachIgnoredComponentClass(TFunctionRef<bool(const TSubclassOf<UActorComponent>&)> Func) const;
 	UE_API virtual void ForEachIgnoredExactComponentClass(TFunctionRef<bool(const TSubclassOf<UActorComponent>&)> Func) const;
 #endif
