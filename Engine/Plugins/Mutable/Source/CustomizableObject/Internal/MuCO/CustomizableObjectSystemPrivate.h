@@ -472,9 +472,9 @@ struct FInstanceUpdateData
 		TSharedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
 	};
 
-	TArray<TSharedRef<FComponent>> Components;
-	TArray<TSharedRef<FLOD>> LODs;
-	TArray<TSharedRef<FSurface>> Surfaces;
+	TArray<FComponent> Components;
+	TArray<FLOD> LODs;
+	TArray<FSurface> Surfaces;
 	TArray<TSharedRef<FImage>> Images;
 	TArray<FVector> Vectors;
 	TArray<FScalar> Scalars;
@@ -711,7 +711,7 @@ public:
 	double StartUpdateTime = 0.0;
 	double UpdateTime = 0.0;
 
-	double TaskGetMeshesTime = 0.0;
+	double TaskGetMeshTime = 0.0;
 	double TaskLockCacheTime = 0.0;
 	double TaskGetImagesTime = 0.0;
 	double TaskConvertResourcesTime = 0.0f;
@@ -1007,6 +1007,20 @@ private:
 	/** Flag that controls some of the settings used for the generation of instances. */
 	inline static bool bUseBenchmarkingSettings = false;
 };
+
+
+namespace impl
+{
+	void CreateMutableInstance(const TSharedRef<FUpdateContextPrivate>& Operation);
+
+	void FixLODs(const TSharedRef<FUpdateContextPrivate>& Operation);
+	
+	void Subtask_Mutable_PrepareSkeletonData(const TSharedRef<FUpdateContextPrivate>& OperationData);
+
+	void Subtask_Mutable_UpdateParameterRelevancy(const TSharedRef<FUpdateContextPrivate>& OperationData);
+	
+	void Subtask_Mutable_PrepareTextures(const TSharedRef<FUpdateContextPrivate>& OperationData);
+}
 
 
 /** Set OnlyLOD to -1 to generate all mips */

@@ -154,8 +154,8 @@ TSharedRef<SWidget> SInstanceUpdateDataRow::GenerateWidgetForColumn(const FName&
 	else if (InColumnName == InstanceUpdatesMainDataColumns::GetMeshTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskGetMeshesTime)))
-			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskGetMeshesTime, InstanceUpdateStatistics->TaskGetMeshTime));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskGetMeshTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskGetMeshTime, InstanceUpdateStatistics->TaskGetMeshTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::LockCacheTimeColumnID)
 	{
@@ -759,8 +759,8 @@ void SCustomizableObjectEditorPerformanceAnalyzer::OnInstanceUpdateListViewSort(
 		{
 			if (ElementA.IsValid() && ElementB.IsValid())
 			{
-				const double ValA = ElementA->UpdateStats.TaskGetMeshesTime;
-				const double ValB =  ElementB->UpdateStats.TaskGetMeshesTime;
+				const double ValA = ElementA->UpdateStats.TaskGetMeshTime;
+				const double ValB =  ElementB->UpdateStats.TaskGetMeshTime;
 
 				return NewSortMode == EColumnSortMode::Ascending ? ValA < ValB : ValA > ValB;
 			}
@@ -984,7 +984,7 @@ void SCustomizableObjectEditorPerformanceAnalyzer::ComputeStatistics()
 	ComputeMax(InstanceUpdateStatistics->TriangleCount, [&](int32 Index){	return InstanceUpdateElements[Index]->UpdateStats.TriangleCount; });
 	ComputeMax(InstanceUpdateStatistics->QueueTime, [&](int32 Index){	return InstanceUpdateElements[Index]->UpdateStats.QueueTime; });
 	ComputeMax(InstanceUpdateStatistics->UpdateTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.UpdateTime; });
-	ComputeMax(InstanceUpdateStatistics->TaskGetMeshTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskGetMeshesTime; });
+	ComputeMax(InstanceUpdateStatistics->TaskGetMeshTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskGetMeshTime; });
 	ComputeMax(InstanceUpdateStatistics->TaskLockCacheTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskLockCacheTime; });
 	ComputeMax(InstanceUpdateStatistics->TaskGetImagesTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskGetImagesTime; });
 	ComputeMax(InstanceUpdateStatistics->TaskConvertResourcesTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskConvertResourcesTime; });

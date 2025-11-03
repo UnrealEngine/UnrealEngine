@@ -340,7 +340,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	UpdateData.TriangleCount = TriangleCount;
 	UpdateData.QueueTime = Context->QueueTime * 1000;
 	UpdateData.UpdateTime = Context->UpdateTime * 1000;
-	UpdateData.TaskGetMeshesTime = Context->TaskGetMeshesTime * 1000;
+	UpdateData.TaskGetMeshTime = Context->TaskGetMeshTime * 1000;
 	UpdateData.TaskLockCacheTime = Context->TaskLockCacheTime * 1000;
 	UpdateData.TaskGetImagesTime = Context->TaskGetImagesTime * 1000;
 	UpdateData.TaskConvertResourcesTime = Context->TaskConvertResourcesTime * 1000;
@@ -359,7 +359,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 		UpdateData.TriangleCount,
 		UpdateData.QueueTime,
 		UpdateData.UpdateTime,
-		UpdateData.TaskGetMeshesTime,
+		UpdateData.TaskGetMeshTime,
 		UpdateData.TaskLockCacheTime,
 		UpdateData.TaskGetImagesTime,
 		UpdateData.TaskConvertResourcesTime,
