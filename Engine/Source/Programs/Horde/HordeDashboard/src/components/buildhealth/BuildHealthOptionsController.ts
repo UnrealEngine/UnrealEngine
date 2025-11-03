@@ -447,6 +447,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         for (let idx: number = 0; idx < stepNames.length; ++idx) {
             let stepName = stepNames[idx];
             let toggleAllStepId = encodeStepNameFromStringsPreserveCase(streamId, templateId, stepName);
+
             if (cascadeLinkedAction) {
                 this.toggleStep(toggleAllStepId, stepName, enabled);
             } else {
@@ -464,6 +465,10 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
             let label = labels[idx];
             let decodedFullyQualifiedLabelName = decodeFullyQualifiedLabelName(label);
             let toggleAllLabelId = encodeLabelKeyFromStrings(streamId, templateId, decodedFullyQualifiedLabelName.labelCategory, decodedFullyQualifiedLabelName.label);
+
+            if (cascadeLinkedAction) {
+                this.toggleLabel(toggleAllLabelId, label, enabled);
+            }
             this.toggleLabelInternal(toggleAllLabelId, label, enabled);
         }
     }

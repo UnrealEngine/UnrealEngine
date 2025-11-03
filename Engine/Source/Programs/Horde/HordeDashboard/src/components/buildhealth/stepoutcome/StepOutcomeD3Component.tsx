@@ -468,7 +468,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("left", "32px")
                 .style("z-index", "1")
                 .style("background-color", modeColors.content)
-                .style("border", d => d.isLabel ? `1px dashed ${theme.semanticColors.bodyBackgroundHovered}` : `1px solid ${modeColors.background}`)
+                .style("border", `1px solid ${modeColors.background}`)
                 .style("white-space", "nowrap")
                 .style("overflow", "hidden")
                 .style("padding-left", "8px")
