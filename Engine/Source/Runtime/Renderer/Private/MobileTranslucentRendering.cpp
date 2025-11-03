@@ -8,7 +8,7 @@ void FMobileSceneRenderer::RenderTranslucency(FRHICommandList& RHICmdList, const
 {
 	const FSceneViewFamily& ViewFamily = *View.Family;
 
-	const bool bShouldRenderTranslucency = ShouldRenderTranslucency(InStandardTranslucencyPass, FamilyViewInfos) && ViewFamily.EngineShowFlags.Translucency;
+	const bool bShouldRenderTranslucency = !ViewFamily.UseDebugViewPS() && ShouldRenderTranslucency(InStandardTranslucencyPass, FamilyViewInfos) && ViewFamily.EngineShowFlags.Translucency;
 	if (bShouldRenderTranslucency)
 	{
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderTranslucency);

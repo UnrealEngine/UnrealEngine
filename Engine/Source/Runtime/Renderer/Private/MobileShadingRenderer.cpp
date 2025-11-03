@@ -2749,7 +2749,15 @@ void FMobileSceneRenderer::RenderMobileDebugView(FRHICommandList& RHICmdList, co
 
 		// Here we use the base pass depth result to get z culling for opaque and masque.
 		// The color needs to be cleared at this point since shader complexity renders in additive.
-		DrawClearQuad(RHICmdList, FLinearColor::Black);
+		const static FLinearColor ClearColors[] = {
+			FLinearColor::Black, FLinearColor::Black, FLinearColor::Black, FLinearColor::Black,
+			FLinearColor::Black, FLinearColor::Black, FLinearColor::Black, FLinearColor::Black
+		};
+
+		FGraphicsPipelineStateInitializer GraphicsPSOInit;
+		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+		check(GraphicsPSOInit.RenderTargetsEnabled <= UE_ARRAY_COUNT(ClearColors));
+		DrawClearQuadMRT(RHICmdList, true, GraphicsPSOInit.RenderTargetsEnabled, ClearColors, false, 0, false, 0);
 
 		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
 
