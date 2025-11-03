@@ -68,12 +68,7 @@ public class uLangCore : ModuleRules
 			PublicDefinitions.Add("ULANG_IS_MONOLITHIC=0");
 		}
 
-		PublicDependencyModuleNames.AddRange(
-			new string[] {
-				"AutoRTFM",
-				"Core",
-			}
-		);
+		PublicDependencyModuleNames.Add("AutoRTFM");
 
 		PrivateDefinitions.Add("UE_AUTORTFM_DO_NOT_INCLUDE_PLATFORM_H=1");
 
