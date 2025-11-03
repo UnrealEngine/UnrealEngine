@@ -12,10 +12,28 @@
 #include "Frame/MainFrameHandler.h"
 #include "Misc/CompilationResult.h"
 #include "Interfaces/IEditorMainFrameProvider.h"
+#include "Interfaces/IHomeScreenProvider.h"
 
 class SWebBrowser;
 class IWebBrowserWindow;
 class UHomeScreenWeb;
+
+/** 
+ * Utility class, which hooks into the editor's home screen tab and
+ * supply it with its own settings if it is the higher priority provider
+ */
+class FEditorHomeScreenProvider : public IHomeScreenProvider
+{
+public:
+	void Register();
+	void UnRegister();
+
+	//~ Begin IHomeScreenProvider interface
+	virtual bool IsRequestingHomeScreenPageControl() const override;
+	virtual int32 GetHomeScreenPriority() override;
+	virtual FHomeScreenWidgetSettings GetHomeScreenWidgetSettings() const override;
+	//~ End IHomeScreenProvider interface
+};
 
 /** 
  * Utility class, which hooks into the editor's main window startup and 
@@ -24,7 +42,7 @@ class UHomeScreenWeb;
 class FProjectDialogProvider : public IEditorMainFrameProvider
 {
 public:
-	void Register(class FMainFrameModule* InMainFrameModule);
+	void Register();
 	void UnRegister();
 
 	//~ Begin IEditorMainFrameProvider interface
@@ -32,9 +50,6 @@ public:
 	virtual FMainFrameWindowOverrides GetDesiredWindowConfiguration() const override;
 	virtual TSharedRef<SWidget> CreateMainFrameContentWidget() const override;
 	//~ End IEditorMainFrameProvider interface
-	
-private:
-	FMainFrameModule* MainFrameModulePtr = nullptr;
 };
 
 /**
@@ -264,7 +279,7 @@ public:
 	static FVector2D GetProjectBrowserWindowSize() { return FVector2D(1206, 822); }
 
 	// Create the home screen widget
-	TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab);
+	virtual TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab, FHomeScreenWidgetSettings InSettings = FHomeScreenWidgetSettings()) override;
 
 private:
 
@@ -364,6 +379,9 @@ private:
 
 	// Instantiation of the object responsible for spawning the editor's project dialog on startup
 	FProjectDialogProvider ProjectDialogProvider;
+
+	// Instantiation of the object responsible for getting the home screen settings to use if active
+	FEditorHomeScreenProvider HomeScreenProvider;
 
 	// Set to true if we are in the middle of recreating the default layout because a previous load attempt failed
 	bool bIsReCreatingDefaultLayoutAsFallback = false;

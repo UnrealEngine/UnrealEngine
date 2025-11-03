@@ -8519,6 +8519,8 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	Set("HomeScreen.Tutorial", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Tutorial", Icon20x20));
 	Set("HomeScreen.Roadmap", new IMAGE_BRUSH_SVG("Starship/HomeScreen/Roadmap", Icon20x20));
 	Set("HomeScreen.ReleaseNotes", new IMAGE_BRUSH_SVG("Starship/HomeScreen/ReleaseNotes", Icon20x20));
+	Set("HomeScreen.CreatorRules", new IMAGE_BRUSH_SVG("Starship/HomeScreen/ParentChild", Icon20x20));
+	Set("HomeScreen.Support", new IMAGE_BRUSH_SVG("Starship/HomeScreen/HeadphonesMic", Icon20x20));
 	Set("HomeScreen.PlusCircle", new IMAGE_BRUSH_SVG("Starship/HomeScreen/PlusCircleEmpty", Icon16x16));
 	Set("HomeScreen.FolderOpen", new IMAGE_BRUSH_SVG("Starship/HomeScreen/FolderOpen", Icon16x16));
 

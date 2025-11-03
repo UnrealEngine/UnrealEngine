@@ -110,6 +110,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 {
 	WebBrowser = InWebBrowser;
 	WebObject = InWebObject;
+	SectionLinks = InArgs._SectionLinks;
 
 	AutoLoadProjectComboBoxSelection = EAutoLoadProject::HomeScreen;
 	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
@@ -135,18 +136,6 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateMainSectionCheckBox(NewsCheckBox, EMainSectionMenu::News, LOCTEXT("ProjectHomeNews", "News"), FAppStyle::GetBrush("HomeScreen.News"));
 	CreateMainSectionCheckBox(GettingStartedCheckBox, EMainSectionMenu::GettingStarted, LOCTEXT("ProjectHomeGettingStarted", "Getting Started"), FAppStyle::GetBrush("HomeScreen.Rocket"));
 	CreateMainSectionCheckBox(SampleProjectsCheckBox, EMainSectionMenu::SampleProjects, LOCTEXT("ProjectHomeSampleProjects", "Sample Projects"), FAppStyle::GetBrush("HomeScreen.Archive"));
-
-	// Documentation and Community Buttons
-	CreateResourceButtons(ForumsButton, TEXT("https://forums.unrealengine.com/categories?tag=unreal-engine"),
-		LOCTEXT("ProjectHomeForumsButton", "Forums"), FAppStyle::GetBrush("HomeScreen.Forum"));
-	CreateResourceButtons(DocumentationButton, TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-documentation"),
-		LOCTEXT("ProjectHomeDocumentation", "Documentation"), FAppStyle::GetBrush("HomeScreen.Documentation"));
-	CreateResourceButtons(TutorialsButton, TEXT("https://dev.epicgames.com/community/unreal-engine/learning"),
-		LOCTEXT("ProjectHomeTutorialsButton", "Tutorials"), FAppStyle::GetBrush("HomeScreen.Tutorial"));
-	CreateResourceButtons(RoadmapButton, TEXT("https://portal.productboard.com/epicgames/1-unreal-engine-public-roadmap/tabs/109-unreal-engine-5-5"),
-		LOCTEXT("ProjectHomeRoadmapButton", "Roadmap"), FAppStyle::GetBrush("HomeScreen.Roadmap"));
-	CreateResourceButtons(ReleaseNotesButton, TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-release-notes"),
-		LOCTEXT("ProjectHomeReleaseNotesButton", "Release Notes"), FAppStyle::GetBrush("HomeScreen.ReleaseNotes"));
 
 	// Social Media Buttons
 	TSharedPtr<SButton> FacebookButton;
@@ -323,47 +312,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 					.AutoHeight()
 					.Padding(16.f, 0.f)
 					[
-						SNew(SVerticalBox)
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							ForumsButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							DocumentationButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							TutorialsButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							RoadmapButton.ToSharedRef()
-						]
-
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.MinHeight(SectionButtonCheckBoxHeight)
-						.MaxHeight(SectionButtonCheckBoxHeight)
-						[
-							ReleaseNotesButton.ToSharedRef()
-						]
+						SAssignNew(ResourceAndCommunityVerticalBox, SVerticalBox)
 					]
 
 					// Load on Startup Section
@@ -635,6 +584,19 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 		]
 	];
 
+	for (const FHomeScreenResourceCommunityEntry& ResourceCommunityEntries : InArgs._ResourceCommunityEntries)
+	{
+		TSharedPtr<SButton> OutButton;
+		CreateResourceButtons(OutButton, ResourceCommunityEntries.Link, ResourceCommunityEntries.DisplayName, FAppStyle::GetBrush(ResourceCommunityEntries.IconBrushName));
+		ResourceAndCommunityVerticalBox->AddSlot()
+			.AutoHeight()
+			.MinHeight(SectionButtonCheckBoxHeight)
+			.MaxHeight(SectionButtonCheckBoxHeight)
+			[
+				OutButton.ToSharedRef()
+			];
+	}
+
 	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection);
 }
 
@@ -658,35 +620,31 @@ ECheckBoxState SHomeScreen::IsMainHomeSectionChecked(EMainSectionMenu InMainHome
 
 void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection)
 {
-	FString URL = TEXT("");
-	const FString BaseURL = TEXT("https://editor.unrealengine.com");
+	// If this HomeScreen version do not have a link for the requested section menu do not process it
+	if (!SectionLinks.Contains(InMainHomeSelection))
+	{
+		return;
+	}
+
+	MainHomeSelection = InMainHomeSelection;
+
+	const FHomeScreenSectionLink& CurrentRequestedLink = SectionLinks[InMainHomeSelection];
+	const FString BaseURL = CurrentRequestedLink.BeforeLocaleURL;
+
 	// Use the Editor Language for the WebPage language.
 	const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
-	switch (InMainHomeSelection)
+	FString EndURL = CurrentRequestedLink.AfterLocaleURL;
+
+	if (!bHasLatestEngineProjects && !CurrentRequestedLink.AfterLocaleNoProjectURL.IsEmpty())
 	{
-	case EMainSectionMenu::News:
-		MainHomeSelection = EMainSectionMenu::News;
-		URL = BaseURL / FullLocale / TEXT("news");
-		break;
-	case EMainSectionMenu::GettingStarted:
-		MainHomeSelection = EMainSectionMenu::GettingStarted;
-		URL = BaseURL / FullLocale / TEXT("get-started-with-unreal-engine");
-		break;
-	case EMainSectionMenu::SampleProjects:
-		MainHomeSelection = EMainSectionMenu::SampleProjects;
-		URL = BaseURL / FullLocale / TEXT("samples");
-		break;
-	case EMainSectionMenu::None:
-	case EMainSectionMenu::Home:
-	default:
-		MainHomeSelection = EMainSectionMenu::Home;
-		URL = bHasLatestEngineProjects ? BaseURL / FullLocale / TEXT("recent-projects") : BaseURL / FullLocale / TEXT("no-projects");
-		break;
+		EndURL = CurrentRequestedLink.AfterLocaleNoProjectURL;
 	}
+
+	const FString FinalURL = BaseURL / FullLocale / EndURL;
 
 	if (WebBrowser.IsValid())
 	{
-		WebBrowser->LoadURL(URL);
+		WebBrowser->LoadURL(FinalURL);
 	}
 }
 
@@ -752,6 +710,7 @@ FSlateColor SHomeScreen::GetResourceAndSocialMediaButtonColor(const TSharedPtr<S
 void SHomeScreen::CreateMainSectionCheckBox(TSharedPtr<SCheckBox>& OutCheckBox, EMainSectionMenu InMainHomeSelection, const FText& InText, const FSlateBrush* InImage)
 {
 	OutCheckBox = SNew(SCheckBox)
+		.Visibility_Lambda([this, InMainHomeSelection] () { return SectionLinks.Contains(InMainHomeSelection) ? EVisibility::Visible : EVisibility::Collapsed; })
 		.IsEnabled(this, &SHomeScreen::IsMainSectionEnabled, InMainHomeSelection)
 		.Style(FAppStyle::Get(), "HomeScreen.MainMenuSectionButton")
 		.IsChecked(this, &SHomeScreen::IsMainHomeSectionChecked, InMainHomeSelection)

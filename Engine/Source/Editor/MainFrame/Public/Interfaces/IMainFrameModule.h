@@ -9,6 +9,7 @@
 #include "Widgets/SWidget.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
+#include "Settings/HomeScreenCommon.h"
 
 class FTabManager;
 class SWindow;
@@ -37,6 +38,16 @@ class IMainFrameModule
 	: public IModuleInterface
 {
 public:
+
+	/**
+	 * Create the HomeScreen widget, will use the default settings if no settings are provided and return the newly created HomeScreen
+	 * Should only be used when using the IEditorMainFrameProvider if you wish to use a HomeScreen widget with different settings
+	 * 
+	 * @param InParentTab OwnerTab of the HomeScreen, needed when the HomeScreen is created as a Tab to avoid MAC to render the WebPage when switching tabs
+	 * @param InSettings HomeScreenSettings to use to create the current HomeScreen
+	 * @return Return the newly created HomeScreen widget
+	 */
+	virtual TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab, FHomeScreenWidgetSettings InSettings = FHomeScreenWidgetSettings()) = 0;
 
 	/**
 	 * Creates the default editor main frame

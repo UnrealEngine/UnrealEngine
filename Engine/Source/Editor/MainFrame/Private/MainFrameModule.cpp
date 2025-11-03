@@ -92,22 +92,119 @@ const FText StaticGetApplicationTitle( const bool bIncludeGameName )
 	return ApplicationTitle;
 }
 
+namespace HomeScreenHelper
+{
+	// Get the default UE home screen resource entries data
+	TArray<FHomeScreenResourceCommunityEntry> GetUEResourceEntries()
+	{
+		TArray<FHomeScreenResourceCommunityEntry> DefaultEntries;
+
+		// Forum
+		FHomeScreenResourceCommunityEntry ForumEntry;
+		ForumEntry.DisplayName = LOCTEXT("ProjectHomeForumsButton", "Forums");
+		ForumEntry.Link = TEXT("https://forums.unrealengine.com/categories?tag=unreal-engine");
+		ForumEntry.IconBrushName = TEXT("HomeScreen.Forum");
+		DefaultEntries.Add(ForumEntry);
+
+		// Documentation
+		FHomeScreenResourceCommunityEntry DocumentationEntry;
+		DocumentationEntry.DisplayName = LOCTEXT("ProjectHomeDocumentation", "Documentation");
+		DocumentationEntry.Link = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-documentation");
+		DocumentationEntry.IconBrushName = TEXT("HomeScreen.Documentation");
+		DefaultEntries.Add(DocumentationEntry);
+
+		// Tutorial
+		FHomeScreenResourceCommunityEntry TutorialEntry;
+		TutorialEntry.DisplayName = LOCTEXT("ProjectHomeTutorialsButton", "Tutorials");
+		TutorialEntry.Link = TEXT("https://dev.epicgames.com/community/unreal-engine/learning");
+		TutorialEntry.IconBrushName = TEXT("HomeScreen.Tutorial");
+		DefaultEntries.Add(TutorialEntry);
+
+		// Roadmap
+		FHomeScreenResourceCommunityEntry RoadmapEntry;
+		RoadmapEntry.DisplayName = LOCTEXT("ProjectHomeRoadmapButton", "Roadmap");
+		RoadmapEntry.Link = TEXT("https://portal.productboard.com/epicgames/1-unreal-engine-public-roadmap/tabs/109-unreal-engine-5-5");
+		RoadmapEntry.IconBrushName = TEXT("HomeScreen.Roadmap");
+		DefaultEntries.Add(RoadmapEntry);
+
+		// Release
+		FHomeScreenResourceCommunityEntry ReleaseEntry;
+		ReleaseEntry.DisplayName = LOCTEXT("ProjectHomeReleaseNotesButton", "Release Notes");
+		ReleaseEntry.Link = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-release-notes");
+		ReleaseEntry.IconBrushName = TEXT("HomeScreen.ReleaseNotes");
+		DefaultEntries.Add(ReleaseEntry);
+		
+		return DefaultEntries;
+	}
+
+	// Get the default UE home screen main section entries data
+	FHomeScreenSectionToLinkMap GetUESectionLinks()
+	{
+		FHomeScreenSectionToLinkMap OutSectionLinks;
+		const FString EmptyURL = TEXT("");
+		const FString BaseURL = TEXT("https://editor.unrealengine.com");
+		OutSectionLinks.Add(EMainSectionMenu::News, 
+			{ BaseURL,  TEXT("news"), EmptyURL});
+		OutSectionLinks.Add(EMainSectionMenu::GettingStarted, 
+			{ BaseURL,  TEXT("get-started-with-unreal-engine"), EmptyURL});
+		OutSectionLinks.Add(EMainSectionMenu::SampleProjects, 
+			{ BaseURL,  TEXT("samples"), EmptyURL});
+		OutSectionLinks.Add(EMainSectionMenu::Home, 
+			{ BaseURL,  TEXT("recent-projects"), TEXT("no-projects")});
+		return OutSectionLinks;
+	}
+
+	// Get the default UE home screen settings
+	FHomeScreenWidgetSettings GetHomeScreenSettings()
+	{
+		FHomeScreenWidgetSettings HomeScreenWidgetSettings;
+		HomeScreenWidgetSettings.ResourcesEntries = GetUEResourceEntries();
+		HomeScreenWidgetSettings.SectionLinks = GetUESectionLinks();
+		return HomeScreenWidgetSettings;
+	}
+}
+
+/* FEditorHomeScreenProvider
+ *****************************************************************************/
+
+void FEditorHomeScreenProvider::Register()
+{
+	IModularFeatures::Get().RegisterModularFeature(IHomeScreenProvider::GetModularFeatureName(), this);
+}
+
+void FEditorHomeScreenProvider::UnRegister()
+{
+	IModularFeatures::Get().UnregisterModularFeature(IHomeScreenProvider::GetModularFeatureName(), this);
+}
+
+bool FEditorHomeScreenProvider::IsRequestingHomeScreenPageControl() const
+{
+	return true;
+}
+
+int32 FEditorHomeScreenProvider::GetHomeScreenPriority()
+{
+	// Lower priority since this is the default behavior
+	return -1;
+}
+
+FHomeScreenWidgetSettings FEditorHomeScreenProvider::GetHomeScreenWidgetSettings() const
+{
+	// No need to add settings as we want them to be the default
+	return HomeScreenHelper::GetHomeScreenSettings();
+}
+
 /* FProjectDialogProvider
  *****************************************************************************/
 
-void FProjectDialogProvider::Register(FMainFrameModule* InMainFrameModule)
+void FProjectDialogProvider::Register()
 {
 	IModularFeatures::Get().RegisterModularFeature(IEditorMainFrameProvider::GetModularFeatureName(), this);
-	if (InMainFrameModule != nullptr)
-	{
-		MainFrameModulePtr = InMainFrameModule;
-	}
 }
 
 void FProjectDialogProvider::UnRegister()
 {
 	IModularFeatures::Get().UnregisterModularFeature(IEditorMainFrameProvider::GetModularFeatureName(), this);
-	MainFrameModulePtr = nullptr;
 }
 
 bool FProjectDialogProvider::IsRequestingMainFrameControl() const
@@ -150,10 +247,7 @@ TSharedRef<SWidget> FProjectDialogProvider::CreateMainFrameContentWidget() const
 {
 	if (UE::Editor::HomeScreen::IsHomeScreenEnabled())
 	{
-		if (MainFrameModulePtr != nullptr)
-		{
-			return MainFrameModulePtr->CreateHomeScreenWidget({});
-		}
+		return IMainFrameModule::Get().CreateHomeScreenWidget({}, HomeScreenHelper::GetHomeScreenSettings());
 	}
 
 	return FGameProjectGenerationModule::Get().CreateGameProjectDialog(/*bAllowProjectOpening=*/true, /*bAllowProjectCreate=*/true);
@@ -660,7 +754,8 @@ void FMainFrameModule::StartupModule( )
 
 	MRUFavoritesList = NULL;
 
-	ProjectDialogProvider.Register(this);
+	ProjectDialogProvider.Register();
+	HomeScreenProvider.Register();
 
 	ensureMsgf(!IsRunningGame(), TEXT("The MainFrame module should only be loaded when running the editor.  Code that extends the editor, adds menu items, etc... should not run when running in -game mode or in a non-WITH_EDITOR build"));
 	MainFrameHandler = MakeShareable(new FMainFrameHandler);
@@ -692,7 +787,7 @@ void FMainFrameModule::StartupModule( )
 			.SetAutoGenerateMenuEntry(false)
 			.SetMenuType(ETabSpawnerMenuType::Hidden)
 			.SetDisplayName(FText::GetEmpty());
-    	}
+    }
 
 	ModuleCompileStartTime = 0.0f;
 
@@ -742,6 +837,7 @@ void FMainFrameModule::ShutdownModule( )
 	FGlobalTabmanager::Get()->UnregisterTabSpawner(TEXT("HomeScreen"));
 
 	ProjectDialogProvider.UnRegister();
+	HomeScreenProvider.UnRegister();
 }
 
 
@@ -958,13 +1054,36 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 
 	HomeScreenTab->SetTabIcon(FAppStyle::Get().GetBrush("HomeScreen.Home"));
 
+	TArray<IHomeScreenProvider*> HomeScreenProviders = IModularFeatures::Get().GetModularFeatureImplementations<IHomeScreenProvider>(IHomeScreenProvider::GetModularFeatureName());		
+	IHomeScreenProvider* ActiveProvider = nullptr;
+	for (IHomeScreenProvider* Provider : HomeScreenProviders)
+	{
+		if (Provider && Provider->IsRequestingHomeScreenPageControl())
+		{
+			if (!ActiveProvider || Provider->GetHomeScreenPriority() > ActiveProvider->GetHomeScreenPriority())
+			{
+				ActiveProvider = Provider;
+			}
+		}
+	}
+
+	TSharedPtr<SWidget> HomeScreenWidget;
+	if (ActiveProvider)
+	{
+		HomeScreenWidget = CreateHomeScreenWidget(HomeScreenTab, ActiveProvider->GetHomeScreenWidgetSettings());
+	}
+	else
+	{
+		HomeScreenWidget = CreateHomeScreenWidget(HomeScreenTab);
+	}
+
 	// This will create the necessary object and widgets needed for the HomeScreen and return a newly created one or NullWidget if something went wrong
-	HomeScreenTab->SetContent(CreateHomeScreenWidget(HomeScreenTab));
+	HomeScreenTab->SetContent(HomeScreenWidget.ToSharedRef());
 
 	return HomeScreenTab;
 }
 
-TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentDockTab)
+TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentDockTab, FHomeScreenWidgetSettings InSettings)
 {
 	if (!WebObject.IsValid())
 	{
@@ -1038,7 +1157,9 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SD
 		WebBrowserWindow->Reload();
 	}
 
-	return SNew(SHomeScreen, WebBrowser, TWeakObjectPtr(WebObject.Get()));
+	return SNew(SHomeScreen, WebBrowser, TWeakObjectPtr(WebObject.Get()))
+		.SectionLinks(InSettings.SectionLinks)
+		.ResourceCommunityEntries(InSettings.ResourcesEntries);
 }
 
 void FMainFrameModule::HandleCodeAccessorOpenFileFailed(const FString& Filename)

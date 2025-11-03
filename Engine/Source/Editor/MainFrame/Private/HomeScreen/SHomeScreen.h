@@ -13,6 +13,7 @@
 class SButton;
 class SCheckBox;
 class SComboButton;
+class SVerticalBox;
 class SWebBrowser;
 template <typename ItemType> class STileView;
 
@@ -20,8 +21,11 @@ class SHomeScreen : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SHomeScreen)
+		: _ResourceCommunityEntries()
+		, _SectionLinks()
 	{}
-
+		SLATE_ARGUMENT(TArray<FHomeScreenResourceCommunityEntry>, ResourceCommunityEntries)
+		SLATE_ARGUMENT(FHomeScreenSectionToLinkMap, SectionLinks)
 	SLATE_END_ARGS()
 
 	SHomeScreen();
@@ -114,13 +118,6 @@ private:
 	TSharedPtr<SCheckBox> GettingStartedCheckBox;
 	TSharedPtr<SCheckBox> SampleProjectsCheckBox;
 
-	/** Resource section buttons */
-	TSharedPtr<SButton> ForumsButton;
-	TSharedPtr<SButton> DocumentationButton;
-	TSharedPtr<SButton> TutorialsButton;
-	TSharedPtr<SButton> RoadmapButton;
-	TSharedPtr<SButton> ReleaseNotesButton;
-
 	/** Http retry system used to check Internet connection */
 	TSharedPtr<FHttpRetrySystem::FManager> HttpRetryManager;
 	TSharedPtr<FHttpRetrySystem::FRequest> HttpRetryRequest;
@@ -133,6 +130,9 @@ private:
 
 	/** Current combo button menu */
 	TWeakPtr<SWidget> ComboButtonMenuWeak;
+
+	/** VerticalBox holding the ResourceAndCommunity buttons */
+	TSharedPtr<SVerticalBox> ResourceAndCommunityVerticalBox;
 
 	/** Timer handle for checking internet connection */
 	FTimerHandle CheckInternetConnectionTimerHandle;
@@ -166,4 +166,7 @@ private:
 	
 	/** WebBrowser object passed down from the MainFrameModule */
 	TWeakObjectPtr<UHomeScreenWeb> WebObject;
+	
+	/** Section x link combination */
+	FHomeScreenSectionToLinkMap SectionLinks;
 };
