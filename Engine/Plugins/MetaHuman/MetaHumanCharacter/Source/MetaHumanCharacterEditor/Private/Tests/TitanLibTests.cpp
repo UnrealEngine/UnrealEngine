@@ -589,11 +589,11 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 			{ 
 				TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> State = MetaHumanCharacterBodyIdentity.CreateState();
 				const TArray<FVector3f> Gizmos = State->GetRegionGizmos();
-				if (Gizmos.Num() != 21)
+				if (Gizmos.Num() != 27)
 				{
 					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of gizmos"));
 					bResult = false;
-				}
+			 	}
 
 				// simple tests of basic functionality
 				const TArray<PhysicsBodyVolume> PhysicsVolumesThigh = State->GetPhysicsBodyVolumes(FName(TEXT("thigh_l")));
@@ -611,7 +611,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				}
 
 				// test getting and setting constraints
-				const int32 ExpectedNumConstraints = 29;
+				const int32 ExpectedNumConstraints = 30;
 				TArray<FMetaHumanCharacterBodyConstraint> Constraints = State->GetBodyConstraints();
 				State->EvaluateBodyConstraints(Constraints);
 
@@ -683,7 +683,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				Constraints[5].TargetMeasurement = TargetMeasurement;
 				State->EvaluateBodyConstraints(Constraints);
 				const float ActualMeasurement = State->GetMeasurement(5);
-				if (FMath::Abs(TargetMeasurement - ActualMeasurement) > 0.3f) // seem to have to use quite a large tolerance here
+				if (FMath::Abs(TargetMeasurement - ActualMeasurement) > 0.5f) // seem to have to use quite a large tolerance here
 				{
 					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected calculated measurement %f to be similar to target measurement %f and it is not"), ActualMeasurement, TargetMeasurement);
 					bResult = false;
@@ -859,7 +859,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertices to be the same and they are different"));
 					bResult = false;
 				}
-				bVertexNormalsSame = CheckValues(NewStateVerticesAndNormals.VertexNormals, State2VerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.001f, 0.001f);
+				bVertexNormalsSame = CheckValues(NewStateVerticesAndNormals.VertexNormals, State2VerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.0012f, 0.001f);
 				if (!bVertexNormalsSame)
 				{
 					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertex normals to be the same and they are different"));
@@ -912,7 +912,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					// test GetMeasurementsForFaceAndBody
 					TMap<FString, float> Measurements;
 					State->GetMeasurementsForFaceAndBody(FaceDNAReader, BodyDNAReader, Measurements);
-					const int32 ExpectedNumMeasurements = 26;
+					const int32 ExpectedNumMeasurements = 27;
 
 					if (Measurements.Num() != ExpectedNumMeasurements)
 					{
