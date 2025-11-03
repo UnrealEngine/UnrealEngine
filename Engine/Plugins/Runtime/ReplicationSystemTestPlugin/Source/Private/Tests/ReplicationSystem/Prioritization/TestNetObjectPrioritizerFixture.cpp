@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tests/ReplicationSystem/Prioritization/TestNetObjectPrioritizerFixture.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/Package.h"
 #include "Tests/ReplicationSystem/Prioritization/TestPrioritizationObject.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
