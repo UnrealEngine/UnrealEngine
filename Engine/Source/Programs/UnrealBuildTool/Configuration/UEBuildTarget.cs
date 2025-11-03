@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using EpicGames.UHT.Utils;
+using Microsoft.Extensions.Logging;
+using OpenTracing.Util;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -11,13 +16,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Core;
-using EpicGames.UHT.Utils;
-using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -26,6 +28,7 @@ namespace UnrealBuildTool
 	/// The platform we're building for
 	/// </summary>
 	[Serializable, TypeConverter(typeof(UnrealTargetPlatformTypeConverter))]
+	[JsonConverter(typeof(UnrealTargetPlatformJsonConverter))]
 	public partial struct UnrealTargetPlatform : ISerializable, IEquatable<UnrealTargetPlatform>
 	{
 		#region Private/boilerplate
@@ -331,6 +334,37 @@ namespace UnrealBuildTool
 		}
 	}
 
+	internal class UnrealTargetPlatformJsonConverter : JsonConverter<UnrealTargetPlatform>
+	{
+		public override UnrealTargetPlatform Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.String)
+			{
+				throw new JsonException("UnrealTargetPlatform values must be represented as JSON strings");
+			}
+			return UnrealTargetPlatform.Parse(reader.GetString()!);
+		}
+
+		public override UnrealTargetPlatform ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.PropertyName)
+			{
+				throw new JsonException("UnrealTargetPlatform keys must be represented as JSON strings");
+			}
+			return UnrealTargetPlatform.Parse(reader.GetString()!);
+		}
+
+		public override void Write(Utf8JsonWriter writer, UnrealTargetPlatform value, JsonSerializerOptions options)
+		{
+			writer.WriteStringValue(value.ToString());
+		}
+
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, UnrealTargetPlatform value, JsonSerializerOptions options)
+		{
+			writer.WritePropertyName(value.ToString());
+		}
+	}
+
 	/// <summary>
 	/// Extension methods used for serializing UnrealTargetPlatform instances
 	/// </summary>
@@ -581,6 +615,7 @@ namespace UnrealBuildTool
 	/// The architecture we're building for
 	/// </summary>
 	[Serializable, TypeConverter(typeof(UnrealArchPlatformTypeConverter))]
+	[JsonConverter(typeof(UnrealArchPlatformJsonConverter))]
 	public partial struct UnrealArch : ISerializable, IEquatable<UnrealArch>
 	{
 		#region Private/boilerplate
@@ -898,6 +933,37 @@ namespace UnrealBuildTool
 		}
 	}
 
+	internal class UnrealArchPlatformJsonConverter : JsonConverter<UnrealArch>
+	{
+		public override UnrealArch Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.String)
+			{
+				throw new JsonException("UnrealArch values must be represented as JSON strings");
+			}
+			return UnrealArch.Parse(reader.GetString()!);
+		}
+
+		public override UnrealArch ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.PropertyName)
+			{
+				throw new JsonException("UnrealArch values must be represented as JSON strings");
+			}
+			return UnrealArch.Parse(reader.GetString()!);
+		}
+
+		public override void Write(Utf8JsonWriter writer, UnrealArch value, JsonSerializerOptions options)
+		{
+			writer.WriteStringValue(value.ToString());
+		}
+
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] UnrealArch value, JsonSerializerOptions options)
+		{
+			writer.WritePropertyName(value.ToString());
+		}
+	}
+
 	/// <summary>
 	/// A collection of one or more architecetures
 	/// </summary>
@@ -968,6 +1034,12 @@ namespace UnrealBuildTool
 		public UnrealArchitectures(UnrealArchitectures Other)
 			: this(Other.Architectures)
 		{
+		}
+
+		[JsonConstructor]
+		private UnrealArchitectures(List<UnrealArch> Architectures)
+		{
+			this.Architectures = [.. Architectures.Distinct()];
 		}
 
 		/// <summary>
@@ -3199,7 +3271,7 @@ namespace UnrealBuildTool
 				if (VersionFile == null)
 				{
 					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, null, null, ReceiptFileName, Receipt, FileNameToModuleManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
-					FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.dat");
+					FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 
 					// Make a copy of this since OutputItems might be added byh post build actions
 					List<FileItem> TargetPrereqItems = new (Makefile.OutputItems);
@@ -3244,14 +3316,14 @@ namespace UnrealBuildTool
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
 					WriteMetadataTargetInfo EngineInfo = new WriteMetadataTargetInfo(null, VersionFile, Receipt.Version, null, null, EngineFileToManifest, null, Rules.bMergeModules);
-						FileReference EngineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.dat");
+						FileReference EngineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.json");
 						string EngineInfoName = TargetName.Equals(VersionFile.GetFileNameWithoutExtension(), StringComparison.Ordinal) ? VersionFile.GetFileName() : $"{VersionFile.GetFileName()} ({TargetName})";
 						CreateWriteMetadataAction(MakefileBuilder, EngineInfoName, EngineInfoFile, EngineInfo, EnginePrereqItems);
 					}));
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
 					WriteMetadataTargetInfo TargetInfo = new WriteMetadataTargetInfo(ProjectFile, VersionFile, null, ReceiptFileName, Receipt, TargetFileToManifest, FileNameToLoadOrderManifest, Rules.bMergeModules);
-						FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.dat");
+						FileReference TargetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 						CreateWriteMetadataAction(MakefileBuilder, ReceiptFileName.GetFileName(), TargetInfoFile, TargetInfo, TargetPrereqItems);
 					}));
 				}
@@ -3508,7 +3580,10 @@ namespace UnrealBuildTool
 				// is just to depend on the engine DLL timestamps. Instead, we add a makefile dependency on it, causing it to be
 				// regenerated if missing, and only add it as a prereq if we're updating the .target file.
 				FileItem InfoFileItem = FileItem.GetItemByFileReference(InfoFile);
-				BinaryFormatterUtils.SaveIfDifferent(InfoFile, Info);
+				byte[] InfoBytes = JsonSerializer.SerializeToUtf8Bytes(Info, WriteMetadataMode.SerializerOptions);
+				DirectoryReference.CreateDirectory(InfoFile.Directory);
+				FileReference.WriteAllBytesIfDifferent(InfoFile, InfoBytes);
+
 				InfoFileItem.ResetCachedInfo();
 				MakefileBuilder.AddInternalDependency(InfoFileItem);
 

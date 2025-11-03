@@ -8,6 +8,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,6 +20,7 @@ namespace EpicGames.Core
 	/// </summary>
 	[Serializable]
 	[TypeConverter(typeof(FileReferenceTypeConverter))]
+	[JsonConverter(typeof(FileReferenceJsonConverter))]
 	public class FileReference : FileSystemReference, IEquatable<FileReference>, IComparable<FileReference>
 	{
 		/// <summary>
@@ -859,6 +862,34 @@ namespace EpicGames.Core
 				return value?.ToString();
 			}
 			return base.ConvertTo(context, culture, value, destinationType);
+		}
+	}
+
+	internal class FileReferenceJsonConverter : JsonConverter<FileReference>
+	{
+		public override FileReference? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			string? fullName = reader.GetString();
+			return fullName is null ? null : new(fullName);
+		}
+
+		public override FileReference ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.PropertyName)
+			{
+				throw new JsonException("FileReference keys must be represented as JSON strings");
+			}
+			return new(reader.GetString()!);
+		}
+
+		public override void Write(Utf8JsonWriter writer, FileReference value, JsonSerializerOptions options)
+		{
+			writer.WriteStringValue(value.FullName);
+		}
+
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] FileReference value, JsonSerializerOptions options)
+		{
+			writer.WritePropertyName(value.FullName);
 		}
 	}
 

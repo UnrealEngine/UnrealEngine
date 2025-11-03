@@ -1,37 +1,40 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	[Serializable]
 	class IOSPostBuildSyncTarget
 	{
 		public UnrealTargetPlatform Platform;
-		public UnrealArchitectures Architectures;
+		public required UnrealArchitectures Architectures;
 		public UnrealTargetConfiguration Configuration;
 		public FileReference? ProjectFile;
-		public string TargetName;
+		public required string TargetName;
 		public TargetType TargetType;
-		public FileReference OutputPath;
-		public List<string> UPLScripts;
-		public VersionNumber SdkVersion;
+		public required FileReference OutputPath;
+		public required List<string> UPLScripts;
+		public required VersionNumber SdkVersion;
 		public bool bCreateStubIPA;
 		public bool bSkipCrashlytics;
-		public DirectoryReference ProjectDirectory;
+		public required DirectoryReference ProjectDirectory;
 		public DirectoryReference? ProjectIntermediateDirectory;
 		public string? ImportProvision;
 		public string? ImportCertificate;
 		public string? ImportCertificatePassword;
-		public Dictionary<string, DirectoryReference> FrameworkNameToSourceDir;
+		public required Dictionary<string, DirectoryReference> FrameworkNameToSourceDir;
 		public bool bForDistribution = false;
 		public bool bBuildAsFramework = false;
 
+		[SetsRequiredMembers]
 		public IOSPostBuildSyncTarget(ReadOnlyTargetRules Target, FileReference OutputPath, DirectoryReference? ProjectIntermediateDirectory, List<string> UPLScripts, VersionNumber SdkVersion, Dictionary<string, DirectoryReference> FrameworkNameToSourceDir)
 		{
 			Platform = Target.Platform;
@@ -53,6 +56,14 @@ namespace UnrealBuildTool
 			this.FrameworkNameToSourceDir = FrameworkNameToSourceDir;
 			bForDistribution = Target.IOSPlatform.bForDistribution;
 			bBuildAsFramework = Target.bShouldCompileAsDLL;
+		}
+
+		/// <summary>
+		/// Constructor required for JSON serialization.
+		/// </summary>
+		[JsonConstructor]
+		private IOSPostBuildSyncTarget()
+		{
 		}
 	}
 
@@ -76,7 +87,13 @@ namespace UnrealBuildTool
 			Arguments.CheckAllArgumentsUsed();
 
 			// Run the PostBuildSync command
-			IOSPostBuildSyncTarget Target = BinaryFormatterUtils.Load<IOSPostBuildSyncTarget>(InputFile!);
+			IOSPostBuildSyncTarget Target;
+			using (FileStream FileStream = FileReference.Open(InputFile!, FileMode.Open))
+			{
+				IOSPostBuildSyncTarget? MaybeTarget = JsonSerializer.Deserialize<IOSPostBuildSyncTarget>(FileStream, AppleToolChain.SerializerOptions);
+				Target = MaybeTarget ?? throw new BuildLogEventException("Post-build sync target file '{FilePath}' was invalid", InputFile!);
+			}
+
 			IOSToolChain.PostBuildSync(Target, Logger);
 
 			return Task.FromResult(0);

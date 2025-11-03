@@ -7,6 +7,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace EpicGames.Core
 {
@@ -15,6 +17,7 @@ namespace EpicGames.Core
 	/// </summary>
 	[Serializable]
 	[TypeConverter(typeof(DirectoryReferenceTypeConverter))]
+	[JsonConverter(typeof(DirectoryReferenceJsonConverter))]
 	public class DirectoryReference : FileSystemReference, IEquatable<DirectoryReference>, IComparable<DirectoryReference>
 	{
 		/// <summary>
@@ -439,6 +442,34 @@ namespace EpicGames.Core
 				return value?.ToString();
 			}
 			return base.ConvertTo(context, culture, value, destinationType);
+		}
+	}
+
+	internal class DirectoryReferenceJsonConverter : JsonConverter<DirectoryReference>
+	{
+		public override DirectoryReference? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			string? fullName = reader.GetString();
+			return fullName is null ? null : new(fullName);
+		}
+
+		public override DirectoryReference ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			if (reader.TokenType != JsonTokenType.PropertyName)
+			{
+				throw new JsonException("DirectoryReference keys must be represented as JSON strings");
+			}
+			return new(reader.GetString()!);
+		}
+
+		public override void Write(Utf8JsonWriter writer, DirectoryReference value, JsonSerializerOptions options)
+		{
+			writer.WriteStringValue(value.FullName);
+		}
+
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, [DisallowNull] DirectoryReference value, JsonSerializerOptions options)
+		{
+			writer.WritePropertyName(value.FullName);
 		}
 	}
 
