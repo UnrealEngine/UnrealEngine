@@ -1051,7 +1051,7 @@ namespace UE::Mutable::Private
         				if (Args.Material)
         				{
         					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
-        					Result->SetMaterialId(0, 0, 0, MaterialId);
+        					Result->SetOverlayMaterialId(0, MaterialId);
         				}
 
         				StoreInstance(Item, Result);
