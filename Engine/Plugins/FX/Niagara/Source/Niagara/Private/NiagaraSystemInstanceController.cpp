@@ -163,6 +163,8 @@ void FNiagaraSystemInstanceController::GetMaterialStreamingInfo(FNiagaraMaterial
 	}
 
 	// If renderers read from parameters that might have changed in the parent we need to ensure it's flushed
+	// Note that this can be called during AddPrimitive on concurrent threads
+	if ( IsInGameThread() )
 	{
 		FNiagaraParameterStore& InstanceParameters = SystemInstance->GetInstanceParameters();
 		const bool bInstancesDirty = InstanceParameters.GetInterfacesDirty() || InstanceParameters.GetUObjectsDirty();
