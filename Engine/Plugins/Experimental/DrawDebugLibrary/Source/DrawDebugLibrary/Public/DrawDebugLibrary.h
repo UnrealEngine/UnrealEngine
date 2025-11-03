@@ -177,6 +177,9 @@ enum class EDrawDebugArrowHead : uint8
 
 	/** 3D box arrow head */
 	Box,
+
+	/** No arrow head */
+	None,
 };
 
 
@@ -443,6 +446,10 @@ struct FDrawDebugGraphAxesSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
 	FString YaxisLabel;
 
+	/** Settings for the axis arrows */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	FDrawDebugArrowSettings AxisArrowSettings;
+
 	/** Settings for the axis labels */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
 	FDrawDebugStringSettings AxisLabelSettings;
@@ -555,7 +562,6 @@ private:
 	bool bVisualLoggerDrawToSceneWhileRecording = true;
 };
 
-
 /**
  * A blueprint library of additional debug draw functions that unifies drawing between different debug drawing interfaces. Also includes a number of 
  * helper functions and other convenience functions that are useful for debug drawing such as functions for recording histories.
@@ -564,7 +570,7 @@ private:
  * 
  *	Required Inputs, Style, bDepthTest, Settings
  */
-UCLASS(BlueprintType, Category = "Draw Debug Library")
+UCLASS(BlueprintType, Category = "Draw Debug Library", meta = (BlueprintThreadSafe))
 class UDrawDebugLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
@@ -636,30 +642,30 @@ public: // Visual Debugger Logging
 public: // Convenience functions
 
 	/** Convenience function for making an array of linearly spaced float values */
-	UFUNCTION(BlueprintPure = true, Category = "Draw Debug Library")
+	UFUNCTION(BlueprintPure = true, Category = "Draw Debug Library", meta = (NotBlueprintThreadSafe))
 	static UE_API void MakeLinearlySpacedFloatArray(TArray<float>& OutValues, const float Start = 0.0f, const float Stop = 1.0f, const int32 Num = 10);
 
 	/** Convenience function that adds a float to the end of an array, popping values from the front once the max is reached */
-	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library")
+	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library", meta = (NotBlueprintThreadSafe))
 	static UE_API void AddToFloatHistoryArray(UPARAM(ref) TArray<float>& InOutValues, const float NewValue = 0.0f, const int32 MaxHistoryNum = 60);
 
 	/** Convenience function that adds a vector to the end of an array, popping values from the front once the max is reached */
-	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library")
+	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library", meta = (NotBlueprintThreadSafe))
 	static UE_API void AddToVectorHistoryArray(UPARAM(ref) TArray<FVector>& InOutValues, const FVector NewValue = FVector::ZeroVector, const int32 MaxHistoryNum = 60);
 
 public: // Style Modifiers
 
 	/** Make a point style from a color */
-	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (BlueprintAutocast, CompactNodeTitle = "->"))
-	static UE_API FDrawDebugPointStyle MakeDrawDebugPointStyleFromColor(const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f));
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "Color"))
+	static UE_API FDrawDebugPointStyle MakeDrawDebugPointStyleFromColor(const FLinearColor& Color);
 
 	/** Make a point style from a color and thickness */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library")
 	static UE_API FDrawDebugPointStyle MakeDrawDebugPointStyleFromColorAndThickness(const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f), const float Thickness = 0.0f);
 
 	/** Make a line style from a color */
-	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (BlueprintAutocast, CompactNodeTitle = "->"))
-	static UE_API FDrawDebugLineStyle MakeDrawDebugLineStyleFromColor(const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f));
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "Color"))
+	static UE_API FDrawDebugLineStyle MakeDrawDebugLineStyleFromColor(const FLinearColor& Color);
 
 	/** Make a line style from a color and thickness */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library")

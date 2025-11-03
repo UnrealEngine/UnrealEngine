@@ -523,7 +523,7 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 {
 	const int32 Num = Locations.Num();
 
-	if (PDI)
+	if (PDI && IsInGameThread())
 	{
 		for (int32 Idx = 0; Idx < Num; Idx++)
 		{
@@ -537,7 +537,7 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
-	if (World)
+	if (World && IsInGameThread())
 	{
 		if (Thickness == 0.0f)
 		{
@@ -600,7 +600,7 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 		
 		const UWorld* VisualLoggerWorld = VisualLoggerObject->GetWorld();
 
-		if (VisualLoggerWorld && bVisualLoggerDrawToScene && (bVisualLoggerDrawToSceneWhileRecording || !FVisualLogger::IsRecording()))
+		if (VisualLoggerWorld && IsInGameThread() && bVisualLoggerDrawToScene && (bVisualLoggerDrawToSceneWhileRecording || !FVisualLogger::IsRecording()))
 		{
 			if (Thickness == 0.0f)
 			{
@@ -625,7 +625,7 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 {
 	const int32 Num = Segments.Num();
 
-	if (PDI)
+	if (PDI && IsInGameThread())
 	{
 		if (bDepthTest)
 		{
@@ -652,7 +652,7 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
-	if (World)
+	if (World && IsInGameThread())
 	{
 		for (int32 Idx = 0; Idx < Num; Idx++)
 		{
@@ -690,7 +690,7 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 
 		const UWorld* VisualLoggerWorld = VisualLoggerObject->GetWorld();
 
-		if (VisualLoggerWorld && bVisualLoggerDrawToScene && (bVisualLoggerDrawToSceneWhileRecording || !FVisualLogger::IsRecording()))
+		if (VisualLoggerWorld && IsInGameThread() && bVisualLoggerDrawToScene && (bVisualLoggerDrawToSceneWhileRecording || !FVisualLogger::IsRecording()))
 		{
 			for (int32 Idx = 0; Idx < Num; Idx++)
 			{
@@ -887,7 +887,7 @@ FDrawDebugLineStyle::FDrawDebugLineStyle(
 	, DotSpacing(InDotSpacing)
 {}
 
-FDrawDebugPointStyle UDrawDebugLibrary::MakeDrawDebugPointStyleFromColor(const FLinearColor Color)
+FDrawDebugPointStyle UDrawDebugLibrary::MakeDrawDebugPointStyleFromColor(const FLinearColor& Color)
 {
 	FDrawDebugPointStyle Out;
 	Out.Color = Color;
@@ -902,7 +902,7 @@ FDrawDebugPointStyle UDrawDebugLibrary::MakeDrawDebugPointStyleFromColorAndThick
 	return Out;
 }
 
-FDrawDebugLineStyle UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(const FLinearColor Color)
+FDrawDebugLineStyle UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(const FLinearColor& Color)
 {
 	FDrawDebugLineStyle Out;
 	Out.Color = Color;
@@ -1494,6 +1494,8 @@ void UDrawDebugLibrary::DrawDebugOrientedArrow(
 	{
 		switch (Settings.ArrowHeadStartType)
 		{
+		case EDrawDebugArrowHead::None: { break; }
+
 		case EDrawDebugArrowHead::Simple:
 		{
 			DrawDebugLinesPairsArrayView(Drawer, {
@@ -1591,6 +1593,8 @@ void UDrawDebugLibrary::DrawDebugOrientedArrow(
 	{
 		switch (Settings.ArrowHeadEndType)
 		{
+		case EDrawDebugArrowHead::None: { break; }
+
 		case EDrawDebugArrowHead::Simple:
 		{
 			DrawDebugLinesPairsArrayView(Drawer, {
@@ -2874,7 +2878,8 @@ void UDrawDebugLibrary::DrawDebugGraphAxes(
 		(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(UE_PI / 2, 0, 0))).Rotator(),
 		XaxisLength,
 		AxesLineStyle,
-		bDepthTest);
+		bDepthTest,
+		AxesSettings.AxisArrowSettings);
 
 	DrawDebugOrientedArrow(
 		Drawer,
@@ -2884,7 +2889,8 @@ void UDrawDebugLibrary::DrawDebugGraphAxes(
 			FQuat::MakeFromRotationVector(FVector(UE_PI / 2, 0, 0))).Rotator(),
 		YaxisLength,
 		AxesLineStyle,
-		bDepthTest);
+		bDepthTest,
+		AxesSettings.AxisArrowSettings);
 
 	const FVector TitleDimension = DrawDebugStringViewDimensions(AxesSettings.Title, AxesSettings.TitleSettings);
 
