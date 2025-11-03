@@ -252,7 +252,6 @@ FTextureRHIRef FVulkanViewport::GetBackBuffer(FRHICommandListImmediate& RHICmdLi
 
 	if (SupportsStandardSwapchain() && GVulkanDelayAcquireImage != EDelayAcquireImageType::DelayAcquire)
 	{
-		check(RHICmdList.IsImmediate());
 		check(RHIBackBuffer);
 		
 		RHICmdList.EnqueueLambda([this](FRHICommandListImmediate& CmdList)
@@ -302,7 +301,7 @@ void FVulkanViewport::IssueFrameEvent()
 {
 	if (FVulkanPlatform::RequiresWaitingForFrameCompletionEvent())
 	{
-		FVulkanCommandListContextImmediate& ImmediateContext = Device.GetImmediateContext();
+		FVulkanCommandListContext& ImmediateContext = Device.GetImmediateContext();
 		LastFrameSyncPoint = ImmediateContext.GetContextSyncPoint();
 		ImmediateContext.FlushCommands();
 	}

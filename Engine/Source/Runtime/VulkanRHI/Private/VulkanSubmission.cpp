@@ -287,7 +287,7 @@ IRHIComputeContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallel
 {
 	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = (FVulkanParallelRenderPassInfo*)ParallelRenderPass.RHIPlatformData;
 	checkf(VulkanParallelRenderPassInfo, TEXT("Must begin parallel render pass on parent context before creating parallel contexts!"));
-	FVulkanCommandListContext* ParallelCommandContext = new FVulkanCommandListContext(*Device, &Device->GetImmediateContext(), VulkanParallelRenderPassInfo);
+	FVulkanCommandListContext* ParallelCommandContext = new FVulkanCommandListContext(*Device, VulkanParallelRenderPassInfo);
 	ParallelCommandContext->RenderPassInfo = ParallelRenderPass;
 
 	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)

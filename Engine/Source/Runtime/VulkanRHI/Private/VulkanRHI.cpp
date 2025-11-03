@@ -422,13 +422,6 @@ FDynamicRHI* FVulkanDynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type InRequest
 
 IMPLEMENT_MODULE(FVulkanDynamicRHIModule, VulkanRHI);
 
-
-FVulkanCommandListContextImmediate::FVulkanCommandListContextImmediate(FVulkanDevice& InDevice)
-	: FVulkanCommandListContext(InDevice, ERHIPipeline::Graphics, nullptr)
-{
-}
-
-
 FVulkanDynamicRHI::FVulkanDynamicRHI()
 	: Instance(VK_NULL_HANDLE)
 	, Device(nullptr)
@@ -1424,9 +1417,8 @@ bool FVulkanDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resol
 
 void FVulkanDynamicRHI::RHIFlushResources()
 {
-	FVulkanCommandListContextImmediate& ImmediateContext = GetDevice()->GetImmediateContext();
 	bool bTrimMemory = true;
-	ImmediateContext.FreeUnusedCmdBuffers(bTrimMemory);
+	GetDevice()->GetImmediateContext().FreeUnusedCmdBuffers(bTrimMemory);
 }
 
 // IVulkanDynamicRHI interface
@@ -1480,11 +1472,9 @@ uint32 FVulkanDynamicRHI::RHIGetGraphicsQueueFamilyIndex() const
 	return GetDevice()->GetGraphicsQueue()->GetFamilyIndex();
 }
 
-VkCommandBuffer FVulkanDynamicRHI::RHIGetActiveVkCommandBuffer()
+VkCommandBuffer FVulkanDynamicRHI::RHIGetVkCommandBuffer(FRHICommandListBase& ExecutingCmdList) const
 {
-	FVulkanCommandListContextImmediate& ImmediateContext = GetDevice()->GetImmediateContext();
-	VkCommandBuffer VulkanCommandBuffer = ImmediateContext.GetActiveCmdBuffer()->GetHandle();
-	return VulkanCommandBuffer;
+	return FVulkanCommandListContext::Get(ExecutingCmdList).GetActiveCmdBuffer()->GetHandle();
 }
 
 uint64 FVulkanDynamicRHI::RHIGetGraphicsAdapterLUID(VkPhysicalDevice InPhysicalDevice) const
@@ -1648,23 +1638,9 @@ FVulkanRHIAllocationInfo FVulkanDynamicRHI::RHIGetAllocationInfo(FRHIBuffer* InB
 	return NewInfo;
 }
 
-void FVulkanDynamicRHI::RHISetImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
-{
-	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
-	FVulkanCommandBuffer& CommandBuffer = ImmediateContext.GetCommandBuffer();
-	VulkanSetImageLayout(CommandBuffer.GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
-}
-
-void FVulkanDynamicRHI::RHISetUploadImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
-{
-	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
-	FVulkanCommandBuffer& CommandBuffer = ImmediateContext.GetCommandBuffer();
-	VulkanSetImageLayout(CommandBuffer.GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
-}
-
 void FVulkanDynamicRHI::RHIFinishExternalComputeWork(VkCommandBuffer InCommandBuffer)
 {
-	FVulkanCommandListContextImmediate& ImmediateContext = GetDevice()->GetImmediateContext();
+	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
 	check(InCommandBuffer == ImmediateContext.GetActiveCmdBuffer()->GetHandle());
 
 	ImmediateContext.GetPendingComputeState()->Reset();
@@ -1674,17 +1650,11 @@ void FVulkanDynamicRHI::RHIFinishExternalComputeWork(VkCommandBuffer InCommandBu
 void FVulkanDynamicRHI::RHIRegisterWork(uint32 NumPrimitives)
 {
 #if (RHI_NEW_GPU_PROFILER == 0)
-	FVulkanCommandListContextImmediate& ImmediateContext = GetDevice()->GetImmediateContext();
-	if (FVulkanPlatform::RegisterGPUWork() && ImmediateContext.IsImmediate())
+	if (FVulkanPlatform::RegisterGPUWork())
 	{
-		ImmediateContext.RegisterGPUWork(NumPrimitives);
+		GetDevice()->GetImmediateContext().RegisterGPUWork(NumPrimitives);
 	}
 #endif
-}
-
-void FVulkanDynamicRHI::RHISubmitUploadCommandBuffer()
-{
-
 }
 
 void FVulkanDynamicRHI::RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line)

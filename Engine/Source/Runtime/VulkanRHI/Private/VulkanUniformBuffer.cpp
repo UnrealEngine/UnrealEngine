@@ -171,18 +171,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const bool bCanAllocOnThisThread = RHICmdList.Bypass() || (!IsRunningRHIInSeparateThread() && bInRenderingThread) || bInRHIThread;
 				if (bCanAllocOnThisThread)
 				{
-					FVulkanCommandListContextImmediate& Context = Device->GetImmediateContext();
-					UpdateUniformBufferHelper(Context, UniformBuffer, Contents);
+					UpdateUniformBufferHelper(Device->GetImmediateContext(), UniformBuffer, Contents);
 				}
 				else
 				{
 					void* CmdListConstantBufferData = RHICmdList.Alloc(DataSize, 16);
 					UpdateUniformBufferConstants(*Device, CmdListConstantBufferData, Contents, InLayout);
 
-					RHICmdList.EnqueueLambda([UniformBuffer, DataSize, CmdListConstantBufferData](FRHICommandList& CmdList)
+					RHICmdList.EnqueueLambda([UniformBuffer, DataSize, CmdListConstantBufferData](FRHICommandList& ExecutingCmdList)
 					{
-						FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(CmdList);
-						UpdateUniformBufferHelper(Context, UniformBuffer, CmdListConstantBufferData, false);
+						UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), UniformBuffer, CmdListConstantBufferData, false);
 					});
 
 					RHICmdList.RHIThreadFence(true);
@@ -336,12 +334,9 @@ inline void FVulkanDynamicRHI::UpdateUniformBuffer(FRHICommandListBase& RHICmdLi
 			void* CmdListConstantBufferData = RHICmdList.Alloc(ConstantBufferSize, 16);
 			FMemory::Memcpy(CmdListConstantBufferData, Contents, ConstantBufferSize);
 
-			FVulkanCommandListContextImmediate* Context = &Device->GetImmediateContext();
-
-			RHICmdList.EnqueueLambda([UniformBuffer, CmdListResources, NumResources, ConstantBufferSize, CmdListConstantBufferData](FRHICommandListBase& CmdList)
+			RHICmdList.EnqueueLambda([UniformBuffer, CmdListResources, NumResources, ConstantBufferSize, CmdListConstantBufferData](FRHICommandListBase& ExecutingCmdList)
 			{
-				FVulkanCommandListContext& Context = (FVulkanCommandListContext&)CmdList.GetContext().GetLowestLevelContext();
-				UpdateUniformBufferHelper(Context, UniformBuffer, CmdListConstantBufferData);
+				UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), UniformBuffer, CmdListConstantBufferData);
 				UniformBuffer->UpdateResourceTable(CmdListResources, NumResources);
 			});
 		}

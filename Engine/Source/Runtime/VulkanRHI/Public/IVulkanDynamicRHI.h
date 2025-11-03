@@ -51,7 +51,18 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual uint32           RHIGetGraphicsQueueIndex() const = 0;
 	virtual uint32           RHIGetGraphicsQueueFamilyIndex() const = 0;
 
-	virtual VkCommandBuffer  RHIGetActiveVkCommandBuffer() = 0;
+	UE_DEPRECATED(5.8, "RHIGetActiveVkCommandBuffer is deprecated, and dangerous because it is incompatible with parallel translation. Use RHIGetVkCommandBuffer(FRHICommandListBase&).")
+	VkCommandBuffer RHIGetActiveVkCommandBuffer()
+	{
+		checkNoEntry();
+		return {};
+	}
+
+	//
+	// Returns the command buffer for the currently active pipeline on the given RHI command list.
+	// Can only be called on executing command lists (i.e. ExecutingCmdList.IsBottomOfPipe() must be true),
+	// 
+	virtual VkCommandBuffer  RHIGetVkCommandBuffer(FRHICommandListBase& ExecutingCmdList) const = 0;
 
 	virtual uint64           RHIGetGraphicsAdapterLUID(VkPhysicalDevice InPhysicalDevice) const = 0;
 	virtual bool             RHIDoesAdapterMatchDevice(const void* InAdapterId) const = 0;
@@ -82,16 +93,8 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual FVulkanRHIImageViewInfo  RHIGetImageViewInfo(FRHITexture* InTexture) const = 0;
 	virtual FVulkanRHIAllocationInfo RHIGetAllocationInfo(FRHIBuffer* InBuffer) const = 0;
 
-	virtual void           RHISetImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange) = 0;
-
-	UE_DEPRECATED(5.5, "Upload command buffers are deprecated. Use RHISetImageLayout().")
-	virtual void           RHISetUploadImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange) = 0;
-
 	virtual void           RHIFinishExternalComputeWork(VkCommandBuffer InCommandBuffer) = 0;
 	virtual void           RHIRegisterWork(uint32 NumPrimitives) = 0;
-	
-	UE_DEPRECATED(5.5, "Upload command buffers are deprecated.")
-	virtual void           RHISubmitUploadCommandBuffer() = 0;
 
 	virtual void           RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line) = 0;
 

@@ -240,11 +240,11 @@ private:
 class FVulkanCommandListContext : public FVulkanContextCommon, public IRHICommandContext
 {
 public:
-	FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate);
+	FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, bool bInImmediate);
 	virtual ~FVulkanCommandListContext();
 
 	// Constructor for parallel render contexts that use secondary command buffers
-	FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanCommandListContext* InImmediate, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo);
+	FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo);
 
 	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
 	{
@@ -253,7 +253,7 @@ public:
 
 	inline bool IsImmediate() const
 	{
-		return Immediate == nullptr;
+		return bImmediate;
 	}
 
 	virtual ERHIPipeline GetPipeline() const override
@@ -426,9 +426,9 @@ protected:
 	void ExtractDepthStencilLayouts(const FRHIRenderPassInfo& InInfo, VkImageLayout& OutDepthLayout, VkImageLayout& OutStencilLayout);
 	void FillDynamicRenderingInfo(const FRHIRenderPassInfo& RenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo);
 
-	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;
 	const bool bSupportsBreadcrumbs;
+	const bool bImmediate;
 
 	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch, uint32 MultiViewCount);
 
@@ -476,17 +476,6 @@ private:
 
 	TArray<FRHIUniformBuffer*> GlobalUniformBuffers;
 	const FRHIShaderBindingLayout* ShaderBindingLayout = nullptr;
-};
-
-class FVulkanCommandListContextImmediate : public FVulkanCommandListContext
-{
-public:
-	static inline FVulkanCommandListContextImmediate& Get(FRHICommandListBase& RHICmdList)
-	{
-		return static_cast<FVulkanCommandListContextImmediate&>(RHICmdList.GetContext().GetLowestLevelContext());
-	}
-
-	FVulkanCommandListContextImmediate(FVulkanDevice& InDevice);
 };
 
 class FVulkanUploadContext : public FVulkanContextCommon, public IRHIUploadContext

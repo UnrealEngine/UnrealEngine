@@ -1422,7 +1422,7 @@ void FVulkanDevice::InitGPU()
 	// always look in the saved directory (for the cache from previous run that wasn't moved over to stage directory)
 	CacheFilenames.Add(VulkanRHI::GetPipelineCacheFilename());
 
-	ImmediateContext = new FVulkanCommandListContextImmediate(*this);
+	ImmediateContext = new FVulkanCommandListContext(*this, ERHIPipeline::Graphics, true);
 
 #if VULKAN_SUPPORTS_VALIDATION_CACHE
 	if (OptionalDeviceExtensions.HasEXTValidationCache)

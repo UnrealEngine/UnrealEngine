@@ -19,7 +19,6 @@ class FVulkanDescriptorSetCache;
 class FVulkanDescriptorPool;
 class FVulkanDescriptorPoolsManager;
 class FVulkanBindlessDescriptorManager;
-class FVulkanCommandListContextImmediate;
 class FVulkanTransientHeapCache;
 class FVulkanDeviceExtension;
 class FVulkanRenderPassManager;
@@ -509,7 +508,7 @@ public:
 		return ShaderFactory;
 	}
 
-	FVulkanCommandListContextImmediate& GetImmediateContext()
+	FVulkanCommandListContext& GetImmediateContext()
 	{
 		return *ImmediateContext;
 	}
@@ -713,7 +712,7 @@ private:
 
 	TMap<uint32, FSamplerStateRHIRef> SamplerMap;
 
-	FVulkanCommandListContextImmediate* ImmediateContext;
+	FVulkanCommandListContext* ImmediateContext;
 
 	FVulkanDynamicRHI* RHI = nullptr;
 	

@@ -253,11 +253,11 @@ void FVulkanContextCommon::HandleReservedResourceCommits(TArrayView<const FRHITr
 
 
 
-FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate)
+FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, bool bInImmediate)
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline), EVulkanCommandBufferType::Primary)
-	, Immediate(InImmediate)
 	, RHIPipeline(InPipeline)
 	, bSupportsBreadcrumbs(GRHIGlobals.SupportsTimestampRenderQueries)
+	, bImmediate(bInImmediate)
 #if (RHI_NEW_GPU_PROFILER == 0)
 	, GpuProfiler(this, &InDevice)
 #endif
@@ -274,12 +274,11 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ER
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
-FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanCommandListContext* InImmediate, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
-	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(ERHIPipeline::Graphics), 
-		InDevice.GetOptionalExtensions().HasKHRDynamicRendering ? EVulkanCommandBufferType::Parallel : EVulkanCommandBufferType::Secondary)
-	, Immediate(InImmediate)
+FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
+	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(ERHIPipeline::Graphics), InDevice.GetOptionalExtensions().HasKHRDynamicRendering ? EVulkanCommandBufferType::Parallel : EVulkanCommandBufferType::Secondary)
 	, RHIPipeline(ERHIPipeline::Graphics)
 	, bSupportsBreadcrumbs(false)
+	, bImmediate(false)
 	, CurrentParallelRenderPassInfo(InParallelRenderPassInfo)
 #if (RHI_NEW_GPU_PROFILER == 0)
 	, GpuProfiler(this, &InDevice)

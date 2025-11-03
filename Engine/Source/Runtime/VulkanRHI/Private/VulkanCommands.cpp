@@ -904,5 +904,5 @@ void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
 	check(IsSingleRHIPipeline(Pipeline));
-	return new FVulkanCommandListContext(*Device, Pipeline, &Device->GetImmediateContext());
+	return new FVulkanCommandListContext(*Device, Pipeline, false);
 }
