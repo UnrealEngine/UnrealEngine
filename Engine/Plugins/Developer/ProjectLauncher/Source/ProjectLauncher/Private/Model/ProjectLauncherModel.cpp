@@ -427,6 +427,55 @@ namespace ProjectLauncher
 	}
 
 
+	void FModel::UpdateDeployDeviceProxyFromCookedPlatforms(const ILauncherProfileRef& Profile)
+	{
+		ILauncherDeviceGroupPtr DeviceGroup = Profile->GetDeployedDeviceGroup();
+		if (DeviceGroup.IsValid())
+		{
+			TSet<FString> DeviceIDs( DeviceGroup->GetDeviceIDs() );
+
+			TArray<FString> Platforms = Profile->GetCookedPlatforms();
+
+			TSet<FString> NewDeviceIDs;
+			for ( const FString& DeviceID : DeviceIDs)
+			{
+				TSharedPtr<ITargetDeviceProxy> DeviceProxy = DeviceProxyManager->FindProxyDeviceForTargetDevice(DeviceID);
+				if (DeviceProxy.IsValid())
+				{
+					TArray<FName> Variants;
+					DeviceProxy->GetVariants(Variants);
+
+					for (const FString& Platform : Platforms)
+					{
+						for( const FName& Variant : Variants)
+						{
+							FString TargetPlatformName = DeviceProxy->GetTargetPlatformName(Variant);
+							if (Platform == TargetPlatformName)
+							{
+								const TSet<FString>& TargetDeviceIds = DeviceProxy->GetTargetDeviceIds(Variant);
+								NewDeviceIDs.Append(TargetDeviceIds);
+							}
+						}
+					}
+				}
+				else
+				{
+					NewDeviceIDs.Add(DeviceID);
+				}
+			}
+
+			// update the device group if there's been changes
+			if (NewDeviceIDs.Difference(DeviceIDs).Num() > 0 || DeviceIDs.Difference(NewDeviceIDs).Num() > 0)
+			{
+				DeviceGroup->RemoveAllDevices();
+
+				for (const FString& NewDeviceID : NewDeviceIDs)
+				{
+					DeviceGroup->AddDevice(NewDeviceID);
+				}
+			}
+		}
+	}
 
 	void FModel::UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy)
 	{

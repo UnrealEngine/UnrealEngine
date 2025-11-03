@@ -235,6 +235,9 @@ namespace ProjectLauncher
 		/* Get a device proxy for a profile */
 		static UE_API TSharedPtr<ITargetDeviceProxy> GetDeviceProxy(const ILauncherProfileRef& Profile);
 
+		/* Update device proxies based on the current cook platforms */
+		UE_API void UpdateDeployDeviceProxyFromCookedPlatforms(const ILauncherProfileRef& Profile);
+
 		/* Update cooked platforms based on selected device proxy */
 		UE_API void UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy = nullptr);
 

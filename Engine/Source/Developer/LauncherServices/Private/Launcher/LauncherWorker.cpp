@@ -1334,6 +1334,13 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 		}
 	}
 
+	// could not get a platform from the device proxy (suggesting to use the default device) so use the selected cook platforms
+	if (Platforms.Num() == 0)
+	{
+		Platforms = InProfile->GetCookedPlatforms();
+	}
+
+
 #if !WITH_EDITOR
 	// can't cook by the book in the editor if we are not in the editor...
 	check( InProfile->GetCookMode() != ELauncherProfileCookModes::ByTheBookInEditor );
