@@ -394,6 +394,13 @@ struct FShaderLibraryCooker
 	static RENDERCORE_API bool SaveShaderLibraryChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform,
 		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath, TArray<FString>& OutChunkFilenames, bool& bOutHasData);
 
+	/**
+	 * Delete the chunk-specific shaderlibrary files that are still present on disk from a previous incremental cook.
+	 * They will be rewritten by SaveShaderLibraryChunk calls.
+	 */
+	static RENDERCORE_API void DeleteShaderLibraryChunks(const ITargetPlatform* TargetPlatform,
+		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath);
+
 	// Dump collected stats for each shader platform
 	UE_DEPRECATED(5.6, "DumpShaderCodeStats is deprecated due to being incorrect w.r.t shader duplication due to chunking.")
 	static RENDERCORE_API void DumpShaderCodeStats();

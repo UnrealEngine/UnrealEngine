@@ -80,6 +80,7 @@ static FString PipelineExtension = ".ushaderpipelines";
 static FString ShaderCodePatternStr = "^ShaderCode\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$";
 static FString ShaderArchivePatternStr = "^ShaderArchive\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$";
 static FString StableInfoPatternStr = "^ShaderStableInfo\\-(\\w*)\\-([\\w\\-]*)\\.shk$";
+static FString ShaderFileForChunkPatternStr = "Shader.*_Chunk[0-9]+-.*\\.(ushaderbytecode|assetinfo.json|stinfo|ushaderpipelines)";
 
 int32 GShaderCodeLibrarySeparateLoadingCache = 0;
 static FAutoConsoleVariableRef CVarShaderCodeLibrarySeparateLoadingCache(
@@ -3854,6 +3855,46 @@ public:
 		return bOk;
 	}
 
+	void DeleteShaderCodeChunks(const FString& SandboxDestinationPath, const FString& SandboxMetadataPath)
+	{
+		TArray<FString> ExistingFiles;
+		IFileManager::Get().FindFiles(ExistingFiles, *SandboxDestinationPath);
+		for (FString& FileName : ExistingFiles)
+		{
+			FileName = FPaths::Combine(SandboxDestinationPath, FileName);
+		}
+		if (SandboxMetadataPath.Len() > 0)
+		{
+			FString MetadataShaderPath = SandboxMetadataPath / TEXT("../ShaderLibrarySource");
+			TArray<FString> ExistingFilesMetadata;
+			IFileManager::Get().FindFiles(ExistingFilesMetadata, *MetadataShaderPath);
+			for (FString& FileName : ExistingFilesMetadata)
+			{
+				FileName = FPaths::Combine(MetadataShaderPath, FileName);
+			}
+			ExistingFiles.Append(ExistingFilesMetadata);
+		}
+		if (ExistingFiles.IsEmpty())
+		{
+			return;
+		}
+
+		FRegexPattern ShaderFileForChunkPattern(ShaderFileForChunkPatternStr);
+		for (FString& ExistingFileName : ExistingFiles)
+		{
+			// Delete all the per-chunk files, we haven't written any of those yet in this cook, but do not
+			// delete .ushaderbytecode files for other libraries such as the GlobalShaderLibrary which is
+			// written at beginning of cook.
+			FString LeafName(FPathViews::GetPathLeaf(ExistingFileName));
+			FRegexMatcher ChunkFileMatcher(ShaderFileForChunkPattern, LeafName);
+			if (ChunkFileMatcher.FindNext())
+			{
+				IFileManager::Get().Delete(*ExistingFileName,
+					true /* RequireExists */, false /* EvenReadOnly */, true /* Quiet */);
+			}
+		}
+	}
+
 	bool PackageNativeShaderLibrary(const FString& ShaderCodeDir, const TArray<FName>& ShaderFormats)
 	{
 		bool bOK = true;
@@ -4688,6 +4729,14 @@ bool FShaderLibraryCooker::SaveShaderLibraryChunk(int32 ChunkId, const TSet<FNam
 	checkf(TargetPlatform, TEXT("A valid TargetPlatform is expected"));
 	return FShaderLibrariesCollection::Impl->SaveShaderCodeChunk(ChunkId, InPackagesInChunk, ShaderFormats,
 		SandboxDestinationPath, SandboxMetadataPath, OutChunkFilenames);
+}
+
+void FShaderLibraryCooker::DeleteShaderLibraryChunks(const ITargetPlatform* TargetPlatform,
+	const FString& SandboxDestinationPath, const FString& SandboxMetadataPath)
+{
+	// The destinationpaths are specific to the TargetPlatform, so we are free to delete files in
+	// them without worrying about deleting files for other TargetPlatforms
+	FShaderLibrariesCollection::Impl->DeleteShaderCodeChunks(SandboxDestinationPath, SandboxMetadataPath);
 }
 
 #endif// WITH_EDITOR

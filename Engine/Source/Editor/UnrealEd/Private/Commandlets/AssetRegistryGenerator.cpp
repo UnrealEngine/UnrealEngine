@@ -645,20 +645,15 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			return !DLCNameReturn.IsEmpty();
 		}();
 
-	// generate per-chunk pak list files
 	FDefaultPakFileRules DefaultPakFileRules;
-	bool bSucceeded = true;
-	TMap<FString, int64> PackageFileSizes;
-	for (int32 PakchunkIndex = 0; PakchunkIndex < FinalChunkManifests.Num() && bSucceeded; ++PakchunkIndex)
+	TArray<int32> ReferencedChunkIds;
+	TArray<bool> FinalChunkIsReferenced;
+	FinalChunkIsReferenced.SetNum(FinalChunkManifests.Num());
+	ReferencedChunkIds.Reserve(FinalChunkManifests.Num());
+	// Get the list of ChunkIds to report to ChunkDataGenerators' BeginGenerateChunkDataFiles.
+	for (int32 PakchunkIndex = 0; PakchunkIndex < FinalChunkManifests.Num(); ++PakchunkIndex)
 	{
 		const FChunkPackageSet* Manifest = FinalChunkManifests[PakchunkIndex].Get();
-
-		// Serialize chunk layers whether chunk is empty or not
-		int32 TargetLayer = 0;
-		FGameDelegates::Get().GetAssignLayerChunkDelegate().ExecuteIfBound(Manifest, Platform, PakchunkIndex, TargetLayer);
-
-		FString LayerString = FString::Printf(TEXT("%d\r\n"), TargetLayer);
-		ChunkLayerFile->Serialize(TCHAR_TO_ANSI(*LayerString), LayerString.Len());
 
 		// Is this index a null placeholder that we added in the loop over EncryptedNonUFSFileGroups and then never filled in?  If so, 
 		// fill it in with an empty FChunkPackageSet
@@ -667,11 +662,62 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			FinalChunkManifests[PakchunkIndex].Reset(new FChunkPackageSet());
 			Manifest = FinalChunkManifests[PakchunkIndex].Get();
 		}
-		
-		// Split the chunk into subchunks as necessary and create and register a PakListFile for each subchunk
-		int32 FilenameIndex = 0;
-		TArray<FString> ChunkFilenames;
-		Manifest->GenerateValueArray(ChunkFilenames);
+
+		FinalChunkIsReferenced[PakchunkIndex] = false;
+
+		// Do not create any files, and do not tell ChunkDataGenerators that the chunk is referenced, if the chunk is
+		// empty and is not referenced by rules applied during staging
+		if (Manifest->IsEmpty())
+		{
+			// During a chunk'd DLC cook ignore DefaultPakFile Rules. Those are handled during main cooks.
+			if (bIsDLCCook)
+			{
+				continue;
+			}
+
+			DefaultPakFileRules.InitializeFromConfig(TargetPlatform);
+			if (!DefaultPakFileRules.IsChunkReferenced(PakchunkIndex))
+			{
+				continue;
+			}
+		}
+
+		FinalChunkIsReferenced[PakchunkIndex] = true;
+		ReferencedChunkIds.Add(PakchunkIndex);
+	}
+	// TOOD: Need to make a public interface for FCookSandbox and pass it into GenerateChunkDataFiles instead of the
+	// internal FSandboxPlatformFile, in case any of the generators need to correctly map files in remapped plugins
+	FSandboxPlatformFile& SandboxPlatformFile = InSandboxFile.GetSandboxPlatformFile();
+	if (ChunkDataGenerators.Num() > 0)
+	{
+		IChunkDataGenerator::FBeginGenerateContext BeginContext;
+		BeginContext.CurrentChunkIds = ReferencedChunkIds;
+		BeginContext.TargetPlatform = TargetPlatform;
+		BeginContext.SandboxFile = &SandboxPlatformFile;
+		for (const TSharedRef<IChunkDataGenerator>& ChunkDataGenerator : ChunkDataGenerators)
+		{
+			ChunkDataGenerator->BeginGenerateChunkDataFiles(BeginContext);
+		}
+	}
+
+	bool bSucceeded = true;
+	TMap<FString, int64> PackageFileSizes;
+	// generate per-chunk pak list files
+	for (int32 PakchunkIndex = 0; PakchunkIndex < FinalChunkManifests.Num() && bSucceeded; ++PakchunkIndex)
+	{
+		const FChunkPackageSet* Manifest = FinalChunkManifests[PakchunkIndex].Get();
+		check(Manifest); // This was created in the loop above if not already existing
+		// Serialize chunk layers whether chunk is empty or not
+		int32 TargetLayer = 0;
+		FGameDelegates::Get().GetAssignLayerChunkDelegate().ExecuteIfBound(Manifest, Platform, PakchunkIndex, TargetLayer);
+
+		FString LayerString = FString::Printf(TEXT("%d\r\n"), TargetLayer);
+		ChunkLayerFile->Serialize(TCHAR_TO_ANSI(*LayerString), LayerString.Len());
+
+		if (!FinalChunkIsReferenced[PakchunkIndex])
+		{
+			continue;
+		}
 
 		int64* MaxChunkSizeForPakIndex = MaxChunkSizeOverrideFromIndex.Find(PakchunkIndex);
 		int64 PakChunkMaxChunkSize = MaxChunkSizeForPakIndex ? *MaxChunkSizeForPakIndex : MaxChunkSize;
@@ -691,21 +737,10 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			}
 		}
 
-		// Do not create any files if the chunk is empty and is not referenced by rules applied during staging
-		if (ChunkFilenames.IsEmpty())
-		{
-			// During a chunk'd DLC cook ignore DefaultPakFile Rules. Those are handled during main cooks.
-			if (bIsDLCCook)
-			{
-				continue;
-			}
-
-			DefaultPakFileRules.InitializeFromConfig(TargetPlatform);
-			if (!DefaultPakFileRules.IsChunkReferenced(PakchunkIndex))
-			{
-				continue;
-			}
-		}
+		// Split the chunk into subchunks as necessary and create and register a PakListFile for each subchunk
+		int32 FilenameIndex = 0;
+		TArray<FString> ChunkFilenames;
+		Manifest->GenerateValueArray(ChunkFilenames);
 
 		const FString PakChunkName = GetPakChunkNameForId(PakChunkIdToStringOverride, PakchunkIndex);
 		bool bFinishedAllFiles = false;
@@ -777,9 +812,6 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 
 				for (const TSharedRef<IChunkDataGenerator>& ChunkDataGenerator : ChunkDataGenerators)
 				{
-					// TOOD: Need to make a public interface for FCookSandbox and pass it into GenerateChunkDataFiles instead of the
-					// internal FSandboxPlatformFile, in case any of the generators need to correctly map files in remapped plugins
-					FSandboxPlatformFile& SandboxPlatformFile = InSandboxFile.GetSandboxPlatformFile();
 					ChunkDataGenerator->GenerateChunkDataFiles(PakchunkIndex, PackagesInChunk, TargetPlatform, &SandboxPlatformFile, ChunkFilenames);
 				}
 			}

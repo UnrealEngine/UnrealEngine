@@ -37,6 +37,7 @@ public:
 	virtual ~FShaderLibraryChunkDataGenerator() = default;
 
 	//~ IChunkDataGenerator
+	virtual void BeginGenerateChunkDataFiles(FBeginGenerateContext& Context) override;
 	virtual void GenerateChunkDataFiles(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform,
 		FSandboxPlatformFile* InSandboxFile, TArray<FString>& OutChunkFilenames) override;
 };
