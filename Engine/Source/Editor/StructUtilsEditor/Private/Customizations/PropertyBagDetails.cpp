@@ -9,6 +9,7 @@
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyBagDragDropHandler.h"
 #include "ScopedTransaction.h"
 #include "SDraggableBox.h" // Custom widget for drag and drop sections
@@ -2199,6 +2200,8 @@ void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPr
 
 TSharedPtr<SWidget> FPropertyBagDetails::MakeAddPropertyWidget(TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyUtilities> InPropUtils, EPropertyBagPropertyType DefaultType, const FSlateColor IconColor)
 {
+	const FText RemoveAllPropertiesText = LOCTEXT("OnremoveAllProperties", "Remove all Properties");
+
 	return SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
 		.AutoWidth()
@@ -2239,6 +2242,25 @@ TSharedPtr<SWidget> FPropertyBagDetails::MakeAddPropertyWidget(TSharedPtr<IPrope
 				.Image(FAppStyle::GetBrush("Icons.PlusCircle"))
 				.ColorAndOpacity(IconColor)
 			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+		[
+			PropertyCustomizationHelpers::MakeEmptyButton(
+				FSimpleDelegate::CreateLambda([StructProperty = InStructProperty, PropUtils = InPropUtils, RemoveAllPropertiesText]()
+					{
+						UE::StructUtils::ApplyChangesToPropertyDescs(
+							RemoveAllPropertiesText,
+							StructProperty,
+							PropUtils,
+							[](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+							{
+								PropertyDescs.Empty();
+							});
+					}),
+				RemoveAllPropertiesText
+				)
 		];
 
 }

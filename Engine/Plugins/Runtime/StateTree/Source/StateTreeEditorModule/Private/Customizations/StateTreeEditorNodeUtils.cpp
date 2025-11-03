@@ -919,6 +919,19 @@ IDetailCategoryBuilder& MakeArrayCategoryHeader(
 		AddWidget = CreateAddItemButton(AddButtonTooltipText, AddIconColor, ArrayPropertyHandle, DetailBuilder.GetPropertyUtilities());
 	}
 	
+	TSharedRef<SWidget> RemoveAllWidget = PropertyCustomizationHelpers::MakeEmptyButton(
+		FSimpleDelegate::CreateLambda([ArrayPropertyHandle]()
+			{
+				if (ArrayPropertyHandle && ArrayPropertyHandle->IsValidHandle())
+				{
+					if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ArrayPropertyHandle->AsArray())
+					{
+						ArrayHandle->EmptyArray();
+					}
+				}
+			})
+		);
+
 	const TSharedRef<SHorizontalBox> HeaderContent = SNew(SHorizontalBox);
 
 	if (!IconName.IsNone())
@@ -963,6 +976,15 @@ IDetailCategoryBuilder& MakeArrayCategoryHeader(
 		.VAlign(VAlign_Center)
 		[
 			AddWidget.ToSharedRef()
+		];
+
+	HeaderContent->AddSlot()
+		.AutoWidth()
+		.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		[
+			RemoveAllWidget
 		];
 	
 	Category.HeaderContent(SNew(SBox)
