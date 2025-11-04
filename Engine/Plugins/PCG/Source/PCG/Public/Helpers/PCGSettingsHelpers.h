@@ -14,12 +14,44 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "PCGSettingsHelpers.generated.h"
+
 #define UE_API PCG_API
 
 class UPCGComponent;
 class UPCGNode;
 class UPCGPin;
 struct FPCGDataCollection;
+
+
+USTRUCT(BlueprintType)
+struct FPCGSettingsPropertyDefinition
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = Node)
+	FString Name;
+
+	UPROPERTY(BlueprintReadOnly, Category = Node)
+	FString FullName;
+
+	UPROPERTY(BlueprintReadOnly, Category = Node)
+	FString Tooltip;
+
+	UPROPERTY(BlueprintReadOnly, Category = Node)
+	FString CppType;
+};
+
+UCLASS(MinimalAPI, BlueprintType)
+class UPCGSettingsHelpers : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	/** Returns the list of overridable properties from the settings class. */
+	UFUNCTION(BlueprintCallable, Category = Node)
+	static PCG_API TArray<FPCGSettingsPropertyDefinition> GetCommonlyUsedProperties(TSubclassOf<UPCGSettings> InSettingsClass);
+};
 
 namespace PCGSettingsHelpers
 {
@@ -102,6 +134,10 @@ namespace PCGSettingsHelpers
 
 		// Don't look for properties from parents
 		bool bExcludeSuperProperties = false;
+
+		// Don't look for properties from 'StopClass' and its parents (Should be a subclass of the looked-up class) nullptr means go all the way to root.
+		//  if bExcludeSuperProperties is true, this is ignored.
+		const UStruct* StopClass = nullptr;
 
 #if WITH_EDITOR
 		// List of metadata values to find in property metadata. Only works in editor builds as metadata on property is not available elsewise.
