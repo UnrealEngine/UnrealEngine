@@ -147,12 +147,6 @@ public:
 	 */
 	virtual void DetachedFromReplication(const FDestroyedContext& Context) PURE_VIRTUAL(UNetObjectFactory::DetachedFromReplication, );
 
-	/**
-	 * Replaced by DetachedFromReplication since it didn't receive callbacks for objects with EReplicationBridgeDestroyInstanceReason::DoNotDestroy reasons.
-	*/
-	UE_DEPRECATED(5.7, "Replaced by DetachedFromReplication")
-	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) final {}
-
 	/** 
 	 * Optional callback triggered when a root object managed by this factory gets assigned a dynamic subobject. 
 	 * This callback is called on remotes only. 
@@ -238,8 +232,16 @@ public:
 	{
 		/** The object about to be destroyed */
 		UObject* DestroyedInstance = nullptr;
+
 		/** Optional pointer to the root object when the destroyed object is a subobject */
 		UObject* RootObject = nullptr;
+
+		/** The handle of the object destroyed */
+		UE::Net::FNetRefHandle DestroyedObjectHandle;
+
+		/** Optional handle of the root object when the destroyed object is a subobject */
+		UE::Net::FNetRefHandle RootObjectHandle;
+
 		EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
 		EReplicationBridgeDestroyInstanceFlags DestroyFlags = EReplicationBridgeDestroyInstanceFlags::None;
 	};

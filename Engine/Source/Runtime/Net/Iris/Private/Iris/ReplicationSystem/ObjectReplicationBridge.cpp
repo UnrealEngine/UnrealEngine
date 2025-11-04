@@ -1198,13 +1198,14 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 	UNetObjectFactory::FDestroyedContext DestroyContext
 	{
 		.DestroyedInstance = GetObjectFromReferenceHandle(Handle),
+		.DestroyedObjectHandle = Handle,
 		.DestroyReason = DestroyReason,
 		.DestroyFlags = DestroyFlags,
 	};
 
 	if (DestroyContext.DestroyedInstance)
 	{
-		// Check if it's a subobject and we need to tell it's RootObject
+		// Check if it's a subobject
 		{
 			const FNetRefHandleManager::FReplicatedObjectData& DestroyedObjectData = NetRefHandleManager->GetReplicatedObjectData(NetRefHandleManager->GetInternalIndex(Handle));
 
@@ -1213,7 +1214,9 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 			if (RootObjectIndex != FNetRefHandleManager::InvalidInternalIndex)
 			{
 				DestroyContext.RootObject = NetRefHandleManager->GetReplicatedObjectInstance(RootObjectIndex);
+				DestroyContext.RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex);
 
+				// Tell the RootObject one of his subobjects was detached
 				if (UNetObjectFactory* RootObjectFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(RootObjectIndex).NetFactoryId))
 				{
 					RootObjectFactory->SubObjectDetachedFromReplication(DestroyContext);
@@ -1221,21 +1224,13 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 			}
 		}
 
-		// Now ask the object's factory to handle the destruction
+		// Now ask the object's factory to handle the detachment
 		if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyContext.DestroyedInstance)))
 		{
 			if (DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
 			{
 				if (UNetObjectFactory* Factory = GetNetFactory(NetFactoryId))
 				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					// Call the deprecated function
-					if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
-					{
-						Factory->DestroyReplicatedObject(DestroyContext);
-					}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 					Factory->DetachedFromReplication(DestroyContext);
 				}
 			}

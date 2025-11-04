@@ -219,16 +219,15 @@ struct FReplicationReader::FDispatchObjectInfo
 {
 	FInternalNetRefIndex InternalIndex = FNetRefHandleManager::InvalidInternalIndex;
 	FChangeMaskStorageOrPointer ChangeMaskOrPointer;
-	uint32 bIsInitialState : 1 = false;
-	uint32 bHasState : 1 = false;
-	uint32 bHasAttachments : 1 = false;
-	uint32 bDestroy : 1 = false;
-	uint32 bTearOff : 1 = false;
-	uint32 bDeferredEndReplication : 1 = false;
-	uint32 bReplicatedDestroyForSubObject : 1 = false;
-	uint32 bProcessEndReplicationForHierarchy : 1 = false;
-	uint32 bShouldCallSubObjectCreatedFromReplication : 1 = false;
-	uint32 bDynamicObjectCreated : 1 = false;
+	bool bIsInitialState : 1 = false;
+	bool bHasState : 1 = false;
+	bool bHasAttachments : 1 = false;
+	bool bDestroy : 1 = false;
+	bool bTearOff : 1 = false;
+	bool bDeferredEndReplication : 1 = false;
+	bool bReplicatedDestroyForSubObject : 1 = false;
+	bool bProcessEndReplicationForHierarchy : 1 = false;
+	bool bShouldCallSubObjectCreatedFromReplication : 1 = false;
 	ECloseReplicationReason CloseReason = ECloseReplicationReason::None;
 };
 
@@ -540,10 +539,10 @@ uint32 FReplicationReader::ReadObjectsAndSubObjectsPendingDestroy(FNetSerializat
 					Info.bTearOff = false;
 					Info.bDeferredEndReplication = true;
 					Info.InternalIndex = InternalIndex;
-					Info.bIsInitialState = 0U;
-					Info.bHasState = 0U;
-					Info.bHasAttachments = 0U;
-					Info.bShouldCallSubObjectCreatedFromReplication = 0U;
+					Info.bIsInitialState = false;
+					Info.bHasState = false;
+					Info.bHasAttachments = false;
+					Info.bShouldCallSubObjectCreatedFromReplication = false;
 					Info.CloseReason = CloseReason;
 
 					// Mark for dispatch
@@ -622,10 +621,10 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 					Info.bDeferredEndReplication = true;
 					Info.bProcessEndReplicationForHierarchy = true;
 					Info.InternalIndex = InternalIndex;
-					Info.bIsInitialState = 0U;
-					Info.bHasState = 0U;
-					Info.bHasAttachments = 0U;
-					Info.bShouldCallSubObjectCreatedFromReplication = 0U;
+					Info.bIsInitialState = false;
+					Info.bHasState = false;
+					Info.bHasAttachments = false;
+					Info.bShouldCallSubObjectCreatedFromReplication = false;
 					Info.CloseReason = CloseReason;
 
 					// Mark for dispatch
@@ -717,7 +716,6 @@ void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool
 	
 	if (FReplicatedObjectInfo* ObjectInfo = ReplicatedObjects.Find(InternalIndex))
 	{
-
 		CleanupReferenceTracking(ObjectInfo);
 		Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
 
@@ -1467,12 +1465,12 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		// We set one of these flags
 		if (bImmediateDispatchEndReplicationForSubObjects && Info.bDestroy && !Info.bTearOff)
 		{
-			Info.bReplicatedDestroyForSubObject = 1U;
-			Info.bDeferredEndReplication = 0U;
+			Info.bReplicatedDestroyForSubObject = true;
+			Info.bDeferredEndReplication = false;
 		}
 		else
 		{
-			Info.bReplicatedDestroyForSubObject = 0U;
+			Info.bReplicatedDestroyForSubObject = false;
 			Info.bDeferredEndReplication = !!(ReplicatedDestroyHeaderFlags & (ReplicatedDestroyHeaderFlags_TearOff | ReplicatedDestroyHeaderFlags_EndReplication));
 		}
 		Info.bShouldCallSubObjectCreatedFromReplication = bShouldCallSubObjectCreatedFromReplication;
@@ -1593,9 +1591,9 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		if (bShouldCommitPendingDispatchObjectInfo)
 		{
 			Info.InternalIndex = InternalIndex;
-			Info.bIsInitialState = bIsInitialState ? 1U : 0U;
-			Info.bHasState = bHasState ? 1U : 0U;
-			Info.bHasAttachments = bHasAttachments ? 1U : 0U;
+			Info.bIsInitialState = bIsInitialState;
+			Info.bHasState = bHasState;
+			Info.bHasAttachments = bHasAttachments;
 
 			ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
 		}
@@ -2378,7 +2376,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 
 			// Collect all unresolvable references, including old pending references
 			FResolveAndCollectUnresolvedAndResolvedReferenceCollector Collector;
-			Collector.CollectReferences(*ObjectReferenceCache, ResolveContext, Info.bIsInitialState | ReplicationInfo->bHasUnresolvedInitialReferences, &ChangeMaskForResolve, ObjectData.ReceiveStateBuffer, ObjectData.Protocol);
+			Collector.CollectReferences(*ObjectReferenceCache, ResolveContext, Info.bIsInitialState || (ReplicationInfo->bHasUnresolvedInitialReferences!=0U), &ChangeMaskForResolve, ObjectData.ReceiveStateBuffer, ObjectData.Protocol);
 
 			// If we have or had any object references we need to track them and update the unresolved mask
 			if (bHadUnresolvedReferences || Collector.GetUnresolvedReferences().Num() > 0 || Collector.GetResolvedReferences().Num() > 0)
