@@ -685,8 +685,11 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 		Params.SendBufSize = Config.SendBufferSize;
 	}
 
+	bool bUseHttpTwo = (GIaxHttpVersion == 2);
+	bUseHttpTwo &= HostUrl.StartsWith("https://");
+	Params.HttpVersion = bUseHttpTwo ? EHttpVersion::Two : EHttpVersion::One;
+
 	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
-	Params.HttpVersion = (GIaxHttpVersion == 2) ? EHttpVersion::Two : EHttpVersion::One;
 	Params.MaxInflight = uint8(FMath::Clamp(GIaxHttpMaxInflight, 1, 64));
 	if (Params.HttpVersion == EHttpVersion::Two)
 	{

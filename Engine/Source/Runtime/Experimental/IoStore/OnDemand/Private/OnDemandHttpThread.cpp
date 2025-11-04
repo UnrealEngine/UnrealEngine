@@ -98,7 +98,7 @@ int32 GIaxHttpVersion = 2;
 static FAutoConsoleVariableRef CVar_IaxHttpVersion(
 	TEXT("iax.HttpVersion"),
 	GIaxHttpVersion,
-	TEXT("Protocol version to use, either '1' or '2'"),
+	TEXT("Protocol version to prefer, either '1' or '2'. The latter requires https."),
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
 );
 

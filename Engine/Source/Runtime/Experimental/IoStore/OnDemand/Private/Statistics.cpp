@@ -27,7 +27,6 @@ LLM_DEFINE_TAG(Ias);
 namespace UE::IoStore
 {
 
-extern int32 GIaxHttpVersion;
 extern int32 GHttpIoDispatcherMaxRangeKiB;
 
 int32 CalculateRequestQueueLengthMax();
@@ -871,7 +870,6 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 
 			TStringBuilder<256> Builder;
 			Builder << TEXT("IAX Http:");
-			Builder << TEXT(" v") << GIaxHttpVersion;
 			Builder << TEXT(" - Downloaded: ") << FText::AsMemory(uint64(DownKiB) << 10).ToString();
 			Builder << TEXT(" - Rate/limit: ") << RateKiBps << TEXT(" / ") << RateLimit << TEXT(" KiB/s");
 			Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
