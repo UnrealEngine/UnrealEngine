@@ -32,6 +32,7 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticMeshAttributes.h"
 
+#include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "UnrealUSDWrapper.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"

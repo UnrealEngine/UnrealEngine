@@ -11,6 +11,7 @@
 #include "Texture/InterchangeTexturePayloadInterface.h"
 #include "Volume/InterchangeVolumePayloadInterface.h"
 
+#include "InterchangeUsdTraversalInfo.h"
 #include "USDStageOptions.h"
 
 #include "UObject/Object.h"
@@ -18,10 +19,28 @@
 
 #include "InterchangeUsdTranslator.generated.h"
 
+#define UE_API INTERCHANGEOPENUSDIMPORT_API
+
+class UInterchangeSceneNode;
+class UInterchangeUsdContext;
 enum class EUsdInterpolationType : uint8;
+struct FInterchangeGroomPayloadKey;
 namespace UE::InterchangeUsdTranslator::Private
 {
 	class UInterchangeUSDTranslatorImpl;
+}
+namespace UE
+{
+	class FUsdPrim;
+	namespace Interchange
+	{
+		struct FGroomPayloadData;
+
+		namespace USD
+		{
+			class FHandlerAccumulatedInfo;
+		}
+	}
 }
 
 UCLASS(BlueprintType, editinlinenew, MinimalAPI)
@@ -114,9 +133,32 @@ public:
 	virtual void SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings) override;
 	/** End UInterchangeTranslatorBase API*/
 
-	TFuture<TOptional<UE::Interchange::FAnimationPayloadData>> ResolveAnimationPayloadQuery(
-		const UE::Interchange::FAnimationPayloadQuery& PayloadQuery
+#if USE_USD_SDK
+	/**
+	 * Invokes all registered handlers on Prim, producing Interchange translated nodes and adding them to our UsdContext's NodeContainer.
+	 * The accumulated products from all those handlers is returned as FHandlerAccumulatedInfo, if translation succeeded.
+	 *
+	 * This will also mark the Prim as visited on the UsdContext's HandledPrimInfo member, caching the produced FHandlerAccumulatedInfo.
+	 * Repeated calls for the same prim will just return that cached info instead.
+	 */
+	UE_API virtual TOptional<UE::Interchange::USD::FHandlerAccumulatedInfo> TranslatePrim(
+		const UE::FUsdPrim& Prim,
+		UE::Interchange::USD::FTraversalInfo& TraversalInfo,
+		bool bAllowSceneNodeGeneration = true
 	) const;
+
+	/**
+	 * Recursively traverses their Prim and its children, invoking TranslatePrim().
+	 *
+	 * Traversal will not step into prims if they are already on the UsdContext's HandledPrimInfo member.
+	 *
+	 * In general, the regular Translate() implementation will traverse the full stage, recursively calling this function. This is exposed
+	 * here however in case your schema handler needs to take charge of the stage traversal for whatever reason. You can then choose to
+	 * process the prims you wish, and then yield back control of the rest of the subtree traversal to the UInterchangeUSDTranslator by 
+	 * calling this function for that subtree.
+	 */
+	UE_API virtual void TranslatePrimSubtree(const UE::FUsdPrim& Prim, const UE::Interchange::USD::FTraversalInfo& TraversalInfo) const;
+#endif	  // USE_USD_SDK
 
 	/** Begin Interchange payload interfaces */
     UE_DEPRECATED(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
@@ -131,25 +173,13 @@ public:
         return GetMeshPayloadData(PayLoadKey, Attributes);
     }
 
-    virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(
-        const FInterchangeMeshPayLoadKey& PayLoadKey,
-		const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
-
-	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath)
-		const override;
-
-	virtual TOptional<UE::Interchange::FImportBlockedImage> GetBlockedTexturePayloadData(
-		const FString& PayloadKey,
-		TOptional<FString>& AlternateTexturePath
-	) const override;
-
-	virtual TArray<UE::Interchange::FAnimationPayloadData> GetAnimationPayloadData(
-		const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries
-	) const override;
-
+    virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
+	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
+	virtual TOptional<UE::Interchange::FImportBlockedImage> GetBlockedTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
+	virtual TArray<UE::Interchange::FAnimationPayloadData> GetAnimationPayloadData(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries) const override;
 	virtual TOptional<UE::Interchange::FVolumePayloadData> GetVolumePayloadData(const UE::Interchange::FVolumePayloadKey& PayloadKey) const override;
-
 	virtual TOptional<UE::Interchange::FGroomPayloadData> GetGroomPayloadData(const FInterchangeGroomPayloadKey& PayloadKey) const override;
+	virtual TOptional< UE::Interchange::FInterchangeAudioPayloadData > GetAudioPayloadData(const FString& PayloadSourceFileKey) const override;
 	/** End Interchange payload interfaces */
 
 private:
@@ -157,4 +187,9 @@ private:
 
 	UPROPERTY(Transient, DuplicateTransient)
 	mutable TObjectPtr<UInterchangeUsdTranslatorSettings> TranslatorSettings = nullptr;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	mutable TObjectPtr<UInterchangeUsdContext> UsdContext = nullptr;
 };
+
+#undef UE_API

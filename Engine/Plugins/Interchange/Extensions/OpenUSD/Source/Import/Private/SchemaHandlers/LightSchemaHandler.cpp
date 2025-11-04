@@ -1,0 +1,423 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if USE_USD_SDK
+
+#include "SchemaHandlers/LightSchemaHandler.h"
+
+#include "InterchangeUsdContext.h"
+#include "InterchangeUsdTraversalInfo.h"
+#include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "USDErrorUtils.h"
+#include "Usd/InterchangeUsdDefinitions.h"
+#include "USDLightConversion.h"
+#include "USDLog.h"
+#include "USDShadeConversion.h"
+#include "USDTypesConversion.h"
+#include "UsdWrappers/SdfPath.h"
+#include "UsdWrappers/UsdAttribute.h"
+#include "UsdWrappers/UsdPrim.h"
+#include "UsdWrappers/VtValue.h"
+
+#include "InterchangeLightNode.h"
+#include "InterchangeSceneNode.h"
+#include "InterchangeTexture2DNode.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
+
+#include "Misc/Paths.h"
+
+#include "USDIncludesStart.h"
+#include "pxr/usd/usdLux/tokens.h"
+#include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "LightSchemaHandler"
+
+namespace UE::LuxLightSchemaHandler::Private
+{
+	using namespace UE::Interchange::USD;
+
+	FString AddTextureCubeNode(const FString& TextureFilePath, FHandlerAccumulatedInfo& AccumulatedInfo, UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		const FString NodeUid = MakeNodeUid(FString::Printf(TEXT("%s%s"), *TexturePrefix, *TextureFilePath));
+
+		// If we created an actual TextureCubeNode here we'd be queried for the sliced payload later. Our HDR image is
+		// just a latlong 2d texture though, so we instead need to create a Texture2DNode and then set SetForceLongLatCubemap(),
+		// which will cause UInterchangeGenericTexturePipeline::HandleCreationOfTextureFactoryNode() to produce a
+		// UInterchangeTextureCubeFactoryNode from this translated node, producing our TextureCube
+		UInterchangeTexture2DNode* Node = GetExistingNode<UInterchangeTexture2DNode>(NodeContainer, NodeUid);
+		if (!Node)
+		{
+			const FString NodeName{FPaths::GetCleanFilename(TextureFilePath)};
+			Node = NewObject<UInterchangeTexture2DNode>(&NodeContainer);
+			NodeContainer.SetupNode(Node, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		}
+
+		Node->SetForceLongLatCubemap(true);
+
+		UsdToUnreal::FTextureParameterValue TextureParameter;
+		TextureParameter.TextureFilePath = TextureFilePath;
+		TextureParameter.Group = TextureGroup::TEXTUREGROUP_Skybox;
+		Node->SetPayLoadKey(EncodeTexturePayloadKey(TextureParameter));
+
+		AccumulatedInfo.PrimAssetNodes.Add(Node);
+
+		return NodeUid;
+	}
+
+	TSubclassOf<UInterchangeBaseLightNode> GetLightNodeClass(const UE::FUsdPrim& Prim)
+	{
+		if (Prim.IsA(TEXT("DistantLight")))
+		{
+			return UInterchangeDirectionalLightNode::StaticClass();
+		}
+		else if (Prim.IsA(TEXT("SphereLight")))
+		{
+			if (Prim.HasAPI(TEXT("ShapingAPI")))
+			{
+				return UInterchangeSpotLightNode::StaticClass();
+			}
+			else
+			{
+				return UInterchangePointLightNode::StaticClass();
+			}
+		}
+		else if (Prim.IsA(TEXT("RectLight")) || Prim.IsA(TEXT("DiskLight")))
+		{
+			return UInterchangeRectLightNode::StaticClass();
+		}
+		else if (Prim.IsA(TEXT("DomeLight")))
+		{
+			return UInterchangeSkyLightNode::StaticClass();
+		}
+
+		return {};
+	}
+
+	void ConvertLightPrim(
+		const UE::FUsdPrim& Prim,
+		UInterchangeBaseLightNode* LightNode,
+		FHandlerAccumulatedInfo& AccumulatedInfo,
+		UInterchangeBaseNodeContainer& NodeContainer
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ConvertLightPrim)
+
+		if (!Prim || !LightNode)
+		{
+			return;
+		}
+
+		// Ref. UsdToUnreal::ConvertLight
+		static const FString IntensityToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsIntensity);
+		float Intensity = UsdUtils::GetAttributeValue<float>(Prim, IntensityToken);
+
+		static const FString ExposureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsExposure);
+		float Exposure = UsdUtils::GetAttributeValue<float>(Prim, ExposureToken);
+
+		static const FString RadiusToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius);
+
+		// TODO: Maybe only author these in case there were in fact authored opinions on the prims? Otherwise we're just authoring default values
+
+		// Temporarily a bit awkward here as we updated our VtValue::Get() to not perform any type coercion, so we
+		// need to do that ourselves. In the future we'll have a dedicated templated function to perform this process
+		FLinearColor Color = FLinearColor::White;
+		static const FString ColorToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColor);
+		UE::FUsdAttribute ColorAttribute = Prim.GetAttribute(*ColorToken);
+		if (ColorAttribute)
+		{
+			UE::FVtValue Value;
+			if (ColorAttribute.Get(Value))
+			{
+				const FString TypeName = Value.GetTypeName();
+				if (TypeName == TEXT("GfVec3f"))
+				{
+					Color = FLinearColor{Value.Get<FVector3f>()};
+				}
+				else if (TypeName == TEXT("GfVec3h"))
+				{
+					Color = FLinearColor{Value.Get<FVector3h>()};
+				}
+				else if (TypeName == TEXT("GfVec3d"))
+				{
+					Color = FLinearColor{Value.Get<FVector3d>()};
+				}
+				if (TypeName == TEXT("GfVec4f"))
+				{
+					Color = FLinearColor{Value.Get<FVector4f>()};
+				}
+				else if (TypeName == TEXT("GfVec4h"))
+				{
+					Color = FLinearColor{Value.Get<FVector4h>()};
+				}
+				else if (TypeName == TEXT("GfVec4d"))
+				{
+					Color = FLinearColor{Value.Get<FVector4d>()};
+				}
+			}
+		}
+		const bool bSRGB = true;
+		Color = Color.ToFColor(bSRGB);
+		LightNode->SetCustomLightColor(Color);
+
+		static const FString TemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColorTemperature);
+		float Temperature = UsdUtils::GetAttributeValue<float>(Prim, TemperatureToken);
+		LightNode->SetCustomTemperature(Temperature);
+
+		static const FString UseTemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsEnableColorTemperature);
+		bool UseTemperature = UsdUtils::GetAttributeValue<bool>(Prim, UseTemperatureToken);
+		LightNode->SetCustomUseTemperature(UseTemperature);
+
+		// "Shadow enabled" currently not supported
+
+		if (Prim.IsA(TEXT("DistantLight")))
+		{
+			UInterchangeDirectionalLightNode* CastLightNode = Cast<UInterchangeDirectionalLightNode>(LightNode);
+			if (!ensure(CastLightNode))
+			{
+				return;
+			}
+
+			Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+			LightNode->SetCustomIntensity(Intensity);
+
+			static const FString SourceAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle);
+			float Angle = UsdUtils::GetAttributeValue<float>(Prim, SourceAngleToken);
+			CastLightNode->SetCustomLightSourceAngle(Angle);
+		}
+		else if (Prim.IsA(TEXT("SphereLight")))
+		{
+			const FUsdStageInfo StageInfo(Prim.GetStage());
+
+			const float Radius = UsdUtils::GetAttributeValue<float>(Prim, RadiusToken);
+			const float SourceRadius = UsdToUnreal::ConvertDistance(StageInfo, Radius);	   // currently not supported
+
+			if (Prim.HasAPI(TEXT("ShapingAPI")))
+			{
+				UInterchangeSpotLightNode* CastLightNode = Cast<UInterchangeSpotLightNode>(LightNode);
+				if (!ensure(CastLightNode))
+				{
+					return;
+				}
+
+				CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+
+				static const FString ConeAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle);
+				static const FString ConeSoftnessToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness);
+
+				float ConeAngle = UsdUtils::GetAttributeValue<float>(Prim, ConeAngleToken);
+				float ConeSoftness = UsdUtils::GetAttributeValue<float>(Prim, ConeSoftnessToken);
+
+				float InnerConeAngle = 0.0f;
+				const float OuterConeAngle = UsdToUnreal::ConvertConeAngleSoftnessAttr(ConeAngle, ConeSoftness, InnerConeAngle);
+
+				Intensity = UsdToUnreal::ConvertLuxShapingAPIIntensityAttr(Intensity, Exposure, Radius, ConeAngle, ConeSoftness, StageInfo);
+				LightNode->SetCustomIntensity(Intensity);
+
+				CastLightNode->SetCustomInnerConeAngle(InnerConeAngle);
+				CastLightNode->SetCustomOuterConeAngle(OuterConeAngle);
+			}
+			else
+			{
+				UInterchangePointLightNode* CastLightNode = Cast<UInterchangePointLightNode>(LightNode);
+				if (!ensure(CastLightNode))
+				{
+					return;
+				}
+
+				CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+
+				Intensity = UsdToUnreal::ConvertSphereLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
+				CastLightNode->SetCustomIntensity(Intensity);
+			}
+		}
+		else if (Prim.IsA(TEXT("RectLight")) || Prim.IsA(TEXT("DiskLight")))
+		{
+			UInterchangeRectLightNode* CastLightNode = Cast<UInterchangeRectLightNode>(LightNode);
+			if (!ensure(CastLightNode))
+			{
+				return;
+			}
+
+			CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+
+			static const FString WidthToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsWidth);
+			static const FString HeightToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsHeight);
+
+			float Width = UsdUtils::GetAttributeValue<float>(Prim, WidthToken);
+			float Height = UsdUtils::GetAttributeValue<float>(Prim, HeightToken);
+
+			const FUsdStageInfo StageInfo(Prim.GetStage());
+
+			if (Prim.IsA(TEXT("RectLight")))
+			{
+				Width = UsdToUnreal::ConvertDistance(StageInfo, Width);
+				Height = UsdToUnreal::ConvertDistance(StageInfo, Height);
+				Intensity = UsdToUnreal::ConvertRectLightIntensityAttr(Intensity, Exposure, Width, Height, StageInfo);
+			}
+			else
+			{
+				float Radius = UsdUtils::GetAttributeValue<float>(Prim, RadiusToken);
+				Width = UsdToUnreal::ConvertDistance(StageInfo, Radius) * 2.f;
+				Height = Width;
+
+				Intensity = UsdToUnreal::ConvertDiskLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
+			}
+			CastLightNode->SetCustomIntensity(Intensity);
+			CastLightNode->SetCustomSourceWidth(Width);
+			CastLightNode->SetCustomSourceHeight(Height);
+		}
+		else if (Prim.IsA(TEXT("DomeLight")))
+		{
+			UInterchangeSkyLightNode* CastLightNode = Cast<UInterchangeSkyLightNode>(LightNode);
+			if (!ensure(CastLightNode))
+			{
+				return;
+			}
+
+			// This doesn't translate very well as SkyLightComponents seem to have an "IntensityScale", and there's never any clear
+			// indication of what the dome light intensity actually is... But I don't think there's much we can do
+			Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+			LightNode->SetCustomIntensity(Intensity);
+
+			// Show some warning in case the file specifies a different DomeLight format, as we only support latlong
+			static const FString FormatToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFormat);
+			UE::FUsdAttribute FormatAttribute = Prim.GetAttribute(*FormatToken);
+			FString Format;
+			if (FormatAttribute.HasAuthoredValue() &&
+				FormatAttribute.Get<FString>(Format) &&
+				!Format.IsEmpty() &&
+				Format != TEXT("automatic") &&
+				Format != TEXT("latlong"))
+			{
+				UE_LOG(
+					LogUsd,
+					Warning,
+					TEXT(
+						"DomeLight '%s' specifies format '%s', but only 'latlong' DomeLights are supported for now. The texture will be treated as 'latlong'"
+					),
+					*Prim.GetPrimPath().GetString(),
+					*Format
+				);
+			}
+
+			static const FString FileToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFile);
+			UE::FUsdAttribute FileAttribute = Prim.GetAttribute(*FileToken);
+			const FString ResolvedDomeTexturePath = UsdUtils::GetResolvedAssetPath(FileAttribute);
+
+			FString TextureCubeNodeUid = AddTextureCubeNode(ResolvedDomeTexturePath, AccumulatedInfo, NodeContainer);
+			if (!TextureCubeNodeUid.IsEmpty())
+			{
+				CastLightNode->SetCustomCubemapDependency(TextureCubeNodeUid);
+				CastLightNode->SetCustomSourceType(EInterchangeSkyLightSourceType::SpecifiedCubemap);
+			}
+
+			// If this file doesn't exist then retrieving the payload will fail, but we emit the warning from here as
+			// we can provide a better error message than the the payload retrieval function
+			if (!FPaths::FileExists(ResolvedDomeTexturePath))
+			{
+				// Prefer to retrieve the original filepath string as this ResolvedDomeTexturePath will likely just
+				// be the empty string if we failed to resolve
+				FString RawFilePath = ResolvedDomeTexturePath;
+				if (FileAttribute)
+				{
+					FileAttribute.Get(RawFilePath);
+				}
+
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("MissingLightTexture", "Failed to find the file '{0}' specified by DomeLight prim '{1}'"),
+					FText::FromString(RawFilePath),
+					FText::FromString(Prim.GetPrimPath().GetString())
+				));
+			}
+		}
+	}
+}	 // namespace UE::LuxLightSchemaHandler::Private
+
+namespace UE::Interchange::USD
+{
+	const FString& FLightSchemaHandler::GetHandlerName() const
+	{
+		const static FString HandlerName = TEXT("LightHandler");
+		return HandlerName;
+	}
+
+	const FString& FLightSchemaHandler::GetTargetSchemaName() const
+	{
+		// A bit awkward here, but this is in fact the most derived class that both light base classes have in common...
+		const static FString SchemaName = TEXT("Xformable");
+		return SchemaName;
+	}
+
+	bool FLightSchemaHandler::CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLightSchemaHandler::CanHandlePrim)
+
+		return (Prim.IsA(TEXT("BoundableLightBase")) || Prim.IsA(TEXT("NonboundableLightBase"))) && Prim.HasAPI(TEXT("LightAPI"));
+	}
+
+	bool FLightSchemaHandler::OnTranslate(
+		const UE::FUsdPrim& Prim,
+		FTraversalInfo& TraversalInfo,
+		FHandlerAccumulatedInfo& AccumulatedInfo,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLightSchemaHandler::OnTranslate)
+
+		using namespace UE::LuxLightSchemaHandler::Private;
+
+		TSubclassOf<UInterchangeBaseLightNode> LightNodeClass = GetLightNodeClass(Prim);
+		if (!LightNodeClass)
+		{
+			return false;
+		}
+
+		FString NewNodeUid = MakeNodeUid(LightPrefix + Prim.GetPrimPath().GetString());
+		FString NewNodeName{Prim.GetName().ToString()};
+
+		UInterchangeBaseNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode(
+			LightNodeClass,
+			*UsdContext.GetNodeContainer(),
+			NewNodeUid,
+			NewNodeName
+		);
+		if (!AssetNode)
+		{
+			return false;
+		}
+
+		UInterchangeBaseLightNode* LightAssetNode = Cast<UInterchangeBaseLightNode>(AssetNode);
+		if (!ensure(LightAssetNode))
+		{
+			return false;
+		}
+
+		ConvertLightPrim(Prim, LightAssetNode, AccumulatedInfo, *UsdContext.GetNodeContainer());
+
+		const static TArray<FString> UsdAttributeNames = {
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsIntensity),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsExposure),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColor),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColorTemperature),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsEnableColorTemperature),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsWidth),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsHeight),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle),
+			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness)
+		};
+		AddNodesForAnimatedAttributes(Prim, UsdAttributeNames, AccumulatedInfo, UsdContext);
+
+		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
+		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
+		{
+			SceneNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
+		}
+
+		return true;
+	}
+}	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
+
+#endif	  // USE_USD_SDK

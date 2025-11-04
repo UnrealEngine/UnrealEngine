@@ -110,6 +110,11 @@ namespace UE::Private::InterchangeMeshPipeline
 
 				//Make sure that the Parent now has the LOD specialization, so that StaticMesh Creation can track the LOD Group instantiation as necessary.
 				// #interchange_lod_rework: rework as needed.
+				//
+				// TODO: This is causing trouble with name-prefix-style LOD skeletal meshes from USD (and causing test_lods.py to fail), because it adds the
+				// specialized type to a node that is parent not only to the LOD meshes, but to other scene nodes like the actual skeleton joints.
+				// Something gets confused, and we don't get anything spawned on the level. We likely need to add a dedicated scene node here to wrap all
+				// the LodChildUids and reparent them, maybe?
 				const UInterchangeSceneNode* SceneNodeConst = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(LodPrefixNodePair.Key));
 				if (UInterchangeSceneNode* SceneNode = const_cast<UInterchangeSceneNode*>(SceneNodeConst))
 				{

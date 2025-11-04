@@ -2,17 +2,66 @@
 
 #include "InterchangeOpenUSDImportModule.h"
 
-#include "Algo/NoneOf.h"
-#include "Engine/Engine.h"
+#include "InterchangeUsdTranslator.h"
+#include "SchemaHandlers/CameraSchemaHandler.h"
+#include "SchemaHandlers/GeometryCacheSchemaHandler.h"
+#include "SchemaHandlers/GprimSchemaHandler.h"
+#include "SchemaHandlers/GroomSchemaHandler.h"
+#include "SchemaHandlers/ImageableSchemaHandler.h"
+#include "SchemaHandlers/LightSchemaHandler.h"
+#include "SchemaHandlers/MaterialXSchemaHandler.h"
+#include "SchemaHandlers/NaniteAssemblySchemaHandler.h"
+#include "SchemaHandlers/PointInstancerSchemaHandler.h"
+#include "SchemaHandlers/SchemaHandler.h"
+#include "SchemaHandlers/SkeletonSchemaHandler.h"
+#include "SchemaHandlers/SpatialAudioSchemaHandler.h"
+#include "SchemaHandlers/UniversalMaterialSchemaHandler.h"
+#include "SchemaHandlers/UnrealMaterialSchemaHandler.h"
+#include "SchemaHandlers/VolumeSchemaHandler.h"
+#include "SchemaHandlers/XformableSchemaHandler.h"
+
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
-#include "InterchangeUsdTranslator.h"
+
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
 void FInterchangeOpenUSDImportModule::StartupModule()
 {
+#if USE_USD_SDK
 	using namespace UE::Interchange;
+	using namespace UE::Interchange::USD;
+
+	// This is where the default schema handlers are registered.
+	//
+	// Note that the order here is important, and the handlers will always be executed in this order during
+	// translation and payload retrieval.
+	//
+	// In general, handlers that run first get to pick the node types that are created for a prim,
+	// while handlers that run later get to override what is put on those nodes.
+	RegisteredHandlers.Append({
+		// Special / unusual handlers
+		FSchemaHandlerRegistry::Register<FNaniteAssemblySchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FSkeletonSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FGroomSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FPointInstancerSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FCameraSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FLightSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FSpatialAudioSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FVolumeSchemaHandler>(),
+
+		// Common mesh / xform handlers
+		FSchemaHandlerRegistry::Register<FImageableSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FXformableSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FGeometryCacheSchemaHandler>(), // This needs to be before Gprim handler to create the geometry cache node first
+		FSchemaHandlerRegistry::Register<FGprimSchemaHandler>(),
+
+		// Material handlers
+		FSchemaHandlerRegistry::Register<FMaterialXSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FUnrealMaterialSchemaHandler>(),
+		FSchemaHandlerRegistry::Register<FUniversalMaterialSchemaHandler>(), // This should be after other material render context handlers as it will only create material nodes if it doesn't find any other
+	});
+
 	auto RegisterItems = []()
 	{
 		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
@@ -118,10 +167,21 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 	};
 
 	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+#endif	  // USE_USD_SDK
 }
 void FInterchangeOpenUSDImportModule::ShutdownModule()
 {
+#if USE_USD_SDK
+	using namespace UE::Interchange;
+	using namespace UE::Interchange::USD;
+
+	for (FSchemaHandlerIdentifier Id : RegisteredHandlers)
+	{
+		FSchemaHandlerRegistry::Unregister(Id);
+	}
+
 	FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+#endif	  // USE_USD_SDK
 }
 
 IMPLEMENT_MODULE(FInterchangeOpenUSDImportModule, InterchangeOpenUSDImport)
