@@ -712,6 +712,12 @@ class DevicenDisplay(DeviceUnreal):
             show_ui=True if sys.platform in ('win32', 'linux') else False,  # Gpu Clocker is available in select platforms
             category="GPU/CPU Settings",
         ),
+        'cluster_exec_history': StringListSetting(
+            attr_name='cluster_exec_history',
+            nice_name='Cluster exec console command history',
+            value=[],
+            show_ui=False,
+        )
     }
 
     ndisplay_monitor_ui = None
@@ -1898,11 +1904,18 @@ class DevicenDisplay(DeviceUnreal):
 
         # Create Monitor UI if it doesn't exist
         if not cls.ndisplay_monitor_ui:
-            cls.ndisplay_monitor_ui = nDisplayMonitorUI(
-                parent=tabs, monitor=cls.ndisplay_monitor)
+            cls.ndisplay_monitor_ui = nDisplayMonitorUI(parent=tabs, monitor=cls.ndisplay_monitor)
+            cls.ndisplay_monitor_ui.replace_exec_history(DevicenDisplay.csettings['cluster_exec_history'].get_value())
+            cls.ndisplay_monitor_ui.signal_exec_history_changed.connect(lambda: cls._handle_exec_history_changed())
 
         # Add our monitor UI to the main tabs in the UI
         tabs.addTab(cls.ndisplay_monitor_ui, 'nDisplay &Monitor')
+
+    @classmethod
+    def _handle_exec_history_changed(cls):
+        if cls.ndisplay_monitor_ui:
+            DevicenDisplay.csettings['cluster_exec_history'].update_value(
+                list(cls.ndisplay_monitor_ui.exec_history.values()))
 
     @classmethod
     def added_device(cls, device):
