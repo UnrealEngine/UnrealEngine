@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AbilitySystemBlueprintLibrary.h"
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
@@ -134,6 +135,18 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	const T*	GetSetChecked() const
 	{
 		return (T*)GetAttributeSubobjectChecked(T::StaticClass());
+	}
+
+	/** Finds existing AttributeSet for the given actor */
+	template <class T >
+	static const T* GetSetOnActor(AActor* InActor)
+	{
+		if (UAbilitySystemComponent* ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(InActor))
+		{
+			return ASC->GetSet<T>();
+		}
+
+		return nullptr;
 	}
 
 	/** Adds a new AttributeSet (initialized to default values) */
