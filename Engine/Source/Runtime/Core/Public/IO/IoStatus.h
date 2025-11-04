@@ -154,11 +154,6 @@ protected:
 public:
 	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode);
 	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode, uint32 SystemErrorCode);
-
-	CORE_API			FIoStatusBuilder(const TCHAR* NamespaceStr, EIoErrorCode StatusCode, 
-							const uint_least32_t Line = __builtin_LINE(),
-							const uint_least32_t Column = __builtin_COLUMN());
-
 	CORE_API			~FIoStatusBuilder();
 
 	CORE_API			operator FIoStatus();
@@ -170,27 +165,6 @@ public:
 	}
 
 	CORE_API FIoStatusBuilder& operator<<(FStringView String);
-};
-
-/**
- * Creates an FIoStatusBuilder that generates unique messages by prepending a namespace and source location.
- * Yes, this is in fact a builder builder - deal with it!
- */
-class FNamespacedIoStatusBuilderBuilder
-{
-private:
-	const TCHAR* NamespaceStr = nullptr;
-public:
-	FNamespacedIoStatusBuilderBuilder(const TCHAR* InNamespaceStr) : NamespaceStr(InNamespaceStr)
-	{
-	}
-
-	FIoStatusBuilder operator()(EIoErrorCode StatusCode, 
-		const uint_least32_t Line = __builtin_LINE(),
-		const uint_least32_t Column = __builtin_COLUMN()) const
-	{
-		return FIoStatusBuilder(NamespaceStr, StatusCode, Line, Column);
-	}
 };
 
 CORE_API void StatusOrCrash(const FIoStatus& Status);

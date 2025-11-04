@@ -138,16 +138,6 @@ FIoStatusBuilder::FIoStatusBuilder(EIoErrorCode InStatusCode, uint32 InSystemErr
 {
 }
 
-FIoStatusBuilder::FIoStatusBuilder(
-	const TCHAR* NamespaceStr, EIoErrorCode StatusCode,
-	const uint_least32_t Line, const uint_least32_t Column)
-	: FIoStatusBuilder(StatusCode)
-{
-	Message
-		<< TEXT('<') << NamespaceStr << TEXT('-')
-		<< Line << TEXT(',') << Column << TEXT(">");
-}
-
 FIoStatusBuilder::~FIoStatusBuilder()
 {
 }
