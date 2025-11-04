@@ -11,10 +11,14 @@
 #include "GameplayDebuggerExtension.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/NetDriver.h"
+#include "Engine/NetConnection.h"
 #include "VisualLogger/VisualLogger.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Iris/IrisConfig.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayDebuggerCategoryReplicator)
 
@@ -126,6 +130,15 @@ void FGameplayDebuggerNetPack::PopulateFromOwner()
 	
 	if (Owner && Owner->bIsEnabled && Owner->Categories.Num() == SavedData.Num())
 	{
+		// If receiving end are stopped in debugger etc. we should not post more RPCs.
+		UNetConnection* Connection = Owner->GetNetConnection();
+		if (!Connection || !Connection->IsNetReady() || Connection->IsPacketSequenceWindowFull(4))
+		{
+			return;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FGameplayDebugger_PopulateFromOwner);
+
 		// Update SavedCategories for replication, DataPacks-packets are handled using RPC`s
 		for (int32 Idx = 0; Idx < SavedData.Num(); Idx++)
 		{
@@ -147,18 +160,22 @@ void FGameplayDebuggerNetPack::PopulateFromOwner()
 				SavedCategory.Shapes = CategoryOb.ReplicatedShapes;
 			}
 
-			// Throttled send of DataPackRPC:s
+			// Send the datapack, rpcs. One per category.
 			if (Owner->bSendDataPacksUsingRPC)
 			{
+				// We use saveddata to track what we have sent
+				SavedCategory.DataPacks.SetNum(CategoryOb.ReplicatedDataPacks.Num());
+
 				for (int32 DataPackIdx = 0; DataPackIdx < CategoryOb.ReplicatedDataPacks.Num(); DataPackIdx++)
 				{
 					FGameplayDebuggerDataPack& DataPack = CategoryOb.ReplicatedDataPacks[DataPackIdx];
 					if (!CategoryOb.bIsLocal)
 					{
-						if ((DataPack.bNeedsConfirmation && !DataPack.bReceived))
+						if ((SavedCategory.DataPacks[DataPackIdx] != DataPack.Header) || (DataPack.bNeedsConfirmation && !DataPack.bReceived))
 						{
 							// Send the update data pack as an reliable rpc instead
 							Owner->SendDataPackPacket(CategoryOb.GetCategoryName(), DataPackIdx, DataPack);						
+							SavedCategory.DataPacks[DataPackIdx] = DataPack.Header;
 						}
 					}
 				}
@@ -173,6 +190,8 @@ void FGameplayDebuggerNetPack::ApplyToOwner()
 	{
 		return;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGameplayDebugger_ApplyToOwner);
 
 	bool bHasCategoryStateChanges = false;
 	for (const FGameplayDebuggerCategoryData& SavedDataEntry : SavedData)
@@ -551,6 +570,7 @@ AGameplayDebuggerCategoryReplicator::AGameplayDebuggerCategoryReplicator(const F
 	ReplicatedData.Owner = this;
 
 	bSendDataPacksUsingRPC = false;
+	bOnlyRelevantToOwner = true;
 }
 
 void AGameplayDebuggerCategoryReplicator::BeginPlay()
@@ -568,12 +588,18 @@ void AGameplayDebuggerCategoryReplicator::BeginPlay()
 
 void AGameplayDebuggerCategoryReplicator::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
-	if (UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
+	if (UReplicationSystem* ReplicationSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
 	{
 		// If iris is enabled, datapack-packets are always sent using RPC`s and we also requires PreReplication to called in order to populate replicated data outside of serialization.
 		SetCallPreReplication(true);
 		bSendDataPacksUsingRPC = true;
-		bOnlyRelevantToOwner = true;
+
+		// Mark this as a debugobject to allow it to write more data not counting towards the bandwidth limits
+		if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+		{
+			ReplicationSystem->SetIsDebugObject(Bridge->GetReplicatedRefHandle(this));
+			ReplicationSystem->SetStaticPriority(Bridge->GetReplicatedRefHandle(this), 10.f);
+		}
 	}
 
 	Super::OnReplicationStartedForIris(Params);
@@ -972,12 +998,6 @@ void AGameplayDebuggerCategoryReplicator::CollectCategoryData(bool bForce)
 					{
 						UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("Category[%d].DataPack[%d] SENT, DataVersion:%d DataSize:%d SyncCounter:%d"),
 							Idx, DataPackIdx, DataPack.Header.DataVersion, DataPack.Header.DataSize, DataPack.Header.SyncCounter);
-
-						// Send the update data pack as an reliable rpc instead, note this will just send the first part, multipart datapacks will be throttled over multiple frames
-						if (bSendDataPacksUsingRPC)
-						{
-							SendDataPackPacket(CategoryOb.GetCategoryName(), DataPackIdx, DataPack);						
-						}
 					}
 				}
 			}

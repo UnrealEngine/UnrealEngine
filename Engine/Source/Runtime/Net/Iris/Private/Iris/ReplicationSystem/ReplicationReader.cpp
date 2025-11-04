@@ -1182,14 +1182,32 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		PendingBatchData = UpdateUnresolvedMustBeMappedReferences(IncompleteHandle, TempMustBeMappedReferences, IrisAsyncLoadingPriority);
 	}
 	
+	// Normally we will only receive a single state/attachment update for an object in a single packet
+	// There are however a special case if we allow multiple HO-states to be in flight for the same object and they get assembled and dispatched during procssing of the same packet.
+	// In that case we want to dispatch them separately to maintain attachment/state application order.
+	bool bForcePendingBatchDataForHugeObject = false;
+	if (ReadObjectFlags & EReadObjectFlag::ReadObjectFlag_IsReadingHugeObjectBatch)
+	{
+		if (!ObjectsReadFromHugeObjects.Contains(IncompleteHandle))
+		{
+			ObjectsReadFromHugeObjects.Add(IncompleteHandle);
+		}
+		else
+		{
+			bForcePendingBatchDataForHugeObject = true;
+		}
+	}
+		
+	// Force create pending batch data if we have multiple incoming hugeobject batches for the same object or if we have unfulfilled creation dependencies.
+	const bool bForceCreatePendingBatchData = bForcePendingBatchDataForHugeObject || !bDoAllParentsExist;
+	if (bForceCreatePendingBatchData)
+	{
+		PendingBatchData = PendingBatchHolder.FindOrCreate(IncompleteHandle);
+	}
+
 	// TODO: Test and support a case where the parents changed and now exist but we still have queued data waiting on the previous parents.
 	if (!bDoAllParentsExist)
 	{
-		if (!PendingBatchData)
-		{
-			PendingBatchData = PendingBatchHolder.FindOrCreate(IncompleteHandle);
-		}
-
 		PendingBatchData->CreationDependentParents = CreationDependentParents;
 	}
 
@@ -1547,8 +1565,8 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 
 				if (!bHasErrors)
 				{
-					const bool bIsHugeObject = Reader.ReadBool();
-					AttachmentType = (bIsHugeObject ? ENetObjectAttachmentType::HugeObject : ENetObjectAttachmentType::OutOfBand);
+					const uint32 ReadAttachmentType = Reader.ReadBits(NetObjectAttachmentTypeBitCount);
+					AttachmentType = (ENetObjectAttachmentType)ReadAttachmentType;
 					bHasErrors = (!Parameters.bAllowReceivingAttachmentsFromRemoteObjectsNotInScope && AttachmentType == ENetObjectAttachmentType::OutOfBand);
 					UE_CLOG(bHasErrors, LogIris, Error, TEXT("FReplicationReader::ReadObject Bitstream corrupted. Reading OutOfBand attachment for object not in scope."));
 				}
@@ -1571,7 +1589,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		}
 
 		// Fill in ReadObjectInfo, we must skip objects that has not been created and HugeObjects as they are not added to the dispatch list until they are fully assembled
-		const bool bShouldCommitPendingDispatchObjectInfo = (AttachmentType != ENetObjectAttachmentType::HugeObject) && !bIsReplicatedDestroyForInvalidObject;
+		const bool bShouldCommitPendingDispatchObjectInfo = !(AttachmentType == ENetObjectAttachmentType::HugeObject || AttachmentType == ENetObjectAttachmentType::DebugObject) && !bIsReplicatedDestroyForInvalidObject;
 		if (bShouldCommitPendingDispatchObjectInfo)
 		{
 			Info.InternalIndex = InternalIndex;
@@ -2716,7 +2734,8 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 		{
 			FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
 			// Inject after all other trace events
-			FNetTrace::FoldTraceCollector(TraceCollector, HugeObjectTraceCollector, GetBitStreamPositionForNetTrace(Reader));
+			FNetTrace::FoldTraceCollector(TraceCollector, HugeObjectTraceCollector, GetBitStreamPositionForNetTrace(Reader) + DebugTraceOffset);
+			DebugTraceOffset += NetObjectBlob.GetRawDataBitCount();
 		}
 #endif
 	};
@@ -2729,6 +2748,7 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 	{
 		if (!Context.HasError())
 		{
+			UE_LOG(LogIris, Error, TEXT("Failed to process HugeObject payload"));
 			Context.SetError(GNetError_BitStreamError);
 			return;
 		}
@@ -3142,14 +3162,14 @@ void FReplicationReader::ProcessQueuedBatches()
 	}
 }
 
-void FReplicationReader::ProcessHugeObject(FNetSerializationContext& Context)
+void FReplicationReader::ProcessHugeObject(FNetSerializationContext& Context, ENetObjectAttachmentType AttachmentType)
 {
-	if (!Attachments.HasUnprocessedAttachments(ENetObjectAttachmentType::HugeObject, ObjectIndexForOOBAttachment))
+	if (!Attachments.HasUnprocessedAttachments(AttachmentType, ObjectIndexForOOBAttachment))
 	{
 		return;
 	}
 
-	FNetObjectAttachmentReceiveQueue* AttachmentQueue = Attachments.GetQueue(ENetObjectAttachmentType::HugeObject, ObjectIndexForOOBAttachment);
+	FNetObjectAttachmentReceiveQueue* AttachmentQueue = Attachments.GetQueue(AttachmentType, ObjectIndexForOOBAttachment);
 	while (const TRefCountPtr<FNetBlob>* Attachment = AttachmentQueue->PeekReliable())
 	{
 		ProcessHugeObjectAttachment(Context, *Attachment);
@@ -3239,11 +3259,22 @@ void FReplicationReader::Read(FNetSerializationContext& Context)
 	}
 
 	// Assemble and deserialize huge object if present
-	ProcessHugeObject(Context);
+	ProcessHugeObject(Context, ENetObjectAttachmentType::HugeObject);
 	if (Context.HasErrorOrOverflow())
 	{
 		return;
 	}
+
+	// Assemble and deserialize debug object if present
+	ProcessHugeObject(Context, ENetObjectAttachmentType::DebugObject);
+	if (Context.HasErrorOrOverflow())
+	{
+		return;
+	}
+
+	// Reset 
+	ObjectsReadFromHugeObjects.Reset();
+	DebugTraceOffset = 0U;
 
 	// Stats
 	UE_NET_TRACE_PACKET_STATSCOUNTER(Parameters.ReplicationSystem->GetId(), Parameters.ConnectionId, ReplicationReader.ReadObjectBatchCount, ReceivedObjectBatchCountToRead, ENetTraceVerbosity::Trace);

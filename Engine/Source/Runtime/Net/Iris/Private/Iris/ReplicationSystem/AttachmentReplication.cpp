@@ -272,6 +272,16 @@ void FNetObjectAttachmentSendQueue::DropUnreliable(bool& bOutHasUnsent)
 	}
 }
 
+SIZE_T FNetObjectAttachmentSendQueue::GetReliableCount() const
+{
+	if (ReliableQueue == nullptr)
+	{
+		return 0;
+	}
+
+	return ReliableQueue->GetUnsentBlobCount();
+}
+
 bool FNetObjectAttachmentSendQueue::HasUnsent() const
 {
 	return !UnreliableQueue.IsEmpty() || (ReliableQueue != nullptr && ReliableQueue->HasUnsentBlobs());
@@ -606,6 +616,17 @@ bool FNetObjectAttachmentsWriter::IsSafeToDestroy(ENetObjectAttachmentType Type,
 void FNetObjectAttachmentsWriter::DropAllAttachments(ENetObjectAttachmentType Type, uint32 ObjectIndex)
 {
 	ObjectToQueue.Remove(ObjectIndex);
+}
+
+SIZE_T FNetObjectAttachmentsWriter::GetReliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const
+{
+	const FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
+	if (Queue == nullptr)
+	{
+		return 0;
+	}
+
+	return Queue->GetReliableCount();
 }
 
 SIZE_T FNetObjectAttachmentsWriter::GetUnreliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const

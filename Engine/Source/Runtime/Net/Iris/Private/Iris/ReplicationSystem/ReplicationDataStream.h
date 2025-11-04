@@ -30,6 +30,7 @@ private:
 	virtual void ReadData(UE::Net::FNetSerializationContext& Context) override;
 	virtual void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record) override;
 	virtual bool HasAcknowledgedAllReliableData() const override;
+	virtual bool HasDebugDataToSend() const override;
 
 private:
 	UE::Net::Private::FReplicationReader* ReplicationReader;

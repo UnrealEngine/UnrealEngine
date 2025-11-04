@@ -166,8 +166,8 @@ private:
 	// Process a single huge object attachment
 	void ProcessHugeObjectAttachment(FNetSerializationContext& Context, const TRefCountPtr<FNetBlob>& Attachment);
 
-	// Assemble and deserialize huge object if present
-	void ProcessHugeObject(FNetSerializationContext& Context);
+	// Assemble and deserialize huge object if present for the given attachmenttype.
+	void ProcessHugeObject(FNetSerializationContext& Context, ENetObjectAttachmentType AttachmentType);
 
 	// Resolve and dispatch unresolved references
 	void ResolveAndDispatchUnresolvedReferencesForObject(FNetSerializationContext& Context, uint32 InternalIndex);
@@ -291,6 +291,9 @@ private:
 	// Used during receive and processing of pending batches
 	TArray<FNetRefHandle> TempMustBeMappedReferences;
 
+	// Used during receive to track objects read from hugeobject path
+	TArray<FNetRefHandle> ObjectsReadFromHugeObjects;
+
 	// Preallocate the arrays used by BuildUnresolvedChangeMaskAndUpdateObjectReferenceTracking() to 
 	// avoid memory allocations during the frame.
 	FObjectReferenceTracker UnresolvedReferencesCache;
@@ -304,6 +307,9 @@ private:
 
 	IConsoleVariable const* DelayAttachmentsWithUnresolvedReferences;
 	uint32 NumHandlesPendingResolveLastUpdate = 0U;
+
+
+	uint32 DebugTraceOffset = 0U;
 
 	// Features that can aid in tracking down bitstream errors etc.
 	EReplicationDataStreamDebugFeatures StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;

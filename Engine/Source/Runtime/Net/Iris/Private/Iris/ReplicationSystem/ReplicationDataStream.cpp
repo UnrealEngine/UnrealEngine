@@ -116,3 +116,13 @@ bool UReplicationDataStream::HasAcknowledgedAllReliableData() const
 
 	return true;
 }
+
+bool UReplicationDataStream::HasDebugDataToSend() const
+{
+	if (ReplicationWriter != nullptr)
+	{
+		return ReplicationWriter->HasDebugDataToSend();
+	}
+
+	return false;
+}
