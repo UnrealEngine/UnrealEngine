@@ -242,6 +242,13 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 	TArray<FPSOPrecacheData>& PSOInitializers
 )
 {
+	// check if raytracing is runtime enabled
+	static IConsoleVariable* CVarRayTracingEnable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Enable"));
+	if (CVarRayTracingEnable->GetInt() == 0)
+	{
+		return;
+	}
+
 	if (!VertexFactoryData.VertexFactoryType->SupportsRayTracingDynamicGeometry())
 	{
 		return;
