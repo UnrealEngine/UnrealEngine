@@ -51,6 +51,7 @@ namespace UnrealBuildTool.Rules
 						"AssetTools",
 						"ContentBrowserData",
 						"ContentBrowserFileDataSource",
+						"SourceControl",
 					}
 				);
 			}
