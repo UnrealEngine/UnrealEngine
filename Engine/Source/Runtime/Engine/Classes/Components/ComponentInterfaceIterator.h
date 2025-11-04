@@ -20,7 +20,7 @@ public:
 	{
 		TArray<UObject*>	ObjectArray;
 
-		for (TComponentInterfaceImplementation<T>& Implementation : T::Implementers)
+		for (TComponentInterfaceImplementation<T>& Implementation : T::GetImplementers())
 		{
 			if (Implementation.Class)
 			{

@@ -5,6 +5,8 @@
 #include "PrimitiveComponentId.h"
 #include "Templates/RefCounting.h"
 #include "Templates/Function.h"
+#include "UObject/Object.h"
+#include "Misc/Iteration.h"
 
 class ULevel;
 class UWorld;
@@ -55,6 +57,31 @@ struct FPrimitiveStats
 	TArray<FPrimitiveLODStats> LODStats;
 };
 
+// A ComponentInterface Provider bridges an owner/container/implementer object to a ComponentInterface, many providers are allowed to exist for the same interface instance
+template<typename T>
+struct TComponentInterfaceProvider
+{
+	TComponentInterfaceProvider(UClass* InClass, TFunction<T* (UObject*)> InProvider)
+		: Class(InClass)
+		, Provider(InProvider)
+	{}
+
+	TComponentInterfaceProvider(UClass* InClass, TFunction<TArray<T*>(UObject*)> InCollectionProvider)
+		: Class(InClass)
+		, CollectionProvider(InCollectionProvider)
+	{}
+
+
+	UClass* Class = nullptr;
+	TFunction<T* (UObject*)> Provider;
+	TFunction<TArray<T*> (UObject*)> CollectionProvider;
+
+	static ENGINE_API T* Provides(UObject* SourceObject);
+	static ENGINE_API void Provides(UObject* SourceObject, TArray<T*>& OutResults);
+	static void Provides(UObject* SourceObject, TFunctionRef<EIteration (T*)>);
+};
+
+// A ComponentInterface Implementation is used to enumerate the various existing ComponentInterfaces, only one Implementation per interface instance is allowed
 template<typename T>
 struct TComponentInterfaceImplementation
 {
@@ -74,7 +101,28 @@ struct TComponentInterfaceImplementation
 };
 typedef TComponentInterfaceImplementation<void> FComponentInterfaceImplementation;
 
-class IPrimitiveComponent
+template<class T>
+class TComponentInterfaceIterator;
+	
+
+template<class T> 
+class TComponentInterfaceBase
+{
+public:
+	static ENGINE_API void AddImplementer(const TComponentInterfaceImplementation<T>& Implementer);
+	static ENGINE_API void RemoveImplementer(const UClass* ImplementerClass);
+	static ENGINE_API void AddProvider(const TComponentInterfaceProvider<T>& Provider);
+	static ENGINE_API void RemoveProvider(const UClass* ProviderClass);
+
+protected:
+	
+	static ENGINE_API TArray<TComponentInterfaceImplementation<T>>& GetImplementers();
+
+	friend TComponentInterfaceIterator<T>;
+	friend TComponentInterfaceProvider<T>;
+};
+
+class IPrimitiveComponent : public TComponentInterfaceBase<IPrimitiveComponent>
 {
 public:
 	virtual bool IsRenderStateCreated() const = 0;
@@ -141,22 +189,9 @@ public:
 	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) = 0;
 #endif
 	virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) = 0;
-	
-	ENGINE_API static void AddImplementer(const TComponentInterfaceImplementation<IPrimitiveComponent>& Implementer);
-	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
-
-	UE_DEPRECATED(5.8, "Use templated version")
-	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
-
-protected:
-
-	template<class T> 
-	friend class TComponentInterfaceIterator;
-
-	ENGINE_API static TArray<TComponentInterfaceImplementation<IPrimitiveComponent>> Implementers;
 };
 
-class IStaticMeshComponent
+class IStaticMeshComponent : public TComponentInterfaceBase<IStaticMeshComponent>
 {
 public:
 #if WITH_EDITOR
@@ -166,29 +201,15 @@ public:
 #endif
 	virtual UStaticMesh* GetStaticMesh() const = 0;
 
-	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() = 0;		
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() = 0;
 	inline const IPrimitiveComponent* GetPrimitiveComponentInterface() const
 	{
 		// use the non-const version and return it as a const object to avoid duplicating the code in implementers
 		return (const_cast<IStaticMeshComponent*>(this))->GetPrimitiveComponentInterface();
 	}
-	
-	ENGINE_API static void AddImplementer(const TComponentInterfaceImplementation<IStaticMeshComponent>& Implementer);
-	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
-
-	UE_DEPRECATED(5.8, "Use templated version")
-	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
-
-protected:
-
-	template<class T> 
-	friend class TComponentInterfaceIterator;
-
-	ENGINE_API static TArray<TComponentInterfaceImplementation<IStaticMeshComponent>> Implementers;
-	
 };
 
-class ISkinnedMeshComponent
+class ISkinnedMeshComponent : public TComponentInterfaceBase<ISkinnedMeshComponent>
 {
 public:
 #if WITH_EDITOR
@@ -203,18 +224,8 @@ public:
 		// use the non-const version and return it as a const object to avoid duplicating the code in implementers
 		return (const_cast<ISkinnedMeshComponent*>(this))->GetPrimitiveComponentInterface();
 	}
-	
-	ENGINE_API static void AddImplementer(const TComponentInterfaceImplementation<ISkinnedMeshComponent>& Implementer);
-	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
-
-	UE_DEPRECATED(5.8, "Use templated version")
-	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
-protected:
-	template<class T> 
-	friend class TComponentInterfaceIterator;
-
-	ENGINE_API static TArray<TComponentInterfaceImplementation<ISkinnedMeshComponent>> Implementers;
 };
+
 
 #pragma region HelperMacros
 

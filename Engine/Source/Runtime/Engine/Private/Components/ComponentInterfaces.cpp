@@ -5,21 +5,24 @@
 #include "HAL/IConsoleManager.h"
 #include "UnrealEngine.h"
 
-TArray<TComponentInterfaceImplementation<IPrimitiveComponent>> IPrimitiveComponent::Implementers;
 
-void IPrimitiveComponent::AddImplementer(const TComponentInterfaceImplementation<IPrimitiveComponent>& Implementer)
+template<class T> 
+struct TComponentInterfaceBaseData
 {
-	Implementers.Add(Implementer);
+	static inline TArray<TComponentInterfaceImplementation<T>> Implementers;
+	static inline TArray<TComponentInterfaceProvider<T>> Providers;
+};
+
+template<class T>
+void TComponentInterfaceBase<T>::AddImplementer(const TComponentInterfaceImplementation<T>& Implementer)
+{	
+	TComponentInterfaceBaseData<T>::Implementers.Add(Implementer);
 }
 
-void IPrimitiveComponent::AddImplementer(const FComponentInterfaceImplementation& Implementer)
-{
-	AddImplementer(reinterpret_cast<const TComponentInterfaceImplementation<IPrimitiveComponent>&>(Implementer));
-}
-
-void IPrimitiveComponent::RemoveImplementer(const UClass* ImplementerClass)
-{
-	for (TArray<TComponentInterfaceImplementation<IPrimitiveComponent>>::TIterator ImplementerIt(Implementers); ImplementerIt; ++ImplementerIt)
+template<class T>
+void TComponentInterfaceBase<T>::RemoveImplementer(const UClass* ImplementerClass)
+{	
+	for (typename TArray<TComponentInterfaceImplementation<T>>::TIterator ImplementerIt(TComponentInterfaceBaseData<T>::Implementers); ImplementerIt; ++ImplementerIt)
 	{
 		if (ImplementerIt->Class == ImplementerClass)
 		{
@@ -28,48 +31,145 @@ void IPrimitiveComponent::RemoveImplementer(const UClass* ImplementerClass)
 	}
 }
 
-TArray<TComponentInterfaceImplementation<IStaticMeshComponent>> IStaticMeshComponent::Implementers;
-
-void IStaticMeshComponent::AddImplementer(const TComponentInterfaceImplementation<IStaticMeshComponent>& Implementer)
+template<class T>
+TArray<TComponentInterfaceImplementation<T>>& TComponentInterfaceBase<T>::GetImplementers()
 {
-	Implementers.Add(Implementer);
+	return TComponentInterfaceBaseData<T>::Implementers;
 }
 
-void IStaticMeshComponent::AddImplementer(const FComponentInterfaceImplementation& Implementer)
+template<class T>
+void TComponentInterfaceBase<T>::AddProvider(const TComponentInterfaceProvider<T>& Provider)
 {
-	AddImplementer(reinterpret_cast<const TComponentInterfaceImplementation<IStaticMeshComponent>&>(Implementer));
+	TComponentInterfaceBaseData<T>::Providers.Add(Provider);
 }
 
-void IStaticMeshComponent::RemoveImplementer(const UClass* ImplementerClass)
+template<class T>
+void TComponentInterfaceBase<T>::RemoveProvider(const UClass* ProviderClass)
 {
-	for (TArray<TComponentInterfaceImplementation<IStaticMeshComponent>>::TIterator ImplementerIt(Implementers); ImplementerIt; ++ImplementerIt)
+	for (typename TArray<TComponentInterfaceProvider<T>>::TIterator ProviderIt(TComponentInterfaceBaseData<T>::Providers); ProviderIt; ++ProviderIt)
 	{
-		if (ImplementerIt->Class == ImplementerClass)
+		if (ProviderIt->Class == ProviderClass)
 		{
-			ImplementerIt.RemoveCurrent();
+			ProviderIt.RemoveCurrent();
 		}
 	}
 }
 
-TArray<TComponentInterfaceImplementation<ISkinnedMeshComponent>> ISkinnedMeshComponent::Implementers;
-
-void ISkinnedMeshComponent::AddImplementer(const TComponentInterfaceImplementation<ISkinnedMeshComponent>& Implementer)
+template<class T> 
+T* TComponentInterfaceProvider<T>::Provides(UObject* SourceObject)
 {
-	Implementers.Add(Implementer);
+	T* Result = nullptr;
+	Provides(SourceObject, [&Result](T* Interface) { Result = Interface; return EIteration::Break; });
+	
+	return Result;
 }
 
-void ISkinnedMeshComponent::AddImplementer(const FComponentInterfaceImplementation& Implementer)
+template<class T> 
+void TComponentInterfaceProvider<T>::Provides(UObject* SourceObject, TArray<T*>& OutResults)
 {
-	AddImplementer(reinterpret_cast<const TComponentInterfaceImplementation<ISkinnedMeshComponent>&>(Implementer));
+	Provides(SourceObject, [&OutResults](T* Interface) { OutResults.Add(Interface); return EIteration::Continue; });
 }
 
-void ISkinnedMeshComponent::RemoveImplementer(const UClass* ImplementerClass)
+template<class T> 
+void TComponentInterfaceProvider<T>::Provides(UObject* SourceObject, TFunctionRef<EIteration(T*)> ProvidesFn)
 {
-	for (TArray<TComponentInterfaceImplementation<ISkinnedMeshComponent>>::TIterator ImplementerIt(Implementers); ImplementerIt; ++ImplementerIt)
+	if(!SourceObject)
 	{
-		if (ImplementerIt->Class == ImplementerClass)
+		return;
+	}
+
+	// This could be accelerated by caching all classes in a TMap<> of derived classes of the Provider class to the FComponentInterfaceProvider* 
+	for (TComponentInterfaceProvider<T>& Provider : TComponentInterfaceBaseData<T>::Providers)
+	{
+		if (Provider.Class)
 		{
-			ImplementerIt.RemoveCurrent();
+			if (SourceObject->IsA(Provider.Class))
+			{
+				if (Provider.Provider)
+				{
+					// If we want to specialization of the provider by derived classes ensure providers are sorted with derived classes first 
+					if (T* Interface = Provider.Provider(SourceObject))
+					{
+						if (ProvidesFn(Interface) == EIteration::Continue)
+						{
+						}
+						else
+						{
+							return;
+						}
+					}
+				}
+				else if (Provider.CollectionProvider)
+				{
+					TArray<T*> InterfaceCollection = Provider.CollectionProvider(SourceObject);
+				
+					for (T* Interface : InterfaceCollection)
+					{
+						if (Interface)
+						{
+							if (ProvidesFn(Interface) == EIteration::Continue)
+							{
+							}
+							else
+							{
+								return;
+							}
+						}
+					}
+				}
+			}
 		}
 	}
+	
+	// We also consider interface implementers as providers
+	for (TComponentInterfaceImplementation<T>& Implementation : TComponentInterfaceBaseData<T>::Implementers)
+	{
+		// Collection resolvers potentially provide > 1 object, and need a different interface
+		if (Implementation.Class)
+		{
+			if (SourceObject->IsA(Implementation.Class))
+			{
+				if (Implementation.Resolver)
+				{
+					if (T* Interface = Implementation.Resolver(SourceObject))
+					{
+						if (ProvidesFn(Interface) == EIteration::Continue)
+						{
+						}
+						else
+						{
+							return;
+						}
+					}
+				}
+				else if (Implementation.CollectionResolver)
+				{
+					TArray<T*> InterfaceCollection = Implementation.CollectionResolver(SourceObject);
+				
+					for (T* Interface : InterfaceCollection)
+					{
+						if (Interface)
+						{
+							if (ProvidesFn(Interface) == EIteration::Continue)
+							{
+							}
+							else
+							{
+								return;
+							}
+						}
+					}
+				}
+			}
+		}
+	}	
 }
+
+#define UE_COMPONENT_INTERFACE_INSTANTIATION(Interface)\
+	template struct TComponentInterfaceBaseData<Interface>;\
+	template class TComponentInterfaceBase<Interface>;\
+	template struct TComponentInterfaceProvider<Interface>;
+
+UE_COMPONENT_INTERFACE_INSTANTIATION(IPrimitiveComponent)
+UE_COMPONENT_INTERFACE_INSTANTIATION(IStaticMeshComponent)
+UE_COMPONENT_INTERFACE_INSTANTIATION(ISkinnedMeshComponent)

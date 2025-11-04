@@ -343,6 +343,18 @@ void FEngineModule::StartupModule()
 	IStaticMeshComponent::AddImplementer(TComponentInterfaceImplementation<IStaticMeshComponent>{UStaticMeshComponent::StaticClass(), [](UObject* Obj){return Cast<UStaticMeshComponent>(Obj)->GetStaticMeshComponentInterface();}});
 	ISkinnedMeshComponent::AddImplementer(TComponentInterfaceImplementation<ISkinnedMeshComponent>{USkinnedMeshComponent::StaticClass(), [](UObject* Obj) {return Cast<USkinnedMeshComponent>(Obj)->GetSkinnedMeshComponentInterface();}});
 
+	IPrimitiveComponent::AddProvider({AActor::StaticClass(),  [](UObject* Obj) -> IPrimitiveComponent*
+	{
+		if (AActor* Actor = Cast<AActor>(Obj))
+		{
+			if (UPrimitiveComponent* Primitive = Actor->GetComponentByClass<UPrimitiveComponent>())
+			{
+				return Primitive->GetPrimitiveComponentInterface();
+			}
+		}
+		return nullptr;
+	}});
+
 #if OBJECT_TRACE_ENABLED
 	FObjectTrace::Init();
 #endif
@@ -398,6 +410,8 @@ void FEngineModule::ShutdownModule()
 {
 	IPrimitiveComponent::RemoveImplementer(UPrimitiveComponent::StaticClass());
 	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());
+	ISkinnedMeshComponent::RemoveImplementer(USkinnedMeshComponent::StaticClass());
+	IPrimitiveComponent::RemoveProvider(AActor::StaticClass());
 
 	UE::Net::ShutdownEngineNetObjectFactories();
 
