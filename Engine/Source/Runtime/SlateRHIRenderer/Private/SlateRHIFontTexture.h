@@ -94,7 +94,7 @@ public:
 
 	void ReleaseResources();
 private:
-	void UpdateTextureFromSource(const uint32 SourceWidth, const uint32 SourceHeight, const TArray<uint8>& SourceData);
+	void UpdateTextureFromSource(FRHICommandListImmediate& RHICmdList, const uint32 SourceWidth, const uint32 SourceHeight, const TArray<uint8>& SourceData);
 private:
 	struct FPendingSourceData
 	{
