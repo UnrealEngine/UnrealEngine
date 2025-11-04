@@ -1247,8 +1247,17 @@ USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, FCustomizable
 		return MergedSkeleton;
 	}
 
+	// Fail in the case a null skeleton is found. This may be caused by a loading or decryption issue
+	if (ReferencedSkeletons.SkeletonsToMerge.Contains(nullptr))
+	{
+		UE_LOG( LogMutable, Warning, TEXT("Unable to merge the provided skeletons as one or multiple of them are null."));
+		ReferencedSkeletons.SkeletonIds.Empty();
+		ReferencedSkeletons.SkeletonsToMerge.Empty();
+		return nullptr;
+	}
+
 	// No need to merge skeletons
-	if(ReferencedSkeletons.SkeletonsToMerge.Num() == 1)
+	if (ReferencedSkeletons.SkeletonsToMerge.Num() == 1)
 	{
 		const TObjectPtr<USkeleton> RefSkeleton = ReferencedSkeletons.SkeletonsToMerge[0];
 		ReferencedSkeletons.SkeletonIds.Empty();
