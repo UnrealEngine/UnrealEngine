@@ -369,6 +369,7 @@ void D3D12MessageCallBack(D3D12_MESSAGE_CATEGORY Category, D3D12_MESSAGE_SEVERIT
 	if (FPlatformMisc::IsDebuggerPresent() && bBreakOnLog)
 	{
 		// When we get here, then it means that BreakOnSeverity was set for this error message, so request the debug break here as well when the debugger is attached
+		GLog->Flush();
 		UE_DEBUG_BREAK();
 	}
 
