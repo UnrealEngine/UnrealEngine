@@ -139,6 +139,16 @@ class DeviceLiveLinkHub(DeviceUnreal):
         return DeviceLiveLinkHub.csettings['session_path'].get_value(self.name)
 
     #@override
+    def setup_osc_client(self, osc_port):
+        ''' Live Link Hub devices should not send or receive OSC '''
+        return
+
+    #@override
+    def send_osc_message(self, command, value, log=True):
+        ''' Live Link Hub devices should not send or receive OSC '''
+        return
+
+    #@override
     def get_remote_log_path(self):
         return self.llh_proj_dir / 'Saved' / 'Logs'
 
