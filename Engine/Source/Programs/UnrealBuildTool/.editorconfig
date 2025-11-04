@@ -7,7 +7,7 @@
 
 csharp_style_prefer_switch_expression = false
 csharp_style_implicit_object_creation_when_type_is_apparent = false
-dotnet_remove_unnecessary_suppression_exclusions = false
+dotnet_remove_unnecessary_suppression_exclusions = all
 
 # Sort using and Import directives with System.* appearing first
 dotnet_sort_system_directives_first = true
@@ -154,11 +154,18 @@ dotnet_diagnostic.IDE0060.severity = warning
 # CA1012: Abstract types should not have public constructors
 dotnet_diagnostic.CA1012.severity = warning
 
-# CA1822: Make member static
-dotnet_diagnostic.CA1822.severity = warning
-
 # IDE0005: Using directive is unnecessary
 dotnet_diagnostic.IDE0005.severity = warning
+
+# IDE0270: Null check can be simplified (if null check)
+dotnet_diagnostic.IDE0270.severity = silent
+
+# IDE0090: 'new' expression can be simplified
+dotnet_diagnostic.IDE0090.severity = silent
+
+# IDE1006: Enforce naming conventions
+#@TODO Fix where possible and make warning to match Shared .editorconfig
+dotnet_diagnostic.IDE1006.severity = silent
 
 # dotnet_style_allow_multiple_blank_lines_experimental
 dotnet_diagnostic.IDE2000.severity = warning
@@ -256,6 +263,19 @@ csharp_prefer_braces = true:silent
 csharp_preserve_single_line_blocks = true
 csharp_preserve_single_line_statements = true
 
+# Async methods should have "Async" suffix
+dotnet_naming_rule.async_methods_end_in_async.symbols = any_async_methods
+dotnet_naming_rule.async_methods_end_in_async.style = end_in_async
+dotnet_naming_rule.async_methods_end_in_async.severity = warning
+
+dotnet_naming_symbols.any_async_methods.applicable_kinds = method
+dotnet_naming_symbols.any_async_methods.applicable_accessibilities = *
+dotnet_naming_symbols.any_async_methods.required_modifiers = async
+
+dotnet_naming_style.end_in_async.required_prefix = 
+dotnet_naming_style.end_in_async.required_suffix = Async
+dotnet_naming_style.end_in_async.capitalization = pascal_case
+dotnet_naming_style.end_in_async.word_separator = 
 
 # All Rules Enabled as build warnings
 # Description: All Rules are enabled as build warnings. Rules with IsEnabledByDefault = false are force enabled as build warnings.
@@ -328,7 +348,8 @@ dotnet_diagnostic.CA1032.severity = none
 dotnet_diagnostic.CA1033.severity = warning
 
 # CA1034: Nested types should not be visible
-dotnet_diagnostic.CA1034.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1034.severity = none
 
 # CA1036: Override methods on comparable types
 dotnet_diagnostic.CA1036.severity = warning
@@ -358,10 +379,12 @@ dotnet_diagnostic.CA1047.severity = warning
 dotnet_diagnostic.CA1050.severity = warning
 
 # CA1051: Do not declare visible instance fields
-dotnet_diagnostic.CA1051.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1051.severity = none
 
 # CA1052: Static holder types should be Static or NotInheritable
-dotnet_diagnostic.CA1052.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1052.severity = none
 
 # CA1054: URI-like parameters should not be strings
 dotnet_diagnostic.CA1054.severity = warning
@@ -385,7 +408,8 @@ dotnet_diagnostic.CA1061.severity = warning
 dotnet_diagnostic.CA1062.severity = none
 
 # CA1063: Implement IDisposable Correctly
-dotnet_diagnostic.CA1063.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1063.severity = none
 
 # CA1064: Exceptions should be public
 dotnet_diagnostic.CA1064.severity = warning
@@ -421,7 +445,8 @@ dotnet_diagnostic.CA1304.severity = none
 dotnet_diagnostic.CA1305.severity = none
 
 # CA1307: Specify StringComparison for clarity
-dotnet_diagnostic.CA1307.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1307.severity = none
 
 # CA1308: Normalize strings to uppercase
 dotnet_diagnostic.CA1308.severity = warning
@@ -430,7 +455,8 @@ dotnet_diagnostic.CA1308.severity = warning
 dotnet_diagnostic.CA1309.severity = warning
 
 # CA1310: Specify StringComparison for correctness
-dotnet_diagnostic.CA1310.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1310.severity = none
 
 # CA1401: P/Invokes should not be visible
 dotnet_diagnostic.CA1401.severity = warning
@@ -454,7 +480,8 @@ dotnet_diagnostic.CA1501.severity = warning
 dotnet_diagnostic.CA1502.severity = none
 
 # CA1505: Avoid unmaintainable code
-dotnet_diagnostic.CA1505.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1505.severity = none
 
 # CA1506: Avoid excessive class coupling
 dotnet_diagnostic.CA1506.severity = none
@@ -463,7 +490,8 @@ dotnet_diagnostic.CA1506.severity = none
 dotnet_diagnostic.CA1507.severity = warning
 
 # CA1508: Avoid dead conditional code
-dotnet_diagnostic.CA1508.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1508.severity = none
 
 # CA1509: Invalid entry in code metrics rule specification file
 dotnet_diagnostic.CA1509.severity = warning
@@ -472,7 +500,8 @@ dotnet_diagnostic.CA1509.severity = warning
 dotnet_diagnostic.CA1700.severity = warning
 
 # CA1707: Identifiers should not contain underscores
-dotnet_diagnostic.CA1707.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1707.severity = none
 
 # CA1708: Identifiers should differ by more than case
 dotnet_diagnostic.CA1708.severity = warning
@@ -537,8 +566,8 @@ dotnet_diagnostic.CA1815.severity = none
 # CA1816: Dispose methods should call SuppressFinalize
 dotnet_diagnostic.CA1816.severity = warning
 
-# CA1819: Properties should not return arrays
-dotnet_diagnostic.CA1819.severity = warning
+# CA1819: Properties should not return arrays (rationale: System.Text.Json serialization requires array properties)
+dotnet_diagnostic.CA1819.severity = silent
 
 # CA1820: Test for empty strings using string length
 dotnet_diagnostic.CA1820.severity = warning
@@ -547,7 +576,8 @@ dotnet_diagnostic.CA1820.severity = warning
 dotnet_diagnostic.CA1821.severity = warning
 
 # CA1822: Mark members as static
-dotnet_diagnostic.CA1822.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1822.severity = none
 
 # CA1823: Avoid unused private fields
 dotnet_diagnostic.CA1823.severity = warning
@@ -628,10 +658,12 @@ dotnet_diagnostic.CA1847.severity = warning
 dotnet_diagnostic.CA1848.severity = none
 
 # CA1849: Call async methods when in an async method
-dotnet_diagnostic.CA1849.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1849.severity = none
 
 # CA2000: Dispose objects before losing scope
-dotnet_diagnostic.CA2000.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA2000.severity = none
 
 # CA2002: Do not lock on objects with weak identity
 dotnet_diagnostic.CA2002.severity = warning
@@ -697,7 +729,8 @@ dotnet_diagnostic.CA2207.severity = warning
 dotnet_diagnostic.CA2208.severity = warning
 
 # CA2211: Non-constant fields should not be visible
-dotnet_diagnostic.CA2211.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA2211.severity = none
 
 # CA2213: Disposable fields should be disposed
 dotnet_diagnostic.CA2213.severity = warning
@@ -787,7 +820,8 @@ dotnet_diagnostic.CA2252.severity = warning
 dotnet_diagnostic.CA2253.severity = warning
 
 # CA2254: Template should be a static expression
-dotnet_diagnostic.CA2254.severity = warning
+#@TODO Fix and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA2254.severity = none
 
 # CA2255: The 'ModuleInitializer' attribute should not be used in libraries
 dotnet_diagnostic.CA2255.severity = warning
@@ -1073,3 +1107,71 @@ dotnet_diagnostic.CA5404.severity = none
 
 # CA5405: Do not always skip token validation in delegates
 dotnet_diagnostic.CA5405.severity = warning
+
+# VSTHRD003: Avoid awaiting or returning a Task representing work that was not started within your context as that can lead to deadlocks.
+dotnet_diagnostic.VSTHRD003.severity = none
+
+# MA0026: TODO comment
+dotnet_diagnostic.MA0026.severity = none
+
+# MA0048: File name must match type name
+dotnet_diagnostic.MA0048.severity = none
+
+# MA0004: Use Task.ConfigureAwait(false) if the current SynchronizationContext is not needed
+dotnet_diagnostic.MA0004.severity = none
+
+# MA0051: Method is too long
+dotnet_diagnostic.MA0051.severity = none
+
+# MA0002: Use an overload that has a IEqualityComparer<string> or IComparer<string> parameter
+dotnet_diagnostic.MA0002.severity = none
+
+# MA0016: Prefer using collection abstraction instead of implementation
+dotnet_diagnostic.MA0016.severity = none
+
+# MA0006: Use string.Equals instead of Equals operator
+dotnet_diagnostic.MA0006.severity = none
+
+# MA0061: Method overrides should not change default values
+dotnet_diagnostic.MA0061.severity = none
+
+# MA0134: Observe result of async calls
+dotnet_diagnostic.MA0134.severity = none
+
+# MA0011: Use an overload of 'ToString' that has a 'System.IFormatProvider' parameter
+dotnet_diagnostic.MA0011.severity = none
+
+# MA0009: Regular expressions should not be vulnerable to Denial of Service attacks
+dotnet_diagnostic.MA0009.severity = none
+
+# MA0099: Use Explicit enum value for 'SlackNotificationSink.ReactionFlags' instead of 0
+dotnet_diagnostic.MA0099.severity = none
+
+# MA0025: Implement the functionality (or raise NotSupportedException or PlatformNotSupportedException)
+dotnet_diagnostic.MA0025.severity = none
+
+# MA0015: Use an overload of 'System.ArgumentException' with the parameter name
+dotnet_diagnostic.MA0015.severity = none
+
+# MA0132: Do not convert implicitly to DateTimeOffset
+dotnet_diagnostic.MA0132.severity = none
+
+# MA0023: Add RegexOptions.ExplicitCapture to prevent capturing unneeded groups
+dotnet_diagnostic.MA0023.severity = none
+
+# MA0056: Do not call overridable members in constructor
+dotnet_diagnostic.MA0056.severity = none
+
+# MA0144: Use System.OperatingSystem to check the current OS
+dotnet_diagnostic.MA0144.severity = none
+
+# MA0046 - Use EventHandler<T> to declare events
+dotnet_diagnostic.MA0046.severity = none
+
+# MA0008: Add StructLayoutAttribute
+dotnet_diagnostic.MA0008.severity = none
+
+[*Test*.cs]
+
+# CA1707: Identifiers should not contain underscores
+dotnet_diagnostic.CA1707.severity = none

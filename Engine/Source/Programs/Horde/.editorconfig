@@ -160,13 +160,10 @@ dotnet_diagnostic.IDE0060.severity = warning
 # CA1012: Abstract types should not have public constructors
 dotnet_diagnostic.CA1012.severity = warning
 
-# CA1822: Make member static
-dotnet_diagnostic.CA1822.severity = warning
-
 # IDE0005: Using directive is unnecessary
 dotnet_diagnostic.IDE0005.severity = warning
 
-# IDE0073: Null check can be simplified
+# IDE0270: Null check can be simplified (if null check)
 dotnet_diagnostic.IDE0270.severity = silent
 
 # IDE0090: 'new' expression can be simplified
