@@ -23,6 +23,7 @@ AAvaShapeActor::AAvaShapeActor()
 	ShapeMeshComponent->SetGenerateOverlapEvents(true);
 	ShapeMeshComponent->SetCanEverAffectNavigation(false);
 	ShapeMeshComponent->SetComplexAsSimpleCollisionEnabled(true);
+	ShapeMeshComponent->SetMeshDrawPath(EDynamicMeshDrawPath::StaticDraw);
 
 	SetRootComponent(ShapeMeshComponent);
 

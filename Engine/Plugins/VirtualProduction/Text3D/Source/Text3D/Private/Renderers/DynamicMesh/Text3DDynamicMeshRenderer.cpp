@@ -63,6 +63,7 @@ void UText3DDynamicMeshRenderer::OnCreate()
 		DynamicMeshComponent->SetComplexAsSimpleCollisionEnabled(true);
 		DynamicMeshComponent->SetDeferredCollisionUpdatesEnabled(true);
 		DynamicMeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+		DynamicMeshComponent->SetMeshDrawPath(EDynamicMeshDrawPath::StaticDraw);
 
 		ClearMesh();
 	}
