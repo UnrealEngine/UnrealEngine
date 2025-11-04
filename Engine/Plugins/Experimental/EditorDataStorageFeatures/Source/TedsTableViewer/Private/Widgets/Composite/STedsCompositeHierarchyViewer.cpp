@@ -181,6 +181,54 @@ namespace UE::Editor::DataStorage
 		return HierarchyViewer->IsSelectedExclusively(InRow);
 	}
 
+	void STedsCompositeHierarchyViewer::AddFilter(FTedsFilterData& InFilterData) const
+	{
+		if (FilterBar)
+		{
+			FilterBar->AddFilter(InFilterData);
+		}
+	}
+
+	void STedsCompositeHierarchyViewer::AddFilters(const TArray<FTedsFilterData>& InFiltersData) const
+	{
+		if (FilterBar)
+		{
+			FilterBar->AddFilters(InFiltersData);
+		}
+	}
+
+	void STedsCompositeHierarchyViewer::DeleteFilter(const FName& InFilterName) const
+	{
+		if (FilterBar)
+		{
+			FilterBar->DeleteFilter(InFilterName);
+		}
+	}
+
+	void STedsCompositeHierarchyViewer::DeleteAllFilters() const
+	{
+		if (FilterBar)
+		{
+			FilterBar->DeleteAllFilters();
+		}
+	}
+
+	void STedsCompositeHierarchyViewer::SetCommonFilters(const TArray<FName>& InFilters) const
+	{
+		if (FilterBar)
+		{
+			FilterBar->SetCommonFilters(InFilters);
+		}
+	}
+
+	void STedsCompositeHierarchyViewer::ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates /*= true*/) const
+	{
+		if (FilterBar)
+		{
+			FilterBar->ReplaceFilters(InFilters, bPersistFilterStates);
+		}
+	}
+
 	void STedsCompositeHierarchyViewer::ExpandAll() const
 	{
 		HierarchyViewer->ExpandAll();

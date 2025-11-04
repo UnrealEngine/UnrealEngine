@@ -28,7 +28,7 @@ namespace UE::Editor::DataStorage
 		TSharedRef<STedsFilterBar> STedsFilterBarRef = SharedThis(this);
 		Storage = GetMutableDataStorageFeature<DataStorage::ICoreProvider>(StorageFeatureName);
 
-		TSharedRef<FFilterCategory> OtherFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("OtherFilters", "Other Filters"), LOCTEXT("OtherFiltersToolTip", "Other Filters"));
+		OtherFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("OtherFilters", "Other Filters"), LOCTEXT("OtherFiltersToolTip", "Other Filters"));
 		for (FTedsFilterData FilterData : InArgs._Filters)
 		{
 			if (!FilterData.FilterCategory)
@@ -62,6 +62,96 @@ namespace UE::Editor::DataStorage
 			RecompileQueries();
 		}
 	}
+
+	TSharedRef<FTedsFilter> STedsFilterBar::AddFilter(FTedsFilterData& InFilterData)
+	{
+		if (!InFilterData.FilterCategory)
+		{
+			InFilterData.FilterCategory = OtherFiltersCategory;
+		}
+		
+		if (const TSharedPtr<FFilterBase<FTedsRowHandle&>> FoundFilter = GetFilter(InFilterData.FilterName.ToString()))
+		{
+			// If we did find an existing filter with that name, delete the old version so we can overwrite it
+			DeleteFilter(InFilterData.FilterName);
+		}
+
+		const TSharedRef<FTedsFilter> FilterToAdd = MakeShared<FTedsFilter>(InFilterData, SharedThis(this));
+		SBasicFilterBar<FTedsRowHandle&>::AddFilter(FilterToAdd);
+		return FilterToAdd;
+	}
+
+	void STedsFilterBar::AddFilters(const TArray<FTedsFilterData>& InFiltersData)
+	{
+		for (FTedsFilterData FilterData : InFiltersData)
+		{
+			AddFilter(FilterData);
+		}
+	}
+
+	void STedsFilterBar::DeleteFilter(const FName& InFilterName)
+	{
+		if (const TSharedPtr<FFilterBase<FTedsRowHandle&>> FilterToRemove = GetFilter(InFilterName.ToString()))
+		{
+			// Check if the filter is active and remove from any active filter maps
+			if (IsFilterActive(FilterToRemove.ToSharedRef()))
+			{
+				RemoveExternalQuery(InFilterName);
+				RemoveExternalQueryFunction(InFilterName);
+				RemoveClassQueryFunction(InFilterName);
+			}
+			RemoveFilter(FilterToRemove.ToSharedRef());
+			AllFrontendFilters.Remove(FilterToRemove.ToSharedRef());
+		}
+	}
+
+	void STedsFilterBar::DeleteAllFilters()
+	{
+		// Delete all filters and empty all active queries
+		ExternalQueries.Empty();
+		ExternalQueryFunctions.Empty();
+		ClassFilters.Empty();
+
+		RemoveAllFilters();
+		AllFilterCategories.Empty();
+		AllFrontendFilters.Empty();
+	}
+
+	void STedsFilterBar::SetCommonFilters(const TArray<FName>& InFilters)
+	{
+		CommonSectionFilters = InFilters;
+	}
+
+	void STedsFilterBar::ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates /*= true*/)
+	{
+		// Find all current filters on the filter bar and which ones are active so that state can be persisted if 
+		// filters with the same name are re-added
+		TMap<FString, bool> PreviousFilterStates;
+		if (bPersistFilterStates)
+		{
+			for(TSharedRef<SFilter> FilterOnBar : Filters)
+			{
+				PreviousFilterStates.Add(FilterOnBar->GetFilterName(), FilterOnBar->IsEnabled());
+			}
+		}
+		
+		DeleteAllFilters();
+
+		// Add the new given filters
+		for (FTedsFilterData FilterData : InFilters)
+		{
+			const TSharedRef<FTedsFilter> NewFilter = AddFilter(FilterData);
+			if (const bool* FilterState = PreviousFilterStates.Find(NewFilter->GetName()))
+			{
+				const TSharedRef<SFilter> AddedFilter = AddFilterToBar(NewFilter);
+				if (*FilterState) // Enabled defaults to false when a filter is created so only perform if we need to enable
+				{
+					AddedFilter->SetEnabled(true);
+					SetFrontendFilterActive(NewFilter, true);
+				}
+			}
+		}
+	}
 	
 	void STedsFilterBar::PopulateAddFilterMenu(UToolMenu* InMenu)
 	{
@@ -90,9 +180,9 @@ namespace UE::Editor::DataStorage
 		else
 		{
 			FToolMenuSection& CommonFiltersSection = InMenu->AddSection("FilterBarCommonFilters", LOCTEXT("TedsFilterBarCommonFiltersSection", "Common Filters"));
-			for (const TSharedRef<FFilterBase<FTedsRowHandle&>>& FrontendFilter : AllFrontendFilters)
+			for(const FName& CommonFilter : CommonSectionFilters)
 			{
-				if(CommonSectionFilters.Contains(FName(*FrontendFilter->GetName())))
+				if (const TSharedPtr<FFilterBase<FTedsRowHandle&>>& FrontendFilter = GetFilter(CommonFilter.ToString()))
 				{
 					CommonFiltersSection.AddMenuEntry(
 						NAME_None,
@@ -100,9 +190,9 @@ namespace UE::Editor::DataStorage
 						FrontendFilter->GetToolTipText(),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), FrontendFilter->GetIconName()),
 						FUIAction(
-						FExecuteAction::CreateSP(this, &STedsFilterBar::FrontendFilterClicked, FrontendFilter),
+						FExecuteAction::CreateSP(this, &STedsFilterBar::FrontendFilterClicked, FrontendFilter.ToSharedRef()),
 						FCanExecuteAction(),
-						FIsActionChecked::CreateSP(this, &STedsFilterBar::IsFrontendFilterInUse, FrontendFilter)),
+						FIsActionChecked::CreateSP(this, &STedsFilterBar::IsFrontendFilterInUse, FrontendFilter.ToSharedRef())),
 						EUserInterfaceActionType::ToggleButton
 						);
 				}

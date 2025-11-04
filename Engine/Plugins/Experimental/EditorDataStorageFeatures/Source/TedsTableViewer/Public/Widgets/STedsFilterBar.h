@@ -54,8 +54,8 @@ namespace UE::Editor::DataStorage
 			/** Array of class filters to add to the filter bar *OR Filters */
 			SLATE_ARGUMENT(TArray<UClass*>, ClassFilters)
 			
-			/** Set of filter names to also add to the 'common filters' section (section at the top of the menu) */
-            SLATE_ARGUMENT(TSet<FName>, CommonSectionFilters)
+			/** Array of filter names to also add to the 'common filters' section (section at the top of the menu) */
+            SLATE_ARGUMENT(TArray<FName>, CommonSectionFilters)
 			
 			/** Delegate for when filters have changed */
 			SLATE_EVENT(FOnFilterChanged, OnFilterChanged)
@@ -79,6 +79,23 @@ namespace UE::Editor::DataStorage
 
 		/** Override tick so that filters are only recompiled once if multiple were added at once */
 		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+		/** Add an array of new Filters to the menu post-initialization, will overwrite any filters with the same name */
+		TSharedRef<FTedsFilter> AddFilter(FTedsFilterData& InFilterData);
+		/** Add a new Filter to the menu post-initialization, will overwrite any filters with the same name */
+		void AddFilters(const TArray<FTedsFilterData>& InFiltersData);
+		/** Remove a Filter from the menu and remove any place it may be referenced */
+		void DeleteFilter(const FName& InFilterName);
+		/** Remove all Filters from the menu and all references */
+		void DeleteAllFilters();
+		/** Set a new array of Common filters to appear in that section */
+		void SetCommonFilters(const TArray<FName>& InFilters);
+		
+		/** 
+		 * Remove all filters and replace them with a new array of filters with an option to persist their state (is pinned & is active) for new
+		 * filters with the same FName identifier
+		 */
+		void ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates = true);
 		
 		// Add an external query description to the FilterBar
 		void AddExternalQuery(const FName& QueryName, const QueryHandle& InQueryHandle);
@@ -107,9 +124,9 @@ namespace UE::Editor::DataStorage
 
 		ICoreProvider* Storage = nullptr;
 
-		// Set of Filter FNames used to populate the 'common filters' section that filters can have a duplicate entry
+		// Array of Filter FNames used to populate the 'common filters' section that filters can have a duplicate entry
 		// placed at the top of the add filter menu
-		TSet<FName> CommonSectionFilters;
+		TArray<FName> CommonSectionFilters;
 
 		// The row node passed in as the data to filter on
 		TSharedPtr<QueryStack::IRowNode> InFilterableRowNode;
@@ -146,6 +163,9 @@ namespace UE::Editor::DataStorage
 		
 		// Delegate for additional functionality to perform after the filters have been updated, performed at the end of the RecompileQueries function
 		FOnPostFiltersChanged OnPostFiltersChanged;
+
+		// Default Category if the category ptr on the Filter Data is a nullptr
+		TSharedPtr<FFilterCategory> OtherFiltersCategory;
 
 		// Responsible for seeing if a filter was added or removed so multiple recompiles aren't performed every frame
 		bool bMarkDirty = false;

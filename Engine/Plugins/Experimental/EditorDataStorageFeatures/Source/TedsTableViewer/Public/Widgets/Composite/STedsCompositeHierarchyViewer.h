@@ -51,8 +51,8 @@ namespace UE::Editor::DataStorage
 		// If we want to enable the filter bar on the table
 		SLATE_ARGUMENT(bool, EnableFiltering)
 		
-		/** Set of filter names to also add to the 'common filters' section (section at the top of the menu) */
-        SLATE_ARGUMENT(TSet<FName>, CommonSectionFilters)
+		/** Array of filter names to also add to the 'common filters' section (section at the top of the menu) */
+        SLATE_ARGUMENT(TArray<FName>, CommonSectionFilters)
 
 		// Array of filters to add to the filter bar *AND Filters
 		SLATE_ARGUMENT(TArray<FTedsFilterData>, Filters)
@@ -99,6 +99,18 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 
+		TEDSTABLEVIEWER_API void AddFilter(FTedsFilterData& InFilterData) const;
+
+		TEDSTABLEVIEWER_API void AddFilters(const TArray<FTedsFilterData>& InFiltersData) const;
+
+		TEDSTABLEVIEWER_API void DeleteFilter(const FName& InFilterName) const;
+
+		TEDSTABLEVIEWER_API void DeleteAllFilters() const;
+		
+		TEDSTABLEVIEWER_API void SetCommonFilters(const TArray<FName>& InFilters) const;
+
+		TEDSTABLEVIEWER_API void ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates = true) const;
+		
 		// Recursively Expand all rows currently present in the viewer
 		TEDSTABLEVIEWER_API void ExpandAll() const;
 
