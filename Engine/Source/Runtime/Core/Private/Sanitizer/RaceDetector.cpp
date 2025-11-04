@@ -610,7 +610,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 			if (GRaceDetectorFilterOtherThreads &&
 				Context.bAlwaysReport != true &&
-				RacingContext->bAlwaysReport != true)
+				RacingAccess.bAlwaysReport != true)
 			{
 				return;
 			}
@@ -760,7 +760,9 @@ namespace UE::Sanitizer::RaceDetector {
 
 		const uint32 Epoch = GlobalEpoch;
 		const uint8 Offset = GetOffsetInBytes(Ptr);
-		const FMemoryAccess CurrentAccess(Context.ContextId, Context.CurrentClock(), Offset, Size, AccessType);
+		// Store the bAlwaysReport of this context directly in the access bitfield because at the time of the race, the racingcontext might have a different bAlwaysReport state than when the access was made.
+		// So to get consistent results, it's important to store the state of the context as it was when the access was made.
+		const FMemoryAccess CurrentAccess(Context.ContextId, Context.CurrentClock(), Offset, Size, AccessType, Context.bAlwaysReport);
 
 		// This is very practical to scope small section of code that we want to understand
 		// exactly what's going on inside.

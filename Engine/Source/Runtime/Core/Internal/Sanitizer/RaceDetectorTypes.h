@@ -246,6 +246,7 @@ namespace UE::Sanitizer::RaceDetector {
 		ACCESS_TYPE_WRITE = 0b10,
 		ACCESS_TYPE_ATOMIC = 0b100,
 		ACCESS_TYPE_VPTR = 0b1000,
+		ACCESS_TYPE_ALWAYSREPORT = 0b10000,
 
 		ACCESS_TYPE_ATOMIC_READ = ACCESS_TYPE_ATOMIC | ACCESS_TYPE_READ,
 		ACCESS_TYPE_ATOMIC_WRITE = ACCESS_TYPE_ATOMIC | ACCESS_TYPE_WRITE,
@@ -296,13 +297,17 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FMemoryAccess(FContextId InContextId, FClock InClock, uint8 InOffset, uint8 InSize, EMemoryAccessType InAccessType)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FMemoryAccess(FContextId InContextId, FClock InClock, uint8 InOffset, uint8 InSize, EMemoryAccessType InAccessType, bool bInAlwaysReport)
 		{
 			// Apparently this is much faster than using the bitfields. 30% faster in warm TSAN benchmark!!!
 			// The constructor was accessing the same value in memory/store buffer multiple time doing its bit tweaking and it caused tons of Core::X86::Pmc::Core::LsBadStatus2.
 			// That ended up stalling on S[0].RawValue == CurrentAccess.RawValue in InstrumentMemoryAccess when trying to extract the full uint64.
 			// https://blog.stuffedcow.net/2014/01/x86-memory-disambiguation/
 			const uint8 AccessValue = (uint8)(((1ull << InSize) - 1ull) << InOffset);
+			if (bInAlwaysReport)
+			{
+				InAccessType |= EMemoryAccessType::ACCESS_TYPE_ALWAYSREPORT;
+			}
 			RawValue = (uint64)InAccessType << 48 | (uint64)AccessValue << 40 | (uint64)InContextId << 32 | (uint64)InClock;
 		}
 		
@@ -324,12 +329,13 @@ namespace UE::Sanitizer::RaceDetector {
 				{
 					struct
 					{
-						uint8 bIsRead   : 1;
-						uint8 bIsWrite  : 1;
-						uint8 bIsAtomic : 1;
-						uint8 bIsVPtr   : 1;
+						uint8 bIsRead       : 1;
+						uint8 bIsWrite      : 1;
+						uint8 bIsAtomic     : 1;
+						uint8 bIsVPtr       : 1;
+						uint8 bAlwaysReport : 1;
 					};
-					EMemoryAccessType AccessType : 4; // 6  plenty of bits left here
+					EMemoryAccessType AccessType : 5; // 6  plenty of bits left here
 				};
 				uint8 Reserved;                           // 7  plenty of bits left here
 			};
