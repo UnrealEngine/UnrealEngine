@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -30,6 +31,15 @@ namespace UnrealBuildTool
 
 		public IWYUToolChain(ReadOnlyTargetRules target, ISPCToolChain internalToolChain, ILogger InLogger) : base(ClangToolChainOptions.None, InLogger)
 		{
+			if (!OperatingSystem.IsWindows())
+			{
+				throw new BuildException("IWYU only works on win64 x64 platform");
+			}
+			if (target.Platform != UnrealTargetPlatform.Win64)
+			{
+				throw new BuildException("IWYU only works on win64 targets. Epic is using UnrealEditor win64 development when running iwyu");
+			}
+
 			TargetPlatform = target.Platform;
 			InnerToolChain = internalToolChain;
 
@@ -246,7 +256,18 @@ namespace UnrealBuildTool
 				{
 					foreach (FileItem InlinedFile in InlinedFiles)
 					{
-						Arguments.Add($"-Xiwyu --check_also={InlinedFile.FullName.Replace('\\', '/')}");
+						Arguments.Add($"-Xiwyu --check_also=\"{InlinedFile.FullName.Replace('\\', '/')}\"");
+					}
+				}
+
+				if (SourceFile.Name != "SingleFile.cpp" && !SourceFile.Name.EndsWith(".gen.cpp"))
+				{
+					foreach (string include in CompileEnvironment.MetadataCache.GetHeaderIncludes(SourceFile))
+					{
+						if (include.EndsWith(".ipp"))
+						{
+							Arguments.Add($"-Xiwyu --check_also=*/{include.Replace('\\', '/')}");
+						}
 					}
 				}
 			}
