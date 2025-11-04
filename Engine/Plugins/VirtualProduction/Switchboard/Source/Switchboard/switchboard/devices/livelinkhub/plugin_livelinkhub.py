@@ -94,6 +94,8 @@ class DeviceLiveLinkHub(DeviceUnreal):
     #@override
     def setting_overrides(self):
         return [
+            DeviceUnreal.csettings['udpmessaging_unicast_endpoint'],
+            DeviceUnreal.csettings['udpmessaging_extra_static_endpoints'],
             DeviceLiveLinkHub.csettings['command_line_arguments'],
             DeviceLiveLinkHub.csettings['session_path'],
             CONFIG.ENGINE_DIR,
@@ -142,27 +144,31 @@ class DeviceLiveLinkHub(DeviceUnreal):
 
     #@override
     def generate_unreal_command_line_args(self, map_name: str):
-        command_line_args = f'{self.extra_cmdline_args_setting}'
+        command_line_args: list[str] = []
+        command_line_args.append(f'{self.extra_cmdline_args_setting}')
 
-        command_line_args += f' Log={self.log_filename}'
+        command_line_args.append(f'Log={self.log_filename}')
 
         if self.setting_spoke_mode.get_value() == False:
-            command_line_args += ' -hub'
-            command_line_args += ' -UDPMESSAGING_SHARE_KNOWN_NODES=1'
+            command_line_args.extend(['-hub',
+                                      '-UDPMESSAGING_SHARE_KNOWN_NODES=1'])
         else:
-            command_line_args += ' -spoke'
+            command_line_args.append('-spoke')
+
+        # UdpMessaging endpoints
+        command_line_args.extend(self.build_udpmessaging_args())
 
         if self.session_path:
-            command_line_args += f' -SessionPath="{self.session_path}"'
+            command_line_args.append(f' -SessionPath="{self.session_path}"')
 
         if DeviceLiveLinkHub.csettings['disable_crash_recovery'].get_value():
-            command_line_args += (
+            command_line_args.append(
                 ' -ini:Engine:'
                 '[/Script/LiveLinkHub.LiveLinkHubSettings]:'
                 'bEnableCrashRecovery=false'
             )
 
-        return command_line_args
+        return ' '.join(command_line_args)
 
     #@override
     def launch(self, map_name: str):

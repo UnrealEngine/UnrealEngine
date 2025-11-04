@@ -2291,6 +2291,23 @@ class DeviceUnreal(Device):
 
         return endpoints
 
+    def build_udpmessaging_args(self) -> list[str]:
+        args: list[str] = []
+        if self.udpmessaging_multicast_endpoint:
+            server_mc = CONFIG.MUSERVER_MULTICAST_ENDPOINT.get_value().strip()
+            if server_mc != self.udpmessaging_multicast_endpoint:
+                LOGGER.warning(f"{self.name} contains a multicast endpoint ('{self.udpmessaging_multicast_endpoint}') that does not match configured value on Multi-user server ('{server_mc}').")
+            args.append(f'-UDPMESSAGING_TRANSPORT_MULTICAST="{self.udpmessaging_multicast_endpoint}"')
+
+        if self.udpmessaging_unicast_endpoint:
+            args.append(f'-UDPMESSAGING_TRANSPORT_UNICAST="{self.udpmessaging_unicast_endpoint}"')
+
+        static_endpoints = self.build_udpmessaging_static_endpoint_list()
+        if len(static_endpoints) > 0:
+            args.append(f'-UDPMESSAGING_TRANSPORT_STATIC="{",".join(static_endpoints)}"')
+
+        return args
+
     def get_utrace_filepath(self):
         return self.get_remote_log_path() / f'{self.name}_{self.runtime_str}.utrace'
 
@@ -2364,7 +2381,7 @@ class DeviceUnreal(Device):
     def generate_unreal_command_line_args(self, map_name):
 
         # Build command line arguments as an array that will be joined at the end.
-        args = []
+        args: list[str] = []
 
         # DPCVars - accumulate these before adding to args
         dp_cvars = []
@@ -2479,18 +2496,7 @@ class DeviceUnreal(Device):
             args.append('-AutoDeclinePackageRecovery')
 
         # UdpMessaging endpoints
-        if self.udpmessaging_multicast_endpoint:
-            server_mc = CONFIG.MUSERVER_MULTICAST_ENDPOINT.get_value().strip()
-            if server_mc != self.udpmessaging_multicast_endpoint:
-                LOGGER.warning(f"{self.name} contains a multicast endpoint ('{self.udpmessaging_multicast_endpoint}') that does not match configured value on Multi-user server ('{server_mc}').")
-            args.append(f'-UDPMESSAGING_TRANSPORT_MULTICAST="{self.udpmessaging_multicast_endpoint}"')
-
-        if self.udpmessaging_unicast_endpoint:
-            args.append(f'-UDPMESSAGING_TRANSPORT_UNICAST="{self.udpmessaging_unicast_endpoint}"')
-
-        static_endpoints = self.build_udpmessaging_static_endpoint_list()
-        if len(static_endpoints) > 0:
-            args.append(f'-UDPMESSAGING_TRANSPORT_STATIC="{",".join(static_endpoints)}"')
+        args.extend(self.build_udpmessaging_args())
 
         # Disable ensures
         if DeviceUnreal.csettings['disable_ensures'].get_value(self.name):
