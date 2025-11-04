@@ -3300,6 +3300,11 @@ public:
 		//disabled
 	}
 
+	void xDescribe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork)
+	{
+		//disabled
+	}
+
 	void Describe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork)
 	{
 		LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
