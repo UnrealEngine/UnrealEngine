@@ -5253,6 +5253,16 @@ struct FPSOPrecacheFinishedTask
 	TWeakObjectPtr<UPrimitiveComponent> WeakPrimitiveComponent;
 	int32 JobSetThatJustCompleted;
 };
+
+namespace PrimitiveComponentCVars
+{
+	static bool bDefaultMaterialDelayStratCanIgnorePSOPrioBoost = false;
+	static FAutoConsoleVariableRef CVarDefaultMaterialDelayStratCanIgnorePSOPrioBoost(
+		TEXT("r.psoprecache.DefaultMaterialDelayStratCanIgnorePSOPrioBoost"),
+		bDefaultMaterialDelayStratCanIgnorePSOPrioBoost,
+		TEXT("false: PSO precache requests are boosted during proxy create. (default) \n")
+		TEXT("true: When r.PSOPrecache.ProxyCreationDelayStrategy and r.PSOPrecache.DrawnComponentBoostStrategy are in use, priority boost during proxy create will be ignored."));
+}
 #endif
 
 void UPrimitiveComponent::RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents)
@@ -5311,7 +5321,9 @@ bool UPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriorit
 	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
 	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
 
-	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority)
+	const bool bIgnoringBoostDueToDefaultMaterialStrat = PrimitiveComponentCVars::bDefaultMaterialDelayStratCanIgnorePSOPrioBoost && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached && ShouldBoostPSOPrecachePriorityOnDraw();
+
+	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority && !bIgnoringBoostDueToDefaultMaterialStrat)
 	{
 		BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
 		PSOPrecacheRequestPriority = NewPSOPrecachePriority;

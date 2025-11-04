@@ -606,7 +606,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InProxyDesc.Component))
 	{
 		check(!PrimitiveComponent->ShouldRenderProxyFallbackToDefaultMaterial() || !PrimitiveComponent->MaterialPSOPrecacheRequestIDs.IsEmpty());
-		if (ShouldBoostPSOPrecachePriorityOnDraw() && PrimitiveComponent->IsPSOPrecaching() && PrimitiveComponent->PSOPrecacheRequestPriority == EPSOPrecachePriority::High)
+		if (ShouldBoostPSOPrecachePriorityOnDraw() && PrimitiveComponent->IsPSOPrecaching())
 		{
 			SetPSORequestsToBoostOnDraw(PrimitiveComponent->MaterialPSOPrecacheRequestIDs);
 		}
@@ -1840,8 +1840,8 @@ void FPrimitiveSceneProxy::BoostPrecachedPSORequestsOnDraw()
 {
 	if (!PSOPrecacheRequestsToBoostOnDraw.IsEmpty())
 	{
-		BoostPSOPriority(EPSOPrecachePriority::Highest, PSOPrecacheRequestsToBoostOnDraw);
-		PSOPrecacheRequestsToBoostOnDraw.Empty();
+		TArray<FMaterialPSOPrecacheRequestID> LocalPSOPrecacheRequestsToBoostOnDraw = MoveTemp(PSOPrecacheRequestsToBoostOnDraw);
+		BoostPSOPriorityOnDraw(LocalPSOPrecacheRequestsToBoostOnDraw);
 	}
 }
 

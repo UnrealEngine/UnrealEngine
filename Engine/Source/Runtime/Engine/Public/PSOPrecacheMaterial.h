@@ -148,6 +148,11 @@ extern ENGINE_API void ReleasePSOPrecacheData(const TArray<FMaterialPSOPrecacheR
 extern ENGINE_API void BoostPSOPriority(EPSOPrecachePriority NewPri, const TArray<FMaterialPSOPrecacheRequestID>& MaterialPSORequestIDs);
 
 /**
+ * Boost priority to highest when the PSOs are required for drawing. 
+ */
+extern ENGINE_API void BoostPSOPriorityOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& MaterialPSORequestIDs);
+
+/**
  * Invalidate & clear all the current material PSO requests
  */
 extern ENGINE_API void ClearMaterialPSORequests();

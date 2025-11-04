@@ -94,7 +94,7 @@ class FMaterialPSOPrecacheCollectionTask
 {
 public:
 	explicit FMaterialPSOPrecacheCollectionTask(
-		TStrongObjectPtr<UMaterialInterface>* InMaterialInterface,
+		TStrongObjectPtr<UMaterialInterface> InMaterialInterface,
 		const FMaterialPSOPrecacheParams& InPrecacheParams,
 		FGraphEventRef& InCollectionGraphEvent,
 		uint32 InRequestLifecycleID)
@@ -114,7 +114,7 @@ public:
 
 public:
 
-	TStrongObjectPtr<UMaterialInterface>* MaterialInterface;
+	TStrongObjectPtr<UMaterialInterface> MaterialInterface;
 	FMaterialPSOPrecacheParams PrecacheParams;
 	FGraphEventRef CollectionGraphEvent;
 	uint32 RequestLifecycleID;	
@@ -265,9 +265,9 @@ public:
 						// Create task the clear mark fully complete in the cache when done
 						uint32 RequestLifecycleID = LifecycleID;
 						FFunctionGraphTask::CreateAndDispatchWhenReady(
-							[this, Params, RequestLifecycleID]
+							[this, Params, RequestLifecycleID, RequestID]
 							{
-								MarkCompilationComplete(Params, RequestLifecycleID);
+								MarkCompilationComplete(Params, RequestLifecycleID, RequestID);
 							},
 							TStatId{}, CollectionGraphEvent
 						);
@@ -279,7 +279,7 @@ public:
 			if (bUseBackgroundTask)
 			{
 				// Make sure the material instance isn't garbage collected or destroyed yet (create TStrongObjectPtr which will be destroyed on the GT when the collection is done)
-				TStrongObjectPtr<UMaterialInterface>* MaterialInterface = new TStrongObjectPtr<UMaterialInterface>(Params.Material->GetMaterialInterface());
+				TStrongObjectPtr<UMaterialInterface> MaterialInterface(Params.Material->GetMaterialInterface());
 
 				FGraphEventArray Prereqs;
 				// Create and kick off the PSO collection task.
@@ -407,6 +407,36 @@ public:
 		verify(MaterialPSORequestData.Remove(Params) == 1);
 		MaterialPSORequests[MaterialPSORequestID] = FMaterialPSOPrecacheParams();
 	}
+
+	FGraphEventArray GetPrecacheCompletePrereq(FMaterialPSOPrecacheRequestID MaterialPSORequestID)
+	{
+		FGraphEventArray FoundEvents;
+		FRWScopeLock ReadLock(RWLock, SLT_ReadOnly);
+
+		if (MaterialPSORequests.IsValidIndex(MaterialPSORequestID))
+		{
+			const FMaterialPSOPrecacheParams& Params = MaterialPSORequests[MaterialPSORequestID];
+			if (FPrecacheData* FindResult = MaterialPSORequestData.Find(Params))
+			{				
+				if (FindResult->State != EState::Completed)
+				{
+					if (!FindResult->CollectionGraphEvent.IsValid())
+					{
+						for (int32 Index = 0; Index < FindResult->ActivePSOPrecacheRequests.Num(); ++Index)
+						{
+							FoundEvents.Add(FindResult->ActivePSOPrecacheRequests[Index].AsyncCompileEvent);
+						}
+					}
+					else
+					{
+						FoundEvents.Add(FindResult->CollectionGraphEvent);
+					}
+				}
+			}
+		}
+		return FoundEvents;
+	}
+
 
 	void BoostPriority(EPSOPrecachePriority NewPri, FMaterialPSOPrecacheRequestID MaterialPSORequestID)
 	{
@@ -562,12 +592,13 @@ private:
 		return (PrecacheData.State != EState::Completed);
 	}	
 
-	void MarkCompilationComplete(const FMaterialPSOPrecacheParams& Params, uint32 RequestLifecycleID)
+	void MarkCompilationComplete(const FMaterialPSOPrecacheParams& Params, uint32 RequestLifecycleID, FMaterialPSOPrecacheRequestID RequestID)
 	{
 		FRWScopeLock WriteLock(RWLock, SLT_Write);
 		FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
-		if (FindResult && RequestLifecycleID == LifecycleID)
+		if (FindResult && RequestLifecycleID == LifecycleID && RequestID == FindResult->RequestID)
 		{
+			check(!FindResult->CollectionGraphEvent|| FindResult->CollectionGraphEvent->IsCompleted());
 			verifyf(!CheckCompilingPSOs(*FindResult, false /*bBoostPriority*/),
 				TEXT("CheckCompilingPSOs should not be active: EState=%d, ActivePSOPrecacheRequests.Num()=%d"),
 				(int32)FindResult->State,
@@ -600,7 +631,7 @@ void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThrea
 	if (RequestLifecycleID != GMaterialPSORequestManager.GetLifecycleID())
 	{
 		CollectionGraphEvent->Unlock();
-		MaterialInterface->Reset();
+		MaterialInterface.Reset();
 		return;
 	}
 
@@ -620,7 +651,7 @@ void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThrea
 	GMaterialPSORequestManager.MarkCollectionComplete(PrecacheParams, PSOPrecacheData, PrecacheResults, RequestLifecycleID);
 
 	// Won't touch the material interface anymore - PSO compile jobs take refs to all RHI resources while creating the task
-	MaterialInterface->Reset();
+	MaterialInterface.Reset();
 
 	// Extend MyCompletionGraphEvent to wait for all the async compile events
 	if (PrecacheResults.Num() > 0)
@@ -728,6 +759,66 @@ void ReleasePSOPrecacheData(const TArray<FMaterialPSOPrecacheRequestID>& Materia
 	for (FMaterialPSOPrecacheRequestID RequestID : MaterialPSORequestIDs)
 	{
 		GMaterialPSORequestManager.ReleasePrecacheData(RequestID);
+	}
+}
+
+FGraphEventArray GetPrecacheRequestsCompletePrereqs(const TArray<FMaterialPSOPrecacheRequestID>& MaterialPSORequestIDs)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetPrecacheRequestsCompletePrereqs);
+
+	FGraphEventArray Prereqs;
+	for (FMaterialPSOPrecacheRequestID RequestID : MaterialPSORequestIDs)
+	{
+		Prereqs.Append(GMaterialPSORequestManager.GetPrecacheCompletePrereq(RequestID));
+	}
+	return Prereqs;
+}
+
+#if CSV_PROFILER_STATS
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(RHI_API, PSOPrecacheCompiling);
+
+struct FPSOPrecacheStats
+{
+	TCsvPersistentCustomStat<int>* ProxiesWaitingForMaterialPSOs = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("ProxiesWaitingForMaterialPSOs"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
+
+	static FPSOPrecacheStats& GetStats()
+	{
+		static FPSOPrecacheStats PersistentStats;
+		return PersistentStats;
+	}
+
+	static bool AreEnabled()
+	{
+		return FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
+	}
+};
+#endif
+
+void BoostPSOPriorityOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& MaterialPSORequestIDs)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BoostPSOPriorityOnDraw);
+
+	constexpr EPSOPrecachePriority NewPri = EPSOPrecachePriority::Highest;
+
+	// if any of the requests are still in progress then we can consider this to be default material usage.
+	FGraphEventArray AllRequests = GetPrecacheRequestsCompletePrereqs(MaterialPSORequestIDs);
+	if(!AllRequests.IsEmpty())
+	{ 
+#if CSV_PROFILER_STATS
+		if (FPSOPrecacheStats::AreEnabled())
+		{
+			FPSOPrecacheStats::GetStats().ProxiesWaitingForMaterialPSOs->Add(1);
+
+			FFunctionGraphTask::CreateAndDispatchWhenReady(
+				[]
+				{
+					FPSOPrecacheStats::GetStats().ProxiesWaitingForMaterialPSOs->Add(-1);
+				},
+				TStatId{}, &AllRequests
+			);
+		}
+#endif
+ 		BoostPSOPriority(NewPri, MaterialPSORequestIDs);
 	}
 }
 

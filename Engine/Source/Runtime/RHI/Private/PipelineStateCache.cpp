@@ -42,7 +42,7 @@ namespace PipelineStateCache
 #define PIPELINESTATECACHE_VERIFYTHREADSAFE (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 
 CSV_DECLARE_CATEGORY_EXTERN(PSO);
-CSV_DEFINE_CATEGORY(PSOPrecacheCompiling, false);
+CSV_DEFINE_CATEGORY_MODULE(RHI_API, PSOPrecacheCompiling, false);
 
 DEFINE_LOG_CATEGORY_STATIC(LogPSOHitching, Log, All);
 
@@ -847,7 +847,7 @@ class FPSOCSVStatTracker
 		TCsvPersistentCustomStat<int>* MinPriPSOPrecompileQueueLength		= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("MinPriPSOPrecompileQueueLength"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 	};
 
-	FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType Pri = FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
+	std::atomic_int Pri = (int)FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
 
 	static FPersistentStats& GetStats()
 	{
@@ -892,15 +892,15 @@ public:
 			return;
 		}
 
-		if (bPrecache && InPri != Pri)
+		FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PriorValue = (FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType)Pri.exchange((int)InPri);
+		if (bPrecache && PriorValue != InPri)
 		{
 			// unset the previous priority
-			if (Pri != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet)
+			if (PriorValue != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet)
 			{
-				GetPriStat(Pri, false)->Add(-1);
+				GetPriStat(PriorValue, false)->Add(-1);
 			}
-			Pri = InPri;
-			GetPriStat(Pri, false)->Add(1);
+			GetPriStat(InPri, false)->Add(1);
 		}
 	}
 
@@ -940,10 +940,11 @@ public:
 				PersistentStats.PSOComputePrecompilesInProgress->Add(-1);
 			}
 
-			if (ensure(Pri != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet))
+			FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType MyPri = (FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType)Pri.load();
+			if (ensure(MyPri != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet))
 			{
-				GetPriStat(Pri, true)->Add(-1);
-				GetPriStat(Pri, false)->Add(-1);
+				GetPriStat(MyPri, true)->Add(-1);
+				GetPriStat(MyPri, false)->Add(-1);
 			}
 		}
 	}
