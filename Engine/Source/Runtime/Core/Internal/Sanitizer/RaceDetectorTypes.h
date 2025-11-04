@@ -600,7 +600,7 @@ namespace UE::Sanitizer::RaceDetector {
 							}
 							break;
 							case EHistoryEntryType::FunctionExit:
-								Stack.Pop();
+								Stack.Pop(EAllowShrinking::No);
 								Offset += sizeof(FHistoryEntryBase);
 							break;
 							default:
@@ -983,7 +983,7 @@ namespace UE::Sanitizer::RaceDetector {
 		FSyncObjectRef& operator=(const FSyncObjectRef&) = delete;
 		FSyncObjectRef& operator=(FSyncObjectRef&&) = delete;
 
-		FSyncObjectRef(FSyncObjectRef&& Other)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef(FSyncObjectRef&& Other)
 		{
 			Bank = Other.Bank;
 			Object = Other.Object;
