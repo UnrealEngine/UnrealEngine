@@ -2979,7 +2979,7 @@ FActiveGameplayEffectsContainer::~FActiveGameplayEffectsContainer()
 	{
 		while (PendingGameplayEffectHead)
 		{
-			FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+			FActiveGameplayEffect* Next = (PendingGameplayEffectHead->PendingNext != PendingGameplayEffectHead) ? PendingGameplayEffectHead->PendingNext : nullptr;
 			delete PendingGameplayEffectHead;
 			PendingGameplayEffectHead = Next;
 		}
