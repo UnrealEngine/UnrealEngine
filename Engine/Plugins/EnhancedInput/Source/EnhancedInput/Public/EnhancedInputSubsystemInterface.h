@@ -113,6 +113,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(DisplayName="Get Enhanced Input User Settings"))
 	UE_API virtual UEnhancedInputUserSettings* GetUserSettings() const;
 
+	/**
+	 * Getter for the CVar EnhancedInput.TrackKeysForAllActionMappings which enables Enhanced Input to respect Key consumption.
+	 */
+	static bool TrackingKeysForAllActionMappings();
+
 protected:
 	
 	/**

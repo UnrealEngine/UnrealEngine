@@ -41,6 +41,13 @@ static FAutoConsoleVariableRef CVarRespectIMCPriorityForTriggers(
 		 TEXT("This CVar will be removed in a future release.")
 );
 
+static bool bTrackKeysForAllActionMappings = false;
+static FAutoConsoleVariableRef GCVarTrackKeysForAllActionMappings(
+	TEXT("EnhancedInput.TrackKeysForAllActionMappings"),
+	bTrackKeysForAllActionMappings,
+	TEXT("If true, keep track of ALL keys mapped to each action, regardless of whether that mapping has been configured to consume legacy keys. This is needed for Enhanced Input bindings to respect legacy key consumption.")
+);
+
 template<typename T>
 void DeepCopyPtrArray(const TArray<T*>& From, TArray<T*>& To)
 {
@@ -76,6 +83,11 @@ UEnhancedInputUserSettings* IEnhancedInputSubsystemInterface::GetUserSettings() 
 {
 	// Not every implementer of the EI subsystem wants user settings, so leave it up to them to determine if they want it or not
 	return nullptr;
+}
+
+bool IEnhancedInputSubsystemInterface::TrackingKeysForAllActionMappings()
+{
+	return bTrackKeysForAllActionMappings;
 }
 
 void IEnhancedInputSubsystemInterface::BindUserSettingDelegates()
@@ -1005,10 +1017,20 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			{
 				Mapping.Key = PlayerMappedKey;
 
-				// If this Input Action is flagged to consume input, then mark it's key state as being consumed every tick.
-				// This has the affect where the base UPlayerInput class will not fire any legacy bindings
-				if (Mapping.Action->bConsumesActionAndAxisMappings)
+				if (bTrackKeysForAllActionMappings)
 				{
+					// Track all key mappings for each action so that we can check if they've already been consumed before executing their action.
+					FKeyConsumptionOptions& Opts = PlayerInput->KeyConsumptionData.FindOrAdd(Mapping.Action);
+					Opts.KeysToConsume.AddUnique(Mapping.Key);
+					if (Mapping.Action->bConsumesActionAndAxisMappings)
+					{
+						Opts.EventsToCauseConsumption |= static_cast<ETriggerEvent>(Mapping.Action->TriggerEventsThatConsumeLegacyKeys);
+					}
+				}
+				else if (Mapping.Action->bConsumesActionAndAxisMappings)
+				{
+					// If this Input Action is flagged to consume input, then mark it's key state as being consumed every tick.
+					// This has the effect where the base UPlayerInput class will not fire any legacy bindings
 					FKeyConsumptionOptions& Opts = PlayerInput->KeyConsumptionData.FindOrAdd(Mapping.Action);
 					Opts.KeysToConsume.AddUnique(Mapping.Key);
 					Opts.EventsToCauseConsumption |= static_cast<ETriggerEvent>(Mapping.Action->TriggerEventsThatConsumeLegacyKeys);
