@@ -147,6 +147,7 @@ void FPCGGraphCompilerCache::RemoveFromCacheRecursive(UPCGGraph* InGraph)
 
 TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTaskId& NextId, FPCGStackContext& InOutStackContext)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::CompileGraph);
 	if (!InGraph)
 	{
 		return TArray<FPCGGraphTask>();
@@ -402,8 +403,9 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 
 void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 {
-	bool bAlreadyCached = false;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::Compile);
 
+	bool bAlreadyCached = false;
 	{
 		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		bAlreadyCached = Cache.GraphToTaskMap.Contains(InGraph);
@@ -1109,6 +1111,8 @@ void FPCGGraphCompiler::PostCullStackCleanup(TArray<FPCGGraphTask>& InCompiledTa
 
 void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskId, TArray<FPCGGraphTask>& InOutCompiledTasks)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::CalculateDynamicActivePinDependencies);
+
 	if (!ensure(InOutCompiledTasks.IsValidIndex(InTaskId)))
 	{
 		return;
@@ -1237,6 +1241,8 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 
 TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, uint32 GenerationGridSize, FPCGStackContext& OutStackContext, bool bIsTopGraph)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::GetCompiledTasks);
+
 #if !WITH_EDITOR
 	// In standalone builds, try using cooked tasks first.
 	if (InGraph)
@@ -1327,6 +1333,7 @@ void FPCGGraphCompiler::OffsetNodeIds(TArray<FPCGGraphTask>& Tasks, FPCGTaskId O
 
 void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGridSize)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::CompileTopGraph);
 	bool bAlreadyCached = false;
 
 	{
@@ -1354,6 +1361,8 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 
 	if (PCGGraphCompiler::CVarEnableTaskStaticCulling.GetValueOnAnyThread())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TaskStaticCulling);
+
 		// Remove reroute nodes before execution grid setup, as grid linkages need final nodes to connect from/to.
 		CullTasks(CompiledTasks, /*bAddPassthroughWires=*/true, [](const FPCGGraphTask& InTask) { return InTask.Node && Cast<UPCGRerouteSettings>(InTask.Node->GetSettings()) && InTask.Node->HasInboundEdges(); });
 

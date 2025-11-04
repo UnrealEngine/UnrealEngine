@@ -220,6 +220,7 @@ FPCGTaskId FPCGGraphExecutor::Schedule(
 
 FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ScheduleGraph);
 	check(InParams.ExecutionSource);
 
 	PCGGraphExecutionLogging::LogGraphSchedule(InParams.ExecutionSource, InParams.Graph);
