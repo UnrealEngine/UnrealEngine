@@ -788,8 +788,8 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 	}
 
 	// Filter out any flags that do not belong to the RF_Load or RF_PropagateToSubObjects groups. We mostly want to exclude
-	// UObject life-time and internal GC flags.
-	const EObjectFlags FlagsToKeepMask = (RF_Load | RF_PropagateToSubObjects);
+	// UObject life-time and internal GC flags. Include PostLoad/PostLoadSubobjects to preserve any PostLoad logic during loads.
+	const EObjectFlags FlagsToKeepMask = (RF_Load | RF_NeedPostLoad | RF_NeedPostLoadSubobjects | RF_PropagateToSubObjects);
 
 	if (ExistingValue)
 	{
@@ -850,7 +850,7 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 			bool bCanReplaceObjectWithExistingName = !ObjectWithExistingName || ObjectWithExistingName->GetClass()->IsChildOf(PropertyClass);
 
 			FName NewName = (bCanReplaceObjectWithExistingName) ? ExistingName : NAME_None;
-			EObjectFlags NewFlags = ExistingValue ? (ExistingValue->GetFlags() & FlagsToKeepMask) : RF_NoFlags;
+			EObjectFlags NewFlags = ExistingValue ? (ExistingValue->GetFlags() & FlagsToKeepMask) : Outer->GetMaskedFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects | RF_PropagateToSubObjects);
 			UObject* Template = Defaults ? GetObjectPropertyValue(Defaults) : nullptr;
 			if (Template && !Template->IsA(PropertyClass))
 			{
