@@ -28,8 +28,8 @@ public:
 		SHADER_PARAMETER(uint32, InNumGrassMapPasses)
 		SHADER_PARAMETER(FVector3f, InLandscapeGridScale)
 		SHADER_PARAMETER(float, InLandscapeLocationZ)
-		SHADER_PARAMETER(FUintVector2, InOutputResolution)
 		SHADER_PARAMETER(uint32, InOutputHeight)
+		SHADER_PARAMETER(FUintVector4, InWindow)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:

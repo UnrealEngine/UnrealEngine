@@ -100,7 +100,7 @@ public:
 	TArray<TWeakObjectPtr<ULandscapeComponent>> LandscapeComponents;
 
 	/** World-space bounds containing all of the landscape components given to the grass weight exporter. */
-	FBox GrassMapBounds = FBox(EForceInit::ForceInit);
+	FBox TotalLandscapeComponentBounds = FBox(EForceInit::ForceInit);
 
 	/** Extent (side length) of each landscape component. */
 	double LandscapeComponentExtent = 0.0;
@@ -122,7 +122,7 @@ public:
 
 	double TexelSizeWorld = 0.0;
 
-	TOptional<FTransform> OutputTextureTransform;
+	FTransform OutputTextureTransform;
 
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;

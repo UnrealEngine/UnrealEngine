@@ -18,20 +18,21 @@
 //  -----------------------------------------
 Texture2D<float4> InPackedGrassMaps;
 
-// Grass maps output. Each slice is a single grass combined grass map.
+// Full output domain consists of multiple components, but we only run on a "window" that covers the generation cell bounds.
+// The shader writes to an output texture with height data and a texture array where each slice is a single grass combined grass map.
 // Each component is an inner grid cell. Res is vert count and includes outer edges, so a row/col is removed from each internal boundary.
 //
 //                         -------------------------------
 //                       -------------------------------  |
 //                      |  Res-1  |  Res-1  |    Res    | |
 //                      |         |         |           | |
-//  (Res-1) * NumTilesY |Res-1    |         |           | |
-//         + 1          |         |         |           | |
-//                      |---------+---------+-----------| |
-//                      |         |         |           | |
-//                      |Res-1    |         |           | |
-//                      |         |         |           | |
-//                      |         |         |           | |
+//  (Res-1) * NumTilesY |Res-1    |     +---------+     | |
+//         + 1          |         |     |         |     | |
+//                      |---------+-----|  Exec   |-----| |
+//                      |         |     |  Bounds |     | |
+//                      |Res-1    |     |         |     | |
+//                      |         |     +---------+     | |
+//                      |         |      InWindow       | |
 //                      |---------+---------+-----------| |
 //                      |         |         |           | |
 //                      |         |         |           | |
@@ -52,21 +53,25 @@ uint InLandscapeComponentResolution; // One texel per vert, so number of quads +
 uint InNumGrassMapPasses;
 float3 InLandscapeGridScale; // x == LS Actor DrawScale.X, y == LS Actor DrawScale.y, z == LS Actor DrawScale.z / 128.0f (ZSCALE)
 float InLandscapeLocationZ;
-uint2 InOutputResolution;
 uint InOutputHeight;
+uint4 InWindow; // xy == Window start coord, zw = Window end coord
 
-// Dispatch group count is (InOutputResolution.xy / 8, NumGrassMaps).
+// Dispatch group count is ((InWindow.zw - InWindow.xy + 1) / 8, Max(1, NumGrassMaps)).
 [numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
-void PCGGrassMapUnpacker_CS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void PCGGrassMapUnpacker_CS(const uint3 WindowCoord_Slice : SV_DispatchThreadID)
 {
-	if (any(DispatchThreadId.xy >= InOutputResolution))
+	const uint2 WindowCoord = WindowCoord_Slice.xy;
+	const uint2 FullCoord = InWindow.xy + WindowCoord;
+	if (any(FullCoord > InWindow.zw))
 	{
 		return;
 	}
 
+	const uint Slice = WindowCoord_Slice.z;
+
 	// The rendered landscape components in the input are not in any particular order, so lookup which component index for this output tile.
 	// Clamp because we are dividing by resolution-1 and last col/row of texture will overflow.
-	const uint2 TileCoords = min(DispatchThreadId.xy / (InLandscapeComponentResolution - 1u), InNumTiles - 1u);
+	const uint2 TileCoords = min(FullCoord / (InLandscapeComponentResolution - 1u), InNumTiles - 1u);
 
 	const uint TileLinearIndex = TileCoords.y * InNumTiles.x + TileCoords.x;
 	const int ComponentIndex = InLinearTileIndexToComponentIndex[TileLinearIndex][0];
@@ -75,34 +80,33 @@ void PCGGrassMapUnpacker_CS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	if (ComponentIndex == -1)
 	{
 		// First layer of threads also deals with height.
-		if (InOutputHeight == 1 && DispatchThreadId.z == 0)
+		if (InOutputHeight == 1 && Slice == 0)
 		{
-			OutUnpackedHeight[DispatchThreadId.xy] = 0.0f;
+			OutUnpackedHeight[WindowCoord] = 0.0f;
 		}
 
-		OutUnpackedGrassMaps[DispatchThreadId] = 0.0f;
+		OutUnpackedGrassMaps[uint3(WindowCoord, Slice)] = 0.0f;
 		return;
 	}
 
-	// Coordinates into input grass maps (see packing above).
-	const uint GrassMapIndex = DispatchThreadId.z;
-	const uint PassIndex = (GrassMapIndex + 2) / 4;
+	// Coordinates into input height & grass maps (see packing above).
+	const uint PassIndex = (Slice + 2) / 4;
 	const uint ComponentXOffset = (ComponentIndex * InNumGrassMapPasses + PassIndex) * InLandscapeComponentResolution;
 
 	// Coordinates into packed data which are laid out horizontally (see above).
-	const uint2 LocalTileCoords = uint2(DispatchThreadId.x - TileCoords.x * (InLandscapeComponentResolution - 1), DispatchThreadId.y - TileCoords.y * (InLandscapeComponentResolution - 1));
+	const uint2 LocalTileCoords = uint2(FullCoord.x - TileCoords.x * (InLandscapeComponentResolution - 1), FullCoord.y - TileCoords.y * (InLandscapeComponentResolution - 1));
 	const uint2 InputCoords = uint2(LocalTileCoords.x + ComponentXOffset, LocalTileCoords.y);
 
 	// Heights. The first layer threads also deal with height.
-	if (InOutputHeight == 1 && DispatchThreadId.z == 0)
+	if (InOutputHeight == 1 && Slice == 0)
 	{
 		const float RelativeHeight = (UnpackHeight(InPackedGrassMaps[InputCoords].xy) - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
-		OutUnpackedHeight[DispatchThreadId.xy] = RelativeHeight + InLandscapeLocationZ;
+		OutUnpackedHeight[WindowCoord] = RelativeHeight + InLandscapeLocationZ;
 	}
 
 	// Grass map source channel (see packing above).
-	const uint InputChannelIndex = (GrassMapIndex + 2) % 4;
+	const uint InputChannelIndex = (Slice + 2) % 4;
 
 	// Grass maps
-	OutUnpackedGrassMaps[DispatchThreadId] = InPackedGrassMaps[InputCoords][InputChannelIndex];
+	OutUnpackedGrassMaps[uint3(WindowCoord, Slice)] = InPackedGrassMaps[InputCoords][InputChannelIndex];
 }
