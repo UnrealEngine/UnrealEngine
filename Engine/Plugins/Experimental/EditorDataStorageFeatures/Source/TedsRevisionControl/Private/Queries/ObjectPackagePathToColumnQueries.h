@@ -20,6 +20,7 @@ class UTypedElementUObjectPackagePathFactory : public UEditorDataStorageFactory
 public:
 	~UTypedElementUObjectPackagePathFactory() override = default;
 
+	void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
