@@ -96,18 +96,15 @@ uint32 GetRefractionOffsetQuality(EShaderPlatform InPlatform)
 	return CVarRefractionOffsetQualityPlatform.Get(InPlatform);
 }
 
-int32 FSceneRenderer::GetRefractionQuality(const FSceneViewFamily& ViewFamily)
+int32 GetGlobalRefractionQuality()
 {
 	static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RefractionQuality"));
+	return ICVar->GetValueOnAnyThread();
+}
 
-	int32 Value = 0;
-
-	if (ViewFamily.EngineShowFlags.Refraction)
-	{
-		Value = ICVar->GetValueOnRenderThread();
-	}
-
-	return Value;
+int32 FSceneRenderer::GetRefractionQuality(const FSceneViewFamily& ViewFamily)
+{
+	return ViewFamily.EngineShowFlags.Refraction ? GetGlobalRefractionQuality() : 0;
 }
 
 void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View)
@@ -1021,6 +1018,12 @@ static bool ShouldDraw(const FMaterial& Material)
 void FDistortionMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	if (!ShouldDraw(Material))
+	{
+		return;
+	}
+
+	// If refraction effects are disabled then don't precache distortion PSOs
+	if (GetGlobalRefractionQuality() == 0)
 	{
 		return;
 	}

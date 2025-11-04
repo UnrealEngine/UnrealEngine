@@ -34,7 +34,7 @@ static TAutoConsoleVariable<bool> CVarCustomDepthEnableFastClear(
 
 static TAutoConsoleVariable<int32> CVarPSOPrecacheCustomDepth(
 	TEXT("r.PSOPrecache.CustomDepth"),
-	1,
+	2,
 	TEXT("Also Precache PSOs with for custom depth pass.")  \
 	TEXT(" 0: No PSOs are compiled for this pass.\n") \
 	TEXT(" 1: PSOs are compiled for all primitives which explicitly request custom depth rendering (default).\n") \
