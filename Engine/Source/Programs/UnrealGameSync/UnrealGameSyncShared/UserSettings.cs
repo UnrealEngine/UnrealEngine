@@ -6,7 +6,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -393,7 +395,7 @@ namespace UnrealGameSync
 		// The currently selected project, relative to the root directory
 		public string ProjectPath { get; set; } = String.Empty;
 
-		// The currently selected preset
+		[Obsolete("This property is obsolete. Use UserProjectSettings:Preset instead.", false)]
 		public string Preset { get; set; } = String.Empty;
 		
 		// Workspace specific SyncFilters
@@ -473,13 +475,53 @@ namespace UnrealGameSync
 		[JsonIgnore]
 		public FileReference ConfigFile { get; private set; } = null!;
 
-		public List<ConfigObject> BuildSteps { get; init; } = new List<ConfigObject>();
-		public FilterType FilterType { get; set; }
-		public HashSet<string> FilterBadges { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		[JsonIgnore]
 		public List<string> RequiredBadges { get; init; } = new List<string>();
 
-		static readonly object _syncRoot = new object();
+		[JsonPropertyName("BuildSteps")]
+		public List<ConfigObject> BuildSteps { get; init; } = new List<ConfigObject>();
+
+		[JsonPropertyName("FilterType")]
+		public FilterType FilterType { get; set; }
+
+		[JsonPropertyName("FilterBadges")]
+		public HashSet<string> FilterBadges { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+		[JsonPropertyName("Preset")]
+		public string Preset { get; set; } = String.Empty;
+
+		[JsonPropertyName("Version")]
+		public string Version { get; set; } = String.Empty;
+
+		private static readonly object s_syncRoot = new object();
+
+		private static string s_currentVersion = String.Empty;
+		public static string CurrentVersion()
+		{
+			if (!String.IsNullOrWhiteSpace(s_currentVersion))
+			{
+				return s_currentVersion;
+			}
+
+			Queue<PropertyInfo> properties = new Queue<PropertyInfo>(typeof(UserProjectSettings).GetProperties());
+			StringBuilder sb = new StringBuilder();
+			while (properties.TryDequeue(out PropertyInfo? prop))
+			{
+				JsonPropertyNameAttribute? attribute = prop.GetCustomAttribute<JsonPropertyNameAttribute>();
+				if (attribute != null)
+				{
+					sb.AppendLine(attribute.Name);
+				}
+			}
+
+			using SHA256 hasher = SHA256.Create();
+			byte[] inputBytes = System.Text.Encoding.ASCII.GetBytes(sb.ToString());
+			byte[] hashBytes = hasher.ComputeHash(inputBytes);
+
+			s_currentVersion = Convert.ToHexString(hashBytes);
+
+			return s_currentVersion;
+		}
 
 		private UserProjectSettings()
 		{
@@ -518,10 +560,12 @@ namespace UnrealGameSync
 			}
 		}
 
-		void SaveInternal()
+		private void SaveInternal()
 		{
-			lock (_syncRoot)
+			lock (s_syncRoot)
 			{
+				Version = CurrentVersion();
+				// save the file with the current version
 				Utility.SaveJson(ConfigFile, this);
 			}
 		}

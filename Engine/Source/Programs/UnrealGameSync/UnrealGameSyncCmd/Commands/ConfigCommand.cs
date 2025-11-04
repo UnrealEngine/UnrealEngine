@@ -16,10 +16,10 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger!;
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			if (!context.Arguments.GetUnusedArguments().Any())
+			if (!context.Arguments!.GetUnusedArguments().Any())
 			{
 				ProcessStartInfo startInfo = new ProcessStartInfo();
 				startInfo.FileName = settings.ConfigFile.FullName;
@@ -36,7 +36,7 @@ namespace UnrealGameSyncCmd.Commands
 			{
 				ConfigCommandOptions options = new ConfigCommandOptions();
 				context.Arguments.ApplyTo(options);
-				context.Arguments.CheckAllArgumentsUsed(context.Logger);
+				context.Arguments.CheckAllArgumentsUsed(logger);
 
 				options.ApplyTo(settings);
 				settings.Save(logger);

@@ -306,6 +306,32 @@ namespace UnrealGameSync
 			_projectSettings = settings.FindOrAddProjectSettings(openProjectInfo.ProjectInfo, openProjectInfo.WorkspaceSettings, _logger);
 			_hordeClient = serviceProvider.GetService<IHordeClient>();
 
+			if (String.IsNullOrWhiteSpace(_projectSettings.Version))
+			{
+				_projectSettings.Preset = _workspaceSettings.Preset;
+				_projectSettings.Save(_logger);
+			}
+
+			string? newPreset = null;
+			// update the default preset
+			if (ConfigUtils.GetDefaultPreset(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, out string preset))
+			{
+				newPreset = preset;
+			}
+
+			// verify that the selected preset exists
+			else if (!ConfigUtils.IsPresetAvailable(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, _projectSettings.Preset))
+			{
+				newPreset = String.Empty;
+			}
+
+			if (newPreset != null)
+			{
+				_workspaceSettings.Preset = newPreset;
+				_projectSettings.Preset = newPreset;
+				_projectSettings.Save(_logger);
+			}
+
 			_reviewTags.Clear();
 			_preflightTags.Clear();
 
@@ -1055,7 +1081,7 @@ namespace UnrealGameSync
 				}
 			}
 
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 
 			WorkspaceUpdateContext context = new WorkspaceUpdateContext(changeNumber, options, GetEditorBuildConfig(), combinedSyncFilter, _projectSettings.BuildSteps, null);
 			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !ProjectInfo.IsUEFNProject)
@@ -6256,7 +6282,7 @@ namespace UnrealGameSync
 				extraSafeToDeleteExtensions = "";
 			}
 
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
 			List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, options, combinedSyncFilter);
@@ -6612,7 +6638,7 @@ namespace UnrealGameSync
 
 		private void OptionsContextMenu_SyncFilter_Click(object sender, EventArgs e)
 		{
-			using SyncFilter filter = new SyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			using SyncFilter filter = new SyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 			if (filter.ShowDialog() == DialogResult.OK)
 			{
 				_settings.Global.Filter = filter.GlobalFilter;
@@ -6661,7 +6687,7 @@ namespace UnrealGameSync
 
 			using PresetsWindow presetWindow = new PresetsWindow(
 				GetSyncCategories(),
-				_workspaceSettings.Preset,
+				_projectSettings.Preset,
 				GetPresets(),
 				(Preset role) =>
 				{
@@ -6677,8 +6703,8 @@ namespace UnrealGameSync
 			presetWindow.FormBorderStyle = FormBorderStyle.FixedDialog;
 			if (presetWindow.ShowDialog() == DialogResult.OK)
 			{
-				_workspaceSettings.Preset = presetWindow.PresetName;
-				_workspaceSettings.Save(_logger);
+				_projectSettings.Preset = presetWindow.PresetName;
+				_projectSettings.Save(_logger);
 			}
 		}
 

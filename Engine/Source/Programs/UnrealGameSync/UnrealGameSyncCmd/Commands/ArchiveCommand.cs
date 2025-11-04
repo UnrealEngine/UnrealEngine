@@ -38,24 +38,20 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
-			context.Arguments.TryGetPositionalArgument(out string? _);
+			ILogger logger = context.Logger!;
+			context.Arguments!.TryGetPositionalArgument(out string? _);
 
 			ArchiveCommandOptions options = new ArchiveCommandOptions();
 			context.Arguments.ApplyTo(options);
 			context.Arguments.CheckAllArgumentsUsed();
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
-
-			WorkspaceStateWrapper state = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, settings, context.UserSettings, logger);
-
-			ProjectInfo projectInfo = new ProjectInfo(settings.RootDir, state.Current);
-			UserProjectSettings projectSettings = context.UserSettings.FindOrAddProjectSettings(projectInfo, settings, logger);
-
-			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(perforceClient, projectInfo, logger, CancellationToken.None);
-
-			List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, CancellationToken.None);
+			List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(
+				context.PerforceClient!, 
+				context.HordeClient!, 
+				context.CloudStorage, 
+				context.ProjectConfig!, 
+				context.WorkspaceState!.Current.ProjectIdentifier, 
+				CancellationToken.None);
 			List<IArchiveChannel> selected = GetSelectedArchiveChannels(context.GlobalSettings!, archives);
 
 			if (options.List)

@@ -29,10 +29,10 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger!;
 
 			UpgradeCommandOptions options = new UpgradeCommandOptions();
-			context.Arguments.ApplyTo(options);
+			context.Arguments!.ApplyTo(options);
 			string? targetDirStr = context.Arguments.GetStringOrDefault("-TargetDir=", null);
 			context.Arguments.CheckAllArgumentsUsed(logger);
 

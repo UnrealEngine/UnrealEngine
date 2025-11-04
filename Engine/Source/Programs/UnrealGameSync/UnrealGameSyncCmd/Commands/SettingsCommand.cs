@@ -24,9 +24,9 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger!;
 
-			SettingsCommandOptions options = context.Arguments.ApplyTo<SettingsCommandOptions>(logger);
+			SettingsCommandOptions options = context.Arguments!.ApplyTo<SettingsCommandOptions>(logger);
 			context.Arguments.CheckAllArgumentsUsed();
 
 			if (!String.IsNullOrWhiteSpace(options.Global))
@@ -45,9 +45,8 @@ namespace UnrealGameSyncCmd.Commands
 
 			if (!String.IsNullOrWhiteSpace(options.User))
 			{
-				UserWorkspaceSettings userWorkspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
 				logger.LogInformation("Writing user settings to {User}", options.User);
-				await WriteSettings(options.User, userWorkspaceSettings);
+				await WriteSettings(options.User, context.UserWorkspaceSettings!);
 			}
 		}
 

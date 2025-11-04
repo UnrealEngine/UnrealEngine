@@ -25,14 +25,13 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
-
+			ILogger logger = context.Logger!;
+			IPerforceConnection perforceClient = context.PerforceClient!;
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
 			ChangesCommandOptions options = new ChangesCommandOptions();
-			context.Arguments.ApplyTo(options);
-			context.Arguments.CheckAllArgumentsUsed(context.Logger);
+			context.Arguments!.ApplyTo(options);
+			context.Arguments!.CheckAllArgumentsUsed(logger);
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
 
 			List<ChangesRecord> changes = await perforceClient.GetChangesAsync(EpicGames.Perforce.ChangesOptions.None, options.Count, ChangeStatus.Submitted, $"//{settings.ClientName}/...");
 			foreach (IEnumerable<ChangesRecord> changesBatch in changes.Batch(10))

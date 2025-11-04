@@ -3,13 +3,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
 
 using EpicGames.Core;
-using EpicGames.Perforce;
 
 using UnrealGameSync;
 using UnrealGameSyncCmd.Utils;
@@ -62,25 +60,28 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			await Task.Run(() => ExecuteInternal(context));
+		}
 
-			UserWorkspaceSettings workspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(workspaceSettings, context.LoggerFactory);
-			WorkspaceStateWrapper workspaceState = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, workspaceSettings, context.UserSettings, logger);
-			ProjectInfo projectInfo = new ProjectInfo(workspaceSettings.RootDir, workspaceState.Current);
+		private static void ExecuteInternal(CommandContext context)
+		{
+			ILogger logger = context.Logger!;
+			UserWorkspaceSettings workspaceSettings = context.UserWorkspaceSettings!;
+			UserProjectSettings userProjectSettings = context.UserProjectSettings!;
+			WorkspaceStateWrapper workspaceState = context.WorkspaceState!;
+			ConfigFile projectConfig = context.ProjectConfig!;
 
-			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(perforceClient, projectInfo, logger, CancellationToken.None);
 			Dictionary<Guid, WorkspaceSyncCategory> syncCategories = ConfigUtils.GetSyncCategories(projectConfig);
 
-			FilterSettings globalFilter = context.UserSettings.Global.Filter;
+			FilterSettings globalFilter = context.UserSettings!.Global.Filter;
 			FilterSettings workspaceFilter = workspaceSettings.Filter;
 
 			IDictionary<string, Preset> roles = ConfigUtils.GetPresets(projectConfig, workspaceState.Current.ProjectIdentifier);
 
-			roles.TryGetValue(workspaceSettings.Preset, out Preset? role);
+			roles.TryGetValue(userProjectSettings.Preset, out Preset? role);
 
-			FilterCommandOptions options = context.Arguments.ApplyTo<FilterCommandOptions>(logger);
-			context.Arguments.CheckAllArgumentsUsed(context.Logger);
+			FilterCommandOptions options = context.Arguments!.ApplyTo<FilterCommandOptions>(logger);
+			context.Arguments.CheckAllArgumentsUsed(logger);
 
 			if (options.Global)
 			{
@@ -152,7 +153,7 @@ namespace UnrealGameSyncCmd.Commands
 				}
 			}
 
-			string[] filter = SyncFilterUtils.ReadSyncFilter(workspaceSettings, context.UserSettings, projectConfig, workspaceState.Current.ProjectIdentifier);
+			string[] filter = SyncFilterUtils.ReadSyncFilter(workspaceSettings, context.UserProjectSettings!, context.UserSettings, projectConfig, workspaceState.Current.ProjectIdentifier);
 
 			logger.LogInformation("");
 			logger.LogInformation("Combined view:");
@@ -162,7 +163,7 @@ namespace UnrealGameSyncCmd.Commands
 			}
 		}
 
-		static void ApplyCommandOptions(FilterSettings settings, FilterCommandOptions commandOptions, IEnumerable<WorkspaceSyncCategory> syncCategories, ILogger logger)
+		private static void ApplyCommandOptions(FilterSettings settings, FilterCommandOptions commandOptions, IEnumerable<WorkspaceSyncCategory> syncCategories, ILogger logger)
 		{
 			if (commandOptions.Reset)
 			{
@@ -207,7 +208,7 @@ namespace UnrealGameSyncCmd.Commands
 			settings.UprojectSpecificSln = commandOptions.UprojectSpecificSln ?? settings.UprojectSpecificSln;
 		}
 
-		static Guid GetCategoryId(string text, IEnumerable<WorkspaceSyncCategory> syncCategories)
+		private static Guid GetCategoryId(string text, IEnumerable<WorkspaceSyncCategory> syncCategories)
 		{
 			Guid id;
 			if (Guid.TryParse(text, out id))

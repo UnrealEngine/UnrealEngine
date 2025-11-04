@@ -20,16 +20,16 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger!;
 
 			// Get the positional argument indicating the file to look for
-			if (!context.Arguments.TryGetPositionalArgument(out string? providerIdentifier))
+			if (!context.Arguments!.TryGetPositionalArgument(out string? providerIdentifier))
 			{
 				throw new UserErrorException("Missing provider identifier to login to.");
 			}
 			context.Arguments.CheckAllArgumentsUsed();
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
 
 			// Find the valid config file paths
 			DirectoryInfo engineDir = DirectoryReference.Combine(settings.RootDir, "Engine").ToDirectoryInfo();

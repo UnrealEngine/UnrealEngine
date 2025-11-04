@@ -23,11 +23,11 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
-
+			ILogger logger = context.Logger!;
+			IPerforceConnection perforce = context.PerforceClient!;
 			// Get the positional argument indicating the file to look for
 			string? initName;
-			context.Arguments.TryGetPositionalArgument(out initName);
+			context.Arguments!.TryGetPositionalArgument(out initName);
 
 			// Get the config settings from the command line
 			InitCommandOptions options = new InitCommandOptions();
@@ -35,7 +35,6 @@ namespace UnrealGameSyncCmd.Commands
 			context.Arguments.CheckAllArgumentsUsed();
 
 			// Get the host name
-			using IPerforceConnection perforce = await PerforceConnectionUtils.ConnectAsync(options.ServerAndPort, options.UserName, null, context.LoggerFactory);
 			InfoRecord perforceInfo = await perforce.GetInfoAsync(InfoOptions.ShortOutput);
 			string hostName = perforceInfo.ClientHost ?? Dns.GetHostName();
 
@@ -50,7 +49,7 @@ namespace UnrealGameSyncCmd.Commands
 			}
 		}
 
-		static async Task InitNewClientAsync(IPerforceConnection perforce, string streamName, string hostName, InitCommandOptions options, UserSettings? globalSettings, ILogger logger)
+		private static async Task InitNewClientAsync(IPerforceConnection perforce, string streamName, string hostName, InitCommandOptions options, UserSettings? globalSettings, ILogger logger)
 		{
 			logger.LogInformation("Checking stream...");
 
@@ -121,7 +120,7 @@ namespace UnrealGameSyncCmd.Commands
 			logger.LogInformation("Initialized {ClientName} with root at {RootDir}", clientName, clientDir);
 		}
 
-		static DirectoryReference? TryParseRoot(string root)
+		private static DirectoryReference? TryParseRoot(string root)
 		{
 			try
 			{
@@ -133,7 +132,7 @@ namespace UnrealGameSyncCmd.Commands
 			}
 		}
 
-		static async Task InitExistingClientAsync(IPerforceConnection perforce, string hostName, InitCommandOptions options, UserSettings? globalSettings, ILogger logger)
+		private static async Task InitExistingClientAsync(IPerforceConnection perforce, string hostName, InitCommandOptions options, UserSettings? globalSettings, ILogger logger)
 		{
 			DirectoryReference currentDir = DirectoryReference.GetCurrentDirectory();
 
@@ -194,7 +193,7 @@ namespace UnrealGameSyncCmd.Commands
 			logger.LogInformation("Initialized workspace at {RootDir} for {ClientProject}", clientDir, settings.ClientProjectPath);
 		}
 
-		static async Task<List<ClientsRecord>> FindExistingClients(IPerforceConnection perforce, string hostName, DirectoryReference clientDir)
+		private static async Task<List<ClientsRecord>> FindExistingClients(IPerforceConnection perforce, string hostName, DirectoryReference clientDir)
 		{
 			List<ClientsRecord> matchingClients = new List<ClientsRecord>();
 

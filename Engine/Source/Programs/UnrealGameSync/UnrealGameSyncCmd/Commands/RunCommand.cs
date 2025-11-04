@@ -20,14 +20,17 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			await Task.Run(() => ExecuteInternal(context));
+		}
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
-			WorkspaceStateWrapper state = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, settings, context.UserSettings, logger);
-
-			ProjectInfo projectInfo = new ProjectInfo(settings.RootDir, state.Current);
-			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(perforceClient, projectInfo, logger, CancellationToken.None);
+		private static void ExecuteInternal(CommandContext context)
+		{
+			ILogger logger = context.Logger!;
+			IPerforceConnection perforceClient = context.PerforceClient!;
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
+			WorkspaceStateWrapper state = context.WorkspaceState!;
+			ProjectInfo projectInfo = context.ProjectInfo!;
+			ConfigFile projectConfig = context.ProjectConfig!;
 
 			FileReference receiptFile = ConfigUtils.GetEditorReceiptFile(projectInfo, projectConfig, EditorConfig);
 			logger.LogDebug("Receipt file: {Receipt}", receiptFile);
@@ -48,9 +51,9 @@ namespace UnrealGameSyncCmd.Commands
 			}
 			if (EditorConfig == BuildConfig.Debug || EditorConfig == BuildConfig.DebugGame)
 			{
-				launchArguments.Append(" -debug");
+				launchArguments.Add("-debug");
 			}
-			for (int idx = 0; idx < context.Arguments.Count; idx++)
+			for (int idx = 0; idx < context.Arguments!.Count; idx++)
 			{
 				if (!context.Arguments.HasBeenUsed(idx))
 				{

@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging;
 using EpicGames.Perforce;
 
 using UnrealGameSyncCmd.Options;
-using UnrealGameSyncCmd.Utils;
 
 namespace UnrealGameSyncCmd.Commands
 {
@@ -20,12 +19,11 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
-
-			ClientsCommandOptions options = context.Arguments.ApplyTo<ClientsCommandOptions>(logger);
+			ILogger logger = context.Logger!;
+			IPerforceConnection perforceClient = context.PerforceClient!;
+			ClientsCommandOptions options = context.Arguments!.ApplyTo<ClientsCommandOptions>(logger);
 			context.Arguments.CheckAllArgumentsUsed();
 
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(options.ServerAndPort, options.UserName, null, context.LoggerFactory);
 			InfoRecord info = await perforceClient.GetInfoAsync(InfoOptions.ShortOutput);
 
 			List<ClientsRecord> clients = await perforceClient.GetClientsAsync(EpicGames.Perforce.ClientsOptions.None, perforceClient.Settings.UserName);

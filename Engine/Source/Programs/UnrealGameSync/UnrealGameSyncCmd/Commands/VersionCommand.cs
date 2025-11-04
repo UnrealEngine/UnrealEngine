@@ -10,7 +10,7 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger!;
 
 			string version = VersionUtils.GetVersion();
 			logger.LogInformation("UnrealGameSync {Version}", version);

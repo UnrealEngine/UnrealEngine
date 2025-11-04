@@ -28,25 +28,27 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
-			context.Arguments.TryGetPositionalArgument(out string? target);
+			ILogger logger = context.Logger!;
+			IPerforceConnection perforceClient = context.PerforceClient!;
+			ProjectInfo projectInfo = context.ProjectInfo!;
+			ConfigFile projectConfig = context.ProjectConfig!;
+			UserProjectSettings projectSettings = context.UserProjectSettings!;
+			WorkspaceStateWrapper state = context.WorkspaceState!;
+
+			context.Arguments!.TryGetPositionalArgument(out string? target);
 
 			BuildCommandOptions options = new BuildCommandOptions();
 			context.Arguments.ApplyTo(options);
 			context.Arguments.CheckAllArgumentsUsed();
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
-			WorkspaceStateWrapper state = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, settings, context.UserSettings, logger);
-
-			ProjectInfo projectInfo = new ProjectInfo(settings.RootDir, state.Current);
-
-			UserProjectSettings projectSettings = context.UserSettings.FindOrAddProjectSettings(projectInfo, settings, logger);
-
-			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(perforceClient, projectInfo, logger, CancellationToken.None);
 			FileReference editorTarget = ConfigUtils.GetEditorTargetFile(projectInfo, projectConfig);
 
-			Dictionary<Guid, ConfigObject> buildStepObjects = ConfigUtils.GetDefaultBuildStepObjects(projectInfo, editorTarget.GetFileNameWithoutAnyExtensions(), EditorConfig, projectConfig, false);
+			Dictionary<Guid, ConfigObject> buildStepObjects = ConfigUtils.GetDefaultBuildStepObjects(
+				projectInfo, 
+				editorTarget.GetFileNameWithoutAnyExtensions(), 
+				EditorConfig, 
+				projectConfig, 
+				false);
 
 			if (context.GlobalSettings != null)
 			{
@@ -127,7 +129,7 @@ namespace UnrealGameSyncCmd.Commands
 				projectSettings.BuildSteps, steps);
 
 			WorkspaceUpdate update = new WorkspaceUpdate(updateContext);
-			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger, CancellationToken.None);
+			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, logger, CancellationToken.None);
 
 			if (result != WorkspaceUpdateResult.Success)
 			{
@@ -137,7 +139,7 @@ namespace UnrealGameSyncCmd.Commands
 
 		private static async Task<ToolUpdateMonitor?> GetToolsMonitor(ILogger logger, CommandContext context, IPerforceConnection perforceClient)
 		{
-			ToolsCommandCommandOptions options = context.Arguments.ApplyTo<ToolsCommandCommandOptions>(logger);
+			ToolsCommandCommandOptions options = context.Arguments!.ApplyTo<ToolsCommandCommandOptions>(logger);
 			context.Arguments.CheckAllArgumentsUsed();
 
 			DirectoryReference dataFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync");

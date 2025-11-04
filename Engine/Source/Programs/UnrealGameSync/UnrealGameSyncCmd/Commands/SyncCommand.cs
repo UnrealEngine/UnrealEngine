@@ -44,13 +44,13 @@ namespace UnrealGameSyncCmd.Commands
 
 	internal class SyncCommand : Command
 	{
-		static async Task<bool> IsCodeChangeAsync(IPerforceConnection perforce, int change)
+		private static async Task<bool> IsCodeChangeAsync(IPerforceConnection perforce, int change)
 		{
 			DescribeRecord describeRecord = await perforce.DescribeAsync(change);
 			return IsCodeChange(describeRecord);
 		}
 
-		static bool IsCodeChange(DescribeRecord describeRecord)
+		private static bool IsCodeChange(DescribeRecord describeRecord)
 		{
 			foreach (DescribeFileRecord file in describeRecord.Files)
 			{
@@ -64,24 +64,21 @@ namespace UnrealGameSyncCmd.Commands
 
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
-			context.Arguments.TryGetPositionalArgument(out string? changeString);
+			ILogger logger = context.Logger!;
+			UserProjectSettings projectSettings = context.UserProjectSettings!;
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
+			IPerforceConnection perforceClient = context.PerforceClient!;
+			WorkspaceStateWrapper state = context.WorkspaceState!;
+			ProjectInfo projectInfo = context.ProjectInfo!;
+			ConfigFile projectConfig = context.ProjectConfig!;
+			GlobalSettingsFile userSettings = context.UserSettings!;
+
+			context.Arguments!.TryGetPositionalArgument(out string? changeString);
+			changeString ??= "latest";
 
 			SyncCommandOptions syncOptions = new SyncCommandOptions();
 			context.Arguments.ApplyTo(syncOptions);
-
 			context.Arguments.CheckAllArgumentsUsed();
-
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
-			WorkspaceStateWrapper state = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, settings, context.UserSettings, logger);
-
-			changeString ??= "latest";
-
-			ProjectInfo projectInfo = new ProjectInfo(settings.RootDir, state.Current);
-			UserProjectSettings projectSettings = context.UserSettings.FindOrAddProjectSettings(projectInfo, settings, logger);
-
-			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(perforceClient, projectInfo, logger, CancellationToken.None);
 
 			bool syncLatest = String.Equals(changeString, "latest", StringComparison.OrdinalIgnoreCase);
 
@@ -120,10 +117,10 @@ namespace UnrealGameSyncCmd.Commands
 			{
 				options |= WorkspaceUpdateOptions.Refilter;
 			}
-			options |= WorkspaceUpdateContext.GetOptionsFromConfig(context.UserSettings.Global, settings);
+			options |= WorkspaceUpdateContext.GetOptionsFromConfig(userSettings.Global, settings);
 			options |= WorkspaceUpdateOptions.RemoveFilteredFiles;
 
-			string[] syncFilter = SyncFilterUtils.ReadSyncFilter(settings, context.UserSettings, projectConfig, state.Current.ProjectIdentifier);
+			string[] syncFilter = SyncFilterUtils.ReadSyncFilter(settings, projectSettings, userSettings, projectConfig, state.Current.ProjectIdentifier);
 
 			using WorkspaceLock? workspaceLock = CreateWorkspaceLock(settings.RootDir);
 			if (workspaceLock != null && !await workspaceLock.TryAcquireAsync())
@@ -133,7 +130,7 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
-			updateContext.PerforceSyncOptions = context.UserSettings.Global.Perforce;
+			updateContext.PerforceSyncOptions = userSettings.Global.Perforce;
 
 			if (syncOptions.Binaries)
 			{
@@ -179,7 +176,7 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			WorkspaceUpdate update = new WorkspaceUpdate(updateContext);
-			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger, CancellationToken.None);
+			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger!, CancellationToken.None);
 			if (result == WorkspaceUpdateResult.FilesToClobber)
 			{
 				logger.LogWarning("The following files are modified in your workspace:");

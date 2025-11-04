@@ -37,26 +37,25 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger!;
 			if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
 				logger.LogInformation("This command is only available for Windows.");
 				return;
 			}
 
-			context.Arguments.TryGetPositionalArgument(out string? toolId);
+			context.Arguments!.TryGetPositionalArgument(out string? toolId);
 
 			ToolsCommandCommandOptions options = context.Arguments.ApplyTo<ToolsCommandCommandOptions>(logger);
 			context.Arguments.CheckAllArgumentsUsed();
-
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
 
 			if (context.GlobalSettings == null)
 			{
 				logger.LogError("Could not retrieve user settings.");
 				return;
 			}
+
+			IPerforceConnection perforceClient = context.PerforceClient!;
 
 			DirectoryReference dataFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync");
 			DirectoryReference.CreateDirectory(dataFolder);
@@ -72,10 +71,10 @@ namespace UnrealGameSyncCmd.Commands
 
 			if (launcherSettings.HordeServer != null)
 			{
-				services.AddHorde(options =>
+				services.AddHorde(opt =>
 				{
-					options.ServerUrl = new Uri(launcherSettings.HordeServer);
-					options.AllowAuthPrompt = false;
+					opt.ServerUrl = new Uri(launcherSettings.HordeServer);
+					opt.AllowAuthPrompt = false;
 				});
 			}
 

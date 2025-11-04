@@ -130,7 +130,7 @@ namespace UnrealGameSync
 						try
 						{
 							projectConfig.Parse(lines.ToArray(), projectIdentifier);
-							logger.LogDebug("Read config file from {DepotFile}", fileRecord.DepotFile);
+							logger.LogInformation("Read config file from {DepotFile}", fileRecord.DepotFile);
 						}
 						catch (Exception ex)
 						{
@@ -546,6 +546,55 @@ namespace UnrealGameSync
 				}
 			}
 			return uniqueIdToCategory;
+		}
+
+		public static bool IsPresetAvailable(ConfigFile? projectConfigFile, string projectIdentifier, string preset)
+		{
+			if (projectConfigFile == null || String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				return false;
+			}
+
+			IDictionary<string, Preset> presets = GetPresets(projectConfigFile, projectIdentifier);
+
+			return presets.ContainsKey(preset);
+		}
+
+		public static bool GetDefaultPreset(ConfigFile? projectConfigFile, string projectIdentifier, out string preset)
+		{
+			preset = String.Empty;
+
+			if (projectConfigFile == null || String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				return false;
+			}
+
+			if (TryGetProjectSetting(projectConfigFile, projectIdentifier, "DefaultPreset", out string? projectDefaultPreset))
+			{
+				IDictionary<string, Preset> presets = GetPresets(projectConfigFile, projectIdentifier);
+
+				using StringReader sr = new StringReader(projectDefaultPreset);
+				while (sr.Peek() != -1)
+				{
+					string? line = sr.ReadLine();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+					ConfigObject obj = new ConfigObject(line);
+
+					string configPreset = obj.GetValue("Name", String.Empty);
+					if (!presets.ContainsKey(configPreset) || String.IsNullOrWhiteSpace(configPreset))
+					{
+						continue;
+					}
+
+					preset = configPreset;
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		public static IDictionary<string, Preset> GetPresets(ConfigFile? projectConfigFile, string projectIdentifier)

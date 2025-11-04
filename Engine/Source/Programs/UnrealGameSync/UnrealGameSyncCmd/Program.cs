@@ -166,7 +166,9 @@ namespace UnrealGameSyncCmd
 				}
 
 				Command instance = (Command)Activator.CreateInstance(command.Type)!;
-				await instance.ExecuteAsync(new CommandContext(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage));
+				using CommandContext commandContext = await CommandContext.CreateAsync(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);
+
+				await instance.ExecuteAsync(commandContext!);
 				return 0;
 			}
 			catch (UserErrorException ex)
@@ -186,12 +188,12 @@ namespace UnrealGameSyncCmd
 			}
 		}
 
-		static bool IsUpgradeAvailable(GlobalSettingsFile settings, string version)
+		private static bool IsUpgradeAvailable(GlobalSettingsFile settings, string version)
 		{
 			return settings.Global.LatestVersion != null && !settings.Global.LatestVersion.Equals(version, StringComparison.OrdinalIgnoreCase);
 		}
 
-		static void PrintHelp()
+		private static void PrintHelp()
 		{
 			string appName = "UnrealGameSync Command-Line Tool";
 
@@ -215,7 +217,7 @@ namespace UnrealGameSyncCmd
 			}
 		}
 
-		static string GetUsage(CommandInfo commandInfo)
+		private static string GetUsage(CommandInfo commandInfo)
 		{
 			StringBuilder result = new StringBuilder(commandInfo.Usage);
 			if (commandInfo.OptionsType != null)
