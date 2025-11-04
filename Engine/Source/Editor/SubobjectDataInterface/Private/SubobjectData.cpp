@@ -98,6 +98,10 @@ void FSubobjectData::Initialize(TInstancedStruct<FSubobjectDataSubsystemContextD
 
 	ContextData = MoveTemp(InContextData);
 	ParentObjectHandle = ParentHandle;
+	if (ParentHandle.IsValid())
+	{
+		ParentHandle.GetData()->AddChildHandleOnly(GetHandle());
+	}
 }
 
 bool FSubobjectData::CanEdit() const
@@ -996,6 +1000,15 @@ void FSubobjectData::DisposeUnsafe()
 {
 	Handle = FSubobjectDataHandle();
 	ParentObjectHandle = FSubobjectDataHandle();
+}
+
+void FSubobjectData::DisconnectFromParent()
+{
+	if (ParentObjectHandle.IsValid())
+	{
+		ParentObjectHandle.GetData()->RemoveChildHandleOnly(GetHandle());
+	}
+	ParentObjectHandle = FSubobjectDataHandle::InvalidHandle;
 }
 
 const UObject* FSubobjectData::GetObject(bool bEvenIfPendingKill) const
