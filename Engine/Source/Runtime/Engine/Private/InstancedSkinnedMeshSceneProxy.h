@@ -105,7 +105,6 @@ public:
 
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override
 	{
-		checkNoEntry();
 	}
 #endif
 
