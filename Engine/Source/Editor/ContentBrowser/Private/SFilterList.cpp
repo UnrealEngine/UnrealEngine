@@ -5,6 +5,7 @@
 
 #include "Algo/AnyOf.h"
 #include "AssetRegistry/ARFilter.h"
+#include "ContentBrowserCommands.h"
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserDataSubsystem.h"
@@ -12,6 +13,7 @@
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
 #include "ContentBrowserMenuContexts.h"
+#include "ContentBrowserModule.h"
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
 #include "Filters.h"
@@ -69,7 +71,7 @@ void SFilterList::Construct( const FArguments& InArgs )
 	OnFilterBarLayoutChanging = InArgs._OnFilterBarLayoutChanging;
 	this->OnFilterChanged = InArgs._OnFilterChanged;
 	this->ActiveFilters = InArgs._FrontendFilters;
-	InitialClassFilters = InArgs._InitialClassFilters; 
+	InitialClassFilters = InArgs._InitialClassFilters;
 
 	TSharedPtr<FFrontendFilterCategory> DefaultCategory = MakeShareable( new FFrontendFilterCategory(LOCTEXT("FrontendFiltersCategory", "Other Filters"), LOCTEXT("FrontendFiltersCategoryTooltip", "Filter assets by all filters in this category.")) );
 	
@@ -151,6 +153,7 @@ void SFilterList::Construct( const FArguments& InArgs )
 	Args._FilterMenuName = FName("ContentBrowser.FilterMenu");
 	Args._DefaultMenuExpansionCategory = InArgs._DefaultMenuExpansionCategory;
 	Args._bUseSectionsForCustomCategories = InArgs._bUseSectionsForCustomCategories;
+	Args._CommandList = InArgs._CommandList;
 
 	SAssetFilterBar<FAssetFilterType>::Construct(Args);
 
@@ -464,6 +467,16 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 					FIsActionChecked::CreateSP(this, &SFilterList::IsFilteringPathsRecursively)),
 				EUserInterfaceActionType::ToggleButton
 			);
+
+			// Add filter by selection if command is mapped in the command list
+			if (const TSharedPtr<FUICommandList> CommandList = CommandListWeak.Pin())
+			{
+				const FContentBrowserCommands& ContentBrowserCommands = FContentBrowserCommands::Get();
+				if (CommandList->IsActionMapped(ContentBrowserCommands.FilterBySelection))
+				{
+					ManageSection->AddMenuEntry(ContentBrowserCommands.FilterBySelection);
+				}
+			}
 		}
 
 		FToolMenuSection& DisplaySection = Menu->AddSection(
@@ -657,6 +670,15 @@ void SFilterList::ToggleFilterPathsRecursively()
 	SetFilterPathsRecursively(!bFilterPathsRecursively);
 }
 
+void SFilterList::SetActiveFilters(TConstArrayView<FTopLevelAssetPath> InFilters)
+{
+	RemoveAllFilters();
+	for (const FTopLevelAssetPath& FilterAssetPath : InFilters)
+	{
+		SetAssetTypeFilterCheckState(FilterAssetPath, ECheckBoxState::Checked, /** Enabled */true);
+	}
+}
+
 TSharedPtr<SWidget> SFilterList::GetActiveFilterContainer() const
 {
 	if (HorizontalFilterBox.IsValid() && HorizontalFilterBox->GetChildren()->Num() > 0)
@@ -835,7 +857,7 @@ void SFilterList::SaveSettingsInternal(FFilterBarSettings* InSettingsToSave)
 	InstanceSettings->Empty();
 	SharedSettings->Empty();
 
-	// Save all the programatically added filters normally
+	// Save all the programmatically added filters normally
 	SaveFilters(InstanceSettings);
 
 	/** For each custom text filter: Save the filterdata into the common settings, so that all instances that use it
@@ -962,7 +984,7 @@ void SFilterList::LoadSettings(const FName& InInstanceName)
 	const FFilterBarSettings* InstanceSettings = UFilterBarConfig::Get()->FilterBars.Find(InInstanceName);
 	const FFilterBarSettings* SharedSettings = UFilterBarConfig::Get()->FilterBars.Find(SharedIdentifier);
 
-	// Load the filters specified programatically normally
+	// Load the filters specified programmatically normally
 	LoadFilters(InstanceSettings);
 
 	// Load the custom text filters from the shared settings

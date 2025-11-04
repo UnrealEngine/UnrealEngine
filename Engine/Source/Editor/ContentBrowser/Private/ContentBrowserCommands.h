@@ -16,7 +16,6 @@ class FContentBrowserCommands
 	: public TCommands<FContentBrowserCommands>
 {
 public:
-
 	static const FName GenericCommandsName;
 
 	/** Default constructor. */
@@ -24,13 +23,9 @@ public:
 		: TCommands<FContentBrowserCommands>(TEXT("ContentBrowser"), NSLOCTEXT( "ContentBrowser", "ContentBrowser", "Content Browser" ), (FInputBindingManager::Get().GetContextByName(GenericCommandsName).IsValid() ? GenericCommandsName : NAME_None), FAppStyle::GetAppStyleSetName())
 	{ }
 
-public:
-
-	//~ TCommands interface
-
+	//~ Begin TCommands
 	virtual void RegisterCommands() override;
-
-public:
+	//~ End TCommands
 
 	TSharedPtr<FUICommandInfo> CreateNewFolder;
 	TSharedPtr<FUICommandInfo> OpenAssetsOrFolders;
@@ -45,4 +40,5 @@ public:
 	TSharedPtr<FUICommandInfo> GridViewShortcut;
 	TSharedPtr<FUICommandInfo> ListViewShortcut;
 	TSharedPtr<FUICommandInfo> ColumnViewShortcut;
+	TSharedPtr<FUICommandInfo> FilterBySelection;
 };

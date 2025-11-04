@@ -233,6 +233,9 @@ public:
 
 		/** If true, adds custom categories as sections (expanded) vs. as sub-menus */
 		SLATE_ARGUMENT(bool, bUseSectionsForCustomCategories)
+
+		/** The command list provided to the filter context menu */
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
 	
 	SLATE_END_ARGS()
 
@@ -247,6 +250,7 @@ public:
 		FilterMenuName = InArgs._FilterMenuName;
 		FilterBarIdentifier = InArgs._FilterBarIdentifier;
 		DefaultMenuExpansionCategory = InArgs._DefaultMenuExpansionCategory;
+		CommandListWeak = InArgs._CommandList;
 		
 		typename SBasicFilterBar<FilterType>::FArguments Args;
 		Args._OnFilterChanged = InArgs._OnFilterChanged;
@@ -374,11 +378,11 @@ protected:
 		SaveConfig();
 	}
 
-	/** Save all the custom filters (created programatically) into the specified config */
+	/** Save all the custom filters (created programmatically) into the specified config */
 	void SaveFilters(FFilterBarSettings* FilterBarConfig)
 	{
 		/* For the remaining (custom and type) filters, go through the currently active (i.e visible in the filter bar)
-		 * ones to save their state, since they will be added to the filter bar programatically every time
+		 * ones to save their state, since they will be added to the filter bar programmatically every time
 		 */
 		for ( const TSharedPtr<SFilter> Filter : this->Filters )
 		{
@@ -436,7 +440,7 @@ protected:
 		}
 	}
 	
-	/** Load all the custom filters (created programatically) from the specified config */
+	/** Load all the custom filters (created programmatically) from the specified config */
 	void LoadFilters(const FFilterBarSettings* FilterBarConfig)
 	{
 		// Load all the custom filters (i.e FrontendFilters)
@@ -1059,7 +1063,7 @@ protected:
 			}));
 		}
 
-		FToolMenuContext ToolMenuContext(CreateAssetFilterBarContext());
+		const FToolMenuContext ToolMenuContext(CommandListWeak.Pin(), TSharedPtr<FExtender>(), CreateAssetFilterBarContext());
 		return UToolMenus::Get()->GenerateWidget(FilterMenuName, ToolMenuContext);
 	} 
 
@@ -1245,6 +1249,9 @@ protected:
 	}
 
 protected:
+	/** The command list we bind to */
+	TWeakPtr<FUICommandList> CommandListWeak;
+
 	/** A copy of all AssetFilters in this->Filters for convenient access */
 	TArray< TSharedRef<SAssetFilter> > AssetFilters;
 

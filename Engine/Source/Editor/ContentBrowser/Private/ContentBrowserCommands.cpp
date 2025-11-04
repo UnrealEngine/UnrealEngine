@@ -23,6 +23,7 @@ void FContentBrowserCommands::RegisterCommands()
 	UI_COMMAND(SaveAllCurrentFolder, "Save All", "Save All in current folder", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ResaveAllCurrentFolder, "Resave All", "Resave all assets contained in the current folder", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(EditPath, "Edit Path", "Edit the current content browser path", EUserInterfaceActionType::Button, FInputChord(EKeys::F4), FInputChord(EModifierKey::Control, EKeys::L));
+	UI_COMMAND(FilterBySelection, "Filter By Selection", "Apply a filter based on the asset types of the current selection of the content browser", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::F));
 
 	// AssetView commands
 	UI_COMMAND(AssetViewCopyObjectPath, "Copy Selected Object Path", "Copy the selected object path", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::C));

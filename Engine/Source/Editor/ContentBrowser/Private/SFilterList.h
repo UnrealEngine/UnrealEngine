@@ -103,6 +103,9 @@ public:
 		/** If true, adds custom categories as sections (expanded) vs. as sub-menus */
 		SLATE_ARGUMENT(bool, bUseSectionsForCustomCategories)
 
+		/** The command list provided to the filter context menu */
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -177,6 +180,9 @@ public:
 	/** Toggle whether the filters are being applied to paths recursively */
 	void ToggleFilterPathsRecursively();
 
+	/** Set the active asset filters for this filter list */
+	void SetActiveFilters(TConstArrayView<FTopLevelAssetPath> InFilters);
+
 	/** Returns a pointer to the active filter container widget (Horizontal or Vertical), nullptr if neither is active */
 	TSharedPtr<SWidget> GetActiveFilterContainer() const;
 
@@ -215,7 +221,6 @@ private:
 	bool RestoreCustomTextFilterState(const FCustomTextFilterState& InFilterState);
 	
 private:
-
 	/** List of classes that our filters must match */
 	TArray<UClass*> InitialClassFilters;
 

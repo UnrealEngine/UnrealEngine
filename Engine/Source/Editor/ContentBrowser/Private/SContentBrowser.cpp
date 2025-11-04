@@ -427,59 +427,67 @@ void SContentBrowser::BindCommands()
 {
 	Commands = TSharedPtr< FUICommandList >(new FUICommandList);
 
-	Commands->MapAction(FGenericCommands::Get().Rename, FUIAction(
+	FContentBrowserCommands& ContentBrowserCommands = FContentBrowserCommands::Get();
+	FGenericCommands& GenericCommands = FGenericCommands::Get();
+
+	Commands->MapAction(GenericCommands.Rename, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleRenameCommand),
 		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleRenameCommandCanExecute)
 	));
 
-	Commands->MapAction(FGenericCommands::Get().Delete, FUIAction(
+	Commands->MapAction(GenericCommands.Delete, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleDeleteCommandExecute),
 		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleDeleteCommandCanExecute)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().OpenAssetsOrFolders, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.OpenAssetsOrFolders, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleOpenAssetsOrFoldersCommandExecute)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().PreviewAssets, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.PreviewAssets, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandlePreviewAssetsCommandExecute)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().CreateNewFolder, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.CreateNewFolder, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleCreateNewFolderCommandExecute)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().GoUpToParentFolder, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.GoUpToParentFolder, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleGoUpToParentFolder),
 		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleCanGoUpToParentFolder)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().SaveSelectedAsset, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.SaveSelectedAsset, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleSaveAssetCommand),
 		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleSaveAssetCommandCanExecute)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().SaveAllCurrentFolder, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.SaveAllCurrentFolder, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleSaveAllCurrentFolderCommand)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().ResaveAllCurrentFolder, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.ResaveAllCurrentFolder, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleResaveAllCurrentFolderCommand)
 	));
 
-	Commands->MapAction(FContentBrowserCommands::Get().EditPath, FUIAction(
+	Commands->MapAction(ContentBrowserCommands.EditPath, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::EditPathCommand)
+	));
+
+	Commands->MapAction(ContentBrowserCommands.FilterBySelection, FUIAction(
+		FExecuteAction::CreateSP(this, &SContentBrowser::HandleFilterBySelectionCommandExecute),
+		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleFilterBySelectionCommandCanExecute)
 	));
 
 	// Allow extenders to add commands
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	TArray<FContentBrowserCommandExtender> CommmandExtenderDelegates = ContentBrowserModule.GetAllContentBrowserCommandExtenders();
+	TArray<FContentBrowserCommandExtender> CommandExtenderDelegates = ContentBrowserModule.GetAllContentBrowserCommandExtenders();
 
-	for (int32 i = 0; i < CommmandExtenderDelegates.Num(); ++i)
+	for (int32 i = 0; i < CommandExtenderDelegates.Num(); ++i)
 	{
-		if (CommmandExtenderDelegates[i].IsBound())
+		if (CommandExtenderDelegates[i].IsBound())
 		{
-			CommmandExtenderDelegates[i].Execute(Commands.ToSharedRef(), FOnContentBrowserGetSelection::CreateSP(this, &SContentBrowser::GetSelectionState));
+			CommandExtenderDelegates[i].Execute(Commands.ToSharedRef(), FOnContentBrowserGetSelection::CreateSP(this, &SContentBrowser::GetSelectionState));
 		}
 	}
 
@@ -942,6 +950,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 {
 	// Create the Filter Bar Widget
 	LegacyContentSourceWidgets->FilterListPtr = SNew(SFilterList)
+					.CommandList(Commands)
 					.OnFilterChanged(this, &SContentBrowser::OnFilterChanged)
 					.Visibility((Config != nullptr ? Config->bCanShowFilters : true) ? EVisibility::Visible : EVisibility::Collapsed)
 					.FrontendFilters(FrontendFilters)
@@ -3851,6 +3860,40 @@ FReply SContentBrowser::ForwardClicked()
 	HistoryManager.GoForward();
 
 	return FReply::Handled();
+}
+
+bool SContentBrowser::HandleFilterBySelectionCommandCanExecute() const
+{
+	if (!LegacyContentSourceWidgets.IsValid() || !LegacyContentSourceWidgets->FilterListPtr.IsValid())
+	{
+		return false;
+	}
+
+	const TArray<FAssetData> SelectedAssets = LegacyContentSourceWidgets->AssetViewPtr->GetSelectedAssets();
+	return !SelectedAssets.IsEmpty();
+}
+
+void SContentBrowser::HandleFilterBySelectionCommandExecute()
+{
+	if (!LegacyContentSourceWidgets.IsValid() || !LegacyContentSourceWidgets->FilterListPtr.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FAssetData> SelectedAssets = LegacyContentSourceWidgets->AssetViewPtr->GetSelectedAssets();
+	if (SelectedAssets.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FTopLevelAssetPath> SelectedAssetPaths;
+	SelectedAssetPaths.Reserve(SelectedAssets.Num());
+	for (const FAssetData& SelectedAsset : SelectedAssets)
+	{
+		SelectedAssetPaths.Add(SelectedAsset.AssetClassPath);
+	}
+
+	LegacyContentSourceWidgets->FilterListPtr->SetActiveFilters(SelectedAssetPaths);
 }
 
 bool SContentBrowser::HandleRenameCommandCanExecute() const

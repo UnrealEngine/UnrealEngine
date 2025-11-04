@@ -443,6 +443,12 @@ private:
 	/** Handler for clicking the history forward button */
 	FReply ForwardClicked();
 
+	/** Handler to check if filter by selection command is allowed */
+	bool HandleFilterBySelectionCommandCanExecute() const;
+
+	/** Handler for filter by selection */
+	void HandleFilterBySelectionCommandExecute();
+
 	/** Handler to check to see if a rename command is allowed */
 	bool HandleRenameCommandCanExecute() const;
 
@@ -680,7 +686,10 @@ private:
 	
 private:
 
-	/** Struct that contains the widgets used by content browser's default layout (i.e Legacy Content Source) */
+	/**
+	 * Struct that contains the widgets used by content browser's default layout (i.e Legacy Content Source)
+	 * ContentBrowser 2.0 will use TEDS, this is moved here but is still in use and correct while Content Browser refactor is on hold
+	 */
 	struct FLegacyContentSourceWidgets
 	{
 		/** The context menu manager for the path view */

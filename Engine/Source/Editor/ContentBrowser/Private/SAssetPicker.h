@@ -135,6 +135,12 @@ private:
 	/** Returns true if the user is able to execute a rename request */
 	bool CanExecuteRenameRequested();
 
+	/** Returns true if the user is able to execute filter by selection request */
+	bool CanFilterBySelection();
+
+	/** Executes command and applies filters based on active selection */
+	void OnFilterBySelection();
+
 	/** Bind our UI commands */
 	void BindCommands();
 

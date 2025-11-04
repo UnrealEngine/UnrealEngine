@@ -8,7 +8,9 @@
 #include "AssetThumbnail.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
+#include "ContentBrowserCommands.h"
 #include "ContentBrowserDataFilter.h"
+#include "ContentBrowserDataSource.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
@@ -224,6 +226,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		}		
 		
 		SAssignNew(FilterListPtr, SFilterList)
+			.CommandList(Commands)
 			.OnFilterChanged(this, &SAssetPicker::OnFilterChanged)
 			.FrontendFilters(FrontendFilters)
 			.InitialClassFilters(FilterClassList)
@@ -816,6 +819,40 @@ bool SAssetPicker::CanExecuteRenameRequested()
 	return ContentBrowserUtils::CanRenameFromAssetView(AssetViewPtr);
 }
 
+bool SAssetPicker::CanFilterBySelection()
+{
+	if (!AssetViewPtr.IsValid() || !FilterListPtr.IsValid())
+	{
+		return false;
+	}
+
+	const TArray<FContentBrowserItem> SelectedItems = AssetViewPtr->GetSelectedItems();
+	return !SelectedItems.IsEmpty();
+}
+
+void SAssetPicker::OnFilterBySelection()
+{
+	if (!AssetViewPtr.IsValid() || !FilterListPtr.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FContentBrowserItem> SelectedItems = AssetViewPtr->GetSelectedItems();
+
+	TArray<FTopLevelAssetPath> AssetPaths;
+	AssetPaths.Reserve(SelectedItems.Num());
+	for (const FContentBrowserItem& SelectedItem : SelectedItems)
+	{
+		FContentBrowserItemDataAttributeValue AttributeValue = SelectedItem.GetItemAttribute(ContentBrowserItemAttributes::ItemTypeName);
+		if (AttributeValue.IsValid())
+		{
+			AssetPaths.Add(FTopLevelAssetPath(AttributeValue.GetValueString()));
+		}
+	}
+
+	FilterListPtr->SetActiveFilters(AssetPaths);
+}
+
 void SAssetPicker::ExecuteRenameCommand()
 {
 	if (Commands.IsValid())
@@ -832,6 +869,14 @@ void SAssetPicker::BindCommands()
 		FExecuteAction::CreateSP( this, &SAssetPicker::OnRenameRequested ),
 		FCanExecuteAction::CreateSP( this, &SAssetPicker::CanExecuteRenameRequested )
 		));
+
+	Commands->MapAction(
+		FContentBrowserCommands::Get().FilterBySelection,
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SAssetPicker::OnFilterBySelection),
+			FCanExecuteAction::CreateSP(this, &SAssetPicker::CanFilterBySelection)
+		)
+	);
 }
 
 void SAssetPicker::LoadSettings()
