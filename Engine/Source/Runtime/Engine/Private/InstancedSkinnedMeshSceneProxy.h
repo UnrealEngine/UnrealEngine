@@ -150,7 +150,14 @@ public:
 
 	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const override
 	{
-		return FDesiredLODLevel::CreateFirst(GetCurrentFirstLODIdx_Internal());
+		if (bUseGpuLodSelection)
+		{
+			return FDesiredLODLevel::CreateFirst(GetCurrentFirstLODIdx_Internal());
+		}
+		else
+		{
+			return Super::GetDesiredLODLevel_RenderThread(View);
+		}
 	}
 
 private:
