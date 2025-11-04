@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AvaMaterialModule.h"
+#include "AvaActorMaterialBridge.h"
+#include "AvaDecalComponentMaterialBridge.h"
+#include "AvaMaterialBridge.h"
+#include "AvaMaterialBridgeRegistry.h"
+#include "AvaPrimitiveComponentMaterialBridge.h"
+#include "Modules/ModuleManager.h"
+
+IMPLEMENT_MODULE(FAvaMaterialModule, AvalancheMaterial)
+
+void FAvaMaterialModule::StartupModule()
+{
+	UE::Ava::FMaterialBridgeRegistry& MaterialBridgeRegistry = UE::Ava::FMaterialBridgeRegistry::GetMutable();
+
+	// Register built-in material bridges
+	MaterialBridgeRegistry.Register<UE::Ava::FActorMaterialBridge>();
+	MaterialBridgeRegistry.Register<UE::Ava::FPrimitiveComponentMaterialBridge>();
+	MaterialBridgeRegistry.Register<UE::Ava::FDecalComponentMaterialBridge>();
+}
