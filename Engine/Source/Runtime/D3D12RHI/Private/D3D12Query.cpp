@@ -344,8 +344,3 @@ bool FD3D12DynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint64
 	OutResult = *Query->Result;
 	return true;
 }
-
-/*=============================================================================
- * class FD3D12BufferedGPUTiming
- *=============================================================================*/
-

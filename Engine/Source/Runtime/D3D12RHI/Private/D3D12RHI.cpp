@@ -522,21 +522,6 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 
 void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
-	// Close the GPU profiler frame
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("D3D12 EndFrame"),
-		[this](FD3D12ContextArray const& Contexts)
-	{
-		for (auto& Adapter : ChosenAdapters)
-		{
-			for (auto& Device : Adapter->GetDevices())
-			{
-				Device->GetGPUProfiler().EndFrame();
-			}
-		}
-	});
-#endif
-
 	for (auto& Adapter : ChosenAdapters)
 	{
 		Adapter->GetFrameFence().AdvanceTOP();
@@ -556,14 +541,10 @@ void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 				Device->GetDefaultBufferAllocator().BeginFrame(Contexts);
 				Device->GetTextureAllocator().BeginFrame(Contexts);
 
-#if D3D12_RHI_RAYTRACING
+			#if D3D12_RHI_RAYTRACING
 				// @todo dev-pr - explicit use of graphics context - nothing is synchronizing async compute - needs refactor
 				Device->GetRayTracingCompactionRequestHandler()->Update(*Contexts[ERHIPipeline::Graphics]->GetSingleDeviceContext(Device->GetGPUIndex()));
-#endif // D3D12_RHI_RAYTRACING
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-				Device->GetGPUProfiler().BeginFrame();
-#endif
+			#endif
 			}
 		}
 	});
@@ -607,7 +588,6 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 
 		Payload.Timing = CurrentTimingPerQueue.CreateNew(Payload.Queue);
 
-	#if RHI_NEW_GPU_PROFILER
 		ERHIPipeline Pipeline;
 		switch (Payload.Queue.QueueType)
 		{
@@ -630,7 +610,6 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 			, Args.StatsFrame
 		#endif
 		);
-	#endif
 	});
 
 	// Pump the interrupt queue to gather completed events

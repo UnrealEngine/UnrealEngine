@@ -17,7 +17,6 @@ enum class ED3D12QueryType
 	PipelineStats,
 	TimestampMicroseconds,
 	TimestampRaw,
-#if RHI_NEW_GPU_PROFILER
 
 	// Top-of-pipe GPU timestamp, converted to the CPU clock domain (i.e. relative to FPlatformTime::Cycles64())
 	ProfilerTimestampTOP,
@@ -25,12 +24,6 @@ enum class ED3D12QueryType
 	// Bottom-of-pipe GPU timestamp, converted to the CPU clock domain (i.e. relative to FPlatformTime::Cycles64())
 	ProfilerTimestampBOP,
 
-#else
-	CommandListBegin,
-	CommandListEnd,
-	IdleBegin,
-	IdleEnd,
-#endif
 	Occlusion
 };
 

@@ -109,7 +109,6 @@ public:
 	FD3D12ResidencySet* CloseResidencySet();
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
-#if RHI_NEW_GPU_PROFILER
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceProfilerEvent(TArgs&&... Args)
 	{
@@ -133,7 +132,6 @@ public:
 
 		Destination.Append(MoveTemp(State.EventStream));
 	}
-#endif
 
 private:
 	struct FInterfaces
@@ -312,10 +310,8 @@ private:
 		bool bLocalQueriesEnded = false;
 	#endif
 
-	#if RHI_NEW_GPU_PROFILER
 		UE::RHI::GPUProfiler::FEventStream EventStream;
 		TArray<UE::RHI::GPUProfiler::FEvent::FBeginWork*, TInlineAllocator<8>> BeginEvents;
-	#endif
 		
 	} State;
 };

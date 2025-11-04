@@ -96,13 +96,6 @@ void FD3D12CommandContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* Ve
 
 void FD3D12CommandContext::SetupDispatch(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext())
-	{
-		GetParentDevice()->RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-	}
-#endif
-
 	FlushPendingDescriptorUpdates();
 
 	CommitComputeShaderConstants();
@@ -1003,15 +996,6 @@ void FD3D12CommandContext::SetRenderTargetsAndClear(const FRHISetRenderTargetsIn
 #endif
 }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-void FD3D12CommandContext::RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
-{
-	FGPUTimingCalibrationTimestamp Timestamp = GetParentDevice()->GetCalibrationTimestamp(QueueType);
-	CalibrationQuery->CPUMicroseconds[GetGPUIndex()] = Timestamp.CPUMicroseconds;
-	CalibrationQuery->GPUMicroseconds[GetGPUIndex()] = Timestamp.GPUMicroseconds;
-}
-#endif
-
 // Primitive drawing.
 
 void FD3D12CommandContext::CommitNonComputeShaderConstants()
@@ -1173,13 +1157,6 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 
 void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimitives /* = 0 */, uint32 NumVertices /* = 0 */)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext() && Device->GetGPUProfiler().bTrackingEvents)
-	{
-		GetParentDevice()->RegisterGPUWork(NumPrimitives, NumVertices);
-	}
-#endif
-
 	FlushPendingDescriptorUpdates();
 
 	CommitGraphicsResourceTables();
@@ -1200,13 +1177,6 @@ void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimi
 
 void FD3D12CommandContext::SetupDispatchDraw(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext() && Device->GetGPUProfiler().bTrackingEvents)
-	{
-		GetParentDevice()->RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-	}
-#endif
-
 	FlushPendingDescriptorUpdates();
 
 	CommitGraphicsResourceTables();
@@ -1471,13 +1441,6 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 
 		ConditionalSplitCommandList();
 	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext())
-	{
-		GetParentDevice()->RegisterGPUWork(0);
-	}
-#endif
 
 	DEBUG_EXECUTE_COMMAND_LIST(this);
 }

@@ -16,7 +16,6 @@ D3D12Device.h: D3D12 Device Interfaces
 #include "D3D12Queue.h"
 #include "D3D12Resources.h"
 #include "D3D12Submission.h"
-#include "D3D12GPUProfiler.h"
 
 #include "Containers/LruCache.h"
 #include "Containers/SpscQueue.h"
@@ -72,28 +71,11 @@ public:
 	FD3D12Queue& Queue;
 	D3D12_QUERY_DATA_PIPELINE_STATISTICS PipelineStats {};
 
-#if RHI_NEW_GPU_PROFILER
 	// Timer calibration data
 	uint64 GPUFrequency = 0, GPUTimestamp = 0;
 	uint64 CPUFrequency = 0, CPUTimestamp = 0;
 
 	UE::RHI::GPUProfiler::FEventStream EventStream;
-
-#else
-
-	TArray<uint64> Timestamps;
-	int32 TimestampIndex = 0;
-	uint64 BusyCycles = 0;
-
-	uint64 GetCurrentTimestamp()  const { return Timestamps[TimestampIndex]; }
-	uint64 GetPreviousTimestamp() const { return Timestamps[TimestampIndex - 1]; }
-
-	bool HasMoreTimestamps() const { return TimestampIndex < Timestamps.Num(); }
-	bool IsStartingWork()    const { return (TimestampIndex & 0x01) == 0x00; }
-
-	void AdvanceTimestamp() { TimestampIndex++; }
-
-#endif
 
 	FD3D12Timing(FD3D12Queue& Queue);
 };
@@ -121,8 +103,6 @@ public:
 	FD3D12Payload*          PayloadToSubmit  = nullptr;
 	FD3D12CommandAllocator* BarrierAllocator = nullptr;
 	FD3D12QueryAllocator    BarrierTimestamps;
-
-	uint32 NumCommandListsInBatch = 0;
 
 	FD3D12BatchedPayloadObjects BatchedObjects;
 
@@ -162,9 +142,7 @@ public:
 	FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 QueueIndex);
 	~FD3D12Queue();
 
-#if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
-#endif
 
 private:
 	// Internal fence which may be used before calling ExecuteCommandLists
@@ -180,19 +158,7 @@ public:
 
 	ID3D12Device* GetDevice();
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ GPUProfilingData.RegisterGPUWork(NumPrimitives, NumVertices); }
-	void RegisterGPUDispatch(FIntVector GroupCount)	                        { GPUProfilingData.RegisterGPUDispatch(GroupCount); }
-
-	// GPU Profiler
-	FORCEINLINE FD3D12GPUProfiler& GetGPUProfiler() { return GPUProfilingData; }
-#endif
-
 	uint64 GetTimestampFrequency(ED3D12QueueType QueueType);
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FGPUTimingCalibrationTimestamp GetCalibrationTimestamp(ED3D12QueueType QueueType);
-#endif
 
 	// Misc
 	void BlockUntilIdle();
@@ -320,10 +286,6 @@ private:
 	void CreateDefaultViews();
 	void UpdateMSAASettings();
 	void UpdateConstantBufferPageProperties();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FD3D12GPUProfiler GPUProfilingData;
-#endif
 
 	struct FResidencyManager : public FD3D12ResidencyManager
 	{

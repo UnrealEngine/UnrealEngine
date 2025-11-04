@@ -2119,7 +2119,6 @@ void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 {
 	auto InsertTimestamp = [&](bool bBegin)
 	{
-#if RHI_NEW_GPU_PROFILER
 		if (bBegin)
 		{
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
@@ -2131,13 +2130,6 @@ void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
 			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
 		}
-#else
-		ED3D12QueryType Type = bBegin
-			? ED3D12QueryType::IdleBegin
-			: ED3D12QueryType::IdleEnd;
-
-		CommandList.EndQuery(TimestampAllocator.Allocate(Type, nullptr));
-#endif
 	};
 
 	for (int32 BatchStart = 0, BatchEnd = 0; BatchStart < BarrierGroups.Num(); BatchStart = BatchEnd)

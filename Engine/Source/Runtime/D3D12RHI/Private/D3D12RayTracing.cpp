@@ -5751,13 +5751,6 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		{
 			CommandContext.RayTracingCommandList()->DispatchRays(&DispatchDesc);
 		}
-
-	#if (RHI_NEW_GPU_PROFILER == 0)
-		if (CommandContext.IsDefaultContext())
-		{
-			CommandContext.GetParentDevice()->RegisterGPUWork(1);
-		}
-	#endif
 	}
 
 	// Restore old global descriptor heaps

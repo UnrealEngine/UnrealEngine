@@ -282,10 +282,8 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators {};
 #endif
 
-#if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
-#endif
 
 	virtual ~FD3D12PayloadBase();
 
@@ -313,11 +311,11 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 
 	virtual bool HasSignalWork() const
 	{
-		return RequiresQueueFenceSignal() || ManualFencesToSignal.Num() > 0 || SubmissionEvent != nullptr || PresentArgs.IsValid()
-		#if RHI_NEW_GPU_PROFILER
-			|| EndFrameEvent.IsSet()
-		#endif
-		;
+		return RequiresQueueFenceSignal()
+			|| ManualFencesToSignal.Num() > 0
+			|| SubmissionEvent != nullptr
+			|| PresentArgs.IsValid()
+			|| EndFrameEvent.IsSet();
 	}
 
 protected:

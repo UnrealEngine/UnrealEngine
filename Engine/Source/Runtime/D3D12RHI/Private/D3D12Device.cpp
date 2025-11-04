@@ -35,9 +35,7 @@ static uint32 GetQueryHeapPoolIndex(D3D12_QUERY_HEAP_TYPE HeapType)
 
 FD3D12Timing::FD3D12Timing(FD3D12Queue& Queue)
 	: Queue(Queue)
-#if RHI_NEW_GPU_PROFILER
 	, EventStream(Queue.GetProfilerQueue())
-#endif
 {}
 
 FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 QueueIndex)
@@ -84,7 +82,6 @@ FD3D12Queue::~FD3D12Queue()
 	check(PendingInterrupt.IsEmpty());
 }
 
-#if RHI_NEW_GPU_PROFILER
 UE::RHI::GPUProfiler::FQueue FD3D12Queue::GetProfilerQueue() const
 {
 	UE::RHI::GPUProfiler::FQueue Queue;
@@ -101,15 +98,11 @@ UE::RHI::GPUProfiler::FQueue FD3D12Queue::GetProfilerQueue() const
 
 	return Queue;
 }
-#endif // RHI_NEW_GPU_PROFILER
 
 FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 	: FD3D12SingleNodeGPUObject(InGPUMask)
 	, FD3D12AdapterChild       (InAdapter)
 	, TileMappingFence         (nullptr)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GPUProfilingData         (this)
-#endif
 	, ResidencyManager         (*this)
 	, DescriptorHeapManager    (this)
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -809,30 +802,6 @@ uint64 FD3D12Device::GetTimestampFrequency(ED3D12QueueType QueueType)
 	VERIFYD3D12RESULT(Queues[(uint32)QueueType].D3DCommandQueue->GetTimestampFrequency(&Frequency));
 	return Frequency;
 }
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-FGPUTimingCalibrationTimestamp FD3D12Device::GetCalibrationTimestamp(ED3D12QueueType QueueType)
-{
-	check(QueueType != ED3D12QueueType::Copy || GetParentAdapter()->AreCopyQueueTimestampQueriesSupported());
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12GetCalibrationTimestamp);
-
-	uint64 GPUTimestampFrequency = GetTimestampFrequency(QueueType);
-
-	LARGE_INTEGER CPUTimestempFrequency;
-	QueryPerformanceFrequency(&CPUTimestempFrequency);
-
-	uint64 GPUTimestamp, CPUTimestamp;
-	VERIFYD3D12RESULT(Queues[(uint32)QueueType].D3DCommandQueue->GetClockCalibration(&GPUTimestamp, &CPUTimestamp));
-
-	FGPUTimingCalibrationTimestamp Result = {};
-
-	Result.GPUMicroseconds = uint64(GPUTimestamp * (1e6 / GPUTimestampFrequency));
-	Result.CPUMicroseconds = uint64(CPUTimestamp * (1e6 / CPUTimestempFrequency.QuadPart));
-
-	return Result;
-}
-#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 void FD3D12Device::InitExplicitDescriptorHeap()
 {

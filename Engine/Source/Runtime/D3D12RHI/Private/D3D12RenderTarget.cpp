@@ -184,13 +184,6 @@ void FD3D12CommandContext::ResolveTextureUsingShader(
 		// Clear the destination texture.
 		if (bClearDestTexture)
 		{
-		#if (RHI_NEW_GPU_PROFILER == 0)
-			if (IsDefaultContext())
-			{
-				GetParentDevice()->RegisterGPUWork(0);
-			}
-		#endif
-
 			FlushResourceBarriers();
 
 			GraphicsCommandList()->ClearDepthStencilView(DestTextureDSV->GetOfflineCpuHandle(), D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 0, 0, 0, nullptr);
@@ -215,13 +208,6 @@ void FD3D12CommandContext::ResolveTextureUsingShader(
 		// Clear the destination texture.
 		if (bClearDestTexture)
 		{
-		#if (RHI_NEW_GPU_PROFILER == 0)
-			if (IsDefaultContext())
-			{
-				GetParentDevice()->RegisterGPUWork(0);
-			}
-		#endif
-
 			FlushResourceBarriers();
 
 			FLinearColor ClearColor(0, 0, 0, 0);
@@ -309,13 +295,6 @@ static DXGI_FORMAT GetPlaneFormat(DXGI_FORMAT InFormat, uint32 InPlaneSlice)
 void FD3D12CommandContext::ResolveTexture(UE::RHICore::FResolveTextureInfo Info)
 {
 	uint32 GPUIndex = GetGPUIndex();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext())
-	{
-		GetParentDevice()->RegisterGPUWork();
-	}
-#endif
 
 	FD3D12Texture* SourceTexture         = GetD3D12TextureFromRHITexture(Info.SourceTexture, GPUIndex);
 	FD3D12Resource* SourceResource       = SourceTexture->GetResource();

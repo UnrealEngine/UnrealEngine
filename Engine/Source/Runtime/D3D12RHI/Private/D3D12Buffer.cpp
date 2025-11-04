@@ -991,8 +991,4 @@ void FD3D12CommandContext::RHICopyBufferRegion(FRHIBuffer* DestBufferRHI, uint64
 	);
 
 	ConditionalSplitCommandList();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	BufferDevice->RegisterGPUWork(1);
-#endif
 }

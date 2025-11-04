@@ -255,11 +255,9 @@ void FD3D12CommandList::BeginLocalQueries()
 
 	if (State.BeginTimestamp)
 	{
-#if RHI_NEW_GPU_PROFILER
 		// CPUTimestamp is filled in at submission time in FlushProfilerEvents
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
 		State.BeginTimestamp.Target = &Event.GPUTimestampTOP;
-#endif
 
 		EndQuery(State.BeginTimestamp);
 	}
@@ -284,10 +282,8 @@ void FD3D12CommandList::EndLocalQueries()
 
 	if (State.EndTimestamp)
 	{
-#if RHI_NEW_GPU_PROFILER
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
 		State.EndTimestamp.Target = &Event.GPUTimestampBOP;
-#endif
 
 		EndQuery(State.EndTimestamp);
 	}
@@ -342,37 +338,20 @@ void FD3D12CommandList::EndQuery(FD3D12QueryLocation const& Location)
 				Position = ED3D12QueryPosition::BottomOfPipe;
 				break;
 
-#if RHI_NEW_GPU_PROFILER
 			case ED3D12QueryType::ProfilerTimestampTOP:
-#else
-			case ED3D12QueryType::CommandListBegin:
-			case ED3D12QueryType::IdleBegin:
-#endif
 				Position = ED3D12QueryPosition::TopOfPipe;
 				break;
 
 			case ED3D12QueryType::TimestampMicroseconds:
 			case ED3D12QueryType::TimestampRaw:
-#if RHI_NEW_GPU_PROFILER
 			case ED3D12QueryType::ProfilerTimestampBOP:
-#else
-			case ED3D12QueryType::CommandListEnd:
-			case ED3D12QueryType::IdleEnd:
-#endif
 				Position = ED3D12QueryPosition::BottomOfPipe;
 				break;
 			}
 
 			WriteTimestamp(Location, Position);
-
-#if RHI_NEW_GPU_PROFILER == 0
-			// Command list begin/end timestamps are handled separately by the 
-			// submission thread, so shouldn't be in the TimestampQueries array.
-			if (Location.Type != ED3D12QueryType::CommandListBegin && Location.Type != ED3D12QueryType::CommandListEnd)
-#endif
-			{
-				State.TimestampQueries.Add(Location);
-			}
+			
+			State.TimestampQueries.Add(Location);
 		}
 		break;
 	}
@@ -391,19 +370,12 @@ void FD3D12CommandList::WriteTimestamp(FD3D12QueryLocation const& Location, ED3D
 
 FD3D12CommandList::FState::FState(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator)
 	: CommandAllocator(CommandAllocator)
-#if RHI_NEW_GPU_PROFILER
 	, EventStream(CommandAllocator->Device->GetQueue(CommandAllocator->QueueType).GetProfilerQueue())
-#endif
 {
 	if (TimestampAllocator)
 	{
-#if RHI_NEW_GPU_PROFILER
 		BeginTimestamp = TimestampAllocator->Allocate(ED3D12QueryType::ProfilerTimestampTOP, nullptr);
 		EndTimestamp   = TimestampAllocator->Allocate(ED3D12QueryType::ProfilerTimestampBOP, nullptr);
-#else
-		BeginTimestamp = TimestampAllocator->Allocate(ED3D12QueryType::CommandListBegin, nullptr);
-		EndTimestamp   = TimestampAllocator->Allocate(ED3D12QueryType::CommandListEnd  , nullptr);
-#endif
 	}
 
 	if (PipelineStatsAllocator)

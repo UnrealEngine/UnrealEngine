@@ -63,6 +63,16 @@ TAutoConsoleVariable<int32> GD3D12DebugCvar (
 	TEXT("4 to enable CONTINUING on errors (-d3dcontinueonerrors)\n"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+TAutoConsoleVariable<int32> CVarD3D12RHIStablePowerState(
+	TEXT("D3D12.StablePowerState"),
+	0,
+	TEXT("Enable stable power state. This increases GPU timing measurement accuracy but may decrease overall GPU clock rate.\n")
+	TEXT("    0 (default): off\n")
+	TEXT("    1          : set during profiling (no longer implemented)\n")
+	TEXT("    2          : set on startup\n"),
+	ECVF_Default
+);
+
 bool D3D12_ShouldLogD3DDebugWarnings()
 {
 	return GD3D12DebugCvar.GetValueOnAnyThread() > 1;
@@ -795,8 +805,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 
 	if (RootDevice)
 	{
-		extern int32 GD3D12RHIStablePowerState;
-		if (GD3D12RHIStablePowerState == 2)
+		if (CVarD3D12RHIStablePowerState.GetValueOnAnyThread() == 2)
 		{
 			bool bWorked = SUCCEEDED(RootDevice->SetStablePowerState(true));
 			// This will fail if windows developper mode is not enabled. Windows will remove the adapter on failure, so we can't really gracefully exit here.

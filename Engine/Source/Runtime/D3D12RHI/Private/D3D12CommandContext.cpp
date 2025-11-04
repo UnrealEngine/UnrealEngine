@@ -160,7 +160,6 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 		#endif
 		}
 
-	#if RHI_NEW_GPU_PROFILER
 		{
 			FlushProfilerStats();
 
@@ -168,21 +167,10 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 			FD3D12QueryLocation TimestampQuery = AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP);
 			EndQuery(TimestampQuery);
 		}
-	#else
-		if (IsDefaultContext() && !IsAsyncComputeContext())
-		{
-			FD3D12GPUProfiler& GPUProfiler = GetParentDevice()->GetGPUProfiler();
-			if (GPUProfiler.IsProfilingGPU())
-			{
-				GPUProfiler.PushEvent(GetNameStr(), FColor::White);
-			}
-		}
-	#endif // (RHI_NEW_GPU_PROFILER == 0)
 	}
 
 	void FD3D12CommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-	#if RHI_NEW_GPU_PROFILER
 		{
 			FlushProfilerStats();
 
@@ -190,16 +178,6 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 			FD3D12QueryLocation TimestampQuery = AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP);
 			EndQuery(TimestampQuery);
 		}
-	#else
-		if (IsDefaultContext() && !IsAsyncComputeContext())
-		{
-			FD3D12GPUProfiler& GPUProfiler = GetParentDevice()->GetGPUProfiler();
-			if (GPUProfiler.IsProfilingGPU())
-			{
-				GPUProfiler.PopEvent();
-			}
-		}
-	#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 		// Only emit formatted strings to platform APIs when requested.
 		if (ShouldEmitBreadcrumbs())
@@ -299,10 +277,8 @@ FD3D12QueryLocation FD3D12ContextCommon::AllocateQuery(ED3D12QueryType Type, voi
 
 	case ED3D12QueryType::TimestampRaw:
 	case ED3D12QueryType::TimestampMicroseconds:
-#if RHI_NEW_GPU_PROFILER
 	case ED3D12QueryType::ProfilerTimestampTOP:
 	case ED3D12QueryType::ProfilerTimestampBOP:
-#endif
 		return TimestampQueries.Allocate(Type, Target);
 
 	case ED3D12QueryType::Occlusion:
@@ -485,9 +461,7 @@ void FD3D12CommandContext::Finalize(TArray<FD3D12Payload*>& OutPayloads)
 	GetParentDevice()->GetBindlessDescriptorManager().FinalizeContext(*this);
 #endif
 
-#if RHI_NEW_GPU_PROFILER
 	FlushProfilerStats();
-#endif
 
 	FD3D12ContextCommon::Finalize(OutPayloads);
 }
