@@ -1018,22 +1018,22 @@ void FRigMapperWsFeature::RelinkFeature(const FString& InNewInput, const int32 I
 	if (OrderedInputs.IsValidIndex(InputIndex))
 	{
 		const FString OldInput = OrderedInputs[InputIndex].Name;
+		double TempValue = 0.0f;
 		if (double* Weight = Inputs.Find(OldInput))
 		{
-			double TempValue = MoveTemp(*Weight);
+			TempValue = MoveTemp(*Weight);
 			Inputs.Remove(OldInput);
-			if (!Inputs.Contains(InNewInput))
-			{
-				Inputs.Add(InNewInput, TempValue);
-			}
-			else
-			{
-				Inputs[InNewInput] += TempValue;
-			}
-			OrderedInputs[InputIndex].Name = InNewInput;
 		}
+		if (!Inputs.Contains(InNewInput))
+		{
+			Inputs.Add(InNewInput, TempValue);
+		}
+		else
+		{
+			Inputs[InNewInput] += TempValue;
+		}
+		OrderedInputs[InputIndex].Name = InNewInput;
 	}
-
 }
 
 void FRigMapperWsFeature::AddNewInputLink(const FString& InNewInput)
@@ -1061,7 +1061,14 @@ void FRigMapperWsFeature::UpdateFromDetails()
 	Inputs.Empty();
 	for (FRigMapperWsInput& WsInput : OrderedInputs)
 	{
-		Inputs.Add(WsInput.Name, WsInput.Weight);
+		if (Inputs.Contains(WsInput.Name))
+		{
+			Inputs[WsInput.Name] += WsInput.Weight;
+		}
+		else
+		{
+			Inputs.Add(WsInput.Name, WsInput.Weight);
+		}
 	}
 }
 

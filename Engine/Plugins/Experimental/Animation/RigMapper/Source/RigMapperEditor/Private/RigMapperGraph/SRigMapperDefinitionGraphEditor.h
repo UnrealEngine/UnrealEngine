@@ -34,6 +34,7 @@ public:
 	UE_API void SelectNodes(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs);
 	UE_API void RebuildGraph();
 	UE_API void RefreshGraphNode(URigMapperDefinitionEditorGraphNode* InNode);
+	UE_API void CaptureKeyboard();
 
 private:
 	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;

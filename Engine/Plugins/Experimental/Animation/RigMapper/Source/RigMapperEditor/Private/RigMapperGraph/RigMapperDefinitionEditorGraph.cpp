@@ -254,6 +254,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::ConstructF
 			Node->CreateInputPin();
 		}
 		
+		Node->UpdateNodeFields();
 		return Node;
 	}
 	return nullptr;
@@ -355,6 +356,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 		FRigMapperWsFeature NewFeature = FRigMapperWsFeature(NodeName);
 		if (!InputNodeName.IsEmpty())
 		{
+			NewFeature.OrderedInputs.Add(FRigMapperWsInput(InputNodeName, 0.0));
 			NewFeature.Inputs.Add(InputNodeName);
 		}
 		WeakDefinition->Features.WeightedSums.Add(NewFeature);
@@ -411,6 +413,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 			}
 		}
 	}
+	NewNode->UpdateNodeFields();
 	// Notify listeners that new Feature is created.
 	WeakDefinition->OnRigMapperDefinitionUpdated.Broadcast();
 

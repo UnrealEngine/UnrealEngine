@@ -124,6 +124,11 @@ void SRigMapperDefinitionGraphEditor::RefreshGraphNode(URigMapperDefinitionEdito
 	}
 }
 
+void SRigMapperDefinitionGraphEditor::CaptureKeyboard()
+{
+	GraphEditor->CaptureKeyboard();
+}
+
 void SRigMapperDefinitionGraphEditor::ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const
 {
 	if (GraphObj->NeedsRefreshLayout())
