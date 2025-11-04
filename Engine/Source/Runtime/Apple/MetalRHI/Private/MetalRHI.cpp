@@ -1558,8 +1558,6 @@ IRHICommandContext* FMetalDynamicRHI::RHIGetDefaultContext()
 
 IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	check(GRHISupportsParallelRHIExecute);
-	
 	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
 	if (!Context)
 	{
