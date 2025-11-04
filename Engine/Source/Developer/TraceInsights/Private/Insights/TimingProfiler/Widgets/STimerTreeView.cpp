@@ -1758,36 +1758,50 @@ void STimerTreeView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> G
 
 bool STimerTreeView::IsFrameStatsSeriesInTimingViewMainGraph(FTimerNodePtr TimerNode, ETraceFrameType FrameType) const
 {
-	TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
-
-	if (GraphTrack.IsValid())
+	if (!TimerNode.IsValid())
 	{
-		const uint32 TimerId = TimerNode->GetTimerId();
-		TSharedPtr<FTimingGraphSeries> Series = GraphTrack->GetFrameStatsTimerSeries(TimerId, FrameType);
-
-		return Series.IsValid();
+		return false;
 	}
 
-	return false;
+	TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
+	if (!GraphTrack.IsValid())
+	{
+		return false;
+	}
+
+	const uint32 TimerId = TimerNode->GetTimerId();
+	TSharedPtr<FTimingGraphSeries> Series = GraphTrack->GetFrameStatsTimerSeries(TimerId, FrameType);
+	return Series.IsValid();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimerTreeView::ToggleTimingViewMainGraphEventFrameStatsSeries(FTimerNodePtr TimerNode, ETraceFrameType FrameType) const
 {
-	TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
-	if (GraphTrack.IsValid())
+	if (!TimerNode.IsValid())
 	{
-		ToggleGraphFrameStatsSeries(GraphTrack.ToSharedRef(), TimerNode.ToSharedRef(), FrameType);
+		return;
 	}
+
+	TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
+	if (!GraphTrack.IsValid())
+	{
+		return;
+	}
+
+	ToggleGraphFrameStatsSeries(GraphTrack.ToSharedRef(), TimerNode.ToSharedRef(), FrameType);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool STimerTreeView::IsSeriesInFrameTrack(FTimerNodePtr TimerNode, ETraceFrameType FrameType) const
 {
-	TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
+	if (!TimerNode.IsValid())
+	{
+		return false;
+	}
 
+	TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
 	if (!FrameTrack.IsValid())
 	{
 		return false;
@@ -1800,6 +1814,11 @@ bool STimerTreeView::IsSeriesInFrameTrack(FTimerNodePtr TimerNode, ETraceFrameTy
 
 void STimerTreeView::ToggleFrameTrackSeries(FTimerNodePtr TimerNode, ETraceFrameType FrameType) const
 {
+	if (!TimerNode.IsValid())
+	{
+		return;
+	}
+
 	TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
 	if (!FrameTrack.IsValid())
 	{
@@ -1919,9 +1938,10 @@ void STimerTreeView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
 		return;
 	}
 
+	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
+
 	FString UsablePath;
 	const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
-	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 	if (bPathExists)
 	{
 		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
@@ -1948,7 +1968,7 @@ bool STimerTreeView::ContextMenu_FindInstance_CanExecute() const
 void STimerTreeView::ContextMenu_FindInstance_Execute(bool bFindMax) const
 {
 	FTimerNodePtr SelectedNode = GetSingleSelectedTimerNode();
-	if (!SelectedNode.IsValid())
+	if (!SelectedNode.IsValid() || SelectedNode->GetType() == ETimerNodeType::Group)
 	{
 		return;
 	}
@@ -1974,12 +1994,12 @@ bool STimerTreeView::ContextMenu_FindInstanceInSelection_CanExecute() const
 	}
 
 	TSharedPtr<STimingView> TimingView = GetTimingView();
-	if (TimingView.IsValid())
+	if (!TimingView.IsValid())
 	{
-		return TimingView->GetSelectionEndTime() > TimingView->GetSelectionStartTime();
+		return false;
 	}
 
-	return false;
+	return TimingView->GetSelectionEndTime() > TimingView->GetSelectionStartTime();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
