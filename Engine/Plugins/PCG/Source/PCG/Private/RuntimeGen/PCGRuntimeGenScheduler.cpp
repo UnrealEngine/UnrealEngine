@@ -1204,6 +1204,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 
 				// Force to refresh if the component is already generated.
 				IPCGGraphExecutionState::FGenerateParams GenerateParams;
+				GenerateParams.bEvenIfAlreadyGenerated = true;
 				GenerateParams.Dependencies = MoveTemp(Dependencies);
 
 				LocalComponent->GetExecutionState().Generate(GenerateParams);

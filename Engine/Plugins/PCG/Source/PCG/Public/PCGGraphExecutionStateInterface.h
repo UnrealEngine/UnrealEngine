@@ -35,6 +35,9 @@ class IPCGGraphExecutionState
 public:
 	struct FGenerateParams
 	{
+		/** If we should force generation even when the source is already generated. */
+		bool bEvenIfAlreadyGenerated = false;
+
 		/** If the execution source is partitioned, will forward the generate call to its registered local execution sources. */
 		bool bGenerateLocalSources = true;
 

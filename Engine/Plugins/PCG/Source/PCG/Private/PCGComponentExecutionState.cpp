@@ -211,13 +211,14 @@ FPCGTaskId FPCGComponentExecutionState::Generate(const FGenerateParams& InGenera
 
 	const EPCGHiGenGrid Grid = InGenerateParams.bGenerateLocalSources ? EPCGHiGenGrid::Uninitialized : GetGenerationGrid();
 	const EPCGComponentGenerationTrigger GenTrigger = IsManagedByRuntimeGenSystem() ? EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
-	return Component->GenerateLocalGetTaskId(GenTrigger, /*bForce=*/true, Grid, InGenerateParams.Dependencies);
+	return Component->GenerateLocalGetTaskId(GenTrigger, InGenerateParams.bEvenIfAlreadyGenerated, Grid, InGenerateParams.Dependencies);
 }
 
 // UE_DEPRECATED(5.8)
 FPCGTaskId FPCGComponentExecutionState::GenerateLocalGetTaskId(EPCGHiGenGrid Grid)
 {
 	FGenerateParams GenerateParams;
+	GenerateParams.bEvenIfAlreadyGenerated = true;
 	GenerateParams.bGenerateLocalSources = Grid == EPCGHiGenGrid::Uninitialized;
 
 	return Generate(GenerateParams);
@@ -233,12 +234,11 @@ FPCGTaskId FPCGComponentExecutionState::Cleanup(const FCleanupParams& InCleanupP
 		return InvalidPCGTaskId;
 	}
 
-	// @todo_pcg: There is a difference in behavior for CleanupLocal vs CleanupLocalImmediate, where CleanupLocal cannot be
-	// called on local components directly, and will ALWAYS cleanup local components when called on an original component.
-	if (InCleanupParams.bCleanupLocalSources || IsLocalSource())
+	// Partitioned components will always cleanup their LCs, so warn if that option is toggled off
+	if (!InCleanupParams.bCleanupLocalSources && IsPartitioned())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Tried to schedule cleanup on a local execution source. This is not supported, call Cleanup() with bImmediate=true instead."))
-		return InvalidPCGTaskId;
+		UE_LOG(LogPCG, Warning, TEXT("Tried to schedule cleanup on a partitioned original execution source with bCleanupLocalSources=false, but that is not supported. Local components will be cleaned up."));
+		// doesn't need to return, can still clean up the OC.
 	}
 
 	return Component->CleanupLocal(InCleanupParams.bReleaseManagedResources, InCleanupParams.Dependencies);

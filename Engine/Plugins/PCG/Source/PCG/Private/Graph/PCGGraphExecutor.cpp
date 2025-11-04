@@ -3235,7 +3235,9 @@ namespace PCGGraphExecutor
 				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveScheduleGraph(InContext, ExecSourceWithData, InResourceKey);
 
 				// Wake up this task after graph has generated.
-				const FPCGTaskId GraphTaskId = ExecSourceWithData->GetExecutionState().Generate();
+				IPCGGraphExecutionState::FGenerateParams Params;
+				Params.bEvenIfAlreadyGenerated = true;
+				const FPCGTaskId GraphTaskId = ExecSourceWithData->GetExecutionState().Generate(Params);
 
 				// Update state and go to paused.
 				InContext->DynamicDependencies.Add(GraphTaskId);

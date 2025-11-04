@@ -1,73 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Details/PCGComponentDetails.h"
+
 #include "PCGComponent.h"
-#include "PCGEditorStyle.h"
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SButton.h"
+#include "Widgets/SPCGExecutionSourceActionWidget.h"
+
+#include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "Modules/ModuleManager.h"
-#include "LevelEditor.h"
-#include "LevelEditorSubsystem.h"
 #include "Algo/NoneOf.h"
-#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "GameFramework/Actor.h"
 
 #define LOCTEXT_NAMESPACE "PCGComponentDetails"
 
-static TAutoConsoleVariable<bool> CVarBroadcastComponentChanged(
-		TEXT("pcg.ComponentDetails.BroadcastComponentChanged"),
-		false,
-		TEXT("Controls whether we should broadcast component changes to the level editor"));
-
-namespace PCGComponentDetails
+TArray<TWeakInterfacePtr<IPCGGraphExecutionSource>> FPCGComponentDetails::GatherExecutionSourcesFromSelection(const TArray<TWeakObjectPtr<UObject>>& InObjectSelected) const
 {
-	void TriggerSelectionUpdate(UPCGComponent* Component, FPCGTaskId TaskId)
+	TArray<TWeakInterfacePtr<IPCGGraphExecutionSource>> ExecutionSources;
+	for (const TWeakObjectPtr<UObject>& Object : InObjectSelected)
 	{
-		if (!GEditor || !Component || TaskId == InvalidPCGTaskId)
+		if (IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(Object.Get()))
 		{
-			return;
-		}
-
-		if (UPCGSubsystem* PCGSubsystem = Component->GetSubsystem())
-		{
-			PCGSubsystem->ScheduleGeneric([]()
-			{
-				if (GEditor && GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
-				{
-					// Since we might have been moving things around (component wise) we need to force a selection set change, 
-					// Which in turn will trigger a component visualizer update.
-					if (UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet())
-					{
-						SelectionSet->OnChanged().Broadcast(SelectionSet);
-					}
-				}
-
-				return true;
-			}, Component, { TaskId });
+			ExecutionSources.Add(ExecutionSource);
 		}
 	}
-} // namespace PCGComponentDetails
+
+	return ExecutionSources;
+}
 
 TSharedRef<IDetailCustomization> FPCGComponentDetails::MakeInstance()
 {
 	return MakeShareable(new FPCGComponentDetails());
-}
-
-void FPCGComponentDetails::GatherPCGComponentsFromSelection(const TArray<TWeakObjectPtr<UObject>>& InObjectSelected)
-{
-	for (const TWeakObjectPtr<UObject>& Object : InObjectSelected)
-	{
-		UPCGComponent* Component = Cast<UPCGComponent>(Object.Get());
-		if (ensure(Component))
-		{
-			SelectedComponents.Add(Component);
-		}
-	}
 }
 
 void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -78,7 +42,7 @@ void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 
-	GatherPCGComponentsFromSelection(ObjectsBeingCustomized);
+	TArray<TWeakInterfacePtr<IPCGGraphExecutionSource>> ExecutionSources = GatherExecutionSourcesFromSelection(ObjectsBeingCustomized);
 
 	if (AddDefaultProperties())
 	{
@@ -94,9 +58,9 @@ void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 		}
 	}
 
-	for (TWeakObjectPtr<UPCGComponent>& ComponentPtr : SelectedComponents)
+	for (TWeakInterfacePtr<IPCGGraphExecutionSource>& ExecutionSource : ExecutionSources)
 	{
-		if (UPCGComponent* Component = ComponentPtr.Get())
+		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource.Get()))
 		{
 			AActor* ComponentOwner = Component->GetOwner();
 			if (!ComponentOwner || (ComponentOwner->IsInLevelInstance() && !ComponentOwner->IsInEditLevelInstance()))
@@ -111,10 +75,10 @@ void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 	if (Algo::NoneOf(ObjectsBeingCustomized, [](const TWeakObjectPtr<UObject>& Object) { return !Object.IsValid() || Object.Get()->IsA<UPCGComponent>(); }))
 	{
 		TArray<UObject*> Objects;
-		Objects.Reserve(SelectedComponents.Num());
-		Algo::Transform(SelectedComponents, Objects, [](const TWeakObjectPtr<UPCGComponent>& Component) -> UObject*
+		Objects.Reserve(ExecutionSources.Num());
+		Algo::Transform(ExecutionSources, Objects, [](const TWeakInterfacePtr<IPCGGraphExecutionSource>& ExecutionSource) -> UObject*
 		{
-			return Component.IsValid() ? CastChecked<UObject>(Component.Get()->GetGraphInstance(), ECastCheckedType::NullAllowed) : nullptr;
+			return ExecutionSource.IsValid() ? CastChecked<UObject>(ExecutionSource.Get()->GetExecutionState().GetGraphInstance(), ECastCheckedType::NullAllowed) : nullptr;
 		});
 		PCGCategory.AddExternalObjectProperty(Objects, TEXT("Graph"));
 		PCGCategory.AddExternalObjectProperty(Objects, TEXT("ParametersOverrides"));
@@ -125,316 +89,9 @@ void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 	NewRow.ValueContent()
 		.MaxDesiredWidth(120.f)
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(2.0f, 0.0f)
-			.VAlign(VAlign_Fill)
-			[
-				SNew(SButton)
-				.OnClicked(this, &FPCGComponentDetails::OnGenerateClicked)
-				.ToolTipText(FText::FromString("Generates graph data. \nCtrl + Click flushes the cache and force generates."))
-				.Visibility(this, &FPCGComponentDetails::GenerateButtonVisible)
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(SImage)
-						.DesiredSizeOverride(FVector2D(16,16))
-						.Image_Lambda([]() { return FSlateApplication::Get().GetModifierKeys().IsControlDown() ? FPCGEditorStyle::Get().GetBrush("PCG.Command.ForceRegenClearCache") : FPCGEditorStyle::Get().GetBrush("PCG.Command.ForceRegen"); })
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-					+SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.Text_Lambda([]() { return FSlateApplication::Get().GetModifierKeys().IsControlDown() ? LOCTEXT("ForceRegenerateButton", "Force Generate") : LOCTEXT("GenerateButton", "Generate"); })
-					]
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(2.0f, 0.0f)
-			.VAlign(VAlign_Fill)
-			[
-				SNew(SButton)
-				.OnClicked(this, &FPCGComponentDetails::OnCancelClicked)
-				.Visibility(this, &FPCGComponentDetails::CancelButtonVisible)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.Padding(0.0f, 0.0f, 6.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(SImage)
-						.DesiredSizeOverride(FVector2D(16, 16))
-						.Image(FPCGEditorStyle::Get().GetBrush("PCG.Command.StopRegen"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.Text(LOCTEXT("CancelButton", "Cancel"))
-					]
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Fill)
-			.Padding(2.0f, 0.0f)
-			[
-				SNew(SButton)
-				.VAlign(VAlign_Center)
-				.OnClicked(this, &FPCGComponentDetails::OnCleanupClicked)
-				.ToolTipText(FText::FromString("Cleans up graph data. \nCtrl + Click purges all components and attached actors tagged as created by PCG."))
-				.Visibility(this, &FPCGComponentDetails::CleanupButtonVisible)
-				[
-					SNew(STextBlock)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.Text(LOCTEXT("CleanupButton", "Cleanup"))
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Fill)
-			.Padding(2.0f, 0.0f)
-			[
-				SNew(SButton)
-				.VAlign(VAlign_Center)
-				.OnClicked(this, &FPCGComponentDetails::OnRefreshClicked)
-				.Visibility(this, &FPCGComponentDetails::RefreshButtonVisible)
-				[
-					SNew(STextBlock)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.Text(LOCTEXT("RefreshButton", "Refresh"))
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Fill)
-			.Padding(2.0f, 0.0f)
-			[
-				SNew(SButton)
-				.VAlign(VAlign_Center)
-				.OnClicked(this, &FPCGComponentDetails::OnClearPCGLinkClicked)
-				.Visibility(this, &FPCGComponentDetails::ClearPCGLinkButtonVisible)
-				[
-					SNew(STextBlock)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.Text(LOCTEXT("ClearPCGLinkButton", "Clear PCG Link"))
-				]
-			]
+			SNew(SPCGExecutionSourceActionWidget)
+			.ExecutionSources(ExecutionSources)
 		];
-
-	// Attach to generated delegate on the selected components
-	for (TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid())
-		{
-			Component.Get()->OnPCGGraphGeneratedDelegate.AddRaw(this, &FPCGComponentDetails::OnGraphChanged);
-			Component.Get()->OnPCGGraphCleanedDelegate.AddRaw(this, &FPCGComponentDetails::OnGraphChanged);
-		}
-	}
-}
-
-void FPCGComponentDetails::PendingDelete()
-{
-	// Detach from the generated delegate
-	for (TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid())
-		{
-			Component.Get()->OnPCGGraphGeneratedDelegate.RemoveAll(this);
-			Component.Get()->OnPCGGraphCleanedDelegate.RemoveAll(this);
-		}
-	}
-}
-
-EVisibility FPCGComponentDetails::GenerateButtonVisible() const
-{
-	for (const TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		// If component is runtime generated then generate/cleanup is managed by the scheduler.
-		if (Component.IsValid() && !Component->IsGenerating() && !Component->IsManagedByRuntimeGenSystem())
-		{
-			return EVisibility::Visible;
-		}
-	}
-
-	return EVisibility::Collapsed;
-}
-
-EVisibility FPCGComponentDetails::CancelButtonVisible() const
-{
-	for (const TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		// If component is runtime generated then generate/cleanup is managed by the scheduler.
-		if (Component.IsValid() && Component->IsGenerating() && !Component->IsManagedByRuntimeGenSystem())
-		{
-			return EVisibility::Visible;
-		}
-	}
-
-	return EVisibility::Collapsed;
-}
-
-EVisibility FPCGComponentDetails::CleanupButtonVisible() const
-{
-	for (const TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		// If component is runtime generated then generate/cleanup is managed by the scheduler.
-		if (Component.IsValid() && !Component->IsManagedByRuntimeGenSystem())
-		{
-			return EVisibility::Visible;
-		}
-	}
-
-	return EVisibility::Collapsed;
-}
-
-EVisibility FPCGComponentDetails::RefreshButtonVisible() const
-{
-	for (const TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid() && Component->IsManagedByRuntimeGenSystem())
-		{
-			return EVisibility::Visible;
-		}
-	}
-
-	return EVisibility::Collapsed;
-}
-
-EVisibility FPCGComponentDetails::ClearPCGLinkButtonVisible() const
-{
-	for (const TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid() && !Component->IsManagedByRuntimeGenSystem())
-		{
-			return EVisibility::Visible;
-		}
-	}
-
-	return EVisibility::Collapsed;
-}
-
-
-FReply FPCGComponentDetails::OnGenerateClicked()
-{
-	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-	const bool bIsControlDown = ModifierKeys.IsControlDown();
-
-	bool bFlushedCache = false;
-
-	for (TWeakObjectPtr<UPCGComponent>& SelectedComponentPtr : SelectedComponents)
-	{
-		UPCGComponent* PCGComponent = SelectedComponentPtr.Get();
-
-		if (IsValid(PCGComponent) && !PCGComponent->IsGenerating() && !PCGComponent->IsManagedByRuntimeGenSystem())
-		{
-			// Flush cache if needed
-			if (bIsControlDown && !bFlushedCache)
-			{
-				if (UPCGSubsystem* PCGSubsystem = PCGComponent->GetSubsystem())
-				{
-					PCGSubsystem->FlushCache();
-					bFlushedCache = true;
-				}
-			}
-
-			PCGComponent->Generate(/*bForce=*/bIsControlDown);
-			PCGComponentDetails::TriggerSelectionUpdate(PCGComponent, PCGComponent->GetGenerationTaskId());
-		}
-	}
-
-	return FReply::Handled();
-}
-
-FReply FPCGComponentDetails::OnCancelClicked()
-{
-	for (TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid() && Component->IsGenerating() && !Component->IsManagedByRuntimeGenSystem())
-		{
-			Component.Get()->CancelGeneration();
-		}
-	}
-
-	return FReply::Handled();
-}
-
-FReply FPCGComponentDetails::OnRefreshClicked()
-{
-	for (TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid() && Component->IsManagedByRuntimeGenSystem())
-		{
-			// Trigger the deepest refresh - re-initialize the PAs.
-			Component.Get()->Refresh(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
-		}
-	}
-
-	return FReply::Handled();
-}
-
-FReply FPCGComponentDetails::OnClearPCGLinkClicked()
-{
-	for (TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid() && !Component->IsManagedByRuntimeGenSystem())
-		{
-			Component.Get()->ClearPCGLink();
-		}
-	}
-
-	return FReply::Handled();
-}
-
-void FPCGComponentDetails::OnGraphChanged(UPCGComponent* InComponent)
-{
-	if (!InComponent || !InComponent->GetOwner())
-	{
-		return;
-	}
-
-	// Notify editor that some components might have changed
-	if (CVarBroadcastComponentChanged.GetValueOnGameThread())
-	{
-		FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-		LevelEditor.BroadcastComponentsEdited();
-	}
-}
-
-FReply FPCGComponentDetails::OnCleanupClicked()
-{
-	for (TWeakObjectPtr<UPCGComponent>& Component : SelectedComponents)
-	{
-		if (Component.IsValid() && !Component->IsManagedByRuntimeGenSystem())
-		{
-			FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-			if (ModifierKeys.IsControlDown())
-			{
-				Component.Get()->CleanupLocalDeleteAllGeneratedObjects({});
-			}
-			else
-			{
-				Component.Get()->Cleanup();
-			}
-
-			PCGComponentDetails::TriggerSelectionUpdate(Component.Get(), Component->GetCleanupTaskId());
-		}
-	}
-
-	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE
