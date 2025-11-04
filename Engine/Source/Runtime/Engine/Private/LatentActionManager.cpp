@@ -177,6 +177,8 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 		SCOPE_CYCLE_COUNTER(STAT_RemoveLatentActions);
 		for (FActionsForObject::TIterator It(ActionsToRemoveMap); It; ++It)
 		{
+			auto LatentActionWork = [this, &It]()
+			{
 			FObjectActions* ObjectActions = GetActionsForObject(It->Key);
 			TSharedPtr<TArray<FUuidAndAction>> ActionToRemoveListPtr = It->Value;
 			if (ActionToRemoveListPtr.IsValid() && ObjectActions)
@@ -194,6 +196,21 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 
 				// Notify listeners that latent actions for this object were removed
 				LatentActionsChangedDelegate.Broadcast(It->Key.Get(), ELatentActionChangeType::ActionsRemoved);
+			}
+			};
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!AutoRTFM::IsClosed())
+			{
+				static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions_Remove");
+				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]{
+						LatentActionWork();
+					});
+			}
+			else
+#endif
+			{
+				LatentActionWork();
 			}
 		}
 		ActionsToRemoveMap.Reset();
@@ -220,6 +237,8 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 		SCOPE_CYCLE_COUNTER(STAT_TickLatentActions);
 		for (FObjectToActionListMap::TIterator ObjIt(ObjectToActionListMap); ObjIt; ++ObjIt)
 		{	
+			auto LatentActionWork = [this, DeltaTime, &ObjIt]()
+			{
 			UObject* Object = ObjIt.Key().Get();
 			FObjectActions* ObjectActions = ObjIt.Value().Get();
 			check(ObjectActions);
@@ -256,6 +275,21 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 			if (ObjectActionList.Num() == 0)
 			{
 				ObjIt.RemoveCurrent();
+			}
+			};
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!AutoRTFM::IsClosed())
+			{
+				static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions");
+				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]{
+						LatentActionWork();
+					});
+			}
+			else
+#endif
+			{
+				LatentActionWork();
 			}
 		}
 	}
