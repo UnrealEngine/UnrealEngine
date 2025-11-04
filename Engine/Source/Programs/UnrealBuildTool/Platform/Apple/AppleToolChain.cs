@@ -1,16 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -74,6 +77,14 @@ namespace UnrealBuildTool
 		// cache some ini settings
 		readonly bool bUseSwiftUIMain;
 		readonly bool bCreateSwiftBridgingHeader;
+
+		/// <summary>
+		/// Serializer options for serializing <see cref="IOSPostBuildSyncTarget"/> and <see cref="ApplePostBuildSyncTarget"/> instances.
+		/// </summary>
+		internal static readonly JsonSerializerOptions SerializerOptions = new()
+		{
+			IncludeFields = true,
+		};
 
 		protected bool bUseModernXcode => AppleExports.UseModernXcode(ProjectFile);
 
@@ -945,23 +956,23 @@ namespace UnrealBuildTool
 		#endregion
 	};
 
-	[Serializable]
 	class ApplePostBuildSyncTarget
 	{
 		public FileReference? ProjectFile;
 		public UnrealTargetPlatform Platform;
-		public UnrealArchitectures Architectures;
+		public required UnrealArchitectures Architectures;
 		public UnrealTargetConfiguration Configuration;
-		public string TargetName;
+		public required string TargetName;
 
 		// For iOS/TVOS
 		public bool bCreateStubIPA;
 		public string? RemoteImportProvision;
 		public string? RemoteImportCertificate;
 		public string? RemoteImportCertificatePassword;
-		public DirectoryReference ProjectIntermediateDirectory;
-		public FileReference StubOutputPath;
+		public required DirectoryReference ProjectIntermediateDirectory;
+		public required FileReference StubOutputPath;
 
+		[SetsRequiredMembers]
 		public ApplePostBuildSyncTarget(ReadOnlyTargetRules Target, FileItem Executable, DirectoryReference IntermediateDir)
 		{
 			Platform = Target.Platform;
@@ -977,6 +988,14 @@ namespace UnrealBuildTool
 			ProjectIntermediateDirectory = IntermediateDir;
 
 			StubOutputPath = Executable.Location;
+		}
+
+		/// <summary>
+		/// Constructor required for JSON serialization.
+		/// </summary>
+		[JsonConstructor]
+		private ApplePostBuildSyncTarget()
+		{
 		}
 	}
 
@@ -1003,7 +1022,13 @@ namespace UnrealBuildTool
 			Arguments.CheckAllArgumentsUsed();
 
 			// Run the PostBuildSync command
-			ApplePostBuildSyncTarget Target = BinaryFormatterUtils.Load<ApplePostBuildSyncTarget>(InputFile!);
+			ApplePostBuildSyncTarget Target;
+			using (FileStream FileStream = FileReference.Open(InputFile!, FileMode.Open, FileAccess.Read, FileShare.Read))
+			{
+				ApplePostBuildSyncTarget? MaybeTarget = JsonSerializer.Deserialize<ApplePostBuildSyncTarget>(FileStream, AppleToolChain.SerializerOptions);
+				Target = MaybeTarget ?? throw new BuildLogEventException("Post-build sync target file '{FilePath}' was invalid", InputFile!);
+			}
+
 			int ExitCode = PostBuildSync(Target, Logger);
 
 			return Task.FromResult(ExitCode);
@@ -1164,8 +1189,13 @@ namespace UnrealBuildTool
 		public static Action CreatePostBuildSyncAction(ReadOnlyTargetRules Target, FileItem Executable, DirectoryReference IntermediateDir, IActionGraphBuilder Graph, bool bNoEntitlements = false)
 		{
 			ApplePostBuildSyncTarget PostBuildSync = new(Target, Executable, IntermediateDir);
-			FileReference PostBuildSyncFile = FileReference.Combine(IntermediateDir!, "PostBuildSync.dat");
-			BinaryFormatterUtils.Save(PostBuildSyncFile, PostBuildSync);			
+			FileReference PostBuildSyncFile = FileReference.Combine(IntermediateDir!, "PostBuildSync.json");
+			DirectoryReference.CreateDirectory(PostBuildSyncFile.Directory);
+			using (FileStream stream = new(PostBuildSyncFile.FullName, FileMode.Create, FileAccess.Write))
+			{
+				JsonSerializer.Serialize(stream, PostBuildSync, AppleToolChain.SerializerOptions);
+			}
+
 			string PostBuildSyncArguments = String.Format("-modernxcode -Input=\"{0}\" -XmlConfigCache=\"{1}\" -remoteini=\"{2}\" {3}", PostBuildSyncFile, XmlConfig.CacheFile, UnrealBuildTool.GetRemoteIniPath(), bNoEntitlements ? "-noEntitlements" : "");
 			Action PostBuildSyncAction = Graph.CreateRecursiveAction<ApplePostBuildSyncMode>(ActionType.CreateAppBundle, PostBuildSyncArguments);
 			PostBuildSyncAction.PrerequisiteItems.Add(Executable);

@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Xml.Serialization;
 using EpicGames.Core;
 using UnrealBuildBase;
@@ -80,12 +81,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor.
 		/// </summary>
-		/// <param name="InPath">Path to the build product</param>
-		/// <param name="InType">Type of the build product</param>
-		public BuildProduct(FileReference InPath, BuildProductType InType)
+		/// <param name="Path">Path to the build product</param>
+		/// <param name="Type">Type of the build product</param>
+		[JsonConstructor]
+		public BuildProduct(FileReference Path, BuildProductType Type)
 		{
-			Path = InPath;
-			Type = InType;
+			this.Path = Path;
+			this.Type = Type;
 		}
 
 		/// <summary>
@@ -161,22 +163,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InPath">Path to the runtime dependency</param>
-		/// <param name="InType">How to stage the given path</param>
-		public RuntimeDependency(FileReference InPath, StagedFileType InType = StagedFileType.NonUFS)
+		/// <param name="Path">Path to the runtime dependency</param>
+		/// <param name="Type">How to stage the given path</param>
+		[JsonConstructor]
+		public RuntimeDependency(FileReference Path, StagedFileType Type = StagedFileType.NonUFS)
 		{
-			Path = InPath;
-			Type = InType;
+			this.Path = Path;
+			this.Type = Type;
 		}
 
 		/// <summary>
 		/// Copy constructor
 		/// </summary>
-		/// <param name="InOther">Runtime dependency to copy settings from</param>
-		public RuntimeDependency(RuntimeDependency InOther)
+		/// <param name="Other">Runtime dependency to copy settings from</param>
+		public RuntimeDependency(RuntimeDependency Other)
 		{
-			Path = InOther.Path;
-			Type = InOther.Type;
+			Path = Other.Path;
+			Type = Other.Type;
 		}
 
 		/// <summary>
@@ -242,12 +245,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct a property with the given name and value
 		/// </summary>
-		/// <param name="InName">Name of the property</param>
-		/// <param name="InValue">Value of the property</param>
-		public ReceiptProperty(string InName, string InValue)
+		/// <param name="Name">Name of the property</param>
+		/// <param name="Value">Value of the property</param>
+		public ReceiptProperty(string Name, string Value)
 		{
-			Name = InName;
-			Value = InValue;
+			this.Name = Name;
+			this.Value = Value;
 		}
 	}
 
@@ -270,7 +273,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The name of this target
 		/// </summary>
-		public string TargetName;
+		public required string TargetName;
 
 		/// <summary>
 		/// The build settings version used for this target.
@@ -290,7 +293,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Which platform the target is compiled for
 		/// </summary>
-		public UnrealArchitectures Architectures;
+		public required UnrealArchitectures Architectures;
 
 		/// <summary>
 		/// Which configuration this target is compiled in
@@ -310,7 +313,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Version information for this target.
 		/// </summary>
-		public BuildVersion Version;
+		public required BuildVersion Version;
 
 		/// <summary>
 		/// The exectuable to launch for this target
@@ -360,6 +363,7 @@ namespace UnrealBuildTool
 		/// <param name="InIsTestTarget">Whether it's a target for low level tests</param>
 		/// <param name="InBuildSettingsVersion">Build settings version of the target.</param>
 		/// <param name="InTargetBuildEnvironment">Build environment used to produce the target.</param>
+		[SetsRequiredMembers]
 		public TargetReceipt(FileReference? InProjectFile, string InTargetName, TargetType InTargetType, UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration, BuildVersion InVersion, UnrealArchitectures InArchitectures, bool InIsTestTarget, BuildSettingsVersion InBuildSettingsVersion, TargetBuildEnvironment InTargetBuildEnvironment)
 		{
 			ProjectFile = InProjectFile;
@@ -373,6 +377,14 @@ namespace UnrealBuildTool
 			Version = InVersion;
 			Architectures = InArchitectures;
 			IsTestTarget = InIsTestTarget;
+		}
+
+		/// <summary>
+		/// Constructor required for JSON serialization.
+		/// </summary>
+		[JsonConstructor]
+		private TargetReceipt()
+		{
 		}
 
 		/// <summary>

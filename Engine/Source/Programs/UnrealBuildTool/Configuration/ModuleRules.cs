@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -317,40 +318,41 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// The file that should be staged. Should use $(EngineDir) and $(ProjectDir) variables as a root, so that the target can be relocated to different machines.
 			/// </summary>
-			public string Path { get; init; }
+			public string Path { get; }
 
 			/// <summary>
 			/// The initial location for this file. It will be copied to Path at build time, ready for staging.
 			/// </summary>
-			public string? SourcePath { get; init; }
+			public string? SourcePath { get; }
 
 			/// <summary>
 			/// How to stage this file.
 			/// </summary>
-			public StagedFileType Type { get; init; }
+			public StagedFileType Type { get; }
 
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="inPath">Path to the runtime dependency</param>
-			/// <param name="inType">How to stage the given path</param>
-			public RuntimeDependency(string inPath, StagedFileType inType = StagedFileType.NonUFS)
+			/// <param name="path">Path to the runtime dependency</param>
+			/// <param name="type">How to stage the given path</param>
+			public RuntimeDependency(string path, StagedFileType type = StagedFileType.NonUFS)
 			{
-				Path = inPath;
-				Type = inType;
+				Path = path;
+				Type = type;
 			}
 
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="inPath">Path to the runtime dependency</param>
-			/// <param name="inSourcePath">Source path for the file in the working tree</param>
-			/// <param name="inType">How to stage the given path</param>
-			public RuntimeDependency(string inPath, string inSourcePath, StagedFileType inType = StagedFileType.NonUFS)
+			/// <param name="path">Path to the runtime dependency</param>
+			/// <param name="sourcePath">Source path for the file in the working tree</param>
+			/// <param name="type">How to stage the given path</param>
+			[JsonConstructor]
+			public RuntimeDependency(string path, string? sourcePath, StagedFileType type)
 			{
-				Path = inPath;
-				SourcePath = inSourcePath;
-				Type = inType;
+				Path = path;
+				SourcePath = sourcePath;
+				Type = type;
 			}
 		}
 
