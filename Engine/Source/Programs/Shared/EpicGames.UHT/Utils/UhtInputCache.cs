@@ -1137,7 +1137,8 @@ namespace EpicGames.UHT.Utils
 						return new();
 					}
 				}
-				
+
+				module.Session.IncrementTotalCacheFilesRead();
 				return new(cachedFiles, reader.RemainingMemory);
 			}
 			catch (Exception ex)
@@ -1196,6 +1197,8 @@ namespace EpicGames.UHT.Utils
 						cacheStream.Write(header.InputCacheEntry.CompressedData.Span);
 					}
 				}
+
+				module.Session.IncrementTotalCacheFilesWritten();
 			}
 			catch(Exception ex) 
 			{

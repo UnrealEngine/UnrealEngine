@@ -1064,6 +1064,18 @@ namespace EpicGames.UHT.Utils
 		private int _totalFilesCacheRead = 0;
 
 		/// <summary>
+		/// Number of cache files read
+		/// </summary>
+		public int TotalCacheFilesRead => Interlocked.Add(ref _totalCacheFilesRead, 0);
+		private int _totalCacheFilesRead = 0;
+
+		/// <summary>
+		/// Number of cache files written
+		/// </summary>
+		public int TotalCacheFilesWritten => Interlocked.Add(ref _totalCacheFilesWritten, 0);
+		private int _totalCacheFilesWritten = 0;
+
+		/// <summary>
 		/// Number of source files failed to deserialize
 		/// </summary>
 		public int TotalFilesCacheReadErrors => Interlocked.Add(ref _totalFilesCacheReadErrors, 0);
@@ -1091,6 +1103,24 @@ namespace EpicGames.UHT.Utils
 		public int IncrementTotalFilesCacheRead()
 		{
 			return Interlocked.Increment(ref _totalFilesCacheRead);
+		}
+
+		/// <summary>
+		/// Increment the total number of cache files read
+		/// </summary>
+		/// <returns></returns>
+		public int IncrementTotalCacheFilesRead()
+		{
+			return Interlocked.Increment(ref _totalCacheFilesRead);
+		}
+
+		/// <summary>
+		/// Increment the total number of cache files written
+		/// </summary>
+		/// <returns></returns>
+		public int IncrementTotalCacheFilesWritten()
+		{
+			return Interlocked.Increment(ref _totalCacheFilesWritten);
 		}
 
 		/// <summary>

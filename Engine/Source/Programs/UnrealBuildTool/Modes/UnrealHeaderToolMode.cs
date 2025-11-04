@@ -860,12 +860,20 @@ namespace UnrealBuildTool.Modes
 				// Generate summary message
 				stopwatch.Stop();
 				double elapsed = stopwatch.Elapsed.TotalSeconds;
-				LogLevel level = elapsed > 5 || Options.Mode != null ? LogLevel.Information : LogLevel.Debug;
+				LogLevel level = elapsed > 5 || Options.Mode != null || Unreal.IsBuildMachine() ? LogLevel.Information : LogLevel.Debug;
 				if (!Session.HasErrors || Session.TotalFilesWritten != 0)
 				{
 					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
-					Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written, {TotalFilesRead} H files read, {TotalFilesCacheRead} H files read from cache)",
-						ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten, Session.TotalFilesRead, Session.TotalFilesCacheRead);
+					if (Session.EnableInputCacheRead || Session.EnableInputCacheWrite)
+					{
+						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds (Generated Files: {TotalFilesWritten}, Source Files Read (disk/cache): {TotalFilesRead}/{TotalFileCacheRead}, Cache Files (read/written): {TotalCacheFilesRead}/{TotalCacheFilesWritten})",
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten, Session.TotalFilesRead, Session.TotalFilesCacheRead, Session.TotalCacheFilesRead, Session.TotalCacheFilesWritten);
+					}
+					else
+					{
+						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written)",
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten);
+					}
 				}
 				if (Session.TotalFilesCacheReadErrors != 0 || Session.TotalFilesCacheWriteErrors != 0)
 				{
