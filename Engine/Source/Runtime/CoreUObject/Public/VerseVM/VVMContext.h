@@ -634,7 +634,7 @@ struct FRunningContext : FAccessContext
 	bool IsRuntimeErrorRequested() { return GetImpl()->IsRuntimeErrorRequested(); }
 
 	template <typename TFunctor>
-	void EnterVM(TFunctor F)
+	void EnterVM(AUTORTFM_IMPLICIT_DISABLE TFunctor F)
 	{
 		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		EnterVM_Internal(EEnterVMMode::Auto, ::MoveTemp(F));
@@ -642,7 +642,7 @@ struct FRunningContext : FAccessContext
 
 	// Creates a new transaction and ensure a new matching failure context is created to match
 	template <typename TFunctor>
-	void TransactThenEnterVM(TFunctor F)
+	void TransactThenEnterVM(AUTORTFM_IMPLICIT_DISABLE TFunctor F)
 	{
 		AutoRTFM::TransactThenOpen([&] {
 			EnterVM_Internal(EEnterVMMode::NewTransaction, F);

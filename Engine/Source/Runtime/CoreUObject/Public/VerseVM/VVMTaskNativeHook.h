@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMWriteBarrier.h"
@@ -40,14 +41,14 @@ struct VTaskNativeHook : VCell
 		typename FunctorTypeDecayed = std::decay_t<FunctorType>
 			UE_REQUIRES(
 				!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAllocationContext, VTask*>)>
-	static VTaskNativeHook& New(FAllocationContext Context, FunctorType&& Func);
+	static VTaskNativeHook& New(FAllocationContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func);
 
 	template <
 		typename FunctorType,
 		typename FunctorTypeDecayed = std::decay_t<FunctorType>
 			UE_REQUIRES(
 				!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAllocationContext, VTask*>)>
-	static VTaskNativeHook& NewOpen(FAllocationContext Context, FunctorType&& Func);
+	static VTaskNativeHook& NewOpen(FAllocationContext Context, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Func);
 
 protected:
 	using InvokerType = void (*)(FAllocationContext, VTaskNativeHook*, VTask*);
@@ -79,13 +80,18 @@ private:
 template <typename TFunctorTypeDecayed>
 struct TTaskNativeHookClosed : VTaskNativeHook
 {
+#if UE_AUTORTFM_ENABLED
+	static constexpr autortfm_mode FunctorTypeAutoRTFMMode = AutoRTFM::CallMode<TFunctorTypeDecayed, FAllocationContext, VTask*>;
+	static_assert(FunctorTypeAutoRTFMMode != autortfm_mode_disable, "TFunctorTypeDecayed must not be AutoRTFM-disabled");
+#endif
+
 	using FunctorTypeDecayed = TFunctorTypeDecayed;
 
 	TTaskNativeHookClosed(FAllocationContext Context, FunctorTypeDecayed&& InFunc)
 		: VTaskNativeHook(
 			Context,
-			/*InInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) { static_cast<TTaskNativeHookClosed*>(This)->Func(Context, Task); },
-			/*InTransactionalInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) {
+			/*InInvoker*/ [] AUTORTFM_ENABLE(FAllocationContext Context, VTaskNativeHook * This, VTask * Task) { static_cast<TTaskNativeHookClosed*>(This)->Func(Context, Task); },
+			/*InTransactionalInvoker*/ [] AUTORTFM_DISABLE(FAllocationContext Context, VTaskNativeHook * This, VTask * Task) {
 				AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
 					static_cast<TTaskNativeHookClosed*>(This)->Func(Context, Task);
 				});
@@ -102,15 +108,15 @@ struct TTaskNativeHookClosed : VTaskNativeHook
 
 /** Invokes the task directly from the open. */
 template <typename TFunctorTypeDecayed>
-struct AUTORTFM_INFER TTaskNativeHookOpen : VTaskNativeHook
+struct TTaskNativeHookOpen : VTaskNativeHook
 {
 	using FunctorTypeDecayed = TFunctorTypeDecayed;
 
 	TTaskNativeHookOpen(FAllocationContext Context, FunctorTypeDecayed&& InFunc)
 		: VTaskNativeHook(
 			Context,
-			/*InInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) { static_cast<TTaskNativeHookOpen*>(This)->Func(Context, Task); },
-			/*InTransactionalInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) { static_cast<TTaskNativeHookOpen*>(This)->Func(Context, Task); },
+			/*InInvoker*/ [] AUTORTFM_INFER(FAllocationContext Context, VTaskNativeHook * This, VTask * Task) { static_cast<TTaskNativeHookOpen*>(This)->Func(Context, Task); },
+			/*InTransactionalInvoker*/ [] AUTORTFM_DISABLE(FAllocationContext Context, VTaskNativeHook * This, VTask * Task) { static_cast<TTaskNativeHookOpen*>(This)->Func(Context, Task); },
 			/*InDestructor*/ [](VTaskNativeHook* This) {
 				// Destroy only what's not already contained in the base class
 				static_cast<TTaskNativeHookOpen*>(This)->Func.~FunctorTypeDecayed(); })
@@ -138,6 +144,11 @@ template <
 			!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAllocationContext, VTask*>)>
 VTaskNativeHook& VTaskNativeHook::New(FAllocationContext Context, FunctorType&& Func)
 {
+#if UE_AUTORTFM_ENABLED
+	static constexpr autortfm_mode FunctorTypeAutoRTFMMode = AutoRTFM::CallMode<FunctorType, FAllocationContext, VTask*>;
+	static_assert(FunctorTypeAutoRTFMMode != autortfm_mode_disable, "FunctorType must not be AutoRTFM-disabled");
+#endif
+
 	return NewInternal<TTaskNativeHookClosed<FunctorTypeDecayed>>(Context, Forward<FunctorTypeDecayed>(Func));
 }
 

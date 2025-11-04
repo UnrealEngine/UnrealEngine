@@ -225,7 +225,7 @@ struct VTask : VValueObject
 		typename FunctorType
 			UE_REQUIRES(
 				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)>
-	void Await(FRunningContext Context, FunctorType&& Func)
+	void Await(FRunningContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
 	{
 		Await(Context, VTaskNativeHook::New(Context, Func));
 	}
