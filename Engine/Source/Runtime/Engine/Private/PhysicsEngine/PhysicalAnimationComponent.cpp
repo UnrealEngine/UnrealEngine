@@ -210,15 +210,22 @@ FTransform UPhysicalAnimationComponent::GetBodyTargetTransform(FName BodyName) c
 	return FTransform::Identity;
 }
 
-FTransform ComputeWorldSpaceTargetTM(const USkeletalMeshComponent& SkeletalMeshComponent, const TArray<FTransform>& SpaceBases, int32 BoneIndex)
+FTransform ComputeWorldSpaceTargetTM(
+	const USkeletalMeshComponent& SkeletalMeshComponent, 
+	const TArrayView<const FTransform> ComponentSpaceTransforms, 
+	int32 BoneIndex)
 {
-	return SpaceBases[BoneIndex] * SkeletalMeshComponent.GetComponentToWorld();
+	return ComponentSpaceTransforms[BoneIndex] * SkeletalMeshComponent.GetComponentToWorld();
 }
 
-FTransform ComputeLocalSpaceTargetTM(const USkeletalMeshComponent& SkeletalMeshComponent, const UPhysicsAsset& PhysAsset, const TArray<FTransform>& LocalTransforms, int32 BoneIndex)
+FTransform ComputeLocalSpaceTargetTM(
+	const USkeletalMeshComponent& SkeletalMeshComponent, 
+	const UPhysicsAsset& PhysAsset, 
+	const TArrayView<const FTransform> BoneSpaceTransforms,
+	int32 BoneIndex)
 {
 	const FReferenceSkeleton& RefSkeleton = SkeletalMeshComponent.GetSkeletalMeshAsset()->GetRefSkeleton();
-	FTransform AccumulatedDelta = LocalTransforms[BoneIndex];
+	FTransform AccumulatedDelta = BoneSpaceTransforms[BoneIndex];
 	int32 CurBoneIdx = BoneIndex;
 	while ((CurBoneIdx = RefSkeleton.GetParentIndex(CurBoneIdx)) != INDEX_NONE)
 	{
@@ -245,15 +252,23 @@ FTransform ComputeLocalSpaceTargetTM(const USkeletalMeshComponent& SkeletalMeshC
 			}
 		}
 
-		AccumulatedDelta = AccumulatedDelta * LocalTransforms[CurBoneIdx];
+		AccumulatedDelta = AccumulatedDelta * BoneSpaceTransforms[CurBoneIdx];
 	}
 
 	return FTransform::Identity;
 }
 
-FTransform ComputeTargetTM(const FPhysicalAnimationData& PhysAnimData, const USkeletalMeshComponent& SkeletalMeshComponent, const UPhysicsAsset& PhysAsset, const TArray<FTransform>& LocalTransforms, const TArray<FTransform>& SpaceBases, int32 BoneIndex)
+FTransform ComputeTargetTM(
+	const FPhysicalAnimationData& PhysAnimData, 
+	const USkeletalMeshComponent& SkeletalMeshComponent, 
+	const UPhysicsAsset& PhysAsset, 
+	const TArrayView<const FTransform> BoneSpaceTransforms,
+	const TArrayView<const FTransform> ComponentSpaceTransforms, 
+	int32 BoneIndex)
 {
-	return PhysAnimData.bIsLocalSimulation ? ComputeLocalSpaceTargetTM(SkeletalMeshComponent, PhysAsset, LocalTransforms, BoneIndex) : ComputeWorldSpaceTargetTM(SkeletalMeshComponent, SpaceBases, BoneIndex);
+	return PhysAnimData.bIsLocalSimulation 
+		? ComputeLocalSpaceTargetTM(SkeletalMeshComponent, PhysAsset, BoneSpaceTransforms, BoneIndex)
+		: ComputeWorldSpaceTargetTM(SkeletalMeshComponent, ComponentSpaceTransforms, BoneIndex);
 }
 
 void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
@@ -265,9 +280,9 @@ void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
 
 		// Note we use GetEditableComponentSpaceTransforms because we need to update target actors in the midst of the 
 		// various anim ticks, before buffers are flipped (which happens in the skel mesh component's post-physics tick)
-		const TArray<FTransform>& SpaceBases = SkeletalMeshComponent->GetEditableComponentSpaceTransforms();
+		const TArrayView<const FTransform> ComponentSpaceTransforms = SkeletalMeshComponent->GetEditableComponentSpaceTransforms();
 
-		if (SpaceBases.IsEmpty())
+		if (ComponentSpaceTransforms.IsEmpty())
 		{
 			// Our tick depends on the skeletal mesh primary tick. When physics is disabled (i.e.
 			// physics blend = 0), this might have been allowed to run post-physics. Thus, if
@@ -286,7 +301,7 @@ void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
 		}
 		FPhysicsCommand::ExecuteWrite(SkeletalMeshComponent, [&]()
 		{
-			TArray<FTransform> LocalTransforms = SkeletalMeshComponent->GetBoneSpaceTransforms();
+			const TArrayView<const FTransform> BoneSpaceTransforms = SkeletalMeshComponent->GetBoneSpaceTransformsView();
 			for (int32 DataIdx = 0; DataIdx < DriveData.Num(); ++DataIdx)
 			{
 				const FPhysicalAnimationData& PhysAnimData = DriveData[DataIdx];
@@ -295,10 +310,16 @@ void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
 				if (FPhysicsActorHandle TargetActor = InstanceData.TargetActor)
 				{
 					const int32 BoneIdx = RefSkeleton.FindBoneIndex(PhysAnimData.BodyName);
-					if (BoneIdx != INDEX_NONE)	//It's possible the skeletal mesh has changed out from under us. In that case we should probably reset, but at the very least don't do work on non-existent bones
+					// It's possible the skeletal mesh has changed out from under us. In that case
+					// we should probably reset, but at the very least don't do work on non-existent bones
+					if (BoneIdx != INDEX_NONE)
 					{
-						const FTransform TargetTM = ComputeTargetTM(PhysAnimData, *SkeletalMeshComponent, *PhysAsset, LocalTransforms, SpaceBases, BoneIdx);
-						// todo(chaos): Calling SetKinematicTarget_AssumesLocked before SetGlobalPose_AssumesLocked is unnessary for chaos. We should fix this when PhysX is removed.
+						const FTransform TargetTM = ComputeTargetTM(
+							PhysAnimData, *SkeletalMeshComponent, *PhysAsset, 
+							BoneSpaceTransforms, ComponentSpaceTransforms, BoneIdx);
+						// todo(chaos): Calling SetKinematicTarget_AssumesLocked before
+						// SetGlobalPose_AssumesLocked is unnecessary for chaos. We should fix this
+						// when PhysX is removed.
 						FPhysicsInterface::SetKinematicTarget_AssumesLocked(TargetActor, TargetTM);
 
 						if (TeleportType == ETeleportType::TeleportPhysics)

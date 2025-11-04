@@ -5411,7 +5411,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 TArray<FTransform> USkeletalMeshComponent::GetBoneSpaceTransforms() 
 {
 	// We may be doing parallel evaluation on the current anim instance
-	// Calling this here with true will block this init till that thread completes
+	// Calling this here with true will block until that thread completes
 	// and it is safe to continue
 	const bool bBlockOnTask = true; // wait on evaluation task so it is safe to swap the buffers
 	const bool bPerformPostAnimEvaluation = true; // Do PostEvaluation so we make sure to swap the buffers back. 
@@ -5422,11 +5422,10 @@ TArray<FTransform> USkeletalMeshComponent::GetBoneSpaceTransforms()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-
 TArrayView<const FTransform> USkeletalMeshComponent::GetBoneSpaceTransformsView()
 {
 	// We may be doing parallel evaluation on the current anim instance
-	// Calling this here with true will block this init till that thread completes
+	// Calling this here with true will block until that thread completes
 	// and it is safe to continue
 	const bool bBlockOnTask = true; // wait on evaluation task so it is safe to swap the buffers
 	const bool bPerformPostAnimEvaluation = true; // Do PostEvaluation so we make sure to swap the buffers back. 

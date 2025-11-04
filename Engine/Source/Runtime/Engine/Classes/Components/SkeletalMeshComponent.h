@@ -426,19 +426,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Animation, meta=(ShowOnlyInnerProperties, EditCondition = bEnableAnimation))
 	struct FSingleAnimationPlayData AnimationData;
 
-	// this is explicit copy because this buffer is reused during evaluation
-	// we want to have reference and emptied during evaluation
+	// Blocks on the evaluation task (if necessary) and then returns a copy of the bone space
+	// transforms. A copy is returned because the original array can/will be modified during the
+	// evaluation, which can be running in a parallel task.
 	ENGINE_API TArray<FTransform> GetBoneSpaceTransforms();
 
-	/** Get the bone space transforms as array view. */
+	// Blocks on the evaluation task (if necessary) and then returns bone space transforms as an
+	// array view.
 	ENGINE_API TArrayView<const FTransform> GetBoneSpaceTransformsView();
-
-	/** 
-	 * Temporary array of local-space (relative to parent bone) rotation/translation for each bone. 
-	 * This property is not safe to access during evaluation, so we created wrapper.
-	 */
-	UE_DEPRECATED(4.23, "Direct access to this property is deprecated, please use GetBoneSpaceTransforms instead. We will move to private in the future.")
-	TArray<FTransform> BoneSpaceTransforms;
 
 public:
 	/** Offset of the root bone from the reference pose. Used to offset bounding box. */
@@ -456,6 +451,12 @@ public:
 	ENGINE_API const TArray<FTransform>& GetCachedComponentSpaceTransforms() const;
 
 private:
+	/**
+	 * Temporary array of local-space (relative to parent bone) rotation/translation for each bone.
+	 * This property is not safe to access directly during evaluation - see GetBoneSpaceTransforms() etc
+	 */
+	TArray<FTransform> BoneSpaceTransforms;
+
 	/** Any running linked anim instances */
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UAnimInstance>> LinkedInstances;
