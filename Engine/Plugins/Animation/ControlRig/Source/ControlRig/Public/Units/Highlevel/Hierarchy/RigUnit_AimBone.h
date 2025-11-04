@@ -280,9 +280,8 @@ struct FRigUnit_AimBone : public FRigUnit_HighlevelBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
-
 /**
- * Aligns the rotation of a primary and secondary axis of a bone to a global target.
+ * Aligns the rotation of a primary and secondary axis of an item to a global target.
  * Note: This node operates in global space!
  */
 USTRUCT(meta=(DisplayName="Aim", Category="Hierarchy", Keywords="Lookat"))

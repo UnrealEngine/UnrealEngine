@@ -41,6 +41,7 @@ struct FRigVMFunction_ControlFlowBranch : public FRigVMFunction_ControlFlowBase
 		return Blocks;
 	}
 
+	// The input execution pin to hook up to the graph
 	UPROPERTY(meta=(Input, DisplayName="Execute"))
 	FRigVMExecuteContext ExecuteContext;
 

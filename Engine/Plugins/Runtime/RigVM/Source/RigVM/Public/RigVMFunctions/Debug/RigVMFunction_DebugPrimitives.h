@@ -196,7 +196,7 @@ struct FRigVMFunction_DebugArcNoSpace : public FRigVMFunction_DebugBaseMutable
 	UPROPERTY(meta = (Input))
 	float Radius;
 
-	// The minimum angle in degress of the arc
+	// The minimum angle in degrees of the arc
 	UPROPERTY(meta = (Input))
 	float MinimumDegrees;
 

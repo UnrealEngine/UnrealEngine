@@ -101,8 +101,13 @@ FRigVMStructUpgradeInfo FRigVMStructUpgradeInfo::MakeFromStructToFactory(UScript
 	check(InFactoryStruct);
 
 	FRigVMRegistry& Registry = FRigVMRegistry::Get();
-	const FRigVMDispatchFactory* Factory = Registry.FindOrAddDispatchFactory(InFactoryStruct);
-	check(Factory);
+	const FName FactoryName = FRigVMDispatchFactory::GetFactoryName(InFactoryStruct);
+	const FRigVMDispatchFactory* Factory = Registry.FindDispatchFactory(FactoryName);
+	if (!Factory)
+	{
+		Factory = Registry.FindOrAddDispatchFactory(InFactoryStruct);
+		check(Factory);
+	}
 	FRigVMTemplateTypeMap Types = GetTypeMapFromStruct(InRigVMStruct);
 	{
 		TArray<FRigVMTemplateArgumentInfo> Infos;

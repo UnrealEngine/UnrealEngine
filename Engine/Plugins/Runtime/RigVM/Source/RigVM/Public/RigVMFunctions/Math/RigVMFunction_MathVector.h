@@ -350,7 +350,7 @@ struct FRigVMFunction_MathVectorCeil : public FRigVMFunction_MathVectorUnaryOp
 };
 
 /**
- * Returns the closest higher full number (integer) of the value for each component
+ * Returns the closest full number (integer) of the value for each component
  */
 USTRUCT(meta=(DisplayName="Round"))
 struct FRigVMFunction_MathVectorRound : public FRigVMFunction_MathVectorUnaryOp

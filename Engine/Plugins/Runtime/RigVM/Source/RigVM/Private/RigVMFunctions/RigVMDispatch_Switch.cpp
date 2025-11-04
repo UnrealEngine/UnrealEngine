@@ -7,6 +7,7 @@
 #include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Switch)
+#define LOCTEXT_NAMESPACE "RigVMDispatch_Switch"
 
 FName FRigVMDispatch_SwitchInt32::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
@@ -79,6 +80,19 @@ FName FRigVMDispatch_SwitchInt32::GetDisplayNameForArgument(const FName& InArgum
 		}
 	}
 	return FRigVMDispatch_CoreBase::GetDisplayNameForArgument(InArgumentName);
+}
+
+FText FRigVMDispatch_SwitchInt32::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == IndexName)
+	{
+		return LOCTEXT("IndexToolTip", "The index of the case to switch to");
+	}
+	if (InArgumentName == CasesName)
+	{
+		return LOCTEXT("CasesToolTip", "The fixed set of cases to switch to");
+	}
+	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
 
 #endif
@@ -175,3 +189,5 @@ FName FRigVMDispatch_SwitchInt32::GetCaseDisplayName(int32 InIndex)
     NamesFromInt.Add(InIndex, Result);
     return Result;
 }
+
+#undef LOCTEXT_NAMESPACE

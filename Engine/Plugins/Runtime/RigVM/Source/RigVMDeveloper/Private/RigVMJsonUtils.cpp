@@ -25,17 +25,53 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAvailableNodes
 (
 	TEXT("RigVM.JSON.PrintAvailableNodes"),
 	TEXT("Prints out a json string containing information about all available nodes."),
-	FConsoleCommandDelegate::CreateLambda([]()
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		FRigVMRegistryReadLock Registry;
+		RigVMJsonUtils::FIntrospectionSettings Settings(Registry);
+
+		for (const FString& Arg : Args)
+		{
+			if (Arg.Equals(TEXT("exclude-deprecated"), ESearchCase::IgnoreCase))
+			{
+				Settings.bExcludeDeprecated = true;
+			}
+			else if (Arg.Equals(TEXT("exclude-functions"), ESearchCase::IgnoreCase))
+			{
+				Settings.bExcludeFunctions = true;
+			}
+			else if (Arg.Equals(TEXT("exclude-dispatches"), ESearchCase::IgnoreCase))
+			{
+				Settings.bExcludeDispatches = true;
+			}
+			else
+			{
+				UE_LOG(LogRigVMDeveloper, Display, TEXT("Valid Arguments:\n"
+					"exclude-deprecated - only includes the current / non-deprecated nodes\n"
+					"exclude-functions - excludes RigVM struct based functions\n"
+					"exclude-dispatches - excludes RigVM dispatch factories"
+				));
+				return;
+			}
+		}
 			
-		TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::AvailableNodesToJson(Registry, [](const UScriptStruct* InStruct) -> bool
+		TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::AvailableNodesToJson(Settings, [](const UScriptStruct* InStruct) -> bool
 		{
 			check(InStruct);
 			const UPackage* Package = InStruct->GetPackage();
-			if (Package->GetName().Contains(TEXT("EngineTest")))
+
+			static const TArray<FString> StringsToFilter = {
+				TEXT("EngineTest"),
+				TEXT("TestPlugin"),
+				TEXT("RigVMExample"),
+				TEXT("UAF"),
+			};
+			for (const FString& StringToFilter : StringsToFilter)
 			{
-				return false;
+				if (Package->GetName().Contains(StringToFilter))
+				{
+					return false;
+				}
 			}
 			return true;
 		});
@@ -48,7 +84,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAvailableNodes
 			{
 				UE_LOG(LogRigVMDeveloper, Display, TEXT("Json:\n\n%s"), *Text);
 #if WITH_EDITOR
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has also been copied to the clipboard."), *Text);
+				UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has also been copied to the clipboard."));
 				FPlatformApplicationMisc::ClipboardCopy(*Text);
 #endif
 			}
@@ -76,8 +112,9 @@ FAutoConsoleCommand FCmdRigVMJsonPrintGraph
 			return;
 		}
 			
-		FRigVMRegistryReadLock Registry;
-		if (TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::ToJson(Registry, CastChecked<URigVMGraph>(GraphObject)))
+			FRigVMRegistryReadLock Registry;
+			RigVMJsonUtils::FIntrospectionSettings Settings(Registry);
+			if (TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::ToJson(Settings, CastChecked<URigVMGraph>(GraphObject)))
 		{
 			FString Text;
 			RigVMJsonUtils::FJsonWriterRef Writer = RigVMJsonUtils::MakeJsonWriter(Text);
@@ -85,7 +122,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintGraph
 			{
 				UE_LOG(LogRigVMDeveloper, Display, TEXT("Json:\n\n%s"), *Text);
 #if WITH_EDITOR
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has also been copied to the clipboard."), *Text);
+				UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has also been copied to the clipboard."));
 				FPlatformApplicationMisc::ClipboardCopy(*Text);
 #endif
 			}
@@ -121,7 +158,8 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAsset
 		}
 
 		FRigVMRegistryReadLock Registry;
-		if (TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::ToJson(Registry, Asset))
+		RigVMJsonUtils::FIntrospectionSettings Settings(Registry);
+		if (TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::ToJson(Settings, Asset))
 		{
 			FString Text;
 			RigVMJsonUtils::FJsonWriterRef Writer = RigVMJsonUtils::MakeJsonWriter(Text);
@@ -133,21 +171,33 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAsset
 	})
 );
 
+namespace RigVMJsonUtils
+{
+	static FString PostProcessToolTip(const FString& InToolTip)
+	{
+		FString Result = InToolTip;
+		Result.ReplaceInline(TEXT("\\n* "), TEXT("\\n"));
+		Result.RemoveFromStart(TEXT("* "));
+		Result.RemoveFromStart(TEXT("*"));
+		return Result;
+	}
+}
+
 RigVMJsonUtils::FJsonWriterRef RigVMJsonUtils::MakeJsonWriter(FString& OutJsonText)
 {
 	return FJsonFactory::Create(&OutJsonText);
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::AvailableNodesToJson(FRigVMRegistryHandle& InRegistry, TFunction<bool(const UScriptStruct*)> InFilterCallback)
+TSharedPtr<FJsonObject> RigVMJsonUtils::AvailableNodesToJson(FIntrospectionSettings& InSettings, TFunction<bool(const UScriptStruct*)> InFilterCallback)
 {
-	if (!InRegistry.IsValid())
+	if (!InSettings.Registry.IsValid())
 	{
 		return nullptr;
 	}
 	
 	TArray<TSharedPtr<FJsonValue>> FunctionJsonValues, FactoryJsonValues;
-	const TChunkedArray<FRigVMFunction>& Functions = InRegistry->GetFunctions_NoLock();
-	const TArray<FRigVMDispatchFactory*>& Factories = InRegistry->GetFactories_NoLock();
+	const TChunkedArray<FRigVMFunction>& Functions = InSettings.Registry->GetFunctions_NoLock();
+	const TArray<FRigVMDispatchFactory*>& Factories = InSettings.Registry->GetFactories_NoLock();
 
 	for (const FRigVMFunction& Function : Functions)
 	{
@@ -160,7 +210,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::AvailableNodesToJson(FRigVMRegistryHandl
 		{
 			continue;
 		}
-		if (const TSharedPtr<FJsonObject> JsonObject = ToJson(InRegistry, &Function))
+		if (const TSharedPtr<FJsonObject> JsonObject = ToJson(InSettings, &Function))
 		{
 			FunctionJsonValues.Add(MakeShared<FJsonValueObject>(JsonObject));
 		}
@@ -173,7 +223,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::AvailableNodesToJson(FRigVMRegistryHandl
 		{
 			continue;
 		}
-		if (const TSharedPtr<FJsonObject> JsonObject = ToJson(InRegistry, Factory))
+		if (const TSharedPtr<FJsonObject> JsonObject = ToJson(InSettings, Factory))
 		{
 			FactoryJsonValues.Add(MakeShared<FJsonValueObject>(JsonObject));
 		}
@@ -185,17 +235,25 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::AvailableNodesToJson(FRigVMRegistryHandl
 	return JsonObject;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMFunction* InFunction)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const FRigVMFunction* InFunction)
 {
+	if (InSettings.bExcludeFunctions)
+	{
+		return nullptr;
+	}
+	
 	check(InFunction);
 	const UScriptStruct* Struct = InFunction->Struct;
 	check(Struct);
 
 	TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-	GenericStructAttributesToJson(InRegistry, Struct, JsonObject.Get());
+	if (!GenericStructAttributesToJson(InSettings, Struct, JsonObject.Get()))
+	{
+		return nullptr;
+	}
 
 	FString TemplateName;
-	if (const FRigVMTemplate* Template = InFunction->GetTemplate_NoLock(InRegistry))
+	if (const FRigVMTemplate* Template = InFunction->GetTemplate_NoLock(InSettings.Registry))
 	{
 		TemplateName = Template->GetName().ToString();
 	}
@@ -205,6 +263,15 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 
 	FStructOnScope StructOnScope(Struct);
 	FRigVMStruct* StructInstance = reinterpret_cast<FRigVMStruct*>(StructOnScope.GetStructMemory());
+
+	const FRigVMStructUpgradeInfo UpgradeInfo = StructInstance->GetUpgradeInfo();
+	if (UpgradeInfo.IsValid())
+	{
+		if (const UScriptStruct* NewStruct = UpgradeInfo.GetNewStruct())
+		{
+			JsonObject->SetStringField(TEXT("UpgradedVersion"), NewStruct->GetStructCPPName());
+		}
+	}
 
 	TMap<FName,const FRigVMFunctionArgument*> ArgumentLookup;
 	for (int32 Index = 0; Index < InFunction->Arguments.Num(); ++Index)
@@ -262,7 +329,12 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 		TSharedPtr<FJsonObject> ArgumentJsonObject = MakeShared<FJsonObject>();
 		ArgumentJsonObject->SetStringField(TEXT("Name"), Property->GetName());
 		ArgumentJsonObject->SetStringField(TEXT("Type"), Argument ? FString(Argument->Type) : ExecutePinType);
-		ArgumentJsonObject->SetStringField(TEXT("PropertyToolTip"), Property->GetToolTipText().ToString());
+		FString PropertyToolTip = PostProcessToolTip(Property->GetToolTipText().ToString());
+		if (PropertyToolTip.IsEmpty() && bIsExecutePin)
+		{
+			PropertyToolTip = TEXT("This pin is used to chain multiple mutable units together");
+		}
+		ArgumentJsonObject->SetStringField(TEXT("PropertyToolTip"), PropertyToolTip);
 		ArgumentJsonObject->SetStringField(TEXT("DefaultValue"), DefaultValue);
 
 		if (bIsInput && bIsOutput)
@@ -286,22 +358,44 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	return JsonObject;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMDispatchFactory* InFactory)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const FRigVMDispatchFactory* InFactory)
 {
+	if (InSettings.bExcludeDispatches)
+	{
+		return nullptr;
+	}
+	
 	check(InFactory);
 	const UScriptStruct* Struct = InFactory->GetScriptStruct();
 	check(Struct);
 
 	TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-	GenericStructAttributesToJson(InRegistry, Struct, JsonObject.Get());
+	if (!GenericStructAttributesToJson(InSettings, Struct, JsonObject.Get()))
+	{
+		return nullptr;
+	}
 
-	const FRigVMTemplate* Template = InFactory->GetTemplate_NoLock(InRegistry);
+	const FRigVMTemplate* Template = InFactory->GetTemplate_NoLock(InSettings.Registry);
 	JsonObject->SetStringField(TEXT("TemplateName"), Template->GetName().ToString());
+	const FText ToolTip = InFactory->GetNodeTooltip({});
+	if (!ToolTip.IsEmpty())
+	{
+		JsonObject->SetStringField(TEXT("ToolTip"), PostProcessToolTip(ToolTip.ToString()));
+	}
 
 	FRigVMDispatchContext DispatchContext;
 	TArray<TSharedPtr<FJsonValue>> IO, Inputs, Outputs;
 
-	TArray<FRigVMExecuteArgument> ExecuteArguments = InFactory->GetExecuteArguments_NoLock(DispatchContext, InRegistry);
+	const FRigVMStructUpgradeInfo UpgradeInfo = InFactory->GetUpgradeInfo({}, DispatchContext);
+	if (UpgradeInfo.IsValid())
+	{
+		if (const UScriptStruct* NewStruct = UpgradeInfo.GetNewStruct())
+		{
+			JsonObject->SetStringField(TEXT("UpgradedVersion"), NewStruct->GetStructCPPName());
+		}
+	}
+
+	TArray<FRigVMExecuteArgument> ExecuteArguments = InFactory->GetExecuteArguments_NoLock(DispatchContext, InSettings.Registry);
 	for (const FRigVMExecuteArgument& ExecuteArgument : ExecuteArguments)
 	{
 		static const FString ExecutePinType = FRigVMExecuteContext::StaticStruct()->GetStructCPPName();
@@ -309,7 +403,14 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 		TSharedPtr<FJsonObject> ArgumentJsonObject = MakeShared<FJsonObject>();
 		ArgumentJsonObject->SetStringField(TEXT("Name"), ExecuteArgument.Name.ToString());
 		ArgumentJsonObject->SetStringField(TEXT("Type"), ExecutePinType);
-		ArgumentJsonObject->SetStringField(TEXT("PropertyToolTip"), FString::Printf(TEXT("The %s execute argument."), *ExecuteArgument.Name.ToString()));
+		if (ExecuteArgument.Name == FRigVMStruct::ExecuteName || ExecuteArgument.Name == FRigVMStruct::ExecuteContextName)
+		{
+			ArgumentJsonObject->SetStringField(TEXT("PropertyToolTip"), TEXT("This pin is used to chain multiple mutable units together"));
+		}
+		else
+		{
+			ArgumentJsonObject->SetStringField(TEXT("PropertyToolTip"), FString::Printf(TEXT("The %s execute argument."), *ExecuteArgument.Name.ToString()));
+		}
 		ArgumentJsonObject->SetStringField(TEXT("DefaultValue"), FString());
 
 		if (ExecuteArgument.Direction == ERigVMPinDirection::IO)
@@ -326,7 +427,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 		}
 	}
 
-	const TArray<FRigVMTemplateArgumentInfo>& ArgumentInfos = InFactory->GetArgumentInfos(InRegistry);
+	const TArray<FRigVMTemplateArgumentInfo>& ArgumentInfos = InFactory->GetArgumentInfos(InSettings.Registry);
 	for (const FRigVMTemplateArgumentInfo& ArgumentInfo : ArgumentInfos)
 	{
 		if (ArgumentInfo.Direction != ERigVMPinDirection::Input &&
@@ -337,14 +438,14 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 			continue;
 		}
 		
-		const FRigVMTemplateArgument& Argument = ArgumentInfo.GetArgument_NoLock(InRegistry);
-		const TArray<TRigVMTypeIndex>& TypeIndices = Argument.GetSupportedTypeIndices_NoLock({}, InRegistry);
+		const FRigVMTemplateArgument& Argument = ArgumentInfo.GetArgument_NoLock(InSettings.Registry);
+		const TArray<TRigVMTypeIndex>& TypeIndices = Argument.GetSupportedTypeIndices_NoLock({}, InSettings.Registry);
 		check(!TypeIndices.IsEmpty());
 
 		FString Type;
 		if (TypeIndices.Num() == 1)
 		{
-			Type = InRegistry->GetType_NoLock(TypeIndices[0]).CPPType.ToString();
+			Type = InSettings.Registry->GetType_NoLock(TypeIndices[0]).CPPType.ToString();
 		}
 		else if (TypeIndices.Num() < 16)
 		{
@@ -352,7 +453,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 			Types.Reserve(TypeIndices.Num());
 			for (const TRigVMTypeIndex& TypeIndex : TypeIndices)
 			{
-				Types.Add(InRegistry->GetType_NoLock(TypeIndex).CPPType.ToString());
+				Types.Add(InSettings.Registry->GetType_NoLock(TypeIndex).CPPType.ToString());
 			}
 			Type = RigVMStringUtils::JoinStrings(Types, TEXT(","));
 		}
@@ -364,7 +465,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 			int32 NumArrayTypes = 0;
 			for (const TRigVMTypeIndex& TypeIndex : TypeIndices)
 			{
-				if (InRegistry->IsArrayType_NoLock(TypeIndex))
+				if (InSettings.Registry->IsArrayType_NoLock(TypeIndex))
 				{
 					NumArrayTypes++;
 				}
@@ -382,7 +483,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 		TSharedPtr<FJsonObject> ArgumentJsonObject = MakeShared<FJsonObject>();
 		ArgumentJsonObject->SetStringField(TEXT("Name"), ArgumentInfo.Name.ToString());
 		ArgumentJsonObject->SetStringField(TEXT("Type"), Type);
-		ArgumentJsonObject->SetStringField(TEXT("PropertyToolTip"), InFactory->GetArgumentTooltip(ArgumentInfo.Name, TypeIndices[0]).ToString());
+		ArgumentJsonObject->SetStringField(TEXT("PropertyToolTip"), PostProcessToolTip(InFactory->GetArgumentTooltip(ArgumentInfo.Name, TypeIndices[0]).ToString()));
 		ArgumentJsonObject->SetStringField(TEXT("DefaultValue"), FString());
 
 		if (Argument.GetDirection() == ERigVMPinDirection::IO)
@@ -406,16 +507,17 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	return JsonObject;
 }
 
-void RigVMJsonUtils::GenericStructAttributesToJson(FRigVMRegistryHandle& InRegistry, const UScriptStruct* InStruct, FJsonObject* OutJsonObject)
+bool RigVMJsonUtils::GenericStructAttributesToJson(FIntrospectionSettings& InSettings, const UScriptStruct* InStruct, FJsonObject* OutJsonObject)
 {
 	check(InStruct);
 	check(OutJsonObject);
 	
-	FString CategoryMetadata, KeywordsMetadata, DisplayNameMetadata;
+	FString CategoryMetadata, KeywordsMetadata, DisplayNameMetadata, DeprecatedMetadata;
 #if WITH_EDITOR
 	InStruct->GetStringMetaDataHierarchical(FRigVMStruct::CategoryMetaName, &CategoryMetadata);
 	InStruct->GetStringMetaDataHierarchical(FRigVMStruct::KeywordsMetaName, &KeywordsMetadata);
 	InStruct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &DisplayNameMetadata);
+	InStruct->GetStringMetaDataHierarchical(FRigVMStruct::DeprecatedMetaName, &DeprecatedMetadata);
 #endif
 	if(DisplayNameMetadata.IsEmpty())
 	{
@@ -424,13 +526,22 @@ void RigVMJsonUtils::GenericStructAttributesToJson(FRigVMRegistryHandle& InRegis
 
 	OutJsonObject->SetStringField(TEXT("DisplayName"), DisplayNameMetadata);
 	OutJsonObject->SetStringField(TEXT("Type"), InStruct->GetStructCPPName());
+	if (!DeprecatedMetadata.IsEmpty())
+	{
+		if (InSettings.bExcludeDeprecated && !DeprecatedMetadata.IsEmpty())
+		{
+			return false;
+		}
+		OutJsonObject->SetStringField(TEXT("Deprecated"), DeprecatedMetadata);
+	}
 	OutJsonObject->SetStringField(TEXT("Category"), CategoryMetadata);
 	OutJsonObject->SetStringField(TEXT("Keywords"), KeywordsMetadata);
-	OutJsonObject->SetStringField(TEXT("ToolTip"), InStruct->GetToolTipText().ToString());
+	OutJsonObject->SetStringField(TEXT("ToolTip"), PostProcessToolTip(InStruct->GetToolTipText().ToString()));
 	OutJsonObject->SetStringField(TEXT("PackageName"), InStruct->GetOutermost()->GetPathName());
+	return true;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const IRigVMAssetInterface* InAsset)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const IRigVMAssetInterface* InAsset)
 {
 	check(InAsset);
 	
@@ -439,7 +550,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	TArray<FRigVMGraphVariableDescription> VariableDescriptions = InAsset->GetAssetVariables();
 	for (const FRigVMGraphVariableDescription& VariableDescription : VariableDescriptions)
 	{
-		if (TSharedPtr<FJsonObject> VariableJsonObject = ToJson(InRegistry, VariableDescription))
+		if (TSharedPtr<FJsonObject> VariableJsonObject = ToJson(InSettings, VariableDescription))
 		{
 			Variables.Add(MakeShared<FJsonValueObject>(VariableJsonObject));
 		}
@@ -450,7 +561,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 		const TArray<URigVMGraph*> Graphs =Client->GetAllModels(true, false);
 		for (const URigVMGraph* Graph : Graphs)
 		{
-			if (TSharedPtr<FJsonObject> GraphJsonObject = ToJson(InRegistry, Graph))
+			if (TSharedPtr<FJsonObject> GraphJsonObject = ToJson(InSettings, Graph))
 			{
 				GraphValues.Add(MakeShared<FJsonValueObject>(GraphJsonObject));
 			}
@@ -469,7 +580,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	return JsonObject;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const URigVMGraph* InGraph, bool bOnlySelection)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const URigVMGraph* InGraph, bool bOnlySelection)
 {
 	check(InGraph);
 
@@ -481,7 +592,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 		TArray<FRigVMGraphVariableDescription> VariableDescriptions = InGraph->GetLocalVariables(false);
 		for (const FRigVMGraphVariableDescription& VariableDescription : VariableDescriptions)
 		{
-			if (TSharedPtr<FJsonObject> VariableJsonObject = ToJson(InRegistry, VariableDescription))
+			if (TSharedPtr<FJsonObject> VariableJsonObject = ToJson(InSettings, VariableDescription))
 			{
 				Variables.Add(MakeShared<FJsonValueObject>(VariableJsonObject));
 			}
@@ -499,7 +610,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 			}
 		}
 		
-		if (TSharedPtr<FJsonObject> NodeJsonObject = ToJson(InRegistry, Node))
+		if (TSharedPtr<FJsonObject> NodeJsonObject = ToJson(InSettings, Node))
 		{
 			Nodes.Add(MakeShared<FJsonValueObject>(NodeJsonObject));
 			ExportedNodes.Add(Node->GetFName());
@@ -518,7 +629,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 		{
 			continue;
 		}
-		if (TSharedPtr<FJsonObject> LinkJsonObject = ToJson(InRegistry, Link))
+		if (TSharedPtr<FJsonObject> LinkJsonObject = ToJson(InSettings, Link))
 		{
 			Links.Add(MakeShared<FJsonValueObject>(LinkJsonObject));
 		}
@@ -541,7 +652,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	return JsonObject;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const URigVMNode* InNode)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const URigVMNode* InNode)
 {
 	check(InNode);
 
@@ -556,7 +667,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 			continue;
 		}
 
-		if (TSharedPtr<FJsonObject> PinJsonObject = ToJson(InRegistry, Pin))
+		if (TSharedPtr<FJsonObject> PinJsonObject = ToJson(InSettings, Pin))
 		{
 			Pins.Add(MakeShared<FJsonValueObject>(PinJsonObject));
 		}
@@ -607,7 +718,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	}
 	else if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InNode))
 	{
-		if (TSharedPtr<FJsonObject> ContainedGraphJsonObject = ToJson(InRegistry, CollapseNode->GetContainedGraph()))
+		if (TSharedPtr<FJsonObject> ContainedGraphJsonObject = ToJson(InSettings, CollapseNode->GetContainedGraph()))
 		{
 			if (CollapseNode->GetGraph()->IsA<URigVMFunctionLibrary>())
 			{
@@ -631,7 +742,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	return JsonObject;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const URigVMPin* InPin)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const URigVMPin* InPin)
 {
 	check(InPin);
 	
@@ -650,7 +761,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	return JsonObject;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const URigVMLink* InLink)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const URigVMLink* InLink)
 {
 	check(InLink);
 
@@ -667,7 +778,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	return JsonObject;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMGraphVariableDescription& InVariable)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const FRigVMGraphVariableDescription& InVariable)
 {
 	if (InVariable.Name.IsNone())
 	{
@@ -683,7 +794,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FRigVMRegistryHandle& InRegistry,
 	JsonObject->SetStringField(TEXT("TypePath"), InVariable.CPPTypeObjectPath.IsNone() ? FString() : InVariable.CPPTypeObjectPath.ToString());
 	JsonObject->SetStringField(TEXT("DefaultValue"), InVariable.DefaultValue);
 	JsonObject->SetStringField(TEXT("Category"), InVariable.Category.ToString());
-	JsonObject->SetStringField(TEXT("Tooltip"), InVariable.Tooltip.ToString());
+	JsonObject->SetStringField(TEXT("ToolTip"), PostProcessToolTip(InVariable.Tooltip.ToString()));
 	JsonObject->SetStringField(TEXT("ExposedOnSpawn"), InVariable.bExposedOnSpawn ? True : False);
 	JsonObject->SetStringField(TEXT("ExposeToCinematics"), InVariable.bExposeToCinematics ? True : False);
 	JsonObject->SetStringField(TEXT("Public"), InVariable.bPublic ? True : False);

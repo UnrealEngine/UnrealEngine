@@ -49,6 +49,19 @@ FText FRigVMDispatch_CastEnumToInt::GetNodeTooltip(const FRigVMTemplateTypeMap& 
 	return LOCTEXT("CastEnumToolTip", "Casts from enum to int");
 }
 
+FText FRigVMDispatch_CastEnumToInt::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == ValueName)
+	{
+		return LOCTEXT("ValueToolTip", "The enum value to cast to an integer");
+	}
+	if (InArgumentName == ResultName)
+	{
+		return LOCTEXT("ResultToolTip", "The resulting integer value");
+	}
+	return FRigVMDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
 #endif
 
 void FRigVMDispatch_CastEnumToInt::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
@@ -141,6 +154,19 @@ FString FRigVMDispatch_CastIntToEnum::GetNodeTitle(const FRigVMTemplateTypeMap& 
 FText FRigVMDispatch_CastIntToEnum::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
 {
 	return LOCTEXT("CastIntToEnumToolTip", "Casts from int to enum");
+}
+
+FText FRigVMDispatch_CastIntToEnum::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == ValueName)
+	{
+		return LOCTEXT("ValueToolTip", "The integer value to cast to an enum value");
+	}
+	if (InArgumentName == ResultName)
+	{
+		return LOCTEXT("ResultToolTip", "The resulting enum value");
+	}
+	return FRigVMDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
 
 #endif

@@ -6,6 +6,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Print)
+#define LOCTEXT_NAMESPACE "RigVMDispatch_Print"
 
 FName FRigVMDispatch_Print::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
@@ -85,6 +86,31 @@ FString FRigVMDispatch_Print::GetArgumentMetaData(const FName& InArgumentName, c
 	return FRigVMDispatchFactory::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
 
+FText FRigVMDispatch_Print::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == PrefixName)
+	{
+		return LOCTEXT("PrefixToolTip", "The prefix to place at the start of the printed out message");
+	}
+	if (InArgumentName == ValueName)
+	{
+		return LOCTEXT("ValueToolTip", "The value to print");
+	}
+	if (InArgumentName == EnabledName)
+	{
+		return LOCTEXT("EnabledToolTip", "If False the printing of the message will be skipped");
+	}
+	if (InArgumentName == ScreenDurationName)
+	{
+		return LOCTEXT("ScreenDurationToolTip", "The duration of the printed message to appear on the screen");
+	}
+	if (InArgumentName == ScreenColorName)
+	{
+		return LOCTEXT("ScreenColorToolTip", "The color of the message on the screen");
+	}
+	return FRigVMDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
 #endif
 
 void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
@@ -129,3 +155,4 @@ void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRig
 #endif
 }
 
+#undef LOCTEXT_NAMESPACE

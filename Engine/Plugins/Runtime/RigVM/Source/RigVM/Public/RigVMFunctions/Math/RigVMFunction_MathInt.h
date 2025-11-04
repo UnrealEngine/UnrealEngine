@@ -604,7 +604,7 @@ struct FRigVMFunction_MathIntToString : public FRigVMFunction_MathIntBase
 	int32 Number;
 
 	/*
-	 * For positive numbers you can pad the result to a required with
+	 * For positive numbers you can pad the result to a required width
 	 * so rather than '13' return '00013' for a padded size of 5.
 	 */
 	UPROPERTY(meta = (Input))
@@ -637,7 +637,7 @@ struct FRigVMFunction_MathIntToName : public FRigVMFunction_MathIntBase
 	int32 Number;
 
 	/*
-	 * For positive numbers you can pad the result to a required with
+	 * For positive numbers you can pad the result to a required width
 	 * so rather than '13' return '00013' for a padded size of 5.
 	 */
 	UPROPERTY(meta = (Input))

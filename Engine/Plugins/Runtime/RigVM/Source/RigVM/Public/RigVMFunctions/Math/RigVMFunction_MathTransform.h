@@ -362,7 +362,7 @@ struct FRigVMFunction_MathTransformAccumulateArray : public FRigVMFunction_MathT
 };
 
 /**
- * Returns the negative value
+ * Returns the inverted transform of the input
  */
 USTRUCT(meta=(DisplayName="Inverse", TemplateName="Inverse"))
 struct FRigVMFunction_MathTransformInverse : public FRigVMFunction_MathTransformUnaryOp
@@ -579,7 +579,7 @@ struct FRigVMFunction_MathTransformArrayToSRT : public FRigVMFunction_MathTransf
 };
 
 /**
- * Clamps a position using a plane collision, cylindric collision or spherical collision.
+ * Clamps a transform's position using a plane collision, cylindric collision or spherical collision.
  */
 USTRUCT(meta = (DisplayName = "Clamp Spatially", TemplateName="ClampSpatially", Keywords = "Collide,Collision"))
 struct FRigVMFunction_MathTransformClampSpatially : public FRigVMFunction_MathTransformBase

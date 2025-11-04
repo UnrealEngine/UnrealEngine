@@ -79,14 +79,30 @@ FRigUnit_SetMultiControlFloat_Execute()
 
 FRigUnit_SetControlInteger_Execute()
 {
-    DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
+	float FloatWeight = (float)Weight;
+	FRigUnit_SetControlIntegerFloatWeight::StaticExecute(ExecuteContext, Control, FloatWeight, IntegerValue, CachedControlIndex);	
+}
+
+FRigVMStructUpgradeInfo FRigUnit_SetControlInteger::GetUpgradeInfo() const
+{
+	FRigUnit_SetControlIntegerFloatWeight NewNode;
+	NewNode.Control = Control;
+	NewNode.Weight = (float)Weight;
+	NewNode.IntegerValue = IntegerValue;
+
+	return FRigVMStructUpgradeInfo(*this, NewNode);
+}
+
+FRigUnit_SetControlIntegerFloatWeight_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
 	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
 	if (Hierarchy)
 	{
 		const FRigElementKey Key(Control, ERigElementType::Control);
 		if (CachedControlIndex.UpdateCache(Key, Hierarchy))
 		{
-			if(FMath::IsNearlyEqual((float)Weight, 1.f))
+			if(FMath::IsNearlyEqual(Weight, 1.f))
 			{
 				Hierarchy->SetControlValue(CachedControlIndex, FRigControlValue::Make<int32>(IntegerValue));
 			}

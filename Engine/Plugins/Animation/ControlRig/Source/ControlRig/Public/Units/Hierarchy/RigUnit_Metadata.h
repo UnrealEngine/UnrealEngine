@@ -183,7 +183,7 @@ inline bool FRigDispatch_MetadataBase::Equals(const TArray<FLinearColor>& A, con
 }
 
 /*
- * Sets some metadata for the provided item
+ * Gets some metadata for the provided item
  */
 USTRUCT(meta=(DisplayName="Get Metadata"))
 struct FRigDispatch_GetMetadata : public FRigDispatch_MetadataBase
@@ -803,7 +803,7 @@ struct FRigUnit_FindItemsWithMetadataTag : public FRigUnit
 };
 
 /**
- * Returns all items with a specific tag
+ * Returns all items with a specific set of tags
  */
 USTRUCT(meta=(DisplayName="Find Items with multiple Tags", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,SupportsMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
 struct FRigUnit_FindItemsWithMetadataTagArray : public FRigUnit

@@ -71,7 +71,7 @@ struct FRigUnit_ResolveConnector : public FRigUnit_RigModulesBase
 };
 
 /**
-* Returns the resolved item of the connector.
+* Returns the resolved array of items of the connector.
 */
 USTRUCT(meta=(DisplayName="Get Array Connection", Keywords="Connector,GetResolved,Target,Resolve", Varying))
 struct FRigUnit_ResolveArrayConnector : public FRigUnit_RigModulesBase
@@ -102,7 +102,7 @@ struct FRigUnit_ResolveArrayConnector : public FRigUnit_RigModulesBase
 	bool SkipSocket;
 
 	/*
-	 * The resulting item the connector is resolved to
+	 * The resulting array of items the connector is resolved to
 	 */
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Result;

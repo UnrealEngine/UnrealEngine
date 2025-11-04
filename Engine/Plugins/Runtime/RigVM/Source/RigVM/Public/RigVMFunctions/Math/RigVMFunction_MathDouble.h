@@ -979,15 +979,15 @@ struct FRigVMFunction_MathDoubleLawOfCosine : public FRigVMFunction_MathDoubleBa
 	UPROPERTY(meta = (Input))
 	double C;
 
-	// The angle of between B and C
+	// The angle between B and C
 	UPROPERTY(meta = (Output))
 	double AlphaAngle;
 
-	// The angle of between A and C
+	// The angle between A and C
 	UPROPERTY(meta = (Output))
 	double BetaAngle;
 
-	// The angle of between A and B
+	// The angle between A and B
 	UPROPERTY(meta = (Output))
 	double GammaAngle;
 
@@ -1025,7 +1025,7 @@ struct FRigVMFunction_MathDoubleArraySum : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	// The array of number to add up
+	// The array of numbers to add up
 	UPROPERTY(meta = (Input))
 	TArray<double> Array;
 

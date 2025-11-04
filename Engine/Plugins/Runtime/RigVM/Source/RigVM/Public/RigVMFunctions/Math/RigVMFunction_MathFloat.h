@@ -1060,7 +1060,7 @@ struct FRigVMFunction_MathFloatArraySum : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	// The array of number to add up
+	// The array of numbers to add up
 	UPROPERTY(meta = (Input))
 	TArray<float> Array;
 

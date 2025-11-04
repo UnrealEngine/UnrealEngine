@@ -89,6 +89,19 @@ FString FRigVMDispatch_MakeStruct::GetKeywords() const
 	return Keywords;
 }
 
+FText FRigVMDispatch_MakeStruct::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == ElementsName)
+	{
+		return LOCTEXT("ElementsToolTip", "The elements of the structure to make");
+	}
+	if (InArgumentName == StructName)
+	{
+		return LOCTEXT("StructToolTip", "The created structure");
+	}
+	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
 #endif
 
 void FRigVMDispatch_MakeStruct::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
@@ -137,6 +150,19 @@ FString FRigVMDispatch_BreakStruct::GetKeywords() const
 		}
 	}
 	return Keywords;
+}
+
+FText FRigVMDispatch_BreakStruct::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == ElementsName)
+	{
+		return LOCTEXT("ElementsToolTip", "The elements of the structure");
+	}
+	if (InArgumentName == StructName)
+	{
+		return LOCTEXT("StructToolTip", "The structure to break up into its elements");
+	}
+	return FRigVMDispatch_MakeStruct::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
 
 #endif

@@ -237,7 +237,7 @@ struct FRigVMFunction_VisualLogCircle : public FRigVMFunction_VisualLogWireframe
 	UPROPERTY(meta=(Input))
 	float Radius = 10.0f;
 
-	/** The thickness the circle */
+	/** The thickness of the circle */
 	UPROPERTY(meta=(Input))
 	float Thickness = 0.0f;
 };
@@ -259,7 +259,7 @@ struct FRigVMFunction_VisualLogSegment : public FRigVMFunction_VisualLogObject
 	UPROPERTY(meta=(Input))
 	FVector SegmentEnd = FVector::ZeroVector;
 
-	/** The thickness the circle */
+	/** The thickness of the segment */
 	UPROPERTY(meta=(Input))
 	float Thickness = 0.0f;
 };

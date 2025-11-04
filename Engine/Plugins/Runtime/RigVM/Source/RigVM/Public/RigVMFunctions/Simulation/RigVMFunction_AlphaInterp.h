@@ -179,7 +179,7 @@ struct FRigVMFunction_AlphaInterpVector : public FRigVMFunction_SimBase
 };
 
 /**
- * Takes in a vector value and outputs an accumulated value with a customized scale and clamp
+ * Takes in a quaternion value and outputs an accumulated value with a customized scale and clamp
  */
 USTRUCT(meta=(DisplayName="Alpha Interpolate", Keywords="Alpha,Lerp,LinearInterpolate", Category = "Simulation|Time", TemplateName="AlphaInterp", MenuDescSuffix = "(Quat)"))
 struct FRigVMFunction_AlphaInterpQuat : public FRigVMFunction_SimBase

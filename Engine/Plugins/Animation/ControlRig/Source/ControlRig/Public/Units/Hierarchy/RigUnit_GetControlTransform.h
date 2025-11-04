@@ -78,9 +78,8 @@ struct FRigUnit_GetControlFloat : public FRigUnit
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
-
 /**
- * GetControlFloat is used to retrieve a single Integer from a hierarchy.
+ * GetControlInteger is used to retrieve a single Integer from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Integer", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlInteger,GetControlEnum", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
 struct FRigUnit_GetControlInteger : public FRigUnit

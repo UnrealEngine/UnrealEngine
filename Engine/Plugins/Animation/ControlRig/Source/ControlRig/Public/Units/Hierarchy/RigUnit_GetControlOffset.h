@@ -8,8 +8,7 @@
 #define UE_API CONTROLRIG_API
 
 /**
- * GetControlOffset is used to perform a change in the hierarchy by setting a single control's transform.
- * This is typically only used during the Construction Event.
+ * GetControlOffset returns the offset transform of a given control.
  */
 USTRUCT(meta=(DisplayName="Get Control Offset", Category="Controls", DocumentationPolicy="Strict", Keywords = "GetControlOffset,Initial,InitialTransform,GetInitialTransform,GetInitialControlTransform", NodeColor="0, 0.364706, 1.0"))
 struct FRigUnit_GetControlOffset : public FRigUnit

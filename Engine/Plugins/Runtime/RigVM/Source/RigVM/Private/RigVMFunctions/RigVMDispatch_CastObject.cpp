@@ -19,6 +19,7 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CastObject::GetArgument
 		TArray<FRigVMTemplateArgumentInfo> Infos;
 		Infos.Emplace(ValueName, ERigVMPinDirection::Input, ElementCategories);
 		Infos.Emplace(ResultName, ERigVMPinDirection::Output, INDEX_NONE);
+		Infos.Emplace(SuccessName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeIndex::Bool);
 		
 		CachedArgumentInfos = BuildArgumentListFromPrimaryArgument(Infos, ValueName, InRegistry);
 	}
@@ -36,7 +37,8 @@ bool FRigVMDispatch_CastObject::GetPermutationsFromArgumentType(const FName& InA
 			OutPermutations.Add(
 	{
 				{ ValueName, InTypeIndex },
-				{ ResultName, Type }
+				{ ResultName, Type },
+				{ SuccessName, RigVMTypeUtils::TypeIndex::Bool }
 			});
 		}
 	}
@@ -48,7 +50,8 @@ bool FRigVMDispatch_CastObject::GetPermutationsFromArgumentType(const FName& InA
 			OutPermutations.Add(
 	{
 				{ ValueName, Type },
-				{ ResultName, InTypeIndex }
+				{ ResultName, InTypeIndex },
+				{ SuccessName, RigVMTypeUtils::TypeIndex::Bool }
 			});
 		}
 	}
@@ -102,23 +105,43 @@ FText FRigVMDispatch_CastObject::GetNodeTooltip(const FRigVMTemplateTypeMap& InT
 	return LOCTEXT("CastToolTip", "Casts between object types");
 }
 
+FText FRigVMDispatch_CastObject::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == ValueName)
+	{
+		return LOCTEXT("ValueToolTip", "The object to cast to a new type");
+	}
+	if (InArgumentName == ResultName)
+	{
+		return LOCTEXT("ResultToolTip", "The resulting cast object. This may be potentially nullptr as well if the cast was not successful.");
+	}
+	if (InArgumentName == SuccessName)
+	{
+		return LOCTEXT("SuccessToolTip", "A boolean result indicating if the cast was successful. If the cast failed the result will be nullptr.");
+	}
+	return FRigVMDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
 #endif
 
 void FRigVMDispatch_CastObject::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
 {
 	UObject** ValueObjectPtr = (UObject**)Handles[0].GetInputData();
 	UObject** ResultObjectPtr = (UObject**)Handles[1].GetOutputData();
+	bool* Success = (bool*)Handles[2].GetOutputData();
 	const FObjectPropertyBase* ValueObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[0].GetResolvedProperty());
 	const FObjectPropertyBase* ResultObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[1].GetProperty());
-	if(ValueObjectPtr && ResultObjectPtr && ValueObjectProperty && ResultObjectProperty)
+	if(ValueObjectPtr && ResultObjectPtr && ValueObjectProperty && ResultObjectProperty && Success)
 	{
 		if(*ValueObjectPtr && (*ValueObjectPtr)->GetClass()->IsChildOf(ResultObjectProperty->PropertyClass))
 		{
 			*ResultObjectPtr = *ValueObjectPtr;
+			*Success = true;
 		}
 		else
 		{
 			*ResultObjectPtr = nullptr;
+			*Success = false;
 		}
 	}
 }

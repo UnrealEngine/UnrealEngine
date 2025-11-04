@@ -221,7 +221,7 @@ FText FRigVMDispatch_ArrayMake::GetNodeTooltip(const FRigVMTemplateTypeMap& InTy
 
 FText FRigVMDispatch_ArrayMake::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
 {
-	if(ValuesName == ArrayName)
+	if(InArgumentName == ValuesName)
 	{
 		return LOCTEXT("ArrayMake_ValuesArgumentToolTip", "The elements of the array to create.");
 	}
@@ -929,7 +929,7 @@ FText FRigVMDispatch_ArrayReverse::GetArgumentTooltip(const FName& InArgumentNam
 {
 	if(InArgumentName == ArrayName)
 	{
-		return LOCTEXT("ArrayReverse_ArrayArgumentToolTip", "The array reverse.");
+		return LOCTEXT("ArrayReverse_ArrayArgumentToolTip", "The array to reverse.");
 	}
 	return FText();
 }

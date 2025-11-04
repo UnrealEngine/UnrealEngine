@@ -31,19 +31,32 @@ namespace RigVMJsonUtils
 
 	RIGVMDEVELOPER_API FJsonWriterRef MakeJsonWriter(FString& OutJsonText);
 
+	struct FIntrospectionSettings
+	{
+		FIntrospectionSettings(FRigVMRegistryHandle& InRegistry)
+			: Registry(InRegistry)
+		{
+		}
+
+		FRigVMRegistryHandle& Registry;
+		bool bExcludeFunctions = false;
+		bool bExcludeDispatches = false;
+		bool bExcludeDeprecated = false;
+	};
+
 	// introspection for the registry
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> AvailableNodesToJson(FRigVMRegistryHandle& InRegistry, TFunction<bool(const UScriptStruct*)> InFilterCallback);
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMFunction* InFunction);
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMDispatchFactory* InFactory);
-	RIGVMDEVELOPER_API void GenericStructAttributesToJson(FRigVMRegistryHandle& InRegistry, const UScriptStruct* InStruct, FJsonObject* OutJsonObject);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> AvailableNodesToJson(FIntrospectionSettings& InSettings, TFunction<bool(const UScriptStruct*)> InFilterCallback);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const FRigVMFunction* InFunction);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const FRigVMDispatchFactory* InFactory);
+	RIGVMDEVELOPER_API bool GenericStructAttributesToJson(FIntrospectionSettings& InSettings, const UScriptStruct* InStruct, FJsonObject* OutJsonObject);
 
 	// introspection for existing graphs
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const IRigVMAssetInterface* InAsset);
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMGraph* InGraph, bool bOnlySelection = false);
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMNode* InNode);
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMPin* InPin);
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const URigVMLink* InLink);
-	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FRigVMRegistryHandle& InRegistry, const FRigVMGraphVariableDescription& InVariable);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const IRigVMAssetInterface* InAsset);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const URigVMGraph* InGraph, bool bOnlySelection = false);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const URigVMNode* InNode);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const URigVMPin* InPin);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const URigVMLink* InLink);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const FRigVMGraphVariableDescription& InVariable);
 
 	// string conversion
 	RIGVMDEVELOPER_API FString StructValueToJson(const UScriptStruct* InScriptStruct, const void* InMemory);

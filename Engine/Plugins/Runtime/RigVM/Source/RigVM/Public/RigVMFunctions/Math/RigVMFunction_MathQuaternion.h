@@ -761,7 +761,7 @@ struct FRigVMFunction_MathQuaternionRotationOrder : public FRigVMFunction_MathBa
 };
 
 /**
- * Returns the relative local transform within a parent's transform
+ * Returns the relative local rotation within a parent's rotation
  */
 USTRUCT(meta=(DisplayName="Make Relative", TemplateName="Make Relative", Keywords="Local,Global,Absolute"))
 struct FRigVMFunction_MathQuaternionMakeRelative : public FRigVMFunction_MathQuaternionBase
@@ -790,7 +790,7 @@ struct FRigVMFunction_MathQuaternionMakeRelative : public FRigVMFunction_MathQua
 };
 
 /**
- * Returns the absolute global transform within a parent's transform
+ * Returns the absolute global rotation within a parent's rotation
  */
 USTRUCT(meta = (DisplayName = "Make Absolute", TemplateName="Make Absolute", Keywords = "Local,Global,Relative"))
 struct FRigVMFunction_MathQuaternionMakeAbsolute : public FRigVMFunction_MathQuaternionBase

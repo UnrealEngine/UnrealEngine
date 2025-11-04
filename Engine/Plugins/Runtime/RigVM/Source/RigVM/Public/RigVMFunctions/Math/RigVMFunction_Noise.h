@@ -52,7 +52,7 @@ struct FRigVMFunction_NoiseFloat : public FRigVMFunction_MathBase
 };
 
 /**
- * Generates a float through a noise fluctuation process between a min and a max through speed
+ * Generates a double through a noise fluctuation process between a min and a max through speed
  */
 USTRUCT(meta=(DisplayName="Noise (Double)", Category="Math|Noise", TemplateName="Noise"))
 struct FRigVMFunction_NoiseDouble : public FRigVMFunction_MathBase

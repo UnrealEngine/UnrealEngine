@@ -6,6 +6,7 @@
 #include "RigVMStringUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_String)
+#define LOCTEXT_NAMESPACE "RigVMFunction_String"
 
 FRigVMFunction_StringConcat_Execute()
 {
@@ -266,6 +267,23 @@ FRigVMTemplateTypeMap FRigDispatch_ToString::OnNewArgumentType(const FName& InAr
 	return Types;
 }
 
+#if WITH_EDITOR
+
+FText FRigDispatch_ToString::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == TEXT("Value"))
+	{
+		return LOCTEXT("ToStringValueToolTip", "The value to convert to a string");
+	}
+	if (InArgumentName == TEXT("Result"))
+	{
+		return LOCTEXT("ToStringResultToolTip", "The resulting string representation of the value");
+	}
+	return FRigVMDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
+#endif
+
 FRigVMFunctionPtr FRigDispatch_ToString::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
 	// treat name and string special
@@ -333,6 +351,23 @@ FRigVMTemplateTypeMap FRigDispatch_FromString::OnNewArgumentType(const FName& In
 	Types.Add(TEXT("Result"), InTypeIndex);
 	return Types;
 }
+
+#if WITH_EDITOR
+
+FText FRigDispatch_FromString::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == TEXT("String"))
+	{
+		return LOCTEXT("FromStringStringToolTip", "The string to convert the value from");
+	}
+	if (InArgumentName == TEXT("Result"))
+	{
+		return LOCTEXT("FromStringResultToolTip", "The resulting value based on the string");
+	}
+	return FRigVMDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
+#endif
 
 FRigVMFunctionPtr FRigDispatch_FromString::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
@@ -421,3 +456,4 @@ void FRigDispatch_FromString::Execute(FRigVMExtendedExecuteContext& InContext, F
 	}
 }
 
+#undef LOCTEXT_NAMESPACE

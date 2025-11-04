@@ -22,6 +22,7 @@ public:
 #if WITH_EDITOR
 	RIGVM_API virtual FString GetNodeTitle(const FRigVMTemplateTypeMap& InTypes) const override;
 	RIGVM_API virtual FText GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const override;
+	RIGVM_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
 	virtual bool IsSingleton() const override { return true; }
 	
@@ -31,4 +32,5 @@ protected:
 
 	static inline const FLazyName ValueName = FLazyName(TEXT("Value"));
 	static inline const FLazyName ResultName = FLazyName(TEXT("Result"));
+	static inline const FLazyName SuccessName = FLazyName(TEXT("Success"));
 };

@@ -30,7 +30,7 @@ struct FRigUnit_SetControlBool : public FRigUnitMutable
 	FName Control;
 
 	/**
-	 * The bool value to set for the given Control.
+	 * The bool value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output))
 	bool BoolValue;
@@ -49,12 +49,12 @@ struct FRigUnit_SetMultiControlBool_Entry
 		: BoolValue(false)
 	{}
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName"))
 	FName Control;
 	/**
-	 * The bool value to set for the given Control.
+	 * The bool value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input))
 	bool BoolValue;
@@ -105,7 +105,7 @@ struct FRigUnit_SetControlFloat : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -117,7 +117,7 @@ struct FRigUnit_SetControlFloat : public FRigUnitMutable
 	float Weight;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The float value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output, UIMin = "0.0", UIMax = "1.0"))
 	float FloatValue;
@@ -136,13 +136,13 @@ struct FRigUnit_SetMultiControlFloat_Entry
 		: FloatValue(0.f)
 	{}
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The float value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, UIMin = "0.0", UIMax = "1.0"))
 	float FloatValue; 
@@ -187,7 +187,7 @@ struct FRigUnit_SetMultiControlFloat : public FRigUnitMutable
 /**
  * SetControlInteger is used to perform a change in the hierarchy by setting a single control's int32 value.
  */
-USTRUCT(meta=(DisplayName="Set Control Integer", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlInteger,SetGizmoInteger", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
+USTRUCT(meta=(DisplayName="Set Control Integer", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlInteger,SetGizmoInteger", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0", Deprecated="5.8.0"))
 struct FRigUnit_SetControlInteger : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -201,8 +201,11 @@ struct FRigUnit_SetControlInteger : public FRigUnitMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -214,7 +217,47 @@ struct FRigUnit_SetControlInteger : public FRigUnitMutable
 	int32 Weight;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The integer value to get / set for the given Control.
+	 */
+	UPROPERTY(meta = (Input, Output))
+	int32 IntegerValue;
+
+	// Used to cache the internally used bone index
+	UPROPERTY()
+	FCachedRigElement CachedControlIndex;
+};
+
+/**
+ * SetControlInteger is used to perform a change in the hierarchy by setting a single control's int32 value.
+ */
+USTRUCT(meta=(DisplayName="Set Control Integer", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlInteger,SetGizmoInteger", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
+struct FRigUnit_SetControlIntegerFloatWeight : public FRigUnitMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_SetControlIntegerFloatWeight()
+		: Weight(1.f)
+		, IntegerValue(0)
+		, CachedControlIndex(FCachedRigElement())
+	{}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	/**
+	 * The name of the Control to set the value for.
+	 */
+	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
+	FName Control;
+
+	/**
+	 * The weight of the change - how much the change should be applied
+	 */
+	UPROPERTY(meta = (Input, UIMin = "0.0", UIMax = "1.0"))
+	float Weight;
+
+	/**
+	 * The integer value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output))
 	int32 IntegerValue;
@@ -233,13 +276,13 @@ struct FRigUnit_SetMultiControlInteger_Entry
 		: IntegerValue(0)
 	{}
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName"))
 	FName Control;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The integer value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input))
 	int32 IntegerValue;
@@ -297,7 +340,7 @@ struct FRigUnit_SetControlVector2D : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -309,7 +352,7 @@ struct FRigUnit_SetControlVector2D : public FRigUnitMutable
 	float Weight;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The 2d vector value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output))
 	FVector2D Vector;
@@ -329,13 +372,13 @@ struct FRigUnit_SetMultiControlVector2D_Entry
 	{}
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName"))
 	FName Control;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The 2d vector value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input))
 	FVector2D Vector;
@@ -394,7 +437,7 @@ struct FRigUnit_SetControlVector : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -406,7 +449,7 @@ struct FRigUnit_SetControlVector : public FRigUnitMutable
 	float Weight;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The vector value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output))
 	FVector Vector;
@@ -442,7 +485,7 @@ struct FRigUnit_SetControlRotator : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -454,7 +497,7 @@ struct FRigUnit_SetControlRotator : public FRigUnitMutable
 	float Weight;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The vector value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output))
 	FRotator Rotator;
@@ -483,13 +526,13 @@ struct FRigUnit_SetMultiControlRotator_Entry
 	}
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName"))
 	FName Control;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The rotator value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input))
 	FRotator Rotator;
@@ -554,7 +597,7 @@ struct FRigUnit_SetControlTransform : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the value for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -566,7 +609,7 @@ struct FRigUnit_SetControlTransform : public FRigUnitMutable
 	float Weight;
 
 	/**
-	 * The transform value to set for the given Control.
+	 * The transform value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output))
 	FTransform Transform;

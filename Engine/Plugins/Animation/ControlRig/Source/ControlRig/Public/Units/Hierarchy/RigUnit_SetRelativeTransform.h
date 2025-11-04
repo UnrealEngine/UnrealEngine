@@ -104,14 +104,14 @@ struct FRigUnit_SetRelativeTranslationForItem : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The child item to set the transform for
+	 * The child item to set the translation for
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 
 	/**
 	 * The parent item to use.
-	 * The child transform will be set in the space of the parent.
+	 * The child translation will be set in the space of the parent.
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
@@ -123,7 +123,7 @@ struct FRigUnit_SetRelativeTranslationForItem : public FRigUnitMutable
 	UPROPERTY(meta = (Input))
 	bool bParentInitial;
 
-	// The transform of the child item relative to the provided parent
+	// The translation of the child item relative to the provided parent
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
@@ -173,14 +173,14 @@ struct FRigUnit_SetRelativeRotationForItem : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The child item to set the transform for
+	 * The child item to set the rotation for
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 
 	/**
 	 * The parent item to use.
-	 * The child transform will be set in the space of the parent.
+	 * The child rotation will be set in the space of the parent.
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
@@ -192,7 +192,7 @@ struct FRigUnit_SetRelativeRotationForItem : public FRigUnitMutable
 	UPROPERTY(meta = (Input))
 	bool bParentInitial;
 
-	// The transform of the child item relative to the provided parent
+	// The rotation of the child item relative to the provided parent
 	UPROPERTY(meta=(Input))
 	FQuat Value;
 

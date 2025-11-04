@@ -31,7 +31,7 @@ struct FRigVMFunction_UserDefinedEvent : public FRigVMStruct
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "UserDefinedEvent", meta = (Output))
 	FRigVMExecutePin ExecutePin;
 
-	// True if the current interaction is a rotation
+	// The name of the event. Given this name the event can be invoked using the run event node.
 	UPROPERTY(EditAnywhere, Transient, Category = "UserDefinedEvent", meta = (Input,Constant,DetailsOnly))
 	FName EventName;
 };
