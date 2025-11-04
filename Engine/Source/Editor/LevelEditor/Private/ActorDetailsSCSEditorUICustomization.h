@@ -37,7 +37,7 @@ public:
 	virtual void PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor) override;
 	virtual bool SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor) override;
 
-	virtual bool SupportsTreeViewOverlay(TArrayView<UObject*> Context) const override;
+	virtual bool SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const override;
 	virtual TSharedRef<SWidget> ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const override;
 
 	void AddCustomization(TSharedPtr<ISCSEditorUICustomization> Customization);

@@ -96,8 +96,10 @@ public:
 	virtual bool SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor) { return false; }
 
 	/** Decides if this UI Customization provides an overlay for the tree view */
-	virtual bool SupportsTreeViewOverlay(TArrayView<UObject*> Context) const { return false; }
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	virtual bool SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const { return false; }
 
 	/** Create an overlay for the tree view widget */
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
 	virtual TSharedRef<class SWidget> ConstructTreeViewOverlay(TWeakPtr<class SSubobjectEditor> Editor) const { return SNullWidget::NullWidget; }
 };

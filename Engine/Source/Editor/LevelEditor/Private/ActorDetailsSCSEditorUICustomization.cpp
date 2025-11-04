@@ -167,11 +167,11 @@ void FActorDetailsSCSEditorUICustomization::RemoveCustomization(TSharedPtr<ISCSE
 	Customizations.Remove(Customization);
 }
 
-bool FActorDetailsSCSEditorUICustomization::SupportsTreeViewOverlay(TArrayView<UObject*> Context) const
+bool FActorDetailsSCSEditorUICustomization::SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const
 {
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
 	{
-		if (Customization->SupportsTreeViewOverlay(Context))
+		if (Customization->SupportsTreeViewOverlay(Editor))
 		{
 			return true;
 		}

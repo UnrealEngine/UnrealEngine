@@ -242,7 +242,7 @@ public:
 	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter(TArrayView<UObject*> Context) const override;
 	virtual bool FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const override;
 	virtual bool SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) override;
-	virtual bool SupportsTreeViewOverlay(TArrayView<UObject*> Context) const override;
+	virtual bool SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const override;
 	virtual TSharedRef<class SWidget> ConstructTreeViewOverlay(TWeakPtr<class SSubobjectEditor> Editor) const override;
 	virtual void PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor) override;
 	virtual bool SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor) override;
@@ -364,11 +364,11 @@ bool SActorDetails::FInternalSubobjectCustomization::SortSubobjectData(TArray<FS
 	return false;
 }
 
-bool SActorDetails::FInternalSubobjectCustomization::SupportsTreeViewOverlay(TArrayView<UObject*> Context) const
+bool SActorDetails::FInternalSubobjectCustomization::SupportsTreeViewOverlay(const SSubobjectEditor& Editor) const
 {
 	if (ParentCustomization)
 	{
-		return ParentCustomization->SupportsTreeViewOverlay(Context);
+		return ParentCustomization->SupportsTreeViewOverlay(Editor);
 	}
 	return false;
 }

@@ -601,7 +601,8 @@ public:
 	 * access to non-UObject based data and for cases where SubobjectData is a proxy for multiple objects
 	 * in bulk-edit cases.
 	 */
-	FSubobjectData* GetDataContextHandle() const;
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	UE_API FSubobjectData* GetDataContextHandle() const;
 
 	/** Refresh the type list presented by the add component button when clicked */
 	UE_API void RefreshComponentTypesList();

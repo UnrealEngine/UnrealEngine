@@ -162,8 +162,7 @@ void SSubobjectBlueprintEditor::Construct(const FArguments& InArgs)
 			.Visibility_Lambda([this]()
 			{
 				const bool bTreeIsVisible = GetComponentsTreeVisibility() == EVisibility::Visible;
-				UObject* ObjectContextPtr = GetObjectContext();
-				const bool bSupportsOverlay = UICustomization && UICustomization->SupportsTreeViewOverlay(MakeArrayView(&ObjectContextPtr, 1));
+				const bool bSupportsOverlay = UICustomization && UICustomization->SupportsTreeViewOverlay(*this);
 
 				if (bTreeIsVisible && bSupportsOverlay)
 				{
@@ -213,8 +212,7 @@ void SSubobjectBlueprintEditor::UpdateTree(bool bRegenerateTreeNodes)
 	SSubobjectEditor::UpdateTree(bRegenerateTreeNodes);
 	if (TreeViewOverlay.IsValid())
 	{
-		UObject* ObjectContextPtr = GetObjectContext();
-		if (UICustomization && UICustomization->SupportsTreeViewOverlay(MakeArrayView(&ObjectContextPtr, 1)))
+		if (UICustomization && UICustomization->SupportsTreeViewOverlay(*this))
 		{
 			TreeViewOverlay->SetContent(UICustomization->ConstructTreeViewOverlay(SharedThis(this)));
 		}
