@@ -456,6 +456,19 @@ void FOnlinePurchaseIOS::DumpAppReceipt()
 	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("%s"), *receiptData);
 }
 
+void FOnlinePurchaseIOS::GetAppReceipt(TFunction<void(const FString&)> OnComplete)
+{
+	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [OnComplete]()
+	{
+		FString ReceiptData = OnlinePurchaseIOSPrivate::ConvertReceiptToString();
+
+		AsyncTask(ENamedThreads::GameThread, [OnComplete, ReceiptData]()
+		{
+			OnComplete(ReceiptData);
+		});
+	});
+}
+
 bool FOnlinePurchaseIOS::IsAllowedToPurchase(const FUniqueNetId& /*UserId*/)
 {
 	bool bCanMakePurchases = [StoreKitProxy CanMakePayments];

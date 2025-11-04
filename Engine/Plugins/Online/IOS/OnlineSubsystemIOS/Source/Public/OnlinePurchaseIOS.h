@@ -55,6 +55,11 @@ public:
 	void DumpAppReceipt();
 	
 	/**
+	 * Asynchronously retrieves the App Store receipt data
+	 */
+	void GetAppReceipt(TFunction<void(const FString&)> OnComplete);
+	
+	/**
 	 * Method used internally by FStoreKitPurchaseProxy to handle a known transactions. Not meant to be called by user code
 	 */
 	void OnUpdatedTransactions(const TArray<FOnlinePurchaseTransactionIOS>& Transactions);
