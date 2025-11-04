@@ -113,6 +113,7 @@ struct FLevelEditorViewportInstanceSettings
 		, BufferVisualizationMode()
 		, NaniteVisualizationMode()
 		, LumenVisualizationMode()
+		, MegaLightsVisualizationMode()
 		, SubstrateVisualizationMode()
 		, GroomVisualizationMode()
 		, VirtualShadowMapVisualizationMode()
@@ -170,6 +171,10 @@ struct FLevelEditorViewportInstanceSettings
 	/** The Lumen visualization mode for the viewport. */
 	UPROPERTY(config)
 	FName LumenVisualizationMode;
+
+	/** The MegaLights visualization mode for the viewport. */
+	UPROPERTY(config)
+	FName MegaLightsVisualizationMode;
 
 	/** The Substrate visualization mode for the viewport. */
 	UPROPERTY(config)

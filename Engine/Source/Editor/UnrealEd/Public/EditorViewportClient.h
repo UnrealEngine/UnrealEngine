@@ -1481,6 +1481,26 @@ public:
 	UNREALED_API FText GetCurrentLumenVisualizationModeDisplayName() const;
 
 	/**
+	 * Changes the MegaLights visualization mode for this viewport.
+	 *
+	 * @param InName	The ID of the required visualization mode
+	 */
+	UNREALED_API void ChangeMegaLightsVisualizationMode(FName InName);
+
+	/**
+	 * Checks if a MegaLights visualization mode is selected.
+	 *
+	 * @param InName	The ID of the required visualization mode
+	 * @return	true if the supplied MegaLights visualization mode is checked
+	 */
+	UNREALED_API bool IsMegaLightsVisualizationModeSelected(FName InName) const;
+
+	/**
+	 * Returns the FText display name associated with CurrentMegaLightsVisualizationMode.
+	 */
+	UNREALED_API FText GetCurrentMegaLightsVisualizationModeDisplayName() const;
+
+	/**
 	 * Changes the Substrate visualization mode for this viewport.
 	 *
 	 * @param InName	The ID of the required visualization mode
@@ -1959,6 +1979,7 @@ public:
 	FName CurrentBufferVisualizationMode;
 	FName CurrentNaniteVisualizationMode;
 	FName CurrentLumenVisualizationMode;
+	FName CurrentMegaLightsVisualizationMode;
 	FName CurrentSubstrateVisualizationMode;
 	FName CurrentGroomVisualizationMode;
 	FName CurrentVirtualShadowMapVisualizationMode;

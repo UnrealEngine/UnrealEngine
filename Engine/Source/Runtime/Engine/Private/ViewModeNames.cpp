@@ -178,6 +178,11 @@ TArray<FText> FillViewModeDisplayNames()
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeLumen", "Lumen Visualization"));
 		}
 
+		else if (ViewModeIndex == VMI_VisualizeMegaLights)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeMegaLights", "MegaLights Visualization"));
+		}
+
 		else if (ViewModeIndex == VMI_VisualizeVirtualShadowMap)
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeVirtualShadowMap", "Virtual Shadow Map Visualization"));
@@ -255,6 +260,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	static FName VisualizeBufferIcon("EditorViewport.VisualizeBufferMode");
 	static FName VisualizeNaniteIcon("EditorViewport.VisualizeNaniteMode");
 	static FName VisualizeLumenIcon("EditorViewport.VisualizeLumenMode");
+	static FName VisualizeMegaLightsIcon("EditorViewport.VisualizeMegaLightsMode");
 	static FName VisualizeSubstrateIcon("EditorViewport.VisualizeSubstrateMode");
 	static FName VisualizeGroomIcon("EditorViewport.VisualizeGroomMode");
 	static FName VisualizeVirtualShadowMapIcon("EditorViewport.VisualizeVirtualShadowMapMode");
@@ -358,6 +364,9 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 		break;
 	case VMI_VisualizeLumen:
 		Icon = VisualizeLumenIcon;
+		break;
+	case VMI_VisualizeMegaLights:
+		Icon = VisualizeMegaLightsIcon;
 		break;
 	case VMI_VisualizeVirtualShadowMap:
 	case VMI_ShadowCasters:

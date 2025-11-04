@@ -1,0 +1,183 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MegaLightsVisualizationMenuCommands.h"
+
+#include "Delegates/Delegate.h"
+#include "EditorViewportClient.h"
+#include "Framework/Commands/InputChord.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/Commands/UICommandInfo.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/Text.h"
+#include "MegaLightsVisualizationData.h"
+#include "Misc/AssertionMacros.h"
+#include "Styling/AppStyle.h"
+#include "UObject/UnrealNames.h"
+
+#define LOCTEXT_NAMESPACE "MegaLightsVisualizationMenuCommands"
+
+UE_DEFINE_TCOMMANDS(FMegaLightsVisualizationMenuCommands)
+
+FMegaLightsVisualizationMenuCommands::FMegaLightsVisualizationMenuCommands()
+	: TCommands<FMegaLightsVisualizationMenuCommands>
+	(
+		TEXT("MegaLightsVisualizationMenu"), // Context name for fast lookup
+		NSLOCTEXT("Contexts", "MegaLightsVisualizationMenu", "MegaLights"), // Localized context name for displaying
+		NAME_None, // Parent context name.  
+		FAppStyle::GetAppStyleSetName() // Icon Style Set
+	),
+	CommandMap()
+{
+	for (int32 Index = 0; Index < int32(EMegaLightsVisualizationType::Count); ++Index)
+	{
+		TypeCommandCounts[Index] = 0;
+	}
+}
+
+void FMegaLightsVisualizationMenuCommands::BuildCommandMap()
+{
+	const FMegaLightsVisualizationData& VisualizationData = GetMegaLightsVisualizationData();
+	const FMegaLightsVisualizationData::TModeMap& ModeMap = VisualizationData.GetModeMap();
+
+	CommandMap.Empty();
+	for (int32 Index = 0; Index < int32(EMegaLightsVisualizationType::Count); ++Index)
+	{
+		TypeCommandCounts[Index] = 0;
+	}
+
+	for (FMegaLightsVisualizationData::TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
+	{
+		const FMegaLightsVisualizationData::FModeRecord& Entry = It.Value();
+		FMegaLightsVisualizationRecord& Record = CommandMap.Add(Entry.ModeName, FMegaLightsVisualizationRecord());
+		Record.Name = Entry.ModeName;
+		Record.Command = FUICommandInfoDecl(
+			this->AsShared(),
+			Entry.ModeName,
+			Entry.ModeText,
+			Entry.ModeDesc)
+			.UserInterfaceType(EUserInterfaceActionType::RadioButton)
+			.DefaultChord(FInputChord()
+		);
+
+		switch (Entry.ModeType)
+		{
+		default:
+		case FMegaLightsVisualizationData::EModeType::Overview:
+			Record.Type = EMegaLightsVisualizationType::Overview;
+			break;
+
+		case FMegaLightsVisualizationData::EModeType::LightComplexity:
+			Record.Type = EMegaLightsVisualizationType::LightComplexity;
+			break;
+		}
+
+		++TypeCommandCounts[int32(Record.Type)];
+	}
+}
+
+void FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Menu)
+{
+	const FMegaLightsVisualizationMenuCommands& Commands = FMegaLightsVisualizationMenuCommands::Get();
+	if (Commands.IsPopulated())
+	{
+		Menu.BeginSection("LevelViewportMegaLightsVisualizationMode", LOCTEXT("MegaLightsVisualizationHeader", "MegaLights Visualization Mode"));
+
+		if (Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::Overview))
+		{
+			Menu.AddMenuSeparator();
+		}
+
+		Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::LightComplexity);
+
+		Menu.EndSection();
+	}
+}
+
+bool FMegaLightsVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Menu, const EMegaLightsVisualizationType Type) const
+{
+	bool bAddedCommands = false;
+
+	if (TypeCommandCounts[int32(Type)] > 0)
+	{
+		FText SubMenuLabel;
+		FText SubMenuTooltip;
+		switch (Type)
+		{
+		default:
+		case EMegaLightsVisualizationType::Overview:
+			SubMenuLabel = LOCTEXT("MegaLightsOverviewSubMenuLabel", "Overview");
+			SubMenuTooltip = LOCTEXT("MegaLightsOverviewSubMenuToolTip", "Overview visualization modes.");
+			break;
+		case EMegaLightsVisualizationType::LightComplexity:
+			SubMenuLabel = LOCTEXT("MegaLightsLightComplexitySubMenuLabel", "LightComplexity");
+			SubMenuTooltip = LOCTEXT("MegaLightsLightComplexitySubMenuToolTip", "Light complexity visualization.");
+			break;
+		}
+
+		Menu.AddSubMenu(
+			SubMenuLabel,
+			SubMenuTooltip,
+			FNewMenuDelegate::CreateLambda([this, Type](FMenuBuilder& SubMenu)
+			{
+				for (TCommandConstIterator It = CreateCommandConstIterator(); It; ++It)
+				{
+					const FMegaLightsVisualizationRecord& Record = It.Value();
+					if (Record.Type == Type)
+					{
+						SubMenu.AddMenuEntry(Record.Command, NAME_None, Record.Command->GetLabel());
+					}
+				}
+			}));
+
+		bAddedCommands = true;
+	}
+
+	return bAddedCommands;
+}
+
+FMegaLightsVisualizationMenuCommands::TCommandConstIterator FMegaLightsVisualizationMenuCommands::CreateCommandConstIterator() const
+{
+	return CommandMap.CreateConstIterator();
+}
+
+void FMegaLightsVisualizationMenuCommands::RegisterCommands()
+{
+	BuildCommandMap();
+}
+
+void FMegaLightsVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
+{
+	// Map MegaLights visualization mode actions
+	for (FMegaLightsVisualizationMenuCommands::TCommandConstIterator It = FMegaLightsVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
+	{
+		const FMegaLightsVisualizationMenuCommands::FMegaLightsVisualizationRecord& Record = It.Value();
+		CommandList.MapAction(
+			Record.Command,
+			FExecuteAction::CreateStatic(&FMegaLightsVisualizationMenuCommands::ChangeMegaLightsVisualizationMode, Client.ToWeakPtr(), Record.Name),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateStatic(&FMegaLightsVisualizationMenuCommands::IsMegaLightsVisualizationModeSelected, Client.ToWeakPtr(), Record.Name)
+		);
+	}
+}
+
+void FMegaLightsVisualizationMenuCommands::ChangeMegaLightsVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+{
+	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	{
+		Client->ChangeMegaLightsVisualizationMode(InName);
+	}
+}
+
+bool FMegaLightsVisualizationMenuCommands::IsMegaLightsVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+{
+	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	{
+		return Client->IsMegaLightsVisualizationModeSelected(InName);
+	}
+
+	return false;
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -1676,6 +1676,10 @@ FText GetViewModesSubmenuLabel(TWeakPtr<SEditorViewport> InViewport)
 		{
 			Label = ViewportClient->GetCurrentLumenVisualizationModeDisplayName();
 		}
+		else if (ViewMode == VMI_VisualizeMegaLights)
+		{
+			Label = ViewportClient->GetCurrentMegaLightsVisualizationModeDisplayName();
+		}
 		else if (ViewMode == VMI_VisualizeSubstrate)
 		{
 			Label = ViewportClient->GetCurrentSubstrateVisualizationModeDisplayName();

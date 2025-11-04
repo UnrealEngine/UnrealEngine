@@ -63,6 +63,7 @@
 #include "BufferVisualizationData.h"
 #include "NaniteVisualizationData.h"
 #include "LumenVisualizationData.h"
+#include "MegaLightsVisualizationData.h"
 #include "RayTracingVisualizationData.h"
 #include "SubstrateVisualizationData.h"
 #include "GroomVisualizationData.h"
@@ -487,6 +488,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
 	, CurrentLumenVisualizationMode(NAME_None)
+	, CurrentMegaLightsVisualizationMode(NAME_None)
 	, CurrentSubstrateVisualizationMode(NAME_None)
 	, CurrentGroomVisualizationMode(NAME_None)
 	, CurrentVirtualShadowMapVisualizationMode(NAME_None)
@@ -3335,6 +3337,23 @@ FText FEditorViewportClient::GetCurrentLumenVisualizationModeDisplayName() const
 	return GetLumenVisualizationData().GetModeDisplayName(CurrentLumenVisualizationMode);
 }
 
+void FEditorViewportClient::ChangeMegaLightsVisualizationMode(FName InName)
+{
+	SetViewMode(VMI_VisualizeMegaLights);
+	CurrentMegaLightsVisualizationMode = InName;
+}
+
+bool FEditorViewportClient::IsMegaLightsVisualizationModeSelected(FName InName) const
+{
+	return IsViewModeEnabled(VMI_VisualizeMegaLights) && CurrentMegaLightsVisualizationMode == InName;
+}
+
+FText FEditorViewportClient::GetCurrentMegaLightsVisualizationModeDisplayName() const
+{
+	checkf(IsViewModeEnabled(VMI_VisualizeMegaLights), TEXT("In order to call GetCurrentMegaLightsVisualizationMode(), first you must set ViewMode to VMI_VisualizeMegaLights."));
+	return GetMegaLightsVisualizationData().GetModeDisplayName(CurrentMegaLightsVisualizationMode);
+}
+
 void FEditorViewportClient::ChangeVirtualShadowMapVisualizationMode(FName InName)
 {
 	EViewModeIndex ViewModeIndex = GetVirtualShadowMapVisualizationData().GetViewModeIndexForVisualization(InName);
@@ -4693,6 +4712,7 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 	View.CurrentBufferVisualizationMode = CurrentBufferVisualizationMode;
 	View.CurrentNaniteVisualizationMode = CurrentNaniteVisualizationMode;
 	View.CurrentLumenVisualizationMode = CurrentLumenVisualizationMode;
+	View.CurrentMegaLightsVisualizationMode = CurrentMegaLightsVisualizationMode;
 	View.CurrentSubstrateVisualizationMode = CurrentSubstrateVisualizationMode;
 	View.CurrentGroomVisualizationMode = CurrentGroomVisualizationMode;
 	View.CurrentVirtualShadowMapVisualizationMode = CurrentVirtualShadowMapVisualizationMode;

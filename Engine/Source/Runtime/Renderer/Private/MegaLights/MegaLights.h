@@ -70,9 +70,9 @@ namespace MegaLights
 
 	bool IsMarkingVSMPages();
 
-	bool ShouldVisualizeLightComplexity(StochasticLighting::EMaterialSource MaterialSource);
+	bool IsUsingLightNames(const FViewInfo& View);
 	bool IsVisualizeLightComplexityFrozen();
-	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FSceneViewFamily& ViewFamily, const FLumenSceneFrameTemporaries& LumenFrameTemporaries);
+	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FViewInfo& View, const FLumenSceneFrameTemporaries& LumenFrameTemporaries);
 	FScreenPassTexture AddVisualizeLightComplexityPostProcessingPass(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,

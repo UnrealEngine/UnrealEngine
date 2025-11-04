@@ -478,20 +478,7 @@ namespace MegaLights
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
-		if (IsMobilePlatform(ShaderPlatform))
-		{
-			return false;
-		}
-
-		if (!CVarMegaLightsSupported.GetValueOnAnyThread())
-		{
-			return false;
-		}
-
-		// SM6 because it uses typed loads to accumulate lights
-		return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
-			&& RHISupportsWaveOperations(ShaderPlatform) 
-			&& RHISupportsRayTracing(ShaderPlatform);
+		return ShouldCompileMegaLightsShaders(ShaderPlatform);
 	}
 
 	bool IsRequested(const FSceneViewFamily& ViewFamily)
@@ -1283,11 +1270,11 @@ void FMegaLightsViewContext::Setup(
 	bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
 	DebugTileClassificationMode = MegaLights::GetDebugTileClassificationMode();
 	VisualizeLightLoopIterationsMode = MegaLights::GetVisualizeLightLoopIterationsMode();
-	bVisualizeLightComplexity = MegaLights::ShouldVisualizeLightComplexity(InputType);
+	bVisualizeLightComplexity = MegaLights::ShouldVisualizeLightComplexity(View, InputType);
 	bVisualizeLightComplexityFrozen = MegaLights::IsVisualizeLightComplexityFrozen();
 	bVisualizeLightComplexityDump = GMegaLightsDebugVisualizeLightComplexityDump != 0;
 
-	if (MegaLights::ShouldShowLightSamplingCostHeatmap(InputType))
+	if (MegaLights::ShouldShowLightSamplingCostHeatmap(View, InputType))
 	{
 		LightSamplingCostEstimate = LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.CreateSharedRT(
 			GraphBuilder, 

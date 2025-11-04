@@ -970,7 +970,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		TArray<int32, SceneRenderingAllocator> IndirectionIndices;
 
 		TArray<uint8, SceneRenderingAllocator> LightNames;
-		const bool bNeedsLightNames = MegaLights::ShouldVisualizeLightComplexity(StochasticLighting::EMaterialSource::MAX);
+		const bool bNeedsLightNames = MegaLights::IsUsingLightNames(View);
 		const uint32 LightNameDwords = 16;
 		const uint32 LightNameBytes = LightNameDwords * sizeof(uint32);
 		ForwardLightUniformParameters->LightNameDwords = LightNameDwords;

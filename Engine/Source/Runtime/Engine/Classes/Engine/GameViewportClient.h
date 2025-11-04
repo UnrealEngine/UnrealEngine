@@ -659,6 +659,9 @@ public:
 	void SetCurrentLumenVisualizationMode(FName NewLumenVisualizationMode) { CurrentLumenVisualizationMode = NewLumenVisualizationMode; }
 	FName GetCurrentLumenVisualizationMode() const { return CurrentLumenVisualizationMode; }
 
+	void SetCurrentMegaLightsVisualizationMode(FName NewMegaLightsVisualizationMode) { CurrentMegaLightsVisualizationMode = NewMegaLightsVisualizationMode; }
+	FName GetCurrentMegaLightsVisualizationMode() const { return CurrentMegaLightsVisualizationMode; }
+
 	void SetCurrentSubstrateVisualizationMode(FName NewSubstrateVisualizationMode) { CurrentSubstrateVisualizationMode = NewSubstrateVisualizationMode; }
 	FName GetCurrentSubstrateVisualizationMode() const { return CurrentSubstrateVisualizationMode; }
 
@@ -990,6 +993,9 @@ private:
 
 	/** Current Lumen visualization mode for this game viewport */
 	FName CurrentLumenVisualizationMode;
+
+	/** Current MegaLights visualization mode for this game viewport */
+	FName CurrentMegaLightsVisualizationMode;
 
 	/** Current Substrate visualization mode for this game viewport */
 	FName CurrentSubstrateVisualizationMode;

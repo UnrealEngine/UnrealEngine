@@ -39,6 +39,8 @@
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "VirtualShadowMapVisualizationData.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "MegaLightsVisualizationData.h"
+#include "MegaLightsVisualizationMenuCommands.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorViewportToolbar"
 
@@ -1165,6 +1167,37 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			EUserInterfaceActionType::RadioButton,
 			/* bInOpenSubMenuOnClick = */ false,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeLumenMode")
+		);
+	}
+
+	static const auto CVarMegaLightsEnableForProject = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MegaLights.EnableForProject"));
+
+	if (CVarMegaLightsEnableForProject
+		&& CVarMegaLightsEnableForProject->GetValueOnGameThread() != 0
+		&& ShouldCompileMegaLightsShaders(GMaxRHIShaderPlatform))
+	{
+		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
+		Section.AddSubMenu(
+			"VisualizeMegaLightsViewMode",
+			LOCTEXT("VisualizeMegaLightsViewModeDisplayName", "MegaLights"),
+			LOCTEXT("MegaLightsVisualizationMenu_ToolTip", "Select a mode for MegaLights visualization"),
+			FNewMenuDelegate::CreateStatic(&FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu),
+			FUIAction(
+				FExecuteAction(),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[WeakViewport = LevelViewport.ToWeakPtr()]()
+					{
+						const TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin();
+						check(Viewport.IsValid());
+						FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
+						return ViewportClient.IsViewModeEnabled(VMI_VisualizeMegaLights);
+					}
+				)
+			),
+			EUserInterfaceActionType::RadioButton,
+			/* bInOpenSubMenuOnClick = */ false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeMegaLightsMode")
 		);
 	}
 

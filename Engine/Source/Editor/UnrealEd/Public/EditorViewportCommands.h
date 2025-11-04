@@ -137,6 +137,9 @@ public:
 	/** Changes the viewport to visualize Lumen debug views */
 	TSharedPtr< FUICommandInfo > VisualizeLumenMode;
 
+	/** Changes the viewport to visualize MegaLights debug views */
+	TSharedPtr< FUICommandInfo > VisualizeMegaLightsMode;
+
 	/** Changes the viewport to visualize Substrate debug views */
 	TSharedPtr< FUICommandInfo > VisualizeSubstrateMode;
 

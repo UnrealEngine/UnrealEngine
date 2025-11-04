@@ -127,8 +127,8 @@ namespace MegaLights
 	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
 	int32 GetDebugMode(EMegaLightsInput Input);
 	int32 GetDebugTileClassificationMode();
-	bool ShouldVisualizeLightComplexity(EMegaLightsInput InputType);
-	bool ShouldShowLightSamplingCostHeatmap(EMegaLightsInput InputType);
+	bool ShouldVisualizeLightComplexity(const FViewInfo& View, EMegaLightsInput InputType);
+	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType);
 
 	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType);
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d);

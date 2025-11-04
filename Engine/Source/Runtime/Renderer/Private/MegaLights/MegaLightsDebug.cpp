@@ -2,8 +2,8 @@
 
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
+#include "MegaLightsVisualizationData.h"
 #include "PixelShaderUtils.h"
-#include "StochasticLighting/StochasticLighting.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsDebugTileClassification(
 	TEXT("r.MegaLights.Debug.TileClassification"),
@@ -60,27 +60,33 @@ namespace MegaLights
 		return CVarMegaLightsDebugTileClassification.GetValueOnRenderThread();
 	}
 
-	bool ShouldVisualizeLightComplexity(EMegaLightsInput InputType)
+	bool ShouldVisualizeLightComplexity(const FViewInfo& View, EMegaLightsInput InputType)
 	{
-		const int32 Target = FMath::Clamp(CVarMegaLightsDebugVisualizeLightComplexity.GetValueOnRenderThread(), 0, 2) - 1;
+		const FMegaLightsVisualizationData& VisualizationData = GetMegaLightsVisualizationData();
+		const FMegaLightsVisualizationData::EModeID ModeID = View.Family && View.Family->EngineShowFlags.VisualizeMegaLights ?
+			VisualizationData.GetModeID(View.CurrentMegaLightsVisualizationMode) :
+			FMegaLightsVisualizationData::EModeID::Invalid;
+
+		int32 Target;
+		switch (ModeID)
+		{
+		case FMegaLightsVisualizationData::EModeID::LightComplexity_Opaque:
+			Target = 0;
+			break;
+		case FMegaLightsVisualizationData::EModeID::LightCompleixty_HairStrands:
+			Target = 1;
+			break;
+		default:
+			Target = FMath::Clamp(CVarMegaLightsDebugVisualizeLightComplexity.GetValueOnRenderThread(), 0, 2) - 1;
+			break;
+		}
+
 		return InputType == EMegaLightsInput::Count ? Target >= 0 : (int32)InputType == Target;
 	}
 
-	bool ShouldVisualizeLightComplexity(StochasticLighting::EMaterialSource MaterialSource)
+	bool IsUsingLightNames(const FViewInfo& View)
 	{
-		switch (MaterialSource)
-		{
-		case StochasticLighting::EMaterialSource::GBuffer:
-			return ShouldVisualizeLightComplexity(EMegaLightsInput::GBuffer);
-		case StochasticLighting::EMaterialSource::FrontLayerGBuffer:
-			return false;
-		case StochasticLighting::EMaterialSource::HairStrands:
-			return ShouldVisualizeLightComplexity(EMegaLightsInput::HairStrands);
-		case StochasticLighting::EMaterialSource::MAX:
-			return ShouldVisualizeLightComplexity(EMegaLightsInput::Count);
-		default:
-			return false;
-		}
+		return ShouldVisualizeLightComplexity(View, EMegaLightsInput::Count);
 	}
 
 	bool IsVisualizeLightComplexityFrozen()
@@ -88,17 +94,18 @@ namespace MegaLights
 		return CVarMegaLightsDebugVisualizeLightComplexityFreeze.GetValueOnRenderThread() != 0;
 	}
 
-	bool ShouldShowLightSamplingCostHeatmap(EMegaLightsInput InputType)
+	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType)
 	{
-		return ShouldVisualizeLightComplexity(InputType)
+		return ShouldVisualizeLightComplexity(View, InputType)
 			&& !IsVisualizeLightComplexityFrozen()
 			&& CVarMegaLightsDebugVisualizeLightComplexityMaxLightSamplingCost.GetValueOnRenderThread() > 0.0f;
 	}
 
-	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FSceneViewFamily& ViewFamily, const FLumenSceneFrameTemporaries& LumenFrameTemporaries)
+	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FViewInfo& View, const FLumenSceneFrameTemporaries& LumenFrameTemporaries)
 	{
-		return IsEnabled(ViewFamily)
-			&& ShouldShowLightSamplingCostHeatmap(EMegaLightsInput::Count)
+		return View.Family
+			&& IsEnabled(*View.Family)
+			&& ShouldShowLightSamplingCostHeatmap(View, EMegaLightsInput::Count)
 			&& LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.GetRenderTarget() != nullptr;
 	}
 }

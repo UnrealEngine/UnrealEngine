@@ -2450,6 +2450,27 @@ bool DoesProjectSupportLumenRayTracedTranslucentRefraction()
 	return LumenTranslucentRefractionEnabled > 0;
 }
 
+bool ShouldCompileMegaLightsShaders(EShaderPlatform ShaderPlatform)
+{
+	if (IsMobilePlatform(ShaderPlatform))
+	{
+		return false;
+	}
+
+	static const TConsoleVariableData<bool>* CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.MegaLights.Supported"));
+	const bool bMegaLightsSupported = CVar && CVar->GetValueOnAnyThread();
+
+	if (!bMegaLightsSupported)
+	{
+		return false;
+	}
+
+	// SM6 because it uses typed loads to accumulate lights
+	return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
+		&& RHISupportsWaveOperations(ShaderPlatform)
+		&& RHISupportsRayTracing(ShaderPlatform);
+}
+
 static TAutoConsoleVariable<int32> CVarForwardShadingForceSkyBoxBlending(
 	TEXT("r.ForwardShading.ForceSkyLightCubemapBlending"),
 	0,

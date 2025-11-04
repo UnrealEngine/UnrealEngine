@@ -1539,6 +1539,9 @@ public:
 	/** Current Lumen visualization mode */
 	FName CurrentLumenVisualizationMode;
 
+	/** Current MegaLights visualization mode */
+	FName CurrentMegaLightsVisualizationMode;
+
 	/** Current Substrate visualization mode */
 	FName CurrentSubstrateVisualizationMode;
 

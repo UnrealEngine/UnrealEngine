@@ -76,6 +76,8 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeBuffer, SFG_Hidden, NSLOCTEXT("UnrealEd",
 SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeNanite, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeNaniteSF", "Nanite Visualization"))
 /** Needed for VMI_VisualizeLumen, Whether to enable the Lumen visualization mode. */
 SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeLumen, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeLumenSF", "Lumen Visualization"))
+/** Needed for VMI_VisualizeMegaLights, Whether to enable the MegaLights visualization mode. */
+SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeMegaLights, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeMegaLightsSF", "MegaLights Visualization"))
 /** Needed for VMI_VisualizeSubstrate, Whether to enable the Substrate visualization mode. */
 SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeSubstrate, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeSubstrateSF", "Substrate Visualization"))
 /** Needed for VMI_VisualizeGroom, Whether to enable the Groom visualization mode. */

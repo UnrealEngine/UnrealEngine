@@ -1,0 +1,132 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MegaLightsVisualizationData.h"
+#include "HAL/IConsoleManager.h"
+#include "Internationalization/Internationalization.h"
+
+#define LOCTEXT_NAMESPACE "FMegaLightsVisualizationData"
+
+static FMegaLightsVisualizationData GMegaLightsVisualizationData;
+
+void FMegaLightsVisualizationData::Initialize()
+{
+	if (!bIsInitialized)
+	{
+		//AddVisualizationMode(
+		//	TEXT("Overview"),
+		//	LOCTEXT("Overview", "Overview"),
+		//	LOCTEXT("OverviewDesc", "All MegaLights view mode tiles overlayed on top"),
+		//	EModeType::Overview,
+		//	EModeID::Overview,
+		//	true);
+
+		AddVisualizationMode(
+			TEXT("LightComplexity_Opaque"),
+			LOCTEXT("LumenComplexityOpaque", "Opaque"),
+			LOCTEXT("LumenComplexityOpaqueDesc", "Visualizes MegaLights light complexity for opaque pixels"),
+			EModeType::LightComplexity,
+			EModeID::LightComplexity_Opaque,
+			true);
+
+		AddVisualizationMode(
+			TEXT("LightComplexity_HairStrands"),
+			LOCTEXT("LumenComplexityHairStrands", "HairStrands"),
+			LOCTEXT("LumenComplexityHairStrandsDesc", "Visualizes MegaLights light complexity for hair strands pixels"),
+			EModeType::LightComplexity,
+			EModeID::LightCompleixty_HairStrands,
+			true);
+
+		ConfigureConsoleCommand();
+
+		bIsInitialized = true;
+	}
+}
+
+void FMegaLightsVisualizationData::ConfigureConsoleCommand()
+{
+	FString AvailableVisualizationModes;
+	for (TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
+	{
+		const FModeRecord& Record = It.Value();
+		AvailableVisualizationModes += FString("\n  ");
+		AvailableVisualizationModes += Record.ModeString;
+	}
+
+	ConsoleDocumentationVisualizationMode = TEXT("When the viewport view-mode is set to 'MegaLights Visualization', this command specifies which of the various channels to display. Values entered other than the allowed values shown below will be ignored.");
+	ConsoleDocumentationVisualizationMode += AvailableVisualizationModes;
+
+	IConsoleManager::Get().RegisterConsoleVariable(
+		GetVisualizeConsoleCommandName(),
+		TEXT(""),
+		*ConsoleDocumentationVisualizationMode,
+		ECVF_Cheat);
+}
+
+void FMegaLightsVisualizationData::AddVisualizationMode(
+	const TCHAR* ModeString,
+	const FText& ModeText,
+	const FText& ModeDesc,
+	EModeType ModeType,
+	EModeID ModeID,
+	bool DefaultComposited
+)
+{
+	const FName ModeName = FName(ModeString);
+
+	FModeRecord& Record	= ModeMap.Emplace(ModeName);
+	Record.ModeString			= FString(ModeString);
+	Record.ModeName				= ModeName;
+	Record.ModeText				= ModeText;
+	Record.ModeDesc				= ModeDesc;
+	Record.ModeType				= ModeType;
+	Record.ModeID				= ModeID;
+	Record.DefaultComposited	= DefaultComposited;
+}
+
+FText FMegaLightsVisualizationData::GetModeDisplayName(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->ModeText;
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
+}
+
+FMegaLightsVisualizationData::EModeID FMegaLightsVisualizationData::GetModeID(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->ModeID;
+	}
+	else
+	{
+		return EModeID::Invalid;
+	}
+}
+
+bool FMegaLightsVisualizationData::GetModeDefaultComposited(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->DefaultComposited;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+FMegaLightsVisualizationData& GetMegaLightsVisualizationData()
+{
+	if (!GMegaLightsVisualizationData.IsInitialized())
+	{
+		GMegaLightsVisualizationData.Initialize();
+	}
+
+	return GMegaLightsVisualizationData;
+}
+
+#undef LOCTEXT_NAMESPACE

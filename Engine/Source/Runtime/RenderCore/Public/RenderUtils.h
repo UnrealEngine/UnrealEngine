@@ -617,6 +617,8 @@ RENDERCORE_API bool DoesProjectSupportLumenGI(EShaderPlatform Platform);
 extern RENDERCORE_API bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck = false);
 extern RENDERCORE_API bool DoesProjectSupportLumenRayTracedTranslucentRefraction();
 
+RENDERCORE_API bool ShouldCompileMegaLightsShaders(EShaderPlatform ShaderPlatform);
+
 RENDERCORE_API bool DoesProjectSupportExpFogMatchesVolumetricFog();
 
 /** Whether or not the platform supports the scene spline texture for spline meshes */

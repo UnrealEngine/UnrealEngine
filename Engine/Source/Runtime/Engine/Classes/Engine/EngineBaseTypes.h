@@ -1059,6 +1059,9 @@ enum EViewModeIndex : int
 	/** Assigns random colors to individual elements or components to improve visual distinction between overlapping or adjacent parts. */
 	VMI_RandomColor = 43 UMETA(DisplayName = "Random"),
 
+	/** Visualize MegaLights debug views */
+	VMI_VisualizeMegaLights = 44 UMETA(DisplayName = "MegaLights Visualization"),
+
 	VMI_Max UMETA(Hidden),
 
 	// VMI_Unknown - The value assigned to VMI_Unknown must be the highest possible of any member of EViewModeIndex, or GetViewModeName might seg-fault
