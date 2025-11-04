@@ -35,7 +35,7 @@ namespace PerfSummaries
 				object[] constructArgs = new object[3] { summaryXmlElement, vars, baseXmlDirectory };
 				return (Summary)Activator.CreateInstance(summaryType, constructArgs);
 			}
-			throw new Exception("Summary type " + summaryType + " not found!");
+			throw new Exception("Summary type " + summaryTypeName + " not found!");
 		}
 
 		static Dictionary<string, System.Type> summaryNameLookup = null;

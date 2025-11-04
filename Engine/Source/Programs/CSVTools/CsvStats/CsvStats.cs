@@ -529,6 +529,31 @@ namespace CSVStats
 			return metaData.GetValue(key, null);
 		}
 
+		public CsvEvent FindEvent(string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
+			foreach (CsvEvent ev in Events)
+			{
+				if (CsvStats.DoesSearchStringMatch(ev.Name, pattern) && ev.Timestamp >= startTime && ev.Timestamp <= endTime)
+				{
+					return ev;
+				}
+			}
+			return null;
+		}
+
+		public List<CsvEvent> FindEvents(string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
+			List<CsvEvent> eventList = new List<CsvEvent>();
+			foreach (CsvEvent ev in Events)
+			{
+				if (CsvStats.DoesSearchStringMatch(ev.Name, pattern) && ev.Timestamp >= startTime && ev.Timestamp <= endTime)
+				{
+					eventList.Add(ev);
+				}
+			}
+			return eventList;
+		}
+
 		// Matches 
 		string ReadQuotedString(string str)
 		{
@@ -1107,6 +1132,18 @@ namespace CSVStats
 			else
 			{
 				return searchStringLower == str.ToLower();
+			}
+		}
+
+		public static string GetColorFromString(string input, int minBrightness = 64, int maxBrightness = 200)
+		{
+			using (var md5 = MD5.Create())
+			{
+				byte[] hash = md5.ComputeHash(Encoding.UTF8.GetBytes(input));
+				byte r = (byte)(hash[0] % (maxBrightness - minBrightness) + minBrightness);
+				byte g = (byte)(hash[1] % (maxBrightness - minBrightness) + minBrightness);
+				byte b = (byte)(hash[2] % (maxBrightness - minBrightness) + minBrightness);
+				return $"#{r:X2}{g:X2}{b:X2}";
 			}
 		}
 
