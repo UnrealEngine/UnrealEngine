@@ -71,7 +71,7 @@ TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")
 			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache graph TestLegacyCacheGraph1 contains cache store Root of deprecated type KeyLength.");
 			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache graph TestLegacyCacheGraph1 contains cache store Verify of deprecated type Verify.");
 			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache graph TestLegacyCacheGraph1 contains cache store AsyncPut of deprecated type AsyncPut.");
-			CHECK(TestFindGraph(TEXT("TestLegacyCacheGraph1"), TEXT("(TestLegacyStore1, TestStore2, TestStore3)")));
+			CHECK(TestFindGraph(TEXT("TestLegacyCacheGraph1"), TEXT("(TestLegacyStore1, TestStore2, TestStore8)")));
 		}
 	}
 
@@ -122,9 +122,9 @@ TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")
 			CHECK(TestFindStore(TEXT("TestStore7"), nullptr, TEXT("(Key1=Store1Value, Key2=Store1Value, ValueOnly, (X=\"A=1, \\\"B\\\"=2, C=3\"))")));
 		}
 
-		CHECK(TestFindStore(TEXT("TestLegacyStore1"), TEXT("TestLegacyCacheGraph1"), TEXT("(Key1=LegacyStore1Value, Key2=LegacyStore1Value)")));
-		CHECK(TestFindStore(TEXT("TestStore2"), TEXT("TestLegacyCacheGraph1"), TEXT("(Key1=LegacyStore2Value)")));
-		CHECK(TestFindStore(TEXT("TestStore3"), TEXT("TestLegacyCacheGraph1"), TEXT("(ValueOnly, Key1=Store3Value, Key2=Store3Value, Key3=(A=1, B=2, C))")));
+		CHECK(TestFindStore(TEXT("TestLegacyStore1"), TEXT("TestLegacyCacheGraph1"), TEXT("(Type=Zen, Key1=LegacyStore1Value, Key2=LegacyStore1Value)")));
+		CHECK(TestFindStore(TEXT("TestStore2"), TEXT("TestLegacyCacheGraph1"), TEXT("(Type=Zen, Key1=LegacyStore2Value)")));
+		CHECK(TestFindStore(TEXT("TestStore8"), TEXT("TestLegacyCacheGraph1"), TEXT("(Type=Cloud)")));
 	}
 }
 

@@ -309,58 +309,61 @@ private:
 namespace UE::DerivedData
 {
 
+static bool TryConvertLegacyCacheStoreConfig(const TCHAR* GraphName, FStringView StoreName, Config::FConfigBuilder& Builder);
+
+static bool TryConvertLegacyCacheGraphConfig(const TCHAR* GraphName, FStringView StoreName, FStringView StoreConfig, Config::FConfigBuilder& Builder)
+{
+	if (FStringView StoreType; Config::FindFirstFieldValue(StoreConfig, TEXTVIEW("Type"), StoreType))
+	{
+		bool bIsHierarchy = (StoreType == TEXTVIEW("Hierarchical"));
+		if (bIsHierarchy || (StoreType == TEXTVIEW("AsyncPut") || StoreType == TEXTVIEW("KeyLength") || StoreType == TEXTVIEW("Verify")))
+		{
+			UE_CLOGFMT(!bIsHierarchy, LogDerivedDataCache, Warning,
+				"The cache graph {GraphName} contains cache store {StoreName} of deprecated type {StoreType}.",
+				GraphName, StoreName, StoreType);
+			int32 InnerCount = 0;
+			Config::FConfigIterator It(StoreConfig);
+			for (; It && (bIsHierarchy || InnerCount == 0); ++It)
+			{
+				if (It.GetName() == TEXTVIEW("Inner"))
+				{
+					++InnerCount;
+					if (!TryConvertLegacyCacheStoreConfig(GraphName, It.GetValue(), Builder))
+					{
+						return false;
+					}
+				}
+			}
+			if (!bIsHierarchy && InnerCount == 0)
+			{
+				UE_LOGFMT(LogDerivedDataCache, Warning,
+					"Failed to parse inner cache store in {StoreName} from cache graph {GraphName}.", StoreName, GraphName);
+				return false;
+			}
+			return !It.HasError();
+		}
+		Builder.Append({}, StoreName);
+		return true;
+	}
+	UE_LOGFMT(LogDerivedDataCache, Warning,
+		"Failed to parse cache store {StoreName} from cache graph {GraphName} in config section [{GraphName}] of {IniName}.ini. "
+		"Migrate the configuration to the [DerivedDataCacheGraphs] section of {IniName}.ini.",
+		("GraphName", GraphName), ("StoreName", StoreName), ("IniName", GEngineIni));
+	return false;
+}
+
 bool TryFindCacheGraphConfig(const TCHAR* GraphName, FStringBuilderBase& OutConfig)
 {
 	// UE_DEPRECATED(5.8, "Remove the LegacyConfig block after the standard deprecation period.")
 	FString LegacyConfig;
-	if (FString StoreName = TEXT("Root"); GConfig->GetString(GraphName, *StoreName, LegacyConfig, GEngineIni))
+	if (const TCHAR* StoreName = TEXT("Root"); GConfig->GetString(GraphName, StoreName, LegacyConfig, GEngineIni))
 	{
 		//UE_LOGFMT(LogDerivedDataCache, Warning,
 		//	"Configuring cache graph {GraphName} in config section [{GraphName}] of {IniName}.ini is deprecated. "
 		//	"Migrate the configuration to the [DerivedDataCacheGraphs] section of {IniName}.ini.",
 		//	("GraphName", GraphName), ("IniName", GEngineIni));
-		for (FStringView Type;;)
-		{
-			if (Config::FindFirstFieldValue(LegacyConfig, TEXTVIEW("Type"), Type))
-			{
-				if (Type == TEXTVIEW("Hierarchical"))
-				{
-					Config::FConfigBuilder Builder(OutConfig);
-					Config::FConfigIterator It(LegacyConfig);
-					for (; It; ++It)
-					{
-						if (It.GetName() == TEXTVIEW("Inner"))
-						{
-							Builder.Append({}, It.GetValue());
-						}
-					}
-					if (It.HasError())
-					{
-						Builder.SetError();
-					}
-					return !Builder.HasError();
-				}
-				if (Type == TEXTVIEW("AsyncPut") || Type == TEXTVIEW("KeyLength") || Type == TEXTVIEW("Verify"))
-				{
-					UE_LOGFMT(LogDerivedDataCache, Warning,
-						"The cache graph {GraphName} contains cache store {StoreName} of deprecated type {StoreType}.",
-						GraphName, StoreName, Type);
-					if (FStringView Inner; Config::FindFirstFieldValue(LegacyConfig, TEXTVIEW("Inner"), Inner))
-					{
-						StoreName = Inner;
-						if (GConfig->GetString(GraphName, *StoreName, LegacyConfig, GEngineIni))
-						{
-							continue;
-						}
-					}
-				}
-			}
-			UE_LOGFMT(LogDerivedDataCache, Warning,
-				"Failed to parse cache store {StoreName} from cache graph {GraphName} in config section [{GraphName}] of {IniName}.ini. "
-				"Migrate the configuration to the [DerivedDataCacheGraphs] section of {IniName}.ini.",
-				("GraphName", GraphName), ("StoreName", StoreName), ("IniName", GEngineIni));
-			break;
-		}
+		Config::FConfigBuilder Builder(OutConfig);
+		return TryConvertLegacyCacheGraphConfig(GraphName, StoreName, LegacyConfig, Builder);
 	}
 
 	FString Config;
@@ -401,7 +404,7 @@ bool TryFindCacheGraphConfig(const TCHAR* GraphName, FStringBuilderBase& OutConf
 class FCacheStoreConfigBuilder
 {
 public:
-	explicit FCacheStoreConfigBuilder(FStringBuilderBase& OutConfig);
+	explicit FCacheStoreConfigBuilder(FStringBuilderBase& OutConfig, bool bLogLegacyConfig = true);
 
 	bool TryFind(const TCHAR* StoreName, const TCHAR* GraphName);
 
@@ -410,10 +413,12 @@ private:
 	bool TryBuild(FStringView StoreName, FStringView Config);
 
 	Config::FConfigBuilder Builder;
+	bool bLogLegacyConfig;
 };
 
-FCacheStoreConfigBuilder::FCacheStoreConfigBuilder(FStringBuilderBase& OutConfig)
+FCacheStoreConfigBuilder::FCacheStoreConfigBuilder(FStringBuilderBase& OutConfig, bool bInLogLegacyConfig)
 	: Builder(OutConfig)
+	, bLogLegacyConfig(bInLogLegacyConfig)
 {
 }
 
@@ -433,7 +438,7 @@ bool FCacheStoreConfigBuilder::TryQuery(FStringView StoreName, const TCHAR* Grap
 	FString LegacyConfig;
 	if (GraphName && GConfig->GetString(GraphName, *WriteToString<64>(StoreName), LegacyConfig, GEngineIni))
 	{
-		//UE_LOGFMT(LogDerivedDataCache, Warning,
+		//UE_CLOGFMT(bLogLegacyConfig, LogDerivedDataCache, Warning,
 		//	"Configuring cache store {StoreName} in config section [{GraphName}] of {IniName}.ini is deprecated. "
 		//	"Migrate the configuration to the [DerivedDataCacheStores] section of {IniName}.ini.",
 		//	("GraphName", GraphName), ("StoreName", StoreName), ("IniName", GEngineIni));
@@ -517,6 +522,13 @@ bool TryFindCacheStoreConfig(const TCHAR* StoreName, const TCHAR* GraphName, FSt
 {
 	FCacheStoreConfigBuilder Builder(OutConfig);
 	return Builder.TryFind(StoreName, GraphName);
+}
+
+static bool TryConvertLegacyCacheStoreConfig(const TCHAR* GraphName, FStringView StoreName, Config::FConfigBuilder& Builder)
+{
+	TStringBuilder<256> StoreConfig;
+	bool bOk = FCacheStoreConfigBuilder(StoreConfig, /*bLogLegacyConfig*/ false).TryFind(*WriteToString<64>(StoreName), GraphName);
+	return bOk && TryConvertLegacyCacheGraphConfig(GraphName, StoreName, StoreConfig, Builder);
 }
 
 } // UE::DerivedData
