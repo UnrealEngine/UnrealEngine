@@ -577,6 +577,16 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 			}
 
+			if (TargetRules?.bUseVFS == true)
+			{
+				CppRootPaths RootPaths = new() { bUseVfs = TargetRules.bUseVFS };
+				RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
+				if (UProjectFileLocation != null)
+				{
+					RootPaths[CppRootPathFolder.Project] = UProjectFileLocation.Directory;
+				}
+			}
+
 			return true;
 		}
 
@@ -673,8 +683,6 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			FileBatch.bEnableRTTI = CompileEnvironment.bUseRTTI;
 			FileBatch.SystemIncludePaths.UnionWith(CompileEnvironment.SystemIncludePaths);
 			FileBatch.UserIncludePaths.UnionWith(CompileEnvironment.UserIncludePaths);
-
-			RootPaths = CompileEnvironment.RootPaths;
 		}
 
 		private List<UnrealBuildConfig> GetSupportedBuildConfigs(List<UnrealTargetPlatform> Platforms, List<UnrealTargetConfiguration> Configurations, ILogger Logger)
