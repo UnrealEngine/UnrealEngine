@@ -4,14 +4,18 @@
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeDelegatesInternal.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorPropertyBindings.h"
+#include "StateTreeSchema.h"
 
+#include "Containers/Ticker.h"
 #include "Editor.h"
 #include "StructUtilsDelegates.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "Templates/GuardValueAccessors.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -25,10 +29,34 @@ FAutoConsoleVariable CVarLogStateTreeDependencies(
 );
 
 bool bUseDependenciesToTriggerCompilation = true;
-FAutoConsoleVariableRef CVarLogStateTreeUseDependenciesToTriggerCompilation(
+FAutoConsoleVariableRef CVarUseDependenciesToTriggerCompilation(
 	TEXT("StateTree.Compiler.UseDependenciesToTriggerCompilation"),
 	bUseDependenciesToTriggerCompilation,
 	TEXT("Use the build dependencies to detect when a state tree needs to be linked or compiled.")
+);
+
+bool bEnableCompileSynchronouslyInPIESession = true;
+FAutoConsoleVariableRef CVarEnableCompileSynchronouslyInPIESession(
+	TEXT("StateTree.Compiler.EnableCompileSynchronouslyInPIESession"),
+	bEnableCompileSynchronouslyInPIESession,
+	TEXT("When PIE starts, flush the compilation queue.\n")
+	TEXT("Any new asset will be compile synchronously event is async was requested.")
+);
+
+int32 NumberOfQueuedCompilationPerBatch = 1;
+FAutoConsoleVariableRef CVarNumberOfQueuedCompilationPerBatch(
+	TEXT("StateTree.Compiler.NumberOfQueuedCompilationPerBatch"),
+	NumberOfQueuedCompilationPerBatch,
+	TEXT("Amount of queued state tree asset to compile per engine tick.")
+);
+
+FAutoConsoleCommand FlushCompilationQueue(
+	TEXT("StateTree.Compiler.FlushCompilationQueue"),
+	TEXT("Compile all pending state tree asset that requested a compilation."),
+	FConsoleCommandDelegate::CreateLambda([]()
+		{
+			FCompilerManager::FlushCompilationQueue();
+		})
 );
 
 struct FStateTreeDependencies
@@ -50,12 +78,11 @@ struct FStateTreeDependencies
 ENUM_CLASS_FLAGS(FStateTreeDependencies::EDependencyType);
 
 /** Find the references that are needed by the asset. */
-class FArchiveReferencingProperties : public FArchiveUObject
+class FArchiveReferencingPropertiesBase : public FArchiveUObject
 {
 public:
-	FArchiveReferencingProperties(TNotNull<const UObject*> InReferencingObject)
-		: ReferencingObjectPackage(InReferencingObject->GetPackage())
-		, StateTreeModulePackage(UStateTree::StaticClass()->GetOutermost())
+	FArchiveReferencingPropertiesBase()
+		: StateTreeModulePackage(UStateTree::StaticClass()->GetOutermost())
 		, StateTreeEditorModulePackage(UStateTreeEditorData::StaticClass()->GetOutermost())
 		, CoreUObjectModulePackage(UObject::StaticClass()->GetOutermost())
 	{
@@ -75,6 +102,20 @@ public:
 			&& !Struct->IsInPackage(StateTreeEditorModulePackage)
 			&& !Struct->IsInPackage(CoreUObjectModulePackage);
 	}
+
+private:
+	TNotNull<const UPackage*> StateTreeModulePackage;
+	TNotNull<const UPackage*> StateTreeEditorModulePackage;
+	TNotNull<const UPackage*> CoreUObjectModulePackage;
+};
+
+/** Find the references that are needed by the asset. */
+class FArchiveReferencingProperties : public FArchiveReferencingPropertiesBase
+{
+public:
+	FArchiveReferencingProperties(TNotNull<const UObject*> InReferencingObject)
+		: ReferencingObjectPackage(InReferencingObject->GetPackage())
+	{ }
 
 	virtual FArchive& operator<<(UObject*& InSerializedObject) override
 	{
@@ -118,9 +159,48 @@ private:
 	TSet<UObject*> SerializedObjects;
 
 	TNotNull<const UPackage*> ReferencingObjectPackage;
-	TNotNull<const UPackage*> StateTreeModulePackage;
-	TNotNull<const UPackage*> StateTreeEditorModulePackage;
-	TNotNull<const UPackage*> CoreUObjectModulePackage;
+};
+
+/** Find the state tree asset references that are needed by the asset. */
+class FArchiveReferencingStateTree : public FArchiveReferencingPropertiesBase
+{
+public:
+	FArchiveReferencingStateTree(TNotNull<const UStateTree*> InReferencingObject)
+		: ReferencingObjectPackage(InReferencingObject->GetPackage())
+	{
+	}
+
+	virtual FArchive& operator<<(UObject*& InSerializedObject) override
+	{
+		if (UStateTree* StateTree = Cast<UStateTree>(InSerializedObject))
+		{
+			Dependencies.Add(StateTree);
+		}
+		else if (InSerializedObject)
+		{
+			// Traversing the asset inner dependencies (instanced type).
+			if (InSerializedObject->IsInPackage(ReferencingObjectPackage))
+			{
+				bool bAlreadyExists;
+				SerializedObjects.Add(InSerializedObject, &bAlreadyExists);
+
+				if (!bAlreadyExists)
+				{
+					InSerializedObject->Serialize(*this);
+				}
+			}
+		}
+
+		return *this;
+	}
+
+	TSet<UStateTree*> Dependencies;
+
+private:
+	/** Tracks the objects which have been serialized by this archive, to prevent recursion */
+	TSet<UObject*> SerializedObjects;
+
+	TNotNull<const UPackage*> ReferencingObjectPackage;
 };
 
 class FCompilerManagerImpl
@@ -131,69 +211,350 @@ public:
 	FCompilerManagerImpl(const FCompilerManagerImpl&) = delete;
 	FCompilerManagerImpl& operator=(const FCompilerManagerImpl&) = delete;
 
+	void QueueForCompilation(TNotNull<UStateTree*> InStateTree);
+	void FlushCompilationQueue();
+
+	bool CompilePublicSynchronously(TNotNull<UStateTree*> InStateTree);
 	bool CompileInternalSynchronously(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog);
+	TOptional<bool> CompileIfNeededSynchronously(TNotNull<UStateTree*> StateTree);
 
 private:
-	bool HandleCompileStateTree(UStateTree& StateTree);
+	void AddToQueue_AnyThread(TNotNull<UStateTree*> InStateTree);
 	void UpdateBindingsInstanceStructsIfNeeded(TSet<const UStruct*>& Structs, TNotNull<UStateTreeEditorData*> EditorData);
+
 	void GatherDependencies(TNotNull<UStateTree*> StateTree);
+	TSet<UStateTree*> GatherStateTreeDependencies_AnyThread(TNotNull<UStateTree*> StateTree) const;
 	void LogDependencies(TNotNull<UStateTree*> StateTree) const;
 
+	void SendToBatchCompilationQueue_AnyThread();
+	bool BatchCompilationQueue();
+	int32 CompileWithQueue_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log);
+	int32 CompileWithQueueImpl_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log, TSet<TNotNull<const UStateTree*>>& ProcessedAssets);
+	void CompileStateTree_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log);
+	void ConditionalResetLastCompilationHash(TNotNull<UStateTree*> StateTree) const;
+	bool AllowQueuedCompilation(TNotNull<UStateTree*> StateTree) const;
+
+	void HandleStateTreeLoaded(TNotNull<UStateTree*> StateTree);
+	void HandleStateTreeCooking(TNotNull<UStateTree*> StateTree);
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
 	void HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
 	void HandlePreBeginPIE(bool bIsSimulating);
+	void HandleEndPIE(bool bIsSimulating);
 	void HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
 
 private:
 	FDelegateHandle ObjectsReinstancedHandle;
 	FDelegateHandle UserDefinedStructReinstancedHandle;
 	FDelegateHandle PreBeginPIEHandle;
+	FDelegateHandle EndPIEHandle;
 
+	/** Referencee to dependencies. Generated with GatherDependencies and used when a dependencies is "recreated" (blueprint compilation). */
 	TMap<TObjectKey<UStateTree>, TSharedPtr<FStateTreeDependencies>> StateTreeToDependencies;
 	TMap<FObjectKey, TArray<TObjectKey<UStateTree>>> DependenciesToStateTree;
+
+	using FDirtyAssetArray = TArray<TObjectKey<UStateTree>, TInlineAllocator<4>>;
+	FCriticalSection QueueLock;
+	FDirtyAssetArray DirtyAssets_AnyThread;
+	bool bPushedBatchOnGameThread_AnyThread = false;
+	std::atomic<bool> bCompileWithQueueInProgress_AnyThread = false;
+
+	bool bCanQueueCompilation = true;
 };
 static TUniquePtr<FCompilerManagerImpl> CompilerManagerImpl;
 
 FCompilerManagerImpl::FCompilerManagerImpl()
 {
-	UE::StateTree::Delegates::OnRequestCompile.BindRaw(this, &FCompilerManagerImpl::HandleCompileStateTree);
+	UE::StateTree::Delegates::Private::OnPreCookStateTreeAsset.BindRaw(this, &FCompilerManagerImpl::HandleStateTreeCooking);
 	ObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FCompilerManagerImpl::HandleObjectsReinstanced);
 	UserDefinedStructReinstancedHandle = UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.AddRaw(this, &FCompilerManagerImpl::HandleUserDefinedStructReinstanced);
 	PreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FCompilerManagerImpl::HandlePreBeginPIE);
+	EndPIEHandle = FEditorDelegates::EndPIE.AddRaw(this, &FCompilerManagerImpl::HandleEndPIE);
+
+	// When running in standalone
+	bCanQueueCompilation = !IsRunningGame();
 }
 
 FCompilerManagerImpl::~FCompilerManagerImpl()
 {
+	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
 	FEditorDelegates::PreBeginPIE.Remove(PreBeginPIEHandle);
 	UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.Remove(UserDefinedStructReinstancedHandle);
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReinstancedHandle);
-	UE::StateTree::Delegates::OnRequestCompile.Unbind();
+	UE::StateTree::Delegates::Private::OnPreCookStateTreeAsset.Unbind();
+}
+
+bool FCompilerManagerImpl::CompilePublicSynchronously(TNotNull<UStateTree*> StateTree)
+{
+	check(IsInGameThread() || IsInAsyncLoadingThread());
+
+	UStateTreeEditingSubsystem::ValidateStateTree(StateTree);
+
+	StateTree->CompileStatus = UStateTree::ECompileStatus::PublicDirty;
+
+	FStateTreeCompilerLog Log;
+	FStateTreeCompiler Compiler(Log);
+	const bool bResult = Compiler.CompilePublic(StateTree);
+	if (bResult)
+	{
+		check(StateTree->CompileStatus == UStateTree::ECompileStatus::InternalDirty);
+
+		// Queue the internal steps
+		UE::TScopeLock _(QueueLock);
+		AddToQueue_AnyThread(StateTree);
+	}
+	return bResult;
 }
 
 bool FCompilerManagerImpl::CompileInternalSynchronously(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log)
 {
+	check(IsInGameThread() || IsInAsyncLoadingThread());
+
 	UStateTreeEditingSubsystem::ValidateStateTree(StateTree);
+
+	{
+		UE::TScopeLock _(QueueLock);
+		const int32 DirtyAssetsIndex = DirtyAssets_AnyThread.IndexOfByKey(TObjectKey<UStateTree>(StateTree));
+		if (DirtyAssetsIndex != INDEX_NONE)
+		{
+			DirtyAssets_AnyThread.RemoveAtSwap(DirtyAssetsIndex);
+		}
+		CompileWithQueue_AnyThread(StateTree, Log);
+	}
+
+	return StateTree->CompileStatus == UStateTree::ECompileStatus::Executable;
+}
+
+TOptional<bool> FCompilerManagerImpl::CompileIfNeededSynchronously(TNotNull<UStateTree*> StateTree)
+{
+	check(IsInGameThread() || IsInAsyncLoadingThread());
+
+	if (StateTree->CompileStatus == UStateTree::ECompileStatus::PublicDirty
+		|| StateTree->CompileStatus == UStateTree::ECompileStatus::InternalDirty)
+	{
+		// The last compilation failed and we are trying to compile again with the same data (nothing changed). Do not compile.
+		//The user should trigger the compilation manually from the editor.
+		const uint32 CurrentHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
+		if (CurrentHash == StateTree->LastCompilationEditorDataHash)
+		{
+			return {};
+		}
+
+		FStateTreeCompilerLog Log;
+		const bool bResult = CompileInternalSynchronously(StateTree, Log);
+		return TOptional<bool>(bResult);
+	}
+	return {};
+}
+
+void FCompilerManagerImpl::QueueForCompilation(TNotNull<UStateTree*> StateTree)
+{
+	check(IsInGameThread() || IsInAsyncLoadingThread());
+
+	// Asset that runs on any thread (ex: mass), can't be queued.
+	//They might be compiled via CompileIfNeededSynchronously on a worker thread.
+	if (bCanQueueCompilation && AllowQueuedCompilation(StateTree))
+	{
+		CompilePublicSynchronously(StateTree);
+	}
+	else
+	{
+		FStateTreeCompilerLog Log;
+		CompileInternalSynchronously(StateTree, Log);
+	}
+}
+
+void FCompilerManagerImpl::FlushCompilationQueue()
+{
+	check(IsInGameThread());
+
+	UE::TScopeLock _(QueueLock);
+	while (!DirtyAssets_AnyThread.IsEmpty())
+	{
+		TObjectKey<UStateTree> StateTreeKey = DirtyAssets_AnyThread.Pop();
+		UStateTree* StateTree = StateTreeKey.ResolveObjectPtr();
+		if (StateTree == nullptr)
+		{
+			continue;
+		}
+
+		FStateTreeCompilerLog Log;
+		CompileWithQueue_AnyThread(StateTree, Log);
+	}
+	bPushedBatchOnGameThread_AnyThread = !DirtyAssets_AnyThread.IsEmpty();
+}
+
+void FCompilerManagerImpl::ConditionalResetLastCompilationHash(TNotNull<UStateTree*> StateTree) const
+{
+	if (StateTree->CompileStatus == UStateTree::ECompileStatus::PublicDirty
+		|| StateTree->CompileStatus == UStateTree::ECompileStatus::InternalDirty)
+	{
+		// The last compilation failed.
+		//In CompileIfNeededSynchronously, it will trigger a compilation only if the hash has also changed.
+		//Reset the LastCompilationEditorDataHash, to trigger a new compilation.
+		StateTree->LastCompilationEditorDataHash = 0;
+	}
+}
+
+bool FCompilerManagerImpl::AllowQueuedCompilation(TNotNull<UStateTree*> StateTree) const
+{
+	if (UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData))
+	{
+		if (ensure(EditorData->Schema))
+		{
+			return EditorData->Schema->AllowQueuedCompilation();
+		}
+	}
+	return true;
+}
+
+void FCompilerManagerImpl::AddToQueue_AnyThread(TNotNull<UStateTree*> StateTree)
+{
+	TObjectKey<UStateTree> StateTreeKey = StateTree;
+	DirtyAssets_AnyThread.AddUnique(StateTreeKey);
+
+	SendToBatchCompilationQueue_AnyThread();
+}
+
+void FCompilerManagerImpl::SendToBatchCompilationQueue_AnyThread()
+{
+	if (!bPushedBatchOnGameThread_AnyThread && NumberOfQueuedCompilationPerBatch > 0)
+	{
+		bPushedBatchOnGameThread_AnyThread = true;
+		FTSTicker::GetCoreTicker().AddTicker(UE_SOURCE_LOCATION, UE_SMALL_NUMBER,
+			[](float)
+			{
+				if (CompilerManagerImpl.IsValid())
+				{
+					const bool bContinue = CompilerManagerImpl->BatchCompilationQueue();
+					return bContinue;
+				}
+				return false;
+			}
+		);
+	}
+}
+
+bool FCompilerManagerImpl::BatchCompilationQueue()
+{
+	// If locked for compilation... wait for next frame to compile the dirty assets.
+	if (bCompileWithQueueInProgress_AnyThread)
+	{
+		constexpr bool bContinue = true;
+		return bContinue;
+	}
+
+	UE::TScopeLock _(QueueLock);
+
+	while (!DirtyAssets_AnyThread.IsEmpty())
+	{
+		TObjectKey<UStateTree> StateTreeKey = DirtyAssets_AnyThread.Pop();
+		UStateTree* StateTree = StateTreeKey.ResolveObjectPtr();
+		if (StateTree == nullptr)
+		{
+			continue;
+		}
+
+		FStateTreeCompilerLog Log;
+		const int32 CompileCounter = CompileWithQueue_AnyThread(StateTree, Log);
+		if (CompileCounter >= NumberOfQueuedCompilationPerBatch)
+		{
+			break;
+		}
+	}
+	const bool bContinue = !DirtyAssets_AnyThread.IsEmpty();
+	bPushedBatchOnGameThread_AnyThread = bContinue;
+	return bContinue;
+}
+
+int32 FCompilerManagerImpl::CompileWithQueue_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log)
+{
+	bCompileWithQueueInProgress_AnyThread = true;
+
+	TSet<TNotNull<const UStateTree*>> ProcessedAssets;
+	ProcessedAssets.Add(StateTree);
+	int32 CompiledStateTreeCount = CompileWithQueueImpl_AnyThread(StateTree, Log, ProcessedAssets);
+
+	bCompileWithQueueInProgress_AnyThread = false;
+
+	return CompiledStateTreeCount;
+}
+
+int32 FCompilerManagerImpl::CompileWithQueueImpl_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log, TSet<TNotNull<const UStateTree*>>& ProcessedAssets)
+{
+	// State tree asset may depends on each other via linked asset or special task like FStateTreeRunParallelStateTreeTask.
+	//The assets should be compiled in order. The referencer asset reference the global parameters of the referencee asset.
+	//Depending if cvar bEnableQueuedCompilationWhenAssetDirty is enabled, the "public exported" can always be up-to-date.
+	//We don't take any chances. We sort them base on their dependencies.
+
+	int32 CompiledStateTreeCount = 0;
+	if (DirtyAssets_AnyThread.Num() == 0)
+	{
+		CompileStateTree_AnyThread(StateTree, Log);
+		++CompiledStateTreeCount;
+	}
+	else
+	{
+		const TSet<UStateTree*> Dependencies = GatherStateTreeDependencies_AnyThread(StateTree);
+		for (UStateTree* Dependency : Dependencies)
+		{
+			if (ProcessedAssets.Contains(Dependency))
+			{
+				UE_LOG(LogStateTree, Warning, TEXT("Circular dependency detected while processing %s and %s."), *StateTree->GetFullName(), *Dependency->GetFullName());
+			}
+			else
+			{
+				const int32 DirtyAssetsIndex = DirtyAssets_AnyThread.IndexOfByKey(TObjectKey<UStateTree>(Dependency));
+				if (DirtyAssetsIndex != INDEX_NONE)
+				{
+					FStateTreeCompilerLog NewLog;
+					ProcessedAssets.Add(Dependency);
+					CompiledStateTreeCount += CompileWithQueueImpl_AnyThread(Dependency, NewLog, ProcessedAssets);
+					DirtyAssets_AnyThread.RemoveAtSwap(DirtyAssetsIndex);
+				}
+			}
+		}
+
+		CompileStateTree_AnyThread(StateTree, Log);
+		++CompiledStateTreeCount;
+	}
+	return CompiledStateTreeCount;
+}
+
+void FCompilerManagerImpl::CompileStateTree_AnyThread(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log)
+{
 	FStateTreeCompiler Compiler(Log);
 	const bool bCompilationResult = Compiler.Compile(StateTree);
+
+	const uint32 NewHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
+	StateTree->LastCompilationEditorDataHash = NewHash;
+	checkf(StateTree->LastCompiledEditorDataHash == 0, TEXT("The compilation has to reset the statetree data. Including the hash value."));
+
 	if (bCompilationResult)
 	{
-		const uint32 EditorDataHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
-
-		// Success
-		StateTree->LastCompiledEditorDataHash = EditorDataHash;
+		StateTree->LastCompiledEditorDataHash = NewHash;
 		UE_LOG(LogStateTreeEditor, Log, TEXT("Compile StateTree '%s' succeeded."), *StateTree->GetFullName());
 	}
 	else
 	{
-		// Make sure not to leave stale data on failed compile.
-		StateTree->ResetCompiled();
-		StateTree->LastCompiledEditorDataHash = 0;
-
 		UE_LOG(LogStateTreeEditor, Error, TEXT("Failed to compile '%s', errors follow."), *StateTree->GetFullName());
-		Log.DumpToLog(LogStateTreeEditor);
 	}
 
-	UE::StateTree::Delegates::OnPostCompile.Broadcast(*StateTree);
+	Log.DumpToLog(StateTree, LogStateTreeEditor);
+
+	if (IsInGameThread())
+	{
+		UE::StateTree::Delegates::OnPostCompile.Broadcast(*StateTree);
+	}
+	else
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakStateTree = TWeakObjectPtr<UStateTree>(StateTree)]()
+			{
+				if (UStateTree* StateTree = WeakStateTree.Get())
+				{
+					UE::StateTree::Delegates::OnPostCompile.Broadcast(*StateTree);
+				}
+			});
+	}
 
 	GatherDependencies(StateTree);
 
@@ -201,8 +562,6 @@ bool FCompilerManagerImpl::CompileInternalSynchronously(TNotNull<UStateTree*> St
 	{
 		LogDependencies(StateTree);
 	}
-
-	return bCompilationResult;
 }
 
 void FCompilerManagerImpl::UpdateBindingsInstanceStructsIfNeeded(TSet<const UStruct*>& Structs, TNotNull<UStateTreeEditorData*> EditorData)
@@ -229,19 +588,37 @@ void FCompilerManagerImpl::UpdateBindingsInstanceStructsIfNeeded(TSet<const UStr
 	}
 }
 
-bool FCompilerManagerImpl::HandleCompileStateTree(UStateTree& StateTree)
+void FCompilerManagerImpl::HandleStateTreeCooking(TNotNull<UStateTree*> StateTree)
 {
-	FStateTreeCompilerLog Log;
-	return CompileInternalSynchronously(&StateTree, Log);
+	switch (StateTree->CompileStatus)
+	{
+		case UStateTree::ECompileStatus::PublicDirty:
+		case UStateTree::ECompileStatus::InternalDirty:
+		{
+			FStateTreeCompilerLog Log;
+			CompileInternalSynchronously(StateTree, Log);
+			break;
+		}
+		case UStateTree::ECompileStatus::LinkDirty:
+			std::ignore = StateTree->Link();
+			break;
+	}
+
+	if (StateTree->CompileStatus != UStateTree::ECompileStatus::Executable)
+	{
+		UE_LOG(LogStateTree, Error, TEXT("StateTree asset '%s' failed compilation."), *StateTree->GetPathName());
+	}
 }
 
 void FCompilerManagerImpl::HandlePreBeginPIE(const bool bIsSimulating)
 {
-	for (TObjectIterator<UStateTree> It; It; ++It)
-	{
-		check(!It->HasAnyFlags(RF_ClassDefaultObject));
-		It->CompileIfChanged();
-	}
+	bCanQueueCompilation = !Private::bEnableCompileSynchronouslyInPIESession;
+	FlushCompilationQueue();
+}
+
+void FCompilerManagerImpl::HandleEndPIE(const bool bIsSimulating)
+{
+	bCanQueueCompilation = Private::bEnableCompileSynchronouslyInPIESession;
 }
 
 void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap)
@@ -251,7 +628,7 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 		return;
 	}
 
-	TArray<const UObject*> ObjectsToBeReplaced;
+	TArray<const UObject*, TInlineAllocator<8>> ObjectsToBeReplaced;
 	ObjectsToBeReplaced.Reserve(ObjectMap.Num());
 	for (TMap<UObject*, UObject*>::TConstIterator It(ObjectMap); It; ++It)
 	{
@@ -276,12 +653,17 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 		}
 	}
 
-	if (UE::StateTree::Compiler::Private::bUseDependenciesToTriggerCompilation)
+	if (bUseDependenciesToTriggerCompilation)
 	{
-		TArray<TNotNull<UStateTree*>> StateTreeToLink;
+		TArray<TNotNull<UStateTree*>, TInlineAllocator<8>> StateTreeToLink;
+		TArray<FObjectKey, TInlineAllocator<8>> StructsToBeReplacedAsKey;
+		StructsToBeReplacedAsKey.Reserve(StructsToBeReplaced.Num());
+
 		for (const UStruct* StructToBeReplaced : StructsToBeReplaced)
 		{
 			const FObjectKey StructToReplacedKey = StructToBeReplaced;
+			StructsToBeReplacedAsKey.Add(StructToReplacedKey);
+
 			TArray<TObjectKey<UStateTree>>* Dependencies = DependenciesToStateTree.Find(StructToReplacedKey);
 			if (Dependencies)
 			{
@@ -297,8 +679,29 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 
 		for (UStateTree* StateTree : StateTreeToLink)
 		{
+			ConditionalResetLastCompilationHash(StateTree);
 			if (!StateTree->Link())
 			{
+				//If the task modification make it not linkable, then we need to recompile the asset.
+				bool bModifyPublic = true;
+				const TObjectKey<UStateTree> StateTreeKey = StateTree;
+				if (TSharedPtr<FStateTreeDependencies>* FoundDependencies = StateTreeToDependencies.Find(StateTreeKey))
+				{
+					bModifyPublic = false;
+					for (const FStateTreeDependencies::FItem& Dependency : (*FoundDependencies)->Dependencies)
+					{
+						if (StructsToBeReplacedAsKey.Contains(Dependency.Key))
+						{
+							if (EnumHasAnyFlags(Dependency.Type, FStateTreeDependencies::EDependencyType::DT_Public))
+							{
+								bModifyPublic = true;
+								break;
+							}
+						}
+					}
+				}
+
+				StateTree->MarkAsModified(bModifyPublic);
 				UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
 			}
 		}
@@ -334,7 +737,7 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 			}
 
 			// If the asset is not linked yet (or has failed), no need to link.
-			if (!bShouldRelink && !StateTree->bIsLinked)
+			if (!bShouldRelink && StateTree->CompileStatus != UStateTree::ECompileStatus::Executable)
 			{
 				continue;
 			}
@@ -360,6 +763,7 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 
 			if (bShouldRelink)
 			{
+				ConditionalResetLastCompilationHash(StateTree);
 				if (!StateTree->Link())
 				{
 					UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
@@ -389,6 +793,7 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 
 		for (UStateTree* StateTree : StateTreeToLink)
 		{
+			ConditionalResetLastCompilationHash(StateTree);
 			if (!StateTree->Link())
 			{
 				UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
@@ -411,6 +816,7 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 			UStateTree* StateTree = *It;
 			if (StateTree->PropertyBindings.ContainsAnyStruct(Structs))
 			{
+				ConditionalResetLastCompilationHash(StateTree);
 				if (!StateTree->Link())
 				{
 					UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Struct reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
@@ -463,8 +869,7 @@ void FCompilerManagerImpl::GatherDependencies(TNotNull<UStateTree*> StateTree)
 		};
 
 	// Gather new inner dependencies
-	UStateTreeEditorData* EditorData = CastChecked<UStateTreeEditorData>(StateTree->EditorData);
-	if (EditorData)
+	if (UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData))
 	{
 		// Internal
 		{
@@ -477,6 +882,8 @@ void FCompilerManagerImpl::GatherDependencies(TNotNull<UStateTree*> StateTree)
 		}
 		// Public
 		{
+			//The root parameters depend on the editor data type. Serialize it independently in case it is not discoverable by the editor data.
+			//It has public dependency because other state tree asset or state tree reference can depends on it.
 			FArchiveReferencingProperties DependencyArchive(StateTree);
 			const_cast<FInstancedPropertyBag&>(EditorData->GetRootParametersPropertyBag()).Serialize(DependencyArchive);
 			for (const UStruct* Dependency : DependencyArchive.Dependencies)
@@ -524,6 +931,19 @@ void FCompilerManagerImpl::GatherDependencies(TNotNull<UStateTree*> StateTree)
 				});
 		}
 	}
+}
+
+TSet<UStateTree*> FCompilerManagerImpl::GatherStateTreeDependencies_AnyThread(TNotNull<UStateTree*> StateTree) const
+{
+	FArchiveReferencingStateTree DependencyArchive(StateTree);
+	UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
+	if (EditorData)
+	{
+		EditorData->Serialize(DependencyArchive);
+		//The root parameters depend on the editor data type. Serialize it independently in case it is not discoverable by the editor data.
+		const_cast<FInstancedPropertyBag&>(EditorData->GetRootParametersPropertyBag()).Serialize(DependencyArchive);
+	}
+	return DependencyArchive.Dependencies;
 }
 
 void FCompilerManagerImpl::LogDependencies(TNotNull<UStateTree*> StateTree) const
@@ -606,6 +1026,24 @@ void FCompilerManager::Shutdown()
 	Private::CompilerManagerImpl.Reset();
 }
 
+void FCompilerManager::QueueForCompilation(TNotNull<UStateTree*> StateTree)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCompilerManager::QueueForCompilation)
+	if (ensureMsgf(Private::CompilerManagerImpl.IsValid(), TEXT("Can't queue the asset when the module is not available.")))
+	{
+		Private::CompilerManagerImpl->QueueForCompilation(StateTree);
+	}
+}
+
+void FCompilerManager::FlushCompilationQueue()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCompilerManager::FlushCompilationQueue)
+	if (Private::CompilerManagerImpl.IsValid())
+	{
+		Private::CompilerManagerImpl->FlushCompilationQueue();
+	}
+}
+
 bool FCompilerManager::CompileSynchronously(TNotNull<UStateTree*> StateTree)
 {
 	FStateTreeCompilerLog Log;
@@ -614,11 +1052,23 @@ bool FCompilerManager::CompileSynchronously(TNotNull<UStateTree*> StateTree)
 
 bool FCompilerManager::CompileSynchronously(TNotNull<UStateTree*> StateTree, FStateTreeCompilerLog& Log)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCompilerManager::CompileSynchronously)
 	if (ensureMsgf(Private::CompilerManagerImpl.IsValid(), TEXT("Can't compile the asset when the module is not available.")))
 	{
 		return Private::CompilerManagerImpl->CompileInternalSynchronously(StateTree, Log);
 	}
 	return false;
+}
+
+
+TOptional<bool> FCompilerManager::CompileIfNeededSynchronously(TNotNull<UStateTree*> StateTree)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCompilerManager::CompileIfNeededSynchronously)
+	if (ensureMsgf(Private::CompilerManagerImpl.IsValid(), TEXT("Can't compile the asset when the module is not available.")))
+	{
+		return Private::CompilerManagerImpl->CompileIfNeededSynchronously(StateTree);
+	}
+	return {};
 }
 
 } // UE::StateTree::Compiler

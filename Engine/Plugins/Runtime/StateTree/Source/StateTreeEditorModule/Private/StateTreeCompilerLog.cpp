@@ -3,6 +3,7 @@
 #include "StateTreeCompilerLog.h"
 #include "IMessageLogListing.h"
 #include "Misc/UObjectToken.h"
+#include "StateTree.h"
 #include "StateTreeState.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeCompilerLog)
@@ -51,6 +52,16 @@ void FStateTreeCompilerLog::AppendToLog(IMessageLogListing* LogListing) const
 
 void FStateTreeCompilerLog::DumpToLog(const FLogCategoryBase& Category) const
 {
+	DumpToLog(nullptr, Category);
+}
+
+void FStateTreeCompilerLog::DumpToLog(const UStateTree* Asset, const FLogCategoryBase& Category) const
+{
+	if (Messages.Num() > 0 && Asset)
+	{
+		UE_LOG_REF(Category, Log, TEXT("Compile asset '%s' "), *Asset->GetPathName());
+	}
+
 	for (const FStateTreeCompilerLogMessage& StateTreeMessage : Messages)
 	{
 		FString Message;
