@@ -32,7 +32,7 @@ public:
 	ULocalFogVolumeComponent* GetComponent() const { return LocalFogVolumeVolume; }
 	
 #if WITH_EDITOR
-	//Allow LocalFogVolume instances to be spatially loaded
+	//Allow LocalFogVolume instances to be spatially loaded (this flag enabled the streaming UI properties), and ULocalFogVolumeComponent is a USceneComponent which should provide streaming bounds.
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return true; }
 #endif
 
