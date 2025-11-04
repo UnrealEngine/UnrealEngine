@@ -1389,8 +1389,8 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 	FGuid HeightmapSourceID = ULandscapeTextureHash::GetHash(HeightmapTexture);
 	if (bForceUpdate || (HeightmapSourceID != EdgeSnapshot->TextureSourceID))
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- UPDATED (ID: %s --> %s)"), ActiveComponent.Get(), HeightmapTexture.Get(),
-			*EdgeSnapshot->TextureSourceID.ToString(), *HeightmapSourceID.ToString());
+		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- UPDATED (ID: %s --> %s) force:%d"), ActiveComponent.Get(), HeightmapTexture.Get(),
+			*EdgeSnapshot->TextureSourceID.ToString(), *HeightmapSourceID.ToString(), bForceUpdate);
 			
 		// create a new edge data
 		TSharedPtr<FHeightmapTextureEdgeSnapshot> NewEdgeSnapshot = FHeightmapTextureEdgeSnapshot::CreateEdgeSnapshotFromHeightmapSource(HeightmapTexture, LandscapeGridScale);
@@ -1428,7 +1428,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 	}
 	else
 	{
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- SourceID matches (%s)"), ActiveComponent.Get(), HeightmapTexture, *EdgeSnapshot->TextureSourceID.ToString());
+		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- SourceID matches (%s)"), ActiveComponent.Get(), HeightmapTexture.Get(), *EdgeSnapshot->TextureSourceID.ToString());
 		if (bOutSuccess)
 		{
 			*bOutSuccess = true;
