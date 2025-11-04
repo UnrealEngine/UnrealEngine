@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataRecoveryToolUtils.h"
+#include "UObject/PropertyBagRepository.h"
 
 #define LOCTEXT_NAMESPACE "DataRecoveryToolModule"
 

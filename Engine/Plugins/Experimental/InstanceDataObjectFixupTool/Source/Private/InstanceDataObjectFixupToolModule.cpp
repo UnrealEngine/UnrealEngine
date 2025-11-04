@@ -13,32 +13,12 @@
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolModule"
 
-static const TCHAR* CVarEnableDataRecoveryToolName = TEXT("IDO.EnableDataRecoveryTool");
 
 void FInstanceDataObjectFixupToolModule::StartupModule()
 {
-	if (!FModuleManager::Get().IsModuleLoaded("EntityEditor"))
-	{
-		FModuleManager::Get().LoadModuleChecked("EntityEditor");
-	}
 
-	CVarEnableDataRecoveryTool = IConsoleManager::Get().FindConsoleVariable(CVarEnableDataRecoveryToolName);
-	if (!CVarEnableDataRecoveryTool)
-	{
-		return;
-	}
-
-	CVarChangedHandle =
-		CVarEnableDataRecoveryTool->AsVariable()->OnChangedDelegate()
-        .AddRaw(this, &FInstanceDataObjectFixupToolModule::OnCVarChanged);
-
-	OnCVarChanged(CVarEnableDataRecoveryTool);
 }
 
-void FInstanceDataObjectFixupToolModule::OnCVarChanged(IConsoleVariable* Var)
-{
-	Var->GetBool() == true ? RegisterTabSpawners() : UnregisterTabSpawners();
-}
 
 void FInstanceDataObjectFixupToolModule::RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath) const
 {
@@ -69,12 +49,6 @@ void FInstanceDataObjectFixupToolModule::UnregisterTabSpawners() const
 void FInstanceDataObjectFixupToolModule::ShutdownModule()
 {
 	UnregisterTabSpawners();
-	if (CVarEnableDataRecoveryTool)
-	{
-		CVarEnableDataRecoveryTool->AsVariable()->OnChangedDelegate().Remove(CVarChangedHandle);
-		CVarEnableDataRecoveryTool = nullptr;
-	}
-	CVarChangedHandle.Reset();
 }
 
 TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolTab(const TOptional<FTopLevelAssetPath>& ClassPath) const

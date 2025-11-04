@@ -21,13 +21,8 @@ public:
 
 	UE_API void CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const;
 
-private:
-	void OnCVarChanged(IConsoleVariable* Var);
-	void RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath = {}) const;
-	void UnregisterTabSpawners() const;
-
-	IConsoleVariable* CVarEnableDataRecoveryTool;
-	FDelegateHandle CVarChangedHandle;
+	UE_API void RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath = {}) const;
+	UE_API void UnregisterTabSpawners() const;
 };
 
 #undef UE_API

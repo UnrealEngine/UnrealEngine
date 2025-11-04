@@ -30,7 +30,7 @@
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Serialization/ObjectWriter.h"
 #include "Misc/ScopedSlowTask.h"
-
+#include "UObject/PropertyBagRepository.h"
 
 #define USE_SAVE_BUTTON 0
 #if USE_SAVE_BUTTON

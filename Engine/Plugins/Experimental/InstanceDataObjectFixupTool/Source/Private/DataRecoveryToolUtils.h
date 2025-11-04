@@ -3,10 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PropertyPath.h"
-#include "UObject/PropertyStateTracking.h"
-#include "UObject/PropertyPathName.h"
-#include "UObject/PropertyBagRepository.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UObject/InstanceDataTransforms.h"
 #include "TedsAlertColumns.h"
 #include "TedsAlerts.h"
