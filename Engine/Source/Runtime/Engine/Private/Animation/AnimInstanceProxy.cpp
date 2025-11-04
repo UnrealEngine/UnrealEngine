@@ -1227,6 +1227,7 @@ void FAnimInstanceProxy::UpdateAnimation()
 	FMemMark Mark(FMemStack::Get());
 	FAnimationUpdateSharedContext SharedContext;
 	FAnimationUpdateContext Context(this, CurrentDeltaSeconds, &SharedContext);
+	UE_LOG_CONTEXT("AnimBlueprint", FTopLevelAssetPath(GetAnimBlueprint()));
 
 	if(AnimClassInterface && AnimClassInterface->GetAnimBlueprintFunctions().Num() > 0)
 	{

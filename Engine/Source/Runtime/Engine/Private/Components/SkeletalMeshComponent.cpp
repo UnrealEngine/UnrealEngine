@@ -347,6 +347,7 @@ public:
 	{
 		if (USkeletalMeshComponent* Comp = SkeletalMeshComponent.Get())
 		{
+			UE_LOG_CONTEXT("SkeletalMeshComponent", FSoftObjectPath(Comp));
 			FScopedFTZFloatMode FTZ;
 
 			FScopeCycleCounterUObject ContextScope(Comp);
