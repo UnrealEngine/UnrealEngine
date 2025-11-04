@@ -2060,9 +2060,41 @@ namespace MegaLights
 		return CVarMegaLightsDirectionalLights.GetValueOnRenderThread() && LightBufferModeCVar->GetInt() == 0;
 	}
 
+	bool IsAnyViewVisualizingMegaLights(const FSceneViewFamily& ViewFamily)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
+		{
+			const FSceneView* SceneView = ViewFamily.Views[ViewIndex];
+
+			if (SceneView && SceneView->bIsViewInfo)
+			{
+				const FViewInfo& View = *(const FViewInfo*)SceneView;
+
+				if (MegaLights::ShouldVisualizeLightComplexity(View, EMegaLightsInput::Count))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	bool HasWarning(const FSceneViewFamily& ViewFamily)
 	{
-		return IsRequested(ViewFamily) && (!HasRequiredTracingData(ViewFamily) || IsMissingDirectionalLightData(ViewFamily));
+		const bool bRequested = IsRequested(ViewFamily);
+
+		if (bRequested && (!HasRequiredTracingData(ViewFamily) || IsMissingDirectionalLightData(ViewFamily)))
+		{
+			return true;
+		}
+
+		if (!bRequested && IsAnyViewVisualizingMegaLights(ViewFamily))
+		{
+			return true;
+		}
+
+		return false;
 	}
 
 	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer)
@@ -2072,7 +2104,9 @@ namespace MegaLights
 			return;
 		}
 
-		if (!HasRequiredTracingData(ViewFamily))
+		const bool bRequested = IsRequested(ViewFamily);
+
+		if (bRequested && !HasRequiredTracingData(ViewFamily))
 		{
 			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplay", "MegaLights is enabled, but has no ray tracing data and won't operate correctly.");
 			Writer.DrawLine(MainMessage);
@@ -2114,10 +2148,16 @@ namespace MegaLights
 #endif
 		}
 
-		if (IsMissingDirectionalLightData(ViewFamily))
+		if (bRequested && IsMissingDirectionalLightData(ViewFamily))
 		{
 			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDirectionalLights", "MegaLights requires r.Forward.LightBuffer.Mode > 0 when using r.MegaLights.DirectionalLights=1.");
 			Writer.DrawLine(MainMessage);
+		}
+
+		if (!bRequested && IsAnyViewVisualizingMegaLights(ViewFamily))
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualize", "MegaLights visualization is enabled but cannot render, because MegaLights is disabled. Check PPV setting, r.MegaLights.Allowed, showflags, and platform support.");
+			Writer.DrawLine(Message);
 		}
 	}
 }
