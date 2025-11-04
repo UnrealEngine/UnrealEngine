@@ -173,7 +173,14 @@ TAutoConsoleVariable<float> CVarCoCBilateralFilterStrength(
 	TEXT(" (Default: 0)."),
 	ECVF_RenderThreadSafe);
 
-
+TAutoConsoleVariable<float> CVarSOFHistoryRejectionBoost(
+	TEXT("r.DOF.TAA.SOFHistoryRejectionBoost"),
+	0.0,
+	TEXT("In the recombine pass, reduce the strength of denoising for slight-out-of-focus areas.\n")
+	TEXT("Reasonable values are 0 to 0.125.\n")
+	TEXT("If 0, this is disabled.\n")
+	TEXT(" (Default: 0)."),
+	ECVF_RenderThreadSafe);
 
 } // namespace
 
@@ -1422,6 +1429,7 @@ class FDiaphragmDOFRecombineCS : public FDiaphragmDOFShader
 		SHADER_PARAMETER(int32, SeparateTranslucencyUpscaling)
 		SHADER_PARAMETER(float, EncodedCocRadiusToRecombineCocRadius)
 		SHADER_PARAMETER(float, MaxRecombineAbsCocRadius)
+		SHADER_PARAMETER(float, SOFHistoryRejectionBoost)
 		
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BokehLUT)
 
@@ -3023,6 +3031,7 @@ bool DiaphragmDOF::AddPasses(
 			(GatheringViewSize.Y - 0.5f) / float(RefBufferSize.Y));
 		PassParameters->EncodedCocRadiusToRecombineCocRadius = float(GatheringViewSize.X) / EncodedCocRadiusBasis; 
 		PassParameters->MaxRecombineAbsCocRadius = float(kMaxSlightOutOfFocusCocRadius) * PassParameters->EncodedCocRadiusToRecombineCocRadius;
+		PassParameters->SOFHistoryRejectionBoost = CVarSOFHistoryRejectionBoost.GetValueOnRenderThread();
 
 		PassParameters->SeparateTranslucencyBilinearUVMinMax.X = (SeparateTranslucencyViewport.Rect.Min.X + 0.5f) / float(SeparateTranslucencyViewport.Extent.X);
 		PassParameters->SeparateTranslucencyBilinearUVMinMax.Y = (SeparateTranslucencyViewport.Rect.Min.Y + 0.5f) / float(SeparateTranslucencyViewport.Extent.Y);

@@ -141,6 +141,7 @@ float4 SeparateTranslucencyBilinearUVMinMax;
 uint SeparateTranslucencyUpscaling;
 float EncodedCocRadiusToRecombineCocRadius;
 float MaxRecombineAbsCocRadius;
+float SOFHistoryRejectionBoost;
 
 Texture2D BokehLUT;
 
@@ -963,7 +964,7 @@ void RecombineMainCS(
 			#if 1
 			{
 				float4 HD = Min;
-				float Small = 0.125 * (1.0 - saturate(CenterSample.CocRadius * CenterSample.CocRadius * rcp(64.0)));
+				float Small = SOFHistoryRejectionBoost * (1.0 - saturate(CenterSample.CocRadius * CenterSample.CocRadius * rcp(64.0)));
 				Max += HD * Small;
 				Min -= HD * Small;
 
