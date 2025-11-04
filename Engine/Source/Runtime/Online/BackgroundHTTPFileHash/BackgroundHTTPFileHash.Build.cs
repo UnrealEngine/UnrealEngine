@@ -12,7 +12,13 @@ public class BackgroundHTTPFileHash : ModuleRules
                 "Core",
             }
         );
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"BuildSettings",
+			}
+		);
 
-        CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
     }
 }

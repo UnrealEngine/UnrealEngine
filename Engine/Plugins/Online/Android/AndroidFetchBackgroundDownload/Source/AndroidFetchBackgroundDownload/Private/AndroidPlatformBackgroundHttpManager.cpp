@@ -18,12 +18,19 @@
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
+#include "Android/AndroidPlatformFile.h"
 
 #include "Containers/UnrealString.h"
 
 #include "Misc/Paths.h"
 
 #include "HAL/IConsoleManager.h"
+
+#include "BuildSettings.h"
+
+#if USE_ANDROID_JNI
+extern void AndroidThunkCpp_SetSharedPreferenceString(const FString& Group, const FString& Key, const FString& Value);
+#endif
 
 #if UE_BUILD_SHIPPING
 // always clear any exceptions in shipping
@@ -186,9 +193,22 @@ void FAndroidPlatformBackgroundHttpManager::Initialize()
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnMetrics.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnDownloadMetrics);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnAllComplete.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnAllDownloadsComplete);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnTickWorkerThread.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnTick);
- 
+
+	AndroidThunkCpp_SetSharedPreferenceString(TEXT("BackgroundPreferences"), TEXT("TempDownloadRootPath"), FBackgroundHttpFileHashHelper().GetTemporaryRootPath());
+
 	AndroidBackgroundHTTPManagerDefaultLocalizedText.InitFromIniSettings("AndroidFetchBackgroundDownload");
 	FBackgroundHttpManagerImpl::Initialize();
+
+	// we download to our temporary root path, and then in a subdirectory named after our branch name;
+	// this way, the fetch managers can cleanup stuff they don't know (e.g. downloaded temp files from older versions)
+	bool bSuccess = false;
+	const FString BuildDownloadPath = FPaths::Combine(FBackgroundHttpFileHashHelper::GetTemporaryRootPath(), BuildSettings::GetBranchName());
+	if (IAndroidPlatformFile::GetPlatformPhysical().CreateDirectory(*FBackgroundHttpFileHashHelper::GetTemporaryRootPath())) {
+		bSuccess = IAndroidPlatformFile::GetPlatformPhysical().CreateDirectory(*BuildDownloadPath);
+	}
+	if (!bSuccess) {
+		UE_LOG(LogBackgroundHttpManager, Display, TEXT("Failed to create build temp download path: %s"), *BuildDownloadPath);
+	}
 }
 
 void FAndroidPlatformBackgroundHttpManager::Shutdown()
@@ -1279,6 +1299,5 @@ void JNICALL UE::Jni::Download::FUEDownloadWorker::nativeAndroidBackgroundDownlo
 {
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnTickWorkerThread.ExecuteIfBound(jenv, thiz);
 }
-
 
 #undef LOCTEXT_NAMESPACE

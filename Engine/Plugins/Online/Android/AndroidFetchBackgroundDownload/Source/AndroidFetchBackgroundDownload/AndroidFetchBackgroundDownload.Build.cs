@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"Launch",
 					"AndroidBackgroundService",
 					"BackgroundHTTP",
+					"BuildSettings",
 				});
 
 			if (Target.Platform == UnrealTargetPlatform.Android)

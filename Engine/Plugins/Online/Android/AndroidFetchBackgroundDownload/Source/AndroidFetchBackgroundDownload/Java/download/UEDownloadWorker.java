@@ -132,13 +132,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		
 		if (null == mFetchManager)
 		{
-			// set up fetch implementation, which might be unnnecessary if it was already done
-			Context context = getApplicationContext();
-			SharedPreferences preferences = context.getSharedPreferences("BackgroundPreferences", context.MODE_PRIVATE);
-			boolean bUseNewFetchImplementation = preferences.getBoolean("UseNewFetchImplementation", false);
-			FetchManagerInterfaceHelper.InitSharedManager(bUseNewFetchImplementation);
-
-			// get it
+			FetchManagerInterfaceHelper.InitSharedManager(getApplicationContext());
 			mFetchManager = FetchManagerInterfaceHelper.GetSharedManager();	
 		}
 		

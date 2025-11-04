@@ -11,6 +11,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+#include "BuildSettings.h"
+
 DEFINE_LOG_CATEGORY(LogBackgroundHttpFileHash);
 
 FString FURLTempFileMapping::ToString() const
@@ -94,7 +96,10 @@ const FString& FBackgroundHttpFileHashHelper::GetURLMappingFilePathNoLock()
 FString FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(const FString& TempFilename)
 {
 	// don't take lock here, as other methods taking lock call it
-	const FString FullFileName = FPaths::SetExtension(FPaths::GetCleanFilename(TempFilename), GetTempFileExtension());
+	FString FullFileName = FPaths::SetExtension(FPaths::GetCleanFilename(TempFilename), GetTempFileExtension());
+#if PLATFORM_ANDROID
+	FullFileName = FPaths::Combine(BuildSettings::GetBranchName(), FullFileName);
+#endif
 	return FPaths::Combine(GetTemporaryRootPath(), FullFileName);
 }
 

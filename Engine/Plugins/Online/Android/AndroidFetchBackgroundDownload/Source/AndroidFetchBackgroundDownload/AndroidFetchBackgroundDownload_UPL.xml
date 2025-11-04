@@ -69,4 +69,9 @@
 		<log text="Copying AndroidFetchBackgroundDownload files to staging"/>
 		<copyDir src="$S(PluginDir)/Java" dst="$S(BuildDir)/src/com/epicgames/unreal" />
 	</prebuildCopies>
+
+	<!-- set build version to BranchName-Changelist, see C++ equivalent in AndroidPlatformBackgroundHttpRequest.cpp-->
+	<gameActivityClassAdditions>
+		<insertValue value="public static final String BGDL_BUILD_VERSION = &quot;$S(EngineBranchName)&quot;;"/>
+	</gameActivityClassAdditions>
 </root>

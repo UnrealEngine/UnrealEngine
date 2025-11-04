@@ -223,8 +223,6 @@ public class FetchManagerNew implements FetchManagerInterface
 
 		@Override
 		public void OnStart(String Id, URL url, long startingOffset, long totalBytesOrMinus1) {
-			Log.debug("OnStart: " + Id + " | " + url.toString() + " | " + startingOffset + " | " + totalBytesOrMinus1);
-
 			LastDownloadedSoFar = startingOffset;
 			TotalBytes = totalBytesOrMinus1;			// total target file size, regardless of starting offset
 
@@ -246,8 +244,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		}
 		@Override
 		public void OnSuccess(String Id, File file) {
-			Log.debug("OnSuccess: " + Id + " | " + file.getName());
-
 			EDownloadCompleteReason Reason = EDownloadCompleteReason.Success;
 			File NewFileAtDestinationLocation = new File(TargetLocation);
 			if (!file.renameTo(NewFileAtDestinationLocation)) {
