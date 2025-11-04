@@ -25,6 +25,13 @@ public class LibDav1d : ModuleRules
 			PublicAdditionalLibraries.Add(Path.Combine(LibAomLibraryPath, PlatformSubdir, Config, "libdav1d.a"));
 			PublicSystemIncludePaths.Add(LibAomIncludePath);
 		}
+        else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture != UnrealArch.Arm64)
+		{
+            bHaveLibDav1d = true;
+			string PlatformSubdir = Target.Architecture.LinuxName;
+			PublicAdditionalLibraries.Add(Path.Combine(LibAomLibraryPath, "Linux", PlatformSubdir, "libdav1d.a"));
+			PublicSystemIncludePaths.Add(LibAomIncludePath);
+		}
 
         if (bHaveLibDav1d)
         {

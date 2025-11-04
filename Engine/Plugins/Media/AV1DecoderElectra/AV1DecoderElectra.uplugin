@@ -17,7 +17,7 @@
       "Name": "AV1DecoderElectra",
       "Type": "Runtime",
       "LoadingPhase": "PostEngineInit",
-      "PlatformAllowList": [ "Win64" ],
+      "PlatformAllowList": [ "Win64", "Linux" ],
       "TargetDenyList": [ "Server" ]
     }
   ],

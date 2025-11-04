@@ -30,6 +30,10 @@ namespace UnrealBuildTool.Rules
 					});
 				}
 			}
+			else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Unix))
+			{
+				// TBD
+			}
 		}
 	}
 }
