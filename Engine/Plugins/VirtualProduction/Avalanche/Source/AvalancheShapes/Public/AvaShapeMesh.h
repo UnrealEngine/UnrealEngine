@@ -116,6 +116,11 @@ struct FAvaShapeMeshData
 		return MeshName;
 	}
 
+	UMaterialInterface* GetMaterial() const
+	{
+		return Material;
+	}
+
 protected:
 	// whether the mesh is currently visible or not and should be editable
 	UPROPERTY(EditDefaultsOnly, Category="Shape")

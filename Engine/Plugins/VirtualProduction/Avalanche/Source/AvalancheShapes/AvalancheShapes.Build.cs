@@ -11,8 +11,10 @@ public class AvalancheShapes : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AvalancheCore",
 				"Avalanche",
 				"AvalancheInteractiveToolsRuntime",
+				"AvalancheMaterial",
 				"Core",
 				"CoreUObject",
 				"Engine",

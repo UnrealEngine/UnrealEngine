@@ -223,6 +223,11 @@ public:
 	/** find a registered mesh and gets a pointer to it */
 	FAvaShapeMeshData* GetMeshData(int32 MeshIndex);
 
+	const TMap<int32, FAvaShapeMeshData>& GetMeshDatas() const
+	{
+		return MeshDatas;
+	}
+
 	// apply scale, offset, rotation on dynamic mesh section
 	bool ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams, FVector2D ShapeSize, FVector2D UVFixOffset, float UVFixRotation = 0.f);
 

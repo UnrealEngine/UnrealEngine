@@ -1,5 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AvaTextModule.h"
+#include "AvaMaterialBridgeRegistry.h"
+#include "AvaText3DComponentMaterialBridge.h"
 #include "Modules/ModuleManager.h"
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, AvalancheText)
+IMPLEMENT_MODULE(FAvaTextModule, AvalancheText)
+
+void FAvaTextModule::StartupModule()
+{
+	UE::Ava::FMaterialBridgeRegistry& MaterialBridgeRegistry = UE::Ava::FMaterialBridgeRegistry::GetMutable();
+	MaterialBridgeRegistry.Register<UE::Ava::FText3DComponentMaterialBridge>();
+}
