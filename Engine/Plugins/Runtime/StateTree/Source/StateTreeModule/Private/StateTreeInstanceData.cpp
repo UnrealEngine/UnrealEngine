@@ -614,6 +614,21 @@ FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, co
 	return TempInstance->Instance;
 }
 
+void FStateTreeInstanceStorage::RemoveTemporaryInstance(const UE::StateTree::FActiveFrameID FrameID, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle)
+{
+	const int32 Index = TemporaryInstances.IndexOfByPredicate([&FrameID, &OwnerNodeIndex, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
+				{
+					return TempInstance.FrameID == FrameID
+						&& TempInstance.OwnerNodeIndex == OwnerNodeIndex
+						&& TempInstance.DataHandle == DataHandle;
+		});
+
+	if (ensure(Index != INDEX_NONE))
+	{
+		TemporaryInstances.RemoveAtSwap(Index);
+	}
+}
+
 FStructView FStateTreeInstanceStorage::GetMutableTemporaryStruct(UE::StateTree::FActiveFrameID FrameID, const FStateTreeDataHandle DataHandle)
 {
 	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([FrameID, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)

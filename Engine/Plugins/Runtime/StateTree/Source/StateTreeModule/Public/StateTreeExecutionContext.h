@@ -1410,7 +1410,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Move the data from the temporary buffer to the allocated instance data relative to given frame.
 	 * @return instanced data of the specified handle relative to given frame.
 	 */
-	UE_API FStateTreeDataView MoveTemporaryToInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle Handle);
+	UE_API FStateTreeDataView MoveTemporaryToInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 NodeIndex, const FStateTreeDataHandle Handle);
 
 	/** @return data view of the specified handle relative to given frame. */
 	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
