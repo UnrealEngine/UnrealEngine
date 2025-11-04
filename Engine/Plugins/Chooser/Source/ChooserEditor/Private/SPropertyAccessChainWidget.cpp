@@ -153,6 +153,8 @@ void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBin
 	{
 		const FInstancedStruct &ContextStruct = ContextData[ContextIndex];
 		
+		bool bAllowBindRoot = false; 
+		
 		UStruct* Struct = nullptr;
 		if (const FContextObjectTypeClass* ClassType = ContextStruct.GetPtr<FContextObjectTypeClass>())
 		{
@@ -161,13 +163,13 @@ void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBin
 		else if (const FContextObjectTypeStruct* StructType = ContextStruct.GetPtr<FContextObjectTypeStruct>())
 		{
 			Struct = StructType->Struct;
+			bAllowBindRoot = TypeFilter == "struct" || (Struct->GetPrefixCPP() + Struct->GetName()) == TypeFilter;
 		}
 		else
 		{
 			continue;
 		}
 
-		bool bAllowBindRoot = TypeFilter == "struct";
 
 		// Show struct properties.
 		MenuBuilder.AddSubMenu(
