@@ -815,7 +815,7 @@ namespace HordeServer.Jobs
 				// Won't be assigning a lease to this waiter
 				if (waiter.LeaseSource.TrySetResult(null))
 				{
-					_logger.LogInformation("Failed to assign job/batch to {AgentId}. Conform requested on agent", agent.Id);
+					_logger.LogInformation("Skipping assigning lease to {AgentId}, as a conform has been requested", agent.Id);
 
 					// Don't try to assign another item to this waiter to avoid duplicating a conform request
 					waiter.Skip = true;
