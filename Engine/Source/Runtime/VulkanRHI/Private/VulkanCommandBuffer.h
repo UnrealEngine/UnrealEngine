@@ -135,7 +135,6 @@ public:
 	void BeginSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
 	void EndSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
 
-#if RHI_NEW_GPU_PROFILER
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceProfilerEvent(TArgs&&... Args)
 	{
@@ -161,16 +160,6 @@ public:
 
 		Destination.Append(MoveTemp(EventStream));
 	}
-#else
-	uint64 GetBusyCycles() const
-	{
-		if (EndTimestamp > StartTimestamp)
-		{
-			return (EndTimestamp - StartTimestamp);
-		}
-		return 0;
-	}
-#endif
 
 	// Public immutable reference to be accessed directly
 	FVulkanDevice& Device;
@@ -190,13 +179,8 @@ private:
 	void AllocMemory();
 	void FreeMemory();
 
-#if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 	TArray<UE::RHI::GPUProfiler::FEvent::FBeginWork*, TInlineAllocator<8>> BeginEvents;
-#else
-	uint64 StartTimestamp = 0;
-	uint64 EndTimestamp = 0;
-#endif
 
 	friend class FVulkanDynamicRHI;
 	friend FVulkanContextCommon;

@@ -45,7 +45,6 @@ struct FOptionalVulkanInstanceExtensions
 	}
 };
 
-#if RHI_NEW_GPU_PROFILER
 // Encapsulates the state required for tracking GPU queue performance across a frame.
 class FVulkanTiming
 {
@@ -60,7 +59,6 @@ public:
 
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 };
-#endif
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -110,7 +108,6 @@ public:
 	virtual FVulkanRHIImageViewInfo RHIGetImageViewInfo(FRHITexture* InTexture) const final override;
 	virtual FVulkanRHIAllocationInfo RHIGetAllocationInfo(FRHIBuffer* InBuffer) const final override;
 	virtual void RHIFinishExternalComputeWork(VkCommandBuffer InCommandBuffer) final override;
-	virtual void RHIRegisterWork(uint32 NumPrimitives) final override;
 	virtual void RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line) final override;
 
 	// FDynamicRHI interface.
@@ -361,7 +358,6 @@ protected:
 	bool WaitAndProcessInterruptQueue();
 	void KickInterruptThread();
 
-#if RHI_NEW_GPU_PROFILER
 	struct FVulkanTimingArray : public TArray<TUniquePtr<FVulkanTiming>, TInlineAllocator<(int32)EVulkanQueueType::Count>>
 	{
 		FVulkanTiming* CreateNew(FVulkanQueue& Queue)
@@ -370,7 +366,6 @@ protected:
 		}
 	};
 	FVulkanTimingArray CurrentTimingPerQueue;
-#endif
 
 	FCriticalSection SubmissionCS;
 	FVulkanThread* SubmissionThread = nullptr;

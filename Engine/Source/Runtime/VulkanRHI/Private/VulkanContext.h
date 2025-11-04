@@ -8,7 +8,6 @@
 
 #include "VulkanResources.h"
 #include "VulkanRHIPrivate.h"
-#include "VulkanGPUProfiler.h"
 #include "VulkanSubmission.h"
 #include "VulkanSynchronization.h"
 
@@ -321,7 +320,6 @@ public:
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 
-#if RHI_NEW_GPU_PROFILER
 	void FlushProfilerStats()
 	{
 		// Flush accumulated draw stats (if breadcrumbs are available to attach them to)
@@ -331,9 +329,6 @@ public:
 			StatEvent = {};
 		}
 	}
-#else
-	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override;
-#endif
 
 	virtual void Finalize(TArray<FVulkanPayload*>& OutPayloads) override;
 
@@ -385,13 +380,6 @@ public:
 	{
 		return CurrentFramebuffer;
 	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	inline FVulkanGPUProfiler& GetGPUProfiler()
-	{
-		return GpuProfiler;
-	}
-#endif
 
 	void BeginRecursiveCommand()
 	{
@@ -462,14 +450,6 @@ private:
 
 	friend class FVulkanDevice;
 	friend class FVulkanDynamicRHI;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ GpuProfiler.RegisterGPUWork(NumPrimitives, NumVertices); }
-	void RegisterGPUDispatch(FIntVector GroupCount)	                        { GpuProfiler.RegisterGPUDispatch(GroupCount); }
-
-	FVulkanGPUProfiler GpuProfiler;
-	FVulkanGPUTiming* FrameTiming = nullptr;
-#endif
 
 	template <typename TRHIShader>
 	void ApplyStaticUniformBuffers(TRHIShader* Shader);

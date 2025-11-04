@@ -1156,10 +1156,6 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 		check(Context.IsImmediate());
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-		Context.GpuProfiler.EndFrame();
-#endif
-
 		bool bTrimMemory = false;
 		Context.FreeUnusedCmdBuffers(bTrimMemory);
 
@@ -1192,10 +1188,6 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 		extern uint32 GVulkanRHIDeletionFrameNumber;
 		++GVulkanRHIDeletionFrameNumber;
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-		Context.GpuProfiler.BeginFrame();
-#endif
-
 		if (GRHISupportsRayTracing)
 		{
 			Context.Device.GetRayTracingCompactionRequestHandler()->Update(Context);
@@ -1205,7 +1197,6 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 void FVulkanDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
-#if RHI_NEW_GPU_PROFILER
 	// Close the previous frame's timing and start a new one
 	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()
 	{
@@ -1237,7 +1228,7 @@ void FVulkanDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 			break;
 		}
 
-		if(ExternalGPUTime.IsSet())
+		if (ExternalGPUTime.IsSet())
 		{
 			Payload.ExternalGPUTime = ExternalGPUTime.GetValue();
 			ExternalGPUTime.Reset();
@@ -1245,36 +1236,25 @@ void FVulkanDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 
 		// CPU timestamp for the frame boundary event is filled in by the submission thread
 		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(0, Args.FrameNumber
-#if WITH_RHI_BREADCRUMBS
+		#if WITH_RHI_BREADCRUMBS
 			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
-#endif
-#if STATS
+		#endif
+		#if STATS
 			, Args.StatsFrame
-#endif
+		#endif
 		);
 	});
-#else
-	{
-		FVulkanPlatformCommandList* Payloads = new FVulkanPlatformCommandList;
-		FVulkanPayload* Payload = new FVulkanPayload(*Device->GetGraphicsQueue());
-		Payload->bEndFrame = true;
-		Payloads->Add(Payload);
-		PendingPayloadsForSubmission.Enqueue(Payloads);
-	}
-#endif
 
 	// Pump the interrupt queue to gather completed events
 	// (required if we're not using an interrupt thread).
 	ProcessInterruptQueueUntil(nullptr);
 }
 
-#if RHI_NEW_GPU_PROFILER
 FVulkanTiming::FVulkanTiming(FVulkanQueue& InQueue)
 	: Queue(InQueue)
 	, EventStream(InQueue.GetProfilerQueue())
 {
 }
-#endif
 
 void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
 {
@@ -1340,8 +1320,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 			}
 		#endif
 		}
-		
-#if RHI_NEW_GPU_PROFILER
+
 		if (bSupportsBreadcrumbs)
 		{
 			FlushProfilerStats();
@@ -1351,20 +1330,10 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 			const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampTOP);
 			VulkanRHI::vkCmdWriteTimestamp(GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
 		}
-#else
-		if (IsImmediate())
-		{
-			if (GpuProfiler.IsProfilingGPU())
-			{
-				GpuProfiler.PushEvent(GetNameStr(), Color);
-			}
-		}
-#endif // RHI_NEW_GPU_PROFILER
 	}
 
 	void FVulkanCommandListContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-#if RHI_NEW_GPU_PROFILER
 		if (bSupportsBreadcrumbs)
 		{
 			FlushProfilerStats();
@@ -1374,16 +1343,6 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 			const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampBOP);
 			VulkanRHI::vkCmdWriteTimestamp(GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
 		}
-#else
-		//only valid on immediate context currently.  needs to be fixed for parallel rhi execute
-		if (IsImmediate())
-		{
-			if (GpuProfiler.IsProfilingGPU())
-			{
-				GpuProfiler.PopEvent();
-			}
-		}
-#endif // RHI_NEW_GPU_PROFILER
 
 		if (ShouldEmitBreadcrumbs())
 		{
@@ -1648,16 +1607,6 @@ void FVulkanDynamicRHI::RHIFinishExternalComputeWork(VkCommandBuffer InCommandBu
 
 	ImmediateContext.GetPendingComputeState()->Reset();
 	ImmediateContext.GetPendingGfxState()->Reset();
-}
-
-void FVulkanDynamicRHI::RHIRegisterWork(uint32 NumPrimitives)
-{
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (FVulkanPlatform::RegisterGPUWork())
-	{
-		GetDevice()->GetImmediateContext().RegisterGPUWork(NumPrimitives);
-	}
-#endif
 }
 
 void FVulkanDynamicRHI::RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line)

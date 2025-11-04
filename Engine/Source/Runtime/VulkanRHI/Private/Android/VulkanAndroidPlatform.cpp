@@ -388,14 +388,6 @@ void FVulkanAndroidPlatform::FreeVulkanLibrary()
 
 #undef CHECK_VK_ENTRYPOINTS
 
-bool FVulkanAndroidPlatform::HasCustomFrameTiming()
-{
-#if USE_ANDROID_VULKAN_SWAPPY
-	return FVulkanAndroidPlatform::bSwappyEnabledAtRHIInit;
-#endif
-	return false;
-}
-
 void FVulkanAndroidPlatform::InitDevice(FVulkanDevice* InDevice)
 {
 #if USE_ANDROID_VULKAN_SWAPPY

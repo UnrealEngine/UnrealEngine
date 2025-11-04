@@ -154,9 +154,7 @@ class FVulkanPayload
 public:
 	FVulkanPayload(FVulkanQueue& InQueue)
 		: Queue(InQueue)
-#if RHI_NEW_GPU_PROFILER
 		, EventStream(InQueue.GetProfilerQueue())
-#endif
 	{}
 
 	~FVulkanPayload();
@@ -198,14 +196,10 @@ protected:
 	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators{};
 #endif
 
-#if RHI_NEW_GPU_PROFILER
 	TOptional<FVulkanTiming*> Timing;
 	TOptional<uint64> ExternalGPUTime;
 	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
 	UE::RHI::GPUProfiler::FEventStream EventStream;
-#else
-	bool bEndFrame = false;
-#endif
 
 	// UpdateReservedResources
 	TArray<FVulkanCommitReservedResourceDesc> ReservedResourcesToCommit;

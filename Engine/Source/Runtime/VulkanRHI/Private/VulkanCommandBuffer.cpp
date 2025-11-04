@@ -21,9 +21,7 @@
 FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool& InCommandBufferPool)
 	: Device(InDevice)
 	, CommandBufferPool(InCommandBufferPool)
-#if RHI_NEW_GPU_PROFILER
 	, EventStream(InCommandBufferPool.GetQueue().GetProfilerQueue())
-#endif
 {
 	FScopeLock ScopeLock(CommandBufferPool.GetCS());
 	AllocMemory();
@@ -155,20 +153,12 @@ void FVulkanCommandBuffer::End(FVulkanQueryPool* OptionalQueryPool)
 		VulkanRHI::vkCmdResetEvent(GetHandle(), BarrierEvent, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
 	}
 
-#if RHI_NEW_GPU_PROFILER
 	if (OptionalQueryPool)
 	{
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>(0);
 		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&Event.GPUTimestampBOP);
 		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
-#else
-	if (OptionalQueryPool)
-	{
-		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&EndTimestamp);
-		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
-	}
-#endif
 
 	VERIFYVULKANRESULT(VulkanRHI::vkEndCommandBuffer(GetHandle()));
 	State = EState::HasEnded;
@@ -215,22 +205,12 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPa
 		BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
 	}
 
-#if RHI_NEW_GPU_PROFILER
 	if (OptionalQueryPool)
 	{
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0, UINT64_MAX);
 		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&Event.GPUTimestampTOP);
 		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
-#else
-	if (OptionalQueryPool)
-	{
-		StartTimestamp = 0;
-		EndTimestamp = 0;
-		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&StartTimestamp);
-		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
-	}
-#endif
 
 	bNeedsFullDynamicStateUpdate = true;
 }

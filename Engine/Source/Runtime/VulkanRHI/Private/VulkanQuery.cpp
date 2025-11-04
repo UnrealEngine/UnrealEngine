@@ -365,18 +365,6 @@ void FVulkanCommandListContext::RHIEndRenderQuery(FRHIRenderQuery* QueryRHI)
 	}
 }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-void FVulkanCommandListContext::RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
-{
-	if (Device.GetOptionalExtensions().HasEXTCalibratedTimestamps)
-	{
-		FGPUTimingCalibrationTimestamp CalibrationTimestamp = Device.GetCalibrationTimestamp();
-		CalibrationQuery->CPUMicroseconds[0] = CalibrationTimestamp.CPUMicroseconds;
-		CalibrationQuery->GPUMicroseconds[0] = CalibrationTimestamp.GPUMicroseconds;
-	}
-}
-#endif
-
 FVulkanQueryPool* FVulkanCommandListContext::GetCurrentOcclusionQueryPool()
 {
 	TArray<FVulkanQueryPool*>& OcclusionPoolArray = GetQueryPoolArray(EVulkanQueryPoolType::Occlusion);

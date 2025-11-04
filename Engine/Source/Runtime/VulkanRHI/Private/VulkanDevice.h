@@ -608,13 +608,7 @@ public:
 
 	const TArray<const ANSICHAR*>& GetDeviceExtensions() { return DeviceExtensions; }
 
-#if RHI_NEW_GPU_PROFILER
 	void GetCalibrationTimestamp(FVulkanTiming& InOutTiming);
-#else
-	// Performs a GPU and CPU timestamp at nearly the same time.
-	// This allows aligning GPU and CPU events on the same timeline in profile visualization.
-	FGPUTimingCalibrationTimestamp GetCalibrationTimestamp();
-#endif
 
 	const FVulkanSamplerState& GetGlobalSamplers(FVulkanShaderHeader::EGlobalSamplerType Type) const
 	{

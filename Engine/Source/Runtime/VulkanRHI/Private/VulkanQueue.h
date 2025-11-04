@@ -111,9 +111,7 @@ public:
 	int32 SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& SignaledSemas);
 	int32 ProcessInterruptQueue(uint64 Timeout);
 
-#if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
-#endif
 
 	void InitDiagnosticBuffer();
 	class FVulkanDiagnosticBuffer* GetDiagnosticBuffer()
@@ -157,10 +155,8 @@ private:
 	TQueue<FVulkanPayload*, EQueueMode::Mpsc> PendingSubmission;
 	TQueue<FVulkanPayload*, EQueueMode::Spsc> PendingInterrupt;
 
-#if RHI_NEW_GPU_PROFILER
 	// The active timing struct on this queue. Updated / accessed by the interrupt thread.
 	FVulkanTiming* Timing = nullptr;
-#endif
 
 	TUniquePtr<class FVulkanDiagnosticBuffer> DiagnosticBuffer;
 

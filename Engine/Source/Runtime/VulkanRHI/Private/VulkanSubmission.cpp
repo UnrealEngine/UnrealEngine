@@ -170,7 +170,6 @@ void FVulkanDynamicRHI::InitializeSubmissionPipe()
 		}
 	}
 
-#if RHI_NEW_GPU_PROFILER
 	// Initialize the timing structs in each queue, and the engine GPU profilers
 	{
 		TArray<UE::RHI::GPUProfiler::FQueue> ProfilerQueues;
@@ -186,7 +185,6 @@ void FVulkanDynamicRHI::InitializeSubmissionPipe()
 		UE::RHI::GPUProfiler::InitializeQueues(ProfilerQueues);
 		PendingPayloadsForSubmission.Enqueue(Payloads);
 	}
-#endif
 }
 
 void FVulkanDynamicRHI::ShutdownSubmissionPipe()
@@ -341,31 +339,27 @@ bool FVulkanDynamicRHI::ProcessSubmissionQueue()
 	FVulkanPlatformCommandList* PlatformCmdList = nullptr;
 	while (PendingPayloadsForSubmission.Dequeue(PlatformCmdList))
 	{
-
-#if WITH_RHI_BREADCRUMBS && RHI_NEW_GPU_PROFILER
-		TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators{};
+	#if WITH_RHI_BREADCRUMBS
+		TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators {};
 		if (PlatformCmdList->BreadcrumbAllocators.Num())
 		{
 			BreadcrumbAllocators = MakeShared<FRHIBreadcrumbAllocatorArray>(MoveTemp(PlatformCmdList->BreadcrumbAllocators));
 		}
+	#endif
 
 		for (FVulkanPayload* Payload : *PlatformCmdList)
 		{
+		#if WITH_RHI_BREADCRUMBS
 			Payload->BreadcrumbRange = PlatformCmdList->BreadcrumbRange;
 			if (BreadcrumbAllocators.IsValid())
 			{
 				check(!Payload->BreadcrumbAllocators.IsValid());
 				Payload->BreadcrumbAllocators = BreadcrumbAllocators;
 			}
+		#endif
 
 			Payload->Queue.EnqueuePayload(Payload);
 		}
-#else
-		for (FVulkanPayload* Payload : *PlatformCmdList)
-		{
-			Payload->Queue.EnqueuePayload(Payload);
-		}
-#endif
 
 		delete PlatformCmdList;
 	}
@@ -728,82 +722,85 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 
 			for (uint32 QueryIndex = 0; QueryIndex < QueryPool->CurrentQueryCount; ++QueryIndex)
 			{
-					uint64* ResultPtr = QueryPool->QueryResults[QueryIndex];
-					if (ResultPtr)
+				uint64* ResultPtr = QueryPool->QueryResults[QueryIndex];
+				if (!ResultPtr)
+				{
+					continue;
+				}
+
+				uint64 QueryResult = 0;
+				for (uint32 ViewIndex = 0; ViewIndex < QueryPool->QueryStride; ++ViewIndex)
+				{
+					uint32 ResultIndex = QueryIndex * QueryPool->QueryStride + ViewIndex;
+					if (TempResults[ResultIndex].Availability)
 					{
-					uint64 QueryResult = 0;
-					for (uint32 ViewIndex = 0; ViewIndex < QueryPool->QueryStride; ++ViewIndex)
-					{
-						uint32 ResultIndex = QueryIndex * QueryPool->QueryStride + ViewIndex;
-						if (TempResults[ResultIndex].Availability)
+						if (bUseMaxValue)
 						{
-							if (bUseMaxValue)
-							{
-								QueryResult = FMath::Max(QueryResult, TempResults[ResultIndex].Result);
-							}
-							else
-							{
-								QueryResult += TempResults[ResultIndex].Result;
-							}
+							QueryResult = FMath::Max(QueryResult, TempResults[ResultIndex].Result);
 						}
 						else
 						{
-							UE_LOG(LogVulkanRHI, Warning, TEXT("Could not read back query: [PoolType=%d, Index=%d, View=%d]"), (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
+							QueryResult += TempResults[ResultIndex].Result;
 						}
 					}
-
-#if RHI_NEW_GPU_PROFILER
-						if (QueryPool->GetPoolType() == EVulkanQueryPoolType::Timestamp)
-						{
-							// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
-							checkSlow(Payload->Queue.Timing);
-							const FVulkanTiming* CurrentTiming = Payload->Queue.Timing;
-
-							uint64 CPUCalibrationTimestamp = CurrentTiming->CPUTimestamp;
-							uint64 GPUCalibrationTimestamp = CurrentTiming->GPUTimestamp;
-
-							// NOTE: Adreno GPU calibration values aren't valid, create a fallback
-						if (bBypassTiming || (QueryResult < GPUCalibrationTimestamp) || (GPUCalibrationTimestamp == 0))
-							{
-								if (!bBypassTiming)
-								{
-									static bool bWarnOnce = false;
-									if (!bWarnOnce)
-									{
-										bWarnOnce = true;
-										UE_LOG(LogVulkanRHI, Warning,
-											TEXT("GPU timestamp can't be moved to CPU timeline.  ")
-											TEXT("Calibration data is invalid (Curr=%lld  Cal=%lld)!  ")
-											TEXT("CPU and GPU profiling data will not line up!"),
-										QueryResult, GPUCalibrationTimestamp);
-									}
-
-									const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
-									ReferenceCPUTimestamp = ((CPUCalibrationTimestamp != 0) && 
-										(CPUCalibrationTimestamp < CurrentTimestamp)) ?
-										CPUCalibrationTimestamp : CurrentTimestamp;
-								ReferenceGPUTimestamp = QueryResult;
-									bBypassTiming = true;
-								}
-
-								CPUCalibrationTimestamp = ReferenceCPUTimestamp;
-								GPUCalibrationTimestamp = ReferenceGPUTimestamp;
-
-								// :todo: Clamp results within the imperfect calibration timestamps (to prevent negative values below)
-							QueryResult = FMath::Max(QueryResult, GPUCalibrationTimestamp);
-							}
-
-						const uint64 GPUDelta = QueryResult - GPUCalibrationTimestamp;
-							const uint64 CPUDelta = (GPUDelta * CurrentTiming->CPUFrequency) / CurrentTiming->GPUFrequency;
-							(*ResultPtr) = CPUCalibrationTimestamp + CPUDelta;
-						}
-						else
-#endif
-						{
-						(*ResultPtr) = QueryResult;
-						}
+					else
+					{
+						UE_LOG(LogVulkanRHI, Warning, TEXT("Could not read back query: [PoolType=%d, Index=%d, View=%d]"), (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
 					}
 				}
+
+				if (QueryPool->GetPoolType() == EVulkanQueryPoolType::Timestamp)
+				{
+					// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
+					checkSlow(Payload->Queue.Timing);
+					const FVulkanTiming* CurrentTiming = Payload->Queue.Timing;
+
+					uint64 CPUCalibrationTimestamp = CurrentTiming->CPUTimestamp;
+					uint64 GPUCalibrationTimestamp = CurrentTiming->GPUTimestamp;
+
+					// NOTE: Adreno GPU calibration values aren't valid, create a fallback
+					if (bBypassTiming || (QueryResult < GPUCalibrationTimestamp) || (GPUCalibrationTimestamp == 0))
+					{
+						if (!bBypassTiming)
+						{
+							static bool bWarnOnce = false;
+							if (!bWarnOnce)
+							{
+								bWarnOnce = true;
+								UE_LOG(LogVulkanRHI, Warning,
+									TEXT("GPU timestamp can't be moved to CPU timeline.  ")
+									TEXT("Calibration data is invalid (Curr=%lld  Cal=%lld)!  ")
+									TEXT("CPU and GPU profiling data will not line up!"),
+								QueryResult, GPUCalibrationTimestamp);
+							}
+
+							const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
+
+							ReferenceCPUTimestamp = ((CPUCalibrationTimestamp != 0) && (CPUCalibrationTimestamp < CurrentTimestamp))
+								? CPUCalibrationTimestamp
+								: CurrentTimestamp;
+									
+							ReferenceGPUTimestamp = QueryResult;
+							bBypassTiming = true;
+						}
+
+						CPUCalibrationTimestamp = ReferenceCPUTimestamp;
+						GPUCalibrationTimestamp = ReferenceGPUTimestamp;
+
+						// :todo: Clamp results within the imperfect calibration timestamps (to prevent negative values below)
+						QueryResult = FMath::Max(QueryResult, GPUCalibrationTimestamp);
+					}
+
+					const uint64 GPUDelta = QueryResult - GPUCalibrationTimestamp;
+					const uint64 CPUDelta = (GPUDelta * CurrentTiming->CPUFrequency) / CurrentTiming->GPUFrequency;
+
+					(*ResultPtr) = CPUCalibrationTimestamp + CPUDelta;
+				}
+				else
+				{
+					(*ResultPtr) = QueryResult;
+				}
+			}
 
 			QueryPool->QueryRefs.Empty(QueryPool->GetMaxQueries());
 			Device->ReleaseQueryPool(QueryPool);
@@ -828,12 +825,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 			}
 		}
 
-#if RHI_NEW_GPU_PROFILER
-		const bool bEndFrame = Payload->EndFrameEvent.IsSet();
-#else
-		const bool bEndFrame = Payload->bEndFrame;
-#endif
-		if (bEndFrame)
+		if (Payload->EndFrameEvent.IsSet())
 		{
 			DiagnosticBuffer.CurrentExtendedIndex = (DiagnosticBuffer.CurrentExtendedIndex + 1) % DiagnosticBuffer.ExtendedBreadcrumbAllocators.Num();
 			DiagnosticBuffer.ExtendedBreadcrumbAllocators[DiagnosticBuffer.CurrentExtendedIndex].Reset();
@@ -841,8 +833,6 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-
-#if RHI_NEW_GPU_PROFILER
 	if (!Payload->EventStream.IsEmpty())
 	{
 		check(Payload->Queue.Timing);
@@ -859,25 +849,6 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 		ReferenceCPUTimestamp = 0;
 		ReferenceGPUTimestamp = 0;
 	}
-#else
-	if (GRHIGlobals.SupportsTimestampRenderQueries && !FVulkanPlatform::HasCustomFrameTiming())
-	{
-		static uint64 BusyCycles = 0;
-		if (Payload->Queue.QueueType == EVulkanQueueType::Graphics)
-		{
-			for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
-			{
-				BusyCycles += CommandBuffer->GetBusyCycles();
-			}
-		}
-		if (Payload->bEndFrame && (BusyCycles > 0))
-		{
-			const double Frequency = double((uint64)((1000.0 * 1000.0 * 1000.0) / Device->GetLimits().timestampPeriod));
-			GRHIGPUFrameTimeHistory.PushFrameCycles(Frequency, BusyCycles);
-			BusyCycles = 0;
-		}
-	}
-#endif
 
 	for (FVulkanSyncPointRef& SyncPoint : Payload->SyncPoints)
 	{

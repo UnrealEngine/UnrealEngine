@@ -78,8 +78,6 @@ public:
 
 	static bool SupportsTimestampRenderQueries() { return true; }
 
-	static bool HasCustomFrameTiming() { return false; }
-
 	static bool RequiresMobileRenderer() { return false; }
 
 	static ERHIFeatureLevel::Type GetFeatureLevel(ERHIFeatureLevel::Type RequestedFeatureLevel);
@@ -93,8 +91,6 @@ public:
 	static bool SupportsDeviceLocalHostVisibleWithNoPenalty(EGpuVendorId VendorId) { return false; }
 
 	static bool HasUnifiedMemory() { return false; }
-
-	static bool RegisterGPUWork() { return true; }
 
 	// Allow the platform code to restrict the device features
 	static void RestrictEnabledPhysicalDeviceFeatures(FVulkanPhysicalDeviceFeatures* InOutFeaturesToEnable);

@@ -177,8 +177,6 @@ public:
 		#endif
 	}
 
-	static bool HasCustomFrameTiming();
-
 	static bool SupportsVolumeTextureRendering() { return false; }
 
 	static void OverridePlatformHandlers(bool bInit);
@@ -191,8 +189,6 @@ public:
 #else
 	static bool HasUnifiedMemory() { return true; }
 #endif
-
-	static bool RegisterGPUWork() { return false; }
 
 	// Assume most devices can't use the extra cores for running parallel tasks
 	static bool SupportParallelRenderingTasks() { return false; }

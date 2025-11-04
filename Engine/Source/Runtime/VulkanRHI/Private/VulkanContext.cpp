@@ -64,9 +64,10 @@ void FVulkanContextCommon::EndPayload()
 				}
 
 				// Only record begin/end timestamps on primary command buffers
-				FVulkanQueryPool* OptionalTimestampQueryPool =
-					GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer ?
-					GetCurrentTimestampQueryPool(*Payload) : nullptr;
+				FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer
+					? GetCurrentTimestampQueryPool(*Payload)
+					: nullptr;
+
 				CommandBuffer->End(OptionalTimestampQueryPool);
 			}
 		}
@@ -208,9 +209,15 @@ void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
 
 	// Only record begin/end timestamps on primary command buffers
 	const bool bIsPrimaryCommandBuffer = (NewCommandBuffer->GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
-	FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer ?
-		GetCurrentTimestampQueryPool(Payload) : nullptr;
-	VkRenderPass RenderPassHandle = GetParallelRenderPassInfo() ? GetParallelRenderPassInfo()->RenderPassHandle : VK_NULL_HANDLE;
+	
+	FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer
+		? GetCurrentTimestampQueryPool(Payload)
+		: nullptr;
+
+	VkRenderPass RenderPassHandle = GetParallelRenderPassInfo()
+		? GetParallelRenderPassInfo()->RenderPassHandle
+		: VK_NULL_HANDLE;
+
 	NewCommandBuffer->Begin(OptionalTimestampQueryPool, RenderPassHandle);
 }
 
@@ -258,15 +265,7 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ER
 	, RHIPipeline(InPipeline)
 	, bSupportsBreadcrumbs(GRHIGlobals.SupportsTimestampRenderQueries)
 	, bImmediate(bInImmediate)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GpuProfiler(this, &InDevice)
-#endif
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FrameTiming = new FVulkanGPUTiming(this, &InDevice);
-	FrameTiming->Initialize();
-#endif
-
 	// Create Pending state, contains pipeline states such as current shader and etc..
 	PendingGfxState = new FVulkanPendingGfxState(Device);
 	PendingComputeState = new FVulkanPendingComputeState(Device);
@@ -280,9 +279,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FV
 	, bSupportsBreadcrumbs(false)
 	, bImmediate(false)
 	, CurrentParallelRenderPassInfo(InParallelRenderPassInfo)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GpuProfiler(this, &InDevice)
-#endif
 {
 	checkf(CurrentParallelRenderPassInfo, TEXT("Secondary command buffers should be created with a FVulkanParallelRenderPassInfo."));
 
@@ -312,18 +308,6 @@ void FVulkanCommandListContext::ReleasePendingState()
 
 FVulkanCommandListContext::~FVulkanCommandListContext()
 {
-	if (GSupportsTimestampRenderQueries)
-	{
-#if (RHI_NEW_GPU_PROFILER == 0)
-		if (FrameTiming)
-		{
-			FrameTiming->Release();
-			delete FrameTiming;
-			FrameTiming = nullptr;
-		}
-#endif
-	}
-
 	ReleasePendingState();
 }
 

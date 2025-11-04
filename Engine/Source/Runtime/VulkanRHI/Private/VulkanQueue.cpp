@@ -182,7 +182,6 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 			}
 		}
 
-#if RHI_NEW_GPU_PROFILER
 		// Find the maximum timeline value to wait on for each queue
 		uint64 MaxTimelineWaitValue[(int32)EVulkanQueueType::Count] = {};
 		for (FVulkanSemaphore* WaitSema : WaitSemas)
@@ -209,7 +208,6 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 					SubmitTime, MaxTimelineWaitValue[QueueTypeIndex], SignalQueue->GetProfilerQueue());
 			}
 		}
-#endif
 
 		// We can only remove them from the list if they are all present
 		for (FVulkanSemaphore* WaitSema : WaitSemas)
@@ -322,7 +320,6 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 	{
 		Payload->PreExecute();
 
-#if RHI_NEW_GPU_PROFILER
 		const bool bHasExternalGPUTime = Payload->ExternalGPUTime.IsSet();
 		if (bHasExternalGPUTime)
 		{
@@ -343,7 +340,6 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 				Device.GetCalibrationTimestamp(*LocalTiming);
 			}
 		}
-#endif // RHI_NEW_GPU_PROFILER
 
 		// Some payloads have nothing to submit because they are only used to trigger CPU events
 		if (!Payload->WaitSemaphores.Num() && !Payload->CommandBuffers.Num() && !Payload->SignalSemaphores.Num() && !Payload->ReservedResourcesToCommit.Num())
@@ -396,13 +392,13 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 			for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
 			{
 				CommandBufferStorage.Add(CommandBuffer->GetHandle());
-#if RHI_NEW_GPU_PROFILER
+
 				CommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
 				for (FVulkanCommandBuffer* SecondaryCommandBuffer : CommandBuffer->ExecutedSecondaryCommandBuffers)
 				{
 					SecondaryCommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
 				}
-#endif // RHI_NEW_GPU_PROFILER
+
 				CommandBuffer->SetSubmitted();
 			}
 			SubmitInfo.commandBufferCount = Payload->CommandBuffers.Num();
@@ -422,10 +418,9 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 			SubmitInfo.pSignalSemaphores = &SemaphoreStorage[FirstSempahoreIndex];
 		}
 
-#if RHI_NEW_GPU_PROFILER
 		Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FSignalFence>(
-			SubmitTime, NextTimelineSemaphoreValue);
-#endif
+			SubmitTime, NextTimelineSemaphoreValue
+		);
 
 		if (bUseTimelineSemaphores)
 		{
@@ -666,7 +661,6 @@ void FVulkanQueue::FillSupportedStageBits()
 	}
 }
 
-#if RHI_NEW_GPU_PROFILER
 UE::RHI::GPUProfiler::FQueue FVulkanQueue::GetProfilerQueue() const
 {
 	UE::RHI::GPUProfiler::FQueue ProfilerQueue;
@@ -683,7 +677,6 @@ UE::RHI::GPUProfiler::FQueue FVulkanQueue::GetProfilerQueue() const
 
 	return ProfilerQueue;
 }
-#endif // RHI_NEW_GPU_PROFILER
 
 FVulkanCommandBufferPool* FVulkanQueue::AcquireCommandBufferPool(EVulkanCommandBufferType CommandBufferType)
 {
