@@ -33,9 +33,12 @@ struct ID3D11DynamicRHI : public FDynamicRHIPSOFallback
 	virtual ID3D11RenderTargetView*   RHIGetRenderTargetView(FRHITexture* InTexture, int32 InMipIndex = 0, int32 InArraySliceIndex = -1) const = 0;
 	virtual ID3D11ShaderResourceView* RHIGetShaderResourceView(FRHITexture* InTexture) const = 0;
 
-	virtual void                  RHIRegisterWork(uint32 NumPrimitives) = 0;
-
 	virtual void                  RHIVerifyResult(ID3D11Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line) const = 0;
+
+	UE_DEPRECATED(5.8, "RHIRegisterWork is deprecated, and there is no replacement. Remove calls to this function.")
+	void RHIRegisterWork(uint32 NumPrimitives)
+	{
+	}
 };
 
 inline bool IsRHID3D11()

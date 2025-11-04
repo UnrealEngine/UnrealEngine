@@ -102,209 +102,6 @@ struct FD3D11GlobalStats
 	static int64 GTotalGraphicsMemory;
 };
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-
-// This class has multiple inheritance but really FGPUTiming is a static class
-class FD3D11BufferedGPUTiming : public FRenderResource, public FGPUTiming
-{
-public:
-	/**
-	 * Constructor.
-	 *
-	 * @param InD3DRHI			RHI interface
-	 * @param InBufferSize		Number of buffered measurements
-	 */
-	FD3D11BufferedGPUTiming(class FD3D11DynamicRHI* InD3DRHI, int32 BufferSize);
-
-	/**
-	 * Start a GPU timing measurement.
-	 */
-	void	StartTiming();
-
-	/**
-	 * End a GPU timing measurement.
-	 * The timing for this particular measurement will be resolved at a later time by the GPU.
-	 */
-	void	EndTiming();
-
-	/**
-	 * Retrieves the most recently resolved timing measurement.
-	 * The unit is the same as for FPlatformTime::Cycles(). Returns 0 if there are no resolved measurements.
-	 *
-	 * @return	Value of the most recently resolved timing, or 0 if no measurements have been resolved by the GPU yet.
-	 */
-	uint64	GetTiming(bool bGetCurrentResultsAndBlock = false);
-
-	/**
-	 * Initializes all D3D resources.
-	 */
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-
-	/**
-	 * Releases all D3D resources.
-	 */
-	virtual void ReleaseRHI() override;
-
-	static void CalibrateTimers(FD3D11DynamicRHI* InD3DRHI);
-
-private:
-	/**
-	 * Initializes the static variables, if necessary.
-	 */
-	static void PlatformStaticInitialize(void* UserData);
-
-	/** RHI interface */
-	FD3D11DynamicRHI*			D3DRHI;
-	/** Number of timestamps created in 'StartTimestamps' and 'EndTimestamps'. */
-	int32						BufferSize;
-	/** Current timing being measured on the CPU. */
-	int32						CurrentTimestamp;
-	/** Number of measurements in the buffers (0 - BufferSize). */
-	int32						NumIssuedTimestamps;
-	/** Timestamps for all StartTimings. */
-	TRefCountPtr<ID3D11Query>*	StartTimestamps;
-	/** Timestamps for all EndTimings. */
-	TRefCountPtr<ID3D11Query>*	EndTimestamps;
-	/** Whether we are currently timing the GPU: between StartTiming() and EndTiming(). */
-	bool						bIsTiming;
-};
-
-/** Used to track whether a period was disjoint on the GPU, which means GPU timings are invalid. */
-class FD3D11DisjointTimeStampQuery : public FRenderResource
-{
-public:
-	FD3D11DisjointTimeStampQuery(class FD3D11DynamicRHI* InD3DRHI);
-
-	void StartTracking();
-	void EndTracking();
-	bool IsResultValid();
-	D3D11_QUERY_DATA_TIMESTAMP_DISJOINT GetResult();
-
-	/**
-	 * Initializes all D3D resources.
-	 */
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-
-	/**
-	 * Releases all D3D resources.
-	 */
-	virtual void ReleaseRHI() override;
-
-
-private:
-
-	TRefCountPtr<ID3D11Query> DisjointQuery;
-
-	FD3D11DynamicRHI* D3DRHI;
-};
-
-/** A single perf event node, which tracks information about a appBeginDrawEvent/appEndDrawEvent range. */
-class FD3D11EventNode : public FGPUProfilerEventNode
-{
-public:
-	FD3D11EventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent, class FD3D11DynamicRHI* InRHI) :
-		FGPUProfilerEventNode(InName, InParent),
-		Timing(InRHI, 1)
-	{
-		// Initialize Buffered timestamp queries 
-		Timing.InitRHI(FRHICommandListExecutor::GetImmediateCommandList()); // can't do this from the RHI thread
-	}
-
-	virtual ~FD3D11EventNode()
-	{
-		Timing.ReleaseRHI();  // can't do this from the RHI thread
-	}
-
-	/** 
-	 * Returns the time in ms that the GPU spent in this draw event.  
-	 * This blocks the CPU if necessary, so can cause hitching.
-	 */
-	virtual float GetTiming() override;
-
-
-	virtual void StartTiming() override
-	{
-		Timing.StartTiming();
-	}
-
-	virtual void StopTiming() override
-	{
-		Timing.EndTiming();
-	}
-
-	FD3D11BufferedGPUTiming Timing;
-};
-
-/** An entire frame of perf event nodes, including ancillary timers. */
-class FD3D11EventNodeFrame : public FGPUProfilerEventNodeFrame
-{
-public:
-
-	FD3D11EventNodeFrame(class FD3D11DynamicRHI* InRHI) :
-		FGPUProfilerEventNodeFrame(),
-		RootEventTiming(InRHI, 1),
-		DisjointQuery(InRHI)
-	{
-		FRHICommandListBase& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		RootEventTiming.InitRHI(RHICmdList);
-		DisjointQuery.InitRHI(RHICmdList);
-	}
-
-	~FD3D11EventNodeFrame()
-	{
-		RootEventTiming.ReleaseRHI();
-		DisjointQuery.ReleaseRHI();
-	}
-
-	/** Start this frame of per tracking */
-	virtual void StartFrame() override;
-
-	/** End this frame of per tracking, but do not block yet */
-	virtual void EndFrame() override;
-
-	/** Calculates root timing base frequency (if needed by this RHI) */
-	virtual float GetRootTimingResults() override;
-
-	virtual void LogDisjointQuery() override;
-
-	/** Timer tracking inclusive time spent in the root nodes. */
-	FD3D11BufferedGPUTiming RootEventTiming;
-
-	/** Disjoint query tracking whether the times reported by DumpEventTree are reliable. */
-	FD3D11DisjointTimeStampQuery DisjointQuery;
-};
-
-/** 
- * Encapsulates GPU profiling logic and data. 
- * There's only one global instance of this struct so it should only contain global data, nothing specific to a frame.
- */
-struct FD3DGPUProfiler : public FGPUProfiler
-{
-	/** Used to measure GPU time per frame. */
-	FD3D11BufferedGPUTiming FrameTiming;
-
-	class FD3D11DynamicRHI* D3D11RHI;
-
-	/** GPU hitch profile histories */
-	TIndirectArray<FD3D11EventNodeFrame> GPUHitchEventNodeFrames;
-
-	FD3DGPUProfiler(class FD3D11DynamicRHI* InD3DRHI);
-
-	virtual FGPUProfilerEventNode* CreateEventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent) override
-	{
-		FD3D11EventNode* EventNode = new FD3D11EventNode(InName, InParent, D3D11RHI);
-		return EventNode;
-	}
-
-	virtual void PushEvent(const TCHAR* Name, FColor Color) override;
-	virtual void PopEvent() override;
-
-	void BeginFrame(class FD3D11DynamicRHI* InRHI);
-	void EndFrame();
-};
-
-#endif // (RHI_NEW_GPU_PROFILER == 0)
-
 struct FD3D11TransitionData
 {
 	bool bUAVBarrier;
@@ -610,7 +407,6 @@ public:
 	D3D11RHI_API virtual int64                 RHIGetResourceMemorySize(FRHITexture* InTexture) const final override;
 	D3D11RHI_API virtual ID3D11RenderTargetView* RHIGetRenderTargetView(FRHITexture* InTexture, int32 InMipIndex = 0, int32 InArraySliceIndex = -1) const final override;
 	D3D11RHI_API virtual ID3D11ShaderResourceView* RHIGetShaderResourceView(FRHITexture* InTexture) const final override;
-	D3D11RHI_API virtual void                  RHIRegisterWork(uint32 NumPrimitives) final override;
 	D3D11RHI_API virtual void                  RHIVerifyResult(ID3D11Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line) const final override;
 
 	D3D11RHI_API virtual void				  RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation) final override;
@@ -811,18 +607,14 @@ protected:
 
 			} EndFrameQuery;
 
-		#if RHI_NEW_GPU_PROFILER
 			UE::RHI::GPUProfiler::FEventStream EventStream;
-		#endif
 
 		#if WITH_RHI_BREADCRUMBS
 			FRHIBreadcrumbAllocatorArray BreadcrumbAllocators{};
 		#endif
 
 			FFrame()
-		#if RHI_NEW_GPU_PROFILER
 				: EventStream(UE::RHI::GPUProfiler::FQueue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0))
-		#endif
 			{}
 		};
 
@@ -834,7 +626,6 @@ protected:
 
 	} Profiler;
 
-#if RHI_NEW_GPU_PROFILER
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceProfilerEvent(TArgs&&... Args)
 	{
@@ -852,7 +643,6 @@ protected:
 			StatEvent = {};
 		}
 	}
-#endif // RHI_NEW_GPU_PROFILER
 
 public:
 	struct FTimestampCalibration
@@ -903,18 +693,9 @@ protected:
 	bool bRenderDoc = false;
 
 public:
-#if (RHI_NEW_GPU_PROFILER == 0)
-	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ GPUProfilingData.RegisterGPUWork(NumPrimitives, NumVertices); }
-	void RegisterGPUDispatch(FIntVector GroupCount)	                        { GPUProfilingData.RegisterGPUDispatch(GroupCount); }
-#endif
-
 	inline const FD3D11Adapter& GetAdapter() const { return Adapter; }
 
 protected:
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FD3DGPUProfiler GPUProfilingData;
-#endif
-
 	FD3D11Adapter Adapter;
 
 	D3D11RHI_API FD3D11Texture* CreateTextureFromResource(bool bTextureArray, bool bCubeTexture, EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D11Texture2D* TextureResource);
@@ -1006,9 +787,6 @@ protected:
 	D3D11RHI_API bool SetupDisplayHDRMetaData();
 
 	D3D11RHI_API void UpdateMemoryStats();
-
-	friend struct FD3DGPUProfiler;
-
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

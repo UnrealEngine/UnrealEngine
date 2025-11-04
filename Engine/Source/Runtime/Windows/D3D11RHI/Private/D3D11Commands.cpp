@@ -168,10 +168,6 @@ void FD3D11DynamicRHI::RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32
 
 	StateCache.SetComputeShader(ComputeShader->Resource);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-#endif
-
 	if (ComputeShader->bShaderNeedsGlobalConstantBuffer)
 	{
 		CommitComputeShaderConstants();
@@ -190,10 +186,6 @@ void FD3D11DynamicRHI::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuff
 	FRHIComputeShader* ComputeShaderRHI = GetCurrentComputeShader();
 	FD3D11ComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
 	FD3D11Buffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(1, 1, 1));
-#endif
 
 	StateCache.SetComputeShader(ComputeShader->Resource);
 	
@@ -1110,10 +1102,6 @@ void FD3D11DynamicRHI::RHIDrawPrimitive(uint32 BaseVertexIndex,uint32 NumPrimiti
 
 	RHI_DRAW_CALL_STATS(PrimitiveType, VertexCount, NumPrimitives, NumInstances);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, VertexCount * NumInstances);
-#endif
-
 	StateCache.SetPrimitiveTopology(GetD3D11PrimitiveType(PrimitiveType));
 	if(NumInstances > 1)
 	{
@@ -1133,10 +1121,6 @@ void FD3D11DynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, u
 
 	RHI_DRAW_CALL_INC();
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
-
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
 
@@ -1154,10 +1138,6 @@ void FD3D11DynamicRHI::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32
 
 	// called should make sure the input is valid, this avoid hidden bugs
 	ensure(NumPrimitives > 0);
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, NumVertices * NumInstances);
-#endif
 
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
@@ -1196,10 +1176,6 @@ void FD3D11DynamicRHI::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferRH
 	FD3D11Buffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
 
 	RHI_DRAW_CALL_INC();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 	
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
@@ -1262,10 +1238,6 @@ void FD3D11DynamicRHI::RHIClearMRTImpl(const bool* bClearColorArray, int32 NumCl
 		}
 		Direct3DDeviceIMContext->ClearDepthStencilView(DepthStencilView,ClearFlags,Depth,Stencil);
 	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 }
 
 // Blocks the CPU until the GPU catches up and goes idle.
@@ -1396,9 +1368,7 @@ struct FD3D11PlatformCommandList : public IRHIPlatformCommandList
 
 void FD3D11DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
 {
-#if RHI_NEW_GPU_PROFILER
 	FlushProfilerStats();
-#endif
 
 	// "Context" will always be the default context, since we don't implement parallel execution.
 	for (IRHIComputeContext* Context : Args.Contexts)
@@ -1406,7 +1376,7 @@ void FD3D11DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 		// "Context" will always be the default context, since we don't implement parallel execution.
 		check(Context == this);
 
-#if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
+#if WITH_RHI_BREADCRUMBS
 		// We need platform command lists to contain the breadcrumb allocators
 		Output[Context->GetPipeline()] = new FD3D11PlatformCommandList;
 #endif
@@ -1430,7 +1400,7 @@ void FD3D11DynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 	PollQueryResults();
 	FD3D11GPUFence::PollFences();
 
-#if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
+#if WITH_RHI_BREADCRUMBS
 	for (IRHIPlatformCommandList* CmdList : Args.CommandLists)
 	{
 		FD3D11PlatformCommandList* D3DCmdList = static_cast<FD3D11PlatformCommandList*>(CmdList);

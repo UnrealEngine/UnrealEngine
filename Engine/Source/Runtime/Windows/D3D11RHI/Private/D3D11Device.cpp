@@ -56,9 +56,6 @@ FD3D11DynamicRHI::FD3D11DynamicRHI(IDXGIFactory1* InDXGIFactory1, D3D_FEATURE_LE
 	, PresentCounter(0)
 	, CurrentDSVAccessType(FExclusiveDepthStencil::DepthWrite_StencilWrite)
 	, bDiscardSharedConstants(false)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GPUProfilingData(this)
-#endif
 	, Adapter(InAdapter)
 {
 	// This should be called once at the start 
@@ -256,11 +253,6 @@ void FD3D11DynamicRHI::Shutdown()
 	// Cleanup the D3D device.
 	CleanupD3DDevice();
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	// Release buffered timestamp queries
-	GPUProfilingData.FrameTiming.ReleaseResource();
-#endif
-
 	// Release the buffer of zeroes.
 	FMemory::Free(ZeroBuffer);
 	ZeroBuffer = NULL;
@@ -293,36 +285,18 @@ void FD3D11DynamicRHI::Shutdown()
 		#endif
 		}
 
-	#if RHI_NEW_GPU_PROFILER
 		FlushProfilerStats();
 
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
 		InsertProfilerTimestamp(&Event.GPUTimestampTOP, false);
-	#else
-		if (GPUProfilingData.IsProfilingGPU())
-		{
-			// @todo dev-pr avoid TCHAR -> ANSI conversion
-			FRHIBreadcrumb::FBuffer Buffer;
-			TCHAR const* Name = Breadcrumb->GetTCHAR(Buffer);
-
-			GPUProfilingData.PushEvent(Name, FColor::White);
-		}
-	#endif
 	}
 
 	void FD3D11DynamicRHI::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-	#if RHI_NEW_GPU_PROFILER
 		FlushProfilerStats();
 
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
 		InsertProfilerTimestamp(&Event.GPUTimestampBOP, false);
-	#else
-		if (GPUProfilingData.IsProfilingGPU())
-		{
-			GPUProfilingData.PopEvent();
-		}
-	#endif
 
 		// Only emit formatted strings to platform APIs when requested.
 		if (ShouldEmitBreadcrumbs())
@@ -596,7 +570,6 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 
 	TimestampCalibration = CalibrateTimers();
 
-#if RHI_NEW_GPU_PROFILER
 	// Register the single graphics GPU queue we have access to in D3D11.
 	UE::RHI::GPUProfiler::FQueue Queue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
 	UE::RHI::GPUProfiler::InitializeQueues(MakeConstArrayView(&Queue, 1));
@@ -610,7 +583,6 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(FPlatformTime::Cycles64());
 		InsertProfilerTimestamp(&Event.GPUTimestampTOP, false);
 	}
-#endif
 }
 
 void FD3D11DynamicRHI::UpdateMSAASettings()
