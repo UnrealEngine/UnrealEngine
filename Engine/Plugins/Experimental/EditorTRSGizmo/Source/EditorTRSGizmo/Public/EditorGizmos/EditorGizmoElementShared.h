@@ -47,6 +47,9 @@ public:
 	bool bDrawGizmos = true;
 
 	UPROPERTY(EditAnywhere, Category = "Debug")
+	bool bDrawTiming = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug")
 	bool bDrawSnapping = true;
 
 	UPROPERTY(EditAnywhere, Category = "Debug")

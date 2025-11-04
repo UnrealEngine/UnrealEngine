@@ -35,8 +35,10 @@
 #include "GizmoElementScaleAxis.h"
 #include "GizmoElementScaleGroup.h"
 #include "GizmoElementTranslateGroup.h"
+#include "GlobalRenderResources.h"
 #include "Intersection/IntersectionUtil.h"
 #include "Materials/Material.h"
+#include "Math/UnitConversion.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "SceneQueries/SceneSnappingManager.h"
 #include "Selection.h"
@@ -70,6 +72,8 @@ static bool DoDebugDraw()
 
 }
 
+extern ENGINE_API float GAverageFPS;
+
 namespace UE::Editor::InteractiveToolsFramework
 {
 	namespace Private
@@ -77,13 +81,30 @@ namespace UE::Editor::InteractiveToolsFramework
 		namespace TransformGizmoLocals
 		{
 			constexpr bool bAllowMultiElementParts = true;
+			constexpr bool bUseScreenspaceScaling = true;
+
 			constexpr bool bLogStateChanges = false;
 			constexpr bool bLogTranslation = false;
 			constexpr bool bLogRotation = false;
-			constexpr bool bLogScale = true;
-			constexpr bool bUseScreenspaceScaling = true;
-		
+			constexpr bool bLogScale = false;
 			
+			constexpr bool bEnableProfiling = true;
+
+			constexpr FLazyName RenderName = TEXT("Render");
+			constexpr FLazyName DrawHUDName = TEXT("DrawHUD");
+			constexpr FLazyName DrawDebugName = TEXT("DrawDebug");
+			constexpr FLazyName PendingFunctionExecutionName = TEXT("PendingFunctionExecution");
+			constexpr FLazyName GetActiveTransformName = TEXT("GetActiveTransform");
+			constexpr FLazyName DragTranslateAxisName = TEXT("DragTranslateAxis");
+			constexpr FLazyName DragTranslatePlanarName = TEXT("DragTranslatePlanar");
+			constexpr FLazyName DragTranslateUniformName = TEXT("DragScreenSpaceTranslate");
+			constexpr FLazyName DragRotateAxisName = TEXT("DragRotateAxis");
+			constexpr FLazyName DragGimbalRotateAxisName = TEXT("DragGimbalRotateAxis");
+			constexpr FLazyName DragRotateScreenName = TEXT("DragRotateScreen");
+			constexpr FLazyName DragRotateArcBallName = TEXT("DragRotateArcBall");
+			constexpr FLazyName DragScaleAxisName = TEXT("DragScaleAxis");
+			constexpr FLazyName DragScalePlanarName = TEXT("DragScalePlanar");
+			constexpr FLazyName DragScaleUniformName = TEXT("DragScaleUniform");
 
 			// Returns true if all axis have a uniform sign, and outputs that common sign to OutUniformSign.
 			// @see: FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
@@ -462,6 +483,217 @@ namespace UE::Editor::InteractiveToolsFramework
 		// @todo: selection state moved to HitTarget, update
 		return false;
 	}
+
+	/** Contains one or more named execution timers. */
+	class FTransformGizmoProfiler : public TSharedFromThis<FTransformGizmoProfiler>
+	{
+	private:
+		struct FTimer
+		{
+			explicit FTimer(const FName InName)
+				: Name(InName)
+			{
+				
+			}
+
+			void Begin()
+			{
+				ExecutionTimeStart = FPlatformTime::Cycles64();
+
+				FrameCountStart = GFrameCounter;
+				FrameRateStart = GAverageFPS;
+
+				bIsTiming = true;
+			}
+
+			void End()
+			{
+				const double ExecutionTime = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - ExecutionTimeStart);
+
+				TotalExecutionTime += ExecutionTime;
+				ExecutionCount++;
+
+				AverageExecutionTime = TotalExecutionTime / ExecutionCount;
+
+				FrameCountDelta = GFrameCounter - FrameCountStart;
+				FrameRateDelta = GAverageFPS - FrameRateStart;
+	
+				bIsTiming = false;
+			}
+
+			/** Resets the timer, clearing current accumulators etc. */
+			void Reset()
+			{
+				bIsTiming = false;
+
+				TotalExecutionTime = 0;
+				ExecutionCount = 0;
+				AverageExecutionTime = 0.0;
+			}
+
+			FName GetName() const
+			{
+				return Name;
+			}
+
+			FString GetAverageExecutionTimeStr() const
+			{
+				FNumericUnit<double> DisplayUnit = FUnitConversion::QuantizeUnitsToBestFit<double>(GetAverageExecutionTime(), EUnit::Milliseconds);
+
+				return FString::Format(TEXT("{0}{1}"), FStringFormatOrderedArguments({
+					FString::Printf(TEXT("%.2f"), DisplayUnit.Value),
+					FUnitConversion::GetUnitDisplayString(DisplayUnit.Units)
+					}));
+			}
+
+			double GetAverageExecutionTime() const
+			{
+				return AverageExecutionTime;
+			}
+
+			std::atomic_bool bIsTiming = false;
+
+			FName Name;
+			float FrameRateStart = 0.0f;
+			uint64 FrameCountStart = 0;
+			uint64 ExecutionTimeStart = 0;
+			double AverageExecutionTime = 0.0;
+			double TotalExecutionTime = 0.0;
+			uint64 ExecutionCount = 0;
+			int64 FrameCountDelta = 0;
+			int64 FrameRateDelta = 0;
+		};
+
+	public:
+		/** Convenience object to begin profiling on creation, and end on destruction. */
+		struct FScopedTimer
+		{
+			explicit FScopedTimer(const TSharedPtr<FTimer>& InTimer)
+				: Timer(InTimer)
+			{
+				if (Private::TransformGizmoLocals::bEnableProfiling && Timer.IsValid())
+				{
+					Timer->Begin();
+				}
+			}
+
+			~FScopedTimer()
+			{
+				if (Private::TransformGizmoLocals::bEnableProfiling && Timer.IsValid())
+				{
+					Timer->End();
+				}
+			}
+
+		private:
+			TSharedPtr<FTimer> Timer;
+		};
+
+	public:
+		FScopedTimer BeginScoped(const FName InTimerName)
+		{
+			if (!Private::TransformGizmoLocals::bEnableProfiling)
+			{
+				return FScopedTimer(nullptr);
+			}
+
+			return FScopedTimer(FindOrAddTimer(InTimerName));
+		}
+
+		void Begin(const FName InTimerName)
+		{
+			if (!Private::TransformGizmoLocals::bEnableProfiling)
+			{
+				return;
+			}
+
+			const TSharedPtr<FTimer> Timer = FindOrAddTimer(InTimerName);
+			Timer->Begin();
+		}
+
+		void End(const FName InTimerName)
+		{
+			if (!Private::TransformGizmoLocals::bEnableProfiling)
+			{
+				return;
+			}
+
+			if (const TSharedPtr<FTimer>* FoundTimer = Timers.Find(InTimerName))
+			{
+				if ((*FoundTimer)->bIsTiming)
+				{
+					(*FoundTimer)->End();
+				}
+				else
+				{
+					ensureAlwaysMsgf(false, TEXT("FGizmoProfiler::End: Timer with name '%s' was not started. Call Begin before you call End."), *InTimerName.ToString());
+				}
+			}
+			else
+			{
+				ensureAlwaysMsgf(false, TEXT("FGizmoProfiler::End: No timer found with name '%s'"), *InTimerName.ToString());
+			}
+		}
+
+		/** Resets and restarts the given timer, clearing current accumulators etc. */
+		void Reset(const FName InTimerName)
+		{
+			if (!Private::TransformGizmoLocals::bEnableProfiling)
+			{
+				return;
+			}
+
+			if (const TSharedPtr<FTimer>* FoundTimer = Timers.Find(InTimerName))
+			{
+				(*FoundTimer)->Reset();
+				(*FoundTimer)->Begin();
+			}
+		}
+
+		FString GetAverageExecutionTimeStr(const FName InTimerName) const
+		{
+			if (!Private::TransformGizmoLocals::bEnableProfiling)
+			{
+				return FString();
+			}
+
+			if (const TSharedPtr<FTimer>* FoundTimer = Timers.Find(InTimerName))
+			{
+				return (*FoundTimer)->GetAverageExecutionTimeStr();
+			}
+
+			return FString();
+		}
+
+		double GetAverageExecutionTime(const FName InTimerName) const
+		{
+			if (!Private::TransformGizmoLocals::bEnableProfiling)
+			{
+				return 0.0;
+			}
+
+			if (const TSharedPtr<FTimer>* FoundTimer = Timers.Find(InTimerName))
+			{
+				return (*FoundTimer)->GetAverageExecutionTime();
+			}
+
+			return 0.0;
+		}
+
+	private:
+		TSharedPtr<FTimer> FindOrAddTimer(const FName InTimerName)
+		{
+			if (const TSharedPtr<FTimer>* FoundTimer = Timers.Find(InTimerName))
+			{
+				return *FoundTimer;
+			}
+
+			return Timers.Emplace(InTimerName, MakeShared<FTimer>(InTimerName));
+		}
+
+	private:
+		TMap<FName, TSharedPtr<FTimer>> Timers;
+	};
 }
 
 FTransformGizmoStyle::FTransformGizmoStyle()
@@ -876,6 +1108,8 @@ void UEditorTRSGizmo::Setup()
 
 	using namespace UE::Editor::InteractiveToolsFramework;
 
+	Profiler = MakeShared<FTransformGizmoProfiler>();
+
 	SAssignNew(DirectionalCursorWidget, SGizmoCursor)
 		.Image(UE::Editor::InteractiveToolsFramework::Private::FEditorInteractiveToolsFrameworkStyle::Get().GetBrush("Cursor.ArrowLeftRight"))
 		.ColorAndOpacity(FLinearColor::Black)
@@ -1193,6 +1427,7 @@ void UEditorTRSGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 
 		if (bRenderGizmos)
 		{
+			Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::RenderName);
 			GizmoElementRoot->Render(RenderAPI, RenderState);	
 		}
 
@@ -1215,6 +1450,7 @@ void UEditorTRSGizmo::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI
 
 		if (bRenderGizmos)
 		{
+			Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DrawHUDName);
 			GizmoElementRoot->DrawHUD(Canvas, RenderAPI, RenderState);
 		}
 
@@ -1412,7 +1648,10 @@ void UEditorTRSGizmo::DrawDebug(FCanvas* InCanvas, IToolsContextRenderAPI* Rende
 		return;
 	}
 
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DrawDebugName);
+
 	using namespace UE::Editor::InteractiveToolsFramework::ToolDataVisualizer;
+	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
 
 	const FGizmoDebugSettings& DebugSettings = GetDefault<UEditorTRSSettings>()->Debug;
 
@@ -1434,18 +1673,170 @@ void UEditorTRSGizmo::DrawDebug(FCanvas* InCanvas, IToolsContextRenderAPI* Rende
 		FBox2D ViewRect = FBox2D(FVector2D(ViewRectI.Min), FVector2D(ViewRectI.Max));
 		FVector2D ViewSize = ViewRect.Max - ViewRect.Min;
 
-		if (!DebugData.DebugString.IsEmpty())
+		constexpr float LabelPadding = 8.0f;
+		constexpr float LabelFontHeight = 20.0f;
+
+		int32 RowCount = 1;
+		if (DebugSettings.bDrawTiming)
 		{
-			constexpr float Padding = 8.0f;
-			constexpr float FontHeight = 20.0f;
+			RowCount += 10;
+		}
+
+		auto DrawText = [&ViewSize, InCanvas](const FString& InString, const int32 RowOffset = 0, const FLinearColor& InColor = FLinearColor::Yellow)
+		{
 			FCanvasTextItem TextItem(
-				FVector2D(Padding, ViewSize.Y - Padding - FontHeight),
-				FText::FromString(DebugData.DebugString),
+				FVector2D(LabelPadding * 2.0f, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (RowOffset + 1))),
+				FText::FromString(InString),
 				GEngine->GetMediumFont(),
-				FLinearColor::Yellow);
+				InColor);
 
 			TextItem.EnableShadow(FLinearColor::Black, FVector2D(1.0f, 1.0f));
 			TextItem.Draw(InCanvas);
+		};
+
+		auto DrawTimer = [Profiler = Profiler, DrawText](const FName InTimerName, const int32 InRowOffset = 0, const FLinearColor& InColor = FLinearColor::Yellow)
+		{
+			const FString ExecutionTime = Profiler->GetAverageExecutionTimeStr(InTimerName);
+
+			DrawText(FString::Printf(TEXT("%s Avg. Time: %s"),
+				*InTimerName.ToString(),
+				*ExecutionTime), InRowOffset, InColor);
+		};
+
+		constexpr float TextBackgroundBoxWidth = 300.0f;
+		const float TextBackgroundBoxHeight = (LabelFontHeight + LabelPadding) * RowCount + LabelPadding;
+
+		auto DrawSeparator = [ViewSize, InCanvas](const int32 InRowOffset = 0)
+		{
+			FCanvasLineItem LineItem(
+				FVector2D(LabelPadding, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (InRowOffset + 1)) + LabelFontHeight * 0.5f),
+				FVector2D(LabelPadding + TextBackgroundBoxWidth, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (InRowOffset + 1)) + LabelFontHeight * 0.5f));
+			LineItem.SetColor(FLinearColor::White.CopyWithNewOpacity(0.5f));
+			LineItem.LineThickness = 1.0f;
+			LineItem.Draw(InCanvas);
+		};
+
+		FCanvasBorderItem TextBackgroundBox(
+			FVector2D(LabelPadding, ViewSize.Y - TextBackgroundBoxHeight - LabelPadding),
+			GWhiteTexture,
+			GWhiteTexture,
+			nullptr,
+			nullptr,
+			nullptr,
+			nullptr,
+			FVector2D(TextBackgroundBoxWidth, TextBackgroundBoxHeight),
+			FLinearColor::Black.CopyWithNewOpacity(0.3f));
+
+		TextBackgroundBox.BlendMode = SE_BLEND_Translucent;
+		TextBackgroundBox.Draw(InCanvas);
+
+		// Timing
+		if (DebugSettings.bDrawTiming)
+		{
+			int32 RowCounter = 1;
+			DrawTimer(PendingFunctionExecutionName, RowCounter++);
+			DrawTimer(GetActiveTransformName, RowCounter++);
+			DrawSeparator(RowCounter++);
+			DrawTimer(RenderName, RowCounter++);
+			DrawTimer(DrawHUDName, RowCounter++);
+			DrawTimer(DrawDebugName, RowCounter++);
+			DrawSeparator(RowCounter++);
+
+			const FLinearColor ModeTimerColor = FLinearColor::White;
+			const FLinearColor ActiveTimerColor = FLinearColor::Green;
+
+			using FPartSet = FGizmoElementInteraction::FPartSet;
+			using FPartRange = FPartSet::FPartRange;
+			auto GetModeTimerColor = [this, ActiveTimerColor, ModeTimerColor](FPartSet&& InParts)
+			{
+				bool bIsAnyPartActive = false;
+				InParts.ForEachPart([this, &bIsAnyPartActive](ETransformGizmoPartIdentifier PartId)
+				{
+					if (PartId == GetCurrentModeLastHitPart())
+					{
+						bIsAnyPartActive = true;
+					}
+				});
+
+				return bIsAnyPartActive ? ActiveTimerColor : ModeTimerColor;
+			};
+
+			switch (CurrentMode)
+			{
+			case EGizmoTransformMode::Translate:
+				DrawTimer(
+					DragTranslateAxisName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet(FPartRange{
+					ETransformGizmoPartIdentifier::TranslateXAxis,
+					ETransformGizmoPartIdentifier::TranslateZAxis})));
+
+				DrawTimer(
+					DragTranslatePlanarName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet(FPartRange{
+					ETransformGizmoPartIdentifier::TranslateXYPlanar,
+					ETransformGizmoPartIdentifier::TranslateXZPlanar})));
+
+				DrawTimer(
+					DragTranslateUniformName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::TranslateScreenSpace })));
+
+				break;
+
+			case EGizmoTransformMode::Rotate:
+				DrawTimer(
+					DragRotateAxisName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet(FPartRange{
+						ETransformGizmoPartIdentifier::RotateXAxis,
+						ETransformGizmoPartIdentifier::RotateZAxis})));
+
+				DrawTimer(
+					DragRotateArcBallName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::RotateArcball })));
+
+				DrawTimer(
+					DragRotateScreenName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::RotateScreenSpace })));
+
+				break;
+
+			case EGizmoTransformMode::Scale:
+				DrawTimer(
+					DragScaleAxisName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet(FPartRange{
+						ETransformGizmoPartIdentifier::ScaleXAxis,
+						ETransformGizmoPartIdentifier::ScaleZAxis})));
+
+				DrawTimer(
+					DragScalePlanarName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet(FPartRange({
+						ETransformGizmoPartIdentifier::ScaleXYPlanar,
+						ETransformGizmoPartIdentifier::ScaleXZPlanar}))));
+
+				DrawTimer(
+					DragScaleUniformName,
+					RowCounter++,
+					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::ScaleUniform })));
+	
+				break;
+
+			case EGizmoTransformMode::None:
+			case EGizmoTransformMode::Max:
+			default:
+				break;
+			}
+		}
+
+		if (!DebugData.DebugString.IsEmpty())
+		{
+			DrawText(DebugData.DebugString, 0);
 		}
 
 		if (DebugSettings.bDrawCursor)
@@ -2200,6 +2591,11 @@ void UEditorTRSGizmo::UpdateMode()
 
 		CurrentMode = NewMode;
 		CurrentAxisToDraw = NewAxisToDraw;
+
+		// Reset various profilers so that we can see the cost of the new mode
+		Profiler->Reset(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::RenderName);
+		Profiler->Reset(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DrawHUDName);
+		Profiler->Reset(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DrawDebugName);
 	}
 	else if (NewAxisToDraw != CurrentAxisToDraw)
 	{
@@ -2558,6 +2954,8 @@ void UEditorTRSGizmo::Tick(float DeltaTime)
 {
 	if (PendingDragFunction)
 	{
+		Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::PendingFunctionExecutionName);
+
 		PendingDragFunction();
 		PendingDragFunction.Reset();
 	}
@@ -2574,7 +2972,7 @@ void UEditorTRSGizmo::Tick(float DeltaTime)
 
 	if (ActiveTarget)
 	{
-		CurrentTransform = ActiveTarget->GetTransform();
+		CurrentTransform = GetActiveTransform();
 	}
 }
 
@@ -3336,7 +3734,7 @@ FTransform UEditorTRSGizmo::GetGizmoTransform() const
 {
 	if (TransformAdjuster.IsValid() && GizmoViewContext)
 	{
-		return TransformAdjuster->GetAdjustedComponentToWorld(*GizmoViewContext, ActiveTarget ? ActiveTarget->GetTransform() : CurrentTransform);
+		return TransformAdjuster->GetAdjustedComponentToWorld(*GizmoViewContext, ActiveTarget ? GetActiveTransform() : CurrentTransform);
 	}
 
 	return CurrentTransform;
@@ -3778,7 +4176,7 @@ void UEditorTRSGizmo::UpdateTranslateDelta() const
 	}
 
 	UGizmoElementTranslateGroup::FDeltaParameters DeltaParameters;
-	DeltaParameters.Transform = ActiveTarget->GetTransform();
+	DeltaParameters.Transform = GetActiveTransform();
 	DeltaParameters.TransformLocation2D = InteractionScreenCurrPos;
 	DeltaParameters.AxisList = InteractionAxisList.GetValue() == EAxisList::Screen ? EAxisList::XYZ : InteractionAxisList.GetValue();
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
@@ -4014,7 +4412,7 @@ void UEditorTRSGizmo::UpdateRotateAxisDelta(UGizmoElementRotateAxis* InElement) 
 
 	UGizmoElementRotateAxis::FDeltaParameters DeltaParameters;
 	DeltaParameters.bIsIndirectManipulation = bIndirectManipulation;
-	DeltaParameters.Transform = ActiveTarget->GetTransform();
+	DeltaParameters.Transform = GetActiveTransform();
 	DeltaParameters.Angle = (InteractionStartAngle + InteractionDelta.X) - AlignedInteractionAngleOffset;
 	DeltaParameters.CursorLocation = InteractionPlanarCurrPoint;
 	DeltaParameters.CursorLocation2D = InteractionPlanarCurrPoint2D;
@@ -4079,7 +4477,7 @@ void UEditorTRSGizmo::UpdateScaleDelta(const FVector& InDeltaScale) const
 	}
 
 	UGizmoElementScaleGroup::FDeltaParameters DeltaParameters;
-	DeltaParameters.Transform = ActiveTarget->GetTransform();
+	DeltaParameters.Transform = GetActiveTransform();
 	DeltaParameters.TransformLocation2D = InteractionScreenObjectPos2D;
 	DeltaParameters.DeltaScale = InDeltaScale;
 	DeltaParameters.AxisList = InteractionAxisList.GetValue() == EAxisList::Screen ? EAxisList::XYZ : InteractionAxisList.GetValue();
@@ -4610,7 +5008,7 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 	}
 
 	// Capture starting state (after systems above have cached stuff)
-	StartTransform = ActiveTarget->GetTransform();
+	StartTransform = GetActiveTransform();
 	CurrentTransform = StartTransform;
 
 	UE_LOG(LogTransformGizmo, Verbose, TEXT("StartTransform.Scale: %.1f"), StartTransform.GetScale3D().X);
@@ -4641,7 +5039,7 @@ void UEditorTRSGizmo::EndTransformEditSequence()
 			ActiveTarget->EndTransformEditSequence();
 		}
 
-		CurrentTransform = ActiveTarget->GetTransform();
+		CurrentTransform = GetActiveTransform();
 	}
 }
 
@@ -4697,7 +5095,7 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	if (bIndirectManipulation)
 	{
 		InteractionScreenCurrPos = PressPos.ScreenPosition;
-		StartRotation = CurrentRotation = ActiveTarget->GetTransform().GetRotation();
+		StartRotation = CurrentRotation = GetActiveTransform().GetRotation();
 		bInInteraction = true;
 		SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
 	}
@@ -4739,7 +5137,7 @@ void UEditorTRSGizmo::SnapTranslate(FVector& InOutWorldDelta, const EAxisList::T
 
 	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
 	{
-		const FTransform& ActiveTransform = ActiveTarget->GetTransform();
+		const FTransform& ActiveTransform = GetActiveTransform();
 
 		FSceneSnapQueryRequest SnapRequest;
 		SnapRequest.Transform = ActiveTransform;
@@ -4895,6 +5293,17 @@ void UEditorTRSGizmo::OnSelectionChanged(const UTypedElementSelectionSet* InElem
 	}
 }
 
+FTransform UEditorTRSGizmo::GetActiveTransform() const
+{
+	if (ActiveTarget)
+	{
+		Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::GetActiveTransformName);
+		return ActiveTarget->GetTransform();
+	}
+
+	return FTransform();
+}
+
 EToolContextCoordinateSystem UEditorTRSGizmo::GetCurrentPartCoordinateSystem() const
 {
 	// Add exceptions here to the general rule of using the gizmo coordinate system
@@ -4908,6 +5317,8 @@ EToolContextCoordinateSystem UEditorTRSGizmo::GetCurrentPartCoordinateSystem() c
 
 void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 {
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslateAxisName);
+	
 	// indirect manipulation uses a 2D projection approach instead of plane intersection
 	if (bIndirectManipulation)
 	{
@@ -4939,7 +5350,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 					  (InteractionAxisList == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
 		Delta = CurrentRotation * Delta;
 
-		FTransform CurrentTransformCopy = ActiveTarget->GetTransform();
+		FTransform CurrentTransformCopy = GetActiveTransform();
 		CurrentTransformCopy.AddToTranslation(Delta);
 
 		SnapTranslate(Delta, InteractionAxisList, DragPos.WorldRay);
@@ -4962,7 +5373,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 	
 			FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
 	
-			FTransform CurrentTransformCopy = ActiveTarget->GetTransform();
+			FTransform CurrentTransformCopy = GetActiveTransform();
 			CurrentTransformCopy.AddToTranslation(Delta);
 
 			SnapTranslate(Delta, InteractionAxisList, DragPos.WorldRay);
@@ -4981,7 +5392,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 
 			// Re-use Delta here, as it's already been applied (so any invalid value returned here has no effect)
 			FVector TranslateDeltaFromStart = InteractionPlanarCurrPoint - InteractionPlanarStartPoint;
-			const FQuat Rotation = ActiveTarget->GetTransform().GetRotation();
+			const FQuat Rotation = GetActiveTransform().GetRotation();
 			TranslateDeltaFromStart = Rotation.Inverse() * TranslateDeltaFromStart;
 	
 			using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
@@ -5034,13 +5445,15 @@ void UEditorTRSGizmo::OnClickPressTranslatePlanar(const FInputDeviceRay& PressPo
 
 void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 {
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslatePlanarName);
+	
 	FVector::FReal HitDepth;
 	if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
 	{
 		const FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
 		FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
 
-		FTransform CurrentTransformCopy = ActiveTarget->GetTransform();
+		FTransform CurrentTransformCopy = GetActiveTransform();
 		CurrentTransformCopy.AddToTranslation(Delta);
 
 		SnapTranslate(Delta, InteractionAxisList, DragPos.WorldRay);
@@ -5058,7 +5471,7 @@ void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 		Delta += DeltaCam;
 
 		// Update cached transform
-		CurrentTransform = ActiveTarget->GetTransform();
+		CurrentTransform = GetActiveTransform();
 
 		if (TranslateGroupElement)
 		{
@@ -5122,6 +5535,8 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 
 void UEditorTRSGizmo::OnClickDragScreenSpaceTranslate(const FInputDeviceRay& DragPos)
 {
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslateUniformName);
+	
 	OnClickDragTranslatePlanar(DragPos);
 
 	if (TranslateGroupElement)
@@ -5435,9 +5850,10 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 {
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
+	Profiler->BeginScoped(TransformGizmoLocals::DragScaleAxisName);
 
-	constexpr bool bLogScale = UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogScale;
-	
+	constexpr bool bLogScale = TransformGizmoLocals::bLogScale;
+
 	FVector2D ScreenDelta = DragPos.ScreenPosition - InteractionScreenCurrPos;
 
 	InteractionScreenCurrPos = DragPos.ScreenPosition;
@@ -5588,11 +6004,11 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 
 	if (ScaleDelta.X != 0.0 || ScaleDelta.Y != 0.0 || ScaleDelta.Z != 0.0)
 	{
-		FVector PreDeltaScale = ActiveTarget->GetTransform().GetScale3D();
+		FVector PreDeltaScale = GetActiveTransform().GetScale3D();
 
 		ApplyScaleDelta(ScaleDelta);
 
-		FVector PostDeltaScale = ActiveTarget->GetTransform().GetScale3D();
+		FVector PostDeltaScale = GetActiveTransform().GetScale3D();
 
 		UE_CLOG(bLogScale, LogTransformGizmo, Verbose, TEXT("[%lli] UpdateCapture: ScaleDelta: %s | Pre: %s | Post: %s"), GFrameCounter, *ScaleDelta.ToString(), *PreDeltaScale.ToString(), *PostDeltaScale.ToString());
 	}
@@ -5903,6 +6319,8 @@ double UEditorTRSGizmo::ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos,
 
 void UEditorTRSGizmo::OnClickDragRotateAxis(const FInputDeviceRay& InDragPos)
 {
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragRotateAxisName);
+	
 	UGizmoElementRotateAxis* Element = RotateAxisSetElement->GetAxisElement(EAxis::FromAxisList(InteractionAxisList));
 
 	OnClickDragRotateAxisInternal(
@@ -6049,6 +6467,8 @@ void UEditorTRSGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 
 void UEditorTRSGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragPos)
 {
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragGimbalRotateAxisName);
+	
 	UGizmoElementRotateAxis* Element = RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::FromAxisList(InteractionAxisList));
 
 	OnClickDragRotateAxisInternal(
@@ -6204,6 +6624,8 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceRotate(const FInputDeviceRay& InPre
 
 void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDragPos)
 {
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragRotateScreenName);
+	
 	check(GizmoViewContext);
 
 	const double PreviousAngle = InteractionCurrAngle;
@@ -6297,7 +6719,7 @@ void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDrag
 	if (RotateScreenSpaceElement2)
 	{
 		UGizmoElementRotateAxis::FDeltaParameters DeltaParameters;
-		DeltaParameters.Transform = ActiveTarget->GetTransform();
+		DeltaParameters.Transform = GetActiveTransform();
 		DeltaParameters.Angle = InteractionCurrAngle;
 		DeltaParameters.CursorLocation = InteractionPlanarCurrPoint;
 		DeltaParameters.CursorLocation2D = InteractionPlanarCurrPoint2D;
@@ -6450,6 +6872,8 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 
 void UEditorTRSGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 {
+	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragRotateArcBallName);
+	
 	const FVector& RayOrigin = DragPos.WorldRay.Origin;
 	const FVector& RayDir = DragPos.WorldRay.Direction;		
 	const float SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.AxisSizeMultiplier);

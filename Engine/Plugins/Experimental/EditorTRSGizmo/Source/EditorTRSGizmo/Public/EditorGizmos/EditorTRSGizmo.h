@@ -86,6 +86,8 @@ namespace UE::Editor::InteractiveToolsFramework
 
 		UE_API bool IsPartSelected(const UTransformGizmo& InGizmo, const ETransformGizmoPartIdentifier InPartId) const;
 	};
+
+	class FTransformGizmoProfiler;
 	
 	namespace Private
 	{
@@ -781,6 +783,8 @@ protected:
 
 	UE_API void OnSelectionChanged(const UTypedElementSelectionSet* InElementSelectionSet);
 
+	FTransform GetActiveTransform() const;
+
 private:
 
 	/** Get's the coordinate system for the current part, in case of override - ie. uniform translate is always in screen-space. */
@@ -970,6 +974,8 @@ protected:
 	bool bGimbalRotationMode = false;
 	
 private:
+	TSharedPtr<UE::Editor::InteractiveToolsFramework::FTransformGizmoProfiler> Profiler;
+	
 	/** Defines various interaction state behavior. */
 	struct FGizmoElementInteraction
 	{

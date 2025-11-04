@@ -26,6 +26,7 @@ public class EditorTRSGizmo : ModuleRules
 				"Engine",
 				"InputCore",
 				"InteractiveToolsFramework",
+				"RenderCore",
 				"Slate",
 				"SlateCore",
 				"UnrealEd"
