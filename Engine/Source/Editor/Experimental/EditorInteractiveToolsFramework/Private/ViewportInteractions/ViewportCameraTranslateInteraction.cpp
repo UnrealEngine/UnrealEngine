@@ -6,6 +6,7 @@
 #include "EditorViewportClient.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace UE::Editor::ViewportInteractions::Private
 {
@@ -68,7 +69,7 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 			}
 		}
 
-		return bResult;
+		return bResult || FSlateApplication::Get().IsUsingTrackpad();
 	};
 	KeyInputBehaviorWeak = KeyInputBehavior;
 

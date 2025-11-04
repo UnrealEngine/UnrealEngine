@@ -37,15 +37,12 @@ void UViewportClickInteraction::OnClicked(const FInputDeviceRay& InClickPos)
 		ViewportInteractionBehaviorSource->ClearMouseCursorOverride();
 	}
 
-	// Make sure this release is not happening while user is moving the viewport camera - in that case, this is not considered a click.
 	if (IsMouseLooking())
 	{
 		if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
 		{
 			ViewportInteractionBehaviorSource->SetIsMouseLooking(false);
 		}
-
-		return;
 	}
 
 	const int32 CurrentClickPosX = static_cast<int32>(InClickPos.ScreenPosition.X);

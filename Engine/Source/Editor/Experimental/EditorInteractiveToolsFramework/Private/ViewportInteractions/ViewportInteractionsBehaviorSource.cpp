@@ -11,6 +11,7 @@
 #include "ViewportClientNavigationHelper.h"
 #include "EditorDragTools/DragToolInteraction.h"
 #include "ViewportInteractions/ViewportInteraction.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace UE::Editor::ViewportInteractions
 {
@@ -412,6 +413,11 @@ void UViewportInteractionsBehaviorSource::ClearMouseCursorOverride()
 
 bool UViewportInteractionsBehaviorSource::IsMouseLooking() const
 {
+	if (FSlateApplication::Get().IsUsingTrackpad())
+	{
+		return true;
+	}
+
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		return EditorViewportClient->GetViewportNavigationHelper()->bIsMouseLooking;
