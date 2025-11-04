@@ -125,7 +125,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 		WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
 	}
 
-	bHasLatestEngineProjects = HasAlreadyLatestEngineProject();
+	bHasLatestEngineProjects = InArgs._AlwaysShowRecentList || HasAlreadyLatestEngineProject();
 	MainHomeSelection = bHasLatestEngineProjects ? EMainSectionMenu::Home : EMainSectionMenu::GettingStarted;
 
 	// Fixed Button Size
@@ -149,11 +149,6 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateSocialMediaButtons(YouTubeButton, TEXT("https://www.youtube.com/c/unrealengine"), FAppStyle::GetBrush("SocialMedia.YouTube"));
 	CreateSocialMediaButtons(TwitchButton, TEXT("https://www.twitch.tv/unrealengine"), FAppStyle::GetBrush("SocialMedia.Twitch"));
 	CreateSocialMediaButtons(InstagramButton, TEXT("https://www.instagram.com/unrealengine/"), FAppStyle::GetBrush("SocialMedia.Instagram"));
-
-	// Project Browser
-	constexpr bool bOnlyShowList = true;
-	constexpr bool bProjectBrowserAllowScrolling = false;
-	ProjectBrowser = IMainFrameModule::Get().CreateProjectBrowser(bOnlyShowList, bProjectBrowserAllowScrolling);
 
 	// Check for internet connection on startup
 	CheckInternetConnection();
@@ -551,12 +546,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 
 									+ SVerticalBox::Slot()
 									[
-										SNew(SBox)
-										.HeightOverride(172.f)
-										.Padding(0.f)
-										[
-											ProjectBrowser.ToSharedRef()
-										]
+										InArgs._RecentProjectList
 									]
 								]
 							]

@@ -154,12 +154,26 @@ namespace HomeScreenHelper
 		return OutSectionLinks;
 	}
 
+	TSharedRef<SWidget> GetRecentProjectListWidget()
+	{
+		constexpr bool bOnlyShowList = true;
+		constexpr bool bProjectBrowserAllowScrolling = false;
+		return SNew(SBox)
+			.HeightOverride(172.f)
+			.Padding(0.f)
+			[
+				IMainFrameModule::Get().CreateProjectBrowser(bOnlyShowList, bProjectBrowserAllowScrolling)
+			];
+	}
+
 	// Get the default UE home screen settings
 	FHomeScreenWidgetSettings GetHomeScreenSettings()
 	{
 		FHomeScreenWidgetSettings HomeScreenWidgetSettings;
 		HomeScreenWidgetSettings.ResourcesEntries = GetUEResourceEntries();
 		HomeScreenWidgetSettings.SectionLinks = GetUESectionLinks();
+		HomeScreenWidgetSettings.bAlwaysShowRecentList = false;
+		HomeScreenWidgetSettings.RecentProjectListWidget = GetRecentProjectListWidget();
 		return HomeScreenWidgetSettings;
 	}
 }
@@ -1159,7 +1173,9 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SD
 
 	return SNew(SHomeScreen, WebBrowser, TWeakObjectPtr(WebObject.Get()))
 		.SectionLinks(InSettings.SectionLinks)
-		.ResourceCommunityEntries(InSettings.ResourcesEntries);
+		.ResourceCommunityEntries(InSettings.ResourcesEntries)
+		.AlwaysShowRecentList(InSettings.bAlwaysShowRecentList)
+		.RecentProjectList(InSettings.RecentProjectListWidget);
 }
 
 void FMainFrameModule::HandleCodeAccessorOpenFileFailed(const FString& Filename)

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "Containers/Array.h"
@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/SWidget.h"
 #include "HomeScreenCommon.generated.h"
 
 UENUM()
@@ -51,6 +53,12 @@ struct FHomeScreenResourceCommunityEntry
 /** Setting used to create the HomeScreen, if leaved empty the defaults are used instead */
 struct FHomeScreenWidgetSettings
 {
+	FHomeScreenWidgetSettings()
+		: bAlwaysShowRecentList(false)
+		, RecentProjectListWidget(SNullWidget::NullWidget)
+	{
+	}
+
 	/** 
 	 * Section x Link connection, if leaved empty it will use the UE default section x links.
 	 * If at least 1 is populated it will use this instead, every missing section are skipped from being created in this case
@@ -61,4 +69,14 @@ struct FHomeScreenWidgetSettings
 	 * Additional Resource entry to add to the default ones
 	 */
 	TArray<FHomeScreenResourceCommunityEntry> ResourcesEntries;
+
+	/**
+	 * Whether the recent project list should always be displayed without checking for their presence.
+	 */
+	bool bAlwaysShowRecentList;
+
+	/**
+	 * Widget displaying the recent project list.
+	 */
+	TSharedRef<SWidget> RecentProjectListWidget;
 };

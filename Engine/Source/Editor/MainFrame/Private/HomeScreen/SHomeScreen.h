@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "Engine/TimerHandle.h"
@@ -9,6 +9,8 @@
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/SWidget.h"
 
 class SButton;
 class SCheckBox;
@@ -23,9 +25,13 @@ public:
 	SLATE_BEGIN_ARGS(SHomeScreen)
 		: _ResourceCommunityEntries()
 		, _SectionLinks()
+		, _AlwaysShowRecentList(false)
+		, _RecentProjectList(SNullWidget::NullWidget)
 	{}
 		SLATE_ARGUMENT(TArray<FHomeScreenResourceCommunityEntry>, ResourceCommunityEntries)
 		SLATE_ARGUMENT(FHomeScreenSectionToLinkMap, SectionLinks)
+		SLATE_ARGUMENT(bool, AlwaysShowRecentList)
+		SLATE_ARGUMENT(TSharedRef<SWidget>, RecentProjectList)
 	SLATE_END_ARGS()
 
 	SHomeScreen();
@@ -124,9 +130,6 @@ private:
 
 	/** Combo box for autoload project selection */
 	TSharedPtr<SComboButton> AutoLoadProjectComboBox;
-
-	/** Widget for project browser */
-	TSharedPtr<SWidget> ProjectBrowser;
 
 	/** Current combo button menu */
 	TWeakPtr<SWidget> ComboButtonMenuWeak;
