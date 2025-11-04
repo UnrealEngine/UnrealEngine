@@ -390,7 +390,15 @@ namespace ProjectLauncher
 		ILauncherProfileRef Profile = ProfileManager->CreateUnsavedProfile(Name);
 
 		// set defaults
-		SetProfileContentScheme(EContentScheme::ZenStreaming, Profile );
+		FProjectSettings ProjectSettings = GetProjectSettings(Profile->GetProjectPath());
+		if (ProjectSettings.bUseZenStore && ProjectSettings.bAllowRemoteNetworkService)
+		{
+			SetProfileContentScheme(EContentScheme::ZenStreaming, Profile );
+		}
+		else
+		{
+			SetProfileContentScheme(EContentScheme::PakFiles, Profile );
+		}
 		Profile->SetBuildConfiguration(EBuildConfiguration::Development);
 		Profile->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
 		Profile->SetBuildMode(ELauncherProfileBuildModes::Auto);
