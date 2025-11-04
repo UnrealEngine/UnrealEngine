@@ -772,7 +772,6 @@ namespace UnrealBuildTool
 				LinkInputFilesArray[index] = CompiledModules[index].Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);
 			});
 
-
 			for (int index = 0, e = CompiledModules.Count; index != e; ++index)
 			{
 				UEBuildModule Module = CompiledModules[index];

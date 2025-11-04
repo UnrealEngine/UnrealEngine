@@ -484,7 +484,6 @@ namespace UnrealBuildTool
 					}
 				}
 
-
 				Queue<UEBuildModule> toUpdateQueue = [];
 				HashSet<UEBuildModule> toUpdateHandled = [];
 				if (UEModuleToUpdate != null)
@@ -492,7 +491,6 @@ namespace UnrealBuildTool
 					toUpdateQueue.Enqueue(UEModuleToUpdate);
 					toUpdateHandled.Add(UEModuleToUpdate);
 				}
-
 
 				foreach (UEBuildModule Module in NameToModule.Values)
 				{
@@ -714,7 +712,7 @@ namespace UnrealBuildTool
 				});
 				parsingIwyu.Finish();
 
-				ConcurrentBag<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = new();;
+				ConcurrentBag<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = new();
 
 				// Now traverse main infos and find additional infos and fix them up
 				Logger.LogInformation($"Adding additional iwyu infos...");
@@ -811,7 +809,6 @@ namespace UnrealBuildTool
 								}
 							}
 						}
-
 					}
 				});
 
@@ -1045,7 +1042,6 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-
 			});
 			resolvingIncludes.Finish();
 
@@ -2317,7 +2313,6 @@ namespace UnrealBuildTool
 			Logger.LogInformation($"Top {PrintCount} most reduction in bytes parsed by compiler frontend");
 			Logger.LogInformation("----------------------------------------------------------");
 			int End = Math.Min(20, ByteSizeDiffList.Count);
-
 
 			int LongestName = 0;
 			for (int I = 0; I != End; ++I)

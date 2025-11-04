@@ -2711,15 +2711,15 @@ namespace UnrealBuildTool
 
 		internal class BuildContext
 		{
-			required internal SourceFileMetadataCache MetadataCache;
-			required internal TargetDescriptor Descriptor;
-			required internal TargetMakefile Makefile;
-			required internal List<UEBuildBinary> OriginalBinaries;
-			required internal HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor;
-			required internal CppCompileEnvironment GlobalCompileEnvironment;
-			required internal UEToolChain TargetToolChain;
-			required internal LinkEnvironment GlobalLinkEnvironment;
-			required internal List<GenerateHeaderFunc> GenerateHeaderFuncs;
+			internal required SourceFileMetadataCache MetadataCache;
+			internal required TargetDescriptor Descriptor;
+			internal required TargetMakefile Makefile;
+			internal required List<UEBuildBinary> OriginalBinaries;
+			internal required HashSet<UEBuildModuleCPP> ModulesToGenerateHeadersFor;
+			internal required CppCompileEnvironment GlobalCompileEnvironment;
+			internal required UEToolChain TargetToolChain;
+			internal required LinkEnvironment GlobalLinkEnvironment;
+			internal required List<GenerateHeaderFunc> GenerateHeaderFuncs;
 		}
 
 		internal BuildContext BuildMakefile1(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ILogger Logger, SourceFileMetadataCache MetadataCache)
@@ -2860,7 +2860,6 @@ namespace UnrealBuildTool
 				}
 			}
 
-
 			return new BuildContext()
 			{
 				MetadataCache = MetadataCache,
@@ -2877,10 +2876,10 @@ namespace UnrealBuildTool
 
 		internal class CodeGenContext
 		{
-			required internal TargetDescriptor Descriptor;
-			required internal TargetMakefile Makefile;
-			required internal string TargetName;
-			required internal List<GenerateHeaderFunc> GenerateHeaderFuncs;
+			internal required TargetDescriptor Descriptor;
+			internal required TargetMakefile Makefile;
+			internal required string TargetName;
+			internal required List<GenerateHeaderFunc> GenerateHeaderFuncs;
 			internal Task? uhtRun;
 			internal Task? uhtTimestamp;
 			internal Task? vniRun;

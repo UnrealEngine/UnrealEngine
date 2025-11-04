@@ -350,7 +350,6 @@ namespace UnrealBuildTool
 				|| Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) || Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) || Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer)
 				|| CompileEnvironment.Configuration == CppConfiguration.Debug;
 
-
 			if (CompileEnvironment.Configuration == CppConfiguration.Shipping)
 			{
 
@@ -794,7 +793,6 @@ namespace UnrealBuildTool
 		/// Contains converter from output file to temporary output file (the one that will be relinked)
 		/// </summary>
 		private readonly Dictionary<FileItem, FileItem> LinkToPrelinkFileList = [];
-
 
 		/// <summary>
 		/// Tracks that information about used C++ library is only printed once

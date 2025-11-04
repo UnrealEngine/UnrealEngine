@@ -500,7 +500,6 @@ namespace UnrealBuildTool
 				{
 					await InternalExecuteActions(executor, BuildConfiguration, ActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
 				}
-
 			}
 		}
 
@@ -807,7 +806,6 @@ namespace UnrealBuildTool
 
 					bIsOutdated = true;
 				}
-
 
 				// If the produced file doesn't exist or has zero size, consider it outdated.  The zero size check is to detect cases
 				// where aborting an earlier compile produced invalid zero-sized obj files, but that may cause actions where that's

@@ -19,7 +19,6 @@ namespace UnrealBuildTool
 
 		public int CompareTo(AliasedFile other) => string.CompareOrdinal(Location.FullName, other.Location.FullName);
 
-
 		// Full location on disk.
 		public readonly FileReference Location;
 

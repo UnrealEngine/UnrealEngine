@@ -786,7 +786,7 @@ namespace UnrealBuildTool
 							RPathEntry = UnstagedBundlePrefix + DestDir.MakeRelativeTo(ReferencingFile.Directory);
 							LinkArguments.Add($"-rpath \"@loader_path/{RPathEntry}\"");
 						}
-					};
+					}
 
 					// first look in the RuntimeDependency list to look for remapped locations, anything not remapped we will deal with 
 					// after this loop

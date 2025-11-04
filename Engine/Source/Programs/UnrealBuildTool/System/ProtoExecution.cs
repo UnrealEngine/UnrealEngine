@@ -84,7 +84,6 @@ namespace UnrealBuildTool
 		}
 	}
 
-
 	enum ProtocOutputType
 	{
 		Cpp,

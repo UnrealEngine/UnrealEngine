@@ -152,7 +152,6 @@ namespace UnrealBuildTool
 				Rules.Populate(populateDirs);
 			}
 
-
 			foreach (DirectoryReference RootDirectory in RootDirectories)
 			{
 				using (GlobalTracer.Instance.BuildSpan("Finding engine modules").StartActive())
@@ -353,7 +352,6 @@ namespace UnrealBuildTool
 					AddModuleRulesWithContext(ProjectSourceDirectory, DefaultModuleContext, ModuleFiles);
 					TargetFiles.AddRange(Rules.Get([ProjectSourceDirectory], Rules.RulesFileType.Target));
 				}
-
 
 				Logger.LogTrace(" Found {Count} Plugins:", ProjectPlugins.Count);
 				ProjectPlugins.ForEach(x => { Logger.LogTrace("  {Plugin}", x.File); });

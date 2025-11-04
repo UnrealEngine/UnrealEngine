@@ -90,7 +90,6 @@ namespace UnrealBuildTool
 		private static int ClangVersionMinor = -1;
 		private static int ClangVersionPatch = -1;
 
-
 		public string GetClangVersionString()
 		{
 			return String.Format("{0}.{1}.{2}", ClangVersionMajor, ClangVersionMinor, ClangVersionPatch);
@@ -345,7 +344,6 @@ namespace UnrealBuildTool
 
 		public int GetClangVersionMajor() => ClangVersionMajor;
 
-
 		class MinMax
 		{
 			internal bool PlatformsValid = false;
@@ -353,7 +351,6 @@ namespace UnrealBuildTool
 			internal int MaxPlatform = -1;
 		}
 		static ConcurrentDictionary<string, Lazy<MinMax>> CachedMinMax = [];
-
 
 		private bool ReadMinMaxPlatforms(string PlatformsFilename, out int MinPlatform, out int MaxPlatform)
 		{

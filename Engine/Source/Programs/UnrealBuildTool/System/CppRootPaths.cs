@@ -125,7 +125,11 @@ namespace UnrealBuildTool
 		public void Write(BinaryArchiveWriter Writer)
 		{
 			Writer.WriteDictionary(_folderNames, Key => Writer.WriteInt((int)Key), Value => Writer.WriteString(Value));
-			Writer.WriteList(_lookup, item => { Writer.WriteInt((int)item.root); Writer.WriteCompactDirectoryReference(item.Item2.local); });
+			Writer.WriteList(_lookup, item =>
+			{
+				Writer.WriteInt((int)item.root);
+				Writer.WriteCompactDirectoryReference(item.Item2.local);
+			});
 			Writer.WriteDictionary(_extras, Key => Writer.WriteString(Key), Value => Writer.WriteCompactDirectoryReference(Value.local));
 			Writer.WriteBool(bUseVfs);
 		}

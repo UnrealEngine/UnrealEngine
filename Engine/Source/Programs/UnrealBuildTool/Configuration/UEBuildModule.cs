@@ -219,7 +219,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public HashSet<FileItem> PublicAutoRTFMExternalMappingFiles = new();
 
-
 		public HashSet<UEBuildModule>? DependenciesForStableTopologicalSort { get; private set; }
 
 		static readonly string[] ApiDefinitions = ["", "DLLEXPORT", "DLLIMPORT"];
@@ -355,7 +354,6 @@ namespace UnrealBuildTool
 
 			ModuleApiDefinitionStrings = new string[3];
 			ModuleNonAttributedApiDefinitionStrings = new string[3];
-
 
 			// We use a C-style attribute here because of where these macros are defined in UE. C++ attributes must come at the beginning of the function
 			// definition, like `[[my_attr]] void Foo();`, but these macros are used like `void FOO_API Foo();`, and if we used the C++ attribute name to

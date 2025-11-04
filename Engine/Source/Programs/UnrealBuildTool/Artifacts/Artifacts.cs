@@ -77,7 +77,7 @@ namespace UnrealBuildTool.Artifacts
 		public IArtifactDirectoryMapping? DirectoryMapping { get; set; } = null;
 
 		/// <inheritdoc/>
-		public readonly override int GetHashCode()
+		public override readonly int GetHashCode()
 		{
 			return HashCode.Combine(Key.GetHashCode(), ActionKey.GetHashCode(), Inputs.GetHashCode(), Outputs.GetHashCode());
 		}

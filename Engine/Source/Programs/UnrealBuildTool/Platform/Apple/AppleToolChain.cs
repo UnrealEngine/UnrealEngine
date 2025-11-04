@@ -581,7 +581,6 @@ namespace UnrealBuildTool
 			CompileAction.bCanExecuteRemotely = true;
 			CompileAction.bCanExecuteInUBA = false;
 
-
 			if (CompileEnvironment.ForceIncludeFiles.Count > 0)
 			{
 				FileItem OutputInteropHeader = GetBridgingHeader(ModuleName, OutputDir);
@@ -898,7 +897,6 @@ namespace UnrealBuildTool
 						Arguments.Add("-hideShellScriptEnvironment");
 					}
 
-
 					Console.WriteLine("params: {0}", String.Join(" ", Arguments));
 
 					Process LocalProcess = new Process();
@@ -917,7 +915,6 @@ namespace UnrealBuildTool
 							LocalProcessOutput(Args, true, Logger);
 						}
 					};
-
 
 					// if first pass succeeded, return 0, otherwise return whatever the exit code is
 					int ExitCode = Utils.RunLocalProcess(LocalProcess);

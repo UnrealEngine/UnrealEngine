@@ -160,7 +160,6 @@ namespace UnrealBuildTool
 								ExportedTargetProjects.Add(TargetInfo);
 							}
 						}
-
 					}
 					catch (Exception Ex)
 					{
@@ -450,7 +449,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				return string.Format("{0}{1}_{2}", Target.Platform.ToString(), Architecture != null ? "_" + Architecture.ToString() : string.Empty, Target.Configuration.ToString()); ;
+				return string.Format("{0}{1}_{2}", Target.Platform.ToString(), Architecture != null ? "_" + Architecture.ToString() : string.Empty, Target.Configuration.ToString());
 			}
 
 			return string.Empty;

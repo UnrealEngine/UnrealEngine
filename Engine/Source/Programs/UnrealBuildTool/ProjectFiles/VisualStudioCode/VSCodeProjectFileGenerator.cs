@@ -1044,7 +1044,7 @@ namespace UnrealBuildTool
 								OutFile.AddField("cwd", MakeUnquotedPathString(ProjectRoot, EPathType.Absolute));
 								OutFile.BeginObject("env");
 								{
-									OutFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");;
+									OutFile.AddField("PATH", $"{Unreal.DotnetDirectory}{Path.PathSeparator}${{env:PATH}}");
 									OutFile.AddField("DOTNET_MULTILEVEL_LOOKUP", "0");
 									OutFile.AddField("DOTNET_ROLL_FORWARD", "LatestMajor");
 								}
@@ -1057,7 +1057,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (InProject.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase)) {
+			if (InProject.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase))
+			{
 				WriteAutomationScriptTask(InProject, OutFile);
 			}
 		}
@@ -1517,7 +1518,8 @@ namespace UnrealBuildTool
 						string TaskName = String.Format("{0} ({1})", Target.Name, BuildProduct.Config);
 						string BuildTaskName = String.Format("{0} {1} {2} Build", Target.Name, HostPlatform, BuildProduct.Config);
 						string[]? Args = null;
-						if (Target.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase)) {
+						if (Target.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase))
+						{
 							BuildTaskName = String.Format("{0}+Scripts {1} {2} Build", Target.Name, HostPlatform, BuildProduct.Config);
 							Args = new string[] {"-NoCompile"};
 						}

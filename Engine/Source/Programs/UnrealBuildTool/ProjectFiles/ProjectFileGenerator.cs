@@ -693,7 +693,6 @@ namespace UnrealBuildTool
 			}
 			Queue.Drain();
 
-
 			string[] UnsupportedPlatformNames = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger).ToArray();
 			foreach (FileReference FoundProject in FoundProjects)
 			{
@@ -3192,7 +3191,6 @@ namespace UnrealBuildTool
 					}
 
 					bool IsHybridContentOnlyProject = CheckProjectFile != null && NativeProjects.IsHybridContentOnlyProject(CheckProjectFile, out string? _, Logger);
-
 
 					lock (TargetInfos)
 					{

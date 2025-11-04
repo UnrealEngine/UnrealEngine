@@ -1424,7 +1424,6 @@ namespace UnrealBuildTool
 							}
 						}
 
-
 						FileItem? OutputFile = Action.ProducedItems.FirstOrDefault(x => x.HasExtension(".exe") || x.HasExtension(".dll"));
 						if (OutputFile != null && Action.PrerequisiteItems.Any(x => OriginalFileToPatchedFile.ContainsKey(x.Location)))
 						{
@@ -1478,7 +1477,6 @@ namespace UnrealBuildTool
 					Writer.WriteObjectEnd();
 				}
 				Writer.WriteArrayEnd();
-
 
 				Writer.WriteObjectEnd();
 			}

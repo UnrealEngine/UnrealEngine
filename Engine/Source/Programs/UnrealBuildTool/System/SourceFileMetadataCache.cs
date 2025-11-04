@@ -211,7 +211,7 @@ namespace UnrealBuildTool
 
 					bModified = true;
 					return SourceFileInfo;
-				};
+				}
 
 				return FileToSourceFileInfo.AddOrUpdate(SourceFile, _ =>
 				{

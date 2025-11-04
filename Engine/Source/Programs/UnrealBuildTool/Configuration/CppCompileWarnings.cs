@@ -1186,7 +1186,6 @@ namespace UnrealBuildTool
 		}
 		private WarningLevel _commentWarningLevel;
 
-
 		/// <summary>
 		/// Indicates what warning/error level to treat instances of copy construct in range loop iteration.
 		///  Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wrange-loop-construct

@@ -741,7 +741,6 @@ namespace UnrealBuildTool
 			return SupportedTargetPlatforms?.Select(P => P.ToString()).ToArray();
 		}
 
-
 		/// <summary>
 		/// Indicates whether it is acceptable for the given platform to be missing
 		/// Typically for platform extensions that are not covered by NDA in third party plugins

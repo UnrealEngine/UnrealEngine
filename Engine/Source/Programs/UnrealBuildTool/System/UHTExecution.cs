@@ -843,7 +843,6 @@ namespace UnrealBuildTool
 			// Load timestamps file
 			timestampsFile.Load(Logger);
 
-
 			// Also get the Version.h timestamp.  If it is newer than the last UHT run, it could affect preprocessor conditionals
 			// that check for the engine version
 			DateTime EngineVersionHeaderTimestampUtc = GetEngineVersionHeaderTimestampUtc();
@@ -1341,7 +1340,6 @@ namespace UnrealBuildTool
 					{
 						bUHTNeedsToRun = true;
 					}
-
 
 					if (bUHTNeedsToRun)
 					{

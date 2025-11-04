@@ -978,7 +978,6 @@ namespace UnrealBuildTool
 					return true;
 				});
 
-
 				bool isValid2 = true;
 				object isValidLock2 = new();
 				string reasonNotLoaded2 = "";
@@ -1030,7 +1029,6 @@ namespace UnrealBuildTool
 						}
 					}
 				});
-
 
 				string reasonNotLoaded3 = "";
 

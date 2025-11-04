@@ -955,7 +955,7 @@ namespace UnrealBuildTool
 									// Recurse into subfolders
 									FolderProcessorFunction(LocalVCSolutionFileContent, CurFolder.SubFolders);
 								}
-							};
+							}
 						FolderProcessorFunction(VCSolutionFileContent, RootFolder.SubFolders);
 
 						VCSolutionFileContent.AppendLine("	EndGlobalSection");
@@ -1126,7 +1126,7 @@ namespace UnrealBuildTool
 									Architecture = Arch
 								}
 							);
-						};
+						}
 
 						UnrealArchitectures? Architectures = GetPlatformArchitecturesToGenerate(BuildPlatform, ProjectTarget);
 						if (Architectures == null)

@@ -1332,7 +1332,6 @@ namespace UnrealBuildTool
 								makefiles[index] = makefile;
 							}, helperCount);
 
-
 							// Make sure to wait for previous pass codegen and timestamp writes
 							if (lastContextsForCodeGen != null)
 							{
@@ -1346,7 +1345,6 @@ namespace UnrealBuildTool
 
 							// Run codegen for all targets
 							UEBuildTarget.RunCodeGen(buildConfiguration, contextsForCodeGen, logger);
-
 
 							// Go wide again and finish the work
 							Parallel2.ForEach(intermediateFolderGroups.Values, intermediateFolderGroup =>
@@ -1450,7 +1448,6 @@ namespace UnrealBuildTool
 					{
 						outTasks.AddRange(lastSaveMakefileTasks.Values);
 					}
-
 				}, helperCount);
 
 				descriptors = newDescriptors;

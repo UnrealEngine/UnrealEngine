@@ -69,5 +69,9 @@ public sealed class Pooled<T> : IDisposable where T : class
 sealed class StringSetPolicy : PooledObjectPolicy<HashSet<string>>
 {
 	public override HashSet<string> Create() => new(StringComparer.Ordinal);
-	public override bool Return(HashSet<string> obj) { obj.Clear(); return true; }
+	public override bool Return(HashSet<string> obj)
+	{
+		obj.Clear();
+		return true;
+	}
 }

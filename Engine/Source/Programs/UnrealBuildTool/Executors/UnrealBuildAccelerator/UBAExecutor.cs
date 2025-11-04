@@ -95,7 +95,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-
 		public override string Name => !UBAConfig.bDisableRemote && _agentCoordinators.Count > 0 ? "Unreal Build Accelerator" : "Unreal Build Accelerator local";
 
 		public static new bool IsAvailable() => EpicGames.UBA.Utils.IsAvailable();
@@ -369,7 +368,6 @@ namespace UnrealBuildTool
 			{
 				_session.DisableRemoteExecution();
 			}
-
 		}
 
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink)
@@ -534,7 +532,6 @@ namespace UnrealBuildTool
 				_cacheableActionsLeft = inputActions.Count(x => x.ArtifactMode.HasFlag(ArtifactMode.Enabled));
 			}
 
-
 			await WriteActionOutputFileAsync(logger, inputActions);
 
 			try
@@ -621,7 +618,6 @@ namespace UnrealBuildTool
 
 		public override bool VerifyOutputs => UBAConfig.bWriteToDisk;
 
-
 		(byte[]?, uint) BuildKnownInputs(LinkedAction action)
 		{
 			if (!UBAConfig.bUseKnownInputs)
@@ -662,7 +658,12 @@ namespace UnrealBuildTool
 
 		class AgentCoordinatorScheduler : IUbaAgentCoordinatorScheduler
 		{
-			internal AgentCoordinatorScheduler(IScheduler scheduler, IServer server) { _scheduler = scheduler; _server = server; }
+			internal AgentCoordinatorScheduler(IScheduler scheduler, IServer server)
+			{
+				_scheduler = scheduler;
+				_server = server;
+			}
+
 			internal IScheduler? _scheduler;
 			internal IServer? _server;
 			private readonly object _lockObject = new();
@@ -783,7 +784,7 @@ namespace UnrealBuildTool
 								}
 								++localRetryActions;
 								return ProcessFinishedResponse.RerunLocal;
-							};
+							}
 
 							if (exitCode != 0 && !logLines.Any())
 							{

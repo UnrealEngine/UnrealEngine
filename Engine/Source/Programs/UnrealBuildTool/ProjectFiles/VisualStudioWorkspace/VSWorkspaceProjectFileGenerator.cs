@@ -366,7 +366,7 @@ namespace UnrealBuildTool
 			{ "NMakeReBuildCommandLine", "$(_UProjectNMakeReBuildCommandLine)" }
 		};
 
-		private readonly static HashSet<string> NodesAllowList = new HashSet<string>
+		private static readonly HashSet<string> NodesAllowList = new HashSet<string>
 		{
 			"CleanDependsOn",
 			"Configuration",
@@ -390,7 +390,7 @@ namespace UnrealBuildTool
 			"xml"
 		};
 
-		private readonly static HashSet<string> NodesBlockedList = new HashSet<string>
+		private static readonly HashSet<string> NodesBlockedList = new HashSet<string>
 		{
 			"AdditionalOptions",
 			"ClCompile",

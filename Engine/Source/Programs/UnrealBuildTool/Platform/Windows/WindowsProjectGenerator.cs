@@ -30,7 +30,6 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		protected bool bPerProjectRemoteDebugPaths = true;
 
-
 		/// <summary>
 		/// Remote machine name for Windows X64 remote debugging
 		/// </summary>
@@ -42,7 +41,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		protected string? RemoteDebugDirectoryX64;
-
 
 		/// <summary>
 		/// Remote machine name for Windows Arm64 remote debugging
@@ -56,7 +54,6 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		protected string? RemoteDebugDirectoryArm64;
 
-
 		/// <summary>
 		/// Remote machine name for Windows Arm64ec remote debugging
 		/// </summary>
@@ -68,7 +65,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		protected string? RemoteDebugDirectoryArm64ec;
-
 
 		/// <summary>
 		/// Constructor

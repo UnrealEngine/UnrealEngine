@@ -495,12 +495,12 @@ namespace UnrealBuildTool
 
 		class ProjectConfigAndTargetCombination
 		{
-			readonly public UnrealTargetPlatform? Platform;
-			readonly public UnrealTargetConfiguration Configuration;
-			readonly public string ProjectPlatformName;
-			readonly public string ProjectConfigurationName;
-			readonly public ProjectTarget? ProjectTarget;
-			readonly public UnrealArch? Architecture;
+			public readonly UnrealTargetPlatform? Platform;
+			public readonly UnrealTargetConfiguration Configuration;
+			public readonly string ProjectPlatformName;
+			public readonly string ProjectConfigurationName;
+			public readonly ProjectTarget? ProjectTarget;
+			public readonly UnrealArch? Architecture;
 
 			public ProjectConfigAndTargetCombination(UnrealTargetPlatform? InPlatform, UnrealTargetConfiguration InConfiguration, string InProjectPlatformName, string InProjectConfigurationName, ProjectTarget? InProjectTarget, UnrealArch? InArchitecture)
 			{
@@ -1567,7 +1567,7 @@ namespace UnrealBuildTool
 							string NewValue = String.Join(";", PathArray);
 							CommonProjectFileContent.AppendLine($"    <{kvp.Value}>{PropertyValuePrefix}{NewValue}</{kvp.Value}>");
 						}
-					};
+					}
 
 					// Use short names on these because there are _a ton_ of them in the big projects. the vcxproj of our biggest project went from 70mb to 31mb
 

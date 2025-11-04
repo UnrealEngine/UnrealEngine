@@ -560,7 +560,6 @@ namespace UnrealBuildTool
 									MergePlatformArchitectureLists(ParentModule.PlatformArchitectureDenyList, ChildModule.PlatformArchitectureDenyList);
 								}
 							}
-
 						}
 						else
 						{
@@ -634,7 +633,6 @@ namespace UnrealBuildTool
 
 				Dictionary<PluginInfo, FileReference> ChildPlugins = new Dictionary<PluginInfo, FileReference>();
 				List<PluginInfo> AllParentPlugins = new List<PluginInfo>();
-
 
 				// Create all in parallel
 				ConcurrentDictionary<FileReference, PluginInfo> CreatedInfos = [];

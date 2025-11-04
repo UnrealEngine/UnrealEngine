@@ -430,7 +430,6 @@ namespace UnrealBuildTool
 						CurrentTarget.CreateSharedPCHInstances(CurrentTarget.Rules, TargetToolChain, CurrentTarget.Binaries, GlobalCompileEnvironment, new NullActionGraphBuilder(Logger), Logger);
 					}
 
-
 					await Parallel.ForEachAsync(CurrentTarget.Binaries, async (Binary, CancellationToken) =>
 					{
 						CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);

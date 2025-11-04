@@ -1446,6 +1446,5 @@ namespace UnrealBuildTool
 				}
 			}
 		}
-
 	}
 }

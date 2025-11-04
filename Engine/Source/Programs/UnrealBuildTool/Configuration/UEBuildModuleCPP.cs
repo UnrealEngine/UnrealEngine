@@ -896,7 +896,6 @@ namespace UnrealBuildTool
 				}
 			}
 
-
 			// Engine modules will always use unity build mode unless MinSourceFilesForUnityBuildOverride is specified in
 			// the module rules file.  By default, game modules only use unity of they have enough source files for that
 			// to be worthwhile.  If you have a lot of small game modules, consider specifying MinSourceFilesForUnityBuildOverride=0
@@ -1002,7 +1001,6 @@ namespace UnrealBuildTool
 					out List<FileItem> NormalGeneratedFiles, out List<FileItem> AdaptiveGeneratedFiles);
 				LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, GeneratedCPPCompileEnvironment, ModuleCompileEnvironment, NormalGeneratedFiles, AdaptiveGeneratedFiles, Graph, Logger).ObjectFiles);
 			}
-
 
 			// Compile Swift - which may generate a header that the cpp files need below
 			if (InputFiles.SwiftFiles.Count > 0 && Rules.SwiftInteropHeader != null)
@@ -1158,7 +1156,7 @@ namespace UnrealBuildTool
 				else
 				{
 					LinkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(MMCompileEnvironment, InputFiles.MMFiles, IntermediateDirectory, Name, Graph).ObjectFiles);
-				};
+				}
 			}
 
 			// RC files for all modules in a binary will be compiled in UEBuildBinary.cs using the BinaryCompileEnvironment
@@ -1379,7 +1377,6 @@ namespace UnrealBuildTool
 			using Pooled<HashSet<string>> rented3 = HashSetPool<string>.Rent();
 			HashSet<string> IncludesNotFound = rented3.Value;
 
-
 			// Go through user directories and create bloom filter for files and dirs so we can early out quickly
 			List<(DirectoryItem, BloomFilter, BloomFilter)> UserIncludePaths = new(CompileEnvironment.UserIncludePaths.Count);
 			foreach (DirectoryReference UserInclude in CompileEnvironment.UserIncludePaths)
@@ -1501,8 +1498,6 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-
-
 
 			bool FoundAllModules = true;
 			HashSet<UEBuildModule> OptModules = new();
@@ -2039,7 +2034,6 @@ namespace UnrealBuildTool
 				{
 					AdaptiveUnityEnvironment.bSupportEditAndContinue = true;
 				}
-
 
 				// Create a per-file PCH
 				CPPOutput AdaptiveOutput;
@@ -2771,7 +2765,7 @@ namespace UnrealBuildTool
 							throw new Exception("BuildSettingsDefinitions can't contain keys or values with character ';'");
 						}
 
-						sb.Append(key).Append(';').Append(value).Append(';'); ;
+						sb.Append(key).Append(';').Append(value).Append(';');
 					}
 
 					Result.Definitions.Add($"UE_BUILDSETTINGS_VARIABLES=\"{sb}\"");

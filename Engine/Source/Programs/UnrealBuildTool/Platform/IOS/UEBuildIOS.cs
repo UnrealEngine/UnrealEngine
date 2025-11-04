@@ -706,7 +706,6 @@ namespace UnrealBuildTool
 		{
 			base.ValidateTarget(Target);
 
-
 			if (Target.bShouldCompileAsDLL)
 			{
 				int PreviousDefinition = Target.GlobalDefinitions.FindIndex(s => s.Contains("BUILD_EMBEDDED_APP"));

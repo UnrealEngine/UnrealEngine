@@ -463,7 +463,6 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-
 			}
 
 			foreach (UnrealArch arch in architectures.Architectures)

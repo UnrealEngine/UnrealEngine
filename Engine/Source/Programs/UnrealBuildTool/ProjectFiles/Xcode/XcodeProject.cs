@@ -1637,7 +1637,6 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				// make a string like --exclude=/Info.plist --exclude=/Manifest_* ...
 				string ExcludeString = String.Join(" ", Exclusions.Select(x => (x[0] == '+' ? "--include" : "--exclude") + $"=\\\"{x.Substring(1)}\\\""));
 
-
 				// copy uecommandline.txt for IOS type platforms
 				if (Platform != UnrealTargetPlatform.Mac)
 				{

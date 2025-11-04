@@ -515,7 +515,6 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-
 		}
 
 		private readonly string Intermediate = $"{Path.DirectorySeparatorChar}Intermediate";

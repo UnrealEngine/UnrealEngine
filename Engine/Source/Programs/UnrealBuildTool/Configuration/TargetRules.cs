@@ -540,7 +540,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Writable additional properties.
 	/// </summary>
-	sealed public class AdditionalProperties : ReadOnlyAdditionalProperties
+	public sealed class AdditionalProperties : ReadOnlyAdditionalProperties
 	{
 		/// <summary>
 		/// Set property

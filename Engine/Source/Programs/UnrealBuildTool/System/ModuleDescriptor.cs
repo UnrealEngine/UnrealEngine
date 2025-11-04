@@ -358,7 +358,6 @@ namespace UnrealBuildTool
 
 				}
 
-
 				if (InObject.TryGetStringArrayField("PlatformArchitectureAllowList", out string[]? PlatformArchitectureAllowList ))
 				{
 					Module.PlatformArchitectureAllowList = ParsePlatformArchitectureList(PlatformArchitectureAllowList);
