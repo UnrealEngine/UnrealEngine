@@ -825,13 +825,34 @@ FString FLightFunctionAtlas::GetOutOfSlotWarningMessage()
 	return FString();
 }
 
-FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor) const
+FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput) const
 {
+	FScreenPassRenderTarget OutputRT = OverrideOutput;
+
 #if WITH_EDITOR
 
 	if (!IsLightFunctionAtlasEnabled())
 	{
-		return ScreenPassSceneColor;
+		return MoveTemp(OutputRT);
+	}
+
+	if (!OutputRT.IsValid())
+	{
+		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLightFunctionAtlas"));
+	}
+
+	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())
+	{
+		// Copy the scene color because below we do not write and copy all the view pixel. We only stamp the atlas and its tiles on top.
+		AddDrawTexturePass(
+			GraphBuilder,
+			View,
+			ScreenPassSceneColor.Texture,
+			OutputRT.GetRenderTargetBinding().GetTexture(),
+			FIntPoint::ZeroValue,
+			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent,
+			FIntPoint::ZeroValue,
+			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent);
 	}
 
 	const uint32 AtlasSlotResolution	= AtlasSetup.SlotResolution;
@@ -850,7 +871,7 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 		GraphBuilder,
 		View,
 		GSystemTextures.GetMidGreyDummy(GraphBuilder),
-		ScreenPassSceneColor.Texture,
+		OutputRT.GetRenderTargetBinding().GetTexture(),
 		SrcPoint,
 		SrcSize,
 		DstPoint,
@@ -864,16 +885,15 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 			GraphBuilder,
 			View,
 			RDGAtlasTexture2D,
-			ScreenPassSceneColor.Texture,
+			OutputRT.GetRenderTargetBinding().GetTexture(),
 			AtlasSlot.Min,
 			AtlasSlot.Max-AtlasSlot.Min,
 			SlotDstPoint,
 			SlotDstSize);
 	}
 
-
 	// Now debug print
-	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(ScreenPassSceneColor, ERenderTargetLoadAction::ELoad),
+	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(OutputRT, ERenderTargetLoadAction::ELoad),
 		[&View, this, DstPoint, DstSize, AtlasResolution, DisplayResolutionRatio](FCanvas& Canvas)
 	{
 		FString Text;
@@ -969,7 +989,7 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 
 #endif // WITH_EDITOR
 
-	return MoveTemp(ScreenPassSceneColor);
+	return MoveTemp(OutputRT);
 }
 
 bool IsEnabled(const FViewInfo& InView, ELightFunctionAtlasSystem In)
