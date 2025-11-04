@@ -5,10 +5,10 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "FolderTreeItem.h"
-#include "TedsDragDropOp.h"
-#include "TedsDropOperationsColumnsHelpers.h"
-#include "TedsDropOperationsFactory.h"
-#include "TedsDropOperationsUtility.h"
+#include "DragAndDrop/TedsDragDropOp.h"
+#include "DragAndDrop/TedsDragDropOpUtility.h"
+#include "DragAndDrop/DropOperationInput.h"
+#include "DragAndDrop/DropOperationSystem.h"
 #include "TedsOutlinerHierarchy.h"
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
@@ -158,29 +158,33 @@ FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOut
 	// that info to the operations somehow
 	if (const FTedsOutlinerTreeItem* TedsDropTarget = DropTarget.CastTo<FTedsOutlinerTreeItem>())
 	{
-		if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
+		if (UDropOperationSystem* DropSystem = Storage->FindFactory<UDropOperationSystem>())
 		{
-			FText Description;
-			
-			for (RowHandle SourceRow : DraggedRowHandles.GetRows())
+			FRowHandleArray InputRows;
+			if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TedsDropTarget->GetRowHandle(), true))
 			{
-				FScopedRow InputRow = DropFactory->CreateInputRowScoped(TedsDropTarget->GetRowHandle(), SourceRow, true);
- 
-				bool bResult = DropFactory->Test(InputRow.GetRow()) != InvalidRowHandle;
+				bool bResult = DropSystem->Test(InputRows.GetRows()) == InputRows.Num();
 
-				// Currently the description of the last operation will take precedence, we might want support for batched tests in the future
-				if (FText* DescriptionPtr = DragAndDrop::Helpers::GetDescription(*Storage, InputRow.GetRow()))
+				FText Description;
+				for (RowHandle InputRow : InputRows.GetRows())
 				{
-					Description = *DescriptionPtr;
+					// Find an error text when we failed and a success text if we succeeded.
+					if (bResult != Storage->HasColumns<Operations::FTestResultTag>(InputRow))
+					{
+						continue;
+					}
+		
+					Description = Operations::Utilities::GetDescription(*Storage, InputRow);
+					if (!Description.IsEmpty())
+					{
+						break;
+					}
 				}
 
-				// Currently only accept drops if all the rows are compatible with an operation
-				if (!bResult)
-				{
-					return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric, Description);
-				}
+				DropSystem->RemoveInputRows(InputRows.GetRows());
+
+				return { bResult ? ESceneOutlinerDropCompatibility::CompatibleGeneric : ESceneOutlinerDropCompatibility::IncompatibleGeneric, MoveTemp(Description) };
 			}
-			return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, Description);
 		}
 	}
 
@@ -209,12 +213,13 @@ void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneO
 	{
 		if (ValidationInfo.CompatibilityType == ESceneOutlinerDropCompatibility::CompatibleGeneric)
 		{
-			if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
+			if (UDropOperationSystem* DropSystem = Storage->FindFactory<UDropOperationSystem>())
 			{
-				for (RowHandle SourceRow : DraggedRowHandles.GetRows())
+				FRowHandleArray InputRows;
+				if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TedsItem->GetRowHandle(), true))
 				{
-					FScopedRow InputRow = DropFactory->CreateInputRowScoped(TedsItem->GetRowHandle(), SourceRow, false);
-					(void)DropFactory->Apply(InputRow.GetRow());
+					(void)DropSystem->Apply(InputRows.GetRows());
+					DropSystem->RemoveInputRows(InputRows.GetRows());
 				}
 			}
 		}

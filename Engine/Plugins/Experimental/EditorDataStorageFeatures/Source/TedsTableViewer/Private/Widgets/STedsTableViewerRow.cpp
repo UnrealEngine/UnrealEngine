@@ -4,12 +4,9 @@
 #include "Widgets/STedsTableViewerRow.h"
 
 #include "Columns/SlateDelegateColumns.h"
-#include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Editor.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
-#include "TedsDragDropOp.h"
-#include "TedsDropOperations.h"
-#include "TedsDropOperationsUtility.h"
+#include "DragAndDrop/TedsDragDropOp.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"

@@ -1,0 +1,82 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/Handles.h"
+#include "DragAndDrop/IWidgetDropHandler.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "Elements/Framework/TypedElementRowHandleArrayView.h"
+#include "Misc/Optional.h"
+
+class UTypedElementSelectionSet;
+class UDropOperationSystem;
+namespace UE::Editor::DataStorage
+{
+class ICoreProvider;
+}
+
+#define UE_API TEDSOPERATIONS_API
+
+namespace UE::Editor
+{
+
+class FWidgetDropHandler : public IWidgetDropHandler
+{
+public:
+	struct FDropResult
+	{
+		bool  bCanDrop = false;
+		FText Tooltip  = FText();
+	};
+
+protected:
+	enum class EUpdateParameters
+	{
+		NoChanges,       // Nothing has changed.
+		MinorChanges,    // Some changes to input, but no need to reset operations.
+		ResetOperations, // Input has major changes, reset operations.
+	};
+
+public:
+	UE_API FWidgetDropHandler(TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet);
+	UE_API virtual ~FWidgetDropHandler() override;
+
+	UE_API virtual bool                OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
+	UE_API virtual FReply              OnDragOver(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
+	UE_API virtual bool                OnDragLeave(const FDragDropEvent& InputEvent) override;
+	UE_API virtual FReply              OnDrop(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
+	UE_API virtual FDragDropOperation* GetCurrentOperation() const override;
+
+protected:
+	/** Creates input rows for the given drag&drop input event. */
+	UE_API virtual bool PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FDragDropOperation& Operation);
+	/** Creates input rows for the given drag&drop input event. */
+	UE_API virtual bool PrepareInput(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, DataStorage::FRowHandleArrayView SourceRows);
+	/** Finds suitable operations for the given input rows and sets 'bIsValidDrop'. */
+	UE_API virtual FDropResult ResetOperations(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem);
+	
+	/** Updates all input rows for the updated input parameters. */
+	UE_API virtual EUpdateParameters UpdateParameters(DataStorage::ICoreProvider& Storage, const FGeometry& Geometry, const FDragDropEvent& InputEvent);
+	UE_API virtual void SetRowsFromParameters(DataStorage::ICoreProvider& Storage, DataStorage::FRowHandleArrayView Rows) const;
+	
+	UE_API virtual FDropResult Start(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
+		const FDragDropEvent& InputEvent, FDragDropOperation& Operation);
+	UE_API virtual TOptional<FDropResult> Update(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
+		const FDragDropEvent& InputEvent);
+	UE_API virtual void Stop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem);
+	UE_API virtual void Drop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
+		const FDragDropEvent& InputEvent);
+
+	UE_API virtual void UpdateOperationDecorator(FDragDropOperation& Operation, TOptional<FDropResult> Result) const;
+
+protected:
+	TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet;
+
+	FDragDropOperation*          CurrentOperation;
+	DataStorage::FRowHandleArray InputRows;
+	bool                         bIsValidDrop;
+};
+
+}
+
+#undef UE_API

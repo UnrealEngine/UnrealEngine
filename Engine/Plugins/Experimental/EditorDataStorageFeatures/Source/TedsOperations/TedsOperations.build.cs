@@ -24,13 +24,20 @@ public class TedsOperations : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"SlateCore",
+					"ToolWidgets",
 					"TypedElementFramework",
-					"TedsQueryStack",
+					"UnrealEd",
 				});
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Engine",
+					"SceneOutliner",
+					"Slate",
+					"TedsQueryStack",
+					"TypedElementRuntime",
 				});
 
 		}

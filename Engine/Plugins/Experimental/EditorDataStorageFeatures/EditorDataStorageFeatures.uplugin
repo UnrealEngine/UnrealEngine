@@ -79,10 +79,6 @@
 		{
 			"Name": "TedsOperations",
 			"Type": "Editor"
-		},
-		{
-			"Name": "TedsDropOperations",
-			"Type": "Editor"
 		}
 	],
 	"Plugins": [

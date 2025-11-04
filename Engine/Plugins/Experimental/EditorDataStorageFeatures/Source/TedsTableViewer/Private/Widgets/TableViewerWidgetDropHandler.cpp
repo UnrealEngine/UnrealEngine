@@ -2,8 +2,8 @@
 
 #include "TableViewerWidgetDropHandler.h"
 
+#include "DragAndDrop/DropOperationInput.h"
 #include "ITedsTableViewer.h"
-#include "TedsDropOperationsColumns.h"
 #include "TedsTableViewerWidgetColumns.h"
 
 namespace UE::Editor::DataStorage::Widgets
@@ -14,23 +14,27 @@ namespace UE::Editor::DataStorage::Widgets
 	{
 	}
 
-	FWidgetDropHandler::EUpdateInput FTableViewerWidgetDropHandler::UpdateInput(ICoreProvider& Storage, const FGeometry& Geometry,
+	FWidgetDropHandler::EUpdateParameters FTableViewerWidgetDropHandler::UpdateParameters(ICoreProvider& Storage, const FGeometry& Geometry,
 		const FDragDropEvent& InputEvent)
 	{
 		RowHandle TargetRow = GetDropTarget(Storage);
 
 		bool bTargetRowChanged = LastTargetRow != TargetRow;
-
+		LastTargetRow = TargetRow;
 		if (bTargetRowChanged)
 		{
-			for (FDropEntry& Entry : DropEntries)
-			{
-				Storage.AddColumn(Entry.InputRow, DragAndDrop::FTargetColumn{ .Value = TargetRow });
-			}
-			LastTargetRow = TargetRow;
-			return EUpdateInput::ResetOperations;
+			return EUpdateParameters::ResetOperations;
 		}
-		return EUpdateInput::NoChanges;
+		return FWidgetDropHandler::UpdateParameters(Storage, Geometry, InputEvent);
+	}
+
+	void FTableViewerWidgetDropHandler::SetRowsFromParameters(ICoreProvider& Storage, FRowHandleArrayView Rows) const
+	{
+		for (RowHandle Row : Rows)
+		{
+			Storage.AddColumn(Row, Operations::FDropTargetColumn{ .Value = LastTargetRow });
+		}
+		FWidgetDropHandler::SetRowsFromParameters(Storage, Rows);
 	}
 
 	RowHandle FTableViewerWidgetDropHandler::GetDropTarget(ICoreProvider& Storage) const
@@ -57,7 +61,7 @@ namespace UE::Editor::DataStorage::Widgets
 		return InvalidRowHandle;
 	}
 
-	void FTableViewerWidgetDropHandler::Stop(ICoreProvider& Storage)
+	void FTableViewerWidgetDropHandler::Stop(ICoreProvider& Storage, UDropOperationSystem& DropSystem)
 	{
 		LastTargetRow = InvalidRowHandle;
 		
@@ -66,6 +70,6 @@ namespace UE::Editor::DataStorage::Widgets
 			Storage.RemoveColumn<FTableViewerDropInfoColumn>(TableViewerPtr->GetWidgetRowHandle());
 		}
 
-		FWidgetDropHandler::Stop(Storage);
+		FWidgetDropHandler::Stop(Storage, DropSystem);
 	}
 }

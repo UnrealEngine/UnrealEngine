@@ -6,7 +6,7 @@
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Input/DragAndDrop.h"
 
-#define UE_API TEDSDROPOPERATIONS_API
+#define UE_API TEDSOPERATIONS_API
 
 namespace UE::Editor::DataStorage::Widgets
 {
@@ -16,7 +16,6 @@ namespace UE::Editor::DataStorage::Widgets
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FTedsDragDropOp, FDecoratedDragDropOp)
 
-		UE_API virtual ~FTedsDragDropOp() override = default;
 		UE_API static TSharedRef<FTedsDragDropOp> New(FRowHandleArray InDraggedRows);
 
 		FRowHandleArrayView    GetRows() const     { return DraggedRows.GetRows(); }

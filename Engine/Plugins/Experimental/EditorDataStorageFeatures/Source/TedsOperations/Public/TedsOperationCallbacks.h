@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "DataStorage/Handles.h"
-#include "TedsOperationsResult.h"
+#include "Misc/Optional.h"
+#include "TedsOperationResult.h"
+#include "Templates/Function.h"
 
 namespace UE::Editor::DataStorage
 {

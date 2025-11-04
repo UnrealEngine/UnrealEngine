@@ -2,12 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "DataStorage/CommonTypes.h"
-#include "DataStorage/Handles.h"
-#include "TedsOperationsCallbacks.h"
+#include "TedsOperationCallbacks.h"
 
-#include "TedsOperationsColumns.generated.h"
+#include "TedsOperationColumns.generated.h"
 
 USTRUCT(meta = (DisplayName = "Operation Name"))
 struct FOperationNameColumn final : public FEditorDataStorageColumn

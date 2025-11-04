@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved
 // .
-#include "TedsDragDropOp.h"
+#include "DragAndDrop/TedsDragDropOp.h"
 
 namespace UE::Editor::DataStorage::Widgets
 {

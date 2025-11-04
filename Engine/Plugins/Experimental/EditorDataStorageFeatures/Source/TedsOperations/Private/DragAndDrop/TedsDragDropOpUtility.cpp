@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TedsDropOperationsUtility.h"
+#include "DragAndDrop/TedsDragDropOpUtility.h"
 
-#include "DragAndDrop/AssetDragDropOp.h"
-#include "DragAndDrop/ClassDragDropOp.h"
-#include "Elements/Framework/TypedElementRowHandleArray.h"
-#include "Input/DragAndDrop.h"
-#include "TedsDragDropOp.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "DragAndDrop/ClassDragDropOp.h"
+#include "DragAndDrop/TedsDragDropOp.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Input/DragAndDrop.h"
 
 namespace UE::Editor::DataStorage::DragAndDrop
 {

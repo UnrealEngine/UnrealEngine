@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 
-#define UE_API TEDSDROPOPERATIONS_API
+#define UE_API TEDSOPERATIONS_API
 
 class FDragDropOperation;
 namespace UE::Editor::DataStorage

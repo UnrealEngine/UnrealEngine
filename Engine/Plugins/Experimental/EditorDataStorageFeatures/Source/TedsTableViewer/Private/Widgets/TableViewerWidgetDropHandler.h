@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Widgets/WidgetDropHandler.h"
+#include "DragAndDrop/Widgets/WidgetDropHandler.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -19,9 +19,11 @@ namespace UE::Editor::DataStorage::Widgets
 		virtual ~FTableViewerWidgetDropHandler() override = default;
 
 	protected:
-		virtual EUpdateInput UpdateInput(ICoreProvider& Storage, const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
+		virtual EUpdateParameters UpdateParameters(ICoreProvider& Storage, const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
+		virtual void SetRowsFromParameters(ICoreProvider& Storage, FRowHandleArrayView Rows) const override;
+		virtual void Stop(ICoreProvider& Storage, UDropOperationSystem& DropSystem) override;
+		
 		RowHandle GetDropTarget(ICoreProvider& Storage) const;
-		virtual void Stop(ICoreProvider& Storage) override;
 	private:
 		TWeakPtr<ITableViewer> TableViewer;
 		RowHandle LastTargetRow = InvalidRowHandle;
