@@ -28,6 +28,12 @@ static const TAutoConsoleVariable<bool> CVarGamepadFocusHoveredWidget(
 	false,
 	TEXT("If enabled, the mouse hovered widget, will be focused when switching to gamepad input"));
 
+static const TAutoConsoleVariable<bool> CVarSyncCursorToFocusedWidgetOnInputMethodChange(
+	TEXT("CommonUI.SyncCursorToFocusedWidgetOnInputMethodChange"),
+	true,
+	TEXT("Whether or not to move the cursor to the currently focused widget when input method changes to gamepad (fix for losing focus when switching between touch and gamepad inputs)."),
+	ECVF_Default);
+
 
 const TCHAR* InputEventToString(EInputEvent InputEvent)
 {
@@ -1522,6 +1528,30 @@ void FActivatableTreeRoot::HandleInputMethodChanged(ECommonInputType InputMethod
 		if (InputMethod != ECommonInputType::Gamepad)
 		{
 			LeafmostActiveNode.Pin()->CacheFocusRestorationTarget();
+		}
+
+		if (InputMethod == ECommonInputType::Gamepad && CVarSyncCursorToFocusedWidgetOnInputMethodChange.GetValueOnAnyThread())
+		{
+			const int32 OwnerSlateId = GetOwnerUserIndex();
+
+ 			TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(OwnerSlateId);
+
+			if (SlateUser)
+			{
+				TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(OwnerSlateId);
+
+				// ApplyLeafmostNodeConfig may update the currently focused widget, but it doesn't change the cursor position.
+				// It means that next time the user presses the confirmation button on the controller, the mouse click event
+				// will be sent to the last touched position, and not the focused widget. It may make us lose focus and semi-lock inputs.
+				// To avoid this, we update the cursor position to match the focused widget.
+				if (FocusedWidget)
+				{
+					const FGeometry& Geometry = FocusedWidget->GetCachedGeometry();
+					const FVector2D AbsoluteWidgetCenter = Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
+
+					SlateUser->SetCursorPosition(AbsoluteWidgetCenter);
+				}
+			}
 		}
 	}
 }
