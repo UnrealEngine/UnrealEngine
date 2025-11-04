@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/EnumClassFlags.h"
 #include "DataStream.generated.h"
 
 class UDataStreamManager;
@@ -18,15 +19,17 @@ namespace UE::Net
 	}
 
 
-enum class EDataStreamWriteMode : unsigned
-{
-	// Allowed to write all data, this is the default WriteMode
-	Full,
+	enum class EDataStreamWriteMode : unsigned
+	{
+		// Allowed to write all data, this is the default WriteMode
+		Full,
 
-	// Only write data that should be sent after PostTickDispatch
-	PostTickDispatch,
-};
+		// Only write data that should be sent after PostTickDispatch
+		PostTickDispatch,
 
+		// Only write debug data that should not count against bandwidth limits
+		DebugData,
+	};
 }
 
 /**
@@ -190,6 +193,11 @@ public:
 	 * @return true if the stream has no pending reliable data for which it is waiting on an acknowledgement.
 	 */
 	virtual bool HasAcknowledgedAllReliableData() const PURE_VIRTUAL(HasAcknowledgedAllReliableData, return true;);
+
+	/** 
+	 * @return true if the stream indicates that is has debug data to write.
+	 */
+	IRISCORE_API virtual bool HasDebugDataToSend() const;
 
 	/**
 	 * Get name of DataStream

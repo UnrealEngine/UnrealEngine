@@ -45,6 +45,7 @@ public:
 	void ReadData(UE::Net::FNetSerializationContext& context);
 	void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record);
 	bool HasAcknowledgedAllReliableData() const;
+	bool HasDebugDataToSend() const;
 	
 	ECreateDataStreamResult CreateStream(const FName StreamName, ECreateDataStreamFlags Flags = ECreateDataStreamFlags::None);
 	void CloseStream(const FName StreamName);
@@ -167,6 +168,11 @@ void UDataStreamManager::ProcessPacketDeliveryStatus(UE::Net::EPacketDeliverySta
 bool UDataStreamManager::HasAcknowledgedAllReliableData() const
 {
 	return Impl->HasAcknowledgedAllReliableData();
+}
+
+bool UDataStreamManager::HasDebugDataToSend() const
+{
+	return Impl->HasDebugDataToSend();
 }
 
 bool UDataStreamManager::IsKnownStreamDefinition(const FName StreamName)
@@ -941,6 +947,19 @@ void UDataStreamManager::FImpl::ProcessPacketDeliveryStatus(UE::Net::EPacketDeli
 	}
 
 	Records.Pop();
+}
+
+bool UDataStreamManager::FImpl::HasDebugDataToSend() const
+{
+	for (TObjectPtr<const UDataStream> Stream : Streams)
+	{
+		if (Stream && Stream->HasDebugDataToSend())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UDataStreamManager::FImpl::HasAcknowledgedAllReliableData() const

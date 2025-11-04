@@ -82,7 +82,7 @@ private:
 
 	void SendOpenBunch();
 
-	void WriteData(UE::Net::EDataStreamWriteMode WriteMode);
+	bool WriteData(UE::Net::EDataStreamWriteMode WriteMode);
 
 	TObjectPtr<UDataStreamManager> DataStreamManager = nullptr;
 

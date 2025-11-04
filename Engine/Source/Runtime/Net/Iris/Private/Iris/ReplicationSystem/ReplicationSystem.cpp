@@ -2025,6 +2025,16 @@ void UReplicationSystem::SetDeltaCompressionStatus(FNetRefHandle Handle, UE::Net
 	return DC.SetDeltaCompressionStatus(ObjectInternalIndex, Status);
 }
 
+void UReplicationSystem::SetIsDebugObject(FNetRefHandle Handle)
+{
+#if UE_NET_IRIS_ALLOW_DEBUG_DATA
+	UE::Net::Private::FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();	
+	NetRefHandleManager.SetIsDebugObject(Handle);
+#else
+	ensureMsgf(false, TEXT("SetIsDebugObject is only supported in non-shipping builds."));
+#endif
+}
+
 void UReplicationSystem::SetIsNetTemporary(FNetRefHandle Handle)
 {
 	UE::Net::Private::FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();

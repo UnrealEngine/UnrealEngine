@@ -28,6 +28,7 @@
 
 #include "PacketHandler.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Logging/LogMacros.h"
 // IWYU pragma: end_keep
 
 namespace UE::Net::Private
@@ -262,11 +263,24 @@ void UDataStreamChannel::Tick()
 	IRIS_PROFILER_SCOPE(UDataStreamChannel_Tick);
 	LLM_SCOPE_BYTAG(Iris);
 
-	WriteData(EDataStreamWriteMode::Full);
+	const bool bWroteData = WriteData(EDataStreamWriteMode::Full);
 
+#if UE_NET_IRIS_ALLOW_DEBUG_DATA
+	// If we have debugdata, we write it as separate packets.
+	if (DataStreamManager->HasDebugDataToSend() && !IsPacketWindowFull())
+	{
+		// Need to flush
+		if (bWroteData)
+		{
+			IRIS_PROFILER_SCOPE(UDataStreamChannel_FlushNet);
+			Connection->FlushNet();	
+		}
+		WriteData(EDataStreamWriteMode::DebugData);
+	}
+#endif
 }
 
-void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
+bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 {
 	using namespace UE::Net;
 
@@ -280,6 +294,8 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	{
 		.WriteMode = WriteMode,
 	};
+
+	const SIZE_T RecordCount = WriteRecords.Count();
 
 	if (WriteMode == EDataStreamWriteMode::Full)
 	{
@@ -354,7 +370,7 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 				Connection->FlushNet(true);
 				Connection->Close(ENetCloseResult::HostClosedConnection);
 			}
-			
+
 			return UDataStream::EWriteResult::NoData;
 		}
 
@@ -375,8 +391,16 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		OutBunch.bReliable = !OpenAcked;
 		OutBunch.SerializeBits(BitStreamBuffer, BitWriter.GetPosBits());
 
+		const int32 PreSendBunchQueuedBits = Connection->QueuedBits + Connection->SendBuffer.GetNumBits();
+
 		constexpr bool bAllowMerging = false;
 		const FPacketIdRange PacketIds = SendBunch(&OutBunch, bAllowMerging);
+
+		// Ugly trick to allow DebugData to not count towards bandwidth limit
+		if (BeginWriteParams.WriteMode == EDataStreamWriteMode::DebugData)
+		{
+			Connection->QueuedBits = PreSendBunchQueuedBits - Connection->SendBuffer.GetNumBits();
+		}
 
 #if UE_NET_TRACE_ENABLED
 		// Since we steal the connection collector, we need to clear it out before the bunch goes out of scope
@@ -405,7 +429,7 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	// Begin the write, if we have nothing todo, just return
 	if (DataStreamManager->BeginWrite(BeginWriteParams) == UDataStream::EWriteResult::NoData)
 	{
-		return;
+		return false;
 	}
 
 	bool bContinueWriting = false;
@@ -436,6 +460,7 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		Connection->FlushNet();	
 	}
 
+	return WriteRecords.Count() != RecordCount;
 }
 
 bool UDataStreamChannel::CanStopTicking() const

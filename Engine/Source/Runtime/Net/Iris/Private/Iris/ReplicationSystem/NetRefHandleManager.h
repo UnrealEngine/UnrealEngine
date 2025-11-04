@@ -127,6 +127,7 @@ public:
 				uint16 bWantsFullPoll : 1U;
 				uint16 bPendingEndReplication : 1U;
 				uint16 bHasCachedCreationInfo : 1U;
+				uint16 bIsDebugObject : 1U;
 			};
 		};
 
@@ -140,6 +141,9 @@ public:
 
 		/** Returns true if this is a child dependent object  */
 		bool IsDependentObject() const { return bIsDependentObject; }
+
+		/** Returns true if this is a considered a debugobject  */
+		bool IsDebugObject() const { return bIsDebugObject; }
 	};
 
 	// We want to handle both actual Networked and "network addressable" handles in the same way
@@ -321,6 +325,8 @@ public:
 	
 	void SetShouldPropagateChangedStates(FNetRefHandle Handle, bool bShouldPropagateChangedStates);
 	void SetShouldPropagateChangedStates(FInternalNetRefIndex ObjectInternalIndex, bool bShouldPropagateChangedStates);
+
+	void SetIsDebugObject(FNetRefHandle Handle);
 
 	/** Return the maximum internal index that NetBitArrays and TArrays are currently allocated for. */
 	FInternalNetRefIndex GetCurrentMaxInternalNetRefIndex() const { return CurrentMaxInternalNetRefIndex; };

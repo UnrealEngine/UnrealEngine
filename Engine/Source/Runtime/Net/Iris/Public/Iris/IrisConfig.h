@@ -57,3 +57,8 @@ IRISCORE_API EReplicationSystem GetUseIrisReplicationCmdlineValue();
 #else
 #define UE_IRIS_PARALLEL_EXPR(expr) (void)0
 #endif
+
+/** Debug. */
+#ifndef UE_NET_IRIS_ALLOW_DEBUG_DATA
+#	define UE_NET_IRIS_ALLOW_DEBUG_DATA !(UE_BUILD_SHIPPING)
+#endif

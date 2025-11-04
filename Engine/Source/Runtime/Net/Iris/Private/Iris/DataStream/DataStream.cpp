@@ -31,6 +31,11 @@ void UDataStream::Update(const FUpdateParameters& Params)
 {
 }
 
+bool UDataStream::HasDebugDataToSend() const
+{
+	return false;
+}
+
 const TCHAR* LexToString(const UDataStream::EDataStreamState State)
 {
 	static const TCHAR* Names[] = {

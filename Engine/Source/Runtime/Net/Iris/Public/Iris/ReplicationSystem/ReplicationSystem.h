@@ -717,6 +717,12 @@ public:
 	IRISCORE_API void TearOffNextUpdate(FNetRefHandle Handle);
 
 	/**
+	  * Mark an object as a being a debugobject. 
+	  * NOTE: Only allowed in non-shipping builds
+	  */
+	IRISCORE_API void SetIsDebugObject(FNetRefHandle Handle);
+
+	/**
 	 * Force the passed object to be considered for replication this frame.
 	 * This will also force it's sub objects, root object and any of it's dependents to also be considered for replication.
 	 * Normally an object is checked for replication only when it's poll frequency is hit.

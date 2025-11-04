@@ -268,6 +268,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	ReplicatedObjectStateBuffers[InternalIndex] = nullptr;
 	Data.ReceiveStateBuffer = nullptr;
 	Data.bShouldPropagateChangedStates = 1U;
+	Data.bIsDebugObject = 0U;
 
 	++ActiveObjectCount;
 
@@ -871,9 +872,23 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	FReplicatedObjectData& ParentObjectData = GetReplicatedObjectDataNoCheck(ParentInternalIndex);
 
 	// SubObjects cannot have dependent objects or be a dependent object (for now)
-	check(!DependentObjectData.IsSubObject() && !ParentObjectData.IsSubObject());
-	check(!SubObjectInternalIndices.GetBit(DependentObjectInternalIndex));
-	check(!SubObjectInternalIndices.GetBit(ParentInternalIndex));
+	if (DependentObjectData.IsSubObject() || ParentObjectData.IsSubObject() || SubObjectInternalIndices.GetBit(DependentObjectInternalIndex) || SubObjectInternalIndices.GetBit(ParentInternalIndex))
+	{
+		UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::AddDependentObject: SubObjects cannot have or be dependent objects. Parent: %s child: %s."), *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+		ensure(!DependentObjectData.IsSubObject() && !ParentObjectData.IsSubObject());
+		ensure(!SubObjectInternalIndices.GetBit(DependentObjectInternalIndex));
+		ensure(!SubObjectInternalIndices.GetBit(ParentInternalIndex));
+		return false;
+	}
+
+	// DebugObjects cannot have dependent objects or be a dependent object (for now)
+	if (DependentObjectData.IsDebugObject() || ParentObjectData.IsDebugObject())
+	{
+		UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::AddDependentObject: DebugObjects cannot have or be dependent objects. Parent: %s child: %s."), *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+		ensure(!DependentObjectData.IsDebugObject());
+		ensure(!ParentObjectData.IsDebugObject());
+		return false;
+	}
 
 	FNetDependencyData::FDependentObjectInfoArray& ParentDependentObjectsArray = SubObjects.GetOrCreateDependentObjectInfoArray(ParentInternalIndex);
 	FNetDependencyData::FInternalNetRefIndexArray& DependentParentObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::DependentParentObjects>(DependentObjectInternalIndex);
@@ -1139,6 +1154,15 @@ bool FNetRefHandleManager::AddingDependencyWouldCreateCircularDependency(FIntern
 	while (!DependentObjects.IsEmpty());
 
 	return false;
+}
+
+void FNetRefHandleManager::SetIsDebugObject(FNetRefHandle Handle)
+{
+	FInternalNetRefIndex ObjectInternalIndex = GetInternalIndex(Handle);
+	if (ObjectInternalIndex != InvalidInternalIndex && ensureMsgf(ReplicatedObjectRefCount[ObjectInternalIndex] == 0U, TEXT("SetIsDebugObject can only be called before we have started to replicate an object. %s"), *PrintObjectFromIndex(ObjectInternalIndex)))
+	{
+		ReplicatedObjectData[ObjectInternalIndex].bIsDebugObject = 1U;
+	}
 }
 
 void FNetRefHandleManager::SetShouldPropagateChangedStates(FInternalNetRefIndex ObjectInternalIndex, bool bShouldPropagateChangedStates)
