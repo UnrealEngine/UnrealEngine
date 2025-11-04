@@ -27,11 +27,11 @@ struct FParse
 	 */
 	static CORE_API bool Command( const TCHAR** Stream, const TCHAR* Match, bool bParseMightTriggerExecution = true );
 	/** Parses a name. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, FName& Name );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, FName& Name, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a uint32. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, uint32& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, uint32& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a globally unique identifier. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, struct FGuid& Guid );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, struct FGuid& Guid, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a string from a text string. 
 	 * @param Stream, the string you want to extract the value from.
 	 * @param Match, the identifier for the value in the stream.
@@ -43,21 +43,21 @@ struct FParse
 				of the end of the value within Stream. This permits consuming of stream in a loop where Match may
 				occur multiple times.
 	*/
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, TCHAR* Value, int32 MaxLen, bool bShouldStopOnSeparator=true, const TCHAR** OptStreamGotTo = nullptr);
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, TCHAR* Value, int32 MaxLen, bool bShouldStopOnSeparator=true, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a byte. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, uint8& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, uint8& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a signed byte. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, int8& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, int8& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a uint16. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, uint16& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, uint16& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a signed word. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, int16& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, int16& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a floating-point value. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, float& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, float& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a double precision floating-point value. */
-	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, double& Value);
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, double& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a signed double word. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, int32& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, int32& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a string. 
 	 * @param Stream, the string you want to extract the value from.
 	 * @param Match, the identifier for the value in the stream.
@@ -68,15 +68,21 @@ struct FParse
 				of the end of the value within Stream. This permits consuming of stream in a loop where Match may
 				occur multiple times.
 	*/
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, FString& Value, bool bShouldStopOnSeparator =true, const TCHAR** OptStreamGotTo = nullptr);
-	/** Parses an FText. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, FText& Value, const TCHAR* Namespace = NULL );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, FString& Value, bool bShouldStopOnSeparator =true, const TCHAR** OptStreamGotTo = nullptr);
+	/** Parses an FText. Doesn't support OptStreamGotTo like the other Value versions due to FText parsing
+	 * not returning the end of the text
+	 * @param Stream, the string you want to extract the value from.
+	 * @param Match, the identifier for the value in the stream.
+	 * @param Value, the destination FText value to be extracted to.
+	 * @param Namespace, an optional namespace to use when parsing texts that use LOCTEXT (default is an empty namespace).
+	*/
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, FText& Value, const TCHAR* Namespace = NULL);
 	/** Parses a quadword. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, uint64& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, uint64& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a signed quadword. */
-	static CORE_API bool Value( const TCHAR* Stream, const TCHAR* Match, int64& Value );
+	static CORE_API bool Value(const TCHAR* Stream, const TCHAR* Match, int64& Value, const TCHAR** OptStreamGotTo = nullptr);
 	/** Parses a boolean value. */
-	static CORE_API bool Bool( const TCHAR* Stream, const TCHAR* Match, bool& OnOff );
+	static CORE_API bool Bool(const TCHAR* Stream, const TCHAR* Match, bool& OnOff, const TCHAR** OptStreamGotTo = nullptr);
 	/** Get a line of Stream (everything up to, but not including, CR/LF. Returns 0 if ok, nonzero if at end of stream and returned 0-length string. */
 	static CORE_API bool Line( const TCHAR** Stream, TCHAR* Result, int32 MaxLen, bool Exact= false );
 	/** Get a line of Stream (everything up to, but not including, CR/LF. Returns 0 if ok, nonzero if at end of stream and returned 0-length string. */
