@@ -719,6 +719,18 @@ $ bIncludeDevelopmentConfigs : Whether we should include configurations for "Dev
 
 $ bVisualStudioLinux : True if visual studio project should be generated in linux mode.
 
+### RemoteMac
+
+$ ServerName : These two variables will be loaded from the XML config file in XmlConfigLoader.Init().
+
+$ UserName : The remote username.
+
+$ SshPrivateKey : If set, instead of looking for RemoteToolChainPrivate.key in the usual places (Documents/Unreal, Engine/UnrealBuildTool/SSHKeys or Engine/Build/SSHKeys), this private key will be used.
+
+$ RsyncAuthentication : The authentication used for Rsync (for the -e rsync flag).
+
+$ SshAuthentication : The authentication used for SSH (probably similar to RsyncAuthentication).
+
 ### IOSToolChain
 
 $ bUseDangerouslyFastMode : If this is set, then we do not do any post-compile steps -- except moving the executable into the proper spot on Mac.
@@ -1126,18 +1138,6 @@ $ Provider : Sets the provider to use for determining the working set.
 $ RepositoryPath : Sets the path to use for the repository. Interpreted relative to the Unreal Engine root directory (the folder above the Engine folder) -- if relative.
 
 $ GitPath : Sets the path to use for the Git executable. Defaults to "git" (assuming it is in the PATH).
-
-### RemoteMac
-
-$ ServerName : These two variables will be loaded from the XML config file in XmlConfigLoader.Init().
-
-$ UserName : The remote username.
-
-$ SshPrivateKey : If set, instead of looking for RemoteToolChainPrivate.key in the usual places (Documents/Unreal, Engine/UnrealBuildTool/SSHKeys or Engine/Build/SSHKeys), this private key will be used.
-
-$ RsyncAuthentication : The authentication used for Rsync (for the -e rsync flag).
-
-$ SshAuthentication : The authentication used for SSH (probably similar to RsyncAuthentication).
 
 ### Log
 
