@@ -43,7 +43,8 @@ class ILogHandler
 public:
 	virtual ~ILogHandler() = default;
 
-	virtual void ReplayLogsFromIncrementallySkipped(TConstArrayView<FReplicatedLogData> LogMessages) = 0;
+	virtual void ReplayLogsFromIncrementallySkipped(FName PackageName,
+		TConstArrayView<FReplicatedLogData> LogMessages) = 0;
 	virtual void ReplayLogFromCookWorker(FReplicatedLogData&& LogData, int32 CookWorkerProfileId) = 0;
 	virtual void ConditionalPruneReplay() = 0;
 	virtual void FlushIncrementalCookLogs() = 0;

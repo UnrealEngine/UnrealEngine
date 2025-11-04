@@ -2337,7 +2337,8 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 				TConstArrayView<FReplicatedLogData> LogMessages = QueryPlatformData.CookAttachments.LogMessages;
 				if (!LogMessages.IsEmpty() && !PackageData->HasReplayedLogMessages())
 				{
-					Cluster.COTFS.LogHandler->ReplayLogsFromIncrementallySkipped(LogMessages);
+					Cluster.COTFS.LogHandler->ReplayLogsFromIncrementallySkipped(PackageData->GetPackageName(),
+						LogMessages);
 					PackageData->SetHasReplayedLogMessages(true);
 				}
 			}
