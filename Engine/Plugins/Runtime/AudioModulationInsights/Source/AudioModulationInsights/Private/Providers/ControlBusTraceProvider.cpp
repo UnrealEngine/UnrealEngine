@@ -100,19 +100,19 @@ namespace AudioModulationInsights
 				{
 					case RouteId_Activate:
 					{
-						Messages.ActivateMessages.Enqueue(FControlBusActivateMessage { Context });
+						CacheMessage<FControlBusActivateMessage>(Context, Messages.ActivateMessages);
 						break;
 					}
 
 					case RouteId_Deactivate:
 					{
-						Messages.DeactivateMessages.Enqueue(FControlBusDeactivateMessage{ Context });
+						CacheMessage<FControlBusDeactivateMessage>(Context, Messages.DeactivateMessages);
 						break;
 					}
 
 					case RouteId_Update:
 					{
-						Messages.UpdateMessages.Enqueue(FControlBusUpdateMessage { Context });
+						CacheMessage<FControlBusUpdateMessage>(Context, Messages.UpdateMessages);
 						break;
 					}
 
