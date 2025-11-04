@@ -238,4 +238,69 @@ FRigUnit_LineTraceByObjectTypes_Execute()
 	FRigUnit_SphereTraceByObjectTypes::StaticExecute(ExecuteContext, Start, End, ObjectTypes, 0, bHit, HitLocation, HitNormal, WorkData);
 }
 
+FRigUnit_SphereTraceByProfile_Execute()
+{
+		DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
+
+	bHit = false;
+	HitLocation = FVector::ZeroVector;
+	HitNormal = FVector(0.f, 0.f, 1.f);
+
+	if (ExecuteContext.GetWorld() == nullptr)
+	{
+		WorkData.Reset();
+		return;
+	}
+
+	// Note: we are not adding the world transform to the hash since
+	// the world transform cannot change during one execution of the 
+	// rig. By adding NumExecutions to the hash we make sure to
+	// trace again once the world transform has changed.
+	uint32 Hash = GetTypeHash(ExecuteContext.GetNumExecutions());
+	Hash = HashCombine(Hash, GetTypeHash(Start));
+	Hash = HashCombine(Hash, GetTypeHash(End));
+	Hash = HashCombine(Hash, GetTypeHash(ProfileName));
+	Hash = HashCombine(Hash, GetTypeHash(Radius));
+
+	if(WorkData.Hash == Hash)
+	{
+		bHit = WorkData.bHit;
+		HitLocation = WorkData.HitLocation;
+		HitNormal = WorkData.HitNormal;
+		return;
+	}
+
+	const FCollisionShape CollisionShape = FCollisionShape::MakeSphere(Radius); 
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.bTraceComplex = true;
+
+	if (ExecuteContext.GetOwningActor())
+	{
+		QueryParams.AddIgnoredActor(ExecuteContext.GetOwningActor());
+	}
+	else if (const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ExecuteContext.GetOwningComponent()))
+	{
+		QueryParams.AddIgnoredComponent(PrimitiveComponent);
+	} 
+
+	FHitResult HitResult;
+	bHit = ExecuteContext.GetWorld()->SweepSingleByProfile(HitResult, ExecuteContext.ToWorldSpace(Start), ExecuteContext.ToWorldSpace(End), FQuat::Identity, ProfileName, CollisionShape, QueryParams);
+
+	if (bHit)
+	{
+		HitLocation = ExecuteContext.ToVMSpace(HitResult.ImpactPoint);
+		HitNormal = ExecuteContext.GetToWorldSpaceTransform().InverseTransformVector(HitResult.ImpactNormal);
+	}
+
+	WorkData.Hash = Hash;
+	WorkData.bHit = bHit;
+	WorkData.HitLocation = HitLocation;
+	WorkData.HitNormal = HitNormal;
+}
+
+FRigUnit_LineTraceByProfile_Execute()
+{
+	FRigUnit_SphereTraceByProfile::StaticExecute(ExecuteContext, Start, End, 0.0f, ProfileName, bHit, HitLocation, HitNormal, WorkData);
+}
 
