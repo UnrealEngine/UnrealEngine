@@ -476,6 +476,9 @@ public: // Constructors
 	/** Make a debug drawer for a UWorld */
 	UE_API FDebugDrawer(UWorld* InWorld);
 
+	/** Make a debug drawer for an AnimInstance */
+	UE_API FDebugDrawer(UAnimInstance* InAnimInstance);
+
 	/** Make a debug drawer for an AnimInstanceProxy */
 	UE_API FDebugDrawer(FAnimInstanceProxy* InAnimInstanceProxy);
 
@@ -493,6 +496,9 @@ public: // Constructors
 
 	/** Make a debug drawer for a UWorld */
 	static UE_API FDebugDrawer MakeDebugDrawer(UWorld* World);
+
+	/** Make a debug drawer for an AnimInstance */
+	static UE_API FDebugDrawer MakeDebugDrawer(UAnimInstance* AnimInstance);
 
 	/** Make a debug drawer for an AnimInstanceProxy */
 	static UE_API FDebugDrawer MakeDebugDrawer(FAnimInstanceProxy* AnimInstanceProxy);
@@ -541,6 +547,10 @@ private:
 	/** World object - used for normal debug drawing. */
 	UPROPERTY()
 	TObjectPtr<UWorld> World = nullptr;
+
+	/** Anim Instance Object - used for debug drawing in an AnimBlueprints. */
+	UPROPERTY()
+	TObjectPtr<UAnimInstance> AnimInstance = nullptr;
 
 	/** Anim Instance Proxy Object - used for debug drawing in an AnimNode. */
 	FAnimInstanceProxy* AnimInstanceProxy = nullptr;
@@ -592,6 +602,10 @@ public: // Drawers
 	/** Make a debug drawer for a UWorld */
 	static UE_API FDebugDrawer MakeWorldDebugDrawer(UWorld* World);
 
+	/** Make a debug drawer for an AnimInstance */
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly, DefaultToSelf = "AnimInstance"))
+	static UE_API FDebugDrawer MakeAnimInstanceDebugDrawer(UAnimInstance* AnimInstance);
+
 	/** Make a debug drawer for an AnimInstanceProxy */
 	static UE_API FDebugDrawer MakeAnimInstanceProxyDebugDrawer(FAnimInstanceProxy* AnimInstanceProxy);
 
@@ -642,7 +656,7 @@ public: // Visual Debugger Logging
 public: // Convenience functions
 
 	/** Convenience function for making an array of linearly spaced float values */
-	UFUNCTION(BlueprintPure = true, Category = "Draw Debug Library", meta = (NotBlueprintThreadSafe))
+	UFUNCTION(BlueprintPure = true, Category = "Draw Debug Library")
 	static UE_API void MakeLinearlySpacedFloatArray(TArray<float>& OutValues, const float Start = 0.0f, const float Stop = 1.0f, const int32 Num = 10);
 
 	/** Convenience function that adds a float to the end of an array, popping values from the front once the max is reached */

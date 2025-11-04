@@ -7,6 +7,7 @@
 #include "SkeletalDebugRendering.h"
 #include "HitProxies.h"
 #include "DrawDebugHelpers.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -419,6 +420,11 @@ FDebugDrawer::FDebugDrawer(UWorld* InWorld) : FDebugDrawer()
 	World = InWorld;
 }
 
+FDebugDrawer::FDebugDrawer(UAnimInstance* InAnimInstance) : FDebugDrawer()
+{
+	AnimInstance = InAnimInstance;
+}
+
 FDebugDrawer::FDebugDrawer(FAnimInstanceProxy* InAnimInstanceProxy) : FDebugDrawer()
 {
 	AnimInstanceProxy = InAnimInstanceProxy;
@@ -447,6 +453,11 @@ FDebugDrawer FDebugDrawer::MakeDebugDrawer(UObject* Object)
 FDebugDrawer FDebugDrawer::MakeDebugDrawer(UWorld* World)
 {
 	return FDebugDrawer(World);
+}
+
+FDebugDrawer FDebugDrawer::MakeDebugDrawer(UAnimInstance* AnimInstance)
+{
+	return FDebugDrawer(AnimInstance);
 }
 
 FDebugDrawer FDebugDrawer::MakeDebugDrawer(FAnimInstanceProxy* AnimInstanceProxy)
@@ -505,6 +516,7 @@ FDebugDrawer FDebugDrawer::MakeMergedDebugDrawer(const TArrayView<const FDebugDr
 		if (SubDrawer.PDI) { Drawer.PDI = SubDrawer.PDI; }
 		if (SubDrawer.RigVM) { Drawer.RigVM = SubDrawer.RigVM; }
 		if (SubDrawer.World) { Drawer.World = SubDrawer.World; }
+		if (SubDrawer.AnimInstance) { Drawer.AnimInstance = SubDrawer.AnimInstance; }
 		if (SubDrawer.AnimInstanceProxy) { Drawer.AnimInstanceProxy = SubDrawer.AnimInstanceProxy; }
 		if (SubDrawer.VisualLoggerObject)
 		{
@@ -552,6 +564,14 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 			{
 				::DrawDebugLine(World, Locations[Idx], Locations[Idx], Color.ToFColor(true), false, -1.0f, bDepthTest ? 0 : 1, Thickness);
 			}
+		}
+	}
+
+	if (AnimInstance)
+	{
+		for (int32 Idx = 0; Idx < Num; Idx++)
+		{
+			AnimInstance->AnimDrawDebugLine(Locations[Idx], Locations[Idx], Color.ToFColor(true), false, -1.0f, Thickness, bDepthTest ? SDPG_World : SDPG_Foreground);
 		}
 	}
 
@@ -660,6 +680,14 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 		}
 	}
 
+	if (AnimInstance)
+	{
+		for (int32 Idx = 0; Idx < Num; Idx++)
+		{
+			AnimInstance->AnimDrawDebugLine(Segments[Idx].Key, Segments[Idx].Value, Color.ToFColor(true), false, -1.0f, Thickness, bDepthTest ? SDPG_World : SDPG_Foreground);
+		}
+	}
+
 	if (AnimInstanceProxy)
 	{
 		for (int32 Idx = 0; Idx < Num; Idx++)
@@ -751,6 +779,11 @@ FDebugDrawer UDrawDebugLibrary::MakeObjectDebugDrawer(UObject* Object)
 FDebugDrawer UDrawDebugLibrary::MakeWorldDebugDrawer(UWorld* World)
 {
 	return FDebugDrawer::MakeDebugDrawer(World);
+}
+
+FDebugDrawer UDrawDebugLibrary::MakeAnimInstanceDebugDrawer(UAnimInstance* AnimInstance)
+{
+	return FDebugDrawer::MakeDebugDrawer(AnimInstance);
 }
 
 FDebugDrawer UDrawDebugLibrary::MakeAnimInstanceProxyDebugDrawer(FAnimInstanceProxy* AnimInstanceProxy)
