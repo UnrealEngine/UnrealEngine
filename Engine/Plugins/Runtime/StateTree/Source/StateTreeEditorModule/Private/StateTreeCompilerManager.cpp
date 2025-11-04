@@ -537,9 +537,9 @@ void FCompilerManagerImpl::CompileStateTree_AnyThread(TNotNull<UStateTree*> Stat
 	else
 	{
 		UE_LOG(LogStateTreeEditor, Error, TEXT("Failed to compile '%s', errors follow."), *StateTree->GetFullName());
+		Log.DumpToLog(StateTree, LogStateTreeEditor);
 	}
 
-	Log.DumpToLog(StateTree, LogStateTreeEditor);
 
 	if (IsInGameThread())
 	{
