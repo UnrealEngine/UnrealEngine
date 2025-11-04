@@ -117,7 +117,6 @@ void FMetalDynamicRHI::InitializeSubmissionPipe()
 	}
 
 	// Initialize the timing structs in each queue, and the engine GPU profilers
-#if RHI_NEW_GPU_PROFILER
 	{
 		TArray<FMetalPayload*> Payloads;
 		TArray<UE::RHI::GPUProfiler::FQueue> ProfilerQueues;
@@ -134,7 +133,6 @@ void FMetalDynamicRHI::InitializeSubmissionPipe()
 	
 		SubmitPayloads(MoveTemp(Payloads));
 	}
-#endif
 }
 
 void FMetalDynamicRHI::ShutdownSubmissionPipe()
@@ -224,7 +222,6 @@ void FMetalDynamicRHI::SubmitCommands(TConstArrayView<FMetalFinalizedCommands*> 
 {	
 	SCOPED_NAMED_EVENT_TEXT("CommandList_Submit", FColor::Magenta);
 
-#if RHI_NEW_GPU_PROFILER
 	TArray<FMetalPayload*> AllPayloads;
 	for (FMetalFinalizedCommands* Payloads : Commands)
 	{
@@ -251,37 +248,6 @@ void FMetalDynamicRHI::SubmitCommands(TConstArrayView<FMetalFinalizedCommands*> 
 	}
 
 	SubmitPayloads(MoveTemp(AllPayloads));
-
-#else
-	
-	TArray<FMetalPayload*> AllPayloads;
-	#if WITH_RHI_BREADCRUMBS
-	TArray<TSharedPtr<FRHIBreadcrumbAllocator>> BreadcrumbAllocators;
-	#endif
-
-	for (FMetalFinalizedCommands* Payloads : Commands)
-	{
-	#if WITH_RHI_BREADCRUMBS
-		for (FMetalPayload* Payload : *Payloads)
-		{
-			Payload->BreadcrumbRange = Payloads->BreadcrumbRange;
-		}
-	#endif
-
-		AllPayloads.Append(MoveTemp(static_cast<TArray<FMetalPayload*>&>(*Payloads)));
-	#if WITH_RHI_BREADCRUMBS
-		BreadcrumbAllocators.Append(MoveTemp(Payloads->BreadcrumbAllocators));
-	#endif
-		delete Payloads;
-	}
-
-	SubmitPayloads(MoveTemp(AllPayloads));
-
-	#if WITH_RHI_BREADCRUMBS
-	// Enqueue the breadcrumb allocator references for cleanup once all prior payloads have completed on the GPU.
-	DeferredDelete([Array = MoveTemp(BreadcrumbAllocators)]() {});
-	#endif
-#endif
 }
 
 void FMetalDynamicRHI::SubmitPayloads(TArray<FMetalPayload*>&& Payloads)
@@ -440,9 +406,6 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 						
 						CurrentQueue.OcclusionQueries.Append(MoveTemp(CurrentCommandBuffer->OcclusionQueries));
 						CurrentQueue.TimestampQueries.Append(MoveTemp(CurrentCommandBuffer->TimestampQueries));
-#if RHI_NEW_GPU_PROFILER == 0
-						CurrentQueue.EventSampleCounters.Append(MoveTemp(CurrentCommandBuffer->EventSampleCounters));
-#endif
 					}
 				}
 
@@ -499,10 +462,6 @@ uint64 FMetalCommandQueue::FinalizePayload(bool bRequiresSignal, FPayloadArray& 
 	PayloadToSubmit->BatchedObjects.OcclusionQueries = MoveTemp(OcclusionQueries);
 	PayloadToSubmit->BatchedObjects.TimestampQueries = MoveTemp(TimestampQueries);
 	
-#if RHI_NEW_GPU_PROFILER == 0
-	PayloadToSubmit->BatchedObjects.EventSampleCounters = MoveTemp(EventSampleCounters);
-#endif
-	
 	PayloadsToHandDown.Add(PayloadToSubmit);
 	PayloadToSubmit = nullptr;
 
@@ -549,9 +508,7 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& P
 
 			for (FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
 			{
-#if RHI_NEW_GPU_PROFILER
 				CommandBuffer->FlushProfilerEvents(Payload->EventStream, Time);
-#endif
 				Payload->Queue.CommitCommandBuffer(CommandBuffer);
 			}
 		}
@@ -585,14 +542,12 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& P
 			Queue.CommitCommandBuffer(CommandBuffer);
 			Queue.GetSignalEvent().LastSignaledValue.store(Payload->CompletionFenceValue, std::memory_order_release);
 		}
-		
-#if RHI_NEW_GPU_PROFILER
+
 		if (Payload->EndFrameEvent.IsSet())
 		{
 			Payload->EndFrameEvent->CPUTimestamp = FPlatformTime::Cycles64();
 			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*Payload->EndFrameEvent);
 		}
-#endif
 
 		// Submission of this payload is completed. Signal the submission event if one was provided.
 		if (Payload->SubmissionEvent)
@@ -728,11 +683,10 @@ void FMetalDynamicRHI::ProcessPendingCommandBuffers()
 		MTL::CommandBufferStatus Status = CompletedBuffer->status();
 		if (Status == MTL::CommandBufferStatusCompleted && bContinueProcessing)
 		{
-#if RHI_NEW_GPU_PROFILER
 #if WITH_RHI_BREADCRUMBS
 			FMetalBreadcrumbProfiler::GetInstance()->ResolveBreadcrumbTrackerStream(CommandBuffer->BreadcrumbTrackerStream);
 #endif
-			
+
 			uint64_t* Start = CommandBuffer->BeginWorkTimestamp;
 			uint64_t* End = CommandBuffer->EndWorkTimestamp;
 			
@@ -752,11 +706,7 @@ void FMetalDynamicRHI::ProcessPendingCommandBuffers()
 				*Start = CompletedBuffer->GPUStartTime() / SecondsPerCycle;
 				*End = CompletedBuffer->GPUEndTime() / SecondsPerCycle;
 			}
-#else
-			FMetalCommandBufferTimer* Timer = CommandBuffer->GetTimer();
-			Timer->AddTiming({CompletedBuffer->GPUStartTime(), CompletedBuffer->GPUEndTime()});
-#endif
-			
+
 			delete CommandBuffer;
 			
 			return true;
@@ -817,7 +767,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				MTL::CommandBuffer* CompletedBuffer = CommandBuffer->GetMTLCmdBuffer();
 				if (CompletedBuffer->status() == MTL::CommandBufferStatusError)
 				{
-					FMetalCommandList::HandleMetalCommandBufferFailure(CompletedBuffer);
+					FMetalCommandQueue::HandleMetalCommandBufferFailure(CompletedBuffer);
 				}
 			}
 			
@@ -829,7 +779,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				Status = SignalBuffer->status();
 				if(Status == MTL::CommandBufferStatusError)
 				{
-					FMetalCommandList::HandleMetalCommandBufferFailure(SignalBuffer);
+					FMetalCommandQueue::HandleMetalCommandBufferFailure(SignalBuffer);
 				}
 			}
 			
@@ -846,8 +796,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			{
 				delete Payload->SignalCommandBuffer;
 			}
-			
-#if RHI_NEW_GPU_PROFILER
+
 			if (!Payload->EventStream.IsEmpty())
 			{			
 				check(CurrentQueue.Timing);
@@ -859,7 +808,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				// Switch the new timing struct into the queue. This redirects timestamp results to separate each frame's work.
 				CurrentQueue.Timing = Payload->Timing.GetValue();
 			}
-#endif
+
 			// Resolve query results
 			{
 				for (FMetalRHIRenderQuery* OcclusionQuery : Payload->BatchedObjects.OcclusionQueries)
@@ -885,27 +834,6 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 					
 					TimestampQuery->Release();
 				}
-				
-				
-#if RHI_NEW_GPU_PROFILER == 0
-				for(auto& Pair : Payload->BatchedObjects.EventSampleCounters)
-				{
-					uint64_t& Start = Pair.Key->StartTime;
-					uint64_t& End = Pair.Key->EndTime;
-					
-					for(FMetalCounterSamplePtr Sample: Pair.Value)
-					{
-						uint64_t StartTime, EndTime;
-						Sample->ResolveStageCounters(StartTime, EndTime);
-						
-						StartTime /= 1000.0;
-						EndTime /= 1000.0;
-						
-						Start = Start > 0 ? FMath::Min(StartTime, Start) : StartTime;
-						End = End > 0 ? FMath::Max(EndTime, End) : EndTime;
-					}
-				} 
-#endif
 			}
 			
 			// Signal the CPU events of all sync points associated with this batch.
@@ -940,9 +868,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 
 FMetalPayload::FMetalPayload(FMetalCommandQueue& Queue)
 	: Queue(Queue)
-#if RHI_NEW_GPU_PROFILER
 	, EventStream(Queue.GetProfilerQueue())
-#endif
 {}
 
 FMetalPayload::~FMetalPayload()

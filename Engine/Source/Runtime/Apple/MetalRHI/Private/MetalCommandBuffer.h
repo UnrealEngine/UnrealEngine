@@ -9,17 +9,11 @@
 #include "MetalProfiler.h"
 #include "MetalCommandQueue.h"
 
-class FMetalCommandBufferTimer;
-struct FMetalCounterSample;
-class FMetalEventNode;
-
 class FMetalCommandBuffer
 {
 public:
     FMetalCommandBuffer(MTL::CommandBuffer* InCommandBuffer, FMetalCommandQueue& Queue) 
-#if RHI_NEW_GPU_PROFILER
 	: EventStream(Queue.GetProfilerQueue())
-#endif
     {
         CommandBuffer = InCommandBuffer;
 		CommandBuffer->retain();
@@ -30,22 +24,9 @@ public:
 		CommandBuffer->release();
 	}
     
-    FORCEINLINE MTL::CommandBuffer*& GetMTLCmdBuffer() {return CommandBuffer;}
-	
-#if RHI_NEW_GPU_PROFILER == 0
-	FORCEINLINE void SetTimer(FMetalCommandBufferTimer* InTimer)
-	{
-		Timer = InTimer;
-	}
-	
-	FORCEINLINE FMetalCommandBufferTimer* GetTimer()
-	{
-		return Timer;
-	}
-#endif
+    FORCEINLINE MTL::CommandBuffer*& GetMTLCmdBuffer() { return CommandBuffer; }
 	
 #if WITH_RHI_BREADCRUMBS
-#if RHI_NEW_GPU_PROFILER
 	void BeginBreadcrumb(FRHIBreadcrumbNode* Node)
 	{
 		FMetalBreadcrumbTrackerObject TrackerObject;
@@ -64,7 +45,6 @@ public:
 		BreadcrumbTrackerStream.Add(TrackerObject);
 	}
 #endif
-#endif
     
 	void AddCounterSample(FMetalCounterSamplePtr CounterSample)
 	{
@@ -73,30 +53,17 @@ public:
 			return;
 		}
 		
-#if RHI_NEW_GPU_PROFILER == 0
-		for(FMetalEventNode* Node : ActiveEventNodes)
-		{
-			if(EventSampleCounters.Contains(Node))
-			{
-				EventSampleCounters[Node].Add(CounterSample);
-			}
-			else
-			{
-				EventSampleCounters.Add(Node, {CounterSample});
-			}
-		}
-#elif WITH_RHI_BREADCRUMBS
+	#if WITH_RHI_BREADCRUMBS
 		FMetalBreadcrumbTrackerObject TrackerObject;
 		TrackerObject.Type = EMetalBreadcrumbTrackerType::Encode;
 		TrackerObject.CmdBuffer = this;
 		TrackerObject.CounterSample = CounterSample;
 		BreadcrumbTrackerStream.Add(TrackerObject);
-#endif
+	#endif
 		
 		CounterSamples.Add(CounterSample);
 	}
 	
-#if RHI_NEW_GPU_PROFILER
 	void SetBeginWorkTimestamp(uint64_t* Timestamp)
 	{
 		BeginWorkTimestamp = Timestamp;
@@ -131,16 +98,11 @@ public:
 		BeginEvents.Reset();
 		Destination.Append(MoveTemp(EventStream));
 	}
-#endif
 	
 	TArray<FMetalRHIRenderQuery*> TimestampQueries;
 	TArray<FMetalRHIRenderQuery*> OcclusionQueries;
 	TArray<FMetalCounterSamplePtr> CounterSamples;
-	
-#if RHI_NEW_GPU_PROFILER == 0
-	TMap<FMetalEventNode*, TArray<FMetalCounterSamplePtr>> EventSampleCounters;
-	TArray<FMetalEventNode*> ActiveEventNodes;
-#else
+
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 	TArray<UE::RHI::GPUProfiler::FEvent::FBeginWork*, TInlineAllocator<8>> BeginEvents;
 	
@@ -150,9 +112,7 @@ public:
 	
 	uint64_t* BeginWorkTimestamp;
 	uint64_t* EndWorkTimestamp;
-#endif
 	
 private:
-    MTL::CommandBuffer* CommandBuffer;	
-	FMetalCommandBufferTimer* Timer = nullptr;
+    MTL::CommandBuffer* CommandBuffer;
 };

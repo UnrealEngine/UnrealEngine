@@ -121,24 +121,15 @@ public:
 };
 
 class FMetalRHIRenderQuery;
-struct FMetalCounterSample;
-class FMetalEventNode;
 
 struct FMetalBatchedPayloadObjects
 {
 	TArray<FMetalRHIRenderQuery*> OcclusionQueries;
 	TArray<FMetalRHIRenderQuery*> TimestampQueries;
-#if RHI_NEW_GPU_PROFILER == 0
-	TMap<FMetalEventNode*, TArray<FMetalCounterSamplePtr>> EventSampleCounters;
-#endif
 
 	bool IsEmpty() const
 	{
-		return TimestampQueries.Num() == 0 && OcclusionQueries.Num() == 0
-#if RHI_NEW_GPU_PROFILER == 0
-				&& EventSampleCounters.Num() == 0
-#endif
-		;
+		return TimestampQueries.Num() == 0 && OcclusionQueries.Num() == 0;
 	}
 };
 
@@ -197,19 +188,15 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 	TOptional<uint64> SubmissionTime;
 
 	FMetalBatchedPayloadObjects BatchedObjects;
-	
-	TMap<FMetalEventNode*, TArray<FMetalCounterSamplePtr>> EventSampleCounters;
 
 #if WITH_RHI_BREADCRUMBS
 	FRHIBreadcrumbRange BreadcrumbRange {};
 	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators {};
 #endif
 
-#if RHI_NEW_GPU_PROFILER
 	TOptional<FMetalTiming*> Timing;
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
-#endif
 
 	virtual ~FMetalPayload();
 

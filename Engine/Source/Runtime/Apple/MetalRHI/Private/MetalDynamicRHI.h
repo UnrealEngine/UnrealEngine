@@ -275,7 +275,6 @@ public:
 	// Called when the GPU has crashed. This function will not return.
 	void ProcessInterruptQueueOnGPUCrash();
 
-#if RHI_NEW_GPU_PROFILER
 	struct FMetalTimingArray : public TArray<TUniquePtr<FMetalTiming>, TInlineAllocator<GMetalMaxNumQueues>>
 	{
 		FMetalTiming* CreateNew(FMetalCommandQueue& Queue)
@@ -285,7 +284,6 @@ public:
 	};
 
 	FMetalTimingArray CurrentTimingPerQueue;
-#endif
 	
 	void InitializeSubmissionPipe();
 	void ShutdownSubmissionPipe();
@@ -306,9 +304,6 @@ public:
 private:
 	FMetalDevice* Device;
 	FTextureMemoryStats MemoryStats;
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FMetalRHICommandContext ImmediateContext;
-#endif
 	TMap<uint32, FVertexDeclarationRHIRef> VertexDeclarationCache;
 	TLockFreePointerListUnordered<FMetalRHICommandContext, PLATFORM_CACHE_LINE_SIZE> MetalCommandContextPool;
 	

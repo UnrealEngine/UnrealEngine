@@ -6,7 +6,6 @@
 
 #include "MetalCommandQueue.h"
 #include "MetalCommandBuffer.h"
-#include "MetalCommandList.h"
 #include "MetalDevice.h"
 #include "MetalFence.h"
 #include "MetalProfiler.h"
@@ -25,13 +24,11 @@ bool GMetalCommandBufferDebuggingEnabled = 0;
 
 #pragma mark - Public C++ Boilerplate -
 
-#if RHI_NEW_GPU_PROFILER
 FMetalTiming::FMetalTiming(FMetalCommandQueue& Queue) 
 	: Queue(Queue)
 	, EventStream(Queue.GetProfilerQueue())
 {
 }
-#endif
 
 FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const MaxNumCommandBuffers /* = 0 */)
 	: Device(MetalDevice)
@@ -203,7 +200,6 @@ void FMetalCommandQueue::InsertDebugCaptureBoundary(void)
 	CommandQueue->insertDebugCaptureBoundary();
 }
 
-#if RHI_NEW_GPU_PROFILER
 UE::RHI::GPUProfiler::FQueue FMetalCommandQueue::GetProfilerQueue() const
 {
 	UE::RHI::GPUProfiler::FQueue Queue;
@@ -215,4 +211,3 @@ UE::RHI::GPUProfiler::FQueue FMetalCommandQueue::GetProfilerQueue() const
 	
 	return Queue;
 }
-#endif

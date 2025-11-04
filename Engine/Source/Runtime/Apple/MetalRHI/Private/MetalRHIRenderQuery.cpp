@@ -150,9 +150,7 @@ FMetalQueryBufferRef FMetalQueryBufferPool::AcquireQueryBuffer(uint32_t NumOcclu
 		Buffer = Buffers.Pop();
 	}
 	else
-	{
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), BufferSize, MTL::ResourceStorageModeShared)));
-		
+	{		
 		MTL::ResourceOptions HazardTrackingMode = MTL::ResourceHazardTrackingModeUntracked;
 		static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 		if(bSupportsHeaps)

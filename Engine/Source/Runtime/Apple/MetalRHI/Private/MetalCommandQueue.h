@@ -9,14 +9,10 @@
 #include "Containers/LockFreeList.h"
 
 class FMetalCommandBuffer;
-class FMetalCommandList;
 class FMetalFence;
 class FMetalDevice;
-struct FMetalCounterSample;
 struct FMetalBreadcrumbEvent;
-class FMetalEventNode;
 
-#if RHI_NEW_GPU_PROFILER
 class FMetalTiming
 {
 public:
@@ -30,7 +26,6 @@ public:
 
 	FMetalTiming(FMetalCommandQueue& Queue);
 };
-#endif
 
 /**
  * FMetalCommandQueue:
@@ -122,16 +117,16 @@ public:
 	TArray<FMetalRHIRenderQuery*> TimestampQueries;
 	TArray<FMetalRHIRenderQuery*> OcclusionQueries;
 	TArray<FMetalCounterSamplePtr> CounterSamples;
-	
-#if RHI_NEW_GPU_PROFILER == 0
-	TMap<FMetalEventNode*, TArray<FMetalCounterSamplePtr>> EventSampleCounters;
-#endif
-	
-#if RHI_NEW_GPU_PROFILER
+
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
 	FMetalTiming* Timing = nullptr;
-#endif
 	
+	/**
+	 * Command buffer failure reporting function.
+	 * @param CompletedBuffer The buffer to check for failure.
+	 */
+	static void HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer);
+
 private:
 #pragma mark - Private Member Variables -
 	FMetalDevice& Device;

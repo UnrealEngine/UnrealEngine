@@ -9,13 +9,10 @@
 #include "MetalResources.h"
 #include "MetalViewport.h"
 #include "MetalDevice.h"
-#include "MetalCommandList.h"
 #include "MetalCommandEncoder.h"
 #include "MetalRHIRenderQuery.h"
 #include "MetalBindlessDescriptors.h"
 #include "RHICore.h"
-
-class FMetalEventNode;
 
 #if PLATFORM_VISIONOS
 namespace MetalRHIVisionOS
@@ -47,7 +44,7 @@ ENUM_CLASS_FLAGS(EMetalFlushFlags)
 class FMetalRHICommandContext : public IRHICommandContext
 {
 public:
-	FMetalRHICommandContext(FMetalDevice& Device, class FMetalProfiler* InProfiler);
+	FMetalRHICommandContext(FMetalDevice& Device);
 	virtual ~FMetalRHICommandContext();
 	
 	static inline FMetalRHICommandContext& Get(FRHICommandListBase& CmdList)
@@ -61,9 +58,6 @@ public:
 	void EndComputeEncoder();
 	void BeginBlitEncoder();
 	void EndBlitEncoder();
-	
-	/** Get the profiler pointer */
-	inline class FMetalProfiler* GetProfiler() const { return Profiler; }
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override;
 	
@@ -82,10 +76,6 @@ public:
 	
 	virtual void RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITexture* DestTextureRHI, const FRHICopyTextureInfo& CopyInfo) final override;
 	virtual void RHICopyBufferRegion(FRHIBuffer* DstBufferRHI, uint64 DstOffset, FRHIBuffer* SrcBufferRHI, uint64 SrcOffset, uint64 NumBytes) final override;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-    virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override;
-#endif
     
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
@@ -268,9 +258,6 @@ public:
 	// Inserts a command that blocks the GPU queue until the specified sync point is signaled.
 	void WaitSyncPoint(FMetalSyncPoint* SyncPoint);
 	
-	void StartTiming(class FMetalEventNode* EventNode);
-	void EndTiming(class FMetalEventNode* EventNode);
-	
 	void SynchronizeResource(MTL::Resource* Resource);
 	void SynchronizeTexture(MTL::Texture* Texture, uint32 Slice, uint32 Level);
 	
@@ -305,16 +292,6 @@ public:
         return GlobalUniformBuffers;
     }
 	
-	inline void SetProfiler(FMetalProfiler* InProfiler)
-	{
-		Profiler = InProfiler;
-	}
-	
-	inline FMetalProfiler* GetProfiler()
-	{
-		return Profiler;
-	}
-	
 	inline TSharedRef<FMetalQueryBufferPool, ESPMode::ThreadSafe> GetQueryBufferPool()
 	{
 		return QueryBuffer.ToSharedRef();
@@ -343,9 +320,7 @@ public:
 	void StartCommandBuffer();
 	void EndCommandBuffer();
 	
-#if RHI_NEW_GPU_PROFILER
 	void FlushProfilerStats();
-#endif
 	
 	void FlushCommands(EMetalFlushFlags Flags);
 	
@@ -354,10 +329,7 @@ protected:
 	
 	/** The wrapper around the device command-queue for creating & committing command buffers to */
 	FMetalCommandQueue& CommandQueue;
-	
-	/** The wrapper around command buffers for ensuring correct parallel execution order */
-	FMetalCommandList CommandList;
-	
+
 	FMetalCommandEncoder CurrentEncoder;
 	
 	/** The cache of all tracked & accessible state. */
@@ -367,9 +339,6 @@ protected:
 	TSharedPtr<FMetalQueryBufferPool, ESPMode::ThreadSafe> QueryBuffer;
 	
 	MTL::RenderPassDescriptor* RenderPassDesc = nullptr;
-	
-	/** Profiling implementation details. */
-	class FMetalProfiler* Profiler = nullptr;
 
 	TRefCountPtr<FMetalFence> CurrentEncoderFence;
 	uint64_t UploadSyncCounter = 0;

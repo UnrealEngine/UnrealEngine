@@ -6,7 +6,6 @@
 
 #include "MetalCommandEncoder.h"
 #include "MetalCommandBuffer.h"
-#include "MetalCommandList.h"
 #include "MetalRHIPrivate.h"
 #include "MetalShaderTypes.h"
 #include "MetalGraphicsPipelineState.h"
@@ -66,17 +65,14 @@ FString FMetalCommandData::ToString() const
 
 #pragma mark - Public C++ Boilerplate -
 
-FMetalCommandEncoder::FMetalCommandEncoder(FMetalDevice& MetalDevice, FMetalCommandList& CmdList)
-: Device(MetalDevice)
-, CommandList(CmdList)
-, RingBuffer(Device, EncoderRingBufferSize, BufferOffsetAlignment, FMetalCommandQueue::GetCompatibleResourceOptions((MTL::ResourceOptions)(MTL::ResourceHazardTrackingModeUntracked | BUFFER_RESOURCE_STORAGE_MANAGED)))
-, RenderPassDesc(nullptr)
-, EncoderFence(nullptr)
-#if ENABLE_METAL_GPUPROFILE
-, CommandBufferStats(nullptr)
-#endif
-, EncoderNum(0)
-, CmdBufIndex(0)
+FMetalCommandEncoder::FMetalCommandEncoder(FMetalDevice& MetalDevice, FMetalCommandQueue& CommandQueue)
+	: Device(MetalDevice)
+	, CommandQueue(CommandQueue)
+	, RingBuffer(Device, EncoderRingBufferSize, BufferOffsetAlignment, FMetalCommandQueue::GetCompatibleResourceOptions((MTL::ResourceOptions)(MTL::ResourceHazardTrackingModeUntracked | BUFFER_RESOURCE_STORAGE_MANAGED)))
+	, RenderPassDesc(nullptr)
+	, EncoderFence(nullptr)
+	, EncoderNum(0)
+	, CmdBufIndex(0)
 {
 	for (uint32 Frequency = 0; Frequency < uint32(MTL::FunctionTypeObject)+1; Frequency++)
 	{
@@ -242,20 +238,12 @@ void FMetalCommandEncoder::StartCommandBuffer(void)
 	if (!CommandBuffer)
 	{
 		CmdBufIndex++;
-		CommandBuffer = CommandList.GetCommandQueue().CreateCommandBuffer();
+		CommandBuffer = CommandQueue.CreateCommandBuffer();
 		
 		if (DebugGroups.Num())
 		{
 			CommandBuffer->GetMTLCmdBuffer()->setLabel(DebugGroups.Last());
 		}
-		
-	#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-		FMetalProfiler* Profiler = FMetalProfiler::GetProfiler();
-		if (Profiler)
-		{
-			CommandBufferStats = Profiler->AllocateCommandBuffer(CommandBuffer->GetMTLCmdBuffer(), 0);
-		}
-	#endif
 	}
 }
 	
@@ -298,16 +286,6 @@ void FMetalCommandEncoder::EndCommandBuffer(FMetalRHICommandContext* Context)
 		});
 	}
 #endif
-	
-#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-	if(CommandBufferStats)
-	{
-		CommandBufferStats->End(CommandBuffer->GetMTLCmdBuffer());
-		CommandBufferStats = nullptr;
-	}
-#endif
-	
-	CommandList.FinalizeCommandBuffer(CommandBuffer);
 	
 	CommandBuffer = nullptr;
 	EncoderNum = 0;
@@ -421,7 +399,7 @@ void FMetalCommandEncoder::BeginRenderCommandEncoding(FMetalCounterSampler* Samp
         }
 	}
 
-	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+	EncoderFence = CommandQueue.CreateFence(Label);
 }
 
 void FMetalCommandEncoder::BeginRenderCommandEncoding(MTL::RenderPassDescriptor* InRenderPassDesc, MTLParallelRenderCommandEncoderPtr ParallelEncoder)
@@ -448,7 +426,7 @@ void FMetalCommandEncoder::BeginRenderCommandEncoding(MTL::RenderPassDescriptor*
 		}
 	}
 
-	//EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+	//EncoderFence = CommandQueue.CreateFence(Label);
 }
 
 MTLParallelRenderCommandEncoderPtr FMetalCommandEncoder::BeginParallelRenderCommandEncoding(FMetalCounterSampler* Sampler)
@@ -507,7 +485,7 @@ MTLParallelRenderCommandEncoderPtr FMetalCommandEncoder::BeginParallelRenderComm
 		}
 	}
 
-	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+	EncoderFence = CommandQueue.CreateFence(Label);
 	
 	return ParallelRenderCommandEncoder;
 }
@@ -555,7 +533,7 @@ void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Dispatc
         }
 	}
 	
-	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+	EncoderFence = CommandQueue.CreateFence(Label);
 }
 
 void FMetalCommandEncoder::BeginBlitCommandEncoding(FMetalCounterSampler* Sampler)
@@ -598,7 +576,7 @@ void FMetalCommandEncoder::BeginBlitCommandEncoding(FMetalCounterSampler* Sample
         }
 	}
 	
-	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+	EncoderFence = CommandQueue.CreateFence(Label);
 }
 
 #if METAL_RHI_RAYTRACING
@@ -631,7 +609,7 @@ void FMetalCommandEncoder::BeginAccelerationStructureCommandEncoding(void)
 		}
 	}
 
-	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+	EncoderFence = CommandQueue.CreateFence(Label);
 }
 #endif // METAL_RHI_RAYTRACING
 
@@ -1021,13 +999,6 @@ void FMetalCommandEncoder::PopDebugGroup(void)
 #endif
 	}
 }
-
-#if ENABLE_METAL_GPUPROFILE
-FMetalCommandBufferStats* FMetalCommandEncoder::GetCommandBufferStats(void)
-{
-	return CommandBufferStats;
-}
-#endif
 
 #pragma mark - Public Render State Mutators -
 

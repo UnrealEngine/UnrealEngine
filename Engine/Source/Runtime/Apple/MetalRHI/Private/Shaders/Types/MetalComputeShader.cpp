@@ -117,7 +117,6 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
         MTLComputePipelineStatePtr Kernel;
 		MTL::ComputePipelineReflection* Reflection = nullptr;
 
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewComputePipeline: %d_%d"), SourceLen, SourceCRC)));
 #if METAL_DEBUG_OPTIONS
 		if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
 		{

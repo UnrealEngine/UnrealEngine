@@ -9,11 +9,9 @@
 #include "MetalProfiler.h"
 #include "MetalCounterSampler.h"
 
-class FMetalCommandList;
 class FMetalCommandQueue;
 class FMetalGraphicsPipelineState;
 class FMetalDevice;
-struct FMetalCommandBufferStats;
 class FMetalRHICommandContext;
 class FMetalShaderPipeline;
 typedef TSharedPtr<FMetalShaderPipeline, ESPMode::ThreadSafe> FMetalShaderPipelinePtr;
@@ -151,7 +149,7 @@ public:
 #pragma mark - Public C++ Boilerplate -
 
 	/** Default constructor */
-	FMetalCommandEncoder(FMetalDevice& Device, FMetalCommandList& CmdList);
+	FMetalCommandEncoder(FMetalDevice& Device, FMetalCommandQueue& CommandQueue);
 	
 	/** Release Function */
 	void Release(void);
@@ -322,11 +320,6 @@ public:
 	
 	/* Pop the latest named string off of the stack. */
 	void PopDebugGroup(void);
-	
-#if ENABLE_METAL_GPUPROFILE
-	/* Get the command-buffer stats object. */
-	FMetalCommandBufferStats* GetCommandBufferStats(void);
-#endif
 
 #pragma mark - Public Render State Mutators -
 
@@ -602,7 +595,7 @@ public:
 	
 #pragma mark - Private Member Variables -
 	FMetalDevice& Device;
-	FMetalCommandList& CommandList;
+	FMetalCommandQueue& CommandQueue;
 
 	FMetalBufferBindings ShaderBuffers[int(MTL::FunctionTypeObject)+1];
 	
@@ -625,9 +618,6 @@ public:
 #endif // METAL_RHI_RAYTRACING
 	
 	TRefCountPtr<FMetalFence> EncoderFence;
-#if ENABLE_METAL_GPUPROFILE
-	FMetalCommandBufferStats* CommandBufferStats;
-#endif
 
 	TArray<NS::String*> DebugGroups;
     

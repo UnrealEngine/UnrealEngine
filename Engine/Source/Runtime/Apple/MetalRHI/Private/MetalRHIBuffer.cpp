@@ -258,8 +258,7 @@ void FMetalRHIBuffer::AllocateBuffer()
 	Buffer = Device.CreatePooledBuffer(ArgsCPU);
 #else
 	NS::UInteger Options = (((NS::UInteger) Mode) << MTL::ResourceStorageModeShift);
-	
-	METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), AllocSize, Options)));
+
 	// Allocate one.
 	MTL::Buffer* BufferPtr = Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options);
 	Buffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));

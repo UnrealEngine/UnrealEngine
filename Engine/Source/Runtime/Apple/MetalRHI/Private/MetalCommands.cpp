@@ -297,8 +297,6 @@ void FMetalRHICommandContext::RHIDispatchComputeShader(uint32 ThreadGroupCountX,
 	TRefCountPtr<FMetalComputeShader> ComputeShader = StateCache.GetComputeShader();
 	check(ComputeShader);
 	
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeDispatch(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
-	
 	MTL::Size ThreadgroupCounts = MTL::Size(ComputeShader->NumThreadsX, ComputeShader->NumThreadsY, ComputeShader->NumThreadsZ);
 	check(ComputeShader->NumThreadsX > 0 && ComputeShader->NumThreadsY > 0 && ComputeShader->NumThreadsZ > 0);
 	MTL::Size Threadgroups = MTL::Size(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
@@ -343,8 +341,7 @@ void FMetalRHICommandContext::RHIDispatchIndirectComputeShader(FRHIBuffer* Argum
 			
 			TRefCountPtr<FMetalComputeShader> ComputeShader = StateCache.GetComputeShader();
 			check(ComputeShader);
-			
-			METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeDispatch(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
+
 			MTL::Size ThreadgroupCounts = MTL::Size(ComputeShader->NumThreadsX, ComputeShader->NumThreadsY, ComputeShader->NumThreadsZ);
 			check(ComputeShader->NumThreadsX > 0 && ComputeShader->NumThreadsY > 0 && ComputeShader->NumThreadsZ > 0);
 
@@ -970,7 +967,6 @@ void FMetalRHICommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 Nu
 	else
 #endif
 	{
-		METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeDraw(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__, NumPrimitives, NumVertices, NumInstances));
 		CurrentEncoder.GetRenderCommandEncoder()->drawPrimitives(TranslatePrimitiveType(PrimitiveType), BaseVertexIndex, NumVertices, NumInstances);
 	}
 }
@@ -1007,7 +1003,6 @@ void FMetalRHICommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffe
 		else
 #endif
 		{
-			METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeDraw(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__, 1, 1, 1));
 			CurrentEncoder.GetRenderCommandEncoder()->drawPrimitives(TranslatePrimitiveType(PrimitiveType),
 																	 TheBackingBuffer->GetMTLBuffer(), TheBackingBuffer->GetOffset() + ArgumentOffset);
 		}
@@ -1152,8 +1147,7 @@ void FMetalRHICommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI
 #endif
 	{
 		FMetalBufferPtr IndexBufferPtr = IndexBuffer->GetCurrentBuffer();
-		
-		METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeDraw(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__, NumPrimitives, NumVertices, NumInstances));
+
 		if (GRHISupportsBaseVertexIndex && GRHISupportsFirstInstance)
 		{
 			CurrentEncoder.GetRenderCommandEncoder()->drawIndexedPrimitives(TranslatePrimitiveType(PrimitiveType), NumIndices,
@@ -1218,12 +1212,14 @@ void FMetalRHICommandContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexB
 		else
 #endif
 		{
-			METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeDraw(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__, 1, 1, 1));
-			CurrentEncoder.GetRenderCommandEncoder()->drawIndexedPrimitives(TranslatePrimitiveType(PrimitiveType), 															IndexBuffer->GetIndexType(),
-																			TheBackingIndexBuffer->GetMTLBuffer(),
-																			TheBackingIndexBuffer->GetOffset(),
-																			TheBackingBuffer->GetMTLBuffer(), 
-																			TheBackingBuffer->GetOffset() + ArgumentOffset);
+			CurrentEncoder.GetRenderCommandEncoder()->drawIndexedPrimitives(
+				TranslatePrimitiveType(PrimitiveType),
+				IndexBuffer->GetIndexType(),
+				TheBackingIndexBuffer->GetMTLBuffer(),
+				TheBackingIndexBuffer->GetOffset(),
+				TheBackingBuffer->GetMTLBuffer(), 
+				TheBackingBuffer->GetOffset() + ArgumentOffset
+			);
 		}
 	}
 	else

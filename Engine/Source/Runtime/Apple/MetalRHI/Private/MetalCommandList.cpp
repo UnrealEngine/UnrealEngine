@@ -4,7 +4,6 @@
 	MetalCommandList.cpp: Metal command buffer list wrapper.
 =============================================================================*/
 
-#include "MetalCommandList.h"
 #include "MetalRHIPrivate.h"
 #include "MetalShaderTypes.h"
 #include "MetalGraphicsPipelineState.h"
@@ -17,14 +16,6 @@
 #if PLATFORM_IOS
 extern bool GIsSuspended;
 #endif
-
-FMetalCommandList::FMetalCommandList(FMetalCommandQueue& InCommandQueue)
-	: CommandQueue(InCommandQueue)
-{}
-
-FMetalCommandList::~FMetalCommandList(void)
-{
-}
 	
 #pragma mark - Public Command List Mutators -
 
@@ -182,7 +173,7 @@ static __attribute__ ((optnone)) void HandleIntelMetalCommandBufferError(MTL::Co
 	HandleMetalCommandBufferError(CompletedBuffer);
 }
 
-void FMetalCommandList::HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer)
+void FMetalCommandQueue::HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer)
 {
 	if (CompletedBuffer->error()->domain()->isEqualToString(NS::String::string("MTLCommandBufferErrorDomain", NS::UTF8StringEncoding)))
 	{
@@ -203,16 +194,4 @@ void FMetalCommandList::HandleMetalCommandBufferFailure(MTL::CommandBuffer* Comp
 	{
 		ReportMetalCommandBufferFailure(CompletedBuffer, TEXT("Unknown"));
 	}
-}
-
-void FMetalCommandList::FinalizeCommandBuffer(FMetalCommandBuffer* Buffer)
-{
-#if RHI_NEW_GPU_PROFILER == 0
-	check(Buffer);
-	
-	FMetalCommandBufferTimer& Timer = FMetalCommandBufferTimer::GetFrameBufferTimer();
-	Timer.Submit();
-	
-	Buffer->SetTimer(&Timer);
-#endif
 }

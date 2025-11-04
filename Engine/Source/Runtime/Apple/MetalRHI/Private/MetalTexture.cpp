@@ -1031,10 +1031,6 @@ void FMetalSurface::UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext*
 	}
 	
 	FMetalDynamicRHI::Get().DeferredDelete(Source);
-	
-#if STATS
-	GMetalTexturePageOnTime += (FPlatformTime::Cycles64() - Start);
-#endif
 }
 
 FRHILockTextureResult FMetalSurface::Lock(const FRHILockTextureArgs& Arguments, bool bSingleLayer)

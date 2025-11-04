@@ -2170,7 +2170,6 @@ void FMetalStateCache::FlushVisibilityResults(FMetalCommandEncoder& CommandEncod
 	{
 		MTL::BlitCommandEncoder* Encoder = CommandEncoder.GetBlitCommandEncoder();
 
-		METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CommandEncoder.GetCommandBufferStats(), __FUNCTION__));
         Encoder->synchronizeResource(VisibilityResults->Buffer->GetMTLBuffer());
 		VisibilityWritten = 0;
 	}

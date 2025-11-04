@@ -1084,7 +1084,6 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 		}
 
 		{
-			METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewRenderPipeline: %s"), TEXT("")/**FString([RenderPipelineDesc.GetPtr() description])*/)));
 			RelatePipelineStateToCache(RenderPipelineDesc.get(), &RenderOption);
             
 #if METAL_DEBUG_OPTIONS
@@ -1184,7 +1183,6 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 
         {
             NS::Error* RenderError = nullptr;
-            METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewMeshRenderPipeline: %s"), TEXT("")/**FString([RenderPipelineDesc.GetPtr() description])*/)));
 #if 0
             // Binary Archive does not support Mesh shaders...
             RelatePipelineStateToCache(MeshPipelineDesc, &RenderOption);
@@ -1263,7 +1261,6 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 
         {
             NS::Error* RenderError;
-            METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewMeshRenderPipeline: %s"), TEXT("")/**FString([RenderPipelineDesc.GetPtr() description])*/)));
 #if 0
             // Binary Archive does not support Mesh shaders...
             RelatePipelineStateToCache(MeshPipelineDesc, &RenderOption);

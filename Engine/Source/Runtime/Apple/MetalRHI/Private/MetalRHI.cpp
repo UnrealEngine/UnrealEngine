@@ -194,9 +194,6 @@ static void VerifyMetalCompiler()
 
 FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	: Device(FMetalDevice::CreateDevice())
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, ImmediateContext(*Device, nullptr)
-#endif
 {
 	check(Singleton == nullptr);
 	Singleton = this;
@@ -1197,16 +1194,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	
 	GIsMetalInitialized = true;
 
-#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-	FMetalProfiler* Profiler = FMetalProfiler::CreateProfiler(ImmediateContext);
-	ImmediateContext.SetProfiler(Profiler);
-	
-	if (Profiler)
-	{
-		Profiler->BeginFrame();
-	}
-#endif
-
 #if METAL_USE_METAL_SHADER_CONVERTER
 	CompilerInstance = IRCompilerCreate();
 #endif
@@ -1236,10 +1223,6 @@ FMetalDynamicRHI::~FMetalDynamicRHI()
 #if METAL_USE_METAL_SHADER_CONVERTER
     IRCompilerDestroy(CompilerInstance);
 #endif
-
-#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-	FMetalProfiler::DestroyProfiler();
-#endif
 }
 
 FDynamicRHI::FRHICalcTextureSizeResult FMetalDynamicRHI::RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex)
@@ -1268,32 +1251,12 @@ void FMetalDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;
 
-		
-#if RHI_NEW_GPU_PROFILER == 0
-		FMetalCommandBufferTimer::ResetFrameBufferTimings();
-#if ENABLE_METAL_GPUPROFILE
-		Contexts[ERHIPipeline::Graphics]->GetProfiler()->EndFrame();
-#endif
-#endif
-
 #if METAL_RHI_RAYTRACING
 		Device->UpdateRayTracing(*Contexts[ERHIPipeline::Graphics]);
 #endif // METAL_RHI_RAYTRACING
 	});
 
 	FDynamicRHI::RHIEndFrame_RenderThread(RHICmdList);
-
-	RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Metal BeginFrame"),
-		[this](FMetalContextArray const& Contexts)
-	{
-		MTL_SCOPED_AUTORELEASE_POOL;
-		
-#if ENABLE_METAL_GPUPROFILE
-#if RHI_NEW_GPU_PROFILER == 0
-		Contexts[ERHIPipeline::Graphics]->GetProfiler()->BeginFrame();
-#endif
-#endif
-	});
 }
 
 void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
@@ -1302,7 +1265,6 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	Device->IncrementFrameRHIThread();
     Device->GarbageCollect();
 
-#if RHI_NEW_GPU_PROFILER	
 	// Close the previous frame's timing and start a new one
 	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()
 	{
@@ -1333,7 +1295,6 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		#endif
 		);
 	});
-#endif
 	
 	// Pump the interrupt queue to gather completed events
 	// (required if we're not using an interrupt thread).
@@ -1343,33 +1304,24 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 #if WITH_RHI_BREADCRUMBS
 void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
-	const TCHAR* NameStr = nullptr;
-	FRHIBreadcrumb::FBuffer Buffer;
-	auto GetNameStr = [&]()
-	{
-		if (!NameStr)
-		{
-			NameStr = Breadcrumb->GetTCHAR(Buffer);
-		}
-		return NameStr;
-	};
-
+#if ENABLE_METAL_GPUEVENTS
 	if (ShouldEmitBreadcrumbs())
 	{
-#if ENABLE_METAL_GPUEVENTS
 		MTL_SCOPED_AUTORELEASE_POOL;
 		{
 			// @todo dev-pr avoid TCHAR -> ANSI conversion
-			CurrentEncoder.PushDebugGroup(NS::String::string(TCHAR_TO_UTF8(GetNameStr()), NS::UTF8StringEncoding));
+			FRHIBreadcrumb::FBuffer Buffer;
+			TCHAR const* Name = Breadcrumb->GetTCHAR(Buffer);
+
+			CurrentEncoder.PushDebugGroup(NS::String::string(TCHAR_TO_UTF8(Name), NS::UTF8StringEncoding));
 		}
-#endif
 	}
+#endif
 
 #if ENABLE_METAL_GPUPROFILE
-#if RHI_NEW_GPU_PROFILER
-	if(!CurrentEncoder.IsParallelEncoding())
+	if (!CurrentEncoder.IsParallelEncoding())
 	{
-		if(!CurrentEncoder.GetCommandBuffer())
+		if (!CurrentEncoder.GetCommandBuffer())
 		{
 			StartCommandBuffer();
 		}
@@ -1377,7 +1329,7 @@ void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcru
 		FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
 		
 		// Can't process breadcrumbs if we are within a render pass
-		if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
+		if (Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
 		{
 			FMetalBreadcrumbEvent& Event = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
 			Event.TimestampTOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb).GPUTimestampTOP;
@@ -1385,20 +1337,13 @@ void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcru
 			CmdBuffer->BeginBreadcrumb(Breadcrumb);
 		}
 	}
-#else
-	if (Profiler && Profiler->IsProfilingGPU())
-	{
-		Profiler->PushEvent(GetNameStr(), FColor::White);
-	}
-#endif
 #endif
 }
 
 void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
 #if ENABLE_METAL_GPUPROFILE
-#if RHI_NEW_GPU_PROFILER
-	if(!CurrentEncoder.IsParallelEncoding())
+	if (!CurrentEncoder.IsParallelEncoding())
 	{
 		if(!CurrentEncoder.GetCommandBuffer())
 		{
@@ -1407,7 +1352,7 @@ void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb
 		
 		FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
 		
-		if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
+		if (Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
 		{
 			FMetalBreadcrumbEvent& Event = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
 			Event.TimestampBOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb).GPUTimestampBOP;
@@ -1416,23 +1361,17 @@ void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb
 			CmdBuffer->EndBreadcrumb(Breadcrumb);
 		}
 	}
-#else
-	if (Profiler && Profiler->IsProfilingGPU())
-	{
-		Profiler->PopEvent();
-	}
-#endif
 #endif
 
+#if ENABLE_METAL_GPUEVENTS
 	if (ShouldEmitBreadcrumbs())
 	{
-#if ENABLE_METAL_GPUEVENTS
 		MTL_SCOPED_AUTORELEASE_POOL;
 		{
 			CurrentEncoder.PopDebugGroup();
 		}
-#endif
 	}
+#endif
 }
 #endif // WITH_RHI_BREADCRUMBS
 
@@ -1553,20 +1492,12 @@ MTL::Device* FMetalDynamicRHI::RHIGetDevice()
 
 void* FMetalDynamicRHI::RHIGetNativeGraphicsQueue()
 {
-#if RHI_NEW_GPU_PROFILER
 	return nullptr;
-#else
-	return ImmediateContext.GetCommandQueue().GetQueue();
-#endif
 }
 
 void* FMetalDynamicRHI::RHIGetNativeComputeQueue()
 {
-#if RHI_NEW_GPU_PROFILER
 	return nullptr;
-#else
-	return ImmediateContext.GetCommandQueue().GetQueue();
-#endif
 }
 
 uint16 FMetalDynamicRHI::RHIGetPlatformTextureMaxSampleCount()
@@ -1620,13 +1551,9 @@ void FMetalDynamicRHI::RHIBlockUntilGPUIdle()
 
 IRHICommandContext* FMetalDynamicRHI::RHIGetDefaultContext()
 {
-#if RHI_NEW_GPU_PROFILER
 	// There is no "default"/"immediate" context in Metal now, just return a regular (i.e. parallel) RHI context.
 	// Forward this call through the GDynamicRHI pointer so the validation layer can still do its per-context setup.
 	return static_cast<IRHICommandContext*>(&GDynamicRHI->RHIGetCommandContext(ERHIPipeline::Graphics)->GetLowestLevelContext());
-#else
-	return &ImmediateContext;
-#endif
 }
 
 IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
@@ -1636,7 +1563,7 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
 	if (!Context)
 	{
-		Context = new FMetalRHICommandContext(*Device, nullptr);
+		Context = new FMetalRHICommandContext(*Device);
 	}
 	
 	Context->ResetContext();
@@ -1651,7 +1578,7 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelR
 	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
 	if (!Context)
 	{
-		Context = new FMetalRHICommandContext(*Device, nullptr);
+		Context = new FMetalRHICommandContext(*Device);
 	}
 	
 	Context->ResetContext();
