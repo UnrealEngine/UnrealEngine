@@ -80,6 +80,13 @@ public:
 	 */
 	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0", ForceUnits = "cm/s"))
 	float TerminalVerticalSpeed;
+
+protected:
+
+	/*
+	* To allow other modes disable gravity
+	*/
+	uint8 bIgnoreGravity = 0;
 };
 
 #undef UE_API

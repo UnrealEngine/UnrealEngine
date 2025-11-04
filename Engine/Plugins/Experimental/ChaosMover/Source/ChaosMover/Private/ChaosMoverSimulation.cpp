@@ -897,6 +897,11 @@ void UChaosMoverSimulation::AddEvent(TSharedPtr<FMoverSimulationEventData> Event
 	}
 }
 
+const TArray<TSharedPtr<FMoverSimulationEventData>>& UChaosMoverSimulation::GetEvents() const
+{
+	return Events;
+}
+
 void UChaosMoverSimulation::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
 {
 	if (const FMovementModeChangedEventData* ModeChangedEventData = EventData.CastTo<FMovementModeChangedEventData>())
