@@ -1,10 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GizmoElementDashedLine.h"
-
 #include "BaseGizmos/GizmoMath.h"
 #include "BaseGizmos/GizmoUtil.h"
-#include "EditorGizmos/EditorGizmoMath.h"
 #include "Math/Ray.h"
 #include "Math/UnrealMathUtility.h"
 #include "PrimitiveDrawingUtils.h"
@@ -17,33 +15,88 @@ void UGizmoElementDashedLine::Render(IToolsContextRenderAPI* RenderAPI, const FR
 	{
 		return;
 	}
-	
+
 	FRenderTraversalState CurrentRenderState(RenderState);
 	const bool bVisibleViewDependent = UpdateRenderState(RenderAPI, Base, CurrentRenderState);
 
 	if (bVisibleViewDependent)
 	{
-		ComputeProjectedVertices(RenderState.LocalToWorldTransform, RenderAPI->GetSceneView(), CurrentRenderState.PixelToWorldScale);
-
-		const FSceneView* View = RenderAPI->GetSceneView();
-		if (!ensure(View))
+		if (const UMaterialInterface* UseMaterial = CurrentRenderState.GetCurrentMaterial())
 		{
-			return;
-		}
+			const double ScaledLength = Length / CurrentRenderState.PixelToWorldScale;
 
-		const float CurrentLineThickness = GetCurrentLineThickness(View->IsPerspectiveProjection(), View->FOV);
-		const FColor LineColor = CurrentRenderState.GetCurrentLineColor().ToFColor(true);
+			// Line is too small to draw
+			if (FMath::IsNearlyZero(ScaledLength))
+			{
+				return;
+			}
 
-		// Boost depth bias for lines to avoid z-fighting with the fill (of this or other elements)
-		const float LineDepthBias = 1.0f + CurrentLineThickness;
+			const FQuat Rotation = FRotationMatrix::MakeFromZ(Direction).ToQuat();
+			const double HalfLength = ScaledLength * 0.5;
+			const FVector OriginOffset = Direction * HalfLength;
 
-		FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
+			const FTransform RenderLocalToWorldTransform = FTransform(Rotation, OriginOffset)
+														 * CurrentRenderState.LocalToWorldTransform;
+			const FMatrix RenderLocalToWorldMatrix = RenderLocalToWorldTransform.ToMatrixWithScale()
+												   * CurrentRenderState.SafeFlattenMatrix();
 
-		for (int32 VertexIndex = 0; VertexIndex < ProjectedVertices.Num() - 1; VertexIndex += 2)
-		{
-			const FVector& A = ProjectedVertices[VertexIndex];
-			const FVector& B = ProjectedVertices[VertexIndex + 1];
-			PDI->DrawLine(A, B, LineColor, SDPG_Foreground, CurrentLineThickness, LineDepthBias, bScreenSpaceLine);
+			const FVector WorldOrigin = CurrentRenderState.LocalToWorldTransform.GetLocation();
+			const FVector WorldDirection = CurrentRenderState.LocalToWorldTransform.TransformVectorNoScale(Direction);
+			const double WorldLength = ScaledLength * CurrentRenderState.LocalToWorldTransform.GetScale3D().X;
+
+			// Get screen-space endpoints (used for visibility and for reparameterization, both world and screen-space)
+			FVector ScreenStartPoint, ScreenEndPoint;
+			double LineFractionInView = 1.0;
+
+			GizmoMath::GetScreenSpaceLineStartEnd(
+				RenderAPI->GetSceneView(), WorldOrigin, WorldDirection, WorldLength, ScreenStartPoint, ScreenEndPoint, LineFractionInView
+			);
+
+			GizmoMath::FDashLineSettings DashLineSettings;
+			DashLineSettings.MaterialInterface = UseMaterial;
+			DashLineSettings.Radius = GetLineThickness();
+			DashLineSettings.Color = CurrentRenderState.GetCurrentVertexColor().ToFColor(true);
+			DashLineSettings.RenderLocalToWorldMatrix = RenderLocalToWorldMatrix;
+			DashLineSettings.DashGapLength = DashGapLength;
+			DashLineSettings.DashLength = DashLength;
+			DashLineSettings.ScreenStartPoint = ScreenStartPoint;
+			DashLineSettings.ScreenEndPoint = ScreenEndPoint;
+			DashLineSettings.ScaledLength = ScaledLength;
+			DashLineSettings.LineFractionInView = LineFractionInView;
+			DashLineSettings.NumSides = 3;
+
+			if (bScreenSpaceLine)
+			{
+				// Screen-space dashed: need to reparameterize screen fractions -> world fractions and scale radii per segment, only used in screen-space path
+				DashLineSettings.TotalLength = FVector2D::Distance(FVector2D(ScreenStartPoint), FVector2D(ScreenEndPoint));
+				DashLineSettings.ParamToWorldFunction =
+					[StartDepth = ScreenStartPoint.Z, EndDepth = ScreenEndPoint.Z](const double& InParam)
+				{
+					// Converts a screen-space fraction (0-1) to a world-space fraction (0-1), so that, for example,
+					// the mid-point will appear to correctly to the viewer even if it's not the actual world-space mid-point.
+
+					// Clamp screen fraction to normalized range
+					const double ClampedParam = FMath::Clamp(InParam, 0.0, 1.0);
+
+					return (ClampedParam * StartDepth) / (((1.0 - ClampedParam) * EndDepth) + (ClampedParam * StartDepth));
+				};
+
+				DashLineSettings.ParamToRadiusScaleFunction =
+					[StartDepth = ScreenStartPoint.Z, EndDepth = ScreenEndPoint.Z](const double& InParam)
+				{
+					return GizmoMath::GetPixelToWorldScaleAtScreenFraction(StartDepth, EndDepth, InParam);
+				};
+
+				GizmoMath::BuildDashedLine(RenderAPI->GetPrimitiveDrawInterface(), DashLineSettings);
+			}
+			else
+			{
+				DashLineSettings.TotalLength = ScaledLength * LineFractionInView;
+				DashLineSettings.ParamToWorldFunction = [](const double& InParam) { return InParam; }; // Linear mapping in world-space
+				DashLineSettings.ParamToRadiusScaleFunction = [](const double&) { return 1.0; }; // Constant radius in world-space
+
+				GizmoMath::BuildDashedLine(RenderAPI->GetPrimitiveDrawInterface(), DashLineSettings);
+			}
 		}
 	}
 }

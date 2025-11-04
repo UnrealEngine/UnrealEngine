@@ -163,5 +163,78 @@ namespace GizmoMath
 	 * @return Orthogonal vector
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API FVector GetOrthogonalVector(const FVector& V);
-}
 
+	/**
+	 * Helper struct used to pass parameters to the BuildDashedLine method.
+	 * Also defines unique behavior for building dashes, which differs between world and screen-space.
+	 */
+	struct FDashLineSettings
+	{
+		/** Total length of the line. */
+		double TotalLength = 0.0;
+
+		/** Scaled Line length, e.g. matching pixel to world scale */
+		double ScaledLength;
+
+		/** Converts the given parameter along the length (0-1) to a world fraction. */
+		TFunction<double(const double& InParam)> ParamToWorldFunction;
+
+		/** Returns the radius scale at the given param (0-1) */
+		TFunction<double(const double& InParam)> ParamToRadiusScaleFunction;
+
+		/** Dashes length */
+		float DashLength = 10.0f;
+
+		/** Length of gaps between dashes */
+		float DashGapLength = 5.0f;
+
+		/** Start point of the line */
+		FVector ScreenStartPoint;
+
+		/** End point of the line */
+		FVector ScreenEndPoint;
+
+		/** Resolution of the cylinder used to render the line - 3 or more vertices required */
+		int32 NumSides = 32;
+
+		/** Arbitrary maximum to prevent overflow in the case of very long cylinders */
+		int32 MaxNumDashes = 512;
+
+		/** Reflects the fraction of the line (in world space) that's visible - e.g. 0.5 means half of the line is visible */
+		double LineFractionInView = 1.0;
+
+		/** Radius of the line */
+		float Radius = 1.0f;
+
+		/** Color of the line */
+		FColor Color;
+
+		/** The local to world matrix which will be applied to the line geometry vertices */
+		FMatrix RenderLocalToWorldMatrix;
+
+		/** The material interface used by the line */
+		const UMaterialInterface* MaterialInterface;
+	};
+
+	/**
+	 * Get the screen-space start and end for the given line (from origin, direction, length). Z is depth from view, XY
+	 * are in pixel space. OutClampedWorldFraction is used when one or more of the end points is beyond the view bounds,
+	 * and reflects the fraction of the line (in world space) that's visible, ie. if only 50% of the line is within the
+	 * viewport, this will return 0.5.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API void GetScreenSpaceLineStartEnd(
+		const FSceneView* InSceneView,
+		const FVector& InLineOrigin,
+		const FVector& InLineDirection,
+		const double& InLineLength,
+		FVector& OutScreenStartPoint,
+		FVector& OutScreenEndPoint,
+		double& OutClampedWorldFraction
+	);
+
+	INTERACTIVETOOLSFRAMEWORK_API double GetPixelToWorldScaleAtScreenFraction(
+		const double& InStartDepthInView, const double& InEndDepthInView, double InScreenFraction
+	);
+
+	INTERACTIVETOOLSFRAMEWORK_API void BuildDashedLine(FPrimitiveDrawInterface* InPDI, const FDashLineSettings& InDashSettings);
+}

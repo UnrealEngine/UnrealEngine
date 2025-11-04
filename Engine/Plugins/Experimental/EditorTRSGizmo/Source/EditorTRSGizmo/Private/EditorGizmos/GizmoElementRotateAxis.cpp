@@ -6,20 +6,15 @@
 #include "BaseGizmos/GizmoElementCircle.h"
 #include "BaseGizmos/GizmoElementCylinder.h"
 #include "BaseGizmos/GizmoElementLineStrip.h"
-#include "BaseGizmos/GizmoElementRectangle.h"
 #include "BaseGizmos/GizmoElementTorus.h"
-#include "BaseGizmos/GizmoMath.h"
 #include "CircleTypes.h"
 #include "EditorGizmoElementSharedPrivate.h"
 #include "EditorGizmos/EditorGizmoMath.h"
 #include "EditorGizmos/GizmoElementWidget.h"
 #include "EditorGizmos/GizmoRotationUtil.h"
-#include "EditorInteractiveToolsFrameworkStyle.h"
 #include "GizmoElementDashedLine.h"
-#include "GizmoElementRoundedRectangle.h"
 #include "GizmoElementValueWidget.h"
 #include "Math/UnitConversion.h"
-#include "SGizmoCursor.h"
 #include "ToolDataVisualizer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGizmoElementRotateAxis, Log, All);
@@ -514,7 +509,6 @@ void UGizmoElementRotateAxis::Setup(
 		OriginToCursorLineElement->SetBase(FVector::ZeroVector);
 		OriginToCursorLineElement->SetDirection(FVector::UpVector);
 		OriginToCursorLineElement->SetScreenSpaceLine(true);
-		OriginToCursorLineElement->SetVertexColor(FLinearColor::Black);
 
 		OriginToCursorLineElement->SetViewAlignType(EGizmoElementViewAlignType::None);
 
@@ -849,6 +843,8 @@ void UGizmoElementRotateAxis::ApplyStyle()
 
 		OriginToCursorLineElement->SetHoverVertexColor(Style.CursorColor);
 		OriginToCursorLineElement->SetInteractVertexColor(Style.CursorColor);
+
+		OriginToCursorLineElement->SetInteractMaterial(Style.VertexColorMaterial);
 
 		OriginToCursorLineElement->SetLineColor(FLinearColor::Black);
 		OriginToCursorLineElement->SetHoverLineColor(FLinearColor::Black);
