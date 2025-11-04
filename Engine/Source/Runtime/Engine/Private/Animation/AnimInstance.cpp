@@ -117,6 +117,23 @@ namespace MontageCVars
 		TEXT("Whether we should flush all completed montages IMMEDIATELY when a new montage stomps the group. Use this to prevent accumulating montages when animation tick is paused, and firing all at once when we unpause."));
 }
 
+namespace UE::Anim::Private
+{
+	static int32 NextNotifyInstanceID = 0;
+	static int32 GetNextNotifyInstanceID()
+	{
+		if (NextNotifyInstanceID == TNumericLimits<int32>::Max())
+		{
+			NextNotifyInstanceID = 0;
+			return NextNotifyInstanceID;
+		}
+		else
+		{
+			return NextNotifyInstanceID++;
+		}
+	}
+}
+
 /** Used to determine notify dispatch behaviour when sources (montage, anim graph) may tick at different times within a frame. */
 enum class EAnimNotifyDispatchPolicy : int32
 {
@@ -1755,11 +1772,17 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode M
 				if (const bool bIsNotifyStateAlreadyActive = ActiveAnimNotifyState.Find(*AnimNotifyEvent, ExistingItemIndex))
 				{
 					check(ActiveAnimNotifyState.Num() == ActiveAnimNotifyEventReference.Num());
+
+					// Notify already exists, so we should re-use the same Instance ID.
+					NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(ActiveAnimNotifyEventReference[ExistingItemIndex].GetNotifyInstanceID());
 					ActiveAnimNotifyState.RemoveAtSwap(ExistingItemIndex, EAllowShrinking::No);
 					ActiveAnimNotifyEventReference.RemoveAtSwap(ExistingItemIndex, EAllowShrinking::No);
 				}
 				else
 				{
+					// New notify. Generate unique ID for this instance.
+					NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(UE::Anim::Private::GetNextNotifyInstanceID());
+
 					NotifyStateBeginEvent.Add(AnimNotifyEvent);
 					NotifyStateBeginEventReference.Add(&NotifyQueue.AnimNotifies[Index]);
 				}
@@ -1891,6 +1914,7 @@ void UAnimInstance::TriggerSingleAnimNotify(FAnimNotifyEventReference& EventRefe
 			{
 				// Implemented notify: just call Notify. UAnimNotify will forward this to the event which will do the work.
 				TRACE_ANIM_NOTIFY(this, *AnimNotifyEvent, Event);
+				EventReference.SetNotifyInstanceID(UE::Anim::Private::GetNextNotifyInstanceID());
 				AnimNotifyEvent->Notify->Notify(GetSkelMeshComponent(), Cast<UAnimSequenceBase>(AnimNotifyEvent->Notify->GetOuter()), EventReference);
 			}
 		}

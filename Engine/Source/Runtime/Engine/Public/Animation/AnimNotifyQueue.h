@@ -115,6 +115,11 @@ struct FAnimNotifyEventReference
 		return bActiveContext;
 	}
 
+	// NotifyInstanceID is generated when we dispatch the NotifyBegin/Notify call.
+	// In the case of a non-unique/existing Notify, we re-use/propagate the ID from the previous notify. 
+	int32 GetNotifyInstanceID() const { return NotifyInstanceID; }
+	void SetNotifyInstanceID(int32 InNewInstanceID) { NotifyInstanceID = InNewInstanceID; }
+
 private:
 	// Context data gleaned from the tick record
 	TSharedPtr<TArray<TUniquePtr<const UE::Anim::IAnimNotifyEventContextDataInterface>>> ContextData;
@@ -130,6 +135,10 @@ private:
 
 	// The recorded time from the tick record that this notify event was fired at
 	float CurrentAnimTime = 0.0f;
+
+	// Unique per-notify instance ID. This gets populated before firing the notifies and should only be used after when notifies are actually fired.
+	UPROPERTY(transient, Category=Notifies, BlueprintReadOnly, meta=(AllowPrivateAccess="true"))
+	int32 NotifyInstanceID = INDEX_NONE;
 
 	// Whether the context this notify was fired from is active or not (active == not blending out).
 	bool bActiveContext = false;

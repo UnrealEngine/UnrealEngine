@@ -27,6 +27,15 @@ public:
 	static ENGINE_API bool NotifyStateReachedEnd(const FAnimNotifyEventReference& EventReference);
 
 	/**
+	* Get the start time for this notify. For a notify this is the trigger time.
+	*
+	* @param EventReference		The event to inspect
+	* @return the time in at which this notify started, relative to the owning asset i.e. play length.
+	*/
+	UFUNCTION(BlueprintPure, Category = "Utilities|Animation|Notifies" , meta = (ScriptMethod))
+	static ENGINE_API float GetNotifyStartTime(const FAnimNotifyEventReference& EventReference);
+
+	/**
 	 * Get the current anim notify time in seconds for when this notify was fired
 	 *
 	 * @param EventReference		The event to inspect
