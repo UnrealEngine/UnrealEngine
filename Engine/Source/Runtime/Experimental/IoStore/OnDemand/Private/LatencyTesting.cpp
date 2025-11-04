@@ -30,6 +30,7 @@ void LatencyTest(FAnsiStringView InUrl, FAnsiStringView InPath, uint32 TimeOutMs
 	}
 	
 	FConnectionPool Pool(PoolParams);
+	Pool.Resolve();
 
 	TAnsiStringBuilder<512> ConnectionDesc;
 	Pool.Describe(ConnectionDesc);
