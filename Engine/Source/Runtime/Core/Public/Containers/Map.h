@@ -7,6 +7,8 @@
 #include "Algo/Reverse.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
 #include "Containers/Set.h"
+#include "Containers/SparseSet.h"
+#include "Containers/CompactSet.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/StructBuilder.h"
