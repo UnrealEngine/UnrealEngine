@@ -626,9 +626,6 @@ void UUnrealEdEngine::AttemptModifiedPackageNotification()
 	FMessageLog EditorLog("EditorErrors");
 	if (PackagesDirtiedThisTick.Num() > 0 && !bIsCooking)
 	{
-		// Force source control state to be updated
-		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-
 		FString PackageName;
 		TArray<FString> Files;
 		TArray<TWeakObjectPtr<UPackage>> Packages;
@@ -649,9 +646,11 @@ void UUnrealEdEngine::AttemptModifiedPackageNotification()
 			}
 		}
 
-		if (Files.Num() > 0)
+		const bool bIsCheckoutPromptEnabled = GetDefault<UEditorLoadingSavingSettings>()->bPromptForCheckoutOnAssetModification;
+		if (bIsCheckoutPromptEnabled && Files.Num() > 0)
 		{
-			SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), SourceControlHelpers::AbsoluteFilenames(Files), EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateUObject(this, &UUnrealEdEngine::OnSourceControlStateUpdated, Packages));
+			// Force source control state to be updated
+			ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FUpdateStatus>(), SourceControlHelpers::AbsoluteFilenames(Files), EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateUObject(this, &UUnrealEdEngine::OnSourceControlStateUpdated, Packages));
 		}
 	}
 	
