@@ -35,10 +35,10 @@ public class LiveLinkHubTarget : TargetRules
 		EnablePlugins.AddRange(new string[]
 		{
 			"ACLPlugin",
+			"AudioCaptureTimecodeProvider",
 			"LiveLink",
 			"LiveLinkHub",
 			"PluginBrowser",
-
 			"LiveLinkCamera",
 			"LiveLinkLens",
 			"LensComponent",
@@ -63,6 +63,7 @@ public class LiveLinkHubTarget : TargetRules
 			"CaptureManagerApp",
 			"CaptureManagerDevices",
 			"MediaIOFramework",
+			"MediaFrameworkUtilities",
 			"AjaMedia",
 			"BlackmagicMedia"
 		});
