@@ -731,9 +731,8 @@ void UControlRig::InitializeFromCDO()
 			UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
 			URigHierarchy* Hierarchy = GetHierarchy();
 
-			// Danny TODO this could copy the physics solvers from the CDO, but they are transient
-			// objects that only exist through construction, so I think we just need to start afresh
-			// each time. 
+			// Physics Simulations are transient objects that only exist through construction so do
+			// not need to be initialized from the CDO
 			PhysicsSimulations.Empty();
 
 			// copy hierarchy

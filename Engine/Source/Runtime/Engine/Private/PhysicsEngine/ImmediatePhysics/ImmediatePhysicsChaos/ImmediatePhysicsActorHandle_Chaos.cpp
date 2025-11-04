@@ -321,6 +321,25 @@ namespace ImmediatePhysics_Chaos
 		return ParticleHandle->CastToRigidParticle() != nullptr;
 	}
 
+	void FActorHandle::SetUpdateKinematicFromSimulation(bool bUpdateKinematicFromSimulation)
+	{
+		using namespace Chaos;
+		if (FPBDRigidParticleHandle* Rigid = Handle()->CastToRigidParticle())
+		{
+			Rigid->SetUpdateKinematicFromSimulation(bUpdateKinematicFromSimulation);
+		}
+	}
+
+	bool FActorHandle::GetUpdateKinematicFromSimulation() const
+	{
+		using namespace Chaos;
+		if (const FPBDRigidParticleHandle* Rigid = Handle()->CastToRigidParticle())
+		{
+			return Rigid->UpdateKinematicFromSimulation();
+		}
+		return false;
+	}
+
 	bool FActorHandle::IsGravityEnabled() const
 	{
 		using namespace Chaos;

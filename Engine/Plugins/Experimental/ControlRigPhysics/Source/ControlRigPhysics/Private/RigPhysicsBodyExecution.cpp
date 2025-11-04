@@ -178,6 +178,9 @@ FRigUnit_HierarchySetPhysicsBodyKinematicTargetSpace_Execute()
 }
 
 //======================================================================================================================
+// Danny TODO Note that the sparse data does not get displayed correctly, so this is largely
+// unusable - the flags that enable / disable all end up getting reset if the user attempts to
+// change them.
 FRigUnit_HierarchySetPhysicsBodySparseData_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -274,6 +277,8 @@ FRigUnit_HierarchySetPhysicsBodyGravityMultiplier_Execute()
 }
 
 //======================================================================================================================
+// Danny TODO implement fully. Note that this isn't completely obvious - sometimes we want to blend 
+// back in the hierarchy space, and sometimes in simulation space.
 FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

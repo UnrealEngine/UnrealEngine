@@ -221,8 +221,8 @@ struct FRigUnit_HierarchySetPhysicsBodyTargetBone : public FRigUnit_PhysicsBaseM
 
 /**
  * Sets all the data on a body - but in a sparse way so you can decide which parameters get applied.
- * Danny TODO - Note that the sparse data does not get displayed correctly, so this is largely 
- * unusable - the flags that enable/disable all end up getting reset if the user attempts to change them.
+ * Note that the sparse data does not get displayed correctly (the flags that enable/disable all end up getting 
+ * reset if the user attempts to change them) so this should be used with caution until this is fixed.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Data", Varying))
 struct FRigUnit_HierarchySetPhysicsBodySparseData : public FRigUnit_PhysicsBaseMutable
@@ -428,8 +428,7 @@ struct FRigUnit_HierarchySetPhysicsBodyGravityMultiplier : public FRigUnit_Physi
 
 /**
  * Controls the amount that the simulation is blended back into the target bones. 
- * Danny TODO implement. Note that this isn't completely obvious - sometimes we want to blend 
- * back in the hierarchy space, and sometimes in simulation space.
+ * Note that this feature is not yet fully implemented.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Physics Blend Weight", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_PhysicsBaseMutable
@@ -457,7 +456,6 @@ struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_Phys
 /**
  * If true, then kinematic objects will be written back from simulation to the bones. This only 
  * necessary when either kinematic targets are being used, or when the target bone differs from the source bone.
- * Danny TODO - check the implementation, and also can we auto-calculate this at runtime?
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Update Kinematic From Simulation", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation : public FRigUnit_PhysicsBaseMutable

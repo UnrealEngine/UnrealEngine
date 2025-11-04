@@ -170,6 +170,8 @@ void UpdateBodyFromModifierData(
 	// Set collision
 	PhysicsSimulation->SetHasCollision(
 		ActorHandle, CollisionEnabledHasPhysics(ModifierData.CollisionType));
+
+	ActorHandle->SetUpdateKinematicFromSimulation(ModifierData.bUpdateKinematicFromSimulation);
 }
 
 //======================================================================================================================

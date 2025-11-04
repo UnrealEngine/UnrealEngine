@@ -98,6 +98,12 @@ namespace ImmediatePhysics_Chaos
 		/** Returns true if the world gravity applies to this actor */
 		ENGINE_API bool IsGravityEnabled() const;
 
+		/** Returns true if the output transform is set to the final body transform when it is kinematic. Will return false if the body is not a rigid. */
+		ENGINE_API bool GetUpdateKinematicFromSimulation() const;
+
+		/** Sets whether or not the output transform is set to the final body transform when it is kinematic. */
+		ENGINE_API void SetUpdateKinematicFromSimulation(bool bUpdateKinematicFromSimulation);
+
 		/** Returns true the body is or could be dynamic (i.e. currently simulated, or a rigid body that is currently kinematic) */
 		ENGINE_API bool CouldBeDynamic() const;
 

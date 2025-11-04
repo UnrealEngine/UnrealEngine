@@ -295,7 +295,6 @@ struct FPhysicsControlModifierData
 	 * If true then the associated actor's transform will be updated from the simulation when it is
 	 * kinematic. This is most likely useful when using async physics in order to prevent different
 	 * parts of the skeleton from being torn apart.
-	 * Note - this is not used in RBWC
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bUpdateKinematicFromSimulation;

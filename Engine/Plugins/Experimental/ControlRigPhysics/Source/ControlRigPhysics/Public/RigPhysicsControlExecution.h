@@ -168,8 +168,9 @@ struct FRigUnit_HierarchySetControlLinearStrength : public FRigUnit_PhysicsBaseM
 
 	// The linear strength of the control. In the absence of any other influences, this is the
 	// frequency of oscillation when there is zero damping. For example, a strength of 2 would make
-	// the target oscillate twice per second (when there is no damping).
-	// Note that parent-space controls should normally have this set to zero, since 
+	// the target oscillate twice per second (when there is no damping). Note that parent-space
+	// controls should this set to zero when they are controlling two bodies that are connected with
+	// a physics joint.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float Strength = 0.0f;
 };
