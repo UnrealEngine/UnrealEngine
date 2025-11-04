@@ -81,7 +81,6 @@ struct FCsvDeclaredStat;
 	#define CSV_REGION_END_GLOBAL(RegionName) \
 		FCsvProfiler::EndRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName);
 
-
 	// Metadata
 	#define CSV_METADATA(Key,Value)									FCsvProfiler::SetMetadata( Key, Value )
 	#define CSV_NON_PERSISTENT_METADATA(Key,Value)					FCsvProfiler::SetNonPersistentMetadata( Key, Value )
@@ -191,14 +190,23 @@ struct FCsvDeclaredStat;
 	#define CSV_CUSTOM_STAT_DEFINED(StatName,Value,Op)				
 #endif
 
-// Shared macros. These emit trace and CSV instrumentation
-#define CSV_TRACE_REGION_BEGIN_GLOBAL(RegionName) \
-	TRACE_BEGIN_REGION(RegionName) \
-	CSV_REGION_BEGIN_GLOBAL(RegionName)
+// Shared macros. These emit Trace and CSV instrumentation. Can be used in place of TRACE_BEGIN_REGION and TRACE_END_REGION
+// NOTE: CSV_TRACE_REGION_END requires a category name, unlike TRACE_END_REGION. This is in order to avoid potential naming clashes
+#if CSV_PROFILER
+	#define CSV_TRACE_REGION_BEGIN(RegionName, ...) \
+		TRACE_BEGIN_REGION(RegionName __VA_OPT__(,) __VA_ARGS__) \
+		FCsvProfiler::BeginRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName __VA_OPT__(,) __VA_ARGS__);
 
-#define CSV_TRACE_REGION_END_GLOBAL(RegionName) \
-	CSV_REGION_END_GLOBAL(RegionName) \
-	TRACE_END_REGION(RegionName)
+	#define CSV_TRACE_REGION_END(RegionName, ...) \
+		FCsvProfiler::EndRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName __VA_OPT__(,) __VA_ARGS__); \
+		TRACE_END_REGION(RegionName)
+#else // CSV_PROFILER
+	#define CSV_TRACE_REGION_BEGIN(RegionName, ...) \
+		TRACE_BEGIN_REGION(RegionName __VA_OPT__(,) __VA_ARGS__)
+
+	#define CSV_TRACE_REGION_END(RegionName, ...) \
+		TRACE_END_REGION(RegionName)
+#endif // !CSV_PROFILER
 
 #if CSV_PROFILER
 
@@ -469,8 +477,8 @@ public:
 	CORE_API static void BeginWait();
 	CORE_API static void EndWait();
 
-	CORE_API static void BeginRegion(int32 CategoryIndex, const TCHAR* RegionName);
-	CORE_API static void EndRegion(int32 CategoryIndex, const TCHAR* RegionName);
+	CORE_API static void BeginRegion(int32 CategoryIndex, const TCHAR* RegionName, const TCHAR* SubCategoryName = nullptr);
+	CORE_API static void EndRegion(int32 CategoryIndex, const TCHAR* RegionName, const TCHAR* SubCategoryName = nullptr);
 
 	CORE_API static FString GetDefaultDirectory();
 
@@ -569,6 +577,8 @@ public:
 
 private:
 	CORE_API static void VARARGS RecordEventfInternal(int32 CategoryIndex, bool bLog, const TCHAR* Fmt, ...);
+	
+	static void RecordRegionEventInternal(const TCHAR* CategoryName, const TCHAR* RegionName, const TCHAR* SubCategoryName, bool bBegin);
 
 	enum class EMetadataPersistenceType : int8
 	{

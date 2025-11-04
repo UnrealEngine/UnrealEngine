@@ -4602,39 +4602,39 @@ void FCsvProfiler::RecordEventAtFrameStart(int32 CategoryIndex, const FString& E
 	RecordEventAtTimestamp(CategoryIndex, EventText, FCsvProfiler::Get()->LastEndFrameTimestamp, bLog);
 }
 
-void FCsvProfiler::BeginRegion(int32 CategoryIndex, const TCHAR* RegionName)
+void FCsvProfiler::BeginRegion(int32 CategoryIndex, const TCHAR* RegionName, const TCHAR* SubCategoryName)
 {
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
-		FString EventText;
-		if (CategoryIndex != CSV_CATEGORY_INDEX_GLOBAL)
-		{
-			EventText = FString::Printf(TEXT("Region: %s/%s - Begin"), *FCsvCategoryData::Get()->GetCategoryNameByIndex(CategoryIndex), RegionName);
-		}
-		else
-		{
-			EventText = FString::Printf(TEXT("Region: %s - Begin"), RegionName);
-		}
-		RecordEvent(CSV_CATEGORY_INDEX_GLOBAL, EventText, false);
-		// TODO: Track timings for each region and output metadata when CSV ends. Or we just use PRT for that...
+		RecordRegionEventInternal(CategoryIndex == CSV_CATEGORY_INDEX_GLOBAL ? nullptr : *FCsvCategoryData::Get()->GetCategoryNameByIndex(CategoryIndex), RegionName, SubCategoryName, true);
 	}
 }
 
-void FCsvProfiler::EndRegion(int32 CategoryIndex, const TCHAR* RegionName)
+void FCsvProfiler::EndRegion(int32 CategoryIndex, const TCHAR* RegionName, const TCHAR* SubCategoryName)
 {
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
-		FString EventText;
-		if (CategoryIndex != CSV_CATEGORY_INDEX_GLOBAL)
-		{
-			EventText = FString::Printf(TEXT("Region: %s/%s - End"), *FCsvCategoryData::Get()->GetCategoryNameByIndex(CategoryIndex), RegionName);
-		}
-		else
-		{
-			EventText = FString::Printf(TEXT("Region: %s - End"), RegionName);
-		}
-		RecordEvent(CSV_CATEGORY_INDEX_GLOBAL, EventText, false);
+		RecordRegionEventInternal(CategoryIndex == CSV_CATEGORY_INDEX_GLOBAL ? nullptr : *FCsvCategoryData::Get()->GetCategoryNameByIndex(CategoryIndex), RegionName, SubCategoryName, false);
 	}
+}
+
+void FCsvProfiler::RecordRegionEventInternal(const TCHAR* CategoryName, const TCHAR* RegionName, const TCHAR* SubCategoryName, bool bBegin)
+{
+	const TCHAR* Suffix = bBegin ? TEXT("Begin") : TEXT("End");
+	FString EventText;
+	if (CategoryName)
+	{
+		EventText = SubCategoryName ?
+			FString::Printf(TEXT("Region: %s/%s/%s - %s"), CategoryName, SubCategoryName, RegionName, Suffix) :
+			FString::Printf(TEXT("Region: %s/%s - %s"), CategoryName, RegionName, Suffix);
+	}
+	else
+	{
+		EventText = SubCategoryName ? 
+			FString::Printf(TEXT("Region: %s/%s - %s"), SubCategoryName, RegionName, Suffix) : 
+			FString::Printf(TEXT("Region: %s - %s"), RegionName, Suffix);
+	}
+	RecordEvent(CSV_CATEGORY_INDEX_GLOBAL, EventText, false);
 }
 
 
