@@ -904,7 +904,7 @@ void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr It
 	int32 Column = 0;
 	const int32 TotalListCount = ArtifactNameSet.Num();
 	// Heuristic for choosing grid rows when laying out rows and columns for the quantity of platforms
-	const int32 MaxRows = FMath::Max(4, FMath::FloorToInt32(FMath::Sqrt(float(TotalListCount))) + 2);
+	const int32 MaxRows = FMath::Max(4, FMath::FloorToInt32(FMath::Pow(float(TotalListCount), 0.7)));
 
 	for (const FString& ArtifactName : ArtifactNameSet)
 	{
