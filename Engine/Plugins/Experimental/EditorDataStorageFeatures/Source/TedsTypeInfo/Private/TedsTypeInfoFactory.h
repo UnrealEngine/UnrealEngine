@@ -36,7 +36,6 @@ class UTypeInfoFactory final : public UEditorDataStorageFactory
 
 public:
 	static const FName PropertyTableName;
-	static const FName ClassSetupActionName;
 	static const FName ClassHierarchyName;
 	static const FName PropertyHierarchyName;
 

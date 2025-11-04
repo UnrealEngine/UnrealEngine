@@ -9,6 +9,7 @@
 #include "ClassViewerModule.h"
 
 #include "TedsTypeInfoModule.h"
+#include "TedsTypeInfoUtils.h"
 
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -26,7 +27,6 @@
 #include "VerseVM/VVMVerseClass.h"
 
 const FName UTypeInfoFactory::PropertyTableName = "Property Information";
-const FName UTypeInfoFactory::ClassSetupActionName = "ClassSetupAction";
 const FName UTypeInfoFactory::ClassHierarchyName = "ClassHierarchy";
 const FName UTypeInfoFactory::PropertyHierarchyName = "PropertyHierarchy";
 
@@ -82,7 +82,7 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 		Select(
 			TEXT("Setup Class Hierarchy Info"),
 			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
-				.MakeActivatable(ClassSetupActionName),
+				.MakeActivatable(TypeInfo::ClassSetupActionName),
 			[this](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
 			{
 				if (const UClass* ClassInfo = ClassTypeColumn.TypeInfo.Get())
@@ -174,7 +174,8 @@ void UTypeInfoFactory::PopulateTypeInfo()
 		AddPropertyInfo(*DataStorage, TypeWithPendingPropertyInfo.Value, TypeWithPendingPropertyInfo.Key);
 	}
 
-	DataStorage->ActivateQueries(ClassSetupActionName);
+	DataStorage->ActivateQueries(TypeInfo::ClassSetupActionName);
+	DataStorage->ActivateQueries(TypeInfo::PostClassSetupActionName);
 }
 
 bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* InTypeInfo,
