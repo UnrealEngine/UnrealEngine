@@ -89,11 +89,8 @@ struct FAnimNextVariableReference
 
 	bool operator==(const FAnimNextVariableReference& InOther) const
 	{
-		return Name == InOther.Name && Object == InOther.Object
-#if WITH_EDITORONLY_DATA 
-			 && CachedGuid == InOther.CachedGuid
-#endif // WITH_EDITORONLY_DATA
-		;
+		// Exclude FGuid value as its purpose is editor-time validation, and will be filtered out of non-editor serialization
+		return Name == InOther.Name && Object == InOther.Object;
 	}
 
 	bool operator!=(const FAnimNextVariableReference& InOther) const
@@ -103,12 +100,8 @@ struct FAnimNextVariableReference
 
 	friend uint32 GetTypeHash(const FAnimNextVariableReference& InKey)
 	{
-		return HashCombineFast(GetTypeHash(InKey.Name)
-			, GetTypeHash(InKey.Object)
-#if WITH_EDITORONLY_DATA
-			, GetTypeHash(InKey.CachedGuid)
-#endif // WITH_EDITORONLY_DATA
-			);
+		// Exclude FGuid value as its purpose is editor-time validation, and will be filtered out of non-editor serialization
+		return HashCombineFast(GetTypeHash(InKey.Name), GetTypeHash(InKey.Object));
 	}
 
 	// Get the property associated with this variable. Returns null for invalid variables.
