@@ -23,6 +23,12 @@ struct VersionInfo
 		, Rbld((InVersion >> 0) & 0xffff)
 	{ }
 
+	/** Set if any version number is non-zero. */
+	inline bool IsSet() const
+	{
+		return Major || Minor || Bld || Rbld;
+	}
+
 	unsigned long Major = 0;
 	unsigned long Minor = 0;
 	unsigned long Bld = 0;
