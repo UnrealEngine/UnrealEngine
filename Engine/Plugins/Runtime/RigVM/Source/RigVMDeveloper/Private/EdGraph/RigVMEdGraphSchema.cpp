@@ -444,7 +444,7 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 FRigVMEdGraphSchemaAction_PromoteToExposedPin::FRigVMEdGraphSchemaAction_PromoteToExposedPin(UEdGraphPin* InEdGraphPin)
 : FEdGraphSchemaAction(	FText(), 
 						LOCTEXT("PromoteToExposedPin", "Promote to exposed pin"),
-						LOCTEXT("PromoteToExposedPin", "Adds an exposed pin and wires it to this pin. For inputs if you hold shift this will insert a Get node."),
+						LOCTEXT("PromoteToExposedPinTooltip", "Adds an exposed pin and wires it to this pin. For inputs if you hold shift this will insert a Get node."),
 						1)
 , EdGraphPin(InEdGraphPin)
 {

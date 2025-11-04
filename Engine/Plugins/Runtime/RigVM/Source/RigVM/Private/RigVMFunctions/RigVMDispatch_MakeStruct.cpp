@@ -93,11 +93,11 @@ FText FRigVMDispatch_MakeStruct::GetArgumentTooltip(const FName& InArgumentName,
 {
 	if (InArgumentName == ElementsName)
 	{
-		return LOCTEXT("ElementsToolTip", "The elements of the structure to make");
+		return LOCTEXT("MakeStructElementsToolTip", "The elements of the structure to make");
 	}
 	if (InArgumentName == StructName)
 	{
-		return LOCTEXT("StructToolTip", "The created structure");
+		return LOCTEXT("MakeStructStructToolTip", "The created structure");
 	}
 	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
@@ -156,11 +156,11 @@ FText FRigVMDispatch_BreakStruct::GetArgumentTooltip(const FName& InArgumentName
 {
 	if (InArgumentName == ElementsName)
 	{
-		return LOCTEXT("ElementsToolTip", "The elements of the structure");
+		return LOCTEXT("BreakStructElementsToolTip", "The elements of the structure");
 	}
 	if (InArgumentName == StructName)
 	{
-		return LOCTEXT("StructToolTip", "The structure to break up into its elements");
+		return LOCTEXT("BreakStructStructToolTip", "The structure to break up into its elements");
 	}
 	return FRigVMDispatch_MakeStruct::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }

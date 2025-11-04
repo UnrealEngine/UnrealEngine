@@ -54,11 +54,11 @@ FText FRigVMDispatch_CoreEquals::GetArgumentTooltip(const FName& InArgumentName,
 	}
 	if (InArgumentName == BName)
 	{
-		return LOCTEXT("CoreEqualsAToolTip", "The second value to compare");
+		return LOCTEXT("CoreEqualsBToolTip", "The second value to compare");
 	}
 	if (InArgumentName == ResultName)
 	{
-		return LOCTEXT("CoreEqualsAToolTip", "The boolean result of the comparison");
+		return LOCTEXT("CoreEqualsResultToolTip", "The boolean result of the comparison");
 	}
 	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
