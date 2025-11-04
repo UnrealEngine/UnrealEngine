@@ -92,12 +92,7 @@ extern void BeginFrame_VertexBufferCleanup();
 
 void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
-#if RHI_NEW_GPU_PROFILER
 	Profiler.EndFrame(Args);
-#else
-	GPUProfilingData->EndFrame();
-#endif
-
 	KickHint.Reset();
 
 #if PLATFORM_ANDROID //adding #if since not sure if this is required for any other platform.
@@ -106,10 +101,6 @@ void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 
 	BeginFrame_UniformBufferPoolCleanup();
 	BeginFrame_VertexBufferCleanup();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	GPUProfilingData->BeginFrame();
-#endif
 }
 
 #if PLATFORM_ANDROID
@@ -1252,10 +1243,6 @@ FOpenGLDynamicRHI::FOpenGLDynamicRHI()
 
 	PrivateOpenGLDevicePtr = this;
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
-
-#if RHI_NEW_GPU_PROFILER == 0
-	GPUProfilingData.Emplace();
-#endif
 }
 
 extern void DestroyShadersAndPrograms();
@@ -1348,9 +1335,7 @@ void FOpenGLDynamicRHI::Init()
 	// Flush here since we might be switching to a different context/thread for rendering
 	FOpenGL::Flush();
 
-#if RHI_NEW_GPU_PROFILER
 	Profiler.Setup();
-#endif
 
 	FHardwareInfo::RegisterHardwareInfo( NAME_RHI, TEXT( "OpenGL" ) );
 
@@ -1362,9 +1347,7 @@ void FOpenGLDynamicRHI::Shutdown()
 {
 	check(IsInGameThread() && IsInRenderingThread()); // require that the render thread has been shut down
 
-#if RHI_NEW_GPU_PROFILER
 	Profiler.Shutdown();
-#endif
 	Cleanup();
 
 	FOpenGLRenderQuery::Cleanup();
@@ -1383,10 +1366,6 @@ void FOpenGLDynamicRHI::Cleanup()
 
 		// Reset the RHI initialized flag.
 		GIsRHIInitialized = false;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-		GPUProfilingData->Cleanup();
-#endif
 
 		// Ask all initialized FRenderResources to release their RHI resources.
 		FRenderResource::ReleaseRHIForAllResources();
@@ -1453,8 +1432,6 @@ bool FOpenGLDynamicRHIModule::IsSupported()
 {
 	return true;
 }
-
-#if RHI_NEW_GPU_PROFILER
 
 FOpenGLRenderQuery* FOpenGLProfiler::GetQuery()
 {
@@ -1661,5 +1638,3 @@ uint64 FOpenGLProfiler::ResolveQuery(uint64 Value, uint64* Target, bool bDisjoin
 		return CPUDelta + Frame->Calibration.CPUTimestamp;
 	}
 }
-
-#endif // RHI_NEW_GPU_PROFILER

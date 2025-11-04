@@ -58,11 +58,7 @@ bool FOpenGLDynamicRHI::RHIIsValidTexture(GLuint InTexture) const
 
 void FOpenGLDynamicRHI::RHISetExternalGPUTime(uint64 InExternalGPUTime)
 {
-#if RHI_NEW_GPU_PROFILER
 	Profiler.ExternalGPUTime = InExternalGPUTime;
-#else
-	GPUProfilingData->ExternalGPUTime = InExternalGPUTime;
-#endif
 }
 
 #if PLATFORM_ANDROID
@@ -142,7 +138,6 @@ void FOpenGLDynamicRHI::RHIEGLTerminateContext()
 	#endif
 		}
 
-	#if RHI_NEW_GPU_PROFILER
 		FlushProfilerStats();
 
 		if (Profiler.bEnabled)
@@ -150,17 +145,10 @@ void FOpenGLDynamicRHI::RHIEGLTerminateContext()
 			auto& Event = Profiler.EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
 			Profiler.InsertQuery(&Event.GPUTimestampTOP);
 		}
-	#else
-		if (GPUProfilingData->IsProfilingGPU())
-		{
-			GPUProfilingData->PushEvent(GetNameStr(), FColor::White);
-		}
-	#endif
 	}
 
 	void FOpenGLDynamicRHI::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-	#if RHI_NEW_GPU_PROFILER
 		FlushProfilerStats();
 
 		if (Profiler.bEnabled)
@@ -168,12 +156,6 @@ void FOpenGLDynamicRHI::RHIEGLTerminateContext()
 			auto& Event = Profiler.EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
 			Profiler.InsertQuery(&Event.GPUTimestampBOP);
 		}
-	#else
-		if (GPUProfilingData->IsProfilingGPU())
-		{
-			GPUProfilingData->PopEvent();
-		}
-	#endif
 
 		if (ShouldEmitBreadcrumbs())
 		{
@@ -239,317 +221,6 @@ bool FOpenGLDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineS
 
 	return true;
 }
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-
-void FOpenGLGPUProfiler::BeginFrame()
-{
-	if (NestedFrameCount++>0)
-	{
-		// guard against nested Begin/EndFrame calls.
-		return;
-	}
-
-	CurrentEventNode = NULL;
-	check(!bTrackingEvents);
-	check(!CurrentEventNodeFrame); // this should have already been cleaned up and the end of the previous frame
-
-	// latch the bools from the game thread into our private copy
-	bLatchedGProfilingGPU = GTriggerGPUProfile;
-	bLatchedGProfilingGPUHitches = GTriggerGPUHitchProfile;
-	if (bLatchedGProfilingGPUHitches)
-	{
-		bLatchedGProfilingGPU = false; // we do NOT permit an ordinary GPU profile during hitch profiles
-	}
-	
-	// if we are starting a hitch profile or this frame is a gpu profile, then save off the state of the draw events
-	if (bLatchedGProfilingGPU || (!bPreviousLatchedGProfilingGPUHitches && bLatchedGProfilingGPUHitches))
-	{
-		bOriginalGEmitDrawEvents = GetEmitDrawEvents();
-	}
-
-	if (bLatchedGProfilingGPU || bLatchedGProfilingGPUHitches)
-	{
-		if (bLatchedGProfilingGPUHitches && GPUHitchDebounce)
-		{
-			// if we are doing hitches and we had a recent hitch, wait to recover
-			// the reasoning is that collecting the hitch report may itself hitch the GPU
-			GPUHitchDebounce--; 
-		}
-		else
-		{
-			SetEmitDrawEvents(true);  // thwart an attempt to turn this off on the game side
-			bTrackingEvents = true;
-			CurrentEventNodeFrame = new FOpenGLEventNodeFrame();
-			CurrentEventNodeFrame->StartFrame();
-		}
-	}
-	else if (bPreviousLatchedGProfilingGPUHitches)
-	{
-		// hitch profiler is turning off, clear history and restore draw events
-		GPUHitchEventNodeFrames.Empty();
-		SetEmitDrawEvents(bOriginalGEmitDrawEvents);
-	}
-	bPreviousLatchedGProfilingGPUHitches = bLatchedGProfilingGPUHitches;
-
-	if (FrameTiming.IsSupported())
-	{
-		FrameTiming.StartTiming();
-	}
-	if (FOpenGLDisjointTimeStampQuery::IsSupported())
-	{
-		CurrentGPUFrameQueryIndex = (CurrentGPUFrameQueryIndex + 1) % MAX_GPUFRAMEQUERIES;
-		DisjointGPUFrameTimeQuery[CurrentGPUFrameQueryIndex].StartTracking();
-	}
-}
-
-void FOpenGLGPUProfiler::EndFrame()
-{
-	if (--NestedFrameCount != 0)
-	{
-		// ignore endframes calls from nested beginframe calls.
-		return;
-	}
-
-	if (FrameTiming.IsSupported())
-	{
-		FrameTiming.EndTiming();
-	}
-	if (FOpenGLDisjointTimeStampQuery::IsSupported())
-	{
-		DisjointGPUFrameTimeQuery[CurrentGPUFrameQueryIndex].EndTracking();
-	}
-
-	if (FrameTiming.IsSupported())
-	{
-		uint64 GPUTiming = FrameTiming.GetTiming();
-		uint64 GPUFreq = FrameTiming.GetTimingFrequency();
-		GRHIGPUFrameTimeHistory.PushFrameCycles(GPUFreq, GPUTiming);
-	}
-	else if (FOpenGLDisjointTimeStampQuery::IsSupported())
-	{
-		static uint64 GLastGPUTiming = 0;
-		static uint64 GLastGPUFreq = 0;
-
-		uint64 GPUTiming = 0;
-		uint64 GPUFreq = FOpenGLDisjointTimeStampQuery::GetTimingFrequency();
-		int OldestQueryIndex = (CurrentGPUFrameQueryIndex + 1) % MAX_GPUFRAMEQUERIES;
-		if (DisjointGPUFrameTimeQuery[OldestQueryIndex].IsResultValid() && DisjointGPUFrameTimeQuery[OldestQueryIndex].GetResult(&GPUTiming))
-		{
-			GRHIGPUFrameTimeHistory.PushFrameCycles(GPUFreq, GPUTiming);
-
-			GLastGPUTiming = GPUTiming;
-			GLastGPUFreq = GPUFreq;
-		}
-		else if (GLastGPUFreq > 0)
-		{
-			// Keep the timing of the last frame if the query was disjoint (e.g. GPU frequency changed and the result is undefined)
-			GRHIGPUFrameTimeHistory.PushFrameCycles(GLastGPUFreq, GLastGPUTiming);
-		}
-		else
-		{
-			// No valid timing data
-			GRHIGPUFrameTimeHistory.PushFrameCycles(1, 0);
-		}
-	}
-	else
-	{
-		GRHIGPUFrameTimeHistory.PushFrameCycles(1.0 / FPlatformTime::GetSecondsPerCycle64(), ExternalGPUTime);
-	}
-
-	// if we have a frame open, close it now.
-	if (CurrentEventNodeFrame)
-	{
-		CurrentEventNodeFrame->EndFrame();
-	}
-
-	check(!bTrackingEvents || bLatchedGProfilingGPU || bLatchedGProfilingGPUHitches);
-	check(!bTrackingEvents || CurrentEventNodeFrame);
-	if (bLatchedGProfilingGPU)
-	{
-		if (bTrackingEvents)
-		{
-			SetEmitDrawEvents(bOriginalGEmitDrawEvents);
-			UE_LOG(LogRHI, Warning, TEXT(""));
-			UE_LOG(LogRHI, Warning, TEXT(""));
-			CurrentEventNodeFrame->DumpEventTree();
-
-			// OPENGL_PERFORMANCE_DATA_INVALID is a compile time constant
-			bool DebugEnabled = false;
-#ifdef GL_ARB_debug_output
-			DebugEnabled = GL_TRUE == glIsEnabled( GL_DEBUG_OUTPUT );
-#endif
-#if !OPENGL_PERFORMANCE_DATA_INVALID
-			if( DebugEnabled )
-#endif
-			{
-				UE_LOG(LogRHI, Warning, TEXT(""));
-				UE_LOG(LogRHI, Warning, TEXT(""));
-				UE_LOG(LogRHI, Warning, TEXT("*********************************************************************************************"));
-				UE_LOG(LogRHI, Warning, TEXT("OpenGL perfomance data is potentially invalid because of the following build/runtime options:"));
-				
-#define LOG_GL_DEBUG_FLAG(a) UE_LOG(LogRHI, Warning, TEXT("   built with %s = %d"), TEXT(#a), a);
-				LOG_GL_DEBUG_FLAG(ENABLE_VERIFY_GL);
-				LOG_GL_DEBUG_FLAG(ENABLE_UNIFORM_BUFFER_LAYOUT_VERIFICATION);
-				LOG_GL_DEBUG_FLAG(ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP);
-				LOG_GL_DEBUG_FLAG(DEBUG_GL_SHADERS);
-				LOG_GL_DEBUG_FLAG(ENABLE_OPENGL_DEBUG_GROUPS);
-				LOG_GL_DEBUG_FLAG(OPENGL_PERFORMANCE_DATA_INVALID);
-#undef LOG_GL_DEBUG_FLAG
-
-				UE_LOG(LogRHI, Warning, TEXT("*********************************************************************************************"));
-				UE_LOG(LogRHI, Warning, TEXT(""));
-				UE_LOG(LogRHI, Warning, TEXT(""));
-			}
-
-
-			GTriggerGPUProfile = false;
-			bLatchedGProfilingGPU = false;
-
-			if (RHIConfig::ShouldSaveScreenshotAfterProfilingGPU()
-				&& GEngine->GameViewport)
-			{
-				GEngine->GameViewport->Exec( NULL, TEXT("SCREENSHOT"), *GLog);
-			}
-		}
-	}
-	else if (bLatchedGProfilingGPUHitches)
-	{
-		//@todo this really detects any hitch, even one on the game thread.
-		// it would be nice to restrict the test to stalls on D3D, but for now...
-		// this needs to be out here because bTrackingEvents is false during the hitch debounce
-		static double LastTime = -1.0;
-		double Now = FPlatformTime::Seconds();
-		if (bTrackingEvents)
-		{
-			/** How long, in seconds a frame much be to be considered a hitch **/
-			static const float HitchThreshold = .1f; //100ms
-			float ThisTime = Now - LastTime;
-			bool bHitched = (ThisTime > HitchThreshold) && LastTime > 0.0 && CurrentEventNodeFrame;
-			if (bHitched)
-			{
-				UE_LOG(LogRHI, Warning, TEXT("*******************************************************************************"));
-				UE_LOG(LogRHI, Warning, TEXT("********** Hitch detected on CPU, frametime = %6.1fms"),ThisTime * 1000.0f);
-				UE_LOG(LogRHI, Warning, TEXT("*******************************************************************************"));
-
-				for (int32 Frame = 0; Frame < GPUHitchEventNodeFrames.Num(); Frame++)
-				{
-					UE_LOG(LogRHI, Warning, TEXT(""));
-					UE_LOG(LogRHI, Warning, TEXT(""));
-					UE_LOG(LogRHI, Warning, TEXT("********** GPU Frame: Current - %d"),GPUHitchEventNodeFrames.Num() - Frame);
-					GPUHitchEventNodeFrames[Frame].DumpEventTree();
-				}
-				UE_LOG(LogRHI, Warning, TEXT(""));
-				UE_LOG(LogRHI, Warning, TEXT(""));
-				UE_LOG(LogRHI, Warning, TEXT("********** GPU Frame: Current"));
-				CurrentEventNodeFrame->DumpEventTree();
-
-				UE_LOG(LogRHI, Warning, TEXT("*******************************************************************************"));
-				UE_LOG(LogRHI, Warning, TEXT("********** End Hitch GPU Profile"));
-				UE_LOG(LogRHI, Warning, TEXT("*******************************************************************************"));
-				if (GEngine->GameViewport)
-				{
-					GEngine->GameViewport->Exec( NULL, TEXT("SCREENSHOT"), *GLog);
-				}
-
-				GPUHitchDebounce = 5; // don't trigger this again for a while
-				GPUHitchEventNodeFrames.Empty(); // clear history
-			}
-			else if (CurrentEventNodeFrame) // this will be null for discarded frames while recovering from a recent hitch
-			{
-				/** How many old frames to buffer for hitch reports **/
-				static const int32 HitchHistorySize = 4;
-
-				if (GPUHitchEventNodeFrames.Num() >= HitchHistorySize)
-				{
-					GPUHitchEventNodeFrames.RemoveAt(0);
-				}
-				GPUHitchEventNodeFrames.Add((FOpenGLEventNodeFrame*)CurrentEventNodeFrame);
-				CurrentEventNodeFrame = NULL;  // prevent deletion of this below; ke kept it in the history
-			}
-		}
-		LastTime = Now;
-	}
-	bTrackingEvents = false;
-	delete CurrentEventNodeFrame;
-	CurrentEventNodeFrame = NULL;
-}
-
-void FOpenGLGPUProfiler::Cleanup()
-{
-	FrameTiming.ReleaseResources();
-	GPUHitchEventNodeFrames.Empty();
-	NestedFrameCount = 0;
-
-	for (FOpenGLDisjointTimeStampQuery& DisjointQuery : DisjointGPUFrameTimeQuery)
-	{
-		DisjointQuery.Cleanup();
-	}
-}
-
-/** Start this frame of per tracking */
-void FOpenGLEventNodeFrame::StartFrame()
-{
-	EventTree.Reset();
-	DisjointQuery.StartTracking();
-	RootEventTiming.StartTiming();
-}
-
-/** End this frame of per tracking, but do not block yet */
-void FOpenGLEventNodeFrame::EndFrame()
-{
-	RootEventTiming.EndTiming();
-	DisjointQuery.EndTracking();
-}
-
-
-float FOpenGLEventNodeFrame::GetRootTimingResults()
-{
-	double RootResult = 0.0f;
-	if (RootEventTiming.IsSupported())
-	{
-		const uint64 GPUTiming = RootEventTiming.GetTiming(true);
-		const uint64 GPUFreq = RootEventTiming.GetTimingFrequency();
-
-		RootResult = double(GPUTiming) / double(GPUFreq);
-	}
-
-	return (float)RootResult;
-}
-
-void FOpenGLEventNodeFrame::LogDisjointQuery()
-{
-	if (DisjointQuery.IsSupported())
-	{
-		UE_LOG(LogRHI, Warning, TEXT("%s"),
-			DisjointQuery.IsResultValid() ?
-			TEXT("Profiled range was continuous.") :
-			TEXT("Profiled range was disjoint! GPU switched to doing something else while profiling.")
-			);
-	}
-	else
-	{
-		UE_LOG(LogRHI, Warning, TEXT("Profiled range \"disjoinness\" could not be determined due to lack of disjoint timer query functionality on this platform."));
-	}
-}
-
-float FOpenGLEventNode::GetTiming()
-{
-	float Result = 0;
-
-	if (Timing.IsSupported())
-	{
-		// Get the timing result and block the CPU until it is ready
-		const uint64 GPUTiming = Timing.GetTiming(true);
-		const uint64 GPUFreq = Timing.GetTimingFrequency();
-
-		Result = double(GPUTiming) / double(GPUFreq);
-	}
-
-	return Result;
-}
-
-#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 void FOpenGLDynamicRHI::InitializeStateResources()
 {

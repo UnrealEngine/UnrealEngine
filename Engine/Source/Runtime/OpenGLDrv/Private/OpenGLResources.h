@@ -1115,8 +1115,6 @@ public:
 	uint8 const bMultisampleRenderbuffer : 1;
 };
 
-#if RHI_NEW_GPU_PROFILER
-
 struct FOpenGLProfiler
 {
 	struct FCalibration
@@ -1174,8 +1172,6 @@ struct FOpenGLProfiler
 	}
 };
 
-#endif
-
 class FOpenGLRenderQuery
 {
 public:
@@ -1183,18 +1179,10 @@ public:
 	{
 		Timestamp,
 		Occlusion,
-	#if RHI_NEW_GPU_PROFILER
 		Profiler,
-	#else
-		Disjoint,
-	#endif
 
 		Num
 	};
-
-#if RHI_NEW_GPU_PROFILER == 0
-	static constexpr uint64 InvalidDisjointMask = 0x8000000000000000;
-#endif
 
 private:
 	// Render queries that should be polled by the RHI thread.

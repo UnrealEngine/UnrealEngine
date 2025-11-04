@@ -2223,9 +2223,6 @@ void FOpenGLDynamicRHI::RHIDrawPrimitive(uint32 BaseVertexIndex,uint32 NumPrimit
 	GLsizei NumElements = 0;
 	FindPrimitiveType(PrimitiveType, NumPrimitives, DrawMode, NumElements);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, VertexCount * NumInstances);
-#endif
 	if (NumInstances == 1)
 	{
 		SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLDrawPrimitiveDriverTime);
@@ -2255,9 +2252,6 @@ void FOpenGLDynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, 
 	VERIFY_GL_SCOPE();
 
 	check(ArgumentBufferRHI);
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 
 	// Zero-stride buffer emulation won't work here, need to use VAB with proper zero strides
 	SetupDraw(nullptr, 0, 1);
@@ -2297,10 +2291,6 @@ void FOpenGLDynamicRHI::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int3
 	GLenum IndexType = IndexBuffer->GetStride() == sizeof(uint32) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
 	StartIndex *= IndexBuffer->GetStride() == sizeof(uint32) ? sizeof(uint32) : sizeof(uint16);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, NumElements * NumInstances);
-#endif
-
 	if (NumInstances > 1)
 	{
 		SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLDrawPrimitiveDriverTime);
@@ -2335,9 +2325,6 @@ void FOpenGLDynamicRHI::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferR
 	VERIFY_GL_SCOPE();
 
 	FOpenGLBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(1);
-#endif
 
 	check(ArgumentBufferRHI);
 
@@ -2499,9 +2486,6 @@ void FOpenGLDynamicRHI::RHIClearMRT(const bool* bClearColorArray,int32 NumClearC
 	bool bPrevScissorEnabled = PendingState.bScissorEnabled;
 
 	bool bScissorChanged = false;
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 
 	BindPendingFramebuffer();
 
@@ -2682,10 +2666,6 @@ void FOpenGLDynamicRHI::RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint3
 
 	VERIFY_GL_SCOPE();
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-#endif
-	
 	SetupDispatch();
 
 	FOpenGL::MemoryBarrier(GL_ALL_BARRIER_BITS);
@@ -2698,10 +2678,6 @@ void FOpenGLDynamicRHI::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuf
 	RHI_DISPATCH_CALL_INC();
 
 	VERIFY_GL_SCOPE();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(1, 1, 1));
-#endif
 
 	SetupDispatch();
 	
@@ -2756,9 +2732,7 @@ IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipelin
 
 void FOpenGLDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
 {
-#if RHI_NEW_GPU_PROFILER
 	FlushProfilerStats();
-#endif
 
 	for(IRHIComputeContext* Context : Args.Contexts)
 	{

@@ -151,12 +151,6 @@ void FOpenGLRenderQuery::Begin()
 			, Resource
 		);
 		break;
-
-#if RHI_NEW_GPU_PROFILER == 0
-	case EType::Disjoint:
-		FOpenGL::BeginQuery(UGL_TIME_ELAPSED, Resource);
-		break;
-#endif
 	};
 }
 
@@ -181,15 +175,9 @@ void FOpenGLRenderQuery::End(uint64* InTarget)
 		FOpenGL::QueryTimestampCounter(Resource);
 		break;
 
-#if RHI_NEW_GPU_PROFILER
 	case EType::Profiler:
 		FOpenGL::QueryTimestampCounter(Resource);
 		break;
-#else
-	case EType::Disjoint:
-		FOpenGL::EndQuery(UGL_TIME_ELAPSED);
-		break;
-#endif
 	}
 
 	BOPCounter++;
@@ -255,7 +243,6 @@ bool FOpenGLRenderQuery::CacheResult(bool bWait)
 		}
 		break;
 
-#if RHI_NEW_GPU_PROFILER
 	case EType::Profiler:
 		{
 			FOpenGLDynamicRHI& RHI = FOpenGLDynamicRHI::Get();
@@ -287,33 +274,6 @@ bool FOpenGLRenderQuery::CacheResult(bool bWait)
 			}
 		}
 		break;
-#else
-	case EType::Disjoint:
-		{
-			// TimerQueryDisjoint is a one-shot state in the driver, it is not pipelined.
-			// If it returns true, all timers we've submitted after this timer but haven't
-			// yet resolved should be discarded for having invalid data.
-			if (FOpenGL::TimerQueryDisjoint())
-			{
-				for (FOpenGLRenderQuery* Other = this; Other; Other = Other->Next)
-				{
-					if (Other->Type == EType::Disjoint)
-					{
-						Other->SetResult(InvalidDisjointMask);
-					}
-				}
-			}
-			else
-			{
-				GLuint64 Value;
-				FOpenGL::GetQueryObject(Resource, FOpenGL::QM_Result, &Value);
-
-				// Convert to microseconds (GL queries are in nanoseconds)
-				SetResult(Value / 1000);
-			}
-		}
-		break;
-#endif
 	}
 
 	return true;
@@ -540,267 +500,6 @@ FOpenGLEventQuery::~FOpenGLEventQuery()
 	VERIFY_GL_SCOPE();
 	FOpenGL::DeleteSync(Sync);
 }
-
-/*=============================================================================
- * class FOpenGLBufferedGPUTiming
- *=============================================================================*/
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-
-/**
- * Constructor.
- *
- * @param InOpenGLRHI			RHI interface
- * @param InBufferSize		Number of buffered measurements
- */
-FOpenGLBufferedGPUTiming::FOpenGLBufferedGPUTiming(int32 InBufferSize)
-	: BufferSize(InBufferSize)
-{
-}
-
-/**
- * Initializes the static variables, if necessary.
- */
-void FOpenGLBufferedGPUTiming::PlatformStaticInitialize(void* UserData)
-{
-	// Are the static variables initialized?
-	if ( !GAreGlobalsInitialized )
-	{
-		GIsSupported = FOpenGL::SupportsTimestampQueries();
-		SetTimingFrequency(1000 * 1000 * 1000);
-		GAreGlobalsInitialized = true;
-	}
-}
-
-/**
- * Initializes all OpenGL resources and if necessary, the static variables.
- */
-
-static TArray<FOpenGLRenderQuery*> TimerQueryPool;
-
-static FOpenGLRenderQuery* GetTimeQuery()
-{
-	if (TimerQueryPool.Num())
-	{
-		return TimerQueryPool.Pop();
-	}
-	return new FOpenGLRenderQuery(FOpenGLRenderQuery::EType::Timestamp);
-}
-
-void FOpenGLBufferedGPUTiming::InitResources()
-{
-	StaticInitialize(nullptr, PlatformStaticInitialize);
-
-	CurrentTimestamp = 0;
-	NumIssuedTimestamps = 0;
-	bIsTiming = false;
-	GIsSupported = FOpenGL::SupportsTimestampQueries();
-
-	if ( GIsSupported )
-	{
-		StartTimestamps.Reserve(BufferSize);
-		EndTimestamps.Reserve(BufferSize);
-
-		for(int32 BufferIndex = 0; BufferIndex < BufferSize; ++BufferIndex)
-		{
-			StartTimestamps.Add(GetTimeQuery());
-			EndTimestamps.Add(GetTimeQuery());
-		}
-	}
-}
-
-/**
- * Releases all OpenGL resources.
- */
-void FOpenGLBufferedGPUTiming::ReleaseResources()
-{
-	VERIFY_GL_SCOPE();
-
-	for (FOpenGLRenderQuery* Query : StartTimestamps)
-	{
-		TimerQueryPool.Add(Query);
-	}
-
-	for (FOpenGLRenderQuery* Query : EndTimestamps)
-	{
-		TimerQueryPool.Add(Query);
-	}
-
-	StartTimestamps.Reset();
-	EndTimestamps.Reset();
-
-}
-
-/**
- * Start a GPU timing measurement.
- */
-void FOpenGLBufferedGPUTiming::StartTiming()
-{
-	VERIFY_GL_SCOPE();
-	// Issue a timestamp query for the 'start' time.
-	if ( GIsSupported && !bIsTiming )
-	{
-		int32 NewTimestampIndex = (CurrentTimestamp + 1) % BufferSize;
-		StartTimestamps[NewTimestampIndex]->End();
-
-		CurrentTimestamp = NewTimestampIndex;
-		bIsTiming = true;
-	}
-}
-
-/**
- * End a GPU timing measurement.
- * The timing for this particular measurement will be resolved at a later time by the GPU.
- */
-void FOpenGLBufferedGPUTiming::EndTiming()
-{
-	VERIFY_GL_SCOPE();
-	// Issue a timestamp query for the 'end' time.
-	if ( GIsSupported && bIsTiming )
-	{
-		checkSlow( CurrentTimestamp >= 0 && CurrentTimestamp < BufferSize );
-		EndTimestamps[CurrentTimestamp]->End();
-
-		NumIssuedTimestamps = FMath::Min<int32>(NumIssuedTimestamps + 1, BufferSize);
-		bIsTiming = false;
-	}
-}
-
-/**
- * Retrieves the most recently resolved timing measurement.
- * The unit is the same as for FPlatformTime::Cycles(). Returns 0 if there are no resolved measurements.
- *
- * @return	Value of the most recently resolved timing, or 0 if no measurements have been resolved by the GPU yet.
- */
-uint64 FOpenGLBufferedGPUTiming::GetTiming(bool bGetCurrentResultsAndBlock)
-{
-	VERIFY_GL_SCOPE();
-
-	if (GIsSupported)
-	{
-		checkSlow(CurrentTimestamp >= 0 && CurrentTimestamp < BufferSize);
-		int32 TimestampIndex = CurrentTimestamp;
-
-		if (!bGetCurrentResultsAndBlock)
-		{
-			// Quickly check the most recent measurements to see if any of them has been resolved.  Do not flush these queries.
-			for (int32 IssueIndex = 1; IssueIndex < NumIssuedTimestamps; ++IssueIndex)
-			{
-				FOpenGLRenderQuery* StartQuery = StartTimestamps[TimestampIndex];
-				FOpenGLRenderQuery* EndQuery = EndTimestamps[TimestampIndex];
-
-				if (StartQuery->CacheResult(false) && EndQuery->CacheResult(false))
-				{
-					uint64 StartTime = StartQuery->GetResult();
-					uint64 EndTime = EndQuery->GetResult();
-
-					if (EndTime > StartTime)
-					{
-						return EndTime - StartTime;
-					}
-				}
-
-				TimestampIndex = (TimestampIndex + BufferSize - 1) % BufferSize;
-			}
-		}
-
-		if (NumIssuedTimestamps > 0 || bGetCurrentResultsAndBlock)
-		{
-			// None of the (NumIssuedTimestamps - 1) measurements were ready yet,
-			// so check the oldest measurement more thoroughly.
-			// This really only happens if occlusion and frame sync event queries are disabled, otherwise those will block until the GPU catches up to 1 frame behind
-			const bool bBlocking = ( NumIssuedTimestamps == BufferSize ) || bGetCurrentResultsAndBlock;
-
-			FOpenGLRenderQuery* StartQuery = StartTimestamps[TimestampIndex];
-			FOpenGLRenderQuery* EndQuery = EndTimestamps[TimestampIndex];
-
-			bool bHasStart = false, bHasEnd = false;
-
-			{
-				FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUQuery);
-				SCOPE_CYCLE_COUNTER(STAT_RenderQueryResultTime);
-
-				double StartTimeoutTime = FPlatformTime::Seconds();
-
-				// If we are blocking, retry until the GPU processes the time stamp command
-				while (true)
-				{
-					bHasStart = StartQuery->CacheResult(false);
-					bHasEnd = EndQuery->CacheResult(false);
-					
-					if (bBlocking && !(bHasStart && bHasEnd))
-					{
-						if ((FPlatformTime::Seconds() - StartTimeoutTime) > 0.5)
-						{
-							UE_LOG(LogRHI, Log, TEXT("Timed out while waiting for GPU to catch up. (500 ms)"));
-							return 0;
-						}
-					}
-					else
-					{
-						break;
-					}
-				}
-			}
-
-			if (bHasStart && bHasEnd)
-			{
-				uint64 StartTime = StartQuery->GetResult();
-				uint64 EndTime = EndQuery->GetResult();
-
-				if (EndTime > StartTime)
-				{
-					return EndTime - StartTime;
-				}
-			}
-		}
-	}
-	return 0;
-}
-
-void FOpenGLDisjointTimeStampQuery::StartTracking()
-{
-	VERIFY_GL_SCOPE();
-	if (IsSupported())
-	{
-		DisjointQuery->Begin();
-	}
-}
-
-void FOpenGLDisjointTimeStampQuery::EndTracking()
-{
-	VERIFY_GL_SCOPE();
-
-	if (IsSupported())
-	{
-		DisjointQuery->End();
-	}
-}
-
-bool FOpenGLDisjointTimeStampQuery::IsResultValid()
-{
-	checkSlow(IsSupported());
-	return bIsResultValid;
-}
-
-bool FOpenGLDisjointTimeStampQuery::GetResult(uint64* OutResult)
-{
-	VERIFY_GL_SCOPE();
-
-	if (IsSupported())
-	{
-		DisjointQuery->CacheResult(true);
-
-		uint64 Result = DisjointQuery->GetResult();
-		bIsResultValid = (Result & FOpenGLRenderQuery::InvalidDisjointMask) == 0;
-
-		*OutResult = Result & (~FOpenGLRenderQuery::InvalidDisjointMask);
-	}
-
-	return bIsResultValid;
-}
-
-#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 TQueue<FOpenGLGPUFence::FGLSync, EQueueMode::SingleThreaded> FOpenGLGPUFence::ActiveSyncs;
 
