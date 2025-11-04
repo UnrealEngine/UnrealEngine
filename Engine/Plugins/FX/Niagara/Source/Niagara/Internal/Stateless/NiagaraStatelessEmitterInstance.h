@@ -92,7 +92,7 @@ private:
 	void InitEmitterState();
 	void TickEmitterState();
 	void CalculateBounds();
-	void UpdateSimulationData(float DeltaSeconds);
+	void UpdateSimulationData(float DeltaSeconds, bool bForceParametersUpdate);
 
 	void InitSpawnInfos(float InitializationAge);
 	void InitSpawnInfosForLoop(float InitializationAge);
