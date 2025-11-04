@@ -13,6 +13,7 @@ namespace uLang
 enum class EBuildEvent
 {
     PersistentWeakMapDefinition,
+    ProductSubclassDefinition,
     FunctionDefinition,
     ClassDefinition,
     TopLevelDefinition,
@@ -68,6 +69,7 @@ struct SBuildEventInfo
 struct SBuildStatistics
 {
     uint32_t NumPersistentWeakMaps = 0;
+    uint32_t NumProductSubclasses = 0;
     uint32_t NumFunctions = 0;
     uint32_t NumClasses = 0;
     uint32_t NumTopLevelDefinitions = 0;
@@ -149,6 +151,9 @@ public:
         }
         _Statistics.NumPersistentWeakMaps += Other._Statistics.NumPersistentWeakMaps;
 
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::ProductSubclassDefinition, Other._Statistics.NumProductSubclasses});
+        _Statistics.NumProductSubclasses += Other._Statistics.NumProductSubclasses;
+
         _Statistics.NumClasses += Other._Statistics.NumClasses;
 
         _Statistics.NumFunctions += Other._Statistics.NumFunctions;
@@ -172,6 +177,12 @@ public:
     {
         ++_Statistics.NumPersistentWeakMaps;
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentWeakMapDefinition, 1});
+    }
+
+    ULANG_FORCEINLINE void AppendProductSubclasses(uint32_t Count)
+    {
+        _Statistics.NumProductSubclasses += Count;
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::ProductSubclassDefinition, Count});
     }
 
     ULANG_FORCEINLINE void AppendFunctionDefinition(const uint32_t Count)
