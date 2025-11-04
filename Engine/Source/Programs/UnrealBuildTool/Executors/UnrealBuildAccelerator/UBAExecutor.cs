@@ -316,7 +316,9 @@ namespace UnrealBuildTool
 					{
 						UnrealBuildAcceleratorCacheConfig? cacheConfig = coordinator.RequestCacheServer(_cancellationSource.Token);
 						if (cacheConfig != null)
+						{
 							cacheConfigs.Add(cacheConfig);
+						}
 					}
 				}
 			}
@@ -448,7 +450,10 @@ namespace UnrealBuildTool
 					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
 					{
 						if (!isFirst)
+						{
 							await writer.WriteAsync(", ");
+						}
+
 						isFirst = false;
 						await writer.WriteAsync(vfs.FullName);
 						await writer.WriteAsync(';');
@@ -975,7 +980,10 @@ namespace UnrealBuildTool
 
 						scheduler.Cancel();
 						foreach (ICacheClient client in cache)
+						{
 							client.Disconnect();
+						}
+
 						server?.StopServer(); // Make sure all remove processes are returned. We can't have any callbacks after this
 						session?.CancelAll(); // Cancel all processes native side
 						storage?.SaveCasTable();
@@ -1065,7 +1073,9 @@ namespace UnrealBuildTool
 		{
 			string description = action.StatusDescription;
 			if (!String.IsNullOrEmpty(action.CommandDescription))
+			{
 				description = $"{action.StatusDescription} ({action.CommandDescription})";
+			}
 
 			// Let pch compile at higher priority
 			System.Diagnostics.ProcessPriorityClass priority = ProcessPriority;
@@ -1168,7 +1178,9 @@ namespace UnrealBuildTool
 		uint GetMemoryGroup(LinkedAction action)
 		{
 			if (action.ActionType != ActionType.Compile)
+			{
 				return 0;
+			}
 
 			FileItem? pch = action.ProducedItems.FirstOrDefault(i => i.HasExtension(".pch"));
 

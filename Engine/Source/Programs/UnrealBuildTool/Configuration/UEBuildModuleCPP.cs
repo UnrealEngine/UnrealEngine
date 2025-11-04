@@ -1388,9 +1388,15 @@ namespace UnrealBuildTool
 				BloomFilter dirFilter = new();
 				BloomFilter fileFilter = new();
 				foreach (DirectoryItem dir in dirItem.EnumerateDirectories())
+				{
 					dirFilter.Add(dir.Name);
+				}
+
 				foreach (FileItem file in dirItem.EnumerateFiles())
+				{
 					fileFilter.Add(file.Name);
+				}
+
 				UserIncludePaths.Add((dirItem, dirFilter, fileFilter));
 			}
 
@@ -2371,7 +2377,10 @@ namespace UnrealBuildTool
 									if (NameToHeaderFile.TryGetValue(ExpectedName, out HeaderFile))
 									{
 										if (list == null)
+										{
 											list = new();
+										}
+
 										list.Add(new InvalidIncludeDirective(CppFile.Location, HeaderFile));
 									}
 								}

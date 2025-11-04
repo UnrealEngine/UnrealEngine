@@ -4440,7 +4440,9 @@ namespace UnrealBuildTool
 						return true;
 					}
 					return false;
-				}) != 0) ;
+				}) != 0)
+				{
+				}
 			}
 
 			// Merge remaining engine modules

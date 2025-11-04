@@ -90,7 +90,9 @@ namespace UnrealBuildTool
 				foreach (DirectoryItem? dir in Directories)
 				{
 					if (dir != null)
+					{
 						queue.Enqueue(() => ScanDirectoryTree(queue, dir));
+					}
 				}
 				queue.Drain();
 			});

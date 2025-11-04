@@ -777,7 +777,10 @@ namespace UnrealBuildTool
 						if (isGeneratedHeader)
 						{
 							if (generatedHeaders == null)
+							{
 								generatedHeaders = new();
+							}
+
 							generatedHeaders.Add(info);
 						}
 					}
@@ -800,11 +803,13 @@ namespace UnrealBuildTool
 							var exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
 							exists.UnionWith(headerAsMain!.Includes);
 							foreach (var i in headerInCpp.Includes)
+							{
 								if (!exists.Contains(i))
 								{
 									// TODO: Note that h and cpp might have different printable include paths since h and cpp are often not in same folder
 									mainInfo.Includes.Add(i);
 								}
+							}
 						}
 
 					}
@@ -823,8 +828,13 @@ namespace UnrealBuildTool
 					foreach (var generatedHeader in generatedHeaders)
 					{
 						foreach (var i in generatedHeader.Includes)
+						{
 							if (!exists.Contains(i))
+							{
 								mainInfo.Includes.Add(i);
+							}
+						}
+
 						generatedHeader.Includes = generatedHeader.IncludesSeenInFile;
 					}
 				});
@@ -1394,7 +1404,9 @@ namespace UnrealBuildTool
 		{
 			SortedDictionary<string, List<string>>? sortedLog = null;
 			if (!bWrite)
+			{
 				sortedLog = [];
+			}
 
 			List<ValueTuple<IWYUInfo, List<string>>> UpdatedFiles = new(); // <FilePath>, <NewLines>
 			HashSet<IWYUFile> SkippedFiles = new();
@@ -1994,7 +2006,10 @@ namespace UnrealBuildTool
 				{
 					Console.WriteLine(kv.Key);
 					foreach (string line in kv.Value)
+					{
 						Console.WriteLine(line);
+					}
+
 					Console.WriteLine();
 				}
 				return 0;

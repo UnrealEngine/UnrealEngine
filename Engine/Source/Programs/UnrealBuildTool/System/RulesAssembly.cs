@@ -810,21 +810,27 @@ namespace UnrealBuildTool
 					{
 						ReadOnlySpan<char> span = info.File.FullName.AsSpan(Unreal.EngineDirectory.FullName.Length + 1);
 						if (bloomFilter.MightContainSubString(span, Path.DirectorySeparatorChar))
+						{
 							mightContain = true;
+						}
 					}
 
 					if (!mightContain && ProjectDir != null && info.File.IsUnderDirectory(ProjectDir))
 					{
 						ReadOnlySpan<char> span = info.File.FullName.AsSpan(ProjectDir.FullName.Length + 1);
 						if (bloomFilter.MightContainSubString(span, Path.DirectorySeparatorChar))
+						{
 							mightContain = true;
+						}
 					}
 
 					if (mightContain)
 					{
 						if (info.File.ContainsAnyNames(DisallowedPlatformsAndGroups, Unreal.EngineDirectory) ||
 						(ProjectDir != null && info.File.ContainsAnyNames(DisallowedPlatformsAndGroups, ProjectDir)))
+						{
 							DisallowedPluginsList.Add(info);
+						}
 					}
 				}
 

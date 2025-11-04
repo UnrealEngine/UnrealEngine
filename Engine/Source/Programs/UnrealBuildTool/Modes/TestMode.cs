@@ -231,7 +231,9 @@ namespace UnrealBuildTool
 					CurrentLevelType = CurrentLevelType.BaseType!;
 				}
 				else
+				{
 					return FindMethod;
+				}
 			}
 			return null;
 		}
@@ -248,7 +250,9 @@ namespace UnrealBuildTool
 					CurrentLevelType = CurrentLevelType.BaseType!;
 				}
 				else
+				{
 					return FindField;
+				}
 			}
 			return null;
 		}

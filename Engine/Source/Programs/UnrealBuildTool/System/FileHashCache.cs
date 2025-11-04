@@ -326,7 +326,10 @@ namespace UnrealBuildTool
 
 							XxHash128 xx = new();
 							while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
+							{
 								xx.Append(buffer.AsSpan(0, read));
+							}
+
 							isEqual = newHash == ToUInt128LittleEndian(xx.GetHashAndReset());
 						}
 						else if (data is string content)

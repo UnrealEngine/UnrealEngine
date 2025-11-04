@@ -1715,7 +1715,9 @@ namespace UnrealBuildTool
 			UEBuildModule[] ordered = new UEBuildModule[nodeCount];
 			int counter = 0;
 			foreach (int idx in outIdx)
+			{
 				ordered[counter++] = NodeList[idx];
+			}
 
 			return ordered;
 		}

@@ -3003,7 +3003,10 @@ namespace UnrealBuildTool
 			CompileAction.ProducedItems.Add(ObjectFile);
 			CompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(OutputFile));
 			if (OutputHeader != null)
+			{
 				CompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(OutputHeader));
+			}
+
 			CompileAction.DeleteItems.Add(FileItem.GetItemByFileReference(OutputFile));
 			CompileAction.DeleteItems.Add(FileItem.GetItemByFileReference(OutputFile.ChangeExtension(".tli"))); // May not be created, depending on Attributes
 			CompileAction.StatusDescription = TypeLibrary.Header;

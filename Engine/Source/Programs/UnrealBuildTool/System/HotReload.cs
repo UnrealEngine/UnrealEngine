@@ -1045,7 +1045,10 @@ namespace UnrealBuildTool
 
 								string NewSourceDependencyPath = NewSourceDependencyFile.FullName;
 								if (Action.RootPaths.GetVfsOverlayPath(NewSourceDependencyFile, out string? VirtualPath))
+								{
 									NewSourceDependencyPath = VirtualPath;
+								}
+
 								ResponseLines[Idx] = SourceDependencyPrefix + "\"" + NewSourceDependencyPath + "\"";
 								break;
 							}

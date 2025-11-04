@@ -624,7 +624,9 @@ namespace UnrealBuildTool
 						//arguments.Add("-NoStore"); // This means that no cas files will be written to disk.. so no state is stored between runs
 
 						if (!String.IsNullOrEmpty(desc))
+						{
 							arguments.Add($"-Description=\"{desc}\"");
+						}
 
 						if (_config.bLogEnabled)
 						{
