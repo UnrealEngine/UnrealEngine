@@ -112,7 +112,13 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& In
 		const FString& PluginsAdditionalArgs = GetEnableDisablePluginArguments(UProjectFiles.Value);
 		if (!PluginsAdditionalArgs.IsEmpty())
 		{
-			EditorParams.EditorArguments.Append(TEXT(" ") + PluginsAdditionalArgs);
+			EditorParams.EditorArguments.Append(PluginsAdditionalArgs);
+		}
+
+		if (!TypedDefinition->FromEditorOnlyArguments.IsEmpty() && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
+		{
+			EditorParams.EditorArguments.Append(TEXT(" "));
+			EditorParams.EditorArguments.Append(TypedDefinition->FromEditorOnlyArguments);
 		}
 
 		OutProjectEditorParameters.Add(FPaths::GetBaseFilename(UProjectFiles.Key), MoveTemp(EditorParams));
@@ -155,6 +161,12 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& In
 		if (!PluginsAdditionalArgs.IsEmpty())
 		{
 			EditorParams.EditorArguments.Append(PluginsAdditionalArgs);
+		}
+
+		if (!TypedDefinition->FromEditorOnlyArguments.IsEmpty() && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
+		{
+			EditorParams.EditorArguments.Append(TEXT(" "));
+			EditorParams.EditorArguments.Append(TypedDefinition->FromEditorOnlyArguments);
 		}
 
 		EditorParams.EditorArguments.Append(TEXT(" -ValkyrieProject=") + SubProjectFiles.Key);
