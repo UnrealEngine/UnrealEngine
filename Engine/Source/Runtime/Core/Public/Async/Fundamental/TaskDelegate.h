@@ -136,7 +136,7 @@ namespace LowLevelTasks
 			template<typename CallableT>
 			inline TTaskDelegateImpl(CallableT&& Callable, void* InlineData)
 			{
-				static_assert(TIsInvocable<TCallableType, ParamTypes...>::Value, "TCallableType is not invocable");
+				static_assert(::TIsInvocable<TCallableType, ParamTypes...>::Value, "TCallableType is not invocable");
 				static_assert(std::is_same_v<ReturnType, decltype(Callable(UE::Core::Private::IsInvocable::DeclVal<ParamTypes>()...))>, "TCallableType return type does not match");
 				static_assert(sizeof(TTaskDelegateImpl<TCallableType, false>) == sizeof(TTaskDelegateBase), "Size must match the Baseclass");
 				new (InlineData) TCallableType(Forward<CallableT>(Callable));
@@ -206,7 +206,7 @@ namespace LowLevelTasks
 			template<typename CallableT>
 			inline TTaskDelegateImpl(CallableT&& Callable, void* InlineData)
 			{
-				static_assert(TIsInvocable<TCallableType, ParamTypes...>::Value, "TCallableType is not invocable");
+				static_assert(::TIsInvocable<TCallableType, ParamTypes...>::Value, "TCallableType is not invocable");
 				static_assert(std::is_same_v<ReturnType, decltype(Callable(UE::Core::Private::IsInvocable::DeclVal<ParamTypes>()...))>, "TCallableType return type does not match");
 				static_assert(sizeof(TTaskDelegateImpl<TCallableType, true>) == sizeof(TTaskDelegateBase), "Size must match the Baseclass");
 				static_assert(alignof(TCallableType) <= FLowLevelTasksBlockAllocationTag::Allocator::MaxAlignment);
