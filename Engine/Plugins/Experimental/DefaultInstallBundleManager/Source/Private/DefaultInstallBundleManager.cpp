@@ -4726,7 +4726,7 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 								{
 									const uint64 TotalPersistent = PersistentReport.TotalDownloadSize();
 									const uint64 TotalNew = BundleReport.TotalDownloadSize();
-									if (ensureMsgf(TotalNew <= TotalPersistent, TEXT("Bundle %s has TotalPersistent=%" UINT64_FMT ", and TotalNew=%" UINT64_FMT ", which is not expected"), *BundleReport.BundleName.ToString(), TotalPersistent, TotalNew))
+									if (TotalNew <= TotalPersistent)
 									{
 										if (const uint64 Discrepancy = TotalPersistent - TotalNew)
 										{
