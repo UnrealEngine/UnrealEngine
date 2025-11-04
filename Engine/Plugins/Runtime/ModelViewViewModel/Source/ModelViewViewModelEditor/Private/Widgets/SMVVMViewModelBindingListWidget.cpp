@@ -286,7 +286,8 @@ TArray<FFieldVariant> FFieldIterator_Bindable::GetFields(const UStruct* Struct, 
 			TOptional<FFieldVariant> PassResult;
 			if (FilterFlags == EFilterFlag::All)
 			{
-				const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Value, Struct, FieldVisibilityFlags, AssignableTo, false, bAllowComponentProperty, bEnableConversion);
+				const bool bDoObjectProperty = AssignableTo != nullptr;
+				const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Value, Struct, FieldVisibilityFlags, AssignableTo, bDoObjectProperty, bAllowComponentProperty, bEnableConversion);
 				PassResult = Private::PassFilter(Params);
 			}
 			else
