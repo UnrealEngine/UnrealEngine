@@ -1205,15 +1205,15 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		PendingBatchData = PendingBatchHolder.FindOrCreate(IncompleteHandle);
 	}
 
-	// TODO: Test and support a case where the parents changed and now exist but we still have queued data waiting on the previous parents.
-	if (!bDoAllParentsExist)
-	{
-		PendingBatchData->CreationDependentParents = CreationDependentParents;
-	}
-
 	// If the object's data cannot be processed and must be queued for later
 	if (PendingBatchData)
 	{
+		// TODO: Test and support a case where the parents changed and now exist but we still have queued data waiting on the previous parents.
+		if (!bDoAllParentsExist)
+		{
+			PendingBatchData->CreationDependentParents = CreationDependentParents;
+		}
+
 		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ReadObjectBatch Handle %s will be defered as it has %d unresolved references and/or %d dependent parents not yet created."), 
 			*IncompleteHandle.ToString(), PendingBatchData->PendingMustBeMappedReferences.Num(), PendingBatchData->CreationDependentParents.Num());
 
