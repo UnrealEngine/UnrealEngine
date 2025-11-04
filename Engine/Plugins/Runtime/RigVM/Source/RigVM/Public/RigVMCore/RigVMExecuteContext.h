@@ -797,7 +797,6 @@ struct FRigVMExtendedExecuteContext
 
 	void InvalidateCachedMemory()
 	{
-		CachedMemoryHandles.Reset();
 		LazyBranchExecuteState.Reset();
 	}
 	
@@ -850,8 +849,6 @@ struct FRigVMExtendedExecuteContext
 	const FRigVMDispatchFactory* Factory = nullptr;
 	FRigVMNameCache NameCache;
 
-	TArray<FRigVMMemoryHandle> CachedMemoryHandles;
-	
 	int32 ExecutingThreadId = INDEX_NONE;
 
 	TArray<int32> EntriesBeingExecuted;
@@ -863,6 +860,8 @@ struct FRigVMExtendedExecuteContext
 	TArray<FRigVMMemoryStorageStruct*, TInlineAllocator<3>> CurrentVMMemory;
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "CachedMemoryHandles has been deprecated.")
+	TArray<FRigVMMemoryHandle> CachedMemoryHandles;
 	// changes to the layout of cached memory array should be reflected in GetContainerIndex()
 	UE_DEPRECATED(5.4, "CachedMemory has been deprecated.")
 	TArray<URigVMMemoryStorage*> CachedMemory;

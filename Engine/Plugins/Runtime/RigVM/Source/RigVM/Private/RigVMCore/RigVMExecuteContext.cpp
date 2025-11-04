@@ -98,8 +98,6 @@ void FRigVMExtendedExecuteContext::Reset()
 	
 	OnExecutionReachedExitCallback.Reset();
 
-	CachedMemoryHandles.Reset();
-
 	LazyBranchExecuteState.Reset();
 	ExternalVariableRuntimeData.Reset();
 
@@ -172,8 +170,6 @@ FRigVMExtendedExecuteContext& FRigVMExtendedExecuteContext::operator =(const FRi
 	VM = Other.VM;
 	Slices = Other.Slices;
 	SliceOffsets = Other.SliceOffsets;
-
-	CachedMemoryHandles = Other.CachedMemoryHandles;
 
 	LazyBranchExecuteState = Other.LazyBranchExecuteState;
 	ExternalVariableRuntimeData = Other.ExternalVariableRuntimeData;

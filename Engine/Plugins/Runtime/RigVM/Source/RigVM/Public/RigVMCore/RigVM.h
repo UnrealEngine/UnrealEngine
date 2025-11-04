@@ -973,7 +973,6 @@ private:
 		)>& InOpFunc);
 	RIGVM_API void PrepareMemoryForExecution(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void CacheMemoryHandles(FRigVMExtendedExecuteContext& Context);
-	RIGVM_API void PatchMemoryHandles(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void RebuildByteCodeOnLoad();
 
 	UPROPERTY(transient)
@@ -1027,9 +1026,6 @@ private:
 
 	TArray<FRigVMMemoryHandle> PreCachedMemoryHandles;
 	TArray<ERigVMMemoryType> PreCachedMemoryHandlesMemoryType;
-	TArray<int32> InstructionsIndexesWithExternalMemory;
-	int32 NumHandlesWithExternalMemory = 0;
-	std::atomic<int32> CurrenntInstructionWithExternalMemory = 0;
 
 	TArray<FRigVMExternalVariableDef> ExternalVariables;
 	TArray<FRigVMLazyBranch> LazyBranches;
@@ -1053,7 +1049,22 @@ private:
 	RIGVM_API void ClearDebugMemory(FRigVMExtendedExecuteContext& Context);
 
 	RIGVM_API void PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, int32 InInstructionIndex, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
-	RIGVM_API void PatchExternalMemoryHandles(FRigVMExtendedExecuteContext& Context, const FRigVMRegistryHandle& InRegistry, int32 InHandleIndex, const FRigVMOperand& InArg);
+
+	RIGVM_API static void GeneratePatchedHandles(
+		TArray<FRigVMMemoryHandle>& OutHandles,
+		const TArray<FRigVMExternalVariableRuntimeData>& ExternalVariablesRuntimeData,
+		const TStaticArray<FRigVMMemoryStorageStruct*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
+		const TArray<FRigVMMemoryHandle>& PreCachedMemoryHandles,
+		const TArray<ERigVMMemoryType>& PreCachedMemoryHandlesMemoryType,
+		int32 FirstHandleIndex,
+		int32 OperandCount);
+
+	RIGVM_API static FRigVMMemoryHandle GeneratePatchedHandle(
+		const TArray<FRigVMExternalVariableRuntimeData>& ExternalVariablesRuntimeData,
+		const TStaticArray<FRigVMMemoryStorageStruct*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
+		ERigVMMemoryType HandleMemoryType,
+		const FRigVMMemoryHandle& PreCachedHandle);
+
 
 
 	void CopyOperandForDebuggingIfNeeded(FRigVMExtendedExecuteContext& Context, const FRigVMOperand& InArg, const FRigVMMemoryHandle& InHandle)
