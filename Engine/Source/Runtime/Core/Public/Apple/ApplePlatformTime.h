@@ -33,7 +33,7 @@ struct CORE_API FApplePlatformTime : public FGenericPlatformTime
 	{
 		uint64 Cycles = mach_absolute_time();
 		// Add big number to make bugs apparent where return value is being passed to float
-		return Cycles * GetSecondsPerCycle() + 16777216.0;
+		return Cycles * GetSecondsPerCycle() + GetSecondsTimeOffset();
 	}
 
 	static inline uint32 Cycles()
@@ -49,6 +49,11 @@ struct CORE_API FApplePlatformTime : public FGenericPlatformTime
 	}
 
 	static FCPUTime GetCPUTime();
+
+	static inline double GetSecondsTimeOffset()
+	{
+		return 16777216.0;
+	}
 };
 
 typedef FApplePlatformTime FPlatformTime;

@@ -216,6 +216,12 @@ struct FGenericPlatformTime
 		return static_cast<uint64>(Seconds / GetSecondsPerCycle64());
 	}
 
+	/** Gets the platform time offset, if there is one. This is added to the value returned from Seconds() */
+	static double GetSecondsTimeOffset()
+	{
+		return 0.0;
+	}
+
 protected:
 
 	static CORE_API double SecondsPerCycle;

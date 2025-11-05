@@ -3836,8 +3836,7 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 		check(GFrameNumber==1);
 		UE_LOG(LogCsvProfiler, Log, TEXT("Doing a boot time capture. Start time offset %.2f"), FPlatformTime::Seconds()-GStartTime);
 		CaptureStartTime = GStartTime;
-		GCaptureStartTimestamp = FPlatformTime::SecondsToCycles64(GStartTime);
-
+		
 		// signal bInsertEndFrameAtFrameStart to insert an EndFrame() at the start of the first _real_ frame
 		// We also add a FrameBeginTimestampsRT timestamp here, to create a dummy renderthread frame, to ensure the rows match up in the CSV
 		GFrameBoundaries.AddBeginFrameTimestamp(ECsvTimeline::Renderthread, false);
@@ -3845,9 +3844,11 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 	}
 	else
 	{
-		GCaptureStartTimestamp = FPlatformTime::Cycles64();
-		CaptureStartTime = FPlatformTime::ToSeconds64(GCaptureStartTimestamp);
+		CaptureStartTime = FPlatformTime::Seconds();
 	}
+	// Note: we have to remove the platform time offset when converting between absolute seconds and clock cycles
+	GCaptureStartTimestamp = FPlatformTime::SecondsToCycles64(CaptureStartTime - FPlatformTime::GetSecondsTimeOffset());
+
 	LastEndFrameTimestamp = GCaptureStartTimestamp;
 
 	CurrentFlags = CurrentCommand.Flags;
