@@ -28,76 +28,45 @@ namespace UE::Editor::DataStorage::QueryStack
 		return RootNode;
 	}
 
-	void FExecutorBase::SetOnChangedCallback(OnChangedFunction Callback)
+	FExecutorBase::FExecutorBase(const FName& InStackName, TSharedPtr<INode> InRootNode)
+		: RootNode(MoveTemp(InRootNode))
+		, StackName(InStackName)
 	{
-		OnChangedCallback = MoveTemp(Callback);
-	}
-
-	void FExecutorBase::ClearOnChangedCallback()
-	{
-		OnChangedCallback.Reset();
-	}
-
-	FExecutorBase::FExecutorBase(const FName& StackName, TSharedPtr<INode> RootNode)
-		: RootNode(MoveTemp(RootNode))
-		, StackName(StackName)
-	{
+		checkf(RootNode, TEXT("Root node for Query Stack executor '%s' can't be a nullptr. "), *StackName.ToString());
 	}
 
 	void FExecutorBase::FullUpdate()
 	{
-		// Expectation is that the implementers check if RootNode is valid. This means that the versions that registers
-		// to callbacks only have to check once.
-		if (OnChangedCallback)
-		{
-			INode::RevisionId Revision = RootNode->GetRevision();
-			FullNodeUpdate(RootNode);
-			if (RootNode->GetRevision() != Revision)
-			{
-				OnChangedCallback(StackName);
-			}
-		}
-		else
-		{
-			FullNodeUpdate(RootNode);
-		}
+		checkf(RootNode, TEXT("Root node for Query Stack executor '%s' cannot be a nullptr for a full update."), *StackName.ToString());
+		FullNodeUpdate(StackName, RootNode);
 	}
 
-	void FExecutorBase::FullNodeUpdate(const TSharedPtr<INode>& Node)
+	void FExecutorBase::FullNodeUpdate(const FName& StackName, const TSharedPtr<INode>& Node)
 	{
 		Node->VisitParents(
-			[](TSharedPtr<INode> Parent)
+			[&Node, &StackName](TSharedPtr<INode> Parent)
 			{
-				FullNodeUpdate(Parent);
+				checkf(Parent, TEXT("Parent node for Query Stack executor '%s' cannot be a nullptr for a full update."), *StackName.ToString());
+				checkf(Parent != Node, TEXT("Parent node for Query Stack executor '%s' cannot be itself for a full update."), *StackName.ToString());
+				FullNodeUpdate(StackName, Parent);
 			});
 		Node->Update(INode::UnlimitedTime);
 	}
 
 	void FExecutorBase::TimedUpdate(FTimespan AllottedTime)
 	{
-		// Expectation is that the implementers check if RootNode is valid. This means that the versions that registers
-		// to callbacks only have to check once.
-		if (OnChangedCallback)
-		{
-			INode::RevisionId Revision = RootNode->GetRevision();
-			TimedNodeUpdate(RootNode, FPlatformTime::Cycles64(), AllottedTime);
-			if (RootNode->GetRevision() != Revision)
-			{
-				OnChangedCallback(StackName);
-			}
-		}
-		else
-		{
-			TimedNodeUpdate(RootNode, FPlatformTime::Cycles64(), AllottedTime);
-		}
+		checkf(RootNode, TEXT("Root node for Query Stack executor '%s' cannot be a nullptr for a timed update."), *StackName.ToString()); 
+		TimedNodeUpdate(StackName, RootNode, FPlatformTime::Cycles64(), AllottedTime);
 	}
 
-	void FExecutorBase::TimedNodeUpdate(const TSharedPtr<INode>& Node, uint64 StartTime, FTimespan AllottedTime)
+	void FExecutorBase::TimedNodeUpdate(const FName& StackName, const TSharedPtr<INode>& Node, uint64 StartTime, FTimespan AllottedTime)
 	{
 		Node->VisitParents(
-			[StartTime, AllottedTime](TSharedPtr<INode> Parent)
+			[&Node, &StackName, StartTime, AllottedTime](TSharedPtr<INode> Parent)
 			{
-				TimedNodeUpdate(Parent, StartTime, AllottedTime);
+				checkf(Parent, TEXT("Parent node for Query Stack executor '%s' cannot be a nullptr for a timed update."), *StackName.ToString());
+				checkf(Parent != Node, TEXT("Parent node for Query Stack executor '%s' cannot be itself for a timed update."), *StackName.ToString());
+				TimedNodeUpdate(StackName, Parent, StartTime, AllottedTime);
 			});
 		FTimespan Duration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime)));
 		if (Duration < AllottedTime)

@@ -14,22 +14,16 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FExecutorBase
 	{
 	public:
-		using OnChangedFunction = TFunction<void(const FName&)>;
-
 		TEDSQUERYSTACK_API virtual ~FExecutorBase() = 0;
 
 		TEDSQUERYSTACK_API const FName& GetStackName() const;
 		TEDSQUERYSTACK_API TSharedPtr<const INode> GetRootNode() const;
 		TEDSQUERYSTACK_API TSharedPtr<INode> GetRootNode();
 
-		/** If set, the provided function will be called when the a change in the query stack was reported. */
-		TEDSQUERYSTACK_API void SetOnChangedCallback(OnChangedFunction Callback);
-		TEDSQUERYSTACK_API void ClearOnChangedCallback();
-
 	// Not exporting these protected functions because this is not intended to be globally extended.
 	protected:
 		FExecutorBase() = default;
-		FExecutorBase(const FName& StackName, TSharedPtr<INode> RootNode);
+		FExecutorBase(const FName& InStackName, TSharedPtr<INode> InRootNode);
 
 		// Delete copying to keep the guarantee that the name is unique and remove the risk
 		// of the same query stack being updated multiple times.
@@ -42,13 +36,12 @@ namespace UE::Editor::DataStorage::QueryStack
 		void FullUpdate();
 		void TimedUpdate(FTimespan AllottedTime);
 		
-		OnChangedFunction OnChangedCallback;
 		TSharedPtr<INode> RootNode;
 		FName StackName;
 
 	private:
-		static void FullNodeUpdate(const TSharedPtr<INode>& Node);
-		static void TimedNodeUpdate(const TSharedPtr<INode>& Node, uint64 StartTime, FTimespan AllottedTime);
+		static void FullNodeUpdate(const FName& StackName, const TSharedPtr<INode>& Node);
+		static void TimedNodeUpdate(const FName& StackName, const TSharedPtr<INode>& Node, uint64 StartTime, FTimespan AllottedTime);
 	};
 
 	/**
