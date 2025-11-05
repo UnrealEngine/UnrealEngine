@@ -322,6 +322,7 @@ public:
 	/** Refreshes components for the specified blueprint */
 	UNREALED_API void BlueprintChanged(class UBlueprint* Blueprint);
 
+	UNREALED_API TWeakObjectPtr<class UBlueprint> GetCurrentBlueprint() const { return CurrentBlueprint; }
 protected:
 
 	/** Get the scene thumbnail info to use for the object currently being rendered */
@@ -340,6 +341,8 @@ public:
 
 	/** Sets the class use in the next CreateView() */
 	UNREALED_API void SetClass(class UClass* Class);
+
+	UNREALED_API UClass* GetCurrentClass() const { return CurrentClass; }
 
 protected:
 	/** Get the scene thumbnail info to use for the object currently being rendered */
@@ -427,8 +430,8 @@ public:
 
 							if (ScenesToDelete.IsEmpty())
 							{
-								GEditor->GetTimerManager()->ClearTimer(SceneDeleteTimerHandle);
 								ScenesToDelete.Shrink();
+								GEditor->GetTimerManager()->ClearTimer(SceneDeleteTimerHandle); // TimerManager owns this lambda and clearing the timer will destroy it
 								SceneDeleteTimerHandle.Invalidate();
 							}
 						}), 2.0f/*InRate*/, true /*bInLoop*/, 1.0f/*InFirstDelay*/);

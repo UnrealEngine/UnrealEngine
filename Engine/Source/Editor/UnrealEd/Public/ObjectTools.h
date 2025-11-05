@@ -738,7 +738,7 @@ namespace ObjectTools
 }
 
 
-
+class FRHIGPUTextureReadback;
 
 namespace ThumbnailTools
 {
@@ -764,10 +764,58 @@ namespace ThumbnailTools
 	 * @param	InObject				the rendered thumbnail will represent this object
 	 * @param	InImageWidth			the maximum width of the thumbnail. It may be smaller when supplying a OutThumbnail.
 	 * @param	InImageHeight			the maximum height of the thumbnail. It may be smaller when supplying a OutThumbnail.
+	 * @param	InFlushMode				Flushes or not texture streaming before rendering
 	 * @param	InRenderTargetResource	if non-NULL, the render target that will receive the thumbnail.
 	 * @param	OutThumbnail			if non-NULL, the FObjectThumbnail that will receive the thumbnail data. This would also force a synchronization with the RenderThread
 	 */
-	UNREALED_API void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode, FTextureRenderTargetResource* InRenderTargetResource = NULL, FObjectThumbnail* OutThumbnail = NULL );
+	UNREALED_API void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode,
+									   FTextureRenderTargetResource* InRenderTargetResource = NULL, FObjectThumbnail* OutThumbnail = NULL );
+
+	/**
+	 * Async process to get a texture copied to an object thumbnail
+	 * 1. Wait for the TextureReadback to be ready
+	 * 2. Once TextureReadback is ready, enqueue a render command to copy its data to the object thumbnail
+	 * 3. Once the render command completes, ObjectThumbnail can be read
+	 */
+	struct FAsyncObjectThumbnail
+	{
+		explicit FAsyncObjectThumbnail(int32 InWidth, int32 InHeight, TSharedRef<FRHIGPUTextureReadback> InTextureReadback);
+
+		// Checks if the texture data is available to be readback
+		bool IsTextureReadbackReady() const;
+
+		// Enqueues a render command to copy the texture readback data to the ObjectThumbnail
+		void EnqueueReadbackDataCopy();
+
+		// ObjectThumbnail is available
+		bool IsObjectThumbnailReady() const;
+
+		/**
+		 * Returns a copy of ObjectThumbnail and empties the Future
+		 * IsObjectThumbnailReady must be true before calling this function
+		 */
+		FObjectThumbnail ConsumeObjectThumbnailUnchecked() { return ObjectThumbnailFuture->Consume(); }
+
+	private:
+		int32 ImageWidth, ImageHeight;
+
+		TSharedRef<FRHIGPUTextureReadback> TextureReadback;
+		TSharedPtr<TPromise<FObjectThumbnail>> ObjectThumbnailPromise;
+		TOptional<TFuture<FObjectThumbnail>> ObjectThumbnailFuture;
+	};
+
+	/**
+	 * Renders a thumbnail for the specified object.
+	 * A FObjectThumbnail will be filled once the rendering is complete.
+	 *
+	 * @param	InObject					the rendered thumbnail will represent this object
+	 * @param	InImageWidth				the maximum width of the thumbnail. It may be smaller when supplying a OutThumbnail.
+	 * @param	InImageHeight				the maximum height of the thumbnail. It may be smaller when supplying a OutThumbnail.
+	 * @param	InFlushMode					Flushes or not texture streaming before rendering
+	 * @param	InRenderTargetResource		if non-NULL, the render target that will receive the thumbnail.
+	 */
+	UNREALED_API TOptional<FAsyncObjectThumbnail> RenderThumbnailAsync( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode,
+																			FTextureRenderTargetResource* InRenderTargetResource = nullptr );
 
 	/** Generates a thumbnail for the specified object and caches it. Used to generate the thumbnail that gets saved in a package. */
 	UNREALED_API FObjectThumbnail* GenerateThumbnailForObjectToSaveToDisk( UObject* InObject );
