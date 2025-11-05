@@ -274,7 +274,7 @@ public:
 	
 	ENGINE_API const TArray<FName> GetCurveFNames() const;
 	ENGINE_API const TArray<FAnimCurveBase>& GetCurveData() const;
-	ENGINE_API const TArray<float> GetCurveValues(const int32 PoseIndex) const;
+	ENGINE_API const TArray<float>& GetCurveValues(const int32 PoseIndex) const;
 
 	/** Find index of a track with a given bone name. Returns INDEX_NONE if not found. */
 	ENGINE_API const int32 GetTrackIndexByName(const FName& InTrackName) const;
@@ -363,6 +363,7 @@ public:
 
 	// util to return transform of a bone from the pose asset in local space */
 	ENGINE_API const FTransform& GetLocalSpaceTransform(FName BoneName, int32 PoseIndex = 0) const;
+	ENGINE_API const FTransform& GetLocalSpaceTransform(int32 TrackIndex, int32 PoseIndex = 0) const;
 
 	ENGINE_API int32 DeletePoses(TArray<FName> PoseNamesToDelete);
 	ENGINE_API int32 DeleteCurves(TArray<FName> CurveNamesToDelete);

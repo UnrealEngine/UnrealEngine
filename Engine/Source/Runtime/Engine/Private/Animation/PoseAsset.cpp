@@ -1116,16 +1116,15 @@ const TArray<FAnimCurveBase>& UPoseAsset::GetCurveData() const
 	return PoseContainer.Curves;
 }
 
-const TArray<float> UPoseAsset::GetCurveValues(const int32 PoseIndex) const
+const TArray<float>& UPoseAsset::GetCurveValues(const int32 PoseIndex) const
 {
-	TArray<float> ResultCurveData;
-
 	if (PoseContainer.Poses.IsValidIndex(PoseIndex))
 	{
-		ResultCurveData = PoseContainer.Poses[PoseIndex].CurveData;
+		return PoseContainer.Poses[PoseIndex].CurveData;
 	}
 
-	return ResultCurveData;
+	static const TArray<float> EmptyCurveValues;
+	return EmptyCurveValues;
 }
 
 bool UPoseAsset::GetCurveValue(const int32 PoseIndex, const int32 CurveIndex, float& OutValue) const
@@ -1741,6 +1740,19 @@ const FTransform& UPoseAsset::GetLocalSpaceTransform(FName BoneName, int32 PoseI
 		return FTransform::Identity;
 	}
 	return PoseContainer.Poses[PoseIndex].SourceLocalSpacePose[TrackIdx];
+}
+
+const FTransform& UPoseAsset::GetLocalSpaceTransform(int32 TrackIndex, int32 PoseIndex) const
+{
+	if (!PoseContainer.Poses.IsValidIndex(PoseIndex))
+	{
+		return FTransform::Identity;
+	}
+	if (!PoseContainer.Poses[PoseIndex].SourceLocalSpacePose.IsValidIndex(TrackIndex))
+	{
+		return FTransform::Identity;
+	}
+	return PoseContainer.Poses[PoseIndex].SourceLocalSpacePose[TrackIndex];
 }
 
 bool UPoseAsset::ConvertSpace(bool bNewAdditivePose, int32 NewBasePoseIndex)
