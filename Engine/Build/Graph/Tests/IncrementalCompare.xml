@@ -98,7 +98,11 @@
 	</Macro>
 
 	<Agent Name="IncrementalCompareAgent" Type="$(AgentType)">
-		<Node Name="$(CompileNodeName)">
+		<!-- Update the Version.h and Build.version files if we're making a formal build on a build machine -->
+		<Node Name="Update Version Files $(EditorPlatform)">
+			<SetVersion Change="$(Change)" Branch="$(EscapedBranch)" If="$(IsBuildMachine)"/>
+		</Node>
+		<Node Name="$(CompileNodeName)" Requires="Update Version Files $(EditorPlatform)">
 			<!-- Compile. -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: Compile =========="/>
 			<Compile Target="ShaderCompileWorker" Platform="$(EditorPlatform)" Project="$(RelativeProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
