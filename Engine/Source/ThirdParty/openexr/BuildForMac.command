@@ -6,13 +6,13 @@ LIBRARY_NAME="OpenEXR"
 REPOSITORY_NAME="openexr"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=3.4.2
+CURRENT_LIBRARY_VERSION=3.4.3
 
-# If building OpenEXR version 3.4.2, be sure to apply this patch to disable
+# If building OpenEXR version 3.4.3, be sure to apply this patch to disable
 # SIMD when building OpenJPH for macOS to ensure that universal binaries can
 # be built successfully.
-# From the "openexr-3.4.2" source directory, run:
-#     git apply ../openexr_v3.4.2_macos_openjph_disable_simd.patch
+# From the "openexr-3.4.3" source directory, run:
+#     git apply ../openexr_v3.4.3_macos_openjph_disable_simd.patch
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
