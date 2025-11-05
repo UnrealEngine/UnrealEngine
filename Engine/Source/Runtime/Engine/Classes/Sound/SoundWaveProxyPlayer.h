@@ -320,14 +320,24 @@ private:
 	 */
 	bool InitializeDecoder(const FSoundWaveProxyRef& InWaveProxy, int32 MaxDecodeSizeInFrames);
 
+	void InitializeResampler(int32 NumChannels);
+
 	FSoundWaveProxyPtr SoundWave;
 	FSettings Settings;
 	TUniquePtr<ICompressedAudioInfo> CompressedAudioInfo;
 	TUniquePtr<Audio::IConvertDeinterleave> ConvertDeinterleave;
 	Audio::FRuntimeResampler RuntimeResampler;
 
+	// working "decode buffer" to write decoded audio to before converting it to floats
 	TArray<int16, Audio::FAudioBufferAlignedAllocator> DecodeBuffer;
+
+	// "source audio" buffer to write "interleaved" audio to before de-interleaving
 	Audio::FAlignedFloatBuffer SourceAudio;
+	
+	// residual samples to pass back in to the resampler in the next render
+	Audio::FAlignedFloatBuffer LastSourceSamples;
+
+	// "resampled audio" buffer to render "Resampled" audio to before de-interleaving
 	Audio::FAlignedFloatBuffer ResampledAudio;
 
 	// source wave data
