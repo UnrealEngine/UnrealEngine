@@ -654,6 +654,11 @@ bool FNiagaraSystemScriptExecutionContext::Execute(FNiagaraSystemInstance* Paren
 
 bool FNiagaraSystemScriptExecutionContext::GeneratePerInstanceDIFunctionTable(FNiagaraSystemInstance* Inst, TArray<FNiagaraPerInstanceDIFuncInfo>& OutFunctions)
 {
+	if (ScriptRuntimeData == nullptr)
+	{
+		return false;
+	}
+
 	const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = ScriptRuntimeData->GetExecutionReadyParameterStore();
 	const FNiagaraVMExecutableData& ScriptExecutableData = Script->GetVMExecutableData();
 	TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
