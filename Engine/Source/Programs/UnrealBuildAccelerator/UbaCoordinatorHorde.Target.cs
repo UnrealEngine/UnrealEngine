@@ -66,7 +66,7 @@ public class UbaCoordinatorHordeTarget : TargetRules
 		GlobalDefinitions.Add("ALLOW_HITCH_DETECTION=0");
 		GlobalDefinitions.Add("UE_USE_MALLOC_FILL_BYTES=0");
 		GlobalDefinitions.Add("DISABLE_CWD_CHANGES=1");
-		GlobalDefinitions.Add("UE_NO_ENGINE_OIDC=1");
+		GlobalDefinitions.Add("UE_NO_ENGINE_OIDC=0");
 
 		GlobalDefinitions.Add("UBA_COORDINATOR_HORDE_DLL");
 	}

@@ -2142,10 +2142,9 @@ namespace uba
 	
 		CasEntryWriteLock casEntryLock(casEntry);
 
-		UBA_ASSERT(casEntry.refCount == 0);
-
 		if (forceDelete)
 		{
+			UBA_ASSERT(casEntry.refCount == 0);
 			u64 sizeDeleted = 0;
 
 			if (casEntry.mappingHandle.IsValid())

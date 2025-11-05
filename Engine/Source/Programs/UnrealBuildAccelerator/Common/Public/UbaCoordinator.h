@@ -19,7 +19,7 @@ namespace uba
 	class Coordinator
 	{
 	public:
-		using AddClientCallback = bool(void* userData, const tchar* ip, u16 port);
+		using AddClientCallback = bool(void* userData, const tchar* ip, u16 port, const tchar* crypto);
 		virtual void SetAddClientCallback(AddClientCallback* callback, void* userData) = 0;
 		virtual void SetTargetCoreCount(u32 count) = 0;
 	};

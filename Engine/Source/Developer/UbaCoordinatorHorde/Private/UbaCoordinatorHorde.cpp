@@ -79,8 +79,8 @@ extern "C"
 
 		auto coordinator = new CoordinatorHorde(info.workDir, info.binariesDir);
 		auto& m = coordinator->m_manager;
-		m.SetPool(info.pool);
-		m.SetMaxCoreCount(info.maxCoreCount);
+		//m.SetPool(info.pool);
+		m.SetTargetCoreCount(info.maxCoreCount);
 
 		return coordinator;
 	}

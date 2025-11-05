@@ -68,7 +68,7 @@ namespace uba
 
 		void ThreadUpdate(u32 maxCoreCount)
 		{
-			m_coordinator->SetAddClientCallback([](void* userData, const tchar* ip, u16 port)
+			m_coordinator->SetAddClientCallback([](void* userData, const tchar* ip, u16 port, const tchar* crypto)
 				{
 					auto& cw = *(CoordinatorWrapper*)userData;
 					return cw.m_networkServer->AddClient(*cw.m_networkBackend, ip, port);
