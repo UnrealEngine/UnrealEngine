@@ -11,6 +11,7 @@
 #include "RHI.h"
 #include "DynamicRHI.h"
 #include "RHICommandList.h"
+#include "MultiGPU.h"
 
 /**
  * FRHIGPUMemoryReadback: Represents a memory readback request scheduled with CopyToStagingBuffer
@@ -96,12 +97,19 @@ public:
 	 * @param NumBytes The maximum number of bytes the host will read from this pointer.
 	 * @returns A CPU accessible pointer to the backing buffer.
 	 */
-	virtual void* Lock(uint32 NumBytes) = 0;
+	UE_DEPRECATED(5.8, "FRHIGPUMemoryReadback::Lock is deprecated. Please use FRHIGPUBufferReadback::Lock or FRHIGPUTextureReadback::Lock directly.")
+	void* Lock(uint32 NumBytes)
+	{
+		return nullptr;
+	}
 
 	/**
 	 * Signals that the host is finished reading from the backing buffer.
 	 */
-	virtual void Unlock() = 0;
+	UE_DEPRECATED(5.8, "FRHIGPUMemoryReadback::Unlock is deprecated. Please use FRHIGPUBufferReadback::Unlock or FRHIGPUTextureReadback::Unlock directly.")
+	void Unlock()
+	{
+	}
 
 	inline const FRHIGPUMask& GetLastCopyGPUMask() const { return LastCopyGPUMask; }
 
@@ -128,18 +136,14 @@ public:
 	RHI_API FRHIGPUBufferReadback(FName RequestName);
 	 
 	RHI_API void EnqueueCopy(FRHICommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes = 0) override;
-	RHI_API void* Lock(uint32 NumBytes) override;
-	RHI_API void Unlock() override;
+	RHI_API void* Lock(uint32 NumBytes);
+	RHI_API void Unlock();
 	RHI_API uint64 GetGPUSizeBytes() const;
 
 private:
 
 	// RHI staging buffers are single GPU -- need to be branched when using multiple GPUs
-#if WITH_MGPU
 	FStagingBufferRHIRef DestinationStagingBuffers[MAX_NUM_GPUS];
-#else
-	FStagingBufferRHIRef DestinationStagingBuffers[1];
-#endif
 };
 
 
@@ -153,20 +157,10 @@ public:
 
 	RHI_API void EnqueueCopy(FRHICommandList& RHICmdList, FRHITexture* SourceTexture, const FIntVector& SourcePosition, uint32 SourceSlice, const FIntVector& Size) override;
 
-	UE_DEPRECATED(5.0, "Use FRHIGPUTextureReadback::Lock( int32& OutRowPitchInPixels) instead.")
-	RHI_API void* Lock(uint32 NumBytes) override;
-
 	RHI_API void* Lock(int32& OutRowPitchInPixels, int32* OutBufferHeight = nullptr);
-	RHI_API void Unlock() override;
-
-	UE_DEPRECATED(5.0, "Use FRHIGPUTextureReadback::Lock( int32& OutRowPitchInPixels) instead.")
-	RHI_API void LockTexture(FRHICommandListImmediate& RHICmdList, void*& OutBufferPtr, int32& OutRowPitchInPixels);
+	RHI_API void Unlock();
 
 	RHI_API uint64 GetGPUSizeBytes() const;
 
-#if WITH_MGPU
 	FTextureRHIRef DestinationStagingTextures[MAX_NUM_GPUS];
-#else
-	FTextureRHIRef DestinationStagingTextures[1];
-#endif
 };
