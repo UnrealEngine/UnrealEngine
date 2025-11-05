@@ -4194,6 +4194,12 @@ void UPCGComponent::MarkResourcesAsTransientOnLoad()
 		}
 	}
 
+	// Force duplicate owner for PIE so that transient changes are reflected in game
+	if (AActor* Owner = GetOwner())
+	{
+		Owner->bForceDuplicateInPIE = true;
+	}
+
 	LoadedPreviewResources = GeneratedResources;
 }
 

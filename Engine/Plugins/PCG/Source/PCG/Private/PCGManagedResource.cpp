@@ -384,6 +384,15 @@ void UPCGManagedComponent::HideComponent()
 	if (GeneratedComponent.IsValid())
 	{
 		GeneratedComponent->UnregisterComponent();
+
+		// If transient on load, hide for PIE
+		if (bMarkedTransientOnLoad)
+		{
+			if (USceneComponent* SceneComponent = Cast<USceneComponent>(GeneratedComponent.Get()))
+			{
+				SceneComponent->bHiddenInGame = true;
+			}
+		}
 	}
 }
 
@@ -392,6 +401,15 @@ void UPCGManagedComponentList::HideComponent(int32 ComponentIndex)
 	if (GeneratedComponents[ComponentIndex].IsValid())
 	{
 		GeneratedComponents[ComponentIndex]->UnregisterComponent();
+
+		// If transient on load, hide for PIE
+		if (bMarkedTransientOnLoad)
+		{
+			if (USceneComponent* SceneComponent = Cast<USceneComponent>(GeneratedComponents[ComponentIndex].Get()))
+			{
+				SceneComponent->bHiddenInGame = true;
+			}
+		}
 	}
 }
 #endif // WITH_EDITOR
