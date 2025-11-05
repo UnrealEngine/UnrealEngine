@@ -19,6 +19,7 @@ public:
 #if WITH_EDITOR
 	virtual bool LoadSourceActors(bool& bOutDirty, UWorld* TargetWorld) const PURE_VIRTUAL(UWorldPartitionHLODSourceActors::LoadSourceActors, return false; );
 	ENGINE_API virtual void ComputeHLODHash(FHLODHashBuilder& HashBuilder) const;
+	virtual bool IsHLODRelevant(AActor* InActor) const PURE_VIRTUAL(UWorldPartitionHLODSourceActors::IsHLODRelevant, return false; );
 
 	ENGINE_API void SetHLODLayer(const UHLODLayer* HLODLayer);
 	ENGINE_API const UHLODLayer* GetHLODLayer() const;

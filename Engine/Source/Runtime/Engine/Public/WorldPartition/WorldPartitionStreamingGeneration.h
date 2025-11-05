@@ -93,6 +93,7 @@ public:
 
 	ENGINE_API void SetForcedNoHLODLayer();
 	ENGINE_API void SetRuntimeHLODLayer(const FSoftObjectPath& InHLODLayer);
+	ENGINE_API void SetIsHLODRelevant(bool bValue);
 	ENGINE_API void SetForcedHLODIrrelevant();
 
 	bool operator==(const FStreamingGenerationActorDescView& Other) const
@@ -128,6 +129,7 @@ private:
 	TOptional<FDataLayerInstanceNames> ResolvedDataLayerInstanceNames;
 	TOptional<FDataLayerInstanceNames> RuntimeDataLayerInstanceNames;
 	TOptional<bool> bIsSpatiallyLoaded;
+	TOptional<bool> bIsHLODRelevant;
 	TOptional<TArray<FGuid>> RuntimeReferences;
 	TOptional<FSoftObjectPath> RuntimeHLODLayer;
 	TArray<FGuid> EditorReferences;
@@ -304,6 +306,8 @@ struct FActorDescViewMutator
 {
 	TOptional<bool> bIsSpatiallyLoaded;
 	TOptional<FName> RuntimeGrid;
+	TOptional<bool> bIsHLODRelevant;
+	TOptional<FSoftObjectPath> HLODLayer;
 };
 
 struct FActorDescViewMutatorInstance : FActorDescViewMutator

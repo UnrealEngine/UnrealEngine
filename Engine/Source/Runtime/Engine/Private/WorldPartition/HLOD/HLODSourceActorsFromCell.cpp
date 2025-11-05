@@ -184,6 +184,16 @@ uint32 UWorldPartitionHLODSourceActorsFromCell::GetSourceActorsHash(const TArray
 	return Ar.GetCrc();
 }
 
+bool UWorldPartitionHLODSourceActorsFromCell::IsHLODRelevant(AActor* InActor) const
+{
+	check(InActor);
+	const FGuid& ActorInstanceGuid = InActor->GetActorInstanceGuid();
+	return !!Actors.FindByPredicate([&ActorInstanceGuid](const FWorldPartitionRuntimeCellObjectMapping& Actor)
+	{
+		return Actor.ActorInstanceGuid == ActorInstanceGuid;
+	});
+}
+
 void UWorldPartitionHLODSourceActorsFromCell::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 {
 	Super::ComputeHLODHash(InHashBuilder);

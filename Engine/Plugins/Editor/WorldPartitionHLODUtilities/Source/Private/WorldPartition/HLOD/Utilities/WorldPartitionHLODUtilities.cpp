@@ -717,13 +717,13 @@ void GatherOutputStats(AWorldPartitionHLOD* InHLODActor)
 }
 
 // Iterate over the source actors and retrieve HLOD relevant components using GetHLODRelevantComponents()
-static TArray<UActorComponent*> GatherHLODRelevantComponents(UWorld* InWorld)
+static TArray<UActorComponent*> GatherHLODRelevantComponents(UWorld* InWorld, const UWorldPartitionHLODSourceActors& InSourceActors)
 {
 	TSet<UActorComponent*> HLODRelevantComponents;
 
 	for (TActorIterator<AActor> It(InWorld); It; ++It)
 	{
-		if (!It->IsHLODRelevant())
+		if (!InSourceActors.IsHLODRelevant(*It))
 		{
 			continue;
 		}
@@ -838,7 +838,9 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 		LoadTimeMS = FMath::RoundToInt(LoadTimeScope.GetTime() * 1000);
 	}
 
-	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld);
+	const UWorldPartitionHLODSourceActors* SourceActors = InHLODActor->GetSourceActors();
+	check(SourceActors);
+	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld, *SourceActors);
 	FHLODHashBuilder HashBuilder;
 	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
 
@@ -1084,7 +1086,9 @@ uint32 FWorldPartitionHLODUtilities::ComputeHLODHash(const AWorldPartitionHLOD* 
 		return 0;
 	}
 
-	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld);
+	const UWorldPartitionHLODSourceActors* SourceActors = InHLODActor->GetSourceActors();
+	check(SourceActors);
+	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld, *SourceActors);
 
 	FHLODHashBuilder HashBuilder;
 	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);

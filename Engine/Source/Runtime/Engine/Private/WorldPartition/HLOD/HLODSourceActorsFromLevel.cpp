@@ -42,6 +42,11 @@ void UWorldPartitionHLODSourceActorsFromLevel::ComputeHLODHash(FHLODHashBuilder&
 	InHashBuilder.HashField(SourceLevel.GetUniqueID().GetLongPackageName(), GET_MEMBER_NAME_CHECKED(UWorldPartitionHLODSourceActorsFromLevel, SourceLevel));
 }
 
+bool UWorldPartitionHLODSourceActorsFromLevel::IsHLODRelevant(AActor* InActor) const
+{
+	check(InActor);
+	return InActor->IsHLODRelevant();
+}
 
 void UWorldPartitionHLODSourceActorsFromLevel::SetSourceLevel(const UWorld* InSourceLevel)
 {

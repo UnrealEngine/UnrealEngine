@@ -264,6 +264,11 @@ bool FStreamingGenerationActorDescView::GetActorIsHLODRelevant() const
 		return false;
 	}
 
+	if (bIsHLODRelevant.IsSet())
+	{
+		return bIsHLODRelevant.GetValue();
+	}
+
 	return Super::GetActorIsHLODRelevant();
 }
 
@@ -536,12 +541,19 @@ void FStreamingGenerationActorDescView::SetForcedNoHLODLayer()
 
 void FStreamingGenerationActorDescView::SetRuntimeHLODLayer(const FSoftObjectPath& InHLODLayer)
 {
+	bIsForceNoHLODLayer = false;
 	RuntimeHLODLayer = InHLODLayer;
 }
 
 void FStreamingGenerationActorDescView::SetForcedHLODIrrelevant()
 {
 	bIsForcedHLODIrrelevant = true;
+}
+
+void FStreamingGenerationActorDescView::SetIsHLODRelevant(bool bValue)
+{
+	bIsForcedHLODIrrelevant = false;
+	bIsHLODRelevant = bValue;
 }
 
 const FDataLayerInstanceNames& FStreamingGenerationActorDescView::GetRuntimeDataLayerInstanceNames() const
@@ -669,9 +681,9 @@ class FWorldPartitionStreamingGenerator
 						ActorSetInstance.FilteredActors = FilteredActors;
 						ActorSetInstance.ContainerID = ContainerCollectionInstanceDescriptor.ID;
 						ActorSetInstance.Transform = ContainerCollectionInstanceDescriptor.Transform;
-						ActorSetInstance.bIsSpatiallyLoaded = ReferenceActorDescView.GetIsSpatiallyLoaded(); //PerInstanceData.bIsSpatiallyLoaded;
+						ActorSetInstance.bIsSpatiallyLoaded = ReferenceActorDescView.GetIsSpatiallyLoaded();
 						ActorSetInstance.ContentBundleID = ContainerCollectionInstanceDescriptor.ContentBundleID;
-						ActorSetInstance.RuntimeGrid = ReferenceActorDescView.GetRuntimeGrid(); //PerInstanceData.RuntimeGrid;
+						ActorSetInstance.RuntimeGrid = ReferenceActorDescView.GetRuntimeGrid();
 						ActorSetInstance.DataLayers = StreamingGenerator->GetRuntimeDataLayerInstances(ReferenceActorDescView.GetRuntimeDataLayerInstanceNames().ToArray());
 
 						ActorSetInstance.Bounds.Init();
@@ -1768,8 +1780,22 @@ class FWorldPartitionStreamingGenerator
 				FContainerCollectionInstanceDescriptor& ContainerCollectionInstanceDescriptor = ContainerCollectionInstanceDescriptorsMap.FindChecked(ActorDescMutatorInstance.ContainerId);
 				FActorDescViewMutator& ActorDescViewMutator = ContainerCollectionInstanceDescriptor.ActorDescViewMutators.FindOrAdd(ActorDescMutatorInstance.ActorGuid);
 
-				ActorDescViewMutator.bIsSpatiallyLoaded = ActorDescMutatorInstance.bIsSpatiallyLoaded;
-				ActorDescViewMutator.RuntimeGrid = ActorDescMutatorInstance.RuntimeGrid;
+				if (ActorDescMutatorInstance.bIsSpatiallyLoaded.IsSet())
+				{
+					ActorDescViewMutator.bIsSpatiallyLoaded = ActorDescMutatorInstance.bIsSpatiallyLoaded;
+				}
+				if (ActorDescMutatorInstance.RuntimeGrid.IsSet())
+				{
+					ActorDescViewMutator.RuntimeGrid = ActorDescMutatorInstance.RuntimeGrid;
+				}
+				if (ActorDescMutatorInstance.bIsHLODRelevant.IsSet())
+				{
+					ActorDescViewMutator.bIsHLODRelevant = ActorDescMutatorInstance.bIsHLODRelevant;
+				}
+				if (ActorDescMutatorInstance.HLODLayer.IsSet())
+				{
+					ActorDescViewMutator.HLODLayer = ActorDescMutatorInstance.HLODLayer;
+				}
 			}
 
 			// Build the containers tree representation
@@ -1802,6 +1828,16 @@ class FWorldPartitionStreamingGenerator
 							if (ActorDescViewMutator.RuntimeGrid.IsSet())
 							{
 								ActorDescView->SetRuntimeGrid(ActorDescViewMutator.RuntimeGrid.GetValue());
+							}
+
+							if (ActorDescViewMutator.bIsHLODRelevant.IsSet())
+							{
+								ActorDescView->SetIsHLODRelevant(ActorDescViewMutator.bIsHLODRelevant.GetValue());
+							}
+
+							if (ActorDescViewMutator.HLODLayer.IsSet() && ActorDescView->GetIsSpatiallyLoaded() && ActorDescView->GetActorIsHLODRelevant())
+							{
+								ActorDescView->SetRuntimeHLODLayer(ActorDescViewMutator.HLODLayer.GetValue());
 							}
 						}
 					}
