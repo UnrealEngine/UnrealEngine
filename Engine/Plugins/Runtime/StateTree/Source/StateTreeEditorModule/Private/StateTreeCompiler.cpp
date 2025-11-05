@@ -2151,7 +2151,7 @@ bool FStateTreeCompiler::ResolveTransitionStateAndFallback(const UStateTreeState
 	else if (Link.LinkType == EStateTreeTransitionType::Parent)
 	{
 		// Find next parent.
-		const UStateTreeState* Parent = SourceState && SourceState->Parent ? SourceState->Parent : nullptr;
+		const UStateTreeState* Parent = SourceState && SourceState->Parent ? SourceState->Parent.Get() : nullptr;
 		if (Parent == nullptr)
 		{
 			Log.Reportf(EMessageSeverity::Error,
