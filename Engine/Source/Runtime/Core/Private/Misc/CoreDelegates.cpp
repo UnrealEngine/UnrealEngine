@@ -257,6 +257,8 @@ TMulticastDelegate<void(const TCHAR*)> FCoreDelegates::StatDisabled;
 TMulticastDelegate<void(const bool)> FCoreDelegates::StatDisableAll;
 
 TMulticastDelegate<void()> FCoreDelegates::ApplicationLicenseChange;
+TTSMulticastDelegate<void()> FCoreDelegates::ApplicationHeartbeat;
+
 TMulticastDelegate<void(EConvertibleLaptopMode)> FCoreDelegates::PlatformChangedLaptopMode;
 
 TMulticastDelegate<void()> FCoreDelegates::VRHeadsetTrackingInitializingAndNeedsHMDToBeTrackedDelegate;

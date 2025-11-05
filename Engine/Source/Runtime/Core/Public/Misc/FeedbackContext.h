@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "CoreDelegates.h"
 #include "CoreGlobals.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
@@ -100,7 +101,13 @@ protected:
 	 * @param	TotalProgressInterp		[0..1] Value indicating the total progress of the slow task
 	 * @param	DisplayMessage			The message to display on the slow task
 	 */
-	virtual void ProgressReported( const float TotalProgressInterp, FText DisplayMessage ) {}
+	virtual void ProgressReported( const float TotalProgressInterp, FText DisplayMessage )
+	{
+		if (TotalProgressInterp > 0)
+		{
+			FCoreDelegates::ApplicationHeartbeat.Broadcast();
+		}
+	}
 
 	/** Called to check whether we are playing in editor when starting a slow task */
 	CORE_API virtual bool IsPlayingInEditor() const;

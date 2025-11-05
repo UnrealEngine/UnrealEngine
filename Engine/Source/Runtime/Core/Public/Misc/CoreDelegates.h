@@ -443,6 +443,11 @@ public:
 	// Called when an application is notified that the application license info has been updated.
 	// The new license data should be polled and steps taken based on the results (i.e. halt application if license is no longer valid).
 	static CORE_API TMulticastDelegate<void()> ApplicationLicenseChange;
+	
+	// Called periodically from within slow operations in order to indicate the application is still alive.
+	// Progress must be made for this to be called, or it could prevent the application from detecting soft-locks and unresponsiveness.
+	// Subscribers should be lightweight and thread-safe.
+	static CORE_API TTSMulticastDelegate<void()> ApplicationHeartbeat;
 
 	/** Sent when the platform changed its laptop mode (for convertible laptops).*/
 	static CORE_API TMulticastDelegate<void(EConvertibleLaptopMode)> PlatformChangedLaptopMode;
