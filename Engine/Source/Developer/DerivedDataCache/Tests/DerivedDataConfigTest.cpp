@@ -32,6 +32,35 @@ TEST_CASE("DerivedData::Config", "[DerivedData]")
 		CHECK(Config::ParseQuotedString(TEXTVIEW(R"("\")"), Scratch) == TEXTVIEW(R"()"));
 		CHECK(Config::ParseQuotedString(TEXTVIEW(R"("\'\"\?\\\a\b\f\n\r\t\v")"), Scratch) == TEXTVIEW("\'\"\?\\\a\b\f\n\r\t\v"));
 	}
+
+	SECTION("TrySplitNameAndConfig")
+	{
+		const auto TestTrySplitNameAndConfig = [](const TCHAR* Input, const TCHAR* ExpectedName, const TCHAR* ExpectedConfig)
+		{
+			CAPTURE(Input);
+			FStringView Name, Config;
+			bool bOk = Config::TrySplitNameAndConfig(Input, Name, Config);
+			CHECK(bOk == (ExpectedName && ExpectedConfig));
+			if (bOk)
+			{
+				CHECK(Name == ExpectedName);
+				CHECK(Config == ExpectedConfig);
+			}
+		};
+		TestTrySplitNameAndConfig(TEXT(""), nullptr, nullptr);
+		TestTrySplitNameAndConfig(TEXT("-"), nullptr, nullptr);
+		TestTrySplitNameAndConfig(TEXT("A-B"), nullptr, nullptr);
+		TestTrySplitNameAndConfig(TEXT("A-B(C)"), nullptr, nullptr);
+		TestTrySplitNameAndConfig(TEXT("A.B"), nullptr, nullptr);
+		TestTrySplitNameAndConfig(TEXT("A.B(C)"), nullptr, nullptr);
+		TestTrySplitNameAndConfig(TEXT("ABC"), TEXT("ABC"), TEXT(""));
+		TestTrySplitNameAndConfig(TEXT("ABC()"), TEXT("ABC"), TEXT("()"));
+		TestTrySplitNameAndConfig(TEXT(" ABC "), TEXT("ABC"), TEXT(""));
+		TestTrySplitNameAndConfig(TEXT(" ABC () "), TEXT("ABC"), TEXT("()"));
+		TestTrySplitNameAndConfig(TEXT("()"), TEXT(""), TEXT("()"));
+		TestTrySplitNameAndConfig(TEXT(" () "), TEXT(""), TEXT("()"));
+		TestTrySplitNameAndConfig(TEXT("(A=1, B=2)"), TEXT(""), TEXT("(A=1, B=2)"));
+	}
 }
 
 TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")

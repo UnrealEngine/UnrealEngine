@@ -212,16 +212,12 @@ bool TrySplitNameAndConfig(FStringView Value, FStringView& OutName, FStringView&
 	Value.RightChopInline(Name.Len());
 	Value = FAsciiSet::TrimPrefixWith(Value, WhiteSpaceSet);
 
-	if (Value.IsEmpty() || (Value.StartsWith(ObjectStartChar) && Value.EndsWith(ObjectEndChar)))
+	const bool bHasValue = Value.StartsWith(ObjectStartChar) && Value.EndsWith(ObjectEndChar);
+	const bool bHasName = !Name.IsEmpty() && (bHasValue || Value.IsEmpty());
+	if (bHasName || bHasValue)
 	{
 		OutName = Name;
 		OutConfig = Value;
-		return true;
-	}
-	if (!Name.IsEmpty())
-	{
-		OutName = Name;
-		OutConfig.Reset();
 		return true;
 	}
 	return false;
@@ -356,7 +352,7 @@ bool TryFindCacheGraphConfig(FStringView GraphNameOrConfig, FStringBuilderBase& 
 {
 	FStringView GraphName;
 	FStringView GraphConfig;
-	if (!Config::TrySplitNameAndConfig(GraphNameOrConfig, GraphName, GraphConfig))
+	if (!GraphNameOrConfig.IsEmpty() && !Config::TrySplitNameAndConfig(GraphNameOrConfig, GraphName, GraphConfig))
 	{
 		return false;
 	}
@@ -453,7 +449,7 @@ bool FCacheStoreConfigBuilder::TryQuery(FStringView StoreName, FStringView Graph
 {
 	FStringView GraphName;
 	FStringView GraphConfig;
-	if (!Config::TrySplitNameAndConfig(GraphNameOrConfig, GraphName, GraphConfig))
+	if (!GraphNameOrConfig.IsEmpty() && !Config::TrySplitNameAndConfig(GraphNameOrConfig, GraphName, GraphConfig))
 	{
 		return false;
 	}
