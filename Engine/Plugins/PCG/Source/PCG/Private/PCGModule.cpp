@@ -7,12 +7,16 @@
 #include "PCGDefaultExecutionSource.h"
 #include "PCGElement.h"
 #include "PCGGraph.h"
+#include "PCGParamData.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPolyLineData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGPolygon2DData.h"
+#include "Data/DataView/PCGDataViewInterface.h"
+#include "Data/DataView/PCGDataViewNativeJsonConverters.h"
+#include "Data/DataView/PCGDataViewNativePropertySelectors.h"
 
 #include "Engine/Engine.h"
 #include "Interfaces/IPluginManager.h"
@@ -178,6 +182,13 @@ void FPCGModule::StartupModule()
 	AttributeAccessorFactory.RegisterMethods<UPCGPolygon2DData>(UPCGPolygon2DData::GetPolygon2DAccessorMethods());
 	AttributeAccessorFactory.RegisterMethods<UPCGSplineData>(UPCGSplineData::GetSplineAccessorMethods());
 
+	DataViewRegistry.RegisterPropertySelector(UPCGData::StaticClass(), MakeUnique<FPCGDataViewPropertySelector>());
+	DataViewRegistry.RegisterPropertySelector(UPCGBasePointData::StaticClass(), MakeUnique<FPCGDataViewBasePointDataPropertySelector>());
+	DataViewRegistry.RegisterPropertySelector(UPCGSplineData::StaticClass(), MakeUnique<FPCGDataViewSplinePropertySelector>());
+
+	DataViewRegistry.RegisterConverter(UPCGParamData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
+	DataViewRegistry.RegisterConverter(UPCGSpatialData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
+
 #if WITH_EDITOR
 	ObjectHashFactory.RegisterObjectHashContextFactory(UPCGGraphInterface::StaticClass(), FPCGOnCreateObjectHashContext::CreateStatic(&FPCGGraphHashContext::MakeInstance));
 	ObjectHashFactory.RegisterObjectHashContextFactory(UPCGSettingsInterface::StaticClass(), FPCGOnCreateObjectHashContext::CreateStatic(&FPCGSettingsHashContext::MakeInstance));
@@ -203,6 +214,13 @@ void FPCGModule::ShutdownModule()
 
 void FPCGModule::PreExit()
 {
+	DataViewRegistry.UnregisterConverter(UPCGSpatialData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
+	DataViewRegistry.UnregisterConverter(UPCGParamData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
+
+	DataViewRegistry.UnregisterPropertySelector(UPCGSplineData::StaticClass());
+	DataViewRegistry.UnregisterPropertySelector(UPCGBasePointData::StaticClass());
+	DataViewRegistry.UnregisterPropertySelector(UPCGData::StaticClass());
+
 	// Unregistering accessor methods
 	AttributeAccessorFactory.UnregisterMethods<UPCGSplineData>();
 	AttributeAccessorFactory.UnregisterMethods<UPCGPolygon2DData>();

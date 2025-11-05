@@ -10,27 +10,32 @@ namespace PCG::IO
 {
 	namespace Constants
 	{
+		// Custom PCG version for attribute export
+		struct FCustomExportVersion
+		{
+			enum Type
+			{
+				InitialVersion = 0,
+
+				// New versions can be added above this line
+				VersionPlusOne,
+				LatestVersion = VersionPlusOne - 1
+			};
+
+			static FName GetFriendlyName() { return FName(TEXT("PCG::IO::AttributeExport")); }
+			const static FGuid GUID;
+		};
+
 		namespace Attribute
 		{
-			// Custom PCG version for attribute export
-			struct FCustomExportVersion
-			{
-				enum Type
-				{
-					InitialVersion = 0,
-
-					// New versions can be added above this line
-					VersionPlusOne,
-					LatestVersion = VersionPlusOne - 1
-				};
-
-				static FName GetFriendlyName() { return FName(TEXT("PCG::IO::AttributeExport")); }
-				const static FGuid GUID;
-			};
-		} // namespace Attribute
-
-		static constexpr int32 InlineAllocationCount = 16;
+			struct UE_DEPRECATED(5.8, "Use PCG::IO::Constants::FCustomExportVersion") FCustomExportVersion : Constants::FCustomExportVersion {};
+		}
 	} // namespace Constants
+
+	namespace Binary::Constants
+	{
+		static const FString Extension = TEXT(".bin");
+	}
 
 	namespace Helpers::String
 	{
@@ -39,6 +44,11 @@ namespace PCG::IO
 
 	namespace Accessor
 	{
+		namespace Constants
+		{
+			static constexpr int32 CacheInlineAllocationCount = 16;
+		}
+
 		struct FCacheEntry
 		{
 			FPCGAttributePropertySelector Selector;
@@ -46,6 +56,6 @@ namespace PCG::IO
 			TUniquePtr<const IPCGAttributeAccessorKeys> Keys = nullptr;
 		};
 
-		using FCache = TArray<FCacheEntry, TInlineAllocator<Constants::InlineAllocationCount>>;
+		using FCache = TArray<FCacheEntry, TInlineAllocator<Constants::CacheInlineAllocationCount>>;
 	} // namespace Accessor
 } // namespace PCG::IO
