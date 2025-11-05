@@ -13,6 +13,7 @@
 #include "PCGSubsystem.h"
 #include "Elements/PCGAddTag.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -94,7 +95,7 @@ private:
 
 FString FPCGSettingsOverridableParam::GetPropertyPath() const
 {
-	return FString::JoinBy(Properties, PCGSettings::PropertyPathSeparator, [](const FProperty* InProperty) { return InProperty ? InProperty->GetAuthoredName() : FString(); });
+	return FString::JoinBy(PropertiesNames, PCGSettings::PropertyPathSeparator, [](const FName InName) { return InName.ToString(); });
 }
 
 bool FPCGSettingsOverridableParam::IsHardReferenceOverride() const
@@ -508,7 +509,7 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 		ParamPin.SetOverrideOrUserParamPin();
 
 #if WITH_EDITOR
-		ParamPin.Tooltip = LOCTEXT("GlobalParamPinTooltip", "Atribute Set containing multiple parameters to override. Names must match perfectly.");
+		ParamPin.Tooltip = LOCTEXT("GlobalParamPinTooltip", "Attribute Set containing multiple parameters to override. Names must match perfectly.");
 #endif // WITH_EDITOR
 	}
 
@@ -546,10 +547,13 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 				Tooltip = *TooltipPtr + TEXT("\n");
 			}
 
-			ParamPin.Tooltip = FText::Format(LOCTEXT("OverridableParamPinTooltip", "{0}Attribute type is \"{1}\" and its exact name is \"{2}\""),
+			const FText ContainerInfo = OverridableParam.NumContainers > 0 ? LOCTEXT("ContainerTooltip", " This is an array.") : FText{};
+
+			ParamPin.Tooltip = FText::Format(LOCTEXT("OverridableParamPinTooltip", "{0}Attribute type is \"{1}\" and its exact name is \"{2}\".{3}"),
 				FText::FromString(Tooltip),
 				FText::FromString(Property->GetCPPType()),
-				FText::FromString(OverridableParam.GetPropertyPath()));
+				FText::FromString(OverridableParam.GetPropertyPath()),
+				ContainerInfo);
 		}
 #endif // WITH_EDITOR
 	}
@@ -1009,6 +1013,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() const
 {
 	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
+	Config.bExtractArrays = true;
 	Config.bUseSeed = UseSeed();
 	Config.IncludeMetadataValues.Add(PCGObjectMetadata::Overridable);
 	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableCPUAndGPU);
@@ -1070,8 +1075,7 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 					continue;
 				}
 
-				FString Path = FString::JoinBy(Param.PropertiesNames, PCGSettings::PropertyPathSeparator, [](const FName PropertyName) { return PropertyName.ToString();});
-				PropertyPathToLabel.Emplace(Path, Param.Label);
+				PropertyPathToLabel.Emplace(Param.GetPropertyPath(), Param.Label);
 			}
 		}
 
@@ -1086,7 +1090,7 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 					continue;
 				}
 
-				FString Path = FString::JoinBy(Param.PropertiesNames, PCGSettings::PropertyPathSeparator, [](const FName PropertyName) { return PropertyName.ToString();});
+				const FString Path = Param.GetPropertyPath();
 				if (FName* OldLabel = PropertyPathToLabel.Find(Path))
 				{
 					if (*OldLabel != Param.Label)
@@ -1128,19 +1132,35 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 
 		Param.Properties.Reset(Param.PropertiesNames.Num());
 
+		// Do not support multi containers
+		if (Param.NumContainers > 1)
+		{
+			continue;
+		}
+
 		// Some properties might not be available at runtime. Remove them from the list, since they won't be overridable anymore.
-		const FProperty* CurrentProperty = Param.PropertyClass->FindPropertyByName(Param.PropertiesNames[0]);
+		const FProperty* CurrentProperty = PCGPropertyHelpers::FindPropertyByName(Param.PropertyClass, Param.PropertiesNames[0]);
 		if (!CurrentProperty)
 		{
 			CachedOverridableParams.RemoveAt(i--);
 			continue;
 		}
 
-		Param.Properties.Add(CurrentProperty);
-
-		for (int32 j = 1; j < Param.PropertiesNames.Num(); ++j)
+		for (int32 j = 0; j < Param.PropertiesNames.Num(); ++j)
 		{
-			// If we have multiple depth properties, it should be Struct/Object properties by construction
+			// If we have multiple depth properties, it can be containers. In that case, we have 2 properties for a single name (the container property and inner property)
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CurrentProperty))
+			{
+				Param.Properties.Add(CurrentProperty);
+				CurrentProperty = ArrayProperty->Inner;
+			}
+			else if (const FSetProperty* SetProperty = CastField<FSetProperty>(CurrentProperty))
+			{
+				Param.Properties.Add(CurrentProperty);
+				CurrentProperty = SetProperty->ElementProp;
+			}
+
+			// Otherwise it can be objects/structs.
 			const UStruct* UnderlyingStruct = nullptr;
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(CurrentProperty))
 			{
@@ -1151,14 +1171,20 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 				UnderlyingStruct = ObjectProperty->PropertyClass;
 			}
 
-			if (ensure(UnderlyingStruct))
+			if (UnderlyingStruct && j < Param.PropertiesNames.Num() - 1)
 			{
-				CurrentProperty = UnderlyingStruct->FindPropertyByName(Param.PropertiesNames[j]);
+				Param.Properties.Add(CurrentProperty);
+				CurrentProperty = PCGPropertyHelpers::FindPropertyByName(UnderlyingStruct, Param.PropertiesNames[j + 1]);
 				check(CurrentProperty);
+			}
+			else if (j == Param.PropertiesNames.Num() - 1)
+			{
+				// If we are at the last property we're fine.
 				Param.Properties.Add(CurrentProperty);
 			}
 			else
 			{
+				// Otherwise we're ill-formed, reset the properties.
 				Param.Properties.Empty();
 				break;
 			}

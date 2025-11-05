@@ -117,6 +117,13 @@ namespace PCGPropertyHelpers
 	TArray<T> ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
 
 	/**
+	* More permissive search for a property name if the InStruct is a UserDefinedStruct.
+	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct, the search will also look for sanitized version of the name if it is not a valid name.
+	* Otherwise just return FindFProperty
+	*/
+	PCG_API const FProperty* FindPropertyByName(const UStruct* InStruct, const FName InName);
+
+	/**
 	* More permissive search for a property name in a UserDefinedStruct.
 	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct, the search will also look for sanitized version of the name if it is not a valid name.
 	*/

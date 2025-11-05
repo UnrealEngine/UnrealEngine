@@ -15,8 +15,27 @@ class FEnumProperty;
 
 namespace PCGPropertyAccessor
 {
-	TArray<const void*> GetContainerKeys(int32 Index, int32 Range, const IPCGAttributeAccessorKeys& Keys);
-	TArray<void*> GetContainerKeys(int32 Index, int32 Range, IPCGAttributeAccessorKeys& Keys);
+	template <typename KeyType, typename ...ArrayArgs>
+	void GetContainerKeys(int32 Index, int32 Range, IPCGAttributeAccessorKeys& Keys, TArray<KeyType*, ArrayArgs...>& OutContainer)
+	{
+		OutContainer.SetNumUninitialized(Range);
+		TArrayView<KeyType*> ContainerKeysView(OutContainer);
+		if (!Keys.GetKeys(Index, ContainerKeysView))
+		{
+			OutContainer.Reset();
+		}
+	}
+
+	template <typename KeyType, typename ...ArrayArgs>
+	void GetContainerKeys(int32 Index, int32 Range, const IPCGAttributeAccessorKeys& Keys, TArray<const KeyType*, ArrayArgs...>& OutContainer)
+	{
+		OutContainer.SetNumUninitialized(Range);
+		TArrayView<const KeyType*> ContainerKeysView(OutContainer);
+		if (!Keys.GetKeys(Index, ContainerKeysView))
+		{
+			OutContainer.Reset();
+		}
+	}
 
 	template <typename T>
 	void AddressOffset(const TArray<const FProperty*>& InProperties, TArrayView<T> InContainerKeys)
@@ -47,7 +66,8 @@ namespace PCGPropertyAccessor
 	template <typename T, typename Func>
 	bool IterateGet(const TArray<const FProperty*>& Properties, TArrayView<T>& OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, Func&& Getter)
 	{
-		TArray<const void*> ContainerKeys = GetContainerKeys(Index, OutValues.Num(), Keys);
+		TArray<const void*, TInlineAllocator<256>> ContainerKeys;
+		GetContainerKeys(Index, OutValues.Num(), Keys, ContainerKeys);
 		if (ContainerKeys.IsEmpty())
 		{
 			return false;
@@ -67,7 +87,8 @@ namespace PCGPropertyAccessor
 	template <typename T, typename Func>
 	bool IterateSet(const TArray<const FProperty*>& Properties, TArrayView<const T>& InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, Func&& Setter)
 	{
-		TArray<void*> ContainerKeys = GetContainerKeys(Index, InValues.Num(), Keys);
+		TArray<void*, TInlineAllocator<256>> ContainerKeys;
+		GetContainerKeys(Index, InValues.Num(), Keys, ContainerKeys);
 		if (ContainerKeys.IsEmpty())
 		{
 			return false;

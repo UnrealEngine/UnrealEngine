@@ -75,7 +75,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 TArray<FPCGPinProperties> UPCGApplyOnActorSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Any, /*bAllowMultipleConnections=*/true, /*bAllowMultipleData=*/true);
+	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Any, /*bAllowMultipleConnections=*/true, /*bAllowMultipleData=*/true).SetRequiredPin();
 	PinProperties.Emplace(PCGApplyOnActorConstants::ObjectPropertyOverridesLabel, EPCGDataType::Any, /*bAllowMultipleConnections=*/true, /*bAllowMultipleData=*/true, PCGApplyOnActorConstants::ObjectPropertyOverridesTooltip);
 	return PinProperties;
 }
@@ -128,19 +128,71 @@ bool FPCGApplyOnObjectElement::ExecuteInternal(FPCGContext* Context) const
 	const bool bPropagateObjectChangeEvent = false;
 #endif // WITH_EDITOR
 
+	const TArray<FPCGTaggedData> InputTaggedData = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	const TArray<FPCGTaggedData> OverridesTaggedData = Context->InputData.GetInputsByPin(PCGApplyOnActorConstants::ObjectPropertyOverridesLabel);
+
+	// Inputs are always forwarded.
+	Context->OutputData.TaggedData = InputTaggedData;
+
+	if (Settings->bUseOneOverrideDataPerElement)
+	{
+		if (OverridesTaggedData.Num() > 1 && OverridesTaggedData.Num() != ThisContext->PathsToObjectsAndDataIndex.Num())
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InconsistentDataCount", "When having one data set per element, it is expected to have the same number of override data than elements, we expected {0} and got {1} data."), ThisContext->PathsToObjectsAndDataIndex.Num(), InputTaggedData.Num()), Context);
+			return true;
+		}
+	}
+	else
+	{
+		if (OverridesTaggedData.Num() > 1 && OverridesTaggedData.Num() != InputTaggedData.Num())
+		{
+			PCGLog::InputOutput::LogInvalidCardinalityError(PCGPinConstants::DefaultInputLabel, PCGApplyOnActorConstants::ObjectPropertyOverridesLabel, Context);
+			return true;
+		}
+	}
+
 	int CurrentPathIndex = 0;
 	while (CurrentPathIndex < ThisContext->PathsToObjectsAndDataIndex.Num())
 	{
 		TargetObjectsAndIndices.Reset();
 
-		int InputIndex = ThisContext->PathsToObjectsAndDataIndex[CurrentPathIndex].Get<1>();
+		int32 InputIndex = ThisContext->PathsToObjectsAndDataIndex[CurrentPathIndex].Get<1>();
+		const int32 StartingIndex = CurrentPathIndex;
 		while (CurrentPathIndex < ThisContext->PathsToObjectsAndDataIndex.Num() && InputIndex == ThisContext->PathsToObjectsAndDataIndex[CurrentPathIndex].Get<1>())
 		{
 			TargetObjectsAndIndices.Emplace(ThisContext->PathsToObjectsAndDataIndex[CurrentPathIndex].Get<0>().ResolveObject(), ThisContext->PathsToObjectsAndDataIndex[CurrentPathIndex].Get<2>());
 			++CurrentPathIndex;
 		}
 
-		PCGObjectPropertyOverrideHelpers::ApplyOverrides(Settings->PropertyOverrideDescriptions, TargetObjectsAndIndices, PCGApplyOnActorConstants::ObjectPropertyOverridesLabel, InputIndex, Context, bPropagateObjectChangeEvent);
+		if (!OverridesTaggedData.IsEmpty())
+		{
+			TArray<const UPCGData*, TInlineAllocator<16>> OverridesData;
+			if (Settings->bUseOneOverrideDataPerElement)
+			{
+				const int32 NumElements = CurrentPathIndex - StartingIndex;
+				OverridesData.Reserve(NumElements);
+				for (int32 i = 0; i < NumElements; ++i)
+				{
+					OverridesData.Add(OverridesTaggedData[(StartingIndex + i) % OverridesTaggedData.Num()].Data);
+				}
+			}
+			else
+			{
+				OverridesData.Add(OverridesTaggedData[InputIndex % OverridesTaggedData.Num()].Data);
+			}
+		
+			PCGObjectPropertyOverrideHelpers::FApplyOverrideParams Params =
+			{
+				.ObjectPropertyOverrideDescriptions = MakeConstArrayView(Settings->PropertyOverrideDescriptions),
+				.TargetObjectToOverrideIndices = MakeConstArrayView(TargetObjectsAndIndices),
+				.OverridesData = MakeConstArrayView(OverridesData),
+				.OptionalContext = Context,
+				.bPropagateEditChangeEvent = bPropagateObjectChangeEvent,
+				.bOneDataSetPerElement = Settings->bUseOneOverrideDataPerElement,
+			};
+
+			PCGObjectPropertyOverrideHelpers::ApplyOverrides(Params);
+		}
 
 		for (const TPair<UObject*, int32>& TargetObjectAndIndex : TargetObjectsAndIndices)
 		{
@@ -156,9 +208,6 @@ bool FPCGApplyOnObjectElement::ExecuteInternal(FPCGContext* Context) const
 			}
 		}
 	}
-
-	// Since we have only one output pin, there's no need to update the pins here.
-	Context->OutputData.TaggedData = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 
 	return true;
 }

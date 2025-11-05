@@ -7,6 +7,7 @@
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/Accessors/PCGContainerAccessor.h"
 
 #include "GameFramework/Actor.h"
 
@@ -25,46 +26,89 @@ namespace PCGObjectPropertyOverrideHelpers
 
 	void ApplyOverrides(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, const TArray<TPair<UObject*, int32>>& TargetObjectToOverrideIndices, FName OverridesPinLabel, int32 InInputDataIndex, FPCGContext* Context, bool bPropagateEditChangeEvent)
 	{
-		if (!Context || TargetObjectToOverrideIndices.IsEmpty())
+		if (!Context || TargetObjectToOverrideIndices.IsEmpty() || OverridesPinLabel == NAME_None || InInputDataIndex == INDEX_NONE)
 		{
 			return;
 		}
 
-		const TArray<FPCGTaggedData> OverrideInputs = Context->InputData.GetInputsByPin(OverridesPinLabel);
-
-		int32 InputIndex = InInputDataIndex;
-
-		if (OverrideInputs.Num() == 0)
+		const TArray<FPCGTaggedData> OverridesTaggedData = Context->InputData.GetInputsByPin(OverridesPinLabel);
+		if (OverridesTaggedData.IsEmpty())
 		{
 			return;
 		}
-		else if (OverrideInputs.Num() == 1)
-		{
-			InputIndex = 0;
-		}
-		else if (OverrideInputs.Num() > 1 && !OverrideInputs.IsValidIndex(InputIndex))
+		
+		if (!OverridesTaggedData.IsValidIndex(InInputDataIndex))
 		{
 			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InconsistentDataCount", "The data provided on pin '{0}' does not have a consistent size with the input index '{1}'. Will use the first one."), FText::FromName(OverridesPinLabel), FText::AsNumber(InInputDataIndex)), Context);
-			InputIndex = 0;
+			InInputDataIndex = 0;
 		}
 
-		const UPCGData* OverrideData = OverrideInputs[InputIndex].Data;
-		if (!OverrideData)
+		const UPCGData* OverrideData = OverridesTaggedData[InInputDataIndex].Data;
+		
+		FApplyOverrideParams Params =
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidActorOverrideData", "Invalid input data for Object Property Overrides pin."), Context);
+			.ObjectPropertyOverrideDescriptions = InObjectPropertyOverrideDescriptions,
+			.TargetObjectToOverrideIndices = TargetObjectToOverrideIndices,
+			.OverridesData = MakeConstArrayView(&OverrideData, 1),
+			.OptionalContext = Context,
+			.bPropagateEditChangeEvent = bPropagateEditChangeEvent
+		};
+
+		return ApplyOverrides(Params);
+	}
+
+	void ApplyOverrides(const FApplyOverrideParams& InParams)
+	{
+		if (InParams.TargetObjectToOverrideIndices.IsEmpty() || InParams.OverridesData.IsEmpty())
+		{
 			return;
 		}
 
-		for (const TPair<UObject*, int32>& TargetObjectAndIndex : TargetObjectToOverrideIndices)
+		if (InParams.OverridesData.Num() == 0)
+		{
+			return;
+		}
+		else if (InParams.OverridesData.Num() > 1)
+		{
+			if (!InParams.bOneDataSetPerElement)
+			{
+				PCGLog::LogWarningOnGraph(LOCTEXT("TooManyData", "When not having a Data set per element it is expected to pass just a single override data. Will use the first one"), InParams.OptionalContext);
+			}
+			else if (InParams.OverridesData.Num() != InParams.TargetObjectToOverrideIndices.Num())
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InconsistentDataCount", "When having one data set per element, it is expected to have the same number of override data than elements, we expected {0} and got {1} data."), InParams.TargetObjectToOverrideIndices.Num(), InParams.OverridesData.Num()), InParams.OptionalContext);
+				return;
+			}
+		}
+
+		for (const TPair<UObject*, int32>& TargetObjectAndIndex : InParams.TargetObjectToOverrideIndices)
 		{
 			UObject* TargetObject = TargetObjectAndIndex.Key;
 			int32 InputKeyIndex = TargetObjectAndIndex.Value;
 
-			FPCGObjectOverrides ObjectOverrides(TargetObject);
-			ObjectOverrides.Initialize(InObjectPropertyOverrideDescriptions, TargetObject, OverrideData, Context, bPropagateEditChangeEvent);
+			if (!IsValid(TargetObject))
+			{
+				continue;
+			}
+
+			const UPCGData* OverrideData = InParams.bOneDataSetPerElement ? InParams.OverridesData[InputKeyIndex % InParams.OverridesData.Num()] : InParams.OverridesData[0];
+
+			FPCGObjectOverrides<UObject> ObjectOverrides(TargetObject);
+
+			FPCGObjectOverrides<UObject>::FInitializeParams Params =
+			{
+				.OverrideDescriptions = InParams.ObjectPropertyOverrideDescriptions,
+				.TemplateObject = TargetObject,
+				.SourceData = OverrideData,
+				.OptionalContext = InParams.OptionalContext,
+				.bInPropagateEditChangeEvent = InParams.bPropagateEditChangeEvent,
+				.bAllowedToUseAllSourceDataForContainers = InParams.bOneDataSetPerElement
+			};
+			
+			ObjectOverrides.Initialize(Params);
 			if (!ObjectOverrides.Apply(InputKeyIndex)) // Use the First Entry of the param data for override (similar to what is done in Parameter Overrides in FPCGContext)
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ApplyOverrideFailed", "Failed to apply property overrides to object '%s'."), FText::FromName(TargetObject->GetClass()->GetFName())), Context);
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ApplyOverrideFailed", "Failed to apply property overrides to object '%s'."), FText::FromName(TargetObject->GetClass()->GetFName())), InParams.OptionalContext);
 			}
 		}
 	}
@@ -82,68 +126,86 @@ namespace PCGObjectPropertyOverrideHelpers
 
 void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& InputSelector, const FString& OutputProperty, const UStruct* TemplateClass, const UPCGData* SourceData, FPCGContext* Context, bool bComputePropertyEditChain)
 {
-	InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SourceData, InputSelector);
-	ObjectOverrideInputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(SourceData, InputSelector);
+	FInitializeParams Params =
+	{
+		.InputSelector = &InputSelector,
+		.OutputProperty = MakeStringView(OutputProperty),
+		.TemplateClass = TemplateClass,
+		.SourceData = SourceData,
+		.OptionalContext = Context,
+		.bComputePropertyEditChain = bComputePropertyEditChain
+	};
+
+	Initialize(Params);
+}
+
+void FPCGObjectSingleOverride::Initialize(const FInitializeParams& InParams)
+{
+	if (!InParams.InputSelector)
+	{
+		return;
+	}
+	
+	InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InParams.SourceData, *InParams.InputSelector);
+	ObjectOverrideInputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InParams.SourceData, *InParams.InputSelector);
 
 	if (!ObjectOverrideInputAccessor.IsValid())
 	{
-		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideInputInvalid", "ObjectOverride for input '{0}' does not exist or is unsupported. Check the attribute or property selection."), InputSelector.GetDisplayText()), Context);
+		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideInputInvalid", "ObjectOverride for input '{0}' does not exist or is unsupported. Check the attribute or property selection."), InParams.InputSelector->GetDisplayText()), InParams.OptionalContext);
 		return;
 	}
 
-	const FPCGAttributePropertySelector OutputSelector = FPCGAttributePropertySelector::CreateSelectorFromString(OutputProperty);
+	const FPCGAttributePropertySelector OutputSelector = FPCGAttributePropertySelector::CreateSelectorFromString(InParams.OutputProperty);
 	// TODO: Move implementation into a new helper: PCGAttributeAccessorHelpers::CreatePropertyAccessor(const FPCGAttributePropertySelector& Selector, UStruct* Class)
 	const TArray<FString>& ExtraNames = OutputSelector.GetExtraNames();
-	if (ExtraNames.IsEmpty())
-	{
-		if (FProperty* Property = TemplateClass->FindPropertyByName(FName(OutputProperty)))
-		{
-			ObjectOverrideOutputAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(Property);
-			TArray<const FStructProperty*> EncounteredStructProps;
-			bWillNeedLoading = Property->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong);
 
-#if WITH_EDITOR
-			if (bComputePropertyEditChain)
-			{
-				EditPropertyChain.AddHead(Property);
-			}
-#endif // WITH_EDITOR
-		}
+	TArray<FName> PropertyNames;
+	PropertyNames.Reserve(ExtraNames.Num() + 1);
+	PropertyNames.Add(OutputSelector.GetAttributeName());
+	for (const FString& Name : ExtraNames)
+	{
+		PropertyNames.Add(FName(Name));
 	}
-	else
-	{
-		TArray<FName> PropertyNames;
-		PropertyNames.Reserve(ExtraNames.Num() + 1);
-		PropertyNames.Add(OutputSelector.GetAttributeName());
-		for (const FString& Name : ExtraNames)
-		{
-			PropertyNames.Add(FName(Name));
-		}
 
-		TArray<const FProperty*> PropertyChain;
-		PCGAttributeAccessorHelpers::GetPropertyChain(PropertyNames, TemplateClass, PropertyChain);
-		if (!PropertyChain.IsEmpty())
+	TArray<const FProperty*> PropertyChain;
+	PCGAttributeAccessorHelpers::GetPropertyChain(PropertyNames, InParams.TemplateClass, PropertyChain);
+	if (!PropertyChain.IsEmpty())
+	{
+		TArray<const FStructProperty*> EncounteredStructProps;
+		bWillNeedLoading = PropertyChain.Last()->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong);
+
+		int32 NumContainers = 0;
+		for (const FProperty* Property : PropertyChain)
 		{
-			TArray<const FStructProperty*> EncounteredStructProps;
-			bWillNeedLoading = PropertyChain.Last()->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong);
+			if (ensure(Property) && Property->IsA<FArrayProperty>())
+			{
+				NumContainers++;
+			}
 
 #if WITH_EDITOR
-			if (bComputePropertyEditChain)
+			if (InParams.bComputePropertyEditChain)
 			{
-				for (const FProperty* Property : PropertyChain)
-				{
-					EditPropertyChain.AddTail(const_cast<FProperty*>(Property));
-				}
+				EditPropertyChain.AddTail(const_cast<FProperty*>(Property));
 			}
 #endif // WITH_EDITOR
-
-			ObjectOverrideOutputAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(MoveTemp(PropertyChain));
 		}
+
+		if (NumContainers > 1)
+		{
+			// Unsupported
+			ObjectOverrideInputAccessor.Reset();
+
+			PCGLog::LogErrorOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideOutputTooManyContainers", "ObjectOverride for output '{0}' is within multiple containers. Unsupported."), OutputSelector.GetDisplayText()), InParams.OptionalContext);
+			return;
+		}
+		
+		ObjectOverrideOutputAccessor = NumContainers == 1 ? PCGContainerAccessorHelpers::MakeContainerAccessor(PropertyChain) : PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(MoveTemp(PropertyChain));
+		bIsContainer = NumContainers == 1;
 	}
 
 	if (!ObjectOverrideOutputAccessor.IsValid())
 	{
-		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideOutputInvalid", "ObjectOverride for object property '{0}' is invalid or unsupported. Check the attribute or property selection."), FText::FromString(OutputProperty)), Context);
+		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideOutputInvalid", "ObjectOverride for object property '{0}' is invalid or unsupported. Check the attribute or property selection."), FText::FromStringView(InParams.OutputProperty)), InParams.OptionalContext);
 		return;
 	}
 
@@ -152,11 +214,11 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 		PCGLog::LogWarningOnGraph(
 			FText::Format(
 				NSLOCTEXT("PCGObjectPropertyOverride", "TypesIncompatible", "ObjectOverride cannot set input '{0}' to output '{1}'. Cannot convert type '{2}' to type '{3}'. Will be skipped."),
-				InputSelector.GetDisplayText(),
-				FText::FromString(OutputProperty),
+				InParams.InputSelector->GetDisplayText(),
+				FText::FromStringView(InParams.OutputProperty),
 				PCG::Private::GetTypeNameText(ObjectOverrideInputAccessor->GetUnderlyingType()),
 				PCG::Private::GetTypeNameText(ObjectOverrideOutputAccessor->GetUnderlyingType())),
-			Context);
+			InParams.OptionalContext);
 
 		ObjectOverrideInputAccessor.Reset();
 		ObjectOverrideOutputAccessor.Reset();
@@ -172,7 +234,8 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 
 	PCGMetadataAttribute::CallbackWithRightType(ObjectOverrideOutputAccessor->GetUnderlyingType(), CreateGetterSetter);
 
-	ObjectOverrideInputSelector = InputSelector;
+	ObjectOverrideInputSelector = *InParams.InputSelector;
+	bAllowedToUseAllSourceDataForContainers = InParams.bAllowedToUseAllSourceDataForContainers;
 }
 
 bool FPCGObjectSingleOverride::IsValid() const

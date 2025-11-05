@@ -128,6 +128,10 @@ struct FPCGSettingsOverridableParam
 	EPCGMetadataTypes UnderlyingType = EPCGMetadataTypes::Unknown;
 #endif // WITH_EDITORONLY_DATA
 
+	/** Indicates the number of containers in the property chain. */
+	UPROPERTY()
+	int32 NumContainers = 0;
+
 	bool HasAliases() const { return !MapOfAliases.IsEmpty(); }
 
 	// Transient

@@ -101,7 +101,12 @@ public:
 	UE_API bool IsValid() const;
 
 	// Update the selector with an incoming string.
-	UE_API bool Update(const FString& NewValue);
+	UE_API bool Update(const FStringView NewValue);
+
+	// For deprecation of Update(const FString&)
+	// @todo_pcg in another pass
+	// UE_DEPRECATED(5.8, "Make sure to use the string view version")
+	UE_API bool Update(const char* NewValue);
 
 	template <typename T>
 	static T CreateFromOtherSelector(const FPCGAttributePropertySelector& InOther)
@@ -158,7 +163,7 @@ public:
 	}
 
 	template <typename T = FPCGAttributePropertySelector>
-	static T CreateSelectorFromString(const FString& String)
+	static T CreateSelectorFromString(const FStringView String)
 	{
 		static_assert(std::is_base_of_v<FPCGAttributePropertySelector, T>, "The type must be of base class 'FPCGAttributePropertySelector'");
 		T Selector;

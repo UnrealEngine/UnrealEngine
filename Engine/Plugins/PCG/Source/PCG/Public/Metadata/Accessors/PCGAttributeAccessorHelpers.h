@@ -73,6 +73,9 @@ namespace PCGAttributeAccessorHelpers
 		bool bPinConnected = false;
 		bool bHasMultipleAttributeSetsOnOverridePin = false;
 		bool bHasMultipleDataInAttributeSet = false;
+
+		// If the param is in a container, we'll need the keys
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys;
 	};
 
 	/**

@@ -56,7 +56,21 @@ namespace PCGObjectPropertyOverrideHelpers
 	/** Apply property overrides to the TargetObject directly from the ObjectPropertiesOverride pin. Use CreateObjectPropertiesOverridePin(). */
 	PCG_API void ApplyOverridesFromParams(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, UObject* TargetObject, FName OverridesPinLabel, FPCGContext* Context, bool bPropagateEditChangeEvent = false);
 
-	PCG_API void ApplyOverrides(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, const TArray<TPair<UObject*, int32>>& TargetObjectAndIndex, FName OverridesPinLabel, int32 InputDataIndex, FPCGContext* Context, bool bPropagateEditChangeEvent = false);
+	struct FApplyOverrideParams
+	{
+		TConstArrayView<FPCGObjectPropertyOverrideDescription> ObjectPropertyOverrideDescriptions;
+		TConstArrayView<TPair<UObject*, int32>> TargetObjectToOverrideIndices;
+		TConstArrayView<const UPCGData*> OverridesData;
+		FPCGContext* OptionalContext = nullptr;
+		bool bPropagateEditChangeEvent = false;
+		bool bOneDataSetPerElement = false;
+	};
+
+	PCG_API void ApplyOverrides(const FApplyOverrideParams& InParams);
+
+	// @todo_pcg in another pass
+	// UE_DEPRECATED(5.8, "Use the Params version")
+	PCG_API void ApplyOverrides(const TArray<FPCGObjectPropertyOverrideDescription>& InObjectPropertyOverrideDescriptions, const TArray<TPair<UObject*, int32>>& TargetObjectToOverrideIndices, FName OverridesPinLabel, int32 InputDataIndex, FPCGContext* Context, bool bPropagateEditChangeEvent = false);
 }
 
 /**
@@ -74,7 +88,22 @@ struct FPCGObjectSingleOverride
 	FPCGObjectSingleOverride& operator=(const FPCGObjectSingleOverride&) = delete;
 	FPCGObjectSingleOverride& operator=(FPCGObjectSingleOverride&&) = default;
 
-	/** Initialize the single object override. Call before using Apply(InputKeyIndex, OutputKey). Can also compute the edit property chain if it is needed to propagate the change. Editor only. */
+	struct FInitializeParams
+	{
+		const FPCGAttributePropertySelector* InputSelector = nullptr;
+		FStringView OutputProperty;
+		const UStruct* TemplateClass = nullptr;
+		const UPCGData* SourceData = nullptr;
+		FPCGContext* OptionalContext = nullptr;
+		bool bComputePropertyEditChain = false;
+		bool bAllowedToUseAllSourceDataForContainers = false;
+	};
+
+	/** Initialize the single object override. Call before using Apply(InputKeyIndex, OutputKey). Can also compute the edit property chain if it is needed to propagate the change (Editor only) */
+	PCG_API void Initialize(const FInitializeParams& InParams);
+
+	// @todo_pcg in another pass
+	//UE_DEPRECATED(5.8, "Use Params version")
 	PCG_API void Initialize(const FPCGAttributePropertySelector& InputSelector, const FString& OutputProperty, const UStruct* TemplateClass, const UPCGData* SourceData, FPCGContext* Context, bool bComputePropertyEditChain = false);
 
 	/** Returns true if initialization succeeded in creating the accessors and accessor keys. */
@@ -106,6 +135,8 @@ private:
 #endif // WITH_EDITOR
 
 	bool bWillNeedLoading = false;
+	bool bAllowedToUseAllSourceDataForContainers = false;
+	bool bIsContainer = false;
 
 	// InputKeyIndex, OutputKeys
 	using ApplyOverrideFunction = bool(FPCGObjectSingleOverride::*)(int32, IPCGAttributeAccessorKeys&);
@@ -119,14 +150,23 @@ private:
 			return false;
 		}
 
-		Type Value{};
 		check(ObjectOverrideInputAccessor.IsValid());
-		if (ObjectOverrideInputAccessor->Get<Type>(Value, InputKeyIndex, *InputKeys.Get(), EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible))
+		check(ObjectOverrideOutputAccessor.IsValid());
+
+		if (bAllowedToUseAllSourceDataForContainers && bIsContainer)
 		{
-			check(ObjectOverrideOutputAccessor.IsValid());
-			if (ObjectOverrideOutputAccessor->Set<Type>(Value, OutputKey))
+			TArray<Type> Values;
+			if (PCGAttributeAccessorHelpers::ExtractAllValues(ObjectOverrideInputAccessor.Get(), InputKeys.Get(), Values, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
-				return true;
+				return ObjectOverrideOutputAccessor->SetRange<Type>(Values, 0, OutputKey);
+			}
+		}
+		else
+		{
+			Type Value{};
+			if (ObjectOverrideInputAccessor->Get<Type>(Value, InputKeyIndex, *InputKeys.Get(), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			{
+				return ObjectOverrideOutputAccessor->Set<Type>(Value, OutputKey);
 			}
 		}
 
@@ -149,41 +189,79 @@ struct FPCGObjectOverrides
 	FPCGObjectOverrides& operator=(const FPCGObjectOverrides&) = delete;
 	FPCGObjectOverrides& operator=(FPCGObjectOverrides&&) = default;
 
-	/** Initialize the object overrides. Call before using Apply(InputKeyIndex). */
+	struct FInitializeParams
+	{
+		TConstArrayView<FPCGObjectPropertyOverrideDescription> OverrideDescriptions;
+		T* TemplateObject = nullptr;
+		const UPCGData* SourceData;
+		FPCGContext* OptionalContext = nullptr;
+		bool bInPropagateEditChangeEvent = false;
+		bool bAllowedToUseAllSourceDataForContainers = false;
+	};
+
+	// @todo_pcg in another pass
+	// UE_DEPRECATED(5.8, "Use the Params version")
 	void Initialize(const TArray<FPCGObjectPropertyOverrideDescription>& OverrideDescriptions, T* TemplateObject, const UPCGData* SourceData, FPCGContext* Context, bool bInPropagateEditChangeEvent = false)
+	{
+		FInitializeParams Params =
+		{
+			.OverrideDescriptions = OverrideDescriptions,
+			.TemplateObject = TemplateObject,
+			.SourceData = SourceData,
+			.OptionalContext = Context,
+			.bInPropagateEditChangeEvent = bInPropagateEditChangeEvent
+		};
+
+		Initialize(Params);
+	}
+
+	/** Initialize the object overrides. Call before using Apply(InputKeyIndex). */
+	void Initialize(const FInitializeParams& InParams)
 	{
 		bInitialized = false;
 
-		if (!TemplateObject)
+		if (!InParams.TemplateObject)
 		{
-			PCGLog::LogErrorOnGraph(NSLOCTEXT("PCGObjectPropertyOverride", "InitializeOverrideFailedNoObject", "Failed to initialize property overrides. No template object was provided."), Context);
+			PCGLog::LogErrorOnGraph(NSLOCTEXT("PCGObjectPropertyOverride", "InitializeOverrideFailedNoObject", "Failed to initialize property overrides. No template object was provided."), InParams.OptionalContext);
 			return;
 		}
 
 		CachedOutputObject = nullptr; 
-		OutputKey = FPCGAttributeAccessorKeysSingleObjectPtr<T>(TemplateObject);
-		bPropagateEditChangeEvent = bInPropagateEditChangeEvent;
+		OutputKey = FPCGAttributeAccessorKeysSingleObjectPtr<T>(InParams.TemplateObject);
+		bPropagateEditChangeEvent = InParams.bInPropagateEditChangeEvent;
 
 		const UStruct* ClassObject = nullptr;
 		if constexpr (TIsDerivedFrom<T, UObject>::Value)
 		{
-			ClassObject = TemplateObject->GetClass();
-			CachedOutputObject = bPropagateEditChangeEvent ? TemplateObject : nullptr;
+			ClassObject = InParams.TemplateObject->GetClass();
+			CachedOutputObject = bPropagateEditChangeEvent ? InParams.TemplateObject : nullptr;
 		}
 		else
 		{
-			ClassObject = TemplateObject->StaticStruct();
+			ClassObject = InParams.TemplateObject->StaticStruct();
 		}
 
-		ObjectSingleOverrides.Empty(OverrideDescriptions.Num());
+		ObjectSingleOverrides.Empty(InParams.OverrideDescriptions.Num());
 
-		for (int32 i = 0; i < OverrideDescriptions.Num(); ++i)
+		for (int32 i = 0; i < InParams.OverrideDescriptions.Num(); ++i)
 		{
-			const FPCGAttributePropertyInputSelector InputSelector = OverrideDescriptions[i].InputSource.CopyAndFixLast(SourceData);
-			const FString& OutputProperty = OverrideDescriptions[i].PropertyTarget;
+			const FPCGAttributePropertyInputSelector InputSelector = InParams.OverrideDescriptions[i].InputSource.CopyAndFixLast(InParams.SourceData);
+			const FString& OutputProperty = InParams.OverrideDescriptions[i].PropertyTarget;
 
 			FPCGObjectSingleOverride Override{};
-			Override.Initialize(InputSelector, OutputProperty, ClassObject, SourceData, Context, bPropagateEditChangeEvent);
+
+			FPCGObjectSingleOverride::FInitializeParams Params =
+			{
+				.InputSelector = &InputSelector,
+				.OutputProperty = OutputProperty,
+				.TemplateClass = ClassObject,
+				.SourceData = InParams.SourceData,
+				.OptionalContext = InParams.OptionalContext,
+				.bComputePropertyEditChain = bPropagateEditChangeEvent,
+				.bAllowedToUseAllSourceDataForContainers = InParams.bAllowedToUseAllSourceDataForContainers
+			};
+
+			Override.Initialize(Params);
 
 			if (Override.IsValid())
 			{
@@ -191,7 +269,7 @@ struct FPCGObjectOverrides
 			}
 			else
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "InitializeOverrideFailed", "Failed to initialize override '{0}' for property {1} on object '{2}'."), InputSelector.GetDisplayText(), FText::FromString(OutputProperty), FText::FromName(ClassObject->GetFName())), Context);
+				PCGLog::LogErrorOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "InitializeOverrideFailed", "Failed to initialize override '{0}' for property {1} on object '{2}'."), InputSelector.GetDisplayText(), FText::FromString(OutputProperty), FText::FromName(ClassObject->GetFName())), InParams.OptionalContext);
 			}
 		}
 

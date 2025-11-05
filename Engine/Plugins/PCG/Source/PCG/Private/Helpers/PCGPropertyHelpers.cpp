@@ -65,18 +65,7 @@ namespace PCGPropertyHelpers
 	{
 		check(CurrentClass);
 
-		const FProperty* Property = nullptr;
-		// Try to get the property. If it is coming from a user struct, we need to iterate on all properties because the property name is mangled.
-		// There is also a difference between runtime and editor name, as property name in editor can contain invalid characters (like spaces).
-		// So if the current name is invalid, also try with sanitized name.
-		if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentClass))
-		{
-			Property = FindPropertyInUserDefinedStruct(UserDefinedStruct, CurrentName);
-		}
-		else
-		{
-			Property = FindFProperty<FProperty>(CurrentClass, CurrentName);
-		}
+		const FProperty* Property = PCGPropertyHelpers::FindPropertyByName(CurrentClass, CurrentName);
 
 		if (!Property)
 		{
@@ -305,7 +294,7 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 	bool bValidOperation = true;
 	bool bIgnoreOutputAttributeName = (PropertySelectors.Num() > 1);
 
-	for(const FPCGAttributePropertySelector& PropertySelector : PropertySelectors)
+	for (const FPCGAttributePropertySelector& PropertySelector : PropertySelectors)
 	{
 		TArray<const void*> Containers = { Parameters.Container };
 		const FProperty* Property = nullptr;
@@ -388,16 +377,9 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 
 			for (const FPCGSettingsOverridableParam& Param : AllChildProperties)
 			{
-				if (ensure(!Param.PropertiesNames.IsEmpty()))
+				if (ensure(!Param.PropertiesNames.IsEmpty()) && ensure(!Param.Properties.IsEmpty()) && ensure(Param.Properties[0]))
 				{
-					const FName ChildPropertyName = Param.PropertiesNames[0];
-					if (const FProperty* ChildProperty = UnderlyingClass->FindPropertyByName(ChildPropertyName))
-					{
-						// We use authored name as attribute name to avoid issue with noisy property names, like in UUserDefinedStructs, where some random number is appended to the property name.
-						// By default, it will just return the property name anyway.
-						FString AuthoredName = UnderlyingClass->GetAuthoredNameForField(ChildProperty);
-						ExtractableProperties.Emplace(std::move(AuthoredName), ChildProperty);
-					}
+					ExtractableProperties.Emplace(Param.PropertiesNames[0].ToString(), Param.Properties[0]);
 				}
 			}
 		}
@@ -551,6 +533,22 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 	}
 
 	return bValidOperation ? ParamData : nullptr;
+}
+
+const FProperty* PCGPropertyHelpers::FindPropertyByName(const UStruct* InStruct, const FName InName)
+{
+	if (!InStruct)
+	{
+		return nullptr;
+	}
+	else if (const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(InStruct))
+	{
+		return FindPropertyInUserDefinedStruct(UserStruct, InName); 
+	}
+	else
+	{
+		return FindFProperty<FProperty>(InStruct, InName);
+	}
 }
 
 const FProperty* PCGPropertyHelpers::FindPropertyInUserDefinedStruct(const UUserDefinedStruct* InStruct, const FName InName)

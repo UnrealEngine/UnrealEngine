@@ -13,8 +13,8 @@
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
 #include "Metadata/Accessors/PCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpersInternal.h"
 #include "Metadata/Accessors/PCGCustomAccessor.h"
-#include "Metadata/Accessors/PCGPropertyAccessor.h"
 #include "Metadata/Accessors/PCGAttributeExtractor.h"
 
 #include "StructUtils/UserDefinedStruct.h"
@@ -92,143 +92,6 @@ namespace PCGAttributeAccessorHelpers
 		return InAccessor;
 	}
 
-	// Empty signature to passthrough types to functors.
-	template <typename T>
-	struct Signature
-	{
-		using Type = T;
-	};
-
-	template <typename Func>
-	decltype(auto) DispatchPropertyTypes(const FProperty* InProperty, Func&& Functor)
-	{
-		// Use the FPCGPropertyPathAccessor (on soft object path) as dummy type to get the functor return type
-		// because this accessor takes a generic FProperty, while others take a more specialized type (like FNumericProperty).
-		using ReturnType = decltype(Functor(Signature<FPCGPropertyPathAccessor<FSoftObjectPath>>{}, InProperty));
-
-		if (!InProperty)
-		{
-			return ReturnType{};
-		}
-
-		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(InProperty))
-		{
-			if (NumericProperty->IsFloatingPoint())
-			{
-				// As floating properties are mostly all double in UE, convert float to double attributes.
-				return Functor(Signature<FPCGNumericPropertyAccessor<double>>{}, NumericProperty);
-			}
-			else if (NumericProperty->IsInteger())
-			{
-				// But for int32/int64 we can distinguish between the two. Everything of size 32 or less is will be an int32, 64bits integers will be int64.
-				if (NumericProperty->IsA<FInt64Property>() || NumericProperty->IsA<FUInt64Property>())
-				{
-					return Functor(Signature<FPCGNumericPropertyAccessor<int64>>{}, NumericProperty);
-				}
-				else
-				{
-					return Functor(Signature<FPCGNumericPropertyAccessor<int32>>{}, NumericProperty);
-				}
-			}
-		}
-		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyAccessor<bool, FBoolProperty>>{}, BoolProperty);
-		}
-		else if (const FStrProperty* StringProperty = CastField<FStrProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyAccessor<FString, FStrProperty>>{}, StringProperty);
-		}
-		else if (const FNameProperty* NameProperty = CastField<FNameProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyAccessor<FName, FNameProperty>>{}, NameProperty);
-		}
-		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGEnumPropertyAccessor>{}, EnumProperty);
-		}
-		else if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertySoftClassPathAccessor>{}, SoftClassProperty);
-		}
-		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertySoftObjectPathAccessor>{}, SoftObjectProperty);
-		}
-		else if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyObjectPtrAccessor<FClassProperty>>{}, ClassProperty);
-		}
-		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
-		{
-			return Functor(Signature<FPCGPropertyObjectPtrAccessor<FObjectProperty>>{}, ObjectProperty);
-		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-		{
-			if (StructProperty->Struct == TBaseStructure<FVector>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FVector>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FVector4>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FVector4>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FQuat>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FQuat>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FTransform>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FTransform>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FRotator>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FRotator>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FVector2D>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FVector2D>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FSoftObjectPath>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FSoftObjectPath>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FSoftClassPath>::Get())
-			{
-				return Functor(Signature<FPCGPropertyStructAccessor<FSoftClassPath>>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
-			{
-				return Functor(Signature<FPCGLinearColorAccessor>{}, StructProperty);
-			}
-			else if (StructProperty->Struct == TBaseStructure<FColor>::Get())
-			{
-				return Functor(Signature<FPCGColorAccessor>{}, StructProperty);
-			}
-			else if (StructProperty->Struct && StructProperty->Struct->IsChildOf(FPCGAttributePropertySelector::StaticStruct()))
-			{
-				return Functor(Signature<FPCGAttributePropertySelectorAccessor>{}, StructProperty);
-			}
-		}
-
-		return ReturnType{};
-	}
-
-	template <typename Func>
-	decltype(auto) DispatchPropertyTypes(const FName InPropertyName, const UStruct* InStruct, Func&& Functor)
-	{
-		if (InStruct)
-		{
-			if (const FProperty* Property = InStruct->FindPropertyByName(InPropertyName))
-			{
-				return DispatchPropertyTypes(Property, std::forward<Func>(Functor));
-			}
-		}
-
-		using ReturnType = decltype(Functor(static_cast<FPCGPropertyPathAccessor<FSoftObjectPath>*>(nullptr), static_cast<const FProperty*>(nullptr)));
-		return ReturnType{};
-	}
-
 	bool GetPropertyChain(const TArray<FName>& InPropertyNames, const UStruct* InStruct, TArray<const FProperty*>& OutProperties)
 	{
 		check(InStruct);
@@ -259,6 +122,13 @@ namespace PCGAttributeAccessorHelpers
 
 			OutProperties.Add(Property);
 
+			// If the property is a container, we also need to add the inner property
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				Property = ArrayProperty->Inner;
+				OutProperties.Add(Property);
+			}
+
 			// Check for a struct or object for all properties except the last one.
 			if (i < InPropertyNames.Num() - 1)
 			{
@@ -284,7 +154,7 @@ namespace PCGAttributeAccessorHelpers
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyAccessor(const FProperty* InProperty)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperty, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+	return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperty, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
 	{
 		using TypedAccessor = typename decltype(SignatureDummy)::Type;
 		return MakeUnique<TypedAccessor>(TypedProperty);
@@ -293,7 +163,7 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyAcc
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyAccessor(const FName InPropertyName, const UStruct* InStruct)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InPropertyName, InStruct, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+	return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InPropertyName, InStruct, [](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
 	{
 		using TypedAccessor = typename decltype(SignatureDummy)::Type;
 		return MakeUnique<TypedAccessor>(TypedProperty);
@@ -307,7 +177,7 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyCha
 		return TUniquePtr<IPCGAttributeAccessor>{};
 	}
 
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperties.Last(), [&InProperties](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
+	return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperties.Last(), [&InProperties](auto SignatureDummy, const auto* TypedProperty) -> TUniquePtr<IPCGAttributeAccessor>
 	{
 		using TypedAccessor = typename decltype(SignatureDummy)::Type;
 		return MakeUnique<TypedAccessor>(TypedProperty, std::forward<TArray<const FProperty*>>(InProperties));
@@ -329,7 +199,7 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreatePropertyCha
 
 bool PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(const FProperty* InProperty)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperty, [](auto, const auto*) -> bool
+	return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperty, [](auto, const auto*) -> bool
 	{
 		return true;
 	});
@@ -337,7 +207,7 @@ bool PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(const FProperty* I
 
 bool PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(const FName InPropertyName, const UStruct* InStruct)
 {
-	return PCGAttributeAccessorHelpers::DispatchPropertyTypes(InPropertyName, InStruct, [](auto, const auto*) -> bool
+	return PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InPropertyName, InStruct, [](auto, const auto*) -> bool
 	{
 		return true;
 	});
@@ -354,7 +224,7 @@ bool PCGAttributeAccessorHelpers::IsPropertyAccessorChainSupported(const TArray<
 EPCGMetadataTypes PCGAttributeAccessorHelpers::GetMetadataTypeForProperty(const FProperty* InProperty)
 {
 	bool bFound = false;
-	const EPCGMetadataTypes Result = PCGAttributeAccessorHelpers::DispatchPropertyTypes(InProperty, [&bFound](auto SignatureDummy, const auto* TypedProperty) -> EPCGMetadataTypes
+	const EPCGMetadataTypes Result = PCGAttributeAccessorHelpers::Internal::DispatchPropertyTypes(InProperty, [&bFound](auto SignatureDummy, const auto* TypedProperty) -> EPCGMetadataTypes
 	{
 		bFound = true;
 		using TypedAccessor = typename decltype(SignatureDummy)::Type;
@@ -437,6 +307,11 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 		if (Result && OutResult && ParamData && ParamData->Metadata)
 		{
 			OutResult->bHasMultipleDataInAttributeSet = ParamData->Metadata->GetLocalItemCount() > 1;
+			
+			if (InParam.NumContainers > 0)
+			{
+				OutResult->Keys = PCGAttributeAccessorHelpers::CreateConstKeys(ParamData, InputSelector);
+			}
 		}
 
 		return Result;

@@ -20,6 +20,7 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/Accessors/PCGContainerAccessor.h"
 
 #include "GameFramework/Actor.h"
 #include "UObject/Package.h"
@@ -251,16 +252,41 @@ void FPCGContext::InitializeSettings(bool bSkipPostLoad)
 							continue;
 						}
 
-						FSoftObjectPath ObjectPath;
-						if (PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, ObjectPath))
+						// If we have a container on the param, we have to get all the paths
+						TArray<FSoftObjectPath> ObjectPaths;
+						if (ensure(Param.NumContainers <= 1))
 						{
-							FGCScopeGuard GCScope;
-							if (!ObjectPath.ResolveObject())
+							if (Param.NumContainers == 1 && ensure(AccessorResult.Keys.IsValid()))
 							{
-								// We have an override value that is not loaded. We need to schedule the task on the main thread.
-								bOverrideSettingsOnMainThread = true;
-								break;
+								ObjectPaths.SetNum(AccessorResult.Keys->GetNum());
+								if (!AttributeAccessor->GetRange<FSoftObjectPath>(ObjectPaths, 0, *AccessorResult.Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+								{
+									continue;
+								}
 							}
+							else
+							{
+								if (!PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, ObjectPaths.Emplace_GetRef()))
+								{
+									continue;
+								}
+							}
+
+							FGCScopeGuard GCScope;
+							for (const FSoftObjectPath& ObjectPath : ObjectPaths)
+							{
+								if (!ObjectPath.ResolveObject())
+								{
+									// We have an override value that is not loaded. We need to schedule the task on the main thread.
+									bOverrideSettingsOnMainThread = true;
+									break;
+								}
+							}
+						}
+
+						if (bOverrideSettingsOnMainThread)
+						{
+							break;
 						}
 					}
 				}
@@ -416,45 +442,60 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("HasMultipleAttributeSetsOnOverridePin", "Multiple attribute sets were found on the {0}. We will use the first one."), OverridePinText));
 			}
 
-			if (AccessorResult.bHasMultipleDataInAttributeSet)
+			if (AccessorResult.bHasMultipleDataInAttributeSet && Param.NumContainers == 0)
 			{
 				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("HasMultipleDataInAttributeSet", "Multi entry attribute set was found on the {0}. We will only use the first entry to override."), OverridePinText));
 			}
 		}
+		
+		if (Param.NumContainers > 1)
+		{
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("TooManyContainers", "Property {0} is within multiple containers (i.e. array of array) which is not supported."), FText::FromName(Param.Label)), this);
+			continue;
+		}
+		
+		FPCGAttributeAccessorKeysSingleObjectPtr PropertyObjectKey(Container);
+		
+		TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = Param.NumContainers == 1
+			? PCGContainerAccessorHelpers::MakeContainerAccessor(Param.Properties)
+			: PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>(Param.Properties));
+		
+		if (!PropertyAccessor.IsValid() || (Param.NumContainers == 1 && !AccessorResult.Keys))
+		{
+			continue;
+		}
 
-		TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>(Param.Properties));
-		check(PropertyAccessor.IsValid());
-
-		const bool bParamOverridden = PCGMetadataAttribute::CallbackWithRightType(PropertyAccessor->GetUnderlyingType(), [this, &AttributeAccessor, &PropertyAccessor, &Param, &AttributeName, Container](auto Dummy) -> bool
+		const bool bParamOverridden = PCGMetadataAttribute::CallbackWithRightType(PropertyAccessor->GetUnderlyingType(), [this, &AttributeAccessor, &PropertyAccessor, &Param, &AttributeName, &AccessorResult, &PropertyObjectKey](auto Dummy) -> bool
 		{
 			using PropertyType = decltype(Dummy);
-
-			// Override were using the first entry (0) by default.
-			FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
 					
-			PropertyType Value{};
-			if (!PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, Value))
+			TArray<PropertyType> Values{};
+			bool bSuccess = false;
+			if (Param.NumContainers == 1 && ensure(AccessorResult.Keys))
+			{
+				bSuccess = PCGAttributeAccessorHelpers::ExtractAllValues<PropertyType>(AttributeAccessor.Get(), AccessorResult.Keys.Get(), Values);
+			}
+			else
+			{
+				bSuccess = PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, Values.Emplace_GetRef());
+			}
+
+			if (!bSuccess)
 			{
 				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' ({1}) cannot be converted from attribute '{2}' ({3})"),
 					FText::FromName(Param.Label), 
 					PCG::Private::GetTypeNameText(PCG::Private::MetadataTypes<PropertyType>::Id),
 					FText::FromName(AttributeName),
 					PCG::Private::GetTypeNameText(AttributeAccessor->GetUnderlyingType())));
-				
 				return false;
 			}
-
-			// Setting properties (ex: FSoftObjectPath) can end up doing StaticFindObject which needs to be protected from running at same time as GC
-			FGCScopeGuard GCScope;
-			FPCGAttributeAccessorKeysSingleObjectPtr PropertyObjectKey(Container);
-			PropertyAccessor->Set<PropertyType>(Value, PropertyObjectKey);
 
 			// Add some validation on Object Ptr overrides, to make sure that the object/class stored there has the right class
 			if constexpr (std::is_base_of_v<FSoftObjectPath, PropertyType>)
 			{
 				if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Param.Properties.Last()))
 				{
-					if (PropertyAccessor->Get<PropertyType>(Value, PropertyObjectKey))
+					for (PropertyType& Value : Values)
 					{
 						bool bInvalid = false;
 						if constexpr (std::is_same_v<FSoftObjectPath, PropertyType>)
@@ -492,11 +533,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						if (bInvalid)
 						{
 							PCGE_LOG_C(Error, GraphAndLog, this, FText::Format(LOCTEXT("WrongObjectClass", "Parameter '{0}' was set with an attribute that is not a child class. It will be nulled out."), FText::FromName(Param.Label)));
-							PropertyAccessor->Set<PropertyType>(PropertyType{}, PropertyObjectKey);
+							Value = PropertyType{};
 						}
 					}
 				}
 			}
+
+			// Setting properties (ex: FSoftObjectPath) can end up doing StaticFindObject which needs to be protected from running at same time as GC
+			FGCScopeGuard GCScope;
+			PropertyAccessor->SetRange<PropertyType>(Values, 0, PropertyObjectKey);
 
 			return true;
 		});

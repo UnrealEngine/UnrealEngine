@@ -94,8 +94,8 @@ private:
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(IPCGAttributeAccessorT::InternalSetRange);
 
-		// Can't set if read only, and discard any set if there are too many values.
-		if (bReadOnly || (Index + InValues.Num()) > Keys.GetNum())
+		// Can't set if read only, and discard any set that goes beyond the number of keys.
+		if (bReadOnly || Index >= Keys.GetNum())
 		{
 			return false;
 		}

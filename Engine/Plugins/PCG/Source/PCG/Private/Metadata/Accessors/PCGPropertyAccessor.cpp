@@ -4,32 +4,6 @@
 
 #include "UObject/EnumProperty.h"
 
-TArray<const void*> PCGPropertyAccessor::GetContainerKeys(int32 Index, int32 Range, const IPCGAttributeAccessorKeys& Keys)
-{
-	TArray<const void*> ContainerKeys;
-	ContainerKeys.SetNumUninitialized(Range);
-	TArrayView<const void*> ContainerKeysView(ContainerKeys);
-	if (!Keys.GetKeys(Index, ContainerKeysView))
-	{
-		return TArray<const void*>{};
-	}
-
-	return ContainerKeys;
-}
-
-TArray<void*> PCGPropertyAccessor::GetContainerKeys(int32 Index, int32 Range, IPCGAttributeAccessorKeys& Keys)
-{
-	TArray<void*> ContainerKeys;
-	ContainerKeys.SetNumUninitialized(Range);
-	TArrayView<void*> ContainerKeysView(ContainerKeys);
-	if (!Keys.GetKeys(Index, ContainerKeysView))
-	{
-		return TArray<void*>{};
-	}
-
-	return ContainerKeys;
-}
-
 IPCGPropertyChain::IPCGPropertyChain(const FProperty* Property, TArray<const FProperty*>&& ExtraProperties)
 	: PropertyChain(std::move(ExtraProperties))
 {
