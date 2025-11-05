@@ -118,7 +118,7 @@
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaCli" Hash="73495de290b93c383016e7d8257de89e58a8f319" IsExecutable="true" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaCli.debug" Hash="3376a85272b3aef38fc679ee2002adf45629e90d" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaCli.sym" Hash="257f33f3f043a936627879359cca1dbec00b95a8" />
-    <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaObjTool" Hash="cf3d891f21c6b4e7b7f983811993bf8258124719" />
+    <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaObjTool" Hash="cf3d891f21c6b4e7b7f983811993bf8258124719" IsExecutable="true" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaObjTool.debug" Hash="197cfbfe8ca4188fb1164d4d615d9aac31e8220b" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaObjTool.sym" Hash="c82617fb4acc5985a3741264ded1b87937d230fe" />
     <File Name="Engine/Binaries/Linux/UnrealBuildAccelerator/UbaStorageProxy" Hash="29ffd73da694574796689cb59e0c5ba3f25d2a6e" IsExecutable="true" />
@@ -152,7 +152,7 @@
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaAgent" Hash="f259e18a881dde9070072b5f7584e69fd6c08734" IsExecutable="true" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaCacheService" Hash="b845ca1d8f02445f7fc3ff63c155c95b321ec25d" IsExecutable="true" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaCli" Hash="650e21970460cc77dfbf5ad28755693e85ee3a58" IsExecutable="true" />
-    <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaObjTool" Hash="7f669cd65735f7801b5690c081c0ef7f62f7b287" />
+    <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaObjTool" Hash="7f669cd65735f7801b5690c081c0ef7f62f7b287" IsExecutable="true" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaStorageProxy" Hash="9800ca9eb8b223df30e0fb97e8dc669de0cb9630" IsExecutable="true" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/libUbaDetours.dylib" Hash="c1f9b17d786f811ffafde4d60fe1772d960cc0bd" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/libUbaHost.dylib" Hash="9514a556fa2ab47f8977b094585013b666d195fe" />
