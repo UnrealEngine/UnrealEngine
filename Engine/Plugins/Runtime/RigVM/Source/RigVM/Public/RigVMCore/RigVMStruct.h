@@ -267,6 +267,7 @@ public:
 	static inline const FLazyName ShowVariableNameInTitleMetaName = FLazyName(TEXT("ShowVariableNameInTitle"));
 	static inline const FLazyName CustomWidgetMetaName = FLazyName(TEXT("CustomWidget"));
 	static inline const FLazyName ConstantMetaName = FLazyName(TEXT("Constant"));
+	static inline const FLazyName NoOpMetaName = FLazyName(TEXT("NoOp"));
 	static inline const FLazyName TitleColorMetaName = FLazyName(TEXT("TitleColor"));
 	static inline const FLazyName NodeColorMetaName = FLazyName(TEXT("NodeColor"));
 	// icon meta name format: StyleSetName|StyleName|SmallStyleName|StatusOverlayStyleName

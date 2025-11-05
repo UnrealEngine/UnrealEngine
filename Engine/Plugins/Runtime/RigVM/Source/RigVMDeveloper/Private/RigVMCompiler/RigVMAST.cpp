@@ -1477,6 +1477,7 @@ FRigVMExprAST* FRigVMParserAST::CreateExpressionForNode(const FRigVMASTProxy& In
 			InNodeProxy.IsA<URigVMEnumNode>() ||
 			InNodeProxy.IsA<URigVMLibraryNode>() ||
 			InNodeProxy.IsA<URigVMFunctionInterfaceNode>() ||
+			IsNoOpUnitNode(Node) ||
 			IsConstantDispatchNode(Node) ||
 			IsMakeStructDispatchNode(Node) ||
 			IsBreakStructDispatchNode(Node))
@@ -1687,6 +1688,10 @@ FRigVMExprAST* FRigVMParserAST::TraversePin(const FRigVMASTProxy& InPinProxy, FR
 		}
 	}
 	else if (Cast<URigVMEnumNode>(Pin->GetNode()))
+	{
+		PinExpr = MakeExpr<FRigVMLiteralExprAST>(InPinProxy);
+	}
+	else if (IsNoOpUnitNode(Pin->GetNode()))
 	{
 		PinExpr = MakeExpr<FRigVMLiteralExprAST>(InPinProxy);
 	}
@@ -3947,6 +3952,23 @@ FString FRigVMParserAST::GetLinkAsString(const FRigVMASTLinkDescription& InLink)
 void FRigVMParserAST::IncrementCacheVersion() const
 {
 	CacheVersion++;
+}
+
+bool FRigVMParserAST::IsNoOpUnitNode(const URigVMNode* InNode)
+{
+#if WITH_EDITOR
+	if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(InNode))
+	{
+		if (const UScriptStruct* ScriptStruct = UnitNode->GetScriptStruct())
+		{
+			if (ScriptStruct->HasMetaDataHierarchical(FRigVMStruct::NoOpMetaName))
+			{
+				return true;
+			}
+		}
+	}
+#endif
+	return false;
 }
 
 bool FRigVMParserAST::IsConstantDispatchNode(const URigVMNode* InNode)

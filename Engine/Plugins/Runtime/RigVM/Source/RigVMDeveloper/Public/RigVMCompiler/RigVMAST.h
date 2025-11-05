@@ -1444,6 +1444,7 @@ private:
 
 	UE_API void IncrementCacheVersion() const;
 
+	static bool IsNoOpUnitNode(const URigVMNode* InNode);
 	static bool IsConstantDispatchNode(const URigVMNode* InNode);
 	static bool IsConstantDispatchValuePin(const URigVMPin* InPin);
  	static bool IsMakeStructDispatchNode(const URigVMNode* InNode);

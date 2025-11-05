@@ -19,7 +19,7 @@ struct FRigVMFunction_MathFloatBase : public FRigVMFunction_MathBase
 /*
  * The base class for all float math constants
  */
-USTRUCT(meta=(Abstract))
+USTRUCT(meta=(Abstract, NoOp))
 struct FRigVMFunction_MathFloatConstant : public FRigVMFunction_MathFloatBase
 {
 	GENERATED_BODY()
@@ -30,7 +30,7 @@ struct FRigVMFunction_MathFloatConstant : public FRigVMFunction_MathFloatBase
 	}
 
 	// The value of the constant
-	UPROPERTY(meta=(Output))
+	UPROPERTY(meta=(Output,Constant))
 	float Value;
 };
 
@@ -139,6 +139,11 @@ struct FRigVMFunction_MathFloatConstPi : public FRigVMFunction_MathFloatConstant
 {
 	GENERATED_BODY()
 	
+	FRigVMFunction_MathFloatConstPi()
+	{
+		Value = PI;
+	}
+	
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 };
@@ -150,6 +155,11 @@ USTRUCT(meta=(DisplayName="Half Pi", TemplateName="HalfPi"))
 struct FRigVMFunction_MathFloatConstHalfPi : public FRigVMFunction_MathFloatConstant
 {
 	GENERATED_BODY()
+	
+	FRigVMFunction_MathFloatConstHalfPi()
+	{
+		Value = HALF_PI;
+	}
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -162,6 +172,11 @@ USTRUCT(meta=(DisplayName="Two Pi", TemplateName="TwoPi", Keywords="Tau"))
 struct FRigVMFunction_MathFloatConstTwoPi : public FRigVMFunction_MathFloatConstant
 {
 	GENERATED_BODY()
+	
+	FRigVMFunction_MathFloatConstTwoPi()
+	{
+		Value = PI * 2.f;
+	}
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -174,6 +189,11 @@ USTRUCT(meta=(DisplayName="E", TemplateName="E", Keywords="Euler"))
 struct FRigVMFunction_MathFloatConstE : public FRigVMFunction_MathFloatConstant
 {
 	GENERATED_BODY()
+	
+	FRigVMFunction_MathFloatConstE()
+	{
+		Value = EULERS_NUMBER;
+	}
 	
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;

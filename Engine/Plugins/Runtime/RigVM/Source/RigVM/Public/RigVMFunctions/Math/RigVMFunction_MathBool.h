@@ -17,7 +17,7 @@ struct FRigVMFunction_MathBoolBase : public FRigVMFunction_MathBase
 /*
  * The base class for all bool math constants
  */
-USTRUCT(meta=(Abstract))
+USTRUCT(meta=(Abstract, NoOp))
 struct FRigVMFunction_MathBoolConstant : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
@@ -28,7 +28,7 @@ struct FRigVMFunction_MathBoolConstant : public FRigVMFunction_MathBoolBase
 	}
 
 	// The value of the constant
-	UPROPERTY(meta=(Output))
+	UPROPERTY(meta=(Output,Constant))
 	bool Value;
 };
 

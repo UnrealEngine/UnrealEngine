@@ -17,7 +17,7 @@ struct FRigVMFunction_MathDoubleBase : public FRigVMFunction_MathBase
 /*
  * The base class for all double math constants
  */
-USTRUCT(meta=(Abstract))
+USTRUCT(meta=(Abstract, NoOp))
 struct FRigVMFunction_MathDoubleConstant : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
@@ -28,7 +28,7 @@ struct FRigVMFunction_MathDoubleConstant : public FRigVMFunction_MathDoubleBase
 	}
 
 	// The value of the constant
-	UPROPERTY(meta=(Output))
+	UPROPERTY(meta=(Output,Constant))
 	double Value;
 };
 
@@ -136,6 +136,11 @@ USTRUCT(meta=(DisplayName="Pi", TemplateName="Pi"))
 struct FRigVMFunction_MathDoubleConstPi : public FRigVMFunction_MathDoubleConstant
 {
 	GENERATED_BODY()
+
+	FRigVMFunction_MathDoubleConstPi()
+	{
+		Value = PI;
+	}
 	
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
@@ -149,6 +154,11 @@ struct FRigVMFunction_MathDoubleConstHalfPi : public FRigVMFunction_MathDoubleCo
 {
 	GENERATED_BODY()
 
+	FRigVMFunction_MathDoubleConstHalfPi()
+	{
+		Value = HALF_PI;
+	}
+
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 };
@@ -161,6 +171,11 @@ struct FRigVMFunction_MathDoubleConstTwoPi : public FRigVMFunction_MathDoubleCon
 {
 	GENERATED_BODY()
 
+	FRigVMFunction_MathDoubleConstTwoPi()
+	{
+		Value = 2.0 * PI;
+	}
+
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 };
@@ -172,6 +187,11 @@ USTRUCT(meta=(DisplayName="E", TemplateName="E", Keywords="Euler"))
 struct FRigVMFunction_MathDoubleConstE : public FRigVMFunction_MathDoubleConstant
 {
 	GENERATED_BODY()
+
+	FRigVMFunction_MathDoubleConstE()
+	{
+		Value = EULERS_NUMBER;
+	}
 	
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;

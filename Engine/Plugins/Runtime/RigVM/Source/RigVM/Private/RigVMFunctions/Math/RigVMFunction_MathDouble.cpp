@@ -17,22 +17,22 @@ FRigVMStructUpgradeInfo FRigVMFunction_MathDoubleMake::GetUpgradeInfo() const
 
 FRigVMFunction_MathDoubleConstPi_Execute()
 {
-	Value = PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleConstHalfPi_Execute()
 {
-	Value = HALF_PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleConstTwoPi_Execute()
 {
-	Value = PI * 2.0;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleConstE_Execute()
 {
-	Value = EULERS_NUMBER;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathDoubleAdd_Execute()

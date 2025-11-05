@@ -17,22 +17,22 @@ FRigVMStructUpgradeInfo FRigVMFunction_MathFloatMake::GetUpgradeInfo() const
 
 FRigVMFunction_MathFloatConstPi_Execute()
 {
-	Value = PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatConstHalfPi_Execute()
 {
-	Value = HALF_PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatConstTwoPi_Execute()
 {
-	Value = PI * 2.f;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatConstE_Execute()
 {
-	Value = EULERS_NUMBER;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatAdd_Execute()
