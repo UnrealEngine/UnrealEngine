@@ -27,16 +27,7 @@ int32 GMetalSupportsIntermediateBackBuffer = 0;
 static FAutoConsoleVariableRef CVarMetalSupportsIntermediateBackBuffer(
 	TEXT("rhi.Metal.SupportsIntermediateBackBuffer"),
 	GMetalSupportsIntermediateBackBuffer,
-	TEXT("When enabled (> 0) allocate an intermediate texture to use as the back-buffer & blit from there into the actual device back-buffer, this is required if we use the experimental separate presentation thread. (Off by default (0))"), ECVF_ReadOnly);
-
-int32 GMetalSeparatePresentThread = 0;
-static FAutoConsoleVariableRef CVarMetalSeparatePresentThread(
-	TEXT("rhi.Metal.SeparatePresentThread"),
-	GMetalSeparatePresentThread,
-	TEXT("When enabled (> 0) requires rhi.Metal.SupportsIntermediateBackBuffer be enabled and will cause two intermediate back-buffers be allocated so that the presentation of frames to the screen can be run on a separate thread.\n")
-	TEXT("This option uncouples the Render/RHI thread from calls to -[CAMetalLayer nextDrawable] and will run arbitrarily fast by rendering but not waiting to present all frames. This is equivalent to running without V-Sync, but without the screen tearing.\n")
-	TEXT("On iOS/tvOS this is the only way to run without locking the CPU to V-Sync somewhere - this shouldn't be used in a shipping title without understanding the power/heat implications.\n")
-	TEXT("(Off by default (0))"), ECVF_ReadOnly);
+	TEXT("When enabled (> 0) allocate an intermediate texture to use as the back-buffer & blit from there into the actual device back-buffer (Off by default (0))"), ECVF_ReadOnly);
 
 #if PLATFORM_MAC
 static int32 GMetalCommandQueueSize = 5120; // This number is large due to texture streaming - currently each texture is its own command-buffer.
@@ -383,13 +374,10 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice, uint32 InDeviceIndex)
 	RuntimeDebuggingLevel = GMetalRuntimeDebugLevel;
 	
 	CaptureManager = new FMetalCaptureManager(MetalDevice, *CommandQueues[(uint32_t)EMetalQueueType::Direct]);
-	
-	// If the separate present thread is enabled then an intermediate backbuffer is required
-	check(!GMetalSeparatePresentThread || GMetalSupportsIntermediateBackBuffer);
-	
+
 	// Hook into the ios framepacer, if it's enabled for this platform.
 	FrameReadyEvent = NULL;
-	if( FPlatformRHIFramePacer::IsEnabled() || GMetalSeparatePresentThread )
+	if( FPlatformRHIFramePacer::IsEnabled() )
 	{
 		FrameReadyEvent = FPlatformProcess::GetSynchEventFromPool();
 		FPlatformRHIFramePacer::InitWithEvent( FrameReadyEvent );
@@ -569,7 +557,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 void FMetalDevice::EndDrawingViewport(const FRHIPresentArgs& InPresentArgs)
 {
 	// We may be limiting our framerate to the display link
-	if( FrameReadyEvent != nullptr && !GMetalSeparatePresentThread )
+	if( FrameReadyEvent != nullptr  )
 	{
 		bool bIgnoreThreadIdleStats = true; // Idle time is already counted by the caller
 		FrameReadyEvent->Wait(MAX_uint32, bIgnoreThreadIdleStats);

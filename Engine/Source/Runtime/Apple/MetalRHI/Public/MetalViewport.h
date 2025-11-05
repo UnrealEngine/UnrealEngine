@@ -76,8 +76,7 @@ public:
 	virtual FRHICustomPresent* GetCustomPresent() const override { return CustomPresent; }
 #endif
 	
-	void Present(FMetalCommandQueue& CommandQueue, bool bLockToVsync);
-	void Swap();
+	void Present(FMetalCommandBuffer* CommandBuffer, bool bLockToVsync);
 	
 #if PLATFORM_VISIONOS
 	void GetDrawableImmersiveTextures(EMetalViewportAccessFlag Accessor, cp_drawable_t SwiftDrawable, MTL::Texture*& OutColorTexture, MTL::Texture*& OutDepthTexture );
