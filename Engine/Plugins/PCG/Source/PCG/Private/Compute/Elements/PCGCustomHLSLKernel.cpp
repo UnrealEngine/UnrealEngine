@@ -30,6 +30,8 @@ namespace PCGCustomHLSLKernel
 {
 	constexpr TCHAR AttributeFunctionGetKeyword[] = { TEXT("Get") };
 	constexpr TCHAR AttributeFunctionSetKeyword[] = { TEXT("Set") };
+	constexpr TCHAR AttributeFunctionAtomicAddKeyword[] = { TEXT("AtomicAdd") };
+	constexpr TCHAR AttributeFunctionAtomicAddType[] = { TEXT("Int") };
 	constexpr TCHAR CopyElementFunctionKeyword[] = { TEXT("CopyElementFrom") };
 	constexpr TCHAR InitializeFunctionKeyword[] = { TEXT("InitializePoint") };
 	constexpr TCHAR StoreFunctionKeyword[] = { TEXT("Store") };
@@ -847,36 +849,38 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 		{
 			for (const FString& AttributeTypeString : AttributeTypeStrings)
 			{
-				AttributeKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::AttributeFunctionSetKeyword + AttributeTypeString);
+				AttributeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::AttributeFunctionSetKeyword + AttributeTypeString);
 			}
+
+			AttributeKeywords.Add(PinProps.Label.ToString() + TEXT("_") + PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword + PCGCustomHLSLKernel::AttributeFunctionAtomicAddType);
 
 			for (const FPCGPinProperties& InputPinProps : CustomHLSLSettings->InputPins)
 			{
 				if (InputPinProps.AllowedTypes == PinProps.AllowedTypes)
 				{
-					CopyElementKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::CopyElementFunctionKeyword + "_" + InputPinProps.Label.ToString());
+					CopyElementKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::CopyElementFunctionKeyword + TEXT("_") + InputPinProps.Label.ToString());
 				}
 			}
 
-			InitializeKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::InitializeFunctionKeyword);
+			InitializeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::InitializeFunctionKeyword);
 		}
 		else if (!!(PinProps.AllowedTypes & EPCGDataType::BaseTexture))
 		{
-			InitializeKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::StoreFunctionKeyword);
+			InitializeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::StoreFunctionKeyword);
 		}
 
 		if (!!(PinProps.AllowedTypes & EPCGDataType::Point))
 		{
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetPositionKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetRotationKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetScaleKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetBoundsMinKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetBoundsMaxKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetColorKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetDensityKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetSteepnessKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetSeedKeyword);
-			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetPointTransformKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetPositionKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetRotationKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetScaleKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetBoundsMinKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetBoundsMaxKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetColorKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetDensityKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetSteepnessKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetSeedKeyword);
+			PointPropertySetterKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::SetPointTransformKeyword);
 		}
 	}
 
@@ -937,7 +941,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 			const FString& FuncStr = InAttributeFunction.FuncStr;
 			const FString& TypeStr = InAttributeFunction.TypeStr;
 			const FString& NameStr = InAttributeFunction.NameStr;
-			const FString UsageString = PinStr + "_" + FuncStr + TypeStr;
+			const FString UsageString = PinStr + TEXT("_") + FuncStr + TypeStr;
 
 			if (PinStr.IsEmpty() || FuncStr.IsEmpty() || TypeStr.IsEmpty() || NameStr.IsEmpty())
 			{
@@ -984,20 +988,36 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 					TokenString.FindLastChar('_', DelimiterIndex);
 
 					AttributeFunctionMatch.PinStr = TokenString.Left(DelimiterIndex);
-					AttributeFunctionMatch.FuncStr = TokenString.Mid(DelimiterIndex + 1, 3);
-					AttributeFunctionMatch.TypeStr = TokenString.Mid(DelimiterIndex + 4, Token.Range.Len() - DelimiterIndex + 1);
+
+					int32 TypeIndex = 0;
+					for (; TypeIndex < AttributeTypeStrings.Num(); ++TypeIndex)
+					{
+						if (TokenString.EndsWith(AttributeTypeStrings[TypeIndex]))
+						{
+							break;
+						}
+					}
+
+					if (TypeIndex == AttributeTypeStrings.Num())
+					{
+						UE_LOG(LogPCG, Error, TEXT("Invalid attribute type in shader source: '%s'."), *TokenString);
+						continue;
+					}
+
+					AttributeFunctionMatch.TypeStr = AttributeTypeStrings[TypeIndex];
+					AttributeFunctionMatch.FuncStr = TokenString.Mid(DelimiterIndex + 1, Token.Range.Len() - AttributeFunctionMatch.TypeStr.Len() - DelimiterIndex - 1);
 					AttributeFunctionMatch.MatchBeginning = Token.Range.BeginIndex;
 					bLookingForAttributeFunctionMatch = true;
 
-					if (AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionSetKeyword)
+					if (AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionSetKeyword || AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword)
 					{
 						InOutParsedSource.InitializedOutputPins.Add(AttributeFunctionMatch.PinStr);
 					}
 				}
 				else if (CopyElementKeywords.Contains(TokenString))
 				{
-					const int32 FirstDelimiterIndex = TokenString.Find("_");
-					const int32 SecondDelimiterIndex = TokenString.Find("_", ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+					const int32 FirstDelimiterIndex = TokenString.Find(TEXT("_"));
+					const int32 SecondDelimiterIndex = TokenString.Find(TEXT("_"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
 					
 					FString TargetPin = TokenString.Left(FirstDelimiterIndex);
 					FString SourcePin = TokenString.RightChop(SecondDelimiterIndex + 1);
@@ -1007,14 +1027,14 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 				}
 				else if (InitializeKeywords.Contains(TokenString))
 				{
-					const int32 DelimiterIndex = TokenString.Find("_");
+					const int32 DelimiterIndex = TokenString.Find(TEXT("_"));
 					FString PinStr = TokenString.Left(DelimiterIndex);
 
 					InOutParsedSource.InitializedOutputPins.Add(MoveTemp(PinStr));
 				}
 				else if (PointPropertySetterKeywords.Contains(TokenString))
 				{
-					const int32 DelimiterIndex = TokenString.Find("_");
+					const int32 DelimiterIndex = TokenString.Find(TEXT("_"));
 					const FString PinStr = TokenString.Left(DelimiterIndex);
 					const FString PropertyStr = TokenString.RightChop(DelimiterIndex + 1);
 					
@@ -1810,7 +1830,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 					return FText::FromString(ParsedFunction.PinLabel + TEXT("_") + ParsedFunction.FunctionName + TypeStr);
 				};
 
-				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword)
+				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword || FunctionName == PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword)
 				{
 					if (const TSharedPtr<const FPCGDataCollectionDesc>* PinDescPtr = OutputPinDescs.Find(PinLabel))
 					{

@@ -129,6 +129,9 @@ public:
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
+	void SetOutputPinRequiresZeroInitialization(FName InOutputPinLabel) { PinsRequiringZeroInitialization.AddUnique(InOutputPinLabel); }
+	virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const override { return PinsRequiringZeroInitialization.Contains(InOutputPinLabel); }
+
 protected:
 #if WITH_EDITOR
 	virtual void InitializeInternal() override;
@@ -177,4 +180,8 @@ protected:
 	/** Properties that need to be fully allocated per pin. Note, we use an integer instead of EPCGPointNativeProperties directly because bitflag enums don't serialize correctly. */
 	UPROPERTY()
 	TMap<FName, /*EPCGPointNativeProperties*/int32> PinAllocatedProperties;
+
+	/** Pins for which the output buffer should be statically initialized to 0 before execution. */
+	UPROPERTY()
+	TArray<FName> PinsRequiringZeroInitialization;
 };

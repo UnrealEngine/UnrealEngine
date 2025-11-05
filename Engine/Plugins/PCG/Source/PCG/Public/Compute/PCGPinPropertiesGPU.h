@@ -13,8 +13,8 @@
 UENUM()
 enum class EPCGPinInitMode : uint8
 {
-	FromInputPins UMETA(Tooltip = "Initialize from one or more input pins."),
-	Custom UMETA(Tooltip = "Initialize from fixed values."),
+	FromInputPins UMETA(Tooltip = "Initialize structure of data (data count, element count, attribute definitions, etc) from one or more input pins."),
+	Custom UMETA(Tooltip = "Initialize structure of data (data count, element count, attribute definitions, etc) from fixed values."),
 };
 
 /** Method for computing data count. */
@@ -107,6 +107,10 @@ struct FPCGPinPropertiesGPUStruct
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || ElementCountMode == EPCGElementCountMode::FromInputData)", EditConditionHides, ClampMin = 1))
 	int ElementCountMultiplier = 1;
 
+	/** Statically initialize data to 0 from CPU before execution. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bShowInitializeToZeroSetting", EditConditionHides, HideEditConditionToggle))
+	bool bInitializeToZero = false;
+
 	/** How to inherit attribute names, types, and values. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && InitializationMode == EPCGPinInitMode::FromInputPins && !bShowTexturePinSettings", EditConditionHides))
 	EPCGAttributeInheritanceMode AttributeInheritanceMode = EPCGAttributeInheritanceMode::CopyAttributeSetup;
@@ -128,6 +132,9 @@ struct FPCGPinPropertiesGPUStruct
 
 	UPROPERTY(Transient)
 	bool bShowTexturePinSettings = false;
+
+	UPROPERTY(Transient)
+	bool bShowInitializeToZeroSetting = false;
 #endif // WITH_EDITORONLY_DATA
 };
 

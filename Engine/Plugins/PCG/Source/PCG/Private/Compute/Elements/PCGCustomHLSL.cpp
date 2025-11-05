@@ -322,7 +322,15 @@ void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 
 	CreateParams.bRequiresOverridableParams = true;
 
-	PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	UPCGCustomHLSLKernel* Kernel = PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+
+	for (const FPCGPinPropertiesGPU& OutputPin : OutputPins)
+	{
+		if (OutputPin.PropertiesGPU.bInitializeToZero)
+		{
+			Kernel->SetOutputPinRequiresZeroInitialization(OutputPin.Label);
+		}
+	}
 }
 
 TArray<FPCGDataTypeIdentifier> UPCGCustomHLSLSettings::GetAllowedInputTypes()
@@ -685,10 +693,9 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 
 		OutputDeclarations += FString::Format(TEXT(
 			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (uint2)\n"
-			"\n"
+			"// Example: {0}_SetFloat({0}_DataIndex, ElementIndex, 'MyFloatAttr', MyValue);\n"
 			"void {0}_Set{type}(uint DataIndex, uint ElementIndex, 'AttributeName', {type} Value);\n"
-			"\n"
-			"// Example: {0}_SetFloat({0}_DataIndex, ElementIndex, 'MyFloatAttr', MyValue);\n"),
+			"int {0}_AtomicAddInt(uint DataIndex, uint ElementIndex, 'IntAttributeName', int ValueToAdd); // Returns value before it was incremented.\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : DataCollectionDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");
@@ -1006,6 +1013,10 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 
 		Properties.bAllowEditMultipleData = true;
 		Properties.PropertiesGPU.bAllowEditDataCount = true;
+
+		// Static initialization to zero is allowed for pins that the kernel is not controlling, and is not currently implemented for textures.
+		Properties.PropertiesGPU.bShowInitializeToZeroSetting = !bInitModeDrivenByKernel
+			&& (!!(Properties.AllowedTypes & EPCGDataType::Point) || !!(Properties.AllowedTypes & EPCGDataType::Param));
 	}
 }
 
