@@ -21,9 +21,13 @@ class UControlRigBlueprintFactory : public UFactory
 public:
 	UE_API UControlRigBlueprintFactory();
 
-	// The parent class of the created blueprint
+	/** The parent class of the created blueprint */
 	UPROPERTY(EditAnywhere, Category="Control Rig Factory", meta=(AllowAbstract = ""))
 	TSubclassOf<UControlRig> ParentClass;
+
+	/** If true, the control rig is created as Control Rig Module */
+	UPROPERTY(EditAnywhere, Category = "Control Rig Factory", meta = (AllowAbstract = ""))
+	bool bCreateAsControlRigModule = false;
 
 	// UFactory Interface
 	UE_API virtual bool ConfigureProperties() override;
