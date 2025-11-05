@@ -186,11 +186,11 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 	FArchive* Archive = nullptr;
 	TSharedPtr<FJsonObject> RootJsonObject = nullptr;
 
-	using namespace PCG::IO::Constants::Attribute;
+	using namespace PCG::IO::Constants;
 	// Initialize the serialization object needed.
 	if (Settings->Format == EPCGExportAttributesFormat::Binary)
 	{
-		FString FinalPath = *Helpers::String::MergeFileName(OutputDirectory, Settings->FileName, TEXT(".bin"));
+		FString FinalPath = *Helpers::String::MergeFileName(OutputDirectory, Settings->FileName, PCG::IO::Binary::Constants::Extension);
 		Archive = IFileManager::Get().CreateFileWriter(*FinalPath);
 		if (!Archive)
 		{
@@ -214,8 +214,9 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 
 		// Set up the Json header to include custom versions
 		TSharedPtr<FJsonObject> JsonHeaderObject = MakeShared<FJsonObject>();
-		PCG::IO::Json::Helpers::AppendHeader(JsonHeaderObject, FCustomExportVersion::LatestVersion, Settings->bAddCustomDataVersion ? Settings->CustomVersion : -1);
-		RootJsonObject->SetObjectField(LOCTEXT("JsonHeaderField", "Header").ToString(), std::move(JsonHeaderObject));
+		PCG::IO::Json::Helpers::AppendVersionToHeader(JsonHeaderObject, FCustomExportVersion::LatestVersion);
+		JsonHeaderObject->SetNumberField(TEXT("custom_data_version"), Settings->bAddCustomDataVersion ? Settings->CustomVersion : -1);
+		RootJsonObject->SetObjectField(TEXT("Header"), std::move(JsonHeaderObject));
 	}
 
 	const UPCGData* InputData = Inputs[0].Data;

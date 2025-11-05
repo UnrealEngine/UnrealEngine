@@ -186,6 +186,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return SettingsWithOverride ? Cast<SettingsType>(SettingsWithOverride) : GetOriginalSettings<SettingsType>();
 	}
 
+	// Return the mutable settings casted in the wanted type.
+	// If there is no override, it returns null.
+	template<typename SettingsType>
+	SettingsType* GetMutableInputSettings()
+	{
+		return SettingsWithOverride ? Cast<SettingsType>(SettingsWithOverride) : nullptr;
+	}
+
 	UE_API FPCGTaskId GetGraphExecutionTaskId() const;
 
 	UE_API FString GetTaskName() const;
