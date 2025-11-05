@@ -44,7 +44,7 @@ LLM_DEFINE_TAG(DDCBackend);
 static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
 	TEXT("DDC.Graph"),
 	TEXT("Default"),
-	TEXT("Name of the graph to use for the Derived Data Cache."),
+	TEXT("Name or config of the graph to use for the Derived Data Cache."),
 	ECVF_ReadOnly);
 
 namespace UE::DerivedData::Private
@@ -121,7 +121,7 @@ public:
 
 		// Create the graph using ini settings. The string "default" forwards creation to use the default graph.
 
-		if (!FParse::Value(FCommandLine::Get(), TEXT("-DDC="), ActiveGraphName))
+		if (!FParse::Value(FCommandLine::Get(), TEXT("-DDC="), ActiveGraphName, /*bShouldStopOnSeparator*/ false))
 		{
 			ActiveGraphName = GDerivedDataCacheGraphName.GetValueOnGameThread();
 		}
@@ -156,11 +156,11 @@ public:
 
 			if (!ActiveGraphName.IsEmpty() && ActiveGraphName != TEXT("Default"))
 			{
-				if (!ParseGraph(*ActiveGraphName, ParsedNodes) || !Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store))
+				if (!ParseGraph(ActiveGraphName, ParsedNodes) || !Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store))
 				{
 					ResetGraph();
 					UE_LOGFMT(LogDerivedDataCache, Warning,
-						"Failed to create graph {GraphName}. Attempting to create the default graph...", ActiveGraphName);
+						"Failed to create graph '{Graph}'. Attempting to create the default graph...", ActiveGraphName);
 				}
 			}
 
@@ -169,7 +169,7 @@ public:
 			{
 				// Try to use the legacy default graph.
 				ActiveGraphName = FApp::IsEngineInstalled() ? TEXT("InstalledDerivedDataBackendGraph") : TEXT("DerivedDataBackendGraph");
-				if (!ParseGraph(*ActiveGraphName, ParsedNodes) || !Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store))
+				if (!ParseGraph(ActiveGraphName, ParsedNodes) || !Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store))
 				{
 					ResetGraph();
 				}
@@ -179,13 +179,13 @@ public:
 			{
 				// Try to use the default graph.
 				ActiveGraphName = FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
-				if (!ParseGraph(*ActiveGraphName, ParsedNodes) || !Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store))
+				if (!ParseGraph(ActiveGraphName, ParsedNodes) || !Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store))
 				{
 					TStringBuilder<256> GraphConfig;
 					if (!TryFindCacheGraphConfig(*ActiveGraphName, GraphConfig))
 					{
 						UE_LOGFMT(LogDerivedDataCache, Fatal,
-							"Failed to create default cache graph '{GraphName}' because its config is missing in the '{IniName}' config.",
+							"Failed to create default cache graph '{Graph}' because its config is missing in the '{Config}' config.",
 							ActiveGraphName, GEngineIni);
 					}
 					else if (FParse::Param(FCommandLine::Get(), TEXT("DDC-ForceMemoryCache")))
@@ -193,7 +193,7 @@ public:
 						IMemoryCacheStore* Memory = nullptr;
 						CreateMemoryCacheStore(Memory, TEXT("ForceMemoryCache"), TEXT(""), Hierarchy);
 						UE_LOGFMT(LogDerivedDataCache, Error,
-							"Unable to use default cache graph '{GraphName}' because there are no {MissingTypes} nodes available.",
+							"Unable to use default cache graph '{Graph}' because there are no {MissingTypes} nodes available.",
 							ActiveGraphName,
 							Hierarchy->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
 							Hierarchy->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable");
@@ -203,7 +203,7 @@ public:
 					{
 						UE_CLOGFMT(!FParse::Param(FCommandLine::Get(), TEXT("DDC-AllowNoActiveStores")),
 							LogDerivedDataCache, Fatal,
-							"Unable to use default cache graph '{GraphName}' because there are no {MissingTypes} nodes available."
+							"Unable to use default cache graph '{Graph}' because there are no {MissingTypes} nodes available."
 							"Add -DDC-ForceMemoryCache to the command line to bypass this if you need access "
 							"to the editor settings to fix the cache configuration.",
 							*ActiveGraphName,
@@ -245,18 +245,18 @@ public:
 	 * @param InParsedNodes Map of parsed nodes and their names to be able to find already parsed nodes
 	 * @return Derived data backend interface instance created from ini settings
 	 */
-	bool ParseNode(const TCHAR* StoreName, const TCHAR* GraphName, FParsedNodeMap& InParsedNodes)
+	bool ParseNode(FString StoreName, FStringView GraphNameOrConfig, FParsedNodeMap& InParsedNodes)
 	{
 		if (const FParsedNode* ParsedNode = InParsedNodes.Find(StoreName))
 		{
-			UE_LOGFMT(LogDerivedDataCache, Display, "Node {StoreName} was referenced more than once in cache graph {GraphName}. Nodes may not be shared.", StoreName, GraphName);
+			UE_LOGFMT(LogDerivedDataCache, Display, "Node '{Store}' was referenced more than once in cache graph '{Graph}'. Nodes may not be shared.", StoreName, GraphNameOrConfig);
 			return false;
 		}
 
 		TStringBuilder<256> StoreConfig;
-		if (!TryFindCacheStoreConfig(StoreName, GraphName, StoreConfig))
+		if (!TryFindCacheStoreConfig(StoreName, GraphNameOrConfig, StoreConfig))
 		{
-			UE_LOGFMT(LogDerivedDataCache, Log, "Failed to find config for cache store {StoreName} in cache graph {GraphName}.", StoreName, GraphName);
+			UE_LOGFMT(LogDerivedDataCache, Log, "Failed to find config for cache store '{Store}' in cache graph '{Graph}'.", StoreName, GraphNameOrConfig);
 			return false;
 		}
 
@@ -267,7 +267,7 @@ public:
 			Entry.RemoveFromStart(TEXT("("));
 			Entry.RemoveFromEnd(TEXT(")"));
 
-			TGuardValue NodeNameGuard(ActiveNodeName, FString(StoreName));
+			TGuardValue NodeNameGuard(ActiveNodeName, StoreName);
 			TGuardValue NodeConfigGuard(ActiveNodeConfig, Entry);
 
 			FString	NodeType;
@@ -275,23 +275,23 @@ public:
 			{
 				if (NodeType == TEXT("FileSystem"))
 				{
-					return ParseFileSystemCache(StoreName, *Entry, InParsedNodes);
+					return ParseFileSystemCache(*StoreName, *Entry, InParsedNodes);
 				}
 				else if (NodeType == TEXT("Memory"))
 				{
-					return ParseMemoryCache(StoreName, *Entry, InParsedNodes);
+					return ParseMemoryCache(*StoreName, *Entry, InParsedNodes);
 				}
 				else if (NodeType == TEXT("ReadPak"))
 				{
-					return ParsePak(StoreName, *Entry, /*bWriting*/ false, InParsedNodes);
+					return ParsePak(*StoreName, *Entry, /*bWriting*/ false, InParsedNodes);
 				}
 				else if (NodeType == TEXT("WritePak"))
 				{
-					return ParsePak(StoreName, *Entry, /*bWriting*/ true, InParsedNodes);
+					return ParsePak(*StoreName, *Entry, /*bWriting*/ true, InParsedNodes);
 				}
 				else if (NodeType == TEXT("S3"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(StoreName, *Entry, *this))
+					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -299,7 +299,7 @@ public:
 				}
 				else if (NodeType == TEXT("Cloud") || NodeType == TEXT("Http"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(StoreName, *Entry, this))
+					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -307,7 +307,7 @@ public:
 				}
 				else if (NodeType == TEXT("Zen"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(StoreName, *Entry, this))
+					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -385,12 +385,12 @@ public:
 	 * @param InParsedNodes map of nodes and their names which have already been parsed
 	 * @return Hierarchical backend interface instance or nullptr if unsuccessful
 	 */
-	bool ParseGraph(const TCHAR* GraphName, FParsedNodeMap& InParsedNodes)
+	bool ParseGraph(FStringView GraphNameOrConfig, FParsedNodeMap& InParsedNodes)
 	{
 		RootCache = CreateCacheStoreHierarchy(Hierarchy, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
 
 		TStringBuilder<256> GraphConfig;
-		if (!TryFindCacheGraphConfig(GraphName, GraphConfig))
+		if (!TryFindCacheGraphConfig(GraphNameOrConfig, GraphConfig))
 		{
 			return false;
 		}
@@ -399,18 +399,18 @@ public:
 		Config::FConfigIterator It(GraphConfig);
 		for (; It; ++It)
 		{
-			bParsed |= ParseNode(*WriteToString<64>(It.GetValue()), GraphName, InParsedNodes);
+			bParsed |= ParseNode(FString(It.GetValue()), GraphNameOrConfig, InParsedNodes);
 		}
 
 		if (It.HasError())
 		{
-			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to parse at cache graph {GraphName}.", GraphName);
+			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to parse cache graph '{Graph}'.", GraphNameOrConfig);
 			return false;
 		}
 
 		if (!bParsed)
 		{
-			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to create at least one cache store for cache graph {GraphName}.", GraphName);
+			UE_LOGFMT(LogDerivedDataCache, Warning, "Failed to create at least one cache store for cache graph '{Graph}'.", GraphNameOrConfig);
 			return false;
 		}
 
@@ -782,13 +782,12 @@ private:
 			return *ParsedNode;
 		}
 
-		if (!ParseNode(Name, *ActiveGraphName, *ActiveParsedNodeMap))
+		if (!ParseNode(Name, ActiveGraphName, *ActiveParsedNodeMap))
 		{
 			return nullptr;
 		}
 
-		const FParsedNode* ParsedNode = ActiveParsedNodeMap->Find(Name);
-		if (ParsedNode)
+		if (const FParsedNode* ParsedNode = ActiveParsedNodeMap->Find(Name))
 		{
 			return *ParsedNode;
 		}

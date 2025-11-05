@@ -65,13 +65,17 @@ namespace UE::DerivedData
 {
 
 /**
-* Finds the configuration for a cache graph.
-*
-* @param GraphName   Name of the cache graph, which is compared case-insensitively.
-* @param OutConfig   Appended with the configuration for the cache graph if it is found.
-* @return True if the configuration was found, otherwise false.
-*/
-bool TryFindCacheGraphConfig(const TCHAR* GraphName, FStringBuilderBase& OutConfig);
+ * Finds the configuration for a cache graph.
+ *
+ * Written in the normalized format "(StoreName1, StoreName2, StoreName3)".
+ * Store remapping and inline configuration is stripped from the output.
+ * Example: "(StoreName1=OtherName(Key=Value))" outputs "(StoreName1)".
+ *
+ * @param GraphNameOrConfig   Name of the cache graph, which is compared case-insensitively, or a graph configuration.
+ * @param OutConfig           Appended with the configuration for the cache graph if it is found.
+ * @return True if the configuration was found, otherwise false.
+ */
+bool TryFindCacheGraphConfig(FStringView GraphNameOrConfig, FStringBuilderBase& OutConfig);
 
 /**
  * Finds the configuration for a cache store, optionally within a specific cache graph.
@@ -80,11 +84,15 @@ bool TryFindCacheGraphConfig(const TCHAR* GraphName, FStringBuilderBase& OutConf
  * The configuration is appended to OutConfig from most-derived to least-derived,
  * such that FParse::Value() will see override values before base values.
  *
- * @param StoreName   Name of the cache store, which is compared case-insensitively.
- * @param GraphName   Name of the cache graph, which is compared case-insensitively, or nullptr.
- * @param OutConfig   Appended with the configuration for the cache store if it is found.
+ * Written in the normalized format "(Type=Value, Key1=Value1, Key2=Value2, Value3)".
+ * Store inheritance is stripped from the output.
+ * Example: "(Base=OtherStore, Key1 = Value1, Value2)" outputs "(Key1=Value1, Value2, KeyFromOtherStore=OtherValue)".
+ *
+ * @param StoreName           Name of the cache store, which is compared case-insensitively.
+ * @param GraphNameOrConfig   Name of the cache graph, which is compared case-insensitively, or a graph configuration.
+ * @param OutConfig           Appended with the configuration for the cache store if it is found.
  * @return True if the configuration was found, otherwise false.
  */
-bool TryFindCacheStoreConfig(const TCHAR* StoreName, const TCHAR* GraphName, FStringBuilderBase& OutConfig);
+bool TryFindCacheStoreConfig(FStringView StoreName, FStringView GraphNameOrConfig, FStringBuilderBase& OutConfig);
 
 } // UE::DerivedData
