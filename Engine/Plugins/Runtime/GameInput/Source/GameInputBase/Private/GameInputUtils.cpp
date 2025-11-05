@@ -13,6 +13,61 @@
 
 namespace UE::GameInput
 {	
+	/**
+	* Returns the version info of the valid GameInputRedist.dll if one is available. 
+	*/
+	VersionInfo GetInstalledGameInputVersionInfo()
+	{		 		
+#if PLATFORM_WINDOWS
+		const FString SystemRoot = FWindowsPlatformMisc::GetEnvironmentVariable(TEXT("SystemRoot"));
+    	const FString System32Path = FPaths::Combine(SystemRoot, TEXT("system32"));
+    
+		auto GetDLLVersionInfo = [](const TCHAR* ExecDirectory, const TCHAR* Name) -> VersionInfo
+		{
+			const FString FilePath = FPaths::Combine(ExecDirectory, Name);
+			if (!FilePath.IsEmpty())
+			{
+				const uint64 FileVersion = FWindowsPlatformMisc::GetFileVersion(FilePath);
+				return VersionInfo{ FileVersion };
+			}
+			return false;
+		};
+		
+		// We always prefer the version in System32 it is valid.
+		const VersionInfo System32Version = GetDLLVersionInfo(*System32Path, TEXT("GameInputRedist.dll"));
+		if (IsVersionValid(System32Version, MinGameInputRedistVersion))
+		{
+			return System32Version;
+		}
+		
+		// Otherwise we fall back to the local dll
+		const VersionInfo LocalVersion = GetDLLVersionInfo(nullptr, TEXT("GameInputRedist.dll"));
+		if (IsVersionValid(LocalVersion, MinGameInputRedistVersion))
+		{
+			return LocalVersion;
+		}
+#endif
+    		    		   
+		// Non-Windows platforms won't have a GameInputRedist.dll, so just return empty version info 	
+		return VersionInfo();
+	}
+
+	FString GetInstalledGameInputVersionInfoString()
+	{
+		const VersionInfo InstalledVersion = UE::GameInput::GetInstalledGameInputVersionInfo();
+		
+		return FString::Printf(
+			TEXT("%lu.%lu.%lu.%lu"), 
+			InstalledVersion.Major, InstalledVersion.Minor, InstalledVersion.Bld, InstalledVersion.Rbld);
+	}
+	
+	FString GetMinVersionOfGameInputRedistString()
+	{
+		return FString::Printf(
+    		TEXT("%lu.%lu.%lu.%lu"), 
+    		MinGameInputRedistVersion.Major, MinGameInputRedistVersion.Minor, MinGameInputRedistVersion.Bld, MinGameInputRedistVersion.Rbld);
+	}
+
 	bool HasValidVersionOfGameInput()
 	{
 #if PLATFORM_WINDOWS		
