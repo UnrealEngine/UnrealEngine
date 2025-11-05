@@ -96,6 +96,11 @@ FAnsiString FError::GetModuleIdString() const
 
 FText FError::GetErrorMessage(bool bIncludeContext) const
 {
+	return GetErrorMessage(FText::Join(FText::FromString(": "), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), GetFormatErrorText()), bIncludeContext);
+}
+
+FText FError::GetErrorMessage(const FText& InFormatText, bool bIncludeContext) const 
+{
 
 	EDetailFilter LogDetailFilter = EDetailFilter::IncludeInLogMessage;
 	if (bIncludeContext)
@@ -104,12 +109,12 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 	}
 
 	TArray<FText> AdditionalContext;
-	AdditionalContext.Add(FText::Join(FText::FromString(": "), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), GetFormatErrorText()));
+	AdditionalContext.Add(InFormatText);
 
 	const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
 	while (DetailsIt != nullptr)
 	{
-		if (DetailsIt->ShouldInclude(EDetailFilter::IncludeInContextLogMessage))
+		if (DetailsIt->ShouldInclude(LogDetailFilter))
 		{
 			AdditionalContext.Add(FText::FromString(FUtf8String::Printf("(%s:{%s})", DetailsIt->GetErrorDetailsTypeNameForLog().GetData(), DetailsIt->GetErrorDetailsTypeNameForLog().GetData())));
 		}

@@ -145,6 +145,9 @@ constexpr uint64 CompileTimeHashString(const char* String)
 
 // TODO Daniel: StaticDetailsTypeId is intended to register the creation functions with the FErrorDetailsRegistry for support of serialization / deserialization of error details
 
+#define UE_ERROR_DETAILS_PARAM_NAME(DetailsNamespace, DetailsTypeName, ParamName) \
+	#DetailsNamespace"_"#DetailsTypeName"/"#ParamName
+
 #define UE_DECLARE_ERROR_DETAILS_INTERNAL(DetailsNamespace, TypeName)\
 	inline static constexpr FAnsiStringView StaticGetErrorDetailsTypeName() \
 	{\
@@ -465,6 +468,9 @@ namespace UE::UnifiedError
 
 		CORE_API FText GetErrorMessage(bool bAppendContext = false) const;
 		CORE_API FText GetFormatErrorText() const;
+
+		// returns an error message, using the Formatstring provided to format the error message
+		CORE_API FText GetErrorMessage(const FText& OverrideFormatString, bool bAppendContext = false) const;
 
 		template<typename T>
 		void PushErrorContext(T&& InErrorStruct, const EDetailFilter& InDetailFilter = EDetailFilter::Default)

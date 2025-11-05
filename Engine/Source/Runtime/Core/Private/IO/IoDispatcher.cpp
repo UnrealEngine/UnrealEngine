@@ -66,7 +66,8 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("FileFlush Failed"),
 	TEXT("FileMove Failed"),
 	TEXT("FileClose Failed"),
-	TEXT("File Corrupt")
+	TEXT("File Corrupt"),
+	TEXT("Http Read Error")
 };
 static_assert(std::size(GetIoErrorText_ErrorCodeTextArray) == static_cast<uint32>(EIoErrorCode::Last), "GetIoErrorText_ErrorCodeTextArray is missing entries to match EIoErrorCode. Please update the array.");
 

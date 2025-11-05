@@ -45,6 +45,7 @@ enum class EIoErrorCode
 	FileMoveFailed,
 	FileCloseFailed,
 	FileCorrupt,
+	HttpReadError,
 	Last
 };
 

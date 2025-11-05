@@ -41,10 +41,17 @@ namespace UE::IoStore
 
 		FString IoStoreDebugRequest;
 		static FAutoConsoleVariableRef CVar_IoStoreDebugRequest(
-			TEXT("iostore.DebugRequest"),
-			IoStoreDebugRequest,
-			TEXT("When the request with a debug name partially matching this cvar is found iostore will print a message to the log on which a breakpoint can be placed.")
-		);
+				TEXT("iostore.DebugRequest"),
+				IoStoreDebugRequest,
+				TEXT("When the request with a debug name partially matching this cvar is found iostore will print a message to the log on which a breakpoint can be placed.")
+			);
+
+		int32 IoStoreSimulateHttpError = -1;
+		static FAutoConsoleVariableRef CVar_IoStoreSimulateHttpError(
+				TEXT("iostore.SimulateHttpError"),
+				IoStoreSimulateHttpError,
+				TEXT("Simulate http error code in iostore.")
+			);
 #endif // !UE_BUILD_SHIPPING
 
 		static bool bContentInstallerFlushOnIdle = false;
@@ -987,6 +994,12 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 					Request.Priority,
 					[this, ChunkHash, RequestId = PendingChunkRequest->RequestId](uint32 HttpStatusCode, FStringView ErrorReason, FIoBuffer&& Chunk)
 					{
+#if !UE_BUILD_SHIPPING
+						if (IoStore::CVars::IoStoreSimulateHttpError >= 0)
+						{
+							HttpStatusCode = (uint32)IoStore::CVars::IoStoreSimulateHttpError;
+						}
+#endif
 						EIoErrorCode CompletionStatus = (HttpStatusCode > 199 && HttpStatusCode < 300) ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
 						if (ErrorReason.Contains(TEXTVIEW("cancelled"), ESearchCase::IgnoreCase) ||
 							ErrorReason.Contains(TEXTVIEW("canceled"),  ESearchCase::IgnoreCase)) // Yes we spell it both ways (╯°□°）╯︵ ┻━┻
