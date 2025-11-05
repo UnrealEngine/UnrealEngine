@@ -10,6 +10,7 @@
 #include "Transaction.h"
 #include "Utils.h"
 #include "WriteLog.h"
+#include "ReportAutoRTFMHazard.h"
 
 #include <utility>
 
@@ -184,7 +185,11 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DidFree(void* LogicalAddress)
 	if (!bIsInAllocateFn)
 	{
 		AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
-		AUTORTFM_ASSERT(!NewMemoryTracker.Contains(LogicalAddress, 1));
+		if (NewMemoryTracker.Contains(LogicalAddress, 1))
+		{
+			ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::OpenFree);
+			AUTORTFM_REPORT_ERROR("Transactional memory was freed from the open.");
+		}
 	}
 }
 

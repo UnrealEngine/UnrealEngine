@@ -13,6 +13,7 @@ enum class EHazardType
 {
 	CriticalSection,
 	RWLock,
+	OpenFree,
 };
 
 AUTORTFM_DISABLE void ReportAutoRTFMHazard(EHazardType HazardType);

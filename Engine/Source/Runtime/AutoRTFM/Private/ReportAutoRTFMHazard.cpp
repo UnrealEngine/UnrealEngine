@@ -42,6 +42,17 @@ used, replace them with UE::TReadScopeLock, UE::TWriteScopeLock or UE::TRWScopeL
 )";
 			break;
 
+		case EHazardType::OpenFree:
+			Message = R"(
+Memory has been freed from the open while inside an AutoRTFM transaction. This memory was allocated
+or written-to from the closed within the same transaction; freeing it makes rollback impossible.
+
+Use the call stack below to find the location of the free call; the open block will be further up in
+the stack. If possible, avoid going into the open at all; if it is unavoidable, ensure that memory
+is never modified or freed from the open if it might also be written-to from the closed.
+)";
+			break;
+
 		default:
 			AUTORTFM_ENSURE_MSG(false, "Unrecognized hazard type %d", (int)HazardType);
 			break;

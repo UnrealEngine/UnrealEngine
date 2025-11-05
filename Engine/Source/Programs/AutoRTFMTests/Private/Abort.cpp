@@ -1442,3 +1442,29 @@ TEST_CASE("Abort.Language.ErrorHints.TryAcquireSRWLockShared")
 	// Did we print our message?
 	REQUIRE(WarningContext.HasWarningSubstring("A read-write lock was accessed while inside an AutoRTFM transaction."));
 }
+
+#if 0
+// Testing an open free is flaky, since it leads to a double free--one inside the open block, and one during the
+// transactional abort caused by an AutoRTFM hazard. This can cause the unit test harness to fail on a subsequent test,
+// or during shutdown. In normal operation, this doesn't matter, because AutoRTFM hazards are designed to abort.
+TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		void* Data = FMemory::Malloc(100);
+
+		AutoRTFM::Open([&]
+		{
+			FMemory::Free(Data);
+		});
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("Memory has been freed from the open while inside an AutoRTFM transaction."));
+}
+#endif
