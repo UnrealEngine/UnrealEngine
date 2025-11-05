@@ -650,22 +650,18 @@ struct FCompactStateTransition
 		return !Delay.IsEmpty();
 	}
 
-	/** Toggles flags for state selection based on this transition's configuration */
-	void ModifyStateSelectionRulesPerTransition(EStateTreeStateSelectionRules& OutModifiedStateSelectionRules) const
+	/** @return flags for state selection based on this transition's configuration */
+	EStateTreeStateSelectionRules GetStateSelectionRulesForTransition(EStateTreeStateSelectionRules ModifiedStateSelectionRules) const
 	{
 		switch (ChangeTypeTargetStateRule)
 		{
 		case EStateTreeTransitionChangeTypeRules::ForceChanged:
-			OutModifiedStateSelectionRules |= EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
-			return;
+			return ModifiedStateSelectionRules | EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
 		case EStateTreeTransitionChangeTypeRules::ForceSustained:
-			OutModifiedStateSelectionRules &= ~EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
-			return;
+			return ModifiedStateSelectionRules & ~EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
 		case EStateTreeTransitionChangeTypeRules::Default:
-			return;
 		default:
-			checkf(false, TEXT("Unsupported EStateTreeTransitionChangeTypeRules: %u"), static_cast<uint8>(ChangeTypeTargetStateRule));
-			return;
+			return ModifiedStateSelectionRules;
 		}
 	}
 
