@@ -54,10 +54,11 @@ namespace VerseFN
         inline bool EnableAwaitMacro(const uint32_t CurrentVersion)                          { return CurrentVersion >= 3700; }
         inline bool EnforceCastableTag(const uint32_t CurrentVersion)                        { return CurrentVersion >= 3700; }
         inline bool ForcePublicInternalTransformsOnTransformComponent(const uint32_t CurrentVersion) { return CurrentVersion < 3630; }
-        inline bool EnforceConvergesInDefaultInitializers(const uint32_t CurrentVersion)   { return CurrentVersion >= 3730; }
-        inline bool ScopeDefinitionsToDefaultInitializers(const uint32_t CurrentVersion)   { return CurrentVersion >= 3730; }
-        inline bool AgentInheritsFromEntity(const uint32_t CurrentVersion)                 { return CurrentVersion >= 3800; }
+        inline bool EnforceConvergesInDefaultInitializers(const uint32_t CurrentVersion)     { return CurrentVersion >= 3730; }
+        inline bool ScopeDefinitionsToDefaultInitializers(const uint32_t CurrentVersion)     { return CurrentVersion >= 3730; }
+        inline bool AgentInheritsFromEntity(const uint32_t CurrentVersion)                   { return CurrentVersion >= 3800; }
         inline bool EnforceAllInitializersBeforeDelegatingConstructor(const uint32_t CurrentVersion) { return CurrentVersion >= 3750; }
+        inline bool LimitIdentifierResolutionByPackageScope(const uint32_t CurrentVersion)   { return CurrentVersion >= 3810; }
         inline bool DisallowGlobalInstancesOfInterfaceVars(const uint32_t CurrentVersion)            { return CurrentVersion >= 3910; }
         inline bool EnableBatchMacro(const uint32_t CurrentVersion)                        { return CurrentVersion >= 4000; }
     }
