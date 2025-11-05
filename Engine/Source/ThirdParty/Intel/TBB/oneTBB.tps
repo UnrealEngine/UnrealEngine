@@ -3,7 +3,7 @@
   <Name>oneTBB</Name>
   <Location>Engine/Source/ThirdParty/Intel/TBB</Location>
   <Function>oneTBB is a flexible C++ library that simplifies the work of adding parallelism to complex applications, even if you are not a threading expert. It is a core component of the software specification for the VFX reference platform.</Function>
-  <Eula>https://github.com/oneapi-src/oneTBB/blob/v2021.13.0/LICENSE.txt</Eula>
+  <Eula>https://github.com/uxlfoundation/oneTBB/blob/v2022.3.0/LICENSE.txt</Eula>
   <RedistributeTo>
     <EndUserGroup>Licensees</EndUserGroup>
     <EndUserGroup>Git</EndUserGroup>
