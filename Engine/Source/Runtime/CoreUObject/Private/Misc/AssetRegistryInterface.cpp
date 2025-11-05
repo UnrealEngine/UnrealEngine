@@ -48,7 +48,6 @@ namespace Private
 			// Since we only collect these the first on-demand time, it is possible we will miss subclasses
 			// from plugins that load later. This flaw is a rare edge case, though, and this solution will
 			// be replaced eventually, so leaving it for now.
-			if (GIsEditor && (!IsRunningCommandlet() || IsRunningCookCommandlet()))
 			{
 				UE::TWriteScopeLock WriteLock(SkipClassesLock);
 				Utils::PopulateSkipClasses(SkipUncookedClasses, SkipCookedClasses);
