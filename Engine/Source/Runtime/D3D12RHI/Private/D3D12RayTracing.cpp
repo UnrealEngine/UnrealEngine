@@ -3135,14 +3135,6 @@ public:
 		const uint32 GPUIndex = Device->GetGPUIndex();
 		return ShaderTablesPerGPU[GPUIndex];
 	}
-
-	void ReleaseForDevice(FD3D12Device* Device)
-	{
-		const uint32 GPUIndex = Device->GetGPUIndex();
-
-		delete ShaderTablesPerGPU[GPUIndex];
-		ShaderTablesPerGPU[GPUIndex] = nullptr;
-	}
 	   
 	virtual FRHISizeAndStride GetInlineBindingDataSizeAndStride() const override final
 	{
@@ -4914,14 +4906,6 @@ void FD3D12CommandContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* I
 	{
 		ShaderTableForDevice->Commit(*this, InlineBindingDataBuffer);
 	}
-}
-
-void FD3D12CommandContext::RHIClearShaderBindingTable(FRHIShaderBindingTable* InSBT)
-{
-	FD3D12RayTracingShaderBindingTable* SBT = FD3D12DynamicRHI::ResourceCast(InSBT);
-	check(SBT);
-
-	SBT->ReleaseForDevice(GetParentDevice());
 }
 
 static constexpr uint32 LooseParameterCBVIndex = 0; // Global uniform buffer is always assumed to be in slot 0

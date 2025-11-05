@@ -1177,11 +1177,6 @@ void FMetalRHICommandContext::RHIBindAccelerationStructureMemory(FRHIRayTracingS
 	MetalScene->BindBuffer(InBuffer, InBufferOffset);
 }
 
-void FMetalRHICommandContext::RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT)
-{
-	// TODO:
-}
-
 void FMetalRHICommandContext::RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
 												  FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 												  uint32 Width, uint32 Height)

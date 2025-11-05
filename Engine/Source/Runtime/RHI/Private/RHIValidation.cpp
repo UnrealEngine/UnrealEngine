@@ -375,14 +375,6 @@ namespace RHIValidation
 		ShaderBindingMode = InInitializer.ShaderBindingMode;
 		HitGroupIndexingMode = InInitializer.HitGroupIndexingMode;
 	}
-
-	void FShaderBindingTable::Clear()
-	{
-		WorkerData[0].SRVs.Empty();
-		WorkerData[0].UAVs.Empty();
-
-		bIsDirty = true;
-	}
 	
 	static void CollectShaderBindingTableResources(FRayTracingPipelineState* RayTracingPipelineState, FShaderBindingTable* ShaderTable, const FRayTracingLocalShaderBindings& LocalShaderBinding, ERayTracingBindingType BindingType, uint32 WorkerIndex)
 	{
@@ -704,7 +696,7 @@ void FValidationRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipe
 IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
 	// If a platform has a ChildWait or ParentWait it is expected that they will override RHIGetParallelCommandContext
-	// otherwise, we need to manually call RHIGetCommandContext and RHIBeginRenderPass seperately, because the default implementation
+	// otherwise, we need to manually call RHIGetCommandContext and RHIBeginRenderPass separately, because the default implementation
 	// calls one after another potentially crasing in GetHightestLevelContext (FRHICommandList_RecursiveHazardous)
 	// TODO: Remove this after implementing RHISetupParallelPass
 	if (GRHIParallelRHIExecuteChildWait || GRHIParallelRHIExecuteParentWait)

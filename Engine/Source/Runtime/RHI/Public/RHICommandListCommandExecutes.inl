@@ -507,12 +507,6 @@ void FRHICommandCommitShaderBindingTable::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR(RHICommitShaderBindingTable)(SBT, InlineBindingDataBuffer);
 }
 
-void FRHICommandClearShaderBindingTable::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(ClearShaderBindingTable);
-	INTERNAL_DECORATOR(RHIClearShaderBindingTable)(SBT);
-}
-
 void FRHICommandBuildAccelerationStructures::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BuildAccelerationStructure);

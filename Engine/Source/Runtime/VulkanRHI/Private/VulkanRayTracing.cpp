@@ -1143,12 +1143,6 @@ FShaderBindingTableRHIRef FVulkanDynamicRHI::RHICreateShaderBindingTable(FRHICom
 	return new FVulkanRayTracingShaderTable(RHICmdList, *Device, Initializer);
 }
 
-void FVulkanCommandListContext::RHIClearShaderBindingTable(FRHIShaderBindingTable* InSBT)
-{
-	FVulkanRayTracingShaderTable* SBT = ResourceCast(InSBT);
-	SBT->ReleaseLocalBuffers();
-}
-
 void FVulkanCommandListContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InlineBindingDataBuffer)
 {
 	FVulkanRayTracingShaderTable* SBT = ResourceCast(InSBT);

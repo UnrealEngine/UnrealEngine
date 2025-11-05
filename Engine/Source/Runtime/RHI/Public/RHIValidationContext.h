@@ -1221,12 +1221,6 @@ public:
 		RHIContext->RHICopyBufferRegion(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
 	}
 
-	void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT)
-	{
-		SBT->Clear();
-		RHIContext->RHIClearShaderBindingTable(SBT);
-	}
-
 	void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer)
 	{
 		SBT->Commit();

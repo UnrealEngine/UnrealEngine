@@ -2592,17 +2592,6 @@ FRHICOMMAND_MACRO(FRHICommandCommitShaderBindingTable)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
-FRHICOMMAND_MACRO(FRHICommandClearShaderBindingTable)
-{
-	FRHIShaderBindingTable* SBT;
-
-	explicit FRHICommandClearShaderBindingTable(FRHIShaderBindingTable* InSBT)
-		: SBT(InSBT)
-	{}
-
-	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
-};
-
 FRHICOMMAND_UNNAMED(FRHICommandBuildAccelerationStructures)
 {
 	TConstArrayView<FRayTracingGeometryBuildParams> Params;
@@ -4383,20 +4372,9 @@ public:
 		}
 	}
 
+	UE_DEPRECATED(5.8, "ClearShaderBindingTable is deprecated and does nothing. Remove any remaining calls to this function.")
 	inline void ClearShaderBindingTable(FRHIShaderBindingTable* SBT)
 	{
-		if (Bypass())
-		{
-			GetContext().RHIClearShaderBindingTable(SBT);
-		}
-		else
-		{
-			ALLOC_COMMAND(FRHICommandClearShaderBindingTable)(SBT);
-
-			// This RHI command modifies members of the FRHIShaderBindingTable inside platform RHI implementations.
-			// It therefore needs the RHI lock fence to prevent races on those members.
-			RHIThreadFence(true);
-		}
 	}
 	
 	inline void SetBindingsOnShaderBindingTable(

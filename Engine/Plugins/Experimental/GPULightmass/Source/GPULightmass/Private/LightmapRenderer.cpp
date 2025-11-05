@@ -1418,18 +1418,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 void FSceneRenderState::DestroyRayTracingScene()
 {
 	ReferenceView.Reset();
-
-#if RHI_RAYTRACING
-	// Is this needed?
-	if (IsRayTracingEnabled() && SBT.IsValid())
-	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-		RHICmdList.ClearShaderBindingTable(SBT);
-
-		SBT.SafeRelease();
-	}
-#endif
+	SBT.SafeRelease();
 }
 
 void FSceneRenderState::CalculateDistributionPrefixSumForAllLightmaps()

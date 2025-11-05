@@ -529,7 +529,6 @@ namespace RHIValidation
 
 		RHI_API FShaderBindingTable(const FRayTracingShaderBindingTableInitializer& InInitializer);
 
-		RHI_API void Clear();
 		RHI_API void SetBindingsOnShaderBindingTable(FRayTracingPipelineState* RayTracingPipelineState, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType);
 		RHI_API void Commit();
 
