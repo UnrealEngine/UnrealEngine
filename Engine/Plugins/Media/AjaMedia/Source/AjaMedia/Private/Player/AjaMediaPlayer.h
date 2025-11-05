@@ -182,7 +182,7 @@ private:
 	AJA::AJAInputChannel* InputChannel = nullptr;
 
 	/** Used to flag which sample types we advertise as supported for timed data monitoring */
-	EMediaIOSampleType SupportedSampleTypes;
+	EMediaIOSampleType SupportedSampleTypes = EMediaIOSampleType::None;
 
 	/** Previous frame timecode for stats purpose */
 	AJA::FTimecode AjaThreadPreviousFrameTimecode;
@@ -190,7 +190,11 @@ private:
 	/** Flag to indicate that pause is being requested */
 	std::atomic<bool> bPauseRequested = false;
 
+	/** AJA media source color format. */
 	EAjaMediaSourceColorFormat AjaColorFormat = EAjaMediaSourceColorFormat::YUV2_8bit;
+
+	/** Container for local media source color setting overrides. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> AjaColorSettings;
 
 	/** Device provider used to autodetect input format. */
 	TPimplPtr<class FAjaDeviceProvider> DeviceProvider;

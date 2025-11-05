@@ -8,7 +8,7 @@
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 
-#include "ImgMediaSourceColorSettings.h"
+#include "BaseMediaSourceColorSettings.h"
 #include "Readers/IImgMediaReader.h"
 
 
@@ -177,7 +177,7 @@ public:
 		return IMediaTextureSample::GetEncodingType();
 	}
 
-	virtual UE::Color::EChromaticAdaptationMethod GetChromaticAdapationMethod() const
+	virtual UE::Color::EChromaticAdaptationMethod GetChromaticAdapationMethod() const override
 	{
 		if (SourceColorSettings.IsValid())
 		{

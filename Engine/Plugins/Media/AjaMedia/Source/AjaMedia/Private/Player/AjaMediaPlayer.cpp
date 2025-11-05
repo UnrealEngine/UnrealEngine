@@ -63,7 +63,7 @@ FAjaMediaPlayer::FAjaMediaPlayer(IMediaEventSink& InEventSink)
 	, MetadataSamplePool(MakeUnique<FAjaMediaBinarySamplePool>())
 	, TextureSamplePool(MakeUnique<FAjaMediaTextureSamplePool>())
 	, EventSink(InEventSink)
-	, SupportedSampleTypes(EMediaIOSampleType::None)
+	, AjaColorSettings(MakeShared<FNativeMediaSourceColorSettings>())
 	, DeviceProvider(MakePimpl<FAjaDeviceProvider>())
 {
 }
@@ -613,12 +613,13 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 			bAjaWriteOutputRawDataCmdEnable = false;
 		}
 
-		UE::MediaIOCore::FColorFormatArgs ColorFormat;
 		FAjaMediaHDROptions HDROptions = UE::AjaMedia::MakeAjaMediaHDROptions(InVideoFrame.HDROptions);
-		
-		if (bOverrideSourceEncoding)
+		ensure(AjaColorSettings.IsValid());
+
+		const UE::Color::EEncoding SourceEncoding = SourceColorSettings.IsValid() ? SourceColorSettings->GetEncodingOverride() : UE::Color::EEncoding::None;
+		if (SourceEncoding != UE::Color::EEncoding::None)
 		{
-			ColorFormat.Encoding = (UE::Color::EEncoding) OverrideSourceEncoding;
+			AjaColorSettings->SetEncodingOverride(SourceEncoding);
 		}
 		else
 		{
@@ -627,45 +628,42 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 			switch (HDROptions.EOTF)
 			{
 			case EAjaHDRMetadataEOTF::SDR:
-				ColorFormat.Encoding = UE::Color::EEncoding::sRGB; // Missing support for BT.1886 so we default to sRGB instead.
+				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB); // Missing support for BT.1886 so we default to sRGB instead.
 				break;
 			case EAjaHDRMetadataEOTF::PQ:
-				ColorFormat.Encoding = UE::Color::EEncoding::ST2084;
+				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::ST2084);
 				break;
 			case EAjaHDRMetadataEOTF::HLG:
 				UE_MEDIA_IO_LOG_THROTTLE(LogAjaMedia, Warning, TimeBetweenLogs, TEXT("HLG EOTF is not supported at the moment. Defaulting to sRGB."));
-				ColorFormat.Encoding = UE::Color::EEncoding::sRGB;
+				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
 				break;
 			default:
 				checkNoEntry();
-				ColorFormat.Encoding = UE::Color::EEncoding::None;			
 			}
 		}
-		
-		if (bOverrideSourceColorSpace)
+
+		if (SourceColorSettings.IsValid() && SourceColorSettings->HasColorSpaceOverride())
 		{
-			ColorFormat.ColorSpaceType = (UE::Color::EColorSpace) OverrideSourceColorSpace;
+			AjaColorSettings->SetColorSpaceOverride(SourceColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB()));
 		}
 		else
 		{
 			switch (HDROptions.Gamut)
 			{
 			case EAjaHDRMetadataGamut::Rec709:
-				ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
+				AjaColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
 				break;
 			case EAjaHDRMetadataGamut::Rec2020:
-				ColorFormat.ColorSpaceType = UE::Color::EColorSpace::Rec2020;
+				AjaColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetRec2020());
 				break;
 			default:
 				checkNoEntry();
-				ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
-				break;
 			}
 		}
 
 		if (AjaThreadCurrentTextureSample.IsValid())
 		{
-			if (AjaThreadCurrentTextureSample->SetProperties(InVideoFrame.Stride, InVideoFrame.Width, InVideoFrame.Height, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, ColorFormat))
+			if (AjaThreadCurrentTextureSample->SetProperties(InVideoFrame.Stride, InVideoFrame.Width, InVideoFrame.Height, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, AjaColorSettings))
 			{
 				AddVideoSample(AjaThreadCurrentTextureSample.ToSharedRef());
 			}
@@ -693,7 +691,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 				if (InVideoFrame.bIsProgressivePicture)
 				{
 					auto TextureSample = TextureSamplePool->AcquireShared();
-					if (TextureSample->InitializeProgressive(InVideoFrame, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, ColorFormat))
+					if (TextureSample->InitializeProgressive(InVideoFrame, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, AjaColorSettings))
 					{
 						TextureSample->SetColorConversionSettings(OCIOSettings);
 						AddVideoSample(TextureSample);
@@ -717,7 +715,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 						DecodedTime,
 						VideoFrameRate,
 						DecodedTimecode,
-						ColorFormat
+						AjaColorSettings
 					};
 
 					const TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = Deinterlace(FrameInfo);

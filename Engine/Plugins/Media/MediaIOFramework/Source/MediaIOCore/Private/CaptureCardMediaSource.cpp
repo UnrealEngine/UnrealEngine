@@ -2,10 +2,13 @@
 
 #include "CaptureCardMediaSource.h"
 
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureCardMediaSource)
 
 
 UCaptureCardMediaSource::UCaptureCardMediaSource()
+	: NativeSourceColorSettings(MakeShared<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>())
 {
 	Deinterlacer = CreateDefaultSubobject<UBobDeinterlacer>("Deinterlacer");
 }
@@ -15,16 +18,6 @@ int64 UCaptureCardMediaSource::GetMediaOption(const FName& Key, int64 DefaultVal
 	if (Key == UE::CaptureCardMediaSource::InterlaceFieldOrder)
 	{
 		return static_cast<int64>(InterlaceFieldOrder);
-	}
-
-	if (Key == UE::CaptureCardMediaSource::SourceColorSpace)
-	{
-		return (int64) OverrideSourceColorSpace;
-	}
-
-	if (Key == UE::CaptureCardMediaSource::SourceEncoding)
-	{
-		return (int64) OverrideSourceEncoding;
 	}
 
 	if (Key == UE::CaptureCardMediaSource::EvaluationType)
@@ -42,6 +35,12 @@ TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> UCaptureCardMedia
 		FOpenColorIODataContainer Container;
 		Container.ColorConversionSettings = ColorConversionSettings;
 		return MakeShared<FOpenColorIODataContainer>(MoveTemp(Container));
+	}
+
+	if (Key == UE::CaptureCardMediaSource::SourceColorSettingsOption)
+	{
+		NativeSourceColorSettings->Update(SourceColorSettings);
+		return NativeSourceColorSettings;
 	}
 
 	return Super::GetMediaOption(Key, DefaultValue);
@@ -72,16 +71,6 @@ bool UCaptureCardMediaSource::GetMediaOption(const FName& Key, bool bDefaultValu
 		return bFramelock;
 	}
 
-	if (Key == UE::CaptureCardMediaSource::OverrideSourceColorSpace)
-	{
-		return bOverrideSourceColorSpace;
-	}
-
-	if (Key == UE::CaptureCardMediaSource::OverrideSourceEncoding)
-	{
-		return bOverrideSourceEncoding;
-	}
-
 	return UTimeSynchronizableMediaSource::GetMediaOption(Key, bDefaultValue);
 }
 
@@ -89,10 +78,7 @@ bool UCaptureCardMediaSource::HasMediaOption(const FName& Key) const
 {
 	if (Key == UE::CaptureCardMediaSource::Deinterlacer
 		|| Key == UE::CaptureCardMediaSource::InterlaceFieldOrder
-		|| Key == UE::CaptureCardMediaSource::OverrideSourceEncoding
-		|| Key == UE::CaptureCardMediaSource::OverrideSourceColorSpace
-		|| Key == UE::CaptureCardMediaSource::SourceEncoding
-		|| Key == UE::CaptureCardMediaSource::SourceColorSpace
+		|| Key == UE::CaptureCardMediaSource::SourceColorSettingsOption
 		|| Key == UE::CaptureCardMediaSource::RenderJIT
 		|| Key == UE::CaptureCardMediaSource::Framelock
 		|| Key == UE::CaptureCardMediaSource::EvaluationType
@@ -105,6 +91,30 @@ bool UCaptureCardMediaSource::HasMediaOption(const FName& Key) const
 }
 
 #if WITH_EDITOR
+void UCaptureCardMediaSource::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MediaColorSettingsUnification)
+	{
+		if (bOverrideSourceEncoding_DEPRECATED)
+		{
+			SourceColorSettings.EncodingOverride = static_cast<EMediaSourceEncoding>(OverrideSourceEncoding_DEPRECATED);
+			bOverrideSourceEncoding_DEPRECATED = false;
+		}
+
+		if (bOverrideSourceColorSpace_DEPRECATED)
+		{
+			SourceColorSettings.ColorSpaceOverride = OverrideSourceColorSpace_DEPRECATED;
+			bOverrideSourceColorSpace_DEPRECATED = false;
+		}
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+}
+
 bool UCaptureCardMediaSource::CanEditChange(const FProperty* InProperty) const
 {
 	if (!Super::CanEditChange(InProperty))
@@ -115,6 +125,12 @@ bool UCaptureCardMediaSource::CanEditChange(const FProperty* InProperty) const
 	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UCaptureCardMediaSource, bFramelock))
 	{
 		return bRenderJIT && EvaluationType == EMediaIOSampleEvaluationType::Timecode && bUseTimeSynchronization;
+	}
+
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UCaptureCardMediaSource, SourceColorSettings))
+	{
+		// OpenColorIO takes priority over the regular source color setting overrides.
+		return !ColorConversionSettings.IsValid();
 	}
 
 	return true;
@@ -148,6 +164,17 @@ void UCaptureCardMediaSource::PostEditChangeChainProperty(struct FPropertyChange
 		{
 			bFramelock = false;
 		}
+	}
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaSourceColorSettings, ColorSpaceOverride))
+	{
+		SourceColorSettings.UpdateColorSpaceChromaticities();
+	}
+
+	const FName StructName = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName();
+	if (StructName == GET_MEMBER_NAME_CHECKED(ThisClass, SourceColorSettings))
+	{
+		NativeSourceColorSettings->Update(SourceColorSettings);
 	}
 }
 #endif //WITH_EDITOR

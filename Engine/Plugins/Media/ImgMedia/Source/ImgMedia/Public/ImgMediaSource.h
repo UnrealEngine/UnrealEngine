@@ -10,8 +10,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
 #include "BaseMediaSource.h"
-
-#include "ImgMediaSourceColorSettings.h"
+#include "BaseMediaSourceColorSettings.h"
 
 #include "ImgMediaSource.generated.h"
 

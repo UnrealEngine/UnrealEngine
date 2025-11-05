@@ -298,12 +298,13 @@ namespace BlackmagicMediaPlayerHelpers
 						bBlackmagicWriteOutputRawDataCmdEnable = false;
 					}
 					
-					UE::MediaIOCore::FColorFormatArgs ColorFormat;
 					FBlackmagicMediaHDROptions HDROptions = UE::BlackmagicMedia::MakeBlackmagicMediaHDROptions(InFrameInfo.HDRMetaData);
+					ensure(MediaPlayer->BlackmagicColorSettings.IsValid());
 		
-					if (MediaPlayer->bOverrideSourceEncoding)
+					const UE::Color::EEncoding SourceEncoding = MediaPlayer->SourceColorSettings.IsValid() ? MediaPlayer->SourceColorSettings->GetEncodingOverride() : UE::Color::EEncoding::None;
+					if (SourceEncoding != UE::Color::EEncoding::None)
 					{
-						ColorFormat.Encoding = (UE::Color::EEncoding) MediaPlayer->OverrideSourceEncoding;
+						MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(SourceEncoding);
 					}
 					else
 					{
@@ -312,39 +313,36 @@ namespace BlackmagicMediaPlayerHelpers
 						switch (HDROptions.EOTF)
 						{
 						case EBlackmagicHDRMetadataEOTF::SDR:
-							ColorFormat.Encoding = UE::Color::EEncoding::sRGB; // Missing support for BT.1886 so we default to sRGB instead.
+							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB); // Missing support for BT.1886 so we default to sRGB instead.
 							break;
 						case EBlackmagicHDRMetadataEOTF::PQ:
-							ColorFormat.Encoding = UE::Color::EEncoding::ST2084;
+							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::ST2084);
 							break;
 						case EBlackmagicHDRMetadataEOTF::HLG:
 							UE_MEDIA_IO_LOG_THROTTLE(LogBlackmagicMedia, Warning, TimeBetweenLogs, TEXT("HLG EOTF is not supported at the moment. Defaulting to sRGB."));
-							ColorFormat.Encoding = UE::Color::EEncoding::sRGB;
+							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
 							break;
 						default:
 							checkNoEntry();
-							ColorFormat.Encoding = UE::Color::EEncoding::None;			
 						}
 					}
-		
-					if (MediaPlayer->bOverrideSourceColorSpace)
+
+					if (MediaPlayer->SourceColorSettings.IsValid() && MediaPlayer->SourceColorSettings->HasColorSpaceOverride())
 					{
-						ColorFormat.ColorSpaceType = (UE::Color::EColorSpace) MediaPlayer->OverrideSourceColorSpace;
+						MediaPlayer->BlackmagicColorSettings->SetColorSpaceOverride(MediaPlayer->SourceColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB()));
 					}
 					else
 					{
 						switch (HDROptions.Gamut)
 						{
 						case EBlackmagicHDRMetadataGamut::Rec709:
-							ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
+							MediaPlayer->BlackmagicColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
 							break;
 						case EBlackmagicHDRMetadataGamut::Rec2020:
-							ColorFormat.ColorSpaceType = UE::Color::EColorSpace::Rec2020;
+							MediaPlayer->BlackmagicColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetRec2020());
 							break;
 						default:
 							checkNoEntry();
-							ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
-							break;
 						}
 					}
 
@@ -372,7 +370,7 @@ namespace BlackmagicMediaPlayerHelpers
 						bool bInitializeResult = false;
 						if (bGPUDirectTexturesAvailable)
 						{
-							bInitializeResult = TextureSample->SetProperties(InFrameInfo.VideoPitch, InFrameInfo.VideoWidth, InFrameInfo.VideoHeight, SampleFormat, DecodedTime, MediaPlayer->VideoFrameRate, DecodedTimecode, ColorFormat);
+							bInitializeResult = TextureSample->SetProperties(InFrameInfo.VideoPitch, InFrameInfo.VideoWidth, InFrameInfo.VideoHeight, SampleFormat, DecodedTime, MediaPlayer->VideoFrameRate, DecodedTimecode, MediaPlayer->BlackmagicColorSettings);
 							if (bInitializeResult)
 							{
 								TextureSample->SetBuffer(InFrameInfo.VideoBuffer);
@@ -389,7 +387,7 @@ namespace BlackmagicMediaPlayerHelpers
 								, DecodedTime
 								, MediaPlayer->VideoFrameRate
 								, DecodedTimecode
-								, ColorFormat);
+								, MediaPlayer->BlackmagicColorSettings);
 						}
 
 						if (bInitializeResult)
@@ -419,7 +417,7 @@ namespace BlackmagicMediaPlayerHelpers
 							DecodedTime,
 							MediaPlayer->VideoFrameRate,
 							DecodedTimecode,
-							ColorFormat
+							MediaPlayer->BlackmagicColorSettings
 						};
 
 						const TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = MediaPlayer->Deinterlace(FrameInfo);
@@ -504,6 +502,7 @@ FBlackmagicMediaPlayer::FBlackmagicMediaPlayer(IMediaEventSink& InEventSink)
 	, AudioSamplePool(MakeUnique<FBlackmagicMediaAudioSamplePool>())
 	, TextureSamplePool(MakeUnique<FBlackmagicMediaTextureSamplePool>())
 	, SupportedSampleTypes(EMediaIOSampleType::None)
+	, BlackmagicColorSettings(MakeShared<FNativeMediaSourceColorSettings>())
 {
 }
 

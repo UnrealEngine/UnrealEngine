@@ -25,11 +25,11 @@ public:
 	 * Initialize the sample.
 	 * 
 	 * @param InVideoFrame Received Video frame data from NDI.
-	 * @param InColorFormatArgs Color space and encoding settings from the media source.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 * @param InTime Current playback time of the sample.
 	 * @return true if the sample was correctly initialized, false otherwise.
 	 */
-	bool Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode);
+	bool Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode);
 
 	/** Progressive vs Interlaced. */
 	bool bIsProgressive = true;

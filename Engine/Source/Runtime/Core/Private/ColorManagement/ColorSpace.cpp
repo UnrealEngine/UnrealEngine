@@ -76,6 +76,13 @@ const FColorSpace& FColorSpace::GetSRGB()
 	return ColorSpaceSRGB;
 }
 
+const FColorSpace& FColorSpace::GetRec2020()
+{
+	static const FColorSpace ColorSpaceRec2020 = FColorSpace(EColorSpace::Rec2020);
+
+	return ColorSpaceRec2020;
+}
+
 const FColorSpace& FColorSpace::GetP3D65()
 {
 	static const FColorSpace ColorSpaceP3D65 = FColorSpace(EColorSpace::P3D65);

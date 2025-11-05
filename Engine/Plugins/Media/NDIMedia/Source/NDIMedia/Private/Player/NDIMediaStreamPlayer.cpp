@@ -307,14 +307,10 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime)
 {
 	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
-	
-	const UE::MediaIOCore::FColorFormatArgs ColorFormatArgs(
-		bOverrideSourceEncoding ?  static_cast<UE::Color::EEncoding>(OverrideSourceEncoding) : UE::Color::EEncoding::sRGB,
-		bOverrideSourceColorSpace ? static_cast<UE::Color::EColorSpace>(OverrideSourceColorSpace) : UE::Color::EColorSpace::sRGB);
 
 	FTimecode SourceTimecode = InReceiver->GetCurrentTimecode();
 
-	if (TextureSample->Initialize(InVideoFrame, ColorFormatArgs, InTime, SourceTimecode))
+	if (TextureSample->Initialize(InVideoFrame, SourceColorSettings, InTime, SourceTimecode))
 	{
 		if (TextureSample->CustomConverter)
 		{

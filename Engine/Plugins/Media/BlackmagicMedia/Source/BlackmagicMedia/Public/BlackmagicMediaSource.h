@@ -33,7 +33,7 @@ enum class EBlackmagicMediaAudioChannel : uint8
 /**
  * Media source description for Blackmagic.
  */
-UCLASS(BlueprintType, hideCategories=(Platforms,Object), PrioritizeCategories=(Blackmagic, Video, Audio, Ancillary, Synchronization, Debug), meta=(MediaIOCustomLayout="Blackmagic"))
+UCLASS(BlueprintType, hideCategories=(Platforms,Object), PrioritizeCategories=(Blackmagic, Video, ColorManagement, Audio, Ancillary, Synchronization, Debug), meta=(MediaIOCustomLayout="Blackmagic"))
 class BLACKMAGICMEDIA_API UBlackmagicMediaSource : public UCaptureCardMediaSource
 {
 	GENERATED_BODY()

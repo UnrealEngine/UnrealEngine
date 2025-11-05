@@ -12,6 +12,7 @@
 #include "SMediaProfileDetailsPanel.h"
 #include "SMediaProfileSourcesTreeView.h"
 #include "SMediaProfileViewport.h"
+#include "CaptureCardMediaSource.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/WorldSettings.h"
@@ -544,12 +545,22 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 			{
 				if (PlaybackManager->IsSourceOpenFromIndex(SrcIndex))
 				{
-					UMediaProfilePlaybackManager::FCloseSourceArgs Args;
-					Args.Consumer = this;
-					Args.bForceClose = true;
-		
-					PlaybackManager->CloseSourceFromIndex(SrcIndex, Args);
-					PlaybackManager->OpenSourceFromIndex(SrcIndex, this);
+					bool bPropertyChangeRequiresRestart = true;
+
+					if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCaptureCardMediaSource, SourceColorSettings))
+					{
+						bPropertyChangeRequiresRestart = false;
+					}
+
+					if (bPropertyChangeRequiresRestart)
+					{
+						UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+						Args.Consumer = this;
+						Args.bForceClose = true;
+
+						PlaybackManager->CloseSourceFromIndex(SrcIndex, Args);
+						PlaybackManager->OpenSourceFromIndex(SrcIndex, this);
+					}
 				}
 			}
 		}

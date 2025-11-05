@@ -24,7 +24,7 @@ namespace UE::MediaIOCore
 			, InVideoFrame.Time
 			, InVideoFrame.FrameRate
 			, InVideoFrame.Timecode
-			, InVideoFrame.ColorFormatArgs))
+			, InVideoFrame.SourceColorSettings))
 		{
 			Samples.Add(TextureSample.ToSharedRef());
 		}
@@ -72,7 +72,7 @@ namespace UE::MediaIOCore
 				, InVideoFrame.Time
 				, InVideoFrame.FrameRate
 				, InVideoFrame.Timecode
-				, InVideoFrame.ColorFormatArgs))
+				, InVideoFrame.SourceColorSettings))
 			{
 				Samples.Add(TextureSampleEven.ToSharedRef());
 			}
@@ -88,7 +88,7 @@ namespace UE::MediaIOCore
 				, InVideoFrame.Time
 				, InVideoFrame.FrameRate
 				, InVideoFrame.Timecode
-				, InVideoFrame.ColorFormatArgs))
+				, InVideoFrame.SourceColorSettings))
 			{
 				Samples.Add(TextureSampleOdd.ToSharedRef());
 			}
@@ -129,7 +129,7 @@ namespace UE::MediaIOCore
 				, InVideoFrame.Time
 				, InVideoFrame.FrameRate
 				, InVideoFrame.Timecode
-				, InVideoFrame.ColorFormatArgs))
+				, InVideoFrame.SourceColorSettings))
 			{
 				Samples.Add(TextureSample.ToSharedRef());
 			}
@@ -161,7 +161,7 @@ namespace UE::MediaIOCore
 				, InVideoFrame.Time
 				, InVideoFrame.FrameRate
 				, InVideoFrame.Timecode
-				, InVideoFrame.ColorFormatArgs))
+				, InVideoFrame.SourceColorSettings))
 			{
 				Samples.Add(TextureSample.ToSharedRef());
 			}

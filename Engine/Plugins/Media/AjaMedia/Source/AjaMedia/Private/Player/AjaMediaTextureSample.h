@@ -23,9 +23,9 @@ public:
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
-	 * @param bInIsSRGB Whether the sample is in sRGB space.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 */
-	bool InitializeProgressive(const AJA::AJAVideoFrameData& InVideoData, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+	bool InitializeProgressive(const AJA::AJAVideoFrameData& InVideoData, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 	{
 		return Super::Initialize(InVideoData.VideoBuffer
 			, InVideoData.VideoBufferSize
@@ -36,7 +36,7 @@ public:
 			, InTime
 			, InFrameRate
 			, InTimecode
-			, InColorFormatArgs);
+			, InSourceColorSettings);
 	}
 
 	/**
@@ -48,9 +48,9 @@ public:
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
 	 * @param bEven Only take the even frame from the image.
-	 * @param bInIsSRGB Whether the sample is in sRGB space.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 */
-	bool InitializeInterlaced_Halfed(const AJA::AJAVideoFrameData& InVideoData, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, bool bInEven, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+	bool InitializeInterlaced_Halfed(const AJA::AJAVideoFrameData& InVideoData, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, bool bInEven, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 	{
 		return Super::InitializeWithEvenOddLine(bInEven
 			, InVideoData.VideoBuffer
@@ -62,7 +62,7 @@ public:
 			, InTime
 			, InFrameRate
 			, InTimecode
-			, InColorFormatArgs);
+			, InSourceColorSettings);
 	}
 };
 

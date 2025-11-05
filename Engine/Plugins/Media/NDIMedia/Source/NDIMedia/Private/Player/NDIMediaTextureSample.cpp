@@ -5,7 +5,7 @@
 #include "NDIMediaAPI.h"
 #include "NDIMediaTextureSampleConverter.h"
 
-bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode)
+bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode)
 {
 	bIsCustomFormat = false;
 	bIsProgressive = true;
@@ -61,7 +61,7 @@ bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFr
 				, InTime
 				, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D)
 				, InTimecode
-				, InColorFormatArgs);
+				, InSourceColorSettings);
 
 		case NDIlib_frame_format_type_field_0:
 		case NDIlib_frame_format_type_field_1:
@@ -78,7 +78,7 @@ bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFr
 			, InTime
 			, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D)
 			, InTimecode
-			, InColorFormatArgs);
+			, InSourceColorSettings);
 
 		default:
 			return false;

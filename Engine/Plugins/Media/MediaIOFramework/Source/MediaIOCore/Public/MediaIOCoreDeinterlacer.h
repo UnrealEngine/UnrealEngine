@@ -25,7 +25,7 @@ namespace UE::MediaIOCore
 		, FTimespan InTime
 		, const FFrameRate& InFrameRate
 		, const TOptional<FTimecode>& InTimecode
-		, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs)
+		, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 			: VideoBuffer(InVideoBuffer)
 			, BufferSize(InBufferSize)
 			, Stride(InStride)
@@ -35,7 +35,7 @@ namespace UE::MediaIOCore
 			, Time(InTime)
 			, FrameRate(InFrameRate)
 			, Timecode(InTimecode)
-			, ColorFormatArgs(InColorFormatArgs)
+			, SourceColorSettings(InSourceColorSettings)
 		{
 		}
 
@@ -48,7 +48,34 @@ namespace UE::MediaIOCore
 		FTimespan Time;
 		const FFrameRate& FrameRate;
 		const TOptional<FTimecode>& Timecode;
-		const UE::MediaIOCore::FColorFormatArgs& ColorFormatArgs;
+		TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
+
+		UE_DEPRECATED(5.8, "Deprecated constructor. Please use FNativeMediaSourceColorSettings variant.")
+		FVideoFrame(const void* InVideoBuffer
+			, uint32 InBufferSize
+			, uint32 InStride
+			, uint32 InWidth
+			, uint32 InHeight
+			, EMediaTextureSampleFormat InSampleFormat
+			, FTimespan InTime
+			, const FFrameRate& InFrameRate
+			, const TOptional<FTimecode>& InTimecode
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		)
+			: VideoBuffer(InVideoBuffer)
+			, BufferSize(InBufferSize)
+			, Stride(InStride)
+			, Width(InWidth)
+			, Height(InHeight)
+			, SampleFormat(InSampleFormat)
+			, Time(InTime)
+			, FrameRate(InFrameRate)
+			, Timecode(InTimecode)
+			, SourceColorSettings(nullptr)
+		{
+		}
 	};
 
 	/**

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "TimeSynchronizableMediaSource.h"
+#include "BaseMediaSourceColorSettings.h"
 #include "Containers/UnrealString.h"
 #include "Engine/TextureDefines.h"
 #include "HAL/Platform.h"
@@ -27,22 +28,30 @@ namespace UE::CaptureCardMediaSource
 	static FName EvaluationType("EvaluationType");
 	static FName Deinterlacer("Deinterlacer");
 	static FName InterlaceFieldOrder("InterlaceFieldOrder");
-	static FName OverrideSourceEncoding("OverrideSourceEncoding");
-	static FName SourceEncoding("SourceEncoding");
-	static FName OverrideSourceColorSpace("OverrideSourceColorSpace");
-	static FName SourceColorSpace("SourceColorcSpace");
+	static FName SourceColorSettingsOption("SourceColorSettings");
 	static FName OpenColorIOSettings("OpenColorIOSettings");
+
+	// 5.8 deprecated options
+	UE_DEPRECATED(5.8, "OverrideSourceEncoding is deprecated.")
+	static FName OverrideSourceEncoding("OverrideSourceEncoding_DEPRECATED");
+
+	UE_DEPRECATED(5.8, "SourceEncoding is deprecated.")
+	static FName SourceEncoding("SourceEncoding_DEPRECATED");
+
+	UE_DEPRECATED(5.8, "OverrideSourceColorSpace is deprecated.")
+	static FName OverrideSourceColorSpace("OverrideSourceColorSpace_DEPRECATED");
+
+	UE_DEPRECATED(5.8, "SourceColorSpace is deprecated.")
+	static FName SourceColorSpace("SourceColorcSpace_DEPRECATED");
 }
 
 
-/** List of texture source encodings that can be converted to linear. (Integer values match the ETextureSourceEncoding values in TextureDefines.h */
-UENUM()
-enum class EMediaIOCoreSourceEncoding : uint8
+UENUM(meta = (Deprecated = "5.8", DeprecationMessage = "EMediaIOCoreSourceEncoding is deprecated. This functionality is now available with EMediaSourceEncoding in BaseMediaSourceColorSettings.h"))
+enum class UE_DEPRECATED(5.8, "EMediaIOCoreSourceEncoding is deprecated. This functionality is now available with EMediaSourceEncoding in BaseMediaSourceColorSettings.") EMediaIOCoreSourceEncoding : uint8
 {
 	Linear		= 1 UMETA(DisplayName = "Linear"),
 	sRGB		= 2 UMETA(DisplayName = "sRGB"),
 	ST2084		= 3 UMETA(DisplayName = "ST 2084/PQ"),
-	//BT1886		= 5 UMETA(DisplayName = "BT1886/Gamma 2.4"),
 	SLog3		= 12 UMETA(DisplayName = "SLog3"),
 	MAX,
 };
@@ -84,27 +93,19 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Video")
 	EMediaIOInterlaceFieldOrder InterlaceFieldOrder = EMediaIOInterlaceFieldOrder::TopFieldFirst;
 
-	/** Whether to override the source encoding or to use the metadata embedded in the ancillary data of the signal. */
-	UPROPERTY(EditAnywhere, Category = "Video", meta = (InlineEditConditionToggle))
-	bool bOverrideSourceEncoding = true;
-
-	/** Encoding of the source texture. */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Video", meta = (EditCondition = "bOverrideSourceEncoding"))
-	EMediaIOCoreSourceEncoding OverrideSourceEncoding = EMediaIOCoreSourceEncoding::Linear;
-
-	/** Whether to override the source color space or to use the metadata embedded in the ancillary data of the signal. */
-	UPROPERTY(EditAnywhere, Category = "Video", meta = (InlineEditConditionToggle))
-	bool bOverrideSourceColorSpace = true;
-
-	/** Color space of the source texture. */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Video", meta = (EditCondition = "bOverrideSourceColorSpace", InvalidEnumValues = "ETextureColorSpace::TCS_Custom"))
-	ETextureColorSpace OverrideSourceColorSpace = ETextureColorSpace::TCS_sRGB;
-
 	/**
-	 * OCIO Settings used for applying a color conversion to the incoming source.
+	 * OpenColorIO transform settings used for applying a color conversion override to the incoming source.
 	 */
-	UPROPERTY(BlueprintReadWrite ,EditAnywhere, Category="Video")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "ColorManagement", meta = (DisplayName = "OpenColorIO Override"))
 	FOpenColorIOColorConversionSettings ColorConversionSettings;
+
+	/** Manual definition of media source color space & encoding. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "ColorManagement", meta = (ShowOnlyInnerProperties))
+	FMediaSourceColorSettings SourceColorSettings;
+
+private:
+	/** Native source color settings. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> NativeSourceColorSettings;
 
 public:
 	struct FOpenColorIODataContainer : public IMediaOptions::FDataContainer
@@ -122,10 +123,33 @@ public:
 	UE_API virtual bool HasMediaOption(const FName& Key) const override;
 
 public:
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
+
+public:
+	//~ Deprecated properties
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property is deprecated. Please use SourceColorSettings instead."))
+	bool bOverrideSourceEncoding_DEPRECATED = true;
+
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property is deprecated. Please use SourceColorSettings instead."))
+	EMediaIOCoreSourceEncoding OverrideSourceEncoding_DEPRECATED = EMediaIOCoreSourceEncoding::Linear;
+
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property is deprecated. Please use SourceColorSettings instead."))
+	bool bOverrideSourceColorSpace_DEPRECATED = true;
+
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property is deprecated. Please use SourceColorSettings instead."))
+	ETextureColorSpace OverrideSourceColorSpace_DEPRECATED = ETextureColorSpace::TCS_sRGB;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 };
 
 #undef UE_API

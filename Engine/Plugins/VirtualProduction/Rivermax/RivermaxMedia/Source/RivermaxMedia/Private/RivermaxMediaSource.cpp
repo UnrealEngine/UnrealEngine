@@ -14,8 +14,6 @@
 URivermaxMediaSource::URivermaxMediaSource() : UCaptureCardMediaSource()
 {
 	Deinterlacer = nullptr;
-	bOverrideSourceEncoding = false;
-	bOverrideSourceColorSpace = false;
 	bRenderJIT = true;
 	EvaluationType = EMediaIOSampleEvaluationType::Latest;
 }
@@ -126,8 +124,7 @@ void URivermaxMediaSource::PostLoad()
 
 		if (bIsSRGBInput_DEPRECATED == true)
 		{
-			bOverrideSourceEncoding = true;
-			OverrideSourceEncoding = EMediaIOCoreSourceEncoding::sRGB;
+			SourceColorSettings.EncodingOverride = EMediaSourceEncoding::MSE_sRGB;
 		}
 
 		if (PlayerMode_DEPRECATED == ERivermaxPlayerMode_DEPRECATED::Framelock)

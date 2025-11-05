@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "BaseMediaSourceColorSettings.h"
 #include "Engine/TextureDefines.h"
 #include "IMediaCache.h"
 #include "IMediaControls.h"
@@ -174,10 +175,6 @@ public:
 		double EvaluationOffset = 0.;
 		uint32 FrameNumber = 0.;
 	};
-
-	/** Deprecated in UE5.5. */
-	UE_DEPRECATED("5.5", "Use the overloaded method that takes FFrameInfo instead of proxy sample.")
-	bool JustInTimeSampleRender_RenderThread(FRHICommandListImmediate& RHICmdList, TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample) { return false; };
 	
 	/**
 	 * Just in time sample rendering. This method is responsible for late sample picking,
@@ -338,18 +335,23 @@ protected:
 
 	/** Used to ensure that JIT rendering is executed only once per frame */
 	uint64 LastEngineRTFrameThatUpdatedJustInTime = TNumericLimits<uint64>::Max();
+	
+	/** Container for media source color settings. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 
-	/** Whether to override the source encoding or to use the metadata embedded in the ancillary data of the signal. */
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	bool bOverrideSourceEncoding = true;
 
-	/** Encoding of the source texture. */
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	ETextureSourceEncoding OverrideSourceEncoding = ETextureSourceEncoding::TSE_Linear;
 
-	/** Whether to override the source color space or to use the metadata embedded in the ancillary data of the signal. */
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	bool bOverrideSourceColorSpace = true;
 
-	/** Color space of the source texture. */
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	ETextureColorSpace OverrideSourceColorSpace = ETextureColorSpace::TCS_None;
+#endif
 
 private:
 	UE_API void OnSampleDestroyed(TRefCountPtr<FRHITexture> InTexture);

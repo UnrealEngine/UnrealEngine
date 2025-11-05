@@ -22,12 +22,7 @@ UNDIMediaSource::UNDIMediaSource()
 	, MaxNumVideoFrameBuffer(8)
 	, bLogDropFrame(true)
 	, bEncodeTimecodeInTexel(false)
-{
-	bOverrideSourceEncoding = false;
-	OverrideSourceEncoding = EMediaIOCoreSourceEncoding::sRGB;
-	bOverrideSourceColorSpace = false;
-	OverrideSourceColorSpace = ETextureColorSpace::TCS_sRGB;
-	
+{	
 	AssignDefaultConfiguration();
 }
 
