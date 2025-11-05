@@ -2365,28 +2365,7 @@ public:
 	// Returns true if bounds appear valid. Returns false if extremely large values, contains NaN, or is empty.
 	FORCEINLINE_DEBUGGABLE bool ValidateBounds(const TAABB<T, 3>& Bounds)
 	{
-		const TVec3<T>& Min = Bounds.Min();
-		const TVec3<T>& Max = Bounds.Max();
-
-		for (int32 i = 0; i < 3; ++i)
-		{
-			const T& MinComponent = Min[i];
-			const T& MaxComponent = Max[i];
-
-			// Are we an empty aabb?
-			if (MinComponent > MaxComponent)
-			{
-				return false;
-			}
-
-			// Are we NaN/Inf?
-			if (!FMath::IsFinite(MinComponent) || !FMath::IsFinite(MaxComponent))
-			{
-				return false;
-			}
-		}
-
-		return true;
+		return Bounds.IsValid();
 	}
 
 	virtual void Serialize(FChaosArchive& Ar) override

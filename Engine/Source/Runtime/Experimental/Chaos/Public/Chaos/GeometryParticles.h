@@ -458,6 +458,8 @@ namespace Chaos
 			}
 
 			MWorldSpaceInflatedBounds[Index] = TAABB<T, d>(WorldBounds).ThickenSymmetrically(BoundsExpansion);
+			ensureMsgf(MWorldSpaceInflatedBounds[Index].IsValid(), TEXT("Invalid world space inflated bounds. %s, BoundsExpansion(%s)"),
+				*MWorldSpaceInflatedBounds[Index].ToString(), *BoundsExpansion.ToString());
 		}
 
 		void UpdateWorldSpaceStateSwept(const int32 Index, const FRigidTransform3& WorldTransform, const FVec3& BoundsExpansion, const FVec3& DeltaX)
@@ -467,6 +469,8 @@ namespace Chaos
 
 			// Apply the swept bounds delta
 			MWorldSpaceInflatedBounds[Index].GrowByVector(DeltaX);
+			ensureMsgf(MWorldSpaceInflatedBounds[Index].IsValid(), TEXT("Invalid world space inflated bounds. %s, BoundsExpansion(%s), DeltaX(%s)"),
+				*MWorldSpaceInflatedBounds[Index].ToString(), *BoundsExpansion.ToString(), *DeltaX.ToString());
 		}
 
 		typedef FGeometryParticleHandle THandleType;
