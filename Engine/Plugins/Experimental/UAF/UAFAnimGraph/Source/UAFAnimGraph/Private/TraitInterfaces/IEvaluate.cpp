@@ -2,6 +2,7 @@
 
 #include "TraitInterfaces/IEvaluate.h"
 
+#include "Animation/AnimCurveUtils.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "AnimNextAnimGraphStats.h"
@@ -258,26 +259,93 @@ namespace UE::UAF
 				if (Private::GUseAbstractSkeletonRuntime && EvaluationVM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
 				{
 					const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
-					if (TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = Collection->FindSetMap<FBoneTransformAnimationAttribute>(MappingKey))
+					if (!Collection->IsEmpty())
 					{
-						const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
-						const int32 NumPoseLODBones = OutputPose.LODPose.GetNumBones();
+						// Attributes should no longer be attached to bones in UAF
+						// Attributes should have unique names instead
+						// Attach to root for now for backwards compatibility
+						const FCompactPoseBoneIndex RootCompactPoseBoneIndex(0);
 
-						for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
+						// Set maps
+						for (auto It = Collection->CreateConstSetMapIterator(); It; ++It)
 						{
-							const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
-							const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
-							check(BoneBindingIndex.IsValid());
+							const FAttributeSetMap* SetMap = It.GetMap();
+							const FAttributeTypedSetPtr& TypedSet = SetMap->GetTypedSet();
 
-							const FAttributeSetIndex BoneSetIndex = BoneSet->GetIndex(BoneBindingIndex);
-							if (BoneSetIndex.IsValid())
+							if (const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(SetMap))
 							{
-								OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
+								const int32 NumPoseLODBones = OutputPose.LODPose.GetNumBones();
+
+								for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
+								{
+									const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
+									const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
+									check(BoneBindingIndex.IsValid());
+
+									const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
+									if (BoneSetIndex.IsValid())
+									{
+										OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
+									}
+									else
+									{
+										// This bone isn't present with the current named set, use the bind pose value instead
+										OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = RefPose.GetRefPoseTransform(LODBoneIndex);
+									}
+								}
+							}
+							else if (const TAttributeSetMap<FFloatAnimationAttribute>* Floats = Cast<FFloatAnimationAttribute>(SetMap))
+							{
+								const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
+									{
+										return TypedSet->GetName(FAttributeSetIndex(CurveIndex));
+									};
+
+								const auto GetValueFromIndex = [Floats](int32 CurveIndex)
+									{
+										return (*Floats)[FAttributeSetIndex(CurveIndex)].Value;
+									};
+
+								// Convert float set attributes into curves
+								UE::Anim::FCurveUtils::BuildSorted(OutputPose.Curves, Floats->Num(), GetNameFromIndex, GetValueFromIndex);
 							}
 							else
 							{
-								// This bone isn't present with the current named set, use the bind pose value instead
-								OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = RefPose.GetRefPoseTransform(LODBoneIndex);
+								// Everything else
+								const UScriptStruct* ValueType = SetMap->GetValueType();
+								const int32 NumAttributes = SetMap->Num();
+
+								for (FAttributeSetIndex SetIndex(0); SetIndex < NumAttributes; ++SetIndex)
+								{
+									const UE::Anim::FAttributeId AttributeId(TypedSet->GetName(SetIndex), RootCompactPoseBoneIndex);
+
+									uint8* AttributePtr = OutputPose.Attributes.FindOrAdd(ValueType, AttributeId);
+
+									SetMap->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+										{
+											ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
+										});
+								}
+							}
+						}
+
+						// Name/value maps
+						for (auto It = Collection->CreateConstMapIterator(); It; ++It)
+						{
+							const FAttributeMap* Map = It.GetMap();
+							const UScriptStruct* ValueType = Map->GetValueType();
+							const int32 NumValues = Map->Num();
+
+							for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
+							{
+								const UE::Anim::FAttributeId AttributeId(Map->GetName(ValueIndex), RootCompactPoseBoneIndex);
+
+								uint8* AttributePtr = OutputPose.Attributes.FindOrAdd(ValueType, AttributeId);
+
+								Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+									{
+										ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
+									});
 							}
 						}
 					}

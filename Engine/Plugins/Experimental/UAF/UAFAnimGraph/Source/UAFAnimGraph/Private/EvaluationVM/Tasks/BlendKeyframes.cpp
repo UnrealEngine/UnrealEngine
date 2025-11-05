@@ -70,7 +70,7 @@ void FAnimNextBlendTwoKeyframesTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			// Named sets must match as it ensures that our inputs have the same sizes/shapes
 			check(CollectionA->GetNamedSet() == CollectionB->GetNamedSet());
 
-			Transformers::FInterpolate::Apply(VM.GetTransformerMap(), *CollectionA, *CollectionB, WeightOfPoseB);
+			Transformers::FInterpolate::Apply(VM.GetTransformerMap(), *CollectionA, *CollectionB, WeightOfPoseB, *CollectionA);
 			Transformers::FSanitize::Apply(VM.GetTransformerMap(), *CollectionA);
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MoveTemp(CollectionA));
@@ -227,7 +227,7 @@ void FAnimNextBlendOverwriteKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationV
 
 		// Overwrite in place
 
-		Transformers::FOverwrite::Apply(VM.GetTransformerMap(), *Collection, *Collection, ScaleFactor);
+		Transformers::FOverwrite::Apply(VM.GetTransformerMap(), *Collection, ScaleFactor, *Collection);
 
 		VM.PushValue(ATTRIBUTE_STACK_NAME, MoveTemp(Collection));
 	}
@@ -300,7 +300,7 @@ void FAnimNextBlendAddKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM)
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
 		check(CollectionA->GetNamedSet() == CollectionB->GetNamedSet());
 
-		Transformers::FAccumulate::Apply(VM.GetTransformerMap(), *CollectionB, *CollectionA, ScaleFactor);
+		Transformers::FAccumulate::Apply(VM.GetTransformerMap(), *CollectionB, *CollectionA, ScaleFactor, *CollectionB);
 
 		VM.PushValue(ATTRIBUTE_STACK_NAME, MoveTemp(CollectionB));
 	}

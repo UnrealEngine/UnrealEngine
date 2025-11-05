@@ -57,4 +57,9 @@ namespace UE::UAF
 	{
 		return AllocatedSize;
 	}
+
+	FReallocFun FAttributeSetMap::GetAllocator() const
+	{
+		return ReallocFun;
+	}
 }

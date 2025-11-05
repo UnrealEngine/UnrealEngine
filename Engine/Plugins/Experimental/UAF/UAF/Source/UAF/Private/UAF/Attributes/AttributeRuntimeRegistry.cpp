@@ -48,6 +48,18 @@ namespace UE::UAF
 		return nullptr;
 	}
 
+	FAttributeMap* FAttributeRuntimeRegistry::ConstructMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const
+	{
+		FReadScopeLock Lock(SetMapInitializerLock);
+		if (const MapConstructorFun* ConstructorFun = MapInitializers.Find(ValueType))
+		{
+			return (*ConstructorFun)(ReallocFun);
+		}
+
+		// Value type has not been registered
+		return nullptr;
+	}
+
 	FAttributeValueTransformerMapPtr FAttributeRuntimeRegistry::GetTransformerMap() const
 	{
 		FReadScopeLock Lock(TransformerMapLock);
@@ -60,7 +72,13 @@ namespace UE::UAF
 		SetMapInitializers.Add(ValueType, Initializer);
 	}
 
-	bool FAttributeRuntimeRegistry::RegisterAttributeValueTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
+	void FAttributeRuntimeRegistry::RegisterMapInitializer(UScriptStruct* ValueType, MapConstructorFun Initializer)
+	{
+		FWriteScopeLock Lock(MapInitializerLock);
+		MapInitializers.Add(ValueType, Initializer);
+	}
+
+	bool FAttributeRuntimeRegistry::RegisterAttributeValueSetMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
 		FWriteScopeLock Lock(TransformerMapLock);
 
@@ -79,7 +97,40 @@ namespace UE::UAF
 			TransformerList = &MutableTransformerMap->AddByHash(TransformerNameHash, TransformerName, FAttributeValueTransformerList(TransformerName));
 		}
 
-		if (!TransformerList->AddTransformer(ValueType, TransformerFunc))
+		if (!TransformerList->AddSetMapTransformer(ValueType, TransformerFunc))
+		{
+			// We failed to add this transformer
+			return false;
+		}
+
+		if (TransformerMap != MutableTransformerMap)
+		{
+			TransformerMap = MutableTransformerMap;
+		}
+
+		return true;
+	}
+
+	bool FAttributeRuntimeRegistry::RegisterAttributeValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
+	{
+		FWriteScopeLock Lock(TransformerMapLock);
+
+		// If someone is already holding a reference to our named operators, we cannot mutate
+		// When this occurs, we make a copy and swap it, keeping the old one alive until it is no longer needed
+		FAttributeValueTransformerMapPtr MutableTransformerMap = TransformerMap;
+		if (!MutableTransformerMap || MutableTransformerMap.GetSharedReferenceCount() != 2)
+		{
+			MutableTransformerMap = MakeShared<typename FAttributeValueTransformerMapPtr::ElementType>();
+		}
+
+		const uint32 TransformerNameHash = GetTypeHash(TransformerName);
+		FAttributeValueTransformerList* TransformerList = MutableTransformerMap->FindByHash(TransformerNameHash, TransformerName);
+		if (TransformerList == nullptr)
+		{
+			TransformerList = &MutableTransformerMap->AddByHash(TransformerNameHash, TransformerName, FAttributeValueTransformerList(TransformerName));
+		}
+
+		if (!TransformerList->AddMapTransformer(ValueType, TransformerFunc))
 		{
 			// We failed to add this transformer
 			return false;

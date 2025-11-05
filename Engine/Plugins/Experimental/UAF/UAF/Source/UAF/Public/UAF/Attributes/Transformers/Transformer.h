@@ -23,15 +23,18 @@ namespace UE::UAF
 		// The name of the transformer (exposed in derived types)
 		//static FName TransformerName;
 
-		// The function signature of the transformed (exposed in derived types)
-		//using FTransformFunc = void (*)(...);
+		// An optional function signature of the transformer for set maps (exposed in derived types)
+		//using FTransformSetMapFunc = void (*)(...);
+
+		// An optional function signature of the transformer for name/value maps (exposed in derived types)
+		//using FTransformMapFunc = void (*)(...);
 	};
 
 	// An iterator over a transformer list within the attribute runtime registry
 	class FAttributeValueTransformerListIterator
 	{
 	public:
-		[[nodiscard]] FAttributeValueTransformerListIterator(const FAttributeValueTransformerList& TransformerList);
+		[[nodiscard]] FAttributeValueTransformerListIterator(const FAttributeValueTransformerList& TransformerList, int32 StartOffset, int32 Count);
 
 		// Increments and moves the iterator to the next transformer entry
 		FAttributeValueTransformerListIterator& operator++();
@@ -46,16 +49,15 @@ namespace UE::UAF
 		[[nodiscard]] FRawTransformerFunc GetTransformerFunc() const;
 
 	private:
-		// Iterator over our value types
-		TArray<UScriptStruct*>::TConstIterator ValueTypesIt;
-
-		// Iterator over our transformer instances
-		TArray<FRawTransformerFunc>::TConstIterator TransformerFuncIt;
+		UScriptStruct* const* ValueTypePtr = nullptr;
+		const FRawTransformerFunc* TransformerFuncPtr = nullptr;
+		UScriptStruct* const* ValueTypeEndPtr = nullptr;
 	};
 
-	// A list of transformer specializations that operators over various value types
+	// A list of transformer specializations that operators over various value types.
 	// Transformers have a base type (e.g. interpolate, sanitize) and can be specialized to operate on arbitrary
-	// value types (e.g. FFloatAnimationAttribute)
+	// value types (e.g. FFloatAnimationAttribute). They can also transform two types of containers: set maps
+	// and name/value maps.
 	class FAttributeValueTransformerList
 	{
 	public:
@@ -65,20 +67,42 @@ namespace UE::UAF
 		// Creates a transformer list for the specified transformer type
 		[[nodiscard]] UE_API explicit FAttributeValueTransformerList(FName TransformerName);
 
-		// Adds a new transformer entry
-		UE_API bool AddTransformer(UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc);
+		// Returns the transformer name
+		[[nodiscard]] UE_API FName GetTransformerName() const;
 
-		// Returns an iterator over all transformer specializations within
-		[[nodiscard]] FAttributeValueTransformerListIterator CreateTransformerIterator() const { return FAttributeValueTransformerListIterator(*this); }
+		// Returns the number of set map transformers in this list
+		[[nodiscard]] int32 NumSetMapTransformers() const { return SetMapTransformerCount; }
+
+		// Returns the number of name/value map transformers in this list
+		[[nodiscard]] int32 NumMapTransformers() const { return ValueTypes.Num() - SetMapTransformerCount; }
+
+		// Adds a new set map transformer entry
+		UE_API bool AddSetMapTransformer(UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc);
+
+		// Adds a new name/value map transformer entry
+		UE_API bool AddMapTransformer(UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc);
+
+		// Returns an iterator over all set map transformer specializations within
+		[[nodiscard]] FAttributeValueTransformerListIterator CreateSetMapTransformerIterator() const { return FAttributeValueTransformerListIterator(*this, 0, NumSetMapTransformers()); }
+
+		// Returns an iterator over all name/value map transformer specializations within
+		[[nodiscard]] FAttributeValueTransformerListIterator CreateMapTransformerIterator() const { return FAttributeValueTransformerListIterator(*this, NumSetMapTransformers(), NumMapTransformers()); }
 
 	private:
 		// The type of the transformer (e.g. interpolate, sanitize)
 		FName TransformerName;
 
-		// List of attribute value types for which we have transformers registered (e.g. FTransformAnimationAttribute, FFloatAnimationAttribute) (sorted by value)
+		// The number of set map transformers in this list
+		int32 SetMapTransformerCount = 0;
+
+		// List of attribute value types for which we have transformers registered (e.g. FTransformAnimationAttribute, FFloatAnimationAttribute) (sorted by container type, then by value type)
+		// This list is split in two, set map transformers come first, then map transformers
+		// Each sub-list is sorted by value type
 		TArray<UScriptStruct*> ValueTypes;
 
-		// List of transformer functions for each value type (sorted by value type)
+		// List of transformer functions for each value type (sorted by container type, then by value type)
+		// This list is split in two, set map transformers come first, then map transformers
+		// Each sub-list is sorted by value type
 		TArray<FRawTransformerFunc> Transformers;
 
 		friend FAttributeRuntimeRegistry;
@@ -89,7 +113,7 @@ namespace UE::UAF
 
 	// An operator structure to join attribute value transformer lists and attribute collections using InnerJoin/OuterJoin/etc
 	// Ensures that the predicate is called for each set map with a value type that has a corresponding transformer
-	struct FAttributeValueTransformerListWithAttributeCollectionJoinOp
+	struct FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp
 	{
 		// Key sorting uses signed comparison, use the largest signed value regardless of pointer size
 		static constexpr intptr_t WILDCARD_ATTRIBUTE_TYPE_VALUE = static_cast<intptr_t>(static_cast<uintptr_t>(~0ULL) >> 1);
@@ -128,36 +152,58 @@ namespace UE::UAF
 		const FAttributeSetMap* GetValue(const FAttributeCollection::TConstSetMapIterator& It) const { return It.GetMap(); }
 	};
 
+	// An operator structure to join attribute value transformer lists and attribute collections using InnerJoin/OuterJoin/etc
+	// Ensures that the predicate is called for each set map with a value type that has a corresponding transformer
+	struct FAttributeValueTransformerListWithAttributeCollectionMapJoinOp
+	{
+		// Key sorting uses signed comparison, use the largest signed value regardless of pointer size
+		static constexpr intptr_t KEY_LARGEST_VALUE = static_cast<intptr_t>(static_cast<uintptr_t>(~0ULL) >> 1);
+
+		UScriptStruct* GetLargestKey() const { return reinterpret_cast<UScriptStruct*>(KEY_LARGEST_VALUE); }
+
+		// FAttributeValueTransformerListIterator entries
+		UScriptStruct* GetKey(const FAttributeValueTransformerListIterator& It) const { return It.GetValueType(); }
+		FRawTransformerFunc GetValue(const FAttributeValueTransformerListIterator& It) const { return It.GetTransformerFunc(); }
+
+		// Normal FAttributeCollectionMapJoinOp
+		UScriptStruct* GetKey(const FAttributeCollection::TMapIterator& It) const { return It.GetValueType(); }
+		UScriptStruct* GetKey(const FAttributeCollection::TConstMapIterator& It) const { return It.GetValueType(); }
+
+		FAttributeMap* GetValue(const FAttributeCollection::TMapIterator& It) const { return It.GetMap(); }
+		const FAttributeMap* GetValue(const FAttributeCollection::TConstMapIterator& It) const { return It.GetMap(); }
+	};
+
 	//////////////////////////////////////////////////////////////////////////
 	// Implementation
 
-	inline FAttributeValueTransformerListIterator::FAttributeValueTransformerListIterator(const FAttributeValueTransformerList& TransformerList)
-		: ValueTypesIt(TransformerList.ValueTypes.CreateConstIterator())
-		, TransformerFuncIt(TransformerList.Transformers.CreateConstIterator())
+	inline FAttributeValueTransformerListIterator::FAttributeValueTransformerListIterator(const FAttributeValueTransformerList& TransformerList, int32 StartOffset, int32 Count)
+		: ValueTypePtr(TransformerList.ValueTypes.GetData() + StartOffset)
+		, TransformerFuncPtr(TransformerList.Transformers.GetData() + StartOffset)
+		, ValueTypeEndPtr(ValueTypePtr + Count)
 	{
 	}
 
 	inline FAttributeValueTransformerListIterator& FAttributeValueTransformerListIterator::operator++()
 	{
-		++ValueTypesIt;
-		++TransformerFuncIt;
+		++ValueTypePtr;
+		++TransformerFuncPtr;
 
 		return *this;
 	}
 
 	inline FAttributeValueTransformerListIterator::operator bool() const
 	{
-		return (bool)ValueTypesIt;
+		return ValueTypePtr < ValueTypeEndPtr;
 	}
 
 	inline UScriptStruct* FAttributeValueTransformerListIterator::GetValueType() const
 	{
-		return *ValueTypesIt;
+		return *ValueTypePtr;
 	}
 
 	inline FRawTransformerFunc FAttributeValueTransformerListIterator::GetTransformerFunc() const
 	{
-		return *TransformerFuncIt;
+		return *TransformerFuncPtr;
 	}
 }
 

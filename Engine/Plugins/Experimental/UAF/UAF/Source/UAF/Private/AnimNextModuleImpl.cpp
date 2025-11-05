@@ -32,12 +32,6 @@
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "RewindDebugger/RewindDebuggerUAFRuntime.h"
 #include "UAF/Attributes/AttributeRuntimeRegistry.h"
-#include "UAF/Attributes/Transformers/Accumulate.h"
-#include "UAF/Attributes/Transformers/Interpolate.h"
-#include "UAF/Attributes/Transformers/Overwrite.h"
-#include "UAF/Attributes/Transformers/Sanitize.h"
-
-#include "Animation/BuiltInAttributeTypes.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UAF/Attributes/EngineAttributes.h"
 
@@ -96,20 +90,7 @@ namespace UE::UAF
 		FSystemFactory::Init();
 
 		FAttributeRuntimeRegistry::Init();
-
-		{
-			FAttributeRuntimeRegistry& RuntimeRegistry = FAttributeRuntimeRegistry::Get();
-
-			RuntimeRegistry.RegisterSetMapInitializer<FFloatAnimationAttribute>();
-			RuntimeRegistry.RegisterSetMapInitializer<FIntegerAnimationAttribute>();
-			RuntimeRegistry.RegisterSetMapInitializer<FStringAnimationAttribute>();
-			RuntimeRegistry.RegisterSetMapInitializer<FBoneTransformAnimationAttribute>();
-
-			RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FAccumulate_BoneTransformAttribute>();
-			RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FInterpolate_BoneTransformAttribute>();
-			RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FOverwrite_BoneTransformAttribute>();
-			RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FSanitize_BoneTransformAttribute>();
-		}
+		RegisterEngineAttributes();
 
 #if UAF_TRACE_ENABLED
 		IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerUAFRuntime);

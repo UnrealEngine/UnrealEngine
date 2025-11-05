@@ -87,6 +87,38 @@ namespace UE::UAF
 				);
 		};
 
+		/** Concept used to detect whether or not a Join Operator specifies a custom LessThan operator */
+		struct CHasCustomLessThan
+		{
+			template <typename T>
+			auto Requires(T& Val) -> decltype(
+				Val.IsLessThan({}, {})
+				);
+		};
+
+		/** Concept used to detect whether or not a Join Operator specifies a HasPredicateWithKey function */
+		struct CHasPredicateWithKey
+		{
+			template <typename T>
+			auto Requires(T& Val) -> decltype(
+				Val.HasPredicateWithKey()
+				);
+		};
+
+		// Returns whether or not the predicate requires the Key as its first argument
+		template<class JoinOpType>
+		constexpr bool HasPredicateWithKey()
+		{
+			if constexpr (TModels_V<CHasPredicateWithKey, JoinOpType>)
+			{
+				return JoinOpType::HasPredicateWithKey();
+			}
+			else
+			{
+				return false;
+			}
+		}
+
 		// Returns whether or not one of the specified iterators has reached the end and is empty
 		template<class... IteratorTypes>
 		inline bool AnyIteratorEmpty(const IteratorTypes&... Iterators)
@@ -154,7 +186,15 @@ namespace UE::UAF
 			checkf(HeadIterator, TEXT("Iterator should have remaining values"));
 			auto HeadKey = JoinOp.GetKey(HeadIterator);
 			auto TailKey = IteratorMin<bTestIfEmpty>(JoinOp, TailIterators...);
-			return HeadKey < TailKey ? HeadKey : TailKey;
+
+			if constexpr (TModels_V<Private::CHasCustomLessThan, JoinOpType>)
+			{
+				return JoinOp.IsLessThan(HeadKey, TailKey) ? HeadKey : TailKey;
+			}
+			else
+			{
+				return HeadKey < TailKey ? HeadKey : TailKey;
+			}
 		}
 
 		// Conditionally increment iterators that match the specified key
@@ -238,6 +278,9 @@ namespace UE::UAF
 		// We know every iterator has at least one value
 		constexpr bool bTestIfEmpty = false;
 
+		// Whether or not to call the predicate with the first argument being the key
+		constexpr bool bWithPredicateKey = Private::HasPredicateWithKey<JoinOpType>();
+
 		// We loop as long as iterators still have values
 		bool bAnyIteratorEmpty = Private::AnyIteratorEmpty(Iterators...);
 		while (!bAnyIteratorEmpty)
@@ -249,7 +292,14 @@ namespace UE::UAF
 			{
 				// Our keys match, call the predicate
 				// All our iterators match our key, return their value (even if the match is fuzzy)
-				Predicate(JoinOp.GetValue(Iterators)...);
+				if constexpr (bWithPredicateKey)
+				{
+					Predicate(MinKey, JoinOp.GetValue(Iterators)...);
+				}
+				else
+				{
+					Predicate(JoinOp.GetValue(Iterators)...);
+				}
 
 				// Move our iterators forward
 				if constexpr (TModels_V<Private::CHasFuzzyMatching, JoinOpType>)
@@ -286,6 +336,9 @@ namespace UE::UAF
 		// We might have iterators that have ran out of values
 		constexpr bool bTestIfEmpty = true;
 
+		// Whether or not to call the predicate with the first argument being the key
+		constexpr bool bWithPredicateKey = Private::HasPredicateWithKey<JoinOpType>();
+
 		// We loop as long as one iterator still has values
 		bool bAllIteratorsEmpty = Private::AllIteratorsEmpty(Iterators...);
 		while (!bAllIteratorsEmpty)
@@ -295,7 +348,14 @@ namespace UE::UAF
 
 			// Call the predicate with a conditional fetch of our iterator values
 			// If an iterator's key matches the smallest key, its value is used (even if the match is fuzzy) otherwise we use nullptr
-			Predicate(Private::ConditionalGetValue(JoinOp, MinKey, Iterators)...);
+			if constexpr (bWithPredicateKey)
+			{
+				Predicate(MinKey, Private::ConditionalGetValue(JoinOp, MinKey, Iterators)...);
+			}
+			else
+			{
+				Predicate(Private::ConditionalGetValue(JoinOp, MinKey, Iterators)...);
+			}
 
 			// Increment iterators that match the smallest key, it isn't needed anymore
 			const uint32 NumEmptyIterators = Private::ConditionalIncrement<bTestIfEmpty>(JoinOp, MinKey, Iterators...);

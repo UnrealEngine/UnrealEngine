@@ -7,6 +7,8 @@
 
 #include "EngineAttributes.generated.h"
 
+#define UE_API UAF_API
+
 // A bone transform is a special attribute type that allows for template specialization
 USTRUCT(BlueprintType)
 struct FBoneTransformAnimationAttribute : public FTransformAnimationAttribute
@@ -22,3 +24,11 @@ namespace UE::Anim
 		// Inherit the flags from FTransformAnimationAttribute
 	};
 }
+
+namespace UE::UAF
+{
+	// Handles registration for built-in engine attributes and value types
+	UE_API void RegisterEngineAttributes();
+}
+
+#undef UE_API

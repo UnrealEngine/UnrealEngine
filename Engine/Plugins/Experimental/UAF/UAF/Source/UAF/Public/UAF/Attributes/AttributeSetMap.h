@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/MemStack.h"
 #include "Templates/MemoryOps.h"
 #include "UAF/Attributes/AttributeMappingKey.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
@@ -56,6 +55,9 @@ namespace UE::UAF
 		// Returns the total allocated size for this set map
 		[[nodiscard]] UE_API int32 GetAllocatedSize() const;
 
+		// Returns the allocator function this set map was initialized with
+		[[nodiscard]] UE_API FReallocFun GetAllocator() const;
+
 		// Returns a copy of this set map using the specified allocator
 		[[nodiscard]] virtual FAttributeSetMap* Duplicate(FReallocFun InReallocFun) const = 0;
 
@@ -66,6 +68,10 @@ namespace UE::UAF
 		// Sets a value at the specified index using a value setter function
 		// The value setter (and/or caller) is responsible for validating the value type
 		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) = 0;
+
+		// Gets a value at the specified index using a value getter function
+		// The value getter (and/or caller) is responsible for validating the value type
+		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
 
 		// Sets a value at the specified index
 		// The called is responsible for validating the value type matches the one contained within this set map
@@ -120,10 +126,13 @@ namespace UE::UAF
 	// Our keys are held by the attribute set we point to (keys are shared) while we hold the
 	// mapped values internally. Set maps and their values are allocated together in a contiguous buffer.
 	// Value types must be a UStruct
-	template<class ValueType>
+	template<class InValueType>
 	class TAttributeSetMap : public FAttributeSetMap
 	{
 	public:
+		// The type of values held in this map
+		using ValueType = InValueType;
+
 		// Returns a copy of this set map using the specified allocator
 		[[nodiscard]] virtual FAttributeSetMap* Duplicate(FReallocFun InReallocFun) const override;
 
@@ -132,16 +141,16 @@ namespace UE::UAF
 		virtual void CopyTo(FAttributeSetMap& Other) const override;
 
 		// Value accessors by index
-		[[nodiscard]] ValueType& operator[](FAttributeSetIndex Index);
+		[[nodiscard]] InValueType& operator[](FAttributeSetIndex Index);
 
 		// Value accessors by index
-		[[nodiscard]] const ValueType& operator[](FAttributeSetIndex Index) const;
+		[[nodiscard]] const InValueType& operator[](FAttributeSetIndex Index) const;
 
 		// Returns a pointer to the contiguous values held within
-		[[nodiscard]] ValueType* GetData();
+		[[nodiscard]] InValueType* GetData();
 
 		// Returns a pointer to the contiguous values held within
-		[[nodiscard]] const ValueType* GetData() const;
+		[[nodiscard]] const InValueType* GetData() const;
 
 		// Returns the total size required for an instance of a set map of this type
 		[[nodiscard]] static int32 CalculateAllocationSize(int32 NumAttributes);
@@ -153,7 +162,8 @@ namespace UE::UAF
 		// Destroys the set map and frees its memory
 		virtual ~TAttributeSetMap() override;
 
-		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* InValueType, uint8* OutValuePtr)>& ValueSetter) override;
+		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 		virtual void SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr) override;
 		virtual void GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const override;
 
@@ -168,6 +178,38 @@ namespace UE::UAF
 
 	// Releases and destroys the specified attribute set map
 	void ReleaseAttributeSetMap(FAttributeSetMap* SetMap);
+
+	// Cast from an untyped set map to a typed set map
+	template<class ValueType>
+	UE_FORCEINLINE_HINT TAttributeSetMap<ValueType>* Cast(FAttributeSetMap* Src)
+	{
+		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TAttributeSetMap<ValueType>*>(Src) : nullptr;
+	}
+
+	// Cast from an untyped set map to a typed set map
+	template<class ValueType>
+	UE_FORCEINLINE_HINT const TAttributeSetMap<ValueType>* Cast(const FAttributeSetMap* Src)
+	{
+		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TAttributeSetMap<ValueType>*>(Src) : nullptr;
+	}
+
+	// Cast from an untyped set map to a typed set map with an assert if the types mismatch
+	template<class ValueType>
+	inline TAttributeSetMap<ValueType>* CastChecked(FAttributeSetMap* Src)
+	{
+		TAttributeSetMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TAttributeSetMap<ValueType>*>(Src) : nullptr;
+		check(CastResult);
+		return CastResult;
+	}
+
+	// Cast from an untyped set map to a typed set map with an assert if the types mismatch
+	template<class ValueType>
+	inline const TAttributeSetMap<ValueType>* CastChecked(const FAttributeSetMap* Src)
+	{
+		const TAttributeSetMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TAttributeSetMap<ValueType>*>(Src) : nullptr;
+		check(CastResult);
+		return CastResult;
+	}
 
 	//////////////////////////////////////////////////////////////////////////
 	// Implementation
@@ -190,113 +232,121 @@ namespace UE::UAF
 		return Result;
 	}
 
-	template<class ValueType>
-	inline TAttributeSetMap<ValueType>::TAttributeSetMap(const FConstructArgs& Args, int32 InAllocatedSize)
+	template<class InValueType>
+	inline TAttributeSetMap<InValueType>::TAttributeSetMap(const FConstructArgs& Args, int32 InAllocatedSize)
 		: FAttributeSetMap(Args, InAllocatedSize)
 	{
 		const int32 NumAttributes = Args.TypedSet->Num();
 
-		check(InAllocatedSize == TAttributeSetMap<ValueType>::CalculateAllocationSize(NumAttributes));
+		check(InAllocatedSize == TAttributeSetMap<InValueType>::CalculateAllocationSize(NumAttributes));
 
 		if (NumAttributes != 0)
 		{
-			ValuesPtr = Align(reinterpret_cast<uint8*>(this) + sizeof(TAttributeSetMap<ValueType>), alignof(ValueType));
+			ValuesPtr = Align(reinterpret_cast<uint8*>(this) + sizeof(TAttributeSetMap<InValueType>), alignof(InValueType));
 			NumValues = NumAttributes;
 
-			DefaultConstructItems<ValueType>(ValuesPtr, NumAttributes);
+			DefaultConstructItems<InValueType>(ValuesPtr, NumAttributes);
 		}
 	}
 
-	template<class ValueType>
-	inline TAttributeSetMap<ValueType>::~TAttributeSetMap()
+	template<class InValueType>
+	inline TAttributeSetMap<InValueType>::~TAttributeSetMap()
 	{
 		if (ValuesPtr != nullptr)
 		{
-			DestructItems<ValueType>(GetData(), NumValues);
+			DestructItems<InValueType>(GetData(), NumValues);
 
 			ValuesPtr = nullptr;
 			NumValues = 0;
 		}
 	}
 
-	template<class ValueType>
-	inline FAttributeSetMap* TAttributeSetMap<ValueType>::Duplicate(FReallocFun InReallocFun) const
+	template<class InValueType>
+	inline FAttributeSetMap* TAttributeSetMap<InValueType>::Duplicate(FReallocFun InReallocFun) const
 	{
-		TAttributeSetMap<ValueType>* Copy = MakeAttributeSetMap<ValueType>(FConstructArgs(TypedSet, ValueTypeStruct, InReallocFun));
+		TAttributeSetMap<InValueType>* Copy = MakeAttributeSetMap<InValueType>(FConstructArgs(TypedSet, ValueTypeStruct, InReallocFun));
 
 		if (NumValues != 0)
 		{
-			ConstructItems<ValueType>(Copy->ValuesPtr, GetData(), NumValues);
+			ConstructItems<InValueType>(Copy->GetData(), GetData(), NumValues);
 		}
 
 		return Copy;
 	}
 
-	template<class ValueType>
-	inline void TAttributeSetMap<ValueType>::CopyTo(FAttributeSetMap& Other) const
+	template<class InValueType>
+	inline void TAttributeSetMap<InValueType>::CopyTo(FAttributeSetMap& Other) const
 	{
 		checkf(TypedSet == Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying"));
 		check(Other.Num() == Num());	// If the typed sets match, their sizes does too
 
-		TAttributeSetMap<ValueType>& Copy = reinterpret_cast<TAttributeSetMap<ValueType>&>(Other);
+		TAttributeSetMap<InValueType>& Copy = reinterpret_cast<TAttributeSetMap<InValueType>&>(Other);
 
-		CopyAssignItems<ValueType>(Copy.GetData(), GetData(), NumValues);
+		CopyAssignItems<InValueType>(Copy.GetData(), GetData(), NumValues);
 	}
 
-	template<class ValueType>
-	inline ValueType& TAttributeSetMap<ValueType>::operator[](FAttributeSetIndex Index)
+	template<class InValueType>
+	inline InValueType& TAttributeSetMap<InValueType>::operator[](FAttributeSetIndex Index)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		return GetData()[Index.GetInt()];
 	}
 
-	template<class ValueType>
-	inline const ValueType& TAttributeSetMap<ValueType>::operator[](FAttributeSetIndex Index) const
+	template<class InValueType>
+	inline const InValueType& TAttributeSetMap<InValueType>::operator[](FAttributeSetIndex Index) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		return GetData()[Index.GetInt()];
 	}
 
-	template<class ValueType>
-	inline ValueType* TAttributeSetMap<ValueType>::GetData()
+	template<class InValueType>
+	inline InValueType* TAttributeSetMap<InValueType>::GetData()
 	{
-		return reinterpret_cast<ValueType*>(ValuesPtr);
+		return reinterpret_cast<InValueType*>(ValuesPtr);
 	}
 
-	template<class ValueType>
-	inline const ValueType* TAttributeSetMap<ValueType>::GetData() const
+	template<class InValueType>
+	inline const InValueType* TAttributeSetMap<InValueType>::GetData() const
 	{
-		return reinterpret_cast<const ValueType*>(ValuesPtr);
+		return reinterpret_cast<const InValueType*>(ValuesPtr);
 	}
 
-	template<class ValueType>
-	inline void TAttributeSetMap<ValueType>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* InValueType, uint8* OutValuePtr)>& ValueSetter)
+	template<class InValueType>
+	inline void TAttributeSetMap<InValueType>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
-		ValueType* ValuePtr = GetData() + Index.GetInt();
+		InValueType* ValuePtr = GetData() + Index.GetInt();
 		ValueSetter(ValueTypeStruct, reinterpret_cast<uint8*>(ValuePtr));
 	}
 
-	template<class ValueType>
-	inline void TAttributeSetMap<ValueType>::SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr)
+	template<class InValueType>
+	inline void TAttributeSetMap<InValueType>::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
-		const ValueType* Value = reinterpret_cast<const ValueType*>(ValuePtr);
+		const InValueType* ValuePtr = GetData() + Index.GetInt();
+		ValueGetter(ValueTypeStruct, reinterpret_cast<const uint8*>(ValuePtr));
+	}
+
+	template<class InValueType>
+	inline void TAttributeSetMap<InValueType>::SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr)
+	{
+		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
+		const InValueType* Value = reinterpret_cast<const InValueType*>(ValuePtr);
 		GetData()[Index.GetInt()] = *Value;
 	}
 
-	template<class ValueType>
-	inline void TAttributeSetMap<ValueType>::GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const
+	template<class InValueType>
+	inline void TAttributeSetMap<InValueType>::GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
-		ValueType* OutValue = reinterpret_cast<ValueType*>(OutValuePtr);
+		InValueType* OutValue = reinterpret_cast<InValueType*>(OutValuePtr);
 		*OutValue = GetData()[Index.GetInt()];
 	}
 
-	template<class ValueType>
-	inline int32 TAttributeSetMap<ValueType>::CalculateAllocationSize(int32 NumAttributes)
+	template<class InValueType>
+	inline int32 TAttributeSetMap<InValueType>::CalculateAllocationSize(int32 NumAttributes)
 	{
-		return Align(sizeof(TAttributeSetMap<ValueType>), alignof(ValueType)) + sizeof(ValueType) * NumAttributes;
+		return Align(sizeof(TAttributeSetMap<InValueType>), alignof(InValueType)) + sizeof(InValueType) * NumAttributes;
 	}
 
 	template<class ValueType>

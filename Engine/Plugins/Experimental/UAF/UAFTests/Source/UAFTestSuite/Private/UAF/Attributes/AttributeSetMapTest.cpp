@@ -93,6 +93,7 @@ namespace UE::UAF::Tests
 			FAttributeTypedSetPtr FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
 			UE_RETURN_ON_ERROR(FullBodyBoneSet.IsValid(), TEXT("FullBody bone typed set should be valid"));
 
+			// Bone transform -> Float value
 			{
 				TAttributeSetMap<FFloatAnimationAttribute>& BoneToFloatMap = *MakeAttributeSetMap<FFloatAnimationAttribute>(FAttributeSetMap::FConstructArgs(FullBodyBoneSet, FFloatAnimationAttribute::StaticStruct(), Allocator));
 
@@ -113,9 +114,29 @@ namespace UE::UAF::Tests
 
 				AddErrorIfFalse(BoneToFloatMap.GetValue<FFloatAnimationAttribute>(FAttributeSetIndex(2)).Value == Value2.Value, TEXT("Unexpected mapped value"));
 
+				// Copy
 				{
 					TAttributeSetMap<FFloatAnimationAttribute>& BoneToFloatMapCopy = *MakeAttributeSetMap<FFloatAnimationAttribute>(FAttributeSetMap::FConstructArgs(FullBodyBoneSet, FFloatAnimationAttribute::StaticStruct(), Allocator));
 					BoneToFloatMap.CopyTo(BoneToFloatMapCopy);
+
+					AddErrorIfFalse(!BoneToFloatMapCopy.IsEmpty(), TEXT("Attribute set map should not be empty"));
+					AddErrorIfFalse(BoneToFloatMapCopy.Num() == BoneToFloatMap.Num(), TEXT("Unexpected set map size"));
+					AddErrorIfFalse(BoneToFloatMapCopy.GetValueType() == BoneToFloatMap.GetValueType(), TEXT("Unexpected set map value type"));
+
+					AddErrorIfFalse(BoneToFloatMapCopy[FAttributeSetIndex(0)].Value == Value0.Value, TEXT("Unexpected mapped value"));
+					AddErrorIfFalse(BoneToFloatMapCopy[FAttributeSetIndex(1)].Value == Value1.Value, TEXT("Unexpected mapped value"));
+					AddErrorIfFalse(BoneToFloatMapCopy[FAttributeSetIndex(2)].Value == Value2.Value, TEXT("Unexpected mapped value"));
+
+					ReleaseAttributeSetMap(&BoneToFloatMapCopy);
+				}
+
+				// Duplicate
+				{
+					TAttributeSetMap<FFloatAnimationAttribute>& BoneToFloatMapCopy = *reinterpret_cast<TAttributeSetMap<FFloatAnimationAttribute>*>(BoneToFloatMap.Duplicate(Allocator));
+
+					AddErrorIfFalse(!BoneToFloatMapCopy.IsEmpty(), TEXT("Attribute set map should not be empty"));
+					AddErrorIfFalse(BoneToFloatMapCopy.Num() == BoneToFloatMap.Num(), TEXT("Unexpected set map size"));
+					AddErrorIfFalse(BoneToFloatMapCopy.GetValueType() == BoneToFloatMap.GetValueType(), TEXT("Unexpected set map value type"));
 
 					AddErrorIfFalse(BoneToFloatMapCopy[FAttributeSetIndex(0)].Value == Value0.Value, TEXT("Unexpected mapped value"));
 					AddErrorIfFalse(BoneToFloatMapCopy[FAttributeSetIndex(1)].Value == Value1.Value, TEXT("Unexpected mapped value"));
@@ -127,6 +148,7 @@ namespace UE::UAF::Tests
 				ReleaseAttributeSetMap(&BoneToFloatMap);
 			}
 
+			// Bone transform -> Bone transform value
 			{
 				TAttributeSetMap<FBoneTransformAnimationAttribute>& BoneToTransformMap = *MakeAttributeSetMap<FBoneTransformAnimationAttribute>(FAttributeSetMap::FConstructArgs(FullBodyBoneSet, FBoneTransformAnimationAttribute::StaticStruct(), Allocator));
 
@@ -147,9 +169,29 @@ namespace UE::UAF::Tests
 
 				AddErrorIfFalse(BoneToTransformMap.GetValue<FBoneTransformAnimationAttribute>(FAttributeSetIndex(2)).Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
 
+				// Copy
 				{
 					TAttributeSetMap<FBoneTransformAnimationAttribute>& BoneToTransformMapCopy = *MakeAttributeSetMap<FBoneTransformAnimationAttribute>(FAttributeSetMap::FConstructArgs(FullBodyBoneSet, FBoneTransformAnimationAttribute::StaticStruct(), Allocator));
 					BoneToTransformMap.CopyTo(BoneToTransformMapCopy);
+
+					AddErrorIfFalse(!BoneToTransformMapCopy.IsEmpty(), TEXT("Attribute set map should not be empty"));
+					AddErrorIfFalse(BoneToTransformMapCopy.Num() == BoneToTransformMap.Num(), TEXT("Unexpected set map size"));
+					AddErrorIfFalse(BoneToTransformMapCopy.GetValueType() == BoneToTransformMap.GetValueType(), TEXT("Unexpected set map value type"));
+
+					AddErrorIfFalse(BoneToTransformMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
+					AddErrorIfFalse(BoneToTransformMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
+					AddErrorIfFalse(BoneToTransformMapCopy[FAttributeSetIndex(2)].Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
+
+					ReleaseAttributeSetMap(&BoneToTransformMapCopy);
+				}
+
+				// Duplicate
+				{
+					TAttributeSetMap<FBoneTransformAnimationAttribute>& BoneToTransformMapCopy = *reinterpret_cast<TAttributeSetMap<FBoneTransformAnimationAttribute>*>(BoneToTransformMap.Duplicate(Allocator));
+
+					AddErrorIfFalse(!BoneToTransformMapCopy.IsEmpty(), TEXT("Attribute set map should not be empty"));
+					AddErrorIfFalse(BoneToTransformMapCopy.Num() == BoneToTransformMap.Num(), TEXT("Unexpected set map size"));
+					AddErrorIfFalse(BoneToTransformMapCopy.GetValueType() == BoneToTransformMap.GetValueType(), TEXT("Unexpected set map value type"));
 
 					AddErrorIfFalse(BoneToTransformMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
 					AddErrorIfFalse(BoneToTransformMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
@@ -161,6 +203,7 @@ namespace UE::UAF::Tests
 				ReleaseAttributeSetMap(&BoneToTransformMap);
 			}
 
+			// Bone transform -> String value
 			{
 				TAttributeSetMap<FStringAnimationAttribute>& BoneToStringMap = *MakeAttributeSetMap<FStringAnimationAttribute>(FAttributeSetMap::FConstructArgs(FullBodyBoneSet, FStringAnimationAttribute::StaticStruct(), Allocator));
 
@@ -181,9 +224,29 @@ namespace UE::UAF::Tests
 
 				AddErrorIfFalse(BoneToStringMap.GetValue<FStringAnimationAttribute>(FAttributeSetIndex(2)).Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
 
+				// Copy
 				{
 					TAttributeSetMap<FStringAnimationAttribute>& BoneToStringMapCopy = *MakeAttributeSetMap<FStringAnimationAttribute>(FAttributeSetMap::FConstructArgs(FullBodyBoneSet, FStringAnimationAttribute::StaticStruct(), Allocator));
 					BoneToStringMap.CopyTo(BoneToStringMapCopy);
+
+					AddErrorIfFalse(!BoneToStringMapCopy.IsEmpty(), TEXT("Attribute set map should not be empty"));
+					AddErrorIfFalse(BoneToStringMapCopy.Num() == BoneToStringMap.Num(), TEXT("Unexpected set map size"));
+					AddErrorIfFalse(BoneToStringMapCopy.GetValueType() == BoneToStringMap.GetValueType(), TEXT("Unexpected set map value type"));
+
+					AddErrorIfFalse(BoneToStringMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
+					AddErrorIfFalse(BoneToStringMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
+					AddErrorIfFalse(BoneToStringMapCopy[FAttributeSetIndex(2)].Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
+
+					ReleaseAttributeSetMap(&BoneToStringMapCopy);
+				}
+
+				// Duplicate
+				{
+					TAttributeSetMap<FStringAnimationAttribute>& BoneToStringMapCopy = *reinterpret_cast<TAttributeSetMap<FStringAnimationAttribute>*>(BoneToStringMap.Duplicate(Allocator));
+
+					AddErrorIfFalse(!BoneToStringMapCopy.IsEmpty(), TEXT("Attribute set map should not be empty"));
+					AddErrorIfFalse(BoneToStringMapCopy.Num() == BoneToStringMap.Num(), TEXT("Unexpected set map size"));
+					AddErrorIfFalse(BoneToStringMapCopy.GetValueType() == BoneToStringMap.GetValueType(), TEXT("Unexpected set map value type"));
 
 					AddErrorIfFalse(BoneToStringMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
 					AddErrorIfFalse(BoneToStringMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));

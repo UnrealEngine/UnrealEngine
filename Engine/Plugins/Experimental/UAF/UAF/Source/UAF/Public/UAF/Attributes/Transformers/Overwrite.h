@@ -18,22 +18,36 @@ namespace UE::UAF::Transformers
 	{
 		static UE_API FName TransformerName;
 
-		using FTransformFunc = void (*)(UE::UAF::FAttributeSetMap* SetMapA, const UE::UAF::FAttributeSetMap* SetMapB, float Alpha);
+		// If the output buffer is nullptr, an allocator is provided and the implementation is responsible for allocating the output buffer and returning it
+		// Note that the input/output buffers can be the same buffer
+		using FTransformSetMapFunc = void (*)(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+		using FTransformMapFunc = void (*)(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
 
 		// Overwrite attribute values
-		// overwrite(A, B, Alpha) -> A = (B * Alpha)
-		static UE_API void Apply(const FAttributeValueTransformerMapPtr& TransformerMap, FAttributeCollection& CollectionA, const FAttributeCollection& CollectionB, float Alpha);
+		// Output = overwrite(A, Alpha) -> Output = (A * Alpha)
+		// This function supports outputting to its input
+		static UE_API void Apply(const FAttributeValueTransformerMapPtr& TransformerMap, const FAttributeCollection& SourceCollection, float Alpha, FAttributeCollection& OutputCollection);
 	};
 
 	//////////////////////////////////////////////////////////////////////////
-	// Specific attribute value type specializations
+	// Engine built-in value type specializations
 
 	struct FOverwrite_BoneTransformAttribute
 	{
 		using TransformerType = FOverwrite;
 		using ValueType = FBoneTransformAnimationAttribute;
 
-		static void Transform(UE::UAF::FAttributeSetMap* SetMapA, const UE::UAF::FAttributeSetMap* SetMapB, float Alpha);
+		static void TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+		static void TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+	};
+
+	struct FOverwrite_FloatAttribute
+	{
+		using TransformerType = FOverwrite;
+		using ValueType = FFloatAnimationAttribute;
+
+		static void TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+		static void TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
 	};
 }
 

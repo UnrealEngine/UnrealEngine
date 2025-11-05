@@ -550,6 +550,11 @@ namespace Private
 		{
 			return Elements[Index];
 		}
+
+		bool IsSorted() const
+		{
+			return bSorted;
+		}
 	};
 }
 
@@ -800,43 +805,62 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 			Private::FBlendedCurveWrapper Curves;
 			CompressedData.CurveCompressionCodec->DecompressCurves(CompressedData, Curves, ExtractionContext.CurrentTime);
 
-			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-			TAttributeSetMap<FFloatAnimationAttribute>* FloatAttributes = OutCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey);
-			if (FloatAttributes != nullptr && !FloatAttributes->IsEmpty())
+			const int32 NumDecompressedCurves = Curves.Num();
+			if (NumDecompressedCurves != 0)
 			{
-				// Extract our set defined floats out into our set map
-				const FAttributeTypedSetPtr& FloatSet = FloatAttributes->GetTypedSet();
+				ensureMsgf(Curves.IsSorted(), TEXT("Decompressed curves must be sorted"));
 
-				// TODO: We can perform a tape merge since both inputs are in sorted order (in reverse order since we remove values from our temp curve array)
-				
-				const int32 NumDecompressedCurves = Curves.Num();
-				for (int32 DecompressedCurveIndex = NumDecompressedCurves - 1; DecompressedCurveIndex >= 0; --DecompressedCurveIndex)
+				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
+				TAttributeSetMap<FFloatAnimationAttribute>* FloatAttributes = OutCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey);
+				TAttributeMap<FFloatAnimationAttribute>* FloatMap = nullptr;
+
+				if (FloatAttributes != nullptr && !FloatAttributes->IsEmpty())
 				{
-					const FName CurveName = Curves[DecompressedCurveIndex].Name;
+					// Extract our set defined floats out into our set map
+					const FAttributeTypedSetPtr& FloatSet = FloatAttributes->GetTypedSet();
 
-					if (const FAttributeBindingIndex BindingIndex = FloatSet->FindBindingIndex(CurveName))
+					// TODO: We can perform a tape merge since both inputs are in sorted order (in reverse order since we remove values from our temp curve array)
+
+					for (int32 DecompressedCurveIndex = 0; DecompressedCurveIndex < NumDecompressedCurves; ++DecompressedCurveIndex)
 					{
-						// This curve is mapped within our binding, it is statically defined
-						if (const FAttributeSetIndex AttributeIndex = FloatSet->GetIndex(BindingIndex))
+						const UE::Anim::FCurveElement& CurveElement = Curves[DecompressedCurveIndex];
+
+						if (const FAttributeBindingIndex BindingIndex = FloatSet->FindBindingIndex(CurveElement.Name))
 						{
-							// This curve is within our current named set, keep it
-							(*FloatAttributes)[AttributeIndex].Value = Curves[DecompressedCurveIndex].Value;
+							// This curve is mapped within our binding, it is statically defined
+							if (const FAttributeSetIndex AttributeIndex = FloatSet->GetIndex(BindingIndex))
+							{
+								// This curve is within our current named set, keep it
+								(*FloatAttributes)[AttributeIndex].Value = CurveElement.Value;
+							}
+							else
+							{
+								// This curve is stripped and isn't within our current named set
+							}
 						}
 						else
 						{
-							// This curve is stripped and isn't within our current named set
+							// This curve isn't mapped within our binding, it is dynamically defined
+							if (FloatMap == nullptr)
+							{
+								FloatMap = OutCollection.AddMap<FFloatAnimationAttribute>();
+							}
+
+							FloatMap->Append(CurveElement.Name, FFloatAnimationAttribute{ CurveElement.Value });
 						}
 					}
-					else
-					{
-						// This curve isn't mapped within our binding, it is dynamically defined
+				}
+				else
+				{
+					// We have no float attributes within our named set, everything is dynamically defined
+					FloatMap = OutCollection.AddMap<FFloatAnimationAttribute>();
 
-						// TODO: Append dynamic attribute
+					for (int32 DecompressedCurveIndex = 0; DecompressedCurveIndex < NumDecompressedCurves; ++DecompressedCurveIndex)
+					{
+						FloatMap->Append(Curves[DecompressedCurveIndex].Name, FFloatAnimationAttribute{ Curves[DecompressedCurveIndex].Value });
 					}
 				}
 			}
-
-			// TODO: Append our dynamic float values (could do it in loop above, one value at a time)
 		}
 	}
 }
@@ -909,8 +933,8 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 			return;
 		}
 
-		FAttributeNamedSetPtr NamedSet = VMContext.GetNamedSet();
-		FAttributeTypedSetPtr BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FAttributeNamedSetPtr& NamedSet = VMContext.GetNamedSet();
+		const FAttributeTypedSetPtr BoneTypedSet = NamedSet->FindTypedSet<FBoneTransformAnimationAttribute>();
 
 		for (const TPair<FAnimationAttributeIdentifier, FAttributeCurve>& BakedAttribute : AnimSequence->AttributeCurves)
 		{
@@ -924,21 +948,20 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 				if (BoneTypedSet && BoneTypedSet->GetIndex(BoneBindingIndex).IsValid())
 				{
 					// Our parent bone is present within the current named set
-					if (FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
-					{
-						const FName AttributeName = BakedAttribute.Key.GetName();
+					const FName AttributeName = BakedAttribute.Key.GetName();
 
+					if (const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
+					{
 						if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 						{
 							// This attribute is present within the current named set
 
 							FAttributeSetMap* SetMap = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
 							checkf(SetMap != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
-							checkf(SetMap->GetValueType() == AttributeType, TEXT("Attribute type does not match the set map"));
 
-							SetMap->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* SetType, uint8* OutValuePtr)
+							SetMap->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
 								{
-									BakedAttribute.Value.EvaluateToPtr(SetType, ExtractionContext.CurrentTime, OutValuePtr);
+									BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 								});
 						}
 						else
@@ -949,8 +972,12 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					else
 					{
 						// This attribute type is unknown within our binding, it is dynamic
+						FAttributeMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
 
-						// TODO: Append dynamic attribute
+						AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+							{
+								BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
+							});
 					}
 				}
 				else
@@ -961,22 +988,22 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 			else
 			{
 				// This attribute isn't attached to a bone
+				// These are not currently supported by AnimBP nor UAF
+#if 0
+				const FName AttributeName = BakedAttribute.Key.GetName();
 
-				if (FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
+				if (const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet(AttributeType))
 				{
-					const FName AttributeName = BakedAttribute.Key.GetName();
-
 					if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 					{
 						// This attribute is present within the current named set
 
 						FAttributeSetMap* SetMap = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
 						checkf(SetMap != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
-						checkf(SetMap->GetValueType() == AttributeType, TEXT("Attribute type does not match the set map"));
 
-						SetMap->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* SetType, uint8* OutValuePtr)
+						SetMap->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
 							{
-								BakedAttribute.Value.EvaluateToPtr(SetType, ExtractionContext.CurrentTime, OutValuePtr);
+								BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 							});
 					}
 					else
@@ -987,9 +1014,14 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 				else
 				{
 					// This attribute type is unknown within our binding, it is dynamic
+					FAttributeMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
 
-					// TODO: Append dynamic attribute
+					AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+						{
+							BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
+						});
 				}
+#endif
 			}
 		}
 	}

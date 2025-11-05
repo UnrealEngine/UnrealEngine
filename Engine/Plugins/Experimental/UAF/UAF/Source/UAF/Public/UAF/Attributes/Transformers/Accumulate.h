@@ -18,22 +18,35 @@ namespace UE::UAF::Transformers
 	{
 		static UE_API FName TransformerName;
 
-		using FTransformFunc = void (*)(UE::UAF::FAttributeSetMap* SetMapA, const UE::UAF::FAttributeSetMap* SetMapB, float Alpha);
+		// If the output buffer is nullptr, an allocator is provided and the implementation is responsible for allocating the output buffer and returning it
+		using FTransformSetMapFunc = void (*)(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+		using FTransformMapFunc = void (*)(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
 
 		// Accumulate attribute values
-		// accumulate(A, B, Alpha) -> A += (B * Alpha)
-		static UE_API void Apply(const FAttributeValueTransformerMapPtr& TransformerMap, FAttributeCollection& CollectionA, const FAttributeCollection& CollectionB, float Alpha);
+		// Output = accumulate(A, B, Alpha) -> Output = A + (B * Alpha)
+		// This function supports outputting to either input
+		static UE_API void Apply(const FAttributeValueTransformerMapPtr& TransformerMap, const FAttributeCollection& CollectionA, const FAttributeCollection& CollectionB, float Alpha, FAttributeCollection& OutputCollection);
 	};
 
 	//////////////////////////////////////////////////////////////////////////
-	// Specific attribute value type specializations
+	// Engine built-in value type specializations
 
 	struct FAccumulate_BoneTransformAttribute
 	{
 		using TransformerType = FAccumulate;
 		using ValueType = FBoneTransformAnimationAttribute;
 
-		static void Transform(UE::UAF::FAttributeSetMap* SetMapA, const UE::UAF::FAttributeSetMap* SetMapB, float Alpha);
+		static void TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+		static void TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+	};
+
+	struct FAccumulate_FloatAttribute
+	{
+		using TransformerType = FAccumulate;
+		using ValueType = FFloatAnimationAttribute;
+
+		static void TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+		static void TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
 	};
 }
 
