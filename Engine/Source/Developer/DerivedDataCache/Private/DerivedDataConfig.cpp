@@ -365,10 +365,10 @@ bool TryFindCacheGraphConfig(FStringView GraphNameOrConfig, FStringBuilderBase& 
 	// UE_DEPRECATED(5.8, "Remove the LegacyConfig block after the standard deprecation period.")
 	if (FString LegacyConfig; !GraphName.IsEmpty() && GConfig->GetString(*WriteToString<64>(GraphName), TEXT("Root"), LegacyConfig, GEngineIni))
 	{
-		//UE_LOGFMT(LogDerivedDataCache, Warning,
-		//	"Configuring cache graph '{Graph}' in config section [{Graph}] of the '{Config}' config is deprecated. "
-		//	"Migrate the configuration to the [DerivedDataCacheGraphs] section of the '{Config}' config.",
-		//	("Graph", GraphNameOrConfig), ("Config", GEngineIni));
+		UE_LOGFMT(LogDerivedDataCache, Warning,
+			"Configuring cache graph '{Graph}' in config section [{Graph}] of the '{Config}' config is deprecated. "
+			"Migrate the configuration to the [DerivedDataCacheGraphs] section of the '{Config}' config.",
+			("Graph", GraphNameOrConfig), ("Config", GEngineIni));
 		Config::FConfigBuilder Builder(OutConfig);
 		return TryConvertLegacyCacheGraphConfig(GraphName, TEXTVIEW("Root"), LegacyConfig, Builder);
 	}
@@ -463,10 +463,10 @@ bool FCacheStoreConfigBuilder::TryQuery(FStringView StoreName, FStringView Graph
 	FString LegacyConfig;
 	if (!GraphName.IsEmpty() && GConfig->GetString(*WriteToString<64>(GraphName), *WriteToString<64>(StoreName), LegacyConfig, GEngineIni))
 	{
-		//UE_CLOGFMT(bLogLegacyConfig, LogDerivedDataCache, Warning,
-		//	"Configuring cache store '{Store}' in config section [{Graph}] of the '{Config}' config is deprecated. "
-		//	"Migrate the configuration to the [DerivedDataCacheStores] section of the '{Config}' config.",
-		//	("Graph", GraphNameOrConfig), ("Store", StoreName), ("Config", GEngineIni));
+		UE_CLOGFMT(bLogLegacyConfig, LogDerivedDataCache, Warning,
+			"Configuring cache store '{Store}' in config section [{Graph}] of the '{Config}' config is deprecated. "
+			"Migrate the configuration to the [DerivedDataCacheStores] section of the '{Config}' config.",
+			("Graph", GraphNameOrConfig), ("Store", StoreName), ("Config", GEngineIni));
 		return TryBuild(StoreName, LegacyConfig);
 	}
 
