@@ -5,7 +5,6 @@
 #include "PCGDataVisualizationRegistry.h"
 #include "PCGGraphExecutionRegistry.h"
 #include "Data/Registry/PCGDataTypeRegistry.h"
-#include "Data/Registry/PCGDataViewRegistry.h"
 #include "Data/Registry/PCGGetDataFunctionRegistry.h"
 #include "Hash/PCGObjectHash.h"
 #include "Metadata/Accessors/PCGAttributeAccessorFactory.h"
@@ -60,9 +59,6 @@ public:
 	static const FPCGGraphExecutionRegistry& GetConstGraphExecutionRegistry() { return GetPCGModuleChecked().GraphExecutionRegistry; }
 	static FPCGGraphExecutionRegistry& GetGraphExecutionRegistry() { return GetPCGModuleChecked().GraphExecutionRegistry; }
 
-	PCG_API static const FPCGDataViewRegistry& GetConstPCGDataViewRegistry() { return GetPCGModuleChecked().DataViewRegistry; }
-	PCG_API static FPCGDataViewRegistry& GetMutablePCGDataViewRegistry() { return GetPCGModuleChecked().DataViewRegistry; }
-
 #if WITH_EDITOR
 	static const FPCGObjectHashFactory& GetConstObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
 	static FPCGObjectHashFactory& GetMutableObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
@@ -88,7 +84,6 @@ private:
 	FPCGAttributeAccessorFactory AttributeAccessorFactory;
 	FPCGDataTypeRegistry DataTypeRegistry;
 	FPCGGraphExecutionRegistry GraphExecutionRegistry;
-	FPCGDataViewRegistry DataViewRegistry;
 
 #if WITH_EDITOR
 	FPCGObjectHashFactory ObjectHashFactory;
