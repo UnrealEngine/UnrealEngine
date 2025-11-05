@@ -1194,6 +1194,12 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusive
 		return FLearningAgentsActionSchemaElement();
 	}
 
+	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(Names))
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteActionFromArrayViews: Names contain duplicates."));
+		return FLearningAgentsActionSchemaElement();
+	}
+
 	TArray<float, TInlineAllocator<16>> NormalizedPriorProbabilities;
 	NormalizedPriorProbabilities.Init(NameNum == 0 ? 0.0f : 1.0f / NameNum, NameNum);
 	for (int32 Idx = 0; Idx < PriorProbabilities.Num(); Idx++)
@@ -1308,6 +1314,12 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusive
 	if (NameNum == 0)
 	{
 		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Specifying zero-sized Named Inclusive Discrete Action."));
+	}
+
+	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(Names))
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Names contain duplicates."));
+		return FLearningAgentsActionSchemaElement();
 	}
 
 	TArray<float, TInlineAllocator<16>> NormalizedPriorProbabilities;

@@ -761,6 +761,12 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyName
 		return FLearningAgentsObservationSchemaElement();
 	}
 
+	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteObservationFromArrayView: Element Names contain duplicates."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+
 	return { Schema->ObservationSchema.CreateNamedDiscreteExclusive({ ElementNames }, Tag) };
 }
 
@@ -780,6 +786,12 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyName
 	if (ElementNames.Num() == 0)
 	{
 		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteObservationFromArrayView: Specifying zero-sized Named Inclusive Discrete Observation."));
+	}
+
+	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteObservationFromArrayView: Element Names contain duplicates."));
+		return FLearningAgentsObservationSchemaElement();
 	}
 
 	return { Schema->ObservationSchema.CreateNamedDiscreteInclusive({ ElementNames }, Tag) };
