@@ -99,4 +99,8 @@ private:
 	/** Array of field owner types (eg, UMyClass, FMyStruct, etc) that should have fields within them included or excluded in the current gather */
 	TArray<const UStruct*> FieldOwnerTypesToInclude;
 	TArray<const UStruct*> FieldOwnerTypesToExclude;
+
+	/** Array of field outer types (eg, FProperty, UFunction, UScriptStruct, etc) of fields that should be included or excluded in the current gather */
+	TArray<const UStruct*> FieldOuterTypesToInclude;
+	TArray<const UStruct*> FieldOuterTypesToExclude;
 };

@@ -306,6 +306,14 @@ struct FGatherTextFromMetaDataConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "MetaData")
 	TArray<FString> FieldOwnerTypesToExclude;
 
+	/** List of outer types (eg, Property, Function, ScriptStruct, etc) of fields that should be included in the gather, or empty to include everything. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData")
+	TArray<FString> FieldOuterTypesToInclude;
+
+	/** List of outer types (eg, Property, Function, ScriptStruct, etc) of fields that should be excluded from the gather. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData")
+	TArray<FString> FieldOuterTypesToExclude;
+
 	/* If enabled, data that is specified as editor-only may be processed for gathering. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	bool ShouldGatherFromEditorOnlyData;

@@ -458,6 +458,16 @@ namespace LocalizationConfigurationScript
 				ConfigSection.Add(TEXT("FieldOwnerTypesToExclude"), FieldOwnerTypeToExclude);
 			}
 
+			// Field Outer Type Filters
+			for (const FString& FieldOuterTypeToInclude : Target->Settings.GatherFromMetaData.FieldOuterTypesToInclude)
+			{
+				ConfigSection.Add(TEXT("FieldOuterTypesToInclude"), FieldOuterTypeToInclude);
+			}
+			for (const FString& FieldOuterTypeToExclude : Target->Settings.GatherFromMetaData.FieldOuterTypesToExclude)
+			{
+				ConfigSection.Add(TEXT("FieldOuterTypesToExclude"), FieldOuterTypeToExclude);
+			}
+
 			ConfigSection.Add( TEXT("ShouldGatherFromEditorOnlyData"), Target->Settings.GatherFromMetaData.ShouldGatherFromEditorOnlyData ? TEXT("true") : TEXT("false") );
 
 			Script.AddGatherTextStep(GatherTextStepIndex++, MoveTemp(ConfigSection));

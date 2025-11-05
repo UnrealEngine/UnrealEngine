@@ -299,6 +299,69 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		GetFieldOwnerTypesArrayFromConfig(TEXT("FieldOwnerTypesToExclude"), FieldOwnerTypesToExclude);
 	}
 
+	// FieldOuterTypesToInclude/FieldOuterTypesToExclude
+	{
+		auto GetFieldOuterTypesArrayFromConfig = [this, &SectionName, &GatherTextConfigPath](const TCHAR* InConfigKey, TArray<const UStruct*>& OutFieldOuterTypes)
+		{
+			TArray<FString> FieldOuterTypeStrs;
+			GetStringArrayFromConfig(*SectionName, InConfigKey, FieldOuterTypeStrs, GatherTextConfigPath);
+
+			if (FieldOuterTypeStrs.Num() == 0)
+			{
+				return;
+			}
+
+			TArray<const UStruct*> AllFieldOuterClassTypes;
+			TArray<const UStruct*> AllFieldOuterScriptStructTypes;
+			GetObjectsOfClass(UClass::StaticClass(), (TArray<UObject*>&)AllFieldOuterClassTypes, false);
+			GetObjectsOfClass(UScriptStruct::StaticClass(), (TArray<UObject*>&)AllFieldOuterScriptStructTypes, false);
+
+			for (const FString& FieldOuterTypeStr : FieldOuterTypeStrs)
+			{
+				const bool bIsWildcard = FieldOuterTypeStr.Contains(TEXT("*")) || FieldOuterTypeStr.Contains(TEXT("?"));
+				if (bIsWildcard)
+				{
+					auto AddFieldOuterTypesMatchingWildcard = [&FieldOuterTypeStr, &OutFieldOuterTypes](const TArray<const UStruct*>& AllFieldOuterTypes)
+					{
+						for (const UStruct* Candidate : AllFieldOuterTypes)
+						{
+							if (Candidate->GetName().MatchesWildcard(FieldOuterTypeStr))
+							{
+								OutFieldOuterTypes.Add(Candidate);
+							}
+						}
+					};
+					AddFieldOuterTypesMatchingWildcard(AllFieldOuterClassTypes);
+					AddFieldOuterTypesMatchingWildcard(AllFieldOuterScriptStructTypes);
+				}
+				else
+				{
+					const UStruct* OuterType = FindFirstObject<UStruct>(*FieldOuterTypeStr, EFindFirstObjectOptions::EnsureIfAmbiguous);
+					if (!OuterType)
+					{
+						UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Warning, "Field Outer Type {fieldOuter} not found (from {config} in section {section})",
+							("fieldOuter", *FieldOuterTypeStr),
+							("config", InConfigKey),
+							("section", *SectionName),
+							("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+						);
+						continue;
+					}
+
+					OutFieldOuterTypes.Add(OuterType);
+
+					if (const UClass* OuterClass = Cast<UClass>(OuterType))
+					{
+						GetDerivedClasses(OuterClass, (TArray<UClass*>&)OutFieldOuterTypes);
+					}
+				}
+			}
+		};
+
+		GetFieldOuterTypesArrayFromConfig(TEXT("FieldOuterTypesToInclude"), FieldOuterTypesToInclude);
+		GetFieldOuterTypesArrayFromConfig(TEXT("FieldOuterTypesToExclude"), FieldOuterTypesToExclude);
+	}
+
 	FGatherParameters Arguments;
 	GetStringArrayFromConfig(*SectionName, TEXT("InputKeys"), Arguments.InputKeys, GatherTextConfigPath);
 	GetStringArrayFromConfig(*SectionName, TEXT("OutputNamespaces"), Arguments.OutputNamespaces, GatherTextConfigPath);
@@ -474,7 +537,36 @@ bool UGatherTextFromMetaDataCommandlet::ShouldGatherFromField(const FieldType* F
 		return true;
 	};
 
-	return (!bIsEditorOnly || ShouldGatherFromEditorOnlyData) && ShouldGatherFieldByType() && ShouldGatherFieldByOwnerType();
+	auto ShouldGatherFieldByOuterType = [this, Field]()
+	{
+		if (FieldOuterTypesToInclude.Num() == 0 && FieldOuterTypesToExclude.Num() == 0)
+		{
+			return true;
+		}
+
+		UObject* FieldOuter = nullptr;
+		if constexpr (TIsDerivedFrom<FieldType, FField>::IsDerived)
+		{
+			FieldOuter = Field->GetOwnerUObject();
+		}
+		else
+		{
+			FieldOuter = Field->GetOuter();
+		}
+
+		if (FieldOuter)
+		{
+			if (const UStruct* FieldOuterType = Cast<UStruct>(FieldOuter))
+			{
+				return (FieldOuterTypesToInclude.Num() == 0 || FieldOuterTypesToInclude.Contains(FieldOuterType))
+					&& (FieldOuterTypesToExclude.Num() == 0 || !FieldOuterTypesToExclude.Contains(FieldOuterType));
+			}
+		}
+
+		return true;
+	};
+
+	return (!bIsEditorOnly || ShouldGatherFromEditorOnlyData) && ShouldGatherFieldByType() && ShouldGatherFieldByOwnerType() && ShouldGatherFieldByOuterType();
 }
 
 template <typename FieldType>
