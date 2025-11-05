@@ -72,7 +72,7 @@ void FGameInputBaseModule::StartupModule()
 
 #if GAME_INPUT_SUPPORT
 
-	UE_LOG(LogGameInput, Log, TEXT("Compiled using GameInput major Version: %d"), GAMEINPUT_API_VERSION);
+	UE_LOG(LogGameInput, Log, TEXT("Using GameInput Version: %d"), GAMEINPUT_API_VERSION);
 	
 #if PLATFORM_WINDOWS
 
@@ -81,8 +81,6 @@ void FGameInputBaseModule::StartupModule()
 		UE_LOG(LogGameInput, Warning, TEXT("[%hs] module is exiting because a valid GameInput version is not installed. GameInput will not be initialized. Is it installed correctly?"), __func__);
 		return;
 	}
-
-	UE_LOG(LogGameInput, Log, TEXT("Executing with detected GameInput Version: %s"), *UE::GameInput::GetInstalledGameInputVersionInfoString());
 
 // Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' getting the GameInputCreate function
 #pragma warning(push)
@@ -168,7 +166,8 @@ void FGameInputBaseModule::ShutdownModule()
 #if PLATFORM_WINDOWS
 	FScopeLock Lock(&GameInputCreationLock);
 #endif
-	
+
+	// GGameInputInterface must be reset before we release the DLL handle
 	UE::GameInput::GGameInputInterface.Reset();	
 
 #endif // #if GAME_INPUT_SUPPORT

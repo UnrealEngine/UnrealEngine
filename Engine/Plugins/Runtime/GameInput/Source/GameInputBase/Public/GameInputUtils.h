@@ -16,16 +16,6 @@ namespace UE::GameInput
 	 */
 	GAMEINPUTBASE_API bool HasValidVersionOfGameInput();
 	
-	/**
-	* Returns a string which represents the version of Game Input that is installed on this machine. 
-	*/
-	GAMEINPUTBASE_API FString GetInstalledGameInputVersionInfoString();
-	
-	/**
-	* Returns a string which represents the min required version of Game Input needed to run the engine.
-	*/
-	GAMEINPUTBASE_API FString GetMinVersionOfGameInputRedistString();
-	
 	GAMEINPUTBASE_API FString LexToString(IGameInputDevice* Device);
 	
 	GAMEINPUTBASE_API FString LexToString(GameInputDeviceStatus DeviceStatus);
