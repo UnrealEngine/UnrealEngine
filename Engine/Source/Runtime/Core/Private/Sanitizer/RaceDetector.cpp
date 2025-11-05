@@ -1530,6 +1530,9 @@ namespace UE::Sanitizer::RaceDetector {
 			return true;
 		}
 		
+		// Needed to avoid race with ToggleRaceDetection
+		UE::TUniqueLock ScopeLock(Mutex);
+
 		UnhookInstrumentation();
 
 		ResetShadow();
@@ -1546,8 +1549,9 @@ namespace UE::Sanitizer::RaceDetector {
 		if (ContextTLSIndex != UINT32_MAX)
 		{
 			ReleaseCurrentContext();
-			FPlatformTLS::FreeTlsSlot(ContextTLSIndex);
-			ContextTLSIndex = UINT32_MAX;
+
+			// Because we unhooked the detoured function doesn't mean there isn't a call still inside one.
+			// We have no choice but to leak the context tls to avoid crashes if that ever happens.
 		}
 
 		bRuntimeInitialized = false;
@@ -1583,6 +1587,11 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 			// Need to take the mutex during reset shadow since we're unhooking and rehooking instrumentation, which is not thread-safe.
 			UE::TUniqueLock ScopeLock(Mutex);
+
+			if (!bRuntimeInitialized)
+			{
+				return;
+			}
 
 			FContext& Context = EnsureCurrentContext();
 

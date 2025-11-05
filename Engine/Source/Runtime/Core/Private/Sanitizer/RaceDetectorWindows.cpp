@@ -827,6 +827,10 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to change page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
 		}
 
+		// Make sure there is no jmp left, equivalent to deactivation.
+		// This is actually atomic and won't cause any crashes during the transition.
+		*(uint16*)ThunkFunctionStart = 0x9066; /* Replace by 2-byte NOP */
+
 		// Restore all the NOPs that were overwritten
 		memset(PrefixStart, 0x90, INSTRUMENTATION_HOTPATCH_PREFIX_NOPS);
 
@@ -876,7 +880,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		}
 		else
 		{
-			// This is actually atomic a wont cause any crashes during the transition.
+			// This is actually atomic and won't cause any crashes during the transition.
 			*(uint16*)ThunkFunctionStart = 0x9066; /* Replace by 2-byte NOP */
 		}
 
