@@ -357,7 +357,7 @@ void UMeshPaintModeSubsystem::ImportMeshPaintTextureFromVertexColors(UMeshCompon
 	FImage ConvertedImage;
 	ResultImage.CopyTo(ConvertedImage, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
 
-	UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent->GetOutermost());
+	UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
 	NewTexture->Source.Init(ConvertedImage);
 	NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
 	NewTexture->UpdateResource();

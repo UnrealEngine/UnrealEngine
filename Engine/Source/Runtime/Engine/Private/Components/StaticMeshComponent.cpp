@@ -775,7 +775,7 @@ static UTexture* RecreateMeshPaintTexture(UTexture* InTexture, UPrimitiveCompone
 	FImage Image;
 	if (InTexture->Source.GetMipImage(Image, 0))
 	{
-		NewTexture = NewObject<UMeshPaintVirtualTexture>(InComponent->GetOutermost());
+		NewTexture = NewObject<UMeshPaintVirtualTexture>(InComponent);
 		NewTexture->Source.Init(Image);
 		NewTexture->OwningComponent = MakeWeakObjectPtr(InComponent);
 		NewTexture->UpdateResource();
@@ -3731,7 +3731,7 @@ void FStaticMeshComponentLODInfo::ExportText(FString& ValueStr)
 		ValueStr += FString::Printf(TEXT("(Normal=(X=%f,Y=%f,Z=%f,W=%f),"), Vert.Normal.X, Vert.Normal.Y, Vert.Normal.Z, Vert.Normal.W);
 		ValueStr += FString::Printf(TEXT("(Color=(B=%d,G=%d,R=%d,A=%d))"), Vert.Color.B, Vert.Color.G, Vert.Color.R, Vert.Color.A);
 
-		// Seperate each vertex entry with a comma
+		// Separate each vertex entry with a comma
 		if ((i + 1) != PaintedVertices.Num())
 		{
 			ValueStr += TEXT(",");

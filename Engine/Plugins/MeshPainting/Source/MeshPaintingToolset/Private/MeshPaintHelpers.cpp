@@ -101,7 +101,7 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 		const uint32 TextureSize = StaticMeshComponent->GetMeshPaintTextureResolution();
 		const uint32 TextureNumMips = FMath::FloorLog2(TextureSize) + 1;
 
-		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent->GetOutermost());
+		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
 		NewTexture->Source.Init(TextureSize, TextureSize, 1, TextureNumMips, TSF_BGRA8);
 		NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
 		NewTexture->UpdateResource();
@@ -116,7 +116,7 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 	{
 		StaticMeshComponent->Modify();
 
-		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent->GetOutermost());
+		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
 		NewTexture->Source.Init(InImage);
 		NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
 		NewTexture->UpdateResource();
@@ -1742,7 +1742,7 @@ TCHAR const* FMeshPaintToolSettingHelpers::GetCacheIdentifier()
 void FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
 {
 	// Properties are saved in a cache on the class CDO. 
-	// So we need to iterate the class structure and save for each class in the hierachy.
+	// So we need to iterate the class structure and save for each class in the hierarchy.
 	// That way classes that share a base class will both use the same cache for their shared properties.
 	// Specifically we keep the same base class brush settings when switching between the different painting tools.
 	const FString CacheIdentifier(GetCacheIdentifier());
@@ -1767,7 +1767,7 @@ void FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(UInteractiveTo
 
 void FMeshPaintToolSettingHelpers::RestorePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
 {
-	// Restore from leaf class down the hierachy, with each base class overriding what was written before.
+	// Restore from leaf class down the hierarchy, with each base class overriding what was written before.
 	const FString CacheIdentifier(GetCacheIdentifier());
 	InProperties->RestoreProperties(InTool, CacheIdentifier);
 
