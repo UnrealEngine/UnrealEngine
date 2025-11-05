@@ -111,6 +111,11 @@ FText UPCGExtractAttributeSettings::GetNodeTooltipText() const
 }
 #endif // WITH_EDITOR
 
+FString UPCGExtractAttributeSettings::GetAdditionalTitleInformation() const
+{
+	return FString::Printf(TEXT("%s -> %s"), *InputSource.ToString(), *OutputAttributeName.ToString());
+}
+
 FPCGElementPtr UPCGExtractAttributeSettings::CreateElement() const
 {
 	return MakeShared<FPCGExtractAttributeElement>();
