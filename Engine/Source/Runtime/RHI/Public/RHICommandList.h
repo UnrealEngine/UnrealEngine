@@ -1908,6 +1908,16 @@ FRHICOMMAND_MACRO(FRHICommandSetStreamSource)
 		, VertexBuffer(InVertexBuffer)
 		, Offset(InOffset)
 	{
+#if UE_TEMP_RHI_BUFFER_DEBUG_REF_COUNT
+		if (VertexBuffer)
+		{
+			const int32 DebugRefCount = ++VertexBuffer->TEMP_DebugRefCount;
+			if (DebugRefCount <= 0)
+			{
+				LowLevelFatalError(TEXT("TEMP_DebugRefCount started without enough refs: %d"), DebugRefCount);
+			}
+		}
+#endif
 	}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };

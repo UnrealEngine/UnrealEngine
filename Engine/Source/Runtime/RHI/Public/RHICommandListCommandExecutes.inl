@@ -160,6 +160,16 @@ void FRHICommandSetStreamSource::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(SetStreamSource);
 	INTERNAL_DECORATOR(RHISetStreamSource)(StreamIndex, VertexBuffer, Offset);
+#if UE_TEMP_RHI_BUFFER_DEBUG_REF_COUNT
+	if (VertexBuffer)
+	{
+		const int32 DebugRefCount = --VertexBuffer->TEMP_DebugRefCount;
+		if (DebugRefCount < 0)
+		{
+			LowLevelFatalError(TEXT("TEMP_DebugRefCount finished without enough refs: %d"), DebugRefCount);
+		}
+	}
+#endif
 }
 
 void FRHICommandSetViewport::Execute(FRHICommandListBase& CmdList)
