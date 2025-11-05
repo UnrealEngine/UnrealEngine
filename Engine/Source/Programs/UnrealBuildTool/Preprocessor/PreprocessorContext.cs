@@ -8,7 +8,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Represents a context that the preprocessor is working in. Used to form error messages, and determine things like the __FILE__ and __LINE__ directives.
 	/// </summary>
-	abstract class PreprocessorContext
+	abstract public class PreprocessorContext
 	{
 		/// <summary>
 		/// The outer context

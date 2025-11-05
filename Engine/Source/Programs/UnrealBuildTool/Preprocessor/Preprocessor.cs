@@ -16,7 +16,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Exception class for the preprocessor, which contains the file and position of the code causing an error
 	/// </summary>
-	class PreprocessorException : Exception
+	public class PreprocessorException : Exception
 	{
 		/// <summary>
 		/// The context when the error was encountered
