@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGSettings.h"
+#include "Data/PCGTextureData.h"
 
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -40,9 +41,31 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable))
 	TEnumAsByte<enum ESceneCaptureSource> CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
 
+	/** Only capture actors and primitive components that have tags listed in Included Tags. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable))
+	bool bOnlyCaptureContentMatchingIncludedTags = false;
+
+	// @todo_pcg: Allow overriding this array when array overrides are supported.
+	/** Tags to match against actors/components when selecting for inclusion in the scene capture. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOnlyCaptureContentMatchingIncludedTags", EditConditionHides))
+	TArray<FName> IncludedTags;
+
+	// @todo_pcg: Allow overriding this array when array overrides are supported.
+	/** Tags to match against actors/components when selecting for exclusion from the scene capture. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
+	TArray<FName> ExcludedTags;
+
+	/** Exclude content created from PCG. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", DisplayName = "Exclude PCG Content", meta = (PCG_Overridable))
+	bool bExcludePCGContent = true;
+
 	/** Size of a texel in the render target in world units (cm). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(UIMin = "1.0", ClampMin = "1.0", PCG_Overridable))
 	float TexelSize = 50.0f;
+
+	/** Method used to determine the value for a sample based on the value of nearby texels. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 
 	/** Skip CPU readback during initialization of the render target data. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
