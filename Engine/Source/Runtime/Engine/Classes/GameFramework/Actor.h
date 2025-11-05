@@ -305,6 +305,7 @@ public:
 
 #if WITH_EDITOR
 	virtual bool ShouldDuplicateInPIE() const { return !bIgnoreInPIE; }
+	virtual bool ShouldForceDuplicateInPIE() const { return bForceDuplicateInPIE; }
 #endif
 
 private:
@@ -359,6 +360,9 @@ public:
 	/** Experimental: this will force this actor to be ignored in PIE, will not work if the actor has references to other actors without the flag set, use with care. */
 	UPROPERTY(Transient)
 	uint8 bIgnoreInPIE : 1;
+
+	UPROPERTY(Transient)
+	uint8 bForceDuplicateInPIE : 1;
 
 private:
 #endif
