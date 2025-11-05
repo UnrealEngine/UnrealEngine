@@ -246,8 +246,8 @@ public:
 
 	void GetVisibleTimelineIndexes(TSet<uint32>& OutSet) const;
 
-	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime);
-	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime);
+	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime);
+	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime);
 
 private:
 	void CreateThreadGroupsMenu(FMenuBuilder& MenuBuilder);

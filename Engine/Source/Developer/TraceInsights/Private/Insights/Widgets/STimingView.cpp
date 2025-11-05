@@ -96,6 +96,38 @@
 
 #define INSIGHTS_ACTIVATE_BENCHMARK 0
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FScopedLog
+{
+public:
+	FScopedLog(const TCHAR* InName, double InMinDuration = 0.001)
+		: Name(InName), MinDuration(InMinDuration)
+	{
+		Stopwatch.Start();
+	}
+
+	~FScopedLog()
+	{
+		Stopwatch.Stop();
+		const double Duration = Stopwatch.GetAccumulatedTime();
+		if (Duration > MinDuration)
+		{
+			UE_LOG(LogTimingProfiler, Log, TEXT("%s took %.3f seconds."), Name, Duration);
+		}
+	}
+
+private:
+	UE::Insights::FStopwatch Stopwatch;
+	const TCHAR* Name;
+	double MinDuration = 0.0;
+};
+
+#define INSIGHTS_SCOPED_LOG(Name) \
+	FScopedLog ScopedLog(TEXT(#Name));
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 const TCHAR* GetFileActivityTypeName(TraceServices::EFileActivityType Type);
 uint32 GetFileActivityTypeColor(TraceServices::EFileActivityType Type);
 
@@ -4049,7 +4081,7 @@ void STimingView::SelectHoveredTimingTrack()
 
 void STimingView::SelectHoveredTimingEvent()
 {
-	SelectTimingEvent(HoveredEvent, true, false);
+	SelectTimingEvent(HoveredEvent, false, false);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5567,6 +5599,8 @@ void STimingView::ClearRelations()
 
 void STimingView::FindFirstEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindFirstEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
@@ -5579,6 +5613,8 @@ void STimingView::FindFirstEvent(bool bUseCustomFilter)
 
 void STimingView::FindPrevEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindPrevEvent);
+
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double StartTime = SelectedEvent.IsValid() ? SelectedEvent->GetStartTime() : std::numeric_limits<double>::max();
 
@@ -5622,6 +5658,8 @@ void STimingView::FindPrevEvent(bool bUseCustomFilter)
 
 void STimingView::FindNextEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindNextEvent);
+
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double StartTime = SelectedEvent.IsValid() ? SelectedEvent->GetStartTime() : std::numeric_limits<double>::lowest();
 
@@ -5665,6 +5703,8 @@ void STimingView::FindNextEvent(bool bUseCustomFilter)
 
 void STimingView::FindLastEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindLastEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
@@ -5677,26 +5717,31 @@ void STimingView::FindLastEvent(bool bUseCustomFilter)
 
 void STimingView::FindMaxEvent()
 {
+	INSIGHTS_SCOPED_LOG(FindMaxEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
 		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
 	}
 
+	const double MaxValidTime = Viewport.GetMaxValidTime();
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double CurrentDuration = -1.0;
 
 	TSharedPtr<FFilterConfigurator> Filter = QuickFindVm->GetFilterConfigurator();
 
-	auto EventFilter = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventFilter = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		return Duration > CurrentDuration;
 	};
 
-	auto EventMatched = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventMatched = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		CurrentDuration = Duration;
 	};
 
@@ -5730,26 +5775,31 @@ void STimingView::FindMaxEvent()
 
 void STimingView::FindMinEvent()
 {
+	INSIGHTS_SCOPED_LOG(FindMinEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
 		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
 	}
 
+	const double MaxValidTime = Viewport.GetMaxValidTime();
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double CurrentDuration = std::numeric_limits<double>::max();
 
 	TSharedPtr<FFilterConfigurator> Filter = QuickFindVm->GetFilterConfigurator();
 
-	auto EventFilter = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventFilter = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		return Duration < CurrentDuration;
 	};
 
-	auto EventMatched = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventMatched = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		CurrentDuration = Duration;
 	};
 
@@ -6015,7 +6065,9 @@ ETraceFrameType STimingView::GetFrameTypeToSnapTo()
 
 void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, bool bUseSelection)
 {
-	double IntervalStart = 0.0f;
+	INSIGHTS_SCOPED_LOG(FindEvent);
+
+	double IntervalStart = 0.0;
 	double IntervalEnd = std::numeric_limits<double>::max();
 
 	if (bUseSelection && SelectionEndTime > SelectionStartTime)
@@ -6024,7 +6076,10 @@ void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, boo
 		IntervalEnd = SelectionEndTime;
 	}
 
+	const double MaxValidTime = Viewport.GetMaxValidTime();
+
 	TSharedPtr<const ITimingEvent> TimingEvent;
+
 	// Create a temporary filter object using the TimerId and search range as filter criteria
 	MakeCustomFilterConfigurator(TimerId, IntervalStart, IntervalEnd);
 
@@ -6048,11 +6103,11 @@ void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, boo
 		break;
 	case ESelectEventType::Min:
 		SelectTimingEvent(nullptr, false, false);
-		TimingEvent = ThreadTimingSharedState->FindMinEventInstance(TimerId, IntervalStart, IntervalEnd);
+		TimingEvent = ThreadTimingSharedState->FindMinEventInstance(TimerId, IntervalStart, IntervalEnd, MaxValidTime);
 		break;
 	case ESelectEventType::Max:
 		SelectTimingEvent(nullptr, false, false);
-		TimingEvent = ThreadTimingSharedState->FindMaxEventInstance(TimerId, IntervalStart, IntervalEnd);
+		TimingEvent = ThreadTimingSharedState->FindMaxEventInstance(TimerId, IntervalStart, IntervalEnd, MaxValidTime);
 		break;
 	}
 
@@ -6122,4 +6177,5 @@ TSharedPtr<SLogView> STimingView::GetLogView() const
 } // namespace UE::Insights::TimingProfiler
 
 #undef INSIGHTS_ACTIVATE_BENCHMARK
+#undef INSIGHTS_SCOPED_LOG
 #undef LOCTEXT_NAMESPACE

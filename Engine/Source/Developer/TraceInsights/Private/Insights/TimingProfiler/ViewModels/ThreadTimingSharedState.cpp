@@ -1036,7 +1036,7 @@ void FThreadTimingSharedState::ToggleOptionState(const TCHAR* CommandName)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime)
+TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime)
 {
 	auto CompareAndAssignEvent = [](TSharedPtr<const ITimingEvent>& TimingEvent, TSharedPtr<const ITimingEvent>& TrackEvent)
 	{
@@ -1059,7 +1059,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(ui
 		const FCpuTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
-			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime);
+			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 			CompareAndAssignEvent(TimingEvent, TrackEvent);
 		}
 	}
@@ -1069,20 +1069,20 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(ui
 		const FCpuStackSampleTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
-			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime);
+			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 			CompareAndAssignEvent(TimingEvent, TrackEvent);
 		}
 	}
 
 	if (OldGpu1Track.IsValid() && OldGpu1Track->IsVisible())
 	{
-		TrackEvent = OldGpu1Track->FindMaxEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu1Track->FindMaxEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
 	}
 
 	if (OldGpu2Track.IsValid() && OldGpu2Track->IsVisible())
 	{
-		TrackEvent = OldGpu2Track->FindMaxEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu2Track->FindMaxEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
 	}
 
@@ -1091,7 +1091,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(ui
 		const FGpuQueueTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
-			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime);
+			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 			CompareAndAssignEvent(TimingEvent, TrackEvent);
 		}
 	}
@@ -1101,7 +1101,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(ui
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime)
+TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime)
 {
 	auto CompareAndAssignEvent = [](TSharedPtr<const ITimingEvent>& TimingEvent, TSharedPtr<const ITimingEvent>& TrackEvent)
 	{
@@ -1124,7 +1124,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(ui
 		const FCpuTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
-			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime);
+			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 			CompareAndAssignEvent(TimingEvent, TrackEvent);
 		}
 	}
@@ -1134,20 +1134,20 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(ui
 		const FCpuStackSampleTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
-			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime);
+			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 			CompareAndAssignEvent(TimingEvent, TrackEvent);
 		}
 	}
 
 	if (OldGpu1Track.IsValid() && OldGpu1Track->IsVisible())
 	{
-		TrackEvent = OldGpu1Track->FindMinEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu1Track->FindMinEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
 	}
 
 	if (OldGpu2Track.IsValid() && OldGpu2Track->IsVisible())
 	{
-		TrackEvent = OldGpu2Track->FindMinEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu2Track->FindMinEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
 	}
 
@@ -1156,7 +1156,7 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(ui
 		const FGpuQueueTimingTrack& Track = *KV.Value;
 		if (Track.IsVisible())
 		{
-			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime);
+			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime, MaxValidTime);
 			CompareAndAssignEvent(TimingEvent, TrackEvent);
 		}
 	}
