@@ -571,7 +571,7 @@ namespace UE::Sanitizer::RaceDetector {
 		const void* AlignedPointer = GetAlignedPointer(Pointer);
 		FAccessHistory& SecondAccessHistory = *RacingContext->AccessHistory;
 		FClockRange HistoryRange;
-		bool bFoundLocation = SecondAccessHistory.ResolveAccess(AlignedPointer, RacingAccess, SecondLocation, HistoryRange);
+		bool bFoundLocation = SecondAccessHistory.ResolveAccess(Context, AlignedPointer, RacingAccess, SecondLocation, HistoryRange);
 
 		// Resolving symbols can cause us to enter a wait that could try to start a new thread
 		// and wait for it to be started. We can't allow that since we could deadlock
