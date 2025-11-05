@@ -2264,7 +2264,8 @@ namespace impl
 
 					if (GeneratedSurfaceIndex != INDEX_NONE)
 					{
-						OperationData->InstanceUpdateData.Surfaces.Add(OperationData->InstanceUpdateData.Surfaces[GeneratedSurfaceIndex]);
+						TSharedRef<FInstanceUpdateData::FSurface> GeneratedSurface = OperationData->InstanceUpdateData.Surfaces[GeneratedSurfaceIndex];
+						OperationData->InstanceUpdateData.Surfaces.Add(GeneratedSurface);
 						continue;
 					}
 
