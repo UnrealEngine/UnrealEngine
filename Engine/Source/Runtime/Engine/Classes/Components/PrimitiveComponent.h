@@ -724,6 +724,9 @@ public:
 #endif
 
 #if WITH_EDITOR
+	/** If true, then this component was added to the navigation octree when it was registered. */
+	uint8 bRegisteredForNavigation : 1;
+
 	uint8 bAlwaysAllowTranslucentSelect : 1;
 
 	uint8 SelectionOutlineColorIndex;
