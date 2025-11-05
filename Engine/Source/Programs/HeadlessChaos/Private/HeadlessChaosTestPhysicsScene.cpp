@@ -144,12 +144,9 @@ namespace ChaosTest {
 
 	bool PrePreFilter(const Chaos::Filter::FQueryFilterData& QueryFilter, const Chaos::Filter::FShapeFilterData& ShapeFilter)
 	{
-		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilter);
-		Chaos::Filter::FCombinedShapeFilterData CombinedFilter(ShapeFilter, Chaos::Filter::FInstanceData());
-		const FCollisionFilterData LegacyShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedFilter);
-		PRAGMA_ENABLE_INTERNAL_WARNINGS
-		return PrePreQueryFilterImp(LegacyQueryFilter, LegacyShapeFilter);
+		Chaos::Filter::FShapeUnionFilterData ParticleFilter;
+		ParticleFilter.Combine(ShapeFilter);
+		return ParticleFilter.BroadFilter(QueryFilter) == Chaos::Filter::EBroadFilterResult::Reject;
 	}
 
 	GTEST_TEST(EngineInterface, CreateAndReleaseActor)

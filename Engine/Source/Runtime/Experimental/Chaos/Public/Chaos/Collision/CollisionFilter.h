@@ -98,6 +98,7 @@ namespace Chaos
 	/**
 	* A filter set to all zeroes means we do not filter
 	*/
+	UE_DEPRECATED(5.8, "Use FShapeFilterData.IsValid instead")
 	inline bool IsFilterValid(const FCollisionFilterData& Filter)
 	{
 		return Filter.Word0 || Filter.Word1 || Filter.Word2 || Filter.Word3;
@@ -108,9 +109,7 @@ namespace Chaos
 	*/
 	inline bool FilterHasSimEnabled(const FPerShapeData* Shape)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return (!Shape || (Shape->GetSimEnabled() && IsFilterValid(Shape->GetSimData())));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return (!Shape || (Shape->GetSimEnabled() && Shape->GetShapeFilterData().IsSimValid()));
 	}
 
 	inline bool DoCollide(EImplicitObjectType ImplicitType, const FPerShapeData* Shape)
@@ -156,18 +155,10 @@ namespace Chaos
 		//
 		if (Shape0 && Shape1)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (IsFilterValid(Shape0->GetSimData()) && IsFilterValid(Shape1->GetSimData()))
-			{
-				FMaskFilter Filter0Mask, Filter1Mask;
-				const uint32 Filter0Channel = GetChaosCollisionChannelAndExtraFilter(Shape0->GetSimData().Word3, Filter0Mask);
-				const uint32 Filter1Channel = GetChaosCollisionChannelAndExtraFilter(Shape1->GetSimData().Word3, Filter1Mask);
-
-				const uint32 Filter1Bit = 1 << (Filter1Channel); // SIMDATA_TO_BITFIELD
-				uint32 const Filter0Bit = 1 << (Filter0Channel); // SIMDATA_TO_BITFIELD
-				return (Filter0Bit & Shape1->GetSimData().Word1) && (Filter1Bit & Shape0->GetSimData().Word1);
-			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			const Filter::FShapeFilterData& ShapeFilter0 = Shape0->GetShapeFilterData();
+			const Filter::FShapeFilterData& ShapeFilter1 = Shape1->GetShapeFilterData();
+			const Filter::ENarrowFilterResult HitType = ShapeFilter0.NarrowFilter(ShapeFilter1);
+			return HitType != Filter::ENarrowFilterResult::None;
 		}
 
 		return true;

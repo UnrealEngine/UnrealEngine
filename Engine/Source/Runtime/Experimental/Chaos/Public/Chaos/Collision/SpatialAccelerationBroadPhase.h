@@ -243,11 +243,6 @@ namespace Chaos
 				, ParticleUniqueIdx(ParticleHandle ? ParticleHandle->UniqueIdx() : FUniqueIdx(0))
 				, AccelerationHandle(ParticleHandle)
 			{
-				// Should never be null. Also suppresses a warning about possible null ptr.
-				check(ParticleHandle != nullptr);
-				PRAGMA_DISABLE_INTERNAL_WARNINGS
-				FAccelerationStructureHandle::ComputeParticleSimFilterDataFromShapes(*ParticleHandle, SimFilterData);
-				PRAGMA_ENABLE_INTERNAL_WARNINGS
 			}
 
 			UE_DEPRECATED(5.7, "Use the constructor that does not take the sim filter.")
@@ -282,7 +277,7 @@ namespace Chaos
 			const void* GetQueryData() const { return nullptr; }
 
 			UE_DEPRECATED(5.8, "This has been deprecated in favor of PrePreFilter")
-			const void* GetSimData() const { return &SimFilterData; }
+			const void* GetSimData() const { return nullptr; }
 
 			bool ShouldIgnore(const TSpatialVisitorData<FAccelerationStructureHandle>& Instance) const
 			{
@@ -305,15 +300,11 @@ namespace Chaos
 				{
 					return true;
 				}
-				PRAGMA_DISABLE_INTERNAL_WARNINGS
-				return Payload.PrePreSimFilter(SimFilterData);
-				PRAGMA_ENABLE_INTERNAL_WARNINGS
+				return Payload.PrePreFilter(AccelerationHandle);
 			}
 
 		private:
 			Private::FBroadPhaseContext& Context;
-			// @todo(chaos): cache this on the particle?
-			FCollisionFilterData SimFilterData;
 			FUniqueIdx ParticleUniqueIdx; // unique id of the particle visiting, used to skip self intersection as early as possible
 
 			/** Handle to be stored to retrieve the payload on which we are querying the acceleration structure*/

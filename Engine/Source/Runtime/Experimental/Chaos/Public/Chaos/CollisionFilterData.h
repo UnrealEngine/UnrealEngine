@@ -77,6 +77,20 @@ namespace Chaos::Filter
 	struct FCombinedShapeFilterData;
 	struct FQueryFilterData;
 
+	enum class ENarrowFilterResult
+	{
+		None = 0,
+		Overlap = 1,
+		Block = 2,
+	};
+	enum class EBroadFilterResult
+	{
+		// The object should be skipped from further processing.
+		Reject,
+		// The object should go through the rest of the detection pipeline.
+		Accept,
+	};
+
 	struct FInstanceData
 	{
 		FInstanceData() = default;
@@ -115,6 +129,7 @@ namespace Chaos::Filter
 		bool operator!=(const FShapeFilterData&) const = default;
 
 		CHAOS_API bool IsValid() const;
+		CHAOS_API bool IsSimValid() const;
 
 		CHAOS_API EFilterFlags GetFlags() const;
 		CHAOS_API void SetFlags(EFilterFlags InFlags);
@@ -131,6 +146,9 @@ namespace Chaos::Filter
 		CHAOS_API uint64 GetQueryOverlapChannels() const;
 		CHAOS_API uint64 GetSimBlockChannels() const;
 
+		// Filter API
+		CHAOS_API ENarrowFilterResult NarrowFilter(const FShapeFilterData& OtherShape) const;
+
 		CHAOS_API FString ToString() const;
 
 		UE_INTERNAL uint32 GetLegacyWord3() const;
@@ -139,6 +157,7 @@ namespace Chaos::Filter
 		friend class FShapeFilterBuilder;
 		friend FQueryFilterData;
 		friend FCombinedShapeFilterData;
+		friend struct FShapeUnionFilterData;
 
 		uint32 QueryBlockChannels = 0;
 		uint32 QueryOverlapChannels = 0;
@@ -146,6 +165,28 @@ namespace Chaos::Filter
 		uint32 Word3 = 0;
 		// TODO @ JoshD: Remove this eventually. This is kept here for legacy conversions until usage is cleaned up.
 		uint32 SimWord3 = 0;
+	};
+
+	struct FShapeUnionFilterData
+	{
+		FShapeUnionFilterData() = default;
+
+		bool operator==(const FShapeUnionFilterData&) const = default;
+		bool operator!=(const FShapeUnionFilterData&) const = default;
+
+		CHAOS_API void Combine(const FShapeFilterData& ShapeFilter, bool bQueryEnabled = true, bool bSimEnabled = true);
+
+		// Filter API
+		CHAOS_API EBroadFilterResult BroadFilter(const FShapeUnionFilterData& OtherFilter) const;
+		CHAOS_API EBroadFilterResult BroadFilter(const FQueryFilterData& QueryFilter) const;
+
+	private:
+		friend class FShapeFilterBuilder;
+		uint32 QueryBlockChannels = 0;
+		uint32 QueryOverlapChannels = 0;
+		uint32 QueryChannelMask = 0;
+		uint32 SimBlockChannels = 0;
+		uint32 SimChannelMask = 0;
 	};
 
 	struct FQueryFilterData
@@ -182,6 +223,10 @@ namespace Chaos::Filter
 		CHAOS_API uint64 GetObjectTypesToQueryMask() const;
 		CHAOS_API bool IsMultiQuery() const;
 
+		// Filter API
+		CHAOS_API ENarrowFilterResult NarrowFilter(const FShapeFilterData& ShapeFilter) const;
+		UE_INTERNAL CHAOS_API ENarrowFilterResult NarrowFilter(const FShapeFilterData& ShapeFilter, bool bSimFilter) const;
+
 		CHAOS_API FString ToString() const;
 
 	private:
@@ -190,6 +235,8 @@ namespace Chaos::Filter
 		friend class FQueryTraceFilterBuilder;
 
 		void SetMaskChannelAndFlags(const uint8 IgnoreMask, const uint8 ChannelIndex, const EFilterFlags FilterFlags);
+		ENarrowFilterResult ChannelTypeNarrowFilter(const FShapeFilterData& ShapeFilter, bool bSimBlock) const;
+		ENarrowFilterResult ObjectTypeNarrowFilter(const FShapeFilterData& ShapeFilter) const;
 
 		uint32 Word0 = 0;
 		uint32 Word1 = 0;

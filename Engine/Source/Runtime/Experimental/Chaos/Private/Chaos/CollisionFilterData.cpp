@@ -141,6 +141,11 @@ namespace Chaos::Filter
 		return QueryBlockChannels != 0 || QueryOverlapChannels != 0 || SimBlockChannels != 0 || Word3 != 0 || SimWord3 != 0;
 	}
 
+	bool FShapeFilterData::IsSimValid() const
+	{
+		return SimBlockChannels != 0 || SimWord3 != 0;
+	}
+
 	EFilterFlags FShapeFilterData::GetFlags() const
 	{
 		return (EFilterFlags)Chaos::Filter::GetFlags(Word3);
@@ -203,6 +208,17 @@ namespace Chaos::Filter
 		return SimBlockChannels;
 	}
 
+	ENarrowFilterResult FShapeFilterData::NarrowFilter(const FShapeFilterData& OtherShape) const
+	{
+		const uint64 ChannelMask0 = GetCollisionChannelMask();
+		const uint64 ChannelMask1 = OtherShape.GetCollisionChannelMask();
+		const uint64 BlockMask0 = GetSimBlockChannels();
+		const uint64 BlockMask1 = OtherShape.GetSimBlockChannels();
+
+		const bool bBlocking = (ChannelMask0 & BlockMask1) && (ChannelMask1 & BlockMask0);
+		return bBlocking ? ENarrowFilterResult::Block : ENarrowFilterResult::None;
+	}
+
 	FString FShapeFilterData::ToString() const
 	{
 		return FString::Format(TEXT("SimBlock(%x) QueryBlock(%x) QueryOverlap(%x) CollisionChannel(%x) MaskFilter(%x) Flags(%x)"), { GetSimBlockChannels(), GetQueryBlockChannels(), GetQueryOverlapChannels(), GetCollisionChannelIndex(), GetMaskFilter(), (uint8)GetFlags() });
@@ -211,6 +227,44 @@ namespace Chaos::Filter
 	uint32 FShapeFilterData::GetLegacyWord3() const
 	{
 		return Word3;
+	}
+
+	void FShapeUnionFilterData::Combine(const FShapeFilterData& ShapeFilter, bool bQueryEnabled, bool bSimEnabled)
+	{
+		if (bQueryEnabled)
+		{
+			QueryBlockChannels |= ShapeFilter.QueryBlockChannels;
+			QueryOverlapChannels |= ShapeFilter.QueryOverlapChannels;
+			QueryChannelMask |= (uint32)ShapeFilter.GetCollisionChannelMask();
+		}
+		if (bSimEnabled)
+		{
+			SimBlockChannels |= ShapeFilter.SimBlockChannels;
+			SimChannelMask |= (uint32)ShapeFilter.GetCollisionChannelMask();
+		}
+	}
+
+	EBroadFilterResult FShapeUnionFilterData::BroadFilter(const FShapeUnionFilterData& OtherFilter) const
+	{
+		const uint64 ChannelMask0 = SimChannelMask;
+		const uint64 ChannelMask1 = OtherFilter.SimChannelMask;
+		const uint64 BlockMask0 = SimBlockChannels;
+		const uint64 BlockMask1 = OtherFilter.SimBlockChannels;
+
+		const bool bCanCollide = (ChannelMask0 & BlockMask1) && (ChannelMask1 & BlockMask0);
+		return bCanCollide ? EBroadFilterResult::Accept : EBroadFilterResult::Reject;
+	}
+
+	EBroadFilterResult FShapeUnionFilterData::BroadFilter(const FQueryFilterData& QueryFilter) const
+	{
+		if (QueryFilter.GetQueryType() == FQueryFilterData::EQueryType::Channel)
+		{
+			const uint64 QueryFilterChannelMask = QueryFilter.GetCollisionChannelMask();
+			const uint64 CombinedMask = QueryBlockChannels | QueryOverlapChannels;
+			const bool bIsHit = QueryFilterChannelMask & CombinedMask;
+			return bIsHit ? EBroadFilterResult::Accept : EBroadFilterResult::Reject;
+		}
+		return EBroadFilterResult::Accept;
 	}
 
 	bool FQueryFilterData::IsValid() const
@@ -284,6 +338,32 @@ namespace Chaos::Filter
 		return MultiTrace != 0;
 	}
 
+	ENarrowFilterResult FQueryFilterData::NarrowFilter(const FShapeFilterData& ShapeFilter) const
+	{
+		return NarrowFilter(ShapeFilter, false);
+	}
+
+	ENarrowFilterResult FQueryFilterData::NarrowFilter(const FShapeFilterData& ShapeFilter, bool bSimFilter) const
+	{
+		const FMaskFilter QuerierMaskFilter = GetIgnoreMask();
+		const FMaskFilter ShapeMaskFilter = ShapeFilter.GetMaskFilter();
+
+		// Check if the ignore masks say to skip
+		if ((QuerierMaskFilter & ShapeMaskFilter) != 0)
+		{
+			return ENarrowFilterResult::None;
+		}
+
+		if (GetQueryType() == FQueryFilterData::EQueryType::ObjectType)
+		{
+			return ObjectTypeNarrowFilter(ShapeFilter);
+		}
+		else
+		{
+			return ChannelTypeNarrowFilter(ShapeFilter, bSimFilter);
+		}
+	}
+
 	CHAOS_API FString FQueryFilterData::ToString() const
 	{
 		if (GetQueryType() == EQueryType::Channel)
@@ -299,6 +379,55 @@ namespace Chaos::Filter
 	void FQueryFilterData::SetMaskChannelAndFlags(const uint8 IgnoreMask, const uint8 ChannelIndex, const EFilterFlags FilterFlags)
 	{
 		Word3 = ((uint32)IgnoreMask << MaskFilterBitsOffset) | ((uint32)ChannelIndex << CollisionChannelBitsOffset) | (uint32)FilterFlags;
+	}
+
+	ENarrowFilterResult FQueryFilterData::ChannelTypeNarrowFilter(const FShapeFilterData& ShapeFilter, bool bSimBlock) const
+	{
+		const uint64 QueryChannelMask = GetCollisionChannelMask();
+		const uint64 QueryBlockChannels = GetBlockChannels();
+		const uint64 QueryOverlapChannels = GetOverlapChannels();
+
+		const uint64 ShapeChannelMask = ShapeFilter.GetCollisionChannelMask();
+		const uint64 ShapeBlockChannels = bSimBlock ? ShapeFilter.GetSimBlockChannels() : ShapeFilter.GetQueryBlockChannels();
+		const uint64 ShapeOverlapChannels = ShapeFilter.GetQueryOverlapChannels();
+
+		ENarrowFilterResult QuerierHitType = ENarrowFilterResult::None;
+		ENarrowFilterResult ShapeHitType = ENarrowFilterResult::None;
+
+		// Check query type vs. shape masks
+		if ((QueryChannelMask & ShapeBlockChannels) != 0)
+		{
+			QuerierHitType = ENarrowFilterResult::Block;
+		}
+		else if ((QueryChannelMask & ShapeOverlapChannels) != 0)
+		{
+			QuerierHitType = ENarrowFilterResult::Overlap;
+		}
+
+		// Check shape type vs. query masks
+		if ((ShapeChannelMask & QueryBlockChannels) != 0)
+		{
+			ShapeHitType = ENarrowFilterResult::Block;
+		}
+		else if ((ShapeChannelMask & QueryOverlapChannels) != 0)
+		{
+			ShapeHitType = ENarrowFilterResult::Overlap;
+		}
+
+		// Combine the results by taking the min
+		return FMath::Min(QuerierHitType, ShapeHitType);
+	}
+
+	ENarrowFilterResult FQueryFilterData::ObjectTypeNarrowFilter(const FShapeFilterData& ShapeFilter) const
+	{
+		const uint64 QueryObjectTypesMask = GetObjectTypesToQueryMask();
+		const uint64 ShapeChannelMask = ShapeFilter.GetCollisionChannelMask();
+		// do I belong to one of objects of interest?
+		if (ShapeChannelMask & QueryObjectTypesMask)
+		{
+			return ENarrowFilterResult::Block;
+		}
+		return ENarrowFilterResult::None;
 	}
 
 	FCombinedShapeFilterData::FCombinedShapeFilterData(const FShapeFilterData& InShapeFilter, const FInstanceData& InInstanceData)

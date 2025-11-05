@@ -8,81 +8,46 @@
 #include "Physics/Experimental/ChaosInterfaceWrapper.h"
 #include "Chaos/GeometryParticles.h"
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::CalcQueryHitType(const FQueryFilterData& InQueryFilter, const FShapeFilterData& InShapeFilter, bool bPreFilter)
+ECollisionQueryHitType ConvertToHitType(const Chaos::Filter::ENarrowFilterResult FilterResult)
 {
-	const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InQueryFilter);
-	Chaos::Filter::FCombinedShapeFilterData CombinedFilter(InShapeFilter, Chaos::Filter::FInstanceData());
-	const FCollisionFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedFilter);
-
-	ECollisionQuery QueryType = (ECollisionQuery)QueryFilter.Word0;
-	FMaskFilter QuerierMaskFilter;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const ECollisionChannel QuerierChannel = GetCollisionChannelAndExtraFilter(QueryFilter.Word3, QuerierMaskFilter);
-
-	FMaskFilter ShapeMaskFilter;
-	const ECollisionChannel ShapeChannel = GetCollisionChannelAndExtraFilter(ShapeFilter.Word3, ShapeMaskFilter);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if ((QuerierMaskFilter & ShapeMaskFilter) != 0)	//If ignore mask hit something, ignore it
+	switch (FilterResult)
 	{
-		return ECollisionQueryHitType::None;
+		case Chaos::Filter::ENarrowFilterResult::None: return ECollisionQueryHitType::None;
+		case Chaos::Filter::ENarrowFilterResult::Overlap: return ECollisionQueryHitType::Touch;
+		case Chaos::Filter::ENarrowFilterResult::Block: return ECollisionQueryHitType::Block;
+		default: return ECollisionQueryHitType::None;
+	}
+}
+
+ECollisionQueryHitType FCollisionQueryFilterCallback::CalcQueryHitType(const FQueryFilterData& QueryFilter, const FShapeFilterData& ShapeFilter, bool bPreFilter)
+{
+	const ECollisionQueryHitType HitType = ConvertToHitType(QueryFilter.NarrowFilter(ShapeFilter));
+	if (HitType == ECollisionQueryHitType::None)
+	{
+		return HitType;
 	}
 
-	const uint32 ShapeBit = ECC_TO_BITFIELD(ShapeChannel);
-	if (QueryType == ECollisionQuery::ObjectQuery)
+	// There's some edge cases to handle...
+	const FQueryFilterData::EQueryType QueryType = QueryFilter.GetQueryType();
+	if (QueryType == FQueryFilterData::EQueryType::ObjectType)
 	{
-		const int32 MultiTrace = (int32)QuerierChannel;
-		// do I belong to one of objects of interest?
-		if (ShapeBit & QueryFilter.Word1)
+		// The regular object type filter logic just chooses None/Block.
+		// For pre-filtering we want all results, so convert block to touch in the multi case.
+		if (bPreFilter && QueryFilter.IsMultiQuery())
 		{
-			if (bPreFilter)	//In the case of an object query we actually want to return all object types (or first in single case). So in PreFilter we have to trick physx by not blocking in the multi case, and blocking in the single case.
-			{
-
-				return MultiTrace ? ECollisionQueryHitType::Touch: ECollisionQueryHitType::Block;
-			}
-			else
-			{
-				return ECollisionQueryHitType::Block;	//In the case where an object query is being resolved for the user we just return a block because object query doesn't have the concept of overlap at all and block seems more natural
-			}
+			return ECollisionQueryHitType::Touch;
 		}
 	}
 	else
 	{
-		// if query channel is Touch All, then just return touch
-		if (QuerierChannel == ECC_OverlapAll_Deprecated)
+		// If query channel is Touch All, then just return touch.
+		// Will have to figure out this special case when channel index is converted to registered channel masks...
+		if (QueryFilter.GetCollisionChannelIndex() == ECC_OverlapAll_Deprecated)
 		{
 			return ECollisionQueryHitType::Touch;
 		}
-		// @todo delete once we fix up object/trace APIs to work separate
-
-		uint32 const QuerierBit = ECC_TO_BITFIELD(QuerierChannel);
-		ECollisionQueryHitType QuerierHitType = ECollisionQueryHitType::None;
-		ECollisionQueryHitType ShapeHitType = ECollisionQueryHitType::None;
-
-		// check if Querier wants a hit
-		if ((QuerierBit & ShapeFilter.Word1) != 0)
-		{
-			QuerierHitType = ECollisionQueryHitType::Block;
-		}
-		else if ((QuerierBit & ShapeFilter.Word2) != 0)
-		{
-			QuerierHitType = ECollisionQueryHitType::Touch;
-		}
-
-		if ((ShapeBit & QueryFilter.Word1) != 0)
-		{
-			ShapeHitType = ECollisionQueryHitType::Block;
-		}
-		else if ((ShapeBit & QueryFilter.Word2) != 0)
-		{
-			ShapeHitType = ECollisionQueryHitType::Touch;
-		}
-
-		// return minimum agreed-upon interaction
-		return FMath::Min(QuerierHitType, ShapeHitType);
 	}
-
-	return ECollisionQueryHitType::None;
+	return HitType;
 }
 
 ECollisionQueryHitType FCollisionQueryFilterCallback::PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit)
