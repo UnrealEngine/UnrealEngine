@@ -27,8 +27,8 @@ void VFunction::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilde
 {
 	if (IsCellFormat(Format))
 	{
-		Builder.Append(TEXT("Procedure="));
-		Procedure->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+		Builder.Append(TEXT("Name="));
+		Procedure->Name->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 		if (Self)
 		{
 			Builder.Append(TEXT(", Self="));
