@@ -667,8 +667,10 @@ FOptionalSize GetDesiredInputWidgetSizeByType(const TSharedPtr<IPropertyHandle>&
 }
 } // UE::StructUtils::Private
 
-TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, SPinTypeSelector::ESelectorType SelectorType, const bool bAllowContainers)
+TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, SPinTypeSelector::ESelectorType SelectorType, const bool bAllowContainers, TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass)
 {
+	const UEdGraphSchema* Schema = PropertyBagSchemaClass ? GetDefault<UEdGraphSchema>(PropertyBagSchemaClass) : GetDefault<UPropertyBagSchema>();
+
 	return SNew(SBox)
 		.HAlign(HAlign_Right)
 		.Padding(FMargin(4, 0))
@@ -686,7 +688,7 @@ TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildP
 			{
 				return Private::PinInfoChanged(ChildPropertyHandle, BagStructProperty, PropUtils, PinType);
 			})
-			.Schema(GetDefault<UPropertyBagSchema>())
+			.Schema(Schema)
 			.bAllowContainers(bAllowContainers)
 			.SelectorType(SelectorType)
 			.TypeTreeFilter(ETypeTreeFilter::None)
@@ -797,6 +799,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bFixedLayout(false)
 	, bAllowArrays(true)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	, PropertyBagSchemaClass(ConstructParams.PropertyBagSchemaClass)
 {
 	ensure(UE::StructUtils::Private::IsScriptStruct<FInstancedPropertyBag>(BagStructProperty));
 	ensure(PropUtils != nullptr);
@@ -1186,7 +1189,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				.Padding(1, 0)
 				.AutoWidth()
 				[
-					CreateTypeSelectionWidget(ChildPropertyHandle, BagStructProperty, PropUtils, SPinTypeSelector::ESelectorType::Compact, bAllowContainers)
+					CreateTypeSelectionWidget(ChildPropertyHandle, BagStructProperty, PropUtils, SPinTypeSelector::ESelectorType::Compact, bAllowContainers, PropertyBagSchemaClass)
 				];
 		}
 
@@ -1408,7 +1411,8 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 						BagStructProperty,
 						PropUtils,
 						SPinTypeSelector::ESelectorType::Full,
-						bAllowContainers),
+						bAllowContainers,
+						PropertyBagSchemaClass),
 					/*InLabel=*/FText::GetEmpty());
 				MenuBuilder.EndSection();
 			}
@@ -2035,7 +2039,8 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 				BagStructProperty,
 				PropUtils,
 				SPinTypeSelector::ESelectorType::Full,
-				bAllowContainers)
+				bAllowContainers,
+				PropertyBagSchemaClass)
 		],
 		FText::GetEmpty());
 
@@ -2100,6 +2105,8 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 		bAllowContainers = MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::AllowContainersName)
 			? MetaDataProperty->GetBoolMetaData(UE::StructUtils::Metadata::AllowContainersName)
 			: true;
+
+		PropertyBagSchemaClass = FindObject<UClass>(nullptr, MetaDataProperty->GetMetaData(UE::StructUtils::Metadata::PropertyBagSchemaClassName));
 
 		if (MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::DefaultTypeName))
 		{
@@ -2174,8 +2181,9 @@ void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPr
 		.PropUtils = PropUtils,
 		.bAllowContainers = bAllowContainers,
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		.ChildRowFeatures = bFixedLayout ? EPropertyBagChildRowFeatures::Fixed : ChildRowFeatures
+		.ChildRowFeatures = bFixedLayout ? EPropertyBagChildRowFeatures::Fixed : ChildRowFeatures,
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		.PropertyBagSchemaClass = PropertyBagSchemaClass
 	};
 
 	const UPropertyBagDetailsExtension* Extension = GetDefault<UPropertyBagDetailsExtension>();

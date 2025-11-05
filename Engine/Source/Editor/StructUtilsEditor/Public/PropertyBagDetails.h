@@ -73,7 +73,7 @@ namespace UE::StructUtils
 	STRUCTUTILSEDITOR_API void SetPropertyDescFromPin(FPropertyBagPropertyDesc& Desc, const FEdGraphPinType& PinType);
 	STRUCTUTILSEDITOR_API FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc);
 	/** Creates type selection pill widget. */
-	STRUCTUTILSEDITOR_API TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, ESelectorType SelectorType, bool bAllowContainers = true);
+	STRUCTUTILSEDITOR_API TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, ESelectorType SelectorType, bool bAllowContainers = true, TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass = nullptr);
 
 	/** @return property bag struct common to all edited properties. */
 	STRUCTUTILSEDITOR_API const UPropertyBag* GetCommonBagStruct(TSharedPtr<IPropertyHandle> StructProperty);
@@ -151,6 +151,9 @@ private:
 	UE_DEPRECATED(5.6, "Use 'ChildRowFeatures' instead.")
 	bool bFixedLayout = false;
 	bool bAllowContainers = true;
+	
+	// Default to UPropertyBagSchema, can be set with metadata PropertyBagSchemaClass
+	TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass;
 };
 
 /** 
@@ -170,6 +173,7 @@ public:
 		TSharedPtr<IPropertyUtilities> PropUtils = nullptr;
 		bool bAllowContainers = true;
 		EPropertyBagChildRowFeatures ChildRowFeatures = EPropertyBagChildRowFeatures::Default;
+		TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass;
 	};
 
 	UE_API explicit FPropertyBagInstanceDataDetails(const FConstructParams& ConstructParams);
@@ -273,6 +277,9 @@ protected:
 	bool bFixedLayout = false;
 	UE_DEPRECATED(5.6, "Use 'bAllowContainers' instead.")
 	bool bAllowArrays = true;
+
+	// Default to UPropertyBagSchema, can be set with metadata PropertyBagSchemaClass
+	TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass;
 };
 
 UCLASS(MinimalAPI)

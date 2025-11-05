@@ -24,6 +24,9 @@ namespace UE::StructUtils::Metadata
 	/// [Bag Property Metadata] AllowContainers: By default it is always allowed to create containers (Array, Set) for properties. Use AllowContainers=false to disable container support.
 	extern STRUCTUTILSEDITOR_API const FLazyName AllowContainersName;
 
+	/// [Bag Property Metadata] PropertyBagSchemaClass: Allow to specify the class for the PropertyBagSchema. Useful to specify which containers are available. If unset or invalid, fallback on UPropertyBagSchema.
+	extern STRUCTUTILSEDITOR_API const FLazyName PropertyBagSchemaClassName;
+
 	UE_DEPRECATED(5.6, "Remains for backwards compatibility. Please see 'AllowContainersName'.")
 	extern STRUCTUTILSEDITOR_API const FLazyName AllowArraysName;
 

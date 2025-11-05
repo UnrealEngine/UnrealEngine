@@ -16,6 +16,7 @@ namespace UE::StructUtils::Metadata
 	const FLazyName FixedLayoutName = "FixedLayout";
 	const FLazyName DefaultTypeName = "DefaultType";
 	const FLazyName AllowContainersName = "AllowContainers";
+	const FLazyName PropertyBagSchemaClassName = "PropertyBagSchemaClass";
 	UE_DEPRECATED(5.6, "Use 'AllowContainers' instead.");
 	const FLazyName AllowArraysName = "AllowArrays";
 	const FLazyName IsPinTypeAcceptedName = "IsPinTypeAccepted";
