@@ -556,6 +556,11 @@ namespace UE::Learning::Action
 		return Parameters;
 	}
 
+	void FSchema::SetGeneration(const uint32 InGeneration)
+	{
+		Generation = InGeneration;
+	}
+
 	uint32 FSchema::GetGeneration() const
 	{
 		return Generation;
@@ -959,6 +964,11 @@ namespace UE::Learning::Action
 		FObjectEncodingParameters Parameters;
 		Parameters.Element = SubElementObjects[ElementDataOffsets[Element.Index]];
 		return Parameters;
+	}
+
+	void FObject::SetGeneration(const uint32 InGeneration)
+	{
+		Generation = InGeneration;
 	}
 
 	uint32 FObject::GetGeneration() const
@@ -1394,6 +1404,11 @@ namespace UE::Learning::Action
 		FModifierEncodingParameters Parameters;
 		Parameters.Element = SubElementModifiers[ElementDataOffsets[Element.Index]];
 		return Parameters;
+	}
+
+	void FModifier::SetGeneration(const uint32 InGeneration)
+	{
+		Generation = InGeneration;
 	}
 
 	uint32 FModifier::GetGeneration() const

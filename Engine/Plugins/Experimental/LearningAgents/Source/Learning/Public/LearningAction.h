@@ -241,6 +241,9 @@ namespace UE::Learning::Action
 		// Get the action modifier vector size of the given element
 		UE_API int32 GetActionModifierVectorSize(const FSchemaElement Element) const;
 
+		// Set the current generation
+		UE_API void SetGeneration(const uint32 InGeneration);
+
 		// Get the current generation
 		UE_API uint32 GetGeneration() const;
 		
@@ -470,6 +473,9 @@ namespace UE::Learning::Action
 		// Gets the tag of the given element
 		UE_API FName GetTag(const FObjectElement Element) const;
 
+		// Set the current generation
+		UE_API void SetGeneration(const uint32 InGeneration);
+
 		// Get the current generation
 		UE_API uint32 GetGeneration() const;
 
@@ -629,6 +635,9 @@ namespace UE::Learning::Action
 
 		// Gets the tag of the given element
 		UE_API FName GetTag(const FModifierElement Element) const;
+
+		// Set the current generation
+		UE_API void SetGeneration(const uint32 InGeneration);
 
 		// Get the current generation
 		UE_API uint32 GetGeneration() const;

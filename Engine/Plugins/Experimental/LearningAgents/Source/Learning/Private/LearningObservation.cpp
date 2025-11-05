@@ -576,6 +576,11 @@ namespace UE::Learning::Observation
 		return Parameters;
 	}
 
+	void FSchema::SetGeneration(const uint32 InGeneration)
+	{
+		Generation = InGeneration;
+	}
+
 	uint32 FSchema::GetGeneration() const
 	{
 		return Generation;
@@ -1077,6 +1082,11 @@ namespace UE::Learning::Observation
 		FObjectConv2dParameters Parameters;
 		Parameters.Element = SubElementObjects[SubElementDataOffsets[Element.Index]];
 		return Parameters;
+	}
+
+	void FObject::SetGeneration(const uint32 InGeneration)
+	{
+		Generation = InGeneration;
 	}
 
 	uint32 FObject::GetGeneration() const
