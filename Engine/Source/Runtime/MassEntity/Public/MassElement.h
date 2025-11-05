@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "StructUtils/StructTypeBitSet.h"
 #include "MassEntityElementTypes.h"
 #include "Subsystems/Subsystem.h"
