@@ -256,14 +256,14 @@ void FChooserTableViewModel::PostUndo(bool bSuccess)
 {
 	SelectRootProperties();
 	RefreshAll();
-	//RefreshNestedObjectTree(); // todo: fix this
+	RootChooser->NestedObjectsChanged.Broadcast();
 }
 
 void FChooserTableViewModel::PostRedo(bool bSuccess)
 {
 	SelectRootProperties();
 	RefreshAll();
-	// RefreshNestedObjectTree(); todo fix this
+	RootChooser->NestedObjectsChanged.Broadcast();
 } 
 
 
