@@ -24,7 +24,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Specifies which language standard to use. This enum should be kept in order, so that toolchains can check whether the requested setting is >= values that they support.
 	/// </summary>
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum CppStandardVersion
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// Obsolete C++14 standard. No longer allowed, code will not compile with this version.
@@ -72,7 +74,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Specifies which C language standard to use. This enum should be kept in order, so that toolchains can check whether the requested setting is >= values that they support.
 	/// </summary>
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum CStandardVersion
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// Supports no additional standard version flag
@@ -115,7 +119,9 @@ namespace UnrealBuildTool
 	/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without AVX support.
 	/// For more details please see https://learn.microsoft.com/en-us/cpp/build/reference/arch-x64
 	/// </summary>
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum MinimumCpuArchitectureX64
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// No minimum architecture

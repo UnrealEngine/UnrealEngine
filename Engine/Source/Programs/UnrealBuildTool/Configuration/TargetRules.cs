@@ -119,7 +119,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Determines which version of the engine to take default build settings from. This allows for backwards compatibility as new options are enabled by default.
 	/// </summary>
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum BuildSettingsVersion
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// Legacy default build settings for 4.23 and earlier.
@@ -173,7 +175,9 @@ namespace UnrealBuildTool
 	/// Specific versions can be used by licensees to avoid compile errors when integrating new versions of Unreal.
 	/// Using Latest comes with a high risk of introducing compile errors in your code on newer Unreal versions.
 	/// </summary>
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum EngineIncludeOrderVersion
+#pragma warning restore  CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// Include order used in Unreal 5.1
