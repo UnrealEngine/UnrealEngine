@@ -1577,7 +1577,11 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 							FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter),
 							FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter));
 					}
-					return FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter);
+					if (!UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter.IsEmpty())
+					{
+						return FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter);
+					}
+					return LOCTEXT("BuildTransferFilter_DownloadAllFiles", "<All files>");
 				})
 			]
 		]
@@ -1610,6 +1614,7 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 			.VAlign(VAlign_Top)
 			[
 				SNew(SButton)
+				.ToolTipText(LOCTEXT("BuildSelection_ChooseTransferFilterTooltip", "Change what gets downloaded within builds."))
 				.OnClicked_Lambda([this]()
 				{
 					OnChooseTransferFilterClicked();

@@ -50,13 +50,13 @@ TSharedRef<SWidget> SBuildTransferFilters::GetGridPanel()
 		.Margin(FMargin(ColumnMargin, RowMargin))
 		.ColorAndOpacity(TitleColor)
 		.Font(TitleFont)
-		.Text(LOCTEXT("BuildTransferFilters_IncludeWildcardLabel", "Include Wildcard:"))
+		.Text(LOCTEXT("BuildTransferFilters_IncludeFilterLabel", "Include Filter:"))
 	];
 
 	Panel->AddSlot(1, 0)
 	[
 		SNew(SEditableTextBox)
-		.MinDesiredWidth(200.0f)
+		.MinDesiredWidth(400.0f)
 		.Text(FText::FromString(IncludeFilter))
 		.OnTextChanged_Lambda([this](const FText& Text)
 		{
@@ -74,13 +74,13 @@ TSharedRef<SWidget> SBuildTransferFilters::GetGridPanel()
 		.Margin(FMargin(ColumnMargin, RowMargin))
 		.ColorAndOpacity(TitleColor)
 		.Font(TitleFont)
-		.Text(LOCTEXT("BuildTransferFilters_ExcludeWildcardLabel", "Exclude Wildcard:"))
+		.Text(LOCTEXT("BuildTransferFilters_ExcludeFilterLabel", "Exclude Filter:"))
 	];
 
 	Panel->AddSlot(1, 1)
 	[
 		SNew(SEditableTextBox)
-		.MinDesiredWidth(200.0f)
+		.MinDesiredWidth(400.0f)
 		.Text(FText::FromString(ExcludeFilter))
 		.OnTextChanged_Lambda([this](const FText& Text)
 		{
@@ -90,6 +90,29 @@ TSharedRef<SWidget> SBuildTransferFilters::GetGridPanel()
 		{
 			ExcludeFilter = Text.ToString();
 		})
+	];
+
+	Panel->AddSlot(0, 2)
+	[
+		SNew(STextBlock)
+		.Margin(FMargin(ColumnMargin, 10.0f))
+		.ColorAndOpacity(TitleColor)
+		.Font(TitleFont)
+		.Text(LOCTEXT("BuildTransferFilters_NotesLabel", "Notes:"))
+	];
+
+	Panel->AddSlot(1, 2)
+	[
+		SNew(STextBlock)
+		.Margin(FMargin(0.0f, 10.0f))
+		.Text(LOCTEXT("BuildTransferFilters_NotesContents",
+			"Windows style wildcard(s) (using * and ?) to match file paths to exclude, separated by semicolon(;).\n"
+			"Specifying a non-empty inclusion limits the download to only files that match the inclusion patterns.\n"
+			"Exclusions override any inclusions.\n\n"
+			"Examples:\n"
+			"Include filter to download Windows executables only: *.exe;*.dll\n"
+			"Exclude filter to not download symbol files: *.pdb*;*.map"
+			))
 	];
 
 	return Panel;
