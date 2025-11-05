@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Iris/Core/NetObjectReference.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/SharedStringNetToken.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Containers/Map.h"
@@ -178,6 +179,12 @@ public:
 	/** Return the stored relative path of a replicated object if it's in the cache. */
 	const TCHAR* GetObjectRelativePath(FNetRefHandle NetRefHandle, UReplicationSystem* ReplicationSystem) const;
 
+	/** Called on the shared ObjectReferenceCache to invalidate cached data owned by the RepSystem (like FNetTokens) */
+	void ReplicationSystemDestroyed(UReplicationSystem* RepSystem);
+
+	/** Called on the shared ObjectReferenceCache to invalidate cached data owned by the connection (like remote FNetTokens) */
+	void RemoveConnection(UReplicationSystem* RepSystem, uint32 ConnectionId);
+
 private:
 	void AsyncPackageCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
 	void AsyncPackageForcedFailCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
@@ -191,7 +198,7 @@ private:
 		FNetRefHandle NetRefHandle;
 
 		// RelativePath to outer
-		FNetToken RelativePath;
+		FSharedStringNetToken RelativePath;
 
 		// Ref to outer
 		FNetRefHandle OuterNetRefHandle;

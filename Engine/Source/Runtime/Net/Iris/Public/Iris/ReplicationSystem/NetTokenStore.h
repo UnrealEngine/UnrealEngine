@@ -135,7 +135,7 @@ public:
 	// Serialization methods for NetTokens that does not include the TypeId as this is known by the NetTokenDataStore.
 
 	// Write NetToken
-	IRISCORE_API void WriteNetToken(UE::Net::FNetSerializationContext& Context, FNetToken Token);
+	IRISCORE_API void WriteNetToken(UE::Net::FNetSerializationContext& Context, FNetToken Token) const;
 
 	// Read NetToken
 	IRISCORE_API FNetToken ReadNetToken(UE::Net::FNetSerializationContext& Context);

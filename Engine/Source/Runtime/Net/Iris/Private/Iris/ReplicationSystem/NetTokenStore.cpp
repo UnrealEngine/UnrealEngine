@@ -227,7 +227,7 @@ FNetToken FNetTokenDataStore::ReadNetToken(UE::Net::FNetSerializationContext& Co
 	return FNetTokenStore::InternalReadNetToken(Context, GetTypeId());
 }
 
-void FNetTokenDataStore::WriteNetToken(UE::Net::FNetSerializationContext& Context, FNetToken Token)
+void FNetTokenDataStore::WriteNetToken(UE::Net::FNetSerializationContext& Context, FNetToken Token) const
 {
 	const bool bWriteTokenTypeId = false;
 	return FNetTokenStore::InternalWriteNetToken(Context, Token, bWriteTokenTypeId);

@@ -760,6 +760,11 @@ public:
 		}
 
 		{
+			FObjectReferenceCache& ObjectReferenceCache = ReplicationSystemInternal.GetObjectReferenceCache();
+			ObjectReferenceCache.RemoveConnection(ReplicationSystem, ConnectionId);
+		}
+
+		{
 			Connections.RemoveConnection(ConnectionId);
 		}
 
@@ -2284,6 +2289,11 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 	if (GetReplicationSystemDestroyedDelegate().IsBound())
 	{
 		GetReplicationSystemDestroyedDelegate().Broadcast(System);
+	}
+
+	if (SharedObjectReferenceCache.IsValid())
+	{
+		SharedObjectReferenceCache->ReplicationSystemDestroyed(System);
 	}
 
 	System->Shutdown();
