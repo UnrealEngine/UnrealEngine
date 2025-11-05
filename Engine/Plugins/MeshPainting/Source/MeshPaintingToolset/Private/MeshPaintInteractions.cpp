@@ -100,7 +100,7 @@ bool UMeshPaintSelectionMechanic::FindClickedComponentsAndCacheAdapters(const FI
 					{
 						UMeshComponent* MeshComponent = Cast<UMeshComponent>(CandidateComponent);
 						TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter = MeshPaintingSubsystem->GetAdapterForComponent(MeshComponent);
-						if (!MeshAdapter.IsValid())
+						if (!MeshAdapter.IsValid() || !MeshAdapter->IsValid())
 						{
 							MeshAdapter = FMeshPaintComponentAdapterFactory::CreateAdapterForMesh(MeshComponent, 0);
 							if (MeshAdapter)

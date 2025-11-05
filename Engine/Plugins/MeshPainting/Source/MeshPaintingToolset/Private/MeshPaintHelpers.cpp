@@ -1605,7 +1605,7 @@ void UMeshPaintingSubsystem::UpdatePaintSupportState()
 		if (UMeshComponent* MeshComponent = MeshComponentWeak.Get())
 		{
 			TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter = GetAdapterForComponent(MeshComponent);
-			if (!MeshAdapter.IsValid())
+			if (!MeshAdapter.IsValid() || !MeshAdapter->IsValid())
 			{
 				MeshAdapter = FMeshPaintComponentAdapterFactory::CreateAdapterForMesh(MeshComponent, 0);
 				if (MeshAdapter)
