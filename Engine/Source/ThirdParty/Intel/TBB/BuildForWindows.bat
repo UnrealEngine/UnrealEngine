@@ -46,7 +46,8 @@ if exist %INSTALL_WIN_ARCH_LOCATION% (
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-set NUM_CPU=8
+for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
+set NUM_CPU=%NumberOfCores%
 
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
@@ -79,7 +80,8 @@ if %errorlevel% neq 0 exit /B %errorlevel%
 popd
 
 echo Removing legacy-named copies of libraries...
-rmdir /S /Q "%INSTALL_LOCATION%\lib"
+del "%INSTALL_LOCATION%\%INSTALL_LIB_DIR%\tbb.lib"
+del "%INSTALL_LOCATION%\%INSTALL_LIB_DIR%\tbb_debug.lib"
 
 echo Removing share directory (documentation)...
 rmdir /S /Q "%INSTALL_LOCATION%\share"

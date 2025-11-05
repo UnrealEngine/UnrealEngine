@@ -6,7 +6,7 @@ LIBRARY_NAME="oneTBB"
 REPOSITORY_NAME="oneTBB"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=2021.13.0
+CURRENT_LIBRARY_VERSION=2022.3.0
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -69,7 +69,7 @@ CMAKE_ARGS=(
     -DTBB_STRICT=OFF
 )
 
-NUM_CPU=8
+NUM_CPU=`sysctl -n hw.ncpu`
 
 echo Configuring build for $LIBRARY_NAME version $LIBRARY_VERSION...
 cmake -G "Xcode" $SOURCE_LOCATION "${CMAKE_ARGS[@]}"
