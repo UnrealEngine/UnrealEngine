@@ -2,6 +2,7 @@
 
 #include "Data/PCGPolygon2DData.h"
 
+#include "Containers/StaticArray.h"
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
 #include "Data/PCGPointData.h"

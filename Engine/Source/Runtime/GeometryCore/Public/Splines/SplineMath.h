@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "CoreMinimal.h"
 #include "SplineInterfaces.h"
 #include "ParameterizedTypes.h"

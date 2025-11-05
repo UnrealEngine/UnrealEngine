@@ -5,7 +5,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
-#include "Containers/StaticArray.h"
 
 namespace UE::Math
 {
@@ -72,12 +71,12 @@ struct TPolynomialRootSolver
 		};
 
 		// Local arrays to store polynomial coefficients and coefficients of derivatives
-		TStaticArray<RealType, PolynomialDegree + 1> LocalCoeffs;
-		TStaticArray<RealType, PolynomialDegree> DerivCoeffs;
+		RealType LocalCoeffs[PolynomialDegree + 1];
+		RealType DerivCoeffs[PolynomialDegree];
 
 		// Local storage for found roots (including incrementally of derivatives)
 		// Note: has an extra element so we can add RangeEnd to end, to make iteration over test intervals easier below
-		TStaticArray<RealType, PolynomialDegree + 1> FoundRoots;
+		RealType FoundRoots[PolynomialDegree + 1];
 		int32 NumFoundRoots = 0;
 
 		// Build quadratic derivative, rescaled so that the constant coefficient is the same as the input polynomial (i.e., divided by Factorial(PolynomialDegree - 2))
@@ -160,7 +159,7 @@ struct TPolynomialRootSolver
 
 				// Check for roots in each interval from (range start, deriv root 0, ..., deriv root N, range end)
 				RealType CurStart = RangeStart;
-				RealType CurStartValue = EvalPolynomial(LocalCoeffs.GetData(), CurDegree, CurStart);
+				RealType CurStartValue = EvalPolynomial(LocalCoeffs, CurDegree, CurStart);
 				checkSlow(NumFoundRoots < PolynomialDegree + 1);
 				int32 NumNewRoots = 0;
 				for (int32 RootIdx = 0; RootIdx < NumFoundRoots + 1; ++RootIdx)
@@ -170,7 +169,7 @@ struct TPolynomialRootSolver
 					// expect roots to be in increasing order
 					checkSlow(CurStart < CurEnd);
 
-					RealType CurEndValue = EvalPolynomial(LocalCoeffs.GetData(), CurDegree, CurEnd);
+					RealType CurEndValue = EvalPolynomial(LocalCoeffs, CurDegree, CurEnd);
 
 					// If sign changes, find root inside interval
 					if (CurStartValue * CurEndValue < 0)
@@ -183,7 +182,7 @@ struct TPolynomialRootSolver
 						RealType SearchStepSize;
 						do
 						{
-							RealType SearchParamValue = EvalPolynomial(LocalCoeffs.GetData(), CurDegree, SearchParam);
+							RealType SearchParamValue = EvalPolynomial(LocalCoeffs, CurDegree, SearchParam);
 							// Reduce the search range based on the sign of the search value
 							if (SearchParamValue * BeginSign > 0)
 							{
@@ -193,7 +192,7 @@ struct TPolynomialRootSolver
 							{
 								SearchEnd = SearchParam;
 							}
-							RealType SearchParamDerivValue = EvalPolynomial(DerivCoeffs.GetData(), CurDegree - 1, SearchParam);
+							RealType SearchParamDerivValue = EvalPolynomial(DerivCoeffs, CurDegree - 1, SearchParam);
 							RealType NextSearchParam;
 							// Guard against divide by exact 0 to avoid fast math failure case; otherwise rely on the (SearchBegin, SearchEnd) interval test to filter bad results
 							if (SearchParamDerivValue != 0)
@@ -243,3 +242,7 @@ struct TPolynomialRootSolver
 };
 
 } // namespace UE::Math
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Containers/StaticArray.h"
+#endif

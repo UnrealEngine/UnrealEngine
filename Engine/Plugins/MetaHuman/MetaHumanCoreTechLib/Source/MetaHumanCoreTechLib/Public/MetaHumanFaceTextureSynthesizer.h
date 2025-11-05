@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "Math/Vector2D.h"
 #include "ImageCore.h"
 #include "Templates/PimplPtr.h"

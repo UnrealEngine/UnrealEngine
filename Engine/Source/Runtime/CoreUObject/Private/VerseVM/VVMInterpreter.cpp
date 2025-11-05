@@ -4,6 +4,7 @@
 
 #include "AutoRTFM.h"
 
+#include "Containers/StaticArray.h"
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
 

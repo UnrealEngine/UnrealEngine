@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "Graph/PCGStackContext.h"
 

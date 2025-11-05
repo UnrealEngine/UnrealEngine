@@ -4,6 +4,7 @@
 	ScriptCore.cpp: Kismet VM execution and support code.
 =============================================================================*/
 
+#include "Containers/StaticArray.h"
 #include "CoreMinimal.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMisc.h"
