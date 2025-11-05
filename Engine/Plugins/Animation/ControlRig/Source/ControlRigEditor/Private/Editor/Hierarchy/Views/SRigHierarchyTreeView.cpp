@@ -869,8 +869,13 @@ TPair<const FSlateBrush*, FSlateColor> SRigHierarchyItem::GetBrushForElementType
 
 	const FSlateBrush* Brush = nullptr;
 	FSlateColor Color = FSlateColor::UseForeground();
-
-	if(InKey.IsElement())
+	
+	if (!InHierarchy)
+	{
+		Brush = FAppStyle::Get().GetBrush("Icons.Warning");
+		Color = FAppStyle::Get().GetSlateColor("Colors.AccentYellow");
+	}
+	else if (InKey.IsElement())
 	{
 		switch (InKey.GetElement().Type)
 		{
