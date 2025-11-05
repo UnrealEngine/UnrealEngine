@@ -55,41 +55,27 @@ struct FStructuredArchiveVisitor
 	template <typename T>
 	void Visit(TWriteBarrier<T>& Value, const TCHAR* ElementName)
 	{
-		if (IsLoading())
+		if constexpr (TWriteBarrier<T>::bIsVValue)
 		{
-			if constexpr (TWriteBarrier<T>::bIsVValue)
+			T ScratchValue = Value.Get();
+			Visit(ScratchValue, ElementName);
+			if (IsLoading() || IsModifying())
 			{
-				T ScratchValue{};
-				Visit(ScratchValue, ElementName);
 				Value.Set(Context, ScratchValue);
 			}
-			else if constexpr (!TWriteBarrier<T>::bIsAux)
+		}
+		else if constexpr (!TWriteBarrier<T>::bIsAux)
+		{
+			VCell* ScratchValue = Value.Get();
+			Visit(ScratchValue, ElementName);
+			if (IsLoading() || IsModifying())
 			{
-				VCell* ScratchValue = nullptr;
-				Visit(ScratchValue, ElementName);
 				Value.Set(Context, ScratchValue ? &ScratchValue->StaticCast<T>() : nullptr);
-			}
-			else
-			{
-				static_assert(bAlwaysFalse<T>, "Cannot serialize TAux");
 			}
 		}
 		else
 		{
-			if constexpr (TWriteBarrier<T>::bIsVValue)
-			{
-				T ScratchValue = Value.Get();
-				Visit(ScratchValue, ElementName);
-			}
-			else if constexpr (!TWriteBarrier<T>::bIsAux)
-			{
-				VCell* ScratchValue = Value.Get();
-				Visit(ScratchValue, ElementName);
-			}
-			else
-			{
-				static_assert(bAlwaysFalse<T>, "Cannot serialize TAux");
-			}
+			static_assert(bAlwaysFalse<T>, "Cannot serialize TAux");
 		}
 	}
 
@@ -143,6 +129,12 @@ struct FStructuredArchiveVisitor
 		return Archive.IsLoading();
 	}
 
+	bool IsModifying()
+	{
+		// this is the same check that `FArchiveUObject::SerializeObjectPtr` and other other BPVM archives seem to use for modifying
+		return Archive.IsModifyingWeakAndStrongReferences();
+	}
+
 	FStructuredArchiveSlot Slot(const TCHAR* ElementName);
 
 private:
@@ -166,7 +158,8 @@ private:
 	EEncodedType ReadElementType(FStructuredArchiveRecord Record);
 
 	// Read/Write a value
-	void WriteValueBody(FStructuredArchiveRecord Record, VValue InValue, bool bAllowBatch = false);
+	// Modifying values uses WriteValueBody + IsModifying()
+	void WriteValueBody(FStructuredArchiveRecord Record, VValue& InValue, bool bAllowBatch = false);
 	VValue ReadValueBody(FStructuredArchiveRecord Record, EEncodedType EncodedType, bool bAllowBatch = false);
 
 	template <typename SlotType, typename F>
