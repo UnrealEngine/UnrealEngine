@@ -141,8 +141,8 @@ private:
 		}
 		
 		if (UE::GameInput::HasValidVersionOfGameInput())
-		{
-			UE_LOG(LogGameInput, Log, TEXT("A valid Game Input installation was detected"));
+		{			
+			UE_LOG(LogGameInput, Log, TEXT("A valid Game Input installation was detected: %s"), *UE::GameInput::GetInstalledGameInputVersionInfoString());
 			return;
 		}
 
@@ -155,12 +155,14 @@ private:
 
 		FFormatNamedArguments Args;
 		Args.Add(TEXT("InstallerPath"), FText::FromString(GameInputInstallerPath));
+		Args.Add(TEXT("DetectedVersionNum"), FText::FromString(UE::GameInput::GetInstalledGameInputVersionInfoString()));
+		Args.Add(TEXT("MinVersionNum"), FText::FromString(UE::GameInput::GetMinVersionOfGameInputRedistString()));
 		
 		// Pop up a widget with a yes/no prompt to run the Game Input installer
 		const FText RequiresInstallerMessageText =
 			FText::Format(LOCTEXT("GameInput_RequiresInstall_Prompt",
-			"A valid version of Game Input was not detected. Some input devices may not work as expected.\n\n"
-			"Would you like to run the installer now? An editor reboot will be required.\n\n"
+			"A valid version of Game Input was not detected ({DetectedVersionNum}). Some input devices may not work as expected.\n\n"
+			"Would you like to run the Game Input {MinVersionNum} installer now? An editor reboot will be required.\n\n"
 			"{InstallerPath}"),
 			Args);
 		
