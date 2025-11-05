@@ -144,8 +144,8 @@ struct FRpcConfig
 
 	TMap<FString, int> PortMapping;
 
-	// it is valid to have mappings, but no active ports, in the case of a client with multiple endpoint hosts
-	TArray<int> ActiveHostPorts;
+	// it is valid to have mappings, but no active port, in the case of a client with multiple endpoint hosts
+	int ActiveHostPort = 0;
 };
 
 
@@ -162,8 +162,6 @@ protected:
 	TMap<FName, FExternalRouteDesc> RegisteredRoutes;
 	TArray<FString> ActiveRpcCategories;
 	TArray<FRpcLedgerEntry> RequestLedger;
-	TMap<FName, FName> MultiPortRouteMapping;
-	TArray<int> PortsToUse;
 
 public:
 	static EXTERNALRPCREGISTRY_API UExternalRpcRegistry * GetInstance();
@@ -171,6 +169,7 @@ public:
 	static EXTERNALRPCREGISTRY_API const FRpcConfig& GetRpcConfig();
 	EXTERNALRPCREGISTRY_API ~UExternalRpcRegistry();
 
+	int PortToUse = 0;
 	int RequestLedgerCapacity = 10;
 
 	/**
