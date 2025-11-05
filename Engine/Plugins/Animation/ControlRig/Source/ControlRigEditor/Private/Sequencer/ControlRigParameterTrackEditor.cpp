@@ -336,37 +336,11 @@ void FControlRigParameterTrackEditor::OnInitialize()
 			TMap<UControlRig*, UControlRig*> OldToNewControlRigs;
 			
 			FControlRigEditMode* ControlRigEditMode = GetEditMode();
-			if (ControlRigEditMode)
+			if (ControlRigEditMode == nullptr)
 			{
-				const TArrayView<const TWeakObjectPtr<UControlRig>> ControlRigs = ControlRigEditMode->GetControlRigs();
-				for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : ControlRigs)
-				{
-					if (const UControlRig* ControlRig = ControlRigPtr.Get())
-					{
-						if (ControlRig->GetObjectBinding() && ControlRig->GetObjectBinding()->GetBoundObject() == nullptr)
-						{
-							IterateTracks([this, ControlRig, &bRequestEvaluate](UMovieSceneControlRigParameterTrack* Track)
-							{
-								if (ControlRig == Track->GetControlRig())
-								{
-									UMovieSceneMuteSoloDecoration* MuteSoloDecoration = Track->FindDecoration<UMovieSceneMuteSoloDecoration>();
-									if (!MuteSoloDecoration || !MuteSoloDecoration->IsMuted()) //only re-evalute if  not muted, TODO, need function to test to see if a track is evaluating at a certain time
-									{
-										bRequestEvaluate = true;
-									}
-								}
-								return false;
-							});
-							
-							if (bRequestEvaluate == true)
-							{
-								break;
-							}
-						}
-					}
-				}
+				return;
 			}
-			
+							
 			//Reset Bindings for replaced objects.
 			for (TPair<UObject*, UObject*> ReplacedObject : ReplacementMap)
 			{
