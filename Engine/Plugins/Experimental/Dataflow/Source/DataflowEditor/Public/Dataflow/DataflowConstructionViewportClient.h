@@ -72,6 +72,8 @@ private:
 	UE_API virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 	UE_API virtual void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override;
 
+	UE_API void UpdateFromSettings();
+
 	TUniquePtr<IClickDragBehaviorTarget> OrthoScrollBehaviorTarget;
 	TArray<TObjectPtr<UInputBehavior>> BehaviorsFor2DMode;
 
@@ -95,6 +97,8 @@ private:
 
 	/** Currently active transform widget type. */
 	UE::Widget::EWidgetMode WidgetMode = UE::Widget::WM_Translate;
+
+	FDelegateHandle OnSettingsChangeHandle;
 };
 
 #undef UE_API
