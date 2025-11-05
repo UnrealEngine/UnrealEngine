@@ -200,6 +200,7 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 	TArray<FUintVector2> NodeBoneInfluences;
 	TArray<TArray<uint32>> NodeIndicesPerPart;
 	TArray<uint32> PartsToMerge;
+	bool bWarnNodesWithNoBoneInfluence = false;
 
 	FClusterDAG& DAG = AssemblyResources.ClusterDAG;
 
@@ -229,6 +230,7 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 		{
 			FUintVector2 BoneInfluences = AddAssemblyNodeBoneInfluences(Node, DAG);
 			NodeBoneInfluences[NodeIndex] = BoneInfluences;
+			bWarnNodesWithNoBoneInfluence |= (BoneInfluences.Y == 0);
 			
 			if (BoneInfluences.Y > 0 && Node.TransformSpace == ENaniteAssemblyNodeTransformSpace::BoneRelative)
 			{
@@ -246,6 +248,11 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 				NodeTransform *= BindPose;
 			}
 		}
+	}
+
+	if (bWarnNodesWithNoBoneInfluence)
+	{
+		UE_LOG(LogStaticMesh, Warning, TEXT("A skinned Nanite Assembly was encountered with 1 or more parts that have no bone influences - this can lead to rendering artifacts."));
 	}
 
 	// Merge parts' clusters into the assembly output, save the last mip level off for the mip tail.

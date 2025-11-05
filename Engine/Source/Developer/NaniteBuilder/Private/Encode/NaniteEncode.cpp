@@ -593,9 +593,9 @@ static void WritePages(
 		CodedVerticesPerCluster.SetNumUninitialized(Page.NumClusters);
 		NumPageClusterPairsPerCluster.SetNumUninitialized(Page.NumClusters);
 
-		if(bHasSkinning)
+		if (bHasSkinning)
 		{
-			PackedBoneInfluenceHeaders.SetNumUninitialized(Page.NumClusters);
+			PackedBoneInfluenceHeaders.SetNum(Page.NumClusters);
 		}
 		
 		check(IsAligned(Page.GpuSizes.GetMaterialTableOffset(), 4));
@@ -610,6 +610,7 @@ static void WritePages(
 		{
 			const FCluster& Cluster = Clusters[ClusterIndex];
 			const FEncodingInfo& EncodingInfo = EncodingInfos[ClusterIndex];
+			const bool bSkinnedCluster = bHasSkinning && Cluster.Verts.Format.NumBoneInfluences > 0;
 
 			FPackedCluster& PackedCluster = PackedClusters[LocalClusterIndex];
 			PackCluster(PackedCluster, Cluster, EncodingInfos[ClusterIndex], Cluster.Verts.Format.bHasTangents, Cluster.Verts.Format.NumTexCoords);
@@ -621,9 +622,9 @@ static void WritePages(
 			PackedCluster.SetPositionOffset(GpuSectionOffsets.Position);
 			PackedCluster.SetAttributeOffset(GpuSectionOffsets.Attribute);
 			PackedCluster.SetDecodeInfoOffset(GpuSectionOffsets.DecodeInfo);
-			PackedCluster.SetHasSkinning(bHasSkinning);
+			PackedCluster.SetHasSkinning(bSkinnedCluster);
 
-			if(bHasSkinning)
+			if (bSkinnedCluster)
 			{
 				FPackedBoneInfluenceHeader& PackedBoneInfluenceHeader = PackedBoneInfluenceHeaders[LocalClusterIndex];
 				PackBoneInfluenceHeader(PackedBoneInfluenceHeader, EncodingInfo.BoneInfluence);
@@ -830,6 +831,7 @@ static void WritePages(
 		ProcessPageClusters(Page, Parts, [&](uint32 LocalClusterIndex, uint32 ClusterIndex)
 		{
 			const FCluster& Cluster = Clusters[ClusterIndex];
+			const bool bSkinnedCluster = bHasSkinning && Cluster.Verts.Format.NumBoneInfluences > 0;
 			
 			FClusterDiskHeader& ClusterDiskHeader = ClusterDiskHeaders[LocalClusterIndex];
 			ClusterDiskHeader.DecodeInfoOffset = PageWriter.Offset();
@@ -841,7 +843,7 @@ static void WritePages(
 				PackUVHeader(UVHeaders[i], EncodingInfos[ClusterIndex].UVs[i]);
 			}
 
-			if (bHasSkinning)
+			if (bSkinnedCluster)
 			{
 				FPackedBoneInfluenceHeader* BoneInfluenceHeader = PageWriter.Append_Ptr<FPackedBoneInfluenceHeader>(1);
 				*BoneInfluenceHeader = PackedBoneInfluenceHeaders[LocalClusterIndex];
