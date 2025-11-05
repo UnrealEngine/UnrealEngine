@@ -102,8 +102,6 @@ namespace ProjectLauncher
 			Default,
 			Selected,
 		};
-		EDeployDeviceOption DeployDeviceOption = EDeployDeviceOption::Default;
-
 
 		UE_API FString GetProjectPath() const;
 		UE_API void SetProjectName(FString ProjectPath);
