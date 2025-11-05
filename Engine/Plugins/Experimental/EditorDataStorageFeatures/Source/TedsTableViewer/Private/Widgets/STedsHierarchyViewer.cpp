@@ -133,9 +133,13 @@ namespace UE::Editor::DataStorage
 		{
 			if (TSharedPtr<QueryStack::IRowNode> AllRowsNode = Model->GetRowNode())
 			{
-				SetExpansionState_Internal(AllRowsNode->GetRows(), bExpansionStateChangeRequested.GetValue());
+				FRowHandleArrayView AllRows = AllRowsNode->GetRows();
+				if (AllRows.Num())
+				{
+					SetExpansionState_Internal(AllRows, bExpansionStateChangeRequested.GetValue());
+					bExpansionStateChangeRequested.Reset();
+				}
 			}
-			bExpansionStateChangeRequested.Reset();
 		}
 		
 		TreeView->RequestListRefresh();
