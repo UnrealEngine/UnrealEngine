@@ -2222,7 +2222,7 @@ namespace impl
 
 		const UE::Mutable::Private::FInstance* MutableInstance = OperationData->MutableInstance.Get();
 
-		TArray<uint32> SurfacesSharedId;
+		TArray<uint32> GeneratedSurfaceIds;
 		
 		UE::Tasks::FTask LastTask = UE::Tasks::MakeCompletedTask<void>();
 		
@@ -2257,35 +2257,23 @@ namespace impl
 						continue;
 					}
 
-					int32 BaseSurfaceIndex = InstanceSurfaceIndex;
-					int32 BaseLODIndex = MutableLODIndex;
-
-					int32 SurfaceIndex = OperationData->InstanceUpdateData.Surfaces.Add(MakeShared<FInstanceUpdateData::FSurface>());
-					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Last();
 					++LOD->SurfaceCount;
 					
-					const uint32 SharedSurfaceId = MutableInstance->GetSharedSurfaceId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-					const int32 SharedSurfaceIndex = SurfacesSharedId.Find(SharedSurfaceId);
-					SurfacesSharedId.Add(SharedSurfaceId);
+					const int32 GeneratedSurfaceIndex = GeneratedSurfaceIds.Find(SurfaceId);
+					GeneratedSurfaceIds.Add(SurfaceId);
 
-					if (SharedSurfaceIndex != INDEX_NONE)
+					if (GeneratedSurfaceIndex != INDEX_NONE)
 					{
-						Surface = OperationData->InstanceUpdateData.Surfaces[SharedSurfaceIndex];
+						OperationData->InstanceUpdateData.Surfaces.Add(OperationData->InstanceUpdateData.Surfaces[GeneratedSurfaceIndex]);
 						continue;
 					}
 
-					// New Surface.MaterialIndex is decoded from a parameter at the end of this if()
+					OperationData->InstanceUpdateData.Surfaces.Add(MakeShared<FInstanceUpdateData::FSurface>());
+					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Last();
+
 					Surface->SurfaceId = SurfaceId;
-					Surface->SurfaceMetadataId = 0;
-					Surface->SharedSurfaceId = SharedSurfaceId;
-
-					// Find the first LOD where this surface can be found
-					MutableInstance->FindBaseSurfaceBySharedId(InstanceComponentIndex, Surface->SharedSurfaceId, BaseSurfaceIndex, BaseLODIndex);
-
-					Surface->SurfaceId = MutableInstance->GetSurfaceId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
-					Surface->SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
-
-					Surface->MaterialId = MutableInstance->GetMaterialId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+					Surface->SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
+					Surface->MaterialId = MutableInstance->GetMaterialId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
 
 					UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FMaterial>> GetMaterialTask = OperationData->MutableSystem->GetMaterial(LastTask, OperationData->InstanceID, Surface->MaterialId);
 					UE::Tasks::AddNested(GetMaterialTask);
@@ -2300,46 +2288,46 @@ namespace impl
 
 					// Vectors
 					Surface->FirstVector = OperationData->InstanceUpdateData.Vectors.Num();
-					Surface->VectorCount = MutableInstance->GetVectorCount(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+					Surface->VectorCount = MutableInstance->GetVectorCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
 					for (int32 VectorIndex = 0; VectorIndex < Surface->VectorCount; ++VectorIndex)
 					{
 						MUTABLE_CPUPROFILER_SCOPE(GetVector);
 						OperationData->InstanceUpdateData.Vectors.Push({});
 						FInstanceUpdateData::FVector& Vector = OperationData->InstanceUpdateData.Vectors.Last();
-						Vector.Name = MutableInstance->GetVectorName(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, VectorIndex);
-						Vector.Vector = MutableInstance->GetVector(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, VectorIndex);
-						Vector.MaterialLayer = MutableInstance->GetVectorLayerIndex(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, VectorIndex);
+						Vector.Name = MutableInstance->GetVectorName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
+						Vector.Vector = MutableInstance->GetVector(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
+						Vector.MaterialLayer = MutableInstance->GetVectorLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
 					}
 
 					// Scalars
 					Surface->FirstScalar = OperationData->InstanceUpdateData.Scalars.Num();
-					Surface->ScalarCount = MutableInstance->GetScalarCount(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+					Surface->ScalarCount = MutableInstance->GetScalarCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
 					for (int32 ScalarIndex = 0; ScalarIndex < Surface->ScalarCount; ++ScalarIndex)
 					{
 						MUTABLE_CPUPROFILER_SCOPE(GetScalar)
 
-						const FName ScalarName = MutableInstance->GetScalarName(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ScalarIndex);
-						const float ScalarValue = MutableInstance->GetScalar(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ScalarIndex);
+						const FName ScalarName = MutableInstance->GetScalarName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
+						const float ScalarValue = MutableInstance->GetScalar(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
 
-						const int32 MaterialLayer = MutableInstance->GetScalarLayerIndex(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ScalarIndex);
+						const int32 MaterialLayer = MutableInstance->GetScalarLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
 
 						OperationData->InstanceUpdateData.Scalars.Push({ ScalarName, ScalarValue, MaterialLayer });
 					}
 
 					// Images
 					Surface->FirstImage = OperationData->InstanceUpdateData.Images.Num();
-					Surface->ImageCount = MutableInstance->GetImageCount(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+					Surface->ImageCount = MutableInstance->GetImageCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
 					for (int32 ImageIndex = 0; ImageIndex < Surface->ImageCount; ++ImageIndex)
 					{
 						MUTABLE_CPUPROFILER_SCOPE(GetImageId);
 						
 						TSharedRef<FInstanceUpdateData::FImage>& Image = OperationData->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
-						Image->Name = MutableInstance->GetImageName(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ImageIndex);
-						Image->ImageID = MutableInstance->GetImageId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ImageIndex);
-						Image->MaterialLayer = MutableInstance->GetImageLayerIndex(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ImageIndex);
+						Image->Name = MutableInstance->GetImageName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
+						Image->ImageID = MutableInstance->GetImageId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
+						Image->MaterialLayer = MutableInstance->GetImageLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
 						Image->FullImageSizeX = 0;
 						Image->FullImageSizeY = 0;
-						Image->BaseLOD = BaseLODIndex;
+						Image->BaseLOD = MutableLODIndex;
 						Image->BaseMip = 0;
 
 						FString KeyName = Image->Name.ToString();
@@ -2355,7 +2343,7 @@ namespace impl
 							{
 								Image->bIsPassThrough = true;
 
-								UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, 0, 0);
+								UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, 0);
 								UE::Tasks::AddNested(GetImageTask);
 								LastTask = GetImageTask;
 					
@@ -2621,7 +2609,7 @@ namespace impl
 			}
 			else
 			{
-				GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, Image->BaseMip + MipsToSkip, Image->BaseLOD);
+				GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, Image->BaseMip + MipsToSkip);
 				UE::Tasks::AddNested(GetImageTask);
 				LastTask = GetImageTask;
 			}

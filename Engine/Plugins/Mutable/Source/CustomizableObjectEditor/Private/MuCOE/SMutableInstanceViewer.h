@@ -23,7 +23,6 @@ class SWidget;
 struct FMutableInstanceViewerSurfaceElement
 {
 	FText Id;
-	FText SharedId;
 	FText CustomId;
 	FText ImageCount;
 	FText VectorCount;

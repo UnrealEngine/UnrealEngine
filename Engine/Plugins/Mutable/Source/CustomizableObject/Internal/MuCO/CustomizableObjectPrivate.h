@@ -1758,6 +1758,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	AddedSkeletalMeshBreakNode,
 
+	ReplaceSurfaceIdWithSharedSurfaceId,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

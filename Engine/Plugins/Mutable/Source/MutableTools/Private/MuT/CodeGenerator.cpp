@@ -1652,6 +1652,10 @@ namespace UE::Mutable::Private
 						LastSurfOp = Op;
 					}
 				}
+				else
+				{
+					LastSurfOp = SharedSurfaceResults->LastSurfaceOp;
+				}
 
 				FSurfaceGenerationResult SurfaceResult;
 				SurfaceResult.SurfaceOp = LastSurfOp;
@@ -1663,6 +1667,7 @@ namespace UE::Mutable::Private
 					{
 						FSharedSurfaceResultOptions::FSharedSurfaceResult SharedResult;
 						SharedResult.LayoutOps = MeshResults.LayoutOps;
+						SharedResult.LastSurfaceOp = LastSurfOp;
 
 						UE::TUniqueLock Lock(SharedSurfaceOptions.Mutex);
 
@@ -1768,10 +1773,6 @@ namespace UE::Mutable::Private
 				Ptr<ASTOp> LastCompOp;
 				Ptr<ASTOp> LastMeshOp;
 
-				// This generates a different ID for each surface in the LOD and the component. It can be used to match it to the
-				// mesh surface. It cannot be 0 because it is a special case for the merge operation.
-				int32 surfaceID = 1;
-
 				for (int32 SelectedSurfaceIndex=0; SelectedSurfaceIndex <SurfaceTasks.Num(); ++SelectedSurfaceIndex)
 				{
 					FSurfaceTask& SurfaceTask = SurfaceTasks[SelectedSurfaceIndex];
@@ -1784,9 +1785,11 @@ namespace UE::Mutable::Private
 					SurfaceOp->name = SurfaceData.Node->Name;
 					SurfaceOp->instance = LastCompOp;
 					SurfaceOp->value = SurfaceGenerationResult.SurfaceOp;
-					SurfaceOp->id = surfaceID;
+
+					const uint32 SurfaceId = GetTypeHash(SurfaceGenerationResult.SharedSurfaceGuid);
+					SurfaceOp->id = SurfaceId > 0 ? SurfaceId : 1; // It cannot be 0 because it is a special case for the merge operation.
+
 					SurfaceOp->ExternalId = SurfaceData.Node->ExternalId;
-					SurfaceOp->SharedSurfaceId = GetTypeHash(SurfaceGenerationResult.SharedSurfaceGuid);
 
 					Ptr<ASTOp> SurfaceConditionOp = SurfaceData.FinalCondition;
 
@@ -1809,7 +1812,7 @@ namespace UE::Mutable::Private
 						Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
 						MergeOp->Base = LastMeshOp;
 						MergeOp->Added = Added;
-						MergeOp->NewSurfaceID = surfaceID;
+						MergeOp->NewSurfaceID = SurfaceOp->id;
 						mergeAd = MergeOp;
 					}
 
@@ -1826,8 +1829,6 @@ namespace UE::Mutable::Private
 					{
 						LastMeshOp = mergeAd;
 					}
-
-					++surfaceID;
 				}
 
 				// Add op to optimize the skinning of the resulting mesh

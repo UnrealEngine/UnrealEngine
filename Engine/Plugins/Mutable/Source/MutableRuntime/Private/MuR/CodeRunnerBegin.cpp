@@ -1108,7 +1108,6 @@ namespace UE::Mutable::Private
 	                    // IDs
 	                    Instance->Components[0].LODs[0].Surfaces[SurfaceIndex].InternalId = Args.id;
 	                    Instance->Components[0].LODs[0].Surfaces[SurfaceIndex].ExternalId = Args.ExternalId;
-	                    Instance->Components[0].LODs[0].Surfaces[SurfaceIndex].SharedId = Args.SharedSurfaceId;
 		            		
 		                StoreInstance(Item, Instance);
 		                break;

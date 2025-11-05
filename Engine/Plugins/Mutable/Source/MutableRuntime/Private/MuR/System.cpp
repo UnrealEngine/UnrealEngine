@@ -400,7 +400,7 @@ namespace UE::Mutable::Private
     }
 	
 
-	TSharedPtr<const FImage> FSystem::GetImageInline(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip, int32 InImageLOD)
+	TSharedPtr<const FImage> FSystem::GetImageInline(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
@@ -419,7 +419,7 @@ namespace UE::Mutable::Private
 		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		pResult = m_pD->BuildImage(LiveInstance->ExternalResourceProvider, LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress, MipsToSkip, InImageLOD);
+		pResult = m_pD->BuildImage(LiveInstance->ExternalResourceProvider, LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress, MipsToSkip);
 
 		// We always need to return something valid.
 		if (!pResult)
@@ -433,7 +433,7 @@ namespace UE::Mutable::Private
 		return pResult;
 	}
 
-	UE::Tasks::TTask<TSharedPtr<const FImage>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip, int32 InImageLOD)
+	UE::Tasks::TTask<TSharedPtr<const FImage>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
@@ -476,7 +476,7 @@ namespace UE::Mutable::Private
     	TSharedRef<FContext> Context = MakeShared<FContext>();
 
     	UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImage"),
-		[Context, SystemPrivate = m_pD, RootAddress, LiveInstance, MipsToSkip, InImageLOD]()
+		[Context, SystemPrivate = m_pD, RootAddress, LiveInstance, MipsToSkip]()
 		{
 			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
@@ -489,7 +489,7 @@ namespace UE::Mutable::Private
 				LiveInstance->Model,
 				LiveInstance->OldParameters.Get(),
 				RootAddress, FSystem::AllLODs,
-				MipsToSkip, InImageLOD,
+				MipsToSkip,
 				false,
 				FScheduledOp::EType::Full,
 				LiveInstance->ExternalResourceProvider);
@@ -582,7 +582,6 @@ namespace UE::Mutable::Private
 					RootAddress,
 					FSystem::AllLODs,
 					executionOptions,
-					0,
 					false,
 					FScheduledOp::EType::ImageDesc,
 					LiveInstance->ExternalResourceProvider);
@@ -669,7 +668,6 @@ namespace UE::Mutable::Private
 				RootAddress,
 				FSystem::AllLODs,
 				ExecutionOptions,
-				0,
 				false,
 				FScheduledOp::EType::ImageDesc,
 				LiveInstance->ExternalResourceProvider);
@@ -794,7 +792,6 @@ namespace UE::Mutable::Private
 					RootAddress, 
 					FSystem::AllLODs, 
 					ExecutionOptions, 
-					0,
 					false, 
 					FScheduledOp::EType::Full,
 					LiveInstance->ExternalResourceProvider);
@@ -886,7 +883,6 @@ namespace UE::Mutable::Private
 					RootAddress, 
 					FSystem::AllLODs, 
 					static_cast<uint8>(SkeletalMeshContentFilter), 
-					0,
 					false, 
 					FScheduledOp::EType::Full,
 					LiveInstance->ExternalResourceProvider);
@@ -977,7 +973,6 @@ namespace UE::Mutable::Private
 					LiveInstance->OldParameters.Get(), 
 					RootAddress, 
 					FSystem::AllLODs, 
-					0, 
 					0,
 					true, 
 					FScheduledOp::EType::Full,
@@ -1280,8 +1275,7 @@ namespace UE::Mutable::Private
 		const FParameters* InParameters,
 		OP::ADDRESS InCodeRoot,
 		uint32 InLODs,
-		uint8 ExecutionOptions,
-		int32 InImageLOD)
+		uint8 ExecutionOptions)
 	{
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
 			Settings,
@@ -1292,7 +1286,6 @@ namespace UE::Mutable::Private
 			InCodeRoot,
 			InLODs,
 			ExecutionOptions,
-			InImageLOD,
 			false,
 			FScheduledOp::EType::Full,
 			ExternalResourceProvider);
@@ -1403,7 +1396,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	TSharedPtr<const FImage> FSystem::Private::BuildImage(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at, int32 MipsToSkip, int32 InImageLOD)
+	TSharedPtr<const FImage> FSystem::Private::BuildImage(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at, int32 MipsToSkip)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
@@ -1412,7 +1405,7 @@ namespace UE::Mutable::Private
 		UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 		if (GetOpDataType(OpType) == EDataType::Image)
 		{
-			RunCode(ExternalResourceProvider, pModel, Params, at, FSystem::AllLODs, uint8(MipsToSkip), InImageLOD);
+			RunCode(ExternalResourceProvider, pModel, Params, at, FSystem::AllLODs, uint8(MipsToSkip));
 			if (!bUnrecoverableError)
 			{
 				Result = WorkingMemoryManager.LoadImage(FCacheAddress(at, 0, MipsToSkip), true);

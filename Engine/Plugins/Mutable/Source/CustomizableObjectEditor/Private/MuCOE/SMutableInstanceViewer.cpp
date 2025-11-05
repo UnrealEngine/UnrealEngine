@@ -25,7 +25,6 @@ class USkeleton;
 namespace MutableSurfaceListColumns
 {
 	static const FName IdColumnID("Id");
-	static const FName SharedIdID("SharedId");
 	static const FName CustomColumnID("CustomId");
 	static const FName ImageCountID("Images");
 	static const FName VectorCountID("Vectors");
@@ -58,15 +57,6 @@ public:
 				.Padding(4,0)
 			[
 				SNew(STextBlock).Text(RowItem->Id)
-			];
-		}
-
-		if (InColumnName == MutableSurfaceListColumns::SharedIdID)
-		{
-			return SNew(SHorizontalBox) +
-				SHorizontalBox::Slot()
-			[
-				SNew(STextBlock).Text(RowItem->SharedId)
 			];
 		}
 
@@ -353,7 +343,6 @@ void SMutableInstanceViewer::SetInstance(const TSharedPtr<const UE::Mutable::Pri
 						TSharedPtr<FMutableInstanceViewerSurfaceElement> NewSurface = MakeShareable(new FMutableInstanceViewerSurfaceElement());
 
 						NewSurface->Id = FText::AsNumber(MutableInstance->GetSurfaceId(ComponentIndex, LODIndex, SurfaceIndex));
-						NewSurface->SharedId = FText::AsNumber(MutableInstance->GetSharedSurfaceId(ComponentIndex, LODIndex, SurfaceIndex));
 						NewSurface->CustomId = FText::AsNumber(MutableInstance->GetSurfaceCustomId(ComponentIndex, LODIndex, SurfaceIndex));
 						NewSurface->ImageCount = FText::AsNumber(MutableInstance->GetImageCount(ComponentIndex, LODIndex, SurfaceIndex));
 						NewSurface->VectorCount = FText::AsNumber(MutableInstance->GetVectorCount(ComponentIndex, LODIndex, SurfaceIndex));
@@ -538,10 +527,6 @@ TSharedRef<SWidget> SMutableInstanceViewer::GenerateSurfaceListView(const TShare
 			+ SHeaderRow::Column(MutableSurfaceListColumns::IdColumnID)
 			.DefaultLabel(LOCTEXT("IdTitle", "Id"))
 			.FillWidth(0.14f)
-
-			+ SHeaderRow::Column(MutableSurfaceListColumns::SharedIdID)
-			.DefaultLabel(LOCTEXT("SharedIdTitle", "SharedId"))
-			.FillWidth(0.35f)
 
 			+ SHeaderRow::Column(MutableSurfaceListColumns::CustomColumnID)
 			.DefaultLabel(LOCTEXT("CustomIdTitle", "CustomId"))

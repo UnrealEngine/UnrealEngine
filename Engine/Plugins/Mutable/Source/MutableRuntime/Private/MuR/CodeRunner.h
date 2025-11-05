@@ -51,7 +51,6 @@ namespace  UE::Mutable::Private
 				OP::ADDRESS At,
 				uint32 LodMask,
 				uint8 ExecutionOptions,
-				int32 InImageLOD,
 				bool bForceLazy,
 				FScheduledOp::EType Type,
 				const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
@@ -67,7 +66,6 @@ namespace  UE::Mutable::Private
 			OP::ADDRESS At,
 			uint32 LodMask,
 			uint8 ExecutionOptions,
-			int32 InImageLOD,
 			bool bForceLazy,
 			FScheduledOp::EType Type,
 			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
@@ -177,9 +175,6 @@ namespace  UE::Mutable::Private
 		TMap<OP::ADDRESS, FExtendedImageDesc> ImageDescResults;
 		TArray<int32> ImageDescConstantImages; 
 
-		/** Only used for correct mip skipping with external images. It is the LOD for which the image is build. */
-		int32 ImageLOD;
-    	
 		void Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution);
 		void AbortRun();
 	public:

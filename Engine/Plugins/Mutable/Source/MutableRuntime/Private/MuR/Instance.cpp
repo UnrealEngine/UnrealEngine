@@ -113,48 +113,6 @@ namespace UE::Mutable::Private
     }
 	
 	
-	void FInstance::FindBaseSurfaceBySharedId(int32 CompIndex, uint32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const
-	{
-		if (Components.IsValidIndex(CompIndex))
-		{
-			for (int32 LodIndex = 0; LodIndex < Components[CompIndex].LODs.Num(); LodIndex++)
-			{
-				const FInstanceLOD& LOD = Components[CompIndex].LODs[LodIndex];
-				for (int32 SurfaceIndex = 0; SurfaceIndex < LOD.Surfaces.Num(); ++SurfaceIndex)
-				{
-					if (LOD.Surfaces[SurfaceIndex].SharedId == SharedId)
-					{
-						OutSurfaceIndex = SurfaceIndex;
-						OutLODIndex = LodIndex;
-						return;
-					}
-				}
-			}
-
-		}
-
-		OutSurfaceIndex = INDEX_NONE;
-		OutLODIndex = INDEX_NONE;
-	}
-
-	
-	uint32 FInstance::GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
-	{
-		if (Components.IsValidIndex(ComponentIndex) &&
-			Components[ComponentIndex].LODs.IsValidIndex(LODIndex) &&
-			Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex))
-		{
-			return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].SharedId;
-		}
-		else
-		{
-			check(false);
-		}
-
-		return 0;
-	}
-	
-    
     uint32 FInstance::GetSurfaceCustomId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
     {
         if (Components.IsValidIndex(ComponentIndex) &&

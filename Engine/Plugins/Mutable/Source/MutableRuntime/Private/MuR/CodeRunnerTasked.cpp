@@ -2586,11 +2586,8 @@ namespace UE::Mutable::Private
 				OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
 			
 				TSharedPtr<const FImage> Image = LoadImage(FCacheAddress(Args.ImageParameter, Item));
-				
-				check(ImageLOD < TNumericLimits<uint8>::Max() && ImageLOD >= 0);
-				check(ImageLOD + static_cast<int32>(Item.ExecutionOptions) < TNumericLimits<uint8>::Max());
 
-				const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
+				const uint8 MipmapsToSkip = Item.ExecutionOptions;
 
 				FExternalResourceId FullId;
 				FullId.ImageParameter = Image->PassthroughObject.Get();
@@ -2622,10 +2619,7 @@ namespace UE::Mutable::Private
 
 				if (bParameterFound && Texture)
 				{
-					check(ImageLOD < TNumericLimits<uint8>::Max() && ImageLOD >= 0);
-					check(ImageLOD + static_cast<int32>(Item.ExecutionOptions) < TNumericLimits<uint8>::Max());
-
-					const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
+					const uint8 MipmapsToSkip = Item.ExecutionOptions;
 
 					CodeRunner::FExternalResourceId FullId;
 					FullId.ImageParameter = Texture;
@@ -2645,7 +2639,7 @@ namespace UE::Mutable::Private
 			{
 				check(Item.Stage==0);
 
-				const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
+				const uint8 MipmapsToSkip = Item.ExecutionOptions;
 
 				FExternalResourceId FullId;
 				FullId.ReferenceResourceId = Args.ID;

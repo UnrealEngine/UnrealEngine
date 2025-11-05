@@ -159,13 +159,12 @@ namespace UE::Mutable::Private
 		OP::ADDRESS At,
 		uint32 InLODMask,
 		uint8 ExecutionOptions,
-		int32 InImageLOD,
 		bool bForceLazy,
 		FScheduledOp::EType Type,
 		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
 	{
 		return MakeShared<CodeRunner>(FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, InImageLOD, bForceLazy, Type, ExternalResourceProvider);
+				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, bForceLazy, Type, ExternalResourceProvider);
 	}
 
 
@@ -178,7 +177,6 @@ namespace UE::Mutable::Private
 		OP::ADDRESS At,
 		uint32 InLodMask,
 		uint8 ExecutionOptions,
-		int32 InImageLOD,
 		bool bForceLazy,
 		FScheduledOp::EType Type,
 		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
@@ -207,8 +205,6 @@ namespace UE::Mutable::Private
 			GetMemory().IncreaseHitCount(FCacheAddress(At, 0, ExecutionOptions));
 		}
 		
-		ImageLOD = InImageLOD;
-	
 		// Push the root operation
 		FScheduledOp RootOp;
 		RootOp.At = At;
@@ -771,7 +767,6 @@ namespace UE::Mutable::Private
                     // IDs
                     Result->Components[0].LODs[0].Surfaces[sindex].InternalId = Args.id;
                     Result->Components[0].LODs[0].Surfaces[sindex].ExternalId = Args.ExternalId;
-                    Result->Components[0].LODs[0].Surfaces[sindex].SharedId = Args.SharedSurfaceId;
                 }
                 StoreInstance( Item, Result );
                 break;

@@ -38,7 +38,6 @@ namespace UE::Mutable::Private
 				value == other->value &&
 				id == other->id &&
 				ExternalId == other->ExternalId &&
-				SharedSurfaceId == other->SharedSurfaceId &&
 				name == other->name &&
 				LayerIndex == other->LayerIndex;
 		}
@@ -54,7 +53,6 @@ namespace UE::Mutable::Private
 		n->value = mapChild(value.child());
 		n->id = id;
 		n->ExternalId = ExternalId;
-		n->SharedSurfaceId = SharedSurfaceId;
 		n->name = name;
 		n->LayerIndex = LayerIndex;
 		return n;
@@ -111,7 +109,6 @@ namespace UE::Mutable::Private
 			FMemory::Memzero(Args);
 			Args.id = id;
 			Args.ExternalId = ExternalId;
-			Args.SharedSurfaceId = SharedSurfaceId;
 			Args.name = Program.AddConstant(name);
 			Args.LayerIndex = LayerIndex;
 

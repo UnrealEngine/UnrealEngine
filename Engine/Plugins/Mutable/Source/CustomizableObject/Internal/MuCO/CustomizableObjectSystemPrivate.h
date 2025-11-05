@@ -376,7 +376,7 @@ struct FInstanceUpdateData
 		FName Name;
 		UE::Mutable::Private::FImageId ImageID;
 		
-		// LOD of the ImageId. If the texture is shared between LOD, first LOD where this image can be found. 
+		// LOD of the ImageId.
 		int32 BaseLOD;
 		int32 BaseMip;
 		
@@ -428,7 +428,6 @@ struct FInstanceUpdateData
 
 		/** Id of the surface in the mutable core instance. */
 		uint32 SurfaceId = 0;
-		uint32 SharedSurfaceId = 0;
 
 		/** Id of the metadata associated with this surface. */ 
 		uint32 SurfaceMetadataId = 0;

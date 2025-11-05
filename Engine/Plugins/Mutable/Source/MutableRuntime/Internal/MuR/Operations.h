@@ -1108,9 +1108,6 @@ namespace UE::Mutable::Private
             uint32 id;
             uint32 ExternalId;
 
-			// Id used to identify shared surfaces between lods.
-			int32 SharedSurfaceId;
-
             ADDRESS name;
 			int32 LayerIndex; // Will be removed in UE-351597.
         };

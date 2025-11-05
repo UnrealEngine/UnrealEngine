@@ -27,7 +27,6 @@ struct FProgram;
 		ASTChild value;
 		uint32_t id = 0;
 		uint32_t ExternalId = 0;
-		int32 SharedSurfaceId = INDEX_NONE;
 		FString name;
 		int32 LayerIndex = -1; // TODO(Max) UE-351597:This will be moved to the materials so meshes won't have this value anymore.
 

@@ -783,6 +783,8 @@ namespace UE::Mutable::Private
 			struct FSharedSurfaceResult
 			{
 				TArray<Ptr<ASTOp>> LayoutOps;
+				Ptr<ASTOp> LastSurfaceOp;
+				uint32 SurfaceId;
 			};
 
 			struct FSharedSurfaceResultKey
@@ -798,7 +800,7 @@ namespace UE::Mutable::Private
 				FORCEINLINE bool operator==(const FSharedSurfaceResultKey& Other) const = default;
 			};
 
-			/** Store the generated layout operations that we intend to share across LODs.
+			/** Store the generated layout and surface operations that we intend to share across LODs.
 			* The key is the combination of the BaseSurfaceGuid and the combination of all ModifierGuids 
 			* affecting this surface.
 			*/
@@ -1160,7 +1162,7 @@ namespace UE::Mutable::Private
 			const FMeshGenerationStaticOptions&,
 			FMeshOptionsTask DynamicOptionsTask,
 			FMeshTask BaseTask,
-			FGuid SharedSurfaceId,
+			FGuid SurfaceGuid,
 			const void* ErrorContext,
 			const NodeMesh* OriginalMeshNode);
 
