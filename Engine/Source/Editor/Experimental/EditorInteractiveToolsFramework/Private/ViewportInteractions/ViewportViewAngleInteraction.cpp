@@ -5,6 +5,7 @@
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
+#include "Framework/Application/SlateApplication.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportViewAngleInteraction::UViewportViewAngleInteraction()
@@ -14,6 +15,13 @@ UViewportViewAngleInteraction::UViewportViewAngleInteraction()
 	InteractionName = TEXT("View Angle");
 
 	EnableButton(EKeys::RightMouseButton);
+}
+
+bool UViewportViewAngleInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
+{
+	// TODO: Trackpad view angle adjustment is still driven by `FEditorViewportClient::InputGesture()`
+	// Trackpad right click & drag is intended to be a pan and is handled by `UViewportTrackpadPanInteraction`
+	return Super::CanBeActivated(InInputDeviceState) && !FSlateApplication::Get().IsUsingTrackpad();
 }
 
 FInputRayHit UViewportViewAngleInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)

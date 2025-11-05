@@ -50,4 +50,18 @@ protected:
 	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
 };
 
+/**
+ * Handles RMB + Trackpad movement for world-space-up Panning
+ */
+UCLASS(MinimalAPI, Transient)
+class UViewportTrackpadPanInteraction : public UViewportMovePanInteraction
+{
+	GENERATED_BODY()
+	
+public:
+	UE_API UViewportTrackpadPanInteraction();
+	
+	UE_API virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
+};
+
 #undef UE_API

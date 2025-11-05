@@ -7,6 +7,7 @@
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Framework/Application/SlateApplication.h"
 
 UViewportPanInteraction::UViewportPanInteraction()
 {
@@ -111,3 +112,18 @@ void UViewportMovePanInteraction::OnDragDelta(float InMouseDeltaX, float InMouse
 	}
 }
 
+UViewportTrackpadPanInteraction::UViewportTrackpadPanInteraction()
+{
+	InteractionName = TEXT("Perpsective Trackpad Pan");
+	
+	ViewportClickDragBehavior->DisableButton(EKeys::LeftMouseButton);
+	
+	// TODO: Make behaviors with more buttons automatically have higher priority
+	ViewportClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
+	ViewportClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::DRAG_CONFIRMED_PRIORITY);
+}
+
+bool UViewportTrackpadPanInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
+{
+	return IsEnabled() && FSlateApplication::Get().IsUsingTrackpad();	
+}

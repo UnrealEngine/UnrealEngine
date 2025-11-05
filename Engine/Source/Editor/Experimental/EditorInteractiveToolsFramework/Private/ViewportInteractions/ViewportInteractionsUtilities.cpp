@@ -31,6 +31,7 @@ void UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(
 				UViewportOrbitInteraction::StaticClass(),
 				UViewportMoveYawInteraction::StaticClass(),
 				UViewportMovePanInteraction::StaticClass(),
+				UViewportTrackpadPanInteraction::StaticClass(),
 				UViewportViewAngleInteraction::StaticClass(),
 				UViewportOrthoPanInteraction::StaticClass(),
 				UViewportPanInteraction::StaticClass(),
