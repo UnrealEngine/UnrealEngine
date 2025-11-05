@@ -8,10 +8,23 @@
 
 #define UE_API DATAFLOWEDITOR_API
 
+class UDataflow;
+
 namespace UE::DataflowAssetDefinitionHelpers
 {
-	// Return true if we should proceed, false if we should re-open the dialog
-	DATAFLOWEDITOR_API bool CreateNewDataflowAsset(const UObject* Asset, UObject*& OutDataflowAsset);
+	// Create a brand new empty dataflow asset
+	// @return true is the asset is successfully created ( in that case OutDataflowAsset will containt the pointer to this asset )
+	DATAFLOWEDITOR_API bool CreateNewDataflowAsset(const UObject* BoundAsset, UObject*& OutDataflowAsset);
+
+	// Take an embedded dataflow asset from BoundAsset and make it shareable by being it's own seperate asset
+	// If the Dataflow asset was already shareable , do nothing 
+	// @return true if the operation was a success ( in that case OutDataflowAsset will containt the pointer to the shareable Dataflow asset )
+	DATAFLOWEDITOR_API bool MakeShareableDataflowAsset(UObject* BoundAsset, UDataflow*& OutDataflowAsset);
+
+	// Take an shared dataflow asset from BoundAsset and embded it in BoundAsset
+	// If the Dataflow asset was already embedded, do nothing 
+	// @return true if the operation was a success ( in that case OutDataflowAsset will containt the pointer to the Embdedded Dataflow asset )
+	DATAFLOWEDITOR_API bool EmbedDataflowAsset(UObject* BoundAsset, UDataflow*& OutDataflowAsset);
 
 	// Return true if we should proceed, false if we should re-open the dialog
 	DATAFLOWEDITOR_API bool OpenDataflowAsset(const UObject* Asset, UObject*& OutDataflowAsset);
