@@ -33,6 +33,7 @@
 #include "Widgets/SlateControlledConstruction.h"
 #include "Widgets/Accessibility/SlateWidgetAccessibleTypes.h"
 #include "WidgetPixelSnapping.h"
+#include "Types/SlateAttributeMetaData.h"
 
 class FActiveTimerHandle;
 class FArrangedChildren;
@@ -675,6 +676,12 @@ public:
 	bool HasRegisteredSlateAttribute() const { return bHasRegisteredSlateAttribute; }
 	/** @return true if the widgets will update its registered slate attributes automatically or they need to be updated manually. */
 	bool IsAttributesUpdatesEnabled() const { return bEnabledAttributesUpdate; }
+
+	/** Update all the Slate Attributes of this widget. */
+	void UpdateAllAttributes()
+	{
+		FSlateAttributeMetaData::UpdateAllAttributes(*this, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
+	}
 
 	const FSlateWidgetPersistentState& GetPersistentState() const { return PersistentState; }
 	const FWidgetProxyHandle GetProxyHandle() const { return FastPathProxyHandle; }

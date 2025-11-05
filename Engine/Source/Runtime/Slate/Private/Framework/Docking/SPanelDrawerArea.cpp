@@ -237,15 +237,14 @@ void SPanelDrawerArea::SetupClosedLayout()
 
 void SPanelDrawerArea::SetupOpenedLayout()
 {
-	TSharedPtr<SSplitter> Splitter;
-
 	ChildSlot
 	[
-		SAssignNew(Splitter, SSplitter)
+		SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
+		.UpdateAttributes(ESlateAttributeInitialization::AfterConstruct)
 		+ SSplitter::Slot()
 		.OnSlotResized(this, &SPanelDrawerArea::OnMainContentSlotResized)
-		.Value(SPanelDrawerArea::GetMainContentCoefficient())
+		.Value(this, &SPanelDrawerArea::GetMainContentCoefficient)
 		[
 			// Add Clipping for content that isn't responsive to dynamic sizes
 			SNew(SBox)
@@ -258,7 +257,7 @@ void SPanelDrawerArea::SetupOpenedLayout()
 		]
 		+ SSplitter::Slot()
 		.OnSlotResized(this, &SPanelDrawerArea::OnPanelDrawerSlotResized)
-		.Value(SPanelDrawerArea::GetPanelDrawerCoefficient())
+		.Value(this, &SPanelDrawerArea::GetPanelDrawerCoefficient)
 		[
 			// Add Clipping for content that isn't responsive to dynamic sizes
 			SNew(SBox)
@@ -271,10 +270,6 @@ void SPanelDrawerArea::SetupOpenedLayout()
 			]
 		]
 	];
-
-	// Temporary fix as values are not set by default with TSlateAttributes
-	Splitter->SlotAt(0).SetSizeValue(TAttribute<float>::CreateRaw(this, &SPanelDrawerArea::GetMainContentCoefficient));
-	Splitter->SlotAt(1).SetSizeValue(TAttribute<float>::CreateRaw(this, &SPanelDrawerArea::GetPanelDrawerCoefficient));
 
 	if (CVarNoAnimationOnTabForegroundedEvent.GetValueOnGameThread())
 	{
