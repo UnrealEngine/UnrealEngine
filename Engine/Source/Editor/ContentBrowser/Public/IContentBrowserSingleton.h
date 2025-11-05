@@ -695,8 +695,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param AssetList                     An array of AssetDataList structs to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param AssetList                     An array of AssetDataList structs to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 */ 
@@ -705,8 +705,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param AssetList                     An array of UObject pointers to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param AssetList                     An array of UObject pointers to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 */ 
@@ -715,8 +715,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param AssetList                     An array of strings representing folder asset paths to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param AssetList                     An array of strings representing folder asset paths to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.
@@ -724,10 +724,21 @@ public:
 	virtual void SyncBrowserToFolders(const TArray<FString>& FolderList, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) = 0;
 
 	/**
+	 * Selects the supplied collections in the primary content browser.
+	 *
+	 * @param CollectionsToSync				An array of collections to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
+	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
+	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
+	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.
+	 */
+	virtual void SyncBrowserToCollections(const TArray<FCollectionRef>& CollectionsToSync, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) = 0;
+
+	/**
 	 * Selects the supplied items in the primary content browser.
 	 *
-	 * @param ItemsToSync                   An array of items to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param ItemsToSync                   An array of items to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.
@@ -737,8 +748,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param ItemSelection 				A struct containing AssetData and Folders to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param ItemSelection 				A struct containing AssetData and Folders to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.

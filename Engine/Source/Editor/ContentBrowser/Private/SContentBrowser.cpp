@@ -1596,6 +1596,47 @@ void SContentBrowser::SyncToFolders(TArrayView<const FString> FolderList, const 
 	SyncToLegacy(TArrayView<const FAssetData>(), FolderList, bAllowImplicitSync, /*bDisableFiltersThatHideAssets*/false);
 }
 
+void SContentBrowser::SyncToCollections(TArrayView<const FCollectionRef> CollectionsToSync)
+{
+	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds
+	ContentSourcesContainer->ActivateLegacyContentSource();
+
+	// You may not select both collections and paths
+	LegacyContentSourceWidgets->PathViewPtr->ClearSelection();
+	LegacyContentSourceWidgets->FavoritePathViewPtr->ClearSelection();
+
+	TArray<FCollectionRef> SelectedCollections;
+	SelectedCollections.Reserve(CollectionsToSync.Num());
+	{
+		TArray<FCollectionNameType> CollectionsToSelect;
+		for (const TUniquePtr<FCollectionSource>& CollectionSource : CollectionSources)
+		{
+			CollectionsToSelect.Reset(CollectionsToSync.Num());
+			for (const FCollectionRef& CollectionToSync : CollectionsToSync)
+			{
+				if (CollectionSource->GetCollectionContainer() == CollectionToSync.Container)
+				{
+					CollectionsToSelect.Emplace(CollectionToSync.Name, CollectionToSync.Type);
+				}
+			}
+			CollectionSource->CollectionViewPtr->SetSelectedCollections(CollectionsToSelect),
+
+			Algo::Transform(
+				CollectionSource->CollectionViewPtr->GetSelectedCollections(),
+				SelectedCollections,
+				[&CollectionSource](const FCollectionNameType& Collection) { return FCollectionRef(CollectionSource->GetCollectionContainer(), Collection); });
+		}
+	}
+
+	if (SelectedCollections.Num() == 0 && !CollectionSources.IsEmpty())
+	{
+		// Select a dummy "None" collection to avoid the sources view switching to the paths view
+		SelectedCollections.Emplace(CollectionSources[0]->GetCollectionContainer(), FCollectionNameType(NAME_None, ECollectionShareType::CST_System));
+	}
+
+	SourcesChanged({}, SelectedCollections);
+}
+
 void SContentBrowser::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync, const bool bDisableFiltersThatHideAssets)
 {
 	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds

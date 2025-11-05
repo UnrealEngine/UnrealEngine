@@ -379,6 +379,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
 	UE_API FCollectionScriptingContainerSource GetBaseGameCollectionContainer() const;
 
+	/**
+	 * Selects the collections in the most recently used Content Browser (summoning one if necessary)
+	 * This is an asynchronous operation that can take a couple of frames to resolve the request
+	 * 
+	 * @param Collections The list of collections to sync to in the Content Browser
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CollectionManager | Content Browser")
+	UE_API void SyncBrowserToCollections(const TArray<FCollectionScriptingRef>& Collections);
+
 private:
 	bool SetCollectionColor(const FCollectionScriptingRef& Collection, const TOptional<FLinearColor>& Color);
 };

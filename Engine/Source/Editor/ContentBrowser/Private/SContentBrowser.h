@@ -147,6 +147,13 @@ public:
 	void SyncToFolders( TArrayView<const FString> FolderList, const bool bAllowImplicitSync = false );
 
 	/**
+	 * Changes sources to show the specified collections and selects them in the collection view
+	 *
+	 *	@param CollectionsToSync	- A list of collections to sync the view to
+	 */
+	void SyncToCollections(TArrayView<const FCollectionRef> CollectionsToSync);
+
+	/**
 	 * Changes sources to show the specified items and selects them in the asset view
 	 *
 	 *	@param ItemsToSync			- A list of items to sync the view to

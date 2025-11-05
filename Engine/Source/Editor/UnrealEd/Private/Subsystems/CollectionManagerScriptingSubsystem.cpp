@@ -5,9 +5,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerModule.h"
+#include "ContentBrowserModule.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "ICollectionSource.h"
+#include "IContentBrowserSingleton.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CollectionManagerScriptingSubsystem)
 
@@ -591,6 +593,39 @@ FCollectionScriptingContainerSource UCollectionManagerScriptingSubsystem::GetBas
 	Container.Title = CollectionContainer->GetCollectionSource()->GetTitle();
 
 	return Container;
+}
+
+void UCollectionManagerScriptingSubsystem::SyncBrowserToCollections(const TArray<FCollectionScriptingRef>& Collections)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	TArray<FCollectionRef> CollectionsToSync;
+	CollectionsToSync.Reserve(Collections.Num());
+	for (const FCollectionScriptingRef& Collection : Collections)
+	{
+		const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Collection.Container);
+		if (!CollectionContainer.IsValid())
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().ContainerNotFound, { FText::FromName(Collection.Container) }));
+			continue;
+		}
+
+		const ECollectionShareType::Type ShareType = CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType);
+		if (!CollectionContainer->CollectionExists(Collection.Name, ShareType))
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().CollectionNotFound,
+				{ FText::FromName(Collection.Name), FText::FromString(CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_String(Collection.ShareType)), FText::FromName(Collection.Container) }));
+			continue;
+		}
+
+		CollectionsToSync.Emplace(CollectionContainer, Collection.Name, ShareType);
+	}
+
+	if (!CollectionsToSync.IsEmpty())
+	{
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		ContentBrowserModule.Get().SyncBrowserToCollections(CollectionsToSync);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
