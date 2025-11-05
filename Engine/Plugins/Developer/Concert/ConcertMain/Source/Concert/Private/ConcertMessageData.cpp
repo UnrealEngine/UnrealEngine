@@ -14,6 +14,8 @@
 #include "Backends/CborStructSerializerBackend.h"
 #include "Backends/CborStructDeserializerBackend.h"
 
+#include "Math/UnitConversion.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ConcertMessageData)
 
 LLM_DEFINE_TAG(Concert_ConcertClientInfo);
@@ -173,7 +175,7 @@ namespace UE::Concert::Compression
 {
 
 static TAutoConsoleVariable<int32> CVarCompressionType(
-	TEXT("Concert.SetCompressionType"), 2,
+	TEXT("Concert.SetCompressionType"), 1,
 	TEXT("Specify the type of compression to use when serializing data. A value of 0 means compression is off. A value of 1 = Oodle. All other values = Zlib."));
 
 static TAutoConsoleVariable<int32> CVarCompressionSizeLimit(
@@ -236,21 +238,34 @@ bool TryCompressImpl(const UScriptStruct* InEventType, const void* InEventData, 
 		SCOPED_CONCERT_TRACE(SerializePayload_CompressMemory);
 		if (FCompression::CompressMemory(NamedCompressionAlgo, OutCompressedData.GetData(), CompressedSize, InBytes.GetData(), InBytes.Num(), CompressFlags))
 		{
+			const FNumericUnit<uint64> InBytesDisplay = FUnitConversion::QuantizeUnitsToBestFit(InBytes.Num(), EUnit::Bytes);
+			const FNumericUnit<uint64> OutBytesDisplay = FUnitConversion::QuantizeUnitsToBestFit(CompressedSize, EUnit::Bytes);
+			UE_LOG(LogConcert, VeryVerbose, TEXT("Compressed payload for %s from to %lld %s to %lld %s. Compression Type: %s"), *InEventType->GetName(), InBytesDisplay.Value,
+				   FUnitConversion::GetUnitDisplayString(InBytesDisplay.Units), OutBytesDisplay.Value, FUnitConversion::GetUnitDisplayString(OutBytesDisplay.Units),
+				   *NamedCompressionAlgo.ToString());   
+			
 			OutCompressedData.SetNum(CompressedSize, EAllowShrinking::No);
 			InOutPayload.PayloadBytes.Bytes = MoveTemp(OutCompressedData);
-			InOutPayload.PayloadCompressionDetails = UE::Concert::Compression::GetCompressionFromNamedType(NamedCompressionAlgo, CompressFlags);
+			InOutPayload.PayloadCompressionMethod = UE::Concert::Compression::GetCompressionFromNamedType(NamedCompressionAlgo);
+			InOutPayload.PayloadCompressionBias = UE::Concert::Compression::GetConcertCompressionBias(CompressFlags);
 		}
 		else
 		{
 			UE_LOG(LogConcert, Warning, TEXT("Unable to compress data for %s!"), *InEventType->GetName());
-			InOutPayload.PayloadCompressionDetails = EConcertCompressionDetails::Uncompressed;
+			InOutPayload.PayloadCompressionMethod = EConcertCompressionMethod::Uncompressed;
+			InOutPayload.PayloadCompressionBias = EConcertCompressionBias::None;
 		}
 	}
 	else
 	{
-		InOutPayload.PayloadCompressionDetails = EConcertCompressionDetails::Uncompressed;
-	}
+		const FNumericUnit<uint64> InBytesDisplay = FUnitConversion::QuantizeUnitsToBestFit(InOutPayload.PayloadBytes.Bytes.Num(), EUnit::Bytes);
+		UE_LOG(LogConcert, VeryVerbose, TEXT("Not compressing payload for %s. Size is %lld %s"),
+			   *InEventType->GetName(), InBytesDisplay.Value, FUnitConversion::GetUnitDisplayString(InBytesDisplay.Units));
 
+		InOutPayload.PayloadCompressionMethod = EConcertCompressionMethod::Uncompressed;
+		InOutPayload.PayloadCompressionBias = EConcertCompressionBias::None;
+	}
+			
 	// Since we can support uncompressed or compressed data this is always successful.
 	return true;
 }
@@ -259,14 +274,14 @@ using OptionalDecompressBytes = TOptional<TArray<uint8>>;
 
 OptionalDecompressBytes DecompressImpl(const FConcertSessionSerializedPayload& InPayload)
 {
-	EConcertCompressionDetails CompressAlgo = InPayload.PayloadCompressionDetails;
+	EConcertCompressionMethod CompressAlgo = InPayload.PayloadCompressionMethod;
 	if (UE::Concert::Compression::DataIsCompressed(CompressAlgo))
 	{
 		const TArray<uint8> &InBytes = InPayload.PayloadBytes.Bytes;
 		TArray<uint8> UncompressedData;
 		UncompressedData.SetNumUninitialized(InPayload.PayloadSize);
 		SCOPED_CONCERT_TRACE(DeserializePayload_UncompressMemory);
-		ECompressionFlags CompressFlags = UE::Concert::Compression::GetCoreCompressionFlags(CompressAlgo);
+		ECompressionFlags CompressFlags = UE::Concert::Compression::GetCoreCompressionFlags(InPayload.PayloadCompressionBias);
 		FName CompressType = UE::Concert::Compression::GetCompressionAlgorithm(CompressAlgo);
 		if (FCompression::UncompressMemory(CompressType, UncompressedData.GetData(), UncompressedData.Num(), InBytes.GetData(), InBytes.Num(), CompressFlags))
 		{
@@ -319,7 +334,7 @@ bool DeserializeImpl(const UScriptStruct* InTargetEventType, void* InOutTargetEv
 bool DeserializeAndDecompress(const UScriptStruct* InTargetEventType, void* InOutTargetEventData, const FConcertSessionSerializedPayload& InPayload)
 {
 	OptionalDecompressBytes DecompressedBytes = DecompressImpl(InPayload);
-	EConcertCompressionDetails CompressAlgo = InPayload.PayloadCompressionDetails;
+	EConcertCompressionMethod CompressAlgo = InPayload.PayloadCompressionMethod;
 
 	if ( UE::Concert::Compression::DataIsCompressed(CompressAlgo) && !DecompressedBytes.IsSet() )
 	{

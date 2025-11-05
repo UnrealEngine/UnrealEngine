@@ -46,7 +46,7 @@ enum class EConcertPayloadCompressionType : uint8
 };
 
 UENUM()
-enum class EConcertCompressionDetails : uint8
+enum class UE_DEPRECATED(5.8, "Use EConcertCompressionMethod instead.") EConcertCompressionDetails : uint8
 {
 	/** The package data (the body) is written uncompressed. */
 	Uncompressed = 0,
@@ -63,7 +63,36 @@ enum class EConcertCompressionDetails : uint8
 	/** Compress for smaller sizes. */
 	CompressForSize = 1 << 3
 };
-ENUM_CLASS_FLAGS(EConcertCompressionDetails)
+
+/** Compression method to use. Note that these are assigned a bit shifted value to match the previous implementation in EConcertCompressionDetails. */
+UENUM()
+enum class EConcertCompressionMethod : uint8
+{
+	/** Data is uncompressed. */
+	Uncompressed = 0,
+
+	/**  ZLib compression is used for the serialized data. */
+	Zlib = 1 << 0,
+	
+	/** Oodle compression is used for the serialized data. */
+	Oodle = 1 << 1
+};
+
+/** The bias (if any) to use when compressing the data. Note that these are assigned a bit shifted value to match the previous implementation in EConcertCompressionDetails. */
+UENUM()
+enum class EConcertCompressionBias : uint8
+{
+	/** Compress without a bias. */
+	None,
+
+	/** Compress with a bias for speed. */
+	Speed = 1 << 2,
+
+	/** Compress with a bias for size. */
+	Size = 1 << 3
+};
+
+
 
 namespace UE::Concert::Compression
 {
@@ -93,21 +122,21 @@ inline bool ShouldCompress(SizeType DataSize)
 }
 
 /** Returns truen if the compression details is set to compressed format.  */
-inline bool DataIsCompressed(EConcertCompressionDetails InFormat)
+inline bool DataIsCompressed(EConcertCompressionMethod InFormat)
 {
-	return EnumHasAllFlags(InFormat, EConcertCompressionDetails::Compressed);
+	return InFormat == EConcertCompressionMethod::Zlib || InFormat == EConcertCompressionMethod::Oodle;
 }
 
 /** Returns true if the compression details is set to uncompressed format. */
-inline bool DataIsUncompressed(EConcertCompressionDetails InFormat)
+inline bool DataIsUncompressed(EConcertCompressionMethod InFormat)
 {
-	return InFormat == EConcertCompressionDetails::Uncompressed;
+	return InFormat == EConcertCompressionMethod::Uncompressed;
 }
 
 /** Returns true if we are suppose to use Oodle for compression. */
-inline bool DataIsCompressedWithOodle(EConcertCompressionDetails InFormat)
+inline bool DataIsCompressedWithOodle(EConcertCompressionMethod InFormat)
 {
-	return EnumHasAllFlags(InFormat, EConcertCompressionDetails::Compressed | EConcertCompressionDetails::CompressWithOodle);
+	return InFormat == EConcertCompressionMethod::Oodle;
 }
 
 /** Get the named compression algorithm to invoke with serializer and memory compressors. */
@@ -137,73 +166,59 @@ inline ECompressionFlags GetCompressionFlags()
 }
 
 /** Get the named compression algorithm based on the provided details.  Current this is only Zlib or Oodle. */
-inline FName GetCompressionAlgorithm(EConcertCompressionDetails InDetails)
+inline FName GetCompressionAlgorithm(EConcertCompressionMethod InDetails)
 {
 	return DataIsCompressedWithOodle(InDetails) ? NAME_Oodle : NAME_Zlib;
 }
 
 /** Get the compression enum value given the concert compression settings.  This the value passed into the serializer and memory compressor. */
-inline ECompressionFlags GetCoreCompressionFlags(EConcertCompressionDetails InFormat)
+inline ECompressionFlags GetCoreCompressionFlags(EConcertCompressionBias InBias)
 {
-	// Make sure we do not have both flags set.
-	check(!EnumHasAllFlags(InFormat, EConcertCompressionDetails::CompressForSize | EConcertCompressionDetails::CompressForSpeed));
-	if (DataIsUncompressed(InFormat))
-	{
-		return COMPRESS_NoFlags;
-	}
-	if (EnumHasAnyFlags(InFormat, EConcertCompressionDetails::CompressForSize))
+	if (InBias == EConcertCompressionBias::Size)
 	{
 		return COMPRESS_BiasSize;
 	}
-	if (EnumHasAnyFlags(InFormat, EConcertCompressionDetails::CompressForSpeed))
+	if (InBias == EConcertCompressionBias::Speed)
 	{
 		return COMPRESS_BiasSpeed;
 	}
 	return COMPRESS_NoFlags;
 }
 
-/** For a given named compression algorithm and compression flags convert it into a EConcertCompressionDetails */
-inline EConcertCompressionDetails GetCompressionFromNamedType(FName NamedMethod, ECompressionFlags Flags)
+/** Get the concert compression bias value given the compressor compression flags. */
+inline EConcertCompressionBias GetConcertCompressionBias(ECompressionFlags InFlags)
+{
+	if (InFlags == COMPRESS_BiasSize)
+	{
+		return EConcertCompressionBias::Size;
+	}
+	
+	if (InFlags == COMPRESS_BiasSpeed)
+	{
+		return EConcertCompressionBias::Speed;
+	}
+	
+	return EConcertCompressionBias::None;
+}
+
+/** For a given named compression algorithm and compression flags convert it into a EConcertCompressionMethod */
+inline EConcertCompressionMethod GetCompressionFromNamedType(FName NamedMethod)
 {
 	check(NamedMethod == NAME_Oodle || NamedMethod == NAME_Zlib);
-	check(Flags == COMPRESS_NoFlags || Flags == COMPRESS_BiasMemory || Flags == COMPRESS_BiasSpeed);
 
-	EConcertCompressionDetails Compressor = EConcertCompressionDetails::Compressed;
+	EConcertCompressionMethod Compressor = EConcertCompressionMethod::Zlib;
 
 	if (NamedMethod == NAME_Oodle)
 	{
-		Compressor = Compressor | EConcertCompressionDetails::CompressWithOodle;
+		Compressor = EConcertCompressionMethod::Oodle;
 	}
 
-	if (Flags == COMPRESS_BiasMemory)
-	{
-		Compressor = Compressor | EConcertCompressionDetails::CompressForSize;
-	}
-	else if (Flags == COMPRESS_BiasSpeed)
-	{
-		Compressor = Compressor | EConcertCompressionDetails::CompressForSpeed;
-	}
 	return Compressor;
-}
-
-/** Add in the compression flags to the concert compression details enum. */
-inline EConcertCompressionDetails GetCompressionFlags(EConcertCompressionDetails InFormat)
-{
-	const int32 CompressionFlags = GetConsoleVariableCompressionFlags();
-	if (CompressionFlags == 0)
-	{
-		return InFormat;
-	}
-	if (CompressionFlags == 1)
-	{
-		return InFormat | EConcertCompressionDetails::CompressForSize;
-	}
-	return InFormat | EConcertCompressionDetails::CompressForSpeed;
 }
 
 /** Based on the data size return the current compression details to store. */
 template <typename SizeType>
-inline EConcertCompressionDetails GetCompressionDetails(SizeType DataSize)
+inline EConcertCompressionMethod GetCompressionMethod(SizeType DataSize)
 {
 	static_assert(std::is_integral<SizeType>::value);
 	const int32 CompressionType = GetConsoleVariableCompressionType();
@@ -211,11 +226,11 @@ inline EConcertCompressionDetails GetCompressionDetails(SizeType DataSize)
 	{
 		if (CompressionType == 1)
 		{
-			return GetCompressionFlags(EConcertCompressionDetails::Compressed | EConcertCompressionDetails::CompressWithOodle);
+			return EConcertCompressionMethod::Oodle;
 		}
-		return GetCompressionFlags(EConcertCompressionDetails::Compressed);
+		return EConcertCompressionMethod::Zlib;
 	}
-	return EConcertCompressionDetails::Uncompressed;
+	return EConcertCompressionMethod::Uncompressed;
 }
 
 }
@@ -534,7 +549,7 @@ struct FConcertSessionSerializedPayload
 	/** Indicates if the stored payload has been compressed with any compression algorithm. */
 	bool PayloadIsCompressed() const
 	{
-		return UE::Concert::Compression::DataIsCompressed(PayloadCompressionDetails);
+		return UE::Concert::Compression::DataIsCompressed(PayloadCompressionMethod);
 	}
 
 	/** The typename of the user-defined payload. */
@@ -547,8 +562,12 @@ struct FConcertSessionSerializedPayload
 
 	/** Indicates how the serialized payload has been compressed. */
 	UPROPERTY(VisibleAnywhere, Category = "Payload")
-	EConcertCompressionDetails PayloadCompressionDetails = EConcertCompressionDetails::Uncompressed;
+	EConcertCompressionMethod PayloadCompressionMethod = EConcertCompressionMethod::Uncompressed;
 
+	/** Indicates how the serialized payload has been compressed. */
+	UPROPERTY(VisibleAnywhere, Category = "Payload")
+	EConcertCompressionBias PayloadCompressionBias = EConcertCompressionBias::None;
+    
 	/** The uncompressed size of the user-defined payload data. */
 	UPROPERTY(VisibleAnywhere, Category="Payload")
 	int32 PayloadSize = 0;

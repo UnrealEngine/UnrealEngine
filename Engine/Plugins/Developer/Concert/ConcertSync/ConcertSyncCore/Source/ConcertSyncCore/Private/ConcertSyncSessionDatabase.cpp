@@ -25,6 +25,90 @@ namespace PackageDataUtil
 	};
 }
 
+namespace TransactionDataUtil
+{
+
+const int32 MinFilesToCache = 10;
+const uint64 MaxFileSizeBytesToCache = 50 * 1024 * 1024;
+const int64 BucketSize = 500;
+const uint32 DataVersion = 2;
+const FGuid DataEntryFooter = FGuid(0xE473C070, 0x65DA42BF, 0xA0607C78, 0xE0DC47CF);
+
+}; // namespace TransactionDataUtil
+
+struct FCompressionMethodAndBias
+{
+	FCompressionMethodAndBias() = default;
+	FCompressionMethodAndBias(EConcertCompressionMethod InMethod, EConcertCompressionBias InBias)
+		:  Method(InMethod)
+		  ,Bias(InBias)
+	{
+	}
+
+	
+	EConcertCompressionMethod Method = EConcertCompressionMethod::Uncompressed;
+	EConcertCompressionBias Bias = EConcertCompressionBias::None;
+
+
+	/** Non-shifted conversion into a int32 value. This version is used when storing into the database record as all values are int32 */
+	uint32 ToInt32() const
+	{
+		const uint32 CompressionMethodAndBias = static_cast<int32>(Method) | static_cast<int32>(Bias);
+		return CompressionMethodAndBias;
+	}
+
+	/** Non-shifted conversion into a enum types. This version is used when reading a int32 table entry that corresponds to the compression flags. */
+	void FromInt32(int32 InCompressionAndBias)
+	{
+		Method = static_cast<EConcertCompressionMethod>(InCompressionAndBias & (static_cast<int32>(EConcertCompressionMethod::Zlib) | static_cast<int32>(EConcertCompressionMethod::Oodle)));
+		Bias = static_cast<EConcertCompressionBias>(InCompressionAndBias & (static_cast<int32>(EConcertCompressionBias::Speed) | static_cast<int32>(EConcertCompressionBias::Size)));
+		check(IsValid());
+	}
+
+	/** Non-shifted conversion into a uint32 value. This version is used when serializing into a transaction record. */
+	uint32 ToUint32() const
+	{
+		const uint32 CompressionMethodAndBias = static_cast<uint32>(Method) | static_cast<uint32>(Bias);
+		return CompressionMethodAndBias;
+	}
+
+	/** Non-shifted conversion into a enum types. This version is used when deserializing from a transaction record. */
+	void FromUint32(uint32 InCompressionAndBias)
+	{
+		Method = static_cast<EConcertCompressionMethod>(InCompressionAndBias & (static_cast<uint32>(EConcertCompressionMethod::Zlib) | static_cast<uint32>(EConcertCompressionMethod::Oodle)));
+		Bias = static_cast<EConcertCompressionBias>(InCompressionAndBias & (static_cast<uint32>(EConcertCompressionBias::Speed) | static_cast<uint32>(EConcertCompressionBias::Size)));
+		check(IsValid());
+	}
+
+	bool IsValid()
+	{
+		const bool bMethodValid = (Method == EConcertCompressionMethod::Uncompressed
+								|| Method == EConcertCompressionMethod::Oodle
+								|| Method == EConcertCompressionMethod::Zlib);
+		const bool bBiasValid = ( Bias == EConcertCompressionBias::None
+								|| Bias == EConcertCompressionBias::Speed
+								|| Bias == EConcertCompressionBias::Size);
+		return bMethodValid && bBiasValid;
+	}
+
+	/** Shifted conversion which is used when writing the package blob. We write this in the 24 MSB of uint32 */
+	uint32 ToUint32_Shifted() const
+	{
+		const uint32 CompressionMethodAndBias = static_cast<uint8>(Method) | static_cast<uint8>(Bias);
+		return CompressionMethodAndBias << 8;
+	}
+
+	/** Convert a method and bias value that was stored in the 24 MSB back into enum values. */
+	void FromUint32_Shifted(uint32 InSerializedDataVersion)
+	{
+		const uint32 CompressionAndBias = (InSerializedDataVersion >> 8);
+	
+		Method = static_cast<EConcertCompressionMethod>(CompressionAndBias & (static_cast<uint32>(EConcertCompressionMethod::Zlib) | static_cast<uint32>(EConcertCompressionMethod::Oodle)));
+		Bias = static_cast<EConcertCompressionBias>(CompressionAndBias & (static_cast<uint32>(EConcertCompressionBias::Speed) | static_cast<uint32>(EConcertCompressionBias::Size)));
+		check(IsValid());
+	}
+};
+
 struct FConcertPackageAsyncDataStream
 {
 	FConcertPackageAsyncDataStream(const FConcertPackageDataStream& InStream, const FName& InPackageName)
@@ -99,12 +183,6 @@ public:
 namespace TransactionDataUtil
 {
 
-const int32 MinFilesToCache = 10;
-const uint64 MaxFileSizeBytesToCache = 50 * 1024 * 1024;
-const int64 BucketSize = 500;
-const uint32 DataVersion = 2;
-const FGuid DataEntryFooter = FGuid(0xE473C070, 0x65DA42BF, 0xA0607C78, 0xE0DC47CF);
-
 FString GetDataPath(const FString& InSessionPath)
 {
 	return InSessionPath / TEXT("Transactions");
@@ -152,14 +230,16 @@ bool WriteTransaction(const FStructOnScope& InTransaction, TArray<uint8>& OutSer
 	Ar.SerializeIntPacked(UncompressedTransactionSize);
 	if (UncompressedTransactionSize > 0)
 	{
-		EConcertCompressionDetails StoredFormat = UE::Concert::Compression::GetCompressionDetails(UncompressedTransactionSize);
-		uint32 StoredFormatAsUint = static_cast<uint32>(StoredFormat);
-		Ar.SerializeIntPacked(StoredFormatAsUint);
-		if (UE::Concert::Compression::DataIsCompressed(StoredFormat))
+		FCompressionMethodAndBias MethodAndBias(UE::Concert::Compression::GetCompressionMethod(UncompressedTransactionSize),
+												UE::Concert::Compression::GetConcertCompressionBias(UE::Concert::Compression::GetCompressionFlags()));  
+
+		uint32 StoredFormat = MethodAndBias.ToUint32();
+		Ar.SerializeIntPacked(StoredFormat);
+		if (UE::Concert::Compression::DataIsCompressed(MethodAndBias.Method))
 		{
 			Ar.SerializeCompressed(UncompressedTransaction.GetData(), UncompressedTransactionSize,
-								   UE::Concert::Compression::GetCompressionAlgorithm(StoredFormat),
-								   UE::Concert::Compression::GetCoreCompressionFlags(StoredFormat));
+								   UE::Concert::Compression::GetCompressionAlgorithm(MethodAndBias.Method),
+								   UE::Concert::Compression::GetCoreCompressionFlags(MethodAndBias.Bias));
 		}
 		else
 		{
@@ -243,19 +323,20 @@ bool ReadTransaction(const TArray<uint8>& InSerializedTransactionData, FStructOn
 	if (UncompressedTransactionSize > 0)
 	{
 		// Version 1 data is stored always compressed in Zlib format.
-		EConcertCompressionDetails Format = EConcertCompressionDetails::Compressed;
+		FCompressionMethodAndBias Format(EConcertCompressionMethod::Zlib, EConcertCompressionBias::None);
 		if (SerializedDataVersion > 1)
 		{
 			uint32 SerializedDataFormat = 0;
 			Ar.SerializeIntPacked(SerializedDataFormat);
-			uint8 DataFormatAsUint8 = static_cast<uint8>(SerializedDataFormat & 0xFF);
-			Format = static_cast<EConcertCompressionDetails>(DataFormatAsUint8);
+			
+			Format.FromUint32(SerializedDataFormat);
 		}
-		if (UE::Concert::Compression::DataIsCompressed(Format))
+
+		if (UE::Concert::Compression::DataIsCompressed(Format.Method))
 		{
 			Ar.SerializeCompressed(UncompressedTransaction.GetData(), UncompressedTransactionSize,
-								   UE::Concert::Compression::GetCompressionAlgorithm(Format),
-								   UE::Concert::Compression::GetCoreCompressionFlags(Format));
+								   UE::Concert::Compression::GetCompressionAlgorithm(Format.Method),
+								   UE::Concert::Compression::GetCoreCompressionFlags(Format.Bias));
 		}
 		else
 		{
@@ -286,7 +367,6 @@ const FGuid EntryFooter = FGuid(0x2EFC8CDD, 0x748E46C0, 0xA5485769, 0x13A3C354);
 constexpr const uint64 MaxPackageBlobSizeForCaching = FMath::Max(
 	PackageDataUtil::MaxFileSizeBytesToCache / PackageDataUtil::MinFilesToCache, 16ull * 1024 * 1024);
 
-
 /**
  * Returns true if a package blob should be cached in memory, according to its size.
  * @param PackageBlobSize The blob size (containing package data (possibly compressed) and some meta data).
@@ -298,18 +378,18 @@ bool ShouldCachePackageBlob(uint64 PackageBlobSize)
 }
 
 /** Write the version/format information in the first 4 bytes of the blob, enabling the reader to parse the blob. */
-void WritePackageBlobVersionInfo(FArchive& Ar, EConcertCompressionDetails PackageDataFormat)
+void WritePackageBlobVersionInfo(FArchive& Ar, FCompressionMethodAndBias InCompressionMethodAndBias)
 {
 	check(Ar.IsSaving() && Ar.Tell() == 0); // Expects to write the version/format info at the beginning.
 
-	// Keep the major DataVersion in the 8 LSB, encode package data format in the 24 MSB.
-	constexpr uint32 BitsPerByte = 8;
-	uint32 SerializedDataVersion = static_cast<uint32>(DataVersion) | (static_cast<uint32>(PackageDataFormat) << (sizeof(DataVersion) * BitsPerByte));
+	// Keep the major DataVersion in the 8 LSB, encode package data format in the 24 MSB.				
+	uint32 SerializedDataVersion = static_cast<uint32>(PackageDataUtil::DataVersion) | InCompressionMethodAndBias.ToUint32_Shifted();
 	Ar.SerializeIntPacked(SerializedDataVersion);
 }
 
+
 /** Reads the first 4 bytes of the archive and detect how the package data was written in the blob. */
-EConcertCompressionDetails ParsePackageDataFormat(FArchive& Ar)
+FCompressionMethodAndBias ParsePackageDataFormat(FArchive& Ar)
 {
 	check(Ar.IsLoading() && Ar.Tell() == 0); // Expected to read the version/format info at the beginning.
 
@@ -319,12 +399,13 @@ EConcertCompressionDetails ParsePackageDataFormat(FArchive& Ar)
 	if (ExtractedDataVersion == 1)
 	{
 		// In Version 1, the package was always written compressed into a single block.
-		return EConcertCompressionDetails::Compressed;
+		return FCompressionMethodAndBias(EConcertCompressionMethod::Zlib, EConcertCompressionBias::None);
 	}
 
 	// In Version 2, the package data format was encoded after the 8 LSB used for 'DataVersion'
-	constexpr uint32 BitsPerByte = 8;
-	return static_cast<EConcertCompressionDetails>(SerializedDataVersion >> (sizeof(DataVersion) * BitsPerByte));
+	FCompressionMethodAndBias MethodAndBias;
+	MethodAndBias.FromUint32_Shifted(SerializedDataVersion & 0xFFFFFF00);
+	return MethodAndBias;
 }
 
 FString GetDataPath(const FString& InSessionPath)
@@ -343,9 +424,10 @@ FString GetDataFilename(const FName InPackageName, const int64 InRevision)
 }
 
 /** Internally used by WritePackageBlob() - write the serialized package header. */
-void WritePackageHeader(FArchive& Ar, EConcertCompressionDetails PackageDataFormat)
+void WritePackageHeader(FArchive& Ar, EConcertCompressionMethod CompressionMethod, EConcertCompressionBias CompressionBias)
 {
 	// First 4-bytes contains information about the format.
+	FCompressionMethodAndBias PackageDataFormat(CompressionMethod, CompressionBias);
 	WritePackageBlobVersionInfo(Ar, PackageDataFormat);
 
 	// PackageDataOffset is kept to allow 4.25 to read 4.24 packages. The variable-length data stored between version info and package data was never used, so it was stripped in 4.25.
@@ -358,10 +440,10 @@ void WritePackageHeader(FArchive& Ar, EConcertCompressionDetails PackageDataForm
 }
 
 /** Internally used by ExtractPackageData() - read serialized package header. */
-TTuple<EConcertCompressionDetails, int64> ReadPackageHeader(FArchive& Ar)
+TTuple<FCompressionMethodAndBias, int64> ReadPackageHeader(FArchive& Ar)
 {
 	// Consume the first bytes to read the package version and package data format.
-	EConcertCompressionDetails PackageDataFormat = ParsePackageDataFormat(Ar);
+	FCompressionMethodAndBias PackageDataFormat = ParsePackageDataFormat(Ar);
 
 	// Deserialize the next 8 bytes containing the offset to the package data (for binary compatibility with 4.24)
 	int64 PackageDataOffset = 0;
@@ -401,11 +483,11 @@ int64 EstimatePackageBlobMetaDataSize()
 bool WillUseMemoryWriter(int64 DataSize)
 {
 	using namespace UE::Concert::Compression;
-	return DataSize > 0 && (DataIsCompressed(GetCompressionDetails(DataSize)) ||
+	return DataSize > 0 && (DataIsCompressed(GetCompressionMethod(DataSize)) ||
 							ShouldCachePackageBlob(DataSize + PackageDataUtil::EstimatePackageBlobMetaDataSize()));
 }
 
-void WritePackageCompressed(FConcertPackageDataStream& PackageDataStream, FArchive& DstAr, EConcertCompressionDetails DataFormat)
+void WritePackageCompressed(FConcertPackageDataStream& PackageDataStream, FArchive& DstAr, FCompressionMethodAndBias DataFormat)
 {
 	check(PackageDataStream.DataSize > 0);
 
@@ -417,8 +499,8 @@ void WritePackageCompressed(FConcertPackageDataStream& PackageDataStream, FArchi
 	if (PackageDataStream.DataBlob) // Optimization to avoid transfering from the archive to a temporary buffer.
 	{
 		DstAr.SerializeCompressed(const_cast<uint8*>(PackageDataStream.DataBlob->GetData()), UncompressedPackageSize,
-								  UE::Concert::Compression::GetCompressionAlgorithm(DataFormat),
-								  UE::Concert::Compression::GetCoreCompressionFlags(DataFormat));
+								  UE::Concert::Compression::GetCompressionAlgorithm(DataFormat.Method),
+								  UE::Concert::Compression::GetCoreCompressionFlags(DataFormat.Bias));
 	}
 	else
 	{
@@ -426,8 +508,8 @@ void WritePackageCompressed(FConcertPackageDataStream& PackageDataStream, FArchi
 		UncompressedPackageData.AddUninitialized(UncompressedPackageSize);
 		PackageDataStream.DataAr->Serialize(UncompressedPackageData.GetData(), UncompressedPackageSize); // Read.
 		DstAr.SerializeCompressed(const_cast<uint8*>(UncompressedPackageData.GetData()), UncompressedPackageSize,
-								  UE::Concert::Compression::GetCompressionAlgorithm(DataFormat),
-								  UE::Concert::Compression::GetCoreCompressionFlags(DataFormat));
+								  UE::Concert::Compression::GetCompressionAlgorithm(DataFormat.Method),
+								  UE::Concert::Compression::GetCoreCompressionFlags(DataFormat.Bias));
 	}
 }
 
@@ -453,7 +535,9 @@ WritePackageResult WritePackage(FConcertPackageDataStream& PackageDataStream, FA
 	WritePackageResult OutResult;
 	FMemorySyncDbWriter MemWriter(OutResult.CacheData);
 
-	EConcertCompressionDetails PackageDataFormat = UE::Concert::Compression::GetCompressionDetails(PackageDataStream.DataSize);
+	EConcertCompressionMethod CompressionMethod = UE::Concert::Compression::GetCompressionMethod(PackageDataStream.DataSize);
+	EConcertCompressionBias CompressionBias = UE::Concert::Compression::GetConcertCompressionBias(UE::Concert::Compression::GetCompressionFlags());
+
 	if (WillUseMemoryWriter(PackageDataStream.DataSize))
 	{
 		DstAr = &MemWriter;
@@ -467,10 +551,10 @@ WritePackageResult WritePackage(FConcertPackageDataStream& PackageDataStream, FA
 	 // If the package data archive is null, the size must be zero.
 	check(PackageDataStream.DataAr != nullptr || (PackageDataStream.DataAr == nullptr && PackageDataStream.DataSize == 0 && PackageDataStream.DataBlob == nullptr));
 
-	WritePackageHeader(*DstAr, PackageDataFormat);
-	if (UE::Concert::Compression::DataIsCompressed(PackageDataFormat))
+	WritePackageHeader(*DstAr, CompressionMethod, CompressionBias);
+	if (UE::Concert::Compression::DataIsCompressed(CompressionMethod))
 	{
-		WritePackageCompressed(PackageDataStream, *DstAr, PackageDataFormat);
+		WritePackageCompressed(PackageDataStream, *DstAr, FCompressionMethodAndBias(CompressionMethod, CompressionBias));
 		OutResult.bShouldCache = ShouldCachePackageBlob(OutResult.CacheData.Num());
 	}
 	else
@@ -493,15 +577,15 @@ bool ExtractPackageData(FArchive& PackageBlobAr, const TFunctionRef<void(FConcer
 	}
 
 	// Read the header.
-	TTuple<EConcertCompressionDetails, int64> Header = ReadPackageHeader(PackageBlobAr);
-	EConcertCompressionDetails PackageFormat = Header.Get<0>();
+	TTuple<FCompressionMethodAndBias, int64> Header = ReadPackageHeader(PackageBlobAr);
+	FCompressionMethodAndBias PackageFormat = Header.Get<0>();
 	int64 PackageDataOffset = Header.Get<1>();
 
 	// Put the stream in position.
 	PackageBlobAr.Seek(PackageDataOffset);
 
 	// The package data is compressed (this hints the package is small enough to be loaded in memory)
-	if (UE::Concert::Compression::DataIsCompressed(PackageFormat))
+	if (UE::Concert::Compression::DataIsCompressed(PackageFormat.Method))
 	{
 		// Read the uncompressed package data size.
 		uint32 UncompressedPackageSize = 0;
@@ -514,8 +598,8 @@ bool ExtractPackageData(FArchive& PackageBlobAr, const TFunctionRef<void(FConcer
 		{
 			DecompressedData.AddUninitialized(UncompressedPackageSize);
 			PackageBlobAr.SerializeCompressed(DecompressedData.GetData(), UncompressedPackageSize,
-											  UE::Concert::Compression::GetCompressionAlgorithm(PackageFormat),
-											  UE::Concert::Compression::GetCoreCompressionFlags(PackageFormat));
+											  UE::Concert::Compression::GetCompressionAlgorithm(PackageFormat.Method),
+											  UE::Concert::Compression::GetCoreCompressionFlags(PackageFormat.Bias));
 		}
 
 		// Let the caller stream the package data from a memory archive.
@@ -525,7 +609,7 @@ bool ExtractPackageData(FArchive& PackageBlobAr, const TFunctionRef<void(FConcer
 	}
 	else
 	{
-		check(UE::Concert::Compression::DataIsUncompressed(PackageFormat));
+		check(UE::Concert::Compression::DataIsUncompressed(PackageFormat.Method));
 
 		// Read the package size.
 		int64 PackageDataSize = 0;
@@ -555,13 +639,18 @@ bool ExtractPackageData(const FString& InPackageBlobPathname, const TFunctionRef
 template <typename SerializedDataT>
 void SetSerializedPayloadFlags(SerializedDataT& Data, int32 Flags)
 {
-	Data.PayloadCompressionDetails = static_cast<EConcertCompressionDetails>(Flags);
+	FCompressionMethodAndBias Converted;
+	Converted.FromInt32(Flags);
+	
+	Data.PayloadCompressionMethod = Converted.Method;
+	Data.PayloadCompressionBias = Converted.Bias;
 }
 
 template <typename SerializedDataT>
 int32 ConvertSerializedPayloadFlagsToInt32(const SerializedDataT& Data)
 {
-	return static_cast<int32>(Data.PayloadCompressionDetails);
+	FCompressionMethodAndBias MethodAndBias(Data.PayloadCompressionMethod, Data.PayloadCompressionBias);
+	return MethodAndBias.ToInt32();
 }
 
 } // namespace PackageDataUtil
