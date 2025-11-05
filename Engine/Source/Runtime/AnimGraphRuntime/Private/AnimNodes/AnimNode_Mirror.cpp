@@ -32,6 +32,11 @@ bool FAnimNode_MirrorBase::SetMirrorDataTable(UMirrorDataTable* MirrorTable)
 	return false;
 }
 
+EMirrorBlendType FAnimNode_MirrorBase::GetBlendType() const
+{
+	return EMirrorBlendType::Inertialization;
+}
+
 bool FAnimNode_MirrorBase::GetMirror() const
 {
 	return false;
@@ -106,6 +111,9 @@ void FAnimNode_MirrorBase::Initialize_AnyThread(const FAnimationInitializeContex
 {
 	FAnimNode_Base::Initialize_AnyThread(Context);
 	Source.Initialize(Context);
+
+	// Invalidate mirror state to avoid triggering blends on first frame after a re-init.
+	bMirrorStateIsValid = false;
 }
 
 void FAnimNode_MirrorBase::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
@@ -115,6 +123,47 @@ void FAnimNode_MirrorBase::CacheBones_AnyThread(const FAnimationCacheBonesContex
 	Super::CacheBones_AnyThread(Context);
 	const FBoneContainer& BoneContainer = Context.AnimInstanceProxy->GetRequiredBones();
 	FillCompactPoseAndComponentRefRotations(BoneContainer);
+}
+
+void FAnimNode_MirrorBase::MirrorPoseInPlace(FPoseContext& InPose)
+{
+	UMirrorDataTable* MirrorDataTable = GetMirrorDataTable();
+	if (MirrorDataTable)
+	{
+		if (GetBoneMirroring())
+		{
+			if (InPose.ExpectsAdditivePose())
+			{
+				FText Message = FText::Format(LOCTEXT("AdditiveMirrorWarning", "Trying to mirror an additive animation pose is not supported in anim instance '{0}'"), FText::FromString(InPose.AnimInstanceProxy->GetAnimInstanceName()));
+				InPose.LogMessage(EMessageSeverity::Warning, Message);
+
+				// Force a bind pose to make it obvious
+				InPose.Pose.ResetToAdditiveIdentity();
+			}
+			else
+			{
+				const FBoneContainer& BoneContainer = InPose.Pose.GetBoneContainer();
+				const TArray<FBoneIndexType>& RequiredBoneIndices = BoneContainer.GetBoneIndicesArray();
+				int32 NumReqBones = RequiredBoneIndices.Num();
+				if (CompactPoseMirrorBones.Num() != NumReqBones)
+				{
+					FillCompactPoseAndComponentRefRotations(BoneContainer);
+				}
+
+				FAnimationRuntime::MirrorPose(InPose.Pose, MirrorDataTable->MirrorAxis, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+			}
+		}
+
+		if (GetCurveMirroring())
+		{
+			FAnimationRuntime::MirrorCurves(InPose.Curve, *MirrorDataTable);
+		}
+
+		if (GetAttributeMirroring())
+		{
+			UE::Anim::Attributes::MirrorAttributes(InPose.CustomAttributes, *MirrorDataTable, CompactPoseMirrorBones);
+		}
+	}
 }
 
 void FAnimNode_MirrorBase::FillCompactPoseAndComponentRefRotations(const FBoneContainer& BoneContainer)
@@ -141,39 +190,60 @@ void FAnimNode_MirrorBase::Update_AnyThread(const FAnimationUpdateContext& Conte
 	bool bMirror = GetMirror();
 	bool bRequestedInertialization = false;
 	
-	if (bMirrorStateIsValid && bMirrorState != bMirror)
+	if (bMirrorStateIsValid)
 	{
-		if (GetBlendTimeOnMirrorStateChange() > SMALL_NUMBER)
+		if (bMirrorState != bMirror)
 		{
-			// Inertialize when switching between mirrored and unmirrored states to smooth out the pose discontinuity
-			UE::Anim::IInertializationRequester* InertializationRequester = Context.GetMessage<UE::Anim::IInertializationRequester>();
-			if (InertializationRequester)
+			Blend.SetDesiredValue(bMirror ? 1.0f : 0.0f);
+			if ((GetBlendType() == EMirrorBlendType::Inertialization))
 			{
-				FInertializationRequest Request;
-				Request.Duration = GetBlendTimeOnMirrorStateChange();
+				Blend.SetBlendTime(0.0f);
+				if (GetBlendTimeOnMirrorStateChange() > SMALL_NUMBER)
+				{
+					// Inertialize when switching between mirrored and unmirrored states to smooth out the pose discontinuity
+					UE::Anim::IInertializationRequester* InertializationRequester = Context.GetMessage<UE::Anim::IInertializationRequester>();
+					if (InertializationRequester)
+					{
+						FInertializationRequest Request;
+						Request.Duration = GetBlendTimeOnMirrorStateChange();
 #if ANIM_TRACE_ENABLED
-				Request.NodeId = Context.GetCurrentNodeId();
-				Request.AnimInstance = Context.AnimInstanceProxy->GetAnimInstanceObject();
+						Request.NodeId = Context.GetCurrentNodeId();
+						Request.AnimInstance = Context.AnimInstanceProxy->GetAnimInstanceObject();
 #endif
 
-				InertializationRequester->RequestInertialization(Request);
-				InertializationRequester->AddDebugRecord(*Context.AnimInstanceProxy, Context.GetCurrentNodeId());
-				
-				bRequestedInertialization = true;
+						InertializationRequester->RequestInertialization(Request);
+						InertializationRequester->AddDebugRecord(*Context.AnimInstanceProxy, Context.GetCurrentNodeId());
+
+						bRequestedInertialization = true;
+					}
+					else
+					{
+						FAnimNode_Inertialization::LogRequestError(Context, Source);
+					}
+				}
 			}
 			else
 			{
-				FAnimNode_Inertialization::LogRequestError(Context, Source);
+				Blend.SetBlendTime(GetBlendTimeOnMirrorStateChange());
+			}
+
+			// Optionally reinitialize the source when the mirror state changes
+			if (GetResetChildOnMirrorStateChange())
+			{
+				FAnimationInitializeContext ReinitializeContext(Context.AnimInstanceProxy, Context.SharedContext);
+				Source.Initialize(ReinitializeContext);
 			}
 		}
 
-		// Optionally reinitialize the source when the mirror state changes
-		if (GetResetChildOnMirrorStateChange())
-		{
-			FAnimationInitializeContext ReinitializeContext(Context.AnimInstanceProxy, Context.SharedContext);
-			Source.Initialize(ReinitializeContext);
-		}
+		Blend.Update(Context.GetDeltaTime());
 	}
+	else
+	{
+		const float DesiredAlpha = bMirror ? 1.0f : 0.0f;
+		Blend.SetAlpha(DesiredAlpha);
+		Blend.SetDesiredValue(DesiredAlpha);
+	}
+
 	UMirrorDataTable* MirrorDataTable = GetMirrorDataTable();
 	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FMirrorSyncScope> Message(bMirror, Context, Context, MirrorDataTable);
 	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bRequestedInertialization, Context);
@@ -188,44 +258,32 @@ void FAnimNode_MirrorBase::Update_AnyThread(const FAnimationUpdateContext& Conte
 
 void FAnimNode_MirrorBase::Evaluate_AnyThread(FPoseContext& Output)
 {
-	Source.Evaluate(Output);
-	UMirrorDataTable* MirrorDataTable = GetMirrorDataTable();
 
-	if (bMirrorState && MirrorDataTable)
+	const float BlendAlpha = Blend.GetBlendedValue();
+	if (FAnimWeight::IsFullWeight(BlendAlpha))
 	{
-		if (GetBoneMirroring())
-		{
-			if (Output.ExpectsAdditivePose())
-			{
-				FText Message = FText::Format(LOCTEXT("AdditiveMirrorWarning", "Trying to mirror an additive animation pose is not supported in anim instance '{0}'"), FText::FromString(Output.AnimInstanceProxy->GetAnimInstanceName()));
-				Output.LogMessage(EMessageSeverity::Warning, Message);
+		Source.Evaluate(Output);
+		MirrorPoseInPlace(Output);
+	}
+	else if (FAnimWeight::IsRelevant(BlendAlpha))
+	{
+		FPoseContext UnmirroredPose(Output);
+		Source.Evaluate(UnmirroredPose);
 
-				// Force a bind pose to make it obvious
-				Output.Pose.ResetToAdditiveIdentity();
-			}
-			else
-			{
-				const FBoneContainer& BoneContainer = Output.Pose.GetBoneContainer();
-				const TArray<FBoneIndexType>& RequiredBoneIndices = BoneContainer.GetBoneIndicesArray();
-				int32 NumReqBones = RequiredBoneIndices.Num();
-				if (CompactPoseMirrorBones.Num() != NumReqBones)
-				{
-					FillCompactPoseAndComponentRefRotations(BoneContainer);
-				}
-
-				FAnimationRuntime::MirrorPose(Output.Pose, MirrorDataTable->MirrorAxis, CompactPoseMirrorBones, ComponentSpaceRefRotations);
-			}
-		}
-
-		if (GetCurveMirroring())
-		{
-			FAnimationRuntime::MirrorCurves(Output.Curve, *MirrorDataTable);
-		}
-
-		if (GetAttributeMirroring())
-		{
-			UE::Anim::Attributes::MirrorAttributes(Output.CustomAttributes, *MirrorDataTable, CompactPoseMirrorBones);
-		}
+		FPoseContext MirroredPose(Output);
+		MirroredPose = UnmirroredPose;
+		// @TODO: Make BlendXPosesTogether that can blend in-place to save 3rd pose + unneeded pose copy.
+		// This is a common pattern i.e. FAnimNode_TwoWayBlend.
+		MirrorPoseInPlace(MirroredPose);
+		
+		FAnimationPoseData OutAnimationPoseData(Output);
+		const FAnimationPoseData UnmirroredPoseData(UnmirroredPose);
+		const FAnimationPoseData MirroredPoseData(MirroredPose);
+		FAnimationRuntime::BlendTwoPosesTogether(UnmirroredPoseData, MirroredPoseData, (1.0f - BlendAlpha), OutAnimationPoseData);
+	}
+	else
+	{
+		Source.Evaluate(Output);
 	}
 }
 
@@ -260,6 +318,12 @@ bool FAnimNode_Mirror::SetMirrorDataTable(UMirrorDataTable* InMirrorTable)
 	}
 
 	return false;
+}
+
+EMirrorBlendType FAnimNode_Mirror::GetBlendType() const
+{
+	return GET_ANIM_NODE_DATA(EMirrorBlendType, BlendType);
+
 }
 
 bool FAnimNode_Mirror::GetMirror() const
@@ -393,6 +457,11 @@ bool FAnimNode_Mirror_Standalone::SetMirrorDataTable(UMirrorDataTable* MirrorTab
 {
 	MirrorDataTable = MirrorTable;
 	return true;
+}
+
+EMirrorBlendType FAnimNode_Mirror_Standalone::GetBlendType() const
+{
+	return BlendType;
 }
 
 bool FAnimNode_Mirror_Standalone::GetMirror() const

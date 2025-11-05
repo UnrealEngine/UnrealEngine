@@ -6,7 +6,17 @@
 #include "UObject/ObjectMacros.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/MirrorDataTable.h"
+#include "AlphaBlend.h"
 #include "AnimNode_Mirror.generated.h"
+
+UENUM()
+enum class EMirrorBlendType : uint8
+{
+	// Use a standard crossfade blend. If Reset Child on Mirror State Change is enabled, this will result in a pop.
+	StandardBlend,
+	// Use an inertial blend. This requires having a matching inertialization or dead blend node upstream in the graph.
+	Inertialization
+};
 
 USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNode_MirrorBase : public FAnimNode_Base
@@ -26,8 +36,10 @@ public:
 	// Get the MirrorDataTable
 	ANIMGRAPHRUNTIME_API virtual UMirrorDataTable* GetMirrorDataTable() const;
 
-	// Set the MirrorDataTable
 	ANIMGRAPHRUNTIME_API virtual bool SetMirrorDataTable(UMirrorDataTable* MirrorTable);
+
+	// Get mirror blend type. Default to inertialization for backwards compatibility.
+	ANIMGRAPHRUNTIME_API virtual EMirrorBlendType GetBlendType() const;
 
 	// Get Mirror State
 	ANIMGRAPHRUNTIME_API virtual bool GetMirror() const;
@@ -79,9 +91,12 @@ protected:
 	FPoseLink Source;
 
 private:
+	FAlphaBlend Blend;
+
 	bool bMirrorState;
 	bool bMirrorStateIsValid;
 
+	void MirrorPoseInPlace(FPoseContext& InPose);
 	void FillCompactPoseAndComponentRefRotations(const FBoneContainer& BoneContainer);
 	// Compact pose format of Mirror Bone Map
 	TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseMirrorBones;
@@ -105,6 +120,7 @@ public:
 	ANIMGRAPHRUNTIME_API virtual UMirrorDataTable* GetMirrorDataTable() const override;
 	ANIMGRAPHRUNTIME_API virtual bool SetMirrorDataTable(UMirrorDataTable* MirrorTable) override;
 
+	ANIMGRAPHRUNTIME_API virtual EMirrorBlendType GetBlendType() const;
 	ANIMGRAPHRUNTIME_API virtual bool GetMirror() const override;
 	ANIMGRAPHRUNTIME_API virtual float GetBlendTimeOnMirrorStateChange() const override;
 	ANIMGRAPHRUNTIME_API virtual bool GetBoneMirroring() const override;
@@ -131,6 +147,10 @@ protected:
 	// Inertialization blend time to use when transitioning between mirrored and unmirrored states
 	UPROPERTY(EditAnywhere, Category = MirrorTransition, meta = (PinHiddenByDefault, FoldProperty))
 	float BlendTime = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = MirrorTransition, meta = (PinHiddenByDefault, FoldProperty))
+	EMirrorBlendType BlendType = EMirrorBlendType::Inertialization;
+
 	// Whether to reset (reinitialize) the child (source) pose when the mirror state changes
 	UPROPERTY(EditAnywhere, Category = MirrorTransition, meta = (FoldProperty))
 	bool bResetChild = false;
@@ -162,6 +182,7 @@ public:
 	ANIMGRAPHRUNTIME_API virtual UMirrorDataTable* GetMirrorDataTable() const override;
 	ANIMGRAPHRUNTIME_API virtual bool SetMirrorDataTable(UMirrorDataTable* MirrorTable) override;
 
+	ANIMGRAPHRUNTIME_API virtual EMirrorBlendType GetBlendType() const;
 	ANIMGRAPHRUNTIME_API virtual bool GetMirror() const override;
 	ANIMGRAPHRUNTIME_API virtual float GetBlendTimeOnMirrorStateChange() const override;
 	ANIMGRAPHRUNTIME_API virtual bool GetBoneMirroring() const override;
@@ -187,6 +208,9 @@ protected:
 	// Inertialization blend time to use when transitioning between mirrored and unmirrored states
 	UPROPERTY(EditAnywhere, Category = MirrorTransition, meta = (PinHiddenByDefault, FoldProperty))
 	float BlendTime = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = MirrorTransition, meta = (PinHiddenByDefault, FoldProperty))
+	EMirrorBlendType BlendType = EMirrorBlendType::Inertialization;
 
 	// Whether to reset (reinitialize) the child (source) pose when the mirror state changes
 	UPROPERTY(EditAnywhere, Category = MirrorTransition, meta = (FoldProperty))
