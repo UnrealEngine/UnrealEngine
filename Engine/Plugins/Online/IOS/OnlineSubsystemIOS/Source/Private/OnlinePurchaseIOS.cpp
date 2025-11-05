@@ -7,6 +7,7 @@
 #include "OnlineSubsystemIOS.h"
 #include "Misc/CommandLine.h"
 #include "Stats/Stats.h"
+#include "Async/Async.h"
 
 #import <StoreKit/SKError.h>
 #import <StoreKit/SKReceiptRefreshRequest.h>
