@@ -819,3 +819,36 @@ FBeckmannDesc GGXToBeckmann(float2 GGXSafeRoughness)
 	Out.Rho			= 0.0f;
 	return Out;
 }
+
+// Hanrahan-Krueger BRDF (not including the phase function and albedo):
+//   [Siggraph 1993, "Reflection from Layered Surfaces due to Subsurface Scattering", Pat Hanrahan, Wolfgang Krueger ]
+//   http://www.graphics.stanford.edu/papers/subsurface/
+// The same BRDF is used in the following paper which we reference for the more modern notation and for having numbered equations:
+//   [EGSR 2014, "A Physically-Based BSDF for Modeling the Appearance of Paper", Marios Papas, Krystle de Mesa, and Henrik Wann Jensen ]
+//   http://graphics.ucsd.edu/~henrik/papers/paper_appearance.pdf
+float3 HanrahanKrueger_Weight(float NoV, float NoL, float3 Tr)
+{
+	float3 SigmaT = -log(max(Tr, 1e-5));
+	if (NoV > 0)
+	{
+		if (NoL > 0)
+		{
+			// Section 4.4, Eq 8
+			return (1 - exp(-SigmaT * (rcp(NoL) + rcp(NoV)))) * NoL / (NoV + NoL);
+		}
+		else if (NoL < 0)
+		{
+			if (abs(NoV + NoL) > 1e-5)
+			{
+				// Section 4.5, Eq 11
+				return (exp(-SigmaT / NoV) - exp(SigmaT / NoL)) * -NoL / (NoV + NoL);
+			}
+			else
+			{
+				// Section 4.5, Eq 12
+				return SigmaT * exp(-SigmaT / NoV) / NoV;
+			}
+		}
+	}
+	return 0;
+}
