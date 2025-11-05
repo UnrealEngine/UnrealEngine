@@ -265,6 +265,19 @@ uint32 LumenRadiosity::GetAtlasDownsampleFactor()
 	return 1;
 }
 
+void LumenRadiosity::ClearSurfaceCacheAtlas(FRDGBuilder& GraphBuilder, const FLumenSceneFrameTemporaries& FrameTemporaries, const FGlobalShaderMap* GlobalShaderMap)
+{
+	if (FrameTemporaries.IndirectLightingAtlas)
+	{
+		AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+	}
+
+	if (FrameTemporaries.RadiosityNumFramesAccumulatedAtlas)
+	{
+		AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
+	}
+}
+
 FIntPoint FLumenSceneData::GetRadiosityAtlasSize() const
 {
 	return PhysicalAtlasSize / LumenRadiosity::GetAtlasDownsampleFactor();
@@ -1093,40 +1106,45 @@ void FDeferredShadingSceneRenderer::RenderRadiosityForLumenScene(
 
 	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
 
-	if (LumenRadiosity::IsEnabled(ViewFamily)
-		&& LumenSceneData.bFinalLightingAtlasContentsValid
-		&& CardUpdateContext.MaxUpdateTiles > 0)
+	if (LumenRadiosity::IsEnabled(ViewFamily))
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Radiosity");
+		if (LumenSceneData.bFinalLightingAtlasContentsValid && CardUpdateContext.MaxUpdateTiles > 0)
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "Radiosity");
 
-		FLumenCardTileUpdateContext CardTileUpdateContext;
-		const bool bRenderSkylight = Lumen::ShouldHandleSkyLight(Scene, ViewFamily);
+			FLumenCardTileUpdateContext CardTileUpdateContext;
+			const bool bRenderSkylight = Lumen::ShouldHandleSkyLight(Scene, ViewFamily);
 
-		LumenRadiosity::AddRadiosityPass(
-			GraphBuilder,
-			Scene,
-			Views,
-			bRenderSkylight,
-			LumenSceneData,
-			FrameTemporaries,
-			RadiosityFrameTemporaries,
-			CardUpdateContext,
-			CardTileUpdateContext,
-			ComputePassFlags);
+			LumenRadiosity::AddRadiosityPass(
+				GraphBuilder,
+				Scene,
+				Views,
+				bRenderSkylight,
+				LumenSceneData,
+				FrameTemporaries,
+				RadiosityFrameTemporaries,
+				CardUpdateContext,
+				CardTileUpdateContext,
+				ComputePassFlags);
 
-		// Update Final Lighting
-		Lumen::CombineLumenSceneLighting(
-			Scene,
-			Views[0],
-			GraphBuilder,
-			FrameTemporaries,
-			CardUpdateContext,
-			CardTileUpdateContext,
-			ComputePassFlags);
+			// Update Final Lighting
+			Lumen::CombineLumenSceneLighting(
+				Scene,
+				Views[0],
+				GraphBuilder,
+				FrameTemporaries,
+				CardUpdateContext,
+				CardTileUpdateContext,
+				ComputePassFlags);
+		}
 	}
 	else
 	{
-		AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+		LumenSceneData.RadiosityTraceRadianceAtlas = nullptr;
+		LumenSceneData.RadiosityTraceHitDistanceAtlas = nullptr;
+		LumenSceneData.RadiosityProbeSHRedAtlas = nullptr;
+		LumenSceneData.RadiosityProbeSHGreenAtlas = nullptr;
+		LumenSceneData.RadiosityProbeSHBlueAtlas = nullptr;
 	}
 }
 

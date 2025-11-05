@@ -1608,7 +1608,7 @@ void UpdateSurfaceCacheMeshCards(
 
 extern void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene);
 
-void AllocateResampledCardCaptureAtlas(FRDGBuilder& GraphBuilder, FIntPoint CardCaptureAtlasSize, FResampledCardCaptureAtlas& CardCaptureAtlas)
+void AllocateResampledCardCaptureAtlas(FRDGBuilder& GraphBuilder, FIntPoint CardCaptureAtlasSize, bool bRadiosityEnabled, FResampledCardCaptureAtlas& CardCaptureAtlas)
 {
 	CardCaptureAtlas.Size = CardCaptureAtlasSize;
 
@@ -1620,21 +1620,24 @@ void AllocateResampledCardCaptureAtlas(FRDGBuilder& GraphBuilder, FIntPoint Card
 			TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
 		TEXT("Lumen.ResampledCardCaptureDirectLighting"));
 
-	CardCaptureAtlas.IndirectLighting = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			CardCaptureAtlasSize,
-			Lumen::GetIndirectLightingAtlasFormat(),
-			FClearValueBinding::Green,
-			TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
-		TEXT("Lumen.ResampledCardCaptureIndirectLighting"));
+	if (bRadiosityEnabled)
+	{
+		CardCaptureAtlas.IndirectLighting = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(
+				CardCaptureAtlasSize,
+				Lumen::GetIndirectLightingAtlasFormat(),
+				FClearValueBinding::Green,
+				TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
+			TEXT("Lumen.ResampledCardCaptureIndirectLighting"));
 
-	CardCaptureAtlas.NumFramesAccumulated = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			CardCaptureAtlasSize,
-			Lumen::GetNumFramesAccumulatedAtlasFormat(),
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
-		TEXT("Lumen.ResampledCardCaptureNumFramesAccumulated"));
+		CardCaptureAtlas.NumFramesAccumulated = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(
+				CardCaptureAtlasSize,
+				Lumen::GetNumFramesAccumulatedAtlasFormat(),
+				FClearValueBinding::Black,
+				TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
+			TEXT("Lumen.ResampledCardCaptureNumFramesAccumulated"));
+	}
 
 	const FIntPoint CardCaptureAtlasSizeInTiles = CardCaptureAtlasSize / Lumen::CardTileSize;
 	CardCaptureAtlas.TileShadowDownsampleFactor = GraphBuilder.CreateBuffer(
@@ -1666,8 +1669,9 @@ class FResampleLightingHistoryToCardCaptureAtlasCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, CardCaptureAtlasWidthInTiles)
 	END_SHADER_PARAMETER_STRUCT()
 
+	class FIndirectLighting : SHADER_PERMUTATION_BOOL("INDIRECT_LIGHTING");
 	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
-	using FPermutationDomain = TShaderPermutationDomain<FWaveOpWaveSize>;
+	using FPermutationDomain = TShaderPermutationDomain<FIndirectLighting, FWaveOpWaveSize>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1855,7 +1859,8 @@ void ResampleLumenCards(
 	// Try to resample direct lighting and indirect lighting (radiosity) from existing surface cache to new captured cards
 	if (GLumenSceneSurfaceCacheResampleLighting != 0)
 	{
-		AllocateResampledCardCaptureAtlas(GraphBuilder, LumenSceneData.GetCardCaptureAtlasSize(), OutCardCaptureLightingAtlas);
+		const bool bRadiosityEnabled = LumenRadiosity::IsEnabled(*View.Family);
+		AllocateResampledCardCaptureAtlas(GraphBuilder, LumenSceneData.GetCardCaptureAtlasSize(), bRadiosityEnabled, OutCardCaptureLightingAtlas);
 
 		FRDGUploadData<uint32> CardTileResampleDataArray(GraphBuilder, NumCaptureTiles);
 
@@ -1887,8 +1892,8 @@ void ResampleLumenCards(
 		PassParameters->RadiosityNumFramesAccumulatedAtlas = FrameTemporaries.RadiosityNumFramesAccumulatedAtlas;
 		PassParameters->TileShadowDownsampleFactorAtlasForResampling = GraphBuilder.CreateSRV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
 		PassParameters->RWDirectLightingCardCaptureAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.DirectLighting);
-		PassParameters->RWRadiosityCardCaptureAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.IndirectLighting);
-		PassParameters->RWRadiosityNumFramesAccumulatedCardCaptureAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.NumFramesAccumulated);
+		PassParameters->RWRadiosityCardCaptureAtlas = bRadiosityEnabled ? GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.IndirectLighting) : nullptr;
+		PassParameters->RWRadiosityNumFramesAccumulatedCardCaptureAtlas = bRadiosityEnabled ? GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.NumFramesAccumulated) : nullptr;
 		PassParameters->RWTileShadowDownsampleFactorAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.TileShadowDownsampleFactor, PF_R32G32B32A32_UINT);
 		PassParameters->NewCardPageResampleData = CardPageResampleDataBufferSRV;
 		PassParameters->NewCardTileResampleData = CardTileResampleDataBufferSRV;
@@ -1912,12 +1917,13 @@ void ResampleLumenCards(
 
 		FResampleLightingHistoryToCardCaptureAtlasCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FResampleLightingHistoryToCardCaptureAtlasCS::FWaveOpWaveSize>(WaveOpWaveSize);
+		PermutationVector.Set<FResampleLightingHistoryToCardCaptureAtlasCS::FIndirectLighting>(bRadiosityEnabled);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FResampleLightingHistoryToCardCaptureAtlasCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ResampleLightingHistoryToCardCaptureAtlasCS"),
+			RDG_EVENT_NAME("ResampleLightingHistoryToCardCaptureAtlas"),
 			ComputeShader,
 			PassParameters,
 			FIntVector(NumCaptureTiles, 1, 1));
@@ -2548,11 +2554,22 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			ClearLumenSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
 		}
 
+		// Radiosity (indirect lighting) atlas reallocation
+		if (LumenRadiosity::IsEnabled(ViewFamily))
+		{
+			if (FrameTemporaries.bReallocateAtlas || !LumenSceneData.IndirectLightingAtlas)
+			{
+				LumenSceneData.AllocateRadiosityCardAtlases(GraphBuilder, FrameTemporaries);
+				LumenRadiosity::ClearSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
+			}
+		}
+
 		LumenSceneData.FillFrameTemporaries(GraphBuilder, FrameTemporaries);
 
 		if (LumenSceneData.bDebugClearAllCachedState)
 		{
 			ClearLumenSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
+			LumenRadiosity::ClearSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
 		}
 
 		if (CVarLumenSceneUploadEveryFrame.GetValueOnRenderThread() != 0)

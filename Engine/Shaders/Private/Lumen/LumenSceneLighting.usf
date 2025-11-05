@@ -630,8 +630,10 @@ void ResampleLightingHistoryToCardCaptureAtlasCS(uint3 GroupId : SV_GroupID, uin
 		if (CardSample.bValid)
 		{
 			OutDirectLightingCardCaptureAtlas = Texture2DSampleLevel(DirectLightingAtlas, GlobalBilinearClampedSampler, CardSample.PhysicalAtlasUV, 0.0f).xyz;
+#if INDIRECT_LIGHTING
 			OutRadiosityCardCaptureAtlas = Texture2DSampleLevel(IndirectLightingAtlas, GlobalBilinearClampedSampler, CardSample.IndirectLightingPhysicalAtlasUV, 0.0f).xyz;
 			OutRadiosityNumFramesAccumulatedCardCaptureAtlas = Texture2DSampleLevel(RadiosityNumFramesAccumulatedAtlas, GlobalBilinearClampedSampler, CardSample.IndirectLightingPhysicalAtlasUV, 0.0f).x;
+#endif
 
 			const uint2 TileCoord = CardSample.PhysicalAtlasUV * LumenCardScene.PhysicalAtlasSize / CARD_TILE_SIZE;
 			const uint PhysicalAtlasWidthInTiles = LumenCardScene.PhysicalAtlasSize.x / CARD_TILE_SIZE;
@@ -643,8 +645,10 @@ void ResampleLightingHistoryToCardCaptureAtlasCS(uint3 GroupId : SV_GroupID, uin
 	const uint2 WriteTileCoord = WriteTexelCoord / CARD_TILE_SIZE;
 
 	RWDirectLightingCardCaptureAtlas[WriteTexelCoord] = float4(OutDirectLightingCardCaptureAtlas, 0.f);
+#if INDIRECT_LIGHTING
 	RWRadiosityCardCaptureAtlas[WriteTexelCoord] = float4(OutRadiosityCardCaptureAtlas, 0.f);
 	RWRadiosityNumFramesAccumulatedCardCaptureAtlas[WriteTexelCoord] = OutRadiosityNumFramesAccumulatedCardCaptureAtlas;
+#endif
 
 	ShadowDownsampleFactor = CombineShadowDownsampleFactor(ShadowDownsampleFactor, GroupThreadIndex);
 	
@@ -687,8 +691,12 @@ void CopyCardCaptureLightingToAtlasPS(
 		Albedo = Texture2DSampleLevel(AlbedoCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).xyz;
 		Emissive = Texture2DSampleLevel(EmissiveCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).xyz;
 		DirectLighting = Texture2DSampleLevel(DirectLightingCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).xyz;
-		IndirectLighting = Texture2DSampleLevel(RadiosityCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).xyz;
-		RadiosityNumFramesAccumulated = Texture2DSampleLevel(RadiosityNumFramesAccumulatedCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).x;
+		#if INDIRECT_LIGHTING
+		{
+			IndirectLighting = Texture2DSampleLevel(RadiosityCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).xyz;
+			RadiosityNumFramesAccumulated = Texture2DSampleLevel(RadiosityNumFramesAccumulatedCardCaptureAtlas, GlobalPointClampedSampler, AtlasUV, 0).x;
+		}
+		#endif
 
 		const uint2 TileCoord = AtlasUV * CardCaptureAtlasSizeInTiles;
 		ShadowDownsampleFactor = LoadLumenCardTileShadowDownsampleFactor(TileCoord, CardCaptureAtlasSizeInTiles.x);

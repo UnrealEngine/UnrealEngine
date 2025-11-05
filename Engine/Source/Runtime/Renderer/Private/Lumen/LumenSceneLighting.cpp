@@ -187,7 +187,7 @@ void Lumen::CombineLumenSceneLighting(
 	PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 	PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 	PassParameters->DirectLightingAtlas = FrameTemporaries.DirectLightingAtlas;
-	PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
+	PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas ? FrameTemporaries.IndirectLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
 	PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->CardTiles = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTiles);
 	PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);
@@ -246,13 +246,24 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		if (LumenSceneData.bDebugClearAllCachedState)
 		{
 			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
-			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
-			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
+
+			if (FrameTemporaries.IndirectLightingAtlas)
+			{
+				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+			}
+
+			if (FrameTemporaries.RadiosityNumFramesAccumulatedAtlas)
+			{
+				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
+			}
+
 			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
+
 			if (FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas)
 			{
 				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas);
 			}
+
 			if (FrameTemporaries.NumFramesAccumulatedHistoryAtlas)
 			{
 				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.NumFramesAccumulatedHistoryAtlas);

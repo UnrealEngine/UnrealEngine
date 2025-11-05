@@ -253,22 +253,6 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
 		), TEXT("Lumen.SceneDirectLighting"));
 
-	FrameTemporaries.IndirectLightingAtlas = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			GetRadiosityAtlasSize(),
-			Lumen::GetIndirectLightingAtlasFormat(),
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-			), TEXT("Lumen.SceneIndirectLighting"));
-
-	FrameTemporaries.RadiosityNumFramesAccumulatedAtlas = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			GetRadiosityAtlasSize(),
-			Lumen::GetNumFramesAccumulatedAtlasFormat(),
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneNumFramesAccumulatedAtlas"));
-
 	FrameTemporaries.FinalLightingAtlas = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
 			PageAtlasSize,
@@ -302,6 +286,25 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
 		), TEXT("Lumen.SceneDirectLighting.NumFramesAccumulatedHistory"));
 	}
+}
+
+void FLumenSceneData::AllocateRadiosityCardAtlases(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
+{
+	FrameTemporaries.IndirectLightingAtlas = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			GetRadiosityAtlasSize(),
+			Lumen::GetIndirectLightingAtlasFormat(),
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
+		), TEXT("Lumen.SceneIndirectLighting"));
+
+	FrameTemporaries.RadiosityNumFramesAccumulatedAtlas = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			GetRadiosityAtlasSize(),
+			Lumen::GetNumFramesAccumulatedAtlasFormat(),
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
+		), TEXT("Lumen.SceneNumFramesAccumulatedAtlas"));
 }
 
 class FGenerateDilationTileDataCS : public FGlobalShader
@@ -793,8 +796,11 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(FrameTemporaries.DirectLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(FrameTemporaries.FinalLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
-		PassParameters->RenderTargets[2] = FRenderTargetBinding(FrameTemporaries.IndirectLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
-		PassParameters->RenderTargets[3] = FRenderTargetBinding(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, ERenderTargetLoadAction::ELoad, 0);
+		if (bRadiosityEnabled)
+		{
+			PassParameters->RenderTargets[2] = FRenderTargetBinding(FrameTemporaries.IndirectLightingAtlas, ERenderTargetLoadAction::ELoad, 0);
+			PassParameters->RenderTargets[3] = FRenderTargetBinding(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, ERenderTargetLoadAction::ELoad, 0);
+		}
 
 		PassParameters->PS.View = View.ViewUniformBuffer;
 		PassParameters->PS.DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
@@ -1008,8 +1014,6 @@ void FDeferredShadingSceneRenderer::ClearLumenSurfaceCacheAtlas(
 	}
 
 	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
-	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
-	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
 	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32_UINT), 0);
 }
