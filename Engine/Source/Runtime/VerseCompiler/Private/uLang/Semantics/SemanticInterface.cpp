@@ -172,9 +172,12 @@ bool CInterface::HasOrInheritsVar(VisitStampType VisitStamp) const
     {
         return false;
     }
-    if (CLogicalScope::HasVar())
+    if (VerseFN::UploadedAtFNVersion::DisallowGlobalInstancesOfInterfaceVars(GetPackage()->_UploadedAtFNVersion))
     {
-        return true;
+        if (CLogicalScope::HasVar())
+        {
+            return true;
+        }
     }
     for (CInterface* SuperInterface : _SuperInterfaces)
     {

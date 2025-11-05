@@ -3548,7 +3548,8 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
 		}
 
-		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation))
+		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation)
+			&& Op.bCheckIfVariableAllocationIsAllowed)
 		{
 			RAISE_RUNTIME_ERROR_FORMAT(Context,
 				ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable,
