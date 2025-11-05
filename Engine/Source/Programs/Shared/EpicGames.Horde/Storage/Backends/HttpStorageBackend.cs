@@ -193,26 +193,6 @@ namespace EpicGames.Horde.Storage.Backends
 		{
 			using (HttpClient httpClient = _createClient())
 			{
-				using MultipartFormDataContent form = new MultipartFormDataContent();
-				if (streamContent != null)
-				{
-					form.Add(streamContent, "file", "filename");
-				}
-#pragma warning disable CA2000 // Disposed by form
-				if (imports != null)
-				{
-					foreach (BlobLocator import in imports)
-					{
-						form.Add(new StringContent(import.ToString()), "import");
-					}
-					if (imports.Count == 0)
-					{
-						form.Add(new StringContent("true"), "leaf");
-					}
-				}
-				form.Add(new StringContent(prefix ?? String.Empty), "prefix");
-#pragma warning restore CA2000
-
 				IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
 				using HttpResponseMessage response = await retryPolicy.ExecuteAsync(async () =>
 				{
@@ -220,6 +200,26 @@ namespace EpicGames.Horde.Storage.Backends
 					? new HttpRequestMessage(HttpMethod.Put, $"{_basePath}/blobs/{locator.Value}")
 					: new HttpRequestMessage(HttpMethod.Post, $"{_basePath}/blobs"))
 					{
+						using MultipartFormDataContent form = new MultipartFormDataContent();
+						if (streamContent != null)
+						{
+							form.Add(streamContent, "file", "filename");
+						}
+#pragma warning disable CA2000 // Disposed by form
+						if (imports != null)
+						{
+							foreach (BlobLocator import in imports)
+							{
+								form.Add(new StringContent(import.ToString()), "import");
+							}
+							if (imports.Count == 0)
+							{
+								form.Add(new StringContent("true"), "leaf");
+							}
+						}
+						form.Add(new StringContent(prefix ?? String.Empty), "prefix");
+#pragma warning restore CA2000
+
 						request.Content = form;
 
 						HttpResponseMessage requestResponse = await httpClient.SendAsync(request, cancellationToken);
