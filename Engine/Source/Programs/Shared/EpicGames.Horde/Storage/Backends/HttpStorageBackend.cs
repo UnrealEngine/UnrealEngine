@@ -91,30 +91,36 @@ namespace EpicGames.Horde.Storage.Backends
 
 				using (HttpClient httpClient = _createClient())
 				{
-					using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"{_basePath}/blobs/{locator}"))
+					IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
+
+					HttpResponseMessage response = await retryPolicy.ExecuteAsync(async () =>
 					{
-						if (offset != 0 || length != null)
+						using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"{_basePath}/blobs/{locator}"))
 						{
-							request.Headers.Range = new RangeHeaderValue(offset, (length == null) ? null : (offset + (length - 1)));
+							if (offset != 0 || length != null)
+							{
+								request.Headers.Range = new RangeHeaderValue(offset, (length == null) ? null : (offset + (length - 1)));
+							}
+
+							HttpResponseMessage requestResponse = await httpClient.SendAsync(request, cancellationToken);
+
+							return requestResponse;
 						}
-						
-						IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
+					});
 
-						HttpResponseMessage response = await retryPolicy.ExecuteAsync(() => httpClient.SendAsync(request, cancellationToken));
-						await EnsureSuccessAsync(response, cancellationToken);
+					await EnsureSuccessAsync(response, cancellationToken);
 
-						Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+					Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
 
-						try
-						{
-							Interlocked.Add(ref _numBytes, response.Content.Headers.ContentLength ?? stream.Length);
-						}
-						catch
-						{
-						}
-
-						return stream;
+					try
+					{
+						Interlocked.Add(ref _numBytes, response.Content.Headers.ContentLength ?? stream.Length);
 					}
+					catch
+					{
+					}
+
+					return stream;
 				}
 			}
 			finally
