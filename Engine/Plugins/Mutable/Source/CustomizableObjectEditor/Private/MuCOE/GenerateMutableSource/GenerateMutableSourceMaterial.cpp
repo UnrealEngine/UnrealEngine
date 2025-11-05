@@ -3,6 +3,8 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 
 #include "GenerateMutableSourceExternal.h"
+#include "GenerateMutableSourceMesh.h"
+#include "GenerateMutableSourceSkeletalMesh.h"
 #include "Engine/TextureLODSettings.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
@@ -35,7 +37,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshBreak.h"
 #include "MuT/NodeMaterialExternal.h"
+#include "MuT/NodeMaterialSkeletalMeshBreak.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -296,7 +300,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		{
 			if (!MaterialParameterNode->ReferenceValue)
 			{
-				GenerationContext.Log(LOCTEXT("NoRefernceMaterialToBreak", "Could not find a Reference Material to break."), MaterialParameterNode);
+				GenerationContext.Log(LOCTEXT("NoReferenceMaterialToBreak", "Could not find a Reference Material to break."), MaterialParameterNode);
 			}
 			else
 			{
@@ -358,6 +362,24 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		}
 
 		Result = MaterialNode;
+	}
+
+	else if (const UCONodeSkeletalMeshBreak* TypedSkeletalMeshBreakNode = Cast<UCONodeSkeletalMeshBreak>(Node))
+	{
+		const UCONodeSkeletalMeshBreakPinData& OverrideMaterialPinData = TypedSkeletalMeshBreakNode->GetPinData<UCONodeSkeletalMeshBreakPinData>(*Pin);
+
+		const FName TargetSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
+		if (!TargetSlotName.IsNone())
+		{
+			if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshBreakNode->InputPassthroughMesh.Get()))
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSkeletalMeshBreak> MaterialFromSlotNode = new UE::Mutable::Private::NodeMaterialSkeletalMeshBreak();;
+				MaterialFromSlotNode->Mesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedMeshPin, GenerationContext);
+				MaterialFromSlotNode->SlotName = TargetSlotName;
+
+				Result = MaterialFromSlotNode;
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(Node))

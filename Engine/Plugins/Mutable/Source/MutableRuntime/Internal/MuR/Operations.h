@@ -381,6 +381,9 @@ namespace UE::Mutable::Private
     	//! External operation
 		MI_EXTERNAL,
 
+    	// Get a material from a given skeletal mesh
+		MI_SKELETALMESH_BREAK,
+    	
     	//-----------------------------------------------------------------------------------------
 		// FInstancedStruct operations
 		//-----------------------------------------------------------------------------------------
@@ -432,7 +435,7 @@ namespace UE::Mutable::Private
     struct TOperation
     {
         typedef ADDRESS_TYPE ADDRESS;
-        typedef ADDRESS_TYPE CONSTANT_STRING_ADDRESS;
+        typedef ADDRESS_TYPE CONSTANT_STRING_INDEX;
         typedef ADDRESS_TYPE STRING_ADDRESS;
 		typedef ADDRESS_TYPE LIST_UINT32_ADDRESS;
 
@@ -498,6 +501,12 @@ namespace UE::Mutable::Private
 			LIST_UINT32_ADDRESS ImageParameterNames;
 			LIST_UINT32_ADDRESS ImageParameterAddress;
 		};
+
+    	struct MaterialSkeletalMeshBreakArgs
+    	{
+    		CONSTANT_STRING_INDEX SlotNameStringIndex;
+    		ADDRESS SkeletalMesh;
+    	};
 
     	struct MeshSkeletalMeshBreakArgs
     	{

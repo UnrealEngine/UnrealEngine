@@ -12,9 +12,7 @@
 #include "MuR/ResourceID.h"
 #include "Serialization/BulkData.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/WeakObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
-#include "MuR/Types.h"
 
 #if WITH_EDITOR
 #include "Misc/Guid.h"
@@ -1757,6 +1755,8 @@ enum class ECustomizableObjectVersions : int32
 	AddBonePosePriority,
 
 	RemovedMaterialLayerEncoding,
+	
+	AddedSkeletalMeshBreakNode,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

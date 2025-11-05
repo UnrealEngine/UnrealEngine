@@ -231,6 +231,7 @@ static const char* MutableNodeNames[] =
 	"MaterialVariation",
 	"MaterialParameter",
 	"MaterialExternal",
+	"MaterialSkeletalMeshBreak",
 
 	"ImageMaterialBreak",
 	"ScalarMaterialBreak",

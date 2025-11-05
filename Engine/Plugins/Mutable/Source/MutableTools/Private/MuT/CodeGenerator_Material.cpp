@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpMaterialSkeletalMeshBreak.h"
 #include "MuR/Operations.h"
 #include "MuR/ParametersPrivate.h"
 #include "MuR/Platform.h"
@@ -26,6 +27,7 @@
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialTable.h"
 #include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
 
@@ -83,6 +85,10 @@ namespace UE::Mutable::Private
 
 		case Node::EType::MaterialExternal:
 			GenerateMaterial_External(InOptions, Result, static_cast<const NodeMaterialExternal*>(Node));
+			break;
+
+		case Node::EType::MaterialSkeletalMeshBreak:
+			GenerateMaterial_BreakSkeletalMesh(InOptions, Result, static_cast<const NodeMaterialSkeletalMeshBreak*>(Node));
 			break;
 
 		default: 
@@ -333,6 +339,28 @@ namespace UE::Mutable::Private
 		GenerateExternal(ExtensionResult, Options, InNode->Node);
 
 		Result.op = ExtensionResult.Op;
+	}
+
+	
+	void CodeGenerator::GenerateMaterial_BreakSkeletalMesh(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& OutResult,
+		const NodeMaterialSkeletalMeshBreak* InNode)
+	{
+		// Early out
+		if (!InNode)
+		{
+			OutResult = FMaterialGenerationResult();
+			return;
+		}
+		
+		Ptr<ASTOpMaterialSkeletalMeshBreak> MaterialFromMeshSlotOp = new ASTOpMaterialSkeletalMeshBreak();
+		MaterialFromMeshSlotOp->SlotName = InNode->SlotName;
+		
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions, nullptr};
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->Mesh);
+		MaterialFromMeshSlotOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
+		
+		OutResult.op = MaterialFromMeshSlotOp;
 	}
 
 

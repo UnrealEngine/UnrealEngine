@@ -82,7 +82,7 @@ namespace UE::Mutable::Private
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::ME_MORPH);
 
-			OP::ADDRESS NameAt = program.AddConstant(Name.ToString());
+			OP::CONSTANT_STRING_INDEX NameAt = program.AddConstant(Name.ToString());
 			AppendCode(program.ByteCode, NameAt);
 			
 			OP::ADDRESS FactorAt = Factor ? Factor->linkedAddress : 0;

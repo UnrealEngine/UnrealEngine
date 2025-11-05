@@ -609,9 +609,9 @@ namespace UE::Mutable::Private
             return index;
         }
 
-        OP::ADDRESS AddConstant(const FString& Str)
+        OP::CONSTANT_STRING_INDEX AddConstant(const FString& Str)
         {     
-			return (OP::ADDRESS)ConstantStrings.AddUnique(Str);
+			return (OP::CONSTANT_STRING_INDEX)ConstantStrings.AddUnique(Str);
         }
 		
 		OP::ADDRESS AddConstant(const TArray<uint32>& UInt32List)

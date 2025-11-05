@@ -345,6 +345,7 @@ namespace UE::Mutable::Private
 		TEXT("LA_FROMMESH      "),
 
     	TEXT("MI_EXTERNAL      "),
+    	TEXT("MI_FROM_SKELETALMESH_SLOT"),
 
     	TEXT("IS_EXTERNAL      "),
 	};

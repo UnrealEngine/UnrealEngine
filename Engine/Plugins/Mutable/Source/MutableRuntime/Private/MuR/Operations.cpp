@@ -162,7 +162,8 @@ namespace UE::Mutable::Private
 		{ EDataType::Layout,			},	// LA_REMOVEBLOCKS
 		{ EDataType::Layout,			},	// LA_FROMMESH
 
-		{ EDataType::Material,		},	// IM_EXTERNAL
+		{ EDataType::Material,		},	// MI_EXTERNAL
+		{ EDataType::Material,		},	// MI_SKELETALMESH_BREAK
 
     	{ EDataType::InstancedStruct,},	// IS_EXTERNAL
 	};
@@ -966,6 +967,13 @@ namespace UE::Mutable::Private
         	}
 
        		break;
+        }
+
+        case EOpType::MI_SKELETALMESH_BREAK:
+        {
+        	const OP::MaterialSkeletalMeshBreakArgs Args = program.GetOpArgs<OP::MaterialSkeletalMeshBreakArgs>(at);
+        	f(Args.SkeletalMesh);
+        	break;
         }
         	
         default:

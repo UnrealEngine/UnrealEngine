@@ -2,6 +2,7 @@
 
 #include "MuR/CodeRunner.h"
 
+#include "SkinnedAssetCompiler.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogCategory.h"
@@ -1484,9 +1485,9 @@ namespace UE::Mutable::Private
         {
 			const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-			OP::CONSTANT_STRING_ADDRESS NameAt = 0;
-			FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_ADDRESS)); 
-			Data += sizeof(OP::CONSTANT_STRING_ADDRESS);
+			OP::CONSTANT_STRING_INDEX NameAt = 0;
+			FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_INDEX)); 
+			Data += sizeof(OP::CONSTANT_STRING_INDEX);
 				
 			OP::ADDRESS FactorAt = 0;
 			FMemory::Memcpy(&FactorAt, Data, sizeof(OP::ADDRESS)); 
@@ -6590,6 +6591,65 @@ namespace UE::Mutable::Private
 
 			break;
 		}
+
+		case EOpType::MI_SKELETALMESH_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeMaterial_MI_SKELETALMESH_BREAK);
+
+			OP::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MaterialSkeletalMeshBreakArgs >(Item.At);
+			
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					check(Program.ConstantStrings.IsValidIndex(Args.SlotNameStringIndex));
+					const FString& SlotName = Program.ConstantStrings[Args.SlotNameStringIndex];
+					check (!SlotName.IsEmpty())
+				
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp( FScheduledOp( Item.At, Item, 1),
+						   FScheduledOp( Args.SkeletalMesh, Item));
+					break;
+				}
+			case 1:
+				{
+					TSharedPtr<const FSkeletalMesh> LoadedSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+					
+					TPassthroughObjectPtr<USkeletalMesh> PassthroughMesh = LoadedSkeletalMesh->PassthroughObject;
+					check(PassthroughMesh);
+					
+					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
+					if (USkeletalMesh* EngineSkeletalMesh = PassthroughMesh.Get())
+					{
+						const FString& SlotName = Program.ConstantStrings[Args.SlotNameStringIndex];
+						
+						// From the Skeletal mesh get the material in the override slot with the provided name
+						const TArray<FSkeletalMaterial> Materials = EngineSkeletalMesh->GetMaterials();
+						for (const FSkeletalMaterial& Material : Materials)
+						{
+							if (Material.MaterialSlotName == SlotName)
+							{
+								FoundMaterialInterface = Material.MaterialInterface;
+								break;
+							}
+						}
+					}
+
+					TSharedPtr<FMaterial> MutableMaterial = MakeShared<FMaterial>();
+					MutableMaterial->PassthroughObject = TPassthroughObjectPtr(FoundMaterialInterface.Get());
+
+					StoreMaterial(Item, MutableMaterial);
+					
+					break;
+				}
+			
+			default:
+				check(false);
+			}
+			
+			break;
+		}
+			
 		default: unimplemented();
 		}
 	}

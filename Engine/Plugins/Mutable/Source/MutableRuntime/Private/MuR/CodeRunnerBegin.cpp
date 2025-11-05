@@ -6,12 +6,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
 #include "MuR/SystemPrivate.h"
-#include "MuR/External/FloatAdapter.h"
-#include "MuR/External/MaterialAdapter.h"
-#include "MuR/External/MeshAdapter.h"
 #include "MuR/External/Operation.h"
-#include "MuR/External/TextureAdapter.h"
-#include "MuR/External/VectorAdapter.h"
 
 
 namespace UE::Mutable::Private
@@ -1719,9 +1714,9 @@ namespace UE::Mutable::Private
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-					OP::CONSTANT_STRING_ADDRESS NameAt = 0;
-					FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_ADDRESS)); 
-					Data += sizeof(OP::CONSTANT_STRING_ADDRESS);
+					OP::CONSTANT_STRING_INDEX NameAt = 0;
+					FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_INDEX)); 
+					Data += sizeof(OP::CONSTANT_STRING_INDEX);
 					
 					OP::ADDRESS FactorAt = 0;
 					FMemory::Memcpy(&FactorAt, Data, sizeof(OP::ADDRESS)); 
@@ -2495,6 +2490,16 @@ namespace UE::Mutable::Private
 					default:
 						unimplemented()
 					}
+					
+					break;
+				}
+
+			case EOpType::MI_SKELETALMESH_BREAK:
+				{
+					const OP::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MaterialSkeletalMeshBreakArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.SlotNameStringIndex, Item));
+					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
+					StoreNone(Item);
 					
 					break;
 				}

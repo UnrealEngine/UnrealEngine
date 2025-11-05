@@ -53,6 +53,7 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMesh;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
+	class NodeMaterialSkeletalMeshBreak;
 }
 
 namespace UE::Mutable::Private
@@ -662,6 +663,7 @@ namespace UE::Mutable::Private
 		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
 		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
 		void GenerateMaterial_External(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialExternal* node);
+    	void GenerateMaterial_BreakSkeletalMesh(const FMaterialGenerationOptions&, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshBreak* InNode);
 
 		/** */
 		Ptr<ASTOp> GenerateMissingMaterialCode(const TCHAR* strWhere, const void* ErrorContext);

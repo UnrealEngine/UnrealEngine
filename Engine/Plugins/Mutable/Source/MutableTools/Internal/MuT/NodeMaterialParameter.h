@@ -50,8 +50,6 @@ namespace UE::Mutable::Private
 		static UE_API FNodeType StaticType;
 
 	};
-
-
 }
 
 #undef UE_API
