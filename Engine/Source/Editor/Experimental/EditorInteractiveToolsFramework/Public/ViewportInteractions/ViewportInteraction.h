@@ -100,6 +100,9 @@ public:
 	UE_API void SetEnabled(bool bInEnabled);
 	UE_API bool IsEnabled() const;
 
+	/** Called when the interaction is removed from its behavior source. Override to make sure the interaction is properly cleaned up */
+	virtual void Shutdown() {}
+
 	/** Called every frame. */
 	virtual void Tick(float InDeltaTime) const {}
 	

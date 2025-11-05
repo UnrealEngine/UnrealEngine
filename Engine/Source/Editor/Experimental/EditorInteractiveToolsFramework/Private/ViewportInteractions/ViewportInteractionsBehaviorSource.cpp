@@ -356,6 +356,7 @@ void UViewportInteractionsBehaviorSource::RemoveInteraction(const FName InIntera
 		UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Removing Viewport Interaction \"%s\""), *Interaction->GetInteractionName().ToString()));
 
 		ViewportInteractions.Remove(Interaction->GetInteractionName());
+		Interaction->Shutdown();
 
 		BehaviorSet->RemoveBySource(Interaction);
 
@@ -372,6 +373,17 @@ void UViewportInteractionsBehaviorSource::Reset()
 {
 	DeregisterBehaviorSources();
 	BehaviorSet->RemoveAll();
+
+	// We are about to reset interactions list, but they might be garbage collected later.
+	// We need to make sure they are properly cleaned up, e.g. in case they are listening to some delegates
+	for (const TTuple<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
+	{
+		if (UViewportInteraction* const Interaction = Pair.Value)
+		{
+			Interaction->Shutdown();
+		}
+	}
+
 	ViewportInteractions.Reset();
 	ViewportInteractionsStatusMap.Reset();
 	
