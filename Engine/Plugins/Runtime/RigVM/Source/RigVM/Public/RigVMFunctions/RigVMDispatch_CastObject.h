@@ -32,5 +32,4 @@ protected:
 
 	static inline const FLazyName ValueName = FLazyName(TEXT("Value"));
 	static inline const FLazyName ResultName = FLazyName(TEXT("Result"));
-	static inline const FLazyName SuccessName = FLazyName(TEXT("Success"));
 };
