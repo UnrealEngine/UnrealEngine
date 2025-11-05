@@ -301,7 +301,10 @@ FBox ANavLinkProxy::GetComponentsBoundingBox(bool bNonColliding, bool bIncludeFr
 		LinksBB += SegmentLink.RightEnd;
 	}
 
-	LinksBB = LinksBB.TransformBy(RootComponent->GetComponentTransform());
+	if (RootComponent)
+	{
+		LinksBB = LinksBB.TransformBy(RootComponent->GetComponentTransform());
+	}
 
 	if (SmartLinkComp && SmartLinkComp->IsNavigationRelevant())
 	{
