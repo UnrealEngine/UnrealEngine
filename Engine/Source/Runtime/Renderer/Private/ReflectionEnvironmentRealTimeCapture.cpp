@@ -645,7 +645,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						FMatrix LowResCubeProjectionMatrix;
 						FViewInfo* LowResCubeViewPtr = nullptr;
 						CreateMainViewSnapshotForRealTimeCapture(LowResCubeViewPtr, LowResCubeProjectionMatrix, CubeWidthLow);
-						FViewInfo& LowResCubeView = *CubeViewPtr;
+						FViewInfo& LowResCubeView = *LowResCubeViewPtr;
 
 						FViewMatrices CubeViewMatrices;
 						SetupCommonViewUniformBufferParameters(LowResCubeView, LowResCubeProjectionMatrix, CubeViewMatrices, CubeWidthLow, CubeFace);
