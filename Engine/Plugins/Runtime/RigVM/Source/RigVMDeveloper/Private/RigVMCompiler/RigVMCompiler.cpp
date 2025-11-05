@@ -3256,6 +3256,129 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 
 bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompilerWorkData& WorkData)
 {
+	if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(InExpr->GetNode()))
+	{
+		if (!VariableNode->IsGetter())
+		{
+			const URigVMPin* ValuePin = VariableNode->GetValuePin();
+
+			// if the value pin has sub pin links
+			if (ValuePin->GetSourceLinks(false).IsEmpty() &&
+				!ValuePin->GetSourceLinks(true).IsEmpty())
+			{
+				// find all the paths that require a copy from the default
+				TArray<FString> PropertyPathsRequiringCopy;
+				TArray<URigVMPin*> SubPins = ValuePin->GetSubPins();
+				for (int32 SubPinIndex = 0; SubPinIndex < SubPins.Num(); ++SubPinIndex)
+				{
+					const URigVMPin* SubPin = SubPins[SubPinIndex];
+					if (!SubPin->GetSourceLinks(false).IsEmpty())
+					{
+						continue;
+					}
+					if (SubPin->GetSourceLinks(true).IsEmpty())
+					{
+						PropertyPathsRequiringCopy.Add(SubPin->GetSubPinPath(ValuePin, false));
+					}
+					else
+					{
+						SubPins.Append(SubPin->GetSubPins());
+					}
+				}
+
+				if (!PropertyPathsRequiringCopy.IsEmpty())
+				{
+					// run the recursion now so that all the registers exist.
+					if (!TraverseChildren(InExpr, WorkData))
+					{
+						return false;
+					}
+					
+					FName VariableName = VariableNode->GetVariableName();
+					FRigVMASTProxy ParentProxy = InExpr->GetProxy();
+					while(ParentProxy.GetCallstack().Num() > 1)
+					{
+						ParentProxy = ParentProxy.GetParent();
+
+						if(URigVMFunctionReferenceNode* FunctionReferenceNode = ParentProxy.GetSubject<URigVMFunctionReferenceNode>())
+						{
+							const FName RemappedVariableName = FunctionReferenceNode->GetOuterVariableName(VariableName);
+							if(!RemappedVariableName.IsNone())
+							{
+								VariableName = RemappedVariableName;
+							}
+						}
+					}
+
+					// Default value literals will be shared with variable sharing the same default
+					const FString DefaultValue = ValuePin->GetDefaultValue(); 
+					const uint32 DefaultValueHash = GetTypeHash(DefaultValue);
+					FString RegisterNameString;
+					if (VariableNode->IsLocalVariable())
+					{
+						RegisterNameString = FString::Printf(TEXT("LocalVariableDefault::%s|%s|%lu::Const"), *VariableNode->GetGraph()->GetGraphName(), *VariableName.ToString(), (unsigned long)DefaultValueHash);
+					}
+					else
+					{
+						RegisterNameString = FString::Printf(TEXT("VariableDefault::%s|%lu::Const"), *VariableName.ToString(), (unsigned long)DefaultValueHash);
+					}
+					const FName RegisterName = FRigVMPropertyDescription::SanitizeName(*RegisterNameString);
+
+					// set up a default value literal based on the value pin configuration
+					const FRigVMOperand RootDefaultValueOperand = WorkData.FindProperty(ERigVMMemoryType::Literal, RegisterName);
+
+					FRigVMOperand VariableOperand;
+					FString VariableRegisterNameString;
+					if (VariableNode->IsLocalVariable())
+					{
+						VariableRegisterNameString = FString::Printf(TEXT("LocalVariable::%s|%s"), *VariableNode->GetGraph()->GetGraphName(), *VariableName.ToString());
+						const FName VariableRegisterName = FRigVMPropertyDescription::SanitizeName(*VariableRegisterNameString);
+						VariableOperand = WorkData.FindProperty(ERigVMMemoryType::Work, VariableRegisterName);
+					}
+					else
+					{
+						VariableRegisterNameString = FString::Printf(TEXT("Variable::%s"), *VariableName.ToString());					
+						if (const FRigVMOperand* VariableOperandPtr = WorkData.PinPathToOperand->Find(VariableRegisterNameString))
+						{
+							VariableOperand = *VariableOperandPtr;
+						}
+					}
+
+					if (WorkData.bSetupMemory)
+					{
+						if (!RootDefaultValueOperand.IsValid() && VariableOperand.IsValid())
+						{
+							const FRigVMOperand DefaultOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, RegisterName, ValuePin->GetCPPType(), ValuePin->GetCPPTypeObject(), DefaultValue);
+							for (const FString& PropertyPath : PropertyPathsRequiringCopy)
+							{
+								// add the property path both to the external variable as well as the default operand
+								WorkData.FindOrAddPropertyPath(DefaultOperand, ValuePin->GetCPPType(), PropertyPath);
+								WorkData.FindOrAddPropertyPath(VariableOperand, ValuePin->GetCPPType(), PropertyPath);
+							}
+						}
+					}
+					else if (ensure(RootDefaultValueOperand.IsValid()) && VariableOperand.IsValid())
+					{
+						for (const FString& PropertyPath : PropertyPathsRequiringCopy)
+						{
+							// set up an operand both for the default literal and the variable
+							// given the same property path.
+							const int32 DefaultRegisterOffset = WorkData.FindOrAddPropertyPath(RootDefaultValueOperand, ValuePin->GetCPPType(), PropertyPath);
+							const int32 VariableRegisterOffset = WorkData.FindOrAddPropertyPath(VariableOperand, ValuePin->GetCPPType(), PropertyPath);
+							const FRigVMOperand DefaultOperand(RootDefaultValueOperand.GetMemoryType(), RootDefaultValueOperand.GetRegisterIndex(), DefaultRegisterOffset);
+							const FRigVMOperand SubPinVariableOperand(VariableOperand.GetMemoryType(), VariableOperand.GetRegisterIndex(), VariableRegisterOffset);
+
+							const FRigVMCopyOp CopyOp = WorkData.VM->GetCopyOpForOperands(DefaultOperand, SubPinVariableOperand);
+							WorkData.VM->GetByteCode().AddCopyOp(CopyOp);
+						}
+					}
+
+					// return here since we've already run traverse children
+					return true;
+				}
+			}
+		}
+	}
 	return TraverseChildren(InExpr, WorkData);
 }
 
@@ -3707,7 +3830,9 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 	}
 
 	bool bUseFullNodePath = true;
-	if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+	URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
+	const bool bIsVariableClone = InVarExpr && InVarExpr->Name.ToString().EndsWith(TEXT("::Clone"));
+	if (VariableNode && !bIsVariableClone)
 	{
 		if (InPin->GetName() == TEXT("Value") && !bIsDebugValue)
 		{
@@ -3835,6 +3960,12 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 				}
 				return FString::Printf(TEXT("%s%s%s"), *Prefix, *FullPath, *Suffix);
 			}
+		}
+
+		if (bIsVariableClone)
+		{
+			Suffix = TEXT("::Clone");
+			bUseFullNodePath = true;
 		}
 	}
 
