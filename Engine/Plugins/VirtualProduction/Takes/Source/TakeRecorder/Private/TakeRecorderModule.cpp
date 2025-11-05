@@ -5,6 +5,7 @@
 #include "TakesCoreLog.h"
 #include "TakeRecorderSettings.h"
 #include "SequencerUtilities.h"
+#include "Customization/NamingTokenDirectoryPathCustomization.h"
 #include "Customization/TakeRecorderProjectSettingsCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
@@ -362,6 +363,7 @@ void FTakeRecorderModule::StartupModule()
 	{
 		GEditor->OnEditorClose().AddRaw(this, &FTakeRecorderModule::OnEditorClose);
 	}
+	
 #endif
 }
 
@@ -453,6 +455,10 @@ void FTakeRecorderModule::RegisterDetailCustomizations()
 			UTakeRecorderProjectSettings::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateLambda(&MakeShared<FTakeRecorderProjectSettingsCustomization>)
 			);
+
+		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName(TEXT("DirectoryPath")),
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda(&FNamingTokenDirectoryPathStructCustomization::MakeInstance),
+			MakeShared<UE::TakeRecorder::NamingTokens::FDirectoryPathPropertyTypeIdentifier>());
 	}
 #endif
 }
@@ -464,6 +470,8 @@ void FTakeRecorderModule::UnregisterDetailCustomizations()
 		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
 			PropertyEditorModule->UnregisterCustomClassLayout(UTakeRecorderProjectSettings::StaticClass()->GetFName());
+			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FName(TEXT("DirectoryPath")),
+				MakeShared<UE::TakeRecorder::NamingTokens::FDirectoryPathPropertyTypeIdentifier>());
 		}
 	}
 }

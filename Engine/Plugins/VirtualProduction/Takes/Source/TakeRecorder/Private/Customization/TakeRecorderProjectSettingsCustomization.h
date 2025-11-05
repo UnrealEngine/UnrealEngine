@@ -3,14 +3,14 @@
 #pragma once
 
 #include "Customization/TakeRecorderAudioSettingsCustomization.h"
-#include "IDetailChildrenBuilder.h"
-#include "IDetailCustomization.h"
-#include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailCustomization.h"
 #include "Modules/ModuleManager.h"
+#include "NamingTokensSpecifiers.h"
+#include "TakeRecorderNamingTokenCustomizationUtilities.h"
 #include "TakeRecorderSettings.h"
-#include "TakeRecorderSourceProperty.h"
 #include "Timecode/HitchProtectionModel.h"
 
 class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
@@ -21,7 +21,7 @@ class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 
 		// Register audio device details customization for the project settings window
 		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName(TEXT("AudioInputDeviceProperty")), FOnGetPropertyTypeCustomizationInstance::CreateLambda(&MakeShared<FAudioInputDevicePropertyCustomization>));
-
+		
 		// Pop the take recorder category to the top
 		DetailLayout.EditCategory("Take Recorder");
 		// Show the Hitch Protection category after "Take Recorder"
@@ -29,13 +29,46 @@ class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 
 		TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
 		DetailLayout.GetObjectsBeingCustomized(CustomizedObjects);
-
+		
+		TArray<IDetailPropertyRow*> DetailRows;
+		
 		for (TWeakObjectPtr<UObject> EditObject : CustomizedObjects)
 		{
 			UTakeRecorderProjectSettings* Settings = Cast<UTakeRecorderProjectSettings>(EditObject.Get());
 			if (!Settings)
 			{
 				continue;
+			}
+
+			// Get main properties
+			{
+				const TSharedRef<IPropertyHandle> SettingsProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UTakeRecorderProjectSettings,
+					Settings));
+
+				IDetailCategoryBuilder& SettingCategoryBuilder = DetailLayout.EditCategory(*SettingsProperty->GetDefaultCategoryName().ToString(),
+					FText::GetEmpty(), ECategoryPriority::Important);
+
+				TArray<TSharedRef<IPropertyHandle>> StructProperties;
+				uint32 NumChildren = 0;
+				SettingsProperty->GetNumChildren(NumChildren);
+
+				for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+				{
+					TSharedPtr<IPropertyHandle> ChildHandle = SettingsProperty->GetChildHandle(ChildIndex);
+					if (ChildHandle.IsValid() && ChildHandle->IsValidHandle())
+					{
+						// Always add the property so we maintain proper order. This property has ShowOnlyInnerProperties set so this
+						// respects that behavior.
+						IDetailPropertyRow& DetailRow = SettingCategoryBuilder.AddProperty(ChildHandle);
+
+						const FStructProperty* StructProp = CastField<FStructProperty>(ChildHandle->GetProperty());
+						if (ChildHandle->HasMetaData(*UE::NamingTokens::Specifiers::UseNamingTokens)
+						&& (!StructProp || StructProp->Struct != FDirectoryPath::StaticStruct())) // Paths customized separately
+						{
+							DetailRows.Add(&DetailRow);
+						}
+					}
+				}
 			}
 
 			for (TWeakObjectPtr<UObject> WeakAdditionalSettings : Settings->AdditionalSettings)
@@ -47,7 +80,6 @@ class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 				}
 
 				UClass* Class = AdditionalSettings->GetClass();
-
 				TArray<FProperty*> EditProperties;
 				for (FProperty* Property : TFieldRange<FProperty>(Class))
 				{
@@ -62,12 +94,23 @@ class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 					IDetailCategoryBuilder& Category = DetailLayout.EditCategory(*Class->GetDisplayNameText().ToString());
 
 					TArray<UObject*> SettingAsArray = { AdditionalSettings };
-					for (FProperty* Property : EditProperties)
+					for (const FProperty* Property : EditProperties)
 					{
-						Category.AddExternalObjectProperty(SettingAsArray, Property->GetFName());
+						if (IDetailPropertyRow* DetailRow = Category.AddExternalObjectProperty(SettingAsArray, Property->GetFName()))
+						{
+							if (Property->HasMetaData(*UE::NamingTokens::Specifiers::UseNamingTokens))
+							{
+								DetailRows.Add(DetailRow);
+							}
+						}
 					}
 				}
 			}
+		}
+
+		for (IDetailPropertyRow* DetailRow : DetailRows)
+		{
+			UE::TakeRecorder::NamingTokens::HandleNamingTokensRow(*DetailRow);
 		}
 	}
 

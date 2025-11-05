@@ -135,16 +135,18 @@ TUniquePtr<TArray<bool>> UTakeRecorderMicrophoneAudioSource::GetChannelsInUse(co
 	TUniquePtr<TArray<bool>> ChannelsInUse = MakeUnique<TArray<bool>>();
 	ChannelsInUse->Init(false, InDeviceChannelCount);
 
-	UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>();
-	for (UTakeRecorderSource* Source : SourcesList->GetSources())
+	if (UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>())
 	{
-		if (UTakeRecorderMicrophoneAudioSource* MicSource = Cast<UTakeRecorderMicrophoneAudioSource>(Source))
+		for (UTakeRecorderSource* Source : SourcesList->GetSources())
 		{
-			int32 MicSourceChannelNumber = MicSource->AudioChannel.AudioInputDeviceChannel;
-			int32 ChannelIndex = MicSourceChannelNumber - 1;
-			if (ChannelIndex >= 0 && ChannelIndex < InDeviceChannelCount)
+			if (UTakeRecorderMicrophoneAudioSource* MicSource = Cast<UTakeRecorderMicrophoneAudioSource>(Source))
 			{
-				(*ChannelsInUse)[ChannelIndex] = true;
+				int32 MicSourceChannelNumber = MicSource->AudioChannel.AudioInputDeviceChannel;
+				int32 ChannelIndex = MicSourceChannelNumber - 1;
+				if (ChannelIndex >= 0 && ChannelIndex < InDeviceChannelCount)
+				{
+					(*ChannelsInUse)[ChannelIndex] = true;
+				}
 			}
 		}
 	}
