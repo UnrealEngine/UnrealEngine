@@ -28,8 +28,10 @@ class UDuplicateDragSelectionInteraction
 public:
 	UDuplicateDragSelectionInteraction();
 
-	virtual ~UDuplicateDragSelectionInteraction() override;
+	virtual void BeginDestroy() override;
 
+	virtual void Shutdown() override;
+	
 protected:
 	/**
 	 * Duplicate the current selection

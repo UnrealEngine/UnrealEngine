@@ -133,7 +133,14 @@ void UDuplicateDragSelectionInteraction::Initialize(UViewportInteractionsBehavio
 	);
 }
 
-UDuplicateDragSelectionInteraction::~UDuplicateDragSelectionInteraction()
+void UDuplicateDragSelectionInteraction::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	Shutdown();
+}
+
+void UDuplicateDragSelectionInteraction::Shutdown()
 {
 	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().RemoveAll(this);
 	DuplicateTransaction.Reset();
