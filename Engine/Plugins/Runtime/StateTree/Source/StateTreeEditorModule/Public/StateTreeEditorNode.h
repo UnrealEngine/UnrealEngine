@@ -61,6 +61,15 @@ struct FStateTreeEditorNode
 		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Node Struct")));
 	}
 
+	/**
+	 * Get ID for the node instance data, which is different from the ID for the template.
+	 * @return ID for the instance data
+	 */
+	FGuid GetInstanceDataID() const
+	{
+		return ID;
+	}
+
 	FStateTreeDataView GetInstance() const
 	{
 		return InstanceObject ? FStateTreeDataView(InstanceObject) : FStateTreeDataView(const_cast<FInstancedStruct&>(Instance));

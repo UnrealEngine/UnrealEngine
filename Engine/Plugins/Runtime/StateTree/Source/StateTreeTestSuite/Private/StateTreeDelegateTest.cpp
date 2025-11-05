@@ -580,7 +580,7 @@ struct FStateTreeTest_Delegate_DispatcherOnNodeListenerOnTransition : FStateTree
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
 
 		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
-		TStateTreeEditorNode<FTestTask_DispatcherOnNodeAndInstance> DispatcherTaskNode = Root.AddTask<FTestTask_DispatcherOnNodeAndInstance>(TEXT("Dispatcher"));
+		TStateTreeEditorNode<FTestTask_DispatcherOnNodeAndInstance>& DispatcherTaskNode = Root.AddTask<FTestTask_DispatcherOnNodeAndInstance>(TEXT("Dispatcher"));
 		UStateTreeState& State1 = Root.AddChildState(FName(TEXT("State1")));
 		FStateTreeTransition& DelegateOnNodeTransition = State1.AddTransition(EStateTreeTransitionTrigger::OnDelegate, EStateTreeTransitionType::NextState);
 
@@ -592,7 +592,7 @@ struct FStateTreeTest_Delegate_DispatcherOnNodeListenerOnTransition : FStateTree
 			FPropertyBindingPath(DelegateOnNodeTransition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)));
 
 		EditorData.AddPropertyBinding(
-			FPropertyBindingPath(DispatcherTaskNode.ID, GET_MEMBER_NAME_CHECKED(FTestTask_DispatcherOnNodeAndInstance_InstanceData, DispatcherOnInstance)),
+			FPropertyBindingPath(DispatcherTaskNode.GetInstanceDataID(), GET_MEMBER_NAME_CHECKED(FTestTask_DispatcherOnNodeAndInstance_InstanceData, DispatcherOnInstance)),
 			FPropertyBindingPath(DelegateOnInstanceTransition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)));
 
 		{
