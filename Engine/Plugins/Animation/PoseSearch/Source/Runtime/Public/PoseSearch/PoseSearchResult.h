@@ -126,7 +126,7 @@ struct FSearchResults
 		, FinalizeResults([]() {})
 		, GetBestResult([]() { return FSearchResult(); })
 		, ShouldPerformSearch([](float) { return true; })
-		, IterateOverSearchResults([](const TFunctionRef<bool(const FSearchResult& SearchResult)>) { return true; })
+		, IterateOverSearchResults([](const TFunctionRef<bool(FSearchResult& SearchResult)>) { return true; })
 	{
 	}
 
@@ -147,7 +147,7 @@ struct FSearchResults
 
 	// calls IterateOverSearchResultsFunction for each FSearchResult this FSearchResults is holding
 	// is IterateOverSearchResultsFunction returns true, the iteration will stop and IterateOverSearchResults will return true otherwise will return false (useful to implement contains / find methods)
-	TFunction<bool(const TFunctionRef<bool(const FSearchResult& SearchResult)>)> IterateOverSearchResults;
+	TFunction<bool(const TFunctionRef<bool(FSearchResult& SearchResult)>)> IterateOverSearchResults;
 };
 
 // Experimental, this feature might be removed without warning, not for production use

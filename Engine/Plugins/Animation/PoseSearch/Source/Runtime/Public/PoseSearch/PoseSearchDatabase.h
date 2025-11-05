@@ -635,6 +635,7 @@ public:
 	UE_API void SetSearchIndex(const UE::PoseSearch::FSearchIndex& SearchIndex);
 	UE_API const UE::PoseSearch::FSearchIndex& GetSearchIndex() const;
 	
+	UE_DEPRECATED(5.8, "no longer necessary API")
 	UE_API bool GetSkipSearchIfPossible() const;
 
 	// given an AnimationAsset, a normalized time AnimationAssetTime (in [0-1] range for blend spaces), and mirror state bMirrored

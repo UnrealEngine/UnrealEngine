@@ -721,7 +721,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	// finalizing SearchContext.GetBestPoseCandidatesMap() by calling SearchContext::Track for all the SearchResults flagging them as EPoseCandidateFlags::Valid_CurrentPose
 	// because, those candidate could have been discarded becasue of their cost was too high and didn't fit into SearchContext.GetBestPoseCandidatesMap() limits
-	SearchResults.IterateOverSearchResults([&SearchContext](const FSearchResult& SearchResult)
+	SearchResults.IterateOverSearchResults([&SearchContext](FSearchResult& SearchResult)
 		{
 			if (SearchResult.IsValid())
 			{
@@ -1382,11 +1382,8 @@ void UPoseSearchLibrary::MotionMatch(
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-#if (ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG) || UE_POSE_SEARCH_TRACE_ENABLED
-	const FSearchResult SearchResult = SearchResults.GetBestResult();
-#endif // (ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG) || UE_POSE_SEARCH_TRACE_ENABLED
-
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+	const FSearchResult SearchResult = SearchResults.GetBestResult();
 	if (SearchResult.IsValid())
 	{
 		FDebugDrawParams DrawParams;

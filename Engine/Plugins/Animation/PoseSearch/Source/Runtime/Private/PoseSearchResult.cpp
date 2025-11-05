@@ -255,7 +255,7 @@ FSearchResults_Single::FSearchResults_Single()
 			return SingleSearchResult.PoseCost > SearchMinimumCost;
 		};
 
-	IterateOverSearchResults = [this](const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
+	IterateOverSearchResults = [this](const TFunctionRef<bool(FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
 		{
 			return IterateOverSearchResultsFunction(SingleSearchResult);
 		};
@@ -330,9 +330,9 @@ FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
 			return SearchResults.Last().PoseCost > SearchMinimumCost;
 		};
 
-	IterateOverSearchResults = [this](const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
+	IterateOverSearchResults = [this](const TFunctionRef<bool(FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
 		{
-			for (const FSearchResult& SearchResult : SearchResults)
+			for (FSearchResult& SearchResult : SearchResults)
 			{
 				if (IterateOverSearchResultsFunction(SearchResult))
 				{
@@ -400,11 +400,11 @@ FSearchResults_AssetBests::FSearchResults_AssetBests()
 			return true;
 		};
 
-	IterateOverSearchResults = [this](const TFunctionRef<bool(const FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
+	IterateOverSearchResults = [this](const TFunctionRef<bool(FSearchResult& SearchResult)> IterateOverSearchResultsFunction)
 		{
-			for (const TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
+			for (TPair<const UPoseSearchDatabase*, FSourceAssetIdxToBestSearchResult>& PerDatabaseSourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResult)
 			{
-				for (const TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
+				for (TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
 				{
 					if (IterateOverSearchResultsFunction(SourceAssetIdxToBestSearchResultPair.Value))
 					{
