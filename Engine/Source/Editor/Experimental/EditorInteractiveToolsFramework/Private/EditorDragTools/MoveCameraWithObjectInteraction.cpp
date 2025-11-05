@@ -23,27 +23,11 @@ UMoveCameraWithObjectInteraction::UMoveCameraWithObjectInteraction()
 	GroupName = UE::Editor::ViewportInteractions::DragToolsGroupName;
 }
 
-UMoveCameraWithObjectInteraction::~UMoveCameraWithObjectInteraction()
+void UMoveCameraWithObjectInteraction::BeginDestroy()
 {
-	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().RemoveAll(this);
+	Super::BeginDestroy();
 
-	if (ToolManager)
-	{
-		if (UContextObjectStore* ContextStore = ToolManager->GetContextObjectStore())
-		{
-			if (UEditorTransformGizmoContextObject* ContextObject = ContextStore->FindContext<UEditorTransformGizmoContextObject>())
-			{
-				ContextObject->OnGizmoCreatedDelegate().RemoveAll(this);
-			}
-		}
-	}
-	
-	if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
-	{
-		Source->OnShiftKeyStateChanged().RemoveAll(this);
-	}
-
-	UnregisterProxyDelegates();
+	Shutdown();
 }
 
 void UMoveCameraWithObjectInteraction::RegisterProxyDelegates()
@@ -146,6 +130,29 @@ void UMoveCameraWithObjectInteraction::Initialize(UViewportInteractionsBehaviorS
 	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().AddUObject(
 		this, &UMoveCameraWithObjectInteraction::OnUsesNewTRSGizmosChanged
 	);
+}
+
+void UMoveCameraWithObjectInteraction::Shutdown()
+{
+	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().RemoveAll(this);
+
+	if (ToolManager)
+	{
+		if (UContextObjectStore* ContextStore = ToolManager->GetContextObjectStore())
+		{
+			if (UEditorTransformGizmoContextObject* ContextObject = ContextStore->FindContext<UEditorTransformGizmoContextObject>())
+			{
+				ContextObject->OnGizmoCreatedDelegate().RemoveAll(this);
+			}
+		}
+	}
+	
+	if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+	{
+		Source->OnShiftKeyStateChanged().RemoveAll(this);
+	}
+
+	UnregisterProxyDelegates();
 }
 
 void UMoveCameraWithObjectInteraction::OnShiftKeyChanged(bool bDown)

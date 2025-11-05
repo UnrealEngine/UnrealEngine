@@ -27,9 +27,11 @@ class UMoveCameraWithObjectInteraction
 
 public:
 	UE_API UMoveCameraWithObjectInteraction();
-	UE_API virtual ~UMoveCameraWithObjectInteraction() override;
+	UE_API virtual void BeginDestroy() override;
 
 	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
+
+	virtual void Shutdown() override;
 
 protected:
 

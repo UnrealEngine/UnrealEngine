@@ -55,8 +55,10 @@ UViewportFOVInteraction::UViewportFOVInteraction()
 	RegisterInputBehavior(KeyInputBehavior);
 }
 
-UViewportFOVInteraction::~UViewportFOVInteraction()
+void UViewportFOVInteraction::BeginDestroy()
 {
+	Super::BeginDestroy();
+
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->OnMouseLookingStateChanged().RemoveAll(this);
