@@ -246,13 +246,13 @@ int32 UOperationSystem::Apply(UE::Editor::DataStorage::FRowHandleArrayView Input
 	return SuccessNum;
 }
 
-bool UOperationSystem::CreateInputRows(UE::Editor::DataStorage::FRowHandleArray& OutRows, UE::Editor::DataStorage::FRowHandleArrayView SourceRows,
+bool UOperationSystem::CreateInputRows(UE::Editor::DataStorage::FRowHandleArray& OutInputRows, UE::Editor::DataStorage::FRowHandleArrayView SourceRows,
 	bool bAddDescription) const
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Operations;
 	
-	OutRows.Reset();
+	OutInputRows.Reset();
 	if (SourceRows.IsEmpty())
 	{
 		return true;
@@ -264,12 +264,12 @@ bool UOperationSystem::CreateInputRows(UE::Editor::DataStorage::FRowHandleArray&
 		return false;
 	}
 	
-	OutRows.Reserve(SourceRows.Num());
+	OutInputRows.Reserve(SourceRows.Num());
 	const RowHandle* SourceRowIt = SourceRows.begin();
-	return StoragePtr->BatchAddRow(Table, SourceRows.Num(), [this, &SourceRowIt, &OutRows](RowHandle Row)
+	return StoragePtr->BatchAddRow(Table, SourceRows.Num(), [this, &SourceRowIt, &OutInputRows](RowHandle Row)
 		{
 			StoragePtr->AddColumn(Row, FSourceColumn{ .Value = *SourceRowIt++ });
-			OutRows.Add(Row);
+			OutInputRows.Add(Row);
 		});
 }
 

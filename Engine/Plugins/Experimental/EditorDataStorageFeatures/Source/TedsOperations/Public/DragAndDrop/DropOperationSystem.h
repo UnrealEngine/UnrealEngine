@@ -15,11 +15,15 @@ struct FDropOperationTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
+namespace UE::Editor::DataStorage::Operations
+{
+	/** Tag to identify this operation as a drop operation. UDropOperationSystem will only consider rows with this tag. */
+	using FDropTag = FDropOperationTag;
+}
 
 /**
- * Operations system for drop operations.
- * Only operation rows with the "Drop Tag" will be considered by this system.
- */
+ * Operation system to execute operations that drag&drop something on a target. Only considers operations with the FDropTag.
+*/
 UCLASS(MinimalAPI)
 class UDropOperationSystem : public UOperationSystem
 {
@@ -30,20 +34,20 @@ public:
 	
 	UE_API virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& Storage) override;
 	
-	/** Utility method to create a batch of rows for the given source rows. */
-	UE_API bool CreateInputRows(UE::Editor::DataStorage::FRowHandleArray& OutRows, UE::Editor::DataStorage::FRowHandleArrayView SourceRows,
-		UE::Editor::DataStorage::RowHandle TargetRow, bool bAddDescription = false) const;
+	/**
+	 * Utility method to create a batch of rows that can be used as input for drop operations.
+	 * The method will create as many rows as source rows were passed in and automatically assign the FSourceColumn and FDropTag.
+	 * The source rows will be the ones the drop operation should consider.
+	 * @OutInputRows The array to fill with the input rows that were created.
+	 * @SourceRows The array holding the source rows that should be considered by the drop operation. Automatically assigned to the FSourceColumn.
+	 * @bAddDescription Whether the FDescriptionColumn should be added to the input rows. Holds an FText which the operation may write to.
+	 * @returns True if the requested number of rows were successfully created, otherwise false.
+	 */
+	UE_API bool CreateInputRows(UE::Editor::DataStorage::FRowHandleArray& OutInputRows, UE::Editor::DataStorage::FRowHandleArrayView SourceRows,
+		UE::Editor::DataStorage::RowHandle TargetRow, bool bAddDescription) const;
 
 protected:
 	UE_API virtual void GetQueryDescription(UE::Editor::DataStorage::FQueryDescription& OutDescription) const;
 };
-
-namespace UE::Editor::DataStorage::Operations
-{
-	
-/** Tag to identify this operation as a drop operation. UDropOperationSystem will only consider rows with this tag. */
-using FDropTag = FDropOperationTag;
-	
-}
 
 #undef UE_API
