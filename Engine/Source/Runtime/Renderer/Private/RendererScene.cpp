@@ -295,6 +295,18 @@ TRefCountPtr<IPooledRenderTarget> FPersistentSkyAtmosphereData::GetCurrentCamera
 	return CameraAerialPerspectiveVolumesRayOnly[CameraAerialPerspectiveVolumeIndex];
 }
 
+void FSceneViewState::ResetVolumetricFogState()
+{
+	LightScatteringHistoryPreExposure = 1.0f;
+	PrevLightScatteringViewGridUVToViewRectVolumeUV = FVector2f::One();
+	VolumetricFogPrevViewGridRectUVToResourceUV = FVector2f::One();
+	VolumetricFogPrevUVMax = FVector2f::One();
+	VolumetricFogPrevUVMaxForTemporalBlend = FVector2f::One();
+	VolumetricFogPrevResourceGridSize = FIntVector(1, 1, 1);
+	LightScatteringHistory = nullptr;
+	PrevLightScatteringConservativeDepthTexture = nullptr;
+}
+
 /** Default constructor. */
 FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewState* ShareOriginTarget)
 	: OcclusionQueryPool(RHICreateRenderQueryPool(RQT_Occlusion))
@@ -382,6 +394,8 @@ FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneView
 	}
 
 	Occlusion.LastOcclusionQueryArray.SetNumZeroed(FOcclusionQueryHelpers::MaxBufferedOcclusionFrames);
+
+	ResetVolumetricFogState();
 }
 
 FSceneViewState::~FSceneViewState()

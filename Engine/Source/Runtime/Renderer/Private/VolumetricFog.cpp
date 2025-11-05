@@ -658,6 +658,20 @@ bool LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(const FViewInfo
 	return false;
 }
 
+void VolumetricFogOnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views)
+{
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		FViewInfo& View = Views[ViewIndex];
+
+		// Similar test to what is in SetupVolumetricFog()
+		if (View.ViewState && View.Family && !ShouldRenderVolumetricFog(&Scene, *View.Family))
+		{
+			View.ViewState->ResetVolumetricFogState();
+		}
+	}
+}
+
 FIntPoint CalculateVolumetricFogBoundsForLight(const FSphere& LightBounds, const FViewInfo& View, FIntVector VolumetricFogGridSize, FVector GridZParams)
 {
 	FIntPoint VolumeZBounds;
@@ -1360,26 +1374,6 @@ void FSceneRenderer::SetupVolumetricFog()
 			FVolumetricFogGlobalData GlobalData;
 			SetupVolumetricFogGlobalData(View, GlobalData);
 			View.VolumetricFogResources.VolumetricFogGlobalData = TUniformBufferRef<FVolumetricFogGlobalData>::CreateUniformBufferImmediate(GlobalData, UniformBuffer_SingleFrame);
-		}
-	}
-	else
-	{
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-		{
-			FViewInfo& View = Views[ViewIndex];
-
-			if (View.ViewState)
-			{
-				View.ViewState->LightScatteringHistory = NULL;
-				View.ViewState->LightScatteringHistoryPreExposure = 1.0f;
-				View.ViewState->PrevLightScatteringViewGridUVToViewRectVolumeUV = FVector2f::One();
-				View.ViewState->VolumetricFogPrevViewGridRectUVToResourceUV = FVector2f::One();
-				View.ViewState->VolumetricFogPrevUVMax = FVector2f::One();
-				View.ViewState->VolumetricFogPrevUVMaxForTemporalBlend = FVector2f::One();
-
-				int32 VolumetricFogResourceGridPixelSize;
-				View.ViewState->VolumetricFogPrevResourceGridSize = GetVolumetricFogResourceGridSize(View, VolumetricFogResourceGridPixelSize);
-			}
 		}
 	}
 }

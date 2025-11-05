@@ -4061,6 +4061,9 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 			LightFunctionAtlas::OnRenderBegin(LightFunctionAtlas, *Scene, Views, ViewFamily);
 		}
 
+		// Notify the volumetric fog system that we start a new frame, deal with its state, etc.
+		VolumetricFogOnRenderBegin(*Scene, Views);
+
 		VisibilityTaskData = LaunchVisibilityTasks(GraphBuilder.RHICmdList, *this, StaticMeshUpdateTask);
 
 		if (GraphBuilder.IsParallelSetupEnabled())

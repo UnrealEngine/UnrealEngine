@@ -1186,6 +1186,8 @@ public:
 		DistanceFieldTemporalSampleIndex = 0;
 		PreExposure = 1.f;
 
+		ResetVolumetricFogState();
+
 		ReleaseRHI();
 	}
 
@@ -1206,6 +1208,8 @@ public:
 	{
 		return DistanceFieldTemporalSampleIndex;
 	}
+
+	void ResetVolumetricFogState();
 
 	/** Default constructor. */
 	FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewState* ShareOriginTarget);
