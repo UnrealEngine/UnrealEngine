@@ -566,21 +566,24 @@ void ULevelStreamingLevelInstance::OnLevelLoadedChanged(ULevel* InLevel)
 					OuterWorldPartition->OnActorReplacedEvent.AddUObject(this, &ULevelStreamingLevelInstance::OnActorReplacedEvent);
 				}
 
-				if (UWorldPartition* OwningWorldPartition = GetWorld()->GetWorldPartition(); OwningWorldPartition && OwningWorldPartition->IsStreamingEnabled())
+				if (!GetWorld()->IsGameWorld())
 				{
-					if (GDisableLevelInstanceEditorPartialLoading)
+					if (UWorldPartition* OwningWorldPartition = GetWorld()->GetWorldPartition(); OwningWorldPartition && OwningWorldPartition->IsStreamingEnabled())
 					{
+						if (GDisableLevelInstanceEditorPartialLoading)
+						{
+							OuterWorldPartition->bOverrideEnableStreamingInEditor = false;
+						}
+						else if (ILevelInstanceInterface* LevelInstance = LevelInstanceSubsystem->GetLevelInstance(LevelInstanceID))
+						{
+							OuterWorldPartition->bOverrideEnableStreamingInEditor = LevelInstance->SupportsPartialEditorLoading();
+						}
+					}
+					else
+					{
+						// Do not enable Streaming in Editor if Level Instance is not part of a World Partition/Streaming world
 						OuterWorldPartition->bOverrideEnableStreamingInEditor = false;
 					}
-					else if (ILevelInstanceInterface* LevelInstance = LevelInstanceSubsystem->GetLevelInstance(LevelInstanceID))
-					{
-						OuterWorldPartition->bOverrideEnableStreamingInEditor = LevelInstance->SupportsPartialEditorLoading();
-					}
-				}
-				else
-				{
-					// Do not enable Streaming in Editor if Level Instance is not part of a World Partition/Streaming world
-					OuterWorldPartition->bOverrideEnableStreamingInEditor = false;
 				}
 			}
 #endif
