@@ -777,8 +777,15 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 
 		if (RecvType == EObjectMigrationRecvType::ReturnedLoan)
 		{
-			FLoanedState LoanedState = RemoteObjects_LoanedStates.GetAndRemoveAnnotation(this);
-			if (NewState != LoanedState)
+			const FLoanedState LoanedState = RemoteObjects_LoanedStates.GetAndRemoveAnnotation(this);
+
+			const AActor* Owner = GetOwner();
+			if (ensure(Owner) && Owner->IsActorBeingDestroyed())
+			{
+				// If the Actor is being destroyed, then this Component would have been destroyed through
+				// the Actor's Destroy call, so let's ignore the state changes
+			}
+			else if (NewState != LoanedState)
 			{
 				const bool bNewlyDestroyed = IsBeingDestroyed() && !LoanedState.bWasDestroyed;
 				UE_CLOG(bNewlyDestroyed, LogActorComponent, Warning, TEXT("%hs: Destroying %s back on owning server (it was destroyed while loaned-out)"), __func__, *GetName());
