@@ -381,7 +381,7 @@ static void AnalyzeScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FScree
 					{
 						bool bHasNormalConnected =
 							Substrate::IsSubstrateEnabled() ?
-							FSubstrateMaterialInfo::HasPropertyConnected(Analyzer.Material->GetCachedExpressionData().PropertyConnectedMask, MP_Normal) :
+							Analyzer.Material->IsPropertyConnected(MP_Normal) :
 							Analyzer.Material->HasNormalConnected();
 
 						if (bHasNormalConnected)
