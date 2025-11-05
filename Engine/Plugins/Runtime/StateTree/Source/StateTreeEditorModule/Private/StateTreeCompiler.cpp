@@ -2148,7 +2148,27 @@ bool FStateTreeCompiler::ResolveTransitionStateAndFallback(const UStateTreeState
 			return false;
 		}
 	}
-	else if (Link.LinkType == EStateTreeTransitionType::NextState || Link.LinkType == EStateTreeTransitionType::NextSelectableState)
+	else if (Link.LinkType == EStateTreeTransitionType::Parent)
+	{
+		// Find next parent.
+		const UStateTreeState* Parent = SourceState && SourceState->Parent ? SourceState->Parent : nullptr;
+		if (Parent == nullptr)
+		{
+			Log.Reportf(EMessageSeverity::Error,
+				TEXT("Failed to resolve transition, there's no selectable parent state."));
+			return false;
+		}
+		OutTransitionHandle = GetStateHandle(Parent->ID);
+		if (!OutTransitionHandle.IsValid())
+		{
+			Log.Reportf(EMessageSeverity::Error,
+				TEXT("Failed to resolve transition parent state, no handle found for '%s'."),
+				*Parent->Name.ToString());
+			return false;
+		}
+	}
+	else if (Link.LinkType == EStateTreeTransitionType::NextState
+		|| Link.LinkType == EStateTreeTransitionType::NextSelectableState)
 	{
 		// Find next state.
 		const UStateTreeState* NextState = SourceState ? SourceState->GetNextSelectableSiblingState() : nullptr;
@@ -2164,6 +2184,26 @@ bool FStateTreeCompiler::ResolveTransitionStateAndFallback(const UStateTreeState
 			Log.Reportf(EMessageSeverity::Error,
 				TEXT("Failed to resolve transition next state, no handle found for '%s'."),
 				*NextState->Name.ToString());
+			return false;
+		}
+	}
+	else if (Link.LinkType == EStateTreeTransitionType::NextParent
+		|| Link.LinkType == EStateTreeTransitionType::NextSelectableParent)
+	{
+		// Find next parent.
+		const UStateTreeState* NextParent = SourceState && SourceState->Parent ? SourceState->Parent->GetNextSelectableSiblingState() : nullptr;
+		if (NextParent == nullptr)
+		{
+			Log.Reportf(EMessageSeverity::Error,
+				TEXT("Failed to resolve transition, there's no selectable next state for the parent state."));
+			return false;
+		}
+		OutTransitionHandle = GetStateHandle(NextParent->ID);
+		if (!OutTransitionHandle.IsValid())
+		{
+			Log.Reportf(EMessageSeverity::Error,
+				TEXT("Failed to resolve transition next state, no handle found for '%s'."),
+				*NextParent->Name.ToString());
 			return false;
 		}
 	}
@@ -2186,7 +2226,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	if (Link.LinkType == EStateTreeTransitionType::NextSelectableState)
+	// Set fallback type
+	if (Link.LinkType == EStateTreeTransitionType::NextSelectableState
+		|| Link.LinkType == EStateTreeTransitionType::NextSelectableParent)
 	{
 		OutFallback = EStateTreeSelectionFallback::NextSelectableSibling;
 	}

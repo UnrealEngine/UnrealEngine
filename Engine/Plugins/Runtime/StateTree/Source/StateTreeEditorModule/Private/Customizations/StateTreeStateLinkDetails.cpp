@@ -161,70 +161,30 @@ TSharedRef<SWidget> FStateTreeStateLinkDetails::GenerateStatePicker()
 				];
 		};
 
-		MenuBuilder.AddMenuEntry(
-			FUIAction(
-				FExecuteAction::CreateSP(this, &FStateTreeStateLinkDetails::SetTransitionByType, EStateTreeTransitionType::None),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSPLambda(this, [this]
-				{
-					return GetTransitionType() == EStateTreeTransitionType::None; 
-				})),
-			MakeMetaStateWidget(EStateTreeTransitionType::None),
-			FName(),
-			LOCTEXT("TransitionNoneTooltip", "No transition."),
-			EUserInterfaceActionType::Check);
+		auto AddMenuEntry = [this, &MakeMetaStateWidget, &MenuBuilder](EStateTreeTransitionType Type, FText Tooltip)
+		{
+			MenuBuilder.AddMenuEntry(
+				FUIAction(
+					FExecuteAction::CreateSP(this, &FStateTreeStateLinkDetails::SetTransitionByType, Type),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSPLambda(this, [this, Type]
+					{
+						return GetTransitionType() == Type;
+					})),
+				MakeMetaStateWidget(Type),
+				FName(),
+				Tooltip,
+				EUserInterfaceActionType::Check);
+		};
 
-		MenuBuilder.AddMenuEntry(
-			FUIAction(
-				FExecuteAction::CreateSP(this, &FStateTreeStateLinkDetails::SetTransitionByType, EStateTreeTransitionType::NextState),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSPLambda(this, [this]
-				{
-					return GetTransitionType() == EStateTreeTransitionType::NextState; 
-				})),
-			MakeMetaStateWidget(EStateTreeTransitionType::NextState),
-			FName(),
-			LOCTEXT("TransitionNextTooltip", "Goto next sibling State."),
-			EUserInterfaceActionType::Check);
-
-		MenuBuilder.AddMenuEntry(
-			FUIAction(
-				FExecuteAction::CreateSP(this, &FStateTreeStateLinkDetails::SetTransitionByType, EStateTreeTransitionType::NextSelectableState),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSPLambda(this, [this]
-				{
-					return GetTransitionType() == EStateTreeTransitionType::NextSelectableState; 
-			})),
-			MakeMetaStateWidget(EStateTreeTransitionType::NextSelectableState),
-			FName(),
-			LOCTEXT("TransitionNextSelectableTooltip", "Goto next sibling state, whose enter conditions pass."),
-			EUserInterfaceActionType::Check);
-
-		MenuBuilder.AddMenuEntry(
-			FUIAction(
-				FExecuteAction::CreateSP(this, &FStateTreeStateLinkDetails::SetTransitionByType, EStateTreeTransitionType::Succeeded),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSPLambda(this, [this]
-				{
-					return GetTransitionType() == EStateTreeTransitionType::Succeeded; 
-				})),
-			MakeMetaStateWidget(EStateTreeTransitionType::Succeeded),
-			FName(),
-			LOCTEXT("TransitionTreeSuccessTooltip", "Complete tree with success."),
-			EUserInterfaceActionType::Check);
-
-		MenuBuilder.AddMenuEntry(
-			FUIAction(
-				FExecuteAction::CreateSP(this, &FStateTreeStateLinkDetails::SetTransitionByType, EStateTreeTransitionType::Failed),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSPLambda(this, [this]
-				{
-					return GetTransitionType() == EStateTreeTransitionType::Failed; 
-				})),
-			MakeMetaStateWidget(EStateTreeTransitionType::Failed),
-			FName(),
-			LOCTEXT("TransitionTreeFailedTooltip", "Complete tree with failure."),
-			EUserInterfaceActionType::Check);
+		AddMenuEntry(EStateTreeTransitionType::None, LOCTEXT("TransitionNoneTooltip", "No transition."));
+		AddMenuEntry(EStateTreeTransitionType::Parent, LOCTEXT("TransitionParentTooltip", "Goto the parent state."));
+		AddMenuEntry(EStateTreeTransitionType::NextState, LOCTEXT("TransitionNextTooltip", "Goto next sibling State."));
+		AddMenuEntry(EStateTreeTransitionType::NextSelectableState, LOCTEXT("TransitionNextSelectableTooltip", "Goto next sibling state, whose enter conditions pass."));
+		AddMenuEntry(EStateTreeTransitionType::NextParent, LOCTEXT("TransitionNextParentTooltip", "Goto next sibling of the parent State."));
+		AddMenuEntry(EStateTreeTransitionType::NextSelectableParent, LOCTEXT("TransitionNextParentSelectableTooltip", "Goto next sibling of the parent state, whose enter conditions pass."));
+		AddMenuEntry(EStateTreeTransitionType::Succeeded, LOCTEXT("TransitionTreeSuccessTooltip", "Complete tree with success."));
+		AddMenuEntry(EStateTreeTransitionType::Failed, LOCTEXT("TransitionTreeFailedTooltip", "Complete tree with failure."));
 	}
 
 	MenuBuilder.BeginSection("States", LOCTEXT("States", "States"));

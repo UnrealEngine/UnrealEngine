@@ -26,6 +26,12 @@ FText GetStateLinkDesc(const UStateTreeEditorData* EditorData, const FStateTreeS
 			? LOCTEXT("TransitionNoneRich", "<i>None</>")
 			: LOCTEXT("TransitionNone", "None");
 	}
+	if (Link.LinkType == EStateTreeTransitionType::Parent)
+	{
+		return Formatting == EStateTreeNodeFormatting::RichText
+			? LOCTEXT("TransitionParentRich", "<i>Parent</>")
+			: LOCTEXT("TransitionParent", "Parent");
+	}
 	if (Link.LinkType == EStateTreeTransitionType::NextState)
 	{
 		return Formatting == EStateTreeNodeFormatting::RichText
@@ -37,6 +43,18 @@ FText GetStateLinkDesc(const UStateTreeEditorData* EditorData, const FStateTreeS
 		return Formatting == EStateTreeNodeFormatting::RichText
 			? LOCTEXT("TransitionNextSelectableStateRich", "<i>Next Selectable State</>")
 			: LOCTEXT("TransitionNextSelectableState", "Next Selectable State");
+	}
+	if (Link.LinkType == EStateTreeTransitionType::NextParent)
+	{
+		return Formatting == EStateTreeNodeFormatting::RichText
+			? LOCTEXT("TransitionNextParentRich", "<i>Next Parent</>")
+			: LOCTEXT("TransitionNextParent", "Next Parent");
+	}
+	if (Link.LinkType == EStateTreeTransitionType::NextSelectableParent)
+	{
+		return Formatting == EStateTreeNodeFormatting::RichText
+			? LOCTEXT("TransitionNextSelectableParentRich", "<i>Next Selectable Parent</>")
+			: LOCTEXT("TransitionNextSelectableParent", "Next Selectable Parent");
 	}
 	if (Link.LinkType == EStateTreeTransitionType::Succeeded)
 	{
@@ -86,6 +104,10 @@ const FSlateBrush* GetStateLinkIcon(const UStateTreeEditorData* EditorData, cons
 	{
 		return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.None");
 	}
+	if (Link.LinkType == EStateTreeTransitionType::Parent)
+	{
+		return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Parent");
+	}
 	if (Link.LinkType == EStateTreeTransitionType::NextState)
 	{
 		return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Next");
@@ -93,6 +115,14 @@ const FSlateBrush* GetStateLinkIcon(const UStateTreeEditorData* EditorData, cons
 	if (Link.LinkType == EStateTreeTransitionType::NextSelectableState)
 	{
 		return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Next");
+	}
+	if (Link.LinkType == EStateTreeTransitionType::NextParent)
+	{
+		return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Parent");
+	}
+	if (Link.LinkType == EStateTreeTransitionType::NextSelectableParent)
+	{
+		return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Parent");
 	}
 	if (Link.LinkType == EStateTreeTransitionType::Succeeded)
 	{

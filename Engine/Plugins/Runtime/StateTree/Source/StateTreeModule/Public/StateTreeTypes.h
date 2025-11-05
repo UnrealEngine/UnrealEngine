@@ -75,12 +75,21 @@ enum class EStateTreeTransitionType : uint8
 	
 	/** Transition to the specified state. */
 	GotoState,
+
+	/** Transition to the parent state. */
+	Parent,
 	
 	/** Transition to the next sibling state. */
 	NextState,
 
-	/** Transition to the next selectable sibling state */
+	/** Transition to the next selectable sibling state. */
 	NextSelectableState,
+
+	/** Transition to the next sibling state of the parent state. */
+	NextParent,
+
+	/** Transition to the next selectable sibling state of the parent state. */
+	NextSelectableParent,
 
 	NotSet UE_DEPRECATED(all, "Use None instead."),
 };

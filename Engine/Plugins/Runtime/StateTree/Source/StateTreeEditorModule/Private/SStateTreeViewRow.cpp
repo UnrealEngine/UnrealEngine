@@ -1971,6 +1971,11 @@ const FSlateBrush* SStateTreeViewRow::GetTransitionsIcon(const EStateTreeTransit
 			case EStateTreeTransitionType::NextSelectableState:
 				IconType |= IconNext;
 				break;
+			case EStateTreeTransitionType::Parent:
+			case EStateTreeTransitionType::NextParent:
+			case EStateTreeTransitionType::NextSelectableParent:
+				IconType |= IconParent;
+				break;
 			case EStateTreeTransitionType::GotoState:
 				IconType |= IconGoto;
 				break;
