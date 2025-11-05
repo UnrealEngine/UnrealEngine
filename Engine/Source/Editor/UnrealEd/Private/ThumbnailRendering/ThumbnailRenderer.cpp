@@ -16,6 +16,21 @@ UThumbnailRenderer::UThumbnailRenderer(const FObjectInitializer& ObjectInitializ
 }
 
 // static
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UThumbnailRenderer::RenderViewFamily(FCanvas* Canvas, FSceneViewFamily* ViewFamily)
+{
+	if ((ViewFamily == nullptr) || ViewFamily->Views.IsEmpty() || (ViewFamily->Views[0] == nullptr))
+	{
+		return;
+	}
+
+	// The new prototype of RenderViewFamily takes a non-const FSceneView in parameter since view extensions can still modify it as well as as the view family before rendering : 
+	FSceneView* View = const_cast<FSceneView*>(ViewFamily->Views[0]);
+	UThumbnailRenderer::RenderViewFamily(Canvas, ViewFamily, View);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+// static
 void UThumbnailRenderer::RenderViewFamily(FCanvas* Canvas, FSceneViewFamily* ViewFamily, FSceneView* View)
 {
 	if ((ViewFamily == nullptr) || (View == nullptr))

@@ -127,11 +127,6 @@ void FObjectThumbnail::DecompressImageData()
 	}
 }
 
-void FObjectThumbnail::EmptyUncompressedImageData()
-{
-	ImageData.Empty();
-}
-
 FThumbnailCompressionInterface* FObjectThumbnail::GetCompressor() const
 {
 	if (!CompressedImageData.IsEmpty() && ImageWidth > 0 && ImageHeight > 0)

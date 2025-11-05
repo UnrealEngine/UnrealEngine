@@ -211,9 +211,6 @@ public:
 	/** Decompress image data. */
 	CORE_API void DecompressImageData();
 
-	/** Empties the uncompressed image data. The next call to GetImage will have to decompress the image again. */
-	CORE_API void EmptyUncompressedImageData();
-
 	/**
 	 * Calculates the memory usage of this FObjectThumbnail.
 	 *

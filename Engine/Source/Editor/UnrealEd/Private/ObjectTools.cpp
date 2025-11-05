@@ -117,7 +117,6 @@
 #include "Settings/EditorStyleSettings.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Engine/DataTable.h"
-#include "RHIGPUReadback.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogObjectTools, Log, All);
 
@@ -5527,107 +5526,13 @@ UE_TRACE_EVENT_END()
 
 namespace ThumbnailTools
 {
-	FAsyncObjectThumbnail::FAsyncObjectThumbnail(int32 InWidth, int32 InHeight, TSharedRef<FRHIGPUTextureReadback> InTextureReadback)
-	: ImageWidth(InWidth)
-	, ImageHeight(InHeight)
-	, TextureReadback(InTextureReadback)
-	{}
 
-	bool FAsyncObjectThumbnail::IsTextureReadbackReady() const { return TextureReadback->IsReady() && !ObjectThumbnailFuture.IsSet(); }
-	bool FAsyncObjectThumbnail::IsObjectThumbnailReady() const { return ObjectThumbnailFuture.IsSet() && ObjectThumbnailFuture->IsReady(); }
-
-	void FAsyncObjectThumbnail::EnqueueReadbackDataCopy()
-	{
-		check(TextureReadback->IsReady());
-		{
-			ObjectThumbnailPromise = MakeShared<TPromise<FObjectThumbnail>>();
-			ObjectThumbnailFuture = ObjectThumbnailPromise->GetFuture();
-
-			ENQUEUE_RENDER_COMMAND(CopyReadbackDataToThumbnailRTCommand)(
-			[ObjectThumbnailPromise = this->ObjectThumbnailPromise, ImageWidth = this->ImageWidth, ImageHeight = this->ImageHeight, TextureReadback = this->TextureReadback]
-			(FRHICommandListImmediate& RHICmdList)
-			{
-				FObjectThumbnail ObjectThumbnail;
-				ObjectThumbnail.SetImageSize(ImageWidth, ImageHeight);
-
-				int32 ReadbackWidth = 0, ReadbackHeight = 0;
-				void* ReadbackBuffer = TextureReadback->Lock(ReadbackWidth, &ReadbackHeight);
-
-				if (ReadbackBuffer)
-				{
-					TArray<uint8>& ImageData = ObjectThumbnail.AccessImageData();
-					ImageData.Empty();
-					ImageData.AddUninitialized(ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor));
-
-					check(ReadbackBuffer && ObjectThumbnail.GetImageWidth() <= ReadbackWidth && ObjectThumbnail.GetImageHeight() <= ReadbackHeight);
-
-					if (ObjectThumbnail.GetImageWidth() == ReadbackWidth && ObjectThumbnail.GetImageHeight() == ReadbackHeight)
-					{
-						FMemory::Memcpy( (void*)ImageData.GetData(), ReadbackBuffer, ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor) );
-					}
-					else // Copy one line at a time
-					{
-						int32 SrcPitchElem = ReadbackWidth;
-						int32 DstPitchElem = ObjectThumbnail.GetImageWidth();
-
-						const uint8* SrcColorData = reinterpret_cast<const uint8*>(ReadbackBuffer);
-
-						for (int32 RowIndex = 0; RowIndex < ObjectThumbnail.GetImageHeight(); RowIndex++)
-						{
-							const void* SrcPtr = SrcColorData + RowIndex * SrcPitchElem * sizeof(FColor);
-							void* DstPtr = ImageData.GetData() + RowIndex * DstPitchElem * sizeof(FColor);
-							FMemory::Memcpy(DstPtr, SrcPtr, DstPitchElem * sizeof(FColor));
-						}
-					}
-				}
-
-				TextureReadback->Unlock();
-
-				ObjectThumbnailPromise->SetValue(MoveTemp(ObjectThumbnail));
-			});
-		}
-	}
-
-	void ReadbackThumbnail(FTextureRenderTargetResource* RenderTargetResource, FObjectThumbnail& OutThumbnail)
-	{
-		const FIntRect InSrcRect(0,	0, OutThumbnail.GetImageWidth(), OutThumbnail.GetImageHeight());
-
-		TArray<uint8>& OutData = OutThumbnail.AccessImageData();
-
-		OutData.Empty();
-		OutData.AddUninitialized(OutThumbnail.GetImageWidth() * OutThumbnail.GetImageHeight() * sizeof(FColor));
-
-		// Copy the contents of the remote texture to system memory
-		// prefer GetRenderTargetImage()
-		RenderTargetResource->ReadPixelsPtr((FColor*)OutData.GetData(), FReadSurfaceDataFlags(), InSrcRect);
-	}
-
-	FAsyncObjectThumbnail ReadbackThumbnailAsync(FTextureRenderTargetResource* RenderTargetResource, const int32 ImageWidth, const int32 ImageHeight)
-	{
-		TSharedRef<FRHIGPUTextureReadback> TextureReadback = MakeShared<FRHIGPUTextureReadback>("ThumbnailReadback");
-		FAsyncObjectThumbnail AsyncObjectThumbnail(ImageWidth, ImageHeight, TextureReadback);
-
-		ENQUEUE_RENDER_COMMAND(ReadbackThumbnailRTCommand)(
-		[RenderTargetResource, ImageWidth, ImageHeight, TextureReadback]
-		(FRHICommandListImmediate& RHICmdList) mutable
-		{
-			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::SRVMask, ERHIAccess::CopySrc));
-
-			const FResolveRect SrcRect(0, 0, ImageWidth, ImageHeight);
-			TextureReadback->EnqueueCopy(RHICmdList, RenderTargetResource->GetRenderTargetTexture(), SrcRect);
-
-			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::CopySrc, ERHIAccess::SRVMask));
-		});
-
-		return AsyncObjectThumbnail;
-	}
-
-	bool RenderThumbnailInternal( UObject* InObject, uint32& InOutImageWidth, uint32& InOutImageHeight, EThumbnailTextureFlushMode::Type InFlushMode,
-								  FTextureRenderTargetResource*& InOutTextureRenderTargetResource )
+	/** Renders a thumbnail for the specified object */
+	void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode, FTextureRenderTargetResource* InTextureRenderTargetResource, FObjectThumbnail* OutThumbnail )
 	{
 		if (!FApp::CanEverRender())
 		{
-			return {};
+			return;
 		}
 		
 #if CPUPROFILERTRACE_ENABLED
@@ -5638,24 +5543,29 @@ namespace ThumbnailTools
 		// Renderer must be initialized before generating thumbnails
 		check( GIsRHIInitialized );
 
+		// Store dimensions
+		if ( OutThumbnail )
+		{
+			OutThumbnail->SetImageSize( InImageWidth, InImageHeight );
+		}
+
 		// Grab the actual render target resource from the texture.  Note that we're absolutely NOT ALLOWED to
 		// dereference this pointer.  We're just passing it along to other functions that will use it on the render
 		// thread.  The only thing we're allowed to do is check to see if it's NULL or not.
-		FTextureRenderTargetResource* RenderTargetResource = InOutTextureRenderTargetResource;
+		FTextureRenderTargetResource* RenderTargetResource = InTextureRenderTargetResource;
 		if ( RenderTargetResource == NULL )
 		{
 			// No render target was supplied, just use a scratch texture render target
-			const uint32 MinRenderTargetSize = FMath::Max( InOutImageWidth, InOutImageHeight );
+			const uint32 MinRenderTargetSize = FMath::Max( InImageWidth, InImageHeight );
 			UTextureRenderTarget2D* RenderTargetTexture = GEditor->GetScratchRenderTarget( MinRenderTargetSize );
 			check( RenderTargetTexture != NULL );
 
 			// Make sure the input dimensions are OK.  The requested dimensions must be less than or equal to
 			// our scratch render target size.
-			check( InOutImageWidth <= RenderTargetTexture->GetSurfaceWidth() );
-			check( InOutImageHeight <= RenderTargetTexture->GetSurfaceHeight() );
+			check( InImageWidth <= RenderTargetTexture->GetSurfaceWidth() );
+			check( InImageHeight <= RenderTargetTexture->GetSurfaceHeight() );
 
 			RenderTargetResource = RenderTargetTexture->GameThread_GetRenderTargetResource();
-			InOutTextureRenderTargetResource = RenderTargetResource;
 		}
 		check( RenderTargetResource != NULL );
 
@@ -5704,9 +5614,9 @@ namespace ThumbnailTools
 
 			const float ZoomFactor = 1.0f;
 
-			uint32 DrawWidth = InOutImageWidth;
-			uint32 DrawHeight = InOutImageHeight;
-
+			uint32 DrawWidth = InImageWidth;
+			uint32 DrawHeight = InImageHeight;
+			if ( OutThumbnail )
 			{
 				// Find how big the thumbnail WANTS to be
 				uint32 DesiredWidth = 0;
@@ -5729,23 +5639,21 @@ namespace ThumbnailTools
 				if( DesiredWidth > 0 && DesiredHeight > 0 )
 				{
 					// Scale the desired size down if it's too big, preserving aspect ratio
-					if( DesiredWidth > InOutImageWidth )
+					if( DesiredWidth > InImageWidth )
 					{
-						DesiredHeight = ( DesiredHeight * InOutImageWidth ) / DesiredWidth;
-						DesiredWidth = InOutImageWidth;
+						DesiredHeight = ( DesiredHeight * InImageWidth ) / DesiredWidth;
+						DesiredWidth = InImageWidth;
 					}
-					if( DesiredHeight > InOutImageHeight )
+					if( DesiredHeight > InImageHeight )
 					{
-						DesiredWidth = ( DesiredWidth * InOutImageHeight ) / DesiredHeight;
-						DesiredHeight = InOutImageHeight;
+						DesiredWidth = ( DesiredWidth * InImageHeight ) / DesiredHeight;
+						DesiredHeight = InImageHeight;
 					}
 
 					// Update dimensions
 					DrawWidth = FMath::Max<uint32>(1, DesiredWidth);
 					DrawHeight = FMath::Max<uint32>(1, DesiredHeight);
-
-					InOutImageWidth = DrawWidth;
-					InOutImageHeight = DrawHeight;
+					OutThumbnail->SetImageSize( DrawWidth, DrawHeight );
 				}
 			}
 
@@ -5771,48 +5679,31 @@ namespace ThumbnailTools
 			// Tell the rendering thread to draw any remaining batched elements
 			Canvas.Flush_GameThread();
 
-			ENQUEUE_RENDER_COMMAND(UpdateThumbnailRTCommand)(
-				[RenderTargetResource] (FRHICommandListImmediate& RHICmdList)
+
+			{
+				ENQUEUE_RENDER_COMMAND(UpdateThumbnailRTCommand)(
+					[RenderTargetResource](FRHICommandListImmediate& RHICmdList)
+					{
+						TransitionAndCopyTexture(RHICmdList, RenderTargetResource->GetRenderTargetTexture(), RenderTargetResource->TextureRHI, {});
+					});
+
+				if(OutThumbnail)
 				{
-					TransitionAndCopyTexture(RHICmdList, RenderTargetResource->GetRenderTargetTexture(), RenderTargetResource->TextureRHI, {});
-				});
-		}
+					const FIntRect InSrcRect(0,	0, OutThumbnail->GetImageWidth(), OutThumbnail->GetImageHeight());
 
-		return true;
-	}
+					TArray<uint8>& OutData = OutThumbnail->AccessImageData();
 
-	/** Renders a thumbnail for the specified object */
-	void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode, FTextureRenderTargetResource* InTextureRenderTargetResource, FObjectThumbnail* OutThumbnail )
-	{
-		uint32 ImageWidth = InImageWidth;
-		uint32 ImageHeight = InImageHeight;
+					OutData.Empty();
+					OutData.AddUninitialized(OutThumbnail->GetImageWidth() * OutThumbnail->GetImageHeight() * sizeof(FColor));
 
-		const bool bThumbnailRendered = RenderThumbnailInternal(InObject, ImageWidth, ImageHeight, InFlushMode, InTextureRenderTargetResource);
-
-		if (OutThumbnail && bThumbnailRendered)
-		{
-			OutThumbnail->SetImageSize(ImageWidth, ImageHeight);
-			ReadbackThumbnail(InTextureRenderTargetResource, *OutThumbnail);
+					// Copy the contents of the remote texture to system memory
+					// prefer GetRenderTargetImage()
+					RenderTargetResource->ReadPixelsPtr((FColor*)OutData.GetData(), FReadSurfaceDataFlags(), InSrcRect);
+				}
+			}
 		}
 	}
 
-	TOptional<FAsyncObjectThumbnail> RenderThumbnailAsync( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode,
-															   FTextureRenderTargetResource* InTextureRenderTargetResource )
-	{
-		uint32 ImageWidth = InImageWidth;
-		uint32 ImageHeight = InImageHeight;
-
-		const bool bThumbnailRendered = RenderThumbnailInternal(InObject, ImageWidth, ImageHeight, InFlushMode, InTextureRenderTargetResource);
-
-		if (bThumbnailRendered)
-		{
-			return ReadbackThumbnailAsync(InTextureRenderTargetResource, ImageWidth, ImageHeight);
-		}
-		else
-		{
-			return {};
-		}
-	}
 
 	/** Generates a thumbnail for the specified object and caches it */
 	FObjectThumbnail* GenerateThumbnailForObjectToSaveToDisk( UObject* InObject )

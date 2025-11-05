@@ -34,9 +34,11 @@ class UBlueprintThumbnailRenderer : public UDefaultSizedThumbnailRenderer
 	/** Notifies the thumbnail scene to refresh components for the specified blueprint */
 	void BlueprintChanged(UBlueprint* Blueprint);
 
+	void ClearThumbnailScenes();
+
 private:
 	void OnBlueprintUnloaded(UBlueprint* Blueprint);
 
 private:
-	TOptional<FBlueprintThumbnailScene> ThumbnailScene;
+	TClassInstanceThumbnailScene<FBlueprintThumbnailScene, 100> ThumbnailScenes;
 };

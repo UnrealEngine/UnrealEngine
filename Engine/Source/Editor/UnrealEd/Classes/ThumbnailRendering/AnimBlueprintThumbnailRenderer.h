@@ -31,6 +31,6 @@ class UAnimBlueprintThumbnailRenderer : public UDefaultSizedThumbnailRenderer
 	// End UObject Implementation
 
 private:
-	TOptional<FAnimBlueprintThumbnailScene> ThumbnailScene;
+	TClassInstanceThumbnailScene<FAnimBlueprintThumbnailScene, 100> ThumbnailScenes;
 };
 

@@ -41,10 +41,7 @@ void UClassThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Wid
 	UClass* Class = Cast<UClass>(Object);
 	if (Class != nullptr)
 	{
-		if (!ThumbnailScene)
-		{
-			ThumbnailScene.Emplace();
-		}
+		TSharedRef<FClassThumbnailScene> ThumbnailScene = ThumbnailScenes.EnsureThumbnailScene(Class);
 
 		ThumbnailScene->SetClass(Class);
 		FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( RenderTarget, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game) )
@@ -61,15 +58,12 @@ void UClassThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Wid
 void UClassThumbnailRenderer::BeginDestroy()
 {
 	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.RemoveAll(this);
-	ThumbnailScene.Reset();
+	ThumbnailScenes.Clear();
 
 	Super::BeginDestroy();
 }
 
 void UClassThumbnailRenderer::OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BPGC)
 {
-	if (ThumbnailScene && ThumbnailScene->GetCurrentClass() == BPGC)
-	{
-		ThumbnailScene.Reset();
-	}
+	ThumbnailScenes.RemoveThumbnailScene(BPGC);
 }

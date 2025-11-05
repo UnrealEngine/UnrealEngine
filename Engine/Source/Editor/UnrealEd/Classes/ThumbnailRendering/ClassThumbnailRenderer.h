@@ -30,5 +30,5 @@ private:
 	void OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BPGC);
 
 private:
-	TOptional<FClassThumbnailScene> ThumbnailScene;
+	TClassInstanceThumbnailScene<FClassThumbnailScene, 100> ThumbnailScenes;
 };
