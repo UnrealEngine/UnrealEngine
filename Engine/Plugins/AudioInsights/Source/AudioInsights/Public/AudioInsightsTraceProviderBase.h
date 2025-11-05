@@ -330,6 +330,13 @@ namespace UE::Audio::Insights
 			return DeviceDataMap.Find(AudioDeviceId);
 		}
 
+		EntryType& FindOrAddDeviceEntry(::Audio::FDeviceId InDeviceId, const EntryKey& InKey)
+		{
+			ensure(InDeviceId != INDEX_NONE);
+			FDeviceData& DeviceData = DeviceDataMap.FindOrAdd(InDeviceId);
+			return DeviceData.FindOrAdd(InKey);
+		}
+
 		bool RemoveDeviceEntry(::Audio::FDeviceId InDeviceId, const EntryKey& InKey)
 		{
 			if (FDeviceData* DeviceData = DeviceDataMap.Find(InDeviceId))
@@ -350,9 +357,7 @@ namespace UE::Audio::Insights
 
 		void UpdateDeviceEntry(::Audio::FDeviceId InDeviceId, const EntryKey& InKey, TFunctionRef<void(EntryType&)> InEntryMutator)
 		{
-			ensure(InDeviceId != INDEX_NONE);
-			FDeviceData& DeviceData = DeviceDataMap.FindOrAdd(InDeviceId);
-			EntryType& Entry = DeviceData.FindOrAdd(InKey);
+			EntryType& Entry = FindOrAddDeviceEntry(InDeviceId, InKey);
 			InEntryMutator(Entry);
 		}
 
