@@ -5,9 +5,9 @@
 #include "FunctionMap.h"
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "BuildMacros.h"
 #include "FunctionMapInlines.h"
-#include "ReportAutoRTFMHazard.h"
 #include "Utils.h"
 
 #include <cinttypes>
@@ -271,6 +271,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &DeleteCriticalSection)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
+		return nullptr;
 	}
 	else if (Open == &TryAcquireSRWLockExclusive ||
 		Open == &AcquireSRWLockExclusive ||
@@ -281,6 +282,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &TryAcquireSRWLockExclusive)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
+		return nullptr;
 	}
 #elif AUTORTFM_PLATFORM_LINUX
 	if (Open == &pthread_mutexattr_init ||
@@ -293,6 +295,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &pthread_mutex_unlock)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
+		return nullptr;
 	}
 	else if (Open == &pthread_rwlock_init ||
 		Open == &pthread_rwlock_destroy ||
@@ -303,6 +306,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &pthread_rwlock_rdlock)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
+		return nullptr;
 	}
 #endif
 

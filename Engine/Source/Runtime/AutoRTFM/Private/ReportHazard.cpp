@@ -2,7 +2,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "ReportAutoRTFMHazard.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "Utils.h"
 
 void AutoRTFM::ForTheRuntime::ReportAutoRTFMHazard(EHazardType HazardType)
@@ -42,6 +42,16 @@ used, replace them with UE::TReadScopeLock, UE::TWriteScopeLock or UE::TRWScopeL
 )";
 			break;
 
+		case EHazardType::Mutex:
+			Message = R"(
+A mutex was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native mutexes, but
+it does support transactionally-safe mutexes that can be used instead.
+
+Use the call stack below to find the FMutex accessed immediately before this error occurred, and
+replace it with FTransactionallySafeMutex.
+)";
+			break;
+
 		case EHazardType::OpenFree:
 			Message = R"(
 Memory has been freed from the open while inside an AutoRTFM transaction. This memory was allocated
@@ -60,6 +70,7 @@ is never modified or freed from the open if it might also be written-to from the
 
 	AUTORTFM_WARN("%s%s", Banner, Message);
 	::AutoRTFM::LogWithCallstack(autortfm_log_warn, "Call stack:");
+	AUTORTFM_REPORT_ERROR("Failure was caused by an AutoRTFM hazard.");
 }
 
 #endif // defined(__AUTORTFM) && __AUTORTFM

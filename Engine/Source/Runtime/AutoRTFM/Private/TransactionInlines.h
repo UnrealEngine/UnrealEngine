@@ -10,7 +10,7 @@
 #include "Transaction.h"
 #include "Utils.h"
 #include "WriteLog.h"
-#include "ReportAutoRTFMHazard.h"
+#include "AutoRTFM/ReportHazard.h"
 
 #include <utility>
 
