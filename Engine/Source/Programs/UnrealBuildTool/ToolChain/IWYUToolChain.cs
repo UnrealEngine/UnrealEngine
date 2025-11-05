@@ -155,8 +155,14 @@ namespace UnrealBuildTool
 					if (ShouldUseLibcxx(CompileEnvironment.Architecture))
 					{
 						Arguments.Add("-nostdinc++");
-						Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include"), CompileEnvironment));
-						Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1"), CompileEnvironment));
+
+						LinuxPlatformSDK PlatformSDK = new(Logger);
+						DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(CompileEnvironment.Architecture);
+						if (BaseLinuxPath != null)
+						{
+							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(BaseLinuxPath, "include"), CompileEnvironment));
+							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(BaseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
+						}
 					}
 
 					Arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects

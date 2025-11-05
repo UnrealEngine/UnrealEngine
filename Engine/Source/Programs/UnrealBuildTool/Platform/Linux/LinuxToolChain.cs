@@ -453,23 +453,12 @@ namespace UnrealBuildTool
 			if (ShouldUseLibcxx())
 			{
 				Arguments.Add("-nostdinc++");
-				if (PlatformSDK.ForceUseLegacyLibCxx())
+				// LinuxInfo.BaseLinuxPath should only be null in the case that we've been forced to use the system compiler.
+				// In that case, project build.cs files should be adjusted to include the relevant directories to the system include paths
+				if (!PlatformSDK.ForceUseSystemCompiler() && LinuxInfo.BaseLinuxPath != null)
 				{
-					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include"), CompileEnvironment));
-					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1"), CompileEnvironment));
-				}
-				else
-				{
-					if (!PlatformSDK.ForceUseSystemCompiler())
-					{
-						// LinuxInfo.BaseLinuxPath should only be null in the case that we've been forced to use the system compiler.
-						// In that case, project build.cs files should be adjusted to include the relevant directories to the system include paths
-						if(LinuxInfo.BaseLinuxPath != null)
-						{
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include"), CompileEnvironment));
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
-						}
-					}
+					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include"), CompileEnvironment));
+					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
 				}
 			}
 
@@ -1283,10 +1272,6 @@ namespace UnrealBuildTool
 				// libc++ and its abi lib
 				LinkArguments.Add("-nodefaultlibs");
 				DirectoryReference LibCxxLibDir = DirectoryReference.Combine(LinuxInfo.BaseLinuxPath!, "lib64");
-				if(PlatformSDK.ForceUseLegacyLibCxx())
-				{
-					LibCxxLibDir = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "lib", "Unix", LinkEnvironment.Architecture.LinuxName);
-				}
 				LinkArguments.Add($"\"{NormalizeCommandLinePath(FileReference.Combine(LibCxxLibDir, "libc++.a"), LinkEnvironment.RootPaths)}\"");
 				LinkArguments.Add($"\"{NormalizeCommandLinePath(FileReference.Combine(LibCxxLibDir, "libc++abi.a"), LinkEnvironment.RootPaths)}\"");
 				LinkArguments.Add("-lm");
