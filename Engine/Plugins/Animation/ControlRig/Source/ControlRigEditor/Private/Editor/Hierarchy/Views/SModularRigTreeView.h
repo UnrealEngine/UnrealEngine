@@ -22,7 +22,6 @@ public:
 	static const FName Column_ModuleName;
 	static const FName Column_Warnings;
 	static const FName Column_Connector;
-	static const FName Column_Actions;
 	static const FName Column_ModuleClass;
 
 	SLATE_BEGIN_ARGS(SModularRigTreeView)

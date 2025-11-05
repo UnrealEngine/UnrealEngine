@@ -118,12 +118,12 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 	Delegates.OnAlwaysShowConnector = FOnModularRigTreeAlwaysShowConnector::CreateSP(this, &SModularRigHierarchy::ShouldAlwaysShowConnector);
 	
 	const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
-	
+
 	HeaderRowWidget = SNew(SHeaderRow)
 		.CanSelectGeneratedColumn(true)
 		.HiddenColumnsList(Settings->ModularRigHierarchyHiddenColums)
 		.OnHiddenColumnsListChanged(this, &SModularRigHierarchy::OnHiddenColumnsListChanged)
-	
+
 	+ SHeaderRow::Column(SModularRigTreeView::Column_Warnings)
 		.ShouldGenerateWidget(true)
 		.DefaultLabel(LOCTEXT("WarningsColumnLabel", "Warnings"))
@@ -147,23 +147,16 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 		.VAlignCell(VAlign_Center)
 		.HAlignHeader(HAlign_Left)
 		.VAlignHeader(VAlign_Center)
+		.FillWidth(2.f)
 		.MinSize(60.f)
 
 	+ SHeaderRow::Column(SModularRigTreeView::Column_Connector)
 		.DefaultLabel(LOCTEXT("ConnectorColumnLabel", "Connector"))
-		.HAlignCell(HAlign_Left)
+		.HAlignCell(HAlign_Fill)
 		.VAlignCell(VAlign_Center)
 		.HAlignHeader(HAlign_Left)
 		.VAlignHeader(VAlign_Center)
-		.MinSize(16.f)
-
-	+ SHeaderRow::Column(SModularRigTreeView::Column_Actions)
-		.DefaultLabel(LOCTEXT("ActionsColumnLabel", "Actions"))
-		.ManualWidth(60.f)
-		.HAlignCell(HAlign_Left)
-		.VAlignCell(VAlign_Center)
-		.HAlignHeader(HAlign_Left)
-		.VAlignHeader(VAlign_Center)
+		.FillWidth(2.f)
 		.MinSize(16.f)
 
 	+ SHeaderRow::Column(SModularRigTreeView::Column_ModuleClass)
@@ -172,8 +165,16 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 		.VAlignCell(VAlign_Center)
 		.HAlignHeader(HAlign_Left)
 		.VAlignHeader(VAlign_Center)
+		.FillWidth(1.f)
 		.MinSize(16.f);
-
+	
+	// Still apply the visibility manually, the header row only handles it once setup here
+	const bool bShowConnectorColumn = !Settings->ModularRigHierarchyHiddenColums.Contains(SModularRigTreeView::Column_Connector);
+	HeaderRowWidget->SetShowGeneratedColumn(SModularRigTreeView::Column_Connector, bShowConnectorColumn);
+	
+	const bool bShowModuleClassColumn = !Settings->ModularRigHierarchyHiddenColums.Contains(SModularRigTreeView::Column_ModuleClass);
+	HeaderRowWidget->SetShowGeneratedColumn(SModularRigTreeView::Column_ModuleClass, bShowModuleClassColumn);
+	
 	ChildSlot
 	[
 		SNew(SVerticalBox)

@@ -15,7 +15,6 @@
 
 const FName SModularRigTreeView::Column_Warnings = TEXT("Warnings");
 const FName SModularRigTreeView::Column_Connector = TEXT("Connector");
-const FName SModularRigTreeView::Column_Actions = TEXT("Actions");
 const FName SModularRigTreeView::Column_ModuleName = TEXT("ModuleName");
 const FName SModularRigTreeView::Column_ModuleClass = TEXT("ModuleClass");
 
