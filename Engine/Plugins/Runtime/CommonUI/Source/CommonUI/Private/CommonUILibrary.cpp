@@ -48,5 +48,46 @@ UWidget* UCommonUILibrary::FindParentWidgetOfType(UWidget* StartingWidget, TSubc
 	return nullptr;
 }
 
+UWidget* UCommonUILibrary::FindParentWidgetImplementingInterface(UWidget* StartingWidget, TSubclassOf<UInterface> Interface)
+{
+	while (StartingWidget)
+	{
+		UWidget* LocalRoot = StartingWidget;
+		UWidget* LocalParent = LocalRoot->GetParent();
+		while (LocalParent)
+		{
+			if (UClass* LocalParentClass = LocalParent->GetClass())
+			{
+				if (LocalParentClass->ImplementsInterface(Interface))
+				{
+					return LocalParent;
+				}
+			}
+			LocalRoot = LocalParent;
+			LocalParent = LocalParent->GetParent();
+		}
+
+		UWidgetTree* WidgetTree = Cast<UWidgetTree>(LocalRoot->GetOuter());
+		if (WidgetTree == nullptr)
+		{
+			break;
+		}
+
+		StartingWidget = Cast<UUserWidget>(WidgetTree->GetOuter());
+		if (StartingWidget)
+		{
+			if (UClass* StartingWidgetClass = StartingWidget->GetClass())
+			{
+				if (StartingWidgetClass->ImplementsInterface(Interface))
+				{
+					return StartingWidget;
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 #undef LOCTEXT_NAMESPACE
 

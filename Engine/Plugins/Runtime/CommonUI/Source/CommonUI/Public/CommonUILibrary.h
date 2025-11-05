@@ -22,6 +22,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Common UI", meta=(DeterminesOutputType=Type))
 	static UE_API UWidget* FindParentWidgetOfType(UWidget* StartingWidget, TSubclassOf<UWidget> Type);
+
+	/**
+	* Finds the first parent widget implementing the given interface and returns it, or null if no parent could be found.
+	*/
+	UFUNCTION(BlueprintCallable, Category="Common UI")
+	static UE_API UWidget* FindParentWidgetImplementingInterface(UWidget* StartingWidget, TSubclassOf<UInterface> Interface);
 };
 
 #undef UE_API
