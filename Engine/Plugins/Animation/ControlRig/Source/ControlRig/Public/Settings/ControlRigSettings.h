@@ -66,7 +66,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Shapes)
 	TSoftObjectPtr<UControlRigShapeLibrary> DefaultShapeLibrary;
 
-	UPROPERTY(EditAnywhere, config, Category = ModularRigging, meta=(AllowedClasses="/Script/ControlRigDeveloper.ControlRigBlueprint"))
+	UPROPERTY(EditAnywhere, config, Category = ModularRigging, meta=(AllowedClasses="/Script/ControlRigDeveloper.ControlRigBlueprint, /Script/ControlRig.ControlRigBlueprintGeneratedClass"))
 	FSoftObjectPath DefaultRootModule;
 #endif
 
