@@ -27,6 +27,7 @@ public class MediaViewer : ModuleRules
 				"EditorWidgets",
 				"Engine",
 				"ImageCore",
+				"ImgMedia",
 				"InputCore",
 				"LevelEditor",
 				"MediaAssets",
