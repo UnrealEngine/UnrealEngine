@@ -847,6 +847,7 @@ namespace UnrealBuildTool
 
 			_hordeSessionTask = UBAHordeSession.TryCreateHordeSessionAsync(_hordeConfig, _ubaConfig, executor.Crypto, _ubaConfig.bStrict, _logger, cancellationToken);
 			await _hordeSessionTask;
+			_updateStatus!(0, 6, _hordeSessionTask.Result.Item2, EpicGames.UBA.LogEntryType.Info, null);
 			executor.AgentCoordinatorInitialized(this, _hordeSessionTask.IsCompletedSuccessfully && _hordeSessionTask.Result.Item1 != null);
 		}
 
