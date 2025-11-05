@@ -207,7 +207,10 @@ namespace UnrealBuildTool
 		public string? Name;
 	}
 
-	sealed class IWYUUnsupportedFormattingException : Exception
+	/// <summary>
+	/// Exception when formatting of file not supported
+	/// </summary>
+	public class IWYUUnsupportedFormattingException : Exception
 	{
 		internal IWYUUnsupportedFormattingException(string? message, Exception? exception = null) : base(message, exception)
 		{
