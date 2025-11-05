@@ -134,9 +134,9 @@ void APostProcessVolume::PostInitProperties()
 	Super::PostInitProperties();
 
 #if WITH_EDITOR
-	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject) && !VolumeGuid.IsValid())
+	if (!IsTemplate() && !VolumeGuid.IsValid())
 	{
-		VolumeGuid = FGuid::NewGuid();
+		VolumeGuid = FGuid::NewDeterministicGuid(GetPathName());
 	}
 #endif
 }

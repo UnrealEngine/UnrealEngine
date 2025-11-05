@@ -45,9 +45,9 @@ void UPostProcessComponent::PostInitProperties()
 	Super::PostInitProperties();
 
 #if WITH_EDITOR
-	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_DefaultSubObject) && !VolumeGuid.IsValid())
+	if (!IsTemplate() && !VolumeGuid.IsValid())
 	{
-		VolumeGuid = FGuid::NewGuid();
+		VolumeGuid = FGuid::NewDeterministicGuid(GetPathName());
 	}
 #endif
 }
