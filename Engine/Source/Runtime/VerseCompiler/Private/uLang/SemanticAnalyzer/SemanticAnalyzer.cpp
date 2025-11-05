@@ -4352,71 +4352,84 @@ private:
         }
 
         // Queue up jobs that process the attributes
-        TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
-        TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
 
         // Gather attributes
-        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> AccessNameAttributes;
         TArray<SAttribute> NameAttributes;
-        SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+        {
+            TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
+            SeparateAccessAttributes(AccessNameAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+        }
+        TArray<SAttribute> AccessDefAttributes;
+        TArray<SAttribute> DefAttributes;
+        {
+            TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
+            SeparateAccessAttributes(AccessDefAttributes, DefAttributes, AllDefAttributes, ExprCtx, ExprArgs);
+        }
 
         if (!bOtherExplicitDefinitionExists)
         {
             // Only queue up the matching @available-version on the first part
             DeferredEnsureMultipartModulesHaveSameAvailableVersion(Module);
+            
+            for (auto&& [DeferredPri, Attributes, AttributeSource] : SAttributesRefs{
+                {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+                {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
+                {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
+                {Deferred_Attributes, DefAttributes, EAttributeSource::Definition}})
+            {
+                DeferredAnalyzeAttributes(DeferredPri, Part->GetParentScope(), Attributes,
+                    [this, Module, AttributeSource](TArray<SAttribute>& AnalyzedAttributes) {
+                        DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::Module, AttributeSource);
+                        Module->_Attributes += Move(AnalyzedAttributes);
+                    });
+            }
 
-            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Part->GetParentScope(), AccessAttributes,
-                [this, Module](TArray<SAttribute>& Attributes) {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
-                    Module->_Attributes += Move(Attributes);
-                });
+            EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Module, DefinitionAst] {
+                Module->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionAst->GetMappedVstNode(), *Module));
+            });
 
-            EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Module, DefinitionAst]()
+            EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Module, DefinitionAst, Part] {
+                if (Module->HasAttributeClass(_Program->_availableClass, *_Program))
                 {
-                    Module->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionAst->GetMappedVstNode(), *Module));
-                });
-
-            DeferredAnalyzeAttributes(Deferred_Attributes, Part->GetParentScope(), NameAttributes,
-                [this, Module](TArray<SAttribute>& Attributes) {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
-                    Module->_Attributes += Move(Attributes);
-                });
-
-            DeferredAnalyzeAttributes(Deferred_Attributes, Part->GetParentScope(), DefAttributes,
-                [this, Module, Part](TArray<SAttribute>& Attributes) {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
-                    Module->_Attributes += Move(Attributes);
-
-                    if (Module->HasAttributeClass(_Program->_availableClass, *_Program))
-                    {
-                        // We need to work with the available attribute only after the archetypes are analyzed
-                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Module, Part]() {
-                            if (TOptional<SAttribute> AvailableAttribute = Module->FindAttribute(_Program->_availableClass, *_Program))
-                            {
-                                // record any versions in the part. We'll compare notes across all the parts later
-                                Part->SetAvailableVersion(GetAvailableAttributeVersion(*AvailableAttribute, *_Program));
-                            }
-
-                            });
-                    }
-
-                });
+                    // We need to work with the available attribute only after the archetypes are analyzed
+                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Module, Part] {
+                        if (TOptional<SAttribute> AvailableAttribute = Module->FindAttribute(_Program->_availableClass, *_Program))
+                        {
+                            // record any versions in the part. We'll compare notes across all the parts later
+                            Part->SetAvailableVersion(GetAvailableAttributeVersion(*AvailableAttribute, *_Program));
+                        }
+                    });
+                }
+            });
 
             DeferredValidateExperimentalAttribute(Deferred_Attributes, *Module);
         }
         else
         {
             // Validate attributes (access level only)
-            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Part->GetParentScope(), AccessAttributes,
+            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Part->GetParentScope(), AccessNameAttributes,
                 [this, Module, Part, DefinitionAst](TArray<SAttribute> Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
-                    CAttributable TempAttributable{ Attributes };
+                    CAttributable TempAttributable{Attributes};
                     TOptional<SAccessLevel> AccessLevel = GetAccessLevelFromAttributes(*DefinitionAst->GetMappedVstNode(), TempAttributable);
                     if (Module->SelfAccessLevel() != AccessLevel)
                     {
                         // Generate a glitch per conflicting definition
                         AppendGlitch(*Module->GetAstNode(), EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
                         AppendGlitch(*Part->GetAstNode(), EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
+                    }
+                });
+            
+            DeferredAnalyzeAttributes(Deferred_ValidateAttributes, Part->GetParentScope(), AccessDefAttributes,
+                [this, Module, Part](TArray<SAttribute> Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
+                    // Drop these processed attributes on the floor
+
+                    if (const SAttribute* AvailableAttribute = FindAttributeHack(Attributes.begin(), Attributes.end(), _Program->_availableClass, *_Program))
+                    {
+                        // record any versions in the part. We'll compare notes across all the parts later
+                        Part->SetAvailableVersion(GetAvailableAttributeVersion(*AvailableAttribute, *_Program));
                     }
                 });
 
@@ -4427,17 +4440,11 @@ private:
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
                     // Drop these processed attributes on the floor
                 });
-            
+
             DeferredAnalyzeAttributes(Deferred_ValidateAttributes, Part->GetParentScope(), DefAttributes,
                 [this, Module, Part](TArray<SAttribute> Attributes) {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
                     // Drop these processed attributes on the floor
-
-                    if (const SAttribute* AvailableAttribute = FindAttributeHack(Attributes.begin(), Attributes.end(), _Program->_availableClass, *_Program))
-                    {
-                        // record any versions in the part. We'll compare notes across all the parts later
-                        Part->SetAvailableVersion(GetAvailableAttributeVersion(*AvailableAttribute, *_Program));
-                    }
                 });
         }
 
@@ -4515,7 +4522,7 @@ private:
         _Context._EnclosingDefinitions.Add(Class);
 
         TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
-        TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
+        TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
         TSPtr<CExpressionBase> QualExpression = ExprArgs.MacroCallDefinitionContext->_Qualifier;
 
         // Determine the class's effects.
@@ -4562,28 +4569,31 @@ private:
 
         const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
 
-        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> AccessNameAttributes;
         TArray<SAttribute> NameAttributes;
-        SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
-
-
+        SeparateAccessAttributes(AccessNameAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+        TArray<SAttribute> AccessDefAttributes;
+        TArray<SAttribute> DefAttributes;
+        SeparateAccessAttributes(AccessDefAttributes, DefAttributes, AllDefAttributes, ExprCtx, ExprArgs);
 
         EnqueueDeferredTask(Deferred_AccessSpecifiers,
-            [this, Class, bIsParametric, Attributes = Move(AccessAttributes)]() mutable
+            [this, Class, bIsParametric, AccessNameAttributes = Move(AccessNameAttributes), AccessDefAttributes = Move(AccessDefAttributes)]() mutable
             {
-                if (!Attributes.IsEmpty())
+                for (auto&& [DeferredPri, AccessAttributes, AttributeSource] : SAttributesRefs{
+                    {Deferred_Type, AccessNameAttributes, EAttributeSource::Name},
+                    {Deferred_Type, AccessDefAttributes, EAttributeSource::Definition}})
                 {
-                    AnalyzeAttributes(Attributes);
-
-                    EnqueueDeferredTask(Deferred_Type,
-                        [this, Class, Attributes]()
-                        {
-                            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
-
-                            DeferredValidateAndPropagateAttributes(Attributes, GetAttributableClassScope(Class), EAttributeSource::Name);
-                        });
-
-                    Class->_Attributes += Move(Attributes);
+                    if (!AccessAttributes.IsEmpty())
+                    {
+                        AnalyzeAttributes(AccessAttributes);
+                        EnqueueDeferredTask(DeferredPri,
+                            [this, Class, AccessAttributes, AttributeSource]
+                            {
+                                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                                DeferredValidateAndPropagateAttributes(AccessAttributes, GetAttributableClassScope(Class), AttributeSource);
+                            });
+                        Class->_Attributes += Move(AccessAttributes);
+                    }
                 }
             });
 
@@ -5889,38 +5899,33 @@ private:
             }
             
             TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
-            TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
+            TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
             Enumeration._EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
 
             // Queue up job that processes any enumerator attributes
-            TArray<SAttribute> AccessAttributes;
+            TArray<SAttribute> AccessNameAttributes;
             TArray<SAttribute> NameAttributes;
-            SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+            SeparateAccessAttributes(AccessNameAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+            TArray<SAttribute> AccessDefAttributes;
+            TArray<SAttribute> DefAttributes;
+            SeparateAccessAttributes(AccessDefAttributes, DefAttributes, AllDefAttributes, ExprCtx, ExprArgs);
 
-            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &Enumeration._EnclosingScope, AccessAttributes,
-                [this, &Enumeration](TArray<SAttribute> Attributes)
-                    {
-                        DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::Name);
-                        Enumeration._Attributes += Move(Attributes);
+            for (auto&& [DeferredPri, Attributes, AttributeSource] : SAttributesRefs{
+                {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+                {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
+                {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
+                {Deferred_Attributes, DefAttributes, EAttributeSource::Definition}})
+            {
+                DeferredAnalyzeAttributes(DeferredPri, &Enumeration._EnclosingScope, Attributes,
+                    [this, &Enumeration, AttributeSource](TArray<SAttribute> AnalyzedAttributes) {
+                        DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::Enum, AttributeSource);
+                        Enumeration._Attributes += Move(AnalyzedAttributes);
                     });
+            }
 
             EnqueueDeferredTask(Deferred_AccessSpecifiers,
                 [this, &Enumeration]() {
                     Enumeration.SetAccessLevel(GetAccessLevelFromAttributes(*Enumeration.GetAstNode()->GetMappedVstNode(), Enumeration));
-                });
-
-            DeferredAnalyzeAttributes(Deferred_Attributes, &Enumeration._EnclosingScope, NameAttributes,
-                [this, &Enumeration](TArray<SAttribute> Attributes)
-                {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::Name);
-                    Enumeration._Attributes += Move(Attributes);
-                });
-
-            DeferredAnalyzeAttributes(Deferred_Attributes, &Enumeration._EnclosingScope, DefAttributes,
-                [this, &Enumeration](TArray<SAttribute> Attributes)
-                {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::Definition);
-                    Enumeration._Attributes += Move(Attributes);
                 });
 
             DeferredAnalyzeAttributes(Deferred_Attributes, &Enumeration._EnclosingScope, Enumeration._EffectAttributable._Attributes,
@@ -6802,7 +6807,8 @@ private:
                 IsAttributeHack(Attribute, _Program->_privateClass, *_Program) ||
                 IsAttributeHack(Attribute, _Program->_internalClass, *_Program) ||
                 IsAttributeHack(Attribute, _Program->_epicInternalClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_scopedClass, *_Program))
+                IsAttributeHack(Attribute, _Program->_scopedClass, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_availableClass, *_Program))
             {
                 bIsAccessSpecifierType = true;
             }
@@ -6862,27 +6868,24 @@ private:
         {
             TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
 
-            TArray<SAttribute> AccessAttributes;
+            TArray<SAttribute> AccessNameAttributes;
             TArray<SAttribute> NameAttributes;
-            SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+            SeparateAccessAttributes(AccessNameAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
 
-            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &AccessLevelDefinition->_EnclosingScope, AccessAttributes,
-                [this, AccessLevelDefinition](TArray<SAttribute> Attributes)
-                {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::ScopedAccessLevel, EAttributeSource::Name);
-                    AccessLevelDefinition->_Attributes += Move(Attributes);
-                });
+            for (auto&& [DeferredPri, Attributes, AttributesSource] : SAttributesRefs{
+                {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+                {Deferred_Attributes, NameAttributes, EAttributeSource::Name}})
+            {
+                DeferredAnalyzeAttributes(DeferredPri, &AccessLevelDefinition->_EnclosingScope, Attributes,
+                    [this, AccessLevelDefinition](TArray<SAttribute> AnalyzedAttributes) {
+                        DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::ScopedAccessLevel, EAttributeSource::Name);
+                        AccessLevelDefinition->_Attributes += Move(AnalyzedAttributes);
+                    });
+            }
 
             EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, AccessLevelDefinition]()
                 {
                     AccessLevelDefinition->SetAccessLevel(GetAccessLevelFromAttributes(*AccessLevelDefinition->GetAstNode()->GetMappedVstNode(), *AccessLevelDefinition));
-                });
-
-            DeferredAnalyzeAttributes(Deferred_Attributes, &AccessLevelDefinition->_EnclosingScope, NameAttributes,
-                [this, AccessLevelDefinition](TArray<SAttribute> Attributes)
-                {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::ScopedAccessLevel, EAttributeSource::Name);
-                    AccessLevelDefinition->_Attributes += Move(Attributes);
                 });
 
            DeferredValidateExperimentalAttribute(Deferred_AttributeClassAttributes, *AccessLevelDefinition);
@@ -7028,7 +7031,7 @@ private:
             _Context._EnclosingDefinitions.Add(Interface);
 
             TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
-            TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
+            TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
             Interface->_EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
 
             // Create the interface definition AST node.
@@ -7048,16 +7051,25 @@ private:
             const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
 
             // Queue up jobs that processes any attributes on the interface
-            TArray<SAttribute> AccessAttributes;
+            TArray<SAttribute> AccessNameAttributes;
             TArray<SAttribute> NameAttributes;
-            SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+            SeparateAccessAttributes(AccessNameAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+            TArray<SAttribute> AccessDefAttributes;
+            TArray<SAttribute> DefAttributes;
+            SeparateAccessAttributes(AccessDefAttributes, DefAttributes, AllDefAttributes, ExprCtx, ExprArgs);
 
-            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Interface->GetParentScope(), AccessAttributes,
-                [this, Interface](TArray<SAttribute> Attributes)
-                {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::Name);
-                    Interface->_Attributes += Move(Attributes);
-                });
+            for (auto&& [DeferredPri, Attributes, AttributeSource] : SAttributesRefs{
+                {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+                {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
+                {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
+                {Deferred_Attributes, DefAttributes, EAttributeSource::Definition}})
+            {
+                DeferredAnalyzeAttributes(DeferredPri, Interface->GetParentScope(), Attributes,
+                    [this, Interface, AttributeSource](TArray<SAttribute> AnalyzedAttributes) {
+                        DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::Interface, AttributeSource);
+                        Interface->_Attributes += Move(AnalyzedAttributes);
+                    });
+            }
 
             EnqueueDeferredTask(Deferred_AccessSpecifiers,
                 [this, Interface, bIsParametric]()
@@ -7074,20 +7086,6 @@ private:
                         Interface->SetAccessLevel(GetAccessLevelFromAttributes(*Interface->GetAstNode()->GetMappedVstNode(), *Interface));
                         DeferredValidateExperimentalAttribute(Deferred_AttributeClassAttributes, *Interface);
                     }
-                });
-
-            DeferredAnalyzeAttributes(Deferred_Attributes, Interface->GetParentScope(), NameAttributes,
-                [this, Interface](TArray<SAttribute> Attributes)
-                {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::Name);
-                    Interface->_Attributes += Move(Attributes);
-                });
-
-            DeferredAnalyzeAttributes(Deferred_Attributes, Interface->GetParentScope(), DefAttributes,
-                [this, Interface](TArray<SAttribute>& Attributes)
-                {
-                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::Definition);
-                    Interface->_Attributes += Move(Attributes);
                 });
 
             DeferredAnalyzeAttributes(Deferred_Attributes, Interface->GetParentScope(), Interface->_EffectAttributable._Attributes,
@@ -8393,7 +8391,7 @@ private:
 
         Function->SetRevision(_NextRevision);
         TArray<SAttribute> AllNameAttributes = Move(ElementAnalysis.IdentifierAst->_Attributes);
-        TArray<SAttribute> DefAttributes = Move(DefinitionAst._Attributes);
+        TArray<SAttribute> AllDefAttributes = Move(DefinitionAst._Attributes);
 
         // Create a CExprFunctionDefinition to replace the CExprDefinition.
         TSRef<CExprFunctionDefinition> FunctionDefinitionAst = TSRef<CExprFunctionDefinition>::New(
@@ -8406,7 +8404,7 @@ private:
 
         DeferredRequireOverrideDoesntChangeAccessLevel(FunctionDefinitionAst.As<CExpressionBase>(), *Function);
 
-        if (AllNameAttributes.Num() || DefAttributes.Num() || !Effects[EEffect::diverges])
+        if (AllNameAttributes.Num() || AllDefAttributes.Num() || !Effects[EEffect::diverges])
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Queue up process to validate function attributes
@@ -8637,35 +8635,30 @@ private:
             ElementAnalysis.IdentifierAst->SetResultType(PositiveFunctionType);
         });
         
-        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> AccessNameAttributes;
         TArray<SAttribute> NameAttributes;
-        SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx);
+        SeparateAccessAttributes(AccessNameAttributes, NameAttributes, AllNameAttributes, ExprCtx);
+        TArray<SAttribute> AccessDefAttributes;
+        TArray<SAttribute> DefAttributes;
+        SeparateAccessAttributes(AccessDefAttributes, DefAttributes, AllDefAttributes, ExprCtx);
 
-        DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &Function->_EnclosingScope, AccessAttributes,
-            [this, Function](TArray<SAttribute> Attributes) {
-                TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Name);
-                Function->_Attributes += Move(Attributes);
-            });
+        for (auto&& [DeferredPri, Attributes, AttributesSource] : SAttributesRefs{
+            {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+            {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
+            {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
+            {Deferred_Attributes, DefAttributes, EAttributeSource::Definition}})
+        {
+            DeferredAnalyzeAttributes(DeferredPri, &Function->_EnclosingScope, Attributes,
+                [this, Function, AttributesSource](TArray<SAttribute> AnalyzedAttributes) {
+                    TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
+                    DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::Function, AttributesSource);
+                    Function->_Attributes += Move(AnalyzedAttributes);
+                });
+        }
 
-        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Function]()
-            {
-                Function->SetAccessLevel(GetAccessLevelFromAttributes(*Function->GetAstNode()->GetMappedVstNode(), *Function));
-            });
-
-        DeferredAnalyzeAttributes(Deferred_Attributes, &Function->_EnclosingScope, NameAttributes,
-            [this, Function](TArray<SAttribute> Attributes) {
-                TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Name);
-                Function->_Attributes += Move(Attributes);
-            });
-
-        DeferredAnalyzeAttributes(Deferred_Attributes, &Function->_EnclosingScope, DefAttributes,
-            [this, Function](TArray<SAttribute> Attributes) {
-                TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Definition);
-                Function->_Attributes += Move(Attributes);
-            });
+        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Function] {
+            Function->SetAccessLevel(GetAccessLevelFromAttributes(*Function->GetAstNode()->GetMappedVstNode(), *Function));
+        });
 
         DeferredValidateExperimentalAttribute(Deferred_Attributes, *Function);
 
@@ -8918,6 +8911,15 @@ private:
         Expression,
         Var
     };
+
+    struct SAttributesRef
+    {
+        EDeferredPri DeferredPri;
+        TArray<SAttribute>& Attributes;
+        EAttributeSource AttributeSource;
+    };
+
+    using SAttributesRefs = std::initializer_list<SAttributesRef>;
 
     const CClass* TryGetFunctionReturnTypeClass(TSPtr<CExpressionBase> Expr)
     {
@@ -11367,13 +11369,12 @@ private:
                                 FunctionIdentifier->_bConstructor = FunctionIdentifier->HasAttributeClass(_Program->_constructorClass, *_Program);
                             });
 
-                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, FunctionIdentifier, VstNode, ExprArgs]
+                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, FunctionIdentifier, VstNode, ExprArgs] {
+                            if (FunctionIdentifier->_bConstructor && ExprArgs.ArchetypeInstantiationContext != ConstructorInvocationCallee)
                             {
-                                if (FunctionIdentifier->_bConstructor && ExprArgs.ArchetypeInstantiationContext != ConstructorInvocationCallee)
-                                {
-                                    AppendGlitch(VstNode, EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
-                                }
-                            });
+                                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
+                            }
+                        });
                     }
 
                     return ReplaceMapping(
@@ -19012,36 +19013,31 @@ private:
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(TypeAlias.Get());
 
-
-        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> AccessNameAttributes;
         TArray<SAttribute> NameAttributes;
-        SeparateAccessAttributes(AccessAttributes, NameAttributes, Move(Identifier._Attributes), ExprCtx);
-        TArray<SAttribute> DefAttributes = Move(DefinitionAst._Attributes);
+        SeparateAccessAttributes(AccessNameAttributes, NameAttributes, Move(Identifier._Attributes), ExprCtx);
+        TArray<SAttribute> AccessDefAttributes;
+        TArray<SAttribute> DefAttributes;
+        SeparateAccessAttributes(AccessDefAttributes, DefAttributes, Move(DefinitionAst._Attributes), ExprCtx);
 
-        DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &TypeAlias->_EnclosingScope, AccessAttributes, 
-            [this, TypeAlias](TArray<SAttribute>& Attributes) {
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::TypeDefinition, EAttributeSource::Name);
-                TypeAlias->_Attributes += Move(Attributes);
-            });
+        for (auto&& [DeferredPri, Attributes, AttributesSource] : SAttributesRefs{
+            {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+            {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
+            {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
+            {Deferred_Attributes, DefAttributes, EAttributeSource::Definition}})
+        {
+            DeferredAnalyzeAttributes(DeferredPri, &TypeAlias->_EnclosingScope, Attributes,
+                [this, TypeAlias, AttributesSource](TArray<SAttribute>& AnalyzedAttributes) {
+                    DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::TypeDefinition, AttributesSource);
+                    TypeAlias->_Attributes += Move(AnalyzedAttributes);
+                });
+        }
 
         const Vst::Node* DefinitionVst = DefinitionAst.GetMappedVstNode();
 
-        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, TypeAlias, DefinitionVst]()
-            {
-                TypeAlias->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionVst, *TypeAlias));
-            });
-
-        DeferredAnalyzeAttributes(Deferred_Attributes, &TypeAlias->_EnclosingScope, NameAttributes,
-            [this, TypeAlias](TArray<SAttribute>& Attributes) {
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::TypeDefinition, EAttributeSource::Name);
-                TypeAlias->_Attributes += Move(Attributes);
-            });
-
-        DeferredAnalyzeAttributes(Deferred_Attributes, &TypeAlias->_EnclosingScope, DefAttributes,
-            [this, TypeAlias](TArray<SAttribute>& Attributes) {
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::TypeDefinition, EAttributeSource::Definition);
-                TypeAlias->_Attributes += Move(Attributes);
-            });
+        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, TypeAlias, DefinitionVst] {
+            TypeAlias->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionVst, *TypeAlias));
+        });
 
         DeferredValidateExperimentalAttribute(Deferred_Attributes, *TypeAlias);
 
@@ -19152,36 +19148,29 @@ private:
         RequireUnambiguousDefinition(*ModuleAlias, "module alias");
 
         // Analyze the module alias's attributes.
+        TArray<SAttribute> AccessNameAttributes;
         TArray<SAttribute> NameAttributes;
-        TArray<SAttribute> AccessAttributes;
-        SeparateAccessAttributes(AccessAttributes, NameAttributes, Move(LhsIdentifier->_Attributes), ExprCtx);
-        TArray<SAttribute> DefAttributes = Move(DefinitionAst._Attributes);
+        SeparateAccessAttributes(AccessNameAttributes, NameAttributes, Move(LhsIdentifier->_Attributes), ExprCtx);
+        TArray<SAttribute> AccessDefAttributes;
+        TArray<SAttribute> DefAttributes;
+        SeparateAccessAttributes(AccessDefAttributes, DefAttributes, Move(DefinitionAst._Attributes), ExprCtx);
 
-        DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &ModuleAlias->_EnclosingScope, AccessAttributes,
-            [this, ModuleAlias](TArray<SAttribute>& Attributes)
-            {
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
-                ModuleAlias->_Attributes += Move(Attributes);
-            });
+        for (auto&& [DeferredPri, Attributes, AttributesSource] : SAttributesRefs{
+            {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+            {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
+            {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
+            {Deferred_Attributes, DefAttributes, EAttributeSource::Definition}})
+        {
+            DeferredAnalyzeAttributes(DeferredPri, &ModuleAlias->_EnclosingScope, Attributes,
+                [this, ModuleAlias](TArray<SAttribute>& AnalyzedAttributes) {
+                    DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
+                    ModuleAlias->_Attributes += Move(AnalyzedAttributes);
+                });
+        }
 
-        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, ModuleAlias]()
-            {
-                ModuleAlias->SetAccessLevel(GetAccessLevelFromAttributes(*ModuleAlias->GetAstNode()->GetMappedVstNode(), *ModuleAlias));
-            });
-
-        DeferredAnalyzeAttributes(Deferred_Attributes, &ModuleAlias->_EnclosingScope, NameAttributes,
-            [this, ModuleAlias](TArray<SAttribute>& Attributes)
-            {
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
-                ModuleAlias->_Attributes += Move(Attributes);
-            });
-
-        DeferredAnalyzeAttributes(Deferred_Attributes, &ModuleAlias->_EnclosingScope, DefAttributes,
-            [this, ModuleAlias](TArray<SAttribute>& Attributes)
-            {
-                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
-                ModuleAlias->_Attributes += Move(Attributes);
-            });
+        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, ModuleAlias] {
+            ModuleAlias->SetAccessLevel(GetAccessLevelFromAttributes(*ModuleAlias->GetAstNode()->GetMappedVstNode(), *ModuleAlias));
+        });
 
         DeferredValidateExperimentalAttribute(Deferred_Attributes, *ModuleAlias);
 

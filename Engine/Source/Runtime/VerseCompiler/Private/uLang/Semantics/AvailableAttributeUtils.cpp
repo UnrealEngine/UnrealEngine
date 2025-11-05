@@ -9,62 +9,112 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/SemanticTypes.h"
+#include "uLang/Syntax/VstNode.h"
 
 namespace uLang
 {
 namespace
 {
-TOptional<uint64_t> GetIntegerDefinitionValue(TSPtr<CExprDefinition> ExprDefinition, const CSemanticProgram& SemanticProgram)
+TOptional<uint64_t> GetIntegerDefinitionValue(const CExprNumber& NumberExpr)
 {
-    const CNormalType& ArgType = ExprDefinition->GetResultType(SemanticProgram)->GetNormalType();
-    if (const CIntType* IntArg = ArgType.AsNullable<CIntType>())
+    if (NumberExpr.IsFloat())
     {
-        if (TSPtr<CExprInvokeType> ValueInvokeExpr = AsNullable<CExprInvokeType>(ExprDefinition->Value()))
-        {
-            if (TSPtr<CExprNumber> NumberExpr = AsNullable<CExprNumber>(ValueInvokeExpr->_Argument))
-            {
-                if (!NumberExpr->IsFloat())
-                {
-                    return static_cast<uint64_t>(NumberExpr->GetIntValue());
-                }
-            }
-        }
+        return {};
     }
-
-    return TOptional<uint64_t>();
+    Integer IntValue = NumberExpr.GetIntValue();
+    if (IntValue != 0)
+    {
+        return IntValue;
+    }
+    const Verse::Vst::Node* VstNode = NumberExpr.GetMappedVstNode();
+    if (!VstNode)
+    {
+        return {};
+    }
+    if (!VstNode->IsA<Verse::Vst::IntLiteral>())
+    {
+        return {};
+    }
+    const CUTF8String& String = VstNode->As<Verse::Vst::IntLiteral>().GetSourceText();
+    char* Last = nullptr;
+    errno = 0;
+    auto Result = ::strtoull(String.AsCString(), &Last, 0);
+    if (Result == ULLONG_MAX && errno == ERANGE)
+    {
+        return {};
+    }
+    return static_cast<uint64_t>(Result);
 }
 
-CSymbol GetArgumentName(TSPtr<CExprDefinition> ExprDefinition)
+TOptional<uint64_t> GetIntegerDefinitionValue(const CExprDefinition& ExprDefinition, const CSemanticProgram& SemanticProgram)
 {
-    TSPtr<CExpressionBase> ElementExpr = ExprDefinition->Element();
+    if (TSPtr<CExprInvokeType> ValueInvokeExpr = AsNullable<CExprInvokeType>(ExprDefinition.Value()))
+    {
+        if (TSPtr<CExprNumber> NumberExpr = AsNullable<CExprNumber>(ValueInvokeExpr->_Argument))
+        {
+            return GetIntegerDefinitionValue(*NumberExpr);
+        }
+        return {};
+    }
+    if (TSPtr<CExprNumber> NumberExpr = AsNullable<CExprNumber>(ExprDefinition.Value()))
+    {
+        return GetIntegerDefinitionValue(*NumberExpr);
+    }
+    return {};
+}
+
+CSymbol GetArgumentName(const CExprDefinition& ExprDefinition)
+{
+    TSPtr<CExpressionBase> ElementExpr = ExprDefinition.Element();
     if (TSPtr<CExprIdentifierData> IdentifierData = AsNullable<CExprIdentifierData>(ElementExpr))
     {
         return IdentifierData->GetName();
     }
-
-    return CSymbol();
+    if (TSPtr<CExprIdentifierUnresolved> IdentifierUnresolved = AsNullable<CExprIdentifierUnresolved>(ElementExpr))
+    {
+        return IdentifierUnresolved->_Symbol;
+    }
+    return {};
 }
 
+TOptional<uint64_t> GetAvailableAttributeVersion(const CExpressionBase& Expression, const CSemanticProgram& SemanticProgram) {
+    const CExprDefinition* Definition = AsNullable<CExprDefinition>(&Expression);
+    if (!Definition)
+    {
+        return {};
+    }
+    CSymbol ArgumentName = GetArgumentName(*Definition);
+    if (ArgumentName != SemanticProgram._IntrinsicSymbols._MinUploadedAtFNVersion)
+    {
+        return {};
+    }
+    return GetIntegerDefinitionValue(*Definition, SemanticProgram);
+    };
 } // namespace anonymous
 
 TOptional<uint64_t> GetAvailableAttributeVersion(const SAttribute& AvailableAttribute, const CSemanticProgram& SemanticProgram)
 {
-    if (const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailableAttribute._Expression))
+    const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailableAttribute._Expression);
+    if (!AvailableArchInst)
     {
-        for (TSRef<CExpressionBase> Argument : AvailableArchInst->Arguments())
+        return {};
+    }
+    for (const TSRef<CExpressionBase>& Argument : AvailableArchInst->Arguments())
+    {
+        if (auto Version = GetAvailableAttributeVersion(*Argument, SemanticProgram))
         {
-            if (TSPtr<CExprDefinition> ArgDefinition = AsNullable<CExprDefinition>(Argument))
-            {
-                if (GetArgumentName(ArgDefinition) == SemanticProgram._IntrinsicSymbols._MinUploadedAtFNVersion)
-                {
-                    return GetIntegerDefinitionValue(ArgDefinition, SemanticProgram);
-                }
-            }
+            return Version;
         }
     }
-
+    for (const TSRef<CExpressionBase>& Expr : AvailableArchInst->_BodyAst.Exprs())
+    {
+        if (auto Version = GetAvailableAttributeVersion(*Expr, SemanticProgram))
+        {
+            return Version;
+        }
+    }
     // @available attribute is malformed
-    return TOptional<uint64_t>{};
+    return {};
 }
 
 TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, const CSemanticProgram& SemanticProgram)

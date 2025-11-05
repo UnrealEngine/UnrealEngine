@@ -328,8 +328,6 @@ ULANG_FORCEINLINE bool CClass::IsClass(const CClass& Class) const
 //---------------------------------------------------------------------------------------
 ULANG_FORCEINLINE bool CClass::IsSubclassOf(const CClass& Superclass) const
 {
-    ULANG_ASSERT(HasCyclesBroken());
-
     const CClass* RelatedClass = _Superclass;
 
     while (RelatedClass)
