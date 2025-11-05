@@ -109,9 +109,12 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 				const FTransform ParticleTransform = GeometryParticleHandle->GetTransformXR() * SpaceTransform;
 
 				const auto& AABB = GeometryParticleHandle->LocalBounds();
-				for (int32 Index = 0 ; Index != 8 ; ++Index)
+				if (!AABB.IsEmpty())
 				{
-					WorldOverlapBox += ParticleTransform.TransformPosition(AABB.GetVertex(Index));
+					for (int32 Index = 0; Index != 8; ++Index)
+					{
+						WorldOverlapBox += ParticleTransform.TransformPosition(AABB.GetVertex(Index));
+					}
 				}
 			}
 		}
