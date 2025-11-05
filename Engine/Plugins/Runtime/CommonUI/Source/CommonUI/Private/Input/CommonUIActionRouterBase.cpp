@@ -416,9 +416,16 @@ void UCommonUIActionRouterBase::SetIsActivatableTreeEnabled(bool bInIsTreeEnable
 	}
 }
 
-void UCommonUIActionRouterBase::RegisterScrollRecipient(const UWidget& ScrollableWidget)
+void UCommonUIActionRouterBase::RegisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget)
 {
-	if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
+	if (OwningNodeWidget)
+	{
+		if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(*OwningNodeWidget))
+		{
+			OwnerNode->AddScrollRecipient(ScrollableWidget);
+		}
+	}
+	else if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
 	{
 		OwnerNode->AddScrollRecipient(ScrollableWidget);
 	}
@@ -428,9 +435,16 @@ void UCommonUIActionRouterBase::RegisterScrollRecipient(const UWidget& Scrollabl
 	}
 }
 
-void UCommonUIActionRouterBase::UnregisterScrollRecipient(const UWidget& ScrollableWidget)
+void UCommonUIActionRouterBase::UnregisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget)
 {
-	if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
+	if (OwningNodeWidget)
+	{
+		if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(*OwningNodeWidget))
+		{
+			OwnerNode->RemoveScrollRecipient(ScrollableWidget);
+		}
+	}
+	else if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
 	{
 		OwnerNode->RemoveScrollRecipient(ScrollableWidget);
 	}

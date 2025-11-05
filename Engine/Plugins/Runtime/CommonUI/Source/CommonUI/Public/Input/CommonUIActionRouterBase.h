@@ -100,8 +100,8 @@ public:
 	DECLARE_EVENT_OneParam(UCommonUIActionRouterBase, FOnActivationMetadataChanged, FActivationMetadata);
 	FOnActivationMetadataChanged& OnActivationMetadataChanged() const { return OnActivationMetadataChangedEvent; }
 
-	UE_API void RegisterScrollRecipient(const UWidget& ScrollableWidget);
-	UE_API void UnregisterScrollRecipient(const UWidget& ScrollableWidget);
+	UE_API void RegisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget = nullptr);
+	UE_API void UnregisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget = nullptr);
 	UE_API TArray<const UWidget*> GatherActiveAnalogScrollRecipients() const;
 
 	UE_API TArray<FUIActionBindingHandle> GatherActiveBindings() const;

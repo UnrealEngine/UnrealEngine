@@ -17,6 +17,16 @@ struct FUIActionTag;
 struct FBindUIActionArgs;
 enum class ECommonInputMode : uint8;
 
+/** Enum to represent which common UI tree node takes scroll input */
+enum ECommonUIScrollRecipientOwningNodeSource : uint8
+{
+	/** The scroll recipient owner takes scroll input */
+	ScrollRecipient,
+
+	/** The userwidget that is registering the scroll recipient takes scroll input. It may or may not be the same as scroll recipient owner. */
+	RegisteringUserWidget
+};
+
 UCLASS(MinimalAPI, ClassGroup = UI, meta = (Category = "Common UI", DisableNativeTick))
 class UCommonUserWidget : public UUserWidget
 {
@@ -84,8 +94,8 @@ protected:
 		return *PC;
 	}
 
-	UE_API void RegisterScrollRecipient(const UWidget& AnalogScrollRecipient);
-	UE_API void UnregisterScrollRecipient(const UWidget& AnalogScrollRecipient);
+	UE_API void RegisterScrollRecipient(const UWidget& AnalogScrollRecipient, ECommonUIScrollRecipientOwningNodeSource OwningNodeSource = ECommonUIScrollRecipientOwningNodeSource::ScrollRecipient);
+	UE_API void UnregisterScrollRecipient(const UWidget& AnalogScrollRecipient, ECommonUIScrollRecipientOwningNodeSource OwningNodeSource = ECommonUIScrollRecipientOwningNodeSource::ScrollRecipient);
 
 #if WITH_EDITOR
 	UE_API virtual const FText GetPaletteCategory() override;

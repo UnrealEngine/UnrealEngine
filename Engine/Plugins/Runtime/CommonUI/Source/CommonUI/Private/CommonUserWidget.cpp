@@ -115,7 +115,7 @@ void UCommonUserWidget::AddActionBinding(FUIActionBindingHandle ActionBinding)
 	}
 }
 
-void UCommonUserWidget::RegisterScrollRecipient(const UWidget& AnalogScrollRecipient)
+void UCommonUserWidget::RegisterScrollRecipient(const UWidget& AnalogScrollRecipient, ECommonUIScrollRecipientOwningNodeSource OwningNodeSource)
 {
 	if (!ScrollRecipients.Contains(&AnalogScrollRecipient))
 	{
@@ -124,19 +124,19 @@ void UCommonUserWidget::RegisterScrollRecipient(const UWidget& AnalogScrollRecip
 		{
 			if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*this))
 			{
-				ActionRouter->RegisterScrollRecipient(AnalogScrollRecipient);
+				ActionRouter->RegisterScrollRecipient(AnalogScrollRecipient, OwningNodeSource == ECommonUIScrollRecipientOwningNodeSource::RegisteringUserWidget ? this : nullptr);
 			}
 		}
 	}
 }
 
-void UCommonUserWidget::UnregisterScrollRecipient(const UWidget& AnalogScrollRecipient)
+void UCommonUserWidget::UnregisterScrollRecipient(const UWidget& AnalogScrollRecipient, ECommonUIScrollRecipientOwningNodeSource OwningNodeSource)
 {
 	if (ScrollRecipients.Remove(&AnalogScrollRecipient) && GetCachedWidget())
 	{
 		if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*this))
 		{
-			ActionRouter->UnregisterScrollRecipient(AnalogScrollRecipient);
+			ActionRouter->UnregisterScrollRecipient(AnalogScrollRecipient, OwningNodeSource == ECommonUIScrollRecipientOwningNodeSource::RegisteringUserWidget ? this : nullptr);
 		}
 	}
 }
