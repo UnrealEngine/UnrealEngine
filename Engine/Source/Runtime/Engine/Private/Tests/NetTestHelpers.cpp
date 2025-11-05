@@ -548,6 +548,18 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 {
 	using namespace UE::Net;
 
+	if (ClientIndex == UINT32_MAX)
+	{
+		if (Clients.IsEmpty())
+		{
+			ensureMsgf(false, TEXT("%hs failed. No client world exist"), __FUNCTION__);
+			return nullptr;
+		}
+
+		// Use the first client
+		ClientIndex = 0;
+	}
+
 	if (!Clients.IsValidIndex(ClientIndex))
 	{
 		ensureMsgf(false, TEXT("FTestWorlds::FindReplicatedObjectOnClient received invalid ClientIndex: %u"), ClientIndex);
