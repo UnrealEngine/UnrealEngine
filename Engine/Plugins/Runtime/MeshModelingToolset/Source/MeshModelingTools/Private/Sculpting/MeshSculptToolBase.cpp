@@ -1300,7 +1300,7 @@ void UMeshSculptToolBase::UpdateStrokeReferencePlaneFromWorkPlane()
 void UMeshSculptToolBase::InitializeBrushSizeRange(const FAxisAlignedBox3d& TargetBounds)
 {
 	double MaxDimension = TargetBounds.MaxDim();
-	BrushRelativeSizeRange = FInterval1d(MaxDimension * 0.01, MaxDimension);
+	BrushRelativeSizeRange = FInterval1d(MaxDimension * MinimumBrushAdaptiveSizeRatio, MaxDimension);
 	BrushProperties->BrushSize.InitializeWorldSizeRange(
 		TInterval<float>((float)BrushRelativeSizeRange.Min, (float)BrushRelativeSizeRange.Max));
 	CalculateBrushRadius();

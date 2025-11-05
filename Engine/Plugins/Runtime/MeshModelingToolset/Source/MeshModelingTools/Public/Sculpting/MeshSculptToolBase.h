@@ -468,6 +468,7 @@ protected:
 	FFrame3d LastBrushFrameWorld;
 	FFrame3d LastBrushFrameLocal;
 	int32 LastBrushTriangleID = IndexConstants::InvalidID;
+	double MinimumBrushAdaptiveSizeRatio = 0.01;
 
 	const FFrame3d& GetBrushFrameWorld() const { return LastBrushFrameWorld; }
 	const FFrame3d& GetBrushFrameLocal() const { return LastBrushFrameLocal; }

@@ -613,6 +613,8 @@ void UDataflowEditorVertexAttributePaintTool::SetupBrushEditBehaviorSetup(ULocal
 
 void UDataflowEditorVertexAttributePaintTool::Setup()
 {
+	MinimumBrushAdaptiveSizeRatio = 0.001;
+
 	UMeshSculptToolBase::Setup();
 
 	// todo(ccaillaud) : this should be a customized by the inherited class 
