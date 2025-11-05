@@ -399,6 +399,7 @@ public:
 	{
 		if (this != &Other)
 		{
+			DestructItems(GetData(), this->NumElements);
 			this->Elements.MoveToEmpty(Other.Elements);
 			this->NumElements = Other.NumElements;
 			this->MaxElements = Other.MaxElements;
