@@ -1775,6 +1775,7 @@ bool MetaHumanCreatorAPI::SetParameters(State& state, const Eigen::VectorXf& inP
         auto pbmStateConst = state.m->State();
         auto pbmState = std::const_pointer_cast<PatchBlendModel<float>::State>(pbmStateConst);
         pbmState->DeserializeFromVector(inParameters);
+    	state.m->UpdateCombinedState();
         return true;
     }
     catch (const std::exception& e)

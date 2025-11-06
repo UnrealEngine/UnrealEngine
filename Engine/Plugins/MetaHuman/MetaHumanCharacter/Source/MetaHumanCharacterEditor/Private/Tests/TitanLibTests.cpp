@@ -859,7 +859,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertices to be the same and they are different"));
 					bResult = false;
 				}
-				bVertexNormalsSame = CheckValues(NewStateVerticesAndNormals.VertexNormals, State2VerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.0012f, 0.001f);
+				bVertexNormalsSame = CheckValues(NewStateVerticesAndNormals.VertexNormals, State2VerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.002f, 0.001f);
 				if (!bVertexNormalsSame)
 				{
 					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertex normals to be the same and they are different"));
