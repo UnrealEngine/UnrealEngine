@@ -26,6 +26,7 @@
 #include "Internationalization/Regex.h"
 #include "Logging/LogVerbosity.h"
 #include "Math/Color.h"
+#include "Misc/EnumClassFlags.h"
 #include "Math/MathFwd.h"
 #include "Math/Rotator.h"
 #include "Math/UnrealMathUtility.h"
@@ -4126,6 +4127,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4154,6 +4156,7 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands) const override; \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4183,6 +4186,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4208,6 +4212,7 @@ public: \
 		virtual FString GetTestSourceFileName() const override { return FileName; } \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	private: \
@@ -4263,6 +4268,7 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual void Define() override;
 
 #define REGISTER_SIMPLE_AUTOMATION_TEST_TAGS( TClass, PrettyName, TagsString ) \
