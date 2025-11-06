@@ -1051,9 +1051,9 @@ private:
 	RIGVM_API void PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, int32 InInstructionIndex, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
 
 	RIGVM_API static void GeneratePatchedHandles(
-		TArray<FRigVMMemoryHandle>& OutHandles,
+		const TArrayView<FRigVMMemoryHandle>& OutHandles,
 		const TArray<FRigVMExternalVariableRuntimeData>& ExternalVariablesRuntimeData,
-		const TStaticArray<FRigVMMemoryStorageStruct*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
+		const TStaticArray<uint8*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
 		const TArray<FRigVMMemoryHandle>& PreCachedMemoryHandles,
 		const TArray<ERigVMMemoryType>& PreCachedMemoryHandlesMemoryType,
 		int32 FirstHandleIndex,
@@ -1061,7 +1061,7 @@ private:
 
 	RIGVM_API static FRigVMMemoryHandle GeneratePatchedHandle(
 		const TArray<FRigVMExternalVariableRuntimeData>& ExternalVariablesRuntimeData,
-		const TStaticArray<FRigVMMemoryStorageStruct*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
+		const TStaticArray<uint8*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
 		ERigVMMemoryType HandleMemoryType,
 		const FRigVMMemoryHandle& PreCachedHandle);
 
