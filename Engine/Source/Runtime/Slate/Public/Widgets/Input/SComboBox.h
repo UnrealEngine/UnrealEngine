@@ -32,6 +32,10 @@
 
 DECLARE_DELEGATE( FOnComboBoxOpening )
 
+namespace SlateComboRow
+{
+	extern SLATE_API bool bMouseButtonHandlingV2;
+}
 
 template<typename OptionType>
 class SComboRow : public STableRow< OptionType >
@@ -59,6 +63,7 @@ public:
 			typename STableRow<OptionType>::FArguments()
 			.Style(InArgs._Style)
 			.Padding(InArgs._Padding)
+			.bAllowPreselectedItemActivation(SlateComboRow::bMouseButtonHandlingV2)
 			.Content()
 			[
 				InArgs._Content.Widget
@@ -70,18 +75,21 @@ public:
 	// handle case where user clicks on an existing selected item
 	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 	{
-		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
+		if (!STableRow<OptionType>::bAllowPreselectedItemActivation)
 		{
-			TSharedPtr< ITypedTableView<OptionType> > OwnerWidget = this->OwnerTablePtr.Pin();
-
-			const TObjectPtrWrapTypeOf<OptionType>* MyItem = OwnerWidget->Private_ItemFromWidget( this );
-			const bool bIsSelected = OwnerWidget->Private_IsItemSelected( *MyItem );
-				
-			if (bIsSelected)
+			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
 			{
-				// Reselect content to ensure selection is taken
-				OwnerWidget->Private_SignalSelectionChanged(ESelectInfo::OnMouseClick);
-				return FReply::Handled();
+				TSharedPtr< ITypedTableView<OptionType> > OwnerWidget = this->OwnerTablePtr.Pin();
+
+				const TObjectPtrWrapTypeOf<OptionType>* MyItem = OwnerWidget->Private_ItemFromWidget( this );
+				const bool bIsSelected = OwnerWidget->Private_IsItemSelected( *MyItem );
+
+				if (bIsSelected)
+				{
+					// Reselect content to ensure selection is taken
+					OwnerWidget->Private_SignalSelectionChanged(ESelectInfo::OnMouseClick);
+					return FReply::Handled();
+				}
 			}
 		}
 		return STableRow<OptionType>::OnMouseButtonDown(MyGeometry, MouseEvent);
