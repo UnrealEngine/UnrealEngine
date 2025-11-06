@@ -136,6 +136,8 @@ void SMultiLineEditableTextBox::Construct( const FArguments& InArgs )
 					.TextFlowDirection(InArgs._TextFlowDirection)
 					.AllowContextMenu(InArgs._AllowContextMenu)
 					.OverflowPolicy(InArgs._OverflowPolicy)
+					.FontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy)
+					.OnAllFontFacesFinishLoading(InArgs._OnAllFontFacesFinishLoading)
 				]
 
 				+SVerticalBox::Slot()
@@ -423,6 +425,14 @@ void SMultiLineEditableTextBox::SetVirtualKeyboardDismissAction(TAttribute<EVirt
 void SMultiLineEditableTextBox::SetIsReadOnly(const TAttribute<bool>& InIsReadOnly)
 {
 	EditableText->SetIsReadOnly(InIsReadOnly);
+}
+
+void SMultiLineEditableTextBox::SetFontFacesLoadingPaintPolicy( EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (EditableText)
+	{
+		EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
 }
 
 void SMultiLineEditableTextBox::SetError( const FText& InError )

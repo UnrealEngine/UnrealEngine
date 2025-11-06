@@ -9,6 +9,7 @@ class ILayoutBlock;
 class IRunRenderer;
 enum class ETextHitPoint : uint8;
 enum class ETextShapingMethod : uint8;
+class FFreeTypeFace;
 
 struct FRunInfo
 {
@@ -86,11 +87,20 @@ struct FRunTextContext : public FShapedTextContext
 	FRunTextContext(const ETextShapingMethod InTextShapingMethod, const TextBiDi::ETextDirection InBaseDirection, FShapedTextCacheRef InShapedTextCache)
 		: FShapedTextContext(InTextShapingMethod, InBaseDirection)
 		, ShapedTextCache(InShapedTextCache)
+		, LoadingFontFaces(nullptr)
 	{
 	}
 
+	FRunTextContext(const ETextShapingMethod InTextShapingMethod, const TextBiDi::ETextDirection InBaseDirection, FShapedTextCacheRef InShapedTextCache, TArray<TWeakPtr<FFreeTypeFace>>* InLoadingFontFaces)
+		: FShapedTextContext(InTextShapingMethod, InBaseDirection)
+		, ShapedTextCache(InShapedTextCache)
+		, LoadingFontFaces(InLoadingFontFaces)
+	{
+	}
 	/** The shaped text cache that should be used by this line of text */
 	FShapedTextCacheRef ShapedTextCache;
+
+	TArray<TWeakPtr<FFreeTypeFace>>* LoadingFontFaces;
 };
 
 /** The context needed when creating a block from a run of a text */

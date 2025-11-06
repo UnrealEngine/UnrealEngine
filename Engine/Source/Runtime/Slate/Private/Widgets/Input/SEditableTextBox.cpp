@@ -90,6 +90,8 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 					.TextShapingMethod(InArgs._TextShapingMethod)
 					.TextFlowDirection( InArgs._TextFlowDirection )
 					.OverflowPolicy(InArgs._OverflowPolicy)
+					.FontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy)
+					.OnAllFontFacesFinishLoading(InArgs._OnAllFontFacesFinishLoading)
 				]
 			]
 		]
@@ -209,6 +211,14 @@ void SEditableTextBox::SetTextFlowDirection(const TOptional<ETextFlowDirection>&
 void SEditableTextBox::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
 {
 	EditableText->SetOverflowPolicy(InOverflowPolicy);
+}
+
+void SEditableTextBox::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (EditableText)
+	{
+		EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
 }
 
 bool SEditableTextBox::AnyTextSelected() const

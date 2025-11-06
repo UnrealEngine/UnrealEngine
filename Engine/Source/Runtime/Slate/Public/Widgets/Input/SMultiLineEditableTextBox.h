@@ -14,6 +14,7 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Text/IRun.h"
 #include "Framework/Text/TextLayout.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Text/SMultiLineEditableText.h"
@@ -74,6 +75,7 @@ public:
 		, _TextShapingMethod()
 		, _TextFlowDirection()
 		, _OverflowPolicy()
+		, _FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 		{}
 
 		/** The styling of the textbox */
@@ -248,6 +250,12 @@ public:
 
 		/** Determines what happens to text that is clipped and doesn't fit within the allotted area for this widget */
 		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
+
+		/** The paint policy to use for text if the font faces are still async loading. */
+		SLATE_ARGUMENT(EFontFacesLoadingPaintPolicy, FontFacesLoadingPaintPolicy)
+
+		/** Called when all font faces for the text have finished loading asynchronously */
+		SLATE_EVENT(FSimpleDelegate, OnAllFontFacesFinishLoading)
 	SLATE_END_ARGS()
 	
 	/**
@@ -393,6 +401,9 @@ public:
 	
 	/** Set the ReadOnly attribute */
 	SLATE_API void SetIsReadOnly(const TAttribute< bool >& InIsReadOnly);
+
+	/** Set the FontFacesLoadingPaintPolicy argument */
+	SLATE_API void SetFontFacesLoadingPaintPolicy( EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 
 	/**
 	 * If InError is a non-empty string the TextBox will the ErrorReporting provided during construction

@@ -152,13 +152,18 @@ void STextBlock::Construct( const FArguments& InArgs )
 	}
 
 	SetText(InArgs._Text);
-
 	//if(!bSimpleTextMode)
 	{
 		// We use a dummy style here (as it may not be safe to call the delegates used to compute the style), but the correct style is set by ComputeDesiredSize
 		TextLayoutCache = MakeUnique<FSlateTextBlockLayout>(this, FTextBlockStyle::GetDefault(), InArgs._TextShapingMethod, InArgs._TextFlowDirection, FCreateSlateTextLayout(), FPlainTextLayoutMarshaller::Create(), InArgs._LineBreakPolicy);
 		TextLayoutCache->SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this] { return FReflectionMetaData::GetWidgetDebugInfo(this); })));
 		TextLayoutCache->SetTextOverflowPolicy(InArgs._OverflowPolicy.IsSet() ? InArgs._OverflowPolicy : TextStyle.OverflowPolicy);
+		TextLayoutCache->SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
+	}
+
+	if (InArgs._OnAllFontFacesFinishLoading.IsBound() && TextLayoutCache)
+	{
+		TextLayoutCache->SetOnAllFontFacesFinishLoading(InArgs._OnAllFontFacesFinishLoading);
 	}
 }
 
@@ -476,6 +481,14 @@ void STextBlock::SetMargin(TAttribute<FMargin> InMargin)
 void STextBlock::SetJustification(TAttribute<ETextJustify::Type> InJustification)
 {
 	Justification.Assign(*this, MoveTemp(InJustification));
+}
+
+void STextBlock::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (TextLayoutCache)
+	{
+		TextLayoutCache->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
 }
 
 FTextBlockStyle STextBlock::GetComputedTextStyle() const

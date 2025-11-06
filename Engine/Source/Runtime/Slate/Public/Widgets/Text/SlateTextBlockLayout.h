@@ -15,6 +15,7 @@ class FSlateWindowElementList;
 class IBreakIterator;
 class ISlateRunRenderer;
 enum class ETextShapingMethod : uint8;
+enum class EFontFacesLoadingPaintPolicy : uint8;
 
 /** Class to handle the cached layout of STextBlock/SRichTextBlock by proxying around a FTextLayout */
 class FSlateTextBlockLayout
@@ -230,6 +231,15 @@ public:
 	 */
 	SLATE_API void ArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
 
+	/**
+	 * Sets the delegate for the internal text layout that is Called when all font faces for the text have finished loading asynchronously.
+	 */
+	SLATE_API void SetOnAllFontFacesFinishLoading(const FSimpleDelegate& InAllFontFacesFinishLoading);
+
+	/**
+	 * Sets the paint policy to use for text if the font faces are still async loading.
+	 */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 private:
 	/** Updates the text layout to contain the given text */
 	void UpdateTextLayout(const FText& InText);

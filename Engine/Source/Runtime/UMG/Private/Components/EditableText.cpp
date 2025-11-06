@@ -5,6 +5,7 @@
 #include "Engine/Font.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Slate/SlateBrushAsset.h"
@@ -57,6 +58,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	VirtualKeyboardDismissAction = EVirtualKeyboardDismissAction::TextChangeOnDismiss;
 	SetClipping(EWidgetClipping::ClipToBounds);
 	OverflowPolicy = ETextOverflowPolicy::Clip;
+	FontFacesLoadingPaintPolicy = EFontFacesLoadingPaintPolicy::DoNotPaint;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
@@ -93,7 +95,8 @@ TSharedRef<SWidget> UEditableText::RebuildWidget()
 		.VirtualKeyboardDismissAction(VirtualKeyboardDismissAction)
 		.Justification(Justification)
 		.OverflowPolicy(OverflowPolicy)
-		.EnableIntegratedKeyboard(EnableIntegratedKeyboard);
+		.EnableIntegratedKeyboard(EnableIntegratedKeyboard)
+		.OnAllFontFacesFinishLoading(OnAllFontFacesFinishLoading.IsBound() ? BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleAllFontFacesFinishLoading) : FSimpleDelegate());
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	return MyEditableText.ToSharedRef();
@@ -123,6 +126,7 @@ void UEditableText::SynchronizeProperties()
 	MyEditableText->SetJustification(Justification);
 	MyEditableText->SetOverflowPolicy(OverflowPolicy);
 	MyEditableText->SetEnableIntegratedKeyboard(EnableIntegratedKeyboard);
+	MyEditableText->SetFontFacesLoadingPaintPolicy(FontFacesLoadingPaintPolicy);
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -438,6 +442,17 @@ void UEditableText::ToggleVirtualKeyboard(bool bShow)
 		}
 	}
 }
+
+void UEditableText::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	FontFacesLoadingPaintPolicy = InFontFacesLoadingPaintPolicy;
+
+	if (MyEditableText)
+	{
+		MyEditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
+}
+
 
 /////////////////////////////////////////////////////
 

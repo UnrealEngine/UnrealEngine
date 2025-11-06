@@ -5,6 +5,7 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Engine/Font.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Styling/DefaultStyleCache.h"
@@ -35,6 +36,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	AllowContextMenu = true;
 	VirtualKeyboardDismissAction = EVirtualKeyboardDismissAction::TextChangeOnDismiss;
 	OverflowPolicy = ETextOverflowPolicy::Clip;
+	FontFacesLoadingPaintPolicy = EFontFacesLoadingPaintPolicy::DoNotPaint;
 
 	WidgetStyle = UE::Slate::Private::FDefaultStyleCache::GetRuntime().GetEditableTextBoxStyle();
 
@@ -110,7 +112,8 @@ TSharedRef<SWidget> UEditableTextBox::RebuildWidget()
 		.VirtualKeyboardTrigger(VirtualKeyboardTrigger)
 		.VirtualKeyboardDismissAction(VirtualKeyboardDismissAction)
 		.Justification(Justification)
-		.OverflowPolicy(OverflowPolicy);
+		.OverflowPolicy(OverflowPolicy)
+		.OnAllFontFacesFinishLoading(OnAllFontFacesFinishLoading.IsBound() ? BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleAllFontFacesFinishLoading) : FSimpleDelegate());
 
 	return MyEditableTextBlock.ToSharedRef();
 }
@@ -142,6 +145,7 @@ void UEditableTextBox::SynchronizeProperties()
 	MyEditableTextBlock->SetVirtualKeyboardDismissAction(VirtualKeyboardDismissAction);
 	MyEditableTextBlock->SetJustification(Justification);
 	MyEditableTextBlock->SetOverflowPolicy(OverflowPolicy);
+	MyEditableTextBlock->SetFontFacesLoadingPaintPolicy(FontFacesLoadingPaintPolicy);
 
 	ShapedTextOptions.SynchronizeShapedTextProperties(*MyEditableTextBlock);
 }
@@ -426,9 +430,17 @@ const FText UEditableTextBox::GetPaletteCategory()
 {
 	return LOCTEXT("Input", "Input");
 }
-
 #endif
 
+void UEditableTextBox::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	FontFacesLoadingPaintPolicy = InFontFacesLoadingPaintPolicy;
+
+	if (MyEditableTextBlock)
+	{
+		MyEditableTextBlock->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
+}
 /////////////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE

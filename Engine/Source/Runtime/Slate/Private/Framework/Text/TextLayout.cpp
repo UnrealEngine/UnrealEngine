@@ -37,7 +37,7 @@ ETextFlowDirection GetDefaultTextFlowDirection()
 
 FTextLayout::FBreakCandidate FTextLayout::CreateBreakCandidate( int32& OutRunIndex, FLineModel& Line, int32 PreviousBreak, int32 CurrentBreak )
 {
-	const FRunTextContext RunTextContext(TextShapingMethod, Line.TextBaseDirection, Line.ShapedTextCache);
+	const FRunTextContext RunTextContext(TextShapingMethod, Line.TextBaseDirection, Line.ShapedTextCache, &LoadingFontFaces);
 
 	bool SuccessfullyMeasuredSlice = false;
 	int16 MaxAboveBaseline = 0;
@@ -202,7 +202,7 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIn
 {
 	const FLineModel& LineModel = LineModels[ LineModelIndex ];
 
-	const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache);
+	const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache, &LoadingFontFaces);
 
 	int16 MaxAboveBaseline = 0;
 	int16 MaxBelowBaseline = 0;
@@ -552,7 +552,6 @@ float FTextLayout::GetWrappingDrawWidth() const
 void FTextLayout::FlowLayout()
 {
 	const float WrappingDrawWidth = GetWrappingDrawWidth();
-
 	TArray< TSharedRef< ILayoutBlock > > SoftLine;
 	for (int32 LineModelIndex = 0; LineModelIndex < LineModels.Num(); LineModelIndex++)
 	{
@@ -625,7 +624,7 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 
 			if ( WrappingPolicy == ETextWrappingPolicy::AllowPerCharacterWrapping && !BreakWithoutTrailingWhitespaceDoesFit && IsFirstBreakOnSoftLine )
 			{
-				const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache);
+				const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache, &LoadingFontFaces);
 
 				// This is a single word that's too long to fit onto a line, so we'll fallback to wrapping this word at grapheme cluster boundaries - this may require more than a single split
 				const int32 NonBreakingStringIndexOffset = PreviousBlockEnd;
@@ -810,7 +809,7 @@ void FTextLayout::FlowHighlights()
 
 		FLineModel& LineModel = LineModels[LineView.ModelIndex];
 		
-		const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache);
+		const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache, &LoadingFontFaces);
 
 		// Insert each highlighter into every line view that's within its range, either as an underlay, or as an overlay
 		for (FTextLineHighlight& LineHighlight : LineModel.LineHighlights)
@@ -1012,6 +1011,24 @@ void FTextLayout::EndLayout()
 	{
 		EndLineLayout(LineModel);
 	}
+
+	if (LoadingFontFaces.IsEmpty())
+	{
+		// We just finished loading all fonts 
+		if (bLoadingFontFacesOnPreviousLayout)
+		{
+			HandleAllFontFacesFinishLoading();
+			bLoadingFontFacesOnPreviousLayout = !LoadingFontFaces.IsEmpty();
+		}
+	}
+	else
+	{
+		// We just started loading necessary font faces 
+		if (!bLoadingFontFacesOnPreviousLayout)
+		{
+			bLoadingFontFacesOnPreviousLayout = !LoadingFontFaces.IsEmpty();
+		}
+	}
 }
 
 void FTextLayout::EndLineLayout(FLineModel& LineModel)
@@ -1202,34 +1219,31 @@ void FTextLayout::DirtyAllLineModels(const ELineModelDirtyState::Flags InDirtyFl
 }
 
 FTextLayout::FTextLayout()
-	: LineModels()
-	, LineViews()
-	, LineViewsToJustify()
+	: ViewSize(ForceInitToZero)
+	, ScrollOffset(ForceInitToZero)
+	, LineBreakIterator() // Initialized in FTextLayout::CreateWrappingCache if no custom iterator is provided
+	, GraphemeBreakIterator(GSlateUseSharedBreakIterator ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
+	, WordBreakIterator(GSlateUseSharedBreakIterator ? FBreakIterator::GetWordBreakIterator() : FBreakIterator::CreateWordBreakIterator())
+	, Justification(ETextJustify::Left)
+	, TextBiDiDetection(TextBiDi::CreateTextBiDi())
+	, Scale(1.0f)
+	, WrappingWidth(0.0f)
+	, LineHeightPercentage(1.0f)
+	, OverHeight(0.0f)
 	, DirtyFlags( ETextLayoutDirtyState::None )
 	, TextShapingMethod( GetDefaultTextShapingMethod() )
 	, TextFlowDirection( GetDefaultTextFlowDirection() )
-	, Scale( 1.0f )
-	, WrappingWidth( 0 )
 	, WrappingPolicy( ETextWrappingPolicy::DefaultWrapping )
 	, TransformPolicy( ETextTransformPolicy::None )
-	, Margin()
-	, Justification( ETextJustify::Left )
-	, LineHeightPercentage( 1.0f )
 	, ApplyLineHeightToBottomLine( true )
-	, TextLayoutSize()
-	, OverHeight( 0.0f )
-	, ViewSize( ForceInitToZero )
-	, ScrollOffset( ForceInitToZero )
-	, LineBreakIterator() // Initialized in FTextLayout::CreateWrappingCache if no custom iterator is provided
-	, GraphemeBreakIterator(GSlateUseSharedBreakIterator  ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
-	, WordBreakIterator(GSlateUseSharedBreakIterator  ? FBreakIterator::GetWordBreakIterator() : FBreakIterator::CreateWordBreakIterator())
-	, TextBiDiDetection(TextBiDi::CreateTextBiDi())
-	, TextOverflowPolicyOverride()
+	, bLoadingFontFacesOnPreviousLayout(false)
 {
 }
 
 void FTextLayout::UpdateIfNeeded()
 {
+	// GSlateLayoutGeneration is incremented when font faces are finally done async lazily loaded
+	// This re-measures and lays out the text accordingly
 	if (CachedLayoutGeneration != GSlateLayoutGeneration)
 	{
 		CachedLayoutGeneration = GSlateLayoutGeneration;
@@ -1257,6 +1271,8 @@ void FTextLayout::UpdateLayout()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateTextLayout);
 
+	// We clear all loading font faces every re-layout so that it can be populated anew during shaping 
+	LoadingFontFaces.Empty();
 	ClearView();
 	BeginLayout();
 
@@ -2543,6 +2559,12 @@ FTextSelection FTextLayout::GetWordAt(const FTextLocation& Location) const
 
 	return FTextSelection(FTextLocation(LineIndex, CurrentBreak), FTextLocation(LineIndex, PreviousBreak));
 }
+
+bool FTextLayout::AreAnyFontFacesLoading() const
+{
+	return !LoadingFontFaces.IsEmpty();
+}
+
 
 void FTextLayout::SetVisibleRegion( const FVector2D& InViewSize, const FVector2D& InScrollOffset )
 {

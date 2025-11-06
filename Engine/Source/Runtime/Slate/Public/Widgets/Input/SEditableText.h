@@ -17,6 +17,7 @@
 #include "Framework/SlateDelegates.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Framework/Text/TextLayout.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/Text/ISlateEditableTextWidget.h"
 
 class FActiveTimerHandle;
@@ -67,6 +68,7 @@ public:
 		, _TextShapingMethod()
 		, _TextFlowDirection()
 		, _OverflowPolicy()
+		, _FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 		{
 			_Clipping = EWidgetClipping::ClipToBounds;
 		}
@@ -186,6 +188,12 @@ public:
 		
 		/** Determines what happens to text that is clipped and doesnt fit within the allotted area for this widget */
 		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
+
+		/** The paint policy to use for text if the font faces are still async loading. */
+		SLATE_ARGUMENT(EFontFacesLoadingPaintPolicy, FontFacesLoadingPaintPolicy)
+
+		/** Called when all font faces for the text have finished loading asynchronously */
+		SLATE_EVENT(FSimpleDelegate, OnAllFontFacesFinishLoading)
 	SLATE_END_ARGS()
 
 	/** Constructor */
@@ -360,6 +368,8 @@ public:
 	/** Sets the overflow policy for this text block */
 	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
 
+	/** Sets the paint policy to use for text if the font faces are still async loading. */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 	/** Query to see if any text is selected within the document */
 	SLATE_API bool AnyTextSelected() const;
 

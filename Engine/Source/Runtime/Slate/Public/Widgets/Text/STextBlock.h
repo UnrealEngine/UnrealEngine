@@ -15,12 +15,14 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/SlateDelegates.h"
 #include "Framework/Text/TextLayout.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 
 class FPaintArgs;
 class FSlateWindowElementList;
 class FSlateTextBlockLayout;
 class IBreakIterator;
 enum class ETextShapingMethod : uint8;
+
 
 namespace ETextRole
 {
@@ -72,6 +74,7 @@ public:
 		, _LineBreakPolicy()
 		, _OverflowPolicy()
 		, _SimpleTextMode(false)
+		, _FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 		{
 			_Clipping = EWidgetClipping::OnDemand;
 		}
@@ -157,6 +160,11 @@ public:
 		/** Called when this text is double clicked */
 		SLATE_EVENT(FPointerEventHandler, OnDoubleClicked)
 
+		/** The paint policy to use for text if the font faces are still async loading. */
+		SLATE_ARGUMENT(EFontFacesLoadingPaintPolicy, FontFacesLoadingPaintPolicy)
+
+		/** Called when all font faces for the text have finished loading asynchronously */
+		SLATE_EVENT(FSimpleDelegate, OnAllFontFacesFinishLoading)
 	SLATE_END_ARGS()
 
 	/** Constructor */
@@ -254,6 +262,8 @@ public:
 	/** See Justification attribute */
 	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
 
+	/** See FontFacesLoadingPaintPolicy argument */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 	// SWidget interface
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 	SLATE_API virtual FVector2D ComputeDesiredSize(float) const override;

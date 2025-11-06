@@ -17,6 +17,7 @@ class SEditableText;
 class UMaterialInterface;
 class USlateBrushAsset;
 class USlateWidgetStyleAsset;
+enum class EFontFacesLoadingPainPolicy : uint8;
 
 /**
  * Editable text box widget
@@ -30,7 +31,7 @@ public:
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEditableTextChangedEvent, const FText&, Text);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEditableTextCommittedEvent, const FText&, Text, ETextCommit::Type, CommitMethod);
-
+	DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE(FOnAllFontFacesFinishLoading_EditableText, UEditableText, OnAllFontFacesFinishLoading);
 public:
 	UE_DEPRECATED(5.1, "Direct access to Text is deprecated. Please use the getter or setter.")
 	/** The text content for this editable text box widget */
@@ -248,6 +249,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "VirtualKeyboard")
 	UMG_API void ToggleVirtualKeyboard(bool bShow); 
 
+	UMG_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 public:
 	
 	//~ Begin UWidget Interface
@@ -275,6 +277,10 @@ protected:
 	UMG_API virtual TSharedPtr<SWidget> GetAccessibleWidget() const override;
 #endif
 
+	void SlateHandleAllFontFacesFinishLoading()
+	{
+		OnAllFontFacesFinishLoading.Broadcast();
+	}
 protected:
 	TSharedPtr<SEditableText> MyEditableText;
 
@@ -288,4 +294,13 @@ private:
 	/** Whether the integrated keyboard is enabled for this editable text. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = Mobile, AdvancedDisplay, meta = (AllowPrivateAccess = "true"))
 	bool EnableIntegratedKeyboard;
+
+protected:
+	/** Controls how painting the text in the widget should behave when font faces for the text is still loading. */
+	UPROPERTY(EditAnywhere, Setter, Category = Font)
+	EFontFacesLoadingPaintPolicy FontFacesLoadingPaintPolicy;
+
+	/** Called when all font faces for the text has finished async loading. Is not called if font faces are synchronously loaded. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event", meta = (DisplayName = "OnAllFontFacesFinishLoading(Editable Text)"))
+	FOnAllFontFacesFinishLoading_EditableText OnAllFontFacesFinishLoading;
 };

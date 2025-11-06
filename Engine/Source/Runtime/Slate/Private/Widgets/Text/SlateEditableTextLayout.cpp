@@ -4198,3 +4198,19 @@ void FSlateEditableTextLayout::ToggleVirtualKeyboard(bool bShow, const int32 Use
 		FSlateApplication::Get().ShowVirtualKeyboard(bShow, UserIndex, VirtualKeyboardEntry);
 	}
 }
+
+void FSlateEditableTextLayout::SetOnAllFontFacesFinishLoadingDelegate(const FSimpleDelegate& InAllFontFacesFinishLoadingDelegate)
+{
+	if (TextLayout)
+	{
+		TextLayout->SetOnAllFontFacesFinishLoading(InAllFontFacesFinishLoadingDelegate);
+	}
+}
+
+void FSlateEditableTextLayout::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (TextLayout)
+	{
+		TextLayout->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
+}

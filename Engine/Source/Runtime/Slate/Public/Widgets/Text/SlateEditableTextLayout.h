@@ -30,6 +30,7 @@ class IBreakIterator;
 class ISlateEditableTextWidget;
 class SWindow;
 enum class ETextShapingMethod : uint8;
+enum class EFontFacesLoadingPaintPolicy : uint8;
 
 /** Class to handle the cached layout of SEditableText/SMultiLineEditableText by proxying around a FTextLayout */
 class FSlateEditableTextLayout
@@ -419,6 +420,11 @@ public:
 	/* Function to spawn virtual keyboard on demand */
 	SLATE_API void ToggleVirtualKeyboard(bool bShow, const int32 UserIndex);
 
+	/** Sets the delegate for the internal text layout that is Called when all font faces for the text have finished loading asynchronously. */
+	SLATE_API void SetOnAllFontFacesFinishLoadingDelegate(const FSimpleDelegate& InAllFontFacesFinishLoadingDelegate);
+
+	/** Sets the paint policy to use for text if the font faces are still async loading. */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 private:
 	/** Insert the given text at the current cursor position, correctly taking into account new line characters */
 	SLATE_API void InsertTextAtCursorImpl(const FString& InString);

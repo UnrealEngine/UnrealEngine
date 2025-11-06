@@ -34,7 +34,7 @@ public:
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEditableTextBoxCommittedEvent, const FText&, Text, ETextCommit::Type, CommitMethod);
 	
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEditableTextBoxCursorMovedWithSelectionEvent, const FTextLocation&, const FTextSelection&);
-
+	DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE(FOnAllFontFacesFinishLoading_EditableTextBox, UEditableTextBox, OnAllFontFacesFinishLoading);
 public:
 	UE_DEPRECATED(5.1, "Direct access to Text is deprecated. Please use the getter or setter.")
 	/** The text content for this editable text box widget */
@@ -262,6 +262,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Widget", meta=(DisplayName="SetForegroundColor (Text Box)"))
 	UMG_API void SetForegroundColor(FLinearColor color);
 
+	UMG_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 	//~ Begin UWidget Interface
 	UMG_API virtual void SynchronizeProperties() override;
 	//~ End UWidget Interface
@@ -288,6 +289,10 @@ protected:
 	UMG_API virtual TSharedPtr<SWidget> GetAccessibleWidget() const override;
 #endif
 
+	void SlateHandleAllFontFacesFinishLoading()
+	{
+		OnAllFontFacesFinishLoading.Broadcast();
+	}
 protected:
 	TSharedPtr<SEditableTextBox> MyEditableTextBlock;
 
@@ -302,4 +307,13 @@ private:
 	UPROPERTY()
 	bool bIsFontDeprecationDone;
 #endif
+
+protected:
+	/** Controls how painting the text in the widget should behave when font faces for the text is still loading. */
+	UPROPERTY(EditAnywhere, Setter, Category = Font)
+	EFontFacesLoadingPaintPolicy FontFacesLoadingPaintPolicy;
+
+	/** Called when all font faces for the text has finished async loading. Is not called if font faces are synchronously loaded. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event", meta = (DisplayName = "OnAllFontFacesFinishLoading(Editable Text)"))
+	FOnAllFontFacesFinishLoading_EditableTextBox OnAllFontFacesFinishLoading;
 };

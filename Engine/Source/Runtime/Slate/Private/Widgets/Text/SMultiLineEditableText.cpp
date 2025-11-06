@@ -91,6 +91,11 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 	EditableTextLayout->SetLineHeightPercentage(InArgs._LineHeightPercentage);
 	EditableTextLayout->SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
 	EditableTextLayout->SetOverflowPolicy(InArgs._OverflowPolicy);
+	EditableTextLayout->SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
+	if (InArgs._OnAllFontFacesFinishLoading.IsBound())
+	{
+		EditableTextLayout->SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
+	}
 
 	// build context menu extender
 	MenuExtender = MakeShareable(new FExtender);
@@ -274,6 +279,14 @@ void SMultiLineEditableText::SetRevertTextOnEscape(const TAttribute<bool>& InRev
 void SMultiLineEditableText::SetClearKeyboardFocusOnCommit(const TAttribute<bool>& InClearKeyboardFocusOnCommit)
 {
 	bClearKeyboardFocusOnCommit = InClearKeyboardFocusOnCommit;
+}
+
+void SMultiLineEditableText::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (EditableTextLayout)
+	{
+		EditableTextLayout->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
 }
 
 void SMultiLineEditableText::OnHScrollBarMoved(const float InScrollOffsetFraction)

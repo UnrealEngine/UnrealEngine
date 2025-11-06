@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Text/SlateTextLayout.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Rendering/DrawElements.h"
 #include "Fonts/FontCache.h"
 #include "Framework/Application/SlateApplication.h"
@@ -26,6 +27,7 @@ FSlateTextLayout::FSlateTextLayout(SWidget* InOwner, FTextBlockStyle InDefaultTe
 	: DefaultTextStyle(MoveTemp(InDefaultTextStyle))
 	, Children(InOwner, false)
 	, bIsPassword(false)
+	, FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 {
 
 }
@@ -59,6 +61,16 @@ static FAutoConsoleVariableRef CVarSlateShowTextDebugging(TEXT("Slate.ShowTextDe
 
 int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
+	// The layout pass would have already started shaping all of the text in this text layout and caching the shaped text as part of measurement 
+	// We should know by this point whether any of the text runs are waiting on a font to load
+	if (AreAnyFontFacesLoading())
+	{
+		if (GetFontFacesLoadingPaintPolicy() == EFontFacesLoadingPaintPolicy::DoNotPaint)
+		{
+			return LayerId;
+		}
+	}
+
 	const ESlateDrawEffect DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -322,4 +334,40 @@ TSharedRef<IRun> FSlateTextLayout::CreateDefaultTextRun(const TSharedRef<FString
 		return FSlatePasswordRun::Create(FRunInfo(), NewText, DefaultTextStyle, NewRange);
 	}
 	return FSlateTextRun::Create(FRunInfo(), NewText, DefaultTextStyle, NewRange);
+}
+
+void FSlateTextLayout::SetOnAllFontFacesFinishLoading(const FSimpleDelegate& InAllFontFacesFinishLoading)
+{
+	SWidget& OwnerWidget = Children.GetOwner();
+	TSharedPtr< FSlateTextLayoutPendingFontFacesLoadingMetaData> MetaData = OwnerWidget.GetMetaData<FSlateTextLayoutPendingFontFacesLoadingMetaData>();
+	if (MetaData)
+	{
+		MetaData->OnAllFontFacesFinishLoading = InAllFontFacesFinishLoading;
+	}
+	// No point creating a new metadata and adding it to the widget if the passed in delegate isn't bound 
+	else if (InAllFontFacesFinishLoading.IsBound())
+	{
+		TSharedRef<FSlateTextLayoutPendingFontFacesLoadingMetaData> NewMetaData = MakeShared<FSlateTextLayoutPendingFontFacesLoadingMetaData>();
+		NewMetaData->OnAllFontFacesFinishLoading = InAllFontFacesFinishLoading;
+		OwnerWidget.AddMetadata(NewMetaData);
+	}
+}
+
+void FSlateTextLayout::HandleAllFontFacesFinishLoading()
+{
+	TSharedPtr<FSlateTextLayoutPendingFontFacesLoadingMetaData> MetaData = Children.GetOwner().GetMetaData<FSlateTextLayoutPendingFontFacesLoadingMetaData>();
+	if (MetaData)
+	{
+		MetaData->OnAllFontFacesFinishLoading.ExecuteIfBound();
+	}
+}
+
+EFontFacesLoadingPaintPolicy FSlateTextLayout::GetFontFacesLoadingPaintPolicy() const
+{
+	return FontFacesLoadingPaintPolicy;
+}
+
+void FSlateTextLayout::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	FontFacesLoadingPaintPolicy = InFontFacesLoadingPaintPolicy;
 }

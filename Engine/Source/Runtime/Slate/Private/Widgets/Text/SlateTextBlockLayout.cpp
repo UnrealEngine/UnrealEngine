@@ -231,6 +231,11 @@ float FSlateTextBlockLayout::GetLayoutScale() const
 
 int32 FSlateTextBlockLayout::OnPaint(const FPaintArgs& InPaintArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InClippingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled)
 {
+	if (!TextLayout || TextLayout->IsEmpty())
+	{
+		return LayerId;
+	}
+
 	// Store a new cached size with the scale
 	CachedSize = FVector2f(InAllottedGeometry.GetLocalSize());
 
@@ -400,4 +405,20 @@ float FSlateTextBlockLayout::CalculateWrappingWidth() const
 	}
 
 	return FMath::Max(0.0f, WrappingWidth);
+}
+
+void FSlateTextBlockLayout::SetOnAllFontFacesFinishLoading(const FSimpleDelegate& InAllFontFacesFinishLoading)
+{
+	if (TextLayout)
+	{
+		TextLayout->SetOnAllFontFacesFinishLoading(InAllFontFacesFinishLoading);
+	}
+}
+
+void FSlateTextBlockLayout::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (TextLayout)
+	{
+		TextLayout->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
 }

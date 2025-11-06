@@ -73,11 +73,11 @@ TSharedRef<SWidget> URichTextBlock::RebuildWidget()
 	CreateDecorators(CreatedDecorators);
 
 	TSharedRef<FRichTextLayoutMarshaller> Marshaller = FRichTextLayoutMarshaller::Create(CreateMarkupParser(), CreateMarkupWriter(), CreatedDecorators, StyleInstance.Get());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MyRichTextBlock =
-		SNew(SRichTextBlock)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	MyRichTextBlock = SNew(SRichTextBlock)
 		.TextStyle(bOverrideDefaultStyle ? &DefaultTextStyleOverride : &DefaultTextStyle)
-		.Marshaller(Marshaller);
+		.Marshaller(Marshaller)
+		.OnAllFontFacesFinishLoading(OnAllFontFacesFinishLoading.IsBound() ? BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleAllFontFacesFinishLoading) : FSimpleDelegate());
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return MyRichTextBlock.ToSharedRef();
 }

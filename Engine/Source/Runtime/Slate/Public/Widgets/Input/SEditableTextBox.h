@@ -15,6 +15,7 @@
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Framework/SlateDelegates.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 
 class IErrorReportingWidget;
 class SBox;
@@ -58,6 +59,7 @@ public:
 		, _VirtualKeyboardTrigger(EVirtualKeyboardTrigger::OnFocusByPointer)
 		, _VirtualKeyboardDismissAction(EVirtualKeyboardDismissAction::TextChangeOnDismiss)
 		, _OverflowPolicy()
+		, _FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 		{
 		}
 
@@ -177,6 +179,12 @@ public:
 
 		/** Determines what happens to text that is clipped and doesnt fit within the allotted area for this text box */
 		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
+
+		/** The paint policy to use for text if the font faces are still async loading. */
+		SLATE_ARGUMENT(EFontFacesLoadingPaintPolicy, FontFacesLoadingPaintPolicy)
+
+		/** Called when all font faces for the text have finished loading asynchronously */
+		SLATE_EVENT(FSimpleDelegate, OnAllFontFacesFinishLoading)
 	SLATE_END_ARGS()
 
 	SLATE_API SEditableTextBox();
@@ -374,6 +382,9 @@ public:
 
 	/** Sets the overflow policy for this text block */
 	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
+
+	/** Sets the paint policy to use for text if the font faces are still async loading. */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 
 	/** Query to see if any text is selected within the document */
 	SLATE_API bool AnyTextSelected() const;

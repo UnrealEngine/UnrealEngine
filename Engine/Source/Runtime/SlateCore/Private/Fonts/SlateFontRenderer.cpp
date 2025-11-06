@@ -39,6 +39,16 @@ FAutoConsoleVariableRef CVarEnableFontAntiAliasing(
 	EnableFontAntiAliasing,
 	TEXT("Enable or disable anti-aliasing for font rendering (0 = off, 1 = on). Enabled by default."));
 
+/**
+ * Enable or disable detection of async loading font faces. This impacts whether or not FTextLayout, FSlateTextLayout etc would be able to detect if font faces are loading asynchronously and respond accordingly.
+ * See FTextLayout::AreAnyFontFacesLoading() and FSlateTextLayout::OnPaint() to see how the detection of async loading font faces for a text widget has implications on rendering of text and execution of delegates.
+ */
+static bool GDetectAsyncLoadingFontFaces = false;
+FAutoConsoleVariableRef CVarDetectAsyncLoadingFontFaces(
+	TEXT("Slate.Font.DetectAsyncLoadingFontFaces"),
+	GDetectAsyncLoadingFontFaces,
+	TEXT("If set to true, text widgets will be able to detect if any of its font faces are loading asynchornously and respond accordingly.. This does nothing if Slate.Font.AsyncLazyLoad is set to false."));
+
 namespace SlateFontRendererUtils
 {
 
@@ -197,7 +207,7 @@ uint16 FSlateFontRenderer::GetMaxHeight(const FSlateFontInfo& InFontInfo, const 
 	const FFontData& FontData = CompositeFontCache->GetDefaultFontData(InFontInfo);
 	const FFreeTypeFaceGlyphData FaceGlyphData = GetFontFaceForCodepoint(FontData, Char, InFontInfo.FontFallback);
 
-	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid())
+	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading())
 	{
 		FreeTypeUtils::ApplySizeAndScale(FaceGlyphData.FaceAndMemory->GetFace(), InFontInfo.Size, InScale);
 
@@ -220,7 +230,7 @@ int16 FSlateFontRenderer::GetBaseline(const FSlateFontInfo& InFontInfo, const fl
 	const FFontData& FontData = CompositeFontCache->GetDefaultFontData(InFontInfo);
 	const FFreeTypeFaceGlyphData FaceGlyphData = GetFontFaceForCodepoint(FontData, Char, InFontInfo.FontFallback);
 
-	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid())
+	if (FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.FaceAndMemory->IsFaceValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading())
 	{
 		FreeTypeUtils::ApplySizeAndScale(FaceGlyphData.FaceAndMemory->GetFace(), InFontInfo.Size, InScale);
 
@@ -335,7 +345,7 @@ bool FSlateFontRenderer::CanLoadCodepoint(const FFontData& InFontData, const UTF
 
 #if WITH_FREETYPE
 	const FFreeTypeFaceGlyphData FaceGlyphData = GetFontFaceForCodepoint(InFontData, InCodepoint, MaxFallbackLevel);
-	bReturnVal = FaceGlyphData.FaceAndMemory.IsValid() && FaceGlyphData.GlyphIndex != 0;
+	bReturnVal = FaceGlyphData.FaceAndMemory.IsValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading() && FaceGlyphData.GlyphIndex != 0;
 #endif // WITH_FREETYPE
 
 	return bReturnVal;
@@ -356,9 +366,15 @@ FFreeTypeFaceGlyphData FSlateFontRenderer::GetFontFaceForCodepoint(const FFontDa
 		// If we have valid face and memory but it just hasn't finished loading,
 		// return like we found it, so that we don't immediately trigger falling back to yet another font
 		// when it may have the glyph once it's actually done loading.
+		// If we want to detect and handle still loading font faces, we avoid clearing the face in memory so text widgets are able to react accordingly when font faces are detected to still be loading.
 		if (ReturnVal.FaceAndMemory->IsFaceLoading())
 		{
-			ReturnVal.FaceAndMemory.Reset();
+			// This would prevent the detection of fonts that are still loading while text is being passed through the shaping pass
+			// By clearing the face in memory, there is no way for text widgets to detect which font faces are loading and thus react accordingly  
+			if (!GDetectAsyncLoadingFontFaces)
+			{
+				ReturnVal.FaceAndMemory.Reset();
+			}
 			ReturnVal.GlyphIndex = 0;
 			ReturnVal.CharFallbackLevel = EFontFallback::FF_NoFallback;
 			return ReturnVal;
@@ -780,7 +796,7 @@ bool FSlateFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InF
 FT_Face FSlateFontRenderer::GetFontFace(const FFontData& InFontData) const
 {
 	TSharedPtr<FFreeTypeFace> FaceAndMemory = CompositeFontCache->GetFontFace(InFontData);
-	return (FaceAndMemory.IsValid()) ? FaceAndMemory->GetFace() : nullptr;
+	return (FaceAndMemory.IsValid() && !FaceAndMemory->IsFaceLoading()) ? FaceAndMemory->GetFace() : nullptr;
 }
 
 #endif // WITH_FREETYPE

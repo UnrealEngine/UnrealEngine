@@ -9,9 +9,11 @@
 #include "Widgets/SWidget.h"
 #include "Layout/Children.h"
 
+
 class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
+enum class EFontFacesLoadingPaintPolicy : uint8;
 
 class FSlateTextLayout : public FTextLayout
 {
@@ -32,6 +34,14 @@ public:
 
 	SLATE_API void SetIsPassword(const TAttribute<bool>& InIsPassword);
 
+	/** Sets the delegate that is Called when all font faces for the text have finished loading asynchronously. */
+	SLATE_API void SetOnAllFontFacesFinishLoading(const FSimpleDelegate& InAllFontFacesFinishLoading);
+
+	/** Gets the paint policy to be used for text if the font faces are still async loading. */
+	SLATE_API EFontFacesLoadingPaintPolicy GetFontFacesLoadingPaintPolicy() const;
+
+	/** Sets the paint policy to use for text if the font faces are still async loading. */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 protected:
 
 	SLATE_API FSlateTextLayout(SWidget* InOwner, FTextBlockStyle InDefaultTextStyle);
@@ -42,6 +52,7 @@ protected:
 
 	SLATE_API virtual TSharedRef<IRun> CreateDefaultTextRun(const TSharedRef<FString>& NewText, const FTextRange& NewRange) const override;
 
+	virtual void HandleAllFontFacesFinishLoading() override;
 protected:
 	/** Default style used by the TextLayout */
 	FTextBlockStyle DefaultTextStyle;
@@ -53,5 +64,7 @@ private:
 	/** This this layout displaying a password? */
 	TAttribute<bool> bIsPassword;
 
+	/** The paint policy to use for the text layout if any of the font faces are still async loading. */
+	EFontFacesLoadingPaintPolicy FontFacesLoadingPaintPolicy;
 	friend class FSlateTextLayoutFactory;
 };

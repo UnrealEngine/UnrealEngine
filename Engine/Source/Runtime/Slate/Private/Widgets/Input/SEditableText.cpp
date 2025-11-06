@@ -77,6 +77,11 @@ void SEditableText::Construct( const FArguments& InArgs )
 	EditableTextLayout->SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
 	EditableTextLayout->SetJustification(InArgs._Justification);
 	EditableTextLayout->SetOverflowPolicy(InArgs._OverflowPolicy);
+	EditableTextLayout->SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
+	if (InArgs._OnAllFontFacesFinishLoading.IsBound())
+	{
+		EditableTextLayout->SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
+	}
 
 	// build context menu extender
 	MenuExtender = MakeShareable(new FExtender());
@@ -415,6 +420,14 @@ void SEditableText::SetTextFlowDirection(const TOptional<ETextFlowDirection>& In
 void SEditableText::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
 {
 	EditableTextLayout->SetOverflowPolicy(InOverflowPolicy);
+}
+
+void SEditableText::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (EditableTextLayout)
+	{
+		EditableTextLayout->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
+	}
 }
 
 bool SEditableText::AnyTextSelected() const

@@ -15,6 +15,7 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Text/IRun.h"
 #include "Framework/Text/TextLayout.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Framework/SlateDelegates.h"
@@ -97,6 +98,7 @@ public:
 		, _TextShapingMethod()
 		, _TextFlowDirection()
 		, _OverflowPolicy()
+		, _FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 	{
 		_Clipping = EWidgetClipping::ClipToBounds;
 	}
@@ -234,6 +236,11 @@ public:
 		/** Determines what happens to text that is clipped and doesnt fit within the clip rect for this widget */
 		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
 
+		/** The paint policy to use for text if the font faces are still async loading. */
+		SLATE_ARGUMENT(EFontFacesLoadingPaintPolicy, FontFacesLoadingPaintPolicy)
+
+		/** Called when all font faces for the text have finished loading asynchronously */
+		SLATE_EVENT(FSimpleDelegate, OnAllFontFacesFinishLoading)
 	SLATE_END_ARGS()
 
 	SLATE_API SMultiLineEditableText();
@@ -468,6 +475,8 @@ public:
 		OnKeyDownHandler = InOnKeyDownHandler;
 	}
 
+	/** Sets the paint policy to use for text if the font faces are still async loading. */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 	/**
 	 *	Force a single scroll operation. 
 	 */

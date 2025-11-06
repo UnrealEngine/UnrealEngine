@@ -329,6 +329,7 @@ TSharedRef<SWidget> UTextBlock::RebuildWidget()
  		[
  			SAssignNew(MyTextBlock, STextBlock)
 			.SimpleTextMode(bSimpleTextMode)
+			.OnAllFontFacesFinishLoading(OnAllFontFacesFinishLoading.IsBound() ? BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleAllFontFacesFinishLoading) : FSimpleDelegate())
  		];
  		return RetWidget.ToSharedRef();
  	}
@@ -336,7 +337,8 @@ TSharedRef<SWidget> UTextBlock::RebuildWidget()
 	{
 		MyTextBlock =
 			SNew(STextBlock)
-			.SimpleTextMode(bSimpleTextMode);
+			.SimpleTextMode(bSimpleTextMode)
+			.OnAllFontFacesFinishLoading(OnAllFontFacesFinishLoading.IsBound() ? BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleAllFontFacesFinishLoading) : FSimpleDelegate());
 
 		//if (IsDesignTime())
 		//{

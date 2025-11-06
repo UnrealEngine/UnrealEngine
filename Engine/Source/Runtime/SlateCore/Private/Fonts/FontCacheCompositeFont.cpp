@@ -18,7 +18,20 @@ static bool GAsyncFontLazyLoad = false;
 FAutoConsoleVariableRef CVarAsyncLazyLoad(
 	TEXT("Slate.Font.AsyncLazyLoad"),
 	GAsyncFontLazyLoad,
-	TEXT("Causes unloaded font faces that are lazily loaded, to be loaded asynchronously, until then the font won't measure correctly.  Once complete the UI will invalidate."));
+	TEXT("Causes unloaded font faces that are lazily loaded, to be loaded asynchronously, until then the font won't measure correctly.  Once complete the UI will invalidate. Note that async font loading is disallowed in Editor/PIE, standalone and cooked builds are fine. "));
+
+namespace UE::Private::FontCacheCompositeFont
+{
+bool IsAsyncFontLoadingAllowed()
+{
+	// We only allow async font loading in standalone or cooked builds, not in Editor/PIE. We want everything to be synchronously loaded for the actual Editor
+#if WITH_EDITOR
+	return GAsyncFontLazyLoad && !GIsEditor;
+#else
+	return GAsyncFontLazyLoad;
+#endif
+}
+}
 
 DECLARE_CYCLE_STAT(TEXT("Load Font"), STAT_SlateLoadFont, STATGROUP_Slate);
 
@@ -38,6 +51,10 @@ public:
 		if (!FFileHelper::LoadFileToArray(FontFaceData, *FontData.GetFontFilename()))
 		{
 			UE_LOG(LogSlate, Warning, TEXT("FAsyncLoadFontFaceData failed to load or process '%s' with face index %d"), *FontData.GetFontFilename(), FontData.GetSubFaceIndex());
+		}
+		else
+		{
+			UE_LOG(LogSlate, Display, TEXT("FAsyncLoadFontFaceData successfully loaded '%s' with face index %d"), *FontData.GetFontFilename(), FontData.GetSubFaceIndex());
 		}
 	}
 
@@ -510,7 +527,7 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 			{
 			case EFontLoadingPolicy::LazyLoad:
 				{
-					if (GAsyncFontLazyLoad)
+					if (UE::Private::FontCacheCompositeFont::IsAsyncFontLoadingAllowed())
 					{
 						FAsyncTask<FAsyncLoadFontFaceData>* AsyncFontLoadTaskPtr = new FAsyncTask<FAsyncLoadFontFaceData>(InFontData);
 						LoadFontFaceTasks.Add(AsyncFontLoadTaskPtr);
