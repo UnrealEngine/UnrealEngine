@@ -44,7 +44,10 @@ void UAnimBlueprintThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, ui
 	UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(Object);
 	if (AnimBlueprint && AnimBlueprint->GeneratedClass)
 	{
-		TSharedRef<FAnimBlueprintThumbnailScene> ThumbnailScene = ThumbnailScenes.EnsureThumbnailScene(AnimBlueprint->GeneratedClass);
+		if (!ThumbnailScene)
+		{
+			ThumbnailScene.Emplace();
+		}
 
 		if(ThumbnailScene->SetAnimBlueprint(AnimBlueprint))
 		{
@@ -64,7 +67,7 @@ void UAnimBlueprintThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, ui
 
 void UAnimBlueprintThumbnailRenderer::BeginDestroy()
 {
-	ThumbnailScenes.Clear();
+	ThumbnailScene.Reset();
 
 	Super::BeginDestroy();
 }

@@ -9,19 +9,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintThumbnailRenderer)
 
-static FAutoConsoleCommand CVarClearCachedBPThumbnailScenes(
-	TEXT("Editor.Thumbnails.ClearCachedBPThumbnailScenes"),
-	TEXT("Clears cached scenes used for Blueprint thumbnail rendering."),
-	FConsoleCommandDelegate::CreateLambda([]()
-	{
-		for (TObjectIterator<UBlueprintThumbnailRenderer> ThumbnailRendererIt; ThumbnailRendererIt; ++ThumbnailRendererIt)
-		{
-			if (UBlueprintThumbnailRenderer* ThumbnailRenderer = *ThumbnailRendererIt)
-			{
-				ThumbnailRenderer->ClearThumbnailScenes();
-			}
-		}
-	}));
 
 UBlueprintThumbnailRenderer::UBlueprintThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -61,7 +48,10 @@ void UBlueprintThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32
 		&& !Blueprint->HasAnyFlags(RF_Transient);
 	if (bIsBlueprintValid)
 	{
-		TSharedRef<FBlueprintThumbnailScene> ThumbnailScene = ThumbnailScenes.EnsureThumbnailScene(Blueprint->GeneratedClass);
+		if (!ThumbnailScene)
+		{
+			ThumbnailScene.Emplace();
+		}
 
 		ThumbnailScene->SetBlueprint(Blueprint);
 		FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( RenderTarget, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game) )
@@ -78,7 +68,7 @@ void UBlueprintThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32
 void UBlueprintThumbnailRenderer::BeginDestroy()
 {
 	FKismetEditorUtilities::OnBlueprintUnloaded.RemoveAll(this);
-	ThumbnailScenes.Clear();
+	ThumbnailScene.Reset();
 
 	Super::BeginDestroy();
 }
@@ -87,8 +77,7 @@ void UBlueprintThumbnailRenderer::BlueprintChanged(UBlueprint* Blueprint)
 {
 	if (Blueprint && Blueprint->GeneratedClass)
 	{
-		TSharedPtr<FBlueprintThumbnailScene> ThumbnailScene = ThumbnailScenes.FindThumbnailScene(Blueprint->GeneratedClass);
-		if (ThumbnailScene.IsValid())
+		if (ThumbnailScene)
 		{
 			ThumbnailScene->BlueprintChanged(Blueprint);
 		}
@@ -99,11 +88,9 @@ void UBlueprintThumbnailRenderer::OnBlueprintUnloaded(UBlueprint* Blueprint)
 {
 	if (Blueprint && Blueprint->GeneratedClass)
 	{
-		ThumbnailScenes.RemoveThumbnailScene(Blueprint->GeneratedClass);
+		if (ThumbnailScene && ThumbnailScene->GetCurrentBlueprint() == Blueprint)
+		{
+			ThumbnailScene.Reset();
+		}
 	}
-}
-
-void UBlueprintThumbnailRenderer::ClearThumbnailScenes()
-{
-	ThumbnailScenes.Clear();
 }

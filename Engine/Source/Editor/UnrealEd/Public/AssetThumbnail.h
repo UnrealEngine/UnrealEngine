@@ -10,6 +10,7 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/SNullWidget.h"
 #include "TickableEditorObject.h"
+#include "ObjectTools.h"
 
 class AActor;
 class FAssetThumbnailPool;
@@ -175,16 +176,16 @@ public:
 	UNREALED_API const FAssetData& GetAssetData() const;
 
 	/**
-	 * Sets the asset to render the thumnail for 
+	 * Sets the asset to render the thumbnail for 
 	 *
 	 * @param InAsset	The new asset
 	 */
 	UNREALED_API void SetAsset( const UObject* InAsset );
 
 	/**
-	 * Sets the asset to render the thumnail for
+	 * Sets the asset to render the thumbnail for
 	 *
-	 * @param InAssetData	Asset data containin the the new asset to render
+	 * @param InAssetData	Asset data containing the the new asset to render
 	 */
 	UNREALED_API void SetAsset( const FAssetData& InAssetData );
 
@@ -298,6 +299,7 @@ public:
 	UNREALED_API void SetRealTimeThumbnail(const TSharedPtr<FAssetThumbnail>& Thumbnail, bool bRealTimeThumbnail);
 
 private:
+	struct FThumbId;
 
 	/**
 	 * Releases all rendering resources held by the pool
@@ -315,12 +317,20 @@ private:
 
 	/** Adds the thumbnails associated with the object found at ObjectPath to the render stack */
 	void RefreshThumbnailsFor( const FSoftObjectPath& ObjectPath );
+	/** Adds the thumbnails associated with the ThumbId to the render stack */
+	void RefreshThumbnailFor( const FThumbId ThumbId );
 
 	/** Handler for when an asset is loaded */
 	void OnAssetLoaded( UObject* Asset );
 
 	/** Handler for when a thumbnail gets flagged as dirty. Used to refresh the thumbnail. */
 	void OnThumbnailDirtied( const FSoftObjectPath& ObjectPath );
+
+	/** Copies any completed object thumbnails to the local object thumbnail cache */
+	void ProcessPendingObjectThumbnails();
+
+	/** Requests a refresh for recently loaded assets for which we have a thumbnail. Done outside of the OnAssetLoaded callback so as to minimize loading disruptions. */
+	void ProcessRecentlyLoadedAssets();
 
 private:
 	/** Information about a thumbnail */
@@ -348,12 +358,26 @@ private:
 	 * Assign a thumbnail from its render target and re-render it if necessary.
 	 *
 	 * @param ThumbnailInfo The thumbnail info to assign a texture to
-	 * @param bIsAssetStillCompiling If the asset we want to load the thumbnail is compiling, this flag will be set to true, it wont be touch in other cases.
+	 * @param bOutRetryOnFailure If the asset we want to load the thumbnail is compiling, this flag will be set to true, it wont be touch in other cases.
 	 * @param CustomAssetToRender The asset to render when generating the texture
 	 *
 	 * @return true if the thumbnail was assigned to a valid texture
 	 */
-	bool LoadThumbnail(TSharedRef<FThumbnailInfo> ThumbnailInfo, bool& bIsAssetStillCompiling, const FAssetData& CustomAssetToRender = FAssetData());
+	bool LoadThumbnail(TSharedRef<FThumbnailInfo> ThumbnailInfo, bool& bOutRetryOnFailure, const FAssetData& CustomAssetToRender = FAssetData());
+	bool LoadThumbnailForLoadedAsset(const TSharedRef<FThumbnailInfo>& ThumbnailInfo, bool& bOutRetryOnFailure, const FAssetData& CustomAssetToRender);
+	bool LoadThumbnailForUnloadedAsset(const TSharedRef<FThumbnailInfo>& ThumbnailInfo, const FAssetData& CustomAssetToRender);
+	
+	/** Tries to load the thumbnail from an object thumbnail cached locally or on the asset package. */
+	bool LoadThumbnailFromObjectThumbnailInCache(const TSharedRef<FThumbnailInfo>& ThumbnailInfo, const FAssetData& CustomAssetToRender);
+
+	/** Tries to load the thumbnail from the package on disk. */
+	bool LoadThumbnailFromObjectThumbnailOnDisk(const TSharedRef<FThumbnailInfo>& ThumbnailInfo, const FAssetData& CustomAssetToRender);
+
+	/** Tries to render a fresh thumbnail if the thumbnail render frequency allows it. */
+	bool MakeFreshThumbnailFromRender(const TSharedRef<FThumbnailInfo>& ThumbnailInfo, bool& bOutRetryOnFailure, const FAssetData& CustomAssetToRender);
+
+	/** Copies the image data from the object thumbnail to the slate texture in the thumbnail info. */
+	bool CopyObjectThumbnailImageDataToSlateTextureData(const TSharedRef<FThumbnailInfo>& ThumbnailInfo, const FObjectThumbnail& ObjectThumbnail);
 
 	struct FThumbnailInfo_RenderThread
 	{
@@ -418,20 +442,20 @@ private:
 	/** List of free thumbnails that can be reused */
 	TArray< TSharedRef<FThumbnailInfo> > FreeThumbnails;
 
+	/** Cached object thumbnails that we rendered. Ignored when a thumbnail refresh is explicitly requested or thumbnails were marked as dirty for the asset */
+	TMap< FSoftObjectPath, FObjectThumbnail > LocalObjectThumbnailsCache;
+
+	/** Object thumbnails that are waiting for their textures to be rendered */
+	TMap< FSoftObjectPath, ThumbnailTools::FAsyncObjectThumbnail > PendingObjectThumbnails;
+
 	/** A mapping of objects to the number of referencers */
 	TMap< FThumbId, int32 > RefCountMap;
 
 	/** A list of object paths for recently loaded assets whose thumbnails need to be refreshed. */
 	TArray<FSoftObjectPath> RecentlyLoadedAssets;
 
-	/** Attribute that determines if real-time thumbnails are allowed. Called every frame. */
-	TAttribute<bool> AreRealTimeThumbnailsAllowed;
-
 	/** Max number of thumbnails in the pool */
 	uint32 NumInPool;
-
-	/** Shaders are still building */
-	bool bWereShadersCompilingLastFrame = false;
 
 	/** Max number of dynamic thumbnails to update per frame */
 	uint32 MaxRealTimeThumbnailsPerFrame;
