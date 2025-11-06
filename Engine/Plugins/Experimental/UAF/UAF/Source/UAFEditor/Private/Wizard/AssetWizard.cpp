@@ -223,6 +223,15 @@ namespace UE::UAF::Editor
 
 	void FAssetWizard::ShowTemplatePicker()
 	{
+		static TWeakPtr<SWindow> AssetWizardWindowWeak;
+
+		TSharedPtr<SWindow> AssetWizardWindow = AssetWizardWindowWeak.Pin();
+		if (AssetWizardWindow.IsValid())
+		{
+			AssetWizardWindow->BringToFront(true);
+			return;
+		}
+			
 		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
 		TArray<FString> SelectedPaths;
@@ -235,6 +244,13 @@ namespace UE::UAF::Editor
 			.ClientSize(FVector2D(1200, 800))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false);
+
+		AssetWizardWindowWeak = TemplateWindow;
+
+		TemplateWindow->SetOnWindowClosed(FOnWindowClosed::CreateLambda([](const TSharedRef<SWindow>&)
+		{
+			AssetWizardWindowWeak.Reset();
+		}));
 
 		TemplateWindow->SetContent(
 			SNew(STemplatePicker)

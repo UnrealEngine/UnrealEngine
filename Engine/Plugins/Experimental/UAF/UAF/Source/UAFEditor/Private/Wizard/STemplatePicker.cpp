@@ -703,6 +703,13 @@ namespace UE::UAF::Editor
 					return false;
 				}
 			}
+
+			UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+			if (EditorAssetSubsystem->DoesAssetExist(FPaths::Combine(TemplateConfig->OutputPath.Path, TemplateConfig->BlueprintAssetName)))
+			{
+				ErrorText = LOCTEXT("ClashingBlueprintAssetName", "Blueprint asset name clashes with an existing asset");
+				return false;
+			}
 		}
 
 		return true;
