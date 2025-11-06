@@ -156,15 +156,17 @@ TWeakObjectPtr<UScriptStruct> DeserializeSafeLookupForFindObject_InThread(FStrin
 	const bool bRunningInTaskThread = (CurrentSettings->MaxConcurrentDeserializationTasks > 1);
 	if (bRunningInTaskThread)
 	{
-		// Since we are running in a task thread. We can just spin wait to get the type info.
-		while (UE::IsSavingPackage() || IsGarbageCollecting())
-		{
-			FPlatformProcess::SleepNoStats(0.01f);			
-		}
-	}
-	if (!UE::IsSavingPackage() && !IsGarbageCollecting())
-	{
+		FGCScopeGuard Guard;
 		return FindFirstObjectSafe<UScriptStruct>(TypeName, EFindFirstObjectOptions::EnsureIfAmbiguous);
+	}
+	else
+	{
+		// If we're not in a task, we want to avoid potentially stalling the processor thread.
+		FGCScopeTryGuard MaybeGuard;
+		if (MaybeGuard.LockSucceeded())
+		{
+			return FindFirstObjectSafe<UScriptStruct>(TypeName, EFindFirstObjectOptions::EnsureIfAmbiguous);
+		}
 	}
 
 	return nullptr;
