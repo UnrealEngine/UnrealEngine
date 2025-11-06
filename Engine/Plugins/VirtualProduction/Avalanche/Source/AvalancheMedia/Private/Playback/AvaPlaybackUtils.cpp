@@ -5,11 +5,15 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AvaAssetTags.h"
+#include "ContentStreaming.h"
+#include "Engine/StreamableRenderAsset.h"
 #include "Framework/AvaSoftAssetPtr.h"
-#include "IAvaMediaModule.h"
 #include "HAL/PlatformFileManager.h"
+#include "IAvaMediaModule.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
+#include "ShaderCompiler.h"
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
@@ -27,6 +31,12 @@ namespace UE::AvaPlayback::Utils::Private
 		TEXT("MotionDesignPlayback.ForceResetLoadersInPackageFlush"),
 		false,
 		TEXT("Forces to ResetLoaders instead of DetachLoader during FlushPackageLoading")
+	);
+
+	static TAutoConsoleVariable<bool> CVarRuntimePrestreamRCReferencedAssets(
+		TEXT("MotionDesignPlayback.RuntimePrestreamRemoteControlReferencedAssets"),
+		true,
+		TEXT("Manually streams and waits for all Remote Control referenced assets to be ready while preparing to start play.")
 	);
 }
 
@@ -230,15 +240,47 @@ namespace UE::AvaPlayback::Utils
 		return FString::Printf(TEXT("[%d]"), GFrameNumber);
 	}
 
+	void FAsyncAssetLoader::HandleStreamableObject(UObject* InObject)
+	{
+		if (!Private::CVarRuntimePrestreamRCReferencedAssets.GetValueOnGameThread())
+		{
+			// Not allowed to stream assets manually.
+			return;
+		}
+
+		UStreamableRenderAsset* const StreamableAsset = Cast<UStreamableRenderAsset>(InObject);
+		if (StreamableAsset && StreamableAsset->IsStreamable())
+		{
+			constexpr float DurationSeconds = 30.f;
+			constexpr uint32 CinematicLODGroupMask = 0xFFFFFFFF;
+			StreamableAsset->SetForceMipLevelsToBeResident(DurationSeconds, CinematicLODGroupMask);
+
+			constexpr bool bHighPriority = true;
+			StreamableAsset->StreamIn(FStreamableRenderResourceState::MAX_LOD_COUNT, bHighPriority);
+
+			PendingStreamingAssets.Add(StreamableAsset);
+		}
+	}
+
 	void FAsyncAssetLoader::BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad)
 	{
 		for (const FSoftObjectPath& AssetToLoad : InAssetsToLoad)
 		{
-			if (AssetToLoad.ResolveObject() // Already loaded.
-				|| PendingAssets.Contains(AssetToLoad)) // Already pending	
+			if (PendingAssets.Contains(AssetToLoad))
 			{
+				// Already processed asset
 				continue;
 			}
+
+			UObject* ResolvedObject = AssetToLoad.ResolveObject();
+			if (ResolvedObject)
+			{
+				// Already loaded... but streamable objects could still require streaming in
+				HandleStreamableObject(ResolvedObject);
+				continue;
+			}
+
+			PendingAssets.Add(AssetToLoad);
 
 			AssetToLoad.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateSPLambda(this, [this](const FSoftObjectPath& InObjectPath, UObject* InLoadedObject)
 			{
@@ -247,7 +289,47 @@ namespace UE::AvaPlayback::Utils
 				{
 					OnLoadingCompleted.Broadcast();
 				}
+				HandleStreamableObject(InLoadedObject);
 			}));
 		}
+	}
+
+	bool FAsyncAssetLoader::IsLoadingCompleted() const
+	{
+		if (!PendingAssets.IsEmpty())
+		{
+			return false;
+		}
+
+		CleanupStreamingAssets();
+
+		if (!PendingStreamingAssets.IsEmpty())
+		{
+			return false;
+		}
+
+		bool bFinishedCompilation = true;
+		if (GShaderCompilingManager)
+		{
+			if (GShaderCompilingManager->IsCompiling())
+			{
+				constexpr bool bLimitExecutionTime = true;
+				constexpr bool bBlockOnGlobalShaderCompletion = false;
+				GShaderCompilingManager->ProcessAsyncResults(bLimitExecutionTime, bBlockOnGlobalShaderCompletion);
+
+				bFinishedCompilation = false;
+			}
+		}
+		return bFinishedCompilation;
+	}
+
+	void FAsyncAssetLoader::CleanupStreamingAssets() const
+	{
+		PendingStreamingAssets.RemoveAll(
+			[](UStreamableRenderAsset* InStreamableRenderAsset)
+			{
+				constexpr bool bWaitForLODTransition = true;
+				return !InStreamableRenderAsset->HasPendingInitOrStreaming(bWaitForLODTransition) && InStreamableRenderAsset->IsFullyStreamedIn();
+			});
 	}
 }

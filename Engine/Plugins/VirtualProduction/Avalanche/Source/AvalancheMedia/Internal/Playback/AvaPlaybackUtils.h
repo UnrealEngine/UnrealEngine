@@ -9,6 +9,7 @@
 #include "UObject/SoftObjectPath.h"
 
 class UPackage;
+class UStreamableRenderAsset;
 struct FAssetData;
 
 class AVALANCHEMEDIA_API FAvaPlaybackUtils
@@ -71,22 +72,24 @@ namespace UE::AvaPlayback::Utils
 	/**
 	 * Utility class to perform async load of assets. 
 	 */
-	class AVALANCHEMEDIA_API FAsyncAssetLoader : public TSharedFromThis<FAsyncAssetLoader>
+	class FAsyncAssetLoader : public TSharedFromThis<FAsyncAssetLoader>
 	{
 	public:
+		void HandleStreamableObject(UObject* InObject);
+
 		/**
 		 * @brief Issue the async load command. Returns immediately.
 		 * @param InAssetsToLoad Assets to load.
 		 *
 		 * The specified asset to load will added to the current set of pending assets.
 		 */
-		void BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad);
+		AVALANCHEMEDIA_API void BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad);
 
 		/** Returns true when all the requested assets have finished loading. */
-		bool IsLoadingCompleted() const
-		{
-			return PendingAssets.IsEmpty();
-		}
+		AVALANCHEMEDIA_API bool IsLoadingCompleted() const;
+
+		/** Removes streamable render assets that have fully been streamed in */
+		AVALANCHEMEDIA_API void CleanupStreamingAssets() const;
 
 		/** Delegate called when all assets have finished loading. */
 		DECLARE_MULTICAST_DELEGATE(FOnLoadingCompleted);
@@ -94,5 +97,6 @@ namespace UE::AvaPlayback::Utils
 
 	private:
 		TSet<FSoftObjectPath> PendingAssets;
+		mutable TArray<TObjectPtr<UStreamableRenderAsset>> PendingStreamingAssets;
 	};
 }

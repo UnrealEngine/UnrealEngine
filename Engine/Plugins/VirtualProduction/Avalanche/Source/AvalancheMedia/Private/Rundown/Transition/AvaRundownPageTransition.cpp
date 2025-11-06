@@ -234,6 +234,13 @@ bool UAvaRundownPageTransition::CanStart(bool& bOutShouldDiscard)
 						bOutShouldDiscard = false;
 						return false;
 					}
+
+					if (!Playable->IsRemoteProxy() && !Playable->IsReadyToPlay())
+					{
+						// Keep the command in the queue for next tick.
+						bOutShouldDiscard = false;
+						return false;
+					}
 				}
 				else
 				{

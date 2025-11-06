@@ -27,6 +27,7 @@ public:
 	virtual bool GetShouldBeVisible() const override;
 	virtual void SetShouldBeVisible(bool bInShouldBeVisible) override;
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
+	virtual bool IsReadyToPlay() const override;
 
 protected:
 	virtual bool InitPlayable(const FPlayableCreationInfo& InPlayableInfo) override;

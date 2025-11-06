@@ -182,6 +182,12 @@ EAvaPlayableStatus UAvaPlayableRemoteProxy::GetPlayableStatus() const
 	return PlayableStatus;
 }
 
+bool UAvaPlayableRemoteProxy::IsReadyToPlay() const
+{
+	// todo:
+	return true;
+}
+
 IAvaSceneInterface* UAvaPlayableRemoteProxy::GetSceneInterface() const
 {
 	return nullptr;

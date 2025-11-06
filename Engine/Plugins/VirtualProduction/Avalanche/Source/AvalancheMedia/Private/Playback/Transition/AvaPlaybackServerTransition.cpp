@@ -117,6 +117,13 @@ namespace UE::AvaPlaybackServerTransition::Private
 				bOutShouldDiscard = false;
 				return false;
 			}
+
+			if (!Playable->IsReadyToPlay())
+			{
+				// Keep the command in the queue for next tick.
+				bOutShouldDiscard = false;
+				return false;
+			}
 		}
 
 		bOutShouldDiscard = true;

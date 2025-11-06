@@ -117,7 +117,16 @@ public:
 	virtual bool GetShouldBeVisible() const { return true; }
 	virtual void SetShouldBeVisible(bool bInShouldBeVisible) {}
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) {}
-	
+
+	/**
+	 * Called when the playable is visible, to determine if the playable is ready to transition and be shown.
+	 * Should return true when all the elements are loaded/ready after becoming visible.
+	 */
+	virtual bool IsReadyToPlay() const
+	{
+		return false;
+	}
+
 	/**
 	 * @brief Ensures the given asset is playing (visible) with the given parameters.
 	 * @param InWorldPlaySettings World settings (render target) to render this asset with.
