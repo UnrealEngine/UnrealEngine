@@ -298,7 +298,7 @@ URigVMUnitNode* UAnimNextController::AddUnitNodeWithPins(UScriptStruct* InScript
 		OpenUndoBracket(TEXT("Add unit node with pins"));
 	}
 
-	URigVMUnitNode* Node = AddUnitNode(InScriptStruct, UAnimNextUnitNode::StaticClass(), InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
+	URigVMUnitNode* Node = AddUnitNodeOfClass(InScriptStruct->GetPathName(), UAnimNextUnitNode::StaticClass()->GetPathName(), InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
 
 	if (Node == nullptr)
 	{

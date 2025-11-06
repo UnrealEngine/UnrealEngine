@@ -244,7 +244,7 @@ void UUAFGraphNodeTemplate::SetCategoryForPinsInLayout(const TArray<FString>& Pi
 
 URigVMUnitNode* UUAFGraphNodeTemplate::CreateNewNode(UAnimNextController* Controller, const FVector2D& InLocation) const
 {
-	UAnimNextTraitStackUnitNode* TraitStackNode = Cast<UAnimNextTraitStackUnitNode>(Controller->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), UAnimNextTraitStackUnitNode::StaticClass(), FRigVMStruct::ExecuteName, InLocation, GetName(), true, true));
+	UAnimNextTraitStackUnitNode* TraitStackNode = Cast<UAnimNextTraitStackUnitNode>(Controller->AddUnitNodeOfClass(FRigUnit_AnimNextTraitStack::StaticStruct()->GetPathName(), UAnimNextTraitStackUnitNode::StaticClass()->GetPathName(), FRigVMStruct::ExecuteName, InLocation, GetName(), true, true));
 	if (TraitStackNode == nullptr)
 	{
 		Controller->CancelUndoBracket();

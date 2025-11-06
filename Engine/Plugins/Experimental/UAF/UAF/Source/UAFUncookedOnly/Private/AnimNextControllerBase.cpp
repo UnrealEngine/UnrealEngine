@@ -102,6 +102,51 @@ UAnimNextSharedVariableNode* UAnimNextControllerBase::AddSharedVariableNode(cons
 	return VariableNode;
 }
 
+URigVMUnitNode* UAnimNextControllerBase::AddUnitNodeOfClass(const FString& InScriptStructPath, const FString& InUnitNodeClassPath, const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	UScriptStruct* ScriptStruct = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(InScriptStructPath);
+	if (ScriptStruct == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find struct for path '%s'."), *InScriptStructPath);
+		return nullptr;
+	}
+	
+	UClass* UnitNodeClass = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UClass>(InUnitNodeClassPath);
+	if (UnitNodeClass == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find class for path '%s'."), *InUnitNodeClassPath);
+		return nullptr;
+	}
+	
+	if (!UnitNodeClass->IsChildOf(URigVMUnitNode::StaticClass()))
+	{
+		ReportErrorf(TEXT("Provided UnitNodeClass (%s) is not a subclass of URigVMUnitNode."), *UnitNodeClass->GetName());
+		return nullptr;
+	}
+
+	URigVMUnitNode* UnitNode = AddUnitNode(ScriptStruct, UnitNodeClass, InMethodName, InPosition, InNodeName, bSetupUndoRedo, false);
+	
+	if (!UnitNode)
+	{
+		ReportErrorf(TEXT("Failed to AddUnitNodeOfClass (%s)"), *UnitNodeClass->GetName());
+		return nullptr;
+	}
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_unit_node_of_class('%s', '%s', '%s', %s, '%s')"),
+					*GraphName,
+					*InScriptStructPath,
+					*InUnitNodeClassPath,
+					*InMethodName.ToString(),
+					*RigVMPythonUtils::Vector2DToPythonString(UnitNode->GetPosition()),
+					*UnitNode->GetName()));
+	}
+	
+	return UnitNode;
+}
+
 void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName, const FString& InSourceObjectPath, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bSetupUndoRedo, bool bSetupOrphanPins, bool bPrintPythonCommand)
 {
 	UObject* SourceObject = nullptr;
