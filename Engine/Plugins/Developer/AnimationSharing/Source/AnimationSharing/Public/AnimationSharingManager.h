@@ -319,7 +319,9 @@ public:
 	UE_API uint32 SetupOnDemandInstance(uint8 StateIndex);
 
 	/** Retrieves an additive instance, these are unique and cannot be reused */
-	UE_API uint32 SetupAdditiveInstance(uint8 StateIndex, uint8 FromState, uint8 StateComponentIndex);
+	UE_DEPRECATED(5.8, "SetupAdditiveInstance with state and component index has been deprecated as it causes invalid behaviour, use new signature instead")
+	uint32 SetupAdditiveInstance(uint8 StateIndex, uint8 FromState, uint8 StateComponentIndex) { return INDEX_NONE; }
+	UE_API uint32 SetupAdditiveInstance(uint8 StateIndex, USkeletalMeshComponent* InBaseComponent);
 
 	/** Retrieves the blend-time for this specific state */
 	UE_API float CalculateBlendTime(uint8 StateIndex) const;
