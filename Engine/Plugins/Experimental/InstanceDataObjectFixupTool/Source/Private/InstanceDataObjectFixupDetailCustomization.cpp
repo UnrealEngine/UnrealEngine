@@ -152,12 +152,9 @@ int32 FInstanceDataObjectNameWidgetOverride::GetNameWidgetIndex(FPropertyPath Pa
 	{
 		if (Panel->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::AllowRemapLooseProperties))
 		{
-			if (const FProperty* Property = Path.GetLeafMostProperty().Property.Get())
+			if (Panel->PropertyNeedsRedirect(Path))
 			{
-				if (Property->GetBoolMetaData(TEXT("isLoose")))
-				{
-					return DisplayRedirectMenu;
-				}
+				return DisplayRedirectMenu;
 			}
 		}
 	}

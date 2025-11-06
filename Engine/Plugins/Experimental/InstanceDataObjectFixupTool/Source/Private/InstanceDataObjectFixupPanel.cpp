@@ -377,8 +377,6 @@ void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, 
 
 		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
 		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
-
-		RefreshDetailsView();
 	}
 }
 
@@ -429,8 +427,6 @@ void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPa
 		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
 		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
 	}
-
-	RefreshDetailsView();
 }
 
 void FInstanceDataObjectFixupPanel::OnMarkForDelete(FPropertyPath Path)

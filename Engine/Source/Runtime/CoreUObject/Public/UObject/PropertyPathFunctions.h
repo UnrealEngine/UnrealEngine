@@ -97,6 +97,7 @@ public:
 	// in the case of wildcarded paths, Next() will iterate to the next available index in the conatainer(s).
 	UE_API FPropertyPathNameResolver& Next();
 	UE_API bool BuildChangeEvent(TSharedPtr<FPropertyChangedChainEvent>& OutEvent, int32 ChangeType);
+	UE_API void Reset();
 private:
 	FPropertyPathNameResolver& Resolve();
 	const FPropertyPathName& Path;
@@ -110,6 +111,7 @@ private:
 		const FProperty* Property;
 		void* NextContainer;
 		const UStruct* NextStruct;
+		int32 ChainLength;
 		int32 CurIndex;
 	};
 

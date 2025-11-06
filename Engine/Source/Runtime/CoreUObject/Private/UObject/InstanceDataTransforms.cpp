@@ -15,6 +15,7 @@
 #include "UObject/TextProperty.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/OverrideEventHelper.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/Package.h"
 #include "Dom/JsonValue.h"
@@ -320,26 +321,26 @@ namespace UE::Private::IDT
 		}
 		InferMissingPathInfo(SrcPath, Owner->GetClass());
 
-		if (UnknownPropertyTree->Remove(SrcPath))
-		{
-			// create a new IDO with the modified property tree
-			TObjectPtr<UObject> OldIDO = IDO;
-			IDO = UE::FPropertyBagRepository::Get().ReinstanceWithCachedUnknownPropertyTree(Owner);
-#if WITH_EDITOR
-			FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast({ {OldIDO, IDO} });
-#endif
-		}
-		else if (SubPathIsLeaf(UnknownPropertyTree, SrcPath))
+		if (UnknownPropertyTree->Remove(SrcPath) || SubPathIsLeaf(UnknownPropertyTree, SrcPath))
 		{
 			// if a subpath was an overridden struct or container containing this property, we can't easily remove the property from the IDO
 			// class so instead we'll just remove the override on that value so it doesn't get saved anymore
-			FPropertyPathNameResolver ValueToClearOverrides(SrcPath, IDO);
-			if (ValueToClearOverrides)
+			FPropertyPathNameResolver SrcValue(SrcPath, IDO);
+			while (SrcValue)
 			{
-				TSharedPtr<FPropertyChangedChainEvent> OverrideChangeEvent;
-				ValueToClearOverrides.BuildChangeEvent(OverrideChangeEvent, EPropertyChangeType::ResetToDefault);
-				UE::SendClearOverriddenPropertyEvent(IDO, *OverrideChangeEvent, OverrideChangeEvent->PropertyChain);
+				TSharedPtr<FPropertyChangedChainEvent> ClearOverrideChangeEvent;
+				SrcValue.BuildChangeEvent(ClearOverrideChangeEvent, EPropertyChangeType::ResetToDefault);
+				UE::SendClearOverriddenPropertyEvent(IDO, *ClearOverrideChangeEvent, ClearOverrideChangeEvent->PropertyChain);
+				SrcValue.Next();
 			}
+
+			// create a new IDO with the modified property tree
+			TObjectPtr<UObject> OldIDO = IDO;
+			IDO = UE::FPropertyBagRepository::Get().ReinstanceWithCachedUnknownPropertyTree(Owner);
+
+#if WITH_EDITOR
+			FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast({ {OldIDO, IDO} });
+#endif
 		}
 
 
@@ -387,7 +388,22 @@ namespace UE::Private::IDT
 
 			// find value in old location (in the old IDO)
 			FPropertyPathNameResolver SrcValue(SrcPath, IDO);
-			check(SrcValue); // it should be impossible for SrcPath to be in the old unknown property tree and not be in the old IDO
+			if (!SrcValue)
+			{
+				return ETransformResult::Continue;
+			}
+
+			// clear override(s) on souce value(s)
+			while (SrcValue)
+			{
+				TSharedPtr<FPropertyChangedChainEvent> ClearOverrideChangeEvent;
+				SrcValue.BuildChangeEvent(ClearOverrideChangeEvent, EPropertyChangeType::ResetToDefault);
+				UE::SendClearOverriddenPropertyEvent(IDO, *ClearOverrideChangeEvent, ClearOverrideChangeEvent->PropertyChain);
+				SrcValue.Next();
+			}
+			// reset source value to the beginning of the iteration list (needed in the case of wildcards)
+			SrcValue.Reset();
+			check(SrcValue);
 
 			// create a new IDO with the modified property tree
 			TObjectPtr<UObject> OldIDO = IDO;
@@ -406,16 +422,6 @@ namespace UE::Private::IDT
 				IDO->PreEditChange(DstIdoChangeEvent->PropertyChain);
 				TryCopyOrConvert(SrcValue.Value, DstIDOValue.Value);
 				IDO->PostEditChangeChainProperty(*DstIdoChangeEvent);
-
-				// if a subpath was an overridden struct or container containing this property, then we can't easily remove the property from the IDO
-				// class so instead we'll just remove the override on that value so it doesn't get saved anymore
-				FPropertyPathNameResolver ValueToClearOverrides(SrcPath, IDO);
-				if (ValueToClearOverrides)
-				{
-					TSharedPtr<FPropertyChangedChainEvent> OverrideChangeEvent;
-					ValueToClearOverrides.BuildChangeEvent(OverrideChangeEvent, EPropertyChangeType::ResetToDefault);
-					UE::SendClearOverriddenPropertyEvent(IDO, *OverrideChangeEvent, OverrideChangeEvent->PropertyChain);
-				}
 
 				/*
 					because containers may contain more than one instance of a struct being redirected, we redirect them all by using wildcards in the path. 

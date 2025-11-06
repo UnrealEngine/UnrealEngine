@@ -1028,6 +1028,12 @@ namespace UE
 			}
 		}
 
+		if (!PropertyTree)
+		{
+			// all sub-properties are known so we can use the regular type
+			//return;
+		}
+
 		if (FStructProperty* AsStructProperty = CastField<FStructProperty>(Property))
 		{
 			// Structs that use native or binary serialization cannot safely generate an IDO.
@@ -1160,11 +1166,11 @@ namespace UE
 				}
 			}
 
-			MarkPropertyAsLoose(AsArrayProperty->Inner, PropertyFlags);
+			AsArrayProperty->Inner->SetPropertyFlags(CPF_Edit | CPF_EditConst | PropertyFlags);
 		}
 		else if (const FSetProperty* AsSetProperty = CastField<FSetProperty>(Property))
-{
-			MarkPropertyAsLoose(AsSetProperty->ElementProp);
+		{
+			AsSetProperty->ElementProp->SetPropertyFlags(CPF_Edit | CPF_EditConst);
 		}
 		else if (const FMapProperty* AsMapProperty = CastField<FMapProperty>(Property))
 		{
@@ -1178,19 +1184,12 @@ namespace UE
 				}
 			}
 
-			MarkPropertyAsLoose(AsMapProperty->KeyProp, PropertyFlags);
-			MarkPropertyAsLoose(AsMapProperty->ValueProp);	// override serialization doesn't require any flags on the value property
+			AsMapProperty->KeyProp->SetPropertyFlags(CPF_Edit | CPF_EditConst | PropertyFlags);
+			AsMapProperty->ValueProp->SetPropertyFlags(CPF_Edit | CPF_EditConst); // override serialization doesn't require any flags on the value property
 		}
 		else if (const FOptionalProperty* AsOptionalProperty = CastField<FOptionalProperty>(Property))
 		{
-			MarkPropertyAsLoose(AsOptionalProperty->GetValueProperty());
-		}
-		else if (const FStructProperty* AsStructProperty = CastField<FStructProperty>(Property))
-		{
-			for (FProperty* InnerProperty : TFieldRange<FProperty>(AsStructProperty->Struct))
-			{
-				MarkPropertyAsLoose(InnerProperty);
-			}
+			AsOptionalProperty->GetValueProperty()->SetPropertyFlags(CPF_Edit | CPF_EditConst);
 		}
 		else if (FObjectProperty* AsObjectProperty = CastField<FObjectProperty>(Property))
 		{
@@ -1200,6 +1199,8 @@ namespace UE
 			// also assign the property class to UObject because loose properties can't infer their PropertyClass from TPS data so we'll assume it's as lenient as possible
 			AsObjectProperty->PropertyClass = UObject::StaticClass();
 		}
+
+		// struct sub-properties don't need to be handled. If the sub-properties are loose, this method will get called on them regardless when they're created.
 	}
 
 	bool IsPropertyLoose(const FProperty* Property)
