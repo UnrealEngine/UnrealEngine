@@ -171,7 +171,7 @@ void FMetalDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 
 	FMetalFinalizedCommands Commands;
 	
-	if(UploadContext)
+	if (UploadContext)
 	{
 		UploadContext->Finalize(Commands);
 		MetalUploadContextPool.Push(UploadContext);
@@ -181,18 +181,12 @@ void FMetalDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 	{
 		FMetalRHICommandContext* CmdContext = static_cast<FMetalRHICommandContext*>(Context);
 		
-		if(!CmdContext->IsInsideRenderPass())
+		if (!CmdContext->IsInsideRenderPass())
 		{
 			CmdContext->Finalize(Commands);
-
 			CmdContext->ResetContext();
-			if(GRHISupportsParallelRHIExecute)
-			{
-				if(CmdContext != RHIGetDefaultContext())
-				{
-					MetalCommandContextPool.Push(CmdContext);
-				}
-			}
+			
+			MetalCommandContextPool.Push(CmdContext);
 		}
 		
 		Output[Context->GetPipeline()] = new FMetalFinalizedCommands(MoveTemp(Commands));
