@@ -25,7 +25,6 @@
 #	endif
 #	include "ISlateReflectorModule.h"
 #	include "IMessageBusTesterEditorModule.h"
-#	include "TimedDataMonitorEditorModule.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubApplication"
@@ -561,7 +560,7 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 
 #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolsMenu_Development_AutomationTools", "Automation Tools"),
+		LOCTEXT("FileMenu_Development_AutomationTools", "Automation Tools"),
 		FText(),
 		FSlateIcon(),
 		FExecuteAction::CreateStatic([]()
@@ -573,7 +572,7 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 	);
 #endif // #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolsMenu_Development_WidgetReflector", "Widget Reflector"),
+		LOCTEXT("FileMenu_Development_WidgetReflector", "Widget Reflector"),
 		FText(),
 		FSlateIcon(),
 		FExecuteAction::CreateStatic([]()
@@ -584,7 +583,7 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 			})
 	);
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolsMenu_Development_MesageBusTester", "Message Bus Tester"),
+		LOCTEXT("FileMenu_Development_MesageBusTester", "Message Bus Tester"),
 		FText(),
 		FSlateIcon(),
 		FExecuteAction::CreateStatic([]()
@@ -593,18 +592,6 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 				Module.DisplayMessageBusTester();
 			})
 	);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolMenu_Development_TimedDataMonitor", "Timed Data Monitor"),
-		FText(),
-		FSlateIcon(),
-		FExecuteAction::CreateLambda([this]()
-		{
-			FTimedDataMonitorEditorModule& TimedDataMonitorModule = FModuleManager::LoadModuleChecked<FTimedDataMonitorEditorModule>("TimedDataMonitorEditor");
-			TimedDataMonitorModule.DisplayTimedDataMonitorPanel(TabManager);
-		})
-	);
-
 	MenuBuilder.EndSection();
 
 
@@ -624,9 +611,6 @@ UE::Editor::Toolbars::ECreateStatusBarOptions FLiveLinkHubApplication::GetStatus
 TSharedPtr<SWidget> FLiveLinkHubApplication::CreateMenuBar(const TSharedPtr<FTabManager>& InTabManager, const FName InMenuName, FToolMenuContext& InToolMenuContext)
 {
 	RegisterMainMenu();
-
-	FTimedDataMonitorEditorModule& TimedDataMonitorModule = FModuleManager::LoadModuleChecked<FTimedDataMonitorEditorModule>("TimedDataMonitorEditor");
-	TimedDataMonitorModule.RegisterNomadTabSpawner(TabManager);
 
 	InToolMenuContext.AppendCommandList(GetToolkitCommands());
 
