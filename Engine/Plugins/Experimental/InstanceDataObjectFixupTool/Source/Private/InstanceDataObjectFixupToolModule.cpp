@@ -3,7 +3,6 @@
 #include "InstanceDataObjectFixupToolModule.h"
 
 #include "DataRecoveryTool.h"
-#include "DataRecoveryToolStyleSheet.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -13,6 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolModule"
 
+FName DataRecoveryToolDialogName = TEXT("DataRecoveryToolDialog");
 
 void FInstanceDataObjectFixupToolModule::StartupModule()
 {
@@ -22,10 +22,8 @@ void FInstanceDataObjectFixupToolModule::StartupModule()
 
 void FInstanceDataObjectFixupToolModule::RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath) const
 {
-	using namespace UE::DataRecoveryTool::StyleSheet;
-
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
-		Dialog::DataRecoveryToolDialogName,
+		DataRecoveryToolDialogName,
 		FOnSpawnTab::CreateLambda([this, ClassPath](const FSpawnTabArgs& Args)
 			{
 				return CreateDataRecoveryToolTab(ClassPath);
@@ -33,16 +31,14 @@ void FInstanceDataObjectFixupToolModule::RegisterTabSpawners(const TOptional<FTo
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 		.SetDisplayName(LOCTEXT("DataRecoveryTool_DisplayName", "Data Recovery Tool"))
 		.SetTooltipText(LOCTEXT("DataRecoveryTool_DisplayNameToolTip", "Opens the Data recovery Tool"))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), Tab::Icon));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Convert"));
 }
 
 void FInstanceDataObjectFixupToolModule::UnregisterTabSpawners() const
 {
-	using namespace UE::DataRecoveryTool::StyleSheet;
-
 	if (FSlateApplication::IsInitialized())
 	{
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(Dialog::DataRecoveryToolDialogName);
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(DataRecoveryToolDialogName);
 	}
 }
 
@@ -69,11 +65,9 @@ TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolT
 
 void FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const
 {
-	using namespace UE::DataRecoveryTool::StyleSheet;
-
 	RegisterTabSpawners(ClassPath);
 
-	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(Dialog::DataRecoveryToolDialogName)))
+	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(DataRecoveryToolDialogName))
 	{
 		DockTab->DrawAttention();
 	}

@@ -2,6 +2,7 @@
 
 #include "InstanceDataObjectFixupTool.h"
 
+#include "DataRecoveryToolStyle.h"
 #include "InstanceDataObjectFixupPanel.h"
 #include "DetailTreeNode.h"
 #include "SlateOptMacros.h"
@@ -9,15 +10,13 @@
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "Widgets/Input/SButton.h"
 #include "UObject/PropertyBagRepository.h"
-#include "DataRecoveryToolStyleSheet.h"
 #include "DataRecoveryToolUtils.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Engine.h"
 
-#define USE_SNAPSHOT_INSTANCE 0
+#define USE_SNAPSHOT_INSTANCE 1
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupTool"
-using namespace UE::DataRecoveryTool::StyleSheet;
 
 class FInstanceDataObjectFixupSpecification : public TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>
 {
@@ -73,14 +72,16 @@ public:
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SInstanceDataObjectFixupTool::Construct(const FArguments& InArgs)
 {
+	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+
 	SelectedClassPath = InArgs._SelectedClassPath;
 	StagedTransforms = InArgs._StagedTransforms;
 
 	ChildSlot
 	[
 		SAssignNew(Border, SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-			.Padding(Padding::None)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+		.Padding(NoPadding)
 	];
 }
 
@@ -148,9 +149,13 @@ TObjectPtr<UObject> SInstanceDataObjectFixupTool::CreateInstanceDataObjectSnapsh
 
 TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 {
+	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
+	const float NormalPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Normal");
+
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
-		.Padding(Padding::None, Padding::Small)
+		.Padding(NoPadding, SmallPadding)
 		.FillHeight(1.f)
 		[
 			SNew(SScrollBox)
@@ -165,7 +170,7 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 		.AutoHeight()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.Padding(Padding::Small)
+		.Padding(SmallPadding)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -174,7 +179,7 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.ContentPadding(Padding::Normal)
+				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.ToolTipText(LOCTEXT("ResetChangesOnInstance_Tooltip", "Undo all mappings for this class type"))
 				.OnClicked(this, &SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot)
@@ -190,7 +195,7 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
-					.Padding(Padding::Small, Padding::Small, Padding::Small, Padding::Small)
+					.Padding(SmallPadding)
 					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
@@ -204,7 +209,7 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.ContentPadding(Padding::Normal)
+				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.ToolTipText(LOCTEXT("AutoMarkForDeletion_Tooltip", "Mark remaining conflicts for deletion"))
 				.OnClicked(this, &SInstanceDataObjectFixupTool::OnAutoMarkForDeletion)
@@ -220,7 +225,7 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
-					.Padding(Padding::Small, Padding::Small, Padding::Small, Padding::Small)
+					.Padding(SmallPadding)
 					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)

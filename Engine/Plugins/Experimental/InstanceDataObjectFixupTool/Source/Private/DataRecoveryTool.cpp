@@ -2,9 +2,6 @@
 
 #include "DataRecoveryTool.h"
 
-
-
-#include "DataRecoveryToolStyleSheet.h"
 #include "DataStorage/Features.h"
 #include "DetailTreeNode.h"
 #include "InstanceDataObjectFixupTool.h"
@@ -32,6 +29,8 @@
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/PropertyBagRepository.h"
 
+#include "DataRecoveryToolStyle.h"
+
 #include "Widgets/Layout/SSeparator.h"
 
 #define USE_OPEN_EXTERNAL_BUTTON 0
@@ -40,11 +39,11 @@
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-using namespace UE::DataRecoveryTool::StyleSheet;
-
-
 void SDataRecoveryTool::Construct(const FArguments& InArgs)
 {
+	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
+
 	SelectedClassPath =  MakeShared<FTopLevelAssetPath>(InArgs._SelectedClassPath.IsSet() ? *InArgs._SelectedClassPath : nullptr);
 	StagedTransforms = MakeShared<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>>();
 	ChildSlot
@@ -57,7 +56,7 @@ void SDataRecoveryTool::Construct(const FArguments& InArgs)
 			]
 			+SVerticalBox::Slot()
 			.FillHeight(1.f)
-			.Padding(Padding::None, Padding::Small, Padding::None, Padding::None)
+			.Padding(NoPadding, SmallPadding, NoPadding, NoPadding)
 			[
 				SNew(SSplitter)
 				+SSplitter::Slot()
@@ -77,6 +76,9 @@ void SDataRecoveryTool::Construct(const FArguments& InArgs)
 
 TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 {
+	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
+	const float NormalPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Normal");
 	TSharedRef<SHorizontalBox> TopBarContent = SNew(SHorizontalBox);
 
 	if (UE::FInstanceDataTransforms::Get().IsSerializationEnabled())
@@ -88,7 +90,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.ContentPadding(Padding::Normal)
+				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.OnClicked(this, &SDataRecoveryTool::OnSaveAndApplyClicked)
 				[
@@ -103,7 +105,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 			.VAlign(VAlign_Fill)
 			[
 				SNew(SSeparator)
-				.Thickness(Padding::Small * .5f)
+				.Thickness(SmallPadding * .5f)
 				.Orientation(Orient_Vertical)
 				.SeparatorImage(FAppStyle::Get().GetBrush("Brushes.Background"))
 			];
@@ -120,7 +122,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.ContentPadding(Padding::Normal)
+				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.OnClicked(this, &SDataRecoveryTool::OnApplyClicked)
 				[
@@ -132,7 +134,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 						.Image(FAppStyle::GetBrush("LevelEditor.Recompile.Small"))
 					]
 					+ SHorizontalBox::Slot()
-					.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
+					.Padding(SmallPadding, NoPadding, NoPadding, NoPadding)
 					.AutoWidth()
 					[
 						SNew(STextBlock)
@@ -152,7 +154,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.ContentPadding(Padding::Normal)
+				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				[
 					SNew(SHorizontalBox)
@@ -163,7 +165,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 						.Image(FAppStyle::GetBrush("Icons.OpenInExternalEditor"))
 					]
 					+ SHorizontalBox::Slot()
-					.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
+					.Padding(SmallPadding, NoPadding, NoPadding, NoPadding)
 					.AutoWidth()
 					[
 						SNew(STextBlock)
@@ -177,7 +179,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 	return
 		SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-		.Padding(Padding::None)
+		.Padding(NoPadding)
 		[
 			TopBarContent
 		];
@@ -197,10 +199,12 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeRightPanel()
 
 TSharedRef<SWidget> SDataRecoveryTool::MakeDiffSection()
 {
+	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+
 	return
 		SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-		.Padding(Padding::None)
+		.Padding(NoPadding)
 		[
 			SAssignNew(DiffView, SInstanceDataObjectFixupTool)
 			.SelectedClassPath(SelectedClassPath)
@@ -350,6 +354,9 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 
 TSharedRef<SWidget> SDataRecoveryTool::MakePanel(const FText& InTitle, const TSharedRef<SWidget>& InContent, const TOptional<FOnGetContent>& InMenuContent)
 {
+	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+	const float BigPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Big");
+
 	TSharedRef<SHorizontalBox> Header =
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -385,14 +392,14 @@ TSharedRef<SWidget> SDataRecoveryTool::MakePanel(const FText& InTitle, const TSh
 	TSharedRef<SWidget> HeaderTitle =
 		SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-		.Padding(Padding::Big)
+		.Padding(BigPadding)
 		[
 			Header
 		];
 
 	return
 		SNew(SBorder)
-		.Padding(Padding::None)
+		.Padding(NoPadding)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
 		[
 			SNew(SVerticalBox)
@@ -480,6 +487,8 @@ void SDataRecoveryTool::SetSelectedClass()
 
 TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 {
+	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
+
 	using namespace UE::Editor::DataStorage;
 
 	ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -535,7 +544,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(Padding::Small)
+		.Padding(SmallPadding)
 		[
 			SearchBoxContainer.ToSharedRef()
 		]

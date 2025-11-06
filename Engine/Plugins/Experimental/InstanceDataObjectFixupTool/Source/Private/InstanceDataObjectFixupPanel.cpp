@@ -4,28 +4,23 @@
 #include "InstanceDataObjectFixupPanel.h"
 
 #include "AsyncDetailViewDiff.h"
-#include "DataRecoveryToolStyleSheet.h"
-#include "DataRecoveryToolUtils.h"
 #include "DetailTreeNode.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "InstanceDataObjectFixupDetailCustomization.h"
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Editor/PropertyEditor/Private/PropertyNode.h"
-#include "TedsAlerts.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyStateTracking.h"
 
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Serialization/ObjectReader.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
 
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/OverridableManager.h"
-#include "UObject/UObjectThreadContext.h"
 
 #include "UObject/PropertyPathNameTree.h"
 #include "UObject/InstanceDataTransforms.h"
