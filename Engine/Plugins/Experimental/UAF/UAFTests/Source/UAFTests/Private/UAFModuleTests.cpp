@@ -8,8 +8,6 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#include "WorkspaceEditor/Private/Workspace.h"
-#include "Workspace/AnimNextWorkspaceFactory.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "AnimNextRigVMAssetEditorData.h"
@@ -21,11 +19,8 @@
 
 TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 {
-	UWorkspace* AnimNextWorkspace = nullptr;
 	UAnimNextModule* AnimNextModule = nullptr;
-	UPackage* AnimNextWorkspacePackage = nullptr;
 	UPackage* AnimNextModulePackage = nullptr;
-	FName AnimNextWorkspacePackageName;
 	FName AnimNextModulePackageName;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
@@ -50,12 +45,6 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 	
 	AFTER_EACH()
 	{
-		if (AnimNextWorkspace)
-		{
-			ObjectTools::DeleteSingleObject(AnimNextWorkspace);
-			AnimNextWorkspace = nullptr;
-		}
-		
 		if (AnimNextModule)
 		{
 			ObjectTools::DeleteSingleObject(AnimNextModule);

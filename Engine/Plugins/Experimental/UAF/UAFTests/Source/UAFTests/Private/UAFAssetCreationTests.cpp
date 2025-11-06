@@ -7,8 +7,6 @@
 #include "CQTest.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#include "WorkspaceEditor/Private/Workspace.h"
-#include "Workspace/AnimNextWorkspaceFactory.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeFactory.h"
 #include "Graph/AnimNextAnimationGraph.h"
