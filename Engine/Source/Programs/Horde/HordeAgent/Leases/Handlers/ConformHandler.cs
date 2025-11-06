@@ -46,7 +46,7 @@ namespace HordeAgent.Leases.Handlers
 			int exitCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, serverLogger, cancellationToken);
 			serverLogger.LogInformation("Driver finished with exit code {ExitCode}", exitCode);
 
-			return (exitCode == 0) ? LeaseResult.Success : LeaseResult.Failed;
+			return (exitCode == 0) ? LeaseResult.Success : new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.NonZeroExitCode);
 		}
 	}
 

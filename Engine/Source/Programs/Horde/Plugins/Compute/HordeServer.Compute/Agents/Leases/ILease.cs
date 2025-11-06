@@ -77,6 +77,11 @@ namespace HordeServer.Agents.Leases
 		public LeaseOutcome Outcome { get; }
 
 		/// <summary>
+		/// Reason for the outcome. Can be a combination of reasons.
+		/// </summary>
+		public LeaseOutcomeReason OutcomeReason { get; set; }
+
+		/// <summary>
 		/// Output from executing the lease
 		/// </summary>
 		public ReadOnlyMemory<byte> Output { get; }

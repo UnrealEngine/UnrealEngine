@@ -186,7 +186,7 @@ namespace HordeAgent.Leases.Handlers
 				}
 			}
 
-			return (exitCode == 0) ? LeaseResult.Success : LeaseResult.Failed;
+			return (exitCode == 0) ? LeaseResult.Success : new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.NonZeroExitCode);
 		}
 
 		private void DriverCancelHandler()

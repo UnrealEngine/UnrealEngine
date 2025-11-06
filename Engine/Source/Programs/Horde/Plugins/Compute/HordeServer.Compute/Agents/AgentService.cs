@@ -581,9 +581,9 @@ namespace HordeServer.Agents
 		/// Cancels the specified agent lease
 		/// </summary>
 		/// <param name="lease">The lease to cancel</param>
+		/// <param name="outcomeReason">Reason for the cancellation</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns></returns>
-		public async Task<bool> CancelLeaseAsync(ILease lease, CancellationToken cancellationToken)
+		public async Task<bool> CancelLeaseAsync(ILease lease, LeaseOutcomeReason outcomeReason, CancellationToken cancellationToken)
 		{
 			// If it's already complete, don't do anything
 			if (lease.FinishTime != null)
@@ -596,7 +596,7 @@ namespace HordeServer.Agents
 			if (agent == null)
 			{
 				_logger.LogWarning("Forcing lease {LeaseId} to cancelled state; agent {AgentId} not found", lease.Id, lease.AgentId);
-				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, null, cancellationToken);
+				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, outcomeReason, null, cancellationToken);
 				return false;
 			}
 
@@ -605,7 +605,7 @@ namespace HordeServer.Agents
 			if (index == -1)
 			{
 				_logger.LogWarning("Forcing lease {LeaseId} to cancelled state; no longer running on agent {AgentId}", lease.Id, lease.AgentId);
-				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, null, cancellationToken);
+				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, outcomeReason, null, cancellationToken);
 				return false;
 			}
 

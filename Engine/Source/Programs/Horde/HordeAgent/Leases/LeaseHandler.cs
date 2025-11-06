@@ -47,10 +47,10 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Reason for cancellation
 		/// </summary>
-		public string CancellationReason => _cancellationReason ?? "unknown";
+		public string CancellationReason => _outcomeReason.ToString();
 
-		readonly CancellationTokenSource _cancellationSource = new CancellationTokenSource();
-		string? _cancellationReason;
+		readonly CancellationTokenSource _cancellationSource = new ();
+		LeaseOutcomeReason _outcomeReason = LeaseOutcomeReason.None;
 
 		/// <summary>
 		/// Constructor
@@ -92,9 +92,9 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Cancels the lease
 		/// </summary>
-		public void Cancel(string reason)
+		public void Cancel(LeaseOutcomeReason reason)
 		{
-			Interlocked.CompareExchange(ref _cancellationReason, reason, null);
+			_outcomeReason = reason;
 			_cancellationSource.Cancel();
 		}
 
@@ -110,7 +110,7 @@ namespace HordeAgent.Leases
 			logger.LogInformation("Handling lease {LeaseId}: {LeaseTypeUrl}", Id, RpcLease.Payload.TypeUrl);
 
 			// Get the lease outcome
-			LeaseResult result = LeaseResult.Failed;
+			LeaseResult result = new (LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 			try
 			{
 				span.SetAttribute("horde.lease.task", RpcPayload.TypeUrl);
@@ -133,12 +133,15 @@ namespace HordeAgent.Leases
 			{
 				newRpcLease.State = RpcLeaseState.Cancelled;
 				newRpcLease.Outcome = RpcLeaseOutcome.Failed;
+				newRpcLease.OutcomeReasons.AddRange(RpcLease.ToProtobufOutcomeReasons(result.OutcomeReason | _outcomeReason));
 				newRpcLease.Output = Google.Protobuf.ByteString.Empty;
 			}
 			else
 			{
+				LeaseOutcomeReason reason = result.Outcome is LeaseOutcome.Success ? result.OutcomeReason : result.OutcomeReason | _outcomeReason;
 				newRpcLease.State = (result.Outcome == LeaseOutcome.Cancelled) ? RpcLeaseState.Cancelled : RpcLeaseState.Completed;
 				newRpcLease.Outcome = (RpcLeaseOutcome)result.Outcome;
+				newRpcLease.OutcomeReasons.AddRange(RpcLease.ToProtobufOutcomeReasons(reason));
 				newRpcLease.Output = (result.Output != null) ? ByteString.CopyFrom(result.Output) : ByteString.Empty;
 			}
 			RpcLease = newRpcLease;

@@ -3,6 +3,7 @@
 using System.Diagnostics;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Horde.Agents.Leases;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using HordeAgent.Services;
@@ -184,7 +185,7 @@ namespace HordeAgent.Leases
 				try
 				{
 					_logger.LogInformation("Draining leases... ({NumLeases} remaining)", _activeLeases.Count);
-					await DrainLeasesAsync("session terminating");
+					await DrainLeasesAsync(LeaseOutcomeReason.AgentSessionTerminated);
 				}
 				catch (Exception ex)
 				{
@@ -198,14 +199,14 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Drain and terminate any currently running leases
 		/// </summary>
-		/// <param name="reason">Human-readable reason</param>
+		/// <param name="reason">Reason for draining the leases</param>
 		/// <param name="graceful">Whether to warn workload about upcoming lease termination via signal file</param>
-		async Task DrainLeasesAsync(string reason, bool graceful = false)
+		async Task DrainLeasesAsync(LeaseOutcomeReason reason, bool graceful = false)
 		{
 			if (graceful)
 			{
 				TimeSpan ttl = TimeSpan.FromSeconds(1);
-				await WriteTerminationSignalFileAsync(_settings.CurrentValue.GetTerminationSignalFile().FullName, reason, DateTime.UtcNow + ttl, ttl, CancellationToken.None);
+				await WriteTerminationSignalFileAsync(_settings.CurrentValue.GetTerminationSignalFile().FullName, reason.ToString(), DateTime.UtcNow + ttl, ttl, CancellationToken.None);
 				await Task.Delay(TimeSpan.FromSeconds(6)); // Allow workload some time to act on signal file
 			}
 			
@@ -372,7 +373,7 @@ namespace HordeAgent.Leases
 									if (handler != null)
 									{
 										_logger.LogInformation("Cancelling lease {LeaseId}", serverLease.Id);
-										handler.Cancel("cancelled by server");
+										handler.Cancel(LeaseOutcomeReason.ServerInitiated);
 									}
 								}
 								if (serverLease.State == RpcLeaseState.Pending && !_activeLeases.Any(x => x.RpcLease.Id == serverLease.Id))
@@ -422,7 +423,7 @@ namespace HordeAgent.Leases
 						if (_activeLeases.Count > 0)
 						{
 							_logger.LogInformation("Agent marked itself as busy. Draining any active leases to prevent them from using up local resources...");
-							await DrainLeasesAsync("user is active", true);
+							await DrainLeasesAsync(LeaseOutcomeReason.AgentBusy, true);
 						}
 					}
 					else if (_activeLeases.Count == 0)
@@ -458,7 +459,7 @@ namespace HordeAgent.Leases
 			if (!_typeUrlToLeaseHandler.TryGetValue(payload.TypeUrl, out LeaseHandlerFactory? leaseHandlerFactory))
 			{
 				_logger.LogError("Invalid lease payload type ({PayloadType})", payload.TypeUrl);
-				return new DefaultLeaseHandler(lease, LeaseResult.Failed);
+				return new DefaultLeaseHandler(lease, new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError));
 			}
 			return leaseHandlerFactory.CreateHandler(lease);
 		}

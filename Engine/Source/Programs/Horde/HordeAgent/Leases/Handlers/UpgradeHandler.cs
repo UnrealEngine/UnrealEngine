@@ -83,7 +83,7 @@ namespace HordeAgent.Leases.Handlers
 					if (!isUpdateSelfContained)
 					{
 						logger.LogError("Current running agent is packaged as a self-contained app, but incoming update is not");
-						return LeaseResult.Failed;
+						return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 					}
 
 					executable = "HordeAgent";
@@ -96,7 +96,7 @@ namespace HordeAgent.Leases.Handlers
 					if (!File.Exists(executable))
 					{
 						logger.LogError("Unable to find self-contained {AgentExe} in extracted archive", executable);
-						return LeaseResult.Failed;
+						return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 					}
 				}
 				else
@@ -111,7 +111,7 @@ namespace HordeAgent.Leases.Handlers
 					if (!FileReference.Exists(newAssemblyFileName))
 					{
 						logger.LogError("Unable to find {AgentExe} in extracted archive", newAssemblyFileName);
-						return LeaseResult.Failed;
+						return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 					}
 
 					arguments.AppendArgument(newAssemblyFileName.FullName);

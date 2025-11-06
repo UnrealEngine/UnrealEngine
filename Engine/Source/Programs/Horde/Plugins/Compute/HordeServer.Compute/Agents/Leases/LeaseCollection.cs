@@ -8,6 +8,7 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
 using HordeServer.Server;
 using HordeServer.Utilities;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using OpenTelemetry.Trace;
@@ -44,6 +45,9 @@ namespace HordeServer.Agents.Leases
 			public DateTime? FinishTime { get; set; }
 			public byte[] Payload { get; set; }
 			public LeaseOutcome Outcome { get; set; }
+			
+			[BsonRepresentation(BsonType.Int64)]
+			public LeaseOutcomeReason OutcomeReason { get; set; } = LeaseOutcomeReason.None;
 
 			[BsonIgnoreIfNull]
 			public byte[]? Output { get; set; }
@@ -193,13 +197,16 @@ namespace HordeServer.Agents.Leases
 		}
 
 		/// <inheritdoc/>
-		public async Task<bool> TrySetOutcomeAsync(LeaseId leaseId, DateTime finishTime, LeaseOutcome outcome, byte[]? output, CancellationToken cancellationToken)
+		public async Task<bool> TrySetOutcomeAsync(LeaseId leaseId, DateTime finishTime, LeaseOutcome outcome, LeaseOutcomeReason outcomeReason, byte[]? output, CancellationToken cancellationToken)
 		{
 			FilterDefinitionBuilder<LeaseDocument> filterBuilder = Builders<LeaseDocument>.Filter;
 			FilterDefinition<LeaseDocument> filter = filterBuilder.Eq(x => x.Id, leaseId) & filterBuilder.Eq(x => x.FinishTime, null);
 
 			UpdateDefinitionBuilder<LeaseDocument> updateBuilder = Builders<LeaseDocument>.Update;
-			UpdateDefinition<LeaseDocument> update = updateBuilder.Set(x => x.FinishTime, finishTime).Set(x => x.Outcome, outcome);
+			UpdateDefinition<LeaseDocument> update = updateBuilder
+				.Set(x => x.FinishTime, finishTime)
+				.Set(x => x.Outcome, outcome)
+				.Set(x => x.OutcomeReason, outcomeReason);
 
 			if (output != null && output.Length > 0)
 			{

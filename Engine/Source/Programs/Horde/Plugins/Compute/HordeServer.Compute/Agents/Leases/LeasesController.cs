@@ -232,7 +232,7 @@ namespace HordeServer.Agents.Leases
 				return NotFound(leaseId);
 			}
 
-			await _agentService.CancelLeaseAsync(lease, cancellationToken);
+			await _agentService.CancelLeaseAsync(lease, LeaseOutcomeReason.UserInitiated, cancellationToken);
 			return Ok();
 		}
 	}

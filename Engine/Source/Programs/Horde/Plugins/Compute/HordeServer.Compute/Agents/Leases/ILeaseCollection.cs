@@ -101,9 +101,10 @@ namespace HordeServer.Agents.Leases
 		/// <param name="leaseId">The lease to update</param>
 		/// <param name="finishTime">Time at which the lease finished</param>
 		/// <param name="outcome">Outcome of the lease</param>
+		/// <param name="outcomeReason">Reason for the outcome</param>
 		/// <param name="output">Output data from the task</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>True if the lease was updated, false otherwise</returns>
-		Task<bool> TrySetOutcomeAsync(LeaseId leaseId, DateTime finishTime, LeaseOutcome outcome, byte[]? output, CancellationToken cancellationToken = default);
+		Task<bool> TrySetOutcomeAsync(LeaseId leaseId, DateTime finishTime, LeaseOutcome outcome, LeaseOutcomeReason outcomeReason, byte[]? output, CancellationToken cancellationToken = default);
 	}
 }
