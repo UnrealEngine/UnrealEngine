@@ -134,7 +134,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		BuildUrl = CurrentBuildVersion.BuildUrl;
 		BuildId = CurrentBuildVersion.BuildId;
 		BuildVersion = CurrentBuildVersion.BuildVersion;
-		BranchName = SanitizeBucketSegment(CurrentBuildVersion.BranchName);
+		BranchName = SanitizeBranch(CurrentBuildVersion.BranchName);
 
 		EffectiveCompatibleChangelist = CurrentBuildVersion.GetEffectiveCompatibleChangelist();
 	}
@@ -143,7 +143,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	// regardless of past settings.
 	if (FParse::Value(FCommandLine::Get(), TEXT("-Branch"), BranchName))
 	{
-		BranchName = SanitizeBucketSegment(BranchName);
+		BranchName = SanitizeBranch(BranchName);
 	}
 
 	if (BranchName.IsEmpty())
@@ -175,7 +175,6 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		.Padding(0, 0, 0, 0)
-		.Expose(GridSlot)
 		[
 			GetGridPanel()
 		]
@@ -860,9 +859,28 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 		NAME_None,
 		bRecursivelySearchable);
 
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildSelection_CopyName", "Copy name"),
+		LOCTEXT("BuildSelection_CopyName_ToolTip", "Copies the name of the build group"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this]
+				{
+					TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+					if (SelectedItems.Num() == 1)
+					{
+						FPlatformApplicationMisc::ClipboardCopy(*SelectedItems[0]->DisplayName);
+					}
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildSelection_CopyCommit", "Copy commit"),
-		LOCTEXT("BuildSelection_CopyCommit_ToolTip", "Copies the commit or changelist number"),
+		LOCTEXT("BuildSelection_CopyCommit_ToolTip", "Copies the commit or changelist number of the build group"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this]
@@ -1209,7 +1227,6 @@ void SBuildSelection::SetIncludePreflights(const bool bInIncludePreflights)
 
 bool SBuildSelection::WriteSetting(const FStringView InSectionName, const FStringView InKeyName, const FStringView InValue)
 {
-	static const FString StoreId = TEXT("Epic Games");
 	static const FString SectionName = TEXT("Unreal Engine/Build Storage");
 	const FString FinalSectionName = InSectionName.IsEmpty() ? SectionName : FPaths::Combine(SectionName, InSectionName);
 	const FString FinalKeyName(InKeyName);
@@ -1224,7 +1241,6 @@ bool SBuildSelection::WriteSetting(const FStringView InKeyName, const FStringVie
 
 bool SBuildSelection::ReadSetting(const FStringView InSectionName, const FStringView InKeyName, FString& OutValue)
 {
-	static const FString StoreId = TEXT("Epic Games");
 	static const FString SectionName = TEXT("Unreal Engine/Build Storage");
 	const FString FinalSectionName = InSectionName.IsEmpty() ? SectionName : FPaths::Combine(SectionName, InSectionName);
 	const FString FinalKeyName(InKeyName);
@@ -1296,7 +1312,14 @@ FString SBuildSelection::SanitizeForZenId(const FString& InString)
 	return OutString.IsEmpty() ? OutStringPreTrim : OutString;
 }
 
-FString SBuildSelection::SanitizeBucketSegment(const FString& InString)
+FString SBuildSelection::SanitizeBranch(const FString& InString)
+{
+	FString OutString(InString);
+	OutString.ReplaceCharInline(TCHAR('.'), TCHAR('-'));
+	return SanitizeBucket(OutString);
+}
+
+FString SBuildSelection::SanitizeBucket(const FString& InString)
 {
 	TStringBuilder<64> OutputBuilder;
 	for (int32 CharIndex = 0; CharIndex < InString.Len(); ++CharIndex)

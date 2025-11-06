@@ -123,7 +123,8 @@ private:
 
 	static FString SanitizeForPath(const FString& InString);
 	static FString SanitizeForZenId(const FString& InString);
-	static FString SanitizeBucketSegment(const FString& InString);
+	static FString SanitizeBranch(const FString& InString);
+	static FString SanitizeBucket(const FString& InString);
 
 	static const TCHAR* LexToString(EBuildType BuildType);
 
@@ -154,8 +155,6 @@ private:
 
 	TSharedPtr<SGridPanel> SelectedGroupArtifactGrid;
 	TArray<FString> SelectedGroupSelectedArtifacts;
-
-	TMultiMap<FString, FString> BucketsToNamespaces;
 
 	TArray<TSharedPtr<FString>> ProjectList;
 	TArray<TSharedPtr<FString>> StreamList;
@@ -191,7 +190,6 @@ private:
 	std::atomic<uint32> BuildRefreshGeneration = 0;
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> BuildGroups;
 
-	SVerticalBox::FSlot* GridSlot = nullptr;
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
 	TAttribute<TSharedPtr<UE::Zen::Build::FBuildServiceInstance>> BuildServiceInstance;
 	FOnBuildTransferStarted OnBuildTransferStarted;
