@@ -2773,6 +2773,7 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 	if (Database->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
 		// Don't cache for cooked packages
+		check(!Database->GetSearchIndex().IsEmpty());
 		return EAsyncBuildIndexResult::Success;
 	}
 
@@ -2821,6 +2822,7 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 
 	if (Task->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::Ended)
 	{
+		check(!Database->GetSearchIndex().IsEmpty());
 		return EAsyncBuildIndexResult::Success;
 	}
 

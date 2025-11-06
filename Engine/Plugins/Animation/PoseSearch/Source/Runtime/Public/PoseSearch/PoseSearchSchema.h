@@ -157,6 +157,9 @@ public:
 	UE_API int8 AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role);
 	UE_API int8 AddCurveReference(const FName& CurveReference, const UE::PoseSearch::FRole& Role);
 
+	// Experimental, this feature might be removed without warning, not for production use
+	int8 FindSchemaBoneIdx(const FName& BoneName, const UE::PoseSearch::FRole& Role, bool bDefaultWithRootBone) const;
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR

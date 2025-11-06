@@ -20,22 +20,31 @@ UPoseSearchFeatureChannel_Heading::UPoseSearchFeatureChannel_Heading()
 	bUseBlueprintQueryOverride = Cast<UBlueprintGeneratedClass>(GetClass()) != nullptr;
 }
 
-void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Schema, float SampleTimeOffset, const FName& BoneName, const UE::PoseSearch::FRole& Role, EHeadingAxis HeadingAxis, EPermutationTimeType PermutationTimeType)
+void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Schema, float SampleTimeOffset, const FName& BoneName, const UE::PoseSearch::FRole& Role, EHeadingAxis HeadingAxis, EPermutationTimeType PermutationTimeType, bool bDefaultWithRootBone)
 {
-	if (!Schema->FindChannel([SampleTimeOffset, &BoneName, Role, HeadingAxis, PermutationTimeType](const UPoseSearchFeatureChannel* Channel) -> const UPoseSearchFeatureChannel_Heading*
+	using namespace UE::PoseSearch;
+
+	check(Schema);
+	const int8 SchemaBoneIdx = Schema->FindSchemaBoneIdx(BoneName, Role, bDefaultWithRootBone);
+	if (SchemaBoneIdx == InvalidSchemaBoneIdx)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchFeatureChannel_Heading::FindOrAddToSchema: couldn't find SchemaBoneIdx for Bone '%s' with Role '%s' in UPoseSearchSchema '%s'"), *BoneName.ToString(), *Role.ToString(), *GetNameSafe(Schema));
+		return;
+	}
+
+	if (!Schema->FindChannel([SchemaBoneIdx, SampleTimeOffset, Role, HeadingAxis, PermutationTimeType](const UPoseSearchFeatureChannel* Channel) -> const UPoseSearchFeatureChannel_Heading*
 		{
 			if (const UPoseSearchFeatureChannel_Heading* Heading = Cast<UPoseSearchFeatureChannel_Heading>(Channel))
 			{
-				// @todo: channels are already finalized, so we can use SchemaBoneIdx and SchemaOriginBoneIdx instead of Bone.BoneName and OriginBone.BoneName
-				if (Heading->Bone.BoneName == BoneName &&
-					Heading->OriginBone.BoneName == NAME_None && 
+				if (Heading->SchemaBoneIdx == SchemaBoneIdx &&
+					Heading->SchemaOriginBoneIdx == RootSchemaBoneIdx &&
 					Heading->SampleTimeOffset == SampleTimeOffset &&
 					Heading->OriginTimeOffset == 0.f &&
 					Heading->HeadingAxis == HeadingAxis &&
 					Heading->PermutationTimeType == PermutationTimeType &&
 					Heading->SampleRole == Role &&
 					Heading->OriginRole == Role &&
-					Heading->bDefaultWithRootBone)
+					!Heading->bDefaultWithRootBone)
 				{
 					return Heading;
 				}
@@ -43,9 +52,12 @@ void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Sch
 			return nullptr;
 		}))
 	{
+		const TConstArrayView<FBoneReference> BoneReferences = Schema->GetBoneReferences(Role);
+
 		UPoseSearchFeatureChannel_Heading* Heading = NewObject<UPoseSearchFeatureChannel_Heading>(Schema, NAME_None, RF_Transient);
-		Heading->Bone.BoneName = BoneName;
+		Heading->Bone.BoneName = BoneReferences.IsValidIndex(SchemaBoneIdx) ? BoneReferences[SchemaBoneIdx].BoneName : NAME_None;
 		Heading->SampleRole = Role;
+		Heading->OriginBone.BoneName = BoneReferences.IsValidIndex(RootSchemaBoneIdx) ? BoneReferences[RootSchemaBoneIdx].BoneName : NAME_None;
 		Heading->OriginRole = Role;
 #if WITH_EDITORONLY_DATA
 		Heading->Weight = 0.f;
@@ -54,6 +66,8 @@ void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Sch
 		Heading->SampleTimeOffset = SampleTimeOffset;
 		Heading->HeadingAxis = HeadingAxis;
 		Heading->PermutationTimeType = PermutationTimeType;
+		Heading->bDefaultWithRootBone = false;
+
 		Schema->AddTemporaryChannel(Heading);
 	}
 }
@@ -77,12 +91,12 @@ void UPoseSearchFeatureChannel_Heading::AddDependentChannels(UPoseSearchSchema* 
 	if (Schema->bInjectAdditionalDebugChannels)
 	{
 		const EPermutationTimeType SamplePermutationTimeType = PermutationTimeType != EPermutationTimeType::UseSampleTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
-		UPoseSearchFeatureChannel_Position::FindOrAddToSchema(Schema, SampleTimeOffset, Bone.BoneName, SampleRole, SamplePermutationTimeType);
+		UPoseSearchFeatureChannel_Position::FindOrAddToSchema(Schema, SampleTimeOffset, Bone.BoneName, SampleRole, SamplePermutationTimeType, bDefaultWithRootBone);
 		
-		// injecting 2 Heading channels to be able to reconstruct the Origin bone rotation
+		// injecting 2 Heading channels to be able to reconstruct the Bone rotation
 		const EPermutationTimeType OriginPermutationTimeType = PermutationTimeType == EPermutationTimeType::UsePermutationTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
-		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::X, OriginPermutationTimeType);
-		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::Y, OriginPermutationTimeType);
+		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::X, OriginPermutationTimeType, bDefaultWithRootBone);
+		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::Y, OriginPermutationTimeType, bDefaultWithRootBone);
 	}
 }
 

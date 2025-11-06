@@ -26,63 +26,6 @@ static FAutoConsoleVariableRef CVarMotionMatchTestExtractPoseDeterminismNumItera
 #endif // ENABLE_ANIM_DEBUG
 
 //////////////////////////////////////////////////////////////////////////
-// FSamplingParam helpers
-struct FSamplingParam
-{
-	float WrappedParam = 0.0f;
-	int32 NumCycles = 0;
-
-	// If the animation can't loop, WrappedParam contains the clamped value and whatever is left is stored here
-	float Extrapolation = 0.0f;
-};
-
-static FSamplingParam WrapOrClampSamplingParam(bool bCanWrap, float SamplingParamExtent, float SamplingParam)
-{
-	// This is a helper function used by both time and distance sampling. A schema may specify time or distance
-	// offsets that are multiple cycles of a clip away from the current pose being sampled.
-	// And that time or distance offset may before the beginning of the clip (SamplingParam < 0.0f)
-	// or after the end of the clip (SamplingParam > SamplingParamExtent). So this function
-	// helps determine how many cycles need to be applied and what the wrapped value should be, clamping
-	// if necessary.
-
-	FSamplingParam Result;
-
-	Result.WrappedParam = SamplingParam;
-
-	const bool bIsSamplingParamExtentKindaSmall = SamplingParamExtent <= UE_KINDA_SMALL_NUMBER;
-	if (!bIsSamplingParamExtentKindaSmall && bCanWrap)
-	{
-		if (SamplingParam < 0.0f)
-		{
-			while (Result.WrappedParam < 0.0f)
-			{
-				Result.WrappedParam += SamplingParamExtent;
-				++Result.NumCycles;
-			}
-		}
-
-		else
-		{
-			while (Result.WrappedParam > SamplingParamExtent)
-			{
-				Result.WrappedParam -= SamplingParamExtent;
-				++Result.NumCycles;
-			}
-		}
-	}
-
-	const float ParamClamped = FMath::Clamp(Result.WrappedParam, 0.0f, SamplingParamExtent);
-	if (ParamClamped != Result.WrappedParam)
-	{
-		check(bIsSamplingParamExtentKindaSmall || !bCanWrap);
-		Result.Extrapolation = Result.WrappedParam - ParamClamped;
-		Result.WrappedParam = ParamClamped;
-	}
-
-	return Result;
-}
-
-//////////////////////////////////////////////////////////////////////////
 // FAssetSamplingContext
 FAssetSamplingContext::FAssetSamplingContext(const UPoseSearchDatabase& Database)
 {
@@ -333,98 +276,24 @@ void FAssetIndexer::ComputeStats()
 		{
 			const float SampleTime = FMath::Min(CalculateSampleTime(SampleIdx), GetPlayLength());
 
-			bool AnyClamped = false;
-			const FTransform TrajTransformsPast = GetTransform(SampleTime - FiniteDelta, RoleIndex, AnyClamped, RootBoneReference);
-			if (!AnyClamped)
-			{
-				const FTransform TrajTransformsPresent = GetTransform(SampleTime, RoleIndex, AnyClamped, RootBoneReference);
-				if (!AnyClamped)
-				{
-					const FTransform TrajTransformsFuture = GetTransform(SampleTime + FiniteDelta, RoleIndex, AnyClamped, RootBoneReference);
-					if (!AnyClamped)
-					{
-						// if any transform is clamped we just skip the sample entirely
-						const FVector LinearVelocityPresent = (TrajTransformsPresent.GetTranslation() - TrajTransformsPast.GetTranslation()) / FiniteDelta;
-						const FVector LinearVelocityFuture = (TrajTransformsFuture.GetTranslation() - TrajTransformsPresent.GetTranslation()) / FiniteDelta;
-						const FVector LinearAcceleration = (LinearVelocityFuture - LinearVelocityPresent) / FiniteDelta;
+			const FTransform TrajTransformsPast = GetTransform(SampleTime - FiniteDelta, RoleIndex, RootBoneReference);
+			const FTransform TrajTransformsPresent = GetTransform(SampleTime, RoleIndex, RootBoneReference);
+			const FTransform TrajTransformsFuture = GetTransform(SampleTime + FiniteDelta, RoleIndex, RootBoneReference);
+			const FVector LinearVelocityPresent = (TrajTransformsPresent.GetTranslation() - TrajTransformsPast.GetTranslation()) / FiniteDelta;
+			const FVector LinearVelocityFuture = (TrajTransformsFuture.GetTranslation() - TrajTransformsPresent.GetTranslation()) / FiniteDelta;
+			const FVector LinearAcceleration = (LinearVelocityFuture - LinearVelocityPresent) / FiniteDelta;
 
-						const float Speed = LinearVelocityPresent.Length();
-						const float Acceleration = LinearAcceleration.Length();
+			const float Speed = LinearVelocityPresent.Length();
+			const float Acceleration = LinearAcceleration.Length();
 
-						Stats.AccumulatedSpeed += Speed;
-						Stats.MaxSpeed = FMath::Max(Stats.MaxSpeed, Speed);
+			Stats.AccumulatedSpeed += Speed;
+			Stats.MaxSpeed = FMath::Max(Stats.MaxSpeed, Speed);
 
-						Stats.AccumulatedAcceleration += Acceleration;
-						Stats.MaxAcceleration = FMath::Max(Stats.MaxAcceleration, Acceleration);
+			Stats.AccumulatedAcceleration += Acceleration;
+			Stats.MaxAcceleration = FMath::Max(Stats.MaxAcceleration, Acceleration);
 
-						++Stats.NumAccumulatedSamples;
-					}
-				}
-			}
+			++Stats.NumAccumulatedSamples;
 		}
-	}
-}
-
-void FAssetIndexer::GetSampleInfo(float SampleTime, int32 RoleIndex, FTransform& OutRootTransform, float& OutClipTime, bool& bOutClamped) const
-{
-	const float PlayLength = GetPlayLength();
-	const bool bCanWrap = AssetSamplers.IsLoopable();
-
-	float MainRelativeTime = SampleTime;
-	if (SampleTime < 0.0f && bCanWrap)
-	{
-		// In this case we're sampling a loop backwards, so MainRelativeTime must adjust so the number of cycles is
-		// counted correctly.
-		MainRelativeTime += PlayLength;
-	}
-
-	const FSamplingParam SamplingParam = WrapOrClampSamplingParam(bCanWrap, PlayLength, MainRelativeTime);
-
-	if (FMath::Abs(SamplingParam.Extrapolation) > SMALL_NUMBER)
-	{
-		bOutClamped = true;
-		OutClipTime = SamplingParam.WrappedParam + SamplingParam.Extrapolation;
-		OutRootTransform = AssetSamplers.ExtractRootTransform(OutClipTime, RoleIndex);
-	}
-	else
-	{
-		bOutClamped = false;
-		OutClipTime = SamplingParam.WrappedParam;
-		OutRootTransform = FTransform::Identity;
-
-		// Find the remaining motion deltas after wrapping
-		FTransform RootMotionRemainder = AssetSamplers.ExtractRootTransform(OutClipTime, RoleIndex);
-
-  		const bool bNegativeSampleTime = SampleTime < 0.f;
-		if (SamplingParam.NumCycles > 0 || bNegativeSampleTime)
-		{
-			const FTransform RootMotionLast = AssetSamplers.GetTotalRootTransform(RoleIndex);
-
-			// Determine how to accumulate motion for every cycle of the anim. If the sample
-			// had to be clamped, this motion will end up not getting applied below.
-			// Also invert the accumulation direction if the requested sample was wrapped backwards.
-			FTransform RootMotionPerCycle = RootMotionLast;
-
-			if (bNegativeSampleTime)
-			{
-				RootMotionPerCycle = RootMotionPerCycle.Inverse();
-			}
-			
-			// Invert motion deltas if we wrapped backwards
-			if (bNegativeSampleTime)
-			{
-				RootMotionRemainder.SetToRelativeTransform(RootMotionLast);
-			}
-
-			// Note if the sample was clamped, no motion will be applied here because NumCycles will be zero
-			int32 CyclesRemaining = SamplingParam.NumCycles;
-			while (CyclesRemaining--)
-			{
-				OutRootTransform = RootMotionPerCycle * OutRootTransform;
-			}
-		}
-
-		OutRootTransform = RootMotionRemainder * OutRootTransform;
 	}
 }
 
@@ -470,23 +339,14 @@ FAssetIndexer::FCachedEntry& FAssetIndexer::GetEntry(float SampleTime)
 					BoneContainers[RoleIndex].GetCompactPoseNumBones());
 			}
 
-			FTransform SampleRootTransform;
-			bool bSampleClamped;
-			float CurrentTime;
-
-			GetSampleInfo(SampleTime, RoleIndex, SampleRootTransform, CurrentTime, bSampleClamped);
-
-			if (!bLoopable)
-			{
-				CurrentTime = FMath::Clamp(CurrentTime, 0.f, PlayLength);
-			}
+			const FTransform SampleRootTransform = AssetSamplers.ExtractRootTransform(SampleTime, RoleIndex);
 
 			FMemMark Mark(FMemStack::Get());
 			FCompactPose Pose;
 			FBlendedCurve Curve;
 			Pose.SetBoneContainer(&BoneContainers[RoleIndex]);
 			Curve.InitFrom(BoneContainers[RoleIndex]);
-			AssetSamplers.ExtractPose(CurrentTime, Pose, Curve, RoleIndex);
+			AssetSamplers.ExtractPose(SampleTime, Pose, Curve, RoleIndex);
 
 #if ENABLE_ANIM_DEBUG
 			const int32 NumIterations = GVarMotionMatchTestExtractPoseDeterminismNumIterations;
@@ -494,7 +354,7 @@ FAssetIndexer::FCachedEntry& FAssetIndexer::GetEntry(float SampleTime)
 			{
 				FCompactPose TestPose;
 				TestPose.SetBoneContainer(&BoneContainers[RoleIndex]);
-				AssetSamplers.ExtractPose(CurrentTime, TestPose, RoleIndex);
+				AssetSamplers.ExtractPose(SampleTime, TestPose, RoleIndex);
 
 				const TConstArrayView<FTransform> Bones = Pose.GetBones();
 				const TConstArrayView<FTransform> TestBones = TestPose.GetBones();
@@ -524,7 +384,6 @@ FAssetIndexer::FCachedEntry& FAssetIndexer::GetEntry(float SampleTime)
 			Entry->Curves[RoleIndex].CopyFrom(Curve);
 
 			Entry->RootTransform[RoleIndex] = MirrorTransform(SampleRootTransform, RoleIndex);
-			Entry->bClamped |= bSampleClamped;
 		}
 	}
 
@@ -532,7 +391,7 @@ FAssetIndexer::FCachedEntry& FAssetIndexer::GetEntry(float SampleTime)
 }
 
 // returns the transform in component space for the bone indexed by Schema->BoneReferences[SchemaBoneIdx] at SampleTime seconds
-FTransform FAssetIndexer::GetComponentSpaceTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx)
+FTransform FAssetIndexer::GetComponentSpaceTransform(float SampleTime, const FRole& Role, int8 SchemaBoneIdx)
 {
 	using namespace UE::PoseSearch;
 
@@ -542,21 +401,17 @@ FTransform FAssetIndexer::GetComponentSpaceTransform(float SampleTime, const FRo
 	}
 
 	FCachedEntry& Entry = GetEntry(SampleTime);
-	bClamped = Entry.bClamped;
-
 	const int32 RoleIndex = RoleToIndex[Role];
 	const FBoneReference& BoneReference = Schema.GetBoneReferences(Role)[SchemaBoneIdx];
 	return CalculateComponentSpaceTransform(Entry, BoneReference, RoleIndex);
 }
 
 // returns the transform in animation space for the bone indexed by Schema->BoneReferences[SchemaBoneIdx] at SampleTime seconds
-FTransform FAssetIndexer::GetTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx)
+FTransform FAssetIndexer::GetTransform(float SampleTime, const FRole& Role, int8 SchemaBoneIdx)
 {
 	using namespace UE::PoseSearch;
 
 	FCachedEntry& Entry = GetEntry(SampleTime);
-	bClamped = Entry.bClamped;
-
 	const int32 RoleIndex = RoleToIndex[Role];
 	if (SchemaBoneIdx == TrajectorySchemaBoneIdx)
 	{
@@ -568,10 +423,9 @@ FTransform FAssetIndexer::GetTransform(float SampleTime, const FRole& Role, bool
 }
 
 // returns the transform in animation space for the BoneReference at SampleTime seconds
-FTransform FAssetIndexer::GetTransform(float SampleTime, int32 RoleIndex, bool& bClamped, const FBoneReference& BoneReference)
+FTransform FAssetIndexer::GetTransform(float SampleTime, int32 RoleIndex, const FBoneReference& BoneReference)
 {
 	FCachedEntry& Entry = GetEntry(SampleTime);
-	bClamped = Entry.bClamped;
 	return CalculateComponentSpaceTransform(Entry, BoneReference, RoleIndex) * Entry.RootTransform[RoleIndex];
 }
 
@@ -604,7 +458,6 @@ bool FAssetIndexer::GetSampleRotation(FQuat& OutSampleRotation, float SampleTime
 		const FPoseSearchTimedNotifies<UAnimNotifyState_PoseSearchSamplingAttribute>::FItem TimedNotifiesItem = TimedNotifies.GetClosestFutureEvent(SampleTime);
 		if (const UAnimNotifyState_PoseSearchSamplingAttribute* SamplingAttribute = TimedNotifiesItem.NotifyState)
 		{
-			bool bUnused;
 			if (SamplingAttribute->Bone.BoneName != NAME_None)
 			{
 				FBoneReference TempBoneReference = SamplingAttribute->Bone;
@@ -613,8 +466,8 @@ bool FAssetIndexer::GetSampleRotation(FQuat& OutSampleRotation, float SampleTime
 				if (TempBoneReference.HasValidSetup())
 				{
 					const float SamplingAttributeTime = TimedNotifiesItem.Time;
-					const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, RootSchemaBoneIdx);
-					const FTransform SamplingAttributeBoneTransform = GetTransform(SamplingAttributeTime, SampleRoleIndex, bUnused, TempBoneReference);
+					const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, RootSchemaBoneIdx);
+					const FTransform SamplingAttributeBoneTransform = GetTransform(SamplingAttributeTime, SampleRoleIndex, TempBoneReference);
 					OutSampleRotation = RootBoneTransform.InverseTransformRotation(SamplingAttributeBoneTransform.GetRotation());
 					return true;
 				}
@@ -623,19 +476,18 @@ bool FAssetIndexer::GetSampleRotation(FQuat& OutSampleRotation, float SampleTime
 				return false;
 			}
 
-			const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, RootSchemaBoneIdx);
+			const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, RootSchemaBoneIdx);
 			OutSampleRotation = RootBoneTransform.InverseTransformRotation(SamplingAttribute->Rotation);
 			return true;
 		}
 
-		UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSamplePositionInternal: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%s'"), *AssetSamplers.GetAssetName());
+		UE_LOG(LogPoseSearch, Error, TEXT("FAssetIndexer::GetSampleRotation: required UAnimNotifyState_PoseSearchSamplingAttribute not found in '%s'"), *AssetSamplers.GetAssetName());
 		OutSampleRotation = FQuat::Identity;
 		return false;
 	}
 
-	bool bUnused;
-	const FTransform OriginBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, SchemaOriginBoneIdx);
-	const FTransform SampleBoneTransform = GetTransform(SampleTime, SampleRole, bUnused, SchemaSampleBoneIdx);
+	const FTransform OriginBoneTransform = GetTransform(OriginTime, OriginRole, SchemaOriginBoneIdx);
+	const FTransform SampleBoneTransform = GetTransform(SampleTime, SampleRole, SchemaSampleBoneIdx);
 	OutSampleRotation = OriginBoneTransform.InverseTransformRotation(SampleBoneTransform.GetRotation());
 
 	return true;
@@ -669,11 +521,10 @@ bool FAssetIndexer::GetSamplePosition(FVector& OutSamplePosition, float SampleTi
 	const float SampleTime = Time + SampleTimeOffset + PermutationSampleTimeOffset;
 	const float OriginTime = Time + OriginTimeOffset + PermutationOriginTimeOffset;
 	
-	bool bUnused;
-	return GetSamplePositionInternal(OutSamplePosition, SampleTime, OriginTime, bUnused, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, SamplingAttributeId);
+	return GetSamplePositionInternal(OutSamplePosition, SampleTime, OriginTime, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, SamplingAttributeId);
 }
 
-bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float SampleTime, float OriginTime, bool& bClamped, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, int32 SamplingAttributeId)
+bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, int32 SamplingAttributeId)
 {
 	using namespace UE::PoseSearch;
 
@@ -683,7 +534,6 @@ bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float 
 		const FPoseSearchTimedNotifies<UAnimNotifyState_PoseSearchSamplingAttribute>::FItem TimedNotifiesItem = TimedNotifies.GetClosestFutureEvent(SampleTime);
 		if (const UAnimNotifyState_PoseSearchSamplingAttribute* SamplingAttribute = TimedNotifiesItem.NotifyState)
 		{
-			bool bUnused;
 			if (SamplingAttribute->Bone.BoneName != NAME_None)
 			{
 				FBoneReference TempBoneReference = SamplingAttribute->Bone;
@@ -692,17 +542,15 @@ bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float 
 				if (TempBoneReference.HasValidSetup())
 				{
 					const float SamplingAttributeTime = TimedNotifiesItem.Time;
-					const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, RootSchemaBoneIdx);
-					const FTransform SamplingAttributeBoneTransform = GetTransform(SamplingAttributeTime, SampleRoleIndex, bClamped, TempBoneReference);
+					const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, RootSchemaBoneIdx);
+					const FTransform SamplingAttributeBoneTransform = GetTransform(SamplingAttributeTime, SampleRoleIndex, TempBoneReference);
 					if (SchemaOriginBoneIdx == RootSchemaBoneIdx)
 					{
 						OutSamplePosition = RootBoneTransform.InverseTransformPosition(SamplingAttributeBoneTransform.GetTranslation());
 					}
 					else
 					{
-						bool bOriginClamped;
-						const FTransform OriginBoneTransform = GetTransform(OriginTime, OriginRole, bOriginClamped, SchemaOriginBoneIdx);
-						bClamped |= bOriginClamped;
+						const FTransform OriginBoneTransform = GetTransform(OriginTime, OriginRole, SchemaOriginBoneIdx);
 						const FVector DeltaBoneTranslation = SamplingAttributeBoneTransform.GetTranslation() - OriginBoneTransform.GetTranslation();
 						OutSamplePosition = RootBoneTransform.InverseTransformVector(DeltaBoneTranslation);
 					}
@@ -713,7 +561,7 @@ bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float 
 				return false;
 			}
 
-			const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, RootSchemaBoneIdx);
+			const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, RootSchemaBoneIdx);
 			OutSamplePosition = RootBoneTransform.InverseTransformPosition(SamplingAttribute->Position);
 			return true;
 		}
@@ -723,18 +571,15 @@ bool FAssetIndexer::GetSamplePositionInternal(FVector& OutSamplePosition, float 
 		return false;
 	}
 
-	bool bUnused;
-	const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, RootSchemaBoneIdx);
-	const FTransform SampleBoneTransform = GetTransform(SampleTime, SampleRole, bClamped, SchemaSampleBoneIdx);
+	const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, RootSchemaBoneIdx);
+	const FTransform SampleBoneTransform = GetTransform(SampleTime, SampleRole, SchemaSampleBoneIdx);
 	if (SchemaOriginBoneIdx == RootSchemaBoneIdx)
 	{
 		OutSamplePosition = RootBoneTransform.InverseTransformPosition(SampleBoneTransform.GetTranslation());
 		return true;
 	}
 
-	bool bOriginClamped;
-	const FTransform OriginBoneTransform = GetTransform(OriginTime, OriginRole, bOriginClamped, SchemaOriginBoneIdx);
-	bClamped |= bOriginClamped;
+	const FTransform OriginBoneTransform = GetTransform(OriginTime, OriginRole, SchemaOriginBoneIdx);
 	const FVector DeltaBoneTranslation = SampleBoneTransform.GetTranslation() - OriginBoneTransform.GetTranslation();
 	OutSamplePosition = RootBoneTransform.InverseTransformVector(DeltaBoneTranslation);
 	return true;
@@ -756,7 +601,6 @@ bool FAssetIndexer::GetSampleVelocity(FVector& OutSampleVelocity, float SampleTi
 		const FPoseSearchTimedNotifies<UAnimNotifyState_PoseSearchSamplingAttribute>::FItem TimedNotifiesItem = TimedNotifies.GetClosestFutureEvent(SampleTime);
 		if (const UAnimNotifyState_PoseSearchSamplingAttribute* SamplingAttribute = TimedNotifiesItem.NotifyState)
 		{
-			bool bUnused, bClampedPast;
 			FVector BonePositionPast, BonePositionPresent;
 			if (SamplingAttribute->Bone.BoneName != NAME_None)
 			{
@@ -767,21 +611,11 @@ bool FAssetIndexer::GetSampleVelocity(FVector& OutSampleVelocity, float SampleTi
 				{
 					const float SamplingAttributeTime = TimedNotifiesItem.Time;
 
-					if (GetSamplePositionInternal(BonePositionPast, SamplingAttributeTime - FiniteDelta, bUseCharacterSpaceVelocities ? OriginTime - FiniteDelta : OriginTime, bClampedPast, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, SamplingAttributeId) &&
-						GetSamplePositionInternal(BonePositionPresent, SamplingAttributeTime, OriginTime, bUnused, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, SamplingAttributeId))
+					if (GetSamplePositionInternal(BonePositionPast, SamplingAttributeTime - FiniteDelta, bUseCharacterSpaceVelocities ? OriginTime - FiniteDelta : OriginTime, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, SamplingAttributeId) &&
+						GetSamplePositionInternal(BonePositionPresent, SamplingAttributeTime, OriginTime, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, SamplingAttributeId))
 					{
-						if (!bClampedPast)
-						{
-							OutSampleVelocity = (BonePositionPresent - BonePositionPast) / FiniteDelta;
-							return true;
-						}
-
-						FVector BonePositionFuture;
-						if (GetSamplePositionInternal(BonePositionFuture, SamplingAttributeTime + FiniteDelta, bUseCharacterSpaceVelocities ? OriginTime + FiniteDelta : OriginTime, bUnused, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, SamplingAttributeId))
-						{
-							OutSampleVelocity = (BonePositionFuture - BonePositionPresent) / FiniteDelta;
-							return true;
-						}
+						OutSampleVelocity = (BonePositionPresent - BonePositionPast) / FiniteDelta;
+						return true;
 					}
 
 					return false;
@@ -791,8 +625,8 @@ bool FAssetIndexer::GetSampleVelocity(FVector& OutSampleVelocity, float SampleTi
 				return false;
 			}
 
-			const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, RootSchemaBoneIdx);
-			OutSampleVelocity = RootBoneTransform.InverseTransformPosition(SamplingAttribute->LinearVelocity);
+			const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, RootSchemaBoneIdx);
+			OutSampleVelocity = RootBoneTransform.InverseTransformVector(SamplingAttribute->LinearVelocity);
 			return true;
 		}
 
@@ -801,23 +635,12 @@ bool FAssetIndexer::GetSampleVelocity(FVector& OutSampleVelocity, float SampleTi
 		return false;
 	}
 
-	bool bUnused, bClampedPast;
 	FVector BonePositionPast, BonePositionPresent;
-	if (GetSamplePositionInternal(BonePositionPast, SampleTime - FiniteDelta, bUseCharacterSpaceVelocities ? OriginTime - FiniteDelta : OriginTime, bClampedPast, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, INDEX_NONE) &&
-		GetSamplePositionInternal(BonePositionPresent, SampleTime, OriginTime, bUnused, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, INDEX_NONE))
+	if (GetSamplePositionInternal(BonePositionPast, SampleTime - FiniteDelta, bUseCharacterSpaceVelocities ? OriginTime - FiniteDelta : OriginTime, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, INDEX_NONE) &&
+		GetSamplePositionInternal(BonePositionPresent, SampleTime, OriginTime, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, INDEX_NONE))
 	{
-		if (!bClampedPast)
-		{
-			OutSampleVelocity = (BonePositionPresent - BonePositionPast) / FiniteDelta;
-			return true;
-		}
-
-		FVector BonePositionFuture;
-		if (GetSamplePositionInternal(BonePositionFuture, SampleTime + FiniteDelta, bUseCharacterSpaceVelocities ? OriginTime + FiniteDelta : OriginTime, bUnused, SchemaSampleBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, INDEX_NONE))
-		{
-			OutSampleVelocity = (BonePositionFuture - BonePositionPresent) / FiniteDelta;
-			return true;
-		}
+		OutSampleVelocity = (BonePositionPresent - BonePositionPast) / FiniteDelta;
+		return true;
 	}
 
 	OutSampleVelocity = FVector::ZeroVector;
@@ -902,11 +725,6 @@ void FAssetIndexer::CompareCachedEntries(const FAssetIndexer& Other) const
 				if (Entry->SampleTime != OtherEntry->SampleTime)
 				{
 					UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::SampleTime is not deterministic (%f, %f)"), Entry->SampleTime, OtherEntry->SampleTime);
-				}
-
-				if (Entry->bClamped != OtherEntry->bClamped)
-				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("CompareCachedEntries - FAssetIndexer::CachedEntries::bClamped is not deterministic"));
 				}
 
 				if (Entry->RootTransform.Num() != OtherEntry->RootTransform.Num())

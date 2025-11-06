@@ -146,6 +146,46 @@ int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, co
 	return AddBoneReference(BoneReference, Role, true);
 }
 
+
+int8 UPoseSearchSchema::FindSchemaBoneIdx(const FName& BoneName, const UE::PoseSearch::FRole& Role, bool bDefaultWithRootBone) const
+{
+	using namespace UE::PoseSearch;
+
+	const FPoseSearchRoledSkeleton* RoledSkeleton = GetRoledSkeleton(Role);
+	if (!RoledSkeleton)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchSchema::FindSchemaBoneIdx: couldn't find data for the requested Role '%s' in UPoseSearchSchema '%s'"), *Role.ToString(), *GetNameSafe(this));
+		return InvalidSchemaBoneIdx;
+	}
+
+	if (BoneName == NAME_None)
+	{
+		if (bDefaultWithRootBone)
+		{
+			if (RoledSkeleton->BoneReferences.IsEmpty())
+			{
+				return InvalidSchemaBoneIdx;
+			}
+
+			return RootSchemaBoneIdx;
+		}
+		
+		return TrajectorySchemaBoneIdx;
+	}
+
+	for (int32 SchemaBoneIdx = 0; SchemaBoneIdx < RoledSkeleton->BoneReferences.Num(); ++SchemaBoneIdx)
+	{
+		const FBoneReference& BoneReference = RoledSkeleton->BoneReferences[SchemaBoneIdx];
+		if (BoneReference.BoneName == BoneName)
+		{
+			check(SchemaBoneIdx < 128);
+			return int8(SchemaBoneIdx);
+		}
+	}
+
+	return InvalidSchemaBoneIdx;
+}
+
 int8 UPoseSearchSchema::AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role, bool bDefaultWithRootBone)
 {
 	using namespace UE::PoseSearch;
