@@ -46,7 +46,7 @@ void FApplePlatformBackgroundHttpManager::AddRequest(const FBackgroundHttpReques
 		return;
 	}
 
-	const uint64 DownloadId = FBackgroundURLSessionHandler::CreateOrFindDownload(Request->GetURLList(), Request->GetNSURLSessionPriority(), GetFileHashHelper(), Request->GetExpectedResultSize());
+	const uint64 DownloadId = FBackgroundURLSessionHandler::CreateOrFindDownload(Request->GetURLList(), Request->GetNSURLSessionPriority(), GetFileHashHelper(), Request->GetExpectedResultSize(), Request->GetRequestID());
 	Request->SetInternalDownloadId(DownloadId);
 
 	// Should never happen in practice

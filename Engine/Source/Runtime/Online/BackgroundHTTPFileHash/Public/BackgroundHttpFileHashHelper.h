@@ -65,17 +65,18 @@ public:
 	// Returns if the parse was successful or not
 	BACKGROUNDHTTPFILEHASH_API bool InitFromString(const FString& StringIn);
 
-	// Looks for a temp filename mapping for the given URL. If one isn't found returns nullptr and does NOT generate one.
-	BACKGROUNDHTTPFILEHASH_API bool FindTempFilenameMappingForURL(const FString& URL, FString& OutTempFilename) const;
-
-	UE_DEPRECATED(5.7, "Please use FindTempFilenameMappingForURL with reference out argument instead")
+	// Looks for a temp filename mapping for the given URL. If one isn't found returns false and does NOT generate one.
+	BACKGROUNDHTTPFILEHASH_API bool FindTempFilenameMappingForURL(const FString& URL, const FString& RequestID, FString& OutTempFilename) const;
+	UE_DEPRECATED(5.8, "Please use FindTempFilenameMappingForURL with RequestID and reference out arguments instead")
 	BACKGROUNDHTTPFILEHASH_API const FString* FindTempFilenameMappingForURL(const FString& URL) const;
 
 	// Looks for a temp filename mapping for the given URL. If one isn't found a new one is generated and returned.
-	BACKGROUNDHTTPFILEHASH_API const FString& FindOrAddTempFilenameMappingForURL(const FString& URL);
+	BACKGROUNDHTTPFILEHASH_API const FString& FindOrAddTempFilenameMappingForURL(const FString& URL, const FString& RequestID);
 
 	// Removes URL mapping
-	BACKGROUNDHTTPFILEHASH_API void RemoveURLMapping(const FString& URL);
+	BACKGROUNDHTTPFILEHASH_API void RemoveURLMapping(const FString& URL, const FString& RequestID);
+	UE_DEPRECATED(5.8, "Please use RemoveURLMapping with RequestID argument instead")
+	BACKGROUNDHTTPFILEHASH_API void RemoveURLMapping(const FString& URL) { RemoveURLMapping(URL, {}); }
 
 	// Looks for a URL mapped to the supplied TempFilename. Nullptr returned if one isn't found
 	BACKGROUNDHTTPFILEHASH_API bool FindMappedURLForTempFilename(const FString& TempFilename, FString& OutMappedURL) const;
@@ -92,7 +93,7 @@ public:
 	// Helper function that returns the file extension used by our BackgroundHTTP temp files
 	static BACKGROUNDHTTPFILEHASH_API const FString& GetTempFileExtension();
 
-	// Helper function that returns a full path representation of hte given TempFilename
+	// Helper function that returns a full path representation of the given TempFilename
 	static BACKGROUNDHTTPFILEHASH_API FString GetFullPathOfTempFilename(const FString& TempFilename);
 
 private:
@@ -106,14 +107,14 @@ private:
 	static BACKGROUNDHTTPFILEHASH_API const FString& GetURLMappingFilePathNoLock();
 
 	// Looks for a temp filename mapping for the given URL. If one isn't found returns nullptr an does NOT generate one.
-	BACKGROUNDHTTPFILEHASH_API const FURLTempFileMapping* FindMappingForURLNoLock(const FString& URL) const;
+	BACKGROUNDHTTPFILEHASH_API const FURLTempFileMapping* FindMappingForURLNoLock(const FString& URL, const FString& RequestID) const;
 
-	// Finds the hash that should be used to refer to this URL. Either finds the hash used in the map to reference the
-	// URLFileMappings entry for this URL or returns the hash we should use (the next valid hash entry) without inserting it into the map.
-	BACKGROUNDHTTPFILEHASH_API FString FindValidFilenameHashForURLNoLock(const FString& URL) const;
+	// Finds the hash that should be used to refer to this URL+RequestID. Either finds the hash used in the map to reference the
+	// URLFileMappings entry for this URL+RequestID or returns the hash we should use (the next valid hash entry) without inserting it into the map.
+	BACKGROUNDHTTPFILEHASH_API FString FindValidFilenameHashForURLNoLock(const FString& URL, const FString& RequestID) const;
 
 	// Creates a hashed Filename with a modifier for the given collision count.
-	static BACKGROUNDHTTPFILEHASH_API FString GenerateHashedFilenameForURLNoLock(const FString& URL, uint32 CollisionCount);
+	static BACKGROUNDHTTPFILEHASH_API FString GenerateHashedFilenameForURLNoLock(const FString& URL, const FString& RequestID, uint32 CollisionCount);
 
 	// Used to make sure that we have called LoadData before any operations that depend on it
 	std::atomic<bool> bHasLoadedURLData;

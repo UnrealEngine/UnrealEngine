@@ -34,7 +34,7 @@ FGenericPlatformBackgroundHttpResponse::FGenericPlatformBackgroundHttpResponse(F
 			if (ContentBuffer.Num() > 0)
 			{
 				const FString RequestURL = HttpRequestIn->GetURL();
-				const FString& FileDestination = FBackgroundHttpModule::Get().GetBackgroundHttpManager()->GetTempFileLocationForURL(RequestURL);
+				const FString& FileDestination = FBackgroundHttpModule::Get().GetBackgroundHttpManager()->GetTempFileLocationForURL(RequestURL, {});
 
 				FFileHelper::SaveArrayToFile(ContentBuffer, *FileDestination);
 				TempContentFilePath = FileDestination;

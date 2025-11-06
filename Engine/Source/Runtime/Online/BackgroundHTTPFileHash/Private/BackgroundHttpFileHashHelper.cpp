@@ -173,11 +173,11 @@ bool FBackgroundHttpFileHashHelper::InitFromStringNoLock(const FString& StringIn
 	return bInitSuccess;
 }
 
-bool FBackgroundHttpFileHashHelper::FindTempFilenameMappingForURL(const FString& URL, FString& OutTempFilename) const
+bool FBackgroundHttpFileHashHelper::FindTempFilenameMappingForURL(const FString& URL, const FString& RequestID, FString& OutTempFilename) const
 {
 	FReadScopeLock _(URLFileMappingsLock);
 
-	const FURLTempFileMapping* FoundMapping = FindMappingForURLNoLock(URL);
+	const FURLTempFileMapping* FoundMapping = FindMappingForURLNoLock(URL, RequestID);
 	if (nullptr != FoundMapping)
 	{
 		OutTempFilename = FoundMapping->TempFilename;
@@ -191,7 +191,7 @@ const FString* FBackgroundHttpFileHashHelper::FindTempFilenameMappingForURL(cons
 {
 	FReadScopeLock _(URLFileMappingsLock);
 
-	const FURLTempFileMapping* FoundMapping = FindMappingForURLNoLock(URL);
+	const FURLTempFileMapping* FoundMapping = FindMappingForURLNoLock(URL, {});
 	if (nullptr != FoundMapping)
 	{
 		return &FoundMapping->TempFilename;
@@ -200,18 +200,18 @@ const FString* FBackgroundHttpFileHashHelper::FindTempFilenameMappingForURL(cons
 	return nullptr;
 }
 
-const FString& FBackgroundHttpFileHashHelper::FindOrAddTempFilenameMappingForURL(const FString& URL)
+const FString& FBackgroundHttpFileHashHelper::FindOrAddTempFilenameMappingForURL(const FString& URL, const FString& RequestID)
 {
 	FWriteScopeLock _(URLFileMappingsLock);
 
-	const FURLTempFileMapping* FoundMapping = FindMappingForURLNoLock(URL);
+	const FURLTempFileMapping* FoundMapping = FindMappingForURLNoLock(URL, RequestID);
 	if (nullptr != FoundMapping)
 	{
 		return (FoundMapping->TempFilename);
 	}
 
 	// Didn't find a valid old one, so lets add it
-	FString Hash = FindValidFilenameHashForURLNoLock(URL);
+	FString Hash = FindValidFilenameHashForURLNoLock(URL, RequestID);
 	FURLTempFileMapping& NewMapping = URLFileMappings.FindOrAdd(Hash);
 	NewMapping.URL = URL;
 	NewMapping.TempFilename = Hash;
@@ -250,9 +250,9 @@ const FString* FBackgroundHttpFileHashHelper::FindMappedURLForTempFilename(const
 	return (nullptr != FoundMapping) ? &(FoundMapping->URL) : nullptr;
 }
 
-const FURLTempFileMapping* FBackgroundHttpFileHashHelper::FindMappingForURLNoLock(const FString& URL) const
+const FURLTempFileMapping* FBackgroundHttpFileHashHelper::FindMappingForURLNoLock(const FString& URL, const FString& RequestID) const
 {
-	FString Hash = FindValidFilenameHashForURLNoLock(URL);
+	FString Hash = FindValidFilenameHashForURLNoLock(URL, RequestID);
 	const FURLTempFileMapping* FoundMapping = URLFileMappings.Find(Hash);
 
 	// We found an already existing entry for the given Hash, so return that temp file mapping
@@ -268,7 +268,7 @@ const FURLTempFileMapping* FBackgroundHttpFileHashHelper::FindMappingForURLNoLoc
 	return nullptr;
 }
 
-FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const FString& URL) const
+FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const FString& URL, const FString& RequestID) const
 {
 	FString HashToReturn;
 
@@ -281,7 +281,7 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 	// in case there is a serious logic error here
 	while (CollisionCount < MaxCollisionsToTry)
 	{
-		const FString Hash = GenerateHashedFilenameForURLNoLock(URL, CollisionCount);
+		const FString Hash = GenerateHashedFilenameForURLNoLock(URL, RequestID, CollisionCount);
 		const FURLTempFileMapping* FoundMapping = URLFileMappings.Find(Hash);
 		const bool bFoundValidMapping = (nullptr != FoundMapping);
 
@@ -291,7 +291,7 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 			// Existing entry was ours so use it
 			if (FoundMapping->URL.Equals(URL, ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogBackgroundHttpFileHash, VeryVerbose, TEXT("Found valid existing URL Temp File Mapping for %s at %s"), *URL, *Hash);
+				UE_LOG(LogBackgroundHttpFileHash, VeryVerbose, TEXT("Found valid existing URL Temp File Mapping for %s and %s at %s"), *URL, *RequestID, *Hash);
 				
 				HashToReturn = Hash;
 				break;
@@ -299,13 +299,13 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 			// The existing entry was not ours, we have a collision and need to move on
 			else
 			{
-				UE_LOG(LogBackgroundHttpFileHash, Log, TEXT("Collision for URL Mapping for %s with %s with hash %s"), *URL, *(FoundMapping->URL), *Hash);
+				UE_LOG(LogBackgroundHttpFileHash, Log, TEXT("Collision for URL Mapping for %s and %s with %s with hash %s"), *URL, *RequestID, *(FoundMapping->URL), *Hash);
 			}
 		}
 		// Data not in our mapping, so its definitely safe to use for this URL
 		else
 		{
-			UE_LOG(LogBackgroundHttpFileHash, Verbose, TEXT("Found valid unused URL Temp File Mapping for %s at %s"), *URL, *Hash);
+			UE_LOG(LogBackgroundHttpFileHash, Verbose, TEXT("Found valid unused URL Temp File Mapping for %s and %s at %s"), *URL, *RequestID, *Hash);
 			HashToReturn = Hash;
 
 			// No need to keep searching as we found a valid result
@@ -318,8 +318,8 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 	// If we didn't manage to find a valid hash above, fallback to our sanitized URL
 	if (HashToReturn.IsEmpty())
 	{
-		const FString TempFilename = FPaths::MakeValidFileName(URL);
-		UE_LOG(LogBackgroundHttpFileHash, Error, TEXT("Unable to find valid temp filename after max collisions for %s! Falling back to using sanitized URL %s. This shouldn't ever be required!"), *URL, *TempFilename);
+		const FString TempFilename = FPaths::MakeValidFileName(URL + RequestID);
+		UE_LOG(LogBackgroundHttpFileHash, Error, TEXT("Unable to find valid temp filename after max collisions for %s and %s! Falling back to using sanitized URL %s. This shouldn't ever be required!"), *URL, *RequestID, *TempFilename);
 		
 		HashToReturn = TempFilename;
 	}
@@ -327,12 +327,12 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 	return MoveTemp(HashToReturn);
 }
 
-FString FBackgroundHttpFileHashHelper::GenerateHashedFilenameForURLNoLock(const FString& URL, uint32 CollisionCount)
+FString FBackgroundHttpFileHashHelper::GenerateHashedFilenameForURLNoLock(const FString& URL, const FString& RequestID, uint32 CollisionCount)
 {
-	const TArray<TCHAR, FString::AllocatorType>& UnderlyingCharData = URL.GetCharArray();
-	const uint32 HashedURL = CityHash32(reinterpret_cast<const char*>(UnderlyingCharData.GetData()), (UnderlyingCharData.Num() * sizeof(TCHAR)));
-
-	return FPaths::MakeValidFileName(FString::Printf(TEXT("%d%d"), HashedURL, CollisionCount));
+	const FString CompleteString = FString::Printf(TEXT("%s|%s"), *URL, *RequestID);
+	const TArray<TCHAR, FString::AllocatorType>& UnderlyingCharData = CompleteString.GetCharArray();
+	const uint32 Hash = CityHash32(reinterpret_cast<const char*>(UnderlyingCharData.GetData()), (UnderlyingCharData.Num() * sizeof(TCHAR)));
+	return FPaths::MakeValidFileName(FString::Printf(TEXT("%d%d"), Hash, CollisionCount));
 }
 
 void FBackgroundHttpFileHashHelper::DeleteURLMappingsWithoutTempFiles()
@@ -358,11 +358,11 @@ void FBackgroundHttpFileHashHelper::DeleteURLMappingsWithoutTempFiles()
 	bIsDirty = true;
 }
 
-void FBackgroundHttpFileHashHelper::RemoveURLMapping(const FString& URL)
+void FBackgroundHttpFileHashHelper::RemoveURLMapping(const FString& URL, const FString& RequestID)
 {
 	FWriteScopeLock _(URLFileMappingsLock);
 
-	const FString Hash = FindValidFilenameHashForURLNoLock(URL);
+	const FString Hash = FindValidFilenameHashForURLNoLock(URL, RequestID);
 	URLFileMappings.Remove(Hash);
 	
 	bIsDirty = true;

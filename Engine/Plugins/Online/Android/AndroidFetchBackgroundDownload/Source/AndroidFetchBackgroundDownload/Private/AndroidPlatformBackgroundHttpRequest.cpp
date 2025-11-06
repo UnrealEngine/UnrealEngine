@@ -109,7 +109,7 @@ FString FAndroidPlatformBackgroundHttpRequest::GetDestinationLocation() const
 	if (URLList.Num() > 0)
 	{
 		const FString FirstURL = URLList[0];
-		return FBackgroundHttpModule::Get().GetBackgroundHttpManager()->GetTempFileLocationForURL(FirstURL);
+		return FBackgroundHttpModule::Get().GetBackgroundHttpManager()->GetTempFileLocationForURL(FirstURL, GetRequestID());
 	}
 
 	return TEXT("");

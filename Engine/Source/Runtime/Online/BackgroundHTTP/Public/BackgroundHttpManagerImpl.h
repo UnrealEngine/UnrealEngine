@@ -41,7 +41,7 @@ public:
 	BACKGROUNDHTTP_API virtual void SetMaxActiveDownloads(int MaxActiveDownloads) override;
 
 	
-	BACKGROUNDHTTP_API virtual FString GetTempFileLocationForURL(const FString& URL) override;
+	BACKGROUNDHTTP_API virtual FString GetTempFileLocationForURL(const FString& URL, const FString& RequestID) override;
 	
 	BACKGROUNDHTTP_API virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void SetCellularPreference(int32 Value) override {}

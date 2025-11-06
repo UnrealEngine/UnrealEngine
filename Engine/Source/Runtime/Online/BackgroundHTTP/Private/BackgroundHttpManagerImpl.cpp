@@ -343,7 +343,7 @@ void FBackgroundHttpManagerImpl::CleanUpDataAfterCompletingRequest(const FBackgr
 	const TArray<FString>& URLList = Request->GetURLList();
 	for (const FString& URL : URLList)
 	{
-		OurFileHashHelper->RemoveURLMapping(URL);
+		OurFileHashHelper->RemoveURLMapping(URL, Request->GetRequestID());
 	}
 }
 
@@ -390,7 +390,7 @@ bool FBackgroundHttpManagerImpl::CheckForExistingCompletedDownload(const FBackgr
 	for (const FString& URL : URLList)
 	{
 		FString FoundTempFilename = {};
-		if (GetFileHashHelper()->FindTempFilenameMappingForURL(URL, FoundTempFilename))
+		if (GetFileHashHelper()->FindTempFilenameMappingForURL(URL, Request->GetRequestID(), FoundTempFilename))
 		{
 			const FString& FileDestination = FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(FoundTempFilename);
 			if (PlatformFile.FileExists(*FileDestination))
@@ -479,11 +479,11 @@ void FBackgroundHttpManagerImpl::ActivatePendingRequests()
 	}
 }
 
-FString FBackgroundHttpManagerImpl::GetTempFileLocationForURL(const FString& URL)
+FString FBackgroundHttpManagerImpl::GetTempFileLocationForURL(const FString& URL, const FString& RequestID)
 {
 	if (ensureAlwaysMsgf(IsInGameThread(), TEXT("Should only call GetTempFileLocationForURL from the GameThread as this is not thread-safe otherwise!")))
 	{
-		const FString& TempLocation = GetFileHashHelper()->FindOrAddTempFilenameMappingForURL(URL);
+		const FString& TempLocation = GetFileHashHelper()->FindOrAddTempFilenameMappingForURL(URL, RequestID);
 		return FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(TempLocation);
 	}
 	

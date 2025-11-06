@@ -65,10 +65,12 @@ public:
 	virtual void SetMaxActiveDownloads(int MaxActiveDownloads) = 0;
 
 	/**
-	 * Function that returns an FString fullpath where we would expect the given URL's temp file to be located
+	 * Function that returns an FString fullpath where we would expect the given URL's temp part of the given RequestID to be located
 	 *
 	 */
-	virtual FString GetTempFileLocationForURL(const FString& URL) = 0;
+	virtual FString GetTempFileLocationForURL(const FString& URL, const FString& RequestID) = 0;
+	UE_DEPRECATED(5.8, "Please use GetTempFileLocationForURL with added RequestID argument instead")
+	FString GetTempFileLocationForURL(const FString& URL) { return GetTempFileLocationForURL(URL, {}); }
 	
 	/**
 	 * Function that cleans up any persistent data after we have completed a reqeust.
