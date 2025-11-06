@@ -18,7 +18,7 @@
 FSwarmService::FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	ServiceProvider(InServiceProvider)
 {
-	LaunchGetSwarmURLTask();
+	GetSwarmURLTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" });
 	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([this](TArray<TSharedPtr<FUserData>>& InUsers, TArray<TSharedPtr<FString>>& InGroups) {
 		Users = &InUsers;
 		Groups = &InGroups;
@@ -283,25 +283,20 @@ void FSwarmService::UpdateReviewDescription(const TDelegate<void(bool)>& OnCompl
 
 }
 
-void FSwarmService::LaunchGetSwarmURLTask()
+FString FSwarmService::ReviewsURL()
 {
-	GetSwarmURLTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" },
-		FOnSCCCommandComplete::CreateLambda(
-		[this](const FSCCommand& Cmd)
+	if (GetSwarmURLTask.IsValid())
+	{
+		TSharedRef<FSCCommand> Cmd = GetSwarmURLTask.GetResult();
+		if (Cmd->bSuccess && Cmd->Values.Num() > 0)
 		{
-			if (Cmd.bSuccess && Cmd.Values.Num() > 0)
+			if (const FString* Value = Cmd->Values[0].Find(TEXT("value")))
 			{
-				if (const FString* Value = Cmd.Values[0].Find(TEXT("value")))
-				{
-					SwarmURL = *Value;
-				}
+				SwarmURL = *Value;
 			}
-		}));
-}
-
-FString FSwarmService::ReviewsURL() const
-{
-	GetSwarmURLTask.Wait();
+		}
+		GetSwarmURLTask = {};
+	}
 	return SwarmURL.IsEmpty() ? FString{} : SwarmURL / TEXT("api/v9/reviews");
 }
 

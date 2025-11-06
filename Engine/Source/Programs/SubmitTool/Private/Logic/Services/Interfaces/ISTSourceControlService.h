@@ -125,26 +125,40 @@ public:
 	virtual const FAuthTicket& GetAuthTicket() = 0;
 	virtual bool IsBusy() const = 0;
 
-	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback = nullptr)
+	// Runs the command in a task thread and the provided callback in a dependent GT task.
+	// Note: The return type should be changed to void to prevent the caller from waiting on the GT task.
+	UE::Tasks::FTask RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback)
 	{
 		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
-		UE::Tasks::TTask<TSharedRef<FSCCommand>> CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
+		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
+		{
+			Command->bSuccess = RunCommandInternal(*Command);
+		});
+
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("RunP4Command_%s_Callback"), *Command->Command));
+			InCompleteCallback.Execute(*Command);
+		}, CommandTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	}
+
+	// Runs the command in a task thread, calling GetResult() will wait until the task is completed and return the command data.
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs)
+	{
+		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
 			return Command;
 		});
+	}
 
-		// launch a dependent task to run the callback on the GT
-		if (InCompleteCallback.IsBound())
-		{
-			return UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("RunP4Command_%s_Callback"), *Command->Command));
-				InCompleteCallback.Execute(*Command);
-				return Command;
-			}, CommandTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-		}
-		return CommandTask;
+	// Runs the command synchronously and returns the command data
+	FSCCommand RunSyncCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs)
+	{
+		FSCCommand Command(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
+		Command.bSuccess = RunCommandInternal(Command);
+		return MoveTemp(Command);
 	}
 
 protected:
