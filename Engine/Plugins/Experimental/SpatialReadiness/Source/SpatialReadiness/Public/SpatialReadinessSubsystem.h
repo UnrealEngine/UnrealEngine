@@ -47,7 +47,7 @@ public:
 	const FSpatialReadinessSimCallback* GetSimCallback() const { return SimCallback; }
 #endif
 
-#if ENABLE_DRAW_DEBUG
+#if WITH_EDITOR
 	FDelegateHandle OnDebugDrawDelegateHandle;
 	void OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController);
 #endif
