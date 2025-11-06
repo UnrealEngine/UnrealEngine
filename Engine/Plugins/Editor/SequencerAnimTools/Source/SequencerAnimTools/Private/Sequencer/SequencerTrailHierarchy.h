@@ -5,6 +5,7 @@
 #include "TrailHierarchy.h"
 #include "ISequencer.h"
 #include "Tools/EvaluateSequencerTools.h"
+#include "UnrealWidgetFwd.h"
 
 namespace UE::SequencerAnimTools { class FTrail; }
 namespace UE::SequencerAnimTools { class FTrailEvaluateTimes; }
@@ -21,6 +22,12 @@ class UMovieSceneControlRigParameterTrack;
 class UMovieSceneControlRigParameterSection;
 class UControlRig;
 struct FRigHierarchyContainer;
+
+
+namespace UE::Widget
+{
+	enum EWidgetMode;
+};
 namespace UE
 {
 namespace SequencerAnimTools
@@ -123,6 +130,9 @@ public:
 private:
 	//cached guid to check for updates
 	FGuid LastValidMovieSceneGuid;
+	// for offset mode
+	UE::Widget::EWidgetMode SavedWidgetMode;
+	ECoordSystem SavedCoordSystem;
 protected: //callbacks
 	void ClearSelection(); 
 	void RegisterMotionTrailOptionDelegates();
@@ -135,6 +145,7 @@ protected: //callbacks
 	void OnPutPinnedInSpace(FGuid InGuid, AActor* InActor, FName InComponentName);
 	void OnSetLinearColor(FGuid InGuid, FLinearColor Color);
 	void OnSetHasOffset(FGuid InGuid, bool bOffset);
+
 };
 
 

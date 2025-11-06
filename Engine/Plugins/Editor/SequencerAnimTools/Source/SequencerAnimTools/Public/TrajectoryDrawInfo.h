@@ -74,7 +74,7 @@ private:
 // Holds set of currently calculating frames
 struct FCurrentFramesInfo
 {
-	void SetViewRange(const TRange<FFrameNumber>& InViewRange);
+	void SetViewRange(const TRange<FFrameNumber>& InViewRange, bool bInViewRangeIsEvalRange);
 	void SetUpFrameTimes(const TRange<FFrameNumber>& InEvalFrameRange, const FFrameNumber& InFrameStep);
 	void AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes, const FFrameNumber& InFrameNumber);
 	const TArray<int32>& IndicesToCalculate() const;

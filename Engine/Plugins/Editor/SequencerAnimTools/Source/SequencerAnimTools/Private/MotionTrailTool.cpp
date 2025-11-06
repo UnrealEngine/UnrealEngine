@@ -307,19 +307,22 @@ void UMotionTrailTool::GizmoTransformChanged(UTransformProxy* Proxy, FTransform 
 	}
 	GizmoTransform = Transform;
 	FTransform Diff = Transform.GetRelativeTransform(StartDragTransform);
-	FVector LocationDiff = GizmoTransform.GetLocation() - StartDragTransform.GetLocation();
-	for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	if (Diff.Equals(FTransform::Identity, UE_KINDA_SMALL_NUMBER) == false)
 	{
-		FVector WidgetLocation = Transform.GetLocation();
-		const bool bShiftIsDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-		bool bIsHandled = TrailHierarchy->ApplyDelta(LocationDiff, Diff.GetRotation().Rotator(), WidgetLocation, bShiftIsDown);
-		if (bIsHandled)
+		FVector LocationDiff = GizmoTransform.GetLocation() - StartDragTransform.GetLocation();
+		for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
 		{
-			bManipulatorMadeChange = true;
+			FVector WidgetLocation = Transform.GetLocation();
+			const bool bShiftIsDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+			bool bIsHandled = TrailHierarchy->ApplyDelta(LocationDiff, GizmoTransform.GetRotation().Rotator(), WidgetLocation, bShiftIsDown);
+			if (bIsHandled)
+			{
+				bManipulatorMadeChange = true;
+			}
 		}
+		StartDragTransform = Transform;
+		UpdateGizmoLocation();
 	}
-	StartDragTransform = Transform;
-	UpdateGizmoLocation();
 
 }
 
@@ -375,24 +378,33 @@ void UMotionTrailTool::UpdateGizmoLocation()
 	{
 		FVector NewGizmoLocation(0., 0., 0.);
 		int NumSelected = 0;
+		TOptional<FQuat> NewRotation;
+		FQuat LocalRotation;
 		for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
 		{
 			FVector Location;
-			bool bIsHandled = TrailHierarchy->IsAnythingSelected(Location);
+			
+			bool bIsHandled = TrailHierarchy->IsAnythingSelected(Location,LocalRotation);
 			if (bIsHandled)
 			{
 				NewGizmoLocation += Location;
+				if (NewRotation.IsSet() == false)
+				{
+					NewRotation = LocalRotation;
+				}
 				++NumSelected;
 			}
 		}
 		if (NumSelected > 0)
 		{
 			NewGizmoLocation /= (double)NumSelected;
+			LocalRotation = NewRotation.GetValue();
 		}
-		return NewGizmoLocation;
+		return TPair<FVector, FQuat>(NewGizmoLocation, LocalRotation);
 	};
-	
-	GizmoTransform.SetLocation(GetNewLocation());
+	TPair<FVector, FQuat> LocRot = GetNewLocation();
+	GizmoTransform.SetLocation(LocRot.Key);
+	GizmoTransform.SetRotation(LocRot.Value);;
 
 	if (TransformGizmo)
 	{

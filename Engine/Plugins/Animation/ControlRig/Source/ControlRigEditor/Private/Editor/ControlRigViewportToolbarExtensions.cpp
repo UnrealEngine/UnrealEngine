@@ -128,7 +128,7 @@ void CreatePinnedMenuDelegate(UToolMenu* SubMenu, UMotionTrailToolOptions* Setti
 		LOCTEXT("OffsetLabelTooltip", "Toggle offset on selects the curve in the viewport, and allows you to move it like shift select does. Toggling it off will remove any offset."),
 		FSlateIcon(),
 		OffsetAction,
-		EUserInterfaceActionType::ToggleButton
+		EUserInterfaceActionType::Check
 	);
 	Section.AddEntry(OffsetEntry);
 
@@ -142,7 +142,7 @@ void CreatePinnedMenuDelegate(UToolMenu* SubMenu, UMotionTrailToolOptions* Setti
 		LOCTEXT("SpaceLabelTooltip", "Toggling on space will put you into eye drop selection mode to pick the scene compponent/socket that you want to have this trail in. Toggling it off puts it back in world space."),
 		FSlateIcon(),
 		SpaceAction,
-		EUserInterfaceActionType::ToggleButton
+		EUserInterfaceActionType::Check
 	);
 	Section.AddEntry(SpaceEntry);
 }
@@ -205,7 +205,7 @@ TSharedRef<SWidget> CreateFramesBeforeWidget(UMotionTrailToolOptions* Settings)
 						.Padding(FMargin(1.0f))
 						[
 							SNew(SSpinBox<int32>)
-								.IsEnabled_Lambda([Settings]() { return !Settings->bShowFullTrail; })
+								.IsEnabled_Lambda([Settings]() { return (Settings->MotionTrailRange == EMotionTrailRange::SpecifiedRange); })
 								.MinValue(0)
 								.MaxValue(100)
 								.MinDesiredWidth(50)
@@ -260,7 +260,7 @@ TSharedRef<SWidget> CreateFramesAfterWidget(UMotionTrailToolOptions* Settings)
 						.Padding(FMargin(1.0f))
 						[
 							SNew(SSpinBox<int32>)
-								.IsEnabled_Lambda([Settings]() { return !Settings->bShowFullTrail; })
+								.IsEnabled_Lambda([Settings]() { return (Settings->MotionTrailRange == EMotionTrailRange::SpecifiedRange);  })
 								.MinValue(0)
 								.MaxValue(100)
 								.MinDesiredWidth(50)
@@ -608,10 +608,16 @@ TSharedRef<SWidget> CreateTrailColorWidget(UMotionTrailToolOptions* Settings, FN
 	// clang-format on
 }
 
-FToolMenuEntry CreateTrailColor(UMotionTrailToolOptions* Settings, FName PropertyName)
+FToolMenuEntry CreateTrailColor(UMotionTrailToolOptions* Settings, FName PropertyName, FName Label, FName ToolTip)
 {
-	FText Text = FText::FromString(PropertyName.ToString());
-	FToolMenuEntry Entry = FToolMenuEntry::InitWidget(PropertyName, CreateTrailColorWidget(Settings, PropertyName), Text);
+	FText Text = FText::FromString(Label.ToString());
+	FText TooltipTex = FText::FromString(ToolTip.ToString());
+	
+	constexpr bool bNoIndent = false;
+	constexpr bool bSearchable = true;
+	constexpr bool bNoPadding = false;
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget(PropertyName, CreateTrailColorWidget(Settings, PropertyName), Text, bNoIndent, bSearchable,
+		bNoPadding,TooltipTex);
 
 	return Entry;
 }
@@ -670,9 +676,9 @@ TSharedRef<SWidget> CreatePropertyWidget(UObject* Settings, FName PropertyName)
 }
 
 template<typename NumericType>
-FToolMenuEntry CreateProperty(UObject* Settings, FName PropertyName)
+FToolMenuEntry CreateProperty(UObject* Settings, FName PropertyName, FName Label)
 {
-	FText Text = FText::FromString(PropertyName.ToString());
+	FText Text = FText::FromString(Label.ToString());
 	FToolMenuEntry Entry = FToolMenuEntry::InitWidget(PropertyName, CreatePropertyWidget<NumericType>(Settings, PropertyName), Text);
 
 	return Entry;
@@ -744,46 +750,75 @@ void CreateAdvancedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settin
 	}
 	{
 		const FName DoubleProperty("KeySize");
-		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty));
+		const FName Label("Key Size");
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
 	}
 
 	{
 		const FName DoubleProperty("MarkSize");
-		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty));
+		const FName Label("Mark Size");
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
 	}
 	{
 		const FName DoubleProperty("TrailThickness");
-		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty));
+		const FName Label("Trail Thickness");
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
 	}
 
 	FToolMenuSection& ColorSettings = InSubMenu->AddSection("ColorSettings", LOCTEXT("ColorSettings", "Color Settings"));
 	{
 		const FName ColorProperty("DefaultColor");
-		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+		const FName Label("Default Color");
+		const FName Tooltip("Color for default style");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
 	}
 	{
 		const FName ColorProperty("TimePreColor");
-		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+		const FName Label("Time Previous Color");
+		const FName Tooltip("Color before current time for time style");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
 	}
 	{
 		const FName ColorProperty("TimePostColor");
-		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+		const FName Label("Time Post Color");
+		const FName Tooltip("Color after current time for time style");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
 	}
 	{
 		const FName ColorProperty("DashPreColor");
-		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+		const FName Label("Dash Previous Color");
+		const FName Tooltip("Previous Color for dash style");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
 	}
 	{
 		const FName ColorProperty("DashPostColor");
-		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+		const FName Label("Dash Post Color");
+		const FName Tooltip("Next Color for dash style");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
 	}
 	{
 		const FName ColorProperty("KeyColor");
-		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+		const FName Label("Key Color");
+		const FName Tooltip("Color for keys");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
 	}
 	{
 		const FName ColorProperty("SelectedKeyColor");
-		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+		const FName Label("Selected Key Color");
+		const FName Tooltip("Color for selected keys");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
+	}
+	{
+		const FName ColorProperty("MarkColor");
+		const FName Label("Mark Color");
+		const FName Tooltip("Color for marks");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
+	}
+	{
+		const FName ColorProperty("CurrentFrameMarkColor");
+		const FName Label("Current Mark Color");
+		const FName Tooltip("Color for mark at current frame");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty, Label, Tooltip));
 	}
 
 	FToolMenuSection& PinSettings = InSubMenu->AddSection("PinSettings", LOCTEXT("PinSettings", "Pin Settings"));
@@ -811,23 +846,53 @@ void CreateMotionTrailMenu(UToolMenu* InMenu)
 		Action.ExecuteAction = FExecuteAction::CreateLambda(
 			[Settings]() -> void
 			{
-				Settings->bShowFullTrail = !Settings->bShowFullTrail;
-				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowFullTrail)));
+				Settings->MotionTrailRange = EMotionTrailRange::PlaybackRange;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, MotionTrailRange)));
 				Settings->PostEditChangeProperty(Event);
 			}
 		);
 		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
 			[Settings]() -> ECheckBoxState
 			{
-				return Settings->bShowFullTrail ? ECheckBoxState::Checked
+				return (Settings->MotionTrailRange == EMotionTrailRange::PlaybackRange) ? ECheckBoxState::Checked
 					: ECheckBoxState::Unchecked;
 			}
 		);
 
 		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-			"FullTrail",
-			LOCTEXT("FullTrailLabel", "Full trail"),
-			LOCTEXT("FullTrailTooltip", "Show full trail"),
+			"PlaybackRange",
+			LOCTEXT("PlaybackRangeLabel", "Playback Range"),
+			LOCTEXT("PlaybackRangeTooltip", "Show full trail along playback range"),
+			FSlateIcon(),
+			Action,
+			EUserInterfaceActionType::RadioButton
+		);
+		PathModeSection.AddEntry(Entry);
+	}
+	//show selected
+	{
+		FUIAction Action;
+
+		Action.ExecuteAction = FExecuteAction::CreateLambda(
+			[Settings]() -> void
+			{
+				Settings->MotionTrailRange = EMotionTrailRange::SelectionRange;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, MotionTrailRange)));
+				Settings->PostEditChangeProperty(Event);
+			}
+		);
+		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+			[Settings]() -> ECheckBoxState
+			{
+				return (Settings->MotionTrailRange == EMotionTrailRange::SelectionRange) ? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			}
+		);
+
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+			"SelectionRange",
+			LOCTEXT("SelectionRangeLabel", "Selection Range"),
+			LOCTEXT("FullTrailTooltip", "Show trail in the selection range"),
 			FSlateIcon(),
 			Action,
 			EUserInterfaceActionType::RadioButton
@@ -841,15 +906,15 @@ void CreateMotionTrailMenu(UToolMenu* InMenu)
 		Action.ExecuteAction = FExecuteAction::CreateLambda(
 			[Settings]() -> void
 			{
-				Settings->bShowFullTrail = !Settings->bShowFullTrail;
-				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowFullTrail)));
+				Settings->MotionTrailRange = EMotionTrailRange::SpecifiedRange;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, MotionTrailRange)));
 				Settings->PostEditChangeProperty(Event);
 			}
 		);
 		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
 			[Settings]() -> ECheckBoxState
 			{
-				return Settings->bShowFullTrail == false ? ECheckBoxState::Checked
+				return Settings->MotionTrailRange == EMotionTrailRange::SpecifiedRange ? ECheckBoxState::Checked
 					: ECheckBoxState::Unchecked;
 			}
 		);
@@ -1211,7 +1276,8 @@ void CreateAxisOnSelectionMenu(UToolMenu* AnimationShowFlagsSubmenu, FToolMenuSe
 				Submenu->FindOrAddSection("AxisOnSelection", LOCTEXT("AxisOnSelectionLabel", "Axis On Selection"));
 
 			const FName DoubleProperty("AxisScale");
-			FToolMenuEntry NumericEntry = CreateProperty<float>(Settings, DoubleProperty);
+			const FName Label("Axis Scale");
+			FToolMenuEntry NumericEntry = CreateProperty<float>(Settings, DoubleProperty, Label);
 
 			AxisOnSelection.AddEntry(NumericEntry);
 		}

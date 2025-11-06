@@ -105,21 +105,19 @@ bool FFrameCalculator::CalculateIndices()
 		CurrentRange = 0;
 		return true;
 	}
-	if (CurrentBucket >= 0)
+	if (CurrentBucket == -1 && MustHaveIndices.Num() > 0)
 	{
-		for (int32 Index = 0; Index < IndicesToCalculatePerBucket; ++Index)
-		{
-			const int32 CalculatedIndex = CurrentRangeStartIndex + CurrentBucket + (Index * NumOfBuckets);
-			if (CalculatedIndex <= CurrentRangeEndIndex) //can go over
-			{
-				IndicesToCalculate.Add(CalculatedIndex);
-			}
-		}
-		IndicesToCalculate.Add(MustHaveIndices[MustHaveIndices.Num() -1]);
+		IndicesToCalculate.Append(MustHaveIndices);
+		++CurrentBucket;
 	}
-	else
+
+	for (int32 Index = 0; Index < IndicesToCalculatePerBucket; ++Index)
 	{
-		IndicesToCalculate = MustHaveIndices;
+		const int32 CalculatedIndex = CurrentRangeStartIndex + CurrentBucket + (Index * NumOfBuckets);
+		if (CalculatedIndex <= CurrentRangeEndIndex) //can go over
+		{
+			IndicesToCalculate.Add(CalculatedIndex);
+		}
 	}
 	++CurrentBucket;
 	if (CurrentBucket > NumOfBuckets)
@@ -139,11 +137,10 @@ bool FFrameCalculator::CalculateIndices()
 *
 **********************************************************************************/
 
-void FCurrentFramesInfo::SetViewRange(const TRange<FFrameNumber>& InViewRange)
+void FCurrentFramesInfo::SetViewRange(const TRange<FFrameNumber>& InViewRange, bool bInViewRangeIsEvalRange)
 {
 	ViewRange = InViewRange;
-	bViewRangeIsEvalRange = (CurrentFrameTimes.StartFrame == ViewRange.GetLowerBoundValue() &&
-		CurrentFrameTimes.EndFrame == ViewRange.GetUpperBoundValue());
+	bViewRangeIsEvalRange = bInViewRangeIsEvalRange;
 }
 void FCurrentFramesInfo::SetUpFrameTimes(const TRange<FFrameNumber>& InEvalFrameRange, const FFrameNumber& InFrameStep)
 {

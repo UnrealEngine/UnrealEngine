@@ -24,6 +24,15 @@ enum class EMotionTrailTrailStyle : uint8
 	HeatMap = 3
 };
 
+UENUM(BlueprintType)
+enum class EMotionTrailRange : uint8
+{
+	PlaybackRange = 0,
+	SelectionRange = 1,
+	SpecifiedRange = 2,
+	//to do TimeBookmark = 3
+};
+
 
 // TODO: option to make tick size proportional to distance from camera to get a sense of perspective and scale
 UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
@@ -41,7 +50,10 @@ public:
 		, TimePostColor(.85, 0.25, 0.1)
 		, DashPreColor(0.2, 0.9, 0.3)
 		, DashPostColor(0.7, 0.2, 0.7)
-		, bShowFullTrail(true)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		, bShowFullTrail(false) //deprecrated 5.8
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, MotionTrailRange(EMotionTrailRange::PlaybackRange)
 		, TrailThickness(0.0f)
 		, FramesBefore(10)
 		, FramesAfter(10)
@@ -53,6 +65,7 @@ public:
 		, KeySize(3.0f)
 		, bShowMarks(false)
 		, MarkColor(0.25,1.0,0.15)
+		, CurrentFrameMarkColor(0.4, 0.9, 0.1)
 		, MarkSize(5.0)
 		, MaxNumberPinned(10)
 		, bLockMarksToFrames_DEPRECATED(true)
@@ -91,20 +104,23 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = AdvancedDisplay)
 	FLinearColor DashPostColor;
 
-	/** Whether or not to show the full motion trail */
-	UPROPERTY(EditAnywhere, Category = Trail);
+	UE_DEPRECATED(5.8, "Use Motion Trail Range")
 	bool bShowFullTrail;
+
+	/** The time range to draw the trail */
+	UPROPERTY(EditAnywhere, Config, Category = Trail);
+	EMotionTrailRange MotionTrailRange;
 
 	/* The thickness of the motion trail */
 	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (ClampMin = "0.0"))
 	double TrailThickness;
 
 	/** The number of frames to draw before the start of the trail. Requires not showing the full trail */
-	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "!bShowFullTrail", ClampMin = "0"))
+	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "MotionTrailRange == EMotionTrailRange::SpecifiedRange", ClampMin = "0"))
 	int32 FramesBefore;
 
 	/** The number of frames to draw after the end of the trail. Requires not showing the full trail */
-	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "!bShowFullTrail", ClampMin = "0"))
+	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "MotionTrailRange == EMotionTrailRange::SpecifiedRange", ClampMin = "0"))
 	int32 FramesAfter;
 
 	/** No longer exposed and clamped to 1 The number of evaluations per frame */
@@ -137,6 +153,10 @@ public:
 	/** The color of the marks */
 	UPROPERTY(EditAnywhere, Config, Category = Marks)
 	FLinearColor MarkColor;
+
+	/** The color of the Current Frame mark color */
+	UPROPERTY(EditAnywhere, Config, Category = Marks)
+	FLinearColor CurrentFrameMarkColor;
 
 	/** The size of the marks */
 	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))

@@ -76,16 +76,16 @@ public:
 	virtual void UpdateFinished(const TRange<FFrameNumber>& UpdatedRange, const TArray<int32>& IndicesToCalcluate, bool bDoneCalculating) override;
 	virtual void AddImportantTimes(TSet<FFrameNumber>& InOutImportantTimes) override;
 	virtual FTransform GetOffsetTransform() const override { return OffsetTransform; }
-	virtual void ClearOffsetTransform();
-	virtual void SetOffsetMode(); 
+	virtual void ClearOffsetTransform() override;
+	virtual void SetOffsetMode() override;
+	virtual bool GetOffsetMode() const override;
 
-	virtual FTransform GetParentSpaceTransform() const;
+	virtual FTransform GetParentSpaceTransform() const override;
 	virtual void SetSpace(AActor* InActor, const FName& InComponentName) override;
 	virtual void ClearSpace() override { ParentSpace.ClearSpace(); 	ClearCachedData();}
 	virtual void ClearCachedData() override;
 	virtual void ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo, bool bIsEvaluating, bool bIsPinned) override;
-	virtual void ActorChanged(AActor* InActor);
-	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy);
+	virtual void ActorChanged(AActor* InActor) override;
 
 	virtual void Render(const FGuid& Guid, const FSceneView* View,  FPrimitiveDrawInterface* PDI, bool bTrailIsEvaluating) override;
 	virtual void RenderEvaluating(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
@@ -93,7 +93,7 @@ public:
 
 	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) override;
 	virtual bool IsAnythingSelected() const override;
-	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const override;
+	virtual bool IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation)const override;
 	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions)const override;
 	virtual bool IsTrailSelected() const override;
 	virtual bool StartTracking() override;
@@ -114,6 +114,9 @@ public:
 
 	// End FTrail interface
 	
+	// New Virtuals
+	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy);
+
 	TSharedPtr<ISequencer> GetSequencer() const { return WeakSequencer.Pin(); }
 	FGuid GetCachedHierarchyGuid() const { return CachedHierarchyGuid; }
 	UMovieSceneSection* GetSection() const;
@@ -138,11 +141,13 @@ protected:
 	virtual void CheckAndUpdateObjects();
 	static TArray<UObject*> GetBoundObjects(TSharedPtr<ISequencer>& InSequencerPtr, const FGuid& InGuid);
 
+	void CalculateUpdatedOffset();
 protected:
 	//some interactive states/modes
 	bool bIsSelected;
 	bool bIsOffsetMode;
 	FVector SelectedPos;
+	FQuat SelectedRotation;
 	bool bIsTracking; 
 	TOptional<bool> bSetShowWidget;
 
@@ -165,7 +170,11 @@ protected:
 	UE::AIE::FSequencerTransformDependencies TransformDependencies;
 
 	FTransform OffsetTransform;
+	//transforms calculated from evaluating control rigs and actors
+	TSharedPtr<UE::AIE::FArrayOfTransforms> CalculatedArrayOfTransforms;
+	//calculated transforms plus any offset + parent
 	TSharedPtr<UE::AIE::FArrayOfTransforms> ArrayOfTransforms;
+	//parent space transforms (optional)
 	TSharedPtr<UE::AIE::FArrayOfTransforms> ParentArrayOfTransforms;
 	const FCurrentFramesInfo* CurrentFramesInfo;
 
@@ -265,7 +274,7 @@ private:
 
 	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) override;
 	virtual bool IsAnythingSelected() const override;
-	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const override;
+	virtual bool IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation)const override;
 
 protected:
 

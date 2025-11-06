@@ -115,8 +115,8 @@ public:
 	virtual bool BoxSelect(FBox& InBox, bool InSelect = true);
 	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect = true) ;
 
-	//Get calculated center of all selections into one position, return false if not selected
-	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const;
+	//Get calculated center of all selections into one position and rotation, return false if not selected
+	virtual bool IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation)const;
 	//Get each selected item's position, return false if not selected. if bAllPositions is true it will get all selected positions from each trail, otherwise will be the average
 	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions, bool bAllPositions = false) const;
 	virtual bool IsAnythingSelected() const;

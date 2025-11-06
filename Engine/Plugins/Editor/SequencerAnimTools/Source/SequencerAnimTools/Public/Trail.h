@@ -132,12 +132,13 @@ public:
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) {};
 	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) { return false; }
 	virtual bool IsAnythingSelected() const { return false; }
-	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const { return false;}
+	virtual bool IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation)const { return false;}
 	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions)const { return false; }
 	virtual bool IsTrailSelected() const { return false; }
 	virtual bool BoxSelect(FBox& InBox, bool InSelect = true) {return false;}
 	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect = true)  { return false; }
 	virtual void SetOffsetMode() {};
+	virtual bool GetOffsetMode() const {return false;}
 	virtual bool StartTracking() { return false; }
 	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) { return false; }
 	virtual bool EndTracking() { return false; }

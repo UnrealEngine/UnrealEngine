@@ -220,7 +220,7 @@ public:
 
 	bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click);
 	void StartDragging() {};
-	bool IsSelected(FVector& OutVectorPosition) const;
+	bool IsSelected(FVector& OutVectorPosition, FQuat& OutRotation) const;
 	void GetSelectedKeyPositions(TArray<FVector>& OutPositions) const;
 	bool IsSelected() const;
 	void OnSectionChanged();

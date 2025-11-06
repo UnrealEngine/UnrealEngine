@@ -100,16 +100,16 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 
 void FMotionTraiMovieScenelKeyTool::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
-	return;
-	
+	return;	
 }
 
-bool FMotionTraiMovieScenelKeyTool::IsSelected(FVector& OutVectorPosition) const
+bool FMotionTraiMovieScenelKeyTool::IsSelected(FVector& OutVectorPosition, FQuat& OutRotation) const
 {
 	if (CachedSelection.Num() > 0)
 	{
 		UpdateSelectedKeysTransform();
 		OutVectorPosition = SelectedKeysTransform.GetLocation();
+		OutRotation = SelectedKeysTransform.GetRotation();
 		return true;
 	}
 	return false;
@@ -185,6 +185,8 @@ void FMotionTraiMovieScenelKeyTool::UpdateSelectedKeysTransform() const
 {
 	if (CachedSelection.Num() > 0)
 	{
+
+		TOptional<FQuat> NewRotation;
 		const FTransform OffsetTransform = FTransform::Identity;//OwningTrail->GetOffsetTransform();
 		const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
 		FVector NewGizmoLocation = FVector::ZeroVector;
@@ -192,9 +194,14 @@ void FMotionTraiMovieScenelKeyTool::UpdateSelectedKeysTransform() const
 		{
 			const FTransform Transform = KeyInfo->Transform * OffsetTransform * ParentSpaceTransform;
 			NewGizmoLocation += Transform.GetLocation();
+			if (NewRotation.IsSet() == false)
+			{
+				NewRotation = Transform.GetRotation();
+			}
 		}
 		NewGizmoLocation /= (double)CachedSelection.Num();
 		SelectedKeysTransform.SetLocation(NewGizmoLocation);
+		SelectedKeysTransform.SetRotation(NewRotation.GetValue());
 	}
 }
 

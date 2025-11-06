@@ -149,13 +149,25 @@ void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 				GuidTrailPair.Value->GetTickPointsForDisplay(Transform, *CurrentFramesInfo, false, Marks, MarkNormals);
 				if (Marks.Num() > 0)
 				{
+					FColorState ColorState;
+					ColorState.Setup(OwningHierarchy);
 					const FLinearColor Color = UMotionTrailToolOptions::GetTrailOptions()->MarkColor;
+					const FLinearColor CurrentFrameMarkColor = UMotionTrailToolOptions::GetTrailOptions()->CurrentFrameMarkColor;
 					for (int32 Idx = 0; Idx < Marks.Num(); Idx++)
 					{
+						const FFrameNumber Frame = CurrentFramesInfo->CurrentFrameTimes.CalculateFrame(Idx);
+
 						const FVector2D StartPoint = Marks[Idx] - MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
 						const FVector2D EndPoint = Marks[Idx] + MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
 						FCanvasLineItem LineItem = FCanvasLineItem(StartPoint, EndPoint);
-						LineItem.SetColor(Color);
+						if (ColorState.SequencerTime != Frame)
+						{
+							LineItem.SetColor(Color);
+						}
+						else
+						{
+							LineItem.SetColor(CurrentFrameMarkColor);
+						}
 						Canvas->DrawItem(LineItem);
 					}
 				}
@@ -363,17 +375,24 @@ bool FTrailHierarchy::IsAnythingSelected() const
 	return false;
 }
 
-bool FTrailHierarchy::IsAnythingSelected(FVector& OutVectorPosition) const
+bool FTrailHierarchy::IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation) const
 {
 	OutVectorPosition = FVector::ZeroVector;
+	OutRotation = FQuat::Identity;
 	int NumSelected = 0;
+	TOptional<FQuat> NewRotation;
+	FQuat LocalRotation;
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 	{
 		FVector Location;
-		bool bHandled = GuidTrailPair.Value->IsAnythingSelected(Location);
+		bool bHandled = GuidTrailPair.Value->IsAnythingSelected(Location,LocalRotation);
 		if (bHandled)
 		{
-			OutVectorPosition += Location;
+			OutVectorPosition += Location; 
+			if (NewRotation.IsSet() == false)
+			{
+				NewRotation = LocalRotation;
+			}
 			++NumSelected;
 		}
 	}
@@ -381,8 +400,11 @@ bool FTrailHierarchy::IsAnythingSelected(FVector& OutVectorPosition) const
 	if (NumSelected > 0)
 	{
 		OutVectorPosition /= (double)NumSelected;
+		OutRotation = NewRotation.GetValue();
+
 	}
 	return (NumSelected > 0);
+
 }
 
 bool FTrailHierarchy::IsAnythingSelected(TArray<FVector>& OutVectorPositions, bool bAllPositions) const
@@ -393,7 +415,8 @@ bool FTrailHierarchy::IsAnythingSelected(TArray<FVector>& OutVectorPositions, bo
 		if (bAllPositions == false)
 		{
 			FVector Location;
-			bool bHandled = GuidTrailPair.Value->IsAnythingSelected(Location);
+			FQuat Rotation;
+			bool bHandled = GuidTrailPair.Value->IsAnythingSelected(Location,Rotation);
 			if (bHandled)
 			{
 				OutVectorPositions.Add(Location);

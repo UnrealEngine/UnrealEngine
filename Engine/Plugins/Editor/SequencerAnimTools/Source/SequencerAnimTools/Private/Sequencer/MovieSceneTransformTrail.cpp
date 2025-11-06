@@ -125,6 +125,7 @@ FMovieSceneTransformTrail::FMovieSceneTransformTrail(const FGuid& InBindingID, U
 	KeyTool = MakeUnique< FMotionTraiMovieScenelKeyTool>(this);
 
 	//new
+	CalculatedArrayOfTransforms = MakeShared<FArrayOfTransforms>();
 	ArrayOfTransforms = MakeShared<FArrayOfTransforms>();
 	ParentArrayOfTransforms = MakeShared<FArrayOfTransforms>();
 
@@ -144,7 +145,15 @@ void FMovieSceneTransformTrail::HasStartedEvaluating()
 void FMovieSceneTransformTrail::UpdateFinished(const TRange<FFrameNumber>& Range, const TArray<int32>& IndicesToCalcluate, bool bDoneCalculating)
 {
 	FTrail::UpdateFinished(Range, IndicesToCalcluate, bDoneCalculating);
-	if (HasOffsetTransform())
+	if (HasOffsetTransform() == false)
+	{
+		for (int32 Count = 0; Count < IndicesToCalcluate.Num(); ++Count)
+		{
+			int32 Index = IndicesToCalcluate[Count];
+			ArrayOfTransforms->Transforms[Index] = CalculatedArrayOfTransforms->Transforms[Index];
+		}
+	}
+	else
 	{
 		TSet<int32> CalculatedIndices;
 		for (int32 Count = 0; Count < IndicesToCalcluate.Num(); ++Count)
@@ -153,7 +162,7 @@ void FMovieSceneTransformTrail::UpdateFinished(const TRange<FFrameNumber>& Range
 			if (CalculatedIndices.Contains(Index) == false)
 			{
 				CalculatedIndices.Add(Index);
-				ArrayOfTransforms->Transforms[Index] = OffsetTransform * ArrayOfTransforms->Transforms[Index];
+				ArrayOfTransforms->Transforms[Index] = OffsetTransform * CalculatedArrayOfTransforms->Transforms[Index];
 			}
 		}
 	}
@@ -432,6 +441,7 @@ FTrailCurrentStatus FMovieSceneTransformTrail::UpdateTrail(const FNewSceneContex
 		bForceEvaluateNextTick = false;
 
 		UpdateNeedsEvaluation(InSceneContext.YourNode, SequencerTrailHierarchy);
+
 	}
 	else
 	{
@@ -588,7 +598,7 @@ TOptional<FLinearColor> FMovieSceneTransformTrail::GetOverrideColor() const
 
 void FMovieSceneTransformTrail::InternalDrawTrail(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FDrawCacheData& InDrawData, bool bHitTesting, bool bTrailIsEvaluating) const
 {
-	if (bTrailIsEvaluating == false) // if evaluating we now just draw betweeen the keys
+	if (bTrailIsEvaluating == false || bIsOffsetMode == true) // if evaluating we now just draw betweeen the keys
 	{
 		const TOptional<FLinearColor> OverrideColor = GetOverrideColor();
 		const float TrailThickness = UMotionTrailToolOptions::GetTrailOptions()->TrailThickness;
@@ -620,6 +630,10 @@ void FMovieSceneTransformTrail::Render(const FGuid& Guid, const FSceneView* View
 		const bool bHitTesting = PDI && PDI->IsHitTesting();
 		InternalDrawTrail(Guid, View, PDI, CachedDrawData, bHitTesting, bTrailIsEvaluating);
 	}
+	else if (bIsOffsetMode && bTrailIsEvaluating)
+	{
+		RenderEvaluating(Guid, View, PDI);
+	}
 	//render key tool
 	KeyTool->Render(Guid, View, PDI, bTrailIsEvaluating);
 }
@@ -629,7 +643,7 @@ void FMovieSceneTransformTrail::RenderEvaluating(const FGuid& Guid, const FScene
 	if (PreviousCachedDrawData.PointsToDraw.Num() > 0)
 	{
 		const bool bHitTesting = false;
-		InternalDrawTrail(Guid, View, PDI, PreviousCachedDrawData, bHitTesting,false); //if rendering cached we say not evaluating
+		InternalDrawTrail(Guid, View, PDI, PreviousCachedDrawData, bHitTesting, false); //if rendering cached we say not evaluating
 	}
 }
 
@@ -687,6 +701,7 @@ bool FMovieSceneTransformTrail::HandleClick(const FGuid& Guid, FEditorViewportCl
 				bIsSelected = true;
 				SelectedPos = HitProxy->Point;
 			}
+			SelectedRotation = FQuat::Identity;
 			return true;
 		}
 	}
@@ -725,14 +740,15 @@ bool FMovieSceneTransformTrail::IsAnythingSelected(TArray<FVector>& OutVectorPos
 	return false;
 }
 
-bool FMovieSceneTransformTrail::IsAnythingSelected(FVector& OutVectorPosition) const
+bool FMovieSceneTransformTrail::IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation) const
 {
 	if (bIsSelected)
 	{
 		OutVectorPosition = SelectedPos;
+		OutRotation = SelectedRotation;
 		return true;
 	}
-	return KeyTool->IsSelected(OutVectorPosition);
+	return KeyTool->IsSelected(OutVectorPosition, OutRotation);
 }
 
 void FMovieSceneTransformTrail::TranslateSelectedKeys(bool bRight)
@@ -779,8 +795,13 @@ void FMovieSceneTransformTrail::ClearOffsetTransform()
 	{
 		ExitOffsetMode();
 		bIsSelected = false;
+		CalculateUpdatedOffset();
 		ClearCachedData();
 	}
+}
+bool FMovieSceneTransformTrail::GetOffsetMode() const
+{
+	return bIsOffsetMode;
 }
 
 void FMovieSceneTransformTrail::SetOffsetMode()
@@ -799,13 +820,15 @@ void FMovieSceneTransformTrail::SetOffsetMode()
 		FFrameTime StartTime = GetSequencer()->GetLocalTime().Time;
 		const FTransform Transform = ArrayOfTransforms->Interp(StartTime.GetFrame(), CurrentFramesInfo->TransformIndices, CurrentFramesInfo->CurrentFrames);
 		SelectedPos = Transform.GetLocation();
+		SelectedRotation = Transform.GetRotation();
+		CalculateUpdatedOffset();
 	}
 
 }
 
 bool FMovieSceneTransformTrail::IsTracking() const 
 { 
-	return bIsTracking; 
+	return bIsTracking;
 }
 
 bool FMovieSceneTransformTrail::StartTracking()
@@ -822,20 +845,52 @@ bool FMovieSceneTransformTrail::StartTracking()
 	return false;
 }
 
+void FMovieSceneTransformTrail::CalculateUpdatedOffset()
+{
+	if (ArrayOfTransforms->Num() == CalculatedArrayOfTransforms->Num())
+	{
+		ClearCachedData();  
+		CacheState = ETrailCacheState::UpToDate;
+		for (int32 Index = 0; Index < ArrayOfTransforms->Num(); ++Index)
+		{
+			FVector InOffsetSpace = CalculatedArrayOfTransforms->Transforms[Index].GetRotation().RotateVector(OffsetTransform.GetLocation());
+			InOffsetSpace += CalculatedArrayOfTransforms->Transforms[Index].GetLocation();
+			FTransform NewOffset(CalculatedArrayOfTransforms->Transforms[Index].GetRotation().Rotator(),
+				InOffsetSpace, CalculatedArrayOfTransforms->Transforms[Index].GetScale3D());
+			ArrayOfTransforms->Transforms[Index] = OffsetTransform * CalculatedArrayOfTransforms->Transforms[Index];
+		}
+		if (ParentSpace.bIsValid && ParentArrayOfTransforms->Num() == ArrayOfTransforms->Num())
+		{
+			TSet<int32> CalculatedIndices;
+			for (int32 Index = 0; Index < ArrayOfTransforms->Num(); ++Index)
+			{
+				ArrayOfTransforms->Transforms[Index] = ArrayOfTransforms->Transforms[Index].GetRelativeTransform(ParentSpace.ParentSpace.WorldTransforms->Transforms[Index]);
+				ParentArrayOfTransforms->Transforms[Index] = ParentArrayOfTransforms->Transforms[Index].GetRelativeTransform(ParentSpace.ParentSpace.WorldTransforms->Transforms[Index]);
+			}
+		}
+		KeyTool->DirtyKeyTransforms();
+		KeyTool->UpdateKeys();
+	}
+}
 bool FMovieSceneTransformTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset)
 {
 	if (bApplyToOffset || bIsOffsetMode)
 	{
 		if (IsTrailSelected())
 		{
-			OffsetTransform.SetLocation(OffsetTransform.GetLocation() + Pos);
-			int32 Index = UMotionTrailToolOptions::GetTrailOptions()->GetIndexFromGuid(CachedHierarchyGuid);
-			if (Index != INDEX_NONE)
+			FQuat Rotation(Rot);
+			FVector UnRotatedVector = Rotation.UnrotateVector(Pos);
+			OffsetTransform.SetLocation(OffsetTransform.GetLocation() + UnRotatedVector);
+			if (bIsOffsetMode == false)
 			{
-				UMotionTrailToolOptions::GetTrailOptions()->SetHasOffset(Index,true);
+				int32 Index = UMotionTrailToolOptions::GetTrailOptions()->GetIndexFromGuid(CachedHierarchyGuid);
+				if (Index != INDEX_NONE)
+				{
+					UMotionTrailToolOptions::GetTrailOptions()->SetHasOffset(Index, true);
+				}
 			}
 			SelectedPos += Pos;
-			ForceEvaluateNextTick();
+			CalculateUpdatedOffset();
 			return true;
 		}
 	}
@@ -925,7 +980,9 @@ void FMovieSceneComponentTransformTrail::UpdateNeedsEvaluation(const FGuid& InTr
 		FActorForWorldTransforms Actors;
 		Actors.Actor = Component->GetOwner();
 		Actors.Component = Component;
-		SequencerHierarchy->EvaluateActor(InTrailGuid, Actors, ArrayOfTransforms, ParentArrayOfTransforms);
+		SequencerHierarchy->EvaluateActor(InTrailGuid, Actors, CalculatedArrayOfTransforms, ParentArrayOfTransforms);
+		ArrayOfTransforms->Transforms.SetNum(CalculatedArrayOfTransforms->Transforms.Num());
+
 	}
 }
 
@@ -1156,7 +1213,8 @@ void FMovieSceneSocketTransformTrail::UpdateNeedsEvaluation(const FGuid& InTrail
 		Actors.Actor = Component->GetOwner();
 		Actors.Component = Component;
 		Actors.SocketName = SocketName;
-		SequencerHierarchy->EvaluateActor(InTrailGuid, Actors, ArrayOfTransforms, ParentArrayOfTransforms);
+		SequencerHierarchy->EvaluateActor(InTrailGuid, Actors, CalculatedArrayOfTransforms, ParentArrayOfTransforms);
+		ArrayOfTransforms->Transforms.SetNum(CalculatedArrayOfTransforms->Transforms.Num());
 	}
 }
 
@@ -1269,11 +1327,12 @@ bool FMovieSceneSocketTransformTrail::HandleClick(const FGuid& Guid, FEditorView
 }
 
 
-bool FMovieSceneSocketTransformTrail::IsAnythingSelected(FVector& OutVectorPosition) const
+bool FMovieSceneSocketTransformTrail::IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation) const
 {
 	if (bIsSelected)
 	{
 		OutVectorPosition = SelectedPos;
+		OutRotation = FQuat::Identity;
 		return true;
 	}
 	return false;
@@ -1344,7 +1403,8 @@ void FMovieSceneControlRigTransformTrail::UpdateNeedsEvaluation(const FGuid& InT
 	}
 	FMovieSceneTransformTrail::UpdateNeedsEvaluation(InTrailGuid, SequencerHierarchy);
 
-	SequencerHierarchy->EvaluateControlRig(InTrailGuid, ControlRig, ControlName, ArrayOfTransforms);
+	SequencerHierarchy->EvaluateControlRig(InTrailGuid, ControlRig, ControlName, CalculatedArrayOfTransforms);
+	ArrayOfTransforms->Transforms.SetNum(CalculatedArrayOfTransforms->Transforms.Num());
 }
 
 FText FMovieSceneControlRigTransformTrail::GetName() const
@@ -1642,4 +1702,3 @@ void FMovieSceneControlRigTransformTrail::FMovieSceneControlRigTransformTrailSta
 } // namespace UE
 
 #undef LOCTEXT_NAMESPACE
-

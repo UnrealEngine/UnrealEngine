@@ -24,6 +24,9 @@
 #include "Engine/SkeletalMesh.h"
 #include "Selection.h"
 #include "Editor/UnrealEdEngine.h"
+#include "Editor.h"
+#include "EditorModeManager.h"
+
 
 namespace UE
 {
@@ -95,6 +98,8 @@ FSequencerTrailHierarchy::FSequencerTrailHierarchy(TWeakPtr<ISequencer> InWeakSe
 	, OnSelectionChangedHandle()
 	, OnViewOptionsChangedHandle()
 	, ControlRigDelegateHandles()
+	, SavedWidgetMode(UE::Widget::WM_Translate)
+	, SavedCoordSystem(COORD_Local)
 {
 }
 void FSequencerTrailHierarchy::Initialize()
@@ -104,7 +109,11 @@ void FSequencerTrailHierarchy::Initialize()
 	{
 		return;
 	}
-
+	UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions();
+	if (!Settings)
+	{
+		return;
+	}
 	TArray<FGuid> SequencerSelectedObjects;
 	Sequencer->GetSelectedObjects(SequencerSelectedObjects);
 	UpdateSequencerBindings(SequencerSelectedObjects,
@@ -136,7 +145,7 @@ void FSequencerTrailHierarchy::Initialize()
 
 	});
 
-	OnViewOptionsChangedHandle = UMotionTrailToolOptions::GetTrailOptions()->OnDisplayPropertyChanged.AddLambda([this](FName PropertyName) {
+	OnViewOptionsChangedHandle = Settings->OnDisplayPropertyChanged.AddLambda([this, Settings](FName PropertyName) {
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, EvalsPerFrame))
 		{
 			for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
@@ -159,7 +168,7 @@ void FSequencerTrailHierarchy::Initialize()
 		}
 		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowSelectedTrails))
 		{
-			if (UMotionTrailToolOptions::GetTrailOptions()->bShowSelectedTrails == false)
+			if (Settings->bShowSelectedTrails == false)
 			{
 				TArray<FGuid> TrailsToRemove; //if trail is not visible we just get rid of it
 				// <parent, current>
@@ -230,7 +239,10 @@ void FSequencerTrailHierarchy::Destroy()
 	{
 		Sequencer->OnActorAddedToSequencer().Remove(OnActorAddedToSequencerHandle);
 		Sequencer->GetSelectionChangedObjectGuids().Remove(OnSelectionChangedHandle);
-		UMotionTrailToolOptions::GetTrailOptions()->OnDisplayPropertyChanged.Remove(OnViewOptionsChangedHandle);
+		if (UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions())
+		{
+			Settings->OnDisplayPropertyChanged.Remove(OnViewOptionsChangedHandle);
+		}
 	}
 
 	for (const TPair<UMovieSceneControlRigParameterTrack*, FControlRigDelegateHandles>& SectionHandlesPair : ControlRigDelegateHandles)
@@ -275,7 +287,10 @@ void FSequencerTrailHierarchy::Destroy()
 	UnRegisterMotionTrailOptionDelegates();
 	FCoreUObjectDelegates::OnObjectsReplaced.Remove(OnObjectsReplacedHandle);
 
-	UMotionTrailToolOptions::GetTrailOptions()->ResetPinnedItems();
+	if (UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions())
+	{
+		Settings->ResetPinnedItems();
+	}
 }
 
 void FSequencerTrailHierarchy::OnActorChangedSomehow(AActor* InActor)
@@ -300,7 +315,7 @@ void FSequencerTrailHierarchy::OnActorsChangedSomehow(TArray<AActor*>& InActors)
 void FSequencerTrailHierarchy::CalculateEvalRangeArray()
 {
 	TicksPerSegment = GetFramesPerFrame();
-	CurrentFramesInfo.SetViewRange(TickViewRange);
+	CurrentFramesInfo.SetViewRange(TickViewRange, TickEvalRange == TickViewRange);
 	if (LastTicksPerSegment != TicksPerSegment || TickEvalRange != LastTickEvalRange)
 	{	
 		LastTicksPerSegment = TicksPerSegment;
@@ -311,6 +326,7 @@ void FSequencerTrailHierarchy::CalculateEvalRangeArray()
 		}
 		CurrentFramesInfo.SetUpFrameTimes(TickEvalRange, 
 			TicksPerSegment);
+		
 	}
 }
 
@@ -763,31 +779,44 @@ bool FSequencerTrailHierarchy::CheckForChanges()
 
 void FSequencerTrailHierarchy::UpdateViewAndEvalRange()
 {
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-	check(Sequencer);
+	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
 
-	FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-	FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
-	TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
-	TickEvalRange  = OptionalRange.IsSet()  ? OptionalRange.GetValue() : Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
-	if (!UMotionTrailToolOptions::GetTrailOptions()->bShowFullTrail)
-	{
-		FFrameTime SequenceTime = Sequencer->GetLocalTime().Time;
-		const FFrameNumber TicksBefore = FFrameRate::TransformTime(FFrameNumber(UMotionTrailToolOptions::GetTrailOptions()->FramesBefore), DisplayRate, TickResolution).FloorToFrame();
-		const FFrameNumber TicksAfter = FFrameRate::TransformTime(FFrameNumber(UMotionTrailToolOptions::GetTrailOptions()->FramesAfter), DisplayRate, TickResolution).FloorToFrame();
-		TickViewRange = TRange<FFrameNumber>(SequenceTime.GetFrame() - TicksBefore, SequenceTime.GetFrame() + TicksAfter);
-		if (TickViewRange.GetLowerBoundValue() < TickEvalRange.GetLowerBoundValue())
+		FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+		FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
+		if (UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions())
 		{
-			TickViewRange.SetLowerBoundValue(TickEvalRange.GetLowerBoundValue());
+			//if range is selected then eval and view is selected, otherwise eval is full and view maybe ticksbefore,after
+			if (Settings->MotionTrailRange == EMotionTrailRange::SelectionRange && Sequencer->GetSelectionRange().IsEmpty() == false)
+			{
+				TickEvalRange = Sequencer->GetSelectionRange();
+				TickViewRange = TickEvalRange;
+			}
+			else
+			{
+				TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
+				TickEvalRange = OptionalRange.IsSet() ? OptionalRange.GetValue() : Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
+				if (Settings->MotionTrailRange == EMotionTrailRange::SpecifiedRange)
+				{
+					FFrameTime SequenceTime = Sequencer->GetLocalTime().Time;
+					const FFrameNumber TicksBefore = FFrameRate::TransformTime(FFrameNumber(UMotionTrailToolOptions::GetTrailOptions()->FramesBefore), DisplayRate, TickResolution).FloorToFrame();
+					const FFrameNumber TicksAfter = FFrameRate::TransformTime(FFrameNumber(UMotionTrailToolOptions::GetTrailOptions()->FramesAfter), DisplayRate, TickResolution).FloorToFrame();
+					TickViewRange = TRange<FFrameNumber>(SequenceTime.GetFrame() - TicksBefore, SequenceTime.GetFrame() + TicksAfter);
+					if (TickViewRange.GetLowerBoundValue() < TickEvalRange.GetLowerBoundValue())
+					{
+						TickViewRange.SetLowerBoundValue(TickEvalRange.GetLowerBoundValue());
+					}
+					if (TickViewRange.GetUpperBoundValue() > TickEvalRange.GetUpperBoundValue())
+					{
+						TickViewRange.SetUpperBoundValue(TickEvalRange.GetUpperBoundValue());
+					}
+				}
+				else //full range
+				{
+					TickViewRange = TickEvalRange;
+				}
+			}
 		}
-		if (TickViewRange.GetUpperBoundValue() > TickEvalRange.GetUpperBoundValue())
-		{
-			TickViewRange.SetUpperBoundValue(TickEvalRange.GetUpperBoundValue());
-		}
-	}
-	else
-	{
-		TickViewRange = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
 	}
 }
 
@@ -1047,25 +1076,27 @@ void FSequencerTrailHierarchy::PinTrail(FGuid InGuid)
 {
 	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
 	{
-		UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions();
-		if (Settings->GetNumPinned() >= Settings->MaxNumberPinned)
+		if (UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("MotionTrails: Cannot Pin trail %s Max number reached. Please delete pinned trail if you want to add this one."), *(*Trail)->GetName().ToString());
-			return;
-		}
+			if (Settings->GetNumPinned() >= Settings->MaxNumberPinned)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("MotionTrails: Cannot Pin trail %s Max number reached. Please delete pinned trail if you want to add this one."), *(*Trail)->GetName().ToString());
+				return;
+			}
 
-		VisibilityManager.SetTrailAlwaysVisible(InGuid, true);
-		if ((*Trail)->GetDrawInfo())
-		{
-			(*Trail)->GetDrawInfo()->SetColor(UMotionTrailToolOptions::GetTrailOptions()->DefaultColor);
-			(*Trail)->GetDrawInfo()->SetStyle(UMotionTrailToolOptions::GetTrailOptions()->TrailStyle);
+			VisibilityManager.SetTrailAlwaysVisible(InGuid, true);
+			if ((*Trail)->GetDrawInfo())
+			{
+				(*Trail)->GetDrawInfo()->SetColor(Settings->DefaultColor);
+				(*Trail)->GetDrawInfo()->SetStyle(Settings->TrailStyle);
 
-			UMotionTrailToolOptions::FPinnedTrail PinnedTrail;
-			PinnedTrail.TrailGuid = InGuid;
-			PinnedTrail.TrailName = (*Trail)->GetName();
-			PinnedTrail.TrailColor = (*Trail)->GetDrawInfo()->GetColor();
-			PinnedTrail.bHasOffset = (*Trail)->HasOffsetTransform();
-			Settings->AddPinned(PinnedTrail);
+				UMotionTrailToolOptions::FPinnedTrail PinnedTrail;
+				PinnedTrail.TrailGuid = InGuid;
+				PinnedTrail.TrailName = (*Trail)->GetName();
+				PinnedTrail.TrailColor = (*Trail)->GetDrawInfo()->GetColor();
+				PinnedTrail.bHasOffset = (*Trail)->HasOffsetTransform();
+				Settings->AddPinned(PinnedTrail);
+			}
 		}
 	}
 }
@@ -1171,8 +1202,8 @@ FGuid FSequencerTrailHierarchy::PinComponent(USceneComponent* InSceneComponent, 
 	{
 		if (CurTrail->GetDrawInfo())
 		{
-			CurTrail->GetDrawInfo()->SetColor(UMotionTrailToolOptions::GetTrailOptions()->DefaultColor);
-			CurTrail->GetDrawInfo()->SetStyle(UMotionTrailToolOptions::GetTrailOptions()->TrailStyle);
+			CurTrail->GetDrawInfo()->SetColor(Settings->DefaultColor);
+			CurTrail->GetDrawInfo()->SetStyle(Settings->TrailStyle);
 
 			UMotionTrailToolOptions::FPinnedTrail Trail;
 			Trail.TrailGuid = BoneGuid;
@@ -1213,16 +1244,19 @@ void FSequencerTrailHierarchy::OnPutPinnedInSpace(FGuid InGuid, AActor* InActor,
 {
 	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
 	{
-		if (InActor)
+		if ((*Trail).IsValid())
 		{
-			(*Trail)->SetSpace(InActor, InComponentName);
-			(*Trail)->ForceEvaluateNextTick();
+			if (InActor)
+			{
+				(*Trail)->SetSpace(InActor, InComponentName);
+				(*Trail)->ForceEvaluateNextTick();
 
-		}
-		else
-		{
-			(*Trail)->ClearSpace();
-			(*Trail)->ForceEvaluateNextTick();
+			}
+			else
+			{
+				(*Trail)->ClearSpace();
+				(*Trail)->ForceEvaluateNextTick();
+			}
 		}
 	}
 }
@@ -1231,25 +1265,47 @@ void FSequencerTrailHierarchy::OnSetLinearColor(FGuid InGuid, FLinearColor Color
 {
 	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
 	{
-		if (FTrajectoryDrawInfo* CurDrawInfo = (*Trail)->GetDrawInfo())
+		if ((*Trail).IsValid())
 		{
-			CurDrawInfo->SetColor(Color);
+			if (FTrajectoryDrawInfo* CurDrawInfo = (*Trail)->GetDrawInfo())
+			{
+				CurDrawInfo->SetColor(Color);
+			}
 		}
 	}
 }
+
 void FSequencerTrailHierarchy::OnSetHasOffset(FGuid InGuid, bool bOffset)
 {
 	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
 	{
-		if (bOffset == false)
+		if ((*Trail).IsValid())
 		{
-			(*Trail)->ClearOffsetTransform();
+			if (bOffset != (*Trail)->GetOffsetMode())
+			{
+				if (bOffset == false)
+				{
+					GLevelEditorModeTools().SetWidgetMode(SavedWidgetMode);
+					GLevelEditorModeTools().SetCoordSystem(SavedCoordSystem);
+					(*Trail)->ClearOffsetTransform();
+				}
+				else
+				{
+					SavedWidgetMode = GLevelEditorModeTools().GetWidgetMode();
+					SavedCoordSystem = GLevelEditorModeTools().GetCoordSystem();
+					GLevelEditorModeTools().SetWidgetMode(UE::Widget::WM_Translate);
+					GLevelEditorModeTools().SetCoordSystem(COORD_Local);
+					(*Trail)->SetOffsetMode();
+				}
+			}
+			else
+			{
+				if (bOffset == false)
+				{
+					(*Trail)->ClearOffsetTransform();
+				}
+			}
 		}
-		else
-		{
-			(*Trail)->SetOffsetMode();
-		}
-
 	}
 }
 
