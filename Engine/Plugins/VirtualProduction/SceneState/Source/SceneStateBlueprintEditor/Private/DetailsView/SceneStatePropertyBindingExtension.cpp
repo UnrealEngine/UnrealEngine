@@ -63,7 +63,7 @@ bool FBindingExtension::GetPromotionToParameterOverrideInternal(const FProperty&
 		// Support Property Refs as even though these aren't bp types, the actual types that would be added are the ones in the meta-data RefType
 		if (StructProperty->Struct && StructProperty->Struct->IsChildOf<FSceneStatePropertyReference>())
 		{
-			bOutOverride = false;
+			bOutOverride = true;
 			return true;
 		}
 	}

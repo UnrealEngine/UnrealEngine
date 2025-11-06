@@ -832,10 +832,11 @@ bool FStateTreeBindingExtension::GetPromotionToParameterOverrideInternal(const F
 		// Support Property Refs as even though these aren't bp types, the actual types that would be added are the ones in the meta-data RefType
 		if (StructProperty->Struct && StructProperty->Struct->IsChildOf(FStateTreePropertyRef::StaticStruct()))
 		{
-			bOutOverride = false;
+			bOutOverride = true;
 			return true;
 		}
 	}
+
 	return false;
 }
 
