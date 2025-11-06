@@ -97,7 +97,7 @@ namespace Gauntlet
 		/// <summary>
 		/// The tags associated with this test
 		/// </summary>
-		protected virtual string[]? TestTags => null;
+		protected virtual TestTag[]? TestTags => null;
 #nullable disable
 
 		/// <summary>

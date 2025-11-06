@@ -41,6 +41,14 @@ namespace Gauntlet
 		{
 			public static readonly TestTeam UE = new TestTeam("UE");
 		}
+
+		/// <summary>
+		/// Test tag
+		/// </summary>
+		public partial class TestTag
+		{			
+		}
+
 	}
 
 	/// <summary>
@@ -48,7 +56,7 @@ namespace Gauntlet
 	/// </summary>
 	public class UnrealTestMetadata : ITestAuditMetadata
 	{
-		public UnrealTestMetadata(string Key, string Name, string NodeClass, Version Version, float Timeout, string? CommandLine = null, TestHarness? Harness = null, TestProfile? Profile = null, TestTeam? Team = null, string? Intent = null, string[]? Tags = null, Dictionary<string, object>? Params = null)
+		public UnrealTestMetadata(string Key, string Name, string NodeClass, Version Version, float Timeout, string? CommandLine = null, TestHarness? Harness = null, TestProfile? Profile = null, TestTeam? Team = null, string? Intent = null, TestTag[]? Tags = null, Dictionary<string, object>? Params = null)
 		{
 			_key = () => Key;
 			_name = () => Name;
@@ -63,7 +71,7 @@ namespace Gauntlet
 			_tags = () => Tags;
 			_params = () => Params;
 		}
-		public UnrealTestMetadata(Func<string> Key, Func<string> Name, Func<string> NodeClass, Func<Version> Version, Func<float> Timeout, Func<string?>? CommandLine = null, Func<TestHarness?>? Harness = null, Func<TestProfile?>? Profile = null, Func<TestTeam?>? Team = null, Func<string?>? Intent = null, Func<string[]?>? Tags = null, Func<Dictionary<string, object>>? Params = null)
+		public UnrealTestMetadata(Func<string> Key, Func<string> Name, Func<string> NodeClass, Func<Version> Version, Func<float> Timeout, Func<string?>? CommandLine = null, Func<TestHarness?>? Harness = null, Func<TestProfile?>? Profile = null, Func<TestTeam?>? Team = null, Func<string?>? Intent = null, Func<TestTag[]?>? Tags = null, Func<Dictionary<string, object>>? Params = null)
 		{
 			_key = Key;
 			_name = Name;
@@ -89,7 +97,7 @@ namespace Gauntlet
 		Func<TestProfile?>? _profile;
 		Func<TestTeam?>? _team;
 		Func<string?>? _intent;
-		Func<string[]?>? _tags;
+		Func<TestTag[]?>? _tags;
 		Func<Dictionary<string, object>?>? _params;
 
 		static Regex AbsoluteFilePathPattern = new Regex(@"^(?:[/\\]+|[a-z]:[/\\]|https?://)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -125,7 +133,7 @@ namespace Gauntlet
 		public string? TestIntent => _intent?.Invoke();
 
 		/* Tags associated with the test */
-		public string[]? TestTags => _tags?.Invoke();
+		public TestTag[]? TestTags => _tags?.Invoke();
 
 		/* Params relevant to run this test */
 		public Dictionary<string, object>? TestParams => _params?.Invoke()?.Where(P => P.Value is string ? !AbsoluteFilePathPattern.IsMatch((string)P.Value) : true).ToDictionary();

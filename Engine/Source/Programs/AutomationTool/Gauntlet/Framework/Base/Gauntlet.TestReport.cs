@@ -399,7 +399,7 @@ namespace Gauntlet
 			public string? TestIntent { get; }
 
 			/* Tags associated with the test */
-			public string[]? TestTags { get; }
+			public TestTag[]? TestTags { get; }
 
 			/* Params relevant to run this test */
 			public Dictionary<string, object>? TestParams { get; }
@@ -430,7 +430,6 @@ namespace Gauntlet
 			public TestProfile(string Key) : base(Key) { }
 		}
 
-
 		/// <summary>
 		/// Test harness
 		/// </summary>
@@ -446,5 +445,14 @@ namespace Gauntlet
 		{
 			public TestTeam(string Key) : base(Key) { }
 		}
+
+		/// <summary>
+		/// Test tag
+		/// </summary>
+		public partial class TestTag : ReportProperty
+		{
+			public TestTag(string Key) : base(Key) { }
+		}
+
 	}
 }

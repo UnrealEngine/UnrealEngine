@@ -1252,7 +1252,7 @@ namespace Gauntlet
 					AddTestDescription(InAudit.TestTeam?.ToString(), InAudit.TestIntent, InAudit.TestHarness?.ToString(), InAudit.TestProfile?.ToString());
 				}
 
-				string[]? InTags = InAudit.TestTags;
+				string[]? InTags = InAudit.TestTags?.Select(Tag => Tag.ToString()).ToArray();
 				if (InTags != null)
 				{
 					AddTestTags(InTags);
@@ -1498,6 +1498,15 @@ namespace Gauntlet
 						tags = new(new TagComparer());
 					}
 					tags.UnionWith(NewTags);
+				}
+
+				/// <summary>
+				/// Add tags to the phase
+				/// </summary>
+				/// <param name="NewTags"></param>
+				public void AddTags(IEnumerable<TestTag> NewTags)
+				{
+					AddTags(NewTags.Select(Tag => Tag.ToString()));
 				}
 
 				/// <summary>
