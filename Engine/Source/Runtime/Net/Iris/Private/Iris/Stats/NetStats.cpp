@@ -43,7 +43,7 @@ CSV_DEFINE_CATEGORY(IrisWriteExportsCount, WITH_SERVER_CODE);
 void FNetSendStats::Accumulate(const FNetSendStats& Other)
 {
 #if UE_NET_IRIS_CSV_STATS
-	FScopeLock Lock(&CS);
+	UE::TScopeLock Lock(CS);
 
 	Stats.ScheduledForReplicationRootObjectCount += Other.Stats.ScheduledForReplicationRootObjectCount;
 	Stats.ReplicatedRootObjectCount += Other.Stats.ReplicatedRootObjectCount;
@@ -63,7 +63,7 @@ void FNetSendStats::Accumulate(const FNetSendStats& Other)
 void FNetSendStats::Reset()
 {
 #if UE_NET_IRIS_CSV_STATS
-	FScopeLock Lock(&CS);
+	UE::TScopeLock Lock(CS);
 	Stats = FStats();
 #endif
 }
@@ -71,7 +71,7 @@ void FNetSendStats::Reset()
 void FNetSendStats::ReportCsvStats()
 {
 #if CSV_PROFILER_STATS
-	FScopeLock Lock(&CS);
+	UE::TScopeLock Lock(CS);
 
 	// Calculate connection averages for some stats
 	if (Stats.ReplicatingConnectionCount > 0)
@@ -195,7 +195,7 @@ FNetStatsContext* FNetTypeStats::CreateChildNetStatsContext()
 {
 	IRIS_PROFILER_SCOPE(FNetTypeStats_CreateChildNetStatsContext);
 
-	FScopeLock Lock(&ChildStatsContextCS);
+	UE::TScopeLock Lock(ChildStatsContextCS);
 
 	//Set up new StatsContext for this ThreadId
 	FNetStatsContext* NewChildStatsContext = new FNetStatsContext;
@@ -241,7 +241,7 @@ void FNetTypeStats::ReleaseChildNetStatsContext(FNetStatsContext* StatsContext)
 {
 	if(ensureMsgf(StatsContext, TEXT("ReleaseChildNetStatsContext was passed a null StatsContext. Possibility of net stats data being lost.")))
 	{
-		FScopeLock Lock(&ChildStatsContextCS);
+		UE::TScopeLock Lock(ChildStatsContextCS);
 		check(!StatsContext->CanAcquire());
 		StatsContext->Release();
 	}

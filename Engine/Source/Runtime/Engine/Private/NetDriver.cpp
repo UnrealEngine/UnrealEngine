@@ -1148,9 +1148,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 		if (ReplicationSystem)
 		{
-			UpdateIrisReplicationViews();
-			SendClientMoveAdjustments();
-			ReplicationSystem->NetUpdate(DeltaSeconds);
+			InternalIrisUpdateTransactional(DeltaSeconds);
 		}
 		else if (ClientConnections.Num() > 0)
 		{
@@ -1243,6 +1241,31 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 	// Update the lag state
 	UpdateNetworkLagState();
+}
+
+void UNetDriver::InternalIrisUpdateTransactional(float DeltaSeconds)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	if (bReplicateTransactionally)
+	{
+		const FName TransactionalWorkName("UNetDriver::InternalIrisUpdate");
+		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, DeltaSeconds]()
+			{
+				InternalIrisUpdate(DeltaSeconds);
+			});
+	}
+	else
+#endif
+	{
+		InternalIrisUpdate(DeltaSeconds);
+	}
+}
+
+void UNetDriver::InternalIrisUpdate(float DeltaSeconds)
+{
+	UpdateIrisReplicationViews();
+	SendClientMoveAdjustments();
+	ReplicationSystem->NetUpdate(DeltaSeconds);
 }
 
 void UNetDriver::UpdateUnmappedObjects()

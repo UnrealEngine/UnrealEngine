@@ -6,6 +6,7 @@
 #include "HAL/CriticalSection.h"
 #include "Logging/LogMacros.h"
 #include "Containers/Array.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNetStats, Log, All);
 
@@ -94,7 +95,7 @@ private:
 		int32 ReplicatingConnectionCount = 0;
 	};
 
-	FCriticalSection CS;
+	FTransactionallySafeCriticalSection CS;
 	FStats Stats;
 };
 
@@ -232,7 +233,7 @@ private:
 	FNetStatsContext* ParentStatsContext = nullptr;
 
 	/** Critical Section used to prevent multiple threads from accessing ChildStatsContext array simultaneously */
-	FCriticalSection ChildStatsContextCS;
+	FTransactionallySafeCriticalSection ChildStatsContextCS;
 
 	/** NetStatsContexts that are used by sub tasks during a parallel phase. Are accumulated to ParentStatsContext at the end of a frame. */
 	TArray<FNetStatsContext*> ChildStatsContext;
