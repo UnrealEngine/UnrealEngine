@@ -706,7 +706,7 @@ private:
 		// Only use this scope when GetStatId() is actually implemented on TaskObject for backward compat, sometimes it's not.
 		if constexpr (TModels_V<CGetStatIdProvider, TTask>)
 		{
-			FScopeCycleCounter Scope(TaskObject->GetStatId(), true);
+			SCOPE_CYCLE_COUNTER_STATID(TaskObject->GetStatId());
 			TaskObject->DoTask(TaskObject->GetDesiredThread(), GraphEventRef);
 		}
 		else
