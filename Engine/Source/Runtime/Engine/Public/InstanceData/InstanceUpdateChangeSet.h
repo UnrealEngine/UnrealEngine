@@ -285,6 +285,7 @@ class FPrecomputedInstanceSpatialHashData
 public:
 	TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> Hashes;
 	TArray<int32> ProxyIndexToComponentIndexRemap;
+	uint32 PrimitiveLocalToWorldHash = 0u;
 };
 
 using FPrecomputedInstanceSpatialHashDataPtr = TSharedPtr<const FPrecomputedInstanceSpatialHashData, ESPMode::ThreadSafe>;

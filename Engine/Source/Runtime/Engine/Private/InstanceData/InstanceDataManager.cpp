@@ -28,6 +28,25 @@ static TAutoConsoleVariable<bool> CVarInstanceDataManagerBuildOptimizedForTestin
 	TEXT("."));
 
 
+
+/**
+ * Helper function to hash the local to world that was used to build the precomputed data as we can't rely on it being unchanged, 
+ * for example when sublevels with transforms are used.
+ */
+inline uint32 HashPrimitiveLocalToWorld(const FRenderTransform& M, const FVector& PrimitiveWorldSpaceOffset)
+{
+	// round to reduce risk of floating point precision causing otherwise same transforms from being considered different
+	uint32 Hash = HashCombineFast(
+		GetTypeHash(FMath::RoundToInt(M.TransformRows[0][0])), GetTypeHash(FMath::RoundToInt(M.TransformRows[0][1])), GetTypeHash(FMath::RoundToInt(M.TransformRows[0][2])),
+		GetTypeHash(FMath::RoundToInt(M.TransformRows[1][0])), GetTypeHash(FMath::RoundToInt(M.TransformRows[1][1])), GetTypeHash(FMath::RoundToInt(M.TransformRows[1][2])),
+		GetTypeHash(FMath::RoundToInt(M.TransformRows[2][0])), GetTypeHash(FMath::RoundToInt(M.TransformRows[2][1])), GetTypeHash(FMath::RoundToInt(M.TransformRows[2][2])),
+		GetTypeHash(FMath::RoundToInt(M.Origin[0])), GetTypeHash(FMath::RoundToInt(M.Origin[1])), GetTypeHash(FMath::RoundToInt(M.Origin[2])),
+		GetTypeHash(FMath::RoundToInt(PrimitiveWorldSpaceOffset[0])), GetTypeHash(FMath::RoundToInt(PrimitiveWorldSpaceOffset[1])), GetTypeHash(FMath::RoundToInt(PrimitiveWorldSpaceOffset[2]))
+	);
+
+	return Hash;
+}
+
 template <typename IndexRemapType>
 void ApplyDataChanges(FInstanceUpdateChangeSet& ChangeSet, const IndexRemapType& IndexRemap, int32 PostUpdateNumInstances, FInstanceSceneDataBuffers::FWriteView& ProxyData)
 {
@@ -753,9 +772,16 @@ bool FInstanceDataManager::FlushChanges(FInstanceDataManagerSourceDataDesc&& Com
 			LOG_INST_DATA(TEXT("Full Build %s"), TEXT(""));
 			if (PrecomputedOptimizationData.IsValid())
 			{
-				LOG_INST_DATA(TEXT("  Optimized Build (%s)"), PrecomputedOptimizationData.IsValid() ? TEXT("Precomputed") : TEXT(""));
-				ChangeSet.PrecomputedOptimizationData = PrecomputedOptimizationData;
-				SuccessorTrackingState = ETrackingState::Optimized;
+				if (PrecomputedOptimizationData->PrimitiveLocalToWorldHash == HashPrimitiveLocalToWorld(ChangeSet.PrimitiveToRelativeWorld, ChangeSet.PrimitiveWorldSpaceOffset))
+				{
+					LOG_INST_DATA(TEXT("  Optimized Build (%s)"), PrecomputedOptimizationData.IsValid() ? TEXT("Precomputed") : TEXT(""));
+					ChangeSet.PrecomputedOptimizationData = PrecomputedOptimizationData;
+					SuccessorTrackingState = ETrackingState::Optimized;
+				}
+				else
+				{
+					PrecomputedOptimizationData.Reset();
+				}
 			}
 			DispatchInstanceDataUpdateTask(bIsUnattached, InstanceDataProxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), InstanceDataProxy = InstanceDataProxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
 			{
@@ -1060,7 +1086,7 @@ FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimization
 	{
 		Result.ProxyIndexToComponentIndexRemap.Reset();
 	}
-
+	Result.PrimitiveLocalToWorldHash = HashPrimitiveLocalToWorld(ChangeSet.PrimitiveToRelativeWorld, ChangeSet.PrimitiveWorldSpaceOffset);
 	return Result;
 }
 
@@ -1088,6 +1114,7 @@ void FInstanceDataManager::WriteCookedRenderData(FArchive& Ar, FInstanceDataMana
 			// Serialize the stuff we need.
 			bHasCookedData = true;
 			Ar << bHasCookedData;
+			Ar << OptData.PrimitiveLocalToWorldHash;
 
 			OptData.Hashes.BulkSerialize(Ar);
 			OptData.ProxyIndexToComponentIndexRemap.BulkSerialize(Ar);
@@ -1110,6 +1137,7 @@ void FInstanceDataManager::ReadCookedRenderData(FArchive& Ar)
 	if (bHasCookedData)
 	{
 		FPrecomputedInstanceSpatialHashData Tmp;
+		Ar << Tmp.PrimitiveLocalToWorldHash;
 
 		// TODO: Pack the data representation to far fewer bits
 		Tmp.Hashes.BulkSerialize(Ar);

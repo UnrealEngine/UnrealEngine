@@ -41,6 +41,24 @@ static TAutoConsoleVariable<int32> CVarInstanceDataMinInstanceCountToOptimize(
 	2,
 	TEXT("Minimum number of instances to perform optimized build for (if enabled), can be used to disable optimized build for small ISMs as there is some overhead from doing so."));
 
+
+/**
+ * Helper function to hash the local to world that was used to build the precomputed data as we can't rely on it being unchanged, 
+ * for example when sublevels with transforms are used.
+ */
+static uint32 HashLocalToWorld(const FMatrix& M)
+{
+	// round to reduce risk of floating point precision causing otherwise same transforms from being considered different
+	uint32 Hash = HashCombineFast(
+		GetTypeHash(FMath::RoundToInt64(M.M[0][0])), GetTypeHash(FMath::RoundToInt64(M.M[0][1])), GetTypeHash(FMath::RoundToInt64(M.M[0][2])),
+		GetTypeHash(FMath::RoundToInt64(M.M[1][0])), GetTypeHash(FMath::RoundToInt64(M.M[1][1])), GetTypeHash(FMath::RoundToInt64(M.M[1][2])),
+		GetTypeHash(FMath::RoundToInt64(M.M[2][0])), GetTypeHash(FMath::RoundToInt64(M.M[2][1])), GetTypeHash(FMath::RoundToInt64(M.M[2][2])),
+		GetTypeHash(FMath::RoundToInt64(M.M[3][0])), GetTypeHash(FMath::RoundToInt64(M.M[3][1])), GetTypeHash(FMath::RoundToInt64(M.M[3][2]))
+	);
+
+	return Hash;
+}
+
 FPrimitiveInstanceDataManager::FPrimitiveInstanceDataManager(UPrimitiveComponent* InPrimitiveComponent) 
 	: bNumCustomDataChanged(false)
 	, bBakedLightingDataChanged(false)
@@ -682,9 +700,17 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 				check(ComponentData.ComponentMobility == EComponentMobility::Static || ComponentData.ComponentMobility == EComponentMobility::Stationary);
 
 				LOG_INST_DATA(TEXT("  Optimized Build (%s)"), PrecomputedOptimizationData.IsValid() ? TEXT("Precomputed") : TEXT(""));
-				Proxy->bBuildOptimized = true;
-				Proxy->PrecomputedOptimizationData = PrecomputedOptimizationData;
-				SuccessorTrackingState = ETrackingState::Optimized;
+
+				if (PrecomputedOptimizationData->PrimitiveLocalToWorldHash == HashLocalToWorld(ComponentData.PrimitiveLocalToWorld))
+				{
+					Proxy->bBuildOptimized = true;
+					Proxy->PrecomputedOptimizationData = PrecomputedOptimizationData;
+					SuccessorTrackingState = ETrackingState::Optimized;
+				}
+				else
+				{
+					PrecomputedOptimizationData.Reset();
+				}
 			}
 
 			DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
@@ -1106,7 +1132,7 @@ FISMPrecomputedSpatialHashData FPrimitiveInstanceDataManager::PrecomputeOptimiza
 	{
 		Result.ProxyIndexToComponentIndexRemap.Reset();
 	}
-
+	Result.PrimitiveLocalToWorldHash = HashLocalToWorld(ComponentData.PrimitiveLocalToWorld);
 	return Result;
 }
 
@@ -1134,6 +1160,7 @@ void FPrimitiveInstanceDataManager::WriteCookedRenderData(FArchive& Ar, FInstanc
 			// Serialize the stuff we need.
 			bHasCookedData = true;
 			Ar << bHasCookedData;
+			Ar << OptData.PrimitiveLocalToWorldHash;
 
 			OptData.Hashes.BulkSerialize(Ar);
 			OptData.ProxyIndexToComponentIndexRemap.BulkSerialize(Ar);
@@ -1155,6 +1182,8 @@ void FPrimitiveInstanceDataManager::ReadCookedRenderData(FArchive& Ar)
 	if (bHasCookedData)
 	{
 		FISMPrecomputedSpatialHashData Tmp;
+
+		Ar << Tmp.PrimitiveLocalToWorldHash;
 
 		// TODO: Pack the data representation to far fewer bits
 		Tmp.Hashes.BulkSerialize(Ar);
