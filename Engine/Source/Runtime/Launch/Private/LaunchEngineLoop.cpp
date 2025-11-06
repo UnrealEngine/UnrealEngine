@@ -6939,15 +6939,6 @@ void FEngineLoop::AppPreExit( )
 		FCoreDelegates::OnPreExit.Broadcast();
 	}
 
-#if WITH_ENGINE
-	if (FString(FCommandLine::Get()).Contains(TEXT("CreatePak")) && GetDerivedDataCache())
-	{
-		// if we are creating a Pak, we need to make sure everything is done and written before we exit
-		UE_LOG(LogInit, Display, TEXT("Closing DDC Pak File."));
-		GetDerivedDataCacheRef().WaitForQuiescence(true);
-	}
-#endif
-
 #if WITH_EDITOR
 	FRemoteConfig::Flush();
 #endif
