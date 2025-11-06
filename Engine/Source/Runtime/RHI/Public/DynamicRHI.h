@@ -1354,6 +1354,7 @@ inline void RHIGetSupportedResolution(uint32& Width, uint32& Height)
 	GDynamicRHI->RHIGetSupportedResolution(Width, Height);
 }
 
+UE_DEPRECATED(5.8, "RHIGetDefaultContext is deprecated. Do not call this function. RHI contexts are a private implementation detail of the platform RHI API, and should not be retrieved by high-level code directly via this function.")
 inline class IRHICommandContext* RHIGetDefaultContext()
 {
 	return GDynamicRHI->RHIGetDefaultContext();

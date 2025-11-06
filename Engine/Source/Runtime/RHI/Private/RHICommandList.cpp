@@ -424,7 +424,7 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 						// Need to handle the "immediate" context separately.
 						Context = ExecutingCmdList.AllowParallelTranslate()
 							? GDynamicRHI->RHIGetCommandContext(Pipeline)
-							: ::RHIGetDefaultContext();
+							: GDynamicRHI->RHIGetDefaultContext();
 					}
 				}
 
