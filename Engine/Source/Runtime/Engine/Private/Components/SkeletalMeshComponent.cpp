@@ -491,6 +491,7 @@ USkeletalMeshComponent::USkeletalMeshComponent(const FObjectInitializer& ObjectI
 
 	bAllowClothActors = true;
 	bPostEvaluatingAnimation = false;
+	bDisableAnimDynamicsAnimNode = false;
 	bAllowAnimCurveEvaluation = true;
 	bDisablePostProcessBlueprint = false;
 
@@ -4853,23 +4854,45 @@ void USkeletalMeshComponent::UnbindClothFromLeaderPoseComponent(bool bRestoreSim
 	}
 }
 
+void USkeletalMeshComponent::ReinitializeAnimNodes()
+{
+	if (bRegistered && GetSkeletalMeshAsset() != nullptr)
+	{
+		if (AnimScriptInstance)
+		{
+			AnimScriptInstance->InitializeAnimation();
+		}
+		if (PostProcessAnimInstance)
+		{
+			PostProcessAnimInstance->InitializeAnimation();
+		}
+	}
+}
+
 void USkeletalMeshComponent::SetAllowRigidBodyAnimNode(bool bInAllow, bool bReinitAnim)
 {
-	if(bDisableRigidBodyAnimNode == bInAllow)
+	if (bDisableRigidBodyAnimNode == bInAllow)
 	{
 		bDisableRigidBodyAnimNode = !bInAllow;
 
-		if(bReinitAnim && bRegistered && GetSkeletalMeshAsset() != nullptr)
+		if(bReinitAnim)
 		{
 			// need to reinitialize rigid body nodes for new setting to take effect
-			if (AnimScriptInstance)
-			{
-				AnimScriptInstance->InitializeAnimation();
-			}
-			if (PostProcessAnimInstance)
-			{
-				PostProcessAnimInstance->InitializeAnimation();
-			}
+			ReinitializeAnimNodes();
+		}
+	}
+}
+
+void USkeletalMeshComponent::SetAllowAnimDynamicsAnimNode(bool bInAllow, bool bReinitAnim)
+{
+	if (bDisableAnimDynamicsAnimNode == bInAllow)
+	{
+		bDisableAnimDynamicsAnimNode = !bInAllow;
+
+		if (bReinitAnim)
+		{
+			// need to reinitialize rigid body nodes for new setting to take effect
+			ReinitializeAnimNodes();
 		}
 	}
 }

@@ -562,7 +562,7 @@ struct FAnimNode_AnimDynamics : public FAnimNode_SkeletalControlBase
 	ANIMGRAPHRUNTIME_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
 	ANIMGRAPHRUNTIME_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	ANIMGRAPHRUNTIME_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	ANIMGRAPHRUNTIME_API virtual bool HasPreUpdate() const override;
+	ANIMGRAPHRUNTIME_API virtual bool HasPreUpdate() const override { return true; }
 	ANIMGRAPHRUNTIME_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
 	virtual bool NeedsDynamicReset() const override { return true; }
 	virtual void ResetDynamics(ETeleportType InTeleportType) override { RequestInitialise(InTeleportType); }
@@ -681,6 +681,9 @@ private:
 
 	// Previous angular velocity to resolve world angular acceleration when not using world space simulation
 	FVector PreviousSimSpaceAngularVelocity;
+
+	// When true, physics simulation is enabled.
+	uint8 bEnabled : 1;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Live debug

@@ -227,6 +227,7 @@ FAnimNode_AnimDynamics::FAnimNode_AnimDynamics()
 #if WITH_EDITOR
 , bDoPhysicsUpdateInEditor(true)
 #endif
+, bEnabled(true)
 #if ENABLE_ANIM_DRAW_DEBUG
 , FilteredBoneIndex(INDEX_NONE)
 #endif
@@ -439,7 +440,7 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 	SCOPE_CYCLE_COUNTER(STAT_AnimDynamicsOverall);
 	CSV_SCOPED_TIMING_STAT(Animation, AnimDynamicsEval);
 
-	if (IsAnimDynamicsSystemEnabledFor(Output.AnimInstanceProxy->GetLODLevel()))
+	if (IsAnimDynamicsSystemEnabledFor(Output.AnimInstanceProxy->GetLODLevel()) && bEnabled)
 	{
 		const int bScalingEnabled = CVarEnableScaling.GetValueOnAnyThread();
 
@@ -1353,20 +1354,6 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 	}
 }
 
-bool FAnimNode_AnimDynamics::HasPreUpdate() const
-{
-	if(CVarEnableDynamics.GetValueOnAnyThread() == 1)
-	{
-		return (CVarEnableWind.GetValueOnAnyThread() == 1 && (bEnableWind || bWindWasEnabled))
-#if ENABLE_ANIM_DRAW_DEBUG
-				|| (CVarShowDebug.GetValueOnAnyThread() == 1 && !CVarDebugBone.GetValueOnAnyThread().IsEmpty())
-#endif
-				;
-	}
-
-	return false;
-}
-
 void FAnimNode_AnimDynamics::PreUpdate(const UAnimInstance* InAnimInstance)
 {
 	// If dynamics are disabled, skip all this work as it'll never get used
@@ -1388,6 +1375,8 @@ void FAnimNode_AnimDynamics::PreUpdate(const UAnimInstance* InAnimInstance)
 		// Can't find our world.
 		return;
 	}
+
+	bEnabled = SkelComp->GetAllowAnimDynamicsAnimNode();
 
 	const UWorld* World = SkelComp->GetWorld();
 

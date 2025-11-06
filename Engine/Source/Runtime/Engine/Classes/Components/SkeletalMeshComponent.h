@@ -696,9 +696,14 @@ public:
 	int32 DeferredKinematicUpdateIndex;
 
 private:
+
 	/** Disable rigid body animation nodes and play original animation without simulation */
 	UPROPERTY(EditAnywhere, Category = Physics)
 	uint8 bDisableRigidBodyAnimNode:1;
+
+	/** Disable Anim Dynamics animation nodes and play original animation without simulation */
+	UPROPERTY(EditAnywhere, Category = Physics)
+	uint8 bDisableAnimDynamicsAnimNode:1;
 
 	/** Disable animation curves for this component. If this is set true, no curves will be processed */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = SkeletalMesh)
@@ -1361,6 +1366,21 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh")
 	bool GetAllowRigidBodyAnimNode() const { return !bDisableRigidBodyAnimNode; }
+
+	/**
+	 * Sets whether or not to allow Anim Dynamics animation nodes for this component
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh")
+	ENGINE_API void SetAllowAnimDynamicsAnimNode(bool bInAllow, bool bReinitAnim = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh")
+	bool GetAllowAnimDynamicsAnimNode() const { return !bDisableAnimDynamicsAnimNode; }
+
+	/**
+	 * Initialise animation nodes.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh")
+	ENGINE_API void ReinitializeAnimNodes();
 
 	/**
 	* Sets whether or not to force tick component in order to update animation and refresh transform for this component
