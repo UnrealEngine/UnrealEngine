@@ -12,6 +12,7 @@
 #include "Async/ParallelFor.h"
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "Misc/Timeout.h"
 #include "NavigationSystem.h"
@@ -334,6 +335,8 @@ void UFastGeoContainer::Unregister()
 
 		WorldSubsystem->PushAsyncDestroyPhysicsStateJobs(this);
 		bIsRegistered = false;
+
+		OnUnregistered.Broadcast();
 	}
 
 	if (PendingDestroy.HasAnyPendingState())
@@ -679,6 +682,7 @@ class FFastGeoGatherFastGeoContainerAssetRefsArchive : public FArchive
 public:
 	FFastGeoGatherFastGeoContainerAssetRefsArchive(UFastGeoContainer& Container)
 	{
+		KnownClasses.Add(UTexture::StaticClass());
 		KnownClasses.Add(URuntimeVirtualTexture::StaticClass());
 		KnownClasses.Add(UStaticMesh::StaticClass());
 		KnownClasses.Add(UMaterialInterface::StaticClass());

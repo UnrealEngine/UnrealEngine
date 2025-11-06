@@ -259,6 +259,11 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 		unimplemented(); // Should never be reached, missing type handling
 	}
 
+	if (NewComponent)
+	{
+		NewComponent->SetOwnerComponentCluster(this);
+	}
+
 	return *NewComponent;
 }
 

@@ -33,6 +33,14 @@ class UMeshPaintVirtualTexture : public UTexture2D
 	virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 #endif
 	//~ End UTexture Interface.
+
+	/** Returns the delegate called once UpdateResourceWithParams has completed. */
+	DECLARE_MULTICAST_DELEGATE(FOnResourceUpdated);
+	FOnResourceUpdated& GetOnResourceUpdated() { return OnResourceUpdated; }
+
+private:
+	/** Delegate that this texture will call once UpdateResourceWithParams has completed. */
+	FOnResourceUpdated OnResourceUpdated;
 };
 
 namespace MeshPaintVirtualTexture

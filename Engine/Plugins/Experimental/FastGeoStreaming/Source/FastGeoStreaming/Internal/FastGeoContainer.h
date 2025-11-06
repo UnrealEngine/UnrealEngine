@@ -196,6 +196,9 @@ public:
 		return ForEachComponentClusterBreakable<UFastGeoContainer, TComponentCluster, TFunc>(this, Forward<TFunc>(InFunc));
 	}
 
+	DECLARE_MULTICAST_DELEGATE(FOnUnregistered);
+	FOnUnregistered& GetOnUnregistered() { return OnUnregistered; }
+
 protected:
 
 	FFastGeoComponentClusterPendingState PendingCreate;
@@ -307,6 +310,8 @@ private:
 	int32 RegistrationEpoch = 0;
 
 	FRenderCommandFence DestroyFence;
+
+	FOnUnregistered OnUnregistered;
 
 	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
 	friend struct FFastGeoRegisteredComponent;

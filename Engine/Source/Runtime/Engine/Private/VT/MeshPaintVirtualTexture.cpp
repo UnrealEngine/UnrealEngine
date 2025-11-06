@@ -321,6 +321,9 @@ void UMeshPaintVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags InF
 	{
 		PrimitiveComponent->MarkRenderStateDirty();
 	}
+
+	// Notify that we are done updating resource
+	OnResourceUpdated.Broadcast();
 }
 
 #if WITH_EDITOR

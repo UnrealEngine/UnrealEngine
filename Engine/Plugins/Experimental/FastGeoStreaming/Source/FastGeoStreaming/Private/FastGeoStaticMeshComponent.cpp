@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "FastGeoContainer.h"
 #include "FastGeoLog.h"
+#include "FastGeoWeakElement.h"
 #include "AI/Navigation/NavCollisionBase.h"
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "Materials/MaterialRelevance.h"
@@ -15,6 +16,7 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "NaniteVertexFactory.h"
 #include "StaticMeshSceneProxy.h"
+#include "VT/MeshPaintVirtualTexture.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -35,6 +37,7 @@ void FFastGeoStaticMeshComponentBase::Serialize(FArchive& Ar)
 	// Serialize persistent data from FStaticMeshSceneProxyDesc
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	Ar << SceneProxyDesc.StaticMesh;
+	Ar << SceneProxyDesc.MeshPaintTexture;
 	Ar << SceneProxyDesc.OverlayMaterial;
 	Ar << SceneProxyDesc.MaterialSlotsOverlayMaterial;
 	Ar << SceneProxyDesc.OverlayMaterialMaxDrawDistance;
@@ -45,6 +48,7 @@ void FFastGeoStaticMeshComponentBase::Serialize(FArchive& Ar)
 	Ar << SceneProxyDesc.DistanceFieldSelfShadowBias;
 	Ar << SceneProxyDesc.DistanceFieldIndirectShadowMinVisibility;
 	Ar << SceneProxyDesc.StaticLightMapResolution;
+	Ar << SceneProxyDesc.MeshPaintTextureCoordinateIndex;
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bReverseCulling);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bEvaluateWorldPositionOffset);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bOverrideMinLOD);
@@ -70,6 +74,48 @@ void FFastGeoStaticMeshComponentBase::InitializeDynamicProperties()
 		}
 	}
 #endif
+
+#if WITH_EDITOR
+	check(GetWorld());
+	if (GetWorld()->IsGameWorld())
+#endif
+	{
+		if (UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(GetStaticMeshSceneProxyDesc().MeshPaintTexture))
+		{
+			FWeakFastGeoComponent WeakComponent(this);
+			MeshPaintTexture->GetOnResourceUpdated().Remove(OnResourceUpdated);
+			OnResourceUpdated = MeshPaintTexture->GetOnResourceUpdated().AddLambda([WeakComponent]()
+			{
+				if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
+				{
+					Component->MarkRenderStateDirty();
+				}
+			});
+
+			// Attach to container unregistration
+			UFastGeoContainer* Container = GetOwnerContainer();
+			Container->GetOnUnregistered().Remove(OnContainerUnregistered);
+			OnContainerUnregistered = Container->GetOnUnregistered().AddLambda([WeakComponent]()
+			{
+				if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
+				{
+					if (Component->OnResourceUpdated.IsValid())
+					{
+						UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(Component->GetStaticMeshSceneProxyDesc().MeshPaintTexture);
+						if (ensure(MeshPaintTexture))
+						{
+							MeshPaintTexture->GetOnResourceUpdated().Remove(Component->OnResourceUpdated);
+						}
+						Component->OnResourceUpdated.Reset();
+					}
+
+					// Remove the component from the container unregistration event
+					Component->GetOwnerContainer()->GetOnUnregistered().Remove(Component->OnContainerUnregistered);
+					Component->OnContainerUnregistered.Reset();
+				}
+			});
+		}
+	}
 
 	Super::InitializeDynamicProperties();
 }
@@ -168,6 +214,22 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescFromComponent(UAct
 	UStaticMeshComponent* StaticMeshComponent = CastChecked<UStaticMeshComponent>(Component);
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	SceneProxyDesc.InitializeFromStaticMeshComponent(StaticMeshComponent);
+
+	SceneProxyDesc.MeshPaintTexture = nullptr;
+	SceneProxyDesc.MeshPaintTextureCoordinateIndex = 0;
+	if (UTexture* Texture = StaticMeshComponent->GetMeshPaintTexture())
+	{
+		FImage Image;
+		if (Texture->Source.GetMipImage(Image, 0))
+		{
+			UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(GetOwnerContainer());
+			NewTexture->Source.Init(Image);
+			NewTexture->UpdateResource();
+
+			SceneProxyDesc.MeshPaintTexture = NewTexture;
+			SceneProxyDesc.MeshPaintTextureCoordinateIndex = StaticMeshComponent->GetMeshPaintTextureCoordinateIndex();
+		}
+	}
 }
 
 void FFastGeoStaticMeshComponentBase::InitializeFromComponent(UActorComponent* Component)
@@ -188,8 +250,6 @@ void FFastGeoStaticMeshComponentBase::ResetSceneProxyDescUnsupportedProperties()
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	SceneProxyDesc.LODData = TArrayView<struct FStaticMeshComponentLODInfo>();
 	SceneProxyDesc.LODParentPrimitive = nullptr;
-	SceneProxyDesc.MeshPaintTexture = nullptr;
-	SceneProxyDesc.MeshPaintTextureCoordinateIndex = 0;
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 	SceneProxyDesc.bDrawMeshCollisionIfComplex = false;
 	SceneProxyDesc.bDrawMeshCollisionIfSimple = false;
@@ -233,7 +293,6 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescDynamicProperties(
 
 	// Add LODData support
 	// Add LODParentPrimitive support
-	// Add MeshPaintTexture/MeshPaintTextureCoordinateIndex support
 }
 
 FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(ESceneProxyCreationError* OutError)

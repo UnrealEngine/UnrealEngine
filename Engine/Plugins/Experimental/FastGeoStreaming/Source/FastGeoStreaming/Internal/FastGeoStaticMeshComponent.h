@@ -117,6 +117,8 @@ protected:
 		FColorVertexBuffer* OverrideVertexColors;
 	};
 	TArray<FFastGeoStaticMeshComponentLODInfo> LODData;
+	FDelegateHandle OnResourceUpdated;
+	FDelegateHandle OnContainerUnregistered;
 
 private:
 	friend class FMeshComponentHelper;
