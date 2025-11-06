@@ -1523,6 +1523,19 @@ bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Paramet
 		
 		System->GetExposedParameters().RemoveParameter(Parameter);
 	}
+	else
+	{
+		if (UNiagaraEditorParametersAdapter* EditorParametersAdapter = GetEditorOnlyParametersAdapter())
+		{
+			auto MatchingParameter = [&Parameter](const UNiagaraScriptVariable* ScriptVariable) -> bool
+			{
+				return ScriptVariable && ScriptVariable->Variable.IsEquivalent(Parameter);
+			};
+
+			EditorParametersAdapter->Modify();
+			EditorParametersAdapter->GetParameters().RemoveAll(MatchingParameter);
+		}
+	}
 
 	System->HandleVariableRemoved(Parameter, true);
 
