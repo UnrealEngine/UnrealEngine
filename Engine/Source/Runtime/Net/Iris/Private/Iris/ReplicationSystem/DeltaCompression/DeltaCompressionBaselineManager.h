@@ -4,8 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Net/Core/NetBitArray.h"
+#include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaseline.h"
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineStorage.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 class UReplicationSystem;
 
@@ -21,6 +23,7 @@ namespace UE::Net::Private
 	typedef uint32 FInternalNetRefIndex;
 	class FNetRefHandleManager;
 	class FReplicationConnections;
+	class FScopedBaselineAccess;
 }
 
 namespace UE::Net::Private
@@ -171,6 +174,17 @@ private:
 		uint32 CreatedBaselineCount = 0;
 	};
 
+#if UE_SUPPORT_PARALLEL_IRIS
+	friend FScopedBaselineAccess;
+
+	// For internal use by the FScopedBaselineAccess to lock DeltaCompressionBaselineManagerMutex
+	void AcquireBaselineManager(const bool bWriteLock);
+	// For internal use by the FScopedBaselineAccess to unlock DeltaCompressionBaselineManagerMutex
+	void ReleaseBaselineManager(const bool bWriteLock);
+
+	FTransactionallySafeRWLock DeltaCompressionBaselineManagerMutex;
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
 private:
 
 	void UpdateScope();
@@ -246,6 +260,23 @@ private:
 	FBaselineSharingContext BaselineSharingContext;
 };
 
+/**
+* A helper RAII class to allow thread-safe access to Baselines
+* When making calls to the FDeltaCompressionBaselineManager in a parallel phase, first create FScopedBaselineAccess to
+* ensure that the access is threadsafe during the lifetime of the FScopedBaselineAccess object.
+*/
+class FScopedBaselineAccess
+{
+public:
+	
+	explicit FScopedBaselineAccess(FDeltaCompressionBaselineManager* InBaselineManager, const bool bWriteLock);
+
+	~FScopedBaselineAccess();
+
+private:
+	FDeltaCompressionBaselineManager* StoredBaselineManager = nullptr;
+	bool bStoredWriteLockType = false;
+};
 
 inline uint32 FDeltaCompressionBaselineManager::GetMaxDeltaCompressedObjectCount() const
 {

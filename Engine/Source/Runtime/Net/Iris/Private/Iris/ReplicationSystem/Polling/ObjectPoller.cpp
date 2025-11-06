@@ -96,7 +96,7 @@ namespace CVars
 
 		void DoTask() const
 		{
-			check(ReplicationSystemInternal->GetIsInParallelPhase());
+			check(ReplicationSystemInternal->IsInParallelPhase());
 
 			IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationPollAndCopyTask);
 
@@ -288,7 +288,7 @@ void FObjectPoller::PollAndCopySingleObject(FInternalNetRefIndex ObjectIndex)
 	DirtyObjectsThisFrame = DirtyObjectsAccessor.GetDirtyNetObjects();
 
 	//We don't run this PollAndCopySingleObject during the parallel Poll phase, so we can use the parent context NetStatsContext and PollStats
-	check(!ReplicationSystemInternal->GetIsInParallelPhase());
+	check(!ReplicationSystemInternal->IsInParallelPhase());
 
 	IRIS_PROFILER_SCOPE_VERBOSE(ForcePollAndCopy);
 	ForcePollObject(ObjectIndex, NetStatsContext, PollStats);

@@ -389,6 +389,7 @@ void FDeltaCompressionBaselineManager::FreeAllPerObjectInfos()
 
 FDeltaCompressionBaseline FDeltaCompressionBaselineManager::CreateBaseline(uint32 ConnId, uint32 ObjectIndex, uint32 BaselineIndex)
 {
+	IRIS_PROFILER_SCOPE(FDeltaCompressionBaselineManager_CreateBaseline);
 	UE_NET_DC_BASELINE_CHECK(BaselineSharingContext.ObjectInfoIndicesWithNewBaseline.GetNumBits() > 0);
 	
 	FDeltaCompressionBaseline Baseline;
@@ -566,6 +567,15 @@ void FDeltaCompressionBaselineManager::ReleaseBaselinesForConnection(uint32 Conn
 
 void FDeltaCompressionBaselineManager::ConstructBaselineSharingContext(FBaselineSharingContext& SharingContext)
 {
+	IRIS_PROFILER_SCOPE(FDeltaCompressionBaselineManager_ConstructBaselineSharingContext);
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	if (ReplicationSystem)
+	{
+		ensureMsgf(!ReplicationSystem->IsInParallelPhase(), TEXT("ConstructBaselineSharingContext should never be called from ParallelPhase"));
+	}
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
 	SharingContext.CreatedBaselineCount = 0;
 	SharingContext.ObjectInfoIndicesWithNewBaseline.Init(UsedPerObjectInfos.GetNumBits());
 	SharingContext.ObjectInfoIndexToBaselineInfoIndex.SetNumZeroed(UsedPerObjectInfos.GetNumBits());
@@ -573,6 +583,15 @@ void FDeltaCompressionBaselineManager::ConstructBaselineSharingContext(FBaseline
 
 void FDeltaCompressionBaselineManager::DestructBaselineSharingContext(FBaselineSharingContext& SharingContext)
 {
+	IRIS_PROFILER_SCOPE(FDeltaCompressionBaselineManager_DestructBaselineSharingContext);
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	if (ReplicationSystem)
+	{
+		ensureMsgf(!ReplicationSystem->IsInParallelPhase(), TEXT("DestructBaselineSharingContext should never be called from ParallelPhase"));
+	}
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
 	auto ReleaseBaseline = [this, SharingContext](uint32 ObjectInfoIndex)
 	{
 		const DeltaCompressionBaselineStateInfoIndexType BaselineStateInfoIndex = SharingContext.ObjectInfoIndexToBaselineInfoIndex[ObjectInfoIndex];
@@ -739,6 +758,51 @@ FString FDeltaCompressionBaselineManager::PrintDeltaCompressionStatus(uint32 Con
 	{
 		return FString::Printf(TEXT("No delta compression info for %u"), ObjectIndex);
 	}
+}
+
+#if UE_SUPPORT_PARALLEL_IRIS
+void FDeltaCompressionBaselineManager::AcquireBaselineManager(const bool bWriteLock)
+{
+	IRIS_PROFILER_SCOPE(FDeltaCompressionBaselineManager_AcquireBaselineManager);
+	if (bWriteLock)
+	{
+		DeltaCompressionBaselineManagerMutex.WriteLock();
+	}
+	else
+	{
+		DeltaCompressionBaselineManagerMutex.ReadLock();
+	}
+}
+
+void FDeltaCompressionBaselineManager::ReleaseBaselineManager(const bool bWriteLock)
+{
+	IRIS_PROFILER_SCOPE(FDeltaCompressionBaselineManager_ReleaseBaselineManager);
+	if (bWriteLock)
+	{
+		DeltaCompressionBaselineManagerMutex.WriteUnlock();
+	}
+	else
+	{
+		DeltaCompressionBaselineManagerMutex.ReadUnlock();
+	}
+}
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
+FScopedBaselineAccess::FScopedBaselineAccess(FDeltaCompressionBaselineManager* InBaselineManager, const bool bWriteLock)
+{
+#if UE_SUPPORT_PARALLEL_IRIS
+	check(InBaselineManager);
+	InBaselineManager->AcquireBaselineManager(bWriteLock);
+	StoredBaselineManager = InBaselineManager;
+	bStoredWriteLockType = bWriteLock;
+#endif // UE_SUPPORT_PARALLEL_IRIS
+}
+
+FScopedBaselineAccess::~FScopedBaselineAccess()
+{
+#if UE_SUPPORT_PARALLEL_IRIS
+	StoredBaselineManager->ReleaseBaselineManager(bStoredWriteLockType);
+#endif // UE_SUPPORT_PARALLEL_IRIS
 }
 
 }

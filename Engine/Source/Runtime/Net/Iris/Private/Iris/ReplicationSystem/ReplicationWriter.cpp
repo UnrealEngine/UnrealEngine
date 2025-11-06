@@ -634,14 +634,20 @@ void FReplicationWriter::StopReplication(uint32 InternalIndex)
 	Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
 
 	// Release baselines
-	if (Info.PendingBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
-	{
-		BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, Info.PendingBaselineIndex);
-	}
-	if (Info.PendingBaselineIndex != Info.LastAckedBaselineIndex && Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
-	{
-		BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, Info.LastAckedBaselineIndex);
-	}
+    const bool bDestroyPendingBaseline = Info.PendingBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex;
+    const bool bDestroyLastAckedBaseline = Info.PendingBaselineIndex != Info.LastAckedBaselineIndex && Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex;
+    if (bDestroyPendingBaseline || bDestroyLastAckedBaseline)
+    {
+        UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineRW(BaselineManager, true));
+        if (bDestroyPendingBaseline)
+        {
+            BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, Info.PendingBaselineIndex);
+        }
+        if (bDestroyLastAckedBaseline)
+        {
+            BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, Info.LastAckedBaselineIndex);
+        }
+    }
 
 	Info.PendingBaselineIndex = Info.LastAckedBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 
@@ -966,6 +972,8 @@ void FReplicationWriter::UpdateScope(const FNetBitArrayView& UpdatedScope)
 
 void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInternalNetRefIndex> ObjectsWithDirtyConditionals)
 {
+	ensureMsgf(!Parameters.ReplicationSystem->GetReplicationSystemInternal()->IsInParallelPhase(), TEXT("UpdateDirtyGlobalLifetimeConditionals  should never be called from within a parallel phase"));
+
 	for (FInternalNetRefIndex InternalObjectIndex : ObjectsWithDirtyConditionals)
 	{
 		// Better safe than sorry, we do not want to dirty something going out of scope.
@@ -2553,6 +2561,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	{
 		if (CreatedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 		{
+			UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineRW(BaselineManager, true));
 			UE_LOG_REPWRITER(VeryVerbose, TEXT("Destroy cancelled baseline %u for ( InternalIndex: %u )"), CreatedBaselineIndex, InternalIndex);
 			BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, CreatedBaselineIndex);
 		}
@@ -2660,6 +2669,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			// If the last transmitted baseline is acknowledged we can request a new baseline to be stored for the current state, we cannot compress against it until it has been acknowledged
 			if (Info.IsDeltaCompressionEnabled)
 			{
+				UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineRW(BaselineManager, true));
 				// Lookup current baseline that we should compress against
 				if (Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 				{
@@ -2767,6 +2777,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			{
 				if (Info.IsDeltaCompressionEnabled)
 				{
+					UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineReadOnly(BaselineManager, false));
 					SerializeObjectStateDelta(Context, InternalIndex, Info, ObjectData, ReplicatedObjectStateBuffer, CurrentBaseline, CreatedBaselineIndex);
 				}
 				else
@@ -3970,6 +3981,7 @@ FReplicationWriter::EWriteObjectRetryMode FReplicationWriter::HandleObjectBatchF
 		// If we did not end up using the baseline we need to release it
 		if (BatchObjectInfo.bSentState && BatchObjectInfo.NewBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 		{
+			UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineRW(BaselineManager, true));
 			BaselineManager->LostBaseline(Parameters.ConnectionId, BatchObjectInfo.InternalIndex, BatchObjectInfo.NewBaselineIndex);
 		}
 		

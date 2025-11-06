@@ -795,6 +795,10 @@ public:
 
 	IRISCORE_API UE::Net::FReplicationSystemDelegates& GetDelegates();
 
+	IRISCORE_API void StartParallelPhase();
+	IRISCORE_API void StopParallelPhase();
+	IRISCORE_API bool IsInParallelPhase() const;
+
 	/** Function to query if a particular replicated object is relevant to a connection or not. */
 	UE_EXPERIMENTAL(5.7, "IsRelevantForConnection() is experimental and should not be used.")
 	IRISCORE_API bool IsRelevantForConnection(FNetRefHandle NetRefHandle, uint32 ConnectionId) const;

@@ -169,7 +169,7 @@ public:
 		TypeStats.SetIsInParallelPhase(false); 
 	}
 
-	bool GetIsInParallelPhase() const
+	bool IsInParallelPhase() const
 	{
 		return bIsInParallelPhase;
 	}

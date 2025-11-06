@@ -909,6 +909,22 @@ const UE::Net::Private::FReplicationSystemInternal* UReplicationSystem::GetRepli
 	return &Impl->ReplicationSystemInternal;
 }
 
+void UReplicationSystem::StartParallelPhase()
+{ 
+	GetReplicationSystemInternal()->StartParallelPhase();
+}
+
+void UReplicationSystem::StopParallelPhase()
+{
+	GetReplicationSystemInternal()->StopParallelPhase(); 
+}
+
+bool UReplicationSystem::IsInParallelPhase() const
+{
+	return GetReplicationSystemInternal()->IsInParallelPhase();
+}
+
+
 void UReplicationSystem::NetUpdate(float DeltaSeconds)
 {
 	using namespace UE::Net;
