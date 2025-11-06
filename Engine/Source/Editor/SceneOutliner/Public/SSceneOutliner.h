@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "EditorUndoClient.h"
@@ -243,13 +244,13 @@ public:
 	{}
 	SLATE_END_ARGS()
 
-		/**
-			* Construct this widget.  Called by the SNew() Slate macro.
-			*
-			* @param	InArgs		Declaration used by the SNew() macro to construct this widget
-			* @param	InitOptions	Programmer-driven initialization options for this widget
-			*/
-		UE_API void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
+	/**
+	* Construct this widget.  Called by the SNew() Slate macro.
+	*
+	* @param	InArgs		Declaration used by the SNew() macro to construct this widget
+	* @param	InitOptions	Programmer-driven initialization options for this widget
+	*/
+	UE_API void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
 
 	/** Default constructor - initializes data that is shared between all tree items */
 	SSceneOutliner() 
@@ -687,10 +688,10 @@ private:
 
 	/** Handler for when a property changes on any item. Called by the mode */
 	UE_API void OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, bool bFlashHighlight = true);
+	
 private:
-
-	/** BindCommands for this Outliner */
-	UE_API void BindCommands();
+	/** BindCommands for this Outliner with additional commands to append */
+	UE_API void BindCommands(const TSharedPtr<FUICommandList>& InCommandListToAppend);
 
 	/** Map of columns that are shown on this outliner. */
 	TMap<FName, TSharedPtr<ISceneOutlinerColumn>> Columns;

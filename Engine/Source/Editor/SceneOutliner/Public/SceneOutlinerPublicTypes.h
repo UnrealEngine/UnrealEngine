@@ -2,20 +2,20 @@
 
 #pragma once
 
-#include "Layout/Margin.h"
-#include "Framework/SlateDelegates.h"
 #include "Engine/World.h"
-
+#include "Framework/SlateDelegates.h"
+#include "Layout/Margin.h"
 #include "SceneOutlinerFilters.h"
 
 #define UE_API SCENEOUTLINER_API
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerPublicTypes"
 
-class FExtender;
-struct FToolMenuContext;
 class FCustomClassFilterData;
+class FExtender;
 class FFilterCategory;
+struct FToolMenuContext;
+class FUICommandList;
 template<typename FilterType> class FFilterBase;
 
 DECLARE_DELEGATE_TwoParams(FSceneOutlinerModifyContextMenu, FName& /* MenuName */, FToolMenuContext& /* MenuContext */);
@@ -206,7 +206,8 @@ struct FSceneOutlinerInitializationOptions : FSharedSceneOutlinerData
 	/** The primary column for this outliner, used to determine initial sorting and where the hierarchy arrows appear */
 	FName PrimaryColumnName;
 
-public:
+	/** Additional commands to append to the scene outliner command list */
+	TSharedPtr<FUICommandList> CommandList;
 
 	/** Constructor */
 	FSceneOutlinerInitializationOptions()

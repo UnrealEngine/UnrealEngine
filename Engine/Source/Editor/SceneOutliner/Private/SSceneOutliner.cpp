@@ -2,36 +2,36 @@
 
 #include "SSceneOutliner.h"
 
+#include "DetailLayoutBuilder.h"
 #include "Editor.h"
-#include "Styling/AppStyle.h"
+#include "EditorFolderUtils.h"
 #include "Engine/GameViewportClient.h"
+#include "FolderTreeItem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ISceneOutlinerColumn.h"
+#include "ISceneOutlinerMode.h"
 #include "Layout/WidgetPath.h"
 #include "Modules/ModuleManager.h"
+#include "SceneOutlinerConfig.h"
+#include "SceneOutlinerFilterBar.h"
 #include "SceneOutlinerFilters.h"
 #include "SceneOutlinerModule.h"
 #include "ScopedTransaction.h"
+#include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
 #include "ToolMenus.h"
 #include "UObject/PackageReload.h"
+#include "Widgets/SInvalidationPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/SOverlay.h"
-#include "ISceneOutlinerMode.h"
-#include "FolderTreeItem.h"
-#include "EditorFolderUtils.h"
-#include "SceneOutlinerConfig.h"
-#include "SceneOutlinerFilterBar.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
-#include "DetailLayoutBuilder.h"
-#include "Widgets/SInvalidationPanel.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 DEFINE_LOG_CATEGORY(LogSceneOutliner);
 
@@ -65,7 +65,6 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 		FilterTextBoxWidget = SNew(SFilterSearchBox)
 		.Visibility( InInitOptions.bShowSearchBox ? EVisibility::Visible : EVisibility::Collapsed )
 		.HintText( LOCTEXT( "FilterSearch", "Search..." ) )
-		.ToolTipText( LOCTEXT("FilterSearchHint", "Type here to search (pressing enter selects the results)") )
 		.OnTextChanged( this, &SSceneOutliner::OnFilterTextChanged )
 		.OnTextCommitted( this, &SSceneOutliner::OnFilterTextCommitted );
 	}
@@ -107,7 +106,7 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 	// @todo outliner: Should save spacing for list view in layout
 
 	// Setup Commands
-	BindCommands();
+	BindCommands(InInitOptions.CommandList);
 
 	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
 	SceneOutlinerModule.OnColumnPermissionListChanged().AddSP(this, &SSceneOutliner::OnColumnPermissionListChanged);
@@ -2198,12 +2197,21 @@ void SSceneOutliner::OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, b
 	}
 }
 
-void SSceneOutliner::BindCommands()
+void SSceneOutliner::BindCommands(const TSharedPtr<FUICommandList>& InCommandListToAppend)
 {
 	CommandList = MakeShared<FUICommandList>();
 
 	// Bind Mode Commands
-	Mode->BindCommands(CommandList.ToSharedRef());
+	if (Mode)
+	{
+		Mode->BindCommands(CommandList.ToSharedRef());
+	}
+
+	// Append additional commands
+	if (InCommandListToAppend.IsValid())
+	{
+		CommandList->Append(InCommandListToAppend.ToSharedRef());
+	}
 }
 
 void SSceneOutliner::OnAssetReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)

@@ -1408,10 +1408,15 @@ void FActorBrowsingMode::BindCommands(const TSharedRef<FUICommandList>& OutComma
 		FExecuteAction::CreateRaw(this, &FActorBrowsingMode::OnExecuteRename ),
 		FCanExecuteAction::CreateRaw(this, &FActorBrowsingMode::CanExecuteRename));
 
-	OutCommandList->MapAction(
-		FGenericCommands::Get().Delete,
-		FExecuteAction::CreateRaw(this, &FActorBrowsingMode::OnExecuteDelete),
-		FCanExecuteAction::CreateRaw(this, &FActorBrowsingMode::CanDelete));
+	// Override DELETE command with custom delete
+	if (SceneOutliner && SceneOutliner->GetSharedData().CustomDelete.IsBound())
+	{
+		OutCommandList->MapAction(
+			FGenericCommands::Get().Delete,
+			FExecuteAction::CreateRaw(this, &FActorBrowsingMode::OnExecuteDelete),
+			FCanExecuteAction::CreateRaw(this, &FActorBrowsingMode::CanDelete)
+		);
+	}
 	
 	OutCommandList->MapAction(
 		FActorBrowsingModeCommands::Get().Refresh,

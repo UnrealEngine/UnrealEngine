@@ -827,6 +827,13 @@ TSharedRef<ISceneOutliner> SLevelEditor::CreateSceneOutliner(FName TabIdentifier
 {
 	FSceneOutlinerInitializationOptions InitOptions;
 	InitOptions.bShowTransient = true;
+
+	/**
+	 * Pass level editor commands to allow scene outliner tab to handle them properly
+	 * even if outliner scene tab is undocked and events are not processed by SLevelEditor since they do not share the same window anymore
+	 */
+	InitOptions.CommandList = LevelEditorCommands;
+
 	{
 		UToolMenus* ToolMenus = UToolMenus::Get();
 		static const FName MenuName = "LevelEditor.LevelEditorSceneOutliner.ContextMenu";
