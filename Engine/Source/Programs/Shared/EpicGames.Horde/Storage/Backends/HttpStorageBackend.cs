@@ -93,7 +93,7 @@ namespace EpicGames.Horde.Storage.Backends
 				{
 					IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
 
-					using HttpResponseMessage response = await retryPolicy.ExecuteAsync(async () =>
+					HttpResponseMessage response = await retryPolicy.ExecuteAsync(async () =>
 					{
 						using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"{_basePath}/blobs/{locator}"))
 						{
