@@ -104,9 +104,10 @@ struct FInstanceUpdateStats
 
 struct FStatistic
 {
-	double SD = 0.0f;
-	double Avg = 0.0f;
+	double Min = +TNumericLimits<double>::Max();
 	double Max = -TNumericLimits<double>::Max();
+	double LowerBound = 0.0f;
+	double UpperBound = 0.0f;
 };
 
 
