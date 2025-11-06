@@ -229,6 +229,14 @@ protected:
 
 private:
 
+	/** Iterate calling internal tick as long as there is progress. */
+	ETaskState IterateInternalTick(EThreadType InCurrentThread, bool bWasAlreadyLocked);
+
+#if !UE_BUILD_SHIPPING
+	/** Iterate calling internal tick as long as there is progress with added profiling. */
+	ETaskState IterateInternalTickWithProfiling(EThreadType InCurrentThread, bool bWasAlreadyLocked);
+#endif
+
 	/** Ref couting **/
 	mutable FThreadSafeCounter NumRefs;
 };
