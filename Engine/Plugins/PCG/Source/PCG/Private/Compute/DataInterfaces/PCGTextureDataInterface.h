@@ -39,9 +39,7 @@ struct FPCGTextureBindingInfo
 	ETextureDimension Dimension = ETextureDimension::Texture2D;
 	bool bPointSample = false;
 
-	// @todo_pcg: Eventually replace TextureBounds with only the Transform
 	FTransform Transform = FTransform::Identity;
-	FBox TextureBounds = FBox(EForceInit::ForceInit);
 };
 
 struct FPCGTextureInfo

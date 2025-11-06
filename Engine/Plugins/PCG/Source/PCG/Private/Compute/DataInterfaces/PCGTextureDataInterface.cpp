@@ -81,7 +81,6 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGBaseTextureData* InText
 	Texture = InTextureData->GetTextureRHI();
 	ExportedTexture = InTextureData->GetRefCountedTexture();
 	Transform = InTextureData->GetTransform();
-	TextureBounds = InTextureData->GetBounds();
 	bPointSample = InTextureData->Filter == EPCGTextureFilter::Point;
 
 	if (Texture.IsValid())
@@ -101,7 +100,6 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const FPCGDataDesc& InDataDesc, c
 	// @todo_pcg: Need to support other information here too, like format, slice index, resource type, etc.
 	Size = FIntPoint(FMath::Max(InDataDesc.GetElementCount().X, 1), FMath::Max(InDataDesc.GetElementCount().Y, 1));
 	Transform = InTransform;
-	TextureBounds = FBox(FVector(-1.0f, -1.0f, 0.0f), FVector(1.0f, 1.0f, 0.0f)).TransformBy(Transform);
 }
 
 bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) const
@@ -112,8 +110,7 @@ bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) con
 		&& Size == Other.Size
 		&& Dimension == Other.Dimension
 		&& bPointSample == Other.bPointSample
-		&& Transform.Equals(Other.Transform)
-		&& TextureBounds == Other.TextureBounds;
+		&& Transform.Equals(Other.Transform);
 }
 
 bool FPCGTextureBindingInfo::IsValid() const
@@ -194,7 +191,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGTextureDataInterfaceParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float4>, TextureUAV, [PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS])
 	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler_Linear)
 	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler_Point)
-	SHADER_PARAMETER_ARRAY(FVector4f, TextureBounds, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
+	SHADER_PARAMETER_ARRAY(FMatrix44f, TextureInverseTransforms, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER(uint32, NumTextureInfos)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector4>, TextureInfos)
 END_SHADER_PARAMETER_STRUCT()
@@ -458,15 +455,12 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 
 			if (BindingIndex < BindingInfos.Num())
 			{
-				Parameters.TextureBounds[BindingIndex] = FVector4f(
-					BindingInfos[BindingIndex].TextureBounds.Min.X,
-					BindingInfos[BindingIndex].TextureBounds.Min.Y,
-					BindingInfos[BindingIndex].TextureBounds.Max.X,
-					BindingInfos[BindingIndex].TextureBounds.Max.Y);
+				const FTransform& Transform = BindingInfos[BindingIndex].Transform;
+				Parameters.TextureInverseTransforms[BindingIndex] = !FMath::IsNearlyZero(Transform.GetDeterminant()) ? FMatrix44f(Transform.ToInverseMatrixWithScale()) : FMatrix44f::Identity;
 			}
 			else
 			{
-				Parameters.TextureBounds[BindingIndex] = FVector4f::Zero();
+				Parameters.TextureInverseTransforms[BindingIndex] = FMatrix44f::Identity;
 			}
 		}
 
@@ -671,6 +665,8 @@ void FPCGTextureDataProviderProxy::PackTextureInfos(FRDGBuilder& GraphBuilder)
 	//   - uint32 - Sampler
 	//   - uint32 - ResolutionX
 	//   - uint32 - ResolutionY
+	//   - float  - TexelSizeWorldX (cm)
+	//   - float  - TexelSizeWorldY (cm)
 	// - TextureInfo1
 	// - TextureInfo2
 	// - ...
@@ -689,8 +685,12 @@ void FPCGTextureDataProviderProxy::PackTextureInfos(FRDGBuilder& GraphBuilder)
 		{
 			const FPCGTextureInfo& TextureInfo = TextureInfos[TextureInfoIndex];
 			const FPCGTextureBindingInfo& BindingInfo = BindingInfos[TextureInfo.BindingIndex];
+			const FVector& TextureWorldScale = BindingInfo.Transform.GetScale3D();
+			const float TexelWorldSizeX = BindingInfo.Size.X != 0 ? (TextureWorldScale.X * 2.0) / BindingInfo.Size.X : 0.0f;
+			const float TexelWorldSizeY = BindingInfo.Size.Y != 0 ? (TextureWorldScale.Y * 2.0) / BindingInfo.Size.Y : 0.0f;
+
 			TextureInfosPackedData[TextureInfoIndex * 2 + 0] = FUintVector4(TextureInfo.BindingIndex, TextureInfo.SliceIndex, static_cast<uint32>(BindingInfo.Dimension), BindingInfo.bPointSample);
-			TextureInfosPackedData[TextureInfoIndex * 2 + 1] = FUintVector4(BindingInfo.Size.X, BindingInfo.Size.Y, 0u, 0u);
+			TextureInfosPackedData[TextureInfoIndex * 2 + 1] = FUintVector4(BindingInfo.Size.X, BindingInfo.Size.Y, FMath::AsUInt(TexelWorldSizeX), FMath::AsUInt(TexelWorldSizeY));
 		}
 
 		GraphBuilder.QueueBufferUpload(TextureInfosBuffer, MakeArrayView(TextureInfosPackedData));

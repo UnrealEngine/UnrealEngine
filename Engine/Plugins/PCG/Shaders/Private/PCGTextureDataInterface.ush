@@ -35,8 +35,7 @@ PCG_TEXTURE_UAV_DECLARATION(0);
 SamplerState {DataInterfaceName}_Sampler_Linear;
 SamplerState {DataInterfaceName}_Sampler_Point;
 
-// todo_pcg: Change to using texture transform matrix so we support different orientations.
-float4 {DataInterfaceName}_TextureBounds[PCG_MAX_NUM_SRV_BINDINGS];
+float4x4 {DataInterfaceName}_TextureInverseTransforms[PCG_MAX_NUM_SRV_BINDINGS];
 
 /** Layout of TextureInfos buffer:
  * - TextureInfo0
@@ -46,6 +45,8 @@ float4 {DataInterfaceName}_TextureBounds[PCG_MAX_NUM_SRV_BINDINGS];
  *   - uint32 - Sampler
  *   - uint32 - ResolutionX
  *   - uint32 - ResolutionY
+ *   - float  - TexelSizeWorldX (cm)
+ *   - float  - TexelSizeWorldY (cm)
  * - TextureInfo1
  * - TextureInfo2
  * - ...
@@ -134,18 +135,11 @@ bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex
 
 float2 GetTexCoords_{DataInterfaceName}(uint InDataIndex, float3 InWorldPos)
 {
-	const float2 Min = {DataInterfaceName}_TextureBounds[InDataIndex].xy;
-	const float2 Max = {DataInterfaceName}_TextureBounds[InDataIndex].zw;
+	const float4x4 InverseTransform = {DataInterfaceName}_TextureInverseTransforms[InDataIndex];
+	const float4 LocalPos = mul(float4(InWorldPos, 1.0), InverseTransform);
 
-	const float2 Extents = Max - Min;
-
-	if (!all(Extents > 0.0f))
-	{
-		return (float2)0;
-	}
-
-	// Inverse lerp
-	return (InWorldPos.xy - Min) / Extents;
+	// LocalPos will be in [-1, 1] so transform to a texture coordinate in [0, 1]
+	return LocalPos.xy * 0.5 + 0.5;
 }
 
 float2 GetTexelSize_{DataInterfaceName}(uint InDataIndex)
@@ -158,12 +152,7 @@ float2 GetTexelSize_{DataInterfaceName}(uint InDataIndex)
 
 float2 GetTexelSizeWorld_{DataInterfaceName}(uint InDataIndex)
 {
-	const float2 Min = {DataInterfaceName}_TextureBounds[InDataIndex].xy;
-	const float2 Max = {DataInterfaceName}_TextureBounds[InDataIndex].zw;
-
-	uint2 Resolution;
-	GetTextureResolutionInternal_{DataInterfaceName}(InDataIndex, Resolution);
-	return (Max - Min) / float2(Resolution);
+	return asfloat({DataInterfaceName}_TextureInfos[InDataIndex * 2 + 1].zw);
 }
 
 #define PCG_CONDITIONAL_TEXTURE_SAMPLE(Index) \
