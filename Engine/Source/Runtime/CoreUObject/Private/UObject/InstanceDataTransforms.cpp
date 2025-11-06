@@ -27,7 +27,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "VerseVM/VVMNames.h"
-
+#include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogInstanceDataTransforms, Display, Display);
 
@@ -35,6 +35,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogInstanceDataTransforms, Display, Display);
 #define REGISTER_IDT_OPERATION(FunctionName) \
 UE::Private::FRegesterInstanceDataTransformHelper _Registered##FunctionName{TEXT(#FunctionName), FunctionName}; \
 
+static bool bEnableInstanceDataTransformSerialization = false;
+static FAutoConsoleVariableRef CVarEnableInstanceDataTransformSerialization(
+	TEXT("IDO.EnableInstanceDataTransformSerialization"),
+	bEnableInstanceDataTransformSerialization,
+	TEXT("Enable serialization of Instance Data Transforms"));
 
 namespace UE::Private
 {
@@ -471,9 +476,12 @@ namespace UE
 	FInstanceDataTransformSet FInstanceDataTransforms::GetTransformSet(UStruct& ClassOrStruct)
 	{
 		const FTopLevelAssetPath StructPath = ClassOrStruct.GetStructPathName();
-		if (const FInstanceDataTransformSet* TransformSet = FindTransformsInternal(StructPath))
+		if (bEnableInstanceDataTransformSerialization)
 		{
-			return *TransformSet;
+			if (const FInstanceDataTransformSet* TransformSet = FindTransformsInternal(StructPath))
+			{
+				return *TransformSet;
+			}
 		}
 		return FInstanceDataTransformSet{.StructPath= StructPath };
 	}
@@ -507,6 +515,12 @@ namespace UE
 
 	void FInstanceDataTransforms::SaveTransformSet(const FInstanceDataTransformSet& TransformSet)
 	{
+		if (!bEnableInstanceDataTransformSerialization)
+		{
+			UE_LOG(LogInstanceDataTransforms, Error, TEXT("Current configuration does not allow you to save IDTs."));
+			return;
+		}
+
 		FString ConfigFilepath = Private::InstanceDataTransformDirectory(TransformSet.StructPath);
 		if (ConfigFilepath.IsEmpty())
 		{
@@ -572,6 +586,11 @@ namespace UE
 			UE_LOG(LogInstanceDataTransforms, Error, TEXT("'%s' failed to save."), *ConfigFilepath);
 			return;
 		}
+	}
+
+	bool FInstanceDataTransforms::IsSerializationEnabled()
+	{
+		return bEnableInstanceDataTransformSerialization;
 	}
 
 	const FInstanceDataTransformSet* FInstanceDataTransforms::FindTransformsInternal(const FTopLevelAssetPath& ClassPath)

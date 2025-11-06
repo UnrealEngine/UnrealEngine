@@ -32,10 +32,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/PropertyBagRepository.h"
 
-#define USE_SAVE_BUTTON 0
-#if USE_SAVE_BUTTON
 #include "Widgets/Layout/SSeparator.h"
-#endif // USE_SAVE_BUTTON
 
 #define USE_OPEN_EXTERNAL_BUTTON 0
 
@@ -43,9 +40,8 @@
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-
-
 using namespace UE::DataRecoveryTool::StyleSheet;
+
 
 void SDataRecoveryTool::Construct(const FArguments& InArgs)
 {
@@ -79,18 +75,13 @@ void SDataRecoveryTool::Construct(const FArguments& InArgs)
 		];
 }
 
-
-
 TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 {
-	return
-		SNew(SBorder)
-		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-		.Padding(Padding::None)
-		[
-			SNew(SHorizontalBox)
-#if USE_SAVE_BUTTON
-			+SHorizontalBox::Slot()
+	TSharedRef<SHorizontalBox> TopBarContent = SNew(SHorizontalBox);
+
+	if (UE::FInstanceDataTransforms::Get().IsSerializationEnabled())
+	{
+		TopBarContent->AddSlot()
 			.AutoWidth()
 			.Padding(0)
 			[
@@ -105,8 +96,9 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 					.Image(FAppStyle::GetBrush("Icons.Save"))
 					.ToolTipText(INVTEXT("Save"))
 				]
-			]
-			+ SHorizontalBox::Slot()
+			];
+
+		TopBarContent->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Fill)
 			[
@@ -114,72 +106,80 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 				.Thickness(Padding::Small * .5f)
 				.Orientation(Orient_Vertical)
 				.SeparatorImage(FAppStyle::Get().GetBrush("Brushes.Background"))
-			]
-#endif // USE_SAVE_BUTTON
+			];
+	}
+
+	TopBarContent->AddSlot()
+		.FillWidth(1.f)
+		[
+			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ContentPadding(Padding::Normal)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked(this, &SDataRecoveryTool::OnApplyClicked)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("LevelEditor.Recompile.Small"))
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ApplyButtonText", "Apply"))
+					]
+				]
+			]
+		+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Left)
-				[
-					SNew(SButton)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.ContentPadding(Padding::Normal)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.OnClicked(this, &SDataRecoveryTool::OnApplyClicked)
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("LevelEditor.Recompile.Small"))
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
-						.AutoWidth()
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("ApplyButtonText", "Apply"))
-						]
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.f)
-				[
-					SNullWidget::NullWidget
-				]
-#if USE_OPEN_EXTERNAL_BUTTON
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
-				[
-					SNew(SButton)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.ContentPadding(Padding::Normal)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("Icons.OpenInExternalEditor"))
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
-						.AutoWidth()
-						[
-							SNew(STextBlock)
-							.Text(LOCTEXT("EditInVSCodeButton", "Edit in VS Code"))
-						]
-					]
-				]
-#endif // USE_OPEN_EXTERNAL_BUTTON
+				SNullWidget::NullWidget
 			]
+#if USE_OPEN_EXTERNAL_BUTTON
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ContentPadding(Padding::Normal)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.OpenInExternalEditor"))
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(Padding::Small, Padding::None, Padding::None, Padding::None)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("EditInVSCodeButton", "Edit in VS Code"))
+					]
+				]
+			]
+#endif // USE_OPEN_EXTERNAL_BUTTON
+		];
+
+	return
+		SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+		.Padding(Padding::None)
+		[
+			TopBarContent
 		];
 }
 

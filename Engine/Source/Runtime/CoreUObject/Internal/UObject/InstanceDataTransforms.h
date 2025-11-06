@@ -63,6 +63,8 @@ namespace UE
 		COREUOBJECT_API TObjectPtr<UObject> ApplyTransformSet(const FInstanceDataTransformSet& TransformSet, TNotNull<UObject*> IDO, TNotNull<UObject*> Owner);
 		COREUOBJECT_API void SaveTransformSet(const FInstanceDataTransformSet& TransformSet);
 
+		COREUOBJECT_API bool IsSerializationEnabled();
+
 	private:
 
 		const FInstanceDataTransformSet* FindTransformsInternal(const FTopLevelAssetPath& StructPath);
