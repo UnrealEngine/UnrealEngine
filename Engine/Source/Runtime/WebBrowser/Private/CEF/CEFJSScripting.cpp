@@ -325,7 +325,17 @@ bool FCEFJSScripting::HandleExecuteUObjectMethodMessage(CefRefPtr<CefListValue> 
 
 	if (Params)
 	{
-		Function->DestroyStruct(Params);
+		// Invoke the parameters destructors as needed before freeing the Params memory itself
+		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_NoDestructor) || !It->IsInContainer(Function->GetStructureSize()))
+			{
+				continue;
+			}
+
+			It->DestroyValue_InContainer(Params);
+		}
+
 		FMemory::Free(Params);
 		Params = nullptr;
 	}

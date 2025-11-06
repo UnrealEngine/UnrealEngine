@@ -617,6 +617,21 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 			InvokeJSFunction(ResultCallbackId, 0, nullptr, false);
 		}
 	}
+
+	if (Params.Num() > 0)
+	{
+		// Invoke the parameters destructors as needed before Params itself gets released
+		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_NoDestructor) || !It->IsInContainer(Function->GetStructureSize()))
+			{
+				continue;
+			}
+
+			It->DestroyValue_InContainer(Params.GetData());
+		}
+	}
+	
 	return true;
 }
 
