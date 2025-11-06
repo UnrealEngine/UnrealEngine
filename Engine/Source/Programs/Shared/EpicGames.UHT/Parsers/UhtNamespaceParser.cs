@@ -90,6 +90,8 @@ namespace EpicGames.UHT.Parsers
 
 		private static UhtParseResult ParseVModule(UhtParsingScope parentScope, ref UhtToken token)
 		{
+			// This function is equivalent to FSolClassGenerator::Prepare and they should be kept in sync
+
 			UhtClass classObj = new(parentScope.HeaderFile, parentScope.HeaderParser.GetNamespace(), parentScope.ScopeType, token.InputLine);
 			classObj.ClassType = UhtClassType.VModule;
 
@@ -104,7 +106,9 @@ namespace EpicGames.UHT.Parsers
 			classObj.GeneratedBodyLineNumber = classObj.LineNumber;
 			classObj.GeneratedBodyAccessSpecifier = UhtAccessSpecifier.Public;
 			classObj.PrologLineNumber = topScope.TokenReader.InputLine;
-			classObj.ClassFlags |= EClassFlags.Native;
+
+			// Hide module classes from the editor pickers
+			classObj.ClassFlags |= EClassFlags.Native | EClassFlags.Hidden;
 			classObj.SuperIdentifier = [new UhtToken(UhtTokenType.Identifier, token.UngetPos, token.UngetLine, token.InputStartPos, token.InputLine, "UObject", false)];
 
 			topScope.AddFormattedCommentsAsTooltipMetaData();

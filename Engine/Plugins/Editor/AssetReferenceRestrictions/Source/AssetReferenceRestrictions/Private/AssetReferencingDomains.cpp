@@ -256,7 +256,7 @@ void FDomainDatabase::RebuildFromScratch()
 		{
 			BuildUnrestrictedDomainFromPlugin(Plugin);
 		}
-		else if (Plugin->CanContainContent())
+		else if (Plugin->CanContainContent() || Plugin->CanContainVerse())
 		{
 			BuildDomainFromPlugin(Plugin);
 		}
@@ -452,7 +452,7 @@ void FDomainDatabase::BuildDomainFromPlugin(TSharedRef<IPlugin> Plugin)
 		if (Dependencies.bEnabled)
 		{
 			TSharedPtr<IPlugin> PluginWeDependOn = IPluginManager::Get().FindPlugin(Dependencies.Name);
-			if (PluginWeDependOn.IsValid() && PluginWeDependOn->CanContainContent())
+			if (PluginWeDependOn.IsValid() && (PluginWeDependOn->CanContainContent() || PluginWeDependOn->CanContainVerse()))
 			{
 				Domain->DomainsVisibleFromHere.Add(FindOrAddDomainByName(Dependencies.Name));
 			}
