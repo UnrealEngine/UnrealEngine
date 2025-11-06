@@ -29,51 +29,6 @@ namespace uba
 			out.Append('-').AppendBase62(offset);
 	}
 
-	u8* BufferSlots::Pop()
-	{
-		SCOPED_FUTEX(m_slotsLock, lock);
-		if (!m_slots.empty())
-		{
-			auto back = m_slots.back();
-			m_slots.pop_back();
-			return back;
-		}
-#if UBA_CHECK_BUFFER_SLOTS
-		u8* res = new u8[BufferSlotSize + 12];
-		res += 8;
-		*(u32*)(res - 4) = 0xdeadbeef;
-		*(u32*)(res + BufferSlotSize) = 0xdeadbeef;
-		return res;
-#else
-		return new u8[BufferSlotSize];
-#endif
-	}
-
-	void BufferSlots::Push(u8* slot)
-	{
-		if (!slot)
-			return;
-
-#if UBA_CHECK_BUFFER_SLOTS
-		UBA_ASSERT(*(u32*)(slot - 4) == 0xdeadbeef);
-		UBA_ASSERT(*(u32*)(slot + BufferSlotSize) == 0xdeadbeef);
-#endif
-
-		SCOPED_FUTEX(m_slotsLock, lock);
-		m_slots.push_back(slot);
-	}
-
-	BufferSlots::~BufferSlots()
-	{
-#if UBA_CHECK_BUFFER_SLOTS
-		for (u8* slot : m_slots)
-			delete[] (slot-8);
-#else
-		for (u8* slot : m_slots)
-			delete[] slot;
-#endif
-	}
-
 	StorageCreateInfo::StorageCreateInfo(const tchar* rootDir_, LogWriter& w, WorkManager& wm)
 	:	writer(w)
 	,	workManager(wm)
@@ -937,6 +892,7 @@ namespace uba
 	StorageImpl::StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix)
 	:	m_logger(info.writer, logPrefix)
 	,	m_workManager(info.workManager)
+	,	m_bufferSlots(BufferSlotSize)
 	,	m_maxParallelCopyOrLinkBottleneck(info.maxParallelCopyOrLink)
 	,	m_casDataBuffer(m_logger, &info.workManager)
 	{
@@ -2116,7 +2072,7 @@ namespace uba
 		m_casDataBuffer.UnmapView(view, hint);
 	}
 
-	bool StorageImpl::DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint)
+	bool StorageImpl::DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount)
 	{
 		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
 		auto findIt = m_casLookup.find(casKey);
@@ -2144,7 +2100,13 @@ namespace uba
 
 		if (forceDelete)
 		{
-			UBA_ASSERT(casEntry.refCount == 0);
+			StringBuffer<> casFile;
+			if (!StorageImpl::GetCasFileName(casFile, casKey))
+				return false;
+			if (reduceRefCount)
+				--casEntry.refCount;
+
+			UBA_ASSERTF(casEntry.refCount == 0, TC("Force deleting cas %s with refcount %u (%s)"), casFile.data, casEntry.refCount, hint);
 			u64 sizeDeleted = 0;
 
 			if (casEntry.mappingHandle.IsValid())
@@ -2158,10 +2120,6 @@ namespace uba
 			}
 			else
 			{
-				StringBuffer<> casFile;
-				if (!StorageImpl::GetCasFileName(casFile, casKey))
-					return false;
-
 				if (DeleteFileW(casFile.data) == 0)
 				{
 					u32 lastError = GetLastError();

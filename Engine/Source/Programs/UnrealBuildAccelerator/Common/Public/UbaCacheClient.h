@@ -2,11 +2,14 @@
 
 #pragma once
 
+#include "UbaBufferCache.h"
 #include "UbaHash.h"
 #include "UbaLogger.h"
 #include "UbaProcessHandle.h"
 #include "UbaRootPaths.h"
 #include "UbaStats.h"
+
+#define UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE PLATFORM_MAC // To prevent stack overflow
 
 namespace uba
 {
@@ -153,6 +156,10 @@ namespace uba
 
 		struct PathHash { TString path; CasKey hash; };
 		Vector<PathHash> m_pathHashes;
+
+		#if UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE
+		BufferCache m_sendBufferSlots;
+		#endif
 
 		CacheClient(const CacheClient&) = delete;
 		CacheClient& operator=(const CacheClient&) = delete;

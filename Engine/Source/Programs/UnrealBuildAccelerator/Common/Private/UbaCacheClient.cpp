@@ -35,6 +35,14 @@
 #define UBA_TRACE_FETCH_HINT_SCOPE(text)
 #endif
 
+#if UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE
+#define UBA_CACHE_BINARY_WRITER_MAX_SIZE(name) BinaryWriterUsingCache name(m_sendBufferSlots);
+#define UBA_CACHE_BINARY_READER_MAX_SIZE(name) BinaryReaderUsingCache name(m_sendBufferSlots);
+#else
+#define UBA_CACHE_BINARY_WRITER_MAX_SIZE(name) StackBinaryWriter<SendMaxSize> name;
+#define UBA_CACHE_BINARY_READER_MAX_SIZE(name) StackBinaryReader<SendMaxSize> name;
+#endif
+
 namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -149,6 +157,9 @@ namespace uba
 	,	m_storage(info.storage)
 	,	m_client(info.client)
 	,	m_session(info.session)
+#if UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE
+	,	m_sendBufferSlots(SendMaxSize)
+#endif
 	{
 		m_reportCacheKey = info.reportCacheKey;
 		m_reportMissReason = info.reportMissReason;
@@ -581,9 +592,9 @@ namespace uba
 		auto& rootPaths = context.rootPaths;
 		auto& info = context.info;
 
-#if PLATFORM_MAC
-		u8* memory = (u8*)malloc(SendMaxSize);
-		auto g = MakeGuard([memory]() { free(memory); });
+#if UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE
+		u8* memory = m_sendBufferSlots.Pop();
+		auto g = MakeGuard([this, memory]() { m_sendBufferSlots.Push(memory); });
 #else
 		u8 memory[SendMaxSize];
 #endif
@@ -1217,7 +1228,7 @@ namespace uba
 		while (left)
 		{
 			TimerScope ts(stats.sendPathTable);
-			StackBinaryWriter<SendMaxSize> writer;
+			UBA_CACHE_BINARY_WRITER_MAX_SIZE(writer);
 			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StorePathTable, writer);
 			writer.Write7BitEncoded(MakeId(bucket.id));
 			u32 toSend = Min(requiredPathTableSize - bucket.pathTableSizeSent, u32(m_client.GetMessageMaxSize() - 32));
@@ -1249,7 +1260,7 @@ namespace uba
 		while (left)
 		{
 			TimerScope ts(stats.sendCasTable);
-			StackBinaryWriter<SendMaxSize> writer;
+			UBA_CACHE_BINARY_WRITER_MAX_SIZE(writer);
 			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreCasTable, writer);
 			writer.Write7BitEncoded(MakeId(bucket.id));
 			u32 toSend = Min(requiredCasTableSize - bucket.casKeyTableSizeSent, u32(m_client.GetMessageMaxSize() - 32));
@@ -1432,7 +1443,7 @@ namespace uba
 	{
 		TimerScope ts(stats.sendEntry);
 
-		StackBinaryWriter<SendMaxSize> writer;
+		UBA_CACHE_BINARY_WRITER_MAX_SIZE(writer);
 
 		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreEntry, writer);
 		writer.Write7BitEncoded(MakeId(bucket.id));
@@ -1600,7 +1611,7 @@ namespace uba
 		if (!ownedLogLines)
 			return msg.Send();
 
-		StackBinaryReader<SendMaxSize> reader;
+		UBA_CACHE_BINARY_READER_MAX_SIZE(reader);
 		if (!msg.Send(reader))
 			return false;
 

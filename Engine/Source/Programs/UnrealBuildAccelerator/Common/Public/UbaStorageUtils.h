@@ -11,7 +11,7 @@
 namespace uba
 {
 	class FileAccessor;
-	struct BufferSlots;
+	struct BufferCache;
 	struct StorageStats;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -34,7 +34,7 @@ namespace uba
 
 		Logger& m_logger;
 		NetworkClient& m_client;
-		BufferSlots& m_bufferSlots;
+		BufferCache& m_bufferSlots;
 		StorageStats& m_stats;
 		Futex& m_sendOneAtTheTimeLock;
 		u8 m_casCompressor = DefaultCompressor;
@@ -49,7 +49,7 @@ namespace uba
 	{
 		bool RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem = nullptr, u32 attributes = DefaultAttributes());
 
-		BufferSlots& m_bufferSlots;
+		BufferCache& m_bufferSlots;
 		StorageStats& m_stats;
 		StringBuffer<> m_tempPath;
 		bool m_errorOnFail = true;
@@ -72,7 +72,7 @@ namespace uba
 
 	struct CompressWriter
 	{
-		CompressWriter(Logger& l, BufferSlots& bs, WorkManager& wm, StorageStats& s, u8 cc = DefaultCompressor, u8 ccl = DefaultCompressionLevel, bool avof = false);
+		CompressWriter(Logger& l, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc = DefaultCompressor, u8 ccl = DefaultCompressionLevel, bool avof = false);
 
 		bool CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath);
 		bool CompressToMapping(FileMappingHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint);
@@ -80,7 +80,7 @@ namespace uba
 		bool CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize);
 
 		Logger& m_logger;
-		BufferSlots& m_bufferSlots;
+		BufferCache& m_bufferSlots;
 		WorkManager& m_workManager;
 		StorageStats& m_stats;
 		u8 m_casCompressor;
@@ -122,7 +122,7 @@ namespace uba
 		bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset);
 
 		Logger& m_logger;
-		BufferSlots& m_bufferSlots;
+		BufferCache& m_bufferSlots;
 		WorkManager& m_workManager;
 		StorageStats& m_stats;
 	};

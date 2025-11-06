@@ -987,7 +987,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	CompressWriter::CompressWriter(Logger& l, BufferSlots& bs, WorkManager& wm, StorageStats& s, u8 cc, u8 ccl, bool avof)
+	CompressWriter::CompressWriter(Logger& l, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc, u8 ccl, bool avof)
 	:	m_logger(l)
 	,	m_bufferSlots(bs)
 	,	m_workManager(wm)
@@ -1075,7 +1075,7 @@ namespace uba
 			}
 			Logger* logger;
 			LinearWriter* destination;
-			BufferSlots* bufferSlots;
+			BufferCache* bufferSlots;
 			Atomic<u64> refCount;
 			Atomic<u64> compressCounter;
 			Event* events;

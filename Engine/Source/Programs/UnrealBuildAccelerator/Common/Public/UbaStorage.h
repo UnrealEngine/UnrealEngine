@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaBottleneck.h"
+#include "UbaBufferCache.h"
 #include "UbaFile.h"
 #include "UbaFileMapping.h"
 #include "UbaLogger.h"
@@ -50,7 +51,7 @@ namespace uba
 
 		virtual bool StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation) = 0;
 		virtual bool StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory = false, bool storeCompressed = true) = 0;
-		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint) = 0;
+		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount = false) = 0;
 		virtual bool ReportBadCasFile(const CasKey& casKey) = 0;
 		virtual bool CalculateCasKey(CasKey& out, const tchar* fileName) = 0;
 
@@ -120,17 +121,6 @@ namespace uba
 		u8 casCompressionLevel = 0;
 	};
 
-	struct BufferSlots
-	{
-		u8* Pop();
-		void Push(u8* slot);
-
-		~BufferSlots();
-
-		Futex m_slotsLock;
-		Vector<u8*> m_slots;
-	};
-
 	static constexpr u64 BufferSlotSize = 16*1024*1024;
 	static constexpr u64 BufferSlotHalfSize = BufferSlotSize/2; // This must be three times a msg size or more.
 
@@ -166,7 +156,7 @@ namespace uba
 		virtual bool InvalidateCachedFileInfo(StringKey fileNameKey) override;
 		virtual bool StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation) override;
 		virtual bool StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory = false, bool storeCompressed = true) override;
-		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint) override;
+		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount = false) override;
 		virtual bool ReportBadCasFile(const CasKey& casKey) override;
 		virtual bool CalculateCasKey(CasKey& out, const tchar* fileName) override;
 		virtual bool CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed = false, u32 clientId = 0, const FormattingFunc& formattingFunc = {}, bool isTemp = false, bool allowHardLink = true) override;
@@ -225,7 +215,7 @@ namespace uba
 
 		MutableLogger m_logger;
 		WorkManager& m_workManager;
-		BufferSlots m_bufferSlots;
+		BufferCache m_bufferSlots;
 
 		StringBuffer<> m_rootDir;
 		StringBuffer<> m_tempPath;
