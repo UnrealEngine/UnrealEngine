@@ -29,8 +29,12 @@
 			"Name": "UdpMessaging",
 			"Enabled": true
 		},
-        {
+		{
 			"Name": "MessageBusTester",
+			"Enabled": true
+		},
+		{
+			"Name": "TimedDataMonitor",
 			"Enabled": true
 		}
 	],
