@@ -8,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "IO/HttpIoDispatcher.h"
 #include "IO/IoStoreOnDemandInternals.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
@@ -329,7 +330,7 @@ void FMultiEndpointHttpClient::CancelRequest(FHttpTicketId TicketId)
 		if (Ticket->HttpTicket != 0)
 		{
 #if !NO_LOGGING
-			FMsg::Logf(__FILE__, __LINE__, Config.LogCategory->GetCategoryName(), ELogVerbosity::Verbose, TEXT("Canceling FHttpTicketId %u with FTicket: %llu"), TicketId, Ticket->HttpTicket);
+			UE_LOG(LogHttpIoDispatcher, Verbose, TEXT("Canceling FHttpTicketId %u with FTicket: %llu"), TicketId, Ticket->HttpTicket);
 #endif // !NO_LOGGING
 
 			EventLoop.Cancel(Ticket->HttpTicket);
@@ -752,14 +753,14 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 
 	using namespace UE::IoStore::HTTP;
 
-	ELogVerbosity::Type Verbosity = Config.LogVerbosity;
+	ELogVerbosity::Type Verbosity = ELogVerbosity::VeryVerbose;
 	// We count  a request as failed if it's status code is bad AND the request was not canceled
 	if (GIaxWarnOnFailure && !IsHttpStatusOk(Request.StatusCode) && TicketStatus.GetId() != FTicketStatus::EId::Cancelled)
 	{
 		Verbosity = ELogVerbosity::Type::Warning;
 	}
 
-	if (Config.LogCategory == nullptr || Config.LogCategory->IsSuppressed(Verbosity))
+	if (LogHttpIoDispatcher.IsSuppressed(Verbosity))
 	{
 		return;
 	}
@@ -781,7 +782,7 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 		Reason << TEXT(" ") << Request.ResponseMessage;
 	}
 
-	FMsg::Logf(__FILE__, __LINE__, Config.LogCategory->GetCategoryName(), Verbosity,
+	FMsg::Logf(__FILE__, __LINE__, LogHttpIoDispatcher.GetCategoryName(), Verbosity,
 		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB [%4s] %s (Attempt %u/%u)%s"),
 		Request.StatusCode,
 		DurationMs,

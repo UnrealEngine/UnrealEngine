@@ -68,9 +68,6 @@ struct FMultiEndpointHttpClientConfig
 	bool						bAllowChunkedTransfer = true;
 	/** When true the client will return the response body for requests outside of the 2XX range. When false only requests within the 2XX range will return the response body */
 	bool						bResponseBodyOnError = false;
-	/** Logging will be disabled if this is set to a nullptr, it is up to the calling system to assign a LogCategory */
-	const UE_LOG_CATEGORY_TYPE*	LogCategory = nullptr;
-	ELogVerbosity::Type			LogVerbosity = ELogVerbosity::Log;
 };
 
 enum class EMultiEndpointRequestFlags : uint8

@@ -1229,9 +1229,7 @@ bool FHttpDispatcher::TryCreateHttpClient()
 			.MaxRetryCount = GIasHttpRetryCount,
 			.TimeoutMs = GIasHttpFailTimeOutMs,
 			.Redirects = EHttpRedirects::Follow,
-			.bAllowChunkedTransfer = true,
-			.LogCategory = &LogHttpIoDispatcher,
-			.LogVerbosity = ELogVerbosity::VeryVerbose
+			.bAllowChunkedTransfer = true
 		});
 
 	return HttpClient.IsValid();

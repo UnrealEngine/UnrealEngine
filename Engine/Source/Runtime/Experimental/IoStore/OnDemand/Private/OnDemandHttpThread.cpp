@@ -655,9 +655,7 @@ bool FOnDemandHttpThread::TryCreateHttpClient()
 			.TimeoutMs = GIasHttpFailTimeOutMs,
 			.Redirects = EHttpRedirects::Disabled,
 			.bEnableThreadSafetyChecks = true,
-			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer,
-			.LogCategory = &LogIas,
-			.LogVerbosity = ELogVerbosity::VeryVerbose
+			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer
 		});
 
 	return HttpClient.IsValid();
@@ -747,8 +745,6 @@ void FOnDemandHttpThread::OnTogglePause(bool bPause, EHttpRequestTypeFilter Filt
 	if (bPause)
 	{
 		EnumAddFlags(PauseFilter, Filter);
-
-
 	}
 	else
 	{
