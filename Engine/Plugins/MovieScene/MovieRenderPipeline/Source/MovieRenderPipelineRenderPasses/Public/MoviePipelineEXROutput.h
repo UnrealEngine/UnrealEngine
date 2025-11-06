@@ -72,6 +72,10 @@ enum class EEXRCompressionFormat : uint8
 	DWAA = 8,
 	/** Similar to DWAA but goes in blocks of 256 scanlines instead of 32. More efficient disk space and faster to decode than DWAA. */
 	DWAB = 9,
+	/** High-Throughput JPEG2000 (HTJ2K), 256 scanlines */
+	HTJ2K256 = 10,
+	/** High-Throughput JPEG2000 (HTJ2K), 32 scanlines */
+	HTJ2K32 = 11,
 
 	Max UMETA(Hidden)
 };

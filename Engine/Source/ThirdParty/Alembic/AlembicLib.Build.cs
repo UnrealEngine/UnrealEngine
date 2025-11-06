@@ -15,7 +15,7 @@ public class AlembicLib : ModuleRules
 
 		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "alembic-1.8.7");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "alembic-1.8.9");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
