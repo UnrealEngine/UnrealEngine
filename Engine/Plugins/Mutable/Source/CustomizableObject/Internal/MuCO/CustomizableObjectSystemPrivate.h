@@ -710,10 +710,12 @@ public:
 	double StartUpdateTime = 0.0;
 	double UpdateTime = 0.0;
 
+	double TaskGetMeshesTimeStart = 0.0;
 	double TaskGetMeshesTime = 0.0;
 	double TaskLockCacheTime = 0.0;
+	double TaskGetImagesTimeStart = 0.0;
 	double TaskGetImagesTime = 0.0;
-	double TaskConvertResourcesTime = 0.0f;
+	double TaskConvertResourcesTime = 0.0;
 	double TaskCallbacksTime = 0.0;
 
 	// Update Memory stats

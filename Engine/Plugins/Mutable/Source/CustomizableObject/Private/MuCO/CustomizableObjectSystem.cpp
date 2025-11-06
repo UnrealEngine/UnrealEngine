@@ -1949,6 +1949,8 @@ namespace impl
 				}
 			}
 		}
+
+		OperationData->TaskGetMeshesTime = FPlatformTime::Seconds() - OperationData->TaskGetMeshesTimeStart;
 	}
 	
 	
@@ -2373,7 +2375,7 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetMeshes)
 
-		const double StartTime = FPlatformTime::Seconds();
+		OperationData->TaskGetMeshesTimeStart = FPlatformTime::Seconds();
 
 		check(OperationData->Parameters);
 		OperationData->InstanceUpdateData.Clear();
@@ -2498,15 +2500,15 @@ namespace impl
 				UE::Tasks::ETaskPriority::Inherit));
 			}
 		}
-
-		OperationData->TaskGetMeshesTime = FPlatformTime::Seconds() - StartTime;
 	}
 
 	
 	void Task_Mutable_GetImageDescriptors(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetImageDescriptros)
-		
+
+		OperationData->TaskGetImagesTimeStart = FPlatformTime::Seconds();		
+
 		const TSharedPtr<TArray<UE::Mutable::Private::FImageId>> ImagesInThisInstance = MakeShared<TArray<UE::Mutable::Private::FImageId>>();
 
 		UE::Tasks::FTask LastTask;
@@ -2561,9 +2563,7 @@ namespace impl
 	void Task_Mutable_GetImages(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetImages)
-
-		const double StartTime = FPlatformTime::Seconds();		
-
+		
 		const TSharedPtr<TArray<UE::Mutable::Private::FImageId>> ImagesInThisInstance = MakeShared<TArray<UE::Mutable::Private::FImageId>>();
 
 		UE::Tasks::FTask LastTask;
@@ -2663,8 +2663,6 @@ namespace impl
 			GetImageTask,
 			UE::Tasks::ETaskPriority::Inherit));
 		}
-
-		OperationData->TaskGetImagesTime = FPlatformTime::Seconds() - StartTime;
 	}
 
 
@@ -2697,6 +2695,8 @@ namespace impl
 				}
 			}
 		}
+
+		OperationData->TaskGetImagesTime = FPlatformTime::Seconds() - OperationData->TaskGetImagesTimeStart;
 	}
 	
 
