@@ -391,6 +391,58 @@ namespace UE::Core::Private::Tuple
 		enum { Value = sizeof...(Types) };
 	};
 
+	template <typename TupleType, uint32 Num>
+	struct TTuplePopFront
+	{
+	};
+
+	template <typename Type0, typename... Types, uint32 Num>
+	struct TTuplePopFront<TTuple<Type0, Types...>, Num> : TTuplePopFront<TTuple<Types...>, Num - 1>
+	{
+	};
+
+	template <typename Type0, typename... Types>
+	struct TTuplePopFront<TTuple<Type0, Types...>, 0>
+	{
+		using Type = TTuple<Type0, Types...>;
+	};
+
+	template <>
+	struct TTuplePopFront<TTuple<>, 0>
+	{
+		using Type = TTuple<>;
+	};
+
+	template <typename TupleType, uint32 Num> struct TTuplePopFront<const          TupleType, Num> { using Type = const          typename TTuplePopFront<TupleType, Num>::Type; };
+	template <typename TupleType, uint32 Num> struct TTuplePopFront<      volatile TupleType, Num> { using Type =       volatile typename TTuplePopFront<TupleType, Num>::Type; };
+	template <typename TupleType, uint32 Num> struct TTuplePopFront<const volatile TupleType, Num> { using Type = const volatile typename TTuplePopFront<TupleType, Num>::Type; };
+
+	template <typename TupleType, uint32 Num, typename ResultTuple = TTuple<>>
+	struct TTuplePopBack
+	{
+	};
+
+	template <typename Type0, typename... Types, uint32 Num, typename... ResultTypes>
+	struct TTuplePopBack<TTuple<Type0, Types...>, Num, TTuple<ResultTypes...>> : TTuplePopBack<TTuple<Types...>, Num - 1, TTuple<ResultTypes..., Type0>>
+	{
+	};
+
+	template <typename Type0, typename... Types, typename... ResultTypes>
+	struct TTuplePopBack<TTuple<Type0, Types...>, 0, TTuple<ResultTypes...>>
+	{
+		using Type = TTuple<ResultTypes...>;
+	};
+
+	template <typename... ResultTypes>
+	struct TTuplePopBack<TTuple<>, 0, TTuple<ResultTypes...>>
+	{
+		using Type = TTuple<ResultTypes...>;
+	};
+
+	template <typename TupleType, uint32 Num> struct TTuplePopBack<const          TupleType, Num> { using Type = const          typename TTuplePopBack<TupleType, Num>::Type; };
+	template <typename TupleType, uint32 Num> struct TTuplePopBack<      volatile TupleType, Num> { using Type =       volatile typename TTuplePopBack<TupleType, Num>::Type; };
+	template <typename TupleType, uint32 Num> struct TTuplePopBack<const volatile TupleType, Num> { using Type = const volatile typename TTuplePopBack<TupleType, Num>::Type; };
+
 	template <typename Type, typename TupleType>
 	struct TCVTupleIndex
 	{
@@ -585,6 +637,34 @@ template <typename TupleType>
 struct TTupleArity : UE::Core::Private::Tuple::TCVTupleArity<const volatile TupleType>
 {
 };
+
+
+/**
+ * Traits class which pops a number of element types from the start of a tuple type.
+ *
+ * Example: TTuplePopFront<TTuple<A, B, C, D, E>, 2>::Type == TTuple<C, D, E>
+ */
+template <typename TupleType, uint32 Num = 1>
+struct TTuplePopFront : UE::Core::Private::Tuple::TTuplePopFront<TupleType, Num>
+{
+};
+
+template <typename TupleType, uint32 Num = 1>
+using TTuplePopFront_T = typename TTuplePopFront<TupleType, Num>::Type;
+
+
+/**
+ * Traits class which pops a number of element types from the end of a tuple type.
+ *
+ * Example: TTuplePopBack<TTuple<A, B, C, D, E>, 2>::Type == TTuple<A, B, C>
+ */
+template <typename TupleType, uint32 Num = 1>
+struct TTuplePopBack : UE::Core::Private::Tuple::TTuplePopBack<TupleType, TTupleArity<TupleType>::Value - Num>
+{
+};
+
+template <typename TupleType, uint32 Num = 1>
+using TTuplePopBack_T = typename TTuplePopBack<TupleType, Num>::Type;
 
 
 /**
