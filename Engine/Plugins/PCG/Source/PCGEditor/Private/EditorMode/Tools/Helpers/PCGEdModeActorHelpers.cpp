@@ -13,7 +13,7 @@ namespace UE::PCG::EditorMode
 {
 	namespace Actor
 	{
-		static const FLazyName DefaultWorkingActorName = "PCG Tool Working Actor";
+		static const FLazyName DefaultWorkingActorName = "PCGToolWorkingActor";
 
 		AActor* Spawn(UWorld* World, const FName ActorName, const FTransform& Transform)
 		{
