@@ -19,16 +19,26 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
-	VShape* Shape;
-	UClass* UEClass = Object->GetClass();
-	if (UVerseClass* Class = Cast<UVerseClass>(UEClass))
-	{
-		Shape = &Class->Shape.Get(Context).StaticCast<VShape>();
-	}
-	else
-	{
-		Shape = GlobalProgram.Get()->LookupShape(Context, UEClass);
-	}
+	VShape* Shape = [&Context, Object]() -> VShape* {
+		UClass* UEClass = Object->GetClass();
+		for (;;)
+		{
+			if (UVerseClass* Class = Cast<UVerseClass>(UEClass))
+			{
+				return &Class->Shape.Get(Context).StaticCast<VShape>();
+			}
+			if (VShape* Shape = GlobalProgram.Get()->LookupShape(Context, UEClass))
+			{
+				return Shape;
+			}
+
+			// TODO: Once we can maintain a weak map of UObjects to VShapes, we can cache superclass results instead
+			// of walking up the superclass chain each time a field access is performed. #jira SOL-8667
+			UEClass = UEClass->GetSuperClass();
+			V_DIE_UNLESS(UEClass);
+		}
+	}();
+
 	const VShape::VEntry* Field = Shape->GetField(FieldName);
 
 	switch (Field->Type)
