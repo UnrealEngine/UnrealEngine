@@ -28,7 +28,7 @@ namespace UE::Cameras
 	class ICameraObjectEventHandler
 	{
 	public:
-		virtual ~ICameraObjectEventHandler() = default;
+		virtual ~ICameraObjectEventHandler() {}
 
 		/** Called when the camera object's interface has changed. */
 		virtual void OnCameraObjectInterfaceChanged() {}
@@ -105,6 +105,11 @@ public:
 
 	/** Get the root node of this camera object. */
 	virtual UCameraNode* GetRootNode() { return nullptr; }
+
+public:
+
+	// UObject interface.
+	virtual void PostLoad() override;
 
 private:
 
