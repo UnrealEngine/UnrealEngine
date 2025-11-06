@@ -66,6 +66,8 @@ public:
 
 	UE_API virtual TUniquePtr<IBufferedCurveModel> CreateBufferedCurveCopy() const override;
 
+	virtual UObject* GetOwningObject() const override { return WeakOwner.Get(); }
+
 	// Set a range to clamp key input values
 	void SetClampInputRange(TAttribute<TRange<double>> InClampInputRange) { ClampInputRange = InClampInputRange; }
 

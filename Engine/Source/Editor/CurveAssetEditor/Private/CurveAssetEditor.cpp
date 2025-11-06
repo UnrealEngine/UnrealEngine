@@ -36,6 +36,8 @@
 #include "SColorGradientEditor.h"
 #include "SCurveEditorPanel.h"
 #include "SlotBase.h"
+#include "Modification/Resolution/CurveMetaDataIdentifiers.h"
+#include "Modification/Resolution/CurveModelLookUpInfo.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Casts.h"
@@ -117,6 +119,7 @@ struct FCurveAssetEditorTreeItem : public ICurveEditorTreeItem
 
 		TUniquePtr<FRichCurveEditorModelRaw> NewCurve = MakeUnique<FRichCurveEditorModelRaw>(static_cast<FRichCurve*>(EditInfo.CurveToEdit), CurveOwner.Get());
 		NewCurve->SetShortDisplayName(CurveName);
+		NewCurve->SetChannelName(EditInfo.CurveName);
 		NewCurve->SetColor(CurveColor);
 		OutCurveModels.Add(MoveTemp(NewCurve));
 	}
@@ -127,6 +130,43 @@ private:
 	FText CurveName;
 	FLinearColor CurveColor;
 };
+
+namespace UE::CurveAssetEditor
+{
+/**
+ * Tries to create a FCurveModel that was previously in the FCurveEditor but has since been removed.
+ * This is needed for Curve Editor's command based undo system.
+ * 
+ * The user may make a change to curve X, then click on curve Y, and then undo; FCurveEditor::CurveData only contains the visible curves, so it will
+ * ask us to temporarily recreate the curve for X, which we try to match based off of the metadata it had when it existed.
+ */
+static TUniquePtr<FCurveModel> ResolveCurveModel(const CurveEditor::FCurveModelLookUpArgs& InArgs)
+{
+	const CurveEditor::FCurveMetaDataIdentifiers* Metadata = InArgs.GetCurveMetaData();
+	if (!Metadata)
+	{
+		return nullptr;
+	}
+	
+	UCurveBase* CurveOwner = Cast<UCurveBase>(Metadata->Owner.Get());
+	if (!CurveOwner)
+	{
+		return nullptr;
+	}
+
+	TArray<FRichCurveEditInfo> CurveInfos = CurveOwner->GetCurves();
+	if (CurveInfos.Num() == 1)
+	{
+		return MakeUnique<FRichCurveEditorModelRaw>(static_cast<FRichCurve*>(CurveInfos[0].CurveToEdit), CurveOwner);
+	}
+	const FRichCurveEditInfo* Data = CurveInfos.FindByPredicate([Metadata](const FRichCurveEditInfo& Data)
+	{
+		return Data.CurveName == Metadata->ChannelName;
+	});
+	return Data ? MakeUnique<FRichCurveEditorModelRaw>(static_cast<FRichCurve*>(Data->CurveToEdit), CurveOwner) : nullptr;
+}
+}
+
 
 void FCurveAssetEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
@@ -265,6 +305,7 @@ TSharedRef<SDockTab> FCurveAssetEditor::SpawnTab_CurveAsset( const FSpawnTabArgs
 
 	CurveEditor = MakeShared<FCurveEditor>();
 	FCurveEditorInitParams InitParams;
+	InitParams.ResolveCurveModelDelegate.BindStatic(&UE::CurveAssetEditor::ResolveCurveModel); // Needed for undo / redo
 	CurveEditor->InitCurveEditor(InitParams);
 	CurveEditor->GridLineLabelFormatXAttribute = LOCTEXT("GridXLabelFormat", "{0}");
 

@@ -55,6 +55,7 @@
 #include "Misc/AxisDisplayInfo.h"
 
 #include "EditorFontGlyphs.h"
+#include "Misc/CurveEditorIntegrationUtils.h"
 #include "Widgets/Input/SSegmentedControl.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceCurveDetails"
@@ -148,6 +149,7 @@ struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromTh
 		if(CurveData.Name != NAME_None)
 		{
 			NewCurve->SetShortDisplayName(FText::FromName(CurveData.Name));
+			NewCurve->SetChannelName(CurveData.Name);
 		}
 		NewCurve->SetColor(CurveData.Color);
 		NewCurve->OnCurveModified().AddSP(this, &FNiagaraCurveDetailsTreeItem::CurveChanged);
@@ -234,6 +236,7 @@ public:
 		UNiagaraEditorSettings* EditorSettings = GetMutableDefault<UNiagaraEditorSettings>();
 		CurveEditor = MakeShared<FCurveEditor>();
 		FCurveEditorInitParams InitParams;
+		InitParams.ResolveCurveModelDelegate.BindStatic(&UE::NiagaraEditorWidgets::ResolveNiagaraCurveModel); // Needed for undo / redo.
 		CurveEditor->InitCurveEditor(InitParams);
 		TAttribute<bool>::FGetter InputSnapEnabledGetter = TAttribute<bool>::FGetter::CreateUObject(EditorSettings, &UNiagaraEditorSettings::IsCurveInputSnapEnabled);
 		TAttribute<bool>::FGetter OutputSnapEnabledGetter = TAttribute<bool>::FGetter::CreateUObject(EditorSettings, &UNiagaraEditorSettings::IsCurveOutputSnapEnabled);
