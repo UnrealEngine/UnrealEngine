@@ -23,6 +23,7 @@ public:
 	virtual TArray<FText> ToText() = 0;
 	virtual TArray<FVector> ToVectors() = 0;
 	virtual bool IsScalar() { return true; }
+	virtual TArray<TArray<FVector>> ToVectorArrays() = 0;
 
 	static FPVAttributeValuePtr Create(const FName InGroupName, const FName InAttributeName, EManagedArrayType InAttributeType,const FManagedArrayCollection& InCollection);
 };

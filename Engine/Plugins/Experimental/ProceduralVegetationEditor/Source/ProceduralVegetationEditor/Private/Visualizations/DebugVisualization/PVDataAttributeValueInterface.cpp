@@ -14,7 +14,9 @@ FPVAttributeValuePtr FPVAttributeValueInterface::Create(const FName InGroupName,
 	case EManagedArrayType::FFloatType:
 			return std::make_shared<FPVAttributeScalarValue>(InGroupName, InAttributeName, InAttributeType,InCollection);
 	case EManagedArrayType::FVectorType:
-			return std::make_shared<FPVAttributeVectorValue>(InGroupName, InAttributeName, InAttributeType,InCollection);
+		return std::make_shared<FPVAttributeVectorValue>(InGroupName, InAttributeName, InAttributeType, InCollection);
+	case EManagedArrayType::FFVectorArrayType:
+		return std::make_shared<FPVAttributeVectorArrayValue>(InGroupName, InAttributeName, InAttributeType, InCollection);
 	default:
 		return nullptr;
 	}

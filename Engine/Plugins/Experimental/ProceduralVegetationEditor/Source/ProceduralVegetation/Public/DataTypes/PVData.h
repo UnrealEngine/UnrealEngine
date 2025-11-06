@@ -58,13 +58,31 @@ struct FPVVisualizationSettings
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	FName AttributeToFilter;
 
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom"))
+	FName CustomGroupToFilter = TEXT("Custom");
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom"))
+	FName CustomPivotPositionAttributeName = TEXT("Position");
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom"))
+	FName CustomPivotScaleAttributeName = TEXT("Scale");
+
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	EPVDebugValueVisualizationMode VisualizationMode = EPVDebugValueVisualizationMode::Text;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	FColor Color = FColor::Black;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	float DirectionStrength = 8.f;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	float TextScale = 2.5f;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	float PointScale = 0.005f;
 	
-	FName GetDebugTypeString() const
+	FName GetGroupToFilter() const
 	{
 		switch (DebugType)
 		{
@@ -78,7 +96,7 @@ struct FPVVisualizationSettings
 			return "Foliage";
 
 		case EPVDebugType::Custom:
-			return "Custom";
+			return CustomGroupToFilter;
 		}
 		return NAME_None;
 	}

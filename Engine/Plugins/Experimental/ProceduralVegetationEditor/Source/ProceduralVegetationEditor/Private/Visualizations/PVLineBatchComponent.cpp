@@ -6,7 +6,8 @@
 
 FPVLineSceneProxy::FPVLineSceneProxy(const UPVLineBatchComponent* InComponent)
 	: FPrimitiveSceneProxy(InComponent)
-	, LineComponent(InComponent)
+	, Lines(InComponent->Lines)
+	, PointSize(InComponent->PointSize)
 {}
 
 FPrimitiveViewRelevance FPVLineSceneProxy::GetViewRelevance(const FSceneView* View) const
@@ -25,6 +26,32 @@ void FPVLineSceneProxy::GetDynamicMeshElements(
 	FMeshElementCollector& Collector
 ) const
 {
+	const static auto DrawLines = [](FPrimitiveDrawInterface* PDI, const TArray<FPVLineInfo>& Lines, const float PointSize)
+	{
+		for (const FPVLineInfo& Line : Lines)
+		{
+			PDI->DrawLine(
+				Line.StartPos,
+				Line.EndPos,
+				Line.Color,
+				Line.DepthPriorityGroup,
+				2.0f,
+				0,
+				true
+			);
+
+			if (Line.PointDrawSettings == EPointDrawSettings::Start || Line.PointDrawSettings == EPointDrawSettings::Both)
+			{
+				PDI->DrawPoint(Line.StartPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
+			}
+
+			if (Line.PointDrawSettings == EPointDrawSettings::End || Line.PointDrawSettings == EPointDrawSettings::Both)
+			{
+				PDI->DrawPoint(Line.EndPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
+			}
+		}
+	};
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		if (VisibilityMap & (1 << ViewIndex))
@@ -37,7 +64,7 @@ void FPVLineSceneProxy::GetDynamicMeshElements(
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 #endif
 
-			LineComponent->Draw(View, PDI);
+			DrawLines(PDI, Lines, PointSize);
 		}
 	}
 }
@@ -71,6 +98,7 @@ UPVLineBatchComponent::UPVLineBatchComponent()
 void UPVLineBatchComponent::InitBounds()
 {
 	BBox = FBox(ForceInit);
+	MarkRenderStateDirty();
 }
 
 void UPVLineBatchComponent::AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor,const ESceneDepthPriorityGroup InDepthPriorityGroup, const EPointDrawSettings InPointDrawSettings)
@@ -79,38 +107,15 @@ void UPVLineBatchComponent::AddLine(const FVector& InStartPos, const FVector& In
 
 	BBox += InStartPos;
 	BBox += InEndPos;
-}
 
-void UPVLineBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) const
-{
-	for (const FPVLineInfo& Line : Lines)
-	{
-		PDI->DrawLine(
-			Line.StartPos,
-			Line.EndPos,
-			Line.Color,
-			Line.DepthPriorityGroup,
-			2.0f,
-			0,
-			true
-		);
-
-		if (Line.PointDrawSettings == EPointDrawSettings::Start || Line.PointDrawSettings == EPointDrawSettings::Both)
-		{
-			PDI->DrawPoint(Line.StartPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
-		}
-
-		if (Line.PointDrawSettings == EPointDrawSettings::End || Line.PointDrawSettings == EPointDrawSettings::Both)
-		{
-			PDI->DrawPoint(Line.EndPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
-		}
-	}
+	MarkRenderStateDirty();
 }
 
 void UPVLineBatchComponent::Flush()
 {
 	Lines.Empty();
 	BBox = FBox(ForceInit);
+	MarkRenderStateDirty();
 }
 
 FPrimitiveSceneProxy* UPVLineBatchComponent::CreateSceneProxy()

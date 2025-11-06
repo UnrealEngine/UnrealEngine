@@ -12,6 +12,7 @@ public:
 	FPVAttributeScalarValue(const FName InGroupName, const FName InAttributeName, EManagedArrayType InAttributeType, const FManagedArrayCollection& InCollection);
 	virtual TArray<FText> ToText() override;
 	virtual TArray<FVector> ToVectors() override;
+	virtual TArray<TArray<FVector>> ToVectorArrays() override;
 
 private:
 	TArray<float> ValueArray;
@@ -24,7 +25,21 @@ public:
 	virtual TArray<FText> ToText() override;
 	virtual bool IsScalar() override { return false;}
 	virtual TArray<FVector> ToVectors() override;
+	virtual TArray<TArray<FVector>> ToVectorArrays() override;
 
 private:
 	TArray<FVector> ValueArray;
+};
+
+class FPVAttributeVectorArrayValue : public FPVAttributeValueInterface
+{
+public:
+	FPVAttributeVectorArrayValue(const FName InGroupName, const FName InAttributeName, EManagedArrayType InAttributeType, const FManagedArrayCollection& InCollection);
+	virtual TArray<FText> ToText() override;
+	virtual bool IsScalar() override { return false; }
+	virtual TArray<FVector> ToVectors() override;
+	virtual TArray<TArray<FVector>> ToVectorArrays() override;
+
+private:
+	TArray<TArray<FVector>> ValueArray;
 };

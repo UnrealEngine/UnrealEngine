@@ -18,24 +18,24 @@ void FPVDebugVisualizer::Draw(const UPVData* InData, FPCGSceneSetupParams& InOut
 {
 	check(InData);
 	
-	TArray<FPVVisualizationSettings> VisualizationSettings = InData->GetDebugSettings().VisualizationSettings;
+	const TArray<FPVVisualizationSettings>& VisualizationSettings = InData->GetDebugSettings().VisualizationSettings;
 
 	for (int32 i = 0; i < VisualizationSettings.Num(); i++)
 	{
-		auto Settings = VisualizationSettings[i];
+		const auto& Settings = VisualizationSettings[i];
 
-		FVisualizerDrawContext Context(InData->GetCollection(), Settings,InOutParams);
+		FVisualizerDrawContext Context(InData->GetCollection(), Settings, InOutParams);
 
-		if (FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(Settings.DebugType))
+		if (FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(Settings))
 		{
 			VisualizationPtr->Draw(Context);
 		}	
 	}
 }
 
-FPVDebugVisualizationPtr FPVDebugVisualizer::CreateVisualizer(EPVDebugType InDebugType)
+FPVDebugVisualizationPtr FPVDebugVisualizer::CreateVisualizer(const FPVVisualizationSettings& InSettings)
 {
-	switch (InDebugType)
+	switch (InSettings.DebugType)
 	{
 		case EPVDebugType::Point:
 			return MakeShared<FPVPointDebugVisualization>();
@@ -45,6 +45,9 @@ FPVDebugVisualizationPtr FPVDebugVisualizer::CreateVisualizer(EPVDebugType InDeb
 
 		case EPVDebugType::Branches:
 			return MakeShared<FPVBranchDebugVisualization>();
+
+		case EPVDebugType::Custom:
+			return MakeShared<FPVCustomDebugVisualization>(InSettings.CustomPivotPositionAttributeName, InSettings.CustomPivotScaleAttributeName, InSettings.CustomGroupToFilter);
 
 		default:
 			return nullptr;

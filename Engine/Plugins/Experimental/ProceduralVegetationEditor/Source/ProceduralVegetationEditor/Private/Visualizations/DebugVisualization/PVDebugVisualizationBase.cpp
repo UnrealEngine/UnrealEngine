@@ -21,10 +21,6 @@
 
 DEFINE_LOG_CATEGORY(LogPVDebugVisualization);
 
-const float FPVDebugVisualizationBase::DefaultDirectionStrength = 20;
-const float FPVDebugVisualizationBase::DefaultTextScale = 2.5;
-const float FPVDebugVisualizationBase::DefaultPointScale = 0.005f;
-
 void FPVDebugVisualizationBase::Draw(FVisualizerDrawContext& InContext)
 {
 	DrawPivotPoints(InContext);
@@ -33,139 +29,163 @@ void FPVDebugVisualizationBase::Draw(FVisualizerDrawContext& InContext)
 
 void FPVDebugVisualizationBase::DrawPivotPoints(const FVisualizerDrawContext& InContext)
 {
-	auto Collection = InContext.Collection;
-	auto Settings = InContext.VisualizationSettings;
+	const auto& Settings = InContext.VisualizationSettings;
 
 	if (Settings.bShowAnchorPoints)
 	{
-		const TArray<FVector3f>& Positions = GetPivotPositions(Collection);
+		const TArray<FVector3f> Positions = GetPivotPositions(InContext.Collection);
 	
 		for (int32 i = 0; i < Positions.Num(); i++)
 		{
 			const FVector Pos(Positions[i]);
-		
-			AddDrawAsPoint(Pos);
+			AddDrawAsPoint(Pos, Settings.PointScale);
 		}	
 	}
 }
 
 void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext)
 {
-	auto Collection = InContext.Collection;
+	const auto& Collection = InContext.Collection;
 	
-	auto VisualizationSettings = InContext.VisualizationSettings;
+	const auto& VisualizationSettings = InContext.VisualizationSettings;
 	const FName AttributeName = VisualizationSettings.AttributeToFilter;
-	const FName GroupName = VisualizationSettings.GetDebugTypeString();
+	const FName GroupName = VisualizationSettings.GetGroupToFilter();
 
-	if (!GroupName.IsNone() && !AttributeName.IsNone() && Collection.HasGroup(GroupName))
+	if (GroupName.IsNone() || AttributeName.IsNone())
 	{
-		if (Collection.HasAttribute(AttributeName, GroupName))
-		{
-			int NumElements = Collection.NumElements(GroupName);
-			const FManagedArrayCollection::EArrayType AttributeType = Collection.GetAttributeType(AttributeName, GroupName);
+		return;
+	}
 
-			FPVAttributeValuePtr AttributeValue = FPVAttributeValueInterface::Create(GroupName, AttributeName, AttributeType, Collection);
+	if (!Collection.HasAttribute(AttributeName, GroupName) || !Collection.HasGroup(GroupName))
+	{
+		return;
+	}
+	
+	const FManagedArrayCollection::EArrayType AttributeType = Collection.GetAttributeType(AttributeName, GroupName);
+	const FPVAttributeValuePtr AttributeValue = FPVAttributeValueInterface::Create(GroupName, AttributeName, AttributeType, Collection);
 
-			if (AttributeValue)
-			{
-				if (AttributeValue->IsScalar() || VisualizationSettings.VisualizationMode == EPVDebugValueVisualizationMode::Text)
-				{
-					auto TextValueArray = AttributeValue->ToText();
+	if (!AttributeValue)
+	{
+		return;
+	}
+
+	const int32 NumElements = Collection.NumElements(GroupName);
+
+	if (AttributeValue->IsScalar() || VisualizationSettings.VisualizationMode == EPVDebugValueVisualizationMode::Text)
+	{
+		const TArray<FText> TextValueArray = AttributeValue->ToText();
+		check(TextValueArray.Num() == NumElements);
 		
-					for (int32 i = 0; i < NumElements; i++)
-					{
-						FVector3f OutPos;
-						float OutScale;
-						GetPivot(Collection, i, OutPos, OutScale);
-						
-						check(TextValueArray.IsValidIndex(i));
+		for (int32 i = 0; i < NumElements; i++)
+		{
+			FVector3f OutPos;
+			float OutScale;
+			GetPivot(Collection, i, OutPos, OutScale);
 
-						DrawAsText(InContext.SceneSetupParams, TextValueArray[i], OutPos, OutScale, VisualizationSettings.Color);
-					}
-				}
-				else if (VisualizationSettings.VisualizationMode == EPVDebugValueVisualizationMode::Direction)
+			DrawAsText(InContext.SceneSetupParams, TextValueArray[i], OutPos, OutScale, VisualizationSettings.TextScale, VisualizationSettings.Color);
+		}
+	}
+	else if (VisualizationSettings.VisualizationMode == EPVDebugValueVisualizationMode::Direction)
+	{
+		TObjectPtr<UPVLineBatchComponent> LineBatchComponent = GetOrCreateLineComponent(InContext.SceneSetupParams);
+
+		if (AttributeType == FManagedArrayCollection::EArrayType::FFVectorArrayType)
+		{
+			const TArray<TArray<FVector>> VectorArrays = AttributeValue->ToVectorArrays();
+			check(VectorArrays.Num() == NumElements);
+
+			for (int32 i = 0; i < NumElements; i++)
+			{
+				FVector3f OutPos;
+				float OutScale;
+				GetPivot(Collection, i, OutPos, OutScale);
+
+				for (int32 j = 0; j < VectorArrays[i].Num(); ++j)
 				{
-					auto VectorsAttribute = AttributeValue->ToVectors();
+					const FVector& DirectionVector = VectorArrays[i][j];
+					FVector StartPos(OutPos);
+					FVector EndPos = StartPos + DirectionVector * VisualizationSettings.DirectionStrength;
 
-					for (int32 i = 0; i < NumElements; i++)
-					{
-						FVector3f OutPos;
-						float OutScale;
-						GetPivot(Collection, i, OutPos, OutScale);
-
-						FVector StartPos(OutPos);
-						FVector EndPos = StartPos + VectorsAttribute[i].GetSafeNormal() * DefaultDirectionStrength;
-						check(VectorsAttribute.IsValidIndex(i));
-
-						DrawAsDirection(InContext.SceneSetupParams, StartPos, EndPos, VisualizationSettings.Color);
-					}
+					FColor DrawColor = FLinearColor::LerpUsingHSV(FLinearColor::Black, VisualizationSettings.Color.ReinterpretAsLinear(), j / (float)VectorArrays[i].Num()).ToFColor(true);
+					DrawAsDirection(LineBatchComponent, StartPos, EndPos, DrawColor);
+					DrawAsText(InContext.SceneSetupParams, FText::FromString(FString::Printf(TEXT("%d"), j)), FVector3f(EndPos), 0.f, VisualizationSettings.TextScale, DrawColor);
 				}
-				else if (VisualizationSettings.VisualizationMode == EPVDebugValueVisualizationMode::Point)
-				{
-					auto Vectors = AttributeValue->ToVectors();
+			}
+		}
+		else
+		{
+			const TArray<FVector> Vectors = AttributeValue->ToVectors();
+			check(Vectors.Num() == NumElements);
 
-					for (int32 i = 0; i < NumElements; i++)
-					{
-						check(Vectors.IsValidIndex(i));
+			for (int32 i = 0; i < NumElements; i++)
+			{
+				FVector3f OutPos;
+				float OutScale;
+				GetPivot(Collection, i, OutPos, OutScale);
 
-						AddDrawAsPoint(Vectors[i]);
-					}
-				}	
+				const FVector StartPos(OutPos);
+				const FVector EndPos = StartPos + Vectors[i].GetSafeNormal() * VisualizationSettings.DirectionStrength;
+
+				DrawAsDirection(LineBatchComponent, StartPos, EndPos, VisualizationSettings.Color);
 			}
 		}
 	}
+	else if (VisualizationSettings.VisualizationMode == EPVDebugValueVisualizationMode::Point)
+	{
+		const TArray<FVector> Vectors = AttributeValue->ToVectors();
+		check(Vectors.Num() == NumElements);
 
-	DrawAsPoint(InContext.SceneSetupParams, PointsToDraw);
+		for (int32 i = 0; i < NumElements; i++)
+		{
+			AddDrawAsPoint(Vectors[i], VisualizationSettings.PointScale);
+		}
+	}	
+
+	if (PointsToDraw.Num() > 0)
+	{
+		DrawAsPoint(GetOrCreatePointComponent(InContext.SceneSetupParams), PointsToDraw);
+	}
 }
 
-void FPVDebugVisualizationBase::AddDrawAsPoint(const FVector& InPos)
+void FPVDebugVisualizationBase::AddDrawAsPoint(const FVector& InPos, float PointScale)
 {
 	auto Transform = FTransform(InPos);
-	Transform.SetScale3D(FVector(DefaultPointScale, DefaultPointScale, DefaultPointScale));
+	Transform.SetScale3D(FVector(PointScale, PointScale, PointScale));
 
 	PointsToDraw.Add(Transform);
 }
 
-void FPVDebugVisualizationBase::DrawAsText(FPCGSceneSetupParams& InOutParams, const FText& InTextToDraw, const FVector3f& InPos, const float& InScale, const FLinearColor& InColor)
+void FPVDebugVisualizationBase::DrawAsText(FPCGSceneSetupParams& InOutParams, const FText& InTextToDraw, const FVector3f& InPos, float InScale, float TextSize, const FLinearColor& InColor)
 {
 	const FVector3f& Pos = InPos + (FVector3f::RightVector * -1 * InScale);
 
 	TObjectPtr<UTextRenderComponent> Component = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 	Component->SetText(InTextToDraw);
 	Component->SetTextRenderColor(InColor.ToFColor(false));
-	Component->SetWorldSize(DefaultTextScale);
+	Component->SetWorldSize(TextSize);
 	Component->SetGenerateOverlapEvents(false);
-						
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	
 	InOutParams.ManagedResources.Add(Component);
 	InOutParams.Scene->AddComponent(Component, FTransform(FVector(Pos.X, Pos.Y, Pos.Z)));
 }
 
-void FPVDebugVisualizationBase::DrawAsDirection(FPCGSceneSetupParams& InOutParams, const FVector& InStartPos, const FVector& InEndPos,
+void FPVDebugVisualizationBase::DrawAsDirection(UPVLineBatchComponent* LineBatchComponent, const FVector& InStartPos, const FVector& InEndPos,
 	const FLinearColor& InColor)
 {
-	UPVLineBatchComponent* LineComponent = GetOrCreateLineComponent(InOutParams);
-
-	check(LineComponent)
-	
-	if (LineComponent)
-	{
-		LineComponent->AddLine(InStartPos, InEndPos, InColor);
-	}
+	check(LineBatchComponent)
+	LineBatchComponent->AddLine(InStartPos, InEndPos, InColor);
 }
 
-void FPVDebugVisualizationBase::DrawAsPoint(FPCGSceneSetupParams& InOutParams, const TArray<FTransform>& InTransforms, const FLinearColor& InColor)
+void FPVDebugVisualizationBase::DrawAsPoint(UInstancedStaticMeshComponent* InstancedStaticMeshComponent, const TArray<FTransform>& InTransforms, const FLinearColor& InColor)
 {
 	if (InTransforms.Num() == 0)
-		return;
-	
-	UInstancedStaticMeshComponent* Component = GetOrCreatePointComponent(InOutParams);
-
-	check(Component)
-	
-	if (Component)
 	{
-		Component->AddInstances(InTransforms, false);
-	}	
+		return;
+	}
+	
+	check(InstancedStaticMeshComponent != nullptr);
+	InstancedStaticMeshComponent->AddInstances(InTransforms, false);
 }
 
 UPVLineBatchComponent* FPVDebugVisualizationBase::GetOrCreateLineComponent(FPCGSceneSetupParams& InOutParams)
@@ -195,6 +215,7 @@ UInstancedStaticMeshComponent* FPVDebugVisualizationBase::GetOrCreatePointCompon
 		
 		InstancedStaticMeshComponent = NewObject<UInstancedStaticMeshComponent>(GetTransientPackage(), NAME_None);
 		InstancedStaticMeshComponent->SetStaticMesh(PointSphere);
+		InstancedStaticMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 		AddToScene(InOutParams, InstancedStaticMeshComponent);
 	}
