@@ -1165,6 +1165,9 @@ XrResult FOXRVisionOSSession::XrEndFrame(
 	{
 		return XrResult::XR_ERROR_SESSION_NOT_RUNNING;
 	}
+	
+	const XrRHIContextEPIC* RHIContextEPIC = OpenXR::FindChainedStructByType<XrRHIContextEPIC>(InFrameEndInfo, (XrStructureType)XR_TYPE_RHI_CONTEXT_EPIC);
+	check(RHIContextEPIC && RHIContextEPIC->RHIContext);
 
 	if (PipelinedFrameStateRHI.bSynchronizing)
 	{
@@ -1177,14 +1180,16 @@ XrResult FOXRVisionOSSession::XrEndFrame(
 		UE_LOG(LogOXRVisionOS, Log, TEXT("FOXRVisionOSSession XrEndFrame cp_layer_renderer_wait_until_running returned"));
 		
 		// We need to call present so that it can signal the FrameSemaphore.
-		MetalRHIVisionOS::PresentImmersive(nullptr);
+		const MetalRHIVisionOS::PresentImmersiveParams Params{MetalRHIVisionOS::EPresentChoice::DoNotPresent, FTextureRHIRef(), FTextureRHIRef(), PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable, PipelinedFrameStateRHI.FrameCounter, RHIContextEPIC->RHIContext};
+		MetalRHIVisionOS::PresentImmersive(Params);
 		return XrResult::XR_SUCCESS;
 	}
 	
 	if (PipelinedFrameStateRHI.bSessionLost)
 	{
 		// We need to call present so that it can signal the FrameSemaphore.
-		MetalRHIVisionOS::PresentImmersive(nullptr);
+		const MetalRHIVisionOS::PresentImmersiveParams Params{MetalRHIVisionOS::EPresentChoice::DoNotPresent, FTextureRHIRef(), FTextureRHIRef(), PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable, PipelinedFrameStateRHI.FrameCounter, RHIContextEPIC->RHIContext};
+		MetalRHIVisionOS::PresentImmersive(Params);
 		return XrResult::XR_SUCCESS;
 	}
 	
@@ -1228,12 +1233,9 @@ XrResult FOXRVisionOSSession::XrEndFrame(
 
 		const FOXRVisionOSSwapchain& SwapchainDepthData0 = *(reinterpret_cast<FOXRVisionOSSwapchain*>(Depth0->subImage.swapchain));
 		const FOXRVisionOSSwapchain::FSwapchainImage& WaitedDepth = SwapchainDepthData0.GetLastWaitedImage();
-		
-		const XrRHIContextEPIC* RHIContextEPIC = OpenXR::FindChainedStructByType<XrRHIContextEPIC>(InFrameEndInfo, (XrStructureType)XR_TYPE_RHI_CONTEXT_EPIC);
-		check(RHIContextEPIC && RHIContextEPIC->RHIContext);
 
-		const MetalRHIVisionOS::PresentImmersiveParams Params{WaitedImage.Image, WaitedDepth.Image, PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable, PipelinedFrameStateRHI.FrameCounter, RHIContextEPIC->RHIContext};
-        MetalRHIVisionOS::PresentImmersive(&Params);
+		const MetalRHIVisionOS::PresentImmersiveParams Params{MetalRHIVisionOS::EPresentChoice::Present, WaitedImage.Image, WaitedDepth.Image, PipelinedFrameStateRHI.SwiftFrame, PipelinedFrameStateRHI.SwiftDrawable, PipelinedFrameStateRHI.FrameCounter, RHIContextEPIC->RHIContext};
+        MetalRHIVisionOS::PresentImmersive(Params);
     }
 
 	NextBackBufferIndex = (NextBackBufferIndex + 1) % OXRVisionOSSessionHelpers::OXRVisionOSBackbufferLength;

@@ -599,10 +599,11 @@ void FMetalViewport::GetDrawableImmersiveTextures(EMetalViewportAccessFlag Acces
 }
 
 // This is the present for Immersive visionOS, through the OXRVisionOS plugin.
-void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersiveParams* InVisionOSParams)
+void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersiveParams& VisionOSParams)
 {
-	// The null param case means that we are not really submitting a frame to the compositor.
-	if (InVisionOSParams == nullptr)
+	
+	// This case means that we are not really submitting a frame to the compositor.
+	if (VisionOSParams.PresentChoice == MetalRHIVisionOS::EPresentChoice::DoNotPresent)
 	{
 		FScopeLock Lock(&Mutex);
 		
@@ -610,8 +611,6 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 		dispatch_semaphore_signal(FrameSemaphore);
 		return;
 	}
-	
-	const MetalRHIVisionOS::PresentImmersiveParams& VisionOSParams = *InVisionOSParams;
 	
 	check(SwiftLayer);  // If no SwiftLayer we should not be trying to be immersive.
 	check(VisionOSParams.SwiftFrame);
