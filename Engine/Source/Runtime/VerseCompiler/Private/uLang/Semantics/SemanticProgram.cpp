@@ -939,7 +939,6 @@ void CSemanticProgram::PopulateCoreAPI()
         CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
         Result->AddAttributeClass(_attributeScopeFunction);
         Result->AddAttributeClass(_attributeScopeClass);
-        Result->AddAttributeClass(_attributeScopeInterface);
         Result->AddAttributeClass(_attributeScopeStruct);
         Result->AddAttributeClass(_attributeScopeAttributeClass);
         Result->AddAttributeClass(_attributeScopeEffect);
