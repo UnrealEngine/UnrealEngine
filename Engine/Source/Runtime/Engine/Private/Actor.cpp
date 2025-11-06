@@ -537,14 +537,11 @@ void AActor::PostInitProperties()
 	Super::PostInitProperties();
 
 #if WITH_EDITOR
-	if (IsInGameThread())
+	// This will be executed in PostLoad instead during loading to avoid registering objects too soon
+	// before they are ready.
+	if (!IsInAsyncLoadingThread())
 	{
-		// This will be executed in PostLoad instead during loading
 		UEngineElementsLibrary::CreateEditorActorElement(this);
-	}
-	else
-	{
-		check(IsInAsyncLoadingThread());
 	}
 #endif	// WITH_EDITOR
 
