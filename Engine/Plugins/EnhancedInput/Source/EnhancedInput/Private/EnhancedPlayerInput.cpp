@@ -625,6 +625,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 	{
 		// Trigger bound event delegates
 		static TArray<TUniquePtr<FEnhancedInputActionEventBinding>> TriggeredDelegates;
+		const bool bShouldCheckForLegacyKeyConsumption = IC->ShouldCheckForLegacyKeyConsumption();
 		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : IC->GetActionEventBindings())
 		{
 			// PERF: Lots of map lookups! Group EnhancedActionBindings by Action?
@@ -633,7 +634,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 				const FKeyConsumptionOptions* const ConsumptionData = KeyConsumptionData.Find(ActionData->GetSourceAction());
 				bool bAlreadyConsumed = false;
 
-				if (bCheckConsumedKeys && ActionData->LastTriggerState != ETriggerState::None)
+				if (bCheckConsumedKeys && bShouldCheckForLegacyKeyConsumption && ActionData->LastTriggerState != ETriggerState::None)
 				{
 					// Don't do this action if its triggering keys were consumed elsewhere
 					if (ConsumptionData)

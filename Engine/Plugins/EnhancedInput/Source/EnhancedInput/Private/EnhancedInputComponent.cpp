@@ -14,6 +14,11 @@ UEnhancedInputComponent::UEnhancedInputComponent(const FObjectInitializer& Objec
 	bBlockInput = false;
 }
 
+bool UEnhancedInputComponent::ShouldCheckForLegacyKeyConsumption() const
+{
+	return bShouldCheckForLegacyKeyConsumption;
+}
+
 void UEnhancedInputComponent::SetShouldFireDelegatesInEditor(const bool bInNewValue)
 {
 	bShouldFireDelegatesInEditor = bInNewValue;
