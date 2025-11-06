@@ -2279,6 +2279,11 @@ void UBlueprintGeneratedClass::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveC
 	{
 		PurgeCookedMetaData();
 	}
+	
+	if (UBlueprint* BP = Cast<UBlueprint>(ClassGeneratedBy))
+	{
+		BP->GeneratedClassPreSaveRoot(ObjectSaveContext);
+	}
 }
 
 void UBlueprintGeneratedClass::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
@@ -2288,6 +2293,11 @@ void UBlueprintGeneratedClass::PostSaveRoot(FObjectPostSaveRootContext ObjectSav
 	CookedPropertyGuids.Reset();
 
 	PurgeCookedMetaData();
+
+	if (UBlueprint* BP = Cast<UBlueprint>(ClassGeneratedBy))
+	{
+		BP->GeneratedClassPostSaveRoot(ObjectSaveContext);
+	}	
 }
 #endif
 

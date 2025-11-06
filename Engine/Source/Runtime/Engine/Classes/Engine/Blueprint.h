@@ -991,6 +991,9 @@ public:
 	//~ End UObject Interface
 
 #if WITH_EDITORONLY_DATA
+	ENGINE_API virtual void GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext);
+	ENGINE_API virtual void GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext);
+
 	/** Get the Blueprint object that generated the supplied class */
 	static ENGINE_API UBlueprint* GetBlueprintFromClass(const UClass* InClass);
 

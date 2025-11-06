@@ -2384,6 +2384,14 @@ int32 UBlueprint::RemoveExtension(const TObjectPtr<UBlueprintExtension>& InExten
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+void UBlueprint::GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
+{
+}
+
+void UBlueprint::GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
+{
+}
+
 #endif //WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
