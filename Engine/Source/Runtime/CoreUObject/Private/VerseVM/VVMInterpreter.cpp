@@ -2058,6 +2058,13 @@ class AUTORTFM_DISABLE FInterpreter
 			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Argument);
 			return CallSetter(NewAccessChain, ValueToSet, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
+		if (VNativeRef* NativeRef = Container.DynamicCast<VNativeRef>())
+		{
+			REQUIRE_CONCRETE(IncomingEffectToken);
+			FOpResult Result = NativeRef->Call(Context, Argument, /*bSet*/ true);
+			OP_RESULT_HELPER(Result);
+			return Result.Value.StaticCast<VNativeRef>().Set(Context, ValueToSet);
+		}
 		if (VMutableArray* Array = Container.DynamicCast<VMutableArray>())
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
@@ -2260,6 +2267,13 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Argument);
 			DEF(Op.Dest, NewAccessChain);
+		}
+		else if (VNativeRef* NativeRef = Callee.DynamicCast<VNativeRef>())
+		{
+			REQUIRE_CONCRETE(Argument);
+			FOpResult Result = NativeRef->Call(Context, Argument, /*bSet*/ false);
+			OP_RESULT_HELPER(Result);
+			DEF(Op.Dest, Result.Value);
 		}
 		else if (VArray* Array = Callee.DynamicCast<VArray>())
 		{
@@ -3221,6 +3235,14 @@ class AUTORTFM_DISABLE FInterpreter
 				return {FOpResult::Return};
 			}
 
+			if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
+			{
+				FOpResult Result = NativeRef->LoadField(Context, FieldName);
+				OP_RESULT_HELPER(Result);
+				DEF(Op.Dest, Result.Value);
+				return {FOpResult::Return};
+			}
+
 			if (VObject* Object = Cell.DynamicCast<VObject>())
 			{
 				FLoadFieldCacheCase CacheCase;
@@ -3800,6 +3822,12 @@ class AUTORTFM_DISABLE FInterpreter
 			VUniqueString& Field = VUniqueString::New(Context, Verse::Names::RemoveQualifier(FieldName.AsStringView()));
 			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Field);
 			return CallSetter(NewAccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+		}
+		if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
+		{
+			FOpResult Result = NativeRef->LoadField(Context, FieldName);
+			OP_RESULT_HELPER(Result);
+			return Result.Value.StaticCast<VNativeRef>().Set(Context, Value);
 		}
 		V_DIE("Unsupported operand to a `SetField` operation!");
 	}

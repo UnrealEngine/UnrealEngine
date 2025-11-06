@@ -27,22 +27,191 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VNativeRef);
 TGlobalTrivialEmergentTypePtr<&VNativeRef::StaticCppClassInfo> VNativeRef::GlobalTrivialEmergentType;
 
-FOpResult VNativeRef::Get(FAllocationContext Context)
+TPair<void*, FProperty*> VNativeRef::GetData(FAllocationContext Context)
 {
-	V_DIE_UNLESS(Type == EType::FProperty);
-
 	if (UObject* Object = Base.Get().ExtractUObject())
 	{
-		return Get(Context, Object, UProperty);
+		V_DIE_UNLESS(Type == EType::FProperty);
+		return {Object, UProperty};
 	}
 	else if (VNativeStruct* Struct = Base.Get().DynamicCast<VNativeStruct>())
 	{
-		return Get(Context, Struct->GetStruct(), UProperty);
+		V_DIE_UNLESS(Type == EType::FProperty);
+		return {Struct->GetStruct(), UProperty};
+	}
+	else if (VNativeRef* Ref = Base.Get().DynamicCast<VNativeRef>())
+	{
+		void* Container;
+		FProperty* Property;
+		Tie(Container, Property) = Ref->GetData(Context);
+		if (Container == nullptr)
+		{
+			return {nullptr, nullptr};
+		}
+
+		if (Type == EType::FProperty)
+		{
+			return {Property->ContainerPtrToValuePtr<void>(Container), UProperty};
+		}
+		else if (Type == EType::Index)
+		{
+			if (Epoch != Context.GetWriteEpoch())
+			{
+				Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_InvalidRef, FText::FromString("Potentially-invalidated native ref"));
+				return {nullptr, nullptr};
+			}
+
+			if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
+				return {NativeValue.GetRawPtr(Index), ArrayProperty->Inner};
+			}
+			else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
+			{
+				// Use const indexing even for mutable access to avoid an open copy-on-write.
+				const FNativeString* NativeValue = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
+				const FNativeString::ElementType& Data = (*NativeValue)[Index];
+				return {&const_cast<FNativeString::ElementType&>(Data), StringProperty->Inner};
+			}
+			else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+			{
+				FScriptMapHelper_InContainer NativeValue(MapProperty, Container);
+				return {NativeValue.GetPairPtr(Index), MapProperty->ValueProp};
+			}
+		}
+	}
+	VERSE_UNREACHABLE();
+}
+
+FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSet)
+{
+	void* Container;
+	FProperty* Property;
+	Tie(Container, Property) = GetData(Context);
+	if (Container == nullptr)
+	{
+		return {FOpResult::Error};
+	}
+
+	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
+		if (Argument.IsInt32() && NativeValue.IsValidIndex(Argument.AsInt32()))
+		{
+			V_RETURN(VNativeRef::New(Context, this, Argument.AsInt32()));
+		}
+		else
+		{
+			return {FOpResult::Fail};
+		}
+	}
+	else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
+	{
+		FNativeString* NativeValue = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
+		if (Argument.IsInt32() && NativeValue->IsValidIndex(Argument.AsInt32()))
+		{
+			V_RETURN(VNativeRef::New(Context, this, Argument.AsInt32()));
+		}
+		else
+		{
+			return {FOpResult::Fail};
+		}
+	}
+	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		void* Key = MapProperty->KeyProp->AllocateAndInitializeValue();
+		ON_SCOPE_EXIT
+		{
+			MapProperty->KeyProp->DestroyAndFreeValue(Key);
+		};
+
+		FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Key, MapProperty->KeyProp, Argument);
+		if (!Result.IsReturn())
+		{
+			return Result;
+		}
+
+		FScriptMapHelper_InContainer NativeValue(MapProperty, Container);
+		int32 InternalIndex = NativeValue.FindMapPairIndexFromHash(Key);
+		if (bSet && InternalIndex == INDEX_NONE)
+		{
+			// Inserting into a TMap may invalidate VNativeRefs to its elements.
+			Context.BumpWriteEpoch();
+
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&NativeValue, Key] { NativeValue.FindOrAdd(Key); });
+			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			{
+				Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::EContextStatus::OnTrack"));
+				return {FOpResult::Error};
+			}
+
+			// TODO: The FScriptMapHelper API could be improved to elide this double lookup.
+			InternalIndex = NativeValue.FindMapPairIndexFromHash(Key);
+		}
+
+		if (InternalIndex != INDEX_NONE)
+		{
+			V_RETURN(VNativeRef::New(Context, this, InternalIndex));
+		}
+		else
+		{
+			return {FOpResult::Fail};
+		}
 	}
 	else
 	{
-		VERSE_UNREACHABLE();
+		V_DIE("Unknown callee");
 	}
+}
+
+FOpResult VNativeRef::LoadField(FAllocationContext Context, VUniqueString& FieldName)
+{
+	void* Container;
+	FProperty* Property;
+	Tie(Container, Property) = GetData(Context);
+	if (Container == nullptr)
+	{
+		return {FOpResult::Error};
+	}
+
+	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		VShape* Shape = nullptr;
+		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
+		{
+			Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
+		}
+		else
+		{
+			Shape = GlobalProgram->LookupShape(Context, StructProperty->Struct);
+		}
+		V_DIE_UNLESS(Shape);
+
+		const VShape::VEntry* Field = Shape->GetField(FieldName);
+		switch (Field->Type)
+		{
+			case EFieldType::FProperty:
+				V_RETURN(VNativeRef::New(Context, this, Field->UProperty));
+			case EFieldType::FVerseProperty:
+			{
+				void* Data = Property->ContainerPtrToValuePtr<void>(Container);
+				V_RETURN(Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
+			}
+		}
+	}
+	VERSE_UNREACHABLE();
+}
+
+FOpResult VNativeRef::Get(FAllocationContext Context)
+{
+	void* Container;
+	FProperty* Property;
+	Tie(Container, Property) = GetData(Context);
+	if (Container == nullptr)
+	{
+		return {FOpResult::Error};
+	}
+	return Get(Context, Container, Property);
 }
 
 FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FProperty* Property)
@@ -307,38 +476,28 @@ FOpResult VNativeRef::GetStruct(FAllocationContext Context, const void* Data, US
 
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
 {
-	if (UObject* Object = Base.Get().ExtractUObject())
+	void* Container;
+	FProperty* Property;
+	Tie(Container, Property) = GetData(Context);
+	if (Container == nullptr)
 	{
-		V_DIE_UNLESS(Type == EType::FProperty);
-		return Set<true>(Context, Object, Object, UProperty, Value);
+		return {FOpResult::Error};
 	}
-	else if (VNativeStruct* Struct = Base.Get().DynamicCast<VNativeStruct>())
-	{
-		V_DIE_UNLESS(Type == EType::FProperty);
-		return Set<true>(Context, Struct, Struct->GetStruct(), UProperty, Value);
-	}
-	else
-	{
-		VERSE_UNREACHABLE();
-	}
+	// Note: if/when we allow the GC to terminate during transactions, this must pass the base UObject or VNativeStruct.
+	return Set<true>(Context, nullptr, Container, Property, Value);
 }
 
 FOpResult VNativeRef::SetNonTransactionally(FAllocationContext Context, VValue Value)
 {
-	if (UObject* Object = Base.Get().ExtractUObject())
+	void* Container;
+	FProperty* Property;
+	Tie(Container, Property) = GetData(Context);
+	if (Container == nullptr)
 	{
-		V_DIE_UNLESS(Type == EType::FProperty);
-		return Set<false>(Context, nullptr, Object, UProperty, Value);
+		return {FOpResult::Error};
 	}
-	else if (VNativeStruct* Struct = Base.Get().DynamicCast<VNativeStruct>())
-	{
-		V_DIE_UNLESS(Type == EType::FProperty);
-		return Set<false>(Context, nullptr, Struct->GetStruct(), UProperty, Value);
-	}
-	else
-	{
-		VERSE_UNREACHABLE();
-	}
+	// Note: if/when we allow the GC to terminate during transactions, this must pass the base UObject or VNativeStruct.
+	return Set<false>(Context, nullptr, Container, Property, Value);
 }
 
 template FOpResult VNativeRef::Set<true>(FAllocationContext Context, UObject* Base, void* Container, FProperty* Property, VValue Value);
@@ -525,6 +684,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 		if (Class->IsNativeRepresentation())
 		{
+			// Conservatively assume the struct may contain a TArray or TMap.
+			Context.BumpWriteEpoch();
+
 			VNativeStruct& NativeStruct = Value.StaticCast<VNativeStruct>();
 			checkSlow(VNativeStruct::GetUScriptStruct(*NativeStruct.GetEmergentType()) == StructProperty->Struct);
 
@@ -563,6 +725,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			OP_RESULT_HELPER(ElemResult);
 		}
 
+		// Overwriting a TArray may invalidate VNativeRefs to its elements.
+		Context.BumpWriteEpoch();
+
 		return WriteImpl<bTransactional>(Context, Base, [ArrayProperty, Container, &NativeValue] {
 			FScriptArrayHelper_InContainer ValuePtr(ArrayProperty, Container);
 			ValuePtr.MoveAssign(&NativeValue);
@@ -570,6 +735,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	}
 	else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
 	{
+		// Overwriting an FNativeString may invalidate VNativeRefs to its elements.
+		Context.BumpWriteEpoch();
+
 		return SetImpl<bTransactional, BaseType, FNativeString>(Context, Base, Container, StringProperty, Value);
 	}
 	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
@@ -591,6 +759,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			OP_RESULT_HELPER(ValueResult);
 		}
 		Helper.Rehash();
+
+		// Overwriting a TMap may invalidate VNativeRefs to its elements.
+		Context.BumpWriteEpoch();
 
 		return WriteImpl<bTransactional>(Context, Base, [MapProperty, Container, &NativeValue] {
 			FScriptMapHelper_InContainer ValuePtr(MapProperty, Container);
@@ -615,6 +786,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		else
 		{
 			V_DIE_UNLESS(Value == GlobalFalse());
+
+			// Unsetting a TOptional may invalidate VNativeRefs to its contents.
+			Context.BumpWriteEpoch();
 
 			return WriteImpl<bTransactional>(Context, Base, [OptionProperty, Container] {
 				void* ValuePtr = OptionProperty->ContainerPtrToValuePtr<void>(Container);

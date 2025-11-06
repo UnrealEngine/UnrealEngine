@@ -19,17 +19,27 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	enum class EType : uint8
 	{
 		FProperty,
+		Index,
 	};
 
-	// The source this ref was projected from. Either a UObject or a VNativeStruct.
+	// The source this ref was projected from. Either a UObject, a VNativeStruct, or another VNativeRef.
 	TWriteBarrier<VValue> Base;
+
+	// The time this ref was projected from Base. A ref may have been invalidated if Base.Epoch < Context.GetWriteEpoch().
+	uint64 Epoch;
 
 	union
 	{
 		FProperty* UProperty;
+		int32 Index;
 	};
 
 	EType Type;
+
+	TPair<void*, FProperty*> GetData(FAllocationContext Context);
+
+	FOpResult Call(FAllocationContext Context, VValue Argument, bool bSet);
+	FOpResult LoadField(FAllocationContext Context, VUniqueString& FieldName);
 
 	COREUOBJECT_API FOpResult Get(FAllocationContext Context);
 
@@ -60,14 +70,35 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Property);
 	}
 
+	static VNativeRef& New(FAllocationContext Context, VNativeRef* Base, FProperty* Property)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Property);
+	}
+
+	static VNativeRef& New(FAllocationContext Context, VNativeRef* Base, int32 Index)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Index);
+	}
+
 	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 
 private:
 	VNativeRef(FAllocationContext Context, VValue InBase, FProperty* InProperty)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Base(Context, InBase)
+		, Epoch(Context.GetWriteEpoch())
 		, UProperty(InProperty)
 		, Type(EType::FProperty)
+	{
+		SetIsDeeplyMutable();
+	}
+
+	VNativeRef(FAllocationContext Context, VValue InBase, int32 InIndex)
+		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+		, Base(Context, InBase)
+		, Epoch(Context.GetWriteEpoch())
+		, Index(InIndex)
+		, Type(EType::Index)
 	{
 		SetIsDeeplyMutable();
 	}

@@ -167,6 +167,7 @@ public:
 
 	[[nodiscard]] UE_FORCEINLINE_HINT int Len() const { return Payload.Read().Len(); }
 	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const { return Payload.Read().IsEmpty(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const { return Payload.Read().IsValidIndex(Index); }
 
 	[[nodiscard]] UE_FORCEINLINE_HINT friend bool operator==(const FNativeString& Lhs, const FNativeString& Rhs)
 	{

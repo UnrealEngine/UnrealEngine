@@ -510,6 +510,16 @@ struct FAccessContext : FContext
 			F);
 	}
 
+	uint64 GetWriteEpoch()
+	{
+		return GetImpl()->CurrentWriteEpoch;
+	}
+
+	void BumpWriteEpoch()
+	{
+		GetImpl()->CurrentWriteEpoch++;
+	}
+
 	[[nodiscard]] FPackageScope SetCurrentPackage(VPackage* Package)
 	{
 		return FPackageScope(GetImpl(), Package);

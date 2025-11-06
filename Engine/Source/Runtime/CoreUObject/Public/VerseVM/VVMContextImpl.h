@@ -659,6 +659,9 @@ private:
 	VTaskGroup* _CurrentTaskGroup = nullptr;
 	FNativeFrame* _NativeFrame = nullptr;
 
+	// Incremented by native writes. Used to detect when a nested VNativeRef may have been invalidated.
+	uint64 CurrentWriteEpoch = 0;
+
 	EContextHeapRole HeapRole;
 
 	FastAllocatorArray FastSpaceAllocators;
