@@ -56,7 +56,7 @@ namespace PV::Facades
 		return Parents.Num();
 	}
 
-	const TArray<int32>& FBranchFacade::GetPoints(const int32 Index) const
+	const TArray<int32>& FBranchFacade::GetPoints(int32 Index) const
 	{
 		if (BranchPoints.IsValid() && BranchPoints.IsValidIndex(Index))
 		{
@@ -67,21 +67,21 @@ namespace PV::Facades
 		return EmptyPoints;
 	}
 
-	int32 FBranchFacade::GetRootPoint(const int32 Index) const
+	int32 FBranchFacade::GetRootPoint(int32 Index) const
 	{
 		const TArray<int32>& Points = GetPoints(Index);
 		return Points.Num() ? Points[0] : INDEX_NONE;
 	}
 
-	void FBranchFacade::SetPoints(const int32 Index, const TArray<int32>& InPoints)
+	void FBranchFacade::SetPoints(int32 Index, TArray<int32> InPoints)
 	{
 		if (BranchPoints.IsValid() && BranchPoints.IsValidIndex(Index))
 		{
-			BranchPoints.ModifyAt(Index, InPoints);
+			BranchPoints.Modify()[Index] = MoveTemp(InPoints);
 		}
 	}
 
-	const TArray<int32>& FBranchFacade::GetChildren(const int32 Index) const
+	const TArray<int32>& FBranchFacade::GetChildren(int32 Index) const
 	{
 		if (Children.IsValid() && Children.IsValidIndex(Index))
 		{
@@ -92,7 +92,7 @@ namespace PV::Facades
 		return EmptyChildren;
 	}
 
-	TArray<int32> FBranchFacade::GetImmediateChildren(const int32 Index) const
+	TArray<int32> FBranchFacade::GetImmediateChildren(int32 Index) const
 	{
 		const int32 ParentBranchNumber = GetBranchNumber(Index);
 		return GetChildren(Index).FilterByPredicate(
@@ -108,15 +108,15 @@ namespace PV::Facades
 		);
 	}
 
-	void FBranchFacade::SetChildren(const int32 Index, const TArray<int32>& InChildren)
+	void FBranchFacade::SetChildren(int32 Index, TArray<int32> InChildren)
 	{
 		if (Children.IsValid() && Children.IsValidIndex(Index))
 		{
-			Children.ModifyAt(Index, InChildren);
+			Children.Modify()[Index] = MoveTemp(InChildren);
 		}
 	}
 
-	const TArray<int32>& FBranchFacade::GetParents(const int32 Index) const
+	const TArray<int32>& FBranchFacade::GetParents(int32 Index) const
 	{
 		if (Parents.IsValid() && Parents.IsValidIndex(Index))
 		{
@@ -127,7 +127,7 @@ namespace PV::Facades
 		return EmptyParents;
 	}
 
-	int32 FBranchFacade::GetParentIndex(const int32 BranchIndex) const
+	int32 FBranchFacade::GetParentIndex(int32 BranchIndex) const
 	{
 		if (BranchParentNumbers.IsValid() && BranchParentNumbers.IsValidIndex(BranchIndex))
 		{
@@ -137,7 +137,7 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	int32 FBranchFacade::GetParentBranchNumber(const int32 BranchIndex) const
+	int32 FBranchFacade::GetParentBranchNumber(int32 BranchIndex) const
 	{
 		if (BranchParentNumbers.IsValid() && BranchParentNumbers.IsValidIndex(BranchIndex))
 		{
@@ -147,15 +147,23 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	void FBranchFacade::SetParents(const int32 Index, const TArray<int32>& InParents)
+	void FBranchFacade::SetParentBranchNumber(int32 BranchIndex, int32 InParentBranchNumber)
 	{
-		if (Parents.IsValid() && Parents.IsValidIndex(Index))
+		if (BranchParentNumbers.IsValid() && BranchParentNumbers.IsValidIndex(BranchIndex))
 		{
-			Parents.ModifyAt(Index, InParents);
+			BranchParentNumbers.ModifyAt(BranchIndex, InParentBranchNumber);
 		}
 	}
 
-	int32 FBranchFacade::GetBranchNumber(const int32 Index) const
+	void FBranchFacade::SetParents(int32 Index, TArray<int32> InParents)
+	{
+		if (Parents.IsValid() && Parents.IsValidIndex(Index))
+		{
+			Parents.Modify()[Index] = MoveTemp(InParents);
+		}
+	}
+
+	int32 FBranchFacade::GetBranchNumber(int32 Index) const
 	{
 		if (BranchNumbers.IsValid() && BranchNumbers.IsValidIndex(Index))
 		{
@@ -165,7 +173,32 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	int32 FBranchFacade::GetBranchSourceBudNumber(const int32 Index) const
+	void FBranchFacade::SetBranchNumber(int32 Index, int32 InBranchNumber)
+	{
+		if (BranchNumbers.IsValid() && BranchNumbers.IsValidIndex(Index))
+		{
+			BranchNumbers.ModifyAt(Index, InBranchNumber);
+		}
+	}
+
+	int32 FBranchFacade::GetBranchPlantNumber(int32 Index) const
+	{
+		if (PlantNumbers.IsValid() && PlantNumbers.IsValidIndex(Index))
+		{
+			return PlantNumbers[Index];
+		}
+		return INDEX_NONE;
+	}
+
+	void FBranchFacade::SetBranchPlantNumber(int32 Index, int32 InPlantNumber)
+	{
+		if (PlantNumbers.IsValid() && PlantNumbers.IsValidIndex(Index))
+		{
+			PlantNumbers.ModifyAt(Index, InPlantNumber);
+		}
+	}
+
+	int32 FBranchFacade::GetBranchSourceBudNumber(int32 Index) const
 	{
 		if (BranchSourceBudNumber.IsValid() && BranchSourceBudNumber.IsValidIndex(Index))
 		{
@@ -175,7 +208,15 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	TArray<int32> FBranchFacade::GetParentBranchIndices(int BranchIndex) const
+	void FBranchFacade::SetBranchSourceBudNumber(int32 Index, int32 InSourceBudNumber)
+	{
+		if (BranchSourceBudNumber.IsValid() && BranchSourceBudNumber.IsValidIndex(Index))
+		{
+			BranchSourceBudNumber.ModifyAt(Index, InSourceBudNumber);
+		}
+	}
+
+	TArray<int32> FBranchFacade::GetParentBranchIndices(int32 BranchIndex) const
 	{
 		TArray<int32> ParentIndices;
 		if (IsValid() && Parents.Num() > 0)
@@ -190,7 +231,7 @@ namespace PV::Facades
 		return ParentIndices;
 	}
 
-	int32 FBranchFacade::GetParentBranchIndex(const int32 BranchIndex) const
+	int32 FBranchFacade::GetParentBranchIndex(int32 BranchIndex) const
 	{
 		if (IsValid() && Parents.IsValidIndex(BranchIndex))
 		{
@@ -205,7 +246,7 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	int32 FBranchFacade::GetHierarchyGenerationNumber(const int32 Index) const
+	int32 FBranchFacade::GetHierarchyGenerationNumber(int32 Index) const
 	{
 		// The generation attributes contain incorrect information at the moment 
 		// thus the number of parents can be used to derive the correct number
@@ -222,7 +263,7 @@ namespace PV::Facades
 		return BranchNumbers.Get();
 	}
 
-	int32 FBranchFacade::GetBranchUVMaterial(const int32 Index) const
+	int32 FBranchFacade::GetBranchUVMaterial(int32 Index) const
 	{
 		if (BranchUVMaterial.IsValid() && BranchUVMaterial.IsValidIndex(Index))
 		{
@@ -232,7 +273,7 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	void FBranchFacade::SetBranchUVMaterial(const int32 Index, const int32 InMaterial)
+	void FBranchFacade::SetBranchUVMaterial(int32 Index, int32 InMaterial)
 	{
 		if (!BranchUVMaterial.IsValid())
 		{
@@ -244,7 +285,7 @@ namespace PV::Facades
 		}
 	}
 
-	int32 FBranchFacade::GetBranchHierarchyNumber(const int32 Index) const
+	int32 FBranchFacade::GetBranchHierarchyNumber(int32 Index) const
 	{
 		if (BranchHierarchyNumber.IsValid() && BranchHierarchyNumber.IsValidIndex(Index))
 		{
@@ -254,7 +295,15 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	int32 FBranchFacade::GetBranchSimulationGroupIndex(const int32 Index) const
+	void FBranchFacade::SetBranchHierarchyNumber(int32 Index, int32 InBranchHierarchyNumber)
+	{
+		if (BranchHierarchyNumber.IsValid() && BranchHierarchyNumber.IsValidIndex(Index))
+		{
+			BranchHierarchyNumber.ModifyAt(Index, InBranchHierarchyNumber);
+		}
+	}
+
+	int32 FBranchFacade::GetBranchSimulationGroupIndex(int32 Index) const
 	{
 		if (BranchSimulationGroupIndex.IsValid() && BranchSimulationGroupIndex.IsValidIndex(Index))
 		{
@@ -264,7 +313,7 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	void FBranchFacade::SetBranchSimulationGroupIndex(const int32 Index, const int32 InSimulationGroupIndex)
+	void FBranchFacade::SetBranchSimulationGroupIndex(int32 Index, int32 InSimulationGroupIndex)
 	{
 		if (!BranchSimulationGroupIndex.IsValid())
 		{
@@ -304,7 +353,7 @@ namespace PV::Facades
 		return FString();
 	}
 
-	void FBranchFacade::SetTrunkURange(const TArray<FVector2f>& InURange)
+	void FBranchFacade::SetTrunkURange(TArray<FVector2f> InURange)
 	{
 		check(!IsConst());
 
@@ -319,7 +368,7 @@ namespace PV::Facades
 			TrunkURangeAttribute.Add();
 		}
 
-		TrunkURangeAttribute.Modify()[0] = InURange;
+		TrunkURangeAttribute.Modify()[0] = MoveTemp(InURange);
 	}
 
 	const TArray<FVector2f>& FBranchFacade::GetTrunkURange() const
@@ -333,7 +382,7 @@ namespace PV::Facades
 		return TrunkURange;
 	}
 
-	void FBranchFacade::CopyEntry(const int32 FromIndex, const int32 ToIndex)
+	void FBranchFacade::CopyEntry(int32 FromIndex, int32 ToIndex)
 	{
 		if (IsValid() && BranchNumbers.IsValidIndex(FromIndex) && BranchNumbers.IsValidIndex(ToIndex))
 		{
@@ -357,7 +406,7 @@ namespace PV::Facades
 		}
 	}
 
-	void FBranchFacade::RemoveEntries(const int32 NumEntries, const int32 StartIndex)
+	void FBranchFacade::RemoveEntries(int32 NumEntries, int32 StartIndex)
 	{
 		if (IsValid() && BranchNumbers.IsValidIndex(StartIndex) && StartIndex + NumEntries <= BranchNumbers.Num())
 		{
@@ -386,9 +435,9 @@ namespace PV::Facades
 			});
 	}
 
-	int32 FBranchFacade::GetBranchIndexFromPointIndex(const int32 PointIndex) const
+	int32 FBranchFacade::GetBranchIndexFromPointIndex(int32 PointIndex) const
 	{
-		for (int BranchIndex = 0; BranchIndex < GetElementCount(); BranchIndex++)
+		for (int32 BranchIndex = 0; BranchIndex < GetElementCount(); BranchIndex++)
 		{
 			TArray<int32> PointInexes = GetPoints(BranchIndex);
 			if (PointInexes.Contains(PointIndex))

@@ -17,11 +17,9 @@ namespace PV::Facades
 
 		virtual int32 GetElementCount() const = 0;
 
-		virtual void CopyEntry(const int32 FromIndex, const int32 ToIndex) = 0;
+		virtual void CopyEntry(int32 FromIndex, int32 ToIndex) = 0;
 
-		virtual void RemoveEntries(const int32 NumEntries, const int32 StartIndex) = 0;
-
-		// virtual void UpdateIndices(const TMap<int32, int32>& OldIDsToNewIDs) = 0;
+		virtual void RemoveEntries(int32 NumEntries, int32 StartIndex) = 0;
 
 		static TMap<int32, int32> RemoveEntries(IShrinkable& FacadeOut, TArray<bool>& EntriesToRemove)
 		{

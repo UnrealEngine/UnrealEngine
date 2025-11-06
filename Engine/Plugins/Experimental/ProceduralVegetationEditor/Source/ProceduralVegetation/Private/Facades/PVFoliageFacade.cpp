@@ -9,7 +9,7 @@
 
 namespace PV::Facades
 {
-	FFoliageFacade::FFoliageFacade(FManagedArrayCollection& InCollection, const int32 InitialSize)
+	FFoliageFacade::FFoliageFacade(FManagedArrayCollection& InCollection, int32 InitialSize)
 		: ConstCollection(InCollection)
 		, Collection(&InCollection)
 		, NamesAttribute(InCollection, AttributeNames::FoliageName, GroupNames::FoliageNamesGroup)
@@ -44,7 +44,7 @@ namespace PV::Facades
 	{
 	}
 
-	void FFoliageFacade::DefineSchema(const int32 InitialSize)
+	void FFoliageFacade::DefineSchema(int32 InitialSize)
 	{
 		check(!IsConst());
 
@@ -87,7 +87,7 @@ namespace PV::Facades
 			FoliageIdsAttribute.IsValid() && ParentBoneIdsAttribute.IsValid();
 	}
 
-	FFoliageEntryData FFoliageFacade::GetFoliageEntry(const int32 Index) const
+	FFoliageEntryData FFoliageFacade::GetFoliageEntry(int32 Index) const
 	{
 		FFoliageEntryData ReturnData = {};
 		if (IsValid() && Index > -1)
@@ -128,7 +128,7 @@ namespace PV::Facades
 		return ReturnData;
 	}
 
-	const float& FFoliageFacade::GetLengthFromRoot(const int32 Index) const
+	float FFoliageFacade::GetLengthFromRoot(int32 Index) const
 	{
 		if (LengthFromRootAttribute.IsValid() && LengthFromRootAttribute.IsValidIndex(Index))
 		{
@@ -139,7 +139,7 @@ namespace PV::Facades
 		return DefaultLengthFromRoot;
 	}
 
-	void FFoliageFacade::SetLengthFromRoot(const int32 Index, const float Input)
+	void FFoliageFacade::SetLengthFromRoot(int32 Index, float Input)
 	{
 		check(!IsConst());
 		if (IsValid() && LengthFromRootAttribute.IsValidIndex(Index))
@@ -148,7 +148,7 @@ namespace PV::Facades
 		}
 	}
 
-	int32 FFoliageFacade::GetParentBoneID(const int32 Index) const
+	int32 FFoliageFacade::GetParentBoneID(int32 Index) const
 	{
 		if (ParentBoneIdsAttribute.IsValid() && ParentBoneIdsAttribute.IsValidIndex(Index))
 		{
@@ -158,7 +158,7 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	void FFoliageFacade::SetParentBoneID(const int32 Index, const int32 Input)
+	void FFoliageFacade::SetParentBoneID(int32 Index, int32 Input)
 	{
 		check(!IsConst());
 		if (IsValid() && ParentBoneIdsAttribute.IsValidIndex(Index))
@@ -167,7 +167,7 @@ namespace PV::Facades
 		}
 	}
 
-	const TArray<int32>& FFoliageFacade::GetFoliageEntryIdsForBranch(const int32 Index) const
+	const TArray<int32>& FFoliageFacade::GetFoliageEntryIdsForBranch(int32 Index) const
 	{
 		if (FoliageIdsAttribute.IsValid() && FoliageIdsAttribute.IsValidIndex(Index))
 		{
@@ -198,7 +198,7 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	void FFoliageFacade::SetFoliageEntry(const int32 Index, const FFoliageEntryData& InputData)
+	void FFoliageFacade::SetFoliageEntry(int32 Index, const FFoliageEntryData& InputData)
 	{
 		check(!IsConst());
 		if (IsValid() && Index >= 0)
@@ -216,16 +216,25 @@ namespace PV::Facades
 		}
 	}
 
-	void FFoliageFacade::SetFoliageIdsArray(const int32 Index, const TArray<int32>& InputIds)
+	void FFoliageFacade::SetFoliageIdsArray(int32 Index, TArray<int32> InputIds)
 	{
 		check(!IsConst());
 		if (IsValid() && FoliageIdsAttribute.IsValidIndex(Index))
 		{
-			FoliageIdsAttribute.Modify()[Index] = InputIds;
+			FoliageIdsAttribute.Modify()[Index] = MoveTemp(InputIds);
 		}
 	}
 
-	void FFoliageFacade::SetFoliageBranchId(const int32 Index, const int32 InputId)
+	int32 FFoliageFacade::GetFoliageBranchId(int32 Index) const
+	{
+		if (BranchIdsAttribute.IsValid() && BranchIdsAttribute.IsValidIndex(Index))
+		{
+			return BranchIdsAttribute[Index];
+		}
+		return INDEX_NONE;
+	}
+
+	void FFoliageFacade::SetFoliageBranchId(int32 Index, int32 InputId)
 	{
 		check(!IsConst());
 		if (IsValid() && BranchIdsAttribute.IsValidIndex(Index))
@@ -234,31 +243,29 @@ namespace PV::Facades
 		}
 	}
 
-	FString FFoliageFacade::GetFoliageName(const int32 Index) const
+	const FString& FFoliageFacade::GetFoliageName(int32 Index) const
 	{
 		if (NamesAttribute.IsValid() && NamesAttribute.IsValidIndex(Index))
 		{
 			return NamesAttribute[Index];
 		}
 
-		return FString();
+		const static FString DefaultFoliageName = FString();
+		return DefaultFoliageName;
 	}
 
-	TArray<FString> FFoliageFacade::GetFoliageNames() const
+	const TArray<FString>& FFoliageFacade::GetFoliageNames() const
 	{
-		TArray<FString> FoliageNames;
 		if (NamesAttribute.IsValid())
 		{
-			for (int32 i = 0; i < NamesAttribute.Num(); i++)
-			{
-				FoliageNames.AddUnique(NamesAttribute[i]);
-			}
+			return NamesAttribute.Get().GetConstArray();
 		}
 
-		return FoliageNames;
+		const static TArray<FString> DefaultFoliageNames;
+		return DefaultFoliageNames;
 	}
 
-	const FVector3f& FFoliageFacade::GetPivotPoint(const int32 Index) const
+	const FVector3f& FFoliageFacade::GetPivotPoint(int32 Index) const
 	{
 		if (PivotPointsAttribute.IsValid() && PivotPointsAttribute.IsValidIndex(Index))
 		{
@@ -291,7 +298,6 @@ namespace PV::Facades
 		return DefaultNormalVector;
 	}
 
-
 	void FFoliageFacade::SetPivotPoint(const int32 Index, const FVector3f& Input)
 	{
 		check(!IsConst());
@@ -301,7 +307,7 @@ namespace PV::Facades
 		}
 	}
 
-	void FFoliageFacade::SetUpVector(const int32 Index, const FVector3f& Input)
+	void FFoliageFacade::SetUpVector(int32 Index, const FVector3f& Input)
 	{
 		check(!IsConst());
 		if (IsValid() && UpVectorsAttribute.IsValidIndex(Index))
@@ -310,7 +316,7 @@ namespace PV::Facades
 		}
 	}
 
-	void FFoliageFacade::SetNormalVector(const int32 Index, const FVector3f& Input)
+	void FFoliageFacade::SetNormalVector(int32 Index, const FVector3f& Input)
 	{
 		check(!IsConst());
 		if (IsValid() && NormalVectorsAttribute.IsValidIndex(Index))
@@ -319,7 +325,7 @@ namespace PV::Facades
 		}
 	}
 
-	void FFoliageFacade::SetScale(const int32 Index, const float& Input)
+	void FFoliageFacade::SetScale(int32 Index, float Input)
 	{
 		check(!IsConst());
 		if (IsValid() && ScalesAttribute.IsValidIndex(Index))
@@ -328,7 +334,7 @@ namespace PV::Facades
 		}
 	}
 
-	void FFoliageFacade::SetFoliageName(const int32 Index, const FString& Input)
+	void FFoliageFacade::SetFoliageName(int32 Index, const FString& Input)
 	{
 		check(!IsConst());
 		if (IsValid() && NamesAttribute.IsValidIndex(Index))
@@ -348,18 +354,18 @@ namespace PV::Facades
 		}
 	}
 
-	void FFoliageFacade::SetFoliagePath(const FString InPath)
+	void FFoliageFacade::SetFoliagePath(FString InPath)
 	{
 		check(!IsConst());
 
-		int32 NumElements = Collection->NumElements(GroupNames::DetailsGroup);
+		const int32 NumElements = Collection->NumElements(GroupNames::DetailsGroup);
 
 		if (NumElements == 0)
 		{
 			Collection->AddElements(1, GroupNames::DetailsGroup);
 		}
 
-		FoliagePathAttribute.Modify()[0] = InPath;
+		FoliagePathAttribute.Modify()[0] = MoveTemp(InPath);
 	}
 
 	FString FFoliageFacade::GetFoliagePath() const
@@ -377,7 +383,7 @@ namespace PV::Facades
 		return NameIdsAttribute.Num();
 	}
 
-	void FFoliageFacade::CopyEntry(const int32 FromIndex, const int32 ToIndex)
+	void FFoliageFacade::CopyEntry(int32 FromIndex, int32 ToIndex)
 	{
 		if (IsValid() && NameIdsAttribute.IsValidIndex(FromIndex) && NameIdsAttribute.IsValidIndex(ToIndex))
 		{
@@ -392,7 +398,7 @@ namespace PV::Facades
 		}
 	}
 
-	void FFoliageFacade::RemoveEntries(const int32 NumEntries, const int32 StartIndex)
+	void FFoliageFacade::RemoveEntries(int32 NumEntries, int32 StartIndex)
 	{
 		if (IsValid() && NameIdsAttribute.IsValidIndex(StartIndex) && StartIndex + NumEntries <= NameIdsAttribute.Num())
 		{
@@ -400,7 +406,7 @@ namespace PV::Facades
 		}
 	}
 
-	FTransform FFoliageFacade::GetFoliageTransform(const int32 Id) const
+	FTransform FFoliageFacade::GetFoliageTransform(int32 Id) const
 	{
 		const FFoliageEntryData Data = GetFoliageEntry(Id);
 

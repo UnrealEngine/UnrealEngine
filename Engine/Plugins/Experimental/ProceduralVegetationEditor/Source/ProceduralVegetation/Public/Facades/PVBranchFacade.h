@@ -25,43 +25,55 @@ namespace PV::Facades
 
 		virtual int32 GetElementCount() const override;
 
-		const TArray<int32>& GetPoints(const int32 Index) const;
+		const TArray<int32>& GetPoints(int32 Index) const;
 
-		int32 GetRootPoint(const int32 Index) const;
+		int32 GetRootPoint(int32 Index) const;
 
-		void SetPoints(const int32 Index, const TArray<int32>& InPoints);
+		void SetPoints(int32 Index, TArray<int32> InPoints);
 
-		const TArray<int32>& GetChildren(const int32 Index) const;
+		const TArray<int32>& GetChildren(int32 Index) const;
 
-		TArray<int32> GetImmediateChildren(const int32 Index) const;
+		TArray<int32> GetImmediateChildren(int32 Index) const;
 
-		void SetChildren(const int32 Index, const TArray<int32>& InChildren);
+		void SetChildren(int32 Index, TArray<int32> InChildren);
 
-		const TArray<int32>& GetParents(const int32 Index) const;
+		const TArray<int32>& GetParents(int32 Index) const;
 
-		int32 GetParentIndex(const int32 BranchIndex) const;
+		int32 GetParentIndex(int32 BranchIndex) const;
 
-		int32 GetParentBranchNumber(const int32 BranchIndex) const;
+		int32 GetParentBranchNumber(int32 BranchIndex) const;
+		
+		void SetParentBranchNumber(int32 BranchIndex, int32 InParentBranchNumber);
 
-		void SetParents(const int32 Index, const TArray<int32>& InParents);
+		void SetParents(int32 Index, TArray<int32> InParents);
 
-		int32 GetBranchNumber(const int32 Index) const;
+		int32 GetBranchNumber(int32 Index) const;
 
-		int32 GetBranchSourceBudNumber(const int32 Index) const;
+		void SetBranchNumber(int32 Index, int32 InBranchNumber);
+
+		int32 GetBranchPlantNumber(int32 Index) const;
+
+		void SetBranchPlantNumber(int32 Index, int32 InPlantNumber);
+
+		int32 GetBranchSourceBudNumber(int32 Index) const;
+		
+		void SetBranchSourceBudNumber(int32 Index, int32 InSourceBudNumber);
 
 		TArray<int32> GetParentBranchIndices(int BranchIndex) const;
 		
-		int32 GetParentBranchIndex(const int32 BranchIndex) const;
+		int32 GetParentBranchIndex(int32 BranchIndex) const;
 
-		int32 GetHierarchyGenerationNumber(const int32 Index) const;
+		int32 GetHierarchyGenerationNumber(int32 Index) const;
 
 		const TManagedArray<int32>& GetBranchNumbers() const;
 
-		int32 GetBranchUVMaterial(const int32 Index) const;
+		int32 GetBranchUVMaterial(int32 Index) const;
 
-		void SetBranchUVMaterial(const int32 Index, const int32 InMaterial);
+		void SetBranchUVMaterial(int32 Index, int32 InMaterial);
 		
 		int32 GetBranchHierarchyNumber(int32 Index) const;
+
+		void SetBranchHierarchyNumber(int32 Index, int32 InBranchHierarchyNumber);
 
 		int32 GetBranchSimulationGroupIndex(int32 Index) const;
 		
@@ -71,13 +83,13 @@ namespace PV::Facades
 
 		FString GetTrunkMaterialPath() const;
 
-		void SetTrunkURange(const TArray<FVector2f>& InURange);
+		void SetTrunkURange(TArray<FVector2f> InURange);
 
 		const TArray<FVector2f>& GetTrunkURange() const;
 
-		virtual void CopyEntry(const int32 FromIndex, const int32 ToIndex) override;
+		virtual void CopyEntry(int32 FromIndex, int32 ToIndex) override;
 
-		virtual void RemoveEntries(const int32 NumEntries, const int32 StartIndex) override;
+		virtual void RemoveEntries(int32 NumEntries, int32 StartIndex) override;
 
 		void GetSortedBranchIndicesByHierarchy(TArray<int32>& OutSortedIndices) const;
 		

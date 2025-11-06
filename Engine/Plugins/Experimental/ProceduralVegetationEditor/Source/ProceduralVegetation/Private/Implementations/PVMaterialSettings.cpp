@@ -325,7 +325,7 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 			UV.Y *= UVRatio;
 			UV.Y *= UVYTextureScale;
 
-			PointFacade.SeTextureCoordV(BranchPoints[j], UV.Y);
+			PointFacade.SetTextureCoordV(BranchPoints[j], UV.Y);
 			PointFacade.SetTextureCoordUOffset(BranchPoints[j], UV.X);
 			PointFacade.SetURange( BranchPoints[j], FVector2f(URange.GetLowerBound().GetValue(), URange.GetUpperBound().GetValue()));
 		}
