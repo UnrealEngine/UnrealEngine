@@ -18,6 +18,7 @@ namespace UE::Online::Meta { template <typename StructType> struct TStructDetail
 
 #define SENT_TIME_ATTRIBUTE_KEY FString(TEXT("SentTimeAttributeKey"))
 #define SESSION_ID_ATTRIBUTE_KEY FString(TEXT("SessionIdAttributeKey"))
+#define PLATFORM_ATTRIBUTE_KEY FString(TEXT("PlatformAttributeKey"))
 
 namespace UE::Online {
 

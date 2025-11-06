@@ -1117,7 +1117,11 @@ FUserPlatform USocialUser::GetCurrentPlatform() const
 				bIsPrimaryPresenceValid = true;
 				bIsPrimaryPresenceUserOnline = CachedPresence->Status != UE::Online::EUserPresenceStatus::Offline;
 				bIsPrimariPresenceUserPlayingThisGame = CachedPresence->GameStatus == UE::Online::EUserPresenceGameStatus::PlayingThisGame;
-				PrimaryPresencePlatformStr = LexToString(CachedPresence->PlatformType);
+
+				if (const FPresenceProperty* PlatformAttribute = CachedPresence->Properties.Find(PLATFORM_ATTRIBUTE_KEY))
+				{
+					PrimaryPresencePlatformStr = PlatformAttribute->Get<FString>();
+				}
 			}
 		}
 		else
