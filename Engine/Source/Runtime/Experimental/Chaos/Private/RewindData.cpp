@@ -904,10 +904,6 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 		
 			FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory(); //non-const in case we need to record what's at head for a rewind (CurFrame has already been increased to the next frame)
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			History.CachePreCorrectionState(*GeometryParticle); // Deprecated UE 5.6
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 			if (!ResimConsoleVars::bIsBubbleResimEnabled || GeometryParticle->ResimType() != EResimType::FrozenDuringResim)
 			{
 				CachePreResimState(*GeometryParticle);
@@ -1598,18 +1594,38 @@ void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 	}
 
 	// Find or add pre-resim error for the particle that has an error
-	auto PreErrorInfo = [this](FGeometryParticleHandle* ParticleHandle) -> FDirtyParticleErrorInfo&
+	auto GetPreResimState = [this](FGeometryParticleHandle* ParticleHandle) -> FParticleSimpleState&
 		{
-			if (FDirtyParticleErrorInfo* Found = DirtyParticlePreResimState.Find(ParticleHandle))
+			if (FParticleSimpleState* Found = DirtyParticlePreResimState.Find(ParticleHandle))
 			{
 				return *Found;
 			}
 
-			return DirtyParticlePreResimState.Add(ParticleHandle, FDirtyParticleErrorInfo(*ParticleHandle));
+			return DirtyParticlePreResimState.Add(ParticleHandle, FParticleSimpleState(*ParticleHandle));
 		};
 
-	// Cache dirty particle XR before a resimulation
-	PreErrorInfo(&Handle).AccumulateError(Handle.GetX(), Handle.GetR());
+	auto CacheState = [&](FGeometryParticleHandle* ParticleHandle)
+		{
+			if (!ParticleHandle)
+			{
+				return;
+			}
+
+			FParticleSimpleState& PreResimState = GetPreResimState(ParticleHandle);
+
+			// Cache dirty particle XR before a resimulation
+			PreResimState.CacheXR(ParticleHandle->GetX(), ParticleHandle->GetR());
+
+			/** Cache dirty kinematic or rigid particle VW before a resimulation
+			* NOTE: Rigids are based on kinematic so can always cast to kinematic */
+			if (FKinematicGeometryParticleHandle* KinematicHandle = ParticleHandle->CastToKinematicParticle())
+			{
+				PreResimState.CacheVW(KinematicHandle->GetV(), KinematicHandle->GetW());
+			}
+		};
+
+	// Cache dirty particle state before a resimulation
+	CacheState(&Handle);
 
 	// If particle is a Cluster Union, also cache child particles
 	if (PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
@@ -1627,7 +1643,7 @@ void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 						{
 							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetHandle_LowLevel())
 							{
-								PreErrorInfo(ChildHandle).AccumulateError(ChildHandle->GetX(), ChildHandle->GetR());
+								CacheState(ChildHandle);
 							}
 						}
 						break;
@@ -1638,7 +1654,7 @@ void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 						{
 							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetParticle_Internal())
 							{
-								PreErrorInfo(ChildHandle).AccumulateError(ChildHandle->GetX(), ChildHandle->GetR());
+								CacheState(ChildHandle);
 							}
 						}
 						break;
@@ -1649,7 +1665,7 @@ void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 						{
 							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetInitialRootParticle_Internal())
 							{
-								PreErrorInfo(ChildHandle).AccumulateError(ChildHandle->GetX(), ChildHandle->GetR());
+								CacheState(ChildHandle);
 							}
 						}
 						break;
@@ -1658,21 +1674,30 @@ void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
 			}
 		}
 	}
+}
 
+void FRewindData::GetPreResimState(Chaos::FGeometryParticleHandle* GeometryParticle, FParticleSimpleState*& OutPreResimState)
+{
+	OutPreResimState = DirtyParticlePreResimState.Find(GeometryParticle);
+}
+
+void FRewindData::RemovePreResimState(Chaos::FGeometryParticleHandle* GeometryParticle)
+{
+	DirtyParticlePreResimState.Remove(GeometryParticle, EAllowShrinking::No);
 }
 
 template<>
 void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const FFrameAndPhase FrameAndPhase)
 {
-	FDirtyParticleErrorInfo* PreErrorInfo = DirtyParticlePreResimState.Find(&Obj);
-	if (!PreErrorInfo)
+	FParticleSimpleState* PreResimState = DirtyParticlePreResimState.Find(&Obj);
+	if (!PreResimState)
 	{
 		return;
 	}
 
 	// Get the error offset after a correction
-	const FVec3 ErrorX = PreErrorInfo->GetErrorX() - Obj.GetX();
-	FQuat ErrorR = Obj.GetR().Inverse() * PreErrorInfo->GetErrorR(); // ErrorR in local space 
+	const FVec3 ErrorX = PreResimState->GetX() - Obj.GetX();
+	FQuat ErrorR = Obj.GetR().Inverse() * PreResimState->GetR(); // ErrorR in local space 
 	ErrorR.EnforceShortestArcWith(FQuat::Identity);
 	ErrorR.Normalize();
 

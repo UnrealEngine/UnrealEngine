@@ -1311,14 +1311,6 @@ struct FGeometryParticleStateBase
 	void SyncSimWritablePropsFromSim(FDirtyPropData Manager,const TPBDRigidParticleHandle<FReal,3>& Rigid);
 	void SyncDirtyDynamics(FDirtyPropData& DestManager,const FDirtyChaosProperties& Dirty,const FConstDirtyPropData& SrcManager);
 	
-	template<typename TParticle>
-	UE_DEPRECATED(5.6, "Deprecated, use FRewindData::CachePreResimState instead. Not all moving particles are marked as dirty, for example GeometryCollection children of a ClusterUnion.")
-	void CachePreCorrectionState(const TParticle& Particle)
-	{
-		PreCorrectionXR.SetX(Particle.GetX());
-		PreCorrectionXR.SetR(Particle.GetR());
-	}
-
 	/** Setting bNoEntryIsHead = false in TParticlePropertyBuffer allows us to not cache the data each frame and it will only return entries for a specific frame when fetched 
 	* For example, we don't need to cache a kinematic target that is set to None, instead we only cache when it's not set to None and if we don't have an entry for a specific frame we can expect it to be a None kinematic target.
 	* Note that bNoEntryIsHead = true (which is default) will return the latest cached entry closest to the requested frame and phase without returning an earlier entry. */
@@ -1335,9 +1327,38 @@ struct FGeometryParticleStateBase
 	TParticlePropertyBuffer<FParticleDynamicMisc, EChaosProperty::DynamicMisc, /*bNoEntryIsHead=*/false> TargetStates;
 
 	FShapesArrayStateBase ShapesArrayState;
+};
 
-	UE_DEPRECATED(5.6, "Deprecated, use FRewindData::DirtyParticlePreResimState")
-	FParticlePositionRotation PreCorrectionXR;
+struct FParticleSimpleState
+{
+private:
+	FGeometryParticleHandle* HandlePtr;
+	FVec3 X = { 0,0,0 };
+	FQuat R = FQuat::Identity;
+	FVec3 V = { 0,0,0 };
+	FVec3 W = { 0,0,0 };
+
+public:
+	FParticleSimpleState(FGeometryParticleHandle& InHandle) : HandlePtr(&InHandle)
+	{
+	}
+
+	void CacheXR(FVec3 InX, FQuat InR)
+	{
+		X = InX;
+		R = InR;
+	}
+	void CacheVW(FVec3 InV, FVec3 InW)
+	{
+		V = InV;
+		W = InW;
+	}
+
+	FGeometryParticleHandle* GetObjectPtr() const { return HandlePtr; }
+	FVec3 GetX() const { return X; }
+	FQuat GetR() const { return R; }
+	FVec3 GetV() const { return V; }
+	FVec3 GetW() const { return W; }
 };
 
 class FGeometryParticleState
@@ -1945,6 +1966,12 @@ public:
 	* NOTE: This only happens when the client has desynced and is behind the server, so we receive server states for frames not yet simulated */
 	const int32 CHAOS_API CompareTargetsToLastFrame();
 
+	/** Get cached pre resimulation state for particle, if there is one */
+	void CHAOS_API GetPreResimState(Chaos::FGeometryParticleHandle* GeometryParticle, FParticleSimpleState*& OutPreResimState);
+
+	/** Remove cached pre resimulation state for particle*/
+	void CHAOS_API RemovePreResimState(Chaos::FGeometryParticleHandle* GeometryParticle);
+
 	static bool CHAOS_API CheckVectorThreshold(FVec3 A, FVec3 B, float Threshold);
 	static bool CHAOS_API CheckQuaternionThreshold(FQuat A, FQuat B, float ThresholdDegrees);
 
@@ -2159,7 +2186,7 @@ private:
 
 	TDirtyObjects<FDirtyParticleInfo> DirtyParticles;
 	TDirtyObjects<FDirtyJointInfo> DirtyJoints;
-	TDirtyObjects<FDirtyParticleErrorInfo> DirtyParticlePreResimState;
+	TDirtyObjects<FParticleSimpleState> DirtyParticlePreResimState;
 	TDirtyObjects<FDirtyParticleErrorInfo> DirtyParticleErrors;
 
 	TArray<TWeakPtr<FBaseRewindHistory>> InputHistories; // Todo, deprecate in favor of Particle->Input map?

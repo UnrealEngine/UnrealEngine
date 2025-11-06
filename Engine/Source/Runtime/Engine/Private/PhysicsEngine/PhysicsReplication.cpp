@@ -19,6 +19,7 @@
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/Particles.h"
 #include "Chaos/Island/IslandManager.h"
+#include "RewindData.h"
 
 
 namespace CharacterMovementCVars
@@ -129,8 +130,11 @@ namespace PhysicsReplicationCVars
 		bool bRuntimeCorrectConnectedBodies = true;
 		static FAutoConsoleVariableRef CVarResimRuntimeCorrectConnectedBodies(TEXT("np2.Resim.RuntimeCorrectConnectedBodies"), bRuntimeCorrectConnectedBodies, TEXT("If true runtime position and rotation correction will also shift transform of any connected physics objects. Used if RuntimeCorrectionEnabled is true."));
 
-		bool bDisableReplicationOnInteraction = true;
+		bool bDisableReplicationOnInteraction = false;
 		static FAutoConsoleVariableRef CVarResimDisableReplicationOnInteraction(TEXT("np2.Resim.DisableReplicationOnInteraction"), bDisableReplicationOnInteraction, TEXT("If a resim object interacts with another object not running resimulation, deactivate that objects replication until interaction stops."));
+
+		bool bKeepResimStateForNonResimReplicatedObjects = false;
+		static FAutoConsoleVariableRef CVarResimKeepResimStateForNonResimReplicatedObjects(TEXT("np2.Resim.KeepResimStateForNonResimReplicatedObjects"), bKeepResimStateForNonResimReplicatedObjects, TEXT("When false, move objects back to their pre-resim state at the end of a resimulation if they are not set to use resimulation as replication mode."));
 
 		float PosStabilityMultiplier = 0.5f;
 		static FAutoConsoleVariableRef CVarResimPosStabilityMultiplier(TEXT("np2.Resim.PosStabilityMultiplier"), PosStabilityMultiplier, TEXT("Recommended range between 0.0-1.0. Lower value means more stable positional corrections."));
@@ -998,6 +1002,59 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 	}
 
 	ApplyTargetStatesAsync(GetDeltaTime_Internal());
+}
+
+void FPhysicsReplicationAsync::OnPostSolve_Internal()
+{
+	if (FPhysicsReplication::ShouldSkipPhysicsReplication() || PhysicsReplicationCVars::ResimulationCVars::bKeepResimStateForNonResimReplicatedObjects)
+	{
+		return;
+	}
+
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	check(RigidsSolver);
+
+	// On final resimulation frame, revert non-resim replicated objects to their pre-resim state
+	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+	if (RewindData && RewindData->IsFinalResim())
+	{
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		for (auto Itr = ObjectToTarget.CreateIterator(); Itr; ++Itr)
+		{
+			FReplicatedPhysicsTargetAsync& Target = Itr.Value();
+			if (Target.RepMode != EPhysicsReplicationMode::Resimulation)
+			{
+				Chaos::FConstPhysicsObjectHandle& PhysicsObject = Itr.Key();
+				if (Chaos::FGeometryParticleHandle* GeometryParticle = Interface.GetParticle(PhysicsObject))
+				{
+					Chaos::FParticleSimpleState* PreResimState = nullptr;
+					RewindData->GetPreResimState(GeometryParticle, PreResimState);
+					if (PreResimState)
+					{
+						if (Chaos::FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle())
+						{
+							// Note, PostSolve happens before rigids update XR from PQ
+							RigidParticle->SetP(PreResimState->GetX());
+							RigidParticle->SetQ(PreResimState->GetR());
+							RigidParticle->SetV(PreResimState->GetV());
+							RigidParticle->SetW(PreResimState->GetW());
+						}
+						else if (Chaos::FKinematicGeometryParticleHandle* KinematicParticle = GeometryParticle->CastToKinematicParticle())
+						{
+							// Kinematic particles doesn't have PR so set XR directly
+							KinematicParticle->SetX(PreResimState->GetX());
+							KinematicParticle->SetR(PreResimState->GetR());
+							KinematicParticle->SetV(PreResimState->GetV());
+							KinematicParticle->SetW(PreResimState->GetW());
+						}
+
+						// Remove pre resim state
+						RewindData->RemovePreResimState(GeometryParticle);
+					}
+				}
+			}
+		}
+	}
 }
 
 FReplicatedPhysicsTargetAsync* FPhysicsReplicationAsync::AddObjectToReplication(Chaos::FConstPhysicsObjectHandle PhysicsObject)
