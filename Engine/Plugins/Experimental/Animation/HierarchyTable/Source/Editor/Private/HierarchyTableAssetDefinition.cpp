@@ -36,7 +36,7 @@ EAssetCommandResult UAssetDefinition_HierarchyTable::OpenAssets(const FAssetOpen
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_HierarchyTable::GetAssetCategories() const
 {
-	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation) };
+	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Misc) };
 	return Categories;
 }
 
