@@ -1618,6 +1618,8 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(ExpandGamut);
 		LERP_PP(ToneCurveAmount);
 
+		SET_PP(TonemappingMethodSDR);
+		SET_PP(TonemappingMethodHDR);
 		LERP_PP(FilmSlope);
 		LERP_PP(FilmToe);
 		LERP_PP(FilmShoulder);

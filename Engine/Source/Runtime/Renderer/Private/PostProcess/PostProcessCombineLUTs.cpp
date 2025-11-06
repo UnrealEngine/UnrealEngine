@@ -50,6 +50,24 @@ TAutoConsoleVariable<int32> CVarLUTUpdateEveryFrame(
 	TEXT("Controls whether the tonemapping LUT pass is executed every frame."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarLUTTonemappingMethod(
+	TEXT("r.LUT.TonemappingMethod"), -1,
+	TEXT("Set the tonemapping method to transform colors for the output device.\n")
+	TEXT("-1: Use PostProcessSettings (default)\n")
+	TEXT("0: Filmic\n")
+	TEXT("1: Standard ACES"),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarLUTTonemappingSDRInvEOTF(
+	TEXT("r.LUT.TonemappingSDRInvEOTF"), -1,
+	TEXT("Set the SDR EOTF for tonemapping to target for the output device.\n")
+	TEXT("The default for ACES is BT.1886 to prioritize compatibility between SDR and Rec. 2100 for HDR.\n")
+	TEXT("The default for Filmic is sRGB to prioritize symmetry with GPU SRGB conversion although HDR should still align.\n")
+	TEXT("-1: Use default\n")
+	TEXT("0: sRGB\n")
+	TEXT("1: BT.1886"),
+	ECVF_RenderThreadSafe);
+
 // Including the neutral one at index 0
 const uint32 GMaxLUTBlendCount = 5;
 
@@ -106,9 +124,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESCoefsHigh_4)
 	SHADER_PARAMETER(float, ACESSceneColorMultiplier)
 	SHADER_PARAMETER(float, ACESGamutCompression)
+	SHADER_PARAMETER(uint32, bScaleWhite)
+	SHADER_PARAMETER(uint32, bScaleWhiteSDR)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTableSDR)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTableSDR)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTableSDR)
 END_SHADER_PARAMETER_STRUCT()
 
 
@@ -118,6 +141,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER_SCALAR_ARRAY(float, LUTWeights, [GMaxLUTBlendCount])
 	SHADER_PARAMETER_STRUCT_REF(FWorkingColorSpaceShaderParameters, WorkingColorSpace)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FACESTonemapShaderParameters, ACESTonemapParameters)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ0)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ1)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ2)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb0)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb1)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb2)
 	SHADER_PARAMETER(FVector4f, OverlayColor)
 	SHADER_PARAMETER(FVector3f, ColorScale)
 	SHADER_PARAMETER(FVector4f, ColorSaturation)
@@ -149,6 +178,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER(float, BlueCorrection)
 	SHADER_PARAMETER(float, ExpandGamut)
 	SHADER_PARAMETER(float, ToneCurveAmount)
+	SHADER_PARAMETER(uint32, TonemappingMethod)
+	SHADER_PARAMETER(uint32, TonemappingSDRInvEOTF)
 	SHADER_PARAMETER(float, FilmSlope)
 	SHADER_PARAMETER(float, FilmToe)
 	SHADER_PARAMETER(float, FilmShoulder)
@@ -165,6 +196,33 @@ if(DestParameters != (ParamValue)) \
 { \
 	DestParameters = (ParamValue); \
 	bOutHasChanged = true; \
+}
+
+uint32 DoesGamutWhitePointMatch(uint32 OutputGamut, const UE::Color::FColorSpace& ColorSpace)
+{
+	static_assert((uint32)EDisplayColorGamut::MAX == 5u, "Update logic if new values are added.");
+
+	bool bMatch = false;
+
+	// Seeing values from DXGI that look like (X / 1024), so tolerate 50% more than that.
+	constexpr double Tolerance = 0x3p-11;
+
+	switch (static_cast<EDisplayColorGamut>(OutputGamut))
+	{
+	case EDisplayColorGamut::sRGB_D65:
+	case EDisplayColorGamut::DCIP3_D65:
+	case EDisplayColorGamut::Rec2020_D65:
+		bMatch = ColorSpace.GetWhiteChromaticity().Equals(FVector2d(.3127, .329), Tolerance);
+		break;
+	case EDisplayColorGamut::ACES_D60:
+	case EDisplayColorGamut::ACEScg_D60:
+		bMatch = ColorSpace.GetWhiteChromaticity().Equals(FVector2d(.32168, .33767), Tolerance);
+		break;
+	default:
+		checkNoEntry();
+	}
+
+	return bMatch;
 }
 
 struct FCachedLUTSettings
@@ -238,10 +296,15 @@ struct FCachedLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputGamut, TonemapperOutputDeviceParameters.OutputGamut, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputMaxLuminance, TonemapperOutputDeviceParameters.OutputMaxLuminance, bHasChanged);
 
-		// TODO: Plumb color space of the display.
-		static const UE::Color::FColorSpace LimitingColorSpaceHDR(UE::Color::EColorSpace::Rec2020);
-		static const UE::Color::FColorSpace LimitingColorSpaceSDR(UE::Color::EColorSpace::sRGB);
-		const UE::Color::FColorSpace& LimitingColorSpace = (TonemapperOutputDeviceParameters.OutputDevice == static_cast<uint32>(EDisplayOutputFormat::SDR_sRGB)) ? LimitingColorSpaceSDR : LimitingColorSpaceHDR;
+		const UE::Color::FColorSpace& LimitingColorSpace = ViewFamily.RenderTarget->GetLimitingColorSpace();
+		const FMatrix44d& LimitingRgbToXYZ = LimitingColorSpace.GetRgbToXYZ();
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ0, FVector3f(LimitingRgbToXYZ.GetColumn(0)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ1, FVector3f(LimitingRgbToXYZ.GetColumn(1)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ2, FVector3f(LimitingRgbToXYZ.GetColumn(2)), bHasChanged);
+		const FMatrix44d& LimitingXYZToRgb = LimitingColorSpace.GetXYZToRgb();
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingXYZToRgb0, FVector3f(LimitingXYZToRgb.GetColumn(0)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingXYZToRgb1, FVector3f(LimitingXYZToRgb.GetColumn(1)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingXYZToRgb2, FVector3f(LimitingXYZToRgb.GetColumn(2)), bHasChanged);
 
 		FACESTonemapParams TonemapperParams;
 		GetACESTonemapParameters(TonemapperParams);
@@ -253,6 +316,8 @@ struct FCachedLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsHigh_4, TonemapperParams.ACESCoefsHigh_4, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESSceneColorMultiplier, TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESGamutCompression, TonemapperParams.ACESGamutCompression, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhite, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, LimitingColorSpace), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhiteSDR, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, UE::Color::FColorSpace::GetWorking()), bHasChanged);
 		UE::Color::ACES::GetTransformResources(
 			GraphBuilder,
 			TonemapperOutputDeviceParameters.OutputMaxLuminance,
@@ -260,6 +325,14 @@ struct FCachedLUTSettings
 			Parameters.ACESTonemapParameters.ACESReachTable,
 			Parameters.ACESTonemapParameters.ACESGamutTable,
 			Parameters.ACESTonemapParameters.ACESGammaTable
+		);
+		UE::Color::ACES::GetTransformResources(
+			GraphBuilder,
+			100.,
+			UE::Color::FColorSpace::GetWorking(),
+			Parameters.ACESTonemapParameters.ACESReachTableSDR,
+			Parameters.ACESTonemapParameters.ACESGamutTableSDR,
+			Parameters.ACESTonemapParameters.ACESGammaTableSDR
 		);
 
 		UPDATE_CACHE_SETTINGS(Parameters.ColorScale, FVector3f(View.ColorScale), bHasChanged);
@@ -304,6 +377,20 @@ struct FCachedLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.BlueCorrection, Settings.BlueCorrection, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ExpandGamut, Settings.ExpandGamut, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ToneCurveAmount, Settings.ToneCurveAmount, bHasChanged);
+
+		const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
+		const uint32 TonemappingMethod = (TonemappingMethodOverride >= 0) ?
+			static_cast<uint32>(TonemappingMethodOverride) :
+			(static_cast<uint32>(ViewFamily.RenderTarget->GetSceneHDREnabled() ?
+				Settings.TonemappingMethodHDR :
+				Settings.TonemappingMethodSDR));
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, TonemappingMethod, bHasChanged);
+
+		const int32 TonemappingSDRInvEOTFOverride = CVarLUTTonemappingSDRInvEOTF.GetValueOnRenderThread();
+		const uint32 TonemappingSDRInvEOTF = (TonemappingSDRInvEOTFOverride >= 0) ?
+			static_cast<uint32>(TonemappingSDRInvEOTFOverride) :
+			static_cast<uint32>(Settings.TonemappingMethodSDR == ETonemappingMethod::StandardACES);
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingSDRInvEOTF, TonemappingSDRInvEOTF, bHasChanged);
 
 		UPDATE_CACHE_SETTINGS(Parameters.FilmSlope, Settings.FilmSlope, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmToe, Settings.FilmToe, bHasChanged);

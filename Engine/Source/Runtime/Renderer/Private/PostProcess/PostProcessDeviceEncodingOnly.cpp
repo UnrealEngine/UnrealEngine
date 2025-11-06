@@ -82,8 +82,8 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	Parameters.InverseGamma = (FVector3f)InvDisplayGammaValue;
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
 	Parameters.OutputGamut = static_cast<uint32>(Family.RenderTarget->GetDisplayColorGamut());
-	static const IConsoleVariable* const CVarHDROverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.OverrideOSMaxLuminance"));
-	Parameters.OutputMaxLuminance = CVarHDROverrideOSMaxLuminance->GetBool() ?
+	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+	Parameters.OutputMaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool() ?
 		(bIsHDR ? HDRGetDisplayMaximumLuminance() : 100.f) :
 		Family.RenderTarget->GetMaximumLuminanceInNits();
 	return Parameters;
@@ -98,6 +98,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDeviceEncodingACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESCoefsHigh_4)
 	SHADER_PARAMETER(float, ACESSceneColorMultiplier)
 	SHADER_PARAMETER(float, ACESGamutCompression)
+	SHADER_PARAMETER(uint32, bScaleWhite)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
@@ -168,6 +169,8 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FDeviceEncodingOnlyCS, "/Engine/Private/PostProcessDeviceEncodingOnly.usf", "MainCS", SF_Compute);
 
+extern uint32 DoesGamutWhitePointMatch(uint32 OutputGamut, const UE::Color::FColorSpace& ColorSpace);
+
 FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FDeviceEncodingOnlyInputs& Inputs)
 {
 	check(Inputs.SceneColor.IsValid());
@@ -231,12 +234,9 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 	CommonParameters.Color = GetScreenPassTextureViewportParameters(SceneColorViewport);
 	CommonParameters.Output = GetScreenPassTextureViewportParameters(OutputViewport);
 
-	// TODO: Plumb color space of the display.
-	static const UE::Color::FColorSpace LimitingColorSpaceHDR(UE::Color::EColorSpace::Rec2020);
-	static const UE::Color::FColorSpace LimitingColorSpaceSDR(UE::Color::EColorSpace::sRGB);
-	const UE::Color::FColorSpace& LimitingColorSpace = (CommonParameters.OutputDevice.OutputDevice == static_cast<uint32>(EDisplayOutputFormat::SDR_sRGB)) ? LimitingColorSpaceSDR : LimitingColorSpaceHDR;
-
 	GetACESTonemapParameters(CommonParameters.ACESTonemapParameters);
+	const UE::Color::FColorSpace& LimitingColorSpace = ViewFamily.RenderTarget->GetLimitingColorSpace();
+	CommonParameters.ACESTonemapParameters.bScaleWhite = !DoesGamutWhitePointMatch(CommonParameters.OutputDevice.OutputGamut, LimitingColorSpace);
 	UE::Color::ACES::GetTransformResources(
 		GraphBuilder,
 		CommonParameters.OutputDevice.OutputMaxLuminance,

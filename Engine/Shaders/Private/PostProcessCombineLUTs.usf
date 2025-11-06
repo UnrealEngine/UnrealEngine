@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	LUTBlender.usf: Filter pixel shader source.   
+	PostProcessCombineLUTs.usf: Filter pixel shader source.
 
 	Note: Any changes to device encoding logic in CombineLUTsCommon() must
 	also be made in PostProcessDeviceEncodingOnly.usf.
@@ -30,6 +30,22 @@ SamplerState Samplers_4;
 DECLARE_SCALAR_ARRAY(float, LUTWeights, 5);
 half3 ColorScale;
 half4 OverlayColor;
+
+float3 LimitingRgbToXYZ0;
+float3 LimitingRgbToXYZ1;
+float3 LimitingRgbToXYZ2;
+float3x3 GetLimitingRgbToXYZ()
+{
+	return float3x3(LimitingRgbToXYZ0, LimitingRgbToXYZ1, LimitingRgbToXYZ2);
+}
+
+float3 LimitingXYZToRgb0;
+float3 LimitingXYZToRgb1;
+float3 LimitingXYZToRgb2;
+float3x3 GetLimitingXYZToRgb()
+{
+	return float3x3(LimitingXYZToRgb0, LimitingXYZToRgb1, LimitingXYZToRgb2);
+}
 
 uint bUseMobileTonemapper;
 uint bIsTemperatureWhiteBalance;
@@ -80,10 +96,16 @@ float ACESGamutCompression;
 Texture2D<float> ACESReachTable;
 Texture2D<float> ACESGamutTable;
 Texture2D<float> ACESGammaTable;
+Texture2D<float> ACESReachTableSDR;
+Texture2D<float> ACESGamutTableSDR;
+Texture2D<float> ACESGammaTableSDR;
+uint bScaleWhite;
+uint bScaleWhiteSDR;
 
 static const float DefaultTemperature = 6500.0;
 static const float DefaultTint = 0.0;
 static const float Epsilon = 1e-8;
+static const float Bt1886Gamma = 2.4;
 
 float3 ColorCorrect( float3 WorkingColor,
 	float4 ColorSaturation,
@@ -156,72 +178,10 @@ float BlueCorrection;
 float ExpandGamut;
 float ToneCurveAmount;
 
-float4 CombineLUTsCommon(float3 LUTEncodedColor)
+float3 ComputeFilmColorNoGamma(float3 ColorAP1)
 {
-	float4 OutColor = 0;
-	
-	const float3x3 AP1_2_sRGB = mul( XYZ_2_sRGB_MAT, mul( D60_2_D65_CAT, AP1_2_XYZ_MAT ) );
 	const float3x3 AP0_2_AP1 = mul( XYZ_2_AP1_MAT, AP0_2_XYZ_MAT );
 	const float3x3 AP1_2_AP0 = mul( XYZ_2_AP0_MAT, AP1_2_XYZ_MAT );
-
-	const float3x3 AP1_2_Output  = OuputGamutMappingMatrix( OutputGamut );
-
-	float3 LinearColor;
-	// Decode texture values as ST-2084 (Dolby PQ)
-	BRANCH
-	if (GetOutputDevice() >= TONEMAPPER_OUTPUT_ACES1000nitST2084)
-	{
-		// Since ST2084 returns linear values in nits, divide by a scale factor to convert
-		// the reference nit result to be 1.0 in linear.
-		// (for efficiency multiply by precomputed inverse)
-		LinearColor = ST2084ToLinear(LUTEncodedColor) * LinearToNitsScaleInverse;
-	}
-	// Decode log values
-	else
-	{
-		LinearColor = LogToLin(LUTEncodedColor) - LogToLin(0);
-	}
-
-	float3 BalancedColor = LinearColor;
-	
-	BRANCH
-	if( abs(WhiteTemp - DefaultTemperature) > Epsilon || abs(WhiteTint - DefaultTint) > Epsilon )
-	{
-		BalancedColor = WhiteBalance(LinearColor, WhiteTemp, WhiteTint, bIsTemperatureWhiteBalance, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
-	}
-
-	float3 ColorAP1 = mul( (float3x3)WorkingColorSpace.ToAP1, BalancedColor );
-
-	// Expand bright saturated colors outside the sRGB gamut to fake wide gamut rendering.
- 	float  LumaAP1 = dot( ColorAP1, AP1_RGB2Y );
-	float3 ChromaAP1 = ColorAP1 / LumaAP1;
-
-	float ChromaDistSqr = dot( ChromaAP1 - 1, ChromaAP1 - 1 );
-	float ExpandAmount = ( 1 - exp2( -4 * ChromaDistSqr ) ) * ( 1 - exp2( -4 * ExpandGamut * LumaAP1*LumaAP1 ) );
-
-	// Bizarre matrix but this expands sRGB to between P3 and AP1
-	// CIE 1931 chromaticities:	x		y
-	//				Red:		0.6965	0.3065
-	//				Green:		0.245	0.718
-	//				Blue:		0.1302	0.0456
-	//				White:		0.3127	0.329
-	const float3x3 Wide_2_XYZ_MAT = 
-	{
-		0.5441691,  0.2395926,  0.1666943,
-		0.2394656,  0.7021530,  0.0583814,
-		-0.0023439,  0.0361834,  1.0552183,
-	};
-
-	const float3x3 Wide_2_AP1 = mul( XYZ_2_AP1_MAT, Wide_2_XYZ_MAT );
-	const float3x3 ExpandMat = mul( Wide_2_AP1, AP1_2_sRGB );
-
-	float3 ColorExpand = mul( ExpandMat, ColorAP1 );
-	ColorAP1 = lerp( ColorAP1, ColorExpand, ExpandAmount );
-
-	ColorAP1 = ColorCorrectAll( ColorAP1 );
-
-	// Store for Linear HDR output without tone curve
-	float3 GradedColor = mul( (float3x3)WorkingColorSpace.FromAP1, ColorAP1 );
 
 	const float3x3 BlueCorrect =
 	{
@@ -231,7 +191,7 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	};
 	const float3x3 BlueCorrectInv =
 	{
-		1.06318,     0.0233956, -0.0865726,
+		 1.06318,     0.0233956, -0.0865726,
 		-0.0106337,   1.20632,   -0.19569,
 		-0.000590887, 0.00105248, 0.999538
 	};
@@ -291,114 +251,250 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 
 	// blend with custom LDR color, used for Fade track in Cinematics
 	float3 FilmColorNoGamma = lerp( FilmColor * ColorScale, OverlayColor.rgb, OverlayColor.a );
-	// Apply Fade track to linear outputs also
+	return FilmColorNoGamma;
+}
+
+float3 ComputeGradedColor(float3 ColorAP1)
+{
+	// Store for Linear HDR output without tone curve
+	float3 GradedColor = mul( (float3x3)WorkingColorSpace.FromAP1, ColorAP1 );
+
+	// blend with custom LDR color, used for Fade track in Cinematics
 	GradedColor = lerp(GradedColor * ColorScale, OverlayColor.rgb, OverlayColor.a);
 
+	return GradedColor;
+}
 
-	// Apply "gamma" curve adjustment.
-	FilmColor = pow( max(0, FilmColorNoGamma), InverseGamma.y );
-		
-	// Note: Any changes to the following device encoding logic must also be made 
-	// in PostProcessDeviceEncodingOnly.usf's corresponding pixel shader.
-	half3 OutDeviceColor = 0;
-	BRANCH
+float3 ComputeOutputACES(
+	float3 GradedColor,
+	float PeakLuminance,
+	float3x3 LimitingRgbToXYZ,
+	float3x3 LimitingXYZToRgb,
+	float3x3 AP1_2_Output)
+{
+#if USE_ACES_2
+	float3 ODTColor = ACESOutputTransform(
+		GradedColor * ACESSceneColorMultiplier,
+		(float3x3)WorkingColorSpace.ToAP0,
+		PeakLuminance,
+		ACESReachTable,
+		ACESGamutTable,
+		ACESGammaTable,
+		bScaleWhite,
+		LimitingRgbToXYZ,
+		LimitingXYZToRgb,
+		GetColorSpace(OutputGamut));
+	return ODTColor;
+#else
+	FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
+	float3 ODTColor = ACESOutputTransform( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
+	float3 OutDeviceColor = mul(AP1_2_Output, ODTColor);
+	return OutDeviceColor;
+#endif
+}
 
-	// sRGB, user specified gamut
-	if( GetOutputDevice() == TONEMAPPER_OUTPUT_sRGB)
+float3 ComputeInvOutputACES(float3 ODTColor, float3x3 LimitingRgbToXYZ, float3x3 LimitingXYZToRgb)
+{
+#if USE_ACES_2
+	float3 GradedColorMultiplied = ACESInvOutputTransform(
+		ODTColor,
+		(float3x3)WorkingColorSpace.FromAP0,
+		LinearToNitsScale,
+		ACESReachTableSDR,
+		ACESGamutTableSDR,
+		ACESGammaTableSDR,
+		bScaleWhiteSDR,
+		LimitingRgbToXYZ,
+		LimitingXYZToRgb,
+		GetColorSpace(OutputGamut));
+	return GradedColorMultiplied / ACESSceneColorMultiplier;
+#else
+	// Magenta makes it obvious this isn't implemented.
+	return float3(1., 0., 1.);
+#endif
+}
+
+/** Values of output device (matching C++'s ETonemappingMethod) */
+#define TONEMAPPING_METHOD_Filmic 0
+#define TONEMAPPING_METHOD_ACES 1
+uint TonemappingMethod;
+
+#define TONEMAPPING_SDR_INVEOTF_SRGB 0
+#define TONEMAPPING_SDR_INVEOTF_BT1886 1
+uint TonemappingSDRInvEOTF;
+
+float3 ApplyToneCurve(float3 ColorAP1, float PeakLuminance, float3x3 AP1_2_Output)
+{
+	float3 OutputGamutColor;
+	if (TonemappingMethod == TONEMAPPING_METHOD_ACES)
 	{
-		// Convert from sRGB to specified output gamut	
-		//float3 OutputGamutColor = mul( AP1_2_Output, mul( sRGB_2_AP1, FilmColor ) );
+		float3 GradedColor = ComputeGradedColor(ColorAP1);
+		OutputGamutColor = ComputeOutputACES(GradedColor, PeakLuminance, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output) * LinearToNitsScaleInverse;
+	}
+	// TonemappingMethod == TONEMAPPING_METHOD_Filmic
+	else
+	{
+		float3 FilmColorNoGamma = ComputeFilmColorNoGamma(ColorAP1);
+
+		// Apply "gamma" curve adjustment.
+		float3 FilmColor = pow( max(0, FilmColorNoGamma), InverseGamma.y );
 
 		// FIXME: Workaround for UE-29935, pushing all colors with a 0 component to black output
 		// Default parameters seem to cancel out (sRGB->XYZ->AP1->XYZ->sRGB), so should be okay for a temp fix
-		float3 OutputGamutColor = WorkingColorSpace.bIsSRGB ? FilmColor : mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
+		OutputGamutColor = WorkingColorSpace.bIsSRGB && (OutputGamut == TONEMAPPER_GAMUT_sRGB_D65) ?
+			FilmColor :
+			mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
 
-		// Apply conversion to sRGB (this must be an exact sRGB conversion else darks are bad).
-		OutDeviceColor = LinearToSrgb( OutputGamutColor );
+		// "Automatic HDR" using ACES to remap filmic.
+		if (PeakLuminance > LinearToNitsScale)
+		{
+			// Rec. 2100 specifies a dim environment similar to various viewing standards, e.g. BT.2035, for consuming Rec. 709 w/BT.1886.
+			// sRGB is meant to be viewed in a bright office, so its EOTF leaves values a bit inflated in comparison to BT.1886.
+			// This adjustment converts from "bright" linear space to "dim" linear space.
+			if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_SRGB)
+			{
+				// Apply inverse of sRGB EOTF to generate nonlinear values that would get sent to an SDR display.
+				OutputGamutColor = LinearToSrgb(OutputGamutColor);
+				// Apply BT.1886 EOTF to linearize the values into "dim" linear space.
+				OutputGamutColor = pow(OutputGamutColor, Bt1886Gamma);
+			}
+
+			float3 GradedColor = ComputeInvOutputACES(OutputGamutColor * LinearToNitsScale, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
+			OutputGamutColor = ComputeOutputACES(GradedColor, PeakLuminance, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output) * LinearToNitsScaleInverse;
+		}
+	}
+
+	return OutputGamutColor;
+}
+
+float4 CombineLUTsCommon(float3 LUTEncodedColor)
+{
+	float4 OutColor = 0;
+
+	const float3x3 AP1_2_sRGB = mul( XYZ_2_sRGB_MAT, mul( D60_2_D65_CAT, AP1_2_XYZ_MAT ) );
+	const float3x3 AP1_2_Output = OutputGamutMappingMatrix( OutputGamut );
+
+	float3 LinearColor;
+	// Decode texture values as ST-2084 (Dolby PQ)
+	BRANCH
+	if (GetOutputDevice() >= TONEMAPPER_OUTPUT_ACES1000nitST2084)
+	{
+		// Since ST2084 returns linear values in nits, divide by a scale factor to convert
+		// the reference nit result to be 1.0 in linear.
+		// (for efficiency multiply by precomputed inverse)
+		LinearColor = ST2084ToLinear(LUTEncodedColor) * LinearToNitsScaleInverse;
+	}
+	// Decode log values
+	else
+	{
+		LinearColor = LogToLin(LUTEncodedColor) - LogToLin(0);
+	}
+
+	float3 BalancedColor = LinearColor;
+
+	BRANCH
+	if( abs(WhiteTemp - DefaultTemperature) > Epsilon || abs(WhiteTint - DefaultTint) > Epsilon )
+	{
+		BalancedColor = WhiteBalance(LinearColor, WhiteTemp, WhiteTint, bIsTemperatureWhiteBalance, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
+	}
+
+	float3 ColorAP1 = mul( (float3x3)WorkingColorSpace.ToAP1, BalancedColor );
+
+	// Expand bright saturated colors outside the sRGB gamut to fake wide gamut rendering.
+ 	float  LumaAP1 = dot( ColorAP1, AP1_RGB2Y );
+	float3 ChromaAP1 = ColorAP1 / LumaAP1;
+
+	float ChromaDistSqr = dot( ChromaAP1 - 1, ChromaAP1 - 1 );
+	float ExpandAmount = ( 1 - exp2( -4 * ChromaDistSqr ) ) * ( 1 - exp2( -4 * ExpandGamut * LumaAP1*LumaAP1 ) );
+
+	// Bizarre matrix but this expands sRGB to between P3 and AP1
+	// CIE 1931 chromaticities:	x		y
+	//				Red:		0.6965	0.3065
+	//				Green:		0.245	0.718
+	//				Blue:		0.1302	0.0456
+	//				White:		0.3127	0.329
+	const float3x3 Wide_2_XYZ_MAT = 
+	{
+		0.5441691,  0.2395926,  0.1666943,
+		0.2394656,  0.7021530,  0.0583814,
+		-0.0023439,  0.0361834,  1.0552183,
+	};
+
+	const float3x3 Wide_2_AP1 = mul( XYZ_2_AP1_MAT, Wide_2_XYZ_MAT );
+	const float3x3 ExpandMat = mul( Wide_2_AP1, AP1_2_sRGB );
+
+	float3 ColorExpand = mul( ExpandMat, ColorAP1 );
+	ColorAP1 = lerp( ColorAP1, ColorExpand, ExpandAmount );
+
+	ColorAP1 = ColorCorrectAll( ColorAP1 );
+
+	// Note: Any changes to the following device encoding logic must also be made 
+	// in PostProcessDeviceEncodingOnly.usf's corresponding pixel shader.
+	half3 OutDeviceColor = 0;
+
+	// sRGB, user specified gamut
+	BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_sRGB)
+	{
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output);
+
+		BRANCH if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_SRGB)
+		{
+			OutDeviceColor = LinearToSrgb(OutputGamutColor);
+		}
+		else // TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_BT1886
+		{
+			OutDeviceColor = pow(OutputGamutColor, 1. / Bt1886Gamma);
+		}
 	}
 
 	// Rec 709, user specified gamut
-	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_Rec709)
+	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_Rec709)
 	{
-		// Convert from the working color space to specified output gamut
-		float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output);
 
 		// Didn't profile yet if the branching version would be faster (different linear segment).
-		OutDeviceColor = LinearTo709Branchless( OutputGamutColor );
+		OutDeviceColor = LinearTo709Branchless(OutputGamutColor);
 	}
 
-	// ACES transform with PQ/2084 encoding, user specified gamut 
-	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
+	// Transform with PQ/2084 encoding, user specified gamut
+	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
 	{
-#if USE_ACES_2
-		// TODO: The display limiting color space should be user-exposed as part of display characterization.
-		float3 ODTColor = ACESOutputTransform(
-			GradedColor * ACESSceneColorMultiplier,
-			(float3x3)WorkingColorSpace.ToAP0,
-			OutputMaxLuminance,
-			ACESReachTable,
-			ACESGamutTable,
-			ACESGammaTable,
-			false, // bScaleWhite
-			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65),
-			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65));
-#else
-		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
-		float3 ODTColor = ACESOutputTransform( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
-		ODTColor = mul(AP1_2_Output, ODTColor);
-#endif
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance, AP1_2_Output);
 
 		// Apply conversion to ST-2084 (Dolby PQ)
-		OutDeviceColor = LinearToST2084( ODTColor );
+		OutDeviceColor = LinearToST2084(OutputGamutColor * LinearToNitsScale);
 	}
 
-	// ACES transform to linear ScRGB
-	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
+	// Transform to linear ScRGB
+	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
 	{
-#if USE_ACES_2
-		// TODO: The display limiting color space should be user-exposed as part of display characterization.
-		float3 ODTColor = ACESOutputTransform(
-			GradedColor * ACESSceneColorMultiplier,
-			(float3x3)WorkingColorSpace.ToAP0,
-			OutputMaxLuminance,
-			ACESReachTable,
-			ACESGamutTable,
-			ACESGammaTable,
-			false, // bScaleWhite
-			GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65),
-			GetColorSpace(TONEMAPPER_GAMUT_sRGB_D65));
-		OutDeviceColor = ODTColor / UE_SCRGB_WHITE_NITS;
-#else
-		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
-		float3 ODTColor = ACESOutputTransform( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
-		OutDeviceColor = mul(AP1_2_sRGB, ODTColor / UE_SCRGB_WHITE_NITS);
-#endif
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance, AP1_2_Output);
+		OutDeviceColor = (LinearToNitsScale / UE_SCRGB_WHITE_NITS) * OutputGamutColor;
 	}
-	
-	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_LinearEXR)
+
+	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_LinearEXR)
 	{
+		float3 GradedColor = ComputeGradedColor(ColorAP1);
 		float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, GradedColor ) );
 		OutDeviceColor = LinearToST2084( OutputGamutColor );
 	}
 	// Linear HDR, including all color correction, but no tone curve
-	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_NoToneCurve)
+	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_NoToneCurve)
 	{
+		float3 GradedColor = ComputeGradedColor(ColorAP1);
 		OutDeviceColor = GradedColor;
 	}
 	// "Linear" including all color correction and the tone curve, but no device gamma
-	else if (GetOutputDevice() == TONEMAPPER_OUTPUT_WithToneCurve)
+	else BRANCH if (GetOutputDevice() == TONEMAPPER_OUTPUT_WithToneCurve)
 	{
-		float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColorNoGamma ) );
-
-		OutDeviceColor = OutputGamutColor;
+		OutDeviceColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output);
 	}
 
 	// OutputDevice == TONEMAPPER_OUTPUT_ExplicitGammaMapping
 	// Gamma 2.2, user specified gamut
 	else
 	{
-		// Convert from the working color space to specified output gamut
-		float3 OutputGamutColor = mul( AP1_2_Output, mul( (float3x3)WorkingColorSpace.ToAP1, FilmColor ) );
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, LinearToNitsScale, AP1_2_Output);
 
 		// This is different than the prior "gamma" curve adjustment (but reusing the variable).
 		// For displays set to a gamma colorspace.

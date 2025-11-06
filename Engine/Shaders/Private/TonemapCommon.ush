@@ -328,7 +328,8 @@ float3 ACESOutputTransform(
 	Texture2D<float> GamutTable,
 	Texture2D<float> GammaTable,
 	bool bScaleWhite,
-	FColorSpace LimitingColorSpace,
+	float3x3 LIMIT_RGB_TO_XYZ,
+	float3x3 LIMIT_XYZ_TO_RGB,
 	FColorSpace EncodingColorSpace
 )
 {
@@ -336,8 +337,8 @@ float3 ACESOutputTransform(
 
 	ODTParams PARAMS = init_ODTParams(
 		PeakLuminance,
-		LimitingColorSpace.RGBtoXYZ,
-		LimitingColorSpace.XYZtoRGB,
+		LIMIT_RGB_TO_XYZ,
+		LIMIT_XYZ_TO_RGB,
 		EncodingColorSpace.RGBtoXYZ,
 		EncodingColorSpace.XYZtoRGB,
 		ReachTable,
@@ -367,7 +368,8 @@ float3 ACESInvOutputTransform(
 	Texture2D<float> GamutTable,
 	Texture2D<float> GammaTable,
 	const bool bScaleWhite,
-	FColorSpace LimitingColorSpace,
+	float3x3 LIMIT_RGB_TO_XYZ,
+	float3x3 LIMIT_XYZ_TO_RGB,
 	FColorSpace EncodingColorSpace
 )
 {
@@ -375,8 +377,8 @@ float3 ACESInvOutputTransform(
 
 	ODTParams PARAMS = init_ODTParams(
 		PeakLuminance,
-		LimitingColorSpace.RGBtoXYZ,
-		LimitingColorSpace.XYZtoRGB,
+		LIMIT_RGB_TO_XYZ,
+		LIMIT_XYZ_TO_RGB,
 		EncodingColorSpace.RGBtoXYZ,
 		EncodingColorSpace.XYZtoRGB,
 		ReachTable,
@@ -473,7 +475,7 @@ static const float3x3 GamutMappingIdentityMatrix = { 1.0, 0.0, 0.0, 0.0, 1.0, 0.
 //
 // Gamut conversion matrices
 //
-float3x3 OuputGamutMappingMatrix( uint OutputGamut )
+float3x3 OutputGamutMappingMatrix( uint OutputGamut )
 {
 	// Gamut mapping matrices used later
 	const float3x3 AP1_2_sRGB    = mul( XYZ_2_sRGB_MAT, mul( D60_2_D65_CAT, AP1_2_XYZ_MAT ) );
@@ -500,7 +502,7 @@ float3x3 OuputGamutMappingMatrix( uint OutputGamut )
 	return GamutMappingMatrix; 
 }
 
-float3x3 OuputInverseGamutMappingMatrix( uint OutputGamut )
+float3x3 OutputInverseGamutMappingMatrix( uint OutputGamut )
 {
 	// Gamut mapping matrices used later
 	const float3x3 sRGB_2_AP1    = mul( XYZ_2_AP1_MAT, mul( D65_2_D60_CAT, sRGB_2_XYZ_MAT ) );

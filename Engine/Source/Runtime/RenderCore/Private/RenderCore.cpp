@@ -409,8 +409,8 @@ static TAutoConsoleVariable<int32> CVarHDRDisplayMaxLuminance(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarHDROverrideOSMaxLuminance(
-	TEXT("r.HDR.OverrideOSMaxLuminance"),
+static TAutoConsoleVariable<bool> CVarHDRDisplayOverrideOSMaxLuminance(
+	TEXT("r.HDR.Display.OverrideOSMaxLuminance"),
 #if PLATFORM_USES_FIXED_HDR_SETTING
 	false,
 #else
@@ -435,7 +435,7 @@ static TAutoConsoleVariable<float> CVarHDRAcesGamutCompression(
 
 static TAutoConsoleVariable<int32> CVarHDRAcesVersion(
 	TEXT("r.HDR.Aces.Version"),
-	1,
+	2,
 	TEXT("Version of the ACES transform:\n")
 	TEXT("1: ACES 1.3 (default)\n")
 	TEXT("2: ACES 2.0\n"),
@@ -1068,7 +1068,6 @@ void ConfigureACESTonemapParams(FACESTonemapParams& OutACESTonemapParams, float 
 
 	OutACESTonemapParams.ACESSceneColorMultiplier = CVarHDRAcesColorMultiplier.GetValueOnAnyThread();
 	OutACESTonemapParams.ACESGamutCompression = CVarHDRAcesGamutCompression.GetValueOnAnyThread();
-
 }
 
 // Converts PQ signal to linear values, see https://www.itu.int/rec/R-REC-BT.2124-0-201901-I/en, conversion 3 

@@ -385,17 +385,14 @@ static void ComputeSceneViewportHDRMetaData(FHDRMetaData& OutHDRMetaData, const 
 {
 	// @todo vreditor switch: This code needs to be called when switching between stereo/non when going immersive.  Seems to always work out that way anyway though? (Probably due to resize)
 	IStereoRenderTargetManager* const StereoRenderTargetManager = RetrieveStereoRenderTargetManager(bIsStereoRenderingAllowed);
-	if (StereoRenderTargetManager != nullptr)
+	if (StereoRenderTargetManager && StereoRenderTargetManager->HDRGetMetaDataForStereo(OutHDRMetaData.DisplayOutputFormat, OutHDRMetaData.DisplayColorGamut, OutHDRMetaData.bHDRSupported))
 	{
 		// TODO: Get the real values for stereo.
 		OutHDRMetaData.MinimumLuminanceInNits = 0.f;
-		OutHDRMetaData.MaximumLuminanceInNits = 100.f;
-		OutHDRMetaData.MaximumFullFrameLuminanceInNits = 100.f;
-		OutHDRMetaData.LimitingColorSpace = UE::Color::FColorSpace::GetSRGB();
-		if (StereoRenderTargetManager->HDRGetMetaDataForStereo(OutHDRMetaData.DisplayOutputFormat, OutHDRMetaData.DisplayColorGamut, OutHDRMetaData.bHDRSupported))
-		{
-			return;
-		}
+		OutHDRMetaData.MaximumLuminanceInNits = OutHDRMetaData.bHDRSupported ? 1499.f : 100.f;
+		OutHDRMetaData.MaximumFullFrameLuminanceInNits = OutHDRMetaData.bHDRSupported ? 799.f : 100.f;
+		OutHDRMetaData.LimitingColorSpace = OutHDRMetaData.bHDRSupported ? UE::Color::FColorSpace::GetP3D65() : UE::Color::FColorSpace::GetSRGB();
+		return;
 	}
 
 	HDRGetMetaDataForWindow(
@@ -2153,7 +2150,7 @@ void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 
 		if (BufferedSlateHandles.Num() < NumBufferedFrames)
 		{
-			//add sufficient entires for buffering.
+			//add sufficient entries for buffering.
 			for (int32 i = BufferedSlateHandles.Num(); i < NumBufferedFrames; i++)
 			{
 				BufferedSlateHandles.Add(new FSlateRenderTargetRHI(nullptr, 0, 0)); 
