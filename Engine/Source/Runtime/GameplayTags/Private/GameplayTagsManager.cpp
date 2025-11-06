@@ -351,6 +351,8 @@ void UGameplayTagsManager::LoadGameplayTagTables(bool bAllowAsyncLoad)
 	SCOPE_CYCLE_COUNTER(STAT_GameplayTags_LoadGameplayTags);
 
 	const UGameplayTagsSettings* Default = GetDefault<UGameplayTagsSettings>();
+	check(Default);
+
 	GameplayTagTables.Empty();
 
 #if !WITH_EDITOR
@@ -1164,7 +1166,10 @@ bool UGameplayTagsManager::ImportSingleGameplayTag(FGameplayTag& Tag, FName Impo
 
 UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
 {
+	// This should never be called during shutdown, use GetIfAllocated
+	check(!IsEngineExitRequested());
 	check(!SingletonManager);
+
 	SCOPED_BOOT_TIMING("UGameplayTagsManager::InitializeManager");
 	SCOPE_LOG_TIME_IN_SECONDS(TEXT("UGameplayTagsManager::InitializeManager"), nullptr);
 
