@@ -1516,7 +1516,14 @@ void FGPUSkinPassthroughVertexFactory::UpdateLooseUniformBuffer(FRHICommandListB
 	Parameters.FrameNumber = InFrameNumber;
 	Parameters.PositionBuffer = PositionSRV;
 	Parameters.PreviousPositionBuffer = PrevPositionSRV;
-	Parameters.PreSkinnedTangentBuffer = PreSkinnedTangentSRV;
+	if (PreSkinnedTangentSRV)
+	{
+		Parameters.PreSkinnedTangentBuffer = PreSkinnedTangentSRV;
+	}
+	else
+	{
+		Parameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
+	}
 	LooseParametersUniformBuffer.UpdateUniformBufferImmediate(RHICmdList, Parameters);
 }
 
