@@ -90,7 +90,6 @@ bool UCaptureCardMediaSource::HasMediaOption(const FName& Key) const
 	return UTimeSynchronizableMediaSource::HasMediaOption(Key);
 }
 
-#if WITH_EDITOR
 void UCaptureCardMediaSource::PostLoad()
 {
 	Super::PostLoad();
@@ -115,6 +114,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 
+#if WITH_EDITOR
 bool UCaptureCardMediaSource::CanEditChange(const FProperty* InProperty) const
 {
 	if (!Super::CanEditChange(InProperty))
