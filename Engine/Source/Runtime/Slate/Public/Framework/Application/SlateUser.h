@@ -201,6 +201,13 @@ private:
 	SLATE_API void LockCursorInternal(const FWidgetPath& WidgetPath);
 	SLATE_API TSharedRef<SWindow> GetOrCreateTooltipWindow();
 
+#if WITH_SLATE_DEBUGGING
+	SLATE_API void ClearForceFieldDebug();
+	SLATE_API void HandlePaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, FSlateWindowElementList& InOutDrawElements, int32& InOutLayerId);
+
+	TArray<FSlateRect> DebugForceFieldRects;
+#endif
+
 	/** The index the user was assigned. */
 	int32 UserIndex = INDEX_NONE;
 
