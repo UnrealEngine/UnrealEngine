@@ -2562,11 +2562,6 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 			// @TODO no longer meaningful
 			return true;
 		}
-		else if( FParse::Command(&Str,TEXT("BYPROPERTY")) ) // ACTOR SELECT BYPROPERTY
-		{
-			GEditor->SelectByPropertyColoration(InWorld);
-			return true;
-		}
 		else if( FParse::Command(&Str,TEXT("DELETED")) ) // ACTOR SELECT DELETED
 		{
 			const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SelectDeleted", "Select Deleted") );

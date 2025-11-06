@@ -869,6 +869,30 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 	);
 }
 
+void SDetailSingleItemRow::SetPropertyColorationTarget(bool bSelectActors /*=false*/)
+{
+	const TSharedPtr<FPropertyNode> PropertyNode = GetPropertyNode();
+	const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();		
+
+	if (PropertyNode.IsValid() && PropertyHandle.IsValid())
+	{
+		TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNode.Pin()->GetDetailsViewSharedPtr();
+		TSharedPtr<IPropertyHandle> Handle = PropertyEditorHelpers::GetPropertyHandle(PropertyNode.ToSharedRef(), DetailsView->GetNotifyHook(), DetailsView->GetPropertyUtilities());
+
+		FString Value;
+		if (Handle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
+		{
+			FProperty* Property = PropertyHandle->GetProperty();
+
+			TSharedRef<FEditPropertyChain> PropertyChain = PropertyNode->BuildPropertyChain(Property);
+			check(PropertyChain.IsUnique());
+
+			FProperty* TopProperty = PropertyChain->GetHead()->GetValue();
+			GEditor->SetPropertyColorationTarget(GWorld, Value, Property, TopProperty->GetOwnerClass(), &PropertyChain, bSelectActors);
+		}
+	}
+}
+
 FReply SDetailSingleItemRow::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.GetModifierKeys().IsShiftDown())
@@ -901,26 +925,7 @@ FReply SDetailSingleItemRow::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 	}
 	else if (MouseEvent.GetModifierKeys().IsControlDown() && GEditor && GWorld)
 	{
-		const TSharedPtr<FPropertyNode> PropertyNode = GetPropertyNode();
-		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();		
-
-		if (PropertyNode.IsValid() && PropertyHandle.IsValid())
-		{
-			TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNode.Pin()->GetDetailsViewSharedPtr();
-			TSharedPtr<IPropertyHandle> Handle = PropertyEditorHelpers::GetPropertyHandle(PropertyNode.ToSharedRef(), DetailsView->GetNotifyHook(), DetailsView->GetPropertyUtilities());
-
-			FString Value;
-			if (Handle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
-			{
-				FProperty* Property = PropertyHandle->GetProperty();
-
-				TSharedRef<FEditPropertyChain> PropertyChain = PropertyNode->BuildPropertyChain(Property);
-				check(PropertyChain.IsUnique());
-
-				FProperty* TopProperty = PropertyChain->GetHead()->GetValue();
-				GEditor->SetPropertyColorationTarget(GWorld, Value, Property, TopProperty->GetOwnerClass(), &PropertyChain);
-			}
-		}
+		SetPropertyColorationTarget();
 	}
 
 	return SDetailTableRowBase::OnMouseButtonUp(MyGeometry, MouseEvent);
@@ -1293,6 +1298,21 @@ void SDetailSingleItemRow::PopulateContextMenu(UToolMenu* ToolMenu)
 				CopyInternalNameAction);
 		}
 
+		// Select By Property
+		{
+			FUIAction SelectByPropertyAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::SetPropertyColorationTarget, true);
+			SelectByPropertyAction.IsActionVisibleDelegate = FIsActionButtonVisible::CreateSP(this, &SDetailSingleItemRow::CanSelectByProperty);
+
+			static const FTextFormat TooltipFormat = NSLOCTEXT("PropertyView_Single", "SelectActorsByProperty_ToolTip", "Select all actors with the same value for the property named:\n{0}");
+
+			EditSection.AddMenuEntry(
+				TEXT("SelectByProperty"),
+				NSLOCTEXT("PropertyView", "SelectActorsByProperty", "Select Actors by Property"),
+				FText::Format(TooltipFormat, GetPropertyDisplayName()),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.SelectAll"),
+				SelectByPropertyAction);
+		}
+
 		// Favorite
 		{
 			if (OwnerTreeNode.Pin()->GetDetailsViewSharedPtr()->IsFavoritingEnabled())
@@ -1502,6 +1522,11 @@ void SDetailSingleItemRow::OnCopyPropertyInternalName()
 bool SDetailSingleItemRow::CanCopyPropertyInternalName()
 {
 	return !GetPropertyInternalName().IsEmpty();
+}
+
+bool SDetailSingleItemRow::CanSelectByProperty()
+{
+	return GEditor && GEditor->IsPropertyColorationModeActive();
 }
 
 bool SDetailSingleItemRow::CanPasteProperty() const
