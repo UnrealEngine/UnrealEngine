@@ -5,7 +5,7 @@
 	"Description": "",
 	"Plugins": [
 		{
-			"Name": "RawInput",
+			"Name": "GameInputWindows",
 			"Enabled": true
 		},
 		{

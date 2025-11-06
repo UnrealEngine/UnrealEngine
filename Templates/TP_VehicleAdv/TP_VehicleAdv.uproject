@@ -27,7 +27,7 @@
 			]
 		},
 		{
-			"Name": "RawInput",
+			"Name": "GameInputWindows",
 			"Enabled": true
 		}
 	]

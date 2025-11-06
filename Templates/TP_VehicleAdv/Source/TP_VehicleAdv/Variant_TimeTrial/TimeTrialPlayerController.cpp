@@ -98,6 +98,11 @@ void ATimeTrialPlayerController::SetupInputComponent()
 					Subsystem->AddMappingContext(CurrentContext, 0);
 				}
 			}
+
+			if (bUseSteeringWheelControls)
+			{
+				Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 0);
+			}
 		}
 	}
 }

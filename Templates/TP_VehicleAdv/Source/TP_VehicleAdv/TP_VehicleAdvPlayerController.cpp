@@ -78,6 +78,11 @@ void ATP_VehicleAdvPlayerController::SetupInputComponent()
 					Subsystem->AddMappingContext(CurrentContext, 0);
 				}
 			}
+
+			if (bUseSteeringWheelControls)
+			{
+				Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 0);
+			}
 		}
 	}
 }
