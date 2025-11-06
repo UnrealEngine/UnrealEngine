@@ -314,8 +314,6 @@ public:
 	
 	UE_API virtual FLinearColor GetPinColor(const UEdGraphPin &Pin) const;
 	
-	UE_API virtual bool IsPassthrough(const UEdGraphPin &Pin) const;
-	
 	/** @return true if the details should spawn a Pin Viewer. */
 	UE_API virtual bool HasPinViewer() const;
 

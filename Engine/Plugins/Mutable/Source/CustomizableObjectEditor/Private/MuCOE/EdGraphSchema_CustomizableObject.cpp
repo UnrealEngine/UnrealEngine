@@ -120,7 +120,6 @@
 #include "MuR/External/VectorAdapter.h"
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
-#include "Nodes/CONodeSchema.h"
 #include "Nodes/CONodeSkeletalMeshBreak.h"
 #include "UObject/Class.h"
 
@@ -771,14 +770,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	{
 		UEdGraphNode_Comment* Node = NewObject<UEdGraphNode_Comment>();
 		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, FString(), Node->GetNodeTitle(ENodeTitleType::ListView), FText(), 1);
-		Action->NodeTemplate = Node;
-	}
-
-	const UCustomizableObjectEditorSettings* EditorSettings = GetDefault<UCustomizableObjectEditorSettings>();
-	if (EditorSettings->bEnableDeveloperOptions)
-	{
-		UCONodeSchema* Node = NewObject<UCONodeSchema>();
-		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, TEXT("Developer"), Node->GetNodeTitle(ENodeTitleType::ListView), FText(), 1);
 		Action->NodeTemplate = Node;
 	}
 	

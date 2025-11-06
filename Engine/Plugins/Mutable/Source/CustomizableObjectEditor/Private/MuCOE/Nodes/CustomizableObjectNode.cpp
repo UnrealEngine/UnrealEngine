@@ -794,13 +794,6 @@ FLinearColor UCustomizableObjectNode::GetPinColor(const UEdGraphPin& Pin) const
 }
 
 
-bool UCustomizableObjectNode::IsPassthrough(const UEdGraphPin& Pin) const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->IsPassthrough(Pin.PinType.PinCategory);
-}
-
-
 bool UCustomizableObjectNode::HasPinViewer() const
 {
 	return false;

@@ -81,7 +81,7 @@ void SCustomizableObjectNode::CreateInputSideAddButton(TSharedPtr<SVerticalBox> 
 			OutputBox->AddSlot()
 			.AutoHeight()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
+			.HAlign(HAlign_Left)
 			.Padding(AddPinPadding)
 			[
 				AddPinButton
