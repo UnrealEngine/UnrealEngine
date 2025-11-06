@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/NotNull.h"
+#include "Traits/IsTriviallyRelocatable.h"
 #include "StateTreeTasksStatus.generated.h"
 
 class FArchive;
@@ -369,4 +370,11 @@ struct TStructOpsTypeTraits<FStateTreeTasksCompletionStatus> : public TStructOps
 		WithSerializer = true,
 		WithNetSerializer = true,
 	};
+};
+
+// FStateTreeTasksCompletionStatus is not trivially relocatable. Flag their use in containers and other contexts.
+template <UE::CDerivedFrom<FStateTreeTasksCompletionStatus> T>
+struct TIsTriviallyRelocatable<T>
+{
+	static inline constexpr bool Value = false;
 };
