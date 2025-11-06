@@ -401,6 +401,7 @@ FD3D12AdapterDesc::FD3D12AdapterDesc(const DXGI_ADAPTER_DESC& InDesc, int32 InAd
 	, ResourceBindingTier(DeviceInfo.ResourceBindingTier)
 	, ResourceHeapTier(DeviceInfo.ResourceHeapTier)
 	, MaxRHIFeatureLevel(DeviceInfo.MaxRHIFeatureLevel)
+	, bTileBasedRenderer(DeviceInfo.bTileBasedRenderer)
 	, bUMA(DeviceInfo.bUMA)
 	, bCacheCoherentUMA(DeviceInfo.bCacheCoherentUMA)
 	, bSupportsGPUUploadHeaps(DeviceInfo.bSupportsGPUUploadHeaps)

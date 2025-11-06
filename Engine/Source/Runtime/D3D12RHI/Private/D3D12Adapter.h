@@ -52,9 +52,10 @@ struct FD3D12DeviceBasicInfo
 	uint32                      NumDeviceNodes;
 	bool                        bSupportsWaveOps;
 	bool                        bSupportsAtomic64;
-	bool						bUMA;
-	bool						bCacheCoherentUMA;
-	bool						bSupportsGPUUploadHeaps;
+	bool                        bTileBasedRenderer;
+	bool                        bUMA;
+	bool                        bCacheCoherentUMA;
+	bool                        bSupportsGPUUploadHeaps;
 	ERHIFeatureLevel::Type      MaxRHIFeatureLevel;
 };
 
@@ -89,6 +90,9 @@ struct FD3D12AdapterDesc
 
 	/** Number of device nodes (read: GPUs) */
 	uint32 NumDeviceNodes = 1;
+
+	/** Whether the GPU is tile-based. */
+	bool bTileBasedRenderer = false;
 
 	/** Whether the GPU has unified memory. This can be used to identify integrated GPU as well. */
 	bool bUMA = false;
