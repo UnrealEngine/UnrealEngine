@@ -143,8 +143,7 @@ UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FDynamicChannelGroupMuteExtension);
 
 
 FChannelModel::FChannelModel(FName InChannelName, TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel)
-	: CurveModelID(MakePimpl<FCurveModelID>(FCurveModelID::Unique()))
-	, KeyArea(MakeShared<IKeyArea>(InSection, InChannel, *CurveModelID))
+	: KeyArea(MakeShared<IKeyArea>(InSection, InChannel))
 	, ChannelName(InChannelName)
 {
 }
@@ -167,7 +166,7 @@ void FChannelModel::Initialize(TWeakPtr<ISequencerSection> InSection, FMovieScen
 {
 	if (!KeyArea)
 	{
-		KeyArea = MakeShared<IKeyArea>(InSection, InChannel, *CurveModelID);
+		KeyArea = MakeShared<IKeyArea>(InSection, InChannel);
 	}
 	else
 	{

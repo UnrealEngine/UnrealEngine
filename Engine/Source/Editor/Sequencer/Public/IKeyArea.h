@@ -52,7 +52,7 @@ public:
 	 * @param InSection The section that owns the channel that this key area represents
 	 * @param InChannel Handle to the channel this key area represents
 	 */
-	UE_API IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel, const FCurveModelID& InCurveId);
+	UE_API IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel);
 
 	/**
 	 * Reinitialize this key area with a new channel
@@ -346,9 +346,6 @@ private:
 
 	/** The display text of this channel. */
 	FText DisplayText;
-
-	/** Consistent ID that is reused and injected into the curve model every time it is created. Pimpl to avoid public build.cs dependency. */
-	const TPimplPtr<FCurveModelID> CurveModelID;
 };
 
 #undef UE_API

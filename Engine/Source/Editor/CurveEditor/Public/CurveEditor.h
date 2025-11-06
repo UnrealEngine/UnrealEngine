@@ -58,6 +58,7 @@ struct FCurveEditorInitParams;
 struct FCurveEditorSnapMetrics;
 struct FGeometry;
 namespace UE::CurveEditor { class FSelectionCleanser; }
+namespace UE::CurveEditor { struct FCurveModelIdCache; }
 
 DECLARE_DELEGATE_OneParam(FOnSetBoolean, bool)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveToolChanged, FCurveEditorToolID)
@@ -765,6 +766,12 @@ protected:
 	
 	/** Makes sure that selection does not reference stale FKeyHandles or FCurveModelIds, i.e. after undo or an operation has removed keys. */
 	TPimplPtr<UE::CurveEditor::FSelectionCleanser> SelectionCleanser;
+
+	/**
+	 * Tries to re-use FCurveModelIDs when the conceptually same FCurveModel is added back to FCurveEditor using AddCurve.
+	 * @see FCurveModelIdCache.
+	 */
+	TPimplPtr<UE::CurveEditor::FCurveModelIdCache> CurveModelIdCache;
 
 private:
 

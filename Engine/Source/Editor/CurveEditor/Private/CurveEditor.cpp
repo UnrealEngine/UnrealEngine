@@ -61,6 +61,7 @@
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
 #include "Misc/SmartSnap.h"
+#include "Modification/Resolution/CurveModelIdCache.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Selection/SelectionCleanser.h"
@@ -146,6 +147,8 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	TransactionManager = MakeUnique<UE::CurveEditor::FTransactionManager>(SharedThis(this));
 
 	SelectionCleanser = MakePimpl<UE::CurveEditor::FSelectionCleanser>(SharedThis(this));
+
+	CurveModelIdCache = MakePimpl<UE::CurveEditor::FCurveModelIdCache>();
 }
 
 int32 FCurveEditor::GetSupportedTangentTypes()
@@ -224,11 +227,9 @@ FCurveModelID FCurveEditor::AddCurve(TUniquePtr<FCurveModel>&& InCurve)
 	check(InCurve);
 	
 	// The curve ID is relevant e.g. for undo / redo.
-	// You can undo / redo selecting keys: if undo past a transaction that called FCurveEditor::AddCurve, redoing that transaction needs to add back
-	// the same curve ID so redoing the key selection also works.
-	// If InCurve has no ID set, GetOrInitId will set it here. If the caller actually specifies an ID and that ID is added already, they have a
-	// mistake in their business logic.
-	const FCurveModelID& CurveId = InCurve->GetOrInitId();
+	// If InCurve has no ID set, InitCurveModelIdWithReusedOrNewId will set it here.
+	// If the caller actually specifies an ID and that ID is added already, they have a mistake in their business logic.
+	const FCurveModelID& CurveId = UE::CurveEditor::InitCurveModelIdWithReusedOrNewId(*CurveModelIdCache, *InCurve, CurveData);
 	if (!ensureMsgf(!CurveData.Contains(CurveId), TEXT("Investigate what caused the double-addition and fix it!")))
 	{
 		return FCurveModelID();
