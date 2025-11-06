@@ -19,6 +19,17 @@ class UPhysicsAsset;
 class URelativeBodyBakeAnimNotify;
 class URelativePropsBakeAnimNotify;
 
+UENUM(BlueprintType)
+enum class EDistanceWeightMode : uint8
+{
+	// Constant   UMETA(DisplayName = "Constant"),
+	Linear     UMETA(DisplayName = "Linear"),
+	Quadratic  UMETA(DisplayName = "Quadratic"),
+	Cubic      UMETA(DisplayName = "Cubic"),
+	Quartic    UMETA(DisplayName = "Quartic"),
+	// Quintic    UMETA(DisplayName = "Quintic")
+};
+
 // Debug info for individual body pair contributions
 struct FDebugRelativeTargetPairSpace
 {
@@ -84,7 +95,7 @@ struct FDebugRelativeIKDrawInfo
 	// Final goal points with contributions
 	TArray<FDebugDrawTargetGoal> TargetGoals;
 
-	TArray<FName> SourceDomainBones;
+	TArray<FName> TargetDomainBones;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
@@ -112,9 +123,13 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
 	double DistanceThreshold = 50.00;
 
-	// Maximum distance for which body pair info is baked
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0"))
-	double DistanceFade = 200.00;
+	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.01", ClampMax = "0.99"))
+	double DistHalfPointLambda = 0.5;
+
+	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	EDistanceWeightMode DistanceWeightMode = EDistanceWeightMode::Quadratic;
 
 	// Bias feasibility distance weighting relative to distance threshold (+ increase target feasibility/- reduced target feasibility)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
@@ -322,7 +337,7 @@ private:
 	static FVector GetBodyOrientedScale(const UPhysicsAsset* PhysAsset, FName BoneName);
 	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
 	
-	static double GetDistanceWeight(double Distance, double DistThreshold, double ScalarFade = 200.0);
+	static double GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda = 0.5);
 
 #if WITH_EDITOR
 public:

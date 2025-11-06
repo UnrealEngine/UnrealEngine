@@ -274,8 +274,6 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 			}
 
 			TArray<FName> ContactedBodyPairs;
-			TArray<FVector3f> ContactPoints;
-			ContactPoints.Empty();
 			if (BakedAnimNotifyInfo)
 			{
 				BakedAnimNotifyInfo->BodyPairsSampleTime[SampleIndex] = SampleTime;
@@ -347,8 +345,6 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 
 						FVector3f Loc1 = FRelativeBodyAnimUtils::CalcVertLocationInUnitBody(ContactPoint1, BoneName1, RefSkeleton, CacheToLocals, CachedBodySourceData.SourceRetargetGlobalPose, PhysicsAsset);
 						FVector3f Loc2 = FRelativeBodyAnimUtils::CalcVertLocationInUnitBody(ContactPoint2, BoneName2, RefSkeleton, CacheToLocals, CachedBodySourceData.SourceRetargetGlobalPose, PhysicsAsset);
-						ContactPoints.Add(Loc1);
-						ContactPoints.Add(Loc2);
 						
 						// Use your custom notify class
 						if (!bUseDenseNotifyInfo)
@@ -371,9 +367,12 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 						}
 						else if (BakedAnimNotifyInfo)
 						{
+							FTransform3f SourceBodyRot1(FTransform(BakedAnimNotifyInfo->OffsetTransformsForBones[BoneName1].GetRotation()));
+							FTransform3f SourceBodyRot2(FTransform(BakedAnimNotifyInfo->OffsetTransformsForBones[BoneName2].GetRotation()));
+							
 							size_t offset = SampleIndex*BakedAnimNotifyInfo->BodyPairs.Num();
-							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+0] = Loc1;
-							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+1] = Loc2;
+							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+0] = SourceBodyRot1.TransformPosition(Loc1);
+							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+1] = SourceBodyRot2.TransformPosition(Loc2);
 						}
 					}
 					count++;

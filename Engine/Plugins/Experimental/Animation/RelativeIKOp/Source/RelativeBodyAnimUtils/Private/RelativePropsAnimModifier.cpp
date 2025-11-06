@@ -306,9 +306,13 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 
 							FVector3f Loc1(NearestPoint);
 							FVector3f Loc2 = FRelativeBodyAnimUtils::CalcVertLocationInUnitBody(ContactPoint2, BoneName2, RefSkeleton, CacheToLocals, CachedBodySourceData.SourceRetargetGlobalPose, PhysicsAsset);
+							FTransform3f PropOffsetTfm(BakedAnimNotifyInfo->OffsetTransformsForBones[BoneName1]);
+							FTransform3f SourceBodyRot(FTransform(BakedAnimNotifyInfo->OffsetTransformsForBones[BoneName2].GetRotation()));
 
-							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = Loc1;
-							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = Loc2;
+							// BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = Loc1;
+							// BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = Loc2;
+							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = PropOffsetTfm.TransformPosition(Loc1);
+							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = SourceBodyRot.TransformPosition(Loc2);
 							//UE_LOG(LogAnimation, Warning, TEXT("NumVertsIDX %d: (%f,%f,%f)."), NearestQueryVertexIndex, Loc1.X, Loc1.Y, Loc1.Z);
 						}
 						Count++;

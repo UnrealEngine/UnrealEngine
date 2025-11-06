@@ -22,6 +22,29 @@
 
 #define LOCTEXT_NAMESPACE "RelativeIKOp"
 
+template<int P>
+double RationalSmoothStepdown(double Distance, double DistThreshold, double DistHalfPointLambda)
+{
+	constexpr double kEps = UE_DOUBLE_SMALL_NUMBER;
+	
+	double x = FMath::Clamp(Distance / DistThreshold, 0., 1.);
+	double a = FMath::Clamp(DistHalfPointLambda, kEps, 1.-kEps);
+	const double ax = (1.0-a)*x;
+	const double iax = a*(1.0-x);
+	
+	double r1 = ax;
+	double r2 = iax;
+	if constexpr (P > 1) 
+	{
+		for (int i = 0; i < P - 1; ++i)
+		{
+			r1 *= ax;
+			r2 *= iax;
+		}
+	}
+	return (r2) / (r1 + r2);
+}
+
 const UClass* FIKRetargetRelativeIKOpSettings::GetControllerType() const
 {
 	return UIKRetargetRelativeIKController::StaticClass();
@@ -190,7 +213,11 @@ void FIKRetargetRelativeIKOp::Run(
 	}
 
 #if WITH_EDITOR
-	LocalDebugInfo.SourceDomainBones = CacheSourceDomainBones;
+	LocalDebugInfo.TargetDomainBones.SetNum(CacheSourceDomainBones.Num());
+	for (int i=0; i<CacheSourceDomainBones.Num(); i++)
+	{
+		LocalDebugInfo.TargetDomainBones[i] = ApplyBodyMap(CacheSourceDomainBones[i]);
+	}
 	UpdateDebugInfo(SourceScale, InSourceGlobalPose, OutTargetGlobalPose, LocalDebugInfo);
 #endif
 }
@@ -277,20 +304,12 @@ void FIKRetargetRelativeIKOp::ComputeFramePairSpaces(
 
 		int32 SourcePrimaryPoseIdx = CacheSourceSkelIndices[SourcePrimaryBone];
 		int32 SourceOtherPoseIdx = CacheSourceSkelIndices[SourceOtherBone];
-
-		// ---- TESTING ONLY - Remove these once notify baking is rotation invariant
-		FTransform SourcePrimaryBodyRot(CachedNotifyInfo->OffsetTransformsForBones[SourcePrimaryBone].GetRotation());
-		FTransform SourceOtherBodyRot(CachedNotifyInfo->OffsetTransformsForBones[SourceOtherBone].GetRotation());
 		
 		// Compute source transforms and source-space vertex distance
 		// const FVector3f& LocalPrimaryVert = CachedNotifyInfo->BodyPairsLocalReference[FramePairIdx + 2*PairIdx];
 		// const FVector3f& LocalOtherVert = CachedNotifyInfo->BodyPairsLocalReference[FramePairIdx + 2*PairIdx + 1];
-		const FVector3f& LocalPrimaryVert = FramePointView[2*PairIdx];
-		const FVector3f& LocalOtherVert = FramePointView[2*PairIdx+1];
-
-		// TODO: Clean this up if we bake in rot invariant space
-		FVector SourceBoneBakePrimaryV = (SourcePrimaryBodyRot).TransformPosition(FVector(LocalPrimaryVert)); 
-		FVector SourceBoneBakeOtherV = (SourceOtherBodyRot).TransformPosition(FVector(LocalOtherVert));
+		FVector SourceBoneBakePrimaryV(FramePointView[2*PairIdx]);
+		FVector SourceBoneBakeOtherV(FramePointView[2*PairIdx+1]);
 
 		FBodyTransform SourcePrimaryTfm;
 		FBodyTransform SourceOtherTfm;
@@ -308,7 +327,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePairSpaces(
 		
 		double SourceVDist = FVector::Distance(RescaleSourcePrimaryV, RescaleSourceOtherV);
 		double LinearWeight = FMath::Clamp(1.0 - (SourceVDist / Settings.DistanceThreshold), 0.0, 1.0);
-		double Weight = GetDistanceWeight(SourceVDist, Settings.DistanceThreshold, Settings.DistanceFade);
+		double Weight = GetDistanceWeight(Settings.DistanceWeightMode, SourceVDist, Settings.DistanceThreshold, Settings.DistHalfPointLambda);
 
 		// Compute Source pair verts as represented in alternate pair body primary(_P) or other(_O) local bake space
 		FVector SourcePrimaryV_O = InverseBodyTransform(SourceOtherTfm, SourcePrimaryCompV);
@@ -449,23 +468,14 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 		
 		int32 SourcePropPoseIdx = CacheSourceSkelIndices[SourcePropBone];
 		int32 SourceBodyPoseIdx = CacheSourceSkelIndices[SourceBodyBone];
-
-		// ---- TESTING ONLY - Remove these once notify baking is rotation invariant
-		const FTransform PropOffsetTfm = CachedPropNotifyInfo->OffsetTransformsForBones[SourcePropBone];
-		FTransform SourceBodyRot(CachedPropNotifyInfo->OffsetTransformsForBones[SourceBodyBone].GetRotation());
-		FTransform TargetBodyRot = SourceBodyRot;
 		
 		// Compute source transforms and source-space vertex distance
-		// const FVector3f& LocalPrimaryVert = CachedNotifyInfo->BodyPairsLocalReference[FramePairIdx + 2*PairIdx];
-		// const FVector3f& LocalOtherVert = CachedNotifyInfo->BodyPairsLocalReference[FramePairIdx + 2*PairIdx + 1];
-		const FVector3f& LocalPropVert = FramePointView[2*PairIdx];
-		const FVector3f& LocalBodyVert = FramePointView[2*PairIdx+1];
+		// const FVector3f& LocalPropVert = FramePointView[2*PairIdx];
+		// const FVector3f& LocalBodyVert = FramePointView[2*PairIdx+1];
+		FVector SourceBoneBakePropV(FramePointView[2*PairIdx]);
+		FVector SourceBoneBakeBodyV(FramePointView[2*PairIdx+1]);
 
 		bool bBodyMovable = CacheSourceDomainBones.Contains(SourceBodyBone);
-
-		// TODO: Clean this up if we bake in rot invariant space
-		FVector SourceBoneBakePropV = (PropOffsetTfm).TransformPosition(FVector(LocalPropVert));
-		FVector SourceBoneBakeBodyV = (SourceBodyRot).TransformPosition(FVector(LocalBodyVert));
 		
 		FTransform SourcePropTfm = SourceScaleTfm * SourcePose[SourcePropPoseIdx];
 		FBodyTransform SourceBodyTfm;
@@ -482,7 +492,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 
 		double SourceVDist = FVector::Distance(RescaleSourcePropV, RescaleSourceBodyV);
 		double LinearWeight = FMath::Clamp(1.0 - (SourceVDist / Settings.DistanceThreshold), 0.0, 1.0);
-		double Weight = GetDistanceWeight(SourceVDist, Settings.DistanceThreshold, Settings.DistanceFade);
+		double Weight = GetDistanceWeight(Settings.DistanceWeightMode, SourceVDist, Settings.DistanceThreshold, Settings.DistHalfPointLambda);
 
 		// Compute Source pair verts as represented in alternate pair body primary(_P) or other(_O) local bake space
 		FVector SourcePropV_B = InverseBodyTransform(SourceBodyTfm, SourcePropCompV);
@@ -1022,10 +1032,26 @@ FKShapeElem* FIKRetargetRelativeIKOp::FindBodyShape(const UPhysicsAsset* PhysAss
 	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
 }
 
-double FIKRetargetRelativeIKOp::GetDistanceWeight(double Distance, double DistThreshold, double ScalarFade)
+double FIKRetargetRelativeIKOp::GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda)
 {
-	double Barrier = -(DistThreshold-Distance)*FMath::Max(DistThreshold-Distance, 0.0f) * FMath::Log2(Distance / DistThreshold);
-	return Barrier / (Barrier + ScalarFade); 
+	switch (DistanceWeightMode)
+	{
+	case EDistanceWeightMode::Linear:
+		return RationalSmoothStepdown<1>(Distance, DistThreshold, DistHalfPointLambda);
+	case EDistanceWeightMode::Quadratic:
+		return RationalSmoothStepdown<2>(Distance, DistThreshold, DistHalfPointLambda);
+	case EDistanceWeightMode::Cubic:
+		return RationalSmoothStepdown<3>(Distance, DistThreshold, DistHalfPointLambda);
+	case EDistanceWeightMode::Quartic:
+		return RationalSmoothStepdown<4>(Distance, DistThreshold, DistHalfPointLambda);
+	default: 
+		if (Distance > DistThreshold)
+		{
+			return 0.;
+		}
+		return 1.;
+	}
+	
 }
 
 void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent)
@@ -1316,10 +1342,17 @@ void FIKRetargetRelativeIKOp::UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify*
 	{
 		return;
 	}
-	
-	CachedNotifyInfo = NotifyInfo;
-	CacheMeshPairOffset = FrameBoneOffsets.Num() / 2;
 
+	if (!CachedNotifyInfo)
+	{
+		CachedNotifyInfo = NotifyInfo;
+	}
+	else
+	{
+		return;
+	}
+	CacheMeshPairOffset = FrameBoneOffsets.Num() / 2;
+	
 	int32 NumBodies = CachedNotifyInfo->BodyPairs.Num();
 	FrameBoneOffsets.AddZeroed(NumBodies);
 	FrameBonePositions.AddZeroed(NumBodies);
@@ -1379,7 +1412,14 @@ void FIKRetargetRelativeIKOp::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNo
 		return;
 	}
 	
-	CachedPropNotifyInfo = NotifyInfo;
+	if (!CachedPropNotifyInfo)
+	{
+		CachedPropNotifyInfo = NotifyInfo;
+	}
+	else
+	{
+		return;
+	}
 	CachePropPairOffset = FrameBoneOffsets.Num() / 2;
 
 	int32 NumBones = CachedPropNotifyInfo->PropsPairs.Num();
@@ -1615,7 +1655,8 @@ void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, co
 {
 	for (const FDebugDrawBodyInfo& BodyInfo : PhysBodies)
 	{
-		FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, BodyInfo.BodyName);
+		FName TargetBodyName = TargetPAForSource? ApplyBodyMap(BodyInfo.BodyName) : BodyInfo.BodyName;
+		FKShapeElem* ShapeElem = FindBodyShape(PhysAsset, TargetBodyName);
 		if (!ShapeElem)
 		{
 			continue;
@@ -1633,7 +1674,7 @@ void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, co
 		}
 
 		// Draw physics body
-		if (DebugDrawInfo.SourceDomainBones.Contains(BodyInfo.BodyName))
+		if (DebugDrawInfo.TargetDomainBones.Contains(TargetBodyName))
 		{
 			DebugDrawPhysBody(InPDI, CompTfm, Scale * BodyInfo.Scale, ShapeElem, FLinearColor::Black);
 		}
@@ -1722,7 +1763,7 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 	
 	FScopeLock ScopeLock(&DebugDataMutex);
 	
-	DebugDrawInfo.SourceDomainBones = LocalDebugInfo.SourceDomainBones;
+	DebugDrawInfo.TargetDomainBones = LocalDebugInfo.TargetDomainBones;
 
 	DebugDrawInfo.TargetGoals = LocalDebugInfo.TargetGoals;
 	DebugDrawInfo.PairRetargetInfo = LocalDebugInfo.PairRetargetInfo;
