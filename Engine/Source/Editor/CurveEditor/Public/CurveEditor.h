@@ -59,6 +59,7 @@ struct FCurveEditorSnapMetrics;
 struct FGeometry;
 namespace UE::CurveEditor { class FSelectionCleanser; }
 namespace UE::CurveEditor { struct FCurveModelIdCache; }
+namespace UE::CurveEditor { class FResolveCurveModelPasskey; }
 
 DECLARE_DELEGATE_OneParam(FOnSetBoolean, bool)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveToolChanged, FCurveEditorToolID)
@@ -148,6 +149,8 @@ public:
 	UE_API virtual int32 GetSupportedTangentTypes();
 
 	UE::CurveEditor::FTransactionManager* GetTransactionManager() const { return TransactionManager.Get(); }
+	/** @return Metadata cache for reusing FCurveModelIDs when re-adding curves. For now, not API exported as it's for internal CurveEditor use only. */
+	UE::CurveEditor::FCurveModelIdCache* GetCurveMetaDataCache() const { return CurveModelIdCache.Get(); }
 
 public:
 
@@ -287,12 +290,13 @@ public:
 	 * @return a ptr to the curve if found, nullptr otherwise
 	 */
 	UE_API FCurveModel* FindCurve(FCurveModelID CurveID) const;
+	
 	/**
 	* Add a new curve to this editor
 	*/
 	UE_API FCurveModelID AddCurve(TUniquePtr<FCurveModel>&& InCurve);
 	UE_API FCurveModelID AddCurveForTreeItem(TUniquePtr<FCurveModel>&& InCurve, FCurveEditorTreeItemID TreeItemID);
-
+	
 	/**
 	* Remove a curve from this editor.
 	*/
@@ -772,6 +776,19 @@ protected:
 	 * @see FCurveModelIdCache.
 	 */
 	TPimplPtr<UE::CurveEditor::FCurveModelIdCache> CurveModelIdCache;
+
+private:
+
+	friend class UE::CurveEditor::FResolveCurveModelPasskey;
+	
+	/**
+	 * Internally used for editing FCurveModels after they've been removed FCurveEditor::CurveData (e.g. once they're no longer visible).
+	 * Important for applying undo / redo commands on curves that are not visible when the user issues the undo / redo operation.
+	 */
+	UE::CurveEditor::FResolveCurveModelDelegate ResolveCurveModelDelegate;
+	
+	/** Tries to re-create a FCurveModel that was in this FCurveEditor previously but has since been removed. */
+	TUniquePtr<FCurveModel> ResolveCurve(const FCurveModelID& InCurveID) const;
 
 private:
 

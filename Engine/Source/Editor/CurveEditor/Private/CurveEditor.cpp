@@ -62,6 +62,7 @@
 #include "UnrealExporter.h"
 #include "Misc/SmartSnap.h"
 #include "Modification/Resolution/CurveModelIdCache.h"
+#include "Modification/Resolution/CurveModelLookUpInfo.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Selection/SelectionCleanser.h"
@@ -115,6 +116,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 
 	Selection = FCurveEditorSelection(SharedThis(this));
 	ZoomScalingAttr = InInitParams.ZoomScalingAttr;
+	ResolveCurveModelDelegate = InInitParams.ResolveCurveModelDelegate;
 
 	// Editor Extensions can be registered in the Curve Editor module. To allow users to derive from FCurveEditor
 	// we have to manually reach out to the module and get a list of extensions to create an instance of them.
@@ -2669,6 +2671,13 @@ void FCurveEditor::OnAxisSnappingChanged()
 	{
 		Panel->UpdateAxisSnapping();
 	}
+}
+
+TUniquePtr<FCurveModel> FCurveEditor::ResolveCurve(const FCurveModelID& InCurveID) const
+{
+	return ResolveCurveModelDelegate.IsBound()
+	? ResolveCurveModelDelegate.Execute(UE::CurveEditor::FCurveModelLookUpArgs(*this, InCurveID))
+	: nullptr;
 }
 
 void FCurveEditor::HandleCurveColorChanged(FCurveModelID CurveId)

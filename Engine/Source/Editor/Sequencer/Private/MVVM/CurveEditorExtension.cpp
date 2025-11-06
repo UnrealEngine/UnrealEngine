@@ -20,6 +20,8 @@
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "Menus/SequencerToolbarUtils.h"
+#include "Modification/Resolution/CurveMetaDataIdentifiers.h"
+#include "Modification/Resolution/CurveModelLookUpInfo.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Tree/SCurveEditorTree.h"
@@ -253,6 +255,45 @@ public:
 	}
 };
 
+/** Constructs a FCurveModel by looking up the channel from the owning UMovieSceneSection and ChannelName. */
+static TUniquePtr<FCurveModel> ResolveCurveEditorModel(const CurveEditor::FCurveModelLookUpArgs& InArgs, TWeakPtr<FSequencer> OwningSequencer)
+{
+	const TSharedPtr<ISequencer> SequencerPin = OwningSequencer.Pin();
+	if (!SequencerPin)
+	{
+		return nullptr;
+	}
+	
+	const CurveEditor::FCurveMetaDataIdentifiers* CurveMetadata = InArgs.GetCurveMetaData();
+	if (!CurveMetadata)
+	{
+		return nullptr;
+	}
+
+	UMovieSceneSection* OwningSection = Cast<UMovieSceneSection>(CurveMetadata->Owner.Get());
+	if (!OwningSection)
+	{
+		return nullptr;
+	}
+
+	const FMovieSceneChannelHandle ChannelHandle = OwningSection->GetChannelProxy().GetChannelByName(CurveMetadata->ChannelName);
+	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+	ISequencerChannelInterface* EditorInterface = SequencerModule.FindChannelEditorInterface(ChannelHandle.GetChannelTypeName());
+	if (!EditorInterface)
+	{
+		return nullptr;
+	}
+	
+	const FMovieSceneChannelMetaData* ChannelMetadata = ChannelHandle.GetMetaData();
+	FCreateCurveEditorModelParams Params = {
+		OwningSection,
+		ChannelMetadata->WeakOwningObject.Get(),
+		SequencerPin.ToSharedRef()
+	};
+
+	return EditorInterface->CreateCurveEditorModel_Raw(ChannelHandle, Params);
+}
+
 const FName FCurveEditorExtension::CurveEditorTabName = FName(TEXT("SequencerGraphEditor"));
 
 FCurveEditorExtension::FCurveEditorExtension()
@@ -297,6 +338,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 		{
 			return &SequencerSettings->GetCurveEditorZoomScaling();
 		});
+		CurveEditorInitParams.ResolveCurveModelDelegate.BindStatic(&ResolveCurveEditorModel, Sequencer.ToWeakPtr());
 		
 		CurveEditorModel = MakeShared<FSequencerCurveEditor>(Sequencer, TimeSliderArgs.NumericTypeInterface);
 		CurveEditorModel->SetBounds(MakeUnique<FSequencerCurveEditorBounds>(Sequencer.ToSharedRef()));
