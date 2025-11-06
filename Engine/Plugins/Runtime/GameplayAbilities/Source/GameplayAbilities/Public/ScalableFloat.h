@@ -38,6 +38,7 @@ public:
 	float	Value;
 
 private:
+	/** Value of GetGlobalCachedCurveID when CachedCurve was set */
 	mutable int32 LocalCachedCurveID;
 
 public:
@@ -107,11 +108,19 @@ public:
 
 	/** Used to upgrade a float or int8/int16/int32 property into an FScalableFloat */
 	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 private:
-
-	// Cached direct pointer to the RealCurve we should evaluate
+	/** Cached direct pointer to the RealCurve we should evaluate */
 	mutable const FRealCurve* CachedCurve;
+
+	/** Clear cached data */
+	void ClearCachedCurve() const
+	{
+		LocalCachedCurveID = INDEX_NONE;
+		CachedCurve = nullptr;
+	}
+
 };
 
 template<>
@@ -121,6 +130,7 @@ struct TStructOpsTypeTraits<FScalableFloat>
 	enum
 	{
 		WithStructuredSerializeFromMismatchedTag = true,
+		WithPostSerialize = true,
 	};
 };
 
