@@ -42,6 +42,12 @@ void FIKRetargetOpBase::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
 
 #if WITH_EDITOR
 
+void FIKRetargetOpSettingsBase::AssignSkeletonAssets(const USkeleton* InSourceSkeleton, const USkeleton* InTargetSkeleton)
+{
+	SourceSkeletonAsset = InSourceSkeleton;
+	TargetSkeletonAsset = InTargetSkeleton;
+}
+
 FName FIKRetargetOpBase::GetDefaultName() const
 {
 	// calls virtual GetType() to get the derived type

@@ -1192,8 +1192,9 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 		AssetOp->EditorInstance = &NewOp;
 		NewOp.ResetExecutionTime();
 		// references the skeletons are used for bone selector widgets in the details panel
-		AssetOpSettings->SourceSkeletonAsset = SourceSkeleton.SkeletalMesh->GetSkeleton();
-		AssetOpSettings->TargetSkeletonAsset = TargetSkeleton.SkeletalMesh->GetSkeleton();
+		AssetOpSettings->AssignSkeletonAssets(
+			SourceSkeleton.SkeletalMesh->GetSkeleton(),
+			TargetSkeleton.SkeletalMesh->GetSkeleton());
 #endif
 
 	}

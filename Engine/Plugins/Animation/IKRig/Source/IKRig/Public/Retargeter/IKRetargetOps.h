@@ -23,10 +23,36 @@ enum class ERetargetSourceOrTarget : uint8;
 class FPrimitiveDrawInterface;
 class FIKRetargetEditorController;
 struct FIKRetargetDebugDrawState;
+class IPropertyHandle;
 #endif
 
+/*
+ * Because the settings structs in the retarget op stack are not UObjects, we cannot use the IBoneReferenceSkeletonProvider interface
+ * Instead, if Op settings require a FBoneReference with a bone selector widget then the settings must inherit either directly from this
+ * (in the case of sub structs), or indirectly from the FIKRetargetOpSettingBase for the op's main settings struct.
+ **/
+USTRUCT(BlueprintType)
+struct FIKRetargetOpSkeletonProvider
+{
+	GENERATED_BODY()
+	
+	virtual ~FIKRetargetOpSkeletonProvider() {};
+
+#if WITH_EDITORONLY_DATA
+public:
+	/** a reference to the skeletons for bone selector widgets (can return these from GetSkeleton) */
+	mutable const USkeleton* SourceSkeletonAsset;
+	mutable const USkeleton* TargetSkeletonAsset;
+	/** allow settings to provide a skeleton for any given FBoneReference widget. Defaults to the target skeleton. */
+	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return const_cast<USkeleton*>(TargetSkeletonAsset); };
+	/** optional alternative to GetSkeleton that provides the full PropertyHandle. This is used if GetSkeleton(const FName) returns null
+	 * NOTE: the property handle is necessary to help differentiate properties in copies of the same struct type */ 
+	virtual USkeleton* GetSkeleton(const IPropertyHandle* InPropertyHandle) { return const_cast<USkeleton*>(TargetSkeletonAsset); };
+#endif
+};
+
 /** This is the base class for defining editable settings for your custom retargeting operation.
- * All user-configurable properties for your "op" should be stored in a subclass of this.
+ * All user-configurable properties for an "op" should be stored within a single instance of a subclass of this type.
  * These settings will automatically be:
  * 1. Displayed in the details panel when the op is selected
  * 2. Saved/loaded with the op in the retarget asset
@@ -39,7 +65,7 @@ struct FIKRetargetDebugDrawState;
  * the runtime Op will get the latest values automatically.
  */
 USTRUCT(BlueprintType)
-struct FIKRetargetOpSettingsBase
+struct FIKRetargetOpSettingsBase : public FIKRetargetOpSkeletonProvider
 {
 	GENERATED_BODY()
 	
@@ -118,11 +144,9 @@ public:
 	FName OwningOpName;
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpSettingsBase* EditorInstance;
-	/** a reference to the skeletons for bone selector widgets (can return these from GetSkeleton) */
-	mutable const USkeleton* SourceSkeletonAsset;
-	mutable const USkeleton* TargetSkeletonAsset;
-	/** allow settings to provide a skeleton for any given FBoneReference widget. Defaults to the target skeleton. */
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return const_cast<USkeleton*>(TargetSkeletonAsset); };
+	/** assigned by the processor when an editor instance is initialized, used for UI reflection for bone selectors
+	 * NOTE: if your op has sub-settings structs that inherit from FIKRetargetOpSkeletonProvider, override this to give them pointers to the skeletons */
+	UE_API virtual void AssignSkeletonAssets(const USkeleton* InSourceSkeleton, const USkeleton* InTargetSkeleton);
 #endif
 };
 
@@ -331,7 +355,7 @@ public:
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InSourceTransform,
-		const FTransform& InComponentTransform,
+		const FTransform& InTargetTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const {};
 

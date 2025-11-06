@@ -84,12 +84,18 @@ USkeleton* UIKRigStructViewer::GetSkeleton(bool& bInvalidSkeletonIsError, const 
 	
 	// NOTE: it's not ideal that we are hardcoding supported types here, but because UStruct's do not support multiple
 	// inheritance we cannot use an interface to identify skeleton providers as we normally would.
-	if (StructToView.Type->IsChildOf(FIKRetargetOpSettingsBase::StaticStruct()))
+	if (StructToView.Type->IsChildOf(FIKRetargetOpSkeletonProvider::StaticStruct()))
 	{
 		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
 		uint8* StructMemory = StructToView.MemoryProvider();
-		FIKRetargetOpSettingsBase* SkeletonProvider = reinterpret_cast<FIKRetargetOpSettingsBase*>(StructMemory);
-		return SkeletonProvider->GetSkeleton(PropertyName);
+		FIKRetargetOpSkeletonProvider* SkeletonProvider = reinterpret_cast<FIKRetargetOpSkeletonProvider*>(StructMemory);
+		USkeleton* Skeleton = SkeletonProvider->GetSkeleton(PropertyName);
+		if (!Skeleton)
+		{
+			// if GetSkeleton(FName) returns null, try the alternative function that takes a property handle
+			Skeleton = SkeletonProvider->GetSkeleton(PropertyHandle);
+		}
+		return Skeleton;
 	}
 	
 	return nullptr;
