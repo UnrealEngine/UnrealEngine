@@ -1092,7 +1092,7 @@ namespace UnrealBuildTool
 					}
 
 					// We don't want to remove these because they enable includes of windows headers.
-					if (Entry.Printable.StartsWith("Windows/AllowWindows") || Entry.Printable.StartsWith("Windows/HideWindows"))
+					if (Entry.Printable.StartsWith("Windows/AllowWindows") || Entry.Printable.StartsWith("Windows/HideWindows") || Entry.Printable.StartsWith("Windows/WindowsHWrapper.h"))
 					{
 						Info.Includes.Add(Entry);
 					}
