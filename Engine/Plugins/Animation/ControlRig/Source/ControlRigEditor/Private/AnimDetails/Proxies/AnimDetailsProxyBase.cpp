@@ -808,10 +808,12 @@ FName UAnimDetailsProxyBase::GetDetailRowID() const
 {
 	if (bIsIndividual)
 	{
+		const UControlRig* ControlRig = GetControlRig();
+		const URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
 		const FRigControlElement* ControlElement = GetControlElement();
-		if (ControlElement)
+		if (ControlRig && Hierarchy && ControlElement)
 		{
-			return ControlElement->GetKey().Name;
+			return *Hierarchy->GetDisplayNameForUI(ControlElement->GetKey(), EElementNameDisplayMode::ForceShort).ToString();
 		}
 		else if (const FProperty* Property = SequencerItem.GetProperty())
 		{
