@@ -3402,7 +3402,8 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 				SNew(SActionButton)
 				.ActionButtonType(EActionButtonType::Simple)
 				.OnGetMenuContent(LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef(), &SAssetView::GetViewButtonContent)
-				.Icon(FAppStyle::Get().GetBrush("Icons.Settings"));
+				.Icon(FAppStyle::Get().GetBrush("Icons.Settings"))
+				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("AssetViewMenuButton")));
 		}
 		else
 		{
@@ -3411,6 +3412,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 				.OnGetMenuContent(LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef(), &SAssetView::GetViewButtonContent)
 				.HasDownArrow(false)
+				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("AssetViewMenuButton")))
 				.ButtonContent()
 				[
 					SNew(SHorizontalBox)

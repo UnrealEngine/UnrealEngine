@@ -533,6 +533,9 @@ public:
 		const TOptional<const FName>& InColumnId,
 		const TOptional<const EColumnSortMode::Type>& InNewSortMode);
 
+	/** @return true when we are showing favorites */
+	UE_INTERNAL UE_API bool IsShowingFavorites() const;
+
 private:
 	/** Sets the pending selection to the current selection (used when changing views or refreshing the view). */
 	UE_API void SyncToSelection( const bool bFocusOnSync = true );
@@ -705,9 +708,6 @@ private:
 
 	/** Whether or not it's possible to toggle favorites */
 	UE_API bool IsToggleShowFavoritesAllowed() const;
-
-	/** @return true when we are showing favorites */
-	UE_API bool IsShowingFavorites() const;
 
 	/** Whether or not it's possible to show C++ content */
 	UE_API bool IsToggleShowCppContentAllowed() const;
