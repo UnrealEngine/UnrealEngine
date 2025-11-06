@@ -843,7 +843,7 @@ namespace uba
 			{
 				if (!CopyFileW(dest.data, fileToDecompress.c_str(), false))
 					return logger.Error(TC("Failed to copy %s to %s"), dest.data, fileToDecompress.c_str());
-				DeleteFile(dest.data);
+				DeleteFileW(dest.data);
 				logger.Info(TC("Decompressing %s successful"), fileToDecompress.c_str());
 			}
 			else
