@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.Versioning;
-using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 

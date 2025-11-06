@@ -3,7 +3,6 @@
 using System;
 using System.IO;
 using System.Diagnostics;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Runtime.Versioning;
 using EpicGames.Core;

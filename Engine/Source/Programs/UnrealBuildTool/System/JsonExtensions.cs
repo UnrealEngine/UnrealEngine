@@ -3,7 +3,6 @@
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using UnrealBuildBase;
-using UnrealBuildTool;
 
 namespace JsonExtensions
 {
