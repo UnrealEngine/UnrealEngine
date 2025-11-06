@@ -2,17 +2,18 @@
 
 #pragma once
 
-#include "AnimPreviewInstance.h"
 #include "Animation/DebugSkelMeshComponent.h"
+#include "AnimPreviewInstance.h"
 #include "Editor.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IAnimationEditor.h"
+#include "IMultiAnimAssetEditor.h"
 #include "IPersonaToolkit.h"
 #include "PoseSearchDatabaseEditor.h"
 #include "PoseSearchDatabaseViewModel.h"
 #include "PoseSearchDebuggerDatabaseRowData.h"
 #include "PoseSearchDebuggerViewModel.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Preferences/PersonaOptions.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -344,6 +345,13 @@ struct FAssetName : IColumn
 										PreviewComponent->PreviewInstance->SetPosition(RowData->AssetTime);
 										PreviewComponent->PreviewInstance->SetPlaying(false);
 										PreviewComponent->PreviewInstance->SetBlendSpacePosition(RowData->BlendParameters);
+									}
+									else if (Editor->GetEditorName() == "PoseSearchInteractionAssetEditor")
+									{
+										IMultiAnimAssetEditor* MultiAnimAssetEditor = static_cast<IMultiAnimAssetEditor*>(Editor);
+
+										// Open asset paused and at specific time as seen on the pose search debugger.
+										MultiAnimAssetEditor->SetPreviewProperties(RowData->AssetTime, RowData->BlendParameters, false);
 									}
 								}
 							}
