@@ -22,6 +22,7 @@
 #include "Misc/Fork.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/SingleThreadEvent.h"
 #include "Misc/PathViews.h"
 #include "Misc/TrackedActivity.h"

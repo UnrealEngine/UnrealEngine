@@ -8,7 +8,6 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
-#include "Experimental/UnifiedError/UnifiedError.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -82,19 +81,8 @@ struct FMultiprocessDetachedContext
 	bool bAbnormalDetach;
 };
 
-struct FMountPaksExArgs
-{
-	struct FMountResult
-	{
-		// Any pak file that was mounted, may be null on success if an encryption key is pending
-		IPakFile* PakFile = nullptr;
-	};
+struct FMountPaksExArgs;
 
-	const TCHAR* PakFilePath = nullptr;
-	int32 Order = INDEX_NONE;
-	FPakMountOptions MountOptions;
-	TValueOrError<FMountResult, UE::UnifiedError::FError> Result = MakeValue();
-};
 }
 
 class FCoreDelegates
@@ -641,3 +629,7 @@ private:
 	// This class is only for namespace use
 	FCoreDelegates() = default;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Experimental/UnifiedError/UnifiedError.h"
+#endif

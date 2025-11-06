@@ -19,6 +19,7 @@
 #include "Misc/OutputDeviceHelper.h"
 #include "Misc/App.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/CompactBinarySerialization.h"

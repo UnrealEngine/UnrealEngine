@@ -12,6 +12,7 @@
 #include "Misc/CommandLine.h"
 #include "IO/IoStoreOnDemand.h"
 #include "Misc/EnumClassFlags.h"
+#include "MountPaksExArgs.h"
 #include "PatchCheck.h"
 #include "Templates/Greater.h"
 #include "ShaderPipelineCache.h"
