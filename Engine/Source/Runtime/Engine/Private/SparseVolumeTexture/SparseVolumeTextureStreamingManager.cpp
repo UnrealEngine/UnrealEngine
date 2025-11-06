@@ -1219,8 +1219,8 @@ void FStreamingManager::IssueRequests()
 
 						if (GSVTStreamingLogVerbosity > 2)
 						{
-							UE_LOG(LogSparseVolumeTextureStreamingManager, Warning, TEXT("SVT '%s' frame %i: Cancelled IO request for frame %i, tile offset %i, tile count %i."),
-								*SVTInfo->SVTName.ToString(), TileRange.FrameIndex, PreviousAllocation.FrameIndex, TileRange.TileCount, TileRange.FrameIndex, NumSuccessfulAllocations);
+							UE_LOG(LogSparseVolumeTextureStreamingManager, Warning, TEXT("SVT '%s' frame %i: Cancelled IO request for frame %i, tile index %i."),
+								*SVTInfo->SVTName.ToString(), TileRange.FrameIndex, PreviousAllocation.FrameIndex, PreviousAllocation.TileIndexInFrame);
 						}
 					}
 

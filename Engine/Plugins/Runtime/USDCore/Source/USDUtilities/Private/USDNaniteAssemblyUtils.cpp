@@ -952,9 +952,8 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 				if (!ApplyMaskToArray(Mask, &ProtoIndicesArr))
 				{
 					USD_LOG_WARNING(
-						TEXT("Failed to apply mask data (invisibleIds, inactiveIds) to attribute protoIndices for Nanite assembly pointinstancer '%s'.")
+						TEXT("Failed to apply mask data (invisibleIds, inactiveIds) to attribute 'protoIndices' for Nanite assembly pointinstancer '%s'.")
 						, *UsdToUnreal::ConvertPath(PointInstancerPrim.GetPrimPath())
-						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)
 					);
 					return false;
 				}
