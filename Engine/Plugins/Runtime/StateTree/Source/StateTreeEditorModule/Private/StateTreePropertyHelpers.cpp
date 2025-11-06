@@ -122,15 +122,20 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 			const int32 Index = InPropertyChangedEvent.GetArrayIndex(ArrayProperty->GetName());
 			if (!Helper.IsValidIndex(Index))
 			{
-				check(CurrentPropNode->GetNextNode() == nullptr);
+				// It's possible that a property function node is bound directly to an array property
+				// In which case the there is no index for the array property while the property chain is still going.
+				// We will instead continue traversing the property chain and fetch the property function node property
 				break;
 			}
 
 			if (TargetPath.GetStructID().IsValid())
 			{
+				// Skip adding segment for array property itself if we are not modifying its element,
+				// As we will not indirect to the inner property and will add segment for array property at the end of the loop
 				TargetPath.AddPathSegment(ArrayProperty->GetFName(), Index);
 			}
 
+			// Only indirect ArrayProperty to Inner if we are modifying array element
 			CurrentAddress = Helper.GetRawPtr(Index);
 			CurrentProperty = ArrayProperty->Inner;
 		}
