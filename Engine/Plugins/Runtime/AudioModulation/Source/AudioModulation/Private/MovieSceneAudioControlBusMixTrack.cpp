@@ -3,8 +3,8 @@
 #include "MovieSceneAudioControlBusMixTrack.h"
 
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
-#include "MovieScene.h"
 #include "MovieSceneAudioControlBusMixSection.h"
+#include "MovieSceneSequence.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioControlBusMixTrack)
 
@@ -13,7 +13,7 @@ UMovieSceneAudioControlBusMixTrack::UMovieSceneAudioControlBusMixTrack(const FOb
 {
 }
 
-UMovieSceneSection* UMovieSceneAudioControlBusMixTrack::AddNewControlBusMix(USoundControlBusMix* BusMix, FFrameNumber Time, int32 RowIndex)
+UMovieSceneSection* UMovieSceneAudioControlBusMixTrack::AddNewControlBusMix(USoundControlBusMix* BusMix)
 {
 	check(BusMix);
 
@@ -21,9 +21,8 @@ UMovieSceneSection* UMovieSceneAudioControlBusMixTrack::AddNewControlBusMix(USou
 	UMovieSceneAudioControlBusMixSection* NewSection = Cast<UMovieSceneAudioControlBusMixSection>(CreateNewSection());
 
 	NewSection->SetMixBus(BusMix);
-	FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
-	const float DefaultDuration = 5.0f * FrameRate.AsDecimal();
-	NewSection->InitialPlacementOnRow(MixSections, Time, DefaultDuration, RowIndex);
+
+	NewSection->SetRange(TRange<FFrameNumber>::All());
 	MixSections.Add(NewSection);
 
 #if WITH_EDITORONLY_DATA
@@ -90,3 +89,27 @@ void UMovieSceneAudioControlBusMixTrack::GetCompatibleUserDecorationsImpl(TSet<U
 {
 	OutClasses.Add(UMovieSceneSectionAnchorsDecoration::StaticClass());
 }
+
+#if WITH_EDITOR
+FText UMovieSceneAudioControlBusMixTrack::GetDefaultDisplayName() const
+{
+	if (MixSections.Num() > 0)
+	{
+		return FText::FromString(Cast<UMovieSceneAudioControlBusMixSection>(MixSections[0])->MixBus->GetName());
+	}
+
+	return NSLOCTEXT("MovieSceneAudioControlBusMixTrack", "DefaultTrackName", "Control Bus Mix");
+}
+
+void UMovieSceneAudioControlBusMixTrack::PostLoad()
+{
+	if (MixSections.Num() > 0 && GetDisplayName().EqualTo(FText::FromString(Cast<UMovieSceneAudioControlBusMixSection>(MixSections[0])->MixBus->GetName())))
+	{
+		UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
+		UE_LOG(LogMovieScene, Display, TEXT("Control Bus Mix Track: Removing display name %s from %s because it matches default asset name and will not update automatically with asset changes"), *MixSections[0]->GetName(), *GetNameSafe(Sequence));
+		SetDisplayName(FText::GetEmpty());
+	}
+	Super::PostLoad();
+}
+
+#endif

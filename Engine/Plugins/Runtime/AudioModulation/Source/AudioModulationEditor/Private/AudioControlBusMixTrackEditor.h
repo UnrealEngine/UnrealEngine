@@ -2,17 +2,14 @@
 
 #pragma once
 
-#include "IAudioModulation.h"
-#include "IContentBrowserSingleton.h"
+#include "AudioControlBusBaseTrackEditor.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
-#include "MovieSceneSection.h"
-#include "MovieSceneTrackEditor.h"
 
 #define UE_API AUDIOMODULATIONEDITOR_API
 
 class FAudioControlBusMixTrackEditor
-	: public FMovieSceneTrackEditor
+	: public FAudioControlBusBaseTrackEditor
 {
 public:
 	/**
@@ -37,25 +34,14 @@ public:
 
 	UE_API virtual FText GetDisplayName() const override;
 	UE_API virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
-	UE_API virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
 	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
-	UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
-	UE_API virtual bool IsResizable(UMovieSceneTrack* InTrack) const override;
+	UE_API virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 
 private:
-	/** Callback for executing the "Add Audio Control Bus Mix Track" menu entry. */
-	UE_API void HandleAddAudioControlBusMixTrackMenuEntryExecute();
+	/** Add new control bus mix track to sequence */
+	UE_API void AddControlBusAssetTrackToSequence(const FAssetData& InAssetData) override;
 
-	/** Audio control bus mix asset selected */
-	UE_API void OnAudioControlBusMixAssetSelected(const FAssetData& AssetData, UMovieSceneTrack* Track);
-
-	/** Audio control bus mix asset enter pressed */
-	UE_API void OnAudioControlBusMixAssetEnterPressed(const TArray<FAssetData>& AssetData, UMovieSceneTrack* Track);
-
-	/** Audio control bus mix sub menu */
-	UE_API TSharedRef<SWidget> BuildAudioControlBusMixSubMenu(FOnAssetSelected OnAssetSelected, FOnAssetEnterPressed OnAssetEnterPressed);
-
-	UE_API bool IsModulationEnabled();
 };
 
 #undef UE_API

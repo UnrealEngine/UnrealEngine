@@ -3,8 +3,8 @@
 #include "MovieSceneAudioControlBusTrack.h"
 
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
-#include "MovieScene.h"
 #include "MovieSceneAudioControlBusSection.h"
+#include "MovieSceneSequence.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioControlBusTrack)
 
@@ -13,7 +13,7 @@ UMovieSceneAudioControlBusTrack::UMovieSceneAudioControlBusTrack(const FObjectIn
 {
 }
 
-UMovieSceneSection* UMovieSceneAudioControlBusTrack::AddNewControlBus(USoundModulatorBase* Bus, FFrameNumber Time, int32 RowIndex)
+UMovieSceneSection* UMovieSceneAudioControlBusTrack::AddNewControlBus(USoundModulatorBase* Bus)
 {
 	check(Bus);
 
@@ -21,9 +21,8 @@ UMovieSceneSection* UMovieSceneAudioControlBusTrack::AddNewControlBus(USoundModu
 	UMovieSceneAudioControlBusSection* NewSection = Cast<UMovieSceneAudioControlBusSection>(CreateNewSection());
 
 	NewSection->SetBus(Bus);
-	FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
-	const float DefaultDuration = 5.0f * FrameRate.AsDecimal();
-	NewSection->InitialPlacementOnRow(AudioSections, Time, DefaultDuration, RowIndex);
+
+	NewSection->SetRange(TRange<FFrameNumber>::All());
 	AudioSections.Add(NewSection);
 
 #if WITH_EDITORONLY_DATA
@@ -87,3 +86,27 @@ void UMovieSceneAudioControlBusTrack::GetCompatibleUserDecorationsImpl(TSet<UCla
 {
 	OutClasses.Add(UMovieSceneSectionAnchorsDecoration::StaticClass());
 }
+
+#if WITH_EDITOR
+FText UMovieSceneAudioControlBusTrack::GetDefaultDisplayName() const
+{
+	if (AudioSections.Num() > 0)
+	{
+		return FText::FromString(Cast<UMovieSceneAudioControlBusSection>(AudioSections[0])->MixBus->GetName());
+	}
+
+	return NSLOCTEXT("MovieSceneAudioControlBusTrack","DefaultTrackName", "Control Bus");
+}
+
+void UMovieSceneAudioControlBusTrack::PostLoad()
+{
+	if (AudioSections.Num() > 0 && GetDisplayName().EqualTo(FText::FromString(Cast<UMovieSceneAudioControlBusSection>(AudioSections[0])->MixBus->GetName())))
+	{
+		UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
+		UE_LOG(LogMovieScene, Display, TEXT("Control Bus Track: Removing display name %s from %s because it matches default asset name and will not update automatically with asset changes"), *AudioSections[0]->GetName(), *GetNameSafe(Sequence));
+		SetDisplayName(FText::GetEmpty());
+	}
+	Super::PostLoad();
+}
+
+#endif

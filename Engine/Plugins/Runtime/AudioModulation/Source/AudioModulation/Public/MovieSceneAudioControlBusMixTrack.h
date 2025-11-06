@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "IAudioModulation.h"
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneSection.h"
 #include "SoundControlBusMix.h"
@@ -18,7 +17,7 @@ class UMovieSceneAudioControlBusMixTrack
 	GENERATED_UCLASS_BODY()
 
 public:
-	AUDIOMODULATION_API UMovieSceneSection* AddNewControlBusMix(USoundControlBusMix* BusMix, FFrameNumber Time, int32 RowIndex);
+	AUDIOMODULATION_API UMovieSceneSection* AddNewControlBusMix(USoundControlBusMix* BusMix);
 
 	// UMovieSceneTrack interface
 
@@ -35,7 +34,16 @@ public:
 
 	AUDIOMODULATION_API virtual void GetCompatibleUserDecorationsImpl(TSet<UClass*>& OutClasses) const override;
 
+#if WITH_EDITOR
+	AUDIOMODULATION_API virtual FText GetDefaultDisplayName() const override;
+#endif
+
 private:
+
+	//~ UObject interface
+#if WITH_EDITOR
+	AUDIOMODULATION_API virtual void PostLoad() override;
+#endif
 
 	/** List of all root mix bus sections */
 	UPROPERTY()

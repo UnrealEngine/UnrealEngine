@@ -2,24 +2,19 @@
 
 #include "AudioControlBusTrackEditor.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AudioDevice.h"
 #include "ContentBrowserModule.h"
-#include "Editor.h"
-#include "Engine/World.h"
 #include "IContentBrowserSingleton.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
-#include "MVVM/Extensions/ITrackExtension.h"
-#include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
-#include "MVVM/Views/ViewUtilities.h"
-#include "SequencerSettings.h"
 #include "MovieSceneAudioControlBusTrack.h"
+#include "SequencerSettings.h"
+#include "SoundControlBus.h"
+#include "Styling/SlateIconFinder.h"
 
 #define LOCTEXT_NAMESPACE "FAudioControlBusTrackEditor"
 
 FAudioControlBusTrackEditor::FAudioControlBusTrackEditor(TSharedRef<ISequencer> InSequencer)
-	: FMovieSceneTrackEditor(InSequencer)
+	: FAudioControlBusBaseTrackEditor(InSequencer)
 {
 }
 
@@ -39,40 +34,46 @@ FText FAudioControlBusTrackEditor::GetDisplayName() const
 
 void FAudioControlBusTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
-	MenuBuilder.AddMenuEntry(
+	auto SubMenuCallback = [this](FMenuBuilder& SubMenuBuilder)
+		{
+			TSharedPtr<ISequencer> Sequencer = GetSequencer();
+			UMovieSceneSequence* Sequence = Sequencer.IsValid() ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+
+			FAssetPickerConfig AssetPickerConfig;
+			{
+				AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FAudioControlBusTrackEditor::AddControlBusAssetTrackToSequence);
+				AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FAudioControlBusBaseTrackEditor::OnAudioControlBusAssetEnterPressed);
+				AssetPickerConfig.bAllowNullSelection = false;
+				AssetPickerConfig.bAddFilterUI = true;
+				AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+				AssetPickerConfig.Filter.bRecursiveClasses = true;
+				AssetPickerConfig.Filter.ClassPaths.Add(USoundControlBus::StaticClass()->GetClassPathName());
+				AssetPickerConfig.SaveSettingsName = TEXT("SequencerAssetPicker");
+				AssetPickerConfig.AdditionalReferencingAssets.Add(FAssetData(Sequence));
+			}
+
+			FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+			const float WidthOverride = Sequencer.IsValid() ? Sequencer->GetSequencerSettings()->GetAssetBrowserWidth() : 500.f;
+			const float HeightOverride = Sequencer.IsValid() ? Sequencer->GetSequencerSettings()->GetAssetBrowserHeight() : 400.f;
+
+			TSharedRef<SWidget> ListWidget = SNew(SBox)
+				.WidthOverride(WidthOverride)
+				.HeightOverride(HeightOverride)
+				[
+					ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+				];
+
+			SubMenuBuilder.AddWidget(ListWidget, FText::GetEmpty(), true);
+		};
+
+	MenuBuilder.AddSubMenu(
 		LOCTEXT("AddTrack", "Control Bus Track"),
 		LOCTEXT("AddTooltip", "Adds a new control track that can be used for mixing"),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Audio"),
-		FUIAction(
-			FExecuteAction::CreateRaw(this, &FAudioControlBusTrackEditor::HandleAddAudioControlBusTrackMenuEntryExecute)
-		)
+		FNewMenuDelegate::CreateLambda(SubMenuCallback),
+		false,
+		FSlateIconFinder::FindIconForClass(USoundControlBus::StaticClass())
 	);
-}
-
-TSharedPtr<SWidget> FAudioControlBusTrackEditor::BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName)
-{
-	using namespace UE::Sequencer;
-
-	UMovieSceneTrack* Track = Params.TrackModel->GetTrack();
-	if (!Track)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	if (ColumnName == FCommonOutlinerNames::Add)
-	{
-		return UE::Sequencer::MakeAddButton(
-			LOCTEXT("AudioControlBusText", "Control Bus"),
-			FOnGetContent::CreateSP(
-				this, &FAudioControlBusTrackEditor::BuildAudioControlBusSubMenu,
-				FOnAssetSelected::CreateRaw(this, &FAudioControlBusTrackEditor::OnAudioControlBusAssetSelected, Track),
-				FOnAssetEnterPressed::CreateRaw(this, &FAudioControlBusTrackEditor::OnAudioControlBusAssetEnterPressed, Track)
-			),
-			Params.ViewModel
-		);
-	}
-
-	return FMovieSceneTrackEditor::BuildOutlinerColumnWidget(Params, ColumnName);
 }
 
 bool FAudioControlBusTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Type) const
@@ -80,179 +81,57 @@ bool FAudioControlBusTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Typ
 	return Type == UMovieSceneAudioControlBusTrack::StaticClass();
 }
 
-bool FAudioControlBusTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
+
+const FSlateBrush* FAudioControlBusTrackEditor::GetIconBrush() const
 {
-	return true;
+	return FSlateIconFinder::FindIconForClass(USoundControlBus::StaticClass()).GetIcon();
 }
 
-bool FAudioControlBusTrackEditor::IsResizable(UMovieSceneTrack* InTrack) const
+bool FAudioControlBusTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
 {
-	return true;
+	USoundControlBus* ControlBus = Cast<USoundControlBus>(Asset);
+	if (ControlBus)
+	{
+		AddControlBusAssetTrackToSequence(FAssetData(ControlBus));
+	}
+
+	return ControlBus != nullptr;
 }
 
-void FAudioControlBusTrackEditor::HandleAddAudioControlBusTrackMenuEntryExecute()
+void FAudioControlBusTrackEditor::AddControlBusAssetTrackToSequence(const FAssetData& InAssetData)
 {
-	if (!IsModulationEnabled())
+	FSlateApplication::Get().DismissAllMenus();
+
+	USoundControlBus* ControlBus = Cast<USoundControlBus>(InAssetData.GetAsset());
+	UMovieScene* MovieScene = GetFocusedMovieScene();
+	if (!ControlBus || !MovieScene)
 	{
 		return;
 	}
 
-	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
-
-	if (FocusedMovieScene == nullptr)
+	if (MovieScene->IsReadOnly())
 	{
 		return;
 	}
 
-	// If movie scene is readonly we cannot add to it, user will have to make it writable and select the add control bus track option again
-	if (FocusedMovieScene->IsReadOnly())
+	const FScopedTransaction Transaction(LOCTEXT("AddAudioControlBusTrack_Transaction", "Add Control Bus Track"));
+
+	MovieScene->Modify();
+	UMovieSceneAudioControlBusTrack* NewTrack = MovieScene->AddTrack<UMovieSceneAudioControlBusTrack>();
+
+	if (NewTrack == nullptr)
 	{
+		UE_LOG(LogMovieScene, Warning, TEXT("Control Bus Track: New track could not be added for sequence %s"), *MovieScene->GetName());
 		return;
 	}
 
-	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "AddAudioControlBusTrack_Transaction", "Add Control Bus Track"));
-	FocusedMovieScene->Modify();
-
-	UMovieSceneAudioControlBusTrack* NewTrack = FocusedMovieScene->AddTrack<UMovieSceneAudioControlBusTrack>();
-	ensure(NewTrack);
-
-	NewTrack->SetDisplayName(LOCTEXT("AudioControlBusTrackName", "Control Bus"));
+	UMovieSceneSection* NewSection = NewTrack->AddNewControlBus(ControlBus);
+	check(NewSection);
 
 	if (GetSequencer().IsValid())
 	{
 		GetSequencer()->OnAddTrack(NewTrack, FGuid());
 	}
-}
-
-void FAudioControlBusTrackEditor::OnAudioControlBusAssetSelected(const FAssetData& AssetData, UMovieSceneTrack* Track)
-{
-	FSlateApplication::Get().DismissAllMenus();
-
-	if (!IsModulationEnabled())
-	{
-		return;
-	}
-
-	UObject* SelectedObject = AssetData.GetAsset();
-
-	if (SelectedObject)
-	{
-		USoundModulatorBase* NewBus = CastChecked<USoundModulatorBase>(AssetData.GetAsset());
-		if (NewBus != nullptr)
-		{
-			const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "AddAudioControlBus_Transaction", "Add Control Bus"));
-
-			UMovieSceneAudioControlBusTrack* AudioControlBusTrack = Cast<UMovieSceneAudioControlBusTrack>(Track);
-			check(AudioControlBusTrack);
-
-			AudioControlBusTrack->Modify();
-
-			check(GetSequencer().IsValid());
-			
-			FFrameTime KeyTime = GetSequencer()->GetLocalTime().Time;
-
-			UMovieSceneSection* NewSection = AudioControlBusTrack->AddNewControlBus(NewBus, KeyTime.FrameNumber, INDEX_NONE);
-
-			GetSequencer()->EmptySelection();
-			GetSequencer()->SelectSection(NewSection);
-			GetSequencer()->ThrobSectionSelection();
-
-			GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
-		}
-	}
-}
-
-void FAudioControlBusTrackEditor::OnAudioControlBusAssetEnterPressed(const TArray<FAssetData>& AssetData, UMovieSceneTrack* Track)
-{
-	// By default enter will select the first list element if there is at least 1 element
-	if (AssetData.Num() > 0)
-	{
-		OnAudioControlBusAssetSelected(AssetData[0].GetAsset(), Track);
-	}
-}
-
-TSharedRef<SWidget> FAudioControlBusTrackEditor::BuildAudioControlBusSubMenu(FOnAssetSelected OnAssetSelected, FOnAssetEnterPressed OnAssetEnterPressed)
-{
-	FMenuBuilder MenuBuilder(true, nullptr);
-
-	if (!IsModulationEnabled())
-	{
-		return MenuBuilder.MakeWidget();
-	}
-
-	const TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
-	const UMovieSceneSequence* Sequence = SequencerPtr.IsValid() ? SequencerPtr->GetFocusedMovieSceneSequence() : nullptr;
-
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	TArray<FTopLevelAssetPath> ClassNames;
-
-	// Due to the plugin storing the USoundControlBus class we have to request the plugin to fetch all the control bus assets since several asset types inherit from USoundModulatorBase
-	if (GEditor)
-	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			FAudioDeviceHandle AudioDeviceHandle = World->GetAudioDevice();
-			if (AudioDeviceHandle.IsValid() && AudioDeviceHandle->IsModulationPluginEnabled())
-			{
-				if (IAudioModulationManager* Modulation = AudioDeviceHandle->ModulationInterface.Get())
-				{
-					Modulation->GetControlBusAssetPath(ClassNames);
-				}
-			}
-		}
-	}
-
-	TSet<FTopLevelAssetPath> DerivedClassNames;
-	AssetRegistryModule.Get().GetDerivedClassNames(ClassNames, TSet<FTopLevelAssetPath>(), DerivedClassNames);
-
-	FAssetPickerConfig AssetPickerConfig;
-	{
-		AssetPickerConfig.OnAssetSelected = OnAssetSelected;
-		AssetPickerConfig.OnAssetEnterPressed = OnAssetEnterPressed;
-		AssetPickerConfig.bAllowNullSelection = false;
-		AssetPickerConfig.bAddFilterUI = true;
-		AssetPickerConfig.bShowTypeInColumnView = false;
-		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-		for (FTopLevelAssetPath ClassName : DerivedClassNames)
-		{
-			AssetPickerConfig.Filter.ClassPaths.Add(ClassName);
-		}
-		AssetPickerConfig.SaveSettingsName = TEXT("SequencerAssetPicker");
-		AssetPickerConfig.AdditionalReferencingAssets.Add(FAssetData(Sequence));
-	}
-
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-
-	const float WidthOverride = SequencerPtr.IsValid() ? SequencerPtr->GetSequencerSettings()->GetAssetBrowserWidth() : 500.f;
-	const float HeightOverride = SequencerPtr.IsValid() ? SequencerPtr->GetSequencerSettings()->GetAssetBrowserHeight() : 400.f;
-
-	TSharedPtr<SBox> MenuEntry = SNew(SBox)
-		.WidthOverride(WidthOverride)
-		.HeightOverride(HeightOverride)
-		[
-			ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
-		];
-
-	MenuBuilder.AddWidget(MenuEntry.ToSharedRef(), FText::GetEmpty(), true);
-
-	return MenuBuilder.MakeWidget();
-}
-
-bool FAudioControlBusTrackEditor::IsModulationEnabled()
-{
-	if (GEditor)
-	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			FAudioDeviceHandle AudioDeviceHandle = World->GetAudioDevice();
-			if (AudioDeviceHandle.IsValid())
-			{
-				return AudioDeviceHandle->IsModulationPluginEnabled();
-			}
-		}
-	}
-
-	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
