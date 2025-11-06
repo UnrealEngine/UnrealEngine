@@ -256,6 +256,7 @@ void FFastGeoPrimitiveComponent::UpdateVisibility()
 #if !UE_BUILD_SHIPPING
 	SceneProxyDesc.bIsVisible = SceneProxyDesc.bIsVisible && UFastGeoWorldSubsystem::IsFastGeoVisible();
 #endif
+	SceneProxyDesc.bIsVisibleEditor = SceneProxyDesc.bIsVisible;
 }
 
 void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()

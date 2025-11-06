@@ -3924,8 +3924,8 @@ public:
 	/** Returns true if the scene requires the use of debug material permutations. */
 	bool RequiresDebugMaterials() const { return PersistentViewStateDebugFlags != 0; }
 
-     /** Update the DrawnInGame flag on the provided scene proxies */
-	virtual void UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bDrawnInGame) override;
+     /** Update the DrawnInGame and the DrawnInEditor flags on the provided scene proxies */
+	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override;
 
 protected:
 

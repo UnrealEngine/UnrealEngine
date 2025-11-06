@@ -191,7 +191,7 @@ static TAutoConsoleVariable<int32> CVarLumenSceneSurfaceCacheAllowPersistOnVisib
 	TEXT("r.LumenScene.SurfaceCache.AllowPersistOnVisibilityChange"),
 	1,
 	TEXT("Whether to allow primitives that affect indirect lighting while hidden to persist their surface cache on visibility change.\n")
-	TEXT("Only supported through FScene::UpdatePrimitivesDrawnInGame_RenderThread currently."),
+	TEXT("Only supported through FScene::UpdatePrimitivesIsDrawn_RenderThread currently."),
 	ECVF_RenderThreadSafe
 );
 
@@ -1815,13 +1815,13 @@ static bool AllowPersistSurfaceCacheOnVisibilityChange(const FPrimitiveSceneProx
 		&& !PrimitiveSceneProxy->IsEmissiveLightSource();
 }
 
-void FScene::UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> InPrimitiveSceneProxies, bool bDrawnInGame)
+void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> InPrimitiveSceneProxies, bool bInIsDrawn)
 {
 	check(IsInRenderingThread());
 
 	for (FPrimitiveSceneProxy* PrimitiveSceneProxy : InPrimitiveSceneProxies)
 	{
-		if (PrimitiveSceneProxy->IsDrawnInGame() != bDrawnInGame)
+		if ((PrimitiveSceneProxy->IsDrawnInGame() != PrimitiveSceneProxy->IsDrawnInEditor()) || (PrimitiveSceneProxy->IsDrawnInGame() != bInIsDrawn))
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 			const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
@@ -1829,7 +1829,7 @@ void FScene::UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveScene
 			check(bPrimitiveIndexValid);
 			const bool bPersistSurfaceCache = AllowPersistSurfaceCacheOnVisibilityChange(PrimitiveSceneProxy);
 
-			if (!bDrawnInGame && bPrimitiveIndexValid)
+			if (!bInIsDrawn && bPrimitiveIndexValid)
 			{
 				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
 
@@ -1839,9 +1839,9 @@ void FScene::UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveScene
 				}
 			}
 
-			PrimitiveSceneProxy->SetDrawnInGame_RenderThread(bDrawnInGame);
+			PrimitiveSceneProxy->SetIsDrawn_RenderThread(bInIsDrawn);
 
-			if (bDrawnInGame && bPrimitiveIndexValid)
+			if (bInIsDrawn && bPrimitiveIndexValid)
 			{
 				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
 				// 5.6.1 Temporary Fix
@@ -1857,7 +1857,7 @@ void FScene::UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveScene
 			if (bPrimitiveIndexValid && PrimitiveSceneProxy->HasRayTracingRepresentation())
 			{
 				FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
-				PrimitiveRayTracingData.bDrawInGame = bDrawnInGame;
+				PrimitiveRayTracingData.bDrawInGame = bInIsDrawn;
 
 				UpdateCachedRayTracingState(PrimitiveSceneProxy);
 			}
@@ -6837,7 +6837,7 @@ public:
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override {};
 	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) override {};	
 
-	virtual void UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> InPrimitiveSceneProxies, bool bDrawnInGame) override {}
+	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override {}
 
 private:
 	UWorld* World;

@@ -1176,11 +1176,14 @@ public:
 	/** Tell us if this proxy is drawn in game.*/
 	inline bool IsDrawnInGame() const { return DrawInGame; }
 
+	UE_DEPRECATED(5.8, "Use SetIsDrawn_RenderThread instead.")
+	inline void SetDrawnInGame_RenderThread(bool bInDrawInGame) {}
+
 	/**
-	 * Set the drawn in game flag, from the render thread.
-	 * @param bInDrawInGame		The new value.
+	 * Set the DrawInGame and the DrawInEditor flags, from the render thread.
+	 * @param bIsDrawn		The new value.
  	 */
-	ENGINE_API void SetDrawnInGame_RenderThread(bool bInDrawInGame);
+	ENGINE_API void SetIsDrawn_RenderThread(bool bIsDrawn);
 
 	/** Tell us if this proxy is drawn in editor.*/
 	inline bool IsDrawnInEditor() const { return DrawInEditor; }

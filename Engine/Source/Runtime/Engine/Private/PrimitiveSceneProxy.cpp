@@ -1101,16 +1101,18 @@ void FPrimitiveSceneProxy::SetCustomDepthEnabled_RenderThread(const bool bInRend
 }
 
 /**
-* Set the draw in game flag (RENDER THREAD)
+* Set the DrawInGame and the DrawInEditor flags (RENDER THREAD)
 *
 * @param the new value
 */
-void FPrimitiveSceneProxy::SetDrawnInGame_RenderThread(bool bInDrawInGame)
+void FPrimitiveSceneProxy::SetIsDrawn_RenderThread(bool bIsDrawn)
 {
 	check(IsInRenderingThread());
-	if (DrawInGame != bInDrawInGame)
+	
+	if ((DrawInGame != DrawInEditor) || (DrawInGame != bIsDrawn))
 	{
-		DrawInGame = bInDrawInGame;
+		DrawInGame = bIsDrawn;
+		DrawInEditor = bIsDrawn;
 
 		if (PrimitiveSceneInfo)
 		{
