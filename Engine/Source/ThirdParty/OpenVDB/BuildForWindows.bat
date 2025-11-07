@@ -8,10 +8,10 @@ set REPOSITORY_NAME=openvdb
 
 rem When building OpenVDB, be sure to apply the following patches:
 rem   - allow use of the library with RTTI disabled
-rem   - add missing math::half instantiations of cwiseAdd()
-rem From the "openvdb-12.0.0" source directory, run:
-rem     git apply ../openvdb_12.0.0_support_disabling_RTTI.patch
-rem     git apply ../openvdb_12.0.0_Vec_half_cwiseAdd.patch
+rem   - add missing Half instantiations of cwiseAdd()
+rem From the "openvdb-13.0.0" source directory, run:
+rem     git apply ../openvdb_13.0.0_support_disabling_RTTI.patch
+rem     git apply ../openvdb_13.0.0_Vec_Half_cwiseAdd.patch
 
 set BUILD_SCRIPT_NAME=%~n0%~x0
 set BUILD_SCRIPT_LOCATION=%~dp0
@@ -38,7 +38,7 @@ if "%ARCH_NAME%"=="x64" (
     set ZLIB_LIB_LOCATION=%ZLIB_LOCATION%\lib\Win64\arm64\Release\zlibstatic.lib
 )
 
-set TBB_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Intel\TBB\Deploy\oneTBB-2021.13.0
+set TBB_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Intel\TBB\Deploy\oneTBB-2022.3.0
 set TBB_CMAKE_LOCATION=%TBB_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib\cmake\TBB
 rem The TBB CMake config would be sufficient, but OpenVDB has its own
 rem FindTBB.cmake that we have to appease.
@@ -51,7 +51,7 @@ set BLOSC_LIB_LOCATION=%BLOSC_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
 set BLOSC_LIBRARY_LOCATION_RELEASE=%BLOSC_LIB_LOCATION%\libblosc.lib
 set BLOSC_LIBRARY_LOCATION_DEBUG=%BLOSC_LIB_LOCATION%\libblosc_d.lib
 
-set BOOST_CMAKE_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Boost\Deploy\boost-1.85.0\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib\cmake\Boost-1.85.0
+set BOOST_CMAKE_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Boost\Deploy\boost-1.88.0\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib\cmake\Boost-1.88.0
 
 set SOURCE_LOCATION=%UE_MODULE_LOCATION%\%REPOSITORY_NAME%-%LIBRARY_VERSION%
 
@@ -77,7 +77,8 @@ if exist %INSTALL_WIN_ARCH_LOCATION% (
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-set NUM_CPU=8
+for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
+set NUM_CPU=%NumberOfCores%
 
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^

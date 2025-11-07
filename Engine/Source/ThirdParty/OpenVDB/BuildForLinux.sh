@@ -6,14 +6,14 @@ LIBRARY_NAME="OpenVDB"
 REPOSITORY_NAME="openvdb"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=12.0.0
+CURRENT_LIBRARY_VERSION=13.0.0
 
 # When building OpenVDB, be sure to apply the following patches:
 #   - allow use of the library with RTTI disabled
-#   - add missing math::half instantiations of cwiseAdd()
-# From the "openvdb-12.0.0" source directory, run:
-#     git apply ../openvdb_12.0.0_support_disabling_RTTI.patch
-#     git apply ../openvdb_12.0.0_Vec_half_cwiseAdd.patch
+#   - add missing Half instantiations of cwiseAdd()
+# From the "openvdb-13.0.0" source directory, run:
+#     git apply ../openvdb_13.0.0_support_disabling_RTTI.patch
+#     git apply ../openvdb_13.0.0_Vec_Half_cwiseAdd.patch
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -58,7 +58,7 @@ ZLIB_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/zlib/1.3"
 ZLIB_INCLUDE_LOCATION="$ZLIB_LOCATION/include"
 ZLIB_LIB_LOCATION="$ZLIB_LOCATION/lib/Unix/$ARCH_NAME/Release/libz.a"
 
-TBB_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Intel/TBB/Deploy/oneTBB-2021.13.0"
+TBB_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Intel/TBB/Deploy/oneTBB-2022.3.0"
 TBB_CMAKE_LOCATION="$TBB_LOCATION/Unix/$ARCH_NAME/lib/cmake/TBB"
 # The TBB CMake config would be sufficient, but OpenVDB has its own
 # FindTBB.cmake that we have to appease.
@@ -71,8 +71,8 @@ BLOSC_LIB_LOCATION="$BLOSC_LOCATION/Unix/$ARCH_NAME"
 BLOSC_LIBRARY_LOCATION_RELEASE="$BLOSC_LIB_LOCATION/libblosc.a"
 BLOSC_LIBRARY_LOCATION_DEBUG="$BLOSC_LIB_LOCATION/libblosc_d.a"
 
-BOOST_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Boost/Deploy/boost-1.85.0"
-BOOST_CMAKE_LOCATION="$BOOST_LOCATION/Unix/$ARCH_NAME/lib/cmake/Boost-1.85.0"
+BOOST_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/Boost/Deploy/boost-1.88.0"
+BOOST_CMAKE_LOCATION="$BOOST_LOCATION/Unix/$ARCH_NAME/lib/cmake/Boost-1.88.0"
 
 SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
@@ -145,11 +145,12 @@ fi
     set(CMAKE_SHARED_LINKER_FLAGS "${LINKER_FLAGS}")
 
     set(CMAKE_FIND_ROOT_PATH "${UE_TOOLCHAIN_LOCATION}")
+    list(APPEND CMAKE_FIND_ROOT_PATH "${ZLIB_LOCATION}")
     list(APPEND CMAKE_FIND_ROOT_PATH "${TBB_LOCATION}")
     list(APPEND CMAKE_FIND_ROOT_PATH "${TBB_CMAKE_LOCATION}")
+    list(APPEND CMAKE_FIND_ROOT_PATH "${BLOSC_LOCATION}")
     list(APPEND CMAKE_FIND_ROOT_PATH "${BOOST_LOCATION}")
     list(APPEND CMAKE_FIND_ROOT_PATH "${BOOST_CMAKE_LOCATION}")
-    list(APPEND CMAKE_FIND_ROOT_PATH "${BLOSC_LOCATION}")
     set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
     set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
     set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
