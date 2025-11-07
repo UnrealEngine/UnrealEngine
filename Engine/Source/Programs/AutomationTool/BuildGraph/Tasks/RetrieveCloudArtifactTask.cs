@@ -396,7 +396,7 @@ namespace AutomationTool.Tasks
 				{
 					AllowMultipart = _parameters.AllowMultipart, 
 					AssumeHttp2 = String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase),
-					BoostWorkers = _parameters.BoostWorkers,
+					BoostWorkers = CommandUtils.IsBuildMachine || _parameters.BoostWorkers,
 					TraceFile = traceFile
 				}, optionsOverride: optionsOverride);
 		}
