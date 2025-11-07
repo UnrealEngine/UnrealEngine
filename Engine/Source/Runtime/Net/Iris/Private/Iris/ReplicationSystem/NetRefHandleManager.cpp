@@ -79,7 +79,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 	ReplicatedInstances = TNetChunkedArray<TObjectPtr<UObject>>(PreAllocatedNetChunkedArrayCount, EInitMemory::Zero);
 
 	// For convenience we initialize ReplicatedObjectData for InvalidInternalIndex so that GetReplicatedObjectDataNoCheck returns something useful.
-	ReplicatedObjectData[InvalidInternalIndex] = FReplicatedObjectData();
+	ReplicatedObjectData[InvalidInternalIndex].Reset();
 
 	// Init all NetBitArrays here
 	{
@@ -254,21 +254,18 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 
 	// Store data;
 	FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
-
-	Data = FReplicatedObjectData();
-
+	Data.Reset();
 	Data.RefHandle = NetRefHandle;
 	Data.NetHandle = GlobalHandle;
 	Data.Protocol = Params.ReplicationProtocol;
+	Data.bShouldPropagateChangedStates = 1U;
 	Data.NetFactoryId = Params.NetFactoryId;
 	Data.IrisAsyncLoadingPriority = Params.IrisAsyncLoadingPriority;
-	Data.InstanceProtocol = nullptr;
+
 	ObjectsWithPreUpdate.ClearBit(InternalIndex);
 	ObjectsWithFullPushBasedDirtiness.ClearBit(InternalIndex);
+	
 	ReplicatedObjectStateBuffers[InternalIndex] = nullptr;
-	Data.ReceiveStateBuffer = nullptr;
-	Data.bShouldPropagateChangedStates = 1U;
-	Data.bIsDebugObject = 0U;
 
 	++ActiveObjectCount;
 
@@ -503,7 +500,7 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 
 	UE_NET_TRACE_NETHANDLE_DESTROYED(Data.RefHandle);
 
-	Data = FReplicatedObjectData();
+	Data.Reset();
 
 	// tracking
 	AssignedInternalIndices.ClearBit(InternalIndex);
