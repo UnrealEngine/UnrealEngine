@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -140,6 +141,14 @@ private:
 
 public:
 	using ElementType = OptionalType;
+
+#if UE_AUTORTFM
+	// TOptional can be returned from AutoRTFM::Open() via a copy-construction in the closed,
+	// so long as the inner type also supports copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode =
+		(AutoRTFM::ReturnFromOpenModeFor<OptionalType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed) ?
+		AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed : AutoRTFM::EReturnFromOpenMode::Unsupported;
+#endif
 
 	/** Construct an OptionalType with a valid value. */
 	[[nodiscard]] constexpr TOptional(const OptionalType& InValue)

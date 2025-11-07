@@ -296,19 +296,6 @@ FText& FText::operator=(FText&& Other)
 	return *this;
 }
 
-#if UE_AUTORTFM
-void FText::AutoRTFMAssignFromOpenToClosed(FText& Closed, const FText& Open)
-{
-	// Copy (instead of move) in a closed transaction to ensure the ref-counts
-	// are correctly tracked in the transaction.
-	const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
-	{
-		Closed = Open; 
-	});
-	ensure(AutoRTFM::EContextStatus::OnTrack == Status);
-}
-#endif // UE_AUTORTFM
-
 const ITextData& FText::GetTextData() const
 {
 // LiveCoding can result in FText with null TextData, so this guards against them crashing while still emitting an ensure

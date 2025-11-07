@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "VVMValue.h"
 
@@ -39,6 +40,9 @@ namespace Verse
 // Represents the result of a single VM operation
 struct FOpResult
 {
+	// FOpResult can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	enum EKind
 	{
 		Return, // All went well, and Value is the result.
@@ -67,11 +71,6 @@ struct FOpResult
 	bool IsError() const
 	{
 		return Kind == Error;
-	}
-
-	static void AutoRTFMAssignFromOpenToClosed(FOpResult& Closed, const FOpResult& Open)
-	{
-		Closed = Open;
 	}
 
 	EKind Kind;

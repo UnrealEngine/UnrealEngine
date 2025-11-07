@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
@@ -48,6 +49,9 @@ enum class ECompares : uint8
 
 struct VValue
 {
+	// VValue can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	// Default constructor: initializes to an uninitialized sentry value.
 	constexpr VValue()
 		: EncodedBits(UninitializedValue)
@@ -285,11 +289,6 @@ struct VValue
 	{
 		checkSlow(IsChar32());
 		return static_cast<UTF32CHAR>(EncodedBits >> NumLowerEncodingBits);
-	}
-
-	static void AutoRTFMAssignFromOpenToClosed(VValue& Closed, const VValue& Open)
-	{
-		Closed = Open;
 	}
 
 private:

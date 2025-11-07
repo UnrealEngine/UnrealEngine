@@ -13,6 +13,7 @@
 #include "AutoRTFM/Constants.h"
 #include "AutoRTFM/Defines.h"
 #include "AutoRTFM/CAPI.h"
+#include "AutoRTFM/ReturnFromOpenMode.h"
 
 #ifdef __cplusplus
 
@@ -308,85 +309,6 @@ UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction()
 UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction() {}
 #endif
 
-namespace Detail
-{
-template<typename T, typename = void>
-struct THasAssignFromOpenToClosedMethod : std::false_type {};
-template<typename T>
-struct THasAssignFromOpenToClosedMethod<T, std::void_t<decltype(T::AutoRTFMAssignFromOpenToClosed(std::declval<T&>(), std::declval<T>()))>> : std::true_type {};
-}
-
-// Evaluates to true if the type T has a static method with the signature:
-//    static void AutoRTFMAssignFromOpenToClosed(T& Closed, U Open)
-// Where `U` is `T`, `const T&` or `T&&`. Supports both copy assignment and move assignment.
-template<typename T>
-static constexpr bool HasAssignFromOpenToClosedMethod = Detail::THasAssignFromOpenToClosedMethod<T>::value;
-
-// Template class used to declare a method for safely copying or moving an
-// object of type T from open to closed transactions.
-// Specializations of TAssignFromOpenToClosed must have at least one static
-// method with the signature:
-//   static void Assign(T& Closed, U Open);
-// Where `U` is `T`, `const T&` or `T&&`. Supports both copy assignment and move assignment.
-//
-// TAssignFromOpenToClosed has pre-declared specializations for basic primitive
-// types, and can be extended with user-declared template specializations.
-//
-// TAssignFromOpenToClosed has a pre-declared specialization that detects and
-// calls a static method on T with the signature:
-//    static void AutoRTFMAssignFromOpenToClosed(T& Closed, U Open)
-// Where `U` is `T`, `const T&` or `T&&`. Supports both copy assignment and move assignment.
-template<typename T, typename = void>
-struct TAssignFromOpenToClosed;
-
-namespace Detail
-{
-template<typename T, typename = void>
-struct THasAssignFromOpenToClosedTrait : std::false_type {};
-template<typename T>
-struct THasAssignFromOpenToClosedTrait<T, std::void_t<decltype(TAssignFromOpenToClosed<T>::Assign(std::declval<T&>(), std::declval<T>()))>> : std::true_type {};
-}
-
-// Evaluates to true if the type T supports assigning from open to closed transactions.
-template<typename T>
-static constexpr bool HasAssignFromOpenToClosedTrait = Detail::THasAssignFromOpenToClosedTrait<T>::value;
-
-// Specialization of TAssignFromOpenToClosed for fundamental types.
-template<typename T>
-struct TAssignFromOpenToClosed<T, std::enable_if_t<std::is_fundamental_v<T>>>
-{
-	UE_AUTORTFM_FORCEINLINE static void Assign(T& Closed, T Open) { Closed = Open; }
-};
-
-// Specialization of TAssignFromOpenToClosed for raw pointer types.
-template<typename T>
-struct TAssignFromOpenToClosed<T*, void>
-{
-	UE_AUTORTFM_FORCEINLINE static void Assign(T*& Closed, T* Open) { Closed = Open; }
-};
-
-// Specialization of TAssignFromOpenToClosed for types that have a static method
-// with the signature:
-//    static void AutoRTFMAssignFromOpenToClosed(T& Closed, U Open)
-// Where `U` is `T`, `const T&` or `T&&`. Supports both copy assignment and move assignment.
-template<typename T>
-struct TAssignFromOpenToClosed<T, std::enable_if_t<HasAssignFromOpenToClosedMethod<T>>>
-{
-	template<typename OPEN>
-	UE_AUTORTFM_FORCEINLINE static void Assign(T& Closed, OPEN&& Open)
-	{
-		Closed.AutoRTFMAssignFromOpenToClosed(Closed, std::forward<OPEN>(Open));
-	}
-};
-
-// Specialization of TAssignFromOpenToClosed for `void` (used to make IsSafeToReturnFromOpen<void> work).
-template<>
-struct TAssignFromOpenToClosed<void, void>;
-
-// Evaluates to true if the type T is safe to return from Open().
-template<typename T>
-static constexpr bool IsSafeToReturnFromOpen = HasAssignFromOpenToClosedTrait<T> || std::is_same_v<T, void>;
-
 // Executes the given code non-transactionally regardless of whether we are in
 // a transaction or not. Returns the value returned by Functor.
 // ReturnType must be void or a type that can be safely copied from the open to a closed transaction.
@@ -399,67 +321,95 @@ template
 >
 UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 {
-	static_assert(IsSafeToReturnFromOpen<ReturnType>,
-		"function return type is not safe to return from Open()");
 #if UE_AUTORTFM
 	if (!autortfm_is_closed())
 	{
 		return Functor();
 	}
 
-	if constexpr (IsSafeToReturnFromOpen<ReturnType>)
-	{
-		if constexpr (std::is_same_v<void, ReturnType>)
-		{
-			struct FCallHelper
-			{
-				AUTORTFM_DISABLE static void Call(void* Arg)
-				{
-					const FunctorType& Fn = *reinterpret_cast<FunctorType*>(Arg);
-					UE_AUTORTFM_CALLSITE_FORCEINLINE Fn();
-				}
-			};
+	static constexpr bool bDisableValidation = (VALIDATION_LEVEL == EMemoryValidationLevel::Disabled);
 
-			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
-			{
-				autortfm_open(&FCallHelper::Call, const_cast<void*>(reinterpret_cast<const void*>(&Functor)), __builtin_return_address(0));
-			}
-			else
-			{
-				autortfm_open_explicit_validation(
-					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
-					&FCallHelper::Call,
-					const_cast<void*>(static_cast<const void*>(&Functor)),
-					__builtin_return_address(0));
-			}
+	auto CallOpen = [](AUTORTFM_IMPLICIT_DISABLE auto&& F)
+	{
+		if constexpr (bDisableValidation)
+		{
+			[&] AUTORTFM_OPEN_NO_VALIDATION { UE_AUTORTFM_CALLSITE_FORCEINLINE F(); }();
 		}
 		else
 		{
-			struct FCallHelper
+			[&] AUTORTFM_OPEN { UE_AUTORTFM_CALLSITE_FORCEINLINE F(); }();
+		}
+	};
+
+	if constexpr (std::is_same_v<void, ReturnType>)
+	{
+		CallOpen([&]
+		{
+			// Call Functor in the open
+			Functor();
+		});
+	}
+	else
+	{
+		static constexpr EReturnFromOpenMode Mode = ReturnFromOpenModeFor<ReturnType>;
+		static_assert(Mode != EReturnFromOpenMode::Unsupported, "function return type is not safe to return from Open()");
+
+		if constexpr (Mode == EReturnFromOpenMode::CopyConstructInClosed ||
+		              Mode == EReturnFromOpenMode::MoveConstructInClosed)
+		{
+			std::aligned_storage_t<sizeof(ReturnType), alignof(ReturnType)> OpenReturnValueMemory;
+
+			CallOpen([&]
 			{
-				AUTORTFM_DISABLE static void Call(void* Arg)
+				// Call Functor in the open, and in-place construct the return
+				// value into OpenReturnValueMemory.
+				new (&OpenReturnValueMemory) ReturnType (Functor());
+			});
+
+			// Re-interpret the OpenReturnValueMemory as a ReturnType&.
+			ReturnType& OpenReturnValue = *std::launder(reinterpret_cast<ReturnType*>(&OpenReturnValueMemory));
+
+			if constexpr(Mode == EReturnFromOpenMode::CopyConstructInClosed)
+			{
+				// Copy-construct the return value in the closed.
+				ReturnType ClosedReturnValue{OpenReturnValue};
+				// Destruct OpenReturnValue in the open, if required.
+				if constexpr (!std::is_trivially_destructible_v<ReturnType>)
 				{
-					FCallHelper& Self = *reinterpret_cast<FCallHelper*>(Arg);
-					UE_AUTORTFM_CALLSITE_FORCEINLINE
-						TAssignFromOpenToClosed<ReturnType>::Assign(Self.ReturnValue, std::move(Self.Functor()));
+					CallOpen([&]
+					{
+						OpenReturnValue.~ReturnType();
+					});
 				}
-				const FunctorType& Functor;
-				ReturnType ReturnValue{};
-			};
-			FCallHelper Helper{Functor};
-			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
-			{
-				autortfm_open(&FCallHelper::Call, reinterpret_cast<void*>(&Helper), __builtin_return_address(0));
+				return ClosedReturnValue;
 			}
 			else
 			{
-				autortfm_open_explicit_validation(
-					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
-					&FCallHelper::Call,
-					reinterpret_cast<void*>(&Helper),
-					__builtin_return_address(0));
+				// Move-construct the return value in the closed.
+				ReturnType ClosedReturnValue{std::move(OpenReturnValue)};
+				// Destruct OpenReturnValue in the open, if required.
+				if constexpr (!std::is_trivially_destructible_v<ReturnType>)
+				{
+					CallOpen([&]
+					{
+						OpenReturnValue.~ReturnType();
+					});
+				}
+				return ClosedReturnValue;
 			}
-			return Helper.ReturnValue;
+		}
+		else if constexpr (Mode == EReturnFromOpenMode::CustomMethod)
+		{
+			ReturnType ReturnValue;
+			CallOpen([&]
+			{
+				ReturnType::AutoRTFMAssignFromOpenToClosed(ReturnValue, Functor());
+			});
+			return ReturnValue;
+		}
+		else
+		{
+			static_assert(Mode == EReturnFromOpenMode::Unsupported, "unhandled EReturnFromOpenMode");
 		}
 	}
 #else // UE_AUTORTFM

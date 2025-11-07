@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Containers/Utf8String.h"
 #include "Templates/SharedPointer.h"
 
@@ -120,6 +121,9 @@ class FNativeString
 public:
 	using ElementType = FUtf8String::ElementType;
 
+	// FNativeString can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 private:
 	FCopyOnWrite Payload;
 
@@ -230,12 +234,6 @@ public:
 	}
 
 	friend UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.Payload.Write(); }
-
-	static void AutoRTFMAssignFromOpenToClosed(FNativeString& Closed, const FNativeString& Open)
-	{
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Closed = Open; });
-		ensure(AutoRTFM::EContextStatus::OnTrack == Status);
-	}
 };
 } // namespace Verse
 

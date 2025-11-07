@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
@@ -108,6 +109,8 @@ enum class EGuidFormats
 struct FGuid
 {
 public:
+	// FGuid can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
 	/** Default constructor. */
 	constexpr FGuid()
@@ -261,13 +264,6 @@ public:
 	{
 		Slot << *this;
 		return true;
-	}
-
-	// Allows a FGuid to be returned from AutoRTFM::Open().
-	// See AutoRTFM::Open().
-	static inline void AutoRTFMAssignFromOpenToClosed(FGuid& Closed, FGuid Open)
-	{
-		Closed = Open;
 	}
 
 public:

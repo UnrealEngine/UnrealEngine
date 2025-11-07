@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Misc/Build.h"
 #include "Misc/CoreMiscDefines.h"
 
@@ -75,6 +76,9 @@ struct TStatIdData
 
 struct TStatId
 {
+	// TStatId can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	UE_FORCEINLINE_HINT TStatId()
 		: StatIdPtr(&TStatId_NAME_None)
 	{
@@ -144,11 +148,6 @@ struct TStatId
 	friend uint32 GetTypeHash(TStatId StatId)
 	{
 		return GetTypeHash(StatId.StatIdPtr);
-	}
-
-	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
-	{
-		Closed = Open;
 	}
 
 private:

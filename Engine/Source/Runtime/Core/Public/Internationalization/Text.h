@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformAtomics.h"
 #include "Misc/AssertionMacros.h"
@@ -397,11 +398,8 @@ public:
 	CORE_API FText(FText&& Other);
 	CORE_API FText& operator=(FText&& Other);
 
-#if UE_AUTORTFM
-	// Safely copies an FText from the open to a closed transaction.
-	// See AutoRTFM::Open().
-	static CORE_API void AutoRTFMAssignFromOpenToClosed(FText& Closed, const FText& Open);
-#endif // UE_AUTORTFM
+	// FText can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
 	/**
 	 * Generate an FText that represents the passed number in the current culture

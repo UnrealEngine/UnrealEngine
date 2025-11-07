@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -791,6 +792,14 @@ public:
 	>;
 
 	static_assert(std::is_signed_v<SizeType>, "TArray only supports signed index types");
+
+#if UE_AUTORTFM
+	// TArray can be returned from AutoRTFM::Open() via a copy-construction in the closed,
+	// so long as the element type also supports copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode =
+		(AutoRTFM::ReturnFromOpenModeFor<ElementType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed) ?
+		AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed : AutoRTFM::EReturnFromOpenMode::Unsupported;
+#endif
 
 	/**
 	 * Constructor, initializes element number counters.

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 
@@ -167,13 +168,67 @@ TEST_CASE("Open.FunctionPtrFromAlwaysOpenFunction")
 	}
 }
 
+struct FReturnFromOpenHelperFlags
+{
+    struct FMode
+    {
+        bool bConstructed = false;
+        bool bCopyConstructed = false;
+        bool bMoveConstructed = false;
+    };
+    
+    FMode Open;
+    FMode Closed;
+    
+    FMode* operator->()
+    {
+        if (AutoRTFM::IsClosed())
+        {
+            return &Closed;
+        }
+        else
+        {
+            return &Open;
+        }
+    }
+};
+
+template<AutoRTFM::EReturnFromOpenMode Mode>
+struct TReturnFromOpenHelper
+{
+    static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = Mode;
+
+    TReturnFromOpenHelper(FReturnFromOpenHelperFlags& Flags, int Value) : Flags{Flags}, Value{Value}
+    {
+        Flags->bConstructed = true;
+    }
+
+    TReturnFromOpenHelper(const TReturnFromOpenHelper& Other) : Flags{Other.Flags}, Value{Other.Value}
+    {
+        Flags->bCopyConstructed = true;
+    }
+
+    TReturnFromOpenHelper(TReturnFromOpenHelper&& Other) : Flags{Other.Flags}, Value{Other.Value}
+    {
+        Flags->bMoveConstructed = true;
+    }
+
+    TReturnFromOpenHelper& operator = (const TReturnFromOpenHelper& Other) = delete;
+    TReturnFromOpenHelper& operator = (TReturnFromOpenHelper&& Other) = delete;
+
+    FReturnFromOpenHelperFlags& Flags;
+    int const Value;
+};
+
 TEST_CASE("Open.ReturnValue")
 {
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<int>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<float>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<int*>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<void>);
-    static_assert(!AutoRTFM::IsSafeToReturnFromOpen<std::string>);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<int> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<float> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<int*> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<void> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<std::string> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TArray<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TOptional<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
 
     SECTION("int")
     {
@@ -186,7 +241,7 @@ TEST_CASE("Open.ReturnValue")
         REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
         REQUIRE(42 == Value);
     }
-	
+
     SECTION("TCHAR*")
     {
         FString Value = TEXT("<unassigned>");
@@ -200,11 +255,50 @@ TEST_CASE("Open.ReturnValue")
         REQUIRE(Value == TEXT("meow"));
     }
 
-    SECTION("Custom type")
+    SECTION("Custom Mode")
+    {
+        FReturnFromOpenHelperFlags Flags;
+        
+        SECTION("CopyConstructInClosed")
+        {
+            using Helper = TReturnFromOpenHelper<AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed>;
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<Helper> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+            AutoRTFM::Testing::Commit([&]
+            {
+                Helper Closed = AutoRTFM::Open([&] { return Helper{Flags, 42}; });
+                REQUIRE(42 == Closed.Value);
+                REQUIRE(Flags.Open.bConstructed);
+                REQUIRE(!Flags.Open.bCopyConstructed);
+                REQUIRE(!Flags.Open.bMoveConstructed);
+                REQUIRE(!Flags.Closed.bConstructed);
+                REQUIRE(Flags.Closed.bCopyConstructed);
+                REQUIRE(!Flags.Closed.bMoveConstructed);
+            });
+        }
+
+        SECTION("MoveConstructInClosed")
+        {
+            using Helper = TReturnFromOpenHelper<AutoRTFM::EReturnFromOpenMode::MoveConstructInClosed>;
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<Helper> == AutoRTFM::EReturnFromOpenMode::MoveConstructInClosed);
+            AutoRTFM::Testing::Commit([&]
+            {
+                Helper Closed = AutoRTFM::Open([&] { return Helper{Flags, 42}; });
+                REQUIRE(42 == Closed.Value);
+                REQUIRE(Flags.Open.bConstructed);
+                REQUIRE(!Flags.Open.bCopyConstructed);
+                REQUIRE(!Flags.Open.bMoveConstructed);
+                REQUIRE(!Flags.Closed.bConstructed);
+                REQUIRE(!Flags.Closed.bCopyConstructed);
+                REQUIRE(Flags.Closed.bMoveConstructed);
+            });
+        }
+    }
+
+    SECTION("Custom Method")
     {
         SECTION("AutoRTFMAssignFromOpenToClosed() by value")
         {
-            struct FMyStruct
+            struct AUTORTFM_ENABLE FMyStruct
             {
                 int Value = 0;
                 static void AutoRTFMAssignFromOpenToClosed(FMyStruct& Closed, FMyStruct Open)
@@ -212,18 +306,17 @@ TEST_CASE("Open.ReturnValue")
                     Closed.Value = Open.Value;
                 }
             };
-            static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<FMyStruct> == AutoRTFM::EReturnFromOpenMode::CustomMethod);
 
-            AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+            AutoRTFM::Testing::Commit([&]
             {
                 FMyStruct Closed = AutoRTFM::Open([] { return FMyStruct{42}; });
                 REQUIRE(42 == Closed.Value);
             });
-            REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
         }
         SECTION("AutoRTFMAssignFromOpenToClosed() by const-ref")
         {
-            struct FMyStruct
+            struct AUTORTFM_ENABLE FMyStruct
             {
                 int Value = 0;
                 static void AutoRTFMAssignFromOpenToClosed(FMyStruct& Closed, const FMyStruct& Open)
@@ -231,18 +324,17 @@ TEST_CASE("Open.ReturnValue")
                     Closed.Value = Open.Value;
                 }
             };
-            static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<FMyStruct> == AutoRTFM::EReturnFromOpenMode::CustomMethod);
 
-            AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+            AutoRTFM::Testing::Commit([&]
             {
                 FMyStruct Closed = AutoRTFM::Open([] { return FMyStruct{42}; });
                 REQUIRE(42 == Closed.Value);
             });
-            REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
         }
         SECTION("AutoRTFMAssignFromOpenToClosed() by rvalue-ref")
         {
-            struct FMyStruct
+            struct AUTORTFM_ENABLE FMyStruct
             {
                 int Value = 0;
                 bool* WasMoved = nullptr;
@@ -252,17 +344,64 @@ TEST_CASE("Open.ReturnValue")
                     *Open.WasMoved = true;
                 }
             };
-            static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
+            static_assert(AutoRTFM::ReturnFromOpenModeFor<FMyStruct> == AutoRTFM::EReturnFromOpenMode::CustomMethod);
 
-            AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+            AutoRTFM::Testing::Commit([&]
             {
                 bool WasMoved = false;
                 FMyStruct Closed = AutoRTFM::Open([&] { return FMyStruct{42, &WasMoved}; });
                 REQUIRE(true == WasMoved);
                 REQUIRE(42 == Closed.Value);
             });
-            REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
         }
+    }
+
+    SECTION("TArray<FString>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TArray<FString>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TArray<FString> Array = AutoRTFM::Open([]
+            { 
+                return TArray{FString{"Hello"}, FString{"World"}};
+            });
+            REQUIRE(Array.Num() == 2);
+            REQUIRE(Array[0] == FString{"Hello"});
+            REQUIRE(Array[1] == FString{"World"});
+        });
+    }
+
+    SECTION("TOptional<int>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TOptional<int>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TOptional<int> Optional = AutoRTFM::Open([]
+            { 
+                return TOptional{42};
+            });
+            REQUIRE(Optional.IsSet());
+            REQUIRE(Optional == 42);
+        });
+    }
+
+    SECTION("TOptional<TArray<FString>>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TOptional<TArray<FString>>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+        
+        AutoRTFM::Testing::Commit([&]
+        {
+            TOptional<TArray<FString>> Optional = AutoRTFM::Open([]
+            { 
+                return TArray{FString{"Hello"}, FString{"World"}};
+            });
+            REQUIRE(Optional.IsSet());
+            REQUIRE(Optional->Num() == 2);
+            REQUIRE(Optional.GetValue()[0] == FString{"Hello"});
+            REQUIRE(Optional.GetValue()[1] == FString{"World"});
+        });
     }
 }
 

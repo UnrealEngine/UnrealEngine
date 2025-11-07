@@ -69,6 +69,10 @@ private:
 	DataType Data;
 
 public:
+
+	// Strings can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	[[nodiscard]] UE_STRING_CLASS() = default;
 	[[nodiscard]] explicit consteval UE_STRING_CLASS(EConstEval) 
 		: Data(ConstEval)
@@ -2147,12 +2151,6 @@ public:
 	{
 		// This must match the GetTypeHash behavior of FStringView
 		return FCrc::Strihash_DEPRECATED(S.Len(), *S);
-	}
-
-	static void AutoRTFMAssignFromOpenToClosed(UE_STRING_CLASS& Closed, const UE_STRING_CLASS& Open)
-	{
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Closed = Open; });
-		ensure(AutoRTFM::EContextStatus::OnTrack == Status);
 	}
 };
 
