@@ -54,6 +54,13 @@ public:
 	virtual IDetailPropertyRow& AddPropertyRow(TSharedRef<IPropertyHandle> PropertyHandle) = 0;
 
 	/**
+	 * Adds a new row for an external struct property
+	 *
+	 * @return an interface for customizing the appearance of the property row
+	 */
+	virtual IDetailPropertyRow& AddExternalStructureProperty(TSharedPtr<IStructureDataProvider> StructDataProvider, FName PropertyName, EPropertyLocation::Type Location, const FAddPropertyParams& Params) = 0;
+
+	/**
 	 * Adds a new row for an external property
 	 *
 	 * @return an interface for customizing the appearance of the property row
