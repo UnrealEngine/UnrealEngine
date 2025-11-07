@@ -67,11 +67,18 @@ struct FSentData
 };
 
 /** Lightweight tracking of segment transmit times to expedite maintenance of send window. */
-struct FSegmentExpiry
+struct FSegmentSendExpiry
 {
 	FUdpMessagingTime TimeSent;
 	int32 MessageId = 0;
 	uint32 SegmentNumber = 0;
+};
+
+/** Lightweight tracking of message delivery times to prevent double delivery. */
+struct FMessageDeliverExpiry
+{
+	FUdpMessagingTime TimeDelivered;
+	int32 MessageId = 0;
 };
 
 /** Returned by the segment processor. It provides details on what was sent and how it was sent. */
@@ -173,10 +180,16 @@ class FUdpMessageProcessor
 		TMap<uint64, FSentData> InflightSegments;
 
 		/** Send timings for outgoing reliable segments. */
-		TRingBuffer<FSegmentExpiry> ReliableExpiry;
+		TRingBuffer<FSegmentSendExpiry> ReliableExpiry;
 
 		/** Send timings for outgoing unreliable segments. */
-		TRingBuffer<FSegmentExpiry> UnreliableExpiry;
+		TRingBuffer<FSegmentSendExpiry> UnreliableExpiry;
+
+		/** Messages delivered recently enough to track and suppress double delivery. */
+		TSet<int32> RecentlyDeliveredMessages;
+
+		/** Delivery times for recently delivered messages. */
+		TRingBuffer<FMessageDeliverExpiry> DeliveryExpiry;
 
 		/** Unique sequence id for every packet sent. */
 		uint64 SequenceId = 0;
@@ -330,8 +343,8 @@ class FUdpMessageProcessor
 			const uint64 Key = Remap(MessageId, SegmentNumber);
 			InflightSegments.Add(Key, SentData);
 
-			TRingBuffer<FSegmentExpiry>& ExpiryQueue = SentData.bIsReliable ? ReliableExpiry : UnreliableExpiry;
-			ExpiryQueue.Emplace(FSegmentExpiry{ .TimeSent = SentData.TimeSent,
+			TRingBuffer<FSegmentSendExpiry>& ExpiryQueue = SentData.bIsReliable ? ReliableExpiry : UnreliableExpiry;
+			ExpiryQueue.Emplace(FSegmentSendExpiry{ .TimeSent = SentData.TimeSent,
 				.MessageId = MessageId, .SegmentNumber = SegmentNumber });
 		}
 
@@ -426,12 +439,12 @@ class FUdpMessageProcessor
 			SCOPED_MESSAGING_TRACE(FNodeInfo_ExpireSegments);
 
 			auto ExpireUpTo = [this]
-			(TRingBuffer<FSegmentExpiry>& ExpiryQueue, FUdpMessagingTime ExpiryTime, bool bMarkLoss) -> uint32
+			(TRingBuffer<FSegmentSendExpiry>& ExpiryQueue, FUdpMessagingTime ExpiryTime, bool bMarkLoss) -> uint32
 			{
 				uint32 SegmentsExpired = 0;
 				while (ExpiryQueue.Num() && ExpiryQueue.First().TimeSent <= ExpiryTime)
 				{
-					const FSegmentExpiry Expiry = ExpiryQueue.PopFrontValue();
+					const FSegmentSendExpiry Expiry = ExpiryQueue.PopFrontValue();
 
 					const uint64 ExpiredKey = Remap(Expiry.MessageId, Expiry.SegmentNumber);
 					const FSentData* ExpiredData = InflightSegments.Find(ExpiredKey);
@@ -470,6 +483,18 @@ class FUdpMessageProcessor
 			return ReliableSegmentsLost;
 		}
 
+		/** Cull old redelivery guards. */
+		void ExpireRecentDeliveries()
+		{
+			const FTimespan RedeliveryGuardband = FTimespan::FromSeconds(10);
+			const FUdpMessagingTime ExpiryTime = FUdpMessagingTime::Now() - RedeliveryGuardband;
+			while (DeliveryExpiry.Num() && DeliveryExpiry.First().TimeDelivered <= ExpiryTime)
+			{
+				const FMessageDeliverExpiry Expiry = DeliveryExpiry.PopFrontValue();
+				RecentlyDeliveredMessages.Remove(Expiry.MessageId);
+			}
+		}
+
 		/**
 		 * Does this node have any segmenters that can send data for the current time frame.
 		 */
@@ -497,17 +522,6 @@ class FUdpMessageProcessor
 		int64 SendCapacity() const
 		{
 			return static_cast<int64>(WindowSize) - static_cast<int64>(InflightSegments.Num());
-		}
-		
-		/** Resets the endpoint info. */
-		void ResetIfRestarted(const FGuid& NewNodeId)
-		{
-			if (NewNodeId != NodeId)
-			{
-				ReassembledMessages.Reset();
-
-				NodeId = NewNodeId;
-			}
 		}
 	};
 
