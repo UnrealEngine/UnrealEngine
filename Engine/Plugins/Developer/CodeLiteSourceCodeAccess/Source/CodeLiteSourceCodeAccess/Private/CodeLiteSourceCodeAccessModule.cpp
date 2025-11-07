@@ -6,6 +6,8 @@
 
 IMPLEMENT_MODULE( FCodeLiteSourceCodeAccessModule, CodeLiteSourceCodeAccess );
 
+#define LOCTEXT_NAMESPACE "CodeLiteSourceCodeAccessor"
+
 void FCodeLiteSourceCodeAccessModule::StartupModule()
 {
 	CodeLiteSourceCodeAccessor.Startup();
@@ -24,3 +26,5 @@ FCodeLiteSourceCodeAccessor& FCodeLiteSourceCodeAccessModule::GetAccessor()
 {
 	return CodeLiteSourceCodeAccessor;
 }
+
+#undef LOCTEXT_NAMESPACE
