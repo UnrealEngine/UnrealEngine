@@ -37,6 +37,12 @@ namespace UE::DataflowAssetDefinitionHelpers
 
 	// Determine whether or not a UDataflow can be opened directly in the Dataflow Editor
 	DATAFLOWEDITOR_API bool CanOpenDataflowAssetInEditor(const UObject* DataflowAsset);
+
+	// Register a entry on the asset menu that will embed an external dataflow in the selected asset
+	DATAFLOWEDITOR_API void RegisterEmbedDataflowAssetMenu(UClass* AssetClass);
+
+	// Register a entry on the asset menu that will Re-Evaluate the assoiated dataflow for the selected asset
+	DATAFLOWEDITOR_API void RegisterReEvaluateDataflowAssetMenu(UClass* AssetClass);
 }
 
 struct FDataflowInput;

@@ -18,7 +18,8 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"TedsOutliner",
-					"SkeletalMeshModelingTools"
+					"SkeletalMeshModelingTools",
+					"ContentBrowser",
 				}
 			);
 

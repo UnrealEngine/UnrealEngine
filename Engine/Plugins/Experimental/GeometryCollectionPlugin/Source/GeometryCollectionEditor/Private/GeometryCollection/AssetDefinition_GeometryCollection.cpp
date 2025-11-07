@@ -215,9 +215,10 @@ namespace MenuExtension_GeometryCollection
 
 	}
 
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, [] {
-		UToolMenus::RegisterStartupCallback(
-			FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+		{
+			UToolMenus::RegisterStartupCallback(
+				FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 				{
 					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 					UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UGeometryCollection::StaticClass());
@@ -229,9 +230,13 @@ namespace MenuExtension_GeometryCollection
 
 						FToolUIAction UIAction;
 						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteExportToSkeletalMesh);
-						Section.AddMenuEntry("ControlRigPose_SelectControls", Label, ToolTip, Icon, UIAction);
+						Section.AddMenuEntry("GeometryCollection_ConvertToSkeletalMesh", Label, ToolTip, Icon, UIAction);
 					}
 				}));
+
+			UE::DataflowAssetDefinitionHelpers::RegisterEmbedDataflowAssetMenu(UGeometryCollection::StaticClass());
+
+			UE::DataflowAssetDefinitionHelpers::RegisterReEvaluateDataflowAssetMenu(UGeometryCollection::StaticClass());
 		});
 }
 
