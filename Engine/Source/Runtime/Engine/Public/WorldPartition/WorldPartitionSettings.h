@@ -101,15 +101,15 @@ protected:
 #endif
 
 private:
-	struct EDLCookFilterCommandLineLoader
+	struct CookFilterCommandLineLoader
 	{
-		EDLCookFilterCommandLineLoader();
+		CookFilterCommandLineLoader();
 
 		TSet<FTopLevelAssetPath> EDLFilters;
-		TSet<FName> EDLGeneratorFilters;
+		TSet<FName> GeneratorPackageFilters;
 	};
 
-	static const EDLCookFilterCommandLineLoader& GetEDLCookFilterLoader();
+	static const CookFilterCommandLineLoader& GetCookFilterCommandLineLoader();
 };
 
 #undef UE_API
