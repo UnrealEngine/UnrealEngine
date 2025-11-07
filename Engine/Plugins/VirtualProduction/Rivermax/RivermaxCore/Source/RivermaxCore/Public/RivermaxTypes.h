@@ -6,6 +6,7 @@
 
 #include "Misc/FrameRate.h"
 #include "RivermaxFormats.h"
+#include "Containers/StaticArray.h"
 
 
 namespace UE::RivermaxCore
