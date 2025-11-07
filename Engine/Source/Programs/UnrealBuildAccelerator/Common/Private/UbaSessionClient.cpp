@@ -481,7 +481,7 @@ namespace uba
 
 			#if PLATFORM_MAC
 			u32 minOsVersion = reader.ReadU32();
-			if (m_osVersion && m_osVersion < minOsVersion)
+			if (m_osVersion && m_osVersion < minOsVersion && !IsRunningDarling())
 				return m_logger.Error(TC("%s has min os version %u but current os is %u"), moduleFile.data, minOsVersion, m_osVersion);
 			#endif
 

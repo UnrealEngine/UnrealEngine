@@ -87,6 +87,20 @@ namespace uba
 		return GetWineVersion() != nullptr;
 	}
 
+	bool IsRunningDarling()
+	{
+		#if PLATFORM_MAC
+		static bool isDarling = []()
+		{
+			struct stat attr;
+			return stat("/Library/Developer/DarlingCLT", &attr) == 0 && S_ISDIR(attr.st_mode);
+		}();
+		return isDarling;
+		#else
+		return false;
+		#endif
+	}
+
 	bool IsRunningArm()
 	{
 		#if PLATFORM_WINDOWS
@@ -185,7 +199,11 @@ namespace uba
 			return false;
 		u32 bufferLen = TStrlen(buffer) - 1;
 		buffer[bufferLen] = 0;
-		outPretty.Append(TCV("MacOS-")).Append(buffer, bufferLen);
+		if (IsRunningDarling())
+			outPretty.Append(TCV("Linux/Darling-"));
+		else
+			outPretty.Append(TCV("MacOS-"));
+		outPretty.Append(buffer, bufferLen);
 
 		u32 majorVersion = 0;
 		u32 minorVersion = 0;
@@ -668,10 +686,10 @@ namespace uba
 	void GetMappingHandleName(StringBufferBase& out, u64 uid)
 	{
 		#if PLATFORM_MAC
-		out.Append("/tmp/uba_").AppendHex(uid);
-		#else
-		out.Append("/uba_").AppendHex(uid);
+		if (!IsRunningDarling())
+			out.Append(TCV("/tmp"));
 		#endif
+		out.Append(TCV("/uba_")).AppendHex(uid);
 	}
 
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb)
