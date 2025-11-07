@@ -442,6 +442,30 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+/**
+* Create a random seed value from an asset
+*/
+USTRUCT(meta = (DataflowContext = "GeometryCollection", DataflowGeometryCollection))
+struct FAssetRandomSeedDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FAssetRandomSeedDataflowNode, "AssetRandomSeed", "GeometryCollection|Asset", "asset random seed")
+
+public:
+	FAssetRandomSeedDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Seed to combine with the seed generated from the asset path */
+	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput));
+	int32 Seed = 0;
+
+	/** Random seed value */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 RandomSeed;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionEngineAssetNodes();

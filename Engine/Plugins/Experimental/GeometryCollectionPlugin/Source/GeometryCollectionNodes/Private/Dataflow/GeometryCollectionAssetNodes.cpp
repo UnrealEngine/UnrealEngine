@@ -37,6 +37,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateGeometryCollectionFromSourcesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometryCollectionToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBlueprintToCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAssetRandomSeedDataflowNode);
 	}
 }
 
@@ -708,4 +709,34 @@ void FBlueprintToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Con
 	SetValue(Context, MoveTemp(OutMaterials), &Materials);
 	SetValue(Context, MoveTemp(OutInstancedMeshes), &InstancedMeshes);
 	SetValue(Context, MoveTemp(OutRootProxyMeshes), &RootProxyMeshes);
+}
+
+// ===========================================================================================================================
+
+FAssetRandomSeedDataflowNode::FAssetRandomSeedDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Seed);
+	RegisterOutputConnection(&RandomSeed);
+}
+
+void FAssetRandomSeedDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&RandomSeed))
+	{
+		const int32 InSeed = GetValue(Context, &Seed);
+
+		if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+		{
+			if (EngineContext->Owner)
+			{
+				const int32 HashVal = (int32)HashCombine(GetTypeHash(EngineContext->Owner->GetPathName()) + GetTypeHash(InSeed));
+				SetValue(Context, HashVal, &RandomSeed);
+
+				return;
+			}	
+		}
+
+		SetValue(Context, InSeed, &RandomSeed);
+	}
 }
