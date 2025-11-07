@@ -177,6 +177,11 @@ bool URigVMSchema::SupportsGraphFunction_NoLock(URigVMController* InController, 
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
+	if (!Graph)
+	{
+		return false;
+	}
+
 	check(InGraphFunction);
 
 	if(Graph->IsA<URigVMFunctionLibrary>())
@@ -337,6 +342,11 @@ bool URigVMSchema::IsValidNodeName(const URigVMGraph* InGraph, const FName& InNo
 bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* InNode) const
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
+
+	if (!Graph)
+	{
+		return false;
+	}
 
 	if(InNode == nullptr)
 	{
@@ -584,6 +594,11 @@ bool URigVMSchema::CanAddLink(URigVMController* InController, const URigVMPin* I
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
+	if (!Graph)
+	{
+		return false;
+	}
+
 	if (Graph->IsA<URigVMFunctionLibrary>())
 	{
 		static const FString FailureReason = TEXT("Cannot add links in function library graphs."); 
@@ -636,6 +651,11 @@ bool URigVMSchema::CanBreakLink(URigVMController* InController, const URigVMPin*
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
+	if (!Graph)
+	{
+		return false;
+	}
+
 	if (Graph->IsA<URigVMFunctionLibrary>())
 	{
 		static const FString FailureReason = TEXT("Cannot break links in function library graphs."); 
@@ -682,6 +702,11 @@ bool URigVMSchema::CanCollapseNodes(URigVMController* InController, const TArray
 
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
+	if (!Graph)
+	{
+		return false;
+	}
+
 	for(int32 Index = 0; Index < InNodesToCollapse.Num(); Index++)
 	{
 		if(InNodesToCollapse[Index]->GetGraph() != Graph)
@@ -700,6 +725,11 @@ bool URigVMSchema::CanExpandNode(URigVMController* InController, const URigVMNod
 	check(InNodeToExpand);
 
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
+
+	if (!Graph)
+	{
+		return false;
+	}
 
 	if(Graph->IsA<URigVMFunctionLibrary>())
 	{
@@ -731,6 +761,11 @@ bool URigVMSchema::CanUnfoldPin(URigVMController* InController, const URigVMPin*
 bool URigVMSchema::CanBindVariable(URigVMController* InController, const URigVMPin* InPinToBind, const FRigVMExternalVariable* InVariableToBind, const FString& InNewBoundVariablePath) const
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
+
+	if (!Graph)
+	{
+		return false;
+	}
 
 	if (Graph->IsA<URigVMFunctionLibrary>())
 	{
@@ -767,6 +802,11 @@ bool URigVMSchema::CanUnbindVariable(URigVMController* InController, const URigV
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
+	if (!Graph)
+	{
+		return false;
+	}
+
 	check(InBoundPin);
 
 	if (Graph->IsA<URigVMFunctionLibrary>())
@@ -786,6 +826,11 @@ bool URigVMSchema::CanUnbindVariable(URigVMController* InController, const URigV
 bool URigVMSchema::CanAddFunction(URigVMController* InController, const URigVMNode* InFunctionNode) const
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
+
+	if (!Graph)
+	{
+		return false;
+	}
 
 	if (!Graph->IsA<URigVMFunctionLibrary>())
 	{
@@ -807,6 +852,11 @@ bool URigVMSchema::CanAddFunction(URigVMController* InController, const URigVMNo
 bool URigVMSchema::CanRemoveFunction(URigVMController* InController, const URigVMNode* InFunctionNode) const
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
+
+	if (!Graph)
+	{
+		return false;
+	}
 
 	check(InFunctionNode);
 

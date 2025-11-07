@@ -13,11 +13,15 @@
 #define UE_API RIGVMDEVELOPER_API
 
 #define RIGVMSCHEMA_DEFAULT_FUNCTION_BODY \
-const URigVMGraph* Graph = InController->GetGraph(); \
-check(Graph); \
-if (!InController->IsTransacting() && !IsGraphEditable(Graph)) \
+const URigVMGraph* Graph = nullptr; \
+if (InController) \
 { \
-	return false; \
+	Graph = InController->GetGraph(); \
+	check(Graph); \
+	if (!InController->IsTransacting() && !IsGraphEditable(Graph)) \
+	{ \
+		return false; \
+	} \
 }
 
 class URigVMController;
