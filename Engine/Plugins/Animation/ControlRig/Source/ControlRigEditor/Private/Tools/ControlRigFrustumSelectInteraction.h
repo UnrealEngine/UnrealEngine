@@ -17,12 +17,13 @@ class UControlRigFrustumSelectInteraction : public UFrustumSelectInteraction
 public:
 	UControlRigFrustumSelectInteraction();
 
+	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
 	virtual void BeginDestroy() override;
 
 	virtual TArray<FEditorModeID> GetUnsupportedModes() const override {return {};}
 
 private:
 	void OnControlRigEditorSettingChanged(UObject* InSettingsChanged, FPropertyChangedEvent& InPropertyChangedEvent);
-	void RefreshPriority();
+	void UpdateBindings();
 };
 

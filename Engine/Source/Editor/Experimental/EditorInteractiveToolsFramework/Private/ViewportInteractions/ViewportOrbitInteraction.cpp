@@ -14,24 +14,23 @@ UViewportOrbitInteraction::UViewportOrbitInteraction()
 
 	InteractionName = TEXT("Orbit");
 	
-	// TODO: Make behaviors with more buttons automatically have higher priority
-	ViewportClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_PRIORITY);
-	ViewportClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_CONFIRMED_PRIORITY);
-
-	EnableButton(EKeys::LeftMouseButton);
+	using namespace UE::Editor::ViewportInteractions;
+	ViewportClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+		FButtonBinding(EKeys::LeftAlt)		
+	});
 }
 
-FInputRayHit UViewportOrbitInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportOrbitInteraction::CanBeActivated() const
 {
-	if (CanBeActivated())
+	if (Super::CanBeActivated())
 	{
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 		{
-			return EditorViewportClient->IsPerspective() ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+			return EditorViewportClient->IsPerspective();
 		}
 	}
-
-	return FInputRayHit();
+	return false;
 }
 
 void UViewportOrbitInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
@@ -72,9 +71,4 @@ void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 	
 		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += OrbitDelta;
 	}
-}
-
-bool UViewportOrbitInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
-{
-	return IsEnabled() && IsAltDown();
 }

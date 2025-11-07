@@ -12,18 +12,19 @@ UViewportOrthoPanInteraction::UViewportOrthoPanInteraction()
 
 	InteractionName = TEXT("Orthographic Panning");
 
-	EnableButton(EKeys::RightMouseButton);
+	ViewportClickDragBehavior->SetBindings({ EKeys::RightMouseButton });
 }
 
-FInputRayHit UViewportOrthoPanInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportOrthoPanInteraction::CanBeActivated() const
 {
-	bool bSuccess = CanBeActivated();
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (Super::CanBeActivated())
 	{
-		bSuccess &= EditorViewportClient->IsOrtho();
+		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		{
+			return EditorViewportClient->IsOrtho();
+		}	
 	}
-
-	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return false;
 }
 
 void UViewportOrthoPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
@@ -94,9 +95,4 @@ void UViewportOrthoPanInteraction::OnDragDelta(float InMouseDeltaX, float InMous
 		FVector& ViewportLocationDelta = EditorViewportClient->GetViewportNavigationHelper()->LocationDelta;
 		ViewportLocationDelta += LocationDelta;
 	}
-}
-
-bool UViewportOrthoPanInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
-{
-	return IsEnabled();
 }

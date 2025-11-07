@@ -26,8 +26,9 @@ UMeasureToolInteraction::UMeasureToolInteraction()
 
 	UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
 	MouseBehavior->Initialize(this);
-	MouseBehavior->SetDefaultPriority(UE::Editor::DragTools::MEASURE_PRIORITY);
-	MouseBehavior->EnableButton(EKeys::MiddleMouseButton);
+	MouseBehavior->SetBindings({
+		UE::Editor::ViewportInteractions::FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
+	});
 
 	RegisterInputBehavior(MouseBehavior);
 }

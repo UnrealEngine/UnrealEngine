@@ -112,17 +112,17 @@ public:
 	/**
 	 * Add the specified interactions to this Behavior Source
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void AddInteractions(
-		const TArray<const UClass*>& InInteractions, bool bInReregister = false
-	);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void AddInteractions(const TArray<const UClass*>& InInteractions, bool bInReregister = false);
 
 	/**
-	 *
 	 * Add the specified interaction to this Behavior Source
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* AddInteraction(
-		const UClass* InInteractionClass, bool bInReregister = false
-	);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* AddInteraction(const UClass* InInteractionClass, bool bInReregister = false);
+
+	/**
+	 * Finds an interaction with a given class if one exists
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* FindInteraction(const UClass* InInteractionClass) const;
 
 	/**
 	 * Removes the specified interaction from the active ones.

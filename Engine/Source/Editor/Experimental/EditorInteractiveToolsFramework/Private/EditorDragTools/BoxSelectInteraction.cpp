@@ -72,8 +72,7 @@ UBoxSelectInteraction::UBoxSelectInteraction()
 
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{
-		ClickDragBehavior->SetDefaultPriority(UE::Editor::DragTools::BOX_SELECT_PRIORITY);
-		ClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
+		ClickDragBehavior->SetBindings({ UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart() });
 	}
 }
 

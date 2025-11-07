@@ -15,18 +15,19 @@ UViewportMoveYawInteraction::UViewportMoveYawInteraction()
 
 	InteractionName = TEXT("Move-Yaw");
 
-	EnableButton(EKeys::LeftMouseButton);
+	ViewportClickDragBehavior->SetBindings({ EKeys::LeftMouseButton });
 }
 
-FInputRayHit UViewportMoveYawInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportMoveYawInteraction::CanBeActivated() const
 {
-	bool bSuccess = CanBeActivated();
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (Super::CanBeActivated())
 	{
-		bSuccess &= EditorViewportClient->IsPerspective();
+		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		{
+			return EditorViewportClient->IsPerspective();
+		}
 	}
-
-	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return false;
 }
 
 void UViewportMoveYawInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
@@ -70,16 +71,6 @@ void UViewportMoveYawInteraction::OnDragDelta(float InMouseDeltaX, float InMouse
 		EditorViewportClient->GetViewportNavigationHelper()->LocationDelta += LocationDelta;
 		EditorViewportClient->GetViewportNavigationHelper()->RotationDelta += RotDelta;
 	}
-}
-
-bool UViewportMoveYawInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
-{
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
-	{
-		return EditorViewportClient->IsPerspective();
-	}
-
-	return false;
 }
 
 TArray<FEditorModeID> UViewportMoveYawInteraction::GetUnsupportedModes() const

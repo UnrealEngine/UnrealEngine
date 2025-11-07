@@ -13,38 +13,23 @@ UMoveSequencerTimeSliderViewportInteraction::UMoveSequencerTimeSliderViewportInt
 {
 	if (ensure(ViewportClickDragBehavior.IsValid()))
 	{
-		ViewportClickDragBehavior->SetDefaultPriority(FInputCapturePriority::DEFAULT_TOOL_PRIORITY);
-		ViewportClickDragBehavior->SetDragConfirmedPriority(FInputCapturePriority::DEFAULT_TOOL_PRIORITY);
-	
-		ViewportClickDragBehavior->SetTriggerMode(UViewportClickDragBehavior::ETriggerMode::Down);
-		ViewportClickDragBehavior->SetModifierMode(UViewportClickDragBehavior::EModifierMode::Continuous);
-		ViewportClickDragBehavior->SetRequireAllButtons(false);
-	
-		ViewportClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-		ViewportClickDragBehavior->EnableButton(EKeys::RightMouseButton);
-		ViewportClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
-	}
-}
-
-
-bool UMoveSequencerTimeSliderViewportInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
-{
-	if (EdMode)
-	{
-		if (FEditorViewportClient* Client = GetEditorViewportClient())
+		using namespace UE::Editor::ViewportInteractions;
+		if (FSequencerCommands::IsRegistered())
 		{
-			if (EdMode->IsPressingMoveTimeSlider(Client->Viewport))
-			{
-				return true;
-			}
+			ViewportClickDragBehavior->SetBindings({
+				FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
+				FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart(),
+				FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
+				FButtonBinding(FSequencerCommands::Get().ScrubTimeViewport)
+			});
 		}
 	}
-	return false;
 }
 
-FInputRayHit UMoveSequencerTimeSliderViewportInteraction::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
+
+bool UMoveSequencerTimeSliderViewportInteraction::CanBeActivated() const
 {
-	return FInputRayHit(TNumericLimits<double>::Max());
+	return IsEnabled() && EdMode;
 }
 
 void UMoveSequencerTimeSliderViewportInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)

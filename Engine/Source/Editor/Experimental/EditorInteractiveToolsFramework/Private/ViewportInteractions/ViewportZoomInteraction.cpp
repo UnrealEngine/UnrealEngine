@@ -32,8 +32,10 @@ UViewportZoomInteraction::UViewportZoomInteraction()
 	// LMB + RMB + Drag zoom.
 	ULocalViewportClickDragBehavior* MultiButtonClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	MultiButtonClickDragBehavior->Initialize();
-	MultiButtonClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-	MultiButtonClickDragBehavior->EnableButton(EKeys::RightMouseButton);
+	MultiButtonClickDragBehavior->SetBindings({
+		EKeys::LeftMouseButton,
+		EKeys::RightMouseButton
+	});
 
 	MultiButtonClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 	{
@@ -44,11 +46,6 @@ UViewportZoomInteraction::UViewportZoomInteraction()
 		}
 
 		return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
-	};
-
-	MultiButtonClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
-	{
-		return InInputDeviceState.Mouse.Left.bDown && InInputDeviceState.Mouse.Right.bDown;
 	};
 
 	MultiButtonClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)

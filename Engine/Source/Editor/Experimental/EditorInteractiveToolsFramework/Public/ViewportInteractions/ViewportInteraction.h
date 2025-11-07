@@ -33,10 +33,6 @@ static constexpr int DRAG_CONFIRMED_PRIORITY = FInputCapturePriority::DEFAULT_TO
 static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 6;
 static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 7;
 
-// Higher priority for behaviors needing multiple buttons, so that capture stealing can handle those
-static constexpr int MULTIBUTTON_DRAG_CONFIRMED_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1;
-static constexpr int MULTIBUTTON_DRAG_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 2;
-
 /**
  * Possible types of Viewport Interactions.
  * Use by FEditorViewportClient to check whether a specific interaction is handled by an ITF-based interaction, or if it

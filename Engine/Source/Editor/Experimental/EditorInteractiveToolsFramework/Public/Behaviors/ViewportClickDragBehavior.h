@@ -3,6 +3,8 @@
 #pragma once
 
 #include "MultiButtonClickDragBehavior.h"
+#include "Framework/Commands/InputChord.h"
+#include "Framework/Commands/UICommandInfo.h"
 #include "ViewportClickDragBehavior.generated.h"
 
 class IViewportClickDragBehaviorTarget
@@ -60,6 +62,60 @@ public:
 	}
 };
 
+namespace UE::Editor::ViewportInteractions
+{
+	struct FButtonBinding
+	{
+		FButtonBinding(const FKey& InButton)
+			: Chord(InButton)
+			, Command(nullptr)
+		{}
+		
+		FButtonBinding(const TSharedPtr<FUICommandInfo>& InCommand)
+			: Chord()
+			, Command(InCommand)
+		{}
+		
+		FButtonBinding(const FButtonBinding& InBinding) = default;
+	
+		FInputChord Chord;
+		TWeakPtr<FUICommandInfo> Command;
+		
+		// TODO: These could be a flag-based enum, or just bitwise values
+		/** This button must be down for the behavior begin capture. */
+		bool bRequiredToStart = true;
+		/** If any binding is set to true, the behavior can capture when this button is pressed and all required buttons are active. */
+		bool bTriggersStart = false;
+		/** This button must be down for the behavior to continue capture. Should be a subset of bRequiredToStart. */
+		bool bRequiredToContinue = true;
+		
+		FButtonBinding& TriggersStart(bool bTriggers = true)
+		{
+			bTriggersStart = bTriggers;
+			return *this;
+		}
+		
+		FButtonBinding& Required(bool bRequired = true)
+		{
+			bRequiredToContinue = bRequired;
+			bRequiredToStart = bRequired;
+			return *this;
+		}
+		
+		FButtonBinding& RequiredToStart(bool bRequired = true)
+		{
+			bRequiredToStart = bRequired;
+			return *this;
+		}
+		
+		FButtonBinding& RequiredToContinue(bool bRequired = true)
+		{
+			bRequiredToContinue = bRequired;
+			return *this;
+		}
+	};
+}
+
 /**
  * A behavior dedicated to Viewport Drag Interactions, directly supporting threshold-based capture.
  * It can be used when capture stealing e.g. a single click behavior. The
@@ -72,20 +128,12 @@ class UViewportClickDragBehavior : public UInputBehavior
 	GENERATED_BODY()
 public:
 
-	enum class ETriggerMode
+	enum class EInputStage
 	{
-		/** Mouse buttons must have been clicked to start a drag */
-		Press,
-		/** Mouse buttons need only to be held down to start a drag */
-		Down
-	};
-
-	enum class EModifierMode
-	{
-		/** Modifiers are checked on the initial press */
-		OnInitialPress,
-		/** Modifiers are always checked */
-		Continuous
+		/** Where the behavior has not yet started. */
+		Start,
+		/** Where the behavior has started and needs to validate that it can continue. */
+		Continue
 	};
 
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(IViewportClickDragBehaviorTarget* InTarget);
@@ -107,33 +155,20 @@ public:
 	) override;
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void ForceEndCapture(const FInputCaptureData& CaptureData) override;
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void EnableButton(const FKey& InButton);
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void DisableButton(const FKey& InButton);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetBindings(const TArray<UE::Editor::ViewportInteractions::FButtonBinding>& InBindings);
 
 	/** @return current 3D world ray and optional 2D position for Target Device */
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputDeviceRay GetDeviceRay(const FInputDeviceState& input);
 
-	TFunction<bool(const FInputDeviceState&)> ModifierCheckFunc = nullptr;
-
-	void SetRequireAllButtons(bool bInRequireAllButtons) { bRequireAllButtons = bInRequireAllButtons; }
-	void SetTriggerMode(ETriggerMode InTriggerMode) { TriggerMode = InTriggerMode; }
-	void SetModifierMode(EModifierMode InModifierMode) { ModifierMode = InModifierMode; }
+	bool IsDragging() const { return bDragging; }
 
 protected:
 
-	/** @return true if all target buttons are down. */
-	bool HasButtonsDown(const FInputDeviceState& InInput);
-	
-	/** @return true if any target button has been pressed. */
-    bool AreAnyButtonsPressed(const FInputDeviceState& InInput);
+	static void ProcessBinding(EInputStage Stage, const FInputDeviceState& InputDeviceState, const UE::Editor::ViewportInteractions::FButtonBinding& Binding, int32& OutComplexity, bool& bOutTrigger);
+	static void ProcessBindingChord(EInputStage Stage, const FInputDeviceState& InputDeviceState, const UE::Editor::ViewportInteractions::FButtonBinding& Binding, const FInputChord& Chord, int32& OutComplexity, bool& bOutTrigger);
 
-	/** @return true if any target button has been released. */
-	bool AreAnyButtonsReleased(const FInputDeviceState& InInput);
-
-	/** @return true if any captured button changed its bPressed/bReleased state. */
-	bool DidAnyButtonChangeState(const FInputDeviceState& InInput) const;
-
-	bool IsModifiersStateValid(const FInputDeviceState& InInputState) const;
+	int32 GetBindingComplexity(EInputStage Stage, const FInputDeviceState& InputDeviceState);
+	bool DidAnyBindingStateChange(const FInputDeviceState& InputDeviceState) const;
 
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnDragStartInternal(const FInputDeviceState& InputState);
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnClickDragInternal(
@@ -145,17 +180,9 @@ protected:
 
 	virtual void OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState);
 	
-	bool IsLeftButtonActive() const;
-	bool IsMiddleButtonActive() const;
-	bool IsRightButtonActive() const;
-
 	/** Distance after which a drag is considered such */
 	float ClickDistanceThreshold = 1.0f;
 	
-	bool bRequireAllButtons = false;
-	ETriggerMode TriggerMode = ETriggerMode::Press;
-	EModifierMode ModifierMode = EModifierMode::OnInitialPress;
-
 	/** Cached cursor position */
 	FVector2D MouseDownPosition;
 
@@ -175,7 +202,10 @@ protected:
 
 	IViewportClickDragBehaviorTarget* Target = nullptr;
 
-	TSet<FKey> ActiveMouseButtons;
+	TArray<UE::Editor::ViewportInteractions::FButtonBinding> Bindings;
+	bool bRequiresTrigger = false;
+	
+	int32 ActiveBindingComplexity = 0;
 
 	/** True when capturing and dragging */
 	bool bDragging = false;

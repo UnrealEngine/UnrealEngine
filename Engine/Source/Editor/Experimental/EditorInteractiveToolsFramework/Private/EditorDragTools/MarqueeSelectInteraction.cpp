@@ -9,7 +9,8 @@
 
 UMarqueeSelectInteraction::UMarqueeSelectInteraction()
 {
-	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>();
+	const FName UniqueName = MakeUniqueObjectName(GetTransientPackageAsObject(), UViewportClickDragBehavior::StaticClass(), *FString::Printf(TEXT("%s_Behavior"), *GetClass()->GetName()));
+	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>(GetTransientPackageAsObject(), UniqueName);
 	ClickDragBehavior->Initialize(this);
 
 	ClickDragInputBehavior = ClickDragBehavior;

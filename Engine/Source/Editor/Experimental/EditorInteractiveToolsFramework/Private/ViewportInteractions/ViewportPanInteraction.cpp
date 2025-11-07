@@ -15,19 +15,23 @@ UViewportPanInteraction::UViewportPanInteraction()
 
 	InteractionName = TEXT("Perspective Panning");
 
-	EnableButton(EKeys::MiddleMouseButton);
+	using namespace UE::Editor::ViewportInteractions;
+	ViewportClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::MiddleMouseButton),
+		FButtonBinding(EKeys::LeftAlt).Required(false)
+	});
 }
 
-FInputRayHit UViewportPanInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportPanInteraction::CanBeActivated() const
 {
-	bool bSuccess = CanBeActivated();
-
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (Super::CanBeActivated())
 	{
-		bSuccess &= EditorViewportClient->IsPerspective();
+		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		{
+			return EditorViewportClient->IsPerspective();
+		}
 	}
-
-	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return false;
 }
 
 void UViewportPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
@@ -95,13 +99,10 @@ UViewportMovePanInteraction::UViewportMovePanInteraction()
 {
 	InteractionName = TEXT("Perspective Move/Pan");
 	
-	ViewportClickDragBehavior->DisableButton(EKeys::MiddleMouseButton);
-	EnableButton(EKeys::LeftMouseButton);
-	EnableButton(EKeys::RightMouseButton);
-	
-	// TODO: Make behaviors with more buttons automatically have higher priority
-	ViewportClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_PRIORITY);
-	ViewportClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_CONFIRMED_PRIORITY);
+	ViewportClickDragBehavior->SetBindings({
+		EKeys::LeftMouseButton,
+		EKeys::RightMouseButton
+	});
 }
 
 void UViewportMovePanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
@@ -114,16 +115,12 @@ void UViewportMovePanInteraction::OnDragDelta(float InMouseDeltaX, float InMouse
 
 UViewportTrackpadPanInteraction::UViewportTrackpadPanInteraction()
 {
-	InteractionName = TEXT("Perpsective Trackpad Pan");
+	InteractionName = TEXT("Perspective Trackpad Pan");
 	
-	ViewportClickDragBehavior->DisableButton(EKeys::LeftMouseButton);
-	
-	// TODO: Make behaviors with more buttons automatically have higher priority
-	ViewportClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
-	ViewportClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::DRAG_CONFIRMED_PRIORITY);
+	ViewportClickDragBehavior->SetBindings({ EKeys::RightMouseButton });
 }
 
-bool UViewportTrackpadPanInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
+bool UViewportTrackpadPanInteraction::CanBeActivated() const
 {
 	return IsEnabled() && FSlateApplication::Get().IsUsingTrackpad();	
 }

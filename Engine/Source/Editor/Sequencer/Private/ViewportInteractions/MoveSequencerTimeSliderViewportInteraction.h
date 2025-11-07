@@ -20,8 +20,7 @@ class SEQUENCER_API UMoveSequencerTimeSliderViewportInteraction : public UViewpo
 public:
 	UMoveSequencerTimeSliderViewportInteraction();
 	
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
+	virtual bool CanBeActivated() const override;
 	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
 	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
 	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;

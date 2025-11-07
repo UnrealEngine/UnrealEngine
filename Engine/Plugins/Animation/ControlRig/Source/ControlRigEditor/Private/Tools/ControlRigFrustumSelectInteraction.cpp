@@ -2,30 +2,23 @@
 
 #include "Tools/ControlRigFrustumSelectInteraction.h"
 #include "Settings/ControlRigSettings.h"
-
-namespace UE::Editor::ControlRigFrustumSelect
-{
-static auto LMB_ONLY_PRIORITY = UE::Editor::ViewportInteractions::CLICK_PRIORITY + 1;
-}
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportMoveYawInteraction.h"
 
 UControlRigFrustumSelectInteraction::UControlRigFrustumSelectInteraction()
 {
-	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
-	{
-		ClickDragBehavior->ModifierCheckFunc = [](const FInputDeviceState& DeviceState)
-		{
-			return UControlRigEditorSettings::Get()->bLeftMouseDragDoesMarquee
-					 ? true
-					 : DeviceState.bCtrlKeyDown && DeviceState.bAltKeyDown;
-		};
-	}
-
-	RefreshPriority();
 	UControlRigEditorSettings::Get()->OnSettingChanged().AddUObject(
 		this, &UControlRigFrustumSelectInteraction::OnControlRigEditorSettingChanged
 	);
 
 	InteractionName = TEXT("Control Rig Frustum Select");
+}
+
+void UControlRigFrustumSelectInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)
+{
+	Super::Initialize(InViewportInteractionsBehaviorSource);
+	
+	UpdateBindings();
 }
 
 void UControlRigFrustumSelectInteraction::BeginDestroy()
@@ -41,18 +34,43 @@ void UControlRigFrustumSelectInteraction::OnControlRigEditorSettingChanged(
 	if (InPropertyChangedEvent.Property->GetFName()
 		== GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bLeftMouseDragDoesMarquee))
 	{
-		RefreshPriority();
+		UpdateBindings();
 	}
 }
 
-void UControlRigFrustumSelectInteraction::RefreshPriority()
+void UControlRigFrustumSelectInteraction::UpdateBindings()
 {
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{
-		int Priority = UControlRigEditorSettings::Get()->bLeftMouseDragDoesMarquee
-						 ? UE::Editor::ControlRigFrustumSelect::LMB_ONLY_PRIORITY
-						 : UE::Editor::DragTools::FRUSTUM_SELECT_PRIORITY;
-
-		ClickDragBehavior->SetDefaultPriority(Priority);
+		if (UControlRigEditorSettings::Get()->bLeftMouseDragDoesMarquee)
+		{
+			ClickDragBehavior->SetBindings({
+				UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart()
+			});
+			
+			if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+			{
+				if (UViewportInteraction* Interaction = Source->FindInteraction(UViewportMoveYawInteraction::StaticClass()))
+				{
+					Interaction->SetEnabled(false);
+				}
+			}
+		}
+		else
+		{
+			ClickDragBehavior->SetBindings({
+				UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+				EKeys::LeftControl,
+				EKeys::LeftAlt
+			});
+			
+			if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+			{
+				if (UViewportInteraction* Interaction = Source->FindInteraction(UViewportMoveYawInteraction::StaticClass()))
+				{
+					Interaction->SetEnabled(true);
+				}
+			}
+		}
 	}
 }

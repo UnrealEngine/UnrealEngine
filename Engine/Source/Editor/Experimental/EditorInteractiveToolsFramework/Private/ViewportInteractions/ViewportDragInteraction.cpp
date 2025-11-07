@@ -11,14 +11,10 @@ UViewportDragInteraction::UViewportDragInteraction()
 	MouseX = 0;
 	MouseY = 0;
 
-	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>();
-	ClickDragBehavior->Initialize(this);
-	ClickDragBehavior->SetTriggerMode(UViewportClickDragBehavior::ETriggerMode::Down);
-	ClickDragBehavior->SetModifierMode(UViewportClickDragBehavior::EModifierMode::Continuous);
-	ClickDragBehavior->SetRequireAllButtons(true);
+	const FName UniqueName = MakeUniqueObjectName(GetTransientPackageAsObject(), UViewportClickDragBehavior::StaticClass(), *FString::Printf(TEXT("%s_Behavior"), *GetClass()->GetName()));
 
-	ClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
-	ClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::DRAG_CONFIRMED_PRIORITY);
+	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>(GetTransientPackageAsObject(), UniqueName);
+	ClickDragBehavior->Initialize(this);
 
 	// Other higher priority drag interactions might steal capture (e.g. Gizmo Indirect Manipulation)
 	ClickDragBehavior->SetAllowsCaptureStealing(true);
@@ -32,7 +28,7 @@ UViewportDragInteraction::UViewportDragInteraction()
 
 FInputRayHit UViewportDragInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
-	return FInputRayHit();
+	return CanBeActivated() ? FInputRayHit(TNumericLimits<double>::Max()) : FInputRayHit();
 }
 
 void UViewportDragInteraction::OnBeginCapture(const FInputDeviceRay& InClickPressPos)
@@ -97,25 +93,4 @@ void UViewportDragInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 void UViewportDragInteraction::OnForceEndCapture()
 {
 	OnDragEnd(FInputDeviceRay());
-}
-
-void UViewportDragInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)
-{
-	UViewportInteraction::Initialize(InViewportInteractionsBehaviorSource);
-
-	if (ViewportClickDragBehavior.IsValid())
-	{
-		ViewportClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
-		{
-			return CanBeActivated(InInputDeviceState);
-		};
-	}
-}
-
-void UViewportDragInteraction::EnableButton(const FKey& InButton) const
-{
-	if (TStrongObjectPtr<UViewportClickDragBehavior> ClickDragBehavior = ViewportClickDragBehavior.Pin())
-	{
-		ClickDragBehavior->EnableButton(InButton);
-	}
 }

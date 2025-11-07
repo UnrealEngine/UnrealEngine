@@ -8,6 +8,9 @@ void UViewportClickDragBehavior::Initialize(IViewportClickDragBehaviorTarget* In
 {
 	check(InTarget != nullptr);
 	Target = InTarget;
+	
+	DefaultPriority = UE::Editor::ViewportInteractions::DRAG_PRIORITY;
+	DragConfirmedPriority = UE::Editor::ViewportInteractions::DRAG_CONFIRMED_PRIORITY;
 }
 
 void UViewportClickDragBehavior::SetDragConfirmedPriority(FInputCapturePriority InDragConfirmedPriority)
@@ -17,65 +20,59 @@ void UViewportClickDragBehavior::SetDragConfirmedPriority(FInputCapturePriority 
 
 FInputCapturePriority UViewportClickDragBehavior::GetPriority()
 {
+	FInputCapturePriority BasePriority = DefaultPriority;
+	
 	if (const float* TraveledDistance = MouseTraveledDistance.GetPtrOrNull())
 	{
 		if (*TraveledDistance > ClickDistanceThreshold)
 		{
-			return DragConfirmedPriority;
+			BasePriority = DragConfirmedPriority;
 		}
-		return Super::GetPriority();
 	}
-	return NoCapturePriority;
+	
+	return BasePriority.MakeHigher(ActiveBindingComplexity);
 }
 
 FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDeviceState& InInputState)
 {
-	if (InInputState.IsFromDevice(EInputDevices::Mouse) && !HasButtonsDown(InInputState))
-	{
-		MouseTraveledDistance = TOptional<float>();
-		return FInputCaptureRequest::Ignore();
-	}
-	
-	const bool bAnyButtonsPressed = AreAnyButtonsPressed(InInputState);
-	const bool bModifiersValid = IsModifiersStateValid(InInputState);
-	
-	if (ModifierMode == EModifierMode::Continuous && !bModifiersValid)
-	{
-		MouseTraveledDistance = TOptional<float>();
-		return FInputCaptureRequest::Ignore();
-	}
-	
 	if (!MouseTraveledDistance.IsSet())
 	{
-		if (!bAnyButtonsPressed && TriggerMode == ETriggerMode::Press)
+		ActiveBindingComplexity = GetBindingComplexity(EInputStage::Start, InInputState);
+		if (ActiveBindingComplexity > 0)
+		{
+			// Make sure behavior knows we are not dragging yet
+			bDragging = false;
+
+			// Traveled distance is 0.0f if mouse was just pressed
+			MouseTraveledDistance = 0.0f;
+
+			// Cache button down location
+			MouseDownPosition = InInputState.Mouse.Position2D;
+		}
+		else
 		{
 			return FInputCaptureRequest::Ignore();
 		}
-		if (bAnyButtonsPressed && ModifierMode == EModifierMode::OnInitialPress && !bModifiersValid)
-		{
-			return FInputCaptureRequest::Ignore();
-		}
-	}
-	
-	if (!MouseTraveledDistance.IsSet() && bAnyButtonsPressed)
-	{
-		// Make sure behavior knows we are not dragging yet
-		bDragging = false;
-
-		// Traveled distance is 0.0f if mouse was just pressed
-		MouseTraveledDistance = 0.0f;
-
-		// Cache button down location
-		MouseDownPosition = InInputState.Mouse.Position2D;
 	}
 	else
 	{
+		if (InInputState.IsFromDevice(EInputDevices::Mouse))
+		{
+			ActiveBindingComplexity = GetBindingComplexity(EInputStage::Continue, InInputState);
+			if (ActiveBindingComplexity <= 0)
+			{
+				MouseTraveledDistance = TOptional<float>();
+				return FInputCaptureRequest::Ignore();
+			}
+		}
+		
 		MouseTraveledDistance = static_cast<float>(FVector2D::Distance(InInputState.Mouse.Position2D, MouseDownPosition));
 	}
 
 	const FInputRayHit HitResult = Target->CanBeginClickDragSequence(GetDeviceRay(InInputState));
 	if (!HitResult.bHit)
 	{
+		MouseTraveledDistance = TOptional<float>();
 		return FInputCaptureRequest::Ignore();
 	}
 	
@@ -101,7 +98,20 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 	{
 		return FInputCaptureUpdate::Continue();
 	}
-
+	
+	if (DidAnyBindingStateChange(InputState))
+	{
+		OnStateUpdatedInternal(InputState);
+	}
+	
+	if (GetBindingComplexity(EInputStage::Continue, InputState) <= 0)
+	{
+		OnDragEndInternal(InputState, CaptureData);
+		MouseTraveledDistance = TOptional<float>();
+		bDragging = false;
+		return FInputCaptureUpdate::End();
+	}
+	
 	MouseTraveledDistance = static_cast<float>(FVector2D::Distance(InputState.Mouse.Position2D, MouseDownPosition));
 
 	if (!bDragging)
@@ -122,24 +132,7 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 	{
 		OnClickDragInternal(InputState, CaptureData);
 	}
-
-	// Make sure modifiers are still in a valid state if mode is continuous
-	const bool bPassesModifiersCheck = ModifierMode == EModifierMode::Continuous ? IsModifiersStateValid(InputState) : true;
-	const bool bPassesMouseButtonsCheck = InputState.InputDevice == EInputDevices::Mouse ? HasButtonsDown(InputState) : true;
-
-	if (DidAnyButtonChangeState(InputState))
-	{
-		OnStateUpdatedInternal(InputState);
-	}
-
-	if (!bPassesMouseButtonsCheck || !bPassesModifiersCheck)
-	{
-		OnDragEndInternal(InputState, CaptureData);
-		MouseTraveledDistance = TOptional<float>();
-		bDragging = false;
-		return FInputCaptureUpdate::End();
-	}
-
+	
 	return FInputCaptureUpdate::Continue();
 }
 
@@ -154,98 +147,139 @@ void UViewportClickDragBehavior::ForceEndCapture(const FInputCaptureData& Captur
 	}
 }
 
-void UViewportClickDragBehavior::EnableButton(const FKey& InButton)
+void UViewportClickDragBehavior::SetBindings(const TArray<UE::Editor::ViewportInteractions::FButtonBinding>& InBindings)
 {
-	if (InButton.IsMouseButton() && !ActiveMouseButtons.Contains(InButton))
+	Bindings = InBindings;
+	bRequiresTrigger = Algo::FindByPredicate(Bindings, [](const UE::Editor::ViewportInteractions::FButtonBinding& InBinding) { return InBinding.bTriggersStart; }) != nullptr;
+}
+
+namespace UE::Editor::ViewportInteractions::Private
+{
+	FDeviceButtonState DownState(const FKey& InKey, bool bInDown)
 	{
-		ActiveMouseButtons.Add(InButton);
+		FDeviceButtonState State(InKey);
+		State.bDown = bInDown;
+		return State;
 	}
 }
 
-void UViewportClickDragBehavior::DisableButton(const FKey& InButton)
+void UViewportClickDragBehavior::ProcessBinding(EInputStage Stage, const FInputDeviceState& InputDeviceState, const UE::Editor::ViewportInteractions::FButtonBinding& Binding, int32& OutComplexity, bool& bOutTrigger)
 {
-	if (InButton.IsMouseButton() && ActiveMouseButtons.Contains(InButton))
+	if (TSharedPtr<FUICommandInfo> Command = Binding.Command.Pin())
 	{
-		ActiveMouseButtons.Remove(InButton);
-	}
-}
-
-bool UViewportClickDragBehavior::AreAnyButtonsReleased(const FInputDeviceState& InInput)
-{
-	if (InInput.IsFromDevice(EInputDevices::Mouse))
-	{
-		const FDeviceButtonState& Left = InInput.Mouse.Left;
-		const FDeviceButtonState& Middle = InInput.Mouse.Middle;
-		const FDeviceButtonState& Right = InInput.Mouse.Right;
-
-		const bool bLeftReleased = IsLeftButtonActive() && Left.bReleased;
-		const bool bMiddleReleased = IsMiddleButtonActive() && Middle.bReleased;
-		const bool bRightReleased = IsRightButtonActive() && Right.bReleased;
-
-		return bLeftReleased || bMiddleReleased || bRightReleased;
-	}
-
-	return false;
-}
-
-bool UViewportClickDragBehavior::DidAnyButtonChangeState(const FInputDeviceState& InInput) const
-{
-	if (InInput.IsFromDevice(EInputDevices::Mouse))
-	{
-		const FDeviceButtonState& Left = InInput.Mouse.Left;
-		const FDeviceButtonState& Middle = InInput.Mouse.Middle;
-		const FDeviceButtonState& Right = InInput.Mouse.Right;
-
-		const bool bLeftChanged = IsLeftButtonActive() && (Left.bPressed || Left.bReleased);
-		const bool bMiddleChanged = IsMiddleButtonActive() && (Middle.bPressed || Middle.bReleased);
-		const bool bRightChanged = IsRightButtonActive() && (Right.bPressed || Right.bReleased);
-
-		return bLeftChanged || bMiddleChanged || bRightChanged;
-	}
-	return false;
-}
-
-bool UViewportClickDragBehavior::IsModifiersStateValid(const FInputDeviceState& InInputState) const
-{
-	return ModifierCheckFunc == nullptr || ModifierCheckFunc(InInputState);
-}
-
-bool UViewportClickDragBehavior::HasButtonsDown(const FInputDeviceState& InInput)
-{
-	if (InInput.IsFromDevice(EInputDevices::Mouse)) 
-	{
-		const FDeviceButtonState& Left = InInput.Mouse.Left;
-		const FDeviceButtonState& Middle = InInput.Mouse.Middle;
-		const FDeviceButtonState& Right = InInput.Mouse.Right;
-		
-		if (bRequireAllButtons)
+		for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
 		{
-			return (!IsLeftButtonActive() || Left.bDown)
-				&& (!IsMiddleButtonActive() || Middle.bDown)
-				&& (!IsRightButtonActive() || Right.bDown);
+			EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
+			const FInputChord& Chord = *Command->GetActiveChord(ChordIndex);
+			if (Chord.IsValidChord())
+			{
+				// Use temporary state, as _either_ of the bound chords could be used
+				int32 ChordComplexity = 0;
+				bool bHasTrigger = false;
+			
+				ProcessBindingChord(Stage, InputDeviceState, Binding, Chord, ChordComplexity, bHasTrigger);
+				if (ChordComplexity == INDEX_NONE)
+				{
+					continue;
+				}
+				
+				if (ChordComplexity > 0)
+				{
+					OutComplexity += ChordComplexity;
+					bOutTrigger = bOutTrigger || bHasTrigger; 
+					return;	
+				}
+			}
 		}
-
-		return (IsLeftButtonActive() && Left.bDown)
-				|| (IsMiddleButtonActive() && Middle.bDown)
-				|| (IsRightButtonActive() && Right.bDown);
+		
+		// No bound chord was valid, and this binding is required, so it fails
+		if (Stage == EInputStage::Start ? Binding.bRequiredToStart : Binding.bRequiredToContinue)
+		{
+			OutComplexity = INDEX_NONE;
+		}
 	}
-
-	return false;
+	else
+	{
+		ProcessBindingChord(Stage, InputDeviceState, Binding, Binding.Chord, OutComplexity, bOutTrigger);
+	}
 }
 
-bool UViewportClickDragBehavior::AreAnyButtonsPressed(const FInputDeviceState& InInput)
+void UViewportClickDragBehavior::ProcessBindingChord(EInputStage Stage, const FInputDeviceState& InputDeviceState, const UE::Editor::ViewportInteractions::FButtonBinding& Binding, const FInputChord& Chord, int32& OutComplexity, bool& bOutTrigger)
 {
-	if (InInput.IsFromDevice(EInputDevices::Mouse)) 
+	const FDeviceButtonState State = InputDeviceState.GetButtonState(Chord.Key);
+	
+	const bool bRequired = Stage == EInputStage::Start ? Binding.bRequiredToStart : Binding.bRequiredToContinue;
+	
+#define CHECK_REQUIRED(value) if (value) { ++OutComplexity; } else if (bRequired) { OutComplexity = INDEX_NONE; return; }
+
+	CHECK_REQUIRED(State.bDown);
+	
+	if (Chord.NeedsShift())
 	{
-		const FDeviceButtonState& Left = InInput.Mouse.Left;
-		const FDeviceButtonState& Middle = InInput.Mouse.Middle;
-		const FDeviceButtonState& Right = InInput.Mouse.Right;
-
-		return (IsLeftButtonActive() && Left.bPressed)
-			|| (IsMiddleButtonActive() && Middle.bPressed)
-			|| (IsRightButtonActive() && Right.bPressed);
+		CHECK_REQUIRED(InputDeviceState.bShiftKeyDown);
 	}
+	
+	if (Chord.NeedsAlt())
+	{
+		CHECK_REQUIRED(InputDeviceState.bAltKeyDown);
+	}
+	
+	if (Chord.NeedsControl())
+	{
+		CHECK_REQUIRED(InputDeviceState.bCtrlKeyDown);
+	}
+	
+	if (Chord.NeedsCommand())
+	{
+		CHECK_REQUIRED(InputDeviceState.bCmdKeyDown);
+	}
+	
+#undef CHECK_REQUIRED
+	
+	bOutTrigger = bOutTrigger || (Binding.bTriggersStart && (Stage == EInputStage::Start ? State.bPressed : State.bDown));
+}
 
+int32 UViewportClickDragBehavior::GetBindingComplexity(EInputStage Stage, const FInputDeviceState& InputDeviceState)
+{
+	int32 Complexity = 0;
+	bool bHasTrigger = false;
+
+	for (const UE::Editor::ViewportInteractions::FButtonBinding& Binding : Bindings)
+	{
+		ProcessBinding(Stage, InputDeviceState, Binding, Complexity, bHasTrigger);
+		if (Complexity == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+	}
+	
+	return (!bRequiresTrigger || bHasTrigger) ? Complexity : INDEX_NONE;
+}
+
+bool UViewportClickDragBehavior::DidAnyBindingStateChange(const FInputDeviceState& InputDeviceState) const
+{
+	for (const UE::Editor::ViewportInteractions::FButtonBinding& Binding : Bindings)
+	{
+		if (TSharedPtr<FUICommandInfo> Command = Binding.Command.Pin())
+		{
+			for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
+			{
+				EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
+				const FInputChord& Chord = *Command->GetActiveChord(ChordIndex);
+				if (Chord.IsValidChord())
+				{
+					const FDeviceButtonState State = InputDeviceState.GetButtonState(Chord.Key);
+					if (State.bPressed || State.bReleased) return true;
+				}
+			}
+		}
+		else
+		{
+			const FDeviceButtonState State = InputDeviceState.GetButtonState(Binding.Chord.Key);
+			if (State.bPressed || State.bReleased) return true;
+		}
+	}
+	
 	return false;
 }
 
@@ -277,19 +311,4 @@ FInputDeviceRay UViewportClickDragBehavior::GetDeviceRay(const FInputDeviceState
 void UViewportClickDragBehavior::OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState)
 {
 	Target->OnStateUpdated(InInputDeviceState);
-}
-
-bool UViewportClickDragBehavior::IsLeftButtonActive() const
-{
-	return ActiveMouseButtons.Contains(EKeys::LeftMouseButton);
-}
-
-bool UViewportClickDragBehavior::IsMiddleButtonActive() const
-{
-	return ActiveMouseButtons.Contains(EKeys::MiddleMouseButton);
-}
-
-bool UViewportClickDragBehavior::IsRightButtonActive() const
-{
-	return ActiveMouseButtons.Contains(EKeys::RightMouseButton);
 }

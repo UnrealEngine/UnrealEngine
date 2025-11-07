@@ -144,12 +144,11 @@ UFrustumSelectInteraction::UFrustumSelectInteraction()
 
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{
-		ClickDragBehavior->SetDefaultPriority(UE::Editor::DragTools::FRUSTUM_SELECT_PRIORITY);
-		ClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-		ClickDragBehavior->ModifierCheckFunc = [](const FInputDeviceState& DeviceState)
-		{
-			return DeviceState.bCtrlKeyDown && DeviceState.bAltKeyDown;
-		};
+		ClickDragBehavior->SetBindings({
+			UE::Editor::ViewportInteractions::FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+			EKeys::LeftControl,
+			EKeys::LeftAlt
+		});
 	}
 }
 

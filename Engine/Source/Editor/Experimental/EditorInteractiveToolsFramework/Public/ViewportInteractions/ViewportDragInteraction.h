@@ -39,22 +39,16 @@ public:
 	UE_API virtual void OnForceEndCapture() override;
 	//~ End IViewportClickDragBehaviorTarget
 
-	//~ Begin FViewportInputToolBase
-	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
-	//~ End FViewportInputToolBase
-
 	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 	{
 	}
 
-	virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const
+	virtual bool CanBeActivated() const
 	{
 		return IsEnabled();
 	}
 
 protected:
-
-	UE_API void EnableButton(const FKey& InButton) const;
 
 	TWeakObjectPtr<UViewportClickDragBehavior> ViewportClickDragBehavior;
 

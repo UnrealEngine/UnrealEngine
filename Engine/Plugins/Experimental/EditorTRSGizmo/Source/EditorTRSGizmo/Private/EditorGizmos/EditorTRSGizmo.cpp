@@ -1187,19 +1187,21 @@ void UEditorTRSGizmo::SetupBehaviors()
 
 void UEditorTRSGizmo::SetupIndirectBehaviors()
 {
-	static constexpr int INDIRECT_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY-1;
+	using namespace UE::Editor::ViewportInteractions;
 
 	// Add middle mouse input behavior for indirect manipulation
 	ULocalViewportClickDragBehavior* MiddleClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	MiddleClickDragBehavior->Initialize();
-	MiddleClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
-	MiddleClickDragBehavior->SetDragConfirmedPriority(INDIRECT_GIZMO_PRIORITY);
-	MiddleClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
+	MiddleClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
+	});
+	
 	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 	{
 		static const FInputRayHit InvalidRayHit;
-		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
-		return CanInteract() ? ValidRayHit : InvalidRayHit;
+		// HACK: This lets this behavior win as a tiebreaker vs viewport interactions with the same binding priorities
+		static const FInputRayHit ValidRayHit(UE_LARGE_WORLD_MAX);
+		return (CanInteract() && Interaction.bPersistHandleSelection) ? ValidRayHit : InvalidRayHit;
 	};
 	MiddleClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
 	{
@@ -1230,32 +1232,35 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		bIndirectManipulation = false;
 		return OnTerminateDragSequence();
 	};
-	// disable ctrl + mmb for that behavior?
-	MiddleClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputState)
-	{
-		// Persistent handle selection MUST be enabled for this to even work
-		return Interaction.bPersistHandleSelection
-			&& (!bCtrlMiddleDoesUp || !FInputDeviceState::IsCtrlKeyDown(InputState))
-			&& !FInputDeviceState::IsAltKeyDown(InputState);
-	};
 	AddInputBehavior(MiddleClickDragBehavior);
 
 	// Add left/right mouse input behavior for indirect manipulation
 	IndirectClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	IndirectClickDragBehavior->Initialize();
-	IndirectClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-	IndirectClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
-	IndirectClickDragBehavior->SetDragConfirmedPriority(INDIRECT_GIZMO_PRIORITY);
+	
 	if (bCtrlMiddleDoesUp)
 	{
-		IndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
+		IndirectClickDragBehavior->SetBindings({
+			FButtonBinding(EKeys::LeftControl),
+			FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
+			FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart(),
+			FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
+		});
 	}
-	IndirectClickDragBehavior->EnableButton(EKeys::RightMouseButton);
-	IndirectClickDragBehavior->ModifierCheckFunc = FInputDeviceState::IsCtrlKeyDown;
+	else
+	{
+		IndirectClickDragBehavior->SetBindings({
+			FButtonBinding(EKeys::LeftControl),
+			FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
+			FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart()
+		});
+	}
+	
 	IndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 	{
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
+		
 		return CanInteract() ? ValidRayHit : InvalidRayHit;
 	};
 	IndirectClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
@@ -3029,13 +3034,23 @@ void UEditorTRSGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 		// update CTRL + LMB/MMB/RMB indirect behavior
 		if (IndirectClickDragBehavior)
 		{
+			using namespace UE::Editor::ViewportInteractions;
 			if (bCtrlMiddleDoesUp)
 			{
-				IndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
+				IndirectClickDragBehavior->SetBindings({
+					FButtonBinding(EKeys::LeftControl),
+					FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
+					FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart(),
+					FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
+				});
 			}
 			else
 			{
-				IndirectClickDragBehavior->DisableButton(EKeys::MiddleMouseButton);
+				IndirectClickDragBehavior->SetBindings({
+					FButtonBinding(EKeys::LeftControl),
+					FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
+					FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart()
+				});
 			}
 		}
 	}

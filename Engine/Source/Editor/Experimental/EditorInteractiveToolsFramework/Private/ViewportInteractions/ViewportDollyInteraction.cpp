@@ -13,21 +13,15 @@ UViewportDollyInteraction::UViewportDollyInteraction()
 
 	InteractionName = TEXT("Perspective Dolly");
 	
-	// TODO: Make behaviors with more buttons automatically have higher priority
-	ViewportClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_PRIORITY);
-	ViewportClickDragBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::MULTIBUTTON_DRAG_CONFIRMED_PRIORITY);
-
-	EnableButton(EKeys::RightMouseButton);
+	ViewportClickDragBehavior->SetBindings({
+		EKeys::RightMouseButton,
+		EKeys::LeftAlt
+	});
 }
 
-FInputRayHit UViewportDollyInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportDollyInteraction::CanBeActivated() const
 {
-	return FInputRayHit(TNumericLimits<float>::Max());
-}
-
-bool UViewportDollyInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
-{
-	if (IsEnabled() && InInputDeviceState.bAltKeyDown)
+	if (IsEnabled())
 	{
 		if (FEditorViewportClient* Client = GetEditorViewportClient())
 		{

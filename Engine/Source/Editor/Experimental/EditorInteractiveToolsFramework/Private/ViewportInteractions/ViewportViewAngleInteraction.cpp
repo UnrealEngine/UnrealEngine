@@ -13,26 +13,24 @@ UViewportViewAngleInteraction::UViewportViewAngleInteraction()
 	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
 
 	InteractionName = TEXT("View Angle");
-
-	EnableButton(EKeys::RightMouseButton);
+	
+	ViewportClickDragBehavior->SetBindings({
+		EKeys::RightMouseButton
+	});
 }
 
-bool UViewportViewAngleInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
+bool UViewportViewAngleInteraction::CanBeActivated() const
 {
 	// TODO: Trackpad view angle adjustment is still driven by `FEditorViewportClient::InputGesture()`
 	// Trackpad right click & drag is intended to be a pan and is handled by `UViewportTrackpadPanInteraction`
-	return Super::CanBeActivated(InInputDeviceState) && !FSlateApplication::Get().IsUsingTrackpad();
-}
-
-FInputRayHit UViewportViewAngleInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
-{
-	bool bSuccess = CanBeActivated();
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (Super::CanBeActivated() && !FSlateApplication::Get().IsUsingTrackpad())
 	{
-		bSuccess &= EditorViewportClient->IsPerspective();
+		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		{
+			return EditorViewportClient->IsPerspective();
+		}
 	}
-
-	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return false;
 }
 
 void UViewportViewAngleInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)

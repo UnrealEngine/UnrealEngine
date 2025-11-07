@@ -20,7 +20,7 @@ public:
 	UE_API UViewportOrthoPanInteraction();
 
 	//~ Begin IViewportClickDragBehaviorTarget
-	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
+	UE_API virtual bool CanBeActivated() const override;
 	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
 	//~ End IViewportClickDragBehaviorTarget
@@ -28,8 +28,6 @@ public:
 	//~ Begin UViewportDragInteraction
 	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
 	//~ End UViewportDragInteraction
-
-	UE_API virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
 };
 
 #undef UE_API

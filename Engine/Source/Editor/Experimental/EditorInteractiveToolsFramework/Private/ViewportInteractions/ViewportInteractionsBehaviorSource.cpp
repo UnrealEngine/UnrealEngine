@@ -349,6 +349,18 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 	return Interaction;
 }
 
+UViewportInteraction* UViewportInteractionsBehaviorSource::FindInteraction(const UClass* InInteractionClass) const
+{
+	for (const TPair<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
+	{
+		if (Pair.Value->IsA(InInteractionClass))
+		{
+			return Pair.Value;
+		}
+	}
+	return nullptr;
+}
+
 void UViewportInteractionsBehaviorSource::RemoveInteraction(const FName InInteractionName, bool bInReregister)
 {
 	if (UViewportInteraction* Interaction = ViewportInteractions.FindRef(InInteractionName))
