@@ -37,17 +37,23 @@ namespace UE::GeomCameraSchemaHandler::Private
 		static const FString HorizontalApertureToken = UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->horizontalAperture);
 		static const FString VerticalApertureToken = UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->verticalAperture);
 
-		float FocalLength = UsdUtils::GetAttributeValue<float>(Prim, FocalLengthToken);
-		FocalLength = UsdToUnreal::ConvertDistance(StageInfo, FocalLength);
-		CameraNode->SetCustomFocalLength(FocalLength);
+		if (float FocalLength; UsdUtils::GetAuthoredAttributeValue<float>(Prim, FocalLengthToken, FocalLength))
+		{
+			FocalLength = UsdToUnreal::ConvertDistance(StageInfo, FocalLength);
+			CameraNode->SetCustomFocalLength(FocalLength);
+		}
 
-		float SensorWidth = UsdUtils::GetAttributeValue<float>(Prim, HorizontalApertureToken);
-		SensorWidth = UsdToUnreal::ConvertDistance(StageInfo, SensorWidth);
-		CameraNode->SetCustomSensorWidth(SensorWidth);
+		if (float SensorWidth; UsdUtils::GetAuthoredAttributeValue<float>(Prim, HorizontalApertureToken, SensorWidth))
+		{
+			SensorWidth = UsdToUnreal::ConvertDistance(StageInfo, SensorWidth);
+			CameraNode->SetCustomSensorWidth(SensorWidth);
+		}
 
-		float SensorHeight = UsdUtils::GetAttributeValue<float>(Prim, VerticalApertureToken);
-		SensorHeight = UsdToUnreal::ConvertDistance(StageInfo, SensorHeight);
-		CameraNode->SetCustomSensorHeight(SensorHeight);
+		if (float SensorHeight; UsdUtils::GetAuthoredAttributeValue<float>(Prim, VerticalApertureToken, SensorHeight))
+		{
+			SensorHeight = UsdToUnreal::ConvertDistance(StageInfo, SensorHeight);
+			CameraNode->SetCustomSensorHeight(SensorHeight);
+		}
 
 		// Focus distance and FStop not currently supported
 	}

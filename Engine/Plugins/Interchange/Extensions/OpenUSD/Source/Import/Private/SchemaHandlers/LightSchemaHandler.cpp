@@ -108,21 +108,21 @@ namespace UE::LuxLightSchemaHandler::Private
 
 		// Ref. UsdToUnreal::ConvertLight
 		static const FString IntensityToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsIntensity);
-		float Intensity = UsdUtils::GetAttributeValue<float>(Prim, IntensityToken);
+		float Intensity = 1.0f;
+		bool bIntensityAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, IntensityToken, Intensity);
 
 		static const FString ExposureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsExposure);
-		float Exposure = UsdUtils::GetAttributeValue<float>(Prim, ExposureToken);
+		float Exposure = 0.0f;
+		UsdUtils::GetAuthoredAttributeValue<float>(Prim, ExposureToken, Exposure);
 
 		static const FString RadiusToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius);
-
-		// TODO: Maybe only author these in case there were in fact authored opinions on the prims? Otherwise we're just authoring default values
 
 		// Temporarily a bit awkward here as we updated our VtValue::Get() to not perform any type coercion, so we
 		// need to do that ourselves. In the future we'll have a dedicated templated function to perform this process
 		FLinearColor Color = FLinearColor::White;
 		static const FString ColorToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColor);
 		UE::FUsdAttribute ColorAttribute = Prim.GetAttribute(*ColorToken);
-		if (ColorAttribute)
+		if (ColorAttribute && ColorAttribute.HasAuthoredValue())
 		{
 			UE::FVtValue Value;
 			if (ColorAttribute.Get(Value))
@@ -153,18 +153,23 @@ namespace UE::LuxLightSchemaHandler::Private
 					Color = FLinearColor{Value.Get<FVector4d>()};
 				}
 			}
+
+			const bool bSRGB = true;
+			Color = Color.ToFColor(bSRGB);
+			LightNode->SetCustomLightColor(Color);
 		}
-		const bool bSRGB = true;
-		Color = Color.ToFColor(bSRGB);
-		LightNode->SetCustomLightColor(Color);
 
 		static const FString TemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColorTemperature);
-		float Temperature = UsdUtils::GetAttributeValue<float>(Prim, TemperatureToken);
-		LightNode->SetCustomTemperature(Temperature);
+		if (float Temperature; UsdUtils::GetAuthoredAttributeValue<float>(Prim, TemperatureToken, Temperature))
+		{
+			LightNode->SetCustomTemperature(Temperature);
+		}
 
 		static const FString UseTemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsEnableColorTemperature);
-		bool UseTemperature = UsdUtils::GetAttributeValue<bool>(Prim, UseTemperatureToken);
-		LightNode->SetCustomUseTemperature(UseTemperature);
+		if (bool UseTemperature; UsdUtils::GetAuthoredAttributeValue<bool>(Prim, UseTemperatureToken, UseTemperature))
+		{
+			LightNode->SetCustomUseTemperature(UseTemperature);
+		}
 
 		// "Shadow enabled" currently not supported
 
@@ -176,19 +181,24 @@ namespace UE::LuxLightSchemaHandler::Private
 				return;
 			}
 
-			Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
-			LightNode->SetCustomIntensity(Intensity);
+			if (bIntensityAuthored)
+			{
+				Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+				LightNode->SetCustomIntensity(Intensity);
+			}
 
 			static const FString SourceAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle);
-			float Angle = UsdUtils::GetAttributeValue<float>(Prim, SourceAngleToken);
-			CastLightNode->SetCustomLightSourceAngle(Angle);
+			if (float Angle; UsdUtils::GetAuthoredAttributeValue<float>(Prim, SourceAngleToken, Angle))
+			{
+				CastLightNode->SetCustomLightSourceAngle(Angle);
+			}
 		}
 		else if (Prim.IsA(TEXT("SphereLight")))
 		{
 			const FUsdStageInfo StageInfo(Prim.GetStage());
 
-			const float Radius = UsdUtils::GetAttributeValue<float>(Prim, RadiusToken);
-			const float SourceRadius = UsdToUnreal::ConvertDistance(StageInfo, Radius);	   // currently not supported
+			float Radius = 0.5f;
+			UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, Radius);
 
 			if (Prim.HasAPI(TEXT("ShapingAPI")))
 			{
@@ -198,22 +208,29 @@ namespace UE::LuxLightSchemaHandler::Private
 					return;
 				}
 
-				CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
-
 				static const FString ConeAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle);
 				static const FString ConeSoftnessToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness);
 
-				float ConeAngle = UsdUtils::GetAttributeValue<float>(Prim, ConeAngleToken);
-				float ConeSoftness = UsdUtils::GetAttributeValue<float>(Prim, ConeSoftnessToken);
+				float ConeAngle = 90.0f;
+				bool bConeAngleAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeAngleToken, ConeAngle);
 
-				float InnerConeAngle = 0.0f;
-				const float OuterConeAngle = UsdToUnreal::ConvertConeAngleSoftnessAttr(ConeAngle, ConeSoftness, InnerConeAngle);
+				float ConeSoftness = 0.0f;
+				bool bConeSoftnessAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeSoftnessToken, ConeSoftness);
 
-				Intensity = UsdToUnreal::ConvertLuxShapingAPIIntensityAttr(Intensity, Exposure, Radius, ConeAngle, ConeSoftness, StageInfo);
-				LightNode->SetCustomIntensity(Intensity);
+				if (bConeAngleAuthored || bConeSoftnessAuthored)
+				{
+					float InnerConeAngle = 0.0f;
+					const float OuterConeAngle = UsdToUnreal::ConvertConeAngleSoftnessAttr(ConeAngle, ConeSoftness, InnerConeAngle);
+					CastLightNode->SetCustomInnerConeAngle(InnerConeAngle);
+					CastLightNode->SetCustomOuterConeAngle(OuterConeAngle);
+				}
 
-				CastLightNode->SetCustomInnerConeAngle(InnerConeAngle);
-				CastLightNode->SetCustomOuterConeAngle(OuterConeAngle);
+				if (bIntensityAuthored)
+				{
+					Intensity = UsdToUnreal::ConvertLuxShapingAPIIntensityAttr(Intensity, Exposure, Radius, ConeAngle, ConeSoftness, StageInfo);
+					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+					CastLightNode->SetCustomIntensity(Intensity);
+				}
 			}
 			else
 			{
@@ -223,10 +240,12 @@ namespace UE::LuxLightSchemaHandler::Private
 					return;
 				}
 
-				CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
-
-				Intensity = UsdToUnreal::ConvertSphereLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
-				CastLightNode->SetCustomIntensity(Intensity);
+				if (bIntensityAuthored)
+				{
+					Intensity = UsdToUnreal::ConvertSphereLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
+					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+					CastLightNode->SetCustomIntensity(Intensity);
+				}
 			}
 		}
 		else if (Prim.IsA(TEXT("RectLight")) || Prim.IsA(TEXT("DiskLight")))
@@ -237,33 +256,52 @@ namespace UE::LuxLightSchemaHandler::Private
 				return;
 			}
 
-			CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
-
 			static const FString WidthToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsWidth);
 			static const FString HeightToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsHeight);
-
-			float Width = UsdUtils::GetAttributeValue<float>(Prim, WidthToken);
-			float Height = UsdUtils::GetAttributeValue<float>(Prim, HeightToken);
 
 			const FUsdStageInfo StageInfo(Prim.GetStage());
 
 			if (Prim.IsA(TEXT("RectLight")))
 			{
-				Width = UsdToUnreal::ConvertDistance(StageInfo, Width);
-				Height = UsdToUnreal::ConvertDistance(StageInfo, Height);
-				Intensity = UsdToUnreal::ConvertRectLightIntensityAttr(Intensity, Exposure, Width, Height, StageInfo);
-			}
-			else
-			{
-				float Radius = UsdUtils::GetAttributeValue<float>(Prim, RadiusToken);
-				Width = UsdToUnreal::ConvertDistance(StageInfo, Radius) * 2.f;
-				Height = Width;
+				float Width = 1.0f;
+				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, WidthToken, Width))
+				{
+					Width = UsdToUnreal::ConvertDistance(StageInfo, Width);
+					CastLightNode->SetCustomSourceWidth(Width);
+				}
 
-				Intensity = UsdToUnreal::ConvertDiskLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
+				float Height = 1.0f;
+				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, HeightToken, Height))
+				{
+					Height = UsdToUnreal::ConvertDistance(StageInfo, Height);
+					CastLightNode->SetCustomSourceHeight(Height);
+				}
+
+				if (bIntensityAuthored)
+				{
+					Intensity = UsdToUnreal::ConvertRectLightIntensityAttr(Intensity, Exposure, Width, Height, StageInfo);
+					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+					CastLightNode->SetCustomIntensity(Intensity);
+				}
 			}
-			CastLightNode->SetCustomIntensity(Intensity);
-			CastLightNode->SetCustomSourceWidth(Width);
-			CastLightNode->SetCustomSourceHeight(Height);
+			else // DiskLight
+			{
+				float Radius = 0.5f;
+				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, Radius))
+				{
+					float Width = UsdToUnreal::ConvertDistance(StageInfo, Radius) * 2.f;
+					float Height = Width;
+					CastLightNode->SetCustomSourceWidth(Width);
+					CastLightNode->SetCustomSourceHeight(Height);
+				}
+
+				if (bIntensityAuthored)
+				{
+					Intensity = UsdToUnreal::ConvertDiskLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
+					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+					CastLightNode->SetCustomIntensity(Intensity);
+				}
+			}
 		}
 		else if (Prim.IsA(TEXT("DomeLight")))
 		{
@@ -275,8 +313,11 @@ namespace UE::LuxLightSchemaHandler::Private
 
 			// This doesn't translate very well as SkyLightComponents seem to have an "IntensityScale", and there's never any clear
 			// indication of what the dome light intensity actually is... But I don't think there's much we can do
-			Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
-			LightNode->SetCustomIntensity(Intensity);
+			if (bIntensityAuthored)
+			{
+				Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+				LightNode->SetCustomIntensity(Intensity);
+			}
 
 			// Show some warning in case the file specifies a different DomeLight format, as we only support latlong
 			static const FString FormatToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFormat);
