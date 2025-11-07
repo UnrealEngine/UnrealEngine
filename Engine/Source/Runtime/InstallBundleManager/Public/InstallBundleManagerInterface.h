@@ -214,6 +214,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	INSTALLBUNDLEMANAGER_API void UpdateContentRequestFlags(FName BundleName, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags);
 	virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) = 0;
 	virtual void SetCellularPreference(int32 Value) = 0;
+	virtual void SetLimitedDataPreference(int32 Value) = 0;
+	
 	// Unblocks any pending downloads that are waiting for opting into using cellular data.
 	// Semantic wrapper until we get a better API. 
 	virtual void UnblockAnyDownloadsWaitingForCellularOptIn()

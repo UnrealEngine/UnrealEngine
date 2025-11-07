@@ -79,9 +79,14 @@ public:
 	virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) = 0;
 
 	/**
-		* Setting cellular preference
-		*/
+	 * Setting cellular network preference
+	 */
 	virtual void SetCellularPreference(int32 Value) = 0;
+
+	/**
+	 * Setting limited data network preference
+	 */
+	virtual void SetLimitedDataPreference(int32 Value) = 0;
 	
 protected:
 	/**

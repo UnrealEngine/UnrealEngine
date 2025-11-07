@@ -7,6 +7,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 
@@ -20,7 +21,10 @@ static FAutoConsoleVariableRef CVarBackgroundHttpUseExistingNonResumableTasks(
 	ECVF_Default
 );
 
-static bool GBackgroundHttpUseCancelByProducingResumeData = true;
+// This is now disabled as there is a known race condition wrt async cancellation
+// and any other code managing the same download id task, will be re-enabled when
+// that is fixed.
+static bool GBackgroundHttpUseCancelByProducingResumeData = false;
 static FAutoConsoleVariableRef CVarBackgroundHttpUseCancelByProducingResumeData(
 	TEXT("ios.BackgroundHttp.bUseCancelByProducingResumeData"),
 	GBackgroundHttpUseCancelByProducingResumeData,
@@ -346,6 +350,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 @interface FBackgroundNSURLSession : NSObject<NSURLSessionDelegate, NSURLSessionTaskDelegate, NSURLSessionDownloadDelegate>
 
 @property (atomic) BOOL AllowCellular;
+@property (atomic) BOOL AllowConstrained;
 
 + (FBackgroundNSURLSession*)Shared;
 + (NSUInteger)GetInvalidDownloadId;
@@ -525,8 +530,9 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	_ForegroundStaleDownloadCheckTimer = nil;
 	_bAnyTaskDidCompleteWithError = false;
 
-	// Never allow cellular unless we get explicit opt-in from the user.
-	self.AllowCellular = NO;
+	// Never allow cellular & constrained downloads unless we get explicit opt-in from the user.
+	self.AllowCellular    = NO;
+	self.AllowConstrained = NO;
 
 	NSURLSessionConfiguration* Configuration = bUseForegroundSession ?
 		[NSURLSessionConfiguration defaultSessionConfiguration] :
@@ -880,7 +886,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 {
 	NSMutableURLRequest* URLRequest = [NSMutableURLRequest requestWithURL:URL];
 	URLRequest.allowsCellularAccess = self.AllowCellular;
-	URLRequest.allowsConstrainedNetworkAccess = self.AllowCellular;
+	URLRequest.allowsConstrainedNetworkAccess = self.AllowConstrained;
 	URLRequest.allowsExpensiveNetworkAccess = self.AllowCellular;
 
 	NSURLSessionDownloadTask* Task = [_Session downloadTaskWithRequest:URLRequest];
@@ -1241,8 +1247,19 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 
 	// We're done with this task.
 	[self EnsureTaskIsNotTracked:OldTask];
-	
-	if (_bUseCancelByProducingResumeData)
+
+	// If permissions changed, we need to recreate task from scratch skipping the resume data.
+	// That is unfortunate, but otherwise we might recreate a task _after_ user allowed us to
+	// use cellular/constrained network, which would have old permissions and not be able to
+	// download.
+	NSURLRequest* Request = OldTask.currentRequest != nil ? OldTask.currentRequest : OldTask.originalRequest;
+	const bool bIsResumable =
+		(Request == nil) || (
+		Request.allowsCellularAccess           == self.AllowCellular    &&
+		Request.allowsConstrainedNetworkAccess == self.AllowConstrained &&
+		Request.allowsExpensiveNetworkAccess   == self.AllowCellular);
+
+	if (_bUseCancelByProducingResumeData && bIsResumable)
 	{
 		// Will invoke didCompleteWithError if task is incomplete.
 		[OldTask cancelByProducingResumeData:^(NSData * _Nullable ResumeData)
@@ -1843,6 +1860,22 @@ void FBackgroundURLSessionHandler::AllowCellular(bool bAllow)
 		}
 
 		[[FBackgroundNSURLSession Shared] setAllowCellular:bNewValue];
+		[[FBackgroundNSURLSession Shared] RecreateDownloads];
+	}
+}
+
+void FBackgroundURLSessionHandler::AllowConstrained(bool bAllow)
+{
+	@autoreleasepool
+	{
+		const BOOL bCurrentValue = [FBackgroundNSURLSession Shared].AllowConstrained;
+		const BOOL bNewValue = bAllow ? YES : NO;
+		if (bCurrentValue == bNewValue)
+		{
+			return;
+		}
+
+		[[FBackgroundNSURLSession Shared] setAllowConstrained:bNewValue];
 		[[FBackgroundNSURLSession Shared] RecreateDownloads];
 	}
 }

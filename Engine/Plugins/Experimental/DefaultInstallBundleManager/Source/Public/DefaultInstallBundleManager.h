@@ -694,6 +694,7 @@ public:
 	UE_API virtual EInstallBundleRequestFlags GetModifyableContentRequestFlags() const override;
 	UE_API virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) override;
 	UE_API virtual void SetCellularPreference(int32 Value) override;
+	UE_API virtual void SetLimitedDataPreference(int32 Value) override;
 
 	UE_API virtual void SetCacheSize(FName CacheName, uint64 CacheSize) override;
 

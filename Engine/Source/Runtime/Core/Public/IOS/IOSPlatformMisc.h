@@ -44,6 +44,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static bool DeleteStoredSection(const FString& InStoreId, const FString& InSectionName);
 	static void GetValidTargetPlatforms(class TArray<class FString>& TargetPlatformNames);
 	static ENetworkConnectionType GetNetworkConnectionType();
+	static bool IsDataSavingNetworkConnection();
 	static bool HasActiveWiFiConnection();
 	static const TCHAR* GamePersistentDownloadDir();
     static bool HasSeparateChannelForDebugOutput();
@@ -255,8 +256,9 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 		// expensive, such as cellular or a personal hotspot.
 		bool bIsExpensive   : 1 = false;
 	};
-	// Thread-safe even that is fired from a task-thread.
+	// Thread-safe event that is fired from a task-thread.
 	static TMulticastDelegateRegistration<void(FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& OnNetworkConnectionCharacteristicsChanged();
+	static FNetworkConnectionCharacteristics GetNetworkConnectionCharacteristics();
     
 	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{

@@ -82,9 +82,13 @@ public:
 	// Will be used by IOSAppDelegate and ApplePlatformHttp
 	static NSMutableDictionary<NSString*,void(^)()>* BackgroundSessionEventCompleteDelegateMap;
 
-	// Sets if cellular is allowed to be used for new downloads.
+	// Sets if cellular network is allowed to be used for new downloads.
 	// Existing downloads will be recreated to reflect new setting value.
 	static void AllowCellular(bool bAllow);
+	
+	// Sets if constrained network is allowed to be used for new downloads.
+	// Existing downloads will be recreated to reflect new setting value.
+	static void AllowConstrained(bool bAllow);
 
 	// Creates a new download or finds existing download matching URL path.
 	// All URL's should have same path and only differ in domain.

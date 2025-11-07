@@ -238,6 +238,11 @@ void FAndroidPlatformBackgroundHttpManager::SetCellularPreference(int32 Value)
 	FPlatformMisc::SetCellularPreference(Value);
 }
 
+void FAndroidPlatformBackgroundHttpManager::SetLimitedDataPreference(int32 Value)
+{
+	// Not implemented yet, as it is not used.
+}
+
 void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 {
 	UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("ActivatePendingRequests called"));

@@ -1622,6 +1622,11 @@ public:
 	{
 		return ENetworkConnectionType::Unknown;
 	}
+	
+	static bool IsDataSavingNetworkConnection()
+	{
+		return false;
+	}
 
 	static void EnsureNetworkIfNecessary()	{}
 

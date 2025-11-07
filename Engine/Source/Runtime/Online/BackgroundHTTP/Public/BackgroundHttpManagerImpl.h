@@ -45,6 +45,7 @@ public:
 	
 	BACKGROUNDHTTP_API virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void SetCellularPreference(int32 Value) override {}
+	virtual void SetLimitedDataPreference(int32 Value) override {}
 	
 	//FTSTickerObjectBase implementation
 	BACKGROUNDHTTP_API virtual bool Tick(float DeltaTime) override;

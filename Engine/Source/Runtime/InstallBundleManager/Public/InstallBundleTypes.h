@@ -253,6 +253,7 @@ enum class EInstallBundleRequestFlags : uint32
 	AsyncMount										= (1 << 7),
 	UpdateBundleReports								= (1 << 8), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
 	ExplicitUpdateList								= (1 << 9),
+	CheckForLimitedDataUsage						= (1 << 10),
 	Defaults										= None,
 };
 ENUM_CLASS_FLAGS(EInstallBundleRequestFlags)
@@ -279,9 +280,10 @@ ENUM_CLASS_FLAGS(EInstallBundleReleaseRequestFlags)
 enum class EInstallBundlePauseFlags : uint32
 {
 	None = 0,
-	OnCellularNetwork = (1 << 0),
+	OnCellularNetwork    = (1 << 0),
 	NoInternetConnection = (1 << 1),
-	UserPaused = (1 << 2)
+	UserPaused           = (1 << 2),
+	OnLimitedDataNetwork = (1 << 3)
 };
 ENUM_CLASS_FLAGS(EInstallBundlePauseFlags);
 

@@ -77,6 +77,11 @@ void FApplePlatformBackgroundHttpManager::SetCellularPreference(int32 Value)
 	FBackgroundURLSessionHandler::AllowCellular(Value > 0);
 }
 
+void FApplePlatformBackgroundHttpManager::SetLimitedDataPreference(int32 Value)
+{
+	FBackgroundURLSessionHandler::AllowConstrained(Value > 0);
+}
+
 bool FApplePlatformBackgroundHttpManager::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FApplePlatformBackgroundHttpManager_Tick);

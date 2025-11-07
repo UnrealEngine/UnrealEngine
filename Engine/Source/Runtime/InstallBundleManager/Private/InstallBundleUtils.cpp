@@ -88,6 +88,9 @@ namespace InstallBundleUtil
 		if (EnumHasAnyFlags(Flags, EInstallBundlePauseFlags::OnCellularNetwork))
 			return TEXT("OnCellularNetwork");
 
+		if (EnumHasAnyFlags(Flags, EInstallBundlePauseFlags::OnLimitedDataNetwork))
+			return TEXT("OnLimitedDataNetwork");
+
 		return TEXT("");
 	}
 

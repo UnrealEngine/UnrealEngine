@@ -97,6 +97,7 @@ namespace UE::FIOSPlatformMisc
 	static nw_path_monitor_t PathMonitor = nullptr;
 	static nw_path_t CachedNetworkPath = nullptr;
 	static ENetworkConnectionType LastReportedNetworkType = ENetworkConnectionType::Unknown;
+	static ::FIOSPlatformMisc::FNetworkConnectionCharacteristics CachedConnectionCharacteristics;
 
 	static TMulticastDelegate<void(::FIOSPlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy> OnNetworkConnectionCharacteristicsChanged;
 
@@ -116,6 +117,7 @@ namespace UE::FIOSPlatformMisc
 		// callback below. However, we just used it, so:
 		nw_release(InPath);
 
+		CachedConnectionCharacteristics = Details;
 		OnNetworkConnectionCharacteristicsChanged.Broadcast(Details);
 	}
 
@@ -1882,6 +1884,16 @@ ENetworkConnectionType FIOSPlatformMisc::GetNetworkConnectionType()
 
 	ensure(ConnectionType.IsSet());
 	return ConnectionType.GetValue();
+}
+
+bool FIOSPlatformMisc::IsDataSavingNetworkConnection()
+{
+	return GetNetworkConnectionCharacteristics().bIsConstrained;
+}
+
+FIOSPlatformMisc::FNetworkConnectionCharacteristics FIOSPlatformMisc::GetNetworkConnectionCharacteristics()
+{
+	return UE::FIOSPlatformMisc::CachedConnectionCharacteristics;
 }
 
 bool FIOSPlatformMisc::HasActiveWiFiConnection()

@@ -25,6 +25,7 @@ public:
 	virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void SetCellularPreference(int32 Value) override;
+	virtual void SetLimitedDataPreference(int32 Value) override;
 	virtual bool IsGenericImplementation() const override { return false; }
 	virtual bool Tick(float DeltaTime) override;
 
