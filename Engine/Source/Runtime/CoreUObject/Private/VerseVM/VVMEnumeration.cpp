@@ -54,9 +54,10 @@ void VEnumeration::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 
 TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
+	// Ignore the final enumerator, which is the MAX error sentinel used when serializing unrecognized enumerator names.
 	TArray<TSharedPtr<FJsonValue>> Values;
-	Values.Reserve(NumEnumerators);
-	for (int32 Index = 0; Index < NumEnumerators; ++Index)
+	Values.Reserve(NumEnumerators - 1);
+	for (int32 Index = 0; Index < NumEnumerators - 1; ++Index)
 	{
 		Values.Emplace(MakeShared<FJsonValueString>(Enumerators[Index]->GetName()->AsString()));
 	}
@@ -151,8 +152,9 @@ void VEnumeration::Prepare(const FInitOrValidateUVerseEnum& InitOrValidate)
 	Name.Append(TEXT("::"));
 	int NamePrefix = Name.Len();
 
+	// Ignore the final enumerator, which is the MAX error sentinel that also exists implicitly in UEnums.
 	TArray<TPair<FName, int64>> NameValuePairs;
-	for (int32 Index = 0; Index < NumEnumerators; ++Index)
+	for (int32 Index = 0; Index < NumEnumerators - 1; ++Index)
 	{
 		VEnumerator& Enumerator = *Enumerators[Index].Get();
 		Name.RemoveSuffix(Name.Len() - NamePrefix);

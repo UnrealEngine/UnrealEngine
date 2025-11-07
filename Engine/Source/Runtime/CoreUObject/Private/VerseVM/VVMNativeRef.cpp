@@ -237,12 +237,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 		VEnumeration* Enumeration = VerseEnum->Enumeration.Get();
 		V_DIE_UNLESS(EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
 		const uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
-		if (*NativeValue < Enumeration->NumEnumerators)
-		{
-			V_RETURN(Enumeration->GetEnumeratorChecked(*NativeValue));
-		}
-		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Enumerator out of range for its enumeration."));
-		return {FOpResult::Error};
+		V_RETURN(Enumeration->GetEnumeratorChecked(*NativeValue));
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
