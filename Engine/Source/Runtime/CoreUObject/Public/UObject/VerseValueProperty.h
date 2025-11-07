@@ -205,6 +205,7 @@ public:
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 
 	COREUOBJECT_API virtual void PostDuplicate(const FField& InField) override;
+	COREUOBJECT_API virtual EPropertyVisitorControlFlow Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const override;
 
 #if WITH_EDITORONLY_DATA
 	// For conversion from uncooked BPVM data during deserialization.

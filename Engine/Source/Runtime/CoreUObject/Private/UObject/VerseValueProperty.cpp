@@ -103,6 +103,135 @@ void FVRestValueProperty::PostDuplicate(const FField& InField)
 	Super::PostDuplicate(InField);
 }
 
+namespace
+{
+AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContext Context, bool bTransactional, FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc, Verse::VValue Value)
+{
+	EPropertyVisitorControlFlow RetVal = EPropertyVisitorControlFlow::StepInto;
+
+	if (UObject* Object = Value.ExtractUObject())
+	{
+		auto VisitObject = [&] AUTORTFM_ENABLE {
+			FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(Object);
+			RetVal = Object->GetClass()->Visit(SubContext, InFunc);
+		};
+		if (bTransactional)
+		{
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close(VisitObject);
+			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+		else
+		{
+			VisitObject();
+		}
+	}
+	else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
+	{
+		UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
+		void* PropertyData = NativeStruct->GetStruct();
+		auto VisitStruct = [&] AUTORTFM_ENABLE {
+			FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(PropertyData);
+			RetVal = ScriptStruct->Visit(SubContext, InFunc);
+		};
+		if (bTransactional)
+		{
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close(VisitStruct);
+			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+		else
+		{
+			VisitStruct();
+		}
+	}
+	else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
+	{
+		Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
+		for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
+		{
+			Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
+			V_DIE_UNLESS(LoadResult.IsReturn());
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, LoadResult.Value);
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+	}
+	else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
+	{
+		for (int32 Index = 0; Index < Array->Num(); ++Index)
+		{
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Array->GetValue(Index));
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+	}
+	else if (Verse::VMapBase* Map = Value.DynamicCast<Verse::VMapBase>())
+	{
+		for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
+		{
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Pair.Key);
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Pair.Value);
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+	}
+	else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
+	{
+		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Option->GetValue());
+	}
+	else if (Verse::VFunction* Function = Value.DynamicCast<Verse::VFunction>())
+	{
+		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Function->Self.Get());
+	}
+	else if (Verse::VNativeFunction* NativeFunction = Value.DynamicCast<Verse::VNativeFunction>())
+	{
+		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, NativeFunction->Self.Get());
+	}
+	return RetVal;
+}
+}
+
+EPropertyVisitorControlFlow FVRestValueProperty::Visit(FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const
+{
+	VisitorContext.Path.Top().bContainsInnerProperties = true;
+
+	EPropertyVisitorControlFlow RetVal = Super::Visit(VisitorContext, InFunc);
+
+	if (RetVal == EPropertyVisitorControlFlow::StepInto)
+	{
+		const bool bTransactional = AutoRTFM::IsClosed();
+		AutoRTFM::Open([&] {
+			Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+
+			Verse::VRestValue& Slot = TTypeFundamentals::GetPropertyValuePtr(VisitorContext.Data.PropertyData)[0];
+			Verse::VValue Value = Slot.Get(Context);
+			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
+			{
+				Value = Ref->Get(Context);
+			}
+
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Value);
+		});
+	}
+	return RetVal;
+}
+
 #if WITH_EDITORONLY_DATA
 
 Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
@@ -302,10 +431,8 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 
 namespace
 {
-Verse::FOpResult InstancePropertyValueTransactionally(FObjectInstancingGraph* InstanceGraph, UObject* SourceComponent, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner)
+AUTORTFM_DISABLE Verse::FOpResult InstancePropertyValueTransactionally(FObjectInstancingGraph* InstanceGraph, UObject* SourceComponent, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	UObject* Result = nullptr;
 	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
 		Result = InstanceGraph->InstancePropertyValue(SourceComponent, CurrentValue, Owner);
@@ -317,20 +444,16 @@ Verse::FOpResult InstancePropertyValueTransactionally(FObjectInstancingGraph* In
 	V_RETURN(Result);
 }
 
-bool InstanceSubobjectTemplatesTransactionally(UStruct* Struct, TNotNull<void*> Data, const void* DefaultData, const UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
+AUTORTFM_DISABLE bool InstanceSubobjectTemplatesTransactionally(UStruct* Struct, TNotNull<void*> Data, const void* DefaultData, const UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
 		Struct->InstanceSubobjectTemplates(Data, DefaultData, DefaultStruct, Owner, InstanceGraph);
 	});
 	return Status == AutoRTFM::EContextStatus::OnTrack;
 }
 
-Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransactional, bool bMutable, Verse::VValue Value, Verse::VValue DefaultValue, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
+AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransactional, bool bMutable, Verse::VValue Value, Verse::VValue DefaultValue, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	if (UObject* NativeObject = Value.ExtractUObject())
 	{
 		if (bTransactional)
