@@ -962,7 +962,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
 
 	// We always need to cache at least 2 frames - current and the future frame.
-	const int32 MinNumberOfFramesToLoad = 2;
+	constexpr int32 MinNumberOfFramesToLoad = 2;
 
 	// Are we using the smart cache?
 	if (SmartCacheSettings.bIsEnabled)
@@ -982,13 +982,23 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	{
 		const SIZE_T DesiredCacheSize = Settings->CacheSizeGB * 1024 * 1024 * 1024;
 		const SIZE_T CacheSize = FMath::Clamp(DesiredCacheSize, (SIZE_T)0, (SIZE_T)Stats.AvailablePhysical);
+		const int32 NumImages = GetNumImages();
+		const int32 MaxFramesToLoad = FMath::Min((int32)(CacheSize / UncompressedSize), NumImages);
+		const int32 MinFramesToLoad = FMath::Min(MinNumberOfFramesToLoad, NumImages);
 
-		const int32 MaxFramesToLoad = (int32)(CacheSize / UncompressedSize);
-		int32 NumImages = GetNumImages();
-		int32 MinFrames = FMath::Min(MinNumberOfFramesToLoad, NumImages);
-		NumFramesToLoad = FMath::Clamp(MaxFramesToLoad, MinFrames, NumImages);
+		if (Settings->bEnablePrecachingTimeInterval)
+		{
+			// Desired number of frames specified by a time interval, clamped by the max desired size.
+			NumFramesToLoad = FMath::Clamp(Settings->PrecachingTimeInterval / SequenceFrameRate.AsInterval(), MinFramesToLoad, MaxFramesToLoad);
+		}
+		else
+		{
+			// Desired number of frames specified by the max desired size.
+			NumFramesToLoad = FMath::Max(MaxFramesToLoad, MinFramesToLoad);
+		}
+
+		// Apply look ahead/behind ratio.
 		const float LoadBehindScale = FMath::Clamp(Settings->CacheBehindPercentage, 0.0f, 100.0f) / 100.0f;
-
 		NumLoadBehind = (int32)(LoadBehindScale * NumFramesToLoad);
 		NumLoadAhead = FMath::CeilToInt32((1.0f - LoadBehindScale) * NumFramesToLoad);
 	}
