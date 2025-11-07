@@ -104,6 +104,7 @@ namespace uba
 		u32 InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset);
 		u32	InternalExitProcess(bool cancel);
 		void InternalLogLine(bool printInSession, TString&& line, LogEntryType logType);
+		void InternalDestroyEvents();
 		void WaitForParent();
 		void WaitForChildrenExit();
 		bool CancelWithError(bool dummy = true);

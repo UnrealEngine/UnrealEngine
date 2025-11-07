@@ -135,25 +135,51 @@ namespace uba
 		return fa.Close();
 	}
 
+	#if !PLATFORM_WINDOWS
+	SharedEvent& CreateSharedEvent(u8* mem, u32 index)
+	{
+		if (UseSemaphoreForSharedEvents())
+			return *new SharedEvent();
+		else
+			return *(mem ? (new (mem + sizeof(SharedEvent)*index) SharedEvent) : (SharedEvent*)nullptr);
+	}
+	#endif
+
 	ProcessImpl::ProcessImpl(Session& session, u32 id, ProcessImpl* parent, bool detourEnabled)
 	:	m_session(session)
 	,	m_parentProcess(parent)
 	,	m_id(id)
 	,	m_comMemory(detourEnabled ? m_session.m_processCommunicationAllocator.Alloc(TC("")) : FileMappingAllocator::Allocation())
 		#if !PLATFORM_WINDOWS
-	,	m_cancelEvent(*(m_comMemory.memory ? (new (m_comMemory.memory) SharedEvent) : (SharedEvent*)nullptr))
-	,	m_writeEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(SharedEvent)) SharedEvent) : (SharedEvent*)nullptr))
-	,	m_readEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(SharedEvent)*2) SharedEvent) : (SharedEvent*)nullptr))
+	,	m_cancelEvent(CreateSharedEvent(m_comMemory.memory, 0))
+	,	m_writeEvent(CreateSharedEvent(m_comMemory.memory, 1))
+	,	m_readEvent(CreateSharedEvent(m_comMemory.memory, 2))
 		#endif
 	,	m_detourEnabled(detourEnabled)
 	,	m_shared(parent ? parent->m_shared : *new Shared)
 	{
-		if (m_comMemory.memory)
+		if (!m_comMemory.memory)
+			return;
+
+		#if !PLATFORM_WINDOWS
+		if (UseSemaphoreForSharedEvents())
 		{
-			m_cancelEvent.Create(true);
-			m_writeEvent.Create(false);
-			m_readEvent.Create(false);
+			StringBuffer<256> name;
+			name.Append(TCV("uba")).AppendValue(m_comMemory.handle.uid).Append('_').AppendValue(m_comMemory.offset);
+			u64 len = name.count;
+			name.Append("_cancel");
+			m_cancelEvent.Create(name.data, true);
+			name.Resize(len).Append("_read");
+			m_writeEvent.Create(name.data, true);
+			name.Resize(len).Append("_write");
+			m_readEvent.Create(name.data, true);
+			return;
 		}
+		#endif
+
+		m_cancelEvent.Create(true);
+		m_writeEvent.Create(false);
+		m_readEvent.Create(false);
 	}
 
 	ProcessImpl::~ProcessImpl()
@@ -172,11 +198,7 @@ namespace uba
 
 		if (m_comMemory.memory)
 		{
-			#if !PLATFORM_WINDOWS
-			m_cancelEvent.~SharedEvent();
-			m_writeEvent.~SharedEvent();
-			m_readEvent.~SharedEvent();
-			#endif
+			InternalDestroyEvents();
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
 		}
 
@@ -539,8 +561,11 @@ namespace uba
 		u8* comMemory = m_comMemory.memory;
 		u64 comMemorySize = CommunicationMemSize;
 		#if !PLATFORM_WINDOWS
-		comMemory += sizeof(SharedEvent) * 3;
-		comMemorySize -= sizeof(SharedEvent) * 3;
+		if (!UseSemaphoreForSharedEvents())
+		{
+			comMemory += sizeof(SharedEvent) * 3;
+			comMemorySize -= sizeof(SharedEvent) * 3;
+		}
 		#endif
 
 		u32 retryCount = 0; // Do not allow retry
@@ -688,9 +713,7 @@ namespace uba
 		{
 			#if !PLATFORM_WINDOWS
 			SCOPED_FUTEX(m_comMemoryLock, lock);
-			m_cancelEvent.~SharedEvent();
-			m_writeEvent.~SharedEvent();
-			m_readEvent.~SharedEvent();
+			InternalDestroyEvents();
 			#endif
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
 			m_comMemory = {};
@@ -2307,6 +2330,24 @@ namespace uba
 	{
 		m_session.DevirtualizeString(line, m_startInfo.rootsHandle, true, TC("LogLine"));
 		LogLine(printInSession, std::move(line), logType);
+	}
+
+	void ProcessImpl::InternalDestroyEvents()
+	{
+		#if !PLATFORM_WINDOWS
+		if (UseSemaphoreForSharedEvents())
+		{
+			delete &m_cancelEvent;
+			delete &m_writeEvent;
+			delete &m_readEvent;
+		}
+		else
+		{
+			m_cancelEvent.~SharedEvent();
+			m_writeEvent.~SharedEvent();
+			m_readEvent.~SharedEvent();
+		}
+		#endif
 	}
 
 #if !PLATFORM_WINDOWS

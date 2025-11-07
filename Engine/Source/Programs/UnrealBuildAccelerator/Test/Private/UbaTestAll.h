@@ -40,6 +40,7 @@ namespace uba
 		UBA_TEST(TestRemoteStorageStore2) \
 		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestSharedEvents) \
+		UBA_TEST(TestSharedEvents2) \
 		UBA_TEST(TestDetouredTestApp) \
 		UBA_TEST(TestRemoteDetouredTestApp) \
 		UBA_TEST(TestCompactPathTable) \

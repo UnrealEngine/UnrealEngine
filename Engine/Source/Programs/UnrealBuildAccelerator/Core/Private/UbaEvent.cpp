@@ -8,6 +8,7 @@
 #if !PLATFORM_WINDOWS
 #include <sys/time.h>
 #include <new>
+#include <semaphore.h>
 #endif
 
 #define UBA_TEST_WAIT_QUALITY 0
@@ -17,6 +18,19 @@ namespace uba
 #if !PLATFORM_WINDOWS
 
 	u64 GetMonoticTimeNs();
+
+	inline u64 ToNanoSeconds(const struct timespec& ts)
+	{
+		return u64(ts.tv_sec)*1'000'000'000 + ts.tv_nsec;
+	}
+
+	inline struct timespec ToTimeSpecFromNano(u64 nanoSeconds)
+	{
+		struct timespec ts;
+		ts.tv_sec = nanoSeconds / 1'000'000'000;
+		ts.tv_nsec = nanoSeconds % 1'000'000'000;
+		return ts;
+	}
 
 	struct EventImpl
 	{
@@ -152,19 +166,6 @@ namespace uba
 			UnlockEventMutex();
 		}
 
-		inline u64 ToNanoSeconds(const struct timespec& ts)
-		{
-			return u64(ts.tv_sec)*1'000'000'000 + ts.tv_nsec;
-		}
-
-		inline struct timespec ToTimeSpec(u64 nanoSeconds)
-		{
-			struct timespec ts;
-			ts.tv_sec = nanoSeconds / 1'000'000'000;
-			ts.tv_nsec = nanoSeconds % 1'000'000'000;
-			return ts;
-		}
-
 		bool IsCreated()
 		{
 			return m_initialized;
@@ -227,11 +228,11 @@ namespace uba
 					else  // timed wait.
 					{
 #if PLATFORM_MAC
-						struct timespec timeout = ToTimeSpec(timeoutNs);
+						struct timespec timeout = ToTimeSpecFromNano(timeoutNs);
 						int rc = pthread_cond_timedwait_relative_np(&m_condition, &m_mutex, &timeout); // unlocks Mutex while blocking...
 						UBA_ASSERTF((rc == 0) || (rc == ETIMEDOUT), "pthread_cond_timedwait_relative_np failed"); (void)rc;
 #else
-						struct timespec timeout = ToTimeSpec(startTimeNs + timeoutNs);
+						struct timespec timeout = ToTimeSpecFromNano(startTimeNs + timeoutNs);
 						int rc = pthread_cond_timedwait(&m_condition, &m_mutex, &timeout); // unlocks Mutex while blocking...
 						UBA_ASSERTF((rc == 0) || (rc == ETIMEDOUT), "pthread_cond_timedwait failed"); (void)rc;
 #endif
@@ -260,7 +261,7 @@ namespace uba
 		bool GetManualReset() { return m_manualReset; }
 		void ResetManualReset(bool mr) {}
 
-
+		// Must be first!
 		EventImpl* next;
 
 	private:
@@ -284,6 +285,114 @@ namespace uba
 			int res = pthread_mutex_unlock(&m_mutex);
 			UBA_ASSERTF(res == 0, "pthread_mutex_unlock failed (error code %i)", res);
 		}
+	};
+
+	class SemaphoreEvent
+	{
+	public:
+		~SemaphoreEvent()
+		{
+			if (m_snd)
+				Destroy();
+		}
+
+		bool Create(const tchar* name, bool isOwner)
+		{
+			UBA_ASSERT(!m_snd);
+
+			StringBuffer<> n1(name);
+			StringBuffer<> n2(name);
+			n1.Append(TCV("_cl"));
+			n2.Append(TCV("_sv"));
+		
+			const tchar* sndName = n1.data;
+			const tchar* rvcName = n2.data;
+			int flags = 0;
+			mode_t mode = 0600;
+
+			if (isOwner)
+			{
+				flags |= O_CREAT;
+				sndName = n2.data;
+				rvcName = n1.data;
+				m_name = strdup(name);
+				m_isOwner = true;
+			};
+
+			m_snd = sem_open(sndName, flags, mode, 0);
+			m_rsv = sem_open(rvcName, flags, mode, 0);
+
+			UBA_ASSERTF(m_snd != SEM_FAILED, "sem_open failed");
+			UBA_ASSERTF(m_rsv != SEM_FAILED, "sem_open failed");
+
+			return true;
+		}
+
+		void Destroy()
+		{
+			sem_close((sem_t*)m_snd);
+			m_snd = nullptr;
+
+			sem_close((sem_t*)m_rsv);
+			m_rsv = nullptr;
+
+			if (m_isOwner)
+			{
+				StringBuffer<> n1(m_name);
+				StringBuffer<> n2(m_name);
+				n1.Append(TCV("_cl"));
+				n2.Append(TCV("_sv"));
+				sem_unlink(n1.data);
+				sem_unlink(n2.data);
+				free(m_name);
+				m_isOwner = false;
+			}
+		}
+
+		void Set()
+		{
+			if (!sem_post((sem_t*)m_snd))
+				return;
+			UBA_ASSERTF(false, "sem_post failed");
+		}
+
+		bool IsSet(u32 timeoutMs = ~0u)
+		{
+			if (timeoutMs == ~0u)
+			{
+				while (sem_wait((sem_t*)m_rsv) == -1)
+				{
+					if (errno == EINTR)
+						continue;
+					UBA_ASSERTF(false, "sem_wait failed");
+				}
+				return errno == 0;
+			}
+
+			u64 timeoutNs = u64(timeoutMs) * 1'000'000;
+
+			struct timespec now;
+			clock_gettime(CLOCK_REALTIME, &now);
+
+			struct timespec absTime = ToTimeSpecFromNano(ToNanoSeconds(now) + timeoutNs);
+
+			while (sem_timedwait((sem_t*)m_rsv, &absTime) == -1)
+			{
+				if (errno == EINTR)
+					continue;
+				if (errno == ETIMEDOUT)
+					return false;
+				UBA_ASSERTF(false, "sem_wait failed");
+			}
+			return true;
+		}
+
+	private:
+		u8 m_dummy; // This is to map into SharedEvent under the hood
+		void* m_snd = nullptr;
+		void* m_rsv = nullptr;
+		tchar* m_name = nullptr;
+		bool m_isOwner = false;
 	};
 
 #else
@@ -397,56 +506,76 @@ namespace uba
 #if !PLATFORM_WINDOWS
 	SharedEvent::SharedEvent()
 	{
+		*((u8*)m_data) = 0;
 		static_assert(sizeof(m_data) >= sizeof(EventImpl));
-		new (m_data) EventImpl();
-	}
-
-	SharedEvent::SharedEvent(bool manualReset)
-	{
-		new (m_data) EventImpl();
-		Create(manualReset);
+		static_assert(sizeof(m_data) >= sizeof(SemaphoreEvent));
 	}
 
 	SharedEvent::~SharedEvent()
 	{
 		Destroy();
-		((EventImpl&)m_data).~EventImpl();
 	}
 
 	bool SharedEvent::Create(bool manualReset)//, bool shared)
 	{
+		UBA_ASSERT(*((u8*)m_data) == 0);
+		new (m_data) EventImpl();
+		UBA_ASSERT(*((u8*)m_data) == 0);
+		*((u8*)m_data) = 1;
 		return ((EventImpl&)m_data).Create(manualReset, true);
+	}
+
+	bool SharedEvent::Create(const tchar* name, bool isOwner)
+	{
+		UBA_ASSERT(*((u8*)m_data) == 0);
+		new (m_data) SemaphoreEvent();
+		*((u8*)m_data) = 2;
+		return ((SemaphoreEvent&)m_data).Create(name, isOwner);
 	}
 
 	void SharedEvent::Destroy()
 	{
-		((EventImpl&)m_data).Destroy();
+		if (*((u8*)m_data) == 0)
+			return;
+
+		if (IsSemaphore())
+		{
+			((SemaphoreEvent&)m_data).Destroy();
+			((SemaphoreEvent&)m_data).~SemaphoreEvent();
+		}
+		else
+		{
+			((EventImpl&)m_data).Destroy();
+			((EventImpl&)m_data).~EventImpl();
+		}
+		*((u8*)m_data) = 0;
 	}
 
 	void SharedEvent::Set()
 	{
-		((EventImpl&)m_data).Set();
-	}
+		if (*((u8*)m_data) == 0)
+			return;
 
-	void SharedEvent::Reset()
-	{
-		((EventImpl&)m_data).Reset();
-	}
-
-	bool SharedEvent::IsCreated()
-	{
-		return ((EventImpl&)m_data).IsCreated();
+		if (IsSemaphore())
+			((SemaphoreEvent&)m_data).Set();
+		else
+			((EventImpl&)m_data).Set();
 	}
 
 	bool SharedEvent::IsSet(u32 timeOutMs)
 	{
-		return ((EventImpl&)m_data).IsSet(timeOutMs);
+		if (*((u8*)m_data) == 0)
+			return false;
+
+		if (IsSemaphore())
+			return ((SemaphoreEvent&)m_data).IsSet(timeOutMs);
+		else
+			return ((EventImpl&)m_data).IsSet(timeOutMs);
 	}
 
-	void* SharedEvent::GetHandle()
+	bool SharedEvent::IsSemaphore()
 	{
-		UBA_ASSERTF(false, "Event::GetHandle not available");
-		return 0;
+		return *((u8*)m_data) == 2;
 	}
 #endif
 }

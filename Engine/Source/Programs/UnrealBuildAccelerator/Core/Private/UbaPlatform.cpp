@@ -692,6 +692,11 @@ namespace uba
 		out.Append(TCV("/uba_")).AppendHex(uid);
 	}
 
+	bool UseSemaphoreForSharedEvents()
+	{
+		return false;
+	}
+
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb)
 	{
 	#if PLATFORM_MAC

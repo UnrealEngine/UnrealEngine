@@ -87,16 +87,13 @@ namespace uba
 	}
 
 	template<class EventType>
-	bool TestEventsImpl(LoggerWithWriter& logger, const StringBufferBase& rootDir, EventType& ev)
+	bool TestEventsImpl(LoggerWithWriter& logger, const StringBufferBase& rootDir, EventType& ev, EventType& ev2)
 	{
-		if (!ev.Create(true))
-			return logger.Error(TC("Failed to create event"));
-
 		Thread t([&]()
 			{
 				Sleep(500);
 				//logger.Info(TC("Setting event"));
-				ev.Set();
+				ev2.Set();
 				Sleep(500);
 				return true;
 			});
@@ -120,8 +117,8 @@ namespace uba
 
 		#if 0 // Long time test... disabled by default
 		u64 time = GetTime();
-		EventType ev2(true);
-		ev2.IsSet(10 * 60 * 1000);
+		EventType longEv(true);
+		longEv.IsSet(10 * 60 * 1000);
 		if (TimeToMs((GetTime() - time) < 9 * 60 * 1000))
 			return logger.Error(TC("Event timeout was way too fast"));
 		#endif
@@ -131,7 +128,9 @@ namespace uba
 	bool TestEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		Event ev;
-		if (!TestEventsImpl(logger, rootDir, ev))
+		if (!ev.Create(true))
+			return logger.Error(TC("Failed to create event"));
+		if (!TestEventsImpl(logger, rootDir, ev, ev))
 			return false;
 		return true;
 	}
@@ -143,10 +142,25 @@ namespace uba
 		mappingBuffer.AddTransient(TC("Temp"), false);
 		MappedView view = mappingBuffer.AllocAndMapView(MappedView_Transient, 1024, 1, TC("Foo"));
 		SharedEvent* ev = new (view.memory) SharedEvent();
-		if (!TestEventsImpl(logger, rootDir, *ev))
+		if (!ev->Create(true))
+			return logger.Error(TC("Failed to create event"));
+		if (!TestEventsImpl(logger, rootDir, *ev, *ev))
 			return false;
 		ev->~SharedEvent();
 		mappingBuffer.UnmapView(view, TC("Foo"));
+		#endif
+		return true;
+	}
+
+	bool TestSharedEvents2(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+		#if !PLATFORM_WINDOWS
+		SharedEvent ev;
+		ev.Create("uba_tse", true);
+		SharedEvent ev2;
+		ev2.Create("uba_tse", false);
+		if (!TestEventsImpl(logger, rootDir, ev, ev2))
+			return false;
 		#endif
 		return true;
 	}

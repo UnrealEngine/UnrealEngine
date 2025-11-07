@@ -77,10 +77,30 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		return;
 	}
 
-	g_cancelEvent = ((SharedEvent*)rptr);
-	g_readEvent = ((SharedEvent*)rptr) + 1;
-	g_writeEvent = ((SharedEvent*)rptr) + 2;
-	g_messageMappingMem = rptr + sizeof(SharedEvent) * 3;
+	g_messageMappingMem = rptr;
+
+	if (UseSemaphoreForSharedEvents())
+	{
+		StringBuffer<256> name;
+		name.Append(TCV("uba")).AppendValue(comIdUid).Append('_').AppendValue(comIdOffset);
+		u64 len = name.count;
+		g_cancelEvent = new SharedEvent();
+		name.Append("_cancel");
+		g_cancelEvent->Create(name.data, false);
+		g_readEvent = new SharedEvent();
+		name.Resize(len).Append("_read");
+		g_readEvent->Create(name.data, false);
+		g_writeEvent = new SharedEvent();
+		name.Resize(len).Append("_write");
+		g_writeEvent->Create(name.data, false);
+	}
+	else
+	{
+		g_cancelEvent = ((SharedEvent*)rptr);
+		g_readEvent = ((SharedEvent*)rptr) + 1;
+		g_writeEvent = ((SharedEvent*)rptr) + 2;
+		g_messageMappingMem += sizeof(SharedEvent) * 3;
+	}
 
 	AddExceptionHandler();
 	InitMemory();
@@ -103,7 +123,17 @@ void CloseCom()
 {
 	if (g_comFd == -1)
 		return;
-	void* mem = g_cancelEvent;
+	void* mem = g_messageMappingMem;
+	if (UseSemaphoreForSharedEvents())
+	{
+		delete g_cancelEvent;
+		delete g_readEvent;
+		delete g_writeEvent;
+	}
+	else
+	{
+		mem = g_cancelEvent;
+	}
 	g_cancelEvent = nullptr;
 	g_readEvent = nullptr;
 	g_writeEvent = nullptr;
