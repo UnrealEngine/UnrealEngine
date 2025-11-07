@@ -26,6 +26,6 @@ FRigUnit_DebugDrawTrajectory_Execute()
 	// into a module component that can be used to access GT data where needed. 
 	UAnimNextComponent* Component = Cast<UAnimNextComponent>(ModuleInstance->GetObject());
 
-	UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, Component, LogPoseSearch, ELogVerbosity::Display, DebugThickness, DebugOffset);
+	UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, Component, LogPoseSearch, ELogVerbosity::Display, DebugThickness, DebugOffset, DisplayVelocity);
 #endif
 }

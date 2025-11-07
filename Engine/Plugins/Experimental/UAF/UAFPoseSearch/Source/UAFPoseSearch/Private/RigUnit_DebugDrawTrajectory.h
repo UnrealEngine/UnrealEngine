@@ -35,6 +35,10 @@ struct FRigUnit_DebugDrawTrajectory: public FRigUnit_AnimNextBase
 	UPROPERTY(EditAnywhere, Category = "Debug Draw - Trajectory", meta = (Input))
 	bool Enabled = false;
 
+	// Whether to display the velocity of the samples in on screen text
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Trajectory", meta = (Input))
+	bool DisplayVelocity = false;
+
 	// The execution result
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;

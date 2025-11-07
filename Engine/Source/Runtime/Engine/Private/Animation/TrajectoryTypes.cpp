@@ -164,7 +164,7 @@ void UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(const FTransformT
 	}
 }
 
-void UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(const FTransformTrajectory& Trajectory, const UObject* Owner, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const float DebugThickness, float HeightOffset)
+void UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(const FTransformTrajectory& Trajectory, const UObject* Owner, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const float DebugThickness, float HeightOffset, bool bDisplayVelocity)
 {
 #if ENABLE_VISUAL_LOG
 
@@ -194,7 +194,19 @@ void UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(const FTransformT
 
 			const bool IsPast = Trajectory.Samples[Index].TimeInSeconds <= 0.f;
 
-			CurrentEntry->AddSegment(Pos, Pos + X * Scale, Category.GetCategoryName(), Verbosity, IsPast ? FColor::Red : FColor::Blue, TEXT(""), DebugThickness);
+			FVector Velocity = FVector::ZeroVector;
+			FString VelocityDebugStr;
+			if (Index > 0 && bDisplayVelocity)
+			{
+				float DeltaTime = Trajectory.Samples[Index].TimeInSeconds - Trajectory.Samples[Index - 1].TimeInSeconds;
+				if (DeltaTime > 0.f)
+				{
+					Velocity = (Trajectory.Samples[Index].Position - Trajectory.Samples[Index - 1].Position) / DeltaTime;
+					VelocityDebugStr = FString::Printf(TEXT("Velocity: %.3f"), Velocity.Size());
+				}
+			}
+
+			CurrentEntry->AddSegment(Pos, Pos + X * Scale, Category.GetCategoryName(), Verbosity, IsPast ? FColor::Red : FColor::Blue, VelocityDebugStr, DebugThickness);
 			CurrentEntry->AddSegment(Pos, Pos + Y * Scale, Category.GetCategoryName(), Verbosity, IsPast ? FColor::Orange : FColor::Turquoise, TEXT(""), DebugThickness);
 
 			if (Index == LastIndex)
