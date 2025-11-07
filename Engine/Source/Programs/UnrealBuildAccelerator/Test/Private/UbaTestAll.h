@@ -38,6 +38,7 @@ namespace uba
 		UBA_TEST(TestRemoteStorageStore) \
 		UBA_TEST(TestRemoteStorageFetch) \
 		UBA_TEST(TestRemoteStorageStore2) \
+		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestSharedEvents) \
 		UBA_TEST(TestDetouredTestApp) \
 		UBA_TEST(TestRemoteDetouredTestApp) \
@@ -52,7 +53,6 @@ namespace uba
 		UBA_TEST(TestRegisterChanges) \
 		UBA_TEST(TestRegisterChangesRemote) \
 		UBA_TEST(TestDetouredClang) \
-		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestRemoteDirectoryTable) \
 		UBA_TEST(TestThreads) \
 		UBA_TEST(TestImageDigestStream) \
