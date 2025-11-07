@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using EpicGames.Horde.Compute;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using EpicGames.Core;
+using EpicGames.Horde.Compute;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool

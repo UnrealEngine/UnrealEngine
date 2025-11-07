@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.IO;
 using System.Diagnostics;
-using System.Text.RegularExpressions;
+using System.IO;
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;

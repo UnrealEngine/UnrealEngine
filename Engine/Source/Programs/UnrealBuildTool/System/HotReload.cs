@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,6 +8,9 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool

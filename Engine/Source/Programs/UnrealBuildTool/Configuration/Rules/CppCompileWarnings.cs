@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using UnrealBuildTool.Configuration.CompileWarnings;
 
 namespace UnrealBuildTool

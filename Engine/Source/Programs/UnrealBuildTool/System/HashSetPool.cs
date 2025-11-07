@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using Microsoft.Extensions.ObjectPool;
 using System;
 using System.Collections.Generic;
+using Microsoft.Extensions.ObjectPool;
 
 namespace UnrealBuildTool;
 
