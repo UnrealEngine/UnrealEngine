@@ -68,6 +68,7 @@ static bool bDebugPropertyPropagation = false;
 
 FSimpleMulticastDelegate FKismetCompilerContext::OnPreCompile;
 FSimpleMulticastDelegate FKismetCompilerContext::OnPostCompile;
+FKismetCompilerContext::FOnPreCompileBlueprint FKismetCompilerContext::OnPreCompileBlueprint;
 
 #define USE_TRANSIENT_SKELETON 0
 
