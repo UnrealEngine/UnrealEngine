@@ -694,7 +694,7 @@ namespace uba
 
 	bool UseSemaphoreForSharedEvents()
 	{
-		return false;
+		return IsRunningDarling();
 	}
 
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb)

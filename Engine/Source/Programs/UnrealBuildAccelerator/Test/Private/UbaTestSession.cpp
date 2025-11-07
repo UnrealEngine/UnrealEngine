@@ -350,9 +350,18 @@ namespace uba
 		const tchar* clangPath = TC("c:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\Llvm\\bin\\clang-cl.exe");
 #elif PLATFORM_MAC
 		StringBuffer<MaxPath> xcodePath;
-		if (!ExecuteCommand(logger, "/usr/bin/xcrun --find clang++", xcodePath))
-			return true;
-		const tchar* clangPath = xcodePath.data;
+		const tchar* clangPath;
+		if (IsRunningDarling())
+		{
+			// xcrun does not work in darling
+			clangPath = "/Volumes/SystemRoot/usr/bin/clang++";
+		}
+		else
+		{
+			if (!ExecuteCommand(logger, "/usr/bin/xcrun --find clang++", xcodePath))
+				return true;
+			clangPath = xcodePath.data;
+		}
 #else
 		const tchar* clangPath = TC("/usr/bin/clang++");
 #endif
@@ -369,10 +378,13 @@ namespace uba
 		args.Append("/Brepro ");
 #elif PLATFORM_MAC
 		StringBuffer<MaxPath> xcodeSDKPath;
-		if (!ExecuteCommand(logger, "xcrun --show-sdk-path", xcodeSDKPath))
-			return true;
-		args.Append("-isysroot ");
-		args.Append(xcodeSDKPath.data).Append(' ');
+		if (!IsRunningDarling())
+		{
+			if (!ExecuteCommand(logger, "xcrun --show-sdk-path", xcodeSDKPath))
+				return true;
+			args.Append("-isysroot ");
+			args.Append(xcodeSDKPath.data).Append(' ');
+		}
 #endif
 		args.Append(TCV("-o code Code.cpp"));
 

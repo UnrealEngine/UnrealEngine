@@ -138,6 +138,8 @@ namespace uba
 	bool TestSharedEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		#if !PLATFORM_WINDOWS
+		if (IsRunningDarling()) // bug in darling, this does not work
+			return true;
 		FileMappingBuffer mappingBuffer(logger);
 		mappingBuffer.AddTransient(TC("Temp"), false);
 		MappedView view = mappingBuffer.AllocAndMapView(MappedView_Transient, 1024, 1, TC("Foo"));
