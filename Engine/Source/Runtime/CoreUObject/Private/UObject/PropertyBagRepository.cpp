@@ -37,6 +37,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPropertyBagRepository, Log, All);
 
 namespace UE
 {
+	static const FName NAME_IsLooseMetadata(ANSITEXTVIEW("IsLoose"));
 
 /** Defined in InstanceDataObjectUtils.cpp */
 void CopyTaggedProperties(const UObject* Source, UObject* Dest);
@@ -830,7 +831,6 @@ const UObject* FPropertyBagRepository::FindInstanceForDataObject(const UObject* 
 // it's no longer needed given that the non-overridden properties won't get saved.
 static void PruneUnknownPropertyTree(FPropertyPathNameTree* UnknownPropertyTree, const UStruct* Struct, const FOverriddenPropertyNode* Overrides)
 {
-	static const FName NAME_IsLooseMetadata(ANSITEXTVIEW("IsLoose"));
 	TArray<FPropertyPathName> PathsToRemove;
 	auto PushPathToRemove = [&PathsToRemove](const FPropertyPathNameSegment& Segment) {
 		FPropertyPathName SubPath;
