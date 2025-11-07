@@ -272,26 +272,17 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 
 		const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
-		// Define a min height. The details view is painted one tick after it was constructed
-		// and resizes the widget. This causes the outer widget to resize, e.g. when shown in 
-		// the modular rig hierarchy tree view, it leaves the tree with a borked scrollbar 
-		// towards the bottom unless the height is defined ahead of time.
-		constexpr float MinHeight = 28.f;
-
 		ChildSlot
 		[
 			SNew(SHorizontalBox)
-
 			+ SHorizontalBox::Slot()
 			.Padding(0)
-			.FillWidth(1.f)
+			.FillWidth(1)
 			[
 				SNew(SVerticalBox)
-
 				+SVerticalBox::Slot()
 				.Padding(0)
-				.FillHeight(1.f)
-				.MinHeight(MinHeight)
+				.FillHeight(1)
 				[
 					DetailsView
 				]
