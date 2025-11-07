@@ -49,28 +49,25 @@ namespace SlateIM
 	void Text(const FStringView& InText, FSlateColor Color, const FTextBlockStyle* TextStyle /*= nullptr*/)
 	{
 		FWidgetScope<STextBlock> Scope;
-		TSharedPtr<STextBlock> TextBlock = Scope.GetWidget();
+		TSharedPtr<STextBlock> TextBlock = Scope.GetOrCreate([&InText, Color, TextStyle] ()
+			{
+				TSharedPtr<STextBlock> TextBlock =
+					SNew(STextBlock)
+					.AutoWrapText(true)
+					.Text(FText::FromStringView(InText))
+					.ColorAndOpacity(Color);
+
+				if (TextStyle)
+				{
+					TextBlock->SetTextStyle(TextStyle);
+				}
+				return TextBlock;
+			});
 
 		Scope.HashData(Color);
 		Scope.HashData(TextStyle);
 		Scope.HashStringView(InText);
-
-		if (!TextBlock)
-		{
-			TextBlock =
-				SNew(STextBlock)
-				.AutoWrapText(true)
-				.Text(FText::FromStringView(InText))
-				.ColorAndOpacity(Color);
-
-			if (TextStyle)
-			{
-				TextBlock->SetTextStyle(TextStyle);
-			}
-
-			Scope.UpdateWidget(TextBlock);
-		}
-		else if(Scope.IsDataHashDirty())
+		if(Scope.IsDataHashDirty())
 		{
 			TextBlock->SetText(FText::FromStringView(InText));
 			TextBlock->SetTextStyle(TextStyle);

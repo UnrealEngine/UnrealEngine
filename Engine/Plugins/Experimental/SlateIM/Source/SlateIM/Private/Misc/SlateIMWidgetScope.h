@@ -140,6 +140,18 @@ namespace SlateIM
 			}
 		}
 
+		TSharedPtr<WidgetType> GetOrCreate(const TFunction<TSharedPtr<WidgetType>(void)>& WidgetCreationFunction)
+		{
+			if (!Widget)
+			{
+				TSharedPtr<WidgetType> NewWidget = WidgetCreationFunction();
+				UpdateWidget(NewWidget);
+			}
+
+			HashData(PTRINT(Widget.Get()));
+			return Widget;
+		}
+
 		template<typename T>
 		void HashData(const T& Data)
 		{
