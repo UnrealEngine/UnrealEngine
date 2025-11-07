@@ -27,6 +27,7 @@ protected:
 		// Context Menu
 		TSharedPtr<FUICommandInfo> CreateRegionFromSelection;
 		TSharedPtr<FUICommandInfo> BuildHLODsForSelection;
+		TSharedPtr<FUICommandInfo> BuildHLODsForSelectedRegions;
 		TSharedPtr<FUICommandInfo> LoadSelectedRegions;
 		TSharedPtr<FUICommandInfo> UnloadSelectedRegions;
 		TSharedPtr<FUICommandInfo> UnloadHoveredRegion;
@@ -95,6 +96,7 @@ protected:
 
 	void CreateRegionFromSelection();
 	void BuildHLODsForSelection();
+	void BuildHLODsForSelectedRegions();
 	void LoadSelectedRegions();
 	void UnloadSelectedRegions();
 	void ConvertSelectedRegionsToActors();
