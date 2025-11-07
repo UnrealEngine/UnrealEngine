@@ -630,7 +630,7 @@ private:
 private:
 
 	/** Set of entries for fast lookup. */
-	TSet<FCacheEntry*, FKeyFuncs> LookupSet;
+	TSparseSet<FCacheEntry*, FKeyFuncs> LookupSet;
 
 	/** Least recent item in the cache. */
 	FCacheEntry* LeastRecent;
