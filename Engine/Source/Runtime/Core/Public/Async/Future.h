@@ -650,12 +650,12 @@ namespace FutureDetail
 	* Template for setting a promise value from a continuation.
 	*/
 	template<typename Func, typename ParamType, typename ResultType>
-	inline void SetPromiseValue(TPromise<ResultType>& Promise, Func& Function, TFuture<ParamType>&& Param)
+	AUTORTFM_INFER inline void SetPromiseValue(TPromise<ResultType>& Promise, Func& Function, TFuture<ParamType>&& Param)
 	{
 		Promise.SetValue(Function(MoveTemp(Param)));
 	}
 	template<typename Func, typename ParamType>
-	inline void SetPromiseValue(TPromise<void>& Promise, Func& Function, TFuture<ParamType>&& Param)
+	AUTORTFM_INFER inline void SetPromiseValue(TPromise<void>& Promise, Func& Function, TFuture<ParamType>&& Param)
 	{
 		Function(MoveTemp(Param));
 		Promise.SetValue();

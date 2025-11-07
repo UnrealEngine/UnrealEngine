@@ -4,6 +4,7 @@
 
 #if WITH_AUTOMATION_TESTS
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Ticker.h"
 #include "DataStorage/Features.h"
 #include "Editor.h"
@@ -36,7 +37,7 @@ namespace UE::Editor::Settings::Tests
 	}
 
 	template<typename Func>
-	void AwaitRowHandleThenVerify(DataStorage::RowHandle RowHandle, const FDoneDelegate& Done, Func&& OnVerify)
+	AUTORTFM_DISABLE void AwaitRowHandleThenVerify(DataStorage::RowHandle RowHandle, const FDoneDelegate& Done, Func&& OnVerify)
 	{
 		auto OnTick = [this, RowHandle, Done, OnVerify = Forward<Func>(OnVerify)](float FrameTime)
 		{

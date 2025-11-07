@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Concepts/GetTypeHashable.h"
 #include "Concepts/StaticClassProvider.h"
 #include "Concepts/StaticStructProvider.h"
@@ -3788,7 +3789,7 @@ enum class EGetSparseClassDataMethod : uint8
 };
 
 template<class T>
-void InternalConstructor( const FObjectInitializer& X );
+AUTORTFM_INFER void InternalConstructor( const FObjectInitializer& X );
 
 template<class T>
 UObject* InternalVTableHelperCtorCaller(FVTableHelper& Helper);

@@ -3,6 +3,8 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+#include "AutoRTFM/Defines.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "DataStorage/Queries/Description.h"
 #include "DataStorage/Queries/Types.h"
@@ -503,15 +505,19 @@ namespace UE::Editor::DataStorage::Queries
 			{}
 
 			template<typename CallerType>
-			void Call(SourceContext& Context, const CallerType& Caller)
+			AUTORTFM_INFER void Call(SourceContext& Context, const CallerType& Caller)
 			{
 				TConstArrayView<RowHandle> Rows = Context.GetRowHandles();
 				if constexpr (SuperColumn::bArePointerColumns || std::is_pointer_v<RowHandleType>)
 				{
 					if constexpr (sizeof...(Args) > 0)
 					{
-						std::apply([this, Rows = Rows.GetData(), &Caller](auto&&... Column)
+						std::apply([this, Rows = Rows.GetData(), &Caller] AUTORTFM_ENABLE (auto&&... Column)
 							{
+								if constexpr (AUTORTFM_MODE_OF_CALL(Caller(this->ContextWrapper, Rows, Column...)) == autortfm_mode_disable)
+								{
+									AutoRTFM::UnreachableIfClosed();
+								}
 								Caller(this->ContextWrapper, Rows, Column...);
 							}, this->Columns);
 					}
@@ -526,8 +532,12 @@ namespace UE::Editor::DataStorage::Queries
 					{
 						if constexpr (sizeof...(Args) > 0)
 						{
-							std::apply([this, Row, &Caller](auto&&... Column)
+							std::apply([this, Row, &Caller] AUTORTFM_ENABLE (auto&&... Column)
 								{
+									if constexpr (AUTORTFM_MODE_OF_CALL(Caller(this->ContextWrapper, Row, *Column...)) == autortfm_mode_disable)
+									{
+										AutoRTFM::UnreachableIfClosed();
+									}
 									Caller(this->ContextWrapper, Row, *Column...);
 									((++Column), ...);
 								}, this->Columns);
@@ -782,42 +792,42 @@ namespace UE::Editor::DataStorage::Queries
 
 		
 		template<bool ValidateColumns, SourceQueryContext SourceContext, typename... Args>
-		void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
+		AUTORTFM_INFER void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
 			QueryCallback& Function, void (*Callback)(Args...))
 		{
 			FFunctionInfo<SourceContext, ValidateColumns, Args...>(Description, Context).Call(Context, Callback);
 		}
 
 		template<bool ValidateColumns, SourceQueryContext SourceContext, typename Class, typename... Args>
-		void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
+		AUTORTFM_INFER void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
 			Class* Target, void (Class::* Callback)(Args...))
 		{
 			FFunctionInfo<SourceContext, ValidateColumns, Args...>(Description, Context).Call(Context, (Target->*Callback));
 		}
 
 		template<bool ValidateColumns, SourceQueryContext SourceContext, typename Class, typename... Args>
-		void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
+		AUTORTFM_INFER void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
 			Class* Target, void (Class::* Callback)(Args...) const)
 		{
 			FFunctionInfo<SourceContext, ValidateColumns, Args...>(Description, Context).Call(Context, (Target->*Callback));
 		}
 
 		template<bool ValidateColumns, SourceQueryContext SourceContext, typename Functor, typename Class, typename... Args>
-		void CallQueryFunction_Expand(const FQueryDescription& Description, SourceContext& Context,
+		AUTORTFM_INFER void CallQueryFunction_Expand(const FQueryDescription& Description, SourceContext& Context,
 			const Functor& CallbackObject, void (Class::* Callback)(Args...) const)
 		{
 			FFunctionInfo<SourceContext, ValidateColumns, Args...>(Description, Context).Call(Context, CallbackObject);
 		}
 
 		template<bool ValidateColumns, SourceQueryContext SourceContext, typename Functor, typename Class, typename... Args>
-		void CallQueryFunction_Expand(const FQueryDescription& Description, SourceContext& Context,
+		AUTORTFM_INFER void CallQueryFunction_Expand(const FQueryDescription& Description, SourceContext& Context,
 			const Functor& CallbackObject, void (Class::* Callback)(Args...))
 		{
 			FFunctionInfo<SourceContext, ValidateColumns, Args...>(Description, Context).Call(Context, CallbackObject);
 		}
 
 		template<bool ValidateColumns, SourceQueryContext SourceContext, typename Functor>
-		void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
+		AUTORTFM_INFER void CallQueryFunction(const FQueryDescription& Description, SourceContext& Context,
 			const Functor& Callback)
 		{
 			CallQueryFunction_Expand<ValidateColumns>(Description, Context, Callback, &Functor::operator());

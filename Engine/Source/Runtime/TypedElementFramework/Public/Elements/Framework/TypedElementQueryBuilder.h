@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Templates/SubclassOf.h"
@@ -453,9 +454,9 @@ namespace UE::Editor::DataStorage::Queries
 	};
 
 	template<typename Function>
-	DirectQueryCallback CreateDirectQueryCallbackBinding(Function&& Callback);
+	AUTORTFM_INFER DirectQueryCallback CreateDirectQueryCallbackBinding(Function&& Callback);
 	template<typename Function>
-	SubqueryCallback CreateSubqueryCallbackBinding(Function&& Callback);
+	AUTORTFM_INFER SubqueryCallback CreateSubqueryCallbackBinding(Function&& Callback);
 
 	// Merge the two input queries by copying the source query into the destination query. If the merge is not possible the original data will be
 	// preserved and an optional error message can be requested

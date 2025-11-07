@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
@@ -803,7 +804,7 @@ private:
  * Utility class for registering modules that are statically linked.
  */
 template< class ModuleClass >
-class FStaticallyLinkedModuleRegistrant
+class AUTORTFM_DISABLE FStaticallyLinkedModuleRegistrant
 {
 public:
 

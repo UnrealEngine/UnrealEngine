@@ -455,21 +455,21 @@ namespace SharedPointerInternals
 
 	/** Creates a reference controller which just calls delete */
 	template <ESPMode Mode, typename ObjectType>
-	inline TReferenceControllerBase<Mode>* NewDefaultReferenceController(ObjectType* Object)
+	AUTORTFM_INFER inline TReferenceControllerBase<Mode>* NewDefaultReferenceController(ObjectType* Object)
 	{
 		return new TReferenceControllerWithDeleter<ObjectType, DefaultDeleter<ObjectType>, Mode>(Object, DefaultDeleter<ObjectType>());
 	}
 
 	/** Creates a custom reference controller with a specified deleter */
 	template <ESPMode Mode, typename ObjectType, typename DeleterType>
-	inline TReferenceControllerBase<Mode>* NewCustomReferenceController(ObjectType* Object, DeleterType&& Deleter)
+	AUTORTFM_INFER inline TReferenceControllerBase<Mode>* NewCustomReferenceController(ObjectType* Object, DeleterType&& Deleter)
 	{
 		return new TReferenceControllerWithDeleter<ObjectType, typename TRemoveReference<DeleterType>::Type, Mode>(Object, Forward<DeleterType>(Deleter));
 	}
 
 	/** Creates an intrusive reference controller */
 	template <ESPMode Mode, typename ObjectType, typename... ArgTypes>
-	inline TIntrusiveReferenceController<ObjectType, Mode>* NewIntrusiveReferenceController(ArgTypes&&... Args)
+	AUTORTFM_INFER inline TIntrusiveReferenceController<ObjectType, Mode>* NewIntrusiveReferenceController(ArgTypes&&... Args)
 	{
 		return new TIntrusiveReferenceController<ObjectType, Mode>(Forward<ArgTypes>(Args)...);
 	}

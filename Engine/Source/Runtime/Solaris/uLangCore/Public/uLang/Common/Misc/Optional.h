@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Templates/References.h"
 #include "uLang/Common/Templates/Storage.h"
@@ -19,7 +20,7 @@ template <typename T> struct TIsOptional;
  * Otherwise GetValue() is not meaningful.
  */
 template<typename OptionalType>
-struct TOptional
+struct AUTORTFM_INFER TOptional
 {
 public:
     /** Construct an OptionaType with a valid value. */
