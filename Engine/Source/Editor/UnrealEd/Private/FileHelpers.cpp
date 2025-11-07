@@ -5020,10 +5020,28 @@ bool FEditorFileUtils::AutomaticCheckoutOrPromptToRevertPackages(const TArray<UP
 	}
 
 	// Determine initial states.
-	SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), PackagesToCheckOut);
-
 	TArray<FSourceControlStateRef> InitialStates;
 	SourceControlProvider.GetState(PackagesToCheckOut, InitialStates, EStateCacheUsage::Use);
+
+	TArray<FString> Filenames;
+	for (const FSourceControlStateRef& State : InitialStates)
+	{
+		if (!State->IsCheckedOut() && !State->IsAdded())
+		{
+			Filenames.Add(State->GetFilename());
+		}
+	}
+
+	if (Filenames.Num() > 0)
+	{
+		InitialStates.Empty();
+
+		// Update states - this blocks the thread.
+		SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), Filenames);
+
+		// Refetch states.
+		SourceControlProvider.GetState(PackagesToCheckOut, InitialStates, EStateCacheUsage::Use);
+	}
 
 	TArray<UPackage*> PackagesCheckOutNeeded;
 	TArray<UPackage*> PackagesCheckOutImpossible;
