@@ -1366,7 +1366,6 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim && GPUExecContext != nullptr)
 	{
 		check(GPUExecContext->GPUScript_RT == EmitterData->GetGPUComputeScript()->GetRenderThreadScript());
-		GPUExecContext->GPUScript_RT = EmitterData->GetGPUComputeScript()->GetRenderThreadScript();
 
 #if NIAGARA_SYSTEM_CAPTURE
 		if (ParentSystemInstance->ShouldCaptureThisFrame())
