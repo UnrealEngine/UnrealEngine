@@ -1031,7 +1031,6 @@ namespace UnrealBuildTool
 			Logger.LogInformation($"Resolving Includes...");
 			using ITimelineEvent resolvingIncludes = Timeline.ScopeEvent("ResolvingIncludes");
 
-
 			ConcurrentDictionary<IWYUInfo, IWYUInfo> IncludedInsideDecl = new();
 			Dictionary<string, IWYUInfo> SkippedHeaders = new();
 
@@ -1166,7 +1165,6 @@ namespace UnrealBuildTool
 				{
 					Infos.TryGetValue(include.Full, out include.Resolved);
 				}
-				
 			});
 			resolvingIncludes.Finish();
 
@@ -1247,7 +1245,6 @@ namespace UnrealBuildTool
 						return;
 					}
 				}
-
 
 				foreach (IWYUIncludeEntry Include in entry.Item2)
 				{
