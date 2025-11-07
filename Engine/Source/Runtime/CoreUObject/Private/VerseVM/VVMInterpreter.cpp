@@ -2735,9 +2735,9 @@ class AUTORTFM_DISABLE FInterpreter
 		for (uint32 Index = 0; Index < NumArchetypeEntries; ++Index)
 		{
 			VArchetype::VEntry& Entry = Class.GetArchetype().Entries[Index];
-			if (Entry.IsNativeRepresentation())
+			if (VValue FieldType = Entry.Type.Follow(); !FieldType.IsUninitialized())
 			{
-				FOpResult Result = RequireConcreteFieldLayout(Entry.Type.Follow());
+				FOpResult Result = RequireConcreteFieldLayout(Entry.IsNativeRepresentation(), Entry.Type.Follow());
 				if (!Result.IsReturn())
 				{
 					return Result;
@@ -2748,18 +2748,22 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	FOpResult RequireConcreteFieldLayout(VValue Type)
+	FOpResult RequireConcreteFieldLayout(bool bNativeRepresentation, VValue Type)
 	{
 		REQUIRE_CONCRETE(Type);
 		if (VTypeType* TypeType = Type.DynamicCast<VTypeType>())
 		{
-			return RequireConcreteFieldLayout(TypeType->PositiveType.Follow());
+			return RequireConcreteFieldLayout(bNativeRepresentation, TypeType->PositiveType.Follow());
 		}
 		else if (VClass* ClassType = Type.DynamicCast<VClass>())
 		{
-			REQUIRE_CONCRETE(ClassType->NativeType.Follow());
+			if (bNativeRepresentation)
+			{
+				REQUIRE_CONCRETE(ClassType->NativeType.Follow());
+			}
 			if (ClassType->IsStruct())
 			{
+				REQUIRE_CONCRETE(ClassType->NativeType.Follow());
 				UStruct* Struct = ClassType->GetOrCreateNativeType(Context);
 				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
 				{
@@ -2769,28 +2773,28 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else if (VConcreteType* ConcreteType = Type.DynamicCast<VConcreteType>())
 		{
-			return RequireConcreteFieldLayout(ConcreteType->SuperType.Follow());
+			return RequireConcreteFieldLayout(bNativeRepresentation, ConcreteType->SuperType.Follow());
 		}
 		else if (VCastableType* CastableType = Type.DynamicCast<VCastableType>())
 		{
-			return RequireConcreteFieldLayout(CastableType->SuperType.Follow());
+			return RequireConcreteFieldLayout(bNativeRepresentation, CastableType->SuperType.Follow());
 		}
 		else if (VArrayType* ArrayType = Type.DynamicCast<VArrayType>())
 		{
-			return RequireConcreteFieldLayout(ArrayType->ElementType.Follow());
+			return RequireConcreteFieldLayout(bNativeRepresentation, ArrayType->ElementType.Follow());
 		}
 		else if (VGeneratorType* GeneratorType = Type.DynamicCast<VGeneratorType>())
 		{
-			return RequireConcreteFieldLayout(GeneratorType->ElementType.Follow());
+			return RequireConcreteFieldLayout(bNativeRepresentation, GeneratorType->ElementType.Follow());
 		}
 		else if (VMapType* MapType = Type.DynamicCast<VMapType>())
 		{
-			FOpResult KeyResult = RequireConcreteFieldLayout(MapType->KeyType.Follow());
+			FOpResult KeyResult = RequireConcreteFieldLayout(bNativeRepresentation, MapType->KeyType.Follow());
 			if (!KeyResult.IsReturn())
 			{
 				return KeyResult;
 			}
-			FOpResult ValueResult = RequireConcreteFieldLayout(MapType->ValueType.Follow());
+			FOpResult ValueResult = RequireConcreteFieldLayout(bNativeRepresentation, MapType->ValueType.Follow());
 			if (!ValueResult.IsReturn())
 			{
 				return ValueResult;
@@ -2798,17 +2802,17 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else if (VPointerType* PointerType = Type.DynamicCast<VPointerType>())
 		{
-			return RequireConcreteFieldLayout(PointerType->ValueType.Follow());
+			return RequireConcreteFieldLayout(bNativeRepresentation, PointerType->ValueType.Follow());
 		}
 		else if (VOptionType* OptionType = Type.DynamicCast<VOptionType>())
 		{
-			return RequireConcreteFieldLayout(OptionType->ValueType.Follow());
+			return RequireConcreteFieldLayout(bNativeRepresentation, OptionType->ValueType.Follow());
 		}
 		else if (VTupleType* Tuple = Type.DynamicCast<VTupleType>())
 		{
 			for (TWriteBarrier<VValue>& Element : Tuple->GetElements())
 			{
-				FOpResult Result = RequireConcreteFieldLayout(Element.Follow());
+				FOpResult Result = RequireConcreteFieldLayout(bNativeRepresentation, Element.Follow());
 				if (!Result.IsReturn())
 				{
 					return Result;
