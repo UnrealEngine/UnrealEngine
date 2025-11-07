@@ -17,6 +17,7 @@
 #include "MassSubsystemAccess.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "Queries/TypedElementQueryContext_DirectSingleApi.h"
 #include "Stats/Stats.h"
 #include "TickTaskManagerInterface.h"
@@ -26,6 +27,15 @@
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDatabase)
+
+#if COUNTERSTRACE_ENABLED
+
+DECLARE_STATS_GROUP(TEXT("Editor Data Storage (Core)"), STATGROUP_TedsCore, STATCAT_Advanced);
+
+DECLARE_FLOAT_COUNTER_STAT(TEXT("Coop task time (ms)"), STAT_TedsCore_CoopTaskTimeMs, STATGROUP_TedsCore);
+TRACE_DECLARE_FLOAT_COUNTER(COUNTER_TedsCore_CoopTaskTimeMs, TEXT("TedsCore/Tick/CoopTaskTimeMs"));
+
+#endif
 
 const FName UEditorDataStorage::TickGroupName_Default(TEXT("Default"));
 const FName UEditorDataStorage::TickGroupName_PreUpdate(TEXT("PreUpdate"));
@@ -76,18 +86,23 @@ FAutoConsoleCommandWithOutputDevice PrintSupportedColumnsConsoleCommand(
 			Output.Log(TEXT("End of Typed Elements Data Storage supported column list."));
 		}));
 
-static TAutoConsoleVariable<int32> CooperativeTasks_TargetFrameRate(TEXT("TEDS.Features.CooperativeTasks.TargetFrameRate"), 60,
+static TAutoConsoleVariable<int32> CooperativeTasks_TargetFrameRate(TEXT("TEDS.Feature.CooperativeTasks.TargetFrameRate"), 60,
 	TEXT("TEDS runs additional cooperative background tasks with the time that is left at the end of a frame. Adjust this value to set "
 		"how much TEDS considers as available time. Clamped between 16 and 120 fps."));
 
-static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerFrameMs(TEXT("TEDS.Features.CooperativeTasks.MinTimePerFrameMs"), 2.0f,
+static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerFrameMs(TEXT("TEDS.Feature.CooperativeTasks.MinTimePerFrameMs"), 2.0f,
 	TEXT("The minimal amount of time in milliseconds that TEDS will spend guaranteed on cooperative tasks."));
 
-static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerTaskMs(TEXT("TEDS.Features.CooperativeTasks.MinTimePerTaskMs"), 1.0f,
+static TAutoConsoleVariable<float> CooperativeTasks_MinTimePerTaskMs(TEXT("TEDS.Feature.CooperativeTasks.MinTimePerTaskMs"), 1.0f,
 	TEXT("The minimal amount of time in milliseconds that needs to remain for TEDS to consider running another cooperative task."));
 
-static TAutoConsoleVariable<float> CooperativeTasks_ReportThresholdMs(TEXT("TEDS.Features.CooperativeTasks.ReportThresholdMs"), 1.0f,
+static TAutoConsoleVariable<float> CooperativeTasks_ReportThresholdMs(TEXT("TEDS.Feature.CooperativeTasks.ReportThresholdMs"), 1.0f,
 	TEXT("The maximum amount of time in milliseconds that cooperative tasks are allowed to go over their allotted time before they're reported."));
+
+static TAutoConsoleVariable<int32> CooperativeTasks_MaxIdleFrames(TEXT("TEDS.Feature.CooperativeTasks.MaxIdleFrames"), 5,
+	TEXT("The maximum number of frames the cooperative task scheduler will remain idle during low frame rates before starting to call tasks ")
+	TEXT("again with the minimum time per task. This allows the editor to recover from spikes and avoids moving to emergency execution for ")
+	TEXT("smaller interruptions due to for instance OS threading changes, but prevents cooperative tasks from starving."));
 
 namespace UE::Editor::DataStorage::Private
 {
@@ -1443,6 +1458,46 @@ void UEditorDataStorage::TickCooperativeTasks()
 
 		bRunningCooperativeUpdate = true;
 
+		// Don't count the time from last frame spend in cooperative tasks because that's part of the time that needs
+		// to be distributed again.
+		FTimespan LastFrameDuration(
+			FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CooperativeTickStartTime)) + 
+			LastFrameCooperativeTickDuration);
+
+		FTimespan RemainingTime;
+		if (LastFrameDuration < (TargetFrameDuration - MinTimePerTick))
+		{
+			// There's time left to do cooperative tasks
+			RemainingTime = TargetFrameDuration - LastFrameDuration;
+			CooperativeTaskIdleFrameCount = 0;
+		}
+		else
+		{
+			// There's no time left to do work;
+			if (CooperativeTaskIdleFrameCount < CooperativeTasks_MaxIdleFrames.GetValueOnGameThread())
+			{
+#if COUNTERSTRACE_ENABLED
+				SET_FLOAT_STAT(STAT_TedsCore_CoopTaskTimeMs, 0.0);
+				TRACE_COUNTER_SET(COUNTER_TedsCore_CoopTaskTimeMs, 0.0);
+#endif
+				LastFrameCooperativeTickDuration = 0;
+				bRunningCooperativeUpdate = false;
+				CooperativeTickStartTime = FPlatformTime::Cycles64();
+				CooperativeTaskIdleFrameCount++;
+				return;
+			}
+			else
+			{
+				RemainingTime = MinTimePerTick;
+			}
+		}
+
+#if COUNTERSTRACE_ENABLED
+		double RemainingTimeMs = RemainingTime.GetTotalMilliseconds();
+		SET_FLOAT_STAT(STAT_TedsCore_CoopTaskTimeMs, RemainingTimeMs);
+		TRACE_COUNTER_SET(COUNTER_TedsCore_CoopTaskTimeMs, RemainingTimeMs);
+#endif
+		
 		// Update the priorities. This causes all tasks to eventually float to the top so even low priority tasks
 		// get to run on occasion.
 		for (FCooperativeTask& Task : CooperativeTasks)
@@ -1451,11 +1506,6 @@ void UEditorDataStorage::TickCooperativeTasks()
 			Task.bHasRun = false;
 		}
 
-		FTimespan LastFrameDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CooperativeTickStartTime)));
-		FTimespan RemainingTime = LastFrameDuration < (TargetFrameDuration - MinTimePerTick)
-			? TargetFrameDuration - LastFrameDuration
-			: MinTimePerTick;
-		
 		int32 CurrentTaskIndex = 0;
 		
 		uint64 ProcessingStartTime = FPlatformTime::Cycles64();
@@ -1507,7 +1557,8 @@ void UEditorDataStorage::TickCooperativeTasks()
 				CurrentTaskIndex++;
 			}
 
-			if (FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ProcessingStartTime)) >= RemainingTime)
+			LastFrameCooperativeTickDuration = FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ProcessingStartTime));
+			if (LastFrameCooperativeTickDuration >= RemainingTime)
 			{
 				break;
 			}

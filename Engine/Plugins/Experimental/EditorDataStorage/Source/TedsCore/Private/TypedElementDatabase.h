@@ -265,7 +265,12 @@ private:
 		bool bHasRun;
 	};
 	TArray<FCooperativeTask> CooperativeTasks;
+	FTimespan LastFrameCooperativeTickDuration;
 	uint64 CooperativeTickStartTime = 0;
+	// The number of frames the cooperative tasks have been idle due to a lack of available time. Once this
+	// reaches a user specified number the cooperative tasks will start processing with a minimal amount of time
+	// to avoid tasks starving.
+	int32 CooperativeTaskIdleFrameCount = 0;
 	bool bRunningCooperativeUpdate = false;
 
 	TSharedPtr<FMassEntityManager> ActiveEditorEntityManager;
