@@ -15,7 +15,7 @@ namespace ChannelMask
 		SHADER_PARAMETER(uint32, bMaskChannels)
 		SHADER_PARAMETER(uint32, bInvertAlphaChannelMask)
 		SHADER_PARAMETER(uint32, bDisplayCheckerboard)
-		SHADER_PARAMETER(FScreenTransform, SvPositionToViewPos)
+		SHADER_PARAMETER(FScreenTransform, ScreenPosToViewPos)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	
@@ -55,8 +55,8 @@ FScreenPassTexture ChannelMask::AddChannelMaskPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->bMaskChannels = bMaskChannels;
 	PassParameters->bInvertAlphaChannelMask = View.Family->ChannelMaskParams.bInvertAlphaChannelMask;
 	PassParameters->bDisplayCheckerboard = View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
-	PassParameters->SvPositionToViewPos = (
-		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+	PassParameters->ScreenPosToViewPos = (
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 		FScreenTransform::ChangeTextureBasisFromTo(View.ViewRect.Size(), View.ViewRect, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition));
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 	

@@ -15,7 +15,7 @@ float4 ChannelMask;
 uint bMaskChannels;
 uint bInvertAlphaChannelMask;
 uint bDisplayCheckerboard;
-FScreenTransform SvPositionToViewPos;
+FScreenTransform ScreenPosToViewPos;
 
 #define CheckerSize 16
 #define InvCheckerSize (1.0f / CheckerSize)
@@ -24,14 +24,14 @@ FScreenTransform SvPositionToViewPos;
 
 float3 GetCheckerboardColor(float2 PixelPos)
 {
-	float2 ViewPos = ApplyScreenTransform(PixelPos, SvPositionToViewPos);
+	float2 ViewPos = ApplyScreenTransform(PixelPos, ScreenPosToViewPos);
 	int2 CheckerCell = floor(ViewPos * float2(InvCheckerSize, InvCheckerSize) * View.ResolutionFractionAndInv.y);
 	return CheckerCell.x % 2 == CheckerCell.y % 2 ? CheckerWhite : CheckerGray;
 }
 
-void ChannelMask_MainPS(FScreenVertexOutput Input, out float4 OutColor : SV_Target0)
+void ChannelMask_MainPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, out float4 OutColor : SV_Target0)
 {
-	float4 SceneColor = Texture2DSample(SceneColorTexture, SceneColorSampler, Input.UV);
+	float4 SceneColor = Texture2DSample(SceneColorTexture, SceneColorSampler, UVAndScreenPos.xy);
 
 	// Always output the original scene alpha, regardless of what the output rgb ends up being
 	OutColor.a = SceneColor.a;
@@ -44,7 +44,7 @@ void ChannelMask_MainPS(FScreenVertexOutput Input, out float4 OutColor : SV_Targ
 	SceneColor.a = bInvertAlphaChannelMask ? saturate(1.0 - SceneColor.a) : SceneColor.a;
 	
 	float3 Channel = bMaskChannels ? dot(SceneColor.rgba, ChannelMask) : SceneColor.rgb;
-	float3 CheckerboardColor = bDisplayCheckerboard ? GetCheckerboardColor(Input.Position.xy) : 0.0f;
+	float3 CheckerboardColor = bDisplayCheckerboard ? GetCheckerboardColor(UVAndScreenPos.zw) : 0.0f;
 
 	// Perform a naive premult alpha composite with the raw contents of the scene color's alpha.
 	// When not inverting the alpha, this is a technically incorrect blending, as Channel has been premultiplied with 1.0 - SceneColor.a
