@@ -2310,7 +2310,7 @@ namespace HordeServer.Notifications.Sinks
 					"Sending config update failure notification: {Message}, Exception: {ExceptionType} Stacktrace: {Stacktrace}", 
 					ex.Message,
 					ex.GetType().FullName,
-					ex.StackTrace?[..500]);
+					ex.StackTrace?.Length > 500 ? ex.StackTrace[..500] : ex.StackTrace);
 
 				List<string> details = new List<string>();
 				if (ex is ConfigException configEx)
