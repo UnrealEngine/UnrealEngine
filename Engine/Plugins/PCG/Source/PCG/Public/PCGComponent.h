@@ -6,6 +6,7 @@
 #include "PCGComponentExecutionState.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "Data/PCGToolData.h"
@@ -200,7 +201,7 @@ public:
 	UE_API void AddActorsToManagedResources(const TArray<AActor*>& InActors);
 
 public:
-	bool AreManagedResourcesAccessible() const { return !GeneratedResourcesInaccessible; }
+	bool AreManagedResourcesAccessible() const { return ManagedResourceContainer.AreResourcesAccessible(); }
 	UE_API void ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction);
 	UE_API void ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const;
 
@@ -679,6 +680,8 @@ private:
 	UE_API void RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
 	UE_API void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
 
+	UE_API void OnManagedResourceAdded(UPCGManagedResource* InResource);
+
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -735,24 +738,22 @@ private:
 	TSet<TSoftObjectPtr<AActor>> GeneratedActors_DEPRECATED;
 #endif
 
+	UPROPERTY()
+	FPCGManagedResourceContainer ManagedResourceContainer;
+
 	// NOTE: This should not be made visible or editable because it will change the way the BP actors are
 	// duplicated/setup and might trigger an ensure in the resources.
+	UE_DEPRECATED(5.8, "Moved to ManagedResourceContainer")
 	UPROPERTY()
-	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources;
+	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources_DEPRECATED;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UPCGManagedResource>> LoadedPreviewResources;
-
 	UPROPERTY(Transient)
 	FPCGDataCollection LoadedPreviewGeneratedGraphOutput;
 
 	UPROPERTY(Transient, VisibleInstanceOnly, Category = Debug)
 	bool bGenerationInProgress = false;
 #endif
-
-	// When doing a cleanup, locking resource modification. Used as sentinel.
-	bool GeneratedResourcesInaccessible = false;
 
 	// Flag to indicate whether this component was already generated on load.
 	bool bGeneratedOffline = false;

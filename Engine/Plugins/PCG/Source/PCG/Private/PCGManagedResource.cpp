@@ -15,12 +15,22 @@
 #include "UObject/Package.h"
 #include "Utils/PCGGeneratedResourcesLogging.h"
 
+#if WITH_EDITOR
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedResource)
 
 static TAutoConsoleVariable<bool> CVarForceReleaseResourcesOnGenerate(
 	TEXT("pcg.ForceReleaseResourcesOnGenerate"),
 	false,
 	TEXT("Purges all tracked generated resources on generate"));
+
+static TAutoConsoleVariable<bool> CVarLoadManagedActorsForCleanup(
+	TEXT("pcg.LoadManagedActorsForCleanup"),
+	true,
+	TEXT("When enabled unloaded actors will get loaded before clean up"));
 
 void UPCGManagedResource::PostApplyToComponent()
 {
@@ -73,6 +83,57 @@ void UPCGManagedResource::ChangeTransientState(EPCGEditorDirtyMode NewEditingMod
 	bIsPreview = (NewEditingMode == EPCGEditorDirtyMode::Preview);
 }
 #endif // WITH_EDITOR
+
+FPCGManagedActorLoadingScope::FPCGManagedActorLoadingScope()
+{
+#if WITH_EDITOR
+	bShouldLoadActors = ensure(!IsGarbageCollecting()) && CVarLoadManagedActorsForCleanup.GetValueOnAnyThread();
+#endif
+}
+
+FPCGManagedActorLoadingScope::FPCGManagedActorLoadingScope(bool bInShouldLoadActors)
+{
+#if WITH_EDITOR
+	bShouldLoadActors = ensure(!IsGarbageCollecting()) && bInShouldLoadActors;
+#endif
+}
+
+void FPCGManagedActorLoadingScope::AddResources(IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& InManagedResources)
+{
+#if WITH_EDITOR
+	if (!bShouldLoadActors)
+	{
+		return;
+	}
+
+	if (!InExecutionSource || !InExecutionSource->GetExecutionState().GetWorld() || InExecutionSource->GetExecutionState().GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+
+	// @todo_pcg: check that this is valid way of getting WP here
+	UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(InExecutionSource->GetExecutionState().GetWorld());
+	if (!WorldPartition)
+	{
+		return;
+	}
+
+	for (UPCGManagedResource* ManagedResource : InManagedResources)
+	{
+		if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
+		{
+			for (const TSoftObjectPtr<AActor>& ManagedActor : ManagedActors->GetConstGeneratedActors())
+			{
+				if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ManagedActor.ToSoftObjectPath()))
+				{
+					LoadedActors.Add(FWorldPartitionReference(WorldPartition, ActorDescInstance->GetGuid()));
+				}
+			}
+		}
+	}
+#endif // WITH_EDITOR 
+}
+
 
 void UPCGManagedActors::PostEditImport()
 {

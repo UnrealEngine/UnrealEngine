@@ -3,6 +3,7 @@
 #include "PCGGraphExecutionStateInterface.h"
 
 #include "PCGModule.h"
+#include "PCGManagedResourceContainer.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Subsystems/PCGSubsystem.h"
 #include "Subsystems/PCGEngineSubsystem.h"
@@ -11,7 +12,14 @@
 
 void IPCGGraphExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
 {
-	UE_LOG(LogPCG, Error, TEXT("This execution source (%s) does not support managed resources."), *GetDebugName());
+	if (FPCGManagedResourceContainer* Container = GetManagedResourceContainer())
+	{
+		Container->AddManagedResource(InResource);
+	}
+	else
+	{
+		UE_LOG(LogPCG, Error, TEXT("This execution source (%s) does not support managed resources."), *GetDebugName());
+	}
 }
 
 IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const

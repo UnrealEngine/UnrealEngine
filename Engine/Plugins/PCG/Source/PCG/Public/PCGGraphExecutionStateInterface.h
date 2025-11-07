@@ -19,6 +19,7 @@ class UPCGGraph;
 class UPCGGraphInstance;
 class UPCGManagedResource;
 struct FPCGGridDescriptor;
+struct FPCGManagedResourceContainer;
 
 namespace PCGUtils
 {
@@ -139,7 +140,13 @@ public:
 	/** Lookup data using a resource key that identifies the pin. */
 	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const { return nullptr; }
 
+	UE_DEPRECATED(5.8, "Use GetManagedResourceContainer instead.")
 	PCG_API virtual void AddToManagedResources(UPCGManagedResource* InResource);
+
+	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() { return nullptr; }
+	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() { return nullptr; }
+
+	virtual void OnManagedResourceAdded(UPCGManagedResource* InResource) {}
 
 	/** Returns the subsystem associated with this source. By default, it will return the UPCGSubsystem if the source has a world, otherwise, the EditorSubsystem (in editor only, obviously). */
 	PCG_API virtual IPCGBaseSubsystem* GetSubsystem() const;

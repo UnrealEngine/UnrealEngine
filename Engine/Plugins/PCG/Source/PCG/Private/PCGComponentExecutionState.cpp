@@ -199,10 +199,22 @@ const FPCGDataCollection* FPCGComponentExecutionState::RetrieveOutputDataForPin(
 	return Component->RetrieveOutputDataForPin(InResourceKey);
 }
 
-void FPCGComponentExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
+void FPCGComponentExecutionState::OnManagedResourceAdded(UPCGManagedResource* InResource)
 {
 	check(Component);
-	return Component->AddToManagedResources(InResource);
+	Component->OnManagedResourceAdded(InResource);
+}
+
+FPCGManagedResourceContainer* FPCGComponentExecutionState::GetManagedResourceContainer()
+{
+	check(Component);
+	return &Component->ManagedResourceContainer;
+}
+
+FTransactionallySafeCriticalSection* FPCGComponentExecutionState::GetManagedResourceContainerLock()
+{
+	check(Component);
+	return &Component->GeneratedResourcesLock;
 }
 
 FPCGTaskId FPCGComponentExecutionState::Generate(const FGenerateParams& InGenerateParams)

@@ -10,6 +10,10 @@
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "Animation/AnimBank.h"
 
+#if WITH_EDITOR
+#include "WorldPartition/WorldPartitionHandle.h"
+#endif
+
 #include "PCGManagedResource.generated.h"
 
 #define UE_API PCG_API
@@ -90,6 +94,20 @@ protected:
 
 	UPROPERTY(Transient)
 	bool bIsPreview = false;
+#endif
+};
+
+struct FPCGManagedActorLoadingScope
+{
+	FPCGManagedActorLoadingScope();
+	FPCGManagedActorLoadingScope(bool bInShouldLoadActors);
+	virtual ~FPCGManagedActorLoadingScope() = default;
+
+	void AddResources(IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& InManagedResources);
+
+#if WITH_EDITOR
+	TSet<FWorldPartitionReference> LoadedActors;
+	bool bShouldLoadActors;
 #endif
 };
 

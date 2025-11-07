@@ -41,8 +41,9 @@ public:
 	virtual FPCGTaskId GetGenerationTaskId() const override;
 	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;
 	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
-	virtual void AddToManagedResources(UPCGManagedResource* InResource) override;
-	
+	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override;
+	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
+	virtual void OnManagedResourceAdded(UPCGManagedResource* InResource) override;
 	virtual FPCGTaskId Generate(const FGenerateParams& InGenerateParams = {}) override;
 
 	UE_DEPRECATED(5.8, "Call/Implement Generate instead.")

@@ -6,28 +6,28 @@
 #include "Containers/Set.h"
 #include "UObject/SoftObjectPtr.h"
 
-class UPCGComponent;
+class IPCGGraphExecutionSource;
 class UPCGManagedComponent;
 class UPCGManagedResource;
 class AActor;
 
 namespace PCGGeneratedResourcesLogging
 {
-	void LogAddToManagedResources(const UPCGComponent* InComponent, UPCGManagedResource* InResource);
+	void LogAddToManagedResources(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* InResource);
 	
-	void LogCleanupLocal(const UPCGComponent* InComponent, bool bRemoveComponents);
+	void LogCleanupLocal(const IPCGGraphExecutionSource* InExecutionSource, bool bRemoveComponents);
 	
-	void LogCleanupLocalImmediate(const UPCGComponent* InComponent, bool bHardRelease, const TArray<UPCGManagedResource*>& GeneratedResources);
-	void LogCleanupLocalImmediateResource(const UPCGComponent* InComponent, UPCGManagedResource* InResource);
-	void LogCleanupLocalImmediateFinished(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& GeneratedResources);
+	void LogCleanupLocalImmediate(const IPCGGraphExecutionSource* InExecutionSource, bool bHardRelease, const TArray<UPCGManagedResource*>& GeneratedResources);
+	void LogCleanupLocalImmediateResource(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* InResource);
+	void LogCleanupLocalImmediateFinished(const IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& GeneratedResources);
 	
-	void LogCreateCleanupTask(const UPCGComponent* InComponent, bool bRemoveComponents);
-	void LogCreateCleanupTaskResource(const UPCGComponent* InComponent, UPCGManagedResource* InResource);
-	void LogCreateCleanupTaskFinished(const UPCGComponent* InComponent, const TArray<TObjectPtr<UPCGManagedResource>>* InGeneratedResources);
+	void LogCreateCleanupTask(const IPCGGraphExecutionSource* InExecutionSource, bool bRemoveComponents);
+	void LogCreateCleanupTaskResource(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* InResource);
+	void LogCreateCleanupTaskFinished(const IPCGGraphExecutionSource* InExecutionSource, const TArray<TObjectPtr<UPCGManagedResource>>* InGeneratedResources);
 
-	void LogCleanupUnusedManagedResources(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& GeneratedResources);
-	void LogCleanupUnusedManagedResourcesResource(const UPCGComponent* InComponent, UPCGManagedResource* Resource);
-	void LogCleanupUnusedManagedResourcesFinished(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& GeneratedResources);
+	void LogCleanupUnusedManagedResources(const IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& GeneratedResources);
+	void LogCleanupUnusedManagedResourcesResource(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* Resource);
+	void LogCleanupUnusedManagedResourcesFinished(const IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& GeneratedResources);
 
 	void LogManagedActorsRelease(const UPCGManagedResource* InResource, const TArray<TSoftObjectPtr<AActor>>& ActorsToDelete, bool bHardRelease, bool bOnlyMarkedForCleanup);
 

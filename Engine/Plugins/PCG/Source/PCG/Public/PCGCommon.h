@@ -48,19 +48,27 @@ namespace PCG
 	public:
 		UE_NONCOPYABLE(TScopeLock);
 
-		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType& InLock, bool bTryLock = false)
-			: Lock(&InLock), bLocked(false)
+		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType* InLock, bool bTryLock = false)
+			: Lock(InLock), bLocked(false)
 		{
-			check(Lock);
-			if (bTryLock)
+			if (InLock)
 			{
-				bLocked = Lock->TryLock();
+				if (bTryLock)
+				{
+					bLocked = InLock->TryLock();
+				}
+				else
+				{
+					InLock->Lock();
+					bLocked = true;
+				}
 			}
-			else
-			{
-				Lock->Lock();
-				bLocked = true;
-			}
+		}
+
+
+		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType& InLock, bool bTryLock = false)
+			: TScopeLock(&InLock, bTryLock)
+		{
 		}
 
 		inline ~TScopeLock()

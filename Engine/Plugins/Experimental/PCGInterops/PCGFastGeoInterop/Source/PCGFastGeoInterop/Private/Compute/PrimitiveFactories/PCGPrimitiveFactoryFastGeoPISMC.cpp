@@ -148,7 +148,10 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	ManagedPrimitives->SetFastGeoContainer(FastGeo);
 	ManagedPrimitives->SetObjectReferences(CollectObjectReferences());
 
-	ExecutionSource->GetExecutionState().AddToManagedResources(ManagedPrimitives);
+	if (FPCGManagedResourceContainer* Container = ExecutionSource->GetExecutionState().GetManagedResourceContainer(); ensure(Container))
+	{
+		Container->AddManagedResource(ManagedPrimitives);
+	}
 
 	return true;
 }

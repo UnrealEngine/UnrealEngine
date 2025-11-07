@@ -2,7 +2,7 @@
 
 #include "PCGGeneratedResourcesLogging.h"
 
-#include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
 #include "PCGModule.h"
@@ -34,13 +34,25 @@ namespace PCGGeneratedResourcesLogging
 	}
 
 #if WITH_EDITOR
-	void LogResource(const UPCGComponent* InComponent, UPCGManagedResource* InResource)
+	FString GetExecutionSourceString(const IPCGGraphExecutionSource* InExecutionSource)
+	{
+		return InExecutionSource ? InExecutionSource->GetExecutionState().GetDebugName() : TEXT("MISSINGEXECUTIONSOURCE");
+	}
+
+	FString GetExecutionSourceGraphString(const IPCGGraphExecutionSource* InExecutionSource)
+	{
+		return InExecutionSource && InExecutionSource->GetExecutionState().GetGraph() ? *InExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH");
+	}
+#endif
+
+#if WITH_EDITOR
+	void LogResource(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* InResource)
 	{
 		if (const UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(InResource))
 		{
 			UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         Managed actors (%d):"),
-				(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-				(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+				*GetExecutionSourceString(InExecutionSource),
+				*GetExecutionSourceGraphString(InExecutionSource),
 				ManagedActors->GetConstGeneratedActors().Num());
 
 			const int32 MaxPrint = CVarGenResourcesLoggingMaxPrintCount.GetValueOnAnyThread();
@@ -54,17 +66,18 @@ namespace PCGGeneratedResourcesLogging
 
 				if (Actor.Get())
 				{
-					UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- '%s' (%d/%d)"),
-						(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-						(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+					UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- '%s' (%d/%d)"), 
+						*GetExecutionSourceString(InExecutionSource), 
+						*GetExecutionSourceGraphString(InExecutionSource),
 						*Actor->GetFName().ToString(),
-						Count, ManagedActors->GetConstGeneratedActors().Num());
+						Count, 
+						ManagedActors->GetConstGeneratedActors().Num());
 				}
 				else
 				{
 					UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- NULL (%d/%d)"),
-						(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-						(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+						*GetExecutionSourceString(InExecutionSource),
+						*GetExecutionSourceGraphString(InExecutionSource),
 						Count, ManagedActors->GetConstGeneratedActors().Num());
 				}
 			}
@@ -74,15 +87,15 @@ namespace PCGGeneratedResourcesLogging
 			if (ManagedComponent->GeneratedComponent)
 			{
 				UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         Managed component: '%s'"),
-					(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-					(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+					*GetExecutionSourceString(InExecutionSource),
+					*GetExecutionSourceGraphString(InExecutionSource),
 					*ManagedComponent->GeneratedComponent->GetReadableName());
 			}
 			else
 			{
 				UE_LOG(LogPCG, Warning, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         NULL managed component or no owner"),
-					(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-					(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+					*GetExecutionSourceString(InExecutionSource),
+					*GetExecutionSourceGraphString(InExecutionSource));
 			}
 		}
 		else
@@ -90,19 +103,19 @@ namespace PCGGeneratedResourcesLogging
 			if (InResource)
 			{
 				UE_LOG(LogPCG, Warning, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         Unidentified managed resource"),
-					(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-					(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+					*GetExecutionSourceString(InExecutionSource),
+					*GetExecutionSourceGraphString(InExecutionSource));
 			}
 			else
 			{
 				UE_LOG(LogPCG, Warning, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         NULL unidentified resource"),
-					(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-					(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+					*GetExecutionSourceString(InExecutionSource),
+					*GetExecutionSourceGraphString(InExecutionSource));
 			}
 		}
 	}
 
-	void LogResources(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& Resources)
+	void LogResources(const IPCGGraphExecutionSource* InComponent, const TArray<UPCGManagedResource*>& Resources)
 	{
 		for (UPCGManagedResource* Resource : Resources)
 		{
@@ -111,7 +124,7 @@ namespace PCGGeneratedResourcesLogging
 	}
 #endif // WITH_EDITOR
 
-	void LogAddToManagedResources(const UPCGComponent* InComponent, UPCGManagedResource* InResource)
+	void LogAddToManagedResources(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* InResource)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -119,15 +132,15 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::AddToManagedResources:"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] AddToManagedResources:"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource));
 
-		LogResource(InComponent, InResource);
+		LogResource(InExecutionSource, InResource);
 #endif
 	}
 
-	void LogCleanupLocal(const UPCGComponent* InComponent, bool bRemoveComponents)
+	void LogCleanupLocal(const IPCGGraphExecutionSource* InExecutionSource, bool bReleaseManagedResources)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -136,14 +149,14 @@ namespace PCGGeneratedResourcesLogging
 		}
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES]")); // Blank line
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupLocal, bRemoveComponents: %d"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-			bRemoveComponents);
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocal, bReleaseManagedResources: %d"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource),
+			bReleaseManagedResources);
 #endif
 	}
 
-	void LogCleanupLocalImmediate(const UPCGComponent* InComponent, bool bHardRelease, const TArray<UPCGManagedResource*>& GeneratedResources)
+	void LogCleanupLocalImmediate(const IPCGGraphExecutionSource* InExecutionSource, bool bHardRelease, const TArray<UPCGManagedResource*>& GeneratedResources)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -152,17 +165,17 @@ namespace PCGGeneratedResourcesLogging
 		}
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES]")); // Blank line
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupLocalImmediate BEGIN, bHardRelease: %d, GeneratedResources.Num() = %d"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocalImmediate BEGIN, bHardRelease: %d, GeneratedResources.Num() = %d"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource),
 			bHardRelease,
 			GeneratedResources.Num());
 
-		LogResources(InComponent, GeneratedResources);
+		LogResources(InExecutionSource, GeneratedResources);
 #endif
 	}
 
-	void LogCleanupLocalImmediateResource(const UPCGComponent* InComponent, UPCGManagedResource* Resource)
+	void LogCleanupLocalImmediateResource(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* Resource)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -170,15 +183,15 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupLocalImmediate:"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocalImmediate:"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource));
 		
-		LogResource(InComponent, Resource);
+		LogResource(InExecutionSource, Resource);
 #endif
 	}
 
-	void LogCleanupLocalImmediateFinished(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& GeneratedResources)
+	void LogCleanupLocalImmediateFinished(const IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& GeneratedResources)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -186,16 +199,16 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupLocalImmediate FINISHED, Final GeneratedResources (%d):"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocalImmediate FINISHED, Final GeneratedResources (%d):"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource),
 			GeneratedResources.Num());
 
-		LogResources(InComponent, GeneratedResources);
+		LogResources(InExecutionSource, GeneratedResources);
 #endif
 	}
 
-	void LogCreateCleanupTask(const UPCGComponent* InComponent, bool bRemoveComponents)
+	void LogCreateCleanupTask(const IPCGGraphExecutionSource* InExecutionSource, bool bReleaseManagedResources)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -203,14 +216,14 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CreateCleanupTask, bRemoveComponents: %d"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-			bRemoveComponents);
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CreateCleanupTask, bReleaseManagedResources: %d"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource),
+			bReleaseManagedResources);
 #endif
 	}
 
-	void LogCreateCleanupTaskResource(const UPCGComponent* InComponent, UPCGManagedResource* Resource)
+	void LogCreateCleanupTaskResource(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* Resource)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -218,15 +231,15 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CreateCleanupTask::CleanupTask:"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CreateCleanupTask::CleanupTask:"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource));
 
-		LogResource(InComponent, Resource);
+		LogResource(InExecutionSource, Resource);
 #endif
 	}
 
-	void LogCreateCleanupTaskFinished(const UPCGComponent* InComponent, const TArray<TObjectPtr<UPCGManagedResource>>* InGeneratedResources)
+	void LogCreateCleanupTaskFinished(const IPCGGraphExecutionSource* InExecutionSource, const TArray<TObjectPtr<UPCGManagedResource>>* InGeneratedResources)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -234,9 +247,9 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource),
 			InGeneratedResources ? InGeneratedResources->Num() : -1);
 #endif
 	}
@@ -249,12 +262,12 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] UPCGComponent::CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d"),
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d"),
 			InGeneratedResources ? InGeneratedResources->Num() : -1);
 #endif
 	}
 
-	void LogCleanupUnusedManagedResources(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& GeneratedResources)
+	void LogCleanupUnusedManagedResources(const IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& GeneratedResources)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -262,14 +275,14 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupUnusedManagedResources BEGIN, GeneratedResources.Num() = %d"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupUnusedManagedResources BEGIN, GeneratedResources.Num() = %d"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource),
 			GeneratedResources.Num());
 #endif
 	}
 
-	void LogCleanupUnusedManagedResourcesResource(const UPCGComponent* InComponent, UPCGManagedResource* InResource)
+	void LogCleanupUnusedManagedResourcesResource(const IPCGGraphExecutionSource* InExecutionSource, UPCGManagedResource* InResource)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -277,15 +290,15 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupUnusedManagedResources:"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupUnusedManagedResources:"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource));
 
-		LogResource(InComponent, InResource);
+		LogResource(InExecutionSource, InResource);
 #endif
 	}
 
-	void LogCleanupUnusedManagedResourcesFinished(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& GeneratedResources)
+	void LogCleanupUnusedManagedResourcesFinished(const IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& GeneratedResources)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -293,12 +306,12 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupUnusedManagedResources, FINISHED:"),
-			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupUnusedManagedResources, FINISHED:"),
+			*GetExecutionSourceString(InExecutionSource),
+			*GetExecutionSourceGraphString(InExecutionSource),
 			GeneratedResources.Num());
 
-		LogResources(InComponent, GeneratedResources);
+		LogResources(InExecutionSource, GeneratedResources);
 #endif
 	}
 
@@ -310,13 +323,13 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		const UPCGComponent* Component = InResource ? Cast<UPCGComponent>(InResource->GetOuter()) : nullptr;
+		const IPCGGraphExecutionSource* ExecutionSource = InResource->GetImplementingOuter<IPCGGraphExecutionSource>();
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedResource::Release, SOFT release:"),
-			(Component && Component->GetOwner()) ? *Component->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(Component && Component->GetGraph()) ? *Component->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+			*GetExecutionSourceString(ExecutionSource),
+			*GetExecutionSourceGraphString(ExecutionSource));
 
-		LogResource(Component, InResource);
+		LogResource(ExecutionSource, InResource);
 #endif
 	}
 
@@ -328,13 +341,13 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		const UPCGComponent* Component = InResource ? Cast<UPCGComponent>(InResource->GetOuter()) : nullptr;
+		const IPCGGraphExecutionSource* ExecutionSource = InResource->GetImplementingOuter<IPCGGraphExecutionSource>();
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedResource::Release, HARD release:"),
-			(Component && Component->GetOwner()) ? *Component->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(Component && Component->GetGraph()) ? *Component->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+			*GetExecutionSourceString(ExecutionSource),
+			*GetExecutionSourceGraphString(ExecutionSource));
 
-		LogResource(Component, InResource);
+		LogResource(ExecutionSource, InResource);
 #endif
 	}
 
@@ -346,12 +359,12 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		const UPCGComponent* Component = InResource ? Cast<UPCGComponent>(InResource->GetOuter()) : nullptr;
+		const IPCGGraphExecutionSource* ExecutionSource = InResource->GetImplementingOuter<IPCGGraphExecutionSource>();
 		const bool bMarkedTransientOnLoad = InResource && InResource->IsMarkedTransientOnLoad();
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedActors::Release, %s release, bMarkedTransientOnLoad: %d, bOnlyMarkedForCleanup: %d, actor count %d scheduled for delete"),
-			(Component && Component->GetOwner()) ? *Component->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(Component && Component->GetGraph()) ? *Component->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+			*GetExecutionSourceString(ExecutionSource),
+			*GetExecutionSourceGraphString(ExecutionSource),
 			bHardRelease ? TEXT("HARD") : TEXT("SOFT"),
 			bMarkedTransientOnLoad,
 			bOnlyMarkedForCleanup,
@@ -369,8 +382,8 @@ namespace PCGGeneratedResourcesLogging
 			if (ActorToDelete)
 			{
 				UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- '%s' (%d/%d)"),
-					(Component && Component->GetOwner()) ? *Component->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-					(Component && Component->GetGraph()) ? *Component->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+					*GetExecutionSourceString(ExecutionSource),
+					*GetExecutionSourceGraphString(ExecutionSource),
 					*ActorToDelete->GetFName().ToString(),
 					Count,
 					ActorsToDelete.Num());
@@ -378,8 +391,8 @@ namespace PCGGeneratedResourcesLogging
 			else
 			{
 				UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- NULL (%d/%d)"),
-					(Component && Component->GetOwner()) ? *Component->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-					(Component && Component->GetGraph()) ? *Component->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
+					*GetExecutionSourceString(ExecutionSource),
+					*GetExecutionSourceGraphString(ExecutionSource),
 					Count,
 					ActorsToDelete.Num());
 			}
@@ -395,13 +408,13 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		const UPCGComponent* Component = InResource ? Cast<UPCGComponent>(InResource->GetOuter()) : nullptr;
+		const IPCGGraphExecutionSource* ExecutionSource = InResource->GetImplementingOuter<IPCGGraphExecutionSource>();
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedComponent::Release, hidden, component:"),
-			(Component && Component->GetOwner()) ? *Component->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(Component && Component->GetGraph()) ? *Component->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+			*GetExecutionSourceString(ExecutionSource),
+			*GetExecutionSourceGraphString(ExecutionSource));
 
-		LogResource(Component, InResource);
+		LogResource(ExecutionSource, InResource);
 #endif
 	}
 
@@ -413,11 +426,11 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		const UPCGComponent* Component = InResource ? Cast<UPCGComponent>(InResource->GetOuter()) : nullptr;
+		const IPCGGraphExecutionSource* ExecutionSource = InResource->GetImplementingOuter<IPCGGraphExecutionSource>();
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedComponent::Release, delete null component"),
-			(Component && Component->GetOwner()) ? *Component->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
-			(Component && Component->GetGraph()) ? *Component->GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
+			*GetExecutionSourceString(ExecutionSource),
+			*GetExecutionSourceGraphString(ExecutionSource));
 #endif
 	}
 }
