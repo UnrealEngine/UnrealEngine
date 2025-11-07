@@ -77,7 +77,7 @@ namespace Chaos::Private
 	}
 
 	FSimQueryDataParticleFilter::FSimQueryDataParticleFilter(const Filter::FQueryFilterData& InFilterData)
-		: FilterData(Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InFilterData))
+		: FilterData(InFilterData)
 	{
 	}
 
@@ -87,7 +87,7 @@ namespace Chaos::Private
 	}
 
 	FSimQueryDataShapeFilter::FSimQueryDataShapeFilter(const Filter::FQueryFilterData& InFilterData, bool bInDetectSimple, bool bInDetectComplex)
-		: FilterData(Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InFilterData))
+		: FilterData(InFilterData)
 	{
 		Flags.bDetectSimple = bInDetectSimple;
 		Flags.bDetectComplex = bInDetectComplex;
@@ -107,10 +107,9 @@ namespace Chaos::Private
 		}
 
 		// Run the channel filter
-		// NOTE: PrePreSimFilterImp return true if we want to skip
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return !PrePreSimFilterImp(FilterData, Shape->GetSimData());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		// NOTE: We return true if we want to keep the result
+		const Filter::ENarrowFilterResult HitType = FilterData.NarrowFilter(Shape->GetShapeFilterData(), true);
+		return HitType != Filter::ENarrowFilterResult::None;
 	}
 
 	bool SimRaycastBatchFirstHits(

@@ -156,7 +156,7 @@ namespace ChaosTest
 		{
 			Private::FSimRaycastHit Hits[2];
 
-			Filter::FQueryFilterData QueryFilter = Filter::FQueryFilterBuilder::CreateLegacyObjectTypeFilter(1 << 0, false);
+			Filter::FQueryFilterData QueryFilter = Filter::FQueryObjectFilterBuilder().SetObjectTypes(1 << 0).Build();
 
 			bool bAnyHits = Private::SimRaycastBatchFirstHits(
 				Test.GetEvolution().GetSpatialAcceleration(),
@@ -178,7 +178,7 @@ namespace ChaosTest
 		{
 			Private::FSimRaycastHit Hits[2];
 
-			Filter::FQueryFilterData QueryFilter = Filter::FQueryFilterBuilder::CreateLegacyObjectTypeFilter(1 << 1, false);
+			Filter::FQueryFilterData QueryFilter = Filter::FQueryObjectFilterBuilder().SetObjectTypes(1 << 1).Build();
 
 			bool bAnyHits = Private::SimRaycastBatchFirstHits(
 				Test.GetEvolution().GetSpatialAcceleration(),
@@ -216,7 +216,7 @@ namespace ChaosTest
 
 		Private::FSimRaycastHit Hit;
 
-		Filter::FQueryFilterData QueryFilter = Filter::FQueryFilterBuilder::CreateLegacyObjectTypeFilter(0xFFFFFFFF, false);
+		Filter::FQueryFilterData QueryFilter = Filter::FQueryObjectFilterBuilder().SetObjectTypes(0xFFFFFFFF).Build();
 
 		bool bAnyHits = Private::SimRaycastBatchFirstHits(
 			Test.GetEvolution().GetSpatialAcceleration(),
@@ -261,7 +261,7 @@ namespace ChaosTest
 
 		Private::FSimRaycastHit Hits[2];
 
-		Filter::FQueryFilterData QueryFilter = Filter::FQueryFilterBuilder::CreateLegacyObjectTypeFilter(0xFFFFFFFF, false);
+		Filter::FQueryFilterData QueryFilter = Filter::FQueryObjectFilterBuilder().SetObjectTypes(0xFFFFFFFF).Build();
 
 		bool bAnyHits = Private::SimRaycastBatchFirstHits(
 			Test.GetEvolution().GetSpatialAcceleration(),

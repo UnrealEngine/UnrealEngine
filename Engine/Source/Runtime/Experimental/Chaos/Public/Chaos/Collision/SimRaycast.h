@@ -44,7 +44,7 @@ namespace Chaos::Private
 	private:
 		CHAOS_API bool ApplyFilter(const FGeometryParticleHandle* InParticleHandle) const;
 
-		FCollisionFilterData FilterData;
+		Filter::FQueryFilterData FilterData;
 	};
 
 	/*
@@ -74,7 +74,7 @@ namespace Chaos::Private
 			uint8 Bits;
 		};
 
-		FCollisionFilterData FilterData;
+		Filter::FQueryFilterData FilterData;
 		FFlags Flags;
 	};
 

@@ -541,25 +541,6 @@ namespace Chaos::Filter
 		return Builder.Build();
 	}
 
-	FShapeFilterData FShapeFilterBuilder::BuildLegacyShapeFilter(const uint8 InChannelIndex, const uint32 InQueryOverlapChannels, const uint32 InQueryBlockChannels, const uint32 InSimBlockChannels, const uint8 InMaskFilter, const EFilterFlags InFilterFlags)
-	{
-		// (Mask Filter 6 bits) | (Channel Index 5 bits) | (Flags 21 bits)
-		FShapeFilterData Result;
-		Result.QueryBlockChannels = InQueryBlockChannels;
-		Result.QueryOverlapChannels = InQueryOverlapChannels;
-		Result.SimBlockChannels = InSimBlockChannels;
-		Filter::SetFlags(Result.Word3, (uint32)InFilterFlags);
-		Filter::SetCollisionChannel(Result.Word3, (uint32)InChannelIndex);
-		Filter::SetMaskFilter(Result.Word3, InMaskFilter);
-		Result.SimWord3 = Result.Word3;
-		return Result;
-	}
-
-	FShapeFilterData FShapeFilterBuilder::BuildLegacyBlockAllSimShapeFilter(const uint8 InChannelIndex, const uint8 InMaskFilter, const EFilterFlags InFilterFlags)
-	{
-		return BuildLegacyShapeFilter(InChannelIndex, 0, 0, (uint32)-1, InMaskFilter, InFilterFlags);
-	}
-
 	FShapeFilterData FShapeFilterBuilder::BuildFromLegacyQueryFilter(const FCollisionFilterData& QueryFilter)
 	{
 		FShapeFilterData Result;
@@ -695,27 +676,6 @@ namespace Chaos::Filter
 		OutCombinedShapeFilterData.ShapeFilterData.Word3 = Word3;
 		OutCombinedShapeFilterData.ShapeFilterData.SimBlockChannels = SimFilterData.Word1;
 		OutCombinedShapeFilterData.ShapeFilterData.SimWord3 = Word3;
-	}
-
-	FQueryFilterData FQueryFilterBuilder::CreateLegacyObjectTypeFilter(const uint32 ObjectTypesToQuery, const bool bMultiTrace, const uint8 IgnoreMask, const EFilterFlags FilterFlags)
-	{
-		const uint8 MultiTraceValue = bMultiTrace ? 0x1 : 0x0;
-		FQueryFilterData Result;
-		Result.Word0 = 0x0;
-		Result.Word1 = ObjectTypesToQuery;
-		Result.Word2 = 0;
-		Result.SetMaskChannelAndFlags(IgnoreMask, MultiTraceValue, FilterFlags);
-		return Result;
-	}
-
-	FQueryFilterData FQueryFilterBuilder::CreateLegacyTraceFilter(const uint8 ChannelIndex, const uint32 BlockChannelMask, const uint32 OverlapChannelMask, const uint8 IgnoreMask, const EFilterFlags FilterFlags)
-	{
-		FQueryFilterData Result;
-		Result.Word0 = 0x1;
-		Result.Word1 = BlockChannelMask;
-		Result.Word2 = OverlapChannelMask;
-		Result.SetMaskChannelAndFlags(IgnoreMask, ChannelIndex, FilterFlags);
-		return Result;
 	}
 
 	FQueryFilterData FQueryFilterBuilder::BuildFromLegacyQueryFilter(const FCollisionFilterData& QueryFilterData)
