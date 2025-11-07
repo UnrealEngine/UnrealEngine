@@ -15,6 +15,8 @@ class URigVMGraph;
 class URigVMNode;
 class URigVMPin;
 class URigVMLink;
+class URigVMSchema;
+class URigVMEdGraphSchema;
 struct FRigVMGraphVariableDescription;
 
 namespace RigVMJsonUtils
@@ -33,21 +35,25 @@ namespace RigVMJsonUtils
 
 	struct FIntrospectionSettings
 	{
-		FIntrospectionSettings(FRigVMRegistryHandle& InRegistry)
-			: Registry(InRegistry)
-		{
-		}
+		FIntrospectionSettings(FRigVMRegistryHandle& InRegistry);
+
+		void AddDiscoveredType(const TRigVMTypeIndex& InTypeIndex);
 
 		FRigVMRegistryHandle& Registry;
+		TObjectPtr<URigVMSchema> Schema = nullptr;
+		TObjectPtr<URigVMEdGraphSchema> EdGraphSchema = nullptr;
 		bool bExcludeFunctions = false;
 		bool bExcludeDispatches = false;
 		bool bExcludeDeprecated = false;
+		bool bMergeTemplates = false;
+		TSet<TRigVMTypeIndex> DiscoveredTypes;
 	};
 
 	// introspection for the registry
 	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> AvailableNodesToJson(FIntrospectionSettings& InSettings, TFunction<bool(const UScriptStruct*)> InFilterCallback);
 	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const FRigVMFunction* InFunction);
 	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const FRigVMDispatchFactory* InFactory);
+	RIGVMDEVELOPER_API TSharedPtr<FJsonObject> ToJson(FIntrospectionSettings& InSettings, const TRigVMTypeIndex& InTypeIndex);
 	RIGVMDEVELOPER_API bool GenericStructAttributesToJson(FIntrospectionSettings& InSettings, const UScriptStruct* InStruct, FJsonObject* OutJsonObject);
 
 	// introspection for existing graphs

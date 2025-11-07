@@ -2715,7 +2715,7 @@ const TChunkedArray<FRigVMFunction>& FRigVMRegistry_NoLock::GetFunctions_NoLock(
 	return Functions;
 }
 
-const FRigVMTemplate* FRigVMRegistry_NoLock::FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated) const
+const FRigVMTemplate* FRigVMRegistry_NoLock::FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated, bool bRemapToCoreDispatch) const
 {
 	if (InNotation.IsNone())
 	{
@@ -2751,9 +2751,12 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::FindTemplate_NoLock(const FName& In
 			},
 		};
 
-		if(const FString* RemappedDispatch = CoreDispatchMap.Find(FactoryName))
+		if (bRemapToCoreDispatch)
 		{
-			FactoryName = *RemappedDispatch;
+			if(const FString* RemappedDispatch = CoreDispatchMap.Find(FactoryName))
+			{
+				FactoryName = *RemappedDispatch;
+			}
 		}
 		
 		if(const FRigVMDispatchFactory* Factory = FindDispatchFactory_NoLock(*FactoryName))

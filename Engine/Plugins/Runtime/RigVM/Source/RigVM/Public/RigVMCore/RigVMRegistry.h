@@ -303,7 +303,7 @@ public:
 	UE_API virtual const TChunkedArray<FRigVMFunction>& GetFunctions_NoLock() const;
 
 	// Returns a template pointer given its notation (or nullptr)
-	UE_API virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false) const;
+	UE_API virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false, bool bRemapToCoreDispatch = true) const;
 
 	// Returns all current RigVM functions
 	UE_API virtual const TChunkedArray<FRigVMTemplate>& GetTemplates_NoLock() const;
@@ -1004,10 +1004,10 @@ public:
 	}
 
 	// Returns a template pointer given its notation (or nullptr)
-	const FRigVMTemplate* FindTemplate(const FName& InNotation, bool bIncludeDeprecated = false) const
+	const FRigVMTemplate* FindTemplate(const FName& InNotation, bool bIncludeDeprecated = false, bool bRemapToCoreDispatch = true) const
 	{
 		FConditionalWriteScopeLock _(*this);
-		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated);
+		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated, bRemapToCoreDispatch);
 	}
 
 	// Returns all current RigVM functions
@@ -1434,9 +1434,9 @@ protected:
 
 	// Returns a template pointer given its notation (or nullptr)
 	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
-	virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false) const override
+	virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false, bool bRemapToCoreDispatch = true) const override
 	{
-		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated);
+		return Super::FindTemplate_NoLock(InNotation, bIncludeDeprecated, bRemapToCoreDispatch);
 	}
 
 	// Returns all current RigVM functions

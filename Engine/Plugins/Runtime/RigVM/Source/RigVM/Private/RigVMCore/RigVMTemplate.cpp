@@ -1710,7 +1710,7 @@ const FRigVMFunction* FRigVMTemplate::GetPermutation_NoLock(int32 InIndex, const
 	if(InRegistry->GetFunctions_NoLock().IsValidIndex(FunctionIndex))
 	{
 		const FRigVMFunction* Function = &InRegistry->GetFunctions_NoLock()[Permutations[InIndex]];
-		if (Function)
+		if (Function && Function->TemplateIndex != INDEX_NONE)
 		{
 			check(Function->PermutationIndex == InIndex);
 		}
