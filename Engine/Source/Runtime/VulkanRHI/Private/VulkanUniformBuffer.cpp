@@ -22,10 +22,6 @@ static FAutoConsoleVariableRef CVarVulkanAllowUniformUpload(
 	ECVF_Default
 );
 
-enum
-{
-	PackedUniformsRingBufferSize = 16 * 1024 * 1024
-};
 
 /*-----------------------------------------------------------------------------
 	Uniform buffer RHI object
@@ -42,12 +38,12 @@ static bool UseTemporaryBuffer(EUniformBufferUsage Usage)
 	return (Usage == UniformBuffer_SingleDraw || Usage == UniformBuffer_SingleFrame);
 }
 
-static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulkanUniformBuffer* VulkanUniformBuffer, const void* Data, bool bUpdateConstants = true)
+static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulkanUniformBuffer& VulkanUniformBuffer, const void* Data, bool bUpdateConstants = true)
 {
 	FVulkanCommandBuffer* CmdBuffer = Context.GetActiveCmdBuffer();
 
 	FVulkanDevice& Device = Context.Device;
-	const int32 DataSize = VulkanUniformBuffer->GetLayout().ConstantBufferSize;
+	const int32 DataSize = VulkanUniformBuffer.GetLayout().ConstantBufferSize;
 	const int32 DataAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
 
 	VulkanRHI::FVulkanAllocation TempAllocation;
@@ -56,7 +52,7 @@ static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulka
 	if (bUpdateConstants)
 	{
 		// Update constants as the data is copied
-		UpdateUniformBufferConstants(Device, DestinationData, Data, VulkanUniformBuffer->GetLayoutPtr());
+		UpdateUniformBufferConstants(Device, DestinationData, Data, VulkanUniformBuffer.GetLayoutPtr());
 	}
 	else
 	{
@@ -64,18 +60,9 @@ static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulka
 		FMemory::Memcpy(DestinationData, Data, DataSize);
 	}
 
-
-	if (UseTemporaryBuffer(VulkanUniformBuffer->Usage))
+	if (UseTemporaryBuffer(VulkanUniformBuffer.Usage))
 	{
-		VulkanUniformBuffer->Allocation.Init(
-			VulkanRHI::EVulkanAllocationEmpty,
-			VulkanRHI::EVulkanAllocationMetaUnknown,
-			TempAllocation.VulkanHandle,
-			DataSize,
-			TempAllocation.Offset,
-			TempAllocation.AllocatorIndex,
-			TempAllocation.AllocationIndex,
-			TempAllocation.HandleId);
+		VulkanUniformBuffer.UpdateAllocation(TempAllocation);
 	}
 	else
 	{
@@ -84,8 +71,8 @@ static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulka
 		VkBufferCopy Region;
 		Region.size = DataSize;
 		Region.srcOffset = TempAllocation.Offset;
-		Region.dstOffset = VulkanUniformBuffer->GetOffset();
-		VkBuffer UBBuffer = VulkanUniformBuffer->Allocation.GetBufferHandle();
+		Region.dstOffset = VulkanUniformBuffer.GetOffset();
+		VkBuffer UBBuffer = VulkanUniformBuffer.GetBufferHandle();
 
 		VulkanRHI::vkCmdCopyBuffer(CmdBuffer->GetHandle(), TempAllocation.GetBufferHandle(), UBBuffer, 1, &Region);
 	}
@@ -108,7 +95,6 @@ FVulkanUniformBuffer::FVulkanUniformBuffer(FVulkanDevice& InDevice, const FRHIUn
 	: FRHIUniformBuffer(InLayout)
 	, Device(&InDevice)
 	, Usage(InUsage)
-	, UniformViewSRV(nullptr)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanUniformBufferCreateTime);
@@ -164,23 +150,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (Contents)
 			{
 				FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-				FVulkanUniformBuffer* UniformBuffer = this;
 				int32 DataSize = InLayout->ConstantBufferSize;
 
 				// make sure we allocate from RingBuffer on RHIT
 				const bool bCanAllocOnThisThread = RHICmdList.Bypass() || (!IsRunningRHIInSeparateThread() && bInRenderingThread) || bInRHIThread;
 				if (bCanAllocOnThisThread)
 				{
-					UpdateUniformBufferHelper(Device->GetImmediateContext(), UniformBuffer, Contents);
+					UpdateUniformBufferHelper(Device->GetImmediateContext(), *this, Contents);
 				}
 				else
 				{
 					void* CmdListConstantBufferData = RHICmdList.Alloc(DataSize, 16);
 					UpdateUniformBufferConstants(*Device, CmdListConstantBufferData, Contents, InLayout);
 
-					RHICmdList.EnqueueLambda([UniformBuffer, DataSize, CmdListConstantBufferData](FRHICommandList& ExecutingCmdList)
+					RHICmdList.EnqueueLambda([UniformBuffer=this, DataSize, CmdListConstantBufferData](FRHICommandList& ExecutingCmdList)
 					{
-						UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), UniformBuffer, CmdListConstantBufferData, false);
+						UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), *UniformBuffer, CmdListConstantBufferData, false);
 					});
 
 					RHICmdList.RHIThreadFence(true);
@@ -197,8 +182,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				UpdateUniformBufferConstants(*Device, Allocation.GetMappedPointer(Device), Contents, InLayout);
 				Allocation.FlushMappedMemory(Device);
 			}
+			UpdateBindlessHandle();
 		}
-
 	}
 }
 
@@ -233,31 +218,32 @@ void FVulkanUniformBuffer::UpdateResourceTable(FRHIResource** Resources, int32 R
 	}
 }
 
-FRHIDescriptorHandle FVulkanUniformBuffer::GetBindlessHandle()
+void FVulkanUniformBuffer::UpdateBindlessHandle()
 {
-	// :todo-jn: temporary code to refresh as needed, only used by raytracing
-	const VkDeviceAddress CurrentAddress = GetDeviceAddress();
-	if (!BindlessHandle.IsValid() || (CachedDeviceAddress == 0) || (CurrentAddress != CachedDeviceAddress))
+	if (Device->GetBindlessDescriptorManager()->IsSupported())
 	{
-		if (BindlessHandle.IsValid())
+		const VkDeviceAddress CurrentAddress = GetDeviceAddress();
+		if (!BindlessHandle.IsValid() || (CachedDeviceAddress == 0) || (CurrentAddress != CachedDeviceAddress))
 		{
-			Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
+			if (BindlessHandle.IsValid())
+			{
+				Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
+			}
+
+			BindlessHandle = Device->GetBindlessDescriptorManager()->AllocateDescriptor(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, CurrentAddress, GetSize());
+
+			CachedDeviceAddress = CurrentAddress;
 		}
-
-		BindlessHandle = Device->GetBindlessDescriptorManager()->AllocateDescriptor(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, CurrentAddress, GetSize());
-
-		CachedDeviceAddress = CurrentAddress;
 	}
-
-	return BindlessHandle;
 }
 
 VkDeviceAddress FVulkanUniformBuffer::GetDeviceAddress() const
 {
-	// :todo-jn: there will be more and more churn on this, cache the value
-	VkBufferDeviceAddressInfo BufferInfo;
-	ZeroVulkanStruct(BufferInfo, VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO);
-	BufferInfo.buffer = GetBufferHandle();
+	const VkBufferDeviceAddressInfo BufferInfo = {
+		.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+		.pNext = nullptr,
+		.buffer = GetBufferHandle()
+	};
 	VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device->GetHandle(), &BufferInfo);
 	BufferAddress += GetOffset();
 	return BufferAddress;
@@ -270,8 +256,10 @@ FUniformBufferRHIRef FVulkanDynamicRHI::RHICreateUniformBuffer(const void* Conte
 	return new FVulkanUniformBuffer(*Device, Layout, Contents, Usage, Validation);
 }
 
-inline void FVulkanDynamicRHI::UpdateUniformBuffer(FRHICommandListBase& RHICmdList, FVulkanUniformBuffer* UniformBuffer, const void* Contents)
+void FVulkanDynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, FRHIUniformBuffer* UniformBufferRHI, const void* Contents)
 {
+	FVulkanUniformBuffer* UniformBuffer = ResourceCast(UniformBufferRHI);
+
 	SCOPE_CYCLE_COUNTER(STAT_VulkanUpdateUniformBuffers);
 
 	const FRHIUniformBufferLayout& Layout = UniformBuffer->GetLayout();
@@ -297,7 +285,7 @@ inline void FVulkanDynamicRHI::UpdateUniformBuffer(FRHICommandListBase& RHICmdLi
 		}
 	}
 
-	bool bRHIBypass = RHICmdList.Bypass();
+	const bool bRHIBypass = RHICmdList.Bypass();
 	if (bRHIBypass)
 	{
 		if (ConstantBufferSize > 0)
@@ -305,7 +293,7 @@ inline void FVulkanDynamicRHI::UpdateUniformBuffer(FRHICommandListBase& RHICmdLi
 			if (bUseUpload || bUseTempBuffer)
 			{			
 				FVulkanCommandListContext& Context = Device->GetImmediateContext();
-				UpdateUniformBufferHelper(Context, UniformBuffer, Contents);
+				UpdateUniformBufferHelper(Context, *UniformBuffer, Contents);
 			}
 			else
 			{
@@ -336,7 +324,7 @@ inline void FVulkanDynamicRHI::UpdateUniformBuffer(FRHICommandListBase& RHICmdLi
 
 			RHICmdList.EnqueueLambda([UniformBuffer, CmdListResources, NumResources, ConstantBufferSize, CmdListConstantBufferData](FRHICommandListBase& ExecutingCmdList)
 			{
-				UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), UniformBuffer, CmdListConstantBufferData);
+				UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), *UniformBuffer, CmdListConstantBufferData);
 				UniformBuffer->UpdateResourceTable(CmdListResources, NumResources);
 			});
 		}
@@ -356,12 +344,5 @@ inline void FVulkanDynamicRHI::UpdateUniformBuffer(FRHICommandListBase& RHICmdLi
 		
 		RHICmdList.RHIThreadFence(true);
 	}
-}
-
-
-void FVulkanDynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, FRHIUniformBuffer* UniformBufferRHI, const void* Contents)
-{
-	FVulkanUniformBuffer* UniformBuffer = ResourceCast(UniformBufferRHI);
-	UpdateUniformBuffer(RHICmdList, UniformBuffer, Contents);
 }
 

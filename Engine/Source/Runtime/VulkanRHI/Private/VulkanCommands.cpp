@@ -498,7 +498,7 @@ void FVulkanCommandListContext::RHISetUniformBufferDynamicOffset(FUniformBufferS
 			if (Slot == InSlot)
 			{
 				// Uniform views always bind max supported range, so make sure Offset+Range is within buffer allocation
-				check((InOffset + PLATFORM_MAX_UNIFORM_BUFFER_RANGE) <= UniformBuffer->Allocation.Size);
+				check((InOffset + PLATFORM_MAX_UNIFORM_BUFFER_RANGE) <= UniformBuffer->GetAllocation().Size);
 				uint32 DynamicOffset = InOffset + UniformBuffer->GetOffset();
 				PendingGfxState->CurrentState->SetUniformBufferDynamicOffset(Stage, BufferIndex, DynamicOffset);
 

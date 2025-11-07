@@ -97,7 +97,7 @@ public:
 	template<bool bDynamic>
 	inline void SetUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanUniformBuffer* UniformBuffer)
 	{
-		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->Allocation;
+		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
 		VkDeviceSize Range = UniformBuffer->IsUniformView() ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE : UniformBuffer->GetSize();
 
 		if (bDynamic)
