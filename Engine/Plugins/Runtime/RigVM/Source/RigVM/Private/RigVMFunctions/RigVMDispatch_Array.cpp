@@ -137,7 +137,7 @@ FRigVMTemplateArgumentInfo FRigVMDispatch_ArrayBase::CreateArgumentInfo(const FN
 	{
 		return FRigVMTemplateArgumentInfo(InName, InDirection, RigVMTypeUtils::TypeIndex::Int32);
 	}
-	if(InName == SuccessName)
+	if(InName == SuccessName || InName == IsEmptyName)
 	{
 		return FRigVMTemplateArgumentInfo(InName, InDirection, RigVMTypeUtils::TypeIndex::Bool);
 	}
@@ -465,6 +465,67 @@ FText FRigVMDispatch_ArraySetNum::GetArgumentTooltip(const FName& InArgumentName
 	if(InArgumentName == NumName)
 	{
 		return LOCTEXT("ArraySetNum_NumArgumentToolTip", "The new size of the array.");
+	}
+	return FText();
+}
+
+#endif
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FName FRigVMDispatch_ArrayIsEmpty::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
+{
+	static const FLazyName ArgumentNames[] = {
+		ArrayName,
+		IsEmptyName
+	};
+	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	return ArgumentNames[InOperandIndex];
+}
+
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayIsEmpty::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
+{
+	if(CachedArgumentInfos.IsEmpty())
+	{
+		CachedArgumentInfos.Emplace( CreateArgumentInfo(ArrayName, ERigVMPinDirection::Input) );
+		CachedArgumentInfos.Emplace( CreateArgumentInfo(IsEmptyName, ERigVMPinDirection::Output) );
+	}
+	return CachedArgumentInfos;
+}
+
+FRigVMTemplateTypeMap FRigVMDispatch_ArrayIsEmpty::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
+{
+	check(InArgumentName == ArrayName);
+	return {
+		{ArrayName, InTypeIndex},
+		{IsEmptyName, RigVMTypeUtils::TypeIndex::Bool}
+	};
+}
+
+void FRigVMDispatch_ArrayIsEmpty::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
+{
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Handles[0].GetResolvedProperty());
+	const FScriptArrayHelper ArrayHelper(ArrayProperty, Handles[0].GetInputData());
+	bool* IsEmpty = (bool*)Handles[1].GetOutputData();
+	*IsEmpty = ArrayHelper.Num() == 0;
+}
+
+#if WITH_EDITOR
+
+FText FRigVMDispatch_ArrayIsEmpty::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
+{
+    return LOCTEXT("ArrayIsEmptyToolTip", "Returns true if the array is empty");
+}
+
+FText FRigVMDispatch_ArrayIsEmpty::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if(InArgumentName == ArrayName)
+	{
+		return LOCTEXT("ArrayIsEmpty_ArrayArgumentToolTip", "The array to check for emptiness.");
+	}
+	if(InArgumentName == IsEmptyName)
+	{
+		return LOCTEXT("ArrayIsEmpty_NumArgumentToolTip", "True if the array is empty.");
 	}
 	return FText();
 }

@@ -28,6 +28,7 @@ protected:
 	static inline FLazyName ArrayName = FLazyName(TEXT("Array"));
 	static inline FLazyName ValuesName = FLazyName(TEXT("Values"));
 	static inline FLazyName NumName = FLazyName(TEXT("Num"));
+	static inline FLazyName IsEmptyName = FLazyName(TEXT("IsEmpty"));
 	static inline FLazyName IndexName = FLazyName(TEXT("Index"));
 	static inline FLazyName ElementName = FLazyName(TEXT("Element"));
 	static inline FLazyName SuccessName = FLazyName(TEXT("Success"));
@@ -147,6 +148,30 @@ public:
 
 protected:
 	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override { return &FRigVMDispatch_ArraySetNum::Execute; }
+	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
+};
+
+USTRUCT(meta=(DisplayName = "IsEmpty"))
+struct FRigVMDispatch_ArrayIsEmpty : public FRigVMDispatch_ArrayBase
+{
+	GENERATED_BODY()
+
+public:
+	FRigVMDispatch_ArrayIsEmpty()
+	{
+		FactoryScriptStruct = StaticStruct();
+	}
+
+	RIGVM_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const override;
+	RIGVM_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
+	RIGVM_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const override;
+#if WITH_EDITOR
+	RIGVM_API virtual FText GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const override;
+	RIGVM_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+#endif
+
+protected:
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override { return &FRigVMDispatch_ArrayIsEmpty::Execute; }
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
