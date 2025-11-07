@@ -68,7 +68,7 @@ void FSlateIMWindowBase::DrawWidget(float DeltaTime)
 FSlateIMNomadTabBase::FSlateIMNomadTabBase(FStringView TabTitle, const TCHAR* Command, const TCHAR* CommandHelp, FSlateIcon TabIcon)
 	: FSlateIMWidgetWithCommandBase(Command, CommandHelp)
 {
-	FGlobalTabmanager::Get()->RegisterTabSpawner(GetWidgetName(), FOnSpawnTab::CreateLambda([this, TabTitleText = FText::FromStringView(TabTitle)](const FSpawnTabArgs&)
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(GetWidgetName(), FOnSpawnTab::CreateLambda([this, TabTitleText = FText::FromStringView(TabTitle)](const FSpawnTabArgs&)
 	{
 		return SNew(SDockTab)
 			.Clipping(EWidgetClipping::ClipToBounds)
