@@ -4526,17 +4526,8 @@ private:
         TSPtr<CExpressionBase> QualExpression = ExprArgs.MacroCallDefinitionContext->_Qualifier;
 
         // Determine the class's effects.
-        Class->_ConstructorEffects = GetEffectsFromAttributes(*MacroCallAst.Name(), EffectSets::ClassAndInterfaceDefault);
+        Class->_ConstructorEffects = GetAndValidateClassOrInterfaceEffectsFromAttributes(*MacroCallAst.Name(), EClassOrInterface::Class);
 
-        // Don't allow any class to have the converges effect.
-        if (!Class->_ConstructorEffects[EEffect::diverges])
-        {
-            AppendGlitch(*MacroCallAst.Name(), EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native definitions.");
-        }
-
-        // Don't allow any class to have more effects than transacts.
-        RequireEffects(*MacroCallAst.Name(), Class->_ConstructorEffects, EffectSets::Transacts, "class's effect declaration", "Verse");
-        
         CExprMacroCall::CClause* SuperTypesClause = MacroCallAst.Clauses().Num() == 1 ? nullptr : &MacroCallAst.Clauses()[0];
 
         // Create the class definition AST node.
@@ -4972,6 +4963,15 @@ private:
             {
                 RequireEffects(*DefinitionAst, EffectSets::Allocates, Class->_ConstructorEffects, "<unique> specifier in a future version of the Verse language", "the class's declared constructor effects", EDiagnostic::WarnSemantic_DeprecatedUniqueWithoutAllocates);
             }
+        }
+    }
+
+    void ValidateInterfaceUniqueAttribute(CInterface* Interface, const TSRef<CExprInterfaceDefinition>& DefinitionAst)
+    {
+        // If the <unique> attribute is present, then it requires at least <allocates>
+        if (Interface->IsUnique())
+        {
+            RequireEffects(*DefinitionAst, EffectSets::Allocates, Interface->_ConstructorEffects, "<unique> specifier", "the interface's declared constructor effects");
         }
     }
 
@@ -5527,6 +5527,12 @@ private:
                 for (const CInterface* SuperInterface : Class->_SuperInterfaces)
                 {
                     RequireConstructorAccessible(DefinitionAst->GetMappedVstNode(), *Class, *SuperInterface);
+
+                    // The class must have at least the same effects as its super-interfaces.
+                    if (VerseFN::UploadedAtFNVersion::EnforceInterfaceConstructionEffects(Class->GetPackage()->_UploadedAtFNVersion))
+                    {
+                        RequireEffects(*DefinitionAst, SuperInterface->_ConstructorEffects, Class->_ConstructorEffects, "class's super-interface", "this class's effect declaration");
+                    }
                 }
 
                 const CClass* SuperClass = Class->_Superclass;
@@ -7032,6 +7038,9 @@ private:
 
             TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
             TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
+
+            // Determine the interface's effects.
+            Interface->_ConstructorEffects = GetAndValidateClassOrInterfaceEffectsFromAttributes(*MacroCallAst.Name(), EClassOrInterface::Interface);
             Interface->_EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
 
             // Create the interface definition AST node.
@@ -7124,7 +7133,7 @@ private:
         {
             ULANG_ASSERTF(!_Context._Self, "Unexpected nested interface");
             TGuardValue<const CTypeBase*> CurrentClassGuard(_Context._Self, Interface);
-            AnalyzeMemberDefinitions(Interface, *DefinitionAst, ExprCtx.With(EffectSets::ClassAndInterfaceDefault));
+            AnalyzeMemberDefinitions(Interface, *DefinitionAst, ExprCtx.With(Interface->_ConstructorEffects));
             EnqueueDeferredTask(Deferred_Type, [Interface]
             {
                 SetNegativeInterfaceMemberDefinitionTypes(*Interface);
@@ -7195,13 +7204,14 @@ private:
             Interface->_NegativeInterface->_bHasCyclesBroken = true;
         });
 
-        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Interface]()
+        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Interface, DefinitionAst]()
         {
             ValidateCastability(Interface->GetAstNode(), Interface);
 
             for (CInterface* SuperInterface : Interface->_SuperInterfaces)
             {
                 RequireConstructorAccessible(Interface->GetAstNode()->GetMappedVstNode(), *Interface, *SuperInterface);
+                RequireEffects(*DefinitionAst, SuperInterface->_ConstructorEffects, Interface->_ConstructorEffects, "interface's super-interface", "this interface's effect declaration");
             }
 
             for (const CDataDefinition* DataMember : Interface->GetDefinitionsOfKind<CDataDefinition>())
@@ -7228,6 +7238,8 @@ private:
                             GetQualifiedNameString(*OverriddenMember).AsCString()));
                 }
             }
+
+            ValidateInterfaceUniqueAttribute(Interface, DefinitionAst);
         });
     }
     
@@ -7418,6 +7430,30 @@ private:
                 Diagnostic,
                 CUTF8String("This %s has effects that are not allowed by %s:%s", RequiredEffectSourceString, AllowedEffectSourceString, MissingEffectListBuilder.AsCString()));
         }
+    }
+
+    enum class EClassOrInterface {Class, Interface};
+    SEffectSet GetAndValidateClassOrInterfaceEffectsFromAttributes(const CExpressionBase& AttributedNode, EClassOrInterface ClassOrInterface)
+    {
+        SEffectSet Effects = GetEffectsFromAttributes(AttributedNode, EffectSets::ClassAndInterfaceDefault);
+
+        // Don't allow any interface or class to have the converges effect.
+        if (!Effects[EEffect::diverges])
+        {
+            AppendGlitch(AttributedNode, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native definitions.");
+        }
+
+        // Don't allow any interface or class to have more effects than transacts.
+        const char* EffectDeclarationText;
+        switch (ClassOrInterface)
+        {
+        case EClassOrInterface::Class:     EffectDeclarationText = "class's effect declaration"; break;
+        case EClassOrInterface::Interface: EffectDeclarationText = "interface's effect declaration"; break;
+        default: ULANG_UNREACHABLE();
+        };
+        RequireEffects(AttributedNode, Effects, EffectSets::Transacts, EffectDeclarationText, "Verse");
+
+        return Effects;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -9778,7 +9814,8 @@ private:
                                 }
                                 break;
                             case EAttributeSource::InterfaceEffect:
-                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeInterfaceMacro, *_Program))
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program)
+                                    && !AttrClass->HasAttributeClass(_Program->_attributeScopeInterfaceMacro, *_Program))
                                 {
                                     AppendGlitch(
                                         AttributeExpr,

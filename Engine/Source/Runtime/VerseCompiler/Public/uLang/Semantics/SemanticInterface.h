@@ -8,6 +8,7 @@
 #include "uLang/Common/Containers/UniquePointerArray.h"
 #include "uLang/Common/Text/Symbol.h"
 #include "uLang/Semantics/Definition.h"
+#include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticTypes.h"
@@ -33,6 +34,8 @@ public:
 
     TArray<CInterface*> _SuperInterfaces;
 
+    SEffectSet _ConstructorEffects;
+
     CInterface* _GeneralizedInterface{this};
 
     TArray<STypeVariableSubstitution> _TypeVariableSubstitutions;
@@ -46,8 +49,8 @@ public:
     bool _bHasCyclesBroken { false };
 
     // Construct a generalized positive interface
-    CInterface(const CSymbol& Name, CScope& EnclosingScope, const TArray<CInterface*>& SuperInterfaces = {})
-        : CInterface(EnclosingScope, Name, SuperInterfaces, this, {}, false)
+    CInterface(const CSymbol& Name, CScope& EnclosingScope, const TArray<CInterface*>& SuperInterfaces = {}, SEffectSet ConstructorEffects = EffectSets::ClassAndInterfaceDefault)
+        : CInterface(EnclosingScope, Name, SuperInterfaces, ConstructorEffects, this, {}, false)
     {
     }
 
@@ -56,6 +59,7 @@ public:
         CScope& EnclosingScope,
         const CSymbol& Name,
         const TArray<CInterface*>& SuperInterfaces,
+        SEffectSet ConstructorEffects,
         CInterface* GeneralizedInterface,
         TArray<STypeVariableSubstitution> TypeVariableSubstitutions,
         bool bHasCyclesBroken)
@@ -63,6 +67,7 @@ public:
         , CNominalType(StaticTypeKind, EnclosingScope.GetProgram())
         , CLogicalScope(CScope::EKind::Interface, &EnclosingScope, EnclosingScope.GetProgram())
         , _SuperInterfaces(SuperInterfaces)
+        , _ConstructorEffects(ConstructorEffects)
         , _GeneralizedInterface(GeneralizedInterface)
         , _TypeVariableSubstitutions(Move(TypeVariableSubstitutions))
         , _OwnedNegativeInterface(TUPtr<CInterface>::New(this))
