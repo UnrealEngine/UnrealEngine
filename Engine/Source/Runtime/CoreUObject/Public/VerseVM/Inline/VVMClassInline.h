@@ -160,7 +160,7 @@ inline VClass& VClass::New(
 	VArray* InClassName,
 	VArray* InAttributeIndices,
 	VArray* InAttributes,
-	UStruct* InImportStruct,
+	VValue InImportStruct,
 	bool bInNativeBound,
 	EKind InKind,
 	EFlags InFlags,

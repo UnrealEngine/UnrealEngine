@@ -32,9 +32,10 @@ struct VNamedType : VType
 
 	bool HasUEType() const { return !!NativeType; }
 	template <typename FieldType>
-	FieldType* GetUEType() const { return Cast<FieldType>(NativeType.Get().ExtractUObject()); }
+	FieldType* GetUEType() const { return Cast<FieldType>(NativeType.Follow().ExtractUObject()); }
 	template <typename FieldType>
-	FieldType* GetUETypeChecked() const { return CastChecked<FieldType>(NativeType.Get().AsUObject()); }
+	FieldType* GetUETypeChecked() const { return CastChecked<FieldType>(NativeType.Follow().AsUObject()); }
+	bool IsImportAsPlaceholder() const { return NativeType.Follow().IsPlaceholder(); }
 	bool IsNativeBound() const { return bNativeBound; }
 
 	void AddRedirect(ECoreRedirectFlags Kind);
@@ -44,7 +45,7 @@ struct VNamedType : VType
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 protected:
-	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, bool bInNativeBound);
+	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, VValue InImportType, bool bInNativeBound);
 
 	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType);
 
@@ -60,7 +61,8 @@ protected:
 	TWriteBarrier<VArray> AttributeIndices;
 	TWriteBarrier<VArray> Attributes;
 
-	/// A UField that represents this VNamedType when interacting with UE systems.
+	// A UField that represents this VNamedType when interacting with UE systems.
+	// Before linking this is VValue(); for imported types this is a placeholder.
 	TWriteBarrier<VValue> NativeType;
 
 	bool bNativeBound;

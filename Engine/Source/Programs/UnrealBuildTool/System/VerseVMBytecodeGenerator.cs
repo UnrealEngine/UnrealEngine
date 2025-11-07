@@ -1156,9 +1156,6 @@ namespace UnrealBuildTool
 			Inst("BindNativeClass")
 				.Arg("Class", Role.Use)
 				.Const("bImported", "bool")
-				.CapturesEffectTokens()
-				.CapturesAwaitPC()
-				.CapturesBatchedRefs()
 				.Suspends();
 			Inst("ConstructNativeDefaultObject")
 				.Arg("Class", Role.Use)

@@ -260,8 +260,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		return EConvertFromTypeResult::Serialized;
 	}
 
-	// Else, return default which will either deserialize a FVRestValueProperty, or trigger an error
-	return EConvertFromTypeResult::UseSerializeItem;
+	return EConvertFromTypeResult::CannotConvert;
 }
 
 #endif

@@ -36,18 +36,18 @@ void VNamedType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	Visitor.Visit(bNativeBound, TEXT("bNativeBound"));
 }
 
-VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, bool bInNativeBound)
+VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, VValue InImportType, bool bInNativeBound)
 	: VType(Context, EmergentType)
 	, Package(Context, InPackage)
 	, RelativePath(Context, InRelativePath)
 	, BaseName(Context, InBaseName)
 	, AttributeIndices(Context, InAttributeIndices)
 	, Attributes(Context, InAttributes)
+	, NativeType(Context, InImportType)
 	, bNativeBound(bInNativeBound)
 {
-	if (InImportType != nullptr)
+	if (!InImportType.IsUninitialized())
 	{
-		NativeType.Set(Context, InImportType);
 		Package->NotifyUsedImport(Context, this);
 	}
 }

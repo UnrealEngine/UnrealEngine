@@ -102,7 +102,7 @@ void VEnumeration::VisitReferencesImpl(TVisitor& Visitor)
 }
 
 VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArray* InRelativePath, VArray* InEnumName, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, bool bInNative, const TArray<VEnumerator*>& InEnumerators)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InPackage, InRelativePath, InEnumName, InAttributeIndices, InAttributes, InImportEnum, bInNative)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InPackage, InRelativePath, InEnumName, InAttributeIndices, InAttributes, InImportEnum ? InImportEnum : VValue(), bInNative)
 	, NumEnumerators(InEnumerators.Num())
 {
 	for (VEnumerator* Enumerator : InEnumerators)
@@ -111,22 +111,19 @@ VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArr
 		new (&Enumerators[Enumerator->GetIntValue()]) TWriteBarrier<VEnumerator>(Context, Enumerator);
 	}
 
-	if (InImportEnum != nullptr)
+	if (UVerseEnum* UeEnum = Cast<UVerseEnum>(InImportEnum))
 	{
-		if (UVerseEnum* UeEnum = Cast<UVerseEnum>(InImportEnum))
+		if (EnumHasAnyFlags(UeEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative))
 		{
-			if (EnumHasAnyFlags(UeEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative))
-			{
-				UeEnum->Enumeration.Set(Context, this);
-				Private::FVerseVMInitOrValidate<UVerseEnum> InitOrValidate(UeEnum);
-				Prepare(InitOrValidate);
-			}
+			UeEnum->Enumeration.Set(Context, this);
+			Private::FVerseVMInitOrValidate<UVerseEnum> InitOrValidate(UeEnum);
+			Prepare(InitOrValidate);
 		}
 	}
 }
 
 VEnumeration::VEnumeration(FAllocationContext Context, int32 InNumEnumerators)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, VValue(), false)
 	, NumEnumerators(InNumEnumerators)
 {
 	for (int32 Index = 0; Index < NumEnumerators; ++Index)

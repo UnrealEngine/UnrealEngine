@@ -2607,10 +2607,7 @@ class AUTORTFM_DISABLE FInterpreter
 				return GetOperand(Attrs[Index]);
 			});
 		}
-
-		VValue ImportStructValue = GetOperand(Op.ImportStruct);
-		REQUIRE_CONCRETE(ImportStructValue);
-		UStruct* ImportStruct = Cast<UStruct>(ImportStructValue.ExtractUObject());
+		VValue ImportStruct = GetOperand(Op.ImportStruct);
 
 		bool bNativeRepresentation = Op.bNativeBound;
 		bool bPredicts = false;
@@ -2669,15 +2666,8 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult BindNativeClassImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		FOp* CurrentAwaitPC,
-		VBatchedRefs* CurrentBatchedRefs)
+	template <typename OpType>
+	FOpResult BindNativeClassImpl(OpType& Op)
 	{
 		VValue ClassValue = GetOperand(Op.Class);
 		REQUIRE_CONCRETE(ClassValue);
@@ -2694,39 +2684,38 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 		}
 
-		return Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, CurrentBatchedRefs, IncomingEffectToken, nullptr, State.PC, State.Frame, [&]() -> FOpResult {
-			FOpResult Result = RequireConcreteClassLayout(Class);
-			if (!Result.IsReturn())
-			{
-				return Result;
-			}
+		FOpResult Result = RequireConcreteClassLayout(Class);
+		if (!Result.IsReturn())
+		{
+			return Result;
+		}
 
-			// TODO: Native functions should require this shape (and by proxy the UClass) to be concrete before being called.
-			UStruct* Struct = Class.GetOrCreateNativeType(Context);
-			VShape* Shape = Class.BindNativeClass(Context, Op.bImported);
-			if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+		// TODO: Native functions should require this shape (and by proxy the UClass) to be concrete before being called.
+		REQUIRE_CONCRETE(Class.NativeType.Follow());
+		UStruct* Struct = Class.GetOrCreateNativeType(Context);
+		VShape* Shape = Class.BindNativeClass(Context, Op.bImported);
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+		{
+			DEF(VerseClass->Shape, *Shape);
+			if (GUObjectArray.IsDisregardForGC(VerseClass))
 			{
-				DEF(VerseClass->Shape, *Shape);
-				if (GUObjectArray.IsDisregardForGC(VerseClass))
-				{
-					// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
-					VerseClass->Shape.Set(Context, *Shape);
-					Shape->AddRef(Context);
-				}
+				// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
+				VerseClass->Shape.Set(Context, *Shape);
+				Shape->AddRef(Context);
 			}
-			else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+		}
+		else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+		{
+			DEF(VerseStruct->Shape, *Shape);
+			if (GUObjectArray.IsDisregardForGC(VerseStruct))
 			{
-				DEF(VerseStruct->Shape, *Shape);
-				if (GUObjectArray.IsDisregardForGC(VerseStruct))
-				{
-					// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
-					VerseStruct->Shape.Set(Context, *Shape);
-					Shape->AddRef(Context);
-				}
+				// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
+				VerseStruct->Shape.Set(Context, *Shape);
+				Shape->AddRef(Context);
 			}
+		}
 
-			return {FOpResult::Return};
-		});
+		return {FOpResult::Return};
 	}
 
 	FOpResult RequireConcreteClassLayout(VClass& Class)
@@ -2734,6 +2723,7 @@ class AUTORTFM_DISABLE FInterpreter
 		auto Inherited = Class.GetInherited();
 		if (Inherited.Num() > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 		{
+			REQUIRE_CONCRETE(Inherited[0]->NativeType.Follow());
 			UStruct* Super = Inherited[0]->GetOrCreateNativeType(Context);
 			if (UVerseClass* VerseSuper = Cast<UVerseClass>(Super))
 			{
@@ -2745,9 +2735,9 @@ class AUTORTFM_DISABLE FInterpreter
 		for (uint32 Index = 0; Index < NumArchetypeEntries; ++Index)
 		{
 			VArchetype::VEntry& Entry = Class.GetArchetype().Entries[Index];
-			if (VValue FieldType = Entry.Type.Follow(); !FieldType.IsUninitialized())
+			if (Entry.IsNativeRepresentation())
 			{
-				FOpResult Result = RequireConcreteFieldLayout(FieldType);
+				FOpResult Result = RequireConcreteFieldLayout(Entry.Type.Follow());
 				if (!Result.IsReturn())
 				{
 					return Result;
@@ -2767,6 +2757,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else if (VClass* ClassType = Type.DynamicCast<VClass>())
 		{
+			REQUIRE_CONCRETE(ClassType->NativeType.Follow());
 			if (ClassType->IsStruct())
 			{
 				UStruct* Struct = ClassType->GetOrCreateNativeType(Context);
@@ -2976,9 +2967,9 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		VValue ClassValue = GetOperand(Op.Class);
 		REQUIRE_CONCRETE(ClassValue);
-
 		VClass& Class = ClassValue.StaticCast<VClass>();
 
+		REQUIRE_CONCRETE(Class.NativeType.Follow());
 		UStruct* Struct = Class.GetOrCreateNativeType(Context);
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 		{
@@ -3102,6 +3093,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			if (Class.IsStruct())
 			{
+				REQUIRE_CONCRETE(Class.NativeType.Follow());
 				if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Class.GetOrCreateNativeType(Context)))
 				{
 					REQUIRE_CONCRETE(VerseStruct->Shape.Get(Context));
@@ -3111,6 +3103,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			else
 			{
+				REQUIRE_CONCRETE(Class.NativeType.Follow());
 				UStruct* Struct = Class.GetOrCreateNativeType(Context);
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 				{
@@ -4666,7 +4659,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(MapValue)
 
 	OP(NewClass)
-	OP_IMPL_CAPTURES_EFFECT_TOKENS(BindNativeClass, AwaitPC, BatchedRefs)
+	OP(BindNativeClass)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, AwaitPC, BatchedRefs)
 	OP(RequireConcreteDefaultField)
 	OP(MoveConcreteDefaultObject)
@@ -5475,7 +5468,7 @@ class AUTORTFM_DISABLE FInterpreter
 						OP(MapValue)
 
 						OP(NewClass)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS(BindNativeClass, Op.AwaitPC, Op.BatchedRefs.Get())
+						OP(BindNativeClass)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP(EndDefaultConstructor)
 						OP(RequireConcreteDefaultField)

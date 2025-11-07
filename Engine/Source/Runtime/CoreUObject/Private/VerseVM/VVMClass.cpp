@@ -195,7 +195,7 @@ VClass::VClass(
 	VArray* InClassName,
 	VArray* InAttributeIndices,
 	VArray* InAttributes,
-	UStruct* InImportStruct,
+	VValue InImportStruct,
 	bool bInNativeBound,
 	EKind InKind,
 	EFlags InFlags,
@@ -256,7 +256,7 @@ VClass::VClass(
 }
 
 VClass::VClass(FAllocationContext Context, int32 InNumInherited)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, VValue(), false)
 	, NumInherited(InNumInherited)
 {
 	for (int32 Index = 0; Index < NumInherited; ++Index)
@@ -804,6 +804,7 @@ UStruct* VClass::GetOrCreateNativeType(FAllocationContext Context)
 {
 	if (NativeType)
 	{
+		V_DIE_IF(NativeType.Follow().IsPlaceholder());
 		return GetUETypeChecked<UStruct>();
 	}
 
