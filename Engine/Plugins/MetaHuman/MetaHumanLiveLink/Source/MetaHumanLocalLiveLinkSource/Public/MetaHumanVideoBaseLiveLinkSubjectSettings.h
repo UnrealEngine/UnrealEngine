@@ -19,6 +19,14 @@ enum class EMetaHumanVideoRotation : uint8
 	TwoSeventy,
 };
 
+UENUM(BlueprintType)
+enum class EMetaHumanVideoBaseLiveLinkSubjectState : uint8
+{
+	Unknown = 0,
+	NoFaceDetected,
+	SubjectTooFar,
+};
+
 UCLASS(BlueprintType)
 class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanVideoBaseLiveLinkSubjectSettings : public UMetaHumanLocalLiveLinkSubjectSettings
 {
@@ -34,6 +42,13 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~End UObject interface
+
+	/* The video specific state of the processing. */
+	/* Base class StateEnum holds states applicable to all processing types, eg ok, error. */
+	/* The below holds states specific to video, eg no face detected, subject too far. */
+	/* This is only set when the base class StateEnum == EMetaHumanLocalLiveLinkSubjectState::DeviceSpecific */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	EMetaHumanVideoBaseLiveLinkSubjectState VideoStateEnum = EMetaHumanVideoBaseLiveLinkSubjectState::Unknown;
 
 	/* When enabled the rotational orientation of the head is output. You may want to disable this option if the head is being tracked by other means (eg mocap) or if you wish to analyze the facial animation on a static head. */
 	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
@@ -96,14 +111,32 @@ public:
 	virtual void CaptureNeutralHeadPose() override;
 
 	/* A confidence value produced by the processing between 0 (poor) and 1 (good). */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
 	FString Confidence;
 
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	float ConfidenceValue = -1;
+
 	/* The resolution of the video being processed. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "60"))
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "60"))
 	FString Resolution;
 
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	FIntPoint ImageResolution = FIntPoint(-1, -1);
+
 	/* Whether video frames are being dropped because they can not be processed fast enough. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "70"))
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "70"))
 	FString Dropping;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	int32 Dropped = -1;
+
+protected:
+
+	virtual void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData) override;
+
+private:
+
+	int32 DroppedCount = -1;
+	double DroppedStart = 0;
 };

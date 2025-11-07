@@ -11,6 +11,25 @@
 
 
 
+UENUM(BlueprintType)
+enum class EMetaHumanLocalLiveLinkSubjectMonitoring : uint8
+{
+	Basic = 0, // Quick to calculate, eg fps counter
+	Advanced,  // Slow to calculate, eg video preview texture
+};
+
+UENUM(BlueprintType)
+enum class EMetaHumanLocalLiveLinkSubjectState : uint8
+{
+	Unknown = 0,
+	OK,
+	Completed,
+	Error,
+	DeviceSpecific,
+};
+
+
+
 UCLASS(BlueprintType)
 class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanLocalLiveLinkSubjectSettings : public UMetaHumanLiveLinkSubjectSettings
 {
@@ -27,21 +46,36 @@ public:
 	class FMetaHumanLocalLiveLinkSubject* Subject = nullptr;
 
 	/* The state of the processing. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "10"))
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "10"))
 	FString State;
 
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "15"))
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	EMetaHumanLocalLiveLinkSubjectState StateEnum = EMetaHumanLocalLiveLinkSubjectState::Unknown;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	FString StateError;
+
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "15"))
 	FColor StateLED;
 
 	/* Frame number being processed. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "100"))
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "100"))
 	FString Frame;
 
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	int32 FrameNumber = -1;
+
 	/* Processing frame rate. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "110"))
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "110"))
 	FString FPS;
 
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "120"))
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	float ProcessingRate = -1;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Information")
+	float CaptureRate = -1;
+
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "120"))
 	FString Timecode;
 
 	UPROPERTY(Transient, VisibleAnywhere, Category = "nocategory", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
@@ -52,4 +86,18 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	void RemoveSubject();
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void SetMonitoring(EMetaHumanLocalLiveLinkSubjectMonitoring InMonitoringLevel, bool bInIsMonitoring);
+
+protected:
+
+	TMap<EMetaHumanLocalLiveLinkSubjectMonitoring, int32> Monitoring;
+
+	virtual void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+
+private:
+
+	int32 FPSCount = 0;
+	double FPSStart = 0;
 };

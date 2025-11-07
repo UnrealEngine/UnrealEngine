@@ -33,6 +33,11 @@ SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::~SMetaHumanVideoBaseLiveLinkSub
 		}
 #endif
 	}
+
+	if (Settings)
+	{
+		Settings->SetMonitoring(EMetaHumanLocalLiveLinkSubjectMonitoring::Advanced, false);
+	}
 }
 
 void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, bool bInAllowResize)
@@ -77,7 +82,10 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 					.ToolTipText(LOCTEXT("IncreaseHeightTooltip", "Increase height of video monitor widget"))
 					.OnClicked_Lambda([this]()
 					{
-						Settings->MonitorImageSize.Y += 50;
+						if (Settings)
+						{ 
+							Settings->MonitorImageSize.Y += 50;
+						}
 
 						return FReply::Handled();
 					})
@@ -97,13 +105,16 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 					.ToolTipText(LOCTEXT("ResetHeightTooltip", "Reset height of video monitor widget"))
 					.OnClicked_Lambda([this, DefaultSettings]()
 					{
-						Settings->MonitorImageSize.Y = DefaultSettings->MonitorImageHeight;
+						if (Settings)
+						{ 
+							Settings->MonitorImageSize.Y = DefaultSettings->MonitorImageHeight;
+						}
 
 						return FReply::Handled();
 					})
 					.IsEnabled_Lambda([this, DefaultSettings]()
 					{
-						return Settings->MonitorImageSize.Y != DefaultSettings->MonitorImageHeight;
+						return Settings && Settings->MonitorImageSize.Y != DefaultSettings->MonitorImageHeight;
 					})
 					.Content()
 					[
@@ -121,7 +132,7 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 					.ToolTipText(LOCTEXT("DecreaseHeightTooltip", "Decrease height of video monitor widget"))
 					.OnClicked_Lambda([this]()
 					{
-						if (Settings->MonitorImageSize.Y >= 200)
+						if (Settings && Settings->MonitorImageSize.Y >= 200)
 						{
 							Settings->MonitorImageSize.Y -= 50;
 						}
@@ -173,18 +184,22 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 		]
 	];
 
-	Settings->UpdateDelegate.AddSP(this, &SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate);
-	Settings->Subject->SendLatestUpdate();
+	if (Settings)
+	{
+		Settings->UpdateDelegate.AddSP(this, &SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate);
+		Settings->SetMonitoring(EMetaHumanLocalLiveLinkSubjectMonitoring::Advanced, true);
+	}
 }
 
 FVector2D SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::ComputeDesiredSize(float InLayoutScaleMultiplier) const
 {
-	return Settings->MonitorImageSize;
+	return Settings ? Settings->MonitorImageSize : FVector2D(256, 256);
 }
 
 void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	InCollector.AddReferencedObject(ImageTexture);
+	InCollector.AddReferencedObject(Settings);
 }
 
 FString SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::GetReferencerName() const
@@ -204,83 +219,9 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 	else
 	{
 		const FString ImagePin = TEXT("RealtimeMonoSolver.Debug UE Image Out"); // Not great these being hardwired
-		const FString ConfidencePin = TEXT("RealtimeMonoSolver.Confidence Out");
-		const FString StatePin = TEXT("RealtimeMonoSolver.State Out");
-		const FString DroppedFramePin = TEXT("MediaPlayer.Dropped Frame Count Out");
-		const FString ResPin = TEXT("Rotate.UE Image Out");
-		const FString ImageSampleTimePin = TEXT("MediaPlayer.UE Image Sample Time Out");
 
 		const UE::MetaHuman::Pipeline::FUEImageDataType& Image = InPipelineData->GetData<UE::MetaHuman::Pipeline::FUEImageDataType>(ImagePin);
 		FillTexture(Image);
-
-		EHyprsenseRealtimeNodeState State = static_cast<EHyprsenseRealtimeNodeState>(InPipelineData->GetData<int32>(StatePin));
-		switch (State)
-		{
-			case EHyprsenseRealtimeNodeState::OK:
-				Settings->State = "OK";
-				Settings->StateLED = FColor::Green;
-				break;
-
-			case EHyprsenseRealtimeNodeState::NoFace:
-				Settings->State = "No face detected";
-				Settings->StateLED = FColor::Orange;
-				break;
-
-			case EHyprsenseRealtimeNodeState::SubjectTooFar:
-				Settings->State = "Subject too far from camera";
-				Settings->StateLED = FColor::Yellow;
-				break;
-
-			default:
-				Settings->State = "Unknown";
-				Settings->StateLED = FColor::Red;
-				break;
-		}
-
-		Settings->Confidence = FString::Printf(TEXT("%.1f"), InPipelineData->GetData<float>(ConfidencePin));
-
-		const UE::MetaHuman::Pipeline::FUEImageDataType& Res = InPipelineData->GetData<UE::MetaHuman::Pipeline::FUEImageDataType>(ResPin);
-		if (Res.Width > 0 && Res.Height > 0)
-		{
-			Settings->Resolution = FString::Printf(TEXT("%i x %i"), Res.Width, Res.Height);
-		}
-		else
-		{
-			Settings->Resolution = TEXT("Unknown");
-		}
-
-		double Now = FPlatformTime::Seconds();
-
-		if (DroppedCount == -1)
-		{
-			DroppedStart = Now;
-			DroppedCount = 0;
-		}
-
-		DroppedCount += InPipelineData->GetData<int32>(DroppedFramePin);
-
-		if (Now - DroppedStart > 2)
-		{
-			Dropped = DroppedCount;
-			DroppedCount = -1;
-		}
-
-		if (Dropped == -1)
-		{
-			Settings->Dropping = TEXT("Calculating...");
-		}
-		else if (Dropped == 0)
-		{
-			Settings->Dropping = TEXT("No");
-		}
-		else
-		{ 
-			Settings->Dropping = FString::Printf(TEXT("Yes (%i frame%s)"), Dropped, Dropped == 1 ? TEXT("") : TEXT("s"));
-		}
-
-		FTimecode Timecode = InPipelineData->GetData<FQualifiedFrameTime>(ImageSampleTimePin).ToTimecode();
-		Timecode.Subframe = 0; // For the purpose of display, ignore subframe - just looks wrong
-		Settings->Timecode = Timecode.ToString();
 	}
 }
 
@@ -334,6 +275,25 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::ClearTexture()
 	Image.Data.SetNumZeroed(Image.Width * Image.Height * 4);
 
 	FillTexture(Image);
+}
+
+
+
+void UMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::SetSubjectSettings(UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings)
+{
+	Settings = InSettings;
+}
+
+TSharedRef<SWidget> UMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::RebuildWidget()
+{
+	Widget = SNew(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget, Settings, false /* bAllowResize, doesnt really work in UMG */);
+
+	return Widget.ToSharedRef();
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::ReleaseSlateResources(bool)
+{
+	Widget.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

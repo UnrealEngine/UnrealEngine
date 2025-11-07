@@ -25,7 +25,7 @@ public:
 	virtual void Setup() override;
 
 	/* A very simplistic volume indicator to show if audio is being received - it is not a true audio level monitoring tool. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Audio", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadWrite, Category = "Audio", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	float Level = 0;
 
 	UPROPERTY(EditAnywhere, Category = "AudioControls")
@@ -55,4 +55,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	void GetLookahead(UPARAM(DisplayName = "Lookahead") int32& OutLookahead) const;
+
+protected:
+
+	virtual void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData) override;
 };

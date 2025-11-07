@@ -136,3 +136,101 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::GetRotation(EMetaHumanVideoRota
 {
 	OutRotation = Rotation;
 }
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+{
+	check(IsInGameThread());
+
+	Super::OnUpdate(InPipelineData);
+
+	if (Monitoring[EMetaHumanLocalLiveLinkSubjectMonitoring::Basic] > 0)
+	{
+		const UE::MetaHuman::Pipeline::EPipelineExitStatus ExitStatus = InPipelineData->GetExitStatus();
+		if (ExitStatus == UE::MetaHuman::Pipeline::EPipelineExitStatus::Unknown)
+		{
+			const FString ConfidencePin = TEXT("RealtimeMonoSolver.Confidence Out");
+			const FString StatePin = TEXT("RealtimeMonoSolver.State Out");
+			const FString DroppedFramePin = TEXT("MediaPlayer.Dropped Frame Count Out");
+			const FString ResPin = TEXT("Rotate.UE Image Out");
+			const FString ImageSampleTimePin = TEXT("MediaPlayer.UE Image Sample Time Out");
+
+			EHyprsenseRealtimeNodeState PipelineState = static_cast<EHyprsenseRealtimeNodeState>(InPipelineData->GetData<int32>(StatePin));
+			switch (PipelineState)
+			{
+			case EHyprsenseRealtimeNodeState::OK:
+				StateEnum = EMetaHumanLocalLiveLinkSubjectState::OK;
+				State = "OK";
+				StateLED = FColor::Green;
+				break;
+
+			case EHyprsenseRealtimeNodeState::NoFace:
+				StateEnum = EMetaHumanLocalLiveLinkSubjectState::DeviceSpecific;
+				VideoStateEnum = EMetaHumanVideoBaseLiveLinkSubjectState::NoFaceDetected;
+				State = "No face detected";
+				StateLED = FColor::Orange;
+				break;
+
+			case EHyprsenseRealtimeNodeState::SubjectTooFar:
+				StateEnum = EMetaHumanLocalLiveLinkSubjectState::DeviceSpecific;
+				VideoStateEnum = EMetaHumanVideoBaseLiveLinkSubjectState::SubjectTooFar;
+				State = "Subject too far from camera";
+				StateLED = FColor::Yellow;
+				break;
+
+			default:
+				StateEnum = EMetaHumanLocalLiveLinkSubjectState::Unknown;
+				State = "Unknown";
+				StateLED = FColor::Red;
+				break;
+			}
+
+			ConfidenceValue = InPipelineData->GetData<float>(ConfidencePin);
+			Confidence = FString::Printf(TEXT("%.1f"), ConfidenceValue);
+
+			const UE::MetaHuman::Pipeline::FUEImageDataType& Res = InPipelineData->GetData<UE::MetaHuman::Pipeline::FUEImageDataType>(ResPin);
+			if (Res.Width > 0 && Res.Height > 0)
+			{
+				Resolution = FString::Printf(TEXT("%i x %i"), Res.Width, Res.Height);
+				ImageResolution = FIntPoint(Res.Width, Res.Height);
+			}
+			else
+			{
+				Resolution = TEXT("Unknown");
+				ImageResolution = FIntPoint(-1, -1);
+			}
+
+			double Now = FPlatformTime::Seconds();
+
+			if (DroppedCount == -1)
+			{
+				DroppedStart = Now;
+				DroppedCount = 0;
+			}
+
+			DroppedCount += InPipelineData->GetData<int32>(DroppedFramePin);
+
+			if (Now - DroppedStart > 2)
+			{
+				Dropped = DroppedCount;
+				DroppedCount = -1;
+			}
+
+			if (Dropped == -1)
+			{
+				Dropping = TEXT("Calculating...");
+			}
+			else if (Dropped == 0)
+			{
+				Dropping = TEXT("No");
+			}
+			else
+			{
+				Dropping = FString::Printf(TEXT("Yes (%i frame%s)"), Dropped, Dropped == 1 ? TEXT("") : TEXT("s"));
+			}
+
+			FTimecode PipelineTimecode = InPipelineData->GetData<FQualifiedFrameTime>(ImageSampleTimePin).ToTimecode();
+			PipelineTimecode.Subframe = 0; // For the purpose of display, ignore subframe - just looks wrong
+			Timecode = PipelineTimecode.ToString();
+		}
+	}
+}

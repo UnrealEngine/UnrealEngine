@@ -24,6 +24,7 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"SlateCore",
 			"Slate",
 			"InputCore",
+			"UMG",
 			"Engine",
 			"AudioPlatformConfiguration",
 			"MetaHumanPipelineCore",
