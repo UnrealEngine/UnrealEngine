@@ -45,7 +45,6 @@ public:
 	UE_API virtual void UpdateReferencedNodeId(const FGuid& NewGuid) override;
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual bool IsNodeSupportedInMacros() const override;
 	
 	// Own interface
 	

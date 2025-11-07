@@ -875,4 +875,20 @@ TArray<FName> UCustomizableObjectNode::GetAllowedPinViewerCreationTypes() const
 }
 
 
+bool UCustomizableObjectNode::IsCompatibleWithGraph(const UEdGraph* TargetGraph) const
+{
+	if (const UCustomizableObjectGraph* CurrentGraph = Cast<UCustomizableObjectGraph>(TargetGraph))
+	{
+		if (CurrentGraph->IsMacro())
+		{
+			return IsNodeSupportedInMacros();
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+
 #undef LOCTEXT_NAMESPACE

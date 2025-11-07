@@ -344,11 +344,6 @@ void UCustomizableObjectNodeExternalPin::PostEditChangeProperty(FPropertyChanged
 	}
 }
 
-bool UCustomizableObjectNodeExternalPin::IsNodeSupportedInMacros() const
-{
-	return false;
-}
-
 
 UCustomizableObjectNodeRemapPins* UCustomizableObjectNodeExternalPin::CreateRemapPinsDefault() const
 {

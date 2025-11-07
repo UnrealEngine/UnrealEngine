@@ -359,6 +359,8 @@ public:
 
 	// Returns an array with all the PC_Types that can be created from the pin viewer
 	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const;
+
+	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
 	
 	UPROPERTY()
 	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;
