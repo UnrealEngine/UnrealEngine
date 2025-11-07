@@ -16,7 +16,6 @@ CInterface::CInterface(CInterface* PositiveInterface)
     , CNominalType(StaticTypeKind, PositiveInterface->GetProgram())
     , CLogicalScope(CScope::EKind::Interface, PositiveInterface->GetParentScope(), PositiveInterface->GetProgram())
     , _SuperInterfaces(GetNegativeInterfaces(PositiveInterface->_SuperInterfaces))
-    , _ConstructorEffects(PositiveInterface->_ConstructorEffects)
     , _GeneralizedInterface(PositiveInterface->_GeneralizedInterface)
     , _NegativeInterface(PositiveInterface)
 {
@@ -287,7 +286,6 @@ CInterface* InstantiatePositiveInterface(const CInterface& Interface, const TArr
         *Interface.GetParentScope(),
         Interface.GetName(),
         InstantiatePositiveInterfaces(Interface._SuperInterfaces, Substitutions),
-        Interface._ConstructorEffects,
         GeneralizedInterface,
         Move(InstTypeVariables),
         Interface._bHasCyclesBroken);
