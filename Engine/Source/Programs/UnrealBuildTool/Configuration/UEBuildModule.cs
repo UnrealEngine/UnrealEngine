@@ -368,10 +368,10 @@ namespace UnrealBuildTool
 			// We precalculate these because they are reused over and over again and causing tons of allocations
 			for (int i=0; i!=3; ++i)
 			{
-				string ApiDefinition = ApiDefinitions[i]; 
+				string ApiDefinition = ApiDefinitions[i];
 
 				// Add a spacer if and only if we've actually used import/export above.
-				String Spacer = ApiDefinition.Length == 0 ? String.Empty : " ";
+				string Spacer = ApiDefinition.Length == 0 ? String.Empty : " ";
 				// Add the import or export declaration for the module
 				ModuleApiDefinitionStrings[i] = $"{ModuleApiDefine}={ApiDefinition}{Spacer}{AutoRTFMDisable}";
 				ModuleNonAttributedApiDefinitionStrings[i] = $"{ModuleNonAttributedDefine}={ApiDefinition}";

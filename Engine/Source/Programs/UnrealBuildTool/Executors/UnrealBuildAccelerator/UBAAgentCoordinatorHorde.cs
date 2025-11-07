@@ -914,7 +914,7 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				var (hordeSession, reason) = await _hordeSessionTask;
+				(UBAHordeSession? hordeSession, string? reason) = await _hordeSessionTask;
 
 				if (hordeSession == null)
 				{
@@ -1018,7 +1018,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			var (hordeSession, reason) = await _hordeSessionTask;
+			(UBAHordeSession? hordeSession, string? reason) = await _hordeSessionTask;
 			_hordeSessionTask = null;
 			if (hordeSession != null)
 			{

@@ -458,7 +458,7 @@ namespace UnrealBuildTool
 				Logger.LogInformation($"Creating BuildTarget for {TargetName}...");
 				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptors[0], BuildConfiguration, Logger);
 
-				var env = Target.Rules.WindowsPlatform.Environment!;
+				VCEnvironment env = Target.Rules.WindowsPlatform.Environment!;
 				systemPaths.Add(env.ToolChainDir.FullName.Replace('\\', '/'));
 				systemPaths.Add(env.WindowsSdkDir.FullName.Replace('\\', '/'));
 
@@ -707,14 +707,21 @@ namespace UnrealBuildTool
 						IWYUFile? IWYUFile = JsonSerializer.Deserialize<IWYUFile>(JsonContent);
 						if (IWYUFile == null)
 						{
-							Logger.LogError($"Failed to deserialize file {IWYUFilePath}");
+							Logger.LogError("Failed to deserialize file {IWYUFilePath}", IWYUFilePath);
+							Interlocked.Exchange(ref ReadSuccess, 0);
+							return;
+						}
+
+						if (IWYUFile.Files.Count == 0)
+						{
+							Logger.LogError("No files found in {IWYUFilePath}", IWYUFilePath);
 							Interlocked.Exchange(ref ReadSuccess, 0);
 							return;
 						}
 
 						IWYUFile.Name = IWYUFilePath;
 
-						var mainInfo = IWYUFile.Files[IWYUFile.Files.Count - 1];
+						IWYUInfo mainInfo = IWYUFile.Files.Last();
 						mainInfo.Source = IWYUFile;
 
 						lock (Infos)
@@ -741,7 +748,7 @@ namespace UnrealBuildTool
 
 				// Now traverse main infos and find additional infos and fix them up
 				Logger.LogInformation($"Adding additional iwyu infos...");
-				var mainInfos = Infos.Values.ToArray();
+				IWYUInfo[] mainInfos = Infos.Values.ToArray();
 				Parallel2.ForEach(mainInfos, (mainInfo) =>
 				{
 					IWYUFile IWYUFile = mainInfo.Source!;
@@ -877,9 +884,9 @@ namespace UnrealBuildTool
 					{
 						if (headerInCpp.Includes.Count != headerAsMain!.Includes.Count)
 						{
-							var exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
+							HashSet<IWYUIncludeEntry> exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
 							exists.UnionWith(headerAsMain!.Includes);
-							foreach (var i in headerInCpp.Includes)
+							foreach (IWYUIncludeEntry i in headerInCpp.Includes)
 							{
 								if (!exists.Contains(i))
 								{
@@ -897,15 +904,15 @@ namespace UnrealBuildTool
 				{
 					IWYUInfo mainInfo = entry.mainInfo;
 					List<IWYUInfo> generatedHeaders = entry.generatedHeaders;
-					var exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
-					foreach (var generatedHeader in generatedHeaders)
+					HashSet<IWYUIncludeEntry> exists = new HashSet<IWYUIncludeEntry>(mainInfo.Includes, new IWYUIncludeEntryFullPathComparer());
+					foreach (IWYUInfo generatedHeader in generatedHeaders)
 					{
 						exists.UnionWith(generatedHeader.IncludesSeenInFile);
 					}
 
-					foreach (var generatedHeader in generatedHeaders)
+					foreach (IWYUInfo generatedHeader in generatedHeaders)
 					{
-						foreach (var i in generatedHeader.Includes)
+						foreach (IWYUIncludeEntry i in generatedHeader.Includes)
 						{
 							if (!exists.Contains(i))
 							{
@@ -1282,13 +1289,13 @@ namespace UnrealBuildTool
 			{
 				PrintInfo = PrintInfo.Replace('\\', '/');
 				bool found = false;
-				foreach (var info in Infos.Values)
+				foreach (IWYUInfo info in Infos.Values)
 				{
 					if (info.File.Contains(PrintInfo, StringComparison.OrdinalIgnoreCase))
 					{
 						Logger.LogInformation($"--- {info.File} ---");
 						Logger.LogInformation($"  Transitive includes");
-						foreach (var i in info.TransitiveIncludes)
+						foreach (KeyValuePair<string, string> i in info.TransitiveIncludes)
 						{
 							Logger.LogInformation($"    {i.Key}");
 						}
@@ -2167,7 +2174,7 @@ namespace UnrealBuildTool
 			// If we have been logging we can exit now since we don't want to write any files to disk
 			if (sortedLog != null)
 			{
-				foreach (var kv in sortedLog)
+				foreach (KeyValuePair<string, List<string>> kv in sortedLog)
 				{
 					Console.WriteLine(kv.Key);
 					foreach (string line in kv.Value)
