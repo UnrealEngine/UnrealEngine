@@ -215,6 +215,20 @@ public:
 		void Reset();
 	};
 
+	FTickFunction& GetProcessingPhaseTickFunction(EMassProcessingPhase Phase)
+	{
+		check(Phase < EMassProcessingPhase::MAX);
+		check((int)Phase >= 0 );
+		return ProcessingPhases[(int)Phase];
+	}
+	
+	const FTickFunction& GetProcessingPhaseTickFunction(EMassProcessingPhase Phase) const
+	{
+		check(Phase < EMassProcessingPhase::MAX);
+		check((int)Phase >= 0 );
+		return ProcessingPhases[(int)Phase];
+	}
+
 #if WITH_MASSENTITY_DEBUG
 	TConstArrayView<FMassProcessingPhase>  DebugGetProcessingPhases() const;
 	TConstArrayView<FPhaseGraphBuildState> DebugGetProcessingGraphBuildStates() const;
