@@ -69,17 +69,17 @@ struct FBackendDebugOptions
 	bool ShouldSimulateGetMiss(const FCacheKey& Key);
 };
 
-class FDerivedDataBackend
+class FDerivedDataBackend : public ICache
 {
 public:
-	static FDerivedDataBackend* Create();
+	static FDerivedDataBackend* CreateStatic();
 
 	/**
 	 * Singleton to retrieve the GLOBAL backend
 	 *
 	 * @return Reference to the global cache backend
 	 */
-	static FDerivedDataBackend& Get();
+	static FDerivedDataBackend& GetStatic();
 
 	virtual ~FDerivedDataBackend() = default;
 

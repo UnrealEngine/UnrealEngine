@@ -20,7 +20,6 @@ namespace UE::DerivedData::Private
 {
 
 // Implemented in DerivedDataCache.cpp
-ICache* CreateCache(FDerivedDataCacheInterface** OutLegacyCache);
 void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody);
 void SaveToCompactBinary(FCbWriter& Writer, const FCacheGetRequest& Request);
 void SaveToCompactBinary(FCbWriter& Writer, const FCacheGetValueRequest& Request);

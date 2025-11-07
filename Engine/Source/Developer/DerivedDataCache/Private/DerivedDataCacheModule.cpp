@@ -6,6 +6,7 @@
 #include "DerivedDataBuild.h"
 #include "DerivedDataBuildPrivate.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataPrivate.h"
 #include "HAL/CriticalSection.h"
@@ -14,6 +15,9 @@
 
 namespace UE::DerivedData::Private
 {
+
+// Implemented in DerivedDataCache.cpp
+void CreateCache(ICache*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache);
 
 static FDerivedDataCacheInterface* GDerivedDataLegacyCache;
 static ICache* GDerivedDataCache;
@@ -39,8 +43,9 @@ public:
 		FScopeLock Lock(&CreateLock);
 		if (!GDerivedDataCache)
 		{
-			GDerivedDataCache = CreateCache(&GDerivedDataLegacyCache);
+			CreateCache(GDerivedDataCache, GDerivedDataLegacyCache);
 			check(GDerivedDataCache);
+			check(GDerivedDataLegacyCache);
 		}
 	}
 
@@ -65,7 +70,7 @@ public:
 	{
 		delete GDerivedDataBuild;
 		GDerivedDataBuild = nullptr;
-		delete GDerivedDataCache;
+		delete GDerivedDataLegacyCache;
 		GDerivedDataCache = nullptr;
 		GDerivedDataLegacyCache = nullptr;
 	}

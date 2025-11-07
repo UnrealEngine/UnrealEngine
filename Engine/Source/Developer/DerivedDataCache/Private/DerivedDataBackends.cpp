@@ -2,8 +2,10 @@
 
 #include "DerivedDataBackendInterface.h"
 
+#include "Algo/AllOf.h"
 #include "CoreTypes.h"
 #include "Containers/StringView.h"
+#include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCacheMethod.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheReplay.h"
@@ -11,6 +13,7 @@
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataRequestOwner.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -32,6 +35,7 @@
 #include "Modules/ModuleManager.h"
 #include "PakFileCacheStore.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "String/Find.h"
 #include <atomic>
@@ -67,7 +71,11 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICac
  * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
  * ideally this would be data driven and the backends would be plugins...
  */
-class FDerivedDataBackendGraph final : public FDerivedDataBackend, ICacheStoreOwner, ICacheStoreGraph
+class FDerivedDataBackendGraph
+	: public FDerivedDataBackend
+	, public ICacheStoreOwner
+	, public ICacheStoreGraph
+	, public ICacheStoreMaintainer
 {
 public:
 	using FParsedNode = ILegacyCacheStore*;
@@ -224,6 +232,8 @@ public:
 		{
 			RootCache = ReplayNode;
 		}
+
+		CacheStoreMaintainers = IModularFeatures::Get().GetModularFeatureImplementations<ICacheStoreMaintainer>(FeatureName);
 	}
 
 	/**
@@ -575,7 +585,7 @@ public:
 		OutResults = Directories;
 	}
 
-	static FORCEINLINE FDerivedDataBackendGraph& Get()
+	static FORCEINLINE FDerivedDataBackendGraph& GetStatic()
 	{
 		check(StaticGraph);
 		return *StaticGraph;
@@ -904,6 +914,73 @@ private:
 		Replays.Add(MoveTemp(Replay));
 	}
 
+	// ICache Interface
+
+	void Put(
+		TConstArrayView<FCachePutRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutComplete&& OnComplete) final
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Put);
+		return RootCache->Put(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutComplete([](auto&&) {}));
+	}
+
+	void Get(
+		TConstArrayView<FCacheGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetComplete&& OnComplete) final
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Get);
+		return RootCache->Get(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetComplete([](auto&&) {}));
+	}
+
+	void PutValue(
+		TConstArrayView<FCachePutValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutValueComplete&& OnComplete) final
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_PutValue);
+		return RootCache->PutValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutValueComplete([](auto&&) {}));
+	}
+
+	void GetValue(
+		TConstArrayView<FCacheGetValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetValueComplete&& OnComplete) final
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetValue);
+		return RootCache->GetValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetValueComplete([](auto&&) {}));
+	}
+
+	void GetChunks(
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete) final
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetChunks);
+		return RootCache->GetChunks(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetChunkComplete([](auto&&) {}));
+	}
+
+	ICacheStoreMaintainer& GetMaintainer() final
+	{
+		return *this;
+	}
+
+	// ICacheStoreMaintainer Interface
+
+	bool IsIdle() const final
+	{
+		return Algo::AllOf(CacheStoreMaintainers, &ICacheStoreMaintainer::IsIdle);
+	}
+
+	void BoostPriority() final
+	{
+		for (ICacheStoreMaintainer* Maintainer : CacheStoreMaintainers)
+		{
+			Maintainer->BoostPriority();
+		}
+	}
+
 	static inline FDerivedDataBackendGraph*			StaticGraph;
 
 	FString											ActiveGraphName;
@@ -943,6 +1020,8 @@ private:
 	FParsedNodeMap* ActiveParsedNodeMap = nullptr;
 	FString ActiveNodeName;
 	FString ActiveNodeConfig;
+
+	TArray<ICacheStoreMaintainer*> CacheStoreMaintainers;
 };
 
 } // UE::DerivedData
@@ -950,14 +1029,14 @@ private:
 namespace UE::DerivedData
 {
 
-FDerivedDataBackend* FDerivedDataBackend::Create()
+FDerivedDataBackend* FDerivedDataBackend::CreateStatic()
 {
 	return new FDerivedDataBackendGraph();
 }
 
-FDerivedDataBackend& FDerivedDataBackend::Get()
+FDerivedDataBackend& FDerivedDataBackend::GetStatic()
 {
-	return FDerivedDataBackendGraph::Get();
+	return FDerivedDataBackendGraph::GetStatic();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

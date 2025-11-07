@@ -3,7 +3,6 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheInterface.h"
 
-#include "Algo/AllOf.h"
 #include "AnalyticsEventAttribute.h"
 #include "Async/AsyncWork.h"
 #include "Async/InheritedContext.h"
@@ -23,7 +22,6 @@
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataThreadPoolTask.h"
 #include "Experimental/ZenServerInterface.h"
-#include "Features/IModularFeatures.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreMisc.h"
@@ -173,7 +171,7 @@ namespace UE::DerivedData::CookStats
 			const int64 RootPutTotal = RootPutHits + RootPutMisses;
 
 			AddStat(TEXT("DDC.Summary"), FCookStatsManager::CreateKeyValueArray(
-				TEXT("BackEnd"), FDerivedDataBackend::Get().GetGraphName(),
+				TEXT("BackEnd"), FDerivedDataBackend::GetStatic().GetGraphName(),
 				TEXT("HasLocalCache"), LocalNode || ZenLocalNode,
 				TEXT("HasSharedCache"), SharedNode || ZenRemoteNode,
 				TEXT("HasCloudCache"), !!CloudNode,
@@ -667,11 +665,7 @@ private:
  * Implementation of the derived data cache
  * This API is fully threadsafe
 **/
-class FDerivedDataCache final
-	: public FDerivedDataCacheInterface
-	, public ICache
-	, public ICacheStoreMaintainer
-	, public IDDCCleanup
+class FDerivedDataCache final : public FDerivedDataCacheInterface, public IDDCCleanup
 {
 public:
 	/** Constructor, called once to cereate a singleton **/
@@ -690,9 +684,7 @@ public:
 #endif
 		}
 
-		Backend = FDerivedDataBackend::Create();
-
-		CacheStoreMaintainers = IModularFeatures::Get().GetModularFeatureImplementations<ICacheStoreMaintainer>(FeatureName);
+		Backend = FDerivedDataBackend::CreateStatic();
 
 		GVerifyDDC = FParse::Param(FCommandLine::Get(), TEXT("VerifyDDC"));
 
@@ -1021,14 +1013,14 @@ public:
 
 	virtual bool IsFinished() const override
 	{
-		return IsIdle();
+		return Backend->GetMaintainer().IsIdle();
 	}
 
 	virtual void WaitBetweenDeletes(bool bWait) override
 	{
 		if (!bWait)
 		{
-			BoostPriority();
+			Backend->GetMaintainer().BoostPriority();
 		}
 	}
 
@@ -1155,6 +1147,11 @@ public:
 		return DDCNotificationEvent;
 	}
 
+	ICache* GetCache() const
+	{
+		return Backend;
+	}
+
 protected:
 	uint32 NextHandle()
 	{
@@ -1185,88 +1182,14 @@ private:
 
 	/** Cache notification delegate */
 	FOnDDCNotification DDCNotificationEvent;
-
-public:
-	// ICache Interface
-
-	void Put(
-		TConstArrayView<FCachePutRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final
-	{
-		DDC_SCOPE_CYCLE_COUNTER(DDC_Put);
-		return Backend->GetRoot().Put(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutComplete([](auto&&) {}));
-	}
-
-	void Get(
-		TConstArrayView<FCacheGetRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final
-	{
-		DDC_SCOPE_CYCLE_COUNTER(DDC_Get);
-		return Backend->GetRoot().Get(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetComplete([](auto&&) {}));
-	}
-
-	void PutValue(
-		TConstArrayView<FCachePutValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final
-	{
-		DDC_SCOPE_CYCLE_COUNTER(DDC_PutValue);
-		return Backend->GetRoot().PutValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutValueComplete([](auto&&) {}));
-	}
-
-	void GetValue(
-		TConstArrayView<FCacheGetValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final
-	{
-		DDC_SCOPE_CYCLE_COUNTER(DDC_GetValue);
-		return Backend->GetRoot().GetValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetValueComplete([](auto&&) {}));
-	}
-
-	void GetChunks(
-		TConstArrayView<FCacheGetChunkRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final
-	{
-		DDC_SCOPE_CYCLE_COUNTER(DDC_GetChunks);
-		return Backend->GetRoot().GetChunks(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetChunkComplete([](auto&&) {}));
-	}
-
-	ICacheStoreMaintainer& GetMaintainer() final
-	{
-		return *this;
-	}
-
-	// ICacheStoreMaintainer Interface
-
-	bool IsIdle() const final
-	{
-		return Algo::AllOf(CacheStoreMaintainers, &ICacheStoreMaintainer::IsIdle);
-	}
-
-	void BoostPriority() final
-	{
-		for (ICacheStoreMaintainer* Maintainer : CacheStoreMaintainers)
-		{
-			Maintainer->BoostPriority();
-		}
-	}
-
-private:
-	TArray<ICacheStoreMaintainer*> CacheStoreMaintainers;
 };
 
-ICache* CreateCache(FDerivedDataCacheInterface** OutLegacyCache)
+void CreateCache(ICache*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache)
 {
 	LLM_SCOPE_BYTAG(DerivedDataCache);
 	FDerivedDataCache* Cache = new FDerivedDataCache;
-	if (OutLegacyCache)
-	{
-		*OutLegacyCache = Cache;
-	}
-	return Cache;
+	OutCache = Cache->GetCache();
+	OutLegacyCache = Cache;
 }
 
 } // UE::DerivedData::Private
