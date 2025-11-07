@@ -212,7 +212,13 @@ bool URigVMSchema::SupportsGraphFunction_NoLock(URigVMController* InController, 
 		}
 	}
 
-	if (!InController || !InController->bAllowPrivateFunctions)
+	bool bAllowPrivateFunctions = true;
+	if (InController)
+	{
+		bAllowPrivateFunctions = InController->bAllowPrivateFunctions;
+	}
+
+	if (!bAllowPrivateFunctions)
 	{
 		if(IRigVMClientHost* ClientHost = Graph->GetImplementingOuter<IRigVMClientHost>())
 		{
