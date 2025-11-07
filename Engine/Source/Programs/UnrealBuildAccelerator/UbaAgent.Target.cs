@@ -65,6 +65,11 @@ public class UbaAgentTarget : TargetRules
 				"UBA_AGENT_EXECUTABLE=L\"UbaAgent.exe\"",
 				"UBA_DETOURS_LIBRARY_ANSI=\"UbaDetours.dll\"",
 			});
+
+			if (!Target.Architectures.SingleArchitecture.bIsX64)
+			{
+				Rules.WindowsPlatform.ManifestFile = null;
+			}
 		}
 		else
 		{
