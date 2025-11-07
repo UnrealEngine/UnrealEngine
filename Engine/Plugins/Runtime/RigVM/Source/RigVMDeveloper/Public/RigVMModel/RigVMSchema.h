@@ -39,23 +39,32 @@ public:
 	// Returns the execute context struct this schema is using
 	UScriptStruct* GetExecuteContextStruct() const { return ExecuteContextStruct; }
 
+	// Returns the corresponding Ed Graph Schema class
+	UE_API virtual UClass* GetEdGraphSchemaClass() const;
+
 	// Returns true if a graph supports a given type
-	UE_API virtual bool SupportsType(URigVMController* InController, TRigVMTypeIndex InTypeIndex) const;
+	UE_API bool SupportsType(URigVMController* InController, TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual bool SupportsType_NoLock(URigVMController* InController, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const;
 
 	// Returns true if a graph supports a given unit function
-	UE_API virtual bool SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const;
+	UE_API bool SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const;
+	UE_API virtual bool SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const;
 
 	// Returns true if a graph supports a given dispatch factory
-	UE_API virtual bool SupportsDispatchFactory(URigVMController* InController, const FRigVMDispatchFactory* InDispatchFactory) const;
+	UE_API bool SupportsDispatchFactory(URigVMController* InController, const FRigVMDispatchFactory* InDispatchFactory) const;
+	UE_API virtual bool SupportsDispatchFactory_NoLock(URigVMController* InController, const FRigVMDispatchFactory* InDispatchFactory, FRigVMRegistryHandle& InRegistry) const;
 
 	// Returns true if a graph supports a given template
-	UE_API virtual bool SupportsTemplate(URigVMController* InController, const FRigVMTemplate* InTemplate) const;
+	UE_API bool SupportsTemplate(URigVMController* InController, const FRigVMTemplate* InTemplate) const;
+	UE_API virtual bool SupportsTemplate_NoLock(URigVMController* InController, const FRigVMTemplate* InTemplate, FRigVMRegistryHandle& InRegistry) const;
 
 	// Returns true if a graph supports a given graph based function
-	UE_API virtual bool SupportsGraphFunction(URigVMController* InController, const FRigVMGraphFunctionHeader* InGraphFunction) const;
+	UE_API bool SupportsGraphFunction(URigVMController* InController, const FRigVMGraphFunctionHeader* InGraphFunction) const;
+	UE_API virtual bool SupportsGraphFunction_NoLock(URigVMController* InController, const FRigVMGraphFunctionHeader* InGraphFunction, FRigVMRegistryHandle& InRegistry) const;
 
 	// Returns true if a graph supports a given external variable
-	UE_API virtual bool SupportsExternalVariable(URigVMController* InController, const FRigVMExternalVariable* InExternalVariable) const;
+	UE_API bool SupportsExternalVariable(URigVMController* InController, const FRigVMExternalVariable* InExternalVariable) const;
+	UE_API virtual bool SupportsExternalVariable_NoLock(URigVMController* InController, const FRigVMExternalVariable* InExternalVariable, FRigVMRegistryHandle& InRegistry) const;
 
 	// Returns true if a graph supports pin categories / node layouts
 	UE_API virtual bool SupportsNodeLayouts(const URigVMGraph* InGraph) const;

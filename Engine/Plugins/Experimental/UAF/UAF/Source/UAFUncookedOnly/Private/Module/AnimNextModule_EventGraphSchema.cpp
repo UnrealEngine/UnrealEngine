@@ -3,7 +3,7 @@
 #include "Module/AnimNextEventGraphSchema.h"
 #include "AnimNextExecuteContext.h"
 
-bool UAnimNextEventGraphSchema::SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const
+bool UAnimNextEventGraphSchema::SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const
 {
 	if(const UScriptStruct* FunctionExecuteContextStruct = InUnitFunction->GetExecuteContextStruct())
 	{
@@ -19,5 +19,5 @@ bool UAnimNextEventGraphSchema::SupportsUnitFunction(URigVMController* InControl
 		}
 	}
 
-	return Super::SupportsUnitFunction(InController, InUnitFunction);
+	return Super::SupportsUnitFunction_NoLock(InController, InUnitFunction, InRegistry);
 }

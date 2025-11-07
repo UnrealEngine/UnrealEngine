@@ -2,6 +2,7 @@
 
 #include "RigVMModel/RigVMSchema.h"
 #include "RigVMStringUtils.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
@@ -25,16 +26,31 @@ URigVMSchema::URigVMSchema(const FObjectInitializer& ObjectInitializer)
 	SetExecuteContextStruct(FRigVMExecuteContext::StaticStruct());
 }
 
+UClass* URigVMSchema::GetEdGraphSchemaClass() const
+{
+	return URigVMEdGraphSchema::StaticClass();
+}
+
 bool URigVMSchema::SupportsType(URigVMController* InController, TRigVMTypeIndex InTypeIndex) const
 {
+	check(Registry);
+	FRigVMRegistryWriteLock Lock(*Registry);
+	return SupportsType_NoLock(InController, InTypeIndex, Lock);
+}
+
+bool URigVMSchema::SupportsType_NoLock(URigVMController* InController, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
+{
 	// filter out incompatible execute types
-	if(Registry->IsExecuteType(InTypeIndex))
+	if(InRegistry->IsExecuteType_NoLock(InTypeIndex))
 	{
-		const UStruct* Struct = CastChecked<UStruct>(Registry->GetType(InTypeIndex).CPPTypeObject);
+		const UStruct* Struct = CastChecked<UStruct>(InRegistry->GetType_NoLock(InTypeIndex).CPPTypeObject);
 		if(!ValidExecuteContextStructs.Contains(Struct))
 		{
-			static constexpr TCHAR Format[] = TEXT("ExecuteContext struct '%s' is not supported.");
-			InController->ReportErrorf(Format, *Struct->GetName());
+			if (InController)
+			{
+				static constexpr TCHAR Format[] = TEXT("ExecuteContext struct '%s' is not supported.");
+				InController->ReportErrorf(Format, *Struct->GetName());
+			}
 			return false;
 		}
 	}
@@ -43,25 +59,35 @@ bool URigVMSchema::SupportsType(URigVMController* InController, TRigVMTypeIndex 
 
 bool URigVMSchema::SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const
 {
+	check(Registry);
+	FRigVMRegistryWriteLock Lock(*Registry);
+	return SupportsUnitFunction_NoLock(InController, InUnitFunction, Lock);
+}
+
+bool URigVMSchema::SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const
+{
 	if(InUnitFunction)
 	{
-		if(const UScriptStruct* FunctionExecuteContextStruct = InUnitFunction->GetExecuteContextStruct())
+		if(const UScriptStruct* FunctionExecuteContextStruct = InUnitFunction->GetExecuteContextStruct_NoLock(InRegistry))
 		{
-			const TRigVMTypeIndex TypeIndex = Registry->GetTypeIndexFromCPPType(FunctionExecuteContextStruct->GetStructCPPName());
-			if(!SupportsType(InController, TypeIndex))
+			const TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(FunctionExecuteContextStruct->GetStructCPPName());
+			if(!SupportsType_NoLock(InController, TypeIndex, InRegistry))
 			{
 				return false;
 			}
 		}
 		
-		const TArray<TRigVMTypeIndex>& ArgumentTypes = InUnitFunction->GetArgumentTypeIndices();
+		const TArray<TRigVMTypeIndex>& ArgumentTypes = InUnitFunction->GetArgumentTypeIndices_NoLock(InRegistry);
 		for(const TRigVMTypeIndex& ArgumentType : ArgumentTypes)
 		{
-			if(!SupportsType(InController, ArgumentType))
+			if(!SupportsType_NoLock(InController, ArgumentType, InRegistry))
 			{
-				const FString CPPTypeString = Registry->GetType(ArgumentType).CPPType.ToString();
-				static constexpr TCHAR Format[] = TEXT("Unit function '%s' is not supported since type '%s' is not supported.");
-				InController->ReportErrorf(Format, *InUnitFunction->GetName(), *CPPTypeString);
+				if (InController)
+				{
+					const FString CPPTypeString = InRegistry->GetType_NoLock(ArgumentType).CPPType.ToString();
+					static constexpr TCHAR Format[] = TEXT("Unit function '%s' is not supported since type '%s' is not supported.");
+					InController->ReportErrorf(Format, *InUnitFunction->GetName(), *CPPTypeString);
+				}
 				return false;
 			}
 		}
@@ -73,12 +99,19 @@ bool URigVMSchema::SupportsUnitFunction(URigVMController* InController, const FR
 
 bool URigVMSchema::SupportsDispatchFactory(URigVMController* InController, const FRigVMDispatchFactory* InDispatchFactory) const
 {
+	check(Registry);
+	FRigVMRegistryWriteLock Lock(*Registry);
+	return SupportsDispatchFactory_NoLock(InController, InDispatchFactory, Lock);
+}
+
+bool URigVMSchema::SupportsDispatchFactory_NoLock(URigVMController* InController, const FRigVMDispatchFactory* InDispatchFactory, FRigVMRegistryHandle& InRegistry) const
+{
 	if(InDispatchFactory)
 	{
 		if(const UScriptStruct* DispatchExecuteContextStruct = InDispatchFactory->GetExecuteContextStruct())
 		{
-			const TRigVMTypeIndex TypeIndex = Registry->GetTypeIndexFromCPPType(DispatchExecuteContextStruct->GetStructCPPName());
-			if(!SupportsType(InController, TypeIndex))
+			const TRigVMTypeIndex TypeIndex = InRegistry->GetTypeIndexFromCPPType_NoLock(DispatchExecuteContextStruct->GetStructCPPName());
+			if(!SupportsType_NoLock(InController, TypeIndex, InRegistry))
 			{
 				return false;
 			}
@@ -86,7 +119,7 @@ bool URigVMSchema::SupportsDispatchFactory(URigVMController* InController, const
 
 		if(const FRigVMTemplate* Template = InDispatchFactory->GetTemplate())
 		{
-			if(!SupportsTemplate(InController, Template))
+			if(!SupportsTemplate_NoLock(InController, Template, InRegistry))
 			{
 				return false;
 			}
@@ -99,6 +132,13 @@ bool URigVMSchema::SupportsDispatchFactory(URigVMController* InController, const
 
 bool URigVMSchema::SupportsTemplate(URigVMController* InController, const FRigVMTemplate* InTemplate) const
 {
+	check(Registry);
+	FRigVMRegistryWriteLock Lock(*Registry);
+	return SupportsTemplate_NoLock(InController, InTemplate, Lock);
+}
+
+bool URigVMSchema::SupportsTemplate_NoLock(URigVMController* InController, const FRigVMTemplate* InTemplate, FRigVMRegistryHandle& InRegistry) const
+{
 	if(InTemplate)
 	{
 		// we are only checking for execute arguments here to make sure that we don't
@@ -109,11 +149,14 @@ bool URigVMSchema::SupportsTemplate(URigVMController* InController, const FRigVM
 		for(int32 Index = 0; Index < InTemplate->NumExecuteArguments(DispatchContext); Index++)
 		{
 			const TRigVMTypeIndex& TypeIndex = InTemplate->GetExecuteArgument(Index, DispatchContext)->TypeIndex;
-			if(!SupportsType(InController, TypeIndex))
+			if(!SupportsType_NoLock(InController, TypeIndex, InRegistry))
 			{
-				const FString CPPTypeString = Registry->GetType(TypeIndex).CPPType.ToString();
-				static constexpr TCHAR Format[] = TEXT("Template '%s' is not supported since type '%s' is not supported.");
-				InController->ReportErrorf(Format, *InTemplate->GetNotation().ToString(), *CPPTypeString);
+				if (InController)
+				{
+					const FString CPPTypeString = InRegistry->GetType_NoLock(TypeIndex).CPPType.ToString();
+					static constexpr TCHAR Format[] = TEXT("Template '%s' is not supported since type '%s' is not supported.");
+					InController->ReportErrorf(Format, *InTemplate->GetNotation().ToString(), *CPPTypeString);
+				}
 				return false;
 			}
 		}
@@ -121,10 +164,16 @@ bool URigVMSchema::SupportsTemplate(URigVMController* InController, const FRigVM
 	}
 
 	return false;
-
 }
 
 bool URigVMSchema::SupportsGraphFunction(URigVMController* InController, const FRigVMGraphFunctionHeader* InGraphFunction) const
+{
+	check(Registry);
+	FRigVMRegistryWriteLock Lock(*Registry);
+	return SupportsGraphFunction_NoLock(InController, InGraphFunction, Lock);
+}
+
+bool URigVMSchema::SupportsGraphFunction_NoLock(URigVMController* InController, const FRigVMGraphFunctionHeader* InGraphFunction, FRigVMRegistryHandle& InRegistry) const
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
@@ -132,32 +181,38 @@ bool URigVMSchema::SupportsGraphFunction(URigVMController* InController, const F
 
 	if(Graph->IsA<URigVMFunctionLibrary>())
 	{
-		static const FString Message = TEXT("You cannot place functions inside of the top level function library graph.");
-		InController->ReportError(Message);
+		if (InController)
+		{
+			static const FString Message = TEXT("You cannot place functions inside of the top level function library graph.");
+			InController->ReportError(Message);
+		}
 		return false;
 	}
 
 	// Make sure all the argument types are supported before creating the node
 	for (const FRigVMGraphFunctionArgument& Argument : InGraphFunction->Arguments)
 	{
-		TRigVMTypeIndex Type = Registry->GetTypeIndexFromCPPType(Argument.CPPType.ToString());
+		TRigVMTypeIndex Type = InRegistry->GetTypeIndexFromCPPType_NoLock(Argument.CPPType.ToString());
 		if (Type == INDEX_NONE)
 		{
 			if (Argument.IsCPPTypeObjectValid())
 			{
 				FRigVMTemplateArgumentType ArgumentType(Argument.CPPType, Argument.CPPTypeObject.Get());
-				Type = Registry->FindOrAddType(ArgumentType);
+				Type = InRegistry->FindOrAddType_NoLock(ArgumentType);
 			}
 		}
 		
 		if (Type == INDEX_NONE)
 		{
-			InController->ReportErrorf(TEXT("Cannot add function reference to %s because argument %s has invalid type %s."), *InGraphFunction->Name.ToString(), *Argument.Name.ToString(), *Argument.CPPType.ToString());
+			if (InController)
+			{
+				InController->ReportErrorf(TEXT("Cannot add function reference to %s because argument %s has invalid type %s."), *InGraphFunction->Name.ToString(), *Argument.Name.ToString(), *Argument.CPPType.ToString());
+			}
 			return false;
 		}
 	}
 
-	if (!InController->bAllowPrivateFunctions)
+	if (!InController || !InController->bAllowPrivateFunctions)
 	{
 		if(IRigVMClientHost* ClientHost = Graph->GetImplementingOuter<IRigVMClientHost>())
 		{
@@ -172,7 +227,10 @@ bool URigVMSchema::SupportsGraphFunction(URigVMController* InController, const F
 			}
 			if (!bIsAvailable)
 			{
-				InController->ReportError(TEXT("Function is not available for placement in another graph host."));
+				if (InController)
+				{
+					InController->ReportError(TEXT("Function is not available for placement in another graph host."));
+				}
 				return false;
 			}
 		}
@@ -184,8 +242,11 @@ bool URigVMSchema::SupportsGraphFunction(URigVMController* InController, const F
 		{
 			if (InGraphFunction->Dependencies.Contains(LibraryNode->GetFunctionIdentifier()))
 			{
-				static const FString Message = TEXT("Function is not available for placement in this graph host due to dependency cycles."); 
-				InController->ReportError(Message);
+				if (InController)
+				{
+					static const FString Message = TEXT("Function is not available for placement in this graph host due to dependency cycles."); 
+					InController->ReportError(Message);
+				}
 				return false;
 			}
 		}
@@ -196,8 +257,11 @@ bool URigVMSchema::SupportsGraphFunction(URigVMController* InController, const F
 	{
 		if (TSoftObjectPtr<UObject>(ParentLibraryNode).ToSoftObjectPath() == InGraphFunction->LibraryPointer.GetNodeSoftPath())
 		{
-			static const FString Message = TEXT("You cannot place functions inside of itself or an indirect recursion.");
-			InController->ReportError(Message);
+			if (InController)
+			{
+				static const FString Message = TEXT("You cannot place functions inside of itself or an indirect recursion.");
+				InController->ReportError(Message);
+			}
 			return false;
 		}
 		ParentLibraryNode = Cast<URigVMLibraryNode>(ParentLibraryNode->GetGraph()->GetOuter());
@@ -208,16 +272,23 @@ bool URigVMSchema::SupportsGraphFunction(URigVMController* InController, const F
 
 bool URigVMSchema::SupportsExternalVariable(URigVMController* InController, const FRigVMExternalVariable* InExternalVariable) const
 {
+	check(Registry);
+	FRigVMRegistryWriteLock Lock(*Registry);
+	return SupportsExternalVariable_NoLock(InController, InExternalVariable, Lock);
+}
+
+bool URigVMSchema::SupportsExternalVariable_NoLock(URigVMController* InController, const FRigVMExternalVariable* InExternalVariable, FRigVMRegistryHandle& InRegistry) const
+{
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
 	if(InExternalVariable)
 	{
-		TRigVMTypeIndex Type = Registry->GetTypeIndex(InExternalVariable->GetExtendedCPPType(), InExternalVariable->TypeObject);
+		TRigVMTypeIndex Type = InRegistry->GetTypeIndex_NoLock(InExternalVariable->GetExtendedCPPType(), InExternalVariable->TypeObject);
 		if(Type == INDEX_NONE)
 		{
 			return false;
 		}
-		return SupportsType(InController, Type);
+		return SupportsType_NoLock(InController, Type, InRegistry);
 	}
 
 	return false;

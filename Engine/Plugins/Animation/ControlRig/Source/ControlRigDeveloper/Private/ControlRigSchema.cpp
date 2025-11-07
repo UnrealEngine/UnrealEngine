@@ -46,20 +46,19 @@ bool UControlRigSchema::ShouldUnfoldStruct(URigVMController* InController, const
 	return true;
 }
 
-bool UControlRigSchema::SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const
+bool UControlRigSchema::SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const
 {
 	if (InUnitFunction->Struct == FRigUnit_ConnectorExecution::StaticStruct() ||
 		InUnitFunction->Struct == FRigUnit_GetCandidates::StaticStruct() ||
 		InUnitFunction->Struct == FRigUnit_DiscardMatches::StaticStruct())
 	{
-		if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(InController->GetOuter()))
+		if (InController)
 		{
-			if (Blueprint->IsControlRigModule())
+			if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(InController->GetOuter()))
 			{
-				return true;
+				return Blueprint->IsControlRigModule();
 			}
-			return false;
 		}
 	}
-	return Super::SupportsUnitFunction(InController, InUnitFunction);
+	return Super::SupportsUnitFunction_NoLock(InController, InUnitFunction, InRegistry);
 }

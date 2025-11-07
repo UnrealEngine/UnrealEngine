@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNextEdGraphSchema.h"
 #include "RigVMModel/RigVMSchema.h"
 #include "AnimNextRigVMAssetSchema.generated.h"
 
@@ -12,6 +13,11 @@ UCLASS(MinimalAPI)
 class UAnimNextRigVMAssetSchema : public URigVMSchema
 {
 	GENERATED_BODY()
+
+	virtual UClass* GetEdGraphSchemaClass() const override
+	{
+		return UAnimNextEdGraphSchema::StaticClass();
+	}
 
 	virtual bool SupportsNodeLayouts(const URigVMGraph* InGraph) const override
 	{

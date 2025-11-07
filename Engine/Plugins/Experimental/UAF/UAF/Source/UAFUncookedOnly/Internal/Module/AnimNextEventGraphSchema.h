@@ -12,6 +12,6 @@ class UAnimNextEventGraphSchema : public UAnimNextRigVMAssetSchema
 	GENERATED_BODY()
 
 	// URigVMSchema interface
-	virtual bool SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const override;
+	virtual bool SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const override;
 };
 

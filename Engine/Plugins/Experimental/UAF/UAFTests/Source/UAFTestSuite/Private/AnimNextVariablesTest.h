@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNextExecuteContext.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Param/ParamType.h"
 #include "RigVMCore/RigVMStruct.h"
@@ -139,7 +140,7 @@ struct FAnimNextParamTypeTestStruct
 //	TArray<TSoftClassPtr<UObject>> SoftClassPtrArray;
 };
 
-USTRUCT(meta=(Hidden, DocumentationPolicy="None"))
+USTRUCT(meta=(ExecuteContext="FAnimNextExecuteContext", Hidden, DocumentationPolicy="None"))
 struct FAnimNextTests_TestBase : public FRigVMStructMutable
 {
 	GENERATED_BODY()
