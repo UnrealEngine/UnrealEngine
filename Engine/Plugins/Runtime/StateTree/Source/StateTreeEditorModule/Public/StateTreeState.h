@@ -237,8 +237,8 @@ public:
 	UE_API void OnTreeCompiled(const UStateTree& StateTree);
 
 	UE_API const UStateTreeState* GetRootState() const;
-	UE_API const UStateTreeState* GetNextSiblingState() const;
-	UE_API const UStateTreeState* GetNextSelectableSiblingState() const;
+	UE_API UStateTreeState* GetNextSiblingState() const;
+	UE_API UStateTreeState* GetNextSelectableSiblingState() const;
 
 	/** @return the path of the state as string. */
 	UE_API FString GetPath() const;
@@ -337,6 +337,14 @@ public:
 		FStateTreeTransition& Transition = Transitions.Emplace_GetRef(InTrigger, InEventTag, InType, InState);
 		Transition.ID = FGuid::NewGuid();
 		return Transition;
+	}
+
+	const FStateTreeTransition* GetTransitionByID(const FGuid TransitionID) const
+	{
+		return Transitions.FindByPredicate([TransitionID](const FStateTreeTransition& Other)
+			{
+				return Other.ID == TransitionID;
+			});
 	}
 
 	FGuid GetEventID() const

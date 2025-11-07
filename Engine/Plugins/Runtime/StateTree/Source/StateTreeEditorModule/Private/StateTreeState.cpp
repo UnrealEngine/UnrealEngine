@@ -441,7 +441,7 @@ const UStateTreeState* UStateTreeState::GetRootState() const
 	return RootState;
 }
 
-const UStateTreeState* UStateTreeState::GetNextSiblingState() const
+UStateTreeState* UStateTreeState::GetNextSiblingState() const
 {
 	if (!Parent)
 	{
@@ -464,7 +464,7 @@ const UStateTreeState* UStateTreeState::GetNextSiblingState() const
 	return nullptr;
 }
 
-const UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
+UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
 {
 	if (!Parent)
 	{
@@ -480,7 +480,7 @@ const UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
 	for (int32 ChildIdx = StartChildIndex + 1; ChildIdx < Parent->Children.Num(); ChildIdx++)
 	{
 		// Select the next enabled and selectable sibling
-		const UStateTreeState* State =Parent->Children[ChildIdx];
+		UStateTreeState* State = Parent->Children[ChildIdx];
 		if (State->SelectionBehavior != EStateTreeStateSelectionBehavior::None
 			&& State->bEnabled)
 		{
@@ -493,7 +493,7 @@ const UStateTreeState* UStateTreeState::GetNextSelectableSiblingState() const
 
 FString UStateTreeState::GetPath() const
 {
-	TArray<const UStateTreeState*> States;
+	TArray<const UStateTreeState*, TInlineAllocator<8>> States;
 	for (const UStateTreeState* CurrState = this; CurrState; CurrState = CurrState->Parent)
 	{
 		States.Add(CurrState);

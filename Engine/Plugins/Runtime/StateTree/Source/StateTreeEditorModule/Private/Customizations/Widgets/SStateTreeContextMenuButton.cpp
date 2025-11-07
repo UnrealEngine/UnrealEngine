@@ -22,14 +22,7 @@ void SStateTreeContextMenuButton::Construct(const FArguments& InArgs, const TSha
 	{
 		if (UStateTreeState* OwnerState = OwnerStateWeak.Get())
 		{
-			for (const FStateTreeTransition& Transition : OwnerState->Transitions)
-			{
-				if (NodeID == Transition.ID)
-				{
-					bIsStateTransition = true;
-					break;
-				}
-			}
+			bIsStateTransition = OwnerState->GetTransitionByID(NodeID) != nullptr;
 		}
 	}
 
@@ -57,7 +50,8 @@ void SStateTreeContextMenuButton::Construct(const FArguments& InArgs, const TSha
 
 FReply SStateTreeContextMenuButton::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	StateTreeViewModel->BringNodeToFocus(OwnerStateWeak.Get(), NodeID);
+	UStateTreeState* OwnerState = OwnerStateWeak.Get();
+	StateTreeViewModel->BringNodeToFocus(OwnerState, NodeID);
 
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
@@ -75,6 +69,13 @@ FReply SStateTreeContextMenuButton::OnMouseButtonUp(const FGeometry& MyGeometry,
 			return FReply::Handled();
 		}
 	}
+	// Go to transition target with Alt-Click
+	else if (bIsStateTransition && MouseEvent.GetModifierKeys().IsAltDown())
+	{
+		UStateTreeState* GotoState = OwnerState ? StateTreeViewModel->GetTransitionToState(OwnerState, NodeID) : nullptr;
+		StateTreeViewModel->SetSelection(GotoState);
+		return FReply::Handled();
+	}
 
 	return SButton::OnMouseButtonUp(MyGeometry, MouseEvent);
 }
@@ -85,6 +86,33 @@ TSharedRef<SWidget> SStateTreeContextMenuButton::MakeContextMenu() const
 
 	if (StateTreeViewModel.IsValid() && OwnerStateWeak.IsValid())
 	{
+		MenuBuilder.BeginSection(FName("View"), LOCTEXT("View", "View"));
+
+		// Navigate
+		if (bIsStateTransition)
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("Navigate", "Navigate"),
+				LOCTEXT("NavigateTooltip", "Navigate to transition target. (Alt-Click)"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
+				FUIAction(
+					FExecuteAction::CreateSPLambda(this, [this]()
+						{
+							UStateTreeState* OwnerState = OwnerStateWeak.Get();
+							UStateTreeState* GotoState = OwnerState ? StateTreeViewModel->GetTransitionToState(OwnerState, NodeID) : nullptr;
+							StateTreeViewModel->SetSelection(GotoState);
+						}),
+					FCanExecuteAction::CreateSPLambda(this, [this]()
+						{
+							UStateTreeState* OwnerState = OwnerStateWeak.Get();
+							return OwnerState != nullptr && StateTreeViewModel->GetTransitionToState(OwnerState, NodeID) != nullptr;
+						})
+				));
+		}
+
+
+		MenuBuilder.EndSection();
+
 		MenuBuilder.BeginSection(FName("Edit"), LOCTEXT("Edit", "Edit"));
 
 		// Copy

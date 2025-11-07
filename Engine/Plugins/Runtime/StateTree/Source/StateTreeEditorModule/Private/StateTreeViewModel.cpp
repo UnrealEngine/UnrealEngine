@@ -858,6 +858,35 @@ void FStateTreeViewModel::GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn,
 	}
 }
 
+UStateTreeState* FStateTreeViewModel::GetTransitionToState(TNotNull<const UStateTreeState*> State, const FGuid TransitionID) const
+{
+	const FStateTreeTransition* Transition = State->GetTransitionByID(TransitionID);
+	ensure(Transition);
+	if (Transition == nullptr)
+	{
+		return nullptr;
+	}
+
+	switch (Transition->State.LinkType)
+	{
+	case EStateTreeTransitionType::GotoState:
+		return GetMutableStateByID(Transition->State.ID);
+	case EStateTreeTransitionType::Parent:
+		return State->Parent ? State->Parent.Get() : nullptr;
+	case EStateTreeTransitionType::NextState:
+	case EStateTreeTransitionType::NextSelectableState:
+		return State->GetNextSelectableSiblingState();
+	case EStateTreeTransitionType::NextParent:
+	case EStateTreeTransitionType::NextSelectableParent:
+		return State->Parent ? State->Parent->GetNextSelectableSiblingState() : nullptr;
+	case EStateTreeTransitionType::None:
+	case EStateTreeTransitionType::Succeeded:
+	case EStateTreeTransitionType::Failed:
+	default:
+		return nullptr;
+	}
+}
+
 void FStateTreeViewModel::PostUndo(bool bSuccess)
 {
 	// TODO: see if we can narrow this down.

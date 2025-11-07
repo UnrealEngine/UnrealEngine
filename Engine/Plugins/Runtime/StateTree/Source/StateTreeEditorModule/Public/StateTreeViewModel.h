@@ -96,6 +96,9 @@ public:
 	/** Find the states that are linked to the provided StateID. */
 	UE_API void GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn, TArray<FGuid>& LinkedOut) const;
 
+	/** Find the states that the transition go to. */
+	UE_API UStateTreeState* GetTransitionToState(TNotNull<const UStateTreeState*> State, FGuid TransitionID) const;
+
 	// Gets and sets StateTree view expansion state store in the asset.
 	UE_API void SetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& InExpandedStates);
 	UE_API void GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates);
