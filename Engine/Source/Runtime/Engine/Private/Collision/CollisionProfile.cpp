@@ -41,6 +41,7 @@ bool FCollisionResponseTemplate::IsEqual(const TEnumAsByte<ECollisionEnabled::Ty
 
 ENGINE_API const FName UCollisionProfile::NoCollision_ProfileName = FName("NoCollision");
 ENGINE_API const FName UCollisionProfile::BlockAll_ProfileName = FName("BlockAll");
+ENGINE_API const FName UCollisionProfile::OverlapAll_ProfileName = FName("OverlapAll");
 ENGINE_API const FName UCollisionProfile::PhysicsActor_ProfileName = FName("PhysicsActor");
 ENGINE_API const FName UCollisionProfile::BlockAllDynamic_ProfileName = FName("BlockAllDynamic");
 ENGINE_API const FName UCollisionProfile::Pawn_ProfileName = FName("Pawn");
