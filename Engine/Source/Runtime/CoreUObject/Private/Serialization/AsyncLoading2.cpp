@@ -2515,32 +2515,6 @@ public:
 			}, /* bIncludeNestedObjects*/ true);
 	}
 
-	void RemoveUnreachableScriptObjects()
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(RemoveUnreachableScriptObjects);
-
-		int32 RemovedCount = 0;
-
-		{
-			FWriteScopeLock ScopeLock(ScriptObjectsLock);
-
-			for (auto It = ScriptObjects.CreateIterator(); It; ++It)
-			{
-				const UObject* ScriptObject = It->Value;
-				ensure(ScriptObject->IsValidLowLevel());
-
-				if (ScriptObject->IsUnreachable())
-				{
-					UE_LOG(LogStreaming, Verbose, TEXT("RemoveUnreachableScriptObjects: %s"), *ScriptObject->GetName());
-					It.RemoveCurrent();
-					RemovedCount++;
-				}
-			}
-		}
-
-		UE_CLOG(RemovedCount, LogStreaming, Display, TEXT("RemoveUnreachableScriptObjects: removed %d entries"), RemovedCount);
-	}
-
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	void AddScriptCellPackage(Verse::VPackage* Package)
 	{
@@ -11222,17 +11196,8 @@ void FAsyncLoadingThread2::NotifyUnreachableObjects(const TArrayView<FUObjectIte
 	// unreachable objects from last GC should typically have been processed already,
 	// if not handle them here before adding new ones
 	RemoveUnreachableObjects(UnreachableObjects);
-	
-	UE::Tasks::FTask RemoveUnreachableScriptObjectsTask = UE::Tasks::Launch(
-		TEXT("RemoveUnreachableScriptObject"),
-		[this]()
-		{
-			GlobalImportStore.RemoveUnreachableScriptObjects();
-		});
 
 	CollectUnreachableObjects(UnreachableObjectItems, UnreachableObjects);
-
-	RemoveUnreachableScriptObjectsTask.Wait();
 
 	if (GVerifyObjectLoadFlags && !IsAsyncLoading())
 	{
