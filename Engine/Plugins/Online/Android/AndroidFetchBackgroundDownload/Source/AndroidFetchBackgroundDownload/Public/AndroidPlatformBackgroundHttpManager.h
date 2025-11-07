@@ -38,6 +38,7 @@ public:
 	virtual void Initialize() override;
 	virtual void Shutdown() override;
 	virtual void SetCellularPreference(int32 Value) override;
+	virtual void SetLimitedDataPreference(int32 Value) override;
 	virtual bool IsGenericImplementation() const override { return false; }
 	bool Tick(float DeltaTime);
 	
