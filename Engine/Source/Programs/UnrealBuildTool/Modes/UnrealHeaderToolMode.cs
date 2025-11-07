@@ -861,24 +861,27 @@ namespace UnrealBuildTool.Modes
 				stopwatch.Stop();
 				double elapsed = stopwatch.Elapsed.TotalSeconds;
 				LogLevel level = elapsed > 5 || Options.Mode != null || Unreal.IsBuildMachine() ? LogLevel.Information : LogLevel.Debug;
-				if (!Session.HasErrors || Session.TotalFilesWritten != 0)
+				if (!Session.HasErrors || Session.FilesWritten.Count != 0)
 				{
 					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
 					if (Session.EnableInputCacheRead || Session.EnableInputCacheWrite)
 					{
-						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds (Generated Files: {TotalFilesWritten}, Source Files Read (disk/cache): {TotalFilesRead}/{TotalFileCacheRead}, Cache Files (read/written): {TotalCacheFilesRead}/{TotalCacheFilesWritten})",
-							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten, Session.TotalFilesRead, Session.TotalFilesCacheRead, Session.TotalCacheFilesRead, Session.TotalCacheFilesWritten);
+						Logger.Log(level,
+							"UHT processed {TargetName} in {Time} seconds, Generated Files: {FilesWritten}, Source Files Read (disk/cache): {FilesRead}/{FileCacheRead}, Cache Files (written/read): {CacheFilesWritten}/{CacheFilesRead}, Cache Skipped (fnf/version/assembly/config/corrupted) {CacheFilesSkippedFNF}/{CacheFilesSkippedVersion}/{CacheFilesSkippedAssemblyDateTime}/{CacheFilesSkippedConfigChanged}/{CacheFilesSkippedCorrupted}",
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count, Session.FilesRead.Count, Session.FilesCacheRead.Count,
+							Session.CacheFilesWritten.Count, Session.CacheFilesRead.Count, Session.CacheFilesSkippedFNF.Count, Session.CacheFilesSkippedVersion.Count,
+							Session.CacheFilesSkippedAssemblyDateTime.Count, Session.CacheFilesSkippedConfigChanged.Count, Session.CacheFilesSkippedCorrupted.Count);
 					}
 					else
 					{
 						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written)",
-							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten);
+							ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.FilesWritten.Count);
 					}
 				}
-				if (Session.TotalFilesCacheReadErrors != 0 || Session.TotalFilesCacheWriteErrors != 0)
+				if (Session.FilesCacheReadErrors.Count != 0 || Session.FilesCacheWriteErrors.Count != 0)
 				{
 					Logger.Log(level, "UHT input cache had errors ({TotalFilesCacheReadErrors} file failed deserialization, {TotalFilesCacheReadErrors} files failed serialization)",
-						Session.TotalFilesCacheReadErrors, Session.TotalFilesCacheWriteErrors);
+						Session.FilesCacheReadErrors.Count, Session.FilesCacheWriteErrors.Count);
 				}
 
 				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);

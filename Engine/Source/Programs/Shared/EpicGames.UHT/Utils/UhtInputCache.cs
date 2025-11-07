@@ -1042,7 +1042,7 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public class UhtInputCache
 	{
-		private static int CacheVersion = 2;
+		private static int s_cacheVersion = 2;
 		private readonly Dictionary<string, UhtInputFile> _files = [];
 		private readonly ReadOnlyMemory<byte> _data;
 
@@ -1097,6 +1097,7 @@ namespace EpicGames.UHT.Utils
 			FileReference cacheFile = GetCacheFileReference(module);
 			if (!File.Exists(cacheFile.FullName))
 			{
+				module.Session.CacheFilesSkippedFNF.Increment();
 				return new();
 			}
 
@@ -1107,20 +1108,23 @@ namespace EpicGames.UHT.Utils
 				DateTime tocDateTime = File.GetLastAccessTimeUtc(cacheFile.FullName);
 				if (tocDateTime < module.Session.AssemblyDateTime)
 				{
+					module.Session.CacheFilesSkippedAssemblyDateTime.Increment();
 					return new();
 				}
 
 				byte[] headerData = File.ReadAllBytes(cacheFile.FullName);
 				MemoryReader reader = new(headerData);
 				int version = reader.ReadInt32();
-				if (version != CacheVersion)
+				if (version != s_cacheVersion)
 				{
+					module.Session.CacheFilesSkippedVersion.Increment();
 					return new();
 				}
 
 				ReadOnlyMemory<byte> cachedConfigData = reader.ReadVariableLengthBytes();
 				if (!cachedConfigData.Span.SequenceEqual(configData))
 				{
+					module.Session.CacheFilesSkippedConfigChanged.Increment();
 					return new();
 				}
 
@@ -1134,17 +1138,19 @@ namespace EpicGames.UHT.Utils
 						cachedFile.CacheEnd < 0 || cachedFile.CacheEnd > data.Length ||
 						cachedFile.CacheStart >= cachedFile.CacheEnd)
 					{
+						module.Session.CacheFilesSkippedCorrupted.Increment();
 						return new();
 					}
 				}
 
-				module.Session.IncrementTotalCacheFilesRead();
+				module.Session.CacheFilesRead.Increment();
 				return new(cachedFiles, reader.RemainingMemory);
 			}
 			catch (Exception ex)
 			{
 				module.Session.Logger.LogTrace("Error reading input cache {Message}", ex.Message);
 				DeleteCache(module);
+				module.Session.CacheFilesSkippedCorrupted.Increment();
 				return new();
 			}
 		}
@@ -1187,7 +1193,7 @@ namespace EpicGames.UHT.Utils
 					using Stream cacheStream = File.Open(cacheFile.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
 
 					using ChunkedMemoryWriter headerWriter = new();
-					headerWriter.WriteInt32(CacheVersion);
+					headerWriter.WriteInt32(s_cacheVersion);
 					headerWriter.WriteVariableLengthBytes(configData);
 					headerWriter.WriteList(cachedFiles, (writer, cachedFile) => cachedFile.Write(headerWriter));
 					cacheStream.Write(headerWriter.ToByteArray());
@@ -1198,7 +1204,7 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 
-				module.Session.IncrementTotalCacheFilesWritten();
+				module.Session.CacheFilesWritten.Increment();
 			}
 			catch(Exception ex) 
 			{

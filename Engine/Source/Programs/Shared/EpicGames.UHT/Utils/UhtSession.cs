@@ -634,6 +634,27 @@ namespace EpicGames.UHT.Utils
 	};
 
 	/// <summary>
+	/// Helper class that implements a simple counter
+	/// </summary>
+	public class UhtCounter
+	{
+		private int _counter = 0;
+
+		/// <summary>
+		/// Return the current count
+		/// </summary>
+		public int Count => Interlocked.CompareExchange(ref _counter, 0, 0);
+
+		/// <summary>
+		/// Increment the current count
+		/// </summary>
+		public void Increment()
+		{
+			Interlocked.Increment(ref _counter);
+		}
+	}
+
+	/// <summary>
 	/// Session object that represents a UHT run
 	/// </summary>
 	public partial class UhtSession : IUhtMessageSite, IUhtMessageSession
@@ -1031,115 +1052,77 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// The number of errors
 		/// </summary>
-		public long ErrorCount => Interlocked.Read(ref _errorCount);
-		private long _errorCount = 0;
+		public UhtCounter ErrorCount { get; } = new();
 
 		/// <summary>
 		/// The number of warnings
 		/// </summary>
-		public long WarningCount => Interlocked.Read(ref _warningCount);
-		private long _warningCount = 0;
+		public UhtCounter WarningCount { get; } = new();
 
 		/// <summary>
 		/// True if any errors have occurred or warnings if warnings are to be treated as errors 
 		/// </summary>
-		public bool HasErrors => ErrorCount > 0 || (WarningsAsErrors && WarningCount > 0);
+		public bool HasErrors => ErrorCount.Count > 0 || (WarningsAsErrors && WarningCount.Count > 0);
 
 		/// <summary>
 		/// Number of new/modified files written to disk
 		/// </summary>
-		public int TotalFilesWritten => Interlocked.Add(ref _totalFilesWritten, 0);
-		private int _totalFilesWritten = 0;
+		public UhtCounter FilesWritten { get; } = new();
 
 		/// <summary>
 		/// Number of source files read directly from disk
 		/// </summary>
-		public int TotalFilesRead => Interlocked.Add(ref _totalFilesRead, 0);
-		private int _totalFilesRead = 0;
+		public UhtCounter FilesRead { get; } = new();
 
 		/// <summary>
 		/// Number of source files read from cache
 		/// </summary>
-		public int TotalFilesCacheRead => Interlocked.Add(ref _totalFilesCacheRead, 0);
-		private int _totalFilesCacheRead = 0;
-
-		/// <summary>
-		/// Number of cache files read
-		/// </summary>
-		public int TotalCacheFilesRead => Interlocked.Add(ref _totalCacheFilesRead, 0);
-		private int _totalCacheFilesRead = 0;
-
-		/// <summary>
-		/// Number of cache files written
-		/// </summary>
-		public int TotalCacheFilesWritten => Interlocked.Add(ref _totalCacheFilesWritten, 0);
-		private int _totalCacheFilesWritten = 0;
+		public UhtCounter FilesCacheRead { get; } = new();
 
 		/// <summary>
 		/// Number of source files failed to deserialize
 		/// </summary>
-		public int TotalFilesCacheReadErrors => Interlocked.Add(ref _totalFilesCacheReadErrors, 0);
-		private int _totalFilesCacheReadErrors = 0;
+		public UhtCounter FilesCacheReadErrors { get; } = new();
 
 		/// <summary>
 		/// Number of source files failed to serialize
 		/// </summary>
-		public int TotalFilesCacheWriteErrors => Interlocked.Add(ref _totalFilesCacheWriteErrors, 0);
-		private int _totalFilesCacheWriteErrors = 0;
+		public UhtCounter FilesCacheWriteErrors { get; } = new();
 
 		/// <summary>
-		/// Increment the total number of files read from disk
+		/// Number of cache files read
 		/// </summary>
-		/// <returns></returns>
-		public int IncrementTotalFilesRead()
-		{
-			return Interlocked.Increment(ref _totalFilesRead);
-		}
+		public UhtCounter CacheFilesRead { get; } = new();
 
 		/// <summary>
-		/// Increment the total number of files read from cache
+		/// Number of cache files written
 		/// </summary>
-		/// <returns></returns>
-		public int IncrementTotalFilesCacheRead()
-		{
-			return Interlocked.Increment(ref _totalFilesCacheRead);
-		}
+		public UhtCounter CacheFilesWritten { get; } = new();
 
 		/// <summary>
-		/// Increment the total number of cache files read
+		/// Number of skipped caches files because they were not found
 		/// </summary>
-		/// <returns></returns>
-		public int IncrementTotalCacheFilesRead()
-		{
-			return Interlocked.Increment(ref _totalCacheFilesRead);
-		}
+		public UhtCounter CacheFilesSkippedFNF { get; } = new();
 
 		/// <summary>
-		/// Increment the total number of cache files written
+		/// Number of skipped caches files because the assembly time did not match
 		/// </summary>
-		/// <returns></returns>
-		public int IncrementTotalCacheFilesWritten()
-		{
-			return Interlocked.Increment(ref _totalCacheFilesWritten);
-		}
+		public UhtCounter CacheFilesSkippedAssemblyDateTime { get; } = new();
 
 		/// <summary>
-		/// Increment the total number of errors deserializing cached files
+		/// Number of skipped caches files because version number mismatch
 		/// </summary>
-		/// <returns></returns>
-		public int IncrementTotalFileCacheReadErrors()
-		{
-			return Interlocked.Increment(ref _totalFilesCacheReadErrors);
-		}
+		public UhtCounter CacheFilesSkippedVersion { get; } = new();
 
 		/// <summary>
-		/// Increment the total number of errors serializing cached files
+		/// Number of skipped caches files because configuration changed
 		/// </summary>
-		/// <returns></returns>
-		public int IncrementTotalFileCacheWriteErrors()
-		{
-			return Interlocked.Increment(ref _totalFilesCacheWriteErrors);
-		}
+		public UhtCounter CacheFilesSkippedConfigChanged { get; } = new();
+
+		/// <summary>
+		/// Number of skipped caches files because file is corrupted
+		/// </summary>
+		public UhtCounter CacheFilesSkippedCorrupted { get; } = new();
 		#endregion
 
 		private Task? _referenceDeleteTask = null;
@@ -1761,7 +1744,7 @@ namespace EpicGames.UHT.Utils
 					break;
 
 				case UhtMessageType.Warning:
-					Interlocked.Increment(ref _warningCount);
+					WarningCount.Increment();
 					break;
 
 				case UhtMessageType.Info:
@@ -1778,7 +1761,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public void SignalError()
 		{
-			Interlocked.Increment(ref _errorCount);
+			ErrorCount.Increment();
 		}
 
 		/// <summary>
@@ -2171,7 +2154,7 @@ namespace EpicGames.UHT.Utils
 						catch (Exception ex)
 						{
 							Logger.LogInformation("File {Filename} failed to serialize to input cache: {Message}", headerFile.FilePath, ex.Message);
-							IncrementTotalFileCacheWriteErrors();
+							FilesCacheWriteErrors.Increment();
 						}
 					}
 
@@ -3086,7 +3069,7 @@ namespace EpicGames.UHT.Utils
 						{
 							if (output.Saved)
 							{
-								Interlocked.Increment(ref _totalFilesWritten);
+								FilesWritten.Increment();
 							}
 						}
 						foreach (string dep in factory.ExternalDependencies)

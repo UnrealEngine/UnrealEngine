@@ -282,7 +282,7 @@ namespace EpicGames.UHT.Types
 				AddReferencedHeader(Session.NoExportTypesHeader, UhtHeaderReferenceType.Passive);
 			}
 			_sourceFile.Read();
-			Session.IncrementTotalFilesRead();
+			Session.FilesRead.Increment();
 		}
 
 		/// <summary>
@@ -311,11 +311,11 @@ namespace EpicGames.UHT.Types
 				{
 					using UhtInputCacheReader reader = new(this, entry);
 					reader.ReadHeader();
-					Session.IncrementTotalFilesCacheRead();
+					Session.FilesCacheRead.Increment();
 				}
 				catch (Exception ex)
 				{
-					Session.IncrementTotalFileCacheReadErrors();
+					Session.FilesCacheReadErrors.Increment();
 					Session.Logger.LogInformation("File {FileName} failed to deserialize from input cache: {Message}", _sourceFile.FilePath, ex.Message);
 				}
 			}
