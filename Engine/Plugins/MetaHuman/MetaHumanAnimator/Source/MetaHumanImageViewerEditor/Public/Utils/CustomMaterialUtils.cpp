@@ -192,7 +192,7 @@ if (MovieSample[DepthComponent] > DepthNear && MovieSample[DepthComponent] < Dep
 	float3x3 InverseCameraIntrinsic = { InvFocal, 0, 0,  0, InvFocal, 0,  InvX, InvY, 1 };
 
 	float3 Ray = mul(float3(SampleX, SampleY, 1), InverseCameraIntrinsic); // Vector in camera space of the pixel
-	float3 PosPlane = DepthFar * Ray; // The 3D position where that ray hits the plane we are offsetting
+	float3 PosPlane = DepthNear * Ray; // The 3D position where that ray hits the plane we are offsetting
 	float3 PosSample = MovieSample[DepthComponent] * Ray; // The 3D position of the pixel
 	float3 Offset = PosSample - PosPlane; // The 3D offset vector
 
@@ -277,7 +277,7 @@ else
 {
 	Opacity_Mask = 0;
 
-	World_Position_Offset = float4(0, 0, 0, 1);
+	World_Position_Offset = float4(DepthFar, 0, 0, 1);
 
 	Normal = float3(0, 0, 1);
 }
