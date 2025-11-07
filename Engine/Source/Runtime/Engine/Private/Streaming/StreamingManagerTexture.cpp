@@ -221,9 +221,7 @@ FRenderAssetStreamingManager::FRenderAssetStreamingManager()
 
 	OnPakFileMounted2Handle = FCoreDelegates::GetOnPakFileMounted2().AddLambda([this](const IPakFile& PakFile)
 	{
-		FScopeLock ScopeLock(&MountedStateDirtyFilesCS);
-		bRecacheAllFiles = true;
-		MountedStateDirtyFiles.Empty();
+		InvalidateFileCache();
 	});
 
 	NewFileAddedDelegateHandle = FCoreDelegates::NewFileAddedDelegate.AddLambda([this](const FString& FileName)
@@ -1247,6 +1245,12 @@ void FRenderAssetStreamingManager::SetRenderAssetsRemovedTimestamp(const FRemove
 	}
 }
 
+void FRenderAssetStreamingManager::InvalidateFileCache()
+{
+	FScopeLock ScopeLock(&MountedStateDirtyFilesCS);
+	bRecacheAllFiles = true;
+	MountedStateDirtyFiles.Empty();
+}
 
 void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive )
 {

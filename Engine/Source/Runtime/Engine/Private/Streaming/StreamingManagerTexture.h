@@ -195,6 +195,9 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	 */
 	void SetRenderAssetsRemovedTimestamp(const FRemovedRenderAssetArray& RemovedRenderAssets);
 
+	/* Schedules file recache */
+	virtual void InvalidateFileCache() override;
+
 	/** Whether it is allowed for this manager to use more cores using ParallelFor when doing the incremental update. */
 	static bool IsParallelForAllowedDuringIncrementalUpdate(int32 NumElementsToProcess, int32& OutParallelForMinBatchSize);
 

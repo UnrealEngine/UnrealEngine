@@ -503,6 +503,9 @@ struct IRenderAssetStreamingManager : public IStreamingManager
 	virtual void AddRenderedTextureStats(TMap<FString, FRenderedTextureStats>& InOutRenderedTextureAssets) = 0;
 
 	virtual void OnRenderAssetUpdateAbandoned(UStreamableRenderAsset* OwningRenderAsset, TRefCountPtr<FRenderAssetUpdate>& RenderAssetUpdate) = 0;
+
+	/* Schedules file recache */
+	virtual void InvalidateFileCache() = 0;
 };
 
 enum class EAudioChunkLoadResult : uint8
