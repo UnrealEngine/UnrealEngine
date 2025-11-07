@@ -8,12 +8,18 @@
 #include "RigMapperDefinition.h"
 #include "GraphEditorActions.h"
 #include "ScopedTransaction.h"
-#include "Framework/Commands/GenericCommands.h"
 
 #include "SGraphPanel.h"
 #include "SlateOptMacros.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Components/VerticalBox.h"
+#include "Layout/WidgetPath.h"
 
+#if WITH_EDITOR
+#include "Editor/EditorEngine.h"
+extern UNREALED_API UEditorEngine* GEditor;
+#endif
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #define LOCTEXT_NAMESPACE "SRigMapperDefinitionGraphEditor"
@@ -104,7 +110,7 @@ void SRigMapperDefinitionGraphEditor::SelectNodes(const TArray<FString>& Inputs,
 		{
 			GraphEditor->SetNodeSelection(Node, true);
 		}
-		//ZoomToFitNodes(SelectedNodes);
+		ZoomToFitNodes(SelectedNodes);
 		
 		bSelectingNodes = false;
 	}
@@ -126,7 +132,28 @@ void SRigMapperDefinitionGraphEditor::RefreshGraphNode(URigMapperDefinitionEdito
 
 void SRigMapperDefinitionGraphEditor::CaptureKeyboard()
 {
-	GraphEditor->CaptureKeyboard();
+#if WITH_EDITOR
+	FTimerHandle TimerHandle;
+	GEditor->GetTimerManager()->SetTimer(TimerHandle, [WeakGraphEditor = GraphEditor.ToWeakPtr()]()
+		{
+			if (WeakGraphEditor.IsValid())
+			{
+				SGraphPanel* GraphPanel = WeakGraphEditor.Pin()->GetGraphPanel();
+				if (GraphPanel)
+				{
+					FWidgetPath SlatePath;
+					if (FSlateApplication::Get().GeneratePathToWidgetUnchecked(GraphPanel->AsShared(), SlatePath))
+					{
+						FSlateApplication::Get().SetKeyboardFocus(SlatePath, EFocusCause::SetDirectly);
+					}
+					else
+					{
+						WeakGraphEditor.Pin()->CaptureKeyboard();
+					}
+				}
+			}
+		}, 0.01f, false);
+#endif
 }
 
 void SRigMapperDefinitionGraphEditor::ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const

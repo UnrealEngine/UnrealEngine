@@ -31,6 +31,7 @@ void SRigMapperDefinitionStructureView::Construct(const FArguments& InArgs, URig
 	TreeView = SNew(STreeView<TSharedPtr<FString>>)
 		.SelectionMode(ESelectionMode::Multi)
 		.HighlightParentNodesForSelection(true)
+		.ReturnFocusToSelection(false)
 		.OnGenerateRow(this, &SRigMapperDefinitionStructureView::OnGenerateTreeRow)
 		.OnGetChildren(this, &SRigMapperDefinitionStructureView::OnGetTreeNodeChildren)
 		.OnSelectionChanged(this, &SRigMapperDefinitionStructureView::HandleTreeNodesSelectionChanged)

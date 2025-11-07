@@ -13,6 +13,7 @@
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "RigMapperGraph/SRigMapperDefinitionStructureView.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -156,14 +157,14 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 		Definition->OnRigMapperDefinitionCreated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionLoaded);
 		Definition->OnRigMapperDefinitionUpdated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionUpdated);
 	}
-	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+	GraphTab = SNew(SDockTab)
 	.TabColorScale(GetTabColorScale())
 	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitGraphTab", "Graph"))
 	[
 		GraphEditor.ToSharedRef()
 	];
-	
-	return DockTab;
+
+	return GraphTab.ToSharedRef();
 }
 
 void FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionLoaded()
@@ -291,86 +292,6 @@ bool FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible(const FPropertyA
 	return true;
 }
 
-void FRigMapperDefinitionEditorToolkit::HandleFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent)
-{
-	FPropertyChangedEvent Event = PropertyChangedEvent;
-	Event.ObjectIteratorIndex = 0;
-	
-	const EPropertyChangeType::Type ChangeType = Event.ChangeType;
-	const FName PropertyName = Event.GetPropertyName();
-	const FName ParentName = Event.GetMemberPropertyName();
-	const FName InputName = GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Inputs);
-	const FName OutputName = GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Outputs);
-	const FName FeaturesName = GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Features);
-	
-	const FName NullOutputName = GET_MEMBER_NAME_CHECKED(URigMapperDefinition, NullOutputs);
-
-	const bool bInput = PropertyName == InputName && ParentName == InputName;
-	const bool bOutput = !bInput && (PropertyName == OutputName || PropertyName == OutputName.ToString() + TEXT("_Key")) && ParentName == OutputName; // PropertyName will be Outputs_Key if renaming an output
-	const bool bName = !bInput && !bOutput && PropertyName == GET_MEMBER_NAME_CHECKED(FRigMapperFeature, Name);
-	const bool bFeaturesChildProperty = ParentName == FeaturesName;
-	const bool bSelectNew = (ChangeType == EPropertyChangeType::Duplicate || ChangeType == EPropertyChangeType::ArrayAdd);
-	const bool bNullOutput = PropertyName == NullOutputName && ParentName == NullOutputName;
-	const bool bRename = ChangeType == EPropertyChangeType::ValueSet && (bInput || bOutput || bName || bFeaturesChildProperty || bNullOutput);
-	
-	//GraphEditor->RebuildGraph();
-	StructureView->RebuildTree();	
-	if (bSelectNew || bRename)
-	{
-		if (bInput)
-		{
-			int32 InputIndex = Event.GetArrayIndex(PropertyName.ToString());
-			if (Definition->Inputs.IsValidIndex(InputIndex))
-			{
-				StructureView->SelectNode(Definition->Inputs[InputIndex], ERigMapperFeatureType::Input, true);
-				GraphEditor->SelectNodes({ Definition->Inputs[InputIndex] }, {}, {}, {});
-			}
-		}
-		else if (bOutput)
-		{
-			int32 OutputIndex = Event.GetArrayIndex(PropertyName.ToString());
-			TArray<FString> OutputsInOrder;
-			Definition->Outputs.GenerateKeyArray(OutputsInOrder);
-			if (OutputsInOrder.IsValidIndex(OutputIndex))
-			{
-				StructureView->SelectNode(OutputsInOrder[OutputIndex], ERigMapperFeatureType::Output, true);
-				GraphEditor->SelectNodes({}, {}, { OutputsInOrder[OutputIndex] }, {});
-			}
-		}
-		if (bNullOutput)
-		{
-			int32 NullOutputIndex = Event.GetArrayIndex(PropertyName.ToString());
-			if (Definition->NullOutputs.IsValidIndex(NullOutputIndex))
-			{
-				StructureView->SelectNode(Definition->NullOutputs[NullOutputIndex], ERigMapperFeatureType::NullOutput, true);
-				GraphEditor->SelectNodes({ Definition->NullOutputs[NullOutputIndex] }, {}, {}, {});
-			}
-		}
-		else if (bFeaturesChildProperty)
-		{
-			if (const int32 MultiplyIndex = Event.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, Multiply).ToString()); MultiplyIndex != INDEX_NONE)
-			{
-				StructureView->SelectNode(Definition->Features.Multiply[MultiplyIndex].Name, ERigMapperFeatureType::Multiply, true);
-				GraphEditor->SelectNodes({}, { Definition->Features.Multiply[MultiplyIndex].Name }, {}, {});
-			}
-			else if (const int32 WsIndex = Event.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, WeightedSums).ToString()); WsIndex != INDEX_NONE)
-			{
-				StructureView->SelectNode(Definition->Features.WeightedSums[WsIndex].Name, ERigMapperFeatureType::WeightedSum, true);
-				GraphEditor->SelectNodes({}, { Definition->Features.WeightedSums[WsIndex].Name }, { }, {});
-			}
-			else if (const int32 SdkIndex = Event.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, SDKs).ToString()); SdkIndex != INDEX_NONE)
-			{
-				StructureView->SelectNode(Definition->Features.SDKs[SdkIndex].Name, ERigMapperFeatureType::SDK, true);
-				GraphEditor->SelectNodes({}, { Definition->Features.SDKs[SdkIndex].Name }, {}, {});
-			}
-		}
-	}
-
-	// todo: restore selection
-	
-	// todo: remove from selection if even remove / clear
-}
-
 void FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged(const TSet<UObject*>& Nodes)
 {
 	if (!StructureView || !FeatureDetailsView)
@@ -390,6 +311,16 @@ void FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged(const TSet<U
 				SetFeatureDetailsView(Node);
 			}					
 		}
+	}
+	if (GraphTab.IsValid())
+	{
+		FGlobalTabmanager::Get()->SetActiveTab(GraphTab);
+	}
+
+	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
+	if (GraphEditor)
+	{
+		GraphEditor->CaptureKeyboard();		
 	}
 }
 
