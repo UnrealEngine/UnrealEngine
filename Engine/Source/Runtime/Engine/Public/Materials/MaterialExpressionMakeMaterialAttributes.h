@@ -90,6 +90,7 @@ public:
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override {return true;}
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 
 	uint64 GetConnectedInputs() const;
 #endif // WITH_EDITOR

@@ -43,6 +43,7 @@ class UMaterialExpressionSetMaterialAttributes : public UMaterialExpression
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override {return true;}
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override {return true;}
+	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 
 	ENGINE_API int32 CreateOrGetInputAttribute(EMaterialProperty Attribute);
 	ENGINE_API bool ConnectInputAttribute(EMaterialProperty Attribute, UMaterialExpression* Expression, int32 OutputIndex = 0);
