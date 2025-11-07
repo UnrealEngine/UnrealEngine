@@ -27,11 +27,11 @@ if not defined %MSBUILD_LOGLEVEL set MSBUILD_LOGLEVEL=quiet
 
 :tempRetry
 set TEMP_DEPENDS_PATH=%TEMP%\DotnetDepends-%random%%random%
-if exist %TEMP_DEPENDS_PATH% goto :tempRetry
+if exist "%TEMP_DEPENDS_PATH%" goto :tempRetry
+mkdir "%TEMP_DEPENDS_PATH%"
 set TEMP_DEPENDS_FILE=%TEMP_DEPENDS_PATH%\out.csv
 
 rem Check to see if the files in the UnrealBuildTool solution have changed
-mkdir "%TEMP_DEPENDS_PATH%"
 dotnet msbuild "%SLN%" -t:Scan -p:Configuration=Development -p:Platform="Any CPU" -p:OutputPath="%TEMP_DEPENDS_PATH%\\" -p:DependsEncoding=Ascii -noLogo -v:%MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_DependsFailed
 copy /b "%TEMP_DEPENDS_PATH%\*.dep.csv" "%TEMP_DEPENDS_FILE%" >nul 2>&1

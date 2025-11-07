@@ -26,7 +26,10 @@ if errorlevel 1 goto Error_UBTCompileFailed
 
 rem ## Properties
 set DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.csv 
-set TEMP_DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.csv.tmp
+set BAK_DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.bak.csv
+:tempRetry
+set TEMP_DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.tmp-%random%%random%.csv
+if exist "%TEMP_DEPENDS_FILE%" goto :tempRetry
 
 rem ## Command line arguments
 set MSBUILD_LOGLEVEL=%1
@@ -46,6 +49,7 @@ if errorlevel 1 goto Error_UATDependsFailed
 if not exist ..\Binaries\DotNET\AutomationTool\AutomationTool.dll goto Build_AutomationTool
 rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
 fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
+	echo AutomationTool is up-to-date
 	set RUNUAT_EXITCODE=0
 	goto Exit
 )
@@ -62,7 +66,8 @@ dotnet publish Programs\AutomationTool\AutomationTool.csproj -c Development -p A
 if errorlevel 1 goto Error_UATCompileFailed
 
 rem record input files - regardless of how we got here, these are now our point of reference
-move /y "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul
+copy /y "%DEPENDS_FILE%" "%BAK_DEPENDS_FILE%" >nul
+move /y "%TEMP_DEPENDS_FILE%" "%DEPENDS_FILE%" >nul
 
 goto Exit
 
