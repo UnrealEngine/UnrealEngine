@@ -78,6 +78,18 @@ struct FPoseAssetInfluences
 	TArray<FPoseAssetInfluence> Influences;
 };
 
+USTRUCT()
+struct FPoseAssetInfluenceForPose
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	int32 TrackIndex = INDEX_NONE;
+
+	UPROPERTY()
+	int32 BoneTransformIndex = INDEX_NONE;
+};
+
 /**
 * Pose data container
 * 
@@ -235,7 +247,7 @@ public:
 	*/
 	UE_DEPRECATED(4.26, "Use GetAnimationPose with other signature")
 	ENGINE_API bool GetAnimationPose(struct FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
-	ENGINE_API bool GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, const bool bIgnoreSourceAnimationCurves = false) const;
+	ENGINE_API bool GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, const bool bIgnoreSourceAnimationCurves = false, const bool bAllowNegativeWeights = false) const;
 
 	UE_DEPRECATED(4.26, "Use GetBaseAnimationPose with other signature")
 	ENGINE_API void GetBaseAnimationPose(struct FCompactPose& OutPose, FBlendedCurve& OutCurve) const;
@@ -275,6 +287,14 @@ public:
 	ENGINE_API const TArray<FName> GetCurveFNames() const;
 	ENGINE_API const TArray<FAnimCurveBase>& GetCurveData() const;
 	ENGINE_API const TArray<float>& GetCurveValues(const int32 PoseIndex) const;
+
+#if WITH_EDITOR
+	// Return full / absolute curve values. Will do conversion if PoseAsset is Additive. 
+	ENGINE_API const TArray<float>& GetFullCurveValues(const int32 PoseIndex) const;
+#endif
+	// Return relative / additive curve values. Will give access to raw data and won't do conversion.
+	// This is the same as GetCurveValues
+	ENGINE_API const TArray<float>& GetRawCurveValues(const int32 PoseIndex) const;
 
 	/** Find index of a track with a given bone name. Returns INDEX_NONE if not found. */
 	ENGINE_API const int32 GetTrackIndexByName(const FName& InTrackName) const;
@@ -357,7 +377,14 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// Return full (local space, non additive) pose. Will do conversion if PoseAsset is Additive. 
 	ENGINE_API bool GetFullPose(int32 PoseIndex, TArray<FTransform>& OutTransforms) const;
-	
+	ENGINE_API const TArray<FTransform>& GetFullPose(int32 PoseIndex) const;
+#endif
+
+	// Return local (local space, additive) pose. Will give access to raw data and won't do conversion 
+	ENGINE_API bool GetRawPose(int32 PoseIndex, TArray<FTransform>& OutTransforms) const;
+	ENGINE_API const TArray<FTransform>& GetRawPose(int32 PoseIndex) const;
+
+#if WITH_EDITOR
 	// util to return transform of a bone from the pose asset in component space, by walking up tracks in pose asset */
 	ENGINE_API FTransform GetComponentSpaceTransform(FName BoneName, const TArray<FTransform>& LocalTransforms) const;
 
@@ -374,6 +401,13 @@ public:
 	int32 GetBasePoseIndex() const { return BasePoseIndex;  }
 	ENGINE_API const int32 GetPoseIndexByName(const FName& InBasePoseName) const;
 	ENGINE_API const int32 GetCurveIndexByName(const FName& InCurveName) const;
+
+	ENGINE_API bool GetBasePoseTransform(TArray<FTransform>& OutBasePose, TArray<float>& OutBaseCurve) const;
+	ENGINE_API bool GetTrackInfluencesForPose(const int32 PoseIndex, TArray<FPoseAssetInfluenceForPose>& OutInfluences) const;
+	ENGINE_API bool GetTrackInfluencesForPoses(const TArrayView<const FPoseCurve>& InPoses, TArray<FPoseAssetInfluenceForPose>& OutInfluences) const;
+	ENGINE_API bool ConvertToFullPose(const int32 PoseIndex, TArray<FTransform>& OutFullPose, TArray<FPoseAssetInfluenceForPose>& OutInfluences, TArray<float>& OutFullCurves) const;
+	ENGINE_API bool ConvertToFullPose(const int32 PoseIndex, TArray<FTransform>& OutFullPose, TArray<FPoseAssetInfluenceForPose>& OutInfluences) const;
+	ENGINE_API bool ConvertToFullPose(const int32 PoseIndex, TArray<float>& OutFullCurves) const;
 
 #if WITH_EDITOR
 private: 
@@ -401,7 +435,7 @@ public:
 	
 	ENGINE_API static FName GetUniquePoseName(UPoseAsset* PoseAsset);
 	ENGINE_API FGuid GetSourceAnimationGuid() const;
-
+	
 protected:
 	virtual void RemapTracksToNewSkeleton(USkeleton* NewSkeleton, bool bConvertSpaces) override;
 private: 
@@ -411,7 +445,6 @@ private:
 
 	void ConvertToFullPose();
 	void ConvertToAdditivePose(int32 NewBasePoseIndex);
-	bool GetBasePoseTransform(TArray<FTransform>& OutBasePose, TArray<float>& OutCurve) const;
 	void Reinitialize();
 
 	// After any update to SourceLocalPoses, this does update runtime data
