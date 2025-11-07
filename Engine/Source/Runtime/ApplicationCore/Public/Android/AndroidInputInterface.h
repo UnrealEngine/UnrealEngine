@@ -12,6 +12,8 @@
 #include "Math/Vector2D.h"
 #include "Math/Color.h"
 
+#include "Android/AndroidGameControllerMapper.h"
+
 #if __ANDROID_API__ < 13
 
 // Joystick functions and constants only available API level 13 and above
@@ -103,23 +105,6 @@ enum MappingState
 	Valid
 };
 
-enum ControllerClassType
-{
-	Generic,
-	XBoxWired,
-	XBoxWireless,
-	PlaystationWireless
-};
-
-enum ButtonRemapType
-{
-	Normal,
-	XBox,
-	PS4,
-	PS5,
-	PS5New
-};
-
 struct FAndroidInputDeviceInfo 
 {
 	FAndroidInputDeviceInfo()
@@ -184,17 +169,12 @@ struct FAndroidControllerVibeState
 
 struct FAndroidGamepadDeviceMapping
 {
-	FAndroidGamepadDeviceMapping()
+	FAndroidGamepadDeviceMapping(const int32 InVendorId, const int32 InProductId, const FName InDeviceName)
 	{
-		ResetRuntimeData();
+		Init(InVendorId, InProductId, InDeviceName);
 	}
 
-	FAndroidGamepadDeviceMapping(const FName DeviceName)
-	{
-		Init(DeviceName);
-	}
-
-	void Init(const FName DeviceName);
+	void Init(const int32 InVendorId, const int32 InProductId, const FName InDeviceName);
 
 	void ResetRuntimeData()
 	{
@@ -203,36 +183,7 @@ struct FAndroidGamepadDeviceMapping
 		FMemory::Memset(ControllerVibeState, 0);
 	}
 
-	// Type of controller
-	ControllerClassType ControllerClass = ControllerClassType::Generic;
-
-	// Type of button remapping to use
-	ButtonRemapType ButtonRemapping = ButtonRemapType::Normal;
-
-	// Sets the analog range of the trigger minimum (normally 0).  Final value is mapped as (input - Minimum) / (1 - Minimum) to [0,1] output.
-	float LTAnalogRangeMinimum = .0f;
-	float RTAnalogRangeMinimum = .0f;
-
-	// Device supports hat as dpad
-	bool SupportsHat = true;
-
-	// Device uses threshold to send button pressed events.
-	bool TriggersUseThresholdForClick = false;
-
-	// Map L1 and R1 to LTRIGGER and RTRIGGER
-	bool MapL1R1ToTriggers = false;
-
-	// Map Z and RZ to LTAnalog and RTAnalog
-	bool MapZRZToTriggers = false;
-
-	// Right stick on Z/RZ
-	bool RightStickZRZ = true;
-
-	// Right stick on RX/RY
-	bool RightStickRXRY = false;
-
-	// Map RX and RY to LTAnalog and RTAnalog
-	bool MapRXRYToTriggers = false;
+	GameControllerMapping::DeviceConfig_WPtr DeviceConfig;
 
 	FAndroidControllerData OldControllerData;
 	FAndroidControllerData NewControllerData;
@@ -264,6 +215,7 @@ struct FDeferredAndroidMessage
 	};
 };
 
+typedef GameControllerMapping::ControllerClassType ControllerClassType;
 /**
  * Interface class for Android input devices                 
  */
