@@ -755,6 +755,8 @@ bool FCEMeshBuilder::BuildDynamicMesh(UDynamicMesh* OutMesh, TArray<TWeakObjectP
 
 	OutMaterials.Empty();
 
+	const bool bDeferMeshChangeEvents = !InParams.bNotifyMeshChangeEvents;
+
 	// Lets combine all meshes components from this actor together
 	OutMesh->EditMesh([this, &OutMaterials, &InParams](FDynamicMesh3& InMergedMesh)
 	{
@@ -839,7 +841,7 @@ bool FCEMeshBuilder::BuildDynamicMesh(UDynamicMesh* OutMesh, TArray<TWeakObjectP
 			FMergeCoincidentMeshEdges WeldOp(&InMergedMesh);
 			WeldOp.Apply();
 		}
-	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, /** bDeferChange */true);
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, bDeferMeshChangeEvents);
 
 	return true;
 }
