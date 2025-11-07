@@ -18,6 +18,7 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		SHADER_PARAMETER(FLinearColor, SelectionColor)
+		SHADER_PARAMETER(float, InvGamma)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -123,6 +124,7 @@ void AddVisualizeNanitePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FS
 				PassParameters->InputTexture = Visualization.ModeOutput;
 				PassParameters->InputSampler = BilinearClampSampler;
 				PassParameters->SelectionColor = SelectionColor;
+				PassParameters->InvGamma = 1;
 
 				FScreenPassTexture InputTexture(Visualization.ModeOutput);
 				InputTexture.ViewRect = View.ViewRect;

@@ -4,7 +4,15 @@
 
 #include "OverridePassSequence.h"
 
-// Returns whether the gbuffer visualization pass needs to render on screen.
+class UMaterial;
+
+// True if any of the buffer visualization systems are enabled
+bool IsVisualizeGBufferEnabled(const FViewInfo& View);
+
+// Returns the buffer visualization material used to render in this view, if any is enabled.
+UMaterial* GetActiveBufferVisualizationMaterial(const FViewInfo& View);
+
+// Returns whether the gbuffer overview visualization pass needs to render on screen.
 bool IsVisualizeGBufferOverviewEnabled(const FViewInfo& View);
 
 // Returns whether the gubffer visualization pass needs to dump targets to files.
@@ -16,42 +24,32 @@ bool IsVisualizeGBufferDumpToPipeEnabled(const FViewInfo& View);
 // Returns whether the gbuffer visualization pass should output in floating point format.
 bool IsVisualizeGBufferInFloatFormat();
 
-struct FVisualizeGBufferOverviewInputs
+struct FVisualizeBufferContext
+{
+	FScreenPassTexture Buffer {};
+	TArray<FScreenPassTexture, TInlineAllocator<16>> OverviewBuffers {};
+};
+
+void AddVisualizeBufferMaterialPass(
+	FRDGBuilder& GraphBuilder, 
+	const FViewInfo& View, 
+	const EBlendableLocation Location, 
+	const FPostProcessMaterialInputs& PostProcessMaterialInputs,
+	const bool bOutputInHDR,
+	FVisualizeBufferContext& Context);
+
+struct FVisualizeGBufferInputs
 {
 	FScreenPassRenderTarget OverrideOutput;
 
 	// The current scene color being processed.
 	FScreenPassTexture SceneColor;
 
-	// The HDR scene color immediately before tonemapping is applied.
-	FScreenPassTexture SceneColorBeforeTonemap;
-
-	// The scene color immediately after tonemapping is applied.
-	FScreenPassTexture SceneColorAfterTonemap;
-
-	// The separate translucency texture to composite.
-	FScreenPassTexture SeparateTranslucency;
-
-	// The original scene velocity texture to composite.
-	FScreenPassTexture Velocity;
-
-	/** The uniform buffer containing all scene textures. */
-	FSceneTextureShaderParameters SceneTextures;
-
-	/** The path tracing intermediate textures. */
-	const struct FPathTracingResources* PathTracingResources = nullptr;
-
-	// Dump targets to files on disk.
-	bool bDumpToFile = false;
-
-	// Render an overview of the GBuffer targets.
-	bool bOverview = false;
-
 	// Whether to emit outputs in HDR.
 	bool bOutputInHDR = false;
 };
 
-FScreenPassTexture AddVisualizeGBufferOverviewPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeGBufferOverviewInputs& Inputs);
+FScreenPassTexture AddVisualizeGBufferPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeGBufferInputs& Inputs, FVisualizeBufferContext& Context);
 
 struct FVisualizeBufferTile
 {
@@ -63,6 +61,9 @@ struct FVisualizeBufferTile
 
 	// Whether the tile is shown as selected.
 	bool bSelected = false;
+
+	// Whether to apply gamma correction to this tile, or to display unmodified.
+	bool bNeedsGammaCorrection = false;
 };
 
 struct FVisualizeBufferInputs

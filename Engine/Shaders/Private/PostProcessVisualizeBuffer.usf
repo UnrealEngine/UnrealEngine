@@ -9,6 +9,7 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 Texture2D InputTexture;
 SamplerState InputSampler;
 float4 SelectionColor;
+float InvGamma;
 
 /** Main pixel shader function */
 void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput StereoInput, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
@@ -23,6 +24,8 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 	Alpha = (1 - saturate((BorderDistance - Border2.x) * 0.5f));
 
 	OutColor = float4(Texture2DSample(InputTexture, InputSampler, UVAndScreenPos.xy).rgb, Alpha);
+
+	OutColor.rgb = pow(OutColor.rgb, InvGamma);
 
 	// border around selected tile
 	OutColor.xyz = lerp(OutColor.xyz, SelectionColor.xyz, saturate(BorderDistance - Border2.x));

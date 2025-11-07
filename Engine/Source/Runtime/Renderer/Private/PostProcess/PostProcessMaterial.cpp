@@ -1035,17 +1035,6 @@ FPostProcessMaterialChain GetPostProcessMaterialChain(const FViewInfo& View, EBl
 	TArray<FPostProcessMaterialNode, TInlineAllocator<10>> Nodes;
 	FBlendableEntry* Iterator = nullptr;
 
-	if (ViewFamily.EngineShowFlags.VisualizeBuffer)
-	{
-		UMaterialInterface* VisMaterial = GetBufferVisualizationData().GetMaterial(View.CurrentBufferVisualizationMode);
-		UMaterial* Material = VisMaterial ? VisMaterial->GetMaterial() : nullptr;
-
-		if (Material && (Material->BlendableLocation == Location || Location == EBlendableLocation::BL_MAX))
-		{
-			Nodes.Add(FPostProcessMaterialNode(VisMaterial, VisMaterial->GetBlendableLocation(Material), VisMaterial->GetBlendablePriority(Material), Material->bIsBlendable));
-		}
-	}
-
 	while (FPostProcessMaterialNode* Data = IteratePostProcessMaterialNodes(View.FinalPostProcessSettings, Location, Iterator))
 	{
 		check(Data->GetMaterialInterface());
@@ -1132,7 +1121,7 @@ FScreenPassTexture AddPostProcessMaterialChain(
 	EPostProcessMaterialInput MaterialInput)
 {
 	FScreenPassTextureSlice CurrentInput = InputsTemplate.GetInput(MaterialInput);
-	FScreenPassTexture Outputs;
+	FScreenPassTexture Outputs {};
 
 	// Get last material that writes to the output (ignoring materials that write to UserSceneTextures)
 	const UMaterialInterface* LastOutputWrite = nullptr;

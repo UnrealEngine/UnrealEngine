@@ -13,6 +13,7 @@
 #include "SceneRendering.h"
 #include "UnrealEngine.h"
 #include "PathTracing.h"
+#include "Materials/Material.h"
 
 class FVisualizeBufferPS : public FGlobalShader
 {
@@ -25,6 +26,7 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		SHADER_PARAMETER(FLinearColor, SelectionColor)
+		SHADER_PARAMETER(float, InvGamma)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -94,6 +96,7 @@ FScreenPassTexture AddVisualizeBufferPass(FRDGBuilder& GraphBuilder, const FView
 		PassParameters->InputTexture = Tile.Input.Texture;
 		PassParameters->InputSampler = BilinearClampSampler;
 		PassParameters->SelectionColor = SelectionColor;
+		PassParameters->InvGamma = Tile.bNeedsGammaCorrection ? (1.0f / GEngine->GetDisplayGamma()) : 1.0f;
 
 		const FScreenPassTextureViewport InputViewport(Tile.Input);
 
@@ -123,6 +126,30 @@ FScreenPassTexture AddVisualizeBufferPass(FRDGBuilder& GraphBuilder, const FView
 	});
 
 	return MoveTemp(Output);
+}
+
+bool IsVisualizeGBufferEnabled(const FViewInfo& View)
+{
+	return GetActiveBufferVisualizationMaterial(View) != nullptr
+		|| IsVisualizeGBufferOverviewEnabled(View)
+		|| IsVisualizeGBufferDumpToFileEnabled(View)
+		|| IsVisualizeGBufferDumpToPipeEnabled(View);
+}
+
+UMaterial* GetActiveBufferVisualizationMaterial(const FViewInfo& View)
+{
+	if (View.Family->EngineShowFlags.VisualizeBuffer && GetBufferVisualizationData().IsInitialized())
+	{
+		UMaterialInterface* VisMaterial = GetBufferVisualizationData().GetMaterial(View.CurrentBufferVisualizationMode);
+		UMaterial* Material = VisMaterial ? VisMaterial->GetMaterial() : nullptr;
+
+		if (Material)
+		{
+			return Material;
+		}
+	}
+
+	return nullptr;
 }
 
 bool IsVisualizeGBufferOverviewEnabled(const FViewInfo& View)
@@ -312,147 +339,234 @@ EPixelFormat OverridePostProcessingColorFormat(const EPixelFormat InFormat)
 	return OutputFormat;
 }
 
-FScreenPassTexture AddVisualizeGBufferOverviewPass(
+void AddVisualizeBufferMaterialPass(
+	FRDGBuilder& GraphBuilder, 
+	const FViewInfo& View, 
+	const EBlendableLocation Location, 
+	const FPostProcessMaterialInputs& PostProcessMaterialInputs, 
+	const bool bOutputInHDR,
+	FVisualizeBufferContext& Context)
+{
+	FPostProcessMaterialInputs VisualizeBufferPPMInputs = PostProcessMaterialInputs;
+
+	if (UMaterial* VisMaterial = GetActiveBufferVisualizationMaterial(View))
+	{
+		if (VisMaterial->BlendableLocation == Location || Location == EBlendableLocation::BL_MAX)
+		{
+			Context.Buffer = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterial);
+		}
+	}
+
+	if (IsVisualizeGBufferOverviewEnabled(View)
+		|| IsVisualizeGBufferDumpToFileEnabled(View)
+		|| IsVisualizeGBufferDumpToPipeEnabled(View))
+	{
+		const FFinalPostProcessSettings& PostProcessSettings = View.FinalPostProcessSettings;
+		
+		int NumMaterials = PostProcessSettings.BufferVisualizationOverviewMaterials.Num();
+		for (int Index = 0; Index < NumMaterials; ++Index)
+		{
+			UMaterialInterface* VisMaterialInterface = PostProcessSettings.BufferVisualizationOverviewMaterials[Index];
+			UMaterial* VisMaterial = VisMaterialInterface ? VisMaterialInterface->GetMaterial() : nullptr;
+
+			if (VisMaterial && (VisMaterial->BlendableLocation == Location || Location == EBlendableLocation::BL_MAX))
+			{
+				const TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe>* OutputPipe = PostProcessSettings.BufferVisualizationPipes.Find(VisMaterialInterface->GetFName());
+				const bool bIsValidOutputPipe = OutputPipe && OutputPipe->IsValid();
+
+				if (bIsValidOutputPipe && OutputPipe->Get()->bIsExpecting32BitPixelData)
+				{
+					VisualizeBufferPPMInputs.OutputFormat = PF_A32B32G32R32F;
+				}
+				else
+				{
+					// Respect the r.PostProcessingColorFormat cvar just like the main rendering path
+					EPixelFormat OutputFormat = OverridePostProcessingColorFormat(bOutputInHDR ? PF_FloatRGBA : PF_Unknown);
+					VisualizeBufferPPMInputs.OutputFormat = OutputFormat;
+				}
+				VisualizeBufferPPMInputs.bAllowSceneColorInputAsOutput = false;
+
+				Context.OverviewBuffers.SetNum(NumMaterials);
+				Context.OverviewBuffers[Index] = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterialInterface);
+			}
+		}
+	}
+}
+
+static bool RunsBeforeTonemapping(UMaterialInterface* MaterialInterface)
+{
+	UMaterial* BaseMaterial = MaterialInterface->GetMaterial();
+	EBlendableLocation BlendableLocation = MaterialInterface->GetBlendableLocation(BaseMaterial);
+
+	bool bMaterialRunsBeforeTonemapping = false;
+	switch (BlendableLocation)
+	{
+		case BL_SceneColorBeforeDOF:
+		case BL_SceneColorAfterDOF:
+		case BL_TranslucencyAfterDOF:
+		case BL_SSRInput:
+		case BL_SceneColorBeforeBloom:
+			bMaterialRunsBeforeTonemapping = true;
+			break;
+		case BL_ReplacingTonemapper:
+		case BL_SceneColorAfterTonemapping:
+			bMaterialRunsBeforeTonemapping = false;
+			break;
+		default: ensure(0);
+	}
+
+	return bMaterialRunsBeforeTonemapping;
+}
+
+FScreenPassTexture AddVisualizeGBufferPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FVisualizeGBufferOverviewInputs& Inputs)
+	const FVisualizeGBufferInputs& Inputs,
+	FVisualizeBufferContext& Context)
 {
 	const FFinalPostProcessSettings& PostProcessSettings = View.FinalPostProcessSettings;
 
+	const bool bOverview = IsVisualizeGBufferOverviewEnabled(View);
+	const bool bDumpToFile = IsVisualizeGBufferDumpToFileEnabled(View);
+	const bool bDumpToPipe = IsVisualizeGBufferDumpToPipeEnabled(View);
+	const bool bActiveBufferVisualizationMaterial = GetActiveBufferVisualizationMaterial(View) != nullptr;
+
 	check(Inputs.SceneColor.IsValid());
-	check(Inputs.bDumpToFile || Inputs.bOverview || PostProcessSettings.BufferVisualizationPipes.Num() > 0);
+	check(bActiveBufferVisualizationMaterial || bDumpToFile || bOverview || PostProcessSettings.BufferVisualizationPipes.Num() > 0);
 
-	FScreenPassTexture Output;
-	
-	// Respect the r.PostProcessingColorFormat cvar just like the main rendering path
-	EPixelFormat OutputFormat = OverridePostProcessingColorFormat(Inputs.bOutputInHDR ? PF_FloatRGBA : PF_Unknown);
-
-	TArray<FVisualizeBufferTile> Tiles;
-
-	RDG_EVENT_SCOPE(GraphBuilder, "VisualizeGBufferOverview");
-
-	const FString& BaseFilename = PostProcessSettings.BufferVisualizationDumpBaseFilename;
-
-	for (UMaterialInterface* MaterialInterface : PostProcessSettings.BufferVisualizationOverviewMaterials)
+	if (bActiveBufferVisualizationMaterial)
 	{
-		if (!MaterialInterface)
+		if (Context.Buffer.IsValid())
 		{
-			// Add an empty tile to keep the location of each static on the grid.
-			Tiles.Emplace();
-			continue;
-		}
+			FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 
-		const FString MaterialName = MaterialInterface->GetName();
-
-		RDG_EVENT_SCOPE(GraphBuilder, "%s", *MaterialName);
-
-		FPostProcessMaterialInputs PostProcessMaterialInputs;
-		PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, Inputs.SceneColor);
-		PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SeparateTranslucency, Inputs.SeparateTranslucency);
-		PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::PreTonemapHDRColor, Inputs.SceneColorBeforeTonemap);
-		PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::PostTonemapHDRColor, Inputs.SceneColorAfterTonemap);
-		PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::Velocity, Inputs.Velocity);
-
-		if (View.Family->EngineShowFlags.PathTracing && Inputs.PathTracingResources->bPostProcessEnabled)
-		{
-			const FPathTracingResources& PathTracingResources = *Inputs.PathTracingResources;
-			
-			FIntRect ViewRect = Inputs.SceneColor.ViewRect;
-			PostProcessMaterialInputs.SetPathTracingInput(
-				EPathTracingPostProcessMaterialInput::DenoisedRadiance, FScreenPassTexture(PathTracingResources.DenoisedRadiance, ViewRect));
-			PostProcessMaterialInputs.SetPathTracingInput(
-				EPathTracingPostProcessMaterialInput::Albedo, FScreenPassTexture(PathTracingResources.Albedo, ViewRect));
-			PostProcessMaterialInputs.SetPathTracingInput(
-				EPathTracingPostProcessMaterialInput::Normal, FScreenPassTexture(PathTracingResources.Normal, ViewRect));
-			PostProcessMaterialInputs.SetPathTracingInput(
-				EPathTracingPostProcessMaterialInput::Variance, FScreenPassTexture(PathTracingResources.Variance, ViewRect));
-			PostProcessMaterialInputs.SetPathTracingInput(
-				EPathTracingPostProcessMaterialInput::Radiance, FScreenPassTexture(PathTracingResources.Radiance, ViewRect));
-		}
-
-		const TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe>* OutputPipe = PostProcessSettings.BufferVisualizationPipes.Find(MaterialInterface->GetFName());
-		const bool bIsValidOutputPipe = OutputPipe && OutputPipe->IsValid();
-
-		if (bIsValidOutputPipe && OutputPipe->Get()->bIsExpecting32BitPixelData)
-		{
-			PostProcessMaterialInputs.OutputFormat = PF_A32B32G32R32F;
-		}
-		else
-		{
-			PostProcessMaterialInputs.OutputFormat = OutputFormat;
-		}
-		PostProcessMaterialInputs.SceneTextures = Inputs.SceneTextures;
-		// When dumping to pipe or file, we mandate the allocation of a new transient output texture separate from scene color.
-		PostProcessMaterialInputs.bAllowSceneColorInputAsOutput = !(bIsValidOutputPipe || Inputs.bDumpToFile);
-
-		Output = AddPostProcessMaterialPass(GraphBuilder, View, PostProcessMaterialInputs, MaterialInterface);
-
-		if (bIsValidOutputPipe)
-		{
-			AddDumpToPipePass(GraphBuilder, Output, OutputPipe->Get());
-		}
-
-		if (Inputs.bDumpToFile)
-		{
-			// First off, allow the user to specify the pass as a format arg (using {material})
-			TMap<FString, FStringFormatArg> FormatMappings;
-			FormatMappings.Add(TEXT("material"), MaterialName);
-
-			FString MaterialFilename = FString::Format(*BaseFilename, FormatMappings);
-
-			// If the format made no change to the string, we add the name of the material to ensure uniqueness
-			if (MaterialFilename == BaseFilename)
+			if (!Output.IsValid())
 			{
-				MaterialFilename = BaseFilename + TEXT("_") + MaterialName;
+				Output = FScreenPassRenderTarget(Inputs.SceneColor, ERenderTargetLoadAction::ELoad);
 			}
 
-			// always makes a .png filename even when bCaptureHDR was set, which will actually save an EXR
-			MaterialFilename.Append(TEXT(".png"));
+			FScreenPassTextureViewport OutputViewport(Output);
 
-			AddDumpToFilePass(GraphBuilder, Output, MaterialFilename);
-		}
+			bool bMaterialRunsBeforeTonemapping = RunsBeforeTonemapping(GetActiveBufferVisualizationMaterial(View));
 
-		if (Inputs.bOverview)
-		{
-			FDownsamplePassInputs DownsampleInputs;
-			DownsampleInputs.Name = TEXT("MaterialHalfSize");
-			DownsampleInputs.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
-			DownsampleInputs.Flags = EDownsampleFlags::ForceRaster;
-			DownsampleInputs.Quality = EDownsampleQuality::Low;
+			FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
-			FScreenPassTexture HalfSize = AddDownsamplePass(GraphBuilder, View, DownsampleInputs);
+			FVisualizeBufferPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeBufferPS::FParameters>();
+			PassParameters->Output = GetScreenPassTextureViewportParameters(OutputViewport);
+			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+			PassParameters->InputTexture = Context.Buffer.Texture;
+			PassParameters->InputSampler = BilinearClampSampler;
+			PassParameters->SelectionColor = FLinearColor::Transparent;
+			PassParameters->InvGamma = bMaterialRunsBeforeTonemapping ? (1.0f / GEngine->GetDisplayGamma()) : 1.0f;
 
-			DownsampleInputs.Name = TEXT("MaterialQuarterSize");
-			DownsampleInputs.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, HalfSize);
+			const FScreenPassTextureViewport InputViewport(Context.Buffer);
 
-			FVisualizeBufferTile Tile;
-			Tile.Input = AddDownsamplePass(GraphBuilder, View, DownsampleInputs);
-			Tile.Label = GetBufferVisualizationData().GetMaterialDisplayName(FName(*MaterialName)).ToString();
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			Tile.bSelected = 
-				PostProcessSettings.bBufferVisualizationOverviewTargetIsSelected &&
-				PostProcessSettings.BufferVisualizationOverviewSelectedTargetMaterialName == MaterialName;
-#endif
-			Tiles.Add(Tile);
+			TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
+			TShaderMapRef<FVisualizeBufferPS> PixelShader(View.ShaderMap);
+			FRHIBlendState* BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
+
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VisualizeBuffer"), View, OutputViewport, InputViewport, VertexShader, PixelShader, BlendState, PassParameters);
+
+			return Output;
 		}
 	}
-
-	if (Inputs.bOverview)
+	else if(!Context.OverviewBuffers.IsEmpty())
 	{
-		FVisualizeBufferInputs PassInputs;
-		PassInputs.OverrideOutput = Inputs.OverrideOutput;
-		PassInputs.SceneColor = Inputs.SceneColor;
-		PassInputs.Tiles = Tiles;
+		TArray<FVisualizeBufferTile> Tiles;
 
-		return AddVisualizeBufferPass(GraphBuilder, View, PassInputs);
-	}
-	else
-	{
-		if (Inputs.OverrideOutput.IsValid())
+		RDG_EVENT_SCOPE(GraphBuilder, "VisualizeGBufferOverview");
+
+		const FString& BaseFilename = PostProcessSettings.BufferVisualizationDumpBaseFilename;
+
+		int NumMaterials = PostProcessSettings.BufferVisualizationOverviewMaterials.Num();
+		for (int Index = 0; Index < NumMaterials; ++Index)
 		{
-			AddDrawTexturePass(GraphBuilder, View, Inputs.SceneColor, Inputs.OverrideOutput);
+			UMaterialInterface* MaterialInterface = PostProcessSettings.BufferVisualizationOverviewMaterials[Index];
+			FScreenPassTexture Output = Context.OverviewBuffers[Index];
+
+			if (!MaterialInterface || !Output.IsValid())
+			{
+				// Add an empty tile to keep the location of each static on the grid.
+				Tiles.Emplace();
+				continue;
+			}
+
+			const FString MaterialName = MaterialInterface->GetName();
+
+			RDG_EVENT_SCOPE(GraphBuilder, "%s", *MaterialName);
+
+			const TSharedPtr<FImagePixelPipe, ESPMode::ThreadSafe>* OutputPipe = PostProcessSettings.BufferVisualizationPipes.Find(MaterialInterface->GetFName());
+			const bool bIsValidOutputPipe = OutputPipe && OutputPipe->IsValid();
+
+			if (bIsValidOutputPipe)
+			{
+				AddDumpToPipePass(GraphBuilder, Output, OutputPipe->Get());
+			}
+
+			if (bDumpToFile)
+			{
+				// First off, allow the user to specify the pass as a format arg (using {material})
+				TMap<FString, FStringFormatArg> FormatMappings;
+				FormatMappings.Add(TEXT("material"), MaterialName);
+
+				FString MaterialFilename = FString::Format(*BaseFilename, FormatMappings);
+
+				// If the format made no change to the string, we add the name of the material to ensure uniqueness
+				if (MaterialFilename == BaseFilename)
+				{
+					MaterialFilename = BaseFilename + TEXT("_") + MaterialName;
+				}
+
+				// always makes a .png filename even when bCaptureHDR was set, which will actually save an EXR
+				MaterialFilename.Append(TEXT(".png"));
+
+				AddDumpToFilePass(GraphBuilder, Output, MaterialFilename);
+			}
+
+			if (bOverview)
+			{
+				FDownsamplePassInputs DownsampleInputs;
+				DownsampleInputs.Name = TEXT("MaterialHalfSize");
+				DownsampleInputs.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
+				DownsampleInputs.Flags = EDownsampleFlags::ForceRaster;
+				DownsampleInputs.Quality = EDownsampleQuality::Low;
+
+				FScreenPassTexture HalfSize = AddDownsamplePass(GraphBuilder, View, DownsampleInputs);
+
+				DownsampleInputs.Name = TEXT("MaterialQuarterSize");
+				DownsampleInputs.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, HalfSize);
+
+				bool bMaterialRunsBeforeTonemapping = RunsBeforeTonemapping(MaterialInterface);
+
+				FVisualizeBufferTile Tile;
+				Tile.Input = AddDownsamplePass(GraphBuilder, View, DownsampleInputs);
+				Tile.Label = GetBufferVisualizationData().GetMaterialDisplayName(FName(*MaterialName)).ToString();
+				// VisualizeGBufferOverviewPass runs after tonemapping, so any materials that were expecting to run before
+				// need to be tonemapped manually.
+				Tile.bNeedsGammaCorrection = bMaterialRunsBeforeTonemapping;
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				Tile.bSelected = 
+					PostProcessSettings.bBufferVisualizationOverviewTargetIsSelected &&
+					PostProcessSettings.BufferVisualizationOverviewSelectedTargetMaterialName == MaterialName;
+	#endif
+				Tiles.Add(Tile);
+			}
 		}
 
-		return Inputs.SceneColor;
+		if (bOverview)
+		{
+			FVisualizeBufferInputs PassInputs;
+			PassInputs.OverrideOutput = Inputs.OverrideOutput;
+			PassInputs.SceneColor = Inputs.SceneColor;
+			PassInputs.Tiles = Tiles;
+
+			return AddVisualizeBufferPass(GraphBuilder, View, PassInputs);
+		}
 	}
+
+	if (Inputs.OverrideOutput.IsValid())
+	{
+		AddDrawTexturePass(GraphBuilder, View, Inputs.SceneColor, Inputs.OverrideOutput);
+	}
+	return Inputs.SceneColor;
 }
