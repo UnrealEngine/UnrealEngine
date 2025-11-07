@@ -39,11 +39,14 @@ public:
 		Swap(InOutVector.X,InOutVector.Y);
 	}
 	
-	static int32 OrderToNumChannels(const int32 InOrder)
+	static SIGNALPROCESSING_API int64 OrderToNumChannels(const int32 InOrder)
 	{
 		check(InOrder >= 0);
 		return (InOrder+1) * (InOrder+1);
 	}
+
+	static SIGNALPROCESSING_API bool IndexToOrderAndDegree(const int32 InChannel, int32& OutOrder, int32& OutDegree);
+	
 
 	static SIGNALPROCESSING_API void NormalizeGains(TArrayView<float> Gains);
 };
