@@ -4,6 +4,7 @@
 #include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Animation/BoneReference.h"
+#include "Containers/StaticArray.h"
 #include "FloorConstraintOp.generated.h"
 
 #define UE_API IKRIG_API
@@ -252,10 +253,10 @@ struct FFootConstraint
 	// constants
 	bool bReadyToRun = false;
 	int32 AnkleBoneIndex = INDEX_NONE;
-	FVector PointsOrig[Count] = {};
+	TStaticArray<FVector, Count> PointsOrig;
 
 	// updated every frame
-	FVector Points[Count] = {};
+	TStaticArray<FVector, Count> Points;
 	FTransform CurrentAnkleGlobal;
 
 	void Initialize(
@@ -271,7 +272,7 @@ struct FFootConstraint
 	
 	void UpdateBasePoints(const TArray<FTransform>& InGlobalPose, const FIKRigGoal* InGoal);
 	
-	static int32 GetIndexOfLowestPoint(const FVector* InPoints);
+	int32 GetIndexOfLowestPoint();
 };
 
 struct FFloorConstraint
