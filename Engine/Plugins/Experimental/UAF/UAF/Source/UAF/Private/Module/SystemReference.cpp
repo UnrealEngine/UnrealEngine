@@ -118,6 +118,8 @@ FSystemReference::FSystemReference(const UObject* InAsset, UObject* InObject, EA
 {
 	check(IsInGameThread());
 	{
+		LLM_SCOPE_BYNAME(TEXT("UAF"));
+		
 		const UAnimNextModule* Module = Cast<UAnimNextModule>(InAsset);
 		FUAFSystemFactoryParams FactoryParams;
 		if (Module == nullptr)

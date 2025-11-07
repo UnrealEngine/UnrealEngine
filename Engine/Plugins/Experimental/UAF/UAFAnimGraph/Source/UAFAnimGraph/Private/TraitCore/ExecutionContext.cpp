@@ -122,6 +122,8 @@ namespace UE::UAF
 
 	FTraitPtr FExecutionContext::AllocateNodeInstance(FAnimNextGraphInstance& GraphInstance, FAnimNextTraitHandle ChildTraitHandle) const
 	{
+		LLM_SCOPE_BYNAME(TEXT("UAF/AnimGraph"));
+
 		if (!ChildTraitHandle.IsValid())
 		{
 			return FTraitPtr();	// Attempting to allocate a node using an invalid trait handle
@@ -205,6 +207,8 @@ namespace UE::UAF
 
 	FTraitPtr FExecutionContext::AllocateNodeInstance(const FWeakTraitPtr& ParentBinding, FAnimNextTraitHandle ChildTraitHandle) const
 	{
+		LLM_SCOPE_BYNAME(TEXT("UAF/AnimGraph"));
+		
 		if (!ChildTraitHandle.IsValid())
 		{
 			return FTraitPtr();	// Attempting to allocate a node using an invalid trait handle
