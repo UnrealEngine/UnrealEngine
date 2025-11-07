@@ -132,6 +132,11 @@ namespace uba
 	{
 		if (!TestEventsImpl<Event>(logger, rootDir))
 			return false;
+		return true;
+	}
+
+	bool TestSharedEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
 		#if !PLATFORM_WINDOWS
 		if (!TestEventsImpl<SharedEvent>(logger, rootDir))
 			return false;
