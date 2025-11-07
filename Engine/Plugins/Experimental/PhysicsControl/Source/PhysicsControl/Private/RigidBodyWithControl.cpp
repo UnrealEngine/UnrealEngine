@@ -499,11 +499,11 @@ void FAnimNode_RigidBodyWithControl::LogControlsModifiersAndSets()
 #define RBWC_LOG_LEVEL Verbose
 
 	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Controls:"));
-	for (TMap<FName, FRigidBodyControlRecord>::ElementType& NameRecordPair : ControlRecords)
+	for (const TMap<FName, FRigidBodyControlRecord>::ElementType& NameRecordPair : ControlRecords)
 	{
 		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *NameRecordPair.Key.ToString());
 		const FRigidBodyControlRecord& Record = NameRecordPair.Value;
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Parent bone: %s Child bone: %s"), 
+		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Parent bone: %s -> Child bone: %s"), 
 			*Record.Control.ParentBoneName.ToString(), *Record.Control.ChildBoneName.ToString());
 		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Enabled %d"),
 			Record.IsEnabled());
@@ -518,7 +518,7 @@ void FAnimNode_RigidBodyWithControl::LogControlsModifiersAndSets()
 	}
 
 	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Body Modifiers:"));
-	for (TMap<FName, FRigidBodyModifierRecord>::ElementType& NameRecordPair : ModifierRecords)
+	for (const TMap<FName, FRigidBodyModifierRecord>::ElementType& NameRecordPair : ModifierRecords)
 	{
 		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *NameRecordPair.Key.ToString());
 		const FRigidBodyModifierRecord& Record = NameRecordPair.Value;
@@ -530,24 +530,24 @@ void FAnimNode_RigidBodyWithControl::LogControlsModifiersAndSets()
 	}
 
 	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Control sets:"));
-	for (TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.ControlSets)
+	for (const TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.ControlSets)
 	{
 		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *Pair.Key.ToString());
 		const TArray<FName>& Names = Pair.Value;
 		for (FName Name : Names)
 		{
-			UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    %s:"), *Name.ToString());
+			UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    %s"), *Name.ToString());
 		}
 	}
 
 	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Body Modifier sets:"));
-	for (TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.BodyModifierSets)
+	for (const TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.BodyModifierSets)
 	{
 		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *Pair.Key.ToString());
 		const TArray<FName>& Names = Pair.Value;
 		for (FName Name : Names)
 		{
-			UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    %s:"), *Name.ToString());
+			UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    %s"), *Name.ToString());
 		}
 	}
 #undef RBWC_LOG_LEVEL

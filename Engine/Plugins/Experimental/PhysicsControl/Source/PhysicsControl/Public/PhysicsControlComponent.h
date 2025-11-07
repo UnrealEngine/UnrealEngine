@@ -9,10 +9,11 @@
 #include "PhysicsControlRecord.h"
 #include "PhysicsControlPoseData.h"
 
-#include "UObject/ObjectMacros.h"
 #include "Components/SceneComponent.h"
 #include "EngineDefines.h"
+#include "Logging/LogVerbosity.h"
 #include "Templates/PimplPtr.h"
+#include "UObject/ObjectMacros.h"
 
 #include "PhysicsControlComponent.generated.h"
 
@@ -319,7 +320,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void DestroyControl(
+	UE_API bool DestroyControl(
 		const FName Name, const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
 	/**
@@ -333,7 +334,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void DestroyControls(
+	UE_API bool DestroyControls(
 		const TArray<FName>& Names, const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
 	/**
@@ -343,7 +344,7 @@ public:
 	 * "ParentSpace" and things like "WorldSpace_ArmLeft", depending on how controls have been created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void DestroyControlsInSet(const FName Set);
+	UE_API bool DestroyControlsInSet(const FName Set);
 
 	/**
 	 * Updates the parent object part of a control or controls in a set. Note that this won't change 
@@ -355,7 +356,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlParent(
+	UE_API bool SetControlParent(
 		const FName Name, UPrimitiveComponent* ParentComponent, const FName ParentBoneName,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -369,12 +370,12 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlParents(
+	UE_API bool SetControlParents(
 		const TArray<FName>& Names, UPrimitiveComponent* ParentComponent, const FName ParentBoneName,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlParentsInSet(
+	UE_API bool SetControlParentsInSet(
 		const FName          Set,
 		UPrimitiveComponent* ParentComponent,
 		const FName          ParentBoneName);
@@ -391,7 +392,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlData(
+	UE_API bool SetControlData(
 		const FName Name, const FPhysicsControlData ControlData, 
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -408,7 +409,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlDatas(
+	UE_API bool SetControlDatas(
 		const TArray<FName>& Names, const FPhysicsControlData ControlData,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -420,7 +421,7 @@ public:
 	 * @param ControlData The new control data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlDatasInSet(const FName Set, const FPhysicsControlData ControlData);
+	UE_API bool SetControlDatasInSet(const FName Set, const FPhysicsControlData ControlData);
 
 	/**
 	 * Modifies an existing control data in a control or controls in a set - i.e. the strengths 
@@ -434,7 +435,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlSparseData(
+	UE_API bool SetControlSparseData(
 		const FName Name, const FPhysicsControlSparseData ControlData,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -451,7 +452,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlSparseDatas(
+	UE_API bool SetControlSparseDatas(
 		const TArray<FName>& Names, const FPhysicsControlSparseData ControlData,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -463,7 +464,7 @@ public:
 	 * @param ControlData The new control data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlSparseDatasInSet(const FName Set, const FPhysicsControlSparseData ControlData);
+	UE_API bool SetControlSparseDatasInSet(const FName Set, const FPhysicsControlSparseData ControlData);
 
 	/**
 	 * Modifies existing control data in a control or controls in a set using the multipliers
@@ -477,7 +478,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlMultiplier(
+	UE_API bool SetControlMultiplier(
 		const FName Name, const FPhysicsControlMultiplier ControlMultiplier, const bool bEnableControl = true,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -494,7 +495,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlMultipliers(
+	UE_API bool SetControlMultipliers(
 		const TArray<FName>& Names, const FPhysicsControlMultiplier ControlMultiplier, const bool bEnableControl = true,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -507,7 +508,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlMultipliersInSet(
+	UE_API bool SetControlMultipliersInSet(
 		const FName Set, const FPhysicsControlMultiplier  ControlMultiplier, const bool bEnableControl = true);
 
 	/**
@@ -522,7 +523,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlSparseMultiplier(
+	UE_API bool SetControlSparseMultiplier(
 		const FName Name, const FPhysicsControlSparseMultiplier ControlMultiplier, const bool bEnableControl = true,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -539,7 +540,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlSparseMultipliers(
+	UE_API bool SetControlSparseMultipliers(
 		const TArray<FName>& Names, const FPhysicsControlSparseMultiplier ControlMultiplier, const bool bEnableControl = true,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -552,7 +553,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlSparseMultipliersInSet(
+	UE_API bool SetControlSparseMultipliersInSet(
 		const FName                           Set, 
 		const FPhysicsControlSparseMultiplier ControlMultiplier, 
 		const bool                            bEnableControl = true);
@@ -573,7 +574,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlLinearData(
+	UE_API bool SetControlLinearData(
 		const FName Name,
 		const float Strength = 1.0f, 
 		const float DampingRatio = 1.0f, 
@@ -599,7 +600,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlAngularData(
+	UE_API bool SetControlAngularData(
 		const FName Name,
 		const float Strength = 1.0f, 
 		const float DampingRatio = 1.0f, 
@@ -640,7 +641,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlTarget(
+	UE_API bool SetControlTarget(
 		const FName Name, const FPhysicsControlTarget ControlTarget, const bool bEnableControl = true,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -659,7 +660,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargets(
+	UE_API bool SetControlTargets(
 		const TArray<FName>& Names, const FPhysicsControlTarget ControlTarget, const bool bEnableControl = true,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -672,7 +673,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargetsInSet(
+	UE_API bool SetControlTargetsInSet(
 		const FName                 Set, 
 		const FPhysicsControlTarget ControlTarget, 
 		const bool                  bEnableControl = true);
@@ -697,9 +698,10 @@ public:
 	 *        transform.
 	 * @param bApplyToControlsWithName If true, then controls with the name will be modified
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
+	 * @return Returns true if the control/set could be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlTargetPositionAndOrientation(
+	UE_API bool SetControlTargetPositionAndOrientation(
 		const FName    Name,
 		const FVector  Position,
 		const FRotator Orientation,
@@ -729,9 +731,10 @@ public:
 	 *        transform.
 	 * @param bApplyToControlsWithName If true, then controls with the name will be modified
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
+	 * @return Returns true if all the control names were found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargetPositionsAndOrientations(
+	UE_API bool SetControlTargetPositionsAndOrientations(
 		const TArray<FName>& Names,
 		const FVector        Position,
 		const FRotator       Orientation,
@@ -743,9 +746,10 @@ public:
 
 	/**
 	 * Calls SetControlTargetPositionAndOrientation for each control in the set
+	 * @return Returns true if the set was be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargetPositionsAndOrientationsInSet(
+	UE_API bool SetControlTargetPositionsAndOrientationsInSet(
 		const FName          SetName,
 		const FVector        Position,
 		const FRotator       Orientation,
@@ -773,9 +777,10 @@ public:
 	 *        transform.
 	 * @param bApplyToControlsWithName If true, then controls with the name will be modified
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
+	 * @return Returns true if the control/set can be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlTargetPosition(
+	UE_API bool SetControlTargetPosition(
 		const FName   Name,
 		const FVector Position, 
 		const float   VelocityDeltaTime, 
@@ -803,9 +808,10 @@ public:
 	 *        transform.
 	 * @param bApplyToControlsWithName If true, then controls with the name will be modified
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
+	 * @return Returns true if all the controls/sets can be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargetPositions(
+	UE_API bool SetControlTargetPositions(
 		const TArray<FName>& Names,
 		const FVector        Position, 
 		const float          VelocityDeltaTime, 
@@ -816,9 +822,10 @@ public:
 
 	/**
 	 * Calls SetControlTargetPosition for each of the controls in the set
+	 * @return Returns true if the set name and its controls can be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargetPositionsInSet(
+	UE_API bool SetControlTargetPositionsInSet(
 		const FName   SetName,
 		const FVector Position, 
 		const float   VelocityDeltaTime, 
@@ -845,9 +852,10 @@ public:
 	 *        transform.
 	 * @param bApplyToControlsWithName If true, then controls with the name will be modified
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
+	 * @return Returns true if the control/set can be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlTargetOrientation(
+	UE_API bool SetControlTargetOrientation(
 		const FName    Name,
 		const FRotator Orientation, 
 		const float    AngularVelocityDeltaTime, 
@@ -876,9 +884,10 @@ public:
 	 *        transform.
 	 * @param bApplyToControlsWithName If true, then controls with the name will be modified
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
+	 * @return Returns true if all the controls can be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargetOrientations(
+	UE_API bool SetControlTargetOrientations(
 		const TArray<FName>& Names,
 		const FRotator Orientation,
 		const float    AngularVelocityDeltaTime, 
@@ -889,9 +898,10 @@ public:
 
 	/**
 	 * Calls SetControlTargetOrientation for each of the controls in the set
+	 * @return Returns true if the set and all the controls can be found
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlTargetOrientationsInSet(
+	UE_API bool SetControlTargetOrientationsInSet(
 		const FName    SetName,
 		const FRotator Orientation, 
 		const float    AngularVelocityDeltaTime, 
@@ -978,7 +988,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlUseSkeletalAnimation(
+	UE_API bool SetControlUseSkeletalAnimation(
 		const FName Name,
 		const bool  bUseSkeletalAnimation = true,
 		const float AngularTargetVelocityMultiplier = 1.0f,
@@ -1003,7 +1013,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlsUseSkeletalAnimation(
+	UE_API bool SetControlsUseSkeletalAnimation(
 		const TArray<FName>& Names,
 		const bool           bUseSkeletalAnimation = true,
 		const float          AngularTargetVelocityMultiplier = 1.0f,
@@ -1024,7 +1034,7 @@ public:
 	 *        linear velocity extracted from the animation that is used as targets for the controls
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlsInSetUseSkeletalAnimation(
+	UE_API bool SetControlsInSetUseSkeletalAnimation(
 		const FName Set,
 		const bool  bUseSkeletalAnimation = true,
 		const float AngularTargetVelocityMultiplier = 1.0f,
@@ -1041,7 +1051,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlEnabled(
+	UE_API bool SetControlEnabled(
 		const FName Name, const bool bEnable = true, 
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1057,7 +1067,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlsEnabled(
+	UE_API bool SetControlsEnabled(
 		const TArray<FName>& Names, const bool bEnable = true, 
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1070,7 +1080,7 @@ public:
 	 */
 
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlsInSetEnabled(const FName Set, const bool bEnable = true);
+	UE_API bool SetControlsInSetEnabled(const FName Set, const bool bEnable = true);
 
 	/**
 	 * @param Name The name of the control or set of controls to update. Standard sets will include "All", "WorldSpace",
@@ -1080,7 +1090,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetControlDisableCollision(
+	UE_API bool SetControlDisableCollision(
 		const FName Name, const bool bDisableCollision,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1092,7 +1102,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then controls in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlsDisableCollision(
+	UE_API bool SetControlsDisableCollision(
 		const TArray<FName>& Names, const bool bDisableCollision,
 		const bool bApplyToControlsWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1102,7 +1112,7 @@ public:
 	 * @param bDisableCollision If set then the control will disable collision between the bodies it connects.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetControlsInSetDisableCollision(const FName Set, const bool bDisableCollision);
+	UE_API bool SetControlsInSetDisableCollision(const FName Set, const bool bDisableCollision);
 
 	/**
 	 * @param Name     The name of the control to access. 
@@ -1210,9 +1220,10 @@ public:
 	 * @param Name The name of the body modifier or set of body modifiers to destroy. 
 	 * @param bApplyToModifiersWithName If true, then body modifiers with the name will be modified
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
+	 * @return Returns true if the body modifier or set can found/destroyed
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void DestroyBodyModifier(
+	UE_API bool DestroyBodyModifier(
 		const FName Name, const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
 	/**
@@ -1223,9 +1234,10 @@ public:
 	 *              then it can be split.
 	 * @param bApplyToModifiersWithName If true, then body modifiers with the name will be modified
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
+	 * @return Returns true if all the body modifiers can be found/destroyed
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void DestroyBodyModifiers(
+	UE_API bool DestroyBodyModifiers(
 		const TArray<FName>& Names, const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
 	/**
@@ -1233,9 +1245,10 @@ public:
 	 *
 	 * @param Set The set of body modifiers to destroy. Standard sets will include "All" and things like
 	 *        "ArmLeft", depending on how body modifiers have been created.
+	 * @return Returns true if the set and all its modifiers can be found/destroyed
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void DestroyBodyModifiersInSet(const FName Set);
+	UE_API bool DestroyBodyModifiersInSet(const FName Set);
 
 	/**
 	 * Modifies an existing Body Modifier Data in a body modifier or body modifiers in a set
@@ -1247,7 +1260,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierData(
+	UE_API bool SetBodyModifierData(
 		const FName Name, const FPhysicsControlModifierData ModifierData, 
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1262,7 +1275,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifierDatas(
+	UE_API bool SetBodyModifierDatas(
 		const TArray<FName>& Names, const FPhysicsControlModifierData ModifierData,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1274,7 +1287,7 @@ public:
 	 * @param ModifierData The new data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifierDatasInSet(const FName Set, const FPhysicsControlModifierData ModifierData);
+	UE_API bool SetBodyModifierDatasInSet(const FName Set, const FPhysicsControlModifierData ModifierData);
 
 	/**
 	 * Modifies an existing Body Modifier Data in a body modifier or body modifiers in a set
@@ -1285,7 +1298,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierSparseData(
+	UE_API bool SetBodyModifierSparseData(
 		const FName Name, const FPhysicsControlModifierSparseData ModifierData,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1300,7 +1313,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifierSparseDatas(
+	UE_API bool SetBodyModifierSparseDatas(
 		const TArray<FName>& Names, const FPhysicsControlModifierSparseData ModifierData,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1312,7 +1325,7 @@ public:
 	 * @param ModifierData The new data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifierSparseDatasInSet(const FName Set, const FPhysicsControlModifierSparseData ModifierData);
+	UE_API bool SetBodyModifierSparseDatasInSet(const FName Set, const FPhysicsControlModifierSparseData ModifierData);
 
 	/**
 	 * Sets the kinematic target transform for a body modifier. 
@@ -1341,7 +1354,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierMovementType(
+	UE_API bool SetBodyModifierMovementType(
 		const FName Name, const EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1355,7 +1368,7 @@ public:
 	 * @param MovementType Whether to enable/disable simulation on the bodies
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersMovementType(
+	UE_API bool SetBodyModifiersMovementType(
 		const TArray<FName>& Names, const EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1367,7 +1380,7 @@ public:
 	 * @param MovementType Whether to enable/disable simulation on the bodies
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersInSetMovementType(
+	UE_API bool SetBodyModifiersInSetMovementType(
 		const FName                Set,
 		const EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated);
 
@@ -1381,7 +1394,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierCollisionType(
+	UE_API bool SetBodyModifierCollisionType(
 		const FName Name, const ECollisionEnabled::Type CollisionType = ECollisionEnabled::QueryAndPhysics,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1396,7 +1409,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersCollisionType(
+	UE_API bool SetBodyModifiersCollisionType(
 		const TArray<FName>& Names, const ECollisionEnabled::Type CollisionType = ECollisionEnabled::QueryAndPhysics,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1408,7 +1421,7 @@ public:
 	 * @param CollisionType Collision type to set on the bodies
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersInSetCollisionType(
+	UE_API bool SetBodyModifiersInSetCollisionType(
 		const FName                   Set,
 		const ECollisionEnabled::Type CollisionType = ECollisionEnabled::QueryAndPhysics);
 
@@ -1422,7 +1435,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierGravityMultiplier(
+	UE_API bool SetBodyModifierGravityMultiplier(
 		const FName Name, const float GravityMultiplier = 1.0f,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1437,7 +1450,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersGravityMultiplier(
+	UE_API bool SetBodyModifiersGravityMultiplier(
 		const TArray<FName>& Names, const float GravityMultiplier = 1.0f,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1449,7 +1462,7 @@ public:
 	 * @param GravityMultiplier The amount of gravity to apply when simulating
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersInSetGravityMultiplier(
+	UE_API bool SetBodyModifiersInSetGravityMultiplier(
 		const FName Set,
 		const float GravityMultiplier = 1.0f);
 
@@ -1464,7 +1477,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierPhysicsBlendWeight(
+	UE_API bool SetBodyModifierPhysicsBlendWeight(
 		const FName Name, const float PhysicsBlendWeight = 1.0f,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1480,7 +1493,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersPhysicsBlendWeight(
+	UE_API bool SetBodyModifiersPhysicsBlendWeight(
 		const TArray<FName>& Names, const float PhysicsBlendWeight = 1.0f,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1493,7 +1506,7 @@ public:
 	 *        animation and that coming from simulation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersInSetPhysicsBlendWeight(
+	UE_API bool SetBodyModifiersInSetPhysicsBlendWeight(
 		const FName Set,
 		const float PhysicsBlendWeight = 1.0f);
 
@@ -1507,7 +1520,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierKinematicTargetSpace(
+	UE_API bool SetBodyModifierKinematicTargetSpace(
 		const FName Name, const EPhysicsControlKinematicTargetSpace KinematicTargetSpace,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1522,7 +1535,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersKinematicTargetSpace(
+	UE_API bool SetBodyModifiersKinematicTargetSpace(
 		const TArray<FName>& Names, const EPhysicsControlKinematicTargetSpace KinematicTargetSpace,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1534,7 +1547,7 @@ public:
 	 * @param KinematicTargetSpace The space in which the kinematic target should be applied.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersInSetKinematicTargetSpace(
+	UE_API bool SetBodyModifiersInSetKinematicTargetSpace(
 		const FName                               Set,
 		const EPhysicsControlKinematicTargetSpace KinematicTargetSpace);
 
@@ -1551,7 +1564,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API void SetBodyModifierUpdateKinematicFromSimulation(
+	UE_API bool SetBodyModifierUpdateKinematicFromSimulation(
 		const FName Name, const bool  bUpdateKinematicFromSimulation,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1569,7 +1582,7 @@ public:
 	 * @param bApplyToSetsWithName If true, then body modifiers in sets with the name will be modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersUpdateKinematicFromSimulation(
+	UE_API bool SetBodyModifiersUpdateKinematicFromSimulation(
 		const TArray<FName>& Names, const bool bUpdateKinematicFromSimulation,
 		const bool bApplyToModifiersWithName = true, const bool bApplyToSetsWithName = true);
 
@@ -1584,7 +1597,7 @@ public:
 	 *        dynamic ones.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersInSetUpdateKinematicFromSimulation(
+	UE_API bool SetBodyModifiersInSetUpdateKinematicFromSimulation(
 		const FName Set,
 		const bool  bUpdateKinematicFromSimulation);
 
@@ -1859,6 +1872,18 @@ public:
 	/** Indicates if a body modifier with the name exists (doesn't produce a warning if it doesn't) */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
 	UE_API bool GetBodyModifierExists(const FName Name) const;
+
+	// Logs all controls and control sets to console and log file
+	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
+	UE_API void LogControls() const;
+
+	// Logs all body modifiers and body modifier sets to console and log file
+	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
+	UE_API void LogBodyModifiers() const;
+
+	// Logs all controls and body modifiers and their sets to console and log file
+	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
+	UE_API void LogControlsAndBodyModifiers() const;
 
 public:
 	// Public property data

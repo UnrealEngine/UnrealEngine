@@ -4,18 +4,23 @@
 //======================================================================================================================
 void AddUniqueNamesToSet(const TArray<FName>& Names, const FName SetName, TMap<FName, TArray<FName>>& SetCollection)
 {
-	TArray<FName>& SetElementNames = SetCollection.FindOrAdd(SetName);
-
-	for (const FName Name : Names)
+	if (!SetName.IsNone())
 	{
-		SetElementNames.AddUnique(Name);
+		TArray<FName>& SetElementNames = SetCollection.FindOrAdd(SetName);
+		for (const FName Name : Names)
+		{
+			SetElementNames.AddUnique(Name);
+		}
 	}
 }
 
 //======================================================================================================================
 void FPhysicsControlNameRecords::AddControl(FName Name, FName SetName)
 {
-	ControlSets.FindOrAdd(SetName).AddUnique(Name);
+	if (!SetName.IsNone())
+	{
+		ControlSets.FindOrAdd(SetName).AddUnique(Name);
+	}
 	ControlSets.FindOrAdd(TEXT("All")).AddUnique(Name);
 }
 
@@ -24,7 +29,10 @@ void FPhysicsControlNameRecords::AddControl(FName Name, const TArray<FName>& Set
 {
 	for (const FName SetName : SetNames)
 	{
-		ControlSets.FindOrAdd(SetName).AddUnique(Name);
+		if (!SetName.IsNone())
+		{
+			ControlSets.FindOrAdd(SetName).AddUnique(Name);
+		}
 	}
 	ControlSets.FindOrAdd(TEXT("All")).AddUnique(Name);
 }
@@ -61,7 +69,10 @@ const TArray<FName>& FPhysicsControlNameRecords::GetControlNamesInSet(FName SetN
 //======================================================================================================================
 void FPhysicsControlNameRecords::AddBodyModifier(FName Name, FName SetName)
 {
-	BodyModifierSets.FindOrAdd(SetName).AddUnique(Name);
+	if (!SetName.IsNone())
+	{
+		BodyModifierSets.FindOrAdd(SetName).AddUnique(Name);
+	}
 	BodyModifierSets.FindOrAdd(TEXT("All")).AddUnique(Name);
 }
 
@@ -70,7 +81,10 @@ void FPhysicsControlNameRecords::AddBodyModifier(FName Name, const TArray<FName>
 {
 	for (FName SetName : SetNames)
 	{
-		BodyModifierSets.FindOrAdd(SetName).AddUnique(Name);
+		if (!SetName.IsNone())
+		{
+			BodyModifierSets.FindOrAdd(SetName).AddUnique(Name);
+		}
 	}
 	BodyModifierSets.FindOrAdd(TEXT("All")).AddUnique(Name);
 }
@@ -129,11 +143,9 @@ TArray<FName> ExpandName(const FName InName, const TMap<FName, TArray<FName>>& S
 TArray<FName> ExpandNames(const TArray<FName>& InNames, const TMap<FName, TArray<FName>>& SetNames)
 {
 	TArray<FName> OutputNames;
-
 	for (const FName Name : InNames)
 	{
 		OutputNames.Append(ExpandName(Name, SetNames));
 	}
-
 	return OutputNames;
 }

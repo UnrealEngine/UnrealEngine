@@ -97,26 +97,40 @@ inline bool DoesNameExist(const FName Name, const TSet<FName>& ExistingNames)
 }
 
 //======================================================================================================================
+// Makes a unique version of OriginalName.
+// 
+// Note that the convention elsewhere in UE when creating an object, and then a second identical
+// one, is for the first object to have the original name, and then the next has a suffix _2, and
+// so on.
 template<typename CollectionType>
-FName GetUniqueName(const FString& NameBase, const CollectionType& ExistingNames, const int32 MaxNameIndex)
+FName GetUniqueName(const FString& OriginalName, const CollectionType& ExistingNames, const int32 MaxNameIndex)
 {
-	FString NameStr = NameBase;
+	if (!OriginalName.IsEmpty())
+	{
+		const FName Name(OriginalName);
+		if (!DoesNameExist(Name, ExistingNames))
+		{
+			return Name;
+		}
+	}
 
 	// If the number gets too large, almost certainly we're in some nasty situation where this is
 	// getting called in a loop. Better to quit and fail, rather than allow the constraint set to
 	// increase without bound. 
-	for (int32 Index = 0; Index < MaxNameIndex; ++Index)
+	for (int32 Index = 2; Index < MaxNameIndex; ++Index)
 	{
+		FString NameStr = OriginalName.IsEmpty()
+			? FString::Format(TEXT("Unnamed_{0}"), { Index })
+			: FString::Format(TEXT("{0}_{1}"), { OriginalName, Index });
 		const FName Name(NameStr);
 		if (!DoesNameExist(Name, ExistingNames))
 		{
 			return Name;
 		}
-		NameStr = FString::Format(TEXT("{0}_{1}"), { NameBase, Index });
 	}
 	UE_LOG(LogPhysicsControl, Warning,
-		TEXT("Unable to find a suitable Control name - the limit of (%d) has been exceeded"),
-		MaxNameIndex);
+		TEXT("Unable to find a suitable Control/Modifier name for %s - the limit of (%d) has been exceeded"),
+		*OriginalName, MaxNameIndex);
 
 	return NAME_None;
 }
@@ -125,41 +139,110 @@ FName GetUniqueName(const FString& NameBase, const CollectionType& ExistingNames
 template<typename CollectionType>
 FName GetUniqueBodyModifierName(const FName BodyName, const CollectionType& ExistingNames, const FString& NamePrefix)
 {
-	FString NameBase = NamePrefix;
+	FString Name = NamePrefix;
 	if (!BodyName.IsNone())
 	{
-		NameBase += BodyName.ToString();
+		Name += BodyName.ToString();
 	}
 	else
 	{
-		NameBase = TEXT("Body");
+		Name += TEXT("Body");
 	}
 
-	return GetUniqueName(NameBase, ExistingNames, MaxNumControlsOrModifiersPerName);
+	return GetUniqueName(Name, ExistingNames, MaxNumControlsOrModifiersPerName);
+}
+
+//======================================================================================================================
+template<typename CollectionType>
+FName GetUniqueBodyModifierName(
+	const UPrimitiveComponent* Component, const FName BoneName, const CollectionType& ExistingNames, const FString& NamePrefix)
+{
+	// If bones are involved, make the names based on the bone, ignoring the component
+	if (!BoneName.IsNone())
+	{
+		return GetUniqueBodyModifierName(BoneName, ExistingNames, NamePrefix);
+	}
+
+	FString Name = NamePrefix;
+	if (Component)
+	{
+		Name += Component->GetName();
+	}
+	else
+	{
+		Name += TEXT("Body");
+	}
+
+	return GetUniqueName(Name, ExistingNames, MaxNumControlsOrModifiersPerName);
 }
 
 //======================================================================================================================
 template<typename CollectionType>
 FName GetUniqueControlName(
-	const FName ParentBodyName, const FName ChildBodyName, const CollectionType& ExistingNames, const FString& NamePrefix)
+	const FName ParentName, const FName ChildName, const CollectionType& ExistingNames, const FString& NamePrefix)
 {
-	FString NameBase = NamePrefix;
-	if (!ParentBodyName.IsNone())
+	FString Name;
+	if (!ParentName.IsNone())
 	{
-		NameBase += ParentBodyName.ToString() + TEXT("_");
-	}
-	if (!ChildBodyName.IsNone())
-	{
-		NameBase += ChildBodyName.ToString();
+		Name = ParentName.ToString();
 	}
 
-	return GetUniqueName(NameBase, ExistingNames, MaxNumControlsOrModifiersPerName);
+	if (!ChildName.IsNone())
+	{
+		if (!Name.IsEmpty())
+		{
+			Name += TEXT("_");
+		}
+		Name += ChildName.ToString();
+	}
+
+	if (Name.IsEmpty())
+	{
+		Name = TEXT("Control");
+	}
+
+	Name = NamePrefix + Name;
+
+	return GetUniqueName(Name, ExistingNames, MaxNumControlsOrModifiersPerName);
 }
 
+//======================================================================================================================
+template<typename CollectionType>
+FName GetUniqueControlName(
+	const UPrimitiveComponent* ParentComponent, const FName ParentBoneName, 
+	const UPrimitiveComponent* ChildComponent, const FName ChildBoneName, 
+	const CollectionType& ExistingNames, const FString& NamePrefix)
+{
+	// If bones are involved, make the names based on the bone, ignoring the component
+	if (!ParentBoneName.IsNone() || !ChildBoneName.IsNone())
+	{
+		return GetUniqueControlName(ParentBoneName, ChildBoneName, ExistingNames, NamePrefix);
+	}
 
+	FString Name;
+	if (ParentComponent)
+	{
+		Name = ParentComponent->GetName();
+	}
 
+	if (ChildComponent)
+	{
+		if (!Name.IsEmpty())
+		{
+			Name += TEXT("_");
+		}
+		Name += ChildComponent->GetName();
+	}
 
+	if (Name.IsEmpty())
+	{
+		Name = TEXT("Control");
+	}
 
+	Name = NamePrefix + Name;
 
-} // namespace PhysicsControlComponent
+	return GetUniqueName(Name, ExistingNames, MaxNumControlsOrModifiersPerName);
+}
+
+} // namespace PhysicsControl
 } // namespace UE
