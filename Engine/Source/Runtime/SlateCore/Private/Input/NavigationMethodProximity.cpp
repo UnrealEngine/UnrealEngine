@@ -330,7 +330,7 @@ void FNavigationMethodProximity::PopulateCellsToSearch(const FSlateRect& SourceR
 
 	bool CheckCellPointMin = true;
 	bool CheckCellPointMax = true;
-	while (CheckCellPointMin && CheckCellPointMax)
+	while (CheckCellPointMin || CheckCellPointMax)
 	{
 		CheckCellPointMin = IsValidCellCoordinate(CellPointMin.X, CellPointMin.Y);
 		CheckCellPointMax = IsValidCellCoordinate(CellPointMax.X, CellPointMax.Y);
@@ -398,7 +398,7 @@ void FNavigationMethodProximity::GetSearchPoints(const EUINavigation Direction, 
 		OutCellSearchPointMax = FVector2f(SourceRect.Right, SourceRect.Bottom);
 		break;
 	case EUINavigation::Up:
-		OutCellSearchPointMax = FVector2f(SourceRect.Left, SourceRect.Top);
+		OutCellSearchPointMin = FVector2f(SourceRect.Left, SourceRect.Top);
 		OutCellSearchPointMax = FVector2f(SourceRect.Right, SourceRect.Top);
 		break;
 	case EUINavigation::Down:
