@@ -84,6 +84,7 @@ namespace SlateIM
 	FSlateIMManager::FSlateIMManager()
 #if WITH_SLATEIM_EXAMPLES
 			: TestWindowWidget(TEXT("SlateIM.ToggleTestSuiteWindow"), TEXT("Toggles the Slate immediate mode test suite window which demonstrates the capabilities of the Slate immediate mode api"))
+			, TestNomadTabWidget(TEXT("SlateIM.ToggleTestSuiteDockableTab"), TEXT("Toggles the Slate immediate mode test suite as a dockable tab which demonstrates the capabilities of the Slate immediate mode api"))
 #if WITH_ENGINE
 			, TestViewportWidget(TEXT("SlateIM.ToggleTestSuiteViewport"), TEXT("Toggles the Slate immediate mode test suite in the main viewport (PIE or LevelEditor), demonstrating the capabilities of the Slate immediate mode api"))
 #endif

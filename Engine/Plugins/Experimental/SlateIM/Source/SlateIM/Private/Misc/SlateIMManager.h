@@ -216,6 +216,7 @@ namespace SlateIM
 #if WITH_SLATEIM_EXAMPLES
 		FSlateStyleBrowser SlateStyleBrowser;
 		FSlateIMTestWindowWidget TestWindowWidget;
+		FSlateIMTestNomadTabWidget TestNomadTabWidget;
 #if WITH_ENGINE
 		FSlateIMTestViewportWidget TestViewportWidget;
 #endif // WITH_ENGINE

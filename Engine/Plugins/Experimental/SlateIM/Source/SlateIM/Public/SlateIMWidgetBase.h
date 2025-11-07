@@ -5,9 +5,11 @@
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/Vector2D.h"
+#include "Textures/SlateIcon.h"
 
 #define UE_API SLATEIM_API
 
+class SDockTab;
 class SWidget;
 
 /**
@@ -25,8 +27,8 @@ public:
 	UE_API virtual ~FSlateIMWidgetBase();
 
 	void ToggleWidget() { IsWidgetEnabled() ? DisableWidget() : EnableWidget(); }
-	UE_API void EnableWidget();
-	UE_API void DisableWidget();
+	UE_API virtual void EnableWidget();
+	UE_API virtual void DisableWidget();
 
 	bool IsWidgetEnabled() const { return TickHandle.IsValid(); }
 
@@ -72,6 +74,27 @@ private:
 
 	FString WindowTitle;
 	FVector2f WindowSize;
+};
+
+/**
+ * Specialized version of FSlateIMWidgetBase that draws in a nomad (dockable) tab and disables itself when the user closes the window
+ */
+class FSlateIMNomadTabBase : public FSlateIMWidgetWithCommandBase
+{
+public:
+	UE_API FSlateIMNomadTabBase(FStringView TabTitle, const TCHAR* Command, const TCHAR* CommandHelp, FSlateIcon TabIcon = FSlateIcon());
+	UE_API virtual ~FSlateIMNomadTabBase();
+	
+	UE_API virtual void DisableWidget() override;
+
+protected:
+	virtual void DrawContent(float DeltaTime) = 0;
+
+private:
+	UE_API virtual void DrawWidget(float DeltaTime) final override;
+
+	TWeakPtr<SDockTab> RootTab;
+	TWeakPtr<SWidget> TabContent;
 };
 
 /**

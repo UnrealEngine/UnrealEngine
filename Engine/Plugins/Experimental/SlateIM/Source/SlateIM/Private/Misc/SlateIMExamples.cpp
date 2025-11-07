@@ -1502,6 +1502,11 @@ void FSlateIMTestWindowWidget::DrawWindow(float DeltaTime)
 	TestWidget.Draw();
 }
 
+void FSlateIMTestNomadTabWidget::DrawContent(float DeltaTime)
+{
+	TestWidget.Draw();
+}
+
 #if WITH_ENGINE
 void FSlateIMTestViewportWidget::DrawWidget(float DeltaTime)
 {

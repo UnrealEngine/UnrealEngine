@@ -95,6 +95,19 @@ private:
 	FSlateIMTestWidget TestWidget;
 };
 
+class FSlateIMTestNomadTabWidget : public FSlateIMNomadTabBase
+{
+public:
+	FSlateIMTestNomadTabWidget(const TCHAR* Command, const TCHAR* CommandHelp)
+		: FSlateIMNomadTabBase(TEXT("SlateIM Test Suite"), Command, CommandHelp)
+	{}
+	
+	virtual void DrawContent(float DeltaTime) override;
+
+private:
+	FSlateIMTestWidget TestWidget;
+};
+
 #if WITH_ENGINE
 class FSlateIMTestViewportWidget : public FSlateIMWidgetWithCommandBase
 {

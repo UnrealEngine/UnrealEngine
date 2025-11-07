@@ -4,7 +4,11 @@
 #include "SlateIMWidgetBase.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/SDockingTabStack.h"
+#include "Framework/Docking/TabManager.h"
 #include "SlateIM.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SNullWidget.h"
 
 FSlateIMWidgetBase::FSlateIMWidgetBase(const FStringView& Name)
 	: WidgetName(Name)
@@ -57,6 +61,86 @@ void FSlateIMWindowBase::DrawWidget(float DeltaTime)
 
 	if (!bIsDrawingWindow)
 	{
+		DisableWidget();
+	}
+}
+
+FSlateIMNomadTabBase::FSlateIMNomadTabBase(FStringView TabTitle, const TCHAR* Command, const TCHAR* CommandHelp, FSlateIcon TabIcon)
+	: FSlateIMWidgetWithCommandBase(Command, CommandHelp)
+{
+	FGlobalTabmanager::Get()->RegisterTabSpawner(GetWidgetName(), FOnSpawnTab::CreateLambda([this, TabTitleText = FText::FromStringView(TabTitle)](const FSpawnTabArgs&)
+	{
+		return SNew(SDockTab)
+			.Clipping(EWidgetClipping::ClipToBounds)
+			.TabRole(ETabRole::NomadTab)
+			.Label(TabTitleText)
+			.OnTabActivated_Lambda([this](TSharedRef<SDockTab>, ETabActivationCause) 
+				{ EnableWidget(); })
+			.OnTabClosed_Lambda([this](TSharedRef<SDockTab>) 
+				{ FSlateIMWidgetWithCommandBase::DisableWidget(); TabContent.Reset(); });
+	}))
+		.SetIcon(TabIcon);
+}
+
+FSlateIMNomadTabBase::~FSlateIMNomadTabBase()
+{
+	if (TSharedPtr<SDockTab> RootTabPin = RootTab.Pin())
+	{
+		RootTabPin->SetOnTabActivated(SDockTab::FOnTabActivatedCallback());
+		RootTabPin->SetOnTabClosed(SDockTab::FOnTabClosedCallback());
+		RootTabPin->RequestCloseTab();
+		RootTab.Reset();
+		TabContent.Reset();
+	}
+	
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(GetWidgetName());
+}
+
+void FSlateIMNomadTabBase::DisableWidget()
+{
+	if (TSharedPtr<SDockTab> RootTabPin = RootTab.Pin())
+	{
+		RootTabPin->RequestCloseTab();
+		RootTab.Reset();
+	}
+	
+	FSlateIMWidgetWithCommandBase::DisableWidget();
+}
+
+void FSlateIMNomadTabBase::DrawWidget(float DeltaTime)
+{
+	if (!SlateIM::CanUpdateSlateIM())
+	{
+		return;
+	}
+	
+	TSharedPtr<SDockTab> RootTabPin = RootTab.Pin();
+	if (!RootTabPin.IsValid())
+	{
+		// This is the first time we call DrawWidget() since being enabled - invoke the tab
+		RootTab = RootTabPin = FGlobalTabmanager::Get()->TryInvokeTab(GetWidgetName());
+		check(RootTabPin.IsValid())
+	}
+		
+	TSharedPtr<SWidget> NewExposedWidget;
+	if (SlateIM::BeginExposedRoot(GetWidgetName(), NewExposedWidget))
+	{
+		DrawContent(DeltaTime);
+	}
+	SlateIM::EndRoot();
+
+	if (NewExposedWidget.IsValid())
+	{
+		if (NewExposedWidget != TabContent)
+		{
+			RootTabPin->SetContent(NewExposedWidget.ToSharedRef());
+			TabContent = NewExposedWidget;
+		}
+	}
+	else
+	{
+		RootTabPin->RequestCloseTab();
+		TabContent.Reset();
 		DisableWidget();
 	}
 }
