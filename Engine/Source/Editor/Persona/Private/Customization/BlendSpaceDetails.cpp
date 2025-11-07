@@ -24,6 +24,7 @@
 
 #include "DetailBuilderTypes.h"
 #include "SWarningOrErrorBox.h"
+#include "Animation/MirrorDataTable.h"
 
 #define LOCTEXT_NAMESPACE "BlendSpaceDetails"
 
@@ -173,6 +174,7 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 			DetailBuilder.HideCategory("Analysis");
 			DetailBuilder.HideCategory("AnalysisProperties");
 			DetailBuilder.HideCategory("Graph");
+			DetailBuilder.HideCategory("Mirroring");
 		}
 
 		if(UBlendSpaceGraph* BlendSpaceGraph = Cast<UBlendSpaceGraph>(BlendSpace->GetOuter()))
@@ -479,6 +481,7 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 				TSharedPtr<IPropertyHandle> RateScaleProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, RateScale));
 				TSharedPtr<IPropertyHandle> IncludeInAnalyseAllProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, bIncludeInAnalyseAll));
 				TSharedPtr<IPropertyHandle> UseSingleFrameBlendingProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, FrameIndexToSample));
+				TSharedPtr<IPropertyHandle> MirrorProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, bMirror));
 
 				IDetailGroup& Group = DetailCategoryBuilder.AddGroup(FName("BlendSamples_Samples"), FText::GetEmpty());
 				Group.HeaderRow()
@@ -547,6 +550,10 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 					IDetailPropertyRow& UseSingleFrameBlendingPropertyRow = Group.AddPropertyRow(UseSingleFrameBlendingProperty.ToSharedRef());
 					FBlendSampleDetails::GenerateSingleFrameBlendingWidget(UseSingleFrameBlendingPropertyRow, UseSingleFrameBlendingProperty.ToSharedRef(), AnimationProperty.ToSharedRef());
 					Group.AddPropertyRow(IncludeInAnalyseAllProperty.ToSharedRef());
+
+					IDetailPropertyRow& MirrorPropertyRow = Group.AddPropertyRow(MirrorProperty.ToSharedRef());
+					TAttribute<bool> IsMirrorDataTableValid = TAttribute<bool>::CreateLambda([this]() { return BlendSpace->MirrorDataTable != nullptr; });
+					MirrorPropertyRow.EditCondition(IsMirrorDataTableValid, nullptr);
 				}
 				else if(BlendSpaceNode.Get())
 				{
@@ -554,6 +561,42 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 					FBlendSampleDetails::GenerateSampleGraphWidget(GraphRow, BlendSpaceNode.Get(), SampleIndex);
 				}
 			}
+		}
+
+		/// Mirroring - only allow to set MDT that share the same skeleton.
+		{
+			TSharedPtr<IPropertyHandle> MDTPropertyHandle =  DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UBlendSpace, MirrorDataTable));
+
+			if (!MDTPropertyHandle->IsValidHandle())
+			{
+				return;
+			}
+			
+			IDetailCategoryBuilder& MirroringCategory = DetailBuilder.EditCategory(FName("Mirroring"));
+			
+			IDetailPropertyRow& MirroringPropertyRow = MirroringCategory.AddProperty(MDTPropertyHandle);
+			FDetailWidgetRow& Row = MirroringPropertyRow.CustomWidget(true);
+	
+			TSharedPtr<SWidget> ValueWidget = SNew(SObjectPropertyEntryBox)
+				.PropertyHandle(MDTPropertyHandle)
+				.AllowedClass(UMirrorDataTable::StaticClass())
+				.AllowClear(true)
+				.OnShouldFilterAsset(FOnShouldFilterAsset::CreateLambda([Skeleton = BlendSpace->GetSkeleton()](const FAssetData& InAssetData)
+				{
+					return Skeleton ? !Skeleton->IsCompatibleForEditor(InAssetData) : true;
+				}));
+
+			Row.NameContent()
+			[
+				MDTPropertyHandle->CreatePropertyNameWidget()
+			];
+
+			Row.ValueContent()
+			.MinDesiredWidth(Row.ValueWidget.MinWidth)
+			.MaxDesiredWidth(Row.ValueWidget.MaxWidth)
+			[
+				ValueWidget.ToSharedRef()
+			];
 		}
 	}	
 }

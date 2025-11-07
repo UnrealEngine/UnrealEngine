@@ -176,6 +176,9 @@ struct FBlendSample
 	
 	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
 	float RateScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = BlendSample)
+	bool bMirror = false;
 	
 	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(InlineEditConditionToggle))
 	bool bUseSingleFrameForBlending = false;
@@ -224,7 +227,7 @@ struct FBlendSample
 	
 	bool operator==( const FBlendSample& Other ) const 
 	{
-		return (Other.Animation == Animation && Other.SampleValue == SampleValue && Other.bUseSingleFrameForBlending == bUseSingleFrameForBlending && Other.FrameIndexToSample == FrameIndexToSample && FMath::IsNearlyEqual(Other.RateScale, RateScale));
+		return (Other.Animation == Animation && Other.SampleValue == SampleValue && Other.bUseSingleFrameForBlending == bUseSingleFrameForBlending && bMirror == Other.bMirror && Other.FrameIndexToSample == FrameIndexToSample && FMath::IsNearlyEqual(Other.RateScale, RateScale));
 	}
 
 	ENGINE_API float GetSamplePlayLength() const;
@@ -856,6 +859,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = InputInterpolation)
 	EPreferredTriangulationDirection PreferredTriangulationDirection = EPreferredTriangulationDirection::Tangential;
 
+	// Used to mirror any blend samples with bMirror set to true
+	UPROPERTY(Category=Mirroring, EditAnywhere)
+	TObjectPtr<UMirrorDataTable> MirrorDataTable = nullptr;
+	
 protected:
 
 	/**

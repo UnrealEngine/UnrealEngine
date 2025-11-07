@@ -203,6 +203,13 @@ void FBlendSampleDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBui
 			GET_MEMBER_NAME_CHECKED(FBlendSample, bIncludeInAnalyseAll), FBlendSample::StaticStruct());
 		CategoryBuilder.AddProperty(IncludeInAnalyseAllProperty);
 
+		TSharedPtr<IPropertyHandle> MirrorProperty = DetailBuilder.GetProperty(
+			GET_MEMBER_NAME_CHECKED(FBlendSample, bMirror), FBlendSample::StaticStruct());
+		IDetailPropertyRow& MirrorPropertyRow = CategoryBuilder.AddProperty(MirrorProperty);
+
+		TAttribute<bool> IsMirrorDataTableValid = TAttribute<bool>::CreateLambda([this]() { return BlendSpace->MirrorDataTable != nullptr; });
+		MirrorPropertyRow.EditCondition(IsMirrorDataTableValid, nullptr);
+		
 		bool bShowAnalysis = false;
 		bool bAnalyzed[3] = { false, false, false };
 		// Note that the analyzed position won't change whilst this menu is open, but the original value might.

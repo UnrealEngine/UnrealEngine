@@ -21,6 +21,8 @@
 #include "Logging/MessageLog.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectThreadContext.h"
+#include "Animation/MirrorDataTable.h"
+
 #if WITH_EDITOR
 #endif
 
@@ -1227,6 +1229,18 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 					ChildExtractionContext.CurrentTime = static_cast<double>(Time);
 					ChildExtractionContext.DeltaTimeRecord = BlendSampleDataCache[I].DeltaTimeRecord;
 					Sample.Animation->GetAnimationPose(ChildAnimationPoseData, ChildExtractionContext);
+
+					if (Sample.bMirror && MirrorDataTable)
+					{
+						// @todo: To improve performance, we need to have a mirror map per LOD to avoid computing every time.
+						TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseMirrorBones;
+						TCustomBoneIndexArray<FQuat, FCompactPoseBoneIndex> ComponentSpaceRefRotations;
+						MirrorDataTable->FillCompactPoseAndComponentRefRotations(ChildAnimationPoseData.GetPose().GetBoneContainer(), CompactPoseMirrorBones, ComponentSpaceRefRotations);
+					
+						FAnimationRuntime::MirrorPose(ChildAnimationPoseData.GetPose(), MirrorDataTable->MirrorAxis, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+						FAnimationRuntime::MirrorCurves(ChildAnimationPoseData.GetCurve(), *MirrorDataTable);
+						UE::Anim::Attributes::MirrorAttributes(ChildAnimationPoseData.GetAttributes(), *MirrorDataTable, CompactPoseMirrorBones);
+					}
 				}
 				else
 				{
@@ -1952,7 +1966,7 @@ void UBlendSpace::InitializePerBoneBlend()
 
 void UBlendSpace::TickFollowerSamples(
 	TArray<FBlendSampleData>& SampleDataList, const int32 HighestWeightIndex, FAnimAssetTickContext& Context, 
-	bool bResetMarkerDataOnFollowers, bool bLooping, const UMirrorDataTable* MirrorDataTable) const
+	bool bResetMarkerDataOnFollowers, bool bLooping, const UMirrorDataTable* InMirrorDataTable) const
 {
 	for (int32 SampleIndex = 0; SampleIndex < SampleDataList.Num(); ++SampleIndex)
 	{
@@ -1970,7 +1984,7 @@ void UBlendSpace::TickFollowerSamples(
 			{
 				Sample.Animation->TickByMarkerAsFollower(
 					SampleDataItem.MarkerTickRecord, Context.MarkerTickContext, SampleDataItem.Time, 
-					SampleDataItem.PreviousTime, Context.GetLeaderDelta(), bLooping, MirrorDataTable);
+					SampleDataItem.PreviousTime, Context.GetLeaderDelta(), bLooping, InMirrorDataTable);
 			}
 		}
 	}
