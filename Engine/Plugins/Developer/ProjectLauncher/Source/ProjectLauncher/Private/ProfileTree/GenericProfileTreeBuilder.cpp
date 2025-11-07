@@ -734,7 +734,7 @@ namespace ProjectLauncher
 		{
 			for (const FString& Platform : Profile->GetCookedPlatforms())
 			{
-				Platforms.Add(FModel::GetVanillaPlatformName(Platform));
+				Platforms.Add(FModel::GetPlatformNameWithFlavor(Platform));
 			}
 		}
 		else

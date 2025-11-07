@@ -246,6 +246,7 @@ namespace ProjectLauncher
 
 		/* Utility functions for resolving platform names */
 		static UE_API FString GetVanillaPlatformName(const FString& PlatformName);
+		static UE_API FString GetPlatformNameWithFlavor(const FString& PlatformName);
 		static UE_API FString GetBuildTargetPlatformName(const FString& PlatformName, const FTargetInfo& BuildTargetInfo);
 
 		/* Retrieve project settings from a project path or profile */

@@ -296,6 +296,30 @@ namespace ProjectLauncher
 		return PlatformName;
 	}
 
+	FString FModel::GetPlatformNameWithFlavor( const FString& PlatformName )
+	{
+		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*PlatformName);
+		if (PlatformInfo != nullptr && PlatformInfo->VanillaInfo != nullptr)
+		{
+			if (PlatformInfo->IsFlavor())
+			{
+				for (const PlatformInfo::FTargetPlatformInfo* PlatformFlavorInfo : PlatformInfo->VanillaInfo->Flavors)
+				{
+					if (PlatformFlavorInfo->PlatformFlavor == PlatformInfo->PlatformFlavor && PlatformFlavorInfo->PlatformType == EBuildTargetType::Game)
+					{
+						return PlatformFlavorInfo->Name.ToString();
+					}
+				}
+			}
+			else
+			{
+				return PlatformInfo->VanillaInfo->Name.ToString();
+			}
+		}
+
+		return PlatformName;
+	}
+
 	FString FModel::GetBuildTargetPlatformName( const FString& PlatformName, const FTargetInfo& BuildTargetInfo )
 	{
 		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = ProjectLauncher::FModel::GetPlatformInfo(*PlatformName, BuildTargetInfo);
