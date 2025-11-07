@@ -48,7 +48,7 @@ struct FAnimNextBlendSmootherTraitSharedData : public FAnimNextBlendSmootherCore
 
 	/** What type of blend equation to use when converting the time elapsed into a blend weight. */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
-	EAlphaBlendOption BlendType = EAlphaBlendOption::Linear;
+	EAlphaBlendOption BlendType = UE::Anim::DefaultBlendOption;
 
 	/** Custom curve to use when the Custom blend type is used. */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
