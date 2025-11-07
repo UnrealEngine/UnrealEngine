@@ -536,7 +536,10 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 					DefaultValue = TEXT("None");
 				}
 			}
-			InSettings.AddDiscoveredType(InSettings.Registry->GetTypeIndexFromCPPType_NoLock(Argument->Type));
+			if (Argument)
+			{
+				InSettings.AddDiscoveredType(InSettings.Registry->GetTypeIndexFromCPPType_NoLock(Argument->Type));
+			}
 		}
 
 		TSharedPtr<FJsonObject> ArgumentJsonObject = MakeShared<FJsonObject>();
