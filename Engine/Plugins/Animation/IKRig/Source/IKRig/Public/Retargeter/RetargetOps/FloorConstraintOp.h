@@ -252,10 +252,10 @@ struct FFootConstraint
 	// constants
 	bool bReadyToRun = false;
 	int32 AnkleBoneIndex = INDEX_NONE;
-	TStaticArray<FVector, Count> PointsOrig;
+	FVector PointsOrig[Count] = {};
 
 	// updated every frame
-	TStaticArray<FVector, Count> Points;
+	FVector Points[Count] = {};
 	FTransform CurrentAnkleGlobal;
 
 	void Initialize(
@@ -271,7 +271,7 @@ struct FFootConstraint
 	
 	void UpdateBasePoints(const TArray<FTransform>& InGlobalPose, const FIKRigGoal* InGoal);
 	
-	int32 GetIndexOfLowestPoint();
+	static int32 GetIndexOfLowestPoint(const FVector* InPoints);
 };
 
 struct FFloorConstraint

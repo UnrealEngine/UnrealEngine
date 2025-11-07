@@ -215,14 +215,14 @@ void FFootConstraint::UpdateBasePoints(const TArray<FTransform>& InGlobalPose, c
 	Points[RearLateral] = CurrentAnkleGlobal.TransformPosition(PointsOrig[RearLateral]);
 }
 
-int32 FFootConstraint::GetIndexOfLowestPoint()
+int32 FFootConstraint::GetIndexOfLowestPoint(const FVector* InPoints)
 {
 	int32 MinIndex = 0;
 	float MinValue = TNumericLimits<float>::Max();
 
-	for (int32 i=0; i<Points.Num(); ++i)
+	for (int32 i = 0; i <= Count; ++i)
 	{
-		const float Z = Points[i].Z;
+		const float Z = InPoints[i].Z;
 		if (Z < MinValue)
 		{
 			MinValue = Z;
@@ -477,7 +477,7 @@ void FFootConstraint::Run(
 {
 	// calc vertical delta to push all base points above the floor
 	UpdateBasePoints(OutTargetGlobalPose, &InOutGoal);
-	const int32 LowestBasePointIndex = GetIndexOfLowestPoint();
+	const int32 LowestBasePointIndex = GetIndexOfLowestPoint(Points);
 	const double BaseHeight = Points[LowestBasePointIndex].Z;
 	const double BaseDelta = (BaseHeight < 0.0f ? FMath::Abs(BaseHeight) : 0.0) * InSettings.Alpha;
 	
