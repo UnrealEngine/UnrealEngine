@@ -143,8 +143,8 @@ void FDataflowFloatVolume::VolumeToSpheres(
 	const float InMaxRadius,
 	const float InIsoValue,
 	const int32 InInstanceCount,
-	TArray<FVector>& SphereCenters,
-	TArray<float>& SphereRadii) const
+	TArray<FVector>& OutSphereCenters,
+	TArray<float>& OutSphereRadii) const
 {
 	using namespace UE::DataflowVolume::Private;
 
@@ -158,8 +158,48 @@ void FDataflowFloatVolume::VolumeToSpheres(
 			InMaxRadius,
 			InIsoValue,
 			InInstanceCount,
-			SphereCenters,
-			SphereRadii);
+			OutSphereCenters,
+			OutSphereRadii);
+	}
+}
+
+/* --------------------------------------------------------------------------------------------------------------- */
+
+void FDataflowFloatVolume::VolumeToSpheresImproved(
+	const int32 InMinSphereCount,
+	const int32 InMaxSphereCount,
+	const bool InOverlapping,
+	const float InMinRadius,
+	const float InMaxRadius,
+	const float InIsoValue,
+	const int32 InInstanceCount,
+	const int32 InRandomSeed,
+	const EDataflowVolumeScatterType InScatterType,
+	const float InSpread,
+	const float InMinNumberOfPointsPerVoxel,
+	const float InMaxNumberOfPointsPerVoxel,
+	TArray<FVector>& OutSphereCenters,
+	TArray<float>& OutSphereRadii) const
+{
+	using namespace UE::DataflowVolume::Private;
+
+	if (TSharedPtr<const FDataflowFloatVolumeImpl> FloatVolumeImpl = GetFloatVolumeImpl())
+	{
+		FloatVolumeImpl->VolumeToSpheresImproved(
+			InMinSphereCount,
+			InMaxSphereCount,
+			InOverlapping,
+			InMinRadius,
+			InMaxRadius,
+			InIsoValue,
+			InInstanceCount,
+			InRandomSeed,
+			InScatterType,
+			InSpread,
+			InMinNumberOfPointsPerVoxel,
+			InMaxNumberOfPointsPerVoxel,
+			OutSphereCenters,
+			OutSphereRadii);
 	}
 }
 

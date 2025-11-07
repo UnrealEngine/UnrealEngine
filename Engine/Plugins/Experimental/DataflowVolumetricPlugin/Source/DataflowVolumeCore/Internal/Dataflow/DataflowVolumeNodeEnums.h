@@ -168,3 +168,13 @@ enum class EDataflowVolumeAnalysisOutputName : uint8
 	AppendOperationName UMETA(DisplayName = "Append Operation Name"),
 	CustomName UMETA(DisplayName = "Custom Name"),
 };
+
+UENUM(BlueprintType)
+enum class EDataflowVolumeScatterType : uint8
+{
+	Uniform UMETA(DisplayName = "Uniform"),
+	DenseUniform UMETA(DisplayName = "Dense Uniform"),
+	NonUniform UMETA(DisplayName = "Non Uniform")
+};
+
+

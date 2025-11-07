@@ -63,7 +63,7 @@ public:
 		const float InIsoValue,
 		FDataflowIntVolume& OutFaceIndexVolume);
 
-	/** Compute sphere packing in an SDF volume */
+	/** Compute sphere packing in an SDF volume using original algorithm */
 	DATAFLOWVOLUMECORE_API void VolumeToSpheres(
 		const int32 InMinSphereCount,
 		const int32 InMaxSphereCount,
@@ -72,8 +72,25 @@ public:
 		const float InMaxRadius,
 		const float InIsoValue,
 		const int32 InInstanceCount,
-		TArray<FVector>& SphereCenters,
-		TArray<float>& SphereRadii) const;
+		TArray<FVector>& OutSphereCenters,
+		TArray<float>& OutSphereRadii) const;
+
+	/** Compute sphere packing in an SDF volume using improved algorithm */
+	DATAFLOWVOLUMECORE_API void VolumeToSpheresImproved(
+		const int32 InMinSphereCount,
+		const int32 InMaxSphereCount,
+		const bool InOverlapping,
+		const float InMinRadius,
+		const float InMaxRadius,
+		const float InIsoValue,
+		const int32 InInstanceCount,
+		const int32 InRandomSeed,
+		const EDataflowVolumeScatterType InScatterType,
+		const float InSpread,
+		const float InMinNumberOfPointsPerVoxel,
+		const float InMaxNumberOfPointsPerVoxel,
+		TArray<FVector>& OutSphereCenters,
+		TArray<float>& OutSphereRadii) const;
 
 	/** Convert SDF to Fog Volume */
 	DATAFLOWVOLUMECORE_API FDataflowFloatVolume CovertSDFToFogVolume(const bool InPruneTolerance, const float InTolerance, const bool InFloodFillOutput, const bool InActivateInteriror) const;

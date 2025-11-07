@@ -10,6 +10,8 @@
 #include "Dataflow/DataflowVolumeAnyType.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowColorRamp.h"
+#include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowTerminalNode.h"
 
 #include "DataflowVolumeNodes.generated.h"
 
@@ -293,7 +295,7 @@ public:
 
 /**
  *
- * Fill an SDF/Fog volume with spheres
+ * Fill an SDF/Fog volume with spheres, using the original algorithm
  *
  */
 USTRUCT(meta = (Experimental, DataflowVolume))
@@ -358,6 +360,93 @@ private:
 
 public:
 	FVolumeToSpheresDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ *
+ * Fill an SDF/Fog volume with spheres, using the improved algorithm
+ *
+ */
+USTRUCT(meta = (Experimental, DataflowVolume))
+struct FVolumeToSpheresDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FVolumeToSpheresDataflowNode_v2, "VolumeToSpheres", "Volume|Utilities", "")
+
+private:
+	/** Float volume */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowFloatVolume FloatVolume;
+
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, DisplayName = "Minimum Sphere Count"));
+	int32 MinSphereCount = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, DisplayName = "Maximum Sphere Count"));
+	int32 MaxSphereCount = 50;
+
+	UPROPERTY(EditAnywhere, Category = "Spheres");
+	bool bOverlapping = false;
+
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, DisplayName = "Minimum Radius", ClampMin = 0.001f));
+	float MinRadius = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, DisplayName = "Maximum Radius", ClampMin = 0.001f));
+	float MaxRadius = 1000.f;
+
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput));
+	float IsoValue = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, ClampMin = 1));
+	int32 InstanceCount = 10000;
+
+	UPROPERTY(EditAnywhere, Category = "Scatter")
+	EDataflowVolumeScatterType ScatterType = EDataflowVolumeScatterType::Uniform;
+
+	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput));
+	int32 RandomSeed = 0;
+
+	/** */
+	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, ClampMin = 0, ClampMax = 1));
+	float Spread = 1.f;
+
+	/** Minimum for the random range */
+	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, ClampMin = 0, EditCondition = "ScatterType != EDataflowVolumeScatterType::Uniform", EditConditionHides));
+	float MinNumberOfPointsPerVoxel = 1.f;
+
+	/** Maximum for the random range */
+	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, ClampMin = 0, EditCondition = "ScatterType != EDataflowVolumeScatterType::Uniform", EditConditionHides));
+	float MaxNumberOfPointsPerVoxel = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	bool bDrawSpheres = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	bool bDrawSphereCenters = false;
+
+	/**  */
+	UPROPERTY(meta = (DataflowOutput))
+	FManagedArrayCollection Collection;
+
+	/**  */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FSphere> Spheres;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override
+	{
+		return true;
+	}
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+public:
+	FVolumeToSpheresDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 /**

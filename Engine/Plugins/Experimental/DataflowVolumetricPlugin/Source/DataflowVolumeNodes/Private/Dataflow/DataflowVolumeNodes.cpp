@@ -31,6 +31,7 @@ namespace UE::Dataflow
 		// Convert
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToVolumeDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVolumeToSpheresDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVolumeToSpheresDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertVolumeDataflowNode);
 
 		// Scatter
@@ -650,6 +651,204 @@ void FVolumeToSpheresDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, ID
 				MinRad,
 				MaxRad,
 				MeanRad);
+		}
+
+		// ------------------------------------------------------------------------------------------------------
+		// Overlay
+		TArray<FString> OverlayStrArr;
+		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
+		OverlayStrArr.Add(OverlayEvaluateResultString);
+		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
+		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
+		// ------------------------------------------------------------------------------------------------------
+	}
+}
+#endif
+
+/* --------------------------------------------------------------------------------------------- */
+
+FVolumeToSpheresDataflowNode_v2::FVolumeToSpheresDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&FloatVolume);
+	RegisterInputConnection(&MinSphereCount).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxSphereCount).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&IsoValue).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&InstanceCount).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RandomSeed).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&Spread).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinNumberOfPointsPerVoxel).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxNumberOfPointsPerVoxel).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Collection);
+	RegisterOutputConnection(&Spheres);
+
+	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
+	DebugDrawRenderSettings.bTranslucent = false;
+	DebugDrawRenderSettings.Color = FLinearColor::Blue;
+	DebugDrawRenderSettings.LineWidthMultiplier = 1.5f;
+}
+
+void FVolumeToSpheresDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection) || Out->IsA(&Spheres))
+	{
+		if (IsConnected(&FloatVolume))
+		{
+			const FDataflowFloatVolume& InFloatVolume = GetValue(Context, &FloatVolume);
+			const int32 InMinSphereCount = GetValue(Context, &MinSphereCount);
+			const int32 InMaxSphereCount = GetValue(Context, &MaxSphereCount);
+			const float InMinRadius = GetValue(Context, &MinRadius);
+			const float InMaxRadius = GetValue(Context, &MaxRadius);
+			const float InIsoValue = GetValue(Context, &IsoValue);
+			const int32 InInstanceCount = GetValue(Context, &InstanceCount);
+			const int32 InRandomSeed = GetValue(Context, &RandomSeed);
+			const float InSpread = GetValue(Context, &Spread);
+			const float InMinNumberOfPointsPerVoxel = GetValue(Context, &MinNumberOfPointsPerVoxel);
+			const float InMaxNumberOfPointsPerVoxel = GetValue(Context, &MaxNumberOfPointsPerVoxel);
+
+			TArray<FVector> OutSphereCenters;
+			TArray<float> OutSphereRadii;
+
+			// Compute sphere packing
+			InFloatVolume.VolumeToSpheresImproved(
+				InMinSphereCount,
+				InMaxSphereCount,
+				bOverlapping,
+				InMinRadius,
+				InMaxRadius,
+				InIsoValue,
+				InInstanceCount,
+				InRandomSeed,
+				ScatterType,
+				InSpread,
+				InMinNumberOfPointsPerVoxel,
+				InMaxNumberOfPointsPerVoxel,
+				OutSphereCenters,
+				OutSphereRadii);
+
+			// Add spheres to OutCollection
+			FManagedArrayCollection OutCollection;
+
+			const int32 NumSpheresFromSDF = OutSphereCenters.Num();
+
+			if (NumSpheresFromSDF > 0)
+			{
+				// Add new element to groups
+				static const FName SpheresGroup = "Spheres";
+
+				const int32 NumTransforms = OutCollection.NumElements(FGeometryCollection::TransformGroup);
+				const int32 NumSpheres = OutCollection.NumElements(SpheresGroup);
+
+				OutCollection.AddElements(1, FGeometryCollection::TransformGroup);
+				OutCollection.AddElements(NumSpheresFromSDF, SpheresGroup);
+
+				TManagedArray<FTransform>& Transform = OutCollection.AddAttribute<FTransform>("Transform", FGeometryCollection::TransformGroup);
+				TManagedArray<FString>& BoneName = OutCollection.AddAttribute<FString>("BoneName", FGeometryCollection::TransformGroup);
+				TManagedArray<FLinearColor>& BoneColor = OutCollection.AddAttribute<FLinearColor>("BoneColor", FGeometryCollection::TransformGroup);
+				TManagedArray<int32>& Parent = OutCollection.AddAttribute<int32>("Parent", FGeometryCollection::TransformGroup);
+				TManagedArray<TSet<int32>>& Children = OutCollection.AddAttribute<TSet<int32>>("Children", FGeometryCollection::TransformGroup);
+				TManagedArray<int32>& TransformToSphereIndex = OutCollection.AddAttribute<int32>("TransformToSphereIndex", FGeometryCollection::TransformGroup);
+				TManagedArray<int32>& BoneMap = OutCollection.AddAttribute<int32>("BoneMap", SpheresGroup);
+				TManagedArray<int32>& TransformIndex = OutCollection.AddAttribute<int32>("TransformIndex", SpheresGroup);
+				TManagedArray<FVector3f>& Center = OutCollection.AddAttribute<FVector3f>("Center", SpheresGroup);
+				TManagedArray<float>& Radius = OutCollection.AddAttribute<float>("Radius", SpheresGroup);
+
+				Transform[NumTransforms] = FTransform::Identity;
+				BoneName[NumTransforms] = FString(TEXT("Spheres"));
+				BoneColor[NumTransforms] = FLinearColor(0.02f, 0.01f, 0.1f, 1.0f);
+				Parent[NumTransforms] = -1;
+				Children[NumTransforms] = TSet<int32>();
+				TransformToSphereIndex[NumTransforms] = NumSpheres;
+
+				TArray<FSphere> OutSpheres; OutSpheres.AddUninitialized(NumSpheresFromSDF);
+
+				for (int32 Idx = 0; Idx < NumSpheresFromSDF; ++Idx)
+				{
+					Center[NumSpheres + Idx] = (FVector3f)OutSphereCenters[Idx];
+					Radius[NumSpheres + Idx] = OutSphereRadii[Idx];
+
+					OutSpheres[Idx].Center = OutSphereCenters[Idx];
+					OutSpheres[Idx].W = OutSphereRadii[Idx];
+				}
+
+				TransformIndex[NumSpheres] = NumTransforms;
+
+				SetValue(Context, MoveTemp(OutCollection), &Collection);
+				SetValue(Context, MoveTemp(OutSpheres), &Spheres);
+
+				return;
+			}
+		}
+
+		SetValue(Context, FManagedArrayCollection(), &Collection);
+		SetValue(Context, TArray<FSphere>(), &Spheres);
+	}
+}
+
+#if WITH_EDITOR
+bool FVolumeToSpheresDataflowNode_v2::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FVolumeToSpheresDataflowNode_v2::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Dataflow::Overlay;
+
+	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
+	{
+		FString OverlayEvaluateResultString;
+
+		const FDataflowOutput* SpheresOutput = FindOutput(&Spheres);
+		if (SpheresOutput)
+		{
+			const TArray<FSphere>& OutSpheres = SpheresOutput->GetValue(Context, Spheres);
+			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
+
+			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
+
+			float MinRad = FLT_MAX, MaxRad = -FLT_MAX, SumRad = 0;
+			for (const FSphere& Sphere : OutSpheres)
+			{
+				if (Sphere.W < MinRad)
+				{
+					MinRad = Sphere.W;
+				}
+				if (Sphere.W > MaxRad)
+				{
+					MaxRad = Sphere.W;
+				}
+
+				SumRad += Sphere.W;
+
+				if (bDrawSphereCenters)
+				{
+					DataflowRenderingInterface.DrawPoint(Sphere.Center);
+				}
+
+				if (bDrawSpheres)
+				{
+					DataflowRenderingInterface.DrawSphere(Sphere.Center, Sphere.W);
+				}
+			}
+
+			if (OutSpheres.Num())
+			{
+				const int32 NumSpheres = OutSpheres.Num();
+				const float MeanRad = SumRad / (float)NumSpheres;
+
+				OverlayEvaluateResultString.Appendf(TEXT("Number of Spheres: %d\nMin radius: %3.3f\nMax radius: %3.3f\nMedian radius: %3.3f\n"),
+					NumSpheres,
+					MinRad,
+					MaxRad,
+					MeanRad);
+			}
+			else
+			{
+				OverlayEvaluateResultString.Appendf(TEXT("Number of Spheres: 0\nMin radius: 0.000\nMax radius: 0.000\nMedian radius: 0.000\n"));
+			}
 		}
 
 		// ------------------------------------------------------------------------------------------------------

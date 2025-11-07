@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowIntVolumeImpl.h"
 #include "Dataflow/DataflowBoolVolumeImpl.h"
 #include "Dataflow/DataflowVolumeUtils.h"
+#include "Dataflow/DataflowVolumeAlgo.h"
 #include "Engine/VolumeTexture.h"
 
 namespace UE::DataflowVolume::Private
@@ -308,8 +309,8 @@ namespace UE::DataflowVolume::Private
 		float InMaxRadius,
 		const float InIsoValue,
 		const int32 InInstanceCount,
-		TArray<FVector>& SphereCenters,
-		TArray<float>& SphereRadii) const
+		TArray<FVector>& OutSphereCenters,
+		TArray<float>& OutSphereRadii) const
 	{
 		if (FloatGrid)
 		{
@@ -326,13 +327,57 @@ namespace UE::DataflowVolume::Private
 				Spheres, SphereCount, InOverlapping, InMinRadius, InMaxRadius, InIsoValue, InInstanceCount);
 
 			const int32 NumSpheres = Spheres.size();
-			SphereCenters.AddUninitialized(NumSpheres);
-			SphereRadii.AddUninitialized(NumSpheres);
+			OutSphereCenters.AddUninitialized(NumSpheres);
+			OutSphereRadii.AddUninitialized(NumSpheres);
 
 			for (int32 Idx = 0; Idx < NumSpheres; ++Idx)
 			{
-				SphereCenters[Idx] = FVector(Spheres[Idx].x(), Spheres[Idx].y(), Spheres[Idx].z());
-				SphereRadii[Idx] = Spheres[Idx].w();
+				OutSphereCenters[Idx] = FVector(Spheres[Idx].x(), Spheres[Idx].y(), Spheres[Idx].z());
+				OutSphereRadii[Idx] = Spheres[Idx].w();
+			}
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	void FDataflowFloatVolumeImpl::VolumeToSpheresImproved(const int32 InMinSphereCount,
+		const int32 InMaxSphereCount,
+		const bool InOverlapping,
+		const float InMinRadius,
+		float InMaxRadius,
+		const float InIsoValue,
+		const int32 InInstanceCount,
+		const int32 InRandomSeed,
+		const EDataflowVolumeScatterType InScatterType,
+		const float InSpread,
+		const float InMinNumberOfPointsPerVoxel,
+		const float InMaxNumberOfPointsPerVoxel,
+		TArray<FVector>& OutSphereCenters,
+		TArray<float>& OutSphereRadii) const
+	{
+		if (FloatGrid)
+		{
+			openvdb::FloatGrid::ConstPtr GridPtr = openvdb::gridConstPtrCast<openvdb::FloatGrid>(FloatGrid);
+
+			std::vector<openvdb::Vec4s> Spheres;
+			const openvdb::Vec2i SphereCount(InMinSphereCount, InMaxSphereCount);
+			if (InMaxRadius <= InMinRadius)
+			{
+				InMaxRadius = InMinRadius + (float)1e-5;
+			}
+
+			FillWithSpheres(*GridPtr,
+				Spheres, SphereCount, InOverlapping, InMinRadius, InMaxRadius, 
+				InIsoValue, InInstanceCount, InRandomSeed, InScatterType, InSpread, InMinNumberOfPointsPerVoxel, InMaxNumberOfPointsPerVoxel);
+
+			const int32 NumSpheres = Spheres.size();
+			OutSphereCenters.AddUninitialized(NumSpheres);
+			OutSphereRadii.AddUninitialized(NumSpheres);
+
+			for (int32 Idx = 0; Idx < NumSpheres; ++Idx)
+			{
+				OutSphereCenters[Idx] = FVector(Spheres[Idx].x(), Spheres[Idx].y(), Spheres[Idx].z());
+				OutSphereRadii[Idx] = Spheres[Idx].w();
 			}
 		}
 	}

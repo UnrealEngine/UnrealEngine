@@ -82,8 +82,23 @@ namespace UE::DataflowVolume::Private
 			float InMaxRadius,
 			const float InIsoValue,
 			const int32 InInstanceCount,
-			TArray<FVector>& SphereCenters,
-			TArray<float>& SphereRadii) const;
+			TArray<FVector>& OutSphereCenters,
+			TArray<float>& OutSphereRadii) const;
+
+		void VolumeToSpheresImproved(const int32 InMinSphereCount,
+			const int32 InMaxSphereCount,
+			const bool InOverlapping,
+			const float InMinRadius,
+			float InMaxRadius,
+			const float InIsoValue,
+			const int32 InInstanceCount,
+			const int32 InRandomSeed,
+			const EDataflowVolumeScatterType InScatterType,
+			const float InSpread,
+			const float InMinNumberOfPointsPerVoxel,
+			const float InMaxNumberOfPointsPerVoxel,
+			TArray<FVector>& OutSphereCenters,
+			TArray<float>& OutSphereRadii) const;
 
 		TSharedPtr<FDataflowFloatVolumeImpl> CovertSDFToFogVolume(
 			const bool InPruneTolerance,
