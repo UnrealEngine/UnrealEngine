@@ -6,6 +6,9 @@
 #include "Misc/Paths.h"
 #include "Misc/UProjectInfo.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "ProjectDescriptor.h"
+#include "Interfaces/IProjectManager.h"
 
 #if PLATFORM_WINDOWS
 #include "Internationalization/Regex.h"
@@ -23,7 +26,7 @@ namespace
 
 static FString MakePath(const FString& InPath)
 {
-	return TEXT("\"") + InPath + TEXT("\""); 
+	return TEXT("\"") + InPath.ReplaceQuotesWithEscapedQuotes() + TEXT("\""); 
 }
 
 FString FVisualStudioCodeSourceCodeAccessor::GetSolutionPath() const
@@ -32,19 +35,28 @@ FString FVisualStudioCodeSourceCodeAccessor::GetSolutionPath() const
 
 	if (IsInGameThread())
 	{
-		CachedSolutionPath = FPaths::ProjectDir();
+		FString PrimaryProjectPath;
+		if (!FFileHelper::LoadFileToString(PrimaryProjectPath, *(FPaths::EngineIntermediateDir() / TEXT("ProjectFiles") / TEXT("PrimaryProjectPath.txt"))) || 
+			(PrimaryProjectPath.TrimStartAndEndInline(), PrimaryProjectPath.IsEmpty()))
+		{
+			const FProjectDescriptor* CurrentProject = IProjectManager::Get().GetCurrentProject();
+			const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 
-		if (!FUProjectDictionary::GetDefault().IsForeignProject(CachedSolutionPath))
-		{
-			CachedSolutionPath = FPaths::Combine(FPaths::RootDir(), FString("UE5") + GVSCodeWorkspaceExtension);
-		}
-		else
-		{
-			FString BaseName = FApp::HasProjectName() ? FApp::GetProjectName() : FPaths::GetBaseFilename(CachedSolutionPath);
-			CachedSolutionPath = FPaths::Combine(CachedSolutionPath, BaseName + GVSCodeWorkspaceExtension);
-		}
+			if ((CurrentProject == nullptr || CurrentProject->Modules.Num() == 0) || !FUProjectDictionary::GetDefault().IsForeignProject(ProjectDir))
+			{
+				PrimaryProjectPath = FPaths::RootDir() / TEXT("UE5");
+			}
+			else
+			{
+				const FString BaseName = FApp::HasProjectName() ? FApp::GetProjectName() : FPaths::GetBaseFilename(ProjectDir);
+				PrimaryProjectPath = ProjectDir / BaseName;
+			}
+		}	
+
+		CachedSolutionPath = PrimaryProjectPath + GVSCodeWorkspaceExtension;
+		FPaths::NormalizeFilename(CachedSolutionPath);			
 	}
-
+	
 	return CachedSolutionPath;
 }
 
