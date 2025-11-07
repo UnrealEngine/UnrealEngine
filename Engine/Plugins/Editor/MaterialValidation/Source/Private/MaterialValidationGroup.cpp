@@ -17,6 +17,8 @@ struct FMaterialValidationGroupObjectVersion
 		BeforeCustomVersionWasAdded = 0,
 		// Added base material overrides into permutation hash calculation.
 		UpdatedPermutationHash,
+		// Refined base material overrides to those that are relevant for shader permutations.
+		UpdatedPermutationHash2,
 
 		// New versions can be added above this line.
 		VersionPlusOne,
@@ -37,7 +39,7 @@ void UMaterialValidationGroup::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FMaterialValidationGroupObjectVersion::GUID);
 
-	if (Ar.IsLoading() && Ar.CustomVer(FMaterialValidationGroupObjectVersion::GUID) < FMaterialValidationGroupObjectVersion::UpdatedPermutationHash)
+	if (Ar.IsLoading() && Ar.CustomVer(FMaterialValidationGroupObjectVersion::GUID) < FMaterialValidationGroupObjectVersion::UpdatedPermutationHash2)
 	{
 		// Clear invalidated data.
 		Materials.Reset();
