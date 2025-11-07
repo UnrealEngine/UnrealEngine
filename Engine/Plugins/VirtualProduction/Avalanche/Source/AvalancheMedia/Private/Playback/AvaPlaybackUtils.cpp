@@ -259,6 +259,7 @@ namespace UE::AvaPlayback::Utils
 			StreamableAsset->StreamIn(FStreamableRenderResourceState::MAX_LOD_COUNT, bHighPriority);
 
 			PendingStreamingAssets.Add(StreamableAsset);
+			bWaitForStreamingAssets = true;
 		}
 	}
 
@@ -308,8 +309,10 @@ namespace UE::AvaPlayback::Utils
 			return false;
 		}
 
-		bool bFinishedCompilation = true;
-		if (GShaderCompilingManager)
+		bool bIsCompilationComplete = true;
+
+		// Only wait for compilation if there were streaming assets that were added
+		if (bWaitForStreamingAssets && GShaderCompilingManager)
 		{
 			if (GShaderCompilingManager->IsCompiling())
 			{
@@ -317,10 +320,11 @@ namespace UE::AvaPlayback::Utils
 				constexpr bool bBlockOnGlobalShaderCompletion = false;
 				GShaderCompilingManager->ProcessAsyncResults(bLimitExecutionTime, bBlockOnGlobalShaderCompletion);
 
-				bFinishedCompilation = false;
+				bIsCompilationComplete = false;
 			}
 		}
-		return bFinishedCompilation;
+
+		return bIsCompilationComplete;
 	}
 
 	void FAsyncAssetLoader::CleanupStreamingAssets() const

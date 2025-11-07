@@ -92,6 +92,23 @@ namespace UE::AvaMedia::Rundown::PageTransition::Private
 		}
 		return nullptr;
 	}
+
+	bool HasLocalPlayable(TNotNull<const UAvaRundownPagePlayer*> InPlayer)
+	{
+		// Check if at least one playable is local
+		const int32 NumInstancePlayers = InPlayer->GetNumInstancePlayers();
+		for (int32 InstancePlayerIndex = 0; InstancePlayerIndex < NumInstancePlayers; ++InstancePlayerIndex)
+		{
+			if (const UAvaPlayable* Playable = GetPlayable(InPlayer, InstancePlayerIndex))
+			{
+				if (!Playable->IsRemoteProxy())
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 }
 
 UAvaRundownPageTransition* UAvaRundownPageTransition::MakeNew(UAvaRundown* InRundown)
@@ -190,11 +207,17 @@ bool UAvaRundownPageTransition::CanStart(bool& bOutShouldDiscard)
 		TSet<FSoftObjectPath> Assets;
 		for (const TWeakObjectPtr<UAvaRundownPagePlayer>& PlayerWeak : EnterPlayersWeak)
 		{
-			if (const UAvaRundownPagePlayer* Player = PlayerWeak.Get())
+			const UAvaRundownPagePlayer* Player = PlayerWeak.Get();
+
+			// Only collect references and assets if there is at least one playable that isn't remote.
+			// If all playables are remote, no loading needs to take place locally.
+			if (Player && HasLocalPlayable(Player))
 			{
-				const TSharedPtr<FAvaPlayableRemoteControlValues> Values = GetRemoteControlValues(Player);
-				FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->ControllerValues, Assets);
-				FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->EntityValues, Assets);
+				if (const TSharedPtr<const FAvaPlayableRemoteControlValues> Values = GetRemoteControlValues(Player))
+				{
+					FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->ControllerValues, Assets);
+					FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->EntityValues, Assets);
+				}
 			}
 		}
 		AsyncAssetLoader->BeginLoadingAssets(Assets.Array());

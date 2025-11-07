@@ -58,10 +58,9 @@ namespace UE::AvaPlaybackServerTransition::Private
 		return nullptr;
 	}
 
-	
 	// Check if the given set of playback instances are preventing the start of the transition.
 	bool CanStartTransition(const UAvaPlaybackServerTransition* InTransition,
-		const TArray<TWeakPtr<FAvaPlaybackInstance>>& InPlaybackInstancesWeak, bool& bOutShouldDiscard)
+		const TArray<TWeakPtr<FAvaPlaybackInstance>>& InPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole InEntryRole, bool& bOutShouldDiscard)
 	{
 		using namespace UE::AvaPlayback::Utils;
 		for (const TWeakPtr<FAvaPlaybackInstance>& InstanceWeak : InPlaybackInstancesWeak)
@@ -118,7 +117,9 @@ namespace UE::AvaPlaybackServerTransition::Private
 				return false;
 			}
 
-			if (!Playable->IsReadyToPlay())
+			// Only check ready to play for enter playables,
+			// as these are the ones that could be introducing a new asset to prepare
+			if (InEntryRole == EAvaPlayableTransitionEntryRole::Enter && !Playable->IsReadyToPlay())
 			{
 				// Keep the command in the queue for next tick.
 				bOutShouldDiscard = false;
@@ -305,7 +306,7 @@ bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard)
 		AsyncAssetLoader->BeginLoadingAssets(Assets.Array());
 	}
 
-	if (!CanStartTransition(this, EnterPlaybackInstancesWeak, bOutShouldDiscard))
+	if (!CanStartTransition(this, EnterPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole::Enter, bOutShouldDiscard))
 	{
 		return false;
 	}
@@ -313,12 +314,12 @@ bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard)
 	// Note: need to check the "non-entering" instances too in case the playback commands got delayed
 	// causing playables to also need loading/recovering.
 	
-	if (!CanStartTransition(this, PlayingPlaybackInstancesWeak, bOutShouldDiscard))
+	if (!CanStartTransition(this, PlayingPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole::Playing, bOutShouldDiscard))
 	{
 		return false;
 	}
 
-	if (!CanStartTransition(this, ExitPlaybackInstancesWeak, bOutShouldDiscard))
+	if (!CanStartTransition(this, ExitPlaybackInstancesWeak, EAvaPlayableTransitionEntryRole::Exit, bOutShouldDiscard))
 	{
 		return false;
 	}

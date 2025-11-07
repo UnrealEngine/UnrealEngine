@@ -124,7 +124,7 @@ public:
 	 */
 	virtual bool IsReadyToPlay() const
 	{
-		return false;
+		return true;
 	}
 
 	/**

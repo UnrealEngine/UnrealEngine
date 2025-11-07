@@ -98,5 +98,6 @@ namespace UE::AvaPlayback::Utils
 	private:
 		TSet<FSoftObjectPath> PendingAssets;
 		mutable TArray<TObjectPtr<UStreamableRenderAsset>> PendingStreamingAssets;
+		bool bWaitForStreamingAssets = false;
 	};
 }
