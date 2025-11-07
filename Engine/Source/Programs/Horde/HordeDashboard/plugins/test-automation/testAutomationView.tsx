@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton, TooltipHost, DirectionalHint } from "@fluentui/react";
+import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton, TooltipHost, DirectionalHint, PivotItem, Pivot } from "@fluentui/react";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
@@ -16,6 +16,7 @@ import { JobStepTestDataItem } from "./api";
 
 import { TestDataV2 } from "./testDataV2Fetcher";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
+import { TestAutomationHealth } from "./testAutomationHealth";
 
 const handler = new TestDataHandler();
 
@@ -253,6 +254,8 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     handler.subscribeToFilter();
     const filterMetaKeys = handler.filterState.metadata?.keys().toArray().sort((a, b) => a.localeCompare(b)) ?? [];
 
+    const view = (handler.getSearchParam("view") as string | undefined) ?? "0";
+
     const [metaKeys, setMetaKeys] = useState<string[]>(filterMetaKeys);
     const { hordeClasses } = getHordeStyling();
 
@@ -273,32 +276,41 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
         }
     }, [handler.searchUpdated]);
 
-   return <Stack style={{ width: 300, paddingRight: 18 }}>
-            <Stack className={hordeClasses.modal}>
-                <Stack key="chooser_stream">
-                    <StreamChooser />
-                </Stack>
-                <Stack key="chooser_test">
-                    <TestChooser />
-                </Stack>
-                <Stack key="chooser_tag">
-                    <TagChooser />
-                </Stack>
-                {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
-                <Stack>
-                    <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
-                </Stack>
-            </Stack>
+   return <Stack style={{ width: 300, paddingRight: 18 }} className={hordeClasses.modal}>
+            <Pivot selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? "0")}}>
+                <PivotItem headerText="Summary" itemKey="0">
+                    <Stack key="chooser_stream">
+                        <StreamChooser />
+                    </Stack>
+                    <Stack key="chooser_test">
+                        <TestChooser />
+                    </Stack>
+                    <Stack key="chooser_tag">
+                        <TagChooser />
+                    </Stack>
+                    {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
+                    <Stack>
+                        <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
+                    </Stack>
+                </PivotItem>
+                <PivotItem headerText="Health" itemKey="1">
+                    <Stack key="chooser_stream">
+                        <StreamChooser />
+                    </Stack>
+                    <Stack key="chooser_test">
+                        <TestChooser />
+                    </Stack>
+                    <Stack key="chooser_tag">
+                        <TagChooser />
+                    </Stack>
+                    {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
+                    <Stack>
+                        <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
+                    </Stack>
+                </PivotItem>
+            </Pivot>
         </Stack>
 });
-
-const TestAutomationSummary: React.FC = () => {
-
-    return <Stack tokens={{ childrenGap: 24 }}>
-                <TestSummary handler={handler} />
-                {/** Additional or alternate view could be implemented here */}
-            </Stack>
-}
 
 const TestAutomationPanel: React.FC = observer(() => {
 
@@ -316,6 +328,7 @@ const TestAutomationPanel: React.FC = observer(() => {
     }
 
     const status = handler.filteredTests;
+    const view = handler.getSearchParam("view") as string | undefined ?? "0";
 
     return <Stack grow>
                 { !status.length &&
@@ -323,8 +336,11 @@ const TestAutomationPanel: React.FC = observer(() => {
                         <Text style={{ fontSize: 24 }}>No Results</Text>
                     </Stack>
                 }
-                { !!status.length &&
-                    <TestAutomationSummary />
+                { !!status.length && view === "0" &&
+                    <TestSummary handler={handler} />
+                }
+                { !!status.length && view === "1" &&
+                    <TestAutomationHealth handler={handler} />
                 }
             </Stack>
 
@@ -437,7 +453,7 @@ export const TestAutomationView: React.FC = () => {
     return <Stack className={hordeClasses.horde} key="key_test_automation_hub">
                 <TopNav />
                 <Breadcrumbs items={[{ text: 'Test Automation Hub' }]} />
-                <Stack grow style={{ padding: 12, backgroundColor: modeColors.background, height: 'calc(100vh - 148px)', overflow: 'auto' } } horizontalAlign='center'>
+                <Stack grow style={{ padding: 12, backgroundColor: modeColors.background } } horizontalAlign='center'>
                     {initialized && !!jobId && !!stepId &&
                         <JobStepTestsSelectionModal jobId={jobId} stepId={stepId} />
                     }
@@ -451,7 +467,7 @@ export const TestAutomationView: React.FC = () => {
                     {initialized && !testDataId && !!handler.availableStreams.length &&
                         <Stack horizontal grow>
                             <TestAutomationSidebarLeft/>
-                            <Stack style={{ minWidth: 1024 }}>
+                            <Stack style={{ width: 'calc(100vw - 350px)', height: 'calc(100vh - 162px)', overflow: 'auto' }} grow>
                                 <TestAutomationPanel/>
                             </Stack>
                         </Stack>

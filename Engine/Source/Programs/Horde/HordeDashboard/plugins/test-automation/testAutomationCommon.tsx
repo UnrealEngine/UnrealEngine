@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton } from "@fluentui/react";
+import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton, Label, TextField } from "@fluentui/react";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { TestOutcome, TestPhaseOutcome } from "./api";
 import { PhaseHistoryGraph } from "./phaseHistoryGraph";
 import { projectStore } from "horde/backend/ProjectStore";
@@ -61,31 +61,47 @@ let _styles: any;
 
 const getStyles = () => {
 
-   const border = `1px solid ${dashboard.darktheme ? "#2D2B29" : "#EDEBE9"}`
+    const border = `1px solid ${dashboard.darktheme ? "#2D2B29" : "#EDEBE9"}`;
+    const highlight = dashboard.darktheme ? "brightness(1.2)" : "brightness(0.9)";
 
-   const styles = _styles ?? mergeStyleSets({
-      list: {
-         selectors: {
-            'a': {
-               height: "unset !important",
-            },
-            '.ms-List-cell': {
+    const styles = _styles ?? mergeStyleSets({
+        list: {
+            selectors: {
+                'a': {
+                height: "unset !important",
+                },
+                '.ms-List-cell': {
 
-               borderTop: border,
-               borderRight: border,
-               borderLeft: border
-            },
-            '.ms-List-cell:nth-last-child(-n + 1)': {
-               borderBottom: border
-            },
-            ".ms-DetailsRow #artifactview": {
-               opacity: 0
-            },
-            ".ms-DetailsRow:hover #artifactview": {
-               opacity: 1
-            },
-         }
-      }
+                borderTop: border,
+                borderRight: border,
+                borderLeft: border
+                },
+                '.ms-List-cell:nth-last-child(-n + 1)': {
+                borderBottom: border
+                },
+                ".ms-DetailsRow #artifactview": {
+                opacity: 0
+                },
+                ".ms-DetailsRow:hover #artifactview": {
+                opacity: 1
+                },
+            }
+        },
+        editable: {
+            selectors: {
+                '> .Edit': {
+                    backgroundColor: "#67676748",
+                    visibility: 'hidden',
+                    cursor: 'pointer'
+                },
+                '> .Edit:hover': {
+                    filter: highlight,
+                },
+                ':hover > .Edit': {
+                    visibility: 'visible'
+                }
+            }
+        },
    });
 
    _styles = styles;
@@ -818,6 +834,27 @@ export const PhaseArtifactsModal: React.FC<{ phase: TestPhaseStatus, artifactPat
         </Stack>
 }
 
+export class DomainNameColors {    
+    setDomain(Names: string[]) {
+        // Only reset the colors if the requested name array is different than what we've already got
+        if ((Names.length > 0) && (JSON.stringify(this._colorWheel.domain()) !== JSON.stringify(Names))) {
+            this._colorWheel.domain(Array.from(Names));
+        }
+    }
+    
+    getDomain() {
+        return this._colorWheel.domain();
+    }
+
+    get(name?: string) {
+        if (!name) return;
+        return this._colorWheel(name) as string;
+    }
+
+    private _colorRange = dashboard.darktheme ? [...d3.schemeDark2, ...d3.schemeCategory10] : [...d3.schemeSet2,...d3.schemeTableau10];
+    private _colorWheel = d3.scaleOrdinal().range(this._colorRange);
+}
+
 class TagColors {
     
     setTagColors(tagNames: string[]) {
@@ -842,4 +879,54 @@ class TagColors {
     private _tagColors = d3.scaleOrdinal().range(this._tagColorRange);
 }
 export const tagColors = new TagColors();
+
+export const getTestUniqueMetaIdentifiers = (testMeta: Map<string, [TestNameRef, MetadataRef[]][]>): Map<string, string[]> => {
+    // Convoluted way to get unique meta identifier for each test with the same name
+    return new Map(testMeta.entries().filter(([, testRefs]) => testRefs.length > 1).map(([testName, testRefs]) => {
+        const testCommonKeys: string[][] = testRefs.map(([, metaRefs]) => MetadataRef.identifyCommonKeys(metaRefs));
+        const commonKeys: string[] = MetadataRef.identifyCommonKeys(testRefs.map(([, metaRefs]) => metaRefs).flat());
+        const uniqueKeys = testCommonKeys.reduce(
+            (current, testCommonKey) => current.filter((key) => testCommonKey.filter(k => !commonKeys.includes(k)).includes(key)),
+            testCommonKeys.shift() ?? []
+        );
+        return [testName, uniqueKeys];
+    }));
+}
+
+export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
+    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
+    return <DefaultButton
+                style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }}
+                menuProps={menuProps}
+                text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
+                disabled={disabled}
+            />
+});
+
+export const EditableTextField: React.FC<{ label: string, onChange: (value: string | undefined) => void, text?: string, placeholder?: string, multiline?: boolean, style?: any, loaded?: boolean }> = ({ label, text, onChange, placeholder, multiline, style, loaded }) => {
+
+    const [enableEditing, setEnableEditing] = useState<boolean>(false); 
+
+    const styles = getStyles();
+
+    return <Stack className={styles.editable} horizontal verticalAlign="center" tokens={{childrenGap: 6}} style={style} grow>
+                <Stack horizontal tokens={{childrenGap: 6}} grow>
+                    <Label>{label}: </Label>
+                    <TextField
+                        key={`text-${loaded}`}
+                        defaultValue={text}
+                        onNotifyValidationResult={(_, value) => { if (value !== text) { onChange(value); } setEnableEditing(false); }}
+                        validateOnFocusOut
+                        validateOnLoad={false}
+                        multiline={multiline}
+                        styles={{root: {width: '100%'}}}
+                        placeholder={placeholder}
+                        disabled={!enableEditing}
+                    />
+                </Stack>
+                <Stack className="Edit" style={{height: multiline? 50 : 28, padding: 2}} verticalFill verticalAlign="center" onClick={() => {setEnableEditing(!enableEditing);}}>
+                    <FontIcon style={{ fontSize: 12 }} iconName="Edit" />
+                </Stack>
+            </Stack>    
+}
 

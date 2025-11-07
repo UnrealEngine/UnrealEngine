@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IContextualMenuItem, IContextualMenuProps, IComboBoxOption } from "@fluentui/react";
+import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption } from "@fluentui/react";
 import { useState, useEffect, useCallback, memo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
@@ -9,21 +9,21 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStreamOptions, getStatusColors, statusTexts } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
-import { userStorage } from "./testAutomationUserStorage";
+import { StoreKey, userStorage } from "./testAutomationUserStorage";
 
 type SessionCallback = (session: TestSessionResult) => void;
 type HistorySessionCallback = (test: TestNameRef, onClick: SessionCallback) => void;
 
-const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, handler: TestDataHandler, onClick: SessionCallback, commonMetaKeys?: string[], selectedMetaKeys?: string[]}> = ({ test, stream, handler, onClick, commonMetaKeys, selectedMetaKeys }) => {
+export const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, handler: TestDataHandler, onClick: SessionCallback, commonMetaKeys?: string[], selectedMetaKeys?: string[]}> = ({ test, stream, handler, onClick, commonMetaKeys, selectedMetaKeys }) => {
     const [container, setContainer] = useState<HTMLDivElement | null>(null);
     const [state, setState] = useState<{ graph?: TestHistoryGraph }>({});
 
     useEffect(() => {
         const graph = new TestHistoryGraph(test, stream, handler, commonMetaKeys, onClick);
         setState({ graph: graph });
-    }, []);
+    }, [commonMetaKeys]);
 
     useEffect(() => {
         // refresh on meta selection update
@@ -52,20 +52,10 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
             </Stack>
 }
 
-const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
-    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
-    return <DefaultButton
-                style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }}
-                menuProps={menuProps}
-                text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
-                disabled={disabled}
-            />
-});
-
 export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHandler, onClick: SessionCallback  }> = observer(({ test, handler, onClick }) => {
 
     const { hordeClasses } = getHordeStyling();
-    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!, toCompare: userStorage.getItem('historyToCompare', () => undefined)});
+    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!, toCompare: userStorage.getItem(StoreKey.HistoryToCompare, () => undefined)});
     const [selectedMeta, setSelectedMeta] = useState<Set<string>>(new Set());
 
     handler.subscribeToSubQueryLoading();
@@ -76,7 +66,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
             .catch((reason) => console.error(reason))
             .finally(() => {
                 setStreams({...streams, toCompare: targetStream});
-                userStorage.setItem('historyToCompare', targetStream);
+                userStorage.setItem(StoreKey.HistoryToCompare, targetStream);
             });
     }, [streams]);
 
@@ -203,10 +193,10 @@ const TestHistoryModal: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
 }
 
 const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = memo(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
-    const [expanded, setExpanded] = useState(userStorage.getItem('summaryExpandedCards', () => new Map<string, boolean>()).get(test) ?? false);
+    const [expanded, setExpanded] = useState(userStorage.getItem(StoreKey.SummaryExpandedCards, () => new Map<string, boolean>()).get(test) ?? false);
 
     const expandCard = useCallback((bExpand) => {
-        userStorage.getItem('summaryExpandedCards').set(test, bExpand);
+        userStorage.getItem(StoreKey.SummaryExpandedCards).set(test, bExpand);
         setExpanded(bExpand);
     }, [test]);
  
@@ -405,16 +395,7 @@ const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestN
         }
     });
 
-    // Convoluted way to get unique meta identifier for each test with the same name
-    const testMetaKeys = new Map(testMeta.entries().filter(([, testRefs]) => testRefs.length > 1).map(([testName, testRefs]) => {
-        const testCommonKeys: string[][] = testRefs.map(([, metaRefs]) => MetadataRef.identifyCommonKeys(metaRefs));
-        const commonKeys: string[] = MetadataRef.identifyCommonKeys(testRefs.map(([, metaRefs]) => metaRefs).flat());
-        const uniqueKeys = testCommonKeys.reduce(
-            (current, testCommonKey) => current.filter((key) => testCommonKey.filter(k => !commonKeys.includes(k)).includes(key)),
-            testCommonKeys.shift() ?? []
-        );
-        return [testName, uniqueKeys];
-    }));
+    const testMetaKeys = getTestUniqueMetaIdentifiers(testMeta);
 
     failing.sort(([testA, ], [testB, ]) => testFailureCount.get(testB)! - testFailureCount.get(testA)!);
 

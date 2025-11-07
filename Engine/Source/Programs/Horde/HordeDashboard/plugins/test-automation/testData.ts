@@ -18,6 +18,9 @@ type TagId = string;
 type TestSessionId = string;
 type TestDataId = string;
 type PhaseKey = string;
+type TestRecipeId = string;
+type ErrorFingerprintId = string;
+type WorkflowId = string;
 
 // TestData Version registration
 export interface TestVersionFetcher {
@@ -38,6 +41,12 @@ export interface TestVersionFetcher {
 
     /// fetch test data information from job and step id
     fetchJobStepTestData(jobId: string, stepId: string): Promise<JobStepTestDataItem[] | undefined>;
+
+    /// fetch test recipes and attached them to their associated test
+    fetchTestRecipes(testRef: TestNameRef, recipeIds: TestRecipeId[]): Promise<void>;
+
+    /// fetch test audits associated with a list of tests
+    fetchTestAudit(testRefs: TestNameRef[], auditMap: Map<TestNameRef, TestAuditRecords>, weeks?: number): Promise<void>;
 
 }
 
@@ -86,7 +95,7 @@ export class PhaseSessionResult {
     jobId?: string;
     stepId?: string;
     hasWarning?: boolean;
-    errorFingerprint?: string;
+    errorFingerprint?: ErrorFingerprintId;
     tagIds?: TagId[];
 }
 
@@ -130,6 +139,8 @@ export class TestSessionResult {
     stepId?: string;
     testDataId?: string;
     tagIds?: TagId[];
+    recipeId?: TestRecipeId;
+    errorFingerprints?: Map<ErrorFingerprintId, PhaseKey[]>;
 
     private _artifactFactory?: ArtifactFactory;
 }
@@ -434,6 +445,7 @@ export class TestSessionDetails {
     session?: TestSessionResult;
     tags?: string[];
     preflightCommitId?: string;
+    commandline?: string;
 
     private _start: Date;
     private _duration: number;
@@ -467,12 +479,26 @@ export class TestNameRef {
         return toMatch.some(tag => this.tagRefs?.values().some(r => r.isMatch(tag)));
     }
 
+    updateRecipes(recipes: TestRecipeRef[]) {
+        const newRecipes = new Set<TestRecipeRef>(recipes);
+        this.recipeRefs = this.recipeRefs? this.recipeRefs.union(newRecipes) : newRecipes;
+    }
+
+    getRecipe(recipeId: TestRecipeId) {
+        return this.recipeRefs?.keys().find(r => r.id === recipeId);
+    }
+
     id: TestId;
     key: string;
     name: string;
     version: number;
     tagRefs?: Set<TestTagRef>;
     phases?: Map<PhaseKey, TestPhaseRef>;
+    team?: string;
+    harness?: string;
+    profile?: string;
+    intent?: string;
+    recipeRefs?: Set<TestRecipeRef>;
 
     private lowerKey: string;
     private lowerName: string;
@@ -560,6 +586,104 @@ export class MetadataRef {
         }
         return Array.from(commonKeys);
     }
+}
+
+export class TestRecipeRef {
+    constructor(id: string, streamId: string, jobTemplateId: string, jobStep: string, nodeClass: string, testVersion: string, timeoutMinutes: number, version: number) {
+        this.id = id;
+        this.streamId = streamId;
+        this.jobTemplateId = jobTemplateId;
+        this.jobStep = jobStep;
+        this.nodeClass = nodeClass;
+        this.testVersion = testVersion;
+        this.timeoutMinutes = timeoutMinutes;
+        this.version = version;
+    }
+
+    isMatch(recipeId: string) {
+        return this.id === recipeId;
+    }
+
+    includeParams(paramKeys: string[]) {
+        return paramKeys.some(key => this.params?.has(key));
+    }
+
+    isParamValueMatch(key: string, value: any) {
+        return !!this.params && this.params.get(key) === value;
+    }
+
+    id: TestRecipeId;
+    version: number;
+    streamId: StreamId;
+    jobTemplateId: string;
+    jobStep: string;
+    nodeClass: string;
+    testVersion: string;
+    timeoutMinutes: number;
+
+    test?: TestNameRef;
+    workflowId?: string;
+    params?: Map<string, any>
+}
+
+export class TestAudit {
+    constructor(testId: string, userId: string, userInputDate: Date, enableSchedule: boolean) {
+        this.testId = testId;
+        this.userId = userId;
+        this.userInputDate = userInputDate;
+        this.enableSchedule = enableSchedule;
+    }
+
+    clone(): TestAudit {
+        return {
+            ...this,
+            customers: this.customers?.slice(),
+            notifications: this.notifications? new Map(this.notifications.entries()) : undefined
+        };
+    }
+
+    testId: TestId;
+    userId: string;
+    userInputDate: Date;
+    enableSchedule: boolean;
+    lastAuditDate?: Date;
+    isUnderAudit?: boolean;
+    owner?: string;
+    customers?: string[];
+    notifications?: Map<StreamId, WorkflowId>;
+    team?: string;
+    harness?: string;
+    intent?: string;
+    profile?: string;
+    notes?: string;
+}
+
+export abstract class TestAuditRecords {
+    constructor(test: TestNameRef) {
+        this.history = [];
+        this.test = test;
+    }
+
+    getLatest() {
+        if (!this.history.length) {
+            return;
+        }
+
+        return this.history[0];
+    }
+
+    appendRecord(audit: TestAudit) {
+        this.history.push(audit);
+    }
+
+    sortRecords() {
+        this.history.sort((a, b) => b.userInputDate.getTime() - a.userInputDate.getTime());
+    }
+
+    abstract post(entry: TestAudit): Promise<boolean>;
+
+    test: TestNameRef;
+    history: TestAudit[];
 }
 
 export class TestMetaStatus {
@@ -1478,6 +1602,72 @@ export class TestDataHandler {
         }
     }
 
+    async queryRecipes(test: TestNameRef, recipeIds: TestRecipeId[]) {
+
+        const missingRecipes = recipeIds.filter(r => !test.getRecipe(r));
+        if (missingRecipes.length === 0) {
+            this.setRecipeQueryLoading(false);
+            return;
+        }
+
+        this.setRecipeQueryLoading(true);
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            /// fetch only from the matching version
+            if (fetcherVersion.version === test.version) {
+                console.debug(`Fetching from version ${fetcherVersion.version} test recipes`);
+                try {
+                    await fetcherVersion.fetchTestRecipes(test, missingRecipes);
+                } catch (reason) {
+                    console.debug(`Failed to fetch recipes from version ${fetcherVersion.version}: ${reason}`);
+                }
+                break;
+            }
+        }
+
+        if (this.loaded) {
+            this.setRecipeQueryLoading(false);
+        }
+    }
+
+    async queryAudits(tests: TestNameRef[], withHistory?: boolean) {
+
+        const missingTests = tests.filter(t => !this.testAudits.get(t) || (withHistory && this.testAudits.get(t)!.history.length === 1));
+
+        if (missingTests.length === 0) {
+            this.setAuditQueryLoading(false);
+            return;
+        }
+
+        let queryWeeks: number | undefined;
+        if (withHistory) {
+            const state = this.filterState;
+            queryWeeks = state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
+        }
+
+        this.setAuditQueryLoading(true);
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            console.debug(`Fetching from version ${fetcherVersion.version} test audits`);
+            try {
+                await fetcherVersion.fetchTestAudit(missingTests, this.testAudits, queryWeeks);
+            } catch (reason) {
+                console.debug(`Failed to fetch audits from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+
+        if (withHistory) {
+            missingTests.forEach(test => {
+                const records = this.testAudits.get(test);
+                records?.sortRecords();
+            });
+        }
+
+        if (this.loaded) {
+            this.setAuditQueryLoading(false);
+        }
+    }
+
     // load immutable data for this view session
     private async load() {
 
@@ -1541,6 +1731,16 @@ export class TestDataHandler {
         this.subPhaseQueryLoading = value;
     }
 
+    @action
+    setRecipeQueryLoading(value: boolean) {
+        this.queryRecipesLoading = value;
+    }
+
+    @action
+    setAuditQueryLoading(value: boolean) {
+        this.queryAuditsLoading = value;
+    }
+
     get stream(): StreamId | undefined {
         return this.filterState.stream;
     }
@@ -1588,6 +1788,12 @@ export class TestDataHandler {
     @observable
     subPhaseQueryLoading: boolean = false;
 
+    @observable
+    queryRecipesLoading: boolean = false;
+
+    @observable
+    queryAuditsLoading: boolean = false;
+
     subscribeToFilter() {
         if (this.filterUpdated) { }
     }
@@ -1616,6 +1822,14 @@ export class TestDataHandler {
         if (this.subPhaseQueryLoading) { }
     }
 
+    subscribeToRecipesLoading() {
+        if (this.queryRecipesLoading) { }
+    }
+
+    subscribeToAuditsLoading() {
+        if (this.queryAuditsLoading) { }
+    }
+
     private searchCallback?: (search: string, replace?: boolean) => void;
     private search: TestDataFilterSearchParams = new TestDataFilterSearchParams();
     filterState: TestDataState = {};
@@ -1625,6 +1839,8 @@ export class TestDataHandler {
     testStreams: Map<StreamId, TestStreamRef> = new Map();
 
     testTestData: Map<TestDataId, TestSessionDetails> = new Map();
+
+    testAudits: Map<TestNameRef, TestAuditRecords> = new Map();
 
     // quantized common commits to land at same time in the views
     commitIdDates = new Map<string, Date>();

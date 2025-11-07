@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestDataV2, GetTestMetadataResponse, GetTestNameResponse, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, PhaseSessionDetailsResponse, TestData, TestOutcome, TestSessionDetailsResponse } from "./api";
-import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef, PhaseSessionResult, TestPhaseRef, TestMetaStatus, TestSessionDetails, TestPhaseStatus, DeviceRef, TestVersionFetcher } from "./testData"
+import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestAuditsV2, getTestDataV2, GetTestMetadataResponse, GetTestNameResponse, getTestNamesV2, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, getTestRecipesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, PhaseSessionDetailsResponse, postTestAuditV2, TestAuditPost, TestAuditResponse, TestData, TestOutcome, TestRecipeResponse, TestSessionDetailsResponse } from "./api";
+import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef, PhaseSessionResult, TestPhaseRef, TestMetaStatus, TestSessionDetails, TestPhaseStatus, DeviceRef, TestVersionFetcher, TestRecipeRef, TestAudit, TestAuditRecords } from "./testData"
 import { EventEntry } from "./testEventsModel";
 
 const minuteInWeek = 10080;
@@ -20,6 +20,39 @@ class TestPhaseStatusV2 extends TestPhaseStatus {
     }
 
     private _eventStreamPath?: string;
+
+}
+
+class TestAuditRecordsV2 extends TestAuditRecords {
+
+    async post(entry: TestAudit): Promise<boolean> {
+
+        const post: TestAuditPost = {
+            enableSchedule: entry.enableSchedule,
+            lastAuditDate: entry.lastAuditDate?.toISOString(),
+            isUnderAudit: entry.isUnderAudit,
+            team: entry.team,
+            harness: entry.harness,
+            profile: entry.profile,
+            intent: entry.intent,
+            notes: entry.notes,
+            owner: entry.owner,
+            customers: entry.customers,
+            notifications: entry.notifications?.entries().reduce((obj, [stream, workflow]) => { obj[stream] = workflow; return obj }, {})
+        };
+
+        try {
+            const response = await postTestAuditV2(entry.testId, post);
+            const newAuditEntry = TestDataV2.createTestAudit(response);
+            this.history.unshift(newAuditEntry);
+
+        } catch(reason) {
+            console.debug(`Failed to post audit: ${reason}`);
+            return false;
+        }
+        
+        return true;
+    }
 
 }
 
@@ -138,15 +171,81 @@ export class TestDataV2 implements TestVersionFetcher {
 
     }
 
+    async fetchTestRecipes(testRef: TestNameRef, recipeIds: string[]) {
+
+        const responses = await getTestRecipesV2(recipeIds);
+        const refs: TestRecipeRef[] = [];
+        responses.forEach((recipe) => {
+            if (recipe.nameRef !== testRef.id) {
+                return;
+            }
+
+            const recipeRef = this.createRecipeRef(recipe);
+            recipeRef.test = testRef;
+            refs.push(recipeRef);
+        });
+
+        testRef.updateRecipes(refs);
+
+    }
+
+    async fetchTestAudit(testRefs: TestNameRef[], auditMap: Map<TestNameRef, TestAuditRecords>, weeks?: number) {
+
+        const tests: Map<string, TestNameRef> = new Map(testRefs.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
+        if (tests.size) {
+
+            // create an audit record collection for each test
+            tests.forEach((test) => {
+                if (!auditMap.get(test)) {
+                    auditMap.set(test, new TestAuditRecordsV2(test));
+                }
+            });
+
+            const testsAudited = new Set<string>();
+            const minQueryDate = weeks? new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000)) : undefined;
+            // send the query
+            const responses = await getTestAuditsV2(testRefs.map(t => t.id), minQueryDate?.toISOString());
+            responses.forEach((audit) => {
+                const test = tests.get(audit.testId);
+                if (!!test) {
+                    testsAudited.add(audit.testId);
+                    const auditEntry = TestDataV2.createTestAudit(audit);
+                    const auditRecords = auditMap.get(test)!;
+                    auditRecords.appendRecord(auditEntry);
+                }
+            });
+
+            const noAuditTests = (new Set<string>(tests.keys())).difference(testsAudited);
+            if (noAuditTests.size) {
+                // Make sure we have complete data from unaudit tests
+                const responses2 = await getTestNamesV2(Array.from(noAuditTests));
+                responses2.forEach((nameRef) => {
+                    const test = tests.get(nameRef.id);
+                    if (!!test) {
+                        test.profile = nameRef.profile;
+                        test.team = nameRef.team;
+                        test.harness = nameRef.harness;
+                        test.intent = nameRef.intent;
+                    }
+                });
+            }
+        }
+
+    }
+
     private testNameRefMap: Map<string, TestNameRef> = new Map();
     private metadataRefMap: Map<string, MetadataRef> = new Map();
     private testTagRefMap: Map<string, TestTagRef> = new Map();
+    private testRecipeRefMap: Map<string, TestRecipeRef> = new Map();
 
     private createTestNameRef(test: GetTestNameResponse): TestNameRef {
         const globalKey = test.id;
         let item = this.testNameRefMap.get(globalKey);
         if (!item) {
             item = new TestNameRef(test.id, test.key, test.name, this.version);
+            item.team = test.team;
+            item.harness = test.harness;
+            item.profile = test.profile;
             this.testNameRefMap.set(globalKey, item);
         }
 
@@ -179,6 +278,37 @@ export class TestDataV2 implements TestVersionFetcher {
         return new TestPhaseRef(item.id, item.key, item. name, this.version);
     }
 
+    private createRecipeRef(item: TestRecipeResponse): TestRecipeRef {
+        const globalKey = item.id;
+        let recipe = this.testRecipeRefMap.get(globalKey);
+        if (!recipe) {
+            recipe = new TestRecipeRef(item.id, item.streamId, item.jobTemplateId, item.jobStep, item.nodeClass, item.version, item.timeoutMinutes, this.version);
+            recipe.workflowId = item.workflowId;
+            recipe.params = recipe.params;
+            this.testRecipeRefMap.set(globalKey, recipe);
+        }
+
+        return recipe;
+    }
+
+    static createTestAudit(item: TestAuditResponse): TestAudit {
+
+        const auditDate = new Date(item.userInputDate);
+        const audit = new TestAudit(item.testId, item.userId, auditDate, item.enableSchedule);
+        audit.isUnderAudit = item.isUnderAudit;
+        audit.lastAuditDate = item.lastAuditDate? new Date(item.lastAuditDate) : undefined;
+        audit.owner = item.owner;
+        audit.customers = item.customers;
+        audit.notifications = item.notifications ? new Map(Object.keys(item.notifications).map(stream => [stream, item.notifications![stream]])): undefined;
+        audit.team = item.team;
+        audit.harness = item.harness;
+        audit.profile = item.profile;
+        audit.intent = item.intent;
+        audit.notes = item.notes;
+
+        return audit;
+    }
+
     private createTestSession(test: GetTestSessionResponse): TestSessionResult {
         const start = new Date(test.startDateTime);
         const result = new TestSessionResult(test.id, start, test.duration, test.commitId, test.commitOrder, test.nameRef, test.metadataId, test.streamId, test.outcome, test.testDataId);
@@ -188,6 +318,8 @@ export class TestDataV2 implements TestVersionFetcher {
         result.jobId = test.jobId;
         result.stepId = test.stepId;
         result.tagIds = test.tagIds;
+        result.recipeId = test.recipeId;
+        result.errorFingerprints = !test.errorFingerprints? undefined : new Map(test.errorFingerprints.map(i => [i.key, i.phases]));
 
         return result;
     }
@@ -223,6 +355,7 @@ export class TestDataV2 implements TestVersionFetcher {
                                     TestOutcome.Success : TestOutcome.Skipped;
         result.preflightCommitId = testData.preflightCommitId;
         result.tags = testDetails.tags;
+        result.commandline = testDetails.summary.commandline;
 
         // search for known metadata
         const metaFilter = new Map(Object.entries(testDetails.metadata).map(([key, value]) => [key, [value]]));
@@ -230,7 +363,16 @@ export class TestDataV2 implements TestVersionFetcher {
         result.meta = metaRef;
 
         // search for known test name
-        const testNameRef = this.testNameRefMap.values().find((nameRef) => nameRef.key === testData.key) ?? this.createTestNameRef({id: testData.id, key: testData.key, name: result.name});
+        const testNameRef = this.testNameRefMap.values().find((nameRef) => nameRef.key === testData.key) ?? this.createTestNameRef(
+            {
+                id: testData.id,
+                key: testData.key,
+                name: result.name,
+                team: testDetails.description?.team,
+                harness: testDetails.description?.harness,
+                profile: testDetails.description?.profile,
+                intent: testDetails.description?.intent
+            });
         result.test = testNameRef;
 
         return result;
