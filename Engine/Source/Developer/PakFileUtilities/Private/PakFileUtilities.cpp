@@ -5636,6 +5636,11 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 			return ListIoStoreContainerBulkData(CmdLine);
 		}
 
+		if (FParse::Value(CmdLine, TEXT("-ListContainerMetadataFile="), IoStoreArg))
+		{
+			return ListIoStoreContainerMetadataFile(CmdLine);
+		}
+
 		if (FParse::Value(CmdLine, TEXT("-DiffContainer="), IoStoreArg))
 		{
 			return DiffIoStoreContainer(CmdLine);

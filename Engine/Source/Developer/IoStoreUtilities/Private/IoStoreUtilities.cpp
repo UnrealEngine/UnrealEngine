@@ -20,6 +20,7 @@
 #include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "IO/IoContainerMeta.h"
 #include "IO/IoDispatcher.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -5813,6 +5814,12 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 
 			UE_LOG(LogIoStore, Display, TEXT("%s"), *ProgressStringBuilder);
 		}
+
+		// When staging base game, all container metadata is aggregated into a single global.umeta file
+		const FString GlobalContainerMetaPath = FPaths::GetExtension(Arguments.GlobalContainerPath).IsEmpty()
+			? Arguments.GlobalContainerPath + FIoContainerMetaHeader::FileExtension
+			: FPaths::ChangeExtension(Arguments.GlobalContainerPath, FIoContainerMetaHeader::FileExtension);
+		IoStoreWriterContext->SaveContainerMeta(GlobalContainerMetaPath);
 	}
 
 	if (GeneralIoWriterSettings.bCompressionEnableDDC)
@@ -6895,6 +6902,84 @@ bool ListIoStoreContainerBulkData(const TCHAR* CmdLine)
 	}
 
 	return ListContainerBulkData(KeyChain, ContainerPathOrWildcard, OutFile) == 0;
+}
+
+bool ListIoStoreContainerMetadataFile(const FString& ContainerPathOrWildcard, const FString& OutFile)
+{
+	TArray<FString> ContainerFilePaths = GetContainersFromPathOrWildcard(ContainerPathOrWildcard);
+
+	if (ContainerFilePaths.Num() == 0)
+	{
+		UE_LOG(LogIoStore, Error, TEXT("Container '%s' doesn't exist and no container matches wildcard."), *ContainerPathOrWildcard);
+		return false;
+	}
+
+	TUniquePtr<FArchive> CsvAr;
+	if (OutFile.IsEmpty() == false)
+	{
+		CsvAr.Reset(IFileManager::Get().CreateFileWriter(*OutFile));
+		if (CsvAr.IsValid())
+		{
+			CsvAr->Logf(TEXT("ChunkId,ContainerName,Filename"));
+		}
+		else
+		{
+			UE_LOG(LogIoStore, Error, TEXT("Failed to create CSV '%s'"), *OutFile);
+			return false;
+		}
+	}
+
+	for (const FString& ContainerFilePath : ContainerFilePaths)
+	{
+		FString MetaPath = FPaths::ChangeExtension(ContainerFilePath, FIoContainerMetaHeader::FileExtension);
+		TIoStatusOr<FIoContainerMetaReader> MaybeReader = FIoContainerMetaReader::Load(MetaPath);
+		if (MaybeReader.IsOk() == false)
+		{
+			UE_LOG(LogIoStore, Error, TEXT("Failed load metadata file '%s', reason: %s"), *MetaPath, *MaybeReader.Status().ToString());
+			continue;
+		}
+
+		FIoContainerMetaReader Reader = MaybeReader.ConsumeValueOrDie();
+		Reader.Iterate([&CsvAr](const FIoChunkId& ChunkId, FUtf8StringView ContainerName, FUtf8StringView Filename)
+		{
+			if (CsvAr.IsValid())
+			{
+				CsvAr->Logf(TEXT("%s, %s, %s"), *LexToString(ChunkId), *FString(ContainerName), *FString(Filename));
+			}
+			else
+			{
+				UE_LOG(LogIoStore, Display, TEXT("%s, %s, %s"), *LexToString(ChunkId), *FString(ContainerName), *FString(Filename));
+			}
+
+			return true;
+		});
+	}
+
+	if (CsvAr.IsValid())
+	{
+		UE_LOG(LogIoStore, Display, TEXT("Saving '%s'"), *OutFile);
+		CsvAr.Reset();
+	}
+
+	return true;
+}
+
+bool ListIoStoreContainerMetadataFile(const TCHAR* CmdLine)
+{
+	FString ContainerPathOrWildcard;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainerMetadataFile="), ContainerPathOrWildcard))
+	{
+		UE_LOG(LogIoStore, Error, TEXT("Missing argument -ListContainerMetadataFile=<ContainerFileOrWildCard>"));
+		return false;
+	}
+
+	FString OutFile;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("Out="), OutFile))
+	{
+		OutFile.Empty();
+	}
+
+	return ListIoStoreContainerMetadataFile(ContainerPathOrWildcard, OutFile);
 }
 
 bool LegacyListIoStoreContainer(
@@ -9893,6 +9978,9 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		WriterSettings.CompressionMinSizeToConsiderDDC = CompressionMinSizeToConsiderDDC;
 	}
 
+	WriterSettings.bContainerMetaEnabled = FParse::Param(FCommandLine::Get(), TEXT("ContainerMeta"));
+	WriterSettings.bPerContainerMeta = Arguments.IsDLC();
+
 	UE_LOG(LogIoStore, Display, TEXT("Using memory mapping alignment '%ld'"), WriterSettings.MemoryMappingAlignment);
 	UE_LOG(LogIoStore, Display, TEXT("Using compression block size '%ld'"), WriterSettings.CompressionBlockSize);
 	UE_LOG(LogIoStore, Display, TEXT("Using compression block alignment '%ld'"), WriterSettings.CompressionBlockAlignment);
@@ -9911,6 +9999,22 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	else
 	{
 		UE_LOG(LogIoStore, Display, TEXT("Not using DDC for compression"));
+	}
+
+	if (WriterSettings.bContainerMetaEnabled)
+	{
+		if (WriterSettings.bPerContainerMeta)
+		{
+			UE_LOG(LogIoStore, Display, TEXT("Generating per container metadata file(s)"));
+		}
+		else
+		{
+			UE_LOG(LogIoStore, Display, TEXT("Generating global container metadata file"));
+		}
+	}
+	else
+	{
+		UE_LOG(LogIoStore, Display, TEXT("Container metadata disabled"));
 	}
 
 	FString CommandListFile;

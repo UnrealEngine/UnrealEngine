@@ -16,6 +16,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "IO/IoContainerMeta.h"
 #include "IO/IoDirectoryIndex.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/Compression.h"
@@ -561,6 +562,28 @@ public:
 		return ErrorCount.Load(EMemoryOrder::Relaxed);
 	}
 
+	void AddContainerMeta(const FString& ContainerName, const FIoChunkId& ChunkId, const FString& Filename)
+	{
+		GlobalContainerMetaWriter.AddFile(ContainerName, ChunkId, Filename);
+	}
+
+	void SaveContainerMeta(const FString& FilePath)
+	{
+		if (!WriterSettings.bContainerMetaEnabled || WriterSettings.bPerContainerMeta)
+		{
+			return;
+		}
+
+		if (const int64 FileSize = GlobalContainerMetaWriter.Save(FilePath); FileSize > 0)
+		{
+			UE_LOG(LogIoStore, Display, TEXT("Saved global metadata '%s' (%.2lf KiB)"), *FilePath, double(FileSize) / 1024.0);
+		}
+		else
+		{
+			UE_LOG(LogIoStore, Warning, TEXT("Failed to save global metadata '%s'"), *FilePath);
+		}
+	}
+
 private:
 	UE::DerivedData::FCacheKey MakeDDCKey(FIoStoreWriteQueueEntry* Entry) const;
 
@@ -603,6 +626,7 @@ private:
 	uint64 MaxCompressionBufferMemory = 0;
 	uint64 CompressionBufferSize = 0;
 	TArray<TSharedPtr<FIoStoreWriter>> IoStoreWriters;
+	FIoContainerMetaWriter GlobalContainerMetaWriter;
 
 	friend class FIoStoreWriter;
 };
@@ -641,6 +665,11 @@ FIoStoreWriterContext::FProgress FIoStoreWriterContext::GetProgress() const
 uint32 FIoStoreWriterContext::GetErrors() const
 {
 	return Impl->GetErrors();
+}
+
+void FIoStoreWriterContext::SaveContainerMeta(const FString& FilePath)
+{
+	Impl->SaveContainerMeta(FilePath);
 }
 
 class FIoStoreTocBuilder
@@ -1323,6 +1352,44 @@ public:
 			DirectoryIndexWriter.Flush(
 				TocResource.DirectoryIndexBuffer,
 				ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionKey : FAES::FAESKey());
+		}
+
+		if (WriterContext->GetSettings().bContainerMetaEnabled)
+		{
+			const FString EncryptedFilename = TEXT("<Encrypted>");
+			FString ContainerName = FPaths::GetBaseFilename(TocFilePath);
+
+			if (WriterContext->GetSettings().bPerContainerMeta)
+			{
+				FIoContainerMetaWriter ContainerMetaWriter;
+				for (const FIoChunkId& ChunkId : TocResource.ChunkIds)
+				{
+					if (const FString* Filename = TocBuilder.GetFileName(ChunkId))
+					{
+						ContainerMetaWriter.AddFile(ContainerName, ChunkId, ContainerSettings.IsEncrypted() ? EncryptedFilename : *Filename);
+					}
+				}
+
+				FString ContainerMetaPath = FPaths::ChangeExtension(TocFilePath, FIoContainerMetaHeader::FileExtension);
+				if (const int64 FileSize = ContainerMetaWriter.Save(ContainerMetaPath); FileSize > 0)
+				{
+					UE_LOG(LogIoStore, Display, TEXT("Saved container metadata '%s' (%.2lf KiB)"), *ContainerMetaPath, double(FileSize) / 1024.0);
+				}
+				else
+				{
+					UE_LOG(LogIoStore, Warning, TEXT("Failed to save container metadata '%s'"), *ContainerMetaPath);
+				}
+			}
+			else
+			{
+				for (const FIoChunkId& ChunkId : TocResource.ChunkIds)
+				{
+					if (const FString* Filename = TocBuilder.GetFileName(ChunkId))
+					{
+						WriterContext->AddContainerMeta(ContainerName, ChunkId, ContainerSettings.IsEncrypted() ? EncryptedFilename : *Filename);
+					}
+				}
+			}
 		}
 
 		TIoStatusOr<uint64> TocSize = FIoStoreTocResource::Write(*TocFilePath, TocResource, static_cast<uint32>(WriterSettings.CompressionBlockSize), MaxPartitionSize, ContainerSettings);

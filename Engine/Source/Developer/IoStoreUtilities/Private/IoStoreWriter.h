@@ -24,6 +24,8 @@ struct FIoStoreWriterSettings
 	uint64 MaxPartitionSize = 0;
 	TMap<FString, uint64> MaxPartitionSizeOverride;
 	bool bEnableFileRegions = false;
+	bool bContainerMetaEnabled = false;
+	bool bPerContainerMeta = false;
 	bool bCompressionEnableDDC = false;
 	bool bValidateChunkHashes = false;
 };
@@ -97,6 +99,7 @@ public:
 	void Flush();
 	FProgress GetProgress() const;
 	uint32 GetErrors() const;
+	void SaveContainerMeta(const FString& FilePath);
 
 private:
 	FIoStoreWriterContextImpl* Impl;
