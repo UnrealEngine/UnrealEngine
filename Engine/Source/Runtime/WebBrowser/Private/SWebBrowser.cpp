@@ -598,5 +598,16 @@ void SWebBrowser::SetParentWindow(TSharedPtr<SWindow> Window)
 	}
 }
 
+FReply SWebBrowser::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	if (BrowserView.IsValid() && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+	{
+		FReply Reply = FReply::Handled();
+		Reply.SetUserFocus(BrowserView.ToSharedRef(), InFocusEvent.GetCause(), true);
+		return Reply;
+	}
+
+	return SCompoundWidget::OnFocusReceived(MyGeometry, InFocusEvent);
+}
 
 #undef LOCTEXT_NAMESPACE
