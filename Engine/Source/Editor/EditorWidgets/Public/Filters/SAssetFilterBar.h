@@ -218,6 +218,9 @@ public:
 	
 		/** Whether the filter bar should provide the default asset filters */
 		SLATE_ARGUMENT(bool, UseDefaultAssetFilters)
+
+		/** Called when the filter bar layout is changing, before the filters are added to the layout */
+		SLATE_EVENT(SBasicFilterBar<FilterType>::FOnFilterBarLayoutChanging, OnFilterBarLayoutChanging)
 		
 		/** The layout that determines how the filters are laid out */
 		SLATE_ARGUMENT(EFilterBarLayout, FilterBarLayout)
@@ -258,6 +261,7 @@ public:
 		Args._OnExtendAddFilterMenu = InArgs._OnExtendAddFilterMenu;
 		Args._CreateTextFilter = InArgs._CreateTextFilter;
 		Args._FilterSearchBox = InArgs._FilterSearchBox;
+		Args._OnFilterBarLayoutChanging = InArgs._OnFilterBarLayoutChanging;
 		Args._FilterBarLayout = InArgs._FilterBarLayout;
 		Args._CanChangeOrientation = InArgs._CanChangeOrientation;
 		Args._FilterPillStyle = InArgs._FilterPillStyle;
@@ -444,21 +448,29 @@ protected:
 	void LoadFilters(const FFilterBarSettings* FilterBarConfig)
 	{
 		// Load all the custom filters (i.e FrontendFilters)
-		for ( auto FrontendFilterIt = this->AllFrontendFilters.CreateIterator(); FrontendFilterIt; ++FrontendFilterIt )
+		TMap<FString, TSharedRef<FFilterBase<FilterType>>> CustomFilters;
+		CustomFilters.Reserve(FilterBarConfig->CustomFilters.Num());
+		for (const TSharedRef<FFilterBase<FilterType>>& FrontendFilter : this->AllFrontendFilters)
 		{
-			TSharedRef<FFilterBase<FilterType>>& FrontendFilter = *FrontendFilterIt;
-			const FString& FilterName = FrontendFilter->GetName();
-			
 			if (!this->IsFrontendFilterInUse(FrontendFilter))
 			{
 				// Try to find this type filter in our list of saved filters
-				if ( const bool* bIsActive = FilterBarConfig->CustomFilters.Find(FilterName) )
+				const FString& FilterName = FrontendFilter->GetName();
+				if (FilterBarConfig->CustomFilters.Contains(FilterName))
 				{
-					TSharedRef<SFilter> NewFilter = this->AddFilterToBar(FrontendFilter);
-					
-					NewFilter->SetEnabled(*bIsActive, false);
-					this->SetFrontendFilterActive(FrontendFilter, NewFilter->IsEnabled());
+					CustomFilters.Add(FilterName, FrontendFilter);
 				}
+			}
+		}
+
+		// We add them here to preserve the saving config order
+		for (const TPair<FString, bool>& CustomFilter : FilterBarConfig->CustomFilters)
+		{
+			if (const TSharedRef<FFilterBase<FilterType>>* Filter = CustomFilters.Find(CustomFilter.Key))
+			{
+				TSharedRef<SFilter> NewFilter = this->AddFilterToBar(*Filter);
+				NewFilter->SetEnabled(CustomFilter.Value, false);
+				this->SetFrontendFilterActive(*Filter, NewFilter->IsEnabled());
 			}
 		}
 
@@ -466,6 +478,8 @@ protected:
 		UnknownTypeFilters = FilterBarConfig->TypeFilters;
 
 		// Load all the type filters
+		TMap<FString, TSharedRef<FCustomClassFilterData>> AssetClassFilters;
+		AssetClassFilters.Reserve(FilterBarConfig->TypeFilters.Num());
 		for(const TSharedRef<FCustomClassFilterData> &CustomClassFilter : this->CustomClassFilters)
 		{
 			const FString FilterName = CustomClassFilter->GetFilterName();
@@ -473,10 +487,9 @@ protected:
 			if(!this->IsClassTypeInUse(CustomClassFilter))
 			{
 				// Try to find this type filter in our list of saved filters
-				if ( const bool* bIsActive = FilterBarConfig->TypeFilters.Find(FilterName) )
+				if (FilterBarConfig->TypeFilters.Contains(FilterName))
 				{
-					TSharedRef<SFilter> NewFilter = this->AddAssetFilterToBar(CustomClassFilter);
-					NewFilter->SetEnabled(*bIsActive, false);
+					AssetClassFilters.Add(FilterName, CustomClassFilter);
 
 					// Remove it from the Unknown list, we have encountered this type filter in the current instance
 					UnknownTypeFilters.Remove(FilterName);
@@ -486,6 +499,16 @@ protected:
 			{
 				// If the filter is already in use, we don't want to add a duplicate but it isn't unknown - so remove it from the UnknownTypeFilters
 				UnknownTypeFilters.Remove(FilterName);
+			}
+		}
+
+		// We add them here to preserve the saving config order
+		for (const TPair<FString, bool>& TypeFilter : FilterBarConfig->TypeFilters)
+		{
+			if (const TSharedRef<FCustomClassFilterData>* Filter = AssetClassFilters.Find(TypeFilter.Key))
+			{
+				TSharedRef<SFilter> NewFilter = this->AddAssetFilterToBar(*Filter);
+				NewFilter->SetEnabled(TypeFilter.Value, false);
 			}
 		}
 	}
@@ -817,6 +840,16 @@ public:
 		if (ExecuteOnFilterChanged)
 		{
 			this->OnFilterChanged.ExecuteIfBound();
+		}
+	}
+
+	/** Set the active asset filters for this filter list */
+	void SetActiveFilters(TConstArrayView<FTopLevelAssetPath> InFilters)
+	{
+		RemoveAllFilters();
+		for (const FTopLevelAssetPath& FilterAssetPath : InFilters)
+		{
+			SetAssetTypeFilterCheckState(FilterAssetPath, ECheckBoxState::Checked, /** Enabled */true);
 		}
 	}
 

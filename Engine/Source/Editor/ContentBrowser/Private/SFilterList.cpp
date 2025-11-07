@@ -68,7 +68,6 @@ SFilterList::FCustomTextFilterEvent SFilterList::CustomTextFilterEvent;
 void SFilterList::Construct( const FArguments& InArgs )
 {
 	bUseSharedSettings = InArgs._UseSharedSettings;
-	OnFilterBarLayoutChanging = InArgs._OnFilterBarLayoutChanging;
 	this->OnFilterChanged = InArgs._OnFilterChanged;
 	this->ActiveFilters = InArgs._FrontendFilters;
 	InitialClassFilters = InArgs._InitialClassFilters;
@@ -147,6 +146,7 @@ void SFilterList::Construct( const FArguments& InArgs )
 	Args._OnFilterChanged = this->OnFilterChanged;
 	Args._CreateTextFilter = InArgs._CreateTextFilter;
 	Args._FilterBarIdentifier = InArgs._FilterBarIdentifier;
+	Args._OnFilterBarLayoutChanging = InArgs._OnFilterBarLayoutChanging;
 	Args._FilterBarLayout = InArgs._FilterBarLayout;
 	Args._CanChangeOrientation = InArgs._CanChangeOrientation;
 	Args._OnExtendAddFilterMenu = InArgs._OnExtendAddFilterMenu;
@@ -477,6 +477,18 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 					ManageSection->AddMenuEntry(ContentBrowserCommands.FilterBySelection);
 				}
 			}
+
+			ManageSection->AddMenuEntry(
+				"FilterAlphabetically",
+				LOCTEXT("FilterAlphabetically", "Sort Filters Alphabetically"),
+				LOCTEXT("FilterAlphabeticallyToolTip", "Active filters will be sorted and displayed in alphabetical order in the layout instead of their insertion order"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SFilterList::ToggleSortFiltersAlphabetically),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSP(this, &SFilterList::GetSortFiltersAlphabetically)),
+				EUserInterfaceActionType::ToggleButton
+			);
 		}
 
 		FToolMenuSection& DisplaySection = Menu->AddSection(
@@ -528,6 +540,47 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 		}
 	}
 
+	// Sort by category name so that we add the submenus in alphabetical order
+	CategoryToMenuMap.KeySort(
+		[](const TSharedPtr<FFilterCategory>& A, const TSharedPtr<FFilterCategory>& B)
+		{
+			return A.IsValid()
+				&& B.IsValid()
+				&& A->Title.CompareTo(B->Title) < 0;
+		}
+	);
+
+	// Sort each submenu internals 
+	for (TPair<TSharedPtr<FFilterCategory>, FFilterCategoryMenu>& CategoryToMenu : CategoryToMenuMap)
+	{
+		CategoryToMenu.Value.Classes.Sort(
+			[](const TSharedPtr<FCustomClassFilterData>& A, const TSharedPtr<FCustomClassFilterData>& B)
+			{
+				return A.IsValid()
+					&& B.IsValid()
+					&& A->GetName().CompareTo(B->GetName()) < 0;
+			}
+		);
+	}
+
+	// Sort frontend filters
+	AllFrontendFilters.Sort(
+		[](const TSharedRef<FFilterBase<FAssetFilterType>>& A, const TSharedRef<FFilterBase<FAssetFilterType>>& B)
+		{
+			return A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0;
+		}
+	);
+
+	// Sort user filters
+	CustomTextFilters.Sort(
+		[](const TSharedRef<ICustomTextFilter<FAssetFilterType>>& A, const TSharedRef<ICustomTextFilter<FAssetFilterType>>& B)
+		{
+			return A->GetFilter().IsValid()
+				&& B->GetFilter().IsValid()
+				&& A->GetFilter()->GetDisplayName().CompareTo(B->GetFilter()->GetDisplayName()) < 0;
+		}
+	);
+
 	// If we want to expand a category
 	if (MenuExpansion)
 	{
@@ -557,20 +610,6 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 			// Remove the Expanded from the map now, as this is treated differently and is no longer needed.
 			CategoryToMenuMap.Remove(MenuExpansion);
 		}
-	}
-
-	// Sort by category name so that we add the submenus in alphabetical order
-	CategoryToMenuMap.KeySort([](const TSharedPtr<FFilterCategory>& A, const TSharedPtr<FFilterCategory>& B) {
-		return A->Title.CompareTo(B->Title) < 0;
-	});
-
-	// Sort each submenu internals 
-	for (TPair<TSharedPtr<FFilterCategory>, FFilterCategoryMenu>& CategoryToMenu : CategoryToMenuMap)
-	{
-		CategoryToMenu.Value.Classes.Sort([](const TSharedPtr<FCustomClassFilterData>& A, const TSharedPtr<FCustomClassFilterData>& B)
-		{
-			return A->GetName().CompareTo(B->GetName()) < 0;
-		});
 	}
 
 	FToolMenuSection& AdvancedSection = Menu->FindOrAddSection("FilterBarAdvanced");
@@ -670,13 +709,10 @@ void SFilterList::ToggleFilterPathsRecursively()
 	SetFilterPathsRecursively(!bFilterPathsRecursively);
 }
 
-void SFilterList::SetActiveFilters(TConstArrayView<FTopLevelAssetPath> InFilters)
+void SFilterList::ToggleSortFiltersAlphabetically()
 {
-	RemoveAllFilters();
-	for (const FTopLevelAssetPath& FilterAssetPath : InFilters)
-	{
-		SetAssetTypeFilterCheckState(FilterAssetPath, ECheckBoxState::Checked, /** Enabled */true);
-	}
+	bSortFiltersAlphabetically = !bSortFiltersAlphabetically;
+	RequestFiltersUpdate();
 }
 
 TSharedPtr<SWidget> SFilterList::GetActiveFilterContainer() const
@@ -838,6 +874,7 @@ void SFilterList::SaveSettingsInternal(FFilterBarSettings* InSettingsToSave)
 				InSettingsToSave->bFilterRecursively = this->bFilterPathsRecursively;
 			}
 		}
+		InSettingsToSave->bSortFiltersAlphabetically = this->bSortFiltersAlphabetically;
 
 		SAssetFilterBar<FAssetFilterType>::SaveSettingsInternal(InSettingsToSave);
 		return;
@@ -907,6 +944,7 @@ void SFilterList::SaveSettingsInternal(FFilterBarSettings* InSettingsToSave)
 	{
 		InstanceSettings->FilterBarLayout = this->FilterBarLayout;
 	}
+	InSettingsToSave->bSortFiltersAlphabetically = this->bSortFiltersAlphabetically;
 
 	SaveConfig();
 }
@@ -967,6 +1005,7 @@ void SFilterList::LoadSettings(const FName& InInstanceName)
 			{
 				this->SetFilterPathsRecursively(FilterBarConfig->bFilterRecursively);
 			}
+			this->SetSortFiltersAlphabetically(FilterBarConfig->bSortFiltersAlphabetically);
 		}
 
 		SAssetFilterBar<FAssetFilterType>::LoadSettings();
@@ -1002,6 +1041,7 @@ void SFilterList::LoadSettings(const FName& InInstanceName)
 	if(InstanceSettings->bIsLayoutSaved)
 	{
 		FilterBarLayout = InstanceSettings->FilterBarLayout;
+		SetSortFiltersAlphabetically(InstanceSettings->bSortFiltersAlphabetically);
 	}
 
 	// We want to call this even if the Layout isn't saved, to make sure OnFilterBarLayoutChanging is fired
@@ -1052,39 +1092,6 @@ void SFilterList::AddWidgetToCurrentLayout(TSharedRef<SWidget> InWidget)
 			InWidget
 		];
 	}
-}
-
-void SFilterList::SetFilterLayout(EFilterBarLayout InFilterBarLayout)
-{
-	FilterBarLayout = InFilterBarLayout;
-
-	/* Clear both layouts, because for SFilterList it is valid to call SetFilterLayout with InFilterBarLayout being the
-	 * same as the current layout just to fire OnFilterBarLayoutChanging.
-	 * Unlike the parent class SBasicFilterBar which guards against that. If we don't clear both child widgets you can
-	 * end up with duplicate widgets.
-	 */
-	HorizontalFilterBox->ClearChildren();
-	VerticalFilterBox->ClearChildren();
- 		
-	if(FilterBarLayout == EFilterBarLayout::Horizontal)
-	{
-		FilterBox->SetActiveWidget(HorizontalFilterBox.ToSharedRef());
-	}
-	else
-	{
-		FilterBox->SetActiveWidget(VerticalFilterBox.ToSharedRef());
-	}
-
-	OnFilterBarLayoutChanging.ExecuteIfBound(FilterBarLayout);
-
-	for(TSharedRef<SFilter> Filter: Filters)
-	{
-		AddWidgetToLayout(Filter);
-	}
- 		
-	this->Invalidate(EInvalidateWidgetReason::Layout);
-
- 		
 }
 
 /////////////////////////////////////////

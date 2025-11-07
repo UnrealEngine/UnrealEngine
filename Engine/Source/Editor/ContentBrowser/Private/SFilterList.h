@@ -42,7 +42,6 @@ class SFilterList : public SAssetFilterBar<FAssetFilterType>
 {
 	using Super = SAssetFilterBar<FAssetFilterType>; 
 public:
-	DECLARE_DELEGATE_OneParam(FOnFilterBarLayoutChanging, EFilterBarLayout /* NewLayout */)
 	/**
 	 * An event delegate that is executed when a custom text filter has been created/modified/deleted in any FilterList
 	 * that is using shared settings.
@@ -159,9 +158,6 @@ public:
 	void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString);
 	void LoadSettings(const FName& InInstanceName, const FString& IniFilename, const FString& IniSection, const FString& SettingsString);
 
-
-	virtual void SetFilterLayout(EFilterBarLayout InFilterBarLayout) override;
-
 	/** Handler for when a custom text filter is created */
 	virtual void OnCreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter) override;
 
@@ -180,8 +176,8 @@ public:
 	/** Toggle whether the filters are being applied to paths recursively */
 	void ToggleFilterPathsRecursively();
 
-	/** Set the active asset filters for this filter list */
-	void SetActiveFilters(TConstArrayView<FTopLevelAssetPath> InFilters);
+	/** Toggle whether the filters are sorted and displayed alphabetically */
+	void ToggleSortFiltersAlphabetically();
 
 	/** Returns a pointer to the active filter container widget (Horizontal or Vertical), nullptr if neither is active */
 	TSharedPtr<SWidget> GetActiveFilterContainer() const;
@@ -226,9 +222,6 @@ private:
 
 	/** Delegate for when filters have changed */
 	FOnFilterChanged OnFilterChanged;
-
-	/** Delegate for when the layout is changed */
-	FOnFilterBarLayoutChanging OnFilterBarLayoutChanging;
 
 	/** A reference to AllFrontEndFilters so we can access the filters as FFrontEndFilter instead of FFilterBase<FAssetFilterType> */
 	TArray< TSharedRef<FFrontendFilter> > AllFrontendFilters_Internal;

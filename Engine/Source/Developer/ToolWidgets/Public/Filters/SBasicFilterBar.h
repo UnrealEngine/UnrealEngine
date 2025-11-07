@@ -84,6 +84,9 @@ template<typename FilterType>
 class SBasicFilterBar : public SCompoundWidget
 {
 public:
+	/** Delegate for when layout changes */
+	DECLARE_DELEGATE_OneParam(FOnFilterBarLayoutChanging, EFilterBarLayout /* NewLayout */)
+
 	/** Delegate for when filters have changed */
 	DECLARE_DELEGATE( FOnFilterChanged );
 	
@@ -91,11 +94,12 @@ public:
     DECLARE_DELEGATE_RetVal( TSharedPtr<ICustomTextFilter<FilterType>>, FCreateTextFilter);
 	
  	SLATE_BEGIN_ARGS( SBasicFilterBar<FilterType> )
- 		: _FilterBarLayout(EFilterBarLayout::Horizontal)
+		: _FilterBarLayout(EFilterBarLayout::Horizontal)
 		, _CanChangeOrientation(false)
 		, _FilterPillStyle(EFilterPillStyle::Default)
 		, _UseSectionsForCategories(false)
 		, _bPinAllFrontendFilters(false)
+		, _bSortFilters(true)
 	{}
 
  		/** Delegate for when filters have changed */
@@ -119,6 +123,9 @@ public:
 		 */
         SLATE_ARGUMENT(TSharedPtr<SFilterSearchBox>, FilterSearchBox)
 
+		/** Called when the filter bar layout is changing, before the filters are added to the layout */
+		SLATE_EVENT(FOnFilterBarLayoutChanging, OnFilterBarLayoutChanging)
+
 		/** The layout that determines how the filters are laid out */
 		SLATE_ARGUMENT(EFilterBarLayout, FilterBarLayout)
 	
@@ -133,6 +140,9 @@ public:
 
 		/** Whether we want to automatically pin all frontend filters to make them visible by default. */
 		SLATE_ARGUMENT(bool, bPinAllFrontendFilters)
+
+		/** Whether filters are sorted in the bar or appear in the order they are added */
+		SLATE_ARGUMENT(bool, bSortFilters)
 	
  	SLATE_END_ARGS()
 
@@ -141,11 +151,13 @@ public:
 		OnFilterChanged = InArgs._OnFilterChanged;
  		OnExtendAddFilterMenu = InArgs._OnExtendAddFilterMenu;
  		CreateTextFilter = InArgs._CreateTextFilter;
+ 		OnFilterBarLayoutChanging = InArgs._OnFilterBarLayoutChanging;
  		FilterBarLayout = InArgs._FilterBarLayout;
  		bCanChangeOrientation = InArgs._CanChangeOrientation;
  		FilterPillStyle = InArgs._FilterPillStyle;
-		bUseSectionsForCategories = InArgs._UseSectionsForCategories;
- 		bPinAllFrontendFilters = InArgs._bPinAllFrontendFilters;
+        bUseSectionsForCategories = InArgs._UseSectionsForCategories;
+        bPinAllFrontendFilters = InArgs._bPinAllFrontendFilters;
+        bSortFiltersAlphabetically = InArgs._bSortFilters;
 
  		// We use a widgetswitcher to allow dynamically swapping between the layouts
  		ChildSlot
@@ -228,27 +240,23 @@ public:
  		}
  		
  		FilterBarLayout = InFilterBarLayout;
+
+ 		HorizontalFilterBox->ClearChildren();
+ 		VerticalFilterBox->ClearChildren();
  		
  		if(FilterBarLayout == EFilterBarLayout::Horizontal)
  		{
-			VerticalFilterBox->ClearChildren();
- 			
  			FilterBox->SetActiveWidget(HorizontalFilterBox.ToSharedRef());
  		}
         else
         {
-        	HorizontalFilterBox->ClearChildren();
-        	
         	FilterBox->SetActiveWidget(VerticalFilterBox.ToSharedRef());
         }
 
- 		// Add all the filters to the new layout
- 		for(TSharedRef<SFilter> Filter: Filters)
- 		{
- 			AddWidgetToLayout(Filter);
- 		}
+ 		OnFilterBarLayoutChanging.ExecuteIfBound(FilterBarLayout);
 
- 		this->Invalidate(EInvalidateWidgetReason::Layout);
+ 		// Filters needs to be re-added in the new active widget container
+ 		RequestFiltersUpdate();
  	}
 
 	/** Makes the button that summons the Add Filter dropdown on click */
@@ -884,6 +892,22 @@ public:
  		return false;
  	}
 
+	/** Are we sorting filters alphabetically */
+    bool GetSortFiltersAlphabetically() const
+    {
+ 		return bSortFiltersAlphabetically;
+    }
+
+	/** Set filtering method for filters */
+	void SetSortFiltersAlphabetically(bool bInSort)
+    {
+        if (bSortFiltersAlphabetically != bInSort)
+        {
+        	bSortFiltersAlphabetically = bInSort;
+        	RequestFiltersUpdate();
+        }
+    }
+
 protected:
 
 	/** Overlay for filter icon, badge if there are any active filters */
@@ -1002,8 +1026,57 @@ protected:
 	void AddFilterToBar(const TSharedRef<SFilter>& FilterToAdd)
 	{
 		Filters.Add(FilterToAdd);
-	
-		AddWidgetToLayout(FilterToAdd);
+
+		if (bSortFiltersAlphabetically)
+		{
+			// Update next tick in case this is called in a loop
+			RequestFiltersUpdate();
+		}
+		else
+		{
+			// Add new filter to the end directly
+			AddWidgetToLayout(FilterToAdd);
+		}
+	}
+
+	/** Updates filters in the layout if requested */
+	virtual void Tick(const FGeometry& InGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		if (bRequestFiltersUpdate)
+		{
+			bRequestFiltersUpdate = false;
+
+			HorizontalFilterBox->ClearChildren();
+			VerticalFilterBox->ClearChildren();
+
+			auto AddFiltersToLayout = [this](const TArray<TSharedRef<SFilter>>& InFilters)
+				{
+					for (const TSharedRef<SFilter>& Filter : InFilters)
+					{
+						AddWidgetToLayout(Filter);
+					}
+				};
+
+			if (bSortFiltersAlphabetically)
+			{
+				TArray<TSharedRef<SFilter>> FiltersSorted = Filters;
+
+				FiltersSorted.Sort(
+					[](const TSharedRef<SFilter>& A, const TSharedRef<SFilter>& B)
+					{
+						return A->GetFilterDisplayName().CompareTo(B->GetFilterDisplayName()) < 0;
+					}
+				);
+
+				AddFiltersToLayout(FiltersSorted);
+			}
+			else
+			{
+				AddFiltersToLayout(Filters);
+			}
+		}
+
+		SCompoundWidget::Tick(InGeometry, InCurrentTime, InDeltaTime);
 	}
 
 	/** Handler for when the enable only this button was clicked on a single filter */
@@ -1598,6 +1671,12 @@ protected:
 		}
 	}
 
+	/** Request a filter list update next tick */
+	void RequestFiltersUpdate()
+	{
+		bRequestFiltersUpdate = true;
+	}
+
 private:
 
 	/** Handler for when the add filter button was clicked */
@@ -1635,6 +1714,9 @@ private:
 		
 		PopulateCustomFilters(Menu);
 	}
+
+	/** Whether a refresh is requested next tick to re-render filters in the bar */
+	bool bRequestFiltersUpdate = false;
 	
 protected:
 
@@ -1649,6 +1731,9 @@ protected:
 
 	/** The current Filter Layout being used */
 	EFilterBarLayout FilterBarLayout;
+
+	/** Delegate for when the layout is changed */
+	FOnFilterBarLayoutChanging OnFilterBarLayoutChanging;
 	
  	/** All SFilters in the list */
  	TArray< TSharedRef<SFilter> > Filters;
@@ -1688,6 +1773,9 @@ protected:
 
 	/** Determines how each individual pill looks like */
 	EFilterPillStyle FilterPillStyle;
+
+	/** Determines whether filters are sorted in the bar or appear in the order they are added */
+	bool bSortFiltersAlphabetically;
 	
 	friend struct FFrontendFilterExternalActivationHelper<FilterType>;
 };
