@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DerivedDataBackendInterface.h"
+
 #include "CoreTypes.h"
 #include "Containers/StringView.h"
-#include "DerivedDataBackendInterface.h"
 #include "DerivedDataCacheMethod.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheReplay.h"
@@ -47,22 +48,10 @@ static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
 	TEXT("Name or config of the graph to use for the Derived Data Cache."),
 	ECVF_ReadOnly);
 
-namespace UE::DerivedData::Private
-{
-
-static std::atomic<int32> GAsyncTaskCounter;
-
-int32 AddToAsyncTaskCounter(int32 Addend)
-{
-	return GAsyncTaskCounter.fetch_add(Addend);
-}
-
-} // UE::DerivedData::Private
-
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateCacheStoreAsync(ILegacyCacheStore* InnerBackend, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner* Owner, ILegacyCacheStore* InnerBackend, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 ILegacyCacheStore* CreateCacheStoreThrottle(ILegacyCacheStore* InnerCache, uint32 LatencyMS, uint32 MaxBytesPerSecond);
 ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError);
@@ -72,7 +61,7 @@ void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, con
 IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, bool bWriting, bool bCompressed, ICacheStoreOwner* Owner);
 ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ILegacyCacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner);
-ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache);
+ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner* Owner);
 
 /**
  * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
@@ -93,7 +82,6 @@ public:
 		, WritePakCache(nullptr)
 		, Hierarchy(nullptr)
 		, bUsingSharedDDC(false)
-		, bIsShuttingDown(false)
 		, MountPakCommand(
 			TEXT("DDC.MountPak"),
 			*LOCTEXT("CommandText_DDCMountPak", "Mounts read-only pak file").ToString(),
@@ -217,7 +205,7 @@ public:
 		}
 
 		// Async must exist in the graph.
-		RootCache = CreateCacheStoreAsync(RootCache, MemoryCache, /*bDeleteInnerCache*/ true);
+		RootCache = CreateCacheStoreAsync(Hierarchy, RootCache, MemoryCache, /*bDeleteInnerCache*/ true);
 
 		// Create a Verify node when using -DDC-Verify[=Type1[@Rate2][+Type2[@Rate2]...]].
 		if (FString VerifyArg;
@@ -232,7 +220,7 @@ public:
 		}
 
 		// Create a Replay node when requested on the command line.
-		if (ILegacyCacheStore* ReplayNode = TryCreateCacheStoreReplay(RootCache))
+		if (ILegacyCacheStore* ReplayNode = TryCreateCacheStoreReplay(RootCache, Hierarchy))
 		{
 			RootCache = ReplayNode;
 		}
@@ -496,24 +484,13 @@ public:
 
 	virtual void WaitForQuiescence(bool bShutdown) override
 	{
-		double StartTime = FPlatformTime::Seconds();
-		double LastPrint = StartTime;
-
 		if (bShutdown)
 		{
-			bIsShuttingDown.store(true, std::memory_order_relaxed);
+			SetShuttingDown();
 		}
 
-		while (const int32 AsyncCompletionCounter = Private::AddToAsyncTaskCounter(0))
-		{
-			check(AsyncCompletionCounter > 0);
-			FPlatformProcess::Sleep(0.1f);
-			if (FPlatformTime::Seconds() - LastPrint > 5.0)
-			{
-				UE_LOG(LogDerivedDataCache, Log, TEXT("Waited %ds for derived data cache to finish..."), int32(FPlatformTime::Seconds() - StartTime));
-				LastPrint = FPlatformTime::Seconds();
-			}
-		}
+		WaitForIdle();
+
 		if (bShutdown)
 		{
 			FString MergePaks;
@@ -585,17 +562,12 @@ public:
 
 	virtual void AddToAsyncCompletionCounter(int32 Addend) override
 	{
-		verify(Private::AddToAsyncTaskCounter(Addend) + Addend >= 0);
+		verify(AddToAsyncTaskCounter(Addend) + Addend >= 0);
 	}
 
 	virtual bool AnyAsyncRequestsRemaining() override
 	{
-		return Private::AddToAsyncTaskCounter(0) > 0;
-	}
-
-	virtual bool IsShuttingDown() override
-	{
-		return bIsShuttingDown.load(std::memory_order_relaxed);
+		return AddToAsyncTaskCounter(0) > 0;
 	}
 
 	virtual void GetDirectories(TArray<FString>& OutResults) override
@@ -749,6 +721,12 @@ private:
 		return Hierarchy->HasAllFlags(Flags);
 	}
 
+	int32 AddToAsyncTaskCounter(int32 Value) final
+	{
+		check(Hierarchy);
+		return Hierarchy->AddToAsyncTaskCounter(Value);
+	}
+
 	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
 	{
 		check(Hierarchy);
@@ -769,6 +747,30 @@ private:
 	{
 		check(Hierarchy);
 		Hierarchy->LegacyResourceStats(OutStats);
+	}
+
+	void SetShuttingDown() final
+	{
+		check(Hierarchy);
+		Hierarchy->SetShuttingDown();
+	}
+
+	bool IsShuttingDown() final
+	{
+		check(Hierarchy);
+		return Hierarchy->IsShuttingDown();
+	}
+
+	bool IsShuttingDown() const final
+	{
+		check(Hierarchy);
+		return Hierarchy->IsShuttingDown();
+	}
+
+	void WaitForIdle() const final
+	{
+		check(Hierarchy);
+		Hierarchy->WaitForIdle();
 	}
 
 	ILegacyCacheStore* FindOrCreate(const TCHAR* Name) final
@@ -898,7 +900,7 @@ private:
 			Replay.SetPriorityOverride(Priority);
 		}
 
-		Replay.ReadFromFileAsync(*Args[0]);
+		Replay.ReadFromFileAsync(*Args[0], Hierarchy);
 		Replays.Add(MoveTemp(Replay));
 	}
 
@@ -929,9 +931,6 @@ private:
 
 	/** Whether a shared cache is in use */
 	bool bUsingSharedDDC;
-
-	/** Whether a shutdown is pending */
-	std::atomic<bool> bIsShuttingDown;
 
 	/** MountPak console command */
 	FAutoConsoleCommand MountPakCommand;

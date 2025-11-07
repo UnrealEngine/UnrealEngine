@@ -260,7 +260,11 @@ FPakFileCacheStore::~FPakFileCacheStore()
 
 void FPakFileCacheStore::Close()
 {
-	FDerivedDataBackend::Get().WaitForQuiescence();
+	if (StoreOwner)
+	{
+		StoreOwner->WaitForIdle();
+	}
+
 	if (!bClosed)
 	{
 		if (bWriting)

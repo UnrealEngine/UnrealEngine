@@ -84,11 +84,6 @@ TRACE_DECLARE_ATOMIC_INT_COUNTER(HttpDDC_PutHit, TEXT("HttpDDC Put Hit"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(HttpDDC_BytesReceived, TEXT("HttpDDC Bytes Received"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(HttpDDC_BytesSent, TEXT("HttpDDC Bytes Sent"));
 
-static bool ShouldAbortForShutdown()
-{
-	return !GIsBuildMachine && FDerivedDataBackend::Get().IsShuttingDown();
-}
-
 static bool IsValueDataReady(FValue& Value, const ECachePolicy Policy)
 {
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::Query))
@@ -425,8 +420,9 @@ public:
 	FHttpOperation(const FHttpOperation&) = delete;
 	FHttpOperation& operator=(const FHttpOperation&) = delete;
 
-	explicit FHttpOperation(THttpUniquePtr<IHttpRequest>&& InRequest)
+	explicit FHttpOperation(THttpUniquePtr<IHttpRequest>&& InRequest, const ICacheStoreOwner* InStoreOwner)
 		: Request(MoveTemp(InRequest))
+		, StoreOwner(InStoreOwner)
 	{
 	}
 
@@ -445,6 +441,8 @@ public:
 
 	void Send();
 	void SendAsync(IRequestOwner& Owner, TUniqueFunction<void ()>&& OnComplete);
+
+	bool ShouldAbortForShutdown() const { return !GIsBuildMachine && StoreOwner && StoreOwner->IsShuttingDown(); }
 
 	// Consume Response
 
@@ -472,6 +470,7 @@ private:
 	THttpUniquePtr<IHttpResponse> Response;
 	TArray<int32, TInlineAllocator<4>> ExpectedStatusCodes;
 	uint32 AttemptCount = 0;
+	const ICacheStoreOwner* StoreOwner = nullptr;
 };
 
 class FHttpCacheStore::FHttpOperation::FHttpOperationReceiver final : public IHttpReceiver
@@ -512,7 +511,7 @@ private:
 
 	bool ShouldRetry(IHttpResponse& LocalResponse) const
 	{
-		if (Operation->AttemptCount >= UE_HTTPDDC_MAX_ATTEMPTS || ShouldAbortForShutdown())
+		if (Operation->AttemptCount >= UE_HTTPDDC_MAX_ATTEMPTS || Operation->ShouldAbortForShutdown())
 		{
 			return false;
 		}
@@ -725,8 +724,8 @@ void FHttpCacheStore::FHttpOperation::GetStats(FRequestStats& OutStats) const
 class FHttpCacheStore::FHealthCheckOp final
 {
 public:
-	FHealthCheckOp(FHttpCacheStore& CacheStore, IHttpClient& Client)
-		: Operation(Client.TryCreateRequest({}))
+	FHealthCheckOp(FHttpCacheStore& CacheStore, IHttpClient& Client, const ICacheStoreOwner* StoreOwner)
+		: Operation(Client.TryCreateRequest({}), StoreOwner)
 		, Owner(EPriority::High)
 		, NodeName(*CacheStore.NodeName)
 	{
@@ -2340,7 +2339,7 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 	FHttpClientParams ClientParams = GetDefaultClientParams();
 
 	THttpUniquePtr<IHttpClient> Client = ConnectionPool->CreateClient(ClientParams);
-	FHealthCheckOp HealthCheck(*this, *Client);
+	FHealthCheckOp HealthCheck(*this, *Client, StoreOwner);
 	if (AcquireAccessToken(Client.Get()) && HealthCheck.IsReady())
 	{
 		ClientParams.MaxRequests = UE_HTTPDDC_GET_REQUEST_POOL_SIZE;
@@ -2518,7 +2517,7 @@ bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
 
 		FHttpRequestParams RequestParams;
 		RequestParams.bIgnoreMaxRequests = true;
-		FHttpOperation Operation(Client->TryCreateRequest(RequestParams));
+		FHttpOperation Operation(Client->TryCreateRequest(RequestParams), StoreOwner);
 		Operation.SetUri(StringCast<ANSICHAR>(*OAuthProvider));
 
 		if (OAuthProvider.StartsWith(TEXT("http://localhost")))
@@ -2690,7 +2689,7 @@ void FHttpCacheStore::WaitForHttpOperationAsync(IRequestOwner& Owner, EOperation
 			Request->AddHeader(ANSITEXTVIEW("Authorization"), WriteToAnsiString<1024>(*Access));
 		}
 
-		OnOperation(MakeUnique<FHttpOperation>(MoveTemp(Request)));
+		OnOperation(MakeUnique<FHttpOperation>(MoveTemp(Request), StoreOwner));
 	});
 }
 

@@ -201,10 +201,16 @@ public:
 	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */
 	virtual bool HasAllFlags(ECacheStoreFlags Flags) const = 0;
 
+	virtual int32 AddToAsyncTaskCounter(int32 Value) = 0;
+
 	virtual ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
 	virtual void DestroyStats(ICacheStoreStats* Stats) = 0;
 
 	virtual void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const = 0;
+
+	virtual void SetShuttingDown() = 0;
+	virtual bool IsShuttingDown() const = 0;
+	virtual void WaitForIdle() const = 0;
 };
 
 class ICacheStoreGraph

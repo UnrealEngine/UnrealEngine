@@ -18,6 +18,7 @@
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/PlatformAtomics.h"
+#include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "MemoryCacheStore.h"
 #include "Misc/EnumClassFlags.h"
@@ -33,7 +34,7 @@ void GatherDerivedDataCacheResourceStats(TArray<FDerivedDataCacheResourceStat>& 
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateCacheStoreAsync(ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner* Owner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -49,10 +50,16 @@ public:
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final;
 
+	int32 AddToAsyncTaskCounter(int32 Value) final;
+
 	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
 	void DestroyStats(ICacheStoreStats* Stats) final;
 
 	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const final;
+
+	void SetShuttingDown() final { bShuttingDown.store(true, std::memory_order_relaxed); }
+	bool IsShuttingDown() const final { return bShuttingDown.load(std::memory_order_relaxed); }
+	void WaitForIdle() const final;
 
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -148,6 +155,8 @@ private:
 	TArray<FCacheStoreNode, TInlineAllocator<8>> Nodes;
 	IMemoryCacheStore* MemoryCache;
 	FCacheStats CacheStats;
+	std::atomic<int32> AsyncTaskCounter = 0;
+	std::atomic<bool> bShuttingDown = false;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -303,7 +312,7 @@ void FCacheStoreHierarchy::Add(ILegacyCacheStore* CacheStore, ECacheStoreFlags F
 	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
-	TUniquePtr<ILegacyCacheStore> AsyncCacheStore(CreateCacheStoreAsync(CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false));
+	TUniquePtr<ILegacyCacheStore> AsyncCacheStore(CreateCacheStoreAsync(this, CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false));
 	Nodes.Add({CacheStore, Flags, {}, MoveTemp(AsyncCacheStore)});
 	UpdateNodeFlags();
 }
@@ -348,6 +357,11 @@ bool FCacheStoreHierarchy::HasAllFlags(ECacheStoreFlags Flags) const
 		}
 	}
 	return EnumHasAllFlags(CombinedFlags, Flags);
+}
+
+int32 FCacheStoreHierarchy::AddToAsyncTaskCounter(int32 Value)
+{
+	return AsyncTaskCounter.fetch_add(Value);
 }
 
 void FCacheStoreHierarchy::UpdateNodeFlags()
@@ -531,6 +545,24 @@ void FCacheStoreHierarchy::LegacyResourceStats(TArray<FDerivedDataCacheResourceS
 		}
 	}
 #endif
+}
+
+void FCacheStoreHierarchy::WaitForIdle() const
+{
+	const double StartTime = FPlatformTime::Seconds();
+	double LastPrint = StartTime;
+	while (const int32 Counter = AsyncTaskCounter.load(std::memory_order_relaxed))
+	{
+		check(Counter > 0);
+		FPlatformProcess::Sleep(0.1f);
+		const double CurrentTime = FPlatformTime::Seconds();
+		if (CurrentTime - LastPrint > 5.0)
+		{
+			UE_LOGFMT(LogDerivedDataCache, Log, "Waited {WaitTime}s for Derived Data Dache to finish {TaskCount} tasks...",
+				int32(CurrentTime - StartTime), Counter);
+			LastPrint = CurrentTime;
+		}
+	}
 }
 
 FCacheRecordPolicy FCacheStoreHierarchy::AddPolicy(const FCacheRecordPolicy& BasePolicy, ECachePolicy Policy)

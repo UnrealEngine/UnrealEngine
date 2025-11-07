@@ -496,7 +496,7 @@ public:
 
 	void WaitForAsyncReads();
 
-	void ReadFromFileAsync(const TCHAR* ReplayPath, uint64 ScratchSize);
+	void ReadFromFileAsync(const TCHAR* ReplayPath, ICacheStoreOwner* Owner, uint64 ScratchSize);
 	bool ReadFromFile(const TCHAR* ReplayPath, uint64 ScratchSize);
 	bool ReadFromArchive(FArchive& ReplayAr, uint64 ScratchSize);
 	bool ReadFromObject(FCbObjectView Object);
@@ -680,14 +680,14 @@ void FCacheReplayReader::FState::ApplyPolicyTransform(FCacheGetChunkRequest& Req
 	EnumRemoveFlags(Request.Policy, PolicyFlagsToRemove);
 }
 
-void FCacheReplayReader::FState::ReadFromFileAsync(const TCHAR* const ReplayPath, const uint64 ScratchSize)
+void FCacheReplayReader::FState::ReadFromFileAsync(const TCHAR* const ReplayPath, ICacheStoreOwner* Owner, const uint64 ScratchSize)
 {
-	Private::AddToAsyncTaskCounter(1);
-	ReadAsyncPipe.Launch(TEXT("CacheReplayReadFromFileAsync"), [this, ReplayPath = FString(ReplayPath), ScratchSize]
+	Owner->AddToAsyncTaskCounter(1);
+	ReadAsyncPipe.Launch(TEXT("CacheReplayReadFromFileAsync"), [this, ReplayPath = FString(ReplayPath), Owner, ScratchSize]
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ReplayDDC_ReadFromFileAsync);
 		ReadFromFile(*ReplayPath, ScratchSize);
-		Private::AddToAsyncTaskCounter(-1);
+		Owner->AddToAsyncTaskCounter(-1);
 	});
 }
 
@@ -818,9 +818,9 @@ FCacheReplayReader::FCacheReplayReader(ILegacyCacheStore* const TargetCache)
 	State->TargetCache = TargetCache;
 }
 
-void FCacheReplayReader::ReadFromFileAsync(const TCHAR* ReplayPath, const uint64 ScratchSize)
+void FCacheReplayReader::ReadFromFileAsync(const TCHAR* ReplayPath, ICacheStoreOwner* Owner, const uint64 ScratchSize)
 {
-	return State->ReadFromFileAsync(ReplayPath, ScratchSize);
+	return State->ReadFromFileAsync(ReplayPath, Owner, ScratchSize);
 }
 
 bool FCacheReplayReader::ReadFromFile(const TCHAR* ReplayPath, const uint64 ScratchSize)
@@ -938,7 +938,7 @@ static void ParseReplayPolicyTransform(const TCHAR* const CommandLine, FCacheRep
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache)
+ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner* Owner)
 {
 	const TCHAR* const CommandLine = FCommandLine::Get();
 	const bool bHasReplayLoad = String::FindFirst(CommandLine, TEXT("-DDC-ReplayLoad=")) != INDEX_NONE;
@@ -989,7 +989,7 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache)
 			FString ReplayLoadPath;
 			if (FParse::Value(*Token, TEXT("-DDC-ReplayLoad="), ReplayLoadPath))
 			{
-				Reader.ReadFromFileAsync(*ReplayLoadPath);
+				Reader.ReadFromFileAsync(*ReplayLoadPath, Owner);
 			}
 		}
 
