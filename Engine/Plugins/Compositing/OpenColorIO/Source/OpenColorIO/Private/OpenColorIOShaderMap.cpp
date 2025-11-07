@@ -160,7 +160,7 @@ void FOpenColorIOShaderType::BeginCompileShader(
 	FShaderTarget InTarget
 	)
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(InShaderMapId, FShaderCompileJobKey(this), EShaderCompileJobPriority::Normal);
+	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(InShaderMapId, FShaderCompileJobKey(this, InPlatform), EShaderCompileJobPriority::Normal);
 	if (!NewJob)
 	{
 		return;

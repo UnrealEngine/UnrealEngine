@@ -332,7 +332,7 @@ void FNiagaraShaderType::BeginCompileShader(
 	FShaderTarget Target
 	)
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
+	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, Platform, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
 	if (!NewJob)
 	{
 		return;
@@ -420,7 +420,7 @@ void FNiagaraShaderType::BeginCompileShaderFromSource(
 	TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs
 ) const
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
+	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, Platform, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
 	if (!NewJob)
 	{
 		return;

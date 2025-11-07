@@ -142,7 +142,7 @@ void FComputeKernelShaderType::BeginCompileShader(
 {
 	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(
 		InShaderMapId, 
-		FShaderCompileJobKey(this, nullptr, PermutationId),
+		FShaderCompileJobKey(this, InPlatform, nullptr, PermutationId),
 		EShaderCompileJobPriority::Normal
 		);
 

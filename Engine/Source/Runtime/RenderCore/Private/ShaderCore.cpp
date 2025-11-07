@@ -4734,7 +4734,7 @@ FShaderPipelineCompileJob::FShaderPipelineCompileJob(uint32 InHash, uint32 InId,
 	StageJobs.Empty(Stages.Num());
 	for (const FShaderType* ShaderType : Stages)
 	{
-		const FShaderCompileJobKey StageKey(ShaderType, InKey.VFType, InKey.PermutationId);
+		const FShaderCompileJobKey StageKey(ShaderType, InKey.Platform, InKey.VFType, InKey.PermutationId);
 		StageJobs.Add(new FShaderCompileJob(StageKey.MakeHash(InId), InId, InPriroity, StageKey));
 	}
 	

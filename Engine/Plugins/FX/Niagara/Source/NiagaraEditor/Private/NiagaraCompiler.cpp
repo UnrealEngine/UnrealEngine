@@ -1879,7 +1879,7 @@ int32 FHlslNiagaraCompiler::CompileScript(const FStringView GroupName, const FNi
 		}
 		if (NiagaraShaderType)
 		{
-			TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType), EShaderCompileJobPriority::Normal);
+			TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType, EShaderPlatform::SP_PCD3D_SM5), EShaderCompileJobPriority::Normal);
 			if (Job)
 			{
 				TArray<FShaderCommonCompileJobPtr> NewJobs;
@@ -1942,7 +1942,7 @@ uint32 FHlslNiagaraCompiler::CompileScriptVM(const FStringView GroupName, const 
 	if (CompileResults.bVMSucceeded && NiagaraShaderType)
 	{
 		const uint32 JobID = FShaderCommonCompileJob::GetNextJobId();
-		TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType), EShaderCompileJobPriority::Normal);
+		TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType, EShaderPlatform::SP_PCD3D_SM5), EShaderCompileJobPriority::Normal);
 		if (Job)
 		{
 			Job->Input.Target = FShaderTarget(SF_Compute, SP_PCD3D_SM5);

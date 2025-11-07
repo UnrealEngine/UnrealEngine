@@ -314,19 +314,20 @@ using FShaderCommonCompileJobPtr = TRefCountPtr<FShaderCommonCompileJob>;
 
 struct FShaderCompileJobKey
 {
-	explicit FShaderCompileJobKey(const FShaderType* InType = nullptr, const FVertexFactoryType* InVFType = nullptr, int32 InPermutationId = 0)
-		: ShaderType(InType), VFType(InVFType), PermutationId(InPermutationId)
+	explicit FShaderCompileJobKey(const FShaderType* InType = nullptr, EShaderPlatform InPlatform = EShaderPlatform::SP_PCD3D_SM6, const FVertexFactoryType* InVFType = nullptr, int32 InPermutationId = 0)
+		: ShaderType(InType), VFType(InVFType), PermutationId(InPermutationId), Platform(InPlatform)
 	{}
 
-	uint32 MakeHash(uint32 Id) const { return HashCombine(HashCombine(HashCombine(GetTypeHash(Id), GetTypeHash(VFType)), GetTypeHash(ShaderType)), GetTypeHash(PermutationId)); }
+	uint32 MakeHash(uint32 Id) const { return HashCombine(HashCombine(HashCombine(HashCombine(GetTypeHash(Id), GetTypeHash(VFType)), GetTypeHash(ShaderType)), GetTypeHash(PermutationId)), GetTypeHash(Platform)); }
 	RENDERCORE_API FString ToString() const;
 	const FShaderType* ShaderType;
 	const FVertexFactoryType* VFType;
 	int32 PermutationId;
+	EShaderPlatform Platform;
 
 	friend inline bool operator==(const FShaderCompileJobKey& Lhs, const FShaderCompileJobKey& Rhs)
 	{
-		return Lhs.VFType == Rhs.VFType && Lhs.ShaderType == Rhs.ShaderType && Lhs.PermutationId == Rhs.PermutationId;
+		return Lhs.VFType == Rhs.VFType && Lhs.ShaderType == Rhs.ShaderType && Lhs.PermutationId == Rhs.PermutationId && Lhs.Platform == Rhs.Platform;
 	}
 	friend inline bool operator!=(const FShaderCompileJobKey& Lhs, const FShaderCompileJobKey& Rhs)
 	{
@@ -403,19 +404,20 @@ private:
 
 struct FShaderPipelineCompileJobKey
 {
-	explicit FShaderPipelineCompileJobKey(const FShaderPipelineType* InType = nullptr, const FVertexFactoryType* InVFType = nullptr, int32 InPermutationId = 0)
-		: ShaderPipeline(InType), VFType(InVFType), PermutationId(InPermutationId)
+	explicit FShaderPipelineCompileJobKey(const FShaderPipelineType* InType = nullptr, EShaderPlatform InPlatform = EShaderPlatform::SP_PCD3D_SM6, const FVertexFactoryType* InVFType = nullptr, int32 InPermutationId = 0)
+		: ShaderPipeline(InType), VFType(InVFType), PermutationId(InPermutationId), Platform(InPlatform)
 	{}
 
-	uint32 MakeHash(uint32 Id) const { return HashCombine(HashCombine(HashCombine(GetTypeHash(Id), GetTypeHash(ShaderPipeline)), GetTypeHash(VFType)), GetTypeHash(PermutationId)); }
+	uint32 MakeHash(uint32 Id) const { return HashCombine(HashCombine(HashCombine(HashCombine(GetTypeHash(Id), GetTypeHash(ShaderPipeline)), GetTypeHash(VFType)), GetTypeHash(PermutationId)), GetTypeHash(Platform)); }
 
 	const FShaderPipelineType* ShaderPipeline;
 	const FVertexFactoryType* VFType;
 	int32 PermutationId;
+	EShaderPlatform Platform;
 
 	friend inline bool operator==(const FShaderPipelineCompileJobKey& Lhs, const FShaderPipelineCompileJobKey& Rhs)
 	{
-		return Lhs.ShaderPipeline == Rhs.ShaderPipeline && Lhs.VFType == Rhs.VFType && Lhs.PermutationId == Rhs.PermutationId;
+		return Lhs.Platform == Rhs.Platform && Lhs.ShaderPipeline == Rhs.ShaderPipeline && Lhs.VFType == Rhs.VFType && Lhs.PermutationId == Rhs.PermutationId;
 	}
 	friend inline bool operator!=(const FShaderPipelineCompileJobKey& Lhs, const FShaderPipelineCompileJobKey& Rhs)
 	{
