@@ -31,22 +31,37 @@ UInterchangeUsdContext::UInterchangeUsdContext()
 void UInterchangeUsdContext::Reset()
 {
 #if USE_USD_SDK
-	// Manually close all our stages right away, as the UInterchangeUsdContext object itself
+	// Reset this first as we may still need some of our references to emit all the errors
+	ScopedUsdMessageLog.Reset();
+
+	// We should manually close all our stages right away, as the UInterchangeUsdContext object itself
 	// may live for a while longer until the next GC, but we may run into weirdness if we leave
 	// our stages open until then
+
+	SubTranslators.Reset();
+	CurrentTrackSet = nullptr;
+	{
+		FWriteScopeLock Lock{NodeUidToCachedTraversalInfoLock};
+		NodeUidToCachedTraversalInfo.Reset();
+	}
 	{
 		FWriteScopeLock Lock{PrimPathToVariantToStageLock};
 		PrimPathToVariantToStage.Reset();
 	}
+	CachedMeshConversionOptions = {};
+	CachedMaterialAssignments.Reset();
+	USDZFilePath.Reset();
+	DecompressedUSDZRoot.Reset();
+	MaterialUidToGeomProps.Reset();
+	HandledPrimInfo.Reset();
+	Translator = nullptr;
+	NodeContainer = nullptr;
 	if (bShouldCleanUpFromStageCache && StageIdInUsdUtilsStageCache != INDEX_NONE)
 	{
 		UsdUtils::RemoveStageFromUsdUtilsStageCache(StageIdInUsdUtilsStageCache);
 		StageIdInUsdUtilsStageCache = INDEX_NONE;
 	}
-
 	ReleaseInfoCache();
-
-	ScopedUsdMessageLog.Reset();
 #endif	  // USE_USD_SDK
 }
 
@@ -57,25 +72,16 @@ void UInterchangeUsdContext::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-void UInterchangeUsdContext::InitializeForTranslation(
-	const UE::FUsdStage& InStage,
-	UInterchangeUSDTranslator* InTranslator,
-	UInterchangeBaseNodeContainer* InNodeContainer
-)
+void UInterchangeUsdContext::Initialize(UInterchangeUSDTranslator* InTranslator, UInterchangeBaseNodeContainer* InNodeContainer)
 {
 #if USE_USD_SDK
+	Reset();
+
 	Translator = InTranslator;
 	NodeContainer = InNodeContainer;
 
-	if (!ensure(SetUsdStage(InStage)))
-	{
-		return;
-	}
-
-	BuildInfoCache();
-	HandledPrimInfo.Reset();
-
 	SetupMeshConversionOptions();
+	SetupScopedMessageLog();
 #endif	  // USE_USD_SDK
 }
 
@@ -249,18 +255,6 @@ void UInterchangeUsdContext::SetupTrackSetNode()
 #endif	  // USE_USD_SDK
 }
 
-void UInterchangeUsdContext::SetupScopedMessageLog()
-{
-#if USE_USD_SDK
-	ScopedUsdMessageLog = MakeUnique<FScopedUsdMessageLog>(
-		[this](const TArray<TSharedRef<FTokenizedMessage>>& Messages)
-		{
-			DisplayUsdLogMessages(Messages);
-		}
-	);
-#endif	  // USE_USD_SDK
-}
-
 UInterchangeUSDTranslator* UInterchangeUsdContext::GetTranslator() const
 {
 #if USE_USD_SDK
@@ -323,6 +317,18 @@ void UInterchangeUsdContext::SetupMeshConversionOptions()
 														  ? pxr::UsdShadeTokens->allPurpose
 														  : pxr::TfToken{TCHAR_TO_UTF8(*Settings->MaterialPurpose.ToString())};
 	}
+#endif	  // USE_USD_SDK
+}
+
+void UInterchangeUsdContext::SetupScopedMessageLog()
+{
+#if USE_USD_SDK
+	ScopedUsdMessageLog = MakeUnique<FScopedUsdMessageLog>(
+		[this](const TArray<TSharedRef<FTokenizedMessage>>& Messages)
+		{
+			DisplayUsdLogMessages(Messages);
+		}
+	);
 #endif	  // USE_USD_SDK
 }
 

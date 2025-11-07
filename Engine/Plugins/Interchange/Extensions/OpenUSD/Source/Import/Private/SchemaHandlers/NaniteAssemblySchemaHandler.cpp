@@ -9,12 +9,15 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDErrorUtils.h"
 #include "USDNaniteAssemblyUtils.h"
 #include "USDPrimConversion.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/UsdPrim.h"
 
 #include "InterchangeSceneNode.h"
+
+#define LOCTEXT_NAMESPACE "USDPrimConversion"
 
 namespace UE::NaniteAssemblySchemaHandler::Private
 {
@@ -402,11 +405,14 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 
 			if (BaseSkelRootPrimPath.IsEmpty())
 			{
-				UE_LOG(LogUsd, Warning, 
-					TEXT("Failed to find SkelRoot prim for base Skeleton prim '%s' while processing NaniteAssemblyRoot prim '%s'")
-					, *BaseSkeletonPrimPath.GetString()
-					, *AssemblyRootPrim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"MissingSkelRoot",
+						"Failed to find SkelRoot prim for base Skeleton prim '{0}' while processing NaniteAssemblyRoot prim '{1}'"
+					),
+					FText::FromString(BaseSkeletonPrimPath.GetString()),
+					FText::FromString(AssemblyRootPrim.GetPrimPath().GetString())
+				));
 				return false;
 			}
 
@@ -486,11 +492,11 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 
 			if (Prim.HasAPI(TEXT("NaniteAssemblyRootAPI")))
 			{
-				UE_LOG(LogUsd, Warning,
-					TEXT("Skipping nested NaniteAssemblyRootAPI prim '%s' found below current root '%s'")
-					, *Prim.GetPrimPath().GetString()
-					, *AssemblyRootPrim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("NestedSchemas", "Skipping nested NaniteAssemblyRootAPI prim '{0}' found below current root '{1}'"),
+					FText::FromString(Prim.GetPrimPath().GetString()),
+					FText::FromString(AssemblyRootPrim.GetPrimPath().GetString())
+				));
 				return;
 			}
 
@@ -551,10 +557,10 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 			// Nanite assemblies cannot be inside LODs.
 			if (Info.bInsideLODVariant || Info.bIsLODVariantContainer)
 			{
-				UE_LOG(LogUsd, Warning,
-					TEXT("Ignoring NaniteAssemblyRootAPI prim '%s' which is inside an LOD (not supported).")
-					, *AssemblyRootPrim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("InsideLodVariant", "Ignoring NaniteAssemblyRootAPI prim '{0}' which is inside an LOD (not supported)."),
+					FText::FromString(AssemblyRootPrim.GetPrimPath().GetString())
+				));
 				return false;
 			}
 
@@ -566,20 +572,20 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 			{
 				if (CurrentPrim != AssemblyRootPrim && CurrentPrim.IsA(TEXT("PointInstancer")))
 				{
-					UE_LOG(LogUsd, Warning,
-						TEXT("NaniteAssemblyRoot '%s' cannot currently be a descendant of a pointinstancer - '%s'")
-						, *AssemblyRootPrim.GetPrimPath().GetString()
-						, *CurrentPrim.GetPrimPath().GetString()
-					);
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT("ChildOfPointInstancer", "NaniteAssemblyRoot '{0}' cannot currently be a descendant of a pointinstancer - '{1}'"),
+						FText::FromString(AssemblyRootPrim.GetPrimPath().GetString()),
+						FText::FromString(CurrentPrim.GetPrimPath().GetString())
+					));
 					return false;
 				}
 				else if (CurrentPrim.HasAPI(*UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI)))
 				{
-					UE_LOG(LogUsd, Warning,
-						TEXT("NaniteAssemblyRoot '%s' cannot be nested inside an %s container.")
-						, *AssemblyRootPrim.GetPrimPath().GetString()
-						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI)
-					);
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT("ChildOfLodSubtree", "NaniteAssemblyRoot '%s' cannot be nested inside an {0} container."),
+						FText::FromString(AssemblyRootPrim.GetPrimPath().GetString()),
+						FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI))
+					));
 					return false;
 				}
 				CurrentPrim = CurrentPrim.GetParent();
@@ -598,32 +604,34 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 			// Report skel mesh parts that were dropped due to missing bindings
 			if (InvalidPartMeshNoSkelBindingPaths.Num() > 0)
 			{
-				FString Message = FString::Printf(
-					TEXT("Ignoring (%d) skeletal mesh prims missing joint binding data while generating parts for Nanite assembly ")
-					TEXT("prim '%s'.\nPlease check that the %s schema is applied to an ancestor prim and valid primvar data ")
-					TEXT("authored for attributes '%s' and '%s'...\n")
-					, InvalidPartMeshNoSkelBindingPaths.Num()
-					, *AssemblyRootPrim.GetPrimPath().GetString()
-					, *UsdToUnreal::ConvertToken(UnrealIdentifiers::NaniteAssemblySkelBindingAPI)
-					, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)
-					, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJointWeights)
-				);
+				FString Suffix;
 				for (int32 Index = 0; Index < InvalidPartMeshNoSkelBindingPaths.Num(); ++Index)
 				{
 					// there might be a massive number of prims here, so only print the first few
 					int32 constexpr MaxEntries = 50;
 					if (Index < MaxEntries)
 					{
-						Message.Append(FString::Printf(TEXT("... %s\n"), *InvalidPartMeshNoSkelBindingPaths[Index].GetString()));
+						Suffix.Append(FString::Printf(TEXT("... %s\n"), *InvalidPartMeshNoSkelBindingPaths[Index].GetString()));
 					}
 					else
 					{
-						Message.Append(FString::Printf(TEXT("... (skipped %d more)"), InvalidPartMeshNoSkelBindingPaths.Num() - MaxEntries));
+						Suffix.Append(FText::Format(LOCTEXT("SkipSubstring", "... (skipped {0} more)"), InvalidPartMeshNoSkelBindingPaths.Num() - MaxEntries).ToString());
 						break;
 					}
 				}
 
-				UE_LOG(LogUsd, Warning, TEXT("%s"), *Message);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"SkeletalPrimsMissingJointData",
+						"Ignoring ({0}) skeletal mesh prims missing joint binding data while generating parts for Nanite assembly prim '{1}'.\nPlease check that the {2} schema is applied to an ancestor prim and valid primvar data authored for attributes '{3}' and '{4}'...\n{5}"
+					),
+					InvalidPartMeshNoSkelBindingPaths.Num(),
+					FText::FromString(AssemblyRootPrim.GetPrimPath().GetString()),
+					FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::NaniteAssemblySkelBindingAPI)),
+					FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)),
+					FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJointWeights)),
+					FText::FromString(Suffix)
+				));
 			}
 
 			// Check we found some parts, and, if this is a skeletal mesh assembly, we also require at least one base mesh
@@ -631,10 +639,10 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 			const bool bHasPartMeshes = Result->HasEntriesForCategory(EMeshCategory::Part);
 			if (!bHasPartMeshes || (MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh) && !bHasBaseMeshes))
 			{
-				UE_LOG(LogUsd, Warning,
-					TEXT("Failed to find any valid base/part meshes for NaniteAssemblyRootAPI prim '%s'")
-					, *AssemblyRootPrim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("MissingMeshes", "Failed to find any valid base/part meshes for NaniteAssemblyRootAPI prim '{0}'"),
+					FText::FromString(AssemblyRootPrim.GetPrimPath().GetString())
+				));
 
 				return false;
 			}
@@ -788,5 +796,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

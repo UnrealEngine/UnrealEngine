@@ -7,10 +7,10 @@
 #include "InterchangeUsdContext.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
-#include "USDTypesConversion.h"
 #include "Usd/InterchangeUsdDefinitions.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDObjectUtils.h"
+#include "USDTypesConversion.h"
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
@@ -30,6 +30,8 @@
 #include "Async/ParallelFor.h"
 #include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+
+#define LOCTEXT_NAMESPACE "SkeletonSchemaHandler"
 
 namespace UE::SkelSkeletonSchemaHandler::Private
 {
@@ -209,16 +211,16 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 
 				if (BlendShapeChannels.Num() != Targets.Num())
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT(
-							"Skipping morph target curves for animation of skinned mesh '%s' because the number of entries in the 'skel:blendShapes' attribute (%d) doesn't match the number of entries in the 'skel:blendShapeTargets' attribute (%d)"
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"SkippingMorphTargetCurves",
+							"Skipping morph target curves for animation of skinned mesh '{0}' because the number of entries in the 'skel:blendShapes' attribute ({1}) doesn't match the number of entries in the 'skel:blendShapeTargets' attribute ({2})"
 						),
-						*MeshPrimPath,
+						FText::FromString(MeshPrimPath),
 						BlendShapeChannels.Num(),
 						Targets.Num()
-					);
+					));
+
 					continue;
 				}
 
@@ -997,5 +999,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

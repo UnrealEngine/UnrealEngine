@@ -7,9 +7,9 @@
 #include "InterchangeUsdContext.h"
 #include "InterchangeUsdTranslator.h"
 #include "SchemaHandlers/SchemaHandler.h"
-#include "USDNaniteAssemblyUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
+#include "USDNaniteAssemblyUtils.h"
 #include "USDPrimConversion.h"
 #include "USDShadeConversion.h"
 #include "USDTypesConversion.h"
@@ -41,6 +41,8 @@
 #include "Internationalization/Regex.h"
 #include "MovieSceneSection.h"
 #include "StaticMeshAttributes.h"
+
+#define LOCTEXT_NAMESPACE "SchemaHandlerUtils"
 
 namespace UE::USDSchemaHandlerUtils::Private
 {
@@ -1019,15 +1021,17 @@ namespace UE::Interchange::USD
 
 		if (GeomPropValues.Num() != ShaderNodesTextureSampleUIDs.Num())
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("Failed to bake primvars for mesh '%s' and material '%s': Encountered %d GeomPropValues but %d geomprop shader nodes!"),
-				*MeshNode->GetUniqueID(),
-				*MaterialNodeUid,
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"FailedToBakePrimvars",
+					"Failed to bake primvars for mesh '{0}' and material '{1}': Encountered {2} GeomPropValues but {3} geomprop shader nodes!"
+				),
+				FText::FromString(MeshNode->GetUniqueID()),
+				FText::FromString(MaterialNodeUid),
 				GeomPropValues.Num(),
 				ShaderNodesTextureSampleUIDs.Num()
-			);
+			));
+
 			return;
 		}
 
@@ -1577,15 +1581,15 @@ namespace UE::Interchange::USD
 		{
 			Description.PartUids.Append(PartUids);
 		}
-		
+
 		if (NumAdded != NativeInstancedEntries.Num())
 		{
 			const int32 NumFailed = NativeInstancedEntries.Num() - NumAdded;
-			UE_LOG(LogUsd, Warning,
-				TEXT("Failed to add (%d) skeletal mesh instances for Nanite assembly '%s'")
-				, NumFailed
-				, *TraversalResult.AssemblyRootPrimPath.GetString()
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("FailedAddingSkelMeshInstances", "Failed to add ({0}) skeletal mesh instances for Nanite assembly '{1}'"),
+				NumFailed,
+				FText::FromString(TraversalResult.AssemblyRootPrimPath.GetString())
+			));
 		}
 	}
 
@@ -1809,5 +1813,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

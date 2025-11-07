@@ -8,10 +8,10 @@
 #include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
-#include "USDTypesConversion.h"
 #include "Usd/InterchangeUsdDefinitions.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDPrimConversion.h"
+#include "USDTypesConversion.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
 
@@ -29,6 +29,8 @@
 
 #include "Async/ParallelFor.h"
 #include "Components/HeterogeneousVolumeComponent.h"
+
+#define LOCTEXT_NAMESPACE "VolumeSchemaHandler"
 
 namespace UE::VolVolumeSchemaHandler::Private
 {
@@ -138,14 +140,14 @@ namespace UE::VolVolumeSchemaHandler::Private
 				const FString* FoundAttributeKey = AttributeChannelToAttributeKey.Find(AttributeChannel);
 				if (!FoundAttributeKey)
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failing to parse unreal:SVT:mappedAttributeChannels value '%s'"), *AttributeChannel);
+					USD_LOG_WARNING(TEXT("Failing to parse unreal:SVT:mappedAttributeChannels value '%s'"), *AttributeChannel);
 					continue;
 				}
 
 				const FString* FoundComponentIndex = GridChannelToComponentIndex.Find(GridChannel);
 				if (!FoundComponentIndex)
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failing to parse unreal:SVT:mappedGridComponents value '%s'"), *GridChannel);
+					USD_LOG_WARNING(TEXT("Failing to parse unreal:SVT:mappedGridComponents value '%s'"), *GridChannel);
 					continue;
 				}
 
@@ -363,13 +365,10 @@ namespace UE::VolVolumeSchemaHandler::Private
 						const FString Extension = FPaths::GetExtension(FilePath, bIncludeDot).ToLower();
 						const bool bIsOpenVDB = Extension == TEXT("vdb");
 
-						UE_LOG(
-							LogUsd,
-							Error,
-							TEXT("Failed to find a compatible translator for file '%s'.%s"),
-							*FilePath,
-							bIsOpenVDB ? TEXT(" Is the 'Interchange OpenVDB' plugin enabled?") : TEXT("")
-						);
+						USD_LOG_USERERROR(FText::Format(
+							LOCTEXT("MissingTranslator", "Failed to find a compatible translator for file '{0}'"),
+							FText::FromString(FilePath)
+						));
 						continue;
 					}
 
@@ -420,7 +419,9 @@ namespace UE::VolVolumeSchemaHandler::Private
 
 				if (!VolumeNode)
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failed to produce a volume node from file '%s'"), *FilePath);
+					USD_LOG_USERWARNING(
+						FText::Format(LOCTEXT("FailedVolumeNode", "Failed to produce a volume node from file '{0}'"), FText::FromString(FilePath))
+					);
 					continue;
 				}
 
@@ -579,16 +580,17 @@ namespace UE::VolVolumeSchemaHandler::Private
 					if (FString* FoundAssignedVolume = ParameterNameToVolume.Find(ParameterName))
 					{
 						if (*FoundAssignedVolume != *FoundVolumeUid)
-							UE_LOG(
-								LogUsd,
-								Warning,
-								TEXT(
-									"Trying to assign different Sparse Volume Textures to the same material parameter '%s' on the material instantiated for Volume '%s' and field name '%s'! Only a single texture can be assigned to a material parameter at a time."
+						{
+							USD_LOG_USERWARNING(FText::Format(
+								LOCTEXT(
+									"DifferentTexturesOnSameParameter",
+									"Trying to assign different Sparse Volume Textures to the same material parameter '{0}' on the material instantiated for Volume '{1}' and field name '{2}'! Only a single texture can be assigned to a material parameter at a time."
 								),
-								*ParameterName,
-								**FoundVolumeUid,
-								*FieldName
-							);
+								FText::FromString(ParameterName),
+								FText::FromString(*FoundVolumeUid),
+								FText::FromString(*FieldName)
+							));
+						}
 						continue;
 					}
 					ParameterNameToVolume.Add(ParameterName, *FoundVolumeUid);
@@ -627,14 +629,13 @@ namespace UE::VolVolumeSchemaHandler::Private
 			{
 				if (AnimatedInfo != nullptr)
 				{
-					UE_LOG(
-						LogUsd,
-						Log,
-						TEXT(
-							"Only one animated SparseVolumeTexture can be driven via LevelSequences for each prim, for now. Prim '%s' has multiple, so the animation may not be correct."
+					USD_LOG_USERINFO(FText::Format(
+						LOCTEXT(
+							"SingleAnimatedSVT",
+							"Only one animated SparseVolumeTexture can be driven via LevelSequences for each prim, for now. Prim '{0}' has multiple, so the animation may not be correct."
 						),
-						*PrimPath
-					);
+						FText::FromString(PrimPath)
+					));
 				}
 
 				AnimatedInfo = &Info;
@@ -904,5 +905,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

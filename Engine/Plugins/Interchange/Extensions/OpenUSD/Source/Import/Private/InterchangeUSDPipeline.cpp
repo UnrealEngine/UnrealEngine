@@ -36,6 +36,7 @@
 #include "UnrealUSDWrapper.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
+#include "USDErrorUtils.h"
 #include "UsdWrappers/SdfPath.h"
 
 #if WITH_EDITORONLY_DATA
@@ -43,6 +44,8 @@
 #endif	  // WITH_EDITORONLY_DATA
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeUSDPipeline)
+
+#define LOCTEXT_NAMESPACE "USDPipeline"
 
 DEFINE_LOG_CATEGORY_STATIC(LogInterchangeUSDPipeline, Log, All);
 
@@ -1363,7 +1366,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 				if (UVSet.Contains(UV))
 				{
-					UE_LOG(LogInterchangeUSDPipeline, Warning, TEXT("UVs are Overlapping"));
+					USD_LOG_USERWARNING(LOCTEXT("UVsOverlapping", "UVs are Overlapping"));
 					return true;
 				}
 
@@ -1542,3 +1545,5 @@ bool UInterchangeUsdPipeline::CanExecuteOnAnyThread(EInterchangePipelineTask Pip
 	// a separate USDGameThreadPipeline?
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

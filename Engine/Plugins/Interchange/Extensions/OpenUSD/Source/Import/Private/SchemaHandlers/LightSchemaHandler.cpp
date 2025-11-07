@@ -288,15 +288,14 @@ namespace UE::LuxLightSchemaHandler::Private
 				Format != TEXT("automatic") &&
 				Format != TEXT("latlong"))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT(
-						"DomeLight '%s' specifies format '%s', but only 'latlong' DomeLights are supported for now. The texture will be treated as 'latlong'"
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"UnsupportedFormat",
+						"DomeLight '{0}' specifies format '{1}', but only 'latlong' DomeLights are supported for now. The texture will be treated as 'latlong'"
 					),
-					*Prim.GetPrimPath().GetString(),
-					*Format
-				);
+					FText::FromString(Prim.GetPrimPath().GetString()),
+					FText::FromString(Format)
+				));
 			}
 
 			static const FString FileToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFile);

@@ -7,7 +7,7 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandler.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 
 #include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -80,9 +80,7 @@ namespace UE::Interchange::USD
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT(
 						"Tried to create a '%s' node with UID '%s', but encountered incompatible node of class '%s' with the same UID already in the node container! The node may not be translated correctly."
 					),

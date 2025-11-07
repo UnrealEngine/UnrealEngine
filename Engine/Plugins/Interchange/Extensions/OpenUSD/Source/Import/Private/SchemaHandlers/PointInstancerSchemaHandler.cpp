@@ -8,10 +8,10 @@
 #include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
+#include "Usd/InterchangeUsdDefinitions.h"
+#include "USDErrorUtils.h"
 #include "USDPrimConversion.h"
 #include "USDTypesConversion.h"
-#include "Usd/InterchangeUsdDefinitions.h"
-#include "USDLog.h"
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdEditContext.h"
@@ -23,6 +23,8 @@
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+
+#define LOCTEXT_NAMESPACE "PointInstancerSchemaHandler"
 
 namespace UE::GeomPointInstancerSchemaHandler::Private
 {
@@ -184,15 +186,14 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 				}
 				else
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT(
-							"Failed to parse a LOD Mesh from variant '%s' of prim '%s'. For automatic parsing of LODs, make sure there is a single Mesh prim within the variant, named exactly as the variant itself (e.g. 'LOD0', 'LOD1', etc.)"
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"InvalidLodMesh",
+							"Failed to parse a LOD Mesh from variant '{0}' of prim '{1}'. For automatic parsing of LODs, make sure there is a single Mesh prim within the variant, named exactly as the variant itself (e.g. 'LOD0', 'LOD1', etc.)"
 						),
-						*VariantName,
-						*Prim.GetPrimPath().GetString()
-					);
+						FText::FromString(VariantName),
+						FText::FromString(Prim.GetPrimPath().GetString())
+					));
 				}
 			}
 
@@ -330,7 +331,11 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 				UE::FUsdPrim PrototypePrim = Prim.GetStage().GetPrimAtPath(UE::FSdfPath{ *PrototypePathString });
 				if (!PrototypePrim)
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failed to find prototype '%s' for point instancer prim '%s'"), *PrototypePathString, *Prim.GetPrimPath().GetString());
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT("MissingPrototype", "Failed to find prototype '{0}' for point instancer prim '{1}'"),
+						FText::FromString(PrototypePathString),
+						FText::FromString(Prim.GetPrimPath().GetString())
+					));
 					continue;
 				}
 
@@ -424,5 +429,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

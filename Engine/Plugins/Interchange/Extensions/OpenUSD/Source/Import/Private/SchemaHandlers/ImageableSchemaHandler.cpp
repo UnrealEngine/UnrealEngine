@@ -9,7 +9,7 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDPrimConversion.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/UsdAttribute.h"
@@ -27,6 +27,8 @@
 #include "USDIncludesStart.h"
 #include "pxr/usd/usdGeom/tokens.h"
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "ImageableSchemaHandler"
 
 namespace UE::GeomImageableSchemaHandler::Private
 {
@@ -114,15 +116,14 @@ namespace UE::GeomImageableSchemaHandler::Private
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT(
-						"Failed to parse a LOD Mesh from variant '%s' of prim '%s'. For automatic parsing of LODs, make sure there is a single Mesh prim within the variant, named exactly as the variant itself (e.g. 'LOD0', 'LOD1', etc.)"
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"InvalidLodMeshName",
+						"Failed to parse a LOD Mesh from variant '{0}' of prim '{1}'. For automatic parsing of LODs, make sure there is a single Mesh prim within the variant, named exactly as the variant itself (e.g. 'LOD0', 'LOD1', etc.)"
 					),
-					*VariantName,
-					*Prim.GetPrimPath().GetString()
-				);
+					FText::FromString(VariantName),
+					FText::FromString(Prim.GetPrimPath().GetString())
+				));
 			}
 		}
 
@@ -234,14 +235,13 @@ namespace UE::GeomImageableSchemaHandler::Private
 
 			if (!bIsFirstLOD && !AllowedMorphTargets.Includes(LODMorphTargets))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT(
-						"Invalid blend shape configuration for skeletal mesh LOD '%s': The set of blend shapes names used by lower LODs should include all blend shape names used by higher LODs"
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"InvalidBlendShapeConfiguration",
+						"Invalid blend shape configuration for skeletal mesh LOD '{0}': The set of blend shapes names used by lower LODs should include all blend shape names used by higher LODs"
 					),
-					*MeshNode->GetUniqueID()
-				);
+					FText::FromString(MeshNode->GetUniqueID())
+				));
 				break;
 			}
 
@@ -266,26 +266,25 @@ namespace UE::GeomImageableSchemaHandler::Private
 		UE::FUsdRelationship LevelsRel = Prim.GetRelationship(*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels));
 		if (!LevelsRel)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("LOD subtree '%s' is missing required relationship '%s'"),
-				*Prim.GetPrimPath().GetString(),
-				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels)
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"LodSubtreeMissingRelationship",
+					"LOD subtree '{0}' is missing required relationship '{1}'"
+				),
+				FText::FromString(Prim.GetPrimPath().GetString()),
+				FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels))
+			));
 			return;
 		}
 
 		TArray<UE::FSdfPath> Targets;
 		if (!LevelsRel.GetTargets(Targets) || Targets.IsEmpty())
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("LOD subtree '%s' has no LODs specified by relationship '%s'"),
-				*Prim.GetPrimPath().GetString(),
-				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels)
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("LodSubtreeNoTargets", "LOD subtree '{0}' has no LODs specified by relationship '{1}'"),
+				FText::FromString(Prim.GetPrimPath().GetString()),
+				FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels))
+			));
 			return;
 		}
 
@@ -298,26 +297,22 @@ namespace UE::GeomImageableSchemaHandler::Private
 			// Members must be direct children
 			if (TargetPath.GetParentPath() != Prim.GetPrimPath())
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Ignoring LOD '%s' that is not a direct child of '%s'"),
-					*TargetPath.GetString(),
-					*Prim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("LodSubtreeNotDirectChild", "Ignoring LOD '{0}' that is not a direct child of '{1}'"),
+					FText::FromString(TargetPath.GetString()),
+					FText::FromString(Prim.GetPrimPath().GetString())
+				));
 				continue;
 			}
 
 			FUsdPrim SubtreePrim = Prim.GetStage().GetPrimAtPath(TargetPath);
 			if (!SubtreePrim)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Ignoring invalid or missing LOD '%s' specified by '%s'"),
-					*TargetPath.GetString(),
-					*Prim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("LodSubtreeMissingLod", "Ignoring invalid or missing LOD '{0}' specified by '{1}'"),
+					FText::FromString(TargetPath.GetString()),
+					FText::FromString(Prim.GetPrimPath().GetString())
+				));
 			}
 
 			// We don't know what handlers the user will have, so let's consider we parsed LODs if we
@@ -570,5 +565,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

@@ -98,7 +98,10 @@ namespace UE::InterchangeUsdTranslator::Private
 			}
 			else
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to decompress USDZ file '%s': Textures may not be handled correctly."), *InUSDZFilePath);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("FailedToDecompressUSDZ", "Failed to decompress USDZ file '{0}': Textures may not be handled correctly."),
+					FText::FromString(InUSDZFilePath)
+				));
 			}
 		}
 #endif	  // USE_USD_SDK
@@ -315,6 +318,8 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	{
 		return false;
 	}
+	Context->Initialize(const_cast<UInterchangeUSDTranslator*>(this), &NodeContainer);
+	UsdContext = Context;
 
 	// Setup stage
 	FString USDZFilePath;
@@ -376,11 +381,14 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		ProcessExtraInformation(NodeContainer, StageToImport);
 	}
 
-	// Setup context
-	Context->InitializeForTranslation(StageToImport, const_cast<UInterchangeUSDTranslator*>(this), &NodeContainer);
+	// Update context with our newly opened stage
+	if (!ensure(Context->SetUsdStage(StageToImport)))
+	{
+		return false;
+	}
+	Context->BuildInfoCache();
 	Context->USDZFilePath = USDZFilePath;
 	Context->DecompressedUSDZRoot = DecompressedUSDZRoot;
-	UsdContext = Context;
 
 	// Generate handlers for the translation
 	Impl = MakeUnique<UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl>();

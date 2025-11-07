@@ -32,7 +32,7 @@ public:
 	UInterchangeUsdContext();
 	virtual void BeginDestroy() override;
 
-	void InitializeForTranslation(const UE::FUsdStage& InStage, UInterchangeUSDTranslator* Translator, UInterchangeBaseNodeContainer* NodeContainer);
+	void Initialize(UInterchangeUSDTranslator* Translator, UInterchangeBaseNodeContainer* NodeContainer);
 
 	// Returns the ID the provided stage has within the USDUtils' singleton StageCache.
 	UFUNCTION(BlueprintCallable, Category = "Interchange | USD")
@@ -67,8 +67,6 @@ public:
 
 	void SetupTrackSetNode();
 
-	void SetupScopedMessageLog();
-
 	UInterchangeUSDTranslator* GetTranslator() const;
 	UInterchangeUsdTranslatorSettings* GetTranslatorSettings() const;
 	UInterchangeResultsContainer* GetResultsContainer() const;
@@ -76,6 +74,7 @@ public:
 
 private:
 	void SetupMeshConversionOptions();
+	void SetupScopedMessageLog();
 
 	void DisplayUsdLogMessages(const TArray<TSharedRef<FTokenizedMessage>>& Messages) const;
 

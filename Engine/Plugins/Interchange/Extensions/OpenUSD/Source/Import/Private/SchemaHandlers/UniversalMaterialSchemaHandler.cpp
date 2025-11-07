@@ -10,7 +10,7 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDShadeConversion.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdStage.h"
@@ -24,6 +24,8 @@
 
 #include "Misc/Paths.h"
 #include "UDIMUtilities.h"
+
+#define LOCTEXT_NAMESPACE "UniversalMaterialSchemaHandler"
 
 namespace UE::UniversalMaterialSchemaHandler::Private
 {
@@ -162,21 +164,16 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to find primvar '%s' when setting material parameter '%s' on material '%s'. Available primvars and UV "
-						 "indices: %s.%s"),
-					*Value.Primvar,
-					**BaseParameterName,
-					*Prim.GetPrimPath().GetString(),
-					*UsdUtils::StringifyMap(PrimvarToUVIndex),
-					Value.Primvar.IsEmpty()
-						? TEXT(
-							  " Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)"
-						  )
-						: TEXT("")
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"MissingPrimvar",
+						"Failed to find primvar '{0}' when setting material parameter '{1}' on material '{2}'. Available primvars and UV indices: {3}. Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)"
+					),
+					FText::FromString(Value.Primvar),
+					FText::FromString(*BaseParameterName),
+					FText::FromString(Prim.GetPrimPath().GetString()),
+					FText::FromString(UsdUtils::StringifyMap(PrimvarToUVIndex))
+				));
 			}
 
 			// Component mask (which channel of the texture to use)
@@ -557,5 +554,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

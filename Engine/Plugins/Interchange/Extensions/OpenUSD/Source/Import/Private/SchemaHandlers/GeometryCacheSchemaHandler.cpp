@@ -7,9 +7,9 @@
 #include "InterchangeUsdContext.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
-#include "USDPrimConversion.h"
 #include "Usd/InterchangeUsdDefinitions.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
+#include "USDPrimConversion.h"
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
@@ -17,6 +17,8 @@
 
 #include "InterchangeCommonAnimationPayload.h"
 #include "InterchangeSceneNode.h"
+
+#define LOCTEXT_NAMESPACE "GeometryCacheSchemaHandler"
 
 namespace UE::GeometryCacheSchemaHandler::Private
 {
@@ -44,15 +46,14 @@ namespace UE::GeometryCacheSchemaHandler::Private
 		double TimeCodesPerSecond = Stage.GetTimeCodesPerSecond();
 		if (TimeCodesPerSecond <= 0)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT(
-					"Stage '%s' has TimeCodesPerSecond set to '%f' which is not supported for GeometryCaches, which need values greater than zero. The GeometryCache assets will be parsed as if TimeCodesPerSecond was set to 1.0"
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"InvalidTimeCodesPerSecond",
+					"Stage '{0}' has TimeCodesPerSecond set to '{1}' which is not supported for GeometryCaches, which need values greater than zero. The GeometryCache assets will be parsed as if TimeCodesPerSecond was set to 1.0"
 				),
-				*Stage.GetRootLayer().GetIdentifier(),
+				FText::FromString(Stage.GetRootLayer().GetIdentifier()),
 				TimeCodesPerSecond
-			);
+			));
 			TimeCodesPerSecond = 1;
 		}
 
@@ -298,5 +299,7 @@ namespace UE::Interchange::USD
 		return true;
 	}
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK
