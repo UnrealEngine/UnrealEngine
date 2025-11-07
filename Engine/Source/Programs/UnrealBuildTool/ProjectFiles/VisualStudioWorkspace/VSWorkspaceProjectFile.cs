@@ -67,11 +67,11 @@ namespace UnrealBuildTool
 						availableConfiguration = new AvailableConfiguration();
 						availableConfigurations.Add(ProjectTarget.Name, availableConfiguration);
 					}
-					availableConfiguration.TargetType = ProjectTarget.TargetRules?.Type.ToString() ?? string.Empty;
+					availableConfiguration.TargetType = ProjectTarget.TargetRules?.Type.ToString() ?? String.Empty;
 					availableConfiguration.Configurations.Add(Configuration.ToString());
 					availableConfiguration.Platforms.Add(Platform.ToString());
 					availableConfiguration.TargetPath = ProjectTarget.TargetFilePath.FullName;
-					availableConfiguration.ProjectPath = ProjectTarget.UnrealProjectFilePath?.FullName ?? string.Empty;
+					availableConfiguration.ProjectPath = ProjectTarget.UnrealProjectFilePath?.FullName ?? String.Empty;
 
 					return Task.CompletedTask;
 				});
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 							sb.Append('_');
 							sb.Append(TargetInfo.Platform);
 
-							if (!string.IsNullOrEmpty(TargetInfo.Architecture))
+							if (!String.IsNullOrEmpty(TargetInfo.Architecture))
 							{
 								sb.Append('_');
 								sb.Append(TargetInfo.Architecture);
@@ -432,7 +432,7 @@ namespace UnrealBuildTool
 				return DefaultPlatformName;
 			}
 
-			return string.Empty;
+			return String.Empty;
 		}
 
 		private string GetVCConfiguration(UEBuildTarget Target, UnrealArch? Architecture, PlatformProjectGeneratorCollection Generators, VCProjectFileFormat VCFormat)
@@ -449,10 +449,10 @@ namespace UnrealBuildTool
 					}
 				}
 
-				return string.Format("{0}{1}_{2}", Target.Platform.ToString(), Architecture != null ? "_" + Architecture.ToString() : string.Empty, Target.Configuration.ToString());
+				return String.Format("{0}{1}_{2}", Target.Platform.ToString(), Architecture != null ? "_" + Architecture.ToString() : String.Empty, Target.Configuration.ToString());
 			}
 
-			return string.Empty;
+			return String.Empty;
 		}
 
 		private string GetArchitecture(UEBuildTarget Target, UnrealArch? Architecture, PlatformProjectGeneratorCollection Generators, VCProjectFileFormat VCFormat)
@@ -465,18 +465,18 @@ namespace UnrealBuildTool
 				{
 					if (!Generator.RequiresDistinctVisualStudioConfigurationName(VSSettings))
 					{
-						return string.Empty;
+						return String.Empty;
 					}
 				}
 
 				if (Architecture != null)
 				{
 					string? result = Architecture.ToString();
-					return result != null ? result : string.Empty;
+					return result != null ? result : String.Empty;
 				}
 			}
 
-			return string.Empty;
+			return String.Empty;
 		}
 
 		internal class ExportedTargetInfo

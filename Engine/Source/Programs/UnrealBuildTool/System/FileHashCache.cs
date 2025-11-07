@@ -600,7 +600,7 @@ namespace UnrealBuildTool
 
 				for (int Idx = 0; Idx < count; Idx++)
 				{
-					UInt16 matchLength = reader.ReadUInt16();
+					ushort matchLength = reader.ReadUInt16();
 					string str = reader.ReadString();
 					sb.Clear().Append(lastFilename, 0, matchLength).Append(str);
 

@@ -652,7 +652,7 @@ namespace UnrealBuildTool
 			string IntermediateDirectory = (ProjectFile == null || LinkEnvironment.OutputFilePaths.All(x => x.IsUnderDirectory(Unreal.EngineDirectory)) || bIsEngineDylib ? Unreal.EngineDirectory : ProjectFile.Directory) + "/Intermediate/Build/Mac";
 			string DylibFilename = Path.GetFileName(DylibPath);
 
-			string AppName = string.Empty;
+			string AppName = String.Empty;
 			int firstDash = DylibFilename.IndexOf('-');
 			if (firstDash != -1)
 			{
@@ -759,7 +759,7 @@ namespace UnrealBuildTool
 					HashSet<FileReference> UsedSourceLibs = new();
 					void ProcessLib(FileReference SourceLib, FileReference DestLib, FileReference ReferencingFile)
 					{
-						if (string.Equals(SourceLib.GetExtension(), ".dylib", StringComparison.OrdinalIgnoreCase))
+						if (String.Equals(SourceLib.GetExtension(), ".dylib", StringComparison.OrdinalIgnoreCase))
 						{
 							DirectoryReference DestDir = DestLib.Directory;
 							if (UsedSourceLibs.Contains(SourceLib) || UsedDestDirs.Contains(DestDir))

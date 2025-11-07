@@ -533,7 +533,7 @@ namespace UnrealBuildTool
 				TokenIdx += 2;
 
 				// TODO: Move this to the provided from the outside somewhere.
-				string CurrentDir = string.Empty;
+				string CurrentDir = String.Empty;
 
 				List<FileItem> NewDependencyFiles = new List<FileItem>();
 				for (; TokenIdx < Tokens.Count && Tokens[TokenIdx] != "\n"; TokenIdx++)

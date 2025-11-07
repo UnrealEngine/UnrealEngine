@@ -240,7 +240,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return !string.IsNullOrEmpty(RemoteDebugMachine) && !string.IsNullOrEmpty(RemoteDebugDirectory);
+			return !System.String.IsNullOrEmpty(RemoteDebugMachine) && !System.String.IsNullOrEmpty(RemoteDebugDirectory);
 		}
 	}
 }

@@ -500,9 +500,9 @@ namespace UnrealBuildTool
 
 					DirectoryReference[] ModuleIncludePaths = [.. Module.PublicIncludePaths.Union(Module.InternalIncludePaths).Union(Module.PrivateIncludePaths)];
 
-					string VerseMountPoint = string.Empty;
-					string VersePackageName = string.Empty;
-					string VerseDirectoryPath = string.Empty;
+					string VerseMountPoint = String.Empty;
+					string VersePackageName = String.Empty;
+					string VerseDirectoryPath = String.Empty;
 					if (Module.bHasVerse)
 					{
 						DirectoryReference SourceDirectory = DirectoryReference.Combine(Module.Rules.Directory, "Verse");

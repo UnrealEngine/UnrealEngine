@@ -755,7 +755,7 @@ namespace UnrealBuildTool
 
 				LinkedAction action = (LinkedAction)info.UserData;
 
-				string additionalDescription = string.Empty;
+				string additionalDescription = String.Empty;
 
 				ProcessExecutionType executionType = info.ExecutionType;
 

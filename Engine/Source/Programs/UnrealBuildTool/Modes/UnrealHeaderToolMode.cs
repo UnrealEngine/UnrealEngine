@@ -303,7 +303,7 @@ namespace UnrealBuildTool.Modes
 		/// <param name="ProjectPath"></param>
 		public void ProjectSpecificConfigs(string? ProjectPath)
 		{
-			if (string.IsNullOrEmpty(ProjectPath))
+			if (String.IsNullOrEmpty(ProjectPath))
 			{
 				return;
 			}

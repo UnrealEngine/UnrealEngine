@@ -330,8 +330,8 @@ namespace UnrealBuildTool
 				string agentName = String.Empty;
 				int numLogicalCores = 24; // Assume 24 if something goes wrong here and property is not found
 				string computeIp = String.Empty;
-				string leaseId = string.Empty;
-				string instanceType = string.Empty;
+				string leaseId = String.Empty;
+				string instanceType = String.Empty;
 				foreach (string property in lease.Properties)
 				{
 					int equalsIdx = property.IndexOf('=', StringComparison.OrdinalIgnoreCase);
@@ -837,7 +837,7 @@ namespace UnrealBuildTool
 			if (_hordeConfig.HordeServer != null)
 			{
 				link = $"{_hordeConfig.HordeServer!.TrimEnd('/')}/agents";
-				if (!string.IsNullOrEmpty(_hordeConfig.HordePool))
+				if (!String.IsNullOrEmpty(_hordeConfig.HordePool))
 				{
 					link += $"?agent={_hordeConfig.HordePool}";
 				}
@@ -1055,7 +1055,7 @@ namespace UnrealBuildTool
 		{
 			Requirements requirements = new() { Exclusive = true };
 			
-			if (!string.IsNullOrEmpty(config.HordeCluster))
+			if (!String.IsNullOrEmpty(config.HordeCluster))
 			{
 				// Apply filtering options when a cluster, either explicit or auto is specified, ensuring the cluster options take precidence.
 				string condition = "";

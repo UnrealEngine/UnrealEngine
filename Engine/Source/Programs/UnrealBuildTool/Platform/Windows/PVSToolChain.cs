@@ -1009,7 +1009,7 @@ namespace UnrealBuildTool
 				FileItem output = FileItem.GetItemByPath(match.Groups[2].Value);
 				FileItem ignored = FileItem.GetItemByPath(match.Groups[3].Value);
 				FileItem rootPaths = FileItem.GetItemByPath(match.Groups[4].Value);
-				int printLevel = int.Parse(match.Groups[5].Value);
+				int printLevel = Int32.Parse(match.Groups[5].Value);
 
 				FileItem newInput = FileItem.GetItemByFileReference(input.Location.ChangeExtension($".single{input.Location.GetExtension()}"));
 				FileItem newOutput = FileItem.GetItemByFileReference(output.Location.ChangeExtension($".single{output.Location.GetExtension()}"));

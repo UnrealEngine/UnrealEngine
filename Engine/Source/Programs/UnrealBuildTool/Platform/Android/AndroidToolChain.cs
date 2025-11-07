@@ -892,7 +892,7 @@ namespace UnrealBuildTool
 			}
 
 			int i = 4, nDigitsApi = 0;
-			while (i < suffix.Length && char.IsDigit(suffix[i]))
+			while (i < suffix.Length && Char.IsDigit(suffix[i]))
 			{
 				i++;
 				nDigitsApi++;
@@ -911,7 +911,7 @@ namespace UnrealBuildTool
 			i += 4;
 
 			int nDigitsNdk = 0;
-			while (i < suffix.Length && char.IsDigit(suffix[i]))
+			while (i < suffix.Length && Char.IsDigit(suffix[i]))
 			{
 				i++;
 				nDigitsNdk++;

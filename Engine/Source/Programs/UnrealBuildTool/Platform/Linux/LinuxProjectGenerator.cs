@@ -47,7 +47,7 @@ namespace UnrealBuildTool
 			List<string> Result = [];
 			string EngineDirectory = Unreal.EngineDirectory.ToString();
 			string? UseLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
-			bool ShouldUseLibcxx = string.IsNullOrEmpty(UseLibcxxEnvVarOverride) || UseLibcxxEnvVarOverride == "1";
+			bool ShouldUseLibcxx = String.IsNullOrEmpty(UseLibcxxEnvVarOverride) || UseLibcxxEnvVarOverride == "1";
 
 			UnrealArch TargetArchitecture = InTarget.Architectures.SingleArchitecture;
 

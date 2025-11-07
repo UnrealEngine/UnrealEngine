@@ -64,10 +64,10 @@ namespace UnrealBuildTool
 		private JsonWriterStyle Minimize = JsonWriterStyle.Readable;
 
 		[CommandLine("-Query=", Description = "Outputs all the available configurations, platforms and targets to a file provided by the user.")]
-		private string Query = string.Empty;
+		private string Query = String.Empty;
 
 		[CommandLine("-TargetDescriptionFile=", Description = "")]
-		private string TargetDescriptionFile = string.Empty;
+		private string TargetDescriptionFile = String.Empty;
 
 		[CommandLine("-WorkspaceGeneratorVersion", Description = "Show version information and exit.")]
 		private bool ShowVersionInfo = false;
@@ -276,7 +276,7 @@ namespace UnrealBuildTool
 				AddAllGameProjects(GameProjects);
 			}
 
-			if (!string.IsNullOrEmpty(Query))
+			if (!String.IsNullOrEmpty(Query))
 			{
 				return WriteAvailableConfigurations(PlatformProjectGenerators, Logger);
 			}
@@ -311,8 +311,8 @@ namespace UnrealBuildTool
 						ProjectPath = g.Select(i => i.ProjectPath).Distinct().Single(),
 						Configurations = g.Select(i => i.Configuration).Distinct().ToList(),
 						Platforms = g.Select(i => i.Platform).Distinct().ToList(),
-						Architectures = g.Select(i => i.Architecture).Where(i => !string.IsNullOrEmpty(i)).Distinct().ToList(),
-						ConfigurationsAndPlatforms = g.Select(i => string.Format("{0}-{1}{2}", i.Configuration, i.Platform, !string.IsNullOrEmpty(i.Architecture) ? "-" + i.Architecture : string.Empty)).Distinct().ToList(),
+						Architectures = g.Select(i => i.Architecture).Where(i => !String.IsNullOrEmpty(i)).Distinct().ToList(),
+						ConfigurationsAndPlatforms = g.Select(i => String.Format("{0}-{1}{2}", i.Configuration, i.Platform, !String.IsNullOrEmpty(i.Architecture) ? "-" + i.Architecture : String.Empty)).Distinct().ToList(),
 					}));
 
 				// The inner Targets object is needed for schema compatibility with the Query Mode API.
@@ -345,7 +345,7 @@ namespace UnrealBuildTool
 
 		private AvailableTargetsConfigurations? ReadProjectGenerateDescriptionFilePath()
 		{
-			if (string.IsNullOrEmpty(TargetDescriptionFile))
+			if (String.IsNullOrEmpty(TargetDescriptionFile))
 			{
 				return null;
 			}
@@ -581,7 +581,7 @@ namespace UnrealBuildTool
 									}
 									else
 									{
-										if (NodesToUpdate.TryGetValue(Node.Name, out string? NewNodeValue) && !string.IsNullOrEmpty(NewNodeValue))
+										if (NodesToUpdate.TryGetValue(Node.Name, out string? NewNodeValue) && !String.IsNullOrEmpty(NewNodeValue))
 										{
 											Node.InnerText = NewNodeValue;
 										}

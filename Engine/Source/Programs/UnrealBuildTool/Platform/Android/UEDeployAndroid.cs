@@ -244,7 +244,7 @@ namespace UnrealBuildTool
 		private int GetApiLevelInt(string ApiString)
 		{
 			int DashIndex = ApiString.LastIndexOf('-');
-			if (DashIndex != -1 && int.TryParse(ApiString.Substring(DashIndex + 1), out int Version))
+			if (DashIndex != -1 && Int32.TryParse(ApiString.Substring(DashIndex + 1), out int Version))
 			{
 				return Version;
 			}
@@ -1441,10 +1441,10 @@ namespace UnrealBuildTool
 			[JsonPropertyName("Value")]
 			public object MaybeValue { get; set; }
 
-			private string MaybeValueAsString => MaybeValue?.ToString() ?? string.Empty;
+			private string MaybeValueAsString => MaybeValue?.ToString() ?? String.Empty;
 
 			[JsonIgnore]
-			public string Name => !string.IsNullOrEmpty(MaybeName) ? MaybeName : MaybeValueAsString;
+			public string Name => !String.IsNullOrEmpty(MaybeName) ? MaybeName : MaybeValueAsString;
 		}
 
 		private void CheckSOInFolderAre16KbCompatible(string FolderPath, UnrealArch UnrealArch)
@@ -6516,7 +6516,7 @@ import java.util.Collection;
 								int TraceStartIndex = KVP.Value.IndexOf("Trace.");
 								if (TraceStartIndex == 0 || (TraceStartIndex > 0 && KVP.Value[TraceStartIndex - 1] == '\n'))
 								{
-									String Addition = KVP.Value;
+									string Addition = KVP.Value;
 									do
 									{
 										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
@@ -6639,7 +6639,7 @@ import java.util.Collection;
 								int TraceStartIndex = KVP.Value.IndexOf("Trace.");
 								if (TraceStartIndex == 0 || (TraceStartIndex > 0 && KVP.Value[TraceStartIndex - 1] == '\n'))
 								{
-									String Addition = KVP.Value;
+									string Addition = KVP.Value;
 									do
 									{
 										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
