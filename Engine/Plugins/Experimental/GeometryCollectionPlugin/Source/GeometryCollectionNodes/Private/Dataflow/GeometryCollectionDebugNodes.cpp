@@ -23,6 +23,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToOBJStringDebugDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSphereCoveringCountSpheresNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FWriteStringToFile);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSpheresToMeshDataflowNode);
 	}
 }
 
@@ -202,3 +203,71 @@ void FWriteStringToFile::Evaluate(UE::Dataflow::FContext& Context, const FDatafl
 		UE_LOG(LogChaos, Warning, TEXT("Failed to write to file %s:\n\n%s"), *InPath, *InContents);
 	}
 }
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
+FSpheresToMeshDataflowNode::FSpheresToMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Spheres);
+	RegisterOutputConnection(&Mesh);
+	RegisterOutputConnection(&Meshes);
+}
+
+void FSpheresToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		TArray<FSphere> InSphereArr = GetValue(Context, &Spheres);
+
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3 Accum;
+		FDynamicMeshEditor Editor(&Accum);
+		FMeshIndexMappings IndexMaps_Unused;
+		for (int32 SphereIdx = 0; SphereIdx < InSphereArr.Num(); ++SphereIdx)
+		{
+			FBoxSphereGenerator SphereGen;
+			SphereGen.EdgeVertices.A = SphereGen.EdgeVertices.B = SphereGen.EdgeVertices.C = FMath::Max(2, VerticesAlongEachSide);
+			SphereGen.Radius = InSphereArr[SphereIdx].W;
+			FVector Center = InSphereArr[SphereIdx].Center;
+
+			FDynamicMesh3 Sphere(&SphereGen.Generate());
+			Editor.AppendMesh(&Sphere, IndexMaps_Unused,
+				[Center](int VID, const FVector3d& Pos) { return Pos + Center; });
+			IndexMaps_Unused.Reset();
+		}
+		NewMesh->SetMesh(MoveTemp(Accum));
+
+		SetValue(Context, NewMesh, &Mesh);
+	}
+	else if (Out->IsA(&Meshes))
+	{
+		TArray<FSphere> InSphereArr = GetValue(Context, &Spheres);
+
+		TArray<TObjectPtr<UDynamicMesh>> NewMeshes;
+		NewMeshes.SetNum(Spheres.Num());
+
+		for (FSphere& Sphere : InSphereArr)
+		{
+			FBoxSphereGenerator SphereGen;
+			SphereGen.EdgeVertices.A = SphereGen.EdgeVertices.B = SphereGen.EdgeVertices.C = FMath::Max(2, VerticesAlongEachSide);
+			SphereGen.Radius = Sphere.W;
+			SphereGen.Box.Frame.Origin = Sphere.Center;
+
+			FDynamicMesh3 SphereMesh(&SphereGen.Generate());
+
+			TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+			NewMesh->SetMesh(MoveTemp(SphereMesh));
+			NewMeshes.Add(NewMesh);
+		}
+
+		SetValue(Context, MoveTemp(NewMeshes), &Meshes);
+	}
+}
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
