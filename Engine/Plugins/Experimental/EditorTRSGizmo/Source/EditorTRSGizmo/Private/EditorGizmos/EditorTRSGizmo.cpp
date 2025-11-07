@@ -1189,44 +1189,6 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 {
 	static constexpr int INDIRECT_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY-1;
 
-	// When bCtrlMiddleDoesY we want Ctrl + LMB + RMB to trigger indirect uniform scaling
-	ULocalViewportClickDragBehavior* UniformScaleIndirectBehavior = NewObject<ULocalViewportClickDragBehavior>();
-	UniformScaleIndirectBehavior->Initialize();
-	UniformScaleIndirectBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
-	UniformScaleIndirectBehavior->SetDragConfirmedPriority(INDIRECT_GIZMO_PRIORITY);
-	UniformScaleIndirectBehavior->EnableButton(EKeys::LeftMouseButton);
-	UniformScaleIndirectBehavior->EnableButton(EKeys::RightMouseButton);
-	UniformScaleIndirectBehavior->ModifierCheckFunc = FInputDeviceState::IsCtrlKeyDown;
-	UniformScaleIndirectBehavior->SetRequireAllButtons(true);
-	UniformScaleIndirectBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
-	{
-		static const FInputRayHit InvalidRayHit;
-		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
-		return bCtrlMiddleDoesY && CurrentMode == EGizmoTransformMode::Scale && CanInteract() ? ValidRayHit : InvalidRayHit;
-	};
-	UniformScaleIndirectBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
-	{
-		bIndirectManipulation = true;
-		LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
-		return OnClickPress(InDragStartPos);
-	};
-	UniformScaleIndirectBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
-	{
-		bIndirectManipulation = true;
-		return OnClickDrag(InDragPos);
-	};
-	UniformScaleIndirectBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
-	{
-		bIndirectManipulation = false;
-		return OnClickRelease(InDragEndPos, true);
-	};
-	UniformScaleIndirectBehavior->OnTerminateFunc = [this]()
-	{
-		bIndirectManipulation = false;
-		return OnTerminateDragSequence();
-	};
-	AddInputBehavior(UniformScaleIndirectBehavior);
-
 	// Add middle mouse input behavior for indirect manipulation
 	ULocalViewportClickDragBehavior* MiddleClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	MiddleClickDragBehavior->Initialize();
@@ -1243,7 +1205,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	{
 		bIndirectManipulation = true;
 		// Check if scaling should always be uniform
-		if (CurrentMode == EGizmoTransformMode::Scale && !bCtrlMiddleDoesY)
+		if (CurrentMode == EGizmoTransformMode::Scale && bUniformIndirectScale)
 		{
 			LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
 		}
@@ -1272,7 +1234,8 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputState)
 	{
 		// Persistent handle selection MUST be enabled for this to even work
-		return Interaction.bPersistHandleSelection && (!bCtrlMiddleDoesY || !FInputDeviceState::IsCtrlKeyDown(InputState))
+		return Interaction.bPersistHandleSelection
+			&& (!bCtrlMiddleDoesUp || !FInputDeviceState::IsCtrlKeyDown(InputState))
 			&& !FInputDeviceState::IsAltKeyDown(InputState);
 	};
 	AddInputBehavior(MiddleClickDragBehavior);
@@ -1283,7 +1246,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	IndirectClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
 	IndirectClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
 	IndirectClickDragBehavior->SetDragConfirmedPriority(INDIRECT_GIZMO_PRIORITY);
-	if (bCtrlMiddleDoesY)
+	if (bCtrlMiddleDoesUp)
 	{
 		IndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 	}
@@ -1299,7 +1262,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	{
 		bIndirectManipulation = true;
 		// Check if scaling should always be uniform
-		if (CurrentMode == EGizmoTransformMode::Scale && !bCtrlMiddleDoesY)
+		if (CurrentMode == EGizmoTransformMode::Scale && bUniformIndirectScale)
 		{
 			LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
 		}
@@ -1328,14 +1291,22 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	auto GetAxis = [this](const FInputDeviceState& InInput)
 	{
 		const bool bAddX = InInput.Mouse.Left.bDown;
-		if (bCtrlMiddleDoesY)
-		{
-			const bool bAddY = InInput.Mouse.Middle.bDown;
-			const bool bAddZ = InInput.Mouse.Right.bDown;
-			return bAddX ? EAxis::X : bAddY ? EAxis::Y : bAddZ ? EAxis::Z : EAxis::None;
-		}
 		const bool bAddY = InInput.Mouse.Right.bDown;
-		return bAddX && bAddY ? EAxis::Z : bAddX ? EAxis::X : bAddY ? EAxis::Y : EAxis::None;
+
+		if ((bCtrlMiddleDoesUp && InInput.Mouse.Middle.bDown) || (bAddX && bAddY))
+		{
+			return EAxis::Z;
+		}
+		if (bAddX)
+		{
+			return EAxis::X;
+		}
+		if (bAddY)
+		{
+			return EAxis::Y;
+		}
+
+		return EAxis::None;
 	};
 
 	auto GetHitPart = [this](const EAxis::Type InAxis)
@@ -1376,6 +1347,14 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 
 	IndirectClickDragBehavior->OnStateUpdatedFunc = [this, GetAxis, GetHitPart](const FInputDeviceState& Input)
 	{
+		// Check if releasing a mouse button from Ctrl+LMB+RMB, so we can properly update gizmo state
+		if ((Input.Mouse.Left.bReleased || Input.Mouse.Right.bReleased)
+			&& (Input.Mouse.Left.bDown || Input.Mouse.Right.bDown))
+		{
+			UpdateInteractingState(false, LastHitPart);
+			EndDeltas();
+		}
+
 		// Disable indirect if the current axis is none
 		const EAxis::Type Axis = GetAxis(Input);
 		if (Axis == EAxis::None)
@@ -1400,6 +1379,19 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 			if (OnClickPressFunctions.IsValidIndex(HitPartIndex) && OnClickPressFunctions[HitPartIndex])
 			{
 				Invoke(OnClickPressFunctions[HitPartIndex], this, IndirectClickDragBehavior->GetDeviceRay(Input));
+			}
+		}
+
+		if (!bUniformIndirectScale)
+		{
+			// Ctrl + LMB + RMB triggers uniform scaling
+			if (Input.Mouse.Left.bDown && Input.Mouse.Right.bDown)
+			{
+				if (CurrentMode == EGizmoTransformMode::Scale && LastHitPart != ETransformGizmoPartIdentifier::ScaleUniform)
+				{
+					LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
+					OnClickPress(Input);
+				}
 			}
 		}
 	};
@@ -3030,14 +3022,14 @@ void UEditorTRSGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMo
 
 void UEditorTRSGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 {
-	if (InParameters.bCtrlMiddleDoesY != bCtrlMiddleDoesY)
+	if (InParameters.bCtrlMiddleDoesUp != bCtrlMiddleDoesUp)
 	{
-		bCtrlMiddleDoesY = InParameters.bCtrlMiddleDoesY;
+		bCtrlMiddleDoesUp = InParameters.bCtrlMiddleDoesUp;
 
 		// update CTRL + LMB/MMB/RMB indirect behavior
 		if (IndirectClickDragBehavior)
 		{
-			if (bCtrlMiddleDoesY)
+			if (bCtrlMiddleDoesUp)
 			{
 				IndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 			}
@@ -3046,6 +3038,11 @@ void UEditorTRSGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 				IndirectClickDragBehavior->DisableButton(EKeys::MiddleMouseButton);
 			}
 		}
+	}
+
+	if (InParameters.bUniformIndirectScale != bUniformIndirectScale)
+	{
+		bUniformIndirectScale = InParameters.bUniformIndirectScale;
 	}
 
 	DefaultRotateMode = InParameters.RotateMode;

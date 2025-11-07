@@ -259,7 +259,7 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	// disable ctrl + mmb for that behavior?
 	MiddleClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputState)
 	{
-		return !bCtrlMiddleDoesY || !FInputDeviceState::IsCtrlKeyDown(InputState);
+		return !bCtrlMiddleDoesUp || !FInputDeviceState::IsCtrlKeyDown(InputState);
 	};
 	AddInputBehavior(MiddleClickDragBehavior);
 
@@ -268,7 +268,7 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	MultiIndirectClickDragBehavior->Initialize();
 	MultiIndirectClickDragBehavior->SetDefaultPriority(INDIRECT_GIZMO_PRIORITY);
 	MultiIndirectClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-	if (bCtrlMiddleDoesY)
+	if (bCtrlMiddleDoesUp)
 	{
 		MultiIndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 	}
@@ -308,7 +308,7 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	auto GetAxis = [this](const FInputDeviceState& InInput)
 	{
 		const bool bAddX = InInput.Mouse.Left.bDown;
-		if (bCtrlMiddleDoesY)
+		if (bCtrlMiddleDoesUp)
 		{
 			const bool bAddY = InInput.Mouse.Middle.bDown;
 			const bool bAddZ = InInput.Mouse.Right.bDown;
@@ -1267,14 +1267,14 @@ void UTransformGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMo
 
 void UTransformGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 {
-	if (InParameters.bCtrlMiddleDoesY != bCtrlMiddleDoesY)
+	if (InParameters.bCtrlMiddleDoesUp != bCtrlMiddleDoesUp)
 	{
-		bCtrlMiddleDoesY = InParameters.bCtrlMiddleDoesY;
+		bCtrlMiddleDoesUp = InParameters.bCtrlMiddleDoesUp;
 
 		// update CTRL + LMB/MMB/RMB indirect behavior
 		if (MultiIndirectClickDragBehavior)
 		{
-			if (bCtrlMiddleDoesY)
+			if (bCtrlMiddleDoesUp)
 			{
 				MultiIndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 			}

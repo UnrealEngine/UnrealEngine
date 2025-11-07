@@ -127,17 +127,17 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 	const bool bPassesModifiersCheck = ModifierMode == EModifierMode::Continuous ? IsModifiersStateValid(InputState) : true;
 	const bool bPassesMouseButtonsCheck = InputState.InputDevice == EInputDevices::Mouse ? HasButtonsDown(InputState) : true;
 
+	if (DidAnyButtonChangeState(InputState))
+	{
+		OnStateUpdatedInternal(InputState);
+	}
+
 	if (!bPassesMouseButtonsCheck || !bPassesModifiersCheck)
 	{
 		OnDragEndInternal(InputState, CaptureData);
 		MouseTraveledDistance = TOptional<float>();
 		bDragging = false;
 		return FInputCaptureUpdate::End();
-	}
-
-	if (DidAnyButtonChangeState(InputState))
-	{
-		OnStateUpdatedInternal(InputState);
 	}
 
 	return FInputCaptureUpdate::Continue();

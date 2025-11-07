@@ -153,11 +153,16 @@ struct FGizmosParameters
 	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::ScreenArc;
 
 	/**
-	 * When enabled, Ctrl+MMB activates the Y axis and Ctrl+RMB activates the Z axis.
-	 * When disabled, Ctrl+RMB activates the Y axis and Ctrl+LMB+RMB activates the Z axis.
+	 * When enabled, Ctrl+MMB activates the Up (Z).
 	 */
-	UPROPERTY(EditAnywhere, Category = "Experimental")
-	bool bCtrlMiddleDoesY = true;
+	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Ctrl Middle Manipulates Up (Z) axis")
+	bool bCtrlMiddleDoesUp = true;
+
+	/**
+	 * When enabled, all indirect scale manipulations will trigger uniform scaling
+	 */
+	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Indirect Scale is always Uniform")
+	bool bUniformIndirectScale = false;
 
 	/**
 	 * When enabled, the list of coordinate spaces in the viewport toolbar offers rig space: a coordinate system that is
@@ -1081,7 +1086,11 @@ protected:
 
 	/** Use Ctrl + MMB to do indirect manipulation on the Y axis */
 	UPROPERTY()
-	bool bCtrlMiddleDoesY = true;
+	bool bCtrlMiddleDoesUp = true;
+
+	/** When enabled, all indirect scale manipulations will trigger uniform scaling */
+	UPROPERTY()
+	bool bUniformIndirectScale = false;
 
 	/** Default rotate mode used when using axis rotation handles. */
 	UPROPERTY()
