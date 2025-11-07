@@ -46,7 +46,8 @@ enum class ENavMeshDetailFlags : uint8
 	MarkForbiddenPolys,
 	TileBuildTimes,
 	TileBuildTimesHeatMap,
-	TileResolutions
+	TileResolutions,
+	OnScreenInformation
 };
 
 // exported to API for GameplayDebugger module

@@ -657,6 +657,10 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Display)
 	uint32 bDrawMarkedForbiddenPolys : 1;
 
+	/** Draw detailed navmesh information as 2D text. */
+	UPROPERTY(EditAnywhere, Category = Display)
+	uint32 bDrawOnScreenInformation : 1;
+
 	/** if true, show currently rebuilding tiles differently when visualizing */
 	UPROPERTY(config)
 	uint32 bDistinctlyDrawTilesBeingBuilt:1;

@@ -476,6 +476,7 @@ ARecastNavMesh::ARecastNavMesh(const FObjectInitializer& ObjectInitializer)
 	, bDrawNavLinks(true)
 	, bDrawOctreeDetails(true)
 	, bDrawMarkedForbiddenPolys(false)
+	, bDrawOnScreenInformation(true)
 	, bDistinctlyDrawTilesBeingBuilt(true)
 	, DrawOffset(10.f)
 	, TilePoolSize(1024)
@@ -2962,9 +2963,9 @@ void ARecastNavMesh::InvalidateAffectedPaths(const TArray<FNavTileRef>& ChangedT
 					continue;
 				}
 
-				const int32 PathLenght = Path->PathCorridor.Num();
+				const int32 PathLength = Path->PathCorridor.Num();
 				const NavNodeRef* PathPoly = Path->PathCorridor.GetData();
-				for (int32 NodeIndex = 0; NodeIndex < PathLenght; ++NodeIndex, ++PathPoly)
+				for (int32 NodeIndex = 0; NodeIndex < PathLength; ++NodeIndex, ++PathPoly)
 				{
 					const FNavTileRef NavTileRef = UE::NavMesh::Private::GetTileRefFromPolyRef(*DetourMesh, *PathPoly);
 					if (ChangedTiles.Contains(NavTileRef))
