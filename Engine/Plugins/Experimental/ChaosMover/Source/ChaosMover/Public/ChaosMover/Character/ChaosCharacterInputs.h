@@ -54,7 +54,7 @@ struct FChaosMoverCrouchInputs : public FMoverDataStructBase
 
 public:
 	// Launch velocity in cm/s or impulse in kg cm/s
-	UPROPERTY(BlueprintReadWrite, Category = "Chaos Mover")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Chaos Mover")
 	bool bWantsToCrouch = false;
 
 	virtual UScriptStruct* GetScriptStruct() const override

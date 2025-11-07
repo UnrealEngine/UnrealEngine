@@ -840,9 +840,6 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 	// Extract the events into the output data and clear
 	OutputData.Events = Events;
 	Events.Empty();
-
-	// Send Debug Data to the Chaos Visual Debugger
-	TraceMoverData(TimeStep, OutputData);
 }
 
 void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)

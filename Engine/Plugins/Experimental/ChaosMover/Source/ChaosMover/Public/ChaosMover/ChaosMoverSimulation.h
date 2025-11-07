@@ -160,6 +160,11 @@ protected:
 	// Actually perform the teleport
 	CHAOSMOVER_API virtual void Teleport(const FTransform& TargetTransform, const FMoverTimeStep& TimeStep, FMoverSyncState& OutputState);
 
+public:
+	// Trace mover data to Chaos Visual Debugger
+	CHAOSMOVER_API void TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
+
+protected:
 	// Object State.
 	// In kinematic mode, the updated primitive component needs both its SimulatePhysics and UpdateKinematicFromSimulation options checked
 	CHAOSMOVER_API void SetControlledParticleDynamic();
@@ -179,8 +184,6 @@ protected:
 	CHAOSMOVER_API void SetActuationTargetTransform(const FTransform& TargetTransform);
 	CHAOSMOVER_API void TeleportActuationTarget(const FTransform& TargetTransform, bool AlsoTeleportControlledParticle = false);
 	
-	CHAOSMOVER_API void TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
-
 	// State structs
 	FMoverSyncState CurrentSyncState;
 	// Data internal to the simulation

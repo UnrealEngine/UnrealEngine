@@ -43,12 +43,14 @@ namespace UE::ChaosMover
 		FAsyncCallbackOutput,
 		Chaos::ESimCallbackOptions::Presimulate |
 		Chaos::ESimCallbackOptions::ContactModification |
+		Chaos::ESimCallbackOptions::PostSolve |
 		Chaos::ESimCallbackOptions::Rewind>
 	{
 	protected:
 		virtual void ProcessInputs_Internal(int32 PhysicsStep) override;
 		virtual void OnPreSimulate_Internal() override;
 		virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override;
+		virtual void OnPostSolve_Internal() override;
 
 		void GetCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const;
 

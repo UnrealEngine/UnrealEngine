@@ -117,6 +117,43 @@ namespace UE::ChaosMover
 		}
 	}
 
+	void FAsyncCallback::OnPostSolve_Internal()
+	{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (FChaosVisualDebuggerTrace::IsTracing())
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_AsyncCallback_OnPostSolve_Internal);
+
+			const FAsyncCallbackInput* AsyncInput = GetConsumerInput_Internal();
+
+			if (!AsyncInput || AsyncInput->InputData.IsEmpty())
+			{
+				return;
+			}
+
+			FMoverTimeStep TimeStep;
+			GetCurrentMoverTimeStep(AsyncInput, TimeStep);
+
+			// This array of resimulated backend indices is only used in the resim case
+			const TArray<int32, TInlineAllocator<64>>* ResimulatedBackendIndicesPtr =
+				(TimeStep.bIsResimulating && Chaos::ResimConsoleVars::bIsBubbleResimEnabled && !Chaos::ResimConsoleVars::bCanFrozenParticlesModifyContacts) ?
+				&ResimulatedBackendIndices : nullptr;
+
+			const int32 NumSimulatedBackends = ResimulatedBackendIndicesPtr ? ResimulatedBackendIndicesPtr->Num() : AsyncInput->Backends.Num();
+
+			const FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
+			for (int Idx = 0; Idx < NumSimulatedBackends; ++Idx)
+			{
+				int32 BackendIndex = ResimulatedBackendIndicesPtr ? (*ResimulatedBackendIndicesPtr)[Idx] : Idx;
+				if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[BackendIndex].Pin())
+				{
+					Backend->GetSimulation()->TraceMoverData(TimeStep, AsyncOutput.OutputData[BackendIndex]);
+				}
+			}
+		}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
+	}
+
 	void FAsyncCallback::GetCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const
 	{
 		OutMoverTimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0;
