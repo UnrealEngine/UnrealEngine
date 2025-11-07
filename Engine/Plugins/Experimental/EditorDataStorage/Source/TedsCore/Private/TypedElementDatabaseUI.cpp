@@ -755,6 +755,8 @@ void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::E
 {
 	using namespace UE::Editor::DataStorage;
 
+	TArray<const PropertySorterConstructorCallback*, TInlineAllocator<8>> UsedConstructors;
+
 	for (TWeakObjectPtr<const UScriptStruct>& ColumnTypePointer : Columns)
 	{
 		if (const UScriptStruct* ColumnType = ColumnTypePointer.Get())
@@ -766,7 +768,11 @@ void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::E
 				{
 					if (const PropertySorterConstructorCallback* Callback = PropertySorterConstructors.Find(Property->GetClass()))
 					{
-						Results.Add((*Callback)(ColumnTypePointer, *Property));
+						if (!UsedConstructors.Contains(Callback))
+						{
+							UsedConstructors.Add(Callback);
+							Results.Add((*Callback)(ColumnTypePointer, *Property));
+						}
 					}
 					else
 					{

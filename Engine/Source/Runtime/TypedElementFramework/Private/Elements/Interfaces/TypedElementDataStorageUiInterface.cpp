@@ -212,12 +212,17 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTyped
 	using namespace UE::Editor::DataStorage;
 
 	TArray<TSharedPtr<const FColumnSorterInterface>> Results;
-
-	DataStorageUi->GeneratePropertySorters(Results, MatchedColumnTypes);
 	
 	TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<32>> DynamicKeys;
 	MatchedDynamicTemplates.GetKeys(DynamicKeys);
-	DataStorageUi->GeneratePropertySorters(Results, DynamicKeys);
+
+	// Combine both column types and base dynamic column types so they can run in the same GeneratePropertySorter Function & check
+	// for any duplicate constructors.
+	TArray<TWeakObjectPtr<const UScriptStruct>> AllColumnTypes;
+	AllColumnTypes.Reserve(MatchedColumnTypes.Num() + DynamicKeys.Num());
+	AllColumnTypes.Append(MatchedColumnTypes);
+	AllColumnTypes.Append(DynamicKeys);
+	DataStorageUi->GeneratePropertySorters(Results, AllColumnTypes);
 
 	return Results;
 }
