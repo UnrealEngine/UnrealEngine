@@ -190,7 +190,7 @@ void TeethAlignment<T>::LoadRig(dna::Reader* dnaReferentRig, dna::Reader* dnaTar
 template <class T>
 bool TeethAlignment<T>::CheckControlsConfig(const std::string& configFilenameOrData)
 {
-    const bool isFileBased = std::filesystem::exists(configFilenameOrData);
+    const bool isFileBased = FileExists(configFilenameOrData);
     const TITAN_NAMESPACE::JsonElement configJson = TITAN_NAMESPACE::ReadJson(isFileBased ? TITAN_NAMESPACE::ReadFile(configFilenameOrData) : configFilenameOrData);
     std::vector<std::map<std::string, float>> loadedJsonResult;
     if (!configJson.Contains("targets"))
@@ -203,7 +203,7 @@ bool TeethAlignment<T>::CheckControlsConfig(const std::string& configFilenameOrD
 template <class T>
 void TeethAlignment<T>::LoadControlsToEvaluate(const std::string& configFilenameOrData)
 {
-    const bool isFileBased = std::filesystem::exists(configFilenameOrData);
+    const bool isFileBased = FileExists(configFilenameOrData);
     const TITAN_NAMESPACE::JsonElement configJson = TITAN_NAMESPACE::ReadJson(isFileBased ? TITAN_NAMESPACE::ReadFile(configFilenameOrData) : configFilenameOrData);
     std::vector<std::map<std::string, float>> loadedJsonResult;
     if (!configJson.Contains("targets"))

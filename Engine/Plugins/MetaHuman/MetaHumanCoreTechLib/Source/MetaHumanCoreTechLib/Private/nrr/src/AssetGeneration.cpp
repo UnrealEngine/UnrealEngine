@@ -10,7 +10,7 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 template <class T>
 bool AssetGenerationConfiguration<T>::Load(const std::string& filenameOrData)
 {
-    const bool isValidFile = std::filesystem::exists(filenameOrData);
+    const bool isValidFile = FileExists(filenameOrData);
     if (isValidFile)
     {
         // filenameOrData points to a file

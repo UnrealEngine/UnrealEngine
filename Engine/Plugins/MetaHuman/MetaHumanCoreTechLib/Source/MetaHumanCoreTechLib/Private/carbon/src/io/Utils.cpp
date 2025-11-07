@@ -10,9 +10,14 @@
 #ifdef _WIN32
 #ifdef WITH_EDITOR
 #include "Microsoft/MinimalWindowsApi.h"
+#define MAX_PATH_LENGTH WINDOWS_MAX_PATH
 #else
 #include <windows.h>
+#define MAX_PATH_LENGTH MAX_PATH
 #endif // WITH_EDITOR 
+#else
+#include <limits.h>
+#define MAX_PATH_LENGTH PATH_MAX
 #endif // _WIN32
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
@@ -34,6 +39,11 @@ FILE* OpenUtf8File(const std::string& utf8Path, const char* mode) {
     return fopen(utf8Path.c_str(), mode);
 }
 #endif //_WIN32
+
+bool FileExists(const std::string& filename)
+{
+	return filename.length() < MAX_PATH_LENGTH && std::filesystem::exists(filename);
+}
 
 std::string ReadFile(const std::string& utf8Path) {
     FILE* file = OpenUtf8File(utf8Path, "rb");
@@ -460,3 +470,5 @@ template void ReadDistortionOpenCvXml(XMLElement* xmlCalibration, Eigen::Vector<
 template void ReadDistortionOpenCvXml(XMLElement* xmlCalibration, Eigen::Vector<double, 5>& distortion);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
+
+#undef MAX_PATH_LENGTH

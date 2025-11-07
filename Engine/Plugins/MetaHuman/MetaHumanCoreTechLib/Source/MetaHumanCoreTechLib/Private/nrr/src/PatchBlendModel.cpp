@@ -1181,7 +1181,7 @@ void PatchBlendModel<T>::LoadModel(const std::string& identityBlendModelFileOrDa
     m_regionModels.clear();
     m_patchNames.clear();
 
-    const bool isValidFile = std::filesystem::exists(identityBlendModelFileOrData);
+    const bool isValidFile = FileExists(identityBlendModelFileOrData);
     std::string jsonString;
     if (isValidFile)
     {

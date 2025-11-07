@@ -211,7 +211,7 @@ void FaceFitting<T>::LoadModelBinary(const std::string& patchModelBinaryFilepath
 template <class T>
 void FaceFitting<T>::LoadModel(const std::string& identityModelFileOrData)
 {
-    const bool isValidFile = std::filesystem::exists(identityModelFileOrData);
+    const bool isValidFile = FileExists(identityModelFileOrData);
     std::string jsonString;
     if (isValidFile)
     {

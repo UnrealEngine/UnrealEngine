@@ -13,7 +13,7 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 bool TemplateDescription::Load(const std::string& filenameOrData)
 {
-    const bool isValidFile = std::filesystem::exists(filenameOrData);
+    const bool isValidFile = FileExists(filenameOrData);
     if (isValidFile)
     {
         // filenameOrData points to a file

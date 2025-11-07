@@ -158,7 +158,7 @@ bool LodGenerationConfiguration<T>::LodGenerationData::ReadJson(const JsonElemen
 template <class T>
 bool LodGenerationConfiguration<T>::Load(const std::string& filenameOrData)
 {
-    const bool isValidFile = std::filesystem::exists(filenameOrData);
+    const bool isValidFile = FileExists(filenameOrData);
     if (isValidFile)
     {
         // filenameOrData points to a file

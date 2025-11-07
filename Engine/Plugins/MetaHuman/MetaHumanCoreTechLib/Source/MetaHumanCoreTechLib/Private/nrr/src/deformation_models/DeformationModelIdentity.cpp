@@ -3,6 +3,7 @@
 #include <nrr/deformation_models/DeformationModelIdentity.h>
 #include <nrr/deformation_models/DeformationModelRigid.h>
 #include <nrr/IdentityBlendModel.h>
+#include <carbon/io/Utils.h>
 
 #include <vector>
 #include <filesystem>
@@ -82,7 +83,7 @@ void DeformationModelIdentity<T>::SetConfiguration(const Configuration& config) 
 template <class T>
 void DeformationModelIdentity<T>::LoadModel(const std::string& identityBlendModelFileOrJsonString)
 {
-    const bool isValidFile = std::filesystem::exists(identityBlendModelFileOrJsonString);
+    const bool isValidFile = FileExists(identityBlendModelFileOrJsonString);
 
     //TO DO: enable support for both binary and json formats.
     if (isValidFile) {

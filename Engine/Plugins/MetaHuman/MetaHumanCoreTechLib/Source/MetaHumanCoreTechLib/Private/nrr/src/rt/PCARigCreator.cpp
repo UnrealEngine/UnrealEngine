@@ -19,7 +19,7 @@ bool PCARigCreator::LoadConfig(const std::string& configFilenameOrData)
 {
     try
     {
-        const bool isValidFile = std::filesystem::exists(configFilenameOrData);
+        const bool isValidFile = FileExists(configFilenameOrData);
         std::string jsonString;
         if (isValidFile)
         {
