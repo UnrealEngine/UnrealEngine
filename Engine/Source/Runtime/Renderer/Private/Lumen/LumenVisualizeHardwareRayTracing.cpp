@@ -671,7 +671,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 		PermutationVector = FLumenVisualizeHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
-		FIntPoint DispatchResolution = FIntPoint(FLumenVisualizeHardwareRayTracing::GetGroupSize(), FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()));
+		FIntPoint DispatchResolution = FIntPoint(FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()), FLumenVisualizeHardwareRayTracing::GetGroupSize());
 		if (bInlineRayTracing)
 		{
 			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchResolution, FLumenVisualizeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()));
@@ -862,7 +862,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 
 		TShaderRef<FLumenVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenVisualizeHardwareRayTracingRGS>(PermutationVector);
 		
-		FIntPoint DispatchResolution = FIntPoint(FLumenVisualizeHardwareRayTracing::GetGroupSize(), FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()));
+		FIntPoint DispatchResolution = FIntPoint(FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()), FLumenVisualizeHardwareRayTracing::GetGroupSize());
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("VisualizeHardwareRayTracing[retrace for hit-lighting] %ux%u", DispatchResolution.X, DispatchResolution.Y),
 			PassParameters,

@@ -474,8 +474,8 @@ uint MaxRefractionBounces;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 {
-	uint ThreadIndex = DispatchThreadIndex.x;
-	uint GroupIndex = DispatchThreadIndex.y;
+	uint GroupIndex = DispatchThreadIndex.x;
+	uint ThreadIndex = DispatchThreadIndex.y;
 	uint RayIndex = GroupIndex * THREADGROUP_SIZE_1D + ThreadIndex;
 
 	if (RayIndex < RayAllocator[0])
