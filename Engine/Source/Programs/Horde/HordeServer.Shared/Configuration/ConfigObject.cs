@@ -153,7 +153,7 @@ namespace HordeServer.Configuration
 						{
 							propertyInfo.SetValue(target, sourceValue);
 						}
-						else if (sourceValue != null)
+						else if (sourceValue != null && !ReferenceEquals(sourceValue, targetValue))
 						{
 							IList sourceList = (IList)sourceValue;
 							IList targetList = (IList)targetValue;
