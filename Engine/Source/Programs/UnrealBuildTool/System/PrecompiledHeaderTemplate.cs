@@ -9,80 +9,28 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// A template for creating a shared PCH. Instances of it are created depending on the configurations required.
 	/// </summary>
-	class PrecompiledHeaderTemplate
+	/// <param name="Module">The module providing valid shared PCH</param>
+	/// <param name="BaseCompileEnvironment">The base compile environment, including all the public compile environment that all consuming modules inherit</param>
+	/// <param name="HeaderFile">The header file to generate a PCH from</param>
+	/// <param name="OutputDir">Output directory for instances of this PCH</param>
+	/// <param name="ModuleDependencies">All the module dependencies this template has</param>
+	record class PrecompiledHeaderTemplate(UEBuildModuleCPP Module, CppCompileEnvironment BaseCompileEnvironment, FileItem HeaderFile, DirectoryReference OutputDir, IReadOnlySet<UEBuildModule> ModuleDependencies)
 	{
-		/// <summary>
-		/// Module providing this PCH.
-		/// </summary>
-		public UEBuildModuleCPP Module;
-
-		/// <summary>
-		/// The base compile environment, including all the public compile environment that all consuming modules inherit.
-		/// </summary>
-		public CppCompileEnvironment BaseCompileEnvironment;
-
-		/// <summary>
-		/// The header file 
-		/// </summary>
-		public FileItem HeaderFile;
-
-		/// <summary>
-		/// Output directory for instances of this PCH.
-		/// </summary>
-		public DirectoryReference OutputDir;
-
 		/// <summary>
 		/// Instances of this PCH
 		/// </summary>
-		public List<PrecompiledHeaderInstance> Instances = [];
-
-		/// <summary>
-		/// All the module dependencies this template has
-		/// </summary>
-		public HashSet<UEBuildModule> ModuleDependencies;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Module">The module with a valid shared PCH</param>
-		/// <param name="BaseCompileEnvironment">The compile environment to use</param>
-		/// <param name="HeaderFile">The header file to generate a PCH from</param>
-		/// <param name="OutputDir">Output directory for instances of this PCH</param>
-		/// <param name="ModuleDependencies">All the module dependencies this template has</param>
-		public PrecompiledHeaderTemplate(UEBuildModuleCPP Module, CppCompileEnvironment BaseCompileEnvironment, FileItem HeaderFile, DirectoryReference OutputDir, HashSet<UEBuildModule> ModuleDependencies)
-		{
-			this.Module = Module;
-			this.BaseCompileEnvironment = BaseCompileEnvironment;
-			this.HeaderFile = HeaderFile;
-			this.OutputDir = OutputDir;
-			this.ModuleDependencies = ModuleDependencies;
-		}
+		public List<PrecompiledHeaderInstance> Instances { get; } = [];
 
 		/// <summary>
 		/// Checks whether this template is valid for the given compile environment
 		/// </summary>
-		/// <param name="CompileEnvironment">Compile environment to check with</param>
+		/// <param name="compileEnvironment">Compile environment to check with</param>
 		/// <returns>True if the template is compatible with the given compile environment</returns>
-		public bool IsValidFor(CppCompileEnvironment CompileEnvironment)
-		{
-			if (CompileEnvironment.bIsBuildingDLL != BaseCompileEnvironment.bIsBuildingDLL)
-			{
-				return false;
-			}
-			if (CompileEnvironment.bIsBuildingLibrary != BaseCompileEnvironment.bIsBuildingLibrary)
-			{
-				return false;
-			}
-			return true;
-		}
+		public bool IsValidFor(CppCompileEnvironment compileEnvironment) =>
+			compileEnvironment.bIsBuildingDLL == BaseCompileEnvironment.bIsBuildingDLL &&
+			compileEnvironment.bIsBuildingLibrary == BaseCompileEnvironment.bIsBuildingLibrary;
 
-		/// <summary>
-		/// Return a string representation of this object for debugging
-		/// </summary>
-		/// <returns>String representation of the object</returns>
-		public override string ToString()
-		{
-			return HeaderFile.AbsolutePath;
-		}
+		/// <inheritdoc/>
+		public override string ToString() => HeaderFile.AbsolutePath;
 	}
 }
