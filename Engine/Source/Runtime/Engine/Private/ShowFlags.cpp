@@ -710,6 +710,13 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 	if (EngineShowFlags.VisualizeColorGrading)
 	{
 		EngineShowFlags.SetCompositeEditorPrimitives(false);
+		EngineShowFlags.SetCompositeDebugPrimitives(false);
+		EngineShowFlags.SetAudioRadius(false);
+		EngineShowFlags.SetEditor(false);
+		EngineShowFlags.SetGrid(false);
+		EngineShowFlags.SetSplines(false);
+		EngineShowFlags.SetSelection(false);
+		EngineShowFlags.SetLightRadius(false);
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
