@@ -69,10 +69,51 @@ namespace UE::ChaosMover
 					};
 
 					TSharedPtr<FAsyncLocalOnlyInstantMovementEffect> EffectPtr = MakeShared<FAsyncLocalOnlyInstantMovementEffect>();
-					static FName EffectName("TeleportOnlyInstantMovementEffect");
+					static FName EffectName("TeleportLocalOnlyInstantMovementEffect");
 					EffectPtr->OptionalName = EffectName;
 					EffectPtr->AsyncFunction = TeleportLambda;
 					MoverComponent->QueueInstantMovementEffect(EffectPtr);
 				}));
 	}
+
+	static FAutoConsoleCommandWithWorldAndArgs TeleportToCommand
+	(
+		TEXT("ChaosMover.Debug.TeleportTo"),
+		TEXT("Usage = ChaosMover.Debug.TeleportTo <X> <Y> <Z> <Yaw> <Pitch> <Roll>. Teleports the ChaosMover character to (X, Y, Z) (Yaw, Pitch, Roll). Use '=' to keep the component unchanged, for instance 'ChaosMover.Debug.TeleportTo 0 0 = 0' will teleport to X=0,Y=0 leaving Z unchanged and set Yaw to 0, leaving pitch and roll unchanged"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+			{
+				APlayerController* LocalPlayerController = World ? World->GetFirstPlayerController() : nullptr;
+				APawn* LocalPawn = LocalPlayerController ? LocalPlayerController->GetPawn() : nullptr;
+				UMoverComponent* MoverComponent = LocalPawn ? LocalPawn->FindComponentByClass<UMoverComponent>() : nullptr;
+				if (MoverComponent)
+				{
+					TSharedPtr<FDebugTeleportToInstantMovementEffect> EffectPtr = MakeShared<FDebugTeleportToInstantMovementEffect>();
+					// Leaving a component unchanged with '=' means keep that character's location or rotation component unchanged
+					if (Args.Num() > 0 && Args[0].Len() > 0 && Args[0][0] != '=')
+					{
+						LexFromString(EffectPtr->TeleportLocation.X, *Args[0]);
+					}
+					if (Args.Num() > 1 && Args[1].Len() > 0 && Args[1][0] != '=')
+					{
+						LexFromString(EffectPtr->TeleportLocation.Y, *Args[1]);
+					}
+					if (Args.Num() > 2 && Args[2].Len() > 0 && Args[2][0] != '=')
+					{
+						LexFromString(EffectPtr->TeleportLocation.Z, *Args[2]);
+					}
+					if (Args.Num() > 3 && Args[3].Len() > 0 && Args[3][0] != '=')
+					{
+						LexFromString(EffectPtr->TeleportRotation.Yaw, *Args[3]);
+					}
+					if (Args.Num() > 4 && Args[4].Len() > 0 && Args[4][0] != '=')
+					{
+						LexFromString(EffectPtr->TeleportRotation.Pitch, *Args[4]);
+					}
+					if (Args.Num() > 5 && Args[5].Len() > 0 && Args[5][0] != '=')
+					{
+						LexFromString(EffectPtr->TeleportRotation.Roll, *Args[5]);
+					}
+					MoverComponent->ScheduleInstantMovementEffect(EffectPtr);
+				}
+			}));
 }

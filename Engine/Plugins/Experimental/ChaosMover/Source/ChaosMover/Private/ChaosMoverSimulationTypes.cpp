@@ -265,7 +265,8 @@ void FChaosNetInstantMovementEffectsQueue::Decay(float DecayAmount)
 
 bool FAsyncLocalOnlyInstantMovementEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState)
 {
-	if (bExecuteLocally && AsyncFunction.IsSet())
+	// AsyncFunction will not be set if this is not executing on the instance that queued this effect, nothing will execute
+	if (AsyncFunction.IsSet())
 	{
 		return AsyncFunction(ApplyEffectParams, OutputState);
 	}
@@ -279,11 +280,7 @@ FInstantMovementEffect* FAsyncLocalOnlyInstantMovementEffect::Clone() const
 
 void FAsyncLocalOnlyInstantMovementEffect::NetSerialize(FArchive& Ar)
 {
-	// Serialize nothing out, and when loading (receiving from the network), set to not execute locally
-	if (Ar.IsLoading())
-	{
-		bExecuteLocally = false;
-	}
+	// No serialization, this is a local only effect
 }
 
 UScriptStruct* FAsyncLocalOnlyInstantMovementEffect::GetScriptStruct() const
@@ -294,4 +291,46 @@ UScriptStruct* FAsyncLocalOnlyInstantMovementEffect::GetScriptStruct() const
 FString FAsyncLocalOnlyInstantMovementEffect::ToSimpleString() const
 {
 	return FString::Printf(TEXT("FAsyncLocalOnlyInstantMovementEffect %s"), *OptionalName.ToString());
+}
+
+bool FDebugTeleportToInstantMovementEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState)
+{
+	if (UChaosMoverSimulation* ChaosMoverSimulation = Cast<UChaosMoverSimulation>(ApplyEffectParams.Simulation))
+	{
+		if (const FMoverDefaultSyncState* DefaultSyncState = OutputState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+		{
+			FVector FinalTeleportLocation = DefaultSyncState->GetLocation_WorldSpace();
+			FinalTeleportLocation.X = (TeleportLocation.X != MAX_FLT) ? TeleportLocation.X : FinalTeleportLocation.X;
+			FinalTeleportLocation.Y = (TeleportLocation.Y != MAX_FLT) ? TeleportLocation.Y : FinalTeleportLocation.Y;
+			FinalTeleportLocation.Z = (TeleportLocation.Z != MAX_FLT) ? TeleportLocation.Z : FinalTeleportLocation.Z;
+			FRotator FinalTeleportRotation = DefaultSyncState->GetOrientation_WorldSpace();
+			FinalTeleportRotation.Yaw = (TeleportRotation.Yaw != MAX_FLT) ? TeleportRotation.Yaw : FinalTeleportRotation.Yaw;
+			FinalTeleportRotation.Pitch = (TeleportRotation.Pitch != MAX_FLT) ? TeleportRotation.Pitch : FinalTeleportRotation.Pitch;
+			FinalTeleportRotation.Roll = (TeleportRotation.Roll != MAX_FLT) ? TeleportRotation.Roll : FinalTeleportRotation.Roll;
+			ChaosMoverSimulation->AttemptTeleport(*ApplyEffectParams.TimeStep, FTransform(FinalTeleportRotation, FinalTeleportLocation), /* bUseActorRotation = */ false, OutputState);
+			return true;
+		}
+	}
+	return false;
+}
+
+FInstantMovementEffect* FDebugTeleportToInstantMovementEffect::Clone() const
+{
+	return new FDebugTeleportToInstantMovementEffect(*this);
+}
+
+void FDebugTeleportToInstantMovementEffect::NetSerialize(FArchive& Ar)
+{
+	Ar << TeleportLocation;
+	Ar << TeleportRotation;
+}
+
+UScriptStruct* FDebugTeleportToInstantMovementEffect::GetScriptStruct() const
+{
+	return FDebugTeleportToInstantMovementEffect::StaticStruct();
+}
+
+FString FDebugTeleportToInstantMovementEffect::ToSimpleString() const
+{
+	return FString::Printf(TEXT("FDebugTeleportToInstantMovementEffect. TeleportLocation: %s\nTeleportRotation: %s"), *TeleportLocation.ToString(), *TeleportRotation.ToString());
 }

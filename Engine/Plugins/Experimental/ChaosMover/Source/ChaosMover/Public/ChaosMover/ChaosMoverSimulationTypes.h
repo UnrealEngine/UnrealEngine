@@ -394,8 +394,9 @@ struct FChaosNetInstantMovementEffectsQueue : public FMoverDataStructBase
 	virtual void Decay(float DecayAmount) override;
 };
 
-// This instant movement effect is ChaosMover only and applies only on the instance issuing it
-// It will execute AsyncFunction on the physics thread if set
+
+// This instant movement effect is ChaosMover only and executes AsyncFunction on the issuing end point only
+// AsyncFunction does not (cannot) be serialized, so this is local only
 USTRUCT()
 struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
 {
@@ -407,7 +408,26 @@ struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
 	FName OptionalName;
 	// Async Function executed in ApplyMovementEffect_Async (only locally)
 	TFunction<bool(FApplyMovementEffectParams_Async&, FMoverSyncState&)> AsyncFunction;
-	bool bExecuteLocally = true;
+
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual FString ToSimpleString() const override;
+};
+
+// This instant movement effect is ChaosMover only and teleport to a location without any checks whatsoever, this is meant for debugging only
+USTRUCT()
+struct FDebugTeleportToInstantMovementEffect : public FInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	UE_API FDebugTeleportToInstantMovementEffect() {}
+	virtual ~FDebugTeleportToInstantMovementEffect() {}
+
+	// A component can be set to MAX_FLT to signify "keep that current component unchanged"
+	FVector TeleportLocation = FVector(MAX_FLT, MAX_FLT, MAX_FLT);
+	FRotator TeleportRotation = FRotator(MAX_FLT, MAX_FLT, MAX_FLT);
 
 	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
 	UE_API virtual FInstantMovementEffect* Clone() const override;
