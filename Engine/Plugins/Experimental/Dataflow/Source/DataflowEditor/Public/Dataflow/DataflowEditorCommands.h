@@ -86,6 +86,9 @@ public:
 	TSharedPtr<FUICommandInfo> ConvertToForEachSubGraph;
 	TSharedPtr<FUICommandInfo> ToggleAsyncEvaluation;
 	TSharedPtr<FUICommandInfo> CollapseToSubGraph;
+	TSharedPtr<FUICommandInfo> ConvertToEmbeddedDataflow;
+	TSharedPtr<FUICommandInfo> ConvertToExternalDataflow;
+	TSharedPtr<FUICommandInfo> ToggleDataflowEditingLock;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
 	TMap<FName, TSharedPtr<FUICommandInfo>> ToolPaletteCommands;
@@ -103,7 +106,10 @@ public:
 class FDataflowEditorCommands
 {
 public:
+	UE_DEPRECATED(5.8, "Use SDataflowGraphEditor::FGraphEvaluationCallback instead ")
 	typedef TFunction<void(const FDataflowNode*, const FDataflowOutput*)> FGraphEvaluationCallback;
+
+	UE_DEPRECATED(5.8, "Use SDataflowGraphEditor::FOnDragDropEventCallback instead ")
 	typedef TFunction<void(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)> FOnDragDropEventCallback;
 
 	static UE_API void Register();

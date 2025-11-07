@@ -42,6 +42,10 @@ class SDataflowGraphEditor : public SGraphEditor, public FGCObject, public FData
 {
 public:
 
+	using FGraphEvaluationCallback = TFunction<void(const FDataflowNode*, const FDataflowOutput*)>;
+	using FOnDragDropEventCallback = TFunction<void(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)>;
+	using FIsEditableCallback = TFunction<bool()>;
+
 	SLATE_BEGIN_ARGS(SDataflowGraphEditor)
 		: _AdditionalCommands(static_cast<FUICommandList*>(nullptr))
 		, _GraphToEdit(nullptr)
@@ -52,8 +56,9 @@ public:
 	SLATE_ARGUMENT_DEFAULT(UEdGraph*, GraphToEdit) = nullptr;
 	SLATE_ARGUMENT(FGraphEditorEvents, GraphEvents)
 	SLATE_ARGUMENT(TSharedPtr<IStructureDetailsView>, DetailsView)
-	SLATE_ARGUMENT(FDataflowEditorCommands::FGraphEvaluationCallback, EvaluateGraph)
-	SLATE_ARGUMENT(FDataflowEditorCommands::FOnDragDropEventCallback, OnDragDropEvent)
+	SLATE_ARGUMENT(FGraphEvaluationCallback, EvaluateGraph)
+	SLATE_ARGUMENT(FOnDragDropEventCallback, OnDragDropEvent)
+	SLATE_ARGUMENT(FIsEditableCallback, IsEditable)
 	SLATE_ARGUMENT_DEFAULT(UDataflowEditor*, DataflowEditor) = nullptr;
 	SLATE_END_ARGS()
 
@@ -80,6 +85,9 @@ public:
 
 	/** */
 	UE_API void Construct(const FArguments& InArgs, UObject* AssetOwner);
+
+	/** return whether or not the graph is editable */
+	UE_API bool IsEditable() const;
 
 	/** */
 	UE_API void EvaluateNode();
@@ -205,8 +213,9 @@ private:
 	/** get the dataflow asset from the edGraph being edited */
 	UE_API UDataflow* GetDataflowAsset() const;
 
-	FDataflowEditorCommands::FOnDragDropEventCallback OnDragDropEventCallback;
-	FDataflowEditorCommands::FGraphEvaluationCallback EvaluateGraphCallback;
+	FOnDragDropEventCallback OnDragDropEventCallback;
+	FGraphEvaluationCallback EvaluateGraphCallback;
+	FIsEditableCallback IsEditableCallback;
 
 	UE_API FActionMenuContent OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed);
 	UE_API void OnActionMenuFilterByAssetTypeChanged(ECheckBoxState NewState, const TWeakPtr<SGraphEditorActionMenu> WeakActionMenu);

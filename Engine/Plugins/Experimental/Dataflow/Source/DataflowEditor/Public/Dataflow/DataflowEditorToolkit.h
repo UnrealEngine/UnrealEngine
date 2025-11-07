@@ -315,6 +315,32 @@ private:
 	/** Update the debug draw based on a change of currently selected or pinned nodes */
 	UE_API void UpdateDebugDraw();
 
+	/** reset the editor. Used when the dataflow graph as changed */
+	void ResetEditor();
+
+	/** This adds the widget to switch from embdedded or external dataflow as well as read - only lock when applicable */
+	void AddDataflowActionWidget(FToolMenuSection& Section);
+
+	/** return true if the Dataflow is not an asset and is an object embedded into the owner asset */
+	bool IsEmbeddedDataflow() const;
+
+	/** return true if the Dataflow is a seperate asset or no dataflow is assigned to the owner asset */
+	bool IsExternalDataflow() const;
+
+	/** whether the dataflow is in an editable state */
+	bool IsEditable() const;
+
+	/** Duplicate the current external dataflow and embed it into the owner asset */
+	void ConvertToEmbeddedDataflow();
+
+	/** 
+	* Duplicate the embedded dataflow object and store it into a seperate asset  
+	* this methid is interactive and will prompt a dialog for the user to choose a path to save the duplicated Dataflow to 
+	*/
+	void ConvertToExternalDataflow();
+
+	void ToggleDataflowEditingLock();
+
 	void UpdateViewsFromNode(UDataflowEdNode* Node = nullptr);
 	static TSet<TObjectPtr<UDataflowEdNode>> FilterDataflowEdNodesFromSet(const TSet<UObject*>& Set);
 	static const TObjectPtr<UDataflowEdNode> GetOnlyFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set);
@@ -376,6 +402,9 @@ private:
 
 	/** Cached value of the p.Dataflow.EnableGraphEval cvar, to avoid calling FindConsoleVariable too often */
 	bool bDataflowEnableGraphEval;
+
+	/** Allow editing of external dataflow */
+	bool bAllowExternalDataflowEditing = false;
 
 	/** Cached value from the editor evaluation settings */
 	bool bAllowEvaluationInPIE = false;

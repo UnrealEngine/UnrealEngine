@@ -792,7 +792,8 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("DataflowTools");
 
 	AddEvaluationWidget(Section);
-	
+	AddDataflowActionWidget(Section);
+
 	// Force scenes to update loaded asset viewer settings
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Broadcast(NAME_None);
 }
@@ -1087,6 +1088,131 @@ bool FDataflowEditorToolkit::IsEvaluateButtonEnabled() const
 	return (EvaluationMode == EDataflowEditorEvaluationMode::Manual || IsGraphDirty());
 }
 
+void FDataflowEditorToolkit::AddDataflowActionWidget(FToolMenuSection& InSection)
+{
+	InSection.AddSeparator(TEXT("Dataflow Actions"));
+
+	// Convert to embedded Dataflow button
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ConvertToEmbeddedDataflow,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ConvertToEmbeddedDataflow),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow)
+	);
+
+	FToolMenuEntry ConvertToEmbeddedButton = FToolMenuEntry::InitToolBarButton(
+		FDataflowEditorCommands::Get().ConvertToEmbeddedDataflow,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon());
+
+	InSection.AddEntry(ConvertToEmbeddedButton);
+
+	// Convert to external Dataflow button
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ConvertToExternalDataflow,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ConvertToExternalDataflow),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsEmbeddedDataflow),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsEmbeddedDataflow)
+	);
+
+	FToolMenuEntry ConvertToExternalButton = FToolMenuEntry::InitToolBarButton(
+		FDataflowEditorCommands::Get().ConvertToExternalDataflow,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon());
+
+	InSection.AddEntry(ConvertToExternalButton);
+
+	// Lock/Unlock editing button
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ToggleDataflowEditingLock,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ToggleDataflowEditingLock),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow),
+		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsEditable),
+		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow)
+	);
+
+	const FSlateIcon UnlockedIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlock");
+	const FSlateIcon LockedIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Lock");
+	const FText UnlockedText = LOCTEXT("LockEditing_Text", "Lock Editing");
+	const FText UnlockedTooltip = LOCTEXT("lockEditing_Tooltip", "Lock Editing for this external Dataflow asset so that other assets using will not be affected by any potential changes (Default behavior)");
+	const FText LockedText = LOCTEXT("UnlockEditing_Text", "Unlock Editing");
+	const FText LockedTooltip = LOCTEXT("UnlockEditing_Tooltip", "Unlock Editing for this external Dataflow asset\nWarning : this asset may be used by other asset and changes made will affect them");
+
+	FToolMenuEntry ToggleEditingLockButton = FToolMenuEntry::InitToolBarButton(
+		FDataflowEditorCommands::Get().ToggleDataflowEditingLock,
+		TAttribute<FText>::CreateSPLambda(this, [this, UnlockedText, LockedText]() { return bAllowExternalDataflowEditing ? UnlockedText : LockedText; } ),
+		TAttribute<FText>::CreateSPLambda(this, [this, UnlockedTooltip, LockedTooltip]() { return bAllowExternalDataflowEditing ? UnlockedTooltip : LockedTooltip; }),
+		TAttribute<FSlateIcon>::CreateSPLambda(this, [this, UnlockedIcon, LockedIcon]() { return bAllowExternalDataflowEditing ? UnlockedIcon : LockedIcon; })
+	);
+
+	InSection.AddEntry(ToggleEditingLockButton);
+
+}
+
+bool FDataflowEditorToolkit::IsEmbeddedDataflow() const
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (const UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
+		{
+			return !DataflowAsset->IsAsset();
+		}
+	}
+	return false;
+}
+
+bool FDataflowEditorToolkit::IsExternalDataflow() const
+{
+	return !IsEmbeddedDataflow();
+}
+
+bool FDataflowEditorToolkit::IsEditable() const
+{
+	return (IsEmbeddedDataflow() || bAllowExternalDataflowEditing);
+}
+
+void FDataflowEditorToolkit::ConvertToEmbeddedDataflow()
+{
+	ensure(IsExternalDataflow());
+
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TObjectPtr<UObject> BoundAsset = EditorContent->GetDataflowOwner())
+		{
+			UDataflow* NewDataflowAsset = nullptr;
+			if (UE::DataflowAssetDefinitionHelpers::EmbedDataflowAsset(BoundAsset, NewDataflowAsset))
+			{
+				ResetEditor();
+			}
+		}
+	}
+}
+
+void FDataflowEditorToolkit::ConvertToExternalDataflow()
+{
+	ensure(IsEmbeddedDataflow());
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TObjectPtr<UObject> BoundAsset = EditorContent->GetDataflowOwner())
+		{
+			UDataflow* NewDataflowAsset = nullptr;
+			if (UE::DataflowAssetDefinitionHelpers::MakeShareableDataflowAsset(BoundAsset, NewDataflowAsset))
+			{
+				ResetEditor();
+			}
+		}
+	}
+}
+
+void FDataflowEditorToolkit::ToggleDataflowEditingLock()
+{
+	if (IsExternalDataflow())
+	{
+		bAllowExternalDataflowEditing = !bAllowExternalDataflowEditing;
+	}
+}
+
 void FDataflowEditorToolkit::InitializeEdMode(UBaseCharacterFXEditorMode* EdMode)
 {
 	UDataflowEditorMode* DataflowMode = Cast<UDataflowEditorMode>(EdMode);
@@ -1130,8 +1256,10 @@ void FDataflowEditorToolkit::GetSaveableObjects(TArray<UObject*>& OutObjects) co
 	{
 		if (UDataflow* DataflowAsset = GetEditorContent()->GetDataflowAsset())
 		{
-			check(DataflowAsset->IsAsset());
-			OutObjects.AddUnique(DataflowAsset);
+			if (DataflowAsset->IsAsset())
+			{
+				OutObjects.AddUnique(DataflowAsset);
+			}
 			if (DataflowAsset->PreviewCacheAsset.IsValid())
 			{
 				OutObjects.AddUnique(DataflowAsset->PreviewCacheAsset.Get());
@@ -1477,17 +1605,16 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 
 void FDataflowEditorToolkit::OnDataflowAssetChanged()
 {
-	const FPropertyChangedEvent PropertyChangedEvent(FDataflowInstance::StaticStruct()->FindPropertyByName(FDataflowInstance::GetDataflowAssetPropertyName()));
-	OnAssetPropertyValueChanged(PropertyChangedEvent);
+	ResetEditor();
 }
 
-void FDataflowEditorToolkit::OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+void FDataflowEditorToolkit::ResetEditor()
 {
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
-		if (IDataflowInstanceInterface* DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(EditorContent->GetDataflowOwner()))
+		if (EditorContent)
 		{
-			if (PropertyChangedEvent.GetPropertyName()== FDataflowInstance::GetDataflowAssetPropertyName())
+			if (IDataflowInstanceInterface* DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(EditorContent->GetDataflowOwner()))
 			{
 				// close all subgraphs tabs and selection to make sure no other widget refer to this graphs data
 				const TArray<TSharedPtr<SDockTab>> Tabs = DocumentManager->GetAllDocumentTabs();
@@ -1503,7 +1630,7 @@ void FDataflowEditorToolkit::OnAssetPropertyValueChanged(const FPropertyChangedE
 					GraphEditor->ClearSelectionSet();
 				}
 				bViewsNeedRefresh = true;
-				
+
 				// change the asset and open a new graph in the tab 
 				if (UDataflow* NewDataflowAsset = DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset())
 				{
@@ -1534,8 +1661,24 @@ void FDataflowEditorToolkit::OnAssetPropertyValueChanged(const FPropertyChangedE
 				}
 			}
 		}
+	}
 
-		ensure(EditorContent);	FDataflowEditorCommands::OnAssetPropertyValueChanged(EditorContent, PropertyChangedEvent);
+	// Reset the editing state for external dataflows
+	bAllowExternalDataflowEditing = false;
+}
+
+void FDataflowEditorToolkit::OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (PropertyChangedEvent.GetPropertyName()== FDataflowInstance::GetDataflowAssetPropertyName())
+		{
+			ResetEditor();
+		}
+		if (ensure(EditorContent))
+		{
+			FDataflowEditorCommands::OnAssetPropertyValueChanged(EditorContent, PropertyChangedEvent);
+		}
 	}
 }
 
@@ -2213,7 +2356,7 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 	ensure(GraphToEdit);
 	using namespace UE::Dataflow;
 
-	const FDataflowEditorCommands::FGraphEvaluationCallback Evaluate =
+	const SDataflowGraphEditor::FGraphEvaluationCallback Evaluate =
 		[this](const FDataflowNode* Node, const FDataflowOutput* Output)
 		{
 			// This method is called when a node is explicily called to be evaluated form the UI 
@@ -2234,7 +2377,7 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 				}
 			}
 		};
-	
+
 	DataflowEditor->UpdateTerminalContents(FTimestamp::Invalid);
 	
 	SGraphEditor::FGraphEditorEvents InEvents;
@@ -2251,6 +2394,7 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 		.GraphEvents(InEvents)
 		.DetailsView(InNodeDetailsEditor)
 		.EvaluateGraph(Evaluate)
+		.IsEditable([this]() { return IsEditable(); })
 		.DataflowEditor(DataflowEditor);
 
 	OnSelectionChangedMulticastDelegateHandle = NewGraphEditor->OnSelectionChangedMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeSelectionChanged);
@@ -2290,6 +2434,8 @@ TSharedPtr<IStructureDetailsView> FDataflowEditorToolkit::CreateNodeDetailsEdito
 	TSharedPtr<IStructureDetailsView> LocalDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, nullptr);
 	LocalDetailsView->GetDetailsView()->SetObject(ObjectToEdit);
 	OnFinishedChangingPropertiesDelegateHandle = LocalDetailsView->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &FDataflowEditorToolkit::OnPropertyValueChanged);
+
+	LocalDetailsView->GetDetailsView()->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateRaw(this, &FDataflowEditorToolkit::IsEditable));
 
 	NodeDetailsExtensionHandler = MakeShared<UE::Dataflow::FDataflowNodeDetailExtensionHandler>();
 	LocalDetailsView->GetDetailsView()->SetExtensionHandler(NodeDetailsExtensionHandler);

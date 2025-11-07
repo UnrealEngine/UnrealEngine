@@ -240,6 +240,20 @@ void UDataflowEditorMode::RegisterDataflowTool(TSharedPtr<FUICommandInfo> UIComm
 	);
 }
 
+bool UDataflowEditorMode::CanUseTools() const
+{
+	return IsDataflowEditable();
+}
+
+bool UDataflowEditorMode::IsDataflowEditable() const
+{
+	if (TSharedPtr<SDataflowGraphEditor> GraphEditor = DataflowGraphEditor.Pin())
+	{
+		return GraphEditor->IsEditable();
+	}
+	return false;
+}
+
 void UDataflowEditorMode::AddNode(FName NewNodeType)
 {
 	const UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
@@ -262,14 +276,17 @@ void UDataflowEditorMode::AddNode(FName NewNodeType)
 
 bool UDataflowEditorMode::CanAddNode(FName NewNodeType) const
 {
-	const UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
-	const FName ConnectionType = ToolRegistry.HasToolInfoForNodeType(NewNodeType) ? ToolRegistry.GetAddNodeConnectionType(NewNodeType) : FManagedArrayCollection::StaticType();
-	
-	const UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(ConnectionType);
-	if (CurrentlySelectedNode && GetToolManager())
+	if (IsDataflowEditable())
 	{
-		const bool bToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
-		return !bToolActive;
+		const UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
+		const FName ConnectionType = ToolRegistry.HasToolInfoForNodeType(NewNodeType) ? ToolRegistry.GetAddNodeConnectionType(NewNodeType) : FManagedArrayCollection::StaticType();
+
+		const UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(ConnectionType);
+		if (CurrentlySelectedNode && GetToolManager())
+		{
+			const bool bToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
+			return !bToolActive;
+		}
 	}
 	return false;
 }
@@ -657,19 +674,21 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 		FirstTimeFocusConstructionViewport();
 	}
 
-	if (!NodeTypeForPendingToolStart.IsNone() && !GetToolManager()->HasActiveTool(EToolSide::Left) && !bPendingNodeSelectionChanged)
+	if (CanUseTools())
 	{
-		const TSharedRef<FUICommandList> CommandList = Toolkit->GetToolkitCommands();
-		const FDataflowEditorCommandsImpl& CommandInfos = FDataflowEditorCommandsImpl::Get();
-
-		if (const TSharedPtr<const FUICommandInfo>* const Command = NodeTypeToToolCommandMap.Find(NodeTypeForPendingToolStart))
+		if (!NodeTypeForPendingToolStart.IsNone() && !GetToolManager()->HasActiveTool(EToolSide::Left) && !bPendingNodeSelectionChanged)
 		{
-			CommandList->TryExecuteAction(Command->ToSharedRef());
+			const TSharedRef<FUICommandList> CommandList = Toolkit->GetToolkitCommands();
+			const FDataflowEditorCommandsImpl& CommandInfos = FDataflowEditorCommandsImpl::Get();
+
+			if (const TSharedPtr<const FUICommandInfo>* const Command = NodeTypeToToolCommandMap.Find(NodeTypeForPendingToolStart))
+			{
+				CommandList->TryExecuteAction(Command->ToSharedRef());
+			}
+
+			NodeTypeForPendingToolStart = FName();
 		}
-
-		NodeTypeForPendingToolStart = FName();
 	}
-
 
 	if (bShouldRestartToolNextTick)
 	{

@@ -58,7 +58,7 @@ public:
 	SLATE_ARGUMENT_DEFAULT(UEdGraph*, GraphToEdit) = nullptr;
 	SLATE_ARGUMENT(FGraphEditorEvents, GraphEvents)
 	SLATE_ARGUMENT(TSharedPtr<IStructureDetailsView>, DetailsView)
-	SLATE_ARGUMENT(FDataflowEditorCommands::FGraphEvaluationCallback, EvaluateGraph)
+	SLATE_ARGUMENT(SDataflowGraphEditor::FGraphEvaluationCallback, EvaluateGraph)
 	SLATE_ARGUMENT_DEFAULT(UE::Chaos::ClothAsset::FChaosClothAssetEditorToolkit*, ClothAssetEditorToolkit) = nullptr;
 	SLATE_END_ARGS()
 
@@ -72,6 +72,7 @@ public:
 		Arguments._GraphEvents = InArgs._GraphEvents;
 		Arguments._DetailsView = InArgs._DetailsView;
 		Arguments._EvaluateGraph = InArgs._EvaluateGraph;
+		Arguments._IsEditable = []()->bool { return true; };
 		SDataflowGraphEditor::Construct(Arguments, InAssetOwner);
 	}
 
@@ -1011,6 +1012,7 @@ void FChaosClothAssetEditorToolkit::ReinitializeGraphEditorWidget()
 	Args._GraphEvents = InEvents;
 	Args._DetailsView = NodeDetailsEditor;
 	Args._EvaluateGraph = EvalLambda;
+	Args._IsEditable = []()->bool { return true; };
 
 	GraphEditor->Construct(Args, ClothAsset);
 

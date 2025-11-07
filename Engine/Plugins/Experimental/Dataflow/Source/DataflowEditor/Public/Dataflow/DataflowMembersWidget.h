@@ -127,6 +127,8 @@ private:
 	bool CanDelete() const;
 	bool IsSelectionForEachSubGraph() const;
 	void SetForEachSubGraphOnSelection(bool bValue);
+	
+	bool IsDataflowAssetEditable() const;
 
 	// UI refresh 
 	void Refresh();

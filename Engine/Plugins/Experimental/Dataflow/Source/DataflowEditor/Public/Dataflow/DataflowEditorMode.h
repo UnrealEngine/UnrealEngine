@@ -187,6 +187,9 @@ private:
 	/** Get the tool categories from the construction scene */
 	UE_API const TArray<FName>& GetToolCategories();
 
+	bool CanUseTools() const;
+	bool IsDataflowEditable() const;
+
 	/** Dataflow construction scene from the toolkit */
 	TWeakPtr<FDataflowConstructionScene> ConstructionScene;
 

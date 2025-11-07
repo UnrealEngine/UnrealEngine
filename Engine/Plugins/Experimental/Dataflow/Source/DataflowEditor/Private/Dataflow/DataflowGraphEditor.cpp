@@ -134,6 +134,7 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 	DetailsView = InArgs._DetailsView;
 	EvaluateGraphCallback = InArgs._EvaluateGraph;
 	OnDragDropEventCallback = InArgs._OnDragDropEvent;
+	IsEditableCallback = InArgs._IsEditable;
 	DataflowEditor = InArgs._DataflowEditor;
 
 	FGraphAppearanceInfo AppearanceInfo;
@@ -150,7 +151,8 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 
 			GraphEditorCommands->MapAction(
 				FGenericCommands::Get().Delete,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DeleteNode)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DeleteNode),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FDataflowEditorCommands::Get().EvaluateNode,
@@ -158,55 +160,68 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 			);
 			GraphEditorCommands->MapAction(
 				FDataflowEditorCommands::Get().FreezeNodes,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::FreezeNodes)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::FreezeNodes),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FDataflowEditorCommands::Get().UnfreezeNodes,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::UnfreezeNodes)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::UnfreezeNodes),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().CreateComment,
-				FExecuteAction::CreateRaw(this, &SDataflowGraphEditor::CreateComment)
+				FExecuteAction::CreateRaw(this, &SDataflowGraphEditor::CreateComment),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().AlignNodesTop,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignTop)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignTop),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().AlignNodesMiddle,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignMiddle)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignMiddle),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().AlignNodesBottom,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignBottom)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignBottom),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().AlignNodesLeft,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignLeft)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignLeft),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().AlignNodesCenter,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignCenter)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignCenter),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().AlignNodesRight,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignRight)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AlignRight),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().StraightenConnections,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::StraightenConnections)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::StraightenConnections),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().DistributeNodesHorizontally,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DistributeHorizontally)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DistributeHorizontally),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().DistributeNodesVertically,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DistributeVertically)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DistributeVertically),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FDataflowEditorCommands::Get().ToggleEnabledState,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::ToggleEnabledState)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::ToggleEnabledState),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FDataflowEditorCommands::Get().AddOptionPin,
@@ -220,7 +235,8 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 			);
 			GraphEditorCommands->MapAction(
 				FGenericCommands::Get().Duplicate,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DuplicateSelectedNodes)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::DuplicateSelectedNodes),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FDataflowEditorCommands::Get().ZoomToFitGraph,
@@ -229,19 +245,19 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().ShowAllPins,
 				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::SetPinVisibility, SGraphEditor::Pin_Show),
-				FCanExecuteAction(),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable),
 				FIsActionChecked::CreateSP(this, &SDataflowGraphEditor::GetPinVisibility, SGraphEditor::Pin_Show)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().HideNoConnectionPins,
 				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::SetPinVisibility, SGraphEditor::Pin_HideNoConnection),
-				FCanExecuteAction(),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable),
 				FIsActionChecked::CreateSP(this, &SDataflowGraphEditor::GetPinVisibility, SGraphEditor::Pin_HideNoConnection)
 			);
 			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().HideNoConnectionNoDefaultPins,
 				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::SetPinVisibility, SGraphEditor::Pin_HideNoConnectionNoDefault),
-				FCanExecuteAction(),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable),
 				FIsActionChecked::CreateSP(this, &SDataflowGraphEditor::GetPinVisibility, SGraphEditor::Pin_HideNoConnectionNoDefault)
 			);
 			GraphEditorCommands->MapAction(
@@ -250,11 +266,13 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 			);
 			GraphEditorCommands->MapAction(
 				FGenericCommands::Get().Cut,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::CutSelectedNodes)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::CutSelectedNodes),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGenericCommands::Get().Paste,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::PasteSelectedNodes)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::PasteSelectedNodes),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 				FGenericCommands::Get().Rename,
@@ -263,11 +281,13 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 			);
 			GraphEditorCommands->MapAction(
 				FDataflowEditorCommands::Get().AddNewVariable,
-				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewVariable)
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewVariable),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(
 					FDataflowEditorCommands::Get().AddNewSubGraph,
-					FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewSubGraph)
+					FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewSubGraph),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::IsEditable)
 			);
 			GraphEditorCommands->MapAction(FGraphEditorCommands::Get().StartWatchingPin,
 				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::OnStartWatchingPin),
@@ -287,12 +307,13 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 		}
 	}
 
-
 	SGraphEditor::FArguments Arguments;
 	Arguments._AdditionalCommands = GraphEditorCommands;
 	Arguments._Appearance = AppearanceInfo;
 	Arguments._GraphToEdit = InArgs._GraphToEdit;
 	Arguments._GraphEvents = InArgs._GraphEvents;
+	Arguments.IsEditable_Lambda([this]()->bool { return IsEditable(); });
+	Arguments.DisplayAsReadOnly_Lambda([this]()->bool { return !IsEditable(); });
 
 	ensureMsgf(!Arguments._GraphEvents.OnSelectionChanged.IsBound(), TEXT("DataflowGraphEditor::OnSelectionChanged rebound during construction."));
 	Arguments._GraphEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &SDataflowGraphEditor::OnSelectedNodesChanged);
@@ -338,6 +359,11 @@ SDataflowGraphEditor::~SDataflowGraphEditor()
 	{
 		ConsoleVar->OnChangedDelegate().Remove(CVarChangedDelegateHandle);
 	}
+}
+
+bool SDataflowGraphEditor::IsEditable() const
+{
+	return IsEditableCallback ? IsEditableCallback() : false;
 }
 
 FActionMenuContent SDataflowGraphEditor::OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed)
@@ -552,6 +578,10 @@ void SDataflowGraphEditor::RenameNode()
 
 bool SDataflowGraphEditor::CanRenameNode() const
 {
+	if (!IsEditable())
+	{
+		return false;
+	}
 	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
 	if (SelectedNodes.Num() == 1)
 	{
@@ -641,7 +671,7 @@ FReply SDataflowGraphEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEv
 	{
 		VKeyDown = true;
 	}
-	return SGraphEditor::OnKeyUp(MyGeometry, InKeyEvent);
+	return SGraphEditor::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 bool SDataflowGraphEditor::IsControlDown() const
@@ -777,7 +807,12 @@ void SDataflowGraphEditor::AlignRight()
 
 void SDataflowGraphEditor::StraightenConnections()
 {
-	GetGraphEditor()->OnStraightenConnections();
+	// somehow the StraightenConnections menu entry does not seems to accound for the editable state of the graph and remain accessible despite the readonly state 
+	// to protect from any unvoluntary change to the graph let's make sure we ignore the command if iot still goes through 
+	if (IsEditable())
+	{
+		GetGraphEditor()->OnStraightenConnections();
+	}
 }
 
 void SDataflowGraphEditor::DistributeHorizontally()
@@ -871,7 +906,7 @@ bool SDataflowGraphEditor::CanAddOptionPin() const
 		}
 	}
 
-	return bCanAddOptionPin;
+	return bCanAddOptionPin && IsEditable();
 }
 
 void SDataflowGraphEditor::OnRemoveOptionPin()
@@ -947,7 +982,7 @@ bool SDataflowGraphEditor::CanRemoveOptionPin() const
 		}
 	}
 
-	return bCanRemoveOptionPin;
+	return bCanRemoveOptionPin && IsEditable();
 }
 
 void SDataflowGraphEditor::DuplicateSelectedNodes()
@@ -1122,7 +1157,7 @@ bool SDataflowGraphEditor::CanPromoteToVariable() const
 {
 	if (UEdGraphPin* Pin = const_cast<SDataflowGraphEditor*>(this)->GetGraphPinForMenu())
 	{
-		return !(Pin->HasAnyConnections());
+		return !(Pin->HasAnyConnections()) && IsEditable();
 	}
 	return false;
 }
@@ -1210,7 +1245,7 @@ void SDataflowGraphEditor::InitEvaluationProgressBar()
 				Context->GetAsyncEvaluationStats(NumPendingTasks, NumRunningTasks, NumCompletedTasks);
 
 				ProgressText = FText::Format(
-					LOCTEXT("DataflowGraphEditor_ProgressText", "Pending: {1} | Running: {0} | Completed: {2}"),
+					LOCTEXT("DataflowGraphEditor_ProgressText", "Pending: {0} | Running: {1} | Completed: {2}"),
 					NumPendingTasks,
 					NumRunningTasks,
 					NumCompletedTasks
@@ -1230,7 +1265,10 @@ void SDataflowGraphEditor::InitEvaluationProgressBar()
 				Context->GetAsyncEvaluationStats(NumPendingTasks, NumRunningTasks, NumCompletedTasks);
 
 				const int32 TotalTasks = (NumPendingTasks + NumRunningTasks + NumCompletedTasks);
-				Percent = static_cast<float>(NumCompletedTasks) / static_cast<float>(TotalTasks);
+				if (TotalTasks > 0)
+				{
+					Percent = static_cast<float>(NumCompletedTasks) / static_cast<float>(TotalTasks);
+				}
 			}
 			return Percent;
 		};

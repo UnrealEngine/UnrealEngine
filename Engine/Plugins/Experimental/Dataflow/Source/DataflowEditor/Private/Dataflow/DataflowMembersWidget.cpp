@@ -395,6 +395,15 @@ const TSharedPtr<SDataflowGraphEditor> SDataflowMembersWidget::GetGraphEditor() 
 	return {};
 }
 
+bool SDataflowMembersWidget::IsDataflowAssetEditable() const
+{
+	if (TSharedPtr<SDataflowGraphEditor> GraphEditor = GetGraphEditor())
+	{
+		return GraphEditor->IsEditable();
+	}
+	return false;
+}
+
 void SDataflowMembersWidget::InitializeCommands()
 {
 	const TSharedPtr<SDataflowGraphEditor> GraphEditor = GetGraphEditor();
@@ -434,11 +443,11 @@ void SDataflowMembersWidget::InitializeCommands()
 
 	CommandList->MapAction(FDataflowEditorCommands::Get().ConvertToBasicSubGraph,
 		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::SetForEachSubGraphOnSelection, false),
-		FCanExecuteAction(), FIsActionChecked());
+		FCanExecuteAction::CreateSP(this, &SDataflowMembersWidget::IsDataflowAssetEditable));
 
 	CommandList->MapAction(FDataflowEditorCommands::Get().ConvertToForEachSubGraph,
 		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::SetForEachSubGraphOnSelection, true),
-		FCanExecuteAction(), FIsActionChecked());
+		FCanExecuteAction::CreateSP(this, &SDataflowMembersWidget::IsDataflowAssetEditable));
 }
 
 void SDataflowMembersWidget::InitializeSections()
@@ -678,7 +687,10 @@ TSharedRef<SWidget> SDataflowMembersWidget::OnCreateWidgetForAction(FCreateWidge
 	{
 		if (const TSharedPtr<ISection> Section = GetSectionById(InCreateData->Action->SectionID))
 		{
-			return Section->CreateWidgetForAction(InCreateData, GetGraphEditor());
+			TSharedRef<SWidget> Widget = Section->CreateWidgetForAction(InCreateData, GetGraphEditor());
+			TAttribute<bool> SetEnabledAttribute(this, &SDataflowMembersWidget::IsDataflowAssetEditable);
+			Widget->SetEnabled(SetEnabledAttribute);
+			return Widget;
 		}
 	}
 	return SNullWidget::NullWidget;
@@ -848,8 +860,7 @@ FReply SDataflowMembersWidget::OnAddButtonClickedOnSection(int32 InSectionID)
 
 bool SDataflowMembersWidget::CanAddNewElementToSection(int32 InSectionID) const
 {
-	// for now always allowed
-	return true;
+	return IsDataflowAssetEditable();
 }
 
 bool SDataflowMembersWidget::HandleActionMatchesName(FEdGraphSchemaAction* InAction, const FName& InName) const
@@ -926,11 +937,17 @@ bool SDataflowMembersWidget::CanRequestRename() const
 
 bool SDataflowMembersWidget::CanRequestRenameOnActionNode(TWeakPtr<FGraphActionNode> InSelectedNode) const
 {
-	if (TSharedPtr<FEdGraphSchemaAction> Action = InSelectedNode.Pin()->Action)
+	if (IsDataflowAssetEditable())
 	{
-		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		if (TSharedPtr<FGraphActionNode> ActionNode = InSelectedNode.Pin())
 		{
-			return Section->CanRequestRename();
+			if (TSharedPtr<FEdGraphSchemaAction> Action = ActionNode->Action)
+			{
+				if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+				{
+					return Section->CanRequestRename();
+				}
+			}
 		}
 	}
 	return false;
@@ -973,11 +990,14 @@ void SDataflowMembersWidget::OnCut()
 
 bool SDataflowMembersWidget::CanCut() const
 {
-	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	if (IsDataflowAssetEditable())
 	{
-		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
 		{
-			return Section->CanCopy() && Section->CanDelete();
+			if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+			{
+				return Section->CanCopy() && Section->CanDelete();
+			}
 		}
 	}
 	return false;
@@ -996,6 +1016,11 @@ void SDataflowMembersWidget::OnPaste()
 
 bool SDataflowMembersWidget::CanPaste() const
 {
+	if (!IsDataflowAssetEditable())
+	{
+		return false;
+	}
+	
 	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
 	{
 		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
@@ -1003,6 +1028,7 @@ bool SDataflowMembersWidget::CanPaste() const
 			return Section->CanPaste();
 		}
 	}
+
 	// paste is allowed anywhere on the empty space of the widget 
 	return true;
 }
@@ -1020,11 +1046,14 @@ void SDataflowMembersWidget::OnDuplicate()
 
 bool SDataflowMembersWidget::CanDuplicate() const
 {
-	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	if (IsDataflowAssetEditable())
 	{
-		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
 		{
-			return Section->CanDuplicate();
+			if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+			{
+				return Section->CanDuplicate();
+			}
 		}
 	}
 	return false;
@@ -1043,11 +1072,14 @@ void SDataflowMembersWidget::OnDelete()
 
 bool SDataflowMembersWidget::CanDelete() const
 {
-	if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
+	if (IsDataflowAssetEditable())
 	{
-		if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+		if (const TSharedPtr<FEdGraphSchemaAction> Action = GetFirstSelectedAction())
 		{
-			return Section->CanDelete();
+			if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+			{
+				return Section->CanDelete();
+			}
 		}
 	}
 	return false;
