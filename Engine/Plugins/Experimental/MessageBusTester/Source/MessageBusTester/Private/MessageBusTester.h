@@ -13,7 +13,14 @@
 #include <atomic>
 #include "Async/Future.h"
 
+#include "Containers/MpscQueue.h"
+#include "Misc/TVariant.h"
+#include "Templates/UniquePtr.h"
+
 class FMessageEndpoint;
+class FMessageBusTesterHeartBeat;
+
+using FMessageBusTesterTypes = TVariant<FTesterDiscoveryMessage, FTesterStartTestMessage, FTesterStopTestMessage, FTestPayloadReceptionMessage>;
 
 /**
  * Implementation of the MessageBus Tester
@@ -21,14 +28,26 @@ class FMessageEndpoint;
 class FMessageBusTester : public IMessageBusTester
 {
 public:
+	struct FInboundMessage
+	{
+		template<typename T>
+		FInboundMessage(const T& InType, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+			: Context(InContext)
+		{
+			Type.Set<T>(InType);
+		}
 
-	FMessageBusTester() = default;
+		FMessageBusTesterTypes Type;
+		TSharedRef<IMessageContext, ESPMode::ThreadSafe> Context;
+	};
+		
+	FMessageBusTester();
 	FMessageBusTester(const FMessageBusTester&) = delete;
 	FMessageBusTester& operator=(const FMessageBusTester&) = delete;
 	virtual ~FMessageBusTester();
 
 	//~Begin IMessageBusTester interface
-	virtual bool IsActive() const override { return State == EMessageBusTesterState::Active; }
+	virtual bool IsActive() const override;
 	virtual FOnDiscoveredTesterListChanged& OnDiscoveredTesterListChanged() override { return DiscoveredTesterListChangedDelegate; }
 	virtual FOnTestPlanChanged& OnTestPlanChanged() override { return TestPlanChangedDelegate; }
 	virtual TConstArrayView<TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>> GetDiscoveredTesters() const override
@@ -58,7 +77,7 @@ public:
 
 	virtual bool StartTest() override;
 	virtual bool StopTest() override;
-	virtual EMessageBusTesterState GetState() const override { return State; }
+	virtual EMessageBusTesterState GetState() const override;
 	//~End IMessageBusTester
 
 
@@ -67,22 +86,22 @@ public:
 	void Stop();
 
 private:
+	friend class FMessageBusTesterHeartBeat;
 
+	void SendKeepAlive_AnyThread();
+		
 	/** Sends a message using messagebus to connected providers */
 	bool SendMessageInternal(FTesterBaseMessage* Payload, UScriptStruct* Type, const TArray<FMessageAddress>& Addresses, EMessageBusTesterMessageFlags InFlags) const;
 
-	void HandleDiscoveryMessage(const FTesterDiscoveryMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	void HandleDiscoveredTester(const FGuid& Identifier, const FTesterInstanceDescriptor& Descriptor,
-	                            const FMessageAddress& Address);
-	bool AddTester(const FGuid& Identifier, const FTesterInstanceDescriptor& Descriptor,
-	               const FMessageAddress& Address);
-	void FillTesterDescription(const FGuid& Identifier, const FTesterInstanceDescriptor& NewDescriptor,
-	                           const FMessageAddress& NewAddress, TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>& OutEntry) const;
-	void HandleKeepAlive(const FTesterKeepAliveMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	void HandleStartTest(const FTesterStartTestMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	void HandleStopTest(const FTesterStopTestMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	void HandlePayloadMessage(const FTestPayloadMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	void HandlePayloadReceptionMessage(const FTestPayloadReceptionMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	void HandleDiscoveredTester(const FGuid& Identifier, const FTesterInstanceDescriptor& Descriptor, const FMessageAddress& Address);
+	bool AddTester(const FGuid& Identifier, const FTesterInstanceDescriptor& Descriptor, const FMessageAddress& Address);
+	void FillTesterDescription(const FGuid& Identifier, const FTesterInstanceDescriptor& NewDescriptor, const FMessageAddress& NewAddress, TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>& OutEntry) const;
+		
+	void ProcessOnGameThread(const FTesterDiscoveryMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void ProcessOnGameThread(const FTesterStartTestMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void ProcessOnGameThread(const FTesterStopTestMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void ProcessOnGameThread(const FTestPayloadReceptionMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	
 	/**  */
 	bool Tick(float DeltaTime);
@@ -126,20 +145,35 @@ private:
 		return SendMessageInternal(Payload, MessageType::StaticStruct(), Addresses, Flags);
 	}
 
-	void KeepAliveTask();
-
 	void SetupTestPlan();
 
+	template<typename TInboundType>
+	void HandleMessage(const TInboundType& Inbound, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	void SetState(EMessageBusTesterState InState);
+
 private:
+	/** Messages received from message bus. */
+	TMpscQueue<FInboundMessage> InboundMessages;
+
+	/** Unique pointer to the heart beat thread runnable. */
+	TUniquePtr<FMessageBusTesterHeartBeat> MessageBusHeartBeat;
 
 	/** Endpoint used to communicate with other testers */
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> TesterEndpoint;
 
+	/** List of discovered endpoints that we are tracking for testing. */
 	TArray<TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>> DiscoveredTesters;
 
 	/** List of providers we received discovery response from that were not usable (wrong version, session id...) */
 	TArray<FGuid> InvalidTesters;
 
+	/** Current state of the tester. */
+	std::atomic<EMessageBusTesterState> State = EMessageBusTesterState::Idle;
+
+	/** Tracks the current keep alive counter. */
+	std::atomic<uint64> KeepAliveNumber = 0;
+		
 	/** Timestamp when we last sent a discovery message */
 	double LastSentDiscoveryMessage = 0.0;
 
@@ -152,14 +186,7 @@ private:
 	/** DiscoveryMessage built once and broadcasted periodically */
 	FTesterDiscoveryMessage CachedDiscoveryMessage;
 
-	EMessageBusTesterState State = EMessageBusTesterState::Idle;
-
 	FCriticalSection DiscoveredTesterCriticalSection;
-
-	std::atomic<bool> bShouldSendKeepAlive = false;
-		
-	TFuture<void> KeepAliveTaskFuture;
-	FEvent* KeepAliveEvent = nullptr;
 
 	FOnDiscoveredTesterListChanged DiscoveredTesterListChangedDelegate;
 	FOnTestPlanChanged TestPlanChangedDelegate;
