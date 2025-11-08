@@ -3,9 +3,6 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
-#include "Templates/SharedPointer.h"
-
-struct FSolBuildResults;
 
 namespace UE::Editor::DataStorage::TypeInfo
 {
@@ -28,8 +25,6 @@ namespace UE::Editor::DataStorage::TypeInfo
 		void SetTypeInfoFactoryEnabled() { bTypeInfoFactoryEnabled = true; }
 
 	private:
-
-		void OnVerseBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults);
 
 		bool bTypeInfoFactoryEnabled = false;
 		bool bDataStorageFeaturesEnabled = false;

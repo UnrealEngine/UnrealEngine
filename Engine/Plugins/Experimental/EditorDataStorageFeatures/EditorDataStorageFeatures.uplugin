@@ -82,10 +82,6 @@
 		}
 	],
 	"Plugins": [
-		{
-			"Name": "Solaris",
-			"Enabled": true
-		}
 	],
 	"SupportedPrograms": ["ChaosVisualDebugger"]
 }
