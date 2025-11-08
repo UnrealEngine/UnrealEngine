@@ -1715,11 +1715,6 @@ void UMetaSoundSource::OnBeginActiveBuilder()
 {
 	using namespace Metasound::Frontend;
 
-	if (bIsBuilderActive)
-	{
-		UE_LOG(LogMetaSound, Error, TEXT("OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %s concurrently."), *GetOwningAssetName())
-	}
-
 	// If a builder is activating, make sure any in-flight registration
 	// tasks have completed. Async registration tasks use the FMetasoundFrontendDocument
 	// that lives on this object. We need to make sure that registration task
@@ -1729,6 +1724,11 @@ void UMetaSoundSource::OnBeginActiveBuilder()
 	if (GraphKey.IsValid())
 	{
 		FMetasoundFrontendRegistryContainer::Get()->WaitForAsyncGraphRegistration(GraphKey);
+	}
+
+	if (bIsBuilderActive)
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %s concurrently."), *GetOwningAssetName())
 	}
 
 	bIsBuilderActive = true;

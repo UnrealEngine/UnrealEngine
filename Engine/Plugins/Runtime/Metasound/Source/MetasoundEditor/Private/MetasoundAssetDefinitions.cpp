@@ -140,12 +140,18 @@ namespace Metasound::Editor
 					{
 						// Duplicate asset to preserve properties from referenced asset (ex. quality settings, soundwave properties)
 						NewMetaSound = IAssetTools::Get().DuplicateAssetWithDialogAndTitle(AssetName, FPackageName::GetLongPackagePath(PackagePath), ReferencedMetaSound, LOCTEXT("CreateMetaSoundPresetTitle", "Create MetaSound Preset"));
+
+						// Duplicate needs to initialize the asset whereas creating an asset with a factory as above in restricted mode already initializes the asset.
+						// (calling twice is explicitly avoided as this would result in an assert due to the Builder Subsystem then being left with a stale class key
+						// left pointing to the new MetaSound's builder.
+						if (NewMetaSound)
+						{
+							UMetaSoundEditorSubsystem::GetChecked().InitAsset(*NewMetaSound, ReferencedMetaSound, /*bClearDocument=*/true);
+						}
 					}
 				
 					if (NewMetaSound)
 					{
-						UMetaSoundEditorSubsystem::GetChecked().InitAsset(*NewMetaSound, ReferencedMetaSound, /*bClearDocument=*/true);
-
 						FGraphBuilder::RegisterGraphWithFrontend(*NewMetaSound);
 						ObjectsToSync.Add(NewMetaSound);
 					}

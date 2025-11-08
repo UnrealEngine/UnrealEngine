@@ -4207,8 +4207,7 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 			DocumentDelegates->AddPageDelegates(Frontend::DefaultPageID);
 		}
 
-		FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
-		InitGraphClassMetadata(Document.RootGraph.Metadata, bResetVersion, InNewClassName);
+		InitGraphClassMetadata(bResetVersion, InNewClassName);
 
 #if WITH_EDITORONLY_DATA
 		// Set default doc version Metadata
@@ -4268,7 +4267,29 @@ void FMetaSoundFrontendDocumentBuilder::InitGraphClassMetadata(FMetasoundFronten
 
 void FMetaSoundFrontendDocumentBuilder::InitGraphClassMetadata(bool bResetVersion, const FMetasoundFrontendClassName* NewClassName)
 {
-	InitGraphClassMetadata(GetDocumentChecked().RootGraph.Metadata, bResetVersion, NewClassName);
+	FMetasoundFrontendClassMetadata& ThisMetadata = GetDocumentChecked().RootGraph.Metadata;
+
+#if DO_CHECK
+	using namespace Metasound::Frontend;
+	if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+	{
+		TArray<FMetaSoundFrontendDocumentBuilder*> RegisteredBuilders = BuilderRegistry->FindBuilders(ThisMetadata.GetClassName());
+		auto IsThis = [this](const FMetaSoundFrontendDocumentBuilder* Builder)
+		{
+			checkf(Builder, TEXT("FindBuilders should always return valid pointers to builders"));
+			return this == Builder;
+		};
+		checkf(!Algo::AnyOf(RegisteredBuilders, IsThis),
+			TEXT("Renaming graph class will result in duplicate builder entries in the builder registry. "
+				"Builder(s) '%s' must be unregistered prior to updating class name"),
+			*FString::JoinBy(RegisteredBuilders, TEXT(", "), [](const FMetaSoundFrontendDocumentBuilder* RegisteredBuilder)
+			{
+				return RegisteredBuilder->GetDebugName();
+			}));
+	}
+#endif // DO_CHECK
+
+	InitGraphClassMetadata(ThisMetadata, bResetVersion, NewClassName);
 }
 
 void FMetaSoundFrontendDocumentBuilder::InitNodeLocations()

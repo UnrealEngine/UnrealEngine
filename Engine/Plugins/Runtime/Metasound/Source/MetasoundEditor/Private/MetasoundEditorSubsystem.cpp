@@ -316,7 +316,8 @@ void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UObject* InRe
 	using namespace Metasound::Frontend;
 
 	TScriptInterface<IMetaSoundDocumentInterface> DocInterface = &InNewMetaSound;
-	FMetaSoundFrontendDocumentBuilder Builder(DocInterface);
+
+	FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(DocInterface);
 
 	if (bClearDocument)
 	{

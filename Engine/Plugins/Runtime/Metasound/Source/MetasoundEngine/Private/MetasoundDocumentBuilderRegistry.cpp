@@ -236,6 +236,29 @@ namespace Metasound::Engine
 		return nullptr;
 	}
 
+	TArray<FMetaSoundFrontendDocumentBuilder*> FDocumentBuilderRegistry::FindBuilders(const FMetasoundFrontendClassName& ClassName) const
+	{
+		TArray<TWeakObjectPtr<UMetaSoundBuilderBase>> Entries;
+
+		{
+			FScopeLock Lock(&BuildersCriticalSection);
+			Builders.MultiFind(ClassName, Entries);
+		}
+
+		TArray<FMetaSoundFrontendDocumentBuilder*> ToReturn;
+		Algo::TransformIf(Entries, ToReturn,
+			[](const TWeakObjectPtr<UMetaSoundBuilderBase>& WeakBuilder)
+			{
+				return WeakBuilder.IsValid();
+			},
+			[](const TWeakObjectPtr<UMetaSoundBuilderBase>& WeakBuilder)
+			{
+				return &WeakBuilder.Get()->GetBuilder();
+			});
+
+		return ToReturn;
+	}
+
 	UMetaSoundBuilderBase* FDocumentBuilderRegistry::FindBuilderObject(TScriptInterface<const IMetaSoundDocumentInterface> MetaSound) const
 	{
 		UMetaSoundBuilderBase* FoundEntry = nullptr;
