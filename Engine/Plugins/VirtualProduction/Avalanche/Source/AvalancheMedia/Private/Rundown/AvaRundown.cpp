@@ -1172,6 +1172,9 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 	FString LoadOptions;
 	FAvaRundownPageCommandContext PageCommandContext = {*this, Page, ChannelName};
 
+	// Built-in Load Options:
+	LoadOptions += TEXT(" -CacheShaders");
+
 	Page.ForEachInstancedCommands(
 		[&PageCommandContext, &LoadOptions](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
 		{

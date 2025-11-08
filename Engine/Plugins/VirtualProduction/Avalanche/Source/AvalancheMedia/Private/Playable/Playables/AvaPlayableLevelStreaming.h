@@ -49,6 +49,14 @@ public:
 protected:
 	bool LoadLevel(const TSoftObjectPtr<UWorld>& InSourceLevel, const FTransform& InTransform, bool bInInitiallyVisible);
 
+	/**
+	 * Caches the shaders for the given level.
+	 * @param InLevel the level to cache shaders for
+	 * @param InTimeBudget the time budget, in seconds, given to cache materials
+	 * @return true if caching is taking place. false otherwise. 
+	 */
+	bool CacheMaterials(TNotNull<const ULevel*> InLevel, TOptional<float> InTimeBudget) const;
+
 	void HandleTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags);
 
 	void OnLevelStreamingStateChanged(UWorld* InWorld
@@ -124,6 +132,12 @@ protected:
 
 	/** If true, all primitives from the playable will hidden. */
 	bool bShouldBeHidden = false;
+
+	/** True if shaders should be cached when loading the level */
+	bool bCacheShadersOnLoad = false;
+
+	/** True if shaders are currently being compiled */
+	bool bCachingShadersOnLoad = false;
 
 	/** True if the load command specified a transform. */
 	bool bHasTransform = false;

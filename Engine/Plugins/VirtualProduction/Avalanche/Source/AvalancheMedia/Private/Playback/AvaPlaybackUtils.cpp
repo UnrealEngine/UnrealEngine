@@ -240,6 +240,20 @@ namespace UE::AvaPlayback::Utils
 		return FString::Printf(TEXT("[%d]"), GFrameNumber);
 	}
 
+	bool ProcessShadersCompiling(TOptional<float> InTimeBudget)
+	{
+		if (GShaderCompilingManager)
+		{
+			if (GShaderCompilingManager->IsCompiling())
+			{
+				constexpr bool bBlockOnGlobalShaderCompletion = false;
+				GShaderCompilingManager->ProcessAsyncResults(InTimeBudget.Get(0.f), bBlockOnGlobalShaderCompletion);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void FAsyncAssetLoader::HandleStreamableObject(UObject* InObject)
 	{
 		if (!Private::CVarRuntimePrestreamRCReferencedAssets.GetValueOnGameThread())
@@ -309,22 +323,9 @@ namespace UE::AvaPlayback::Utils
 			return false;
 		}
 
-		bool bIsCompilationComplete = true;
-
-		// Only wait for compilation if there were streaming assets that were added
-		if (bWaitForStreamingAssets && GShaderCompilingManager)
-		{
-			if (GShaderCompilingManager->IsCompiling())
-			{
-				constexpr bool bLimitExecutionTime = true;
-				constexpr bool bBlockOnGlobalShaderCompletion = false;
-				GShaderCompilingManager->ProcessAsyncResults(bLimitExecutionTime, bBlockOnGlobalShaderCompletion);
-
-				bIsCompilationComplete = false;
-			}
-		}
-
-		return bIsCompilationComplete;
+		constexpr float TimeBudget = 0.001f;
+		const bool bAreShadersCompiling = bWaitForStreamingAssets && ProcessShadersCompiling(TimeBudget);
+		return !bAreShadersCompiling;
 	}
 
 	void FAsyncAssetLoader::CleanupStreamingAssets() const
