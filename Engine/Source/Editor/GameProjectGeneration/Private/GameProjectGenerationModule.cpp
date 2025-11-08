@@ -217,8 +217,8 @@ void FGameProjectGenerationModule::LoadTemplateCategories()
 				}
 
 				TemplateCategory->Key = Category.Key;
-				TemplateCategory->DisplayName = FLocalizedTemplateString::GetLocalizedText(Category.LocalizedDisplayNames);
-				TemplateCategory->Description = FLocalizedTemplateString::GetLocalizedText(Category.LocalizedDescriptions);
+				TemplateCategory->LocalizedDisplayNames = Category.LocalizedDisplayNames;
+				TemplateCategory->LocalizedDescriptions = Category.LocalizedDescriptions;
 				
 				const FName BrushName(*Category.Icon);
 
