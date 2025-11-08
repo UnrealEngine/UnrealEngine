@@ -29,6 +29,7 @@ public class TedsTypeInfo : ModuleRules
 					"TypedElementFramework",
 					"UnrealEd",
 					"TedsAlerts",
+					"SolarisLoadCompiler"
 				});
 
 			PublicDependencyModuleNames.AddRange(

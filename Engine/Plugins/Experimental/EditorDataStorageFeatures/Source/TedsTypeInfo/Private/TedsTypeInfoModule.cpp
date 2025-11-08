@@ -8,6 +8,7 @@
 
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "SolarisLoadCompilerModule.h"
 
 namespace UE::Editor::DataStorage::TypeInfo
 {
@@ -40,10 +41,15 @@ namespace UE::Editor::DataStorage::TypeInfo
 			{
 				bDataStorageFeaturesEnabled = true;
 			});
+
+		ISolarisLoadCompilerModule::Get().OnBuildComplete().AddRaw(this, &FTedsTypeInfoModule::OnVerseBuildComplete);
 	}
 
 	void FTedsTypeInfoModule::ShutdownModule()
 	{
+		ISolarisLoadCompilerModule::Get().OnBuildComplete().RemoveAll(this);
+		UE::Editor::DataStorage::OnEditorDataStorageFeaturesEnabled().RemoveAll(this);
+
 		IModuleInterface::ShutdownModule();
 	}
 
@@ -120,6 +126,11 @@ namespace UE::Editor::DataStorage::TypeInfo
 		ensure(TypeInfoFactory);
 
 		TypeInfoFactory->RefreshAllTypeInfo();
+	}
+
+	void FTedsTypeInfoModule::OnVerseBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults)
+	{
+		RefreshTypeInfo();
 	}
 } // namespace UE::Editor::TypeData
 
