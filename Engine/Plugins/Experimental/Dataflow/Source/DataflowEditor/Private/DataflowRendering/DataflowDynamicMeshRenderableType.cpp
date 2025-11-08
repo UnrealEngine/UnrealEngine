@@ -37,6 +37,31 @@ namespace UE::Dataflow::Private
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	
+	class FDynamicMeshArraySurfaceRenderableType : public IRenderableType
+	{
+		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(TArray<TObjectPtr<UDynamicMesh>>, DynamicMeshArray);
+		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Surface);
+		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
+
+		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
+		{
+			const TArray<TObjectPtr<UDynamicMesh>>& DynamicMeshArray = GetDynamicMeshArray(Instance, {});
+
+			for (const TObjectPtr<UDynamicMesh>& DynamicMesh : DynamicMeshArray)
+			{
+				if (DynamicMesh)
+				{
+					if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
+					{
+						Component->SetDynamicMesh(DynamicMesh);
+					}
+				}
+			}
+		}
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class FDynamicMeshUvsRenderableType : public IRenderableType
 	{
@@ -58,6 +83,10 @@ namespace UE::Dataflow::Private
 	void RegisterDynamicMeshRenderableTypes()
 	{
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FDynamicMeshSurfaceRenderableType);
+		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FDynamicMeshArraySurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FDynamicMeshUvsRenderableType);
 	}
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 }

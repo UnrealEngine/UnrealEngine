@@ -189,7 +189,7 @@ private:
 	int32 VerticesAlongEachSide = 4;
 
 	/** Single mesh aggregating all the spheres together */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowRenderGroups = ""))
 	TObjectPtr<UDynamicMesh> Mesh;
 
 	/** Array of meshes for each spheres found */
