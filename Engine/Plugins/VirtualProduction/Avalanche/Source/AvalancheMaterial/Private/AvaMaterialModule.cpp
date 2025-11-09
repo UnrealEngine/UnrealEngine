@@ -6,6 +6,7 @@
 #include "AvaMaterialBridge.h"
 #include "AvaMaterialBridgeRegistry.h"
 #include "AvaPrimitiveComponentMaterialBridge.h"
+#include "AvaStaticMeshMaterialBridge.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FAvaMaterialModule, AvalancheMaterial)
@@ -18,4 +19,5 @@ void FAvaMaterialModule::StartupModule()
 	MaterialBridgeRegistry.Register<UE::Ava::FActorMaterialBridge>();
 	MaterialBridgeRegistry.Register<UE::Ava::FPrimitiveComponentMaterialBridge>();
 	MaterialBridgeRegistry.Register<UE::Ava::FDecalComponentMaterialBridge>();
+	MaterialBridgeRegistry.Register<UE::Ava::FStaticMeshMaterialBridge>();
 }

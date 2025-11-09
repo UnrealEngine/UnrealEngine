@@ -15,11 +15,11 @@ const UStruct* FMaterialBridge::GetBridgedType() const
 	return BridgedType;
 }
 
-void FMaterialBridge::ForEachUsedMaterial(FConstDataView InDataView, TFunctionRef<void(UMaterialInterface*)> InFunc, const FGetUsedMaterialOptions& InOptions) const
+void FMaterialBridge::VisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const
 {
 	if (InDataView.IsValidFor(BridgedType))
 	{
-		OnForEachUsedMaterial(InDataView, InFunc, InOptions);
+		OnVisitMaterials(InDataView, InFunc, InOptions);
 	}
 }
 

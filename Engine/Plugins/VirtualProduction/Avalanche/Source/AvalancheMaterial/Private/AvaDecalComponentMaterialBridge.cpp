@@ -12,10 +12,15 @@ const UStruct* FDecalComponentMaterialBridge::OnGetBridgedType() const
 	return UDecalComponent::StaticClass();
 }
 
-void FDecalComponentMaterialBridge::OnForEachUsedMaterial(FConstDataView InDataView, TFunctionRef<void(UMaterialInterface*)> InFunc, const FGetUsedMaterialOptions& InOptions) const
+void FDecalComponentMaterialBridge::OnVisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const
 {
 	const UDecalComponent& Component = InDataView.Get<const UDecalComponent>();
-	InFunc(Component.GetDecalMaterial());
+
+	FVisitedContext Context;
+	Context.Owner = InDataView;
+	Context.Material = Component.GetDecalMaterial();
+
+	InFunc(Context);
 }
 
 } // UE::Ava

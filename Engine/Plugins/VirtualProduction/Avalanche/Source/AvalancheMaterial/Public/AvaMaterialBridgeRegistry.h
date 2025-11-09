@@ -30,7 +30,7 @@ public:
 		this->RegisterInternal(MakeUnique<InMaterialBridgeType>(InArgs...));
 	}
 
-	/** Tries to find the most relevant material bridge for a given object, returning a Null Material Bridge if object is invalid, or if a relevant material bridge was not found. */
+	/** Tries to find the most relevant material bridge for a given object, returning a null if object is invalid, or if a relevant material bridge was not found. */
 	UE_API const FMaterialBridge* GetMaterialBridgeForObject(const UObject* InObject) const;
 
 	/** Tries to find the most relevant material bridge for a given type, returning null if a relevant material bridge was not found. */

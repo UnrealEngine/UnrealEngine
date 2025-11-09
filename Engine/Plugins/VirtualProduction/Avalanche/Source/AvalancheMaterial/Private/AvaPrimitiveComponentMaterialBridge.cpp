@@ -12,16 +12,20 @@ const UStruct* FPrimitiveComponentMaterialBridge::OnGetBridgedType() const
 	return UPrimitiveComponent::StaticClass();
 }
 
-void FPrimitiveComponentMaterialBridge::OnForEachUsedMaterial(FConstDataView InDataView, TFunctionRef<void(UMaterialInterface*)> InFunc, const FGetUsedMaterialOptions& InOptions) const
+void FPrimitiveComponentMaterialBridge::OnVisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const
 {
 	const UPrimitiveComponent& Component = InDataView.Get<const UPrimitiveComponent>();
 
 	TArray<UMaterialInterface*> Materials;
-	Component.GetUsedMaterials(Materials, InOptions.bIncludeDebugMaterials);
+	Component.GetUsedMaterials(Materials, InOptions.bVisitDebugMaterials);
+
+	FVisitedContext Context;
+	Context.Owner = InDataView;
 
 	for (UMaterialInterface* Material : Materials)
 	{
-		InFunc(Material);
+		Context.Material = Material;
+		InFunc(Context);
 	}
 }
 

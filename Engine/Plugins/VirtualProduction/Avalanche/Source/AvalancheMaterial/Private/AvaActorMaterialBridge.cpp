@@ -12,18 +12,20 @@ const UStruct* FActorMaterialBridge::OnGetBridgedType() const
 	return AActor::StaticClass();
 }
 
-void FActorMaterialBridge::OnForEachUsedMaterial(FConstDataView InDataView, TFunctionRef<void(UMaterialInterface*)> InFunc, const FGetUsedMaterialOptions& InOptions) const
+void FActorMaterialBridge::OnVisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const
 {
 	const FMaterialBridgeRegistry& MaterialBridgeRegistry = FMaterialBridgeRegistry::Get();
 
 	const AActor& Actor = InDataView.Get<const AActor>();
 
-	Actor.ForEachComponent(InOptions.bIncludeAttachedMaterials,
+	constexpr bool bIncludeFromChildActors = true;
+
+	Actor.ForEachComponent(bIncludeFromChildActors,
 		[&MaterialBridgeRegistry, &InFunc, &InOptions](UActorComponent* InComponent)
 		{
 			if (const FMaterialBridge* MaterialBridge = MaterialBridgeRegistry.GetMaterialBridgeForObject(InComponent))
 			{
-				MaterialBridge->ForEachUsedMaterial(FConstDataView(InComponent), InFunc, InOptions);
+				MaterialBridge->VisitMaterials(FConstDataView(InComponent), InFunc, InOptions);
 			}
 		});
 }

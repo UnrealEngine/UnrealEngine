@@ -567,22 +567,22 @@ bool UAvaPlayableLevelStreaming::CacheMaterials(TNotNull<const ULevel*> InLevel,
 	{
 		if (const UE::Ava::FMaterialBridge* ActorMaterialBridge = MaterialBridgeRegistry.GetMaterialBridgeForObject(Actor))
 		{
-			ActorMaterialBridge->ForEachUsedMaterial(UE::Ava::FConstDataView(Actor),
-				[&MaterialsToCache](UMaterialInterface* InMaterialInterface)
+			ActorMaterialBridge->VisitMaterials(UE::Ava::FConstDataView(Actor),
+				[&MaterialsToCache](const UE::Ava::FMaterialBridge::FVisitedContext& InContext)
 				{
-					if (!InMaterialInterface)
+					if (!InContext.Material)
 					{
 						return;
 					}
 
-					UMaterial* const Material = InMaterialInterface->GetMaterial();
-					if (Material && Material != InMaterialInterface && !Material->IsComplete())
+					UMaterial* const Material = InContext.Material->GetMaterial();
+					if (Material && Material != InContext.Material && !Material->IsComplete())
 					{
 						MaterialsToCache.Add(Material);
 					}
-					if (!InMaterialInterface->IsComplete())
+					if (!InContext.Material->IsComplete())
 					{
-						MaterialsToCache.Add(InMaterialInterface);
+						MaterialsToCache.Add(InContext.Material);
 					}
 				});
 		}

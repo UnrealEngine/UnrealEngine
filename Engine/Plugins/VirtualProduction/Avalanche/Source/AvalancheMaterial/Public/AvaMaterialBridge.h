@@ -28,29 +28,34 @@ public:
 	/** Retrieves the type that this bridge supports */
 	UE_API const UStruct* GetBridgedType() const;
 
-	struct FGetUsedMaterialOptions
+	struct FVisitedContext
+	{
+		/** Owner of the visited material */
+		FConstDataView Owner;
+		/** The visited material */
+		TObjectPtr<UMaterialInterface> Material;
+	};
+	struct FVisitOptions
 	{
 		/** Declare default ctor explicitly due to https://gcc.gnu.org/bugzilla/show_bug.cgi?id=88165 */
-		FGetUsedMaterialOptions() {};
-		/** Whether to include materials from attachments (e.g. whether to include from attached actors when the object is an actor) */
-		bool bIncludeAttachedMaterials = false;
+		FVisitOptions() {};
 		/** Whether to include debug materials */
-		bool bIncludeDebugMaterials = false;
+		bool bVisitDebugMaterials = false;
 	};
 	/**
-	 * Iterates all the used materials in the given data view.
+	 * Visits all the used materials in the given data view.
 	 * @param InDataView the data view to find materials from.
 	 * @param InFunc function to call for each material found.
-	 * @param InOptions additional options to get materials.
+	 * @param InOptions additional visit options.
 	 */
-	UE_API void ForEachUsedMaterial(FConstDataView InDataView, TFunctionRef<void(UMaterialInterface*)> InFunc, const FGetUsedMaterialOptions& InOptions = {}) const;
+	UE_API void VisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions = {}) const;
 
 protected:
 	/** Retrieves the type that this bridge supports. Only called once in Initialize() */
 	virtual const UStruct* OnGetBridgedType() const = 0;
 
 	/** Get all the used materials in the given data view. */
-	virtual void OnForEachUsedMaterial(FConstDataView InDataView, TFunctionRef<void(UMaterialInterface*)> InFunc, const FGetUsedMaterialOptions& InOptions) const = 0;
+	virtual void OnVisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const = 0;
 
 private:
 	/** The type that this Material Bridge works on */
