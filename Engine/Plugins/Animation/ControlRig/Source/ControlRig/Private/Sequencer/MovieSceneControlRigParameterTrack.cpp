@@ -15,6 +15,7 @@
 #include "Async/Async.h"
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Transform/TransformConstraint.h"
+#include "RigVMCore/RigVMMemoryStorageStruct.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -1040,13 +1041,14 @@ void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides(UCont
 		FRigVMExternalVariable Variable = InControlRig->GetPublicVariableByName(PropertyDesc.Name);
 		if (Variable.IsValid())
 		{
-			if (Variable.Property->GetClass() == PropertyDesc.CachedProperty->GetClass())
-			{
-				// copy from property bag to control rig
-				void * TargetAddress = Variable.Property->ContainerPtrToValuePtr<void>(InControlRig);
-				void const* SourceAddress = ControlRigSettingsOverrides.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
-				Variable.Property->CopyCompleteValue(TargetAddress, SourceAddress);
-			}
+			uint8* TargetAddress = Variable.Property->ContainerPtrToValuePtr<uint8>(InControlRig);
+			const uint8* SourceAddress = ControlRigSettingsOverrides.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
+			FRigVMMemoryStorageStruct::CopyProperty(
+				PropertyDesc.CachedProperty,
+				TargetAddress,
+				Variable.Property,
+				SourceAddress
+				);
 		}
 	}
 	

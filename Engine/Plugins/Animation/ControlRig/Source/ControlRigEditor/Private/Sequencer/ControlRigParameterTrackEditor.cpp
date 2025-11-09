@@ -117,6 +117,7 @@
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Editor/Constraints/ConstraintCreationOptions.h"
+#include "RigVMCore/RigVMMemoryStorageStruct.h"
 
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
@@ -1684,18 +1685,22 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::RefreshSettingsFromC
 	
 	UControlRig* ControlRig = WeakTrack.Get()->GetControlRig();
 
-	TArray<const FProperty*> SourceProperties;
-	TArray<FRigVMExternalVariable> PublicVariables = ControlRig->GetPublicVariables();
-	for (const FRigVMExternalVariable& Variable : PublicVariables)
-	{
-		const FProperty* SourceProperty = ControlRig->GetClass()->FindPropertyByName(Variable.Name);
-		SourceProperties.Add(SourceProperty);
-	}
 
-	for (const FProperty* SourceProperty : SourceProperties)
+	for (const FPropertyBagPropertyDesc& PropertyDesc : SettingsForNewControlRig.GetPropertyBagStruct()->GetPropertyDescs())
 	{
-		SettingsForNewControlRig.SetValue(SourceProperty->GetFName(), SourceProperty, ControlRig); 
-	}	
+		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
+		if (Variable.IsValid())
+		{
+			const uint8* SourceAddress  = Variable.Property->ContainerPtrToValuePtr<uint8>(ControlRig);
+			uint8* TargetAddress = SettingsForNewControlRig.GetMutableValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
+			FRigVMMemoryStorageStruct::CopyProperty(
+				PropertyDesc.CachedProperty,
+				TargetAddress,
+				Variable.Property,	
+				SourceAddress
+				);
+		}
+	}
 }
 
 void FControlRigParameterTrackEditor::FRecreateRigOperator::OnPostControlRigForwardSolve_AnyThread(UControlRig*, const FName&)
