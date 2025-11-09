@@ -78,7 +78,7 @@ namespace uba
 	bool CreateDirectoryW(const tchar* pathName);
 	bool RemoveDirectoryW(const tchar* pathName);
 	bool DeleteFileW(const tchar* fileName);
-	bool CopyFileW(const tchar* existingFileName, const tchar* newFileName, bool bFailIfExists);
+	bool CopyFileW(const tchar* existingFileName, const tchar* newFileName, bool bFailIfExists, u8* scratch = nullptr, u64 scratchSize = 0);
 	u32 GetLongPathNameW(const tchar* lpszShortPath, tchar* lpszLongPath, u32 cchBuffer);
 	bool GetFileLastWriteTime(u64& outTime, FileHandle hFile);
 	bool SetFileLastWriteTime(FileHandle fileHandle, u64 writeTime);

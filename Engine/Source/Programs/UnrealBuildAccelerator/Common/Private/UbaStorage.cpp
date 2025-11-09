@@ -2402,7 +2402,13 @@ namespace uba
 				#endif
 
 				if (!success)
-					success = uba::CopyFileW(casFile.data, destination, true) != 0;
+				{
+					u8* mem = nullptr;
+					if (IsRunningDarling()) // Should also be used in WSL2
+						mem = m_bufferSlots.Pop(); 
+					success = uba::CopyFileW(casFile.data, destination, true, mem, BufferSlotSize);
+					m_bufferSlots.Push(mem);
+				}
 
 				if (success)
 				{
