@@ -193,6 +193,7 @@ namespace CrossCompiler
 		EDF_INTERPOLATION				= (1 << 12),
 		EDF_REGISTER					= (1 << 13),
 		EDF_PACKOFFSET					= (1 << 14),
+		EDF_BITPACK					= (1 << 15),
 	};
 
 	EParseResult ParseInitializer(FHlslScanner& Scanner, FSymbolScope* SymbolScope, bool bAllowLists, FLinearAllocator* Allocator, AST::FExpression** OutList)
@@ -245,9 +246,19 @@ namespace CrossCompiler
 			bFound = true;
 			Type = AST::FSemanticSpecifier::ESpecType::PackOffset;
 		}
-		else if ((EDFFlags & EDF_SEMANTIC) == EDF_SEMANTIC)
+		else if ((EDFFlags & EDF_SEMANTIC) == EDF_SEMANTIC || ((EDFFlags & EDF_BITPACK) == EDF_BITPACK))
 		{
-			if (!Scanner.MatchToken(EHlslToken::Identifier))
+			bool bMatched = false;
+			if (Scanner.MatchToken(EHlslToken::Identifier))
+			{
+				bMatched = true;
+			}
+			else if (((EDFFlags & EDF_BITPACK) == EDF_BITPACK) && Scanner.MatchToken(EHlslToken::Literal))
+			{
+				bMatched = true;
+			}
+
+			if (!bMatched)
 			{
 				Scanner.SourceError(TEXT("Expected identifier for semantic!"));
 				return ParseResultError();
@@ -794,11 +805,11 @@ namespace CrossCompiler
 					}
 
 					bool bSemanticFound = false;
-					if ((DeclarationFlags & (EDF_REGISTER | EDF_PACKOFFSET | EDF_SEMANTIC)) != 0)
+					if ((DeclarationFlags & (EDF_REGISTER | EDF_PACKOFFSET | EDF_SEMANTIC | EDF_BITPACK)) != 0)
 					{
 						if (Parser.Scanner.MatchToken(EHlslToken::Colon))
 						{
-							if (ParseColonSpecifier(Parser.Scanner, Allocator, (DeclarationFlags & (EDF_SEMANTIC | EDF_REGISTER | EDF_PACKOFFSET)), &Declaration->Semantic) != EParseResult::Matched)
+							if (ParseColonSpecifier(Parser.Scanner, Allocator, (DeclarationFlags & (EDF_SEMANTIC | EDF_REGISTER | EDF_PACKOFFSET | EDF_BITPACK)), &Declaration->Semantic) != EParseResult::Matched)
 							{
 								Parser.Scanner.SourceError(TEXT("Expected semantic, register or packoffset!\n"));
 								return ParseResultError();
@@ -926,7 +937,7 @@ namespace CrossCompiler
 			// Greedily eat a member declaration, and backtrack if it's a member function
 			const uint32 OriginalToken = Parser.Scanner.GetCurrentTokenIndex();
 			AST::FDeclaratorList* Declaration = nullptr;
-			EParseResult Result = ParseGeneralDeclarationNoSemicolon(Parser, SymbolScope, 0, EDF_CONST_ROW_MAJOR | EDF_SEMANTIC | EDF_MULTIPLE | EDF_TEXTURE_SAMPLER_OR_BUFFER | EDF_INTERPOLATION, Allocator, &Declaration);
+			EParseResult Result = ParseGeneralDeclarationNoSemicolon(Parser, SymbolScope, 0, EDF_CONST_ROW_MAJOR | EDF_SEMANTIC | EDF_MULTIPLE | EDF_TEXTURE_SAMPLER_OR_BUFFER | EDF_INTERPOLATION | EDF_BITPACK, Allocator, &Declaration);
 			bool bTryMemberFunction = false;
 			if (Result == EParseResult::Error)
 			{

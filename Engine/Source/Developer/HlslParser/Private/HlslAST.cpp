@@ -275,6 +275,10 @@ namespace CrossCompiler
 				Writer << TEXT(')');
 				break;
 
+			case EOperators::SizeOf:
+				Writer << TEXT("sizeof");
+				break;
+
 			default:
 				Writer << TEXT("*MISSING_");
 				Writer << (uint32)Operator;
@@ -1064,6 +1068,7 @@ namespace CrossCompiler
 			{
 			case EType::Braced:			Writer << TEXT("{"); break;
 			case EType::Parenthesized:	Writer << TEXT("("); break;
+			case EType::Templated:		Writer << TEXT("<"); break;
 			default: break;
 			}
 			bool bFirst = true;
@@ -1084,6 +1089,7 @@ namespace CrossCompiler
 			{
 			case EType::Braced:			Writer << TEXT("}"); break;
 			case EType::Parenthesized:	Writer << TEXT(")"); break;
+			case EType::Templated:		Writer << TEXT(">"); break;
 			default: break;
 			}
 		}

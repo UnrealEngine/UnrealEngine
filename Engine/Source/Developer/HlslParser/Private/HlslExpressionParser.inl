@@ -24,7 +24,7 @@ namespace CrossCompiler
 
 	EParseResult ComputeExpr(FHlslScanner& Scanner, int32 MinPrec, /*FInfo& Info,*/ FSymbolScope* SymbolScope, int32 ExpressionFlags, FLinearAllocator* Allocator, AST::FExpression** OutExpression, AST::FExpression** OutTernaryExpression);
 	EParseResult ParseExpressionList(EHlslToken EndListToken, FHlslScanner& Scanner, FSymbolScope* SymbolScope, EHlslToken NewStartListToken, FLinearAllocator* Allocator, AST::FExpression* OutExpression);
-
+	EParseResult ParseExpression(FHlslScanner& Scanner, FSymbolScope* SymbolScope, int32 ExpressionFlags, FLinearAllocator* Allocator, AST::FExpression** OutExpression);
 	struct FSymbolScope
 	{
 		enum class EType
@@ -910,18 +910,64 @@ namespace CrossCompiler
 			{
 				Scanner.Advance();
 
-				// Function Call
-				auto* FunctionCall = new(Allocator) AST::FFunctionExpression(Allocator, Token->SourceInfo, PrevExpression);
-				auto Result = ParseExpressionList(EHlslToken::RightParenthesis, Scanner, SymbolScope, EHlslToken::Invalid, Allocator, FunctionCall);
-				if (Result != EParseResult::Matched)
+				if (PrevExpression->Identifier && PrevExpression->Identifier->ToString() == TEXT("sizeof"))
 				{
-					Scanner.SourceError(TEXT("Expected ')'!"));
-					return ParseResultError();
+					const FHlslToken* Token1 = Scanner.PeekToken();
+
+					AST::FTypeSpecifier* TypeSpecifier = nullptr;
+					auto* SizeOfExpression = new(Allocator) AST::FUnaryExpression(Allocator, AST::EOperators::SizeOf, PrevExpression, Token1->SourceInfo);
+
+					if (ParseGeneralTypeFromToken(Token1, ETF_BUILTIN_NUMERIC, 0, SymbolScope, Allocator, &TypeSpecifier) == EParseResult::Matched)
+					{
+						AST::FTypeSpecifier* ElementTypeSpecifier = nullptr;
+						EParseResult InnerResult = ParseGeneralType(Scanner, ETF_BUILTIN_NUMERIC, SymbolScope, Allocator, &ElementTypeSpecifier);
+						if (InnerResult != EParseResult::Matched)
+						{
+							Scanner.SourceError(TEXT("Expected numeric type!"));
+							return ParseResultError();
+						}
+
+						SizeOfExpression->Identifier = AST::FIdentifier::New(Allocator, ElementTypeSpecifier->TypeName);
+					}
+					else
+					{
+						AST::FExpression* ConditionExpression = nullptr;
+						auto Result = ParseExpression(Scanner, SymbolScope, 0, Allocator, &ConditionExpression);
+						if (Result == EParseResult::Error)
+						{
+							Scanner.SourceError(TEXT("Expected expression or declaration!\n"));
+							return ParseResultError();
+						}
+
+						SizeOfExpression->Identifier = AST::FIdentifier::New(Allocator, ConditionExpression->Identifier->ToString());
+					}
+
+					if (!Scanner.MatchToken(EHlslToken::RightParenthesis))
+					{
+						Scanner.SourceError(TEXT("Expected )"));
+						return ParseResultError();
+					}
+
+					PrevExpression = SizeOfExpression;
+					bFoundAny = true;
+				}
+				else
+				{
+					// Function Call
+					auto* FunctionCall = new(Allocator) AST::FFunctionExpression(Allocator, Token->SourceInfo, PrevExpression);
+					auto Result = ParseExpressionList(EHlslToken::RightParenthesis, Scanner, SymbolScope, EHlslToken::Invalid, Allocator, FunctionCall);
+					if (Result != EParseResult::Matched)
+					{
+						Scanner.SourceError(TEXT("Expected ')'!"));
+						return ParseResultError();
+					}
+
+					PrevExpression = FunctionCall;
+
+					bFoundAny = true;
 				}
 
-				PrevExpression = FunctionCall;
 
-				bFoundAny = true;
 			}
 				break;
 			case EHlslToken::PlusPlus:
@@ -965,6 +1011,68 @@ namespace CrossCompiler
 				*OutTernaryExpression = Ternary;
 				bFoundAny = true;
 				bTryAgain = false;
+			}
+				break;
+			case EHlslToken::Lower:
+			{
+				if (SymbolScope->ScopeType == FSymbolScope::EType::Statement)
+				{
+					const FHlslToken* Token1 = Scanner.PeekToken(1);
+					
+					AST::FTypeSpecifier* TypeSpecifier = nullptr;
+					if (ParseGeneralTypeFromToken(Token1, ETF_BUILTIN_NUMERIC | ETF_USER_TYPES, 0, SymbolScope, Allocator, &TypeSpecifier) == EParseResult::Matched )
+					{
+						Scanner.Advance();
+						
+						AST::FExpressionList* ExpressionList = new(Allocator) AST::FExpressionList(Allocator, AST::FExpressionList::EType::Templated, Scanner.PeekToken()->SourceInfo);
+
+						while (Scanner.HasMoreTokens())
+						{
+							const auto* CurrentToken = Scanner.PeekToken();
+							if (CurrentToken->Token == EHlslToken::Greater)
+							{
+								Scanner.Advance();
+								bFoundAny = true;
+								break;
+							}
+
+							if (CurrentToken->Token == EHlslToken::Comma)
+							{
+								Scanner.Advance();
+							}
+							else
+							{
+								AST::FTypeSpecifier* ElementTypeSpecifier = nullptr;
+								EParseResult InnerResult = ParseGeneralType(Scanner, ETF_BUILTIN_NUMERIC | ETF_USER_TYPES, SymbolScope, Allocator, &ElementTypeSpecifier);
+								if (InnerResult != EParseResult::Matched)
+								{
+									Scanner.SourceError(TEXT("Expected numeric or user type!"));
+									return ParseResultError();
+								}
+
+								AST::FExpression* CurrentExpression = new(Allocator) AST::FExpression(Allocator, AST::EOperators::Identifier, CurrentToken->SourceInfo);
+								ExpressionList->Expressions.Add(CurrentExpression);
+							}
+						}
+
+						if (!bFoundAny)
+						{
+							Scanner.SourceError(TEXT("Expected >"));
+							return ParseResultError();
+						}
+
+						PrevExpression = ExpressionList;
+					}
+					else
+					{
+						bTryAgain = false;
+					}
+				}
+				else
+				{
+					bTryAgain = false;
+				}
+
 			}
 				break;
 			default:
