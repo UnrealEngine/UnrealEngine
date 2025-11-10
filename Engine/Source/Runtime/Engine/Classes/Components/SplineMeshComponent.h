@@ -173,6 +173,9 @@ class USplineMeshComponent : public UStaticMeshComponent, public IInterface_Coll
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(transient)
 	uint8 bSelected:1;
+
+	UPROPERTY(EditAnywhere, Category = HLOD, AdvancedDisplay)
+	TObjectPtr<UHLODLayer> HLODLayerOverrideForSplinePartitioning;
 #endif
 
 private:
@@ -191,6 +194,7 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	ENGINE_API bool IsRelevantForSplinePartitioning() const;
+	ENGINE_API UHLODLayer* GetHLODLayerForSplinePartitioning() const;
 	ENGINE_API virtual bool IsEditorOnly() const override;
 	ENGINE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

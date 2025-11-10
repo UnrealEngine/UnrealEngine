@@ -636,6 +636,21 @@ bool USplineMeshComponent::IsRelevantForSplinePartitioning() const
 	return true;
 }
 
+UHLODLayer* USplineMeshComponent::GetHLODLayerForSplinePartitioning() const
+{
+	if (HLODLayerOverrideForSplinePartitioning)
+	{
+		return HLODLayerOverrideForSplinePartitioning;
+	}
+	
+	if (GetOwner())
+	{
+		return GetOwner()->GetHLODLayer();
+	}
+
+	return nullptr;
+}
+
 bool USplineMeshComponent::IsEditorOnly() const
 {
 	if (Super::IsEditorOnly())

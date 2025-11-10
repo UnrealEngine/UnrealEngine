@@ -277,7 +277,21 @@ ALandscapeSplineMeshesActor* UWorldPartitionLandscapeSplineMeshesBuilder::GetOrC
 	FGuid GridGuid = InLandscapeGuid;
 
 	AActor* MeshOwner = InMeshComponent->GetOwner();
-	UHLODLayer* HLODLayer = MeshOwner->GetHLODLayer();
+	UHLODLayer* HLODLayer = nullptr;
+
+	if (const USplineMeshComponent* SplineMeshComponent = Cast<USplineMeshComponent>(InMeshComponent))
+	{
+		HLODLayer = SplineMeshComponent->GetHLODLayerForSplinePartitioning();
+	}
+	else if (const UControlPointMeshComponent* ControlPointMeshComponent = Cast<UControlPointMeshComponent>(InMeshComponent))
+	{
+		HLODLayer = ControlPointMeshComponent->GetHLODLayerForSplinePartitioning();
+	}
+	else
+	{
+		checkNoEntry();
+	}
+
 	if (InMeshComponent->IsHLODRelevant() && MeshOwner->IsHLODRelevant() && HLODLayer != nullptr)
 	{
 		// To get a new unique GUID, combine the original GUID with the HLOD Layer package guid

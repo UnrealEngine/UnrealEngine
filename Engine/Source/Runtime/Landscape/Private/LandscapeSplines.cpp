@@ -1781,6 +1781,21 @@ bool UControlPointMeshComponent::IsRelevantForSplinePartitioning() const
 	return true;
 }
 
+UHLODLayer* UControlPointMeshComponent::GetHLODLayerForSplinePartitioning() const
+{
+	if (HLODLayerOverrideForSplinePartitioning)
+	{
+		return HLODLayerOverrideForSplinePartitioning;
+	}
+
+	if (GetOwner())
+	{
+		return GetOwner()->GetHLODLayer();
+	}
+
+	return nullptr;
+}
+
 bool UControlPointMeshComponent::IsEditorOnly() const
 {
 	if (Super::IsEditorOnly())
@@ -2445,6 +2460,12 @@ void ULandscapeSplineControlPoint::UpdateSplinePoints(bool bUpdateCollision, boo
 			MeshComponent->Modify();
 			MeshComponent->CustomDepthStencilValue = CustomDepthStencilValue;
 			MeshComponent->MarkRenderStateDirty();
+		}
+
+		if (MeshComponent->HLODLayerOverrideForSplinePartitioning != HLODLayerOverrideForSplinePartitioning)
+		{
+			MeshComponent->Modify();
+			MeshComponent->HLODLayerOverrideForSplinePartitioning = HLODLayerOverrideForSplinePartitioning;
 		}
 
 		if (bComponentNeedsRegistering)
@@ -3332,6 +3353,8 @@ void ULandscapeSplineSegment::UpdateSplinePoints(bool bUpdateCollision, bool bUp
 
 			MeshComponent->SetHiddenInGame(bUsingEditorMesh || bHiddenInGame);
 			MeshComponent->SetVisibility(!bUsingEditorMesh || OuterSplines->bShowSplineEditorMesh);
+
+			MeshComponent->HLODLayerOverrideForSplinePartitioning = HLODLayerOverrideForSplinePartitioning;
 
 			MeshSettings.Add(FMeshSettings(T, MeshEntry));
 			iMesh++;
