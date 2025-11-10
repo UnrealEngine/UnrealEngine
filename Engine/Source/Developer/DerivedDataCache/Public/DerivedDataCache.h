@@ -375,6 +375,17 @@ UE_API ICache& GetCache();
 /** Returns a pointer to the cache. Null if not available or not created. */
 UE_API ICache* TryGetCache();
 
+/**
+ * Creates a cache from a graph name or graph config.
+ *
+ * Must be called from the main thread.
+ * Destroy the cache with operator delete. Consider using TUniquePtr.
+ *
+ * @param GraphNameOrConfig   Name of the graph in [DerivedDataCacheGraphs] or a graph config.
+ * @return A pointer to the new cache, or null if it failed to create.
+ */
+UE_INTERNAL UE_API ICache* CreateCache(FStringView GraphNameOrConfig);
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // UE::DerivedData

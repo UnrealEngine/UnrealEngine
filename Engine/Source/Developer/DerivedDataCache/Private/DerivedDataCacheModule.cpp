@@ -19,6 +19,9 @@ namespace UE::DerivedData::Private
 // Implemented in DerivedDataCache.cpp
 void CreateCache(ICache*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache);
 
+// Implemented in DerivedDataBackends.cpp
+ICache* TryCreateCache(FStringView GraphNameOrConfig);
+
 static FDerivedDataCacheInterface* GDerivedDataLegacyCache;
 static ICache* GDerivedDataCache;
 static IBuild* GDerivedDataBuild;
@@ -106,7 +109,7 @@ ICache& GetCache()
 	{
 		return *Cache;
 	}
-	checkf(IsInGameThread(), TEXT("The derived data cache must be created on the main thread."));
+	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
 		Module->CreateCacheOnce();
@@ -121,13 +124,23 @@ ICache* TryGetCache()
 	return Private::GDerivedDataCache;
 }
 
+ICache* CreateCache(FStringView GraphNameOrConfig)
+{
+	check(IsInGameThread());
+	if (Private::GetModule())
+	{
+		return Private::TryCreateCache(GraphNameOrConfig);
+	}
+	return nullptr;
+}
+
 IBuild& GetBuild()
 {
 	if (IBuild* Build = Private::GDerivedDataBuild)
 	{
 		return *Build;
 	}
-	checkf(IsInGameThread(), TEXT("The derived data build system must be created on the main thread."));
+	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
 		Module->CreateBuildOnce();
