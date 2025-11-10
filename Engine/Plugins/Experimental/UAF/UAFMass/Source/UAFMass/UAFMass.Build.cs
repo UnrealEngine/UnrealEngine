@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class UAFMass : ModuleRules
+{
+	public UAFMass(ReadOnlyTargetRules Target) : base(Target)
+	{
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"UAF"
+			}
+			);
+			
+		
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"CoreUObject",
+				"RigVM",
+				"Engine",
+				"MassSimulation",
+				"MassEntity"
+			}
+			);
+
+		SetupGameplayDebuggerSupport(Target);
+	}
+}
