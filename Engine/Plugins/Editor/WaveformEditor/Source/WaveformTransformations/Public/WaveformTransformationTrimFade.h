@@ -143,7 +143,7 @@ private:
 };
 
 UCLASS(MinimalAPI)
-class UWaveformTransformationTrimFade : public UWaveformTransformationBase
+class UWaveformTransformationTrimFade final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 public:
@@ -152,6 +152,8 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	UE_API virtual FString GetTransformationHash() const override;
 #endif // WITH_EDITOR
 
 	UE_API virtual void PostLoad() override;

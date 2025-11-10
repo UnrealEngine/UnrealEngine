@@ -2,18 +2,20 @@
 
 #include "WaveformTransformationTrimFade.h"
 
+#include "AudioCompressionSettingsUtils.h"
 #include "Editor.h"
 #include "Sound/SoundWave.h"
 #include "WaveformTransformationLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformTransformationTrimFade)
 
-namespace
+namespace WaveformTrasnformationTrimFadePrivate
 {
 	// Makes the two functions for SCurve meet at (0.5, 0.5)
 	const double XMultiplier = FMath::Sqrt(10.0) / 5.0;
 
-	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions::FadeIn::GetFadeInCurveValue instead.")
+	constexpr float Linear = 1.f;
+
 	void SetFadeCurve(TObjectPtr<UFadeFunction> FadeFunction, float FadeCurve, float Sharpness)
 	{
 		if (FadeFunction->IsA<UFadeCurveFunction>())
@@ -233,14 +235,12 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 
 UWaveformTransformationTrimFade::UWaveformTransformationTrimFade(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
-	const float Linear = 1.f;
-
 	if (FadeFunctions.FadeIn == nullptr)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (StartFadeTime != 0.f)
 			{
-				if (StartFadeCurve > Linear)
+				if (StartFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
 				{
 					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeInFunction"));
 				}
@@ -248,17 +248,17 @@ UWaveformTransformationTrimFade::UWaveformTransformationTrimFade(const FObjectIn
 				{
 					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionSigmoid>(TEXT("FadeInFunction"));
 				}
-				else if (StartFadeCurve < Linear)
+				else if (StartFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
 				{
 					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionLogarithmic>(TEXT("FadeInFunction"));
 				}
-				else if (StartFadeCurve == Linear)
+				else if (StartFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
 				{
 					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeFunctionLinear>(TEXT("FadeInFunction"));
 				}
 
 				FadeFunctions.FadeIn->Duration = StartFadeTime;
-				SetFadeCurve(FadeFunctions.FadeIn, StartFadeCurve, StartSCurveSharpness);
+				WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeIn, StartFadeCurve, StartSCurveSharpness);
 
 				StartFadeTime = 0.f;
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -276,7 +276,7 @@ UWaveformTransformationTrimFade::UWaveformTransformationTrimFade(const FObjectIn
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (EndFadeTime != 0.f)
 			{
-				if (EndFadeCurve > Linear)
+				if (EndFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
 				{
 					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeOutFunction"));
 				}
@@ -284,17 +284,17 @@ UWaveformTransformationTrimFade::UWaveformTransformationTrimFade(const FObjectIn
 				{
 					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionSigmoid>(TEXT("FadeOutFunction"));
 				}
-				else if (EndFadeCurve < Linear)
+				else if (EndFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
 				{
 					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionLogarithmic>(TEXT("FadeOutFunction"));
 				}
-				else if (EndFadeCurve == Linear)
+				else if (EndFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
 				{
 					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeFunctionLinear>(TEXT("FadeOutFunction"));
 				}
 
 				FadeFunctions.FadeOut->Duration = EndFadeTime;
-				SetFadeCurve(FadeFunctions.FadeOut, EndFadeCurve, EndSCurveSharpness);
+				WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeOut, EndFadeCurve, EndSCurveSharpness);
 
 				EndFadeTime = 0.f;
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -324,19 +324,58 @@ void UWaveformTransformationTrimFade::PostEditChangeProperty(FPropertyChangedEve
 		FadeFunctions.FadeOut->Duration = FMath::Min(FadeFunctions.FadeOut->Duration, MaxDuration);
 	}
 }
+
+FString UWaveformTransformationTrimFade::GetTransformationHash() const
+{
+	using FPCU = FPlatformCompressionUtilities;
+	FString Hash;
+
+	float FadeInDuration = 0.f;
+	float FadeInCurve = WaveformTrasnformationTrimFadePrivate::Linear;
+
+	float FadeOutDuration = 0.f;
+	float FadeOutCurve = WaveformTrasnformationTrimFadePrivate::Linear;
+
+	if (FadeFunctions.FadeIn)
+	{
+		FadeInDuration = FadeFunctions.FadeIn->Duration;
+		if (FadeFunctions.FadeIn.IsA<UFadeCurveFunction>())
+		{
+			TObjectPtr<UFadeCurveFunction> CurveFunction = CastChecked<UFadeCurveFunction>(FadeFunctions.FadeIn);
+			FadeInCurve = CurveFunction->GetFadeCurve();
+		}
+	}
+
+	if (FadeFunctions.FadeOut)
+	{
+		FadeOutDuration = FadeFunctions.FadeOut->Duration;
+		if (FadeFunctions.FadeOut.IsA<UFadeCurveFunction>())
+		{
+			TObjectPtr<UFadeCurveFunction> CurveFunction = CastChecked<UFadeCurveFunction>(FadeFunctions.FadeOut);
+			FadeOutCurve = CurveFunction->GetFadeCurve();
+		}
+	}
+
+	FPCU::AppendHash(Hash, TEXT("TFST"), StartTime);
+	FPCU::AppendHash(Hash, TEXT("TFET"), EndTime);
+	FPCU::AppendHash(Hash, TEXT("TFIC"), FadeInCurve);
+	FPCU::AppendHash(Hash, TEXT("TFID"), FadeInDuration);
+	FPCU::AppendHash(Hash, TEXT("TFOC"), FadeOutCurve);
+	FPCU::AppendHash(Hash, TEXT("TFOD"), FadeOutDuration);
+	
+	return Hash;
+}
 #endif // WITH_EDITOR
 
 void UWaveformTransformationTrimFade::PostLoad()
 {
 	Super::PostLoad();
 
-	const float Linear = 1.f;
-
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Overwrite exiting fade in function data with deprecated curve properties to migrate the data to the new properties
 	if (StartFadeTime != 0.f)
 	{
-		if (StartFadeCurve > Linear)
+		if (StartFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
 		{
 			FadeFunctions.FadeIn = NewObject<UFadeCurveFunctionExponential>(this, UFadeCurveFunctionExponential::StaticClass(), NAME_None, RF_Transactional);
 		}
@@ -344,17 +383,17 @@ void UWaveformTransformationTrimFade::PostLoad()
 		{
 			FadeFunctions.FadeIn = NewObject<UFadeCurveFunctionSigmoid>(this, UFadeCurveFunctionSigmoid::StaticClass(), NAME_None, RF_Transactional);
 		}
-		else if (StartFadeCurve < Linear)
+		else if (StartFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
 		{
 			FadeFunctions.FadeIn = NewObject<UFadeCurveFunctionLogarithmic>(this, UFadeCurveFunctionLogarithmic::StaticClass(), NAME_None, RF_Transactional);
 		}
-		else if (StartFadeCurve == Linear)
+		else if (StartFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
 		{
 			FadeFunctions.FadeIn = NewObject<UFadeFunctionLinear>(this, UFadeFunctionLinear::StaticClass(), NAME_None, RF_Transactional);
 		}
 
 		FadeFunctions.FadeIn->Duration = StartFadeTime;
-		SetFadeCurve(FadeFunctions.FadeIn, StartFadeCurve, StartSCurveSharpness);
+		WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeIn, StartFadeCurve, StartSCurveSharpness);
 
 		StartFadeTime = 0.f;
 	}
@@ -369,7 +408,7 @@ void UWaveformTransformationTrimFade::PostLoad()
 	// Overwrite exiting fade out function data with deprecated curve properties to migrate the data to the new properties
 	if (EndFadeTime != 0.f)
 	{
-		if (EndFadeCurve > Linear)
+		if (EndFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
 		{
 			FadeFunctions.FadeOut = NewObject<UFadeCurveFunctionExponential>(this, UFadeCurveFunctionExponential::StaticClass(), NAME_None, RF_Transactional);
 		}
@@ -377,17 +416,17 @@ void UWaveformTransformationTrimFade::PostLoad()
 		{
 			FadeFunctions.FadeOut = NewObject<UFadeCurveFunctionSigmoid>(this, UFadeCurveFunctionSigmoid::StaticClass(), NAME_None, RF_Transactional);
 		}
-		else if (EndFadeCurve < Linear)
+		else if (EndFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
 		{
 			FadeFunctions.FadeOut = NewObject<UFadeCurveFunctionLogarithmic>(this, UFadeCurveFunctionLogarithmic::StaticClass(), NAME_None, RF_Transactional);
 		}
-		else if (EndFadeCurve == Linear)
+		else if (EndFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
 		{
 			FadeFunctions.FadeOut = NewObject<UFadeFunctionLinear>(this, UFadeFunctionLinear::StaticClass(), NAME_None, RF_Transactional);
 		}
 
 		FadeFunctions.FadeOut->Duration = EndFadeTime;
-		SetFadeCurve(FadeFunctions.FadeOut, EndFadeCurve, EndSCurveSharpness);
+		WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeOut, EndFadeCurve, EndSCurveSharpness);
 
 		EndFadeTime = 0.f;
 	}
@@ -425,11 +464,11 @@ const double UWaveformTransformationTrimFade::GetFadeInCurveValue(const float St
 
 		if (FadeFraction <= 0.5)
 		{
-			CurveValue = -(FMath::Tanh(K * PI * FMath::LogX(10, XMultiplier * X) + ((K * PI) / 2))) / 2 + 0.5;
+			CurveValue = -(FMath::Tanh(K * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * X) + ((K * PI) / 2))) / 2 + 0.5;
 		}
 		else
 		{
-			CurveValue = (FMath::Tanh(K * PI * FMath::LogX(10, XMultiplier * (-X + 1)) + ((K * PI) / 2))) / 2 + 0.5;
+			CurveValue = (FMath::Tanh(K * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * (-X + 1)) + ((K * PI) / 2))) / 2 + 0.5;
 		}
 	}
 	else
@@ -452,11 +491,11 @@ const double UWaveformTransformationTrimFade::GetFadeOutCurveValue(const float E
 
 		if (FadeFraction <= 0.5)
 		{
-			CurveValue = -(FMath::Tanh(K * PI * FMath::LogX(10, XMultiplier * X) + ((K * PI) / 2))) / 2 + 0.5;
+			CurveValue = -(FMath::Tanh(K * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * X) + ((K * PI) / 2))) / 2 + 0.5;
 		}
 		else
 		{
-			CurveValue = (FMath::Tanh(K * PI * FMath::LogX(10, XMultiplier * (-X + 1)) + ((K * PI) / 2))) / 2 + 0.5;
+			CurveValue = (FMath::Tanh(K * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * (-X + 1)) + ((K * PI) / 2))) / 2 + 0.5;
 		}
 	}
 	else
@@ -533,7 +572,7 @@ const double UFadeCurveFunctionSigmoid::GetFadeInCurveValue(const double FadeFra
 	// LogX will produce NaN if FadeFraction is <= 0 or is 1
 	check(FadeFraction <= 1.f);
 	check(FadeFraction >= 0.f);
-	check(XMultiplier > 0.0);
+	check(WaveformTrasnformationTrimFadePrivate::XMultiplier > 0.0);
 
 	if (FadeFraction == 0.f || FadeFraction == 1.f)
 	{
@@ -547,11 +586,11 @@ const double UFadeCurveFunctionSigmoid::GetFadeInCurveValue(const double FadeFra
 
 	if (FadeFraction <= 0.5)
 	{
-		CurveValue = -(FMath::Tanh(k * PI * FMath::LogX(10, XMultiplier * x) + ((k * PI) / 2))) / 2 + 0.5;
+		CurveValue = -(FMath::Tanh(k * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * x) + ((k * PI) / 2))) / 2 + 0.5;
 	}
 	else
 	{
-		CurveValue = (FMath::Tanh(k * PI * FMath::LogX(10, XMultiplier * (-x + 1)) + ((k * PI) / 2))) / 2 + 0.5;
+		CurveValue = (FMath::Tanh(k * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * (-x + 1)) + ((k * PI) / 2))) / 2 + 0.5;
 	}
 
 	return CurveValue;
@@ -562,7 +601,7 @@ const double UFadeCurveFunctionSigmoid::GetFadeOutCurveValue(const double FadeFr
 	// LogX will produce NaN if FadeFraction is <= 0 or is 1
 	check(FadeFraction <= 1.f);
 	check(FadeFraction >= 0.f);
-	check(XMultiplier > 0.0);
+	check(WaveformTrasnformationTrimFadePrivate::XMultiplier > 0.0);
 
 	if (FadeFraction == 0.f || FadeFraction == 1.f)
 	{
@@ -576,11 +615,11 @@ const double UFadeCurveFunctionSigmoid::GetFadeOutCurveValue(const double FadeFr
 
 	if (FadeFraction <= 0.5)
 	{
-		CurveValue = -(FMath::Tanh(k * PI * FMath::LogX(10, XMultiplier * x) + ((k * PI) / 2))) / 2 + 0.5;
+		CurveValue = -(FMath::Tanh(k * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * x) + ((k * PI) / 2))) / 2 + 0.5;
 	}
 	else
 	{
-		CurveValue = (FMath::Tanh(k * PI * FMath::LogX(10, XMultiplier * (-x + 1)) + ((k * PI) / 2))) / 2 + 0.5;
+		CurveValue = (FMath::Tanh(k * PI * FMath::LogX(10, WaveformTrasnformationTrimFadePrivate::XMultiplier * (-x + 1)) + ((k * PI) / 2))) / 2 + 0.5;
 	}
 
 	return CurveValue;

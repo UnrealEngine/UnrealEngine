@@ -229,6 +229,41 @@ static FString GetSoundWaveHash(const USoundWave& InWave, const ITargetPlatform*
 	return SoundWaveHash;
 }
 
+static FSHAHash GetSoundWaveRawDataHash(const USoundWave& InWave)
+{
+	FSHAHash Out{};
+	const USoundWave::FEditorAudioBulkData& RawData = InWave.RawData;
+
+	const FSharedBuffer& Payload = RawData.GetPayload().Consume();
+	const uint64 NumBytes = Payload.GetSize();
+
+	if (NumBytes == 0)
+	{
+		return Out;
+	}
+
+	FSHA1::HashBuffer(Payload.GetData(), NumBytes, Out.Hash);
+	return Out;
+}
+
+static FString GetWaveformTransformationHash(const USoundWave& InWave)
+{
+	// Hash the SoundWave waveform transformations 
+	FString WaveformTransformationHash;
+
+	const TArray<TObjectPtr<UWaveformTransformationBase>>& Transformations = InWave.Transformations;
+	
+	for (const TObjectPtr<UWaveformTransformationBase>& Transformation : Transformations)
+	{
+		if (Transformation)
+		{
+			WaveformTransformationHash += Transformation->GetTransformationHash();
+		}
+	}
+
+	return WaveformTransformationHash;
+}
+
 /**
  * Computes the derived data key suffix for a SoundWave's Streamed Audio.
  * @param SoundWave - The SoundWave for which to compute the derived data key.
@@ -1507,6 +1542,18 @@ void FStreamedAudioPlatformData::Serialize(FArchive& Ar, USoundWave* Owner)
 	{
 		FCookTagList* CookTags = Ar.GetCookContext()->GetCookTagList();
 		CookTags->Add(Owner, "StreamingFormat", LexToString(AudioFormat));
+
+		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
+		check(CookingTarget);
+
+		const FName Format = CookingTarget->GetWaveFormat(Owner);
+
+		/* note: must have "Diff_" prefix for the diff tool to pick up the tag as important for diffing */
+		CookTags->Add(Owner, "Diff_10_RawDataHash", GetSoundWaveRawDataHash(*Owner).ToString());
+		CookTags->Add(Owner, "Diff_20_WaveTransformHash", FString(GetWaveformTransformationHash(*Owner)));
+		CookTags->Add(Owner, "Diff_30_FormatHash", Format.ToString());
+		CookTags->Add(Owner, "Diff_40_SoundWaveHash", FString(GetSoundWaveHash(*Owner, CookingTarget)));
+		CookTags->Add(Owner, "Diff_50_CompressedDataGuid", Owner->CompressedDataGuid.ToString());
 	}
 #endif
 

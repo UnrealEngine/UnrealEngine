@@ -38,6 +38,7 @@ class UWaveformTransformationEffectChain : public UWaveformTransformationBase
 public:
 	
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
+	virtual FString GetTransformationHash() const override { return ""; }
 };
 
 #undef UE_API

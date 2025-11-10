@@ -2,6 +2,7 @@
 
 #include "WaveformTransformationNormalize.h"
 
+#include "AudioCompressionSettingsUtils.h"
 #include "DSP/Dsp.h"
 #include "DSP/FloatArrayMath.h"
 #include "WaveformAudioAnalysisFunctions.h"
@@ -61,3 +62,17 @@ Audio::FTransformationPtr UWaveformTransformationNormalize::CreateTransformation
 {
 	return MakeUnique<FWaveTransformationNormalize>(Target, MaxGain, Mode);
 }
+
+#if WITH_EDITOR
+FString UWaveformTransformationNormalize::GetTransformationHash() const
+{
+	using FPCU = FPlatformCompressionUtilities;
+	FString Hash;
+
+	FPCU::AppendHash(Hash, TEXT("NMG"),MaxGain);
+	FPCU::AppendHash(Hash, TEXT("NT"), Target);
+	FPCU::AppendHash(Hash, TEXT("NM"), static_cast<uint8>(Mode));
+
+	return Hash;
+}
+#endif //WITH_EDITOR

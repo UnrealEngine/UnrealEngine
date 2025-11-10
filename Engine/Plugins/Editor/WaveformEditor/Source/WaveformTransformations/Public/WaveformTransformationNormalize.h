@@ -31,7 +31,7 @@ private:
 };
 
 UCLASS(MinimalAPI)
-class UWaveformTransformationNormalize : public UWaveformTransformationBase
+class UWaveformTransformationNormalize final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 
@@ -50,6 +50,11 @@ class UWaveformTransformationNormalize : public UWaveformTransformationBase
 public:
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
 	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::Low; }
+
+#if WITH_EDITOR
+	UE_API virtual FString GetTransformationHash() const override;
+#endif // WITH_EDITOR
+
 };
 
 #undef UE_API

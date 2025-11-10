@@ -90,7 +90,7 @@ private:
 };
 
 UCLASS(MinimalAPI)
-class UWaveformTransformationMarkers : public UWaveformTransformationBase
+class UWaveformTransformationMarkers final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 public:
@@ -142,8 +142,9 @@ public:
 	UE_API bool AdjustLoopPreviewIfNotAligned();
 
 #if WITH_EDITOR
-	UE_API void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
-	UE_API void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
+	UE_API virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
+	UE_API virtual void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
+	UE_API virtual FString GetTransformationHash() const override;
 #endif //WITH_EDITOR
 
 	UE_API FSoundWaveCuePoint* GetSelectedMarker() const;

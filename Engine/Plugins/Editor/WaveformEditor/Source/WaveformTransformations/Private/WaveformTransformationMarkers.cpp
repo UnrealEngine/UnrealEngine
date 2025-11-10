@@ -2,6 +2,7 @@
 
 #include "WaveformTransformationMarkers.h"
 
+#include "AudioCompressionSettingsUtils.h"
 #include "Editor.h"
 #include "Sound/SoundWave.h"
 #include "WaveformTransformationLog.h"
@@ -697,6 +698,25 @@ void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformati
 
 	constexpr bool bRemoveTrimmed = true;
 	InOutTransformationInfo.AllCuePointsRelativeToStartTime.Append(GetAdjustedCuePoints(Markers->CuesAndLoops, StartFrameOffset, bRemoveTrimmed));
+}
+
+FString UWaveformTransformationMarkers::GetTransformationHash() const
+{
+	check(Markers);
+
+	using FPCU = FPlatformCompressionUtilities;
+	FString Hash;
+	
+	for (const FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
+	{
+		FPCU::AppendHash(Hash, TEXT("CPID"), CuePoint.CuePointID);
+		FPCU::AppendHash(Hash, TEXT("CPFP"), CuePoint.FramePosition);
+		FPCU::AppendHash(Hash, TEXT("CPFL"), CuePoint.FrameLength);
+		FPCU::AppendHash(Hash, TEXT("CPILR"), CuePoint.IsLoopRegion());
+		FPCU::AppendHash(Hash, TEXT("CPL"), CuePoint.Label);
+	}
+
+	return Hash;
 }
 
 FSoundWaveCuePoint* UWaveformTransformationMarkers::GetSelectedMarker() const

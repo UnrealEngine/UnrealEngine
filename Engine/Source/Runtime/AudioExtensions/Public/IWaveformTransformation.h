@@ -125,7 +125,7 @@ struct FWaveTransformUObjectConfiguration
 };
 
 #if WITH_EDITORONLY_DATA
-// Information to be retrieved from each transformation (Add members as needed when new transformation types are added)
+// Information to be retrieved from each transformation (Add members as needed)
 struct FWaveformTransformationInfo
 {
 	TArray<FSoundWaveCuePoint> AllCuePoints; // Cue Points and Loop Regions
@@ -166,6 +166,7 @@ public:
 #if WITH_EDITOR
 	virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) {};
 	virtual void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const {};
+	virtual FString GetTransformationHash() const PURE_VIRTUAL(UWaveformTransformationBase::GetTransformationHash, return FString(););
 
 	AUDIOEXTENSIONS_API virtual void PostEditUndo() override;
 	AUDIOEXTENSIONS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
