@@ -5494,6 +5494,13 @@ void UMaterial::RebuildShadingModelField()
 		FSubstrateMaterialInfo SubstrateMaterialInfo = GetSubstrateMaterialInfo(EditorOnly);
 		UpdatePropertyConnectedMask(SubstrateMaterialInfo, this->CachedExpressionData.Get());
 
+#if WITH_EDITOR
+		extern bool IsPreviewUnlitMaterial(const UMaterial * InMaterial);
+		const bool bIsMaterialFunctionPreview = IsPreviewUnlitMaterial(this);
+#else
+		const bool bIsMaterialFunctionPreview = false;
+#endif
+
 		if (SubstrateMaterialInfo.IsValid() && SubstrateMaterialInfo.GetSubstrateTreeOutOfStackDepthOccurred())
 		{
 			SubstrateMaterialInfo.AddShadingModel(SSM_Unlit);
@@ -5695,8 +5702,13 @@ void UMaterial::RebuildShadingModelField()
 		}
 		else
 		{
+			if (bIsMaterialFunctionPreview)
+			{
+				// Keep material domain selected from the preview window and set unlit for preview to work.
+				ShadingModel = MSM_Unlit;
+			}
 			// Now derive some properties from the material into the legacy fields
-			if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Unlit))
+			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Unlit))
 			{
 				MaterialDomain = EMaterialDomain::MD_Surface;
 				ShadingModel = MSM_Unlit;
