@@ -2,6 +2,7 @@
 
 #include "UbaProcess.h"
 #include "UbaApplicationRules.h"
+#include "UbaDefinitions.h"
 #include "UbaFileAccessor.h"
 #include "UbaProtocol.h"
 #include "UbaProcessStats.h"

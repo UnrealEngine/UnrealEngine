@@ -43,6 +43,7 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #endif
 
 #include "UbaBinaryParser.h"
+#include "UbaDefinitions.h"
 #include "UbaDirectoryTable.h"
 #include "UbaProcessStats.h"
 #include "UbaProtocol.h"

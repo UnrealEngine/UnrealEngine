@@ -57,10 +57,6 @@ namespace uba
 	inline constexpr u32 EmergencyShutdownExitCode = 9886;
 }
 
-#define UBA_ENABLE_ON_DISK_FILE_MAPPINGS 0
-
-#define UBA_USE_NATIVE_MAC_SEMAPHORES 0
-
 // Currently only used for detoured process
 #if UBA_DEBUG
 #define UBA_DEBUG_LOG_ENABLED 1

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaThread.h"
+#include "UbaDefinitions.h"
 #include "UbaEnvironment.h"
 #include "UbaPlatform.h"
 
@@ -104,16 +105,24 @@ namespace uba
 		err = pthread_create(&pth, &tattr, [](void* p) -> void*
 			{
 				// Ignore sigint. Uba is designed for someone else to cancel it
-				#if !PLATFORM_WINDOWS
 				sigset_t set;
 				sigemptyset(&set);
 				sigaddset(&set, SIGINT);
 				pthread_sigmask(SIG_BLOCK, &set, NULL);		
+
+				#if UBA_DISABLE_PTHREAD_CANCELLATIONS
+				int old;
+				pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
 				#endif
 
 				auto& t = *(Thread*)p;
 				int res = t.m_func();
 				t.m_finished.Set();
+				
+				#if UBA_DISABLE_PTHREAD_CANCELLATIONS
+				pthread_setcancelstate(old, NULL);
+				#endif
+
 				return (void*)(uintptr_t)res;
 			}, this);
 		UBA_ASSERT(err == 0); (void)err;

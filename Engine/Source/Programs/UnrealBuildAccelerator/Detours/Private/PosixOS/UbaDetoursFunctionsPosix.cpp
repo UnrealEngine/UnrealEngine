@@ -4,6 +4,7 @@
 
 #include "UbaDetoursFileMappingTable.h"
 #include "UbaBinaryReaderWriter.h"
+#include "UbaDefinitions.h""
 #include "UbaDirectoryTable.h"
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaEvent.h"
+#include "UbaDefinitions.h"
 #include "UbaPlatform.h"
-#include "UbaProtocol.h"
 #include "UbaStringBuffer.h"
 #include "UbaSynchronization.h"
 
@@ -432,14 +432,33 @@ namespace uba
 				UBA_ASSERTF(false, "sem_wait failed");
 			}
 			#else
+
+			u64 sleepNs = 50 * 1000; // 50 µs
+			const u64 sleepCapNs = 10 * 1000 * 1000; // 10 ms
+
 			while (true)
 			{
 				if (sem_trywait(m_rcv) == 0)
 					return true;
-				if (ToNanoSeconds(now) > absTimeNano)
+				if (errno != EAGAIN)
 					return false;
-				usleep(1);
+
 				clock_gettime(CLOCK_REALTIME, &now);
+				u64 nowNano = ToNanoSeconds(now);
+				if (nowNano > absTimeNano)
+					return false;
+
+				u64 remaining = absTimeNano - nowNano;
+				u64 nap = sleepNs < remaining ? sleepNs : remaining;
+				auto deltaNs = ToTimeSpecFromNano<timespec>(nap);
+				nanosleep(&deltaNs, nullptr);
+
+				if (sleepNs < sleepCapNs)
+				{
+					sleepNs <<= 1;
+					if (sleepNs > sleepCapNs)
+						sleepNs = sleepCapNs;
+				}
 			}
 			#endif
 			return true;

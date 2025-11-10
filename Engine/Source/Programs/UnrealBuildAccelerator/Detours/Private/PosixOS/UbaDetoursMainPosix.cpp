@@ -169,6 +169,10 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	chdir(realCwd);
 	unsetenv("UBA_CWD");
 
+	// TODO: Don't know if we want this
+	//int old;
+	//pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
+
 	Init();
 }
 
