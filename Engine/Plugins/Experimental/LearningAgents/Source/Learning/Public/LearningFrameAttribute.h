@@ -226,6 +226,8 @@ namespace UE::Learning
 		/** Compute the dot product of two frame attributes. Channel numbers must match. */
 		UE_API void Dot(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
+		/** Copy a frame attribute. */
+		UE_API void Copy(FFrameAttribute& Out, const FFrameAttribute& In);
 
 		/** Negate a frame attribute. */
 		UE_API void Neg(FFrameAttribute& Out, const FFrameAttribute& In);
@@ -266,6 +268,9 @@ namespace UE::Learning
 
 		/** Compute the approximate acos of a frame attribute in place. */
 		UE_API void ApproxAcosInplace(FFrameAttribute& InOut);
+
+		/** Repeats the first entry in the range across the rest of the range */
+		UE_API void RepeatFirstRangeEntryInplace(FFrameAttribute& InOut);
 
 
 		/** Compute the length of a frame attribute over the channels dimension. */

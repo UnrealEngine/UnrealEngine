@@ -202,6 +202,24 @@ namespace UE::Learning
 			}
 		}
 
+		static inline void RepeatFirstRangeEntryInplace(
+			TLearningArrayView<1, float> InOut,
+			const TLearningArrayView<1, const int32> RangeOffsets,
+			const TLearningArrayView<1, const int32> RangeLengths)
+		{
+			const int32 RangeNum = RangeOffsets.Num();
+
+			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+			{
+				const int32 RangeOffset = RangeOffsets[RangeIdx];
+				const int32 RangeLength = RangeLengths[RangeIdx];
+				for (int32 ValueIdx = RangeOffset; ValueIdx < RangeOffset + RangeLength; ValueIdx++)
+				{
+					InOut[ValueIdx] = InOut[RangeOffset];
+				}
+			}
+		}
+
 		static inline void InvInplace(TLearningArrayView<1, float> InOut)
 		{
 			const int32 ValueNum = InOut.Num();
@@ -2130,6 +2148,18 @@ namespace UE::Learning
 				});
 		}
 
+		void Copy(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			UnaryOp(Out, In.GetChannelNum(), In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Array::Copy(Out.AttributeData, In.AttributeData);
+				});
+		}
+
 		void Neg(FFrameAttribute& Out, const FFrameAttribute& In)
 		{
 			UnaryOp(Out, In.GetChannelNum(), In, [](
@@ -2257,6 +2287,25 @@ namespace UE::Learning
 					{
 						Private::NegInplace(
 							InOut.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void RepeatFirstRangeEntryInplace(FFrameAttribute& InOut)
+		{
+			InplaceOp(InOut, [](
+				FFrameAttribute& InOut,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = InOut.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::RepeatFirstRangeEntryInplace(
+							InOut.GetChannelAttributeData(ChannelIdx),
+							RangeOffsets,
+							RangeLengths);
 					}
 				});
 		}
