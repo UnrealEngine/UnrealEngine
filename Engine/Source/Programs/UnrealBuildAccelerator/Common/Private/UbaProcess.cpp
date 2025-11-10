@@ -168,11 +168,11 @@ namespace uba
 			name.Append(TCV("uba")).AppendValue(m_comMemory.handle.uid).Append('_').AppendValue(m_comMemory.offset);
 			u64 len = name.count;
 			name.Append("_cancel");
-			m_cancelEvent.Create(name.data, true);
+			m_cancelEvent.Create(name, true);
 			name.Resize(len).Append("_read");
-			m_writeEvent.Create(name.data, true);
+			m_writeEvent.Create(name, true);
 			name.Resize(len).Append("_write");
-			m_readEvent.Create(name.data, true);
+			m_readEvent.Create(name, true);
 			return;
 		}
 		#endif
@@ -1260,6 +1260,11 @@ namespace uba
 		writer.WriteString(m_realWorkingDir);
 
 		writer.WriteString(process.m_realApplication);
+
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		writer.WriteU32(process.m_id);
+		#endif
+
 		#if !PLATFORM_WINDOWS
 		writer.WriteU64(process.m_comMemory.handle.uid);
 		writer.WriteU32(process.m_comMemory.offset);
@@ -2033,6 +2038,11 @@ namespace uba
 			StringBuffer<512> detoursVar;
 			StringBuffer<32> processVar;
 
+			#if UBA_USE_NATIVE_MAC_SEMAPHORES
+			StringBuffer<32> sessionId;
+			StringBuffer<32> pidVar;
+			#endif
+
 			Vector<const char*> envvars;
 
 			const char* it = (const char*)environment;
@@ -2078,6 +2088,12 @@ namespace uba
 
 
 				comIdVar.Append("UBA_COMID=").AppendValue(communicationHandle.uid).Append('+').AppendValue(communicationOffset);
+
+				#if UBA_USE_NATIVE_MAC_SEMAPHORES
+				sessionId.Append("UBA_SESSION_ID=").AppendValue(m_session.GetSessionId());
+				pidVar.Append("UBA_PID=").AppendValue(m_id);
+				#endif
+
 				workingDir.Append("UBA_CWD=").Append(m_realWorkingDir);
 				rulesStr.Append("UBA_RULES=").AppendValue(m_startInfo.rules->index);
 
@@ -2098,6 +2114,12 @@ namespace uba
 				envvars.push_back(comIdVar.data);
 				envvars.push_back(workingDir.data);
 				envvars.push_back(rulesStr.data);
+
+				#if PLATFORM_MAC
+				envvars.push_back(sessionId.data);
+				envvars.push_back(pidVar.data);
+				#endif
+
 				if (m_runningRemote)
 					envvars.push_back("UBA_REMOTE=1");
 				if (!logFile.IsEmpty())

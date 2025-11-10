@@ -158,9 +158,11 @@ namespace uba
 	{
 		#if !PLATFORM_WINDOWS
 		SharedEvent ev;
-		ev.Create("uba_tse", true);
+		ev.Create(TCV("uba_tse"), true);
+		StringBuffer<64> tmp;
+		ev.ToString(tmp);
 		SharedEvent ev2;
-		ev2.Create("uba_tse", false);
+		ev2.Create(tmp, false);
 		if (!TestEventsImpl(logger, rootDir, ev, ev2))
 			return false;
 		#endif

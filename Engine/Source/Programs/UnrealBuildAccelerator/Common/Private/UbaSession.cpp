@@ -12,13 +12,18 @@
 #include "UbaDirectoryIterator.h"
 #include "UbaApplicationRules.h"
 #include "UbaPathUtils.h"
-#include "UbaProtocol.h"
 #include "UbaStorageUtils.h"
 #include "UbaWorkManager.h"
 #include <span>
 
 #if !PLATFORM_WINDOWS
 extern char **environ;
+#endif
+
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+#include <mach/mach.h>
+#include <mach/semaphore.h>
+#include <servers/bootstrap.h>
 #endif
 
 #define UBA_DEBUG_TRACK_DIR 0 // UBA_DEBUG_LOGGER
@@ -1821,6 +1826,10 @@ namespace uba
 				return true;
 			});
 
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		StartSemaphoreService();
+		#endif
+
 		return true;
 	}
 
@@ -1834,6 +1843,10 @@ namespace uba
 
 		CancelAllProcessesAndWait();
 		FlushDeadProcesses();
+
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		StopSemaphoreService();
+		#endif
 
 		delete &m_processMessageThreads;
 
@@ -4018,6 +4031,112 @@ namespace uba
 
 		m_dependencyCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
 	}
+
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+	struct Session::SemaphoreServiceInfo { mach_port_t port = MACH_PORT_NULL; };
+
+	u32 Session::GetSessionId()
+	{
+		return m_sessionId;
+	}
+
+	void Session::StartSemaphoreService()
+	{
+		static Atomic<u32> id;
+		m_sessionId = id++;
+		mach_port_t port = MACH_PORT_NULL;
+		kern_return_t kr;
+		kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port);
+		UBA_ASSERT(kr == KERN_SUCCESS);
+
+		// Give ourselves a send right so the child can contact us if needed.
+		// (Optional if you only expect to receive.)
+		kr = mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND);
+		UBA_ASSERT(kr == KERN_SUCCESS);
+
+		#pragma clang diagnostic push
+		#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+		StringBuffer<64> service;
+		service.Append("UbaSemaphoreService").AppendValue(m_sessionId);
+		//name_t service = "com.epicgames.uba";
+		kr = bootstrap_register(bootstrap_port, service.data, port);
+		UBA_ASSERT(kr == KERN_SUCCESS);
+		#pragma clang diagnostic pop
+
+		m_semaphoreServiceInfo = new SemaphoreServiceInfo { port };
+		m_semaphoreServiceThread.Start([this]() { ThreadSemaphoreService(); return 0; }, TC("UbaSemSrv"));
+	}
+	
+	void Session::StopSemaphoreService()
+	{
+		mach_port_destroy(mach_task_self(), m_semaphoreServiceInfo->port);
+		delete m_semaphoreServiceInfo;
+		m_semaphoreServiceInfo = nullptr;
+		m_semaphoreServiceThread.Wait();
+	}
+
+	void Session::ThreadSemaphoreService()
+	{
+		typedef struct {
+			mach_msg_header_t header;
+			u32 pid;
+			uint8_t           extra[512];
+		} request_msg_t;
+
+		typedef struct {
+			mach_msg_header_t        header;
+			mach_msg_body_t          body;
+			mach_msg_port_descriptor_t sem_desc[3]; // carries the semaphore right
+		} reply_msg_t;
+
+		kern_return_t kr;
+		mach_port_t port = m_semaphoreServiceInfo->port;
+
+		while (m_semaphoreServiceInfo)
+		{
+			request_msg_t req;
+			memset(&req, 0, sizeof(req));
+			kr = mach_msg(&req.header, MACH_RCV_MSG, 0, sizeof(req), port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+			if (kr != KERN_SUCCESS)
+				break;
+			UBA_ASSERTF(kr == KERN_SUCCESS, "ERR: %u", kr);
+			
+			reply_msg_t rep;
+			memset(&rep, 0, sizeof(rep));
+			rep.header.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0) | MACH_MSGH_BITS_COMPLEX;
+			rep.header.msgh_size = sizeof(rep);
+			rep.header.msgh_remote_port = req.header.msgh_remote_port; // destination is child's reply port
+			rep.header.msgh_local_port  = MACH_PORT_NULL;
+			rep.body.msgh_descriptor_count = 3;
+
+			//printf("GOT REQUEST FOR PID %u\n", req.pid);
+
+			SCOPED_FUTEX_READ(m_processesLock, plock);
+			auto findIt = m_processes.find(req.pid);
+			if (findIt == m_processes.end())
+				continue;
+			ProcessImpl& proc = *(ProcessImpl*)findIt->second.m_process;
+
+			rep.sem_desc[0].name        = proc.m_cancelEvent.GetHandle();
+			rep.sem_desc[0].disposition = MACH_MSG_TYPE_COPY_SEND;
+			rep.sem_desc[0].type        = MACH_MSG_PORT_DESCRIPTOR;
+			rep.sem_desc[1].name        = proc.m_writeEvent.GetHandle();
+			rep.sem_desc[1].disposition = MACH_MSG_TYPE_COPY_SEND;
+			rep.sem_desc[1].type        = MACH_MSG_PORT_DESCRIPTOR;
+			rep.sem_desc[2].name        = proc.m_readEvent.GetHandle();
+			rep.sem_desc[2].disposition = MACH_MSG_TYPE_COPY_SEND;
+			rep.sem_desc[2].type        = MACH_MSG_PORT_DESCRIPTOR;
+
+			//printf("SENDING HANDLES FOR PID %u\n", req.pid);
+
+			kr = mach_msg(&rep.header, MACH_SEND_MSG, rep.header.msgh_size, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+			if (kr != KERN_SUCCESS)
+				break;
+			UBA_ASSERTF(kr == KERN_SUCCESS, "ERR: %u", kr);
+		}
+		//printf("EXITED SEMA SERVICE\n");
+	}
+#endif
 
 	void GenerateNameForProcess(StringBufferBase& out, const tchar* arguments, u32 counterSuffix)
 	{

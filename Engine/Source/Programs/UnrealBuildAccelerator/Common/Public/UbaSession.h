@@ -9,6 +9,7 @@
 #include "UbaFileMapping.h"
 #include "UbaProcessHandle.h"
 #include "UbaProcessStartInfo.h"
+#include "UbaProtocol.h"
 #include "UbaRootPaths.h"
 #include "UbaSessionCreateInfo.h"
 #include "UbaStats.h"
@@ -356,6 +357,17 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		Futex m_isX64ApplicationLock;
 		UnorderedMap<TString, bool> m_isX64Application;
+		#endif
+
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		u32 GetSessionId();
+		void StartSemaphoreService();
+		void StopSemaphoreService();
+		void ThreadSemaphoreService();
+		u32 m_sessionId;
+		struct SemaphoreServiceInfo;
+		Thread m_semaphoreServiceThread;
+		SemaphoreServiceInfo* m_semaphoreServiceInfo;
 		#endif
 
 		VolumeCache m_volumeCache;

@@ -2168,6 +2168,10 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 	StringBuffer<32> rulesStr;
 	StringBuffer<512> logFile;
 
+	#if UBA_USE_NATIVE_MAC_SEMAPHORES
+	StringBuffer<64> pidVar;
+	#endif
+	
 	{
 		TimerScope ts(g_stats.createProcess);
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
@@ -2211,6 +2215,10 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 
 		realApplication = reader.ReadString();
 
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		pidVar.Append("UBA_PID=").AppendValue(reader.ReadU32());
+		#endif
+
 		comIdVar.Append("UBA_COMID=").AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
 
 		logFile.Append("UBA_LOGFILE=");
@@ -2229,6 +2237,11 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		envvars.push_back(rulesStr.data);
 		envvars.push_back(logFile.data);
 		//envvars.push_back("LD_DEBUG=bindings");
+
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		envvars.push_back(pidVar.data);
+		#endif
+		
 		envvars.push_back(nullptr);
 	}
 

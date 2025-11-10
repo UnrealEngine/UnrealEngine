@@ -2,6 +2,7 @@
 
 #include "UbaEvent.h"
 #include "UbaPlatform.h"
+#include "UbaProtocol.h"
 #include "UbaStringBuffer.h"
 #include "UbaSynchronization.h"
 
@@ -9,6 +10,11 @@
 #include <sys/time.h>
 #include <new>
 #include <semaphore.h>
+#endif
+
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+#include <mach/mach.h>
+#include <mach/semaphore.h>
 #endif
 
 #define UBA_TEST_WAIT_QUALITY 0
@@ -19,14 +25,16 @@ namespace uba
 
 	u64 GetMonoticTimeNs();
 
-	inline u64 ToNanoSeconds(const struct timespec& ts)
+	template<typename Timespec>
+	inline u64 ToNanoSeconds(const Timespec& ts)
 	{
 		return u64(ts.tv_sec)*1'000'000'000 + ts.tv_nsec;
 	}
 
-	inline struct timespec ToTimeSpecFromNano(u64 nanoSeconds)
+	template<typename Timespec>
+	inline Timespec ToTimeSpecFromNano(u64 nanoSeconds)
 	{
-		struct timespec ts;
+		Timespec ts;
 		ts.tv_sec = nanoSeconds / 1'000'000'000;
 		ts.tv_nsec = nanoSeconds % 1'000'000'000;
 		return ts;
@@ -227,15 +235,15 @@ namespace uba
 					}
 					else  // timed wait.
 					{
-#if PLATFORM_MAC
-						struct timespec timeout = ToTimeSpecFromNano(timeoutNs);
+						#if PLATFORM_MAC
+						auto timeout = ToTimeSpecFromNano<timespec>(timeoutNs);
 						int rc = pthread_cond_timedwait_relative_np(&m_condition, &m_mutex, &timeout); // unlocks Mutex while blocking...
 						UBA_ASSERTF((rc == 0) || (rc == ETIMEDOUT), "pthread_cond_timedwait_relative_np failed"); (void)rc;
-#else
-						struct timespec timeout = ToTimeSpecFromNano(startTimeNs + timeoutNs);
+						#else
+						auto timeout = ToTimeSpecFromNano<timespec>(startTimeNs + timeoutNs);
 						int rc = pthread_cond_timedwait(&m_condition, &m_mutex, &timeout); // unlocks Mutex while blocking...
 						UBA_ASSERTF((rc == 0) || (rc == ETIMEDOUT), "pthread_cond_timedwait failed"); (void)rc;
-#endif
+						#endif
 						#if UBA_TEST_WAIT_QUALITY
 						++loop;
 						#endif
@@ -292,14 +300,31 @@ namespace uba
 	public:
 		~SemaphoreEvent()
 		{
-			if (m_snd)
-				Destroy();
+			Destroy();
 		}
 
-		bool Create(const tchar* name, bool isOwner)
+		bool Create(StringView name, bool isOwner)
 		{
-			UBA_ASSERT(!m_snd);
-
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+			UBA_ASSERT(!m_sem && !m_isOwner);
+			if (isOwner)
+			{
+				kern_return_t kr;
+				kr = semaphore_create(mach_task_self(), &m_sem, SYNC_POLICY_FIFO, 0);
+				UBA_ASSERT(kr == KERN_SUCCESS);
+				mach_port_insert_right(mach_task_self(), m_sem, m_sem, MACH_MSG_TYPE_MAKE_SEND);
+				m_isOwner = true;
+				//printf("CREATE OWNER WITH %u\n", m_sem);
+			}
+			else
+			{
+				u64 sem;
+				Parse(sem, name.data, name.count);
+				m_sem = (semaphore_t)sem;
+				//printf("CREATE CLIENT WITH %u\n", m_sem);
+			}
+#else
+			UBA_ASSERT(!m_snd && !m_isOwner);
 			StringBuffer<> n1(name);
 			StringBuffer<> n2(name);
 			n1.Append(TCV("_cl"));
@@ -315,26 +340,34 @@ namespace uba
 				flags |= O_CREAT;
 				sndName = n2.data;
 				rvcName = n1.data;
-				m_name = strdup(name);
+				m_name = TStrdup(name.data);
 				m_isOwner = true;
 			};
 
 			m_snd = sem_open(sndName, flags, mode, 0);
-			m_rsv = sem_open(rvcName, flags, mode, 0);
+			m_rcv = sem_open(rvcName, flags, mode, 0);
 
 			UBA_ASSERTF(m_snd != SEM_FAILED, "sem_open failed");
-			UBA_ASSERTF(m_rsv != SEM_FAILED, "sem_open failed");
-
+			UBA_ASSERTF(m_rcv != SEM_FAILED, "sem_open failed");
+#endif
 			return true;
 		}
 
 		void Destroy()
 		{
-			sem_close((sem_t*)m_snd);
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+			if (!m_sem)
+				return;
+			if (m_isOwner)
+				semaphore_destroy(mach_task_self(), m_sem);
+#else
+			if (!m_snd)
+				return;
+			sem_close(m_snd);
 			m_snd = nullptr;
 
-			sem_close((sem_t*)m_rsv);
-			m_rsv = nullptr;
+			sem_close(m_rcv);
+			m_rcv = nullptr;
 
 			if (m_isOwner)
 			{
@@ -347,20 +380,32 @@ namespace uba
 				free(m_name);
 				m_isOwner = false;
 			}
+#endif
 		}
 
 		void Set()
 		{
-			if (!sem_post((sem_t*)m_snd))
+			#if UBA_USE_NATIVE_MAC_SEMAPHORES
+			semaphore_signal(m_sem);
+			#else
+			if (!sem_post(m_snd))
 				return;
 			UBA_ASSERTF(false, "sem_post failed");
+			#endif
 		}
 
 		bool IsSet(u32 timeoutMs = ~0u)
 		{
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+			if (timeoutMs == ~0u)
+				return semaphore_wait(m_sem) == KERN_SUCCESS;
+			mach_timespec_t ts = ToTimeSpecFromNano<mach_timespec_t>(u64(timeoutMs) * 1'000'000);
+			kern_return_t kr = semaphore_timedwait(m_sem, ts);
+			return kr == KERN_SUCCESS;
+#else
 			if (timeoutMs == ~0u)
 			{
-				while (sem_wait((sem_t*)m_rsv) == -1)
+				while (sem_wait(m_rcv) == -1)
 				{
 					if (errno == EINTR)
 						continue;
@@ -377,8 +422,8 @@ namespace uba
 			u64 absTimeNano = ToNanoSeconds(now) + timeoutNs;
 
 			#if PLATFORM_LINUX
-			struct timespec absTime = ToTimeSpecFromNano(absTimeNano);
-			while (sem_timedwait((sem_t*)m_rsv, &absTime) == -1)
+			auto absTime = ToTimeSpecFromNano<timespec>(absTimeNano);
+			while (sem_timedwait(m_rcv, &absTime) == -1)
 			{
 				if (errno == EINTR)
 					continue;
@@ -389,23 +434,38 @@ namespace uba
 			#else
 			while (true)
 			{
-				if (sem_trywait((sem_t*)m_rsv) == 0)
+				if (sem_trywait(m_rcv) == 0)
 					return true;
-				Sleep(1);
-				clock_gettime(CLOCK_REALTIME, &now);
 				if (ToNanoSeconds(now) > absTimeNano)
 					return false;
+				usleep(1);
+				clock_gettime(CLOCK_REALTIME, &now);
 			}
 			#endif
 			return true;
+#endif
+		}
+
+		void ToString(StringBufferBase& out)
+		{
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+			out.AppendValue(m_sem);
+#else
+			out.Append(m_name);
+#endif
 		}
 
 	private:
 		u8 m_dummy; // This is to map into SharedEvent under the hood
-		void* m_snd = nullptr;
-		void* m_rsv = nullptr;
-		tchar* m_name = nullptr;
 		bool m_isOwner = false;
+
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		semaphore_t m_sem = MACH_PORT_NULL;
+#else
+		sem_t* m_snd = nullptr;
+		sem_t* m_rcv = nullptr;
+		tchar* m_name = nullptr;
+#endif
 	};
 
 #else
@@ -538,7 +598,7 @@ namespace uba
 		return ((EventImpl&)m_data).Create(manualReset, true);
 	}
 
-	bool SharedEvent::Create(const tchar* name, bool isOwner)
+	bool SharedEvent::Create(StringView name, bool isOwner)
 	{
 		UBA_ASSERT(*((u8*)m_data) == 0);
 		new (m_data) SemaphoreEvent();
@@ -590,5 +650,12 @@ namespace uba
 	{
 		return *((u8*)m_data) == 2;
 	}
+
+	void SharedEvent::ToString(StringBufferBase& out)
+	{
+		UBA_ASSERT(IsSemaphore());
+		((SemaphoreEvent&)m_data).ToString(out);
+	}
+
 #endif
 }

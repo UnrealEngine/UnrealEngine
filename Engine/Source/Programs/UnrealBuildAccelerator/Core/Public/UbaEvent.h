@@ -6,6 +6,9 @@
 
 namespace uba
 {
+	class StringBufferBase;
+	struct StringView;
+
 	class Event
 	{
 	public:
@@ -32,11 +35,12 @@ namespace uba
 		SharedEvent();
 		~SharedEvent();
 		bool Create(bool manualReset);
-		bool Create(const tchar* name, bool isOwner);
+		bool Create(StringView name, bool isOwner);
 		void Destroy();
 		void Set();
 		bool IsSet(u32 timeOutMs = ~0u);
 		bool IsSemaphore();
+		void ToString(StringBufferBase& out);
 	private:
 		#if PLATFORM_MAC || defined(__aarch64__)
 		u64 m_data[16];
