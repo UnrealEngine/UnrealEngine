@@ -123,11 +123,14 @@ void FCharacterDefaultInputs::Interpolate(const FMoverDataStructBase& From, cons
 {
 	const FCharacterDefaultInputs& TypedFrom = static_cast<const FCharacterDefaultInputs&>(From);
 	const FCharacterDefaultInputs& TypedTo = static_cast<const FCharacterDefaultInputs&>(To);
-	
-	// Note, this ignores movement base as this is not used by the physics mover
-	const FCharacterDefaultInputs* ClosestInputs = Pct < 0.5f ? &TypedFrom : &TypedTo;
-	bIsJumpJustPressed = ClosestInputs->bIsJumpJustPressed;
+
+	const FCharacterDefaultInputs* ClosestInputs = Pct + UE_SMALL_NUMBER < 0.5f ? &TypedFrom : &TypedTo;
+
+	// Set bIsJumpJustPressed if previous input was not jumping while next input is jumping but not just pressed (just pressed needs to have happened between the two inputs)
+	bIsJumpJustPressed = (!TypedFrom.bIsJumpJustPressed && !TypedFrom.bIsJumpPressed) && (!ClosestInputs->bIsJumpJustPressed && ClosestInputs->bIsJumpPressed);
 	bIsJumpPressed = ClosestInputs->bIsJumpPressed;
+
+	// Note, this ignores movement base as this is not used by the physics mover
 	SuggestedMovementMode = ClosestInputs->SuggestedMovementMode;
 
 	SetMoveInput(ClosestInputs->GetMoveInputType(), FMath::Lerp(TypedFrom.GetMoveInput(), TypedTo.GetMoveInput(), Pct));
@@ -153,9 +156,6 @@ void FCharacterDefaultInputs::Decay(float DecayAmount)
 	DecayAmount *= CharacterDefaultInputsDecayAmountMultiplier;
 
 	MoveInput *= (1.0f - DecayAmount);
-
-	// Single use inputs
-	bIsJumpJustPressed = FMath::IsNearlyZero(DecayAmount) ? bIsJumpJustPressed : false;
 }
 
 // FMoverDefaultSyncState //////////////////////////////////////////////////////////////

@@ -2036,6 +2036,9 @@ private:
 	// Send last N number of states each replication call
 	uint16 StatesToNetwork = 1;
 
+	// Store input frame that was applied from the input history, used for simulated proxies which apply inputs "too late"
+	int32 LastInputFrameApplied = -1;
+
 	// Properties for dynamic scaling of buffered inputs
 	float InputBufferAverageMs = 90.0;
 	float InputBufferTargetSizeMs = 90.0;
