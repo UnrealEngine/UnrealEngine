@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaBinaryReaderWriter.h"
+#include "UbaDefinitions.h"
 #include "UbaDetoursShared.h"
 #include "UbaEvent.h"
-#include "UbaProtocol.h"
 #include "UbaProcessStats.h"
 #include <dlfcn.h>
 #if PLATFORM_LINUX
