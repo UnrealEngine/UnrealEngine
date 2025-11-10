@@ -43,6 +43,10 @@ public:
 	void PlaySelectedPage() const;
 	bool CanPlaySelectedPage() const;
 
+	/** Requests load of the selected pages that are able to play in program */
+	bool CanLoadSelectedPages() const;
+	void LoadSelectedPages() const;
+
 	bool CanUpdateValuesOnSelectedPage() const;
 	void UpdateValuesOnSelectedPage();
 	
@@ -77,6 +81,7 @@ private:
 	TArray<int32> GetPagesToTakeOut(bool bInForce) const;
 	TArray<int32> GetPagesToContinue() const;
 	TArray<int32> GetPagesToUpdate() const;
+	TArray<int32> GetPagesToLoad() const;
 	int32 GetPageIdToTakeNext() const;
 
 protected:

@@ -114,6 +114,12 @@ void FAvaRundownCommands::RegisterCommands()
 		, EUserInterfaceActionType::Button
 		, FInputChord(EModifierKey::Shift, EKeys::Enter));
 
+	UI_COMMAND(LoadPage
+		, "Load Page"
+		, "Loads the selected pages for play in their respective channels"
+		, EUserInterfaceActionType::Button
+		, FInputChord());
+
 	UI_COMMAND(UpdateValues
 		, "Update Values"
 		, "Update Values of the Selected Page displayed in the selected channel"

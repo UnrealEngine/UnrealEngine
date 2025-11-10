@@ -118120,6 +118120,7 @@
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Icons/MediaIcons/ChannelTypePreview.svg" Hash="34990e30c4a785f22c2bf01f0c66580890921505" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Icons/MediaIcons/ChannelTypeProgram.svg" Hash="a9e18ebdb59d828c60cf658ebff04e3369d9ddd1" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Icons/MediaIcons/Continue.svg" Hash="905cd3536c7f58375e61aecb7b84ad6ff3c43768" />
+    <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Icons/MediaIcons/LoadPage.svg" Hash="88c4d2193310768436c2090a8b16d2640450906d" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Icons/MediaIcons/MediaOutput.png" Hash="0ed87fcc09e7c302c7235f15678e53d242e855ef" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Icons/MediaIcons/MediaOutputError.svg" Hash="1f0f58cf7203b876b405e94428bf364e71654d70" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Icons/MediaIcons/MediaOutputIdle.svg" Hash="3c84ce479013b0bb452dc0ba84bac9aa27c9c07b" />

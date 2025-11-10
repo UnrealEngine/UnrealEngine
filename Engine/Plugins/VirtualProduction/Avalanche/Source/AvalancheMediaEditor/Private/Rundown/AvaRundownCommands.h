@@ -37,6 +37,7 @@ public:
 
 	/** Show Control / Rundown Commands */
 	TSharedPtr<FUICommandInfo> Play;
+	TSharedPtr<FUICommandInfo> LoadPage;
 	TSharedPtr<FUICommandInfo> UpdateValues;
 	TSharedPtr<FUICommandInfo> Stop;
 	TSharedPtr<FUICommandInfo> ForceStop;
