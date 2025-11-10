@@ -23,7 +23,7 @@ namespace uba
 		bool IsSet(u32 timeOutMs = ~0u);
 		void* GetHandle();
 	private:
-		struct EventImpl* m_impl = nullptr;
+		void* m_impl = nullptr;
 		Event(const Event&) = delete;
 		void operator=(const Event&) = delete;
 	};
