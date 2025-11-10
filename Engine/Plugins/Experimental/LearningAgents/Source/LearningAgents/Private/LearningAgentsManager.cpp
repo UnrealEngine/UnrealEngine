@@ -486,13 +486,22 @@ void ULearningAgentsManager::AddListener(ULearningAgentsManagerListener* Listene
 {
 	Listeners.Add(Listener);
 	OnEventAgentIds = OccupiedAgentIds;
-	Listener->OnAgentsAdded(OnEventAgentIds);
+	
+	if (!OnEventAgentIds.IsEmpty())
+	{
+		Listener->OnAgentsAdded(OnEventAgentIds);
+	}
 }
 
 void ULearningAgentsManager::RemoveListener(ULearningAgentsManagerListener* Listener)
 {
 	OnEventAgentIds = OccupiedAgentIds;
-	Listener->OnAgentsRemoved(OnEventAgentIds);
+	
+	if (!OnEventAgentIds.IsEmpty())
+	{
+		Listener->OnAgentsRemoved(OnEventAgentIds);
+	}
+
 	Listeners.Remove(Listener);
 }
 
