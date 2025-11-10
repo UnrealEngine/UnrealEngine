@@ -27,11 +27,13 @@ public:
 		, _SectionLinks()
 		, _AlwaysShowRecentList(false)
 		, _RecentProjectList(SNullWidget::NullWidget)
+		, _UnrealLogoBrush(nullptr)
 	{}
 		SLATE_ARGUMENT(TArray<FHomeScreenResourceCommunityEntry>, ResourceCommunityEntries)
 		SLATE_ARGUMENT(FHomeScreenSectionToLinkMap, SectionLinks)
 		SLATE_ARGUMENT(bool, AlwaysShowRecentList)
 		SLATE_ARGUMENT(TSharedRef<SWidget>, RecentProjectList)
+		SLATE_ARGUMENT(const FSlateBrush*, UnrealLogoBrush)
 	SLATE_END_ARGS()
 
 	SHomeScreen();

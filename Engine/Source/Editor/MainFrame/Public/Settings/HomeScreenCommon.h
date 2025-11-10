@@ -56,6 +56,7 @@ struct FHomeScreenWidgetSettings
 	FHomeScreenWidgetSettings()
 		: bAlwaysShowRecentList(false)
 		, RecentProjectListWidget(SNullWidget::NullWidget)
+		, UnrealLogoBrush(nullptr)
 	{
 	}
 
@@ -79,4 +80,9 @@ struct FHomeScreenWidgetSettings
 	 * Widget displaying the recent project list.
 	 */
 	TSharedRef<SWidget> RecentProjectListWidget;
+
+	/**
+	 * Brush representing the icon for the Unreal Logo.
+	 */
+	const FSlateBrush* UnrealLogoBrush;
 };

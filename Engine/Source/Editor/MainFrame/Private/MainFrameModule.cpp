@@ -174,6 +174,7 @@ namespace HomeScreenHelper
 		HomeScreenWidgetSettings.SectionLinks = GetUESectionLinks();
 		HomeScreenWidgetSettings.bAlwaysShowRecentList = false;
 		HomeScreenWidgetSettings.RecentProjectListWidget = GetRecentProjectListWidget();
+		HomeScreenWidgetSettings.UnrealLogoBrush = FAppStyle::GetBrush("HomeScreen.UnrealLogo");
 		return HomeScreenWidgetSettings;
 	}
 }
@@ -1175,7 +1176,8 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SD
 		.SectionLinks(InSettings.SectionLinks)
 		.ResourceCommunityEntries(InSettings.ResourcesEntries)
 		.AlwaysShowRecentList(InSettings.bAlwaysShowRecentList)
-		.RecentProjectList(InSettings.RecentProjectListWidget);
+		.RecentProjectList(InSettings.RecentProjectListWidget)
+		.UnrealLogoBrush(InSettings.UnrealLogoBrush);
 }
 
 void FMainFrameModule::HandleCodeAccessorOpenFileFailed(const FString& Filename)

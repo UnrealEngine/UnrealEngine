@@ -179,7 +179,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 					.Padding(0.f, 32.f)
 					[
 						SNew(SImage)
-						.Image(FAppStyle::GetBrush("HomeScreen.UnrealLogo"))
+						.Image(InArgs._UnrealLogoBrush)
 					]
 
 					// Create and MyFolder Buttons
