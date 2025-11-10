@@ -10,6 +10,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraphFactory.h"
+#include "Graph/RigUnit_AnimNextTraitStack.h"
+#include "RigVMFunctions/Simulation/RigVMFunction_Accumulate.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Math/Vector2D.h"
 
@@ -82,7 +84,7 @@ TEST_CLASS(FAnimNextAnimationGraphTests, "Animation.UAF.Functional")
 			.Then(TEXT("Create an AccumulateLerp Transform node"), [&]()
 			{
 				TArray<UEdGraphPin*> FromPins;
-				UEdGraphNode* AccumulateLerpTransformNode = UAFTestsUtilities::AddUnitNode(ParentGraph, "/Script/RigVM.RigVMFunction_AccumulateTransformLerp", FromPins, FVector2f(-525.0f, 125.0f));
+				UEdGraphNode* AccumulateLerpTransformNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigVMFunction_AccumulateTransformLerp::StaticStruct()->GetPathName(), FromPins, FVector2f(-525.0f, 125.0f));
 				ASSERT_THAT(IsNotNull(AccumulateLerpTransformNode));
 			})
 			.Then(TEXT("Create a bool Variable"), [&]()
@@ -184,7 +186,7 @@ protected:
 		TestRunner->AddExpectedError("Base Trait Data is Invalid. Please, select a new Base Trait.", EAutomationExpectedErrorFlags::Contains, -1);
 		
 		TArray<UEdGraphPin*> FromPins;
-		UEdGraphNode* TraitStackNode = UAFTestsUtilities::AddUnitNode(ParentGraph, "/Script/AnimNextAnimGraph.RigUnit_AnimNextTraitStack", FromPins, FVector2f(0.0f, 0.0f));
+		UEdGraphNode* TraitStackNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextTraitStack::StaticStruct()->GetPathName(), FromPins, FVector2f(0.0f, 0.0f), "/Script/UAFAnimGraphUncookedOnly.AnimNextTraitStackUnitNode");
 		ASSERT_THAT(IsNotNull(TraitStackNode));
 		ASSERT_THAT(IsNotNull(ControllerGraph->FindNodeByName(FName(TraitStackNodeName))));	
 	}

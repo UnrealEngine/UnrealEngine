@@ -10,6 +10,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
+#include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
+#include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Math/Vector2D.h"
 #include "AssetToolsModule.h"
@@ -70,7 +72,7 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsNotNull(ParentGraph));
 				
 				TArray<UEdGraphPin*> FromPins;
-				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, "/Script/AnimNext.RigUnit_AnimNextWriteSkeletalMeshComponentPose", FromPins, FVector2f(250.0f, 135.0f));
+				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextWriteSkeletalMeshComponentPose::StaticStruct()->GetPathName(), FromPins, FVector2f(250.0f, 135.0f));
 				ASSERT_THAT(IsNotNull(WritePoseNode));
 			})
 			.Then(TEXT("Create a bool Variable"), [&]()
@@ -157,13 +159,13 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsNotNull(ParentGraph));	
 				
 				TArray<UEdGraphPin*> FromPins;
-				RunGraphNode = UAFTestsUtilities::AddUnitNode(ParentGraph, "/Script/AnimNextAnimGraph.RigUnit_AnimNextRunAnimationGraph_v2", FromPins, FVector2f(64.0f, 16.0f));
+				RunGraphNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextRunAnimationGraph_v2::StaticStruct()->GetPathName(), FromPins, FVector2f(64.0f, 16.0f));
 				ASSERT_THAT(IsNotNull(RunGraphNode));
 			})
 			.Then(TEXT("Create a Write Pose node"), [&]()
 			{
 				TArray<UEdGraphPin*> FromPins;
-				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, "/Script/AnimNext.RigUnit_AnimNextWriteSkeletalMeshComponentPose", FromPins, FVector2f(336.0f, 0.0f));
+				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextWriteSkeletalMeshComponentPose::StaticStruct()->GetPathName(), FromPins, FVector2f(336.0f, 0.0f));
 				ASSERT_THAT(IsNotNull(WritePoseNode));
 			})
 			.Then(TEXT("Add link from PrePhysics node Execute pin to Run Graph node Execute pin"), [&]()
@@ -222,13 +224,13 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsNotNull(ParentGraph));	
 				
 				TArray<UEdGraphPin*> FromPins;
-				RunGraphNode = UAFTestsUtilities::AddUnitNode(ParentGraph, "/Script/AnimNextAnimGraph.RigUnit_AnimNextRunAnimationGraph_v2", FromPins, FVector2f(64.0f, 16.0f));
+				RunGraphNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextRunAnimationGraph_v2::StaticStruct()->GetPathName(), FromPins, FVector2f(64.0f, 16.0f));
 				ASSERT_THAT(IsNotNull(RunGraphNode));
 			})
 			.Then(TEXT("Create a Write Pose node"), [&]()
 			{
 				TArray<UEdGraphPin*> FromPins;
-				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, "/Script/AnimNext.RigUnit_AnimNextWriteSkeletalMeshComponentPose", FromPins, FVector2f(336.0f, 0.0f));
+				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextWriteSkeletalMeshComponentPose::StaticStruct()->GetPathName(), FromPins, FVector2f(336.0f, 0.0f));
 				ASSERT_THAT(IsNotNull(WritePoseNode));
 			})
 			.Then(TEXT("Add link from PrePhysics node Execute pin to Run Graph node Execute pin"), [&]()

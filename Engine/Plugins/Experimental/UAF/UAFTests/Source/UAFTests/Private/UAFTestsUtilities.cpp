@@ -27,7 +27,7 @@ namespace UAFTestsUtilities
 		return InFactory->FactoryCreateNew(InClass, NewPackage, NewPackageName, RF_Public | RF_Standalone, NULL, GWarn);
 	}
 
-	UEdGraphNode* AddUnitNode(UEdGraph* InParentGraph, const FString& InScriptStructPath, TArray<UEdGraphPin*>& InFromPins, const FVector2f& InRigUnitLocation)
+	UEdGraphNode* AddUnitNode(UEdGraph* InParentGraph, const FString& InScriptStructPath, TArray<UEdGraphPin*>& InFromPins, const FVector2f& InRigUnitLocation, const FString& InUnitNodeClassPath)
 	{		
 		if (!InParentGraph)
 		{
@@ -39,7 +39,22 @@ namespace UAFTestsUtilities
 		FText Category = NSLOCTEXT("Category", "Category", "Category");
 		FText MenuDesc = NSLOCTEXT("Menu_Desc", "MenuDesc", "Menu Desc");
 		FText ToolTip = NSLOCTEXT("Tool_Tip", "ToolTip", "Tool Tip");
-		TSharedPtr<FAnimNextSchemaAction_RigUnit> RigUnitAction = MakeShared<FAnimNextSchemaAction_RigUnit>(URigVMUnitNode::StaticClass(), ScriptStruct, Category, MenuDesc, ToolTip);
+		
+		UClass* UnitNodeClass = nullptr;
+		if (InUnitNodeClassPath.IsEmpty())
+		{
+			UnitNodeClass = URigVMUnitNode::StaticClass();
+		}
+		else
+		{
+			UnitNodeClass = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UClass>(InUnitNodeClassPath);
+		}
+		
+		TSharedPtr<FAnimNextSchemaAction_RigUnit> RigUnitAction = MakeShared<FAnimNextSchemaAction_RigUnit>(UnitNodeClass,
+																											ScriptStruct,
+																											Category,
+																											MenuDesc,
+																											ToolTip);
 
 		return RigUnitAction->PerformAction(InParentGraph, InFromPins, InRigUnitLocation);
 	}

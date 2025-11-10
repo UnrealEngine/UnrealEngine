@@ -32,9 +32,10 @@ namespace UAFTestsUtilities
 	 * @param InScriptStructPath:  Path to the script struct.
 	 * @param InFromPins:  Pin to wire from.
 	 * @param InRigUnitLocation:  Location of the RigUnit node on the graph.
+	 * @param InUnitNodeClassPath:  Path to the unit node class path, optional
 	 * @return A pointer to the RigUnit node instance, or nullptr otherwise.
 	 */
-	UEdGraphNode* AddUnitNode(UEdGraph* InParentGraph, const FString& InScriptStructPath, TArray<UEdGraphPin*>& InFromPins, const FVector2f& InRigUnitLocation);
+	UEdGraphNode* AddUnitNode(UEdGraph* InParentGraph, const FString& InScriptStructPath, TArray<UEdGraphPin*>& InFromPins, const FVector2f& InRigUnitLocation, const FString& InUnitNodeClassPath = TEXT(""));
 
 	/**
 	 * Adds a new function node instance to the AnimNext Asset specified.
