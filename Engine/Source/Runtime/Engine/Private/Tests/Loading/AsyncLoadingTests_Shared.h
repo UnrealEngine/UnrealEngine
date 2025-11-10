@@ -21,6 +21,9 @@ public:
 	UPROPERTY()
 	TObjectPtr<UObject> HardReference;
 
+	UPROPERTY()
+	TObjectPtr<UObject> HardReference2;
+
 	// Those delegates allow to easily change behavior between tests
 	// Avoid using thread-safe delegates since calling them currently is an exclusive lock and can cause deadlocks in the test when serialize is multithreaded.
 	// Registration to these delegates happens safely when the test begins before threads are involved.
@@ -88,14 +91,18 @@ public:
 	static constexpr const TCHAR* ObjectPath2 = TEXT("/Engine/LoadingTestsScope_Package2.TestObject");
 	static constexpr const TCHAR* PackagePath3 = TEXT("/Engine/LoadingTestsScope_Package3");
 	static constexpr const TCHAR* ObjectPath3 = TEXT("/Engine/LoadingTestsScope_Package3.TestObject");
+	static constexpr const TCHAR* PackagePath4 = TEXT("/Engine/LoadingTestsScope_Package4");
+	static constexpr const TCHAR* ObjectPath4 = TEXT("/Engine/LoadingTestsScope_Package4.TestObject");
 
 	UPackage* Package1 = nullptr;
 	UPackage* Package2 = nullptr;
 	UPackage* Package3 = nullptr;
+	UPackage* Package4 = nullptr;
 
 	UAsyncLoadingTests_Shared* Object1 = nullptr;
 	UAsyncLoadingTests_Shared* Object2 = nullptr;
 	UAsyncLoadingTests_Shared* Object3 = nullptr;
+	UAsyncLoadingTests_Shared* Object4 = nullptr;
 
 	UPackage* CreatePackage()
 	{

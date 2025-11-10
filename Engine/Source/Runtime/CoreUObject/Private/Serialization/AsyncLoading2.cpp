@@ -29,6 +29,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "Misc/ReverseIterate.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/SoftObjectPath.h"
@@ -4145,15 +4146,23 @@ private:
 	EAsyncLoadingResult::Type	LoadStatus = EAsyncLoadingResult::Succeeded;
 	/** True if this package was created by this async package */
 	bool						bCreatedLinkerRoot = false;
-	/** List of all request handles. */
-	TArray<int32> RequestIDs;
 
 	UE::FMutex ConstructedObjectsMutex;
 	/** List of ConstructedObjects = Exports + UPackage + ObjectsCreatedFromExports */
 	TArray<UObject*> ConstructedObjects;
+
+	typedef TArray<int32, TInlineAllocator<1>> FRequestIDs;
+	/** List of all request handles. */
+	FRequestIDs RequestIDs;
+
 	/** Detects if the constructed objects are improperly accessed by different threads at the same time. */
 	UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(ConstructedObjectsAccessDetector);
 	TArray<FExternalReadCallback> ExternalReadDependencies;
+
+	// The fields below are only valid until the package is marked as completed
+
+	/** List of all request ids which caused the import of this package. */
+	FRequestIDs ImportRequestIDs;
 	/** Callbacks called when we finished loading this package */
 	TArray<TUniquePtr<FLoadPackageAsyncDelegate>, TInlineAllocator<2>> CompletionCallbacks;
 	/** Callbacks called for the different loading phase of this package */
@@ -4468,9 +4477,10 @@ private:
 		EAsyncLoadingResult::Type Result = EAsyncLoadingResult::Succeeded;
 		UPackage* UPackage = nullptr;
 		FAsyncPackage2* AsyncPackage = nullptr;
+		FAsyncPackage2::FRequestIDs RequestIDs;
 		TArray<TUniquePtr<FLoadPackageAsyncDelegate>, TInlineAllocator<2>> CompletionCallbacks;
 		TArray<TSharedPtr<FLoadPackageAsyncProgressDelegate>, TInlineAllocator<2>> ProgressCallbacks;
-		TArray<int32, TInlineAllocator<2>> RequestIDs;
+		FAsyncPackage2::FRequestIDs ImportRequestIDs;
 
 		static FCompletedPackageRequest FromUnreslovedPackage(
 			const FAsyncPackageDesc2& Desc,
@@ -4496,11 +4506,12 @@ private:
 				.Result = Package->GetLoadStatus(),
 				.UPackage = Package->LinkerRoot,
 				.AsyncPackage = Package,
+				.RequestIDs = Package->RequestIDs, // must be a copy as this array is accessed after the package marked as completed
 				.CompletionCallbacks = MoveTemp(Package->CompletionCallbacks),
-				.ProgressCallbacks = MoveTemp(Package->ProgressCallbacks)
+				.ProgressCallbacks = MoveTemp(Package->ProgressCallbacks),
+				.ImportRequestIDs = MoveTemp(Package->ImportRequestIDs)
 			};
 
-			Request.RequestIDs.Append(Package->RequestIDs);
 			return Request;
 		}
 
@@ -4870,7 +4881,7 @@ public:
 	/**
 	 * [ASYNC/GAME THREAD] Removes a request ID from the list of pending requests
 	 */
-	void RemovePendingRequests(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> RequestIDs)
+	void RemovePendingRequests(FAsyncLoadingThreadState2& ThreadState, const FAsyncPackage2::FRequestIDs& RequestIDs)
 	{
 		int32 RemovedCount = 0;
 		{
@@ -5178,6 +5189,7 @@ private:
 	*/
 	EAsyncPackageState::Type ProcessLoadedPackagesFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool& bDidSomething, TConstArrayView<int32> FlushRequestIDs = {});
 
+	void GatherCompletedPackagesToFlush(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> FlushRequestIDs, TArray<FCompletedPackageRequest>& OutRequestsToProcess);
 	void IncludePackageInSyncLoadContextRecursive(FAsyncLoadingThreadState2& ThreadState, uint64 ContextId, FAsyncPackage2* Package);
 	void UpdateSyncLoadContext(FAsyncLoadingThreadState2& ThreadState, bool bAutoHandleSyncLoadContext = true);
 	void CleanupSyncLoadContext(FAsyncLoadingThreadState2& ThreadState);
@@ -5753,6 +5765,10 @@ FAsyncPackage2* FAsyncLoadingThread2::FindOrInsertPackage(FAsyncLoadingThreadSta
 				if (Desc.RequestID > 0)
 				{
 					Package->AddRequestID(ThreadState, Desc.RequestID);
+				}
+				if (ImportedByPackage)
+				{
+					Package->ImportRequestIDs.Append(ImportedByPackage->RequestIDs);
 				}
 				if (Desc.Priority > Package->Desc.Priority)
 				{
@@ -10494,22 +10510,11 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 		}
 		LocalCompletedAsyncPackages.Reset();
 
-		TArray<FCompletedPackageRequest> RequestsToProcess;
-
 		// Move CompletedPackageRequest out of the global collection to prevent it from changing from within the callbacks.
 		// If we're flushing a specific request only call callbacks for that request
-		for (int32 CompletedPackageRequestIndex = CompletedPackageRequests.Num() - 1; CompletedPackageRequestIndex >= 0; --CompletedPackageRequestIndex)
-		{
-			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[CompletedPackageRequestIndex];
-			if (FlushRequestIDs.Num() == 0
-				|| Algo::AnyOf(FlushRequestIDs, [&CompletedPackageRequest](int32 FlushRequestID) { return CompletedPackageRequest.RequestIDs.Contains(FlushRequestID); }))
-			{
-				RemovePendingRequests(ThreadState, CompletedPackageRequest.RequestIDs);
-				RequestsToProcess.Emplace(MoveTemp(CompletedPackageRequest));
-				CompletedPackageRequests.RemoveAt(CompletedPackageRequestIndex);
-				bLocalDidSomething = true;
-			}
-		}
+		TArray<FCompletedPackageRequest> RequestsToProcess;
+		GatherCompletedPackagesToFlush(ThreadState, FlushRequestIDs, RequestsToProcess);
+		bLocalDidSomething |= !!RequestsToProcess.Num();
 
 		// Call callbacks in a batch in a stack-local array after all other work has been done to handle
 		// callbacks that may call FlushAsyncLoading
@@ -10543,6 +10548,122 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 	}
 
 	return Result;
+}
+
+void FAsyncLoadingThread2::GatherCompletedPackagesToFlush(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> FlushRequestIds, TArray<FCompletedPackageRequest>& OutRequestsToProcess)
+{
+	if (CompletedPackageRequests.IsEmpty())
+	{
+		return;
+	}
+
+	if (FlushRequestIds.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GatherCompletedPackagesToFlush);
+
+		// Gather all completed packages affected by the flush request (i.e. the package being flushed
+		// and any completed imports loaded as a result). To do so, we build an adjacency list from the 
+		// CompletedRequests, and perform a depth-first sort for each package being flushed. We will append 
+		// the DFS results from each flush while maintaining a 'visited' set. This set will prevent loopiung on cycles
+		// but also allow us to prevent duplication when we first flush a package that is a sub-tree of some other package
+		// we are also going to flush later.
+		TMap<int32, int32, TInlineSetAllocator<64>>  RequestIdToCompletePackageIndex;
+		for (int32 CompletedPackageRequestIndex = 0; CompletedPackageRequestIndex < CompletedPackageRequests.Num(); ++CompletedPackageRequestIndex)
+		{
+			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[CompletedPackageRequestIndex];
+			for (int32 RequestId : CompletedPackageRequest.RequestIDs)
+			{
+				RequestIdToCompletePackageIndex.Add(RequestId, CompletedPackageRequestIndex);
+			}
+		}
+
+		// Adjacency list of completed packages
+		typedef TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<64>> FInlineIndexSet;
+		TMap<int32, FInlineIndexSet, TInlineSetAllocator<64>> IndexToImportIndices;
+		for (int32 CompletedPackageRequestIndex = 0; CompletedPackageRequestIndex < CompletedPackageRequests.Num(); ++CompletedPackageRequestIndex)
+		{
+			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[CompletedPackageRequestIndex];
+			for (int32 ImportRequestId : CompletedPackageRequest.ImportRequestIDs)
+			{
+				int32* ImportCompletedPackageRequestIndex = RequestIdToCompletePackageIndex.Find(ImportRequestId);
+				if (ImportCompletedPackageRequestIndex && *ImportCompletedPackageRequestIndex != CompletedPackageRequestIndex)
+				{
+					FInlineIndexSet& Imports = IndexToImportIndices.FindOrAdd(*ImportCompletedPackageRequestIndex);
+					Imports.Add(CompletedPackageRequestIndex);
+				}
+			}
+		}
+
+		FInlineIndexSet Visited;
+		TArray<int32, TInlineAllocator<64>> Stack;
+		TArray<int32, TInlineAllocator<64>> DFS;
+		TArray<int32, TInlineAllocator<64>> CompletedPackageIndicesToProcess;
+		// For each root (flushed) package, depth-first sort
+		for (int32 FlushRequestId : FlushRequestIds)
+		{
+			int32* CompletedPackageIndexToFlush = RequestIdToCompletePackageIndex.Find(FlushRequestId);
+			if (!CompletedPackageIndexToFlush || Visited.Contains(*CompletedPackageIndexToFlush))
+			{
+				continue;
+			}
+			Stack.Push(*CompletedPackageIndexToFlush);
+			DFS.Reset();
+			do
+			{
+				int32 CompletedPackageIndex = Stack.Pop();
+				bool bAlreadyInserted = false;
+				Visited.Add(CompletedPackageIndex, &bAlreadyInserted);
+
+				// Cycles are common in loading graphs so we must defend against them
+				if (!bAlreadyInserted)
+				{
+					DFS.Add(CompletedPackageIndex);
+				}
+
+				FInlineIndexSet* ImportIndices = IndexToImportIndices.Find(CompletedPackageIndex);
+				if (ImportIndices)
+				{
+					for (int32 ImportIndex : *ImportIndices)
+					{
+						if (!Visited.Contains(ImportIndex))
+						{
+							Stack.Push(ImportIndex);
+						}
+					}
+				}
+			} while (!Stack.IsEmpty());
+
+			for (int32 Index : ReverseIterate(DFS))
+			{
+				CompletedPackageIndicesToProcess.Add(Index);
+			}
+		}
+
+		for (int32 ProcessIndex : CompletedPackageIndicesToProcess)
+		{
+			FCompletedPackageRequest& CompletedPackageRequest = CompletedPackageRequests[ProcessIndex];
+			RemovePendingRequests(ThreadState, CompletedPackageRequest.RequestIDs);
+			OutRequestsToProcess.Push(MoveTemp(CompletedPackageRequest));
+		}
+
+		// Sort the indices to remove elements from the end of the array first 
+		// so our indices are not invalidated as we perform removes and reduce the memmoving involved
+		CompletedPackageIndicesToProcess.Sort([](int32 A, int32 B) { return A > B; });
+		for (int32 ProcessIndex : CompletedPackageIndicesToProcess)
+		{
+			CompletedPackageRequests.RemoveAt(ProcessIndex);
+		}
+	}
+	else
+	{
+		OutRequestsToProcess.Reserve(CompletedPackageRequests.Num());
+		for (FCompletedPackageRequest& CompletedPackageRequest : CompletedPackageRequests)
+		{
+			RemovePendingRequests(ThreadState, CompletedPackageRequest.RequestIDs);
+			OutRequestsToProcess.Emplace(MoveTemp(CompletedPackageRequest));
+		}
+		CompletedPackageRequests.Empty();
+	}
 }
 
 EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool bUseTimeLimit, bool bUseFullTimeLimit, double TimeLimit, TConstArrayView<int32> FlushRequestIDs, bool& bDidSomething)
@@ -11639,7 +11760,8 @@ void FAsyncPackage2::AddRequestID(FAsyncLoadingThreadState2& ThreadState, int32 
 			Desc.RequestID = Id;
 		}
 
-		RequestIDs.Add(Id);
+		// We expect the amount of aliasing to be very low so add unique to reduce memory
+		RequestIDs.AddUnique(Id);
 
 		// The Id is most likely already present because it's added as soon as the request is created.
 		AsyncLoadingThread.AddPendingRequest(Id);
@@ -12035,7 +12157,7 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 	}
 	else
 	{
-		RemovePendingRequests(ThreadState, TArrayView<int32>(&PackageDesc.RequestID, 1));
+		RemovePendingRequests(ThreadState, { PackageDesc.RequestID });
 		--PackagesWithRemainingWorkCounter;
 		TRACE_COUNTER_SET(AsyncLoadingPackagesWithRemainingWork, PackagesWithRemainingWorkCounter);
 	}

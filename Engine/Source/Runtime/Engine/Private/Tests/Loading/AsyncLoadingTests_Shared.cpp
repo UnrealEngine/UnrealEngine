@@ -26,6 +26,9 @@ void FLoadingTestsScope::CreateObjects()
 	
 	Package3 = CreatePackage();
 	Object3 = NewObject<UAsyncLoadingTests_Shared>(Package3, ObjectName, RF_Public | RF_Standalone);
+
+	Package4 = CreatePackage();
+	Object4 = NewObject<UAsyncLoadingTests_Shared>(Package4, ObjectName, RF_Public | RF_Standalone);
 }
 
 void FLoadingTestsScope::DefaultMutateObjects()
