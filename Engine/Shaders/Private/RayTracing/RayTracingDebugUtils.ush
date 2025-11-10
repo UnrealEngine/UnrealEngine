@@ -16,6 +16,16 @@ struct FRayTracingDebugPayload : FMinimalPayload
 	
 	uint TriangleHitCountPerRay;
 	uint ScenePrimitiveIndex;
+	uint Flags;
+	
+	void SetFrontFace()
+	{
+		Flags |= RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE;
+	}
+	bool IsFrontFace()
+	{
+		return (Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE) != 0;
+	}
 };
 #if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_RAYTRACING_DEBUG)
 CHECK_RT_PAYLOAD_SIZE(FRayTracingDebugPayload)

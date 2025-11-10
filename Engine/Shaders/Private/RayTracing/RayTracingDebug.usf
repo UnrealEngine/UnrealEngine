@@ -315,6 +315,11 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 	Payload.InstanceIndex = TraceRayResult.InstanceIndex;
 	Payload.GeometryIndex = TraceRayResult.GeometryIndex;
 	Payload.ScenePrimitiveIndex = InstanceSceneData.PrimitiveId;
+
+	if (TraceRayResult.bIsFrontFace)
+	{
+		Payload.SetFrontFace();
+	}
 #else
 	TraceRay(
 		TLAS,
@@ -327,6 +332,8 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		Payload);
 #endif
 
+	Payload.WorldNormal = Payload.IsFrontFace() ? Payload.WorldNormal : -Payload.WorldNormal;
+
 	if (Payload.IsHit())
 	{
 		const float3 InstanceColor = IntToColor(Payload.InstanceHash);
@@ -338,7 +345,6 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 
 		switch (VisualizationMode)
 		{
-		default:
 		case RAY_TRACING_DEBUG_VIZ_INSTANCES:
 			Result.rgb = InstanceColor;
 			break;
@@ -365,6 +371,12 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 			break;
 		case RAY_TRACING_DEBUG_VIZ_PROXY_TYPE:
 			Result.rgb = IntToColor(InstanceDebugData.ProxyHash);
+			break;
+		case RAY_TRACING_DEBUG_VIZ_HITKIND:
+			Result.rgb = Payload.IsFrontFace() ? float4(0.0, 1.0, 0.0, 0.0f) : float4(1.0, 0.0, 0.0, 0.0f);
+			break;
+		default:
+			Result.rgb = 0.5f;
 			break;
 		}
 

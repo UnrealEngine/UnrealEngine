@@ -25,6 +25,11 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(RayTracingDebugMainCHS,
 	Payload.InstanceIndex = InstanceIndex();
 	Payload.GeometryIndex = GeometryIndex();
 	Payload.ScenePrimitiveIndex = InstanceSceneData.PrimitiveId;
+	
+	if (HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE)
+	{
+		Payload.SetFrontFace();
+	}
 }
 
 RAY_TRACING_ENTRY_ANY_HIT(RayTracingDebugAHS,
