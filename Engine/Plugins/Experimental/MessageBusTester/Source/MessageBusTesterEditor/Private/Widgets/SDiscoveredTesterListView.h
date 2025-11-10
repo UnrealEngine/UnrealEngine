@@ -22,7 +22,7 @@ class IMessageBusTester;
  */
 struct FDiscoveredTesterTableRowData : TSharedFromThis<FDiscoveredTesterTableRowData>
 {
-	FDiscoveredTesterTableRowData(const FGuid& InIdentifier, const FTesterInstanceDescriptor& InDescriptor, const FMessageAddress& Address);
+	FDiscoveredTesterTableRowData(const FGuid& InIdentifier, const FTesterInstanceDescriptor& InDescriptor, const FMessageAddress& InAddress);
 
 	/** Fetch latest information for the associated data provider */
 	void UpdateCachedValues();
@@ -37,11 +37,12 @@ struct FDiscoveredTesterTableRowData : TSharedFromThis<FDiscoveredTesterTableRow
 	}
 
 public:
-
 	FGuid Identifier;
-	FGuid EndpointIdentifier;
-
 	FTesterInstanceDescriptor Descriptor;
+
+	FGuid EndpointIdentifier;
+	FMessageAddress Address;
+
 	FMessageTransportStatistics Statistics;
 	EDiscoveredTesterConnectionState CachedConnectionState;
 	EMessageBusTesterState CachedTestingState;

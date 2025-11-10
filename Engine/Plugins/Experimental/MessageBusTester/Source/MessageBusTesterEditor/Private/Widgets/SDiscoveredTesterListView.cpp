@@ -34,9 +34,10 @@ namespace DiscoveredTesterListView
 }
 
 FDiscoveredTesterTableRowData::FDiscoveredTesterTableRowData(
-	const FGuid& InIdentifier,	const FTesterInstanceDescriptor& InDescriptor,	const FMessageAddress& Address)
+	const FGuid& InIdentifier, const FTesterInstanceDescriptor& InDescriptor, const FMessageAddress& InAddress)
 	: Identifier(InIdentifier)
 	, Descriptor(InDescriptor)
+	, Address(InAddress)
 {
 	if (INetworkMessagingExtension* NetworkMessagingExtension = FMessageBusTesterEditorModule::GetMessagingStatistics())
 	{
@@ -93,6 +94,9 @@ void FDiscoveredTesterTableRowData::UpdateCachedValues()
 
 	if (INetworkMessagingExtension* NetworkMessagingExtension = FMessageBusTesterEditorModule::GetMessagingStatistics())
 	{
+		// The endpoint identifer can change if the remote host "resets" UdpMessaging. We always get the latest endpoint identifier so that
+		// we can properly track statistics. 
+		EndpointIdentifier = NetworkMessagingExtension->GetNodeIdFromAddress(Address);
 		Statistics = NetworkMessagingExtension->GetLatestNetworkStatistics(EndpointIdentifier);
 	}
 }
