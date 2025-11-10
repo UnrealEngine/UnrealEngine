@@ -298,7 +298,12 @@ public:
 	UE_API virtual void OnTerminateSingleClickAndDragSequence() override;
 	//~ End ISingleClickAndDragBehaviorTarget
 
+private:
+	// The IClickDragBehaviorTarget functions are not used 
 	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	virtual void OnTerminateDragSequence() override;
+	
+public:
 
 	virtual void BeginTransformEditSequence() override;
 	virtual void EndTransformEditSequence() override;

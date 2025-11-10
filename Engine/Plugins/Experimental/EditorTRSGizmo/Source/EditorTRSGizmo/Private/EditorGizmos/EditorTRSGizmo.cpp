@@ -1230,7 +1230,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->OnTerminateFunc = [this]()
 	{
 		bIndirectManipulation = false;
-		return OnTerminateDragSequence();
+		return OnTerminateSingleClickAndDragSequence();
 	};
 	AddInputBehavior(MiddleClickDragBehavior);
 
@@ -1290,7 +1290,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	IndirectClickDragBehavior->OnTerminateFunc = [this]()
 	{
 		bIndirectManipulation = false;
-		return OnTerminateDragSequence();
+		return OnTerminateSingleClickAndDragSequence();
 	};
 
 	auto GetAxis = [this](const FInputDeviceState& InInput)
@@ -4988,8 +4988,14 @@ void UEditorTRSGizmo::OnTerminateSingleClickAndDragSequence()
 
 void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& ReleasePos)
 {
-	// Intentionally empty
-	UTransformGizmo::OnClickRelease(ReleasePos);
+	ensureMsgf(false, TEXT("OnClickRelease without a boolean argument is a member of IClickDragBehaviorTarget. It should not be used as this class uses ISingleClickAndDragBehaviorTarget instead."));
+	OnClickRelease(ReleasePos, true);
+}
+
+void UEditorTRSGizmo::OnTerminateDragSequence()
+{
+	ensureMsgf(false, TEXT("OnTerminateDragSequence is a member of IClickDragBehaviorTarget. It should not be used as this class uses ISingleClickAndDragBehaviorTarget instead."));
+	OnTerminateSingleClickAndDragSequence();
 }
 
 void UEditorTRSGizmo::BeginTransformEditSequence()
@@ -5300,7 +5306,7 @@ void UEditorTRSGizmo::OnSelectionChanged(const UTypedElementSelectionSet* InElem
 		// Empty selection, terminate interaction
 		if (InElementSelectionSet->GetNumSelectedElements() == 0)
 		{
-			OnTerminateDragSequence();
+			OnTerminateSingleClickAndDragSequence();
 		}
 	}
 }
