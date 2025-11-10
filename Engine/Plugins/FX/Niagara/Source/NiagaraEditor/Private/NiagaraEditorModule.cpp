@@ -78,6 +78,7 @@
 #include "NiagaraDigestDatabase.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
 #include "NiagaraSystemFactoryNew.h"
 #include "NiagaraSystemEditorData.h"
@@ -1203,8 +1204,8 @@ void FNiagaraEditorModule::StartupModule()
 	TempPackage->AddToRoot();
 
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	ContentBrowserModule.AddDynamicTagAssetClass(TEXT("NiagaraSystem"));
-	ContentBrowserModule.AddDynamicTagAssetClass(TEXT("NiagaraEmitter"));
+	ContentBrowserModule.RegisterDynamicTagAssetClass(UNiagaraSystem::StaticClass()->GetClassPathName());
+	ContentBrowserModule.RegisterDynamicTagAssetClass(UNiagaraEmitter::StaticClass()->GetClassPathName());
 
 	// Preload all parameter definition & collection assets so that they will be postloaded before postload calls to scripts/emitters/systems that rely on them.
 	{
@@ -1861,6 +1862,13 @@ void FNiagaraEditorModule::ShutdownModule()
 	FAssetCompilingManager::Get().UnregisterManager(&FNiagaraSystemCompilingManager::Get());
 
 	TraversalCache.Reset();
+	
+	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser");
+		(ContentBrowserModule != nullptr) && UObjectInitialized())
+	{
+		ContentBrowserModule->UnregisterDynamicTagAssetClass(UNiagaraSystem::StaticClass()->GetClassPathName());
+		ContentBrowserModule->UnregisterDynamicTagAssetClass(UNiagaraEmitter::StaticClass()->GetClassPathName());
+	}
 }
 
 void FNiagaraEditorModule::OnPostEngineInit()

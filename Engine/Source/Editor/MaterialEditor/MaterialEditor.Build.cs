@@ -23,6 +23,7 @@ public class MaterialEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
                 "AppFramework",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
 				"ApplicationCore",
@@ -56,7 +57,6 @@ public class MaterialEditor : ModuleRules
 				"AssetTools",
 				"SceneOutliner",
 				"ClassViewer",
-				"ContentBrowser",
 				"WorkspaceMenuStructure"
 			}
 		);

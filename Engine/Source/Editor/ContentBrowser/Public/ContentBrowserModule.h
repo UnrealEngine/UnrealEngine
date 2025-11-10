@@ -207,22 +207,17 @@ public:
 
 	static const FName NumberOfRecentAssetsName;
 
-	void AddDynamicTagAssetClass(const FName& InName) 
-	{
-		AssetClassesRequiringDynamicTags.AddUnique(InName);
-	}
-
-
-	void RemoveDynamicTagAssetClass(const FName& InName)
-	{
-		AssetClassesRequiringDynamicTags.Remove(InName);
-	}
-		
-	bool IsDynamicTagAssetClass(const FName& InName)
-	{
-		return AssetClassesRequiringDynamicTags.Contains(InName);
-	}
+	CONTENTBROWSER_API void RegisterDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName);
+	CONTENTBROWSER_API void UnregisterDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName);
+	CONTENTBROWSER_API bool IsDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName) const;
 	
+	UE_DEPRECATED(5.8, "Use the new version of this function, which uses a FTopLevelAssetPath")
+	void AddDynamicTagAssetClass(const FName& InName) {}
+	UE_DEPRECATED(5.8, "Use the new version of this function, which uses a FTopLevelAssetPath")
+	void RemoveDynamicTagAssetClass(const FName& InName) {}
+	UE_DEPRECATED(5.8, "Use the new version of this function, which uses a FTopLevelAssetPath")
+	bool IsDynamicTagAssetClass(const FName& InName) { return false; }
+
 	FOnSetFolderColor& GetOnSetFolderColor()
 	{
 		return OnSetFolderColor;
@@ -249,7 +244,7 @@ private:
 	void ContentBrowserSettingChanged(FName InName);
 	
 	/** List of asset classes whose tags are dynamic and therefore we should union all asset's tags rather than grabbing the first available. */
-	TArray<FName> AssetClassesRequiringDynamicTags;
+	TArray<FTopLevelAssetPath> AssetClassesRequiringDynamicTags;
 
 	/** Called when a custom folder color is set on a folder */
 	FOnSetFolderColor OnSetFolderColor;

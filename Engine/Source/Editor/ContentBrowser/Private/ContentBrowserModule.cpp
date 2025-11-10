@@ -86,6 +86,38 @@ void FContentBrowserModule::ContentBrowserSettingChanged(FName InName)
 	OnContentBrowserSettingChanged.Broadcast(InName);
 }
 
+void FContentBrowserModule::RegisterDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName)
+{
+	AssetClassesRequiringDynamicTags.AddUnique(InClassPathName);
+}
+
+void FContentBrowserModule::UnregisterDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName)
+{
+	AssetClassesRequiringDynamicTags.Remove(InClassPathName);
+}
+
+bool FContentBrowserModule::IsDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName) const 
+{
+	// Fast path if the class name matches perfectly with one of the asset classes requiring dynamic tags : 
+	if (AssetClassesRequiringDynamicTags.Contains(InClassPathName))
+	{
+		return true;
+	}
+
+	const UClass* RequestedClass = FindObject<UClass>(InClassPathName);
+	if (RequestedClass == nullptr)
+	{
+		return false;
+	}
+
+	// Otherwise, do the slow search and check if the requested class is a child of one of the asset classes requiring dynamic tags : 
+	return AssetClassesRequiringDynamicTags.ContainsByPredicate([RequestedClass](const FTopLevelAssetPath& InDynamicTagsClassPath)
+		{
+			const UClass* DynamicTagsClass = FindObject<UClass>(InDynamicTagsClassPath);
+			return ((DynamicTagsClass != nullptr) && RequestedClass->IsChildOf(DynamicTagsClass));
+		});
+}
+
 void FContentBrowserModule::RegisterWizard(const FWizard& InWizard)
 {
 	Wizards.Add(InWizard);

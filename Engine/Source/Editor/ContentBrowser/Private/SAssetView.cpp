@@ -3035,6 +3035,7 @@ TSharedRef<SAssetListView> SAssetView::CreateListView()
 			.HAlignCell(HAlign_Center)
 			.VAlignCell(VAlign_Center)
 			.DefaultLabel( LOCTEXT("Column_RC", "Revision Control") )
+			.DefaultTooltip(LOCTEXT("Column_RC_Tooltip", "Revision Control Status"))
 			[
 				RevisionControlColumnIcon
 			]
@@ -4070,7 +4071,7 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 
-	bool bHasDynamicColumns = ContentBrowserModule.IsDynamicTagAssetClass(NewMajorityAssetType);
+	bool bHasDynamicColumns = ContentBrowserModule.IsDynamicTagAssetClass(FTopLevelAssetPath(NewMajorityAssetType.ToString()));
 
 	if ( NewMajorityAssetType != MajorityAssetType || bHasDynamicColumns)
 	{
