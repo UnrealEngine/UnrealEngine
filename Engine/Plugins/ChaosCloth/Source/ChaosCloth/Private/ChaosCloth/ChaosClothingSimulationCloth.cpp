@@ -1138,7 +1138,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutMaxVelocityScale = 1.f;
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
-			bDisableFictitiousForces = true; // It doesn't actually matter what value we set here since AngularVelocityScale == 1 means fictitious forces will be 0.
+			bDisableFictitiousForces = true;
 
 			// Reset to start pose
 			LODData[LODIndex]->ResetStartPose(Solver);
@@ -1161,7 +1161,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutMaxVelocityScale = 1.f;
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
-			bDisableFictitiousForces = true; // Disable fictitious forces. Otherwise they will be applied since AngularVelocityScale < 1.
+			bDisableFictitiousForces = true;
 			UE_LOG(LogChaosCloth, Verbose, TEXT("Cloth in group Id %d Needs teleport."), GroupId);
 		}
 		else
@@ -1183,6 +1183,10 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			MaxAngularVelocity = (GlobalMaxAngularVelocity > 0.f) ? FMath::Min(MaxAngularVelocity, (FRealSingle)GlobalMaxAngularVelocity) : MaxAngularVelocity;
 			MaxAngularAcceleration = (GlobalMaxAngularAcceleration > 0.f) ? FMath::Min(MaxAngularAcceleration, (FRealSingle)GlobalMaxAngularAcceleration) : MaxAngularAcceleration;
 		}
+		using EFictitiousForcesModel = FClothingSimulationSolver::EFictitiousForcesModel;
+		const EFictitiousForcesModel FictitiousForcesModel = bDisableFictitiousForces ?
+			EFictitiousForcesModel::None :
+			(EFictitiousForcesModel)GetFictitiousForcesModel(*ConfigProperties, (int32)EFictitiousForcesModel::Legacy);
 
 		// NOTE: Force-based solver doesn't actually use FictitiousAngularScale here. It gets it from the property collection directly.
 		const FRealSingle FictitiousAngularScale = GetFictitiousAngularScale(*ConfigProperties, ClothingSimulationClothDefault::FictitiousAngularScale);
@@ -1201,7 +1205,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			MaxAngularAcceleration,
 			FictitiousAngularScale,
 			OutMaxVelocityScale,
-			bDisableFictitiousForces);
+			FictitiousForcesModel);
 
 		if (bNeedsReset || bNeedsTeleport)
 		{

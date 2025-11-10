@@ -2,9 +2,10 @@
 
 #pragma once 
 
+#include "Chaos/SoftsSimulationSpace.h"
+#include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "ChaosClothAsset/SimulationBaseConfigNode.h"
 #include "ChaosClothAsset/WeightedValue.h"
-#include "Chaos/SoftsSimulationSpace.h"
 #include "SimulationVelocityScaleConfigNode.generated.h"
 
 /** Velocity scale properties configuration node. */
@@ -98,18 +99,33 @@ public:
 	float MaxVelocityScale = 1.f;
 
 	/**
+	 * Fictitious forces model.
+	 * Decide how fictitious forces (e.g. centrifugal force) are applied to the simulation.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (InteractorName = "FictitiousForcesModel"))
+	EChaosClothingSimulationSolverFictitiousForcesModel FictitiousForcesModel = EChaosClothingSimulationSolverFictitiousForcesModel::FullScale;
+
+	/**
 	 * The portion of the angular velocity that is used to calculate the strength of all fictitious forces (e.g. centrifugal force).
-	 * This parameter is only having an effect on the portion of the reference bone's angular velocity that has been removed from the
-	 * simulation via the Angular Velocity Scale parameter. This means it has no effect when AngularVelocityScale is set to 1 and 
-	 * Angular Velocity and Acceleration clamps are disabled, in which case the cloth is simulated with full world space angular 
-	 * velocities and subjected to the true physical world inertial forces.
+	 * In Legacy model, this parameter is only having an effect on the portion of the reference bone's angular velocity that has been
+	 * removed from the simulation via the Angular Velocity Scale parameter. This means it has no effect when AngularVelocityScale is
+	 * set to 1 and Angular Velocity and Acceleration clamps are disabled, in which case the cloth is simulated with full world space
+	 * angular velocities and subjected to the true physical world inertial forces.
+	 * In FullScale model, this parameter has also an effect when the cloth is simulated with full world space angular velocities, and
+	 * isn't affected by the Angular Velocity Scale parameter. 
 	 * Values range from 0 to 2, with 0 showing no centrifugal effect, 1 full centrifugal effect, and 2 an overdriven centrifugal effect.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "2", InteractorName = "FictitiousAngularScale"))
+	UPROPERTY(EditAnywhere, Category = "Velocity Scale Properties", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "2", EditCondition = "FictitiousForcesModel != EChaosClothingSimulationSolverFictitiousForcesModel::None", InteractorName = "FictitiousAngularScale"))
 	float FictitiousAngularScale = 1.f;
 
 	FChaosClothAssetSimulationVelocityScaleConfigNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
+	//~ Begin FChaosClothAssetSimulationBaseConfigNode interface
 	virtual void AddProperties(FPropertyHelper& PropertyHelper) const override;
+	//~ End FChaosClothAssetSimulationBaseConfigNode interface
+
+	//~ Begin FDataflowNode interface
+	virtual void Serialize(FArchive& Ar) override;
+	//~ End FDataflowNode interface
 };

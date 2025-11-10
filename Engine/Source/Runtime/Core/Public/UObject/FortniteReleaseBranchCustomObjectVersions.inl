@@ -60,5 +60,8 @@ FORTNITE_RELEASE_VERSION(OptionSanitizeOutputAttributeNamesPCG, 16)
 // Add automatic platform naming fix up for CommonUI input action data tables
 FORTNITE_RELEASE_VERSION(CommonUIPlatformNamingUpgradeOption, 17)
 
+// Add new fictitious forces modes to the cloth simulation
+FORTNITE_RELEASE_VERSION(ChaosClothAddNewFictitiousForcesModes, 18)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION

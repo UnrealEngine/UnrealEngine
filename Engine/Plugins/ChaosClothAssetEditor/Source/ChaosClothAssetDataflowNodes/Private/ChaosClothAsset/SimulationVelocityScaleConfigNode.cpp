@@ -2,6 +2,7 @@
 
 #include "ChaosClothAsset/SimulationVelocityScaleConfigNode.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimulationVelocityScaleConfigNode)
 
@@ -23,4 +24,15 @@ void FChaosClothAssetSimulationVelocityScaleConfigNode::AddProperties(FPropertyH
 	PropertyHelper.SetProperty(TEXT("MaxAngularAcceleration"), bEnableAngularAccelerationClamping ? MaxAngularAcceleration : TNumericLimits<float>::Max());
 	PropertyHelper.SetProperty(this, &MaxVelocityScale);
 	PropertyHelper.SetProperty(this, &FictitiousAngularScale);
+	PropertyHelper.SetPropertyEnum(this, &FictitiousForcesModel);
+}
+
+void FChaosClothAssetSimulationVelocityScaleConfigNode::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
+	if (Ar.CustomVer(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::ChaosClothAddNewFictitiousForcesModes)
+	{
+		FictitiousForcesModel = EChaosClothingSimulationSolverFictitiousForcesModel::Legacy;
+	}
 }

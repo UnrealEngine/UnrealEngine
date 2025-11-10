@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "Chaos/SoftsSimulationSpace.h"
+#include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "ClothConfig.h"
@@ -471,13 +472,23 @@ public:
 	float MaxAngularAcceleration = 12000.f;
 
 	/**
+	 * Fictitious forces model.
+	 * Decide how fictitious forces (e.g. centrifugal force) are applied to the simulation.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties")
+	EChaosClothingSimulationSolverFictitiousForcesModel FictitiousForcesModel = EChaosClothingSimulationSolverFictitiousForcesModel::FullScale;
+
+	/**
 	 * The portion of the angular velocity that is used to calculate the strength of all fictitious forces (e.g. centrifugal force).
-	 * This parameter is only having an effect on the portion of the reference bone's angular velocity that has been removed from the
-	 * simulation via the Angular Velocity Scale parameter. This means it has no effect when AngularVelocityScale is set to 1 in which
-	 * case the cloth is simulated with full world space angular velocities and subjected to the true physical world inertial forces.
+	 * In Legacy model, this parameter is only having an effect on the portion of the reference bone's angular velocity that has been
+	 * removed from the simulation via the Angular Velocity Scale parameter. This means it has no effect when AngularVelocityScale is
+	 * set to 1 and Angular Velocity and Acceleration clamps are disabled, in which case the cloth is simulated with full world space
+	 * angular velocities and subjected to the true physical world inertial forces.
+	 * In FullScale model, this parameter has also an effect when the cloth is simulated with full world space angular velocities, and
+	 * isn't affected by the Angular Velocity Scale parameter.
 	 * Values range from 0 to 2, with 0 showing no centrifugal effect, 1 full centrifugal effect, and 2 an overdriven centrifugal effect.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "2"))
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "2", EditCondition = "FictitiousForcesModel != EChaosClothingSimulationSolverFictitiousForcesModel::None"))
 	float FictitiousAngularScale = 1.f;
 
 	/** Enable tetrahedral constraints. */
