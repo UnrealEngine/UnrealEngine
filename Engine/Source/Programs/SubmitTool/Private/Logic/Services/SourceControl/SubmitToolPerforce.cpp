@@ -541,13 +541,16 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 					}
 
 					TArray<TSharedPtr<FString>>& GroupsArray;
-					const TArray<FString>& ExcludedGroups;
+					const TArray<FString> ExcludedGroups;
 				};
 
 				FGroupsClientUser P4User(ResultValues, bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None, ResultInfo, CachedGroupsArray, Parameters.GeneralParameters.GroupsToExclude);
 
-				UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Running command: p4 -p %s -u %s -c %s -ztag groups"), TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer), *UserName, *Client);
-				P4Client.Run(FROM_TCHAR(TEXT("groups"), bIsUnicodeServer), &P4User);
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::RunP4Command_groups);
+					UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Running command: p4 -p %s -u %s -c %s -ztag groups"), TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer), *UserName, *Client);
+					P4Client.Run(FROM_TCHAR(TEXT("groups"), bIsUnicodeServer), &P4User);
+				}
 
 				for(const FText& Msg : ResultInfo.InfoMessages)
 				{
@@ -566,6 +569,7 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 				AsyncTask(ENamedThreads::GameThread, [this] 
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetGroups_Broadcast);
 					OnGroupsGetCallbacks.Broadcast(CachedGroupsArray);
 					OnGroupsGetCallbacks.Clear(); 
 				});
@@ -578,6 +582,7 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 void FSubmitToolPerforce::LoadRecentGroups()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::LoadRecentGroups);
 	const TUniquePtr<FAES::FAESKey>& Key = FCredentialsService::GetEncryptionKey();
 
 	if(!Key.IsValid())
