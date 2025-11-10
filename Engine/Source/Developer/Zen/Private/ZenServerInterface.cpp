@@ -1084,7 +1084,7 @@ static FServiceAutoLaunchSettings::EInstallMode ZenGetInstallModeFromString(cons
 	}
 	else
 	{
-		checkf(false, TEXT("Invalid zenserver install mode: {InstallMode}"), *InstallMode);
+		checkf(false, TEXT("Invalid zenserver install mode: {%s}"), *InstallMode);
 		return FServiceAutoLaunchSettings::EInstallMode::Copy;
 	}
 }

@@ -177,7 +177,7 @@ bool FTargetReceiptBuildWorker::TryAddExecutablePath(FStringView Path)
 {
 	if (Path.IsEmpty())
 	{
-		UE_LOG(LogTargetReceiptBuildWorker, Warning, TEXT("Empty executable path encountered while populating worker '%s'."), *Name, Path.Len(), Path.GetData());
+		UE_LOG(LogTargetReceiptBuildWorker, Warning, TEXT("Empty executable path encountered while populating worker '%s': '%.*s'"), *Name, Path.Len(), Path.GetData());
 		return false;
 	}
 

@@ -1483,7 +1483,7 @@ bool FAnimNode_StateMachine::RequestTransitionEvent(const FTransitionEvent& InTr
 		ensure(QueuedTransitionEvents.Num() <= MaxTransitionsRequests);
 		if (QueuedTransitionEvents.Num() == MaxTransitionsRequests)
 		{
-			UE_LOG(LogAnimTransitionRequests, Warning, TEXT("Transition request cap reached, dropping old requests (Machine: %s)"), *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+			UE_LOG(LogAnimTransitionRequests, Warning, TEXT("Transition '%s' request cap reached, dropping old requests (Machine: %s)"), *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 			QueuedTransitionEvents.Pop(EAllowShrinking::No);
 		}
 		QueuedTransitionEvents.Insert(InTransitionEvent, 0);

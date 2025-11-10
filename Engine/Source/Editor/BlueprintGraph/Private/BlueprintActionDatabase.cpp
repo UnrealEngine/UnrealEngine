@@ -2041,7 +2041,7 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 				{
 					if (!IsStructAllowed(StructProperty->Struct, EPermissionsContext::Pin))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters (struct %s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *StructProperty->Struct->GetPathName());
+						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (struct %s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *StructProperty->Struct->GetPathName());
 						return false;
 					}
 				}

@@ -602,7 +602,7 @@ mx::NodeDefPtr FUsdMaterialXShaderGraph::GetNodeDef(const pxr::UsdShadeConnectio
 			else if (pos = NodeDefString.rfind("string"); pos != std::string::npos)
 			{
 				USD_LOG_WARNING(
-					TEXT("'$s': '%s' are not supported"),
+					TEXT("'%s': '%s' are not supported"),
 					*UsdToUnreal::ConvertString(Source.source.GetPrim().GetName()),
 					*UsdToUnreal::ConvertString(NodeDefString)
 				);

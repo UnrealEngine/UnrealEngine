@@ -3200,7 +3200,7 @@ public:
 					{
 						if (bOpenedAsMonolithic)
 						{
-							UE_LOG(LogShaderLibrary, Display, TEXT("Logical shader library '%s' has been created as a monolithic library"), *Name, Library->GetNumComponents());
+							UE_LOG(LogShaderLibrary, Display, TEXT("Logical shader library '%s' has been created as a monolithic library, components %d"), *Name, Library->GetNumComponents());
 						}
 						else
 						{

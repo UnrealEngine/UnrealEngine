@@ -209,7 +209,7 @@ namespace ResonanceAudio
 			if (!IgnoreUserResonanceSubmixCVar)
 			{
 				static const FString DefaultSubmixName = TEXT("Resonance Reverb Submix");
-				UE_LOG(LogResonanceAudio, Error, TEXT("Couldn't load Resonance Reverb Submix from object path '%s' in ResonanceSettings. Creating stub submix."),
+				UE_LOG(LogResonanceAudio, Error, TEXT("Couldn't load Resonance Reverb Submix from object path '%s' in ResonanceSettings. Creating stub submix '%s'."),
 					*Settings->OutputSubmix.GetAssetPathString(),
 					*DefaultSubmixName);
 			}

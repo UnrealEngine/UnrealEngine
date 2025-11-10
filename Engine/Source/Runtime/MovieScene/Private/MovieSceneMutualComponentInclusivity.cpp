@@ -128,7 +128,7 @@ void FMutualInclusivityGraphCommandBuffer::CheckInvariants() const
 	auto TestShortCircuitIndex = [this](int32 Index)
 	{
 		checkf(Index != 0 && Index <= this->Commands.Num(),
-			TEXT("Invalid short circuit index %d for command buffer length"), Index, this->Commands.Num());
+			TEXT("Invalid short circuit index %d for command buffer length (%d)"), Index, this->Commands.Num());
 	};
 
 	for (int32 Index = 0; Index < Commands.Num(); ++Index)

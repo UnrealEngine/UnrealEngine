@@ -718,7 +718,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					}
 					else
 					{
-						UE_LOG(LogPackFactory, Error, TEXT("Unable to create directory \"%s\"."), *FileToCopy, *DestFilename);
+						UE_LOG(LogPackFactory, Error, TEXT("Unable to create directory \"%s\"."), *DestDirectory);
 					}
 				}
 			}

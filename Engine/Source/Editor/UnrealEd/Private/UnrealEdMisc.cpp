@@ -2344,7 +2344,7 @@ void FUnrealEdMisc::MountTemplateSharedPaths()
 				// Get the name of the level we are falling back to so we can tell the user
 				FString FallbackDetailString;
 				UEnum::GetValueAsString(TEXT("/Script/AddContentDialog.EFeaturePackDetailLevel"), EachEditDetail, FallbackDetailString);
-				UE_LOG(LogUnrealEdMisc, Verbose, TEXT("Only 1 detail level defined for %s in %s. Cannot edit detail level %s. Will fallback to  "), *EachPack.MountName, *TemplateFilename, *DetailString,*FallbackDetailString);
+				UE_LOG(LogUnrealEdMisc, Verbose, TEXT("Only 1 detail level defined for %s in %s. Cannot edit detail level %s. Will fallback to %s"), *EachPack.MountName, *TemplateFilename, *DetailString,*FallbackDetailString);
 				// Then correct the string too !
 				DetailString = FallbackDetailString;
 
