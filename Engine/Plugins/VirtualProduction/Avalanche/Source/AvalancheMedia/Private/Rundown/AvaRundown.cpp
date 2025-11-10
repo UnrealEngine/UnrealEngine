@@ -2,6 +2,7 @@
 
 #include "Rundown/AvaRundown.h"
 
+#include "AvaMaterialCacheHelper.h"
 #include "AvaMediaSettings.h"
 #include "Broadcast/AvaBroadcast.h"
 #include "IAvaMediaModule.h"
@@ -1205,6 +1206,35 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 		PlaybackInstance->Recycle();
 		LoadedInstances.Add({PlaybackInstance->GetInstanceId(), AssetPath});
 	}
+
+	// Load RC Assets Async and request cache its materials
+	{
+		TSet<FSoftObjectPath> RemoteControlAssets;
+
+		const FAvaPlayableRemoteControlValues& RemoteControlValues = Page.GetRemoteControlValues();
+		FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(RemoteControlValues.ControllerValues, RemoteControlAssets);
+		FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(RemoteControlValues.EntityValues, RemoteControlAssets);
+
+		for (const FSoftObjectPath& Asset : RemoteControlAssets)
+		{
+			if (UObject* Object = Asset.ResolveObject())
+			{
+				UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(Object);
+			}
+			else
+			{
+				Asset.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
+					[](const FSoftObjectPath&, UObject* InObject)
+					{
+						if (InObject)
+						{
+							UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(InObject);
+						}
+					}));
+			}
+		}
+	}
+
 	return LoadedInstances;
 }
 

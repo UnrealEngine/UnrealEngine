@@ -5,12 +5,12 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AvaAssetTags.h"
+#include "AvaMaterialCacheHelper.h"
 #include "ContentStreaming.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Framework/AvaSoftAssetPtr.h"
 #include "HAL/PlatformFileManager.h"
 #include "IAvaMediaModule.h"
-#include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
@@ -240,25 +240,11 @@ namespace UE::AvaPlayback::Utils
 		return FString::Printf(TEXT("[%d]"), GFrameNumber);
 	}
 
-	bool ProcessShadersCompiling(TOptional<float> InTimeBudget)
-	{
-		if (GShaderCompilingManager)
-		{
-			if (GShaderCompilingManager->IsCompiling())
-			{
-				constexpr bool bBlockOnGlobalShaderCompletion = false;
-				GShaderCompilingManager->ProcessAsyncResults(InTimeBudget.Get(0.f), bBlockOnGlobalShaderCompletion);
-				return true;
-			}
-		}
-		return false;
-	}
-
 	void FAsyncAssetLoader::HandleStreamableObject(UObject* InObject)
 	{
-		if (!Private::CVarRuntimePrestreamRCReferencedAssets.GetValueOnGameThread())
+		if (!InObject || !Private::CVarRuntimePrestreamRCReferencedAssets.GetValueOnGameThread())
 		{
-			// Not allowed to stream assets manually.
+			// Not allowed to stream assets.
 			return;
 		}
 
@@ -273,7 +259,6 @@ namespace UE::AvaPlayback::Utils
 			StreamableAsset->StreamIn(FStreamableRenderResourceState::MAX_LOD_COUNT, bHighPriority);
 
 			PendingStreamingAssets.Add(StreamableAsset);
-			bWaitForStreamingAssets = true;
 		}
 	}
 
@@ -323,18 +308,20 @@ namespace UE::AvaPlayback::Utils
 			return false;
 		}
 
-		constexpr float TimeBudget = 0.001f;
-		const bool bAreShadersCompiling = bWaitForStreamingAssets && ProcessShadersCompiling(TimeBudget);
-		return !bAreShadersCompiling;
+		return true;
 	}
 
 	void FAsyncAssetLoader::CleanupStreamingAssets() const
 	{
+		UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
+
 		PendingStreamingAssets.RemoveAll(
-			[](UStreamableRenderAsset* InStreamableRenderAsset)
+			[&MaterialCacheHelper](UStreamableRenderAsset* InObject)
 			{
 				constexpr bool bWaitForLODTransition = true;
-				return !InStreamableRenderAsset->HasPendingInitOrStreaming(bWaitForLODTransition) && InStreamableRenderAsset->IsFullyStreamedIn();
+				return !InObject->HasPendingInitOrStreaming(bWaitForLODTransition)
+					&& InObject->IsFullyStreamedIn()
+					&& !MaterialCacheHelper.IsCaching(InObject);
 			});
 	}
 }

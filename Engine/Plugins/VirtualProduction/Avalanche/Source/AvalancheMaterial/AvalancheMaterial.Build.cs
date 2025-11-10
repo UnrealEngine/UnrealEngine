@@ -17,5 +17,12 @@ public class AvalancheMaterial : ModuleRules
                 "Engine",
             }
         );
+
+        PrivateDependencyModuleNames.AddRange(
+            new string[]
+            {
+                "RHI",
+            }
+        );
     }
 }

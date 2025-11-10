@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Playable/Playables/AvaPlayableLevelStreaming.h"
-#include "AvaMaterialBridge.h"
-#include "AvaMaterialBridgeRegistry.h"
+#include "AvaMaterialCacheHelper.h"
 #include "AvaRemoteControlRebind.h"
 #include "AvaRemoteControlUtils.h"
 #include "AvaScene.h"
@@ -15,16 +14,12 @@
 #include "Framework/AvaSoftAssetPtr.h"
 #include "IAvaMediaModule.h"
 #include "IAvaRemoteControlInterface.h"
-#include "MaterialShared.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialInterface.h"
 #include "Playable/AvaPlayableAssetUserData.h"
 #include "Playable/AvaPlayableGroup.h"
 #include "Playable/AvaPlayableGroupManager.h"
 #include "Playable/AvaPlayableUtils.h"
 #include "Playback/AvaPlaybackUtils.h"
 #include "SceneView.h"
-#include "ShaderCompiler.h"
 #include "UnrealEngine.h"
 #include "Streaming/LevelStreamingDelegates.h"
 #include "UObject/Package.h"
@@ -288,31 +283,6 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 		
 		return GetPlayableStatusRelevanceShouldBeUnloaded(InStatus);
 	}
-
-	/** Calls cache shaders for each material in the set, until the time budget is exceeded */
-	void CacheMaterials(const TSet<UMaterialInterface*>& InMaterialsToCache, TOptional<float> InTimeBudget)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MotionDesignPlayable_CacheMaterials)
-
-		const double StartTime = FPlatformTime::Seconds();
-		const double TimeBudget = InTimeBudget.Get(0.f);
-
-		FMaterialUpdateContext UpdateContext(0);
-		for (UMaterialInterface* MaterialInterface : InMaterialsToCache)
-		{
-			constexpr EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Background;
-
-			// This is needed because CacheShaders blindly recreates uniform buffers
-			// which can only be done if the draw command is going to be re-cached.
-			UpdateContext.AddMaterialInterface(MaterialInterface);
-			MaterialInterface->CacheShaders(PrecompileMode);
-
-			if (InTimeBudget.IsSet() && FPlatformTime::Seconds() - StartTime > TimeBudget)
-			{
-				return;
-			}
-		}
-	}
 }
 
 bool UAvaPlayableLevelStreaming::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible, const FString& InLoadOptions)
@@ -451,8 +421,7 @@ bool UAvaPlayableLevelStreaming::IsReadyToPlay() const
 	}
 
 	// Check whether the compilation has finished
-	constexpr float TimeBudget = 0.001f;
-	const bool bIsCachingShaders = CacheMaterials(Level, TimeBudget);
+	const bool bIsCachingShaders = CacheMaterials(Level);
 	return !bIsCachingShaders;
 }
 
@@ -554,48 +523,27 @@ bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourc
 	return true;
 }
 
-bool UAvaPlayableLevelStreaming::CacheMaterials(TNotNull<const ULevel*> InLevel, TOptional<float> InTimeBudget) const
+bool UAvaPlayableLevelStreaming::CacheMaterials(TNotNull<const ULevel*> InLevel) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaPlayableLevelStreaming::CacheMaterials)
 
-	using namespace UE::AvaMedia::LevelStreamingPlayable;
+	UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
 
-	TSet<UMaterialInterface*> MaterialsToCache;
-
-	const UE::Ava::FMaterialBridgeRegistry& MaterialBridgeRegistry = UE::Ava::FMaterialBridgeRegistry::Get();
 	for (AActor* Actor : InLevel->Actors)
 	{
-		if (const UE::Ava::FMaterialBridge* ActorMaterialBridge = MaterialBridgeRegistry.GetMaterialBridgeForObject(Actor))
-		{
-			ActorMaterialBridge->VisitMaterials(UE::Ava::FConstDataView(Actor),
-				[&MaterialsToCache](const UE::Ava::FMaterialBridge::FVisitedContext& InContext)
-				{
-					if (!InContext.Material)
-					{
-						return;
-					}
+		MaterialCacheHelper.RequestCacheMaterials(Actor);
+	}
 
-					UMaterial* const Material = InContext.Material->GetMaterial();
-					if (Material && Material != InContext.Material && !Material->IsComplete())
-					{
-						MaterialsToCache.Add(Material);
-					}
-					if (!InContext.Material->IsComplete())
-					{
-						MaterialsToCache.Add(InContext.Material);
-					}
-				});
+	bool bIsCaching = false;
+	for (AActor* Actor : InLevel->Actors)
+	{
+		if (MaterialCacheHelper.IsCaching(Actor))
+		{
+			bIsCaching = true;
+			break;
 		}
 	}
-
-	if (MaterialsToCache.IsEmpty())
-	{
-		const bool bAreShadersCompiling = UE::AvaPlayback::Utils::ProcessShadersCompiling(InTimeBudget);
-		return bAreShadersCompiling;
-	}
-
-	Private::CacheMaterials(MaterialsToCache, InTimeBudget);
-	return true;
+	return bIsCaching;
 }
 
 void UAvaPlayableLevelStreaming::HandleTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags)
@@ -709,12 +657,10 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 
 		if (bCacheShadersOnLoad)
 		{
-			static constexpr float TimeBudget = 0.001f;
-
 			// If there was more than one material that required caching,
-			// kick off a ticker that incrementally caches materials with same time budget,
+			// kick off a ticker that incrementally caches materials,
 			// until there's no materials to cache and all shaders have completed compilation
-			if (CacheMaterials(Level, TimeBudget))
+			if (CacheMaterials(Level))
 			{
 				bCachingShadersOnLoad = true;
 
@@ -724,7 +670,7 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 						const ULevel* const Level = LevelStreaming ? LevelStreaming->GetLoadedLevel() : nullptr;
 						if (Level)
 						{
-							bCachingShadersOnLoad = CacheMaterials(Level, TimeBudget);
+							bCachingShadersOnLoad = CacheMaterials(Level);
 						}
 						else
 						{

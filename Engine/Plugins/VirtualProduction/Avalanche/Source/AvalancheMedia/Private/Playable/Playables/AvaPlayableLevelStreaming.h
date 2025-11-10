@@ -52,10 +52,9 @@ protected:
 	/**
 	 * Caches the shaders for the given level.
 	 * @param InLevel the level to cache shaders for
-	 * @param InTimeBudget the time budget, in seconds, given to cache materials
 	 * @return true if caching is taking place. false otherwise. 
 	 */
-	bool CacheMaterials(TNotNull<const ULevel*> InLevel, TOptional<float> InTimeBudget) const;
+	bool CacheMaterials(TNotNull<const ULevel*> InLevel) const;
 
 	void HandleTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags);
 

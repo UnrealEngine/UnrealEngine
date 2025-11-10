@@ -63,13 +63,6 @@ namespace UE::AvaPlayback::Utils
 	 */
 	AVALANCHEMEDIA_API FString GetBriefFrameInfo();
 
-	/**
-	 * Processes shader compilation results if any.
-	 * @param InTimeBudget the time budget limit, in seconds, to process async results
-	 * @return true if shaders are compiling and async results (if any) began processing, false otherwise.
-	 */
-	bool ProcessShadersCompiling(TOptional<float> InTimeBudget);
-
 	template<typename InEnumType>
 	FString StaticEnumToString(InEnumType InValue)
 	{
@@ -105,6 +98,5 @@ namespace UE::AvaPlayback::Utils
 	private:
 		TSet<FSoftObjectPath> PendingAssets;
 		mutable TArray<TObjectPtr<UStreamableRenderAsset>> PendingStreamingAssets;
-		bool bWaitForStreamingAssets = false;
 	};
 }
