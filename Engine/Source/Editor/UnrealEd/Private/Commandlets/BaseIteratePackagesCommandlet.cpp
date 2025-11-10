@@ -514,6 +514,8 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 	}
 
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
+	// Convert this path to mounted before querying the asset registry or CollectionFilter because they use mounted paths 
+	PackagePath.TryConvertToMounted();
 	if (CollectionFilter.Num())
 	{
 		FString PackageNameToCreate = PackagePath.GetPackageNameOrFallback();

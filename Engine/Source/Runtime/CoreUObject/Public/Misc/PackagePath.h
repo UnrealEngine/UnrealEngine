@@ -222,6 +222,12 @@ public:
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FPackagePath& PackagePath);
 
 	/**
+	 * If this PackagePath is not yet internally stored as MountedPath, search the FPackageName MountPoints again for
+	 * its PackageName or LocalPath, and convert it to mounted if found
+	 */
+	COREUOBJECT_API bool TryConvertToMounted() const;
+
+	/**
 	 * Return whether this is a PackagePath with no path information and can never identify a package on disk
 	 *
 	 * Note that IsEmpty == false does not imply that the package exists on disk, only that the PackagePath is valid
@@ -454,12 +460,6 @@ private:
 	void SetStringData(FStringView PathData, FStringView PackageNameRoot, FStringView FilePathRoot,
 		FStringView CustomExtension) const;
 	int32 GetStringDataLen() const;
-
-	/**
-	 * If this PackagePath is not yet internally stored as MountedPath, search the FPackageName MountPoints again for
-	 * its PackageName or LocalPath, and convert it to mounted if found
-	 */
-	bool TryConvertToMounted() const;
 
 	enum class EPackageIdType : uint8
 	{

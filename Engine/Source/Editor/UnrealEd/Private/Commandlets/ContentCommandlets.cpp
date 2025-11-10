@@ -708,6 +708,8 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 	}
 
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
+	// Convert this path to mounted before querying the asset registry or CollectionFilter because they use mounted paths 
+	PackagePath.TryConvertToMounted();
 	if (CollectionFilter.Num())
 	{
 		FString PackageNameToCreate = PackagePath.GetPackageNameOrFallback();
@@ -722,7 +724,6 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 	{
 		FString PackageNameToCreate = PackagePath.GetPackageNameOrFallback();
 		FName PackageFNameToCreate(*PackageNameToCreate);
-
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 		TArray<FAssetData> PackageAssetData;
@@ -1202,6 +1203,24 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	bSkipPayloadTrailers = Switches.Contains(TEXT("SkipPayloadTrailers"));
 	/** only process packages containing materials */
 	bOnlyMaterials = Switches.Contains(TEXT("onlymaterials"));
+	
+	/** force the materials auto usage flag */
+	{
+		int32 ForceAutoUsageFlagValue = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ForceMaterialAutoUsageFlag="), ForceAutoUsageFlagValue))
+		{
+			if (bOnlyMaterials)
+			{
+				ForceMaterialAutoUsageFlag = (ForceAutoUsageFlagValue != 0);
+			}
+			else
+			{
+				UE_LOG(LogContentCommandlet, Warning,
+					TEXT("ForceMaterialAutoUsageFlag should only be used with -onlymaterials. Ignoring."));
+			}
+		}
+
+	}
 	/** determine if we are building navigation data for the map packages on the pass. **/
 	bShouldBuildNavigationData = Switches.Contains(TEXT("BuildNavigationData"));
 
@@ -2402,7 +2421,16 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 
 void UResavePackagesCommandlet::PerformAdditionalOperations( class UObject* Object, bool& bSavePackage )
 {
-
+	if (bOnlyMaterials && ForceMaterialAutoUsageFlag.IsSet())
+	{
+		if (UMaterial* Material = Cast<UMaterial>(Object); 
+			(Material != nullptr) && (Material->bAutomaticallySetUsageInEditor != *ForceMaterialAutoUsageFlag))
+		{
+			Material->MarkPackageDirty();
+			Material->bAutomaticallySetUsageInEditor = *ForceMaterialAutoUsageFlag;
+			bSavePackage = true;
+		}
+	}
 }
 
 
