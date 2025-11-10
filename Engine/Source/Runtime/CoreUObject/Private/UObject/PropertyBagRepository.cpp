@@ -11,6 +11,7 @@
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ArchiveProxy.h"
 #include "Serialization/ArchiveCountMem.h"
+#include "UObject/CommonFNames.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/InstanceDataTransforms.h"
@@ -37,7 +38,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogPropertyBagRepository, Log, All);
 
 namespace UE
 {
-	static const FName NAME_IsLooseMetadata(ANSITEXTVIEW("IsLoose"));
 
 /** Defined in InstanceDataObjectUtils.cpp */
 void CopyTaggedProperties(const UObject* Source, UObject* Dest);

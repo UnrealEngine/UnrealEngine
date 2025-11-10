@@ -17,6 +17,7 @@
 #include "Serialization/ArchiveCountMem.h"
 #include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/Class.h"
+#include "UObject/CommonFNames.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
 #include "UObject/IntrinsicClassFwd.h"
@@ -266,7 +267,6 @@ namespace UE
 {
 	static const FName NAME_DisplayName(ANSITEXTVIEW("DisplayName"));
 	static const FName NAME_PresentAsTypeMetadata(ANSITEXTVIEW("PresentAsType"));
-	static const FName NAME_IsLooseMetadata(ANSITEXTVIEW("IsLoose"));
 	static const FName NAME_IsInstanceDataObjectStruct(ANSITEXTVIEW("IsInstanceDataObjectClass"));
 	static const FName NAME_ContainsLoosePropertiesMetadata(ANSITEXTVIEW("ContainsLooseProperties"));
 	static const FName NAME_VerseClass(ANSITEXTVIEW("VerseClass"));
