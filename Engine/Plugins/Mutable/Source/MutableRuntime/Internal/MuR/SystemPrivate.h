@@ -754,12 +754,26 @@ namespace UE::Mutable::Private
 
 		TSharedPtr<const FMaterial> GetMaterial(FCacheAddress at)
 		{
-			if (!at.At) return {};
+			if (!at.At)
+			{
+				return MakeShared<FMaterial>();
+			}
 			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			if (!Data) return {};
+			if (!Data)
+			{
+				return MakeShared<FMaterial>();
+			}
 
 			check(Data->DataType == EDataType::Material);
-			return MaterialResults[Data->DataTypeIndex];
+			TSharedPtr<const FMaterial> FoundMaterial = MaterialResults[Data->DataTypeIndex];
+			check(FoundMaterial);
+
+			if (!FoundMaterial)
+			{
+				return MakeShared<FMaterial>();
+			}
+			
+			return FoundMaterial;
 		}
 
 		FProjector GetProjector(FCacheAddress at)
@@ -1022,6 +1036,7 @@ namespace UE::Mutable::Private
 
 		void SetMaterial(FCacheAddress at, TSharedPtr<const FMaterial> Value)
 		{
+			check(Value);		// All material pointers provided must be valid
 			check(at.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
 			check(Data->DataType == EDataType::Material || Data->DataType == EDataType::None);
