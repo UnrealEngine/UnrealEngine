@@ -10,15 +10,15 @@
 
 FVector UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(const FVector& Position, const FFloorCheckResult& FloorResult)
 {
-	FVector GroundVelocity = FVector::ZeroVector;
-	if (const Chaos::FPBDRigidParticleHandle* Rigid = GetRigidParticleHandleFromFloorResult_Internal(FloorResult))
-	{
-		Chaos::FRigidTransform3 ComTransform = Rigid->GetTransformXRCom();
-		FVector Offset = Position - ComTransform.GetLocation();
-		Offset -= Offset.ProjectOnToNormal(FloorResult.HitResult.ImpactNormal);
-		GroundVelocity = Rigid->GetV() + Rigid->GetW().Cross(Offset);
-	}
-	return GroundVelocity;
+	Chaos::FVec3 GroundVelocity = Chaos::FVec3::ZeroVector;
+    if (const Chaos::FPBDRigidParticleHandle* Rigid = GetRigidParticleHandleFromFloorResult_Internal(FloorResult))
+    {
+    	const FVector GroundPosition = Rigid->IsKinematic() ? FVector(Rigid->GetX()) : Rigid->GetTransformXRCom().GetLocation();
+    	FVector Offset = Chaos::FVec3(Position) - GroundPosition;
+    	Offset -= Offset.ProjectOnToNormal(FloorResult.HitResult.ImpactNormal);
+    	GroundVelocity = Rigid->GetV() + Rigid->GetW().Cross(Offset);
+    }
+    return FVector(GroundVelocity);
 }
 
 Chaos::FPBDRigidParticleHandle* UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(const FFloorCheckResult& FloorResult)

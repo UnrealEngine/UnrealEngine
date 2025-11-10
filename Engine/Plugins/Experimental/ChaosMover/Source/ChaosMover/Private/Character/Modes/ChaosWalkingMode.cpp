@@ -323,11 +323,12 @@ bool UChaosWalkingMode::CanStepUpOnHitSurface(const FFloorCheckResult& FloorResu
 		// Make sure the surface isn't moving away relative to the character movement when stepping up
 		if (const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult))
 		{
-			const FVector R = FloorResult.HitResult.ImpactPoint - GroundParticle->GetX();
-			const FVector GroundV = GroundParticle->GetV() + GroundParticle->GetW().Cross(R);
-			const FVector Dir = CharacterVelocity.GetSafeNormal();
-			float SurfaceV = FVector::VectorPlaneProject(CharacterVelocity - GroundV, FloorResult.HitResult.ImpactNormal).Dot(Dir);
-			bWalkable = bWalkable && (SurfaceV > UE_KINDA_SMALL_NUMBER);
+			const FVector Pos = GroundParticle->IsKinematic() ? FVector(GroundParticle->GetX()) : GroundParticle->GetTransformXRCom().GetLocation();
+            const FVector R = FloorResult.HitResult.ImpactPoint - Pos;
+            const FVector GroundV = GroundParticle->GetV() + GroundParticle->GetW().Cross(R);
+            const FVector Dir = CharacterVelocity.GetSafeNormal();
+            float SurfaceV = Chaos::FVec3::VectorPlaneProject(CharacterVelocity - GroundV, FloorResult.HitResult.ImpactNormal).Dot(Dir);
+            bWalkable = bWalkable && (SurfaceV > UE_KINDA_SMALL_NUMBER);
 		}
 	}
 
