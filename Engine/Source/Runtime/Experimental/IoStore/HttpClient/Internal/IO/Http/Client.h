@@ -109,6 +109,7 @@ public:
 							FConnectionPool(FConnectionPool&& Rhs)	{ *this = MoveTemp(Rhs); }
 	FConnectionPool&		operator = (FConnectionPool&& Rhs)		{ Swap(Ptr, Rhs.Ptr); return *this; }
 	UE_API bool				Resolve();
+	UE_API uint32			GetIps(uint32* Out, uint32 Count) const;
 	UE_API void				Describe(FAnsiStringBuilderBase&) const;
 
 	static UE_API bool		IsValidHostUrl(FAnsiStringView Url);

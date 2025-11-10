@@ -287,8 +287,31 @@ bool FConnectionPool::Resolve()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+uint32 FConnectionPool::GetIps(uint32* Out, uint32 Count) const
+{
+	if (Ptr == nullptr)
+	{
+		return 0;
+	}
+
+	uint32 IpAddress = Ptr->GetIpAddress();
+	if (IpAddress == 0)
+	{
+		return 0;
+	}
+
+	*Out = IpAddress;
+	return 1;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void FConnectionPool::Describe(FAnsiStringBuilderBase& OutString) const
 {
+	if (Ptr == nullptr)
+	{
+		return;
+	}
+
 	const FAnsiStringView HostName = Ptr->GetHostName();
 	OutString.Appendf("%.*s", HostName.Len(), HostName.GetData());
 	if (!!Ptr->IsResolved())
