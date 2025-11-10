@@ -80,6 +80,13 @@ namespace UE::AIAssistant
 			ResultJson, bResultJsonIsError);
 	}
 
+	void FFakeWebApi::InvokeCallback(
+		const FString& HandlerId, const FString& ResultJson, bool bResultJsonIsError)
+	{
+		FWebJavaScriptResultDelegateAccessor::CallHandleResult(
+			*WebJavaScriptResultDelegate, HandlerId, ResultJson, bResultJsonIsError);
+	}
+
 	void FFakeWebApi::ExecuteAsyncFunction(
 		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
 		const TCHAR* HandlerId)

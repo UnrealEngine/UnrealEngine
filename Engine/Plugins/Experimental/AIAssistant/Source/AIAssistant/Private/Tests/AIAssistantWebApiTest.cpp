@@ -42,6 +42,11 @@ namespace UE::AIAssistant
 			return WebApi.FormatFunctionCall(InstanceName, FunctionName, Arguments, HandlerId);
 		}
 
+		static FString FormatFunctionCallback(
+			FWebApi& WebApi, const FString& HandlerId) {
+			return WebApi.FormatFunctionCallback(HandlerId);
+		}
+
 		static TPair<FString, FString> FormatResultAndErrorHandlers(
 			FWebApi& WebApi, const FString& HandlerId)
 		{
@@ -198,6 +203,51 @@ try {
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestFormatFunctionCallback,
+	"AI.Assistant.WebApi.FormatFunctionCallback",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestFormatFunctionCallback::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	return TestEqual(
+		TEXT("FormatFunctionCallback"),
+		FWebApiAccessor::FormatFunctionCallback(*WebApi, TEXT("")),
+		TEXT(R"js(
+(result) => {
+  
+}
+)js"));
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestFormatFunctionCallbackWithResultHandler,
+	"AI.Assistant.WebApi.FormatFunctionCallbackWithResultHandler",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestFormatFunctionCallbackWithResultHandler::RunTest(
+	const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	const FString FakeHandlerId = TEXT("foobar");
+	const auto Handlers = FWebApiAccessor::FormatResultAndErrorHandlers(*WebApi, FakeHandlerId);
+	return TestEqual(
+		TEXT("FormatFunctionCallWithResultHandler"),
+		FWebApiAccessor::FormatFunctionCallback(*WebApi, FakeHandlerId),
+		FString::Format(
+			TEXT(R"js(
+(result) => {
+  {HandleResult}
+}
+)js"),
+			{
+				{ TEXT("HandleResult"), *Handlers.Key },
+				{ TEXT("HandleError"), *Handlers.Value },
+			}));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestIsAvailable,
 	"AI.Assistant.WebApi.IsAvailable",
 	AIAssistantTest::Flags);
@@ -313,6 +363,176 @@ bool FAIAssistantWebApiTestUpdateGlobalLocale::RunTest(const FString& UnusedPara
 	return WebApi->TestExpectAsyncFunctionCall(
 		*this, nullptr, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""),
 		*LocaleFromSetting)).IsValid();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestRegisterOnConversationUpdate,
+	"AI.Assistant.WebApi.RegisterOnConversationUpdate",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestRegisterOnConversationUpdate::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	int CallCount = 0;
+	FString HandlerId = WebApi->RegisterOnConversationUpdate([&CallCount](FConversationId ConversationId)
+		{
+			CallCount += 1;
+			return false;
+		});
+	
+	return
+		WebApi->TestExpectAsyncFunctionCall(
+			*this,
+			nullptr,
+			TEXT("RegisterOnConversationUpdate"),
+			*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId)).IsValid()
+		&& TestEqual(TEXT("RegisterOnConversationUpdate_NoCalls"), CallCount, 0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke,
+	"AI.Assistant.WebApi.RegisterOnConversationUpdateAndInvoke",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke::RunTest(
+	const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	FString ActualConversationId;
+	int CallCount = 0;
+	FString CallbackHandle = WebApi->RegisterOnConversationUpdate(
+		[&ActualConversationId, &CallCount](FConversationId ConversationId)
+		{
+			ActualConversationId = ConversationId.Id;
+			CallCount += 1;
+			return false;
+		});
+	if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this,
+		nullptr,
+		TEXT("registerOnConversationUpdate"),
+		*FWebApiAccessor::FormatFunctionCallback(*WebApi, *CallbackHandle),
+		TEXT(""),
+		false))
+	{
+		return false;
+	}
+	FString ExpectedConversationId = TEXT("foobar");
+	WebApi->InvokeCallback(
+		CallbackHandle,
+		*FString::Printf(TEXT(R"js({ "id": "%s" })js"), *ExpectedConversationId),
+		false);
+	return
+		TestEqual(
+			TEXT("RegisterOnConversationUpdate_ConversationId"),
+			ActualConversationId,
+			ExpectedConversationId)
+		&& TestEqual(TEXT("RegisterOnConversationUpdate_CallCount"), CallCount, 1);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice,
+	"AI.Assistant.WebApi.RegisterOnConversationUpdateAndInvokeTwice",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice::RunTest(
+	const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	TArray<FString> ActualConversationIds;
+	int CallCount = 0;
+	FString CallbackHandle = WebApi->RegisterOnConversationUpdate(
+		[&ActualConversationIds, &CallCount](FConversationId ConversationId)
+		{
+			ActualConversationIds.Push(ConversationId.Id);
+			CallCount += 1;
+			return false;
+		});
+
+	if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this,
+		nullptr,
+		TEXT("RegisterOnConversationUpdate"),
+		*FWebApiAccessor::FormatFunctionCallback(*WebApi, *CallbackHandle),
+		TEXT(""),
+		false))
+	{
+		return false;
+	}
+	TArray<FString> ExpectedConversationIds = { TEXT("foo"), TEXT("bar") };
+	for (const auto& ConversationId : ExpectedConversationIds)
+	{
+		WebApi->InvokeCallback(
+			CallbackHandle,
+			*FString::Printf(TEXT(R"js({ "id": "%s" })js"), *ConversationId),
+			false);
+	}
+	return
+		TestEqual(
+			TEXT("RegisterOnConversationUpdateTwice_ConversationIds"),
+			ActualConversationIds,
+			ExpectedConversationIds)
+		&& TestEqual(TEXT("RegisterOnConversationUpdateTwice_CallCount"), CallCount, 2);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestUnegisterOnConversationUpdateViaReturnValue,
+	"AI.Assistant.WebApi.UnregisterOnConversationUpdateViaReturnValue",
+	AIAssistantTest::Flags);
+
+
+bool FAIAssistantWebApiTestUnegisterOnConversationUpdateViaReturnValue::RunTest(
+	const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	TArray<FString> ActualConversationIds;
+	int CallCount = 0;
+	FString CallbackHandle = WebApi->RegisterOnConversationUpdate(
+		[&ActualConversationIds, &CallCount](FConversationId ConversationId)
+		{
+			ActualConversationIds.Push(ConversationId.Id);
+			CallCount += 1;
+			return true;
+		});
+
+	if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this,
+		nullptr,
+		TEXT("RegisterOnConversationUpdate"),
+		*FWebApiAccessor::FormatFunctionCallback(*WebApi, *CallbackHandle),
+		TEXT(""),
+		false))
+	{
+		return false;
+	}
+	TArray<FString> ExpectedConversationIds = { TEXT("foo") };
+	for (const auto& ConversationId : ExpectedConversationIds)
+	{
+		WebApi->InvokeCallback(
+			CallbackHandle,
+			*FString::Printf(TEXT(R"js({ "id": "%s" })js"), *ConversationId),
+			false);
+	}
+	return
+		TestEqual(
+			TEXT("RegisterOnConversationUpdateTwice_ConversationIds"),
+			ActualConversationIds,
+			ExpectedConversationIds)
+		&& TestEqual(TEXT("RegisterOnConversationUpdateTwice_CallCount"), CallCount, 1);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestUnregisterOnConversationUpdate,
+	"AI.Assistant.WebApi.UnregisterOnConversationUpdate",
+	AIAssistantTest::Flags);
+bool FAIAssistantWebApiTestUnregisterOnConversationUpdate::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	FString FakeHandlerId = TEXT("foobar");
+	WebApi->UnregisterOnConversationUpdate(FakeHandlerId);
+	return WebApi->TestExpectAsyncFunctionCall(
+		*this, nullptr, TEXT("unregisterOnConversationUpdate"),
+		*FString::Printf(TEXT("\"%s\""), *FakeHandlerId)).IsValid();
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

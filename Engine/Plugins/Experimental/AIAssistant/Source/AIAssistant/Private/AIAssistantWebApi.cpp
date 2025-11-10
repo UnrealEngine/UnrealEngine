@@ -20,17 +20,12 @@ namespace UE::AIAssistant
 	const FString FWebApi::WebApiObjectName =
 		UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME TEXT(".")
 		UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME;
-
-	const FString FWebApi::WebApiAvailableFunction =
-		TEXT("(() => { ")
-			TEXT("return {")
-				TEXT("value: Object.hasOwn(")
-					UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME
-					TEXT(", ")
-					TEXT("'") UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME TEXT("'")
-				TEXT(")")
-			TEXT("}; ")
-		TEXT("})");
+	const FString FWebApi::WebApiAvailableFunction = FString::Format(
+		TEXT("(() => { return {value: Object.hasOwn({0}, '{1}')}; })"),
+		{
+			UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME,
+			UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME
+		});
 
 	const FString FWebApi::FunctionCallFormatTemplate = TEXT(R"js(
 try {
@@ -43,6 +38,12 @@ try {
     });
 } catch (error) {
   {NotifyHandlerOfError}
+}
+)js");
+
+	const FString FWebApi::FunctionCallbackFormatTemplate = TEXT(R"js(
+(result) => {
+  {NotifyHandlerOfResult}
 }
 )js");
 
@@ -98,13 +99,42 @@ try {
 	void FWebApi::UpdateGlobalLocale(const FString& LocaleString)
 	{
 		(void)ExecuteFunction(
-			*WebApiObjectName, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""),
-			*LocaleString));
+			*WebApiObjectName, TEXT("updateGlobalLocale"),
+			*FString::Printf(TEXT("\"%s\""), *LocaleString));
+	}
+
+	FString FWebApi::RegisterOnConversationUpdate(
+		TFunction<bool(FConversationId)> OnConversationUpdate)
+	{
+		using FResult = UAIAssistantWebJavaScriptResultDelegate::FResult;
+		FString HandlerId = RegisterCallback(
+			[OnConversationUpdate = MoveTemp(OnConversationUpdate)](FResult Result) {
+			FConversationId Id;
+			if (Result.bJsonIsError || !Id.FromJson(Result.Json))
+			{
+				UE_LOG(LogAIAssistant, Error, TEXT("Javascript Error running callback: %s"), *Result.Json);
+				return true;
+			}
+			return OnConversationUpdate(Id);
+		});
+
+		(void)ExecuteFunction(
+			*WebApiObjectName, TEXT("registerOnConversationUpdate"),
+			*FormatFunctionCallback(HandlerId));
+		return HandlerId;
+	}
+
+	void FWebApi::UnregisterOnConversationUpdate(const FString& HandlerId)
+	{
+		(void)ExecuteFunction(
+			*WebApiObjectName, TEXT("unregisterOnConversationUpdate"),
+			*FString::Printf(TEXT("\"%s\""), *HandlerId));
+		WebJavaScriptResultDelegate->UnregisterResultHandler(HandlerId);
 	}
 
 	FString FWebApi::FormatFunctionCall(
 		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
-		const FString& HandlerId)
+		const FString& HandlerId) const
 	{
 		check(FunctionName);
 		check(Arguments);
@@ -116,14 +146,24 @@ try {
 		return FString::Format(
 			*FunctionCallFormatTemplate,
 			{
-				{ TEXT("Function"), FString(Function) },
+				{ TEXT("Function"), Function },
 				{ TEXT("Arguments"), Arguments },
 				{ TEXT("NotifyHandlerOfResult"), Handlers.Key },
 				{ TEXT("NotifyHandlerOfError"), Handlers.Value },
 			});
 	}
 
-	TPair<FString, FString> FWebApi::FormatResultAndErrorHandlers(const FString& HandlerId)
+	FString FWebApi::FormatFunctionCallback(const FString& HandlerId) const
+	{
+		auto Handlers = FormatResultAndErrorHandlers(HandlerId);
+		return FString::Format(
+			*FunctionCallbackFormatTemplate,
+			FStringFormatNamedArguments {
+				{ TEXT("NotifyHandlerOfResult"), Handlers.Key }
+			});
+	}
+
+	TPair<FString, FString> FWebApi::FormatResultAndErrorHandlers(const FString& HandlerId) const
 	{
 		if (!HandlerId.IsEmpty())
 		{
@@ -144,11 +184,17 @@ try {
 		return MoveTemp(HandlerIdAndFuture.Value);
 	}
 
+	FString FWebApi::RegisterCallback(
+		TFunction<bool(UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
+	{
+		return WebJavaScriptResultDelegate->RegisterResultHandlerForCallback(Callback);
+	}
+
 	void FWebApi::ExecuteAsyncFunction(
 		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
 		const TCHAR* HandlerId)
 	{
- 		WebJavaScriptExecutor.ExecuteJavaScript(
+		WebJavaScriptExecutor.ExecuteJavaScript(
 			FormatFunctionCall(InstanceName, FunctionName, Arguments, HandlerId));
 	}
 

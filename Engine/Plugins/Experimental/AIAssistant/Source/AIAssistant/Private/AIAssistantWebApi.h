@@ -243,22 +243,39 @@ namespace UE::AIAssistant
 		// Set agent environment for the conversational UI.
 		void SetAgentEnvironment(const FAgentEnvironmentId& AgentEnvironmentId);
 
+		// Update the global locale state.
 		void UpdateGlobalLocale(const FString& LocaleString);
+
+		// Register for conversation updates. Return true to unregister, or explicitly call
+		// UnregisterOnConversationUpdate.
+		FString RegisterOnConversationUpdate(
+			TFunction<bool(FConversationId)> OnConversationUpdate);
+
+		// Unregister conversation update callback using the HandlerId returned from
+		// RegisterOnConversationUpdate.
+		void UnregisterOnConversationUpdate(const FString& HandlerId);
 
 	protected:
 		// Format a function call of a member with result handling.
 		FString FormatFunctionCall(
 			const TCHAR* InstanceName, const TCHAR* FunctionName,
-			const TCHAR* Arguments = TEXT(""),
-			const FString& HandlerId = FString());
+			const TCHAR* Arguments = TEXT(""), const FString& HandlerId = FString()) const;
+
+		// Format a function callback which calls a given handler ID with a result.
+		FString FormatFunctionCallback(const FString& HandlerId) const;
 
 		// Format JavaScript for result and error handler function calls.
-		TPair<FString, FString> FormatResultAndErrorHandlers(const FString& HandlerId);
+		TPair<FString, FString> FormatResultAndErrorHandlers(const FString& HandlerId) const;
 
 		// Execute a javascript function getting the result as a JSON encoded string.
 		TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> ExecuteFunction(
 			const TCHAR* InstanceName, const TCHAR* FunctionName,
 			const TCHAR* Arguments = TEXT(""));
+		
+		// Register a callback with Javascript, allowing the given TFunction to be called multiple
+		// times from Javascript. To unregister, 
+		FString RegisterCallback(
+			TFunction<bool(UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback);
 
 		// Execute a javascript function handling the result with the specified handler.
 		// NOTE: This is virtual so tests can capture the function, arguments and handler ID before
@@ -379,5 +396,6 @@ namespace UE::AIAssistant
 		// * NotifyHandlerOfError: JavaScript snippet that is called with "error" to handle
 		//   a function error.
 		static const FString FunctionCallFormatTemplate;
+		static const FString FunctionCallbackFormatTemplate;
 	};
 }

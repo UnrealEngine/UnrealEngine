@@ -108,6 +108,10 @@ namespace UE::AIAssistant
 			const FExecutedAsyncFunction& ExecutedAsyncFunction,
 			const FString& ResultJson, bool bResultJsonIsError);
 
+		// Invoke a registered callback.
+		void InvokeCallback(
+			const FString& HandlerId, const FString& ResultJson, bool bResultJsonIsError);
+
 	protected:
 		void ExecuteAsyncFunction(
 			const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,

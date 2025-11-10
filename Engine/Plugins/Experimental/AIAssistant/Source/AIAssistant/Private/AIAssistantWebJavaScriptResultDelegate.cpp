@@ -38,6 +38,12 @@ void UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerWithId(
 	ResultHandlersById.Emplace(HandlerId, MakeShared<FResultHandler>(MoveTemp(Handler)));
 }
 
+void UAIAssistantWebJavaScriptResultDelegate::UnregisterResultHandler(const FString& HandlerId)
+{
+	UE::TUniqueLock Lock(ResultHandlersByIdLock);
+	ResultHandlersById.Remove(HandlerId);
+}
+
 FString UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandler(FResultHandler&& Handler)
 {
 	FString HandlerId = CreateHandlerId();
@@ -60,6 +66,19 @@ UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForFuture()
 	return TPair<FString, TFuture<FResult>>(MoveTemp(HandlerId), MoveTemp(Future));
 }
 
+FString UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForCallback(
+	TFunction<bool(FResult)> Callback)
+{
+	FString HandlerId = CreateHandlerId();
+	RegisterResultHandlerWithId(
+		[Callback=MoveTemp(Callback)](FResultHandlerContext ResultHandlerContext) mutable -> bool
+		{
+			return Callback(MoveTemp(ResultHandlerContext));
+		},
+		HandlerId);
+	return HandlerId;
+}
+
 void UAIAssistantWebJavaScriptResultDelegate::HandleResult(
 	const FString& HandlerId, const FString& ResultJson, bool bResultJsonIsError)
 {
@@ -74,8 +93,7 @@ void UAIAssistantWebJavaScriptResultDelegate::HandleResult(
 		(*Handler)(FResultHandlerContext{ { ResultJson, bResultJsonIsError }, HandlerId });
 	if (RemoveHandler)
 	{
-		UE::TUniqueLock Lock(ResultHandlersByIdLock);
-		ResultHandlersById.Remove(HandlerId);
+		UnregisterResultHandler(HandlerId);
 	}
 }
 

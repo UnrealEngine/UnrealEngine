@@ -74,6 +74,13 @@ public:
 	// This handler will always only be executed once.
 	TPair<FString, TFuture<FResult>> RegisterResultHandlerForFuture();
 
+	// Register a callback that may be called multiple times. Return true from the callback to
+	// unregister the handler, or explicitly call UnregisterResultHandler.
+	FString RegisterResultHandlerForCallback(TFunction<bool(FResult)> Callback);
+
+	// Unregister a previously registered handler with the specified ID.
+	void UnregisterResultHandler(const FString& HandlerId);
+
 	// Generate a FString::Format() format string to call the JavaScript function associated with
 	// the handler using the specified ID. The returned format string has two arguments "{0}"
 	// that expects to accept an object that can be serialized as JSON to pass to the

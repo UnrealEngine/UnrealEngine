@@ -238,6 +238,62 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForFuture::
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback,
+	"AI.Assistant.WebJavaScriptResultDelegate.RegisterResultHandlerForCallback",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback::RunTest(
+	const FString& UnusedParameters)
+{
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate(
+		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+	int CallCount = 0;
+	FString HandlerId = ResultDelegate->RegisterResultHandlerForCallback(
+		[&CallCount](UAIAssistantWebJavaScriptResultDelegate::FResult) mutable -> bool
+		{
+			CallCount++;
+			return false;
+		});
+	const int ExpectedCalls = 3;
+	for (int i = 0; i < ExpectedCalls; ++i)
+	{
+		FWebJavaScriptResultDelegateAccessor::CallHandleResult(
+			*ResultDelegate, HandlerId, TEXT(""), false);
+		(void)TestEqual(
+			TEXT("ExpectedNumberOfCalls"), i + 1, CallCount);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler,
+	"AI.Assistant.WebJavaScriptResultDelegate.UnregisterResultHandler",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler::RunTest(
+	const FString& UnusedParameters)
+{
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate(
+		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+	bool bWasCalled = false;
+	FString HandlerId = ResultDelegate->RegisterResultHandler(
+		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) -> bool
+		{
+			bWasCalled = true;
+			return true;
+		});
+	ResultDelegate->UnregisterResultHandler(HandlerId);
+	(void)TestEqual(
+		TEXT("NumberOfHandlers"), 0,
+		FWebJavaScriptResultDelegateAccessor::GetResultHandlersById(
+			*ResultDelegate).Num());
+	FWebJavaScriptResultDelegateAccessor::CallHandleResult(
+		*ResultDelegate, HandlerId, TEXT(""), false);
+	(void)TestFalse(TEXT("HandlerNotCalled"), bWasCalled);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromises,
 	"AI.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromises",
 	AIAssistantTest::Flags);
