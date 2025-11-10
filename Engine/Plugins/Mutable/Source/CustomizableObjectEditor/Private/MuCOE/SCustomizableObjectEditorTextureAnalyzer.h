@@ -30,38 +30,18 @@ class UCustomizableObjectEditorTextureStats : public UObject
 	GENERATED_BODY()
 
 public:
-
-	/** Texture - double click to open */
-	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Parameter Name", ColumnWidth = "50", NoResetToDefault))
-	FString TextureParameterName;
-
 	/** Texture - double click to open */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Texture", ColumnWidth = "40", NoResetToDefault))
 	FString TextureName;
-
-	/** Material - double click to open */
-	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Material", ColumnWidth = "50", NoResetToDefault))
-	FString MaterialName;
-
-	/** Parent Material - double click to open */
-	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Parent", ColumnWidth = "50", NoResetToDefault))
-	FString MaterialParameterName;
-
+	
 	/** Used to open the texture in the editor*/
 	UPROPERTY(meta = (NoResetToDefault))
 	TObjectPtr<UTexture> Texture;
 
-	/** Used to open the material in the editor*/
-	UPROPERTY(meta = (NoResetToDefault))
-	TObjectPtr<UMaterialInterface> Material;
-
-	/** Used to open the parent material in the editor*/
-	UPROPERTY(meta = (NoResetToDefault))
-	TObjectPtr<UMaterialInterface> ParentMaterial;
-
 	/** Resolution of the texture */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Resolution X", ColumnWidth = "40", DisplayRight = "true", NoResetToDefault))
 	int32 ResolutionX;
+
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Resolution Y", ColumnWidth = "40", DisplayRight = "true", NoResetToDefault))
 	int32 ResolutionY;
 
@@ -84,11 +64,6 @@ public:
 	/** The Level of detail group of the texture */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Texture Group", ColumnWidth = "70", NoResetToDefault))
 	TEnumAsByte<TextureGroup> LODGroup;
-
-	/** The Component of the texture */
-	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Component", ColumnWidth = "70", NoResetToDefault))
-	FName ComponentName;
-
 };
 
 
