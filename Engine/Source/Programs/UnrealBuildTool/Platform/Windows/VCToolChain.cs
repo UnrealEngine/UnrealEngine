@@ -658,7 +658,10 @@ namespace UnrealBuildTool
 			}
 
 			// Compile into an .obj file, and skip linking.
-			Arguments.Add("/c");
+			if (!Target.WindowsPlatform.Compiler.IsClang() || !CompileEnvironment.bPreprocessOnly)
+			{
+				Arguments.Add("/c");
+			}
 
 			// Put symbols into different sections so the linker can remove them.
 			if (Target.WindowsPlatform.bOptimizeGlobalData)
