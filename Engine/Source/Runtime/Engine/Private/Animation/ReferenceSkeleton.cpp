@@ -532,16 +532,16 @@ void FReferenceSkeleton::RebuildRefSkeleton(const USkeleton* Skeleton, bool bReb
 		}
 	}
 
-	// Full rebuild of all compatible with this and with ones we are compatible with.
-	UE::Anim::FSkeletonRemappingRegistry::Get().RefreshMappings(Skeleton);
+	if (Skeleton && (this == &Skeleton->GetReferenceSkeleton()))
+	{
+		// Full rebuild of all compatible with this and with ones we are compatible with.
+		UE::Anim::FSkeletonRemappingRegistry::Get().RefreshMappings(Skeleton);
 
 #if WITH_EDITOR
-	if (Skeleton)
-	{
 		// Notify the skeleton that we changed
 		Skeleton->HandleReferenceSkeletonChange();
-	}
 #endif
+	}
 }
 
 void FReferenceSkeleton::RemoveDuplicateBones(const UObject* Requester, TArray<FBoneIndexType> & DuplicateBones)

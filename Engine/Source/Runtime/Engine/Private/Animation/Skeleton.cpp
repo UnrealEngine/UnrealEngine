@@ -2015,8 +2015,6 @@ void USkeleton::HandleVirtualBoneChanges()
 	constexpr bool bRebuildNameMap = false;
 	ReferenceSkeleton.RebuildRefSkeleton(this, bRebuildNameMap);
 
-	UE::Anim::FSkeletonRemappingRegistry::Get().RefreshMappings(this);
-
 	// store skeletal meshes that are also transacting to avoid re-registering the component here
 	// as it will be done later in USkeletalMesh::PostEditUndo()
 	TArray<USkeletalMesh*> SkeletalMeshTransacting;
