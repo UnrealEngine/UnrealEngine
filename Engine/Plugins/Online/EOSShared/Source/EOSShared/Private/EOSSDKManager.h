@@ -48,7 +48,6 @@ public:
 	virtual IEOSPlatformHandlePtr CreatePlatform(EOS_Platform_Options& PlatformOptions) override;
 	virtual TArray<IEOSPlatformHandlePtr> GetActivePlatforms() override;
 
-	virtual FString GetSDKVersion() const override;
 	virtual FString GetProductName() const override;
 	virtual FString GetProductVersion() const override;
 	virtual FString GetCacheDirBase() const override;

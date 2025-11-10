@@ -1028,11 +1028,6 @@ void FEOSSDKManager::OnLogVerbosityChanged(const FLogCategoryName& CategoryName,
 #endif // !NO_LOGGING
 }
 
-FString FEOSSDKManager::GetSDKVersion() const
-{
-	return FString((const UTF8CHAR*)EOS_GetVersion());
-}
-
 FString FEOSSDKManager::GetProductName() const
 {
 	FString ProductName;
