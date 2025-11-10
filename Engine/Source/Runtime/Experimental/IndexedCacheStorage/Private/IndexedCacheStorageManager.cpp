@@ -179,7 +179,7 @@ public:
 
 		if (CacheStorageState == ECacheStorageState::Deleted)
 		{
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("GetCacheStorageInfo cache %d is empty"), CacheIndex, CurrentDataSize);
+			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("GetCacheStorageInfo cache %d is empty"), CacheIndex);
 			return CurrentDataSize;
 		}
 		

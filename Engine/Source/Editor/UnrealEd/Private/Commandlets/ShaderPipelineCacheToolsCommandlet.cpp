@@ -2014,7 +2014,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 
 		// print the shaders themselves
 		{
-			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("These vertex shaders are used with an inconsistent vertex format:"), SuspiciousVertexShaders.Num());
+			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("These vertex shaders are used with an inconsistent vertex format:"));
 			int32 SuspectVSIdx = 0;
 			const int32 kMaxSuspectToPrint = 50;
 			for (const FSHAHash& SuspectVS : SuspiciousVertexShaders)

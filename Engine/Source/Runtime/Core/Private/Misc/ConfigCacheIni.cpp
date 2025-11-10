@@ -3525,7 +3525,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 					UE_LOG(LogConfig, Verbose, TEXT("  .. .. %s"), *Pair.Key);
 					if (FConfigModificationTracker::FCVarTracker* CVarTracker = ModificationTracker->CVars.Find(Pair.Key))
 					{
-						UE_LOG(LogConfig, Verbose, TEXT("  .. .. .. tracking cvars"), *Pair.Key);
+						UE_LOG(LogConfig, Verbose, TEXT("  .. .. .. tracking cvars"));
 						
 						TMap<FName, FConfigSection>& PerIniCVarSections = CVarTracker->CVarEntriesPerBranchPerTag.FindOrAdd(Layer.Tag);
 						FConfigSection& TrackedCVarSection = PerIniCVarSections.FindOrAdd(IniName);

@@ -4153,7 +4153,7 @@ void FShaderCode::Compress(FName ShaderCompressionFormat, FOodleDataCompression:
 		// cache the ShaderCodeSize since it will no longer possible to get it as the reader will fail to parse the compressed data
 		FShaderCodeReader Wrapper(Code);
 		ShaderCodeSize = Wrapper.GetShaderCodeSize();
-		checkf(ShaderCodeSize >= 0, TEXT("Unable to determine ShaderCodeSize from uncompressed code"), ShaderCodeSize);
+		checkf(ShaderCodeSize >= 0, TEXT("Unable to determine ShaderCodeSize from uncompressed code"));
 
 		// finalize the compression
 		CompressionFormat = ShaderCompressionFormat;

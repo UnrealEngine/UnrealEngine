@@ -457,7 +457,7 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 	{
 		if ((*Help) == TEXT("columns"))
 		{
-			UE_LOG(LogDumpMaterialInfo, Display, TEXT("Available columns:"), **Help);
+			UE_LOG(LogDumpMaterialInfo, Display, TEXT("Available columns:"));
 			for (const MaterialInfo::FPropertySet& PropertySet : GetMaterialInfoProperties())
 			{
 				for (const FString& PropertyName : PropertySet.PropertyNames)

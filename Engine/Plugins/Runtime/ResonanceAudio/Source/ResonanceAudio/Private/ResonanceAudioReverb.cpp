@@ -258,7 +258,6 @@ namespace ResonanceAudio
 				{
 					static const FString DefaultPresetName = TEXT("ResonanceReverbDefault_0");
 					UE_LOG(LogResonanceAudio, Error, TEXT("Failed to find Resonance UResonanceAudioReverbPluginPreset on default reverb submix. Creating stub '%s'."),
-						*Settings->OutputSubmix.GetAssetPathString(),
 						*DefaultPresetName);
 				}
 				ReverbSubmixPtr->SubmixEffectChain.Add(ReverbPluginPreset);

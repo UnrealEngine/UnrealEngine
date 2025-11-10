@@ -539,7 +539,7 @@ namespace Audio
 
 		if (InitData.SoundWave->NumChannels <= 0 || InitData.SoundWave->NumChannels > 2)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Only supporting 1 or 2 channel decodes in sound source decoder."), *InitData.SoundWave->GetName());
+			UE_LOG(LogAudioMixer, Error, TEXT("Only supporting 1 or 2 channel decodes in sound source decoder."));
 			return false;
 		}
 

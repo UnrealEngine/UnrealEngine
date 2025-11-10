@@ -181,7 +181,7 @@ private:
 		}
 		else if (RepSystemCount == 0)
 		{
-			UE_LOG(LogIris, Display, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() not called when creating ReplicationSystem since no additional modules have been loaded since last broadcast. This is good. Total loaded modules: %u."), RepSystemCount, LoadedModulesCount);
+			UE_LOG(LogIris, Display, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() not called when creating ReplicationSystem since no additional modules have been loaded since last broadcast. This is good. Total loaded modules: %u."), LoadedModulesCount);
 		}
 
 		// Update RepSystemCount after broadcasting such that we get logging ideally saying there weren't any active replication systems.

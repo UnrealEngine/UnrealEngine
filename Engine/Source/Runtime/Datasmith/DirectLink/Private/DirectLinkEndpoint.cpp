@@ -1301,7 +1301,7 @@ void FSharedState::CloseStreamInternal(FStreamDescription& Stream, const FRWScop
 
 	if (bNotifyRemote && Stream.RemoteAddress.IsValid())
 	{
-		UE_CLOG(bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Stream removed"), *NiceName, *Stream.SourcePoint.ToString());
+		UE_CLOG(bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Stream removed"), *NiceName);
 		FDirectLinkMsg_CloseStreamRequest* Request = FMessageEndpoint::MakeMessage<FDirectLinkMsg_CloseStreamRequest>();
 		Request->RecipientStreamPort = Stream.RemoteStreamPort;
 

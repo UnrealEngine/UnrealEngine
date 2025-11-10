@@ -528,7 +528,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 
 		if (!Info.bFullBuild)
 		{
-			UE_LOG(LogZenStoreWriter, Display, TEXT("Fetching oplog..."), *ProjectId, *OplogId);
+			UE_LOG(LogZenStoreWriter, Display, TEXT("Fetching oplog..."));
 
 			TFuture<FIoStatus> FutureOplogStatus = HttpClient->GetOplog(false /* bTrimByReferencedSet*/)
 				.Next([this](TIoStatusOr<FCbObject> OplogStatus)

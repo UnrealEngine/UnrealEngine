@@ -4243,7 +4243,7 @@ bool UActorChannel::ReplicateSubobject(UObject* SubObj, FOutBunch& Bunch, FRepli
 			if (DataChannelInternal::CurrentSubObjectOwner == Actor)
 			{
 				ensureMsgf(false, TEXT("ReplicateSubObjects() should not be implemented in class %s since bReplicateUsingRegisteredSubObjectList is true. Delete the function and use AddReplicatedSubObject instead."),
-					*Actor->GetName(), *Actor->GetClass()->GetName());
+					*Actor->GetClass()->GetName());
 			}
 			else
 			{

@@ -1342,7 +1342,7 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 					{
 						UE_LOG(LogCook, Warning, TEXT("CookDependency fetch was requested for package %s with EWhereCooked::ExtraReleaseVersionAssets, which is not handled. ")
 							TEXT("TransitiveBuildDepencies will be missing and false positive incremental skips could result."),
-							*Id.PackageName.ToString(), Id.WhereCooked);
+							*Id.PackageName.ToString());
 					});
 				Callback(Id.PackageName, FIncrementalCookAttachments());
 				break;

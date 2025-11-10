@@ -6252,8 +6252,7 @@ struct FBackwardCompatibilityConversionHelper
 		{
 			UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No graph containing the node."),
 				Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
-				*OldNode->GetName(),
-				*BlueprintPinName);
+				*OldNode->GetName());
 			return false;
 		}
 

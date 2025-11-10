@@ -4219,7 +4219,7 @@ public:
 			TEXT("It's also possible that a necessary compression plugin has not been loaded yet, and this file needs to be forced to use zlib compression.\n")
 			TEXT("Unfortunately, the code that can check this does not have the context of the filename that is being read. You will need to look in the callstack in a debugger.\n")
 			TEXT("See ExtensionsToNotUsePluginCompression in [Pak] section of Engine.ini to add more extensions."),
-			*CompressionMethod.ToString(), TEXT("Unknown"));
+			*CompressionMethod.ToString());
 
 		// Get how large the biggest compressed block can be and use it to size our read buffers.
 		int64 WorkingBufferRequiredSize;
@@ -6846,7 +6846,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 		TUniquePtr<IAsyncReadRequest> SizeRequest(FileHandle->SizeRequest());
 		if (!SizeRequest)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest: SizeRequest failed for %s."), *TestFile, Size, Offset);
+			UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest: SizeRequest failed for %s."), *TestFile);
 			return;
 		}
 		SizeRequest->WaitCompletion();

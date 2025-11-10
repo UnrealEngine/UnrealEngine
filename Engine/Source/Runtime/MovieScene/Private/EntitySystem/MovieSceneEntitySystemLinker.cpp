@@ -544,7 +544,7 @@ UMovieSceneEntitySystem* UMovieSceneEntitySystemLinker::LinkSystemImpl(TSubclass
 		NewSystem = *Recycled;
 		check(NewSystem);
 		EntitySystemsRecyclingPool.Remove(InClassType);
-		UE_LOG(LogMovieSceneECS, Verbose, TEXT("Recycling system: "), *InClassType->GetName());
+		UE_LOG(LogMovieSceneECS, Verbose, TEXT("Recycling system: "));
 	}
 	else
 	{

@@ -149,8 +149,8 @@ namespace UE::Interchange
 		{
 			UE_LOG(LogInterchangeCore,
 				   Warning,
-				   TEXT("Char budget is too small for generating a new asset name, please adapt the name of the asset manually or try modifying the value of Interchange.MaxAssetPathLength"),
-				   *DesiredAssetName);
+				   TEXT("Char budget is too small for generating a new asset name, please adapt the name of the asset manually or try modifying the value of Interchange.MaxAssetPathLength")
+			);
 			return DesiredAssetName;
 		}
 

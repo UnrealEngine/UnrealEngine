@@ -1410,7 +1410,7 @@ namespace Audio
 
 		const TArray<FActiveSound*>& ActiveSounds = AudioDevice->GetActiveSounds();
 		UE_LOG(LogAudio, Display, TEXT("Active Sound Count: %d"), ActiveSounds.Num());
-		UE_LOG(LogAudio, Display, TEXT("------------------------"), ActiveSounds.Num());
+		UE_LOG(LogAudio, Display, TEXT("------------------------"));
 
 		for (const FActiveSound* ActiveSound : ActiveSounds)
 		{

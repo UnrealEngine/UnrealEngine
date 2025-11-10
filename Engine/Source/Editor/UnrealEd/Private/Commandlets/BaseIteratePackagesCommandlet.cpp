@@ -1015,7 +1015,7 @@ void UBaseIteratePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 		}
 		else
 		{
-			UE_LOG(LogIteratePackagesCommandlet, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+			UE_LOG(LogIteratePackagesCommandlet, Warning, TEXT("  ... failed to delete from disk."));
 		}
 	}
 	else
@@ -1027,7 +1027,7 @@ void UBaseIteratePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 		}
 		else
 		{
-			UE_LOG(LogIteratePackagesCommandlet, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+			UE_LOG(LogIteratePackagesCommandlet, Warning, TEXT("  ... failed to delete from disk."));
 		}
 	}
 }

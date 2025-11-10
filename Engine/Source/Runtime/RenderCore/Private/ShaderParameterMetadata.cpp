@@ -611,7 +611,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 	else
 	{
 		checkf(!EnumHasAnyFlags(BindingFlags, EUniformBufferBindingFlags::Static), TEXT("Uniform buffer of type '%s' and shader name '%s' has no binding slot specified, but the binding model specifies 'Global'."),
-			StructTypeName, ShaderVariableName, StaticSlotName);
+			StructTypeName, ShaderVariableName);
 	}
 
 	TArray<FUniformBufferMemberAndOffset> MemberStack;

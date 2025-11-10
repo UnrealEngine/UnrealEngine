@@ -45,7 +45,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 	{
 		if (NewGridSize)
 		{
-			UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Cannot repair foliage actors while specifying NewGridSize."), NewGridSize);
+			UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Cannot repair foliage actors while specifying NewGridSize."));
 			return false;
 		}
 	}

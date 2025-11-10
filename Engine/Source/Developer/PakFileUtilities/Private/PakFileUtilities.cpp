@@ -1311,7 +1311,7 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 			FString OutputPath;
 			if (FParse::Value(CmdLine, TEXT("extractedpaktemp="), OutputPath) == false)
 			{
-				UE_LOG(LogPakFile, Error, TEXT("-extractedpaktemp= not specified.  Required when specifying pak file as the response file."), *ResponseFile);
+				UE_LOG(LogPakFile, Error, TEXT("-extractedpaktemp= not specified.  Required when specifying pak file as the response file."));
 			}
 
 			FString ExtractedPakKeysFile;
@@ -4948,7 +4948,7 @@ void ApplyGapFilling(const TArray<FPakInputPair>& FilesToPak, const TArray<int64
 	double SizeIncreasePercent = 100.0 * SizeIncreaseMB / OriginalSizeMB;
 	if (NewPatchFileCount == OriginalPatchSize)
 	{
-		UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Patch seek optimization did not modify patch pak size (no additional files added)"), OriginalSizeMB, TotalSizeMB, SizeIncreasePercent);
+		UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Patch seek optimization did not modify patch pak size (no additional files added)"));
 	}
 	else
 	{
