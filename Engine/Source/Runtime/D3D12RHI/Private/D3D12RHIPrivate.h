@@ -602,6 +602,7 @@ public:
 		FD3D12Texture* Texture{};
 		ED3D12Access CreateD3D12Access{};
 		ED3D12Access DesiredD3D12Access{};
+		bool bNeedsDiscard{};
 	};
 
 	// Per-platform D3D12Texture creation.

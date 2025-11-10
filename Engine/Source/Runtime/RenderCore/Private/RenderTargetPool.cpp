@@ -100,7 +100,8 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 #endif
 	}
 
-	const ERHIAccess AccessInitial = ERHIAccess::SRVMask;
+	const ETextureCreateFlags TexCreateFlags = Desc.Flags;
+	const ERHIAccess AccessInitial = RHIGetDefaultResourceState(TexCreateFlags, false);
 	FRHITextureCreateDesc CreateDesc(Desc, AccessInitial, Name);
 	const static FLazyName ClassName(TEXT("FPooledRenderTarget"));
 	CreateDesc.SetClassName(ClassName);
@@ -113,11 +114,8 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 	PooledRenderTargets.Add(Result);
 	PooledRenderTargetHashes.Add(DescHash);
 
-	if (EnumHasAnyFlags(Desc.Flags, TexCreate_UAV))
+	if (EnumHasAnyFlags(TexCreateFlags, TexCreate_UAV))
 	{
-		// The render target desc is invalid if a UAV is requested with an RHI that doesn't support the high-end feature level.
-		check(GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5 || GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1);
-
 		if (GRHISupportsUAVFormatAliasing)
 		{
 			EPixelFormat AliasFormat = Desc.UAVFormat != PF_Unknown
