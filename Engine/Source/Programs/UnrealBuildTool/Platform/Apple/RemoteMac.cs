@@ -34,17 +34,18 @@ namespace UnrealBuildTool
 	/// </summary>
 	class RemoteMac
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// These two variables will be loaded from the XML config file in XmlConfigLoader.Init().
 		/// </summary>
 		[XmlConfigFile]
-		private readonly string? ServerName;
+		private string? ServerName;
 
 		/// <summary>
 		/// The remote username.
 		/// </summary>
 		[XmlConfigFile]
-		private readonly string? UserName;
+		private string? UserName;
 
 		/// <summary>
 		/// If set, instead of looking for RemoteToolChainPrivate.key in the usual places (Documents/Unreal, Engine/UnrealBuildTool/SSHKeys or Engine/Build/SSHKeys), this private key will be used.
@@ -63,6 +64,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile]
 		private string SshAuthentication = "-i '${CYGWIN_SSH_PRIVATE_KEY}'";
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Save the specified port so that RemoteServerName is the machine address only
@@ -97,27 +99,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The base directory on the remote machine
 		/// </summary>
-		private string RemoteBaseDir;
+		private readonly string RemoteBaseDir;
 
 		/// <summary>
 		/// Mappings from local directories to remote directories
 		/// </summary>
-		private List<RemoteMapping> Mappings;
+		private readonly List<RemoteMapping> Mappings;
 
 		/// <summary>
 		/// Arguments that are used by every Ssh call
 		/// </summary>
-		private List<string> CommonSshArguments;
+		private readonly List<string> CommonSshArguments;
 
 		/// <summary>
 		/// Arguments that are used by every Rsync call
 		/// </summary>
-		private List<string> BasicRsyncArguments;
+		private readonly List<string> BasicRsyncArguments;
 
 		/// <summary>
 		/// Arguments that are used by directory Rsync call
 		/// </summary>
-		private List<string> CommonRsyncArguments;
+		private readonly List<string> CommonRsyncArguments;
 
 		private List<string> RsyncArgumentsForDownload(List<string> BaseArguments)
 		{
@@ -133,7 +135,7 @@ namespace UnrealBuildTool
 			return Arguments;
 		}
 
-		private string? IniBundleIdentifier = "";
+		private readonly string? IniBundleIdentifier = "";
 
 		/// <summary>
 		/// Constructor

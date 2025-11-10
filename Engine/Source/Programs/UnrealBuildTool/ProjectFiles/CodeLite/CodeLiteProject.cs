@@ -12,7 +12,7 @@ namespace UnrealBuildTool
 {
 	class CodeLiteProject : ProjectFile
 	{
-		FileReference? OnlyGameProject;
+		readonly FileReference? OnlyGameProject;
 
 		public CodeLiteProject(FileReference InitFilePath, DirectoryReference BaseDir, FileReference? InOnlyGameProject) : base(InitFilePath, BaseDir)
 		{

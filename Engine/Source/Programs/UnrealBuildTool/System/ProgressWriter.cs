@@ -19,12 +19,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Logger for output
 		/// </summary>
-		ILogger Logger;
+		readonly ILogger Logger;
 
 		/// <summary>
 		/// The name to include with the status message
 		/// </summary>
-		string Message;
+		readonly string Message;
 
 		/// <summary>
 		/// The inner scope object

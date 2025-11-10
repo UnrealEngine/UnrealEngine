@@ -17,12 +17,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The contents of the provision
 		/// </summary>
-		XmlDocument Document;
+		readonly XmlDocument Document;
 
 		/// <summary>
 		/// Map of key names to XML elements holding their values
 		/// </summary>
-		Dictionary<string, XmlElement> NameToValue = new Dictionary<string, XmlElement>();
+		readonly Dictionary<string, XmlElement> NameToValue = new Dictionary<string, XmlElement>();
 
 		/// <summary>
 		/// Constructor

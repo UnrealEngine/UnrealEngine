@@ -200,14 +200,14 @@ namespace UnrealBuildTool.Modes
 		private const string ExtraUrlsFilename = "extra_urls.txt";
 		private const string MergedRequirementsFilename = "merged_requirements.txt";
 
-		private UnrealArch TargetArch;
-		private UnrealTargetPlatform TargetPlatform;
-		private DirectoryReference InstallDir;
-		private FileReference PythonVenvExe;
-		private string? PythonVenvVer;
+		private readonly UnrealArch TargetArch;
+		private readonly UnrealTargetPlatform TargetPlatform;
+		private readonly DirectoryReference InstallDir;
+		private readonly FileReference PythonVenvExe;
+		private readonly string? PythonVenvVer;
 
-		private ILogger Logger;
-		private IBaseProgressLogFactory LoggerFactory;
+		private readonly ILogger Logger;
+		private readonly IBaseProgressLogFactory LoggerFactory;
 
 		public PipEnv(DirectoryReference InInstallDir, TargetDescriptor InTargetDesc, ILogger InLogger, bool UseProgressWriter = false)
 		{
@@ -780,7 +780,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class SimpleCmdLogCreator : IBaseProgressLogFactory
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 
 		public SimpleCmdLogCreator(ILogger InLogger) { Logger = InLogger; }
 		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
@@ -791,7 +791,7 @@ namespace UnrealBuildTool.Modes
 
 	class PipProgressLogCreator : IBaseProgressLogFactory
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 
 		public PipProgressLogCreator(ILogger InLogger) { Logger = InLogger; }
 		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
@@ -805,7 +805,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class SimpleCmdLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 		public SimpleCmdLogger(ILogger InLogger)
 		{
 			Logger = InLogger;
@@ -839,7 +839,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class PythonCmdLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 		public PythonCmdLogger(ILogger InLogger)
 		{
 			Logger = InLogger;
@@ -925,8 +925,8 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class FileCmdLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
-		private TextWriter TextWriter;
+		private readonly ILogger Logger;
+		private readonly TextWriter TextWriter;
 		public FileCmdLogger(FileReference InTargetFile, ILogger InLogger)
 		{
 			Logger = InLogger;
@@ -964,7 +964,7 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	class PipProgressLogger : IBaseCmdProgressLogger
 	{
-		private ILogger Logger;
+		private readonly ILogger Logger;
 		private ProgressWriter Writer;
 
 		private int StepsDone;

@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Bytes corresponding to the prefix address
 		/// </summary>
-		byte[] PrefixBytes;
+		readonly byte[] PrefixBytes;
 
 		/// <summary>
 		/// Constructor

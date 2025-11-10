@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// HashSet of supported target types
 		/// </summary>
-		private HashSet<TargetType> _targetTypes;
+		private readonly HashSet<TargetType> _targetTypes;
 
 		/// <summary>
 		/// Initialize the attribute with a list of target types

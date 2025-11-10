@@ -22,12 +22,12 @@ namespace UnrealBuildTool
 	class AggregateParsedTimingInfo : ToolMode
 	{
 		private TimingData? FileTimingData;
-		private ConcurrentDictionary<string, int> DecompressedFileSizes = new ConcurrentDictionary<string, int>();
-		private ConcurrentDictionary<string, byte[]> CompressedFiles = new ConcurrentDictionary<string, byte[]>();
-		private ConcurrentBag<TimingData> AggregateIncludes = new ConcurrentBag<TimingData>();
-		private ConcurrentBag<TimingData> AggregateClasses = new ConcurrentBag<TimingData>();
-		private ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
-		private object AddFileLock = new object();
+		private readonly ConcurrentDictionary<string, int> DecompressedFileSizes = new ConcurrentDictionary<string, int>();
+		private readonly ConcurrentDictionary<string, byte[]> CompressedFiles = new ConcurrentDictionary<string, byte[]>();
+		private readonly ConcurrentBag<TimingData> AggregateIncludes = new ConcurrentBag<TimingData>();
+		private readonly ConcurrentBag<TimingData> AggregateClasses = new ConcurrentBag<TimingData>();
+		private readonly ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
+		private readonly object AddFileLock = new object();
 
 		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 		}
 
 		private int HeaderFilesFound = 0;
-		private object CounterLock = new object();
+		private readonly object CounterLock = new object();
 		private void FlattenIncludes(Dictionary<string, TimingData> Includes, IEnumerable<TimingData> IncludeData)
 		{
 			foreach (TimingData Include in IncludeData)

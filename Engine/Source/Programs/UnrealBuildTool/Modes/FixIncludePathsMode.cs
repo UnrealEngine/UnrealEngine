@@ -27,11 +27,13 @@ namespace UnrealBuildTool
 		static readonly string[] PreferredPaths = { "/Public/", "/Private/", "/Classes/", "/Internal/", "/UHT/", "/VNI/" };
 		static readonly string[] PublicDirectories = { "Public", "Classes", };
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]
 		List<string> FilterRules = new List<string>();
 
 		[CommandLine("-IncludeFilter=", Description = "Set of filters for #include'd lines to allow updating. Relative to the root directory, or to the project file.")]
 		List<string> IncludeFilterRules = new List<string>();
+#pragma warning restore IDE0044
 
 		[CommandLine("-CheckoutWithP4", Description = "Flags that this task should use p4 to check out the file before updating it.")]
 		public bool bCheckoutWithP4 = false;
@@ -349,7 +351,7 @@ namespace UnrealBuildTool
 
 		class HeaderSortComparison : IComparer<string>
 		{
-			private string IWYUFileName;
+			private readonly string IWYUFileName;
 
 			public HeaderSortComparison(string IWYUFileName)
 			{

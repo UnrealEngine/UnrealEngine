@@ -190,10 +190,10 @@ namespace UnrealBuildTool
 
 	abstract class UEBuildPlatform
 	{
-		private static Dictionary<UnrealTargetPlatform, UEBuildPlatform> BuildPlatformDictionary = new Dictionary<UnrealTargetPlatform, UEBuildPlatform>();
+		private static readonly Dictionary<UnrealTargetPlatform, UEBuildPlatform> BuildPlatformDictionary = new Dictionary<UnrealTargetPlatform, UEBuildPlatform>();
 
 		// a mapping of a group to the platforms in the group (ie, Microsoft contains Win32 and Win64)
-		static Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>> PlatformGroupDictionary = new Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>>();
+		static readonly Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>> PlatformGroupDictionary = new Dictionary<UnrealPlatformGroup, List<UnrealTargetPlatform>>();
 
 		/// <summary>
 		/// The corresponding target platform enum
@@ -255,7 +255,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static string[] UATProjectParams = { "-project=", "-scriptsforproject=" };
+		private static readonly string[] UATProjectParams = { "-project=", "-scriptsforproject=" };
 		private static void InitializePerPlatformSDKs(string[] Args, bool bArgumentsAreForUBT, ILogger Logger)
 		{
 			// Before we setup AutoSDK, we check to see if any projects need to override the Main version so that AutoSDK

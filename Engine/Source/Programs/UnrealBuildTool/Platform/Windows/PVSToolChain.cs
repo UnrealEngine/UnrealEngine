@@ -371,6 +371,7 @@ namespace UnrealBuildTool
 	[ToolMode("PVSGather", ToolModeOptions.None)]
 	class PVSGatherMode : ToolMode
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Path to the input file list
 		/// </summary>
@@ -400,11 +401,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-PrintLevel")]
 		int _printLevel = 1;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// If all ThirdParty code should be ignored
 		/// </summary>
-		bool _ignoreThirdParty = true;
+		const bool _ignoreThirdParty = true;
 
 		readonly CaptureLogger _parseLogger = new();
 
@@ -556,7 +558,7 @@ namespace UnrealBuildTool
 		static readonly Version _minAnalyzerVersion = new Version("7.30");
 		static readonly Version _analysisPathsSkipVersion = new Version("7.34");
 
-		static string OutputFileExtension = ".PVS-Studio.log";
+		const string OutputFileExtension = ".PVS-Studio.log";
 
 		public PVSToolChain(ReadOnlyTargetRules Target, VCToolChain InInnerToolchain, ILogger Logger)
 			: base(Logger)

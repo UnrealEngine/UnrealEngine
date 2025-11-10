@@ -24,7 +24,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private bool AGDEInstalled => AGDEInstalledTask.Result;
 
-		private Task<bool> AGDEInstalledTask;
+		private readonly Task<bool> AGDEInstalledTask;
 
 		public AndroidProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
 			: base(Arguments, Logger)

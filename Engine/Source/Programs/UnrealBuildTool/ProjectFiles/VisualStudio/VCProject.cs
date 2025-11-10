@@ -285,18 +285,18 @@ namespace UnrealBuildTool
 		/// </summary>
 		public Guid ProjectGUID => _projectGuid.Value;
 
-		Lazy<Guid> _projectGuid;
+		readonly Lazy<Guid> _projectGuid;
 	}
 
 	class VCProjectFile : MSBuildProjectFile
 	{
-		VCProjectFileFormat ProjectFileFormat;
-		bool bUsePrecompiled;
-		bool bMakeProjectPerTarget;
-		string? BuildToolOverride;
-		Dictionary<DirectoryReference, string> ModuleDirToForceIncludePaths = new Dictionary<DirectoryReference, string>();
-		Dictionary<DirectoryReference, string> ModuleDirToPchHeaderFile = new Dictionary<DirectoryReference, string>();
-		VCProjectFileSettings Settings;
+		readonly VCProjectFileFormat ProjectFileFormat;
+		readonly bool bUsePrecompiled;
+		readonly bool bMakeProjectPerTarget;
+		readonly string? BuildToolOverride;
+		readonly Dictionary<DirectoryReference, string> ModuleDirToForceIncludePaths = new Dictionary<DirectoryReference, string>();
+		readonly Dictionary<DirectoryReference, string> ModuleDirToPchHeaderFile = new Dictionary<DirectoryReference, string>();
+		readonly VCProjectFileSettings Settings;
 
 		/// This is the platform name that Visual Studio is always guaranteed to support.  We'll use this as
 		/// a platform for any project configurations where our actual platform is not supported by the
@@ -2006,8 +2006,8 @@ namespace UnrealBuildTool
 			public override string ConfigurationName => Combination.ProjectConfigurationName;
 			public override string BuildCommand => $"{EscapePath(NormalizeProjectPath(CommandBuilder.BuildScript))} {CommandBuilder.GetBuildArguments()}";
 
-			private ProjectConfigAndTargetCombination Combination;
-			private BuildCommandBuilder CommandBuilder;
+			private readonly ProjectConfigAndTargetCombination Combination;
+			private readonly BuildCommandBuilder CommandBuilder;
 
 			public ProjectConfigurationForGenerator(ProjectConfigAndTargetCombination InCombination, BuildCommandBuilder InCommandBuilder)
 			{

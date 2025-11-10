@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of all files that have been added
 		/// </summary>
-		Dictionary<FileReference, AliasedFile> AliasedFilesLookup = [];
+		readonly Dictionary<FileReference, AliasedFile> AliasedFilesLookup = [];
 
 		public Dictionary<FileReference, AliasedFile>.ValueCollection AliasedFiles => AliasedFilesLookup.Values;
 
@@ -534,12 +534,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Merged list of include paths for the project
 		/// </summary>
-		IncludePathsCollection UserIncludePaths = new IncludePathsCollection();
+		readonly IncludePathsCollection UserIncludePaths = new IncludePathsCollection();
 
 		/// <summary>
 		/// Merged list of include paths for the project
 		/// </summary>
-		IncludePathsCollection SystemIncludePaths = new IncludePathsCollection();
+		readonly IncludePathsCollection SystemIncludePaths = new IncludePathsCollection();
 
 		/// <summary>
 		/// Map of base directory to user include paths
@@ -564,7 +564,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of unique preprocessor definitions
 		/// </summary>
-		HashSet<string> KnownIntelliSensePreprocessorDefinitions = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
+		readonly HashSet<string> KnownIntelliSensePreprocessorDefinitions = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Projects that this project is dependent on

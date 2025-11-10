@@ -1106,7 +1106,7 @@ namespace UnrealBuildTool
 			return TargetItem;
 		}
 
-		private static Dictionary<ReadOnlyTargetRules, DirectoryReference> BundleContentsDirectories = new();
+		private static readonly Dictionary<ReadOnlyTargetRules, DirectoryReference> BundleContentsDirectories = new();
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
 		{
@@ -1227,7 +1227,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private List<FileItem> DebugInfoFiles = new List<FileItem>();
+		private readonly List<FileItem> DebugInfoFiles = new List<FileItem>();
 
 		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder)
 		{

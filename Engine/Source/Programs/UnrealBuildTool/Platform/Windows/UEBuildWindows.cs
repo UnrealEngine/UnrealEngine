@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static IReadOnlyDictionary<UnrealArch, WindowsArchInfo> WindowsToolchainArchitectures = new Dictionary<UnrealArch, WindowsArchInfo>()
+		private static readonly IReadOnlyDictionary<UnrealArch, WindowsArchInfo> WindowsToolchainArchitectures = new Dictionary<UnrealArch, WindowsArchInfo>()
 		{
 			{ UnrealArch.Arm64,         new WindowsArchInfo("arm64", "arm64", "arm64") },
 			{ UnrealArch.Arm64ec,       new WindowsArchInfo("arm64", "x64", "arm64") },
@@ -236,7 +236,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The target rules which owns this object. Used to resolve some properties.
 		/// </summary>
-		TargetRules Target;
+		readonly TargetRules Target;
 
 		/// <summary>
 		/// If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion
@@ -348,11 +348,13 @@ namespace UnrealBuildTool
 		}
 		private string[]? _preferredCompilersPrivate = null;
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Default order of preference when Compiler is set to Default. If populated and none listed are available this will cause a warning.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		private string[] DefaultPreferredCompilers = [];
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Architecture of Target.
@@ -951,7 +953,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The private mutable settings object
 		/// </summary>
-		private WindowsTargetRules Inner;
+		private readonly WindowsTargetRules Inner;
 
 		/// <summary>
 		/// Constructor
@@ -1222,7 +1224,7 @@ namespace UnrealBuildTool
 
 	class WindowsPlatform : UEBuildPlatform
 	{
-		MicrosoftPlatformSDK SDK;
+		readonly MicrosoftPlatformSDK SDK;
 
 		/// <summary>
 		/// Constructor

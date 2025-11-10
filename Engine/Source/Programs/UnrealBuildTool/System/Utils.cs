@@ -45,7 +45,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regular expression to match $(ENV) and/ or %ENV% environment variables.
 		/// </summary>
-		static Regex EnvironmentVariableRegex = new Regex(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
+		static readonly Regex EnvironmentVariableRegex = new Regex(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
 
 		/// <summary>
 		/// Resolves $(ENV) and/ or %ENV% to the value of the environment variable in the passed in string.
@@ -513,7 +513,7 @@ namespace UnrealBuildTool
 				: throw new ArgumentException($"'{(int)Class}' is not a valid value for {typeof(UnrealPlatformClass).Name}");
 
 		}
-		static Dictionary<UnrealPlatformClass, Lazy<UnrealTargetPlatform[]>> s_PlatformsInClass = new()
+		static readonly Dictionary<UnrealPlatformClass, Lazy<UnrealTargetPlatform[]>> s_PlatformsInClass = new()
 		{
 			{ UnrealPlatformClass.All, new(UnrealTargetPlatform.GetValidPlatforms) },
 			{ UnrealPlatformClass.Desktop, new(() => [.. UEBuildPlatform.GetPlatformsInGroup(UnrealPlatformGroup.Desktop)]) },

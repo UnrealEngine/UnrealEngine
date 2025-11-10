@@ -538,7 +538,7 @@ namespace UnrealBuildTool
 	[SupportedOSPlatform("windows")]
 	class VCSolutionOptions : VCOleContainer
 	{
-		VCProjectFileFormat Format;
+		readonly VCProjectFileFormat Format;
 
 		public VCSolutionOptions(VCProjectFileFormat Format)
 		{

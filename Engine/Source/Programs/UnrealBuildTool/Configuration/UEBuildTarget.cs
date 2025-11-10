@@ -627,7 +627,7 @@ namespace UnrealBuildTool
 		private static UniqueStringRegistry? StringRegistry;
 
 		// tracks if non-default architectures are an x64 arch
-		private static Dictionary<int, bool> IsX64Map = new();
+		private static readonly Dictionary<int, bool> IsX64Map = new();
 
 		// #jira UE-88908 if parts of a partial struct have each static member variables, their initialization order does not appear guaranteed
 		// here this means initializing "StringRegistry" directly to "new UniqueStringRegistry()" may not be executed before FindOrAddByName() has been called as part of initializing a static member variable of another part of the partial struct
@@ -1839,9 +1839,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to keep track of all modules by name.
 		/// </summary>
-		private Dictionary<string, UEBuildModule> Modules = new(StringComparer.InvariantCultureIgnoreCase);
+		private readonly Dictionary<string, UEBuildModule> Modules = new(StringComparer.InvariantCultureIgnoreCase);
 
-		private Dictionary<string, UEBuildModule> UsedShortNames = new(StringComparer.InvariantCultureIgnoreCase);
+		private readonly Dictionary<string, UEBuildModule> UsedShortNames = new(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Filename for the receipt for this target.

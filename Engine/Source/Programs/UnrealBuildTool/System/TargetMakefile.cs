@@ -71,7 +71,7 @@ namespace UnrealBuildTool
 
 		public FileHashCache FileHashCache { get; }
 
-		private ConcurrentBag<Task> WriteTasks = new();
+		private readonly ConcurrentBag<Task> WriteTasks = new();
 
 		public TargetMakefileBuilder(TargetMakefile InMakefile, FileHashCache fileHashCache, ILogger InLogger)
 		{

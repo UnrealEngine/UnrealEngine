@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 
 		private bool KeepRunning { get; set; } = true;
 
-		private BuildConfiguration BuildConfiguration = new();
+		private readonly BuildConfiguration BuildConfiguration = new();
 		private UEBuildTarget? CurrentTarget = null;
 		private TargetIntellisenseInfo? CurrentTargetIntellisenseInfo = null;
 		private GetBrowseConfigurationResponse CurrentBrowseConfiguration;

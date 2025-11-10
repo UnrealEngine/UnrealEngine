@@ -16,6 +16,7 @@ namespace UnrealBuildTool
 	[ToolMode("QueryTargets", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance)]
 	class QueryTargetsMode : ToolMode
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Path to the project file to query
 		/// </summary>
@@ -40,6 +41,7 @@ namespace UnrealBuildTool
 		[CommandLine("-IncludeParentAssembly", Value ="true")]
 		[CommandLine("-DontIncludeParentAssembly", Value = "false")]
 		bool bIncludeParentAssembly = true;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Execute the mode

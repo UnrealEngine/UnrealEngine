@@ -20,6 +20,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	class ParallelExecutor : ActionExecutor
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Maximum processor count for local execution. 
 		/// </summary>
@@ -46,6 +47,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile]
 		private static double MemoryPerActionBytes = 1.5 * 1024 * 1024 * 1024;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// The priority to set for spawned processes.

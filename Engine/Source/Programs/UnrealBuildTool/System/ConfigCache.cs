@@ -83,7 +83,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Reflection description of the field with the config attribute.
 			/// </summary>
-			private FieldInfo FieldInfo;
+			private readonly FieldInfo FieldInfo;
 
 			/// <summary>
 			/// Constructor
@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Reflection description of the property with the config attribute.
 			/// </summary>
-			private PropertyInfo PropertyInfo;
+			private readonly PropertyInfo PropertyInfo;
 
 			/// <summary>
 			/// Constructor
@@ -248,17 +248,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of individual config files
 		/// </summary>
-		static ConcurrentDictionary<FileReference, Lazy<ConfigFile?>> LocationToConfigFile = [];
+		static readonly ConcurrentDictionary<FileReference, Lazy<ConfigFile?>> LocationToConfigFile = [];
 
 		/// <summary>
 		/// Cache of config hierarchies by project
 		/// </summary>
-		static ConcurrentDictionary<ConfigHierarchyKey, Lazy<ConfigHierarchy>> HierarchyKeyToHierarchy = [];
+		static readonly ConcurrentDictionary<ConfigHierarchyKey, Lazy<ConfigHierarchy>> HierarchyKeyToHierarchy = [];
 
 		/// <summary>
 		/// Cache of config fields by type
 		/// </summary>
-		static ConcurrentDictionary<Type, Lazy<List<ConfigMember>>> TypeToConfigMembers = [];
+		static readonly ConcurrentDictionary<Type, Lazy<List<ConfigMember>>> TypeToConfigMembers = [];
 
 		/// <summary>
 		/// Attempts to read a config file (or retrieve it from the cache)

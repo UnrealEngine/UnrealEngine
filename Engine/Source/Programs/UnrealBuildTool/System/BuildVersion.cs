@@ -242,7 +242,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The inner build version
 		/// </summary>
-		private BuildVersion Inner;
+		private readonly BuildVersion Inner;
 
 		/// <summary>
 		/// Cached copy of the current build version

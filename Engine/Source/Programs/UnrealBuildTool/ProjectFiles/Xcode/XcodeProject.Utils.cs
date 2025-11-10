@@ -77,7 +77,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		// cache for the below function
-		static Dictionary<string, UnrealArchitectures> CachedMacProjectArchitectures = new();
+		static readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArchitectures = new();
 
 		/// <summary>
 		/// Returns the Mac architectures that should be configured for the provided target. If the target has a project we'll adhere

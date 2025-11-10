@@ -17,11 +17,13 @@ namespace UnrealBuildTool
 	[ToolMode("ProfileUnitySizes", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
 	class ProfileUnitySizesMode : ToolMode
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Set of filters for files to include in the database. Relative to the root directory, or to the project file.
 		/// </summary>
 		[CommandLine("-Filter=")]
 		List<string> FilterRules = new List<string>();
+#pragma warning restore IDE0044
 
 		class TimingData
 		{
@@ -38,9 +40,9 @@ namespace UnrealBuildTool
 
 		class TimingLogger : ILogger
 		{
-			static Regex ExecutorTimingRegex = new Regex(@"executor.*\s(\d+\.*\d*)\sseconds");
-			static Regex NumFilesRegex = new Regex(@"\[\d+/(\d+)\]");
-			static Regex CPUTimingRegex = new Regex(@"CPU Time:\s(\d+\.*\d*)");
+			static readonly Regex ExecutorTimingRegex = new Regex(@"executor.*\s(\d+\.*\d*)\sseconds");
+			static readonly Regex NumFilesRegex = new Regex(@"\[\d+/(\d+)\]");
+			static readonly Regex CPUTimingRegex = new Regex(@"CPU Time:\s(\d+\.*\d*)");
 			private readonly ILogger Inner;
 			private readonly ILogger OldLogger;
 

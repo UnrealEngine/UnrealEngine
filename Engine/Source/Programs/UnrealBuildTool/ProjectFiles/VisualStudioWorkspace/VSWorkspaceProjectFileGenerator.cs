@@ -33,6 +33,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = new();
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Platforms to generate project files for
 		/// </summary>
@@ -74,6 +75,7 @@ namespace UnrealBuildTool
 
 		[CommandLine("-GenerateVsConfigOnly", Description = "Generate .vsconfig file with dependencies and exit")]
 		private bool GenerateVsConfigOnly = false;
+#pragma warning restore IDE0044
 
 		public VSWorkspaceProjectFileGenerator(FileReference? InOnlyGameProject,
 			CommandLineArguments InArguments)

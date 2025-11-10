@@ -40,10 +40,10 @@ namespace UnrealBuildTool
 
 		const int CurrentVersion = 1;
 
-		static Regex SourceFileRegex = new Regex(@"\.(?:c|cpp|cxx)$");
-		static Regex SourceOrHeaderFileRegex = new Regex(@"\.(?:c|h|cpp|hpp|cxx|hxx)$");
+		static readonly Regex SourceFileRegex = new Regex(@"\.(?:c|cpp|cxx)$");
+		static readonly Regex SourceOrHeaderFileRegex = new Regex(@"\.(?:c|h|cpp|hpp|cxx|hxx)$");
 
-		FileReference Location;
+		readonly FileReference Location;
 		Dictionary<string, CppIncludeNameInfo> NameToInfo = new Dictionary<string, CppIncludeNameInfo>(StringComparer.OrdinalIgnoreCase);
 
 		public CppIncludeLookup(FileReference Location)
@@ -298,8 +298,8 @@ namespace UnrealBuildTool
 		}
 
 		const string IncludeText = "include";
-		static ReadOnlyMemory<byte> IncludeBytes = Encoding.UTF8.GetBytes(IncludeText);
-		static sbyte[] SkipTable = CreateSkipTable();
+		static readonly ReadOnlyMemory<byte> IncludeBytes = Encoding.UTF8.GetBytes(IncludeText);
+		static readonly sbyte[] SkipTable = CreateSkipTable();
 
 		static sbyte[] CreateSkipTable()
 		{

@@ -30,12 +30,13 @@ namespace UnrealBuildTool
 	{
 		private UnrealTargetPlatform HostPlatform = BuildHostPlatform.Current.Platform;
 		private bool bForeignProject;
-		private DirectoryReference ProjectRoot;
-		private string FrameworkExecutableExtension = OperatingSystem.IsWindows() ? ".exe" : "";
-		private string FrameworkLibraryExtension = ".dll";
+		private readonly DirectoryReference ProjectRoot;
+		private readonly string FrameworkExecutableExtension = OperatingSystem.IsWindows() ? ".exe" : "";
+		private readonly string FrameworkLibraryExtension = ".dll";
 
 		private readonly ConcurrentBag<BuildTarget> BuildTargets = new();
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Includes all files in the generated workspace.
 		/// </summary>
@@ -74,6 +75,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Name = "LinuxDebuggerType")]
 		private string LinuxDebuggerType = "cppdbg";
+#pragma warning restore IDE0044
 
 		private enum EPathType
 		{
@@ -168,6 +170,7 @@ namespace UnrealBuildTool
 			ProjectRoot = Unreal.RootDirectory;
 		}
 
+		// TODO: Do we really need this instead of just using System.Text.Json?
 		class JsonFile
 		{
 			public JsonFile()
@@ -242,7 +245,7 @@ namespace UnrealBuildTool
 				return "\"" + Value + "\"";
 			}
 
-			private List<string> Lines = new List<string>();
+			private readonly List<string> Lines = new List<string>();
 			private string TabString = "";
 		}
 

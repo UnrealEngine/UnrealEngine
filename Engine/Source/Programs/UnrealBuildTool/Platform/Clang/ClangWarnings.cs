@@ -22,7 +22,7 @@ namespace UnrealBuildTool
 		}
 
 		// TODO: Get valid checkers by calling clang -cc1 -analyzer-checker-help
-		static Lazy<Dictionary<string, int>> CheckerAddedVersion = new Lazy<Dictionary<string, int>>(() => new()
+		static readonly Lazy<Dictionary<string, int>> CheckerAddedVersion = new Lazy<Dictionary<string, int>>(() => new()
 			{
 				{ "core.BitwiseShift", 18 },
 				{ "optin.core.EnumCastOutOfRange", 18 },

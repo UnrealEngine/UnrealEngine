@@ -645,10 +645,10 @@ namespace UnrealBuildTool
 			internal ConcurrentDictionary<FileItem, FileEntry> Files = [];
 		}
 
-		private List<(DirectoryReference root, List<(string filter, Partition partition)>)> _roots = [];
-		private bool _warnOnNoPartition;
-		private bool _backupModifiedFiles;
-		private bool _errorOnRewrite;
+		private readonly List<(DirectoryReference root, List<(string filter, Partition partition)>)> _roots = [];
+		private readonly bool _warnOnNoPartition;
+		private readonly bool _backupModifiedFiles;
+		private readonly bool _errorOnRewrite;
 		private bool _hasErrors;
 	}
 }

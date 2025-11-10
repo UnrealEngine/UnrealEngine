@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of options which can influence the prelude state. Any options matching entries in this set will be used to generate a separate prelude file.
 		/// </summary>
-		static HashSet<string> FilterArguments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		static readonly HashSet<string> FilterArguments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 		{
 			"/EH",  // Exception handling mode
 			"/GR",  // RTTI settings
@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Object used for ensuring only one thread can create items in the cache at once
 		/// </summary>
-		static object LockObject = new object();
+		static readonly object LockObject = new object();
 
 		/// <summary>
 		/// File containing a list of macros to be used to generate a prelude file
@@ -46,7 +46,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The parsed list of macros
 		/// </summary>
-		static List<string> MacroNames = new List<string>();
+		static readonly List<string> MacroNames = new List<string>();
 
 		/// <summary>
 		/// Path to the file used to generate prelude headers
@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cached mapping from compiler filename to its version string
 		/// </summary>
-		static Dictionary<FileReference, string> CompilerExeToVersion = new Dictionary<FileReference, string>();
+		static readonly Dictionary<FileReference, string> CompilerExeToVersion = new Dictionary<FileReference, string>();
 
 		/// <summary>
 		/// Get the prelude file (or create it) for the given compiler executable and set of options

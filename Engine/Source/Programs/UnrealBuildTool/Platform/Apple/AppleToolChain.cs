@@ -22,7 +22,7 @@ namespace UnrealBuildTool
 	{
 		protected class AppleToolChainInfo : ClangToolChainInfo
 		{
-			Tuple<Version, Version>[] AppleVersionToLLVMVersion;
+			readonly Tuple<Version, Version>[] AppleVersionToLLVMVersion;
 
 			public AppleToolChainInfo(UnrealTargetPlatform Platform, DirectoryReference DeveloperDir, FileReference Clang, FileReference Archiver, ILogger Logger)
 				: base(DeveloperDir, Clang, Archiver, Logger)
@@ -61,7 +61,7 @@ namespace UnrealBuildTool
 			public VersionNumber AppleClangVersion => VersionNumber.Parse(base.QueryClangVersion().ToString());
 		}
 
-		private Lazy<AppleToolChainSettings> ToolChainSettings;
+		private readonly Lazy<AppleToolChainSettings> ToolChainSettings;
 		
 		protected AppleToolChainSettings Settings => ToolChainSettings.Value;
 

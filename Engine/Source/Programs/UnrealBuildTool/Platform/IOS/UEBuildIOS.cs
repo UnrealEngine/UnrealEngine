@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static UnrealArch TVOSSimulator { get; } = FindOrAddByName("tvossimulator", bIsX64: false);
 
-		private static IReadOnlyDictionary<UnrealArch, string> AppleToolchainArchitectures = new Dictionary<UnrealArch, string>()
+		private static readonly IReadOnlyDictionary<UnrealArch, string> AppleToolchainArchitectures = new Dictionary<UnrealArch, string>()
 		{
 			{ UnrealArch.Arm64,         "arm64" },
 			{ UnrealArch.X64,           "x86_64" },
@@ -653,9 +653,9 @@ namespace UnrealBuildTool
 
 	class IOSPlatform : AppleBuildPlatform
 	{
-		List<IOSProjectSettings> CachedProjectSettings = new List<IOSProjectSettings>();
-		List<IOSProjectSettings> CachedProjectSettingsByBundle = new List<IOSProjectSettings>();
-		Dictionary<string, IOSProvisioningData> ProvisionCache = new Dictionary<string, IOSProvisioningData>();
+		readonly List<IOSProjectSettings> CachedProjectSettings = new List<IOSProjectSettings>();
+		readonly List<IOSProjectSettings> CachedProjectSettingsByBundle = new List<IOSProjectSettings>();
+		readonly Dictionary<string, IOSProvisioningData> ProvisionCache = new Dictionary<string, IOSProvisioningData>();
 
 		public IOSPlatform(UEBuildPlatformSDK InSDK, ILogger Logger)
 			: this(InSDK, UnrealTargetPlatform.IOS, Logger)

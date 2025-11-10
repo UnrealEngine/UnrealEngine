@@ -132,7 +132,7 @@ namespace UnrealBuildTool
 			return GetProjectArchitectures(ProjectFile, TargetName, true, false);
 		}
 
-		private static Dictionary<string, UnrealArchitectures> ProjectArchitectureCache = new();
+		private static readonly Dictionary<string, UnrealArchitectures> ProjectArchitectureCache = new();
 		private UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, string? TargetName, bool bGetAllSupported, bool bIsDistributionMode)
 		{
 			string Key = $"{ProjectFile}{TargetName}{bGetAllSupported}{bIsDistributionMode}";

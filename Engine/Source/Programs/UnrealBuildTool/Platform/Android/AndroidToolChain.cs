@@ -350,7 +350,7 @@ namespace UnrealBuildTool
 			internal int MinPlatform = -1;
 			internal int MaxPlatform = -1;
 		}
-		static ConcurrentDictionary<string, Lazy<MinMax>> CachedMinMax = [];
+		static readonly ConcurrentDictionary<string, Lazy<MinMax>> CachedMinMax = [];
 
 		private bool ReadMinMaxPlatforms(string PlatformsFilename, out int MinPlatform, out int MaxPlatform)
 		{
@@ -1091,8 +1091,8 @@ namespace UnrealBuildTool
 			return ObjDumpPath!;
 		}
 
-		private HashSet<UnrealArch> HasHandledLaunchModule = new();
-		private HashSet<UnrealArch> HasHandledCoreModule = new();
+		private readonly HashSet<UnrealArch> HasHandledLaunchModule = new();
+		private readonly HashSet<UnrealArch> HasHandledCoreModule = new();
 
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
 		{

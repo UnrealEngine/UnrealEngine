@@ -18,20 +18,21 @@ namespace UnrealBuildTool
 	/// </summary>
 	static class FileMetadataPrefetch
 	{
+		// TODO: This can never be cancelled, should it be wired up or removed?
 		/// <summary>
 		/// Used to cancel any queued tasks
 		/// </summary>
-		static CancellationTokenSource CancelSource = new CancellationTokenSource();
+		static readonly CancellationTokenSource CancelSource = new CancellationTokenSource();
 
 		/// <summary>
 		/// The cancellation token
 		/// </summary>
-		static CancellationToken CancelToken = CancelSource.Token;
+		static readonly CancellationToken CancelToken = CancelSource.Token;
 
 		/// <summary>
 		/// Set of all the directory trees that have been queued up, to save adding any more than once.
 		/// </summary>
-		static ConcurrentDictionary<DirectoryReference, Lazy<Task>> QueuedDirectories = new();
+		static readonly ConcurrentDictionary<DirectoryReference, Lazy<Task>> QueuedDirectories = new();
 
 		/// <summary>
 		/// Enqueue the engine directory for prefetching

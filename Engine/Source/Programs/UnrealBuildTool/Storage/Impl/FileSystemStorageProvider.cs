@@ -15,7 +15,7 @@ namespace UnrealBuildTool.Storage.Impl
 		/// <summary>
 		/// Cached copy of the current process id
 		/// </summary>
-		static int ProcessId = Environment.ProcessId;
+		static readonly int ProcessId = Environment.ProcessId;
 
 		/// <summary>
 		/// Implements <see cref="IStorageReader"/> for writes to the backing storage
@@ -54,7 +54,7 @@ namespace UnrealBuildTool.Storage.Impl
 		class StorageWriter : IStorageWriter
 		{
 			FileReference? TempLocation;
-			FileReference FinalLocation;
+			readonly FileReference FinalLocation;
 
 			public Stream? Stream
 			{

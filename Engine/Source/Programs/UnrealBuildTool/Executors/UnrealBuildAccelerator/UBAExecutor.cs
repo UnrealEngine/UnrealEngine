@@ -1111,7 +1111,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		HashSet<uint> _usedBuckets = new();
+		readonly HashSet<uint> _usedBuckets = new();
 
 		uint GetCacheBucket(ILogger logger, LinkedAction action)
 		{

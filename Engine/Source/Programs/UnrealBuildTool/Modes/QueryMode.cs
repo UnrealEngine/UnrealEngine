@@ -120,7 +120,7 @@ namespace UnrealBuildTool
 		[CommandLine("-NoIntellisense")]
 		public bool bNoIntellisense = false;
 
-		private BuildConfiguration BuildConfiguration = new();
+		private readonly BuildConfiguration BuildConfiguration = new();
 
 		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{

@@ -509,12 +509,12 @@ namespace UnrealBuildTool
 	class UnrealPluginLanguage
 	{
 		/** The merged XML program to run */
-		private XDocument XDoc;
+		private readonly XDocument XDoc;
 
 		/** XML namespace */
-		private XNamespace XMLDefaultNameSpace;
-		private Dictionary<string, XNamespace> XMLNameSpaceAliases = new Dictionary<string, XNamespace>();
-		private string XMLRootDefinition;
+		private readonly XNamespace XMLDefaultNameSpace;
+		private readonly Dictionary<string, XNamespace> XMLNameSpaceAliases = new Dictionary<string, XNamespace>();
+		private readonly string XMLRootDefinition;
 
 		private UnrealTargetPlatform TargetPlatform;
 
@@ -523,7 +523,7 @@ namespace UnrealBuildTool
 		private static bool bGlobalTraceFilename = false;
 
 		/** Project file reference */
-		private FileReference? ProjectFile;
+		private readonly FileReference? ProjectFile;
 
 		private static XDocument XMLDummy = XDocument.Parse("<manifest></manifest>");
 
@@ -565,11 +565,13 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private UPLContext GlobalContext;
-		private Dictionary<string, UPLContext> Contexts;
+		private readonly UPLContext GlobalContext;
+		private readonly Dictionary<string, UPLContext> Contexts;
 		private int ContextIndex;
+#pragma warning disable IDE0044 // Make field readonly - this field appears intended to be mutable.
 		private string? LastError;
-		private ILogger Logger;
+#pragma warning restore IDE0044
+		private readonly ILogger Logger;
 
 		// First entry in InXMLNameSpaceAliases will be used as default namespace
 		public UnrealPluginLanguage(FileReference? InProjectFile, List<string> InXMLFiles, List<(string UEArch, string NativeArch)> InArchs, List<AliasedXMLNamespace>? InXMLNameSpaceAliases, UnrealTargetPlatform InTargetPlatform, ILogger InLogger)
@@ -2774,9 +2776,9 @@ namespace UnrealBuildTool
 		}
 
 		// cached ini files
-		static Dictionary<string, List<Command>> FileCache = new Dictionary<string, List<Command>>();
-		static Dictionary<string, ConfigCacheIni_UPL> IniCache = new Dictionary<string, ConfigCacheIni_UPL>();
-		static Dictionary<string, ConfigCacheIni_UPL> BaseIniCache = new Dictionary<string, ConfigCacheIni_UPL>();
+		static readonly Dictionary<string, List<Command>> FileCache = new Dictionary<string, List<Command>>();
+		static readonly Dictionary<string, ConfigCacheIni_UPL> IniCache = new Dictionary<string, ConfigCacheIni_UPL>();
+		static readonly Dictionary<string, ConfigCacheIni_UPL> BaseIniCache = new Dictionary<string, ConfigCacheIni_UPL>();
 
 		// static creation functions for ini files
 		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null)
@@ -2845,12 +2847,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// True if we are loading a hierarchy of config files that should be merged together
 		/// </summary>
-		bool bIsMergingConfigs;
+		readonly bool bIsMergingConfigs = false;
 
 		/// <summary>
 		/// All sections parsed from ini file
 		/// </summary>
-		Dictionary<string, IniSection> Sections;
+		readonly Dictionary<string, IniSection> Sections;
 
 		private ConfigCacheIni_UPL()
 		{

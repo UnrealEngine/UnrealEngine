@@ -33,7 +33,7 @@ namespace UnrealBuildTool
 		public DirectoryReference? XCWorkspace;
 
 		// always seed the random number the same, so multiple runs of the generator will generate the same project
-		static Random Rand = new Random(0);
+		static readonly Random Rand = new Random(0);
 
 		// how to handle multiple platforms
 		public static XcodePerPlatformMode PerPlatformMode = XcodePerPlatformMode.OneWorkspacePerPlatform;
@@ -41,22 +41,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Mark for distribution builds
 		/// </summary>
-		bool bForDistribution = false;
+		readonly bool bForDistribution = false;
 
 		/// <summary>
 		/// Don't use entitlements
 		/// </summary>
-		bool bNoEntitlements = false;
+		readonly bool bNoEntitlements = false;
 
 		/// <summary>
 		/// Override BundleID
 		/// </summary>
-		string BundleIdentifier = "";
+		readonly string BundleIdentifier = "";
 
 		/// <summary>
 		/// Override AppName
 		/// </summary>
-		string AppName = "";
+		readonly string AppName = "";
 
 		/// <summary>
 		/// Store the single game project (when using -game -project=...) to a place that XcodeProjectLegacy can easily retrieve it

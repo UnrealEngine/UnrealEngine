@@ -11,13 +11,15 @@ namespace UnrealBuildTool
 	/// </summary>
 	public sealed class ScopedTimer : IDisposable
 	{
-		DateTime StartTime;
-		string Name;
-		ILogger Logger;
-		LogLevel Level;
-		bool bIncreaseIndent;
+		readonly DateTime StartTime;
+		readonly string Name;
+		readonly ILogger Logger;
+		readonly LogLevel Level;
+		readonly bool bIncreaseIndent;
+		// TODO: This isn't true nesting support, as it assumes that all new ScopedTimers are within the previous scope.
+		// This doesn't account for totally unrelated timers, so this should probably use some context-local storage to deal with this.
 		static int Indent = 0;
-		static object IndentLock = new object();
+		static readonly object IndentLock = new object();
 
 		/// <summary>
 		/// Constructor

@@ -428,7 +428,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private ConcurrentDictionary<string, Type?> _moduleNameToType = [];
+		private readonly ConcurrentDictionary<string, Type?> _moduleNameToType = [];
 
 		/// <summary>
 		/// Gets the type defining rules for the given module within this assembly

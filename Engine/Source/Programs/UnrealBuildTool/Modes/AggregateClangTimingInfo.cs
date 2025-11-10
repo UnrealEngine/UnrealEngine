@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private ConcurrentDictionary<FileReference, ClangTrace> ClangTraceCache = new();
+		private readonly ConcurrentDictionary<FileReference, ClangTrace> ClangTraceCache = new();
 
 		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{

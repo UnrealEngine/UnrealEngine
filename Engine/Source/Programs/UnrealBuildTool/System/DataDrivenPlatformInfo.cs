@@ -61,7 +61,7 @@ namespace UnrealBuildTool
 		};
 
 		static IReadOnlyDictionary<string, ConfigDataDrivenPlatformInfo>? PlatformInfos = null;
-		static object LockObject = new object();
+		static readonly object LockObject = new object();
 
 		/// <summary>
 		/// Return all data driven infos found

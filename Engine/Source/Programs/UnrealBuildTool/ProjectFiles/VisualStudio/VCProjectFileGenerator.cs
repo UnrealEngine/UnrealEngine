@@ -125,7 +125,7 @@ namespace UnrealBuildTool
 		/// Override for the build tool to use in generated projects. If the compiler version is specified on the command line, we use the same argument on the 
 		/// command line for generated projects.
 		/// </summary>
-		string? BuildToolOverride;
+		readonly string? BuildToolOverride;
 
 		/// <summary>
 		/// Default constructor

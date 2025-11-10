@@ -223,8 +223,8 @@ namespace UnrealBuildTool
 
 		static readonly string[] ApiDefinitions = ["", "DLLEXPORT", "DLLIMPORT"];
 
-		private string[] ModuleApiDefinitionStrings;
-		private string[] ModuleNonAttributedApiDefinitionStrings;
+		private readonly string[] ModuleApiDefinitionStrings;
+		private readonly string[] ModuleNonAttributedApiDefinitionStrings;
 
 		/// <summary>
 		/// Constructor

@@ -150,12 +150,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Maps names to config sections
 		/// </summary>
-		Dictionary<string, ConfigFileSection> Sections = new Dictionary<string, ConfigFileSection>(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, ConfigFileSection> Sections = new Dictionary<string, ConfigFileSection>(StringComparer.InvariantCultureIgnoreCase);
 
 		// Remap of config names/sections
-		private static Dictionary<string, string> SectionNameRemap = new();
-		private static Dictionary<string, Dictionary<string, string>> SectionKeyRemap = new();
-		private static HashSet<string> WarnedKeys = new(StringComparer.InvariantCultureIgnoreCase);
+		private static readonly Dictionary<string, string> SectionNameRemap = new();
+		private static readonly Dictionary<string, Dictionary<string, string>> SectionKeyRemap = new();
+		private static readonly HashSet<string> WarnedKeys = new(StringComparer.InvariantCultureIgnoreCase);
 
 		private static string RemapSectionOrKey(Dictionary<string, string>? Remap, string Key, string Context)
 		{

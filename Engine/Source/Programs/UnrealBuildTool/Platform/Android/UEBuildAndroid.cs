@@ -72,7 +72,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The private mutable settings object
 		/// </summary>
-		private AndroidTargetRules Inner;
+		private readonly AndroidTargetRules Inner;
 
 		/// <summary>
 		/// Constructor
@@ -170,7 +170,7 @@ namespace UnrealBuildTool
 
 	class AndroidPlatform : UEBuildPlatform
 	{
-		UEBuildPlatformSDK SDK;
+		readonly UEBuildPlatformSDK SDK;
 
 		public AndroidPlatform(UnrealTargetPlatform InTargetPlatform, UEBuildPlatformSDK InSDK, ILogger InLogger)
 			: base(InTargetPlatform, InSDK, new AndroidArchitectureConfig(), InLogger)

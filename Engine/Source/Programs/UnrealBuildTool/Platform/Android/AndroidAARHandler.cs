@@ -36,9 +36,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public List<string>? Repositories = null;
-		public List<AndroidAAREntry>? AARList = null;
-		private List<AndroidAAREntry>? JARList = null;
+		public readonly List<string> Repositories;
+		public readonly List<AndroidAAREntry> AARList;
+		private readonly List<AndroidAAREntry> JARList;
 
 		/// <summary>
 		/// Handler for AAR and JAR dependency determination and staging

@@ -949,7 +949,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class XcodeResourcesBuildPhase : XcodeBuildPhase
 	{
-		private XcodeFileCollection FileCollection;
+		private readonly XcodeFileCollection FileCollection;
 
 		public XcodeResourcesBuildPhase(XcodeFileCollection FileCollection)
 			: base("Resources", "PBXResourcesBuildPhase")
@@ -977,7 +977,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class XcodeFrameworkBuildPhase : XcodeBuildPhase
 	{
-		private XcodeFileCollection FileCollection;
+		private readonly XcodeFileCollection FileCollection;
 
 		public XcodeFrameworkBuildPhase(XcodeFileCollection FileCollection)
 			: base("Frameworks", "PBXFrameworksBuildPhase")
@@ -996,7 +996,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class XcodeCopyFilesBuildPhase : XcodeBuildPhase
 	{
-		private XcodeFileCollection FileCollection;
+		private readonly XcodeFileCollection FileCollection;
 
 		public XcodeCopyFilesBuildPhase(XcodeFileCollection FileCollection)
 			: base("Embed Frameworks", "PBXCopyFilesBuildPhase")
@@ -1018,8 +1018,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class XcodeCopyAppExtFilesBuildPhase : XcodeBuildPhase
 	{
-		private XcodeFileCollection FileCollection;
-		private ExtensionConfig ExtConfig;
+		private readonly XcodeFileCollection FileCollection;
+		private readonly ExtensionConfig ExtConfig;
 
 		public XcodeCopyAppExtFilesBuildPhase(XcodeFileCollection FileCollection, ExtensionConfig ExtConfig)
 			: base("Embed Foundation Extensions", "PBXCopyFilesBuildPhase")
@@ -1088,7 +1088,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public UnrealBuildConfig Info;
 		// Because we don't make project-wide .xcconfig files, we need to specify at the project level that all of the platforms are supported,
 		// so that the _Build targets will have any platform as a supported platform, otherwise it can only compile for Mac (default Xcode platform)
-		private bool bIncludeAllPlatforms;
+		private readonly bool bIncludeAllPlatforms;
 
 		public XcodeBuildConfig(UnrealBuildConfig Info, bool bIncludeAllPlatforms)
 		{
@@ -1128,7 +1128,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 	{
 		public string Guid = XcodeProjectFileGenerator.MakeXcodeGuid();
 		public string TargetName;
-		private UnrealData UnrealData;
+		private readonly UnrealData UnrealData;
 
 		public List<XcodeBuildConfig> BuildConfigs = new();
 
@@ -1201,11 +1201,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		//		string TargetAppGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 
 		// com.apple.product-type.application, etc
-		string ProductType;
+		readonly string ProductType;
 
 		// xcode target type name
-		string TargetTypeName;
-		Type TargetType;
+		readonly string TargetTypeName;
+		readonly Type TargetType;
 
 		// UnrealEngine_Build, etc
 		public string Name;
@@ -1222,7 +1222,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		// build phases for this target (source, resource copying, etc)
 		public List<XcodeBuildPhase> BuildPhases = new List<XcodeBuildPhase>();
 
-		private FileReference? GameProject;
+		private readonly FileReference? GameProject;
 
 		public XcodeTarget(Type Type, UnrealData UnrealData, string? OverrideName = null)
 		{
@@ -1324,7 +1324,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// nothing by default
 		}
 		
-		private static Dictionary<string, string> PlistFileMap = new(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, string> PlistFileMap = new(StringComparer.OrdinalIgnoreCase);
 		protected string GetPlistSigningName(string ProvisionSetting, UnrealData UnrealData, ILogger Logger)
 		{
 			string? SigningName;
@@ -1384,10 +1384,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 	
 	class XcodeRunTarget : XcodeTarget
 	{
-		private string ProductGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-		private UnrealData UnrealData;
-		public UnrealTargetPlatform Platform;
-		public TargetType TargetType;
+		private readonly string ProductGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
+		private readonly UnrealData UnrealData;
+		public readonly UnrealTargetPlatform Platform;
+		public readonly TargetType TargetType;
 
 		public XcodeRunTarget(XcodeProject Project, string TargetName, TargetType TargetType, UnrealTargetPlatform Platform, XcodeBuildTarget? BuildTarget, XcodeProjectFile ProjectFile, ILogger Logger)
 			: base(Project.UnrealData.IsAppBundle(Platform) ? XcodeTarget.Type.Run_App : XcodeTarget.Type.Run_Tool, Project.UnrealData,
@@ -2370,13 +2370,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			NotificationService
 		}
 
-		private UnrealData UnrealData;
-		private DirectoryInfo ExtensionPath;
-		private UnrealTargetPlatform Platform;
-		private TargetType TargetType;
-		private string TargetName;
-		private string AppGuid;
-		private ExtensionConfig ExtConfig;
+		private readonly UnrealData UnrealData;
+		private readonly DirectoryInfo ExtensionPath;
+		private readonly UnrealTargetPlatform Platform;
+		private readonly TargetType TargetType;
+		private readonly string TargetName;
+		private readonly string AppGuid;
+		private readonly ExtensionConfig ExtConfig;
 		
 		public XcodeAppExtRunTarget(XcodeProject Project, ExtensionConfig? ExtConfig, string TargetName, string AppGuid, TargetType TargetType, UnrealTargetPlatform Platform, XcodeBuildTarget? BuildTarget, XcodeProjectFile ProjectFile, DirectoryInfo ExtensionPath, ILogger Logger)
 			: base(XcodeTarget.Type.App_Ext, Project.UnrealData,
@@ -2874,7 +2874,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class XcodeIndexTarget : XcodeTarget
 	{
-		private UnrealData UnrealData;
+		private readonly UnrealData UnrealData;
 
 		// just take the Project since it has everything we need, and is needed when adding target dependencies
 		public XcodeIndexTarget(XcodeProject Project, UnrealTargetPlatform Platform)
@@ -2932,7 +2932,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		// Guid for the project node
 		public string Guid = XcodeProjectFileGenerator.MakeXcodeGuid();
-		private string ProvisioningStyle;
+		private readonly string ProvisioningStyle;
 
 		public List<XcodeRunTarget> RunTargets = new();
 		public List<XcodeAppExtRunTarget> AppExtRunTargets = new();
@@ -3083,11 +3083,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Gathers the files and generates project sections
 		/// </summary>
-		private XcodeFileCollection SharedFileCollection;
+		private readonly XcodeFileCollection SharedFileCollection;
 		public XcodeFileCollection FileCollection;
 
 		// if set, only this will be written
-		private string? SingleTargetName;
+		private readonly string? SingleTargetName;
 
 		/// <summary>
 		/// Allocates a generator-specific source file object

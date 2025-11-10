@@ -25,6 +25,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = new HashSet<UnrealTargetPlatform>();
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// When specified only primary project file (root.json) will be generated.
 		/// Normally project files for specific configurations are generated together with primary project file.
@@ -61,6 +62,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-Minimize", Value = "Compact")]
 		private JsonWriterStyle Minimize = JsonWriterStyle.Readable;
+#pragma warning restore IDE0044
 
 		public RiderProjectFileGenerator(FileReference? InOnlyGameProject,
 			CommandLineArguments InArguments)

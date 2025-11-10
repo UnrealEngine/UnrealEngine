@@ -245,7 +245,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		static ConcurrentDictionary<FileReference, Lazy<List<EncryptionKey>?>> s_encryptionKeyCache = [];
+		static readonly ConcurrentDictionary<FileReference, Lazy<List<EncryptionKey>?>> s_encryptionKeyCache = [];
 
 		/// <summary>
 		/// Parse crypto settings from INI file

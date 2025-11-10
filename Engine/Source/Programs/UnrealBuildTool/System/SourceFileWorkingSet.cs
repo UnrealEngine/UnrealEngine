@@ -300,11 +300,13 @@ namespace UnrealBuildTool
 			Git
 		};
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Sets the provider to use for determining the working set.
 		/// </summary>
 		[XmlConfigFile]
 		static ProviderType Provider = ProviderType.Default;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Sets the path to use for the repository. Interpreted relative to the Unreal Engine root directory (the folder above the Engine folder) -- if relative.

@@ -48,7 +48,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		ConcurrentDictionary<int, bool> FoundVSISupportDict = new();
+		readonly ConcurrentDictionary<int, bool> FoundVSISupportDict = new();
 
 		public struct VSSettings
 		{
@@ -309,8 +309,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			private HashSet<string> PropertiesToPatchContainer = new();
-			private HashSet<string> PropertiesToPatchOrderButPreserveValueContainer = new();
+			private readonly HashSet<string> PropertiesToPatchContainer = new();
+			private readonly HashSet<string> PropertiesToPatchOrderButPreserveValueContainer = new();
 		}
 
 		/// <summary>

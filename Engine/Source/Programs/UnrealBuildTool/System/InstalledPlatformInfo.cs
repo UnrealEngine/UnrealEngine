@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static List<InstalledPlatformConfiguration>? InstalledPlatformConfigurations;
+		private static readonly List<InstalledPlatformConfiguration>? InstalledPlatformConfigurations;
 
 #pragma warning disable CA1810 // Initialize reference type static fields inline
 		static InstalledPlatformInfo()

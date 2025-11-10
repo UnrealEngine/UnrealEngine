@@ -112,7 +112,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Verse source code directory associated with this module
 		/// </summary>
-		DirectoryItem? AssociatedVerseDirectory;
+		readonly DirectoryItem? AssociatedVerseDirectory;
 
 		/// <summary>
 		/// Create PerModuleInline source file. Defaults to PrimaryModule in a binary but could be another one if primary module does not depend on core
@@ -1323,7 +1323,7 @@ namespace UnrealBuildTool
 			return HeaderFileItems;
 		}
 
-		static ConcurrentDictionary<string, Lazy<HashSet<string>>> s_sharedPchModuleDependenciesCache = [];
+		static readonly ConcurrentDictionary<string, Lazy<HashSet<string>>> s_sharedPchModuleDependenciesCache = [];
 
 		/// <summary>
 		/// Gets the list of module dependencies that this module declares and then tries to optimize the list to what is actually used by the header.
@@ -2934,7 +2934,7 @@ namespace UnrealBuildTool
 
 		// List of known extensions that are checked in FindInputFilesFromDirectory, so we can log out only if a hidden file
 		// is skipped, only if it has an extension that would normally be compiled
-		static string[] KnownInputFileExtensions =
+		static readonly string[] KnownInputFileExtensions =
 		{
 			".h", ".ipsh",
 			".cpp", ".cxx", ".ixx", ".c", ".cc",

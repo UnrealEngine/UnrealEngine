@@ -23,6 +23,7 @@ namespace UnrealBuildTool
 {
 	class XGE : ActionExecutor
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Whether to use the no_watchdog_thread option to prevent VS2015 toolchain stalls.
 		/// </summary>
@@ -77,10 +78,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "XGE")]
 		static bool bUnavailableIfInUse = false;
+#pragma warning restore IDE0044
 
 		private const string ProgressMarkupPrefix = "@action";
 
-		private static List<string> CompileAutoRecover = new List<string> {
+		private static readonly List<string> CompileAutoRecover = new List<string> {
 			"C1060", // C1060: compiler is out of heap space
 			"C1076", // C1076: compiler limit: internal heap limit reached
 			"C2855", // C2855: command-line option 'X' inconsistent with precompiled header
@@ -88,7 +90,7 @@ namespace UnrealBuildTool
 			"C3859", // C3859: Failed to create virtual memory for PCH
 		};
 
-		private static List<string> LinkAutoRecover = new List<string> {
+		private static readonly List<string> LinkAutoRecover = new List<string> {
 			"Unexpected PDB error; OK (0)"
 		};
 

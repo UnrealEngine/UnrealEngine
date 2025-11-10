@@ -27,8 +27,6 @@ namespace UnrealBuildTool
 			RestrictedFolder.CarefullyRedist.ToString()
 		};
 
-		private bool bUsesCatch2 = true;
-
 		/// <summary>
 		/// Check if running in test mode.
 		/// </summary>
@@ -55,12 +53,11 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Constructs a TestModuleRules object as its own test module.
-		/// Sets value of bUsesCatch2.
+		/// Sets common properties if using Catch2.
 		/// </summary>
 		public TestModuleRules(ReadOnlyTargetRules Target, bool InUsesCatch2) : base(Target)
 		{
-			bUsesCatch2 = InUsesCatch2;
-			if (bUsesCatch2)
+			if (InUsesCatch2)
 			{
 				SetupCommonProperties(Target);
 			}

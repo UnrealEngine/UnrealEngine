@@ -70,12 +70,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map from type name to deserializing constructor
 		/// </summary>
-		static IReadOnlyDictionary<Type, IActionSerializer> TypeToSerializer;
+		static readonly IReadOnlyDictionary<Type, IActionSerializer> TypeToSerializer;
 
 		/// <summary>
 		/// Map from serializer name to instance
 		/// </summary>
-		static IReadOnlyDictionary<string, IActionSerializer> NameToSerializer;
+		static readonly IReadOnlyDictionary<string, IActionSerializer> NameToSerializer;
 
 #pragma warning disable CA1810 // Initialize reference type static fields inline
 		/// <summary>

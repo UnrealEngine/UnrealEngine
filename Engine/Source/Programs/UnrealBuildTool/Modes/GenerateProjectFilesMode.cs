@@ -18,6 +18,7 @@ namespace UnrealBuildTool
 	[ToolMode("GenerateProjectFiles", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.UseStartupTraceListener | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
 	class GenerateProjectFilesMode : ToolMode
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Types of project files to generate
 		/// </summary>
@@ -52,6 +53,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-Automated")]
 		bool bAutomated = false;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Execute the tool mode

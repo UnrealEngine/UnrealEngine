@@ -183,7 +183,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		// we need relative paths, so this is the directory that paths are relative to
-		private DirectoryReference ProjectDirectory;
+		private readonly DirectoryReference ProjectDirectory;
 
 		// the location of the uproject file, or the engine directory for non-uproject projects
 		public DirectoryReference RootDirectory;
@@ -196,8 +196,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		internal List<Tuple<XcodeSourceFile, string>> BuildableResourceFiles = new();
 		internal List<XcodeSourceFile> AllFiles = new();
 
-		private List<ManualFileReference> ManualFiles = new();
-		private Dictionary<string, string> GuidsForGroups = new();
+		private readonly List<ManualFileReference> ManualFiles = new();
+		private readonly Dictionary<string, string> GuidsForGroups = new();
 
 		public XcodeFileCollection(XcodeProjectFile ProjectFile)
 		{
@@ -572,7 +572,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Cache the folders excluded by Mac
 		/// </summary>
-		static string[] ExcludedFolders = PlatformExports.GetExcludedFolderNames(UnrealTargetPlatform.Mac);
+		static readonly string[] ExcludedFolders = PlatformExports.GetExcludedFolderNames(UnrealTargetPlatform.Mac);
 
 		/// <summary>
 		/// Returns a project navigator group to which the file should belong based on its path.

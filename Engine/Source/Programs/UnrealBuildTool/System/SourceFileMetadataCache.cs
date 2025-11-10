@@ -94,32 +94,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Location of this dependency cache
 		/// </summary>
-		FileReference Location;
+		readonly FileReference Location;
 
 		/// <summary>
 		/// Directory for files to cache dependencies for.
 		/// </summary>
-		DirectoryReference BaseDirectory;
+		readonly DirectoryReference BaseDirectory;
 
 		/// <summary>
 		/// The parent cache.
 		/// </summary>
-		SourceFileMetadataCache? Parent;
+		readonly SourceFileMetadataCache? Parent;
 
 		/// <summary>
 		/// Map from file item to source file info
 		/// </summary>
-		ConcurrentDictionary<FileItem, SourceFileInfo> FileToSourceFileInfo = new ConcurrentDictionary<FileItem, SourceFileInfo>();
+		readonly ConcurrentDictionary<FileItem, SourceFileInfo> FileToSourceFileInfo = new ConcurrentDictionary<FileItem, SourceFileInfo>();
 
 		/// <summary>
 		/// Map from file item to header file info
 		/// </summary>
-		ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new ConcurrentDictionary<FileItem, HeaderFileInfo>();
+		readonly ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new ConcurrentDictionary<FileItem, HeaderFileInfo>();
 
 		/// <summary>
 		/// Map from file item to source file
 		/// </summary>
-		ConcurrentDictionary<FileItem, SourceFile> FileToSourceFile = new ConcurrentDictionary<FileItem, SourceFile>();
+		readonly ConcurrentDictionary<FileItem, SourceFile> FileToSourceFile = new ConcurrentDictionary<FileItem, SourceFile>();
 
 		/// <summary>
 		/// Whether the cache has been modified and needs to be saved
@@ -129,7 +129,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Logger for output
 		/// </summary>
-		ILogger Logger;
+		readonly ILogger Logger;
 
 		/// <summary>
 		/// Regex that matches C++ code with UObject declarations which we will need to generated code for.
@@ -154,7 +154,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Static cache of all constructed dependency caches
 		/// </summary>
-		static ConcurrentDictionary<FileReference, Lazy<SourceFileMetadataCache>> Caches = new();
+		static readonly ConcurrentDictionary<FileReference, Lazy<SourceFileMetadataCache>> Caches = new();
 
 		/// <summary>
 		/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.

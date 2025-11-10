@@ -23,6 +23,7 @@ namespace UnrealBuildTool
 		private readonly string COREUOBJECT_MODULE = "CoreUObject";
 		private readonly string EDITOR_MODULE = "UnrealEd";
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Whether we're building implicit tests (default is explicit)
 		/// </summary>
@@ -52,6 +53,7 @@ namespace UnrealBuildTool
         /// </summary>
         [CommandLine("-Project")]
         FileReference? ProjectFile = null;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Main entry point

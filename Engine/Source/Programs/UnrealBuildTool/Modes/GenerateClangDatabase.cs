@@ -17,6 +17,7 @@ namespace UnrealBuildTool
 	[ToolMode("GenerateClangDatabase", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
 	class GenerateClangDatabase : ToolMode
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Optional set of source files to include in the compile database. If this is empty, all files will be included by default and -Exclude can be used to exclude some.
 		/// Relative to the root directory, or to the project file.
@@ -30,6 +31,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-Exclude=")]
 		List<string> ExcludeRules = new List<string>();
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Execute any actions which result in code generation (eg. ISPC compilation)

@@ -14,11 +14,11 @@ namespace UnrealBuildTool
 	/// </summary>
 	internal class ClangSpecificFileAction : Action, ISpecificFileAction
 	{
-		DirectoryReference SourceDir;
-		DirectoryReference OutputDir;
-		IEnumerable<string> RspLines;
+		readonly DirectoryReference SourceDir;
+		readonly DirectoryReference OutputDir;
+		readonly IEnumerable<string> RspLines;
 
-		Dictionary<string, List<FileItem>> SingleFiles = new();
+		readonly Dictionary<string, List<FileItem>> SingleFiles = new();
 
 		internal ClangSpecificFileAction(DirectoryReference Source, DirectoryReference Output, Action Action, IEnumerable<string> ContentLines) : base(Action)
 		{

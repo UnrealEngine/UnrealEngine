@@ -14,6 +14,7 @@ namespace UnrealBuildTool
 	[ToolMode("ValidatePlatforms", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsForValidation | ToolModeOptions.SingleInstance)]
 	class ValidatePlatformsMode : ToolMode
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Platforms to validate
 		/// </summary>
@@ -31,6 +32,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-OutputSDKs")]
 		bool bOutputSDKs = false;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Executes the tool with the given arguments

@@ -20,11 +20,13 @@ namespace UnrealBuildTool
 	[ToolMode("Clean", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance)]
 	class CleanMode : ToolMode
 	{
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Whether to avoid cleaning targets
 		/// </summary>
 		[CommandLine("-SkipRulesCompile")]
 		bool bSkipRulesCompile = false;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Skip pre build targets; just do the main target.

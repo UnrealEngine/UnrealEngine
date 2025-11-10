@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The inner graph builder
 		/// </summary>
-		IActionGraphBuilder Inner;
+		readonly IActionGraphBuilder Inner;
 
 		/// <summary>
 		/// Constructor

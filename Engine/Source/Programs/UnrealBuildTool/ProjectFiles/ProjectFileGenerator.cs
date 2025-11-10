@@ -238,6 +238,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected string? GameProjectName = null;
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// Whether we should include configurations for "Test" and "Shipping" in generated projects. Pass "-NoShippingConfigs" to disable this.
 		/// </summary>
@@ -365,6 +366,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Name = "Configurations")]
 		string[]? ConfigurationNames = null;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// If set, strip out other found Target.cs files
@@ -1948,7 +1950,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of non-redistributable folders
 		/// </summary>
-		private static string[] NoRedistFolders = new string[]
+		private static readonly string[] NoRedistFolders = new string[]
 		{
 			Path.DirectorySeparatorChar + "NoRedist" + Path.DirectorySeparatorChar,
 			Path.DirectorySeparatorChar + "NotForLicensees" + Path.DirectorySeparatorChar,

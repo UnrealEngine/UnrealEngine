@@ -71,7 +71,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Map of key names to their values
 		/// </summary>
-		Dictionary<string, List<string>> KeyToValue = new Dictionary<string, List<string>>(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, List<string>> KeyToValue = new Dictionary<string, List<string>>(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Construct a merged config section from the given per-file config sections
@@ -952,7 +952,7 @@ namespace UnrealBuildTool
 			public string? After2 = null;
 		};
 
-		static string[] ConfigLayers =
+		static readonly string[] ConfigLayers =
 		{
 			// Engine/Base.ini
 			"{ENGINE}/Config/Base.ini",
@@ -987,7 +987,7 @@ namespace UnrealBuildTool
 			"{PROJECT}/Config/User{TYPE}.ini",
 		};
 
-		static ConfigLayerExpansion[] ConfigLayerExpansions =
+		static readonly ConfigLayerExpansion[] ConfigLayerExpansions =
 		{
 			// The base expansion (ie, no expansion)
 			new ConfigLayerExpansion { }, 

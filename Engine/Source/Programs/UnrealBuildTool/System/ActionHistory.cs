@@ -360,12 +360,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The lock object for this history
 		/// </summary>
-		object LockObject = new object();
+		readonly object LockObject = new object();
 
 		/// <summary>
 		/// List of partitions
 		/// </summary>
-		List<ActionHistoryPartition> Partitions = new List<ActionHistoryPartition>();
+		readonly List<ActionHistoryPartition> Partitions = new List<ActionHistoryPartition>();
 
 		/// <summary>
 		/// Constructor

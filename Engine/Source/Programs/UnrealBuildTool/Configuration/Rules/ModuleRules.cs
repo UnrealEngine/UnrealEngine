@@ -1018,7 +1018,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public HashSet<string> StaticAnalyzerDisabledCheckers { get; } = []; // This is set to DefaultStaticAnalyzerDisabledCheckers if static analyzer is set on target
 
-		private static HashSet<string> DefaultStaticAnalyzerDisabledCheckers = [
+		private static readonly HashSet<string> DefaultStaticAnalyzerDisabledCheckers = [
 			// Work in progress, remove disabled checkers as all warnings are fixed
 			"core.BitwiseShift",
 			"core.CallAndMessage",

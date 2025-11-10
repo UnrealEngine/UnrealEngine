@@ -112,27 +112,27 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Temporary for developing this feature
 		/// </summary>
-		bool bMakeProjectPerTarget;
+		readonly bool bMakeProjectPerTarget;
 
 		/// <summary>
 		///  Used to mark the project for distribution (some platforms require this)
 		/// </summary>
-		bool bForDistribution = false;
+		readonly bool bForDistribution = false;
 
 		/// <summary>
 		/// Override for bundle identifier
 		/// </summary>
-		string BundleIdentifier = "";
+		readonly string BundleIdentifier = "";
 
 		/// <summary>
 		/// Override AppName
 		/// </summary>
-		string AppName = "";
+		readonly string AppName = "";
 
 		/// <summary>
 		/// Architectures supported for iOS
 		/// </summary>
-		UnrealArch[] SupportedIOSArchitectures = { UnrealArch.Arm64 };
+		readonly UnrealArch[] SupportedIOSArchitectures = { UnrealArch.Arm64 };
 
 		/// <summary>
 		/// Gets Xcode file category based on its extension
@@ -926,7 +926,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		}
 
 		// cache for the below function
-		Dictionary<string, UnrealArchitectures> CachedMacProjectArcitectures = new();
+		readonly Dictionary<string, UnrealArchitectures> CachedMacProjectArcitectures = new();
 
 		/// <summary>
 		/// Returns the Mac architectures that should be configured for the provided target. If the target has a project we'll adhere

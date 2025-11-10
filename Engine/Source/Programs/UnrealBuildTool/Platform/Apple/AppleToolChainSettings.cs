@@ -30,12 +30,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A portion of the target "tuple"
 		/// </summary>
-		private string TargetOSName;
+		private readonly string TargetOSName;
 
 		/// <summary>
 		/// The name apple uses for SDK directories
 		/// </summary>
-		private string TargetSDKName;
+		private readonly string TargetSDKName;
 
 		/// <summary>
 		/// The version of the SDK being used to build with
@@ -67,8 +67,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache SDK dir for device and simulator (for non-Mac)
 		/// </summary>
-		DirectoryReference SDKDir;
-		DirectoryReference? SimulatorSDKDir = null;
+		readonly DirectoryReference SDKDir;
+		readonly DirectoryReference? SimulatorSDKDir = null;
 
 		/// <summary>
 		/// Dummy UUID for running iOS binary natively on Mac

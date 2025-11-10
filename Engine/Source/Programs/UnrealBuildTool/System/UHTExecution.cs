@@ -1247,8 +1247,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			FileReference _location;
-			SortedDictionary<string, (UInt128 hash, long lastUpdateUtc)> _modules = [];
+			readonly FileReference _location;
+			readonly SortedDictionary<string, (UInt128 hash, long lastUpdateUtc)> _modules = [];
 		}
 
 		/// <summary>

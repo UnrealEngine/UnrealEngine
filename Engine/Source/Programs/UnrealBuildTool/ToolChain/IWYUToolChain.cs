@@ -11,11 +11,11 @@ namespace UnrealBuildTool
 {
 	class IWYUToolChain : ClangToolChain
 	{
-		private List<string> CrossCompilingArguments = new();
-		private string IWYUMappingFile;
-		private string RelativePathToIWYUDirectory = @"Binaries\ThirdParty\IWYU";
-		private UnrealTargetPlatform TargetPlatform;
-		private ISPCToolChain InnerToolChain;
+		private readonly List<string> CrossCompilingArguments = new();
+		private readonly string IWYUMappingFile;
+		private readonly string RelativePathToIWYUDirectory = @"Binaries\ThirdParty\IWYU";
+		private readonly UnrealTargetPlatform TargetPlatform;
+		private readonly ISPCToolChain InnerToolChain;
 
 		public static void ValidateTarget(TargetRules Target)
 		{

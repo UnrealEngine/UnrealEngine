@@ -49,8 +49,9 @@ namespace UnrealBuildTool
 		private static readonly FileReference IncludeRewriteRulesFile = FileReference.Combine(IntermediateDir, "include-rewrite-rules.ini");
 		private static readonly FileReference ScriptFile = FileReference.Combine(IntermediateDir, "sndbs.json");
 
-		private Dictionary<string, string> ActiveTemplates = BuiltInTemplates.ToDictionary(p => p.Key, p => p.Value);
+		private readonly Dictionary<string, string> ActiveTemplates = BuiltInTemplates.ToDictionary(p => p.Key, p => p.Value);
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// When enabled, dependency scanning is prioritized to avoid being slowed down by running local jobs.
 		/// </summary>
@@ -74,10 +75,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "SNDBS")]
 		static string[]? VpnSubnets = null;
+#pragma warning restore IDE0044
 
 		private const string ProgressMarkupPrefix = "@action:";
 
-		private List<TargetDescriptor> TargetDescriptors;
+		private readonly List<TargetDescriptor> TargetDescriptors;
 
 		public SNDBS(List<TargetDescriptor> InTargetDescriptors, ILogger Logger)
 			: base(Logger)

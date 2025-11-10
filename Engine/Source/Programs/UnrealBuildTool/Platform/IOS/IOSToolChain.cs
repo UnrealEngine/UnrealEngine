@@ -18,7 +18,8 @@ namespace UnrealBuildTool
 {
 	class IOSToolChain : AppleToolChain
 	{
-		private static List<FileItem> BundleDependencies = new List<FileItem>();
+		// TODO: Should this really be static? If yes, does it need to be thread-safe?
+		private static readonly List<FileItem> BundleDependencies = new List<FileItem>();
 
 		protected IOSProjectSettings ProjectSettings;
 

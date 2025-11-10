@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 	{
 		/// True if intellisense data should be generated (takes a while longer)
 		/// Now this is needed for project target generation.
-		bool bGenerateIntelliSenseData = true;
+		const bool bGenerateIntelliSenseData = true;
 
 		/// Default constructor
 		public MakefileGenerator(FileReference? InOnlyGameProject)

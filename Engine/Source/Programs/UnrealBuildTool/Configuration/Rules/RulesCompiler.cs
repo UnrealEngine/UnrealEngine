@@ -45,7 +45,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Lock for creating engine rule assembly
 		/// </summary>
-		private static object EngineRulesAssemblyLock = new();
+		private static readonly object EngineRulesAssemblyLock = new();
 
 		/// <summary>
 		/// The cached rules assembly for engine modules and targets.
@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 		/// Map of assembly names we've already compiled and loaded to their Assembly and list of game folders.  This is used to prevent
 		/// trying to recompile the same assembly when ping-ponging between different types of targets
 		/// </summary>
-		private static ConcurrentDictionary<FileReference, Lazy<RulesAssembly>> LoadedAssemblyMap = new();
+		private static readonly ConcurrentDictionary<FileReference, Lazy<RulesAssembly>> LoadedAssemblyMap = new();
 
 		/// <summary>
 		/// Creates the engine rules assembly
