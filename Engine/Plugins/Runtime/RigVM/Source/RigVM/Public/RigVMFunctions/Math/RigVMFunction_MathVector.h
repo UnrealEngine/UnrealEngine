@@ -768,7 +768,7 @@ struct FRigVMFunction_MathVectorCross : public FRigVMFunction_MathVectorBinaryOp
 /**
  * Returns the dot product between two vectors
  */
-USTRUCT(meta=(DisplayName="Dot", TemplateName="Dot,|"))
+USTRUCT(meta=(DisplayName="Dot", Keywords="Dot,|"))
 struct FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()

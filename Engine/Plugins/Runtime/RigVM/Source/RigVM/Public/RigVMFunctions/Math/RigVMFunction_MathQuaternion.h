@@ -604,7 +604,7 @@ struct FRigVMFunction_MathQuaternionSelectBool : public FRigVMFunction_MathQuate
 /**
  * Returns the dot product between two quaternions
  */
-USTRUCT(meta=(DisplayName="Dot", TemplateName="Dot,|"))
+USTRUCT(meta=(DisplayName="Dot", Keywords="Dot,|"))
 struct FRigVMFunction_MathQuaternionDot : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()

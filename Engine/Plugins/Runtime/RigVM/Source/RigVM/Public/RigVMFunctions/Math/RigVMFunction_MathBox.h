@@ -18,7 +18,7 @@ struct FRigVMFunction_MathBoxBase : public FRigVMFunction_MathBase
 /**
  * Returns bounding box of the given array of positions
  */
-USTRUCT(meta = (DisplayName = "Box from Array", TemplateName = "ArrayBounds,CreateBox,CreateBoundingBox,NewBox,NewBoundingBoxMakeBox,MakeBoundingBox,BoundingBox,Bbox,Bounds"))
+USTRUCT(meta = (DisplayName = "Box from Array", Keywords = "ArrayBounds,CreateBox,CreateBoundingBox,NewBox,NewBoundingBoxMakeBox,MakeBoundingBox,BoundingBox,Bbox,Bounds"))
 struct FRigVMFunction_MathBoxFromArray : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -61,7 +61,7 @@ struct FRigVMFunction_MathBoxFromArray : public FRigVMFunction_MathBoxBase
 /**
  * Returns true if the box has any content / is valid
  */
-USTRUCT(meta = (DisplayName = "Is Box Valid", TemplateName = "IsValid,HasVolume,ContainsPoints,Bounds,BoundingBox,Bbox"))
+USTRUCT(meta = (DisplayName = "Is Box Valid", Keywords = "IsValid,HasVolume,ContainsPoints,Bounds,BoundingBox,Bbox"))
 struct FRigVMFunction_MathBoxIsValid : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -88,7 +88,7 @@ struct FRigVMFunction_MathBoxIsValid : public FRigVMFunction_MathBoxBase
 /**
  * Returns the center of a bounding box
  */
-USTRUCT(meta = (DisplayName = "Get Box Center", TemplateName = "Middle,Origin,Bounds,BoundingBox,Bbox"))
+USTRUCT(meta = (DisplayName = "Get Box Center", Keywords = "Middle,Origin,Bounds,BoundingBox,Bbox"))
 struct FRigVMFunction_MathBoxGetCenter : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -115,7 +115,7 @@ struct FRigVMFunction_MathBoxGetCenter : public FRigVMFunction_MathBoxBase
 /**
  * Returns the size of a bounding box
  */
-USTRUCT(meta = (DisplayName = "Get Box Size", TemplateName = "Middle,Origin,Bounds,BoundingBox,Bbox"))
+USTRUCT(meta = (DisplayName = "Get Box Size", Keywords = "Middle,Origin,Bounds,BoundingBox,Bbox"))
 struct FRigVMFunction_MathBoxGetSize : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -146,7 +146,7 @@ struct FRigVMFunction_MathBoxGetSize : public FRigVMFunction_MathBoxBase
 /**
  * Move the box by a certain amount 
  */
-USTRUCT(meta = (DisplayName = "Shift Box", TemplateName = "Bbox,Translate,Move,BoundingBox"))
+USTRUCT(meta = (DisplayName = "Shift Box", Keywords = "Bbox,Translate,Move,BoundingBox"))
 struct FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -177,7 +177,7 @@ struct FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
 /**
  * Moves the center of the box to a new location
  */
-USTRUCT(meta = (DisplayName = "Move Box To", TemplateName = "Bbox,Translate,Move,BoundingBox"))
+USTRUCT(meta = (DisplayName = "Move Box To", Keywords = "Bbox,Translate,Move,BoundingBox"))
 struct FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -208,7 +208,7 @@ struct FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBase
 /**
  * Expands the size of the box by a given amount
  */
-USTRUCT(meta = (DisplayName = "Expand Box", TemplateName = "Bbox,Scale,Grow,Shrink,BoundingBox"))
+USTRUCT(meta = (DisplayName = "Expand Box", Keywords = "Bbox,Scale,Grow,Shrink,BoundingBox"))
 struct FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -239,7 +239,7 @@ struct FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBase
 /**
  * Transforms the box by a given transform
  */
-USTRUCT(meta = (DisplayName = "Transform Box", TemplateName = "Bbox,BoundingBox"))
+USTRUCT(meta = (DisplayName = "Transform Box", Keywords = "Bbox,BoundingBox"))
 struct FRigVMFunction_MathBoxTransform : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -270,7 +270,7 @@ struct FRigVMFunction_MathBoxTransform : public FRigVMFunction_MathBoxBase
 /**
  * Returns the distance to a given box
  */
-USTRUCT(meta = (DisplayName = "Get Distance to Box", TemplateName = "Bbox,Closest,BoundingBox"))
+USTRUCT(meta = (DisplayName = "Get Distance to Box", Keywords = "Bbox,Closest,BoundingBox"))
 struct FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -312,7 +312,7 @@ struct FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathBoxBase
 /**
  * Returns true if a point is inside a given box
  */
-USTRUCT(meta = (DisplayName = "Is Inside Box", TemplateName = "Bbox,Contains,Encompasses,BoundingBox"))
+USTRUCT(meta = (DisplayName = "Is Inside Box", Keywords = "Bbox,Contains,Encompasses,BoundingBox"))
 struct FRigVMFunction_MathBoxIsInside : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
@@ -345,7 +345,7 @@ struct FRigVMFunction_MathBoxIsInside : public FRigVMFunction_MathBoxBase
 /**
  * Returns the volume of a given box
  */
-USTRUCT(meta = (DisplayName = "Get Box Volume", TemplateName = "Bbox,BoundingBox"))
+USTRUCT(meta = (DisplayName = "Get Box Volume", Keywords = "Bbox,BoundingBox"))
 struct FRigVMFunction_MathBoxGetVolume : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
