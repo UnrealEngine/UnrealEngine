@@ -150,9 +150,8 @@ namespace PSOCollectorStats
 	 * Track a PSO precache stat's total count, and optionally also track the counts at
 	 * the mesh pass type and vertex factory type granularity.
 	 */
-	class FPrecacheUsageData
+	struct FPrecacheUsageData
 	{
-	public:
 		FPrecacheUsageData(FName StatFName = FName())
 			: StatFName(StatFName)
 		{
@@ -168,7 +167,6 @@ namespace PSOCollectorStats
 
 		ENGINE_API void UpdateStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType);
 		
-	private:
 		bool ShouldRecordFullStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType) const
 		{
 			if (PrecacheType == EPSOPrecacheType::MeshPass)
@@ -306,6 +304,7 @@ namespace PSOCollectorStats
 		}
 
 		ENGINE_API bool IsPrecached(uint64 PrecacheStateHash);
+		ENGINE_API bool IsUsed(uint64 PrecacheStateHash);
 #if PSO_PRECACHING_TRACKING
 		bool GetPrecacheData(uint64 PrecacheStateHash, FString& OutMaterialName, int32& OutPSOCollectorIndex, const FVertexFactoryType*& OutVertexFactoryType);
 #endif
@@ -325,6 +324,8 @@ namespace PSOCollectorStats
 	extern ENGINE_API FPrecacheStatsCollector& GetShadersOnlyPSOPrecacheStatsCollector();
 	extern ENGINE_API FPrecacheStatsCollector& GetMinimalPSOPrecacheStatsCollector();
 	extern ENGINE_API FPrecacheStatsCollector& GetFullPSOPrecacheStatsCollector();
+
+	extern ENGINE_API void DumpPSOPrecacheValidationStats();
 }
 
 #endif // PSO_PRECACHING_VALIDATE
