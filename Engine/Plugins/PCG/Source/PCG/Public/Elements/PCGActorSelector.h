@@ -14,6 +14,7 @@
 #define UE_API PCG_API
 
 class AActor;
+class IPCGGraphExecutionSource;
 class UActorComponent;
 class UPCGComponent;
 class UWorld;
@@ -126,7 +127,7 @@ struct TStructOpsTypeTraits<FPCGCustomSelectionKey> : public TStructOpsTypeTrait
 USTRUCT()
 struct FPCGSelectionKey
 {
-	friend class FPCGActorAndComponentMapping;
+	friend class FPCGTrackingManager;
 
 	GENERATED_BODY()
 
@@ -149,8 +150,8 @@ struct FPCGSelectionKey
 	// Friend functions need to be explicitly exported.
 	PCG_API friend uint32 GetTypeHash(const FPCGSelectionKey& In);
 
-	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const UPCGComponent* InComponent) const;
-	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const IPCGGraphExecutionSource* InExecutionSource) const;
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<IPCGGraphExecutionSource*>& InExecutionSources, TSet<IPCGGraphExecutionSource*>* OptionalExecutionSources = nullptr) const;
 
 	UE_API void SetExtraDependency(const UClass* InExtraDependency);
 	UE_API void UpdateAfterTagChange();
@@ -181,15 +182,13 @@ struct FPCGSelectionKey
 	TInstancedStruct<FPCGCustomSelectionKey> CustomKey;
 
 	// Deprecated methods
+	UE_DEPRECATED(5.8, "Replaced by the version using IPCGGraphExecutionSource.")
+	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	
 	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
 	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
 	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
 	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
-
-	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
-	UE_API bool IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const;
-	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
-	UE_API bool IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 
 protected:
 	FString CachedTagString;

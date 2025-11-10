@@ -2,11 +2,11 @@
 
 #include "Elements/PCGDataFromActor.h"
 
-#include "PCGActorAndComponentMapping.h"
 #include "PCGComponent.h"
 #include "PCGCustomVersion.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
+#include "PCGTrackingManager.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGVolumeData.h"
@@ -426,26 +426,32 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				if (Settings->ActorSelector.bMustOverlapSelf)
 				{
 					FBox ActorBounds = PCGHelpers::GetGridBounds(Self, PCGComponent);
-					for (UPCGComponent* Component : Subsystem->GetAllIntersectingComponents(ActorBounds))
+					for (IPCGGraphExecutionSource* ExecutionSource : Subsystem->GetAllIntersectingExecutionSources(ActorBounds))
 					{
-						if (AActor* Actor = Component->GetOwner())
+						if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
 						{
-							if (Key.IsMatching(FPCGSelectionKey::CreateFromObjectPtr(Actor), Component))
+							if (AActor* Actor = Component->GetOwner())
 							{
-								Context->FoundActors.AddUnique(Actor);
+								if (Key.IsMatching(FPCGSelectionKey::CreateFromObjectPtr(Actor), Component))
+								{
+									Context->FoundActors.AddUnique(Actor);
+								}
 							}
 						}
 					}
 				}
 				else
 				{
-					for (UPCGComponent* Component : Subsystem->GetAllRegisteredComponents())
+					for (IPCGGraphExecutionSource* ExecutionSource : Subsystem->GetAllRegisteredExecutionSources())
 					{
-						if (AActor* Actor = Component->GetOwner())
+						if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
 						{
-							if (Key.IsMatching(FPCGSelectionKey::CreateFromObjectPtr(Actor), Component))
+							if (AActor* Actor = Component->GetOwner())
 							{
-								Context->FoundActors.AddUnique(Actor);
+								if (Key.IsMatching(FPCGSelectionKey::CreateFromObjectPtr(Actor), Component))
+								{
+									Context->FoundActors.AddUnique(Actor);
+								}
 							}
 						}
 					}
@@ -666,7 +672,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 #if WITH_EDITOR
 			// Signal that any change notifications from generating upstream component should not trigger re-executions of this component.
 			// Such change notifications can cancel the current execution.
-			// Note: Uses owner because FPCGActorAndComponentMapping::OnPCGGraphGeneratedOrCleaned reports change on owner.
+			// Note: Uses owner because FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned reports change on owner.
 			SourceOriginalComponent->StartIgnoringChangeOriginDuringGeneration(Component->GetOwner());
 			Context->IgnoredChangeOrigins.Add(Component->GetOwner());
 #endif

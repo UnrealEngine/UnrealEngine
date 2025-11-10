@@ -899,14 +899,14 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 		return true;
 	}
 
-	// If graph is being inspected, only display Debug if the component is being inspected, or in the HiGen case also display if
+	// If graph is being inspected, only display Debug if the execution source is being inspected, or in the HiGen case also display if
 	// this component is a parent of an inspected component (because this data is available to child components).
 
 	// If the graph is not being inspected, or the current component is being inspected, then we know we should display
 	// debug, if not then we do further checks.
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	UPCGGraph* Graph = SourceComponent ? SourceComponent->GetGraph() : nullptr;
-	if (Graph && Graph->IsInspecting() && !SourceComponent->GetExecutionState().GetInspection().IsInspecting() && Graph->DebugFlagAppliesToIndividualComponents())
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	UPCGGraph* Graph = ExecutionSource ? ExecutionSource->GetExecutionState().GetGraph() : nullptr;
+	if (Graph && Graph->IsInspecting() && !ExecutionSource->GetExecutionState().GetInspection().IsInspecting() && Graph->DebugFlagAppliesToIndividualComponents())
 	{
 		// If we're no doing HiGen, or if the current component is not a local component (and therefore will not have children),
 		// then do not display debug.
@@ -917,21 +917,26 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 
 		// If a child of this component is being inspected (a local component on smaller grid and overlapping) then we still show debug,
 		// because this data is available to that child for use.
-		if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetExecutionState().GetWorld()))
+		if (UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionSource->GetExecutionState().GetSubsystem()))
 		{
-			const uint32 ThisGenerationGridSize = SourceComponent->GetGenerationGridSize();
+			const uint32 ThisGenerationGridSize = ExecutionSource->GetExecutionState().GetGenerationGridSize();
 
-			bool bFoundInspectedChildComponent = false;
-			Subsystem->ForAllOverlappingComponentsInHierarchy(SourceComponent, [ThisGenerationGridSize, &bFoundInspectedChildComponent](UPCGComponent* InLocalComponent)
+			bool bFoundInspectedChild = false;
+
+			// @todo_pcg: support execution source
+			if(UPCGComponent* OriginalComponent = Cast<UPCGComponent>(ExecutionSource))
 			{
-				if (InLocalComponent->GetGenerationGridSize() < ThisGenerationGridSize && InLocalComponent->GetExecutionState().GetInspection().IsInspecting())
+				Subsystem->ForAllOverlappingComponentsInHierarchy(OriginalComponent, [ThisGenerationGridSize, &bFoundInspectedChild](UPCGComponent* InLocalComponent)
 				{
-					bFoundInspectedChildComponent = true;
-				}
-			});
+					if (InLocalComponent->GetExecutionState().GetGenerationGridSize() < ThisGenerationGridSize && InLocalComponent->GetExecutionState().GetInspection().IsInspecting())
+					{
+						bFoundInspectedChild = true;
+					}
+				});
+			}
 
 			// If no inspected child component then don't display debug.
-			if (!bFoundInspectedChildComponent)
+			if (!bFoundInspectedChild)
 			{
 				return true;
 			}

@@ -121,6 +121,18 @@ bool FPCGComponentExecutionState::IsGenerating() const
 	return Component->IsGenerating();
 }
 
+bool FPCGComponentExecutionState::IsGenerated() const
+{
+	check(Component);
+	return Component->bGenerated;
+}
+
+FBox FPCGComponentExecutionState::GetGeneratedBounds() const
+{
+	check(Component);
+	return Component->GetLastGeneratedBounds();
+}
+
 void FPCGComponentExecutionState::ExecutePreGraph(FPCGContext* InContext)
 {
 	check(Component);

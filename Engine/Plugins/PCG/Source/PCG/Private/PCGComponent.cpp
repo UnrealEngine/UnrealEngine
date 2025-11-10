@@ -153,7 +153,7 @@ void UPCGComponent::SetIsPartitioned(bool bIsNowPartitioned)
 
 		// Update the component on the subsystem
 		bIsComponentPartitioned = bIsNowPartitioned;
-		Subsystem->RegisterOrUpdatePCGComponent(this, bDoActorMapping);
+		Subsystem->RegisterOrUpdateExecutionSource(this, bDoActorMapping);
 	}
 	else
 	{
@@ -1586,7 +1586,7 @@ void UPCGComponent::BeginPlay()
 	if (GetSubsystem())
 	{
 		ensure(!bGenerated || LastGeneratedBounds.IsValid);
-		GetSubsystem()->RegisterOrUpdatePCGComponent(this);
+		GetSubsystem()->RegisterOrUpdateExecutionSource(this);
 	}
 
 	// Procedural instances are never persisted so always require generation.
@@ -1611,7 +1611,7 @@ void UPCGComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
 		Subsystem->CancelGeneration(this);
-		Subsystem->UnregisterPCGComponent(this);
+		Subsystem->UnregisterExecutionSource(this);
 	}
 
 	ManagedResourceContainer.EndPlay();
@@ -1637,7 +1637,7 @@ void UPCGComponent::OnUnregister()
 		// If Original Component is managed by runtime and being unloaded, unregister immediatly so that runtime generated Local components also get cleaned up. (BeginDestroy is too late)
 		if (bUnregisteredThroughLoading && IsManagedByRuntimeGenSystem() && !IsLocalComponent())
 		{
-			Subsystem->UnregisterPCGComponent(this, /*bForce=*/true);
+			Subsystem->UnregisterExecutionSource(this, /*bForce=*/true);
 		}
 	}
 
@@ -1748,7 +1748,7 @@ void UPCGComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 	{
 		if (!PCGHelpers::IsRuntimeOrPIE())
 		{
-			Subsystem->UnregisterPCGComponent(this);
+			Subsystem->UnregisterExecutionSource(this);
 		}
 
 		if (IsCreatedByConstructionScript())
@@ -1994,7 +1994,7 @@ void UPCGComponent::BeginDestroy()
 	// but gets destroyed immediately, we need to force the unregistering. 
 	if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 	{
-		PCGSubsystem->UnregisterPCGComponent(this, /*bForce=*/true);
+		PCGSubsystem->UnregisterExecutionSource(this, /*bForce=*/true);
 	}
 #endif // WITH_EDITOR
 
@@ -2047,7 +2047,7 @@ void UPCGComponent::OnRegister()
 		if (UWorld* World = GetWorld())
 		{
 			ensure(!bGenerated || LastGeneratedBounds.IsValid);
-			GetSubsystem()->RegisterOrUpdatePCGComponent(this, bGenerated);
+			GetSubsystem()->RegisterOrUpdateExecutionSource(this, bGenerated);
 		}
 	}
 #endif //WITH_EDITOR
@@ -2666,7 +2666,7 @@ void UPCGComponent::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefre
 		// Note that we pass in false here to remove everything when moving a partitioned graph because we would otherwise need to do a reversible stamp to support this
 		if (UPCGSubsystem* Subsystem = GetSubsystem())
 		{
-			Subsystem->RegisterOrUpdatePCGComponent(this, bGenerated);
+			Subsystem->RegisterOrUpdateExecutionSource(this, bGenerated);
 		}
 
 		return;
@@ -2824,7 +2824,7 @@ void UPCGComponent::OnRefresh(bool bForceRefresh)
 
 	if (Subsystem)
 	{
-		Subsystem->RegisterOrUpdatePCGComponent(this, /*bDoActorMapping=*/ bWasGeneratedOrGenerating);
+		Subsystem->RegisterOrUpdateExecutionSource(this, /*bDoActorMapping=*/ bWasGeneratedOrGenerating);
 	}
 
 	// Following a change in some properties or in some spatial information related to this component,
@@ -4109,7 +4109,7 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 		UPCGSubsystem* Subsystem = PCGComponent->GetSubsystem();
 		if (Subsystem && ConstructionSourceComponent)
 		{
-			Subsystem->RemapPCGComponent(ConstructionSourceComponent, PCGComponent, bDoActorMapping);
+			Subsystem->RemapExecutionSource(ConstructionSourceComponent, PCGComponent, bDoActorMapping);
 		}
 
 #if WITH_EDITOR

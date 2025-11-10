@@ -6,7 +6,6 @@
 
 #include "PCGCommon.h"
 #include "Elements/PCGActorSelector.h"
-#include "Grid/PCGComponentOctree.h"
 #include "Utils/PCGNodeVisualLogs.h"
 #include "UObject/Interface.h"
 

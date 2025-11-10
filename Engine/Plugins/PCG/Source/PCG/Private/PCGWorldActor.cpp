@@ -14,8 +14,9 @@
 #include "HAL/IConsoleManager.h"
 
 #if WITH_EDITOR
+#include "PCGTrackingManager.h"
+
 #include "UObject/UObjectHash.h"
-#include "PCGActorAndComponentMapping.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/ActorPartition/PartitionActorDesc.h"
@@ -304,11 +305,14 @@ void APCGWorldActor::OnPartitionGridSizeChanged()
 
 	// And finally, regenerate all components that are partitioned (registered to the PCGSubsystem)
 	// to let them recreate the needed PCG Partition Actors.
-	for (UPCGComponent* PCGComponent : PCGSubsystem->GetAllRegisteredPartitionedComponents())
+	for (IPCGGraphExecutionSource* ExecutionSource : PCGSubsystem->GetAllRegisteredPartitionedExecutionSources())
 	{
-		check(PCGComponent);
-		PCGComponent->DirtyGenerated();
-		PCGComponent->Refresh(EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
+		// @todo_pcg: support execution source
+		if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource))
+		{
+			PCGComponent->DirtyGenerated();
+			PCGComponent->Refresh(EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
+		}
 	}
 }
 

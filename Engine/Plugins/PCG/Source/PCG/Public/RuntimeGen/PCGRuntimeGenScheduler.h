@@ -12,7 +12,7 @@
 
 class APCGPartitionActor;
 class APCGWorldActor;
-class FPCGActorAndComponentMapping;
+class FPCGTrackingManager;
 class FPCGGenSourceManager;
 class IPCGGenSourceBase;
 class ULevel;
@@ -67,7 +67,7 @@ class FPCGRuntimeGenScheduler
 	friend class UPCGSubsystem;
 
 public:
-	FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGActorAndComponentMapping* InActorAndComponentMapping);
+	FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingManager* InTrackingManager);
 	~FPCGRuntimeGenScheduler();
 
 	FPCGRuntimeGenScheduler(const FPCGRuntimeGenScheduler&) = delete;
@@ -155,8 +155,8 @@ protected:
 	{
 		const TSet<IPCGGenSourceBase*>* GenSources = nullptr;
 		const APCGWorldActor* PCGWorldActor = nullptr;
-		TSet<UPCGComponent*> AllPartitionedComponents;
-		TSet<UPCGComponent*> AllNonPartitionedComponents;
+		TSet<IPCGGraphExecutionSource*> AllPartitionedExecutionSources;
+		TSet<IPCGGraphExecutionSource*> AllNonPartitionedExecutionSources;
 		TSet<FGridGenerationKey>* GeneratedComponents = nullptr;
 	};
 
@@ -243,7 +243,7 @@ private:
 	/** PartitionActorPoolSize represents the current maximum capacity of the PartitionActorPool. */
 	int32 PartitionActorPoolSize = 0;
 
-	FPCGActorAndComponentMapping* ActorAndComponentMapping = nullptr;
+	FPCGTrackingManager* TrackingManager = nullptr;
 	FPCGGenSourceManager* GenSourceManager = nullptr;
 	UPCGSubsystem* Subsystem = nullptr;
 	UWorld* World = nullptr;
@@ -259,9 +259,9 @@ private:
 	/** Requests to flush all actors are deferred so they can be handled at a known time during tick. */
 	bool bActorFlushRequested = false;
 
-	/** Track the existence of runtime gen components to avoid unnecessary computation when there is no work to do. */
-	bool bAnyRuntimeGenComponentsExist = false;
-	bool bAnyRuntimeGenComponentsExistDirty = false;
+	/** Track the existence of runtime gen execution sources to avoid unnecessary computation when there is no work to do. */
+	bool bAnyRuntimeGenExecutionSourcesExist = false;
+	bool bAnyRuntimeGenExecutionSourcesExistDirty = false;
 
 	/** Setting up a PA calls APCGPartitionActor::AddGraphInstance which later calls RefreshComponent, which can create
 	* an infinite refresh loop. To break this loop we write the OC pointer to this variable, and if Refresh gets called for

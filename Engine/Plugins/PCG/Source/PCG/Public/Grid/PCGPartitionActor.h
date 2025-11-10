@@ -144,7 +144,7 @@ private:
 
 	UE_API UPCGSubsystem* GetSubsystem() const;
 
-	friend class FPCGActorAndComponentMapping;
+	friend class FPCGTrackingManager;
 #if WITH_EDITOR
 	UE_API void UpdateBoundsComponentExtents();
 	UE_API void SetInvalidForPCG();
@@ -188,7 +188,7 @@ private:
 	bool bRequiresUse2DGridFixup = false;
 #endif // WITH_EDITORONLY_DATA
 
-	/** Tracks the registration status of this PA with the ActorAndComponentMapping system. Helps us avoid invalid (un)registers. */
+	/** Tracks the registration status of this PA with the TrackingManager system. Helps us avoid invalid (un)registers. */
 	bool bIsRegistered = false;
 
 	/** Tracks if this actor was created by the Runtime Generation system. */

@@ -115,7 +115,7 @@ class UPCGComponent : public UActorComponent, public IPCGGraphExecutionSource
 	friend class UPCGManagedActors;
 	friend class UPCGSubsystem;
 	friend class FPCGGraphExecutor;
-	friend class FPCGActorAndComponentMapping;
+	friend class FPCGTrackingManager;
 	friend class UE::FPCGInternalHelpers;
 	friend struct FPCGWorldPartitionBuilder;
 

@@ -8,6 +8,7 @@
 #include "Helpers/PCGActorHelpers.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/Transform.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -368,18 +369,6 @@ void FPCGSelectionKey::SetExtraDependency(const UClass* InExtraDependency)
 	OptionalExtraDependency = InExtraDependency;
 }
 
-// DEPRECATED 5.6
-bool FPCGSelectionKey::IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const
-{
-	// This signature of IsMatching does not support custom keys
-	if (CustomKey.IsValid())
-	{
-		return false;
-	}
-
-	return IsMatching(FPCGSelectionKey::CreateFromObjectPtr(InObject), InComponent);
-}
-
 // DEPRECATED 5.7
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const
 {
@@ -394,7 +383,7 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	return IsMatching(SelectionKey, InComponent);
 }
 
-bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const UPCGComponent* InComponent) const
+bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const IPCGGraphExecutionSource* InExecutionSource) const
 {
 	const UObject* SelectionObject = InSelectionKey.GetObjectFromPath();
 	if (!SelectionObject)
@@ -413,12 +402,15 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 			return false;
 		}
 
+		// @todo_pcg: support execution source
+		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+
 		// InKey provide the info for selecting a given actor.
 		// We reconstruct the selector settings from this key, and we also force it to SelectMultiple, since
 		// we want to gather all the actors that matches this given key, to find if ours matches.
 		FPCGActorSelectorSettings SelectorSettings = FPCGActorSelectorSettings::ReconstructFromKey(*this);
 		SelectorSettings.bSelectMultiple = true;
-		TArray<AActor*> AllActors = PCGActorSelector::FindActors(SelectorSettings, InComponent, [](const AActor*) { return true; }, [](const AActor*) { return true; });
+		TArray<AActor*> AllActors = PCGActorSelector::FindActors(SelectorSettings, PCGComponent, [](const AActor*) { return true; }, [](const AActor*) { return true; });
 		return AllActors.Contains(InActor);
 	}
 
@@ -438,19 +430,7 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 	}
 }
 
-// DEPRECATED 5.6
-bool FPCGSelectionKey::IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
-{
-	// This signature of IsMatching does not support custom keys
-	if (CustomKey.IsValid())
-	{
-		return false;
-	}
-
-	return IsMatching(FPCGSelectionKey::CreateFromObjectPtr(InObject), InRemovedTags, InComponents, OptionalMatchedComponents);
-}
-
-// DEPRECATED 5.7
+// deprecated
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
 {
 	// This signature of IsMatching does not support custom keys
@@ -462,10 +442,32 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromPath(InObjectPath);
 	SelectionKey.CachedObject = InObject;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return IsMatching(SelectionKey, InRemovedTags, InComponents, OptionalMatchedComponents);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+// deprecated
 bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
+{
+	TSet<IPCGGraphExecutionSource*> OptionalMatchedExecutionSources;
+	TSet<IPCGGraphExecutionSource*> ExecutionSources;
+	ExecutionSources.Reserve(InComponents.Num());
+	Algo::Transform(InComponents, ExecutionSources, [](UPCGComponent* InComponent) { return InComponent; });
+
+	bool bReturn = IsMatching(InSelectionKey, InRemovedTags, ExecutionSources, OptionalMatchedComponents ? &OptionalMatchedExecutionSources : nullptr);
+	if (OptionalMatchedComponents)
+	{
+		OptionalMatchedComponents->Reserve(OptionalMatchedExecutionSources.Num());
+		Algo::TransformIf(OptionalMatchedExecutionSources, *OptionalMatchedComponents,
+			[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource) != nullptr; },
+			[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource); });
+	}
+
+	return bReturn;
+}
+
+bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<IPCGGraphExecutionSource*>& InExecutionSources, TSet<IPCGGraphExecutionSource*>* OptionalMatchedExecutionSources) const
 {
 	const UObject* SelectionObject = InSelectionKey.GetObjectFromPath();
 
@@ -522,14 +524,14 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 
 		for (UActorComponent* Component : ActorComponents)
 		{
-			if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(Component))
+			if (IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(Component))
 			{
-				if (InComponents.Contains(PCGComponent))
+				if (InExecutionSources.Contains(ExecutionSource))
 				{
 					bFoundMatch = true;
-					if (OptionalMatchedComponents)
+					if (OptionalMatchedExecutionSources)
 					{
-						OptionalMatchedComponents->Add(PCGComponent);
+						OptionalMatchedExecutionSources->Add(ExecutionSource);
 					}
 					else
 					{
@@ -563,9 +565,9 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 		break;
 	}
 
-	if (bIsMatched && OptionalMatchedComponents)
+	if (bIsMatched && OptionalMatchedExecutionSources)
 	{
-		OptionalMatchedComponents->Append(InComponents);
+		OptionalMatchedExecutionSources->Append(InExecutionSources);
 	}
 
 	return bIsMatched;

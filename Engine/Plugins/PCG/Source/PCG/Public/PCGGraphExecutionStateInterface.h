@@ -120,6 +120,12 @@ public:
 	/** Indicates if the current source is generating. */
 	virtual bool IsGenerating() const = 0;
 
+	/** Indicates if the current source is generated */
+	virtual bool IsGenerated() const { return false; }
+
+	/** If this source is generated, returns the generated bounds */
+	virtual FBox GetGeneratedBounds() const { return FBox(EForceInit::ForceInit); }
+
 	/** Gets the task ID for the current generation task if it exists. */
 	virtual FPCGTaskId GetGenerationTaskId() const { return InvalidPCGTaskId; }
 

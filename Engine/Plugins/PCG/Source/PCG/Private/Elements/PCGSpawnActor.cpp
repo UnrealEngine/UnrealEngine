@@ -1080,7 +1080,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 				{
 					if (Subsystem)
 					{
-						Subsystem->RegisterOrUpdatePCGComponent(PCGComponent);
+						Subsystem->RegisterOrUpdateExecutionSource(PCGComponent);
 					}
 
 					// TODO: use ScheduleGraph if we want to pass user parameters
