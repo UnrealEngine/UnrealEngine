@@ -51,7 +51,6 @@ TSharedRef< FSlateStyleSet > FPerformanceCaptureStyle::Create()
 	Style->Set("PerformanceCapture.MocapManagerTabIcon", new IMAGE_BRUSH_SVG(TEXT("ButtonIcon"), Icon20x20));
 
 	Style->Set("PerformanceCapture.MocapManagerTabIcon.Small", new IMAGE_BRUSH_SVG(TEXT("ButtonIcon"), Icon16x16));
-	
 
 	Style->Set("ClassThumbnail.PCapDataTable", new IMAGE_BRUSH_SVG(TEXT("DataTableThumbnail"), Icon64x64));
 
@@ -72,6 +71,10 @@ TSharedRef< FSlateStyleSet > FPerformanceCaptureStyle::Create()
 	Style->Set("ClassThumbnail.PCapSessionTemplate", new IMAGE_BRUSH_SVG(TEXT("PcapSessionTemplate_64"), Icon64x64));
 
 	Style->Set("ClassIcon.PCapSessionTemplate", new IMAGE_BRUSH_SVG(TEXT("PcapSessionTemplate_16"), Icon16x16));
+
+	Style->Set("ClassThumbnail.PCapWorkflowCustomization", new IMAGE_BRUSH_SVG(TEXT("WorkflowIcon"), Icon64x64));
+
+	Style->Set("ClassIcon.PCapWorkflowCustomization", new IMAGE_BRUSH_SVG(TEXT("WorkflowIcon"), Icon16x16));
 	
 	return Style;
 }

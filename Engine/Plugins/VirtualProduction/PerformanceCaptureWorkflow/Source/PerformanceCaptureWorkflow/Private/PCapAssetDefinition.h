@@ -6,6 +6,7 @@
 #include "PCapDataTable.h"
 #include "PCapDatabase.h"
 #include "PCapSessionTemplate.h"
+#include "PCapWorkflowCustomization.h"
 #include "Table/AssetDefinition_DataTable.h"
 
 #include "PCapAssetDefinition.generated.h"
@@ -84,6 +85,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapPropDataAsset::StaticClass(); }
 	// UAssetDefinition End
 };
+
 UCLASS()
 class UAssetDefinition_SessionTemplateAsset : public UAssetDefinition_PCapDataAsset
 {
@@ -95,5 +97,19 @@ public:
 	virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 	virtual const FSlateBrush* GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapSessionTemplate::StaticClass(); }
+	// UAssetDefinition End
+};
+UCLASS()
+class UAssetDefinition_PCapDataWorkflowCustomization : public UAssetDefinition_DataAsset
+{
+	GENERATED_BODY()
+public:
+	
+	// UAssetDefinition Implementation
+	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetDefinition", "PCapDataAsset", "PCap DataAsset"); }
+	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(161, 57, 191)); }
+	virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
+	virtual const FSlateBrush* GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const override;
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPCapWorkflowCustomization::StaticClass(); }
 	// UAssetDefinition End
 };
