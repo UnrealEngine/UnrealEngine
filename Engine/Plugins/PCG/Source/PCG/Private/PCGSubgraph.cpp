@@ -280,6 +280,7 @@ TArray<FPCGSettingsOverridableParam> UPCGBaseSubgraphSettings::GatherOverridable
 				PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 				Config.bExcludeSuperProperties = true;
 				Config.ExcludePropertyFlags = CPF_DisableEditOnInstance;
+				Config.bExtractArrays = true;
 				OverridableParams.Append(PCGSettingsHelpers::GetAllOverridableParams(ScriptStruct, Config));
 			}
 		}
