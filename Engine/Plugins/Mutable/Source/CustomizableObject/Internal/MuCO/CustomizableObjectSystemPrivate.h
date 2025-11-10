@@ -56,15 +56,6 @@ struct FMutableImageReference
 {
 	UE::Mutable::Private::FImageId ImageID;
 
-	uint32 SurfaceId = 0;
-
-	uint8 LOD = 0;
-	
-	/** Object component index. */
-	uint8 Component = 0;
-
-	uint8 Image = 0;
-
 	uint8 BaseMip = 0;
 
 	TArray<int32> ConstantImagesNeededToGenerate;

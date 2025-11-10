@@ -154,15 +154,8 @@ namespace Impl
 		}
 
 		const FMutableImageReference& ImageRef = OperationData->RequestedImage;
-
-		int32 SurfaceIndex = Instance->FindSurfaceById(ImageRef.Component, ImageRef.LOD, ImageRef.SurfaceId);
-		check(SurfaceIndex >= 0);
-
-		// This ID may be different than the ID obtained the first time the image was generated, because the mutable
-		// runtime cannot remember all the resources it has built, and only remembers a fixed amount.
-		UE::Mutable::Private::FImageId MipImageID = Instance->GetImageId(ImageRef.Component, ImageRef.LOD, SurfaceIndex, ImageRef.Image);
-
-		UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, InstanceID, MipImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
+		
+		UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, InstanceID, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
 				[System, OperationData, InstanceID, StartTime, GetImageTask, EndUpdateImage]() mutable
