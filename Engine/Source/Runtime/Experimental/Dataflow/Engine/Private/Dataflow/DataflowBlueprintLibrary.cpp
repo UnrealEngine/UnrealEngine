@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowInstance.h"
 #include "StructUtils/PropertyBag.h"
 
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowBlueprintLibrary)
 
 void UDataflowBlueprintLibrary::EvaluateTerminalNodeByName(UDataflow* Dataflow, FName TerminalNodeName, UObject* ResultAsset)
@@ -120,9 +121,104 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableObjectArray(UObject* Ass
 
 
 
-
-
-
-
-
-
+TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UObject* Asset)
+{
+	TArray<FDataflowVariable> PropArray;
+	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	{
+		FInstancedPropertyBag& AssetBag = DataflowInterface->GetDataflowInstance().GetVariableOverrides().GetVariables();
+		TConstArrayView<FPropertyBagPropertyDesc> Descs = AssetBag.GetPropertyBagStruct()->GetPropertyDescs();
+		for (FPropertyBagPropertyDesc desc : Descs)
+		{
+			FDataflowVariable NewPropVar;
+			NewPropVar.VariableName = desc.Name;
+			NewPropVar.Type = desc.ValueType;
+			NewPropVar.ContainerType = desc.ContainerTypes.GetFirstContainerType();
+			if (desc.ValueType == EPropertyBagPropertyType::Int64)
+			{
+				const TValueOrError<int64, EPropertyBagResult> res = AssetBag.GetValueInt64(desc.Name);
+				if (res.HasValue())
+				{
+					NewPropVar.Value = FString::FromInt(res.GetValue());
+					PropArray.Add(NewPropVar);
+				}
+				else
+				{
+					EPropertyBagResult Err = res.GetError();
+					UE_LOG(LogTemp, Warning, TEXT("Could not read int"), (int32)Err);
+				}
+			}
+			else if (desc.ValueType == EPropertyBagPropertyType::Int32)
+			{
+				const TValueOrError<int32, EPropertyBagResult> res = AssetBag.GetValueInt32(desc.Name);
+				if (res.HasValue())
+				{
+					NewPropVar.Value = FString::FromInt(res.GetValue());
+					PropArray.Add(NewPropVar);
+				}
+				else
+				{
+					EPropertyBagResult Err = res.GetError();
+					UE_LOG(LogTemp, Warning, TEXT("Could not read int"), (int32)Err);
+				}
+			}
+			else if (desc.ValueType == EPropertyBagPropertyType::Float)
+			{
+				const TValueOrError<float, EPropertyBagResult> res = AssetBag.GetValueFloat(desc.Name);
+				if (res.HasValue())
+				{
+					NewPropVar.Value = LexToString(res.GetValue());
+					PropArray.Add(NewPropVar);
+				}
+				else
+				{
+					EPropertyBagResult Err = res.GetError();
+					UE_LOG(LogTemp, Warning, TEXT("Could not read float"), (int32)Err);
+				}
+			}
+			else if (desc.ValueType == EPropertyBagPropertyType::Double)
+			{
+				const TValueOrError<double, EPropertyBagResult> res = AssetBag.GetValueDouble(desc.Name);
+				if (res.HasValue())
+				{
+					NewPropVar.Value = LexToString(res.GetValue());
+					PropArray.Add(NewPropVar);
+				}
+				else
+				{
+					EPropertyBagResult Err = res.GetError();
+					UE_LOG(LogTemp, Warning, TEXT("Could not read double"), (int32)Err);
+				}
+			}
+			else if (desc.ValueType == EPropertyBagPropertyType::Object)
+			{
+				const TValueOrError<UObject*, EPropertyBagResult> res = AssetBag.GetValueObject(desc.Name, UObject::StaticClass());
+				if (res.HasValue())
+				{
+					NewPropVar.Value = res.GetValue()->GetOutermost()->GetName();
+					PropArray.Add(NewPropVar);
+				}
+				else
+				{
+					EPropertyBagResult Err = res.GetError();
+					UE_LOG(LogTemp, Warning, TEXT("Could not read Object"), (int32)Err);
+				}
+			}
+			else if (desc.ValueType == EPropertyBagPropertyType::Bool)
+			{
+				const TValueOrError<bool, EPropertyBagResult> res = AssetBag.GetValueBool(desc.Name);
+				if (res.HasValue())
+				{
+					NewPropVar.Value = LexToString(res.GetValue());
+					PropArray.Add(NewPropVar);
+				}
+				else
+				{
+					EPropertyBagResult Err = res.GetError();
+					UE_LOG(LogTemp, Warning, TEXT("Could not read bool"), (int32)Err);
+				}
+			}
+		}
+	}
+	return PropArray;
+}

@@ -38,6 +38,10 @@ public:
 	UE_DEPRECATED(5.5, "Use SetCustomInstanceDataByIndex() instead")
 	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics", meta = (DeprecatedFunction, DeprecationMessage = "Use SetCustomInstanceDataByIndex() instead"))
 	static UE_API void SetISMPoolCustomInstanceData(UGeometryCollectionComponent* GeometryCollectionComponent, int32 CustomDataIndex, float CustomDataValue);
+
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	static UE_API bool AddGeometryCollectionsToBlueprint(UBlueprint* Blueprint, const TArray<UObject*>& Collections);
 };
 
 #undef UE_API
+ 

@@ -7,6 +7,30 @@
 
 #include "DataflowBlueprintLibrary.generated.h"
 
+
+
+USTRUCT(BlueprintType)
+struct FDataflowVariable
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
+	FName VariableName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
+	EPropertyBagPropertyType Type;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
+	EPropertyBagContainerType ContainerType;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
+	FString Value;
+
+};
+
+
 UCLASS(MinimalAPI)
 class UDataflowBlueprintLibrary : public UBlueprintFunctionLibrary
 {
@@ -81,4 +105,7 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Dataflow", meta = (Keywords = "Dataflow graph"))
 	static DATAFLOWENGINE_API bool OverrideDataflowVariableObjectArray(UObject* Asset, FName VariableName, const TArray<UObject*>& VariableArrayValue);
+
+	UFUNCTION(BlueprintCallable, Category = "Dataflow", meta = (Keywords = "Dataflow graph"))
+	static DATAFLOWENGINE_API TArray<FDataflowVariable> GetDataflowVariableList(UObject* Asset);
 };
