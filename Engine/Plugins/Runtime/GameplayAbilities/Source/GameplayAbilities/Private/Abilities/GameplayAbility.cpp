@@ -2064,13 +2064,13 @@ FActiveGameplayEffectHandle UGameplayAbility::ApplyGameplayEffectSpecToOwner(con
 	// This batches all created cues together
 	FScopedGameplayCueSendContext GameplayCueSendContext;
 
-	if (SpecHandle.IsValid() && (HasAuthorityOrPredictionKey(ActorInfo, &ActivationInfo)))
+	if (SpecHandle.IsValid() && ActorInfo && (HasAuthorityOrPredictionKey(ActorInfo, &ActivationInfo)))
 	{
 		UAbilitySystemComponent* const AbilitySystemComponent = ActorInfo->AbilitySystemComponent.Get();
 		FActiveGameplayEffectHandle ReturnHandle = AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get(), AbilitySystemComponent->GetPredictionKeyForNewAction());
 
 		// Force a net update for predicted effects so that short durations are replicated correctly
-		if (ReturnHandle.IsValid() && ActorInfo && ActorInfo->OwnerActor.IsValid() && ActorInfo->OwnerActor->HasAuthority())
+		if (ReturnHandle.IsValid() && ActorInfo->OwnerActor.IsValid() && ActorInfo->OwnerActor->HasAuthority())
 		{
 			AbilitySystemComponent->GetOwner()->ForceNetUpdate();
 		}
