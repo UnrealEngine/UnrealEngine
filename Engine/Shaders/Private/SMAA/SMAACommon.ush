@@ -5,7 +5,11 @@
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 
+#if MOBILE_MULTI_VIEW
+Texture2DArray Input_Texture;
+#else
 Texture2D Input_Texture;
+#endif
 SamplerState Input_Sampler;
 
 float4 RTMetrics;

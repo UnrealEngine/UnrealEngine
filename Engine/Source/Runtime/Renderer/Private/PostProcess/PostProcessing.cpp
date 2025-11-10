@@ -2641,7 +2641,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	PassSequence.SetEnabled(EPass::EditorPrimitive, false);
 #endif
 
-	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
+	// Debug primitive compositing does not currently support mobile multi-view
+	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View) && !View.bIsMobileMultiViewEnabled);
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, bShouldPrimaryUpscale);
 	// Mobile is different from the deferred that the secondary upscale logic only runs when the interface is available
 	// While the deferred itself has a fallback when secondary upscaler interface is not present.
@@ -3315,7 +3316,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			PassSequence.AcceptOverrideIfLastPass(EPass::SMAA, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.Quality = GetSMAAQuality();
-			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
+
+			const uint32 MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : 0; // SMAA can support MMV
+			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice, FScreenPassTexture(), MultiViewCount);
 
 			SceneColor = AddSMAAPasses(GraphBuilder, View, PassInputs);
 		}

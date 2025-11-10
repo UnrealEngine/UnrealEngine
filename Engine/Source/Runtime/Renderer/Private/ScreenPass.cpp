@@ -59,7 +59,7 @@ FRDGTextureRef TryCreateViewFamilyDepthTexture(FRDGBuilder& GraphBuilder, const 
 }
 
 // static
-FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, const FScreenPassTextureSlice& ScreenTextureSlice, FScreenPassTexture OverrideOutput)
+FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, const FScreenPassTextureSlice& ScreenTextureSlice, FScreenPassTexture OverrideOutput, uint32 MultiViewCount /*= 0*/)
 {
 	FRDGTextureSRV* InputTextureSRV = ScreenTextureSlice.TextureSRV;
 
@@ -83,9 +83,20 @@ FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, 
 	if (!OutputTexture)
 	{
 		FRDGTextureDesc Desc = InputTexture->Desc;
-		Desc.Dimension = ETextureDimension::Texture2D;
-		Desc.ArraySize = 1;
 
+		if (MultiViewCount > 0)
+		{
+			check(Desc.Dimension == ETextureDimension::Texture2DArray);
+			check(Desc.ArraySize >= MultiViewCount);
+
+			Desc.ArraySize = MultiViewCount;
+		}
+		else
+		{
+			Desc.Dimension = ETextureDimension::Texture2D;
+			Desc.ArraySize = 1;
+		}
+		
 		// If a pass uses blending to write to this post process texture, it needs to support being a render target, so make sure this flag is included.
 		// Most post processing uses SceneColor or its FRDGTextureDesc, and SceneColor already has the RenderTargetable flag set, but TSR (the input to
 		// the "Before Bloom" stage) writes to texture slices using compute, and its output doesn't have this flag.
@@ -102,6 +113,11 @@ FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, 
 	CopyInfo.SourcePosition = CopyInfo.DestPosition = FIntVector(ScreenTextureSlice.ViewRect.Min.X, ScreenTextureSlice.ViewRect.Min.Y, 0);
 	CopyInfo.Size = FIntVector(ViewSize.X, ViewSize.Y, 1);
 
+	if (MultiViewCount > 0)
+	{
+		CopyInfo.NumSlices = MultiViewCount;
+	}
+	
 	AddCopyTexturePass(
 		GraphBuilder,
 		InputTexture,
