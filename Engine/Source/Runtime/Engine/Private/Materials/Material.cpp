@@ -673,33 +673,19 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 		AllVertexFactoryTypes.Add(VFData);
 	}
 
-	// Skip platforms that do not support MVF, non-MVF path needs mesh information for PSO 
-	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsPSOShaderPreloadingEnabled())
+	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 	{
-		for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+		if (GDefaultMaterials[Domain])
 		{
-			if (GDefaultMaterials[Domain])
+			PrecachePSOParams.Mobility = EComponentMobility::Static;
+			if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
 			{
-				PrecachePSOParams.Mobility = EComponentMobility::Static;
-				if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
-				{
-					GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
-				}
-				PrecachePSOParams.Mobility = EComponentMobility::Movable;
-				if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
-				{
-					GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
-				}
+				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
 			}
-		}
-	}
-	else
-	{
-		if (GDefaultMaterials[MD_LightFunction])
-		{
-			if (PipelineStateCache::IsPSOPrecachingEnabled())
+			PrecachePSOParams.Mobility = EComponentMobility::Movable;
+			if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
 			{
-				GDefaultMaterials[MD_LightFunction]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
+				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
 			}
 		}
 	}

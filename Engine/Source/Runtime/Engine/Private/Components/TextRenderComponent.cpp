@@ -1588,20 +1588,28 @@ FVertexDeclarationElementList InitDummyVertexDeclarationElementsForText()
 
 void UTextRenderComponent::PrecachePSOs()
 {
-	if (((IsComponentPSOPrecachingEnabled() && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))) && TextMaterial)
+	if (IsComponentPSOPrecachingEnabled() && TextMaterial)
 	{
-		// FIXME: need to collect an actual vertex declaration for non-MVF path
 		FPSOPrecacheParams PrecachePSOParams;
 		SetupPrecachePSOParams(PrecachePSOParams);
 
 		// Overwrite the cast shadow flag because MeshBatch setup in DrawStaticElements doesn't set the correct CastShadow flag from the proxy or component
 		// and leaves the default CastShadow value which is true
 		PrecachePSOParams.bCastShadow = true;
-
-		const FVertexFactoryType* VFType = &FLocalVertexFactory::StaticType;
-		FPSOPrecacheVertexFactoryDataList VFDataList;
-		VFDataList.Add(FPSOPrecacheVertexFactoryData(VFType));
-		TextMaterial->PrecachePSOs(VFType, PrecachePSOParams);
+	
+		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
+		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+		{
+			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+		}
+		else
+		{
+			const static FVertexDeclarationElementList Elements = InitDummyVertexDeclarationElementsForText();
+			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, Elements));
+		}
+				
+		TArray<FMaterialPSOPrecacheRequestID> MaterialPrecacheRequestIDs;
+		TextMaterial->PrecachePSOs(VertexFactoryDataList, PrecachePSOParams, EPSOPrecachePriority::Medium, MaterialPrecacheRequestIDs);
 	}
 }
 

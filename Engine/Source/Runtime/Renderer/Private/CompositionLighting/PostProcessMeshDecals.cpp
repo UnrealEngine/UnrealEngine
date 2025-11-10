@@ -30,6 +30,13 @@ static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
 	ECVF_RenderThreadSafe
 );
 
+static int32 GDeferredDecalPassMaterialPSOPrecache = 1;
+static FAutoConsoleVariableRef CVarGDeferredDecalPassMaterialPSOPrecache(
+	TEXT("r.PSOPrecache.DeferredDecalPassMaterial"), 
+	GDeferredDecalPassMaterialPSOPrecache, 
+	TEXT("Precache all possible required PSOs for loaded DeferredDecalPass Materials."),
+	ECVF_ReadOnly);
+
 static int32 GDeferredDecalMeshMaterialPSOPrecache = 1;
 static FAutoConsoleVariableRef CVarGDeferredDecalMeshMaterialPSOPrecache(
 	TEXT("r.PSOPrecache.DeferredDecalMeshMaterial"), 
@@ -477,8 +484,18 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 			continue;
 		}
 		
-		// Collect decal pass PSOs
-		CollectDeferredDecalPassPSOInitializers(PSOCollectorIndex, FeatureLevel, SceneTexturesConfig, Material, LocalDecalRenderStage, PSOInitializers);
+		// Mobile only runs decal pass when dbuffers are enabled
+		bool bCollectDecalPassPSOInitializers = GDeferredDecalPassMaterialPSOPrecache > 0;
+		if (IsMobilePlatform(ShaderPlatform) && !IsUsingDBuffers(ShaderPlatform))
+		{
+			bCollectDecalPassPSOInitializers = false;
+		}
+		
+		if (bCollectDecalPassPSOInitializers)
+		{
+			// Collect decal pass PSOs
+			CollectDeferredDecalPassPSOInitializers(PSOCollectorIndex, FeatureLevel, SceneTexturesConfig, Material, LocalDecalRenderStage, PSOInitializers);
+		}
 
 		if (GDeferredDecalMeshMaterialPSOPrecache)
 		{
