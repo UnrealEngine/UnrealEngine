@@ -445,7 +445,6 @@ private:
 	ObjectPtr_Private::TNonAccessTrackedObjectPtr<UObject>						OuterPrivate;
 	
 	friend class FBlueprintCompileReinstancer;
-	friend class FVerseObjectClassReplacer;
 	friend class FContextObjectManager;
 	friend class FDeferredRegistry;
 	friend class FCompiledInObjectRegistry;
