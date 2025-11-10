@@ -45,7 +45,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Description of the operation.
 		/// </summary>
-		public string? Description { get; set; }
+		public string? Description { get; set;}
 
 		/// <summary>
 		/// Constructor
@@ -55,12 +55,9 @@ namespace EpicGames.Core
 		{
 			Prefix = prefix;
 
-			if(prefix != null)
+			if (prefix?.StartsWith('-') == false)
 			{
-				if(!prefix.StartsWith('-'))
-				{
-					throw new Exception("Command-line arguments must begin with a '-' character");
-				}
+				throw new Exception($"Command-line argument '{Prefix}' must begin with a '-' character");
 			}
 		}
 	}
