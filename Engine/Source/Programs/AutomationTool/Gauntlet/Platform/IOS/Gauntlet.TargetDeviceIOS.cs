@@ -12,6 +12,7 @@ using Gauntlet.Utils;
 using AutomationTool;
 using UnrealBuildTool;
 using static AutomationTool.CommandUtils;
+using System.Threading;
 
 /** IOS General Notes:
  *
@@ -829,6 +830,29 @@ namespace Gauntlet
 				throw new DeviceException("Failed to launch on {0}. {1}", Name, AppProcess.Output);
 			}
 
+			if (AppiumContainer != null)
+			{
+				lock (Mutex)
+				{
+					bool IsAppInForeground = false;
+					int Retries = 0;
+					while (!IsAppInForeground && Retries < 5)
+					{
+						IsAppInForeground = AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
+						if (!IsAppInForeground)
+						{
+							Log.Info("{0} in background, trying to foreground Attempt #{1}", IOSInstall.PackageName, Retries);
+							AppiumContainer.ForegroundApp(IOSInstall.PackageName);
+							Thread.Sleep(500);
+							Retries++;
+						}
+					}
+					if (Retries == 5)
+					{
+						throw new DeviceException("Unable to foreground {0} after {1} attempts", IOSInstall.PackageName, Retries);
+					}
+				}
+			}
 			return new IOSAppInstance(IOSInstall, AppProcess, IOSInstall.CommandLine);
 		}
 

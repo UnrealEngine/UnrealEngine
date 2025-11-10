@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-using System;
-using System.Text.RegularExpressions;
 using AutomationTool;
 using Newtonsoft.Json;
 using OpenQA.Selenium.Appium;
+using OpenQA.Selenium.Appium.Enums;
 using OpenQA.Selenium.Appium.iOS;
 using OpenQA.Selenium.Appium.Service;
+using System;
+using System.Text.RegularExpressions;
 using static AutomationTool.CommandUtils;
 
 namespace Gauntlet
@@ -200,14 +201,15 @@ namespace Gauntlet
 				Disposed = true;
 			}
         }
-        #endregion
+		#endregion
 
-        public void Start(string PackageName)
-        {
-            Stop();
+		public void Start(string PackageName)
+		{
+			Stop();
 
-            try
-            {
+			// Install WebdriverAgent
+			try
+			{
 				IProcessResult InstallResult;
 				using (ScopedSuspendECErrorParsing ErrorSuspension = new())
 				{
@@ -222,14 +224,21 @@ namespace Gauntlet
 							string.Format("-b \"{0}\"", AppiumConfig.WdaAppPath), UUID, 60, AdditionalOptions: ERunOptions.NoStdOutRedirect);
 					}
 				}
-
 				if (InstallResult.ExitCode != 0)
 				{
 					throw new AutomationException("Failed to install WDA app ({0}): {1}", InstallResult.ExitCode, InstallResult.Output);
 				}
+			}
+			catch (Exception Ex)
+			{
+				throw new AutomationException($"Exception during WDA Install {Ex.Message}");
+			}
 
-				lock (Mutex)
-                {
+			lock (Mutex)
+			{
+				// Start Appium Server
+				try
+				{
 					AppiumServiceBuilder ServerBuilder = new AppiumServiceBuilder()
 						.UsingAnyFreePort()
 						.WithIPAddress("127.0.0.1");
@@ -239,19 +248,27 @@ namespace Gauntlet
 						ServerBuilder.WithAppiumJS(new System.IO.FileInfo(AppiumConfig.AppiumLocation));
 					}
 
-                    Server = ServerBuilder.Build();
-                    Server.Start();
+					Server = ServerBuilder.Build();
+					Server.Start();
+				}
+				catch (Exception Ex)
+				{
+					throw new AutomationException($"Exception during Appium Server Start {Ex.Message}");
+				}
+				// Create Webdriver instance
+				try
+				{
+					Driver = new IOSDriver(Server, AppiumConfig.GetCapabilities(UUID, PackageName));
+				}
+				catch (Exception Ex)
+				{
+					Server.Dispose();
+					throw new AutomationException($"Exception during WebdriverAgent Creation {Ex.Message}");
+				}
+			}
+		}
 
-                    Driver = new IOSDriver(Server, AppiumConfig.GetCapabilities(UUID, PackageName));
-                }
-            }
-            catch (Exception Ex)
-            {
-                throw new DeviceException("Failed to start appium instance for {0}: {1}", UUID, Ex.Message);
-            }
-        }
-
-        public void Stop()
+		public void Stop()
         {
             if (Driver != null)
             {
@@ -307,5 +324,36 @@ namespace Gauntlet
 				}
 			}
 		}
-    }
+
+		public bool VerifyAppInForeground(string appID)
+		{
+			bool bInForeground = false;
+			var appState = Driver.GetAppState(appID);
+
+			switch (appState)
+			{
+				case AppState.RunningInForeground:
+					bInForeground = true;
+					Log.Verbose("{0} app in Foreground", appID);
+					break;
+				case AppState.RunningInBackground:
+					Log.Verbose("{0} app in Background", appID);
+					break;
+				case AppState.RunningInBackgroundOrSuspended:
+					Log.Verbose("{0} app in Background or Suspended", appID);
+					break;
+				case AppState.NotRunning:
+					Log.Verbose("{0} app not running", appID);
+					break;
+			}
+
+			return bInForeground;
+		}
+
+		public void ForegroundApp(string appID)
+		{
+			Driver.ActivateApp(appID);
+		}
+
+	}
 }
