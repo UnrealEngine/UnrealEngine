@@ -1828,6 +1828,9 @@ void UPCGComponent::Serialize(FArchive& Ar)
 		GeneratedGraphOutput = GeneratedGraphOutputCopy;
 	}
 #endif // WITH_EDITOR
+
+	// Fixup Owner after serialization
+	ManagedResourceContainer.SetOwner(this);
 }
 
 void UPCGComponent::PostLoad()
@@ -2332,6 +2335,9 @@ void UPCGComponent::PostEditImport()
 {
 	LLM_SCOPE_BYTAG(PCG);
 	Super::PostEditImport();
+
+	// Update owner post import which doesn't use object serialization
+	ManagedResourceContainer.SetOwner(this);
 
 	SetupCallbacksOnCreation();
 }
