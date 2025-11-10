@@ -1344,10 +1344,9 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	FMaterialPixelParameters Result = FetchNaniteMaterialPixelParameters(PrimitiveData, InstanceData, InstanceDynamicData, Transforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition);
 
-	WorldGeoNormal = normalize(cross(Verts[1].PointWorld - Verts[0].PointWorld, Verts[2].PointWorld - Verts[0].PointWorld));
+	WorldGeoNormal = normalize(cross(Verts[2].PointWorld - Verts[0].PointWorld, Verts[1].PointWorld - Verts[0].PointWorld));
 
-	Result.TwoSidedSign = -sign(dot(RayDirection, WorldGeoNormal));
-	Result.TangentToWorld[2] *= Result.TwoSidedSign;
+	Result.TangentToWorld[2] *= GetPrimitive_DeterminantSign_FromFlags(PrimitiveData.Flags);
 
 	return Result;
 }
