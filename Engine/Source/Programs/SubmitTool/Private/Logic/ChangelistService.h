@@ -13,6 +13,7 @@
 #include "Tasks/Task.h"
 
 struct FSourceControlResultInfo;
+struct FSCCommand;
 class FSubmitToolServiceProvider;
 class ISTSourceControlService;
 using FSourceControlOperationRef = TSharedRef<class ISourceControlOperation, ESPMode::ThreadSafe>;
@@ -139,7 +140,8 @@ private:
 	const TSharedPtr<ISTSourceControlService> SourceControlService;
 
 	TArray<TSharedRef<ISourceControlOperation>> ActiveP4Operations;
-	TArray<UE::Tasks::FTask> InitialP4RunTasks;
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> InitialP4OpenedFilesTask;
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> InitialP4ShelvedFilesTask;
 
 	FSourceControlChangelistPtr ChangelistPtr = nullptr;
 	FSourceControlChangelistStatePtr ChangelistState = nullptr;
@@ -154,12 +156,15 @@ private:
 	// Map filled once by GetOpenedFilesDepotPaths which is more efficient than a FUpdatePendingChangelistsStatus operation for all states for all pending changelists.
 	TMap<FString, FString> OpenFilesInChangelists;
 	bool bIsShelfReady = false;
-	UE::Tasks::FTask DiffTask;
+	bool bDiffTaskRunning = false;
 	void FindInitialChangelistsAsync();
 
 	void WaitForInitialP4RunTasks();
-	UE::Tasks::FTask LaunchGetOpenedFilesDepotPaths();
-	UE::Tasks::FTask LaunchGetShelvedFilesDepotPaths();
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> LaunchGetOpenedFilesDepotPaths() const;
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> LaunchGetShelvedFilesDepotPaths() const;
+
+	void ParseOpenedFilesDepotPaths(TSharedRef<FSCCommand> InCompletedSCCommand);
+	void ParseShelvedFilesDepotPaths(TSharedRef<FSCCommand> InCompletedSCCommand);
 
 	void FetchChangelistCallback(const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result);
 	void CacheChangelistState();

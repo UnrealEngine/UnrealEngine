@@ -37,7 +37,7 @@ struct FClientApiWrapper
 		Connection->SetBreak(&KeepAlive);
 	}
 
-	bool bIsReady = true;
+	std::atomic<bool> bIsReady = true;
 	FP4KeepAlive KeepAlive;
 	TUniquePtr<ClientApi> Connection;
 };
@@ -45,14 +45,13 @@ struct FClientApiWrapper
 struct FP4Connection
 {
 public:
-	FP4Connection(FClientApiWrapper& InConnection, FCriticalSection& InMutex);
+	FP4Connection(FClientApiWrapper& InConnection);
 	~FP4Connection();
 
 	ClientApi& GetConnection() const { return *Connection.Connection; }
 
 private:
 	FClientApiWrapper& Connection;
-	FCriticalSection& P4ConnectionMutex;
 };
 
 class FConnectionPool
@@ -65,8 +64,8 @@ public:
 	void RequestCancel(){ bWantsCancel = true; }
 private:
 	size_t CreateConnection();
-	bool bWantsCancel = false;
-	bool bConnectionFailed = false;
+	std::atomic<bool> bWantsCancel = false;
+	std::atomic<bool> bConnectionFailed = false;
 	TArray<TUniquePtr<FClientApiWrapper>> P4Connections;
 	FCriticalSection Mutex;
 };
@@ -111,15 +110,15 @@ protected:
 
 private:
 	bool RunP4Command(FSCCommand& Command, EP4ClientUserFlags CmdFlags = DefaultFlags);
-	UE::Tasks::FTask LaunchGetDepotStreamDepth(const FString& InDepotName);
 
 	const FSubmitToolParameters& Parameters;
-	UE::Tasks::FTask GetStream(const FString& InStream = FString(), bool bRequestHierarchy = true);
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetStream(const FString& InStream = FString());
+	void ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream = FString(), bool bParseHierarchy = true);
 	TMap<FString, TSharedPtr<FUserData>> CachedUsers;
 	TArray<TSharedPtr<FUserData>> CachedUsersArray;
 	TArray<TSharedPtr<FString>> CachedGroupsArray;
-	UE::Tasks::FTask UserTask;
-	UE::Tasks::TTask<bool> GroupTask;
+	bool bUserTaskIsRunning = false;
+	std::atomic<bool> bGroupTaskIsRunning = false;
 	bool bIsUnicodeServer = false;
 	bool bUsersReady = false;
 	bool bGroupsReady = false;

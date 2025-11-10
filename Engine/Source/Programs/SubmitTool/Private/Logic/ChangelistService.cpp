@@ -48,7 +48,7 @@ void FChangelistService::Init()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::Init);
 	if(SourceControlService->GetProvider().IsValid())
 	{
-		InitialP4RunTasks.Add(LaunchGetOpenedFilesDepotPaths());
+		InitialP4OpenedFilesTask = LaunchGetOpenedFilesDepotPaths();
 
 		CachedSCCProvider = SourceControlService->GetProvider().Get();
 
@@ -59,10 +59,9 @@ void FChangelistService::Init()
 		else
 		{
 			// Only do a p4 describe if we're not using the default CL
-			InitialP4RunTasks.Add(LaunchGetShelvedFilesDepotPaths());
+			InitialP4ShelvedFilesTask = LaunchGetShelvedFilesDepotPaths();
 			FindInitialChangelistsAsync();
 		}
-		
 	}
 	else
 	{
@@ -702,62 +701,70 @@ void FChangelistService::PrintFilesAndShelvedFiles() const
 		}
 	}
 }
-
-UE::Tasks::FTask FChangelistService::LaunchGetOpenedFilesDepotPaths()
+UE::Tasks::TTask<TSharedRef<FSCCommand>> FChangelistService::LaunchGetOpenedFilesDepotPaths() const
 {
-	return SourceControlService->RunCommand(TEXT("opened"), { }, FOnSCCCommandComplete::CreateLambda(
-		[this](const FSCCommand& Cmd)
-		{
-			FilesDepotPaths.Reset();
-			OpenFilesInChangelists.Reset();
-			if (Cmd.bSuccess)
-			{
-				for(const TMap<FString, FString>& Record : Cmd.Values)
-				{
-					const FString* DepotFile = Record.Find(TEXT("depotFile"));
-					const FString* Change = Record.Find(TEXT("change"));
-					if (DepotFile && Change)
-					{
-						if (*Change == CLID)
-						{
-							FilesDepotPaths.Add(*DepotFile);
-						}
-						OpenFilesInChangelists.Add(*DepotFile, *Change);
-					}
-				}
-			}
-		}));
+	return SourceControlService->RunCommand(TEXT("opened"), { });
 }
 
-UE::Tasks::FTask FChangelistService::LaunchGetShelvedFilesDepotPaths()
+void FChangelistService::ParseOpenedFilesDepotPaths(TSharedRef<FSCCommand> InCompletedSCCommand)
 {
-	return SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID }, FOnSCCCommandComplete::CreateLambda(
-	[this](const FSCCommand& Cmd)
+	FilesDepotPaths.Reset();
+	OpenFilesInChangelists.Reset();
+	if (InCompletedSCCommand->bSuccess)
 	{
-		if (Cmd.bSuccess)
+		for (const TMap<FString, FString>& Record : InCompletedSCCommand->Values)
 		{
-			for (const TMap<FString, FString>& Record : Cmd.Values)
+			const FString* DepotFile = Record.Find(TEXT("depotFile"));
+			const FString* Change = Record.Find(TEXT("change"));
+			if (DepotFile && Change)
 			{
-				int32 I = 0;
-				FString PathsKey = FString::Printf(TEXT("depotFile%d"), I);
-				while(Record.Contains(PathsKey))
+				if (*Change == CLID)
 				{
-					ShelvedFilesDepotPaths.Add(Record[PathsKey]);
-					++I;
-					PathsKey = FString::Printf(TEXT("depotFile%d"), I);
+					FilesDepotPaths.Add(*DepotFile);
 				}
+				OpenFilesInChangelists.Add(*DepotFile, *Change);
 			}
 		}
-	}));
+	}
+}
+UE::Tasks::TTask<TSharedRef<FSCCommand>> FChangelistService::LaunchGetShelvedFilesDepotPaths() const
+{
+	return SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID });
+}
+
+void FChangelistService::ParseShelvedFilesDepotPaths(TSharedRef<FSCCommand> InCompletedSCCommand)
+{
+	ShelvedFilesDepotPaths.Reset();
+	if (InCompletedSCCommand->bSuccess)
+	{
+		for (const TMap<FString, FString>& Record : InCompletedSCCommand->Values)
+		{
+			int32 I = 0;
+			FString PathsKey = FString::Printf(TEXT("depotFile%d"), I);
+			while (Record.Contains(PathsKey))
+			{
+				ShelvedFilesDepotPaths.Add(Record[PathsKey]);
+				++I;
+				PathsKey = FString::Printf(TEXT("depotFile%d"), I);
+			}
+		}
+	}
 }
 
 void FChangelistService::WaitForInitialP4RunTasks()
 {
-	if (InitialP4RunTasks.Num())
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::WaitForInitialP4RunTasks);
+
+	if (InitialP4OpenedFilesTask.IsValid())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::WaitForInitialP4RunTasks);
-		UE::Tasks::Wait(InitialP4RunTasks);
-		InitialP4RunTasks.Empty();
+		ParseOpenedFilesDepotPaths(InitialP4OpenedFilesTask.GetResult());
+		InitialP4OpenedFilesTask = {};
+	}
+
+	if (InitialP4ShelvedFilesTask.IsValid())
+	{
+		ParseShelvedFilesDepotPaths(InitialP4ShelvedFilesTask.GetResult());
+		InitialP4ShelvedFilesTask = {};
 	}
 }
 
@@ -769,7 +776,7 @@ const TArray<FString>& FChangelistService::GetOpenedFilesDepotPaths()
 	if (FilesDepotPaths.IsEmpty() && !FilesInCL.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetOpenedFilesDepotPaths);
-		LaunchGetOpenedFilesDepotPaths().Wait();
+		ParseOpenedFilesDepotPaths(LaunchGetOpenedFilesDepotPaths().GetResult());
 	}
 
 	return FilesDepotPaths;
@@ -790,7 +797,7 @@ const TArray<FString>& FChangelistService::GetShelvedFilesDepotPaths()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetShelvedFilesDepotPaths);
 		ShelvedFilesDepotPaths.Reset();
-		LaunchGetShelvedFilesDepotPaths().Wait();
+		ParseShelvedFilesDepotPaths(LaunchGetShelvedFilesDepotPaths().GetResult());
 	}
 
 	return ShelvedFilesDepotPaths;
@@ -804,7 +811,7 @@ const TMap<FString, FString>& FChangelistService::GetOpenFilesInChangelists()
 	if (OpenFilesInChangelists.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetOpenFilesInChangelists);
-		LaunchGetOpenedFilesDepotPaths().Wait();
+		ParseOpenedFilesDepotPaths(LaunchGetOpenedFilesDepotPaths().GetResult());
 	}
 
 	return OpenFilesInChangelists;
@@ -823,9 +830,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 		return;
 	}
 	
-	// If submit tool has ever known the shelf state for this CL, use that instead of running a full diff which might take too long.
-	// This unfortunately will be incorrect in the cases that files were manually shelved in p4v and will do an unnecessary re-shelve but 
-	// still better than paying for a diff every time just to avoid this edge case
+	// If submit tool has ever known the shelf state for this CL, use that datetime and check if we know that local files have not changed since
 	TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
 	if (CacheService)
 	{
@@ -844,24 +849,29 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 				}
 			}
 			
-			bIsShelfReady = FilePathsOutOfDate.Num() == 0;
-			OnComplete(bIsShelfReady, MoveTemp(FilePathsOutOfDate));
-			return;
+			// If local files have not changed, we can early out without running p4 diff
+			if (FilePathsOutOfDate.Num() == 0)
+			{
+				bIsShelfReady = true;
+				OnComplete(bIsShelfReady, MoveTemp(FilePathsOutOfDate));
+				return;
+			}
 		}
 	}
 
-	// Only do a real p4 diff if shelf state is unknown to submit tool 
-	UE_LOG(LogSubmitToolP4, Log, TEXT("Checking Shelf diff with local files..."));
-	TArray<FString> DiffArgs = GetOpenedFilesDepotPaths();
-	for (FString& FilePath : DiffArgs)
+	if (!bDiffTaskRunning)
 	{
-		FilePath.Appendf(TEXT("@=%s"), *CLID);
-	}
-	DiffArgs.Insert(TEXT("-ds"), 0);
-	DiffArgs.Insert(TEXT("-Od"), 0);
-	if (!DiffTask.IsValid() || DiffTask.IsCompleted())
-	{
-		DiffTask = SourceControlService->RunCommand(TEXT("diff"), MoveTemp(DiffArgs), FOnSCCCommandComplete::CreateLambda(
+		bDiffTaskRunning = true;
+		// Real p4 diff
+		UE_LOG(LogSubmitToolP4, Log, TEXT("Checking Shelf diff with local files..."));
+		TArray<FString> DiffArgs = GetOpenedFilesDepotPaths();
+		for (FString& FilePath : DiffArgs)
+		{
+			FilePath.Appendf(TEXT("@=%s"), *CLID);
+		}
+		DiffArgs.Insert(TEXT("-ds"), 0);
+		DiffArgs.Insert(TEXT("-Od"), 0);
+		SourceControlService->RunCommand(TEXT("diff"), MoveTemp(DiffArgs), FOnSCCCommandComplete::CreateLambda(
 			[OnComplete, this](const FSCCommand& Cmd)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate_DiffResult);
@@ -898,6 +908,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 				}
 
 				OnComplete(bIsShelfReady, FilesWithChanges);
+				bDiffTaskRunning = false;
 			}));
 	}
 }
@@ -913,7 +924,6 @@ void FChangelistService::EnsureShelfIsCurrent()
 			// if shelf is not up to date, we need to refresh it
 			if (!bIsUpToDate)
 			{
-
 				EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
 				if (!FSubmitToolUserPrefs::Get()->bAutoStompShelf)
 				{

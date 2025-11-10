@@ -126,20 +126,19 @@ public:
 	virtual bool IsBusy() const = 0;
 
 	// Runs the command in a task thread and the provided callback in a dependent GT task.
-	// Note: The return type should be changed to void to prevent the caller from waiting on the GT task.
-	UE::Tasks::FTask RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback)
+	void RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback)
 	{
+		check(InCompleteCallback.IsBound());
 		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
-		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
+		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, InCompleteCallback]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("RunP4Command_%s_Callback"), *Command->Command));
+				InCompleteCallback.Execute(*Command);
+			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		});
-
-		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("RunP4Command_%s_Callback"), *Command->Command));
-			InCompleteCallback.Execute(*Command);
-		}, CommandTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 
 	// Runs the command in a task thread, calling GetResult() will wait until the task is completed and return the command data.

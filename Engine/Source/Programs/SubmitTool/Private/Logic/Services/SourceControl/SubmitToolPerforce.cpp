@@ -24,16 +24,14 @@ constexpr size_t MaxConnectionsAttempts = 50; // 50*0.2f => ~10s
 constexpr float ConnectionAttemptWaitTime = 0.2f;
 
 
-FP4Connection::FP4Connection(FClientApiWrapper& InConnection, FCriticalSection& InMutex)
-	: Connection(InConnection), P4ConnectionMutex(InMutex)
+FP4Connection::FP4Connection(FClientApiWrapper& InConnection)
+	: Connection(InConnection)
 {
-	FScopeLock Lock(&P4ConnectionMutex);
 	Connection.bIsReady = false;
 }
 
 FP4Connection::~FP4Connection()
 {
-	FScopeLock Lock(&P4ConnectionMutex);
 	Connection.bIsReady = true;
 }
 
@@ -61,7 +59,7 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 	{
 		if(ConWrapper->bIsReady)
 		{
-			return MakeUnique<FP4Connection>(*ConWrapper, Mutex);
+			return MakeUnique<FP4Connection>(*ConWrapper);
 		}
 	}
 
@@ -72,7 +70,7 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 		size_t Idx = CreateConnection();
 		if(Idx != -1)
 		{
-			return MakeUnique<FP4Connection>(*P4Connections[Idx], Mutex);
+			return MakeUnique<FP4Connection>(*P4Connections[Idx]);
 		}
 	}
 
@@ -104,7 +102,7 @@ size_t FConnectionPool::CreateConnection()
 	}
 
 	FScopeLock Lock(&Mutex);
-	return P4Connections.Add(MakeUnique<FClientApiWrapper>(MoveTemp(P4Client), FOnIsCancelled::CreateLambda([this] { return bWantsCancel; })));
+	return P4Connections.Add(MakeUnique<FClientApiWrapper>(MoveTemp(P4Client), FOnIsCancelled::CreateLambda([this] { return bWantsCancel.load(); })));
 }
 
 FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParameters)
@@ -154,7 +152,12 @@ FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParamete
 	}
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSubmitToolPerforce::Tick));
-	GetStream();
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetStreamTask = GetStream();
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, GetStreamTask] () mutable
+	{
+		ParseStreamCommand(*GetStreamTask.GetResult());
+	}, GetStreamTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
 FSubmitToolPerforce::~FSubmitToolPerforce()
@@ -175,7 +178,7 @@ const TUniquePtr<ISourceControlProvider>& FSubmitToolPerforce::GetProvider() con
 	return SCCProvider;
 }
 
-UE::Tasks::FTask FSubmitToolPerforce::GetStream(const FString& InStream, bool bRequestHierarchy)
+UE::Tasks::TTask<TSharedRef<FSCCommand>> FSubmitToolPerforce::GetStream(const FString& InStream)
 {
 	TArray<FString> Args = { TEXT("-o") };
 
@@ -184,74 +187,77 @@ UE::Tasks::FTask FSubmitToolPerforce::GetStream(const FString& InStream, bool bR
 		Args.Add(InStream);
 	}
 
-	return RunCommand(TEXT("stream"), MoveTemp(Args), FOnSCCCommandComplete::CreateLambda(
-		[this, bRequestHierarchy, InStream](const FSCCommand& Cmd)
+	return RunCommand(TEXT("stream"), MoveTemp(Args));
+}
+
+void FSubmitToolPerforce::ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream, bool bParseHierarchy)
+{
+	if (InCompletedCommand.bSuccess && InCompletedCommand.Values.Num() > 0 && InCompletedCommand.Values[0].Contains(TEXT("Stream")))
+	{
+		TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(InCompletedCommand.Values[0][TEXT("Stream")], InCompletedCommand.Values[0][TEXT("Parent")], InCompletedCommand.Values[0][TEXT("Type")]);
+
+		const FString Base = TEXT("Paths");
+		size_t i = 1;
+		FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+		while (InCompletedCommand.Values[0].Contains(PathsKey))
 		{
-			if (Cmd.bSuccess && Cmd.Values.Num() > 0 && Cmd.Values[0].Contains(TEXT("Stream")))
+			FString Value = InCompletedCommand.Values[0][PathsKey];
+			if (Value.StartsWith(TEXT("import")))
 			{
-				TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(Cmd.Values[0][TEXT("Stream")], Cmd.Values[0][TEXT("Parent")], Cmd.Values[0][TEXT("Type")]);
-
-				const FString Base = TEXT("Paths");
-				size_t i = 1;
-				FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
-				while (Cmd.Values[0].Contains(PathsKey))
+				int32 Idx = Value.Find(TEXT("//"));
+				if (Idx != INDEX_NONE)
 				{
-					FString Value = Cmd.Values[0][PathsKey];
-					if(Value.StartsWith(TEXT("import")))
-					{
-						Value = Value.RightChop(Value.Find(TEXT("//")));
-						while(!Value.EndsWith(TEXT("/")))
-						{
-							Value.RemoveAt(Value.Len() - 1);
-						}
-
-						Stream->AdditionalImportPaths.Add(Value);
-					}
-
-					++i;
-					PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+					Value = Value.RightChop(Value.Find(TEXT("//")));
 				}
 
-				const FString Parent = Stream->Parent;
-
-				if (!Streams.Contains(Stream->Name))
+				while (!Value.EndsWith(TEXT("/")))
 				{
-					if (bRequestHierarchy)
-					{
-						StreamHierarchy.Insert(Stream.Get(), 0);
-					}
-
-					Streams.Add(Stream->Name, MoveTemp(Stream));
-
-					if (bRequestHierarchy && !Parent.IsEmpty() && !Parent.Equals(TEXT("none")))
-					{
-						GetStream(Parent);
-					}
+					Value.RemoveAt(Value.Len() - 1);
 				}
+
+				Stream->AdditionalImportPaths.Add(Value);
 			}
-			else
-			{
-				TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(TEXT("Invalid"), FString(), TEXT("Invalid"));
 
-				if (!InStream.IsEmpty())
-				{
-					if (!Streams.Contains(InStream))
-					{
-						Streams.Add(InStream, MoveTemp(Stream));
-					}
-				}
-				else
-				{
-					if (!Streams.Contains(TEXT("Invalid")))
-					{
-						StreamHierarchy.Add(Stream.Get());
-						Streams.Add(TEXT("Invalid"), MoveTemp(Stream));
-					}
-				}
+			++i;
+			PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+		}
+
+		const FString Parent = Stream->Parent;
+
+		if (!Streams.Contains(Stream->Name))
+		{
+			if (bParseHierarchy && !StreamHierarchy.ContainsByPredicate([&Stream](const FSCCStream* InStream) { return InStream->Name.Equals(Stream->Name, ESearchCase::IgnoreCase); }))
+			{
+				StreamHierarchy.Insert(Stream.Get(), 0);
+			}
+
+			Streams.Add(Stream->Name, MoveTemp(Stream));
+		}
+
+		if (bParseHierarchy && !Parent.IsEmpty() && !Parent.Equals(TEXT("none")))
+		{
+			ParseStreamCommand(RunSyncCommand(TEXT("stream"), { TEXT("-o"), Parent }), Parent, bParseHierarchy);
+		}
+	}
+	else
+	{
+		TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(TEXT("Invalid"), FString(), TEXT("Invalid"));
+
+		if (!InRequestedStream.IsEmpty())
+		{
+			if (!Streams.Contains(InRequestedStream))
+			{
+				Streams.Add(InRequestedStream, MoveTemp(Stream));
 			}
 		}
-	));
+		else if (!Streams.Contains(TEXT("Invalid")))
+		{
+			StreamHierarchy.Add(Stream.Get());
+			Streams.Add(TEXT("Invalid"), MoveTemp(Stream));
+		}
+	}
 }
+
 
 void FSubmitToolPerforce::GetUsers(const FOnUsersGet::FDelegate& Callback)
 {
@@ -265,14 +271,15 @@ void FSubmitToolPerforce::GetUsers(const FOnUsersGet::FDelegate& Callback)
 
 	OnUsersGetCallbacks.Add(Callback);
 
-	if(!UserTask.IsValid())
+	if (!bUserTaskIsRunning)
 	{
-		UserTask = RunCommand(TEXT("users"), {}, FOnSCCCommandComplete::CreateLambda(
+		bUserTaskIsRunning = true;
+		RunCommand(TEXT("users"), {}, FOnSCCCommandComplete::CreateLambda(
 			[this](const FSCCommand& Cmd)
 			{
-				for(const TMap<FString, FString>& Record : Cmd.Values)
+				for (const TMap<FString, FString>& Record : Cmd.Values)
 				{
-					if(Record.Contains("User"))
+					if (Record.Contains("User"))
 					{
 						TSharedPtr<FUserData> User = MakeShared<FUserData>(Record[TEXT("User")], Record[TEXT("FullName")], Record[TEXT("Email")]);
 						CachedUsersArray.Add(User);
@@ -284,6 +291,7 @@ void FSubmitToolPerforce::GetUsers(const FOnUsersGet::FDelegate& Callback)
 
 				OnUsersGetCallbacks.Broadcast(CachedUsersArray);
 				OnUsersGetCallbacks.Clear();
+				bUserTaskIsRunning = false;
 			}
 		));
 	}
@@ -456,9 +464,10 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 	OnGroupsGetCallbacks.Add(Callback);
 
-	if(!GroupTask.IsValid())
+	if(!bGroupTaskIsRunning)
 	{
-		GroupTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		bGroupTaskIsRunning = true;
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[this] {
 				TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetGroups);
 				TUniquePtr<FP4Connection> Connection = Connections.GetAvailableConnection();
@@ -469,6 +478,7 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 					TRACE_CPUPROFILER_EVENT_SCOPE(WaitForConnection);
 					if(Attempts >= MaxConnectionsAttempts)
 					{
+						bGroupTaskIsRunning = false;
 						return false;
 					}
 
@@ -574,12 +584,12 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 				AsyncTask(ENamedThreads::GameThread, [this] 
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetGroups_Broadcast);
+					bGroupTaskIsRunning = false;
 					OnGroupsGetCallbacks.Broadcast(CachedGroupsArray);
 					OnGroupsGetCallbacks.Clear(); 
 				});
 
 				return !ResultInfo.HasErrors();
-
 			});
 	}
 }
@@ -778,7 +788,7 @@ const FSCCStream* FSubmitToolPerforce::GetSCCStream(const FString& InStreamName)
 		}
 		if (I == 0)
 		{
-			GetStream(InStreamName, false).Wait();
+			ParseStreamCommand(*GetStream(InStreamName).GetResult(), InStreamName, false);
 		}
 	}
 	return nullptr;
@@ -795,7 +805,8 @@ const FString FSubmitToolPerforce::GetRootStreamName()
 		}
 		if (I == 0)
 		{
-			GetStream().Wait();
+			TSharedRef<FSCCommand> GetStreamResult = GetStream().GetResult();
+			ParseStreamCommand(*GetStreamResult);
 		}
 	}
 	return FString();
@@ -812,34 +823,10 @@ const FString FSubmitToolPerforce::GetCurrentStreamName()
 		}
 		if (I == 0)
 		{
-			GetStream().Wait();
+			ParseStreamCommand(*GetStream().GetResult());
 		}
 	}
 	return FString();
-}
-
-UE::Tasks::FTask FSubmitToolPerforce::LaunchGetDepotStreamDepth(const FString& InDepotName)
-{
-	return RunCommand(TEXT("depot"), { TEXT("-o"), InDepotName }, FOnSCCCommandComplete::CreateLambda(
-		[this, InDepotName](const FSCCommand& Cmd)
-		{
-			if (Cmd.bSuccess && Cmd.Values.Num() > 0)
-			{
-				if (const FString* StreamDepth = Cmd.Values[0].Find(TEXT("StreamDepth")))
-				{
-					int32 Depth = 0;
-					for (int32 I = 2; I < StreamDepth->Len(); ++I)
-					{
-						if ((*StreamDepth)[I] == TCHAR('/'))
-						{
-							Depth++;
-						}
-					}
-
-					DepotStreamDepths.Add(InDepotName, Depth);
-				}
-			}
-		}));
 }
 
 int32 FSubmitToolPerforce::GetDepotStreamDepth(const FString& InDepotName)
@@ -853,7 +840,24 @@ int32 FSubmitToolPerforce::GetDepotStreamDepth(const FString& InDepotName)
 		}
 		if (I == 0)
 		{
-			LaunchGetDepotStreamDepth(InDepotName).Wait();
+			TSharedRef<FSCCommand> Cmd = RunCommand(TEXT("depot"), { TEXT("-o"), InDepotName }).GetResult();
+
+			if (Cmd->bSuccess && Cmd->Values.Num() > 0)
+			{
+				if (const FString* StreamDepth = Cmd->Values[0].Find(TEXT("StreamDepth")))
+				{
+					int32 Depth = 0;
+					for (int32 j = 2; j < StreamDepth->Len(); ++j)
+					{
+						if ((*StreamDepth)[j] == TCHAR('/'))
+						{
+							Depth++;
+						}
+					}
+
+					DepotStreamDepths.Add(InDepotName, Depth);
+				}
+			}
 		}
 	}
 	return 0;
