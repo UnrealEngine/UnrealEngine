@@ -65,6 +65,11 @@ namespace Lumen
 			&& Material.IsTranslucencyWritingFrontLayerTransparency()
 			&& !Material.IsTranslucencyAfterMotionBlurEnabled(); // see MTP_AfterMotionBlur
 	}
+
+	EPixelFormat GetFrontLayerTranslucencyNormalFormat()
+	{
+		return PF_A16B16G16R16; // Need more precision than PF_A2B10G10R10 for mirror reflections
+	}
 }
 
 class FLumenFrontLayerTranslucencyClearGBufferPS : public FGlobalShader
@@ -284,7 +289,7 @@ void FLumenFrontLayerTranslucencyGBufferMeshProcessor::CollectPSOInitializers(co
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
-	AddRenderTargetInfo(PF_FloatRGBA, TexCreate_ShaderResource | TexCreate_RenderTargetable, RenderTargetsInfo);
+	AddRenderTargetInfo(Lumen::GetFrontLayerTranslucencyNormalFormat(), TexCreate_ShaderResource | TexCreate_RenderTargetable, RenderTargetsInfo);
 	ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
 	SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
 		ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop, RenderTargetsInfo);
@@ -482,7 +487,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 
 		// Allocate resources for all views
 		{
-			EPixelFormat NormalFormat = PF_A16B16G16R16; // Need more precision than PF_A2B10G10R10 for mirror reflections
+			EPixelFormat NormalFormat = Lumen::GetFrontLayerTranslucencyNormalFormat();
 			FRDGTextureDesc NormalDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, NormalFormat, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable));
 			Out.Normal = GraphBuilder.CreateTexture(NormalDesc, TEXT("Lumen.TranslucencyReflections.Normal"));
 			Out.SceneDepth = GraphBuilder.CreateTexture(SceneTextures.Depth.Target->Desc, TEXT("Lumen.TranslucencyReflections.SceneDepth"));

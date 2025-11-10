@@ -451,6 +451,7 @@ private:
 		const FSceneTexturesConfig& SceneTexturesConfig,
 		const FMaterial& Material,
 		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		EPrimitiveType PrimitiveType,
 		TArray<FPSOPrecacheData>& PSOInitializers);
 
 	template<bool bPositionOnly>
@@ -674,7 +675,7 @@ void FCustomDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesC
 	// Are we currently collecting PSO's for the default material
 	if (PreCacheParams.bDefaultMaterial)
 	{		
-		CollectDefaultMaterialPSOInitializers(SceneTexturesConfig, Material, VertexFactoryData, PSOInitializers);
+		CollectDefaultMaterialPSOInitializers(SceneTexturesConfig, Material, VertexFactoryData, (EPrimitiveType)PreCacheParams.PrimitiveType, PSOInitializers);
 		return;
 	}
 
@@ -720,6 +721,7 @@ void FCustomDepthPassMeshProcessor::CollectDefaultMaterialPSOInitializers(
 	const FSceneTexturesConfig& SceneTexturesConfig, 
 	const FMaterial& Material, 
 	const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+	EPrimitiveType PrimitiveType,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	const ERasterizerFillMode MeshFillMode = FM_Solid;
@@ -729,18 +731,18 @@ void FCustomDepthPassMeshProcessor::CollectDefaultMaterialPSOInitializers(
 	// Collect PSOs for all possible default material combinations
 	{
 		ERasterizerCullMode MeshCullMode = CM_None;
-		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
-		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
+		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
+		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
 	}
 	{
 		ERasterizerCullMode MeshCullMode = CM_CW;
-		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
-		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
+		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
+		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
 	}
 	{
 		ERasterizerCullMode MeshCullMode = CM_CCW;
-		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
-		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
+		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
+		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
 	}
 }
 

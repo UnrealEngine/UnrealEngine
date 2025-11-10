@@ -229,7 +229,11 @@ const FVertexFactoryType* UNiagaraRibbonRendererProperties::GetVertexFactoryType
 
 bool UNiagaraRibbonRendererProperties::IsBackfaceCullingDisabled() const
 {
-	if (Shape == ENiagaraRibbonShapeMode::MultiPlane)
+	if (bUseMaterialBackfaceCulling && Material)
+	{
+		return Material->IsTwoSided();
+	}
+	else if (Shape == ENiagaraRibbonShapeMode::MultiPlane)
 	{
 		return !bEnableAccurateGeometry;
 	}

@@ -27,5 +27,6 @@ void RenderHairStrandsVisibilityBuffer(
 	FRDGTextureRef SceneVelocityTexture,
 	FInstanceCullingManager& InstanceCullingManager);
 
+EPixelFormat GetHairLightSampleFormat();
 void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents);
 

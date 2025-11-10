@@ -10,6 +10,8 @@
 #include "GeometryCacheTrack.h"
 #include "Logging/MessageLog.h"
 #include "RenderingThread.h"
+#include "Materials/Material.h"
+#include "MaterialDomain.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCacheComponent)
 
@@ -64,6 +66,9 @@ void UGeometryCacheComponent::OnRegister()
 	SetupTrackData();
 	IGeometryCacheStreamingManager::Get().AddStreamingComponent(this);
 	Super::OnRegister();
+
+	// Precache PSOs for the used materials
+	PrecachePSOs();
 }
 
 void UGeometryCacheComponent::ClearTrackData()
@@ -271,23 +276,44 @@ void UGeometryCacheComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& B
 
 	FVertexDeclarationElementList Elements;
 	FGeometryCacheVertexVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, Data, Elements);
-	
+
+	const bool bReverseCulling = GetRenderMatrix().Determinant() < 0;
+
 	for (UMaterialInterface* Material : GetMaterials())
 	{
-		if (Material != nullptr && Material->CheckMaterialUsage_Concurrent(EMaterialUsage::MATUSAGE_GeometryCache))
+		if (Material == nullptr || !Material->CheckMaterialUsage_Concurrent(MATUSAGE_GeometryCache))
 		{
-			FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
-			ComponentParams.Priority = EPSOPrecachePriority::Medium;
-			ComponentParams.MaterialInterface = Material;
-			ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FGeometryCacheVertexVertexFactory::StaticType, Elements));
-			ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+			Material = UMaterial::GetDefaultMaterial(MD_Surface);
 		}
+
+		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+		ComponentParams.Priority = EPSOPrecachePriority::Medium;
+		ComponentParams.MaterialInterface = Material;
+		ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FGeometryCacheVertexVertexFactory::StaticType, Elements));
+		ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+		ComponentParams.PSOPrecacheParams.bReverseCulling |= bReverseCulling;
+	}
+
+	UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
+	if (OverlayMaterialInterface && OverlayMaterialInterface->CheckMaterialUsage_Concurrent(MATUSAGE_GeometryCache))
+	{
+		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams.AddDefaulted_GetRef();
+		ComponentParams.Priority = EPSOPrecachePriority::Medium;
+		ComponentParams.MaterialInterface = OverlayMaterialInterface;
+		ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FGeometryCacheVertexVertexFactory::StaticType, Elements));
+		ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+		ComponentParams.PSOPrecacheParams.bReverseCulling |= bReverseCulling;
 	}
 }
 
 FPrimitiveSceneProxy* UGeometryCacheComponent::CreateSceneProxy()
 {
 	IGeometryCacheStreamingManager::Get().PrefetchData(this);
+	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		UE_LOG(LogGeometryCache, Verbose, TEXT("Skipping CreateSceneProxy for GeometryCacheComponent %s (PSOs are still compiling)"), *GetFullName());
+		return nullptr;
+	}
 	return new FGeometryCacheSceneProxy(this);
 }
 
@@ -496,6 +522,8 @@ bool UGeometryCacheComponent::SetGeometryCache(UGeometryCache* NewGeomCache)
 
 	// This will cause us to prefetch the new data which is needed by the render state creation
 	IGeometryCacheStreamingManager::Get().AddStreamingComponent(this);
+
+	PrecachePSOs();
 
 	// Need to send this to render thread at some point
 	MarkRenderStateDirty();

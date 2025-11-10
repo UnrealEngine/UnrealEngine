@@ -2091,7 +2091,7 @@ bool FBasePassMeshProcessor::ShouldDraw(const FMaterial& Material)
 			{
 			case ETranslucencyPass::TPT_TranslucencyStandard:
 				bShouldDraw = !Material.IsTranslucencyAfterDOFEnabled() && !Material.IsTranslucencyAfterMotionBlurEnabled();
-				if (AutoBeforeDOFTranslucencyBoundary > 0.0f)
+				if (AutoBeforeDOFTranslucencyBoundary > 0.0f || !Scene) //Always include in PSO precache even if AutoBeforeDOFTranslucencyBoundary == 0
 				{
 					bShouldDraw = bShouldDraw || (Material.IsTranslucencyAfterDOFEnabled() && BlendMode != BLEND_ColoredTransmittanceOnly);
 					bShouldDraw = bShouldDraw || (Material.IsTranslucencyAfterDOFEnabled() && (Material.IsDualBlendingEnabled() || IsModulateBlendMode(BlendMode)));

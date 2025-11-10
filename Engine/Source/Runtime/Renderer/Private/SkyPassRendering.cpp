@@ -244,8 +244,11 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 	const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
 
+	static auto CVarRealTimeReflectionCaptureDepthBuffer = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyLight.RealTimeReflectionCapture.DepthBuffer"));
+	const bool bUseDepthBuffer = CVarRealTimeReflectionCaptureDepthBuffer ? CVarRealTimeReflectionCaptureDepthBuffer->GetInt() > 0 : false;
+
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, true /*bSetupDepthStencil*/);
+	SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, bUseDepthBuffer);
 
 	// Mobile path renders sky in a BasePass so we should have exactly same RT setup
 	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Deferred)
@@ -295,11 +298,12 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 			PSOInitializers);
 	}
 
-	// Also generate with depth write which is used during CaptureSkyMeshReflection
+	// Also generate with depth write when dpeth buffer is enabled which is used during CaptureSkyMeshReflection
 	{
 		const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
 		FMeshPassProcessorRenderState SkyCaptureDrawRenderState;
-		FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite);
+		FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite)
+			: FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);
 		SetupBasePassState(BasePassDepthStencilAccess_Sky, false, SkyCaptureDrawRenderState);
 
 		// Also change render target format
@@ -308,8 +312,11 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 		FGraphicsPipelineRenderTargetsInfo SkyCaptureRenderTargetsInfo;
 		SkyCaptureRenderTargetsInfo.NumSamples = 1;
 		AddRenderTargetInfo(SkyCaptureRenderTargetDesc.Format, SkyCaptureRenderTargetDesc.Flags, SkyCaptureRenderTargetsInfo);
-		SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
-			ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, SkyCaptureRenderTargetsInfo);
+		if (bUseDepthBuffer)
+		{
+			SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
+				ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, SkyCaptureRenderTargetsInfo);
+		}
 
 		AddGraphicsPipelineStateInitializer(
 			VertexFactoryData,

@@ -408,6 +408,12 @@ class FHairLightSampleClearPS : public FGlobalShader
 	}
 };
 
+//Used by DeferredLightGlobalPSOCollector
+EPixelFormat GetHairLightSampleFormat()
+{
+	return FHairLightSampleClearPS::GetHairLightSampleFormat();
+}
+
 IMPLEMENT_GLOBAL_SHADER(FHairLightSampleClearVS, "/Engine/Private/HairStrands/HairStrandsLightSample.usf", "MainVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FHairLightSampleClearPS, "/Engine/Private/HairStrands/HairStrandsLightSample.usf", "ClearPS", SF_Pixel);
 

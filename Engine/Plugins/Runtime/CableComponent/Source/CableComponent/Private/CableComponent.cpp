@@ -706,7 +706,34 @@ UCableComponent::UCableComponent( const FObjectInitializer& ObjectInitializer )
 
 FPrimitiveSceneProxy* UCableComponent::CreateSceneProxy()
 {
+	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		return nullptr;
+	}
+
 	return new FCableSceneProxy(this);
+}
+
+void UCableComponent::PostLoad()
+{
+	Super::PostLoad();
+
+	PrecachePSOs();
+}
+
+void UCableComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	FMaterialInterfacePSOPrecacheParams Params;
+	Params.PSOPrecacheParams = BasePrecachePSOParams;
+	Params.PSOPrecacheParams.bReverseCulling |= GetRenderMatrix().Determinant() < 0.f;
+	//Matches the logic in FCableSceneProxy
+	Params.VertexFactoryDataList.Add(&FLocalVertexFactory::StaticType);
+	Params.MaterialInterface = GetMaterial(0);
+	if (!Params.MaterialInterface)
+	{
+		Params.MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+	OutParams.Add(Params);
 }
 
 int32 UCableComponent::GetNumMaterials() const
@@ -760,6 +787,8 @@ void UCableComponent::OnRegister()
 	}
 	bLastStartAttached = bAttachStart;
 	bLastEndAttached = bAttachEnd;
+
+	PrecachePSOs();
 }
 
 void UCableComponent::VerletIntegrate(float InSubstepTime, const FVector& Gravity)
