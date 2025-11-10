@@ -20,6 +20,7 @@ class ULevelStreaming;
 class UPCGComponent;
 class UPCGSubsystem;
 class UWorld;
+class UWorldPartitionSubsystem;
 enum class ELevelStreamingState : uint8;
 enum class ELevelStreamingTargetState : uint8;
 enum class EPCGGraphParameterEvent;
@@ -95,14 +96,7 @@ protected:
 		{
 		}
 
-		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent, IPCGGraphExecutionSource* InLocalComponent)
-			: GridSize(InGridSize)
-			, GridCoords(InGridCoords)
-			, OriginalComponent(InOriginalComponent)
-			, CachedLocalComponent(InLocalComponent)
-		{
-			bUse2DGrid = InOriginalComponent ? InOriginalComponent->Use2DGrid() : true;
-		}
+		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent, IPCGGraphExecutionSource* InLocalComponent);
 
 		bool operator==(const FGridGenerationKey& Other) const
 		{
@@ -117,13 +111,26 @@ protected:
 		bool Use2DGrid() const { return bUse2DGrid; }
 		uint32 GetGridSize() const { return GridSize; }
 		FIntVector GetGridCoords() const { return GridCoords; }
+
 		UPCGComponent* GetOriginalComponent() const { return OriginalComponent.ResolveObjectPtr(); }
+		void SetOriginalComponent(UPCGComponent* InComponent) { OriginalComponent = InComponent; }
 
 		IPCGGraphExecutionSource* GetCachedLocalComponent() const { return CachedLocalComponent.Get(); }
-		void SetCachedLocalComponent(IPCGGraphExecutionSource* InLocalComponent) const { CachedLocalComponent = InLocalComponent; }
+		void SetCachedLocalComponent(IPCGGraphExecutionSource* InLocalComponent) const
+		{
+			CachedLocalComponent = InLocalComponent;
+
+			if (InLocalComponent)
+			{
+				CachedBounds = InLocalComponent->GetExecutionState().GetBounds();
+			}
+		}
+
+		const TOptional<FBox>& GetCachedBounds() const { return CachedBounds; }
 
 		FPCGGridDescriptor GetGridDescriptor() const;
 
+	private:
 		bool bUse2DGrid = false;
 		uint32 GridSize = 0;
 		FIntVector GridCoords = FIntVector(0);
@@ -131,6 +138,8 @@ protected:
 
 		// Optional/opportunistic cached local execution source if one has been created.
 		mutable TWeakInterfacePtr<IPCGGraphExecutionSource> CachedLocalComponent;
+
+		mutable TOptional<FBox> CachedBounds;
 
 		friend uint32 GetTypeHash(const FGridGenerationKey& In)
 		{
@@ -144,11 +153,11 @@ protected:
 	// Add constructor, get moves for the sets
 	struct FTickQueueComponentsForGenerationInputs
 	{
-		const TSet<IPCGGenSourceBase*>* GenSources;
-		const APCGWorldActor* PCGWorldActor;
+		const TSet<IPCGGenSourceBase*>* GenSources = nullptr;
+		const APCGWorldActor* PCGWorldActor = nullptr;
 		TSet<UPCGComponent*> AllPartitionedComponents;
 		TSet<UPCGComponent*> AllNonPartitionedComponents;
-		TSet<FGridGenerationKey> GeneratedComponents;
+		TSet<FGridGenerationKey>* GeneratedComponents = nullptr;
 	};
 
 	/** Queue nearby components for generation. */
@@ -238,6 +247,7 @@ private:
 	FPCGGenSourceManager* GenSourceManager = nullptr;
 	UPCGSubsystem* Subsystem = nullptr;
 	UWorld* World = nullptr;
+	const UWorldPartitionSubsystem* WorldPartitionSubsystem = nullptr;
 
 	bool bPoolingWasEnabledLastFrame = true;
 	uint32 BasePoolSizeLastFrame = 0;

@@ -195,6 +195,8 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGActorAndCo
 
 	World = InWorld;
 	Subsystem = UPCGSubsystem::GetInstance(World);
+	WorldPartitionSubsystem = World ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(World) : nullptr;
+
 	ActorAndComponentMapping = InActorAndComponentMapping;
 	GenSourceManager = new FPCGGenSourceManager(InWorld);
 	bPoolingWasEnabledLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnablePooling.GetValueOnAnyThread();
@@ -315,7 +317,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 		Inputs.PCGWorldActor = InPCGWorldActor;
 		Inputs.AllPartitionedComponents = ActorAndComponentMapping->GetAllRegisteredPartitionedComponents();
 		Inputs.AllNonPartitionedComponents = ActorAndComponentMapping->GetAllRegisteredNonPartitionedComponents();
-		Inputs.GeneratedComponents = GeneratedComponents;
+		Inputs.GeneratedComponents = &GeneratedComponents;
 
 		ChangeDetector.PreTick();
 		TickQueueComponentsForGeneration(Inputs, ComponentsToGenerate);
@@ -406,9 +408,7 @@ bool FPCGRuntimeGenScheduler::ShouldTick()
 	// Check if the non-spatially streamed cell is ready (only if world streaming queries are enabled). We should not do any processing until the world is ready.
 	if (!bNonSpatialCellFinishedStreaming)
 	{
-		const UWorldPartitionSubsystem* WorldPartitionSubsystem = PCGRuntimeGenSchedulerHelpers::CVarEnableWorldStreamingQueries.GetValueOnGameThread() ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(World) : nullptr;
-
-		if (WorldPartitionSubsystem)
+		if (WorldPartitionSubsystem && PCGRuntimeGenSchedulerHelpers::CVarEnableWorldStreamingQueries.GetValueOnGameThread())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(IsNonSpatialWorldStreamingComplete);
 
@@ -473,22 +473,18 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 	TArray<FWorldPartitionStreamingQuerySource> StreamingQuerySources;
 	StreamingQuerySources.Reserve(1);
 	
-	bool bCheckStreaming = PCGRuntimeGenSchedulerHelpers::CVarEnableWorldStreamingQueries.GetValueOnGameThread();
-	const UWorldPartitionSubsystem* WorldPartitionSubsystem = bCheckStreaming ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(Inputs.PCGWorldActor->GetWorld()) : nullptr;
+	bool bCheckStreaming = false;
 
-	if (WorldPartitionSubsystem)
+	if (WorldPartitionSubsystem && PCGRuntimeGenSchedulerHelpers::CVarEnableWorldStreamingQueries.GetValueOnGameThread())
 	{
 		FWorldPartitionStreamingQuerySource& QuerySource = StreamingQuerySources.Emplace_GetRef();
 		QuerySource.bSpatialQuery = true;
 		QuerySource.bUseGridLoadingRange = false;
 		QuerySource.bDataLayersOnly = false;
-	}
-	else
-	{
-		bCheckStreaming = false;
+		bCheckStreaming = true;
 	}
 
-	auto IsWorldStreamingComplete = [WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize)
+	auto IsWorldStreamingComplete = [WorldPartitionSubsystem=WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize)
 	{
 		FStreamingCompleteQueryKey Key{ InLocation, InGridSize };
 		if (bool* FoundResult = CachedStreamingQueryResults.Find(Key))
@@ -670,7 +666,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 					
 					// Ignore components that have already been generated or marked for generation. Unbounded grid size means not-partitioned.
 					FGridGenerationKey Key(PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent);
-					if (!Inputs.GeneratedComponents.Contains(Key) &&
+					if (!Inputs.GeneratedComponents->Contains(Key) &&
 						(!Policy || Policy->ShouldGenerate(GenSource, OriginalComponentBounds, bIs2DGrid)))
 					{
 						check(Key.GetGridDescriptor().Is2DGrid() == bIs2DGrid);
@@ -713,7 +709,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 								FGridGenerationKey Key(GridSize, GridCoords, OriginalComponent);
 
 								// Ignore components that have already been generated or marked for generation.
-								if (Inputs.GeneratedComponents.Find({ GridSize, GridCoords, OriginalComponent }))
+								if (Inputs.GeneratedComponents->Find({ GridSize, GridCoords, OriginalComponent }))
 								{
 									continue;
 								}
@@ -804,7 +800,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		// todo_pcg: Worth adding change detection here? Decide on quantization - perhaps a proportion of minimum volume extent or such?
 		
 		// The generation key for a non-partitioned component should always have unbounded grid size and 0,0,0 cell coord.
-		if (Inputs.GeneratedComponents.Contains({ PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent }))
+		if (Inputs.GeneratedComponents->Contains({ PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent }))
 		{
 			continue;
 		}
@@ -923,81 +919,85 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	std::atomic<int> ComponentsToCleanCounter = 0;
 	std::atomic<int> InvalidKeysCounter = 0;
 
-	ParallelFor(NumGeneratedComponents, [&GeneratedComponentsArray, &ComponentsToClean, &InvalidKeys, &ComponentsToCleanCounter, &InvalidKeysCounter, ActorAndComponentMapping=ActorAndComponentMapping, &CheckIfAllGenSourcesWantToCleanup](int32 Index)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(SelectComponentForCleanup);
-		LLM_SCOPE_BYTAG(PCG);
-
-		const FGridGenerationKey& GenerationKey = GeneratedComponentsArray[Index];
-
-		if (!GenerationKey.IsValid())
+	ParallelFor(
+		TEXT("FPCGRuntimeGenScheduler::TickCleanup"),
+		NumGeneratedComponents,
+		/*MinBatchSize*/6, // Optimal value found in testing.
+		[&GeneratedComponentsArray, &ComponentsToClean, &InvalidKeys, &ComponentsToCleanCounter, &InvalidKeysCounter, ActorAndComponentMapping=ActorAndComponentMapping, &CheckIfAllGenSourcesWantToCleanup](int32 Index)
 		{
-			const int WriteIndex = InvalidKeysCounter.fetch_add(1);
-			InvalidKeys[WriteIndex] = GenerationKey;
-			return;
-		}
+			TRACE_CPUPROFILER_EVENT_SCOPE(SelectComponentForCleanup);
+			LLM_SCOPE_BYTAG(PCG);
 
-		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
-		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
-		const FIntVector& GridCoords = GenerationKey.GetGridCoords();
-		UPCGComponent* OriginalComponent = GenerationKey.GetOriginalComponent();
-		check(OriginalComponent);
+			const FGridGenerationKey& GenerationKey = GeneratedComponentsArray[Index];
 
-		const UPCGSchedulingPolicyBase* Policy = OriginalComponent->GetRuntimeGenSchedulingPolicy();
-		ensure(Policy);
-
-		const double CleanupRadius = OriginalComponent->GetCleanupRadiusFromGrid(Grid);
-		const double CleanupRadiusSquared = CleanupRadius * CleanupRadius;
-
-		// If the Grid is unbounded, we have a non-partitioned or unbounded component.
-		if (Grid == EPCGHiGenGrid::Unbounded)
-		{
-			if (!OriginalComponent->bActivated)
+			if (!GenerationKey.IsValid())
 			{
-				const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
-				ComponentsToClean[WriteIndex] = { GenerationKey, OriginalComponent };
+				const int WriteIndex = InvalidKeysCounter.fetch_add(1);
+				InvalidKeys[WriteIndex] = GenerationKey;
 				return;
 			}
 
-			const FBox GridBounds = OriginalComponent->GetGridBounds();
+			const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
+			const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
+			const FIntVector& GridCoords = GenerationKey.GetGridCoords();
+			UPCGComponent* OriginalComponent = GenerationKey.GetOriginalComponent();
+			check(OriginalComponent);
 
-			// Only clean up if all generation sources agreed to clean up.
-			if(CheckIfAllGenSourcesWantToCleanup(Policy, GridDescriptor, GridBounds, CleanupRadiusSquared))
-			{
-				const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
-				ComponentsToClean[WriteIndex] = { GenerationKey, OriginalComponent };
-				return;
-			}
-		}
-		// Otherwise, we have a local component.
-		else
-		{
-			IPCGGraphExecutionSource* LocalComponent = GenerationKey.GetCachedLocalComponent();
-			if (!LocalComponent)
-			{
-				LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
-			}
+			const UPCGSchedulingPolicyBase* Policy = OriginalComponent->GetRuntimeGenSchedulingPolicy();
+			ensure(Policy);
 
-			APCGPartitionActor* PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(CastChecked<UPCGComponent>(LocalComponent)->GetOwner()) : nullptr;
-			if (!PartitionActor || !OriginalComponent->bActivated)
-			{
-				// Attempt to clean even in failure case to avoid leaking resources.
-				const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
-				ComponentsToClean[WriteIndex] = { GenerationKey, LocalComponent };
-				return;
-			}
+			const double CleanupRadius = OriginalComponent->GetCleanupRadiusFromGrid(Grid);
+			const double CleanupRadiusSquared = CleanupRadius * CleanupRadius;
 
-			const FBox GridBounds = LocalComponent->GetExecutionState().GetBounds();
-
-			// Only clean up if all generation sources agreed to clean up.
-			if (CheckIfAllGenSourcesWantToCleanup(Policy, GridDescriptor, GridBounds, CleanupRadiusSquared))
+			// If the Grid is unbounded, we have a non-partitioned or unbounded component.
+			if (Grid == EPCGHiGenGrid::Unbounded)
 			{
-				const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
-				ComponentsToClean[WriteIndex] = { GenerationKey, LocalComponent };
-				return;
+				if (!OriginalComponent->bActivated)
+				{
+					const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
+					ComponentsToClean[WriteIndex] = { GenerationKey, OriginalComponent };
+					return;
+				}
+
+				const FBox GridBounds = GenerationKey.GetCachedBounds().IsSet() ? GenerationKey.GetCachedBounds().GetValue() : OriginalComponent->GetGridBounds();
+
+				// Only clean up if all generation sources agreed to clean up.
+				if (CheckIfAllGenSourcesWantToCleanup(Policy, GridDescriptor, GridBounds, CleanupRadiusSquared))
+				{
+					const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
+					ComponentsToClean[WriteIndex] = { GenerationKey, OriginalComponent };
+					return;
+				}
 			}
-		}
-	});
+			// Otherwise, we have a local component.
+			else
+			{
+				IPCGGraphExecutionSource* LocalComponent = GenerationKey.GetCachedLocalComponent();
+				if (!LocalComponent)
+				{
+					LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
+				}
+
+				APCGPartitionActor* PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(CastChecked<UPCGComponent>(LocalComponent)->GetOwner()) : nullptr;
+				if (!PartitionActor || !OriginalComponent->bActivated)
+				{
+					// Attempt to clean even in failure case to avoid leaking resources.
+					const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
+					ComponentsToClean[WriteIndex] = { GenerationKey, LocalComponent };
+					return;
+				}
+
+				const FBox GridBounds = GenerationKey.GetCachedBounds().IsSet() ? GenerationKey.GetCachedBounds().GetValue() : LocalComponent->GetExecutionState().GetBounds();
+
+				// Only clean up if all generation sources agreed to clean up.
+				if (CheckIfAllGenSourcesWantToCleanup(Policy, GridDescriptor, GridBounds, CleanupRadiusSquared))
+				{
+					const int WriteIndex = ComponentsToCleanCounter.fetch_add(1);
+					ComponentsToClean[WriteIndex] = { GenerationKey, LocalComponent };
+					return;
+				}
+			}
+		});
 
 	const int NumInvalidKeys = InvalidKeysCounter.load();
 	const int NumComponentsToClean = ComponentsToCleanCounter.load();
@@ -1493,9 +1493,9 @@ void FPCGRuntimeGenScheduler::OnObjectsReplaced(const TMap<UObject*, UObject*>& 
 		{
 			for (FGridGenerationKey& GenerationKey : GeneratedComponents)
 			{
-				if (GenerationKey.OriginalComponent == OldComponent)
+				if (GenerationKey.GetOriginalComponent() == OldComponent)
 				{
-					GenerationKey.OriginalComponent = NewComponent;
+					GenerationKey.SetOriginalComponent(NewComponent);
 				}
 			}
 
@@ -1511,6 +1511,30 @@ void FPCGRuntimeGenScheduler::OnObjectsReplaced(const TMap<UObject*, UObject*>& 
 	}
 }
 #endif
+
+FPCGRuntimeGenScheduler::FGridGenerationKey::FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent, IPCGGraphExecutionSource* InLocalComponent)
+	: GridSize(InGridSize)
+	, GridCoords(InGridCoords)
+	, OriginalComponent(InOriginalComponent)
+	, CachedLocalComponent(InLocalComponent)
+{
+	bUse2DGrid = InOriginalComponent ? InOriginalComponent->Use2DGrid() : true;
+
+	if (InGridSize == PCGHiGenGrid::UnboundedGridSize())
+	{
+		const AActor* Owner = InOriginalComponent ? InOriginalComponent->GetOwner() : nullptr;
+		const USceneComponent* RootComponent = Owner ? Owner->GetRootComponent() : nullptr;
+
+		if (RootComponent && RootComponent->GetMobility() != EComponentMobility::Movable)
+		{
+			CachedBounds = InOriginalComponent->GetGridBounds();
+		}
+	}
+	else if (InLocalComponent)
+	{
+		CachedBounds = InLocalComponent->GetExecutionState().GetBounds();
+	}
+}
 
 void FPCGRuntimeGenScheduler::CleanupRemainingComponents(UPCGComponent* InOriginalComponent)
 {
@@ -1770,8 +1794,11 @@ void FPCGRuntimeGenScheduler::CleanupDelayedRefreshComponents()
 	}
 
 	// Remove any remaining generation keys that have been registered for deferred removal.
-	GeneratedComponents = GeneratedComponents.Difference(GeneratedComponentsToRemove);
-	GeneratedComponentsToRemove.Empty();
+	if (!GeneratedComponentsToRemove.IsEmpty())
+	{
+		GeneratedComponents = GeneratedComponents.Difference(GeneratedComponentsToRemove);
+		GeneratedComponentsToRemove.Reset();
+	}
 }
 
 void FPCGRuntimeGenScheduler::RefreshComponent(IPCGGraphExecutionSource* InComponent, bool bRemovePartitionActors)
