@@ -7,12 +7,18 @@
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Paths.h"
+#include "Misc/DateTime.h"
+
 #include "MessageBusTesterModule.h"
 #include "MessageBusTesterSettings.h"
+
+#include "CoreGlobals.h"
 
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "HAL/FileManager.h"
 
 #include "Templates/Function.h"
 
@@ -108,6 +114,11 @@ FMessageBusTester::~FMessageBusTester()
 
 void FMessageBusTester::SetState(EMessageBusTesterState InState)
 {
+	if (InState == State)
+	{
+		return;
+	}
+
 	State = InState;
 }
 
@@ -123,6 +134,7 @@ EMessageBusTesterState FMessageBusTester::GetState() const
 
 void FMessageBusTester::AddTestPlanItem(FTestPlanItem NewItem)
 {
+	UE_LOG(LogMessageBusTester, Display, TEXT("Adding test plan size %d with interval %f."), NewItem.NumBytes, NewItem.IntervalSeconds);
 	TestPlan.TestPlanItems.Emplace(MoveTemp(NewItem));
 	OnTestPlanChanged().Broadcast();
 }
@@ -153,16 +165,27 @@ bool FMessageBusTester::StartTest()
 	return false;
 }
 
-bool FMessageBusTester::StopTest()
+void FMessageBusTester::TriggerAppExit()
+{
+	const double ShutdownWaitTime = 3.0;
+	ShutdownTime = FPlatformTime::Seconds() + ShutdownWaitTime;
+}
+
+bool FMessageBusTester::StopTest(bool bShouldExitOnStop)
 {
 	if (GetState() == EMessageBusTesterState::Active)
 	{
 		//Notify other testers we are stopping the test
 		FTesterStopTestMessage* NewMsg = FMessageEndpoint::MakeMessage<FTesterStopTestMessage>();
+		NewMsg->bEngineShouldExit = bShouldExitOnStop; 
 		SendMessage(NewMsg, EMessageBusTesterMessageFlags::Reliable);
 
-		SetState(EMessageBusTesterState::Idle);
+		if (bShouldExitOnStop)
+		{
+			TriggerAppExit();
+		}
 
+		SetState(EMessageBusTesterState::Idle);
 		return true;
 	}
 
@@ -177,9 +200,64 @@ void FMessageBusTester::Initialize()
 
 	CachedDiscoveryMessage.Descriptor = MessageBusTesterUtils::GetInstanceDescriptor();
 
-	// Only start the tester on initialization if the user has asked for it.
-	if (FParse::Param(FCommandLine::Get(), TEXT("MessageBusTesterStart")))
+	const TCHAR* CommandLine = FCommandLine::Get();
+
+	// Parse test plans to run.
+	FString TestPlans;
+	FParse::Value(CommandLine, TEXT("-MESSAGE_BUS_TESTER_PLANS="), TestPlans, false);
+
+	TArray<FString> CommandLinePlans;
+	TestPlans.ParseIntoArray(CommandLinePlans, TEXT(","));
+	for (const FString& Plan : CommandLinePlans)
 	{
+		TArray<FString> Tokens;
+		if (Plan.ParseIntoArray(Tokens, TEXT(":"), false) == 2)
+		{
+			const int32 PlanSize = FCString::Atoi(*Tokens[0]);
+			if (PlanSize > 0)
+			{
+				const float Interval = FCString::Atof(*Tokens[1]);
+				if (Interval >= 0.0)
+				{
+					AddTestPlanItem({PlanSize, Interval});
+				}
+				else
+				{
+					UE_LOG(LogMessageBusTester, Error, TEXT("With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid interval specified -> %s"), *Tokens[1]);
+				}
+			}
+			else
+			{
+				UE_LOG(LogMessageBusTester, Error, TEXT("With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid plan size specified -> %s"), *Tokens[0]);
+			}
+		}
+		else
+		{
+			UE_LOG(LogMessageBusTester, Error, TEXT("With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid plan specified. Expected <size>:<interval> -> %s"), *Plan);
+		}
+	}
+
+	FString RunDuration;
+	if (FParse::Value(CommandLine, TEXT("-MESSAGE_BUS_TESTER_RUN_DURATION="), RunDuration))
+	{
+		const double InDuration = FCString::Atod(*RunDuration);
+		if (InDuration > 0)
+		{
+			TestDuration = InDuration;
+			UE_LOG(LogMessageBusTester, Display, TEXT("Setting run duration to '%f'"), TestDuration);
+		}
+	}
+
+	FString ExportToCSV;
+	if (FParse::Value(CommandLine, TEXT("-MESSAGE_BUS_TESTER_EXPORT_TO_CSV="), ExportToCSV))
+	{
+		ResultsToCSV = ExportToCSV;
+	}
+
+	// Only start the tester on initialization if the user has asked for it.
+	if (FParse::Param(FCommandLine::Get(), TEXT("-MESSAGE_BUS_TESTER_START_ON_LAUNCH")))
+	{
+		bStartOnLaunch = true;
 		Start();
 	}
 	
@@ -245,7 +323,11 @@ void FMessageBusTester::Start()
 
 		auto KeepAlive = [this](){SendKeepAlive_AnyThread();};
 		MessageBusHeartBeat = MakeUnique<FMessageBusTesterHeartBeat>(MoveTemp(KeepAlive));
-		AddTestPlanItem({ 10 * 1024 * 1024, 0.0f});
+
+		if (TestPlan.TestPlanItems.Num() == 0)
+		{
+			AddTestPlanItem({ 10 * 1024 * 1024, 0.0f});
+		}
 	}
 }
 
@@ -260,6 +342,110 @@ void FMessageBusTester::SendKeepAlive_AnyThread()
 	NewKeepAlive->State = GetState();
 	NewKeepAlive->bReliablySent = false;
 	SendMessage(NewKeepAlive, EMessageBusTesterMessageFlags::None);
+}
+
+namespace UE::MessageBusTester::Private
+{
+FString GetCSVHeader()
+{
+	TStringBuilder<512> Builder;
+	Builder.Append(TEXT("UTC,"));
+	Builder.Append(TEXT("IPv4Address,"));
+	Builder.Append(TEXT("Bytes Sent,"));
+	Builder.Append(TEXT("Bytes Received,"));
+	Builder.Append(TEXT("Bytes Lost,"));
+	Builder.Append(TEXT("Percent Lost,"));
+	Builder.Append(TEXT("Average MB/s"));
+	return Builder.ToString();
+}
+
+void WriteTesterDataToCSV(const TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>& Tester, TUniquePtr<FArchive>& CSVArchive)
+{
+	check(CSVArchive);
+
+	const FMessageTransportStatistics& Stat = Tester->Statistics;
+
+	TStringBuilder<512> Builder;
+	Builder.Append(FDateTime::UtcNow().ToString());
+	Builder.Append(TEXT(","));
+
+	Builder.Append(Stat.IPv4AsString);
+	Builder.Append(TEXT(","));
+
+	Builder.Appendf(TEXT("%d"), Stat.TotalBytesSent);
+	Builder.Append(TEXT(","));
+
+	Builder.Appendf(TEXT("%d"), Stat.TotalBytesReceived);
+	Builder.Append(TEXT(","));
+	
+	Builder.Appendf(TEXT("%d"), Stat.TotalBytesLost);
+	Builder.Append(TEXT(","));
+
+	double PercentLoss = 0;
+	if (Stat.TotalBytesSent > 0)
+	{
+		PercentLoss = 100 * (static_cast<double>(Stat.TotalBytesLost) / static_cast<double>(Stat.TotalBytesSent)); 
+	}
+	Builder.Appendf(TEXT("%.3f"), PercentLoss);
+	Builder.Append(TEXT(","));
+
+	Builder.Appendf(TEXT("%.3f"), Tester->AverageMbPerSecond.GetAverage());
+
+	FString CSVLine = Builder.ToString();
+	CSVLine += LINE_TERMINATOR;
+
+	FTCHARToUTF8 CSVLineUTF8(*CSVLine);
+	CSVArchive->Serialize((UTF8CHAR*)CSVLineUTF8.Get(), CSVLineUTF8.Length() * sizeof(UTF8CHAR));
+}
+	
+}
+void FMessageBusTester::ExportResultsToCSV()
+{
+	if (ResultsToCSV.IsEmpty())
+	{
+		return;
+	}
+
+	FString FullPath = FPaths::ConvertRelativePathToFull(ResultsToCSV);
+	if (FPaths::DirectoryExists(FullPath))
+	{
+		UE_LOG(LogMessageBusTester, Warning, TEXT("Invalid CSV filename ('%s') provided. Skipping export of CSV data."), *FullPath);
+		return;
+	}
+
+	FString FullPathDir = FPaths::GetPath(FullPath);
+	if (!IFileManager::Get().MakeDirectory(*FullPathDir, true))
+	{
+		UE_LOG(LogMessageBusTester, Error, TEXT("Error creating folders to host CSV ('%s')."), *FullPath);
+		return;
+	}
+
+	const bool bWriteHeader = !IFileManager::Get().FileExists(*FullPath);
+	TUniquePtr<FArchive> CSVArchive = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FullPath, EFileWrite::FILEWRITE_Append | EFileWrite::FILEWRITE_AllowRead));
+
+	if (!CSVArchive)
+	{
+		return;
+	}
+
+	if (bWriteHeader)
+	{
+		UTF8CHAR UTF8BOM[] = { (UTF8CHAR)0xEF, (UTF8CHAR)0xBB, (UTF8CHAR)0xBF };
+		CSVArchive->Serialize(&UTF8BOM, UE_ARRAY_COUNT(UTF8BOM) * sizeof(UTF8CHAR));
+		
+		FString CSVHeader = UE::MessageBusTester::Private::GetCSVHeader();
+		CSVHeader += LINE_TERMINATOR;
+		
+		FTCHARToUTF8 CSVHeaderUTF8(*CSVHeader);
+		CSVArchive->Serialize((UTF8CHAR*)CSVHeaderUTF8.Get(), CSVHeaderUTF8.Length() * sizeof(UTF8CHAR));
+	}
+
+	for (const TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>& Tester : DiscoveredTesters)
+	{
+		UE::MessageBusTester::Private::WriteTesterDataToCSV(Tester, CSVArchive);
+	}
+
+	CSVArchive->Flush();	
 }
 
 void FMessageBusTester::Stop()
@@ -278,6 +464,12 @@ void FMessageBusTester::Stop()
 		// Disable the Endpoint message handling since the message could keep it alive a bit.
 		TesterEndpoint->Disable();
 		TesterEndpoint.Reset();
+
+
+		// Now write the file results to a file.  It is possible for Stop to get called more than once soo
+		// this ensures that we only write the result once the test has been completed.
+		// 
+		ExportResultsToCSV();
 	}
 
 	// Clear the inbound message queue.
@@ -306,9 +498,34 @@ bool FMessageBusTester::Tick(float DeltaTime)
 		Visit(ProcessOne, Msg->Type);
 	}
 
+	if (bStartOnLaunch && GetState() != EMessageBusTesterState::Active)
+	{
+		FScopeLock Lock(&DiscoveredTesterCriticalSection);
+		if (DiscoveredTesters.Num() > 0)
+		{
+			StartTest();
+			// Reset our flag so we don't re-enter.
+			bStartOnLaunch = false;
+		}
+	}
+
 	if (GetState() == EMessageBusTesterState::Active)
-	{		
+	{
 		UpdateTestSequence();
+
+		if (StartTime > 0 && TestDuration > 0)
+		{
+			if (FPlatformTime::Seconds() > (StartTime + TestDuration))
+			{
+				UE_LOG(LogMessageBusTester, Display, TEXT("Automatically stopping test because we have exceeded our test duration."));
+				StopTest(true);
+			}
+		}
+	}
+
+	if (ShutdownTime > 0 && FPlatformTime::Seconds() > ShutdownTime)
+	{
+		RequestEngineExit(TEXT("Message bus tester shutdown requested"));		
 	}
 
 	return true;
@@ -572,6 +789,13 @@ void FMessageBusTester::ProcessOnGameThread(const FTesterStartTestMessage& Messa
 
 void FMessageBusTester::ProcessOnGameThread(const FTesterStopTestMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
+	if (Message.bEngineShouldExit)
+	{
+		UE_LOG(LogMessageBusTester, Display, TEXT("Remote connection requested shutdown."));
+
+		TriggerAppExit();
+	}
+
 	SetState(EMessageBusTesterState::Idle);
 }
 
@@ -579,6 +803,12 @@ void FMessageBusTester::ProcessOnGameThread(const FTestPayloadReceptionMessage& 
 {
 	if (TestPlanItemTrackers.IsValidIndex(Message.TestPlanIndex))
 	{
+		if (TestDuration > 0 && StartTime < 0)
+		{
+			// Only start our timer once we start receiving data.
+			StartTime = FPlatformTime::Seconds();
+		}
+
 		const FGuid& SenderIdentifier = Message.Identifier;
 		if (TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>* FoundTesterPtr = DiscoveredTesters.FindByPredicate([SenderIdentifier](const TSharedPtr<FDiscoveredTester, ESPMode::ThreadSafe>& Other) { return Other->Identifier == SenderIdentifier; }))
 		{

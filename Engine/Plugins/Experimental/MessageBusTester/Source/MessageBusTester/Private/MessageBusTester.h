@@ -76,7 +76,7 @@ public:
 	virtual void RemoveTestPlanItem(int32 Index) override;
 
 	virtual bool StartTest() override;
-	virtual bool StopTest() override;
+	virtual bool StopTest(bool bShouldExitOnStop = false) override;
 	virtual EMessageBusTesterState GetState() const override;
 	//~End IMessageBusTester
 
@@ -153,6 +153,12 @@ private:
 	void SetState(EMessageBusTesterState InState);
 
 private:
+	/** Dump test results to a CSV file. */
+	void ExportResultsToCSV();
+		
+	/** Set the shutdown timer to trigger this app to exit. */
+	void TriggerAppExit();
+
 	/** Messages received from message bus. */
 	TMpscQueue<FInboundMessage> InboundMessages;
 
@@ -193,6 +199,21 @@ private:
 
 	FMessageBusTestPlan TestPlan;
 
+	/** Test start time. If bStartOnLaunch is specified then this value will get set on first payload reception. */
+	double StartTime = -1;
+
+	/** Time to execute shutdown. If a test duration has been specified then a shutdown time will be set at the end of the duration. */
+	double ShutdownTime = -1;
+		
+	/** Run time duration in seconds. A number less than or equal to 0 indicates that we run forever.  If this is set we will also force the app to terminate. */
+	double TestDuration = -1;
+
+	/** Optional path to a CSV file that is written on exit. */
+	FString ResultsToCSV;
+
+	/** Indicates if we should execute our test plans as soon as we detect other clients. */
+	bool bStartOnLaunch = false;
+	
 	struct FTestPlanItemTracker
 	{
 		FTestPlanItem ItemDescription;

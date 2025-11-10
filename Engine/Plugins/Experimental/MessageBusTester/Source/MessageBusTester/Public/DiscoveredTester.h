@@ -91,6 +91,10 @@ public:
 	/** Last interval between keep alive reception */
 	FMovingWindowAverageFast<double, 128> AverageUnreliableKeepAliveIntervalWindow;
 	FMovingWindowAverageFast<double, 128> AverageReliableKeepAliveIntervalWindow;
+
+	/** Running average of transfer performance. */
+	FMovingWindowAverageFast<double, 128> AverageMbPerSecond;
+		
 	FKeepAliveStatistics KeepAliveStatistics;
 
 	TArray<FPayloadInfo> SentPayloads;

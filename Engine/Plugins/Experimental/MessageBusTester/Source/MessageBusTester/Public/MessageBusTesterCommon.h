@@ -192,7 +192,8 @@ struct FTesterStopTestMessage : public FTesterBaseMessage
 public:
 	FTesterStopTestMessage() = default;
 
-public:
+	UPROPERTY()
+	bool bEngineShouldExit = false;
 };
 
 

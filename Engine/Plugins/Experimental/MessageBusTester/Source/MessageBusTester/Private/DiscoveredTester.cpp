@@ -6,6 +6,12 @@
 #include "IMessageBusTesterLogger.h"
 #include "MessageBusTesterSettings.h"
 
+#include "Modules/ModuleManager.h"
+#include "Modules/ModuleInterface.h"
+#include "Features/IModularFeatures.h"
+
+#include "INetworkMessagingExtension.h"
+
 namespace UE::DiscoveredTester::Private
 {
 	inline IMessageBusTesterModule& Get()
@@ -46,6 +52,14 @@ void FDiscoveredTester::UpdateConnectionState()
 			ConnectionState = EDiscoveredTesterConnectionState::Connected;
 		}
 	}
+
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	if (ModularFeatures.IsModularFeatureAvailable(INetworkMessagingExtension::ModularFeatureName))
+	{
+		INetworkMessagingExtension& Network = ModularFeatures.GetModularFeature<INetworkMessagingExtension>(INetworkMessagingExtension::ModularFeatureName);
+		FGuid Id = Network.GetNodeIdFromAddress(Address);
+		Statistics = Network.GetLatestNetworkStatistics(Id);
+	}
 }
 
 void FDiscoveredTester::NotifyPayloadSent(const FTestPayloadMessage& PayloadMessage)
@@ -64,8 +78,12 @@ void FDiscoveredTester::NotifyAckReceived(const FTestPayloadReceptionMessage& Ac
 		const double Elapsed = FMath::Max(ReceivedTime - ReceivedPayload.SentTime, UE_KINDA_SMALL_NUMBER);
 		const double MegaByte = 1024.0f * 1024.0f;
 		const double BandwithMegaBytes = static_cast<double>(ReceivedPayload.PayloadSize) / MegaByte / Elapsed;
-		UE::DiscoveredTester::Private::Get().GetLogger().Log(Descriptor.FriendlyName, FString::Printf(TEXT("Packet %d acknowledged after %0.5f (%0.1f MB/s)"), ReceivedPayload.PayloadId, Elapsed, BandwithMegaBytes), EMessageSeverity::Info);
+
+		// Compute running average. 
+		AverageMbPerSecond.PushValue(BandwithMegaBytes);
 		
+		UE::DiscoveredTester::Private::Get().GetLogger().Log(Descriptor.FriendlyName, FString::Printf(TEXT("Packet %d acknowledged after %0.5f (%0.1f MB/s) - Avg (%0.1f MB/s)"), ReceivedPayload.PayloadId, Elapsed, BandwithMegaBytes, AverageMbPerSecond.GetAverage()), EMessageSeverity::Info);
+
 		ReceivedPayload.AcknowledgedTime = ReceivedTime;
 		SentPayloads.RemoveAtSwap(SentPayloadIndex);
 		AcknowledgedPayloads.AddUnique(MoveTemp(ReceivedPayload));

@@ -53,7 +53,7 @@ void FLiveLinkHubEditorModule::ShutdownModule()
 
 void FLiveLinkHubEditorModule::OnPostEngineInit()
 {
-	if (GEditor)
+	if (GEditor && FApp::CanEverRender())
 	{
 		RegisterLiveLinkHubStatusBar();
 		

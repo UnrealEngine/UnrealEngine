@@ -33,7 +33,7 @@ public:
 	virtual bool StopSystem() = 0;
 
 	virtual bool StartTest() = 0;
-	virtual bool StopTest() = 0;
+	virtual bool StopTest(bool bShouldExitOnStop = false) = 0;
 	virtual void AddTestPlanItem(FTestPlanItem NewItem) = 0;
 	virtual void RemoveTestPlanItem(int32 Index) = 0;
 	virtual EMessageBusTesterState GetState() const = 0;

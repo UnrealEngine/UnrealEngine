@@ -383,7 +383,17 @@ FText SMessageBusTestNetwork::GetBytesSent() const
 FText SMessageBusTestNetwork::GetSegmentsLost() const
 {
 	FMessageTransportStatistics Stats = GetStats();
-	return FText::Format(LOCTEXT("BytesLost", "Bytes Lost : {0}"), FText::AsNumber(Stats.TotalBytesLost));
+	double PercentLoss = 0;
+
+	if (Stats.TotalBytesSent > 0)
+	{
+		PercentLoss = 100 * (static_cast<double>(Stats.TotalBytesLost) / static_cast<double>(Stats.TotalBytesSent)); 
+	}
+
+	FNumberFormattingOptions Options;
+	Options.MaximumFractionalDigits = 2;
+	Options.MinimumFractionalDigits = 2;
+	return FText::Format(LOCTEXT("BytesLost", "Bytes Lost : {0} ({1}%) "), FText::AsNumber(Stats.TotalBytesLost), FText::AsNumber(PercentLoss, &Options));
 }
 
 #undef LOCTEXT_NAMESPACE
