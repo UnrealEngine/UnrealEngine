@@ -1420,6 +1420,13 @@ static bool SaveAsImplementation( UWorld* InWorld, const FString& DefaultFilenam
 {
 	UEditorLoadingSavingSettings* LoadingSavingSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
 
+	// If a PIE world exists, warn the user that the PIE session will be terminated.
+	// Abort if the user refuses to terminate the PIE session.
+	if ( GEditor->ShouldAbortBecauseOfPIEWorld() )
+	{
+		return false;
+	}
+
 	// Get default path and filename. If no default filename was supplied, create one.
 	FString DefaultDirectory = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::LEVEL);
 	FString Filename = FPaths::GetCleanFilename(DefaultFilename);
