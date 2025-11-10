@@ -33,6 +33,11 @@ FText FAudioControlBusMixTrackEditor::GetDisplayName() const
 
 void FAudioControlBusMixTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
+	if (!CVarUseControlBusTracks || !CVarUseControlBusTracks->GetBool())
+	{
+		return;
+	}
+
 	auto SubMenuCallback = [this](FMenuBuilder& SubMenuBuilder)
 		{
 			TSharedPtr<ISequencer> Sequencer = GetSequencer();
@@ -82,6 +87,11 @@ bool FAudioControlBusMixTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> 
 
 void FAudioControlBusMixTrackEditor::AddControlBusAssetTrackToSequence(const FAssetData& InAssetData)
 {
+	if (!CVarUseControlBusTracks || !CVarUseControlBusTracks->GetBool())
+	{
+		return;
+	}
+
 	FSlateApplication::Get().DismissAllMenus();
 
 	USoundControlBusMix* ControlBusMix = Cast<USoundControlBusMix>(InAssetData.GetAsset());
@@ -118,6 +128,11 @@ void FAudioControlBusMixTrackEditor::AddControlBusAssetTrackToSequence(const FAs
 
 bool FAudioControlBusMixTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
 {
+	if (!CVarUseControlBusTracks || !CVarUseControlBusTracks->GetBool())
+	{
+		return false;
+	}
+
 	USoundControlBusMix* ControlBus = Cast<USoundControlBusMix>(Asset);
 	if (ControlBus)
 	{

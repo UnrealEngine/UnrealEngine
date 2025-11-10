@@ -34,6 +34,11 @@ FText FAudioControlBusTrackEditor::GetDisplayName() const
 
 void FAudioControlBusTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
+	if (!CVarUseControlBusTracks || !CVarUseControlBusTracks->GetBool())
+	{
+		return;
+	}
+
 	auto SubMenuCallback = [this](FMenuBuilder& SubMenuBuilder)
 		{
 			TSharedPtr<ISequencer> Sequencer = GetSequencer();
@@ -89,6 +94,11 @@ const FSlateBrush* FAudioControlBusTrackEditor::GetIconBrush() const
 
 bool FAudioControlBusTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
 {
+	if (!CVarUseControlBusTracks || !CVarUseControlBusTracks->GetBool())
+	{
+		return false;
+	}
+
 	USoundControlBus* ControlBus = Cast<USoundControlBus>(Asset);
 	if (ControlBus)
 	{
@@ -100,6 +110,11 @@ bool FAudioControlBusTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& 
 
 void FAudioControlBusTrackEditor::AddControlBusAssetTrackToSequence(const FAssetData& InAssetData)
 {
+	if (!CVarUseControlBusTracks || !CVarUseControlBusTracks->GetBool())
+	{
+		return;
+	}
+
 	FSlateApplication::Get().DismissAllMenus();
 
 	USoundControlBus* ControlBus = Cast<USoundControlBus>(InAssetData.GetAsset());

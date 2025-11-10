@@ -30,6 +30,8 @@ public:
 protected:
 	/** Add new control bus Asset track to sequence */
 	UE_API virtual void AddControlBusAssetTrackToSequence(const FAssetData& InAssetData);
+
+	IConsoleVariable* CVarUseControlBusTracks;
 };
 
 #undef UE_API
