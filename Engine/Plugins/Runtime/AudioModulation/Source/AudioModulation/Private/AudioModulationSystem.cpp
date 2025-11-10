@@ -41,9 +41,15 @@ UE_TRACE_EVENT_BEGIN(Audio, ControlBusUpdate)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, ControlBusId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(float, Value)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, ControlBusActivePing)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, ControlBusId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ParamName)
-	UE_TRACE_EVENT_FIELD(float, Value)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, BusMixRegisterBus)
@@ -664,15 +670,30 @@ namespace AudioModulation
 			BusIdsFinalValues.Reserve(NumBuses);
 			BusFinalValues.Reserve(NumBuses);
 
+			ControlBusActivePingTimeSec -= InElapsed;
+			const bool bSendControlBusActivePingTrace = (ControlBusActivePingTimeSec <= 0.0f);
+			if (bSendControlBusActivePingTrace)
+			{
+				ControlBusActivePingTimeSec = ControlBusActivePingIntervalTimeSec;
+			}
+
 			// Control Bus message trace
 			for (const auto& [BusId, ControlBusProxy] : RefProxies.Buses)
 			{
+				if (bSendControlBusActivePingTrace)
+				{
+					UE_TRACE_LOG(Audio, ControlBusActivePing, AudioChannel)
+						<< ControlBusActivePing.DeviceId(static_cast<uint32>(AudioDeviceId))
+						<< ControlBusActivePing.ControlBusId(static_cast<uint32>(BusId))
+						<< ControlBusActivePing.Timestamp(FPlatformTime::Cycles64())
+						<< ControlBusActivePing.Name(*(ControlBusProxy.GetPath().ToString()))
+						<< ControlBusActivePing.ParamName(*(ControlBusProxy.GetParameterName().ToString()));
+				}
+
 				UE_TRACE_LOG(Audio, ControlBusUpdate, AudioChannel)
 					<< ControlBusUpdate.DeviceId(static_cast<uint32>(AudioDeviceId))
 					<< ControlBusUpdate.ControlBusId(static_cast<uint32>(BusId))
 					<< ControlBusUpdate.Timestamp(FPlatformTime::Cycles64())
-					<< ControlBusUpdate.Name(*(ControlBusProxy.GetPath().ToString()))
-					<< ControlBusUpdate.ParamName(*(ControlBusProxy.GetParameterName().ToString()))
 					<< ControlBusUpdate.Value(ControlBusProxy.GetValue());
 
 				// Collect the final value of this control bus

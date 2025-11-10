@@ -25,6 +25,15 @@ namespace AudioModulationInsights
 		static FName GetName_Static();
 
 	private:
+		// from UE::Audio::Insights::FTraceProviderBase via UE::Audio::Insights::TDeviceDataMapTraceProvider
+		virtual void OnTimingViewTimeMarkerChanged(const double InTimeMarker) override;
+		virtual void OnTimeControlMethodReset() override;
+
+		TSharedPtr<FControlBusDashboardEntry>* GetEntry(const FControlBusMessageBase& InControlBusMessage);
+
+		void ProcessActivateMessage(const FControlBusActivateMessage& InControlBusMessage, const TSharedPtr<FControlBusDashboardEntry>* const OutControlBusDashboardEntry);
+		void ProcessUpdateMessage(const FControlBusUpdateMessage& InControlBusMessage, const TSharedPtr<FControlBusDashboardEntry>* const OutControlBusDashboardEntry);
+		void ProcessDeactivateMessage(const FControlBusDeactivateMessage& InControlBusMessage, const TSharedPtr<FControlBusDashboardEntry>* const OutControlBusDashboardEntry);
 
 		FControlBusMessages TraceMessages;
 	};

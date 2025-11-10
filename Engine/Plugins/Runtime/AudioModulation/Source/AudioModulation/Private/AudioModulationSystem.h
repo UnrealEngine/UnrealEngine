@@ -276,6 +276,11 @@ namespace AudioModulation
 		using FParameterRegistry = TMap<FName, Audio::FModulationParameter>;
 		FParameterRegistry ParameterRegistry;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		float ControlBusActivePingTimeSec = 0.0f;
+		static constexpr float ControlBusActivePingIntervalTimeSec = 1.0f;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 #if !UE_BUILD_SHIPPING
 	public:
 		void SetDebugBusFilter(const FString* InFilter);

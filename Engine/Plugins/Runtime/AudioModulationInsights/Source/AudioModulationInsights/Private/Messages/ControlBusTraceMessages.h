@@ -28,35 +28,39 @@ namespace AudioModulationInsights
 			DeviceId = static_cast<::Audio::FDeviceId>(EventData.GetValue<uint32>("DeviceId"));
 			Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
 			ControlBusId = static_cast<FBusId>(EventData.GetValue<uint32>("ControlBusId"));
-			EventData.GetString("Name", BusName);
-			EventData.GetString("ParamName", ParamName);
 		}
 
 		// from UE::Audio::Insights::IAudioCachedMessage
 		virtual uint64 GetID() const override { return ControlBusId; }
-		virtual uint32 GetSizeOf() const override 
-		{
-			return sizeof(FControlBusMessageBase) + BusName.GetAllocatedSize() + ParamName.GetAllocatedSize(); 
-		};
+		virtual uint32 GetSizeOf() const override { return sizeof(FControlBusMessageBase); };
 
 		Audio::FDeviceId DeviceId = INDEX_NONE;
 		FBusId ControlBusId = INDEX_NONE;
-		FString BusName;
-		FString ParamName;
 	};
 
 	struct FControlBusActivateMessage final : public FControlBusMessageBase
 	{
 		FControlBusActivateMessage() = default;
-		FControlBusActivateMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext) : FControlBusMessageBase(InContext) {}
+		FControlBusActivateMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext) : FControlBusMessageBase(InContext) 
+		{
+			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+			EventData.GetString("Name", BusName);
+			EventData.GetString("ParamName", ParamName);
+		}
+
 		// from UE::Audio::Insights::IAudioCachedMessage
 		virtual const FName GetMessageName() const override { return ControlBusMessageNames::Activate; };
+		virtual uint32 GetSizeOf() const override { return sizeof(FControlBusActivateMessage) + BusName.GetAllocatedSize() + ParamName.GetAllocatedSize(); };
+
+		FString BusName;
+		FString ParamName;
 	};
 
 	struct FControlBusDeactivateMessage final : public FControlBusMessageBase
 	{
 		FControlBusDeactivateMessage() = default;
 		FControlBusDeactivateMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext) : FControlBusMessageBase(InContext) {}
+
 		// from UE::Audio::Insights::IAudioCachedMessage
 		virtual const FName GetMessageName() const override { return ControlBusMessageNames::Deactivate; };
 	};
@@ -72,16 +76,13 @@ namespace AudioModulationInsights
 		}
 
 		// from UE::Audio::Insights::IAudioCachedMessage
-		virtual uint32 GetSizeOf() const override 
-		{
-			return sizeof(FControlBusUpdateMessage) + BusName.GetAllocatedSize() + ParamName.GetAllocatedSize(); 
-		};
+		virtual uint32 GetSizeOf() const override { return sizeof(FControlBusUpdateMessage); };
 		virtual const FName GetMessageName() const override { return ControlBusMessageNames::Update; };
 
 		float Value = 1.0f;
 	};
 
-	class FControlBusDashboardEntry : public UE::Audio::Insights::FSoundAssetDashboardEntry
+	class FControlBusDashboardEntry final : public UE::Audio::Insights::FSoundAssetDashboardEntry
 	{
 	public:
 		FControlBusDashboardEntry() = default;
