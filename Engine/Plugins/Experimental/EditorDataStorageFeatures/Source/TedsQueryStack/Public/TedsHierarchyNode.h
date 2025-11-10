@@ -3,12 +3,12 @@
 #pragma once
 #include "TedsRowQueryResultsNode.h"
 
-namespace UE::Editor::DataStorage
+namespace UE::Editor::DataStorage::QueryStack
 {
 	// Row which enumerates and stores all children of the given TopLevelRows (including the TopLevelRows)
 	//
 	// Warning: The resulting row array is not guaranteed to be sorted in depth order
-	class FHierarchyRowNode final : public QueryStack::IRowNode
+	class FHierarchyRowNode final : public IRowNode
 	{
 	public:
 		enum class ESyncFlags

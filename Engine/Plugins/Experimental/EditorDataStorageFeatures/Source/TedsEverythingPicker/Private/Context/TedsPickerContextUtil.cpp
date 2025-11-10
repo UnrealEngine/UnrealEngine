@@ -166,8 +166,8 @@ namespace UE::Editor::DataStorage::Picker
 
 				// Acquire the row list of BaseClass + SubClasses
 				FHierarchyHandle ClassHierarchyHandle = Storage->FindHierarchyByName(TEXT("ClassHierarchy"));
-				TSharedRef<FHierarchyRowNode> HierarchyNode =
-					MakeShared<FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
+				TSharedRef<QueryStack::FHierarchyRowNode> HierarchyNode =
+					MakeShared<QueryStack::FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, QueryStack::FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
 
 				// Do an initial update to populate the node
 				QueryStack::FExplicitUpdateExecutor("STypeListContextView Query Stack one-shot", HierarchyNode).Update();

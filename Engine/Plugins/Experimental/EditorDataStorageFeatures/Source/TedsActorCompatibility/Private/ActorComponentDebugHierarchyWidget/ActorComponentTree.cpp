@@ -78,11 +78,11 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 						);
 
 					// Use the actor-component hierarchy to enumerate the components of all the selected actors
-					TSharedPtr<QueryStack::IRowNode> AllRowNode = MakeShared<FHierarchyRowNode>(
+					TSharedPtr<QueryStack::IRowNode> AllRowNode = MakeShared<QueryStack::FHierarchyRowNode>(
 						*DataStorageInterface,
 						HierarchyHandle,
 						TopLevelRowNode,
-						FHierarchyRowNode::ESyncFlags::Always);
+						QueryStack::FHierarchyRowNode::ESyncFlags::Always);
 
 					// Create a widget to display the view model, widget internally binds the results of the query and displays appropriately
 					TSharedRef<SActorComponentTreeWidget> TreeWidget = SNew(SActorComponentTreeWidget, HierarchyHandle, AllRowNode);

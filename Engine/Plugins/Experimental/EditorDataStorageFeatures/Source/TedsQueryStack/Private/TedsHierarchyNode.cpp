@@ -5,7 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 
-namespace UE::Editor::DataStorage
+namespace UE::Editor::DataStorage::QueryStack
 {
 	FHierarchyRowNode::FHierarchyRowNode(
 		ICoreProvider& Storage,
