@@ -1170,11 +1170,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 		);
 	}
 
-	static const auto CVarMegaLightsEnableForProject = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MegaLights.EnableForProject"));
-
-	if (CVarMegaLightsEnableForProject
-		&& CVarMegaLightsEnableForProject->GetValueOnGameThread() != 0
-		&& ShouldCompileMegaLightsShaders(GMaxRHIShaderPlatform))
+	if (ShouldCompileMegaLightsShaders(GMaxRHIShaderPlatform))
 	{
 		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
 		Section.AddSubMenu(
