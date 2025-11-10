@@ -140,7 +140,7 @@ template <typename FuncType> class TFunctionRef;
  * UE_LOG_CONTEXT("Count", 123.0);
  * UE_LOG_CONTEXT("Asset", FAssetLog(AssetPath));
  */
-#define UE_LOG_CONTEXT(Name, ...) ::UE::Logging::Private::FLogContext ANONYMOUS_VARIABLE(LogContext_)(Name, ##__VA_ARGS__)
+#define UE_LOG_CONTEXT(NameLiteral, ...) ::UE::Logging::Private::FLogContext ANONYMOUS_VARIABLE(LogContext_)(::UE::Logging::Private::CheckFieldName(NameLiteral).Name, ##__VA_ARGS__)
 
 #else // #if !NO_LOGGING
 
@@ -508,24 +508,21 @@ UE_API extern FLogCategory<ELogVerbosity::Fatal, ELogVerbosity::Fatal> LogFatal;
 
 struct FLogContext
 {
-	inline explicit FLogContext(const ANSICHAR* Name)
-		: FLogContext({Name, nullptr, nullptr})
-	{
-	}
-
 	template <typename ValueType>
-	inline explicit FLogContext(const ANSICHAR* Name, const ValueType& Value)
-		: FLogContext({Name, &Value, FLogField::Write<ValueType>})
+	inline explicit FLogContext(const ANSICHAR* InName, const ValueType& InValue)
+		: FLogContext(InName, &InValue, FLogField::Write<ValueType>)
 	{
 	}
 
-	UE_API explicit FLogContext(const FLogField& Field);
+	UE_API explicit FLogContext(const ANSICHAR* Name);
+	UE_API explicit FLogContext(const ANSICHAR* Name, const void* Value, FLogField::FWriteFn* WriteValue);
 	UE_API ~FLogContext();
 
 	FLogContext(const FLogContext&) = delete;
 	FLogContext& operator=(const FLogContext&) = delete;
 
-	FCbField Field;
+	const ANSICHAR* Name = nullptr;
+	TArray<uint8> Value;
 	FLogContext* Next = nullptr;
 	FLogContext* Prev = nullptr;
 	bool bDisabledByNewerContext = false;

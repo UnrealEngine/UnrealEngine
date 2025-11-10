@@ -1650,16 +1650,35 @@ TEST_CASE("UECore.UE_LOGFMT")
 {
 	SECTION("Commit")
 	{
-		AutoRTFM::Testing::Commit([&]
+		AutoRTFM::Testing::Commit([]
 		{
 			UE_LOGFMT(LogAutoRTFM_UECoreTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
 		});
 	}
 	SECTION("Abort")
 	{
-		AutoRTFM::Testing::Abort([&]
+		AutoRTFM::Testing::Abort([]
 		{
 			UE_LOGFMT(LogAutoRTFM_UECoreTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
+			AutoRTFM::AbortTransaction();
+		});
+	}
+}
+
+TEST_CASE("UECore.UE_LOG_CONTEXT")
+{
+	SECTION("Commit")
+	{
+		AutoRTFM::Testing::Commit([]
+		{
+			UE_LOG_CONTEXT("Test", "Commit");
+		});
+	}
+	SECTION("Abort")
+	{
+		AutoRTFM::Testing::Abort([]
+		{
+			UE_LOG_CONTEXT("Test", "Abort");
 			AutoRTFM::AbortTransaction();
 		});
 	}
