@@ -1129,6 +1129,18 @@ void FBodyInstance::UpdatePhysicsFilterData()
 	UpdateInterpolateWhenSubStepping();
 }
 
+UWorld* FBodyInstance::GetWorld() const
+{
+	const UPrimitiveComponent* OwnerComponentInst = OwnerComponent.Get();
+	if (OwnerComponentInst)
+	{
+		return OwnerComponentInst->GetWorld();
+	}
+	UObject* BodyInstanceObject = BodyInstanceOwner ? BodyInstanceOwner->GetSourceObject() : nullptr;
+	return BodyInstanceObject ? BodyInstanceObject->GetWorld() : nullptr;
+};
+
+
 TAutoConsoleVariable<int32> CDisableQueryOnlyActors(TEXT("p.DisableQueryOnlyActors"), 0, TEXT("If QueryOnly is used, actors are marked as simulation disabled. This is NOT compatible with origin shifting at the moment."));
 
 #if USE_BODYINSTANCE_DEBUG_NAMES

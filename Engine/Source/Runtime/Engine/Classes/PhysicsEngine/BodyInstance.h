@@ -706,6 +706,8 @@ public:
 	/** Owner containing this body (when not a UPrimitiveComponent). */
 	IPhysicsBodyInstanceOwner* BodyInstanceOwner;
 
+	ENGINE_API UWorld* GetWorld() const;
+
 	/** Source object for this body. If OwnerComponent is not null, this will typically be the owning actor. */
 	TWeakObjectPtr<UObject> SourceObject;
 
