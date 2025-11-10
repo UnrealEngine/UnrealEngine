@@ -5093,7 +5093,8 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
         //		ETypeKind::Char32,  Not supported since it would show up as unsigned 32-bit integer
         ETypeKind::Int,
         ETypeKind::Float,
-        ETypeKind::Enumeration>)
+        ETypeKind::Enumeration,
+        ETypeKind::Rational>)
     {
         return EIsEditable::Yes;
     }

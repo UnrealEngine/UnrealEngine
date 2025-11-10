@@ -13,11 +13,11 @@ struct FVerseRational
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Rational)
 	int64 Numerator{0};
 
-	UPROPERTY()
-	int64 Denominator{0};
+	UPROPERTY(EditAnywhere, Category = Rational)
+	int64 Denominator{1};
 
 	FVerseRational ReduceAndNormalizeSigns() const
 	{
