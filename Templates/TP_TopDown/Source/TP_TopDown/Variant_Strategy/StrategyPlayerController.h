@@ -93,10 +93,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* SelectionModifierAction;
 
-	/** Input Action for primary touch tap */
-	UPROPERTY(EditAnywhere, Category="Input")
-	UInputAction* TouchPrimaryTapAction;
-
 	/** Input Action for primary touch hold */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* TouchPrimaryHoldAction;
@@ -104,10 +100,6 @@ protected:
 	/** Input Action for secondary touch */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* TouchSecondaryAction;
-
-	/** Input Action for touch double tap */
-	UPROPERTY(EditAnywhere, Category="Input")
-	UInputAction* TouchDoubleTapAction;
 
 	/** Max distance to look for nearby units when doing a click or touch interaction */
 	UPROPERTY(EditAnywhere, Category="Input", meta = (ClampMin = 0, ClampMax = 10000, Units = "cm"))
@@ -169,6 +161,29 @@ protected:
 
 	/** Currently selected unit list */
 	TArray<AStrategyUnit*> ControlledUnits;
+
+	///////////////////////////////////
+	// Touchscreen enhanced input workaround
+
+	/** Game time when the player last started tapping the touchscreen */
+	float LastTapPressTime = 0.0f;
+
+	/** Game time when the player last ended tapping the touchscreen */
+	float LastTapReleaseTime = 0.0f;
+
+	/** Number of successive times the player has tapped the touchscreen */
+	int32 TapCount = 0;
+
+	/** Game time when the player last completed a box select on the touchscreen */
+	float LastBoxSelectTime = 0.0f;
+
+	/** Max time between touch press and release to be considered a tap */
+	UPROPERTY(EditAnywhere, Category = "Touch Input", meta = (ClampMin = 0, ClampMax = 1, Units="s"))
+	float TouchTapMaxAllowedTime = 0.15f;
+
+	/** Max time between touchscreen taps to be considered a double tap */
+	UPROPERTY(EditAnywhere, Category = "Touch Input", meta = (ClampMin = 0, ClampMax = 1, Units="s"))
+	float TouchDoubleTapMaxAllowedTime = 0.4f;
 
 public:
 
@@ -233,8 +248,8 @@ protected:
 	/** Touch primary finger hold triggered */
 	void TouchPrimaryHoldTriggered(const FInputActionValue& Value);
 
-	/** Touch primary finger tap completed */
-	void TouchPrimaryTap(const FInputActionValue& Value);
+	/** Touch primary finger hold completed */
+	void TouchPrimaryHoldCompleted(const FInputActionValue& Value);
 
 	/** Touch secondary finger started */
 	void TouchSecondaryStarted(const FInputActionValue& Value);
@@ -244,9 +259,6 @@ protected:
 
 	/** Touch secondary finger completed */
 	void TouchSecondaryCompleted(const FInputActionValue& Value);
-
-	/** Touch primary finger double tap triggered */
-	void TouchDoubleTap(const FInputActionValue& Value);
 
 	/** Attempt to select or deselect units at the cached location */
 	void DoSelectionCommand();
@@ -285,4 +297,7 @@ protected:
 
 	/** Resets the interaction flag */
 	void ResetInteraction();
+
+	/** Detects taps and double taps for mobile platforms. */
+	void CheckTouchTap(bool& bTapped, bool& bDoubleTapped);
 };
