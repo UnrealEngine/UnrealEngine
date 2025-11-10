@@ -552,7 +552,7 @@ static void estimate_head_pose(
 static float _find_focal_length_worker(
 	int in_image_width, int in_image_height,
 	float in_focal,
-	const std::vector<Eigen::Matrix2Xf>& in_joint_landmarks,
+	const TArray<Eigen::Matrix2Xf>& in_joint_landmarks,
 	const Eigen::Matrix3f& in_head_rotation)
 {
 	float result = 0.0f;
@@ -598,7 +598,7 @@ static float _find_focal_length_worker(
  *  @return estimated focal value
  */
 static float find_focal_length(int in_image_width, int in_image_height,
-	const std::vector<Eigen::Matrix2Xf>& in_joint_landmarks,
+	const TArray<Eigen::Matrix2Xf>& in_joint_landmarks,
 	const Eigen::Matrix3f& in_head_rotation)
 {
 	float diagonal = sqrtf(in_image_width * in_image_width + in_image_height * in_image_height);

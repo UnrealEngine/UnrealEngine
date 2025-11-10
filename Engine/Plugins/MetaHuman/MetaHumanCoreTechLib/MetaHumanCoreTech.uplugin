@@ -15,11 +15,6 @@
 	"IsExperimentalVersion": false,
 	"Installed": false,
 	"EnabledByDefault": false,
-	"SupportedTargetPlatforms": [
-		"Win64",
-		"Linux",
-		"Mac"
-	],
 	"Modules": [
 		{
 			"Name": "MetaHumanCoreTechLib",
@@ -37,10 +32,7 @@
 		{
 			"Name": "MetaHumanImageViewer",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanCaptureData",
@@ -53,10 +45,7 @@
 		{
 			"Name": "MetaHumanPipelineCore",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
