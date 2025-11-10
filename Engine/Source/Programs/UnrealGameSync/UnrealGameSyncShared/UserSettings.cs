@@ -395,7 +395,6 @@ namespace UnrealGameSync
 		// The currently selected project, relative to the root directory
 		public string ProjectPath { get; set; } = String.Empty;
 
-		[Obsolete("This property is obsolete. Use UserProjectSettings:Preset instead.", false)]
 		public string Preset { get; set; } = String.Empty;
 		
 		// Workspace specific SyncFilters
