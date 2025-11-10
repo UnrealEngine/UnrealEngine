@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 #include "CookPackageSplitter.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 #include "Engine/World.h"
 #include "Templates/Function.h"
 #endif

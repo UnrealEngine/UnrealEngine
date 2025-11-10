@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 #include "Engine/World.h"
-#include "WorldPartition/RuntimeHashSet/StaticSpatialIndex.h"
+#include "Math/StaticSpatialIndex.h"
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS

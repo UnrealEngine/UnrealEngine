@@ -18,8 +18,6 @@
 #include "Misc/ArchiveMD5.h"
 #include "UObject/UObjectGlobalsInternal.h"
 
-#include "WorldPartition/RuntimeHashSet/StaticSpatialIndex.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeHashSet)
 
 #if WITH_EDITOR

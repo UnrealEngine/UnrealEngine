@@ -7,7 +7,7 @@
 #include "Misc/TVariant.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 
 namespace FStaticSpatialIndex
 {

@@ -3,7 +3,7 @@
 
 #if WITH_EDITOR
 #include "CoreMinimal.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 #include "WorldPartition/ActorDescContainerCollection.h"
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"

@@ -2,9 +2,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Math/StaticSpatialIndex.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
-#include "WorldPartition/RuntimeHashSet/StaticSpatialIndex.h"
 #include "WorldPartitionRuntimeHashSet.generated.h"
 
 #define UE_API ENGINE_API

@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Optional.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 #include "WorldPartition/WorldPartitionActorContainerID.h"
 
 class UExternalDataLayerAsset;

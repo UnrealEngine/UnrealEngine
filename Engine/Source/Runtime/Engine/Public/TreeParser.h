@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Set.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 
 namespace UE
 {
