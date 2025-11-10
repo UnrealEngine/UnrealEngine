@@ -929,9 +929,10 @@ public:
 	void			ReadHeaders(FResponse::FHeaderSink) const	{}
 	FOutcome		TryRecv(FMutableMemoryView, FTlsPeer&)		{ return FOutcome::None(); }
 };
-FOutcome HandshakeTwo(FTlsPeer&, void*&)	{ return FOutcome::None(); }
-FOutcome TickTwo(FTlsPeer&, void*)			{ return FOutcome::None(); }
-void GoAwayTwo(FTlsPeer&, void*)			{}
+
+FOutcome	HandshakeTwo(FTlsPeer&, void*&)	{ return FOutcome::None(); }
+FOutcome	TickTwo(FTlsPeer&, void*)		{ return FOutcome::None(); }
+void		GoAwayTwo(FTlsPeer&, void*)		{}
 
 } // namespace UE::IoStore::HTTP
 
