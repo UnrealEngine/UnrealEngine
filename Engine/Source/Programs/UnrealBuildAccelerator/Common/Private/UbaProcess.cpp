@@ -2115,7 +2115,7 @@ namespace uba
 				envvars.push_back(workingDir.data);
 				envvars.push_back(rulesStr.data);
 
-				#if PLATFORM_MAC
+				#if UBA_USE_NATIVE_MAC_SEMAPHORES
 				envvars.push_back(sessionId.data);
 				envvars.push_back(pidVar.data);
 				#endif
