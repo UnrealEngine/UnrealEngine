@@ -235,6 +235,7 @@ void FInstanceCullingContext::ResetCommands(int32 MaxNumCommands)
 	InstanceIdOffsets.Empty(MaxNumCommands);
 	PayloadData.Empty(MaxNumCommands);
 	TotalInstances = 0U;
+	bHasAnyIndirectDraw = false;
 
 	DrawCommandCompactionData.Empty(MaxNumCommands);
 	CompactionBlockDataIndices.Reset();
@@ -692,7 +693,8 @@ void FInstanceCullingContext::BuildRenderingCommands(FRDGBuilder& GraphBuilder, 
 
 bool FInstanceCullingContext::HasCullingCommands() const
 {
-	check(!SyncPrerequisitesFunc);  return TotalInstances > 0;
+	check(!SyncPrerequisitesFunc);  
+	return bHasAnyIndirectDraw || TotalInstances > 0u;
 }
 
 void FInstanceCullingContext::BuildRenderingCommandsInternal(
@@ -954,6 +956,12 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 				FComputeShaderUtils::GetGroupCountWrapped(NumCompactionBlocks)
 			);
 		}
+	}
+
+	// If there were no instances & thus the compute passes were skipped we need to clear the buffer to signal to RDG that it is ok to bind it later.
+	if (TotalInstances == 0u)
+	{
+		AddClearUAVPass(GraphBuilder, InstanceIdsBufferUAV, 0u);
 	}
 
 	InstanceCullingDrawParams->DrawIndirectArgsBuffer = DrawIndirectArgsRDG;
@@ -1562,6 +1570,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 
 				if (bUseIndirectDraw)
 				{
+					bHasAnyIndirectDraw = true;
  					DrawCmd.IndirectArgsOffsetOrNumInstances = CurrentIndirectArgsOffset * FInstanceCullingContext::IndirectArgsNumWords * sizeof(uint32);
 				}
 				else
