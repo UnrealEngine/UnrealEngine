@@ -15,7 +15,7 @@ FChaosClothAssetSimulationMaxDistanceConfigNode::FChaosClothAssetSimulationMaxDi
 	RegisterCollectionConnections();
 	RegisterInputConnection(&MaxDistance.WeightMap)
 		.SetCanHidePin(true)
-		.SetPinIsHidden(true);
+		.SetPinIsHidden(false);
 	RegisterInputConnection(&InKinematic, GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
 	RegisterOutputConnection(&KinematicVertices3D);
 }
