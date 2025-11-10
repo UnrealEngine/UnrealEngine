@@ -430,6 +430,15 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 				return true;
 			});
 
+			ModularRig->GetModularRigModel().ForEachModule([&](const FRigModuleReference* Reference)
+			{
+				if (!ModularRig->FindModule(Reference->Name))
+				{
+					AddElement(Reference->Name.ToString());
+				}
+				return true;
+			});
+
 			// expand all elements upon the initial construction of the tree
 			if (ExpansionState.Num() < ElementMap.Num())
 			{

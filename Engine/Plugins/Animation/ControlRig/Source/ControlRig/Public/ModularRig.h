@@ -195,9 +195,6 @@ public:
 	UE_API const FModularRigSettings& GetModularRigSettings() const;
 
 	UPROPERTY()
-	FModularRigModel ModularRigModel;
-
-	UPROPERTY()
 	TArray<FRigModuleExecutionElement> ExecutionQueue;
 	int32 ExecutionQueueFront = 0;
 	UE_API void ExecuteQueue();
@@ -358,6 +355,9 @@ private:
 
 	static bool TraverseModules(FRigModuleInstance* InModuleInstance, TFunctionRef<bool(FRigModuleInstance*)> PerModule);
 
+	UPROPERTY()
+	FModularRigModel ModularRigModel;
+
 	TMap<FName, UControlRig*> PreviousModuleRigs;
 
 	TArray<FRigModuleExecutionElement> LastExecutedElements;
@@ -365,6 +365,7 @@ private:
 	mutable FRWLock LastExecutionQueueLock;
 
 	friend struct FRigModuleInstance;
+	friend class IControlRigAssetInterface;
 };
 
 #undef UE_API

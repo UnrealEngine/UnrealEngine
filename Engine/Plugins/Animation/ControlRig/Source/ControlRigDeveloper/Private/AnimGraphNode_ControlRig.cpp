@@ -501,7 +501,7 @@ void UAnimGraphNode_ControlRig::PreloadRequiredAssets()
 		PreloadObject(CDO);
 		if (UModularRig* ModularRig = Cast<UModularRig>(CDO))
 		{
-			ModularRig->ModularRigModel.ForEachModule([this](const FRigModuleReference* Module) -> bool
+			ModularRig->GetModularRigModel().ForEachModule([this](const FRigModuleReference* Module) -> bool
 			{
 				(void) Module->Class.LoadSynchronous();
 				return true;

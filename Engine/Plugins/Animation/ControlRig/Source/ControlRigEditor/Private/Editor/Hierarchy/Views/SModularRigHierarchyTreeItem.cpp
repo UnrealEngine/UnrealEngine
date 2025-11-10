@@ -245,6 +245,17 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 				}
 			}
 
+			if (const UModularRig* ModularRig = Delegates.GetModularRig())
+			{
+				if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				{
+					if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->ModuleName))
+					{
+						return EVisibility::Visible;
+					}
+				}
+			}
+
 			return EVisibility::Hidden;
 		})
 	.ToolTipText_Lambda([this]()
@@ -263,12 +274,40 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 			}
 		}
 
+		if (const UModularRig* ModularRig = Delegates.GetModularRig())
+		{
+			if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName))
+			{
+				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				{
+					ToolTip.Add(FString::Printf(TEXT("Could not find RigModule class %s."), *Reference->Class.ToString())); 
+				}
+			}
+		}
+
 		return FText::FromString(FString::Join(ToolTip, TEXT("\n")));
 	})
-	.Image_Lambda([this]()
+	.Image_Lambda([this]() -> const FSlateBrush*
 	{
-		const FSlateBrush* WarningBrush = FAppStyle::Get().GetBrush("Icons.WarningWithColor");
-		return WarningBrush;
+		if (WeakRigTreeElement.IsValid())
+		{
+			if (const UModularRig* ModularRig = Delegates.GetModularRig())
+			{
+				if (const FRigModuleInstance* Module = ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				{
+					const FSlateBrush* WarningBrush = FAppStyle::Get().GetBrush("Icons.WarningWithColor");
+					return WarningBrush;
+				}
+
+				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				{
+					const FSlateBrush* ErrorBrush = FAppStyle::Get().GetBrush("Icons.ErrorWithColor");
+					return ErrorBrush;
+				}
+			}
+		}
+
+		return nullptr;
 	})
 	.DesiredSizeOverride(FVector2D(16, 16));
 
