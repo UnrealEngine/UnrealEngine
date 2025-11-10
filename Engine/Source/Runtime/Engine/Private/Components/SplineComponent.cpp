@@ -87,7 +87,7 @@ FAutoConsoleVariableRef CVarFailedValidationEnsures(
 	TEXT("When true, all validation checks will ensure if not passed.")
 );
 
-int32 GAddSplinePointImplementation = 0;
+int32 GAddSplinePointImplementation = 1;
 FAutoConsoleVariableRef CVarAddSplinePointImplementation(
 	TEXT("SplineComponent.AddSplinePointImplementation"),
 	GAddSplinePointImplementation,
