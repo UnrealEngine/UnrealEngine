@@ -201,6 +201,11 @@ void FTextureSampleCache::SetPixelColor_RenderTarget(const FIntPoint& InPixelCoo
 			),
 			/* Transparent */ true
 		);
+
+		if (!RenderTarget)
+		{
+			return;
+		}
 	}
 
 	bool bNeedsUpdate = false;
@@ -232,7 +237,7 @@ void FTextureSampleCache::SetPixelColor_RenderTarget(const FIntPoint& InPixelCoo
 		{
 			FTextureResource* SourceResource = Source->GetResource();
 
-			if (!SourceResource)
+			if (!SourceResource || !SourceResource->TextureRHI.IsValid())
 			{
 				OnComplete.ExecuteIfBound(false);
 				return;
@@ -248,7 +253,7 @@ void FTextureSampleCache::SetPixelColor_RenderTarget(const FIntPoint& InPixelCoo
 
 			FTextureResource* TargetResource = Target->GetResource();
 
-			if (!TargetResource)
+			if (!TargetResource || !TargetResource->TextureRHI.IsValid())
 			{
 				OnComplete.ExecuteIfBound(false);
 				return;
