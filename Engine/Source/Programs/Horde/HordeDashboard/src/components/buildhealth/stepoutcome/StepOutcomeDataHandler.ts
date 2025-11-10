@@ -109,7 +109,7 @@ export interface StepOutcomeFilters {
  * @todo Data sharing & caching would ideally occur between the BuildHealth View & Step Outcome.
  */
 export class StepOutcomeDataHandler extends PollBase {
-    private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,abortedByUserInfo,preflightCommitId,preflightDescription,cancellationReason,labels,defaultLabel";
+    private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,startedByUserInfo,abortedByUserInfo,preflightCommitId,preflightDescription,cancellationReason,labels,defaultLabel";
     private readonly STREAM_JOBS_BATCH_STEP_FILTER = "batches.error,batches.steps.id,batches.steps.name,batches.steps.state,batches.steps.outcome,batches.steps.startTime,batches.steps.finishTime,batches.steps.warning,batches.steps.error"
     private readonly STREAM_CHANGES_FILTER = "id,dateUtc";
     static readonly MAX_JOB_COUNT_DEFAULT = 400;
@@ -372,7 +372,8 @@ export class StepOutcomeDataHandler extends PollBase {
                 job.id,
                 {
                     ...job,
-                    summarizedOutcome: summarizeJob(job)
+                    summarizedOutcome: summarizeJob(job),
+                    isManualJobInvocation : job.startedByUserInfo !== null
                 }
             ]
         }

@@ -65,6 +65,7 @@ export type UpdatedChangeSummaryData = ChangeSummaryData & {
 */
 export type JobResponseData = GetJobResponse & {
     summarizedOutcome: JobStepOutcome;
+    isManualJobInvocation : boolean;
 }
 
 // #region -- Table Entry Types --
@@ -106,11 +107,12 @@ export function isSummary(entry: TableEntry): entry is SummaryTableEntry {
  */
 export class SummaryTableEntry {
     steps: number = 0;
-    stepsCompleted: number = 0;
+    stepsIncluded: number = 0;
     stepsPass: number = 0;
     stepsFail: number = 0;
     stepsWarning: number = 0;
     stepsPending: number = 0;
+    stepsSkipped: number = 0;
 }
 
 /**
@@ -336,14 +338,14 @@ export class LabelOutcomeTableEntry extends OutcomeTableEntry {
         let baseUrl = window.location.origin;
         let jobUrl = `${baseUrl}/job/${this.jobId}`;
         let labelUrl = `${baseUrl}/job/${this.jobId}?label=${this.labelIdx}`;
-        return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.labelResponse.dashboardCategory},${this.labelResponse.dashboardName},${this.id},${this.state},${this.outcome},${this.jobCreateTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${jobUrl},${labelUrl}\n`;
+        return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.labelResponse.dashboardCategory},${this.labelResponse.dashboardName},${this.id},${this.state},${this.outcome},${this.jobCreateTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${relatedJobContext?.isManualJobInvocation},${jobUrl},${labelUrl}\n`;
     }
 
     /**
      * @inheritdoc
      */
     getCSVHeader(): string {
-        return "Change,StreamId,JobName,JobId,LabelCategory,LabelName,LabelIdx,StepState,StepOutcome,JobStart,JobSummaryOutcome,JobState,JobUrl,LabelUrl\n";
+        return "Change,StreamId,JobName,JobId,LabelCategory,LabelName,LabelIdx,StepState,StepOutcome,JobStart,JobSummaryOutcome,JobState,JobManualInvocation,JobUrl,LabelUrl\n";
     }
 
     // #endregion -- Abstract API --
@@ -438,7 +440,7 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
     // #region -- Private Members --
 
     private stepResponse: IJobStepAdapter;
-    private stepDurationMs : number;
+    private stepDurationMs: number;
 
     // #endregion -- Private Members --
 
@@ -507,14 +509,14 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
         let baseUrl = window.location.origin;
         let jobUrl = `${baseUrl}/job/${this.jobId}`;
         let stepUrl = `${baseUrl}/job/${this.jobId}?step=${this.stepResponse.stepId}`;
-        return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.stepResponse.stepName!},${this.stepResponse.stepId},${this.stepResponse.getBase().state},${this.stepResponse.getBase().outcome},${this.stepDurationMs / 1000},${this.jobCreateTime},${this.stepResponse.getBase().startTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${jobUrl},${stepUrl}\n`;
+        return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.stepResponse.stepName!},${this.stepResponse.stepId},${this.stepResponse.getBase().state},${this.stepResponse.getBase().outcome},${this.stepDurationMs / 1000},${this.jobCreateTime},${this.stepResponse.getBase().startTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${relatedJobContext?.isManualJobInvocation},${jobUrl},${stepUrl}\n`;
     }
 
     /**
      * @inheritdoc
      */
     getCSVHeader(): string {
-        return "Change,StreamId,JobName,JobId,StepName,StepId,StepState,StepOutcome,Duration(Sec),JobStart,StepStart,JobSummaryOutcome,JobState,JobUrl,StepUrl\n";
+        return "Change,StreamId,JobName,JobId,StepName,StepId,StepState,StepOutcome,Duration(Sec),JobStart,StepStart,JobSummaryOutcome,JobState,JobManualInvocation,JobUrl,StepUrl\n";
     }
 
     // #endregion -- Abstract API --
@@ -854,7 +856,12 @@ export class StepOutcomeTable {
                     continue;
                 }
 
-                summaryTableEntry.stepsCompleted++;
+                summaryTableEntry.stepsIncluded++;
+
+                if (cell.state == SkippedStr) {
+                    summaryTableEntry.stepsSkipped++;
+                }
+
 
                 if (cell.outcome == WarningStr) {
                     summaryTableEntry.stepsWarning++;
