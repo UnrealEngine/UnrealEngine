@@ -468,7 +468,6 @@ TSharedPtr<FTabManager> USkeletalMeshModelingToolsEditorMode::GetAssociatedTabMa
 
 void USkeletalMeshModelingToolsEditorMode::BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
 {
-	bIsUsingToolSkeletonWidget = true;
 	bActiveToolModifiesSkeleton = InEditingInterface->CanModifySkeleton();
 	if (InEditingInterface->CanModifySkeleton())
 	{
@@ -477,7 +476,7 @@ void USkeletalMeshModelingToolsEditorMode::BindToolSkeletonTree(ISkeletalMeshEdi
 		GetCurrentEditingCache()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
 	}
 	
-	TypedToolkit.Pin()->BindToolSkeletonTree(InEditingInterface);
+	bIsUsingToolSkeletonWidget = TypedToolkit.Pin()->BindToolSkeletonTree(InEditingInterface);
 }
 
 void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
