@@ -40,6 +40,12 @@ TAutoConsoleVariable<int32> CVarLUTSize(
 	TEXT("Size of film LUT"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+TAutoConsoleVariable<bool> CVarLUTAsyncCompute(
+	TEXT("r.LUT.AsyncCompute"),
+	1,
+	TEXT("Controls whether the tonemapping LUT pass is run on async compute."),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarColorGrading(
 	TEXT("r.Color.Grading"), 1,
 	TEXT("Controls whether post process settings's color grading settings should be applied."),
@@ -594,6 +600,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("CombineLUTs %d (CS)", LUTSize),
+		CVarLUTAsyncCompute.GetValueOnRenderThread() ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
 		ComputeShader,
 		PassParameters,
 		FIntVector(GroupSize, GroupSize, GroupSize));
