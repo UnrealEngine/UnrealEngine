@@ -1760,6 +1760,8 @@ enum class ECustomizableObjectVersions : int32
 
 	ReplaceSurfaceIdWithSharedSurfaceId,
 
+	Deduplicate_MI_CONSTANT,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

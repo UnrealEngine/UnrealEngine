@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuT/CodeOptimiser.h"
+#include "MuT/CodeOptimiserPrivate.h"
 
 #include "MuT/ErrorLog.h"
 #include "MuT/AST.h"
@@ -30,273 +31,53 @@
 
 namespace UE::Mutable::Private
 {
-
-	namespace
-	{
-
-		struct FMeshEntry
-		{
-			TSharedPtr<const FMesh> Mesh;
-			Ptr<ASTOpConstantResource> Op;
-
-			bool operator==(const FMeshEntry& o) const
-			{
-				return Mesh == o.Mesh || *Mesh ==*o.Mesh;
-			}
-		};
-
-		struct FImageEntry
-		{
-			TSharedPtr<const FImage> Image;
-			Ptr<ASTOpConstantResource> Op;
-
-			bool operator==(const FImageEntry& o) const
-			{
-				return Image == o.Image || *Image == *o.Image;
-			}
-		};
-
-		struct FLayoutEntry
-		{
-			TSharedPtr< const FLayout> Layout;
-			Ptr<ASTOpConstantResource> Op;
-
-			bool operator==(const FLayoutEntry& o) const
-			{
-				return Layout == o.Layout || *Layout == *o.Layout;
-			}
-		};
-
-		struct custom_mesh_equal
-		{
-			bool operator()( const TSharedPtr<const FMesh>& a, const TSharedPtr<const FMesh>& b ) const
-			{
-				return a==b || *a==*b;
-			}
-		};
-
-		struct custom_image_equal
-		{
-			bool operator()( const TSharedPtr<const FImage>& a, const TSharedPtr<const FImage>& b ) const
-			{
-				return a==b || *a==*b;
-			}
-		};
-
-		struct custom_layout_equal
-		{
-			bool operator()( const TSharedPtr<const FLayout>& a, const TSharedPtr<const FLayout>& b ) const
-			{
-				return a==b || *a==*b;
-			}
-		};
-	}
-
-
-	bool DuplicatedDataRemoverAST( ASTOpList& roots )
+	bool DuplicatedDataRemoverAST(ASTOpList& Roots)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(DuplicatedDataRemoverAST);
 
-		TArray<Ptr<ASTOpConstantResource>> AllMeshOps;
-		TArray<Ptr<ASTOpConstantResource>> AllImageOps;
-		TArray<Ptr<ASTOpConstantResource>> AllLayoutOps;
-
 		bool bModified = false;
 
-		// Gather constants
+		TMap<FResourceEntry<FMesh>, Ptr<ASTOp>> MeshOps;
+		TMap<FResourceEntry<FImage>, Ptr<ASTOp>> ImageOps;
+		TMap<FResourceEntry<FLayout>, Ptr<ASTOp>> LayoutOps;
+		TMap<FResourceEntry<FMaterial>, Ptr<ASTOp>> MaterialOps;
+
+		ASTOp::Traverse_TopRandom_Unique_NonReentrant(Roots, [&](Ptr<ASTOp> Op)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(Gather);
-
-			ASTOp::Traverse_TopRandom_Unique_NonReentrant( roots, [&](Ptr<ASTOp> n)
+			switch (Op->GetOpType())
 			{
-				switch ( n->GetOpType() )
+			case EOpType::ME_CONSTANT:
 				{
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+    				bModified |= Deduplicate<FMesh>(MeshOps, OpResource);
+    				break;
+				}
 
-				case EOpType::ME_CONSTANT:
+			case EOpType::IM_CONSTANT:
 				{
-					ASTOpConstantResource* typedNode = static_cast<ASTOpConstantResource*>(n.get());
-					AllMeshOps.Add(typedNode);
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+					bModified |= Deduplicate<FImage>(ImageOps, OpResource);
 					break;
 				}
 
-				case EOpType::IM_CONSTANT:
+			case EOpType::LA_CONSTANT:
 				{
-					ASTOpConstantResource* typedNode = static_cast<ASTOpConstantResource*>(n.get());
-					AllImageOps.Add(typedNode);
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+					bModified |= Deduplicate<FLayout>(LayoutOps, OpResource);
 					break;
 				}
 
-				case EOpType::LA_CONSTANT:
+			case EOpType::MI_CONSTANT:
 				{
-					ASTOpConstantResource* typedNode = static_cast<ASTOpConstantResource*>(n.get());
-					AllLayoutOps.Add(typedNode);
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+					bModified |= Deduplicate<FMaterial>(MaterialOps, OpResource);
 					break;
-				}
-
-				//    These should be part of the duplicated code removal, in AST.
-				//            // Names
-				//            case EOpType::IN_ADDMESH:
-				//            case EOpType::IN_ADDIMAGE:
-				//            case EOpType::IN_ADDVECTOR:
-				//            case EOpType::IN_ADDSCALAR:
-				//            case EOpType::IN_ADDCOMPONENT:
-				//            case EOpType::IN_ADDSURFACE:
-
-				default:
-					break;
-				}
-
-				return true;
-			});
-		}
-
-
-		// Compare meshes
-		{
-			MUTABLE_CPUPROFILER_SCOPE(CompareMeshes);
-
-			TMultiMap< SIZE_T, FMeshEntry > Meshes;
-
-			for (Ptr<ASTOpConstantResource>& typedNode : AllMeshOps)
-			{
-				SIZE_T Key = typedNode->GetValueHash();
-
-				Ptr<ASTOp> Found;
-
-				TArray<FMeshEntry*, TInlineAllocator<4>> Candidates;
-				Meshes.MultiFindPointer(Key, Candidates, false);
-
-				if (!Candidates.IsEmpty())
-				{
-					TSharedPtr<const FMesh> mesh = StaticCastSharedPtr<const FMesh>(typedNode->GetValue());
-
-					for (FMeshEntry* It : Candidates)
-					{
-						if (!It->Mesh)
-						{
-							It->Mesh = StaticCastSharedPtr<const FMesh>(It->Op->GetValue());
-						}
-
-						if (custom_mesh_equal()(mesh, It->Mesh))
-						{
-							Found = It->Op;
-							break;
-						}
-					}
-				}
-
-				if (Found)
-				{
-					ASTOp::Replace(typedNode, Found);
-					bModified = true;
-				}
-				else
-				{
-					// The mesh will be loaded only if it needs to be compared
-					FMeshEntry e;
-					e.Op = typedNode;
-					Meshes.Add(Key, e);
 				}
 			}
-		}
 
-		// Compare images
-		{
-			MUTABLE_CPUPROFILER_SCOPE(CompareImages);
-
-			TMultiMap< SIZE_T, FImageEntry > Images;
-
-			for (Ptr<ASTOpConstantResource>& typedNode : AllImageOps)
-			{
-				SIZE_T Key = typedNode->GetValueHash();
-
-				Ptr<ASTOp> Found;
-
-				TArray<FImageEntry*,TInlineAllocator<4>> Candidates;
-				Images.MultiFindPointer(Key, Candidates, false);
-				
-				if (!Candidates.IsEmpty())
-				{
-					TSharedPtr<const FImage> image = StaticCastSharedPtr<const FImage>(typedNode->GetValue());
-
-					for (FImageEntry* It: Candidates)
-					{
-						if (!It->Image)
-						{
-							It->Image = StaticCastSharedPtr<const FImage>(It->Op->GetValue());
-						}
-
-						if (custom_image_equal()(image, It->Image))
-						{
-							Found = It->Op;
-							break;
-						}
-					}
-				}
-
-				if (Found)
-				{
-					ASTOp::Replace(typedNode, Found);
-					bModified = true;
-				}
-				else
-				{
-					// The image will be loaded only if it needs to be compared
-					FImageEntry e;
-					e.Op = typedNode;
-					Images.Add(Key, e);
-				}
-			}
-		}
-
-		// Compare layouts
-		{
-			MUTABLE_CPUPROFILER_SCOPE(CompareLayouts);
-
-			TMultiMap< SIZE_T, FLayoutEntry > Layouts;
-
-			for (Ptr<ASTOpConstantResource>& typedNode : AllLayoutOps)
-			{
-				SIZE_T Key = typedNode->GetValueHash();
-
-				Ptr<ASTOp> Found;
-
-				TArray<FLayoutEntry*, TInlineAllocator<4>> Candidates;
-				Layouts.MultiFindPointer(Key, Candidates, false);
-
-				if (!Candidates.IsEmpty())
-				{
-					TSharedPtr<const FLayout> layout = StaticCastSharedPtr<const FLayout>(typedNode->GetValue());
-
-					for (FLayoutEntry* It : Candidates)
-					{
-						if (!It->Layout)
-						{
-							It->Layout = StaticCastSharedPtr<const FLayout>(It->Op->GetValue());
-						}
-
-						if (custom_layout_equal()(layout, It->Layout))
-						{
-							Found = It->Op;
-							break;
-						}
-					}
-				}
-
-				if (Found)
-				{
-					ASTOp::Replace(typedNode, Found);
-					bModified = true;
-				}
-				else
-				{
-					FLayoutEntry e;
-					e.Op = typedNode;
-					Layouts.Add(Key, e);
-				}
-			}
-		}
-
+			return true;
+		});
+		
 		return bModified;
 	}
 

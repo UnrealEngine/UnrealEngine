@@ -217,5 +217,4 @@ namespace UE::Mutable::Private
         // \todo optimise by storing unique lists separately and an index here.
         TMap< FState, TSet<FString> > ResultCache;
     };
-
 }
