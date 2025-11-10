@@ -13,6 +13,7 @@
 #include "MeshMaterialShader.h"
 #include "GlobalRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "LocalVertexFactory.h"
 
 // Main control for GPU scene on all platforms
 #define NIAGARA_ENABLE_GPU_SCENE_MESHES 1
@@ -127,23 +128,8 @@ void FNiagaraMeshVertexFactory::GetVertexElements(ERHIFeatureLevel::Type Feature
 		if (Data.TextureCoordinates.Num())
 		{
 			const int32 BaseTexCoordAttribute = 4;
-			for (int32 CoordinateIndex = 0; CoordinateIndex < Data.TextureCoordinates.Num(); CoordinateIndex++)
-			{
-				Elements.Add(AccessStreamComponent(
-					Data.TextureCoordinates[CoordinateIndex],
-					BaseTexCoordAttribute + CoordinateIndex,
-					InOutStreams
-				));
-			}
-
-			for (int32 CoordinateIndex = Data.TextureCoordinates.Num(); CoordinateIndex < MAX_TEXCOORDS; CoordinateIndex++)
-			{
-				Elements.Add(AccessStreamComponent(
-					Data.TextureCoordinates[Data.TextureCoordinates.Num() - 1],
-					BaseTexCoordAttribute + CoordinateIndex,
-					InOutStreams
-				));
-			}
+			uint8 TexCoordStreamIndex = AddVertexStream(Data.TextureCoordinates[0], InOutStreams);
+			AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, Data.TextureCoordinates, Elements);
 		}
 	}
 }
@@ -211,12 +197,34 @@ void FNiagaraMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactor
 
 void FNiagaraMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(float)*3u, false));
+	uint8 StreamIndex = 0;
+	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
 
-	if (IsGPUSceneEnabled(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) && !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (!RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(1, 0, VET_UInt, 13, sizeof(uint32), true));
+		// Normals
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
+
+		// Color
+		Elements.Add(FVertexElement(StreamIndex++, 0, VET_Color, 3, 0, false));
+
+		// TexCoords
+		int8 UVStreamIndex = StreamIndex;
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_Half4, 4, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 8, VET_Half4, 5, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 16, VET_Half4, 6, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 7, 0, false));
 	}
+	
+#if NIAGARA_ENABLE_GPU_SCENE_MESHES
+	// Primitive ID stream
+	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	{
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 13, 0, true));
+	}
+#endif
 }
 
 void FNiagaraMeshVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, bool bSupportsManualVertexFetch, FStaticMeshDataType& Data, FVertexDeclarationElementList& Elements)

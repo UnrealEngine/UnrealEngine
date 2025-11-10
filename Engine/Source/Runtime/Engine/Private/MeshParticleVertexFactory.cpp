@@ -12,6 +12,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MeshUVChannelInfo.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "LocalVertexFactory.h"
 
 class FMeshParticleVertexFactoryShaderParameters : public FVertexFactoryShaderParameters
 {
@@ -172,24 +173,9 @@ void FMeshParticleVertexFactory::GetVertexElements(ERHIFeatureLevel::Type Featur
 
 	if(Data.TextureCoordinates.Num())
 	{
-		const int32 BaseTexCoordAttribute = 4;
-		for(int32 CoordinateIndex = 0;CoordinateIndex < Data.TextureCoordinates.Num();CoordinateIndex++)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[CoordinateIndex],
-				BaseTexCoordAttribute + CoordinateIndex,
-				InOutStreams
-			));
-		}
-
-		for(int32 CoordinateIndex = Data.TextureCoordinates.Num();CoordinateIndex < MAX_TEXCOORDS;CoordinateIndex++)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[Data.TextureCoordinates.Num() - 1],
-				BaseTexCoordAttribute + CoordinateIndex,
-				InOutStreams
-			));
-		}
+		const int32 BaseTexCoordAttribute = 4;		
+		uint8 TexCoordStreamIndex = AddVertexStream(Data.TextureCoordinates[0], InOutStreams);
+		AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, Data.TextureCoordinates, Elements);
 	}
 }
 
@@ -309,16 +295,16 @@ void FMeshParticleVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputS
 
 		// Normals
 		Elements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, 0, false));
-		Elements.Add(FVertexElement(2, 0, VET_PackedNormal, 2, 0, false));
+		Elements.Add(FVertexElement(2, 4, VET_PackedNormal, 2, 0, false));
 
 		// Color
 		Elements.Add(FVertexElement(3, 0, VET_Color, 3, 0, false));
 
 		// Texcoords
-		Elements.Add(FVertexElement(4, 0, VET_Half2, 4, 0, false));
-		Elements.Add(FVertexElement(5, 0, VET_Half2, 5, 0, false));
-		Elements.Add(FVertexElement(6, 0, VET_Half2, 6, 0, false));
-		Elements.Add(FVertexElement(7, 0, VET_Half2, 7, 0, false));
+		Elements.Add(FVertexElement(4, 0, VET_Half4, 4, 0, false));
+		Elements.Add(FVertexElement(5, 4, VET_Half4, 5, 0, false));
+		Elements.Add(FVertexElement(6, 8, VET_Half4, 6, 0, false));
+		Elements.Add(FVertexElement(7, 12, VET_Half4, 7, 0, false));
 	}
 
 	// Per instance data

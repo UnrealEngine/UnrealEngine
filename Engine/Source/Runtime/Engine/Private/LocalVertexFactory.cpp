@@ -20,6 +20,7 @@
 #include "GPUSkinVertexFactory.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
+#include "Rendering/StaticMeshVertexBuffer.h"
 
 IMPLEMENT_TYPE_LAYOUT(FLocalVertexFactoryShaderParametersBase);
 IMPLEMENT_TYPE_LAYOUT(FLocalVertexFactoryShaderParameters);
@@ -324,54 +325,72 @@ void FLocalVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type,
 }
 
 /**
-* Return the vertex elements used when manual vertex fetch is used
+* Return the vertex elements when no vertex declaration is provided during PSO precaching
 */
 void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(float)*3u, false));
+	uint8 StreamIndex = 0;
+	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
 
-	if (VertexInputStreamType == EVertexInputStreamType::PositionAndNormalOnly)
+	switch (VertexInputStreamType)
 	{
-		// 2-axis TangentBasis components in a single buffer, hence *2u
-		Elements.Add(FVertexElement(1, 4, VET_PackedNormal, 2, sizeof(FPackedNormal)*2u, false));
-	}
-
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
-	{
-		switch (VertexInputStreamType)
-		{
 		case EVertexInputStreamType::Default:
 		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 13, sizeof(uint32), true));
 			if (!RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 			{
-				Elements.Add(FVertexElement(2, 0, VET_PackedNormal, 1, 8, false));
-				Elements.Add(FVertexElement(2, 4, VET_PackedNormal, 2, 8, false));
-				Elements.Add(FVertexElement(3, 0, VET_Color, 3, 4, false));
-				Elements.Add(FVertexElement(4, 0, VET_Half4, 4, 32, false));
-				Elements.Add(FVertexElement(4, 8, VET_Half4, 5, 32, false));
-				Elements.Add(FVertexElement(4, 16, VET_Half4, 6, 32, false));
-				Elements.Add(FVertexElement(4, 24, VET_Half4, 7, 32, false));
+				// Normals
+				Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
+				Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
+
+				// Color
+				Elements.Add(FVertexElement(StreamIndex++, 0, VET_Color, 3, 0, false));
+
+				// TexCoords
+				int8 UVStreamIndex = StreamIndex;
+				Elements.Add(FVertexElement(StreamIndex, 0, VET_Half4, 4, 0, false));
+				Elements.Add(FVertexElement(StreamIndex, 8, VET_Half4, 5, 0, false));
+				Elements.Add(FVertexElement(StreamIndex, 16, VET_Half4, 6, 0, false));
+				Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 7, 0, false));
+
+				// Pre skin data
 				if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
 				{
-					Elements.Add(FVertexElement(5, 0, VET_Float3, 14, sizeof(float)*3u, false));
+					Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 14, 0, false));
+				}
+
+				// Light map data
+				if (IsStaticLightingAllowed())
+				{
+					Elements.Add(FVertexElement(UVStreamIndex, 0, VET_Half2, 15, 0, false));
 				}
 			}
 			break;
 		}
 		case EVertexInputStreamType::PositionOnly:
 		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
 			break;
 		}
 		case EVertexInputStreamType::PositionAndNormalOnly:
 		{
-			Elements.Add(FVertexElement(2, 0, VET_UInt, 1, sizeof(uint32), true));
+			// 2-axis TangentBasis components in a single buffer, hence *2u
+			Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
 			break;
 		}
 		default:
 			checkNoEntry();
+	}
+	
+	// Primitive ID stream
+	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	{
+		if (VertexInputStreamType == EVertexInputStreamType::Default)
+		{
+			Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 13, 0, true));
+		}
+		else
+		{
+			Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 1, 0, true));
 		}
 	}
 }
@@ -385,7 +404,14 @@ void FLocalVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel,
 	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
+		if (InputStreamType == EVertexInputStreamType::Default)
+		{
+			Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, 0, true));
+		}
+		else
+		{
+			Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 1, 0, true));
+		}
 	}
 }
 
@@ -474,6 +500,52 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	check(IsValidRef(GetDeclaration()));
 }
 
+void AddStaticMeshTextureCoordinateElements(
+	uint8 TexCoordStreamIndex, 
+	int32 BaseTexCoordAttribute, 
+	const TArrayView<FVertexStreamComponent>& TextureCoordinates, 
+	FVertexDeclarationElementList& Elements)
+{
+	if (TextureCoordinates.IsEmpty())
+	{
+		return; 
+	}
+
+	// Validate all texture coordinates share the same stream data
+	for (int32 TextureCoordIndex = 1; TextureCoordIndex < TextureCoordinates.Num(); ++TextureCoordIndex)
+	{
+		check(TextureCoordinates[0].VertexBuffer == TextureCoordinates[TextureCoordIndex].VertexBuffer);
+		check(TextureCoordinates[0].Stride == TextureCoordinates[TextureCoordIndex].Stride);
+		check(TextureCoordinates[0].StreamOffset == TextureCoordinates[TextureCoordIndex].StreamOffset);
+		check(TextureCoordinates[0].VertexStreamUsage == TextureCoordinates[TextureCoordIndex].VertexStreamUsage);
+	}
+
+	EVertexElementType FirstElementType = TextureCoordinates[0].Type;
+			
+	EVertexElementType UVDoubleWideVertexElementType = VET_None;
+	uint32 DoubleUVSizeInBytes = 0;
+	if (FirstElementType == VET_Float2 || FirstElementType == VET_Float4)
+	{
+		DoubleUVSizeInBytes = sizeof(TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT) * 2;
+		UVDoubleWideVertexElementType = VET_Float4;
+	}
+	else
+	{
+		DoubleUVSizeInBytes = sizeof(TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT) * 2;
+		UVDoubleWideVertexElementType = VET_Half4;
+	}
+			
+	for (int32 CoordinateIndex = 0; CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
+	{
+		Elements.Add(FVertexElement(
+			TexCoordStreamIndex, 
+			DoubleUVSizeInBytes * CoordinateIndex, 
+			UVDoubleWideVertexElementType, 
+			BaseTexCoordAttribute + CoordinateIndex, 
+			TextureCoordinates[0].Stride));
+	}
+}
+
 void FLocalVertexFactory::GetVertexElements(
 	ERHIFeatureLevel::Type FeatureLevel, 
 	EVertexInputStreamType InputStreamType,
@@ -530,23 +602,8 @@ void FLocalVertexFactory::GetVertexElements(
 		if (Data.TextureCoordinates.Num())
 		{
 			const int32 BaseTexCoordAttribute = 4;
-			for (int32 CoordinateIndex = 0; CoordinateIndex < Data.TextureCoordinates.Num(); ++CoordinateIndex)
-			{
-				Elements.Add(AccessStreamComponent(
-					Data.TextureCoordinates[CoordinateIndex],
-					BaseTexCoordAttribute + CoordinateIndex,
-					InOutStreams
-				));
-			}
-
-			for (int32 CoordinateIndex = Data.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
-			{
-				Elements.Add(AccessStreamComponent(
-					Data.TextureCoordinates[Data.TextureCoordinates.Num() - 1],
-					BaseTexCoordAttribute + CoordinateIndex,
-					InOutStreams
-				));
-			}
+			uint8 TexCoordStreamIndex = AddVertexStream(Data.TextureCoordinates[0], InOutStreams);
+			AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, Data.TextureCoordinates, Elements);
 		}
 
 		// TODO: should also check if VFType supports 'SupportsGPUSkinPassThrough'
@@ -557,13 +614,16 @@ void FLocalVertexFactory::GetVertexElements(
 			Elements.Add(AccessStreamComponent(Data.PreSkinPositionComponent.VertexBuffer ? Data.PreSkinPositionComponent : NullComponent, 14, InOutStreams));
 		}
 
-		if (Data.LightMapCoordinateComponent.VertexBuffer)
+		if (IsStaticLightingAllowed())
 		{
-			Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15, InOutStreams));
-		}
-		else if (Data.TextureCoordinates.Num())
-		{
-			Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15, InOutStreams));
+			if (Data.LightMapCoordinateComponent.VertexBuffer)
+			{
+				Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15, InOutStreams));
+			}
+			else if (Data.TextureCoordinates.Num())
+			{
+				Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15, InOutStreams));
+			}
 		}
 	}
 }

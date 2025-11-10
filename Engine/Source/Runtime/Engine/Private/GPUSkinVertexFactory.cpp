@@ -855,45 +855,53 @@ template <GPUSkinBoneInfluenceType BoneInfluenceType>
 void TGPUSkinVertexFactory<BoneInfluenceType>::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	check(VertexInputStreamType == EVertexInputStreamType::Default);
+		
+	uint32 StreamIndex = 0;
 
 	// Position
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, 0, false));
+	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
 
 	// Normals
-	Elements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, 0, false));
-	Elements.Add(FVertexElement(2, 0, VET_PackedNormal, 2, 0, false));
+	Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
+	Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
 	
+	// Texcoords
+	Elements.Add(FVertexElement(StreamIndex, 0, VET_Half4, 5, 0, false));
+	Elements.Add(FVertexElement(StreamIndex, 8, VET_Half4, 6, 0, false));	
+	Elements.Add(FVertexElement(StreamIndex, 16, VET_Half4, 7, 0, false));
+	Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 8, 0, false));
+	
+	// Color
+	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Color, 13, 0, false));
+
 	// Bone data
-	uint32 BaseStreamIndex = 3;
 	if (BoneInfluenceType == UnlimitedBoneInfluence)
 	{
 		// Blend offset count
-		Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_UInt, 3, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 3, 0, false));
 	}
 	else
 	{
-		// Blend indices
-		Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_UByte4, 3, 0, false));
-		Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_UByte4, 14, 0, false));
-
-		// Blend weights
-		Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_UByte4N, 4, 0, false));
-		Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_UByte4N, 15, 0, false));
+		// Blend indices & weight
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_UByte4, 3, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 4, VET_UByte4N, 4, 0, false));
+		
+		// Extra blend indices & weights
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_UByte4, 14, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 4, VET_UByte4N, 15, 0, false));
 	}
 
-	// Texcoords
-	Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_Half4, 5, 0, false));
-	Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_Half4, 6, 0, false));
-
-	// Color
-	Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_Color, 13, 0, false));
-
-	// Attribute ID
-	Elements.Add(FVertexElement(BaseStreamIndex++, 0, VET_UInt, 16, 0, true));
-
 	// Morph blend data
-	Elements.Add(FVertexElement(Elements.Num(), 0, VET_Float3, 9, 0, false));
-	Elements.Add(FVertexElement(Elements.Num(), 0, VET_Float3, 10, 0, false));
+	Elements.Add(FVertexElement(StreamIndex, 0, VET_Float3, 9, 0, false));
+	Elements.Add(FVertexElement(StreamIndex++, 12, VET_Float3, 10, 0, false));
+	
+	// Primitive ID stream
+	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	{
+		// Attribute ID
+		Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 16, 0, true));
+	}
 }
 
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
@@ -911,22 +919,9 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLeve
 	// Texture coordinates
 	if (GPUSkinData.TextureCoordinates.Num())
 	{
-		const uint8 BaseTexCoordAttribute = 5;
-		for (int32 CoordinateIndex = 0; CoordinateIndex < GPUSkinData.TextureCoordinates.Num(); ++CoordinateIndex)
-		{
-			OutElements.Add(AccessStreamComponent(
-				GPUSkinData.TextureCoordinates[CoordinateIndex],
-				BaseTexCoordAttribute + CoordinateIndex, InOutStreams
-			));
-		}
-
-		for (int32 CoordinateIndex = GPUSkinData.TextureCoordinates.Num(); CoordinateIndex < MAX_TEXCOORDS; ++CoordinateIndex)
-		{
-			OutElements.Add(AccessStreamComponent(
-				GPUSkinData.TextureCoordinates[GPUSkinData.TextureCoordinates.Num() - 1],
-				BaseTexCoordAttribute + CoordinateIndex, InOutStreams
-			));
-		}
+		const uint8 BaseTexCoordAttribute = 5;				
+		uint8 TexCoordStreamIndex = AddVertexStream(GPUSkinData.TextureCoordinates[0], InOutStreams);
+		AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, GPUSkinData.TextureCoordinates, OutElements);
 	}
 
 	if (GPUSkinData.ColorComponentsSRV == nullptr)

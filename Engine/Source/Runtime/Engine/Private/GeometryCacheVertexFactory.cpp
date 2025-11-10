@@ -230,24 +230,9 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(
 
 	if (StreamComponentData.TextureCoordinates.Num())
 	{
-		const int32 BaseTexCoordAttribute = 5;
-		for (int32 CoordinateIndex = 0; CoordinateIndex < StreamComponentData.TextureCoordinates.Num(); CoordinateIndex++)
-		{
-			OutElements.Add(AccessStreamComponent(
-				StreamComponentData.TextureCoordinates[CoordinateIndex],
-				BaseTexCoordAttribute + CoordinateIndex, 
-				InOutStreams
-			));
-		}
-
-		for (int32 CoordinateIndex = StreamComponentData.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; CoordinateIndex++)
-		{
-			OutElements.Add(AccessStreamComponent(
-				StreamComponentData.TextureCoordinates[StreamComponentData.TextureCoordinates.Num() - 1],
-				BaseTexCoordAttribute + CoordinateIndex,
-				InOutStreams
-			));
-		}
+		const int32 BaseTexCoordAttribute = 5;	
+		uint8 TexCoordStreamIndex = AddVertexStream(StreamComponentData.TextureCoordinates[0], InOutStreams);
+		AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, StreamComponentData.TextureCoordinates, OutElements);
 	}
 }
 
@@ -278,7 +263,7 @@ void FGeometryCacheVertexVertexFactory::GetPSOPrecacheVertexFetchElements(EVerte
 				OutElements.Add(FVertexElement(4, 0, VET_Float3, 4, sizeof(FVector3f), false));
 				for (int32 CoordinateIndex = 0; CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; CoordinateIndex++)
 				{
-					OutElements.Add(FVertexElement(5 + CoordinateIndex, 0, VET_Float2, 5 + CoordinateIndex, sizeof(FVector2f), false));
+					OutElements.Add(FVertexElement(5 + CoordinateIndex, 0, VET_Half4, 5 + CoordinateIndex, sizeof(FVector2f), false));
 				}
 
 				OutElements.Add(FVertexElement(9, 0, VET_UInt, 13, sizeof(uint32), true));

@@ -795,14 +795,20 @@ protected:
 	template<typename VertexStreamListType>
 	static FVertexElement AccessStreamComponent(const FVertexStreamComponent& Component, uint8 AttributeIndex, VertexStreamListType& InOutStreams)
 	{
+		uint8 StreamIndex = AddVertexStream(Component, InOutStreams);
+		return FVertexElement(StreamIndex, Component.Offset, Component.Type, AttributeIndex, Component.Stride, EnumHasAnyFlags(EVertexStreamUsage::Instancing, Component.VertexStreamUsage));
+	}
+
+	template<typename VertexStreamListType>
+	static uint8 AddVertexStream(const FVertexStreamComponent& Component, VertexStreamListType& InOutStreams)
+	{
 		FVertexStream VertexStream;
 		VertexStream.VertexBuffer = Component.VertexBuffer;
 		VertexStream.Stride = Component.Stride;
 		VertexStream.Offset = Component.StreamOffset;
 		VertexStream.VertexStreamUsage = Component.VertexStreamUsage;
-		return FVertexElement((uint8)InOutStreams.AddUnique(VertexStream), Component.Offset, Component.Type, AttributeIndex, VertexStream.Stride, EnumHasAnyFlags(EVertexStreamUsage::Instancing, VertexStream.VertexStreamUsage));
+		return (uint8)InOutStreams.AddUnique(VertexStream);
 	}
-
 
 	/**
 	 * Initializes the vertex declaration.
@@ -832,7 +838,7 @@ protected:
 	};
 
 	typedef TArray<FVertexStream, TInlineAllocator<8> > FVertexStreamList;
-		
+	
 	/** The vertex streams used to render the factory. */
 	FVertexStreamList Streams;
 	

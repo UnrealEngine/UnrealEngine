@@ -93,37 +93,44 @@ void FGeometryCollectionVertexFactory::ValidateCompiledResult(const FVertexFacto
 
 void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(float)*3u, false));
-
+	uint8 StreamIndex = 0;
+	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
+		
 	if (VertexInputStreamType == EVertexInputStreamType::PositionAndNormalOnly)
 	{
 		// 2-axis TangentBasis components in a single buffer, hence *2u
-		Elements.Add(FVertexElement(1, 0, VET_PackedNormal, 2, sizeof(FPackedNormal)*2u, false));
+		Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
 	}
 
+	// Primitive ID stream
 	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		switch (VertexInputStreamType)
+		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
-		case EVertexInputStreamType::Default:
+			Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 13, 0, true));
+		}
+		else
 		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 13, sizeof(uint32), true));
-			break;
+			Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 1, 0, true));
 		}
-		case EVertexInputStreamType::PositionOnly:
-		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
-			break;
-		}
-		case EVertexInputStreamType::PositionAndNormalOnly:
-		{
-			Elements.Add(FVertexElement(2, 0, VET_UInt, 1, sizeof(uint32), true));
-			break;
-		}
-		default:
-			checkNoEntry();
-		}
+	}
+
+	if (VertexInputStreamType == EVertexInputStreamType::Default && !RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	{
+		// Normals
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
+
+		// Color
+		Elements.Add(FVertexElement(StreamIndex++, 0, VET_Color, 3, 0, false));
+
+		// TexCoords
+		int8 UVStreamIndex = StreamIndex;
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_Half4, 4, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 8, VET_Half4, 5, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 16, VET_Half4, 6, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 7, 0, false));
 	}
 }
 
@@ -204,31 +211,21 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	if (Data.TextureCoordinates.Num())
 	{
-		const int32 BaseTexCoordAttribute = 4;
-		for (int32 CoordinateIndex = 0; CoordinateIndex < Data.TextureCoordinates.Num(); ++CoordinateIndex)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[CoordinateIndex],
-				BaseTexCoordAttribute + CoordinateIndex
-			));
-		}
-
-		for (int32 CoordinateIndex = Data.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[Data.TextureCoordinates.Num() - 1],
-				BaseTexCoordAttribute + CoordinateIndex
-			));
-		}
+		const int32 BaseTexCoordAttribute = 4;			
+		uint8 TexCoordStreamIndex = AddVertexStream(Data.TextureCoordinates[0], Streams);
+		AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, Data.TextureCoordinates, Elements);
 	}
 
-	if (Data.LightMapCoordinateComponent.VertexBuffer)
+	if (IsStaticLightingAllowed())
 	{
-		Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15));
-	}
-	else if (Data.TextureCoordinates.Num())
-	{
-		Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15));
+		if (Data.LightMapCoordinateComponent.VertexBuffer)
+		{
+			Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15));
+		}
+		else if (Data.TextureCoordinates.Num())
+		{
+			Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15));
+		}
 	}
 
 	check(Streams.Num() > 0);
