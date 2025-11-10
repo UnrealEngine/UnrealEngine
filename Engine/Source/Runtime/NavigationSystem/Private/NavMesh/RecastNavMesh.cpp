@@ -1186,9 +1186,11 @@ void ARecastNavMesh::SerializeRecastNavMesh(FArchive& Ar, FPImplRecastNavMesh*& 
 void ARecastNavMesh::Serialize( FArchive& Ar )
 {
 	UE_LOG(LogNavigation, Verbose, TEXT("%hs %s '%s'"), __FUNCTION__,
-		Ar.IsLoading() ? TEXT("IsLoading") : (Ar.IsSaving() ? TEXT("IsSaving") : TEXT("-")),
+		Ar.IsLoading() ? TEXT("'loading'") :
+			(Ar.IsSaving() ? TEXT("'saving'") :
+				(Ar.IsTransacting() ? TEXT("'transacting'") : TEXT("'unknown'"))),
 		*GetFullNameSafe(this));
-	
+
 	Super::Serialize(Ar);
 
 	Ar << NavMeshVersion;

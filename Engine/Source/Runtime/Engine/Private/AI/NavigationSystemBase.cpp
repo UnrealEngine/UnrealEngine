@@ -11,7 +11,6 @@
 #include "AI/Navigation/NavRelevantInterface.h"
 #include "AI/Navigation/NavigationElement.h"
 
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationSystemBase)
 
 DEFINE_LOG_CATEGORY(LogNavigation);
@@ -20,9 +19,6 @@ DEFINE_LOG_CATEGORY(LogNavigationHistory);
 DEFINE_LOG_CATEGORY(LogNavInvokers);
 DEFINE_LOG_CATEGORY(LogNavLink);
 DEFINE_LOG_CATEGORY(LogAStar);
-
-#if !UE_BUILD_SHIPPING
-#endif // !UE_BUILD_SHIPPING
 
 namespace FNavigationSystem
 {

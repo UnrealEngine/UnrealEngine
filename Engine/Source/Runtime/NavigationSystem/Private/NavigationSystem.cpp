@@ -4898,6 +4898,11 @@ void UNavigationSystemV1::RebuildAll(bool bIsLoadTime)
 #endif
 			NavData->RebuildAll();
 		}
+		else if (NavData)
+		{
+			UE_LOG(LogNavigationDataBuild, Verbose, TEXT("   RebuildAll skipped.  bIsLoadTime=%s, NavData->NeedsRebuildOnLoad()=%s, bIsInGame=%s, NavData->SupportsRuntimeGeneration()=%s, BuildBounds.IsValid=%s"),
+				*LexToString(bIsLoadTime), *LexToString(NavData->NeedsRebuildOnLoad()), *LexToString(bIsInGame), *LexToString(NavData->SupportsRuntimeGeneration()), *LexToString(BuildBounds.IsValid));
+		}
 	}
 }
 
