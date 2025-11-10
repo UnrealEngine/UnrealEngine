@@ -13,6 +13,8 @@
 
 #include "IOS/IOSAppDelegate.h"
 
+#include "BuildSettings.h"
+
 static bool GBackgroundHttpUseExistingNonResumableTasks = true;
 static FAutoConsoleVariableRef CVarBackgroundHttpUseExistingNonResumableTasks(
 	TEXT("ios.BackgroundHttp.bUseExistingNonResumableTasks"),
@@ -692,9 +694,12 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 		const FString TaskURL(URL.absoluteString);
 		const FString& TempFileName = HelperRef->FindOrAddTempFilenameMappingForURL(TaskURL, RequestID);
 		const FString& DestinationPath = HelperRef->GetFullPathOfTempFilename(TempFileName);
-
+		
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		const FString ConvertedPath = PlatformFile.ConvertToAbsolutePathForExternalAppForWrite(*DestinationPath);
+
+		const FString DestinationDir = FPaths::GetPath(ConvertedPath);
+		PlatformFile.CreateDirectory(*DestinationDir);
 
 		return ConvertedPath.GetNSString();
 	}
@@ -2043,3 +2048,28 @@ void FBackgroundURLSessionHandler::GetDownloadDebugText(const uint64 DownloadId,
 	}
 }
 #endif
+
+void FBackgroundURLSessionHandler::CleanupOldTempDownloads()
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	const FString TempPath = FBackgroundHttpFileHashHelper::GetTemporaryRootPath();
+	UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: cleaning up %s"), *TempPath);
+	if (PlatformFile.DirectoryExists(*TempPath)) 
+	{
+		const FString BranchName = BuildSettings::GetBranchName();
+		UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: keeping directory: %s"), *BranchName);
+		PlatformFile.IterateDirectory(*TempPath, [&BranchName, &PlatformFile](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool {
+			UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: considering: %s | %d"), FilenameOrDirectory, (int)bIsDirectory);
+			if (bIsDirectory)
+			{
+				const FString DirectoryName = FPaths::GetCleanFilename(FilenameOrDirectory);
+				if (DirectoryName != TEXT("URLMap") && DirectoryName != BranchName)
+				{
+					UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: deleting: %s"), FilenameOrDirectory);
+					PlatformFile.DeleteDirectoryRecursively(FilenameOrDirectory);
+				}
+			}
+			return true;
+		});
+	}
+}

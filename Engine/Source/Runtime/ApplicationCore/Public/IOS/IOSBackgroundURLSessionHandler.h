@@ -133,4 +133,7 @@ public:
 #if !UE_BUILD_SHIPPING
 	static void GetDownloadDebugText(const uint64 DownloadId, TArray<FString>& Output);
 #endif
+	
+	// Cleans up temp downloads placed in any subdirectory other than the current build one's
+	static void CleanupOldTempDownloads();
 };

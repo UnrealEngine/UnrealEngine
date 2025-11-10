@@ -97,7 +97,7 @@ FString FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(const FString& 
 {
 	// don't take lock here, as other methods taking lock call it
 	FString FullFileName = FPaths::SetExtension(FPaths::GetCleanFilename(TempFilename), GetTempFileExtension());
-#if PLATFORM_ANDROID
+#if PLATFORM_ANDROID || PLATFORM_IOS
 	FullFileName = FPaths::Combine(BuildSettings::GetBranchName(), FullFileName);
 #endif
 	return FPaths::Combine(GetTemporaryRootPath(), FullFileName);
