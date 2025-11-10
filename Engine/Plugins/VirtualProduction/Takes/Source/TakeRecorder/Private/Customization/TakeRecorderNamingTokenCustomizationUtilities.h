@@ -62,7 +62,7 @@ namespace UE::TakeRecorder::NamingTokens
 				}
 				return Value;
 			})
-			.OnTextCommitted_Lambda([InPropertyHandle](const FText& InText, ETextCommit::Type InCommitType)
+			.OnTextChanged_Lambda([InPropertyHandle](const FText& InText)
 			{
 				if (InPropertyHandle.IsValid())
 				{
