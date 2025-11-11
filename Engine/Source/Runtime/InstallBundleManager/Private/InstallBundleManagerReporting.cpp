@@ -435,7 +435,6 @@ void FInstallManagerBundleReportCache::SetReport(FInstallManagerBundleReport New
 	InstallBundleUtil::StartInstallBundleAsyncIOTask(AsyncTasks,
 		[this, TargetReport = Report]()
 		{
-			UE_LOG(LogInstallBundleManager, Display, TEXT("Writing InstallManagerBundleReportCache: %s"), *ReportFilename);
 			const bool bSuccess = FFileHelper::SaveStringToFile(TargetReport.ToJson(), *ReportFilename);
 			return ensureAlwaysMsgf(bSuccess, TEXT("Error saving JSON output for InstallManagerBundleReportCache: %s"), *ReportFilename);
 		},
