@@ -392,6 +392,7 @@ public:
 	void ScrollAtPosY(float ScrollPosY);
 	void BringIntoViewY(float InTopY, float InBottomY);
 	void BringScrollableTrackIntoView(const FBaseTimingTrack& Track);
+	void BringScrollableTrackIntoViewDelayed(TSharedPtr<FBaseTimingTrack> Track, int32 LaneDepth = -1);
 	void ScrollAtTime(double StartTime);
 	void CenterOnTimeInterval(double IntervalStartTime, double IntervalDuration);
 	void ZoomOnTimeInterval(double IntervalStartTime, double IntervalDuration);
@@ -741,6 +742,11 @@ protected:
 
 	TSharedPtr<FBaseTimingTrack> SelectedTrack;
 	TSharedPtr<const ITimingEvent> SelectedEvent;
+
+	TSharedPtr<FBaseTimingTrack> DelayedVisibleTrack;
+	int32 DelayedVisibleTrackLaneDepth = -1;
+	float DelayedVisibleTrackLastScrollHeight = 0.0f;
+	int32 DelayedVisibleTrackCounter = 0;
 
 	TSharedPtr<ITimingEventFilter> TimingEventFilter;
 
