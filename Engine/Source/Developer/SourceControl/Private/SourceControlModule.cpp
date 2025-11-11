@@ -289,8 +289,12 @@ void FSourceControlModule::Tick()
 		// don't allow background status updates when temporarily disabled for login
 		if (TemporarilyDisabledCount == 0)
 		{
+			// determine delay before processing pending requests
+			const int32 Delay = SourceControlCVars::CVarSourceControlIntervalBatchStatusUpdate.GetValueOnGameThread();
+
 			// check for any pending dispatches
-			if (PendingStatusUpdateFiles.Num() > 0)
+			const FDateTime Now = FDateTime::UtcNow();
+			if ((PendingStatusUpdateFiles.Num() > 0) && (PendingStatusUpdateQueuedTime + FTimespan::FromSeconds(Delay) < Now))
 			{
 				// get batch size
 				const int32 MaxStatusDispatchesPerRequest = GetSourceControlFileStatusMonitor().GetMaxFilePerRequestPolicy();
@@ -361,6 +365,7 @@ void FSourceControlModule::QueueStatusUpdate(const FString& InFilename)
 			if (TimeSinceLastUpdate > SourceControlConstants::StateRefreshInterval)
 			{
 				PendingStatusUpdateFiles.AddUnique(InFilename);
+				PendingStatusUpdateQueuedTime = FDateTime::UtcNow();
 			}
 		}
 	}

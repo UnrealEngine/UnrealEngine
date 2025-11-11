@@ -156,6 +156,9 @@ private:
 	/** Files pending a status update */
 	TArray<FString> PendingStatusUpdateFiles;
 
+	/** Time last status update got queued */
+	FDateTime PendingStatusUpdateQueuedTime;
+
 	/** Flag to disable source control - used temporarily when login is in progress */
 	uint8 TemporarilyDisabledCount;
 
