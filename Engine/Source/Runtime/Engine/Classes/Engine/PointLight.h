@@ -24,13 +24,13 @@ class APointLight : public ALight
 
 #if WITH_EDITOR
 	//~ Begin AActor Interface.
-	virtual void EditorApplyScale(const FVector& DeltaScale, const FVector* PivotLocation, bool bAltDown, bool bShiftDown, bool bCtrlDown) override;
+	ENGINE_API virtual void EditorApplyScale(const FVector& DeltaScale, const FVector* PivotLocation, bool bAltDown, bool bShiftDown, bool bCtrlDown) override;
 	//~ End AActor Interface.
 #endif
 
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
-	virtual void LoadedFromAnotherClass(const FName& OldClassName) override;
+	ENGINE_API virtual void LoadedFromAnotherClass(const FName& OldClassName) override;
 #endif
 	//~ End UObject Interface.
 };
