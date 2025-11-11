@@ -17,6 +17,7 @@
 #include "HAL/PlatformMath.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 #if WITH_EDITOR
 #include "Settings/LevelEditorPlaySettings.h"
@@ -389,9 +390,29 @@ bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
 	if (bConnected)
 	{
 		OnClientConnected.Broadcast(Client);
+		UE_NET_TRACE_UPDATE_INSTANCE(Client.GetNetDriver()->GetNetTraceId(), false, *Description);
 	}
 
 	return bConnected;
+}
+
+void FTestWorlds::SetDescription(const FString& InDescription)
+{
+	Description = InDescription;
+
+#if UE_NET_TRACE_ENABLED
+	if (Server.GetNetDriver())
+	{
+		UE_NET_TRACE_UPDATE_INSTANCE(Server.GetNetDriver()->GetNetTraceId(), true, *Description);
+	}
+	for (FTestWorldInstance& ClientIt : Clients)
+	{
+		if (ClientIt.GetNetDriver())
+		{
+			UE_NET_TRACE_UPDATE_INSTANCE(ClientIt.GetNetDriver()->GetNetTraceId(), false, *Description);
+		}
+	}
+#endif
 }
 
 void FTestWorlds::TickAll(int32 NumTicks)
@@ -585,7 +606,7 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 			return nullptr;
 		}
 
-		return ClientContext.IrisRepBridge->GetReplicatedObject(NetHandle);
+		return ClientContext.IrisRepBridge ? ClientContext.IrisRepBridge->GetReplicatedObject(NetHandle) : nullptr;
 	}
 	else
 	{

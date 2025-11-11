@@ -199,6 +199,9 @@ struct FTestWorlds
 
 	ENGINE_API ~FTestWorlds();
 
+	ENGINE_API void SetDescription(const FString& Description);
+	FString GetDescription() const { return Description; }
+
 	ENGINE_API void SetTickInSeconds(float TickInSeconds);
 	float GetTickDeltaSeconds() const { return TickDeltaSeconds; }
 	
@@ -296,6 +299,9 @@ private:
 
 	// Restore GWorld and other PIE settings
 	FScopedNetTestPIERestoration PIERestoration;
+
+	// Testworld description.
+	FString Description;
 };
 
 //------------------------------------------------------------------------
