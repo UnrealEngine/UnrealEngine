@@ -111,10 +111,6 @@ static FAutoConsoleVariableRef CVarReplicationWriterCannotSendWarningInterval(TE
 static bool bAllowSendStateWithEndReplicationForSubObjects = false;
 static FAutoConsoleVariableRef CvarAllowSendStateWithEndReplicationForSubObjects(TEXT("net.Iris.AllowSendStateWithEndReplicationForSubObjects"), bAllowSendStateWithEndReplicationForSubObjects, TEXT("Allow state to be sent together with subobject destroy. Default is false. Cannot be true if net.Iris.ImmediateDispatchEndReplicationForSubObjects is true."));
 
-// net.Iris.ReplicationWriter.ScheduleCreationDependenciesFirst
-static bool bScheduleCreationDependenciesFirst = false;
-static FAutoConsoleVariableRef CVarScheduleCreationDependenciesFirst(TEXT("net.Iris.ReplicationWriter.ScheduleCreationDependenciesFirst"), bScheduleCreationDependenciesFirst, TEXT("If enabled we will schedule an objects creation dependencies before the object if they are not confirmed as created."));
-
 // Drop unsent ordered unreliable attachments at the end of the tick, 
 // -1 = Allow them to be queued for next tick, 
 // 0  = Always drop at the end of the tick
@@ -3090,8 +3086,6 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectInBatch(FN
 			const bool bIsDependentInitialState = IsInitialState(GetReplicationInfo(DependentInternalIndex).GetState());
 			if (bIsDependentInitialState && !WriteContext.ObjectsWrittenThisPacket.GetBit(DependentInternalIndex))
 			{
-				UE_NET_TRACE_SCOPE(DependentObjectData, *Context.GetBitStreamWriter(), Context.GetTraceCollector(), ENetTraceVerbosity::VeryVerbose);
-
 				OutBatchInfo.ParentInternalIndex = DependentInternalIndex;
 				EWriteObjectStatus DependentObjectWriteStatus = WriteObjectInBatch(Context, DependentInternalIndex, WriteObjectTraits, OutBatchInfo);
 				if (!IsWriteObjectSuccess(DependentObjectWriteStatus))
@@ -3765,7 +3759,7 @@ uint32 FReplicationWriter::WriteObjects(FNetSerializationContext& Context)
 				checkSlow(InternalIndex != ObjectIndexForOOBAttachment);
 
 				// If the object has creation dependencies we will schedule unsent creation dependencies before we try to send the object again.
-				const bool bAppendCreationDependencies = bScheduleCreationDependenciesFirst;
+				const bool bAppendCreationDependencies = UE::Net::IsSchedulingCreationDependenciesFirst();
 				const EWriteStatus Status = SendObjectFunction(InternalIndex, bAppendCreationDependencies);
 				
 				if (Status == EWriteStatus::Abort)

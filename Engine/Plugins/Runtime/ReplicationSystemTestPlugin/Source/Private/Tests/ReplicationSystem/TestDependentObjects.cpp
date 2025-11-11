@@ -951,7 +951,7 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectSche
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreationDependencyCreationOrder)
 {
 	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::VeryVerbose);
-	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.Iris.ReplicationWriter.ScheduleCreationDependenciesFirst"), true);
+	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.Iris.ScheduleCreationDependenciesFirst"), true);
 
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -1009,7 +1009,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreationDepen
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedCreationDependenciesCreationOrder)
 {
 	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::VeryVerbose);
-	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.Iris.ReplicationWriter.ScheduleCreationDependenciesFirst"), true);
+	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.Iris.ScheduleCreationDependenciesFirst"), true);
 
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();

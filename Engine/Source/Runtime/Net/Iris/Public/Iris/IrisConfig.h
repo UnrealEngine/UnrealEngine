@@ -19,6 +19,10 @@ IRISCORE_API void SetUseIrisReplication(bool EnableIrisReplication);
 /** Returns what replication sytem was set to be used by the cmdline. Returns Default when the command line was not set. */
 IRISCORE_API EReplicationSystem GetUseIrisReplicationCmdlineValue();
 
+/** Returns if we are scheduling creation dependencies before dependent objects */
+UE_EXPERIMENTAL(5.7, "Experimental and subject for removal.")
+IRISCORE_API bool IsSchedulingCreationDependenciesFirst();
+
 }
 
 /* NetBitStreamReader/Writer validation support */

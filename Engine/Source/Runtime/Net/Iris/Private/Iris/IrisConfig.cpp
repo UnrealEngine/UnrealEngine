@@ -9,17 +9,25 @@
 namespace UE::Net
 {
 
-static int32 CVarUseIrisReplication = 0;
-static FAutoConsoleVariableRef CVarUseIrisReplicationRef(TEXT("net.Iris.UseIrisReplication"), CVarUseIrisReplication, TEXT("Enables Iris replication system. 0 will fallback to legacy replicationsystem."), ECVF_Default );
+namespace Private::CVars
+{
+
+static int32 GUseIrisReplication = 0;
+static FAutoConsoleVariableRef CVarUseIrisReplicationRef(TEXT("net.Iris.UseIrisReplication"), GUseIrisReplication, TEXT("Enables Iris replication system. 0 will fallback to legacy replicationsystem."), ECVF_Default );
+
+static bool bScheduleCreationDependenciesFirst = false;
+static FAutoConsoleVariableRef CVarScheduleCreationDependenciesFirst(TEXT("net.Iris.ScheduleCreationDependenciesFirst"), bScheduleCreationDependenciesFirst, TEXT("If enabled we will schedule an objects creation dependencies before the object if they are not confirmed as created."));
+
+}
 
 bool ShouldUseIrisReplication()
 {
-	return CVarUseIrisReplication > 0;
+	return Private::CVars::GUseIrisReplication > 0;
 }
 
 void SetUseIrisReplication(bool EnableIrisReplication)
 {
-	CVarUseIrisReplication = EnableIrisReplication ? 1 : 0;
+	Private::CVars::GUseIrisReplication = EnableIrisReplication ? 1 : 0;
 }
 
 EReplicationSystem GetUseIrisReplicationCmdlineValue()
@@ -33,6 +41,11 @@ EReplicationSystem GetUseIrisReplicationCmdlineValue()
 
 	// Use the default engine value
 	return EReplicationSystem::Default;
+}
+
+bool IsSchedulingCreationDependenciesFirst()
+{
+	return Private::CVars::bScheduleCreationDependenciesFirst;
 }
 
 }
