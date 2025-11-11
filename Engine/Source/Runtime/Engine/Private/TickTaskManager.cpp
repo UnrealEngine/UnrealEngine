@@ -2387,7 +2387,7 @@ FTickFunction::FInternalData::FInternalData()
 	, TaskPointer(nullptr)
 	, Next(nullptr)
 	, RelativeTickCooldown(0.f)
-	, LastTickGameTimeSeconds(-1.f)
+	, LastTickGameTimeSeconds(-1.0)
 	, TickTaskLevel(nullptr)
 {
 }
@@ -2451,7 +2451,7 @@ void FTickFunction::SetTickFunctionEnable(bool bInEnabled)
 
 		if (TickState == ETickState::Disabled)
 		{
-			InternalData->LastTickGameTimeSeconds = -1.f;
+			InternalData->LastTickGameTimeSeconds = -1.0;
 		}
 	}
 	else
@@ -2828,14 +2828,14 @@ float FTickFunction::CalculateDeltaTime(float DeltaTime, const UWorld* TickingWo
 	{
 		// No tick interval. Return the world delta seconds, and make sure to mark that
 		// we're not tracking last-tick-time for this object.
-		InternalData->LastTickGameTimeSeconds = -1.f;
+		InternalData->LastTickGameTimeSeconds = -1.0;
 	}
 	else
 	{
 		// We've got a tick interval. Mark last-tick-time. If we already had last-tick-time, return
 		// the time since then; otherwise, return the world delta seconds.
-		const float CurrentWorldTime = (bTickEvenWhenPaused ? TickingWorld->GetUnpausedTimeSeconds() : TickingWorld->GetTimeSeconds());
-		if (InternalData->LastTickGameTimeSeconds >= 0.f)
+		const double CurrentWorldTime = (bTickEvenWhenPaused ? TickingWorld->GetUnpausedTimeSeconds() : TickingWorld->GetTimeSeconds());
+		if (InternalData->LastTickGameTimeSeconds >= 0.0)
 		{
 			DeltaTime = CurrentWorldTime - InternalData->LastTickGameTimeSeconds;
 		}

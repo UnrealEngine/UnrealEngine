@@ -309,7 +309,7 @@ private:
 		 * The last world game time at which we were ticked. Game time used is dependent on bTickEvenWhenPaused
 		 * Valid only if we've been ticked at least once since having a tick interval; otherwise set to -1.f
 		 **/
-		float LastTickGameTimeSeconds;
+		double LastTickGameTimeSeconds;
 
 		/** Back pointer to the FTickTaskLevel containing this tick function if it is registered **/
 		class FTickTaskLevel*						TickTaskLevel;
@@ -421,8 +421,8 @@ public:
 	 * For actively registered tick functions with an interval, return the last time it ticked.
 	 * For unregistered or non-interval functions it will return -1;
 	 */
-	float GetLastTickGameTime() const { return (InternalData ? InternalData->LastTickGameTimeSeconds : -1.f); }
-	 
+	double GetLastTickGameTime() const { return (InternalData ? InternalData->LastTickGameTimeSeconds : -1.0); }
+
 	/** 
 	 * Correctly call ExecuteTick on a nested function, and will set the completion event properly for the duration of the tick function
 	 * @param DeltaTime - frame time to advance, in seconds
