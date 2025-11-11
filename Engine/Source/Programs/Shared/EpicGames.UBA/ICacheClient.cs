@@ -32,11 +32,9 @@ namespace EpicGames.UBA
 		public abstract void Disconnect();
 
 		/// <summary>
-		/// Register path with string that will be hashed. All files under this path will be ignored and instead refer to this path hash
+		/// Traverse all path hashes that have been registered and add them to the cache server. Note, this should be done just before processing actions
 		/// </summary>
-		/// <param name="path">Path that will represent all files under that path</param>
-		/// <param name="hash">String that is unique to the content of data under path</param>
-		public abstract bool RegisterPathHash(string path, string hash);
+		public abstract void PopulatePathHashes();
 
 		/// <summary>
 		/// Write to cache

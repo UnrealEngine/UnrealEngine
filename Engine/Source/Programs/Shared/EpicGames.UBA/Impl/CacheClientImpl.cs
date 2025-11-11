@@ -96,11 +96,6 @@ namespace EpicGames.UBA.Impl
 				return false;
 			}
 
-			foreach (KeyValuePair<string, string> item in Utils.PathHashes)
-			{
-				CacheClient_RegisterPathHash(_handle, item.Key, item.Value);
-			}
-
 			if (desiredConnectionCount > 1)
 			{
 				_connectingTasks = new();
@@ -126,9 +121,12 @@ namespace EpicGames.UBA.Impl
 			CacheClient_Disconnect(_handle);
 		}
 
-		public bool RegisterPathHash(string path, string hash)
+		public void PopulatePathHashes()
 		{
-			return CacheClient_RegisterPathHash(_handle, path, hash) != 0;
+			foreach (KeyValuePair<string, string> item in Utils.PathHashes)
+			{
+				CacheClient_RegisterPathHash(_handle, item.Key, item.Value);
+			}
 		}
 
 		public bool WriteToCache(uint bucket, nint processHandle, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize)

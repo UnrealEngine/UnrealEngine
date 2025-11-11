@@ -927,6 +927,12 @@ namespace UnrealBuildTool
 				return ProcessFinishedResponse.None;
 			});
 
+
+			foreach (ICacheClient client in cache)
+			{
+				client.PopulatePathHashes();
+			}
+
 			scheduler.Start();
 
 			ConsoleCancelEventHandler? cancelHandler = null;
