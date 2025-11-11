@@ -373,7 +373,11 @@ public:
 		check(FindResult->ActivePSOPrecacheRequests.IsEmpty());
 		FindResult->ActivePSOPrecacheRequests = PrecacheRequestResults;
 #if PSO_PRECACHING_TRACKING
+		// TODO: remove PSOPrecachaData from FPrecacheData because it's stored already in the tracked data
+		// 	     but need to be sure that every material name is unique then.
+		// 		 Currently checked by pointer of material and not just name - but pointer can't be stored for tracked because material could be deleted already
 		FindResult->PSOPrecachaData = PrecacheData;
+		AddTrackedMaterialData(Params, PrecacheData);
 #endif
 
 		// update the state
@@ -535,6 +539,142 @@ public:
 		return FindResult->PSOPrecachaData;
 	}
 
+	void DumpPSOPrecacheMaterialStats()
+	{		
+		FRWScopeLock ReadLock(RWLock, SLT_ReadOnly);
+
+		EShadingPath ShadingPath = GetFeatureLevelShadingPath(GMaxRHIFeatureLevel);
+
+		struct FEntry
+		{
+			FString MaterialName;
+			FString VertexFactoryName;
+			FString PassName;
+			uint32 CustomDefaultDeclarationPSOPrecacheHash;
+			FPSOPrecacheParams PrecachePSOParams;
+			bool bUsed;
+			bool bGraphics;
+			bool bRequired;
+			uint64 PSOPrecacheHash;
+			float PSOCompilationTime;
+		};
+
+		TArray<FPSOPrecacheParams> AllPSOPrecacheParams;
+		TArray<FRHIVertexDeclaration*> AllCustomVertexDeclerations;
+		TArray<FEntry> Entries;
+		for (auto Iter : TrackingMaterialPSORequestData)
+		{
+			uint64 PSOPrecacheHash = Iter.Key;
+			const FTrackingMaterialPSOPrecacheParams& PrecacheParams = Iter.Value;
+				
+			bool bUsed = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().IsUsed(PSOPrecacheHash);
+			const TCHAR* PassName = FPSOCollectorCreateManager::GetName(ShadingPath, PrecacheParams.PSOCollectorIndex);
+			uint64 PSOCompilationTime = PipelineStateCache::GetPrecachePSOCompilationTime(PrecacheParams.bGraphics, PSOPrecacheHash);
+								
+			FEntry& NewEntry = Entries.AddDefaulted_GetRef();
+			NewEntry.MaterialName = PrecacheParams.MaterialName;
+			NewEntry.VertexFactoryName = PrecacheParams.VertexFactoryData.VertexFactoryType ? PrecacheParams.VertexFactoryData.VertexFactoryType->GetName() : TEXT("None");
+			NewEntry.PassName = PassName != nullptr ? PassName : TEXT("None");
+			NewEntry.CustomDefaultDeclarationPSOPrecacheHash = PrecacheParams.VertexFactoryData.CustomDefaultVertexDeclaration != nullptr ? PrecacheParams.VertexFactoryData.CustomDefaultVertexDeclaration->GetPrecachePSOHash() : 0;
+			NewEntry.PrecachePSOParams = PrecacheParams.PrecachePSOParams;
+			NewEntry.bUsed = bUsed;
+			NewEntry.bGraphics = PrecacheParams.bGraphics;
+			NewEntry.bRequired = PrecacheParams.bRequired;
+			NewEntry.PSOPrecacheHash = PSOPrecacheHash;
+			NewEntry.PSOCompilationTime = FPlatformTime::ToMilliseconds64(PSOCompilationTime);
+
+			AllPSOPrecacheParams.AddUnique(PrecacheParams.PrecachePSOParams);
+			AllCustomVertexDeclerations.AddUnique(PrecacheParams.VertexFactoryData.CustomDefaultVertexDeclaration);
+		}
+
+		Algo::Sort(Entries, [](FEntry& LHS, FEntry& RHS)
+		   {
+			   if (LHS.MaterialName != RHS.MaterialName)
+			   {
+				   return LHS.MaterialName < RHS.MaterialName;
+			   }
+			   
+			   if (LHS.VertexFactoryName != RHS.VertexFactoryName)
+			   {
+				   return LHS.VertexFactoryName < RHS.VertexFactoryName;
+			   }
+			   
+			   if (LHS.PassName != RHS.PassName)
+			   {
+				   return LHS.PassName < RHS.PassName;
+			   }
+		
+			   return LHS.PrecachePSOParams.Data < RHS.PrecachePSOParams.Data;
+		   });
+
+		{
+			const FString Filename = FString::Printf(TEXT("%sPSOPrecacheMaterialStats-%s.csv"), *FPaths::ProfilingDir(), *FDateTime::Now().ToString());
+			FArchive* CSVFile = IFileManager::Get().CreateFileWriter(*Filename, FILEWRITE_AllowRead);
+			if (CSVFile != nullptr)
+			{
+				FString Header(TEXT("Material,VertexFactory,MeshPass,PrecachePSOParams,Used,Type,Required,PSOCompilationTime,CustomVertexDeclarationHash,PSOPrecacheHash\n"));
+				CSVFile->Serialize(TCHAR_TO_ANSI(*Header), Header.Len());
+				for (FEntry Entry : Entries)
+				{
+					FString Row = FString::Printf(TEXT("%s,%s,%s,%d,%s,%s,%s,%.2f,%x,%llx\n"),
+												  *Entry.MaterialName,
+												  *Entry.VertexFactoryName,
+												  *Entry.PassName,
+												  Entry.PrecachePSOParams.Data,
+												  Entry.bUsed ? TEXT("Used") : TEXT("NotUsed"),
+												  Entry.bGraphics ? TEXT("Graphics") : TEXT("Compute"),
+												  Entry.bRequired ? TEXT("Yes") : TEXT("No"),
+												  Entry.PSOCompilationTime,
+												  Entry.CustomDefaultDeclarationPSOPrecacheHash,
+												  Entry.PSOPrecacheHash);
+					CSVFile->Serialize(TCHAR_TO_ANSI(*Row), Row.Len());
+				}
+			}
+			delete CSVFile;
+			CSVFile = nullptr;
+		}
+
+		{
+			const FString Filename = FString::Printf(TEXT("%sPSOPrecacheCustomVertexDeclarations-%s.log"), *FPaths::ProfilingDir(), *FDateTime::Now().ToString());
+			FArchive* CSVFile = IFileManager::Get().CreateFileWriter(*Filename, FILEWRITE_AllowRead);
+			if (CSVFile != nullptr)
+			{				
+				for (FRHIVertexDeclaration* VertexDeclaration : AllCustomVertexDeclerations)
+				{
+					if (VertexDeclaration == nullptr)
+					{
+						continue;
+					}
+
+					FStringBuilderBase StringBuilder;
+					StringBuilder.Appendf(TEXT("VertexDeclaration: %x\n"), VertexDeclaration->GetPrecachePSOHash());
+			
+					FVertexDeclarationElementList Elements;
+					if (VertexDeclaration->GetInitializer(Elements))
+					{
+						for (FVertexElement& VertexElememt : Elements)
+						{
+							StringBuilder.Appendf(TEXT("\tStreamIndex: %2d - Offset: %4d - Type: %2d - AttributeIndex: %2d - Stride: %4d - UseInstanceIndex: %d\n"),
+												  VertexElememt.StreamIndex,
+												  VertexElememt.Offset,
+												  VertexElememt.Type.GetValue(),
+												  VertexElememt.AttributeIndex,
+												  VertexElememt.Stride,
+												  VertexElememt.bUseInstanceIndex);
+						}
+					}
+					StringBuilder.Append(TEXT("\n\n"));
+
+					FString Row = StringBuilder.ToString();
+					CSVFile->Serialize(TCHAR_TO_ANSI(*Row), Row.Len());
+				}
+			}
+			
+			delete CSVFile;
+			CSVFile = nullptr;
+		}
+	}
+
 #endif // PSO_PRECACHING_TRACKING
 
 private:
@@ -610,6 +750,50 @@ private:
 	TArray<FMaterialPSOPrecacheParams> MaterialPSORequests;	
 	TMap<FMaterialPSOPrecacheParams, FPrecacheData> MaterialPSORequestData;
 	uint32 LifecycleID = 0; //< ID to check current outstanding requests are still valid - incremented on re-precache of all current requests
+
+#if PSO_PRECACHING_TRACKING
+
+	void AddTrackedMaterialData(const FMaterialPSOPrecacheParams& InParams, const FPSOPrecacheDataArray& PrecacheDataArray)
+	{
+		for (const FPSOPrecacheData& PrecacheData : PrecacheDataArray)
+		{
+			// Track single entry for each PSO
+			uint64 PSOPrecacheHash = 0; 
+			if (PrecacheData.Type == FPSOPrecacheData::EType::Graphics)
+			{
+				PSOPrecacheHash = PSOCollectorStats::GetPSOPrecacheHash(PrecacheData.GraphicsPSOInitializer);
+			}
+			else
+			{
+				PSOPrecacheHash = PSOCollectorStats::GetPSOPrecacheHash(*PrecacheData.ComputeShader);
+			}
+
+			if (!TrackingMaterialPSORequestData.Contains(PSOPrecacheHash))
+			{				
+				FTrackingMaterialPSOPrecacheParams TrackingParams;
+				TrackingParams.MaterialName = InParams.Material->GetAssetName();
+				TrackingParams.VertexFactoryData = InParams.VertexFactoryData;
+				TrackingParams.PrecachePSOParams = InParams.PrecachePSOParams;
+				TrackingParams.PSOCollectorIndex = PrecacheData.PSOCollectorIndex;
+				TrackingParams.bGraphics = PrecacheData.Type == FPSOPrecacheData::EType::Graphics;
+				TrackingParams.bRequired = PrecacheData.bRequired;
+
+				TrackingMaterialPSORequestData.Add(PSOPrecacheHash, TrackingParams);
+			}
+		}
+	}
+	
+	struct FTrackingMaterialPSOPrecacheParams
+	{
+		FString MaterialName;
+		FPSOPrecacheVertexFactoryData VertexFactoryData;
+		FPSOPrecacheParams PrecachePSOParams;
+		int32 PSOCollectorIndex : 30;
+		bool bGraphics : 1;
+		bool bRequired : 1;
+	};
+	TMap<uint64, FTrackingMaterialPSOPrecacheParams> TrackingMaterialPSORequestData;
+#endif
 };
 
 // The global request manager - only used locally in a few global function to precache, release or boost PSO precache requests
@@ -851,6 +1035,19 @@ FPSOPrecacheDataArray GetMaterialPSOPrecacheData(FMaterialPSOPrecacheRequestID R
 	return GMaterialPSORequestManager.GetMaterialPSOPrecacheData(RequestID);
 }
 
+void DumpPSOPrecacheMaterialStats()
+{		
+	GMaterialPSORequestManager.DumpPSOPrecacheMaterialStats();
+}
+
+static FAutoConsoleCommand GDumpPSOPrecacheMaterialStatsCmd(
+	TEXT("r.PSOPrecache.DumpMaterialStats"),
+	TEXT("Dumps all currently collected material based PSO precache data to csv file"),
+	FConsoleCommandWithArgsDelegate::CreateStatic([](const TArray<FString>& Args)
+{		
+	DumpPSOPrecacheMaterialStats();
+}));
+
 #else
 
 FMaterialPSOPrecacheParams GetMaterialPSOPrecacheParams(FMaterialPSOPrecacheRequestID RequestID)
@@ -863,5 +1060,9 @@ FPSOPrecacheDataArray GetMaterialPSOPrecacheData(FMaterialPSOPrecacheRequestID R
 	return FPSOPrecacheDataArray();
 }
 
+void DumpPSOPrecacheMaterialStats()
+{
+	// Do nothing
+}
 
 #endif // PSO_PRECACHING_TRACKING

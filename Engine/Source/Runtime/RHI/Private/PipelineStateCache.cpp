@@ -271,17 +271,18 @@ struct FPSOCompilationDebugData
 #endif // WITH_RHI_BREADCRUMBS
 };
 
-static inline void CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType PSOType, bool bIsRuntimePSO, const FPSOCompilationDebugData& PSOCompilationDebugData, uint64 StartTime, EPSOPrecacheResult PSOPrecacheResult)
+static inline uint64 CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType PSOType, bool bIsRuntimePSO, const FPSOCompilationDebugData& PSOCompilationDebugData, uint64 StartTime, EPSOPrecacheResult PSOPrecacheResult)
 {
+	uint64 PSOCompilationTime = FPlatformTime::Cycles64() - StartTime;
 	if (!bIsRuntimePSO)
 	{
-		return;
+		return PSOCompilationTime;
 	}
 
 	RuntimePSOCreationCount.fetch_add(1, std::memory_order_relaxed);
 
 	int32 RuntimePSOCreationHitchThreshold = CVarPSORuntimeCreationHitchThreshold.GetValueOnAnyThread();
-	double PSOCreationTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTime);
+	double PSOCreationTimeMs = FPlatformTime::ToMilliseconds64(PSOCompilationTime);
 	if (PSOCreationTimeMs > RuntimePSOCreationHitchThreshold)
 	{
 		if (PSOType == FPSOPrecacheRequestID::EType::Graphics)
@@ -335,6 +336,8 @@ static inline void CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType PSO
 				GraphicsPSOCreationHitchCount.load(std::memory_order_relaxed), ComputePSOCreationHitchCount.load(std::memory_order_relaxed), PrecachedPSOCreationHitchCount.load(std::memory_order_relaxed));
 		}
 	}
+
+	return PSOCompilationTime;
 }
 
 static int32 GPSOPrecompileThreadPoolSize = 0;
@@ -2579,6 +2582,17 @@ public:
 		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed);
 	}
 
+	uint64 GetPSOCompilationTime(uint64 PSOPrecacheHash)
+	{
+#if !UE_BUILD_SHIPPING
+		FRWScopeLock ReadLock(PrecachePSOsRWLock, SLT_ReadOnly);
+		FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(PSOPrecacheHash);
+		return FindResult ? FindResult->PSOCompilationTime : 0;
+#else
+		return 0;
+#endif
+	}
+
 	// Retrieves the precaching state for the given PSO, and marks it as used if not already marked.
 	EPSOPrecacheResult GetPrecachingStateAndMarkUsed(const TPrecachedPSOInitializer& Initializer, bool& bOutMarkedUsed)
 	{
@@ -2620,7 +2634,7 @@ public:
 		}
 	}
 
-	void PrecacheFinished(const TPrecachedPSOInitializer& Initializer, bool bValid)
+	void PrecacheFinished(const TPrecachedPSOInitializer& Initializer, bool bValid, uint64 PSOCompilationTime)
 	{
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
 
@@ -2631,6 +2645,12 @@ public:
 			// Mark compiled (either succeeded or failed)
 			FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
 			check(FindResult);
+
+#if !UE_BUILD_SHIPPING
+			// Store the compilation time for stat tracking
+			FindResult->PSOCompilationTime = PSOCompilationTime;
+#endif
+
 			// We still add the 'compiling' bit here because if the task is fast enough, we can get here before the end of TryAddNewState
 			const EPSOPrecacheStateMask CompleteStateMask = bValid ? (EPSOPrecacheStateMask::Succeeded | EPSOPrecacheStateMask::Compiling) : (EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Compiling);
 			PreviousStateMask = FindResult->AddPSOPrecacheState(CompleteStateMask);
@@ -2821,6 +2841,9 @@ protected:
 	{
 		TPipelineState* PipelineState = nullptr;
 		FPSOPrecacheRequestID RequestID;
+#if !UE_BUILD_SHIPPING
+		uint64 PSOCompilationTime = 0;
+#endif
 
 		EPSOPrecacheStateMask AddPSOPrecacheState(EPSOPrecacheStateMask DesiredState)
 		{
@@ -3438,7 +3461,7 @@ public:
 
 		uint64 StartTime = FPlatformTime::Cycles64();
 		GfxPipeline->RHIPipeline = bSkipCreation ? nullptr : RHICreateGraphicsPipelineState(Initializer);
-		CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Graphics, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
+		uint64 PSOCompilationTime = CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Graphics, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
 
 		if (GfxPipeline->RHIPipeline)
 		{
@@ -3452,7 +3475,7 @@ public:
 		// Mark as finished when it's a precaching job
 		if (Initializer.bPSOPrecache)
 		{
-			GPrecacheGraphicsPipelineCache->PrecacheFinished(Initializer, GfxPipeline->RHIPipeline != nullptr);
+			GPrecacheGraphicsPipelineCache->PrecacheFinished(Initializer, GfxPipeline->RHIPipeline != nullptr, PSOCompilationTime);
 		}
 		else if (bPrecachedPSOMarkedUsed)
 		{
@@ -3565,7 +3588,7 @@ public:
 
 		// TODO: Send the priority to the RHI.
 		ComputePipeline->RHIPipeline = RHICreateComputePipelineState(Initializer);
-		CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Compute, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
+		uint64 PSOCompilationTime = CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Compute, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
 
 		if (!ComputePipeline->RHIPipeline)
 		{
@@ -3575,7 +3598,7 @@ public:
 		if (Initializer.bPSOPrecache)
 		{
 			bool bCSValid = ComputePipeline->RHIPipeline != nullptr && ComputePipeline->RHIPipeline->IsValid();
-			GPrecacheComputePipelineCache->PrecacheFinished(Initializer, bCSValid);
+			GPrecacheComputePipelineCache->PrecacheFinished(Initializer, bCSValid, PSOCompilationTime);
 		}
 		else if (bPrecachedPSOMarkedUsed)
 		{
@@ -3752,11 +3775,11 @@ static void InternalCreateComputePipelineState(const FComputePipelineStateInitia
 		check(GraphEvent == nullptr);
 		uint64 StartTime = FPlatformTime::Cycles64();
 		CachedState->RHIPipeline = RHICreateComputePipelineState(Initializer);
-		CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Compute, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
+		uint64 PSOCompilationTime = CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Compute, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
 
 		if (Initializer.bPSOPrecache)
 		{
-			GPrecacheComputePipelineCache->PrecacheFinished(Initializer, CachedState->RHIPipeline != nullptr);
+			GPrecacheComputePipelineCache->PrecacheFinished(Initializer, CachedState->RHIPipeline != nullptr, PSOCompilationTime);
 		}
 
 		if (!CachedState->RHIPipeline)
@@ -4237,11 +4260,11 @@ static void InternalCreateGraphicsPipelineState(const FGraphicsPipelineStateInit
 		check(GraphEvent == nullptr);
 		uint64 StartTime = FPlatformTime::Cycles64();
 		CachedState->RHIPipeline = RHICreateGraphicsPipelineState(Initializer);
-		CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Graphics, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
+		uint64 PSOCompilationTime = CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Graphics, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
 
 		if (Initializer.bPSOPrecache)
 		{
-			GPrecacheGraphicsPipelineCache->PrecacheFinished(Initializer, CachedState->RHIPipeline != nullptr);
+			GPrecacheGraphicsPipelineCache->PrecacheFinished(Initializer, CachedState->RHIPipeline != nullptr, PSOCompilationTime);
 		}
 
 		if (CachedState->RHIPipeline)
@@ -4573,6 +4596,16 @@ EPSOPrecacheResult PipelineStateCache::CheckPipelineStateInCache(FRHIComputeShad
 	}
 
 	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader, 0));
+}
+
+uint64 PipelineStateCache::GetPrecachePSOCompilationTime(bool bGraphics, uint64 PSOPrecacheHash)
+{
+	if (!IsPSOPrecachingEnabled())
+	{
+		return 0;
+	}
+
+	return bGraphics ? GPrecacheGraphicsPipelineCache->GetPSOCompilationTime(PSOPrecacheHash) : GPrecacheComputePipelineCache->GetPSOCompilationTime(PSOPrecacheHash);
 }
 
 bool PipelineStateCache::IsPrecaching(const FPSOPrecacheRequestID& PSOPrecacheRequestID)

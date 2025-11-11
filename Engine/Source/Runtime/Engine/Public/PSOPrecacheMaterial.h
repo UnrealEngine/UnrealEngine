@@ -167,3 +167,9 @@ extern ENGINE_API FMaterialPSOPrecacheParams GetMaterialPSOPrecacheParams(FMater
  */
 extern ENGINE_API FPSOPrecacheDataArray GetMaterialPSOPrecacheData(FMaterialPSOPrecacheRequestID RequestID);
 
+/**
+ * Dump material PSO precache data to CSV file
+ */
+extern ENGINE_API void DumpPSOPrecacheMaterialStats();
+
+
