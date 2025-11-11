@@ -33,10 +33,10 @@ namespace uba
 		Guid uid;
 		u32 id;
 		u32 queuedConnectionCount = 0;
-		Atomic<u32> refCount;
-		Atomic<u32> connectionCount;
-		Atomic<u64> sendBytes;
-		Atomic<u64> recvBytes;
+		Atomic<u32> refCount = 0;
+		Atomic<u32> connectionCount = 0;
+		Atomic<u64> sendBytes = 0;
+		Atomic<u64> recvBytes = 0;
 	};
 
 	struct NetworkServer::WorkerContext
@@ -110,8 +110,8 @@ namespace uba
 
 		WorkerContext* m_context = nullptr;
 
-		Atomic<bool> m_loop;
-		Atomic<bool> m_inUse;
+		Atomic<bool> m_loop = false;
+		Atomic<bool> m_inUse = false;
 		Thread m_thread;
 
 		Worker(const Worker&) = delete;
@@ -130,8 +130,6 @@ namespace uba
 		,	m_id(id)
 		,	m_backendConnection(backendConnection)
 		{
-			m_activeWorkerCount = 1;
-
 			m_backend.SetDisconnectCallback(m_backendConnection, this, [](void* context, const Guid& connectionUid, void* connection)
 				{
 					auto& conn = *(Connection*)context;
@@ -553,9 +551,9 @@ namespace uba
 		CryptoKey m_cryptoKey;
 		Guid m_cryptoIV;
 		Event m_disconnectCallbackCalled;
-		Atomic<int> m_activeWorkerCount;
-		Atomic<int> m_disconnectCalled;
-		Atomic<bool> m_disconnected;
+		Atomic<int> m_activeWorkerCount = 1;
+		Atomic<int> m_disconnectCalled = 0;
+		Atomic<bool> m_disconnected = false;
 		u32 m_id = 0;
 		u32 m_recvTimeoutCount = 0;
 		bool m_shouldDisconnect = false;

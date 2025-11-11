@@ -364,7 +364,7 @@ namespace uba
 
 					Container container((const tchar*)knownInputsCopy, knownInputsCount);
 
-					Atomic<u32> keysIndex;
+					Atomic<u32> keysIndex = 0;
 					const TString& workingDir = remoteProcess->m_startInfo.workingDirStr;
 
 					m_server.ParallelFor(knownInputsCount, container, [&](const WorkContext&, auto& it)

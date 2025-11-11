@@ -27,15 +27,15 @@ namespace uba
 		Connection(NetworkClient& o) : owner(o), disconnectedEvent(EventResetType_Manual) {}
 		NetworkClient& owner;
 		void* backendConnection = nullptr;
-		Atomic<u32> connected;
+		Atomic<u32> connected = 0;
 		Event disconnectedEvent;
 		NetworkBackend* backend = nullptr;
 		Guid cryptoIV;
 
 		#if UBA_TRACK_NETWORK_TIMES
-		Atomic<u64> lastSendTime;
-		Atomic<u64> lastHeaderRecvTime;
-		Atomic<u64> lastBodyRecvTime;
+		Atomic<u64> lastSendTime = 0;
+		Atomic<u64> lastHeaderRecvTime = 0;
+		Atomic<u64> lastBodyRecvTime = 0;
 		#endif
 	};
 
@@ -94,7 +94,6 @@ namespace uba
 		{
 			RecvContext(NetworkClient& c, NetworkBackend& b, void* bc) : client(c), backend(b), backendConnection(bc), recvEvent(EventResetType_Manual), exitScopeEvent(EventResetType_Manual)
 			{
-				error = 255;
 			}
 
 			~RecvContext()
@@ -116,7 +115,7 @@ namespace uba
 			void* backendConnection;
 			Event recvEvent;
 			Event exitScopeEvent;
-			Atomic<u8> error;
+			Atomic<u8> error = 255;
 		};
 
 		backend.SetRecvTimeout(backendConnection, 10*1000, nullptr, nullptr); // 10 seconds timeout during adding connection. RecvContext set it to right time in ctor

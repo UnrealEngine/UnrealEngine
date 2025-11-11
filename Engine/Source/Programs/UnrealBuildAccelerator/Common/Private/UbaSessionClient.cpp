@@ -1868,8 +1868,8 @@ namespace uba
 			ProcessRec(ProcessImpl* impl) : handle(impl) {}
 			ProcessHandle handle;
 			Futex lock;
-			Atomic<bool> isKilled;
-			Atomic<bool> isDone;
+			Atomic<bool> isKilled = false;
+			Atomic<bool> isDone = false;
 			float weight = 1.0f;
 		};
 		List<ProcessRec> activeProcesses;
