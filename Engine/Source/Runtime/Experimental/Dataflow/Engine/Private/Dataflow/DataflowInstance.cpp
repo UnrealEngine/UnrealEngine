@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowObjectInterface.h"
+#include "UObject/AssetRegistryTagsContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowInstance)
 
@@ -109,6 +110,18 @@ namespace UE::Dataflow::InstanceUtils
 		}
 		return TerminalNodeNames;
 	}
+
+	void GetAssetRegistryTags(const UObject* BoundAsset, FAssetRegistryTagsContext& Context)
+	{
+		const UDataflow* DataflowObject = UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(BoundAsset);
+
+		const bool bHasDataflow = (DataflowObject != nullptr);
+		Context.AddTag(UObject::FAssetRegistryTag(TEXT("HasDataflow"), bHasDataflow ? TEXT("True") : TEXT("False"), UObject::FAssetRegistryTag::TT_Alphabetical));
+
+		const bool bIsDataflowEmbedded = DataflowObject ? (!DataflowObject->IsAsset()) : false;
+		Context.AddTag(UObject::FAssetRegistryTag(TEXT("IsDataflowEmbedded"), bIsDataflowEmbedded ? TEXT("True") : TEXT("False"), UObject::FAssetRegistryTag::TT_Alphabetical));
+	}
+
 }
 
 

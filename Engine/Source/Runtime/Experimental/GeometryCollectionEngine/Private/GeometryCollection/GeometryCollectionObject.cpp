@@ -2334,3 +2334,15 @@ bool UGeometryCollection::CanEditChange(const FProperty* InProperty) const
 	return true;
 }
 #endif
+
+void UGeometryCollection::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	// Dataflow specific tags
+	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
+
+	// Geometry collection specific tags
+	const int32 NumTransforms = GeometryCollection? GeometryCollection->Transform.Num(): 0;
+	Context.AddTag(FAssetRegistryTag(TEXT("NumTransforms"), FString::FromInt(NumTransforms), FAssetRegistryTag::TT_Numerical));
+
+	Super::GetAssetRegistryTags(Context);
+}

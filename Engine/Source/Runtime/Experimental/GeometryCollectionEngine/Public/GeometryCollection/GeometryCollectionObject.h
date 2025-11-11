@@ -1001,4 +1001,6 @@ private:
 
 	void MigrateDeprecatedRootProxyData();
 	void MigrateDeprecatedDataflowData();
+
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 };

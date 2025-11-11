@@ -8,6 +8,8 @@
 
 #include "DataflowInstance.generated.h"
 
+class FAssetRegistryTagsContext;
+
 namespace UE::Dataflow::Private
 {
 	class FVariablesOverridesDetails;
@@ -309,4 +311,10 @@ namespace UE::Dataflow::InstanceUtils
 
 	/** get the list of terminal node names for a specific data flow asset */
 	DATAFLOWENGINE_API TArray<FName> GetTerminalNodeNames(const UDataflow* DataflowAsset);
+
+	// Register tags for an asset using Dataflow
+	DATAFLOWENGINE_API void GetAssetRegistryTags(const UObject* BoundAsset, FAssetRegistryTagsContext& Context);
+
+
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 }
