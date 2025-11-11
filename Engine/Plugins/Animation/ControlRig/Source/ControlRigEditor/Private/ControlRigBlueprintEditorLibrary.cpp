@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigBlueprintEditorLibrary.h"
-#include "Editor/Hierarchy/Widgets/SRigHierarchy.h"
-#include "Editor/Hierarchy/Widgets/SModularRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SModularRigHierarchy.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMModel/RigVMPin.h"
 

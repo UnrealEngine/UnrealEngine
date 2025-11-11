@@ -5,7 +5,7 @@
 #include "Editor/Hierarchy/ModularRigHierarchyTreeDelegates.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SModularRigTreeView;
+class SModularRigHierarchyTreeView;
 
 class SModularRigHierarchySearchableTreeView : public SCompoundWidget
 {
@@ -25,9 +25,9 @@ public:
 	void Construct(const FArguments& InArgs, const FName& InViewName);
 
 	virtual ~SModularRigHierarchySearchableTreeView() = default;
-	TSharedRef<SModularRigTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
+	TSharedRef<SModularRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
 
 private:
 
-	TSharedPtr<SModularRigTreeView> TreeView;
+	TSharedPtr<SModularRigHierarchyTreeView> TreeView;
 };

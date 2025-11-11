@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/RigValidationTabSummoner.h"
-#include "Editor/Hierarchy/Widgets/SRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SRigHierarchy.h"
 #include "ControlRigEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
 #include "ControlRigBlueprintLegacy.h"

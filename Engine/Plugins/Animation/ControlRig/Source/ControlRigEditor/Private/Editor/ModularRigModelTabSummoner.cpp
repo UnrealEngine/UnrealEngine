@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/ModularRigModelTabSummoner.h"
-#include "Editor/Hierarchy/Widgets/SModularRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SModularRigHierarchy.h"
 #include "ControlRigEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
 #include "Widgets/Docking/SDockTab.h"

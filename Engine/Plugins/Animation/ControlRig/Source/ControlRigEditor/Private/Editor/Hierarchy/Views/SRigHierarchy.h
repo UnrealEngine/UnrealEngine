@@ -4,7 +4,7 @@
 
 #include "ControlRigAsset.h"
 #include "Editor/Hierarchy/RigHierarchyImportSettings.h"
-#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "EditorUndoClient.h"
 #include "Engine/SkeletalMesh.h"
 

@@ -4,7 +4,7 @@
 
 #include "ControlRigEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
-#include "Editor/Hierarchy/Widgets/SRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SRigHierarchy.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "RigHierarchyTabSummoner"

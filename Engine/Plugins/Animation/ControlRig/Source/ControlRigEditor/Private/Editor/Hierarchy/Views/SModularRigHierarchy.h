@@ -3,7 +3,7 @@
 #pragma once
 
 #include "ControlRigBlueprintLegacy.h"
-#include "Editor/Hierarchy/Views/SModularRigTreeView.h"
+#include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
 #include "Editor/RigVMNewEditor.h"
 #include "EditorUndoClient.h"
 
@@ -142,7 +142,7 @@ private:
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 
 	/** Tree view widget */
-	TSharedPtr<SModularRigTreeView> TreeView;
+	TSharedPtr<SModularRigHierarchyTreeView> TreeView;
 	TSharedPtr<SHeaderRow> HeaderRowWidget;
 
 	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;

@@ -2,7 +2,7 @@
 
 #include "SModularRigHierarchyTreeItem.h"
 
-#include "Editor/Hierarchy/Views/SModularRigTreeView.h"
+#include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
 #include "Editor/SRigConnectorTargetWidget.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
@@ -18,7 +18,7 @@ void SModularRigHierarchyTreeItem::Construct(
 	const FArguments& InArgs,
 	const TSharedRef<STableViewBase>& OwnerTable, 
 	const TSharedRef<FModularRigHierarchyTreeElement>& InRigTreeElement, 
-	const TSharedPtr<SModularRigTreeView>& InTreeView, 
+	const TSharedPtr<SModularRigHierarchyTreeView>& InTreeView, 
 	bool bPinned)
 {
 	WeakRigTreeElement = InRigTreeElement;
@@ -113,19 +113,19 @@ FReply SModularRigHierarchyTreeItem::OnMouseButtonUp(const FGeometry& MyGeometry
 
 TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	if (ColumnName == SModularRigTreeView::Column_ModuleName)
+	if (ColumnName == SModularRigHierarchyTreeView::Column_ModuleName)
 	{
 		return CreateModuleNameWidget();
 	}
-	if (ColumnName == SModularRigTreeView::Column_Warnings)
+	if (ColumnName == SModularRigHierarchyTreeView::Column_Warnings)
 	{
 		return CreateWarningsWidget();
 	}
-	if (ColumnName == SModularRigTreeView::Column_Connector)
+	if (ColumnName == SModularRigHierarchyTreeView::Column_Connector)
 	{
 		return CreateConnectorWidget();
 	}
-	if (ColumnName == SModularRigTreeView::Column_ModuleClass)
+	if (ColumnName == SModularRigHierarchyTreeView::Column_ModuleClass)
 	{
 		return CreateModuleClassWidget();
 	}

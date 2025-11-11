@@ -15,7 +15,7 @@ class SRigHierarchySearchableTreeView;
 class SModularRigHierarchyTreeItem : 
 	public SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
-	friend class SModularRigTreeView;
+	friend class SModularRigHierarchyTreeView;
 
 public:
 
@@ -23,7 +23,7 @@ public:
 		const FArguments& InArgs, 
 		const TSharedRef<STableViewBase>& OwnerTable, 
 		const TSharedRef<FModularRigHierarchyTreeElement>& InRigTreeElement, 
-		const TSharedPtr<SModularRigTreeView>& InTreeView, 
+		const TSharedPtr<SModularRigHierarchyTreeView>& InTreeView, 
 		bool bPinned);
 
 	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, const FRigElementKey InConnectorKey);

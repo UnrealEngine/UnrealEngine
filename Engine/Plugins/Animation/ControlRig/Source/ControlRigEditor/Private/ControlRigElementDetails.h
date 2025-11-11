@@ -28,7 +28,7 @@
 #include "Algo/Transform.h"
 #include "Editor/ControlRigEditor.h"
 #include "ControlRigAsset.h"
-#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 
 #include "ControlRigElementDetails.generated.h"
 

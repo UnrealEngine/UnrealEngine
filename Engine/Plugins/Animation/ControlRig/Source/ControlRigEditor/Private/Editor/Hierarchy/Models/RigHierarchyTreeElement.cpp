@@ -2,8 +2,8 @@
 
 #include "RigHierarchyTreeElement.h"
 
-#include "Editor/Hierarchy/Views/SRigHierarchyItem.h"
-#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyItem.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rigs/RigHierarchy.h"
 #include "Styling/SlateBrush.h"

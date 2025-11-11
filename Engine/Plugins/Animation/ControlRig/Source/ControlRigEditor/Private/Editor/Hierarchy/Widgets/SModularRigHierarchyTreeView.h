@@ -4,8 +4,8 @@
 
 #include "Editor/ControlRigShowSchematicViewportOverride.h"
 #include "Editor/Hierarchy/ModularRigHierarchyTreeDelegates.h"
-#include "Editor/Hierarchy/Views/SModularRigHierarchyTreeItem.h"
-#include "Editor/Hierarchy/Views/SRigHierarchySearchableTreeView.h"
+#include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeItem.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchySearchableTreeView.h"
 #include "ModularRig.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -13,7 +13,7 @@ class SRigHierarchyTreeView;
 class SRigHierarchyItem;
 class FRigHierarchyTreeElement;
 
-class SModularRigTreeView : public STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>
+class SModularRigHierarchyTreeView : public STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
 	using FControlRigShowSchematicViewportOverride = UE::ControlRigEditor::FControlRigShowSchematicViewportOverride;
 
@@ -24,7 +24,7 @@ public:
 	static const FName Column_Connector;
 	static const FName Column_ModuleClass;
 
-	SLATE_BEGIN_ARGS(SModularRigTreeView)
+	SLATE_BEGIN_ARGS(SModularRigHierarchyTreeView)
 		: _AutoScrollEnabled(false)
 		, _FilterText()
 	{}
@@ -34,7 +34,7 @@ public:
 		SLATE_ATTRIBUTE(FText, FilterText)
 	SLATE_END_ARGS()
 
-	virtual ~SModularRigTreeView();
+	virtual ~SModularRigHierarchyTreeView();
 
 	/** 
 	 * Constructs this widget 

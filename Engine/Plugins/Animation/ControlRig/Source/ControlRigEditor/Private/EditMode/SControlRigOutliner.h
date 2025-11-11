@@ -11,7 +11,7 @@
 #include "ControlRig.h"
 #include "ISequencer.h"
 #include "Rigs/RigHierarchy.h"
-#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "Widgets/SBoxPanel.h"
 
 #define UE_API CONTROLRIGEDITOR_API

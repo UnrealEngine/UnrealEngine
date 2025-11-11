@@ -4,7 +4,7 @@
 
 #include "RigHierarchyTreeElement.h"
 
-class SModularRigTreeView;
+class SModularRigHierarchyTreeView;
 class UModularRig;
 class UTexture2D;
 
@@ -12,7 +12,7 @@ class UTexture2D;
 class FModularRigHierarchyTreeElement : public TSharedFromThis<FModularRigHierarchyTreeElement>
 {
 public:
-	FModularRigHierarchyTreeElement(const FString& InKey, TWeakPtr<SModularRigTreeView> InTreeView, bool bInIsPrimary);
+	FModularRigHierarchyTreeElement(const FString& InKey, TWeakPtr<SModularRigHierarchyTreeView> InTreeView, bool bInIsPrimary);
 
 public:
 	/** Element Data to display */
@@ -23,7 +23,7 @@ public:
 	FName ShortName;
 	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> Children;
 
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned);
+	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigHierarchyTreeView> InTreeView, bool bPinned);
 
 	void RequestRename();
 

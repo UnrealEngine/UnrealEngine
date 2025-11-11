@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SModularRigTreeView.h"
+#include "SModularRigHierarchyTreeView.h"
 
 #include "ControlRig.h"
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
@@ -10,15 +10,15 @@
 #include "ModularRig.h"
 #include "Settings/ControlRigSettings.h"
 
-#define LOCTEXT_NAMESPACE "SModularRigTreeView"
+#define LOCTEXT_NAMESPACE "SModularRigHierarchyTreeView"
 
-const FName SModularRigTreeView::Column_Warnings = TEXT("Warnings");
-const FName SModularRigTreeView::Column_Connector = TEXT("Connector");
-const FName SModularRigTreeView::Column_ModuleName = TEXT("ModuleName");
-const FName SModularRigTreeView::Column_ModuleClass = TEXT("ModuleClass");
+const FName SModularRigHierarchyTreeView::Column_Warnings = TEXT("Warnings");
+const FName SModularRigHierarchyTreeView::Column_Connector = TEXT("Connector");
+const FName SModularRigHierarchyTreeView::Column_ModuleName = TEXT("ModuleName");
+const FName SModularRigHierarchyTreeView::Column_ModuleClass = TEXT("ModuleClass");
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow to destruct deprecated OldSparseItemInfos
-SModularRigTreeView::~SModularRigTreeView()
+SModularRigHierarchyTreeView::~SModularRigHierarchyTreeView()
 {
 	using namespace UE::ControlRigEditor;
 
@@ -31,7 +31,7 @@ SModularRigTreeView::~SModularRigTreeView()
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void SModularRigTreeView::Construct(const FArguments& InArgs, const FName& InViewName)
+void SModularRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InViewName)
 {
 	ViewName = InViewName;
 
@@ -44,19 +44,19 @@ void SModularRigTreeView::Construct(const FArguments& InArgs, const FName& InVie
 	SuperArgs.HeaderRow(InArgs._HeaderRow);
 	SuperArgs.TreeItemsSource(&RootElements);
 	SuperArgs.SelectionMode(ESelectionMode::Multi);
-	SuperArgs.OnGenerateRow(this, &SModularRigTreeView::MakeTableRowWidget, false);
-	SuperArgs.OnGetChildren(this, &SModularRigTreeView::HandleGetChildrenForTree);
+	SuperArgs.OnGenerateRow(this, &SModularRigHierarchyTreeView::MakeTableRowWidget, false);
+	SuperArgs.OnGetChildren(this, &SModularRigHierarchyTreeView::HandleGetChildrenForTree);
 	SuperArgs.OnSelectionChanged(FOnModularRigTreeSelectionChanged::CreateRaw(&Delegates, &FModularRigHierarchyTreeDelegates::HandleSelectionChanged));
 	SuperArgs.HighlightParentNodesForSelection(true);
 	SuperArgs.AllowInvisibleItemSelection(true);  //without this we deselect everything when we filter or we collapse
 	SuperArgs.OnMouseButtonClick(Delegates.OnMouseButtonClick);
 	SuperArgs.OnMouseButtonDoubleClick(Delegates.OnMouseButtonDoubleClick);
-	SuperArgs.OnSetExpansionRecursive(this, &SModularRigTreeView::SetExpansionRecursive);
+	SuperArgs.OnSetExpansionRecursive(this, &SModularRigHierarchyTreeView::SetExpansionRecursive);
 	
 	SuperArgs.ShouldStackHierarchyHeaders_Lambda([]() -> bool {
 		return UControlRigEditorSettings::Get()->bShowStackedHierarchy;
 	});
-	SuperArgs.OnGeneratePinnedRow(this, &SModularRigTreeView::MakeTableRowWidget, true);
+	SuperArgs.OnGeneratePinnedRow(this, &SModularRigHierarchyTreeView::MakeTableRowWidget, true);
 	SuperArgs.MaxPinnedItems_Lambda([]() -> int32
 	{
 		return FMath::Max<int32>(1, UControlRigEditorSettings::Get()->MaxStackSize);
@@ -68,7 +68,7 @@ void SModularRigTreeView::Construct(const FArguments& InArgs, const FName& InVie
 	TimeAtMousePosition = 0.0;
 }
 
-void SModularRigTreeView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void SModularRigHierarchyTreeView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	STreeView<TSharedPtr<FModularRigHierarchyTreeElement, ESPMode::ThreadSafe>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
@@ -144,7 +144,7 @@ void SModularRigTreeView::Tick(const FGeometry& AllottedGeometry, const double I
 	}
 }
 
-TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(const FString& InElementKey)
+TSharedPtr<FModularRigHierarchyTreeElement> SModularRigHierarchyTreeView::FindElement(const FString& InElementKey)
 {
 	for (TSharedPtr<FModularRigHierarchyTreeElement> Root : RootElements)
 	{
@@ -157,7 +157,7 @@ TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(con
 	return TSharedPtr<FModularRigHierarchyTreeElement>();
 }
 
-TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(const FString& InElementKey, TSharedPtr<FModularRigHierarchyTreeElement> CurrentItem)
+TSharedPtr<FModularRigHierarchyTreeElement> SModularRigHierarchyTreeView::FindElement(const FString& InElementKey, TSharedPtr<FModularRigHierarchyTreeElement> CurrentItem)
 {
 	if (CurrentItem->Key == InElementKey)
 	{
@@ -176,7 +176,7 @@ TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(con
 	return TSharedPtr<FModularRigHierarchyTreeElement>();
 }
 
-bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bApplyFilterText)
+bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey, bool bApplyFilterText)
 {
 	using namespace UE::ControlRigEditor;
 
@@ -318,7 +318,7 @@ bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bA
 	return true;
 }
 
-bool SModularRigTreeView::AddElement(const FRigModuleInstance* InElement, bool bApplyFilterText)
+bool SModularRigHierarchyTreeView::AddElement(const FRigModuleInstance* InElement, bool bApplyFilterText)
 {
 	check(InElement);
 	
@@ -357,12 +357,12 @@ bool SModularRigTreeView::AddElement(const FRigModuleInstance* InElement, bool b
 	return true;
 }
 
-void SModularRigTreeView::AddSpacerElement()
+void SModularRigHierarchyTreeView::AddSpacerElement()
 {
 	AddElement(FString(), FString());
 }
 
-bool SModularRigTreeView::ReparentElement(const FString InKey, const FString InParentKey)
+bool SModularRigHierarchyTreeView::ReparentElement(const FString InKey, const FString InParentKey)
 {
 	if (InKey.IsEmpty() || InKey == InParentKey)
 	{
@@ -417,7 +417,7 @@ bool SModularRigTreeView::ReparentElement(const FString InKey, const FString InP
 	return true;
 }
 
-void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
+void SModularRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 {
 	using namespace UE::ControlRigEditor;
 
@@ -582,19 +582,19 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-TSharedRef<ITableRow> SModularRigTreeView::MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
+TSharedRef<ITableRow> SModularRigHierarchyTreeView::MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
 	const TSharedRef<STableViewBase>& OwnerTable, bool bPinned)
 {
 	return InItem->MakeTreeRowWidget(OwnerTable, InItem.ToSharedRef(), SharedThis(this), bPinned);
 }
 
-void SModularRigTreeView::HandleGetChildrenForTree(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
+void SModularRigHierarchyTreeView::HandleGetChildrenForTree(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
 	TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& OutChildren)
 {
 	OutChildren = InItem.Get()->Children;
 }
 
-TArray<FName> SModularRigTreeView::GetSelectedModuleNames() const
+TArray<FName> SModularRigHierarchyTreeView::GetSelectedModuleNames() const
 {
 	TArray<FName> ModuleNames;
 	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedElements = GetSelectedItems();
@@ -608,13 +608,13 @@ TArray<FName> SModularRigTreeView::GetSelectedModuleNames() const
 	return ModuleNames;
 }
 
-void SModularRigTreeView::SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection) 
+void SModularRigHierarchyTreeView::SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection) 
 {
 	ClearSelection();
 	SetItemSelection(InSelection, true, ESelectInfo::Direct);
 }
 
-const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
+const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
 {
 	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FModularRigHierarchyTreeElement>>::HasValidItemsSource())
 	{
@@ -641,7 +641,7 @@ const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigTreeView::FindItem
 	return nullptr;
 }
 
-void SModularRigTreeView::SetExpansionRecursive(TSharedPtr<FModularRigHierarchyTreeElement> InElement, bool bShouldBeExpanded)
+void SModularRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FModularRigHierarchyTreeElement> InElement, bool bShouldBeExpanded)
 {
 	SetItemExpansion(InElement, bShouldBeExpanded);
 

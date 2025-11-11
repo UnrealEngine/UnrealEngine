@@ -4,7 +4,7 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "ControlRigEditorStyle.h"
-#include "Editor/Hierarchy/Views/SModularRigTreeView.h"
+#include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
 #include "Engine/Texture2D.h"
 #include "ModularRig.h"
 
@@ -12,7 +12,7 @@ TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> FModularRigHierarchyTreeElement::
 
 TArray<TStrongObjectPtr<UTexture2D>> FModularRigHierarchyTreeElement::Icons;
 
-FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(const FString& InKey, TWeakPtr<SModularRigTreeView> InTreeView, bool bInIsPrimary)
+FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(const FString& InKey, TWeakPtr<SModularRigHierarchyTreeView> InTreeView, bool bInIsPrimary)
 {
 	Key = InKey;
 	bIsPrimary = bInIsPrimary;
@@ -63,7 +63,7 @@ void FModularRigHierarchyTreeElement::RefreshDisplaySettings(const UModularRig* 
 	TextColor = FSlateColor::UseForeground();
 }
 
-TSharedRef<ITableRow> FModularRigHierarchyTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned)
+TSharedRef<ITableRow> FModularRigHierarchyTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigHierarchyTreeView> InTreeView, bool bPinned)
 {
 	return SNew(SModularRigHierarchyTreeItem, InOwnerTable, InRigTreeElement, InTreeView, bPinned);
 }

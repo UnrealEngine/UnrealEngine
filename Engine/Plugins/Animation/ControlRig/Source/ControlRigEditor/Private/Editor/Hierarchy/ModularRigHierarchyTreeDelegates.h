@@ -53,5 +53,5 @@ private:
 
 	bool bSuspendSelectionDelegate = false;
 
-	friend class SModularRigTreeView;
+	friend class SModularRigHierarchyTreeView;
 };

@@ -28,7 +28,7 @@
 #include "IStructureDataProvider.h"
 #include "Editor/ControlRigEditor.h"
 #include "Editor/SRigConnectorTargetWidget.h"
-#include "Editor/Hierarchy/Views/SRigHierarchyItem.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyItem.h"
 #include "ModularRigRuleManager.h"
 #include "Async/TaskGraphInterfaces.h"
 

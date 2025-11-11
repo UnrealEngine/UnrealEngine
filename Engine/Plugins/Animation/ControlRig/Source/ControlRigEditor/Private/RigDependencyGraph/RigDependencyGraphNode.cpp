@@ -9,7 +9,7 @@
 #include "RigDependencyGraph/RigDependencyGraph.h"
 #include "Templates/Casts.h"
 #include "UObject/UnrealNames.h"
-#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"

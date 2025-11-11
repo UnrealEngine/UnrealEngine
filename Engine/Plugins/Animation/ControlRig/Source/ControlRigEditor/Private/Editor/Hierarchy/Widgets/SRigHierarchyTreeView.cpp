@@ -9,7 +9,7 @@
 #include "Editor/Hierarchy/Models/RigHierarchyTagModel.h"
 #include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
-#include "Editor/Hierarchy/Views/SRigHierarchyItem.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyItem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "Settings/ControlRigSettings.h"

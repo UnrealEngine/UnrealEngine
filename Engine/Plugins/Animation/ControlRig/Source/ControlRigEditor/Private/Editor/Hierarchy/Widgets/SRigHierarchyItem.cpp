@@ -4,7 +4,7 @@
 
 #include "ControlRig.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTagWidget.h"
-#include "SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
