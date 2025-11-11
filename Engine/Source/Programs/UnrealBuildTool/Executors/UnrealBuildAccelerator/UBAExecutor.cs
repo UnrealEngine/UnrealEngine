@@ -829,7 +829,11 @@ namespace UnrealBuildTool
 						{
 							if (UBAConfig.bAllowRetry && (exitCode != 0 && UBAConfig.bForcedRetry || (exitCode >= 9000 && exitCode < 10000)))
 							{
-								if (!CanRetryNatively || UBAConfig.bStoreObjFilesCompressed)
+								// If files are compressed (pch, obj etc), then native will not work so must retry detoured
+								// If vfs paths are used, then native will not work
+								bool mustRunDetoured = !CanRetryNatively || UBAConfig.bStoreObjFilesCompressed || action.RootPaths.bUseVfs;
+
+								if (mustRunDetoured)
 								{
 									logger.LogInformation("{Description} {StatusDescription}: Exited with error code {ExitCode}. This action will retry", action.CommandDescription, action.StatusDescription, exitCode);
 									++forcedRetryActions;
