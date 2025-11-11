@@ -144,6 +144,8 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	: SceneProxyDesc(InOwner)
 	, SceneProxy(new FAnimNextDebugSceneProxy(SceneProxyDesc))
 {
+	LLM_SCOPE_BYNAME(TEXT("UAF/Debug"));
+
 	check(IsInGameThread());
 
 	SceneInfoData = new FPrimitiveSceneInfoData();
