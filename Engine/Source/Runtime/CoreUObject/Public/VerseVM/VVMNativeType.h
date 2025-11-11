@@ -5,9 +5,12 @@
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#include "VerseVM/VVMRuntimeError.h"
+
 #if WITH_VERSE_BPVM
 #include "UObject/ObjectPtr.h"
 #endif
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -190,7 +193,7 @@ private:
 };
 #endif
 
-template <class T, class BaseType = FNativeType>
+template <class T, class BaseType = FNativeType, bool bAllowInvalid = false>
 class TNativeSubtype : public BaseType
 {
 public:
@@ -223,8 +226,25 @@ public:
 		CheckValid();
 	}
 
+	bool ValidateOrRaiseRuntimeError() const
+	{
+		if (!IsValid())
+		{
+			RAISE_VERSE_RUNTIME_ERROR_CODE(ERuntimeDiagnostic::ErrRuntime_NativeInternal);
+			return false;
+		}
+		return true;
+	}
+
 private:
-	void CheckValid() const { check(AsUEClassChecked()->IsChildOf(T::StaticClass())); }
+	bool IsValid() const;
+	void CheckValid() const
+	{
+		if constexpr (!bAllowInvalid)
+		{
+			check(IsValid());
+		}
+	}
 };
 
 // Support for castable types
@@ -249,6 +269,12 @@ public:
 };
 
 template <class T>
-using TNativeConcreteSubtype = TNativeSubtype<T, FNativeConcreteType>;
+using TNativeConcreteSubtype = TNativeSubtype<T, FNativeConcreteType, true>;
 
+template <class T, class BaseType, bool bAllowInvalid>
+inline bool TNativeSubtype<T, BaseType, bAllowInvalid>::IsValid() const
+{
+	UClass* UEClass = this->AsUEClassNullableUnsafeDoNotUse();
+	return UEClass && UEClass->IsChildOf(T::StaticClass());
+}
 } // namespace Verse
