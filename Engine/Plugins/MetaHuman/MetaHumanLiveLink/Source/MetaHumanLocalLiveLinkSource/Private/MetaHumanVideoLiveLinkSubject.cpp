@@ -13,8 +13,13 @@
 TAutoConsoleVariable<FString> CVarMetaHumanLiveLinkMediaPlayer
 {
 	TEXT("mh.LiveLink.MediaPlayer"),
+#if PLATFORM_WINDOWS
 	"WMF",
 	TEXT("Controls which media player is used. Options are \"WMF\", \"WMFReader\" or \"UE\""),
+#else
+	"UE",
+	TEXT("Controls which media player is used. Options are \"UE\""),
+#endif
 	ECVF_Default
 };
 
@@ -34,7 +39,12 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 
 		const FString MediaPlayerType = CVarMetaHumanLiveLinkMediaPlayer.GetValueOnAnyThread();
 
-		if (MediaPlayerType == "WMF")
+		if (MediaPlayerType == "UE")
+		{
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+		}
+#if PLATFORM_WINDOWS
+		else if (MediaPlayerType == "WMF")
 		{
 			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayerWMF");
 		}
@@ -42,15 +52,16 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 		{
 			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFReaderNode>("MediaPlayerWMFReader");
 		}
-		else if (MediaPlayerType == "UE")
-		{ 
-			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
-		}
+#endif
 		else
 		{
 			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Unknown media player option: %s"), *MediaPlayerType);
 
+#if PLATFORM_WINDOWS
 			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayerWMF");
+#else
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+#endif		
 		}
 	}
 

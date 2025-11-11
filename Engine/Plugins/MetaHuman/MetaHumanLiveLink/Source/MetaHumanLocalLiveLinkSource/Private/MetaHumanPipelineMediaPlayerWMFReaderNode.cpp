@@ -2,6 +2,8 @@
 
 #include "MetaHumanPipelineMediaPlayerWMFReaderNode.h"
 
+#if PLATFORM_WINDOWS
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
   #include <mfapi.h>
@@ -367,3 +369,5 @@ bool FMediaPlayerWMFReaderNode::Close()
 }
 
 }
+
+#endif // PLATFORM_WINDOWS

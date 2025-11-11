@@ -30,8 +30,14 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"MetaHumanPipelineCore",
 			"MetaHumanImageViewer",
 			"MetaHumanCoreTech",
-			"AudioMixerWasapi"
 		});
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"AudioMixerWasapi",
+			});
+		}
 
 		if (Target.Type == TargetType.Editor)
 		{
