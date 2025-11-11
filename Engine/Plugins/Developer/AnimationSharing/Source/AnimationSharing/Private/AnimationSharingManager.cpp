@@ -1120,6 +1120,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 					/** Set shared skeletal mesh */
 					Component->SetSkeletalMesh(SkeletalMesh);
 					Component->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+					// Force component to always run at LOD0, to ensure all follower-components will always be at the same or higher LOD level for bone transforms
 					Component->SetForcedLOD(1);
 					Component->SetVisibility(GLeaderComponentsVisible == 1);
 					Component->bPropagateCurvesToFollowers = StateEntry.bRequiresCurves;
@@ -1187,6 +1188,8 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 					AdditiveComponent->RegisterComponent();
 					AdditiveComponent->SetRelativeLocation(SpawnLocation);
 					AdditiveComponent->SetSkeletalMesh(SkeletalMesh);
+					// Force component to always run at LOD0, to ensure all follower-components will always be at the same or higher LOD level for bone transforms
+					AdditiveComponent->SetForcedLOD(1);
 					AdditiveComponent->SetVisibility(GLeaderComponentsVisible == 1);
 					AdditiveComponent->bEnableMaterialParameterCaching = SkeletonSetup.bEnableMaterialParameterCaching;
 
