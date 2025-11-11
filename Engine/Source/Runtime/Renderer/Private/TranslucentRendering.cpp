@@ -1492,7 +1492,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 	const bool bRenderInParallel = IsParallelTranslucencyEnabled();
 	const bool bIsScalingTranslucency = SeparateTranslucencyDimensions.Scale < 1.0f;
 	const bool bIsStandardSeparatedTranslucency = bStandardTranslucentCanRenderSeparate && TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard && ViewFamily.AllowStandardTranslucencySeparated();
-	const bool bRenderInSeparateTranslucency = IsSeparateTranslucencyEnabled(TranslucencyPass, SeparateTranslucencyDimensions.Scale) || bIsStandardSeparatedTranslucency;
+	const bool bRenderInSeparateTranslucency = (IsSeparateTranslucencyEnabled(TranslucencyPass, SeparateTranslucencyDimensions.Scale) && !(TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard || TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandardModulate)) || bIsStandardSeparatedTranslucency;
 	
 	// Holdout rendering 
 	const bool bRenderTranslucencyHold = TranslucencyPass == ETranslucencyPass::TPT_TranslucencyHoldout;
