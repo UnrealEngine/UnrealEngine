@@ -28,13 +28,14 @@ namespace uba
 		bool IsCreated();
 		bool IsSet(u32 timeOutMs = ~0u);
 		void* GetHandle();
+		static bool IsNative();
+
 	private:
 		void* m_impl = nullptr;
 		Event(const Event&) = delete;
 		void operator=(const Event&) = delete;
 	};
 
-#if !PLATFORM_WINDOWS
 	class SharedEvent
 	{
 	public:
@@ -46,15 +47,17 @@ namespace uba
 		void Set();
 		bool IsSet(u32 timeOutMs = ~0u);
 		void ToString(StringBufferBase& out);
+		void* GetHandle();
 	private:
 		bool IsSemaphore();
 		#if PLATFORM_MAC || defined(__aarch64__)
 		u64 m_data[16];
-		#else
+		#elif !PLATFORM_WINDOWS
 		u64 m_data[13];
+		#else
+		u64 m_data[2];
 		#endif
 		SharedEvent(const SharedEvent&) = delete;
 		void operator=(const SharedEvent&) = delete;
 	};
-#endif
 }

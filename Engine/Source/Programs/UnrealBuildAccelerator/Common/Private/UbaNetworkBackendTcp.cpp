@@ -255,7 +255,7 @@ namespace uba
 		m_disableNagle = info.disableNagle;
 
 		#if PLATFORM_WINDOWS
-		m_useOverlappedSend = info.useOverlappedSend;
+		m_useOverlappedSend = info.useOverlappedSend && Event::IsNative();
 		m_iocpWorkerCount = u16(info.iocpWorkerCount);
 		#endif
 

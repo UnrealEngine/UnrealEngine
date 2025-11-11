@@ -2,18 +2,18 @@
 
 #include "UbaDefinitions.h"
 
-#if UBA_USE_NATIVE_MAC_SEMAPHORES
-
+//#if UBA_USE_NATIVE_MAC_SEMAPHORES
+#if PLATFORM_LINUX
+#include <semaphore.h>
+#elif PLATFORM_MAC
 #include <dispatch/dispatch.h>
+#endif
 
 namespace uba
 {
-	class EventDispatchSemaphore
+	struct EventDispatchSemaphore : EventHeader
 	{
-	public:
-		EventDispatchSemaphore()
-		{
-		}
+		EventDispatchSemaphore() = default;
 
 		EventDispatchSemaphore(EventResetType resetType)
 		{
@@ -27,131 +27,194 @@ namespace uba
 
 		void Create(EventResetType resetType)
 		{
-			m_waiters = 0;
-			m_setLatch = 0;
-			//m_autoCredit = 0; // Union
-			m_resetType = resetType;
-			m_gate = dispatch_semaphore_create(0);
-		}
+			m_resetType.value = resetType;
+			m_triggered = TriggerType_None;
+
+			#if PLATFORM_WINDOWS
+			m_sem = CreateSemaphoreExW(nullptr, 0, 100000, nullptr, 0, SEMAPHORE_MODIFY_STATE | SYNCHRONIZE);
+			#elif PLATFORM_LINUX
+			m_sem = new sem_t;
+			sem_init(m_sem, 0, 0);
+			#else
+			m_sem = dispatch_semaphore_create(0);
+			#endif
+ 		}
 
 		void Destroy()
 		{
-			if (m_gate)
+			if (m_sem)
 			{
-				//dispatch_release(m_gate);
-				m_gate = 0;
+				#if PLATFORM_WINDOWS
+				//CloseHandle(m_sem);
+				#elif PLATFORM_LINUX
+				sem_destroy(m_sem);
+				delete m_sem;
+				#else
+				//dispatch_release(m_sem);
+				#endif
+				m_sem = 0;
 			}
 		}
 
-		bool IsSet(u64 timeoutMs = ~0u)
-		{
-			if (m_resetType == EventResetType_Auto)
-			{
-				if (m_autoCredit.exchange(0, std::memory_order_acq_rel) == 1) // Fast-path: consume pending credit if present.
-					return true;
-
-				m_waiters.fetch_add(1, std::memory_order_acq_rel); // Register as a waiter.
-
-				if (m_autoCredit.exchange(0, std::memory_order_acq_rel) == 1) // Re-check after registration to close the set-during-entry race.
-				{
-					m_waiters.fetch_sub(1, std::memory_order_acq_rel);
-					return true;
-				}
-
-				bool res = WaitDispatch(m_gate, timeoutMs);
-				m_waiters.fetch_sub(1, std::memory_order_acq_rel); // We were either signaled or timed out. Adjust waiter count.
-				return res;
-			}
-			else // ManualReset
-			{
-				if (m_setLatch.load(std::memory_order_acquire)) // Fast-path: already latched open.
-					return true;
-
-				m_waiters.fetch_add(1, std::memory_order_acq_rel); // Register as a waiter first…
-
-				if (m_setLatch.load(std::memory_order_acquire)) // …then re-check latch to avoid missing a concurrent Set().
-				{
-					m_waiters.fetch_sub(1, std::memory_order_acq_rel);
-					return true;
-				}
-
-				bool res = WaitDispatch(m_gate, timeoutMs); // Block. On success, Set() will have drained waiters for us.
-
-				if (!res) // Timed out or error: remove our registration.
-					m_waiters.fetch_sub(1, std::memory_order_acq_rel); 
-
-				return res;
-			}
-		}
-
-		// Set the event:
-		//  - AutoReset: deliver exactly one credit (wake one waiter or latch for next).
-		//  - ManualReset: latch open and wake all currently registered waiters exactly once.
 		void Set()
 		{
-			if (m_resetType == EventResetType_Auto)
+			UBA_ASSERT(m_sem);
+
+			SCOPED_FUTEX(m_lock, lock);
+
+			if (m_resetType.value == EventResetType_Manual)
 			{
-				// First, try to create a pending credit if none exists.
-				int expected = 0;
-				if (m_autoCredit.compare_exchange_strong(expected, 1, std::memory_order_acq_rel, std::memory_order_acquire))
+				m_triggered = TriggerType_All;
+
+				// Release semaphore for all waiters... also fine releasing semaphore more than needed since it is a manual reset.
+				for (Waiter* it=m_oldestWaiter; it; it = it->next)
 				{
-					if (m_waiters.load(std::memory_order_acquire) > 0) // If waiters exist, transfer the credit to exactly one waiter now.
-					{
-						m_autoCredit.store(0, std::memory_order_release); // Move credit to the queue; ensure no double-credit remains.
-						dispatch_semaphore_signal(m_gate);
-					}
+					#if PLATFORM_WINDOWS
+					LONG prev = 0;
+					ReleaseSemaphore(m_sem, 1, &prev);
+					#elif PLATFORM_LINUX
+					sem_post(m_sem);
+					#else
+					dispatch_semaphore_signal(m_sem);
+					#endif
 				}
-				// If a credit already existed, collapse extra Set() calls (no-op).
 			}
 			else
 			{
-				// ManualReset: latch and wake all currently registered waiters.
-				int was = m_setLatch.exchange(1, std::memory_order_acq_rel);
-
-				if (was == 1) // already set
-					return;
-
-				// Snapshot and drain current waiters exactly once.
-				int n = m_waiters.exchange(0, std::memory_order_acq_rel);
-				for (int i = 0; i < n; ++i)
-					dispatch_semaphore_signal(m_gate);
+				if (m_oldestWaiter)
+				{
+					#if PLATFORM_WINDOWS
+					LONG prev = 0;
+					ReleaseSemaphore(m_sem, 1, &prev);
+					#elif PLATFORM_LINUX
+					sem_post(m_sem);
+					#else
+					dispatch_semaphore_signal(m_sem);
+					#endif
+				}
+				else
+				{
+					m_triggered = TriggerType_One;
+				}
 			}
 		}
 
 		void Reset()
 		{
-			UBA_ASSERT(m_waiters.load() == 0);
-			m_setLatch.store(0, std::memory_order_release);
-			//m_autoCredit.store(0, std::memory_order_release); // union
+			UBA_ASSERT(m_sem);
+
+			UBA_ASSERT(!m_oldestWaiter);
+
+			// Drain potential releases
+			#if PLATFORM_WINDOWS
+			while (WaitForSingleObject(m_sem, 0) == WAIT_OBJECT_0)
+			{
+			}
+			#elif PLATFORM_LINUX
+			while (sem_trywait(m_sem) == 0)
+			{
+			}
+			#else
+			UBA_ASSERT(false);
+			#endif
+
+			m_triggered = TriggerType_None;
 		}
 
-		EventResetType GetResetType()
+		bool IsSet(u64 timeoutMs = ~0u)
 		{
-			return m_resetType;
+			UBA_ASSERT(m_sem);
+
+			SCOPED_FUTEX(m_lock, lock);
+			if (m_triggered == TriggerType_All)
+				return true;
+
+			if (timeoutMs == 0 && m_triggered == TriggerType_None)
+				return false;
+
+			Waiter waiter;
+			if (m_newestWaiter)
+			{
+				m_newestWaiter->next = &waiter;
+				waiter.prev = m_newestWaiter;
+			}
+			else if (m_triggered == TriggerType_One) // If we are the first waiter and one is set, we take that trigger
+			{
+				m_triggered = TriggerType_None;
+				return true;
+			}
+			else
+				m_oldestWaiter = &waiter;
+
+			m_newestWaiter = &waiter;
+
+			// Unlock and wait for semaphore
+			lock.Leave();
+
+		#if PLATFORM_WINDOWS
+			DWORD timeout = INFINITE;
+			if (timeoutMs != ~0u)
+				timeout = DWORD(timeoutMs);
+			
+			DWORD r = WaitForSingleObject(m_sem, timeout);
+			bool timedOut = r != WAIT_OBJECT_0;(void)timedOut;
+		#elif PLATFORM_LINUX
+			u64 timeoutNs = u64(timeoutMs) * 1'000'000;
+			struct timespec now;
+			clock_gettime(CLOCK_REALTIME, &now);
+			u64 absTimeNano = ToNanoSeconds(now) + timeoutNs;
+			auto absTime = ToTimeSpecFromNano<timespec>(absTimeNano);
+			bool timedOut = false;
+			while (sem_timedwait(m_sem, &absTime) == -1)
+			{
+				if (errno == EINTR)
+					continue;
+				UBA_ASSERTF(errno == ETIMEDOUT, "sem_wait failed");
+				timedOut = true;
+				break;
+			}
+		#else
+			UBA_ASSERT(false);
+		#endif
+
+			// Take lock and disconnect waiter
+			lock.Enter();
+
+			if (waiter.prev)
+				waiter.prev->next = waiter.next;
+			else
+				m_oldestWaiter = waiter.next;
+
+			if (waiter.next)
+				waiter.next->prev = waiter.prev;
+			else
+				m_newestWaiter = waiter.prev;
+
+			return !timedOut || m_triggered == TriggerType_All;
 		}
 
-		EventDispatchSemaphore* next = nullptr;
-	
-	private:
-
-		static bool WaitDispatch(dispatch_semaphore_t sem, u64 timeoutMs)
+		struct Waiter
 		{
-			if (timeoutMs == ~0u)
-				timeoutMs = 24llu * 60 * 60 * 1000; // 24 hours (FOREVER can cause sigill)
-			u64 timeoutNs = timeoutMs * 1'000'000ull;
-			dispatch_time_t t = dispatch_time(DISPATCH_TIME_NOW, timeoutNs);
-			return dispatch_semaphore_wait(sem, t) == 0;
-		}
-
-		EventResetType m_resetType;
-		dispatch_semaphore_t m_gate = 0;
-		Atomic<int> m_waiters;    // >= 0
-		union
-		{
-			Atomic<int> m_setLatch;   // 0/1
-			Atomic<int> m_autoCredit; // 0/1
+			Waiter* next = nullptr;
+			Waiter* prev = nullptr;
 		};
+		Waiter* m_oldestWaiter = nullptr;
+		Waiter* m_newestWaiter = nullptr;
+
+		enum TriggerType : u8 { TriggerType_None, TriggerType_One, TriggerType_All };
+
+		TriggerType m_triggered = TriggerType_None;
+
+		Futex m_lock;
+
+#if PLATFORM_WINDOWS
+		HANDLE m_sem = 0;
+#elif PLATFORM_LINUX
+		sem_t* m_sem;
+#else
+		dispatch_semaphore_t m_sem = 0;
+#endif
 	};
 }
 
-#endif
+//#endif

@@ -2180,7 +2180,7 @@ namespace uba
 		m_receivedFiles.erase(findIt);
 		lock2.Leave();
 
-		m_storage.DropCasFile(casKey, true, filePath.data);
+		m_storage.DropCasFile(casKey, true, filePath.data, true);
 		return res;
 	}
 

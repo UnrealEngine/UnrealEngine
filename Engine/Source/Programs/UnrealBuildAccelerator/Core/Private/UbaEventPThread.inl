@@ -21,7 +21,7 @@ namespace uba
 		return ts;
 	}
 
-	struct EventPThread
+	struct EventPThread : EventHeader
 	{
 		EventPThread() = default;
 		~EventPThread() { Destroy(); }
@@ -33,7 +33,7 @@ namespace uba
 			static_assert(Atomic<bool>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
 
 			UBA_ASSERTF(!m_initialized, "Can't create already created Event");
-			m_resetType = rt;
+			m_resetType.value = rt;
 
 			pthread_mutexattr_t attrmutex;
 			if (pthread_mutexattr_init(&attrmutex) != 0)
@@ -107,7 +107,7 @@ namespace uba
 				return;
 
 			LockEventMutex();
-			m_resetType = EventResetType_Manual;
+			m_resetType.value = EventResetType_Manual;
 			UnlockEventMutex();
 			Set();
 
@@ -130,7 +130,7 @@ namespace uba
 				return;
 			LockEventMutex();
 
-			if (m_resetType == EventResetType_Manual)
+			if (m_resetType.value == EventResetType_Manual)
 			{
 				m_triggered = TriggerType_All;
 				if (pthread_cond_broadcast(&m_condition) != 0)
@@ -247,16 +247,10 @@ namespace uba
 			return false;
 		}
 
-		EventResetType GetResetType() { return m_resetType; }
-
-		// Must be first!
-		EventPThread* next = nullptr;
-
 	private:
 		enum TriggerType : u8 { TriggerType_None, TriggerType_One, TriggerType_All };
 
 		Atomic<bool> m_initialized;
-		Atomic<EventResetType> m_resetType;
 		Atomic<TriggerType> m_triggered;
 		Atomic<u32> m_waitingThreads;
 		pthread_mutex_t m_mutex;

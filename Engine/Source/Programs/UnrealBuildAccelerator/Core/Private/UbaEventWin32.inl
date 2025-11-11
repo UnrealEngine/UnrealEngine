@@ -4,40 +4,47 @@
 
 namespace uba
 {
-	struct EventWin32
+	struct EventWin32 : EventHeader
 	{
-		HANDLE handle;
-		union
-		{
-			EventWin32* next;
-			EventResetType resetType;
-		};
+		HANDLE m_handle;
 
-		bool Create(EventResetType rt)
+		bool Create(EventResetType rt, bool = true)
 		{
-			resetType = rt;
-			handle = CreateEvent(nullptr, rt == EventResetType_Manual, false, NULL);
-			return handle != 0;
+			m_resetType.value = rt;
+			m_handle = CreateEvent(nullptr, rt == EventResetType_Manual, false, NULL);
+			return m_handle != 0;
+		}
+
+		void Destroy()
+		{
+			CloseHandle(m_handle);
+			m_handle = 0;
 		}
 
 		void Set()
 		{
-			SetEvent(handle);
+			SetEvent(m_handle);
 		}
 
 		void Reset()
 		{
-			ResetEvent(handle);
+			ResetEvent(m_handle);
 		}
 
 		bool IsSet(u32 timeOutMs)
 		{
-			return WaitForSingleObject(handle, timeOutMs) == 0;
+			return WaitForSingleObject(m_handle, timeOutMs) == 0;
 		}
 
-		EventResetType GetResetType()
+		bool Create(StringView name, bool isOwner)
 		{
-			return resetType;
+			UBA_ASSERT(false);
+			return false;
+		}
+
+		void ToString(StringBufferBase& out)
+		{
+			UBA_ASSERT(false);
 		}
 	};
 

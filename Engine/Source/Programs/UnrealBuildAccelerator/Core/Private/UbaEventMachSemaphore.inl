@@ -8,9 +8,8 @@
 
 namespace uba
 {
-	class EventMachSemaphore
+	struct EventMachSemaphore : EventHeader
 	{
-	public:
 		~EventMachSemaphore()
 		{
 			Destroy();
@@ -65,8 +64,6 @@ namespace uba
 			out.AppendValue(m_sem);
 		}
 
-	private:
-		u8 m_dummy; // This is to map into SharedEvent under the hood
 		bool m_isOwner = false;
 		semaphore_t m_sem = MACH_PORT_NULL;
 	};

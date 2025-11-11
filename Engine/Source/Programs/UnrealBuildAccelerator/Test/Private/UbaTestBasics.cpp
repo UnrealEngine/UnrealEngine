@@ -358,6 +358,9 @@ namespace uba
 
 	bool TestOverlappedIO(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
+		if (!Event::IsNative())
+			return true;
+
 		StringBuffer<> testFileName(rootDir);
 		testFileName.Append(TCV("UbaTestFile"));
 

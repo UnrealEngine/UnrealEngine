@@ -7,6 +7,26 @@
 #include "UbaSynchronization.h"
 
 #define UBA_TEST_WAIT_QUALITY 0
+#define UBA_TEST_WINDOWS_SEMAPHORES 0
+
+namespace uba
+{
+	struct ResetTypeWithPadding
+	{
+		u8 padding; // This is to map into SharedEvent under the hood
+		EventResetType value;
+	};
+
+	struct EventHeader
+	{
+		EventHeader() { m_next = nullptr; }
+		union
+		{
+			ResetTypeWithPadding m_resetType;
+			EventHeader* m_next;
+		};
+	};
+}
 
 #include "UbaEventPThread.inl"
 #include "UbaEventMachSemaphore.inl"
@@ -14,22 +34,35 @@
 #include "UbaEventPosixSemaphore.inl"
 #include "UbaEventWin32.inl"
 
+
 namespace uba
 {
-	#if UBA_USE_NATIVE_MAC_SEMAPHORES
+#if UBA_USE_NATIVE_MAC_SEMAPHORES
+	bool Event::IsNative() { return false; }
 	using EventImpl = EventDispatchSemaphore;
 	using SharedEventSemaphoreImpl = EventMachSemaphore;
 	using SharedEventImpl = EventPThread;
-	#elif !PLATFORM_WINDOWS
+#elif !PLATFORM_WINDOWS
+	bool Event::IsNative() { return false; }
 	using EventImpl = EventPThread;
 	using SharedEventSemaphoreImpl = EventPosixSemaphore;
 	using SharedEventImpl = EventPThread;
+#else
+	using SharedEventSemaphoreImpl = EventWin32;
+	using SharedEventImpl = EventWin32;
+	#if UBA_TEST_WINDOWS_SEMAPHORES
+	using EventImpl = EventDispatchSemaphore;
+	HANDLE GetNativeHandle(EventImpl& e) { return 0; }
+	bool Event::IsNative() { return false; }
 	#else
 	using EventImpl = EventWin32;
+	HANDLE GetNativeHandle(EventImpl& e) { return e.m_handle; }
+	bool Event::IsNative() { return true; }
 	#endif
+#endif
 
 	Futex g_firstEventLock[2];
-	EventImpl* g_firstEvent[2];
+	EventHeader* g_firstEvent[2];
 
 	Event::Event(EventResetType resetType)
 	{
@@ -48,8 +81,8 @@ namespace uba
 		auto*& first = g_firstEvent[resetType];
 		if (first)
 		{
-			impl = first;
-			first = impl->next;
+			impl = (EventImpl*)first;
+			first = impl->m_next;
 		}
 		lock.Leave();
 
@@ -61,9 +94,7 @@ namespace uba
 		else
 		{
 			impl->Reset();
-			#if PLATFORM_WINDOWS
-			impl->resetType = resetType; // union with next
-			#endif
+			impl->m_resetType.value = resetType; // union with next
 		}
 
 		m_impl = impl;
@@ -76,10 +107,10 @@ namespace uba
 			return;
 		auto impl = (EventImpl*)m_impl;
 		m_impl = nullptr;
-		auto resetType = impl->GetResetType();
+		auto resetType = impl->m_resetType.value;
 		auto*& first = g_firstEvent[resetType];
 		SCOPED_FUTEX(g_firstEventLock[resetType], l);
-		impl->next = first;
+		impl->m_next = first;
 		first = impl;
 	}
 
@@ -112,15 +143,13 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		if (!m_impl)
 			return nullptr;
-		return ((EventImpl*)m_impl)->handle;
+		return GetNativeHandle(*(EventImpl*)m_impl);
 		#else
 		UBA_ASSERTF(false, "Event::GetHandle not available");
-		return 0;
+		return nullptr;
 		#endif
 	}
 
-
-#if !PLATFORM_WINDOWS
 
 	SharedEvent::SharedEvent()
 	{
@@ -140,7 +169,10 @@ namespace uba
 		new (m_data) SharedEventImpl();
 		UBA_ASSERT(*((u8*)m_data) == 0);
 		*((u8*)m_data) = 1;
-		return ((SharedEventImpl&)m_data).Create(resetType, true);
+		if (!((SharedEventImpl&)m_data).Create(resetType, true))
+			return false;
+		UBA_ASSERT(*((u8*)m_data) == 1);
+		return true;
 	}
 
 	bool SharedEvent::Create(StringView name, bool isOwner)
@@ -202,5 +234,14 @@ namespace uba
 		((SharedEventSemaphoreImpl&)m_data).ToString(out);
 	}
 
-#endif
+	void* SharedEvent::GetHandle()
+	{
+		UBA_ASSERT(!IsSemaphore());
+		#if PLATFORM_WINDOWS
+		return ((SharedEventImpl*)m_data)->m_handle;
+		#else
+		UBA_ASSERTF(false, "Event::GetHandle not available");
+		return nullptr;
+		#endif
+	}
 }

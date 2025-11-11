@@ -2,15 +2,13 @@
 
 #if !PLATFORM_WINDOWS
 
-#if !PLATFORM_WINDOWS
 #include <sys/time.h>
 #include <new>
 #include <semaphore.h>
-#endif
 
 namespace uba
 {
-	class EventPosixSemaphore
+	struct EventPosixSemaphore : EventHeader
 	{
 	public:
 		~EventPosixSemaphore()
@@ -148,7 +146,6 @@ namespace uba
 		}
 
 	private:
-		u8 m_dummy; // This is to map into SharedEvent under the hood
 		bool m_isOwner = false;
 		sem_t* m_snd = nullptr;
 		sem_t* m_rcv = nullptr;

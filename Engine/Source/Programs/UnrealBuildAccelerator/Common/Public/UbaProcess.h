@@ -118,9 +118,9 @@ namespace uba
 		FileMappingAllocator::Allocation m_comMemory;
 
 	#if PLATFORM_WINDOWS
-		Event m_cancelEvent;
-		Event m_writeEvent;
-		Event m_readEvent;
+		SharedEvent m_cancelEvent;
+		SharedEvent m_writeEvent;
+		SharedEvent m_readEvent;
 	#else
 		Futex m_comMemoryLock;
 		SharedEvent& m_cancelEvent;

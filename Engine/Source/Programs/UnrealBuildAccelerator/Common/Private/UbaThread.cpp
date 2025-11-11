@@ -171,7 +171,7 @@ namespace uba
 			};
 
 #if PLATFORM_WINDOWS // Optimization, not needed in initial implementation
-		if (wakeupEvent)
+		if (wakeupEvent && Event::IsNative())
 		{
 			HANDLE h[] = { m_handle, wakeupEvent->GetHandle() };
 			DWORD res = WaitForMultipleObjects(2, h, false, milliseconds);
