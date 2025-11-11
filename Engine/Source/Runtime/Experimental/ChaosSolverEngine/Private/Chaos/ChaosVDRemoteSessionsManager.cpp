@@ -282,15 +282,7 @@ void FChaosVDRemoteSessionsManager::ShutdownMessagingSystem()
 {
 	if (MessageEndpoint)
 	{
-		MessageEndpoint->Unsubscribe<FChaosVDSessionPong>();
-		MessageEndpoint->Unsubscribe<FChaosVDRecordingStatusMessage>();
-		MessageEndpoint->Unsubscribe<FChaosVDSessionPing>();
-		MessageEndpoint->Unsubscribe<FChaosVDStartRecordingCommandMessage>();
-		MessageEndpoint->Unsubscribe<FChaosVDStopRecordingCommandMessage>();
-		MessageEndpoint->Unsubscribe<FChaosVDChannelStateChangeCommandMessage>();
-		MessageEndpoint->Unsubscribe<FChaosVDFullSessionInfoRequestMessage>();
-		MessageEndpoint->Unsubscribe<FChaosVDFullSessionInfoResponseMessage>();
-		MessageEndpoint->Unsubscribe<FChaosVDChannelStateChangeResponseMessage>();
+		MessageEndpoint->Unsubscribe();
 	}
 
 	MessageBusPtr.Reset();

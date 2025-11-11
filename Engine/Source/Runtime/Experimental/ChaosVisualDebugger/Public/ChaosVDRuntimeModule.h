@@ -44,7 +44,6 @@ class FChaosVDRuntimeModule : public IModuleInterface
 public:
 
 	static UE_API FChaosVDRuntimeModule& Get();
-	static UE_API bool IsLoaded();
 	
 	UE_API virtual void StartupModule() override;
 	UE_API virtual void ShutdownModule() override;

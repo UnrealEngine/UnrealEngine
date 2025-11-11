@@ -334,10 +334,7 @@ void FChaosVDEngineEditorBridge::TearDown()
 	FTSTicker::RemoveTicker(RecordingStatusUpdateHandle);
 	RecordingStatusUpdateHandle.Reset();
 
-	// Note: This works during engine shutdown because the Module Manager doesn't free the dll on module unload to account for use cases like this
-	// If this appears in a callstack crash it means that assumption changed or was not correct to begin with.
-	// A possible solution is just check if the module is loaded querying the module manager just using the module's name
-	if (FChaosVDRuntimeModule::IsLoaded())
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("ChaosVDRuntime")))
 	{
 
 		FChaosVDRuntimeModule& CVDRuntimeModule = FChaosVDRuntimeModule::Get();

@@ -88,11 +88,6 @@ FChaosVDRuntimeModule& FChaosVDRuntimeModule::Get()
 	return FModuleManager::Get().LoadModuleChecked<FChaosVDRuntimeModule>(TEXT("ChaosVDRuntime"));
 }
 
-bool FChaosVDRuntimeModule::IsLoaded()
-{
-	return FModuleManager::Get().IsModuleLoaded(TEXT("ChaosVDRuntime"));
-}
-
 void FChaosVDRuntimeModule::StartupModule()
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("StartCVDRecording")))

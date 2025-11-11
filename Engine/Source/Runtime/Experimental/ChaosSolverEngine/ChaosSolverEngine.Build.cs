@@ -21,6 +21,13 @@ namespace UnrealBuildTool.Rules
 					"ChaosVDRuntime", // If CVD is compiled out, this only provides access to its structs data types
 				}
 				);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Messaging"
+				}
+				);
 			
 
 			SetupModulePhysicsSupport(Target);
