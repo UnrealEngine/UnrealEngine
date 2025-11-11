@@ -425,7 +425,7 @@ TEMPLATE_TEST_CASE("MTTransactionallySafeAccessDetector", "[MTAccessDetector]", 
 
 				AutoRTFM::Open([&]
 				{
-					OtherThread = std::thread([&]
+					OtherThread = std::thread([&] AUTORTFM_ENABLE // SOL-8741
 						{
 							// Let the main thread progress.
 							Handshake += 1;

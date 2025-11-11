@@ -1010,7 +1010,7 @@ TEST_CASE("OpenAPI.CheckRaceAgainstOtherThread")
 	{
 		AutoRTFM::Open([&]
 		{
-			std::thread([&]
+			std::thread([&] AUTORTFM_ENABLE // SOL-8741
 			{
 				// This should be a no-op in the spawnee thread.
 				AutoRTFM::RecordOpenWrite(&bHit);

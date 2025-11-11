@@ -315,7 +315,7 @@ UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction() {}
 // TAssignFromOpenToClosed must have a specialization for the type that is being returned.
 template
 <
-	EMemoryValidationLevel VALIDATION_LEVEL = EMemoryValidationLevel::Default,
+	EMemoryValidationLevel ValidationLevel = EMemoryValidationLevel::Default,
 	typename FunctorType = void,
 	typename ReturnType = decltype(std::declval<FunctorType>()())
 >
@@ -327,27 +327,31 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 		return Functor();
 	}
 
-	static constexpr bool bDisableValidation = (VALIDATION_LEVEL == EMemoryValidationLevel::Disabled);
-
-	auto CallOpen = [](AUTORTFM_IMPLICIT_DISABLE auto&& F)
-	{
-		if constexpr (bDisableValidation)
-		{
-			[&] AUTORTFM_OPEN_NO_VALIDATION { UE_AUTORTFM_CALLSITE_FORCEINLINE F(); }();
-		}
-		else
-		{
-			[&] AUTORTFM_OPEN { UE_AUTORTFM_CALLSITE_FORCEINLINE F(); }();
-		}
-	};
-
+// Macro filth to either call autortfm_open() or autortfm_open_explicit_validation()
+// depending on ValidationLevel. Cannot be done as a lambda or inner class method as
+// any call indirection will break compiler optimizations.
+#define AUTORTFM_INTERNAL_CALL_IN_OPEN(Arg, Function) \
+	do { \
+		if constexpr (ValidationLevel == EMemoryValidationLevel::Default) \
+		{ \
+			autortfm_open(Function, Arg, __builtin_return_address(0)); \
+		} \
+		else \
+		{ \
+			autortfm_open_explicit_validation( \
+				static_cast<autortfm_memory_validation_level>(ValidationLevel), \
+				Function, Arg, __builtin_return_address(0)); \
+		} \
+	} while (false)
+	
 	if constexpr (std::is_same_v<void, ReturnType>)
 	{
-		CallOpen([&]
+		auto Call = [] AUTORTFM_DISABLE (void* ArgPtr)
 		{
-			// Call Functor in the open
-			Functor();
-		});
+			auto& Functor = *reinterpret_cast<FunctorType*>(ArgPtr);
+			UE_AUTORTFM_CALLSITE_FORCEINLINE Functor();
+		};
+		AUTORTFM_INTERNAL_CALL_IN_OPEN(const_cast<void*>(reinterpret_cast<const void*>(&Functor)), Call);
 	}
 	else
 	{
@@ -359,12 +363,21 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 		{
 			std::aligned_storage_t<sizeof(ReturnType), alignof(ReturnType)> OpenReturnValueMemory;
 
-			CallOpen([&]
+			// Call Functor in the open, and in-place construct the return value into OpenReturnValue.
+			struct FArgs
 			{
-				// Call Functor in the open, and in-place construct the return
-				// value into OpenReturnValueMemory.
-				new (&OpenReturnValueMemory) ReturnType (Functor());
-			});
+				const FunctorType& Functor;
+				void* OpenReturnValueMemory;
+			};
+			FArgs FunctorAndReturnValue{Functor, &OpenReturnValueMemory};
+			{
+				auto Call = [] AUTORTFM_DISABLE (void* ArgPtr)
+				{
+					FArgs& Args = *reinterpret_cast<FArgs*>(ArgPtr);
+					new (Args.OpenReturnValueMemory) ReturnType (Args.Functor());
+				};
+				AUTORTFM_INTERNAL_CALL_IN_OPEN(&FunctorAndReturnValue, Call);
+			}
 
 			// Re-interpret the OpenReturnValueMemory as a ReturnType&.
 			ReturnType& OpenReturnValue = *std::launder(reinterpret_cast<ReturnType*>(&OpenReturnValueMemory));
@@ -376,10 +389,11 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 				// Destruct OpenReturnValue in the open, if required.
 				if constexpr (!std::is_trivially_destructible_v<ReturnType>)
 				{
-					CallOpen([&]
+					auto Destruct = [] AUTORTFM_DISABLE (void* ArgPtr)
 					{
-						OpenReturnValue.~ReturnType();
-					});
+						reinterpret_cast<ReturnType*>(ArgPtr)->~ReturnType();
+					};
+					AUTORTFM_INTERNAL_CALL_IN_OPEN(&OpenReturnValue, Destruct);
 				}
 				return ClosedReturnValue;
 			}
@@ -390,28 +404,37 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 				// Destruct OpenReturnValue in the open, if required.
 				if constexpr (!std::is_trivially_destructible_v<ReturnType>)
 				{
-					CallOpen([&]
+					auto Destruct = [] AUTORTFM_DISABLE (void* ArgPtr)
 					{
-						OpenReturnValue.~ReturnType();
-					});
+						reinterpret_cast<ReturnType*>(ArgPtr)->~ReturnType();
+					};
+					AUTORTFM_INTERNAL_CALL_IN_OPEN(&OpenReturnValue, Destruct);
 				}
 				return ClosedReturnValue;
 			}
 		}
 		else if constexpr (Mode == EReturnFromOpenMode::CustomMethod)
 		{
-			ReturnType ReturnValue;
-			CallOpen([&]
+			struct FArgs
 			{
-				ReturnType::AutoRTFMAssignFromOpenToClosed(ReturnValue, Functor());
-			});
-			return ReturnValue;
+				const FunctorType& Functor;
+				ReturnType ReturnValue;
+			};
+			FArgs Args{Functor};
+			auto Call = [] AUTORTFM_DISABLE (void* ArgPtr)
+			{
+				FArgs& Args = *reinterpret_cast<FArgs*>(ArgPtr);
+				ReturnType::AutoRTFMAssignFromOpenToClosed(Args.ReturnValue, Args.Functor());
+			};
+			AUTORTFM_INTERNAL_CALL_IN_OPEN(&Args, Call);
+			return Args.ReturnValue;
 		}
 		else
 		{
 			static_assert(Mode == EReturnFromOpenMode::Unsupported, "unhandled EReturnFromOpenMode");
 		}
 	}
+#undef AUTORTFM_INTERNAL_CALL_IN_OPEN
 #else // UE_AUTORTFM
 	return Functor();
 #endif // UE_AUTORTFM
