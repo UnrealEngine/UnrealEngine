@@ -1297,6 +1297,10 @@ void FPBDRigidsEvolutionGBF::ApplyMidPhaseModifier(FReal Dt)
 {
 	if (MidPhaseModifiers != nullptr)
 	{
+		// Consolidate midphases from parallel threads into the main lists held by the allocator.
+		// This makes them accessible to MidPhaseModifiers.
+		CollisionConstraints.GetConstraintAllocator().ProcessNewMidPhases();
+
 		FMidPhaseModifierAccessor MidPhaseModifier(*this);
 		for (ISimCallbackObject* ModifierCallback : *MidPhaseModifiers)
 		{
