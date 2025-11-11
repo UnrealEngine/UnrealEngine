@@ -84,6 +84,20 @@ void UPCGManagedResource::ChangeTransientState(EPCGEditorDirtyMode NewEditingMod
 }
 #endif // WITH_EDITOR
 
+bool UPCGManagedResource::MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return MoveResourceToNewActor(NewActor);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool UPCGManagedResource::MoveResource(const FPCGMoveResourceParams& Params)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return MoveResourceToNewActor(Params.GetTarget<AActor>(), Params.GetExpectedPreviousOwner<AActor>());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 FPCGManagedActorLoadingScope::FPCGManagedActorLoadingScope()
 {
 #if WITH_EDITOR
@@ -241,7 +255,18 @@ bool UPCGManagedActors::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsT
 
 bool UPCGManagedActors::MoveResourceToNewActor(AActor* NewActor)
 {
-	check(NewActor);
+	FPCGMoveResourceParams Params
+	{
+		.Target = NewActor
+	};
+
+	return MoveResource(Params);
+}
+
+bool UPCGManagedActors::MoveResource(const FPCGMoveResourceParams& Params)
+{
+	AActor* TargetActor = Params.GetTarget<AActor>();
+	check(TargetActor);
 
 	for (TSoftObjectPtr<AActor>& Actor : GeneratedActorsArray)
 	{
@@ -256,7 +281,7 @@ bool UPCGManagedActors::MoveResourceToNewActor(AActor* NewActor)
 		{
 			Actor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 			Actor->SetOwner(nullptr);
-			Actor->AttachToActor(NewActor, FAttachmentTransformRules::KeepWorldTransform);
+			Actor->AttachToActor(TargetActor, FAttachmentTransformRules::KeepWorldTransform);
 		}
 	}
 
@@ -642,7 +667,19 @@ bool UPCGManagedComponentList::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& Out
 
 bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner)
 {
-	check(NewActor);
+	FPCGMoveResourceParams Params
+	{
+		.Target = NewActor,
+		.ExpectedPreviousOwner = ExpectedPreviousOwner
+	};
+
+	return MoveResource(Params);
+}
+
+bool UPCGManagedComponentBase::MoveResource(const FPCGMoveResourceParams& Params)
+{
+	AActor* TargetActor = Params.GetTarget<AActor>();
+	check(TargetActor);
 
 	bool bMovedResources = false;
 
@@ -660,7 +697,7 @@ bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AA
 		check(OldOwner);
 
 		// Prevent moving of components on external (or spawned) actors
-		if (ExpectedPreviousOwner && OldOwner != ExpectedPreviousOwner)
+		if (Params.ExpectedPreviousOwner && OldOwner != Params.ExpectedPreviousOwner)
 		{
 			continue;
 		}
@@ -671,14 +708,14 @@ bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AA
 		GeneratedComponent->UnregisterComponent();
 
 		// Need to change owner first to avoid that the PCG Component will react to this component changes.
-		GeneratedComponent->Rename(nullptr, NewActor);
+		GeneratedComponent->Rename(nullptr, TargetActor);
 
 		// Check if it is a scene component, and if so, use its method to attach/detach to root component
 		if (TObjectPtr<USceneComponent> GeneratedSceneComponent = Cast<USceneComponent>(GeneratedComponent.Get()))
 		{
 			GeneratedSceneComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 			bDetached = true;
-			bAttached = GeneratedSceneComponent->AttachToComponent(NewActor->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+			bAttached = GeneratedSceneComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
 		}
 
 		// Otherwise use the default one.
@@ -689,7 +726,7 @@ bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AA
 				OldOwner->RemoveInstanceComponent(GeneratedComponent.Get());
 			}
 
-			NewActor->AddInstanceComponent(GeneratedComponent.Get());
+			TargetActor->AddInstanceComponent(GeneratedComponent.Get());
 		}
 
 		GeneratedComponent->RegisterComponent();

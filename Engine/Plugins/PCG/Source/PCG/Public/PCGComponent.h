@@ -44,6 +44,7 @@ class FLandscapeProxyComponentDataChangedParams;
 class UClass;
 struct FPCGContext;
 struct FPCGStackContext;
+struct FPCGMoveResourceParams;
 namespace UE 
 {
 	class FPCGInternalHelpers;
@@ -262,9 +263,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = PCG)
 	const FPCGDataCollection& GetGeneratedGraphOutput() const { return GeneratedGraphOutput; }
 
-	/** Move all generated resources under a new actor, following a template (AActor if not provided), clearing all link to this PCG component. Returns the new actor.*/
+	/** Move all generated resources under a new actor, following a template, clearing all link to this PCG component. Returns the newly created actor. */
 	UFUNCTION(BlueprintCallable, Category = PCG)
 	UE_API AActor* ClearPCGLink(UClass* TemplateActor = nullptr);
+
+	/** Move all generated resources that meet the params requirements, following a template and clearing all link to this PCG component. Returns the newly created actor. */
+	UE_API AActor* ClearPCGLink(const FPCGMoveResourceParams& Params);
 
 	uint32 GetGenerationGridSize() const { return GenerationGridSize; }
 	void SetGenerationGridSize(uint32 InGenerationGridSize) { GenerationGridSize = InGenerationGridSize; }
@@ -671,7 +675,7 @@ private:
 	UE_API void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
 	UE_API void CleanupUnusedManagedResources();
 	UE_API void ClearGraphGeneratedOutput(bool bClearLoadedPreviewData = false);
-	UE_API bool MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChild);
+	UE_API bool MoveResourcesToNewActor(const FPCGMoveResourceParams& Params, bool bCreateChild);
 
 	/** Called as part of the RerunConstructionScript, just takes resources as-is, assumes current state is empty + the resources have been retargeted if needed */
 	UE_API void GetManagedResources(TArray<TObjectPtr<UPCGManagedResource>>& Resources) const;

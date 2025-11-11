@@ -50,19 +50,20 @@ bool UPCGInstancedActorsManagedResource::ReleaseIfUnused(TSet<TSoftObjectPtr<AAc
 	return Handles.IsEmpty() && Super::ReleaseIfUnused(OutActorsToDelete);
 }
 
-bool UPCGInstancedActorsManagedResource::MoveResourceToNewActor(AActor* NewActor)
+bool UPCGInstancedActorsManagedResource::MoveResource(const FPCGMoveResourceParams& Params)
 {
-	Super::MoveResourceToNewActor(NewActor);
+	Super::MoveResource(Params);
 
 	for (FInstancedActorsInstanceHandle& Handle : Handles)
 	{
 		if (AActor* Manager = Handle.GetManager())
 		{
-			if (!Manager->IsAttachedTo(NewActor))
+			AActor* TargetActor = Params.GetTarget<AActor>();
+			if (!Manager->IsAttachedTo(TargetActor))
 			{
 				Manager->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 				Manager->SetOwner(nullptr);
-				Manager->AttachToActor(NewActor, FAttachmentTransformRules::KeepWorldTransform);
+				Manager->AttachToActor(TargetActor, FAttachmentTransformRules::KeepWorldTransform);
 			}
 		}
 	}

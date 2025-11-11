@@ -33,6 +33,7 @@ class IPCGGraphCache;
 class IPCGGraphExecutionSource;
 class FPCGGraphCompiler;
 class FPCGGraphExecutor;
+struct FPCGMoveResourceParams;
 struct FPCGContext;
 struct FPCGDataCollection;
 struct FPCGScheduleGenericParams;
@@ -309,6 +310,10 @@ public:
 	/** Propagates transient state change from an original component to the relevant partition actors */
 	PCG_API void PropagateEditingModeToLocalComponents(UPCGComponent* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
 
+	/** Move all resources from sub actors to a new actor */
+	PCG_API void ClearPCGLink(IPCGGraphExecutionSource* InExecutionSource, const FBox& InBounds, const FPCGMoveResourceParams& InParams);
+
+	UE_DEPRECATED(5.8, "Use the version with the move resource params.")
 	/** Move all resources from sub actors to a new actor */
 	PCG_API void ClearPCGLink(UPCGComponent* InComponent, const FBox& InBounds, AActor* InNewActor);
 

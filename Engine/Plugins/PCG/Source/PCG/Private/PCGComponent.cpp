@@ -1108,10 +1108,22 @@ void UPCGComponent::NotifyPropertiesChangedFromBlueprint()
 
 AActor* UPCGComponent::ClearPCGLink(UClass* TemplateActorClass)
 {
+	FPCGMoveResourceParams Params
+	{
+		.TemplateTargetClass = TemplateActorClass
+	};
+
+	return ClearPCGLink(Params);
+}
+
+AActor* UPCGComponent::ClearPCGLink(const FPCGMoveResourceParams& InParams)
+{
 	if (!bGenerated || !GetOwner() || !GetWorld())
 	{
 		return nullptr;
 	}
+
+	FPCGMoveResourceParams Params = InParams; // copied so we can affect the actor
 
 	// TODO: Perhaps remove this part if we want to do it in the PCG Graph.
 	if (IsGenerating() || IsCleaningUp())
@@ -1122,7 +1134,7 @@ AActor* UPCGComponent::ClearPCGLink(UClass* TemplateActorClass)
 	UWorld* World = GetWorld();
 	
 	FActorSpawnParameters ActorSpawnParams;
-	UClass* SpawnClass = TemplateActorClass ? TemplateActorClass : AActor::StaticClass();
+	UClass* SpawnClass = Params.GetTemplateClass<AActor>() ? Params.GetTemplateClass<AActor>().Get() : AActor::StaticClass();
 	const FString DefaultName(TEXT("PCGStamp"));
 	ActorSpawnParams.Name = *DefaultName;
 	ActorSpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
@@ -1142,8 +1154,11 @@ AActor* UPCGComponent::ClearPCGLink(UClass* TemplateActorClass)
 	NewActor->SetFolderPath(GetOwner()->GetFolderPath());
 #endif
 
+	// Affect newly created actor as the target actor for the subsequent resource move.
+	Params.Target = NewActor;
+
 	// Then move all resources linked to this component to this actor
-	bool bHasMovedResources = MoveResourcesToNewActor(NewActor, /*bCreateChild=*/false);
+	bool bHasMovedResources = MoveResourcesToNewActor(Params, /*bCreateChild=*/false);
 
 	// And finally, if we are partitioned, we need to do the same for all PCGActors, in Editor only.
 	if (IsPartitioned())
@@ -1151,7 +1166,7 @@ AActor* UPCGComponent::ClearPCGLink(UClass* TemplateActorClass)
 #if WITH_EDITOR
 		if (UPCGSubsystem* Subsystem = GetSubsystem())
 		{
-			Subsystem->ClearPCGLink(this, LastGeneratedBounds, NewActor);
+			Subsystem->ClearPCGLink(this, LastGeneratedBounds, Params);
 		}
 #endif // WITH_EDITOR
 	}
@@ -1307,7 +1322,7 @@ double UPCGComponent::GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
 	return 0;
 }
 
-bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChild)
+bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params, bool bCreateChild)
 {
 	// Don't move resources if we are generating or cleaning up
 	if (IsGenerating() || IsCleaningUp())
@@ -1322,8 +1337,9 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 		return false;
 	}
 
-	check(InNewActor);
-	AActor* ParentActor = InNewActor;
+	AActor* TargetActor = Params.GetTarget<AActor>();
+	check(TargetActor);
+	AActor* ParentActor = TargetActor;
 	AActor* CreatedChildActor = nullptr;
 	
 	bool bHasMovedResources = false;
@@ -1353,16 +1369,21 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 #if WITH_EDITOR
 		FActorLabelUtilities::SetActorLabelUnique(CreatedChildActor, DefaultName);
 
-		if (InNewActor->GetFolderPath() != NAME_None)
+		if (TargetActor->GetFolderPath() != NAME_None)
 		{
-			FolderPath = FName(*(InNewActor->GetFolderPath().ToString() / InNewActor->GetActorLabel()));
+			FolderPath = FName(*(ParentActor->GetFolderPath().ToString() / ParentActor->GetActorLabel()));
 		}
 		else
 		{
-			FolderPath = FName(*InNewActor->GetActorLabel());
+			FolderPath = FName(*ParentActor->GetActorLabel());
 		}
 #endif
 	}
+
+	// Create a new move param set so we can retarget to the newly created actor.
+	FPCGMoveResourceParams PotentiallyRetargetedParams = Params;
+	PotentiallyRetargetedParams.Target = CreatedChildActor ? CreatedChildActor : ParentActor;
+	PotentiallyRetargetedParams.ExpectedPreviousOwner = Owner;
 
 #if WITH_EDITOR
 	// Trying to move all resources for now. Perhaps in the future we won't want that.
@@ -1387,8 +1408,7 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 					MovedActors.Append(ManagedActors->GetConstGeneratedActors());
 				}
 #endif
-				AActor* MoveToActor = CreatedChildActor ? CreatedChildActor : ParentActor;
-				GeneratedResource->MoveResourceToNewActor(MoveToActor, Owner);
+				GeneratedResource->MoveResource(PotentiallyRetargetedParams);
 				TSet<TSoftObjectPtr<AActor>> Dummy;
 				GeneratedResource->ReleaseIfUnused(Dummy);
 				bHasMovedResources = true;

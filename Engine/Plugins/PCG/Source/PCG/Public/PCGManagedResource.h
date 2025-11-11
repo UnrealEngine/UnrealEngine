@@ -23,6 +23,38 @@ class UInstancedSkinnedMeshComponent;
 class UInstancedStaticMeshComponent;
 class USplineMeshComponent;
 
+struct FPCGMoveResourceParams
+{
+	UClass* TemplateTargetClass = nullptr;
+	UObject* Target = nullptr;
+	const UObject* ExpectedPreviousOwner = nullptr;
+
+	template<typename ObjectType>
+	TSubclassOf<ObjectType> GetTemplateClass() const
+	{
+		if (TemplateTargetClass && TemplateTargetClass->IsChildOf(ObjectType::StaticClass()))
+		{
+			return TSubclassOf<ObjectType>(TemplateTargetClass);
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+
+	template<typename ObjectType>
+	ObjectType* GetTarget() const
+	{
+		return Cast<ObjectType>(Target);
+	}
+
+	template<typename ObjectType>
+	const ObjectType* GetExpectedPreviousOwner() const
+	{
+		return Cast<ObjectType>(ExpectedPreviousOwner);
+	}
+};
+
 /** 
 * This class is used to hold resources and their mechanism to delete them on demand.
 * In order to allow for some reuse (e.g. components), the Release call supports a "soft"
@@ -55,9 +87,8 @@ public:
 	virtual void MarkAsReused() { bIsMarkedUnused = false; }
 	bool IsMarkedUnused() const { return bIsMarkedUnused; }
 
-	/** Move the given resource to a new actor. Return true if it has succeeded */
-	virtual bool MoveResourceToNewActor(AActor* NewActor) { return false; };
-	virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) { return MoveResourceToNewActor(NewActor); }
+	/** Moves a part or the full resource contents to another target as dictated by the params. Returns true if it has succeeded. */
+	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params);
 
 	static UE_API bool DebugForcePurgeAllResourcesOnGenerate();
 
@@ -95,6 +126,15 @@ protected:
 	UPROPERTY(Transient)
 	bool bIsPreview = false;
 #endif
+
+	// Deprecated calls section
+public:
+	/** Move the given resource to a new actor. Return true if it has succeeded */
+	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	virtual bool MoveResourceToNewActor(AActor* NewActor) { return false; };
+
+	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner);
 };
 
 struct FPCGManagedActorLoadingScope
@@ -125,7 +165,7 @@ public:
 	//~Begin UPCGManagedResource interface
 	UE_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
-	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
+	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
 	UE_API virtual void MarkAsUsed() override;
 	UE_API virtual void MarkAsReused() override;
 
@@ -134,6 +174,9 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
+
+	UE_DEPRECATED(5.8, "Use MoveResource instead.")
+	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
 	//~End UPCGManagedResource interface
 
 	const TArray<TSoftObjectPtr<AActor>>& GetConstGeneratedActors() const { return GeneratedActorsArray; }
@@ -169,12 +212,15 @@ public:
 	//~Begin UPCGManagedResource interface
 	UE_API virtual void MarkAsUsed() override;
 	UE_API virtual void MarkAsReused() override;
-	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
+	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
 	UE_API virtual bool IsManaging(const UObject* InObject) const override;
 
 #if WITH_EDITOR
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
+
+	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
 	//~End UPCGManagedResource interface
 
 public:

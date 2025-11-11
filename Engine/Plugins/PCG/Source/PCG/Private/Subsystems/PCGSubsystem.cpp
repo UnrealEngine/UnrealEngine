@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGGraph.h"
+#include "PCGManagedResource.h"
 #include "PCGModule.h"
 #include "PCGTrackingManager.h"
 #include "PCGWorldActor.h"
@@ -1412,18 +1413,38 @@ void UPCGSubsystem::DirtyGraph(UPCGComponent* Component, const FBox& InBounds, E
 	TrackingManager->DispatchToRegisteredLocalComponents(Component, DirtyTask);
 }
 
+// deprecated
 void UPCGSubsystem::ClearPCGLink(UPCGComponent* InComponent, const FBox& InBounds, AActor* InNewActor)
 {
-	TWeakObjectPtr<AActor> NewActorPtr(InNewActor);
+	FPCGMoveResourceParams Params
+	{
+		.Target = InNewActor
+	};
+
+	ClearPCGLink(InComponent, InBounds, Params);
+}
+
+void UPCGSubsystem::ClearPCGLink(IPCGGraphExecutionSource* InExecutionSource, const FBox& InBounds, const FPCGMoveResourceParams& InParams)
+{
+	UPCGComponent* InComponent = Cast<UPCGComponent>(InExecutionSource);
+
+	if (!InComponent)
+	{
+		//@todo_pcg Implement once we support this on generic execution sources
+		return;
+	}
+
+	//@todo_pcg - can make the target actor pointer a weak instead?
+	TWeakObjectPtr<AActor> NewActorPtr(InParams.GetTarget<AActor>());
 	TWeakObjectPtr<UPCGComponent> ComponentPtr(InComponent);
 
-	auto MoveTask = [this, NewActorPtr, ComponentPtr](APCGPartitionActor* PCGActor, const FBox& InIntersectedBounds)
+	auto MoveTask = [this, NewActorPtr, ComponentPtr, Params=InParams](APCGPartitionActor* PCGActor, const FBox& InIntersectedBounds)
 	{
 		check(NewActorPtr.IsValid() && ComponentPtr.IsValid() && PCGActor != nullptr);
 
 		if (TObjectPtr<UPCGComponent> LocalComponent = PCGActor->GetLocalComponent(ComponentPtr.Get()))
 		{
-			LocalComponent->MoveResourcesToNewActor(NewActorPtr.Get(), /*bCreateChild=*/true);
+			LocalComponent->MoveResourcesToNewActor(Params, /*bCreateChild=*/true);
 		}
 
 		return true;
