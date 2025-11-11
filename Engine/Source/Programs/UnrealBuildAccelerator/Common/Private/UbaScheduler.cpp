@@ -177,7 +177,7 @@ namespace uba
 	:	m_session(info.session)
 	,	m_maxLocalProcessors(info.maxLocalProcessors != ~0u ? info.maxLocalProcessors : GetLogicalProcessorCount())
 	,	m_maxParallelCacheQueries(info.maxParallelCacheQueries)
-	,	m_updateThreadWakeup(false)
+	,	m_updateThreadWakeup(EventResetType_Auto)
 	,	m_enableProcessReuse(info.enableProcessReuse)
 	,	m_forceRemote(info.forceRemote)
 	,	m_forceNative(info.forceNative)
@@ -222,7 +222,7 @@ namespace uba
 		{
 			LoadMemTrackTable();
 			m_session.SetNativeProcessCreatedFunc([this](ProcessImpl& process) { NativeProcessCreated(process); });
-			m_memThreadEvent.Create(true);
+			m_memThreadEvent.Create(EventResetType_Manual);
 			m_memThread.Start([this]() { ThreadMemoryCheckLoop();  return 0; }, TC("UbaMemTrackLoop"));
 
 			// Make sure we have an estimate before starting to spawn processes
@@ -1954,7 +1954,7 @@ namespace uba
 		m_activeLocalProcessWeight -= weight;
 		lock.Leave();
 
-		Event done(true);
+		Event done(EventResetType_Manual);
 		struct Context
 		{
 			Logger& logger;

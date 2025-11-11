@@ -26,14 +26,14 @@ namespace uba
 		EventPThread() = default;
 		~EventPThread() { Destroy(); }
 
-		bool Create(bool mr, bool shared = false)
+		bool Create(EventResetType rt, bool shared = false)
 		{
 			static_assert(Atomic<u32>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
 			static_assert(Atomic<TriggerType>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
 			static_assert(Atomic<bool>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
 
 			UBA_ASSERTF(!m_initialized, "Can't create already created Event");
-			m_manualReset = mr;
+			m_resetType = rt;
 
 			pthread_mutexattr_t attrmutex;
 			if (pthread_mutexattr_init(&attrmutex) != 0)
@@ -107,7 +107,7 @@ namespace uba
 				return;
 
 			LockEventMutex();
-			m_manualReset = true;
+			m_resetType = EventResetType_Manual;
 			UnlockEventMutex();
 			Set();
 
@@ -130,7 +130,7 @@ namespace uba
 				return;
 			LockEventMutex();
 
-			if (m_manualReset)
+			if (m_resetType == EventResetType_Manual)
 			{
 				m_triggered = TriggerType_All;
 				if (pthread_cond_broadcast(&m_condition) != 0)
@@ -247,8 +247,7 @@ namespace uba
 			return false;
 		}
 
-		bool GetManualReset() { return m_manualReset; }
-		void ResetManualReset(bool mr) {}
+		EventResetType GetResetType() { return m_resetType; }
 
 		// Must be first!
 		EventPThread* next;
@@ -257,7 +256,7 @@ namespace uba
 		enum TriggerType : u8 { TriggerType_None, TriggerType_One, TriggerType_All };
 
 		Atomic<bool> m_initialized;
-		Atomic<bool> m_manualReset;
+		Atomic<EventResetType> m_resetType;
 		Atomic<TriggerType> m_triggered;
 		Atomic<u32> m_waitingThreads;
 		pthread_mutex_t m_mutex;

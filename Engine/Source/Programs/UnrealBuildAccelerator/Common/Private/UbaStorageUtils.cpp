@@ -82,7 +82,7 @@ namespace uba
 			rec->workCount = workCount;
 			rec->fileSize = fileSize;
 			rec->keys.resize(workCount);
-			rec->done.Create(true);
+			rec->done.Create(EventResetType_Manual);
 			rec->refCount = 2;
 
 			auto work = [rec](const WorkContext& context)
@@ -154,7 +154,7 @@ namespace uba
 
 		struct Entry
 		{
-			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(true) {}
+			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(EventResetType_Manual) {}
 			NetworkMessage message;
 			BinaryReader reader;
 			Event done;
@@ -1101,7 +1101,7 @@ namespace uba
 		rec.casCompressionLevel = m_casCompressionLevel;
 
 		for (u32 i=0; i!=workCount; ++i)
-			rec.events[i].Create(true);
+			rec.events[i].Create(EventResetType_Manual);
 
 		TimerScope cts(m_stats.compressWrite);
 
@@ -1351,7 +1351,7 @@ namespace uba
 			rec->writePos = writeData;
 			rec->decompressedSize = decompressedSize;
 			rec->decompressedLeft = decompressedSize;
-			rec->done.Create(true);
+			rec->done.Create(EventResetType_Manual);
 			rec->refCount = 2;
 
 			auto work = [rec](const WorkContext&)

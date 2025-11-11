@@ -128,7 +128,7 @@ namespace uba
 	bool TestEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		Event ev;
-		if (!ev.Create(true))
+		if (!ev.Create(EventResetType_Manual))
 			return logger.Error(TC("Failed to create event"));
 		if (!TestEventsImpl(logger, rootDir, ev, ev))
 			return false;
@@ -144,7 +144,7 @@ namespace uba
 		mappingBuffer.AddTransient(TC("Temp"), false);
 		MappedView view = mappingBuffer.AllocAndMapView(MappedView_Transient, 1024, 1, TC("Foo"));
 		SharedEvent* ev = new (view.memory) SharedEvent();
-		if (!ev->Create(true))
+		if (!ev->Create(EventResetType_Manual))
 			return logger.Error(TC("Failed to create event"));
 		if (!TestEventsImpl(logger, rootDir, *ev, *ev))
 			return false;
@@ -656,9 +656,9 @@ namespace uba
 
 	bool TestThreads(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
-		Event traverseDone(true);
+		Event traverseDone(EventResetType_Manual);
 
-		Event ev1(true);
+		Event ev1(EventResetType_Manual);
 		Thread t1([&]()
 			{
 				TestFunctionForThread(ev1, traverseDone);
@@ -666,7 +666,7 @@ namespace uba
 			});
 		ev1.IsSet();
 
-		Event ev2(true);
+		Event ev2(EventResetType_Manual);
 		Thread t2([&]()
 			{
 				TestFunctionForThread(ev2, traverseDone);

@@ -9,13 +9,19 @@ namespace uba
 	class StringBufferBase;
 	struct StringView;
 
+	enum EventResetType : u8
+	{
+		EventResetType_Auto,
+		EventResetType_Manual,
+	};
+
 	class Event
 	{
 	public:
 		Event() = default;
-		Event(bool manualReset);
+		Event(EventResetType resetType);
 		~Event();
-		bool Create(bool manualReset);
+		bool Create(EventResetType resetType);
 		void Destroy();
 		void Set();
 		void Reset();
@@ -34,7 +40,7 @@ namespace uba
 	public:
 		SharedEvent();
 		~SharedEvent();
-		bool Create(bool manualReset);
+		bool Create(EventResetType resetType);
 		bool Create(StringView name, bool isOwner);
 		void Destroy();
 		void Set();

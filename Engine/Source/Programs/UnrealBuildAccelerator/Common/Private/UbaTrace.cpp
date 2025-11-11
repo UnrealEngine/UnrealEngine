@@ -86,7 +86,7 @@ namespace uba
 
 	void Trace::StartThread()
 	{
-		m_threadEvent.Create(true);
+		m_threadEvent.Create(EventResetType_Manual);
 		m_thread.Start([this]() { ThreadLoop(); return 0; }, TC("UbaTraceLoop"));
 	}
 

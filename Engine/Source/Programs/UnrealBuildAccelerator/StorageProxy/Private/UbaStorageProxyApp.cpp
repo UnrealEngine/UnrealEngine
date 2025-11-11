@@ -177,7 +177,7 @@ int wmain(int argc, wchar_t *argv[])
 		if (exit)
 			return 0;
 
-		Event disconnected(true);
+		Event disconnected(EventResetType_Manual);
 
 		client->RegisterOnDisconnected([&]()
 			{

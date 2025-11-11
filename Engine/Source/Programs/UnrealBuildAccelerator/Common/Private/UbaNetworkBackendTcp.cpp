@@ -97,7 +97,7 @@ namespace uba
 
 	struct NetworkBackendTcp::Connection
 	{
-		Connection(Logger& l, SOCKET s) : logger(l), socket(s), ready(true) { CreateGuid(uid); }
+		Connection(Logger& l, SOCKET s) : logger(l), socket(s), ready(EventResetType_Manual) { CreateGuid(uid); }
 
 		Logger& logger;
 		Atomic<SOCKET> socket;
@@ -264,7 +264,7 @@ namespace uba
 
 		if (info.statusUpdateSeconds)
 		{
-			m_tcpStatusLoop.Create(true);
+			m_tcpStatusLoop.Create(EventResetType_Manual);
 			m_tcpStatusThread.Start([this, sus = info.statusUpdateSeconds]() { ThreadStatus(sus); return 0; }, TC("UbaTcpStat"));
 		}
 	}
@@ -429,7 +429,7 @@ namespace uba
 		{
 			if (skipCount-- > 0)
 				continue;
-			e.listening.Create(true);
+			e.listening.Create(EventResetType_Manual);
 			e.thread.Start([this, &logger, &e]
 				{
 					ThreadListen(logger, e);
@@ -1044,7 +1044,7 @@ namespace uba
 #if UBA_USE_OVERLAPPED_SEND
 		if (m_useOverlappedSend)
 		{
-			Event ev(true);
+			Event ev(EventResetType_Manual);
 
 			// Right now we are experimenting with if we can ignore taking a lock around the entire thing and only the WSASend.
 			// Documentation is slightly unclear and network forums claim the order of data is correct even though multiple

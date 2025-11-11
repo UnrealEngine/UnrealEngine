@@ -527,7 +527,7 @@ namespace uba
 			trace.SessionAdded(0, 0, TCV("CacheServer"), {});
 			trace.ProcessAdded(0, 0, TCV("Running"), {});
 			networkServer.SetWorkTracker(&trace);
-			traceLoop.Create(true);
+			traceLoop.Create(EventResetType_Manual);
 			traceThread.Start([&]()
 				{
 					while (!traceLoop.IsSet(500))

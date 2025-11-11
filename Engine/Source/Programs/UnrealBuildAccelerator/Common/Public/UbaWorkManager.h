@@ -155,7 +155,7 @@ namespace uba
 
 		workCount = Min(workCount, u32(size - 1)/BatchSize);
 
-		Event doneEvent(true);
+		Event doneEvent(EventResetType_Manual);
 
 		struct Context
 		{

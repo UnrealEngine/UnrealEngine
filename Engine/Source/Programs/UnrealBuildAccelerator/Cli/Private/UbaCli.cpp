@@ -1391,7 +1391,7 @@ namespace uba
 
 			bool success = true;
 			Atomic<u32> counter;
-			static Event finished(true);
+			static Event finished(EventResetType_Manual);
 
 			scheduler.SetProcessFinishedCallback([&](const ProcessHandle& ph)
 				{

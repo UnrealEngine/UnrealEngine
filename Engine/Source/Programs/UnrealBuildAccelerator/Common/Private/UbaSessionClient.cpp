@@ -59,7 +59,7 @@ namespace uba
 
 	struct SessionClient::ModuleInfo
 	{
-		ModuleInfo(const tchar* n, const CasKey& c, u32 a) : name(n), casKey(c), attributes(a), done(true) {}
+		ModuleInfo(const tchar* n, const CasKey& c, u32 a) : name(n), casKey(c), attributes(a), done(EventResetType_Manual) {}
 		TString name;
 		CasKey casKey;
 		u32 attributes;
@@ -71,7 +71,7 @@ namespace uba
 	,	m_client(info.client)
 	,	m_name(info.name.data)
 	,	m_terminationTime(~0ull)
-	,	m_waitToSendEvent(false)
+	,	m_waitToSendEvent(EventResetType_Auto)
 	,	m_loop(true)
 	,	m_allowSpawn(true)
 	{
@@ -1113,7 +1113,7 @@ namespace uba
 				item.next->prev = &item;
 			item.readPos = readPos;
 			first = &item;
-			item.done.Create(true);
+			item.done.Create(EventResetType_Manual);
 
 			lock.Leave();
 			bool res = item.done.IsSet(5*60*1000);
@@ -1681,7 +1681,7 @@ namespace uba
 		{
 			Event done;
 			u64 time;
-		} response{true, 0};
+		} response{EventResetType_Manual, 0};
 
 		auto doneFunc = [](bool error, void* userData)
 			{

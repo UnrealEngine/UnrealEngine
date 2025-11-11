@@ -249,7 +249,7 @@ namespace uba
 			return false;
 		}
 
-		m_listenTimeout.Create(false);
+		m_listenTimeout.Create(EventResetType_Auto);
 
 		m_listenChannel.Append(channelName);
 		m_looping = true;
@@ -329,7 +329,7 @@ namespace uba
 		if (!StartHwndThread())
 			return true;
 
-		m_clientDisconnect.Create(true);
+		m_clientDisconnect.Create(EventResetType_Manual);
 
 		wchar_t dots[] = TC("....");
 		u32 dotsCounter = 0;

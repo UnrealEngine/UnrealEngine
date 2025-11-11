@@ -10,15 +10,35 @@ namespace uba
 		union
 		{
 			EventWin32* next;
-			bool manualReset;
+			EventResetType resetType;
 		};
 
-		bool Create(bool mr) { handle = CreateEvent(nullptr, mr, false, NULL); return handle != 0; }
-		void Set() { SetEvent(handle); }
-		void Reset() { ResetEvent(handle); }
-		bool IsSet(u32 timeOutMs) { return WaitForSingleObject(handle, timeOutMs) == 0;} 
-		bool GetManualReset() { return manualReset; }
-		void ResetManualReset(bool mr) { manualReset = mr; }
+		bool Create(EventResetType rt)
+		{
+			resetType = rt;
+			handle = CreateEvent(nullptr, rt == EventResetType_Manual, false, NULL);
+			return handle != 0;
+		}
+
+		void Set()
+		{
+			SetEvent(handle);
+		}
+
+		void Reset()
+		{
+			ResetEvent(handle);
+		}
+
+		bool IsSet(u32 timeOutMs)
+		{
+			return WaitForSingleObject(handle, timeOutMs) == 0;
+		}
+
+		EventResetType GetResetType()
+		{
+			return resetType;
+		}
 	};
 
 }

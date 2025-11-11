@@ -238,7 +238,7 @@ namespace uba
 			NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
 			writer.WriteU32(32);
 			StackBinaryReader<32> reader;
-			Event ev(true);
+			Event ev(EventResetType_Manual);
 			if (!msg.SendAsync(reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &ev))
 				return logger.Error(TC("Failed to get message"));
 			ev.IsSet();

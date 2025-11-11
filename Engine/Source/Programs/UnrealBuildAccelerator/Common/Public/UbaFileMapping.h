@@ -114,7 +114,7 @@ namespace uba
 			Event availableFilesEvent;
 			File* availableFile = nullptr;
 
-			MappingStorage() : availableFilesEvent(false) {}
+			MappingStorage() : availableFilesEvent(EventResetType_Auto) {}
 		};
 
 		File* PopFile(MappingStorage& storage, u64 size, u64 alignment);

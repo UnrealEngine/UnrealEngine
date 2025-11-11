@@ -178,9 +178,9 @@ namespace uba
 		}
 		#endif
 
-		m_cancelEvent.Create(true);
-		m_writeEvent.Create(false);
-		m_readEvent.Create(false);
+		m_cancelEvent.Create(EventResetType_Manual);
+		m_writeEvent.Create(EventResetType_Auto);
+		m_readEvent.Create(EventResetType_Auto);
 	}
 
 	ProcessImpl::~ProcessImpl()
@@ -253,7 +253,7 @@ namespace uba
 			m_realWorkingDir = m_startInfo.workingDir;
 
 		if (m_parentProcess)
-			m_waitForParent.Create(true);
+			m_waitForParent.Create(EventResetType_Manual);
 
 		UBA_ASSERT(m_startInfo.rules);
 
@@ -272,7 +272,7 @@ namespace uba
 
 		if (async)
 		{
-			m_messageThreadDone.Create(true);
+			m_messageThreadDone.Create(EventResetType_Manual);
 			m_session.m_processMessageThreads.AddWork([this, environment](const WorkContext& context)
 				{
 					m_messageThread = context.thread;

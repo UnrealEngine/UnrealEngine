@@ -41,7 +41,7 @@ namespace uba
 
 	struct NetworkServer::WorkerContext
 	{
-		WorkerContext(NetworkServer& s) : server(s), workAvailable(false)
+		WorkerContext(NetworkServer& s) : server(s), workAvailable(EventResetType_Auto)
 		{
 			writeMemSize = server.m_sendSize;
 			writeMem = new u8[writeMemSize];
@@ -126,7 +126,7 @@ namespace uba
 		,	m_backend(backend)
 		,	m_remoteSockAddr(remoteSockAddr)
 		,	m_cryptoKey(cryptoKey)
-		,	m_disconnectCallbackCalled(true)
+		,	m_disconnectCallbackCalled(EventResetType_Manual)
 		,	m_id(id)
 		,	m_backendConnection(backendConnection)
 		{
@@ -929,7 +929,7 @@ namespace uba
 				return false;
 		}
 
-		Event done(true);
+		Event done(EventResetType_Manual);
 		bool success = false;
 
 		m_addConnections.emplace_back([this, &success , &done, &backend, ip2 = TString(ip), port, cryptoKey]()
@@ -1310,7 +1310,7 @@ namespace uba
 				return worker;
 			
 			PopWorkerRequest req;
-			req.ev.Create(true);
+			req.ev.Create(EventResetType_Manual);
 
 			if (!m_firstRequest)
 				m_firstRequest = &req;

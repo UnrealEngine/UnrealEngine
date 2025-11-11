@@ -975,7 +975,7 @@ namespace uba
 				}
 			}
 			else
-				localFile.hasBeenSent.Create(true);
+				localFile.hasBeenSent.Create(EventResetType_Manual);
 		}
 		lock.Leave();
 

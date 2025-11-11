@@ -19,7 +19,7 @@ namespace uba
 		:	m_server(server)
 		,	m_startInfo(si)
 		,	m_processId(processId)
-		,	m_done(true)
+		,	m_done(EventResetType_Manual)
 		{
 			m_startInfo.weight = weight_;
 		}
@@ -321,7 +321,7 @@ namespace uba
 
 		if (knownInputsCount)
 		{
-			remoteProcess->m_knownInputsDone.Create(true);
+			remoteProcess->m_knownInputsDone.Create(EventResetType_Manual);
 
 
 			auto kiBegin = (const tchar*)knownInputs;

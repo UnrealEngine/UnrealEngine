@@ -298,7 +298,7 @@ namespace uba
 				u64 index = i % BlockCount;
 
 				if (i < BlockCount)
-					ev[i].Create(true);
+					ev[i].Create(EventResetType_Manual);
 				else
 				{
 					if (!WaitAndCheckError(index))

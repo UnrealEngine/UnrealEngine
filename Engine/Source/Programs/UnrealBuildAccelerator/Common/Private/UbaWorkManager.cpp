@@ -186,7 +186,7 @@ namespace uba
 
 	struct WorkManagerImpl::Worker
 	{
-		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(false)
+		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(EventResetType_Auto)
 		{
 			m_loop = true;
 			m_thread.Start([&]() { ThreadWorker(manager); return 0; }, workerDesc);

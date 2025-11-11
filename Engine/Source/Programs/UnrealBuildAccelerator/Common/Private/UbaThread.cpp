@@ -87,7 +87,7 @@ namespace uba
 #else
 		int err = 0;
 
-		m_finished.Create(true);
+		m_finished.Create(EventResetType_Manual);
 		static_assert(sizeof(pthread_t) <= sizeof(m_handle), "");
 		auto& pth = *(pthread_t*)&m_handle;
 
@@ -315,7 +315,7 @@ namespace uba
 		// TODO: None of these approaches work.
 		// signal path will break if thread is in certain system calls.. and ptrace does not work either :-/
 
-		static Event s_ev(false);
+		static Event s_ev(EventResetType_Auto);
 		static const TraverseThreadFunc* s_func;
 		s_func = &func;
 

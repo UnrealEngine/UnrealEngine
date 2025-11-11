@@ -24,7 +24,7 @@ namespace uba
 
 	struct NetworkClient::Connection
 	{
-		Connection(NetworkClient& o) : owner(o), disconnectedEvent(true) {}
+		Connection(NetworkClient& o) : owner(o), disconnectedEvent(EventResetType_Manual) {}
 		NetworkClient& owner;
 		void* backendConnection = nullptr;
 		Atomic<u32> connected;
@@ -43,8 +43,8 @@ namespace uba
 	: WorkManagerImpl(info.workerCount == ~0u ? GetLogicalProcessorCount() : info.workerCount, TC("UbaWrk/NetClnt"))
 	,	m_logWriter(info.logWriter)
 	,	m_logger(info.logWriter, SetGetPrefix(name))
-	,	m_isConnected(true)
-	,	m_isOrWasConnected(true)
+	,	m_isConnected(EventResetType_Manual)
+	,	m_isOrWasConnected(EventResetType_Manual)
 	{
 		outCtorSuccess = true;
 
@@ -92,7 +92,7 @@ namespace uba
 	{
 		struct RecvContext
 		{
-			RecvContext(NetworkClient& c, NetworkBackend& b, void* bc) : client(c), backend(b), backendConnection(bc), recvEvent(true), exitScopeEvent(true)
+			RecvContext(NetworkClient& c, NetworkBackend& b, void* bc) : client(c), backend(b), backendConnection(bc), recvEvent(EventResetType_Manual), exitScopeEvent(EventResetType_Manual)
 			{
 				error = 255;
 			}
@@ -736,7 +736,7 @@ namespace uba
 		{
 			if (!async)
 			{
-				if (!gotResponse.Create(true))
+				if (!gotResponse.Create(EventResetType_Manual))
 				{
 					m_logger.Error(TC("Failed to create event, this should not happen?!?"));
 					message.m_error = 13;

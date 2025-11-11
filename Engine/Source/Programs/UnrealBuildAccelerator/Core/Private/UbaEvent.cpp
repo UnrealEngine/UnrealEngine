@@ -24,9 +24,9 @@ namespace uba
 	Futex g_firstEventLock[2];
 	EventImpl* g_firstEvent[2];
 
-	Event::Event(bool manualReset)
+	Event::Event(EventResetType resetType)
 	{
-		Create(manualReset);
+		Create(resetType);
 	}
 
 	Event::~Event()
@@ -34,11 +34,11 @@ namespace uba
 		Destroy();
 	}
 
-	bool Event::Create(bool manualReset)
+	bool Event::Create(EventResetType resetType)
 	{
 		EventImpl* impl = nullptr;
-		SCOPED_FUTEX(g_firstEventLock[manualReset], lock);
-		auto*& first = g_firstEvent[manualReset];
+		SCOPED_FUTEX(g_firstEventLock[resetType], lock);
+		auto*& first = g_firstEvent[resetType];
 		if (first)
 		{
 			impl = first;
@@ -49,12 +49,16 @@ namespace uba
 		if (!impl)
 		{
 			impl = new EventImpl();
-			impl->Create(manualReset);
+			impl->Create(resetType);
 		}
 		else
+		{
 			impl->Reset();
+			#if PLATFORM_WINDOWS
+			impl->resetType = resetType; // union with next
+			#endif
+		}
 
-		impl->ResetManualReset(manualReset);
 		m_impl = impl;
 		return true;
 	}
@@ -65,9 +69,9 @@ namespace uba
 			return;
 		auto impl = (EventImpl*)m_impl;
 		m_impl = nullptr;
-		bool manualReset = impl->GetManualReset();
-		auto*& first = g_firstEvent[manualReset];
-		SCOPED_FUTEX(g_firstEventLock[manualReset], l);
+		auto resetType = impl->GetResetType();
+		auto*& first = g_firstEvent[resetType];
+		SCOPED_FUTEX(g_firstEventLock[resetType], l);
 		impl->next = first;
 		first = impl;
 	}
@@ -129,13 +133,13 @@ namespace uba
 		Destroy();
 	}
 
-	bool SharedEvent::Create(bool manualReset)//, bool shared)
+	bool SharedEvent::Create(EventResetType resetType)//, bool shared)
 	{
 		UBA_ASSERT(*((u8*)m_data) == 0);
 		new (m_data) EventImpl();
 		UBA_ASSERT(*((u8*)m_data) == 0);
 		*((u8*)m_data) = 1;
-		return ((EventImpl&)m_data).Create(manualReset, true);
+		return ((EventImpl&)m_data).Create(resetType, true);
 	}
 
 	bool SharedEvent::Create(StringView name, bool isOwner)

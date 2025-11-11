@@ -56,7 +56,7 @@ namespace uba
 			if (!m_coordinator)
 				return false;
 
-			m_loopCoordinator.Create(true);
+			m_loopCoordinator.Create(EventResetType_Manual);
 			m_networkBackend = &networkBackend;
 			m_networkServer = &networkServer;
 			m_scheduler = scheduler;

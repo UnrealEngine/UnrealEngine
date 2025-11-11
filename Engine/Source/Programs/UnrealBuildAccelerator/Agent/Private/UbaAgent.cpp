@@ -998,7 +998,7 @@ namespace uba
 		Vector<ProcessLogLine> logLines[2];
 		u32 logLinesIndex = 0;
 		Futex logLinesLock;
-		Event logLinesAvailable(false);
+		Event logLinesAvailable(EventResetType_Auto);
 
 		auto processFinished = [&](const ProcessHandle& process)
 		{
@@ -1202,7 +1202,7 @@ namespace uba
 			if (!client->FetchConfig(config))
 				continue;
 
-			Event wakeupSessionWait(false);
+			Event wakeupSessionWait(EventResetType_Auto);
 			Atomic<u32> targetConnectionCount = minConnectionCount;
 			StorageClient* storageClient = nullptr;
 
