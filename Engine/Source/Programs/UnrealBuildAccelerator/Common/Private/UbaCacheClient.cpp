@@ -84,21 +84,21 @@ namespace uba
 
 		Futex serverPathTableNetworkLock;
 		CompactPathTable serverPathTable;
-		Atomic<u32> serverPathTableSize;
+		Atomic<u32> serverPathTableSize = 0;
 
 		Futex serverCasKeyTableNetworkLock;
 		CompactCasKeyTable serverCasKeyTable;
-		Atomic<u32> serverCasKeyTableSize;
+		Atomic<u32> serverCasKeyTableSize = 0;
 
 		CompactPathTable sendPathTable;
 		Futex sendPathTableNetworkLock;
 		u32 pathTableSizeSent = 0;
-		Atomic<u32> pathTableSizeMaxToSend;
+		Atomic<u32> pathTableSizeMaxToSend = 0;
 
 		CompactCasKeyTable sendCasKeyTable;
 		Futex sendCasKeyTableNetworkLock;
 		u32 casKeyTableSizeSent = 0;
-		Atomic<u32> casKeyTableSizeMaxToSend;
+		Atomic<u32> casKeyTableSizeMaxToSend = 0;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -172,6 +172,7 @@ namespace uba
 		m_validateCacheWritesOutput = info.validateCacheWritesOutput;
 		m_useCacheHit = info.useCacheHit;
 		m_useRoots = info.useRoots;
+		m_connected = false;
 
 		m_client.RegisterOnConnected([this, hint = TString(info.hint)]()
 			{

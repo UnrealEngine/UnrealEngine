@@ -203,9 +203,9 @@ namespace uba
 		Timer m_sendTimer;
 		Timer m_encryptTimer;
 		Timer m_decryptTimer;
-		Atomic<u64> m_sendBytes;
-		Atomic<u64> m_recvBytes;
-		Atomic<u32> m_recvCount;
+		Atomic<u64> m_sendBytes = 0;
+		Atomic<u64> m_recvBytes = 0;
+		Atomic<u32> m_recvCount = 0;
 
 		Trace* m_trace = nullptr;
 

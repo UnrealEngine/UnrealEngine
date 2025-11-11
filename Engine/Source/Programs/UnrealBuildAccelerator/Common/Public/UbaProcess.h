@@ -36,7 +36,7 @@ namespace uba
 		void AddRef();
 		void Release();
 		virtual ~Process() {}
-		Atomic<u32> m_refCount;
+		Atomic<u32> m_refCount = 0;
 		friend ProcessHandle;
 	};
 
@@ -154,8 +154,8 @@ namespace uba
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
 		Atomic<bool> m_cancelAllowed = true;
-		Atomic<bool> m_cancelled;
-		Atomic<bool> m_hasExited;
+		Atomic<bool> m_cancelled = false;
+		Atomic<bool> m_hasExited = false;
 		MessageType m_firstMessageError = MessageType_None;
 		bool m_runningRemote = false;
 		bool m_gotExitMessage = false;

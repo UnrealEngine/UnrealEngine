@@ -86,8 +86,8 @@ namespace uba
 			MappedView mappedView;
 			FileAccessor* fileAccessor = nullptr;
 			CasEntry* casEntry = nullptr;
-			Atomic<u64> totalWritten;
-			Atomic<u64> recvCasTime;
+			Atomic<u64> totalWritten = 0;
+			Atomic<u64> recvCasTime = 0;
 			u64 fileSize = 0;
 			u64 actualSize = 0;
 		};
@@ -98,9 +98,9 @@ namespace uba
 		struct ActiveFetch
 		{
 			u32 clientId = ~0u;
-			Atomic<u64> left;
+			Atomic<u64> left = 0;
 			CasEntry* casEntry;
-			Atomic<u64> sendCasTime;
+			Atomic<u64> sendCasTime = 0;
 
 			FileHandle readFileHandle = InvalidFileHandle;
 			MappedView mappedView;
@@ -112,7 +112,7 @@ namespace uba
 		};
 		ReaderWriterLock m_activeFetchesLock;
 		UnorderedMap<u16, ActiveFetch> m_activeFetches;
-		Atomic<u32> m_activeUnmap;
+		Atomic<u32> m_activeUnmap = 0;
 
 		ReaderWriterLock m_activeRefCountsLock;
 		UnorderedMap<u32, List<CasEntry*>> m_activeRefCounts;

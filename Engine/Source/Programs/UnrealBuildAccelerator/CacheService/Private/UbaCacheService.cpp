@@ -82,7 +82,7 @@ namespace uba
 
 	ReaderWriterLock* g_exitLock = new ReaderWriterLock();
 	LoggerWithWriter* g_logger;
-	Atomic<bool> g_shouldExit;
+	Atomic<bool> g_shouldExit = false;
 
 	bool ShouldExit()
 	{

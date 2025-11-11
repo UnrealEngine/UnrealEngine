@@ -195,7 +195,7 @@ namespace uba
 
 		ProcessBrushes m_processBrushes[2]; // Non-selected and selected
 
-		Atomic<bool> m_looping;
+		Atomic<bool> m_looping = false;
 		HWND m_hwnd = 0;
 		HWND m_parentHwnd = 0;
 		COLORREF m_textColor = {};

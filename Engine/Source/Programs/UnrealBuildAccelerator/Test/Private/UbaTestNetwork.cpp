@@ -14,7 +14,7 @@ namespace uba
 	bool TestSockets(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		static constexpr u16 port = 1346;
-		Atomic<u8> result;
+		Atomic<u8> result = 0;
 		NetworkBackendTcp tcp(logger.m_writer);
 		Thread t([&]()
 			{

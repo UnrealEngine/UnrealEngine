@@ -64,9 +64,9 @@ namespace uba
 		{
 			struct WorkRec
 			{
-				Atomic<u64> refCount;
-				Atomic<u64> counter;
-				Atomic<u64> doneCounter;
+				Atomic<u64> refCount = 2;
+				Atomic<u64> counter = 0;
+				Atomic<u64> doneCounter = 0;
 				u8* fileMem = nullptr;
 				u64 workCount = 0;
 				u64 fileSize = 0;
@@ -83,7 +83,6 @@ namespace uba
 			rec->fileSize = fileSize;
 			rec->keys.resize(workCount);
 			rec->done.Create(EventResetType_Manual);
-			rec->refCount = 2;
 
 			auto work = [rec](const WorkContext& context)
 			{
@@ -359,7 +358,7 @@ namespace uba
 				u32 count;
 			} container(sendCount);
 
-			Atomic<bool> error;
+			Atomic<bool> error = false;
 
 			workManager->ParallelFor(connectionCount - 1, container, [&](const WorkContext&, auto& it)
 				{
@@ -1077,7 +1076,7 @@ namespace uba
 			LinearWriter* destination;
 			BufferCache* bufferSlots;
 			Atomic<u64> refCount;
-			Atomic<u64> compressCounter;
+			Atomic<u64> compressCounter = 0;
 			Event* events;
 			const u8* uncompressedData = nullptr;
 			u64 written = 0;
@@ -1332,7 +1331,7 @@ namespace uba
 			{
 				Logger* logger;
 				const tchar* hint;
-				Atomic<u64> refCount;
+				Atomic<u64> refCount = 2;
 				const u8* readPos = nullptr;
 				u8* writePos = nullptr;
 
@@ -1341,7 +1340,7 @@ namespace uba
 				u64 decompressedLeft = 0;
 				u64 written = 0;
 				Event done;
-				Atomic<bool> error;
+				Atomic<bool> error = false;
 			};
 
 			WorkRec* rec = new WorkRec();
@@ -1352,7 +1351,6 @@ namespace uba
 			rec->decompressedSize = decompressedSize;
 			rec->decompressedLeft = decompressedSize;
 			rec->done.Create(EventResetType_Manual);
-			rec->refCount = 2;
 
 			auto work = [rec](const WorkContext&)
 				{

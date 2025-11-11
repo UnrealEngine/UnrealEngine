@@ -99,12 +99,12 @@ namespace uba
 
 		StringBuffer<MaxPath> m_rootDir;
 
-		Atomic<u32> m_addsSinceMaintenance;
-		Atomic<u64> m_cacheKeyFetchCount;
-		Atomic<u64> m_cacheKeyHitCount;
-		Atomic<bool> m_isRunningMaintenance;
-		Atomic<bool> m_bucketIsOverflowing;
-		Atomic<bool> m_forceMaintenance;
+		Atomic<u32> m_addsSinceMaintenance = 0;
+		Atomic<u64> m_cacheKeyFetchCount = 0;
+		Atomic<u64> m_cacheKeyHitCount = 0;
+		Atomic<bool> m_isRunningMaintenance = false;
+		Atomic<bool> m_bucketIsOverflowing = false;
+		Atomic<bool> m_forceMaintenance = false;
 
 		Futex m_bucketsLock;
 		Map<u64, Bucket> m_buckets;
@@ -114,8 +114,8 @@ namespace uba
 
 		UnorderedSet<CasKey> m_trackedDeletes;
 
-		Atomic<bool> m_shutdownRequested;
-		Atomic<u64> m_totalEntryCount;
+		Atomic<bool> m_shutdownRequested = false;
+		Atomic<u64> m_totalEntryCount = 0;
 
 		u64 m_maintenanceReserveSize = 0;
 		u64 m_bucketCasTableMaxSize = 0;

@@ -1960,7 +1960,7 @@ namespace uba
 			Logger& logger;
 			Event& done;
 			Atomic<u32> counter;
-		} context { logger, done };
+		} context { logger, done, 0 };
 
 		auto exitedFunc = [](void* userData, const ProcessHandle& ph, ProcessExitedResponse&)
 			{

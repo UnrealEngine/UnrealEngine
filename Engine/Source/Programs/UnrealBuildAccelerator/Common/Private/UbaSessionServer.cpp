@@ -143,7 +143,6 @@ namespace uba
 	SessionServer::SessionServer(const SessionServerCreateInfo& info, const u8* environment, u32 environmentSize)
 	:	Session(info, TC("UbaSessionServer"), false, info.server)
 	,	m_server(info.server)
-	,	m_maxRemoteProcessCount(~0u)
 	{
 		m_server.RegisterOnClientDisconnected(ServiceId, [this](const Guid& clientUid, u32 clientId) { OnDisconnected(clientUid, clientId); });
 

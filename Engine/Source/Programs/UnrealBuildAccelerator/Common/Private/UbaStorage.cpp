@@ -640,7 +640,7 @@ namespace uba
 
 	void StorageImpl::TraverseAllCasFiles(const tchar* dir, const Function<void(const StringBufferBase& fullPath, const DirectoryEntry& e)>& func, bool allowParallel)
 	{
-		Atomic<u32> workLeft;
+		Atomic<u32> workLeft = 0;
 
 		auto traverseCasFileDir = [&func, &workLeft, this](const StringView& casFileDir)
 			{
@@ -1446,10 +1446,10 @@ namespace uba
 		List<TString> directories;
 		directories.push_back(searchPath);
 
-		Atomic<u32> foundFiles;
-		Atomic<u32> trackedFiles;
-		Atomic<u32> testedFiles;
-		Atomic<u32> errorCount;
+		Atomic<u32> foundFiles = 0;
+		Atomic<u32> trackedFiles = 0;
+		Atomic<u32> testedFiles = 0;
+		Atomic<u32> errorCount = 0;
 
 		u64 startTime = GetTime();
 		
@@ -1556,7 +1556,7 @@ namespace uba
 		u32 deleteCount = 0;
 
 		{
-			Atomic<u32> atomicDeleteCount;
+			Atomic<u32> atomicDeleteCount = 0;
 			TraverseDir(m_logger, m_rootDir, [&](const DirectoryEntry& e)
 				{
 					if (!IsDirectory(e.attributes))

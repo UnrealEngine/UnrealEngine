@@ -81,8 +81,8 @@ namespace uba
 		Futex m_connectionsLock;
 		List<Connection> m_connections;
 
-		Atomic<u64> m_totalSend;
-		Atomic<u64> m_totalRecv;
+		Atomic<u64> m_totalSend = 0;
+		Atomic<u64> m_totalRecv = 0;
 
 		bool m_disableNagle;
 

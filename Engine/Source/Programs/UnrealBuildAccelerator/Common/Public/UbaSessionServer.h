@@ -131,7 +131,7 @@ namespace uba
 
 		NetworkServer& m_server;
 		u32 m_uiLanguage;
-		Atomic<u32> m_maxRemoteProcessCount;
+		Atomic<u32> m_maxRemoteProcessCount = ~0u;
 		bool m_resetCas;
 		bool m_remoteExecutionEnabled;
 		bool m_nameToHashTableEnabled;
@@ -195,7 +195,7 @@ namespace uba
 
 		UnorderedMap<StringKey, CasKey> m_nameToHashLookup;
 		Futex m_nameToHashLookupLock;
-		Atomic<bool> m_nameToHashInitialized;
+		Atomic<bool> m_nameToHashInitialized = false;
 
 		ReaderWriterLock m_receivedFilesLock;
 		UnorderedMap<StringKey, CasKey> m_receivedFiles;

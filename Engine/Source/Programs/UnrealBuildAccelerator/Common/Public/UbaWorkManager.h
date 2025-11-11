@@ -63,7 +63,7 @@ namespace uba
 		void ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description = AsView(TC("")), WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr);
 
 	protected:
-		Atomic<WorkTracker*> m_workTracker;
+		Atomic<WorkTracker*> m_workTracker = nullptr;
 	};
 
 	struct Work { WorkFunction func; Bottleneck* bottleneck; TString desc; Work* next; };
@@ -104,7 +104,7 @@ namespace uba
 		TString m_workerDesc;
 		List<Worker> m_workers;
 		WorkQueue m_workQueue;
-		Atomic<u32> m_activeWorkerCount;
+		Atomic<u32> m_activeWorkerCount = 0;
 
 		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;

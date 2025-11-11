@@ -767,7 +767,7 @@ namespace uba
 
 		u64 totalCasSize = 0;
 
-		struct CasFileInfo { CasFileInfo(u32 s = 0) : size(s) {} u32 size; Atomic<bool> isUsed; }; // These are compressed cas, should never be over 4gb
+		struct CasFileInfo { CasFileInfo(u32 s = 0) : size(s) {} u32 size; Atomic<bool> isUsed = false; }; // These are compressed cas, should never be over 4gb
 
 		MemoryBlock existingCasMemoryBlock;
 		HashMap<CasKey, CasFileInfo> existingCas;
@@ -843,14 +843,14 @@ namespace uba
 		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
 		u32 workerCountToUseForBuckets = Min(workerCountToUse, u32(m_buckets.size()));
 
-		Atomic<u64> totalEntryCount;
-		Atomic<u64> deleteEntryCount;
-		Atomic<u64> expiredEntryCount;
-		Atomic<u64> overflowedEntryCount;
-		Atomic<u64> missingOutputEntryCount;
-		Atomic<u64> missingInputEntryCount;
+		Atomic<u64> totalEntryCount = 0;
+		Atomic<u64> deleteEntryCount = 0;
+		Atomic<u64> expiredEntryCount = 0;
+		Atomic<u64> overflowedEntryCount = 0;
+		Atomic<u64> missingOutputEntryCount = 0;
+		Atomic<u64> missingInputEntryCount = 0;
 
-		Atomic<u64> activeDropCount;
+		Atomic<u64> activeDropCount = 0;
 		auto dropCasGuard = MakeGuard([&]() { while (activeDropCount != 0) Sleep(1); });
 
 		auto EnsureBucketContextInitialized = [&](Bucket& bucket)

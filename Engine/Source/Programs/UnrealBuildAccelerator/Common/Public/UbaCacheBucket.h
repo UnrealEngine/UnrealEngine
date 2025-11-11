@@ -23,12 +23,12 @@ namespace uba
 		u64 m_id;
 		u64 totalEntryCount = 0;
 		u64 totalEntrySize = 0;
-		Atomic<bool> hasDeletedEntries;
-		Atomic<bool> needsSave;
+		Atomic<bool> hasDeletedEntries = false;
+		Atomic<bool> needsSave = false;
 
 		// Times are in file time from creation of cache database
-		Atomic<u64> lastSavedTime;
-		Atomic<u64> lastUsedTime;
+		Atomic<u64> lastSavedTime = 0;
+		Atomic<u64> lastUsedTime = 0;
 		u64 oldestUsedTime = 0; 
 
 		u32 index = ~0u;

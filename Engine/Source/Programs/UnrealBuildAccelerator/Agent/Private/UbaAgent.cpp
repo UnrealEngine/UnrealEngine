@@ -133,8 +133,8 @@ namespace uba
 	ReaderWriterLock* g_exitLock = new ReaderWriterLock();
 	LoggerWithWriter* g_logger;
 	SessionClient* g_sessionClient;
-	Atomic<bool> g_shouldExit;
-	Atomic<bool> g_ctrlPressed;
+	Atomic<bool> g_shouldExit = false;
+	Atomic<bool> g_ctrlPressed = false;
 
 	bool ShouldExit()
 	{
@@ -1208,7 +1208,7 @@ namespace uba
 
 
 			StorageProxy* storageProxy = nullptr;
-			Atomic<NetworkServer*> proxyNetworkServer;
+			Atomic<NetworkServer*> proxyNetworkServer = nullptr;
 			auto psg = MakeGuard([&]() { delete proxyNetworkServer; });
 			auto pg = MakeGuard([&]() { delete storageProxy; });
 			TString proxyNetworkServerPrefix;
@@ -1244,7 +1244,7 @@ namespace uba
 					return true;
 				};
 
-			Atomic<bool> isDisconnected;
+			Atomic<bool> isDisconnected = false;
 			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->DisconnectClients(); });
 
 			struct NetworkBackends

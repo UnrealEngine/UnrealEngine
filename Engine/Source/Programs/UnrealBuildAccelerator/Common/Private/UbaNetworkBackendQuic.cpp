@@ -11,7 +11,7 @@
 
 namespace uba
 {
-	Atomic<u32> connectionCount;
+	Atomic<u32> connectionCount = 0;
 
 	NetworkBackendQuic::Connection::Connection(NetworkBackendQuic& b, HQUIC ch)
 	:	backend(b)

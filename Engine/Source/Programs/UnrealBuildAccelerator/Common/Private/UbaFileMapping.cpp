@@ -21,7 +21,7 @@ namespace uba
 {
 	#if UBA_DEBUG_FILE_MAPPING
 	Futex g_fileMappingsLock;
-	struct DebugFileMapping { TString hint; Atomic<u64> viewCount; };
+	struct DebugFileMapping { TString hint; Atomic<u64> viewCount = 0; };
 	UnorderedMap<HANDLE, DebugFileMapping> g_fileMappings;
 	UnorderedMap<const void*, HANDLE> g_viewMappings;
 	#endif
@@ -62,7 +62,7 @@ namespace uba
 	int asFileDescriptor(FileHandle fh);
 
 	Futex g_mappingUidCounterLock;
-	Atomic<u64> g_mappingUidCounter;
+	Atomic<u64> g_mappingUidCounter = 0;
 #endif
 
 	FileMappingHandle CreateMemoryMappingW(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint)

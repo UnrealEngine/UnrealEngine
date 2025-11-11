@@ -42,7 +42,7 @@ namespace uba
 		u32 m_responseCapacity = 0;
 		u16 m_id = 0;
 		MessagePriority m_priority;
-		Atomic<u32> m_error;
+		Atomic<u32> m_error = 0;
 		NetworkClient::Connection* m_connection = nullptr;
 		Guid m_cryptoIV;
 		friend NetworkClient;

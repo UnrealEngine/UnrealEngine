@@ -137,10 +137,10 @@ namespace uba
 		bool m_remoteExecutionEnabled = true;
 		bool m_useDependencyCrawler = false;
 		
-		Atomic<const tchar*> m_terminationReason;
-		Atomic<u64> m_terminationTime;
-		Atomic<u32> m_maxProcessCount;
-		Atomic<float> m_cpuUsage;
+		Atomic<const tchar*> m_terminationReason = nullptr;
+		Atomic<u64> m_terminationTime = 0;
+		Atomic<u32> m_maxProcessCount = 0;
+		Atomic<float> m_cpuUsage = 0.0f;
 
 		struct ApplicationEnvironment { Futex lock; TString virtualApplication; TString realApplication; };
 		Futex m_handledApplicationEnvironmentsLock;
@@ -167,21 +167,21 @@ namespace uba
 
 		Event m_waitToSendEvent;
 		Thread m_loopThread;
-		Atomic<bool> m_loop;
-		Atomic<bool> m_sendPing;
-		Atomic<bool> m_allowSpawn;
+		Atomic<bool> m_loop = true;
+		Atomic<bool> m_sendPing = false;
+		Atomic<bool> m_allowSpawn = true;
 
 		Function<void(const ProcessHandle&)> m_processFinished;
 
 		SessionSummaryStats m_stats;
 
-		Atomic<u64> m_bestPing;
-		Atomic<u64> m_lastPing;
+		Atomic<u64> m_bestPing = 0;
+		Atomic<u64> m_lastPing = 0;
 		u64 m_lastPingSendTime = 0;
 		u32 m_pingTimeoutSecondsPrintCallstacks = 0;
 
-		Atomic<u64> m_memAvail;
-		Atomic<u64> m_memTotal;
+		Atomic<u64> m_memAvail = 0;
+		Atomic<u64> m_memTotal = 0;
 
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
 		Futex m_hostRunCacheLock;

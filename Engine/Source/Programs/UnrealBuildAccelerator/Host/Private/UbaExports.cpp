@@ -77,7 +77,7 @@ namespace uba
 	{
 	public:
 		CacheClientWithCounter(const CacheClientCreateInfo& info) : CacheClient(info) {}
-		Atomic<u32> active;
+		Atomic<u32> active = 0;
 	};
 
 	struct CacheClientActiveScope

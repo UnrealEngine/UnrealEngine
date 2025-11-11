@@ -1390,7 +1390,7 @@ namespace uba
 			scheduler.GetStats(queued, activeLocal, activeRemote, outFinished);
 
 			bool success = true;
-			Atomic<u32> counter;
+			Atomic<u32> counter = 0;
 			static Event finished(EventResetType_Manual);
 
 			scheduler.SetProcessFinishedCallback([&](const ProcessHandle& ph)

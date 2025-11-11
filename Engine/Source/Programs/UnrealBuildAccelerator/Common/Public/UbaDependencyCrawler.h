@@ -80,7 +80,7 @@ namespace uba
 			Vector<IncludeRoot> includeRoots;
 			Pch* pch = nullptr;
 
-			Atomic<u32> refCount;
+			Atomic<u32> refCount = 0;
 		};
 
 		struct InstanceRef

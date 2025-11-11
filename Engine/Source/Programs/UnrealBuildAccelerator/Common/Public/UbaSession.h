@@ -252,7 +252,7 @@ namespace uba
 
 		u64 m_keepOutputFileMemoryMapsThreshold;
 
-		Atomic<u32> m_processIdCounter;
+		Atomic<u32> m_processIdCounter = 0;
 
 		MemoryBlock m_directoryTableMemory;
 

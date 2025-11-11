@@ -25,13 +25,13 @@ namespace uba
 			void* disconnectContext = nullptr;
 
 			#if UBA_VALIDATE_MULTIPLE_SEND
-			Atomic<u32> sendCount;
+			Atomic<u32> sendCount = 0;
 			#endif
 		};
 
 		Peer peer[2];
 		Guid uid;
-		Atomic<bool> connected;
+		Atomic<bool> connected = false;
 	};
 
 	NetworkBackendMemory::NetworkBackendMemory(LogWriter& writer, const tchar* prefix)

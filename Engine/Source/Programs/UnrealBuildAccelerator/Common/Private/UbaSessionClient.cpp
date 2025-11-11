@@ -71,8 +71,6 @@ namespace uba
 	,	m_name(info.name.data)
 	,	m_terminationTime(~0ull)
 	,	m_waitToSendEvent(EventResetType_Auto)
-	,	m_loop(true)
-	,	m_allowSpawn(true)
 	{
 		m_maxProcessCount = info.maxProcessCount;
 		m_dedicated = info.dedicated;

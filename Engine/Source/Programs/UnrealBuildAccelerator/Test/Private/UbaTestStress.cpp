@@ -88,8 +88,8 @@ namespace uba
 
 		u32 counter = 0;
 
-		Atomic<u32> activeCount;
-		Atomic<bool> error;
+		Atomic<u32> activeCount = 0;
+		Atomic<bool> error = false;
 		while (true)
 		{
 			StringBuffer<512> fileName;

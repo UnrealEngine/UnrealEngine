@@ -180,7 +180,7 @@ namespace uba
 
 		u32 m_processEntriesCacheStart = 0;
 
-		Atomic<bool> m_loop;
+		Atomic<bool> m_loop = false;
 		bool m_enableProcessReuse;
 		bool m_forceRemote;
 		bool m_forceNative;
@@ -191,16 +191,16 @@ namespace uba
 
 		float m_activeLocalProcessWeight = 0.0f;
 		u32 m_activeCacheQueries = 0;
-		Atomic<u32> m_activeCacheDownloads;
+		Atomic<u32> m_activeCacheDownloads = 0;
 
-		Atomic<u32> m_totalProcesses;
-		Atomic<u32> m_queuedProcesses;
-		Atomic<u32> m_activeLocalProcesses;
-		Atomic<u32> m_activeRemoteProcesses;
-		Atomic<u32> m_finishedProcesses;
-		Atomic<u32> m_errorCount;
-		Atomic<u32> m_cacheHitCount;
-		Atomic<u32> m_cacheMissCount;
+		Atomic<u32> m_totalProcesses = 0;
+		Atomic<u32> m_queuedProcesses = 0;
+		Atomic<u32> m_activeLocalProcesses = 0;
+		Atomic<u32> m_activeRemoteProcesses = 0;
+		Atomic<u32> m_finishedProcesses = 0;
+		Atomic<u32> m_errorCount = 0;
+		Atomic<u32> m_cacheHitCount = 0;
+		Atomic<u32> m_cacheMissCount = 0;
 
 		Vector<CacheClient*> m_cacheClients;
 		Vector<RootPaths*> m_rootPaths;
@@ -215,8 +215,8 @@ namespace uba
 		Event m_memThreadEvent;
 		Thread m_memThread;
 		bool m_memDelaySpawning = false;
-		Atomic<u64> m_memEstimatedUsage;
-		Atomic<u64> m_memWaitThreshold;
+		Atomic<u64> m_memEstimatedUsage = 0;
+		Atomic<u64> m_memWaitThreshold = 0;
 		u8 m_memStartWaitPercent = 0;
 		u8 m_memStartKillPercent = 0;
 		u8 m_memTracingLevel = 0;

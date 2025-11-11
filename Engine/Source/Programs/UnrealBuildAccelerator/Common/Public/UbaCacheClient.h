@@ -151,7 +151,7 @@ namespace uba
 		Futex m_sendOneAtTheTimeLock;
 
 		Futex m_directoryPreparserLock;
-		struct PreparedDir { Futex lock; Atomic<bool> done; };
+		struct PreparedDir { Futex lock; Atomic<bool> done = false; };
 		UnorderedMap<StringKey, PreparedDir> m_directoryPreparser;
 
 		struct PathHash { TString path; CasKey hash; };

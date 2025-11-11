@@ -72,7 +72,7 @@ namespace uba
 		Futex m_lock;
 		BottleneckTicket* m_first = nullptr;
 		BottleneckTicket* m_last = nullptr;
-		Atomic<u32> m_activeCount;
+		Atomic<u32> m_activeCount = 0;
 		u32 m_maxCount;
 	};
 

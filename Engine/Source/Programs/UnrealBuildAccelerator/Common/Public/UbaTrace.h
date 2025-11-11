@@ -183,7 +183,7 @@ namespace uba
 		Futex m_stringsLock;
 		UnorderedMap<StringKey, u32> m_strings;
 
-		Atomic<u32> m_workCounter;
+		Atomic<u32> m_workCounter = 0;
 
 		Futex m_threadCallbackLock;
 		Function<void()> m_threadCallback;

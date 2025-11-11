@@ -22,7 +22,7 @@ namespace uba
 	HANDLE asHANDLE(FileHandle fh);
 	#else
 	int asFileDescriptor(FileHandle fh);
-	Atomic<u32> g_tempFileCounter;
+	Atomic<u32> g_tempFileCounter = 0;
 	#endif
 		
 #if PLATFORM_WINDOWS
