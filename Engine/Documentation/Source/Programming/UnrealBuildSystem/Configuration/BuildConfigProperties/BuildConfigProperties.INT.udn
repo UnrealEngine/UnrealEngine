@@ -267,6 +267,14 @@ $ bShowXGEMonitor : Whether to display the XGE build monitor.
 
 $ bStopXGECompilationAfterErrors : When enabled, XGE will stop compiling targets after a compile error occurs.  Recommended, as it saves computing resources for others.
 
+$ bShowTimeline : If set and tool execution was successful, then display an unreal build tool script execution timeline summary. If unset or the tool execution failed, print the same information silently to the log.
+
+$ TempDirectory : If set TMP\TEMP will be overidden to this directory, each process will create a unique subdirectory in this folder.
+
+$ bDeleteTempDirectory : If set the application temp directory will be deleted on exit, only when running with a single instance mutex.
+
+$ bUseIpv6 : Whether telemetry/horde should use ipv6 or not. If network does not support ipv6 then using ipv6 can cause multi-second stalls
+
 $ BaseLogFileName : Specifies the file to use for logging.
 
 $ IWYUBaseLogFileName : Specifies the file to use for logging.
@@ -306,14 +314,6 @@ $ bAddFastPDBToProjects : Whether to add the -FastPDB option to build command li
 $ bUsePerFileIntellisense : Whether to generate per-file intellisense data.
 
 $ bEditorDependsOnShaderCompileWorker : Whether to include a dependency on ShaderCompileWorker when generating project files for the editor.
-
-$ bShowTimeline : If set and tool execution was successful, then display an unreal build tool script execution timeline summary. If unset or the tool execution failed, print the same information silently to the log.
-
-$ TempDirectory : If set TMP\TEMP will be overidden to this directory, each process will create a unique subdirectory in this folder.
-
-$ bDeleteTempDirectory : If set the application temp directory will be deleted on exit, only when running with a single instance mutex.
-
-$ bUseIpv6 : Whether telemetry/horde should use ipv6 or not. If network does not support ipv6 then using ipv6 can cause multi-second stalls
 
 ### UEBuildConfiguration
 
@@ -660,6 +660,16 @@ $ bUseVCCompilerMode : Whether to enable the VCCompiler=true setting. This requi
 $ MinActions : Minimum number of actions to use XGE execution.
 
 $ bUnavailableIfInUse : Check for a concurrent XGE build and treat the XGE executor as unavailable if it's in use. This will allow UBT to fall back to another executor such as the parallel executor.
+
+### Log
+
+$ bBackupLogFiles : Whether to backup an existing log file, rather than overwriting it.
+
+$ LogFileBackupCount : The number of log file backups to preserve. Older backups will be deleted.
+
+### Telemetry
+
+$ Providers : Providers to load opt-in telemetry connection information from ini. If unset, or the provider categories do not contain connection info, no telemetry will be sent.
 
 ### BuildMode
 
@@ -1140,14 +1150,4 @@ $ Provider : Sets the provider to use for determining the working set.
 $ RepositoryPath : Sets the path to use for the repository. Interpreted relative to the Unreal Engine root directory (the folder above the Engine folder) -- if relative.
 
 $ GitPath : Sets the path to use for the Git executable. Defaults to "git" (assuming it is in the PATH).
-
-### Log
-
-$ bBackupLogFiles : Whether to backup an existing log file, rather than overwriting it.
-
-$ LogFileBackupCount : The number of log file backups to preserve. Older backups will be deleted.
-
-### Telemetry
-
-$ Providers : Providers to load opt-in telemetry connection information from ini. If unset, or the provider categories do not contain connection info, no telemetry will be sent.
 
