@@ -334,9 +334,6 @@ private:
 	// "source audio" buffer to write "interleaved" audio to before de-interleaving
 	Audio::FAlignedFloatBuffer SourceAudio;
 	
-	// residual samples to pass back in to the resampler in the next render
-	Audio::FAlignedFloatBuffer LastSourceSamples;
-
 	// "resampled audio" buffer to render "Resampled" audio to before de-interleaving
 	Audio::FAlignedFloatBuffer ResampledAudio;
 
