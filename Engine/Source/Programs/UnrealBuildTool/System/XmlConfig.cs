@@ -308,11 +308,6 @@ namespace UnrealBuildTool
 					// Check for the engine config file under /Engine/Programs/NotForLicensees/UnrealBuildTool
 					configs.Add(new(new InputFile(FileReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Programs", "UnrealBuildTool", "BuildConfiguration.xml"), "Engine (NotForLicensees)"), false));
 
-					if (Unreal.IsReleaseBranch())
-					{
-						configs.Add(new(new InputFile(FileReference.Combine(Unreal.EngineDirectory, "Restricted", "NotForLicensees", "Programs", "UnrealBuildTool", "ReleaseBuildConfiguration.xml"), "Engine (NotForLicensees Release)"), false));
-					}
-
 					// Check for the engine user config file under /Engine/Saved/UnrealBuildTool
 					configs.Add(new(new InputFile(FileReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealBuildTool", "BuildConfiguration.xml"), "Engine (Saved)"), true));
 				}

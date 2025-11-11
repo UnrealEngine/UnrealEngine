@@ -242,19 +242,6 @@ namespace UnrealBuildBase
 		private static readonly Lazy<bool> _IsEngineInstalled = new(() => FileReference.Exists(FileReference.Combine(EngineDirectory, "Build", "InstalledBuild.txt")));
 
 		/// <summary>
-		/// Returns true of the application is located in a release branch from source control and not for an installed build
-		/// </summary>
-		/// <returns>True if running in a release branch</returns>
-		public static bool IsReleaseBranch() => __IsReleaseBranch.Value;
-		private static readonly Lazy<bool> __IsReleaseBranch = new(() =>
-		{
-			return !IsEngineInstalled()
-				&& JsonObject.TryRead(FileReference.Combine(EngineDirectory, "Build", "Build.version"), out JsonObject? jsonObject)
-				&& jsonObject.TryGetStringField("BranchName", out string? branchName)
-				&& branchName.Contains("Release", StringComparison.OrdinalIgnoreCase);
-		});
-
-		/// <summary>
 		/// If we are running with an installed project, specifies the path to it
 		/// </summary>
 		private static readonly Lazy<FileReference?> _InstalledProjectFile = new(() => {
