@@ -729,8 +729,8 @@ namespace UnrealBuildTool
 				AddIncludePaths(IncludePaths, LegacyPublicIncludePaths);
 			}
 
-			// Add this module's internal include paths, only if the scope contains the same as the SourceModule's scope or if the source module is an engine module
-			if (SourceModule != null && (Rules.Context.Scope.Contains(SourceModule.Rules.Context.Scope) || SourceModule.Rules.bTreatAsEngineModule))
+			// Add this module's internal include paths, only if the scope is the same as the SourceModule's scope or if the source module is an engine module
+			if (SourceModule != null && (Rules.Context.Scope == SourceModule.Rules.Context.Scope || SourceModule.Rules.bTreatAsEngineModule))
 			{
 				AddIncludePaths(IncludePaths, InternalIncludePaths);
 			}
