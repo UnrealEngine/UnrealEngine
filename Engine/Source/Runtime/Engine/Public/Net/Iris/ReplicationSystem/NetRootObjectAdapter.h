@@ -78,19 +78,21 @@ public:
 	 * You can have relevancy links to multiple different objects. As long as of those is relevant to a client then this object will be too.
 	 * @OtherRootObject:  A replicated root object we want to be tie our relevancy status to.
 	 */
-	ENGINE_API void RelevantWith(UObject* OtherRootObject);
+	ENGINE_API void RelevantWith(const UObject* OtherRootObject);
 
 	/**
 	 * Remove the relevancy dependency between our object and another root object
 	 * @OtherRootObject: A replicated root object that was previously in a RelevantWith call.
 	 */
-	ENGINE_API void RemoveRelevantWith(UObject* OtherRootObject);
+	ENGINE_API void RemoveRelevantWith(const UObject* OtherRootObject);
 
 	/** The netobject factory to use with this rootobject. By default it will use the UNetRootObjectFactory. */
 	ENGINE_API FName GetNetFactoryName() const;
 
 	/** Set to use a netobject factory different from the default. Must be set before replication starts. */
 	ENGINE_API void SetNetFactoryName(FName InFactoryName);
+
+	// Status / Config getters
 
 	bool IsInitialized() const
 	{

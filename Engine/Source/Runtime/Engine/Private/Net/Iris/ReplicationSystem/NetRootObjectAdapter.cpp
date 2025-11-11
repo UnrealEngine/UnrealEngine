@@ -67,6 +67,14 @@ void FNetRootObjectAdapter::Configure(const FRootObjectSettings& Settings)
 
 void FNetRootObjectAdapter::SetAttachedLevel(ULevel* Level)
 {
+	TWeakObjectPtr<ULevel> NewWeakLevel(Level);
+
+	// Nothing to do if the level didn't change.
+	if (NewWeakLevel.IsValid() && NewWeakLevel == WeakLevel)
+	{
+		return;
+	}
+
 	if (bIsReplicating)
 	{
 		ensureMsgf(!bIsReplicating, TEXT("Cannot set attached level after object: %s is replicating"), *GetNameSafe(WeakReplicatedObject.Get()));
@@ -269,7 +277,7 @@ void FNetRootObjectAdapter::StopReplication()
 	bIsReplicating = false;
 }
 
-void FNetRootObjectAdapter::RelevantWith(UObject* OtherRootObject)
+void FNetRootObjectAdapter::RelevantWith(const UObject* OtherRootObject)
 {
 	check(OtherRootObject);
 
@@ -350,7 +358,7 @@ void FNetRootObjectAdapter::RelevantWith(UObject* OtherRootObject)
 	});
 }
 
-void FNetRootObjectAdapter::RemoveRelevantWith(UObject* OtherRootObject)
+void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherRootObject)
 {
 	UObject* ReplicatedObject = WeakReplicatedObject.Get();
 	if (!ReplicatedObject)
