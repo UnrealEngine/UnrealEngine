@@ -128,7 +128,7 @@ void FFrameSharedState::Tick(Timing::ITimingViewSession& InSession, const TraceS
 			TSharedPtr<FFrameTimingTrack>* TrackPtrPtr = FrameTracks.Find(FrameType);
 			if (!TrackPtrPtr)
 			{
-				const FString TrackName = FString::Printf(TEXT("%s Frames"), FFrameTrackDrawHelper::FrameTypeToString(FrameType));
+				const FString TrackName = FFrameTimingTrack::GetFrameTrackName(FrameType);
 				TSharedPtr<FFrameTimingTrack> Track = MakeShared<FFrameTimingTrack>(*this, TrackName, FrameType);
 				Track->SetOrder(Order);
 				FrameTracks.Add(FrameType, Track);
@@ -413,7 +413,7 @@ void FFrameTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITimi
 		{
 			InOutTooltip.ResetContent();
 
-			const FString FrameName = GetFrameName(InFoundFrame.Index);
+			const FString FrameName = GetFrameName(FrameType, InFoundFrame.Index);
 			InOutTooltip.AddTitle(FrameName);
 
 			//const double Duration = TooltipEvent.GetDuration();
@@ -460,7 +460,7 @@ void FFrameTimingTrack::OnClipboardCopyEvent(const ITimingEvent& InSelectedEvent
 		const FTimingEvent& TrackEvent = InSelectedEvent.As<FTimingEvent>();
 
 		const uint64 FrameIndex = TrackEvent.GetType(); // using event type as frame index
-		const FString FrameName = GetFrameName(FrameIndex);
+		const FString FrameName = GetFrameName(FrameType, FrameIndex);
 
 		// Copy name of selected frame to clipboard.
 		FPlatformApplicationMisc::ClipboardCopy(*FrameName);
@@ -563,7 +563,7 @@ const FString FFrameTimingTrack::GetShortFrameName(const uint64 InFrameIndex) co
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FString FFrameTimingTrack::GetFrameName(const uint64 InFrameIndex) const
+FString FFrameTimingTrack::GetFrameName(const uint32 FrameType, const uint64 InFrameIndex)
 {
 	return FString::Printf(TEXT("%s Frame %" UINT64_FMT), FFrameTrackDrawHelper::FrameTypeToString(FrameType), InFrameIndex);
 }
@@ -573,6 +573,13 @@ const FString FFrameTimingTrack::GetFrameName(const uint64 InFrameIndex) const
 const FString FFrameTimingTrack::GetCompleteFrameName(const uint64 InFrameIndex, const double InFrameDuration) const
 {
 	return FString::Printf(TEXT("%s Frame %" UINT64_FMT " (%s)"), FFrameTrackDrawHelper::FrameTypeToString(FrameType), InFrameIndex, *FormatTimeAuto(InFrameDuration));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FString FFrameTimingTrack::GetFrameTrackName(uint32 FrameType)
+{
+	return FString::Printf(TEXT("%s Frames"), FFrameTrackDrawHelper::FrameTypeToString(FrameType));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

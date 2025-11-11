@@ -335,6 +335,7 @@ private:
 	int32 ExportTimerCalleesByRegions(const FString& FilenamePattern, const FExportTimerCalleesParams& Params) const;
 	int32 ExportCounterAsTextByRegions(const FString& Filename, uint32 CounterId, FExportCounterParams& Params) const;
 	static uint32 GetNonCollidingId(uint32 QueueId);
+	static uint32 GetFrameTypeNonCollidingId(uint32 FrameType);
 
 private:
 	const TraceServices::IAnalysisSession& Session;
