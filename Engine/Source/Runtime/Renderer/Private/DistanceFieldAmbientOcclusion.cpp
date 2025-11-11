@@ -687,8 +687,6 @@ bool SupportsDistanceFieldAO(ERHIFeatureLevel::Type FeatureLevel, EShaderPlatfor
 		// Pre-GCN AMD cards have a driver bug that prevents the global distance field from being generated correctly
 		// Better to disable entirely than to display garbage
 		&& !GRHIDeviceIsAMDPreGCNArchitecture
-		// In case of iGPU we use the maximum feature level to differentiate between older and newer more capable iGPU
-		&& (!GRHIDeviceIsIntegrated || GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 		&& DoesPlatformSupportDistanceFieldAO(ShaderPlatform)
 		&& IsUsingDistanceFields(ShaderPlatform);
 }
@@ -804,12 +802,6 @@ bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs& SceneUpdate
 
 	if (!DoesProjectSupportDistanceFields())
 	{
-		return false;
-	}
-
-	if (GRHIDeviceIsIntegrated && GMaxRHIFeatureLevel < ERHIFeatureLevel::SM6)
-	{
-		// In case of iGPU we use the maximum feature level to differentiate between older and newer more capable iGPU
 		return false;
 	}
 
