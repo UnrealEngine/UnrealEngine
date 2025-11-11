@@ -1479,6 +1479,9 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 			UEnum* MaterialTypeEnum = StaticEnum<ERuntimeVirtualTextureMaterialType>();
 			check(MaterialTypeEnum);
 
+			TMap<FGuid, TObjectPtr<UMaterialExpression>> MaterialGuids;
+			BaseMaterial->BuildExpressionParametersGuidsMap(MaterialGuids);
+
 			const int32 GroupCount = MaterialEditorInstance->ParameterGroups.Num();
 			for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
 			{
@@ -1494,7 +1497,13 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 						if (Texture)
 						{
 							EMaterialSamplerType SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture);
-							UMaterialExpressionTextureSampleParameter* Expression = BaseMaterial->FindExpressionByGUID<UMaterialExpressionTextureSampleParameter>(TextureParameterValue->ExpressionId);
+							UMaterialExpressionTextureSampleParameter* Expression = nullptr;
+
+							TObjectPtr<UMaterialExpression>* MapExpressions = MaterialGuids.Find(TextureParameterValue->ExpressionId);
+							if (MapExpressions)
+							{
+								Expression = Cast<UMaterialExpressionTextureSampleParameter>(*MapExpressions);
+							}
 
 							FString ErrorMessage;
 							if (Expression && !Expression->TextureIsValid(Texture, ErrorMessage))
@@ -1536,7 +1545,14 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 						MaterialEditorInstance->SourceInstance->GetRuntimeVirtualTextureParameterValue(RuntimeVirtualTextureParameterValue->ParameterInfo, RuntimeVirtualTexture);
 						if (RuntimeVirtualTexture)
 						{
-							UMaterialExpressionRuntimeVirtualTextureSampleParameter* Expression = BaseMaterial->FindExpressionByGUID<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(RuntimeVirtualTextureParameterValue->ExpressionId);
+							UMaterialExpressionRuntimeVirtualTextureSampleParameter* Expression = nullptr;
+
+							TObjectPtr<UMaterialExpression>* MapExpression = MaterialGuids.Find(RuntimeVirtualTextureParameterValue->ExpressionId);
+							if (MapExpression)
+							{
+								Expression = Cast<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(*MapExpression);
+							}
+
 							if (!Expression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingRVTExpression", "Warning: Runtime Virtual Texture Expression {0} not found."), FText::FromName(RuntimeVirtualTextureParameterValue->ParameterInfo.Name));
@@ -1582,7 +1598,14 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 						MaterialEditorInstance->SourceInstance->GetSparseVolumeTextureParameterValue(SparseVolumeTextureParameterValue->ParameterInfo, SparseVolumeTexture);
 						if (SparseVolumeTexture)
 						{
-							UMaterialExpressionSparseVolumeTextureSampleParameter* Expression = BaseMaterial->FindExpressionByGUID<UMaterialExpressionSparseVolumeTextureSampleParameter>(SparseVolumeTextureParameterValue->ExpressionId);
+							UMaterialExpressionSparseVolumeTextureSampleParameter* Expression = nullptr;
+
+							TObjectPtr<UMaterialExpression>* MapExpression = MaterialGuids.Find(SparseVolumeTextureParameterValue->ExpressionId);
+							if (MapExpression)
+							{
+								Expression = Cast<UMaterialExpressionSparseVolumeTextureSampleParameter>(*MapExpression);
+							}
+
 							if (!Expression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingSVTExpression", "Warning: Sparse Volume Texture Expression {0} not found."), FText::FromName(SparseVolumeTextureParameterValue->ParameterInfo.Name));

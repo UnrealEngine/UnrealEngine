@@ -1946,6 +1946,51 @@ void UMaterial::GetDependentFunctions(TArray<UMaterialFunctionInterface*>& Depen
 		return true;
 	});
 }
+
+void BuildExpressionParametersGuidsMapRecursive(TConstArrayView<TObjectPtr<UMaterialExpression>> InMaterialExpression, TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap)
+{
+	const int32 NumExpressions = InMaterialExpression.Num();
+	for (int32 ExpressionIndex = 0; ExpressionIndex < NumExpressions; ++ExpressionIndex)
+	{
+		UMaterialExpression* ExpressionPtr = InMaterialExpression[ExpressionIndex];
+		if (ExpressionPtr)
+		{
+			const FGuid ExpressionGuid = ExpressionPtr->GetParameterExpressionId();
+			if (ExpressionPtr->bIsParameterExpression && !OutExpressionMap.Contains(ExpressionGuid))
+			{
+				OutExpressionMap.Add(ExpressionGuid, TObjectPtr<UMaterialExpression>(ExpressionPtr));
+			}
+		}
+		else if (UMaterialFunctionInterface* MaterialFunction = UMaterial::GetExpressionFunctionPointer(ExpressionPtr))
+		{
+			BuildExpressionParametersGuidsMapRecursive(MaterialFunction->GetExpressions(), OutExpressionMap);
+		}
+		else if (TOptional<UMaterial::FLayersInterfaces> LayersInterfaces = UMaterial::GetExpressionLayers(ExpressionPtr))
+		{
+			for (const UMaterialFunctionInterface* Layer : LayersInterfaces->Layers)
+			{
+				if (Layer)
+				{
+					BuildExpressionParametersGuidsMapRecursive(Layer->GetExpressions(), OutExpressionMap);
+				}
+			}
+
+			for (const UMaterialFunctionInterface* Blend : LayersInterfaces->Blends)
+			{
+				if (Blend)
+				{
+					BuildExpressionParametersGuidsMapRecursive(Blend->GetExpressions(), OutExpressionMap);
+				}
+			}
+		}
+	}
+}
+
+void UMaterial::BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap)
+{
+	BuildExpressionParametersGuidsMapRecursive(GetExpressions(), OutExpressionMap);
+}
+
 #endif // WITH_EDITORONLY_DATA
 
 extern FPostProcessMaterialNode* FindExistingBlendablePostProcessNode(const FFinalPostProcessSettings& Dest, const UMaterialInterface* Material, const UMaterial* Base);

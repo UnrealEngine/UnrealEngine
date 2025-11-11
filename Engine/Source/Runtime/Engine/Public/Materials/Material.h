@@ -1552,6 +1552,9 @@ public:
 		return nullptr;
 	}
 
+	/** Builds a map with Guids as keys and Expressions as Values */
+	ENGINE_API void BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap);
+
 	/* Get all expressions of the requested type */
 	template<typename ExpressionType>
 	void GetAllExpressionsOfType(TArray<const ExpressionType*>& OutExpressions) const
