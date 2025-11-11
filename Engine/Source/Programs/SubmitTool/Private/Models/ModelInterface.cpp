@@ -947,6 +947,8 @@ void FModelInterface::Submit()
 	FString Addendums;
 	AddendumAccumulator(ValidationService->GetAddendums(), CLDescription, Addendums);
 	AddendumAccumulator(PresubmitOperationsService->GetAddendums(), CLDescription, Addendums);
+	AddendumAccumulator(Parameters.GeneralParameters.AutomaticChangelistTags, CLDescription, Addendums);
+	Addendums = FConfiguration::Substitute(Addendums);
 
 	ChangelistService->Submit(Addendums, SubmitFinishedCallback);
 }

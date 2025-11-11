@@ -3,8 +3,10 @@
 #include "Configuration.h"
 
 #include "Logging/SubmitToolLog.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "SubmitToolUtils.h"
+#include "Serialization/JsonSerializer.h"
 #include "CommandLine/CmdLineParameters.h"
 
 TSharedPtr<FConfiguration> FConfiguration::Instance;
@@ -69,6 +71,25 @@ void FConfiguration::Init()
 
 	Configuration.Values.Add(TEXT("$(SubmitToolConfigDir)"), *FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir()));
 	
+	const FString UgsStateFile = RootDir / TEXT(".ugs/state.json");	
+	FString LastSyncedCL = TEXT("Unknown");
+
+	FString FileContents;
+	if (FPaths::FileExists(UgsStateFile) && FFileHelper::LoadFileToString(FileContents, *UgsStateFile))
+	{
+		const FString LastCLField = TEXT("LastSyncChangeNumber");
+		TSharedPtr<FJsonObject> RootJsonObject;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContents);
+		FJsonSerializer::Deserialize(Reader, RootJsonObject);
+		uint64 LastSyncedCLValue = 0;
+		if (RootJsonObject.IsValid() && RootJsonObject->TryGetNumberField(LastCLField, LastSyncedCLValue))
+		{
+			LastSyncedCL = LexToString(LastSyncedCLValue);
+		}
+	}
+
+	Configuration.Values.Add(TEXT("$(UGSSyncedCL)"), MoveTemp(LastSyncedCL));
+
 	Instance = MakeShared<FConfiguration>(Configuration);
 }
 

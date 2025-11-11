@@ -60,9 +60,12 @@ struct FGeneralParameters
 	
 	UPROPERTY()
 	TMap<FString, FString> PathOverrides;
-
+	
 	UPROPERTY()
 	TMap<FString, FString> PathOverridesInSourceBuild;
+	
+	UPROPERTY()
+	TArray<FString> AutomaticChangelistTags;
 };
 
 USTRUCT()
