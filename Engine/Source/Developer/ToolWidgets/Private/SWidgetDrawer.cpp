@@ -4,6 +4,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -582,12 +583,20 @@ void SWidgetDrawer::RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex
 
 	if (RegisteredDrawers.Num() > NumDrawers)
 	{
-		TSharedRef<SWidget> Content = MakeStatusBarDrawerButton(Drawer);
+		TSharedRef<SWidget> Content = SNew(SBox)
+			.Padding(1.0f, 0.0f)
+			.Visibility_Lambda([Delegate = Drawer.GetDrawerButtonVisibilityDelegate, Name = Drawer.UniqueId]()
+				{
+					return Delegate.IsBound() ? Delegate.Execute(Name) : EVisibility::Visible;
+				}
+			)
+			[
+				MakeStatusBarDrawerButton(Drawer)
+			];
 
 		DrawerIdToContentWidget.Add(Drawer.UniqueId, Content);
 
 		DrawerBox->InsertSlot(SlotIndex)
-		.Padding(1.0f, 0.0f)
 		.AutoWidth()
 		[
 			Content
