@@ -1090,21 +1090,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 
 	const bool bSelectionRenderEnabled = GIsEditor && ViewFamily.EngineShowFlags.Selection;
 
-	// If the first pass rendered selected instances only, we need to render the deselected instances in a second pass
-	const int32 NumSelectionGroups = (bSelectionRenderEnabled && bHasSelectedInstances) ? 2 : 1;
-
-	const FInstancingUserData* PassUserData[2] =
-	{
-		bHasSelectedInstances && bSelectionRenderEnabled ? &UserData_SelectedInstances : &UserData_AllInstances,
-		&UserData_DeselectedInstances
-	};
-
-	bool BatchRenderSelection[2] = 
-	{
-		bSelectionRenderEnabled && IsSelected(),
-		false
-	};
-
+	bool bBatchRenderSelection = bSelectionRenderEnabled && IsSelected();
 	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -1114,13 +1100,12 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 			const FSceneView* View = Views[ViewIndex];
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 
-			for (int32 SelectionGroupIndex = 0; SelectionGroupIndex < NumSelectionGroups; SelectionGroupIndex++)
 			{
 				const int32 FirstLODIndex = RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx);
 				const int32 LODIndex = FMath::Max(GetLOD(View), FirstLODIndex);
 				const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 
-				FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(View, PassUserData[SelectionGroupIndex], /*InstancedLODRange=*/0, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
+				FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(View, &UserData_AllInstances, /*InstancedLODRange=*/0, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
 
 				for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
 				{
@@ -1130,15 +1115,15 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 					{
 						FMeshBatch& MeshElement = Collector.AllocateMesh();
 
-						if (GetMeshElement(LODIndex, BatchIndex, SectionIndex, GetDepthPriorityGroup(View), BatchRenderSelection[SelectionGroupIndex], true, MeshElement))
+						if (GetMeshElement(LODIndex, BatchIndex, SectionIndex, GetDepthPriorityGroup(View), bBatchRenderSelection, true, MeshElement))
 						{
 							//@todo-rco this is only supporting selection on the first element
-							MeshElement.Elements[0].UserData = PassUserData[SelectionGroupIndex];
+							MeshElement.Elements[0].UserData = &UserData_AllInstances;
 							MeshElement.Elements[0].bUserDataIsColorVertexBuffer = false;
 							MeshElement.Elements[0].LooseParametersUniformBuffer = LooseUniformBuffer;
 							MeshElement.bCanApplyViewModeOverrides = true;
-							MeshElement.bUseSelectionOutline = BatchRenderSelection[SelectionGroupIndex];
-							MeshElement.bUseWireframeSelectionColoring = BatchRenderSelection[SelectionGroupIndex];
+							MeshElement.bUseSelectionOutline = bBatchRenderSelection;
+							MeshElement.bUseWireframeSelectionColoring = bBatchRenderSelection;
 
 							if (View->bRenderFirstInstanceOnly)
 							{
@@ -1550,14 +1535,6 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 
 	// Only used by HISM, and thus set in the descendant ctor
 	UserData_AllInstances.AverageInstancesScale = FVector::Zero();
-
-	// selected only
-	UserData_SelectedInstances = UserData_AllInstances;
-	UserData_SelectedInstances.bRenderUnselected = false;
-
-	// unselected only
-	UserData_DeselectedInstances = UserData_AllInstances;
-	UserData_DeselectedInstances.bRenderSelected = false;
 
 	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), GetScene().GetFeatureLevel());
 	
@@ -2286,12 +2263,6 @@ void FInstancedStaticMeshSceneProxy::SetInstanceCullDistance_RenderThread(float 
 {
 	UserData_AllInstances.StartCullDistance = StartCullDistance;
 	UserData_AllInstances.EndCullDistance = EndCullDistance;
-
-	UserData_SelectedInstances.StartCullDistance = StartCullDistance;
-	UserData_SelectedInstances.EndCullDistance = EndCullDistance;
-
-	UserData_DeselectedInstances.StartCullDistance = StartCullDistance;
-	UserData_DeselectedInstances.EndCullDistance = EndCullDistance;
 
 	for (int32 i = 0; i < LODs.Num(); ++i)
 	{
@@ -5925,8 +5896,14 @@ void UInstancedStaticMeshComponent::SelectInstance(bool bInSelected, int32 InIns
 			if (SelectedInstances.IsValidIndex(InInstanceIndex))
 			{
 				SelectedInstances[InstanceIndex] = bInSelected;
-					}
-					}
+			}
+		}
+
+		// Reset the flags if all are false (this is also used to ensure per primitive selection works as intended since it relies on this being cleared when per instance selection is disabled).
+		if (SelectedInstances.Find(true) == INDEX_NONE)
+		{
+			SelectedInstances.Empty();
+		}
 		
 		// We need to recreate to make sure it changes to the dynamic path, which makes selection outline rendering work.
 		MarkRenderStateDirty();

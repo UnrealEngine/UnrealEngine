@@ -603,6 +603,7 @@ public:
 
 		SHADER_PARAMETER(int32, DynamicInstanceIdOffset)
 		SHADER_PARAMETER(int32, DynamicInstanceIdMax)
+		SHADER_PARAMETER(uint32, bDrawOnlySelected)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs, "/Engine/Private/InstanceCulling/BuildInstanceDrawCommands.usf", "InstanceCullBuildInstanceIdBufferCS", SF_Compute);
@@ -813,6 +814,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	PassParametersTmp.GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
 	PassParametersTmp.DynamicInstanceIdOffset = DynamicInstanceIdOffset;
 	PassParametersTmp.DynamicInstanceIdMax = DynamicInstanceIdOffset + DynamicInstanceIdNum;
+	PassParametersTmp.bDrawOnlySelected = EnumHasAnyFlags(Flags, EInstanceCullingFlags::DrawOnlySelected);
 
 	// Compaction parameters
 	PassParametersTmp.DrawCommandCompactionData = DrawCommandCompactionDataSRV;

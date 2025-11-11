@@ -4772,6 +4772,13 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			
 			EInstanceCullingFlags CullingFlags = EInstanceCullingFlags::None;
 
+#if WITH_EDITOR
+			if (PassType == EMeshPass::EditorSelection)
+			{
+				CullingFlags |= EInstanceCullingFlags::DrawOnlySelected;
+			}
+#endif
+
 			// TODO: Maybe this should be configured somewhere else?
 			const bool bAllowInstanceOcclusionCulling = PassType != EMeshPass::CustomDepth;
 

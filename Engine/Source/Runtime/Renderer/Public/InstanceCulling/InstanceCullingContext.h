@@ -49,8 +49,9 @@ enum class EInstanceCullingMode
 
 enum class EInstanceCullingFlags : uint8
 {
-	None 							= 0,
-	NoInstanceOrderPreservation		= 1 << 0,
+	None 							= 0u,
+	NoInstanceOrderPreservation		= 1u << 0,
+	DrawOnlySelected				= 1u << 1,
 };
 ENUM_CLASS_FLAGS(EInstanceCullingFlags)
 

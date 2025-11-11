@@ -3,6 +3,7 @@
 #include "InstanceCulling/InstanceCullingMergedContext.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "RenderGraphBuilder.h"
+#include "InstanceCullingDefinitions.h"
 
 FInstanceCullingMergedContext::FInstanceCullingMergedContext(EShaderPlatform InShaderPlatform, bool bInMustAddAllContexts, int32 InNumBins)
 	: ShaderPlatform(InShaderPlatform)
@@ -87,10 +88,14 @@ void FInstanceCullingMergedContext::MergeBatches()
 		}
 
 		BatchInfo.ViewIdsOffset = ViewIds.Num();
-		BatchInfo.NumViewIds_bAllowOcclusionCulling = uint32(InstanceCullingContext.ViewIds.Num()) << 1u;
+		BatchInfo.NumViewIds_Flags = uint32(InstanceCullingContext.ViewIds.Num()) << INSTANCE_CULLING_FLAGS_BITS;
 		if (InstanceCullingContext.PrevHZB.IsValid())
 		{
-			BatchInfo.NumViewIds_bAllowOcclusionCulling |= 1u;
+			BatchInfo.NumViewIds_Flags |= INSTANCE_CULLING_FLAGS_ALLOW_OCCLUSION_CULLING;
+		}
+		if (EnumHasAnyFlags(InstanceCullingContext.Flags, EInstanceCullingFlags::DrawOnlySelected))
+		{
+			BatchInfo.NumViewIds_Flags |= INSTANCE_CULLING_FLAGS_DRAW_ONLY_SELECTED;
 		}
 		ViewIds.Append(InstanceCullingContext.ViewIds);
 

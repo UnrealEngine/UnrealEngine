@@ -47,7 +47,7 @@ void FInstanceUpdateChangeSet::SetEditorData(const TArray<TRefCountPtr<HHitProxy
 	{
 		// Record if the instance is selected
 		FColor HitProxyColor(ForceInit);
-		bool bSelected = InSelectedInstances.IsValidIndex(Index) && InSelectedInstances[Index];
+		bool bSelected = !InSelectedInstances.IsValidIndex(Index) || InSelectedInstances[Index];
 		if (HitProxies.IsValidIndex(Index))
 		{
 			HitProxyColor = HitProxies[Index]->Id.GetColor();

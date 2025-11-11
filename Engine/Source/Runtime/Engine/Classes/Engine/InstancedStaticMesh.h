@@ -544,8 +544,6 @@ protected:
 
 	/** LOD transition info. */
 	FInstancingUserData UserData_AllInstances;
-	FInstancingUserData UserData_SelectedInstances;
-	FInstancingUserData UserData_DeselectedInstances;
 
 	/** LOD distance scale from component. */
 	float InstanceLODDistanceScale;
