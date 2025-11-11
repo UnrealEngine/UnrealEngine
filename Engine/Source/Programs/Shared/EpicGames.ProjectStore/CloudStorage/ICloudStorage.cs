@@ -25,7 +25,7 @@ namespace EpicGames.ProjectStore
 	/// <param name="Commit">The commit of the build, optional and can be a changelist, hash or other global unique value</param>
 	/// <param name="CreatedAt">The time this build was created</param>
 	/// <param name="Metadata">Metadata associated with the build</param>
-	public readonly record struct FindBuildResponse(
+	public record FindBuildResponse(
 		string Name,
 		CbObjectId BuildId,
 		StringId BucketId,
@@ -265,6 +265,21 @@ namespace EpicGames.ProjectStore
 		Task DownloadBuildAsync(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
 
 		/// <summary>
+		/// Download a build using all the required fields
+		/// </summary>
+		/// <param name="bucketId">The bucket</param>
+		/// <param name="buildId">The id of the build</param>
+		/// <param name="outputDir">The directory to write the build to</param>
+		/// <param name="includeFiles">List of file patterns of files to download, if specified only files matching these patterns are downloaded</param>
+		/// <param name="excludeFiles">List of file patterns to exclude. If combined with include files these apply after the include files</param>
+		/// <param name="downloadOptions">Advanced options for reconfiguring the download</param>
+		/// <param name="progress">Progress reporting</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		void DownloadBuild(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
+
+		/// <summary>
 		/// Download a build using a single uri value that encodes everything needed to locate the build
 		/// </summary>
 		/// <param name="uri">The uri to download from</param>
@@ -290,6 +305,17 @@ namespace EpicGames.ProjectStore
 		IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
 
 		/// <summary>
+		/// Search for builds in UE Cloud Storage using a regular expression to describe which buckets the build might be in
+		/// </summary>
+		/// <param name="bucketRegex">A regex that describe which buckets the build might be in</param>
+		/// <param name="query">CbObject that describes the query, see UE Cloud Storage documentation</param>
+		/// <param name="searchOptions">Optional set of options for the search</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>		
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		IEnumerable<FindBuildResponse> FindBuilds(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
+
+		/// <summary>
 		/// Search for builds in UE Cloud Storage using common components
 		/// </summary>
 		/// <param name="project">The project you are searching builds for</param>
@@ -301,6 +327,19 @@ namespace EpicGames.ProjectStore
 		/// <param name="cancellationToken">A cancellation token</param>
 		/// <returns></returns>
 		IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
+
+		/// <summary>
+		/// Search for builds in UE Cloud Storage using common components
+		/// </summary>
+		/// <param name="project">The project you are searching builds for</param>
+		/// <param name="type">The type of build you are searching for, if omitted all types are considered</param>
+		/// <param name="branch">The branch you which to search, if omitted all branches are searched</param>
+		/// <param name="query">CbObject that describes the query, see UE Cloud Storage documentation</param>
+		/// <param name="searchOptions">Optional set of options for the search</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>		
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		IEnumerable<FindBuildResponse> FindBuilds(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
 
 		/// <summary>
 		/// List the contents of a build

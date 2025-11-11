@@ -7,7 +7,10 @@ using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -151,6 +154,11 @@ namespace EpicGames.ProjectStore
 			return DownloadBuildAsync(ns, bucketId, buildId, outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken);
 		}
 
+		public void DownloadBuild(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		{
+			DownloadBuildAsync(bucketId, buildId, outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken).Wait(cancellationToken);
+		}
+
 		/// <inheritdoc />
 		public Task DownloadBuildFromUriAsync(Uri uri, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
 		{
@@ -207,11 +215,17 @@ namespace EpicGames.ProjectStore
 				}
 			}
 
-			return Path.Combine(filePattern.BaseDirectory.MakeRelativeTo(outputDirectory), String.Join(String.Empty, GetTokens(filePattern)));
+			string s = Path.Combine(filePattern.BaseDirectory.MakeRelativeTo(outputDirectory), String.Join(String.Empty, GetTokens(filePattern)));
+			// zen assumes all wildcards are rooted in the local folder and does not support specifying it
+			if (s.StartsWith(".\\", StringComparison.OrdinalIgnoreCase))
+			{
+				s = s.Replace(".\\", "", StringComparison.OrdinalIgnoreCase);
+			}
+			return s;
 		}
 
 		/// <inheritdoc />
-		public async IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, [EnumeratorCancellation] CancellationToken cancellationToken = default(CancellationToken))
+		public IEnumerable<FindBuildResponse> FindBuilds(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
 		{
 			string? ns = GetCurrentNamespace(optionsOverride);
 			if (ns == null)
@@ -254,14 +268,14 @@ namespace EpicGames.ProjectStore
 				}
 				writer.EndObject();
 
-				await File.WriteAllBytesAsync(tempInputFile, writer.ToByteArray(), cancellationToken);
+				File.WriteAllBytes(tempInputFile, writer.ToByteArray());
 
 				string cmdline = $"builds list {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {ns} --query-path \"{tempInputFile}\" --result-path \"{tempOutputFile}\"";
 
-				int exitCode = await RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken);
+				int exitCode = RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken).Result;
 
 				EnsureZenExitCodeSuccess(exitCode);
-				byte[] b = await File.ReadAllBytesAsync(tempOutputFile, cancellationToken);
+				byte[] b = File.ReadAllBytes(tempOutputFile);
 				CbObject o = new CbObject(b);
 
 				bool partialResult = o["partialResult"].AsBool();
@@ -325,9 +339,17 @@ namespace EpicGames.ProjectStore
 			}
 		}
 
-		/// <inheritdoc />
-		public IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null,
-			CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public async IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, [EnumeratorCancellation] CancellationToken cancellationToken = default(CancellationToken))
+		{
+			await Task.CompletedTask;
+
+			foreach (FindBuildResponse build in FindBuilds(bucketRegex, query, searchOptions, optionsOverride, cancellationToken))
+			{
+				yield return build;
+			}
+		}
+
+		private static Regex BuildRegex(string project, string? type, string? branch)
 		{
 			string regex = ICloudStorage.SanitizeBucketValue(project);
 			if (!String.IsNullOrEmpty(type))
@@ -340,8 +362,22 @@ namespace EpicGames.ProjectStore
 			}
 			// wildcard after this prefix
 			regex += "\\.*";
+			return new Regex(regex);
+		}
 
-			return FindBuildsAsync(new Regex(regex), query, searchOptions, optionsOverride, cancellationToken);
+		/// <inheritdoc />
+		public IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		{
+			Regex regex = BuildRegex(project, type, branch);
+
+			return FindBuildsAsync(regex, query, searchOptions, optionsOverride, cancellationToken);
+		}
+		
+		public IEnumerable<FindBuildResponse> FindBuilds(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		{
+			Regex regex = BuildRegex(project, type, branch);
+
+			return FindBuilds(regex, query, searchOptions, optionsOverride, cancellationToken);
 		}
 
 		private static ZenExitCodes AsZenExitCodeValue(int exitCode)
