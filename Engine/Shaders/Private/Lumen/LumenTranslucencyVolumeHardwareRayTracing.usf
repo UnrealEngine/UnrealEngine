@@ -41,31 +41,6 @@ RWTexture3D<float> RWVolumeTraceHitDistance;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
 
-// Applying an offset from the depth buffer helps with reducing self intersection with global distance field tracing.
-void ApplyDepthconstraintsToOffset(float3 GridCoordinate, inout float3 LocalFrameJitterOffset)
-{
-	if (GridCenterOffsetFromDepthBuffer >= 0.0)
-	{
-		float4 GridSampleClip	= mul(float4(ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset), 1), View.TranslatedWorldToClip);
-		float3 GridSampleScreen	= GridSampleClip.xyz / GridSampleClip.w;
-		float3 GridSampleUVz	= float3(GridSampleScreen.xy * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz, GridSampleScreen.z);
-		float GridSampleSceneDepth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, GridSampleUVz.xy, 0).r);
-
-		float DepthGridCoordinateWithZOffset = ComputeZSliceFromDepth(GridSampleSceneDepth) - GridCenterOffsetFromDepthBuffer;
-
-		float3 GridCoordinateOffset = float3(GridCoordinate) + LocalFrameJitterOffset;
-		
-		const float DepthToSampleGridOffset = DepthGridCoordinateWithZOffset - GridCoordinateOffset.z;	// <0 if samples is in front of the depth buffer
-		if (DepthToSampleGridOffset < 0.0																// Move the sample forward only if the depth buffer grid coordinate is closer,
-			&& (-DepthToSampleGridOffset < GridCenterOffsetThresholdToAcceptDepthBufferOffset)			// But only if it is less than N slice away (to not bring all the sample behind forward)
-			)
-		{
-			// If the grid sample is further than the grid z for the depth buffer, adjust the offset 
-			LocalFrameJitterOffset.z += DepthToSampleGridOffset;
-		}
-	}
-}
-
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 {
 	uint OctahedralAtlasSizeX = TranslucencyGIGridSize.x * TranslucencyVolumeTracingOctahedronResolution;
@@ -90,7 +65,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 		if (IsFroxelVisible(GridCoordinate))
 		{
 			float3 LocalFrameJitterOffset = FrameJitterOffset.xyz;
-			ApplyDepthconstraintsToOffset(GridCoordinate, LocalFrameJitterOffset);
+			ApplyDepthConstraintsToOffset(GridCoordinate, LocalFrameJitterOffset);
 			float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset);
 
 			float2 ProbeUV;
