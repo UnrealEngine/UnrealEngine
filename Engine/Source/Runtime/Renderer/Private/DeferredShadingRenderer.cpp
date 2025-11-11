@@ -3701,7 +3701,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		FPathTracingResources PathTracingResources;
 
 #if RHI_RAYTRACING
-		if (IsRayTracingEnabled())
+		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 		{
 			// Path tracer requires the full ray tracing pipeline support, as well as specialized extra shaders.
 			// Most of the ray tracing debug visualizations also require the full pipeline, but some support inline mode.

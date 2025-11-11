@@ -432,6 +432,16 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 						});
 				}
 			}
+			else
+			{
+				// when RayTracingBuildInstanceBuffer pass is skipped need to clear buffers so RDG doesn't complain they have never been written to
+				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LayerView.InstanceBuffer), 0, ComputePassFlags);
+				
+				if (GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+				{
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LayerView.HitGroupContributionsBuffer), 0, ComputePassFlags);
+				}
+			}
 
 			// Feedback
 			if (bTracingFeedbackEnabled)
