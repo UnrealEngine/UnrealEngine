@@ -27,8 +27,15 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SRigHierarchyTreeView() = default;
+	virtual ~SRigHierarchyTreeView();
+
+	/** 
+	 * Constructs this widget 
+	 * 
+	 * @param InArgs			Slate Arguments
+	 * @param InViewName		The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 */
+	void Construct(const FArguments& InArgs, const FName& InViewName);
 
 	/** Performs auto scroll */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -45,19 +52,24 @@ public:
 	uint32 LastClickCycles = 0;
 
 	/** Save a snapshot of the internal map that tracks item expansion before tree reconstruction */
+	UE_DEPRECATED(5.8, "Should not be used anymore. The tree uses the RigHierarchyTreePersistentStateStore to retain its state")
 	void SaveAndClearSparseItemInfos()
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Only save the info if there is something to save (do not overwrite info with an empty map)
 		if (!SparseItemInfos.IsEmpty())
 		{
 			OldSparseItemInfos = SparseItemInfos;
 		}
 		ClearExpandedItems();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Restore the expansion infos map from the saved snapshot after tree reconstruction */
+	UE_DEPRECATED(5.8, "Should not be used anymore. The tree uses the RigHierarchyTreePersistentStateStore to retain its state")
 	void RestoreSparseItemInfos(TSharedPtr<FRigHierarchyTreeElement> ItemPtr)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (const auto& Pair : OldSparseItemInfos)
 		{
 			if (Pair.Key->Key == ItemPtr->Key)
@@ -67,6 +79,7 @@ public:
 				break;
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	TSharedPtr<FRigHierarchyTreeElement> FindElement(const FRigHierarchyKey& InElementKey) const;
@@ -104,6 +117,7 @@ private:
 		const UControlRig& ControlRig);
 
 	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
+	UE_DEPRECATED(5.8, "Use RigHierarchyTreePersistentStateStore to retain the tree state")
 	TSparseItemMap OldSparseItemInfos;
 
 	/** Backing array for tree view */
@@ -120,6 +134,12 @@ private:
 	bool bAutoScrollEnabled;
 	FVector2D LastMousePosition;
 	double TimeAtMousePosition;
+
+	/** True when rebuild content is requested but not yet carried out */
+	bool bRebuildContentRequested = false;
+
+	/** The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor */
+	FName ViewName;
 
 	friend class SRigHierarchy;
 };

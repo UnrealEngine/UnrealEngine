@@ -13,6 +13,7 @@
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyTagDragDropOp.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -55,8 +56,10 @@ SRigHierarchy::~SRigHierarchy()
 	OnEditorClose(Editor, ControlRigBlueprint.GetObject());
 }
 
-void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
+void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor, const FName& InViewName)
 {
+	ViewName = InViewName;
+
 	ControlRigEditor = InControlRigEditor;
 
 	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
@@ -182,26 +185,12 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 				.Padding(2.0f)
 				.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
 				[
-					SAssignNew(TreeView, SRigHierarchyTreeView)
+					SAssignNew(TreeView, SRigHierarchyTreeView, ViewName)
 					.RigTreeDelegates(Delegates)
 					.AutoScrollEnabled(true)
 				]
 			]
 		]
-
-		/*
-		+ SVerticalBox::Slot()
-		.Padding(0.0f, 0.0f)
-		.FillHeight(0.1f)
-		[
-			SNew(SBorder)
-			.Padding(2.0f)
-			.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
-			[
-			SNew(SSpacer)
-			]
-		]
-		*/
 	];
 
 	bIsChangingRigHierarchy = false;
@@ -237,8 +226,17 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBa
 
 void SRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint)
 {
+	using namespace UE::ControlRigEditor;
+
 	if (InEditor)
 	{
+		UControlRig* ControlRig = InEditor->GetControlRig();
+		if (ControlRig && TreeView.IsValid())
+		{
+			// Store the tree state so it gets restored when the editor is opened anew
+			FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *TreeView, ViewName);
+		}
+
 		InEditor->GetKeyDownDelegate().Unbind();
 		InEditor->OnGetViewportContextMenu().Unbind();
 		InEditor->OnViewportContextMenuCommands().Unbind();
@@ -255,8 +253,10 @@ void SRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAs
 		{
 			ModularRigController->OnModified().RemoveAll(this);
 		}
+
+		using namespace UE::ControlRigEditor;
 	}
-	
+
 	ControlRigEditor.Reset();
 	ControlRigBlueprint.Reset();
 }
@@ -966,6 +966,8 @@ void SRigHierarchy::OnHierarchyModified_AnyThread(ERigHierarchyNotification InNo
 
 void SRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule)
 {
+	using namespace UE::ControlRigEditor;
+
 	if(!ControlRigBlueprint.IsValid())
 	{
 		return;
@@ -989,7 +991,8 @@ void SRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const 
 							return InModule->Name == Hierarchy->GetModuleFName(InKey);
 						});
 
-						bool bScrollIntoView = true;
+						bool bScrollIntoView = !FRigHierarchyTreePersistentStateStore::IsFeatureEnabled();
+
 						for(const FRigElementKey& Key : Keys)
 						{
 							if(const TSharedPtr<FRigHierarchyTreeElement> TreeElement = TreeView->FindElement(Key))

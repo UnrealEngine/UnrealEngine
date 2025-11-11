@@ -55,7 +55,9 @@ void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 		}
 	);
 
-	SearchableTreeView = SNew(SRigHierarchySearchableTreeView)
+	constexpr const TCHAR* ConnecterTargetRigHierarchyView = TEXT("ConnecterTargetRigHierarchyView");
+
+	SearchableTreeView = SNew(SRigHierarchySearchableTreeView, ConnecterTargetRigHierarchyView)
 		.RigTreeDelegates(RigTreeDelegates);
 
 	SComboButton::FArguments ComboButtonArgs;
@@ -110,6 +112,11 @@ void SRigConnectorTargetComboButton::OnComboBoxOpened()
 void SRigConnectorTargetComboButton::PopulateButtonBox()
 {
 	const URigHierarchy* Hierarchy = RigTreeDelegates.GetHierarchy();
+	if (!Hierarchy)
+	{
+		return;
+	}
+	
 	static const FSlateBrush* RoundedBoxBrush = FControlRigEditorStyle::Get().GetBrush(TEXT("ControlRig.SpacePicker.RoundedRect"));
 
 	const TWeakObjectPtr<const URigHierarchy> WeakHierarchy = Hierarchy;
@@ -272,17 +279,26 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 
 		const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
+		// Define a min height. The details view is painted one tick after it was constructed
+		// and resizes the widget. This causes the outer widget to resize, e.g. when shown in 
+		// the modular rig hierarchy tree view, it leaves the tree with a borked scrollbar 
+		// towards the bottom unless the height is defined ahead of time.
+		constexpr float MinHeight = 28.f;
+
 		ChildSlot
 		[
 			SNew(SHorizontalBox)
+
 			+ SHorizontalBox::Slot()
 			.Padding(0)
-			.FillWidth(1)
+			.FillWidth(1.f)
 			[
 				SNew(SVerticalBox)
+
 				+SVerticalBox::Slot()
 				.Padding(0)
-				.FillHeight(1)
+				.FillHeight(1.f)
+				.MinHeight(MinHeight)
 				[
 					DetailsView
 				]

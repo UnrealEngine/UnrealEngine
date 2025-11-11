@@ -27,7 +27,14 @@ public:
 
 	~SModularRigHierarchy();
 
-	void Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor);
+	/** 
+	 * Constructs this widget 
+	 * 
+	 * @param InArgs				Slate Arguments
+	 * @param InControlRigEditor	The control rig editor that displays this view
+	 * @param InViewName			The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 */
+	void Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor, const FName& InViewName);
 
 	IControlRigBaseEditor* GetControlRigEditor() const
 	{
@@ -167,6 +174,9 @@ private:
 	bool bIsPerformingSelection;
 	bool bKeepCurrentEditedConnectors;
 	TSet<FName> CurrentlyEditedConnectors;
+
+	/** The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor */
+	FName ViewName;
 
 public:
 

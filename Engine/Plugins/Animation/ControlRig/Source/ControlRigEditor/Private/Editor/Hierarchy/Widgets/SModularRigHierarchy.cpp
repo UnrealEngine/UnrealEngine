@@ -13,6 +13,7 @@
 #include "Editor/ControlRigEditor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -70,8 +71,10 @@ SModularRigHierarchy::~SModularRigHierarchy()
 	OnEditorClose(Editor, ControlRigBlueprint.GetObject());
 }
 
-void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
+void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor, const FName& InViewName)
 {
+	ViewName = InViewName;
+
 	ControlRigEditor = InControlRigEditor;
 
 	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
@@ -224,7 +227,7 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 				.Padding(2.0f)
 				.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
 				[
-					SAssignNew(TreeView, SModularRigTreeView)
+					SAssignNew(TreeView, SModularRigTreeView, ViewName)
 					.HeaderRow(HeaderRowWidget)
 					.RigTreeDelegates(Delegates)
 					.AutoScrollEnabled(true)
@@ -259,8 +262,17 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 
 void SModularRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint)
 {
+	using namespace UE::ControlRigEditor;
+
 	if (InEditor)
 	{
+		UControlRig* ControlRig = InEditor->GetControlRig();
+		if (ControlRig && TreeView.IsValid())
+		{
+			// Store the tree state so it gets restored when the editor is opened anew
+			FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *TreeView, ViewName);
+		}
+
 		IControlRigBaseEditor* Editor = (IControlRigBaseEditor*)InEditor;  
 		Editor->OnGetViewportContextMenu().Unbind();
 		Editor->OnViewportContextMenuCommands().Unbind();
@@ -1421,6 +1433,8 @@ bool SModularRigHierarchy::ShouldAlwaysShowConnector(const FName& InConnectorNam
 
 void SModularRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule)
 {
+	using namespace UE::ControlRigEditor;
+
 	if (!ControlRigBlueprint.IsValid())
 	{
 		return;
@@ -1460,7 +1474,15 @@ void SModularRigHierarchy::OnModularRigModified(EModularRigNotification InNotif,
 		case EModularRigNotification::ModuleShortNameChanged:
 		case EModularRigNotification::ModuleClassChanged:
 		{
-			TreeView->RefreshTreeView();
+			if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+			{
+				RefreshTreeView();
+			}
+			else
+			{
+				TreeView->RefreshTreeView();
+			}
+
 			break;
 		}
 		default:
@@ -1472,6 +1494,8 @@ void SModularRigHierarchy::OnModularRigModified(EModularRigNotification InNotif,
 
 void SModularRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
+	using namespace UE::ControlRigEditor;
+
 	if(!ControlRigBlueprint.IsValid())
 	{
 		return;
@@ -1501,7 +1525,11 @@ void SModularRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif
 				{
 					const bool bSelected = InNotif == ERigHierarchyNotification::ElementSelected;
 					TreeView->SetItemHighlighted(Item, bSelected);
-					TreeView->RequestScrollIntoView(Item);
+					
+					if (!FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+					{
+						TreeView->RequestScrollIntoView(Item);
+					}
 				}
 			}
 		}

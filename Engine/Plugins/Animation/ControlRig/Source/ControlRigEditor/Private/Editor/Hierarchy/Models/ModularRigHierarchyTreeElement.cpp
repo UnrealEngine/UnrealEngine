@@ -2,7 +2,10 @@
 
 #include "ModularRigHierarchyTreeElement.h"
 
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "ControlRigEditorStyle.h"
 #include "Editor/Hierarchy/Views/SModularRigTreeView.h"
+#include "Engine/Texture2D.h"
 #include "ModularRig.h"
 
 TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> FModularRigHierarchyTreeElement::IconPathToBrush;
@@ -68,4 +71,84 @@ TSharedRef<ITableRow> FModularRigHierarchyTreeElement::MakeTreeRowWidget(const T
 void FModularRigHierarchyTreeElement::RequestRename()
 {
 	OnRenameRequested.ExecuteIfBound();
+}
+
+TPair<const FSlateBrush*, FSlateColor> FModularRigHierarchyTreeElement::GetBrushAndColor(const UModularRig* InModularRig)
+{
+	const FSlateBrush* Brush = nullptr;
+	FLinearColor Color = FSlateColor(EStyleColor::Foreground).GetColor(FWidgetStyle());
+	float Opacity = 1.f;
+
+	if (const FRigModuleInstance* ConnectorModule = InModularRig->FindModule(ModuleName))
+	{
+		const FModularRigModel& Model = InModularRig->GetModularRigModel();
+		const FRigHierarchyModulePath ConnectorPath(ModuleName.ToString(), ConnectorName);
+		bool bIsConnected = Model.Connections.HasConnection(FRigElementKey(ConnectorPath.GetPathFName(), ERigElementType::Connector));
+		bool bConnectionWarning = !bIsConnected;
+
+		if (const UControlRig* ModuleRig = ConnectorModule->GetRig())
+		{
+			const FRigModuleConnector* Connector = ModuleRig->GetRigModuleSettings().ExposedConnectors.FindByPredicate([this](FRigModuleConnector& Connector)
+				{
+					return Connector.Name == ConnectorName;
+				});
+			if (Connector)
+			{
+				if (Connector->IsPrimary())
+				{
+					if (bIsConnected)
+					{
+						const FSoftObjectPath IconPath = ModuleRig->GetRigModuleSettings().Icon;
+						const TSharedPtr<FSlateBrush>* ExistingBrush = IconPathToBrush.Find(IconPath);
+						if (ExistingBrush && ExistingBrush->IsValid())
+						{
+							Brush = ExistingBrush->Get();
+						}
+						else
+						{
+							if (UTexture2D* Icon = Cast<UTexture2D>(IconPath.TryLoad()))
+							{
+								const TSharedPtr<FSlateBrush> NewBrush = MakeShareable(new FSlateBrush(UWidgetBlueprintLibrary::MakeBrushFromTexture(Icon, 16.0f, 16.0f)));
+								IconPathToBrush.FindOrAdd(IconPath) = NewBrush;
+								Icons.Add(TStrongObjectPtr<UTexture2D>(Icon));
+								Brush = NewBrush.Get();
+							}
+						}
+					}
+					else
+					{
+						Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorWarning");
+					}
+				}
+				else if (Connector->Settings.bOptional)
+				{
+					bConnectionWarning = false;
+					if (!bIsConnected)
+					{
+						Opacity = 0.7;
+						Color = FSlateColor(EStyleColor::Hover2).GetColor(FWidgetStyle());
+					}
+					Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorOptional");
+				}
+				else
+				{
+					Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorSecondary");
+				}
+			}
+		}
+
+		if (bConnectionWarning)
+		{
+			Color = FSlateColor(EStyleColor::Warning).GetColor(FWidgetStyle());
+		}
+	}
+	if (!Brush)
+	{
+		Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.Tree.RigidBody");
+	}
+
+	// Apply opacity
+	Color = Color.CopyWithNewOpacity(Opacity);
+
+	return TPair<const FSlateBrush*, FSlateColor>(Brush, Color);
 }

@@ -2,11 +2,10 @@
 
 #include "SModularRigTreeView.h"
 
-#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "ControlRig.h"
-#include "ControlRigEditorStyle.h"
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
-#include "Engine/Texture2D.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentState.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ModularRig.h"
 #include "Settings/ControlRigSettings.h"
@@ -18,13 +17,29 @@ const FName SModularRigTreeView::Column_Connector = TEXT("Connector");
 const FName SModularRigTreeView::Column_ModuleName = TEXT("ModuleName");
 const FName SModularRigTreeView::Column_ModuleClass = TEXT("ModuleClass");
 
-void SModularRigTreeView::Construct(const FArguments& InArgs)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow to destruct deprecated OldSparseItemInfos
+SModularRigTreeView::~SModularRigTreeView()
 {
+	using namespace UE::ControlRigEditor;
+
+	// Retain the state so it gets restored when the tree is constructed anew
+	const UControlRig* ControlRig = Delegates.GetModularRig();
+	if (ControlRig)
+	{
+		FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *this, ViewName);
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void SModularRigTreeView::Construct(const FArguments& InArgs, const FName& InViewName)
+{
+	ViewName = InViewName;
+
 	Delegates = InArgs._RigTreeDelegates;
 	bAutoScrollEnabled = InArgs._AutoScrollEnabled;
 
 	FilterText = InArgs._FilterText;
-
+	
 	STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>::FArguments SuperArgs;
 	SuperArgs.HeaderRow(InArgs._HeaderRow);
 	SuperArgs.TreeItemsSource(&RootElements);
@@ -37,7 +52,7 @@ void SModularRigTreeView::Construct(const FArguments& InArgs)
 	SuperArgs.OnMouseButtonClick(Delegates.OnMouseButtonClick);
 	SuperArgs.OnMouseButtonDoubleClick(Delegates.OnMouseButtonDoubleClick);
 	SuperArgs.OnSetExpansionRecursive(this, &SModularRigTreeView::SetExpansionRecursive);
-
+	
 	SuperArgs.ShouldStackHierarchyHeaders_Lambda([]() -> bool {
 		return UControlRigEditorSettings::Get()->bShowStackedHierarchy;
 	});
@@ -163,6 +178,8 @@ TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(con
 
 bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bApplyFilterText)
 {
+	using namespace UE::ControlRigEditor;
+
 	if(ElementMap.Contains(InKey))
 	{
 		return false;
@@ -284,7 +301,10 @@ bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bA
 			RootElements.Add(NewItem);
 		}
 
-		SetItemExpansion(NewItem, true);
+		if (!FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+		{
+			SetItemExpansion(NewItem, true);
+		}
 
 		for (const FString& Key : FilteredConnectors)
 		{
@@ -399,6 +419,67 @@ bool SModularRigTreeView::ReparentElement(const FString InKey, const FString InP
 
 void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 {
+	using namespace UE::ControlRigEditor;
+
+	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+	{
+		// New with persistent state store
+		const UControlRig* ControlRig = Delegates.GetModularRig();
+		if (!ControlRig)
+		{
+			return;
+		}
+
+		bRebuildContentRequested |= bRebuildContent;
+
+		const TSharedRef<STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>> ThisAsTreeView =
+			StaticCastSharedRef<STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>>(SharedThis(this));
+
+		FRigHierarchyTreePersistentStateStore::Get().RequestTreeRefresh(
+			*ControlRig,
+			ThisAsTreeView,
+			ViewName,
+			FRigHierarchyTreePersistentStateRebuildItemsRequested::CreateLambda(
+				[WeakThis = AsWeak(), this]()
+				{
+					if (!WeakThis.IsValid())
+					{
+						return;
+					}
+	
+					if (bRebuildContentRequested)
+					{
+						RootElements.Reset();
+						ElementMap.Reset();
+						ParentMap.Reset();
+
+						const UModularRig* ModularRig = Delegates.GetModularRig();
+						if (ModularRig)
+						{
+							ModularRig->ForEachModule([&](const FRigModuleInstance* Element)
+								{
+									constexpr bool bApplyFilterText = true;
+									AddElement(Element, bApplyFilterText);
+									return true;
+								});
+
+							if (RootElements.Num() > 0)
+							{
+								AddSpacerElement();
+							}
+						}
+
+						bRebuildContentRequested = false;
+					}
+				})
+		);
+
+		return;
+	}
+
+	// Old without persistent state store
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	TMap<FString, bool> ExpansionState;
 	TArray<FName> Selection;
 
@@ -497,6 +578,8 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 			}
 		}
 	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TSharedRef<ITableRow> SModularRigTreeView::MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
@@ -566,86 +649,6 @@ void SModularRigTreeView::SetExpansionRecursive(TSharedPtr<FModularRigHierarchyT
 	{
 		SetExpansionRecursive(InElement->Children[ChildIndex], bShouldBeExpanded);
 	}
-}
-
-TPair<const FSlateBrush*, FSlateColor> FModularRigHierarchyTreeElement::GetBrushAndColor(const UModularRig* InModularRig)
-{
-	const FSlateBrush* Brush = nullptr;
-	FLinearColor Color = FSlateColor(EStyleColor::Foreground).GetColor(FWidgetStyle());
-	float Opacity = 1.f;
-
-	if (const FRigModuleInstance* ConnectorModule = InModularRig->FindModule(ModuleName))
-	{
-		const FModularRigModel& Model = InModularRig->GetModularRigModel();
-		const FRigHierarchyModulePath ConnectorPath(ModuleName.ToString(), ConnectorName);
-		bool bIsConnected = Model.Connections.HasConnection(FRigElementKey(ConnectorPath.GetPathFName(), ERigElementType::Connector));
-		bool bConnectionWarning = !bIsConnected;
-		
-		if (const UControlRig* ModuleRig = ConnectorModule->GetRig())
-		{
-			const FRigModuleConnector* Connector = ModuleRig->GetRigModuleSettings().ExposedConnectors.FindByPredicate([this](FRigModuleConnector& Connector)
-			{
-				return Connector.Name == ConnectorName;
-			});
-			if (Connector)
-			{
-				if (Connector->IsPrimary())
-				{
-					if (bIsConnected)
-					{
-						const FSoftObjectPath IconPath = ModuleRig->GetRigModuleSettings().Icon;
-						const TSharedPtr<FSlateBrush>* ExistingBrush = IconPathToBrush.Find(IconPath);
-						if(ExistingBrush && ExistingBrush->IsValid())
-						{
-							Brush = ExistingBrush->Get();
-						}
-						else
-						{
-							if(UTexture2D* Icon = Cast<UTexture2D>(IconPath.TryLoad()))
-							{
-								const TSharedPtr<FSlateBrush> NewBrush = MakeShareable(new FSlateBrush(UWidgetBlueprintLibrary::MakeBrushFromTexture(Icon, 16.0f, 16.0f)));
-								IconPathToBrush.FindOrAdd(IconPath) = NewBrush;
-								Icons.Add(TStrongObjectPtr<UTexture2D>(Icon));
-								Brush = NewBrush.Get();
-							}
-						}
-					}
-					else
-					{
-						Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorWarning");
-					}
-				}
-				else if (Connector->Settings.bOptional)
-				{
-					bConnectionWarning = false;
-					if (!bIsConnected)
-					{
-						Opacity = 0.7;
-						Color = FSlateColor(EStyleColor::Hover2).GetColor(FWidgetStyle());
-					}
-					Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorOptional");
-				}
-				else
-				{
-					Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorSecondary");
-				}
-			}
-		}
-
-		if (bConnectionWarning)
-		{
-			Color = FSlateColor(EStyleColor::Warning).GetColor(FWidgetStyle());
-		}
-	}
-	if (!Brush)
-	{
-		Brush = FControlRigEditorStyle::Get().GetBrush("ControlRig.Tree.RigidBody");
-	}
-
-	// Apply opacity
-	Color = Color.CopyWithNewOpacity(Opacity);
-	
-	return TPair<const FSlateBrush*, FSlateColor>(Brush, Color);
 }
 
 #undef LOCTEXT_NAMESPACE

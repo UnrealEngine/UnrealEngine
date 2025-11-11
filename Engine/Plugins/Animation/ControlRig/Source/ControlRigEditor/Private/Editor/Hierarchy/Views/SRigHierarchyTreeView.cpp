@@ -8,6 +8,7 @@
 #include "ControlRigEditorStyle.h"
 #include "Editor/Hierarchy/Models/RigHierarchyTagModel.h"
 #include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
 #include "Editor/Hierarchy/Views/SRigHierarchyItem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Graph/ControlRigGraphSchema.h"
@@ -16,8 +17,25 @@
 
 #define LOCTEXT_NAMESPACE "SRigHierarchyTreeView"
 
-void SRigHierarchyTreeView::Construct(const FArguments& InArgs)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow to destruct deprecated OldSparseItemInfos
+SRigHierarchyTreeView::~SRigHierarchyTreeView() 
 {
+	using namespace UE::ControlRigEditor;
+
+	// Retain the state so it gets restored when the tree is constructed anew
+	const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
+	const UControlRig* ControlRig = Hierarchy ? Hierarchy->GetTypedOuter<UControlRig>() : nullptr;
+	if (ControlRig)
+	{
+		FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *this, ViewName);
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InViewName)
+{
+	ViewName = InViewName;
+
 	Delegates = InArgs._RigTreeDelegates;
 	bAutoScrollEnabled = InArgs._AutoScrollEnabled;
 
@@ -543,7 +561,128 @@ bool SRigHierarchyTreeView::RemoveElement(FRigHierarchyKey InKey)
 
 void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 {
-		TMap<FRigHierarchyKey, bool> ExpansionState;
+	using namespace UE::ControlRigEditor;
+
+	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+	{
+		// New with persistent state store
+		const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
+		const UControlRig* ControlRig = Hierarchy ? Hierarchy->GetTypedOuter<UControlRig>() : nullptr;
+		if (!Hierarchy || !ControlRig)
+		{
+			return;
+		}
+
+		bRebuildContentRequested |= bRebuildContent;
+
+		const TSharedRef<STreeView<TSharedPtr<FRigHierarchyTreeElement>>> ThisAsTreeView =
+			StaticCastSharedRef<STreeView<TSharedPtr<FRigHierarchyTreeElement>>>(SharedThis(this));
+
+		FRigHierarchyTreePersistentStateStore::Get().RequestTreeRefresh(
+			*ControlRig,
+			ThisAsTreeView,
+			ViewName,
+			FRigHierarchyTreePersistentStateRebuildItemsRequested::CreateLambda(
+				[WeakThis = AsWeak(), this]()
+				{
+					if (!WeakThis.IsValid())
+					{
+						return;
+					}
+
+					if (bRebuildContentRequested)
+					{
+						RootElements.Reset();
+						ElementMap.Reset();
+						ParentMap.Reset();
+
+						const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
+						if (!Hierarchy)
+						{
+							return;
+						}
+
+						TArray<const FRigSocketElement*> Sockets;
+						TArray<const FRigConnectorElement*> Connectors;
+						TArray<const FRigBaseElement*> EverythingElse;
+						TMap<const FRigBaseElement*, int32> ElementDepth;
+						Sockets.Reserve(Hierarchy->Num(ERigElementType::Socket));
+						Connectors.Reserve(Hierarchy->Num(ERigElementType::Connector));
+						EverythingElse.Reserve(Hierarchy->Num() - Hierarchy->Num(ERigElementType::Socket) - Hierarchy->Num(ERigElementType::Connector));
+
+						Hierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
+							{
+								int32& Depth = ElementDepth.Add(Element, 0);
+								if (const FRigBaseElement* ParentElement = Hierarchy->GetFirstParent(Element))
+								{
+									if (int32* ParentDepth = ElementDepth.Find(ParentElement))
+									{
+										Depth = *ParentDepth + 1;
+									}
+								}
+
+								if (const FRigSocketElement* Socket = Cast<FRigSocketElement>(Element))
+								{
+									Sockets.Add(Socket);
+								}
+								else if (const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(Element))
+								{
+									Connectors.Add(Connector);
+								}
+								else
+								{
+									EverythingElse.Add(Element);
+								}
+								bContinue = true;
+							});
+
+						// sort the sockets by depth
+						Algo::SortBy(Sockets, [ElementDepth](const FRigSocketElement* Socket) -> int32
+							{
+								return ElementDepth.FindChecked(Socket);
+							});
+						for (const FRigSocketElement* Socket : Sockets)
+						{
+							AddElement(Socket);
+						}
+
+						// add everything but connectors and sockets
+						for (const FRigBaseElement* Element : EverythingElse)
+						{
+							AddElement(Element);
+						}
+
+						// add all of the connectors. their parent relationship in the tree represents resolve
+						for (const FRigConnectorElement* Connector : Connectors)
+						{
+							AddElement(Connector);
+						}
+
+						if (Delegates.OnCompareKeys.IsBound())
+						{
+							Algo::Sort(RootElements, [&](const TSharedPtr<FRigHierarchyTreeElement>& A, const TSharedPtr<FRigHierarchyTreeElement>& B)
+								{
+									return Delegates.OnCompareKeys.Execute(A->Key, B->Key);
+								});
+						}
+
+						if (RootElements.Num() > 0)
+						{
+							AddSpacerElement();
+						}
+
+						bRebuildContentRequested = false;
+					}
+				})
+		);
+
+		return;
+	}
+	
+	// Old without persistent state store
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	
+	TMap<FRigHierarchyKey, bool> ExpansionState;
 
 	if(bRebuildContent)
 	{
@@ -690,6 +829,8 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 			}
 		}
 	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void SRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FRigHierarchyTreeElement> InElement, bool bTowardsParent,
@@ -869,7 +1010,7 @@ TPair<const FSlateBrush*, FSlateColor> SRigHierarchyItem::GetBrushForElementType
 
 	const FSlateBrush* Brush = nullptr;
 	FSlateColor Color = FSlateColor::UseForeground();
-	
+
 	if (!InHierarchy)
 	{
 		Brush = FAppStyle::Get().GetBrush("Icons.Warning");

@@ -36,8 +36,10 @@ FTabSpawnerEntry& FModularRigModelTabSummoner::RegisterTabSpawner(TSharedRef<FTa
 
 TSharedRef<SWidget> FModularRigModelTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
+	constexpr const TCHAR* ViewName = TEXT("ModularRigHierarchy");
+
 	ControlRigEditor.Pin()->IncreaseModularRigHierarchyTabCount();
-	return SNew(SModularRigHierarchy, ControlRigEditor.Pin().ToSharedRef());
+	return SNew(SModularRigHierarchy, ControlRigEditor.Pin().ToSharedRef(), ViewName);
 }
 
 TSharedRef<SDockTab> FModularRigModelTabSummoner::SpawnTab(const FWorkflowTabSpawnInfo& Info) const

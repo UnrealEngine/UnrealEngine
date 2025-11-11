@@ -754,7 +754,11 @@ TSharedRef<SWidget> SRigSpacePickerWidget::OnGetAddButtonContent()
 	TreeDelegates.OnCompareKeys = FOnRigTreeCompareKeys::CreateStatic(&UE::ControlRigEditor::RigSpacePickerDetail::CompareKeys);
 	TreeDelegates.OnGetTagDisplayMode = FOnRigTreeGetTagDisplayMode::CreateStatic([]() { return UE::ControlRigEditor::ERigHierarchyConnectorTagDisplayMode::Single; });
 
-	const TSharedRef<SRigHierarchySearchableTreeView> SearchableTreeView = SNew(SRigHierarchySearchableTreeView).RigTreeDelegates(TreeDelegates);
+	constexpr const TCHAR* SpacePickerRigHierarchyViewName = TEXT("SpacePickerRigHierarchyView");
+	const TSharedRef<SRigHierarchySearchableTreeView> SearchableTreeView = 
+		SNew(SRigHierarchySearchableTreeView, SpacePickerRigHierarchyViewName)
+		.RigTreeDelegates(TreeDelegates);
+	
 	SearchableTreeView->GetTreeView()->RefreshTreeView(true);
 	AddComboButton->SetMenuContentWidgetToFocus(SearchableTreeView->GetSearchBox());
 	

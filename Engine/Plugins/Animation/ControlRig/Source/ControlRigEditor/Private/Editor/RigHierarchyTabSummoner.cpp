@@ -37,8 +37,10 @@ FTabSpawnerEntry& FRigHierarchyTabSummoner::RegisterTabSpawner(TSharedRef<FTabMa
 
 TSharedRef<SWidget> FRigHierarchyTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
+	constexpr const TCHAR* ViewName = TEXT("RigHierarchy");
+
 	ControlRigEditor.Pin()->IncreaseRigHierarchyTabCount();
-	return SNew(SRigHierarchy, ControlRigEditor.Pin().ToSharedRef());
+	return SNew(SRigHierarchy, ControlRigEditor.Pin().ToSharedRef(), ViewName);
 }
 
 TSharedRef<SDockTab> FRigHierarchyTabSummoner::SpawnTab(const FWorkflowTabSpawnInfo& Info) const

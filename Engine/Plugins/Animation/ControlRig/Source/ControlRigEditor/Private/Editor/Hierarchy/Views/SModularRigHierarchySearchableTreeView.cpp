@@ -5,7 +5,7 @@
 #include "SModularRigTreeView.h"
 #include "Widgets/Layout/SScrollBox.h"
 
-void SModularRigHierarchySearchableTreeView::Construct(const FArguments& InArgs)
+void SModularRigHierarchySearchableTreeView::Construct(const FArguments& InArgs, const FName& InViewName)
 {
 	FModularRigHierarchyTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
 	
@@ -25,7 +25,7 @@ void SModularRigHierarchySearchableTreeView::Construct(const FArguments& InArgs)
 				.Padding(2.0f)
 				.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
 				[
-					SAssignNew(TreeView, SModularRigTreeView)
+					SAssignNew(TreeView, SModularRigTreeView, InViewName)
 					.RigTreeDelegates(TreeDelegates)
 				]
 			]

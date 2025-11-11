@@ -9,9 +9,9 @@
 #include "ModularRig.h"
 #include "Widgets/Views/STreeView.h"
 
-class SSearchBox;
-class SModularRigTreeView;
-class FModularRigHierarchyTreeElement;
+class SRigHierarchyTreeView;
+class SRigHierarchyItem;
+class FRigHierarchyTreeElement;
 
 class SModularRigTreeView : public STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
@@ -34,8 +34,15 @@ public:
 		SLATE_ATTRIBUTE(FText, FilterText)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SModularRigTreeView() = default;
+	virtual ~SModularRigTreeView();
+
+	/** 
+	 * Constructs this widget 
+	 * 
+	 * @param InArgs			Slate Arguments
+	 * @param InViewName		The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 */
+	void Construct(const FArguments& InArgs, const FName& InViewName);
 
 	/** Performs auto scroll */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -43,19 +50,24 @@ public:
 	bool bRequestRenameSelected = false;
 
 	/** Save a snapshot of the internal map that tracks item expansion before tree reconstruction */
+	UE_DEPRECATED(5.8, "Should not be used anymore. The tree uses the RigHierarchyTreePersistentStateStore to retain its state")
 	void SaveAndClearSparseItemInfos()
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Only save the info if there is something to save (do not overwrite info with an empty map)
 		if (!SparseItemInfos.IsEmpty())
 		{
 			OldSparseItemInfos = SparseItemInfos;
 		}
 		ClearExpandedItems();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Restore the expansion infos map from the saved snapshot after tree reconstruction */
+	UE_DEPRECATED(5.8, "Should not be used anymore. The tree uses the RigHierarchyTreePersistentStateStore to retain its state")
 	void RestoreSparseItemInfos(TSharedPtr<FModularRigHierarchyTreeElement> ItemPtr)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (const auto& Pair : OldSparseItemInfos)
 		{
 			if (Pair.Key->Key == ItemPtr->Key)
@@ -65,8 +77,8 @@ public:
 				break;
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
 
 	TSharedPtr<FModularRigHierarchyTreeElement> FindElement(const FString& InElementKey);
 	static TSharedPtr<FModularRigHierarchyTreeElement> FindElement(const FString& InElementKey, TSharedPtr<FModularRigHierarchyTreeElement> CurrentItem);
@@ -91,6 +103,7 @@ private:
 	void SetExpansionRecursive(TSharedPtr<FModularRigHierarchyTreeElement> InItem, bool bShouldBeExpanded);
 
 	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
+	UE_DEPRECATED(5.8, "Use RigHierarchyTreePersistentStateStore to retain the tree state")
 	TSparseItemMap OldSparseItemInfos;
 
 	/** Backing array for tree view */
@@ -112,6 +125,12 @@ private:
 
 	/** Overrides the per project per user schematic viewport visibility */
 	FControlRigShowSchematicViewportOverride ShowSchematicViewportOverride;
+
+	/** True when rebuild content is requested but not yet carried out */
+	bool bRebuildContentRequested = false;
+
+	/** The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor */
+	FName ViewName;
 
 	friend class SModularRigHierarchy;
 };

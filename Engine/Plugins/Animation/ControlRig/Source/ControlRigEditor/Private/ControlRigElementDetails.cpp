@@ -4706,12 +4706,14 @@ TSharedRef<SWidget> FRigControlElementDetails::GetAddSpaceContent(const TSharedR
 	RigTreeDelegates.OnGetSelection = FOnRigTreeGetSelection::CreateLambda([]() -> TArray<FRigHierarchyKey> { return {}; });
 	RigTreeDelegates.OnSelectionChanged = FOnRigTreeSelectionChanged::CreateSP(this, &FRigControlElementDetails::OnAddSpaceSelection, PropertyUtilities);
 
+	constexpr const TCHAR* AddSpaceRigHierarchyViewName = TEXT("AddSpaceRigHierarchyView");
+
 	return SNew(SBox)
 		.Padding(2.5)
 		.MinDesiredWidth(200)
 		.MinDesiredHeight(300)
 		[
-			SNew(SRigHierarchyTreeView)
+			SNew(SRigHierarchyTreeView, AddSpaceRigHierarchyViewName)
 			.RigTreeDelegates(RigTreeDelegates)
 			.PopulateOnConstruct(true)
 		];

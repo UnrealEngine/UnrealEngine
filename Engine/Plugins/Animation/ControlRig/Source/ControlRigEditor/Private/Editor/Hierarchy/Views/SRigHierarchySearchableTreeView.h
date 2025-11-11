@@ -21,7 +21,13 @@ public:
 		SLATE_ARGUMENT(FText, InitialFilterText)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	/**
+	 * Constructs this widget
+	 *
+	 * @param InArgs			Slate Arguments
+	 * @param InViewName		The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 */
+	void Construct(const FArguments& InArgs, const FName& InViewName);
 
 	TSharedRef<SSearchBox> GetSearchBox() const { return SearchBox.ToSharedRef(); }
 	TSharedRef<SRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
