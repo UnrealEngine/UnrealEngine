@@ -40,9 +40,6 @@ namespace Metasound
 		FVertexName VertexName;
 		FLiteral InitParam = FLiteral::CreateInvalid();
 
-		// If defined this is the polymorphic type name to use.
-		FName PolymorphicTypeName;
-
 		UE_DEPRECATED(5.3, "Transmission is no longer enabled on input nodes. In order set values on a MetaSound input, access them through the bound FInputVertexInterfaceData.")
 		bool bEnableTransmission = false;
 	};

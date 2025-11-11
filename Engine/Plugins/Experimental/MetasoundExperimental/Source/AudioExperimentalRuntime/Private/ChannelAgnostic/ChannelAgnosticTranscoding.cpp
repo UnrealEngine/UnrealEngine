@@ -6,7 +6,6 @@
 #include "DSP/Ambisonics.h"
 #include "DSP/MultiMono.h"
 #include "DSP/SphericalHarmonicCalculator.h"
-#include "DSP/Vbap.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 
 namespace Audio
@@ -59,47 +58,6 @@ namespace Audio
 			}
 		}
 	}
-
-
-
-	static const IDiscretePanner* ChoosePanner(const FDiscreteChannelTypeFamily& InFrom, const FDiscreteChannelTypeFamily& InTo)
-	{
-		// Return To panner.
-		// All using 2d vbap for now, so just return that.
-		return InTo.GetPanner();
-	}
-	
-	// Static speakers can generate a matrix of speaker gains and cache that to avoid running the panner everytime.
-	bool MakeGainMatrixFrom(const FDiscreteChannelTypeFamily& InSrc, const FDiscreteChannelTypeFamily& InDst, TArray<float>& OutMatrix)
-	{
-		if (const IDiscretePanner* Panner = ChoosePanner(InSrc, InDst))
-		{
-			const int32 DstChannels = InDst.NumChannels();
-			const int32 SrcChannels = InSrc.NumChannels();
-			OutMatrix.SetNum(SrcChannels*DstChannels);
-
-			const TArray<FDiscreteChannelTypeFamily::FSpeaker>& Order = InSrc.GetSpeakerOrder();
-			
-			// For each src channel, create row vector of gains for each dst channel.
-			TArray<float> SpeakerGains;
-			SpeakerGains.SetNum(DstChannels);
-			for (int32 i = 0; i < SrcChannels; ++i)
-			{
-				IDiscretePanner::FOutputParams Results;
-				IDiscretePanner::FInputParams Params { .AzimuthDegrees = Order[i].AzimuthDegrees, .ElevationDegrees = Order[i].ElevationDegrees };
-				if (Panner->ComputeGains(Params,Results) )
-				{
-					// Copy results into gain array.
-					for (int32 j = 0; j < Results.Results.Num(); ++j)
-					{
-						OutMatrix[i*DstChannels+j] = Results.Results[j].Gain;
-					}
-				}
-			}
-			return true;
-		}
-		return false;
-	}
 	
 	// Discrete to Discrete
 	FChannelTypeFamily::FTranscoder GetTranscoder(
@@ -143,16 +101,7 @@ namespace Audio
 
 			case EChannelTranscodeMethod::MixUpOrDown:
 			{
-#if 1 
-				if (TArray<float> Gains; MakeGainMatrixFrom(InSrcType, InDstType, Gains))
-				{
-					return [MixGains = MoveTemp(Gains)](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
-					{
-						MultiMonoMixUpOrDown(InSrc, InDst, NumFrames, MixGains);
-					};					
-				}
-#else
-					// Make a mix matrix and call a mix/up down.
+				// Make a mix matrix and call a mix/up down.
 				if (TArray<float> Gains; Create2DChannelMap(
 					{
 						.NumInputChannels = InSrcType.NumChannels(),
@@ -171,7 +120,6 @@ namespace Audio
 						MultiMonoMixUpOrDown(InSrc, InDst, NumFrames, MixGains);
 					};
 				}
-#endif //					
 			}
 		}
 		// fail.
@@ -180,7 +128,7 @@ namespace Audio
 
 	// Discrete to Ambisonics
 	FChannelTypeFamily::FTranscoder GetTranscoder(const FDiscreteChannelTypeFamily& InFromType,
-		const FSoundfieldChannelTypeFamily& InToType, const FChannelTypeFamily::FGetTranscoderParams&)
+		const FAmbisonicsChannelTypeFamily& InToType, const FChannelTypeFamily::FGetTranscoderParams&)
 	{
 		const TArray<FDiscreteChannelTypeFamily::FSpeaker>& Speakers = InFromType.GetSpeakerOrder();
 		TArray<TArray<float>> AllChannelGainArrays;
@@ -222,7 +170,7 @@ namespace Audio
 	}
 	
 	// Ambisonics to Discrete
-	FChannelTypeFamily::FTranscoder GetTranscoder(const FSoundfieldChannelTypeFamily& InFromType, const FDiscreteChannelTypeFamily& InToType, const FChannelTypeFamily::FGetTranscoderParams&)
+	FChannelTypeFamily::FTranscoder GetTranscoder(const FAmbisonicsChannelTypeFamily& InFromType, const FDiscreteChannelTypeFamily& InToType, const FChannelTypeFamily::FGetTranscoderParams&)
 	{
 		TArray<TArray<float>> AllChannelGainArrays;
 		AllChannelGainArrays.SetNum(InToType.NumChannels());
@@ -242,7 +190,7 @@ namespace Audio
 			
 			//FVector2f Spherical = Order[i].Position.UnitCartesianToSpherical();
 			//FSphericalHarmonicCalculator::AdjustUESphericalCoordinatesForAmbisonics(Spherical);
-			check(GainArray.Num() == FSoundfieldChannelTypeFamily::OrderToNumChannels(InFromType.GetAmbisonicsOrder()));
+			check(GainArray.Num() == FAmbisonicsChannelTypeFamily::OrderToNumChannels(InFromType.GetAmbisonicsOrder()));
 			const float AzimuthRads = FMath::DegreesToRadians(Speaker.AzimuthDegrees);
 			const float ElevationRads = FMath::DegreesToRadians(Speaker.ElevationDegrees);
 			FSphericalHarmonicCalculator::ComputeSoundfieldChannelGains(InFromType.GetAmbisonicsOrder(), AzimuthRads, ElevationRads, GainArray);
@@ -261,8 +209,8 @@ namespace Audio
 	}
 
 	// Ambisonics to Ambisonics
-	FChannelTypeFamily::FTranscoder GetTranscoder(const FSoundfieldChannelTypeFamily& InFromType,
-		const FSoundfieldChannelTypeFamily& InToType, const FChannelTypeFamily::FGetTranscoderParams& InParams)
+	FChannelTypeFamily::FTranscoder GetTranscoder(const FAmbisonicsChannelTypeFamily& InFromType,
+		const FAmbisonicsChannelTypeFamily& InToType, const FChannelTypeFamily::FGetTranscoderParams& InParams)
 	{
 		// Ambisonics to Ambisonics
 		if (&InToType == &InFromType)

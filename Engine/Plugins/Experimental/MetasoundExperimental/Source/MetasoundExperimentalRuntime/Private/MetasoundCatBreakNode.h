@@ -15,8 +15,8 @@ struct FMetaSoundCatBreakNodeConfiguration : public FMetaSoundFrontendNodeConfig
 
 	FMetaSoundCatBreakNodeConfiguration() = default;
 
-	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
-	FName Format = TEXT("Cat:Stereo2Dot0");
+	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions"))
+	FName Format = TEXT("Stereo");
 
 	UPROPERTY(EditAnywhere, Category = General)
 	EMetasoundCatCastingMethod TranscodeMethod = EMetasoundCatCastingMethod::ChannelDrop;

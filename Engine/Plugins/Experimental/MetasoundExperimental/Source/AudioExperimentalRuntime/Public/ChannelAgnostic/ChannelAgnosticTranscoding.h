@@ -8,9 +8,9 @@ namespace Audio
 {
 	// All transcoder (from -> to) combinations.
 	AUDIOEXPERIMENTALRUNTIME_API FChannelTypeFamily::FTranscoder GetTranscoder(const FDiscreteChannelTypeFamily& InFrom, const FDiscreteChannelTypeFamily& InTo, const FChannelTypeFamily::FGetTranscoderParams&);
-	AUDIOEXPERIMENTALRUNTIME_API FChannelTypeFamily::FTranscoder GetTranscoder(const FDiscreteChannelTypeFamily& InFrom, const FSoundfieldChannelTypeFamily& InTo, const FChannelTypeFamily::FGetTranscoderParams&);
-	AUDIOEXPERIMENTALRUNTIME_API FChannelTypeFamily::FTranscoder GetTranscoder(const FSoundfieldChannelTypeFamily& InFrom, const FDiscreteChannelTypeFamily& InTo, const FChannelTypeFamily::FGetTranscoderParams&);
-	AUDIOEXPERIMENTALRUNTIME_API FChannelTypeFamily::FTranscoder GetTranscoder(const FSoundfieldChannelTypeFamily& InFrom, const FSoundfieldChannelTypeFamily& InTo, const FChannelTypeFamily::FGetTranscoderParams&);
+	AUDIOEXPERIMENTALRUNTIME_API FChannelTypeFamily::FTranscoder GetTranscoder(const FDiscreteChannelTypeFamily& InFrom, const FAmbisonicsChannelTypeFamily& InTo, const FChannelTypeFamily::FGetTranscoderParams&);
+	AUDIOEXPERIMENTALRUNTIME_API FChannelTypeFamily::FTranscoder GetTranscoder(const FAmbisonicsChannelTypeFamily& InFrom, const FDiscreteChannelTypeFamily& InTo, const FChannelTypeFamily::FGetTranscoderParams&);
+	AUDIOEXPERIMENTALRUNTIME_API FChannelTypeFamily::FTranscoder GetTranscoder(const FAmbisonicsChannelTypeFamily& InFrom, const FAmbisonicsChannelTypeFamily& InTo, const FChannelTypeFamily::FGetTranscoderParams&);
 		
 	template<typename TFromType>
 	struct TFromVisitor final : IChannelTypeVisitor
@@ -27,7 +27,7 @@ namespace Audio
 		{
 			Transcoder = GetTranscoder(FromType, InTo, Params);	
 		}
-		virtual void Visit(const FSoundfieldChannelTypeFamily& InTo) override
+		virtual void Visit(const FAmbisonicsChannelTypeFamily& InTo) override
 		{
 			Transcoder = GetTranscoder(FromType, InTo, Params);
 		}
@@ -41,7 +41,7 @@ namespace Audio
 			TFromVisitor Visitor(InFrom, Params, Result);
 			Params.ToType.Accept(Visitor);
 		}
-		virtual void Visit(const FSoundfieldChannelTypeFamily& InFrom) override
+		virtual void Visit(const FAmbisonicsChannelTypeFamily& InFrom) override
 		{
 			TFromVisitor Visitor(InFrom, Params, Result);
 			Params.ToType.Accept(Visitor);

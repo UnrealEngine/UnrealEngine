@@ -47,8 +47,7 @@ public class MetasoundExperimentalEditor : ModuleRules
 				"MetasoundEditor",
 				"StructUtilsEditor",
 				"MetasoundEngine",
-				"MetasoundFrontend",
-				"MetasoundGraphCore",
+				"MetasoundFrontend"
 				// ... add private dependencies that you statically link with here ...	
 			}
 		);

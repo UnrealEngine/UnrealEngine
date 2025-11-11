@@ -22,28 +22,26 @@ namespace Metasound
 		METASOUND_PARAM(InputFromCat,			"Input", "CAT to Cast");
 		METASOUND_PARAM(OutputToCat,			"Output", "CAT Result");
 
-		FInputDataVertex MakeInputDataVertex(const FName InName, const FString& InFriendlyName)
-		{
-			const FText DisplayName = METASOUND_LOCTEXT_FORMAT(
-				"DisplayName_{0}", "{0}", FText::FromName(InName));
+		const FLazyName InputBaseName{"In"};
 
-			const FText Tooltip = METASOUND_LOCTEXT_FORMAT(
-				"Tooltip_{0}", "Channel {0}", FText::FromString(InFriendlyName));
-			
-			return FInputDataVertex
-			{
-				InName,
-				GetMetasoundDataTypeName<FAudioBuffer>(),
-				FDataVertexMetadata
-				{
-					.Description = Tooltip,
-					.DisplayName = DisplayName,
-					.bIsAdvancedDisplay = false
-				}
-			};
+		FName MakeInputVertexName(const int32 InIndex)
+		{
+			FName Name = InputBaseName;
+			Name.SetNumber(InIndex);
+			return Name;
+		}
+
+		FInputDataVertex MakeInputDataVertex(const int32 InIndex, const FName InName, const FString& InFriendlyName)
+		{
+			const FName InputName = MakeInputVertexName(InIndex);
+
+			const FText InputDisplayName = METASOUND_LOCTEXT_FORMAT("In_DisplayName", "{0}", FText::FromString(InName.ToString()));
+
+			return TInputDataVertex<FAudioBuffer>{InputName, FDataVertexMetadata{FText::FromString(*InFriendlyName), InputDisplayName}};
 		}
 		
-		static FVertexInterface MakeClassInterface(const FName Format)
+		
+		FVertexInterface MakeClassInterface(const FName Format)
 		{
 			const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindConcreteChannel(Format);
 			if (!Found)
@@ -57,25 +55,15 @@ namespace Metasound
 			{
 				if (TOptional<Audio::FChannelTypeFamily::FChannelName> Name = Found->GetChannelName(ChannelIndex); Name.IsSet())
 				{
-					InputInterface.Add(MakeInputDataVertex(Name->Name, Name->FriendlyName));
+					InputInterface.Add(MakeInputDataVertex(ChannelIndex, Name->Name, Name->FriendlyName));
 				}
 				else
 				{
-					const FName Input("In", ChannelIndex);
-					InputInterface.Add(MakeInputDataVertex(Input, FString::FromInt(ChannelIndex) ));	
+					InputInterface.Add(MakeInputDataVertex(ChannelIndex, TEXT("Input"), FString::FromInt(ChannelIndex) ));	
 				}
 			}
-			
-			// outputs
 			FOutputVertexInterface OutputInterface;
-			OutputInterface.Add(
-				FOutputDataVertex(
-					METASOUND_GET_PARAM_NAME(OutputToCat),
-					Format,
-					METASOUND_GET_PARAM_METADATA(OutputToCat),
-					EVertexAccessType::Reference
-				)
-			);
+            OutputInterface.Add(TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputToCat)));
 			return{
 				MoveTemp(InputInterface),
 				MoveTemp(OutputInterface)
@@ -115,26 +103,22 @@ namespace Metasound
 		}
 		virtual ~FCatMakeOperator() override = default;
 
-		static TDataWriteReference<FChannelAgnosticType>
-		MakePolyCat(const FName InDerivedType, const FOperatorSettings& InOpSettings)
+		static const FVertexInterface& GetDefaultInterface()
 		{
-			using namespace Frontend;
-			const FLiteral Literal(InDerivedType.ToString());
-			TOptional<FAnyDataReference> Ref = IDataTypeRegistry::Get().CreateDataReference(InDerivedType, EDataReferenceAccessType::Write, Literal, InOpSettings);
-			return Ref->GetAs<TDataWriteReference<FChannelAgnosticType>>();
-		}
-
-		static FName GetPinName(const int32 InIndex, const Audio::FChannelTypeFamily& InFormat)
-		{
-			if (auto Names = InFormat.GetChannelName(InIndex))
+			using namespace CatMakeNodePrivate ;
+			auto CreateDefaultInterface = []()-> FVertexInterface
 			{
-				return Names->Name;
-			}
-			FName Input;
-			Input.SetNumber(InIndex);
-			return Input;
+				// outputs
+				FOutputVertexInterface OutputInterface;
+				OutputInterface.Add(TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputToCat)));
+				
+				return FVertexInterface({}, OutputInterface);
+			}; // end lambda: CreateDefaultInterface()
+
+			static const FVertexInterface DefaultInterface = CreateDefaultInterface();
+			return DefaultInterface;
 		}
-		
+			
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			using namespace CatMakeNodePrivate;
@@ -147,20 +131,16 @@ namespace Metasound
 			const FName OutputFormat = CatMakeData->GetToType();
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
 			const Audio::FChannelTypeFamily* ConcreteToType = Audio::GetChannelRegistry().FindConcreteChannel(OutputFormat);
-			if (!ConcreteToType)
-			{
-				return TUniquePtr<FNoOpOperator>();
-			}
 
 			// Set the number of inputs pins to match the output format.
 			TArray<TDataReadReference<FAudioBuffer>> InputAudioVertices;
 			for (int32 i = 0; i < ConcreteToType->NumChannels(); ++i)
 			{
-				InputAudioVertices.Emplace(InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(GetPinName(i, *ConcreteToType), InParams.OperatorSettings));
+				InputAudioVertices.Emplace(InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(MakeInputVertexName(i), InParams.OperatorSettings));
 			}
 						
 			// Make output CAT to match our configs settings. (use concrete form).
-			FChannelAgnosticTypeWriteRef OutputPin = MakePolyCat(ConcreteToType->GetName(), InParams.OperatorSettings);
+			FChannelAgnosticTypeWriteRef OutputPin = FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, ConcreteToType->GetName());
 			
 			return MakeUnique<FCatMakeOperator>(
 				InParams,
@@ -174,7 +154,7 @@ namespace Metasound
 			using namespace CatMakeNodePrivate;
 			for (int32 i = 0; i < InputAudioVertices.Num(); i++)
 			{
-				InOutVertexData.BindReadVertex(GetPinName(i, OutputCat->GetType()), InputAudioVertices[i]);
+				InOutVertexData.BindReadVertex(MakeInputVertexName(i), InputAudioVertices[i]);
 			}
 		}
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
@@ -197,14 +177,11 @@ namespace Metasound
 				TArrayView<float> Dst = OutputCat->GetChannel(Index);
 				checkSlow(Src.Num() == Dst.Num());
 				FMemory::Memcpy(Dst.GetData(), Src.GetData(), Dst.Num() * sizeof(float));
-
-				// REWRITE ME TO BE REFERENCE FORWARD.
 			}
 		}
 		static FNodeClassMetadata GetNodeInfo()
 		{
 			using namespace CatMakeNodePrivate;
-			static FName DefaultFormat = TEXT("Cat:Mono1Dot0");
 			return FNodeClassMetadata
 			{
 				FNodeClassName{ "Experimental", "CatMakeOperator", "" },
@@ -213,8 +190,8 @@ namespace Metasound
 				METASOUND_LOCTEXT("CatMakeNodeName", "CAT Make Node"),	
 				METASOUND_LOCTEXT("CatMakeNodeNameDescription", "A Node that builds CATs"),	
 				TEXT("UE"), // Author
-				METASOUND_LOCTEXT("CatMakeNodePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
-				MakeClassInterface(DefaultFormat),
+				METASOUND_LOCTEXT("ExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				GetDefaultInterface(),
 				{}
 			};
 		}

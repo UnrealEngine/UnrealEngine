@@ -81,7 +81,7 @@ namespace Metasound
 
 		void FInputBinding::Set(FAnyDataReference&& InAnyDataReference)
 		{
-			check(IsCastable(InAnyDataReference.GetDataTypeName(),Vertex.DataTypeName));
+			check(IsCastable(Vertex.DataTypeName,InAnyDataReference.GetDataTypeName()));
 			Data.Emplace(MoveTemp(InAnyDataReference));
 			CheckAccessTypeCompatibility(Vertex, *Data);
 		}
@@ -128,7 +128,7 @@ namespace Metasound
 
 		void FInputBinding::Bind(FInputBinding& InBinding)
 		{
-			check(IsCastable(InBinding.GetVertex().DataTypeName,Vertex.DataTypeName));
+			check(IsCastable(Vertex.DataTypeName, InBinding.GetVertex().DataTypeName));
 
 			if (Data.IsSet()) 
 			{ 
@@ -166,7 +166,7 @@ namespace Metasound
 
 		void FOutputBinding::Set(FAnyDataReference&& InAnyDataReference)
 		{
-			check(IsCastable(InAnyDataReference.GetDataTypeName(),Vertex.DataTypeName));
+			check(IsCastable(Vertex.DataTypeName, InAnyDataReference.GetDataTypeName()));
 			Data.Emplace(MoveTemp(InAnyDataReference));
 			CheckAccessTypeCompatibility(Vertex, *Data);
 		}
@@ -251,10 +251,7 @@ namespace Metasound
 		{
 			if (BindingType* Binding = Find(InBindings, InVertexName))
 			{
-				if (IsCastable(
-					InDataReference.GetDataTypeName(),						// Incoming ref. (dynamic reference).
-					Binding->GetVertex().DataTypeName						// Type of this pin. (must be derived from this or equal).
-					))
+				if (IsCastable(Binding->GetVertex().DataTypeName,InDataReference.GetDataTypeName()))
 				{
 					Binding->Set(MoveTemp(InDataReference));
 				}

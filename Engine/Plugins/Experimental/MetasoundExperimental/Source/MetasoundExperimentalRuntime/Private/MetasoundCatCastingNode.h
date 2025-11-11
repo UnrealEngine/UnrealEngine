@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "MetasoundChannelAgnosticType.h"
-#include "MetasoundExecutableOperator.h"
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
 #include "TypeFamily/ChannelTypeFamily.h"
@@ -18,9 +16,6 @@ class UMetasoundCatCastingOptionsHelper : public UObject
 
 	UFUNCTION()
 	static TArray<FPropertyTextFName> GetCastingOptions();
-
-	UFUNCTION()
-	static TArray<FPropertyTextFName> GetCastingOptions_NoAbstract();
 };
 
 UENUM()
@@ -45,7 +40,7 @@ struct FMetaSoundCatCastingNodeConfiguration : public FMetaSoundFrontendNodeConf
 
 	FMetaSoundCatCastingNodeConfiguration() =  default;
 
-	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract"))
+	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions"))
 	FName ToType = TEXT("Mono");
 	
 	UPROPERTY(EditAnywhere, Category = General)
@@ -60,47 +55,3 @@ struct FMetaSoundCatCastingNodeConfiguration : public FMetaSoundFrontendNodeConf
 	/* Pass data down to the operator. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 };
-
-namespace Metasound
-{
-	namespace CatCastingPrivate
-	{
-		class FCatCastingOperatorData;
-	}
-
-	struct FBuildOperatorParams;
-
-	class FCatCastingOperator final : public TExecutableOperator<FCatCastingOperator>
-	{
-	public:
-		FCatCastingOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InInputCat, const CatCastingPrivate::FCatCastingOperatorData& InData, const FName InConcreteName);
-		virtual ~FCatCastingOperator() override = default;
-
-		static FVertexInterface GetInterface(const FName InSrc, const FName InDst);
-			
-		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults);
-
-		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
-		
-		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
-
-		void Reset(const FResetParams& InParams);
-
-		void Execute();
-	
-		static FNodeClassMetadata GetNodeInfo();
-	
-	private:
-		using FTranscoder = Audio::FChannelTypeFamily::FTranscoder;
-		FChannelAgnosticTypeReadRef InputFrom;
-		FName ToFormatName;
-		TDataWriteReference<FChannelAgnosticType> OutputCastResult;
-		FOperatorSettings Settings;
-		FTranscoder Transcoder;
-		Audio::EChannelTranscodeMethod TranscodeMethod;
-		Audio::EChannelMapMonoUpmixMethod MixMethod;
-	}; // class FCatCastingOperator
-
-	using FCatCastingNode = TNodeFacade<FCatCastingOperator>;
-
-}		
