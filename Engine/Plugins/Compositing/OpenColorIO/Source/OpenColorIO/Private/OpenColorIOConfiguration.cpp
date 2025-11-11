@@ -790,6 +790,8 @@ void UOpenColorIOConfiguration::OnToastCallback(bool bInReloadColorspaces)
 	}
 }
 
+#endif //WITH_EDITOR
+
 void UOpenColorIOConfiguration::SetConfigurationFile(const FFilePath& InFilePath)
 {
 	ConfigurationFile = InFilePath;
@@ -804,8 +806,5 @@ void UOpenColorIOConfiguration::SetConfigurationFile(const FFilePath& InFilePath
 
 	ReloadExistingColorspaces();
 }
-
-#endif //WITH_EDITOR
-
 
 #undef LOCTEXT_NAMESPACE
