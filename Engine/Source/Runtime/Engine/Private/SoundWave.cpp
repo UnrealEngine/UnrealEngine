@@ -3381,8 +3381,12 @@ void USoundWave::CreateNewSoundWaveData()
 	// In the future, all clients should use the proxy system and USoundWave should 
 	// be extended to support notifying clients that it has been edited and replaced 
 	// an existing proxy with a new proxy. Clients can then choose whether to
-	// continue playing their original proxy, or retrieve the updated proxy. 
+	// continue playing their original proxy, or retrieve the updated proxy.
+#if PLATFORM_DESKTOP
 	SoundWaveDataPtr.Fork();
+#else // #if PLATFORM_DESKTOP
+	SoundWaveDataPtr = MakeShared<FSoundWaveData, ESPMode::ThreadSafe>();
+#endif // #if PLATFORM_DESKTOP
 	Proxy.Reset();
 
 }
@@ -4255,7 +4259,9 @@ FSoundWaveProxyPtr USoundWave::CreateSoundWaveProxy()
 #endif // #if WITH_EDITORONLY_DATA
 
 	check(SoundWaveDataPtr);
+#if PLATFORM_DESKTOP
 	SoundWaveDataPtr.Publish();
+#endif // #if PLATFORM_DESKTOP
 	return MakeShared<FSoundWaveProxy, ESPMode::ThreadSafe>(this);
 }
 
@@ -4435,6 +4441,7 @@ bool USoundWave::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMake
 
 void USoundWave::OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 InSampleRate)
 {
+#if PLATFORM_DESKTOP
 	check(InNumChannels > 0);
 	check(InSampleRate > 0);
 
@@ -4454,6 +4461,9 @@ void USoundWave::OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 
 		SoundWaveDataPtr->NameCached = GetFName();
 		Proxy = CreateSoundWaveProxy();
 	}
+#else // #if PLATFORM_DESKTOP
+	return;
+#endif // #if PLATFORM_DESKTOP
 }
 
 uint32 USoundWave::GetInterpolatedCookedFFTDataForTimeInternal(float InTime, uint32 StartingIndex, TArray<FSoundWaveSpectralData>& OutData, bool bLoop)
@@ -5245,7 +5255,11 @@ ESoundWaveLoadingBehavior USoundWave::GetLoadingBehavior(bool bCheckSoundClasses
 }
 
 FSoundWaveProxy::FSoundWaveProxy(USoundWave* InWave)
+#if PLATFORM_DESKTOP
 	: SoundWaveDataPtr(InWave->SoundWaveDataPtr.GetSnapshot())
+#else // #if PLATFORM_DESKTOP
+	: SoundWaveDataPtr(InWave->SoundWaveDataPtr)
+#endif // #if PLATFORM_DESKTOP
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
 

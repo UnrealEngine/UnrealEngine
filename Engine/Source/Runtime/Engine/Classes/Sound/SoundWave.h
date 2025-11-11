@@ -1563,8 +1563,12 @@ public:
 	ENGINE_API void OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 InSampleRate);
 
 private:
+#if PLATFORM_DESKTOP
 	TSharedRef<TDataSnapshotProducer<FSoundWaveData>> SoundWaveData = MakeShared<TDataSnapshotProducer<FSoundWaveData>>();
 	TDataSnapshotProducer<FSoundWaveData>& SoundWaveDataPtr = *SoundWaveData;
+#else // #if PLATFORM_DESKTOP
+	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr{ MakeShared<FSoundWaveData>() };
+#endif // #if PLATFORM_DESKTOP
 
 	friend class FSoundWaveProxy;
 	friend class USoundFactory;
@@ -1818,14 +1822,20 @@ public:
 	{
 		return InProxy.TypeHash;
 	}
-	
+
+#if PLATFORM_DESKTOP
 	bool TryGetLatest()
 	{
 		return SoundWaveDataPtr.GetLatest();
 	}
+#endif // #if PLATFORM_DESKTOP
 	
 private:
+#if PLATFORM_DESKTOP
 	TDataSnapshot<FSoundWaveData> SoundWaveDataPtr;
+#else // #if PLATFORM_DESKTOP
+	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr;
+#endif // #if PLATFORM_DESKTOP
 	
 	uint32 TypeHash = uint32(INDEX_NONE);
 };

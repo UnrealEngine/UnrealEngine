@@ -533,12 +533,12 @@ namespace Metasound
 			// Reset flag to track render cost.
 			bDidWaveRenderThisBlock = false;
 
-#if !UE_BUILD_SHIPPING
+#if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
 			if (bIsPlaying && WaveAsset->IsSoundWaveValid() && WaveAsset->GetSoundWaveProxy()->TryGetLatest())
 			{
 				StartPlaying();
 			}
-#endif // !UE_BUILD_SHIPPING
+#endif // #if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
 
 			// Update wave proxy reader with any new looping bounds. 
 			if (WaveProxyReader.IsValid())
@@ -828,7 +828,9 @@ namespace Metasound
 			if (WaveProxy.IsValid())
 			{
 				// Make sure we have up-to-date SoundWaveData
+#if PLATFORM_DESKTOP
 				WaveProxy->TryGetLatest();
+#endif // #if PLATFORM_DESKTOP
 
 				UE_LOG(LogMetaSound, Verbose, TEXT("Starting Sound: '%s'"), *CurrentWaveAsset->GetFName().ToString());
 
