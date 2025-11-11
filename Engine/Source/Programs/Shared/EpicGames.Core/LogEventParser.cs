@@ -450,7 +450,9 @@ namespace EpicGames.Core
 				List<LogEvent>? events = null;
 				string line = _buffer[0]!;
 				if (line == null)
+				{
 					line = "";
+				}
 				if (Regex.IsMatch(line, "<-- Suspend Log Parsing -->", RegexOptions.IgnoreCase))
 				{
 					_matchingEnabled--;

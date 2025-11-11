@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Reflection;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using EpicGames.LogMatchers;
