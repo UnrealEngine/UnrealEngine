@@ -1889,7 +1889,7 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 class FAsyncNetworkPhysicsComponent : public Chaos::TSimCallbackObject<
 	FAsyncNetworkPhysicsComponentInput,
 	FAsyncNetworkPhysicsComponentOutput,
-	Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
+	Chaos::ESimCallbackOptions::Presimulate |Chaos::ESimCallbackOptions::PostIntegrate | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 	friend UNetworkPhysicsComponent;
 
@@ -1936,6 +1936,10 @@ private:
 
 	// Uninitialize, unbind delegates etc.
 	void OnUninitialize_Internal();
+
+	virtual void OnPreSimulate_Internal() override { }
+
+	virtual void OnPostIntegrate_Internal() override;
 
 	virtual void OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 
@@ -2046,6 +2050,9 @@ private:
 	float InputBufferAverageMs = 90.0;
 	float InputBufferTargetSizeMs = 90.0;
 	float InputBufferDynamicMinSizeMs = 0.0f;
+
+	// Simulation Decay properties
+	float InputPredictionFramesAverage = 0.0f;
 
 	// Cache predicted states and then compare incoming states via FNetworkPhysicsData::CompareData to trigger a resim if they desync
 	bool bCompareStateToTriggerRewind;
