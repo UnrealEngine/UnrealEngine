@@ -35,8 +35,7 @@ UObject* UOpenColorIOConfigurationFactory::FactoryCreateFile(UClass* InClass, UO
 		FString ConfigFilename = CurrentFilename;
 		FPaths::MakePathRelativeTo(ConfigFilename, *FPaths::ProjectDir());
 
-		Asset->ConfigurationFile = { ConfigFilename };
-		Asset->ReloadExistingColorspaces();
+		Asset->SetConfigurationFile(FFilePath{ ConfigFilename });
 
 		GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Asset);
 	}

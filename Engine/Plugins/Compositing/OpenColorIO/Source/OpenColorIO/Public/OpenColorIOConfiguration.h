@@ -136,12 +136,19 @@ private:
 
 public:
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Config", meta = (FilePathFilter = "Config Files (*.ocio, *.ocioz)|*.ocio;*.ocioz", RelativeToGameDir))
-	FFilePath ConfigurationFile;
+	/** Get the configuration file path. */
+	UFUNCTION(BlueprintGetter)
+	UE_API const FFilePath& GetConfigurationFile() const { return ConfigurationFile; }
 
+	/** Set the configuration file path. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetConfigurationFile(const FFilePath& InFilePath);
+
+	/** Desired color space tranforms. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Transform")
 	TArray<FOpenColorIOColorSpace> DesiredColorSpaces;
 
+	/** Desired display view tranforms. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Transform", DisplayName="Desired Display-Views")
 	TArray<FOpenColorIODisplayView> DesiredDisplayViews;
 
@@ -152,6 +159,9 @@ public:
 	TMap<FString, FString> Context;
 
 private:
+	/** Configuration file path. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetConfigurationFile, BlueprintSetter = SetConfigurationFile, Category = "Config", meta = (AllowPrivateAccess = true, FilePathFilter = "Config Files (*.ocio, *.ocioz)|*.ocio;*.ocioz", RelativeToGameDir))
+	FFilePath ConfigurationFile;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UOpenColorIOColorTransform>> ColorTransforms;
@@ -178,6 +188,9 @@ private:
 	/** Hash of all of the config content, including relevant external file information. */
 	UPROPERTY()
 	FString ConfigHash;
+
+	friend class UAssetDefinition_OpenColorIOConfiguration;
+	friend class FOpenColorIOConfigurationCustomization;
 };
 
 #undef UE_API

@@ -706,7 +706,7 @@ void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile))
 	{
 		// Note: Reload calls LoadConfiguration() internally.
-		ReloadExistingColorspaces();
+		SetConfigurationFile(ConfigurationFile);
 	}
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces))
 	{
@@ -788,6 +788,21 @@ void UOpenColorIOConfiguration::OnToastCallback(bool bInReloadColorspaces)
 
 		ReloadExistingColorspaces();
 	}
+}
+
+void UOpenColorIOConfiguration::SetConfigurationFile(const FFilePath& InFilePath)
+{
+	ConfigurationFile = InFilePath;
+
+	const FString EngineFullPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
+
+	if (!EngineFullPath.IsEmpty() && ConfigurationFile.FilePath.Contains(EngineFullPath))
+	{
+		// Automatically replace the engine path with its {Engine} token for better compatilibilty across different machines.
+		ConfigurationFile.FilePath = ConfigurationFile.FilePath.Replace(*EngineFullPath, TEXT("{Engine}/"));
+	}
+
+	ReloadExistingColorspaces();
 }
 
 #endif //WITH_EDITOR
