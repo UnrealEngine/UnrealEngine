@@ -2,6 +2,8 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
+#include "Eigen/Dense"
+
 #include "RelativeIKOp.generated.h"
 
 #define UE_API RELATIVEIKOP_API
@@ -191,6 +193,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// UPROPERTY(BlueprintReadWrite, Category = "Test Features")
 	// bool bTestFeasibilityWeight = true;
 
+	// Solve for output positions using multiple interacting contact bodies
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bMultiBoneSolve = true;
+	
 	// Distance blend body pairs towards each contact position if both can move
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bBidirectionalDistanceContactBlend = true;
@@ -279,24 +285,50 @@ private:
 		FDebugRelativeIKDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 
+	void ApplyAverageBodyPairTargets(
+		TArray<FIKRigGoal>& OutIKGoals,
+		const TArray<FTransform>& TargetPose,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+	
+	void ApplyMatrixBodyPairTargets(
+		TArray<FIKRigGoal>& OutIKGoals,
+		const TArray<FTransform>& TargetPose,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+
 	void UpdateTargetIKGoal(
 		TArray<FIKRigGoal>& OutIKGoals,
 		FName TargetBoneName,
-		const FTransform& TargetBonePose,
-		const TArray<int32>& EffectIndices,
-		FDebugRelativeIKDrawInfo& DebugInfo,
-		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+		double TargetWeight,
+		const FVector& TargetGoalLoc,
+		const FTransform& InTargetBonePose);
 
 	void UpdatePropPinTransform(
 		FName SourceBoneName,
-		const FTransform& TargetBonePose,
+		double TargetWeight,
+		const FVector& TargetPropLoc,
+		const FTransform& InTargetBonePose);
+
+	double ComputeTargetWeightedOffset(
+		FVector& OutTargetOffset,
 		const TArray<int32>& EffectIndices,
+		const FVector& BoneLoc,
 		FDebugRelativeIKDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 
-	double ComputeTargetWeightedLocation(
-		FVector& OutTargetLocation,
+	void ComputeWeightMatrixRow(
+		Eigen::MatrixXd& WeightMatrix,
+		int32 RowIdx,
+		const TArray<FName>& OutBones,
+		const TArray<int32>& EffectIndices);
+
+	double ComputeTargetWeightedOffsetRow(
+		Eigen::MatrixXd& OffsetMatrix,
+		int32 RowIdx,
+		const TArray<FName>& OutBones,
 		const TArray<int32>& EffectIndices,
+		const FVector& BoneLoc,
 		FDebugRelativeIKDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 
@@ -395,6 +427,7 @@ private:
 	TArray<FName> CacheSourceEffectBones;
 	TArray<FName> CacheSourceDomainBones;
 	TSet<FName> CacheBodyBones;
+	TArray<FName> CachePairEffectBoneNames;
 	TArray<double> FrameBoneWeights;
 	TArray<FVector> FrameBonePositions;
 	TArray<FVector> FrameBoneOffsets;
