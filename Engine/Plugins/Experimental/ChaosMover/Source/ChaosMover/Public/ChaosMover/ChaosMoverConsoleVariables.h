@@ -13,6 +13,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API extern bool bDrawGroundQueries;
 		CHAOSMOVER_API extern bool bDrawOverlapQueries;
 		CHAOSMOVER_API extern bool bSkipGenerateMoveIfOverridden;
+		CHAOSMOVER_API extern bool bDisableResimDuplicateEventChecking;
 		CHAOSMOVER_API extern int32 InstantMovementEffectIDHistorySize;
 		CHAOSMOVER_API extern int32 FrameDifferenceLeniencyForEventTimeComparison;
 	}

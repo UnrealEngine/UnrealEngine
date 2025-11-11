@@ -34,6 +34,10 @@ namespace UE::ChaosMover
 		bool bSkipGenerateMoveIfOverridden = true;
 		FAutoConsoleVariableRef CVarChaosMoverSkipGenerateMoveIfOverridden(TEXT("ChaosMover.Perf.SkipGenerateMoveIfOverridden"),
 			bSkipGenerateMoveIfOverridden, TEXT("If true and we have a layered move fully overriding movement, then we will skip calling OnGenerateMove on the active movement mode for better performance\n"));
+		
+		bool bDisableResimDuplicateEventChecking = true;
+		FAutoConsoleVariableRef CVarChaosMoverDisableResimDuplicateEventChecking(TEXT("ChaosMover.Networking.DisableResimDuplicateEventChecking"),
+			bDisableResimDuplicateEventChecking, TEXT("If true we disable the check for duplicate events in resim and can resend the same events\n"));
 
 		int32 InstantMovementEffectIDHistorySize = 30;
 		FAutoConsoleVariableRef CVarChaosMoverInstantMovementEffectIDHistorySize(TEXT("ChaosMover.Networking.InstantMovementEffectIDHistorySize"),
