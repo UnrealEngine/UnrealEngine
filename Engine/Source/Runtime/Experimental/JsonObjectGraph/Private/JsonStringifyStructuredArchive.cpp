@@ -57,6 +57,7 @@ FJsonStringifyStructuredArchive::FJsonStringifyStructuredArchive(FArchive& ToWri
 
 TArray<uint8> FJsonStringifyStructuredArchive::ToJson()
 {
+	if(!Object->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		FStructuredArchive StructuredArchive(*this);
 		FStructuredArchive::FRecord ExportRecord = StructuredArchive.Open().EnterRecord();

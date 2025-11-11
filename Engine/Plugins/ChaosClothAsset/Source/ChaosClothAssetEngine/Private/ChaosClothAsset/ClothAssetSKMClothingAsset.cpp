@@ -121,7 +121,10 @@ namespace UE::Chaos::ClothAsset::Private
 UChaosClothAssetSKMClothingAsset::UChaosClothAssetSKMClothingAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	UClothingAssetBase::AssetGuid = FGuid::NewGuid();
+	if (!IsTemplate())
+	{
+		UClothingAssetBase::AssetGuid = FGuid::NewGuid();
+	}
 }
 
 void UChaosClothAssetSKMClothingAsset::PostLoad()

@@ -9,7 +9,10 @@
 UCameraRigProxyAsset::UCameraRigProxyAsset(const FObjectInitializer& ObjectInit)
 	: Super(ObjectInit)
 {
-	Guid = FGuid::NewGuid();
+	if (!IsTemplate())
+	{
+		Guid = FGuid::NewGuid();
+	}
 }
 
 #if WITH_EDITORONLY_DATA
