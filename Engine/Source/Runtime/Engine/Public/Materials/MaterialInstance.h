@@ -867,10 +867,6 @@ private:
 	 * For example the material instance needs to support being rendered at different quality levels and feature levels within the same process.
 	 */
 	TArray<FMaterialResource*> StaticPermutationMaterialResources;
-#if WITH_EDITOR
-	/** Material resources being cached for cooking. */
-	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
-#endif
 
 #if WITH_EDITOR
 	struct FTextureParameterOverride
@@ -994,6 +990,10 @@ public:
 #if WITH_EDITOR
 	/** Allows material properties to be compiled with the option of being overridden by the material attributes input. */
 	ENGINE_API virtual int32 CompilePropertyEx(class FMaterialCompiler* Compiler, const FGuid& AttributeID) override;
+
+	/* Returns all default textures used by the material, based on the compilation output. */
+	ENGINE_API virtual void GetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures) override;
+
 #endif // WITH_EDITOR
 	//~ End UMaterialInterface Interface.
 
@@ -1104,6 +1104,9 @@ public:
 	ENGINE_API virtual void GetReferencedTexturesAndOverrides(TSet<const UTexture*>& InOutTextures) const;
 
 	ENGINE_API virtual void UpdateCachedData();
+
+	/** Creates and returns a CachedExpressionData that analyzes this material. */
+	TUniquePtr<FMaterialCachedExpressionData> CreateCachedExpressionData() const;
 #endif
 
 	ENGINE_API void GetBasePropertyOverridesHash(FSHAHash& OutHash)const;
@@ -1144,6 +1147,13 @@ public:
 	 *	@param	OutGuids			The list of all resource guids affecting the precomputed lighting system and texture streamer.
 	 */
 	ENGINE_API virtual void GetLightingGuidChain(bool bIncludeTextures, TArray<FGuid>& OutGuids) const override;
+
+	/**
+	 * Looks through this Instance and all its parents for the relevant texture.
+	 * At editor time, it looks through all default textures. At runtime, it has access to default textures based on compilation output.
+	 * @return The default texture that is relevant to the given Idx or nullptr if not present.
+	 */
+	ENGINE_API virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) override;
 
 	ENGINE_API virtual void DumpDebugInfo(FOutputDevice& OutputDevice) const override;
 	void SaveShaderStableKeys(const class ITargetPlatform* TP);
@@ -1192,7 +1202,8 @@ protected:
 
 	ENGINE_API bool SetParentInternal(class UMaterialInterface* NewParent, bool RecacheShaders);
 
-	void GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices = nullptr, bool bIncludeTextureCollections = false) const;
+	/** Returns the textures which are used by the Uniform Expressions of the given Material Resource, along with any existing transient overrides. */
+	ENGINE_API virtual void GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices = nullptr, bool bIncludeTextureCollections = false, bool bAllowOverrides = false) const override;
 	void GetTextureCollectionExpressionValues(const FMaterialResource* MaterialResource, TArray<UTextureCollection*>& OutTextureCollections) const;
 
 #if WITH_EDITOR

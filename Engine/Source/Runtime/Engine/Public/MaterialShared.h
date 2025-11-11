@@ -2673,6 +2673,13 @@ public:
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 
 	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const = 0;
+	virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 inIdx) const = 0;
+
+#if WITH_EDITOR
+	virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const = 0;
+	virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const = 0;
+#endif
+
 	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const = 0;
 
 	/**
@@ -3261,6 +3268,12 @@ public:
 	ENGINE_API virtual FName GetAssetPath() const override;
 	ENGINE_API virtual bool IsUsingNewHLSLGenerator() const override;
 	ENGINE_API virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override;
+
+	/** @return The index at which the given texture sits in the default textures array for this material. */
+	ENGINE_API virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const override;
+
+	/** @return All default textures present in this material. */
+	ENGINE_API virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const override;
 #endif // WITH_EDITOR
 
 	ENGINE_API virtual FString GetFullPath() const override;
@@ -3269,6 +3282,14 @@ public:
 
 	ENGINE_API virtual void LegacySerialize(FArchive& Ar) override;
 
+	/**
+	 * Returns the relevant texture for the given Idx.
+	 * At editor time, it looks through all default textures. At runtime, it has access to default textures based on compilation output.
+	 * @return The texture present at the given Idx or nullptr if not available.
+	 */
+	ENGINE_API virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 InIdx) const override;
+
+	UE_DEPRECATED(5.8, "Please use the GetMatDefaultTextures for Editor or GetMatDefaultTextureAtIdx for runtime.")
 	ENGINE_API virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
 	ENGINE_API virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
 

@@ -1249,113 +1249,13 @@ void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMater
 
 	if (!FPlatformProperties::IsServerOnly())
 	{
-		FInt32Range QualityLevelRange(0, EMaterialQualityLevel::Num - 1);
-		if (InSpecificQualityLevel.IsSet())
-		{
-			EMaterialQualityLevel::Type QualityLevel = InSpecificQualityLevel.GetValue();
-			ensure(QualityLevel != EMaterialQualityLevel::Num);
-			if (QualityLevel == EMaterialQualityLevel::Num)
-			{
-				QualityLevel = GetCurrentMaterialQualityLevelChecked();
-			}
-			QualityLevelRange = FInt32Range(QualityLevel, QualityLevel);
-		}
+		const FInt32Range QualityLevelRange = BuildQualityLevelRange(InSpecificQualityLevel);
+		const FInt32Range ShaderPlatformRange = BuildShaderPlatformRange(InSpecificShaderPlatform);
 
-#if WITH_EDITOR
-		FInt32Range ShaderPlatformRange(0, EShaderPlatform::SP_NumPlatforms - 1);
-		if (InSpecificShaderPlatform.IsSet())
-		{
-			EShaderPlatform ShaderPlatform = InSpecificShaderPlatform.GetValue();
-			ensure(ShaderPlatform != EShaderPlatform::SP_NumPlatforms);
-			if (ShaderPlatform == EShaderPlatform::SP_NumPlatforms)
-			{
-				ShaderPlatform = GetMaxShaderPlatformChecked();
-			}
-			ShaderPlatformRange = FInt32Range(ShaderPlatform, ShaderPlatform);
-		}
-#else
-		FInt32Range ShaderPlatformRange(GMaxRHIShaderPlatform, GMaxRHIShaderPlatform);
-#endif
-
-		TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources;
-		// Parse all relevant quality and feature levels.
-		for (int32 QualityLevelIndex = QualityLevelRange.GetLowerBoundValue(); QualityLevelIndex <= QualityLevelRange.GetUpperBoundValue(); ++QualityLevelIndex)
-		{
-			for (int32 ShaderPlatformIndex = ShaderPlatformRange.GetLowerBoundValue(); ShaderPlatformIndex <= ShaderPlatformRange.GetUpperBoundValue(); ++ShaderPlatformIndex)
-			{
-				if (!FDataDrivenShaderPlatformInfo::IsValid((EShaderPlatform)ShaderPlatformIndex))
-				{
-					continue;
-				}
-
-				const FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, (EShaderPlatform)ShaderPlatformIndex, (EMaterialQualityLevel::Type)QualityLevelIndex, true);
-				if (CurrentResource)
-				{
-					MatchedResources.AddUnique(CurrentResource);
-				}
-			}
-		}
-
+		TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources = GetMaterialResources(this, QualityLevelRange, ShaderPlatformRange);
 		for (const FMaterialResource* CurrentResource : MatchedResources)
 		{
-			for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; TypeIndex++)
-			{
-				// Iterate over each of the material's texture expressions.
-				for (const FMaterialTextureParameterInfo& Parameter : CurrentResource->GetUniformTextureExpressions((EMaterialTextureParameterType)TypeIndex))
-				{
-					UTexture* Texture = NULL;
-					Parameter.GetGameThreadTextureValue(this, *CurrentResource, Texture);
-					if (Texture)
-					{
-						OutTextures.AddUnique(Texture);
-					}
-				}
-			}
-
-			for (const FMaterialTextureCollectionParameterInfo& Parameter : CurrentResource->GetUniformTextureCollectionExpressions())
-			{
-				UTextureCollection* TextureCollection = nullptr;
-				Parameter.GetGameThreadTextureCollectionValue(this, *CurrentResource, TextureCollection);
-				if (TextureCollection)
-				{
-					for (UTexture* Texture : TextureCollection->Textures)
-					{
-						if (Texture)
-						{
-							OutTextures.AddUnique(Texture);
-						}
-					}
-				}
-			}
-
-#if WITH_EDITOR
-/*
-			// Also look for any scalar parameters that are acting as lookups for an atlas texture, and store the atlas texture
-			const TArrayView<const FMaterialNumericParameterInfo> AtlasExpressions[1] =
-			{
-				CurrentResource->GetUniformNumericParameterExpressions()
-			};
-
-			for (int32 TypeIndex = 0; TypeIndex < UE_ARRAY_COUNT(AtlasExpressions); TypeIndex++)
-			{
-				// Iterate over each of the material's texture expressions.
-				for (const FMaterialNumericParameterInfo& Parameter : AtlasExpressions[TypeIndex])
-				{
-					if (Parameter.ParameterType == EMaterialParameterType::Scalar)
-					{
-						bool bIsUsedAsAtlasPosition;
-						TSoftObjectPtr<UCurveLinearColor> Curve;
-						TSoftObjectPtr<UCurveLinearColorAtlas> Atlas;
-						IsScalarParameterUsedAsAtlasPosition(Parameter.ParameterInfo, bIsUsedAsAtlasPosition, Curve, Atlas);
-						if (Atlas)
-						{
-							OutTextures.AddUnique(Atlas.Get());
-						}
-					}
-				}
-			}
-*/
-#endif // WITH_EDITOR
+			GetTextureExpressionValues(CurrentResource, OutTextures, nullptr, true, false);
 		}
 	}
 }
@@ -1372,36 +1272,7 @@ void UMaterial::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray
 		const FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, InShaderPlatform, QualityLevel, true);
 		if (CurrentResource)
 		{
-			TArrayView<const FMaterialTextureParameterInfo> ExpressionsByType[NumMaterialTextureParameterTypes];
-			uint32 NumTextures = 0u;
-			for (uint32 TypeIndex = 0u; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
-			{
-				ExpressionsByType[TypeIndex] = CurrentResource->GetUniformTextureExpressions((EMaterialTextureParameterType)TypeIndex);
-				NumTextures += ExpressionsByType[TypeIndex].Num();
-			}
-
-			// Try to prevent resizing since this would be expensive.
-			OutIndices.Empty(NumTextures);
-
-			for (int32 TypeIndex = 0; TypeIndex < UE_ARRAY_COUNT(ExpressionsByType); TypeIndex++)
-			{
-				// Iterate over each of the material's texture expressions.
-				for (const FMaterialTextureParameterInfo& Parameter : ExpressionsByType[TypeIndex])
-				{
-					UTexture* Texture = NULL;
-					Parameter.GetGameThreadTextureValue(this, *CurrentResource, Texture);
-
-					if (Texture)
-					{
-						int32 InsertIndex = OutTextures.AddUnique(Texture);
-						if (InsertIndex >= OutIndices.Num())
-						{
-							OutIndices.AddDefaulted(InsertIndex - OutIndices.Num() + 1);
-						}
-						OutIndices[InsertIndex].Add(Parameter.TextureIndex);
-					}
-				}
-			}
+			GetTextureExpressionValues(CurrentResource, OutTextures, &OutIndices, false, false);
 		}
 	}
 }
@@ -2294,8 +2165,11 @@ void UMaterial::UpdateCachedExpressionData()
 
 	CachedExpressionData.Reset(LocalCachedExpressionData);
 	EditorOnlyData->CachedExpressionData = LocalCachedExpressionData->EditorOnlyData;
+	ReferencedDefaultTextures = CachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
 
+#if WITH_EDITOR
 	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+#endif
 }
 #endif // WITH_EDITOR
 
@@ -2975,6 +2849,14 @@ void UMaterial::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 
+#if WITH_EDITOR
+	if (Ar.IsSaving() && Ar.IsCooking())
+	{
+		constexpr bool bKeepProjectPrivateTextures = true;
+		RemoveUnusedDefaultTextures(bKeepProjectPrivateTextures);
+	}
+#endif
+
 	Super::Serialize(Ar);
 
 	if (Ar.UEVer() >= VER_UE4_PURGED_FMATERIAL_COMPILE_OUTPUTS)
@@ -3150,6 +3032,17 @@ void UMaterial::Serialize(FArchive& Ar)
 			SubsurfaceProfiles.Add(SubsurfaceProfile);
 		}
 	}
+
+#if WITH_EDITOR
+	if (Ar.IsSaving() && Ar.IsCooking())
+	{
+		// Undo textures removal for Multi Platform Cook
+		if (ReferencedDefaultTextures.Num() > 0)
+		{
+			ReferencedDefaultTextures = CachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
+		}
+	}
+#endif
 }
 
 void UMaterial::PostDuplicate(bool bDuplicateForPIE)
@@ -4667,7 +4560,7 @@ void UMaterial::PostLoad()
 		{
 			// Before caching shader resources we have to make sure all referenced textures have been post loaded
 			// as we depend on their resources being valid.
-			for (UObject* Texture : CachedExpressionData->ReferencedTextures)
+			for (UObject* Texture : ReferencedDefaultTextures)
 			{
 				if (Texture)
 				{
@@ -4742,6 +4635,22 @@ void UMaterial::DumpDebugInfo(FOutputDevice& OutputDevice) const
 		}
 	}
 #endif
+}
+
+TObjectPtr<UObject> UMaterial::GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard)
+{
+	if (!ReferencedDefaultTextures.IsValidIndex(InIdx))
+	{
+		static bool bWarnedOnce = false;
+		if (!bWarnedOnce)
+		{
+			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *GetName(), InIdx, ReferencedDefaultTextures.Num());
+			bWarnedOnce = true;
+		}
+		return nullptr;
+	}
+
+	return ReferencedDefaultTextures[InIdx];
 }
 
 void UMaterial::SaveShaderStableKeys(const class ITargetPlatform* TP)
@@ -7167,6 +7076,29 @@ void UMaterial::ForceRecompileForRendering(EMaterialShaderPrecompileMode Compile
 	UpdateCachedExpressionData();
 	CacheResourceShadersForRendering(false,  CompileMode);
 }
+
+#if WITH_EDITOR
+void UMaterial::GetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures)
+{
+	OutTextures.Empty();
+	const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
+	TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources = GetCookedCacheMaterialResources();
+
+	for (const FMaterialResource* CurrentResource : MatchedResources)
+	{
+		const FUniformExpressionSet& CurrentSet = CurrentResource->GetUniformExpressions();
+
+		for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; TypeIndex++)
+		{
+			for (int32 TextureIndex = 0; TextureIndex < CurrentSet.GetNumTextures((EMaterialTextureParameterType)TypeIndex); TextureIndex++)
+			{
+				const FMaterialTextureParameterInfo& Parameter = CurrentSet.GetTextureParameter((EMaterialTextureParameterType)TypeIndex, TextureIndex);
+				OutTextures.AddUnique(UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures[Parameter.TextureIndex]);
+			}
+		}
+	}
+}
+#endif
 
 bool UMaterial::CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const
 {

@@ -199,6 +199,10 @@ struct FMaterialCachedExpressionEditorOnlyData
 
 	UPROPERTY()
 	TArray<FName> ShaderTags;
+
+	/** All the default textures present in the nodes of the material this represents. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> EditorReferencedDefaultTextures;
 };
 
 USTRUCT()
@@ -267,6 +271,11 @@ struct FMaterialCachedExpressionData
 	void GetAllParameterInfoOfType(EMaterialParameterType Type, TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 	void GetAllGlobalParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const;
 	void GetAllGlobalParameterInfoOfType(EMaterialParameterType Type, TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
+
+#if WITH_EDITOR
+	/** @return The index at which the given texture sits in the default textures array or INDEX_NONE if not present. */
+	int32 GetDefaultTextureIdx(UObject* InTexture) const;
+#endif
 
 	ENGINE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
@@ -340,10 +349,6 @@ struct FMaterialCachedExpressionData
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USparseVolumeTexture>> SparseVolumeTextureValues;
-
-	/** Array of all texture referenced by this material */
-	UPROPERTY()
-	TArray<TObjectPtr<UObject>> ReferencedTextures;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;

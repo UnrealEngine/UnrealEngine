@@ -109,7 +109,9 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 
 void FMaterialCachedExpressionData::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	Collector.AddStableReferenceArray(&ReferencedTextures);
+#if WITH_EDITOR
+ 	Collector.AddStableReferenceArray(&EditorOnlyData->EditorReferencedDefaultTextures);
+#endif
 	Collector.AddStableReferenceArray(&ReferencedTextureCollections);
 	Collector.AddStableReferenceArray(&GrassTypes);
 	Collector.AddStableReferenceArray(&MaterialCacheTags);
@@ -556,7 +558,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 
 		if (ReferencedTexture)
 		{
-			ReferencedTextures.AddUnique(ReferencedTexture);
+			EditorOnlyData->EditorReferencedDefaultTextures.AddUnique(ReferencedTexture);
 		}
 		else if (ReferencedTextureCollection)
 		{
@@ -572,7 +574,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			const UMaterialExpression::ReferencedTextureArray ExpressionReferencedTextures = Expression->GetReferencedTextures();
 			for (UObject* ExpressionReferencedTexture : ExpressionReferencedTextures)
 			{
-				ReferencedTextures.AddUnique(ExpressionReferencedTexture);
+				EditorOnlyData->EditorReferencedDefaultTextures.AddUnique(ExpressionReferencedTexture);
 			}
 		}
 
@@ -1132,5 +1134,12 @@ void FMaterialCachedExpressionData::GetAllGlobalParameterInfoOfType(EMaterialPar
 		}
 	}
 }
+
+#if WITH_EDITOR
+int32 FMaterialCachedExpressionData::GetDefaultTextureIdx(UObject* InTexture) const
+{
+	return EditorOnlyData->EditorReferencedDefaultTextures.Find(TObjectPtr<UObject>(InTexture));
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

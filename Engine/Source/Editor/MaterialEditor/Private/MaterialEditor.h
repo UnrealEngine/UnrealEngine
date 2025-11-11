@@ -84,6 +84,10 @@ public:
 	 * @return true if the shader should be compiled
 	 */
 	virtual bool ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const override;
+	
+	virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const override;
+	virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const override;
+	virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 InIdx) const override;
 
 	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
 	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
@@ -178,7 +182,6 @@ public:
 	float UnrelatedNodesOpacity;
 
 private:
-	TUniquePtr<FMaterialCachedExpressionData> CachedExpressionData;
 	TWeakObjectPtr<UMaterialExpression> Expression;
 	TArray<TObjectPtr<UObject>> ReferencedTextures;
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;

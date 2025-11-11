@@ -287,6 +287,28 @@ public:
 		}
 	}
 
+#if WITH_EDITOR
+	virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const override
+	{
+		return ReferencedTextures;
+	}
+
+	virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const override
+	{
+		return ReferencedTextures.Find(InTexture);
+	}
+#endif
+
+	virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 InIdx) const override
+	{
+		if (!ensureAlwaysMsgf(ReferencedTextures.IsValidIndex(InIdx), TEXT("Invalid texture Idx %d requested from Array with %d Elements."), InIdx, ReferencedTextures.Num()))
+		{
+			return nullptr;
+		}
+
+		return ReferencedTextures[InIdx];
+	}
+
 	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override
 	{
 		return ReferencedTextures;

@@ -1567,6 +1567,65 @@ void FMaterialResource::LegacySerialize(FArchive& Ar)
 	}
 }
 
+TObjectPtr<UObject> FMaterialResource::GetMatDefaultTextureAtIdx(const int32 InIdx) const
+{
+	if (MaterialInstance)
+	{
+		TObjectPtr<UObject> Texture =  MaterialInstance->GetDefaultTextureAtIdx(InIdx);
+		if (Texture)
+		{
+			return Texture;
+		}
+	}
+
+	if (Material)
+	{
+		return Material->GetDefaultTextureAtIdx(InIdx);
+	}
+
+	return UMaterial::GetDefaultMaterial(MD_Surface)->GetDefaultTextureAtIdx(InIdx);
+}
+
+#if WITH_EDITOR
+int32 FMaterialResource::GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const
+{
+	if (MaterialInstance)
+	{
+		const int32 Idx = MaterialInstance->GetDefaultTextureIdx(InTexture);
+		if (Idx != INDEX_NONE)
+		{
+			return Idx;
+		}
+	}
+
+	if (Material)
+	{
+		return Material->GetDefaultTextureIdx(InTexture);
+	}
+
+	return UMaterial::GetDefaultMaterial(MD_Surface)->GetDefaultTextureIdx(InTexture);
+}
+
+const TArray<TObjectPtr<UObject>>& FMaterialResource::GetMatDefaultTextures() const
+{
+	if (MaterialInstance)
+	{
+		const TArray<TObjectPtr<UObject>>& Textures = MaterialInstance->GetDefaultTextures();
+		if (Textures.Num())
+		{
+			return Textures;
+		}
+	}
+
+	if (Material)
+	{
+		return Material->GetDefaultTextures();
+	}
+
+	return UMaterial::GetDefaultMaterial(MD_Surface)->GetDefaultTextures();
+}
+#endif // WITH_EDITOR
+
 TArrayView<const TObjectPtr<UObject>> FMaterialResource::GetReferencedTextures() const
 {
 	if (MaterialInstance)
@@ -4521,7 +4580,7 @@ void FMaterial::GetReferencedTexturesHash(FSHAHash& OutHash) const
 {
 	FSHA1 HashState;
 
-	const TArrayView<const TObjectPtr<UObject>> ReferencedTextures = GetReferencedTextures();
+	const TArray<TObjectPtr<UObject>>& ReferencedTextures = GetMatDefaultTextures();
 	// Hash the names of the uniform expression textures to capture changes in their order or values resulting from material compiler code changes
 	for (int32 TextureIndex = 0; TextureIndex < ReferencedTextures.Num(); TextureIndex++)
 	{

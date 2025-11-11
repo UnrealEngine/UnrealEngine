@@ -269,7 +269,7 @@ FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression)
 	SetQualityLevelProperties(GMaxRHIShaderPlatform);
 
 	UMaterial* BaseMaterial = InExpression->Material;
-	ReferencedTextures = InExpression->Material->GetReferencedTextures();
+	ReferencedTextures = InExpression->Material->GetDefaultTextures();
 	ReferencedTextureCollections = InExpression->Material->GetReferencedTextureCollections();
 }
 
@@ -281,10 +281,6 @@ void FMatExpressionPreview::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(ReferencedTextures);
 	Collector.AddReferencedObjects(ReferencedTextureCollections);
-	if (CachedExpressionData)
-	{
-		CachedExpressionData->AddReferencedObjects(Collector);
-	}
 }
 
 bool FMatExpressionPreview::ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const
@@ -420,26 +416,33 @@ bool FMatExpressionPreview::IsUsingNewHLSLGenerator() const
 	return false;
 }
 
-TArrayView<const TObjectPtr<UObject>> FMatExpressionPreview::GetReferencedTextures() const
+const TArray<TObjectPtr<UObject>>& FMatExpressionPreview::GetMatDefaultTextures() const
 {
-	if (CachedExpressionData)
+	return ReferencedTextures;
+}
+
+int32 FMatExpressionPreview::GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const
+{
+	return ReferencedTextures.Find(InTexture);
+}
+
+TObjectPtr<UObject> FMatExpressionPreview::GetMatDefaultTextureAtIdx(const int32 InIdx) const
+{
+	if (!ensureAlwaysMsgf(ReferencedTextures.IsValidIndex(InIdx), TEXT("Invalid texture Idx %d requested from Array with %d Elements."), InIdx, ReferencedTextures.Num()))
 	{
-		// Path for new HLSL translator
-		return MakeArrayView(CachedExpressionData->ReferencedTextures);
+		return nullptr;
 	}
 
-	// Legacy path
-	return MakeArrayView(ReferencedTextures);
+	return ReferencedTextures[InIdx];
+}
+
+TArrayView<const TObjectPtr<UObject>> FMatExpressionPreview::GetReferencedTextures() const
+{
+	return ReferencedTextures;
 }
 
 TConstArrayView<TObjectPtr<UTextureCollection>> FMatExpressionPreview::GetReferencedTextureCollections() const
 {
-	if (CachedExpressionData)
-	{
-		// Path for new HLSL translator
-		return MakeArrayView(CachedExpressionData->ReferencedTextureCollections);
-	}
-
 	// Legacy path
 	return MakeArrayView(ReferencedTextureCollections);
 }
