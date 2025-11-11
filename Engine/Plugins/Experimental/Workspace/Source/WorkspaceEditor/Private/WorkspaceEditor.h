@@ -116,6 +116,7 @@ private:
 	virtual const FWorkspaceDocument& GetFocusedWorkspaceDocument() const override;
 	virtual void SetSceneDescription(TObjectPtr<UWorkspaceViewportSceneDescription> InSceneDescription) override;
 	virtual UWorkspaceViewportSceneDescription* GetSceneDescription() const override;
+	virtual UObject* GetFocusedAsset() const override;
 	
 	void ReinitViewportScene();
 
@@ -149,8 +150,6 @@ private:
 	bool AreAssetEntriesModified() const;
 
 	bool IsViewportPinned() const;
-	
-	UObject* GetFocusedAsset() const;
 
 	/** The asset being edited */
 	TObjectPtr<UWorkspace> Workspace = nullptr;

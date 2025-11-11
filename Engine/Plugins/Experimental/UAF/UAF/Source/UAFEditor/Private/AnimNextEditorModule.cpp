@@ -88,6 +88,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "AssetToolsModule.h"
 #include "UAF/Debug/VariableWatchTabSummoner.h"
+#include "WorkspaceSchema.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -454,30 +455,9 @@ void FAnimNextEditorModule::StartupModule()
 						}
 
 						FTextBuilder TextBuilder;
-						if(EditorMode->GetState().bCompileDirtyFiles)
-						{
-							if(EditorMode->GetState().bCompileWholeWorkspace)
-							{
-								TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceDirtyTooltip", "Compile all assets in the workspace that are dirty or have errors"));
-							}
-							else
-							{
-								TextBuilder.AppendLine(LOCTEXT("CompileDirtyTooltip", "Compile the current asset if it is dirty or has errors"));
-							}
-						}
-						else
-						{
-							if(EditorMode->GetState().bCompileWholeWorkspace)
-							{
-								TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceTooltip", "Compile all assets in the workspace"));
-							}
-							else
-							{
-								TextBuilder.AppendLine(LOCTEXT("CompileCurrentTooltip", "Compile the current asset"));
-							}
-						}
+						TextBuilder.AppendLine(LOCTEXT("CompileCurrentTooltip", "Compile the current asset"));
 
-						if(EditorMode->GetState().bAutoCompile)
+						if(EditorMode->IsAutoCompileChecked())
 						{
 							TextBuilder.AppendLine(LOCTEXT("AutoCompileEnabledTooltip", "Auto-compilation is enabled"));
 						}
@@ -498,8 +478,6 @@ void FAnimNextEditorModule::StartupModule()
 						{
 							FToolMenuSection& CompileOptionsSection = InToolMenu->AddSection("CompileOptionsSection", LOCTEXT("CompileOptionsComboLabel", "Compilation Options"));
 							CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().AutoCompile, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon("RigVMEditorStyle", "RigVM.AutoCompileGraph")));
-							CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileWholeWorkspace, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.World")));
-							CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileDirtyFiles, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.DirtyBadge")));
 						}),
 						FText::GetEmpty(),
 						LOCTEXT("CompileOptionsComboTooltip", "Compilation Options"),

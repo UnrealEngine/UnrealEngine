@@ -47,6 +47,8 @@ public:
 
 	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> GetDebugObjectSelector();
 
+	bool IsAutoCompileChecked() const;
+
 private:
 	// UEdMode interface
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
@@ -57,11 +59,6 @@ private:
 	void HandleCompile();
 	bool CanCompile() const;
 	void HandleAutoCompile();
-	bool IsAutoCompileChecked() const;
-	void HandleCompileWholeWorkspace();
-	bool IsCompileWholeWorkspaceChecked() const;
-	void HandleCompileDirtyFiles();
-	bool IsCompileDirtyFilesChecked() const;
 
 	// Updates the compile status. Scans all opened assets in the workspace.
 	void UpdateCompileStatus();
@@ -75,9 +72,6 @@ private:
 	// Handle the document focus changing
 	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument); 
 
-	// Forward auto-compilation to all assets in the workspace
-	void PropagateAutoCompile(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, bool bInAutoCompile);
-
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> GetWorkspaceEditor() const;
 
 	// Lazily construct an asset compiler for the supplied asset
@@ -88,7 +82,6 @@ private:
 	friend UAnimNextWorkspaceSchema;
 	friend UE::UAF::Editor::FAssetWizard;
 
-	// Custom state, persisted via UAnimNextWorkspaceSchema
 	FAnimNextWorkspaceState State;
 
 	// Asset compilers for all current assets 
@@ -99,9 +92,6 @@ private:
 
 	// Current compilation status
 	UE::UAF::Editor::ECompileStatus CompileStatus = UE::UAF::Editor::ECompileStatus::Unknown;
-
-	// Flag to update the latest compile status
-	bool bUpdateCompileStatus = false;
 
 	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> RewindDebuggerExtension;
 

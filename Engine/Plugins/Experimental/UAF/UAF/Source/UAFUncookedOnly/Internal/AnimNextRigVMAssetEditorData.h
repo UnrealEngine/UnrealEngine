@@ -553,6 +553,8 @@ protected:
 
 	// Called from PostLoad to load external packages
 	UE_API void PostLoadExternalPackages();
+	
+	UE_API void RequestVMRecompilation();
 
 	// Find an entry that corresponds to the specified RigVMGraph. This uses the name of the graph to match the entry 
 	UE_API UAnimNextRigVMAssetEntry* FindEntryForRigVMGraph(const URigVMGraph* InRigVMGraph) const;
@@ -663,6 +665,8 @@ protected:
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();
 
+	void SetVMRecompilationRequired(bool bInIsRequired);
+
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(Transient, DuplicateTransient)
 	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> Entries;
@@ -738,6 +742,9 @@ protected:
 
 	FRigVMGraphModifiedEvent RigVMGraphModifiedEvent;
 
+	// Compile status depends upon bVMRecompilationRequired so it useful to know when this value is changed
+	FSimpleMulticastDelegate RecompileRequiredChangedEvent;
+
 	// Delegate to subscribe to modifications to this editor data
 	UE::UAF::UncookedOnly::FOnEditorDataModified ModifiedDelegate;
 
@@ -758,7 +765,10 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UAnimNextEdGraph> FunctionLibraryEdGraph;
 
+	UPROPERTY()
 	bool bAutoRecompileVM = true;
+
+	bool bVMRecompilationRequested = false;
 	mutable bool bErrorsDuringCompilation = false;
 	mutable bool bWarningsDuringCompilation = false;
 	bool bSuspendModelNotificationsForSelf = false;

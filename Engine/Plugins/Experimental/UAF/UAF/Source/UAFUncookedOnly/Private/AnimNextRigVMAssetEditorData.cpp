@@ -264,7 +264,7 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 	}
 
 	// Mark this as being dirty so that we recompile when needed
-	bVMRecompilationRequired = true;
+	SetVMRecompilationRequired(true);
 
 	// Queue compilation once the package has been fully loaded
 	// This is necessary in case we have external packages that haven't post-loaded yet
@@ -289,6 +289,19 @@ void UAnimNextRigVMAssetEditorData::PostLoadExternalPackages()
 
 	// Copy any internal entries to the main entries array
 	Entries.Append(InternalEntries);
+}
+
+void UAnimNextRigVMAssetEditorData::RequestVMRecompilation()
+{
+	if (VMRecompilationBracket == 0)
+	{
+		RecompileVM();
+	}
+    else
+    {
+		SetVMRecompilationRequired(true);
+		bVMRecompilationRequested = true;
+	}
 }
 
 void UAnimNextRigVMAssetEditorData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -1142,7 +1155,8 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 			}
 		}
 
-		bVMRecompilationRequired = false;
+		SetVMRecompilationRequired(false);
+		bVMRecompilationRequested = false;
 
 		if(Asset->VM)
 		{
@@ -1401,16 +1415,29 @@ void UAnimNextRigVMAssetEditorData::RecompileVMIfRequired()
 
 void UAnimNextRigVMAssetEditorData::RequestAutoVMRecompilation()
 {
-	bVMRecompilationRequired = true;
+	SetVMRecompilationRequired(true);
 	if (bAutoRecompileVM && VMRecompilationBracket == 0)
 	{
 		RecompileVMIfRequired();
 	}
 }
 
+void UAnimNextRigVMAssetEditorData::SetVMRecompilationRequired(bool bInIsRequired)
+{
+	if (bInIsRequired != bVMRecompilationRequested)
+	{
+		bVMRecompilationRequested = bInIsRequired;
+		RecompileRequiredChangedEvent.Broadcast();
+	}
+}
+
 void UAnimNextRigVMAssetEditorData::SetAutoVMRecompile(bool bAutoRecompile)
 {
-	bAutoRecompileVM = bAutoRecompile;
+	if (bAutoRecompileVM != bAutoRecompile)
+	{
+		bAutoRecompileVM = bAutoRecompile;
+		MarkPackageDirty();
+	}
 }
 
 bool UAnimNextRigVMAssetEditorData::GetAutoVMRecompile() const
@@ -1427,10 +1454,13 @@ void UAnimNextRigVMAssetEditorData::DecrementVMRecompileBracket()
 {
 	if (VMRecompilationBracket == 1)
 	{
-		if (bAutoRecompileVM)
+		// We should only recompile when the asset is dirty and we have auto-compile enabled
+		// or when a recompilation has been explicitly requested (e.g. clicking compile when auto-compile is disabled)
+		if ((bAutoRecompileVM && bVMRecompilationRequired) || bVMRecompilationRequested)
 		{
-			RecompileVMIfRequired();
+			RecompileVM();
 		}
+
 		VMRecompilationBracket = 0;
 
 		if (InteractionBracketFinished.IsBound())

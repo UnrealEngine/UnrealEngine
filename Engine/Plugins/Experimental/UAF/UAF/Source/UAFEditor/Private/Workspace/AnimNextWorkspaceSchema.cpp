@@ -53,7 +53,6 @@ void UAnimNextWorkspaceSchema::OnLoadWorkspaceState(TSharedRef< UE::Workspace::I
 	}
 
 	EditorMode->State = *State;
-	EditorMode->PropagateAutoCompile(InWorkspaceEditor, EditorMode->State.bAutoCompile);
 }
 
 #undef LOCTEXT_NAMESPACE

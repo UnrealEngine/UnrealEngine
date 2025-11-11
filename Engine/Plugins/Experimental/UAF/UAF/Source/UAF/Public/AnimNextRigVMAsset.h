@@ -59,6 +59,7 @@ class UAnimNextRigVMAsset : public URigVMHost
 protected:
 	friend class UAnimNextVariableEntry;
 	friend class UAnimNextRigVMAssetEditorData;
+	friend class UAnimNextWorkspaceEditorMode;
 	friend UAnimNextAnimGraphSettings;
 	friend FUAFRigVMComponent;
 	friend FUAFRigVMSystemScriptEventsComponent;

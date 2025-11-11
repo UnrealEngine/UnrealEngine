@@ -108,6 +108,9 @@ public:
 
 	// Get the current scene description config
 	virtual UWorkspaceViewportSceneDescription* GetSceneDescription() const = 0;
+
+	// Gets the currently focused asset's UObject
+	virtual UObject* GetFocusedAsset() const = 0;
 };
 
 }

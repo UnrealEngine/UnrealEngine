@@ -67,6 +67,8 @@ void UAnimNextWorkspaceEditorMode::Enter()
 		EditorData->RigVMCompiledEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent);
 		EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
 		EditorData->RigVMGraphModifiedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent);
+		EditorData->RecompileRequiredChangedEvent.RemoveAll(this);
+		EditorData->RecompileRequiredChangedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::UpdateCompileStatus);
 
 		WeakAssets.Add(Asset);
 	}
@@ -151,8 +153,6 @@ void UAnimNextWorkspaceEditorMode::Exit()
 		const UE::UAF::FRigVMCommands& RigVMCommands = UE::UAF::FRigVMCommands::Get();
 		CommandList->UnmapAction(RigVMCommands.Compile);
 		CommandList->UnmapAction(RigVMCommands.AutoCompile);
-		CommandList->UnmapAction(RigVMCommands.CompileWholeWorkspace);
-		CommandList->UnmapAction(RigVMCommands.CompileDirtyFiles);
 
 		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(WorkspaceEditor->GetToolMenuToolbarName()))
 		{
@@ -182,6 +182,7 @@ void UAnimNextWorkspaceEditorMode::Exit()
 
 		EditorData->RigVMCompiledEvent.RemoveAll(this);
 		EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
+		EditorData->RecompileRequiredChangedEvent.RemoveAll(this);
 	}
 
 	WeakAssets.Reset();
@@ -210,16 +211,6 @@ void UAnimNextWorkspaceEditorMode::BindCommands()
 		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleAutoCompile),
 		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile),
 		FIsActionChecked::CreateUObject(this, &UAnimNextWorkspaceEditorMode::IsAutoCompileChecked));
-
-	ToolkitCommands->MapAction(RigVMCommands.CompileWholeWorkspace,
-		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleCompileWholeWorkspace),
-		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile),
-		FIsActionChecked::CreateUObject(this, &UAnimNextWorkspaceEditorMode::IsCompileWholeWorkspaceChecked));
-
-	ToolkitCommands->MapAction(RigVMCommands.CompileDirtyFiles,
-		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleCompileDirtyFiles),
-		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile),
-		FIsActionChecked::CreateUObject(this, &UAnimNextWorkspaceEditorMode::IsCompileDirtyFilesChecked));
 }
 
 void UAnimNextWorkspaceEditorMode::HandleCompile()
@@ -233,23 +224,7 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 	TArray<UAnimNextRigVMAsset*> AssetsToCompile;
 
 	FText JobName = LOCTEXT("DefaultJobName", "Job");
-	if(IsCompileWholeWorkspaceChecked())
-	{
-		TArray<UObject*> OpenObjects;
-		WorkspaceEditor->GetOpenedAssets<UObject>(OpenObjects);
-
-		Algo::TransformIf(OpenObjects, AssetsToCompile, [](UObject* Obj){ return Cast<UAnimNextRigVMAsset>(Obj); }, [](UObject* Obj){ return CastChecked<UAnimNextRigVMAsset>(Obj); } );
-
-		if(AssetsToCompile.Num() == 1)
-		{
-			JobName = FText::FromName(AssetsToCompile[0]->GetFName());
-		}
-		else
-		{
-			JobName = FText::FromName(WorkspaceEditor->GetWorkspaceAsset()->GetFName());
-		}
-	}
-	else if(UObject* FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument().GetObject())
+	if(UObject* FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument().GetObject())
 	{
 		// Find the outer asset for this document
 		UObject* FocussedObject = FocusedDocument;
@@ -262,24 +237,6 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 		{
 			JobName = FText::FromName(Asset->GetFName());
 			AssetsToCompile.Add(Asset);
-		}
-	}
-
-	if(IsCompileDirtyFilesChecked())
-	{
-		for(int32 AssetIndex = 0; AssetIndex < AssetsToCompile.Num(); ++AssetIndex)
-		{
-			UObject* AssetToCheck = AssetsToCompile[AssetIndex];
-			if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCheck))
-			{
-				UE::UAF::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), AssetToCheck);
-				if( AssetCompileStatus != UE::UAF::Editor::ECompileStatus::Dirty &&
-					AssetCompileStatus != UE::UAF::Editor::ECompileStatus::Error)
-				{
-					AssetsToCompile.RemoveAtSwap(AssetIndex);
-					AssetIndex--;
-				}
-			}
 		}
 	}
 
@@ -309,52 +266,30 @@ bool UAnimNextWorkspaceEditorMode::CanCompile() const
 
 void UAnimNextWorkspaceEditorMode::HandleAutoCompile()
 {
-	State.bAutoCompile = !State.bAutoCompile;
-
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
-	if(WorkspaceEditor.IsValid())
+	if (WorkspaceEditor.IsValid())
 	{
-		PropagateAutoCompile(WorkspaceEditor.ToSharedRef(), State.bAutoCompile);
-	}
-}
-
-void UAnimNextWorkspaceEditorMode::PropagateAutoCompile(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, bool bInAutoCompile)
-{
-	TArray<UObject*> Assets;
-	InWorkspaceEditor->GetOpenedAssets(Assets);
-	UE::UAF::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::FAnimNextEditorModule>("UAFEditor");
-	for(UObject* Asset : Assets)
-	{
-		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
+		if (UAnimNextRigVMAsset* FocusedAsset = Cast<UAnimNextRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
 		{
-			FoundCompiler->SetAutoCompile(InWorkspaceEditor, Asset, bInAutoCompile);
+			UAnimNextRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UAnimNextRigVMAssetEditorData>(FocusedAsset->EditorData);
+			FocusedAssetEditorData->SetAutoVMRecompile(!FocusedAssetEditorData->GetAutoVMRecompile());
 		}
 	}
 }
 
 bool UAnimNextWorkspaceEditorMode::IsAutoCompileChecked() const
 {
-	return State.bAutoCompile;
-}
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
+	if (WorkspaceEditor.IsValid())
+	{
+		if (UAnimNextRigVMAsset* FocusedAsset = Cast<UAnimNextRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
+		{
+			UAnimNextRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UAnimNextRigVMAssetEditorData>(FocusedAsset->EditorData);
+			return FocusedAssetEditorData->GetAutoVMRecompile();
+		}
+	}
 
-void UAnimNextWorkspaceEditorMode::HandleCompileWholeWorkspace()
-{
-	State.bCompileWholeWorkspace = !State.bCompileWholeWorkspace;
-}
-
-bool UAnimNextWorkspaceEditorMode::IsCompileWholeWorkspaceChecked() const
-{
-	return State.bCompileWholeWorkspace;
-}
-
-void UAnimNextWorkspaceEditorMode::HandleCompileDirtyFiles()
-{
-	State.bCompileDirtyFiles = !State.bCompileDirtyFiles;
-}
-
-bool UAnimNextWorkspaceEditorMode::IsCompileDirtyFilesChecked() const
-{
-	return State.bCompileDirtyFiles;
+	return false;
 }
 
 void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument)
@@ -377,73 +312,41 @@ void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Worksp
 		return;
 	}
 
-	// Ensure auto-compilation is propagated for newly opened asset 
-	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
-	EditorData->SetAutoVMRecompile(State.bAutoCompile);
-
 	// Subscribe to asset compilation/modification
+	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
 	EditorData->RigVMCompiledEvent.RemoveAll(this);
 	EditorData->RigVMCompiledEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent);
 	EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
 	EditorData->RigVMGraphModifiedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent);
+	EditorData->RecompileRequiredChangedEvent.RemoveAll(this);
+	EditorData->RecompileRequiredChangedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::UpdateCompileStatus);
 
 	WeakAssets.Add(AnimNextRigVMAsset);
+
+	UpdateCompileStatus();
 }
 
 void UAnimNextWorkspaceEditorMode::UpdateCompileStatus()
 {
-	bUpdateCompileStatus = false;
-
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
 	if(!WorkspaceEditor.IsValid())
 	{
 		return;
 	}
 
-	int32 NumAssetsWithWarnings = 0;
-	int32 NumAssetsWithErrors = 0;
-	int32 NumAssetsDirty = 0;
+	UAnimNextRigVMAsset* Asset = WorkspaceEditor->GetFocusedWorkspaceDocument().Export.GetFirstObjectOfType<UAnimNextRigVMAsset>();
 
-	TArray<UObject*> Assets;
-	WorkspaceEditor->GetOpenedAssets<UAnimNextRigVMAsset>(Assets);
-
-	for(UObject* Asset : Assets)
+	if (Asset)
 	{
-		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
+		if (TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
 		{
 			UE::UAF::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), Asset);
-			if(AssetCompileStatus == UE::UAF::Editor::ECompileStatus::Dirty)
-			{
-				NumAssetsDirty++;
-			}
-
-			if(AssetCompileStatus == UE::UAF::Editor::ECompileStatus::Error)
-			{
-				NumAssetsWithErrors++;
-			}
-
-			if(AssetCompileStatus == UE::UAF::Editor::ECompileStatus::Warning)
-			{
-				NumAssetsWithWarnings++;
-			}
+			CompileStatus = AssetCompileStatus;
 		}
-	}
-
-	if(NumAssetsWithErrors > 0)
-	{
-		CompileStatus = UE::UAF::Editor::ECompileStatus::Error;
-	}
-	else if(NumAssetsWithWarnings > 0)
-	{
-		CompileStatus = UE::UAF::Editor::ECompileStatus::Warning;
-	}
-	else if(NumAssetsDirty > 0)
-	{
-		CompileStatus = UE::UAF::Editor::ECompileStatus::Dirty;
 	}
 	else
 	{
-		CompileStatus = UE::UAF::Editor::ECompileStatus::UpToDate;
+		CompileStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 	}
 }
 

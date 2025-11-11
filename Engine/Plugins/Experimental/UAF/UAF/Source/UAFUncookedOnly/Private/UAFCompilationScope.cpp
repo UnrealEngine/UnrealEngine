@@ -31,7 +31,7 @@ void Compilation::RequestAssetCompilation(UAnimNextRigVMAsset* InAsset)
 {
 	FCompilationScope Scope(InAsset);
 	UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
-	EditorData->RequestAutoVMRecompilation();
+	EditorData->RequestVMRecompilation();
 }
 
 void Compilation::RequestAssetCompilation(TConstArrayView<UAnimNextRigVMAsset*> InAssets)
@@ -44,7 +44,7 @@ void Compilation::RequestAssetCompilation(TConstArrayView<UAnimNextRigVMAsset*> 
 		{
 			check(Asset);
 			UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
-			EditorData->RequestAutoVMRecompilation();
+			EditorData->RequestVMRecompilation();
 		}
 	}
 }

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -17,8 +17,6 @@ public:
 
 	TSharedPtr<FUICommandInfo> Compile;
 	TSharedPtr<FUICommandInfo> AutoCompile;
-	TSharedPtr<FUICommandInfo> CompileWholeWorkspace;
-	TSharedPtr<FUICommandInfo> CompileDirtyFiles;
 };
 
 }
