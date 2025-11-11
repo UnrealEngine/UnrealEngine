@@ -121,7 +121,7 @@ namespace ProjectLauncher
 
 		if (InProfile.IsValid())
 		{
-			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel);
+			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel, *this);
 
 			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 			{

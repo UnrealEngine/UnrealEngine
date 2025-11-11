@@ -31,12 +31,12 @@ namespace ProjectLauncher
 		AddImportZenSnapshotProperty(ContentSchemeHeader);
 		AddZenPakStreamingPathProperty(ContentSchemeHeader);
 
-		FLaunchProfileTreeNode& MapsAndCookingHeader = TreeData->AddHeading( TEXT("Cooking"), LOCTEXT("CookingHeading", "Maps And Cooking") );
-		AddCookProperty(MapsAndCookingHeader);
-		AddIncrementalCookProperty(MapsAndCookingHeader);
-		AddUnversionedCookProperty(MapsAndCookingHeader);
-		AddMapsToCookProperty(MapsAndCookingHeader);
-		AddAdditionalCookerOptionsProperty(MapsAndCookingHeader);
+		FLaunchProfileTreeNode& CookingHeader = TreeData->AddHeading( TEXT("Cooking"), LOCTEXT("CookingHeading", "Cook") );
+		AddCookProperty(CookingHeader);
+		AddIncrementalCookProperty(CookingHeader);
+
+		FLaunchProfileTreeNode& AdvCookingHeader = TreeData->AddHeading( TEXT("AdvancedCook"), LOCTEXT("AdvancedCookingHeading", "Advanced Cooking Options") ); // @fixme: hack - just so Advanced Cooking Extension panel appears directly below normal cook. @todo: Need 'InsertAfter' for headings
+
 
 		FLaunchProfileTreeNode& BuildHeader = TreeData->AddHeading( TEXT("Build"), LOCTEXT("BuildHeading", "Build") );
 		AddBuildProperty(BuildHeader);

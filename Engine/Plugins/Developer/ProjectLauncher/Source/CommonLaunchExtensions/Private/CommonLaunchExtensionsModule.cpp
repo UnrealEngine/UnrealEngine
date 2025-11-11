@@ -6,6 +6,7 @@
 #include "Globals/GlobalsLaunchExtension.h"
 #include "Insights/InsightsLaunchExtension.h"
 #include "BootTest/BootTestLaunchExtension.h"
+#include "AdvancedCook/AdvancedCookLaunchExtension.h"
 
 class FCommonLaunchExtensionsModule : public IModuleInterface
 {
@@ -13,34 +14,32 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Globals = MakeShared<FGlobalsLaunchExtension>();
-		Insights = MakeShared<FInsightsLaunchExtension>();
-		BootTest = MakeShared<FBootTestLaunchExtension>();
+		Extensions.Add( MakeShared<FGlobalsLaunchExtension>() );
+		Extensions.Add( MakeShared<FInsightsLaunchExtension>() );
+		Extensions.Add( MakeShared<FBootTestLaunchExtension>() );
+		Extensions.Add( MakeShared<FAdvancedCookLaunchExtension>() );
 
-		IProjectLauncherModule::Get().RegisterExtension(Globals.ToSharedRef());
-		IProjectLauncherModule::Get().RegisterExtension(Insights.ToSharedRef());
-		IProjectLauncherModule::Get().RegisterExtension(BootTest.ToSharedRef());
+		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : Extensions)
+		{
+			IProjectLauncherModule::Get().RegisterExtension(Extension);
+		}
 	}
 
 	virtual void ShutdownModule() override
 	{
 		if (IProjectLauncherModule* ProjectLauncher = IProjectLauncherModule::TryGet())
 		{
-			ProjectLauncher->UnregisterExtension(Globals.ToSharedRef());
-			ProjectLauncher->UnregisterExtension(Insights.ToSharedRef());
-			ProjectLauncher->UnregisterExtension(BootTest.ToSharedRef());
+			for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : Extensions)
+			{
+				ProjectLauncher->UnregisterExtension(Extension);
+			}
 		}
 
-		Globals.Reset();
-		Insights.Reset();
-		BootTest.Reset();
+		Extensions.Reset();
 	}
 
 private:
-	TSharedPtr<FGlobalsLaunchExtension> Globals;
-	TSharedPtr<FInsightsLaunchExtension> Insights;
-	TSharedPtr<FBootTestLaunchExtension> BootTest;
-
+	TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> Extensions;
 };
 
 

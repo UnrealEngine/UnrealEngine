@@ -108,12 +108,6 @@ namespace ProjectLauncher
 	/* Delegate fired when the selected profile changes */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSelectedProfileChanged, const ILauncherProfilePtr& /*new*/, const ILauncherProfilePtr& /*old*/)
 
-	/* Delegate fired when the selected project changes */
-	DECLARE_MULTICAST_DELEGATE(FOnSelectedProjectChanged)
-
-	/* Delegate fired when the active build target changes */
-	DECLARE_MULTICAST_DELEGATE(FOnBuildTargetChanged)
-
 	/* Delegate fired when the selected platform changes */
 	DECLARE_MULTICAST_DELEGATE(FOnSelectedPlatformChanged)
 
@@ -252,6 +246,7 @@ namespace ProjectLauncher
 		/* Retrieve project settings from a project path or profile */
 		UE_API const FProjectSettings GetProjectSettings(const FString& ProjectPath);
 		UE_API const FProjectSettings GetProjectSettings(const ILauncherProfileRef& Profile);
+		UE_API FString GetProjectPath(const ILauncherProfileRef& Profile) const;
 
 		/* Get config section and ini file used for storing project launcher state */
 		UE_API const TCHAR* GetConfigSection() const;

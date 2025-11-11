@@ -8,7 +8,6 @@
 #define UE_API PROJECTLAUNCHER_API
 
 class SSearchableComboBox;
-class SCustomLaunchMapListView;
 class SCustomLaunchDeviceListView;
 namespace ESelectInfo { enum Type : int; }
 
@@ -56,10 +55,7 @@ namespace ProjectLauncher
 		UE_API void AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddZenPakStreamingPathProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode );
-		UE_API void AddUnversionedCookProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddCookProperty( FLaunchProfileTreeNode& HeadingNode );
-		UE_API void AddMapsToCookProperty( FLaunchProfileTreeNode& HeadingNode );
-		UE_API void AddAdditionalCookerOptionsProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddBuildProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddForceBuildProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddBuildUATProperty( FLaunchProfileTreeNode& HeadingNode );
@@ -88,13 +84,6 @@ namespace ProjectLauncher
 
 
 
-		TArray<FString> CachedMapsToCook;
-		enum class EMapOption : uint8
-		{
-			Startup,
-			Selected,
-		};
-		EMapOption MapOption = EMapOption::Startup;
 
 		TArray<FString> CachedDeployDeviceIDs;
 		enum class EDeployDeviceOption : uint8
@@ -125,16 +114,6 @@ namespace ProjectLauncher
 
 		UE_API void SetCook( bool bCook );
 		UE_API bool GetCook( ILauncherProfilePtr InProfile = nullptr ) const;
-
-		UE_API void SetMapsToCook(TArray<FString> MapsToCook);
-		UE_API TArray<FString> GetMapsToCook() const;
-		UE_API EMapOption GetMapOption() const;
-		UE_API void SetMapOption( EMapOption MapOption );
-		UE_API float GetMapListHeight() const;
-		UE_API void SetMapListHeight( float NewHeight );
-		UE_API TSharedRef<SWidget> CreateMapListWidget();
-		float MapListHeight = 300.0f;
-
 
 		UE_API void SetDeployDeviceIDs(TArray<FString> DeployDeviceIDs);
 		UE_API TArray<FString> GetDeployDeviceIDs() const;
@@ -189,7 +168,6 @@ namespace ProjectLauncher
 		mutable bool bStartupMapCacheDirty = true;
 		mutable TArray<TSharedPtr<FString>> CachedStartupMaps;
 		TSharedPtr<SSearchableComboBox> InitalMapCombo;
-		TSharedPtr<SCustomLaunchMapListView> MapListView;
 		TSharedPtr<SCustomLaunchDeviceListView> DeployDeviceListView;
 		TArray<FString> CachedArchitectures;
 		EBuildTargetType CachedBuildTargetType = EBuildTargetType::Game;

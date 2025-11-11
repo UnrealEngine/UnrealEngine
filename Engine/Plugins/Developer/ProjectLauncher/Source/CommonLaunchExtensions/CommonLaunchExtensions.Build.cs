@@ -16,7 +16,8 @@ public class CommonLaunchExtensions : ModuleRules
 			"Sockets",
 			"TraceLog",
 			"ProjectLauncher",
-			"DeveloperSettings"
+			"DeveloperSettings",
+			"ToolWidgets",
 		]);
 
 

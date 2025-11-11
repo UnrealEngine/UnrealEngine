@@ -33,8 +33,10 @@ namespace ProjectLauncher
 		struct FArgs
 		{
 			ILauncherProfileRef Profile;
+			ILauncherProfileRef DefaultProfile;
 			TSharedRef<FModel> Model;
 			TSharedRef<FLaunchExtension> Extension;
+			FLaunchProfileTreeData& OwnerTreeData;
 		};
 
 		UE_API FLaunchExtensionInstance( FArgs& InArgs );
@@ -85,6 +87,11 @@ namespace ProjectLauncher
 		 * Notification callback when a property has been changed in our profile
 		 */
 		virtual void OnPropertyChanged() {};
+
+		/**
+		 * Notification callback when the project has been changed in our profile
+		 */
+		virtual void OnProjectChanged() {};
 
 		/**
 		 * Notification callback when the profile is validated
@@ -220,6 +227,11 @@ namespace ProjectLauncher
 		inline ILauncherProfileRef GetProfile() const { return Profile; }
 
 		/** 
+		 * Get the reference default profile
+		 */
+		inline ILauncherProfileRef GetDefaultProfile() const { return DefaultProfile; }
+
+		/** 
 		 * Get the model, for general purpose helper functions
 		 */
 		inline TSharedRef<FModel> GetModel() const { return Model; }
@@ -332,14 +344,22 @@ namespace ProjectLauncher
 		 */
 		UE_API void BroadcastPropertyChanged() const;
 
+
+		/** 
+		 * Request that the property tree should be refreshed - such as when a widget has changed size
+		*/
+		UE_API void RequestTreeRefresh();
+
 	private:
 		UE_API bool IsParameterGroup( const FString& InParameter ) const;
 		UE_API bool TryRemoveParameterGroup( const FString& InParameter );
 
 
 		ILauncherProfileRef Profile;
+		ILauncherProfileRef DefaultProfile;
 		TSharedRef<FModel> Model;
 		TSharedRef<FLaunchExtension> Extension;
+		FLaunchProfileTreeData& OwnerTreeData;
 		FPropertyChangedDelegate PropertyChangedDelegate;
 
 		friend class FLaunchProfileTreeNode;
@@ -437,9 +457,10 @@ namespace ProjectLauncher
 		 * 
 		 * @param InProfile the current profile 
 		 * @param InModel helper class
+		 * @param InOwnerTreeData the property tree data associated with the profile
 		 * @returns array of all compatible extensions
 		 */
-		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel );
+		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData );
 
 
 	private:

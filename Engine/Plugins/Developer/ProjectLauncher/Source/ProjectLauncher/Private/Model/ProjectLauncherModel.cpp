@@ -128,7 +128,6 @@ namespace ProjectLauncher
 	bool FModel::IsAdvancedProfile(const ILauncherProfileRef& Profile) const
 	{
 		return Profile->GetCookedPlatforms().Num() > 1 ||
-				Profile->GetCookedCultures().Num() > 1 ||
 				Profile->IsCreatingDLC() ||
 				Profile->IsCreatingReleaseVersion() ||
 				Profile->IsGeneratingPatch() ||				
@@ -763,6 +762,31 @@ namespace ProjectLauncher
 	const FProjectSettings FModel::GetProjectSettings( const ILauncherProfileRef& Profile )
 	{
 		return GetProjectSettings(*Profile->GetProjectPath());
+	}
+
+	FString FModel::GetProjectPath(const ILauncherProfileRef& Profile) const
+	{
+		if (IsBasicLaunchProfile(Profile))
+		{
+			if (Profile->HasProjectSpecified())
+			{
+				return Profile->GetProjectPath();
+			}
+			else
+			{
+				return GetProfileManager()->GetProjectPath();
+			}
+		}
+		else
+		{
+			if (Profile->HasProjectSpecified())
+			{
+				return Profile->GetProjectPath();
+			}
+
+			return FString();
+		}
+
 	}
 
 	bool FModel::IsBasicLaunchProfile( const ILauncherProfilePtr& Profile ) const

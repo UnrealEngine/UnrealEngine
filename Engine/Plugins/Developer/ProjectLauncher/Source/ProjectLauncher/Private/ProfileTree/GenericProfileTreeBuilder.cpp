@@ -6,7 +6,6 @@
 #include "Widgets/Shared/SCustomLaunchPlatformCombo.h"
 #include "Widgets/Shared/SCustomLaunchContentSchemeCombo.h"
 #include "Widgets/Shared/SCustomLaunchDeviceListView.h"
-#include "Widgets/Shared/SCustomLaunchMapListView.h"
 #include "Widgets/Shared/SCustomLaunchCombo.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Text/STextBlock.h"
@@ -98,7 +97,6 @@ namespace ProjectLauncher
 	{
 		const TArray<FString>& DeviceIDs = Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
 
-		MapOption = Profile->GetCookedMaps().Num() > 0 ? EMapOption::Selected : EMapOption::Startup;
 		bShouldCook = GetCook();
 		ContentScheme = Model->DetermineProfileContentScheme(Profile);
 		CachedBuildTargetType = Model->GetBuildTargetInfo(Profile).Type;
@@ -350,19 +348,6 @@ namespace ProjectLauncher
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddUnversionedCookProperty( FLaunchProfileTreeNode& HeadingNode )
-	{
-		HeadingNode.AddBoolean( LOCTEXT("UnversionedCookLabel", "Unversioned Cook"),
-			{
-				.GetValue = [this]()			{ return Profile->IsCookingUnversioned(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetUnversionedCooking(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsCookingUnversioned(); },
-				.IsVisible = ForEnabledCooked,
-				.Validation = FValidation({ELauncherProfileValidationErrors::UnversionedAndIncremental}),
-			}
-		);
-	}
-
 
 
 	void FGenericProfileTreeBuilder::AddCookProperty( FLaunchProfileTreeNode& HeadingNode )
@@ -374,28 +359,6 @@ namespace ProjectLauncher
 				.GetDefaultValue = [this]()		{ return GetCook(DefaultProfile); },
 				.IsVisible = ForCooked,
 				.Validation = FValidation({ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook, ELauncherProfileValidationErrors::GeneratingPatchesCanOnlyRunFromByTheBookCookMode, ELauncherProfileValidationErrors::GeneratingChunksRequiresCookByTheBook}),
-			}
-		);
-	}
-
-	void FGenericProfileTreeBuilder::AddMapsToCookProperty( FLaunchProfileTreeNode& HeadingNode )
-	{
-		HeadingNode.AddWidget( LOCTEXT("MapsToCookLabel", "Maps To Cook"), 
-			{
-				.IsVisible = ForEnabledCooked,
-			},
-			CreateMapListWidget()
-		);
-	}
-
-	void FGenericProfileTreeBuilder::AddAdditionalCookerOptionsProperty( FLaunchProfileTreeNode& HeadingNode )
-	{
-		HeadingNode.AddString( LOCTEXT("AdditionalCookerOptionsLabel", "Additional Cooker Options"), 
-			{
-				.GetValue = [this]()				{ return Profile->GetCookOptions(); },
-				.SetValue = [this](FString Value)	{ Profile->SetCookOptions( Value ); },
-				.GetDefaultValue = EmptyString,
-				.IsVisible = ForEnabledCooked,
 			}
 		);
 	}
@@ -748,26 +711,7 @@ namespace ProjectLauncher
 
 	FString FGenericProfileTreeBuilder::GetProjectPath() const
 	{
-		if (ProfileType == EProfileType::Basic)
-		{
-			if (Profile->HasProjectSpecified())
-			{
-				return Profile->GetProjectPath();
-			}
-			else
-			{
-				return Model->GetProfileManager()->GetProjectPath();
-			}
-		}
-		else
-		{
-			if (Profile->HasProjectSpecified())
-			{
-				return Profile->GetProjectPath();
-			}
-
-			return FString();
-		}
+		return Model->GetProjectPath(Profile);
 	}
 
 	void FGenericProfileTreeBuilder::SetProjectName(FString ProjectPath)
@@ -781,11 +725,6 @@ namespace ProjectLauncher
 		}
 
 		OnPropertyChanged();
-
-		if (MapListView.IsValid())
-		{
-			MapListView->RefreshMapList();
-		}
 
 		bStartupMapCacheDirty = true;
 	}
@@ -950,85 +889,7 @@ namespace ProjectLauncher
 
 
 
-	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-	TSharedRef<SWidget> FGenericProfileTreeBuilder::CreateMapListWidget()
-	{
-		MapListView = 
-			SNew(SCustomLaunchMapListView, Model)
-			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetMapsToCook)
-			.SelectedMaps(this, &FGenericProfileTreeBuilder::GetMapsToCook)
-			.ProjectPath(this, &FGenericProfileTreeBuilder::GetProjectPath)
-		;
 
-		return SNew(SVerticalBox)
-
-			// map option controls
-			+SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0,2)
-			[
-				SNew(SHorizontalBox)
-
-				// map option
-				+SHorizontalBox::Slot()
-				.Padding(0, 0)
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SSegmentedControl<EMapOption>)
-					.Value( this, &FGenericProfileTreeBuilder::GetMapOption)
-					.OnValueChanged(this, &FGenericProfileTreeBuilder::SetMapOption)
-
-					+SSegmentedControl<EMapOption>::Slot(EMapOption::Startup)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("StartupMapsLabel", "Startup Maps"))
-						.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
-					]
-
-					+SSegmentedControl<EMapOption>::Slot(EMapOption::Selected)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SelectedMapsLabel", "Selected Maps"))
-						.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
-					]
-				]
-
-				// map selector controls (search etc)
-				+SHorizontalBox::Slot()
-				.Padding(8, 0)
-				.FillWidth(1)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SBox)
-					.Visibility_Lambda([this](){ return GetMapOption() == EMapOption::Selected  ? EVisibility::Visible : EVisibility::Collapsed; } )
-					[
-						MapListView->MakeControlsWidget()
-					]
-				]
-			]
-
-			// map list
-			+SVerticalBox::Slot()
-			.FillHeight(1)
-			[
-				SNew(SVerticalResizeBox)
-				.Visibility_Lambda([this](){ return (GetMapOption() == EMapOption::Selected) ? EVisibility::Visible : EVisibility::Collapsed; } )
-				.HandleHeight(4)
-				.ContentHeight(this, &FGenericProfileTreeBuilder::GetMapListHeight)
-				.ContentHeightChanged(this, &FGenericProfileTreeBuilder::SetMapListHeight)
-				.HandleColor( FAppStyle::Get().GetSlateColor("Colors.Secondary").GetSpecifiedColor() )
-				[
-					MapListView.ToSharedRef()
-				]
-			]
-		;
-	}
-	END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
 	void FGenericProfileTreeBuilder::SetCook( bool bCook )
@@ -1046,67 +907,7 @@ namespace ProjectLauncher
 		return (InProfile->GetCookMode() != ELauncherProfileCookModes::DoNotCook);
 	}
 
-	void FGenericProfileTreeBuilder::SetMapsToCook(TArray<FString> MapsToCook)
-	{
-		Profile->ClearCookedMaps(); 
-		for (const FString& Map : MapsToCook)
-		{
-			Profile->AddCookedMap(Map);
-		}
 
-		OnPropertyChanged();
-	}
-
-	TArray<FString> FGenericProfileTreeBuilder::GetMapsToCook() const
-	{
-		return Profile->GetCookedMaps();
-	}
-
-	float FGenericProfileTreeBuilder::GetMapListHeight() const
-	{
-		return MapListHeight;
-	}
-
-	void FGenericProfileTreeBuilder::SetMapListHeight( float NewHeight )
-	{
-		static const float MinMapListHeight = 100.0f;
-
-		MapListHeight = FMath::Max(NewHeight, MinMapListHeight);
-
-		TreeData->RequestTreeRefresh();
-	}
-
-	FGenericProfileTreeBuilder::EMapOption FGenericProfileTreeBuilder::GetMapOption() const
-	{
-		return MapOption;
-	}
-
-	void FGenericProfileTreeBuilder::SetMapOption( EMapOption NewMapOption )
-	{
-		bool bShow = (NewMapOption == EMapOption::Selected);
-
-		MapOption = NewMapOption;
-
-		if (bShow)
-		{
-			// restore the cooked maps again, if any
-			if (CachedMapsToCook.Num() > 0 && Profile->GetCookedMaps().Num() == 0)
-			{
-				SetMapsToCook(CachedMapsToCook);
-				CachedMapsToCook.Reset();
-			}
-		}
-		else
-		{
-			// to set the 'cook startup maps only', its necessary to remove all the cooked maps - take a copy of the values to allow it to be restored
-			CachedMapsToCook = Profile->GetCookedMaps();
-			SetMapsToCook(TArray<FString>());
-		}
-
-		OnPropertyChanged();
-
-		MapListView->RefreshMapList();
-	}
 
 
 

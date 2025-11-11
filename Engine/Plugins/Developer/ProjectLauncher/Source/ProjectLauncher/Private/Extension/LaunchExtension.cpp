@@ -125,7 +125,7 @@ namespace ProjectLauncher
 
 
 
-	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtension::CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel )
+	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtension::CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& OwnerTreeData )
 	{
 		// make sure the extensions for this profile haven't been created already
 		{
@@ -144,6 +144,9 @@ namespace ProjectLauncher
 			Extensions = GExtensions;
 		}
 
+		// look up the default profile
+		ILauncherProfileRef DefaultProfile = InModel->IsBasicLaunchProfile(InProfile) ? InModel->GetDefaultBasicLaunchProfile() : InModel->GetDefaultCustomLaunchProfile();
+
 		// attempt to instantiate all extensions
 		TArray<TSharedPtr<FLaunchExtensionInstance>> Result;
 		for (TSharedPtr<FLaunchExtension> Extension : Extensions)
@@ -151,8 +154,10 @@ namespace ProjectLauncher
 			FLaunchExtensionInstance::FArgs Args
 			{
 				.Profile = InProfile,
+				.DefaultProfile = DefaultProfile,
 				.Model = InModel,
 				.Extension = Extension.ToSharedRef(),
+				.OwnerTreeData = OwnerTreeData,
 			};
 
 			TSharedPtr<FLaunchExtensionInstance> ExtensionInstance = Extension->CreateInstanceForProfile(Args);
@@ -182,15 +187,19 @@ namespace ProjectLauncher
 
 	FLaunchExtensionInstance::FLaunchExtensionInstance( FArgs& InArgs )
 		: Profile(InArgs.Profile)
+		, DefaultProfile(InArgs.DefaultProfile)
 		, Model(InArgs.Model)
 		, Extension(InArgs.Extension)
+		, OwnerTreeData(InArgs.OwnerTreeData)
 	{
 		Profile->OnCustomValidation().AddRaw( this, &FLaunchExtensionInstance::OnValidateProfile);
+		Profile->OnProjectChanged().AddRaw( this, &FLaunchExtensionInstance::OnProjectChanged);
 	}
 
 	FLaunchExtensionInstance::~FLaunchExtensionInstance()
 	{
 		Profile->OnCustomValidation().RemoveAll(this);
+		Profile->OnProjectChanged().RemoveAll(this);
 	}
 
 	bool FLaunchExtensionInstance::GetExtensionVariables( TArray<FString>& OutVariables ) const
@@ -632,6 +641,11 @@ namespace ProjectLauncher
 	void FLaunchExtensionInstance::BroadcastPropertyChanged() const
 	{
 		PropertyChangedDelegate.Broadcast();
+	}
+
+	void FLaunchExtensionInstance::RequestTreeRefresh()
+	{
+		OwnerTreeData.RequestTreeRefresh();
 	}
 
 	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const
