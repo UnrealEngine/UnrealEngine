@@ -342,6 +342,9 @@ void FNDCVarAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 {
 	check(DataChannel);
+	
+	CachedLayout = DataChannel->GetLayoutInfo();
+
 	TArray<FNiagaraVariableBase> MissingVars;
 	for (FNDCVarAccessorBase* Var : VariableAccessors)
 	{

@@ -38,29 +38,38 @@ void FNiagaraDataChannelManager::RefreshDataChannels()
 		return;
 	}
 
-	UNiagaraDataChannel::ForEachDataChannel([&](UNiagaraDataChannel* DataChannel)
+	if(GNDCAllowLazyHandlerInit == 0)
 	{
-		InitDataChannel(DataChannel, false);
-	});
+		UNiagaraDataChannel::ForEachDataChannel([&](UNiagaraDataChannel* DataChannel)
+		{
+			InitDataChannel(DataChannel, false);
+		});
+	}
 }
 
 void FNiagaraDataChannelManager::Init()
 {
 	bIsInitialized = true;
 	bIsCleanedUp = false;
-
-	//Initialize any existing data channels, more may be initialized later as they are loaded.
-	UNiagaraDataChannel::ForEachDataChannel([&](UNiagaraDataChannel* DataChannel)
+	
+	if(GNDCAllowLazyHandlerInit == 0)
 	{
-		InitDataChannel(DataChannel, true);
-	});
+		//Initialize any existing data channels, more may be initialized later as they are loaded.
+		UNiagaraDataChannel::ForEachDataChannel([&](UNiagaraDataChannel* DataChannel)
+		{
+			InitDataChannel(DataChannel, true);
+		});
+	}
 }
 
 void FNiagaraDataChannelManager::Cleanup()
 {
 	for (auto& ChannelPair : Channels)
 	{
-		ChannelPair.Value->Cleanup();
+		if(UNiagaraDataChannelHandler* ChannelHandler = ChannelPair.Value.Get())
+		{
+			ChannelHandler->Cleanup();
+		}
 	}
 	Channels.Empty();
 	bIsCleanedUp = true;

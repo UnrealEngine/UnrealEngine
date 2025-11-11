@@ -27,6 +27,8 @@ void UNiagaraDataChannelHandler::Init(const UNiagaraDataChannel* InChannel)
 	check(InChannel);
 	DataChannel = InChannel;
 	AccessContextType = InChannel->GetAccessContextType();
+
+	CachedLayoutInfo = DataChannel->GetLayoutInfo();
 }
 
 void UNiagaraDataChannelHandler::Cleanup()
@@ -71,6 +73,18 @@ void UNiagaraDataChannelHandler::EndFrame(float DeltaTime)
 void UNiagaraDataChannelHandler::Tick(float DeltaTime, ETickingGroup TickGroup)
 {
 	CurrentTG = TickGroup;
+}
+
+void UNiagaraDataChannelHandler::OnDataChannelLayoutChanged()
+{
+	if(const UNiagaraDataChannel* NDC = DataChannel.Get())
+	{
+		CachedLayoutInfo = NDC->GetLayoutInfo();
+	}
+	else
+	{
+		CachedLayoutInfo.Reset();
+	}
 }
 
 UNiagaraDataChannelWriter* UNiagaraDataChannelHandler::GetDataChannelWriter()

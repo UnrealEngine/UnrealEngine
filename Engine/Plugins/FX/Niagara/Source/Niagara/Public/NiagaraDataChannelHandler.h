@@ -58,6 +58,8 @@ public:
 		check(Ret);
 		return Ret;
 	}
+	
+	NIAGARA_API virtual void OnDataChannelLayoutChanged();
 
 	UFUNCTION(BlueprintCallable, Category="Data Channel")
 	NIAGARA_API UNiagaraDataChannelWriter* GetDataChannelWriter();
@@ -121,6 +123,7 @@ protected:
 
 	FRenderCommandFence RTFence;
 
+	FNiagaraDataChannelLayoutInfoPtr CachedLayoutInfo;
 private:
 
 	struct FChannelSubscription

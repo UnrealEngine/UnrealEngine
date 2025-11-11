@@ -5,6 +5,20 @@
 #include "NiagaraCommon.h"
 
 class FNiagaraGpuComputeDispatchInterface;
+class FRDGBuilder;
+
+struct FNiagaraGpuComputeDataManagerTickContext
+{
+	FNiagaraGpuComputeDataManagerTickContext(FRDGBuilder& InGraphBuilder)
+		: GraphBuilder(InGraphBuilder)
+	{
+	}
+
+	FRDGBuilder& GetGraphBuilder() const { return GraphBuilder; }
+
+private:
+	FRDGBuilder& GraphBuilder;
+};
 
 // Abstract class for managing GPU data for Niagara
 // Once the manager is created it will last for the lifetime of the owner dispatch interface
@@ -27,6 +41,10 @@ public:
 	//	static FName ManagerName("FNiagaraGpuComputeDataManager");
 	//	return ManagerName;
 	//}
+
+	virtual void BeginFrame(FNiagaraGpuComputeDataManagerTickContext& Context){}
+	virtual void EndFrame(FNiagaraGpuComputeDataManagerTickContext& Context){}
+	virtual void PreTick(FNiagaraGpuComputeDataManagerTickContext& Context, ENiagaraGpuComputeTickStage::Type TickStage){}
 
 private:
 	FNiagaraGpuComputeDispatchInterface* InternalOwnerInterface = nullptr;

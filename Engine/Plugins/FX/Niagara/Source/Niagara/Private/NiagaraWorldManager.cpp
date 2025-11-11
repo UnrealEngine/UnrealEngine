@@ -600,6 +600,8 @@ void FNiagaraWorldManager::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObjects(ReferencedObjects);
 
 	DataChannelManager->AddReferencedObjects(Collector);
+
+	Collector.AddReferencedObjects(DataManagers);
 }
 
 FString FNiagaraWorldManager::GetReferencerName() const
@@ -842,6 +844,8 @@ void FNiagaraWorldManager::CleanupTransientObjectsAndManagers()
 	CullProxyMap.Empty();
 
 	ScalabilityManagers.Empty();
+
+	DataManagers.Empty();
 }
 
 void FNiagaraWorldManager::OnWorldBeginTearDown()
@@ -927,6 +931,8 @@ void FNiagaraWorldManager::LegacyOnWorldBeginTearDown()
 		ComponentPool->Cleanup(World);
 	}
 	DataChannelManager->Cleanup();
+	
+	DataManagers.Empty();
 }
 
 void FNiagaraWorldManager::LegacyOnWorldCleanup(bool bSessionEnded, bool bCleanupResources)
@@ -940,6 +946,8 @@ void FNiagaraWorldManager::LegacyOnWorldCleanup(bool bSessionEnded, bool bCleanu
 	}
 
 	DataChannelManager->Cleanup();
+	
+	DataManagers.Empty();
 
 	for (int TG = 0; TG < NiagaraNumTickGroups; ++TG)
 	{
@@ -984,6 +992,8 @@ void FNiagaraWorldManager::LegacyOnPostWorldCleanup(bool bSessionEnded, bool bCl
 	}
 
 	DataChannelManager->Cleanup();
+	
+	DataManagers.Empty();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1318,6 +1328,15 @@ void FNiagaraWorldManager::TickStart(float DeltaSeconds)
 
 	DataChannelManager->BeginFrame(DeltaSeconds);
 
+	for(auto& Pair : DataManagers)
+	{
+		UNiagaraDataManager* Manager = Pair.Value.Get();
+		if(Manager)
+		{
+			Manager->BeginFrame();
+		}
+	}
+
 #if WITH_NIAGARA_LEAK_DETECTOR
 	if (ComponentLeakDetector.IsValid() && HasActiveWorld())
 	{
@@ -1360,6 +1379,15 @@ void FNiagaraWorldManager::TickEnd(float DeltaSeconds)
 	HandleCSVStats(DeltaSeconds);
 
 	DataChannelManager->EndFrame(DeltaSeconds);
+	
+	for(auto& Pair : DataManagers)
+	{
+		UNiagaraDataManager* Manager = Pair.Value.Get();
+		if(Manager)
+		{
+			Manager->EndFrame();
+		}
+	}
 }
 
 void FNiagaraWorldManager::PreActorTick(ELevelTick InLevelTick, float InDeltaSeconds)
@@ -1640,6 +1668,15 @@ void FNiagaraWorldManager::ExecutePreTickWork(ETickingGroup TickGroup, float Del
 
 	//Tick DataChannel Manager.
 	DataChannelManager->Tick(DeltaSeconds, TickGroup);
+	
+	for(auto& Pair : DataManagers)
+	{
+		UNiagaraDataManager* Manager = Pair.Value.Get();
+		if(Manager)
+		{
+			Manager->PreTick(TickGroup, DeltaSeconds);
+		}
+	}
 
 	// We do book keeping in the first tick group
 	if ( TickGroup == NiagaraFirstTickGroup )

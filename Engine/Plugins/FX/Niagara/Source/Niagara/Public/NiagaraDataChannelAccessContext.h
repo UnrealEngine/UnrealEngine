@@ -153,13 +153,23 @@ struct FNDCAccessContext : public FNDCAccessContextBase
 	/** If true, we'll override the system to spawn for this NDC write. If false, we'll use the system defined in the NDC asset, if there is one. */
 	UPROPERTY(BlueprintReadWrite, Category = "Input", meta = (InlineEditCondition, NDCAccessContextInput))
 	uint32 bOverrideSystemToSpawn : 1 = false;
+	
+	/** If true, SpawnedSystems will be filled with both existing and newly spawned systems. If false, SpawnedSystems will contain only newly spawned systems. */
+	UPROPERTY(BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput))
+	uint32 bReturnExistingSystems : 1 = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (EditCondition="bOverrideSystemToSpawn", NDCAccessContextInput, AllowedClasses = "/Script/Niagara.NiagaraSystem,/Script/Niagara.NiagaraSystemCollection"))
 	TObjectPtr<UObject> SystemToSpawn;
 
-	/** The Niagara System spawned in response to this access, if any. Allows callers to set parameters etc on this system. It is not safe to store and use this component reference later. It can be reclaimed by the system at any time. */
+	/** 
+	The Niagara System spawned in response to this access, if any. Allows callers to set parameters etc on this system. It is not safe to store and use this component reference later. It can be reclaimed by the system at any time.
+	If bReturnExistingSystems is set, this will contain both new and existing systems matching this access context.
+	*/
 	UPROPERTY(BlueprintReadWrite, Transient, Category = "Output", meta = (NDCAccessContextOutput, ShowOnlyInnerProperties))
 	TArray<FNDCSpawnedSystemRef> SpawnedSystems;
+	
+	template<typename TAction>
+	void ForEachSpawnedSystem(TAction Func) const;
 };
 
 /** Special legacy access context type. Used only to facilitate legacy NDCs to be usable by the new API. */

@@ -1171,6 +1171,15 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 	}
 
 	SubstratePublicGlobalUniformParams = ::Substrate::GetPublicGlobalUniformBuffer(GraphBuilder, *GetScene());
+	
+	FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+	for (auto& DataManager : GpuDataManagers)
+	{
+		if (DataManager.Value)
+		{
+			DataManager.Value->PreTick(Context, TickStage);
+		}
+	}
 
 	// Loop over dispatches
 	for ( const FNiagaraGpuDispatchGroup& DispatchGroup : DispatchList.DispatchGroups )
@@ -2034,6 +2043,15 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 					It.RemoveCurrentSwap();
 				}
 			}
+			
+			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+			for (auto& DataManager : GpuDataManagers)
+			{
+				if (DataManager.Value)
+				{
+					DataManager.Value->BeginFrame(Context);
+				}
+			}
 
 			UpdateInstanceCountManager(GraphBuilder.RHICmdList);
 			PrepareAllTicks(GraphBuilder.RHICmdList);
@@ -2192,7 +2210,7 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 	}
 
 	GraphBuilder.AddPostExecuteCallback(
-		[this, &RHICmdList=GraphBuilder.RHICmdList, bAllowGPUParticleUpdate]
+		[this, &RHICmdList=GraphBuilder.RHICmdList, &GraphBuilder, bAllowGPUParticleUpdate]
 		{
 		#if WITH_NIAGARA_GPU_PROFILER
 			GPUProfilerPtr->EndFrame(RHICmdList);
@@ -2214,6 +2232,15 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 						NDCProxy->OnRemovedFromDispatcher(this);
 						It.RemoveCurrentSwap();
 					}
+				}
+			}
+			
+			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+			for (auto& DataManager : GpuDataManagers)
+			{
+				if (DataManager.Value)
+				{
+					DataManager.Value->EndFrame(Context);
 				}
 			}
 		}
