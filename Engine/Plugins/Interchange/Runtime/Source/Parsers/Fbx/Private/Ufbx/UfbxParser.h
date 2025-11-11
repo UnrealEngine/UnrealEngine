@@ -12,6 +12,7 @@
 
 // #ufbx_todo: move IFbxParser to separate file and include IFbxParser.h instead
 #include "FbxAPI.h"
+#include "InterchangeHelper.h"
 
 #include "MeshDescription.h"
 
@@ -85,16 +86,16 @@ namespace UE::Interchange::Private
 	{
 	public:
 		explicit FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsContainer);
-		~FUfbxParser();
+		virtual ~FUfbxParser() override;
 
 		virtual const TCHAR* GetName() override { return TEXT("uFBX"); }
 
 		virtual bool IsThreadSafe() override { return true; }
 
 		virtual void SetResultContainer(UInterchangeResultsContainer* Result) override;
-		virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace)  override
+		virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace) override
 		{
-			// #ufbx_todo: 
+			bKeepFbxNamespace = InbKeepFbxNamespace;
 		}
 
 		virtual bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) override;
@@ -149,34 +150,42 @@ namespace UE::Interchange::Private
 		 * @param bIsJoint 
 		 * @return 
 		 */
-		FString GetElementName(const ufbx_element& Element, bool bIsJoint = false) const;
 		FString GetElementNameRaw(const ufbx_element& Element) const;
+
 		/**
 		 * Returns name build for element making sure it's unique for each element
 		 * - name based on sanitized name of the element so it can be used in any place when sanitized string is needed
 		 * @param Element *
 		 * @return 
 		 */
-		FString GetElementNameDeduplicated(const ufbx_element& Element, bool bIsJoint = false) const;
+		FString GetElementName(const ufbx_element& Element) const;
 
+		/**
+		 * Get/Make "Name" of the node, unique(taking into account sanitized form) bu tnot sanitized(to keep namespace which contains colon), used to base Uid on, and set as a label(except bone nodes - they have different label, see @ref GetBoneNodeName)
+		 * @param Node 
+		 * @return 
+		 */
+		FString GetNodeName(const ufbx_node& Node) const;
+		FString GetNodeLabel(const ufbx_node& Node) const;
 		FString GetNodeUid(const ufbx_node& Node) const;
-		FString GetBoneNodeUid(const ufbx_node& Node) const;
+
+		// Set name for the joint node, same name to be passed to UE::Interchange::FMeshPayloadData::JointNames when fetching the skinned mesh payload
+		// sanitized to replace underscore with dash
+		FString GetBoneNodeName(const ufbx_node& Node) const;
 
 		FString GetMeshUid(const ufbx_element& Node) const;
 		FString GetMeshLabel(const ufbx_element& Mesh) const;
 
+		FString GetMaterialName(const ufbx_material& Material) const;
 		FString GetMaterialUid(const ufbx_material& Material) const;
-		FName GetMaterialLabel(const ufbx_material& Material) const;
+		FString GetMaterialLabel(const ufbx_material& Material) const;
 
 		FName GetMaterialSlotName(const ufbx_material* Material) const
 		{
-			if (!Material)
-			{
-				return NAME_None;
-			}
-
-			return {Material ? FName(*GetElementNameDeduplicated(Material->element)) : NAME_None};
+			return Material ? FName(*GetMaterialName(*Material)) : NAME_None;
 		}
+
+		FString GetCameraName(const ufbx_camera& Camera) const;
 
 		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode, const TOptional<FString>& PayloadKey = TOptional<FString>());
 
@@ -284,12 +293,158 @@ namespace UE::Interchange::Private
 		TMap<uint32_t, UInterchangeSceneNode*> ElementIdToSceneNode;
 		FPayloadContexts PayloadContexts;
 
-		// Keeps track of unique names generated for elements
-		mutable TMap<FString, const ufbx_element*> NameToElement;
-		mutable TMap<const ufbx_element*, FString> ElementToName;
+		/**
+		 * Maintain map of elements unique names
+		 */
+		struct FUniqueNames
+		{
+			FUniqueNames(const FUfbxParser& InParser)
+				: Parser(InParser)
+				, bUseNCL(true)
+				, bUseNodeRules(false)
+				, bIsJoint(false)
+			{
+			}
 
-		mutable TMap<FString, const ufbx_node*> UidToNode;
+			/**
+			 * Ensures that name is unique modulo sanitation. Although stored name may not be sanitized(Node name need to keep namespace which contains colon)
+			 * still to pass Uid(based on Node name) to Interchange that Uid should dbe sanitized.
+			 * @param Element 
+			 * @param BaseName 
+			 * @param bOverrideUseNCL whether to use '_ncl_' suffix when making unique name, or just add a number
+			 * @return 
+			 */
+			FString MakeUniqueName(const ufbx_element& Element, const FString& BaseName, bool bOverrideUseNCL=false) const 
+			{
+				// Fix base name, non-node elements might need to have namespace removed
+				const FString FixedBaseName = [&]
+					{
+						FString Result = BaseName.IsEmpty() ? DefaultName : BaseName;
+
+						if (!bUseNodeRules)
+						{
+							ManageNamespace(Result);
+						}
+						return Result;
+					}();
+
+				// Start with base name.
+				FString Name = FixedBaseName;
+				FString SanitizedName = Name;
+				UE::Interchange::SanitizeName(SanitizedName, bIsJoint);
+
+				const FString SanitizedNameInitial = SanitizedName;
+
+				if (!bUseNodeRules)
+				{
+					Name = SanitizedName;
+				}
+
+				for (int32 Count = 0;;++Count)
+				{
+					if (!NamesUsed.Contains(SanitizedName))
+					{
+						break;
+					}
+
+					FString Suffix = (bUseNCL || bOverrideUseNCL ? TEXT("_ncl_") : TEXT("")) + FString::FromInt(Count+1);
+					SanitizedName = SanitizedNameInitial + Suffix;
+
+					if (bUseNodeRules)
+					{
+						Name = FixedBaseName + Suffix;
+					}
+					else
+					{
+						Name = SanitizedName;
+					}
+				}
+				NamesUsed.Add(SanitizedName);
+
+				ElementToName.Add(&Element, Name);
+				return Name;
+			}
+
+			void ManageNamespace(FString& ObjectName) const
+			{
+				if (Parser.bKeepFbxNamespace)
+				{
+					if (ObjectName.Contains(TEXT(":")))
+					{
+						ObjectName.ReplaceInline(TEXT(":"), TEXT("_"));
+					}
+				}
+				else
+				{
+					// Remove namespaces
+					int32 LastNamespaceTokenIndex = INDEX_NONE;
+					if (ObjectName.FindLastChar(TEXT(':'), LastNamespaceTokenIndex))
+					{
+						//+1 to remove the ':' character we found
+						ObjectName.RightChopInline(LastNamespaceTokenIndex + 1, EAllowShrinking::Yes);
+					}
+				}
+			}
+
+			const FString* FindName(const ufbx_element& Element) const
+			{
+				return ElementToName.Find(&Element);
+			}
+
+			FString GetOrMake(const ufbx_element& Element, const TFunctionRef<FString()>& GetBaseName) const
+			{
+				if (const FString* Found = ElementToName.Find(&Element))
+				{
+					return *Found;
+				}
+				return MakeUniqueName(Element, GetBaseName());
+			}
+
+			FString GetSafe(const ufbx_element& Element) const
+			{
+				if (const FString* Found = FindName(Element))
+				{
+					return *Found;
+				}
+				// Shouldn't happen!
+				ensure(false);
+				return TEXT("<not found>");
+			}
+
+			void Reset()
+			{
+				NamesUsed.Reset();
+				ElementToName.Reset();
+			}
+
+			// Unique sanitized name already in use
+			mutable TSet<FString> NamesUsed;
+
+			// Name (unique) registered for each element, maybe non-sanitized(e.g. for Nodes)! But having it sanitized should still produce unique
+			mutable TMap<const ufbx_element*, FString> ElementToName;
+
+			const FUfbxParser& Parser;
+			// use "_ncl_" suffix to create uniques, followed by number, or just ""
+			bool bUseNCL;
+			// Keeping namespace name for nodes and generating unique names without removing namespace 
+			bool bUseNodeRules;
+			// Name to use when source base name is empty
+			FString DefaultName;
+			// Joins have different rules for name sanitation
+			bool bIsJoint;
+		};
+
+		bool bKeepFbxNamespace = false;
+
+		// Unique names for elements by type, to base Label and Uid on
+		FUniqueNames ElementNames;
+		FUniqueNames NodeNames;
+		FUniqueNames BoneNames;
+		FUniqueNames MeshNames;
+		FUniqueNames CameraNames;
+		FUniqueNames MaterialNames;
+
+		// Cache of node Uids
 		mutable TMap<const ufbx_node*, FString> NodeToUid;
-
 	};
 }

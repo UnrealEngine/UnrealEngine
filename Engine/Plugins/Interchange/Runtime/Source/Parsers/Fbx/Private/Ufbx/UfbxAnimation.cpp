@@ -678,7 +678,7 @@ namespace UE::Interchange::Private
 							for (const ufbx_blend_keyframe& Keyframe : Channel->keyframes)
 							{
 								MorphPayloadContext.InbetweenFullWeights.Add(Keyframe.target_weight);
-								MorphPayloadContext.InbetweenCurveNames.Add(Parser.GetElementNameDeduplicated(Keyframe.shape->element));
+								MorphPayloadContext.InbetweenCurveNames.Add(Parser.GetElementName(Keyframe.shape->element));
 							}
 
 							Parser.PayloadContexts.Add(PayloadKey, MorphPayloadContext);

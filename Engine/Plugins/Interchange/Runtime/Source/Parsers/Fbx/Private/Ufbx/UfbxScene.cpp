@@ -2,12 +2,15 @@
 
 #include "UfbxScene.h"
 
-#include "InterchangeFbxSettings.h"
 #include "UfbxConvert.h"
 #include "UfbxParser.h"
+#include "UfbxAnimation.h"
+
+#include "InterchangeFbxSettings.h"
 
 #include "InterchangeMeshNode.h"
-#include "UfbxAnimation.h"
+#include "InterchangeCameraNode.h"
+#include "Math/UnitConversion.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
@@ -43,9 +46,10 @@ namespace UE::Interchange::Private
 
 		void InitHierarchyRecursively(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& Node, UInterchangeSceneNode* ParentSceneNode)
 		{
-			Convert::FNodeNameAndUid NodeNameAndUid(Parser, ParentSceneNode, Node);
+			FString Label(Parser.GetNodeLabel(Node));
+			FString UniqueID(Parser.GetNodeUid(Node));
 			UInterchangeSceneNode* SceneNode = CreateTransformNode(Parser,
-				NodeContainer, NodeNameAndUid.Label, NodeNameAndUid.UniqueID, Convert::ConvertTransform(Node.local_transform), ParentSceneNode ? ParentSceneNode->GetUniqueID() : TEXT(""));
+				NodeContainer, Label, UniqueID, Convert::ConvertTransform(Node.local_transform), ParentSceneNode ? ParentSceneNode->GetUniqueID() : TEXT(""));
 
 			Parser.ElementIdToSceneNode.Add(Node.element_id, SceneNode);
 
@@ -202,7 +206,7 @@ namespace UE::Interchange::Private
 			// To recognize Node as a Joint, see e.g. UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities
 			UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetJointSpecializeTypeString());
 
-			FString JointNodeName = Parser.GetBoneNodeUid(InNode);
+			FString JointNodeName = Parser.GetBoneNodeName(InNode);
 			UnrealNode->SetDisplayLabel(JointNodeName);
 
 			//Get the bind pose transform for this joint
@@ -403,6 +407,29 @@ namespace UE::Interchange::Private
 	{
 		ufbx_node* RootNode = Parser.Scene->root_node;
 		Parser.ElementIdToSceneNode.Reserve(Parser.Scene->nodes.count);
+
+		// Make unique names for nodes
+		for (const ufbx_node* Node : Parser.Scene->nodes)
+		{
+			FString BaseName = Parser.GetElementNameRaw(Node->element);
+
+			bool bUseNCL = false;
+
+			if (BaseName.IsEmpty())
+			{
+				if (Node->is_root)
+				{
+					// ufbx doesn't forcefully initialize root node name, so in case it's empty - set it
+					BaseName = TEXT("RootNode");
+				}
+				else
+				{
+					bUseNCL = true;
+				}
+			}
+
+			Parser.NodeNames.MakeUniqueName(Node->element, BaseName, bUseNCL);
+		}
 
 		SceneUtils::InitHierarchyRecursively(Parser, NodeContainer, *RootNode, nullptr);
 

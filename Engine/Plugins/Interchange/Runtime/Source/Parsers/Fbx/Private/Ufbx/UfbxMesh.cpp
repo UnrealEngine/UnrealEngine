@@ -276,14 +276,14 @@ namespace UE::Interchange::Private
 
 			for (ufbx_blend_deformer* Deformer : Mesh->blend_deformers)
 			{
-				const FString MorphTargetName = Parser.GetElementNameDeduplicated(Deformer->element);
+				const FString MorphTargetName = Parser.GetElementName(Deformer->element);
 				for (int32 ChannelIndex = 0; ChannelIndex < Deformer->channels.count; ++ChannelIndex)
 				{
 					const ufbx_blend_channel* Channel = Deformer->channels[ChannelIndex];
 
 					const int32 CurrentChannelMorphTargetCount = Channel->keyframes.count;
 
-					FString ChannelName = Parser.GetElementNameDeduplicated(Channel->element);
+					FString ChannelName = Parser.GetElementName(Channel->element);
 					// Maya adds the name of the MorphTarget and an underscore to the front of the channel name, so remove it
 					if (ChannelName.StartsWith(MorphTargetName) && (ChannelName.Compare(MorphTargetName, ESearchCase::IgnoreCase) != 0))
 					{
@@ -296,7 +296,7 @@ namespace UE::Interchange::Private
 						const ufbx_blend_shape* Shape = Keyframe.shape;
 
 						FString ShapeName = CurrentChannelMorphTargetCount > 1
-							? Parser.GetElementNameDeduplicated(Shape->element)
+							? Parser.GetElementName(Shape->element)
 							// Maya concatenates the number of the shape to the end of its name, so instead use the name of the channel
 							: ChannelName;
 
@@ -576,7 +576,7 @@ namespace UE::Interchange::Private
 					if (BoneNode && !SortedJoints.Find(BoneNode, BoneIndex))
 					{
 						BoneIndex = SortedJoints.Add(BoneNode);
-						FString JointNodeUniqueID = Parser.GetBoneNodeUid(*BoneNode);
+						FString JointNodeUniqueID = Parser.GetBoneNodeName(*BoneNode);
 						OutJointUniqueNames.Add(JointNodeUniqueID);
 					}
 

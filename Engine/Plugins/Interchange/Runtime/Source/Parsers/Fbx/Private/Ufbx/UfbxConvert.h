@@ -30,16 +30,6 @@ namespace Convert
 		FString UniqueID;
 	};
 
-	struct FNodeNameAndUid
-	{
-		// #ufbx_todo: currently replicates FBX SDK's behavior to name root node "RootNode".
-		//		But the root node doesn't have actual name, in fact. Also it might be better to name this node after the file name?
-		FNodeNameAndUid(FUfbxParser& Parser, UInterchangeSceneNode* ParentSceneNode, const ufbx_node& Node);
-
-		FString Label;
-		FString UniqueID;
-	};
-
 	inline FVector2d ConvertVec2(const ufbx_vec2& V)
 	{
 		return FVector2d(V.x, V.y);

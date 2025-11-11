@@ -177,7 +177,7 @@ namespace UE::Interchange::Private
 				continue;
 			}
 
-			FString MaterialLabel = Parser.GetMaterialLabel(*Material).ToString();
+			FString MaterialLabel = Parser.GetMaterialLabel(*Material);
 			
 			FString MaterialUid = Parser.GetMaterialUid(*Material);
 			UInterchangeMaterialInstanceNode* MaterialInstanceNode = CreateMaterialInstanceNode(NodeContainer, MaterialUid, MaterialLabel);
