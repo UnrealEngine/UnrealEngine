@@ -70,6 +70,7 @@ namespace UE::Interchange::Private
 	struct FRigidAnimationPayloadContext
 	{
 		// Transform animation curves array in the order Interchange accepts it - Tx, Ty, Tz, Rx, Ry, Rz, Sx, Sy, Sz
+		const ufbx_node* Node = nullptr;
 		const ufbx_anim_prop* TranslationProp = nullptr;
 		const ufbx_anim_prop* RotationProp = nullptr;
 		const ufbx_anim_prop* ScalingProp = nullptr;
