@@ -55,6 +55,9 @@ namespace PCGUtils
 		FString Name; // overriden name for the task, will take precedence over the node name if not empty
 		FCallTime CallTime;
 
+		// Store the number of tasks executed within this call.
+		int32 NumberOfTasks = 1;
+
 		TArray<FCallTreeInfo> Children;
 	};
 

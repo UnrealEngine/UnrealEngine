@@ -122,6 +122,7 @@ namespace PCGUtils
 		if (!Info.Children.IsEmpty())
 		{
 			Info.CallTime.OutputDataMemorySize = 0;
+			Info.NumberOfTasks = 0;
 		}
 
 		for (FCallTreeInfo& Child : Info.Children)
@@ -141,6 +142,8 @@ namespace PCGUtils
 			Info.CallTime.MaxExecutionFrameTime = FMath::Max(Info.CallTime.MaxExecutionFrameTime, Child.CallTime.MaxExecutionFrameTime);
 
 			Info.CallTime.OutputDataMemorySize += Child.CallTime.OutputDataMemorySize;
+
+			Info.NumberOfTasks += Child.NumberOfTasks;
 		}
 	}
 }
