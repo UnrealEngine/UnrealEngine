@@ -114,3 +114,5 @@ namespace Metasound
 		FMetasoundFrontendRegistryContainer::Get()->RegisterConversionNode(ConverterNodeKey, CatCast);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE 
