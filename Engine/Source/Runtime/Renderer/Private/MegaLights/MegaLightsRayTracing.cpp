@@ -8,9 +8,23 @@
 #include "Nanite/NaniteRayTracing.h"
 #include "BasePassRendering.h"
 
-static TAutoConsoleVariable<int32> CVarMegaLightsScreenTraces(
+static TAutoConsoleVariable<int32> CVarMegaLightsTraceCompactionThreadGroupSize(
+	TEXT("r.MegaLights.TraceCompaction.ThreadGroupSize"),
+	32,
+	TEXT("Size of the trace compaction threadgroup. Larger group is slower to compact, but cam make tracing faster due to improved coherency. Values: 8, 16, 32."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsVolumeTraceCompactionThreadGroupSize(
+	TEXT("r.MegaLights.Volume.TraceCompaction.ThreadGroupSize"),
+	8,
+	TEXT("Size of the volume trace compaction threadgroup. Larger group is slower to compact, but cam make tracing faster due to improved coherency. Values: 4, 8."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarMegaLightsScreenTraces(
 	TEXT("r.MegaLights.ScreenTraces"),
-	1,
+	true,
 	TEXT("Whether to use screen space tracing for shadow rays."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -328,6 +342,25 @@ namespace MegaLights
 			&& RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled;
 	}
 
+	uint32 GetTraceCompactionWaveOpSize(EShaderPlatform ShaderPlatform)
+	{
+		uint32 WaveOpWaveSize = 0;
+
+		if (MegaLights::UseWaveOps(ShaderPlatform))
+		{
+			// 64 wave size is preferred
+			if (GRHIMinimumWaveSize <= 64 && GRHIMaximumWaveSize >= 64)
+			{
+				WaveOpWaveSize = 64;
+			}
+			else if (GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32)
+			{
+				WaveOpWaveSize = 32;
+			}
+		}
+
+		return WaveOpWaveSize;
+	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FHairVoxelTraceParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
@@ -420,13 +453,25 @@ class FCompactLightSampleTracesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, UseHairScreenTraces)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static int32 GetGroupSize()
+	static uint32 GetThreadGroupSize(const uint32 RequestedSize)
 	{
-		return 16;
+		if (RequestedSize <= 8)
+		{
+			return 8;
+		}
+		else if (RequestedSize <= 16)
+		{
+			return 16;
+		}
+		else
+		{
+			return 32;
+		}
 	}
 
-	class FWaveOps : SHADER_PERMUTATION_BOOL("WAVE_OPS");
-	using FPermutationDomain = TShaderPermutationDomain<FWaveOps>;
+	class FThreadGroupSize : SHADER_PERMUTATION_SPARSE_INT("THREADGROUP_SIZE", 8, 16, 32);
+	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
+	using FPermutationDomain = TShaderPermutationDomain<FThreadGroupSize, FWaveOpWaveSize>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -436,12 +481,16 @@ class FCompactLightSampleTracesCS : public FGlobalShader
 	FORCENOINLINE static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FWaveOps>())
+		if (PermutationVector.Get<FWaveOpWaveSize>() > 0)
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		}
+
+		if (PermutationVector.Get<FWaveOpWaveSize>() == 32)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 		}
 	}
 };
@@ -461,13 +510,21 @@ class FVolumeCompactLightSampleTracesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, VolumeLightSampleRays)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static int32 GetGroupSize()
+	static uint32 GetThreadGroupSize(const uint32 RequestedSize)
 	{
-		return 8;
+		if (RequestedSize <= 4)
+		{
+			return 4;
+		}
+		else
+		{
+			return 8;
+		}
 	}
 
-	class FWaveOps : SHADER_PERMUTATION_BOOL("WAVE_OPS");
-	using FPermutationDomain = TShaderPermutationDomain<FWaveOps>;
+	class FThreadGroupSize : SHADER_PERMUTATION_SPARSE_INT("THREADGROUP_SIZE", 4, 8);
+	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
+	using FPermutationDomain = TShaderPermutationDomain<FThreadGroupSize, FWaveOpWaveSize>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -477,12 +534,16 @@ class FVolumeCompactLightSampleTracesCS : public FGlobalShader
 	FORCENOINLINE static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FWaveOps>())
+		if (PermutationVector.Get<FWaveOpWaveSize>() > 0)
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		}
+
+		if (PermutationVector.Get<FWaveOpWaveSize>() == 32)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 		}
 	}
 };
@@ -1271,19 +1332,19 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		PassParameters->CompactForScreenSpaceTraces = bCompactForScreenSpaceTraces ? 1 : 0;
 		PassParameters->UseHairScreenTraces = UseHairScreenTraces(InputType) ? 1 : 0;
 
-		const bool bWaveOps = MegaLights::UseWaveOps(View.GetShaderPlatform())
-			&& GRHIMinimumWaveSize <= 32
-			&& GRHIMaximumWaveSize >= 32;
+		const uint32 TraceCompactionThreadGroupSize = FCompactLightSampleTracesCS::GetThreadGroupSize(CVarMegaLightsTraceCompactionThreadGroupSize.GetValueOnRenderThread());
+		const uint32 WaveOpWaveSize = MegaLights::GetTraceCompactionWaveOpSize(View.GetShaderPlatform());
 
 		FCompactLightSampleTracesCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FCompactLightSampleTracesCS::FWaveOps>(bWaveOps);
+		PermutationVector.Set<FCompactLightSampleTracesCS::FThreadGroupSize>(TraceCompactionThreadGroupSize);
+		PermutationVector.Set<FCompactLightSampleTracesCS::FWaveOpWaveSize>(WaveOpWaveSize);
 		auto ComputeShader = View.ShaderMap->GetShader<FCompactLightSampleTracesCS>(PermutationVector);
 
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(MegaLightsParameters.SampleViewSize, FCompactLightSampleTracesCS::GetGroupSize());
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(MegaLightsParameters.SampleViewSize, TraceCompactionThreadGroupSize);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("CompactLightSampleTraces"),
+			RDG_EVENT_NAME("CompactLightSampleTraces WaveOpSize:%d", WaveOpWaveSize),
 			ComputeShader,
 			PassParameters,
 			GroupCount);
@@ -1342,19 +1403,19 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 		PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
 		PassParameters->VolumeLightSampleRays = VolumeLightSampleRays;
 
-		const bool bWaveOps = MegaLights::UseWaveOps(View.GetShaderPlatform())
-			&& GRHIMinimumWaveSize <= 32
-			&& GRHIMaximumWaveSize >= 32;
+		const uint32 TraceCompactionThreadGroupSize = FVolumeCompactLightSampleTracesCS::GetThreadGroupSize(CVarMegaLightsVolumeTraceCompactionThreadGroupSize.GetValueOnRenderThread());
+		const uint32 WaveOpWaveSize = MegaLights::GetTraceCompactionWaveOpSize(View.GetShaderPlatform());
 
 		FVolumeCompactLightSampleTracesCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FVolumeCompactLightSampleTracesCS::FWaveOps>(bWaveOps);
+		PermutationVector.Set<FVolumeCompactLightSampleTracesCS::FThreadGroupSize>(TraceCompactionThreadGroupSize);
+		PermutationVector.Set<FVolumeCompactLightSampleTracesCS::FWaveOpWaveSize>(WaveOpWaveSize);
 		auto ComputeShader = View.ShaderMap->GetShader<FVolumeCompactLightSampleTracesCS>(PermutationVector);
 
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(MegaLightsVolumeParameters.VolumeSampleViewSize, FVolumeCompactLightSampleTracesCS::GetGroupSize());
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(MegaLightsVolumeParameters.VolumeSampleViewSize, TraceCompactionThreadGroupSize);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("CompactVolumeLightSampleTraces"),
+			RDG_EVENT_NAME("CompactVolumeLightSampleTraces WaveOpSize:%d", WaveOpWaveSize),
 			ComputeShader,
 			PassParameters,
 			GroupCount);

@@ -68,16 +68,15 @@ uint UseHairScreenTraces;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
 
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	groupshared uint SharedGroupSum;
 #else
-	//@todo - ordered compaction for non-wave ops path
 	groupshared uint SharedTraceTexelAllocator;
 	groupshared uint SharedTraceTexels[THREADGROUP_SIZE * THREADGROUP_SIZE];
 #endif
 
-#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OPS
-	WAVESIZE(32)
+#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0
+	WAVESIZE(WAVE_OP_WAVE_SIZE)
 #endif
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void CompactLightSampleTracesCS(
@@ -88,7 +87,7 @@ void CompactLightSampleTracesCS(
 	const uint LinearThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
 
 	if (LinearThreadIndex == 0)
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	{
 		SharedGroupSum = 0;
 	}
@@ -100,13 +99,14 @@ void CompactLightSampleTracesCS(
 	GroupMemoryBarrierWithGroupSync();
 #endif
 
-	uint2 SampleCoord = DispatchThreadId.xy + SampleViewMin;
+	const uint2 ThreadOffset = ZOrder2D(LinearThreadIndex, log2(THREADGROUP_SIZE));
+	const uint2 SampleCoord = SampleViewMin + GroupId.xy * THREADGROUP_SIZE + ThreadOffset;
+
 	bool bTraceValid = false;
 	uint TraceTexelForThisThread = 0;
 
 	if (all(SampleCoord < SampleViewMin + SampleViewSize))
 	{
-		// #ml_todo: try to preserve z-order here for improved tracing coherency
 		FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
 
 		bool bAcceptTrace = !LightSampleRay.bCompleted;
@@ -120,7 +120,7 @@ void CompactLightSampleTracesCS(
 
 		if (bAcceptTrace)
 		{
-			#if WAVE_OPS
+			#if WAVE_OP_WAVE_SIZE > 0
 			{
 				bTraceValid = true;
 				TraceTexelForThisThread = PackTraceTexel(SampleCoord);
@@ -137,7 +137,7 @@ void CompactLightSampleTracesCS(
 
 	GroupMemoryBarrierWithGroupSync();
 
-	#if WAVE_OPS
+	#if WAVE_OP_WAVE_SIZE > 0
 	{
 		const uint LastLaneIndex = WaveGetLaneCount() - 1;
 		const uint LaneIndex = WaveGetLaneIndex();
@@ -146,6 +146,7 @@ void CompactLightSampleTracesCS(
 
 		if (LaneIndex == LastLaneIndex)
 		{
+			// This scrambles output order of per wave lists, but it doesn't seem to make things slower in practice
 			const uint ThisWaveSum = OffsetInWave + (bTraceValid ? 1 : 0);
 			InterlockedAdd(SharedGroupSum, ThisWaveSum, OffsetInGroup);
 		}
