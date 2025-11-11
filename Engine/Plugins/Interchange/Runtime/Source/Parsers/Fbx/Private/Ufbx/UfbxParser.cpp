@@ -88,6 +88,11 @@ FString FUfbxParser::GetNodeUid(const ufbx_node& Node) const
 	// #ufbx_todo: check that element_id is enough
 	// reference FBX parser's uses UE::Interchange::Private::FFbxHelper::GetFbxNodeHierarchyName to create NodeUid
 
+	if (FString* Found = NodeToUid.Find(&Node))
+	{
+		return *Found;
+	}
+
 	FString NodeUid = GetElementNameDeduplicated(Node.element);
 	
 	if (Node.parent)
@@ -98,9 +103,13 @@ FString FUfbxParser::GetNodeUid(const ufbx_node& Node) const
 		{
 			const UInterchangeSceneNode* ParentSceneNode = *ParentSceneNodeFound;
 	
-			return ParentSceneNode->GetUniqueID()+TEXT(".")+NodeUid;
+			NodeUid = ParentSceneNode->GetUniqueID()+TEXT(".")+NodeUid;
 		}
 	}
+
+	NodeToUid.Add(&Node, NodeUid);
+	UidToNode.Add(NodeUid, &Node);
+
 	return NodeUid;
 }
 
@@ -214,8 +223,11 @@ void FUfbxParser::SetResultContainer(UInterchangeResultsContainer* Result)
 
 void FUfbxParser::Reset()
 {
+	UidToNode.Reset();
+	NodeToUid.Reset();
 	NameToElement.Reset();
 	ElementToName.Reset();
+
 
 	ElementIdToSceneNode.Reset();
 

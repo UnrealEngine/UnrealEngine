@@ -29,6 +29,33 @@ namespace UE::Interchange::Private
 			return Keys[KeyIndex].value;
 		};
 
+		inline FVector ConvertValue(const ufbx_vec3& V)
+		{
+			return Convert::ConvertVec3(V);
+		}
+
+		inline FQuat ConvertValue(const ufbx_quat& V)
+		{
+			return Convert::ConvertQuat(V);
+		}
+
+		// Get inverval where the values are actually animated
+		template<typename ValueList, typename Value>
+		void UpdateAnimationInterval(TInterval<double>& Interval, const ValueList& Keys, const bool& IsConstant, const Value& Reference)
+		{
+			if (!IsConstant 
+				|| (Keys.count > 0 
+					&& !ConvertValue(Keys[0].value).Equals(
+						ConvertValue(Reference), UE_SMALL_NUMBER)))
+			{
+				if (Keys.count > 1)
+				{
+					Interval.Include(Keys[0].time);
+					Interval.Include(Keys[Keys.count-1].time);
+				}
+			}
+		}
+
 		// inspired by UE::Interchange::Private::ImportCurve - Engine/Plugins/Interchange/Runtime/Source/Parsers/Fbx/Private/FbxAnimation.cpp
 		void ConvertCurve(const ufbx_anim_curve& SourceFloatCurves, const float ScaleValue, TArray<FInterchangeCurveKey>& DestinationFloatCurve)
 		{
@@ -489,7 +516,7 @@ namespace UE::Interchange::Private
 
 			FString DisplayString = Convert::ToUnrealString(Stack->name);
 
-			auto GetTrackNode = [&](FString SkeletonRootNodeUid)
+			auto GetTrackNode = [&](FString SkeletonRootNodeUid, TInterval<double> AnimInterval=TInterval<double>())
 			{
 				UInterchangeSkeletalAnimationTrackNode*& SkeletalAnimationTrackNode = TrackNodePerSkeletonRoot.FindOrAdd(SkeletonRootNodeUid);
 				if (!SkeletalAnimationTrackNode)
@@ -502,14 +529,29 @@ namespace UE::Interchange::Private
 					SkeletalAnimationTrackNode->SetCustomAnimationSampleRate(Parser.Scene->settings.frames_per_second);
 
 					SkeletalAnimationTrackNode->SetCustomSkeletonNodeUid(SkeletonRootNodeUid);
-				
-					SkeletalAnimationTrackNode->SetCustomAnimationStartTime(Stack->anim->time_begin);
-					SkeletalAnimationTrackNode->SetCustomAnimationStopTime(Stack->anim->time_end);
 
 					SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStartTime(Stack->time_begin);
 					SkeletalAnimationTrackNode->SetCustomSourceTimelineAnimationStopTime(Stack->time_end);
 					NodeContainer.AddNode(SkeletalAnimationTrackNode);
 				}
+
+				double CustomAnimationStartTime;
+				double CustomAnimationStopTime;
+				if (SkeletalAnimationTrackNode->GetCustomAnimationStartTime(CustomAnimationStartTime))
+				{
+					AnimInterval.Include(CustomAnimationStartTime);
+				}
+				if (SkeletalAnimationTrackNode->GetCustomAnimationStopTime(CustomAnimationStopTime))
+				{
+					AnimInterval.Include(CustomAnimationStopTime);
+				}
+
+				if (AnimInterval.IsValid())
+				{
+					SkeletalAnimationTrackNode->SetCustomAnimationStartTime(AnimInterval.Min);
+					SkeletalAnimationTrackNode->SetCustomAnimationStopTime(AnimInterval.Max);
+				}
+
 				return SkeletalAnimationTrackNode;
 			};
 
@@ -527,19 +569,26 @@ namespace UE::Interchange::Private
 				{
 					FString NodeUid = Parser.GetNodeUid(*Node);
 
-					UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Scene.GetSkeletonRoot(Node));
+					TInterval<double> Interval;
+					AnimUtils::UpdateAnimationInterval(Interval, BakedNode.translation_keys, BakedNode.constant_translation, Node->local_transform.translation);
+					AnimUtils::UpdateAnimationInterval(Interval, BakedNode.rotation_keys, BakedNode.constant_rotation, Node->local_transform.rotation);
+					AnimUtils::UpdateAnimationInterval(Interval, BakedNode.scale_keys, BakedNode.constant_scale, Node->local_transform.scale);
 
-					// #ufbx_todo: Need check animated parents - whole subtree has to be animated too?
-					// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
-					// or maybe there's an option in ufbx baking that already does that?
+					if (Interval.IsValid())
+					{
+						UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Scene.GetSkeletonRoot(Node), Interval);
 
-					FString PayLoadKey = NodeUid + TEXT("_") + FString::FromInt(AnimStackIndex) + TEXT("_SkeletalAnimationPayloadKey");
+						// #ufbx_todo: Need check animated parents - whole subtree has to be animated too?
+						// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
+						// or maybe there's an option in ufbx baking that already does that?
 
-					Parser.PayloadContexts.Add(PayLoadKey, FSkeletalAnimationPayloadContext{NodeUid, AnimStackIndex, BakedNodeIndex, BakedAnim});
+						FString PayLoadKey = NodeUid + TEXT("_") + FString::FromInt(AnimStackIndex) + TEXT("_SkeletalAnimationPayloadKey");
 
-					SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(NodeUid, PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
+						Parser.PayloadContexts.Add(PayLoadKey, FSkeletalAnimationPayloadContext{NodeUid, AnimStackIndex, BakedNodeIndex, BakedAnim});
+
+						SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(NodeUid, PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
+					}
 				}
-
 			}
 
 			// Collect curves for other animated properties - morph, ..

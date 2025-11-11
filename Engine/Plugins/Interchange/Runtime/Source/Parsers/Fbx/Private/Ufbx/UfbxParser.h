@@ -288,5 +288,8 @@ namespace UE::Interchange::Private
 		mutable TMap<FString, const ufbx_element*> NameToElement;
 		mutable TMap<const ufbx_element*, FString> ElementToName;
 
+		mutable TMap<FString, const ufbx_node*> UidToNode;
+		mutable TMap<const ufbx_node*, FString> NodeToUid;
+
 	};
 }

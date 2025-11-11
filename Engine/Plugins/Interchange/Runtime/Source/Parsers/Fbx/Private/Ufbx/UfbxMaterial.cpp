@@ -104,17 +104,30 @@ namespace UE::Interchange::Private
 
 		const UInterchangeTexture2DNode* CreateTexture2DNode(const ufbx_texture& Texture)
 		{
+			if (Texture.type != UFBX_TEXTURE_FILE)
+			{
+				return nullptr;
+			}
 			const FString TextureFilename = FindTextureFile(Texture);
 			if (TextureFilename.IsEmpty() || !FPaths::FileExists(TextureFilename))
 			{
-				if (!GIsAutomationTesting)
+				// Texture might be embedded
+				if (Texture.content.data && Texture.content.size > 0)
 				{
-					UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
-					Message->TextureName = TextureFilename;
-					Message->MaterialName = MaterialInstance.GetDisplayLabel();
+#if WITH_ENGINE
+					Parser.PayloadContexts.Add(TextureFilename, FPayloadContext(FPayloadContext::Element, Texture.element_id));
+#endif
 				}
-
-				return nullptr;
+				else 
+				{
+					if (!GIsAutomationTesting)
+					{
+						UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
+						Message->TextureName = TextureFilename;
+						Message->MaterialName = MaterialInstance.GetDisplayLabel();
+					}
+					return nullptr;
+				}
 			}
 			return CreateTexture2DNode(TextureFilename);
 		}
