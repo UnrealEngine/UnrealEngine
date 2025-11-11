@@ -12,7 +12,8 @@ public class VerseCompiler : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
-				"Core",
+				// TODO: Core integration is causing crashes on Mac. #jira SOL-8743
+				// "Core",
 				"uLangCore",
 				"uLangJSON"
 			}
