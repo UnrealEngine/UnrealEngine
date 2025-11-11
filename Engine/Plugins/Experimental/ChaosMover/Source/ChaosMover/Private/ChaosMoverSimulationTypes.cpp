@@ -20,6 +20,7 @@ void FChaosMoverSimulationDefaultInputs::Reset()
 	PhysicsObject = nullptr;
 	OwningActor = nullptr;
 	World = nullptr;
+	AsyncNetworkPhysicsComponent = nullptr;
 	CollisionChannel = ECC_Pawn;
 }
 

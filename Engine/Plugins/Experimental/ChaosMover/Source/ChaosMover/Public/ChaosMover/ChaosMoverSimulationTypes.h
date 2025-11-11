@@ -12,8 +12,6 @@
 
 #include "ChaosMoverSimulationTypes.generated.h"
 
-#define UE_API CHAOSMOVER_API
-
 namespace Chaos
 {
 	class FPBDJointSettings;
@@ -21,6 +19,7 @@ namespace Chaos
 }
 
 struct FConstraintProfileProperties;
+class FAsyncNetworkPhysicsComponent;
 class UChaosMoverSimulation;
 class UBaseMovementMode;
 
@@ -109,13 +108,13 @@ struct FChaosMovementBasis : public FMoverDataStructBase
 	GENERATED_BODY()
 
 	// Implementation of FMoverDataStructBase
-	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-	UE_API virtual FMoverDataStructBase* Clone() const override;
-	UE_API virtual UScriptStruct* GetScriptStruct() const override;
-	UE_API virtual void ToString(FAnsiStringBuilderBase& Out) const override;
-	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
-	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
-	UE_API virtual void Merge(const FMoverDataStructBase& From) override;
+	CHAOSMOVER_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	CHAOSMOVER_API virtual FMoverDataStructBase* Clone() const override;
+	CHAOSMOVER_API virtual UScriptStruct* GetScriptStruct() const override;
+	CHAOSMOVER_API virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	CHAOSMOVER_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	CHAOSMOVER_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	CHAOSMOVER_API virtual void Merge(const FMoverDataStructBase& From) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = ChaosMover)
 	FVector BasisLocation = FVector::ZeroVector;
@@ -135,7 +134,7 @@ struct FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase
 		Reset();
 	}
 
-	UE_API void Reset();
+	CHAOSMOVER_API void Reset();
 
 	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
 	virtual FMoverDataStructBase* Clone() const override
@@ -169,6 +168,7 @@ struct FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase
 	Chaos::FPhysicsObjectHandle PhysicsObject;
 	AActor* OwningActor;
 	UWorld* World;
+	FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	float PhysicsObjectGravity;
@@ -291,6 +291,19 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 		return FStanceModifiedEventData::StaticStruct();
 	}
 
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FStanceModifiedEventData& TypedOther = static_cast<const FStanceModifiedEventData&>(Other);
+			return (OldStance == TypedOther.OldStance) && (NewStance == TypedOther.NewStance);
+		}
+		else
+		{
+			return false;
+		}
+	}
+
 	EStanceMode OldStance = EStanceMode::Invalid;
 	EStanceMode NewStance = EStanceMode::Invalid;
 };
@@ -311,6 +324,19 @@ struct FStanceModifierModeChangedEventData : public FMoverSimulationEventData
 	virtual UScriptStruct* GetScriptStruct() const override
 	{
 		return FStanceModifierModeChangedEventData::StaticStruct();
+	}
+
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FStanceModifierModeChangedEventData& TypedOther = static_cast<const FStanceModifierModeChangedEventData&>(Other);
+			return (OldMode == TypedOther.OldMode) && (NewMode == TypedOther.NewMode);
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	FName OldMode = NAME_None;
@@ -402,18 +428,18 @@ struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	UE_API FAsyncLocalOnlyInstantMovementEffect() {}
+	CHAOSMOVER_API FAsyncLocalOnlyInstantMovementEffect() {}
 	virtual ~FAsyncLocalOnlyInstantMovementEffect() = default;
 
 	FName OptionalName;
 	// Async Function executed in ApplyMovementEffect_Async (only locally)
 	TFunction<bool(FApplyMovementEffectParams_Async&, FMoverSyncState&)> AsyncFunction;
 
-	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
-	UE_API virtual FInstantMovementEffect* Clone() const override;
-	UE_API virtual void NetSerialize(FArchive& Ar) override;
-	UE_API virtual UScriptStruct* GetScriptStruct() const override;
-	UE_API virtual FString ToSimpleString() const override;
+	CHAOSMOVER_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	CHAOSMOVER_API virtual FInstantMovementEffect* Clone() const override;
+	CHAOSMOVER_API virtual void NetSerialize(FArchive& Ar) override;
+	CHAOSMOVER_API virtual UScriptStruct* GetScriptStruct() const override;
+	CHAOSMOVER_API virtual FString ToSimpleString() const override;
 };
 
 // This instant movement effect is ChaosMover only and teleport to a location without any checks whatsoever, this is meant for debugging only
@@ -422,18 +448,16 @@ struct FDebugTeleportToInstantMovementEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	UE_API FDebugTeleportToInstantMovementEffect() {}
+	CHAOSMOVER_API FDebugTeleportToInstantMovementEffect() {}
 	virtual ~FDebugTeleportToInstantMovementEffect() {}
 
 	// A component can be set to MAX_FLT to signify "keep that current component unchanged"
 	FVector TeleportLocation = FVector(MAX_FLT, MAX_FLT, MAX_FLT);
 	FRotator TeleportRotation = FRotator(MAX_FLT, MAX_FLT, MAX_FLT);
 
-	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
-	UE_API virtual FInstantMovementEffect* Clone() const override;
-	UE_API virtual void NetSerialize(FArchive& Ar) override;
-	UE_API virtual UScriptStruct* GetScriptStruct() const override;
-	UE_API virtual FString ToSimpleString() const override;
+	CHAOSMOVER_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	CHAOSMOVER_API virtual FInstantMovementEffect* Clone() const override;
+	CHAOSMOVER_API virtual void NetSerialize(FArchive& Ar) override;
+	CHAOSMOVER_API virtual UScriptStruct* GetScriptStruct() const override;
+	CHAOSMOVER_API virtual FString ToSimpleString() const override;
 };
-
-#undef UE_API

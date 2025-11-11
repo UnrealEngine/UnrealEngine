@@ -57,7 +57,6 @@ public:
 	// Queue a scheduled instant movement effect
 	CHAOSMOVER_API void QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack = true);
 
-public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false", DisplayName = "Queue Movement Modifier"))
 	CHAOSMOVER_API FMovementModifierHandle K2_QueueMovementModifier(UPARAM(DisplayName = "Movement Modifier") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueMovementModifier);
@@ -216,9 +215,16 @@ protected:
 	UWorld* World = nullptr;
 
 private:
+	void UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+
 	FMoverInputCmdContext NetInputCmd;
 	FMoverSyncState NetSyncState;
+
+	// Events from this simulation update
 	TArray<TSharedPtr<FMoverSimulationEventData>> Events;
+
+	// Events that have been sent to GT but are still within the resimulation window
+	TArray<TSharedPtr<FMoverSimulationEventData>> ProcessedEvents;
 
 	bool bInputCmdOverridden = false;
 	bool bSyncStateOverridden = false;

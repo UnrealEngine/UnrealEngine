@@ -31,6 +31,7 @@
 #include "MoverSimulationTypes.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
 #include "UObject/UObjectGlobals.h"
@@ -837,7 +838,60 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 
 	CurrentSyncState = OutputData.SyncState;
 
-	// Extract the events into the output data and clear
+	// Extract the events into the output data
+	UpdateEvents(TimeStep, OutputData);
+}
+
+void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
+{
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	{
+		// If networking is enabled then we can resimulate and potentially fire the same event
+		// multiple times. To avoid this we maintain a list of processed events and if the same
+		// event is generated at the same time then remove it
+		if (SimInputs->AsyncNetworkPhysicsComponent && !SimInputs->AsyncNetworkPhysicsComponent->IsServer())
+		{
+			// Clear events that are outside of the resimulation window
+			const int32 LastReceivedServerFrame = SimInputs->AsyncNetworkPhysicsComponent->GetLastReceivedServerFrame();
+			if (LastReceivedServerFrame > 0)
+			{
+				ProcessedEvents.RemoveAllSwap([&LastReceivedServerFrame](const TSharedPtr<FMoverSimulationEventData> Event) {
+					return Event->Context.ServerFrame <= LastReceivedServerFrame;
+					});
+			}
+
+			if (TimeStep.bIsResimulating)
+			{
+				// Remove events that have already been processed in the main update
+
+				Events.RemoveAll([this](const TSharedPtr<FMoverSimulationEventData> Event) {
+					const int32 AllowedDiff = UE::ChaosMover::CVars::FrameDifferenceLeniencyForEventTimeComparison;
+					for (TSharedPtr<FMoverSimulationEventData>& ProcessedEvent : ProcessedEvents)
+					{
+						if (const FMoverSimulationEventData* ProcessedEventPtr = ProcessedEvent.Get())
+						{
+							if (Event->IsEqual(*ProcessedEventPtr, AllowedDiff))
+							{
+								return true;
+							}
+						}
+						
+					}
+					return false;
+					});
+			}
+			else
+			{
+				// Add new events to the processed list
+				for (TSharedPtr<FMoverSimulationEventData>& Event : Events)
+				{
+					ProcessedEvents.Add(Event);
+				}
+			}
+		}
+	}
+
+	// Extract events into output data
 	OutputData.Events = Events;
 	Events.Empty();
 }

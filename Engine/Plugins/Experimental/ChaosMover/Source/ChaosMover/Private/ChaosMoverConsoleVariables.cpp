@@ -39,6 +39,11 @@ namespace UE::ChaosMover
 		FAutoConsoleVariableRef CVarChaosMoverInstantMovementEffectIDHistorySize(TEXT("ChaosMover.Networking.InstantMovementEffectIDHistorySize"),
 			InstantMovementEffectIDHistorySize, TEXT("Number of past frames for which we keep the last seen instant movement effect IDs, to avoid duplicate processing of events when input is repeated\n"));
 
+		int32 FrameDifferenceLeniencyForEventTimeComparison = 1;
+		FAutoConsoleVariableRef CVarChaosMoverFrameDifferenceLeniencyForEventTimeComparison(TEXT("ChaosMover.Networking.FrameDifferenceLeniencyForEventTimeComparison"),
+			FrameDifferenceLeniencyForEventTimeComparison, TEXT("Within this number of frames events are considered to be at the same time and will not trigger multiple times.\n"));
+
+
 		static FAutoConsoleCommandWithWorld TeleportOnlyClientCommand
 		(
 			TEXT("ChaosMover.Debug.TeleportClientOnly"),

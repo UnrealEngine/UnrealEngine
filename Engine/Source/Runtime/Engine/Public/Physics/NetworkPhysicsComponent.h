@@ -1927,6 +1927,9 @@ public:
 	// Enable RewindData history caching and return the history size
 	const int32 SetupRewindData();
 
+	// Get the frame number of the last server update
+	ENGINE_API int32 GetLastReceivedServerFrame() const;
+
 private:
 	// Initialize, bind delegates etc.
 	void OnInitialize_Internal();

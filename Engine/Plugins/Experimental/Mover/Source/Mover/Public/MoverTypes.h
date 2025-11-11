@@ -94,6 +94,10 @@ struct FMoverEventContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	double EventTimeMs = -1.0;
 
+	// Server frame that this event occurred
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	int32 ServerFrame = -1;
+
 	// Did this event occur while resimulating a past sim frame?
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	uint8 bIsDuringResimulation : 1 = 0;

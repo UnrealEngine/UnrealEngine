@@ -87,23 +87,6 @@ namespace UE::Mover
 		CurrentIndex = (CurrentIndex + 1) % 2;
 		Data[CurrentIndex] = { InTimeStep, InData };
 
-		// When we're resimulating we can be adding data that is at an earlier time to
-		// the currently stored data, so fix up if necessary
-		if (InTimeStep.bIsResimulating)
-		{
-			// Remove previous result if it is ahead in time of this latest result
-			const uint8 PrevIndex = (CurrentIndex + 1) % 2;
-			if (Data[PrevIndex].TimeStep.BaseSimTimeMs > InTimeStep.BaseSimTimeMs)
-			{
-				Data[PrevIndex] = Data[CurrentIndex];
-			}
-
-			// If resimulating find any events stored after the time step and remove
-			Events.RemoveAll([&InTimeStep](const TSharedPtr<FMoverSimulationEventData> Event) {
-				return !Event.IsValid() || (Event->Context.EventTimeMs >= InTimeStep.BaseSimTimeMs);
-				});
-		}
-
 		// Transfer events to local Events array
 		for (TSharedPtr<FMoverSimulationEventData>& Event : Data[CurrentIndex].SimOutputData.Events)
 		{

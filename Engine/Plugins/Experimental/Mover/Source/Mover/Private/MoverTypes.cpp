@@ -42,6 +42,7 @@ FMoverEventContext::FMoverEventContext()
 
 FMoverEventContext::FMoverEventContext(const FMoverTimeStep& InEventTime)
 	: EventTimeMs(InEventTime.BaseSimTimeMs)
+	, ServerFrame(InEventTime.ServerFrame)
 	, bIsDuringResimulation(InEventTime.bIsResimulating)
 {
 }

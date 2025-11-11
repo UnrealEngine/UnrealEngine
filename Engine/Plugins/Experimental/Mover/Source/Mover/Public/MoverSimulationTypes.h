@@ -552,6 +552,13 @@ struct FMoverSimulationEventData
 		EventProcessedCallback = Callback;
 	}
 
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const
+	{
+		return (GetScriptStruct() == Other.GetScriptStruct()) &&
+			(Context.ServerFrame <= Other.Context.ServerFrame + ServerFrameDiffTolerance) &&
+			(Context.ServerFrame >= Other.Context.ServerFrame - ServerFrameDiffTolerance);
+	}
+
 private:
 	// This callback is fired when the event is processed on the game thread
 	// This is called before and in addition to any type based handling
@@ -579,6 +586,19 @@ struct FMovementModeChangedEventData : public FMoverSimulationEventData
 		return FMovementModeChangedEventData::StaticStruct();
 	}
 
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FMovementModeChangedEventData& TypedOther = static_cast<const FMovementModeChangedEventData&>(Other);
+			return (PreviousModeName == TypedOther.PreviousModeName) && (NewModeName == TypedOther.NewModeName);
+		}
+		else
+		{
+			return false;
+		}
+	}
+
 	FName PreviousModeName = NAME_None;
 	FName NewModeName = NAME_None;
 };
@@ -601,6 +621,20 @@ struct FTeleportSucceededEventData : public FMoverSimulationEventData
 	virtual UScriptStruct* GetScriptStruct() const override
 	{
 		return FTeleportSucceededEventData::StaticStruct();
+	}
+
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FTeleportSucceededEventData& TypedOther = static_cast<const FTeleportSucceededEventData&>(Other);
+			return FromLocation.Equals(TypedOther.FromLocation) && FromRotation.Equals(TypedOther.FromRotation) &&
+				ToLocation.Equals(TypedOther.ToLocation) && ToRotation.Equals(TypedOther.ToRotation);
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	FVector FromLocation;
@@ -634,6 +668,20 @@ struct FTeleportFailedEventData : public FMoverSimulationEventData
 	virtual UScriptStruct* GetScriptStruct() const override
 	{
 		return FTeleportFailedEventData::StaticStruct();
+	}
+
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FTeleportFailedEventData& TypedOther = static_cast<const FTeleportFailedEventData&>(Other);
+			return FromLocation.Equals(TypedOther.FromLocation) && FromRotation.Equals(TypedOther.FromRotation) &&
+				ToLocation.Equals(TypedOther.ToLocation) && ToRotation.Equals(TypedOther.ToRotation);
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	FVector FromLocation;

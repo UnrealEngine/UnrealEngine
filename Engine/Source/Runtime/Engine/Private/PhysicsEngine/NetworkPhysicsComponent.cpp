@@ -2867,6 +2867,15 @@ const int32 FAsyncNetworkPhysicsComponent::SetupRewindData()
 	return NumFrames;
 }
 
+int32 FAsyncNetworkPhysicsComponent::GetLastReceivedServerFrame() const
+{
+	if (StateHistory)
+	{
+		return StateHistory->GetLatestFrame();
+	}
+	return -1;
+}
+
 namespace UE::NetworkPhysicsUtils
 {
 	int32 GetUpcomingServerFrame_External(UWorld* World)
