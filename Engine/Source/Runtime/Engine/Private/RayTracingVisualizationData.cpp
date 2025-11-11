@@ -163,7 +163,7 @@ bool FRayTracingVisualizationData::HasOverrides() const
 FName FRayTracingVisualizationData::ApplyOverrides(const FName& InModeName) const
 {
 	check(IsInParallelRenderingThread());
-	return GRayTracingVisualizeMode != NAME_None ? GRayTracingVisualizeMode : InModeName;
+	return HasOverrides() ? GRayTracingVisualizeMode : InModeName;
 }
 
 void FRayTracingVisualizationData::ConfigureConsoleCommand()
