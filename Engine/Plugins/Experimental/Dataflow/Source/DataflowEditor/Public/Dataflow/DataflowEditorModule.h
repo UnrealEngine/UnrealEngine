@@ -26,6 +26,7 @@ public:
 private:
 
 	TSharedPtr<FDataflowSNodeFactory> DataflowSNodeFactory;
+	FDelegateHandle AssetViewExtraStateGeneratorHandle;
 
 };
 
