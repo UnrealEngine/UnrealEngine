@@ -317,8 +317,6 @@ namespace UE::RHI::GPUProfiler
 
 	class FEventStream
 	{
-		friend struct FEventSink;
-
 	private:
 		struct FChunk
 		{
@@ -326,6 +324,7 @@ namespace UE::RHI::GPUProfiler
 			{
 				FChunk* Next = nullptr;
 				uint32 Num = 0;
+				uint32 Iter = 0;
 
 			#if WITH_RHI_BREADCRUMBS
 				FRHIBreadcrumbAllocatorArray BreadcrumbAllocators;
@@ -471,59 +470,12 @@ namespace UE::RHI::GPUProfiler
 			Other.Current = nullptr;
 			Other.First = nullptr;
 		}
-	};
 
-	struct FEventSink
-	{
-	protected:
-		struct FIterator
-		{
-			friend FEventSink;
+	private:
+		friend struct FGPUProfiler;
 
-		private:
-			TSharedRef<FEventStream> Stream;
-
-			FEventStream::FChunk* Current;
-			uint32 Index = 0;
-
-		public:
-			FIterator(TSharedRef<FEventStream> const& Stream)
-				: Stream(Stream)
-				, Current(Stream->First)
-			{}
-
-			FEvent const* Peek() const
-			{
-				return Current ? Current->GetElement(Index) : nullptr;
-			}
-
-			FEvent const* Pop()
-			{
-				FEvent const* Result = Peek();
-				if (Result)
-				{
-					++Index;
-
-					while (Current && Index >= Current->Header.Num)
-					{
-						Current = Current->Header.Next;
-						Index = 0;
-					}
-				}
-
-				return Result;
-			}
-		};
-
-		RHI_API FEventSink();
-		RHI_API ~FEventSink();
-
-		FEventSink(FEventSink const&) = delete;
-		FEventSink(FEventSink&&) = delete;
-
-	public:
-		virtual void ProcessStreams(TConstArrayView<TSharedRef<FEventStream>> EventStreams) = 0;
-		virtual void InitializeQueues(TConstArrayView<FQueue> Queues) = 0;
+		FEvent const* Peek() const;
+		void Pop();
 	};
 
 	RHI_API void ProcessEvents(TArrayView<FEventStream> EventStreams);
