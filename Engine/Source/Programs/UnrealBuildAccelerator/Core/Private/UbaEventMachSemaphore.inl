@@ -8,10 +8,10 @@
 
 namespace uba
 {
-	class EventMacSemaphore
+	class EventMachSemaphore
 	{
 	public:
-		~EventMacSemaphore()
+		~EventMachSemaphore()
 		{
 			Destroy();
 		}

@@ -3,7 +3,7 @@
 #pragma once
 
 // Use native mach semaphores for IPC.
-#define UBA_USE_NATIVE_MAC_SEMAPHORES PLATFORM_MAC
+#define UBA_USE_NATIVE_MAC_SEMAPHORES 0//PLATFORM_MAC
 
 // Experimental. Testing to use file mappings that are backed by files to reduce page file pressure
 #define UBA_ENABLE_ON_DISK_FILE_MAPPINGS 0

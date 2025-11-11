@@ -250,7 +250,7 @@ namespace uba
 		EventResetType GetResetType() { return m_resetType; }
 
 		// Must be first!
-		EventPThread* next;
+		EventPThread* next = nullptr;
 
 	private:
 		enum TriggerType : u8 { TriggerType_None, TriggerType_One, TriggerType_All };

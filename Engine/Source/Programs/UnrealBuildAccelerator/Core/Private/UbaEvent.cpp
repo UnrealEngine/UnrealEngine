@@ -10,13 +10,20 @@
 
 #include "UbaEventPThread.inl"
 #include "UbaEventMachSemaphore.inl"
+#include "UbaEventDispatchSemaphore.inl"
 #include "UbaEventPosixSemaphore.inl"
 #include "UbaEventWin32.inl"
 
 namespace uba
 {
-	#if !PLATFORM_WINDOWS
+	#if UBA_USE_NATIVE_MAC_SEMAPHORES
+	using EventImpl = EventDispatchSemaphore;
+	using SharedEventSemaphoreImpl = EventMachSemaphore;
+	using SharedEventImpl = EventPThread;
+	#elif !PLATFORM_WINDOWS
 	using EventImpl = EventPThread;
+	using SharedEventSemaphoreImpl = EventPosixSemaphore;
+	using SharedEventImpl = EventPThread;
 	#else
 	using EventImpl = EventWin32;
 	#endif
@@ -115,17 +122,11 @@ namespace uba
 
 #if !PLATFORM_WINDOWS
 
-	#if UBA_USE_NATIVE_MAC_SEMAPHORES
-	using SharedEventImpl = EventMacSemaphore;
-	#else
-	using SharedEventImpl = EventPosixSemaphore;
-	#endif
-
 	SharedEvent::SharedEvent()
 	{
 		*((u8*)m_data) = 0;
-		static_assert(sizeof(m_data) >= sizeof(EventImpl));
 		static_assert(sizeof(m_data) >= sizeof(SharedEventImpl));
+		static_assert(sizeof(m_data) >= sizeof(SharedEventSemaphoreImpl));
 	}
 
 	SharedEvent::~SharedEvent()
@@ -136,18 +137,18 @@ namespace uba
 	bool SharedEvent::Create(EventResetType resetType)//, bool shared)
 	{
 		UBA_ASSERT(*((u8*)m_data) == 0);
-		new (m_data) EventImpl();
+		new (m_data) SharedEventImpl();
 		UBA_ASSERT(*((u8*)m_data) == 0);
 		*((u8*)m_data) = 1;
-		return ((EventImpl&)m_data).Create(resetType, true);
+		return ((SharedEventImpl&)m_data).Create(resetType, true);
 	}
 
 	bool SharedEvent::Create(StringView name, bool isOwner)
 	{
 		UBA_ASSERT(*((u8*)m_data) == 0);
-		new (m_data) SharedEventImpl();
+		new (m_data) SharedEventSemaphoreImpl();
 		*((u8*)m_data) = 2;
-		return ((SharedEventImpl&)m_data).Create(name, isOwner);
+		return ((SharedEventSemaphoreImpl&)m_data).Create(name, isOwner);
 	}
 
 	void SharedEvent::Destroy()
@@ -157,13 +158,13 @@ namespace uba
 
 		if (IsSemaphore())
 		{
-			((SharedEventImpl&)m_data).Destroy();
-			((SharedEventImpl&)m_data).~SharedEventImpl();
+			((SharedEventSemaphoreImpl&)m_data).Destroy();
+			((SharedEventSemaphoreImpl&)m_data).~SharedEventSemaphoreImpl();
 		}
 		else
 		{
-			((EventImpl&)m_data).Destroy();
-			((EventImpl&)m_data).~EventImpl();
+			((SharedEventImpl&)m_data).Destroy();
+			((SharedEventImpl&)m_data).~SharedEventImpl();
 		}
 		*((u8*)m_data) = 0;
 	}
@@ -174,9 +175,9 @@ namespace uba
 			return;
 
 		if (IsSemaphore())
-			((SharedEventImpl&)m_data).Set();
+			((SharedEventSemaphoreImpl&)m_data).Set();
 		else
-			((EventImpl&)m_data).Set();
+			((SharedEventImpl&)m_data).Set();
 	}
 
 	bool SharedEvent::IsSet(u32 timeOutMs)
@@ -185,9 +186,9 @@ namespace uba
 			return false;
 
 		if (IsSemaphore())
-			return ((SharedEventImpl&)m_data).IsSet(timeOutMs);
+			return ((SharedEventSemaphoreImpl&)m_data).IsSet(timeOutMs);
 		else
-			return ((EventImpl&)m_data).IsSet(timeOutMs);
+			return ((SharedEventImpl&)m_data).IsSet(timeOutMs);
 	}
 
 	bool SharedEvent::IsSemaphore()
@@ -198,7 +199,7 @@ namespace uba
 	void SharedEvent::ToString(StringBufferBase& out)
 	{
 		UBA_ASSERT(IsSemaphore());
-		((SharedEventImpl&)m_data).ToString(out);
+		((SharedEventSemaphoreImpl&)m_data).ToString(out);
 	}
 
 #endif
