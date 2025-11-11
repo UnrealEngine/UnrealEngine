@@ -1719,6 +1719,7 @@ namespace Jupiter.Controllers
 					catch (BlobNotFoundException)
 					{
 						// if the metadata doesn't exist we can not display it
+						_logger.LogWarning("Blob {Blob} is a block but unable to fetch the CAS object {CASBlob} thus unable to return it", blockId, metadataHash);
 					}
 				});
 			}
