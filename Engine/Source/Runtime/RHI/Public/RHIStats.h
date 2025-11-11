@@ -74,10 +74,12 @@ extern RHI_API int32 GNumPrimitivesDrawnRHI[MAX_NUM_GPUS];
 
 struct FRHIDrawStatsCategory
 {
-	RHI_API FRHIDrawStatsCategory();
 	RHI_API FRHIDrawStatsCategory(FName InName);
 
+#if (RHI_NEW_GPU_PROFILER == 0)
+	RHI_API FRHIDrawStatsCategory();
 	bool ShouldCountDraws() const { return Index != -1; }
+#endif
 
 	FName  const Name;
 	uint32 const Index;
@@ -99,10 +101,17 @@ struct FRHIDrawStatsCategory
 	RHI_API static FManager& GetManager();
 };
 
-// RHI counter stats.
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("DrawPrimitive calls"), STAT_RHIDrawPrimitiveCalls, STATGROUP_RHI, RHI_API);
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Triangles drawn"), STAT_RHITriangles, STATGROUP_RHI, RHI_API);
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Lines drawn"), STAT_RHILines, STATGROUP_RHI, RHI_API);
+#if RHI_NEW_GPU_PROFILER
+	DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Draws"     ), STAT_RHIDraws     , STATGROUP_RHI, RHI_API);
+	DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Dispatches"), STAT_RHIDispatches, STATGROUP_RHI, RHI_API);
+	DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Primitives"), STAT_RHIPrimitives, STATGROUP_RHI, RHI_API);
+	DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Vertices"  ), STAT_RHIVertices  , STATGROUP_RHI, RHI_API);
+#else
+	// RHI counter stats.
+	DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("DrawPrimitive calls"), STAT_RHIDrawPrimitiveCalls, STATGROUP_RHI, RHI_API);
+	DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Triangles drawn"), STAT_RHITriangles, STATGROUP_RHI, RHI_API);
+	DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Lines drawn"), STAT_RHILines, STATGROUP_RHI, RHI_API);
+#endif
 
 #else
 
@@ -122,116 +131,116 @@ struct FRHIDrawStatsCategory
 		StatEvent.NumDraws++;                                              \
 		StatEvent.NumPrimitives += Prims * FMath::Max(1u, Instances);      \
 		StatEvent.NumVertices   += Verts * FMath::Max(1u, Instances);      \
-		GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); \
 	} while (false)
 
-	#define RHI_DRAW_CALL_INC()                             do { StatEvent.NumDraws++; GetExecutingCommandList().Stats_AddDraw(); } while (false)
+	#define RHI_DRAW_CALL_INC()                             do { StatEvent.NumDraws++; } while (false)
 	#define RHI_DISPATCH_CALL_INC()			                do { StatEvent.NumDispatches++; } while (false)
 #else
 	#define RHI_DRAW_CALL_INC()                             do { GetExecutingCommandList().Stats_AddDraw(); } while (false)
 	#define RHI_DRAW_CALL_STATS(Type,Verts,Prims,Instances) do { GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); } while (false)
 	#define RHI_DISPATCH_CALL_INC()			                do { } while (false)
-#endif
 
-struct FRHIDrawStats
-{
-#if HAS_GPU_STATS
-	// The +1 is for "uncategorised"
-	static constexpr int32 NumCategories = FRHIDrawStatsCategory::MAX_DRAWCALL_CATEGORY + 1;
-#else
-	static constexpr int32 NumCategories = 1;
-#endif
-
-	static constexpr int32 NoCategory = NumCategories - 1;
-
-	struct FPerCategory
+	struct FRHIDrawStats
 	{
-		uint32 Draws;
-		uint32 Triangles;
-		uint32 Lines;
-		uint32 Quads;
-		uint32 Points;
-		uint32 Rectangles;
+	#if HAS_GPU_STATS
+		// The +1 is for "uncategorised"
+		static constexpr int32 NumCategories = FRHIDrawStatsCategory::MAX_DRAWCALL_CATEGORY + 1;
+	#else
+		static constexpr int32 NumCategories = 1;
+	#endif
 
-		uint32 GetTotalPrimitives() const
+		static constexpr int32 NoCategory = NumCategories - 1;
+
+		struct FPerCategory
 		{
-			return Triangles
-				+ Lines
-				+ Quads
-				+ Points
-				+ Rectangles;
-		}
+			uint32 Draws;
+			uint32 Triangles;
+			uint32 Lines;
+			uint32 Quads;
+			uint32 Points;
+			uint32 Rectangles;
 
-		FPerCategory& operator += (FPerCategory const& RHS)
-		{
-			Draws      += RHS.Draws;
-			Triangles  += RHS.Triangles;
-			Lines      += RHS.Lines;
-			Quads      += RHS.Quads;
-			Points     += RHS.Points;
-			Rectangles += RHS.Rectangles;
-			return *this;
-		}
-	};
-
-	struct FPerGPU
-	{
-		friend struct FRHIDrawStats;
-		FPerCategory Categories[NumCategories];
-	};
-
-	FPerGPU& GetGPU(uint32 GPUIndex)
-	{
-		checkSlow(GPUIndex < UE_ARRAY_COUNT(GPUs));
-		return GPUs[GPUIndex];
-	}
-
-	FRHIDrawStats()
-	{
-		Reset();
-	}
-
-	void Reset()
-	{
-		FMemory::Memzero(*this);
-	}
-
-	void AddDraw(FRHIGPUMask GPUMask, FRHIDrawStatsCategory const* Category)
-	{
-		uint32 CategoryIndex = Category ? Category->Index : NoCategory;
-		for (uint32 GPUIndex : GPUMask)
-		{
-			FPerCategory& Stats = GPUs[GPUIndex].Categories[CategoryIndex];
-			Stats.Draws++;
-		}
-	}
-
-	void AddDrawAndPrimitives(FRHIGPUMask GPUMask, FRHIDrawStatsCategory const* Category, EPrimitiveType PrimitiveType, uint32 NumPrimitives)
-	{
-		uint32 CategoryIndex = Category ? Category->Index : NoCategory;
-		for (uint32 GPUIndex : GPUMask)
-		{
-			FPerCategory& Stats = GPUs[GPUIndex].Categories[CategoryIndex];
-			Stats.Draws++;
-
-			switch (PrimitiveType)
+			uint32 GetTotalPrimitives() const
 			{
-			case PT_TriangleList : Stats.Triangles  += NumPrimitives; break;
-			case PT_TriangleStrip: Stats.Triangles  += NumPrimitives; break;
-			case PT_LineList     : Stats.Lines      += NumPrimitives; break;
-			case PT_QuadList     : Stats.Quads      += NumPrimitives; break;
-			case PT_PointList    : Stats.Points     += NumPrimitives; break;
-			case PT_RectList     : Stats.Rectangles += NumPrimitives; break;
+				return Triangles
+					+ Lines
+					+ Quads
+					+ Points
+					+ Rectangles;
+			}
+
+			FPerCategory& operator += (FPerCategory const& RHS)
+			{
+				Draws      += RHS.Draws;
+				Triangles  += RHS.Triangles;
+				Lines      += RHS.Lines;
+				Quads      += RHS.Quads;
+				Points     += RHS.Points;
+				Rectangles += RHS.Rectangles;
+				return *this;
+			}
+		};
+
+		struct FPerGPU
+		{
+			friend struct FRHIDrawStats;
+			FPerCategory Categories[NumCategories];
+		};
+
+		FPerGPU& GetGPU(uint32 GPUIndex)
+		{
+			checkSlow(GPUIndex < UE_ARRAY_COUNT(GPUs));
+			return GPUs[GPUIndex];
+		}
+
+		FRHIDrawStats()
+		{
+			Reset();
+		}
+
+		void Reset()
+		{
+			FMemory::Memzero(*this);
+		}
+
+		void AddDraw(FRHIGPUMask GPUMask, FRHIDrawStatsCategory const* Category)
+		{
+			uint32 CategoryIndex = Category ? Category->Index : NoCategory;
+			for (uint32 GPUIndex : GPUMask)
+			{
+				FPerCategory& Stats = GPUs[GPUIndex].Categories[CategoryIndex];
+				Stats.Draws++;
 			}
 		}
-	}
 
-	RHI_API void Accumulate(FRHIDrawStats& RHS);
-	RHI_API void ProcessAsFrameStats();
+		void AddDrawAndPrimitives(FRHIGPUMask GPUMask, FRHIDrawStatsCategory const* Category, EPrimitiveType PrimitiveType, uint32 NumPrimitives)
+		{
+			uint32 CategoryIndex = Category ? Category->Index : NoCategory;
+			for (uint32 GPUIndex : GPUMask)
+			{
+				FPerCategory& Stats = GPUs[GPUIndex].Categories[CategoryIndex];
+				Stats.Draws++;
 
-private:
-	FPerGPU GPUs[MAX_NUM_GPUS];
-};
+				switch (PrimitiveType)
+				{
+				case PT_TriangleList : Stats.Triangles  += NumPrimitives; break;
+				case PT_TriangleStrip: Stats.Triangles  += NumPrimitives; break;
+				case PT_LineList     : Stats.Lines      += NumPrimitives; break;
+				case PT_QuadList     : Stats.Quads      += NumPrimitives; break;
+				case PT_PointList    : Stats.Points     += NumPrimitives; break;
+				case PT_RectList     : Stats.Rectangles += NumPrimitives; break;
+				}
+			}
+		}
+
+		RHI_API void Accumulate(FRHIDrawStats& RHS);
+		RHI_API void ProcessAsFrameStats();
+
+	private:
+		FPerGPU GPUs[MAX_NUM_GPUS];
+	};
+
+#endif
 
 // RHI memory stats.
 DECLARE_MEMORY_STAT_POOL_EXTERN(TEXT("Render Target 2D Memory"), STAT_RenderTargetMemory2D, STATGROUP_RHI, FPlatformMemory::MCR_GPU, RHI_API);

@@ -38,7 +38,9 @@ enum class EAsyncComputeBudget;
 
 struct FRHIBufferRange;
 struct FRHIPerCategoryDrawStats;
+#if (RHI_NEW_GPU_PROFILER == 0)
 struct FRHIDrawStats;
+#endif
 struct FRHICopyTextureInfo;
 
 

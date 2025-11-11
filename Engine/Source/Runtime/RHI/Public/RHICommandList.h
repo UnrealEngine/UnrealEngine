@@ -738,7 +738,7 @@ public:
 	bool IsInsideRenderPass    () const { return PersistentState.bInsideRenderPass;  }
 	bool IsInsideComputePass   () const { return PersistentState.bInsideComputePass; }
 
-#if HAS_GPU_STATS
+#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
 	RHI_API TOptional<FRHIDrawStatsCategory const*> SetDrawStatsCategory(TOptional<FRHIDrawStatsCategory const*> Category);
 #endif
 
@@ -1476,7 +1476,7 @@ protected:
 	} ActivatePipelineCommands {};
 #endif
 
-#if HAS_GPU_STATS
+#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
 	TOptional<FRHIDrawStatsCategory const*> InitialDrawStatsCategory {};
 #endif
 
@@ -1512,7 +1512,7 @@ protected:
 		FRHIBreadcrumbNode* LocalBreadcrumb = FRHIBreadcrumbNode::Sentinel;
 #endif
 
-#if HAS_GPU_STATS
+#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
 		TOptional<FRHIDrawStatsCategory const*> CurrentDrawStatsCategory {};
 #endif
 
@@ -1533,7 +1533,9 @@ protected:
 
 	} PersistentState;
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	FRHIDrawStats DrawStats {};
+#endif
 
 	TArray<FRHIBuffer*> PendingBufferUploads;
 	TArray<FRHITexture*> PendingTextureUploads;
@@ -1551,6 +1553,7 @@ public:
 	RHI_API void AttachBreadcrumbSubTree(FRHIBreadcrumbAllocator& Allocator, FRHIBreadcrumbList& Nodes);
 #endif
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	void Stats_AddDraw()
 	{
 #if HAS_GPU_STATS
@@ -1568,6 +1571,7 @@ public:
 		DrawStats.AddDrawAndPrimitives(PersistentState.CurrentGPUMask, nullptr, PrimitiveType, NumPrimitives);
 #endif
 	}
+#endif
 
 	TStaticArray<void*, MAX_NUM_GPUS>& GetQueryBatchData(ERenderQueryType QueryType)
 	{
@@ -4633,7 +4637,7 @@ class FRHICommandListImmediate : public FRHICommandList
 		PersistentState.LocalBreadcrumb = nullptr;
 #endif
 
-#if HAS_GPU_STATS
+#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
 		PersistentState.CurrentDrawStatsCategory = nullptr;
 #endif
 	}
@@ -5438,7 +5442,9 @@ private:
 		bool bUsingSubCmdLists = false;
 		bool bShouldFinalize = true;
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 		FRHIDrawStats DrawStats{};
+#endif
 
 		FTaskPipe* GetTranslateTaskPipe(ENamedThreads::Type& NamedThread);
 		FTaskPipe* EnqueueTranslateTask(FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda);
@@ -5464,7 +5470,9 @@ private:
 		bool bEmitBreadcrumbs = false;
 #endif
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 		FRHIDrawStats DrawStats {};
+#endif
 
 		ERHISubmitFlags SubmitFlags = ERHISubmitFlags::None;
 		TArray<FRHIResource*> ResourcesToDelete {};
@@ -5515,10 +5523,12 @@ private:
 	
 #endif
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 #if HAS_GPU_STATS
 	FRHIDrawStatsCategory const* CurrentDrawStatsCategory = nullptr;
 #endif
 	FRHIDrawStats FrameDrawStats;
+#endif
 
 	// Counts the number of calls to RHIEndFrame, and is used in GPU profiler frame boundary events.
 	uint32 FrameNumber = 0;

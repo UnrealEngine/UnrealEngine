@@ -287,7 +287,7 @@ void FRHICommandListBase::FinishRecording()
 	DispatchEvent->DispatchSubsequents();
 }
 
-#if HAS_GPU_STATS
+#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
 TOptional<FRHIDrawStatsCategory const*> FRHICommandListBase::SetDrawStatsCategory(TOptional<FRHIDrawStatsCategory const*> Category)
 {
 	check(!Category.IsSet() || ((*Category) == nullptr || (*Category)->ShouldCountDraws()));
@@ -978,7 +978,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 		}
 #endif // WITH_RHI_BREADCRUMBS
 
-#if HAS_GPU_STATS
+#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
 		CmdList->InitialDrawStatsCategory = GRHICommandList.CurrentDrawStatsCategory;
 
 		if (CmdList->PersistentState.CurrentDrawStatsCategory.IsSet())
@@ -1120,7 +1120,10 @@ void FRHICommandListExecutor::FTranslateState::Translate(FRHICommandListBase* Cm
 #if WITH_RHI_BREADCRUMBS
 	BreadcrumbAllocatorRefs.Append(MoveTemp(CmdList->BreadcrumbAllocatorRefs));
 #endif
+
+#if (RHI_NEW_GPU_PROFILER == 0)
 	DrawStats.Accumulate(CmdList->DrawStats);
+#endif
 
 	if (CmdList->ParallelRenderPassBegin && !bShouldFinalize)
 	{
@@ -1234,7 +1237,9 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 			}
 		}
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 		GRHICommandList.FrameDrawStats.Accumulate(Job->DrawStats);
+#endif
 	}
 
 	if (GDynamicRHI)
@@ -1287,7 +1292,9 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 		};
 
 		GDynamicRHI->RHIEndFrame(EndFrameArgs);
+#if (RHI_NEW_GPU_PROFILER == 0)
 		GRHICommandList.FrameDrawStats.ProcessAsFrameStats();
+#endif
 	}
 
 	CompletionEvent->DispatchSubsequents();
@@ -1551,7 +1558,7 @@ void FRHICommandListImmediate::InitializeImmediateContexts()
 		}
 #endif
 
-#if HAS_GPU_STATS
+#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
 		InitialDrawStatsCategory = GRHICommandList.CurrentDrawStatsCategory;
 #endif
 	}

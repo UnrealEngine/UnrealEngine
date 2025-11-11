@@ -194,10 +194,19 @@ namespace UE::RHI::GPUProfiler
 
 		struct FStats
 		{
-			uint32 NumDraws;
-			uint32 NumDispatches;
-			uint32 NumPrimitives;
-			uint32 NumVertices;
+			uint32 NumDraws      = 0;
+			uint32 NumDispatches = 0;
+			uint32 NumPrimitives = 0;
+			uint32 NumVertices   = 0;
+
+			FStats& operator += (FStats const& RHS)
+			{
+				NumDraws      += RHS.NumDraws;
+				NumDispatches += RHS.NumDispatches;
+				NumPrimitives += RHS.NumPrimitives;
+				NumVertices   += RHS.NumVertices;
+				return *this;
+			}
 
 			operator bool() const
 			{
@@ -531,6 +540,7 @@ namespace UE::RHI::GPUProfiler
 
 		TCHAR const* const StatName;
 		TCHAR const* const DisplayName;
+		FRHIDrawStatsCategory const* const DrawStatsCategory;
 
 	#if CSV_PROFILER_STATS
 		TOptional<FCsvDeclaredStat> CsvStat;
@@ -549,7 +559,6 @@ namespace UE::RHI::GPUProfiler
 			FStatCategory(FQueue Queue);
 
 			static TMap<FQueue, TUniquePtr<FStatCategory>> Categories;
-			static FStatCategory& GetCategory(FQueue Queue);
 		};
 
 		struct FStatInstance
@@ -571,9 +580,10 @@ namespace UE::RHI::GPUProfiler
 	#endif
 
 	public:
-		FGPUStat(TCHAR const* StatName, TCHAR const* DisplayName)
-			: StatName   (StatName)
-			, DisplayName(DisplayName)
+		FGPUStat(TCHAR const* StatName, TCHAR const* DisplayName, FRHIDrawStatsCategory const* DrawStatsCategory)
+			: StatName         (StatName)
+			, DisplayName      (DisplayName)
+			, DrawStatsCategory(DrawStatsCategory)
 		{}
 
 	#if STATS
@@ -584,8 +594,8 @@ namespace UE::RHI::GPUProfiler
 	template <typename TNameProvider>
 	struct TGPUStat : public FGPUStat
 	{
-		TGPUStat()
-			: FGPUStat(TNameProvider::GetStatName(), TNameProvider::GetDisplayName())
+		TGPUStat(FRHIDrawStatsCategory const* DrawStatsCategory = nullptr)
+			: FGPUStat(TNameProvider::GetStatName(), TNameProvider::GetDisplayName(), DrawStatsCategory)
 		{}
 	};
 
@@ -593,7 +603,12 @@ namespace UE::RHI::GPUProfiler
 	struct TGPUStatWithDrawcallCategory : public TGPUStat<TNameProvider>
 	{
 	#if HAS_GPU_STATS
-		FRHIDrawStatsCategory DrawcallCategory;
+		FRHIDrawStatsCategory DrawStatsCategory;
+
+		TGPUStatWithDrawcallCategory()
+			: TGPUStat<TNameProvider>(&DrawStatsCategory)
+			, DrawStatsCategory(FName(TNameProvider::GetStatName()))
+		{}
 	#endif
 	};
 

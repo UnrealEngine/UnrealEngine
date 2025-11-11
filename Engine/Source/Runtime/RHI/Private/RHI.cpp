@@ -36,12 +36,17 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, RHI);
 
 /** RHI Logging. */
 DEFINE_LOG_CATEGORY(LogRHI);
-CSV_DEFINE_CATEGORY(RHI, true);
 
-#if UE_BUILD_SHIPPING
-CSV_DEFINE_CATEGORY(DrawCall, false);
-#else
-CSV_DEFINE_CATEGORY(DrawCall, true);
+#if (RHI_NEW_GPU_PROFILER == 0)
+
+	CSV_DEFINE_CATEGORY(RHI, true);
+
+	#if UE_BUILD_SHIPPING
+	CSV_DEFINE_CATEGORY(DrawCall, false);
+	#else
+	CSV_DEFINE_CATEGORY(DrawCall, true);
+	#endif
+
 #endif
 
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferLayoutInitializer);
@@ -136,10 +141,12 @@ const FClearValueBinding FClearValueBinding::DefaultNormal8Bit(FLinearColor(128.
 
 #if HAS_GPU_STATS
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	FRHIDrawStatsCategory::FRHIDrawStatsCategory()
 		: Name(NAME_None)
 		, Index(-1)
 	{}
+#endif
 
 	FRHIDrawStatsCategory::FRHIDrawStatsCategory(FName InName)
 		: Name(InName)
@@ -1244,6 +1251,8 @@ ERHIAccess GRHIMultiPipelineMergeableAccessMask = ERHIAccess::ReadOnlyExclusiveM
 
 ERHIAccess GRHIMultiSubresourceDiscardIntermediateAccess = ERHIAccess::SRVCompute;
 
+#if (RHI_NEW_GPU_PROFILER == 0)
+
 void FRHIDrawStats::Accumulate(FRHIDrawStats& Other)
 {
 	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
@@ -1327,6 +1336,8 @@ RHI_API void FRHIDrawStats::ProcessAsFrameStats()
 
 	Reset();
 }
+
+#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 //
 // The current shader platform.
