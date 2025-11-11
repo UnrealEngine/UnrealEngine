@@ -63,8 +63,7 @@ void FNDIStaticMeshIndirectCompiledData::Init(const UNiagaraSystem* System, UNia
 		bUsedByGPU = true;
 
 		bool bIsDistanceFieldFunction = BindingInfo.DefinitionName == NDIStaticMeshIndirectLocal::QueryDistanceFieldName ||
-										BindingInfo.DefinitionName == NDIStaticMeshIndirectLocal::GetClosestPointOnMeshDistanceFieldName ||
-										BindingInfo.DefinitionName == NDIStaticMeshIndirectLocal::QueryDistanceFieldName;
+										BindingInfo.DefinitionName == NDIStaticMeshIndirectLocal::GetClosestPointOnMeshDistanceFieldName;
 		bRequiresDistanceFields |= bIsDistanceFieldFunction;
 		 
 		return true;
