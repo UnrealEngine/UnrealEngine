@@ -114,6 +114,7 @@ INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleInstallState Sta
 struct FInstallBundleCombinedInstallState
 {
 	TMap<FName, EInstallBundleInstallState> IndividualBundleStates;
+	TSet<FName> MountedBundles;
 	TSet<FName> BundlesWithIoStoreOnDemand;
 
 	INSTALLBUNDLEMANAGER_API bool GetAllBundlesHaveState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;

@@ -674,8 +674,11 @@ FInstallBundleCombinedInstallState FDefaultInstallBundleManager::GetInstallState
 			InstallState = EInstallBundleInstallState::NeedsUpdate;
 			break;
 		case EBundleState::NeedsMount:
+			InstallState = EInstallBundleInstallState::UpToDate;
+			break;
 		case EBundleState::Mounted:
 			InstallState = EInstallBundleInstallState::UpToDate;
+			RetVal.MountedBundles.Add(BundleName);
 			break;
 		default:
 			ensureMsgf(false, TEXT("Unknown EBundleState"));
