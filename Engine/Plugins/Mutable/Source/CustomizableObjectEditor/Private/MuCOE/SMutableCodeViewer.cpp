@@ -1635,6 +1635,11 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 	{
 		const uint8* Data = InProgram.GetOpArgsPointer(InParentAddress);
 
+		UE::Mutable::Private::OP::CONSTANT_STRING_INDEX NameAt = 0;
+		FMemory::Memcpy(&NameAt, Data, sizeof(UE::Mutable::Private::OP::CONSTANT_STRING_INDEX));
+		AddOpFunc(NameAt, TEXT("name "));
+		Data += sizeof(UE::Mutable::Private::OP::CONSTANT_STRING_INDEX);
+			
 		UE::Mutable::Private::OP::ADDRESS FactorAt = 0;
 		FMemory::Memcpy(&FactorAt, Data, sizeof(UE::Mutable::Private::OP::ADDRESS));
 		AddOpFunc(FactorAt, TEXT("factor "));

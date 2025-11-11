@@ -733,7 +733,7 @@ namespace UE::Mutable::Private
 
 
         //! Kind of top-down, but really not.
-        //! This version is slighlty faster, but doesn't support recursive traversals so
+        //! This version is slightly faster, but doesn't support recursive traversals so
         //! use it only in controlled cases.
         template<typename STATE>
         static inline void Traverse_TopDown_Unique_Imprecise_WithState

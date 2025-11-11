@@ -1550,10 +1550,10 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void SubtreeRelevantParametersVisitorAST::Run( Ptr<ASTOp> root )
+    void SubtreeRelevantParametersVisitorAST::Run( Ptr<ASTOp> Root )
     {
         // Cached?
-		TSet<FString>* it = ResultCache.Find( FState(root,false) );
+		TSet<FString>* it = ResultCache.Find( FState(Root,false) );
         if (it)
         {
             Parameters = *it;
@@ -1565,13 +1565,11 @@ namespace UE::Mutable::Private
             MUTABLE_CPUPROFILER_SCOPE(SubtreeRelevantParametersVisitorAST);
 
             Parameters.Empty();
-
+			
             // The state is the onlyLayoutRelevant flag
-            ASTOp::Traverse_TopDown_Unique_Imprecise_WithState<bool>( root, false,
-                [&]( Ptr<ASTOp>& At, bool& state, TArray<TPair<Ptr<ASTOp>,bool>>& Pending )
+            ASTOp::Traverse_TopDown_Unique_Imprecise({Root},
+                [&]( Ptr<ASTOp>& At )
             {
-                (void)state;
-
                 switch ( At->GetOpType() )
                 {
                 case EOpType::NU_PARAMETER:
@@ -1591,46 +1589,6 @@ namespace UE::Mutable::Private
                     return false;
                 }
 
-				case EOpType::LA_FROMMESH:
-				{
-					// Manually choose how to recurse this op
-					const ASTOpLayoutFromMesh* TypedOp = static_cast<const ASTOpLayoutFromMesh*>(At.get());
-
-					// For that mesh we only want to know about the layouts
-					if (const ASTChild& Mesh = TypedOp->Mesh)
-					{
-						Pending.Add({ Mesh.Child, true });
-					}
-
-					return false;
-				}
-
-                case EOpType::ME_MORPH:
-                {
-                    // Manually choose how to recurse this op
-					const ASTOpMeshMorph* TypedOp = static_cast<const ASTOpMeshMorph*>( At.get() );
-
-                    if ( TypedOp->Base )
-                    {
-						Pending.Add({ TypedOp->Base.Child, state });
-                    }
-
-                    // Mesh morphs don't modify the layouts, so we can ignore the factor and morphs
-                    if (!state)
-                    {
-                        if ( TypedOp->Factor )
-                        {
-							Pending.Add({ TypedOp->Factor.Child, state });
-                        }
-
-                        if ( TypedOp->Target )
-                        {
-							Pending.Add({ TypedOp->Target.Child, state });
-                        }
-                    }
-
-                    return false;
-                }
 
                 default:
                     break;
@@ -1639,7 +1597,7 @@ namespace UE::Mutable::Private
                 return true;
             });
 
-            ResultCache.Add( FState(root,false), Parameters );
+            ResultCache.Add( FState(Root,false), Parameters );
         }
     }
 

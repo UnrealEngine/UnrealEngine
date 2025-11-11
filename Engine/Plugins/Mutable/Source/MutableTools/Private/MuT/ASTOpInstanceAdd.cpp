@@ -112,8 +112,11 @@ namespace UE::Mutable::Private
 			Args.name = Program.AddConstant(name);
 			Args.LayerIndex = LayerIndex;
 
-			if (instance) Args.instance = instance->linkedAddress;
-
+			if (instance)
+			{
+				Args.instance = instance->linkedAddress;
+			}
+				
 			if (value)
 			{
 				Args.value = value->linkedAddress;
@@ -125,23 +128,23 @@ namespace UE::Mutable::Private
 					SubtreeRelevantParametersVisitorAST Visitor;
 					Visitor.Run(value.child());
 
-					TArray<uint16> Params;
+					TArray<uint16> MatchingParameterIndices;
 					for (const FString& ParameterName : Visitor.Parameters)
 					{
-						for (int32 i = 0; i < Program.Parameters.Num(); ++i)
+						for (int32 ParameterIndex = 0; ParameterIndex < Program.Parameters.Num(); ++ParameterIndex)
 						{
-							const auto& param = Program.Parameters[i];
-							if (param.Name == ParameterName)
+							const FParameterDesc& ParameterDescription = Program.Parameters[ParameterIndex];
+							if (ParameterDescription.Name == ParameterName)
 							{
-								Params.Add(uint16(i));
+								MatchingParameterIndices.Add(uint16(ParameterIndex));
 								break;
 							}
 						}
 					}
 
-					Params.Sort();
+					MatchingParameterIndices.Sort();
 
-					int32 It = Program.ParameterLists.Find(Params);
+					const int32 It = Program.ParameterLists.Find(MatchingParameterIndices);
 
 					if (It != INDEX_NONE)
 					{
@@ -150,7 +153,7 @@ namespace UE::Mutable::Private
 					else
 					{
 						Program.RelevantParameterList.Add(value->linkedAddress, Program.ParameterLists.Num());
-						Program.ParameterLists.Add(Params);
+						Program.ParameterLists.Add(MatchingParameterIndices);
 					}
 				}
 			}
