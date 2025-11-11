@@ -9,6 +9,11 @@
 #include "Misc/Optional.h"
 
 
+namespace Audio
+{
+	struct IDiscretePanner;
+}
+
 /**
  * A Comprehensive Short form Speaker enumeration
  */
@@ -31,6 +36,7 @@ enum class ESpeakerShortNames : uint32
 	TBR = EAudioMixerChannel::TopBackRight,			// Top Back Right
 
 	NumChannels = EAudioMixerChannel::ChannelTypeCount,
+	DefaultChannel = EAudioMixerChannel::DefaultChannel,
 };
 
 // Pasted from UHT generated.h, but we can't use because of AudioUnitTests.
@@ -51,7 +57,7 @@ enum class ESpeakerShortNames : uint32
 	op(ESpeakerShortNames::TBL) \
 	op(ESpeakerShortNames::TBR)
 
-const TCHAR* LexToString(const ESpeakerShortNames InSpeaker);
+AUDIOEXPERIMENTALRUNTIME_API const TCHAR* LexToString(const ESpeakerShortNames InSpeaker);
 
 namespace Audio
 {
@@ -63,7 +69,7 @@ namespace Audio
 
 	// Forward declare these for visitor.
 	class FDiscreteChannelTypeFamily;
-	class FAmbisonicsChannelTypeFamily;
+	class FSoundfieldChannelTypeFamily;
 	class FPackedChannelTypeFamily;
 	
 	class IChannelTypeVisitor
@@ -71,7 +77,7 @@ namespace Audio
 	public:
 		virtual ~IChannelTypeVisitor() = default;
 		virtual void Visit(const FDiscreteChannelTypeFamily&) = 0;
-		virtual void Visit(const FAmbisonicsChannelTypeFamily&) = 0;
+		virtual void Visit(const FSoundfieldChannelTypeFamily&) = 0;
 	};
 	
 	// Base type for all "channel" based types.
@@ -153,6 +159,16 @@ namespace Audio
 		 */
 		AUDIOEXPERIMENTALRUNTIME_API FTranscoder GetTranscoder(const FGetTranscoderParams& InParam) const;
 
+		using IPanner = IDiscretePanner;
+		
+		struct FGetPannerParams
+		{
+			// Control which algorithm to use for this format.
+			// Not currently used.
+			// FName PannerType = TEXT("VBAP 2D");
+		};
+		AUDIOEXPERIMENTALRUNTIME_API virtual const IPanner* GetPanner(const FGetPannerParams& InParams = {}) const { return nullptr; }
+		
 		/**
 		 * Returns the family name (C++ type) of this ChannelType. This allows us to safely downcast (if necessary).
 		 * @return The name of this type Family. (i.e. Discrete/Ambisoncs). 
@@ -169,7 +185,7 @@ namespace Audio
 			FName Name;
 			FString FriendlyName;
 		};
-		virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const { return {}; }
+		AUDIOEXPERIMENTALRUNTIME_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const { return {}; }
 
 		template<typename T>
 		T* Cast()
@@ -192,7 +208,12 @@ namespace Audio
 	protected:
 		// Both are friends so we can hide the api.
 		friend class FDiscreteChannelTypeFamily;
-		friend class FAmbisonicsChannelTypeFamily;
+		friend class FSoundfieldChannelTypeFamily;
+
+		void SetNumChannels(const int32 InNumChannels)
+		{
+			NumChannelsPrivate = InNumChannels;
+		}
 		
 	private:
 		bool bIsAbstract = false;
@@ -202,7 +223,7 @@ namespace Audio
 		FName FamilyType; 
 	};
 	
-	class FDiscreteChannelTypeFamily final: public FChannelTypeFamily 
+	class FDiscreteChannelTypeFamily : public FChannelTypeFamily 
 	{
 	public:
 		UE_NONCOPYABLE(FDiscreteChannelTypeFamily);
@@ -210,9 +231,10 @@ namespace Audio
 
 		struct FSpeaker
 		{
-			ESpeakerShortNames Speaker;		// Enum of speaker types.
-			float AzimuthDegrees = 0.f;
-			float ElevationDegrees = 0.f;
+			ESpeakerShortNames Speaker;				// Enum of speaker types.
+			float AzimuthDegrees = 0.f;				// -180 (left), 0 (front), 180 (right).
+			float ElevationDegrees = 0.f;			// -180 (down), 0 (ground), 180 (up). 
+			bool bIsSpatialized = true;				// If false, azimuth+elevation are ignored.
 		};
 		
 		static FName GetFamilyTypeName()
@@ -221,9 +243,20 @@ namespace Audio
 			return Name;
 		}
 			
-		FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
+		AUDIOEXPERIMENTALRUNTIME_API FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
 			const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
 
+		AUDIOEXPERIMENTALRUNTIME_API virtual ~FDiscreteChannelTypeFamily() override;
+		
+		/**
+		 * Returns true if this format defines any height data. 
+		 * @return true if heights are found.
+		 */
+		bool HasHeightChannels() const
+		{
+			return Order.FindByPredicate([](const FSpeaker& i) -> bool { return !FMath::IsNearlyZero(i.ElevationDegrees); }) != nullptr;
+		}
+		
 		/**
 		 * Find the index in the list of Channels for speaker.
 		 * @param InSpeaker 
@@ -250,14 +283,12 @@ namespace Audio
 		 * @return The Function Object. (this will be not be set if a function wasn't returned)
 		 */	
 
-		virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
+		AUDIOEXPERIMENTALRUNTIME_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
 
 		/**
 		 * Get the order of the speakers defined on this discrete format.
 		 * @return Array of speakers in order.
 		 */
-		//const TArray<ESpeakerShortNames>& GetSpeakerOrder() const { return Order; }
-
 		const TArray<FSpeaker>& GetSpeakerOrder() const { return Order; }
 
 		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
@@ -265,31 +296,40 @@ namespace Audio
 			InVisitor.Visit(*this);
 		}
 
+		virtual const IPanner* GetPanner(const FGetPannerParams& InParams ={}) const override
+		{
+			return Panner.Get();	
+		}
+
 	protected:
+		static TUniquePtr<IDiscretePanner> MakePanner(const TArray<FSpeaker>& Order);
 		TArray<FSpeaker> Order;
+		TUniquePtr<IPanner> Panner;	// Just one for now.
 	};
 
-	// Ambisonics.
-	class FAmbisonicsChannelTypeFamily final : public FChannelTypeFamily 
+	// Soundfield 
+	class FSoundfieldChannelTypeFamily : public FChannelTypeFamily 
 	{
 	public:
-		UE_NONCOPYABLE(FAmbisonicsChannelTypeFamily);
+		UE_NONCOPYABLE(FSoundfieldChannelTypeFamily);
 		using Super = FChannelTypeFamily;
 		
 		static FName GetFamilyTypeName()
 		{
-			static const FName Name = TEXT("Ambisonics");
+			static const FName Name = TEXT("Soundfield");
 			return Name;
 		}
 
 		static int32 OrderToNumChannels(const int32 InOrder);
 
-		explicit FAmbisonicsChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
+		AUDIOEXPERIMENTALRUNTIME_API explicit FSoundfieldChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
 			: Super(InUniqueName, GetFamilyTypeName(), OrderToNumChannels(InOrder), InParentType, InFriendlyName, bIsParentsDefault, InbIsAbstract)
 			, Order(InOrder)
 		{}
 
 		int32 GetAmbisonicsOrder() const { return Order; }
+		
+		AUDIOEXPERIMENTALRUNTIME_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
 
 		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
 		{
@@ -299,24 +339,24 @@ namespace Audio
 		int32 Order = 0;
 	};
 
-	/*
-	class FPackedChannelTypeFamily final : public FChannelTypeFamily
+	
+	class FCompositeChannelTypeFamily : public FChannelTypeFamily
 	{
 	public:
-		UE_NONCOPYABLE(FPackedChannelTypeFamily);
+		UE_NONCOPYABLE(FCompositeChannelTypeFamily);
 
 		using Super = FChannelTypeFamily;
 
 		static FName GetFamilyTypeName()
 		{
-			static const FName Name = TEXT("Packed");
+			static const FName Name = TEXT("Composite");
 			return Name;
 		}
-		explicit FPackedChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault)
+		AUDIOEXPERIMENTALRUNTIME_API explicit FCompositeChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault)
 			: Super(InUniqueName, GetFamilyTypeName(), 0, InParentType, InFriendlyName, bIsParentsDefault, false)
 		{}
 	};
-	*/
+	
 	
 	// Channel type registry.
 	class IChannelTypeRegistry : public ITypeFamilyRegistry
@@ -340,6 +380,8 @@ namespace Audio
 		 */
 		const FChannelTypeFamily* FindConcreteChannel(const FName InName) const
 		{
+			check(!InName.IsNone());
+
 			// Walk looking for non-abstract default child. (e.g. Surround->Surround5X->Surround 5.1)
 			const FChannelTypeFamily* Channel = FindChannel(InName);
 			while (Channel && Channel->IsAbstract())
@@ -348,12 +390,18 @@ namespace Audio
 			}
 			return Channel;
 		}
+		const FChannelTypeFamily& FindConcreteChannelChecked(const FName InName) const
+		{
+			const FChannelTypeFamily* Concrete = FindConcreteChannel(InName);
+			checkf(Concrete, TEXT("Concrete Channel not Found: %s"), *InName.ToString());
+			return *Concrete;
+		}
 
 		/**
 		 * Returns every registered format as an array.
 		 * @return Array of format types.
 		 */
-		virtual TArray<const FChannelTypeFamily*> GetAllChannelFormats() const = 0;
+		virtual TArray<TSharedRef<const FChannelTypeFamily>> GetAllChannelFormats() const = 0;
 	};
 
 	// Loose functions for now.

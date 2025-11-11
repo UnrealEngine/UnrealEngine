@@ -34,7 +34,8 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 				"MetasoundFrontend",
 				"MetasoundEngine",
 				"MetasoundStandardNodes",
-				"SignalProcessing"
+				"SignalProcessing",
+				"MetasoundExperimentalRuntime"
 			}
 		);
 

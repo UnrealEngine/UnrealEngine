@@ -245,6 +245,30 @@ namespace Metasound
 			);
 		}
 
+		template <typename Derived, typename... ArgTypes>
+		UE_EXPERIMENTAL(5.8, "Polymorphic API is under development")
+		static TDataReference CreateNewDerivedAs(const FName& InDerivedTypeName,
+												 FMetasoundDataTypeId InDerivedTypeId,
+												 ArgTypes&&... Args)
+		{
+			static_assert(std::is_base_of_v<DataType, Derived>, "Derived must inherit from DataType");
+			static_assert(std::is_constructible_v<Derived, ArgTypes...>, "Args don't match a Derived constructor");
+
+		#if DO_CHECK
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			check(Metasound::IsChildOfByName(InDerivedTypeName, GetMetasoundDataTypeName<DataType>()));
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		#endif
+
+			return TDataReference(
+				EDataRefShouldConstruct::NewObject,
+				MetasoundDataReferencePrivate::MakeRefOf<DataType, Derived>(Forward<ArgTypes>(Args)...),
+				InDerivedTypeName,
+				InDerivedTypeId
+			);
+		}
+
+
 		/** Enable copy constructor */
 		TDataReference(const TDataReference<DataType>& Other) = default;
 
@@ -337,6 +361,12 @@ namespace Metasound
 
 		template<typename T>
 		friend TDataValueReference<T> ValueCast(const TDataWriteReference<T>& InRef);
+		
+		using FRefType = TDataReference<DataType>::FRefType;
+		TDataValueReference(EDataRefShouldConstruct, FRefType InRef, FName InTypeName, const void* InTypeId)
+			: TDataReference<DataType>(EDataRefShouldConstruct::NewObject, MoveTemp(InRef), InTypeName, InTypeId)
+		{
+		}
 
 	public:
 
@@ -358,6 +388,29 @@ namespace Metasound
 			return TDataValueReference(
 				EDataRefShouldConstruct::NewObject,
 				MetasoundDataReferencePrivate::MakeRefOf<DataType, Derived>(Forward<ArgTypes>(Args)...)
+			);
+		}
+
+		template <typename Derived, typename... ArgTypes>
+		UE_EXPERIMENTAL(5.8, "Polymorphic API is under development")
+		static TDataValueReference CreateNewDerivedAs(const FName& InDerivedTypeName,
+													 FMetasoundDataTypeId InDerivedTypeId,
+													 ArgTypes&&... Args)
+		{
+			static_assert(std::is_base_of_v<DataType, Derived>, "Derived must inherit from DataType");
+			static_assert(std::is_constructible_v<Derived, ArgTypes...>, "Args don't match a Derived constructor");
+
+		#if DO_CHECK
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			check(Metasound::IsChildOfByName(InDerivedTypeName, GetMetasoundDataTypeName<DataType>()));
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		#endif
+			
+			return TDataValueReference(
+				EDataRefShouldConstruct::NewObject,
+				MetasoundDataReferencePrivate::MakeRefOf<DataType, Derived>(Forward<ArgTypes>(Args)...),
+				InDerivedTypeName,
+				InDerivedTypeId
 			);
 		}
 		
@@ -454,6 +507,12 @@ namespace Metasound
 		template <typename T>
 		friend TDataWriteReference<T> WriteCast(const TDataReadReference<T>& InReadableRef);
 
+		using FRefType = TDataReference<DataType>::FRefType;
+		TDataWriteReference(EDataRefShouldConstruct, FRefType InRef, FName InTypeName, const void* InTypeId)
+			: TDataReference<DataType>(EDataRefShouldConstruct::NewObject, MoveTemp(InRef), InTypeName, InTypeId)
+		{
+		}
+
 	public:
 		/** This should be used to construct a new DataType object and return this TDataWriteReference as a wrapper around it. */
 		template <typename... ArgTypes>
@@ -464,7 +523,7 @@ namespace Metasound
 		}
 
 		template <typename Derived, typename... ArgTypes>
-		UE_EXPERIMENTAL(5.7, "Polymorphic API is under development")
+		UE_EXPERIMENTAL(5.8, "Polymorphic API is under development")
 		static TDataWriteReference CreateNewDerived(ArgTypes&&... Args)
 		{
 			static_assert(std::is_base_of_v<DataType, Derived>, "Derived must inherit from DataType");
@@ -473,6 +532,29 @@ namespace Metasound
 			return TDataWriteReference(
 				EDataRefShouldConstruct::NewObject,
 				MetasoundDataReferencePrivate::MakeRefOf<DataType, Derived>(Forward<ArgTypes>(Args)...)
+			);
+		}
+
+		template <typename Derived, typename... ArgTypes>
+		UE_EXPERIMENTAL(5.8, "Polymorphic API is under development")
+		static TDataWriteReference CreateNewDerivedAs(const FName& InDerivedTypeName,
+													 FMetasoundDataTypeId InDerivedTypeId,
+													 ArgTypes&&... Args)
+		{
+			static_assert(std::is_base_of_v<DataType, Derived>, "Derived must inherit from DataType");
+			static_assert(std::is_constructible_v<Derived, ArgTypes...>, "Args don't match a Derived constructor");
+
+		#if DO_CHECK
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			check(Metasound::IsChildOfByName(InDerivedTypeName, GetMetasoundDataTypeName<DataType>()));
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		#endif
+			
+			return TDataWriteReference(
+				EDataRefShouldConstruct::NewObject,
+				MetasoundDataReferencePrivate::MakeRefOf<DataType, Derived>(Forward<ArgTypes>(Args)...),
+				InDerivedTypeName,
+				InDerivedTypeId
 			);
 		}
 		
@@ -552,6 +634,12 @@ namespace Metasound
 		{
 		}
 
+		using FRefType = typename TDataReference<DataType>::FRefType;
+		TDataReadReference(EDataRefShouldConstruct, FRefType InRef, FName InTypeName, const void* InTypeId)
+			: TDataReference<DataType>(EDataRefShouldConstruct::NewObject, MoveTemp(InRef), InTypeName, InTypeId)
+		{
+		}
+
 	public:
 
 		// This should be used to construct a new DataType object and return this TDataReadReference as a wrapper around it.
@@ -563,7 +651,7 @@ namespace Metasound
 		}
 
 		template <typename Derived, typename... ArgTypes>
-		UE_EXPERIMENTAL(5.7, "Polymorphic API is under development")
+		UE_EXPERIMENTAL(5.8, "Polymorphic API is under development")
 		static TDataReadReference CreateNewDerived(ArgTypes&&... Args)
 		{
 			static_assert(std::is_base_of_v<DataType, Derived>, "Derived must inherit from DataType");
@@ -572,6 +660,27 @@ namespace Metasound
 			return TDataReadReference(
 				EDataRefShouldConstruct::NewObject,
 				MetasoundDataReferencePrivate::MakeRefOf<DataType, Derived>(Forward<ArgTypes>(Args)...)
+			);
+		}
+
+		template <typename Derived, typename... ArgTypes>
+		UE_EXPERIMENTAL(5.8, "Polymorphic API is under development")
+		static TDataReadReference CreateNewDerivedAs(const FName& InDerivedTypeName, FMetasoundDataTypeId InDerivedTypeId, ArgTypes&&... Args)
+		{
+			static_assert(std::is_base_of_v<DataType, Derived>, "Derived must inherit from DataType");
+			static_assert(std::is_constructible_v<Derived, ArgTypes...>, "Args don't match a Derived constructor");
+
+		#if DO_CHECK
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			check(Metasound::IsChildOfByName(InDerivedTypeName, GetMetasoundDataTypeName<DataType>()));
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		#endif
+			
+			return TDataReadReference(
+				EDataRefShouldConstruct::NewObject,
+				MetasoundDataReferencePrivate::MakeRefOf<DataType, Derived>(Forward<ArgTypes>(Args)...),
+				InDerivedTypeName,
+				InDerivedTypeId
 			);
 		}
 		

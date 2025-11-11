@@ -3,6 +3,7 @@
 #include "MetasoundChannelAgnosticType.h"
 #include "TypeFamily/TypeFamily.h"
 #include "TypeFamily/ChannelTypeFamily.h"
+#include "MetasoundPolymorphic.h"
 
 namespace Metasound
 {
@@ -19,7 +20,7 @@ namespace Metasound
 	 */
 	FName FChannelAgnosticType::GetDefaultCatFormat()
 	{
-		static const FName DefaultFormat(TEXT("Mono")); // 1 channel, Mono buffer.
+		static const FName DefaultFormat(TEXT("Cat:Mono1Dot0"));
 		check(Audio::GetChannelRegistry().FindConcreteChannel(DefaultFormat) != nullptr);
 		return DefaultFormat;
 	}
@@ -29,9 +30,25 @@ namespace Metasound
 	{}
 	
 	FChannelAgnosticType::FChannelAgnosticType(const int32 InNumFramesPerBlock, const FName& InChannelTypeName)
-		: Super(*Audio::GetChannelRegistry().FindConcreteChannel(InChannelTypeName), InNumFramesPerBlock)
+		: Super(Audio::GetChannelRegistry().FindConcreteChannelChecked(InChannelTypeName), InNumFramesPerBlock)
 	{}
+	
+	// Register.
+	REGISTER_METASOUND_DATATYPE(FChannelAgnosticType, "Cat");
+	REGISTER_METASOUND_POLY_TYPE(FChannelAgnosticType);
+
+	REGISTER_METASOUND_DATATYPE(FCompositeChannelAgnosticType, "Cat:Composite");
+	REGISTER_METASOUND_POLY_TYPE(FCompositeChannelAgnosticType);
+
+	REGISTER_METASOUND_DATATYPE(FDiscreteChannelAgnosticType, "Cat:Discrete");
+	REGISTER_METASOUND_POLY_TYPE(FDiscreteChannelAgnosticType);
+
+	REGISTER_METASOUND_DATATYPE(FSoundfieldChannelAgnosticType, "Cat:Soundfield");
+	REGISTER_METASOUND_POLY_TYPE(FSoundfieldChannelAgnosticType);
 }
 
-// Register.
-REGISTER_METASOUND_DATATYPE(Metasound::FChannelAgnosticType, "Cat");
+
+
+
+
+

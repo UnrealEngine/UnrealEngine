@@ -753,6 +753,20 @@ void FSphericalHarmonicCalculator::GenerateFirstOrderRotationMatrixGivenDegrees(
 	GenerateFirstOrderRotationMatrixGivenRadians(RotXDegrees * DEG_2_RAD, RotYDegrees * DEG_2_RAD, RotZDegrees * DEG_2_RAD, OutMatrix);
 }
 
+bool FSphericalHarmonicCalculator::IndexToOrderAndDegree(const int32 InChannelIndex, int32& OutOrder, int32& OutDegree)
+{
+	if (InChannelIndex >= 0)
+	{
+		OutOrder = FMath::FloorToInt(FMath::Sqrt(static_cast<float>(InChannelIndex)));
+		for (; OutOrder * (OutOrder + 1) > InChannelIndex; --OutOrder)
+		{
+		}
+		OutDegree = InChannelIndex - OutOrder * (OutOrder + 1) - OutOrder;
+		return true;
+	}
+	return false;
+}
+
 void FSphericalHarmonicCalculator::NormalizeGains(TArrayView<float> Gains)
 {
 	// Normalize. gains.
