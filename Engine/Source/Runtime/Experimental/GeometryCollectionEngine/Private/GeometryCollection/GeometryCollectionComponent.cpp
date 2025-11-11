@@ -4871,6 +4871,10 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 			{
 				Data = AbandonedData;
 			}
+			else // last resort use the body instance set collision settings
+			{
+				Data = CreateOrGetCollisionProfileData(DefaultCollisionProfileName);
+			}
 
 			if (Data)
 			{
