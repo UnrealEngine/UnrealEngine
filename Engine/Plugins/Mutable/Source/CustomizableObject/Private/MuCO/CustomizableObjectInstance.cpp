@@ -1247,14 +1247,7 @@ USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, FCustomizable
 		return MergedSkeleton;
 	}
 
-	// Fail in the case a null skeleton is found. This may be caused by a loading or decryption issue
-	if (ReferencedSkeletons.SkeletonsToMerge.Contains(nullptr))
-	{
-		UE_LOG( LogMutable, Warning, TEXT("Unable to merge the provided skeletons as one or multiple of them are null."));
-		ReferencedSkeletons.SkeletonIds.Empty();
-		ReferencedSkeletons.SkeletonsToMerge.Empty();
-		return nullptr;
-	}
+	check(!ReferencedSkeletons.SkeletonsToMerge.Contains(nullptr));
 
 	// No need to merge skeletons
 	if (ReferencedSkeletons.SkeletonsToMerge.Num() == 1)
@@ -1663,9 +1656,9 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 	TArray<TObjectPtr<UPhysicsAsset>> ValidAssets;
 
 	const int32 NumPhysicsAssets = ComponentData->PhysicsAssets.PhysicsAssetsToMerge.Num();
-	for (int32 I = 0; I < NumPhysicsAssets; ++I)
+	for (int32 PhysicsAssetIndex = 0; PhysicsAssetIndex < NumPhysicsAssets; ++PhysicsAssetIndex)
 	{
-		const TObjectPtr<UPhysicsAsset>& PhysicsAsset = ComponentData->PhysicsAssets.PhysicsAssetsToMerge[I];
+		const TObjectPtr<UPhysicsAsset>& PhysicsAsset = ComponentData->PhysicsAssets.PhysicsAssetsToMerge[PhysicsAssetIndex];
 
 		if (PhysicsAsset)
 		{
@@ -5223,9 +5216,9 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 
 						if (!PhysicsAsset.IsNull())
 						{
-							if (PhysicsAsset.Get())
+							if (UPhysicsAsset* LoadedPhysicsAssetPtr = PhysicsAsset.Get())
 							{
-								ComponentData->PhysicsAssets.PhysicsAssetsToMerge.Add(PhysicsAsset.Get());
+								ComponentData->PhysicsAssets.PhysicsAssetsToMerge.Add(LoadedPhysicsAssetPtr);
 							}
 							else
 							{
@@ -5533,8 +5526,18 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 		FReferencedSkeletons& Skeletons = ComponentData.Skeletons;
 		for (int32 SkeletonIndex : Skeletons.SkeletonIds)
 		{
-			const TSoftObjectPtr<USkeleton>& AssetPtr = ModelResources.Skeletons.IsValidIndex(SkeletonIndex) ? ModelResources.Skeletons[SkeletonIndex] : nullptr;
-			Skeletons.SkeletonsToMerge.AddUnique(AssetPtr.Get());
+			check(ModelResources.Skeletons.IsValidIndex(SkeletonIndex));
+			const TSoftObjectPtr<USkeleton>& AssetPtr = ModelResources.Skeletons[SkeletonIndex];
+			
+			if (USkeleton* Skeleton = AssetPtr.Get())
+			{
+				Skeletons.SkeletonsToMerge.AddUnique(Skeleton);
+			}
+			else
+			{
+				UE_LOG(LogMutable, Error, TEXT("Failed to load Skeleton asset: %s"), *AssetPtr.ToSoftObjectPath().ToString());
+				Context->bIsUpdateAborted = true;
+			}
 		}
 
 		// Loaded PhysicsAssets

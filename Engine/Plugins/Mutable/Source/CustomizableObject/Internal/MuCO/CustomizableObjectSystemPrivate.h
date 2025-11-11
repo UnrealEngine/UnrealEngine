@@ -644,6 +644,8 @@ public:
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
 	TSharedPtr<FBoneNames> BoneNames;
+
+	bool bIsUpdateAborted = false;
 	
 	// Number of possible components in the entire CO
 	// TODO: Redundant because it is in the CO

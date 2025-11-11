@@ -2793,7 +2793,6 @@ namespace impl
 			return;
 		}
 		
-		UCustomizableObjectSystemPrivate * CustomizableObjectSystemPrivate = System->GetPrivate();
 
 		// Actual work
 		// TODO MTBL-391: Review This hotfix
@@ -2813,6 +2812,13 @@ namespace impl
 
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 		if (!System || !System->IsValidLowLevel() || System->HasAnyFlags(RF_BeginDestroyed))
+		{
+			OperationData->UpdateResult = EUpdateResult::Error;
+			FinishUpdateGlobal(OperationData);
+			return;
+		}
+
+		if (OperationData->bIsUpdateAborted)
 		{
 			OperationData->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(OperationData);
