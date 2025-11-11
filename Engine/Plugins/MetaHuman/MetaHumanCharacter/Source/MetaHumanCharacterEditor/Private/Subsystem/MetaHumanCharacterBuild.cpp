@@ -1171,6 +1171,19 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	// Path to location the MetaHuman assets will be stored
 	const FString AbsBuildPath = TargetBuildPath / CharacterName;
 
+	// Check that the build path is valid
+	{
+		const bool bIncludeReadOnlyRoots = false;
+		FText OutReason;
+		if (!FPackageName::IsValidLongPackageName(AbsBuildPath, bIncludeReadOnlyRoots, &OutReason))
+		{
+			const FText SuccessMessageText = FText::GetEmpty();
+			const FText FailureMessageText = FText::Format(LOCTEXT("InvalidFullBuildPath", "Invalid assembly path, reason: {0}"), OutReason);
+			ReportMessageLogErrors(false, SuccessMessageText, FailureMessageText);
+			return;
+		}
+	}
+
 	bool bGenerateCollectionAndInstanceAssets = true;
 
 	if (InParams.PipelineOverride)
