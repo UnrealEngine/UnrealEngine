@@ -45,9 +45,9 @@ namespace uba
 		void Destroy();
 		void Set();
 		bool IsSet(u32 timeOutMs = ~0u);
-		bool IsSemaphore();
 		void ToString(StringBufferBase& out);
 	private:
+		bool IsSemaphore();
 		#if PLATFORM_MAC || defined(__aarch64__)
 		u64 m_data[16];
 		#else
