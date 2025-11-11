@@ -6,10 +6,9 @@ using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
-#nullable enable
 #pragma warning disable MA0016
 
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	/// <summary>
 	/// Matcher for LLVM Sanitizer reports
@@ -144,6 +143,7 @@ namespace AutomationUtils.Matchers
 			Message = $"{Message.Substring(0, Index)}{{{Key}}}{Message.Substring(Index + Group.Length)}";
 		}
 
+#pragma warning disable CA1045 // Do not pass types by reference
 		/// <summary>
 		/// Add Sanitizer Summary information to input Key/Value Pair Properties and update Message with Key markers
 		/// </summary>
@@ -165,6 +165,7 @@ namespace AutomationUtils.Matchers
 
 			return false;
 		}
+#pragma warning restore CA1045
 
 		/// <inheritdoc/> 
 		public LogEventMatch? Match(ILogCursor cursor)
@@ -173,7 +174,7 @@ namespace AutomationUtils.Matchers
 			bool bFoundFirstRaceDetectorStackTrace = false;
 
 			Match? match;
-			if (cursor.TryMatch(ReportStartPattern, out match))
+			if (cursor.TryMatch(ReportStartPattern, out _))
 			{
 				EventId sanitizerId = KnownLogEvents.Sanitizer;
 				LogLevel reportLevel = LogLevel.Information;

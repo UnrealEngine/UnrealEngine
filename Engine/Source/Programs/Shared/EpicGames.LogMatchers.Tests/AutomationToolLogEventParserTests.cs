@@ -10,10 +10,10 @@ using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace AutomationTool.Tests
+namespace EpicGames.LogMatchers.Tests
 {
 	[TestClass]
-	public class LogParserTests
+	public class AutomationToolLogEventParserTests
 	{
 		const string LogLine = "LogLine";
 
@@ -863,7 +863,7 @@ namespace AutomationTool.Tests
 
 			// Summary
 			const int SummaryIndex = 2;
-			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer"));
+			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer", StringComparison.Ordinal));
 			Assert.AreEqual("/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/../../../../../Engine/Binaries/ThirdParty/FreeImage/Linux/libfreeimage-3.18.0.so", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
 			Assert.AreEqual("std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>::find(char, unsigned long) const", logEvents[SummaryIndex].GetProperty("Symbol").ToString());
 			Assert.AreEqual("data race", logEvents[SummaryIndex].GetProperty("SummaryReason").ToString());
@@ -886,7 +886,7 @@ namespace AutomationTool.Tests
 
 			// Summary
 			const int SummaryIndex = 2;
-			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer"));
+			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer", StringComparison.Ordinal));
 			Assert.AreEqual("/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
 			Assert.AreEqual("", logEvents[SummaryIndex].GetProperty("Symbol").ToString());
 			Assert.AreEqual("data race", logEvents[SummaryIndex].GetProperty("SummaryReason").ToString());
@@ -909,7 +909,7 @@ namespace AutomationTool.Tests
 
 			// Summary
 			const int SummaryIndex = 2;
-			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer"));
+			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer", StringComparison.Ordinal));
 			Assert.AreEqual("/mnt/horde/++UE5/Sync/Engine/Source/Runtime/Core/Public/HAL/PThreadsRecursiveMutex.h", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
 			Assert.AreEqual("49", logEvents[SummaryIndex].GetProperty("Line").ToString());
 			Assert.AreEqual("3", logEvents[SummaryIndex].GetProperty("Column").ToString());
@@ -1036,7 +1036,7 @@ namespace AutomationTool.Tests
 			LogValue? column;
 			Assert.AreEqual("/src/build/llvm-src/compiler-rt/lib/asan/asan_malloc_linux.cpp", logEvents[7].GetProperty("SourceFile").ToString());
 			Assert.AreEqual("52", logEvents[7].GetProperty("Line").ToString());
-			Assert.IsFalse(logEvents[7].TryGetProperty("Column", out column));
+			Assert.IsFalse(logEvents[7].TryGetProperty("Column", out _));
 			Assert.AreEqual("__interceptor_free.part.5", logEvents[7].GetProperty("Symbol").ToString());
 
 			// Summary
@@ -1398,7 +1398,6 @@ namespace AutomationTool.Tests
 			CheckEventGroup(logEvents, 3, 5, LogLevel.Error, KnownLogEvents.MSTest);
 		}
 
-
 		[TestMethod]
 		public void ZenCliEventMatcher()
 		{
@@ -1476,8 +1475,8 @@ namespace AutomationTool.Tests
 
 			using (LogEventParser parser = new LogEventParser(perforceLogger))
 			{
-				parser.AddMatchersFromAssembly(typeof(AutomationTool.Automation).Assembly);
-				parser.AddMatchersFromAssembly(typeof(UnrealBuildTool.TargetRules).Assembly);
+				parser.AddMatchers(LogMatcherCollections.AutomationUtilsMatchers);
+				parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 				int pos = 0;
 				while (pos < textBytes.Length)

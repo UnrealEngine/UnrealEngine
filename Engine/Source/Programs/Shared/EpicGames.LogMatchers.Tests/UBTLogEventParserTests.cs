@@ -8,10 +8,10 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace UnrealBuildTool.Tests
+namespace EpicGames.LogMatchers.Tests
 {
 	[TestClass]
-	public class LogEventMatcherTests
+	public class UBTLogEventParserTests
 	{
 		const string LogLine = "LogLine";
 
@@ -1101,7 +1101,7 @@ namespace UnrealBuildTool.Tests
 
 			using (LogEventParser parser = new LogEventParser(logger))
 			{
-				parser.AddMatchersFromAssembly(typeof(UnrealBuildTool).Assembly);
+				parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 				logger.Reset();
 

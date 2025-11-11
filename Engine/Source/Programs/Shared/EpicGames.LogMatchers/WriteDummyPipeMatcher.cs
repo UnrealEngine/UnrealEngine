@@ -3,9 +3,7 @@
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
-#nullable enable
-
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	class WriteDummyPipeMatcher : ILogEventMatcher
 	{

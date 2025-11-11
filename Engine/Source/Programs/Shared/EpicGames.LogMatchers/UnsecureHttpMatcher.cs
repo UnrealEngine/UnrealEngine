@@ -2,11 +2,8 @@
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using System.Text.RegularExpressions;
 
-#nullable enable
-
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	class UnsecureHttpMatcher : ILogEventMatcher
 	{

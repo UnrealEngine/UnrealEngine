@@ -3,6 +3,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using Microsoft.Extensions.Logging;
 
 namespace JobDriver.Parser
@@ -26,7 +27,8 @@ namespace JobDriver.Parser
 				IgnorePatterns.Add(new Regex(ignorePattern, RegexOptions.Compiled));
 			}
 
-			AddMatchersFromAssembly(Assembly.GetExecutingAssembly());
+			AddMatchers(LogMatcherCollections.AutomationUtilsMatchers);
+			AddMatchers(LogMatcherCollections.UBTMatchers);
 		}
 
 		/// <summary>

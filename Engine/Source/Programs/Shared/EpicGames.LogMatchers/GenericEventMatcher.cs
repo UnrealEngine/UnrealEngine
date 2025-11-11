@@ -5,9 +5,7 @@ using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
-#nullable enable
-
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	/// <summary>
 	/// Low-priority matcher for generic error strings like "warning:" and "error:"

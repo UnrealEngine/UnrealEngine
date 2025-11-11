@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using Microsoft.Extensions.Logging;
 using Logging = Microsoft.Extensions.Logging;
-using AutomationUtils.Matchers;
 using AutomationTool;
 
 namespace Gauntlet

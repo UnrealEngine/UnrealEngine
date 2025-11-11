@@ -13,6 +13,7 @@ using OpenTracing.Util;
 using UnrealBuildBase;
 using System.Threading.Tasks;
 using AutomationUtils;
+using EpicGames.LogMatchers;
 using EpicGames.ProjectStore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,11 +85,8 @@ namespace AutomationTool
 				Environment.SetEnvironmentVariable("IsBuildMachine", IsBuildMachine ? "1" : "0");
 
 				// Register all the log event matchers
-				Assembly AutomationUtilsAssembly = Assembly.GetExecutingAssembly();
-				Log.EventParser.AddMatchersFromAssembly(AutomationUtilsAssembly);
-
-				Assembly UnrealBuildToolAssembly = typeof(UnrealBuildTool.BuildVersion).Assembly;
-				Log.EventParser.AddMatchersFromAssembly(UnrealBuildToolAssembly);
+				Log.EventParser.AddMatchers(LogMatcherCollections.AutomationUtilsMatchers);
+				Log.EventParser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 				// Get the path to the telemetry file, if present
 				string TelemetryFile = GlobalCommandLine.TelemetryPath;

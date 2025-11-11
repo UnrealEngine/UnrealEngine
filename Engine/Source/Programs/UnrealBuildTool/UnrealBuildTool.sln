@@ -42,6 +42,12 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Oodle", "..\Share
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnrealBuildTool.Tests", "..\Shared\UnrealBuildTool.Tests\UnrealBuildTool.Tests.csproj", "{14E32220-2C89-496E-B469-81CEDAD7D833}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.LogMatchers", "..\Shared\EpicGames.LogMatchers\EpicGames.LogMatchers.csproj", "{32D124D2-906D-3879-099D-CB90F89FAC49}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.LogMatchers.Tests", "..\Shared\EpicGames.LogMatchers.Tests\EpicGames.LogMatchers.Tests.csproj", "{45DF6424-E889-F26A-A2DE-17ED15F316BA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Perforce", "..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj", "{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Analyze|Any CPU = Analyze|Any CPU
@@ -178,6 +184,30 @@ Global
 		{14E32220-2C89-496E-B469-81CEDAD7D833}.Development|Any CPU.Build.0 = Development|Any CPU
 		{14E32220-2C89-496E-B469-81CEDAD7D833}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{14E32220-2C89-496E-B469-81CEDAD7D833}.Release|Any CPU.Build.0 = Release|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Development|Any CPU.Build.0 = Development|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{32D124D2-906D-3879-099D-CB90F89FAC49}.Release|Any CPU.Build.0 = Release|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Development|Any CPU.Build.0 = Development|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Development|Any CPU.Build.0 = Development|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -198,6 +228,9 @@ Global
 		{F9749A4F-0BD1-4718-90FF-49285C686488} = {46FDC727-E9B0-4447-952A-03AD8073600F}
 		{60E180CC-9BB3-4437-909F-9D9C262EC988} = {46FDC727-E9B0-4447-952A-03AD8073600F}
 		{14E32220-2C89-496E-B469-81CEDAD7D833} = {1B42297D-AEA0-48F6-A9C6-C69C43427C6B}
+		{32D124D2-906D-3879-099D-CB90F89FAC49} = {46FDC727-E9B0-4447-952A-03AD8073600F}
+		{45DF6424-E889-F26A-A2DE-17ED15F316BA} = {1B42297D-AEA0-48F6-A9C6-C69C43427C6B}
+		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E} = {46FDC727-E9B0-4447-952A-03AD8073600F}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {56720C8D-2BBE-45D5-85A3-8E12E06D51DC}

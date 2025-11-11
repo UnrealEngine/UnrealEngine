@@ -9,8 +9,21 @@
 # These files are currently imported directly by Engine/Source/Programs/Horde/Drivers/JobDriver/JobDriver.cs in addition to being a part of UBT.
 # As such, analysis builds need to be done on both UBT and Horde when changes are made to this file.
 
+# CA1045: Do not pass types by reference
+#@TODO Fix where possible and make warning to match Shared .editorconfig
+dotnet_diagnostic.CA1045.severity = warning
+
 # IDE0005: Using directive is unnecessary
+#@TODO Fix where possible and make warning to match Shared .editorconfig
 dotnet_diagnostic.IDE0005.severity = silent
+
+# IDE1006: Enforce naming conventions
+#@TODO Fix where possible and make warning to match Shared .editorconfig
+dotnet_diagnostic.IDE1006.severity = silent
+
+# IDE0090: Simplify new expression
+#@TODO Fix where possible and make warning to match Shared .editorconfig
+dotnet_diagnostic.IDE0090.severity = silent
 
 # MA0009: Regular expressions should not be vulnerable to Denial of Service attacks
 dotnet_diagnostic.MA0009.severity = none

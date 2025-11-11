@@ -8,10 +8,10 @@ using System.Text.Json.Serialization;
 using System.Linq;
 using AutomationTool;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using Microsoft.Extensions.Logging;
 using Logging = Microsoft.Extensions.Logging;
 using System.Globalization;
-using AutomationUtils.Matchers;
 using System.Text.RegularExpressions;
 
 namespace Gauntlet

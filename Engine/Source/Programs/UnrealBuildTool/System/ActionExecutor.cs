@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using Microsoft.Extensions.Logging;
 using UnrealBuildTool.Artifacts;
 
@@ -28,7 +29,7 @@ namespace UnrealBuildTool
 		public ActionExecutor(ILogger Logger)
 		{
 			Parser = new LogEventParser(Logger);
-			Parser.AddMatchersFromAssembly(Assembly.GetExecutingAssembly());
+			Parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 		}
 
 		public void Dispose()

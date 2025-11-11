@@ -205,6 +205,15 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Add the selected matchers to the log event parser
+		/// </summary>
+		/// <param name="matchers">The matchers to add</param>
+		public void AddMatchers(IEnumerable<ILogEventMatcher> matchers)
+		{
+			Matchers.AddRange(matchers.Where(m => m is not null));
+		}
+
+		/// <summary>
 		/// Enumerate all the types that implement <see cref="ILogEventMatcher"/> in the given assembly, and create instances of them
 		/// </summary>
 		/// <param name="assembly">The assembly to enumerate matchers from</param>

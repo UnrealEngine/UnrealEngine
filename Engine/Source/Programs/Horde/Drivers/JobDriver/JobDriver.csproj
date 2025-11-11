@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -31,12 +31,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\..\AutomationTool\AutomationUtils\Matchers\*.cs">
-      <Link>Parser\Matchers\%(FileName)%(Extension)</Link>
-    </Compile>
-    <Compile Include="..\..\..\UnrealBuildTool\Matchers\*.cs">
-      <Link>Parser\Matchers\%(FileName)%(Extension)</Link>
-    </Compile>
     <Content Include="..\..\HordeServer\Protos\horde\*.proto">
       <Link>Protos\%(FileName)%(Extension)</Link>
     </Content>
@@ -106,6 +100,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
+    <ProjectReference Include="..\..\..\Shared\EpicGames.LogMatchers\EpicGames.LogMatchers.csproj" />
     <ProjectReference Include="..\..\..\Shared\EpicGames.Perforce.Managed\EpicGames.Perforce.Managed.csproj" />
     <ProjectReference Include="..\..\..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
   </ItemGroup>
@@ -120,7 +115,7 @@
       <FilesToDelete Include="$(PublishDir)**/oo2core*winuwp*.dll" />
     </ItemGroup>
     <Delete Files="@(FilesToDelete)">
-      <Output TaskParameter="DeletedFiles" ItemName="DeletedList"/>
+      <Output TaskParameter="DeletedFiles" ItemName="DeletedList" />
     </Delete>
     <Message Text="Deleted files:%0A@(DeletedList->'  %(Identity)','%0A')" Importance="high" />
   </Target>

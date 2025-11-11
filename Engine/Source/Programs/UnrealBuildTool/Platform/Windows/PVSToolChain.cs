@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Serialization;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealBuildBase;
@@ -469,7 +470,7 @@ namespace UnrealBuildTool
 
 			using (LogEventParser parser = new(logger))
 			{
-				parser.AddMatchersFromAssembly(Assembly.GetExecutingAssembly());
+				parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 				// Create the combined output file, and print the diagnostics to the log
 				foreach (PVSErrorInfo errorInfo in filteredErrors)
 				{

@@ -4,9 +4,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 
-#nullable enable
-
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	/// <summary>
 	/// Matcher log output from zen cli in plain progress

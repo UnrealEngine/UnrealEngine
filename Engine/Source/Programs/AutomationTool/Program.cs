@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Reflection;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using System.IO;
 using System.Collections.Generic;
 using UnrealBuildBase;
@@ -410,9 +411,7 @@ namespace AutomationToolDriver
 			// Configure log timestamps
 			Log.IncludeTimestamps = AutomationToolCommandLine.IsSetGlobal("-Timestamps");
 
-			// Configure the structured logging event parser with matchers from UBT
-			Assembly UnrealBuildToolAssembly = typeof(UnrealBuildTool.BuildVersion).Assembly;
-			Log.EventParser.AddMatchersFromAssembly(UnrealBuildToolAssembly);
+			Log.EventParser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 			// when running frmo RunUAT.sh (Mac/Linux) we need to install a Ctrl-C handler, or hitting Ctrl-C from a terminal
 			// can leave dotnet process in a zombie state (some order of process destruction is failing)

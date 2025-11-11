@@ -4,9 +4,7 @@ using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
-#nullable enable
-
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	/// <summary>
 	/// Matcher for docker errors

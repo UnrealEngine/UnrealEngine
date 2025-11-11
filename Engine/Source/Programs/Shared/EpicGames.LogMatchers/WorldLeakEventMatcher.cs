@@ -3,13 +3,11 @@
 using EpicGames.Core;
 using EpicGames.Horde.Issues.Handlers;
 using Microsoft.Extensions.Logging;
-using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
-#nullable enable
 #pragma warning disable MA0016
 
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	/// <summary>
 	/// Matcher for World Leak Errors
@@ -57,7 +55,7 @@ namespace AutomationUtils.Matchers
 			Match? match;
 			bool bFoundLingeringReference = false;
 			bool bFoundFirstObject = false;
-			if (cursor.TryMatch(ReportStartPattern, out match))
+			if (cursor.TryMatch(ReportStartPattern, out _))
 			{
 				EventId eventId = KnownLogEvents.WorldLeak;
 				LogLevel reportLevel = LogLevel.Error;
@@ -88,7 +86,7 @@ namespace AutomationUtils.Matchers
 
 					// Don't use else if as its possible the callstack walking above ended with
 					// a non-callstack line that we need to try matching for the cases below
-					if (!bFoundLingeringReference && builder.Next != null && builder.Next.TryMatch(ReportLingeringReferenceUnderlinePattern, out match))
+					if (!bFoundLingeringReference && builder.Next != null && builder.Next.TryMatch(ReportLingeringReferenceUnderlinePattern, out _))
 					{
 						// If we found the underline pattern, the current line should be our lingering reference
 						if (builder.Current.TryMatch(ReportLingeringReference, out match))

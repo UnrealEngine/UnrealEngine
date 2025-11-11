@@ -11,6 +11,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
@@ -140,7 +141,7 @@ namespace UnrealBuildTool
 		private static void LogDiagnostics(IEnumerable<Diagnostic> Diagnostics, ILogger Logger)
 		{
 			using LogEventParser Parser = new LogEventParser(Logger);
-			Parser.AddMatchersFromAssembly(Assembly.GetExecutingAssembly());
+			Parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 			foreach (Diagnostic Diag in Diagnostics)
 			{

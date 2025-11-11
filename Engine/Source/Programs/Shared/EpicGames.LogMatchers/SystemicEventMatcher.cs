@@ -4,9 +4,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 
-#nullable enable
-
-namespace AutomationUtils.Matchers
+namespace EpicGames.LogMatchers
 {
 	class SystemicEventMatcher : ILogEventMatcher
 	{
@@ -71,6 +69,48 @@ namespace AutomationUtils.Matchers
 			else if (cursor.Contains("SignTool Error: An error occurred while attempting to sign"))
 			{
 				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Information, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("SignTool Error: SignedCode::Sign returned error: 0x80090027"))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+
+			// Common signing service issues, drop to a warning so they can still be tracked but tagg as systemic
+			if (cursor.Contains("Error: SignerSign() failed"))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("SignTool Error: An unexpected internal error has occurred"))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("SignTool Error: No certificates were found that met all the given criteria."))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("SignTool Error: An error occurred while attempting to load the signing"))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("Attempting to fix RTService..."))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("Attempted fix to signing service failed, retry attempt"))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("RTService service in an unhealthy state, attempting remediation."))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("Unknown failure condition from signtool, assuming service is healthy."))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
+			}
+			if (cursor.Contains("RTService Service is not running, starting..."))
+			{
+				return new LogEventBuilder(cursor).ToMatch(LogEventPriority.Normal, LogLevel.Warning, KnownLogEvents.Systemic_SignTool);
 			}
 
 			return null;
