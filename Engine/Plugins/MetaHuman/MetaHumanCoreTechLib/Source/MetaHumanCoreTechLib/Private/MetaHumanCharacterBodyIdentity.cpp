@@ -370,7 +370,7 @@ void FMetaHumanCharacterBodyIdentity::FState::GetMeasurementsForFaceAndBody(TSha
 		TConstArrayView<float> Ys = InDNA->GetVertexPositionYs(InMeshIndex);
 		TConstArrayView<float> Zs = InDNA->GetVertexPositionZs(InMeshIndex);
 
-		// API expects Y up, but DNA stores Z up, so we need to reorder coordinates
+		// API expects Y up, but DNA reader swaps Y and Z, so we need to swap coordinates back
 		Eigen::Matrix3Xf Result(3, VertexCount);
 		Result.row(0) = Eigen::Map<const Eigen::RowVectorXf>(Xs.GetData(), Xs.Num());
 		Result.row(1) = Eigen::Map<const Eigen::RowVectorXf>(Zs.GetData(), Zs.Num());
@@ -379,7 +379,7 @@ void FMetaHumanCharacterBodyIdentity::FState::GetMeasurementsForFaceAndBody(TSha
 		return Result;
 	};
 
-	const uint16 MeshIndex = 0;
+	constexpr uint16 MeshIndex = 0;
 	const Eigen::Matrix3Xf FaceVertices = GetVerticesFromDNA(InFaceDNA, MeshIndex);
 	const Eigen::Matrix3Xf BodyVertices = GetVerticesFromDNA(InBodyDNA, MeshIndex);
 
@@ -387,6 +387,34 @@ void FMetaHumanCharacterBodyIdentity::FState::GetMeasurementsForFaceAndBody(TSha
 	std::vector<std::string> MeasurementNames;
 
 	Impl->MHCBodyAPI->GetMeasurements(FaceVertices, BodyVertices, Measurements, MeasurementNames);
+	check(Measurements.size() == MeasurementNames.size());
+
+	OutMeasurements.Reserve(static_cast<int32>(MeasurementNames.size()));
+
+	for (size_t i = 0; i < MeasurementNames.size(); ++i)
+	{
+		OutMeasurements.Emplace(UTF8_TO_TCHAR(MeasurementNames[i].c_str()), Measurements[i]);
+	}
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::GetMeasurementsForFaceAndBody(const TArray<FVector3f>& InFaceRawVertices, TMap<FString, float>& OutMeasurements) const
+{
+	check(Impl->MHCBodyState);
+	
+	constexpr uint16 MeshIndex = 0;
+	av::ConstArrayView<float> CombinedMesh = Impl->MHCBodyState->GetMesh(MeshIndex);
+	Eigen::Matrix<float, 3, -1> CombinedVertices = Eigen::Map<const Eigen::Matrix<float, 3, -1>>((const float*)CombinedMesh.data(), 3, CombinedMesh.size() / 3u);
+	
+	if (InFaceRawVertices.Num() > 0 && InFaceRawVertices.Num() <= CombinedVertices.cols())
+	{
+		const Eigen::Map<const Eigen::Matrix<float, 3, -1>> FaceVertices((const float*)InFaceRawVertices.GetData(), 3, InFaceRawVertices.Num());
+		CombinedVertices.leftCols(FaceVertices.cols()) = FaceVertices;
+	}
+
+	Eigen::VectorXf Measurements;
+	std::vector<std::string> MeasurementNames;
+
+	Impl->MHCBodyAPI->GetMeasurements(CombinedVertices, Measurements, MeasurementNames);
 	check(Measurements.size() == MeasurementNames.size());
 
 	OutMeasurements.Reserve(static_cast<int32>(MeasurementNames.size()));

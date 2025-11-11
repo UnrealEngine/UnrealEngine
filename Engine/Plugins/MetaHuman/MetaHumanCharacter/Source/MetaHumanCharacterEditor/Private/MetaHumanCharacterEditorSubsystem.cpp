@@ -1651,17 +1651,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	if (InOptions.bGenerateBodyMeasurements)
 	{
 		// Generate measurements using the model
-		{
-			// Cast to shared ref, as these should always be valid
-			TSharedRef<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
-			TSharedRef<IDNAReader> BodyDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
-
-			CharacterData->BodyState->GetMeasurementsForFaceAndBody(
-				FaceDNAReader,
-				BodyDNAReader,
-				OutGeneratedAssets.BodyMeasurements
-			);
-		}
+		const bool bGetMeasuresFromDNA = GetRiggingState(InCharacter) == EMetaHumanCharacterRigState::Rigged;
+		OutGeneratedAssets.BodyMeasurements = GetFaceAndBodyMeasurements(CharacterData.ToSharedRef(), bGetMeasuresFromDNA);
 
 		// If we're also producing a merged mesh, attach the measurements to the mesh
 		if (OutGeneratedAssets.MergedHeadAndBodyMesh)
@@ -1737,17 +1728,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
 	if (InOptions.bGenerateBodyMeasurements)
 	{
 		// Generate measurements using the model
-		{
-			// Cast to shared ref, as these should always be valid
-			TSharedRef<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
-			TSharedRef<IDNAReader> BodyDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
-
-			CharacterData->BodyState->GetMeasurementsForFaceAndBody(
-				FaceDNAReader,
-				BodyDNAReader,
-				OutPreviewAssets.BodyMeasurements
-			);
-		}
+		const bool bGetMeasuresFromDNA = GetRiggingState(InCharacter) == EMetaHumanCharacterRigState::Rigged;
+		OutPreviewAssets.BodyMeasurements = GetFaceAndBodyMeasurements(CharacterData, bGetMeasuresFromDNA);
 
 		// If we're also producing a merged mesh, attach the measurements to the mesh
 		if (OutPreviewAssets.MergedHeadAndBodyMesh)
@@ -4318,18 +4300,8 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh
 			CombinedSkelMesh->AddAssetUserData(BodyUserData);
 		}
 
-		TSharedPtr<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh);
-		check(FaceDNA.IsValid());
-
-		UDNAAsset* BodyDNAAsset = CharacterData->BodyMesh->GetAssetUserData<UDNAAsset>();
-		check(BodyDNAAsset);
-		TSharedRef<IDNAReader> BodyDNA = CharacterData->BodyState->StateToDna(BodyDNAAsset);
-
-		CharacterData->BodyState->GetMeasurementsForFaceAndBody(
-			FaceDNA.ToSharedRef(),
-			BodyDNA,
-			BodyUserData->Measurements
-		);
+		const bool bGetMeasuresFromDNA = GetRiggingState(InCharacter) == EMetaHumanCharacterRigState::Rigged;
+		BodyUserData->Measurements = GetFaceAndBodyMeasurements(CharacterData, bGetMeasuresFromDNA);
 	}
 
 	return CombinedSkelMesh;
@@ -5307,6 +5279,43 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterialHiddenFac
 	{
 		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTextureNoOp(CharacterData->BodyMaterial);
 	}
+}
+
+TMap<FString, float> UMetaHumanCharacterEditorSubsystem::GetFaceAndBodyMeasurements(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, bool bGetMeasuresFromDNA) const
+{
+	TMap<FString, float> BodyMeasurements;
+	
+	TSharedPtr<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(InCharacterData->FaceMesh);
+	TSharedPtr<IDNAReader> BodyDNAReader = UE::MetaHuman::GetDNAReader(InCharacterData->BodyMesh);
+	if (bGetMeasuresFromDNA && FaceDNAReader && BodyDNAReader)
+	{
+		InCharacterData->BodyState->GetMeasurementsForFaceAndBody(
+			FaceDNAReader.ToSharedRef(),
+			BodyDNAReader.ToSharedRef(),
+			BodyMeasurements);
+	}
+	else
+	{
+		TArray<FVector3f> FaceRawVertices;
+		if (TSharedPtr<IDNAReader> ArchetypeDNAReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
+		{
+			constexpr uint16 DNAHeadMeshIndex = 0;
+			const int32 NumHeadMeshVertices = ArchetypeDNAReader->GetVertexPositionCount(DNAHeadMeshIndex);
+			FaceRawVertices.Reserve(NumHeadMeshVertices);
+
+			FMetaHumanRigEvaluatedState VerticesAndNormals = InCharacterData->FaceState->Evaluate();			
+			for (int32 VertexIndex = 0; VertexIndex < NumHeadMeshVertices; VertexIndex++)
+			{				
+				FaceRawVertices.Add(InCharacterData->FaceState->GetRawVertex(VerticesAndNormals.Vertices, DNAHeadMeshIndex, VertexIndex));
+			}
+		}
+
+		InCharacterData->BodyState->GetMeasurementsForFaceAndBody(
+			FaceRawVertices,
+			BodyMeasurements);
+	}
+
+	return BodyMeasurements;
 }
 
 void UMetaHumanCharacterEditorSubsystem::ForEachCharacterActor(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TFunction<void(TScriptInterface<IMetaHumanCharacterEditorActorInterface>)> InFunc)

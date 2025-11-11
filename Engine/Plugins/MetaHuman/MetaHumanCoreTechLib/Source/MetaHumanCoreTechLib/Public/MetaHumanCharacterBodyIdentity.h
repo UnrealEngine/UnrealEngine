@@ -145,6 +145,9 @@ public:
 
 	/** Obtains measurements map (string to float) for given face and body DNAs */
 	UE_API void GetMeasurementsForFaceAndBody(TSharedRef<IDNAReader> InFaceDNA, TSharedRef<IDNAReader> InBodyDNA, TMap<FString, float>& OutMeasurements) const;
+	
+	/** Obtains measurements map (string to float) for body state with given face vertices*/
+	UE_API void GetMeasurementsForFaceAndBody(const TArray<FVector3f>& InFaceRawVertices, TMap<FString, float>& OutMeasurements) const;
 
 	/* Get the contour vertex positions on the mesh for a particular constraint */
 	UE_API TArray<FVector> GetContourVertices(int32 ConstraintIndex) const;
