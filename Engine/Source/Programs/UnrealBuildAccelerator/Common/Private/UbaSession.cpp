@@ -1827,7 +1827,8 @@ namespace uba
 			});
 
 		#if UBA_USE_NATIVE_MAC_SEMAPHORES
-		StartSemaphoreService();
+		if (!StartSemaphoreService())
+			return false;
 		#endif
 
 		return true;
@@ -4037,39 +4038,48 @@ namespace uba
 
 	u32 Session::GetSessionId()
 	{
-		return m_sessionId;
+		return getpid() + (m_sessionId << 20);
 	}
 
-	void Session::StartSemaphoreService()
+	bool Session::StartSemaphoreService()
 	{
 		static Atomic<u32> id;
 		m_sessionId = id++;
 		mach_port_t port = MACH_PORT_NULL;
 		kern_return_t kr;
 		kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port);
-		UBA_ASSERT(kr == KERN_SUCCESS);
+		if (kr != KERN_SUCCESS)
+			return m_logger.Error(("mach_port_allocate failed (%u)"), kr);
 
 		// Give ourselves a send right so the child can contact us if needed.
 		// (Optional if you only expect to receive.)
 		kr = mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND);
-		UBA_ASSERT(kr == KERN_SUCCESS);
+		if (kr != KERN_SUCCESS)
+			return m_logger.Error(("mach_port_insert_right failed (%u)"), kr);
 
 		#pragma clang diagnostic push
 		#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 		StringBuffer<64> service;
-		service.Append("UbaSemaphoreService").AppendValue(m_sessionId);
+		service.Append("UbaSemaphoreService").AppendValue(GetSessionId());
 		//name_t service = "com.epicgames.uba";
 		kr = bootstrap_register(bootstrap_port, service.data, port);
-		UBA_ASSERT(kr == KERN_SUCCESS);
+		if (kr != KERN_SUCCESS)
+			return m_logger.Error(("bootstrap_register failed trying to create %s (%u)"), service.data, kr);
 		#pragma clang diagnostic pop
 
 		m_semaphoreServiceInfo = new SemaphoreServiceInfo { port };
 		m_semaphoreServiceThread.Start([this]() { ThreadSemaphoreService(); return 0; }, TC("UbaSemSrv"));
+
+		return true;
 	}
 	
 	void Session::StopSemaphoreService()
 	{
+		#pragma clang diagnostic push
+		#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 		mach_port_destroy(mach_task_self(), m_semaphoreServiceInfo->port);
+		#pragma clang diagnostic pop
+
 		delete m_semaphoreServiceInfo;
 		m_semaphoreServiceInfo = nullptr;
 		m_semaphoreServiceThread.Wait();

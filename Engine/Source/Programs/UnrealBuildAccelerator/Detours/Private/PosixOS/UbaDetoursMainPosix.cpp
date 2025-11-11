@@ -105,6 +105,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		service.Append(getenv("UBA_SESSION_ID"));
 		mach_port_t server_send = MACH_PORT_NULL;
 		kern_return_t kr = bootstrap_look_up(bootstrap_port, service.data, &server_send);
+		UBA_ASSERTF(kr == KERN_SUCCESS, "bootstrap_look_up failed to lookup %s (%u)", service.data, kr);
 		
 		mach_port_t reply_port = MACH_PORT_NULL;
 		kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &reply_port);
@@ -118,12 +119,12 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		req.header.msgh_local_port  = reply_port;
 		req.pid = u32(pid);
 		kr = mach_msg(&req.header, MACH_SEND_MSG, req.header.msgh_size, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
-		UBA_ASSERT(kr == KERN_SUCCESS);
+		UBA_ASSERTF(kr == KERN_SUCCESS, "Failed to send mach msg (%u)", kr);
 
 		struct { mach_msg_header_t header; mach_msg_body_t body; mach_msg_port_descriptor_t sem_desc[3]; uint8_t extra[512]; } rep;
 		memset(&rep, 0, sizeof(rep));
 		kr = mach_msg(&rep.header, MACH_RCV_MSG, 0, sizeof(rep), reply_port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
-		UBA_ASSERT(kr == KERN_SUCCESS);
+		UBA_ASSERTF(kr == KERN_SUCCESS, "Failed to receive mach msg (%u)", kr);
 
 		StringBuffer<32> b;
 		b.AppendValue(rep.sem_desc[0].name);

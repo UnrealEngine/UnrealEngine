@@ -361,7 +361,7 @@ namespace uba
 
 		#if UBA_USE_NATIVE_MAC_SEMAPHORES
 		u32 GetSessionId();
-		void StartSemaphoreService();
+		bool StartSemaphoreService();
 		void StopSemaphoreService();
 		void ThreadSemaphoreService();
 		u32 m_sessionId;
