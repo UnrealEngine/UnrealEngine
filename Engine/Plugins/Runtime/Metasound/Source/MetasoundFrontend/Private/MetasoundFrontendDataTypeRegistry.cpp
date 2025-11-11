@@ -719,15 +719,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						if (Entry->GetDataTypeInfo().bIsParsable)
 						{
-							NodeRegistry->RegisterNode(MakeUnique<FInputNodeRegistryEntry>(Entry));
+							const bool bIsAbstract = Entry->GetDataTypeInfo().bIsAbstract;;
 							
+							NodeRegistry->RegisterNode(MakeUnique<FInputNodeRegistryEntry>(Entry));							
 							NodeRegistry->RegisterNode(MakeUnique<FOutputNodeRegistryEntry>(Entry));
-							
-							NodeRegistry->RegisterNode(MakeUnique<FLiteralNodeRegistryEntry>(Entry));
-							NodeRegistry->RegisterNode(MakeUnique<FVariableNodeRegistryEntry>(Entry));
-							NodeRegistry->RegisterNode(MakeUnique<FVariableMutatorNodeRegistryEntry>(Entry));
-							NodeRegistry->RegisterNode(MakeUnique<FVariableAccessorNodeRegistryEntry>(Entry));
-							NodeRegistry->RegisterNode(MakeUnique<FVariableDeferredAccessorNodeRegistryEntry>(Entry));
+
+							if (!bIsAbstract)
+							{
+								NodeRegistry->RegisterNode(MakeUnique<FLiteralNodeRegistryEntry>(Entry));
+								NodeRegistry->RegisterNode(MakeUnique<FVariableNodeRegistryEntry>(Entry));
+								NodeRegistry->RegisterNode(MakeUnique<FVariableMutatorNodeRegistryEntry>(Entry));
+								NodeRegistry->RegisterNode(MakeUnique<FVariableAccessorNodeRegistryEntry>(Entry));
+								NodeRegistry->RegisterNode(MakeUnique<FVariableDeferredAccessorNodeRegistryEntry>(Entry));
+							}
 
 							if (Entry->GetDataTypeInfo().bIsConstructorType)
 							{

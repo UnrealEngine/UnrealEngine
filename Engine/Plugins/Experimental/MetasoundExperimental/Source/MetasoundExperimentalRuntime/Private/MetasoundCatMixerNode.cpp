@@ -2,6 +2,10 @@
 
 #include "MetasoundCatMixerNode.h"
 
+#include "Algo/MaxElement.h"
+#include "DSP/FloatArrayMath.h"
+#include "DSP/MultiMono.h"
+#include "MetasoundCatBreakNode.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -9,11 +13,7 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundStandardNodesCategories.h"
 #include "MetasoundVertex.h"
-#include "Algo/MaxElement.h"
-#include "DSP/FloatArrayMath.h"
 #include "TypeFamily/ChannelTypeFamily.h"
-#include "MetasoundCatBreakNode.h"
-#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundStandardNodes_CatMixerNode"
 
@@ -71,7 +71,7 @@ namespace Metasound
 			return TInputDataVertex<float>{InputName, FDataVertexMetadata{ FText::FromString(*InFriendlyName), InputDisplayName }, 1.0f};
 		}
 
-		FVertexInterface GetVertexInterface(const int32 InNumInputs)
+		static FVertexInterface GetVertexInterface(const int32 InNumInputs, const FName InOutputFormat)
 		{
 			FInputVertexInterface InputInterface;
 			for (int32 i = 0; i < InNumInputs; i++)
@@ -81,7 +81,14 @@ namespace Metasound
 			}
 
 			FOutputVertexInterface OutputInterface;
-			OutputInterface.Add(TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputCat)));
+			OutputInterface.Add(
+				FOutputDataVertex(
+					METASOUND_GET_PARAM_NAME(OutputCat),
+					InOutputFormat,
+					METASOUND_GET_PARAM_METADATA(OutputCat),
+					EVertexAccessType::Reference)
+				);
+			
 			return FVertexInterface
 				{
 					MoveTemp(InputInterface),
@@ -160,12 +167,13 @@ namespace Metasound
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
+			static const FName DefaultOutputFormat = TEXT("Cat");
 			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata
 			(
 				FName(TEXT("CAT Mixer Node")),
 				METASOUND_LOCTEXT("Metasound_CatMixerNodeDisplayName", "CAT Mixer Node"),
 				METASOUND_LOCTEXT("Metasound_CatMixerNodeDescription", "CAT Mixer Node"),
-				CatMixerPrivate::GetVertexInterface(1)
+				CatMixerPrivate::GetVertexInterface(1, DefaultOutputFormat)
 			);
 			return Metadata;
 		}
@@ -320,7 +328,10 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatMixingNodeConfig
 {
 	using namespace Metasound;
 	using namespace CatMixerPrivate;
-	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(GetVertexInterface(NumInputs)));
+	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(
+		FMetasoundFrontendClassInterface::GenerateClassInterface(
+				GetVertexInterface(NumInputs, CustomMixFormat )
+				));
 }
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatMixingNodeConfiguration::GetOperatorData() const

@@ -680,7 +680,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (const FAnyDataReference* DataReference = NodeInputData.FindDataReference(InputDestination.Vertex.VertexName))
 				{
-					if (DataReference->GetDataTypeName() == InputDestination.Vertex.DataTypeName)
+					if (IsCastable(DataReference->GetDataTypeName(), InputDestination.Vertex.DataTypeName))
 					{
 						bFoundDataReference = true;
 						OutVertexData.GetInputs().SetVertex(InputDestination.Vertex.VertexName, *DataReference);
@@ -708,7 +708,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FOutputVertexInterfaceData& NodeOutputData = OperatorInfo->VertexData.GetOutputs();
 				if (const FAnyDataReference* DataReference = NodeOutputData.FindDataReference(OutputSource.Vertex.VertexName))
 				{
-					if (DataReference->GetDataTypeName() == OutputSource.Vertex.DataTypeName)
+					if (IsCastable(DataReference->GetDataTypeName() , OutputSource.Vertex.DataTypeName))
 					{
 						bFoundDataReference = true;
 						OutVertexData.GetOutputs().SetVertex(OutputSource.Vertex.VertexName, FAnyDataReference{*DataReference});

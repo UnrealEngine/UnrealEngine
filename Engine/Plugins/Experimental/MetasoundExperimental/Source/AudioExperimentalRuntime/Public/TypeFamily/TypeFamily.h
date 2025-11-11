@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/RetainedRef.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 namespace Audio
@@ -37,6 +38,7 @@ namespace Audio
 		bool IsA(const FName& Other) const { return nullptr != FindAncestor([&](const FTypeFamily* i) -> bool { return i->Name==Other; }); }
 		FName GetName() const { return Name; }
 		FString GetFriendlyName() const { return FriendlyName; }
+		const FTypeFamily* GetParent() const { return Parent; }
 	};
 
 	// Simple type registry.
@@ -44,7 +46,7 @@ namespace Audio
 	{
 	public:
 		virtual ~ITypeFamilyRegistry() = default;
-		virtual bool RegisterType(const FName& InUniqueName, const TRetainedRef<FTypeFamily> InType) = 0;
+		virtual bool RegisterType(const FName& InUniqueName, const TUniquePtr<FTypeFamily> InType) = 0;
 
 		template<typename T> const T* Find(const FName& InUniqueName) const
 		{

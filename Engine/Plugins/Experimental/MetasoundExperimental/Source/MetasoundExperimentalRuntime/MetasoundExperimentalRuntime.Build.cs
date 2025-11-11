@@ -39,15 +39,20 @@ public class MetasoundExperimentalRuntime : ModuleRules
 				"MetasoundGraphCore",
 				"MetasoundFrontend",
 				"MetasoundStandardNodes",
-				"SignalProcessing"
+				"SignalProcessing",
+				"Serialization",
+				"Projects"
 			}
 		);
-
 		PrivateDefinitions.AddRange(
 			new string[]
 			{
 				"METASOUND_PLUGIN=MetasoundExperimental",
 				"METASOUND_MODULE=MetasoundExperimentalRuntime"
 			});
+		
+		RuntimeDependencies.Add("$(PluginDir)/Content/CatSchemas/Composite/*.json", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(PluginDir)/Content/CatSchemas/Discrete/*.json", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(PluginDir)/Content/CatSchemas/Soundfield/*.json", StagedFileType.UFS);
 	}
 }
