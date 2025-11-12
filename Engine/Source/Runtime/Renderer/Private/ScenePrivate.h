@@ -2231,7 +2231,14 @@ private:
 };
 
 /**
+ * Updates the global distance field view origin for all scene renderers.
+ * Must be called before PrepareDistanceFieldScene(...).
+ */
+extern void UpdateGlobalDistanceFieldViewOrigin(const FSceneRenderUpdateInputs& SceneUpdateInputs);
+
+/**
  * Prepares the distance field scene for all scene renderers.
+ * Must be called after UpdateGlobalDistanceFieldViewOrigin(...).
  */
 extern void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FSceneRenderUpdateInputs& SceneUpdateInputs);
 

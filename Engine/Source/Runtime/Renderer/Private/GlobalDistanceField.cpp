@@ -725,9 +725,10 @@ static void UpdateGlobalDistanceFieldViewOrigin(const FViewInfo& View, bool bLum
 	// Don't update origin if it has already been updated this frame
 	if (View.ViewState && (View.ViewState->GlobalDistanceFieldData->bFirstFrame || View.ViewState->GlobalDistanceFieldData->UpdateFrame != View.Family->FrameNumber))
 	{
+		FVector& CameraVelocityOffset = View.ViewState->GlobalDistanceFieldData->CameraVelocityOffset;
+
 		if (GAOGlobalDistanceFieldFastCameraMode != 0)
 		{
-			FVector& CameraVelocityOffset = View.ViewState->GlobalDistanceFieldData->CameraVelocityOffset;
 			const FVector CameraVelocity = View.ViewMatrices.GetViewOrigin() - View.PrevViewInfo.ViewMatrices.GetViewOrigin();
 			// Framerate independent decay
 			CameraVelocityOffset = CameraVelocityOffset * FMath::Pow(GAOGlobalDistanceFieldCameraPositionVelocityOffsetDecay, View.Family->Time.GetDeltaWorldTimeSeconds()) + CameraVelocity;
@@ -743,9 +744,19 @@ static void UpdateGlobalDistanceFieldViewOrigin(const FViewInfo& View, bool bLum
 		}
 		else
 		{
-			View.ViewState->GlobalDistanceFieldData->CameraVelocityOffset = FVector(0.0f, 0.0f, 0.0f);
+			CameraVelocityOffset = FVector(0.0f, 0.0f, 0.0f);
 		}
 	}
+}
+
+void UpdateGlobalDistanceFieldViewOrigin(const FSceneRenderUpdateInputs& SceneUpdateInputs)
+{
+	SceneUpdateInputs.ForEachView([&](const FSceneRenderer* Renderer, FViewInfo& View)
+		{
+			const bool bUseLumenGlobalDistanceFieldSettings = Renderer->IsLumenEnabled(View) && Lumen::IsUsingGlobalSDF(*View.Family);
+			UpdateGlobalDistanceFieldViewOrigin(View, bUseLumenGlobalDistanceFieldSettings);
+			return true;
+		});
 }
 
 FVector GetGlobalDistanceFieldViewOrigin(const FViewInfo& View, int32 ClipmapIndex, bool bLumenEnabled)
@@ -3143,8 +3154,6 @@ void UpdateGlobalDistanceFieldVolume(
 
 	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
 	bool bNeedsFinalizeAccess = true;
-
-	UpdateGlobalDistanceFieldViewOrigin(View, bLumenEnabled);
 
 	if (DistanceFieldSceneData.NumObjectsInBuffer > 0 || DistanceFieldSceneData.HeightfieldPrimitives.Num() > 0)
 	{

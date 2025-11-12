@@ -1825,7 +1825,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				}
 			}
 
-			// 2. Update lumen scene
+			// 2. Update global distance field view origin
+			// This needs to be done prior to start Lumen scene lighting to ensure GlobalDistanceFieldData->CameraVelocityOffset is updated
+			if (SceneUpdateInputs)
+			{
+				UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
+			}
+
+			// 3. Update lumen scene
 			{
 				InitViewTaskDatas.LumenFrameTemporaries = &LumenFrameTemporaries;
 	
