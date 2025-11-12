@@ -23,7 +23,9 @@ enum class ESwitchboardTaskType : uint8
 	RefreshMosaics,
 	MinimizeWindows,
 	SetInactiveTimeout,
-	FreeListenerBinary
+	FreeListenerBinary,
+	StartLiveLogStream,
+	StopLiveLogStream
 };
 
 
@@ -364,5 +366,51 @@ struct FSwitchboardFreeListenerBinaryTask : public FSwitchboardTask
 	//~ Begin FSwitchboardTask interface
 	static constexpr const TCHAR* CommandName = TEXT("free binary");
 	virtual const TCHAR* GetCommandName() const override { return CommandName; };
+	//~ End FSwitchboardTask interface
+};
+
+struct FSwitchboardStartLiveLogStreamTask : public FSwitchboardTask
+{
+	FSwitchboardStartLiveLogStreamTask(const FGuid& InTaskID, const FIPv4Endpoint& InEndpoint, const FString& InLogFilePath, bool bInTailOnly = false, const FGuid& InProcessUUID = FGuid())
+		: FSwitchboardTask{ ESwitchboardTaskType::StartLiveLogStream, InTaskID, InEndpoint }
+		, LogFilePath(InLogFilePath)
+		, bTailOnly(bInTailOnly)
+		, ProcessUUID(InProcessUUID)
+		
+	{}
+
+	FString LogFilePath;
+	bool bTailOnly;
+	FGuid ProcessUUID;
+
+	//~ Begin FSwitchboardTask interface
+	static constexpr const TCHAR* CommandName = TEXT("start live log stream");
+	virtual const TCHAR* GetCommandName() const override { return CommandName; };
+
+	virtual uint32 GetEquivalenceHash() const override
+	{
+		uint32 Hash = HashCombine(FSwitchboardTask::GetEquivalenceHash(), GetTypeHash(LogFilePath));
+		return HashCombine(Hash, GetTypeHash(bTailOnly));
+	}
+	//~ End FSwitchboardTask interface
+};
+
+struct FSwitchboardStopLiveLogStreamTask : public FSwitchboardTask
+{
+	FSwitchboardStopLiveLogStreamTask(const FGuid& InTaskID, const FIPv4Endpoint& InEndpoint, const FString& InLogFilePath)
+		: FSwitchboardTask{ ESwitchboardTaskType::StopLiveLogStream, InTaskID, InEndpoint }
+		, LogFilePath(InLogFilePath)
+	{}
+
+	FString LogFilePath;
+
+	//~ Begin FSwitchboardTask interface
+	static constexpr const TCHAR* CommandName = TEXT("stop live log stream");
+	virtual const TCHAR* GetCommandName() const override { return CommandName; };
+
+	virtual uint32 GetEquivalenceHash() const override
+	{
+		return HashCombine(FSwitchboardTask::GetEquivalenceHash(), GetTypeHash(LogFilePath));
+	}
 	//~ End FSwitchboardTask interface
 };

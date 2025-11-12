@@ -10,11 +10,13 @@ import os
 import pathlib
 import re
 import socket
+import subprocess
 import sys
 import threading
 import time
 import uuid
 import weakref
+import zlib
 
 from abc import abstractmethod
 from collections import OrderedDict
@@ -46,6 +48,7 @@ from switchboard.switchboard_logging import LOGGER
 from switchboard.tools.insights_launcher import InsightsLauncher
 from . import version_helpers
 from .listener_watcher import ListenerWatcher
+from .log_viewer_watcher import log_viewer_watcher
 from .redeploy_dialog import RedeployListenerDialog
 from switchboard.sbcache import SBCache, Asset
 
@@ -517,6 +520,10 @@ class SyncCategoryOption:
             return False
 
 
+# =============
+# Unreal Device
+# =============
+
 class DeviceUnreal(Device):
 
     NDISPLAY_CLASS_NAMES = (
@@ -873,6 +880,9 @@ class DeviceUnreal(Device):
     # used for listener updates.
     active_unreal_devices: set[DeviceUnreal] = set()
 
+    # Global live log management - only one device can stream live logs at a time
+    active_live_log_device: Optional['DeviceUnreal'] = None
+
     # Flag used to batch together multiple rapid calls to
     # `_queue_notify_redeploy`.
     _pending_notify_redeploy = False
@@ -1175,6 +1185,12 @@ class DeviceUnreal(Device):
         self.unreal_client.delegates["program killed"] = (self.on_program_killed)
         # This catches start failures.
         self.unreal_client.delegates["start"] = (self.on_program_started)
+        self.unreal_client.delegates["live log data"] = (self.on_live_log_data)
+
+        # Live log streaming state
+        self.live_log_streaming = False
+        self.live_log_file_path = None
+        self.live_log_local_file = None
 
         self.osc_connection_timer = QtCore.QTimer(self)
         self.osc_connection_timer.timeout.connect(self._try_connect_osc)
@@ -1503,6 +1519,9 @@ class DeviceUnreal(Device):
 
         super().device_widget_registered(device_widget)
 
+        # Store device reference in widget for live log context menu
+        device_widget._device = self
+
         device_widget.signal_exclude_from_build_toggled.connect(self.on_toggle_exclude_from_build)
 
         device_widget.signal_exclude_from_insights_toggled.connect(self.on_toggle_exclude_from_insights)
@@ -1515,6 +1534,9 @@ class DeviceUnreal(Device):
 
         # hook to copy last launch signal from widget
         device_widget.signal_copy_last_launch_command.connect(self.on_copy_last_launch_command)
+
+        # hook to live log signal from widget
+        device_widget.signal_start_live_log.connect(self.on_start_live_log)
 
         self.update_settings_menu_state()
 
@@ -3460,6 +3482,186 @@ class DeviceUnreal(Device):
         insights = InsightsLauncher()
         insights.launch(args=[f'"{str(tracepath)}"'], allow_duplicate=True)
 
+    def on_start_live_log(self):
+        ''' Starts live log streaming from the remote device. 
+        
+        This ends up being called from the device context menu 
+        when the user wants to view the live log
+        '''
+
+        # Check if another device is already streaming the live log
+
+        if DeviceUnreal.active_live_log_device and DeviceUnreal.active_live_log_device != self:
+            LOGGER.info(f"Stopping live log streaming on {DeviceUnreal.active_live_log_device.name} to start on {self.name}")
+            DeviceUnreal.active_live_log_device._stop_live_log_internal()
+
+        # If already streaming, see if we need to launch an instance of the log viewer.
+
+        if self.live_log_streaming and self.live_log_local_file:
+            if self.live_log_local_file.exists():
+
+                # Check if we have a running process for this device
+                existing_process = log_viewer_watcher.get_process_for_device(self.name)
+
+                if existing_process and existing_process.poll() is None:
+                    LOGGER.info(f"Log viewer for '{self.name}' is already running.")
+                else:
+                    LOGGER.info(f"Launching live log viewer for '{self.name}'.")
+                    self._launch_log_viewer()
+                return
+            else:
+                # Local file was unexpectedly deleted, so we stop it because we need to get the stream from the beginning.
+                self._stop_live_log_internal()
+
+        if not self.unreal_client.is_connected:
+            LOGGER.error(f"Cannot start live log because device {self.name} is not connected")
+            return
+
+        if self.status < DeviceStatus.OPEN:
+            LOGGER.error(f"Cannot start live log because Unreal is not running on device {self.name}")
+            return
+
+        # Construct the remote log file path
+        remote_log_path = self.get_remote_log_path() / self.log_filename
+        LOGGER.info(f"Live log: requesting streaming for remote path: {remote_log_path}")
+
+        # Create local live log file
+        log_dir = DeviceUnreal.get_log_download_dir()
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        local_filename = f"live_{self.name}_{timestamp}.log"
+        self.live_log_local_file = pathlib.Path(log_dir) / local_filename
+
+        # Create the local live log file, that the log viewer will display as it updates.
+        try:
+            self.live_log_local_file.parent.mkdir(parents=True, exist_ok=True)
+            self.live_log_local_file.touch()
+        except Exception as exception:
+            LOGGER.error(f"Failed to create live log file {self.live_log_local_file}: {exception}")
+            return
+
+        # Get the UUID of the running Unreal process (if any)
+
+        unreal_process_uuid = None
+        unreal_puuids = self.program_start_queue.running_puuids_named(UnrealJobs.Unreal.value)
+
+        if unreal_puuids:
+            # Grab the first running Unreal, although we expect there to only be up to one per device.
+            unreal_process_uuid = str(unreal_puuids[0])
+        else:
+            LOGGER.error("Live log: no running Unreal processes found, can't start the live log")
+            return
+
+        # Send start live log message to listener
+
+        msgid, msg = message_protocol.create_start_live_log_stream_message(
+            str(remote_log_path), tail_only=False, process_uuid=unreal_process_uuid)
+
+        try:
+            self.unreal_client.send_message(msg)
+            self.live_log_streaming = True
+            self.live_log_file_path = str(remote_log_path)
+            DeviceUnreal.active_live_log_device = self
+
+            LOGGER.info(f"Started live log streaming for {self.name} -> {self.live_log_local_file}")
+
+            # Launch the log viewer (and will also register with its process watcher)
+            self._launch_log_viewer()
+
+        except Exception as exception:
+            LOGGER.error(f"Failed to start live log streaming: {exception}")
+            self.live_log_streaming = False
+            self.live_log_file_path = None
+
+    def on_live_log_data(self, message):
+        ''' Handles incoming live log data from the listener '''
+
+        if not self.live_log_streaming or not self.live_log_local_file:
+            LOGGER.warning(f"Received live log data but streaming not active or no local file: streaming={self.live_log_streaming}, file={self.live_log_local_file}")
+            return
+
+        try:
+            # Check for compressed content first
+
+            if 'content_compressed_base64' in message:
+                compressed_base64 = message['content_compressed_base64']
+                compressed_bytes = base64.b64decode(compressed_base64)
+
+                # Decompress
+                content_bytes = zlib.decompress(compressed_bytes)
+
+                # Uncomment the following to get an idea of the compression ratios achieved.
+                #
+                #compression_ratio = len(content_bytes) / len(compressed_bytes) if len(compressed_bytes) > 0 else 1.0
+                #LOGGER.info(f"Live log compression: {len(compressed_bytes)} -> {len(content_bytes)} bytes (ratio: {compression_ratio:.2f}x)")
+
+                # write to live log file
+                with open(self.live_log_local_file, 'ab') as f:
+                    f.write(content_bytes)
+
+            elif 'content_base64' in message:
+
+                # If data is not compressed, check the uncompressed content
+
+                content_base64 = message['content_base64']
+                content_bytes = base64.b64decode(content_base64)
+
+                # write to live log file
+                with open(self.live_log_local_file, 'ab') as f:
+                    f.write(content_bytes)
+
+        except Exception as e:
+            LOGGER.error(f"Failed to write live log data to {self.live_log_local_file}: {e}")
+
+    def _launch_log_viewer(self):
+        ''' Launch the log viewer with the live log file '''
+
+        # Currently default viewer for this filetype.
+        url = QtCore.QUrl.fromLocalFile(str(self.live_log_local_file))
+        QtGui.QDesktopServices.openUrl(url)
+
+    def _stop_live_log_internal(self):
+        ''' Stops live log streaming '''
+
+        if not self.live_log_streaming:
+            return
+
+        if self.live_log_file_path and self.unreal_client.is_connected:
+
+            # Send stop live log message to listener
+            msgid, msg = message_protocol.create_stop_live_log_stream_message(
+                self.live_log_file_path)
+
+            try:
+                self.unreal_client.send_message(msg)
+                LOGGER.info(f"Stopped live log streaming for {self.name}")
+            except Exception as e:
+                LOGGER.error(f"Failed to send stop live log message: {e}")
+
+        # Terminate any running log viewer processes for this device
+        log_viewer_watcher.terminate_log_viewers_for_device(self.name)
+
+        # Reset state
+        self.live_log_streaming = False
+        self.live_log_file_path = None
+        self.live_log_local_file = None
+
+        # Clear global active device, if it was this device.
+        if DeviceUnreal.active_live_log_device == self:
+            DeviceUnreal.active_live_log_device = None
+
+    @QtCore.Slot()
+    def _on_log_viewer_closed(self):
+        '''
+        Called by the log viewer watcer when the log viewer process associated with this device terminates,
+        e.g. the user closed it. When this happens, we automatically stop the live streaming since nobody is
+        watching. Currently there is not support for log viewers different to the default.
+        '''
+        LOGGER.info(f"Log viewer closed for device '{self.name}', stopping live log streaming")
+
+        # Stop live log streaming since the viewer is no longer available
+        if self.live_log_streaming:
+            self._stop_live_log_internal()
+
     def on_copy_last_launch_command(self):
         ''' Copies the last launch command to the clipboard'''
         QtGui.QGuiApplication.clipboard().setText(
@@ -3841,6 +4043,7 @@ class DeviceWidgetUnreal(DeviceWidget):
     signal_open_last_trace = QtCore.Signal(object)
     signal_copy_last_launch_command = QtCore.Signal(object)
     signal_device_widget_fill_ddc = QtCore.Signal(object, bool)
+    signal_start_live_log = QtCore.Signal(object)
 
     def __init__(self, name, device_hash, address, icons, parent=None):
         self._autojoin_visible = True
@@ -4269,21 +4472,36 @@ class DeviceWidgetUnreal(DeviceWidget):
     def populate_context_menu(self, cmenu: QtWidgets.QMenu):
         ''' Called to populate the given context menu with any desired actions '''
 
-        cmenu.addAction(
-            "Include in build" if self.exclude_from_build else "Exclude from build",
-            lambda: self.signal_exclude_from_build_toggled.emit()
-        )
-        cmenu.addAction(
-            "Include in Insights traces" if self.exclude_from_insights else "Exclude from Insights traces",
-            lambda: self.signal_exclude_from_insights_toggled.emit()
-        )
+        # Remove device is already added by parent widget
+        cmenu.addSeparator()
+
+        # Exclude options with checkboxes
+        exclude_build_action = cmenu.addAction("Exclude from build")
+        exclude_build_action.setCheckable(True)
+        exclude_build_action.setChecked(self.exclude_from_build)
+        exclude_build_action.triggered.connect(lambda: self.signal_exclude_from_build_toggled.emit())
+
+        exclude_insights_action = cmenu.addAction("Exclude from Insights traces")
+        exclude_insights_action.setCheckable(True)
+        exclude_insights_action.setChecked(self.exclude_from_insights)
+        exclude_insights_action.triggered.connect(lambda: self.signal_exclude_from_insights_toggled.emit())
+
+        cmenu.addSeparator()
+
+        # Log and trace options
         cmenu.addAction("Open fetched log", lambda: self.signal_open_last_log.emit(self))
+
+        # View Live Log - only if Unreal is running
+        if hasattr(self, '_device') and self._device and self._device.status >= DeviceStatus.OPEN:
+            cmenu.addAction("View Live Log", lambda: self.signal_start_live_log.emit(self))
+
         cmenu.addAction("Open fetched trace", lambda: self.signal_open_last_trace.emit(self))
         cmenu.addAction("Copy last launch command", lambda: self.signal_copy_last_launch_command.emit(self))
 
-        # Only create DDC submenu if node is connected
+        cmenu.addSeparator()
+
+        # Fill DDC option - only if node is connected
         if self.connect_button.isChecked():
             fill_ddc_menu = cmenu.addMenu("Fill DDC (Prepare Shaders)")
-
             fill_ddc_menu.addAction("Current Level", lambda: self.signal_device_widget_fill_ddc.emit(self, True))
             fill_ddc_menu.addAction("All Levels", lambda: self.signal_device_widget_fill_ddc.emit(self, False))

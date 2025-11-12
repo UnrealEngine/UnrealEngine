@@ -39,6 +39,8 @@ struct FSwitchboardFixExeFlagsTask;
 struct FSwitchboardMinimizeWindowsTask;
 struct FSwitchboardSetInactiveTimeoutTask;
 struct FSwitchboardFreeListenerBinaryTask;
+struct FSwitchboardStartLiveLogStreamTask;
+struct FSwitchboardStopLiveLogStreamTask;
 
 class FGpuClockerManager;
 
@@ -160,6 +162,12 @@ private:
 	bool Task_SetInactiveTimeout(const FSwitchboardSetInactiveTimeoutTask& InTimeoutTask);
 	bool Task_FreeListenerBinary(const FSwitchboardFreeListenerBinaryTask& InRenameProcessTask);
 
+	/** Starts streaming a log file to Switchboard */
+	bool Task_StartLiveLogStream(const FSwitchboardStartLiveLogStreamTask& InStartLiveLogStreamTask);
+
+	/** Stops streaming a log file to Switchboard */
+	bool Task_StopLiveLogStream(const FSwitchboardStopLiveLogStreamTask& InStopLiveLogStreamTask);
+
 	bool KillProcessNow(FRunningProcess* InProcess, float SoftKillTimeout = 0.0f);
 
 #if PLATFORM_WINDOWS
@@ -177,6 +185,9 @@ private:
 	void CleanUpDisconnectedSockets();
 	void HandleStdout(const TSharedPtr<FRunningProcess>& Process);
 	void HandleRunningProcesses(TArray<TSharedPtr<FRunningProcess>>& Processes, bool bNotifyThatProgramEnded);
+
+	/** Processes all active live log streams, reading new content and sending to Switchboard clients */
+	void HandleLiveLogStreams();
 
 	bool SendMessage(const FString& InMessage, const FIPv4Endpoint& InEndpoint);
 	void SendMessageFutures();
@@ -294,4 +305,38 @@ private:
 	FSimpleMulticastDelegate OnInitDelegate;
 	FSimpleMulticastDelegate OnShutdownDelegate;
 	FSimpleMulticastDelegate OnTickDelegate;
+
+	/** Live log streaming state */
+	struct FLiveLogStream
+	{
+		/** Local path to the log file being streamed */
+		FString LogFilePath;
+
+		/** Network endpoint of the client receiving the stream */
+		FIPv4Endpoint ClientEndpoint;
+
+		/** Current read position in the log file */
+		int64 LastFilePosition;
+
+		/** If true, only stream new content added after the stream is started */
+		bool bTailOnly;
+
+		/** Timestamp of the last stream update check */
+		double LastUpdateTime;
+
+		/** UUID of the process whose log is being streamed */
+		FGuid AssociatedProcessUUID;
+
+		FLiveLogStream(const FString& InLogFilePath, const FIPv4Endpoint& InClientEndpoint, bool bInTailOnly, const FGuid& InProcessUUID = FGuid())
+			: LogFilePath(InLogFilePath)
+			, ClientEndpoint(InClientEndpoint)
+			, LastFilePosition(0)
+			, bTailOnly(bInTailOnly)
+			, LastUpdateTime(0.0)
+			, AssociatedProcessUUID(InProcessUUID)
+		{}
+	};
+
+	TArray<FLiveLogStream> ActiveLogStreams;
+	UE::FMutex LiveLogStreamsMutex;
 };

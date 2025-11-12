@@ -17,6 +17,7 @@
 #include "Async/Async.h"
 #include "Async/AsyncWork.h"
 #include "Common/TcpListener.h"
+#include "Dom/JsonObject.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HAL/FileManager.h"
@@ -27,9 +28,12 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/Base64.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 #include <atomic>
 
@@ -642,6 +646,7 @@ void FSwitchboardListener::Tick()
 	CleanUpDisconnectedSockets();
 	HandleRunningProcesses(RunningProcesses, true);
 	HandleRunningProcesses(FlipModeMonitors, false);
+	HandleLiveLogStreams();
 	SendMessageFutures();
 	GpuClockerManager->Tick();
 
@@ -787,6 +792,16 @@ bool FSwitchboardListener::RunScheduledTask(const FSwitchboardTask& InTask)
 		{
 			const FSwitchboardFreeListenerBinaryTask& Task = static_cast<const FSwitchboardFreeListenerBinaryTask&>(InTask);
 			return Task_FreeListenerBinary(Task);
+		}
+		case ESwitchboardTaskType::StartLiveLogStream:
+		{
+			const FSwitchboardStartLiveLogStreamTask& Task = static_cast<const FSwitchboardStartLiveLogStreamTask&>(InTask);
+			return Task_StartLiveLogStream(Task);
+		}
+		case ESwitchboardTaskType::StopLiveLogStream:
+		{
+			const FSwitchboardStopLiveLogStreamTask& Task = static_cast<const FSwitchboardStopLiveLogStreamTask&>(InTask);
+			return Task_StopLiveLogStream(Task);
 		}
 		default:
 		{
@@ -2650,6 +2665,276 @@ bool FSwitchboardListener::Task_FreeListenerBinary(const FSwitchboardFreeListene
 	}
 
 	return true;
+}
+
+bool FSwitchboardListener::Task_StartLiveLogStream(const FSwitchboardStartLiveLogStreamTask& InStartLiveLogStreamTask)
+{
+	SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE(FSwitchboardListener::Task_StartLiveLogStream);
+
+	const FString& LogFilePath = InStartLiveLogStreamTask.LogFilePath;
+	const FIPv4Endpoint& ClientEndpoint = InStartLiveLogStreamTask.Recipient;
+
+	// Check if the given log file exists
+	if (!FPaths::FileExists(LogFilePath))
+	{
+		const FString ErrorMsg = FString::Printf(TEXT("Log file does not exist: %s"), *LogFilePath);
+
+		UE_LOG(LogSwitchboard, Error, TEXT("Start live log stream: %s"), *ErrorMsg);
+
+		SendMessage(CreateTaskDeclinedMessage(InStartLiveLogStreamTask, ErrorMsg, {}), ClientEndpoint);
+
+		return false;
+	}
+
+	// Check if stream already exists for this file and client
+	{
+		UE::TUniqueLock<UE::FMutex> Lock(LiveLogStreamsMutex);
+		for (const FLiveLogStream& Stream : ActiveLogStreams)
+		{
+			if (Stream.LogFilePath == LogFilePath && Stream.ClientEndpoint == ClientEndpoint)
+			{
+				const FString ErrorMsg = TEXT("Live log stream already active for this file and client");
+
+				SendMessage(CreateTaskDeclinedMessage(InStartLiveLogStreamTask, ErrorMsg, {}), ClientEndpoint);
+				return false;
+			}
+		}
+
+		// Add new stream
+		FLiveLogStream NewStream(LogFilePath, ClientEndpoint, InStartLiveLogStreamTask.bTailOnly, InStartLiveLogStreamTask.ProcessUUID);
+
+		if (InStartLiveLogStreamTask.ProcessUUID.IsValid())
+		{
+			UE_LOG(LogSwitchboard, Log, TEXT("Starting live log stream for %s with associated process UUID: %s"), *LogFilePath, *InStartLiveLogStreamTask.ProcessUUID.ToString());
+		}
+		else
+		{
+			UE_LOG(LogSwitchboard, Log, TEXT("Starting live log stream for %s with no associated process UUID"), *LogFilePath);
+		}
+
+		// Start from the beginning unless bTailOnly is true.
+		if (!NewStream.bTailOnly)
+		{
+			NewStream.LastFilePosition = 0;
+		}
+		else
+		{
+			// Start from end of file for tail-only mode
+			TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*LogFilePath));
+			if (FileHandle)
+			{
+				NewStream.LastFilePosition = FileHandle->Size();
+			}
+		}
+
+		ActiveLogStreams.Add(MoveTemp(NewStream));
+	}
+
+	// Send success response
+	SendMessage(CreateCommandAcceptedMessage(InStartLiveLogStreamTask.TaskID), ClientEndpoint);
+	UE_LOG(LogSwitchboard, Log, TEXT("Started live log stream for %s"), *LogFilePath);
+
+	return true;
+}
+
+bool FSwitchboardListener::Task_StopLiveLogStream(const FSwitchboardStopLiveLogStreamTask& InStopLiveLogStreamTask)
+{
+	SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE(FSwitchboardListener::Task_StopLiveLogStream);
+
+	const FString& LogFilePath = InStopLiveLogStreamTask.LogFilePath;
+	const FIPv4Endpoint& ClientEndpoint = InStopLiveLogStreamTask.Recipient;
+
+	bool bStreamFound = false;
+	{
+		UE::TUniqueLock<UE::FMutex> Lock(LiveLogStreamsMutex);
+		for (int32 StreamIdx = ActiveLogStreams.Num() - 1; StreamIdx >= 0; --StreamIdx)
+		{
+			const FLiveLogStream& Stream = ActiveLogStreams[StreamIdx];
+			if (Stream.LogFilePath == LogFilePath && Stream.ClientEndpoint == ClientEndpoint)
+			{
+				ActiveLogStreams.RemoveAt(StreamIdx);
+				bStreamFound = true;
+				break;
+			}
+		}
+	}
+
+	if (bStreamFound)
+	{
+		SendMessage(CreateCommandAcceptedMessage(InStopLiveLogStreamTask.TaskID), ClientEndpoint);
+		UE_LOG(LogSwitchboard, Log, TEXT("Stopped live log stream for %s"), *LogFilePath);
+
+		return true;
+	}
+	else
+	{
+		const FString ErrorMsg = TEXT("No active live log stream found for this file and client");
+		SendMessage(CreateTaskDeclinedMessage(InStopLiveLogStreamTask, ErrorMsg, {}), ClientEndpoint);
+
+		return false;
+	}
+}
+
+void FSwitchboardListener::HandleLiveLogStreams()
+{
+	SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE(FSwitchboardListener::HandleLiveLogStreams);
+
+	const double CurrentTime = FPlatformTime::Seconds();
+	constexpr double StreamUpdateInterval = 0.1; // 100 ms between updates
+
+	UE::TUniqueLock<UE::FMutex> Lock(LiveLogStreamsMutex);
+
+	// Collect indices of streams whose associated processes have ended. 
+	// If they have, then the stream are removed, effectively stopping them.
+
+	TArray<int32> StreamsToRemove;
+
+	for (int32 StreamIdx = 0; StreamIdx < ActiveLogStreams.Num(); ++StreamIdx)
+	{
+		FLiveLogStream& Stream = ActiveLogStreams[StreamIdx];
+
+		// Check if the associated process is still running (if we have a valid UUID)
+
+		if (Stream.AssociatedProcessUUID.IsValid())
+		{
+			bool bProcessStillRunning = false;
+
+			for (const TSharedPtr<FRunningProcess>& Process : RunningProcesses)
+			{
+				if (Process && Process->UUID == Stream.AssociatedProcessUUID)
+				{
+					bProcessStillRunning = true;
+					break;
+				}
+			}
+
+			if (!bProcessStillRunning)
+			{
+				UE_LOG(LogSwitchboard, Log, TEXT("Stopping live log stream for %s because the associated Unreal process has ended"), *Stream.LogFilePath);
+				StreamsToRemove.Add(StreamIdx);
+				continue;
+			}
+		}
+	}
+
+	// Remove streams whose processes have ended (in reverse order to preserve indices)
+
+	for (int32 StreamIdx = StreamsToRemove.Num() - 1; StreamIdx >= 0; --StreamIdx)
+	{
+		const FLiveLogStream& StreamToRemove = ActiveLogStreams[StreamsToRemove[StreamIdx]];
+
+		// Notify Switchboard that the stream has terminated
+		const FString TerminationMessage = CreateLiveLogStreamTerminatedMessage(StreamToRemove.LogFilePath, TEXT("process terminated"));
+		SendMessage(TerminationMessage, StreamToRemove.ClientEndpoint);
+
+		ActiveLogStreams.RemoveAt(StreamsToRemove[StreamIdx]);
+	}
+
+	// Process remaining active streams
+	for (FLiveLogStream& Stream : ActiveLogStreams)
+	{
+		// Rate limiting: only update every StreamUpdateInterval seconds per stream
+		if (CurrentTime - Stream.LastUpdateTime < StreamUpdateInterval)
+		{
+			continue;
+		}
+
+		Stream.LastUpdateTime = CurrentTime;
+
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+		if (!PlatformFile.FileExists(*Stream.LogFilePath))
+		{
+			UE_LOG(LogSwitchboard, Warning, TEXT("Live log file does not exist: %s"), *Stream.LogFilePath);
+			continue;
+		}
+
+		// Use shared read mode to allow reading while Unreal is writing to the file (otherwise open will fail)
+
+		TUniquePtr<IFileHandle> FileHandle(PlatformFile.OpenRead(*Stream.LogFilePath, true));
+
+		if (!FileHandle)
+		{
+			UE_LOG(LogSwitchboard, Warning, TEXT("Live log file cannot be opened for reading: %s"), *Stream.LogFilePath);
+			continue;
+		}
+
+		const int64 CurrentFileSize = FileHandle->Size();
+		if (CurrentFileSize <= Stream.LastFilePosition)
+		{
+			// Nothing to send.
+			continue;
+		}
+
+		// Calculate how much new content to read (limit to 32KB per update)
+
+		constexpr int64 MaxReadSize = 32768;
+		const int64 AvailableBytes = CurrentFileSize - Stream.LastFilePosition;
+		const int64 ReadSize = FMath::Min(AvailableBytes, MaxReadSize);
+
+		TArray<uint8> Buffer;
+		Buffer.SetNumUninitialized(ReadSize);
+
+		if (FileHandle->Seek(Stream.LastFilePosition) && FileHandle->Read(Buffer.GetData(), ReadSize))
+		{
+			Stream.LastFilePosition += ReadSize;
+
+			TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject);
+			JsonObject->SetStringField(TEXT("command"), TEXT("live log data"));
+			JsonObject->SetStringField(TEXT("log_file_path"), Stream.LogFilePath);
+			JsonObject->SetNumberField(TEXT("file_position"), Stream.LastFilePosition - ReadSize);
+			JsonObject->SetNumberField(TEXT("content_size"), ReadSize);
+
+			// Compress if enabled and chunk is large enough to benefit from compression
+
+			const int64 CompressionThreshold = 1024; // 1KB threshold
+
+			if (ReadSize >= CompressionThreshold)
+			{
+				// Try to compress the data
+				const int32 CompressedUpperBound = FCompression::CompressMemoryBound(NAME_Zlib, ReadSize);
+				TArray<uint8> CompressedData;
+				CompressedData.SetNumUninitialized(CompressedUpperBound);
+
+				int32 CompressedSize = CompressedUpperBound;
+				if (FCompression::CompressMemory(NAME_Zlib, CompressedData.GetData(), CompressedSize, Buffer.GetData(), ReadSize, COMPRESS_BiasSpeed))
+				{
+					// Only use compression if it actually saves space
+					if (CompressedSize < ReadSize)
+					{
+						CompressedData.SetNum(CompressedSize);
+						FString CompressedBase64Content = FBase64::Encode(CompressedData.GetData(), CompressedSize);
+						JsonObject->SetStringField(TEXT("content_compressed_base64"), CompressedBase64Content);
+						JsonObject->SetNumberField(TEXT("uncompressed_size"), ReadSize);
+					}
+					else
+					{
+						// Compression didn't help, use uncompressed
+						FString Base64Content = FBase64::Encode(Buffer.GetData(), ReadSize);
+						JsonObject->SetStringField(TEXT("content_base64"), Base64Content);
+					}
+				}
+				else
+				{
+					// Compression failed, use uncompressed
+					FString Base64Content = FBase64::Encode(Buffer.GetData(), ReadSize);
+					JsonObject->SetStringField(TEXT("content_base64"), Base64Content);
+				}
+			}
+			else
+			{
+				// No compression (either disabled or chunk too small)
+				FString Base64Content = FBase64::Encode(Buffer.GetData(), ReadSize);
+				JsonObject->SetStringField(TEXT("content_base64"), Base64Content);
+			}
+
+			FString OutputString;
+			TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+			FJsonSerializer::Serialize(JsonObject.ToSharedRef(), Writer);
+
+			SendMessage(OutputString, Stream.ClientEndpoint);
+		}
+	}
 }
 
 void FSwitchboardListener::CleanUpDisconnectedSockets()

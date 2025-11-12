@@ -121,6 +121,13 @@ FString CreateRedeployStatusMessage(const FGuid& InMessageID, bool bAck, const F
 	return CreateMessage(TEXT("redeploy server status"), bAck, { { TEXT("id"), InMessageID.ToString() }, { TEXT("status"), Status } });
 }
 
+FString CreateLiveLogStreamTerminatedMessage(const FString& InLogFilePath, const FString& InReason)
+{
+	return CreateMessage(TEXT("live log stream terminated"), true, {
+		{ TEXT("log_file_path"), InLogFilePath },
+		{ TEXT("reason"), InReason }
+	});
+}
 
 // This logs an error with some context in the event the field is missing.
 TSharedPtr<FJsonValue> TryGetCommandRequiredField(const TSharedPtr<FJsonObject>& CommandObj, const FString& FieldName)
@@ -436,6 +443,48 @@ FCreateTaskResult CreateTaskFromCommand(const FString& InCommand, const FIPv4End
 		Result.Status = ECreateTaskStatus::Success;
 		Result.Task = MakeUnique<FSwitchboardMinimizeWindowsTask>(MessageID, InEndpoint);
 		return Result;
+	}
+	else if (CommandName == FSwitchboardStartLiveLogStreamTask::CommandName)
+	{
+		TSharedPtr<FJsonValue> LogFilePathField = TryGetCommandRequiredField(JsonData, TEXT("log_file_path"));
+
+		if (LogFilePathField.IsValid())
+		{
+			// Optional tail_only field
+
+			bool bTailOnly = false; // Default to send from the beginning
+
+			TSharedPtr<FJsonValue> TailOnlyField = JsonData->TryGetField(TEXT("tail_only"));
+
+			if (TailOnlyField.IsValid())
+			{
+				bTailOnly = TailOnlyField->AsBool();
+			}
+
+			// Optional process_uuid field (currently there always is one)
+
+			FGuid ProcessUUID;
+			TSharedPtr<FJsonValue> ProcessUUIDField = JsonData->TryGetField(TEXT("process_uuid"));
+			if (ProcessUUIDField.IsValid())
+			{
+				FGuid::Parse(ProcessUUIDField->AsString(), ProcessUUID);
+			}
+
+			Result.Status = ECreateTaskStatus::Success;
+			Result.Task = MakeUnique<FSwitchboardStartLiveLogStreamTask>(MessageID, InEndpoint, LogFilePathField->AsString(), bTailOnly, ProcessUUID);
+			return Result;
+		}
+	}
+	else if (CommandName == FSwitchboardStopLiveLogStreamTask::CommandName)
+	{
+		TSharedPtr<FJsonValue> LogFilePathField = TryGetCommandRequiredField(JsonData, TEXT("log_file_path"));
+
+		if (LogFilePathField.IsValid())
+		{
+			Result.Status = ECreateTaskStatus::Success;
+			Result.Task = MakeUnique<FSwitchboardStopLiveLogStreamTask>(MessageID, InEndpoint, LogFilePathField->AsString());
+			return Result;
+		}
 	}
 
 	Result.Status = ECreateTaskStatus::Error_Unhandled;

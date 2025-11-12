@@ -41,6 +41,8 @@ FString CreateSyncStatusMessage(const FSyncStatus& SyncStatus, ESyncStatusReques
 
 FString CreateRedeployStatusMessage(const FGuid& InMessageID, bool bAck, const FString& Status);
 
+FString CreateLiveLogStreamTerminatedMessage(const FString& InLogFilePath, const FString& InReason);
+
 //~
 
 enum class ECreateTaskStatus
