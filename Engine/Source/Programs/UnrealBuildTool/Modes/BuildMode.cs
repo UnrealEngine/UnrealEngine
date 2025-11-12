@@ -1103,8 +1103,16 @@ namespace UnrealBuildTool
 				fileHashCache.Mount(DirectoryReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "UnzippedFrameworks"), logger);
 			}
 
+			int prebuildTargetsSanityCounter = 0;
+
 			while (descriptors.Count != 0) // descriptors list will be reallocated for PrebuildTargets. hence the while-loop
 			{
+				if (prebuildTargetsSanityCounter++ > 20)
+				{
+					logger.LogError("Error: Prebuild targets has looped 20 times. Is there a prebuild target pointing back to itself somewhere? ({Descriptors})", String.Join(' ', descriptors.Select(d => d.Name)));
+					throw new CompilationResultException(CompilationResult.Unknown);
+				}
+
 				List<(TargetDescriptor descriptor, TargetMakefile makefile)> outTargets = new();
 
 				int descriptorCount = descriptors.Count;
