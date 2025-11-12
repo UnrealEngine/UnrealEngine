@@ -176,7 +176,24 @@ namespace HordeServer.Agents
 
 		internal static GetAgentLeaseResponse CreateGetAgentLeaseResponse(ILease lease, Dictionary<string, string>? details, double? agentRate)
 		{
-			return new GetAgentLeaseResponse(lease.Id, lease.ParentId, lease.AgentId, agentRate, lease.Name, lease.LogId, lease.StartTime, lease.FinishTime, lease.FinishTime == null, details, lease.Outcome, null);
+			string[] outcomeReasons = ToFlagNames(lease.OutcomeReason);
+			return new GetAgentLeaseResponse(
+				lease.Id, lease.ParentId, lease.AgentId, agentRate, lease.Name, lease.LogId, lease.StartTime,
+				lease.FinishTime, lease.FinishTime == null, details, lease.Outcome, outcomeReasons, (long)lease.OutcomeReason, null);
+		}
+		
+		private static string[] ToFlagNames(LeaseOutcomeReason reason)
+		{
+			if (reason == LeaseOutcomeReason.None)
+			{
+				return [];
+			}
+    
+			return Enum.GetValues(typeof(LeaseOutcomeReason))
+				.Cast<LeaseOutcomeReason>()
+				.Where(flag => flag != LeaseOutcomeReason.None && reason.HasFlag(flag))
+				.Select(flag => flag.ToString())
+				.ToArray();
 		}
 		
 		private static List<string> FilterProperties(List<string> properties, string? filter)
