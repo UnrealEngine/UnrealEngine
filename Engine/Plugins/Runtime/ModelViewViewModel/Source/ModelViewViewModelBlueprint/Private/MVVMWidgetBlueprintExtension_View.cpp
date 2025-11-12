@@ -281,7 +281,10 @@ void UMVVMWidgetBlueprintExtension_View::HandleBeginCompilation(FWidgetBlueprint
 		BlueprintView->ResetBindingMessages();
 		for (UMVVMBlueprintViewEvent* ViewEvent : BlueprintView->GetEvents())
 		{
-			ViewEvent->ResetCompilationMessages();
+			if(ViewEvent)
+			{
+				ViewEvent->ResetCompilationMessages();
+			}
 		}
 		CurrentCompilerContext = MakePimpl<UE::MVVM::Private::FMVVMViewBlueprintCompiler>(InCreationContext, GetBlueprintView());
 	}
