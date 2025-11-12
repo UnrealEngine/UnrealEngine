@@ -110,37 +110,43 @@ void UEditorValidator_MaterialPermutation::PostAssetValidation(TArray<TSharedRef
 	// We sum these to get the final shader delta to report for validation.
 	int32 NumShaders = 0;
 
-	TArray<UMaterialValidationGroup*> Groups;
-	UMaterialValidationLibrary::GetAllGroups(Groups, /*bInSyncLoad*/true);
+	UMaterialValidationConfig const* Config = GetDefault<UMaterialValidationConfig>();
+	const int32 ShowThreshold = Config->ShaderBudgetShowThreshold;
+	const int32 ApprovalThreshold = Config->ShaderBudgetApprovalThreshold;
 
-	for (UMaterial* BaseMaterial : BaseMaterials)
+	// Only do the work of calculating the shader delta if we have one of the thresholds set.
+	if (ShowThreshold > 0 || ApprovalThreshold > 0)
 	{
-		for (UMaterialValidationGroup* Group : Groups)
-		{
-			bool bIsInGroupPath = false;
-			bool bIsInGroup = false;
-			UMaterialValidationLibrary::IsMaterialInGroup(Group, BaseMaterial, bIsInGroupPath, bIsInGroup);
+		TArray<UMaterialValidationGroup*> Groups;
+		UMaterialValidationLibrary::GetAllGroups(Groups, /*bInSyncLoad*/true);
 
-			if (bIsInGroupPath)
+		for (UMaterial* BaseMaterial : BaseMaterials)
+		{
+			for (UMaterialValidationGroup* Group : Groups)
 			{
-				NumShaders -= UMaterialValidationLibrary::GetShaderCount(Group, BaseMaterial);
-				NumShaders += UMaterialValidationLibrary::GetModifiedShaderCount(Group, BaseMaterial, MutableView(ModifiedObjects));
+				bool bIsInGroupPath = false;
+				bool bIsInGroup = false;
+				UMaterialValidationLibrary::IsMaterialInGroup(Group, BaseMaterial, bIsInGroupPath, bIsInGroup);
+
+				if (bIsInGroupPath)
+				{
+					NumShaders -= UMaterialValidationLibrary::GetShaderCount(Group, BaseMaterial);
+					NumShaders += UMaterialValidationLibrary::GetModifiedShaderCount(Group, BaseMaterial, MutableView(ModifiedObjects));
+				}
 			}
 		}
 	}
 
-	if (NumShaders != 0)
+	if (ShowThreshold > 0 && FMath::Abs(NumShaders) >= ShowThreshold)
 	{
 		FNumberFormattingOptions NumberFormat;
 		NumberFormat.UseGrouping = false;
 		OutMessages.Add(FTokenizedMessage::Create(EMessageSeverity::Info, FText::Format(INVTEXT("ShaderBudgetDelta: {0}"), FText::AsNumber(NumShaders, &NumberFormat))));
+	}
 
-		UMaterialValidationConfig const* Config = GetDefault<UMaterialValidationConfig>();
-		const int32 Threshold = Config->ShaderBudgetThreshold;
-		if (Threshold > 0 && NumShaders >= Threshold)
-		{
-			OutMessages.Add(FTokenizedMessage::Create(EMessageSeverity::Info, INVTEXT("ShaderBudgetIntegrationRequest")));
-		}
+	if (ApprovalThreshold > 0 && NumShaders >= ApprovalThreshold)
+	{
+		OutMessages.Add(FTokenizedMessage::Create(EMessageSeverity::Info, INVTEXT("ShaderBudgetIntegrationRequest")));
 	}
 
 	BaseMaterials.Reset();

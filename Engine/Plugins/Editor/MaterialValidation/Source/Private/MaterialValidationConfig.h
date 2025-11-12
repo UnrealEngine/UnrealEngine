@@ -23,9 +23,13 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (DisplayName = "Enable Validation"))
 	bool bEnable = false;
 
+	/** Threshold for shader count increase before showing to user. */
+	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (EditCondition = "bEnable"))
+	int32 ShaderBudgetShowThreshold = 0;
+
 	/** Threshold for shader count increase before triggering further submit approval. */
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (EditCondition = "bEnable"))
-	int32 ShaderBudgetThreshold = 0;
+	int32 ShaderBudgetApprovalThreshold = 0;
 
 	/** An array of Material Validation Groups to use during validation. */
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (EditCondition = "bEnable", DisplayName = "Material Validation Groups"))
