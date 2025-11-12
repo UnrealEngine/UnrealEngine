@@ -327,10 +327,10 @@ private:
 		/** UUID of the process whose log is being streamed */
 		FGuid AssociatedProcessUUID;
 
-		FLiveLogStream(const FString& InLogFilePath, const FIPv4Endpoint& InClientEndpoint, bool bInTailOnly, const FGuid& InProcessUUID = FGuid())
+		FLiveLogStream(const FString& InLogFilePath, const FIPv4Endpoint& InClientEndpoint, bool bInTailOnly, const FGuid& InProcessUUID = FGuid(), int64 InStartOffset = -1)
 			: LogFilePath(InLogFilePath)
 			, ClientEndpoint(InClientEndpoint)
-			, LastFilePosition(0)
+			, LastFilePosition(InStartOffset >= 0 ? InStartOffset : 0)
 			, bTailOnly(bInTailOnly)
 			, LastUpdateTime(0.0)
 			, AssociatedProcessUUID(InProcessUUID)

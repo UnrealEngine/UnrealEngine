@@ -2701,7 +2701,7 @@ bool FSwitchboardListener::Task_StartLiveLogStream(const FSwitchboardStartLiveLo
 		}
 
 		// Add new stream
-		FLiveLogStream NewStream(LogFilePath, ClientEndpoint, InStartLiveLogStreamTask.bTailOnly, InStartLiveLogStreamTask.ProcessUUID);
+		FLiveLogStream NewStream(LogFilePath, ClientEndpoint, InStartLiveLogStreamTask.bTailOnly, InStartLiveLogStreamTask.ProcessUUID, InStartLiveLogStreamTask.StartOffset);
 
 		if (InStartLiveLogStreamTask.ProcessUUID.IsValid())
 		{
@@ -2712,9 +2712,16 @@ bool FSwitchboardListener::Task_StartLiveLogStream(const FSwitchboardStartLiveLo
 			UE_LOG(LogSwitchboard, Log, TEXT("Starting live log stream for %s with no associated process UUID"), *LogFilePath);
 		}
 
-		// Start from the beginning unless bTailOnly is true.
-		if (!NewStream.bTailOnly)
+		// Handle start position based on StartOffset parameter
+		if (InStartLiveLogStreamTask.StartOffset >= 0)
 		{
+			// Use explicit start offset if provided
+			NewStream.LastFilePosition = InStartLiveLogStreamTask.StartOffset;
+			UE_LOG(LogSwitchboard, Log, TEXT("Starting live log stream from byte offset: %lld"), NewStream.LastFilePosition);
+		}
+		else if (!NewStream.bTailOnly)
+		{
+			// Start from the beginning
 			NewStream.LastFilePosition = 0;
 		}
 		else

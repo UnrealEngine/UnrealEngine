@@ -233,7 +233,7 @@ def create_set_inactive_timeout_message(timeout_seconds: int):
     return (cmd_id, message)
 
 
-def create_start_live_log_stream_message(log_file_path: str, tail_only: bool = False, process_uuid: str = None):
+def create_start_live_log_stream_message(log_file_path: str, tail_only: bool = False, process_uuid: str = None, start_offset: Optional[int] = None):
     ''' Creates the message to start SBL streaming the live log of the running Unreal/nDisplay process '''
 
     cmd_id = uuid.uuid4()
@@ -245,6 +245,10 @@ def create_start_live_log_stream_message(log_file_path: str, tail_only: bool = F
     }
     if process_uuid:
         cmd['process_uuid'] = process_uuid
+
+    if start_offset is not None and start_offset >= 0:
+        cmd['start_offset'] = start_offset
+
     message = json.dumps(cmd).encode() + b'\x00'
     return (cmd_id, message)
 

@@ -470,8 +470,17 @@ FCreateTaskResult CreateTaskFromCommand(const FString& InCommand, const FIPv4End
 				FGuid::Parse(ProcessUUIDField->AsString(), ProcessUUID);
 			}
 
+			// Optional start_offset field for resuming log streaming
+
+			int64 StartOffset = -1; // -1 means use default behavior
+			TSharedPtr<FJsonValue> StartOffsetField = JsonData->TryGetField(TEXT("start_offset"));
+			if (StartOffsetField.IsValid())
+			{
+				StartOffset = (int64)StartOffsetField->AsNumber();
+			}
+
 			Result.Status = ECreateTaskStatus::Success;
-			Result.Task = MakeUnique<FSwitchboardStartLiveLogStreamTask>(MessageID, InEndpoint, LogFilePathField->AsString(), bTailOnly, ProcessUUID);
+			Result.Task = MakeUnique<FSwitchboardStartLiveLogStreamTask>(MessageID, InEndpoint, LogFilePathField->AsString(), bTailOnly, ProcessUUID, StartOffset);
 			return Result;
 		}
 	}

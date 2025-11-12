@@ -1192,6 +1192,9 @@ class DeviceUnreal(Device):
         self.live_log_file_path = None
         self.live_log_local_file = None
 
+        # Track log files per process UUID for resuming
+        self.process_log_files = {}  # UUID -> {'local_file': pathlib.Path, 'last_position': int}
+
         self.osc_connection_timer = QtCore.QTimer(self)
         self.osc_connection_timer.timeout.connect(self._try_connect_osc)
 
@@ -1719,6 +1722,11 @@ class DeviceUnreal(Device):
             QtCore.QMetaObject.invokeMethod(
                 self, 'disconnect_listener', QtCore.Qt.QueuedConnection)
             return
+
+        # Clear process log file tracking on disconnect
+        if self.process_log_files:
+            LOGGER.info(f"Clearing log file tracking for {len(self.process_log_files)} processes on disconnect")
+            self.process_log_files.clear()
 
         super().disconnect_listener()
         self.unreal_client.disconnect()
@@ -2804,6 +2812,13 @@ class DeviceUnreal(Device):
                 f"{self.name}: on_program_ended with unknown id {puuid}")
             return
 
+        # Clean up log file tracking for this process if it's an Unreal process
+        if program_name == UnrealJobs.Unreal.value:
+            process_uuid_str = str(puuid)
+            if process_uuid_str in self.process_log_files:
+                LOGGER.info(f"Removing log file tracking for ended Unreal process {process_uuid_str}")
+                del self.process_log_files[process_uuid_str]
+
         self.do_program_ended_update(
             program_name=program_name,
             returncode=returncode,
@@ -3521,24 +3536,6 @@ class DeviceUnreal(Device):
             LOGGER.error(f"Cannot start live log because Unreal is not running on device {self.name}")
             return
 
-        # Construct the remote log file path
-        remote_log_path = self.get_remote_log_path() / self.log_filename
-        LOGGER.info(f"Live log: requesting streaming for remote path: {remote_log_path}")
-
-        # Create local live log file
-        log_dir = DeviceUnreal.get_log_download_dir()
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        local_filename = f"live_{self.name}_{timestamp}.log"
-        self.live_log_local_file = pathlib.Path(log_dir) / local_filename
-
-        # Create the local live log file, that the log viewer will display as it updates.
-        try:
-            self.live_log_local_file.parent.mkdir(parents=True, exist_ok=True)
-            self.live_log_local_file.touch()
-        except Exception as exception:
-            LOGGER.error(f"Failed to create live log file {self.live_log_local_file}: {exception}")
-            return
-
         # Get the UUID of the running Unreal process (if any)
 
         unreal_process_uuid = None
@@ -3551,10 +3548,51 @@ class DeviceUnreal(Device):
             LOGGER.error("Live log: no running Unreal processes found, can't start the live log")
             return
 
+        # Construct the remote log file path
+        remote_log_path = self.get_remote_log_path() / self.log_filename
+        LOGGER.info(f"Live log: requesting streaming for remote path: {remote_log_path}")
+
+        # Check if we have an existing log file for this process UUID
+        start_offset = None
+        if unreal_process_uuid in self.process_log_files:
+            existing_log = self.process_log_files[unreal_process_uuid]
+            if existing_log['local_file'].exists():
+                # Reuse the existing log file and resume from where we left off
+                self.live_log_local_file = existing_log['local_file']
+                start_offset = existing_log['local_file'].stat().st_size
+                LOGGER.info(f"Resuming live log from existing file {self.live_log_local_file}, offset: {start_offset} bytes")
+            else:
+                # File was deleted, remove from tracking
+                del self.process_log_files[unreal_process_uuid]
+                LOGGER.info(f"Previous log file was deleted, will create new one")
+
+        # Create new local log file if we don't have one
+        if self.live_log_local_file is None or not self.live_log_local_file.exists():
+            log_dir = DeviceUnreal.get_log_download_dir()
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            local_filename = f"live_{self.name}_{timestamp}.log"
+            self.live_log_local_file = pathlib.Path(log_dir) / local_filename
+
+            # Create the local live log file
+            try:
+                self.live_log_local_file.parent.mkdir(parents=True, exist_ok=True)
+                self.live_log_local_file.touch()
+                start_offset = 0  # New file, start from beginning
+                LOGGER.info(f"Created new live log file: {self.live_log_local_file}")
+            except Exception as exception:
+                LOGGER.error(f"Failed to create live log file {self.live_log_local_file}: {exception}")
+                return
+
+            # Track this new log file for the process
+            self.process_log_files[unreal_process_uuid] = {
+                'local_file': self.live_log_local_file,
+                'last_position': 0
+            }
+
         # Send start live log message to listener
 
         msgid, msg = message_protocol.create_start_live_log_stream_message(
-            str(remote_log_path), tail_only=False, process_uuid=unreal_process_uuid)
+            str(remote_log_path), tail_only=False, process_uuid=unreal_process_uuid, start_offset=start_offset)
 
         try:
             self.unreal_client.send_message(msg)
@@ -3578,6 +3616,14 @@ class DeviceUnreal(Device):
         if not self.live_log_streaming or not self.live_log_local_file:
             LOGGER.warning(f"Received live log data but streaming not active or no local file: streaming={self.live_log_streaming}, file={self.live_log_local_file}")
             return
+
+        # Update tracked position for this process
+        unreal_puuids = self.program_start_queue.running_puuids_named(UnrealJobs.Unreal.value)
+        if unreal_puuids:
+            process_uuid = str(unreal_puuids[0])
+            if process_uuid in self.process_log_files:
+                # Track the file position (could also use file_position from message)
+                self.process_log_files[process_uuid]['last_position'] = self.live_log_local_file.stat().st_size
 
         try:
             # Check for compressed content first
@@ -3625,6 +3671,9 @@ class DeviceUnreal(Device):
         if not self.live_log_streaming:
             return
 
+        # Note: We intentionally do NOT clear process_log_files here
+        # so that we can resume if the same process is still running
+
         if self.live_log_file_path and self.unreal_client.is_connected:
 
             # Send stop live log message to listener
@@ -3661,6 +3710,9 @@ class DeviceUnreal(Device):
         # Stop live log streaming since the viewer is no longer available
         if self.live_log_streaming:
             self._stop_live_log_internal()
+
+        # Note: We keep the process_log_files tracking so we can resume from the same position
+        # if the user reopens the log viewer while the process is still running
 
     def on_copy_last_launch_command(self):
         ''' Copies the last launch command to the clipboard'''

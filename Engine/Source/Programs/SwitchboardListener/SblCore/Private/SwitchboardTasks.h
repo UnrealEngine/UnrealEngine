@@ -371,17 +371,19 @@ struct FSwitchboardFreeListenerBinaryTask : public FSwitchboardTask
 
 struct FSwitchboardStartLiveLogStreamTask : public FSwitchboardTask
 {
-	FSwitchboardStartLiveLogStreamTask(const FGuid& InTaskID, const FIPv4Endpoint& InEndpoint, const FString& InLogFilePath, bool bInTailOnly = false, const FGuid& InProcessUUID = FGuid())
+	FSwitchboardStartLiveLogStreamTask(const FGuid& InTaskID, const FIPv4Endpoint& InEndpoint, const FString& InLogFilePath, bool bInTailOnly = false, const FGuid& InProcessUUID = FGuid(), int64 InStartOffset = -1)
 		: FSwitchboardTask{ ESwitchboardTaskType::StartLiveLogStream, InTaskID, InEndpoint }
 		, LogFilePath(InLogFilePath)
 		, bTailOnly(bInTailOnly)
 		, ProcessUUID(InProcessUUID)
-		
+		, StartOffset(InStartOffset)
+
 	{}
 
 	FString LogFilePath;
 	bool bTailOnly;
 	FGuid ProcessUUID;
+	int64 StartOffset; // -1 means use default behavior (0 or file size based on bTailOnly)
 
 	//~ Begin FSwitchboardTask interface
 	static constexpr const TCHAR* CommandName = TEXT("start live log stream");
