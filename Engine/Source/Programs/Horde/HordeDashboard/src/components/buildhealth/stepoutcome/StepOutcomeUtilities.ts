@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, JobStepBatchError, JobStepOutcome, JobStepState } from "horde/backend/Api";
+import { GetJobResponse, GetJobStepRefResponse, JobStepBatchError, JobStepOutcome, JobStepState } from "horde/backend/Api";
 import { OutcomeTableEntry, ReadyStr, RunningStr, WaitingStr } from "./StepOutcomeDataTypes";
 
 export const DURATION_NOT_SET: number = -1;
@@ -47,6 +47,43 @@ export function summarizeJob(job: GetJobResponse): JobStepOutcome {
         if (accumulatorOutcome === JobStepOutcome.Success && response.error !== JobStepBatchError.None) {
             accumulatorOutcome = JobStepOutcome.Failure;
             return accumulatorOutcome;
+        }
+    }
+
+    return accumulatorOutcome;
+}
+
+/**
+  * This utility method will summarize the provided job, with respect to the most severe step outcome encountered thus far.
+  * @param jobStepRefs The set of job step refs to use in summarization.  
+  * @param job The job to summarize.
+  * @returns The most severe job step outcome. This is ordered as follows: @see JobStepOutcome.Unspecified , @see JobStepOutcome.Success , @see JobStepOutcome.Warnings , @see JobStepOutcome.Failre .
+  */
+export function summarizeJobFromJobStepRef(jobStepRefs: GetJobStepRefResponse[], job: GetJobResponse): JobStepOutcome {
+    let accumulatorOutcome: JobStepOutcome = JobStepOutcome.Unspecified;
+    accumulatorOutcome = JobStepOutcome.Success;
+
+    for (let response of jobStepRefs) {
+        if (response.state !== JobStepState.Aborted && response.outcome === JobStepOutcome.Failure) {
+            accumulatorOutcome = JobStepOutcome.Failure;
+
+            // We cannot become less severe than Failure; exit.
+            return accumulatorOutcome;
+        } else if (response.outcome === JobStepOutcome.Warnings) {
+            accumulatorOutcome = JobStepOutcome.Warnings;
+        }
+    }
+
+    // Check to see if an entire batch has failed, in spite of the steps declaring a success (due to the absence of steps).
+    // This is a common case when a more terminal failure occurs in batch resolution.
+    if (accumulatorOutcome === JobStepOutcome.Success && job.batches) {
+        // do a sanity check for batchEdge case
+        for (let response of job.batches) {
+
+            if (response.error !== JobStepBatchError.None) {
+                accumulatorOutcome = JobStepOutcome.Failure;
+                return accumulatorOutcome;
+            }
         }
     }
 
