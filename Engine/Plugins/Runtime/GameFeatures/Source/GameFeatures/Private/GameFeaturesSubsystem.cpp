@@ -2019,6 +2019,25 @@ bool UGameFeaturesSubsystem::IsGameFeaturePluginActiveByName(FStringView PluginN
 // Internal structs for suspending systems so we can better batch change GFPs from states with out spamming these systems
 namespace GameFeaturesSubsystem
 {
+	struct FNotifyObservers
+	{
+		UE_NODISCARD_CTOR FNotifyObservers()
+		{
+			if (GEngine)
+			{
+				UGameFeaturesSubsystem::Get().BatchCallbackObservers(UGameFeaturesSubsystem::EBatchObserverCallback::BatchOperationStarted);
+			}
+		}
+
+		~FNotifyObservers()
+		{
+			if (GEngine)
+			{
+				UGameFeaturesSubsystem::Get().BatchCallbackObservers(UGameFeaturesSubsystem::EBatchObserverCallback::BatchOperationComplete);
+			}
+		}
+	};
+
 	struct FSuspendPluginManger
 	{
 		UE_NODISCARD_CTOR FSuspendPluginManger()
@@ -2063,7 +2082,8 @@ namespace GameFeaturesSubsystem
 		SuspendPluginManager			= 1 << 0,
 		SuspendGameplayTagTreeBroadcast	= 1 << 1,
 		SuspendAssetRegistry			= 1 << 2,
-		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry,
+		NotifyObservers					= 1 << 3,
+		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry | NotifyObservers,
 	};
 	ENUM_CLASS_FLAGS(ETransitionOptions)
 
@@ -2076,6 +2096,7 @@ namespace GameFeaturesSubsystem
 		TOptional<FSuspendPluginManger> SuspendPluginManager;
 		TOptional<FSuspendGameplayTagTreeChangedBroadcast> SuspendGameplayTagTreeBroadcast;
 		TOptional<IAssetRegistry::FSuspendPathsDismounting> SuspendAssetRegistry;
+		TOptional<FNotifyObservers> NotifyObservers;
 
 		UE_NODISCARD_CTOR FTransitionContenxt(ETransitionOptions TransitionOptions = ETransitionOptions::All)
 		{
@@ -2096,6 +2117,11 @@ namespace GameFeaturesSubsystem
 			{
 				SuspendAssetRegistry.Emplace();
 			}
+
+			if (EnumHasAnyFlags(TransitionOptions, ETransitionOptions::NotifyObservers))
+			{
+				NotifyObservers.Emplace();
+			}
 		}
 
 		~FTransitionContenxt()
@@ -2106,6 +2132,7 @@ namespace GameFeaturesSubsystem
 			// as it will run GC and does the leaked packages verification.
 			// And by that point all other resources need to be properly cleared,
 			// i.e. other batches need to finish.
+			NotifyObservers.Reset(); // Some observers are responsible for clearing references; must happen before SuspendPluginManager.Reset()
 			SuspendAssetRegistry.Reset();
 			SuspendGameplayTagTreeBroadcast.Reset();
 			SuspendPluginManager.Reset();
@@ -4359,6 +4386,32 @@ void UGameFeaturesSubsystem::CallbackObservers(EObserverCallback CallbackType, c
 	}
 	default:
 		UE_LOG(LogGameFeatures, Fatal, TEXT("Unkown EObserverCallback!"));
+	}
+}
+
+void UGameFeaturesSubsystem::BatchCallbackObservers(EBatchObserverCallback BatchCallbackType)
+{
+	// Protect against modifying the observer list during iteration
+	TArray<UObject*> LocalObservers(Observers);
+
+	switch (BatchCallbackType)
+	{
+		case EBatchObserverCallback::BatchOperationStarted:
+		{
+			for (UObject* Observer : LocalObservers)
+			{
+				CastChecked<IGameFeatureStateChangeObserver>(Observer)->OnGameFeatureBatchOperationStarted();
+			}
+			break;
+		}
+		case EBatchObserverCallback::BatchOperationComplete:
+		{
+			for (UObject* Observer : LocalObservers)
+			{
+				CastChecked<IGameFeatureStateChangeObserver>(Observer)->OnGameFeatureBatchOperationComplete();
+			}
+			break;
+		}
 	}
 }
 

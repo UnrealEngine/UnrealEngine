@@ -83,4 +83,8 @@ public:
 		EX: Downloading paused due to a users cellular data settings or the user taking a pause action. We
 		may not yet transition to a download error, but want a way to observe this behavior. */
 	virtual void OnGameFeaturePauseChange(const FString& PluginURL, const FString& PluginName, FGameFeaturePauseStateChangeContext& Context) {}
+
+	virtual void OnGameFeatureBatchOperationStarted() {}
+
+	virtual void OnGameFeatureBatchOperationComplete() {}
 };

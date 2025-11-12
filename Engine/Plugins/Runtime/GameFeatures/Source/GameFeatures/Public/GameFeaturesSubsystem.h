@@ -34,6 +34,11 @@ enum class EInstallBundleResult : uint32;
 enum class EInstallBundleRequestFlags : uint32;
 enum class EInstallBundleReleaseRequestFlags : uint32;
 
+namespace GameFeaturesSubsystem
+{
+	struct FNotifyObservers;
+}
+
 /** Holds static global information about how our PluginURLs are structured */
 namespace UE::GameFeatures
 {
@@ -922,6 +927,15 @@ private:
 		const FString* PluginName = nullptr, 
 		const UGameFeatureData* GameFeatureData = nullptr, 
 		FGameFeatureStateChangeContext* StateChangeContext = nullptr);
+
+	enum class EBatchObserverCallback : uint8
+	{
+		BatchOperationStarted,
+		BatchOperationComplete
+	};
+
+	UE_API void BatchCallbackObservers(EBatchObserverCallback BatchCallbackType);
+	friend struct GameFeaturesSubsystem::FNotifyObservers;
 
 	/** Registers a state machine that is in transition and running */
 	UE_API void RegisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM);
