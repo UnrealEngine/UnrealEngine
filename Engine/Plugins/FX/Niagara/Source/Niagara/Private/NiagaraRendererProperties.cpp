@@ -961,8 +961,9 @@ FText UNiagaraRendererProperties::GetWidgetDisplayName() const
 
 bool UNiagaraRendererProperties::SupportsEmitterMode() const
 {
-	FVersionedNiagaraEmitter VersionedEmitter = GetOuterEmitter();
-	return VersionedEmitter.Emitter != nullptr;
+	// LWE don't support emitter mode
+	// Doing the reverse test does not work as the outer might be the clipboard
+	return GetTypedOuter<UNiagaraStatelessEmitter>() == nullptr;
 }
 
 ENiagaraRendererSourceDataMode UNiagaraRendererProperties::ValidateSourceMode(ENiagaraRendererSourceDataMode InSourceMode) const
