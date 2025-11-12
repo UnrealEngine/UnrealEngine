@@ -118,6 +118,8 @@ namespace UE::LiveLinkHub::FrameData::Private
 		FFrameBufferCache BufferedCache;
 		/** Current iteration data while buffering. */
 		FFrameBufferIterationData BufferIterationData;
+		/** Name of the compression method used on the frame data. */
+		FName CompressionMethodName;
 
 		/**
 		 * Find the closest frame matching the given timestamp.
