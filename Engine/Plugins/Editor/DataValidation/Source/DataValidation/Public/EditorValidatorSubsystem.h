@@ -138,6 +138,9 @@ struct FValidateAssetsResults
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TMap<FString, FValidateAssetsDetails> AssetsDetails;
+
+	/** Additional validator tokenized messages not specific to a single asset. */
+	TArray<TSharedRef<FTokenizedMessage>> ValidatorMessages;
 };
 
 USTRUCT(BlueprintType)

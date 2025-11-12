@@ -830,6 +830,17 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		}
 	}
 
+	ForEachEnabledValidator([&](UEditorValidatorBase* Validator)
+	{
+		Validator->OnPostAssetValidation(OutResults.ValidatorMessages);
+		return true;
+	});
+
+	for (TSharedRef<FTokenizedMessage> const& Message : OutResults.ValidatorMessages)
+	{
+		DataValidationLog.AddMessage(Message);
+	}
+	
 	UE_LOGFMT_LOC(LogContentValidation, Log, "DataValidation.PostValidateStats.Preface", "Validated asset counts for {ValidatorCount} validators:",
 		("ValidatorCount", OutResults.ValidatorStatistics.Num()));
 	for (const TPair<FTopLevelAssetPath, FValidatorStatistics>& Pair : OutResults.ValidatorStatistics)
@@ -997,6 +1008,11 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 			OutResult.AllMessages.Add(Message->ToText());
 		}
 	}
+
+	for (TSharedRef<FTokenizedMessage> const& Message : Results.ValidatorMessages)
+	{
+		OutResult.AllMessages.Add(Message->ToText());
+	}
 }
 
 void UEditorValidatorSubsystem::ValidateFilesPreSubmit(
@@ -1032,6 +1048,11 @@ void UEditorValidatorSubsystem::ValidateFilesPreSubmit(
 				OutResult.AllMessages.Add(Message->ToText());
 			}
 		}
+	}
+
+	for (TSharedRef<FTokenizedMessage> const& Message : Results.ValidatorMessages)
+	{
+		OutResult.AllMessages.Add(Message->ToText());
 	}
 }
 
