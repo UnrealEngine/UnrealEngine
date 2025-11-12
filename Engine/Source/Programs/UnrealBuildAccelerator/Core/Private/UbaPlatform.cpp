@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaPlatform.h"
+#include "UbaDefinitions.h"
 #include "UbaProcessStats.h"
 #include <oodle2.h>
 
@@ -668,6 +669,19 @@ namespace uba
 		return true;
 	}
 
+	bool UseSemaphoreForLocalEvents()
+	{
+		#if PLATFORM_WINDOWS && UBA_TEST_WINDOWS_SEMAPHORES
+		return true;
+		#else
+		return IsRunningDarling();
+ 		#endif
+	}
+
+	bool UseSemaphoreForSharedEvents()
+	{
+		return IsRunningDarling();
+	}
 
 #if !PLATFORM_WINDOWS
 	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source)
@@ -690,11 +704,6 @@ namespace uba
 			out.Append(TCV("/tmp"));
 		#endif
 		out.Append(TCV("/uba_")).AppendHex(uid);
-	}
-
-	bool UseSemaphoreForSharedEvents()
-	{
-		return IsRunningDarling();
 	}
 
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb)

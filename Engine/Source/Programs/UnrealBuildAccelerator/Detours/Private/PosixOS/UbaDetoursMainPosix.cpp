@@ -90,10 +90,6 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 		#if UBA_USE_NATIVE_MAC_SEMAPHORES
 
-		//int tty = (FileHandle)open("/dev/tty", O_WRONLY);
-		//auto log = [tty](const char* str, int len) { write(tty, str, len); };
-		//auto logLine = [&](const char* str, bool newline = true) { log(str, TStrlen(str)); if (newline) log("\n", 1); };
-
 		const char* pidStr = getenv("UBA_PID");
 		UBA_ASSERT(pidStr);
 		u64 pid;

@@ -57,19 +57,19 @@ namespace uba
 		EventWin32;
 	#endif
 
-	// Default IPC event
-	using EventImpl = 
-
-	#if UBA_USE_NATIVE_MAC_SEMAPHORES
-		EventDispatchSemaphore;
-	#elif !PLATFORM_WINDOWS
-		EventPThread;
-	#elif UBA_TEST_WINDOWS_SEMAPHORES
-		EventDispatchSemaphore;
-	#else
+	// Default local event
+	using LocalEventDefaultImpl = 
+	#if PLATFORM_WINDOWS
 		EventWin32;
+	#else
+		EventPThread;
 	#endif
 
+	// Semaphore basedlocal event
+	using LocalEventSemaphoreImpl = 
+		EventDispatchSemaphore;
+
+	bool g_useUseSemaphore = UseSemaphoreForLocalEvents();
 	Futex g_firstEventLock[2];
 	EventHeader* g_firstEvent[2];
 
@@ -87,27 +87,33 @@ namespace uba
 
 	bool Event::Create(EventResetType resetType)
 	{
-		EventImpl* impl = nullptr;
+		EventHeader* impl = nullptr;
 		SCOPED_FUTEX(g_firstEventLock[resetType], lock);
 		auto*& first = g_firstEvent[resetType];
 		if (first)
 		{
-			impl = (EventImpl*)first;
+			impl = (EventHeader*)first;
 			first = impl->m_next;
 		}
 		lock.Leave();
 
-		if (!impl)
+		if (impl)
 		{
-			impl = new EventImpl();
-			impl->Create(resetType);
+			m_impl = impl;
+			impl->m_resetType.value = resetType;
+			Reset();
+			return true;
+		}
+		if (g_useUseSemaphore)
+		{
+			impl = new LocalEventSemaphoreImpl();
+			((LocalEventSemaphoreImpl*)impl)->Create(resetType);
 		}
 		else
 		{
-			impl->Reset();
-			impl->m_resetType.value = resetType; // union with next
+			impl = new LocalEventDefaultImpl();
+			((LocalEventDefaultImpl*)impl)->Create(resetType);
 		}
-
 		m_impl = impl;
 		return true;
 	}
@@ -116,7 +122,7 @@ namespace uba
 	{
 		if (!m_impl)
 			return;
-		auto impl = (EventImpl*)m_impl;
+		auto impl = (EventHeader*)m_impl;
 		m_impl = nullptr;
 		auto resetType = impl->m_resetType.value;
 		auto*& first = g_firstEvent[resetType];
@@ -127,14 +133,22 @@ namespace uba
 
 	void Event::Set()
 	{
-		if (m_impl)
-			((EventImpl*)m_impl)->Set();
+		if (!m_impl)
+			return;
+		if (g_useUseSemaphore)
+			((LocalEventSemaphoreImpl*)m_impl)->Set();
+		else
+			((LocalEventDefaultImpl*)m_impl)->Set();
 	}
 
 	void Event::Reset()
 	{
-		if (m_impl)
-			((EventImpl*)m_impl)->Reset();
+		if (!m_impl)
+			return;
+		if (g_useUseSemaphore)
+			((LocalEventSemaphoreImpl*)m_impl)->Reset();
+		else
+			((LocalEventDefaultImpl*)m_impl)->Reset();
 	}
 
 	bool Event::IsCreated()
@@ -144,17 +158,20 @@ namespace uba
 
 	bool Event::IsSet(u32 timeOutMs)
 	{
-		if (m_impl)
-			return ((EventImpl*)m_impl)->IsSet(timeOutMs);
-		return false;
+		if (!m_impl)
+			return false;
+		if (g_useUseSemaphore)
+			return ((LocalEventSemaphoreImpl*)m_impl)->IsSet(timeOutMs);
+		else
+			return ((LocalEventDefaultImpl*)m_impl)->IsSet(timeOutMs);
 	}
 
 	void* Event::GetHandle()
 	{
 		#if PLATFORM_WINDOWS
-		if (!m_impl)
+		if (!m_impl || g_useUseSemaphore)
 			return nullptr;
-		return ((EventImpl*)m_impl)->GetHandle();
+		return ((LocalEventDefaultImpl*)m_impl)->GetHandle();
 		#else
 		UBA_ASSERTF(false, "Event::GetHandle not available");
 		return nullptr;
