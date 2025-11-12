@@ -227,6 +227,7 @@ namespace HordeServer.Notifications.Sinks
 		readonly JsonSerializerOptions _jsonSerializerOptions;
 		readonly ITicker _escalateTicker;
 		static readonly RedisSortedSetKey<int> s_escalateIssues = "slack/escalate";
+		static readonly RedisSortedSetKey<int> s_escalateRootCauseAnalysis = "slack/escalate-rca";
 		readonly BackgroundTask _backgroundTask;
 		readonly IServerInfo _serverInfo;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
@@ -1314,6 +1315,15 @@ namespace HordeServer.Notifications.Sinks
 					if (await _redisService.GetDatabase().SortedSetAddAsync(s_escalateIssues, issue.Id, (escalateTime - DateTime.UnixEpoch).TotalSeconds, SortedSetWhen.NotExists))
 					{
 						_logger.LogInformation("First escalation time for issue {IssueId} is {Time}", issue.Id, escalateTime);
+					}
+				}
+
+				if (issue.ResolvedAt != null && workflow.EscalateRootCauseAnalysisTimes.Count > 0)
+				{
+					DateTime escalateTime = issue.ResolvedAt.Value.AddMinutes(workflow.EscalateRootCauseAnalysisTimes[0]);
+					if (await _redisService.GetDatabase().SortedSetAddAsync(s_escalateRootCauseAnalysis, issue.Id, (escalateTime - DateTime.UnixEpoch).TotalSeconds, SortedSetWhen.NotExists))
+					{
+						_logger.LogInformation("First escalation time for root cause analysis {IssueId} is {Time}", issue.Id, escalateTime);
 					}
 				}
 
@@ -2902,6 +2912,50 @@ namespace HordeServer.Notifications.Sinks
 					}
 				}
 			}
+
+			await EscalateIssuesForKeyAsync(s_escalateRootCauseAnalysis, time, utcNow, "root cause analysis",
+				EscalateSingleRootCauseAnalysisAsync, cancellationToken);
+		}
+
+		async ValueTask EscalateIssuesForKeyAsync(RedisSortedSetKey<int> key, double time, DateTime utcNow, string notificationName,
+			Func<int, DateTime, string, CancellationToken, Task<double?>> escalateSingleIssueAsync, CancellationToken cancellationToken)
+		{
+			int[] issueIds = await _redisService.GetDatabase().SortedSetRangeByScoreAsync(key, 0, time);
+			if (issueIds.Length > 0)
+			{
+				_logger.LogInformation("Escalating {NotificationName} for {Time} ({TimeSecs})", notificationName, utcNow, time);
+				foreach (int issueId in issueIds)
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					try
+					{
+						double? nextTime = await escalateSingleIssueAsync(issueId, utcNow, notificationName, cancellationToken);
+						if (nextTime == null)
+						{
+							_logger.LogInformation("Cancelling escalation for {NotificationName} {IssueId}", notificationName, issueId);
+							await _redisService.GetDatabase().SortedSetRemoveAsync(key, issueId);
+						}
+						else
+						{
+							_logger.LogInformation("Next escalation for {NotificationName} {IssueId} is at timestamp {Time}", notificationName, issueId, nextTime.Value);
+							await _redisService.GetDatabase().SortedSetAddAsync(key, issueId, nextTime.Value);
+						}
+					}
+					catch (SlackException ex)
+					{
+						if (ex.Message.Equals("channel_not_found", StringComparison.Ordinal))
+						{
+							_logger.LogWarning(ex, "Slack channel not found while escalating {NotificationName} {IssueId}; cancelling.", notificationName, issueId);
+						}
+						else
+						{
+							_logger.LogError(ex, "Slack exception while escalating {NotificationName} {IssueId}; cancelling.", notificationName, issueId);
+						}
+
+						await _redisService.GetDatabase().SortedSetRemoveAsync(key, issueId);
+					}
+				}
+			}
 		}
 
 		async Task<double?> EscalateSingleIssueAsync(BuildConfig buildConfig, int issueId, DateTime utcNow, CancellationToken cancellationToken)
@@ -3009,6 +3063,106 @@ namespace HordeServer.Notifications.Sinks
 				if (nextEscalationTime > utcNow + TimeSpan.FromMinutes(5.0))
 				{
 					_logger.LogInformation("Next escalation time for issue {IssueId} is {NextEscalationTime} ({PrevEscalationTime} + {Time}m [{Idx}/{Count}])", issue.Id, nextEscalationTime, prevEscalationTime, workflow.EscalateTimes[idx], idx + 1, workflow.EscalateTimes.Count);
+					break;
+				}
+			}
+
+			return (nextEscalationTime - DateTime.UnixEpoch).TotalSeconds;
+		}
+
+		async Task<double?> EscalateSingleRootCauseAnalysisAsync(int issueId, DateTime utcNow, string notificationName, CancellationToken cancellationToken)
+		{
+			IIssue? issue = await _issueService.Collection.GetIssueAsync(issueId, cancellationToken);
+			if (issue == null)
+			{
+				return null;
+			}
+
+			IReadOnlyList<IIssueSpan> spans = await _issueService.Collection.FindSpansAsync(issueId, cancellationToken);
+			if (spans.Count == 0)
+			{
+				return null;
+			}
+
+			if (issue.ResolvedAt == null)
+			{
+				return null;
+			}
+
+			UserId? ownerId = issue.RootCauseOwnerId ?? issue.OwnerId ?? issue.ResolvedById;
+			if (ownerId == null || ownerId == UserId.Empty)
+			{
+				return null;
+			}
+
+			// RootCommitId, RootCauseCategory and RootCauseSummary are optional inputs in the UI because the issue closer may not have all the
+			// information when marking as fixed; they are all required to have a value for Root Cause Analysis to be considered closed.
+			if (issue.RootCommitId != null && !String.IsNullOrEmpty(issue.RootCauseCategory) && !String.IsNullOrEmpty(issue.RootCauseSummary))
+			{
+				// RCA is completed
+				return null;
+			}
+
+			IIssueSpan span = spans[0];
+
+			WorkflowId? workflowId = span.LastFailure.Annotations.WorkflowId;
+			if (workflowId == null)
+			{
+				return null;
+			}
+
+			if (!_buildConfig.CurrentValue.TryGetStream(span.StreamId, out StreamConfig? streamConfig))
+			{
+				return null;
+			}
+			if (!streamConfig.TryGetWorkflow(workflowId.Value, out WorkflowConfig? workflow))
+			{
+				return null;
+			}
+			if (String.IsNullOrEmpty(workflow.TriageChannel) || workflow.EscalateRootCauseAnalysisTimes.Count == 0)
+			{
+				return null;
+			}
+
+			if (!issue.IsMarkedFixed())
+			{
+				return null;
+			}
+
+			MessageStateDocument? state = await GetMessageStateAsync(workflow.TriageChannel, GetTriageThreadEventId(issueId), cancellationToken);
+			if (state == null)
+			{
+				return null;
+			}
+
+			string mention = await FormatMentionAsync(ownerId.Value, workflow.AllowMentions, cancellationToken);
+			Uri issueUrl = GetIssueUrl(issue, span.FirstFailure);
+			string message = $"{mention} this root cause analysis requires your attention - Issue <{issueUrl}|{issue.Id}> - Select ...More > Modify Issue to complete the root cause analysis.";
+			await _slackClient.PostMessageToThreadAsync(state.MessageId, message, cancellationToken);
+
+			return GetNextEscalationTime(issue, issue.ResolvedAt.Value, utcNow, workflow.EscalateRootCauseAnalysisTimes, notificationName);
+		}
+
+		double GetNextEscalationTime(IIssue issue, DateTime whence, DateTime utcNow, List<int> escalationTimes, string notificationName)
+		{
+			DateTime nextEscalationTime = whence;
+			for (int idx = 0; ; idx++)
+			{
+				if (idx >= escalationTimes.Count)
+				{
+					nextEscalationTime = utcNow + TimeSpan.FromMinutes(escalationTimes[^1]);
+					_logger.LogInformation("Next escalation time for {NotificationName} {IssueId} is {NextEscalationTime} (now + {Time}m [{Idx}/{Count}])",
+						notificationName, issue.Id, nextEscalationTime, escalationTimes[^1], escalationTimes.Count, escalationTimes.Count);
+					break;
+				}
+
+				DateTime prevEscalationTime = nextEscalationTime;
+				nextEscalationTime += TimeSpan.FromMinutes(escalationTimes[idx]);
+
+				if (nextEscalationTime > utcNow + TimeSpan.FromMinutes(5.0))
+				{
+					_logger.LogInformation("Next escalation time for {NotificationName} {IssueId} is {NextEscalationTime} ({PrevEscalationTime} + {Time}m [{Idx}/{Count}])",
+						notificationName, issue.Id, nextEscalationTime, prevEscalationTime, escalationTimes[idx], idx + 1, escalationTimes.Count);
 					break;
 				}
 			}
@@ -3250,6 +3404,15 @@ namespace HordeServer.Notifications.Sinks
 								_logger.LogInformation("Marking issue {IssueId} fixed by user {UserId} in {Change}", issueId, resolvedById ?? userId, fixCommitId);
 							}
 
+							UserId? rootCauseOwnerId = null;
+							if (payload.View.State.TryGetValue("rootcause_owner", "rootcause_owner_action", out string? rootCauseOwnerStr))
+							{
+								if (UserId.TryParse(rootCauseOwnerStr, out UserId rcaId))
+								{
+									rootCauseOwnerId = rcaId;
+								}
+							}
+
 							string? rootChange;
 							CommitId rootCommit = new CommitId("");
 							if (payload.View.State.TryGetValue("rootcause_cl", "rootcause_cl_action", out rootChange))
@@ -3342,7 +3505,7 @@ namespace HordeServer.Notifications.Sinks
 								summary = curSummary;
 							}
 
-							await _issueService.UpdateIssueAsync(issueId, summary: summary, fixCommitId: fixCommitId, resolvedById: resolvedById, initiatedById: userId, duplicateIssueId: dupeIssueId, rootCommitId: rootCommit, rootCauseCategory: rootCategory, rootCauseSummary: rootSummary, cancellationToken: cancellationToken);
+							await _issueService.UpdateIssueAsync(issueId, summary: summary, fixCommitId: fixCommitId, resolvedById: resolvedById, initiatedById: userId, duplicateIssueId: dupeIssueId, rootCommitId: rootCommit, rootCauseOwnerId: rootCauseOwnerId, rootCauseCategory: rootCategory, rootCauseSummary: rootSummary, cancellationToken: cancellationToken);
 
 						}
 						else if (TryMatch(payload.View.CallbackId, @"^issue_(\d+)_ack_([a-fA-F0-9]{24})$", out match))
@@ -3537,6 +3700,40 @@ namespace HordeServer.Notifications.Sinks
 
 				if (issue.DuplicateIssueId == null)
 				{
+					List<SlackOption> rootCauseOwnerOptions = [];
+					if (issue.RootCauseOwnerId != null && issue.RootCauseOwnerId != user.Id)
+					{
+						IUser? rootCauseOwner = await _userCollection.GetCachedUserAsync(issue.RootCauseOwnerId.Value, cancellationToken);
+						if (rootCauseOwner != null)
+						{
+							rootCauseOwnerOptions.Add(new SlackOption($"Current root cause owner ({rootCauseOwner.Name})", rootCauseOwner.Id.ToString()));
+						}
+					}
+					if (issue.OwnerId != null && issue.OwnerId != user.Id)
+					{
+						IUser? owner = await _userCollection.GetCachedUserAsync(issue.OwnerId.Value, cancellationToken);
+						if (owner != null)
+						{
+							rootCauseOwnerOptions.Add(new SlackOption($"Current owner ({owner.Name})", owner.Id.ToString()));
+						}
+					}
+					if (issue.ResolvedById != null && issue.ResolvedById != user.Id)
+					{
+						IUser? resolvedBy = await _userCollection.GetCachedUserAsync(issue.ResolvedById.Value, cancellationToken);
+						if (resolvedBy != null)
+						{
+							rootCauseOwnerOptions.Add(new SlackOption($"Fixed by ({resolvedBy.Name})", resolvedBy.Id.ToString()));
+						}
+					}
+					rootCauseOwnerOptions.Add(new SlackOption("Me", user.Id.ToString()));
+					//rootCauseOwnerOptions.Add(new SlackOption("Unassigned", UserId.Empty.Id.ToString()));
+
+					RadioButtonGroupElement rootCauseOwnership = new("rootcause_owner_action", rootCauseOwnerOptions);
+					//rootCauseOwnership.InitialOption = rootCauseOwnerOptions[0];
+					InputBlock rootCauseOwnerBlock = view.AddInput("Root Cause Owner", rootCauseOwnership);
+					rootCauseOwnerBlock.BlockId = "rootcause_owner";
+					rootCauseOwnerBlock.Optional = true;
+
 					InputBlock selectBlock = view.AddInput("Root Cause Category:", categorySelect);
 					selectBlock.BlockId = "rootcause_category";
 					selectBlock.Optional = true;
@@ -3548,7 +3745,6 @@ namespace HordeServer.Notifications.Sinks
 					InputBlock changeBlock = view.AddInput("Root Cause Changelist:", new PlainTextInputElement("rootcause_cl_action", placeholder: "Root Cause Changelist", initialValue: issue?.RootCommitId?.Name));
 					changeBlock.BlockId = "rootcause_cl";
 					changeBlock.Hint = "Change which caused this issue, please only enter if certain";
-
 					changeBlock.Optional = true;
 				}
 

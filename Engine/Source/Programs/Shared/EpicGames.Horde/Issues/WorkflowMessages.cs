@@ -65,6 +65,11 @@ namespace EpicGames.Horde.Issues
 		public List<int> EscalateTimes { get; set; }
 		IReadOnlyList<int> IWorkflow.EscalateTimes => EscalateTimes;
 
+		/// <inheritdoc cref="IWorkflow.EscalateRootCauseAnalysisTimes"/>
+		public List<int> EscalateRootCauseAnalysisTimes { get; set; }
+
+		IReadOnlyList<int> IWorkflow.EscalateRootCauseAnalysisTimes => EscalateRootCauseAnalysisTimes;
+
 		/// <inheritdoc/>
 		public int MaxMentions { get; set; }
 
@@ -99,6 +104,7 @@ namespace EpicGames.Horde.Issues
 		{
 			ReportTimes = new List<TimeSpan>();
 			EscalateTimes = new List<int>();
+			EscalateRootCauseAnalysisTimes = [];
 		}
 
 		/// <summary>
@@ -122,6 +128,7 @@ namespace EpicGames.Horde.Issues
 			TriageErrors = workflow.TriageErrors;
 			EscalateAlias = workflow.EscalateAlias;
 			EscalateTimes = workflow.EscalateTimes.ToList();
+			EscalateRootCauseAnalysisTimes = workflow.EscalateRootCauseAnalysisTimes.ToList();
 			MaxMentions = workflow.MaxMentions;
 			AllowMentions = workflow.AllowMentions;
 			InviteRestrictedUsers = workflow.InviteRestrictedUsers;

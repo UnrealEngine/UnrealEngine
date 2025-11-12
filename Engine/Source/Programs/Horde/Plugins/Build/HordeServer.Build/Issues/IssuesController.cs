@@ -155,6 +155,7 @@ namespace HordeServer.Issues
 						IUser? nominatedBy = null;
 						IUser? resolvedBy = null;
 						IUser? quarantinedBy = null;
+						IUser? rootCauseOwner = null;
 
 						if (issue.OwnerId != null)
 						{
@@ -176,7 +177,12 @@ namespace HordeServer.Issues
 							quarantinedBy = await _userCollection.GetCachedUserAsync(issue.QuarantinedByUserId.Value, cancellationToken);
 						}
 
-						FindIssueResponse response = NewFindIssueResponse(issue, owner, nominatedBy, resolvedBy, quarantinedBy, streamSeverity, spanResponses, openWorkflowIds.ToList());
+						if (issue.RootCauseOwnerId != null)
+						{
+							rootCauseOwner = await _userCollection.GetCachedUserAsync(issue.RootCauseOwnerId.Value, cancellationToken);
+						}
+
+						FindIssueResponse response = NewFindIssueResponse(issue, owner, nominatedBy, resolvedBy, quarantinedBy, rootCauseOwner, streamSeverity, spanResponses, openWorkflowIds.ToList());
 						responses.Add(PropertyFilter.Apply(response, filter));
 					}
 				}
@@ -229,10 +235,11 @@ namespace HordeServer.Issues
 		/// <param name="nominatedBy">User that nominated the current fixer</param>
 		/// <param name="resolvedBy">User that resolved the issue</param>
 		/// <param name="quarantinedBy">User that quarantined the issue</param>
+		/// <param name="rootCauseOwner">Owner of the root cause analysis</param>
 		/// <param name="streamSeverity">The current severity in the stream</param>
 		/// <param name="spans">Spans for this issue</param>
 		/// <param name="openWorkflows">List of workflows for which this issue is open</param>
-		static FindIssueResponse NewFindIssueResponse(IIssue issue, IUser? owner, IUser? nominatedBy, IUser? resolvedBy, IUser? quarantinedBy, IssueSeverity? streamSeverity, List<FindIssueSpanResponse> spans, List<WorkflowId> openWorkflows)
+		static FindIssueResponse NewFindIssueResponse(IIssue issue, IUser? owner, IUser? nominatedBy, IUser? resolvedBy, IUser? quarantinedBy, IUser? rootCauseOwner, IssueSeverity? streamSeverity, List<FindIssueSpanResponse> spans, List<WorkflowId> openWorkflows)
 		{
 			FindIssueResponse response = new FindIssueResponse();
 			response.Id = issue.Id;
@@ -255,6 +262,10 @@ namespace HordeServer.Issues
 			response.FixCommitId = issue.FixCommitId;
 			response.FixSystemic = issue.FixSystemic;
 			response.RootCommitId = issue.RootCommitId;
+			if (rootCauseOwner != null)
+			{
+				response.RootCauseOwner = rootCauseOwner.ToThinApiResponse();
+			}
 			response.RootCauseCategory = issue.RootCauseCategory;
 			response.RootCauseSummary = issue.RootCauseSummary;
 			response.DuplicateIssueId = issue.DuplicateIssueId;
@@ -507,6 +518,9 @@ namespace HordeServer.Issues
 			response.FixCommitId = issue.FixCommitId;
 			response.FixSystemic = issue.FixSystemic;
 			response.RootCommitId = issue.RootCommitId;
+			response.RootCauseOwner = details.RootCauseOwner?.Login;
+			response.RootCauseOwnerId = details.RootCauseOwner?.Id.ToString();
+			response.RootCauseOwnerInfo = details.RootCauseOwner?.ToThinApiResponse();
 			response.RootCauseCategory = issue.RootCauseCategory;
 			response.RootCauseSummary = issue.RootCauseSummary;
 			response.DuplicateIssueId = issue.DuplicateIssueId;
@@ -799,6 +813,12 @@ namespace HordeServer.Issues
 				newOwnerId = request.OwnerId.Length == 0 ? UserId.Empty : UserId.Parse(request.OwnerId);
 			}
 
+			UserId? newRootCauseOwnerId = null;
+			if (request.RootCauseOwnerId != null)
+			{
+				newRootCauseOwnerId = request.RootCauseOwnerId.Length == 0 ? UserId.Empty : UserId.Parse(request.RootCauseOwnerId);
+			}
+
 			UserId? newNominatedById = null;
 			if (request.NominatedById != null)
 			{
@@ -845,7 +865,7 @@ namespace HordeServer.Issues
 				removeSpans = request.RemoveSpans.ConvertAll(x => ObjectId.Parse(x));
 			}
 
-			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, request.RootCommitId, request.RootCauseCategory, request.RootCauseSummary, request.DuplicateIssueId, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
+			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, request.RootCommitId, newRootCauseOwnerId, request.RootCauseCategory, request.RootCauseSummary, request.DuplicateIssueId, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
 			{
 				return NotFound();
 			}

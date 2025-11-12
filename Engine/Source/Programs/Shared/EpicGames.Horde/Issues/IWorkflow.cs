@@ -92,6 +92,11 @@ namespace EpicGames.Horde.Issues
 		IReadOnlyList<int> EscalateTimes { get; }
 
 		/// <summary>
+		/// Times after a root cause analysis has been opened to escalate to the owner, in minutes. Continues to notify on the last interval once reaching the end of the list.
+		/// </summary>
+		IReadOnlyList<int> EscalateRootCauseAnalysisTimes { get; }
+
+		/// <summary>
 		/// Maximum number of people to mention on a triage thread
 		/// </summary>
 		int MaxMentions { get; }

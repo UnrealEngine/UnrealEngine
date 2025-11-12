@@ -126,6 +126,9 @@ namespace HordeServer.Issues
 			public string? RootCommitName { get; set; }
 
 			[BsonIgnoreIfNull]
+			public UserId? RootCauseOwnerId { get; set; }
+
+			[BsonIgnoreIfNull]
 			public string? RootCauseCategory { get; set; }
 
 			[BsonIgnoreIfNull]
@@ -1315,6 +1318,7 @@ namespace HordeServer.Issues
 			if (options.ResolvedById != null)
 			{
 				options = options with { OwnerId = options.OwnerId ?? options.ResolvedById, Acknowledged = options.Acknowledged ?? true };
+				options = options with { RootCauseOwnerId = options.RootCauseOwnerId ?? options.OwnerId ?? options.ResolvedById };
 			}
 			if (options.OwnerId != null)
 			{
@@ -1388,6 +1392,18 @@ namespace HordeServer.Issues
 				else
 				{
 					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCommitName, options.RootCommitId.Name));
+				}
+			}
+
+			if (options.RootCauseOwnerId != null)
+			{
+				if (options.RootCauseOwnerId.Value == UserId.Empty)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCauseOwnerId));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCauseOwnerId, options.RootCauseOwnerId.Value));
 				}
 			}
 

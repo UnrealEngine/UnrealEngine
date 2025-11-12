@@ -114,6 +114,11 @@ namespace HordeServer.Issues
 		public CommitId? RootCommitId { get; }
 
 		/// <summary>
+		/// User to provide the root cause analysis for this issue
+		/// </summary>
+		public UserId? RootCauseOwnerId { get; }
+
+		/// <summary>
 		/// Root cause category for this issue
 		/// </summary>
 		public string? RootCauseCategory { get; }

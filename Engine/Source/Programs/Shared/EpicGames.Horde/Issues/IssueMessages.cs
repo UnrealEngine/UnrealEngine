@@ -409,6 +409,21 @@ namespace EpicGames.Horde.Issues
 		CommitId? _rootCommitId;
 
 		/// <summary>
+		/// User that provided the root cause analysis
+		/// </summary>
+		public string? RootCauseOwnerId { get; set; }
+
+		/// <summary>
+		/// User that provided the root cause analysis
+		/// </summary>
+		public string? RootCauseOwner { get; set; }
+
+		/// <summary>
+		/// User that provided the root cause analysis
+		/// </summary>
+		public GetThinUserInfoResponse? RootCauseOwnerInfo { get; set; }
+
+		/// <summary>
 		/// Root Cause Category for this issue
 		/// </summary>
 		public string? RootCauseCategory { get; set; }
@@ -641,6 +656,11 @@ namespace EpicGames.Horde.Issues
 		CommitId? _fixCommitId;
 
 		/// <summary>
+		/// User that provided the root cause analysis
+		/// </summary>
+		public GetThinUserInfoResponse? RootCauseOwner { get; set; }
+
+		/// <summary>
 		/// Root Cause Category for this issue
 		/// </summary>
 		public string? RootCauseCategory { get; set; }
@@ -806,6 +826,11 @@ namespace EpicGames.Horde.Issues
 			set => _rootCommitId = value;
 		}
 		CommitId? _rootCommitId;
+
+		/// <summary>
+		/// New user id for owner of the root cause analysis, can be cleared by passing empty string
+		/// </summary>
+		public string? RootCauseOwnerId { get; set; }
 
 		/// <summary>
 		/// Root Cause Category for this issue

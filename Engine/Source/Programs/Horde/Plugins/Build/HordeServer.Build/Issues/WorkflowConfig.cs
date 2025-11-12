@@ -65,6 +65,11 @@ namespace HordeServer.Issues
 
 		IReadOnlyList<int> IWorkflow.EscalateTimes => EscalateTimes;
 
+		/// <inheritdoc cref="IWorkflow.EscalateRootCauseAnalysisTimes"/>
+		public List<int> EscalateRootCauseAnalysisTimes { get; set; } = [60 * 24];
+
+		IReadOnlyList<int> IWorkflow.EscalateRootCauseAnalysisTimes => EscalateRootCauseAnalysisTimes;
+
 		/// <inheritdoc/>
 		public int MaxMentions { get; set; } = 5;
 
