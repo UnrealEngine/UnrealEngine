@@ -117,18 +117,6 @@ namespace UE::PCG::EditorMode::Scene
 		return ViewportRay(Ray.WorldRay, Params);
 	}
 
-	TOptional<FHitResult> ViewportRay_HitResult(const FRay& WorldRay, const FViewRayParams& Params)
-	{
-		if (TOptional<FHitResult> Result = TraceToNearestObject(WorldRay, Params))
-		{
-			return Result;
-		}
-		else
-		{
-			return {};
-		}
-	}
-
 	TOptional<FViewHitResult> ViewportRayAgainstPlane(const FInputDeviceRay& Ray, const FViewRayParams& Params, const FPlane& Plane)
 	{
 		bool bHitPlane = false;

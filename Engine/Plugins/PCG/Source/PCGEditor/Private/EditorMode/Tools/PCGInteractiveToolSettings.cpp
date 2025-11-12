@@ -29,7 +29,7 @@ namespace UE::PCG::EditorMode::Tool
 	{
 		for (UObject* ToolPropertyObject : InTool->GetToolProperties(false))
 		{
-			if (UPCGInteractiveToolSettings* PCGToolSettings = Cast<UPCGInteractiveToolSettings>(ToolPropertyObject))
+			if (UPCGInteractiveToolBaseSettings* PCGToolSettings = Cast<UPCGInteractiveToolBaseSettings>(ToolPropertyObject))
 			{
 				PCGToolSettings->SaveProperties(InTool);
 
@@ -46,6 +46,11 @@ namespace UE::PCG::EditorMode::Tool
 			}
 		}
 	}
+}
+
+TValueOrError<bool, FText> UPCGInteractiveToolBaseSettings::Initialize(UInteractiveTool* InTool)
+{
+	return MakeValue(true);
 }
 
 UPCGInteractiveToolSettings::UPCGInteractiveToolSettings()

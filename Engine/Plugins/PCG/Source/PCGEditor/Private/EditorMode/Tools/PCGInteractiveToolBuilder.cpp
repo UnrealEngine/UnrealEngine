@@ -21,6 +21,11 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 		return false;
 	}
 
+	if ((Cast<UPCGInteractiveTool>(InTool) && !Cast<UPCGInteractiveTool>(InTool)->RequiresSettings()))
+	{
+		return true;
+	}
+
 	const FObjectProperty* SettingsProperty = nullptr;
 	const void* PropertyAddress = nullptr;
 	UClass* SettingsClass = nullptr;
@@ -29,7 +34,7 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 		if(PropertyIt.Key()->IsA(FObjectProperty::StaticClass()))
 		{
 			const FObjectProperty* ObjectProperty = CastFieldChecked<FObjectProperty>(PropertyIt.Key());
-			if(ObjectProperty->PropertyClass->IsChildOf(UPCGInteractiveToolSettings::StaticClass()) && ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Abstract) == false)
+			if(ObjectProperty->PropertyClass->IsChildOf(UPCGInteractiveToolBaseSettings::StaticClass()) && ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Abstract) == false)
 			{
 				SettingsProperty = ObjectProperty;
 				PropertyAddress = PropertyIt.Value();
@@ -41,12 +46,12 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 	
 	if(SettingsProperty == nullptr || PropertyAddress == nullptr || SettingsClass == nullptr)
 	{
-		FText Message = FText::FormatOrdered(LOCTEXT("PCGSettingsPropertyMissingMessage", "Settings {0} of tool {1} does not have a valid PCGInteractiveToolSettings property. Did you forget to mark it as UPROPERTY?"), SettingsClass ? SettingsClass->GetClass()->GetDisplayNameText() : FText::GetEmpty(), InTool->GetClass()->GetDisplayNameText());
+		FText Message = FText::FormatOrdered(LOCTEXT("PCGSettingsPropertyMissingMessage", "Settings {0} of tool {1} does not have a valid PCGInteractiveToolBaseSettings property. Did you forget to mark it as UPROPERTY?"), SettingsClass ? SettingsClass->GetClass()->GetDisplayNameText() : FText::GetEmpty(), InTool->GetClass()->GetDisplayNameText());
 		InTool->GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserError);
 		return false;
 	}
 	
-	UPCGInteractiveToolSettings* Settings = NewObject<UPCGInteractiveToolSettings>(InTool, SettingsClass);
+	UPCGInteractiveToolBaseSettings* Settings = NewObject<UPCGInteractiveToolBaseSettings>(InTool, SettingsClass);
 	SettingsProperty->SetObjectPropertyValue(const_cast<void*>(PropertyAddress), Settings);
 	if(TValueOrError<bool, FText> Result = Settings->Initialize(InTool); Result.HasError() || (Result.HasValue() && Result.GetValue() == false))
 	{

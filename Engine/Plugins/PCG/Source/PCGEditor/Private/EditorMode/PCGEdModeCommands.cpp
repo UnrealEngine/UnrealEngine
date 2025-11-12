@@ -9,6 +9,7 @@
 #include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
+#include "EditorMode/Tools/Query/PCGQueryTool.h"
 #include "EditorMode/Tools/Select/PCGSelectTool.h"
 #include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 #include "Logging/StructuredLog.h"
@@ -54,6 +55,7 @@ void FPCGEditorModePaletteCommands::RegisterCommands()
 	PCG_CONTEXT_COMMAND_INFO(LoadPaintContextPalette, "Paint", "PCGEditorMode.Context.Paint");
 	PCG_CONTEXT_COMMAND_INFO(LoadVolumeContextPalette, "Volume", "PCGEditorMode.Context.Volume");
 	PCG_CONTEXT_COMMAND_INFO(LoadSelectContextPalette, "Select", "PCGEditorMode.Context.Select");
+	PCG_CONTEXT_COMMAND_INFO(LoadQueryContextPalette, "Query", "PCGEditorMode.Context.Query");
 }
 
 #undef PCG_CONTEXT_COMMAND_INFO
@@ -93,6 +95,8 @@ void FPCGEditorModeToolCommands::RegisterCommands()
 	PCG_TOOL_COMMAND_INFO(EnablePaintTool, "Paint", "Paint", "Use the '{ToolTag}' tool to apply PCG points with a brush.", UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag(), "PCGEditorMode.Context.Paint");
 	PCG_TOOL_COMMAND_INFO(EnableVolumeTool, "Volume", "Volume", "Create or updates a volume in the scene using the '{ToolTag}' tool.", UPCGInteractiveToolSettings_Volume::StaticGetToolTag(), "PCGEditorMode.Tools.Volume");
 	PCG_TOOL_COMMAND_INFO(EnableSelectTool, "Select", "Select", "Apply PCG graph to selection using the '{ToolTag}' tool.", UPCGInteractiveToolSettings_Select::StaticGetToolTag(), "PCGEditorMode.Tools.Select");
+	PCG_TOOL_COMMAND_INFO(EnableQueryTool, "Query", "Query", "Queries scene data from raycasts.", UPCGQueryTool::StaticGetToolTag(), "PCGEditorMode.Tools.Query");
+	PCG_TOOL_COMMAND_INFO(EnableIsolateTool, "Isolate", "Isolate", "Isolates content from the actor on a tag basis.", UPCGIsolateTool::StaticGetToolTag(), "PCGEditorMode.Tools.Isolate");
 }
 
 void FPCGEditorModeToolCommands::RegisterAllToolCommands()
@@ -101,10 +105,14 @@ void FPCGEditorModeToolCommands::RegisterAllToolCommands()
 	FPCGPaintCommands::Register();
 	FPCGVolumeCommands::Register();
 	FPCGSelectCommands::Register();
+	FPCGQueryCommands::Register();
+	FPCGIsolateCommands::Register();
 }
 
 void FPCGEditorModeToolCommands::UnregisterAllToolCommands()
 {
+	FPCGIsolateCommands::Unregister();
+	FPCGQueryCommands::Unregister();
 	FPCGSelectCommands::Unregister();
 	FPCGVolumeCommands::Unregister();
 	FPCGPaintCommands::Unregister();
@@ -136,6 +144,11 @@ TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetSelectContextT
 	return { EnableSelectTool };
 }
 
+TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetQueryContextToolCommands()
+{
+	return { EnableQueryTool, EnableIsolateTool };
+}
+
 /**
  * Macro for defining a constructor and a helper function to retrieve 
  * @param ToolCommandClassName The tool's class name
@@ -158,6 +171,8 @@ PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSurfaceCommands, "DrawSurface", "Draw Surface",
 PCG_DEFINE_TOOL_COMMANDS(FPCGPaintCommands, "Paint", "Paint", UPCGPaintTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGVolumeCommands, "Volume", "Volume", UPCGVolumeTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGSelectCommands, "Select", "Select", UPCGSelectTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGQueryCommands, "Query", "Query", UPCGQueryTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGIsolateCommands, "Isolate", "Isolate", UPCGIsolateTool);
 
 #undef PCG_DEFINE_TOOL_COMMANDS
 

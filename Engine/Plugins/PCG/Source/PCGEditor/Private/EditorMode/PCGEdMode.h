@@ -7,7 +7,7 @@
 
 #include "PCGEdMode.generated.h"
 
-class UPCGInteractiveToolSettings;
+class UPCGInteractiveToolBaseSettings;
 
 /** The unique state for the editor to be in, specific to PCG's toolkits. */
 UCLASS(Transient)
@@ -42,7 +42,7 @@ public:
 	virtual void ModeTick(float DeltaTime) override;
 	//~End UEdMode interface
 
-	UPCGInteractiveToolSettings* GetCurrentToolSettings() const;
+	UPCGInteractiveToolBaseSettings* GetCurrentToolSettings() const;
 
 protected:
 	virtual void CreateToolkit() override;

@@ -22,6 +22,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "Tools/Line/PCGDrawSplineTool.h"
 #include "Tools/Paint/PCGPaintTool.h"
+#include "Tools/Query/PCGQueryTool.h"
 #include "Tools/Select/PCGSelectTool.h"
 #include "Tools/Volume/PCGVolumeTool.h"
 #include "Widgets/SPCGToolPresetSection.h"
@@ -528,6 +529,12 @@ void FPCGEditorModeToolkit::RegisterPalettes()
 		FString ToolIdentifier = UPCGInteractiveToolSettings_Select::StaticGetToolTag().ToString();
 		TSharedPtr<FPCGToolPalette> SelectToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadSelectContextPalette, ToolCommands.GetSelectContextToolCommands());
 		ToolkitBuilder->AddPalette(MoveTemp(SelectToolPalette));
+	}
+
+	{
+		FString ToolIdentifier = UPCGQueryTool::StaticGetToolTag().ToString();
+		TSharedPtr<FPCGToolPalette> QueryToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadQueryContextPalette, ToolCommands.GetQueryContextToolCommands());
+		ToolkitBuilder->AddPalette(MoveTemp(QueryToolPalette));
 	}
 
 	ToolkitBuilder->SetActivePaletteOnLoad(PaletteCommands.LoadSplineContextPalette.Get());

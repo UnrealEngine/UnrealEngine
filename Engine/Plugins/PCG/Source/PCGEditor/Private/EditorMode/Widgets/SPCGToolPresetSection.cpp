@@ -37,7 +37,7 @@ void SPCGToolPresetSection::UpdatePresets()
 		return;
 	}
 
-	UPCGInteractiveToolSettings* ToolSettings = EdMode->GetCurrentToolSettings();
+	UPCGInteractiveToolSettings* ToolSettings = Cast<UPCGInteractiveToolSettings>(EdMode->GetCurrentToolSettings());
 
 	if(ToolSettings == nullptr)
 	{
@@ -163,7 +163,7 @@ void SPCGToolPresetSection::ActivatePreset(TWeakPtr<FPresetItem> PresetItemWeakP
 
 	UPCGEditorMode* EdMode = CastChecked<UPCGEditorMode>(Context->ThisSection.Pin()->OwningEditorMode.Get());
 
-	if (UPCGInteractiveToolSettings* ToolSettings = EdMode->GetCurrentToolSettings())
+	if (UPCGInteractiveToolSettings* ToolSettings = Cast<UPCGInteractiveToolSettings>(EdMode->GetCurrentToolSettings()))
 	{
 		if(UPCGGraphInterface* Graph = PresetItemWeakPtr.Pin()->Item.LoadSynchronous())
 		{
@@ -193,7 +193,7 @@ ECheckBoxState SPCGToolPresetSection::IsPresetActive(TWeakPtr<FPresetItem> Prese
 	
 	UPCGEditorMode* EdMode = CastChecked<UPCGEditorMode>(Context->ThisSection.Pin()->OwningEditorMode.Get());
 	
-	if (UPCGInteractiveToolSettings* ToolSettings = EdMode->GetCurrentToolSettings())
+	if (UPCGInteractiveToolSettings* ToolSettings = Cast<UPCGInteractiveToolSettings>(EdMode->GetCurrentToolSettings()))
 	{
 		if (UPCGGraphInterface* Graph = PresetItem->Item.LoadSynchronous())
 		{
