@@ -266,7 +266,7 @@ namespace PCGSettingsHelpers
 	}
 
 	template <uint32 N>
-	TArray<FPCGSettingsOverridableParam> GetAllOverridableParams_Internal(const UStruct* InClass, const FPCGGetAllOverridableParamsConfig& InConfig, TArray<const FProperty*, TInlineAllocator<N>>& InAlreadySeenProperties)
+	TArray<FPCGSettingsOverridableParam> GetAllOverridableParams_Internal(const UStruct* InClass, const FPCGGetAllOverridableParamsConfig& InConfig, TArray<const FProperty*, TInlineAllocator<N>>& InAlreadySeenProperties, int32 Depth)
 	{
 		TArray<FName> LabelCache;
 
@@ -331,6 +331,7 @@ namespace PCGSettingsHelpers
 					return bFound;
 				};
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (!InConfig.IncludeMetadataValues.IsEmpty())
 				{
 					bValid &= HasMetadata(InConfig.IncludeMetadataValues, InConfig.bIncludeMetadataIsConjunction);
@@ -340,13 +341,15 @@ namespace PCGSettingsHelpers
 				{
 					bValid &= !HasMetadata(InConfig.ExcludeMetadataValues, InConfig.bExcludeMetadataIsConjunction);
 				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 				auto HasPropertyFlags = [Property](uint64 InFlags, bool bIsConjunction) -> bool
 				{
 					return bIsConjunction ? Property->HasAllPropertyFlags(InFlags) : Property->HasAnyPropertyFlags(InFlags);
 				};
-
+				
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (InConfig.IncludePropertyFlags != 0)
 				{
 					bValid &= HasPropertyFlags(InConfig.IncludePropertyFlags, InConfig.bIncludePropertyFlagsIsConjunction);
@@ -356,6 +359,7 @@ namespace PCGSettingsHelpers
 				{
 					bValid &= !HasPropertyFlags(InConfig.ExcludePropertyFlags, InConfig.bExcludePropertyFlagsIsConjunction);
 				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				// Don't allow to override the seed if the settings doesn't use the seed.
 				if (!InConfig.bUseSeed && Property->GetOwnerClass() && Property->GetOwnerClass()->IsChildOf<UPCGSettings>())
@@ -363,15 +367,20 @@ namespace PCGSettingsHelpers
 					bValid &= (Property->GetFName() != GET_MEMBER_NAME_CHECKED(UPCGSettings, Seed));
 				}
 
+				if (InConfig.ShouldKeepPropertyFunc.IsSet())
+				{
+					bValid &= InConfig.ShouldKeepPropertyFunc(Property, Depth);
+				}
+
 				if (!bValid)
 				{
 					continue;
 				}
 
-				auto RecursiveExtraction = [&InConfig, &Res, &LabelCache, Property, InClass, &GatherAliases, &InAlreadySeenProperties](const UStruct* NextClass, const FProperty* ContainerProperty)
+				auto RecursiveExtraction = [&InConfig, &Res, &LabelCache, Property, InClass, &GatherAliases, &InAlreadySeenProperties, Depth](const UStruct* NextClass, const FProperty* ContainerProperty)
 				{
-					// Reached max depth
-					if (InConfig.MaxStructDepth == 0)
+					// Reached max depth or max number of containers
+					if (InConfig.MaxStructDepth == 0 || (ContainerProperty && InConfig.MaxContainersNum == 0))
 					{
 						return;
 					}
@@ -381,9 +390,11 @@ namespace PCGSettingsHelpers
 					InAlreadySeenProperties.Add(ContainerProperty ? ContainerProperty : Property);
 					RecurseConfig.bUseSeed = true;
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::Overridable);
 					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPU);
 					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					// Also check if we have some filtering on the child properties
 					TArray<FString> ChildPropertiesFiltering;
@@ -399,7 +410,12 @@ namespace PCGSettingsHelpers
 						RecurseConfig.MaxStructDepth--;
 					}
 
-					for (FPCGSettingsOverridableParam& ChildParam : GetAllOverridableParams_Internal(NextClass, RecurseConfig, InAlreadySeenProperties))
+					if (ContainerProperty && RecurseConfig.MaxContainersNum > 0)
+					{
+						RecurseConfig.MaxContainersNum--;
+					}
+
+					for (FPCGSettingsOverridableParam& ChildParam : GetAllOverridableParams_Internal(NextClass, RecurseConfig, InAlreadySeenProperties, Depth + 1))
 					{
 						FName Label = ChildParam.Label;
 						bool bHasNameClash = false;
@@ -537,7 +553,7 @@ namespace PCGSettingsHelpers
 		// Array of already seen properties to catch infinite recursion
 		TArray<const FProperty*, TInlineAllocator<InlineAllocator>> AlreadySeenProperties;
 
-		return GetAllOverridableParams_Internal(InClass, InConfig, AlreadySeenProperties);
+		return GetAllOverridableParams_Internal(InClass, InConfig, AlreadySeenProperties, 0);
 	}
 
 	// Thread-local variables used for the FPinTypeScopeHelper implementation
@@ -600,8 +616,7 @@ PCG_API TArray<FPCGSettingsPropertyDefinition> UPCGSettingsHelpers::GetCommonlyU
 	using namespace PCGSettingsHelpers;
 
 	FPCGGetAllOverridableParamsConfig Config;
-	Config.ExcludePropertyFlags = EPropertyFlags::CPF_AdvancedDisplay;
-	Config.IncludePropertyFlags = EPropertyFlags::CPF_Edit;
+	Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) -> bool { return InProperty && InProperty->HasAnyPropertyFlags(CPF_Edit) && !InProperty->HasAnyPropertyFlags(CPF_AdvancedDisplay); };
 	Config.StopClass = UPCGSettings::StaticClass();
 
 	TArray<FPCGSettingsPropertyDefinition> Properties;

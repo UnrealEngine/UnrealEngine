@@ -279,8 +279,9 @@ TArray<FPCGSettingsOverridableParam> UPCGBaseSubgraphSettings::GatherOverridable
 			{
 				PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 				Config.bExcludeSuperProperties = true;
-				Config.ExcludePropertyFlags = CPF_DisableEditOnInstance;
+				Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) { return InProperty && !InProperty->HasAnyPropertyFlags(CPF_DisableEditOnInstance); };
 				Config.bExtractArrays = true;
+				Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
 				OverridableParams.Append(PCGSettingsHelpers::GetAllOverridableParams(ScriptStruct, Config));
 			}
 		}

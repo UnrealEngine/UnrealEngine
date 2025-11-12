@@ -370,8 +370,7 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			// Can only get exposed properties and visible if requested
 			if (Parameters.bPropertyNeedsToBeVisible)
 			{
-				Config.ExcludePropertyFlags = ExcludePropertyFlags;
-				Config.IncludePropertyFlags = IncludePropertyFlags;
+				Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) -> bool { return InProperty && InProperty->HasAnyPropertyFlags(IncludePropertyFlags) && !InProperty->HasAnyPropertyFlags(ExcludePropertyFlags); };
 			}
 			TArray<FPCGSettingsOverridableParam> AllChildProperties = PCGSettingsHelpers::GetAllOverridableParams(UnderlyingClass, Config);
 

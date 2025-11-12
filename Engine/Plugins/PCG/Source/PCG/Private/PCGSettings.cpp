@@ -1014,11 +1014,35 @@ TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() con
 {
 	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 	Config.bExtractArrays = true;
+	Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
 	Config.bUseSeed = UseSeed();
-	Config.IncludeMetadataValues.Add(PCGObjectMetadata::Overridable);
-	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableCPUAndGPU);
-	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
-	Config.ExcludeMetadataValues.Add(PCGObjectMetadata::NotOverridable);
+
+	Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32 Depth) -> bool
+	{
+		check(InProperty);
+		if (InProperty->HasMetaData(PCGObjectMetadata::Overridable)
+			|| InProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU)
+			|| InProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback))
+		{
+			// All properties explicitly marked "Overridable" are overridable
+			return true;
+		}
+		else if (InProperty->HasMetaData(PCGObjectMetadata::NotOverridable))
+		{
+			// All properties explicitly marked "Not Overridable" are not overridable
+			return false;
+		}
+		else if (!InProperty->HasAnyPropertyFlags(CPF_Edit))
+		{
+			// Then for recursive structs, make sure to not take properties that are not editable.
+			return false;
+		}
+		else
+		{
+			// If we have none of that, we only allow overrides for nested properties.
+			return Depth > 0;
+		}
+	};
 
 	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
 }
@@ -1135,6 +1159,7 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 		// Do not support multi containers
 		if (Param.NumContainers > 1)
 		{
+			CachedOverridableParams.RemoveAt(i--);
 			continue;
 		}
 
