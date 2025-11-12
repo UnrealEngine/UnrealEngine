@@ -5,6 +5,7 @@
 #include "AutoRTFMTestUtils.h"
 #include "AutoRTFM/AutoRTFMUE.h"
 #include "Async/Mutex.h"
+#include "Async/SharedMutex.h"
 #include "Catch2Includes.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -1478,6 +1479,42 @@ TEST_CASE("Abort.Language.ErrorHints.MutexIsLocked")
 
 	// Did we print our message?
 	REQUIRE(WarningContext.HasWarningSubstring("A mutex was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.SharedMutexLockShared")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	UE::FSharedMutex Mutex;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		Mutex.LockShared();
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("A shared mutex was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.SharedMutexIsLockShared")
+{
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+	UE::FSharedMutex Mutex;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		REQUIRE(!Mutex.IsLockShared());
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(WarningContext.HasWarningSubstring("A shared mutex was accessed while inside an AutoRTFM transaction."));
 }
 
 #if 0

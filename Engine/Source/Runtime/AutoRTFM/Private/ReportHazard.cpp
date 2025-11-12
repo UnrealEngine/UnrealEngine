@@ -52,6 +52,16 @@ replace it with FTransactionallySafeMutex.
 )";
 			break;
 
+		case EHazardType::SharedMutex:
+			Message = R"(
+A shared mutex was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native
+shared mutexes, but it does support transactionally-safe shared mutexes that can be used instead.
+
+Use the call stack below to find the FSharedMutex accessed immediately before this error occurred,
+and replace it with FTransactionallySafeSharedMutex.
+)";
+			break;
+
 		case EHazardType::OpenFree:
 			Message = R"(
 Memory has been freed from the open while inside an AutoRTFM transaction. This memory was allocated
