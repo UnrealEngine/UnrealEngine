@@ -24,6 +24,16 @@
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Templates/Greater.h"
 
+#define UE_WITH_CONTAINER_META !UE_BUILD_SHIPPING
+
+#if UE_WITH_CONTAINER_META
+#include "HAL/PlatformFileManager.h"
+#include "IO/IoContainerMeta.h"
+#include "Misc/Paths.h"
+#else
+#include "Containers/Utf8String.h"
+#endif // UE_WITH_CONTAINER_META
+
 DEFINE_LOG_CATEGORY(LogIoDispatcher);
 
 const FIoChunkId FIoChunkId::InvalidChunkId = FIoChunkId::CreateEmptyId();
@@ -381,6 +391,80 @@ private:
 	TBlockAllocator<FIoRequestImpl, 4096> BlockAllocator;
 };
 
+#if UE_WITH_CONTAINER_META
+class FIoMountedContainerMeta
+{
+	struct FContainerMeta
+	{
+		FContainerMeta(FIoContainerMetaReader&& InReader, FString&& InFilePath)
+			: Reader(MoveTemp(InReader))
+			, FilePath(MoveTemp(InFilePath))
+		{ }
+
+		FIoContainerMetaReader	Reader;
+		FString					FilePath;
+	};
+
+public:
+	void			Mount(const FString& FilePath);
+	void			Unmount(const FString& FilePath);
+	FUtf8StringView	GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const;
+
+private:
+	mutable UE::FMutex					Mutex;
+	TArray<TUniquePtr<FContainerMeta>>	Meta;
+};
+
+void FIoMountedContainerMeta::Mount(const FString& FilePath)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/Debug"));
+
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+
+	FString MetaPath = FPaths::ChangeExtension(FilePath, FIoContainerMetaHeader::FileExtension);
+	if (Ipf.FileExists(*MetaPath) == false)
+	{
+		return;
+	}
+
+	TIoStatusOr<FIoContainerMetaReader> MaybeReader = FIoContainerMetaReader::Load(*MetaPath);
+	if (MaybeReader.IsOk() == false)
+	{
+		UE_LOG(LogIoDispatcher, Warning, TEXT("Failed to load container metadata '%s', reason: %s"), *MetaPath, *MaybeReader.Status().ToString());
+		return;
+	}
+
+	UE_LOG(LogIoDispatcher, Log, TEXT("Mounted container metadata '%s'"), *MetaPath);
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Meta.Add(MakeUnique<FContainerMeta>(MaybeReader.ConsumeValueOrDie(), MoveTemp(MetaPath)));
+	}
+}
+
+FUtf8StringView FIoMountedContainerMeta::GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const
+{
+	FUtf8StringView Result;
+	UE::TUniqueLock Lock(Mutex);
+	for (const TUniquePtr<FContainerMeta>& ContainerMeta : Meta)
+	{
+		if (Result = ContainerMeta->Reader.GetFilename(ChunkId, OutFilename, OutContainerName); !Result.IsEmpty())
+		{
+			return Result;
+		}
+	}
+
+	return Result;
+}
+#else
+class FIoMountedContainerMeta
+{
+public:
+	void			Mount(const FString& FilePath) { }
+	void			Unmount(const FString& FilePath) { }
+	FUtf8StringView	GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const { return FUtf8StringView(); }
+};
+#endif // UE_WITH_CONTAINER_META
+
 class FIoDispatcherImpl
 	: public FRunnable
 {
@@ -624,6 +708,16 @@ public:
 		{
 			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("FIoChunkId is not valid"));
 		}	
+	}
+
+	void MountContainerMeta(const FString& FilePath)
+	{
+		ContainerMeta.Mount(FilePath);
+	}
+
+	FUtf8StringView	GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const
+	{
+		return ContainerMeta.GetFilename(ChunkId, OutFilename, OutContainerName);
 	}
 
 	FIoSignatureErrorDelegate& OnSignatureError()
@@ -988,6 +1082,7 @@ private:
 	using FBatchAllocator = TBlockAllocator<FIoBatchImpl, 4096>;
 	using FBackendAndPriority = TTuple<int32, TSharedRef<IIoDispatcherBackend>>;
 
+	FIoMountedContainerMeta ContainerMeta;
 	TSharedRef<FIoDispatcherBackendContext> BackendContext;
 	FDelegateHandle MemoryTrimDelegateHandle;
 	mutable FRWLock BackendsLock;
@@ -1063,6 +1158,16 @@ TIoStatusOr<uint64>
 FIoDispatcher::GetSizeForChunk(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange, uint64& OutAvailable) const
 {
 	return Impl->GetSizeForChunk(ChunkId, ChunkRange, OutAvailable);
+}
+
+void FIoDispatcher::MountContainerMeta(const FString& FilePath)
+{
+	Impl->MountContainerMeta(FilePath);
+}
+
+FUtf8StringView	FIoDispatcher::GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const
+{
+	return Impl->GetFilename(ChunkId, OutFilename, OutContainerName);
 }
 
 int64

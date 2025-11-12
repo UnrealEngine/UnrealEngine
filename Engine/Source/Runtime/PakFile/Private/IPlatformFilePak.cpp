@@ -2,6 +2,7 @@
 
 #include "IPlatformFilePak.h"
 #include "HAL/FileManager.h"
+#include "IO/IoDispatcherInternal.h"
 #include "IO/PlatformIoDispatcher.h"
 #include "Math/GuardedInt.h"
 #include "Misc/CoreMisc.h"
@@ -5692,6 +5693,7 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 #endif
 						FPakPlatformFile::BroadcastPakChunkSignatureCheckFailure(FailedData);
 					});
+					FIoDispatcherInternal::MountContainerMeta(GlobalUTocPath);
 				}
 				else
 				{
@@ -6035,6 +6037,8 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 				const FString UtocPath = FPaths::ChangeExtension(InPakFilename, TEXT(".utoc"));
 				if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*UtocPath))
 				{
+					FIoDispatcherInternal::MountContainerMeta(UtocPath);
+
 					if (ShouldCheckPak())
 					{
 						ensure(CheckIoStoreContainerBlockSignatures(*UtocPath));

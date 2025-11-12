@@ -382,6 +382,8 @@ public:
 private:
 	CORE_API bool					DoesChunkExist(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange) const;
 	CORE_API TIoStatusOr<uint64>	GetSizeForChunk(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange, uint64& OutAvailable) const;
+	CORE_API void					MountContainerMeta(const FString& FilePath);
+	CORE_API FUtf8StringView		GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const;
 
 	FIoDispatcherImpl* Impl = nullptr;
 
@@ -389,6 +391,7 @@ private:
 	friend class FIoBatch;
 	friend class FIoQueue;
 	friend class FBulkData;
+	friend class FIoDispatcherInternal;
 };
 
 //////////////////////////////////////////////////////////////////////////

@@ -3,6 +3,7 @@
 #pragma once
 #include "IO/IoDispatcher.h"
 #include "IO/IoChunkId.h"
+#include "Containers/StringFwd.h"
 
 // This header is used for IoDispatcher functionality we don't want to expose outside of the engine
 
@@ -17,4 +18,11 @@ public:
 		static const bool HasScriptObjectsChunk = Dispatcher.DoesChunkExist(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects));
 		return HasScriptObjectsChunk;
 	}
+	
+	static void MountContainerMeta(const FString& FilePath)
+	{
+		FIoDispatcher::Get().MountContainerMeta(FilePath);
+	}
+
+	FUtf8StringView GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName);
 };
