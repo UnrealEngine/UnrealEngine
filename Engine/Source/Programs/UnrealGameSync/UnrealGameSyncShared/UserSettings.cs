@@ -400,6 +400,8 @@ namespace UnrealGameSync
 		// Workspace specific SyncFilters
 		public FilterSettings Filter { get; set; } = new FilterSettings();
 
+		public bool SyncBaseContent { get; set; } = false;
+
 		[JsonIgnore]
 		public FileReference ConfigFile => GetConfigFile(RootDir);
 

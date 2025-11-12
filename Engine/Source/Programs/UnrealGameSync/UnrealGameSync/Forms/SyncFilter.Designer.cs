@@ -28,7 +28,7 @@ namespace UnrealGameSync
 		/// Required method for Designer support - do not modify
 		/// the contents of this method with the code editor.
 		/// </summary>
-		private void InitializeComponent()
+		private void InitializeComponent(bool workspaceInFront = false)
 		{
 			System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(SyncFilter));
 			OkButton = new System.Windows.Forms.Button();
@@ -39,7 +39,7 @@ namespace UnrealGameSync
 			GlobalTab = new System.Windows.Forms.TabPage();
 			GlobalControl = new Controls.SyncFilterControl();
 			WorkspaceTab = new System.Windows.Forms.TabPage();
-			WorkspaceControl = new Controls.SyncFilterControl();
+			WorkspaceControl = new Controls.WorkspaceSyncFilterControl();
 			ShowCombinedView = new System.Windows.Forms.Button();
 			tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
 			tableLayoutPanel2 = new System.Windows.Forms.TableLayoutPanel();
@@ -103,8 +103,18 @@ namespace UnrealGameSync
 			// TabControl
 			// 
 			TabControl.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-			TabControl.Controls.Add(GlobalTab);
-			TabControl.Controls.Add(WorkspaceTab);
+
+			if(workspaceInFront)
+			{
+				TabControl.Controls.Add(WorkspaceTab);
+				TabControl.Controls.Add(GlobalTab);
+			}
+			else
+			{
+				TabControl.Controls.Add(GlobalTab);
+				TabControl.Controls.Add(WorkspaceTab);
+			}
+
 			TabControl.Location = new System.Drawing.Point(24, 43);
 			TabControl.Margin = new System.Windows.Forms.Padding(8, 12, 8, 12);
 			TabControl.Name = "TabControl";
@@ -247,7 +257,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.Button ShowCombinedView;
 		private System.Windows.Forms.TabPage WorkspaceTab;
 		private Controls.SyncFilterControl GlobalControl;
-		private Controls.SyncFilterControl WorkspaceControl;
+		private Controls.WorkspaceSyncFilterControl WorkspaceControl;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel2;
 	}

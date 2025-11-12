@@ -699,6 +699,31 @@ namespace UnrealGameSync
 			return presetsDictionary;
 		}
 
+		public static ISet<string> GetBaseContentPaths(ConfigFile? projectConfigFile, string projectIdentifier)
+		{
+			ISet<string> output = new HashSet<string>();
+			if (projectConfigFile == null)
+			{
+				return output;
+			}
+
+			if (TryGetProjectSetting(projectConfigFile, projectIdentifier, "BaseContent", out string? projectBaseContent))
+			{
+				using StringReader sr = new StringReader(projectBaseContent);
+				while (sr.Peek() != -1)
+				{
+					string? line = sr.ReadLine();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+					output.Add(line);
+				}
+			}
+
+			return output;
+		}
+
 		static IEnumerable<Guid> ParseGuids(IEnumerable<string> values)
 		{
 			foreach (string value in values)

@@ -120,6 +120,12 @@ namespace UnrealGameSyncCmd.Commands
 			options |= WorkspaceUpdateContext.GetOptionsFromConfig(userSettings.Global, settings);
 			options |= WorkspaceUpdateOptions.RemoveFilteredFiles;
 
+			// add the base content for uefn projects
+			if (projectInfo.IsUEFNProject && settings.SyncBaseContent)
+			{
+				options |= WorkspaceUpdateOptions.SyncBaseContent;
+			}
+
 			string[] syncFilter = SyncFilterUtils.ReadSyncFilter(settings, projectSettings, userSettings, projectConfig, state.Current.ProjectIdentifier);
 
 			using WorkspaceLock? workspaceLock = CreateWorkspaceLock(settings.RootDir);

@@ -23,6 +23,9 @@ namespace UnrealGameSync.Controls
 
 		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
 
+		private int _categoriesCheckListHoverIndex = -1;
+		private Timer _categoriesCheckListooltipTimer { get; } = new Timer { Interval = 300 };
+
 		// static readonly HashSet<string> s_stripLines = new HashSet<string>()
 		// {
 		// 	"; Rules are specified one per line, and may use any standard Perforce wildcards:",
@@ -49,6 +52,56 @@ namespace UnrealGameSync.Controls
 			_views.AddingNew += new AddingNewEventHandler(Views_AddingNew);
 
 			ViewDataGrid.DataSource = _views;
+
+			CategoriesCheckList.MouseMove += CheckedListBox_MouseMove;
+			
+			CategoriesCheckList.MouseLeave += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
+			CategoriesCheckList.MouseWheel += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
+			CategoriesCheckList.MouseDown += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
+
+			_categoriesCheckListooltipTimer.Tick += TooltipTimer_Tick;
+		}
+
+		private void CheckedListBox_MouseMove(object? sender, MouseEventArgs e)
+		{
+			int index = CategoriesCheckList.IndexFromPoint(e.Location);
+
+			if (index == _categoriesCheckListHoverIndex)
+			{
+				return;
+
+			}
+
+			if (index >= 0 && index < CategoriesCheckList.Items.Count)
+			{
+				_categoriesCheckListHoverIndex = index;
+				_categoriesCheckListooltipTimer.Start();
+			}
+			else
+			{
+				CategoriesToolTip.SetToolTip(CategoriesCheckList, String.Empty);
+				CategoriesToolTip.Hide(CategoriesCheckList);
+			}
+		}
+
+		private void TooltipTimer_Tick(object? sender, EventArgs e)
+		{
+			_categoriesCheckListooltipTimer.Stop();
+
+			if (_categoriesCheckListHoverIndex >= 0 && _categoriesCheckListHoverIndex < CategoriesCheckList.Items.Count)
+			{
+				object item = CategoriesCheckList.Items[_categoriesCheckListHoverIndex];
+				System.Reflection.PropertyInfo? property = item.GetType().GetProperty("ToolTip");
+
+				if (property != null)
+				{
+					if (property.GetValue(item) is string toolTip)
+					{
+						CategoriesToolTip.ToolTipTitle = item.ToString();
+						CategoriesToolTip.SetToolTip(CategoriesCheckList, toolTip);
+					}
+				}
+			}
 		}
 
 		void Views_AddingNew(object?sender, AddingNewEventArgs e)
@@ -90,6 +143,8 @@ namespace UnrealGameSync.Controls
 
 		public void SetView(string preset, string[] presetViews, string[] views)
 		{
+			_views.Clear();
+
 			if (!String.IsNullOrWhiteSpace(preset))
 			{
 				foreach (string presetView in presetViews)

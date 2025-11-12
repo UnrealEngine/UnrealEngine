@@ -1054,6 +1054,7 @@ namespace UnrealGameSync
 					}
 				}
 			}
+
 			StartWorkspaceUpdate(changeNumber, options, callback, skipKnownChangeLists);
 		}
 
@@ -1081,9 +1082,27 @@ namespace UnrealGameSync
 				}
 			}
 
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			// add the base content for uefn projects
+			if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent)
+			{
+				options |= WorkspaceUpdateOptions.SyncBaseContent;
+			}
 
-			WorkspaceUpdateContext context = new WorkspaceUpdateContext(changeNumber, options, GetEditorBuildConfig(), combinedSyncFilter, _projectSettings.BuildSteps, null);
+			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+
+			WorkspaceUpdateContext context = new WorkspaceUpdateContext(
+				changeNumber,
+				options,
+				GetEditorBuildConfig(),
+				combinedSyncFilter,
+				_projectSettings.BuildSteps,
+				null);
+
+			if (options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent) && ProjectInfo.IsUEFNProject)
+			{
+				context.BaseContentPaths = GetBaseContentPaths();
+			}
+
 			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !ProjectInfo.IsUEFNProject)
 			{
 				IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
@@ -1962,6 +1981,11 @@ namespace UnrealGameSync
 		IDictionary<string, Preset> GetPresets()
 		{
 			return ConfigUtils.GetPresets(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier);
+		}
+
+		ISet<string> GetBaseContentPaths()
+		{
+			return ConfigUtils.GetBaseContentPaths(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier);
 		}
 
 		static List<string> GetProjectRoots(string inUProjectDirsPath)
@@ -6283,9 +6307,9 @@ namespace UnrealGameSync
 			}
 
 			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
-
+			ISet<string> baseContentPaths = GetBaseContentPaths();
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
-			List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, options, combinedSyncFilter);
+			List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, options, combinedSyncFilter, baseContentPaths);
 
 			bool performedClean = CleanWorkspaceWindow.DoClean(ParentForm!, _perforceSettings, BranchDirectoryName, _workspace.Project.ClientRootPath, syncPaths, extraSafeToDeleteFolders.Split('\n'), extraSafeToDeleteExtensions.Split('\n'), _serviceProvider.GetRequiredService<ILogger<CleanWorkspaceWindow>>());
 
@@ -6638,7 +6662,16 @@ namespace UnrealGameSync
 
 		private void OptionsContextMenu_SyncFilter_Click(object sender, EventArgs e)
 		{
-			using SyncFilter filter = new SyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			using SyncFilter filter = new SyncFilter(
+				_workspaceSettings,
+				GetSyncCategories(), 
+				_workspaceSettings.Preset, 
+				GetPresets(), 
+				GetBaseContentPaths(),
+				_settings.Global.Filter, 
+				_workspaceSettings.Filter,
+				_perforceMonitor.LatestPerforceConfigSection(),
+				ProjectInfo.IsUEFNProject);
 			if (filter.ShowDialog() == DialogResult.OK)
 			{
 				_settings.Global.Filter = filter.GlobalFilter;

@@ -30,6 +30,7 @@ namespace UnrealGameSync.Controls
 		/// </summary>
 		private void InitializeComponent()
 		{
+			components = new System.ComponentModel.Container();
 			ViewGroupBox = new GroupBox();
 			tableLayoutPanel2 = new TableLayoutPanel();
 			ViewDataGrid = new DataGridView();
@@ -41,10 +42,11 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel1 = new TableLayoutPanel();
 			groupBox1 = new GroupBox();
 			tableLayoutPanel3 = new TableLayoutPanel();
+			SyncLocalProjects = new CheckBox();
 			SyncAllProjects = new CheckBox();
 			IncludeAllProjectsInSolution = new CheckBox();
 			GenerateUprojectSpecificSolution = new CheckBox();
-			SyncLocalProjects = new CheckBox();
+			CategoriesToolTip = new ToolTip(components);
 			ViewGroupBox.SuspendLayout();
 			tableLayoutPanel2.SuspendLayout();
 			((System.ComponentModel.ISupportInitialize)ViewDataGrid).BeginInit();
@@ -99,6 +101,8 @@ namespace UnrealGameSync.Controls
 			ViewDataGrid.MultiSelect = false;
 			ViewDataGrid.Name = "ViewDataGrid";
 			ViewDataGrid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
+			ViewDataGrid.RowTemplate.Height = 18;
+			ViewDataGrid.RowTemplate.Resizable = DataGridViewTriState.False;
 			ViewDataGrid.ScrollBars = ScrollBars.Vertical;
 			ViewDataGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
 			ViewDataGrid.Size = new System.Drawing.Size(976, 270);
@@ -227,6 +231,17 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel3.Size = new System.Drawing.Size(976, 46);
 			tableLayoutPanel3.TabIndex = 8;
 			// 
+			// SyncLocalProjects
+			// 
+			SyncLocalProjects.Anchor = AnchorStyles.Left;
+			SyncLocalProjects.AutoSize = true;
+			SyncLocalProjects.Location = new System.Drawing.Point(491, 3);
+			SyncLocalProjects.Name = "SyncLocalProjects";
+			SyncLocalProjects.Size = new System.Drawing.Size(120, 17);
+			SyncLocalProjects.TabIndex = 9;
+			SyncLocalProjects.Text = "Sync local projects";
+			SyncLocalProjects.UseVisualStyleBackColor = true;
+			// 
 			// SyncAllProjects
 			// 
 			SyncAllProjects.Anchor = AnchorStyles.Left;
@@ -259,17 +274,6 @@ namespace UnrealGameSync.Controls
 			GenerateUprojectSpecificSolution.TabIndex = 8;
 			GenerateUprojectSpecificSolution.Text = "Generate minimal .uproject specific solution";
 			GenerateUprojectSpecificSolution.UseVisualStyleBackColor = true;
-			// 
-			// SyncLocalProjects
-			// 
-			SyncLocalProjects.Anchor = AnchorStyles.Left;
-			SyncLocalProjects.AutoSize = true;
-			SyncLocalProjects.Location = new System.Drawing.Point(491, 3);
-			SyncLocalProjects.Name = "SyncLocalProjects";
-			SyncLocalProjects.Size = new System.Drawing.Size(120, 17);
-			SyncLocalProjects.TabIndex = 9;
-			SyncLocalProjects.Text = "Sync local projects";
-			SyncLocalProjects.UseVisualStyleBackColor = true;
 			// 
 			// SyncFilterControl
 			// 
@@ -318,5 +322,6 @@ namespace UnrealGameSync.Controls
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel2;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel4;
 		public CheckBox SyncLocalProjects;
+		private ToolTip CategoriesToolTip;
 	}
 }
