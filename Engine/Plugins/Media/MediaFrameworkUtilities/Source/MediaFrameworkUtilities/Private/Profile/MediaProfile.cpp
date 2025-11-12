@@ -523,61 +523,165 @@ void UMediaProfile::Reset()
 
 void UMediaProfile::ResetTimecodeProvider()
 {
-	if (bTimecodeProvideWasApplied)
+	if (!bTimecodeProvideWasApplied)
 	{
-		if (AppliedTimecodeProvider == GEngine->GetTimecodeProvider())
+		return;
+	}
+
+	// Optional but recommended in UE code that touches engine-wide state
+	ensure(IsInGameThread());
+
+	if (!GEngine)
+	{
+		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Cannot reset TimecodeProvider: GEngine is null."));
+		return; // keep state so caller can retry later
+	}
+
+	auto GetNameSafe = [](const UObject* Obj) -> FString
 		{
-			bool bResult = GEngine->SetTimecodeProvider(PreviousTimecodeProvider);
-			if (!bResult && PreviousTimecodeProvider)
-			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The TimecodeProvider '%s' could not be initialized."), *PreviousTimecodeProvider->GetName());
-			}
+			return (Obj && IsValid(Obj)) ? Obj->GetName() : TEXT("None");
+		};
+
+	UTimecodeProvider* const CurrentProvider = GEngine->GetTimecodeProvider();
+
+	// Only restore if we still own the setting (don’t clobber external changes)
+	const bool bAppliedValid = (AppliedTimecodeProvider && IsValid(AppliedTimecodeProvider));
+	const bool bWeStillOwn = (bAppliedValid && AppliedTimecodeProvider == CurrentProvider);
+
+	bool bRestored = false;
+
+	if (bWeStillOwn)
+	{
+		// If previous is invalid, reset to null before attempting to apply
+		if (PreviousTimecodeProvider && !IsValid(PreviousTimecodeProvider))
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Previous TimecodeProvider is no longer valid. Resetting to null."));
+			PreviousTimecodeProvider = nullptr;
 		}
-		else
+
+		bRestored = GEngine->SetTimecodeProvider(PreviousTimecodeProvider);
+
+		if (!bRestored)
 		{
-			if (PreviousTimecodeProvider)
+			if (PreviousTimecodeProvider && IsValid(PreviousTimecodeProvider))
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Could not set the previous TimecodeProvider '%s'."), *PreviousTimecodeProvider->GetName());
+				UE_LOG(LogMediaFrameworkUtilities, Warning,
+					TEXT("The TimecodeProvider '%s' could not be initialized."),
+					*PreviousTimecodeProvider->GetName());
 			}
 			else
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Could not set the previous TimecodeProvider."));
+				UE_LOG(LogMediaFrameworkUtilities, Warning,
+					TEXT("Could not clear the TimecodeProvider."));
 			}
 		}
+	}
+	else
+	{
+		// Clarify whether it changed externally or our applied instance is gone
+		if (!bAppliedValid && AppliedTimecodeProvider)
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning,
+				TEXT("Previously applied TimecodeProvider is no longer valid. Not restoring."));
+		}
+		else
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning,
+				TEXT("TimecodeProvider changed externally (current: '%s', previously applied: '%s'). Not restoring."),
+				*GetNameSafe(CurrentProvider), *GetNameSafe(AppliedTimecodeProvider));
+		}
+	}
+
+	// Only clear state if we either restored successfully or we explicitly decided not to restore
+	if (bRestored || !bWeStillOwn)
+	{
 		PreviousTimecodeProvider = nullptr;
 		AppliedTimecodeProvider = nullptr;
 		bTimecodeProvideWasApplied = false;
 	}
 }
 
+
 void UMediaProfile::ResetCustomTimeStep()
 {
-	if (bCustomTimeStepWasApplied)
+	if (!bCustomTimeStepWasApplied)
 	{
-		if (AppliedCustomTimeStep == GEngine->GetCustomTimeStep())
+		return;
+	}
+
+	// Recommended: enforce game-thread usage when touching engine-wide state
+	ensure(IsInGameThread());
+
+	if (!GEngine)
+	{
+		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Cannot reset CustomTimeStep: GEngine is null."));
+		return; // keep state so we can retry later
+	}
+
+	auto GetNameSafe = [](const UObject* Obj) -> FString
 		{
-			bool bResult = GEngine->SetCustomTimeStep(PreviousCustomTimeStep);
-			if (!bResult && PreviousCustomTimeStep)
-			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The Custom Time Step '%s' could not be initialized."), *PreviousCustomTimeStep->GetName());
-			}
+			return (Obj && IsValid(Obj)) ? Obj->GetName() : TEXT("None");
+		};
+
+	// Ownership check: only restore if the engine still has what we applied
+	UEngineCustomTimeStep* const CurrentCTS = GEngine->GetCustomTimeStep();
+	const bool bAppliedValid = (AppliedCustomTimeStep && IsValid(AppliedCustomTimeStep));
+	const bool bWeStillOwn = (bAppliedValid && AppliedCustomTimeStep == CurrentCTS);
+
+	bool bRestored = false;
+
+	if (bWeStillOwn)
+	{
+		// If previous is invalid, reset to null to avoid passing a dead object
+		if (PreviousCustomTimeStep && !IsValid(PreviousCustomTimeStep))
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning,
+				TEXT("Previous Custom Time Step is no longer valid. Resetting to null."));
+			PreviousCustomTimeStep = nullptr;
 		}
-		else
+
+		bRestored = GEngine->SetCustomTimeStep(PreviousCustomTimeStep);
+
+		if (!bRestored)
 		{
-			if (PreviousCustomTimeStep)
+			if (PreviousCustomTimeStep && IsValid(PreviousCustomTimeStep))
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Could not set the previous Custom Time Step '%s'."), *PreviousCustomTimeStep->GetName());
+				UE_LOG(LogMediaFrameworkUtilities, Warning,
+					TEXT("The Custom Time Step '%s' could not be initialized."),
+					*PreviousCustomTimeStep->GetName());
 			}
 			else
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Could not set the previous Custom Time Step."));
+				UE_LOG(LogMediaFrameworkUtilities, Warning,
+					TEXT("Could not clear the Custom Time Step."));
 			}
 		}
+	}
+	else
+	{
+		// Clarify why we’re not restoring
+		if (!bAppliedValid && AppliedCustomTimeStep)
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning,
+				TEXT("Previously applied Custom Time Step is no longer valid. Not restoring."));
+		}
+		else
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Warning,
+				TEXT("Custom Time Step changed externally (current: '%s', previously applied: '%s'). Not restoring."),
+				*GetNameSafe(CurrentCTS), *GetNameSafe(AppliedCustomTimeStep));
+		}
+	}
+
+	// Only clear our local state if we either restored successfully or explicitly chose not to restore
+	if (bRestored || !bWeStillOwn)
+	{
 		PreviousCustomTimeStep = nullptr;
 		AppliedCustomTimeStep = nullptr;
 		bCustomTimeStepWasApplied = false;
 	}
 }
+
 
 /**
  * @EventName MediaFramework.ApplyMediaProfile

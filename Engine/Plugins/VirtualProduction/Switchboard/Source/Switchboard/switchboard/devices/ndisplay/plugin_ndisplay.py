@@ -36,6 +36,7 @@ from switchboard.devices.unreal.plugin_unreal import ProgramStartQueueItem, Unre
 
 from .ndisplay_monitor_ui import nDisplayMonitorUI
 from .ndisplay_monitor import nDisplayMonitor
+from .ndisplay_tools_ui import nDisplayToolsUI
 
 
 class PackagingClientConfig(Enum):
@@ -722,6 +723,7 @@ class DevicenDisplay(DeviceUnreal):
 
     ndisplay_monitor_ui = None
     ndisplay_monitor = None
+    ndisplay_tools_ui = None
 
     def __init__(self, name, address, **kwargs):
         super().__init__(name, address, **kwargs)
@@ -1908,8 +1910,14 @@ class DevicenDisplay(DeviceUnreal):
             cls.ndisplay_monitor_ui.replace_exec_history(DevicenDisplay.csettings['cluster_exec_history'].get_value())
             cls.ndisplay_monitor_ui.signal_exec_history_changed.connect(lambda: cls._handle_exec_history_changed())
 
-        # Add our monitor UI to the main tabs in the UI
+        # Create Tools UI if it doesn't exist
+        if not cls.ndisplay_tools_ui:
+            cls.ndisplay_tools_ui = nDisplayToolsUI(
+                parent=tabs, plugin_ndisplay=cls)
+
+        # Add our UIs to the main tabs in the UI
         tabs.addTab(cls.ndisplay_monitor_ui, 'nDisplay &Monitor')
+        tabs.addTab(cls.ndisplay_tools_ui, 'nDisplay &Tools')
 
     @classmethod
     def _handle_exec_history_changed(cls):

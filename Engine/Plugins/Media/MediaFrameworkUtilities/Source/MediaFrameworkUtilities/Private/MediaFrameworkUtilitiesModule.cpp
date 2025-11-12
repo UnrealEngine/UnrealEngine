@@ -26,6 +26,59 @@ static TAutoConsoleVariable<FString> CVarMediaUtilsStartupProfile(
 	ECVF_ReadOnly
 );
 
+static FAutoConsoleCommand MediaProfileSetCmd(
+	TEXT("MediaProfile.Set"),
+	TEXT("Set the current Media Profile. Usage: MediaProfile.Set /Game/Path/To/MediaProfile.MediaProfile (or no argument to clear)"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.Num() == 0)
+		{
+			// Clear the media profile when called with no arguments
+			if (IMediaFrameworkUtilitiesModule* Module = FModuleManager::GetModulePtr<IMediaFrameworkUtilitiesModule>("MediaFrameworkUtilities"))
+			{
+				Module->GetProfileManager().SetCurrentMediaProfile(nullptr);
+				UE_LOG(LogMediaFrameworkUtilities, Display, TEXT("Cleared Media Profile"));
+			}
+			return;
+		}
+
+		const FString& ProfilePath = Args[0];
+
+		if (UObject* Object = StaticLoadObject(UMediaProfile::StaticClass(), nullptr, *ProfilePath))
+		{
+			if (UMediaProfile* MediaProfile = Cast<UMediaProfile>(Object))
+			{
+				if (IMediaFrameworkUtilitiesModule* Module = FModuleManager::GetModulePtr<IMediaFrameworkUtilitiesModule>("MediaFrameworkUtilities"))
+				{
+					Module->GetProfileManager().SetCurrentMediaProfile(MediaProfile);
+					UE_LOG(LogMediaFrameworkUtilities, Display, TEXT("Applied Media Profile: %s"), *ProfilePath);
+				}
+			}
+			else
+			{
+				UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("Object at path '%s' is not a Media Profile"), *ProfilePath);
+			}
+		}
+		else
+		{
+			UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("Failed to load Media Profile from path: %s"), *ProfilePath);
+		}
+	})
+);
+
+static FAutoConsoleCommand MediaProfileClearCmd(
+	TEXT("MediaProfile.Clear"),
+	TEXT("Clear the current Media Profile"),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		if (IMediaFrameworkUtilitiesModule* Module = FModuleManager::GetModulePtr<IMediaFrameworkUtilitiesModule>("MediaFrameworkUtilities"))
+		{
+			Module->GetProfileManager().SetCurrentMediaProfile(nullptr);
+			UE_LOG(LogMediaFrameworkUtilities, Display, TEXT("Cleared Media Profile"));
+		}
+	})
+);
+
 /**
  * Implements the MediaFrameworkUtilitiesModule module.
  */

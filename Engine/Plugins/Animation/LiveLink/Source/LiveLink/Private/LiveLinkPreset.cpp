@@ -61,6 +61,25 @@ namespace
 				}
 			})
 		);
+
+	static FAutoConsoleCommand LiveLinkPresetClearCmd(
+		TEXT("LiveLink.Preset.Clear"),
+		TEXT("Remove all LiveLink sources from the client"),
+		FConsoleCommandDelegate::CreateLambda([]()
+			{
+				if (IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+				{
+					FLiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<FLiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+					LiveLinkClient.RemoveAllSources();
+					LiveLinkClient.Tick();
+					FLiveLinkLog::Info(TEXT("Removed all LiveLink sources"));
+				}
+				else
+				{
+					FLiveLinkLog::Error(TEXT("LiveLink client not available"));
+				}
+			})
+		);
 }
 
 struct FApplyToClientPollingOperation

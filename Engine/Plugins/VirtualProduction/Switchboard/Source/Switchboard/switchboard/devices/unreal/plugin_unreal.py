@@ -854,6 +854,8 @@ class DeviceUnreal(Device):
     class StaticSignals(QtCore.QObject):
         ugs_config_updated_signal = QtCore.Signal(ugs_utils.IniParser)
         clipboard_level_added_signal = QtCore.Signal(str)
+        clipboard_assets_added_signal = QtCore.Signal()
+        project_assets_updated_signal = QtCore.Signal()
 
     static_signals = StaticSignals()
 
@@ -3678,6 +3680,9 @@ class DeviceUnreal(Device):
         # save to the cache
         SBCache().update_project_assets(project=project, assets=assets)
 
+        # Emit signal to notify UI components that project assets were updated
+        cls.static_signals.project_assets_updated_signal.emit()
+
     @classmethod
     def handle_clipboard_mime_text(cls, text:str):
         ''' Catches pasting of content browser assets.
@@ -3803,10 +3808,14 @@ class DeviceUnreal(Device):
                 QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel
             )
 
-            SBCache().merge_project_assets(project, assets)
+            if reply == QtWidgets.QMessageBox.Ok:
+                SBCache().merge_project_assets(project, assets)
 
-            for asset in assets:
-                LOGGER.info(f"Added '{asset.name}'")
+                for asset in assets:
+                    LOGGER.info(f"Added '{asset.name}'")
+
+                # Emit signal to notify UI components that assets were added
+                cls.static_signals.clipboard_assets_added_signal.emit()
 
 
 def parse_unreal_tag_file(file_content):
