@@ -556,7 +556,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferences(IUhtReferenceCollector collector)
 		{
 			base.CollectReferences(collector);
-			collector.AddCrossModuleReference(SparseClassDataStruct, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(SparseClassDataStruct, UhtSingletonType.ConstInit);
 		}
 	}
 }

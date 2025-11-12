@@ -148,18 +148,21 @@ namespace EpicGames.Core
 		{
 			CompiledInObjectFormat = Enum.Parse<UhtCompiledInObjectFormat>(reader.ReadString()!);
 			GenerateEnumMaxValues = reader.ReadBool();
+			ValidateModuleDependencies = reader.ReadBool();
 		}
 
 		public readonly void Write(BinaryArchiveWriter writer)
 		{
 			writer.WriteString(CompiledInObjectFormat.ToString());
 			writer.WriteBool(GenerateEnumMaxValues);
+			writer.WriteBool(ValidateModuleDependencies);
 		}
 
 		public readonly void Write(IMemoryWriter writer)
 		{
 			writer.WriteString(CompiledInObjectFormat.ToString());
 			writer.WriteBoolean(GenerateEnumMaxValues);
+			writer.WriteBoolean(ValidateModuleDependencies);
 		}
 
 		/// <summary>
@@ -174,6 +177,12 @@ namespace EpicGames.Core
 		/// </summary>
 		public bool GenerateEnumMaxValues { get; set; } = false;
 
+		/// <summary>
+		/// Placeholder value to control whether or not UHT validates module dependencies from UBT to find missing 
+		/// dependencies which are needed because of generated code (e.g. FStructBaseChain references)
+		/// </summary>
+		public bool ValidateModuleDependencies { get; set; } = false;
+		
 		/// <summary>
 		/// If true, enable the input cache read
 		/// </summary>
@@ -202,6 +211,9 @@ namespace EpicGames.Core
 			public List<string> InternalHeaders { get; set; } = [];
 			public List<string> PrivateHeaders { get; set; } = [];
 			public List<string> PublicDefines { get; set; } = [];
+			// Other modules in the manifest which this module has a link dependency on in UBT
+			// Can be used to validate dependencies which are required because of generated code
+			public List<string> ModuleDependencies { get; set; } = [];
 			public string? GeneratedCPPFilenameBase { get; set; } = null;
 			public bool SaveExportedHeaders { get; set; } = false;
 			[JsonConverter(typeof(JsonStringEnumConverter))]

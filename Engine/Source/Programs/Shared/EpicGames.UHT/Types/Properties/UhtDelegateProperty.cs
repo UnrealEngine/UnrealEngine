@@ -11,6 +11,8 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
+
 	/// <summary>
 	/// FDelegatePropertyDelegateProperty
 	/// </summary>
@@ -91,7 +93,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddCrossModuleReference(Function, UhtSingletonType.Registered);
+			collector.AddObjectReference(Function, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>
@@ -131,7 +133,7 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendMemberDefRef(builder, context, Function, Exporters.CodeGen.UhtSingletonType.ConstInit);
+			builder.Append($"{ConstInitSingletonRef(context, Function, true)}, ");
 			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}

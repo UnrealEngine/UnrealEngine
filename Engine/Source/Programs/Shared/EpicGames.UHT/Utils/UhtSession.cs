@@ -1453,6 +1453,7 @@ namespace EpicGames.UHT.Utils
 			StepResolveFinal();
 			StepResolveValidate();
 			StepCollectReferences();
+			StepLinkModules();
 			TopologicalSortHeaderFiles();
 
 			// If we are deleting the reference directory, then wait for that task to complete
@@ -2252,6 +2253,41 @@ namespace EpicGames.UHT.Utils
 		{
 			Logger.LogTrace("Step - Collect references");
 			ForEachHeader(headerFile => headerFile.CollectReferences(), true);
+		}
+
+		private void StepLinkModules()
+		{
+			Log.Logger.LogTrace("Step - Link modules");
+		
+			foreach (UhtModule module in Modules)
+			{
+				Dictionary<UhtModule, int> referencedModules = module.Headers.SelectMany(h => h.References.Modules)
+					.Distinct()
+					.OrderBy(m => m.ShortName)
+					.Select((module, index) => (module, index))
+					.ToDictionary();
+
+				if (TargetSettings?.ValidateModuleDependencies is true && IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+				{
+					foreach (UhtModule otherModule in referencedModules.Keys)
+					{
+						if (!module.UBTModuleDependencies.Contains(otherModule.ShortName))
+						{
+							this.LogError($"Module {module.ShortName} needs a link dependency on module {otherModule.ShortName} to link UObjects, but it does not have one.");
+						}
+					}
+				}
+
+				// Top-level objects, excluding those with alternate objects (native inteface objects)
+				Dictionary<UhtObject, int> linkableObjects = module.Packages.SelectMany(p => p.Children.OfType<UhtObject>().Where(o => o.AlternateObject is null))
+					// Objects whose outer is not a package but which need to be registered
+					.Concat(module.Headers.SelectMany(h => h.References.Singletons).Where(o => o.Package != o.Outer))
+					.OrderBy(o => o.LinkOrder)
+					.Select((obj, index) => (obj, index))
+					.ToDictionary();
+
+				module.Linking = new UhtModuleLinking(referencedModules, linkableObjects);
+			}
 		}
 
 		private void ResolveAllHeaders(UhtResolvePhase resolvePhase)

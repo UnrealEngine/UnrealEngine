@@ -297,7 +297,8 @@ namespace EpicGames.UHT.Utils
 						{
 							builder.Append("#if !UE_BUILD_SHIPPING\r\n");
 						}
-						builder.AppendTabs(tabs + 1).Append("{ UTF8TEXT(").AppendUTF8LiteralString(kvp.Key).Append("), UTF8TEXT(").AppendUTF8LiteralString(kvp.Value).Append(") },\r\n");
+						// TODO: Make UTF8TEXT and change code generation to emit \u and \U instad of \x 
+						builder.AppendTabs(tabs + 1).Append("{ ").AppendUTF8LiteralString(kvp.Key).Append(", ").AppendUTF8LiteralString(kvp.Value).Append(" },\r\n");
 						if (restricted)
 						{
 							builder.Append("#endif\r\n");

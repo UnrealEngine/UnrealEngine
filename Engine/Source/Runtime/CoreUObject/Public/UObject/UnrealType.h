@@ -260,7 +260,7 @@ public:
 #if UE_WITH_CONSTINIT_UOBJECT
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	explicit consteval FProperty(UE::CodeGen::ConstInit::FPropertyParams InParams)
-		: Super(ConstEval, InParams.FieldClass, InParams.Owner, InParams.NextProperty, InParams.ObjectFlags, InParams.NameUTF8)
+		: Super(ConstEval, InParams.Owner, InParams.NextProperty, InParams.ObjectFlags, InParams.NameUTF8)
 		, ArrayDim(InParams.ArrayDim)
 		, ElementSize(InParams.ElementSize)
 		, PropertyFlags(InParams.PropertyFlags)
@@ -2180,9 +2180,9 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	UE_API FByteProperty(FFieldVariant InOwner, const UECodeGen_Private::FBytePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FByteProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UEnum* InEnum)
+	explicit consteval FByteProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UEnum> InEnum)
 		: Super(InBaseParams)
-		, Enum(ConstEval, InEnum)
+		, Enum(InEnum)
 	{
 	}
 #endif
@@ -2195,6 +2195,9 @@ class FByteProperty : public TProperty_Numeric<uint8>
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -2742,12 +2745,9 @@ public:
 
 #if UE_WITH_CONSTINIT_UOBJECT
 protected:
-	explicit consteval FObjectPropertyBase(
-		UE::CodeGen::ConstInit::FPropertyParams InBaseParams, 
-		UClass* InPropertyClass
-	)
+	explicit consteval FObjectPropertyBase(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> InPropertyClass)
 		: Super(InBaseParams)
-		, PropertyClass(ConstEval, InPropertyClass)
+		, PropertyClass(InPropertyClass)
 	{
 	}
 public:
@@ -2761,6 +2761,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -3046,10 +3049,7 @@ public:
 
 #if UE_WITH_CONSTINIT_UOBJECT
 protected:
-	explicit consteval TFObjectPropertyBase(
-		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
-		UClass* InPropertyClass
-	)
+	explicit consteval TFObjectPropertyBase(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> InPropertyClass)
 		: Super(InBaseParams, InPropertyClass)
 	{
 	}
@@ -3097,7 +3097,7 @@ class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 	UE_API FObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3214,7 +3214,7 @@ class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 	UE_API FWeakObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FWeakObjectPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FWeakObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FWeakObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3283,7 +3283,7 @@ class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 #endif // WITH_EDITORONLY_DATA
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FLazyObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FLazyObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3349,7 +3349,7 @@ class FSoftObjectProperty : public TFObjectPropertyBase<FSoftObjectPtr>
 	UE_API FSoftObjectProperty(FFieldVariant InOwner, const UECodeGen_Private::FObjectPropertyParamsWithoutClass& Prop, UClass* InClass);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FSoftObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* PropertyClass)
+	explicit consteval FSoftObjectProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> PropertyClass)
 		: Super(InBaseParams, PropertyClass)
 	{
 	}
@@ -3425,9 +3425,13 @@ public:
 	UE_API FClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FClassProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* InPropertyClass, UClass* InMetaClass)
+	explicit consteval FClassProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InPropertyClass,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InMetaClass
+	)
 		: Super(InBaseParams, InPropertyClass)
-		, MetaClass(ConstEval, InMetaClass)
+		, MetaClass(InMetaClass)
 	{
 	}
 #endif
@@ -3440,6 +3444,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field Interface
@@ -3502,9 +3509,13 @@ public:
 	UE_API FSoftClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FSoftClassPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FSoftClassProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* ClassClass, UClass* InMetaClass)
+	explicit consteval FSoftClassProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> ClassClass,
+		UE::CodeGen::ConstInit::TObjectRefParam<UClass> InMetaClass
+	)
 		: Super(InBaseParams, ClassClass)
-		, MetaClass(ConstEval, InMetaClass)
+		, MetaClass(InMetaClass)
 	{
 	}
 #endif
@@ -3525,6 +3536,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// FProperty interface
@@ -3578,9 +3592,9 @@ public:
 	UE_API FInterfaceProperty(FFieldVariant InOwner, const UECodeGen_Private::FInterfacePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FInterfaceProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UClass* InInterfaceClass)
+	explicit consteval FInterfaceProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UClass> InInterfaceClass)
 		: Super(InBaseParams)
-		, InterfaceClass(ConstEval, InInterfaceClass)
+		, InterfaceClass(InInterfaceClass)
 	{
 	}
 #endif
@@ -3619,6 +3633,9 @@ public:
 	UE_API virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	/**
@@ -3746,6 +3763,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -3902,6 +3922,9 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field Interface
@@ -4066,6 +4089,9 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -6315,9 +6341,13 @@ public:
 	UE_API FStructProperty(FFieldVariant InOwner, const UECodeGen_Private::FStructPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FStructProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, int32 StructSize, UScriptStruct* InScriptStruct)
+	explicit consteval FStructProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		int32 StructSize,
+		UE::CodeGen::ConstInit::TObjectRefParam<UScriptStruct> InScriptStruct
+	)
 		: Super(InBaseParams.SetElementSize(StructSize))
-		, Struct(ConstEval, InScriptStruct)
+		, Struct(InScriptStruct)
 	{
 	}
 #endif
@@ -6330,6 +6360,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -6410,9 +6443,9 @@ public:
 	UE_API FDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FDelegatePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
 		: Super(InBaseParams)
-		, SignatureFunction(ConstEval, InSignatureFunction)
+		, SignatureFunction(InSignatureFunction)
 	{
 	}
 #endif
@@ -6425,6 +6458,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void BeginDestroy() override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -6475,9 +6511,9 @@ public:
 	UE_API FMulticastDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop, EPropertyFlags AdditionalPropertyFlags = CPF_None);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FMulticastDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FMulticastDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
 		: Super(InBaseParams)
-		, SignatureFunction(ConstEval, InSignatureFunction)
+		, SignatureFunction(InSignatureFunction)
 	{
 	}
 #endif
@@ -6490,6 +6526,9 @@ public:
 	UE_API virtual void Serialize( FArchive& Ar ) override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	UE_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -6564,7 +6603,7 @@ public:
 	}
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval TProperty_MulticastDelegate(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval TProperty_MulticastDelegate(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
 		: Super(InBaseParams, InSignatureFunction)
 	{
 	}
@@ -6604,7 +6643,10 @@ public:
 	UE_API FMulticastInlineDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FMulticastInlineDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FMulticastInlineDelegateProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction
+	)
 		: Super(InBaseParams, InSignatureFunction)
 	{
 	}
@@ -6654,7 +6696,10 @@ public:
 	UE_API FMulticastSparseDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FMulticastSparseDelegateProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UFunction* InSignatureFunction)
+	explicit consteval FMulticastSparseDelegateProperty(
+		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
+		UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction
+	)
 		: Super(InBaseParams, InSignatureFunction)
 	{
 	}

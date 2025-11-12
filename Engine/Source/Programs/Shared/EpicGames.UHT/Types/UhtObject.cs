@@ -33,6 +33,17 @@ namespace EpicGames.UHT.Types
 		[JsonIgnore]
 		public UhtObject? AlternateObject { get; set; } = null;
 
+		/// <summary>
+		/// Linkable top-level objects per packages should be in a specific order to simplify codegen and runtime initialization
+		/// </summary>
+		public int LinkOrder => this switch
+		{
+			UhtClass => 0,
+			UhtScriptStruct => 1,
+			UhtEnum => 2,
+			_ => 3,
+		};
+
 		/// <inheritdoc/>
 		public override string EngineClassName => "Object";
 

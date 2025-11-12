@@ -2292,14 +2292,14 @@ namespace EpicGames.UHT.Types
 			// Add myself as declarations and cross module references
 			collector.AddDeclaration(this, UhtSingletonType.Unregistered);
 			collector.AddDeclaration(this, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(this, UhtSingletonType.Unregistered);
-			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
+			collector.AddObjectReference(this, UhtSingletonType.Unregistered);
+			collector.AddObjectReference(this, UhtSingletonType.Registered);
 
 			// Add the super class
 			if (SuperClass != null)
 			{
 				collector.AddDeclaration(SuperClass, UhtSingletonType.Registered);
-				collector.AddCrossModuleReference(SuperClass, UhtSingletonType.Registered);
+				collector.AddObjectReference(SuperClass, UhtSingletonType.Registered);
 			}
 
 			// Add any other base classes
@@ -2307,27 +2307,27 @@ namespace EpicGames.UHT.Types
 			{
 				if (baseObj is UhtClass baseClass)
 				{
-					collector.AddCrossModuleReference(baseClass, UhtSingletonType.Unregistered);
+					collector.AddObjectReference(baseClass, UhtSingletonType.Unregistered);
 				}
 			}
 
 			// Add any verse interfaces
 			foreach (UhtStruct interfaceObj in FlattenedVerseInterfaces)
 			{
-				collector.AddCrossModuleReference(interfaceObj, UhtSingletonType.Unregistered);
+				collector.AddObjectReference(interfaceObj, UhtSingletonType.Unregistered);
 			}
 
 			// Add the package
 			collector.AddDeclaration(Package, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+			collector.AddObjectReference(Package, UhtSingletonType.Registered);
 
 			// Pointers that are needed for constinit only
-			collector.AddCrossModuleReference(Session.UClass, UhtSingletonType.ConstInit);
-			collector.AddCrossModuleReference(ClassWithin, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(Session.UClass, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(ClassWithin, UhtSingletonType.ConstInit);
 			// Add all parents for constinit initializion of bases array 
 			for (UhtClass? super = SuperClass; super is not null; super = super.SuperClass)
 			{
-				collector.AddCrossModuleReference(super, UhtSingletonType.ConstInit);
+				collector.AddObjectReference(super, UhtSingletonType.ConstInit);
 			}
 
 			// Collect children references

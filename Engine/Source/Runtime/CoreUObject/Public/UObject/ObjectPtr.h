@@ -82,6 +82,18 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	template<typename U>
+	[[nodiscard]] explicit consteval FObjectPtr(UE::CodeGen::ConstInit::TObjectRefParam<U> Ptr)
+#if IS_MONOLITHIC
+		: Handle(UE::CoreUObject::Private::MakeObjectHandle(Ptr.ObjectPtr))
+#else
+		: Handle(UE::CoreUObject::Private::MakeCompiledInObjectHandle(Ptr.ObjectPtr, Ptr.CompiledInPtr))
+#endif // IS_MONOLITHIC
+	{
+	}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 	[[nodiscard]] explicit FORCEINLINE FObjectPtr(FObjectHandle Handle)
 		: Handle(Handle)
@@ -538,6 +550,13 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	[[nodiscard]] explicit consteval TObjectPtr(UE::CodeGen::ConstInit::TObjectRefParam<T> Ptr)
+		: ObjectPtr(Ptr)
+	{
+	}
+#endif
+
 	template <
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
@@ -801,6 +820,11 @@ private:
 	FORCEINLINE T* GetNoReadNoCheck() const { return (T*)(UE::CoreUObject::Private::ResolveObjectHandleNoReadNoCheck(ObjectPtr.GetHandleRef())); }
 	FORCEINLINE T* GetNoResolveNoCheck() const { return (T*)(UE::CoreUObject::Private::ReadObjectHandlePointerNoCheck(ObjectPtr.GetHandleRef())); }
 
+	[[nodiscard]] UE_REWRITE FObjectHandle& GetHandleRef() const 
+	{
+		return ObjectPtr.GetHandleRef();
+	}
+
 	// @TODO: OBJPTR: There is a risk of a gap in access tracking here.  The caller may get a mutable pointer, write to it, then
 	//			read from it.  That last read would happen without an access being recorded.  Not sure if there is a good way
 	//			to handle this case without forcing the calling code to be modified.
@@ -842,6 +866,8 @@ namespace ObjectPtr_Private
 	template <typename T> struct TRawPointerType<const          TObjectPtr<T>> { using Type = T*; };
 	template <typename T> struct TRawPointerType<      volatile TObjectPtr<T>> { using Type = T*; };
 	template <typename T> struct TRawPointerType<const volatile TObjectPtr<T>> { using Type = T*; };
+	template <typename T>
+	class TNonAccessTrackedObjectPtr;
 	struct Friend
 	{
 		template <typename T>
@@ -890,6 +916,21 @@ namespace ObjectPtr_Private
 		{
 			return reinterpret_cast<T*>(UE::CoreUObject::Private::NoResolveObjectHandleNoRead(Ptr.ObjectPtr.GetHandleRef()));
 		}
+
+		template<typename T>
+		UE_REWRITE static FObjectHandle& GetHandleRef(FObjectPtr& Ptr)
+		{
+			return Ptr.GetHandleRef();
+		}
+
+		template<typename T>
+		UE_REWRITE static FObjectHandle& GetHandleRef(TObjectPtr<T>& Ptr)
+		{
+			return Ptr.GetHandleRef();
+		}
+		
+		template<typename T>
+		static FObjectHandle& GetHandleRef(TNonAccessTrackedObjectPtr<T>& Ptr);
 	};
 	
 	template <typename T>
@@ -914,6 +955,14 @@ namespace ObjectPtr_Private
 		{
 		}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+		template<typename U>
+		explicit consteval TNonAccessTrackedObjectPtr(UE::CodeGen::ConstInit::TObjectRefParam<U> Ptr)
+			: ObjectPtr{FObjectPtr(Ptr)}
+		{
+		}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 		TNonAccessTrackedObjectPtr& operator=(T* Value)
 		{
 			ObjectPtr = Value;
@@ -928,6 +977,11 @@ namespace ObjectPtr_Private
 		UE_INTERNAL T* GetNoResolve() const
 		{
 			return ObjectPtr_Private::Friend::NoAccessTrackingGetNoResolve(ObjectPtr);
+		}
+
+		[[nodiscard]] UE_REWRITE FObjectHandle GetHandle() const 
+		{
+			return ObjectPtr.GetHandle();
 		}
 
 		explicit operator UPTRINT() const
@@ -956,8 +1010,15 @@ namespace ObjectPtr_Private
 		}		
 	
 	private:
+		friend struct Friend;
 		TObjectPtr<T> ObjectPtr;
 	};
+
+	template<typename T>
+	inline FObjectHandle& Friend::GetHandleRef(TNonAccessTrackedObjectPtr<T>& Ptr)
+	{
+		return Ptr.ObjectPtr.GetHandleRef();
+	}
 }
 
 template <typename T>

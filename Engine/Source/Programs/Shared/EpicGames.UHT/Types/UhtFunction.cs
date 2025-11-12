@@ -1347,8 +1347,8 @@ namespace EpicGames.UHT.Types
 				collector.AddExportType(this);
 				collector.AddSingleton(this);
 				collector.AddDeclaration(this, UhtSingletonType.Registered);
-				collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
-				collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+				collector.AddObjectReference(this, UhtSingletonType.Registered);
+				collector.AddObjectReference(Package, UhtSingletonType.Registered);
 			}
 			foreach (UhtType child in Children)
 			{
@@ -1358,15 +1358,15 @@ namespace EpicGames.UHT.Types
 			switch (FunctionType)
 			{
 				case UhtFunctionType.Function:
-					collector.AddCrossModuleReference(Session.UFunction, UhtSingletonType.ConstInit);
-					collector.AddCrossModuleReference(this, UhtSingletonType.ConstInit);
-					collector.AddCrossModuleReference(Package, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Session.UFunction, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(this, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Package, UhtSingletonType.ConstInit);
 					break;
 				case UhtFunctionType.Delegate:
-					collector.AddCrossModuleReference(Session.UDelegateFunction, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Session.UDelegateFunction, UhtSingletonType.ConstInit);
 					break;
 				case UhtFunctionType.SparseDelegate:
-					collector.AddCrossModuleReference(Session.USparseDelegateFunction, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Session.USparseDelegateFunction, UhtSingletonType.ConstInit);
 					break;
 				default:
 					break;

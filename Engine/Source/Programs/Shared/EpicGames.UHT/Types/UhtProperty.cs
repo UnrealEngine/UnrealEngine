@@ -647,7 +647,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Property member context provides extra context when formatting the member declaration and definitions.
 	/// </summary>
-	public interface IUhtPropertyMemberContext : IUhtSingletonNameProvider, IUhtSessionSettingsProvider
+	public interface IUhtPropertyMemberContext : IUhtObjectLinker, IUhtSessionSettingsProvider
 	{
 		/// <summary>
 		/// The outer/owning structure
@@ -1595,7 +1595,7 @@ namespace EpicGames.UHT.Types
 				}
 			}
 
-			builder.Append($"UE::CodeGen::ConstInit::FPropertyParams{{ .FieldClass = &F{EngineClassName}::ConstInitClass, .Owner = ");
+			builder.Append($"UE::CodeGen::ConstInit::FPropertyParams{{ .Owner = ");
 			if (outerFunc is not null)
 			{
 				outerFunc(builder);
@@ -2442,7 +2442,7 @@ namespace EpicGames.UHT.Types
 			CollectReferencesInternal(collector, PropertyFlags.HasAnyFlags(EPropertyFlags.ParmFlags), false);
 			if (Outer is UhtObject outerObject)
 			{
-				collector.AddCrossModuleReference(outerObject, UhtSingletonType.ConstInit);
+				collector.AddObjectReference(outerObject, UhtSingletonType.ConstInit);
 			}
 		}
 

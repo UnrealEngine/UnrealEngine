@@ -974,7 +974,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				foreach (UhtFunction? next in link.Next)
 				{
-					blockEmitter.Set(next?.DefineScope ?? UhtDefineScope.None);
+					blockEmitter.SetElse(next?.DefineScope ?? UhtDefineScope.None);
 					builder.AppendTabs(tabs).Append(prefix);
 					builder.AppendConstInitSingletonRef(context, next).Append(endl);
 				}
