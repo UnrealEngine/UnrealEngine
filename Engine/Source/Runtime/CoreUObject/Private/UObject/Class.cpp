@@ -368,7 +368,7 @@ FText UField::GetToolTipText(bool bShortTooltip) const
 	{
 		if (NativeToolTip.IsEmpty())
 		{
-			NativeToolTip = FName::NameToDisplayString(FDisplayNameHelper::Get(*this), false);
+			return GetDisplayNameText();
 		}
 		else if (!bShortTooltip && IsNative())
 		{
