@@ -10221,6 +10221,10 @@ int32 UMaterialExpressionParticleSubUV::Compile(class FMaterialCompiler* Compile
 			return Compiler->Errorf(TEXT("%s"), *SamplerTypeError);
 		}
 		int32 TextureCodeIndex = Compiler->Texture(TextureToCompile, SamplerTypeToUse);
+        if (TextureObject.GetTracedInput().Expression)
+		{
+			TextureCodeIndex = TextureObject.Compile(Compiler);
+		}
 		return ParticleSubUV(Compiler, TextureCodeIndex, SamplerTypeToUse, CompileMipValue0(Compiler), CompileMipValue1(Compiler), MipValueMode, bBlend);
 	}
 	else
