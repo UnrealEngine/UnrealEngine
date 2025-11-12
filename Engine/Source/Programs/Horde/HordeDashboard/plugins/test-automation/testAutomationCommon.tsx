@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton, Label, TextField } from "@fluentui/react";
+import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton, Label, TextField, MessageBar, MessageBarType } from "@fluentui/react";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
@@ -8,6 +8,9 @@ import { TestOutcome, TestPhaseOutcome } from "./api";
 import { PhaseHistoryGraph } from "./phaseHistoryGraph";
 import { projectStore } from "horde/backend/ProjectStore";
 import { getHordeStyling } from "horde/styles/Styles";
+
+import { GetUserResponse } from "horde/backend/Api";
+import { UserSelect } from "horde/components/UserSelect";
 
 import * as d3 from "d3";
 
@@ -930,3 +933,58 @@ export const EditableTextField: React.FC<{ label: string, onChange: (value: stri
             </Stack>    
 }
 
+export const UserPickerModal: React.FC<{ defaultUser?: GetUserResponse, onSelect: (userId?: string) => void, onClose: () => void }> = ({ defaultUser, onSelect, onClose }) => {
+
+    const [state, setState] = useState<{ error?: string, userId?: string }>({});
+
+    const { hordeClasses } = getHordeStyling();
+
+    const onValidate = async () => {
+        const userId = state.userId;
+
+        if (userId && userId === defaultUser?.id) {
+            state.error = `Already selected this user`;
+            setState({ ...state });
+            return;
+        }
+
+        onSelect(userId);
+        onClose();
+    }
+
+    return <Modal isOpen={true} className={hordeClasses.modal} styles={{ main: { padding: 8, width: 540 } }} onDismiss={() => { onClose() }}>
+            <Stack horizontal styles={{ root: { padding: 8 } }}>
+                <Stack.Item grow={2}>
+                    <Text variant="mediumPlus">Select a user</Text>
+                </Stack.Item>
+                <Stack.Item grow={0}>
+                    <IconButton
+                        iconProps={{ iconName: 'Cancel' }}
+                        ariaLabel="Close popup modal"
+                        onClick={() => { onClose(); }}
+                    />
+                </Stack.Item>
+            </Stack>
+
+            {!!state.error && <MessageBar
+                messageBarType={MessageBarType.error}
+                isMultiline={false}> {state.error} </MessageBar>}
+
+            <Stack styles={{ root: { padding: 8 } }}>
+                <Stack grow>
+                    <Stack tokens={{ childrenGap: 4 }}>
+                    <UserSelect autoFocus handleSelection={(id => {
+                        setState({ ...state, userId: id })
+                    })} userIdHints={defaultUser? [defaultUser.id] : undefined} defaultUser={defaultUser} noResultsFoundText="No users found" />
+                    <Text variant="small" style={{ paddingTop: 4 }}>Leave blank to unassign</Text>
+                    </Stack>
+                </Stack>
+                
+                <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
+                    <Stack grow />
+                    <PrimaryButton text="Select" onClick={() => { onValidate(); }} />
+                    <DefaultButton text="Cancel" onClick={() => { onClose(); }} />
+                </Stack>
+            </Stack>
+        </Modal>;
+};

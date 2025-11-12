@@ -24,6 +24,7 @@ export const userStorage = new TransientStorage();
 
 export enum StoreKey {
     HistoryToCompare = "historyToCompare",
-    SummaryExpandedCards = "summaryExpandedCards"
+    SummaryExpandedCards = "summaryExpandedCards",
+    HealthDetailsTransaction = "healthDetailsTransaction"
 }
 

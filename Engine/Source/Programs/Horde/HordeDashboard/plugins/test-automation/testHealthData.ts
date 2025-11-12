@@ -2,6 +2,7 @@
 
 import { action, makeObservable, observable } from "mobx";
 import { MetadataRef, TestAudit, TestDataHandler, TestNameRef, TestRecipeRef } from "./testData";
+import { StoreKey, userStorage } from "./testAutomationUserStorage";
 
 export enum TestHealth {
     Healthy = "Healthy",
@@ -172,6 +173,22 @@ export class TestHealthItem {
         }
     }
 
+    stashTransaction() {
+        if (this.isTransient) {
+            userStorage.setItem(StoreKey.HealthDetailsTransaction, this.transientCopy);
+        }
+    }
+
+    loadStashedTransaction() {
+        const stash = userStorage.getItem(StoreKey.HealthDetailsTransaction) as TestAudit | undefined;
+        if (stash && stash.testId === this.nameRef.id) {
+            this.transientCopy = stash;
+            userStorage.setItem(StoreKey.HealthDetailsTransaction, undefined);
+            return true;
+        }
+        return false;
+    }
+
     get name() {
         return this.nameRef.name;
     }
@@ -246,8 +263,19 @@ export class TestHealthItem {
         return this.audit?.owner;
     }
 
+    set owner(value: string | undefined) {
+        this.getOrStartTransaction().owner = value;
+        this.setUpdated()
+    }
+
     get customers() {
         return this.audit?.customers;
+    }
+
+    set customers(value: string[] | undefined) {
+        if (value && value.length === 0) value = undefined;
+        this.getOrStartTransaction().customers = value;
+        this.setUpdated()
     }
 
     get notification() {

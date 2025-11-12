@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import backend from "horde/backend";
+import { GetUserResponse } from "horde/backend/Api";
 
 /// A test data response
 export type GetTestDataResponse = {
@@ -740,4 +741,13 @@ export async function getTestAuditsV2(testIds: string[], minCreateTime?: string)
             reject(reason);
         });
     });
+}
+
+export async function getUsersInfo(userIds: string[]): Promise<GetUserResponse[]> {
+    const results = await backend.getUsers({
+        ids: userIds,
+        includeAvatar: true
+    });
+
+    return results;
 }
