@@ -30,6 +30,7 @@ namespace UnrealBuildTool.Rules
 					"GeometryCache",
 					"GLTFCore",
 					"HairStrandsCore",
+					"ImageCore",
 					"InputCore",
 					"InterchangeImport",
 					"LevelSequence",
