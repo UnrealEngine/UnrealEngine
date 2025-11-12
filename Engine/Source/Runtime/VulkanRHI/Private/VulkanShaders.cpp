@@ -249,7 +249,7 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 
 				if (Device->SupportsShaderObjects())
 				{
-					RetShader->ShaderObject = Device->GetShaderObjectManager()->CreateShaderObject(*RetShader);
+					Device->GetShaderObjectManager()->CreateShaderObject(*RetShader);
 				}
 				else if (Device->SupportsGraphicPipelineLibraries())
 				{
@@ -737,6 +737,11 @@ FVulkanShader::~FVulkanShader()
 {
 	PurgeShaderModules();
 	Device->GetShaderFactory().OnDeleteShader(*this);
+
+	if (AsyncCompileTask.IsValid() && !AsyncCompileTask->IsComplete())
+	{
+		AsyncCompileTask->Wait();
+	}
 
 	if (ShaderObject)
 	{

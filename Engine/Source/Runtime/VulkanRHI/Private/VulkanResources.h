@@ -218,6 +218,7 @@ protected:
 
 	VkPipeline						PipelineLibrary = VK_NULL_HANDLE;
 	VkShaderEXT						ShaderObject = VK_NULL_HANDLE;
+	FGraphEventRef					AsyncCompileTask;
 
 protected:
 	class FSpirvContainer

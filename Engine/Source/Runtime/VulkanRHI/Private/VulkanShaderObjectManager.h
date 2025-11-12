@@ -16,7 +16,7 @@ class FVulkanShaderObjectManager
 public:
 	FVulkanShaderObjectManager(FVulkanDevice& InDevice);
 
-	VkShaderEXT CreateShaderObject(FVulkanShader& VulkanShader);
+	void CreateShaderObject(FVulkanShader& VulkanShader);
 	bool CreateLinkedShaderObjects(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
 	void BindGraphicsShaderObjects(VkCommandBuffer CommandBufferHandle, TArrayView<FVulkanShader*> VulkanShaders);
@@ -24,6 +24,7 @@ public:
 
 private:
 	VkShaderStageFlags GetPossibleNextStages(VkShaderStageFlagBits Stage);
+	void InternalCreateShaderObject(FVulkanShader& VulkanShader);
 
 	FVulkanDevice& Device;
 };
