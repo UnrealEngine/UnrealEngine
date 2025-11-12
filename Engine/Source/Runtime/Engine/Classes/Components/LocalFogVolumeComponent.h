@@ -40,9 +40,13 @@ class ULocalFogVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Shading", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	FLinearColor FogAlbedo = FLinearColor::White;
 
-	/** Controls the emissive color of this fog volume. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Shading", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	/** Controls the emissive color of this fog volume. (Unit = Luminance) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Shading")
 	FLinearColor FogEmissive = FLinearColor::Black;
+
+	/** Controls the distance after which this volume starts to appear. (Unit = Centimeter) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Shading", meta = (DisplayName = "Start Distance", UIMin = "0.0", ClampMin = 0.0))
+	float FogStartDistance = 0.0f;
 
 	/** The priority can be used as a way to override the sorting by distance. A lower value means the volume will be considered further away, i.e. it will draw behind the one with a higher priority value. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sorting", meta = (UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
@@ -58,6 +62,8 @@ class ULocalFogVolumeComponent : public USceneComponent
 	ENGINE_API void SetHeightFogOffset(float NewValue);
 	UFUNCTION(BlueprintCallable, Category = "Rendering", meta = (DisplayName = "Set Scattering Distribution"))
 	ENGINE_API void SetFogPhaseG(float NewValue);
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetFogStartDistance(float NewValue);
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetFogAlbedo(FLinearColor NewValue);
 	UFUNCTION(BlueprintCallable, Category = "Rendering")

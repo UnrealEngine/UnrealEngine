@@ -666,7 +666,8 @@ float GetViewFogCommonStartDistance(const FViewInfo& View, bool bShouldRenderVol
 
 	if (bShouldRenderLocalFogVolumes)
 	{
-		FogCommonStartDistance = FMath::Min(GetLocalFogVolumeGlobalStartDistance(), FogCommonStartDistance);
+		const float LocalFogVolumeStartDistance = GetLocalFogVolumeViewStartDistance(View);
+		FogCommonStartDistance = FMath::Min(LocalFogVolumeStartDistance, FogCommonStartDistance);
 	}
 
 	FogCommonStartDistance = FMath::Max(GetFogDefaultStartDistance(), FogCommonStartDistance);

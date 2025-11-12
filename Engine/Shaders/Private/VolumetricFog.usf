@@ -157,13 +157,6 @@ void MaterialSetupCS(
 	{
 		const float3 FrontCellTranslatedWorldPosition	= ComputeCellTranslatedWorldPosition(GridCoordinate, float3(CellOffset, CellOffset, 0.0f), SceneDepth);
 		const float DistanceToCellFront					= GetDistanceToCameraFromViewVector(FrontCellTranslatedWorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
-		float SoftDensityScale = 1;
-		if (DistanceToCellFront < LFVGlobalStartDistance && LFVGlobalStartDistance < DistanceToCellBack)
-		{
-			// Smoothly transition from the front clip planes of LFV to avoid bad straircase/aliasing visual effect.
-			// Extinction is basically scaled as a fonction of the start distance position inside the froxel along V.
-			SoftDensityScale = (DistanceToCellBack - LFVGlobalStartDistance) / max(0.0001, DistanceToCellBack - DistanceToCellFront);
-		}
 
 		float4 VertexClipSpacePosition = mul(float4(TranslatedWorldPosition.xyz, 1), PrimaryView.TranslatedWorldToClip);
 		float2 SvPosition = (VertexClipSpacePosition.xy / VertexClipSpacePosition.w * float2(.5f, -.5f) + .5f) * PrimaryView.ViewSizeAndInvSize.xy;
@@ -177,6 +170,23 @@ void MaterialSetupCS(
 
 			// LFV_TODO skip if out of sphere of influence
 			FLocalFogVolumeGPUInstanceData FogInstance = GetLocalFogVolumeGPUInstanceData(InstanceIndex);
+
+			float SoftDensityScale = 1;
+			const float LFVStartDistance = max(LFVGlobalStartDistance, FogInstance.StartDistance);
+
+			if (DistanceToCellBack < LFVStartDistance)
+			{
+				continue;
+			}
+
+			if (DistanceToCellFront < LFVStartDistance && LFVStartDistance < DistanceToCellBack)
+			{
+				// Smoothly transition from the front clip planes of LFV to avoid bad straircase/aliasing visual effect.
+				// Extinction is basically scaled as a fonction of the start distance position inside the froxel along V.
+				SoftDensityScale = (DistanceToCellBack - LFVStartDistance) / max(0.0001, DistanceToCellBack - DistanceToCellFront);
+			}
+
+			const float FogInstanceSoftDensityScale = SoftDensityScale * (DistanceToCellBack - FogInstance.StartDistance) / max(0.0001, DistanceToCellBack - DistanceToCellFront);
 
 			float3 UnitSpacePos = mul(TranslatedWorldPosition - FogInstance.TranslatedWorlPos, FogInstance.PreTranslatedInvTransform);
 

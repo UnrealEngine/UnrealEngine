@@ -49,7 +49,7 @@ public:
 	uint32 Data1[4];
 	uint32 Data2[4];
 
-	float GetUniformScale() 
+	float GetUniformScale()
 	{
 		union { uint32 U; float F; } FU = { Data0[3] };
 		return FU.F;
@@ -85,16 +85,18 @@ public:
 // This can be generated once for a scene and then shared between all the views to generate the GPU buffer data needed for rendering while accounting for sorting.
 struct FLocalFogVolumeSortingData
 {
-	uint32 LocalFogVolumeInstanceCount;
-	uint32 LocalFogVolumeInstanceCountFinal;
+	uint32 LocalFogVolumeInstanceCount;			// Total count in the scene
+	uint32 LocalFogVolumeInstanceCountFinal;	// Count after culling on CPU has happened from GetLocalFogVolumeViewSortingData.
 	FLocalFogVolumeGPUInstanceData* LocalFogVolumeGPUInstanceData;
 	FVector* LocalFogVolumeCenterPos;
+	FVector2f* LocalFogVolumeStartDistanceAndUniformScale;
 	TArray<FLocalFogVolumeSortKey>	LocalFogVolumeSortKeys;
 };
 
 struct FLocalFogVolumeViewData
 {
 	uint32 GPUInstanceCount = 0;
+	float DepthBoundStartDistance = 0.0f;
 	FRDGBufferRef GPUInstanceDataBuffer = nullptr;
 	FRDGBufferSRVRef GPUInstanceDataBufferSRV = nullptr;
 
@@ -134,6 +136,7 @@ bool ShouldRenderLocalFogVolumeDuringHeightFogPass(const FScene* Scene, const FS
 bool ShouldRenderLocalFogVolumeInVolumetricFog(const FScene* Scene, const FSceneViewFamily& SceneViewFamily, bool bShouldRenderVolumetricFog);
 bool ShouldRenderLocalFogVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 float GetLocalFogVolumeGlobalStartDistance();
+float GetLocalFogVolumeViewStartDistance(const FViewInfo& View);	// Account for global and all local fog volumes start distances.
 bool IsLocalFogVolumeHalfResolution();
 
 void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View, FRDGBuilder& GraphBuilder, FLocalFogVolumeSortingData& Out);

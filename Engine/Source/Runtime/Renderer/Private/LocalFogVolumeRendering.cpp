@@ -63,8 +63,8 @@ static TAutoConsoleVariable<int32> CVarLocalFogVolumeTileDebug(
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarLocalFogVolumeGlobalStartDistance(
-	TEXT("r.LocalFogVolume.GlobalStartDistance"), 2000.0f,
-	TEXT("The start distance in centimeter from which local fog volumes starts to appear."),
+	TEXT("r.LocalFogVolume.GlobalStartDistance"), 1000.0f,
+	TEXT("The start distance in centimeter from which local fog volumes starts to appear. Default to 10 meters. This will push away from the camera all the local fog volume visibility independenly of their own start distance."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarLocalFogVolumeUseHZB(
@@ -155,6 +155,12 @@ float GetLocalFogVolumeGlobalStartDistance()
 	return FMath::Max(10.0f, CVarLocalFogVolumeGlobalStartDistance.GetValueOnRenderThread());
 }
 
+float GetLocalFogVolumeViewStartDistance(const FViewInfo& View)
+{
+	const float FinalStartDistance = FMath::Max(GetLocalFogVolumeGlobalStartDistance(), View.LocalFogVolumeViewData.DepthBoundStartDistance);
+	return FinalStartDistance;
+}
+
 bool IsLocalFogVolumeHalfResolution()
 {
 	return CVarLocalFogVolumeHalfResolution.GetValueOnRenderThread() > 0;
@@ -191,6 +197,7 @@ void SetDummyLocalFogVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View)
 	static_assert(sizeof(FLocalFogVolumeGPUInstanceData) == UintVec4CountInLocalFogVolumeGPUInstanceData * SizeOfUintVec4);
 
 	View.LocalFogVolumeViewData.GPUInstanceCount			= 0;
+	View.LocalFogVolumeViewData.DepthBoundStartDistance		= FLT_MAX;
 
 	static FLocalFogVolumeGPUInstanceData DummyData;	// Static data so ERDGInitialDataFlags::NoCopy can be used. 
 	View.LocalFogVolumeViewData.GPUInstanceDataBuffer		= CreateVertexBuffer(GraphBuilder, TEXT("DUMMYLocalFogVolumeGPUInstanceDataBuffer"),
@@ -406,6 +413,7 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 	Out.LocalFogVolumeInstanceCountFinal = 0;
 	Out.LocalFogVolumeGPUInstanceData = (FLocalFogVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FLocalFogVolumeGPUInstanceData) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeCenterPos = (FVector*)GraphBuilder.Alloc(sizeof(FVector) * Out.LocalFogVolumeInstanceCount, 16);
+	Out.LocalFogVolumeStartDistanceAndUniformScale = (FVector2f*)GraphBuilder.Alloc(sizeof(FVector2f) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeSortKeys.SetNumUninitialized(Out.LocalFogVolumeInstanceCount);
 	for (FLocalFogVolumeSceneProxy* LHF : Scene->LocalFogVolumes)
 	{
@@ -470,7 +478,7 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		LocalFogVolumeGPUInstanceDataIt->Data1[0] = FVector2DHalf(XVec.X, XVec.Y).AsUInt32();
 		LocalFogVolumeGPUInstanceDataIt->Data1[1] = FVector2DHalf(XVec.Z, YVec.X).AsUInt32();
 		LocalFogVolumeGPUInstanceDataIt->Data1[2] = FVector2DHalf(YVec.Y, YVec.Z).AsUInt32();
-		LocalFogVolumeGPUInstanceDataIt->Data1[3] = 0; // FREE
+		LocalFogVolumeGPUInstanceDataIt->Data1[3] = AsUint32(LHF->FogStartDistance);
 
 		// All the remaining data are packed as small as possible w.r.t. their range of value.
 		LocalFogVolumeGPUInstanceDataIt->Data2[0] = AsFloat111110(	LHF->RadialFogExtinction,	LHF->HeightFogExtinction,	SafeFallOff);
@@ -479,7 +487,8 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		LocalFogVolumeGPUInstanceDataIt->Data2[3] = AsUint32(		LHF->HeightFogOffset);
 
 		// Register the sorting data
-		Out.LocalFogVolumeCenterPos[Out.LocalFogVolumeInstanceCountFinal] = LHF->FogTransform.GetTranslation();
+		Out.LocalFogVolumeCenterPos[Out.LocalFogVolumeInstanceCountFinal]					= LHF->FogTransform.GetTranslation();
+		Out.LocalFogVolumeStartDistanceAndUniformScale[Out.LocalFogVolumeInstanceCountFinal]= FVector2f(LHF->FogStartDistance, LHF->FogUniformScale);
 
 		FLocalFogVolumeSortKey* LocalFogVolumeSortKeysIt= &Out.LocalFogVolumeSortKeys[Out.LocalFogVolumeInstanceCountFinal];
 		LocalFogVolumeSortKeysIt->FogVolume.Index		= Out.LocalFogVolumeInstanceCountFinal;
@@ -502,11 +511,21 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 
 	// 1. Sort all the volumes
 	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	float DepthBoundStartDistance = FLT_MAX;
 	for (uint32 i = 0; i < SortingData.LocalFogVolumeInstanceCountFinal; ++i)
 	{
-		FVector FogCenterPos = SortingData.LocalFogVolumeCenterPos[SortingData.LocalFogVolumeSortKeys[i].FogVolume.Index];	// Recovered form the original array via index because the sorting of the previous view might have changed the order.
-		float DistancetoView = float((FogCenterPos - ViewOrigin).Size());
-		SortingData.LocalFogVolumeSortKeys[i].FogVolume.Distance = *reinterpret_cast<uint32*>(&DistancetoView);
+		const uint64 Index = SortingData.LocalFogVolumeSortKeys[i].FogVolume.Index;
+		const FVector FogCenterPos = SortingData.LocalFogVolumeCenterPos[Index];	// Recovered form the original array via index because the sorting of the previous view might have changed the order.
+		const FVector2f FogStartDistanceAndUniformScale = SortingData.LocalFogVolumeStartDistanceAndUniformScale[Index];
+		const float FogStartDistance = float(FogStartDistanceAndUniformScale.X);
+		const float FogUniformScale = float(FogStartDistanceAndUniformScale.Y);
+
+		const float DistanceToView = float((FogCenterPos - ViewOrigin).Size());
+		SortingData.LocalFogVolumeSortKeys[i].FogVolume.Distance = BitCast<uint32>(DistanceToView);
+
+		// For a volume, if the camera is inside, the start closest start distance is FogStartDistance.
+		// Otherwise it is the distance to the edge of the volume.
+		DepthBoundStartDistance = FMath::Min(DepthBoundStartDistance, FMath::Max(FogStartDistance, DistanceToView - FogUniformScale));
 	}
 	SortingData.LocalFogVolumeSortKeys.Sort();
 
@@ -525,7 +544,7 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 		// We could also have an indirection buffer on GPU but choosing to go with the sorting + copy on CPU since it is expected to not have many local height fog volumes.
 		LocalFogVolumeGPUSortedInstanceData[i] = SortingData.LocalFogVolumeGPUInstanceData[LFVKey.FogVolume.Index];
 
-		FVector& LFVPosition = SortingData.LocalFogVolumeCenterPos[LFVKey.FogVolume.Index];
+		const FVector& LFVPosition = SortingData.LocalFogVolumeCenterPos[LFVKey.FogVolume.Index];
 		LocalFogVolumeGPUSortedInstanceCullingData[i] = FVector4f(LFVPosition.X, LFVPosition.Y, LFVPosition.Z, LocalFogVolumeGPUSortedInstanceData[i].GetUniformScale());
 	}
 
@@ -533,6 +552,8 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 	const uint32 AllLocalFogVolumeInstanceBytesFinal = sizeof(FLocalFogVolumeGPUInstanceData) * SortingData.LocalFogVolumeInstanceCountFinal;
 
 	View.LocalFogVolumeViewData.GPUInstanceCount			= SortingData.LocalFogVolumeInstanceCountFinal;
+	View.LocalFogVolumeViewData.DepthBoundStartDistance		= DepthBoundStartDistance;
+
 	View.LocalFogVolumeViewData.GPUInstanceDataBuffer		= CreateVertexBuffer(
 		GraphBuilder, TEXT("LocalFogVolume.GPUInstanceDataBuffer"),
 		FRDGBufferDesc::CreateBufferDesc(SizeOfUintVec4, SortingData.LocalFogVolumeInstanceCountFinal * UintVec4CountInLocalFogVolumeGPUInstanceData),
@@ -541,7 +562,7 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 
 	View.LocalFogVolumeViewData.GPUInstanceCullingDataBuffer = CreateVertexBuffer(
 		GraphBuilder, TEXT("LocalFogVolume.GPUInstanceCullingDataBuffer"),
-		FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), SortingData.LocalFogVolumeInstanceCountFinal * sizeof(FVector4f)),
+		FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), SortingData.LocalFogVolumeInstanceCountFinal),
 		LocalFogVolumeGPUSortedInstanceCullingData, SortingData.LocalFogVolumeInstanceCountFinal * sizeof(FVector4f), ERDGInitialDataFlags::NoCopy);
 	View.LocalFogVolumeViewData.GPUInstanceCullingDataBufferSRV = GraphBuilder.CreateSRV(View.LocalFogVolumeViewData.GPUInstanceCullingDataBuffer, PF_A32B32G32R32F); // LFV_TODO use byte buffer to leverage scalar pipe in the culling compute shader.
 
@@ -837,10 +858,13 @@ void RenderLocalFogVolume(
 				continue;
 			}
 
+			// This distance is the start distance account for global and all local fog volume start distance from the camera.
+			const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
+
 			const FIntRect ViewRect = View.ViewRect;
 			const FMatrix ViewProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
 			const FMatrix ViewInvProjectionMatrix = View.ViewMatrices.GetInvProjectionMatrix();
-			FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(GetLocalFogVolumeGlobalStartDistance(), ViewProjectionMatrix, ViewInvProjectionMatrix);
+			FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, ViewProjectionMatrix, ViewInvProjectionMatrix);
 
 			FLocalFogVolumeTiledPassParameters* PassParameters = GraphBuilder.AllocParameters<FLocalFogVolumeTiledPassParameters>();
 
@@ -903,6 +927,31 @@ void RenderLocalFogVolume(
 				RHICmdList.SetStreamSource(0, nullptr, 0);
 				RHICmdList.DrawPrimitiveIndirect(PassParameters->TileDrawIndirectBuffer->GetIndirectRHICallBuffer(), 0);
 			});
+
+			if (bVisualizationPass)
+			{
+				const float LFVGlobalStartDistance = GetLocalFogVolumeGlobalStartDistance();
+				const float LFVInstancesStartDistance = View.LocalFogVolumeViewData.DepthBoundStartDistance;
+				// Now debug print
+				AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(SceneColorTexture, ERenderTargetLoadAction::ELoad),
+					[&View, LFVGlobalStartDistance, LFVInstancesStartDistance, FinalStartDistance](FCanvas& Canvas)
+				{
+					FString Text;
+					const float DPIScale = Canvas.GetDPIScale();
+					Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
+
+					Canvas.DrawShadowedString(50, 50.0f, TEXT("LOCAL FOG VOLUMES"), GEngine->GetLargeFont(), FLinearColor::White);
+
+					Text = FString::Printf(TEXT("Global Start Distance    = %.1f"), LFVGlobalStartDistance);
+					Canvas.DrawShadowedString(50, 70.0f, *Text, GEngine->GetLargeFont(), FLinearColor::White);
+
+					Text = FString::Printf(TEXT("Instances Start Distance = %.1f"), LFVInstancesStartDistance);
+					Canvas.DrawShadowedString(50, 85.0f, *Text, GEngine->GetLargeFont(), FLinearColor::White);
+
+					Text = FString::Printf(TEXT("Final Start Distance     = %.1f"), FinalStartDistance);
+					Canvas.DrawShadowedString(50, 100.0f, *Text, GEngine->GetLargeFont(), FLinearColor::White);
+				});
+			}
 		}
 	}
 }
@@ -1072,7 +1121,10 @@ void RenderLocalFogVolumeMobile(
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 
-	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(GetLocalFogVolumeGlobalStartDistance(), View.ViewMatrices.GetProjectionMatrix(), View.ViewMatrices.GetInvProjectionMatrix());
+	// This distance is the start distance account for global and all local fog volume start distance from the camera.
+	const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
+
+	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, View.ViewMatrices.GetProjectionMatrix(), View.ViewMatrices.GetInvProjectionMatrix());
 	GraphicsPSOInit.bDepthBounds = DepthBoundSetup.bEnabled;
 
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
