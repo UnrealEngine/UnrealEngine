@@ -656,7 +656,7 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 				{
 					for (const auto& ParsedStringTableEntryPair : ParsedStringTablePair.Value.TableEntries)
 					{
-						if (!ParsedStringTableEntryPair.Value.bIsEditorOnly || ParseCtxt.ShouldGatherFromEditorOnlyData)
+						if ((!ParsedStringTableEntryPair.Value.bIsEditorOnly || ParseCtxt.ShouldGatherFromEditorOnlyData) && FText::ShouldGatherForLocalization(ParsedStringTableEntryPair.Value.SourceString))
 						{
 							FManifestContext SourceContext;
 							SourceContext.Key = ParsedStringTableEntryPair.Key;
@@ -693,7 +693,10 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 			// Submit mainpass results to manifest helper
 			for (const FManifestEntryResult& Result : Batch.MainpassResults)
 			{
-				GatherManifestHelper->AddSourceText(Result.Namespace, FLocItem(Result.Source), Result.Context, &Result.Description);
+				if (FText::ShouldGatherForLocalization(Result.Source))
+				{
+					GatherManifestHelper->AddSourceText(Result.Namespace, FLocItem(Result.Source), Result.Context, &Result.Description);
+				}
 			}
 		}
 

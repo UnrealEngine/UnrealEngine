@@ -821,6 +821,7 @@ public:
 	[[nodiscard]] CORE_API bool IsFromStringTable() const;
 
 	[[nodiscard]] CORE_API bool ShouldGatherForLocalization() const;
+	[[nodiscard]] static CORE_API bool ShouldGatherForLocalization(FStringView SourceString);
 	
 	static CORE_API void PreloadStringTable( FName InTableId, const FTextKey& InKey );
 

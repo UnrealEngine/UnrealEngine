@@ -1320,21 +1320,28 @@ bool FText::ShouldGatherForLocalization() const
 		return false;
 	}
 
-	const FString& SourceString = GetTextData().GetSourceString();
+	return !(Flags & (ETextFlag::CultureInvariant | ETextFlag::Transient))
+		&& !IsFromStringTable() 
+		&& FText::ShouldGatherForLocalization(GetTextData().GetSourceString());
+}
 
-	auto IsAllWhitespace = [](const FString& String) -> bool
+bool FText::ShouldGatherForLocalization(FStringView SourceString)
+{
+	// Don't gather empty strings
+	if (SourceString.IsEmpty())
 	{
-		for(int32 i = 0; i < String.Len(); ++i)
-		{
-			if( !FTextChar::IsWhitespace( String[i] ) )
-			{
-				return false;
-			}
-		}
-		return true;
-	};
+		return false;
+	}
 
-	return !((Flags & ETextFlag::CultureInvariant) || (Flags & ETextFlag::Transient)) && !IsFromStringTable() && !SourceString.IsEmpty() && !IsAllWhitespace(SourceString);
+	// Don't gather strings that are whitespace only
+	for (const TCHAR Char : SourceString)
+	{
+		if (!FTextChar::IsWhitespace(Char))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FText::PreloadStringTable( FName InTableId, const FTextKey& InKey )

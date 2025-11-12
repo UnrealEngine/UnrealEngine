@@ -463,7 +463,7 @@ void UGatherTextFromMetaDataCommandlet::GatherTextFromField(UField* Field, const
 					if (Enum->HasMetaData(*Arguments.InputKeys[j], i))
 					{
 						const FString& MetaDataValue = Enum->GetMetaData(*Arguments.InputKeys[j], i);
-						if (!MetaDataValue.IsEmpty())
+						if (FText::ShouldGatherForLocalization(MetaDataValue))
 						{
 							PatternArguments.Add(TEXT("MetaDataValue"), MetaDataValue);
 
@@ -580,7 +580,7 @@ void UGatherTextFromMetaDataCommandlet::GatherTextFromFieldImpl(FieldType* Field
 		if (Field->HasMetaData(*Arguments.InputKeys[i]))
 		{
 			const FString& MetaDataValue = Field->GetMetaData(*Arguments.InputKeys[i]);
-			if (!MetaDataValue.IsEmpty())
+			if (FText::ShouldGatherForLocalization(MetaDataValue))
 			{
 				PatternArguments.Add(TEXT("MetaDataValue"), MetaDataValue);
 
