@@ -148,7 +148,6 @@ public:
 	UE_API virtual bool GetEnabled() const override;
 	UE_API virtual void SetParameters(const FAnimationBudgetAllocatorParameters& InParameters) override;
 	UE_API virtual void ForceNextTickThisFrame(USkeletalMeshComponentBudgeted* Component) override;
-	UE_API virtual void AddExternalAnimationTimeSpentThisFrame(float TimeSpent) override;
 
 	// FGCObject interface
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -308,10 +307,6 @@ protected:
 
 	/** Flag to indidcate whether begin play has been called for this allocator's world */
 	bool bHasBegunPlay;
-
-	/** External animation time spent by sources not captured in ABA but that should reduce avaialbe ABA budget for the frame */
-	float ExternalAnimationTimeSpent = 0.0f;
-
 };
 
 #undef UE_API

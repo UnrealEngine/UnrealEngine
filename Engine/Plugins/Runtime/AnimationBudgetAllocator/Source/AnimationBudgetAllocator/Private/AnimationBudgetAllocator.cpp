@@ -481,11 +481,7 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 
 			// Want to map the remaining (non-fixed) work units so that we only execute N work units per frame.
 			// If we can go over budget to keep quality then we use that value
-
-			const float AvailableBudget = Parameters.BudgetInMs - ExternalAnimationTimeSpent;
-			ExternalAnimationTimeSpent = 0.0f;
-
-			const float WorkUnitBudget = FMath::Max(AvailableBudget / AverageWorkUnitTimeMs, (float)TotalIdealWorkUnits * Parameters.MinQuality);
+			const float WorkUnitBudget = FMath::Max(Parameters.BudgetInMs / AverageWorkUnitTimeMs, (float)TotalIdealWorkUnits * Parameters.MinQuality);
 
 			SET_FLOAT_STAT(STAT_AnimationBudgetAllocator_Budget, WorkUnitBudget);
 
@@ -1118,11 +1114,6 @@ void FAnimationBudgetAllocator::ForceNextTickThisFrame(USkeletalMeshComponentBud
 		// set frameoffset so next tick will be on this frame
 		ComponentData.FrameOffset += (ComponentData.TickRate - ((GFrameCounter + ComponentData.FrameOffset) % ComponentData.TickRate));
 	}
-}
-
-void FAnimationBudgetAllocator::AddExternalAnimationTimeSpentThisFrame(float TimeSpent)
-{
-	ExternalAnimationTimeSpent += TimeSpent;
 }
 
 void FAnimationBudgetAllocator::CheckAndPropagateUpdateStatusChange()
