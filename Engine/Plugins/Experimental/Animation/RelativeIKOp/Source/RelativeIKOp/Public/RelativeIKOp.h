@@ -197,6 +197,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bMultiBoneSolve = true;
 	
+	// Regularization additive constant for stabilizing multibone solve
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "2"))
+	double MultiBoneRegularization = 0.5;
+	
 	// Distance blend body pairs towards each contact position if both can move
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bBidirectionalDistanceContactBlend = true;

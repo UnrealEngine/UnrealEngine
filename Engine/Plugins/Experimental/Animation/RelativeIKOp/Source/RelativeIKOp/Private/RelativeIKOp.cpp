@@ -677,7 +677,7 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargets(
 		
 		ComputeWeightMatrixRow(WeightMatrix, RowIdx, OutBoneNames, EffectIndices);
 		TotalWeights(RowIdx) = TotalWeight;
-		WeightMatrix(RowIdx, RowIdx) = TotalWeight;
+		WeightMatrix(RowIdx, RowIdx) = TotalWeight + Settings.MultiBoneRegularization;
 	}
 
 	Eigen::MatrixXd SolvedOffset = WeightMatrix.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV).solve(OffsetMatrix);
