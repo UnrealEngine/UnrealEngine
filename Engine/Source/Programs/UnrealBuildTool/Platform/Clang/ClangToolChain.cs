@@ -293,7 +293,7 @@ namespace UnrealBuildTool
 			CompileActionWeight = Target.ClangCompileActionWeight;
 		}
 
-		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder)
+		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
 			if (Target.bPrintToolChainTimingInfo && Target.bParseTimingInfoForTracing)
 			{

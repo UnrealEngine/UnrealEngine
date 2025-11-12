@@ -953,7 +953,7 @@ namespace UnrealBuildTool
 			throw new BuildException("Unable to link with PVS toolchain.");
 		}
 
-		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder)
+		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder, DirectoryReference ExeDir)
 		{
 			string outputFileExtension = OutputFileExtension;
 			FileReference outputFile = target.ProjectFile == null

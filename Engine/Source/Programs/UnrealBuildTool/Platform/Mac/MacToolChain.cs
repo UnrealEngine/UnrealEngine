@@ -1211,9 +1211,9 @@ namespace UnrealBuildTool
 
 		private readonly List<FileItem> DebugInfoFiles = new List<FileItem>();
 
-		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder)
+		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
-			base.FinalizeOutput(Target, MakefileBuilder);
+			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
 
 			TargetMakefile Makefile = MakefileBuilder.Makefile;
 
