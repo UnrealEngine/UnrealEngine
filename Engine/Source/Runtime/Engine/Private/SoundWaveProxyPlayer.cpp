@@ -47,8 +47,10 @@ bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
 		return false;
 	}
 
+#if PLATFORM_DESKTOP
 	// make sure we have the most up-to-date data for the Sound Wave
 	InWaveProxy->TryGetLatest();
+#endif // PLATFORM_DESKTOP
 	
 	if (!IsValidSoundWaveProxy(InWaveProxy.ToSharedRef()))
 	{
