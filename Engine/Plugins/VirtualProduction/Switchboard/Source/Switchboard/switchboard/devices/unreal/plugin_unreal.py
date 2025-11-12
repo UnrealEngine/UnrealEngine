@@ -3697,9 +3697,9 @@ class DeviceUnreal(Device):
             \.                                     # .
             (?P<classname>[A-Za-z_]\w+)            # Class
             '                                      # '
-            (?P<gamepath>[A-Za-z0-9_/]+)           # Gamepath
+            (?P<gamepath>[A-Za-z0-9_/\-]+)         # Gamepath (allow -)
             \.                                     # .
-            (?P<name>[A-Za-z0-9_]+)                # Name
+            (?P<name>[A-Za-z0-9_\-]+)              # Name (allow -)
             '                                      # '
             $""", re.VERBOSE)
 
