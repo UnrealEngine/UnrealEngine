@@ -834,7 +834,7 @@ void UObject::PropagatePostEditChange( TArray<UObject*>& AffectedObjects, FPrope
 
 void UObject::SetEditChangePropagationFlags(EEditChangePropagationFlags InFlags)
 {
-	FPropagatedEditChangeAnnotation Annotation;
+	FPropagatedEditChangeAnnotation Annotation = PropagatedEditChangeAnnotation.GetAnnotation(this);
 	Annotation.bDeferredMarkAsDirty = !!(InFlags & EEditChangePropagationFlags::OnlyMarkRealignedInstancesAsDirty);
 	PropagatedEditChangeAnnotation.AddAnnotation(this, MoveTemp(Annotation));
 }
