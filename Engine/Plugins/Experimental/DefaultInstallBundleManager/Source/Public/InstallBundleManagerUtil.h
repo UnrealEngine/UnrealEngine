@@ -369,6 +369,7 @@ namespace InstallBundleManagerAnalytics
 	 * @EventParam TotalDownloadedBytes (uint64) Total bytes downloaded
 	 * @EventParam EstimatedFullDownloadBytes (uint64) Estimated bytes that needed download
 	 * @EventParam BPTErrorCode (string) Any BPT Error
+	 * @EventParam DownloadType (string) Type of download
 	 * @EventParam ChunkDownloadCompleteInfos (string) Detail metrics of each chunk downloaded, if any
 	*/
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestCompleteDetailed(IAnalyticsProviderET* AnalyticsProvider,

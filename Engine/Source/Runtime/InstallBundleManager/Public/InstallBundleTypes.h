@@ -515,4 +515,5 @@ struct FBundleRequestCompleteInfo
 	uint64 EstimatedFullDownloadBytes;
 	FString Result;
 	FString BPTErrorCode;
+	FString DownloadType;
 };
