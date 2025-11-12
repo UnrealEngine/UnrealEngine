@@ -15,6 +15,7 @@ struct FDerivedDataCacheResourceStat;
 namespace UE::DerivedData { class FCacheRecord; }
 namespace UE::DerivedData { class FCacheStoreRequestTimer; }
 namespace UE::DerivedData { class FValue; }
+namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
 namespace UE::DerivedData { class ILegacyCacheStore; }
 namespace UE::DerivedData { struct FCacheStoreRequestStats; }
@@ -200,6 +201,9 @@ public:
 
 	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */
 	virtual bool HasAllFlags(ECacheStoreFlags Flags) const = 0;
+
+	virtual void AddMaintainer(ICacheStoreMaintainer* Maintainer) = 0;
+	virtual void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) = 0;
 
 	virtual int32 AddToAsyncTaskCounter(int32 Value) = 0;
 

@@ -3,6 +3,9 @@
 #include "DerivedDataBackendInterface.h"
 
 #include "Algo/AllOf.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
 #include "CoreTypes.h"
 #include "Containers/StringView.h"
 #include "DerivedDataCacheMaintainer.h"
@@ -13,7 +16,6 @@
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataRequestOwner.h"
-#include "Features/IModularFeatures.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -161,11 +163,6 @@ protected:
 		{
 			RootCache = ReplayNode;
 		}
-
-		// Note: This will contain maintainers for any caches that existed prior to this point.
-		//       This is not robust unless later caches are destroyed before earlier caches.
-		//       This restriction is unreasonable and will be solved later.
-		CacheStoreMaintainers = IModularFeatures::Get().GetModularFeatureImplementations<ICacheStoreMaintainer>(FeatureName);
 	}
 
 private:
@@ -668,6 +665,18 @@ private:
 		return Hierarchy->HasAllFlags(Flags);
 	}
 
+	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final
+	{
+		TUniqueLock Lock(CacheStoreMaintainerMutex);
+		CacheStoreMaintainers.Add(Maintainer);
+	}
+
+	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final
+	{
+		TUniqueLock Lock(CacheStoreMaintainerMutex);
+		CacheStoreMaintainers.Remove(Maintainer);
+	}
+
 	int32 AddToAsyncTaskCounter(int32 Value) final
 	{
 		check(Hierarchy);
@@ -801,11 +810,13 @@ private:
 
 	bool IsIdle() const final
 	{
+		TSharedLock Lock(CacheStoreMaintainerMutex);
 		return Algo::AllOf(CacheStoreMaintainers, &ICacheStoreMaintainer::IsIdle);
 	}
 
 	void BoostPriority() final
 	{
+		TSharedLock Lock(CacheStoreMaintainerMutex);
 		for (ICacheStoreMaintainer* Maintainer : CacheStoreMaintainers)
 		{
 			Maintainer->BoostPriority();
@@ -842,6 +853,7 @@ private:
 	FString ActiveNodeConfig;
 
 	TArray<ICacheStoreMaintainer*> CacheStoreMaintainers;
+	mutable FSharedMutex CacheStoreMaintainerMutex;
 };
 
 class FDerivedDataBackendStaticGraph final : public FDerivedDataBackendGraph

@@ -50,6 +50,9 @@ public:
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final;
 
+	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final;
+	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final;
+
 	int32 AddToAsyncTaskCounter(int32 Value) final;
 
 	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
@@ -357,6 +360,20 @@ bool FCacheStoreHierarchy::HasAllFlags(ECacheStoreFlags Flags) const
 		}
 	}
 	return EnumHasAllFlags(CombinedFlags, Flags);
+}
+
+void FCacheStoreHierarchy::AddMaintainer(ICacheStoreMaintainer* Maintainer)
+{
+	// All stores are currently created with the graph as their owner.
+	// The graph does not delegate this functionality to the hierarchy.
+	checkNoEntry();
+}
+
+void FCacheStoreHierarchy::RemoveMaintainer(ICacheStoreMaintainer* Maintainer)
+{
+	// All stores are currently created with the graph as their owner.
+	// The graph does not delegate this functionality to the hierarchy.
+	checkNoEntry();
 }
 
 int32 FCacheStoreHierarchy::AddToAsyncTaskCounter(int32 Value)

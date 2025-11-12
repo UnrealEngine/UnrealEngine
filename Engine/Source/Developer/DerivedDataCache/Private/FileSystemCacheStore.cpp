@@ -20,7 +20,6 @@
 #include "DerivedDataChunk.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
-#include "Features/IModularFeatures.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/Thread.h"
@@ -219,7 +218,10 @@ struct FFileSystemCacheStoreMaintainerParams
 class FFileSystemCacheStoreMaintainer final : public ICacheStoreMaintainer
 {
 public:
-	FFileSystemCacheStoreMaintainer(const FFileSystemCacheStoreMaintainerParams& Params, FStringView CachePath);
+	FFileSystemCacheStoreMaintainer(
+		const FFileSystemCacheStoreMaintainerParams& Params,
+		FStringView CachePath,
+		ICacheStoreOwner& Owner);
 	~FFileSystemCacheStoreMaintainer();
 
 	bool IsIdle() const final { return bIdle; }
@@ -252,6 +254,7 @@ private:
 	struct FRoot;
 	struct FLegacyRoot;
 
+	ICacheStoreOwner& StoreOwner;
 	FFileSystemCacheStoreMaintainerParams Params;
 	/** Path to the root of the cache store. */
 	FString CachePath;
@@ -332,8 +335,10 @@ struct FFileSystemCacheStoreMaintainer::FLegacyRoot
 
 FFileSystemCacheStoreMaintainer::FFileSystemCacheStoreMaintainer(
 	const FFileSystemCacheStoreMaintainerParams& InParams,
-	const FStringView InCachePath)
-	: Params(InParams)
+	const FStringView InCachePath,
+	ICacheStoreOwner& InOwner)
+	: StoreOwner(InOwner)
+	, Params(InParams)
 	, CachePath(InCachePath)
 	, bExitAfterScan(Params.ScanFrequency.GetTotalDays() > MaxScanFrequencyDays)
 	, WaitEvent(EEventMode::AutoReset)
@@ -344,13 +349,13 @@ FFileSystemCacheStoreMaintainer::FFileSystemCacheStoreMaintainer(
 		/*StackSize*/ 32 * 1024,
 		TPri_BelowNormal)
 {
-	IModularFeatures::Get().RegisterModularFeature(FeatureName, this);
+	StoreOwner.AddMaintainer(this);
 }
 
 FFileSystemCacheStoreMaintainer::~FFileSystemCacheStoreMaintainer()
 {
 	bExit = true;
-	IModularFeatures::Get().UnregisterModularFeature(FeatureName, this);
+	StoreOwner.RemoveMaintainer(this);
 	WaitEvent->Trigger();
 	Thread.Join();
 }
@@ -1258,7 +1263,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 
 		if (!bLocalDeactivatedForPerformance)
 		{
-			Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath);
+			Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath, StoreOwner);
 
 			if (Params.bClean)
 			{
@@ -2881,7 +2886,7 @@ bool FFileSystemCacheStore::IsDeactivatedForPerformance()
 						// We're no longer deactivated for performance.  If maintenance was deferred, do it now.
 						if (FFileSystemCacheStoreMaintainerParams* MaintainerParams = DeactivationDeferredMaintainerParams.Get())
 						{
-							Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath);
+							Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath, StoreOwner);
 							DeactivationDeferredMaintainerParams.Reset();
 
 							if (bDeactivationDeferredClean)
