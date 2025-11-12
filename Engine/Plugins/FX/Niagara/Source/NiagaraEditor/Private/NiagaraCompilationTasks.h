@@ -120,6 +120,11 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		bool bUseRapidIterationParams = false;
 		bool bDisableDebugSwitches = false;
 
+		FSoftObjectPath GetSystemPath() 
+		{ 
+			return FSoftObjectPath(FTopLevelAssetPath(FName(SystemPackageName), FName(SystemName)), FString());
+		}
+
 		const FEmitterInfo* EmitterInfoBySourceEmitter(int32 InSourceEmitterIndex) const;
 		FEmitterInfo* EmitterInfoBySourceEmitter(int32 InSourceEmitterIndex);
 	};
