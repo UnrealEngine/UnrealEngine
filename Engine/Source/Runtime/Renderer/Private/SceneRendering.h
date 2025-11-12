@@ -2073,6 +2073,16 @@ public:
 	 */
 	virtual FDeferredShadingSceneRenderer* GetDeferredShadingSceneRenderer() { return nullptr; }
 
+protected:
+
+	/**
+	* Keep the HZB resolution to the max view size on platforms where RT reallocation could impact performance
+	*/
+	inline FIntRect GetHZBViewRect ( const FViewInfo& View )
+	{
+		return GRHISupportsFastRTAllocation ? View.ViewRect : FIntRect(0, 0, View.GetSceneTexturesConfig().Extent.X, View.GetSceneTexturesConfig().Extent.Y);
+	}
+
 private:
 	FSceneUniformBuffer SceneUniforms;
 	FSceneExtensionsRenderers SceneExtensionsRenderers;

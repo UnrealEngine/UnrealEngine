@@ -752,6 +752,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if the platform supports split barriers. */
 	bool SupportsSplitBarriers = false;
 
+	/** True if the platform has low overhead when allocating non pooled RT resources. */
+	bool SupportsFastRTAllocation = true;
+
 	/** Preferred format of FShaderCode (binary code or microcode). Only used for preview platforms with more than one shader code being supported such as D3D12 (supports DXIL and DXBC). */
 	FName PreferredPreviewShaderCodeFormat = NAME_None;
 };
@@ -934,6 +937,7 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHISupportsLossyFramebufferCompression                GRHIGlobals.SupportsLossyFramebufferCompression
 #define GRHISupportsBindingTexArrayPerSlice					   GRHIGlobals.SupportsBindingTexArrayPerSlice
 #define GRHINeedsSRVGraphicsNonPixelWorkaround 				   GRHIGlobals.NeedsSRVGraphicsNonPixelWorkaround
+#define GRHISupportsFastRTAllocation						   GRHIGlobals.SupportsFastRTAllocation
 
 // Utility Getters
 

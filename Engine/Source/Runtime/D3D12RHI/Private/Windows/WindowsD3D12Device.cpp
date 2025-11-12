@@ -1892,6 +1892,8 @@ void FD3D12DynamicRHI::Init()
 		GRHIGlobals.RayTracing.SupportsPersistentSBTs = true;
 	}
 
+	GRHISupportsFastRTAllocation = false;
+
 	// Indicate that the RHI needs to use the engine's deferred deletion queue.
 	GRHINeedsExtraDeletionLatency = true;
 
