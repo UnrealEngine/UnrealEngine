@@ -56,23 +56,26 @@ bool FP4LockdownService::WaitForAllowListData()
 	}
 
 	// Write the downloaded files to disk and return true if at least one file is written
-	bool bSuccess = DownloadTask.IsCompleted() && DownloadTask.GetResult() && DownloadedFiles.Num() == Parameters.ConfigPaths.Num();
+	bool bSuccess = DownloadTask.IsCompleted() && DownloadTask.GetResult();
 	if (bSuccess)
 	{
 		bSuccess = false;
 		int32 I = 0;
 		for (const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
 		{
-			FSharedBuffer FileBuffer = DownloadedFiles[I++];
-			const FString Path = GetFilePath(Pair.Key);
-			if (TUniquePtr<FArchive> File{IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_EvenIfReadOnly)})
+			if (DownloadedFiles.Contains(Pair.Value))
 			{
-				File->Serialize(const_cast<void*>(FileBuffer.GetData()), FileBuffer.GetSize());
-				bSuccess = true;
-			}
-			else
-			{
-				UE_LOG(LogSubmitToolP4, Warning, TEXT("Couldn't create lockdown file %s"), *Path)
+				FSharedBuffer FileBuffer = DownloadedFiles[Pair.Value];
+				const FString Path = GetFilePath(Pair.Key);
+				if (TUniquePtr<FArchive> File{ IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_EvenIfReadOnly) })
+				{
+					File->Serialize(const_cast<void*>(FileBuffer.GetData()), FileBuffer.GetSize());
+					bSuccess = true;
+				}
+				else
+				{
+					UE_LOG(LogSubmitToolP4, Warning, TEXT("Couldn't create lockdown file %s"), *Path)
+				}
 			}
 		}
 	}

@@ -740,7 +740,7 @@ const FString FSubmitToolPerforce::GetRecentGroupsFilepath() const
 	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_groups.dat"));
 }
 
-UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& FilePaths, TArray<FSharedBuffer>& OutFileBuffers)
+UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers)
 {
 	FilePaths.Insert(TEXT("-q"), 0);
 	TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(TEXT("print"), MoveTemp(FilePaths));
@@ -749,11 +749,8 @@ UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& File
 	{
 		if (RunP4Command(*Command, DefaultFlags | EP4ClientUserFlags::CollectData))
 		{
-			if (Command->Data.Num() == Command->Args.Num() - 1)
-			{
-				OutFileBuffers = MoveTemp(Command->Data);
-				return true;
-			}
+			OutFileBuffers = MoveTemp(Command->Data);
+			return true;
 		}
 		return false;
 	});

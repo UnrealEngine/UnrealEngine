@@ -86,7 +86,7 @@ struct FSCCommand
 	// out
 	FSCCRecordSet Values;
 	FSourceControlResultInfo Results;
-	TArray<FSharedBuffer> Data;
+	TMap<FString, FSharedBuffer> Data;
 	bool bSuccess = false;
 };
 
@@ -104,7 +104,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) = 0;
 
-	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TArray<FSharedBuffer>& OutFileBuffers) = 0;
+	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers) = 0;
 
 	virtual bool IsAvailable() const = 0;
 

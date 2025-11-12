@@ -106,7 +106,7 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 	}
 
 	// download remaining files
-	TArray<FSharedBuffer> FileBuffers;
+	TMap<FString, FSharedBuffer> FileBuffers;
 	if (!ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(CopyTemp(FilePaths), FileBuffers).GetResult() || FileBuffers.Num() != FilePaths.Num())
 	{
 		LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we could not download %d unedited file(s) from version control."), *GetValidatorName(), FilePaths.Num()));
@@ -115,15 +115,29 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 
 	// validate downloaded files
 	TRACE_CPUPROFILER_EVENT_SCOPE(ValidateDownloadedFiles);
-	for (int32 I = 0, N = FilePaths.Num(); I < N; ++I)
+	for (const TPair<FString, FSharedBuffer>& DownloadedFile : FileBuffers)
 	{
 		if (InCancellationToken.IsCanceled())
 		{
 			return false;
 		}
 
-		const FString& Filename = FilePaths[I];
-		const FSharedBuffer& FileBuffer = FileBuffers[I];
+		FString Filename;
+		for (int32 i = 0; i < FilePaths.Num(); ++i)
+		{
+			if (FPaths::GetCleanFilename(FilePaths[i]).Equals(FPaths::GetCleanFilename(DownloadedFile.Key), ESearchCase::IgnoreCase))
+			{
+				Filename = FilePaths[i];
+				break;
+			}
+		}
+
+		if (Filename.IsEmpty())
+		{
+			continue;
+		}
+
+		const FSharedBuffer& FileBuffer = DownloadedFile.Value;
 
 		if (FileBuffer.GetSize() == 0)
 		{

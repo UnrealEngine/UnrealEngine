@@ -202,7 +202,8 @@ public:
 			{
 				if(File.IsFileComplete())
 				{
-					Files.Add(File.Release());
+					const FString Filename = File.GetDepotPath();
+					Files.Add(Filename, File.Release());
 				}
 			}
 			else
@@ -237,7 +238,8 @@ public:
 			{
 				if(File.IsFileComplete())
 				{
-					Files.Add(File.Release());
+					const FString Filename = File.GetDepotPath();
+					Files.Add(Filename, File.Release());
 				}
 				else
 				{
@@ -330,7 +332,7 @@ public:
 	}
 
 	/** Returns DataBuffer as a FSharedBuffer, note that once called DataBuffer will be empty */
-	inline TArray<FSharedBuffer> ReleaseData()
+	inline TMap<FString, FSharedBuffer> ReleaseData()
 	{
 		return MoveTemp(Files);
 	}
@@ -341,7 +343,7 @@ public:
 	FSourceControlResultInfo& ResultInfo;
 
 private:
-	TArray<FSharedBuffer> Files;
+	TMap<FString, FSharedBuffer> Files;
 
 	FP4File File;
 };
