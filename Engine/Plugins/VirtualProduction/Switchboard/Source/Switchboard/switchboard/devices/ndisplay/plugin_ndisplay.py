@@ -718,6 +718,13 @@ class DevicenDisplay(DeviceUnreal):
             nice_name='Cluster exec console command history',
             value=[],
             show_ui=False,
+        ),
+        'custom_exec_commands': StringListSetting(
+            attr_name='custom_exec_commands',
+            nice_name='Custom Exec Commands',
+            value=[],
+            show_ui=False,
+            tool_tip='List of custom exec commands for the nDisplay Tools UI'
         )
     }
 
