@@ -53,10 +53,7 @@ namespace UE::UAF
 		if (SharedData->Chooser)
 		{
 			FChooserEvaluationContext ChooserContext;
-			 // todo: this is wrong... I want to use the containing graph, but it fails to find module variables if I do
-			const FAnimNextModuleInstance* Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
-			ChooserContext.AddStructViewParam(FStructView::Make(*static_cast<FUAFAssetInstance*>(const_cast<FAnimNextModuleInstance*>(Instance))));
-			// ChooserContext.AddStructViewParam(FStructView::Make(Binding.GetTraitPtr().GetNodeInstance()->GetOwner()));
+			ChooserContext.AddStructViewParam(FStructView::Make(Binding.GetTraitPtr().GetNodeInstance()->GetOwner()));
 
 			FUAFChooserPlayerSettings Settings;
 			ChooserContext.AddStructViewParam(FStructView::Make(Settings));

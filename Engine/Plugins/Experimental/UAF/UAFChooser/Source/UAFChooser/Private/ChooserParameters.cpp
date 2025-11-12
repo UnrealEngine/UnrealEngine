@@ -9,11 +9,11 @@ namespace UE::UAF::Private
 {
 
 // Helper function to find the first data interface instance in the context 
-FUAFAssetInstance* GetFirstDataInterfaceInstance(FChooserEvaluationContext& Context)
+FUAFAssetInstance* GetFirstUAFAssetInstance(FChooserEvaluationContext& Context)
 {
 	for(const FStructView& Param : Context.Params)
 	{
-		if(Param.GetScriptStruct() == FUAFAssetInstance::StaticStruct())
+		if(Param.GetScriptStruct()->IsChildOf(FUAFAssetInstance::StaticStruct()))
 		{
 			return Param.GetPtr<FUAFAssetInstance>();
 		}
@@ -58,7 +58,7 @@ EPropertyBagResult SetVariableValue(const FUAFAssetInstance* Instance, const FAn
 
 bool FBoolAnimProperty::GetValue(FChooserEvaluationContext& Context, bool& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
 	{
 		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
 	}
@@ -67,7 +67,7 @@ bool FBoolAnimProperty::GetValue(FChooserEvaluationContext& Context, bool& OutRe
 
 bool FBoolAnimProperty::SetValue(FChooserEvaluationContext& Context, bool InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
 	{
 		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
 	}
@@ -107,7 +107,7 @@ void FBoolAnimProperty::PostSerialize(const FArchive& Ar)
 
 bool FFloatAnimProperty::GetValue(FChooserEvaluationContext& Context, double& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
 	{
 		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
 	}
@@ -116,7 +116,7 @@ bool FFloatAnimProperty::GetValue(FChooserEvaluationContext& Context, double& Ou
 
 bool FFloatAnimProperty::SetValue(FChooserEvaluationContext& Context, double InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
  	{
 		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
  	}
@@ -156,7 +156,7 @@ void FFloatAnimProperty::PostSerialize(const FArchive& Ar)
 
 bool FEnumAnimProperty::GetValue(FChooserEvaluationContext& Context, uint8& OutResult) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
 	{
 		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
 	}
@@ -165,7 +165,7 @@ bool FEnumAnimProperty::GetValue(FChooserEvaluationContext& Context, uint8& OutR
 
 bool FEnumAnimProperty::SetValue(FChooserEvaluationContext& Context, uint8 InValue) const
 {
-	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstDataInterfaceInstance(Context))
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
 	{
 		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
 	}
