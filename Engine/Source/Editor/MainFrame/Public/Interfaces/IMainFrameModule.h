@@ -67,6 +67,14 @@ public:
 	virtual void RecreateDefaultMainFrame(const bool bStartImmersive, const bool bStartPIE) = 0;
 
 	/**
+	 * Recreates the default editor main frame content without destroying the old one.
+	 *
+	 * @param bStartImmersive True to force a main frame viewport into immersive mode
+	 * @param bStartPIE True to start a PIE session right away
+	 */
+	virtual void ReconstructDefaultMainFrameContent(const bool bStartImmersive, const bool bStartPIE) = 0;
+
+	/**
 	 * Returns true if the Default Main Frame is being recreated. 
 	 */
 	virtual bool IsRecreatingDefaultMainFrame() const = 0;
