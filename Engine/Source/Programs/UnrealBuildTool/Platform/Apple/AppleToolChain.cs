@@ -76,7 +76,6 @@ namespace UnrealBuildTool
 
 		// cache some ini settings
 		readonly bool bUseSwiftUIMain;
-		readonly bool bCreateSwiftBridgingHeader;
 
 		/// <summary>
 		/// Serializer options for serializing <see cref="IOSPostBuildSyncTarget"/> and <see cref="ApplePostBuildSyncTarget"/> instances.
@@ -94,7 +93,7 @@ namespace UnrealBuildTool
 			ProjectFile = Target?.ProjectFile;
 			ToolChainSettings = new Lazy<AppleToolChainSettings>(InCreateSettings);
 
-			AppleExports.GetSwiftIntegrationSettings(ProjectFile, Target == null ? TargetType.Game : Target.Type, Target == null ? UnrealTargetPlatform.Mac : Target.Platform, out bUseSwiftUIMain, out bCreateSwiftBridgingHeader);
+			AppleExports.GetSwiftIntegrationSettings(ProjectFile, Target == null ? TargetType.Game : Target.Type, Target == null ? UnrealTargetPlatform.Mac : Target.Platform, out bUseSwiftUIMain, out _);
 		}
 
 		/// <inheritdoc/>

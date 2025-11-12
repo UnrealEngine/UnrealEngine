@@ -33,11 +33,6 @@ namespace UnrealBuildTool
 		private readonly string TargetOSName;
 
 		/// <summary>
-		/// The name apple uses for SDK directories
-		/// </summary>
-		private readonly string TargetSDKName;
-
-		/// <summary>
 		/// The version of the SDK being used to build with
 		/// </summary>
 		public string SDKVersion;
@@ -87,7 +82,6 @@ namespace UnrealBuildTool
 		protected AppleToolChainSettings(string OSPrefix, string? SimulatorOSPrefix, string TargetOSName, string TargetOSVersion, bool bVerbose, ILogger Logger)
 		{
 			this.TargetOSName = TargetOSName;
-			TargetSDKName = OSPrefix;
 			PlatformDirName = OSPrefix.ToLower();
 
 			// set up directories

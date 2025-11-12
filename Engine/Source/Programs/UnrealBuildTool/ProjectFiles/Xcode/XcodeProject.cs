@@ -2365,9 +2365,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		private readonly UnrealData UnrealData;
-		private readonly DirectoryInfo ExtensionPath;
 		private readonly UnrealTargetPlatform Platform;
-		private readonly TargetType TargetType;
 		private readonly string TargetName;
 		private readonly string AppGuid;
 		private readonly ExtensionConfig ExtConfig;
@@ -2376,11 +2374,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			: base(XcodeTarget.Type.App_Ext, Project.UnrealData,
 				TargetName + (XcodeProjectFileGenerator.PerPlatformMode == XcodePerPlatformMode.OneWorkspacePerPlatform ? "" : $"_{Platform}"))
 		{
-			this.TargetType = TargetType;
 			this.Platform = Platform;
 			this.AppGuid = AppGuid;
 			this.TargetName = TargetName;
-			this.ExtensionPath = ExtensionPath;
 			this.ExtConfig = ExtConfig ?? new ExtensionConfig();
 			UnrealData = Project.UnrealData;
 

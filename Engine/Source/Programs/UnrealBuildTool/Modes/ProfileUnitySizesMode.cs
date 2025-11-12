@@ -44,14 +44,13 @@ namespace UnrealBuildTool
 			static readonly Regex NumFilesRegex = new Regex(@"\[\d+/(\d+)\]");
 			static readonly Regex CPUTimingRegex = new Regex(@"CPU Time:\s(\d+\.*\d*)");
 			private readonly ILogger Inner;
-			private readonly ILogger OldLogger;
 
 			public TimingData TimingData = new();
 
 			public TimingLogger(ILogger inner)
 			{
 				Inner = inner;
-				OldLogger = EpicGames.Core.Log.EventParser.Logger;
+				// TODO: Assigning to a global static inside this ctor seems dangerous, is this needed?
 				EpicGames.Core.Log.EventParser.Logger = this;
 			}
 

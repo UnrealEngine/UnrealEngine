@@ -181,8 +181,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private int HeaderFilesFound = 0;
-		private readonly object CounterLock = new object();
 		private void FlattenIncludes(Dictionary<string, TimingData> Includes, IEnumerable<TimingData> IncludeData)
 		{
 			foreach (TimingData Include in IncludeData)
@@ -195,14 +193,6 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					if (Include.Name.EndsWith(".h"))
-					{
-						lock (CounterLock)
-						{
-							HeaderFilesFound += 1;
-						}
-					}
-
 					Includes.Add(Include.Name, new TimingData(Include.Name, TimingDataType.Include) { ExclusiveDuration = Include.ExclusiveDuration });
 				}
 

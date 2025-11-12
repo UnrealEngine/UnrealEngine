@@ -1224,8 +1224,6 @@ namespace UnrealBuildTool
 
 	class WindowsPlatform : UEBuildPlatform
 	{
-		readonly MicrosoftPlatformSDK SDK;
-
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -1247,7 +1245,6 @@ namespace UnrealBuildTool
 		public WindowsPlatform(UnrealTargetPlatform InPlatform, MicrosoftPlatformSDK InSDK, UnrealArchitectureConfig ArchConfig, ILogger InLogger)
 			: base(InPlatform, InSDK, ArchConfig, InLogger)
 		{
-			SDK = InSDK;
 		}
 		/// <summary>
 		/// Reset a target's settings to the default
