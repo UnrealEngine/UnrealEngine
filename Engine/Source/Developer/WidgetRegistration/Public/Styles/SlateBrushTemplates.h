@@ -15,6 +15,7 @@ struct FSlateBrushTemplates
 	static UE_API const FSlateBrush* ThinLineHorizontal();
 
 	// Colors
+	static UE_API const FSlateBrush* Dropdown();
 	static UE_API const FSlateBrush* Transparent();
 	static UE_API const FSlateBrush* Panel();
 	static UE_API const FSlateBrush* Recessed();

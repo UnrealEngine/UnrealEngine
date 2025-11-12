@@ -16,6 +16,12 @@ const FSlateBrush* FSlateBrushTemplates::ThinLineHorizontal()
 	return FAppStyle::GetBrush( "ThinLine.Horizontal");		
 }
 
+const FSlateBrush* FSlateBrushTemplates::Dropdown()
+{
+	static const FSlateColorBrush ColorBrush{ FStyleColors::Dropdown };
+	return &ColorBrush;
+}
+
 const FSlateBrush* FSlateBrushTemplates::Transparent()
 {
 	static const FSlateColorBrush ColorBrush{ FLinearColor::Transparent };
@@ -33,7 +39,6 @@ const FSlateBrush* FSlateBrushTemplates::Recessed()
 	static const FSlateColorBrush ColorBrush{ FStyleColors::Recessed };
 	return &ColorBrush;
 }
-
 const FSlateBrush* FSlateBrushTemplates::GetBrushWithColor(EStyleColor Color)
 {
 	const FSlateBrush* ColorBrush = EStyleColorToSlateBrushMap.Find( Color );
