@@ -31,6 +31,7 @@
 #include "HLOD/HLODLevelExclusion.h"
 #include "Stats/Stats.h"
 #include "PSOPrecacheFwd.h"
+#include "PSOPrecacheComponent.h"
 #include "PipelineStateCache.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "PrimitiveSceneInfoData.h"
@@ -710,18 +711,8 @@ protected:
 	uint8 bStaticWhenNotMoveable:1;
 
 	uint8 bIgnoreBoundsForEditorFocus : 1;
-
-#if UE_WITH_PSO_PRECACHING
-	/** Whether PrecachedPSOs was called. */
-	uint8 bPrecachedPSOs : 1;
-#endif
-
+	
 public:
-#if UE_WITH_PSO_PRECACHING
-	/** PSOs requested priority */
-	EPSOPrecachePriority PSOPrecacheRequestPriority : 2;
-	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
-#endif
 
 #if WITH_EDITOR
 	/** If true, then this component was added to the navigation octree when it was registered. */
@@ -800,16 +791,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Lighting)
 	FLightingChannels LightingChannels;
-
-#if UE_WITH_PSO_PRECACHING 
-	/** Cached array of material PSO requests which can be used to boost the priority */
-	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
-	/** Atomic int used to track the last PSO precache events */
-	std::atomic<int> LatestPSOPrecacheJobSetCompleted = 0;
-	int32 LatestPSOPrecacheJobSet = 0;
-	/** Helper flag to check if PSOs have been precached already */
-	uint8 bPSOPrecacheCalled : 1;
-#endif
 
 	/**
 	* Defines how quickly it should be culled. For example buildings should have a low priority, but small dressing should have a high priority.
@@ -933,6 +914,9 @@ protected:
 	/** Last time we checked AreAllCollideableDescendantsRelative(), so we can throttle those tests since it rarely changes once false. */
 	float LastCheckedAllCollideableDescendantsTime;
 
+	/** All PSO related data for the component */
+	FPSOPrecacheComponentData PSOPrecacheComponentData;
+
 private:
 	
 	float OcclusionBoundsSlack;
@@ -1003,21 +987,25 @@ public:
 	/** Precache all PSOs which can be used by the primitive component */
 	ENGINE_API virtual void PrecachePSOs() override;
 
-	/** Schedule task to mark render state dirty when the PSO precaching tasks are done */
-	ENGINE_API void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);
+	/** Store all the PSO precache data and schedule task to mark when precaching is done so component can be notified about it */
+	ENGINE_API void SetMaterialPSOPrecacheData(TArray<FMaterialPSOPrecacheRequestID>& MaterialPSOPrecacheRequestIDs, const FGraphEventArray& PSOPrecacheCompileEvents);
 
-	/** Check if PSOs are still precaching */
-	ENGINE_API bool IsPSOPrecaching() const;
+	/** Check if PSOs are still precaching */	
+	bool IsPSOPrecaching() const { return PSOPrecacheComponentData.IsPSOPrecaching(); }
 
-	/** Whether the render proxy should fallback to the default material because the PSOs are still precaching */
-	ENGINE_API bool ShouldRenderProxyFallbackToDefaultMaterial() const;
+	/** Get the PSO precaching data */
+	FPSOPrecacheComponentData& GetPSOPrecacheComponentData() { return PSOPrecacheComponentData; }
+	const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const { return PSOPrecacheComponentData; }
 
 	/**
 	 * Check if PSOs are still precaching and boost priority if not done yet.
 	 * PSOPrecachePriority specifies the new priority to boost to. calls that would reduce the current priority are ignored, highest pri is used for components that are actively rendering.
 	 * Returns true if the PSOs are still precaching.
 	 */
-	ENGINE_API bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority PSOPrecachePriority = EPSOPrecachePriority::High);
+	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority PSOPrecachePriority = EPSOPrecachePriority::High)
+	{
+		return PSOPrecacheComponentData.CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority);
+	}
 
 protected:
 

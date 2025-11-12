@@ -605,10 +605,11 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 #if UE_WITH_PSO_PRECACHING
 	if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InProxyDesc.Component))
 	{
-		check(!PrimitiveComponent->ShouldRenderProxyFallbackToDefaultMaterial() || !PrimitiveComponent->MaterialPSOPrecacheRequestIDs.IsEmpty());
-		if (ShouldBoostPSOPrecachePriorityOnDraw() && PrimitiveComponent->IsPSOPrecaching())
+		FPSOPrecacheComponentData& PSOPrecacheComponentData = PrimitiveComponent->GetPSOPrecacheComponentData();
+		check(!PSOPrecacheComponentData.ShouldRenderProxyFallbackToDefaultMaterial() || !PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs().IsEmpty());
+		if (ShouldBoostPSOPrecachePriorityOnDraw() && PSOPrecacheComponentData.IsPSOPrecaching())
 		{
-			SetPSORequestsToBoostOnDraw(PrimitiveComponent->MaterialPSOPrecacheRequestIDs);
+			SetPSORequestsToBoostOnDraw(PSOPrecacheComponentData.GetMaterialPSOPrecacheRequestIDs());
 		}
 	}
 #endif

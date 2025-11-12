@@ -399,55 +399,22 @@ void UDecalComponent::PrecachePSOs()
 
 	if (DecalMaterial && !DecalMaterial->HasAnyFlags(RF_NeedPostLoad))
 	{
+		PSOPrecacheComponentData.Reset();
+
 		FPSOPrecacheParams PSOPrecacheParams;		
 		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;		
 		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
 
-
 		// Immediately create at high priority and thus doesn't need boosting anymore
 		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
-		FGraphEventArray GraphEvents = DecalMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
-
+		FGraphEventArray PSOPrecacheCompileEvents = DecalMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
+		
 		// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
-		if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		auto Callback = [this]()
 		{
-			struct FPSODecalPrecacheFinishedTask
-			{
-				explicit FPSODecalPrecacheFinishedTask(UDecalComponent* InDecalComponent, int32 InJobSetThatJustCompleted)
-					: WeakDecalComponent(InDecalComponent),
-					JobSetThatJustCompleted(InJobSetThatJustCompleted)
-				{
-				}
-
-				static TStatId GetStatId() { return TStatId(); }
-				static ENamedThreads::Type GetDesiredThread() { return ENamedThreads::GameThread; }
-				static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-
-				void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-				{
-					if (UDecalComponent* DC = WeakDecalComponent.Get())
-					{
-						int32 CurrJobSetCompleted = DC->LatestPSOPrecacheJobSetCompleted.load();
-						while (CurrJobSetCompleted < JobSetThatJustCompleted && !DC->LatestPSOPrecacheJobSetCompleted.compare_exchange_weak(CurrJobSetCompleted, JobSetThatJustCompleted)) {}
-						DC->MarkRenderStateDirty();
-					}
-				}
-
-				TWeakObjectPtr<UDecalComponent> WeakDecalComponent;
-				int32 JobSetThatJustCompleted;
-			};
-
-			LatestPSOPrecacheJobSet++;
-			if (GraphEvents.Num() > 0)
-			{
-				TGraphTask<FPSODecalPrecacheFinishedTask>::CreateTask(&GraphEvents).ConstructAndDispatchWhenReady(this, LatestPSOPrecacheJobSet);
-			}
-			else
-			{ 
-				// No graph events to wait on, the job set can be considered complete.
-				LatestPSOPrecacheJobSetCompleted = LatestPSOPrecacheJobSet;
-			}
-		}
+			MarkRenderStateDirty();
+		};
+		PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents, Callback);
 	}
 #endif
 }
@@ -493,7 +460,7 @@ FDeferredDecalProxy* UDecalComponent::CreateSceneProxy()
 	LLM_SCOPE(ELLMTag::SceneRender);
 
 #if UE_WITH_PSO_PRECACHING
-	if (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	if (PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 	{
 		return nullptr;
 	}

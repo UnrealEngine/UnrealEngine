@@ -534,7 +534,7 @@ FPrimitiveSceneProxy* UParticleSystemComponent::CreateSceneProxy()
 	if ((IsActive() == true)/** && (EmitterInstances.Num() > 0)*/ && Template)
 	{
 #if UE_WITH_PSO_PRECACHING
-		if (!bPSOPrecacheCalled)
+		if (!PSOPrecacheComponentData.IsPSOPrecacheCalled())
 		{
 			if (GCascadePSOPrecachingTime == 3)
 			{

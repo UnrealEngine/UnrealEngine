@@ -406,11 +406,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	bBulkReregister = false;
 	LastCheckedAllCollideableDescendantsTime = 0.f;
 
-#if UE_WITH_PSO_PRECACHING
-	bPSOPrecacheCalled = false;
-	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
-	bPrecachedPSOs = false;
-#endif // UE_WITH_PSO_PRECACHING
+	PSOPrecacheComponentData.Reset();
 	
 	bApplyImpulseOnDamage = true;
 	bReplicatePhysicsToAutonomousProxy = true;
@@ -755,9 +751,7 @@ void UPrimitiveComponent::OnUnregister()
 	FStaticLightingSystemInterface::OnPrimitiveComponentUnregistered.Broadcast(this);
 #endif
 
-#if UE_WITH_PSO_PRECACHING
-	bPrecachedPSOs = false;
-#endif
+	PSOPrecacheComponentData.Reset();
 }
 
 FPrimitiveComponentInstanceData::FPrimitiveComponentInstanceData(const UPrimitiveComponent* SourceComponent)
@@ -5232,8 +5226,7 @@ void UPrimitiveComponent::PrecachePSOs()
 	}
 
 	// clear the current request data
-	MaterialPSOPrecacheRequestIDs.Empty();
-	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
+	PSOPrecacheComponentData.Reset();
 
 	// Collect the data from the derived classes
 	FPSOPrecacheParams PSOPrecacheParams;
@@ -5241,78 +5234,25 @@ void UPrimitiveComponent::PrecachePSOs()
 	FMaterialInterfacePSOPrecacheParamsList PSOPrecacheDataArray;
 	CollectPSOPrecacheData(PSOPrecacheParams, PSOPrecacheDataArray);
 
-	FGraphEventArray GraphEvents;
-	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, GraphEvents);
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+	FGraphEventArray PSOPrecacheCompileEvents;
+	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 
-	RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
-
-	bPrecachedPSOs = true;
+	SetMaterialPSOPrecacheData(MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 #endif
 }
 
-#if UE_WITH_PSO_PRECACHING
-struct FPSOPrecacheFinishedTask
-{
-	explicit FPSOPrecacheFinishedTask(UPrimitiveComponent* InPrimitiveComponent, int32 InJobSetThatJustCompleted)
-		: WeakPrimitiveComponent(InPrimitiveComponent),
-		JobSetThatJustCompleted(InJobSetThatJustCompleted)
-
-	{
-	}
-
-	static TStatId GetStatId() { return TStatId(); }
-	static ENamedThreads::Type GetDesiredThread() { return ENamedThreads::GameThread; }
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		if (UPrimitiveComponent* PC = WeakPrimitiveComponent.Get())
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_PSOPrecacheFinishedTask);
-			int32 CurrJobSetCompleted = PC->LatestPSOPrecacheJobSetCompleted.load();
-			while (CurrJobSetCompleted < JobSetThatJustCompleted && !PC->LatestPSOPrecacheJobSetCompleted.compare_exchange_weak(CurrJobSetCompleted, JobSetThatJustCompleted)){}
-
-			if (PC->GetWorld())
-			{
-				PC->GetWorld()->AddPrimitiveComponentPSOPrecacheCompleted(PC);
-			}
-		}
-	}
-
-	TWeakObjectPtr<UPrimitiveComponent> WeakPrimitiveComponent;
-	int32 JobSetThatJustCompleted;
-};
-
-namespace PrimitiveComponentCVars
-{
-	static bool bDefaultMaterialDelayStratCanIgnorePSOPrioBoost = false;
-	static FAutoConsoleVariableRef CVarDefaultMaterialDelayStratCanIgnorePSOPrioBoost(
-		TEXT("r.psoprecache.DefaultMaterialDelayStratCanIgnorePSOPrioBoost"),
-		bDefaultMaterialDelayStratCanIgnorePSOPrioBoost,
-		TEXT("false: PSO precache requests are boosted during proxy create. (default) \n")
-		TEXT("true: When r.PSOPrecache.ProxyCreationDelayStrategy and r.PSOPrecache.DrawnComponentBoostStrategy are in use, priority boost during proxy create will be ignored."));
-}
-#endif
-
-void UPrimitiveComponent::RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents)
+void UPrimitiveComponent::SetMaterialPSOPrecacheData(TArray<FMaterialPSOPrecacheRequestID>& MaterialPSOPrecacheRequestIDs, const FGraphEventArray& PSOPrecacheCompileEvents)
 {
 #if UE_WITH_PSO_PRECACHING
-	// If the proxy creation strategy relies on knowing when the precached PSO has been compiled,
-	// schedule a task to mark the render state dirty when all PSOs are compiled so the proxy gets recreated.
-	if (UsePSOPrecacheRenderProxyDelay() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	auto Callback = [this]()
 	{
-		LatestPSOPrecacheJobSet++;
-		if(!PSOPrecacheCompileEvents.IsEmpty())
+		if (GetWorld())
 		{
-			TGraphTask<FPSOPrecacheFinishedTask>::CreateTask(&PSOPrecacheCompileEvents).ConstructAndDispatchWhenReady(this, LatestPSOPrecacheJobSet);
+			GetWorld()->AddPrimitiveComponentPSOPrecacheCompleted(this);
 		}
-		else
-		{
-			// No graph events to wait on, the job set can be considered complete.
-			LatestPSOPrecacheJobSetCompleted = LatestPSOPrecacheJobSet;
-		}
-	}
-	bPSOPrecacheCalled = true;
+	};
+	PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents, Callback);
 #endif //UE_WITH_PSO_PRECACHING
 }
 
@@ -5320,44 +5260,6 @@ bool UPrimitiveComponent::UsePSOPrecacheRenderProxyDelay() const
 {
 #if UE_WITH_PSO_PRECACHING
 	return true;
-#else
-	return false;
-#endif
-}
-
-bool UPrimitiveComponent::IsPSOPrecaching() const
-{
-#if UE_WITH_PSO_PRECACHING
-	return LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet;
-#else
-	return false;
-#endif // UE_WITH_PSO_PRECACHING
-}
-
-bool UPrimitiveComponent::ShouldRenderProxyFallbackToDefaultMaterial() const
-{
-#if UE_WITH_PSO_PRECACHING
-	return IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached;
-#else
-	return false;
-#endif // UE_WITH_PSO_PRECACHING
-}
-bool UPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
-{
-#if UE_WITH_PSO_PRECACHING
-	bool bPrecacheStillRunning = IsPSOPrecaching();
-
-	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
-	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
-
-	const bool bIgnoringBoostDueToDefaultMaterialStrat = PrimitiveComponentCVars::bDefaultMaterialDelayStratCanIgnorePSOPrioBoost && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached && ShouldBoostPSOPrecachePriorityOnDraw();
-
-	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority && !bIgnoringBoostDueToDefaultMaterialStrat)
-	{
-		BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
-		PSOPrecacheRequestPriority = NewPSOPrecachePriority;
-	}
-	return bPrecacheStillRunning;
 #else
 	return false;
 #endif

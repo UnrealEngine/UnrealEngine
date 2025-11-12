@@ -2441,7 +2441,7 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 
 		// If PSOs not precached yet then rely on PSOs reuqested by the shared asset itself - this will make sure
 		// those pending requests are boosted if still pending
-		if (!bPSOPrecacheCalled)
+		if (!PSOPrecacheComponentData.IsPSOPrecacheCalled())
 		{
 			PrecacheAssetPSOs(Asset);
 		} 		

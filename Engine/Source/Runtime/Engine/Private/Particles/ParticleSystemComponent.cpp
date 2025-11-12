@@ -324,24 +324,21 @@ void UFXSystemComponent::PrecacheAssetPSOs(UFXSystemAsset* FXSystemAsset)
 	FGraphEventRef GraphEvent = FXSystemAsset->GetPrecachePSOsEvent();
 
 	check(IsInGameThread() || IsInParallelGameThread());
-#if UE_WITH_PSO_PRECACHING
-	MaterialPSOPrecacheRequestIDs.Empty();
-	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
-#endif
+
+	PSOPrecacheComponentData.Reset();
+
 	// The asset will keep the Precache events alive, but these might be over. Avoid delaying scene proxy creation if everything is finished
 	bool bAllEventsDone = GraphEvent == nullptr || GraphEvent->IsComplete();
 
-	FGraphEventArray Events;
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+	FGraphEventArray PSOPrecacheCompileEvents;
 	if (!bAllEventsDone)
 	{
-#if UE_WITH_PSO_PRECACHING
 		MaterialPSOPrecacheRequestIDs.Append(FXSystemAsset->GetMaterialPSOPrecacheRequestIDs());
-#endif
-		Events.Add(GraphEvent);
+		PSOPrecacheCompileEvents.Add(GraphEvent);
 	}
 
-	RequestRecreateRenderStateWhenPSOPrecacheFinished(Events);
-	bPSOPrecacheCalled = true;
+	SetMaterialPSOPrecacheData(MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 #endif // UE_WITH_PSO_PRECACHING
 }
 

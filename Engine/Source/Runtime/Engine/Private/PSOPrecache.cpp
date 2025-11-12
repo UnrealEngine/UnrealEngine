@@ -12,6 +12,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
 #include "PSOPrecacheValidation.h"
+#include "PSOPrecacheComponent.h"
 
 static TAutoConsoleVariable<int32> CVarPrecacheGlobalComputeShaders(
 	TEXT("r.PSOPrecache.GlobalShaders"),
@@ -66,6 +67,13 @@ static FAutoConsoleVariableRef CVarPSOComponentBoostStrategy(
 	TEXT("1 if the component has been rendered then increase the priority of it's PSO precache requests. (this requires r.PSOPrecache.ProxyCreationDelayStrategy == 1.)"),
 	ECVF_ReadOnly
 );
+
+static bool bDefaultMaterialDelayStratCanIgnorePSOPrioBoost = false;
+static FAutoConsoleVariableRef CVarDefaultMaterialDelayStratCanIgnorePSOPrioBoost(
+	TEXT("r.PSOPrecache.DefaultMaterialDelayStratCanIgnorePSOPrioBoost"),
+	bDefaultMaterialDelayStratCanIgnorePSOPrioBoost,
+	TEXT("false: PSO precache requests are boosted during proxy create. (default) \n")
+	TEXT("true: When r.PSOPrecache.ProxyCreationDelayStrategy and r.PSOPrecache.DrawnComponentBoostStrategy are in use, priority boost during proxy create will be ignored."));
 
 int32 GPSOPrecacheMode = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheMode(
@@ -238,4 +246,25 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 	}
 
 	return Results;
+}
+
+bool FPSOPrecacheComponentData::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
+{
+#if UE_WITH_PSO_PRECACHING
+	bool bPrecacheStillRunning = IsPSOPrecaching();
+
+	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
+	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
+
+	const bool bIgnoringBoostDueToDefaultMaterialStrat = bDefaultMaterialDelayStratCanIgnorePSOPrioBoost && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached && ShouldBoostPSOPrecachePriorityOnDraw();
+
+	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority && !bIgnoringBoostDueToDefaultMaterialStrat)
+	{
+		BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
+		PSOPrecacheRequestPriority = NewPSOPrecachePriority;
+	}
+	return bPrecacheStillRunning;
+#else
+	return false;
+#endif
 }

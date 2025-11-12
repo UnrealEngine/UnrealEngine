@@ -872,7 +872,7 @@ void UStaticMeshComponent::OnRegister()
 	if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled())
 	{
 		bool bCanSkipPrecachePSOs = false;
-		if (bPrecachedPSOs && GetWorld() && GetWorld()->IsGameWorld())
+		if (PSOPrecacheComponentData.IsPSOPrecacheCalled() && GetWorld() && GetWorld()->IsGameWorld())
 		{
 			// World transform might have changes causing negative determinant which changes the culling mode
 			const bool bIsLocalToWorldDeterminantNegative = GetRenderMatrix().Determinant() < 0;
