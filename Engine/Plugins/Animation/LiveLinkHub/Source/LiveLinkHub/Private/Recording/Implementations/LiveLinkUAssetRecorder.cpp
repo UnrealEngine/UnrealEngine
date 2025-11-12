@@ -148,6 +148,7 @@ void FLiveLinkUAssetRecorder::SaveFromExistingRecording(const ULiveLinkRecording
 	FLiveLinkUAssetRecordingData InRecordingData = CastChecked<ULiveLinkUAssetRecording>(InRecording)->RecordingData;
 	SaveRecording(MoveTemp(InRecordingData), InRecording->LengthInSeconds, /*bIncrementTake*/ false,
 		InRecording->RecordingPreset, &InRecording->FrameRate, InFilePath);
+
 	CurrentRecording.Reset();
 }
 
@@ -322,33 +323,45 @@ void FLiveLinkUAssetRecorder::SaveRecording(FLiveLinkUAssetRecordingData&& InRec
 
 	// Saving into a new package
 	const FString NewAssetName = FPackageName::GetLongPackageAssetName(PackageName);
-	UPackage* NewPackage = CreatePackage(*PackageName);
+	UPackage* Package = FindPackage(NULL, *PackageName);
+	ULiveLinkUAssetRecording* Recording = nullptr;
 
-	if (TObjectPtr<ULiveLinkUAssetRecording> NewRecording = NewObject<ULiveLinkUAssetRecording>(NewPackage, *NewAssetName, RF_Public | RF_Standalone))
+	if (Package)
 	{
-		NewRecording->InitializeNewRecordingData(MoveTemp(InRecordingData), InRecordingLength);
+		// If the package already exists, then that means that we shouldn't create a new asset, and just overwrite the existing recording.
+		Recording = Cast<ULiveLinkUAssetRecording>(StaticFindObject(ULiveLinkUAssetRecording::StaticClass(), FTopLevelAssetPath(*PackageName, *NewAssetName), EFindObjectFlags::None));
+		check(Recording);
+	}
+	else
+	{
+		Package = CreatePackage(*PackageName);
+		Recording = NewObject<ULiveLinkUAssetRecording>(Package, *NewAssetName, RF_Public | RF_Standalone);
+	}
+
+	if (Recording)
+	{
+		Recording->InitializeNewRecordingData(MoveTemp(InRecordingData), InRecordingLength);
 		// If preset or frame rate provided make sure to set them after initializing new data.
 		if (InPreset)
 		{
 			// Copy the provided preset to our preset. This allows full source names to be preserved if we're saving data from another recording,
 			// such as during an upgrade.
-			UEngine::CopyPropertiesForUnrelatedObjects(InPreset, NewRecording->RecordingPreset);	
+			UEngine::CopyPropertiesForUnrelatedObjects(InPreset, Recording->RecordingPreset);
 		}
 		if (InFrameRate)
 		{
-			NewRecording->FrameRate = *InFrameRate;
+			Recording->FrameRate = *InFrameRate;
 		}
 
-		NewRecording->MarkPackageDirty();
+		Recording->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(Recording);
 
-		FAssetRegistryModule::AssetCreated(NewRecording);
-
-		const TStrongObjectPtr<ULiveLinkUAssetRecording> NewRecordingStrongPtr(NewRecording);
+		const TStrongObjectPtr<ULiveLinkUAssetRecording> NewRecordingStrongPtr(Recording);
 		
 		// Create a task to run on a separate thread for saving all frame data and writing the final UAsset to disk.
 		// We use a container rather than just one task on the chance a save operation is still running when another recording is being saved.
 		FAsyncTask<FLiveLinkSaveRecordingAsyncTask>& AsyncTask = *AsyncSaveTasks.Add(NewRecordingStrongPtr,
-			MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(NewRecording, this));
+			MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(Recording, this));
 		AsyncTask.StartBackgroundTask();
 	}
 

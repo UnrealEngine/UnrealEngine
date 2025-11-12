@@ -99,9 +99,11 @@ public:
 	/** Delegate called when the topology mode changed. */
 	FOnTopologyModeChanged& OnTopologyModeChanged() { return TopologyModeChangedDelegate; }
 
-	/** Save an existing recording as a new file. */
-	void UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording);
-	
+	/** 
+	 * Upgrade a recording and save to a new file or over the existing file.
+	 */
+	void UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording, bool bUpgradeInPlace = false);
+
 	/** Delegate triggered whenever the Live Link Client receives frame data. */
 	FSimpleDelegate& OnFrameReceived() { return OnFrameReceivedDelegate; }
 
@@ -161,7 +163,7 @@ private:
 	void OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& SubjectKey, const FString& PreviousOutboundName, const FString& NewOutboundName) const;
 
 	/** Callback when playback is ready because we are performing an upgrade. */
-	void OnPlaybackReadyForUpgrade();
+	void OnPlaybackReadyForUpgrade(bool bUpgradeInPlace);
 	
 private:
 	/** Implements the logic to manage the clients tabs. */

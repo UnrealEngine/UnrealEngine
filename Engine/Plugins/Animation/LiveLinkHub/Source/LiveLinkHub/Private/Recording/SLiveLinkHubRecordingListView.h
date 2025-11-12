@@ -15,6 +15,7 @@
 #include "LiveLinkHubModule.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "ObjectTools.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkRecording.h"
 #include "UObject/SavePackage.h"
@@ -231,6 +232,7 @@ private:
 			AssetPickerConfig.Filter = MakeAssetFilter();
 			AssetPickerConfig.OnAssetDoubleClicked = FOnAssetSelected::CreateRaw(this, &SLiveLinkHubRecordingListView::OnImportRecording);
 			AssetPickerConfig.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateRaw(this, &SLiveLinkHubRecordingListView::GetAssetContextMenu);
+			AssetPickerConfig.RefreshAssetViewDelegates.Add(&RefreshAssetViewDelegate);
 
 			if (AssetData.IsSet())
 			{
@@ -298,6 +300,42 @@ private:
 						}
 					}),
 					FCanExecuteAction::CreateLambda([] () { return true; })
+				)
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("DeleteRecordingLabel", "Delete"),
+				LOCTEXT("DeleteRecordingTooltip", "Delete the recording"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
+				FUIAction(
+					FExecuteAction::CreateLambda([SelectedAssetObject, this]()
+					{
+						if (SelectedAssetObject.IsValid())
+						{
+							IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+							TArray<FAssetData> Assets;
+							AssetRegistry.GetAssetsByPackageName(*SelectedAssetObject->GetPackage()->GetPathName(), Assets);
+						
+							if (TSharedPtr<FLiveLinkHubPlaybackController> PlaybackController = FLiveLinkHub::Get()->GetPlaybackController())
+							{
+								const TStrongObjectPtr<ULiveLinkRecording> PlaybackRecording = PlaybackController->GetRecording();
+								if (PlaybackRecording.Get() == SelectedAssetObject)
+								{
+									/** Delete asset upon ejection being completed. */
+									PlaybackController->Eject([Assets]() 
+									{
+										ObjectTools::DeleteAssets(Assets, false);
+									});
+								}
+								else
+								{
+									ObjectTools::DeleteAssets(Assets, false);
+								}
+							}
+						}
+					}),
+					FCanExecuteAction::CreateLambda([]() { return true; })
 				)
 			);
 			
@@ -398,6 +436,41 @@ private:
 					FCanExecuteAction::CreateLambda([SelectedAssetObject] () { return SelectedAssetObject.IsValid(); })
 				)
 			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("UpgradeRecordingInPlace", "Upgrade Recording in place"),
+				LOCTEXT("UpgradeRecordingInPlaceTooltip", "Loads the entire recording into memory, converts it to the latest version, and overwrites the recording with the updated version."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
+				FUIAction(
+					FExecuteAction::CreateLambda([SelectedAssetObject, this]()
+					{
+						if (SelectedAssetObject.IsValid())
+						{
+							if (TSharedPtr<FLiveLinkHubPlaybackController> PlaybackController = FLiveLinkHub::Get()->GetPlaybackController())
+							{
+								const TStrongObjectPtr<ULiveLinkRecording> PlaybackRecording = PlaybackController->GetRecording();
+								if (PlaybackRecording.Get() == SelectedAssetObject)
+								{
+									/** Upgrade asset once it's ejection is complete. */
+									PlaybackController->Eject([SelectedAssetObject, this]()
+									{
+										constexpr bool bUpgradeInPlace = true;
+										FLiveLinkHub::Get()->UpgradeAndSaveRecording(CastChecked<ULiveLinkUAssetRecording>(SelectedAssetObject.Get()), bUpgradeInPlace);
+										RefreshAssetViewDelegate.ExecuteIfBound(true);
+									});
+								}
+								else
+								{
+									constexpr bool bUpgradeInPlace = true;
+									FLiveLinkHub::Get()->UpgradeAndSaveRecording(CastChecked<ULiveLinkUAssetRecording>(SelectedAssetObject.Get()), bUpgradeInPlace);
+									RefreshAssetViewDelegate.ExecuteIfBound(true);
+								}
+							}
+						}
+					}),
+					FCanExecuteAction::CreateLambda([SelectedAssetObject]() { return SelectedAssetObject.IsValid(); })
+				)
+			);
 		}
 		MenuBuilder.EndSection();
 
@@ -439,6 +512,8 @@ private:
 	TSharedPtr<SBox> BoxWidget;
 	/** Timer handle used for triggering a rename after duplicating a recording. */
 	FTimerHandle TimerHandle;
+	/** Delegate used to refresh the asset view. */
+	FRefreshAssetViewDelegate RefreshAssetViewDelegate;
 	/** True if there are recording assets that exist. */
 	mutable TOptional<bool> bAssetsAvailableCached;
 };

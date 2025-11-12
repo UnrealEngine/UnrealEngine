@@ -395,9 +395,9 @@ bool FLiveLinkHub::CanSetTopologyMode() const
 	return !OverrideTopologyMode.IsSet();
 }
 
-void FLiveLinkHub::UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording)
+void FLiveLinkHub::UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording, bool bUpgradeInPlace)
 {
-	GetPlaybackController()->OnPlaybackReady().AddSP(this, &FLiveLinkHub::OnPlaybackReadyForUpgrade);
+	GetPlaybackController()->OnPlaybackReady().AddSP(this, &FLiveLinkHub::OnPlaybackReadyForUpgrade, bUpgradeInPlace);
 	GetPlaybackController()->PreparePlayback(InRecording);
 }
 
@@ -557,7 +557,7 @@ void FLiveLinkHub::OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& Subj
 	LiveLinkProvider->RemoveSubject(*PreviousOutboundName);
 }
 
-void FLiveLinkHub::OnPlaybackReadyForUpgrade()
+void FLiveLinkHub::OnPlaybackReadyForUpgrade(bool bUpgradeInPlace)
 {
 	if (!PlaybackController || !RecordingController || !PlaybackController->GetRecording())
 	{
@@ -566,13 +566,16 @@ void FLiveLinkHub::OnPlaybackReadyForUpgrade()
 
 	PlaybackController->OnPlaybackReady().RemoveAll(this);
 
-	// Get the save path before starting the long task.
-	const FString DefaultName = PlaybackController->GetRecording()->GetName() + TEXT("_copy");
-	FString RecordingPath;
-	if (!RecordingController->OpenSaveAsPrompt(RecordingPath, DefaultName))
+	FString RecordingPath = PlaybackController->GetRecording()->GetPackage()->GetPathName();
+	if (!bUpgradeInPlace)
 	{
-		PlaybackController->EjectAndUnload();
-		return;
+		// Get the save path before starting the long task.
+		const FString DefaultName = PlaybackController->GetRecording()->GetName() + TEXT("_copy");
+		if (!RecordingController->OpenSaveAsPrompt(RecordingPath, DefaultName))
+		{
+			PlaybackController->EjectAndUnload();
+			return;
+		}
 	}
 		
 	ULiveLinkUAssetRecording* CurrentRecording = CastChecked<ULiveLinkUAssetRecording>(PlaybackController->GetRecording().Get());
