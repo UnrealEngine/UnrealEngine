@@ -76,6 +76,15 @@ FString FVerseClassProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 	return TEXT("OBJECT");
 }
 
+void FVerseClassProperty::PostDuplicate(const FField& InField)
+{
+	const FVerseClassProperty* Other = static_cast<const FVerseClassProperty*>(&InField);
+	bRequiresCastable = Other->bRequiresCastable;
+	bRequiresConcrete = Other->bRequiresConcrete;
+
+	Super::PostDuplicate(InField);
+}
+
 bool FVerseClassProperty::SameType(const FProperty* Other) const
 {
 	return Super::SameType(Other)
