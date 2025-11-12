@@ -1289,6 +1289,15 @@ bool FVelocityMeshProcessor::CollectPSOInitializersInternal(
 		FVelocityPS> VelocityPassShaders;
 
 	const bool bIsTranslucentClippedDepthPass = (MeshPassType == EMeshPass::TranslucentVelocityClippedDepth);
+			
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+
+	// Only enabled on mobile when any AA mode is enabled
+	EAntiAliasingMethod DefaultAntiAliasingMethod = GetDefaultAntiAliasingMethod(FeatureLevel);
+	if (IsMobilePlatform(ShaderPlatform) && DefaultAntiAliasingMethod == AAM_None)
+	{
+		return false;
+	}
 
 	EVelocityPassMode PassMode = EVelocityPassMode::Velocity_Standard;
 	if (PlatformSupportsOpenXRMotionVectors(GetFeatureLevelShaderPlatform(FeatureLevel)))
@@ -1311,8 +1320,6 @@ bool FVelocityMeshProcessor::CollectPSOInitializersInternal(
 	{
 		return false;
 	}
-
-	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
