@@ -27,6 +27,7 @@ UCrowdFollowingComponent::UCrowdFollowingComponent(const FObjectInitializer& Obj
 	bRotateToVelocity = true;
 	bSuspendCrowdSimulation = false;
 	bEnableSimulationReplanOnResume = true;
+	bIsTraversingLink = false;
 	bRegisteredWithCrowdSimulation = false;
 	bCanCheckMovingTooFar = true;
 	bCanUpdatePathPartInTick = true;
@@ -338,6 +339,9 @@ void UCrowdFollowingComponent::UpdateCachedDirections(const FVector& NewVelocity
 		MoveSegmentDirection = ToCorner.GetSafeNormal();
 	}
 
+	// Cache bTraversingLink
+	bIsTraversingLink = bTraversingLink;
+
 	// CrowdAgentMoveDirection either direction on path or aligned with current velocity
 	const bool bIsNotFalling = (NavMovementInterface == nullptr || !NavMovementInterface->IsFalling());
 	if (bIsNotFalling)
@@ -569,6 +573,19 @@ void UCrowdFollowingComponent::Reset()
 	bCanCheckMovingTooFar = true;
 	bCheckMovementAngle = false;
 	bUpdateDirectMoveVelocity = false;
+	bIsTraversingLink = false;
+}
+
+bool UCrowdFollowingComponent::IsFollowingNavLink() const
+{
+	if (IsCrowdSimulationEnabled())
+	{
+		return bIsTraversingLink;
+	}
+	else
+	{
+		return Super::IsFollowingNavLink();
+	}
 }
 
 bool UCrowdFollowingComponent::UpdateMovementComponent(bool bForce)

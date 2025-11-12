@@ -206,6 +206,8 @@ protected:
 
 	uint8 bEnableSimulationReplanOnResume : 1;
 
+	uint8 bIsTraversingLink: 1;
+
 	TEnumAsByte<ECrowdAvoidanceQuality::Type> AvoidanceQuality;
 	ECrowdSimulationState SimulationState;
 
@@ -231,6 +233,7 @@ protected:
 	AIMODULE_API virtual bool IsOnPath() const override;
 	AIMODULE_API virtual bool UpdateMovementComponent(bool bForce) override;
 	AIMODULE_API virtual void Reset() override;
+	AIMODULE_API virtual bool IsFollowingNavLink() const override;
 	// PathFollowingComponent END
 
 	AIMODULE_API void SwitchToNextPathPart();
