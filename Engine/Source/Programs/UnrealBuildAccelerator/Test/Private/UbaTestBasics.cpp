@@ -2,6 +2,7 @@
 
 #include "UbaBinaryParser.h"
 #include "UbaBinaryReaderWriter.h"
+#include "UbaDefinitions.h"
 #include "UbaFileAccessor.h"
 #include "UbaFileMapping.h"
 #include "UbaPathUtils.h"
@@ -358,7 +359,7 @@ namespace uba
 
 	bool TestOverlappedIO(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
-		if (!Event::IsNative())
+		if (!EventIsNative)
 			return true;
 
 		StringBuffer<> testFileName(rootDir);

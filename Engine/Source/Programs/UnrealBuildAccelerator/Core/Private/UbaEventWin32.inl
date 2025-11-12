@@ -46,6 +46,11 @@ namespace uba
 		{
 			UBA_ASSERT(false);
 		}
+
+		void* GetHandle()
+		{
+			return m_handle;
+		}
 	};
 
 }

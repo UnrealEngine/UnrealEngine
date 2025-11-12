@@ -65,7 +65,7 @@ namespace uba
 	bool FileAccessor::InternalCreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath, bool isMemoryMap)
 	{
 		#if PLATFORM_WINDOWS
-		UBA_ASSERT((flagsAndAttributes & FILE_FLAG_OVERLAPPED) == 0 || Event::IsNative());
+		UBA_ASSERT((flagsAndAttributes & FILE_FLAG_OVERLAPPED) == 0 || EventIsNative);
 		#endif
 
 

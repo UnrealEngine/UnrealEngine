@@ -68,34 +68,14 @@ namespace uba
 
 				// Release semaphore for all waiters... also fine releasing semaphore more than needed since it is a manual reset.
 				for (Waiter* it=m_oldestWaiter; it; it = it->next)
-				{
-					#if PLATFORM_WINDOWS
-					LONG prev = 0;
-					ReleaseSemaphore(m_sem, 1, &prev);
-					#elif PLATFORM_LINUX
-					sem_post(m_sem);
-					#else
-					dispatch_semaphore_signal(m_sem);
-					#endif
-				}
+					Signal();
 			}
 			else
 			{
 				if (m_oldestWaiter)
-				{
-					#if PLATFORM_WINDOWS
-					LONG prev = 0;
-					ReleaseSemaphore(m_sem, 1, &prev);
-					#elif PLATFORM_LINUX
-					sem_post(m_sem);
-					#else
-					dispatch_semaphore_signal(m_sem);
-					#endif
-				}
+					Signal();
 				else
-				{
 					m_triggered = TriggerType_One;
-				}
 			}
 		}
 
@@ -105,16 +85,7 @@ namespace uba
 
 			UBA_ASSERT(!m_oldestWaiter);
 
-			// Drain potential releases
-			#if PLATFORM_WINDOWS
-			while (WaitForSingleObject(m_sem, 0) == WAIT_OBJECT_0)
-			#elif PLATFORM_LINUX
-			while (sem_trywait(m_sem) == 0)
-			#else
-			while (dispatch_semaphore_wait(m_sem, DISPATCH_TIME_NOW) == 0)
-			#endif
-			{				
-			}
+			Drain();
 
 			m_triggered = TriggerType_None;
 		}
@@ -149,36 +120,7 @@ namespace uba
 			// Unlock and wait for semaphore
 			lock.Leave();
 
-		#if PLATFORM_WINDOWS
-			DWORD timeout = INFINITE;
-			if (timeoutMs != ~0u)
-				timeout = DWORD(timeoutMs);
-			
-			DWORD r = WaitForSingleObject(m_sem, timeout);
-			bool timedOut = r != WAIT_OBJECT_0;(void)timedOut;
-		#elif PLATFORM_LINUX
-			if (timeoutMs == ~0u)
-				timeoutMs = 24llu*60*60*1000; // 24hrs
-			u64 timeoutNs = u64(timeoutMs) * 1'000'000;
-			struct timespec now;
-			clock_gettime(CLOCK_REALTIME, &now);
-			u64 absTimeNano = ToNanoSeconds(now) + timeoutNs;
-			auto absTime = ToTimeSpecFromNano<timespec>(absTimeNano);
-			bool timedOut = false;
-			while (sem_timedwait(m_sem, &absTime) == -1)
-			{
-				if (errno == EINTR)
-					continue;
-				UBA_ASSERTF(errno == ETIMEDOUT, "sem_wait failed");
-				timedOut = true;
-				break;
-			}
-		#else
-			if (timeoutMs == ~0u)
-				timeoutMs = 24llu*60*60*1000; // 24hrs
-			dispatch_time_t t = dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeoutMs * 1000000ll);
-			bool timedOut = dispatch_semaphore_wait(m_sem, t) != 0;
-		#endif
+			bool success = Wait(timeoutMs);
 
 			// Take lock and disconnect waiter
 			lock.Enter();
@@ -193,7 +135,70 @@ namespace uba
 			else
 				m_newestWaiter = waiter.prev;
 
-			return !timedOut || m_triggered == TriggerType_All;
+			return success || m_triggered == TriggerType_All;
+		}
+
+		void Signal()
+		{
+			#if PLATFORM_WINDOWS
+			LONG prev = 0;
+			ReleaseSemaphore(m_sem, 1, &prev);
+			#elif PLATFORM_LINUX
+			sem_post(m_sem);
+			#else
+			dispatch_semaphore_signal(m_sem);
+			#endif
+		}
+
+		bool Wait(u64 timeoutMs)
+		{
+			#if PLATFORM_WINDOWS
+			DWORD timeout = INFINITE;
+			if (timeoutMs != ~0u)
+				timeout = DWORD(timeoutMs);
+			
+			DWORD r = WaitForSingleObject(m_sem, timeout);
+			return r == WAIT_OBJECT_0;
+			#elif PLATFORM_LINUX
+			if (timeoutMs == ~0u)
+				timeoutMs = 24llu*60*60*1000; // 24hrs
+			u64 timeoutNs = u64(timeoutMs) * 1'000'000;
+			struct timespec now;
+			clock_gettime(CLOCK_REALTIME, &now);
+			u64 absTimeNano = ToNanoSeconds(now) + timeoutNs;
+			auto absTime = ToTimeSpecFromNano<timespec>(absTimeNano);
+			while (sem_timedwait(m_sem, &absTime) == -1)
+			{
+				if (errno == EINTR)
+					continue;
+				UBA_ASSERTF(errno == ETIMEDOUT, "sem_wait failed");
+				return false;
+			}
+			return true;
+			#else
+			if (timeoutMs == ~0u)
+				timeoutMs = 24llu*60*60*1000; // 24hrs
+			dispatch_time_t t = dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeoutMs * 1000000ll);
+			return dispatch_semaphore_wait(m_sem, t) == 0;
+			#endif
+		}
+
+		void Drain()
+		{
+			#if PLATFORM_WINDOWS
+			while (WaitForSingleObject(m_sem, 0) == WAIT_OBJECT_0)
+			#elif PLATFORM_LINUX
+			while (sem_trywait(m_sem) == 0)
+			#else
+			while (dispatch_semaphore_wait(m_sem, DISPATCH_TIME_NOW) == 0)
+			#endif
+			{				
+			}
+		}
+
+		void* GetHandle()
+		{
+			return nullptr;
 		}
 
 		struct Waiter

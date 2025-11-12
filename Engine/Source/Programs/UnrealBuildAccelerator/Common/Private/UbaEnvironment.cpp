@@ -130,7 +130,7 @@ namespace uba
 	void ElevateCurrentThreadPriority()
 	{
 		#if PLATFORM_WINDOWS
-		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+		//SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 		#endif
 	}
 

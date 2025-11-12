@@ -2,6 +2,7 @@
 
 #include "UbaNetworkBackendTcp.h"
 #include "UbaConfig.h"
+#include "UbaDefinitions.h"
 #include "UbaEnvironment.h"
 #include "UbaEvent.h"
 #include "UbaHash.h"
@@ -255,7 +256,7 @@ namespace uba
 		m_disableNagle = info.disableNagle;
 
 		#if PLATFORM_WINDOWS
-		m_useOverlappedSend = info.useOverlappedSend && Event::IsNative();
+		m_useOverlappedSend = info.useOverlappedSend && EventIsNative;
 		m_iocpWorkerCount = u16(info.iocpWorkerCount);
 		#endif
 

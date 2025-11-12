@@ -2,6 +2,7 @@
 
 #include "UbaStorageClient.h"
 #include "UbaConfig.h"
+#include "UbaDefinitions.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkClient.h"
@@ -583,7 +584,7 @@ namespace uba
 					else
 					{
 						u32 extraFlags = DefaultAttributes();
-						bool useOverlap = !IsRunningWine() && isCompressed == IsCompressed(casKey) && sizeOnDisk > 1024 * 1024 && Event::IsNative();
+						bool useOverlap = !IsRunningWine() && isCompressed == IsCompressed(casKey) && sizeOnDisk > 1024 * 1024 && EventIsNative;
 						if (useOverlap)
 							extraFlags |= FILE_FLAG_OVERLAPPED;
 						if (!destinationFile.CreateWrite(false, extraFlags, sizeOnDisk, m_tempPath.data))
