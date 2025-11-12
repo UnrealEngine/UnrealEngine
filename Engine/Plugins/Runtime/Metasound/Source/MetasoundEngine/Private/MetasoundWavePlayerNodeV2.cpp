@@ -404,13 +404,13 @@ namespace Metasound
 
 		void ExecuteSubblocks()
 		{
-#if !UE_BUILD_SHIPPING
+#if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
 			// hot reload sound
 			if (bIsPlaying && Inputs.WaveAsset->IsSoundWaveValid() && Inputs.WaveAsset->GetSoundWaveProxy()->TryGetLatest())
 			{
 				StartPlaying();
 			}
-#endif // !UE_BUILD_SHIPPING
+#endif // PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
 			
 			// Parse triggers and render audio
 			int32 PlayTrigIndex = 0;
