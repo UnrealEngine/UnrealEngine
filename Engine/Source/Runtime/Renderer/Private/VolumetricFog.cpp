@@ -1128,6 +1128,11 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 			PermutationVector.Set<FDistanceFieldSkyOcclusion>(false);
 		}
 
+		if (!DoesPlatformSupportVirtualShadowMaps(ShaderPlatform))
+		{
+			PermutationVector.Set<FVirtualShadowMap>(false);
+		}
+
 		return PermutationVector;
 	}
 
