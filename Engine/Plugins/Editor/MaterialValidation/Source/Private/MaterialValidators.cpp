@@ -104,7 +104,7 @@ EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_
 	return GetValidationResult();
 }
 
-void UEditorValidator_MaterialPermutation::OnPostAssetValidation(TArray<TSharedRef<FTokenizedMessage>>& OutMessages)
+void UEditorValidator_MaterialPermutation::PostAssetValidation(TArray<TSharedRef<FTokenizedMessage>>& OutMessages)
 {
 	// Now that we have all the touched materials for the changelist we can get the shader delta per base material hierarchy.
 	// We sum these to get the final shader delta to report for validation.

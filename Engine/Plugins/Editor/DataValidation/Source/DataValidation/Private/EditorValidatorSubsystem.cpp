@@ -832,7 +832,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 
 	ForEachEnabledValidator([&](UEditorValidatorBase* Validator)
 	{
-		Validator->OnPostAssetValidation(OutResults.ValidatorMessages);
+		Validator->PostAssetValidation(OutResults.ValidatorMessages);
 		return true;
 	});
 
