@@ -276,19 +276,6 @@ namespace UnrealBuildTool
 			Writer.Write(PreLine + "\n");
 		}
 
-		private int LoadEngineCL()
-		{
-			BuildVersion? Version;
-			if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out Version))
-			{
-				return Version.Changelist;
-			}
-			else
-			{
-				return 0;
-			}
-		}
-
 		public static string LoadEngineDisplayVersion(bool bIgnorePatchVersion = false)
 		{
 			BuildVersion? Version;
@@ -300,11 +287,6 @@ namespace UnrealBuildTool
 			{
 				return "4.0.0";
 			}
-		}
-
-		private int LoadBuiltFromChangelistValue()
-		{
-			return LoadEngineCL();
 		}
 
 		private string LoadEngineAPIVersion()

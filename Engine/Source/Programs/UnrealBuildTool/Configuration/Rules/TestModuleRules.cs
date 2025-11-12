@@ -178,11 +178,13 @@ namespace UnrealBuildTool
 		{
 		}
 
+#pragma warning disable IDE0051 // Remove unused private member - used via reflection, see TestMode.cs
 		/// <summary>
 		/// Generates or updates metadata file for LowLevelTests.xml containing test flags: name, short name, target name, relative binaries path, supported platforms etc.
 		/// Called by RunUBT.bat -Mode=Test -GenerateMetadata
 		/// </summary>
 		private static void UpdateBuildGraphMetadata(Metadata TestMetadata, string ModuleDirectory, string ModuleName, ILogger Log)
+#pragma warning restore IDE0051
 		{
 			string BaseFolder = GetBaseFolder(ModuleDirectory);
 

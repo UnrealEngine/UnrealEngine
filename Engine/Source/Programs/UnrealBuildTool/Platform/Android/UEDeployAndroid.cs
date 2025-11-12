@@ -1820,44 +1820,6 @@ namespace UnrealBuildTool
 			return Proc.ExitCode;
 		}
 
-		private static int RunCommandLineProgramAndReturnResult(string WorkingDirectory, string Command, string Params, ILogger Logger, string? OverrideDesc = null, bool bUseShellExecute = false)
-		{
-			// Process Arguments follow windows conventions in .NET Core
-			// Which means single quotes ' are not considered quotes.
-			// see https://github.com/dotnet/runtime/issues/29857
-			// also see UE-102580
-			// for rules see https://docs.microsoft.com/en-us/cpp/cpp/main-function-command-line-args
-			if (Params.Contains('\''))
-			{
-				Params = Params.Replace("\"", "\\\"");
-				Params = Params.Replace('\'', '\"');
-			}
-
-			if (OverrideDesc == null)
-			{
-				Logger.LogInformation("\nRunning: {Command} {Params}", Command, Params);
-			}
-			else if (!String.IsNullOrEmpty(OverrideDesc))
-			{
-				Logger.LogInformation("{Message}", OverrideDesc);
-				Logger.LogDebug("\nRunning: {Command} {Params}", Command, Params);
-			}
-
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
-			StartInfo.WorkingDirectory = WorkingDirectory;
-			StartInfo.FileName = Command;
-			StartInfo.Arguments = Params;
-			StartInfo.UseShellExecute = bUseShellExecute;
-			StartInfo.WindowStyle = ProcessWindowStyle.Minimized;
-
-			Process Proc = new Process();
-			Proc.StartInfo = StartInfo;
-			Proc.Start();
-			Proc.WaitForExit();
-
-			return Proc.ExitCode;
-		}
-
 		private static void RunCommandLineProgramWithException(string WorkingDirectory, string Command, string Params, ILogger Logger, string? OverrideDesc = null, bool bUseShellExecute = false)
 		{
 			// Process Arguments follow windows conventions in .NET Core

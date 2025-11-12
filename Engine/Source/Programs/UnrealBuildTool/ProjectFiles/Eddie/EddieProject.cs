@@ -53,11 +53,6 @@ namespace UnrealBuildTool
 			return ProjectFilePath.GetFileNameWithoutExtension();
 		}
 
-		private bool IsSourceCode(string Extension)
-		{
-			return Extension == ".c" || Extension == ".cc" || Extension == ".cxx" || Extension == ".cpp" || Extension == ".m" || Extension == ".mm" || Extension == ".cs";
-		}
-
 		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
 		{
 			if (InitFilePath.GetFileName().StartsWith("."))
@@ -103,11 +98,6 @@ namespace UnrealBuildTool
 			}
 
 			return null;
-		}
-
-		private static string ConvertPath(string InPath)
-		{
-			return InPath.Replace("\\", "/");
 		}
 
 		private void ParseSourceFilesIntoGroups()

@@ -1924,18 +1924,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Determines the appropriate encoding for a list of strings: either ASCII or UTF-8.
-		/// If the string length is equivalent to the encoded length, then no non-ASCII characters were present in the string.
-		/// Don't write BOM as it messes with clang when loading response files.
-		/// </summary>
-		/// <param name="Strings">The string to test.</param>
-		/// <returns>Either System.Text.Encoding.ASCII or System.Text.Encoding.UTF8, depending on whether or not the strings contains non-ASCII characters.</returns>
-		private static Encoding GetEncodingForStrings(IEnumerable<string> Strings)
-		{
-			return Strings.Any(S => Encoding.UTF8.GetByteCount(S) != S.Length) ? new UTF8Encoding(false) : Encoding.ASCII;
-		}
-
-		/// <summary>
 		/// Creates a hard link at Path pointing to PathToTarget.
 		/// If that fails, copies the file at PathToTarget to Path if it's different, using Length and LastWriteTimeUtc.
 		/// </summary>

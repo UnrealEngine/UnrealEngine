@@ -81,11 +81,6 @@ namespace UnrealBuildTool
 			IncludeDirectories.Add(FullPath);
 		}
 
-		// For later when moving all this back to MakefileGenerator.cs
-		private void AddDefines(ref List<string> DefinesContent, string define, string value)
-		{
-		}
-
 		private bool WriteQMakePro(ILogger Logger)
 		{
 			// Some more stuff borrowed from Mac side of things.

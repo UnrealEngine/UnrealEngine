@@ -410,11 +410,6 @@ namespace UnrealBuildTool
 			return StringRegistry;
 		}
 
-		private UnrealPlatformGroup(string Name)
-		{
-			Id = GetUniqueStringRegistry().FindOrAddByName(Name);
-		}
-
 		private UnrealPlatformGroup(int InId)
 		{
 			Id = InId;
@@ -4760,17 +4755,6 @@ namespace UnrealBuildTool
 				ScriptFiles.Add(ScriptFile);
 			}
 			return ScriptFiles.ToArray();
-		}
-
-		private static FileReference AddModuleFilenameSuffix(string ModuleName, FileReference FilePath, string Suffix)
-		{
-			int MatchPos = FilePath.FullName.LastIndexOf(ModuleName, StringComparison.InvariantCultureIgnoreCase);
-			if (MatchPos < 0)
-			{
-				throw new BuildException("Failed to find module name \"{0}\" specified on the command line inside of the output filename \"{1}\" to add appendage.", ModuleName, FilePath);
-			}
-			string Appendage = "-" + Suffix;
-			return new FileReference(FilePath.FullName.Insert(MatchPos + ModuleName.Length, Appendage));
 		}
 
 		/// <summary>

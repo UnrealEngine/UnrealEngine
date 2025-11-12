@@ -146,21 +146,6 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private bool IsPlatformInHostGroup(UnrealTargetPlatform Platform)
-		{
-			IEnumerable<UnrealPlatformGroup> Groups = UEBuildPlatform.GetPlatformGroups(BuildHostPlatform.Current.Platform);
-			foreach (UnrealPlatformGroup Group in Groups)
-			{
-				// Desktop includes Linux, Mac and Windows.
-				if (UEBuildPlatform.IsPlatformInGroup(Platform, Group) && Group != UnrealPlatformGroup.Desktop)
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
-
 		private void SerializeTarget(FileReference OutputFile, UEBuildTarget BuildTarget, PlatformProjectGeneratorCollection PlatformProjectGenerators, JsonWriterStyle Minimize, bool bBuildByDefault, ILogger Logger)
 		{
 			DirectoryReference.CreateDirectory(OutputFile.Directory);

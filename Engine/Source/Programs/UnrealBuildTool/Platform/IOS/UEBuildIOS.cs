@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -588,45 +587,6 @@ namespace UnrealBuildTool
 				{
 					SigningCertificate = null;
 					Logger.LogInformation("Failed to parse the mobile provisioning profile.");
-				}
-			}
-		}
-
-		void IPPDataReceivedHandler(object Sender, DataReceivedEventArgs Line, ILogger Logger)
-		{
-			if ((Line != null) && (Line.Data != null))
-			{
-				if (Line.Data.StartsWith("IPP WARNING:"))
-				{
-					// Don't output IPP warnings to the console as they may not be warnings relevant to the build and could cause build failures.
-					Logger.LogDebug("{LineData}", Line.Data);
-				}
-				else
-				{
-					Logger.LogInformation("{LineData}", Line.Data);
-				}
-
-				if (!String.IsNullOrEmpty(SigningCertificate))
-				{
-					if (Line.Data.Contains("CERTIFICATE-") && Line.Data.Contains(SigningCertificate))
-					{
-						bHaveCertificate = true;
-					}
-				}
-				else
-				{
-					int cindex = Line.Data.IndexOf("CERTIFICATE-");
-					int pindex = Line.Data.IndexOf("PROVISION-");
-					if (cindex > -1 && pindex > -1)
-					{
-						cindex += "CERTIFICATE-".Length;
-						SigningCertificate = Line.Data.Substring(cindex, pindex - cindex - 1);
-						pindex += "PROVISION-".Length;
-						if (pindex < Line.Data.Length)
-						{
-							MobileProvisionFile = new FileReference(Line.Data.Substring(pindex));
-						}
-					}
 				}
 			}
 		}

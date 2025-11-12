@@ -1948,31 +1948,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// List of non-redistributable folders
-		/// </summary>
-		private static readonly string[] NoRedistFolders = new string[]
-		{
-			Path.DirectorySeparatorChar + "NoRedist" + Path.DirectorySeparatorChar,
-			Path.DirectorySeparatorChar + "NotForLicensees" + Path.DirectorySeparatorChar,
-			Path.DirectorySeparatorChar + "LimitedAccess" + Path.DirectorySeparatorChar
-		};
-
-		/// <summary>
-		/// Checks if a module is in a non-redistributable folder
-		/// </summary>
-		private static bool IsNoRedistModule(FileReference ModulePath)
-		{
-			foreach (string NoRedistFolderName in NoRedistFolders)
-			{
-				if (ModulePath.FullName.Contains(NoRedistFolderName, StringComparison.InvariantCultureIgnoreCase))
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-
-		/// <summary>
 		/// Finds all target files (filtering by platform)
 		/// </summary>
 		/// <returns>Filtered list of target files</returns>

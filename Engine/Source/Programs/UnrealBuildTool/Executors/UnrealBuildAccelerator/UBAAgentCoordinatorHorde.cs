@@ -17,8 +17,6 @@ using EpicGames.Horde.Server;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
-using EpicGames.OIDC;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -502,33 +500,6 @@ namespace UnrealBuildTool
 				logger.Log(bStrictErrors ? LogLevel.Error : LogLevel.Information, ex, "Unable to create Horde session: {Message}", ex.Message);
 				return (null, ex.Message);
 			}
-		}
-
-		static async Task<string> GetOidcBearerTokenAsync(DirectoryReference? projectDir, string oidcProvider, ILogger logger, CancellationToken cancellationToken = default)
-		{
-			logger.LogInformation("Performing OIDC token refresh...");
-
-			using ITokenStore tokenStore = TokenStoreFactory.CreateTokenStore();
-			IConfiguration providerConfiguration = ProviderConfigurationFactory.ReadConfiguration(Unreal.EngineDirectory.ToDirectoryInfo(), projectDir?.ToDirectoryInfo());
-			OidcTokenManager oidcTokenManager = OidcTokenManager.CreateTokenManager(providerConfiguration, tokenStore, new List<string>() { oidcProvider });
-
-			OidcTokenInfo result;
-			try
-			{
-				result = await oidcTokenManager.GetAccessToken(oidcProvider, cancellationToken);
-			}
-			catch (NotLoggedInException)
-			{
-				result = await oidcTokenManager.LoginAsync(oidcProvider, cancellationToken);
-			}
-
-			if (result.AccessToken == null)
-			{
-				throw new Exception($"Unable to get access token for {oidcProvider}");
-			}
-
-			logger.LogInformation("Received bearer token for {OidcProvider}", oidcProvider);
-			return result.AccessToken;
 		}
 
 		async Task RunWorkerAsync(Worker self, IComputeLease lease, BlobLocator tool, string executable, ILogger logger, UnrealBuildAcceleratorHordeConfig hordeConfig, string agentName, string desc, CancellationToken cancellationToken)

@@ -1731,16 +1731,6 @@ namespace UnrealBuildTool
 			return arch.ToString();
 		}
 
-		/// <summary>
-		/// Determines if a directory contains a valid DIA SDK
-		/// </summary>
-		/// <param name="DiaSdkDir">The directory to check</param>
-		/// <returns>True if it contains a valid DIA SDK</returns>
-		static bool IsValidDiaSdkDir(DirectoryReference DiaSdkDir)
-		{
-			return FileReference.Exists(FileReference.Combine(DiaSdkDir, "bin", "amd64", "msdia140.dll"));
-		}
-
 		[SupportedOSPlatform("windows")]
 		public static bool TryGetWindowsSdkDir(string? DesiredVersion, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir)
 		{

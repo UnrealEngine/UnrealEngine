@@ -29,14 +29,6 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		string GetPathRelativeTo(string BasePath, string ToPath)
-		{
-			Uri path1 = new Uri(BasePath);
-			Uri path2 = new Uri(ToPath);
-			Uri diff = path1.MakeRelativeUri(path2);
-			return diff.ToString();
-		}
-
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
 			bool bSuccess = false;

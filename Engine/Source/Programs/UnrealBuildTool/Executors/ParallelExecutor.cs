@@ -28,9 +28,11 @@ namespace UnrealBuildTool
 		[Obsolete("ParallelExecutor.MaxProcessorCount is deprecated. Please update xml to use BuildConfiguration.MaxParallelActions")]
 #pragma warning disable 0169
 #pragma warning disable CA1823 // Avoid unused private fields - part of the public API
+#pragma warning disable IDE0051 // Remove unused private member
 		private static int MaxProcessorCount;
 #pragma warning restore 0169
 #pragma warning restore CA1823
+#pragma warning restore IDE0051
 
 		/// <summary>
 		/// Processor count multiplier for local execution. Can be below 1 to reserve CPU for other tasks.
