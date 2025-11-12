@@ -81,6 +81,8 @@ struct FSkeletalMeshSkinningData
 	bool IsUsed()const;
 	void ForceDataRefresh();
 
+	TWeakObjectPtr<USkeletalMeshComponent> GetWeakMeshComponent() const { return MeshComp; }
+
 	bool Tick(float InDeltaSeconds, bool bRequirePreskin = true);
 
 	inline void EnterRead()
