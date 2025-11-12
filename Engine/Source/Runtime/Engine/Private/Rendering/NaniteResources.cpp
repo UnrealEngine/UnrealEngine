@@ -35,6 +35,8 @@
 #include "Stats/StatsTrace.h"
 #include "SkinningDefinitions.h"
 #include "MeshCardBuild.h"
+#include "Engine/RendererSettings.h"
+#include "Interfaces/ITargetPlatform.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"
@@ -221,6 +223,20 @@ bool GetSupportsCustomDepthRendering()
 	return GNaniteCustomDepthEnabled != 0;
 }
 
+#if WITH_EDITOR
+
+bool ShouldCookStreamablePagesAsOptional(const ITargetPlatform* TargetPlatform)
+{
+	if (TargetPlatform)
+	{
+		return GetDefault<URendererSettings>()->bNaniteStreamableBulkDataOptional.GetValueForPlatform(*TargetPlatform->IniPlatformName());
+	}
+
+	return false;
+}
+
+#endif
+
 static_assert(sizeof(FPackedCluster) == NANITE_NUM_PACKED_CLUSTER_FLOAT4S * 16, "NANITE_NUM_PACKED_CLUSTER_FLOAT4S out of sync with sizeof(FPackedCluster)");
 
 FArchive& operator<<(FArchive& Ar, FPackedHierarchyNode& Node)
@@ -362,7 +378,23 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	}
 	else
 	{
+	#if WITH_EDITOR
+		const bool bOptional = bCooked && Ar.IsSaving() && ShouldCookStreamablePagesAsOptional(Ar.CookingTarget());
+		const uint32 OriginalBulkDataFlags = StreamablePages.GetBulkDataFlags();
+		if (bOptional)
+		{
+			StreamablePages.SetBulkDataFlags(BULKDATA_OptionalPayload);
+		}
+	#endif
+
 		StreamablePages.Serialize(Ar, Owner, 0);
+		
+	#if WITH_EDITOR
+		if (bOptional)
+		{
+			StreamablePages.ResetBulkDataFlags(OriginalBulkDataFlags);
+		}
+	#endif
 	}
 
 	Ar << RootData;

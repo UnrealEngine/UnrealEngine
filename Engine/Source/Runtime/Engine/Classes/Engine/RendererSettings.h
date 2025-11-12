@@ -1524,6 +1524,11 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 	uint32 bEnableNaniteFoliage : 1;
 
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = Nanite, meta=(		
+		DisplayName="Cook Nanite streamable pages as optional",
+		ToolTip="When true, cooks Nanite streamable bulk data as optional."))
+	FPerPlatformBool bNaniteStreamableBulkDataOptional;
+
 	UPROPERTY(config, EditAnywhere, Category="Mesh Streaming|Skeletal Mesh", meta=(
 		EditCondition = "bMeshStreaming",
 		DisplayName="Stream LODs by default",
