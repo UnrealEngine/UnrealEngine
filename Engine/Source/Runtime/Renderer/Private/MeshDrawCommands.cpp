@@ -1129,7 +1129,7 @@ public:
 				}
 				else
 				{
-					bInverseSorting &= OIT::IsSortedPixelsEnabledForPass(OITPass_SeperateTranslucency);
+					bInverseSorting &= OIT::IsSortedPixelsEnabledForPass(OITPass_SeparateTranslucency);
 				}
 
 				UpdateTranslucentMeshSortKeys(

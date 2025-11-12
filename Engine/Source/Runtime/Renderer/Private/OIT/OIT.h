@@ -17,7 +17,7 @@ enum EOITPassType
 {
 	OITPass_None = 0,
 	OITPass_RegularTranslucency = 1,
-	OITPass_SeperateTranslucency = 2
+	OITPass_SeparateTranslucency = 2
 };
 
 enum class FTriangleSortingOrder

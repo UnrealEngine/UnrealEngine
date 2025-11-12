@@ -1546,7 +1546,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 				? ERenderTargetLoadAction::EClear
 				: ERenderTargetLoadAction::ELoad;
 
-			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeperateTranslucency);
+			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeparateTranslucency);
 
 			const bool bRenderTranslucencyViewInner = OIT::IsSortedPixelsEnabled(View) ? !bIsModulate : true;
 			if (bRenderTranslucencyViewInner)
@@ -1574,7 +1574,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 				}
 			}
 
-			if (OIT::IsSortedPixelsEnabled(View) && !!(OITData.PassType & OITPass_SeperateTranslucency))
+			if (OIT::IsSortedPixelsEnabled(View) && !!(OITData.PassType & OITPass_SeparateTranslucency))
 			{
 				// * If this pass it not modulate (i.e., TranslucencyPass != ETranslucencyPass::TPT_TranslucencyXXXModulate), then: 
 				//   * Either the result is directly composed to the the color target. 
@@ -1728,7 +1728,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			// Simply load as we have already initialized the texture.
 			const ERenderTargetLoadAction SeparateTranslucencyColorLoadAction = ERenderTargetLoadAction::ELoad;
 
-			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeperateTranslucency);
+			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeparateTranslucency);
 
 			RenderTranslucencyViewInner(
 				GraphBuilder,
@@ -1752,7 +1752,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 				TranslucencyPassResources.DepthTexture = SharedDepthTexture;
 			}
 
-			if (OITData.PassType & OITPass_SeperateTranslucency)
+			if (OITData.PassType & OITPass_SeparateTranslucency)
 			{
 				OIT::AddOITComposePass(GraphBuilder, View, OITData, SeparateTranslucencyColorTexture.Target);
 			}
