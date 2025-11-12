@@ -309,10 +309,6 @@ struct FNetTrace
 
 	NETCORE_API static void TraceSubObject(uint32 GameInstanceId, uint64 ParentNetObjectId, uint64 SubObjectNetObjectId);
 
-	NETCORE_API static void SetupInstanceForNetTraceId(uint32 InNetTraceId);
-
-	NETCORE_API static void FinishConnectionTick(const uint32 GameInstanceId);
-
 	static bool constexpr GetNetTraceVerbosityEnabled(const uint32 V) { return (uint32)UE_NET_TRACE_COMPILETIME_VERBOSITY >= V; }
 
 	inline static FNetTraceCollector* GetCollectorAtVerbosity(FNetTraceCollector* Collector, uint32 CollectorVerbosity);
