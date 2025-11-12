@@ -32,6 +32,31 @@ static TAutoConsoleVariable<bool> CVarLoadManagedActorsForCleanup(
 	true,
 	TEXT("When enabled unloaded actors will get loaded before clean up"));
 
+bool FPCGMoveResourceParams::Accepts(const UObject* InObject) const
+{
+	if (!InObject) // Never accept nullptrs
+	{
+		return false;
+	}
+	else if (RequiredTags.IsEmpty()) // Always accept if there are no requirements
+	{
+		return true;
+	}
+	else if (const AActor* Actor = Cast<AActor>(InObject))
+	{
+		return Algo::AllOf(RequiredTags, [Actor](FName Tag) { return Actor->Tags.Contains(Tag); });
+	}
+	else if (const UActorComponent* Component = Cast<UActorComponent>(InObject))
+	{
+		return Algo::AllOf(RequiredTags, [Component](FName Tag) { return Component->ComponentHasTag(Tag); });
+	}
+	else
+	{
+		// Unknown object type, assume we accept it.
+		return true;
+	}
+}
+
 void UPCGManagedResource::PostApplyToComponent()
 {
 	// Nothing - apply to component should already properly remap most of everything we need to do
@@ -267,13 +292,18 @@ bool UPCGManagedActors::MoveResource(const FPCGMoveResourceParams& Params)
 {
 	AActor* TargetActor = Params.GetTarget<AActor>();
 	check(TargetActor);
+	bool bMovedResource = false;
 
-	for (TSoftObjectPtr<AActor>& Actor : GeneratedActorsArray)
+	for(int ActorIndex = GeneratedActorsArray.Num() - 1; ActorIndex >=0; --ActorIndex)
 	{
-		if (!Actor.IsValid())
+		TSoftObjectPtr<AActor> Actor = GeneratedActorsArray[ActorIndex];
+
+		if (!Actor.IsValid() || !Params.Accepts(Actor.Get()))
 		{
 			continue;
 		}
+
+		bMovedResource = true;
 
 		const bool bWasAttached = (Actor->GetAttachParentActor() != nullptr);
 
@@ -283,11 +313,11 @@ bool UPCGManagedActors::MoveResource(const FPCGMoveResourceParams& Params)
 			Actor->SetOwner(nullptr);
 			Actor->AttachToActor(TargetActor, FAttachmentTransformRules::KeepWorldTransform);
 		}
+
+		GeneratedActorsArray.RemoveAtSwap(ActorIndex);
 	}
 
-	GeneratedActorsArray.Empty();
-
-	return true;
+	return bMovedResource;
 }
 
 void UPCGManagedActors::MarkAsUsed()
@@ -688,7 +718,7 @@ bool UPCGManagedComponentBase::MoveResource(const FPCGMoveResourceParams& Params
 	{
 		TSoftObjectPtr<UActorComponent> GeneratedComponent = GeneratedComponents[ComponentIndex];
 
-		if (!GeneratedComponent.IsValid())
+		if (!GeneratedComponent.IsValid() || !Params.Accepts(GeneratedComponent.Get()))
 		{
 			continue;
 		}

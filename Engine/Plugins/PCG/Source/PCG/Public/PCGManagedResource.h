@@ -28,6 +28,7 @@ struct FPCGMoveResourceParams
 	UClass* TemplateTargetClass = nullptr;
 	UObject* Target = nullptr;
 	const UObject* ExpectedPreviousOwner = nullptr;
+	TArray<FName> RequiredTags;
 
 	template<typename ObjectType>
 	TSubclassOf<ObjectType> GetTemplateClass() const
@@ -53,6 +54,8 @@ struct FPCGMoveResourceParams
 	{
 		return Cast<ObjectType>(ExpectedPreviousOwner);
 	}
+
+	bool Accepts(const UObject* InObject) const;
 };
 
 /** 

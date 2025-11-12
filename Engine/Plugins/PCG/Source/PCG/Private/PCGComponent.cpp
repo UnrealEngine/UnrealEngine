@@ -1174,7 +1174,9 @@ AActor* UPCGComponent::ClearPCGLink(const FPCGMoveResourceParams& InParams)
 	{
 		if (bHasMovedResources)
 		{
-			Cleanup(true);
+#if WITH_EDITOR
+			DirtyGenerated(EPCGComponentDirtyFlag::Input, /*bDispatchToLocalComponents=*/true);
+#endif
 		}
 		else
 		{
@@ -1398,28 +1400,43 @@ bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params
 #if WITH_EDITOR
 		Scope.AddResources(this, ManagedResourceContainer.GetConstManagedResourcesNoLock());
 #endif
-		for (TObjectPtr<UPCGManagedResource>& GeneratedResource : ManagedResourceContainer.GetManagedResourcesNoLock())
+		TArray<TSoftObjectPtr<AActor>> TentativeMovedGeneratedActors;
+		TArray<TObjectPtr<UPCGManagedResource>>& ManagedResources = ManagedResourceContainer.GetManagedResourcesNoLock();
+
+		for(int ResourceIndex = ManagedResources.Num() - 1; ResourceIndex >=0; --ResourceIndex)
 		{
+			TObjectPtr<UPCGManagedResource> GeneratedResource = ManagedResources[ResourceIndex];
+			TentativeMovedGeneratedActors.Reset();
+
 			if (GeneratedResource)
 			{
 #if WITH_EDITOR
 				if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(GeneratedResource))
 				{
-					MovedActors.Append(ManagedActors->GetConstGeneratedActors());
+					TentativeMovedGeneratedActors = ManagedActors->GetConstGeneratedActors();
 				}
 #endif
-				GeneratedResource->MoveResource(PotentiallyRetargetedParams);
-				TSet<TSoftObjectPtr<AActor>> Dummy;
-				GeneratedResource->ReleaseIfUnused(Dummy);
-				bHasMovedResources = true;
+				if (GeneratedResource->MoveResource(PotentiallyRetargetedParams))
+				{
+					TSet<TSoftObjectPtr<AActor>> Dummy;
+					GeneratedResource->ReleaseIfUnused(Dummy);
+					bHasMovedResources = true;
+
+#if WITH_EDITOR
+					if (!TentativeMovedGeneratedActors.IsEmpty())
+					{
+						MovedActors.Append(TentativeMovedGeneratedActors);
+					}
+#endif
+
+					ManagedResources.RemoveAtSwap(ResourceIndex);
+				}
 			}
 			else
 			{
 				UE_LOG(LogPCG, Error, TEXT("[UPCGComponent::MoveResourcesToNewActor] Null generated resource encountered on actor \"%s\" and will be skipped."), *Owner->GetFName().ToString());
 			}
 		}
-
-		ManagedResourceContainer.GetManagedResourcesNoLock().Empty();
 	}
 
 	if (CreatedChildActor)
