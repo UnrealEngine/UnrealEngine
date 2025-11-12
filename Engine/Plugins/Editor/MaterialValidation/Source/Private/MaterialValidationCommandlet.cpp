@@ -23,25 +23,15 @@ void UMaterialValidationCommandlet::InitializePackageNames(const TArray<FString>
 	for (FString const& Switch : Switches)
 	{
 		int32 Value;
-		if (FParse::Value(*Switch, TEXT("RemoveMissing="), Value))
+		if (FParse::Value(*Switch, TEXT("UpdateMaterials="), Value))
 		{
-			bRemoveMissingMaterials = Value != 0;
-			UE_LOG(LogMaterialValidation, Log, TEXT("RemoveMissing: %d."), Value);
+			bUpdateMaterials = Value != 0;
+			UE_LOG(LogMaterialValidation, Log, TEXT("UpdateMaterials: %d."), Value);
 		}
-		if (FParse::Value(*Switch, TEXT("AddFromDirectories="), Value))
+		else if (FParse::Value(*Switch, TEXT("UpdatePermutations="), Value))
 		{
-			bAddMaterialsFromDirectories = Value != 0;
-			UE_LOG(LogMaterialValidation, Log, TEXT("AddFromDirectories: %d."), Value);
-		}
-		else if (FParse::Value(*Switch, TEXT("DumpNonApproved="), Value))
-		{
-			bDumpNonApprovedMaterialInstances = Value != 0;
-			UE_LOG(LogMaterialValidation, Log, TEXT("DumpNonApproved: %d."), Value);
-		}
-		else if (FParse::Value(*Switch, TEXT("UpdateApproved="), Value))
-		{
-			bUpdateApprovedMaterialsInstances = Value != 0;
-			UE_LOG(LogMaterialValidation, Log, TEXT("UpdateApproved: %d."), Value);
+			bUpdateMaterialPermutations = Value != 0;
+			UE_LOG(LogMaterialValidation, Log, TEXT("UpdatePermutations: %d."), Value);
 		}
 	}
 
@@ -108,41 +98,22 @@ void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object,
 
 	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet Begin '%s'"), *Group->GetName());
 
-	if (bRemoveMissingMaterials)
+	if (bUpdateMaterials)
 	{
-		UE_LOG(LogMaterialValidation, Display, TEXT("Removing Materials."));
+		UE_LOG(LogMaterialValidation, Display, TEXT("Removing Invalid Materials."));
+		UMaterialValidationLibrary::RemoveInvalidMaterialsFromGroup(Group);
 
-		UMaterialValidationLibrary::RemoveMissingMaterialsFromGroup(Group);
+		UE_LOG(LogMaterialValidation, Display, TEXT("Adding Missing Materials."));
+		UMaterialValidationLibrary::AddMissingMaterialsToGroup(Group);
 	}
 
-	if (bAddMaterialsFromDirectories)
+	if (bUpdateMaterialPermutations)
 	{
-		UE_LOG(LogMaterialValidation, Display, TEXT("Adding Materials."));
-
-		UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(Group);
+		UE_LOG(LogMaterialValidation, Display, TEXT("Updating Material Permutations."));
+		UMaterialValidationLibrary::UpdateMaterialPermutationsInGroup(Group);
 	}
 
-	if (bDumpNonApprovedMaterialInstances)
-	{
-		UE_LOG(LogMaterialValidation, Display, TEXT("Finding Non Approved Material Instances."));
-
-		TArray<UMaterialInstance*> MaterialInstances;
-		UMaterialValidationLibrary::ValidateAllMaterialsInGroup(Group, MaterialInstances);
-
-		for (UMaterialInstance* MaterialInstance : MaterialInstances)
-		{
-			UE_LOG(LogMaterialValidation, Display, TEXT("Found new material instance '%s' in group '%s'"), *MaterialInstance->GetName(), *Group->GetName());
-		}
-	}
-
-	if (bUpdateApprovedMaterialsInstances)
-	{
-		UE_LOG(LogMaterialValidation, Display, TEXT("Updating Approved Material Instances."));
-
-		UMaterialValidationLibrary::UpdateAllMaterialsInGroup(Group);
-	}
-
-	bSavePackage = bSavePackage || bRemoveMissingMaterials || bAddMaterialsFromDirectories || bUpdateApprovedMaterialsInstances;
+	bSavePackage = bSavePackage || bUpdateMaterials || bUpdateMaterialPermutations;
 
 	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet End '%s'"), *Group->GetName());
 }

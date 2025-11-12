@@ -15,12 +15,15 @@ class UEditorValidator_MaterialPermutation : public UEditorValidatorBase
 
 	virtual bool CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const override;
 	virtual EDataValidationResult ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) override;
+	virtual void OnPostAssetValidation(TArray<TSharedRef<FTokenizedMessage>>& OutMessages) override;
 
 private:
-	int32 AccumulatedShaderCount = 0;
-
-	FDelegateHandle OnPostValidationHandle;
-	void OnPostValidation();
+	/** Collected base materials for which to validate the full hierarchy after individual asset validation is complete. */
+	UPROPERTY()
+	TArray<TObjectPtr<class UMaterial>> BaseMaterials;
+	/** Collected individual assets whose changes should be taken into account when doing full hierarchy validation. */
+	UPROPERTY()
+	TArray<TObjectPtr<class UMaterialInterface>> ModifiedObjects;
 };
 
 /** Implementation of UMaterialEditorValidatorBase that applies validation for limiting the addition of material permutations. */

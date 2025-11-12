@@ -19,6 +19,8 @@ struct FMaterialValidationGroupObjectVersion
 		UpdatedPermutationHash,
 		// Refined base material overrides to those that are relevant for shader permutations.
 		UpdatedPermutationHash2,
+		// Added asset data to give more accurate shader count reporting.
+		AddedAssetData,
 
 		// New versions can be added above this line.
 		VersionPlusOne,
@@ -34,12 +36,42 @@ struct FMaterialValidationGroupObjectVersion
 const FGuid FMaterialValidationGroupObjectVersion::GUID(0x0D03FD52, 0xBF174EAE, 0x89C8DE2A, 0x98BF53FE);
 static FDevVersionRegistration GRegisterAtomFrameworkObjectVersion(FMaterialValidationGroupObjectVersion::GUID, FMaterialValidationGroupObjectVersion::LatestVersion, TEXT("MaterialValidationGroup"));
 
+FStaticPermutationProperties::FStaticPermutationProperties()
+	: TwoSided(0)
+	, bIsThinSurface(0)
+	, DitheredLODTransition(0)
+	, bCastDynamicShadowAsMasked(0)
+	, bOutputTranslucentVelocity(0)
+	, bHasPixelAnimation(0)
+	, bEnableTessellation(0)
+	, BlendMode(BLEND_Opaque)
+	, ShadingModel(MSM_DefaultLit)
+	, OpacityMaskClipValue(.333333f)
+	, UsageFlags(0)
+{
+}
+
+FStaticPermutationPropertyOverrideFlags::FStaticPermutationPropertyOverrideFlags()
+	: bOverride_OpacityMaskClipValue(0)
+	, bOverride_BlendMode(0)
+	, bOverride_ShadingModel(0)
+	, bOverride_DitheredLODTransition(0)
+	, bOverride_CastDynamicShadowAsMasked(0)
+	, bOverride_TwoSided(0)
+	, bOverride_bIsThinSurface(0)
+	, bOverride_OutputTranslucentVelocity(0)
+	, bOverride_bHasPixelAnimation(0)
+	, bOverride_bEnableTessellation(0)
+	, Override_UsageFlags(0)
+{
+}
+
 void UMaterialValidationGroup::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FMaterialValidationGroupObjectVersion::GUID);
 
-	if (Ar.IsLoading() && Ar.CustomVer(FMaterialValidationGroupObjectVersion::GUID) < FMaterialValidationGroupObjectVersion::UpdatedPermutationHash2)
+	if (Ar.IsLoading() && Ar.CustomVer(FMaterialValidationGroupObjectVersion::GUID) < FMaterialValidationGroupObjectVersion::AddedAssetData)
 	{
 		// Clear invalidated data.
 		Materials.Reset();
@@ -76,17 +108,13 @@ void UMaterialValidationGroup::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	}
 }
 
-void UMaterialValidationGroup::RemoveMissing()
+void UMaterialValidationGroup::UpdateMaterials()
 {
-	UMaterialValidationLibrary::RemoveMissingMaterialsFromGroup(this);
+	UMaterialValidationLibrary::RemoveInvalidMaterialsFromGroup(this);
+	UMaterialValidationLibrary::AddMissingMaterialsToGroup(this);
 }
 
-void UMaterialValidationGroup::UpdateFromPaths()
+void UMaterialValidationGroup::UpdatePermutations()
 {
-	UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(this);
-}
-
-void UMaterialValidationGroup::Update()
-{
-	UMaterialValidationLibrary::UpdateAllMaterialsInGroup(this);
+	UMaterialValidationLibrary::UpdateMaterialPermutationsInGroup(this);
 }

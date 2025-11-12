@@ -6,29 +6,97 @@
 #include "MaterialValidationAssetData.generated.h"
 
 /** 
+ * Material instance properties that trigger a static permutation. 
+ * This is a selected subset of FMaterialInstanceBasePropertyOverrides and may need updating if anything is added to that struct.
+ */
+USTRUCT()
+struct FStaticPermutationProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 TwoSided : 1;
+	UPROPERTY()
+	uint8 bIsThinSurface : 1;
+	UPROPERTY()
+	uint8 DitheredLODTransition : 1;
+	UPROPERTY()
+	uint8 bCastDynamicShadowAsMasked:1;
+	UPROPERTY()
+	uint8 bOutputTranslucentVelocity : 1;
+	UPROPERTY()
+	uint8 bHasPixelAnimation : 1;
+	UPROPERTY()
+	uint8 bEnableTessellation : 1;
+	UPROPERTY()
+	TEnumAsByte<EBlendMode> BlendMode;
+	UPROPERTY()
+	TEnumAsByte<EMaterialShadingModel> ShadingModel;
+	UPROPERTY()
+	float OpacityMaskClipValue;
+	UPROPERTY()
+	uint32 UsageFlags;
+
+	FStaticPermutationProperties();
+};
+
+/**
+ * Flags that enable override of the properties in FStaticPermutationProperties.
+ * This is a selected subset of FMaterialInstanceBasePropertyOverrides and may need updating if anything is added to that struct.
+ */
+USTRUCT()
+struct FStaticPermutationPropertyOverrideFlags
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 bOverride_OpacityMaskClipValue : 1;
+	UPROPERTY()
+	uint8 bOverride_BlendMode : 1;
+	UPROPERTY()
+	uint8 bOverride_ShadingModel : 1;
+	UPROPERTY()
+	uint8 bOverride_DitheredLODTransition : 1;
+	UPROPERTY()
+	uint8 bOverride_CastDynamicShadowAsMasked : 1;
+	UPROPERTY()
+	uint8 bOverride_TwoSided : 1;
+	UPROPERTY()
+	uint8 bOverride_bIsThinSurface : 1;
+	UPROPERTY()
+	uint8 bOverride_OutputTranslucentVelocity : 1;
+	UPROPERTY()
+	uint8 bOverride_bHasPixelAnimation : 1;
+	UPROPERTY()
+	uint8 bOverride_bEnableTessellation : 1;
+	UPROPERTY()
+	uint32 Override_UsageFlags;
+
+	FStaticPermutationPropertyOverrideFlags();
+};
+
+/** 
  * Extracted data from UMaterial to be used for predicting the shader permutation ID of UMaterial and child UMaterialInstances. 
  * This is intended for storage external to the UMaterial so that we don't need to load it.
  * In future this may be better in the AssetData, but we will need to resave all assets before we can rely on that.
  */
-USTRUCT(MinimalAPI)
+USTRUCT()
 struct FMaterialValidationAssetData_Material
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FMaterialInstanceBasePropertyOverrides BaseProperties;
-	UPROPERTY()
  	TArray<uint32> StaticSwitchValues;
  	UPROPERTY()
  	TArray<uint32> ComponentMaskValues;
 	UPROPERTY()
-	uint32 StaticPropertyLayoutHash;
+	FStaticPermutationProperties StaticProperties;
 	UPROPERTY()
-	uint32 MaterialLayerHash;
+	uint32 StaticPropertyLayoutHash = 0;
 	UPROPERTY()
-	uint32 PermutationHash;
+	uint32 MaterialLayerHash = 0;
 	UPROPERTY()
-	int32 ShaderCount;
+	uint32 PermutationHash = 0;
 };
 
 /**
@@ -36,13 +104,11 @@ struct FMaterialValidationAssetData_Material
  * This is intended for storage external to the UMaterialInstance so that we don't need to load it.
  * In future this may be better in the AssetData, but we will need to resave all assets before we can rely on that.
  */
-USTRUCT(MinimalAPI)
+USTRUCT()
 struct FMaterialValidationAssetData_MaterialInstance
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
-	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides;
  	UPROPERTY()
  	TArray<uint32> StaticSwitchOverrideMask;
  	UPROPERTY()
@@ -52,9 +118,11 @@ struct FMaterialValidationAssetData_MaterialInstance
  	UPROPERTY()
  	TArray<uint32> ComponentMaskOverrideValues;
 	UPROPERTY()
-	uint32 MaterialLayerHash;
+	FStaticPermutationProperties StaticProperties;
 	UPROPERTY()
-	uint32 PermutationHash;
+	FStaticPermutationPropertyOverrideFlags StaticPropertyOverrideFlags;
 	UPROPERTY()
-	int32 ShaderCount;
+	uint32 MaterialLayerHash = 0;
+	UPROPERTY()
+	uint32 PermutationHash = 0;
 };

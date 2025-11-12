@@ -14,13 +14,32 @@ struct FMaterialValidationDesc
 {
 	GENERATED_BODY()
 	
-	/** The approved base material permutation. */
+	/** The asset data for the material. */
 	UPROPERTY()
-	uint32 BaseMaterialHash;
+	FMaterialValidationAssetData_Material AssetData;
 
-	/** Array of currently approved material permutations not including the BaseMaterialHash. */
+	/** The non-default asset datas from all of the material instances in the material hierarchy. */
 	UPROPERTY()
-	TArray<uint32> ApprovedPermutationHashes;
+	TArray<FMaterialValidationAssetData_MaterialInstance> MaterialInstanceAssetDatas;
+
+	/** 
+	 * Map of UMaterialInstance asset paths to MaterialInstanceAssetDatas array index. Value of -1 indicates a default AssetData.
+	 * Paths are FString to avoid references to the actual assets which would need managing on asset delete etc. 
+	 */
+	UPROPERTY()
+	TMap<FString, int32> MaterialInstances;
+
+	/** Array of material permutations not including the one from the base material which is stored in AssetData.PermutationHash. */
+	UPROPERTY()
+	TArray<uint32> PermutationHashes;
+
+	/** Number of shader types on the base material permutation. */
+	UPROPERTY()
+	int32 NumShadersBase;
+
+	/** Total sum of shader types for all permutations found of this material. */
+	UPROPERTY(VisibleAnywhere, Category = Material)
+	int32 NumShadersTotal;
 };
 
 /** Data Asset containing the validation setup for a group of UMaterials. */
@@ -50,23 +69,19 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = Material)
 	TMap<FString, FMaterialValidationDesc> Materials;
 
-	/** Remove all Material assets that cannot be found on disk. */
-	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Remove Missing Materials"))
-	void RemoveMissing();
-
 	/** 
 	 * Add all Material assets found under the material search paths.
-	 * The new material assets will have empty approved permutation lists.
+	 * The new material assets will have empty permutation lists.
 	 */
-	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Update From Material Paths"))
-	void UpdateFromPaths();
+	UFUNCTION(CallInEditor, Category = Actions)
+	void UpdateMaterials();
 
 	/** 
 	 * Update current state of all Materials.
-	 * For each material this will traverse the material instance hierarchy and add all existing permutations to the approved permutation list.
+	 * For each material this will traverse the material instance hierarchy and add all existing permutations to the permutation list.
 	 */
-	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Update Approved Lists"))
-	void Update();
+	UFUNCTION(CallInEditor, Category = Actions)
+	void UpdatePermutations();
 
 protected:
 	virtual void Serialize(FArchive& Ar) override;
