@@ -19,7 +19,7 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Default event name for the IssueTelemetry.
 		/// </summary>
-		public static readonly string DefaultEventName = "State.Issue.Dev";
+		public static readonly string DefaultEventName = "State.Issue";
 
 		/// <summary>
 		/// Default context for the Horde Issue Telemetry.
