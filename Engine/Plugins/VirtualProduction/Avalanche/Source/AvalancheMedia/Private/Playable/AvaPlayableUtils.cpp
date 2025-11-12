@@ -2,6 +2,8 @@
 
 #include "AvaPlayableUtils.h"
 
+#include "Broadcast/AvaBroadcast.h"
+#include "Broadcast/Channel/AvaBroadcastOutputChannel.h"
 #include "Components/PrimitiveComponent.h"
 
 namespace UE::AvaMedia::PlayableUtils
@@ -27,5 +29,31 @@ namespace UE::AvaMedia::PlayableUtils
 				}
 			}
 		}
+	}
+
+	bool HasLocalPlay(const UAvaBroadcast& InBroadcast, FName InChannelName)
+	{
+		const FAvaBroadcastOutputChannel& Channel = InBroadcast.GetCurrentProfile().GetChannel(InChannelName);
+
+		// If there is no broadcast channel defined, like for preview (by default), then this is for local play.
+		if (!Channel.IsValidChannel())
+		{
+			return true;
+		}
+
+		// For non-preview, the commands will be executed locally if the channel has at least one local outputs or no outputs.
+		// The "no outputs" condition is considered valid. Empty channels run locally.
+		if (Channel.HasAnyLocalMediaOutputs() || Channel.GetMediaOutputs().IsEmpty())
+		{
+			return true;
+		}
+		
+		return false;
+	}
+
+	bool HasRemotePlay(const UAvaBroadcast& InBroadcast, FName InChannelName)
+	{
+		const FAvaBroadcastOutputChannel& Channel = InBroadcast.GetCurrentProfile().GetChannel(InChannelName);
+		return Channel.IsValidChannel() && Channel.HasAnyRemoteMediaOutputs();
 	}
 }

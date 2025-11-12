@@ -2,7 +2,9 @@
 
 #include "Rundown/Transition/AvaRundownPageTransition.h"
 
+#include "Broadcast/AvaBroadcast.h"
 #include "Playable/AvaPlayableGroupManager.h"
+#include "Playable/AvaPlayableUtils.h"
 #include "Playable/Transition/AvaPlayableTransition.h"
 #include "Playback/AvaPlaybackManager.h"
 #include "Playback/AvaPlaybackUtils.h"
@@ -91,23 +93,6 @@ namespace UE::AvaMedia::Rundown::PageTransition::Private
 			}
 		}
 		return nullptr;
-	}
-
-	bool HasLocalPlayable(TNotNull<const UAvaRundownPagePlayer*> InPlayer)
-	{
-		// Check if at least one playable is local
-		const int32 NumInstancePlayers = InPlayer->GetNumInstancePlayers();
-		for (int32 InstancePlayerIndex = 0; InstancePlayerIndex < NumInstancePlayers; ++InstancePlayerIndex)
-		{
-			if (const UAvaPlayable* Playable = GetPlayable(InPlayer, InstancePlayerIndex))
-			{
-				if (!Playable->IsRemoteProxy())
-				{
-					return true;
-				}
-			}
-		}
-		return false;
 	}
 }
 
@@ -205,13 +190,19 @@ bool UAvaRundownPageTransition::CanStart(bool& bOutShouldDiscard)
 		// Start loading the RC referenced assets.
 		AsyncAssetLoader = MakeShared<UE::AvaPlayback::Utils::FAsyncAssetLoader>();
 		TSet<FSoftObjectPath> Assets;
+
+		const UAvaBroadcast& Broadcast = UAvaBroadcast::Get();
+
 		for (const TWeakObjectPtr<UAvaRundownPagePlayer>& PlayerWeak : EnterPlayersWeak)
 		{
 			const UAvaRundownPagePlayer* Player = PlayerWeak.Get();
+			if (!Player)
+			{
+				continue;
+			}
 
-			// Only collect references and assets if there is at least one playable that isn't remote.
-			// If all playables are remote, no loading needs to take place locally.
-			if (Player && HasLocalPlayable(Player))
+			// Only collect references and assets to load for player with local output.
+			if (Player->bIsPreview || UE::AvaMedia::PlayableUtils::HasLocalPlay(Broadcast, Player->ChannelFName))
 			{
 				if (const TSharedPtr<const FAvaPlayableRemoteControlValues> Values = GetRemoteControlValues(Player))
 				{

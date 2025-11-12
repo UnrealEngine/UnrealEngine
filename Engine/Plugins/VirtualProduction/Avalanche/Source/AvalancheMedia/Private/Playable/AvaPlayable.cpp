@@ -2,6 +2,7 @@
 
 #include "Playable/AvaPlayable.h"
 
+#include "AvaPlayableUtils.h"
 #include "AvaSequence.h"
 #include "AvaSequencePlayer.h"
 #include "Broadcast/AvaBroadcast.h"
@@ -53,32 +54,6 @@ static TAutoConsoleVariable<bool> CVarExecuteNonOverlappingRCControllerBehavior(
 
 namespace UE::AvaPlayable::Private
 {
-	bool ShouldCreateLocalPlayable(const FName& InChannelName, const UAvaBroadcast& InBroadcast)
-	{
-		const FAvaBroadcastOutputChannel& Channel = InBroadcast.GetCurrentProfile().GetChannel(InChannelName);
-
-		// If there is no broadcast channel defined, like for preview (by default), then this is a local playable.
-		if (!Channel.IsValidChannel())
-		{
-			return true;
-		}
-
-		// For non-preview, the commands will be executed locally if the channel has at least one local outputs or no outputs.
-		// The "no outputs" condition is considered valid. Empty channels run locally.
-		if (Channel.HasAnyLocalMediaOutputs() || Channel.GetMediaOutputs().IsEmpty())
-		{
-			return true;
-		}
-		
-		return false;
-	}
-
-	bool HasRemoteOutputs(const FName& InChannelName, const UAvaBroadcast& InBroadcast)
-	{
-		const FAvaBroadcastOutputChannel& Channel = InBroadcast.GetCurrentProfile().GetChannel(InChannelName);
-		return Channel.IsValidChannel() && Channel.HasAnyRemoteMediaOutputs();
-	}
-
 	FString GetPrettyPlayableInfo(const UAvaPlayable* InPlayable)
 	{
 		if (InPlayable)
@@ -131,10 +106,10 @@ UAvaPlayable* UAvaPlayable::Create(UObject* InOuter, const FPlayableCreationInfo
 	// - The case of forked local and remote channels will lead to a local playable and a remote proxy playable.
 	//   It would require wrapping the playables in a composite (or facade?) proxy. TODO
 	
-	if (ShouldCreateLocalPlayable(InPlayableInfo.ChannelName, Broadcast))
+	if (UE::AvaMedia::PlayableUtils::HasLocalPlay(Broadcast, InPlayableInfo.ChannelName))
 	{
 		// For the moment, remote outputs will be ignored.
-		if (HasRemoteOutputs(InPlayableInfo.ChannelName, Broadcast))
+		if (UE::AvaMedia::PlayableUtils::HasRemotePlay(Broadcast, InPlayableInfo.ChannelName))
 		{
 			UE_LOG(LogAvaPlayable, Error, TEXT("Forked Channels with both local and remote outputs are not supported in this version. Only local instance will be created."));
 		}
