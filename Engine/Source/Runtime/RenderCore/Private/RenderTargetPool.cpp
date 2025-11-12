@@ -100,9 +100,7 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 #endif
 	}
 
-	const ETextureCreateFlags TexCreateFlags = Desc.Flags;
-	const ERHIAccess AccessInitial = RHIGetDefaultResourceState(TexCreateFlags, false);
-	FRHITextureCreateDesc CreateDesc(Desc, AccessInitial, Name);
+	FRHITextureCreateDesc CreateDesc(Desc, ERHIAccess::SRVMask, Name);
 	const static FLazyName ClassName(TEXT("FPooledRenderTarget"));
 	CreateDesc.SetClassName(ClassName);
 
@@ -114,7 +112,7 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 	PooledRenderTargets.Add(Result);
 	PooledRenderTargetHashes.Add(DescHash);
 
-	if (EnumHasAnyFlags(TexCreateFlags, TexCreate_UAV))
+	if (EnumHasAnyFlags(Desc.Flags, TexCreate_UAV))
 	{
 		if (GRHISupportsUAVFormatAliasing)
 		{
