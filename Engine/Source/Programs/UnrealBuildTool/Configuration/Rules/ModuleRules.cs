@@ -1156,9 +1156,15 @@ namespace UnrealBuildTool
 
         /// <summary>
         /// Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used.
-		/// Modules with the `SupportedTargetTypes` attribute where the `TargetType`'s are only `Editor` or `Program`
-		/// (or both) will be by default disabled for AutoRTFM instrumentation. Otherwise AutoRTFM will by default be
-		/// enabled.
+		/// The default value of this depends on whether any `TargetType` can be deduced for the module.
+		/// It will default to `true` if:
+		/// - The module has `SupportedTargetTypes` specified and `TargetType.Server` is not one of the target types.
+		/// - The module is part of a plugin that is `"Type"`: `"Editor"`.
+		/// - The module is part of a plugin where the module has `"TargetAllowList"` specified and `"Server"` is not
+		///   one of the allowed target types.
+		/// - The module is part of a plugin where the module has `"TargetDenyList"` specified and `"Server"` is one
+		///   of the denied target types.
+		/// Otherwise it will default to `false`.
         /// </summary>
         public bool bDisableAutoRTFMInstrumentation
 		{
@@ -1167,12 +1173,34 @@ namespace UnrealBuildTool
 				if (bDisableAutoRTFMInstrumentationPrivate != null)
 				{
 					return (bool)bDisableAutoRTFMInstrumentationPrivate;
+                }
+
+                IEnumerable<TargetType> supportedTargetTypes = GetType().GetCustomAttributes<SupportedTargetTypesAttribute>().SelectMany(x => x.TargetTypes).Distinct();
+                if (supportedTargetTypes.Any() && !supportedTargetTypes.Any(x => x == TargetType.Server))
+                {
+                    return true;
+                }
+
+                ModuleDescriptor? descriptor = Plugin?.Descriptor.Modules?.FirstOrDefault(x => x.Name == Name);
+
+				switch (descriptor?.Type)
+				{
+					case ModuleHostType.Editor:
+                        return true;
 				}
 
-				// By default disable AutoRTFM for any Modules that do not support Game, Client, or Server
-				IEnumerable<TargetType> supportedTargetTypes = GetType().GetCustomAttributes<SupportedTargetTypesAttribute>().SelectMany(x => x.TargetTypes).Distinct();
-				return supportedTargetTypes.Any() && !supportedTargetTypes.Any(x => x == TargetType.Game || x == TargetType.Client || x == TargetType.Server);
-			}
+                if (descriptor?.TargetAllowList != null && descriptor.TargetAllowList.Any() && !descriptor.TargetAllowList.Any(x => x == TargetType.Server))
+                {
+                    return true;
+                }
+
+                if (descriptor?.TargetDenyList != null && descriptor.TargetDenyList.Any() && descriptor.TargetDenyList.Any(x => x == TargetType.Server))
+                {
+                    return true;
+                }
+
+                return false;
+            }
 			set
 			{
 				bDisableAutoRTFMInstrumentationPrivate = value;
