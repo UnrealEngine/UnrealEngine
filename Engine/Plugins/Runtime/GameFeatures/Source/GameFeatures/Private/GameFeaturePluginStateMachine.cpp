@@ -3238,17 +3238,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 				}
 				else
 				{
-					LoadGFDState = ELoadGFDState::Failed;
-
-					const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-					if (const TOptional<UE::UnifiedError::FError>& Error = GameFeatureDataHandle->GetError())
-					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed with error [%s] for URL %.*s"), *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
-					}
-					else
-					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed without an error for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
-					}
+					// This will set LoadGFDState
+					HandleMissingGameFeatureData();
 				}
 				
 				UpdateStateMachineDeferred();
@@ -3276,6 +3267,44 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		return FGameFeaturePluginState::UseAsyncLoading();
 	}
 
+	UGameFeatureData* CreateTransientGameFeatureData()
+	{
+		return NewObject<UGameFeatureData>(GetTransientPackage(), FName(*StateProperties.PluginName), RF_Transient);
+	}
+
+	void HandleMissingGameFeatureData()
+	{
+		const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+		if (UGameFeaturesSubsystem::Get().GetPolicy().ShouldAllowMissingGameFeatureData(StateProperties.PluginName))
+		{
+			UE_LOG(LogGameFeatures, Log, TEXT("Game Feature Data package not found for URL %.*s. Creating a transient GameFeatureData as a placeholder."), ShortUrl.Len(), ShortUrl.GetData());
+			StateProperties.GameFeatureData = CreateTransientGameFeatureData();
+
+			LoadGFDState = ELoadGFDState::Success;
+		}
+		else
+		{
+			if (GameFeatureDataHandle.IsValid())
+			{
+				if (GameFeatureDataHandle->HasError())
+				{
+					const TOptional<UE::UnifiedError::FError>& Error = GameFeatureDataHandle->GetError();
+					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed with error [%s] for URL %.*s"), *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
+				}
+				else
+				{
+					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed without an error for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
+				}
+			}
+			else
+			{
+				UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data package not found for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
+			}
+
+			LoadGFDState = ELoadGFDState::Failed;
+		}
+	}
+
 	virtual void BeginState() override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Registering_Begin);
@@ -3297,7 +3326,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		// If the plugin contains content then load the GameFeatureData otherwise procedurally create one that is transient.
 		if (!Plugin->GetDescriptor().bCanContainContent)
 		{
-			StateProperties.GameFeatureData = NewObject<UGameFeatureData>(GetTransientPackage(), FName(*StateProperties.PluginName), RF_Transient);
+			StateProperties.GameFeatureData = CreateTransientGameFeatureData();
 			LoadGFDState = ELoadGFDState::Success;
 			return;
 		}
@@ -3347,10 +3376,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			}
 			else
 			{
-				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data package not found for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
-
-				LoadGFDState = ELoadGFDState::Failed;
+				// This will set LoadGFDState
+				HandleMissingGameFeatureData();
 				return;
 			}
 		}
@@ -3387,17 +3414,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			}
 			else
 			{
-				LoadGFDState = ELoadGFDState::Failed;
-
-				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				if (const TOptional<UE::UnifiedError::FError>& Error = GameFeatureDataHandle->GetError())
-				{
-					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed with error [%s] for URL %.*s"), *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
-				}
-				else
-				{
-					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed without an error for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
-				}
+				// This will set LoadGFDState
+				HandleMissingGameFeatureData();
 			}
 		}
 	}
