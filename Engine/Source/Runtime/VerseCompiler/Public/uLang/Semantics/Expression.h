@@ -3431,6 +3431,9 @@ public:
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
 
+    // Determine if code in this package can see definitions in a different package.
+    UE_API bool CanSeePackage(const CAstPackage& DependencyPackage) const;
+
     // Determine if the definition originates from this package or any of our dependencies
     UE_API bool CanSeeDefinition(const CDefinition& Definition) const;
 };

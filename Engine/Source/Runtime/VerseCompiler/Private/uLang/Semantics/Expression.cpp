@@ -1449,6 +1449,22 @@ void CAstPackage::VisitImmediates(SAstVisitor& Visitor) const
     Visitor.VisitImmediate("AllowExperimental", _bAllowExperimental);
 }
 
+bool CAstPackage::CanSeePackage(const CAstPackage& DependencyPackage) const
+{
+    if (&DependencyPackage != this)
+    {
+        if (_VerseScope == EVerseScope::PublicUser && DependencyPackage._VerseScope == EVerseScope::InternalAPI)
+        {
+            return false;
+        }
+        else if (!_Dependencies.Contains(&DependencyPackage))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool CAstPackage::CanSeeDefinition(const CDefinition& Definition) const
 {
     if (Definition.IsBuiltIn())
@@ -1460,7 +1476,7 @@ bool CAstPackage::CanSeeDefinition(const CDefinition& Definition) const
         for (const CModulePart* Part : Module->GetParts())
         {
             const CAstPackage* DefinitionPackage = Part->GetPackage();
-            if (!DefinitionPackage || DefinitionPackage == this || _Dependencies.Contains(DefinitionPackage))
+            if (!DefinitionPackage || CanSeePackage(*DefinitionPackage))
             {
                 return true;
             }
@@ -1470,7 +1486,7 @@ bool CAstPackage::CanSeeDefinition(const CDefinition& Definition) const
     else
     {
         const CAstPackage* DefinitionPackage = Definition._EnclosingScope.GetPackage();
-        return !DefinitionPackage || DefinitionPackage == this || _Dependencies.Contains(DefinitionPackage);
+        return !DefinitionPackage || CanSeePackage(*DefinitionPackage);
     }
 }
 

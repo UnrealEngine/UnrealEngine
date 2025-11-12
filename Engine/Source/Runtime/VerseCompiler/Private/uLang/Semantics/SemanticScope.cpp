@@ -862,25 +862,9 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
             if (Qualifier.IsUnspecified() ||
                 Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
             {
-                if (ContextPackage)
+                if (ContextPackage && !IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program))
                 {
-                    bool bVerseScopeIsInaccessible = false;
-                    if (VerseFN::UploadedAtFNVersion::LimitIdentifierResolutionByPackageScope(
-                            ContextPackage->_UploadedAtFNVersion))
-                    {
-                        if (const CAstPackage* DefinitionPackage = Definition->_EnclosingScope.GetPackage())
-                        {
-                            // NOTE: (yiliang.siew) Prune away defintions that are not in a valid Verse scope context.
-                            // Public packages shouldn't be allowed to find internal definitions.
-                            bVerseScopeIsInaccessible = ContextPackage->_VerseScope == EVerseScope::PublicUser && DefinitionPackage->_VerseScope == EVerseScope::InternalAPI;
-                        }
-                    }
-
-                    if (!IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program) ||
-                        bVerseScopeIsInaccessible)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
