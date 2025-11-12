@@ -168,6 +168,19 @@ int UPCGStaticMeshSpawnerKernel::ComputeThreadCount(const UPCGDataBinding* InBin
 }
 
 #if WITH_EDITOR
+FString UPCGStaticMeshSpawnerKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
+{
+	FString SourceFile;
+	ensure(LoadShaderSourceFile(GetSourceFilePath(), EShaderPlatform::SP_PCD3D_SM5, &SourceFile, nullptr));
+
+	TMap<FString, FStringFormatArg> Defines =
+	{
+		{ TEXT("ProduceOutputPoints"), GetProduceOutputPoints() ? 1 : 0 },
+	};
+
+	return FString::Format(*SourceFile, Defines);
+}
+
 void UPCGStaticMeshSpawnerKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
 {
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
@@ -221,7 +234,10 @@ void UPCGStaticMeshSpawnerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPin
 
 void UPCGStaticMeshSpawnerKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
 {
-	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	if (GetProduceOutputPoints())
+	{
+		OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	}
 }
 
 #if WITH_EDITOR

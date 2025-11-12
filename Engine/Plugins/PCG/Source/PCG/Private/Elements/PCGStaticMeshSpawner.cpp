@@ -76,8 +76,17 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 			CreateParams.NodeInputPinsToWire.Add(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
 		}
 
+		const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+		const bool bProduceOutputPoints = !Node || Node->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
+
+		if (!bProduceOutputPoints)
+		{
+			CreateParams.NodeOutputPinsToWire.Empty();
+		}
+
 		SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGStaticMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 		SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
+		SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
 	}
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.

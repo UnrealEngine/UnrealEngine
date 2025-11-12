@@ -24,6 +24,7 @@ public:
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
 #if WITH_EDITOR
 	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/Plugin/PCG/Private/Elements/PCGStaticMeshSpawner.usf"); }
+	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
 	virtual FString GetEntryPoint() const override { return TEXT("PCGStaticMeshSpawnerCS"); }
 	void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
@@ -36,6 +37,9 @@ public:
 
 	void SetUseRawInstanceCountsBuffer(bool bInUseRawInstanceCountsBuffer) { bUseRawInstanceCountsBuffer = bInUseRawInstanceCountsBuffer; }
 
+	bool GetProduceOutputPoints() const { return bProduceOutputPoints; }
+	void SetProduceOutputPoints(bool bInProduceOutputPoints) { bProduceOutputPoints = bInProduceOutputPoints; }
+
 protected:
 #if WITH_EDITOR
 	virtual bool PerformStaticValidation() override;
@@ -45,4 +49,7 @@ protected:
 	/** Consume the instance counts as a raw buffer instead of an attribute set. */
 	UPROPERTY()
 	bool bUseRawInstanceCountsBuffer = false;
+
+	UPROPERTY()
+	bool bProduceOutputPoints = true;
 };
