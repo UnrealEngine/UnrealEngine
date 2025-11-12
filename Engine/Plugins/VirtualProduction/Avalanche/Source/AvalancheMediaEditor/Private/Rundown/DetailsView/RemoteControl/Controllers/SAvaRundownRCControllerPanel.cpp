@@ -20,17 +20,10 @@
 
 #define LOCTEXT_NAMESPACE "SAvaRundownRCControllerPanel"
 
-const FName SAvaRundownRCControllerPanel::ControllerColumnName = "ControllerColumn";
-const FName SAvaRundownRCControllerPanel::DescriptionColumnName = "DescriptionColumn";
-const FName SAvaRundownRCControllerPanel::ValueColumnName = "ValueColumn";
-
-FAvaRundownRCControllerHeaderRowExtensionDelegate SAvaRundownRCControllerPanel::HeaderRowExtensionDelegate;
-TMap<FName, TArray<FAvaRundownRCControllerTableRowExtensionDelegate>> SAvaRundownRCControllerPanel::TableRowExtensionDelegates;
-
-TArray<FAvaRundownRCControllerTableRowExtensionDelegate>& SAvaRundownRCControllerPanel::GetTableRowExtensionDelegates(FName InExtensionName)
-{
-	return TableRowExtensionDelegates.FindOrAdd(InExtensionName);
-}
+const FLazyName SAvaRundownRCControllerPanel::ControllerColumnName = "ControllerColumn";
+const FLazyName SAvaRundownRCControllerPanel::DescriptionColumnName = "DescriptionColumn";
+const FLazyName SAvaRundownRCControllerPanel::ValueColumnName = "ValueColumn";
+const FLazyName SAvaRundownRCControllerPanel::ExecuteColumnName = "ExecuteColumn";
 
 void SAvaRundownRCControllerPanel::Construct(const FArguments& InArgs, const TSharedPtr<FAvaRundownEditor>& InRundownEditor)
 {
@@ -64,6 +57,24 @@ void SAvaRundownRCControllerPanel::Construct(const FArguments& InArgs, const TSh
 				+ SHeaderRow::Column(ValueColumnName)
 				.DefaultLabel(LOCTEXT("Value", "Value"))
 				.FillWidth(0.7f)
+				+ SHeaderRow::Column(ExecuteColumnName)
+				.DefaultLabel(LOCTEXT("Execute", "Execute"))
+				.ManualWidth(64)
+				.HeaderContent()
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText(LOCTEXT("ExecuteController_Tooltip", "Executes all the controllers' behaviors in this list from top to bottom order, as if their values had been committed."))
+					.ContentPadding(FMargin(4, 0))
+					.OnClicked(this, &SAvaRundownRCControllerPanel::OnExecuteAllControllers)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FAppStyle::Get().GetBrush("Icons.Play"))
+					]
+				]
 			)
 		]
 	];
@@ -425,6 +436,18 @@ void SAvaRundownRCControllerPanel::UpdatePageSummary(bool bInForceUpdate)
 		}
 		Page.UpdatePageSummary(GetRundown(), Presets, bInForceUpdate);
 	}
+}
+
+FReply SAvaRundownRCControllerPanel::OnExecuteAllControllers()
+{
+	for (FAvaRundownRCControllerItemPtr& ControllerItem : ControllerItems)
+	{
+		if (ControllerItem.IsValid())
+		{
+			ControllerItem->ExecuteController();
+		}
+	}
+	return FReply::Handled();
 }
 
 UAvaRundown* SAvaRundownRCControllerPanel::GetRundown() const

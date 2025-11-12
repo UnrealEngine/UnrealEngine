@@ -20,6 +20,9 @@ public:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
 
 protected:
+	EVisibility GetExecuteButtonVisibility() const;
+	FReply OnExecuteController();
+
 	TWeakPtr<const FAvaRundownRCControllerItem> ItemPtrWeak;
 	TWeakPtr<SAvaRundownRCControllerPanel> ControllerPanelWeak;
 };

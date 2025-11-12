@@ -30,7 +30,10 @@ public:
 	FName GetAssetName() const { return AssetName; }
 
 	URCController* GetController() const;
-	
+
+	/** Executes the behaviors of the controller that this item references */
+	void ExecuteController() const;
+
 private:
 	int32 InstanceIndex = 0;
 	int32 DisplayIndex = 0;
@@ -40,5 +43,5 @@ private:
 	FText ToolTipText;
 	FNodeWidgets NodeWidgets;
 
-	TWeakObjectPtr<URCController> Controller;
+	TWeakObjectPtr<URCController> ControllerWeak;
 };

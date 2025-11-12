@@ -44,7 +44,7 @@ FAvaRundownRCControllerItem::FAvaRundownRCControllerItem(int32 InInstanceIndex, 
 {
 	AssetName = InAssetName;
 	InstanceIndex = InInstanceIndex;
-	Controller = InController;
+	ControllerWeak = InController;
 	
 	if (InController)
 	{
@@ -131,7 +131,20 @@ TSharedRef<ITableRow> FAvaRundownRCControllerItem::CreateWidget(TSharedRef<SAvaR
 
 URCController* FAvaRundownRCControllerItem::GetController() const
 {
-	return Controller.Get();
+	return ControllerWeak.Get();
+}
+
+void FAvaRundownRCControllerItem::ExecuteController() const
+{
+	if (URCController* Controller = GetController())
+	{
+		Controller->ExecuteBehaviours();
+
+		if (URemoteControlPreset* Preset = Controller->PresetWeakPtr.Get())
+		{
+			Preset->OnControllerModified().Broadcast(Preset, {Controller->Id});
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

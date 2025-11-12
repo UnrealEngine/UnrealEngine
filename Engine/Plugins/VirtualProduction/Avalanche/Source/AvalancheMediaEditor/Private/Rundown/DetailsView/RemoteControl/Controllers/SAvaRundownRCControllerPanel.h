@@ -27,20 +27,13 @@ template <typename ItemType> class SListView;
 
 using FAvaRundownRCControllerItemPtr = TSharedPtr<FAvaRundownRCControllerItem>;
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FAvaRundownRCControllerHeaderRowExtensionDelegate, TSharedRef<SAvaRundownRCControllerPanel> Panel, 
-	TSharedRef<SHeaderRow>& HeaderRow)
-DECLARE_DELEGATE_ThreeParams(FAvaRundownRCControllerTableRowExtensionDelegate, TSharedRef<SAvaRundownRCControllerPanel> Panel, 
-	TSharedRef<const FAvaRundownRCControllerItem> ItemPtr, TSharedPtr<SWidget>& CurrentWidget)
-
 class SAvaRundownRCControllerPanel : public SCompoundWidget
 {
 public:
-	static const FName ControllerColumnName;
-	static const FName DescriptionColumnName;
-	static const FName ValueColumnName;
-
-	static FAvaRundownRCControllerHeaderRowExtensionDelegate& GetHeaderRowExtensionDelegate() { return HeaderRowExtensionDelegate; }
-	static TArray<FAvaRundownRCControllerTableRowExtensionDelegate>& GetTableRowExtensionDelegates(FName InExtensionName);
+	static const FLazyName ControllerColumnName;
+	static const FLazyName DescriptionColumnName;
+	static const FLazyName ValueColumnName;
+	static const FLazyName ExecuteColumnName;
 
 	SLATE_BEGIN_ARGS(SAvaRundownRCControllerPanel) {}
 	SLATE_END_ARGS()
@@ -58,8 +51,8 @@ public:
 	void UpdatePageSummary(bool bInForceUpdate);
 
 private:
-	static FAvaRundownRCControllerHeaderRowExtensionDelegate HeaderRowExtensionDelegate;
-	static TMap<FName, TArray<FAvaRundownRCControllerTableRowExtensionDelegate>> TableRowExtensionDelegates;
+	/** Executes all the controllers from the items in this panel, in array order */
+	FReply OnExecuteAllControllers();
 
 	void UpdatePropertyRowGenerators(int32 InNumGenerators);
 	
