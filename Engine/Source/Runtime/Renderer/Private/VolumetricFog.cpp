@@ -164,6 +164,20 @@ static TAutoConsoleVariable<float> CVarVolumetricFogLightSoftFading(
 	TEXT("Enabled when >0, controls the soft fading of spot and rect light edges in order to make them appear smoother, resulting in less flickering. A value of 1 is a good starting point and it means that fading will be applied over the size of 1 froxel on the screen."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<float> CVarVolumetricFogGridCenterOffsetFromDepthBuffer(
+	TEXT("r.VolumetricFog.GridCenterOffsetFromDepthBuffer"),
+	0.5f,
+	TEXT("Offset in grid units to move grid center sample out form the depth buffer along the Z direction. -1 means disabled. This reduces sample self intersection with geometry when tracing, and thus reduces flickering in those areas, as well as results in less leaking sometimes. Set to -1 to disable."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarVolumetricFogOffsetThresholdToAcceptDepthBufferOffset(
+	TEXT("r.VolumetricFog.OffsetThresholdToAcceptDepthBufferOffset"),
+	1.0f,
+	TEXT("Offset in grid units to accept a sample to be moved forward in front of the depth buffer. This is to avoid moving all samples behind the depth buffer forward which would affect the lighting of translucent and volumetric at edges of mesh. Default to 1.0 to only allow moving the first layer of froxel intersecting depth."),
+	ECVF_RenderThreadSafe
+);
+
 static const TCHAR* VolumetricFogGlobalPSOCollectorName = TEXT("VolumetricFogGlobalPSOCollector");
 
 int32 GetVolumetricFogGridPixelSize()
@@ -241,6 +255,9 @@ void SetupVolumetricFogIntegrationParameters(
 
 	extern int32 GVolumetricFogHistoryMissSupersampleCount;
 	Out.HistoryMissSuperSampleCount = FMath::Clamp(GVolumetricFogHistoryMissSupersampleCount, 1, 16);
+
+	Out.GridCenterOffsetFromDepthBuffer = CVarVolumetricFogGridCenterOffsetFromDepthBuffer.GetValueOnRenderThread();
+	Out.GridCenterOffsetThresholdToAcceptDepthBufferOffset = CVarVolumetricFogOffsetThresholdToAcceptDepthBufferOffset.GetValueOnRenderThread();
 }
 
 static const uint32 VolumetricFogGridInjectionGroupSize = 4;
@@ -265,7 +282,7 @@ class FVolumetricFogMaterialSetupCS : public FGlobalShader
 
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, Fog)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricFogIntegrationParameters, VolumetricFogParameters)
 
 		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
@@ -313,6 +330,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInjectShadowedLocalLightCommonParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDeferredLightUniformStruct, DeferredLight)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WhiteDummyTexture)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricFogIntegrationParameters, VolumetricFogParameters)
 	SHADER_PARAMETER(float, PhaseG)
 	SHADER_PARAMETER(float, InverseSquaredLightDistanceBiasScale)
@@ -332,6 +350,7 @@ static bool SetupInjectShadowedLocalLightCommonParameters(
 	SetupVolumetricFogIntegrationParameters(OutCommonParameters.VolumetricFogParameters, View, IntegrationData);
 
 	OutCommonParameters.ViewUniformBuffer = View.ViewUniformBuffer;
+	OutCommonParameters.SceneTextures = GetSceneTextureShaderParameters(View);
 	OutCommonParameters.PhaseG = FogInfo.VolumetricFogScatteringDistribution;
 	OutCommonParameters.InverseSquaredLightDistanceBiasScale = GInverseSquaredLightDistanceBiasScale;
 
@@ -465,6 +484,7 @@ class FRayTraceDirectionalLightVolumeShadowMapRGS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricFogIntegrationParameters, VolumetricFogParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutShadowVolumeTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
@@ -550,6 +570,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
+		PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
 		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		PassParameters->LightScatteringSampleJitterMultiplier = GVolumetricFogJitter ? GLightScatteringSampleJitterMultiplier : 0;
@@ -1032,6 +1053,7 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, Fog)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricFogIntegrationParameters, VolumetricFogParameters)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, MegaLightsVolume)
@@ -1635,6 +1657,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 
 			PassParameters->Fog = FogUniformBuffer; 
 			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
 			SetupVolumetricFogIntegrationParameters(PassParameters->VolumetricFogParameters, View, IntegrationData);
 
 			FVolumetricFogMaterialSetupCS::FPermutationDomain PermutationVector;
@@ -1677,6 +1700,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			FVolumetricFogLightScatteringCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumetricFogLightScatteringCS::FParameters>();
 
 			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
 			PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			PassParameters->Fog = FogUniformBuffer;
 			SetupVolumetricFogIntegrationParameters(PassParameters->VolumetricFogParameters, View, IntegrationData);

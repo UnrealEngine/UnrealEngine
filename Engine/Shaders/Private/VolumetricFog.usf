@@ -56,8 +56,12 @@ RWTexture3D<float4> RWVBufferB;
 
 float ComputeDepthFromZSlice(float ZSlice)
 {
-	float SliceDepth = (exp2(ZSlice / VolumetricFog.GridZParams.z) - VolumetricFog.GridZParams.y) / VolumetricFog.GridZParams.x;
-	return SliceDepth;
+	return ComputeDepthFromZSlice(VolumetricFog.GridZParams, ZSlice);
+}
+
+float ComputeZSliceFromDepth(float SliceDepth)
+{
+	return ComputeZSliceFromDepth(VolumetricFog.GridZParams, SliceDepth);
 }
 
 float4x4 UnjitteredClipToTranslatedWorld;    
@@ -79,6 +83,35 @@ float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffse
 {
 	float Unused;
 	return ComputeCellTranslatedWorldPosition(GridCoordinate, CellOffset, Unused);
+}
+
+float GridCenterOffsetFromDepthBuffer;
+float GridCenterOffsetThresholdToAcceptDepthBufferOffset;
+
+// Applying an offset from the depth buffer helps with reducing lighting on fog leaking through walls
+void ApplyDepthConstraintsToOffset(float3 GridCoordinate, inout float3 LocalFrameJitterOffset)
+{
+	if (GridCenterOffsetFromDepthBuffer >= 0.0)
+	{
+		float Unused;
+		float4 GridSampleClip = mul(float4(ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset, Unused), 1), PrimaryView.TranslatedWorldToClip);
+		float3 GridSampleScreen = GridSampleClip.xyz / GridSampleClip.w;
+		float3 GridSampleUVz = float3(GridSampleScreen.xy * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz, GridSampleScreen.z);
+		float GridSampleSceneDepth = CalcSceneDepth(uint2(GridSampleUVz.xy * View.BufferSizeAndInvSize.xy));
+
+		float DepthGridCoordinateWithZOffset = ComputeZSliceFromDepth(GridSampleSceneDepth) - GridCenterOffsetFromDepthBuffer;
+
+		float3 GridCoordinateOffset = float3(GridCoordinate) + LocalFrameJitterOffset;
+		
+		const float DepthToSampleGridOffset = DepthGridCoordinateWithZOffset - GridCoordinateOffset.z; // <0 if samples is in front of the depth buffer
+		if (DepthToSampleGridOffset < 0.0 // Move the sample forward only if the depth buffer grid coordinate is closer,
+			&& (-DepthToSampleGridOffset < GridCenterOffsetThresholdToAcceptDepthBufferOffset) // But only if it is less than N slice away (to not bring all the sample behind forward)
+			)
+		{
+			// If the grid sample is further than the grid z for the depth buffer, adjust the offset 
+			LocalFrameJitterOffset.z += DepthToSampleGridOffset;
+		}
+	}
 }
 
 float3 RaleighScattering()
@@ -128,7 +161,9 @@ void MaterialSetupCS(
 	uint3 GridCoordinate = DispatchThreadId;
 
 	// Center of the voxel
-	float VoxelOffset = .5f;
+	float3 VoxelOffset = .5f;
+
+	ApplyDepthConstraintsToOffset(GridCoordinate, VoxelOffset);
 	 
 	float3 WorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, VoxelOffset) - DFHackToFloat(PrimaryView.PreViewTranslation);
 
@@ -148,14 +183,17 @@ void MaterialSetupCS(
 	float3 AdditionalEmissive = 0.0f;
 
 #if USE_LOCAL_FOG_VOLUMES
-	float CellOffset = .5f;
+	float3 CellOffset = .5f;
+
+	ApplyDepthConstraintsToOffset(GridCoordinate, CellOffset);
+
 	float SceneDepth;
 	const float3 TranslatedWorldPosition			= ComputeCellTranslatedWorldPosition(GridCoordinate, CellOffset, SceneDepth);
-	const float3 BackCellTranslatedWorldPosition	= ComputeCellTranslatedWorldPosition(GridCoordinate, float3(CellOffset, CellOffset, 1.0f), SceneDepth);
+	const float3 BackCellTranslatedWorldPosition	= ComputeCellTranslatedWorldPosition(GridCoordinate, float3(CellOffset.x, CellOffset.y, 1.0f), SceneDepth);
 	const float  DistanceToCellBack					= GetDistanceToCameraFromViewVector(BackCellTranslatedWorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
 	if(DistanceToCellBack > LFVGlobalStartDistance)
 	{
-		const float3 FrontCellTranslatedWorldPosition	= ComputeCellTranslatedWorldPosition(GridCoordinate, float3(CellOffset, CellOffset, 0.0f), SceneDepth);
+		const float3 FrontCellTranslatedWorldPosition	= ComputeCellTranslatedWorldPosition(GridCoordinate, float3(CellOffset.x, CellOffset.y, 0.0f), SceneDepth);
 		const float DistanceToCellFront					= GetDistanceToCameraFromViewVector(FrontCellTranslatedWorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
 
 		float4 VertexClipSpacePosition = mul(float4(TranslatedWorldPosition.xyz, 1), PrimaryView.TranslatedWorldToClip);
@@ -407,7 +445,9 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 		for (uint SampleIndex = 0; SampleIndex < NumSuperSamples; SampleIndex++)
 		{
 			float3 CellOffset = FrameJitterOffsets[SampleIndex].xyz;
-			//float CellOffset = .5f;
+			//float3 CellOffset = .5f;
+
+			ApplyDepthConstraintsToOffset(GridCoordinate, CellOffset);
 
 			float SceneDepth;
 			float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, CellOffset, SceneDepth);
@@ -542,6 +582,8 @@ RAY_TRACING_ENTRY_RAYGEN(InjectShadowedDirectionalLightRGS)
 	uint3 Rand32Bits = Rand4DPCG32(int4(Position.xyz, View.StateFrameIndexMod8 + 8 * SampleIndex)).xyz;
 	float3 Rand3D = (float3(Rand32Bits) / float(uint(0xffffffff))) * 2.0f - 1.0f;
 	float3 CellOffset = FrameJitterOffsets[SampleIndex].xyz + LightScatteringSampleJitterMultiplier * Rand3D;
+
+	ApplyDepthConstraintsToOffset(Position, CellOffset);
 
 	const float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(Position, CellOffset);
 	OutShadowVolumeTexture[Position] = ComputeRayTracedShadowFactor(TranslatedWorldPosition, ForwardLightStruct.DirectionalLightDirection, 1.0e27);
@@ -838,6 +880,8 @@ void LightScatteringCS(
 		float3 Rand3D = (float3(Rand32Bits) / float(uint(0xffffffff))) * 2.0f - 1.0f;
 		float3 CellOffset = FrameJitterOffsets[SampleIndex].xyz + LightScatteringSampleJitterMultiplier * Rand3D;
 		//CellOffset = 0.5f;
+
+		ApplyDepthConstraintsToOffset(GridCoordinate, CellOffset);
 
 		float SceneDepth;
 		float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, CellOffset, SceneDepth);
