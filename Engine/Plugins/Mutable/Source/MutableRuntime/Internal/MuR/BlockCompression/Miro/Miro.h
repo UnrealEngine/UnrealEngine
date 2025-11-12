@@ -149,6 +149,59 @@ namespace miro
 
 }
 
+namespace miro::SubImageCompression
+{
+    using FuncRefType = TFunctionRef<void(miro::FImageSize, miro::FImageSize, miro::FImageSize, const uint8*, uint8*, int32)>;
+	
+#if MIRO_INCLUDE_BC
+    void RGB_To_BC3SubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGBA_To_BC3SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+    void RGB_To_BC1SubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGBA_To_BC1SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+    void RGB_To_BC2SubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGBA_To_BC2SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+    void L_To_BC4SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+    void RGB_To_BC5SubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGBA_To_BC5SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+#endif
+
+#if MIRO_INCLUDE_ASTC
+
+    /** ASTC 4x4 support */
+    void RGBA_To_ASTC4x4RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGB_To_ASTC4x4RGBALSubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+    void RGB_To_ASTC4x4RGBLSubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGBA_To_ASTC4x4RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void L_To_ASTC4x4RGBLSubImage   (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGB_To_ASTC4x4RGLSubImage  (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+    void RGBA_To_ASTC4x4RGLSubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+	/** ASTC 6x6 support */
+	void RGBA_To_ASTC6x6RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGB_To_ASTC6x6RGBALSubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGB_To_ASTC6x6RGBLSubImage  (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGBA_To_ASTC6x6RGBLSubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGB_To_ASTC6x6RGLSubImage   (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGBA_To_ASTC6x6RGLSubImage  (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+	/** ASTC 8x8 support */
+	void RGBA_To_ASTC8x8RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGB_To_ASTC8x8RGBALSubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGB_To_ASTC8x8RGBLSubImage  (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGBA_To_ASTC8x8RGBLSubImage (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGB_To_ASTC8x8RGLSubImage   (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+	void RGBA_To_ASTC8x8RGLSubImage  (FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality);
+
+#endif
+
+}
+
 
 namespace miro::SubImageDecompression
 {

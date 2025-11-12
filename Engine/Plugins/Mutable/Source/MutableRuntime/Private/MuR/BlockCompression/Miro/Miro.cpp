@@ -31,18 +31,16 @@ inline constexpr void miro_check(bool x)
 
 #endif //UE_MIRO_DEBUG
 
-#ifdef _MSC_VER
-#define MIRO_ALIGN __declspec(align(16))
-#else
-#define MIRO_ALIGN __attribute__((aligned(16)))
-#endif
 
-
-union MIRO_ALIGN FMiroPixelBlock4x4
+struct alignas(16) FMiroPixelBlock4x4_4Bytes
 {
-	uint8 bytes[4 * 4 * 4];
+	uint8 Bytes[4 * 4 * 4];
 };
 
+struct alignas(16) FMiroPixelBlock4x4_1Bytes
+{
+	uint8 Bytes[4 * 4];
+};
 
 namespace impl
 {
@@ -7376,7 +7374,7 @@ namespace miro
 				uint8* rowTo = to + 8 * bx * y;
 				for (uint32 x = 0; x < bx; ++x)
 				{
-					FMiroPixelBlock4x4 block;
+					FMiroPixelBlock4x4_4Bytes block;
 
 					int b = 0;
 					for (uint32 j = 0; j < 4; ++j)
@@ -7391,15 +7389,15 @@ namespace miro
 
 							const uint8* pPixelSource = from + 3 * (sx * rj + ri);
 
-							block.bytes[b++] = pPixelSource[0];
-							block.bytes[b++] = pPixelSource[1];
-							block.bytes[b++] = pPixelSource[2];
-							block.bytes[b++] = 255;
+							block.Bytes[b++] = pPixelSource[0];
+							block.Bytes[b++] = pPixelSource[1];
+							block.Bytes[b++] = pPixelSource[2];
+							block.Bytes[b++] = 255;
 						}
 					}
 
 					int32 STBQuality = Quality < 2 ? STB_DXT_NORMAL : STB_DXT_HIGHQUAL;
-					stb::stb_compress_dxt_block(rowTo, block.bytes, 0, STBQuality);
+					stb::stb_compress_dxt_block(rowTo, block.Bytes, 0, STBQuality);
 
 					rowTo += 8;
 				}
@@ -7839,12 +7837,12 @@ namespace miro
 
 				for (uint32 bx = 0; bx < nx; ++bx)
 				{
-					FMiroPixelBlock4x4 block;
+					FMiroPixelBlock4x4_4Bytes block;
 
 					//uint8 const* colourBlock = from + 8;
 					//uint8 const* alphaBlock = from;
 
-					bcdec::bcdec_bc3(rowFrom, block.bytes, 4 * 4);
+					bcdec::bcdec_bc3(rowFrom, block.Bytes, 4 * 4);
 
 					int b = 0;
 					for (int j = 0; j < 4; ++j)
@@ -7855,10 +7853,10 @@ namespace miro
 							{
 								uint8* pPixelDest = to + 4 * (sx * (by * 4 + j) + (bx * 4 + i));
 
-								pPixelDest[0] = block.bytes[b + 0];
-								pPixelDest[1] = block.bytes[b + 1];
-								pPixelDest[2] = block.bytes[b + 2];
-								pPixelDest[3] = block.bytes[b + 3];
+								pPixelDest[0] = block.Bytes[b + 0];
+								pPixelDest[1] = block.Bytes[b + 1];
+								pPixelDest[2] = block.Bytes[b + 2];
+								pPixelDest[3] = block.Bytes[b + 3];
 							}
 
 							b += 4;
@@ -8370,7 +8368,6 @@ namespace miro
 	}
 
 
-	//---------------------------------------------------------------------------------------------
 	template<uint32 BLOCK_SIZE>
 	void Generic_RGBA_to_ASTCRGBL(uint32 sx, uint32 sy, const uint8* from, uint8* to, int32 Quality)
 	{
@@ -9232,6 +9229,857 @@ namespace miro
 #endif // MIRO_INCLUDE_ASTC
 }
 
+namespace miro::SubImageCompression
+{
+
+#if MIRO_INCLUDE_BC
+    void RGB_To_BC1SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		const int32 STBQuality = Quality < 2 ? STB_DXT_NORMAL : STB_DXT_HIGHQUAL;
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				FMiroPixelBlock4x4_4Bytes Block;
+				static_assert(sizeof(Block) == BlockSize*BlockSize*4);
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 3;
+
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[0];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[2];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 3] = 255;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 8;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_dxt_block(DestBlockPtr, Block.Bytes, 0, STBQuality);
+			}
+		}
+	}
+
+    void RGBA_To_BC1SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		const int32 STBQuality = Quality < 2 ? STB_DXT_NORMAL : STB_DXT_HIGHQUAL;
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				FMiroPixelBlock4x4_4Bytes Block;
+				static_assert(sizeof(Block) == BlockSize*BlockSize*4);
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 4;
+
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[0];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[2];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 3] = FromBlockPtr[3];
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 8;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_dxt_block(DestBlockPtr, Block.Bytes, 0, STBQuality);
+			}
+		}
+	}
+
+	void RGB_To_BC2SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* From, uint8* To, int32 Quality)
+	{
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const int32 STBQuality = Quality < 2 ? STB_DXT_NORMAL : STB_DXT_HIGHQUAL;
+		
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				FMiroPixelBlock4x4_4Bytes Block;
+				static_assert(sizeof(Block) == BlockSize*BlockSize*4);
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 3;
+
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[0];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[2];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 3] = 255;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_dxt_block(DestBlockPtr, Block.Bytes, 2, STBQuality);
+			}
+		}
+	}
+
+	void RGBA_To_BC2SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* From, uint8* To, int32 Quality)
+	{
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		const int32 STBQuality = Quality < 2 ? STB_DXT_NORMAL : STB_DXT_HIGHQUAL;
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				FMiroPixelBlock4x4_4Bytes Block;
+				static_assert(sizeof(Block) == BlockSize*BlockSize*4);
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 4;
+
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[0];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[2];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 3] = FromBlockPtr[3];
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_dxt_block(DestBlockPtr, Block.Bytes, 2, STBQuality);
+			}
+		}
+	}
+
+	void RGB_To_BC3SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* From, uint8* To, int32 Quality)
+	{
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const int32 STBQuality = Quality < 2 ? STB_DXT_NORMAL : STB_DXT_HIGHQUAL;
+		
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				FMiroPixelBlock4x4_4Bytes Block;
+				static_assert(sizeof(Block) == BlockSize*BlockSize*4);
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 3;
+
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[0];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[2];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 3] = 255;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_dxt_block(DestBlockPtr, Block.Bytes, 1, STBQuality);
+			}
+		}
+	}
+
+	void RGBA_To_BC3SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* From, uint8* To, int32 Quality)
+	{
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		const int32 STBQuality = Quality < 2 ? STB_DXT_NORMAL : STB_DXT_HIGHQUAL;
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				FMiroPixelBlock4x4_4Bytes Block;
+				static_assert(sizeof(Block) == BlockSize*BlockSize*4);
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 4;
+
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[0];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[2];
+						Block.Bytes[BY * BlockSize * 4 + BX * 4 + 3] = FromBlockPtr[3];
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_dxt_block(DestBlockPtr, Block.Bytes, 1, STBQuality);
+			}
+		}
+	}
+
+	void L_To_BC4SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* From, uint8* To, int32 Quality)
+	{
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				FMiroPixelBlock4x4_1Bytes Block;
+				static_assert(sizeof(Block) == BlockSize*BlockSize);
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 1;
+
+						Block.Bytes[BY * BlockSize * 1 + BX * 1 + 0] = FromBlockPtr[0];
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 8;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_bc4_block(DestBlockPtr, Block.Bytes);
+			}
+		}
+	}
+
+	void RGB_To_BC5SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* From, uint8* To, int32 Quality)
+	{
+		(void)Quality;
+
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+			
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*2];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 3;
+
+						Block[BY * BlockSize * 2 + BX * 2 + 0] = FromBlockPtr[0];
+						Block[BY * BlockSize * 2 + BX * 2 + 1] = FromBlockPtr[1];
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_bc5_block(DestBlockPtr, Block);
+			}
+		}
+	}
+
+	void RGBA_To_BC5SubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* From, uint8* To, int32 Quality)
+	{
+		(void)Quality;
+
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+			
+		constexpr uint32 BlockSize = 4; 
+
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*2];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 4;
+
+						Block[BY * BlockSize * 2 + BX * 2 + 0] = FromBlockPtr[0];
+						Block[BY * BlockSize * 2 + BX * 2 + 1] = FromBlockPtr[1];
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+
+				stb::stb_compress_bc5_block(DestBlockPtr, Block);
+			}
+		}
+	}
+
+#endif // MIRO_INCLUDE_BC
+
+#if MIRO_INCLUDE_ASTC
+	template<uint32 BlockSize>
+	void GenericSubImage_RGB_To_ASTCRGL(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		(void)Quality;
+	
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		constexpr astcrt::PhysicalBlock PhysicalBlockZero = { {0} };
+		
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*4];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 3;
+
+						Block[BY * BlockSize * 4 + BX * 4 + 0] = 0;
+						Block[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 3] = 0;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+				
+				astcrt::PhysicalBlock* DestPhysicalBlock = reinterpret_cast<astcrt::PhysicalBlock*>(DestBlockPtr);
+				*DestPhysicalBlock = PhysicalBlockZero;
+				astcrt::compress_block<BlockSize, BlockSize>((astcrt::unorm8_t*)Block, DestPhysicalBlock);
+			}
+		}
+	}
+
+	template<uint32 BlockSize>
+	void GenericSubImage_RGBA_To_ASTCRGL(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		(void)Quality;
+	
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		constexpr astcrt::PhysicalBlock PhysicalBlockZero = { {0} };
+		
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*4];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 4;
+
+						Block[BY * BlockSize * 4 + BX * 4 + 0] = 0;
+						Block[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 3] = 0;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+				
+				astcrt::PhysicalBlock* DestPhysicalBlock = reinterpret_cast<astcrt::PhysicalBlock*>(DestBlockPtr);
+				*DestPhysicalBlock = PhysicalBlockZero;
+				astcrt::compress_block<BlockSize, BlockSize>((astcrt::unorm8_t*)Block, DestPhysicalBlock);
+			}
+		}
+	}
+
+
+	template<uint32 BlockSize>
+	void GenericSubImage_L_To_ASTCRGBL(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		(void)Quality;
+	
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		constexpr astcrt::PhysicalBlock PhysicalBlockZero = { {0} };
+		
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*4];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 1;
+
+						Block[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 3] = 0;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+				
+				astcrt::PhysicalBlock* DestPhysicalBlock = reinterpret_cast<astcrt::PhysicalBlock*>(DestBlockPtr);
+				*DestPhysicalBlock = PhysicalBlockZero;
+				astcrt::compress_block<BlockSize, BlockSize>((astcrt::unorm8_t*)Block, DestPhysicalBlock);
+			}
+		}
+	}
+
+	template<uint32 BlockSize>
+	void GenericSubImage_RGB_To_ASTCRGBAL(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		(void)Quality;
+	
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		constexpr astcrt::PhysicalBlock PhysicalBlockZero = { {0} };
+		
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*4];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 3;
+
+						Block[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[2];
+						Block[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 3] = 0;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+				
+				astcrt::PhysicalBlock* DestPhysicalBlock = reinterpret_cast<astcrt::PhysicalBlock*>(DestBlockPtr);
+				*DestPhysicalBlock = PhysicalBlockZero;
+				astcrt::compress_block<BlockSize, BlockSize>((astcrt::unorm8_t*)Block, DestPhysicalBlock);
+			}
+		}
+	}
+
+	template<uint32 BlockSize>
+	void GenericSubImage_RGBA_To_ASTCRGBAL(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		(void)Quality;
+	
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		constexpr astcrt::PhysicalBlock PhysicalBlockZero = { {0} };
+		
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*4];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 4;
+
+						Block[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[2];
+						Block[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 3] = FromBlockPtr[3];
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+				
+				astcrt::PhysicalBlock* DestPhysicalBlock = reinterpret_cast<astcrt::PhysicalBlock*>(DestBlockPtr);
+				*DestPhysicalBlock = PhysicalBlockZero;
+				astcrt::compress_block_rgba<BlockSize, BlockSize>((astcrt::unorm8_t*)Block, DestPhysicalBlock);
+			}
+		}
+	}
+
+	template<uint32 BlockSize>
+	void GenericSubImage_RGBA_To_ASTCRGBL(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		(void)Quality;
+	
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		constexpr astcrt::PhysicalBlock PhysicalBlockZero = { {0} };
+		
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*4];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 4;
+
+						Block[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[2];
+						Block[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 3] = 0;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+				
+				astcrt::PhysicalBlock* DestPhysicalBlock = reinterpret_cast<astcrt::PhysicalBlock*>(DestBlockPtr);
+				*DestPhysicalBlock = PhysicalBlockZero;
+				astcrt::compress_block<BlockSize, BlockSize>((astcrt::unorm8_t*)Block, DestPhysicalBlock);
+			}
+		}
+	}
+
+	template<uint32 BlockSize>
+	void GenericSubImage_RGB_To_ASTCRGBL(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		(void)Quality;
+	
+		if (SubSize.X <= 0 || SubSize.Y <= 0)
+		{
+			return;
+		}
+		
+		const uint32 NumBlocksX = FMath::DivideAndRoundUp(uint32(ToSize.X), BlockSize);
+		const uint32 NumSubBlocksX = FMath::DivideAndRoundUp(uint32(SubSize.X), BlockSize);
+		const uint32 NumSubBlocksY = FMath::DivideAndRoundUp(uint32(SubSize.Y), BlockSize);
+
+		constexpr astcrt::PhysicalBlock PhysicalBlockZero = { {0} };
+		
+		for (uint32 BlockY = 0; BlockY < NumSubBlocksY; ++BlockY)
+		{
+			for (uint32 BlockX = 0; BlockX < NumSubBlocksX; ++BlockX)
+			{
+				alignas(4) uint8 Block[BlockSize*BlockSize*4];
+
+				for (uint32 BY = 0; BY < BlockSize; ++BY)
+				{
+					for (uint32 BX = 0; BX < BlockSize; ++BX)
+					{
+						uint32 SrcX = FMath::Min(BlockX * BlockSize + BX, uint32(SubSize.X) - 1);
+						uint32 SrcY = FMath::Min(BlockY * BlockSize + BY, uint32(SubSize.Y) - 1);
+
+						const uint8* FromBlockPtr = From + (SrcY * FromSize.X + SrcX) * 3;
+
+						Block[BY * BlockSize * 4 + BX * 4 + 0] = FromBlockPtr[2];
+						Block[BY * BlockSize * 4 + BX * 4 + 1] = FromBlockPtr[1];
+						Block[BY * BlockSize * 4 + BX * 4 + 2] = FromBlockPtr[0];
+						Block[BY * BlockSize * 4 + BX * 4 + 3] = 0;
+					}
+				}
+
+				constexpr int32 CompressedBlockSize = 16;
+				uint8* DestBlockPtr = To + (BlockY * NumBlocksX + BlockX) * CompressedBlockSize;
+				
+				astcrt::PhysicalBlock* DestPhysicalBlock = reinterpret_cast<astcrt::PhysicalBlock*>(DestBlockPtr);
+				*DestPhysicalBlock = PhysicalBlockZero;
+				astcrt::compress_block<BlockSize, BlockSize>((astcrt::unorm8_t*)Block, DestPhysicalBlock);
+			}
+		}
+	}
+
+
+	void RGBA_To_ASTC4x4RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGBAL<4>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC4x4RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGBAL<4>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC4x4RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGBL<4>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGBA_To_ASTC4x4RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGBL<4>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void L_To_ASTC4x4RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_L_To_ASTCRGBL<4>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC4x4RGLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGL<4>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGBA_To_ASTC4x4RGLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGL<4>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	//---------------------------------------------------------------------------------------------
+	// 6x6
+	//---------------------------------------------------------------------------------------------
+	void RGBA_To_ASTC6x6RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGBAL<6>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC6x6RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGBAL<6>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC6x6RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGBL<6>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGBA_To_ASTC6x6RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGBL<6>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC6x6RGLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGL<6>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGBA_To_ASTC6x6RGLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGL<6>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+
+	//---------------------------------------------------------------------------------------------
+	// 8x8
+	//---------------------------------------------------------------------------------------------
+	void RGBA_To_ASTC8x8RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGBAL<8>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC8x8RGBALSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGBAL<8>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC8x8RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGBL<8>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGBA_To_ASTC8x8RGBLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGBL<8>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGB_To_ASTC8x8RGLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGB_To_ASTCRGL<8>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+	void RGBA_To_ASTC8x8RGLSubImage(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To, int32 Quality)
+	{
+		GenericSubImage_RGBA_To_ASTCRGL<8>(FromSize, ToSize, SubSize, From, To, Quality);
+	}
+
+
+#endif // MIRO_INCLUDE_ASTC
+
+}
+
 namespace miro::SubImageDecompression
 {
 
@@ -9842,12 +10690,12 @@ namespace miro::SubImageDecompression
 
 			for (uint32 bx = 0; bx < NumSubBlocksX; ++bx)
 			{
-				FMiroPixelBlock4x4 Block;
+				FMiroPixelBlock4x4_4Bytes Block;
 
 				//uint8 const* ColourBlock = From + 8;
 				//uint8 const* AlphaBlock = From;
 
-				bcdec::bcdec_bc3(RowFrom, Block.bytes, 4 * 4);
+				bcdec::bcdec_bc3(RowFrom, Block.Bytes, 4 * 4);
 
 				int32 b = 0;
 				for (int32 j = 0; j < 4; ++j)
@@ -9858,10 +10706,10 @@ namespace miro::SubImageDecompression
 						{
 							uint8* pPixelDest = To + 4 * (ToSize.X * (by * 4 + j) + (bx * 4 + i));
 
-							pPixelDest[0] = Block.bytes[b + 0];
-							pPixelDest[1] = Block.bytes[b + 1];
-							pPixelDest[2] = Block.bytes[b + 2];
-							pPixelDest[3] = Block.bytes[b + 3];
+							pPixelDest[0] = Block.Bytes[b + 0];
+							pPixelDest[1] = Block.Bytes[b + 1];
+							pPixelDest[2] = Block.Bytes[b + 2];
+							pPixelDest[3] = Block.Bytes[b + 3];
 						}
 
 						b += 4;

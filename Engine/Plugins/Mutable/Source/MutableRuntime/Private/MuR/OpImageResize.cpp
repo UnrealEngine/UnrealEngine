@@ -3,6 +3,8 @@
 #include "MuR/ImagePrivate.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/ParallelExecutionUtils.h"
+#include "MuR/ImageResizeUtils.h"
+#include "MuR/ImageFormatUtils.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
@@ -706,207 +708,6 @@ namespace UE::Mutable::Private
 
 namespace
 {
-
-	template<uint32 NumChannels>
-	FORCENOINLINE void ImageResizeLinearDownByLessThanTwoSubImageVectorImpl(
-			FVector2f InOneOverScalingFactor, FVector2f InSrcSubPixelOffset,
-			FImageSize DestSize, FImageSize DestSubSize, FImageSize SrcSize, FImageSize SrcSubSize,
-		  	uint8* RESTRICT SubDest, const uint8* RESTRICT SubSrc)
-	{	
-		static_assert(NumChannels > 0 && NumChannels <= 4);
-	
-		// For some reason (probably cache related), doing this copy yields marginally but consistently 
-		// better performance than using the function argument. 
-		const FVector2f OneOverScalingFactor = InOneOverScalingFactor;
-		const FVector2f SrcSubPixelOffset = InSrcSubPixelOffset;
-		
-		check(OneOverScalingFactor.X <= 2.0f && OneOverScalingFactor.Y <= 2.0f && 
-			  OneOverScalingFactor.X >= 1.0f && OneOverScalingFactor.Y >= 1.0f);
-
-		for (uint16 Y = 0; Y < DestSubSize.Y; ++Y)
-		{
-			for (uint16 X = 0; X < DestSubSize.X; ++X)
-			{
-				auto LoadPixel = [](const uint8* Ptr) -> VectorRegister4Float
-				{	
-					alignas(4) uint8 PixelData[4] = {0};
-					if constexpr (NumChannels == 4)
-					{
-						FMemory::Memcpy(&(PixelData[0]), Ptr, 4);
-					}
-					else
-					{
-						for (uint32 C = 0; C < NumChannels; ++C)
-						{
-							PixelData[C] = Ptr[C];
-						}
-					}
-
-					return VectorIntToFloat(MakeVectorRegisterInt(PixelData[0], PixelData[1], PixelData[2], PixelData[3]));
-				};
-				
-				const FVector2f CoordsF = FVector2f(X, Y)*OneOverScalingFactor + SrcSubPixelOffset;
-	
-				const FIntVector2 Coords = FIntVector2(FMath::FloorToInt(CoordsF.X), FMath::FloorToInt(CoordsF.Y));
-				const FIntVector2 CoordsPlusOne = FIntVector2(
-						FMath::Min<int32>(Coords.X + 1, SrcSize.X - 1),
-						FMath::Min<int32>(Coords.Y + 1, SrcSize.Y - 1));
-
-				const VectorRegister4Float Pixel00 = LoadPixel(SubSrc + (Coords.Y*SrcSize.X + Coords.X) * NumChannels);
-				const VectorRegister4Float Pixel10 = LoadPixel(SubSrc + (Coords.Y*SrcSize.X + CoordsPlusOne.X) * NumChannels);
-				const VectorRegister4Float Pixel01 = LoadPixel(SubSrc + (CoordsPlusOne.Y*SrcSize.X + Coords.X) * NumChannels);
-				const VectorRegister4Float Pixel11 = LoadPixel(SubSrc + (CoordsPlusOne.Y*SrcSize.X + CoordsPlusOne.X) * NumChannels);
-
-				const VectorRegister4Float CoordsFVector = MakeVectorRegister(CoordsF.X, CoordsF.Y, 0.0f, 0.0f);
-				const VectorRegister4Float Frac = VectorSubtract(CoordsFVector, VectorFloor(CoordsFVector));
-
-				const VectorRegister4Float FracX = VectorReplicate(Frac, 0);
-				const VectorRegister4Float FracY = VectorReplicate(Frac, 1);
-				
-				VectorRegister4Float Result = VectorMultiplyAdd(FracX, VectorSubtract(Pixel10, Pixel00), Pixel00);
-				Result = VectorMultiplyAdd(
-						FracY,
-						VectorSubtract(VectorMultiplyAdd(FracX, VectorSubtract(Pixel11, Pixel01), Pixel01), Result),
-						Result);
-
-				uint8* Dest = SubDest + (Y*DestSize.X + X)*NumChannels;  
-
-				if constexpr (NumChannels == 4)
-				{
-					VectorStoreByte4(Result, Dest);
-					VectorResetFloatRegisters();
-				}
-				else
-				{
-					alignas(4) uint8 ResultData[4];
-					VectorStoreByte4(Result, ResultData);
-					VectorResetFloatRegisters();
-				
-					for (uint32 C = 0; C < NumChannels; ++C)
-					{
-						Dest[C] = ResultData[C];
-					}
-				}
-			}
-		}
-	}
-
-
-	template<uint32 NumChannels>
-	FORCENOINLINE void ImageResizeLinearDownByLessThanTwoSubImageNonVectorImpl(
-			FVector2f InOneOverScalingFactor, FVector2f InSrcSubPixelOffset,
-			FImageSize DestSize, FImageSize DestSubSize, FImageSize SrcSize, FImageSize SrcSubSize,
-		  	uint8* RESTRICT SubDest, const uint8* RESTRICT SubSrc)
-	{
-		struct alignas(uint64) FPixelData
-		{
-			uint16 Data[4] = {0};
-		};
-
-		static_assert(NumChannels <= 4);
-		
-		// For some reason (probably cache related), doing this copy yields marginally but consistently 
-		// better performance than using the function argument. 
-		const FVector2f OneOverScalingFactor = InOneOverScalingFactor;
-		const FVector2f SrcSubPixelOffset = InSrcSubPixelOffset;
-		
-		check(OneOverScalingFactor.X <= 2.0f && OneOverScalingFactor.Y <= 2.0f && 
-			  OneOverScalingFactor.X >= 1.0f && OneOverScalingFactor.Y >= 1.0f);
-
-		for (uint16 Y = 0; Y < DestSubSize.Y; ++Y)
-		{
-			for (uint16 X = 0; X < DestSubSize.X; ++X)
-			{
-				auto LoadPixel = [](const uint8* Ptr) -> FPixelData
-				{
-					FPixelData Result;
-					if constexpr (NumChannels == 4)
-					{
-						uint32 PackedData;
-						FMemory::Memcpy(&PackedData, Ptr, sizeof(uint32));
-
-						Result.Data[0] = static_cast<uint16>((PackedData >> (8 * 0)) & 0xFF);
-						Result.Data[1] = static_cast<uint16>((PackedData >> (8 * 1)) & 0xFF);
-						Result.Data[2] = static_cast<uint16>((PackedData >> (8 * 2)) & 0xFF);
-						Result.Data[3] = static_cast<uint16>((PackedData >> (8 * 3)) & 0xFF);
-					}
-					else
-					{
-						for (int32 C = 0; C < NumChannels; ++C)
-						{
-							Result.Data[C] = static_cast<uint16>(Ptr[C]);
-						}
-					}
-
-					return Result;
-				};
-				
-				const FVector2f CoordsF = FVector2f(X, Y)*OneOverScalingFactor + SrcSubPixelOffset;
-				
-				using FUint16Vector2 = UE::Math::TIntVector2<uint16>;
-				const FUint16Vector2 FracINorm = FUint16Vector2(FMath::Frac(CoordsF.X) * 255.0f, FMath::Frac(CoordsF.Y) * 255.0f);
-				
-				const FIntVector2 Coords = FIntVector2(FMath::FloorToInt(CoordsF.X), FMath::FloorToInt(CoordsF.Y));
-				const FIntVector2 CoordsPlusOne = FIntVector2(
-						FMath::Min<int32>(Coords.X + 1, SrcSize.X - 1),
-						FMath::Min<int32>(Coords.Y + 1, SrcSize.Y - 1));
-
-				FPixelData PixelData00 = LoadPixel(SubSrc + (Coords.Y*SrcSize.X + Coords.X) * NumChannels);
-				FPixelData PixelData10 = LoadPixel(SubSrc + (Coords.Y*SrcSize.X + CoordsPlusOne.X) * NumChannels);
-				FPixelData PixelData01 = LoadPixel(SubSrc + (CoordsPlusOne.Y*SrcSize.X + Coords.X) * NumChannels);
-				FPixelData PixelData11 = LoadPixel(SubSrc + (CoordsPlusOne.Y*SrcSize.X + CoordsPlusOne.X) * NumChannels);
-				
-				FPixelData Result;
-				for (int32 C = 0; C < NumChannels; ++C)
-				{
-					const uint16 LerpY00 = ((PixelData10.Data[C] * FracINorm.X) + PixelData00.Data[C] * (255 - FracINorm.X)) / 255;
-					const uint16 LerpY01 = ((PixelData11.Data[C] * FracINorm.X) + PixelData01.Data[C] * (255 - FracINorm.X)) / 255;
-					Result.Data[C] = ((LerpY01 * FracINorm.Y) + LerpY00 * (255 - FracINorm.Y)) / 255;
-				}
-
-				uint8* Dest = SubDest + (Y*DestSize.X + X)*NumChannels;  
-
-				if constexpr (NumChannels == 4)
-				{
-					const uint32 PackedPixel = 
-						(static_cast<uint32>((Result.Data[0]) & 0xFF) << (8 * 0)) | 
-						(static_cast<uint32>((Result.Data[1]) & 0xFF) << (8 * 1)) | 
-						(static_cast<uint32>((Result.Data[2]) & 0xFF) << (8 * 2)) | 
-						(static_cast<uint32>((Result.Data[3]) & 0xFF) << (8 * 3));
-
-					FMemory::Memcpy(Dest, &PackedPixel, sizeof(uint32));
-				}
-				else
-				{
-					for (uint32 C = 0; C < NumChannels; ++C)
-					{
-						Dest[C] = static_cast<uint8>(Result.Data[C]);
-					}
-				}
-			}
-		}
-	}
-
-	template<int32 NumChannels, bool bUseVectorImpl>
-	FORCEINLINE void ImageResizeLinearDownByLessThanTwoSubImage(
-			FVector2f OneOverScalingFactor, FVector2f SrcSubPixelOffset,
-			FImageSize DestSize, FImageSize DestSubSize, FImageSize SrcSize, FImageSize SrcSubSize,
-			uint8* RESTRICT SubDest, const uint8* RESTRICT SubSrc)
-	{
-		if constexpr (bUseVectorImpl)
-		{
-			ImageResizeLinearDownByLessThanTwoSubImageVectorImpl<NumChannels>(
-					OneOverScalingFactor, SrcSubPixelOffset,
-					DestSize, DestSubSize, SrcSize, SrcSubSize, SubDest, SubSrc);
-		}
-		else
-		{
-			ImageResizeLinearDownByLessThanTwoSubImageNonVectorImpl<NumChannels>(
-					OneOverScalingFactor, SrcSubPixelOffset,
-					DestSize, DestSubSize, SrcSize, SrcSubSize, SubDest, SubSrc);
-		}
-	}
-
 	template<bool bUseVectorImpl>
 	void ImageResizeLinearDownByLessThanTwo(FImage* Dest, const FImage* InBase)
 	{
@@ -932,38 +733,13 @@ namespace
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ResizeUnCompressed);
 
+			SubImageResize::SubImageResizeFuncType* SubImageResizeFunc = SubImageResize::SelectSubImageResizeFunc(SrcFormat);
+
 			const FVector2f SrcSubPixelOffset = FVector2f(0.0f);
 			// Uncompressed format, resize in one go directly to Dest.
-			switch(SrcFormat)
-			{
-			case EImageFormat::L_UByte:
-			{
-				constexpr int32 NumChannels = 1;
-				ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>(
+			SubImageResizeFunc(
 						OneOverScalingFactor, SrcSubPixelOffset,
 						DestSize, DestSize, SrcSize, SrcSize, DestData, SrcData);
-				break;
-			}
-
-			case EImageFormat::RGB_UByte:
-			{
-				constexpr int32 NumChannels = 3;
-				ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>(
-						OneOverScalingFactor, SrcSubPixelOffset,
-						DestSize, DestSize, SrcSize, SrcSize, DestData, SrcData);
-				break;
-			}
-
-			case EImageFormat::RGBA_UByte:
-			case EImageFormat::BGRA_UByte:
-			{
-				constexpr int32 NumChannels = 4;
-				ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>(
-						OneOverScalingFactor, SrcSubPixelOffset,
-						DestSize, DestSize, SrcSize, SrcSize, DestData, SrcData);
-				break;
-			}
-			}
 		}
 		else if (SrcFormatData.PixelsPerBlockX > 0 && SrcFormatData.PixelsPerBlockY > 0)
 		{
@@ -1012,14 +788,15 @@ namespace
 			StagingMemory.SetNum(PerJobStagingBytes * NumParallelJobs);
 			uint8 * const StagingMemoryData = StagingMemory.GetData();
 
-			miro::SubImageDecompression::FuncRefType DecompressionFunc = SelectDecompressionFunction(DestFormat, SrcFormat);
+			miro::SubImageDecompression::FuncRefType DecompressionFunc = SubImageFormat::SelectDecompressionFunction(DestFormat, SrcFormat);
+			SubImageResize::SubImageResizeFuncType* SubImageResizeFunc = SubImageResize::SelectSubImageResizeFunc(DestFormat);
 
 			ParallelExecutionUtils::InvokeBatchParallelFor(NumParallelJobs, 
 			[
 				NumParallelJobs, NumRowBatchesPerJob, 
 				StagingMemoryData, PerJobStagingBytes, 
 				NumBatches, NumBlocks, PixelsPerBlock, BlockSizeInBytes, DestNumChannels, DecompressionFunc,
-				SrcData, SrcSize, DestData, DestSize, OneOverScalingFactor
+				SubImageResizeFunc, SrcData, SrcSize, DestData, DestSize, OneOverScalingFactor
 			](int32 JobId)
 			{
 				const int32 JobRowBegin = JobId*NumRowBatchesPerJob;
@@ -1081,44 +858,12 @@ namespace
 						const FIntVector2& DestSubOffset = BatchOutBeginInPixels;
 					
 						const uint8* SrcSubData = JobStagingMemoryData;
-						switch(DestNumChannels)
-						{
-						case 1:
-						{
-							constexpr int32 NumChannels = 1;
-						
-							uint8* DestSubData = DestData + (DestSubOffset.Y*DestSize.X + DestSubOffset.X)*NumChannels;
 
-							ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>( 
-									OneOverScalingFactor, SrcSubPixelOffset,
-									DestSize, DestSubSize, DecSize, SrcSubSize, DestSubData, SrcSubData);
-							break;
-						}
+						uint8* DestSubData = DestData + (DestSubOffset.Y*DestSize.X + DestSubOffset.X)*DestNumChannels;
 
-						case 3:
-						{
-							constexpr int32 NumChannels = 3;
-
-							uint8* DestSubData = DestData + (DestSubOffset.Y*DestSize.X + DestSubOffset.X)*NumChannels;
-							
-							ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>( 
-									OneOverScalingFactor, SrcSubPixelOffset,
-									DestSize, DestSubSize, DecSize, SrcSubSize, DestSubData, SrcSubData);
-							break;
-						}
-
-						case 4:
-						{
-							constexpr int32 NumChannels = 4;
-
-							uint8* DestSubData = DestData + (DestSubOffset.Y*DestSize.X + DestSubOffset.X)*NumChannels;
-							
-							ImageResizeLinearDownByLessThanTwoSubImage<NumChannels, bUseVectorImpl>(
-									OneOverScalingFactor, SrcSubPixelOffset,
-									DestSize, DestSubSize, DecSize, SrcSubSize, DestSubData, SrcSubData);
-							break;
-						}
-						}
+						SubImageResizeFunc( 
+								OneOverScalingFactor, SrcSubPixelOffset,
+								DestSize, DestSubSize, DecSize, SrcSubSize, DestSubData, SrcSubData);
 					}
 				}
 			});

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuR/ImagePrivate.h"
+#include "MuR/ImageFormatUtils.h"
 #include "MuR/SystemPrivate.h"
-#include "Async/ParallelFor.h"
+#include "MuR/ParallelExecutionUtils.h"
 #include "HAL/UnrealMemory.h"
+
 
 namespace
 {
@@ -259,15 +261,15 @@ namespace OpImageMipmapInternal
 		StagingMemory.SetNum(PerJobStagingBytes*NumParallelJobs);
 		uint8 * const StagingMemoryData = StagingMemory.GetData();
 
-		miro::SubImageDecompression::FuncRefType DecompressionFunc = SelectDecompressionFunction(DestFormat, SrcFormat);
+		miro::SubImageDecompression::FuncRefType DecompressionFunc = SubImageFormat::SelectDecompressionFunction(DestFormat, SrcFormat);
 
-		auto ProcessJob = 
-			[
-				NumParallelJobs, NumRowBatchesPerJob, 
-				StagingMemoryData, PerJobStagingBytes, 
-				NumBatches, NumBlocks, PixelsPerBlock, BlockSizeInBytes, DecompressionFunc,
-				Src, SrcSize, Dest, DestSize
-			](int32 JobId)
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumParallelJobs, 
+		[
+			NumParallelJobs, NumRowBatchesPerJob, 
+			StagingMemoryData, PerJobStagingBytes, 
+			NumBatches, NumBlocks, PixelsPerBlock, BlockSizeInBytes, DecompressionFunc,
+			Src, SrcSize, Dest, DestSize
+		](int32 JobId)
 		{
 			const int32 JobRowBegin = JobId*NumRowBatchesPerJob;
 			const int32 JobRowEnd   = FMath::Min(JobRowBegin + NumRowBatchesPerJob, NumBatches.Y);
@@ -352,16 +354,7 @@ namespace OpImageMipmapInternal
 					}
 				}
 			}
-		};
-
-		if (NumParallelJobs == 1)
-		{
-			ProcessJob(0);
-		}
-		else if (NumParallelJobs > 1)
-		{	
-			ParallelFor(NumParallelJobs, ProcessJob);
-		}
+		});
 	}
 } // namespace OpImageMipmapInternal
 
