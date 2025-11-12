@@ -97,6 +97,8 @@ void FCbWriter::Reset()
 
 FCbFieldIterator FCbWriter::Save() const
 {
+	AutoRTFM::UnreachableIfClosed("FUniqueBuffer is not yet transactionally safe. Call FCbWriter::Save(const FMutableMemoryView Buffer) instead.");
+
 	const uint64 Size = GetSaveSize();
 	FUniqueBuffer Buffer = FUniqueBuffer::Alloc(Size);
 	const FCbFieldViewIterator Output = Save(Buffer);
