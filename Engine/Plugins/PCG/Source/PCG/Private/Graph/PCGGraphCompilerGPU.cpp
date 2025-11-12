@@ -1334,7 +1334,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			UPCGComputeDataInterface* const* FoundDI = InOutputPinToDataInterface.Find({ Input.TaskId, Input.UpstreamPin->Label });
 			if (!FoundDI || !*FoundDI)
 			{
-				UE_LOGFMT(LogPCG, Warning, "Failed to find data interface associated with pin '{Label}'.", Input.UpstreamPin->Label);
+				UE_LOGFMT(LogPCG, Verbose, "No data interface associated with pin '{Label}', expected if the pin opted out of creating one.", Input.UpstreamPin->Label);
 				continue;
 			}
 
@@ -1367,7 +1367,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			UPCGComputeDataInterface* const* FoundDI = InOutputPinToDataInterface.Find({ TaskId, OutputPinProperties.Label });
 			if (!FoundDI || !*FoundDI)
 			{
-				UE_LOGFMT(LogPCG, Warning, "Failed to find data interface associated with pin '{Label}'.", OutputPinProperties.Label);
+				UE_LOGFMT(LogPCG, Verbose, "No data interface associated with pin '{Label}', expected if the pin opted out of creating one.", OutputPinProperties.Label);
 				continue;
 			}
 
