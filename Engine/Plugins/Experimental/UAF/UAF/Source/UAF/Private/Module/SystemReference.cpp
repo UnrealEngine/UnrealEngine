@@ -116,7 +116,7 @@ FSystemReference::FSystemReference(FAnimNextModuleInstance& InInstance)
 
 FSystemReference::FSystemReference(const UObject* InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
 {
-	check(IsInGameThread());
+	check(IsInGameThread() || IsInParallelGameThread());
 	{
 		LLM_SCOPE_BYNAME(TEXT("UAF"));
 		
@@ -254,7 +254,7 @@ void FSystemReference::QueueInputTraitEvent(FAnimNextTraitEventPtr Event) const
 const FTickFunction* FSystemReference::FindTickFunction(FName InEventName) const
 {
 	using namespace UE::UAF;
-	check(IsInGameThread());
+	check(IsInGameThread() || IsInParallelGameThread());
 	if (!IsValid())
 	{
 		UE_LOGFMT(LogAnimation, Warning, "FindTickFunction: Invalid system handle");
@@ -416,7 +416,27 @@ EPropertyBagResult FSystemReference::WriteVariable(const FAnimNextVariableRefere
 	return EPropertyBagResult::PropertyNotFound;
 }
 
+void FSystemReference::RunEvent(FName InEventName, float InDeltaTime) const
+{
+	using namespace UE::UAF;
+	check(IsInGameThread() || IsInParallelGameThread());
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogAnimation, Warning, "RunEvent: Invalid system handle");
+		return;
+	}
+
+	FModuleEventTickFunction* TickFunction = Ptr->FindTickFunctionByName(InEventName);
+	if (TickFunction == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Warning, "RunEvent: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Ptr->GetAssetName());
+		return;
+	}
+
+	TickFunction->Run(InDeltaTime);
 }
+
+} //end namespace UE::UAF
 
 UUAFEngineSubsystem::UUAFEngineSubsystem()
 {

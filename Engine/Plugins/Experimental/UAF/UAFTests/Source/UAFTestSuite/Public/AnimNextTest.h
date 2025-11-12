@@ -23,6 +23,7 @@ struct FUtils final
 {
 	// Clean up after tests. Clears transaction buffer, collects garbage
 	static UE_API void CleanupAfterTests();
+	static UE_API class UWorld* GetWorld();
 };
 
 }

@@ -34,6 +34,11 @@ namespace UE::UAF
 	struct FInjectionInfo;
 }
 
+namespace UE::UAF::Tests
+{
+	class FSystemReference_Creation;
+}
+
 namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
@@ -70,6 +75,7 @@ protected:
 	friend UE::UAF::FAnimGraphBuilderContext;
 	friend UE::UAF::FSystemBuilderContext;
 	friend UE::UAF::UncookedOnly::FCompilationScope;
+	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend FUAFAssetInstance;
 
 	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);

@@ -44,6 +44,7 @@ public class UAFTests : ModuleRules
 				"WorkspaceEditor",
 				"UAFEditor",
 				"UAFStateTree",
+				"UAFTestSuite",
 				"UAFStateTreeEditor",
 				"UAFAnimGraph",
 				"UAFAnimGraphEditor",

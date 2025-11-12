@@ -22,6 +22,8 @@ public class UAFMass : ModuleRules
 				"CoreUObject",
 				"RigVM",
 				"Engine",
+				"MassCommon",
+				"MassSpawner",
 				"MassSimulation",
 				"MassEntity"
 			}

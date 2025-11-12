@@ -8,6 +8,10 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "AnimNextTest.h"
+#include "Module/SystemReference.h"
+#include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Module/AnimNextModuleInitMethod.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
@@ -293,6 +297,44 @@ protected:
 		return CreatePackage(*UniquePackageName);
 	}
 };
+
+namespace UE::UAF::Tests
+{
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSystemReference_Creation, "Animation.UAF.Runtime.SystemReference.Creation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSystemReference_Creation::RunTest(const FString& InParameters)
+{
+	using namespace UE::UAF;
+
+	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
+
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UAnimNextModuleFactory::StaticClass());
+	UAnimNextModule* Asset = CastChecked<UAnimNextModule>(Factory->FactoryCreateNew(UAnimNextModule::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UE_RETURN_ON_ERROR(Asset != nullptr, "FSystemReference_Creation -> Failed to create asset");
+
+	TArray<FString> Messages;
+	FRigVMRuntimeSettings RuntimeSettings;
+	RuntimeSettings.SetLogFunction([&Messages](const FRigVMLogSettings& InLogSettings, const FRigVMExecuteContext* InContext, const FString& Message)
+	{
+		Messages.Add(Message);
+	});
+	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
+
+	// Needs a world context object, otherwise tick function creation fails.
+	FSystemReference SystemRef(Asset, FUtils::GetWorld(), EAnimNextModuleInitMethod::None);
+	UE_RETURN_ON_ERROR(SystemRef.IsValid(), "FSystemReference_Creation -> Failed to create System");
+
+	const FTickFunction* TickFunction = SystemRef.FindTickFunction(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
+	UE_RETURN_ON_ERROR(TickFunction != nullptr, "FSystemReference_Creation -> Failed to find tick functions.");
+
+	SystemRef.RunEvent(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, 0.0f);
+	UE_RETURN_ON_ERROR(Messages.IsEmpty(), "FSystemReference_Creation -> Unexpected number of messages.");
+
+	return true;
+}
+
+}
 
 #endif // WITH_EDITOR
 #endif // WITH_DEV_AUTOMATION_TESTS

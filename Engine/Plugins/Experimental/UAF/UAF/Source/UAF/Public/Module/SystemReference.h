@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -20,6 +20,9 @@ struct FTickFunction;
 class UAnimNextComponent;
 struct FUAFWeakSystemReference;
 class UAnimNextRigVMAsset;
+struct FMassUAFFragment;
+class UMassUAFProcessor;
+class UMassUAFInitializer;
 
 namespace UE::UAF
 {
@@ -28,6 +31,11 @@ struct FModuleTaskContext;
 struct FInjectionRequest;
 struct FModuleEventTickFunction;
 class FAnimNextModuleImpl;
+}
+
+namespace UE::UAF::Tests
+{
+class FSystemReference_Creation;
 }
 
 namespace UE::UAF
@@ -39,19 +47,25 @@ namespace UE::UAF
 struct FSystemReference
 {
 	// Default-constructable only because it needs to be embedded in UObjects/UStructs
-	FSystemReference() = default;
+	UE_API FSystemReference() = default;
 
 	// Move only, non-copyable
 	FSystemReference(const FSystemReference&) = delete;
 	FSystemReference& operator=(const FSystemReference&) = delete;
-	FSystemReference(FSystemReference&&);
-	FSystemReference& operator=(FSystemReference&&);
+	UE_API FSystemReference(FSystemReference&&);
+	UE_API FSystemReference& operator=(FSystemReference&&);
 	
 private:
 	friend UAnimNextComponent;
 	friend FUAFWeakSystemReference;
 	friend UE::UAF::FModuleEventTickFunction;
 	friend UE::UAF::FAnimNextModuleImpl;
+	friend UE::UAF::Tests::FSystemReference_Creation;
+
+	// @TODO: Temporarily friending Mass types, so that Mass can act as a system host similar to UAnimNextComponent.
+	friend FMassUAFFragment;
+	friend UMassUAFProcessor;
+	friend UMassUAFInitializer;
 
 	// Construct an owning handle to a system instance.
 	// Constructs a FAnimNextModuleInstance for use by worker threads.
@@ -104,6 +118,11 @@ private:
 	// Should be called only from the game thread
 	// @param	InEventName			The event associated to the wanted tick function
 	UE_API const FTickFunction* FindTickFunction(FName InEventName) const;
+
+	// Run a specific Event in-place.
+	// @TODO: Should only be called on unregistered tick functions.
+	// @param	InEventName		The event we want to run.
+	UE_API void RunEvent(FName InEventName, float DeltaTime) const;
 
 	// Add a dependency on a tick function to the specified event
 	// Should be called only from the game thread

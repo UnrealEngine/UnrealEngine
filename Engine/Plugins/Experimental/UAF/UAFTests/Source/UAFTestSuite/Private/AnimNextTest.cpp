@@ -55,6 +55,23 @@ void FUtils::CleanupAfterTests()
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 }
 
+class UWorld* FUtils::GetWorld()
+{
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		return GWorld;
+	}
+#endif // WITH_EDITOR
+
+	if (GEngine->GetWorldContexts().IsEmpty())
+	{
+		return nullptr;
+	}
+
+	return GEngine->GetWorldContexts()[0].World();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataRegistryTransformsTest, "Animation.AnimNext.AnimationDataRegistry.TransformsTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDataRegistryTransformsTest::RunTest(const FString& InParameters)
