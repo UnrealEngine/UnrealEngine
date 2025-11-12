@@ -6,10 +6,12 @@
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
+#include "ChaosMover/ChaosMoverLog.h"
 #include "GameFramework/PlayerController.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Physics/NetworkPhysicsComponent.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSubsystem)
 
@@ -72,6 +74,38 @@ void UChaosMoverSubsystem::Deinitialize()
 
 void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
 {
+	if (Backends.Num() == 0 && InBackend.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			UPhysicsSettings* PhysicsSettings = UPhysicsSettings::Get();
+			bool bProjectSettingAsyncEnabled = PhysicsSettings ? PhysicsSettings->bTickPhysicsAsync : false;
+			bool bProjectSettingPhysicsPredictionEnabled = PhysicsSettings ? PhysicsSettings->PhysicsPrediction.bEnablePhysicsPrediction : false;
+
+			if (PhysicsSettings)
+			{
+				if (World->GetNetMode() != ENetMode::NM_Standalone)
+				{
+					if (!bProjectSettingAsyncEnabled)
+					{
+						UE_LOG(LogChaosMover, Warning, TEXT("ChaosMoverSubsystem: bTickPhysicsAsync project setting is disabled. bTickPhysicsAsync is required for networked physics to replicate correctly. Enable 'Tick Physics Async' in Project Settings > Engine > Physics."));
+#if !UE_BUILD_SHIPPING
+						UE_DEBUG_BREAK();
+#endif
+					}
+				}
+
+				if (!bProjectSettingPhysicsPredictionEnabled)
+				{
+					UE_LOG(LogChaosMover, Warning, TEXT("ChaosMoverSubsystem: bEnablePhysicsPrediction project setting is disabled. Enable 'Enable Physics Prediction' in Project Settings > Engine > Physics."));
+#if !UE_BUILD_SHIPPING
+					UE_DEBUG_BREAK();
+#endif
+				}
+			}
+		}
+	}
+
 	Backends.AddUnique(InBackend);
 }
 

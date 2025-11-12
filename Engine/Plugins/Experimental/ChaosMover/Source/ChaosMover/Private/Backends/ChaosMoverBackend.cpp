@@ -72,46 +72,35 @@ void UChaosMoverBackendComponent::InitializeComponent()
 		Simulation->SetRollbackBlackboard(GetMoverComponent().GetRollbackBlackboard_Internal());
 
 		// Create NetworkPhysicsComponent
-		if ((World->GetNetMode() != ENetMode::NM_Standalone) && Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
+		if ((World->GetNetMode() != ENetMode::NM_Standalone) && Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() && bIsUsingAsyncPhysics)
 		{
-			if (!bIsUsingAsyncPhysics)
+			NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(GetOwner(), TEXT("PhysMover_NetworkPhysicsComponent"), RF_Transient);
+
+			// This isn't technically a DSO component, but set it net addressable as though it is
+			NetworkPhysicsComponent->SetNetAddressable();
+			NetworkPhysicsComponent->SetIsReplicated(true);
+			NetworkPhysicsComponent->RegisterComponent();
+			if (!NetworkPhysicsComponent->HasBeenInitialized())
 			{
-				// Verify that the Project Settings have bTickPhysicsAsync turned on.
-				// It's easy to waste time forgetting that, since they are off by default.
-				UE_LOG(LogChaosMover, Warning, TEXT("Chaos Mover Backend only supports networking with Physics Async. Networked Physics will not work well. Turn on 'Project Settings > Engine - Physics > Tick Physics Async', or play in Standalone Mode"));
-				// This is important enough that we break for developers debugging in editor
-				UE_DEBUG_BREAK();
+				NetworkPhysicsComponent->InitializeComponent();
 			}
-			else
+			NetworkPhysicsComponent->Activate(true);
+
+			// Register network data for recording and rewind/resim
+			NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(this);
+
+			if (NetworkPhysicsComponent->HasServerWorld())
 			{
-				NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(GetOwner(), TEXT("PhysMover_NetworkPhysicsComponent"), RF_Transient);
-
-				// This isn't technically a DSO component, but set it net addressable as though it is
-				NetworkPhysicsComponent->SetNetAddressable();
-				NetworkPhysicsComponent->SetIsReplicated(true);
-				NetworkPhysicsComponent->RegisterComponent();
-				if (!NetworkPhysicsComponent->HasBeenInitialized())
+				if (APawn* PawnOwner = Cast<APawn>(GetOwner()))
 				{
-					NetworkPhysicsComponent->InitializeComponent();
+					// When we're owned by a pawn, keep an eye on whether it's currently player-controlled or not
+					PawnOwner->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::HandleOwningPawnControllerChanged_Server);
+					HandleOwningPawnControllerChanged_Server(PawnOwner, nullptr, PawnOwner->Controller);
 				}
-				NetworkPhysicsComponent->Activate(true);
-
-				// Register network data for recording and rewind/resim
-				NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(this);
-
-				if (NetworkPhysicsComponent->HasServerWorld())
+				else
 				{
-					if (APawn* PawnOwner = Cast<APawn>(GetOwner()))
-					{
-						// When we're owned by a pawn, keep an eye on whether it's currently player-controlled or not
-						PawnOwner->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::HandleOwningPawnControllerChanged_Server);
-						HandleOwningPawnControllerChanged_Server(PawnOwner, nullptr, PawnOwner->Controller);
-					}
-					else
-					{
-						// If the owner isn't a pawn, there's no chance of player input happening, so inputs to the PT are always produced on the server
-						NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
-					}
+					// If the owner isn't a pawn, there's no chance of player input happening, so inputs to the PT are always produced on the server
+					NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
 				}
 			}
 		}
@@ -376,6 +365,14 @@ void UChaosMoverBackendComponent::BeginPlay()
 
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
+		if (UPrimitiveComponent* UpdatedPrimitiveComp = Cast<UPrimitiveComponent>(GetMoverComponent().GetUpdatedComponent()))
+		{
+			if (!UpdatedPrimitiveComp->IsSimulatingPhysics())
+			{
+				UE_LOG(LogChaosMover, Warning, TEXT("ChaosMoverBackend: Updated primitive component '%s' on actor '%s' does not have Simulate Physics enabled. ChaosMover requires updating the primitive component through physics, so 'Simulate Physics' must be enabled on the updated primitive component."), *GetNameSafe(UpdatedPrimitiveComp), *GetNameSafe(GetOwner()));
+			}
+		}
+
 		CreatePhysics();
 
 		// Register with the world subsystem
