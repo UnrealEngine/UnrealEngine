@@ -105,7 +105,7 @@ public:
 	 * @param InMaterialModel The model with the settings.
 	 * @return True if it is valid.
 	 */
-	DYNAMICMATERIALEDITOR_API virtual bool IsValidForModel(const UDynamicMaterialModelEditorOnlyData& InMaterialModel) const;
+	DYNAMICMATERIALEDITOR_API virtual bool IsValidForModel(const UDynamicMaterialModelEditorOnlyData& InEditorOnlyData) const;
 
 	/**
 	 * Empty the connection map and recalculate the input types.
