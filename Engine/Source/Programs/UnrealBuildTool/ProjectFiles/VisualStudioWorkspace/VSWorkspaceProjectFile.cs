@@ -190,7 +190,6 @@ namespace UnrealBuildTool
 			Func<UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget, Task> Handler)
 		{
 			List<Task> Tasks = new List<Task>();
-			List<(UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget)> ret = new List<(UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget)>();
 			foreach (UnrealTargetConfiguration Configuration in InConfigurations)
 			{
 				foreach (UnrealTargetPlatform Platform in InPlatforms)

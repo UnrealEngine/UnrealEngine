@@ -1660,8 +1660,6 @@ namespace UnrealBuildTool
 		{
 			_logger?.LogTrace("Applying default C++ Compiler warnings for the default construction context.");
 
-			BuildSettingsVersion buildSettingsVersion = BuildContextProvider != null ? BuildContextProvider._buildContext.GetBuildSettings() : BuildSettingsVersion.V1;
-
 			foreach ((MemberInfo mi, List<WarningLevelDefaultAttribute> miAttr) in s_membersWithWarningLevelDefaultAttribute.Value)
 			{
 				WarningLevel defaultWarningLevel = WarningLevel.Default;

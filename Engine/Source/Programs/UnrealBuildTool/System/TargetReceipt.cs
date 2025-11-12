@@ -649,9 +649,6 @@ namespace UnrealBuildTool
 					{
 						FileReference File = ExpandPathVariables(Path, EngineDir, ProjectDir);
 
-						string? Module;
-						BuildProductObject.TryGetStringField("Module", out Module);
-
 						Receipt.AddBuildProduct(File, Type);
 					}
 				}

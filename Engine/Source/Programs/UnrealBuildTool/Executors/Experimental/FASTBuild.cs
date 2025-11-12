@@ -801,8 +801,7 @@ namespace UnrealBuildTool
 
 		private string GetOptionValue(Dictionary<string, string> OptionsDictionary, string Key, LinkedAction Action, ILogger Logger, bool ProblemIfNotFound = false)
 		{
-			string? Value = String.Empty;
-			if (OptionsDictionary.TryGetValue(Key, out Value))
+			if (OptionsDictionary.TryGetValue(Key, out string? Value))
 			{
 				return Value.Trim(new char[] { '\"' });
 			}

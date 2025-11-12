@@ -236,7 +236,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			List<string> Orientations = new();
 
-			bool bSupported = true;
+			bool bSupported;
 			if (Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported) && bSupported)
 			{
 				Orientations.Add("UIInterfaceOrientationPortrait");
@@ -246,12 +246,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Orientations.Add("UIInterfaceOrientationPortraitUpsideDown");
 			}
 
-			string? PreferredLandscapeOrientation;
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out PreferredLandscapeOrientation);
-			bool bSupportsLandscapeLeft = false;
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bSupportsLandscapeLeft);
-			bool bSupportsLandscapeRight = false;
-			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bSupportsLandscapeRight);
+			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out string? PreferredLandscapeOrientation);
+			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool bSupportsLandscapeLeft);
+			Ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool bSupportsLandscapeRight);
 
 			if (bSupportsLandscapeLeft && PreferredLandscapeOrientation == "LandscapeLeft")
 			{

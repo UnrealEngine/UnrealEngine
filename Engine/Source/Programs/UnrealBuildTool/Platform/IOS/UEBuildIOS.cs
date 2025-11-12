@@ -461,8 +461,9 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(SigningCertificate))
 			{
-				List<string> Certs = AppleCodeSign.FindCertificates();
-				List<FileReference> Provisions = AppleCodeSign.FindProvisions(ProjectSettings.BundleIdentifier, bForDistribution, out _);
+				// TODO: Verify if there are side-effects that require these methods to run.
+				_ = AppleCodeSign.FindCertificates();
+				_ = AppleCodeSign.FindProvisions(ProjectSettings.BundleIdentifier, bForDistribution, out _);
 			}
 			else
 			{
@@ -483,14 +484,10 @@ namespace UnrealBuildTool
 			{
 
 				SigningCertificate = "";
-				MobileProvision = "";
 				MobileProvisionFile = null;
 				Logger.LogInformation("Provision not specified or not found for {Project}, searching for compatible match...", ((ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame"));
 
-				if (AppleCodeSign.FindCertAndProvision(ProjectSettings.BundleIdentifier, out MobileProvisionFile, out SigningCertificate))
-				{
-					MobileProvision = MobileProvisionFile!.FullName;
-				}
+				_ = AppleCodeSign.FindCertAndProvision(ProjectSettings.BundleIdentifier, out MobileProvisionFile, out SigningCertificate);
 
 				if (MobileProvisionFile != null)
 				{
@@ -589,7 +586,6 @@ namespace UnrealBuildTool
 
 				if (String.IsNullOrEmpty(MobileProvisionUUID) || String.IsNullOrEmpty(TeamUUID))
 				{
-					MobileProvision = null;
 					SigningCertificate = null;
 					Logger.LogInformation("Failed to parse the mobile provisioning profile.");
 				}

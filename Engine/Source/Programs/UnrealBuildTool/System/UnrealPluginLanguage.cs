@@ -908,8 +908,7 @@ namespace UnrealBuildTool
 
 		private int StringToInt(UPLContext Context, XElement Node, string? Input)
 		{
-			int Result = 0;
-			if (!Int32.TryParse(Input, out Result))
+			if (!Int32.TryParse(Input, out int Result))
 			{
 				Logger.LogWarning("\nInvalid integer '{Input}' in '{Node}' (defaulting to 0)", Input, TraceNodeString(Context, Node));
 			}
@@ -953,8 +952,7 @@ namespace UnrealBuildTool
 		private ConfigCacheIni_UPL GetConfigCacheIni_UPL(string baseIniName)
 		{
 			ConfigCache ??= new Dictionary<string, ConfigCacheIni_UPL>();
-			ConfigCacheIni_UPL? config = null;
-			if (!ConfigCache.TryGetValue(baseIniName, out config))
+			if (!ConfigCache.TryGetValue(baseIniName, out ConfigCacheIni_UPL? config))
 			{
 				// note: use our own ConfigCacheIni since EngineConfiguration.cs only parses RequiredSections!
 				config = ConfigCacheIni_UPL.CreateConfigCacheIni_UPL(TargetPlatform, baseIniName, DirectoryReference.FromFile(ProjectFile), Logger);
@@ -1226,8 +1224,7 @@ namespace UnrealBuildTool
 
 					case "isDistribution":
 						{
-							bool Result = false;
-							if (GetCondition(CurrentContext, Node, "Distribution", out Result))
+							if (GetCondition(CurrentContext, Node, "Distribution", out bool Result))
 							{
 								if (Result)
 								{

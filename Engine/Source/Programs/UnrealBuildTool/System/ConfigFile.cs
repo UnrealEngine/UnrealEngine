@@ -348,8 +348,7 @@ namespace UnrealBuildTool
 
 				if (SectionName.Length > 0)
 				{
-					ConfigFileSection? CurrentSection = null;
-					if (!Sections.TryGetValue(SectionName, out CurrentSection))
+					if (!Sections.TryGetValue(SectionName, out ConfigFileSection? CurrentSection))
 					{
 						CurrentSection = new ConfigFileSection(SectionName);
 						Sections.Add(SectionName, CurrentSection);

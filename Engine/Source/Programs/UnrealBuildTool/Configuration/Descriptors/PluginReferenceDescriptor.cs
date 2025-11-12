@@ -272,8 +272,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string PlatformName in PlatformNames)
 				{
-					UnrealTargetPlatform Platform;
-					if (!UnrealTargetPlatform.TryParse(PlatformName, out Platform))
+					if (!UnrealTargetPlatform.TryParse(PlatformName, out _))
 					{
 						Log.TraceLogOnce("Ignoring unknown platform '{0}' (referenced via a project's plugin descriptor for '{1}')", PlatformName, Name);
 					}

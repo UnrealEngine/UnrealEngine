@@ -1798,8 +1798,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static bool Initialize(FileReference? ProjectFile, bool bIsTVOS)
 		{
-			bool bIsEpicInternal = File.Exists(@"..\..\EpicInternal.txt");
-
 			// if the path is a directory (relative to where the game was launched from), then get the absolute directory
 			string FullGamePath;
 			string OrigGamePath;

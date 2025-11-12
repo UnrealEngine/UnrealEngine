@@ -6795,7 +6795,6 @@ namespace UnrealBuildTool
 			// @todo projectfiles: Cross-platform modules can appear here during project generation, but they may have already
 			//   been filtered out by the project generator.  This causes the projects to not be added to directories properly.
 			ModuleRules RulesObject = CreateModuleRulesAndSetDefaults(ModuleName, ReferenceChain, Logger);
-			DirectoryReference ModuleDirectory = RulesObject.File.Directory;
 
 			// Clear the bUsePrecompiled flag if we're compiling a foreign plugin; since it's treated like an engine module, it will default to true in an installed build.
 			if (RulesObject.Plugin != null && RulesObject.Plugin.File == ForeignPlugin)

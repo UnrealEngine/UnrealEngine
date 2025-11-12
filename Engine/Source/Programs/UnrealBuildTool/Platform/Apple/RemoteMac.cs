@@ -766,7 +766,6 @@ namespace UnrealBuildTool
 			Logger.LogInformation("[Remote] Generating an Xcode Project file...");
 			string CommandLine = EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory));
 			CommandLine += "/Build/BatchFiles/Mac/GenerateProjectFiles.sh";
-			StringBuilder BuildCommandLine = new StringBuilder(CommandLine);
 
 			Execute(GetRemotePath(Unreal.RootDirectory), CommandLine, Logger);
 
@@ -814,7 +813,6 @@ namespace UnrealBuildTool
 			Logger.LogInformation("[Remote] Generating an Xcode Project file...");
 			string CommandLine = EscapeShellArgument(GetRemotePath(Unreal.EngineDirectory));
 			CommandLine += "/Build/BatchFiles/Mac/GenerateProjectFiles.sh";
-			StringBuilder BuildCommandLine = new StringBuilder(CommandLine);
 			Execute(GetRemotePath(Unreal.RootDirectory), CommandLine, Logger);
 
 			UploadDirectory(new DirectoryReference("UE5.xcworkspace"), Logger);

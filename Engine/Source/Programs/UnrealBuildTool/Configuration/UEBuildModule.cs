@@ -1663,7 +1663,6 @@ namespace UnrealBuildTool
 			}
 
 			int words = (nodeCount + 63) >> 6;
-			long bytesNeeded = (long)nodeCount * words * sizeof(ulong);
 			ulong[] depBits = new ulong[(long)nodeCount * words];
 
 			for (int i = 0; i < nodeCount; i++)

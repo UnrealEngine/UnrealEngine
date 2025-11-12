@@ -312,7 +312,7 @@ namespace UnrealBuildTool
 				return reference;
 			}
 
-			foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in _lookup)
+			foreach ((_, (DirectoryReference vfs, DirectoryReference local)) in _lookup)
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
@@ -378,7 +378,7 @@ namespace UnrealBuildTool
 			if (_lookup.Count > 0)
 			{
 				writer.WriteArrayStart("Lookup");
-				foreach ((CppRootPathFolder root, (DirectoryReference vfs, DirectoryReference local)) in _lookup)
+				foreach ((CppRootPathFolder root, (_, DirectoryReference local)) in _lookup)
 				{
 					writer.WriteObjectStart();
 					writer.WriteEnumValue("Root", root);

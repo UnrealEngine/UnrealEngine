@@ -374,16 +374,14 @@ namespace UnrealBuildTool
 					$"-c 'plutil -extract CFBundleShortVersionString raw $(xcode-select -p)/../Info.plist'", out ExitCode);
 				if (ExitCode == 0 && XcodeVersion != null)
 				{
-					// parse it into Major/Minor version numbers
+					// Parse the major version, we don't need the minor version.
 					int Major = 15;
-					int Minor = 0;
 					try
 					{
 						string[] Tokens = XcodeVersion!.Split(".".ToCharArray());
 						if (Tokens.Length >= 2)
 						{
 							Major = Int32.Parse(Tokens[0]);
-							Minor = Int32.Parse(Tokens[1]);
 						}
 					}
 					catch (Exception)

@@ -208,7 +208,7 @@ namespace UnrealBuildTool
 
 			if (dictRoot != null)
 			{
-				XmlNode? childNode = Doc.CreateElement("null");
+				XmlNode? childNode;
 				if (Value != null)
 				{
 					childNode = ConvertValueToPListFormat(Value);
@@ -430,8 +430,6 @@ namespace UnrealBuildTool
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
-
-			XmlNode? DictionaryNode = Doc.DocumentElement?.SelectSingleNode("/plist/dict");
 
 			string PathToKey = String.Format("/plist/dict/key[.='{0}']", KeyName);
 			XmlNode? KeyNode = Doc.DocumentElement?.SelectSingleNode(PathToKey);

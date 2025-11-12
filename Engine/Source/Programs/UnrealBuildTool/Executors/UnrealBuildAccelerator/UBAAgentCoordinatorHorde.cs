@@ -120,7 +120,6 @@ namespace UnrealBuildTool
 
 			if (_client != null)
 			{
-				IComputeClient client = _client;
 				_client = null;
 				// Set CPU resource need to zero (will also expire on the server if not updated)
 				await UpdateCpuCoreNeedAsync(0);
@@ -859,10 +858,9 @@ namespace UnrealBuildTool
 			}
 
 			UBAHordeSession? hordeSession = null;
-			string reason = "Unknown";
 			if (_hordeSessionTask != null)
 			{
-				(hordeSession, reason) = _hordeSessionTask.Result;
+				(hordeSession, string reason) = _hordeSessionTask.Result;
 				_updateStatus!(0, 6, reason, EpicGames.UBA.LogEntryType.Info, null);
 			}
 			if (hordeSession == null)
@@ -1018,7 +1016,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			(UBAHordeSession? hordeSession, string? reason) = await _hordeSessionTask;
+			(UBAHordeSession? hordeSession, _) = await _hordeSessionTask;
 			_hordeSessionTask = null;
 			if (hordeSession != null)
 			{

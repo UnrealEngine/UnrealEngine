@@ -1455,11 +1455,6 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							// assume each Extension in here will create a resulting Extension.appex
 							string Extension = DI.Name + ".appex";
 							string ExtensionGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-
-							// is it an extension we support? Grab the Plist file for it and check
-							// Also, only some AppExtensions need to embed
-							string AppExtPlist = DI.FullName + "/Info.plist";
-							PListHelper PlistDoc = PListHelper.CreateFromFile(AppExtPlist);
 							
 							XcodeCopyAppExtFilesBuildPhase EmbedAppExt = new XcodeCopyAppExtFilesBuildPhase(Project.FileCollection, ExtConfig);
 							
@@ -1945,9 +1940,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		private string? CopyAndWriteEntitlements(ref MetadataItem? EntitlementsMetadata, string ConfigDisplayName, bool bUseEntitlementsForPrograms, DirectoryReference ProjectOrEngineDir)
 		{
-			bool bEnableContactsManager = false;
 			ConfigHierarchy PlatformGameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, UnrealData.ConfigDirectory, Platform);
-			PlatformGameConfig.GetBool("/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager", out bEnableContactsManager);
+			PlatformGameConfig.GetBool("/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager", out bool bEnableContactsManager);
 
 			// programs almost never want entitlements, so handle them specially
 			if ((UnrealData.bNoEntitlements) || (UnrealData.TargetRules.Type == TargetType.Program && !bUseEntitlementsForPrograms))

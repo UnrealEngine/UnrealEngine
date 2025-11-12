@@ -1155,9 +1155,8 @@ namespace UnrealBuildTool
 			{
 				foreach (string Key in BoolKeys)
 				{
-					bool Default = false, Project = false;
-					DefaultIni.GetBool(Section, Key, out Default);
-					ProjIni.GetBool(Section, Key, out Project);
+					DefaultIni.GetBool(Section, Key, out bool Default);
+					ProjIni.GetBool(Section, Key, out bool Project);
 					if (Default != Project)
 					{
 						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", Key, Default, Path.GetFileName(ProjectDirectoryName.FullName), Project);
@@ -1171,9 +1170,8 @@ namespace UnrealBuildTool
 			{
 				foreach (string Key in IntKeys)
 				{
-					int Default = 0, Project = 0;
-					DefaultIni.GetInt32(Section, Key, out Default);
-					ProjIni.GetInt32(Section, Key, out Project);
+					DefaultIni.GetInt32(Section, Key, out int Default);
+					ProjIni.GetInt32(Section, Key, out int Project);
 					if (Default != Project)
 					{
 						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", Key, Default, Path.GetFileName(ProjectDirectoryName.FullName), Project);
@@ -1187,9 +1185,8 @@ namespace UnrealBuildTool
 			{
 				foreach (string Key in StringKeys)
 				{
-					string? Default = "", Project = "";
-					DefaultIni.GetString(Section, Key, out Default);
-					ProjIni.GetString(Section, Key, out Project);
+					DefaultIni.GetString(Section, Key, out string? Default);
+					ProjIni.GetString(Section, Key, out string? Project);
 					if (Default != Project)
 					{
 						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", Key, Default, Path.GetFileName(ProjectDirectoryName.FullName), Project);

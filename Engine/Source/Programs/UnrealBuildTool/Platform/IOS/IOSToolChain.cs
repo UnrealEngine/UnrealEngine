@@ -245,17 +245,15 @@ namespace UnrealBuildTool
 
 		static void CleanIntermediateDirectory(string Path)
 		{
-			string ResultsText;
-
 			// Delete the local dest directory if it exists
 			if (Directory.Exists(Path))
 			{
 				// this can deal with linked files
-				RunExecutableAndWait("rm", String.Format("-rf \"{0}\"", Path), out ResultsText);
+				RunExecutableAndWait("rm", String.Format("-rf \"{0}\"", Path), out _);
 			}
 
 			// Create the intermediate local directory
-			RunExecutableAndWait("mkdir", String.Format("-p \"{0}\"", Path), out ResultsText);
+			RunExecutableAndWait("mkdir", String.Format("-p \"{0}\"", Path), out _);
 		}
 
 		public string GetAdditionalLinkerFlags(CppConfiguration InConfiguration)
@@ -394,7 +392,6 @@ namespace UnrealBuildTool
 			if (LinkEnvironment.bIsBuildingDLL)
 			{
 				// @todo roll this put into GetLinkArguments_Global
-				LinkerPath = Info.Clang;
 				LinkArguments.Add("-dynamiclib -Xlinker -export_dynamic -Xlinker -no_deduplicate");
 
 				string InstallName = LinkEnvironment.InstallName ?? $"@executable_path/Frameworks/{LinkEnvironment.OutputFilePath.MakeRelativeTo(LinkEnvironment.OutputFilePath.Directory.ParentDirectory!)}";

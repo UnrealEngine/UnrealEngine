@@ -87,7 +87,7 @@ namespace UnrealBuildTool
 		{
 			if (_cacheClients.Count > 0)
 			{
-				foreach ((UnrealBuildAcceleratorCacheConfig config, ICacheClient client) in _cacheClients)
+				foreach ((_, ICacheClient client) in _cacheClients)
 				{
 					client.Dispose();
 				}

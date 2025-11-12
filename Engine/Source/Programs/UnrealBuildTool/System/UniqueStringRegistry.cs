@@ -43,8 +43,7 @@ namespace UnrealBuildTool
 		public int FindOrAddByName(string Name)
 		{
 			// look for existing one
-			int Instance = -1;
-			if (!StringToInstanceMap.TryGetValue(Name, out Instance))
+			if (!StringToInstanceMap.TryGetValue(Name, out int Instance))
 			{
 				lock (LockObject)
 				{

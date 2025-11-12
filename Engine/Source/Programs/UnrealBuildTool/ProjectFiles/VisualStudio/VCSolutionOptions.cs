@@ -224,8 +224,7 @@ namespace UnrealBuildTool
 
 		public VCOleContainer(string InputFileName)
 		{
-			IOleStorage? Storage = null;
-			int HResult = StgOpenStorage(InputFileName, null, STGM.Direct | STGM.Read | STGM.ShareExclusive, IntPtr.Zero, 0, out Storage);
+			int HResult = StgOpenStorage(InputFileName, null, STGM.Direct | STGM.Read | STGM.ShareExclusive, IntPtr.Zero, 0, out IOleStorage? Storage);
 			if (HResult != 0)
 			{
 				throw new COMException("Call to StgOpenStorage failed", HResult);
@@ -271,8 +270,7 @@ namespace UnrealBuildTool
 
 		public void Write(string OutputFileName)
 		{
-			IOleStorage? OleStorage = null;
-			int HResult = StgCreateDocfile(OutputFileName, STGM.Direct | STGM.Create | STGM.Write | STGM.ShareExclusive, 0, out OleStorage);
+			int HResult = StgCreateDocfile(OutputFileName, STGM.Direct | STGM.Create | STGM.Write | STGM.ShareExclusive, 0, out IOleStorage? OleStorage);
 			if (HResult != 0)
 			{
 				throw new COMException("Call to StgCreateDocfile failed", HResult);

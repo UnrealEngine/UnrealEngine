@@ -323,7 +323,7 @@ namespace UnrealBuildTool.Modes
 					continue;
 				}
 
-				foreach (JsonObject PlatformReqs in PipEnv.CompatibleRequirements(PluginJson, TargetPlatform, TargetArch))
+				foreach (JsonObject _ in PipEnv.CompatibleRequirements(PluginJson, TargetPlatform, TargetArch))
 				{
 					PluginsList.Add(Plugin.File.ToString());
 					break;

@@ -413,8 +413,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		public static string RunLocalProcessAndReturnStdOut(string Command, string Args, ILogger? Logger)
 		{
-			int ExitCode;
-			return RunLocalProcessAndReturnStdOut(Command, Args, Logger, out ExitCode);
+			return RunLocalProcessAndReturnStdOut(Command, Args, Logger, out _);
 		}
 
 		/// <summary>
@@ -1247,9 +1246,8 @@ namespace UnrealBuildTool
 					return FreeMemoryBytes;
 				}
 
-				int PageSize = 0;
 				ulong OutSize = 4;
-				if (0 != sysctlbyname("hw.pagesize", out PageSize, ref OutSize, IntPtr.Zero, 0))
+				if (0 != sysctlbyname("hw.pagesize", out int PageSize, ref OutSize, IntPtr.Zero, 0))
 				{
 					PageSize = 4096; // likely result
 				}
