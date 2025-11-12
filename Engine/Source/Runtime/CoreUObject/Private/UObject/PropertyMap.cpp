@@ -1259,6 +1259,11 @@ void FMapProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) 
 {
 	check(Count == 1);
 
+	if (Dest == Src)
+	{
+		return;
+	}
+
 	FScriptMapHelper SrcMapHelper (this, Src);
 	FScriptMapHelper DestMapHelper(this, Dest);
 
@@ -1269,6 +1274,8 @@ void FMapProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) 
 	{
 		return;
 	}
+
+	checkf(SrcMapHelper.GetMaxIndex() >= Num, TEXT("Corrupt source map: Num = %d, MaxIndex = %d"), Num, SrcMapHelper.GetMaxIndex());
 
 	for (int32 SrcIndex = 0; Num; ++SrcIndex)
 	{

@@ -738,6 +738,11 @@ void FSetProperty::AddCppProperty(FProperty* Property)
 void FSetProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) const
 {
 	check(Count == 1);
+	
+	if (Dest == Src)
+	{
+		return;
+	}
 
 	FScriptSetHelper SrcSetHelper (this, Src);
 	FScriptSetHelper DestSetHelper(this, Dest);
@@ -749,6 +754,8 @@ void FSetProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) 
 	{
 		return;
 	}
+
+	checkf(SrcSetHelper.GetMaxIndex() >= Num, TEXT("Corrupt source set: Num = %d, MaxIndex = %d"), Num, SrcSetHelper.GetMaxIndex());
 
 	for (int32 SrcIndex = 0; Num; ++SrcIndex)
 	{
