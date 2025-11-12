@@ -146,6 +146,7 @@ class nDisplayToolsUI(QWidget):
         # as the loaded config might be from a different project with different assets
         self.refresh_media_profiles()
         self.refresh_livelink_presets()
+        self.refresh_custom_commands()
 
         # Then update dropdown selections to match defaults
         self._set_default_media_profile()
