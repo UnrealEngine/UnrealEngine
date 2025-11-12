@@ -2068,7 +2068,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 		extern int32 GDistanceFieldAOApplyToStaticIndirect;
 		if (Scene->SkyLight->bCastShadows
 			&& !GDistanceFieldAOApplyToStaticIndirect
-			&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags)
+			&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
 			&& ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views)
 			&& ViewFamily.EngineShowFlags.AmbientOcclusion
 			&& !bReflectionCapture)

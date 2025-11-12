@@ -866,7 +866,7 @@ void FDeferredShadingSceneRenderer::RenderDFAOAsIndirectShadowing(
 	const FSceneTextures& SceneTextures,
 	TArray<FRDGTextureRef>& DynamicBentNormalAOTextures)
 {
-	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags) && ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views))
+	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO()) && ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views))
 	{
 		// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
 		const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
@@ -974,7 +974,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 	}
 }
 
-bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags)
+bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags, bool bAnyViewHasGIMethodSupportingDFAO)
 {
 	bool bShouldRenderRTAO = false;
 	for (int ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
@@ -983,6 +983,7 @@ bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngine
 	}
 
 	return EngineShowFlags.DistanceFieldAO
+		&& bAnyViewHasGIMethodSupportingDFAO
 		&& !bShouldRenderRTAO
 		&& !EngineShowFlags.VisualizeDistanceFieldAO
 		&& !EngineShowFlags.VisualizeMeshDistanceFields

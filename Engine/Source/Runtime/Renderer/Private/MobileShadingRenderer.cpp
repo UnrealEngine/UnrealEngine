@@ -616,7 +616,7 @@ void FMobileSceneRenderer::InitViews(
 		&& AnyViewHasGIMethodSupportingDFAO()
 		&& (Views[0].GlobalDistanceFieldInfo.Clipmaps.Num() > 0)
 		&& !GDistanceFieldAOApplyToStaticIndirect
-		&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags)
+		&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
 		&& ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views)
 		&& ViewFamily.EngineShowFlags.AmbientOcclusion
 		&& !Views[0].bIsReflectionCapture;
