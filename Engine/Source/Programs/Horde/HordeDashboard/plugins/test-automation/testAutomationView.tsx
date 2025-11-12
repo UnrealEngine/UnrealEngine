@@ -174,6 +174,11 @@ const TagChooser: React.FC = observer(() => {
         </Stack>
 });
 
+enum MetaType {
+    Session = "Session",
+    Test = "Test",
+}
+
 const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observer(({ onUpdateKey }) => {
 
     handler.subscribeToFilter();
@@ -182,17 +187,31 @@ const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observe
     const cmetakeys: Set<string> = new Set(handler.filterState.metadata?.keys() ?? []);
     const streamMetadataKeys = handler.allStreamMetadataKeys;
 
+    const ctestmetakeys: Set<string> = new Set(handler.filterState.testmeta?.keys() ?? []);
+    const streamTestMetaKeys = handler.allStreamTestMetaKeys;
+
     const options: IContextualMenuItem[] = [];
     streamMetadataKeys.forEach(a => {
         if (cmetakeys.has(a)) {
             return;
         }
         options.push({
-            key: `metakey_${a}`, text: a, onClick: () => {
+            key: `metakey_${a}`, text: a, data: MetaType.Session, onClick: () => {
                 onUpdateKey(a);
             }
         });
     });
+    streamTestMetaKeys.forEach(a => {
+        if (ctestmetakeys.has(a)) {
+            return;
+        }
+        options.push({
+            key: `tmetakey_${a}`, text: a.charAt(0).toUpperCase()+a.slice(1), data: MetaType.Test, onClick: () => {
+                onUpdateKey(a);
+            }
+        });
+    });
+    options.sort((a, b) => a.text!.localeCompare(b.text!));
 
     const menuProps: IContextualMenuProps = {
         shouldFocusOnMount: true,
@@ -210,8 +229,14 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
 
     handler.subscribeToFilter();
 
-    const cmetavalues: Set<string> = new Set(handler.filterState.metadata?.get(metakey) ?? []);
-    const metavalues = handler.getAllStreamMetadataValues(metakey);
+    const metaType = handler.allStreamTestMetaKeys.includes(metakey)? MetaType.Test : MetaType.Session;
+    const state = metaType === MetaType.Test? handler.filterState.testmeta : handler.filterState.metadata;
+
+    const cmetavalues: Set<string> = new Set(state?.get(metakey) ?? []);
+    const metavalues = metaType === MetaType.Test? handler.getAllStreamTestMetaValues(metakey) : handler.getAllStreamMetadataValues(metakey);
+
+    const addMeta = metaType === MetaType.Test? (key: string, value: string) => handler.addTestMeta(key, value) : (key: string, value: string) => handler.addMetadata(key,value);
+    const removeMeta = metaType === MetaType.Test? (key: string, value?: string) => handler.removeTestMeta(key, value) : (key: string, value: string) => handler.removeMetadata(key, value);
 
     let options: IComboBoxOption[] = !!metavalues.length ? metavalues.map(t => { return { key: t, text: t } }) : cmetavalues.keys().toArray().map(t => { return { key: t, text: `! ${t}` } });
     const diffmetavalues = cmetavalues.difference(new Set(metavalues));
@@ -224,22 +249,22 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
             content={noMatch ? "meta key or value(s) missing in this stream" : undefined}
             directionalHint={DirectionalHint.rightCenter}>
                 <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
-                <Label style={{ paddingTop: 5, paddingRight: 5 }}>{metakey}</Label>
+                <Label style={{ paddingTop: 5, paddingRight: 5 }}>{metakey.charAt(0).toUpperCase()+metakey.slice(1)}</Label>
                 <Stack style={{ width: 270, borderWidth: 1, borderStyle: "solid", borderColor: noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent" }}>
                     <MultiOptionChooser style={{height: 28}} options={options} initialSelection={cmetavalues.keys().toArray()} disabled={!metavalues.length}
                         updateKeys={(keys) => {
                             keys.forEach(t => {
-                                if (!cmetavalues.has(t))  handler.addMetadata(metakey, t);
+                                if (!cmetavalues.has(t)) addMeta(metakey, t);
                             });
                             cmetavalues.forEach(t => {
-                                if (!keys.includes(t))  handler.removeMetadata(metakey, t);
+                                if (!keys.includes(t)) removeMeta(metakey, t);
                             });
                         }} />
                 </Stack>
                 <DefaultButton style={{ minWidth: 0, fontSize: 11, padding: 5, height: 30 }} title="remove filter"
                         onClick={() => {
-                            if (handler.filterState?.metadata?.keys().some((key) => key === metakey)) {
-                                handler.removeMetadata(metakey);
+                            if (state?.keys().some((key) => key === metakey)) {
+                                removeMeta(metakey);
                             }
                             onRemove(metakey);
                         }}>
@@ -252,7 +277,9 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
 const TestAutomationSidebarLeft: React.FC = observer(() => {
 
     handler.subscribeToFilter();
-    const filterMetaKeys = handler.filterState.metadata?.keys().toArray().sort((a, b) => a.localeCompare(b)) ?? [];
+    let filterMetaKeys = handler.filterState.metadata?.keys().toArray() ?? [];
+    filterMetaKeys = filterMetaKeys.concat(handler.filterState.testmeta?.keys().toArray() ?? []);
+    filterMetaKeys.sort((a, b) => a.localeCompare(b));
 
     const view = (handler.getSearchParam("view") as string | undefined) ?? "0";
 

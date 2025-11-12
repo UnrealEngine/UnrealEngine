@@ -214,6 +214,7 @@ type TestDataState = {
     tests?: string[];
     tags?: string[];
     metadata?: MetadataFilter;
+    testmeta?: MetadataFilter;
     weeks?: number;
 }
 
@@ -477,6 +478,21 @@ export class TestNameRef {
 
     includesTags(toMatch: string[]): boolean {
         return toMatch.some(tag => this.tagRefs?.values().some(r => r.isMatch(tag)));
+    }
+
+     isMetaMatch(metaFilter: MetadataFilter): boolean {
+        for (const [key, values] of metaFilter.entries()) {
+            const thisValue = this[key];
+            if (!thisValue) {
+                // missing key
+                return false;
+            }
+            const toValidate = values.some((v) => v.indexOf('+') > -1) ? [thisValue] : thisValue.split('+');
+            if (!toValidate.some((v) => values.includes(v))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     updateRecipes(recipes: TestRecipeRef[]) {
@@ -824,11 +840,26 @@ export class TestStreamRef {
         this.testNames = new Set();
         this.metadataMap = new Map();
         this.tagNames = new Set();
+        this.testmetaMap = new Map([
+            ['team', new Set()],
+            ['profile', new Set()],
+            ['harness', new Set()]
+        ]);
     }
 
     addTest(item: TestNameRef) {
         this.tests.push(item);
         this.testNames.add(item.name);
+        // test metadata
+        if (item.team) {
+            this.testmetaMap.get('team')!.add(item.team);
+        }
+        if (item.harness) {
+            this.testmetaMap.get('harness')!.add(item.harness);
+        }
+        if (item.profile) {
+            this.testmetaMap.get('profile')!.add(item.profile);
+        }
     }
 
     addMetadata(item: MetadataRef) {
@@ -860,18 +891,27 @@ export class TestStreamRef {
         return this.metadataMap.get(key)?.keys().toArray();
     }
 
+    getAllTestMetaKeys(): string[] {
+        return this.testmetaMap.keys().toArray();
+    }
+
+    getAllTestMetaValues(key: string): string[] | undefined {
+        return this.testmetaMap.get(key)?.keys().toArray();
+    }
+
     getAllTagNames(): string[] {
         return  this.tagNames.keys().toArray();
     }
 
-    getMatchingTests(toMatchNames?: string[], toMatchTags?: string[]): Set<TestNameRef> {
+    getMatchingTests(toMatchNames?: string[], toMatchTags?: string[], toMatchMeta?: MetadataFilter): Set<TestNameRef> {
         const lowerToMatchNames = toMatchNames?.map((i) => i.toLowerCase());
         const lowerToMatchTags = toMatchTags?.map((i) => i.toLowerCase());
         const matches: Set<TestNameRef> = new Set();
         this.tests.forEach((test) => {
             const isMatchNames = !lowerToMatchNames || lowerToMatchNames.some((key) => test.isMatch(key));
             const isMatchTags = !lowerToMatchTags || test.includesTags(lowerToMatchTags);
-            if (isMatchNames && isMatchTags) {
+            const isMatchMeta = !toMatchMeta || test.isMetaMatch(toMatchMeta);
+            if (isMatchNames && isMatchTags && isMatchMeta) {
                 matches.add(test);
             }
         })
@@ -910,6 +950,7 @@ export class TestStreamRef {
     private testNames: Set<string>;
     private metadataMap: Map<string, Set<string>>;
     private tagNames: Set<string>;
+    private testmetaMap: Map<string, Set<string>>;
 }
 
 export class TestDataFilterSearchParams {
@@ -1145,6 +1186,49 @@ export class TestDataHandler {
         this.setFilterUpdated();
     }
 
+    addTestMeta(key: string, value: string) {
+
+        const state = this.filterState;
+        const meta = state.testmeta?.get(key);
+
+        if (!!meta && meta!.includes(value)) {
+            return;
+        }
+
+        if (!state.testmeta) {
+            state.testmeta = new Map();
+        }
+
+        if (!meta) {
+            state.testmeta!.set(key, [value]);
+        } else {
+            state.testmeta!.get(key)!.push(value);
+        }
+
+        this.setFilterUpdated();
+    }
+
+    removeTestMeta(key: string, value?: string) {
+
+        const state = this.filterState;
+        const meta = state.testmeta?.get(key);
+        if (!!value) {
+            const idx = meta?.indexOf(value!);
+
+            if (!meta || !isNumber(idx) || idx! < 0) {
+                return;
+            }
+
+            meta!.splice(idx!, 1);
+        }
+
+        if (!value || !meta!.length) {
+            state.testmeta!.delete(key);
+        }
+
+        this.setFilterUpdated();
+    }
+
     addTest(test: string) {
 
         const state = this.filterState;
@@ -1302,6 +1386,38 @@ export class TestDataHandler {
         return testStreamRef.getAllMetadataValues(key)?.sort((a, b) => a.localeCompare(b)) ?? [];
     }
 
+    /// All test metadata keys from current stream
+    get allStreamTestMetaKeys(): string[] {
+
+        const state = this.filterState;
+        if (!state.stream) {
+            return [];
+        }
+
+        const testStreamRef = this.testStreams.get(state.stream);
+        if (!testStreamRef) {
+            return [];
+        }
+
+        return testStreamRef.getAllTestMetaKeys().sort((a, b) => a.localeCompare(b));
+    }
+
+    /// All test metadata values for a key from current stream
+    getAllStreamTestMetaValues(key: string): string[] {
+
+        const state = this.filterState;
+        if (!state.stream) {
+            return [];
+        }
+
+        const testStreamRef = this.testStreams.get(state.stream);
+        if (!testStreamRef) {
+            return [];
+        }
+
+        return testStreamRef.getAllTestMetaValues(key)?.sort((a, b) => a.localeCompare(b)) ?? [];
+    }
+
     /// Tests that match current filters
     get filteredTests(): TestNameRef[] {
 
@@ -1321,7 +1437,7 @@ export class TestDataHandler {
         }
 
         const metaRefs = testStreamRef!.getMatchingMeta(state.metadata);
-        const testNameRefs = testStreamRef!.getMatchingTests(state.tests, state.tags);
+        const testNameRefs = testStreamRef!.getMatchingTests(state.tests, state.tags, state.testmeta);
 
         return testStatus!.getMatchingTests(testNameRefs, metaRefs).sort((a, b) => a.name.localeCompare(b.name));
     }
@@ -1390,7 +1506,8 @@ export class TestDataHandler {
         const state = this.filterState;
         state.weeks = state.weeks ? state.weeks : undefined;
         state.stream = state.stream ? state.stream : undefined;
-        state.metadata = state.metadata && state.metadata.size > 0 ? state.metadata : undefined
+        state.metadata = state.metadata && state.metadata.size > 0 ? state.metadata : undefined;
+        state.testmeta = state.testmeta && state.testmeta.size > 0 ? state.testmeta : undefined;
         state.tests = state.tests?.sort((a, b) => a.localeCompare(b));
         state.tags = state.tags?.sort((a, b) => a.localeCompare(b));
 
@@ -1423,6 +1540,12 @@ export class TestDataHandler {
             search.set("meta", key, state.metadata?.get(key));
         });
 
+        const testMetaKeys = new Set<string>(search.getGroup("tmeta")?.keys());
+        testMetaKeys.union(new Set(state.testmeta?.keys())).keys().forEach(key => {
+            needUpdate = needUpdate || search.get('tmeta', key)?.toString() !== state.testmeta?.get(key)?.toString();
+            search.set("tmeta", key, state.testmeta?.get(key));
+        });
+
         if (needUpdate) {
             this.query(state.stream);
             return true;
@@ -1439,12 +1562,14 @@ export class TestDataHandler {
 
         const stream = search.get("stream") ?? undefined;
         const metadata = search.getGroup("meta");
+        const testmeta = search.getGroup("tmeta");
         const tests = search.get("tests") ?? undefined;
         const tags = search.get("tags") ?? undefined;
         const weeks = search.get("weeks") ?? undefined;
 
         state.stream = stream && stream.length > 0? stream[0] : undefined;
         state.metadata = metadata && metadata.size > 0 ? metadata : undefined;
+        state.testmeta = testmeta && testmeta.size > 0 ? testmeta : undefined;
         state.tests = tests;
         state.tags = tags;
         state.weeks = weeks && weeks.length > 0 ? parseInt(weeks[0]) : defaultQueryWeeks;
