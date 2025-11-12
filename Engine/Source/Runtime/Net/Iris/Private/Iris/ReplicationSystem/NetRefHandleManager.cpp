@@ -839,9 +839,17 @@ FNetRefHandle FNetRefHandleManager::GetRootObjectOfSubObject(FNetRefHandle SubOb
 	return IsValidIndex(OwnerInternalIndex) ? ReplicatedObjectData[OwnerInternalIndex].RefHandle : FNetRefHandle();
 }
 
+FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfAnyObject(FInternalNetRefIndex InternalIndex) const
+{
+	// Find the rootobject for subojects, otherwise just use the passed index since it is a root or invalid.
+	const FReplicatedObjectData& ObjectData = ReplicatedObjectData[InternalIndex];
+	return ObjectData.IsSubObject() ? ObjectData.SubObjectRootIndex : InternalIndex;
+}
+
 FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const
 {
-	return SubObjectIndex != InvalidInternalIndex ? ReplicatedObjectData[SubObjectIndex].SubObjectRootIndex : InvalidInternalIndex;
+	// If InvalidInternalIndex is passed we can rely on that data being default initialized so it will return InvalidInternalIndex too.
+	return ReplicatedObjectData[SubObjectIndex].SubObjectRootIndex;
 }
 
 bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNetRefHandle DependentObjectRefHandle, EDependentObjectSchedulingHint SchedulingHint)
