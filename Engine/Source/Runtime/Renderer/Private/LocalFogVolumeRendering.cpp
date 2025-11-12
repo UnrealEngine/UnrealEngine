@@ -142,7 +142,8 @@ bool ShouldRenderLocalFogVolumeInVolumetricFog(const FScene* Scene, const FScene
 
 bool ShouldRenderLocalFogVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
-	if (ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
+	if (ShouldRenderLocalFogVolume(Scene, SceneViewFamily) 
+		&& !SceneViewFamily.EngineShowFlags.VisualizeLocalFogVolumes)	// When this is set, the debug is rendered using the post process chain.
 	{
 		const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
 		return GetLocalFogVolumeTileDebugMode(EngineShowFlags) > 0;
@@ -833,6 +834,125 @@ static FDepthBoundSetup GetDepthBoundSetup(float FogStartDistance, FMatrix ViewP
 
 	return DepthBoundSetup;
 }
+
+void RenderLocalFogVolumeForView(
+	const FViewInfo& View,
+	FRDGBuilder& GraphBuilder,
+	int32 LocalFogVolumeTileDebugMode,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture,
+	FRDGTextureRef LightShaftOcclusionTexture,
+	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures,
+	bool bVisualizationPass)
+{
+	const bool bRenderLocalFogVolumes = View.LocalFogVolumeViewData.GPUInstanceCount == 0;
+	if (bRenderLocalFogVolumes)
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, bRenderLocalFogVolumes, LocalFogVolumeVolumes, "%s", bVisualizationPass ? TEXT("LocalFogVolume.Visualization") : TEXT("LocalFogVolume.Render"));
+	RDG_GPU_STAT_SCOPE(GraphBuilder, LocalFogVolumeVolumes);
+
+
+	// This distance is the start distance account for global and all local fog volume start distance from the camera.
+	const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
+
+	const FIntRect ViewRect = View.ViewRect;
+	const FMatrix ViewProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+	const FMatrix ViewInvProjectionMatrix = View.ViewMatrices.GetInvProjectionMatrix();
+	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, ViewProjectionMatrix, ViewInvProjectionMatrix);
+
+	FLocalFogVolumeTiledPassParameters* PassParameters = GraphBuilder.AllocParameters<FLocalFogVolumeTiledPassParameters>();
+
+	PassParameters->VS.View = GetShaderBinding(View.ViewUniformBuffer);
+	PassParameters->VS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	PassParameters->VS.TileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
+	PassParameters->VS.StartDepthZ = DepthBoundSetup.FogClipDeviceZ;
+
+	PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
+	PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	PassParameters->PS.LocalFogVolumeTileDebug = LocalFogVolumeTileDebugMode;
+
+	PassParameters->SceneTextures = SceneTextures;
+	PassParameters->TileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ENoAction);
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
+
+	FLocalFogVolumeTiledRenderVS::FPermutationDomain VSPermutationVector;
+	auto VertexShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderVS >(VSPermutationVector);
+
+	FLocalFogVolumeTiledRenderPS::FPermutationDomain PsPermutationVector;
+	PsPermutationVector.Set<FLocalFogVolumeTiledRenderPS::FVisualizationPass>(bVisualizationPass);
+	auto PixelShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderPS >(PsPermutationVector);
+
+	ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
+	ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
+
+	FUintVector2& LocalFogVolumeTileDataTextureResolution = View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTileDataTextureResolution;
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("LocalFogVolume.Tiled (%u x %u)", LocalFogVolumeTileDataTextureResolution.X, LocalFogVolumeTileDataTextureResolution.Y),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[VertexShader, PixelShader, PassParameters, ViewRect, DepthBoundSetup](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+
+			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+
+			// Render back faces only since camera may intersect
+			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
+			GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI();
+			GraphicsPSOInit.PrimitiveType = PT_TriangleList; // LFV_TODO check if rects are supported and use them if so
+
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+
+			GraphicsPSOInit.bDepthBounds = DepthBoundSetup.bEnabled;
+
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+			RHICmdList.SetDepthBounds(DepthBoundSetup.MinDeviceZ, DepthBoundSetup.MaxDeviceZ);
+
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+			RHICmdList.SetStreamSource(0, nullptr, 0);
+			RHICmdList.DrawPrimitiveIndirect(PassParameters->TileDrawIndirectBuffer->GetIndirectRHICallBuffer(), 0);
+		});
+
+	if (bVisualizationPass)
+	{
+		const float LFVGlobalStartDistance = GetLocalFogVolumeGlobalStartDistance();
+		const float LFVInstancesStartDistance = View.LocalFogVolumeViewData.DepthBoundStartDistance;
+		// Now debug print
+		AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(SceneColorTexture, ERenderTargetLoadAction::ELoad),
+			[&View, LFVGlobalStartDistance, LFVInstancesStartDistance, FinalStartDistance](FCanvas& Canvas)
+			{
+				FString Text;
+				const float DPIScale = Canvas.GetDPIScale();
+				Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
+
+				Canvas.DrawShadowedString(50.0, 50.0, TEXT("LOCAL FOG VOLUME DEBUG VIEW"), GEngine->GetLargeFont(), FLinearColor::White);
+
+				Canvas.DrawShadowedString(50.0, 70.0, TEXT("Global Start Distance"), GEngine->GetLargeFont(), FLinearColor::White);
+				Text = FString::Printf(TEXT("= %.1f"), LFVGlobalStartDistance);
+				Canvas.DrawShadowedString(200.0, 70.0, *Text, GEngine->GetLargeFont(), FLinearColor::White);
+
+				Canvas.DrawShadowedString(50.0, 85.0, TEXT("Instances Start Distance"), GEngine->GetLargeFont(), FLinearColor::White);
+				Text = FString::Printf(TEXT("= %.1f"), LFVInstancesStartDistance);
+				Canvas.DrawShadowedString(200.0, 85.0, *Text, GEngine->GetLargeFont(), FLinearColor::White);
+
+				Canvas.DrawShadowedString(50.0, 100.0, TEXT("Final Start Distance"), GEngine->GetLargeFont(), FLinearColor::White);
+				Text = FString::Printf(TEXT("= %.1f"), FinalStartDistance);
+				Canvas.DrawShadowedString(200.0, 100.0, *Text, GEngine->GetLargeFont(), FLinearColor::White);
+			});
+	}
+}
  
 void RenderLocalFogVolume(
 	const FScene* Scene,
@@ -850,6 +970,7 @@ void RenderLocalFogVolume(
 		RDG_GPU_STAT_SCOPE(GraphBuilder, LocalFogVolumeVolumes);
 
 		FRDGTextureRef SceneColorTexture = SceneTextures.Color.Resolve;
+		FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Target;
 
 		for (FViewInfo& View : Views)
 		{
@@ -858,100 +979,15 @@ void RenderLocalFogVolume(
 				continue;
 			}
 
-			// This distance is the start distance account for global and all local fog volume start distance from the camera.
-			const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
-
-			const FIntRect ViewRect = View.ViewRect;
-			const FMatrix ViewProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
-			const FMatrix ViewInvProjectionMatrix = View.ViewMatrices.GetInvProjectionMatrix();
-			FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, ViewProjectionMatrix, ViewInvProjectionMatrix);
-
-			FLocalFogVolumeTiledPassParameters* PassParameters = GraphBuilder.AllocParameters<FLocalFogVolumeTiledPassParameters>();
-
-			PassParameters->VS.View = GetShaderBinding(View.ViewUniformBuffer);
-			PassParameters->VS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
-			PassParameters->VS.TileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
-			PassParameters->VS.StartDepthZ = DepthBoundSetup.FogClipDeviceZ;
-
-			PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
-			PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
-			PassParameters->PS.LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(SceneViewFamily.EngineShowFlags);
-
-			PassParameters->SceneTextures = SceneTextures.UniformBuffer;
-			PassParameters->TileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ENoAction);
-			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
-
-			FLocalFogVolumeTiledRenderVS::FPermutationDomain VSPermutationVector;
-			auto VertexShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderVS >(VSPermutationVector);
-
-			FLocalFogVolumeTiledRenderPS::FPermutationDomain PsPermutationVector;
-			PsPermutationVector.Set<FLocalFogVolumeTiledRenderPS::FVisualizationPass>(bVisualizationPass);
-			auto PixelShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderPS >(PsPermutationVector);
-
-			ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
-			ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
-
-			FUintVector2& LocalFogVolumeTileDataTextureResolution = View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTileDataTextureResolution;
-
-			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("LocalFogVolume.Tiled (%u x %u)", LocalFogVolumeTileDataTextureResolution.X, LocalFogVolumeTileDataTextureResolution.Y),
-				PassParameters,
-				ERDGPassFlags::Raster,
-				[VertexShader, PixelShader, PassParameters, ViewRect, DepthBoundSetup](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				FGraphicsPipelineStateInitializer GraphicsPSOInit;
-				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-
-				RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
-
-				// Render back faces only since camera may intersect
-				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI();
-				GraphicsPSOInit.PrimitiveType = PT_TriangleList; // LFV_TODO check if rects are supported and use them if so
-
-				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-
-				GraphicsPSOInit.bDepthBounds = DepthBoundSetup.bEnabled;
-
-				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-				RHICmdList.SetDepthBounds(DepthBoundSetup.MinDeviceZ, DepthBoundSetup.MaxDeviceZ);
-
-				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
-
-				RHICmdList.SetStreamSource(0, nullptr, 0);
-				RHICmdList.DrawPrimitiveIndirect(PassParameters->TileDrawIndirectBuffer->GetIndirectRHICallBuffer(), 0);
-			});
-
-			if (bVisualizationPass)
-			{
-				const float LFVGlobalStartDistance = GetLocalFogVolumeGlobalStartDistance();
-				const float LFVInstancesStartDistance = View.LocalFogVolumeViewData.DepthBoundStartDistance;
-				// Now debug print
-				AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(SceneColorTexture, ERenderTargetLoadAction::ELoad),
-					[&View, LFVGlobalStartDistance, LFVInstancesStartDistance, FinalStartDistance](FCanvas& Canvas)
-				{
-					FString Text;
-					const float DPIScale = Canvas.GetDPIScale();
-					Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-					Canvas.DrawShadowedString(50, 50.0f, TEXT("LOCAL FOG VOLUMES"), GEngine->GetLargeFont(), FLinearColor::White);
-
-					Text = FString::Printf(TEXT("Global Start Distance    = %.1f"), LFVGlobalStartDistance);
-					Canvas.DrawShadowedString(50, 70.0f, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-
-					Text = FString::Printf(TEXT("Instances Start Distance = %.1f"), LFVInstancesStartDistance);
-					Canvas.DrawShadowedString(50, 85.0f, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-
-					Text = FString::Printf(TEXT("Final Start Distance     = %.1f"), FinalStartDistance);
-					Canvas.DrawShadowedString(50, 100.0f, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-				});
-			}
+			RenderLocalFogVolumeForView(
+				View,
+				GraphBuilder,
+				GetLocalFogVolumeTileDebugMode(SceneViewFamily.EngineShowFlags),
+				SceneColorTexture,
+				SceneDepthTexture,
+				LightShaftOcclusionTexture,
+				SceneTextures.UniformBuffer,
+				bVisualizationPass);
 		}
 	}
 }
@@ -966,8 +1002,60 @@ void RenderLocalFogVolumeVisualization(
 #if !UE_BUILD_SHIPPING
 	const bool bVisualizationPass = true;
 	FRDGTexture* LightShaftOcclusionTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
-	RenderLocalFogVolume(Scene, Views, SceneViewFamily, GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bVisualizationPass);
+	if (ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
+	{
+		RenderLocalFogVolume(Scene, Views, SceneViewFamily, GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bVisualizationPass);
+	}
 #endif
+}
+
+
+FScreenPassTexture RenderLocalFogVolumeVisualizationPostProcess(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FScreenPassTexture& ScreenPassSceneColor,
+	const FScreenPassTexture& SceneDepth,
+	const FScreenPassRenderTarget& OverrideOutput)
+{
+	FScreenPassRenderTarget OutputRT = OverrideOutput;
+
+#if WITH_EDITOR
+
+	if (!OutputRT.IsValid())
+	{
+		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLightFunctionAtlas"));
+	}
+
+	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())
+	{
+		// Copy the scene color because below we do not write and copy all the view pixel. We only stamp the atlas and its tiles on top.
+		AddDrawTexturePass(
+			GraphBuilder,
+			View,
+			ScreenPassSceneColor.Texture,
+			OutputRT.GetRenderTargetBinding().GetTexture(),
+			FIntPoint::ZeroValue,
+			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent,
+			FIntPoint::ZeroValue,
+			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent);
+	}
+
+	check(View.Family);
+	FRDGTexture* LightShaftOcclusionTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
+	const bool bVisualizationPass = true;
+	RenderLocalFogVolumeForView(
+		View,
+		GraphBuilder,
+		GetLocalFogVolumeTileDebugMode(View.Family->EngineShowFlags),
+		OutputRT.Texture,
+		SceneDepth.Texture,
+		LightShaftOcclusionTexture,
+		View.GetSceneTextures().UniformBuffer,
+		bVisualizationPass);
+
+#endif
+
+	return OutputRT;
 }
 
 /*=============================================================================

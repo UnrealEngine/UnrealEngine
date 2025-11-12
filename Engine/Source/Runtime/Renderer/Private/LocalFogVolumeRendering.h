@@ -177,3 +177,13 @@ void RenderLocalFogVolumeVisualization(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures);
 
+struct FScreenPassTexture;
+struct FScreenPassRenderTarget;
+
+FScreenPassTexture RenderLocalFogVolumeVisualizationPostProcess(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FScreenPassTexture& ScreenPassSceneColor,
+	const FScreenPassTexture& SceneDepth,
+	const FScreenPassRenderTarget& OverrideOutput);
+
