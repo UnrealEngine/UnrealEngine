@@ -50,6 +50,8 @@ FAnimationEvaluator::FAnimationEvaluator(USkeletalMeshComponent* InSkeletalMeshC
 
 static float CachingDelta = 0.f;
 static int32 CachingCount = 0;
+FTransactionallySafeCriticalSection CachingLock;
+TSet<USkeletalMeshComponent*> CachedForDeltaTime;
 
 bool IsCaching()
 {
@@ -61,6 +63,10 @@ FEvaluationForCachingScope::FEvaluationForCachingScope(const float InDeltaTime)
 	if (ensure(CachingCount == 0))
 	{
 		CachingDelta = InDeltaTime;
+		{
+			TScopeLock ScopeLock(CachingLock);
+			CachedForDeltaTime.Reset();
+		}
 	}
 	++CachingCount;
 }
@@ -74,6 +80,10 @@ FEvaluationForCachingScope::~FEvaluationForCachingScope()
 	{
 		CachingDelta = 0.f;
 		CachingCount = 0;
+		{
+			TScopeLock ScopeLock(CachingLock);
+			CachedForDeltaTime.Reset();
+		}
 	}
 }
 	
@@ -308,9 +318,24 @@ void FAnimationEvaluator::EvaluateAnimation()
 		if (bShouldTickAnimation || IsCaching())
 		{
 			// We bypass TickPose() and call TickAnimation directly, so URO doesn't intercept us.
-			static constexpr float DeltaTime = 0.0f;
+			auto GetDeltaTime = [&CachedInOut = CachedForDeltaTime, ToEvaluateForDeltaTime = RawSkeletalMeshComponent]()
+			{
+				constexpr float DeltaTime = 0.0f;
+				if (!IsCaching())
+				{
+					return DeltaTime;
+				}
+				
+				bool bAlreadyContained = false;
+				{
+					TScopeLock ScopeLock(CachingLock);
+					CachedInOut.FindOrAdd(ToEvaluateForDeltaTime, &bAlreadyContained);
+				}
+				return bAlreadyContained ? DeltaTime : CachingDelta;
+			};
 			static constexpr bool bNeedsValidRootMotion = false;
-			RawSkeletalMeshComponent->TickAnimation(IsCaching() ? CachingDelta : DeltaTime, bNeedsValidRootMotion);
+		
+			RawSkeletalMeshComponent->TickAnimation(GetDeltaTime(), bNeedsValidRootMotion);
 		}
 	}
 

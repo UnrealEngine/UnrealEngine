@@ -89,7 +89,7 @@ namespace AIE
 	}
 
 
-	static bool GetActorWorldTransform(const FActorForWorldTransforms& ActorSelection, FTransform& OutTransform, FTransform& OutParentTransform)
+	static bool GetActorWorldTransform(const FActorForWorldTransforms& ActorSelection, FTransform& OutTransform, FTransform& OutParentTransform, bool bUpdateAnimation, float InDeltaTime)
 	{
 		USceneComponent* SceneComponent = nullptr;
 		AActor* Actor = ActorSelection.Actor.Get();
@@ -109,30 +109,29 @@ namespace AIE
 		if (Actor && SceneComponent)
 		{
 			USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(SceneComponent);
-
 			if (!SkelMeshComp)
 			{
 				SkelMeshComp = MovieSceneToolHelpers::AcquireSkeletalMeshFromObject(Actor);
 			}
 
-			AActor* Parent = ActorSelection.Actor.Get();
-			while (Parent)
+			if (bUpdateAnimation)
 			{
-				TArray<USkeletalMeshComponent*> MeshComps;
-				Parent->GetComponents(MeshComps, true);	
-				for (USkeletalMeshComponent* MeshComp : MeshComps)
+				AActor* Parent = Actor;
+				while (Parent)
 				{
-					MeshComp->TickAnimation(0.0f, false);
-					MeshComp->RefreshBoneTransforms();
-					MeshComp->RefreshFollowerComponents();
-					MeshComp->UpdateComponentToWorld();
-					MeshComp->FinalizeBoneTransform();
-					//WIP here for flashing mannies
-					//MeshComp->MarkRenderTransformDirty();
-					//MeshComp->MarkRenderDynamicDataDirty();
-				}
+					TArray<USkeletalMeshComponent*> MeshComps;
+					Parent->GetComponents(MeshComps, true);	
+					for (USkeletalMeshComponent* MeshComp : MeshComps)
+					{
+						MeshComp->TickAnimation(InDeltaTime, false);
+						MeshComp->RefreshBoneTransforms();
+						MeshComp->RefreshFollowerComponents();
+						MeshComp->UpdateComponentToWorld();
+						MeshComp->FinalizeBoneTransform();
+					}
 
-				Parent = Parent->GetAttachParentActor();
+					Parent = Parent->GetAttachParentActor();
+				}
 			}
 
 			OutTransform = (SkelMeshComp && ActorSelection.SocketName != NAME_None)
@@ -162,43 +161,6 @@ namespace AIE
 			return true;
 		}
 		return false;
-	}
-
-	static bool GetControlRigParentTransform(UControlRig* ControlRig, FTransform& OutTransform)
-	{
-		if (!ControlRig)
-		{
-			return false;
-		}
-		if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
-		{
-			USceneComponent* Component = Cast<USceneComponent>(ObjectBinding->GetBoundObject());
-			if (!Component)
-			{
-				return false;
-			}
-			AActor* Actor = Component->GetTypedOuter< AActor >();
-			if (!Actor)
-			{
-				return false;
-			}
-			FActorForWorldTransforms ActorSelection;
-			ActorSelection.Actor = Actor;
-			FTransform OutParentTransform;
-			return(GetActorWorldTransform(ActorSelection, OutTransform, OutParentTransform));
-		}
-		return false;
-	}
-
-	static bool GetControlRigWorldTransform(UControlRig* ControlRig, const FName& ControlName, const FTransform& ParentTransform, FTransform& OutTransform)
-	{
-		if (ControlRig->FindControl(ControlName) == nullptr)
-		{
-			return false;
-		}
-		OutTransform = ControlRig->GetControlGlobalTransform(ControlName) * ParentTransform;
-		return true;
-
 	}
 
 	bool FEvalHelpers::EvaluateSequencer(UWorld* World, ISequencer* Sequencer, const TSet<const UMovieSceneTrack*>& RelevantTracks)
@@ -258,14 +220,31 @@ namespace AIE
 
 		FAllSpawnableRestoreState SpawnableRestoreState(Sequencer->GetSharedPlaybackState().ToSharedPtr());
 
-		TSet<UControlRig*> ControlsToRevalaute;
-		FControlRigEditMode::FTurnOffPosePoseUpdate  TurnOff; //stop flashing
+		const FControlRigEditMode::FTurnOffPosePoseUpdate  TurnOff; //stop flashing
 
 		const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
-		const Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+		const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+
+		// track actors already evaluated to avoid ticking them multiple times (for performance reasons)
+		TSet<AActor*> CachedActors;
+		auto ShouldUpdateAnimation = [&CachedActors](AActor* Actor)
+		{
+			AActor* Parent = Actor;
+			while (Parent)
+			{
+				if (CachedActors.Contains(Parent))
+				{
+					return false;
+				}
+				Parent = Parent->GetAttachParentActor();
+			}
+			return true;
+		};
 		
 		for (int32 Index : Indices)
 		{
+			CachedActors.Reset();
+			
 			FFrameNumber FrameNumber = FrameTimeByIndex.CalculateFrame(Index);
 			if (FrameNumber < StartFrame || FrameNumber > EndFrame)
 			{
@@ -279,40 +258,58 @@ namespace AIE
 
 			FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
 			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
-
-			Controller.EvaluateAllConstraints();
-
-			for (FActorAndWorldTransforms& Actor : Actors)
 			{
-				FTransform& Transform = Actor.WorldTransforms->Transforms[Index];
-				FTransform& ParentTransform = Actor.ParentTransforms->Transforms[Index];
-
-				GetActorWorldTransform(Actor.Actor, Transform, ParentTransform);
+				const Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+				Controller.EvaluateAllConstraints();
 			}
 
-			const float DeltaTime = 0.033f;
+			for (FActorAndWorldTransforms& ActorAndTransforms : Actors)
+			{
+				const FActorForWorldTransforms& ActorData = ActorAndTransforms.Actor;
+				auto GetResolvedActor = [&ActorData]() -> AActor*
+				{
+					if (AActor* Actor = ActorData.Actor.Get())
+					{
+						return Actor;
+					}
+					if (USceneComponent* Component = ActorData.Component.Get())
+					{
+						return Component->GetTypedOuter<AActor>();
+					}
+					return nullptr;
+				};
+				
+				if (AActor* Actor = GetResolvedActor())
+				{
+					FTransform& Transform = ActorAndTransforms.WorldTransforms->Transforms[Index];
+					FTransform& ParentTransform = ActorAndTransforms.ParentTransforms->Transforms[Index];
+
+					const bool bUpdateAnimation = ShouldUpdateAnimation(Actor);
+					GetActorWorldTransform(ActorData, Transform, ParentTransform, bUpdateAnimation, DeltaTime);
+					CachedActors.Add(Actor);
+				}
+			}
+
 			for (TPair<UControlRig*, FControlRigAndWorldTransforms>& CR : ControlRigs)
 			{
 				if (UControlRig* ControlRig = CR.Value.ControlRig.Get())
 				{
-					FTransform& ParentTransform = CR.Value.ParentTransforms->Transforms[Index];
-					ParentTransform = FTransform::Identity;
-					if (GetControlRigParentTransform(ControlRig, ParentTransform))
+					const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+					USceneComponent* Component = ObjectBinding ? Cast<USceneComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+					if (AActor* Actor = Component ? Component->GetTypedOuter< AActor >() : nullptr)
 					{
-						ControlsToRevalaute.Add(ControlRig);
-						if (ControlRig->IsAdditive())
-						{
-							ControlRig->EvaluateSkeletalMeshComponent(DeltaTime);
-						}
-						else
-						{
-							ControlRig->Evaluate_AnyThread();
-						}
+						bool bUpdateAnimation = ShouldUpdateAnimation(Actor);
+						
+						FControlRigWorldTransformProvider Provider(Actor,  Component,  ControlRig, DeltaTime);
 						for (TPair<FName, TSharedPtr<FArrayOfTransforms>>& Pair : CR.Value.ControlAndWorldTransforms)
 						{
+							const FName ControlName = Pair.Key;
 							FTransform& Transform = Pair.Value->Transforms[Index];
-							GetControlRigWorldTransform(ControlRig, Pair.Key, ParentTransform, Transform);
+							Transform = Provider.GetTransform(ControlName, bUpdateAnimation);
+							bUpdateAnimation = false;
 						}
+
+						CachedActors.Add(Actor);
 					}
 				}
 			}
@@ -880,6 +877,51 @@ namespace AIE
 			return true;
 		}
 		return false;
+	}
+
+	FControlRigWorldTransformProvider::FControlRigWorldTransformProvider(
+		AActor* InActor, USceneComponent* InComponent, UControlRig* InControlRig, float InDeltaTime)
+		: Actor(InActor)
+		, Component(InComponent)
+		, ControlRig(InControlRig)
+		, DeltaTime(InDeltaTime)
+	{
+		ensure(IsValid());
+	}
+
+	bool FControlRigWorldTransformProvider::IsValid() const
+	{
+		return Actor.IsValid() && Component.IsValid() && ControlRig.IsValid();
+	}
+						
+	FTransform FControlRigWorldTransformProvider::GetTransform(const FName& InControlName, const bool bUpdateAnimation) const
+	{
+		if (IsValid() && ControlRig->FindControl(InControlName))
+		{
+			if (bUpdateAnimation)
+			{
+				AActor* Parent = Actor.Get();
+				while (Parent)
+				{
+					TArray<USkeletalMeshComponent*> MeshComps;
+					Parent->GetComponents(MeshComps, true);
+
+					for (USkeletalMeshComponent* MeshComp : MeshComps)
+					{
+						MeshComp->TickAnimation(DeltaTime, false);
+						MeshComp->RefreshBoneTransforms();
+						MeshComp->RefreshFollowerComponents();
+						MeshComp->UpdateComponentToWorld();
+						MeshComp->FinalizeBoneTransform();
+					}
+
+					Parent = Parent->GetAttachParentActor();
+				}
+			}
+			
+			return ControlRig->GetControlGlobalTransform(InControlName) * Component->GetComponentToWorld();
+		}
+		return FTransform::Identity;
 	}
 
 } // namespace AIE

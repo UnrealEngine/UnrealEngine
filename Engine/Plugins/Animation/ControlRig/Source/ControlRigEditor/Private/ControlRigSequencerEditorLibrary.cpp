@@ -991,7 +991,11 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWo
 	return OutWorldTransforms;
 }
 
-FTransform UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(ULevelSequence* LevelSequence,UControlRig* ControlRig, FName ControlName, FFrameNumber Frame,
+FTransform UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(
+	ULevelSequence* LevelSequence,
+	UControlRig* ControlRig,
+	FName ControlName,
+	FFrameNumber Frame,
 	EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FFrameNumber> Frames;
@@ -1004,34 +1008,51 @@ FTransform UControlRigSequencerEditorLibrary::GetControlRigWorldTransform(ULevel
 	return FTransform::Identity;
 }
 
-TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(ULevelSequence* LevelSequence,UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& InFrames,
+TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransforms(
+	ULevelSequence* LevelSequence,
+	UControlRig* ControlRig,
+	FName ControlName,
+	const TArray<FFrameNumber>& InFrames,
 	EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	TArray<FTransform> OutWorldTransforms;
-	if (WeakSequencer.IsValid() && ControlRig)
+
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	const bool bCanCompute = Sequencer && ControlRig && LevelSequence && LevelSequence->GetMovieScene();
+	if (!bCanCompute)
 	{
-		if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
-		{
-			USceneComponent* Component = Cast<USceneComponent>(ObjectBinding->GetBoundObject());
-			if (Component)
-			{
-				AActor* Actor = Component->GetTypedOuter< AActor >();
-				if (Actor)
-				{
-					ControlRig->Modify();
-					TArray<FTransform> ControlRigParentWorldTransforms;
-					FActorForWorldTransforms ControlRigActorSelection;
-					ControlRigActorSelection.Actor = Actor;
-					TArray<FFrameNumber> Frames;
-					ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
-					MovieSceneToolHelpers::GetActorWorldTransforms(WeakSequencer.Pin().Get(), ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
-					FControlRigSnapper Snapper;
-					Snapper.GetControlRigControlTransforms(WeakSequencer.Pin().Get(), ControlRig, ControlName, Frames, ControlRigParentWorldTransforms, OutWorldTransforms);	
-				}
-			}
-		}
+		return OutWorldTransforms;
 	}
+
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+	USceneComponent* Component = ObjectBinding ? Cast<USceneComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+	AActor* Actor = Component ? Component->GetTypedOuter< AActor >() : nullptr;
+	if (!Actor)
+	{
+		return OutWorldTransforms;
+	}
+
+	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+				
+	TArray<FFrameNumber> Frames;
+	ConvertFramesToTickResolution(MovieScene, InFrames, TimeUnit, Frames);
+	OutWorldTransforms.Init(FTransform::Identity, Frames.Num());
+
+	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+	const UE::AIE::FControlRigWorldTransformProvider Provider(Actor, Component, ControlRig, DeltaTime);
+	
+	MovieSceneToolHelpers::RunSequencerTask(Sequencer.Get(), Actor->GetWorld(), Frames, 
+	[&OutWorldTransforms, &Provider, ControlName](int32 Index)
+	{
+		if (OutWorldTransforms.IsValidIndex(Index))
+		{
+			constexpr bool bUpdateAnimation = true;
+			OutWorldTransforms[Index] = Provider.GetTransform(ControlName, bUpdateAnimation);
+		}
+	});
+		
 	return OutWorldTransforms;
 }
 

@@ -349,7 +349,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 
 	{
 		const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
-		const UE::Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+		const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
 	
 		for (int32 Index = 0; Index < NumFrames; ++Index)
 		{
@@ -370,11 +370,14 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 
 			// evaluate constraints
-			for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
 			{
-				if (InConstraint.IsValid())
+				const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+				for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
 				{
-					InConstraint->Evaluate(true);
+					if (InConstraint.IsValid())
+					{
+						InConstraint->Evaluate(true);
+					}
 				}
 			}
 

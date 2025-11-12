@@ -348,6 +348,20 @@ void SetCurrentKeys(TArrayView<ChannelType*> Channels, int32 StartIndex, int32 E
 		}
 	}
 }
+
+struct FControlRigWorldTransformProvider
+{
+	FControlRigWorldTransformProvider(AActor* InActor,  USceneComponent* InComponent,  UControlRig* InControlRig, float InDeltaTime);
+
+	bool IsValid() const;
+	FTransform GetTransform(const FName& InControlName, const bool bUpdateAnimation = false) const;
+						
+	TWeakObjectPtr<AActor> Actor = nullptr;	
+	TWeakObjectPtr<USceneComponent> Component = nullptr;
+	TWeakObjectPtr<UControlRig> ControlRig = nullptr;
+	float DeltaTime = 1.f / 30.f;
+};
+	
 } // namespace AIE
 } // namespace UE
 

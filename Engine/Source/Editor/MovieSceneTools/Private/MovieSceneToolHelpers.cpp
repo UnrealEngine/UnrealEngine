@@ -5100,6 +5100,8 @@ static void GetSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSc
 			}
 
 			const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+			const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+			
 			for (int32 Index = 0; Index < Frames.Num(); ++Index)
 			{
 				FFrameNumber FrameNumber = Frames[Index];
@@ -5122,7 +5124,7 @@ static void GetSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSc
 
 
 				{
-					const UE::Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+					const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
 					const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(Actor->GetWorld());
 					Controller.EvaluateAllConstraints();
 				}
@@ -5170,6 +5172,122 @@ static void GetSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSc
 			}
 		}	
 	}
+}
+
+void MovieSceneToolHelpers::RunSequencerTasks(
+	ISequencer* Sequencer,
+	UWorld* World,
+	const TArray<FFrameNumber>& Frames,
+	const TArrayView<TFunction<void(int32)>>& Tasks)
+{
+	if (Frames.IsEmpty() || Tasks.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieSceneSequence* MovieSceneSequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+	
+	FFrameRate TickResolution = MovieScene->GetTickResolution();
+	FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = Sequencer->GetEvaluationTemplate();
+	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	
+	FMovieSceneToolsAnimationBakingWrapper BakeWrapper(MovieScene);
+	BakeWrapper.Start();
+
+	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+	
+	for (int32 Index = 0; Index < Frames.Num(); ++Index)
+	{
+		FFrameNumber FrameNumber = Frames[Index];
+		FFrameTime GlobalTime = InverseSequenceTransform.TryTransformTime(FrameNumber).Get(FrameNumber); //player evals in root time so need to go back to it.
+
+		BakeWrapper.PreEvaluate(FrameNumber);
+
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		if (Index == 0) // similar with baking first time in we need to evaluate twice (think due to double buffering that happens with skel mesh components).
+		{
+			EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+		}
+		EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+
+		if (World)
+		{
+			const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			Controller.EvaluateAllConstraints();
+		}
+
+		BakeWrapper.PostEvaluate(FrameNumber);
+
+		for (const TFunction<void(int32)>& Task: Tasks)
+		{
+			Task(Index);
+		}
+	}
+
+	BakeWrapper.Stop();
+}
+
+void MovieSceneToolHelpers::RunSequencerTask(
+		ISequencer* Sequencer,
+		UWorld* World,
+		const TArray<FFrameNumber>& Frames,
+		const TFunctionRef<void(int32)>& Task)
+{
+	if (Frames.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieSceneSequence* MovieSceneSequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+	
+	FFrameRate TickResolution = MovieScene->GetTickResolution();
+	FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = Sequencer->GetEvaluationTemplate();
+	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	
+	FMovieSceneToolsAnimationBakingWrapper BakeWrapper(MovieScene);
+	BakeWrapper.Start();
+
+	const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+	const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+	for (int32 Index = 0; Index < Frames.Num(); ++Index)
+	{
+		FFrameNumber FrameNumber = Frames[Index];
+		FFrameTime GlobalTime = InverseSequenceTransform.TryTransformTime(FrameNumber).Get(FrameNumber); //player evals in root time so need to go back to it.
+
+		BakeWrapper.PreEvaluate(FrameNumber);
+
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		if (Index == 0) // similar with baking first time in we need to evaluate twice (think due to double buffering that happens with skel mesh components).
+		{
+			EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+		}
+		EvaluationTemplate.EvaluateSynchronousBlocking(Context);
+
+		if (World)
+		{
+			const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			Controller.EvaluateAllConstraints();
+		}
+
+		BakeWrapper.PostEvaluate(FrameNumber);
+
+		Task(Index);
+	}
+
+	BakeWrapper.Stop();
 }
 
 static void GetNonSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovieSceneSequenceTransform RootToLocalTransform, UMovieSceneSequence* InSequence, FMovieSceneSequenceIDRef Template, const FActorForWorldTransforms& ActorSelection, const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutTransforms)

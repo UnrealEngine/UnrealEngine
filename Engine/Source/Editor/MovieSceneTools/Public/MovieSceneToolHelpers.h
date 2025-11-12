@@ -1230,6 +1230,30 @@ public:
 
 	/** Import an animation sequence's root transforms into a transform section */
 	static UE_API void ImportAnimSequenceTransformsEnterPressed(const TSharedRef<ISequencer>& Sequencer, const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack);
+
+	/* Executes tasks at specified times.
+	* @param Sequencer the sequencer to evaluate.
+	* @param World the world context (used to retrieve constraints, can be null).
+	* @param Frames the times at which the sequencer should be evaluated.
+	* @param Tasks the tasks executed at each frame.
+	*/
+	static UE_API void RunSequencerTasks(
+		ISequencer* Sequencer,
+		UWorld* World,
+		const TArray<FFrameNumber>& Frames,
+		const TArrayView<TFunction<void(int32)>>& Tasks);
+
+	/* Executes a task at specified times.
+	* @param Sequencer the sequencer to evaluate.
+	* @param World the world context (used to retrieve constraints, can be null).
+	* @param Frames the times at which the sequencer should be evaluated.
+	* @param Task the task executed at each frame.
+	*/
+	static UE_API void RunSequencerTask(
+		ISequencer* Sequencer,
+		UWorld* World,
+		const TArray<FFrameNumber>& Frames,
+		const TFunctionRef<void(int32)>& Task);
 };
 
 struct FSpawnableRestoreState
