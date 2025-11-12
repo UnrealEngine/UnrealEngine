@@ -76,6 +76,17 @@ void UViewportCameraRotateInteraction::OnKeyReleased(const FKey& InKeyID)
 
 void UViewportCameraRotateInteraction::Tick(float InDeltaTime) const
 {
+	UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource();
+	if (!BehaviorSource)
+	{
+		return;
+	}
+
+	if (BehaviorSource->IsGizmoDragging())
+	{
+		return;
+	}
+
 	if (RotateYawImpulse != 0 || RotatePitchImpulse != 0)
 	{
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())

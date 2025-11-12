@@ -2,16 +2,18 @@
 
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
-#include "ContextObjectStore.h"
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
+#include "ContextObjectStore.h"
+#include "EditorGizmos/EditorTransformGizmo.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "UnrealClient.h"
 #include "ViewportClientNavigationHelper.h"
-#include "EditorDragTools/DragToolInteraction.h"
 #include "ViewportInteractions/ViewportInteraction.h"
-#include "Framework/Application/SlateApplication.h"
 
 namespace UE::Editor::ViewportInteractions
 {
@@ -222,7 +224,7 @@ void UViewportInteractionsBehaviorSource::Initialize(const UEditorInteractiveToo
 		MouseButtonAsModifierInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MODIFIERS_PRIORITY);
 		CoreBehaviors.Add(MouseButtonAsModifierInputBehavior);
 	}
-	
+
 	Reset();
 }
 
@@ -233,6 +235,42 @@ void UViewportInteractionsBehaviorSource::RegisterBehaviorSources()
 		if (UInputRouter* InputRouter = InteractiveToolsContext->InputRouter)
 		{
 			InputRouter->RegisterSource(this);
+		}
+
+		// Gizmos delegates
+		{
+			if (UInteractiveToolManager* ToolManager = InteractiveToolsContext->ToolManager)
+			{
+				// Trying to gather Transform gizmo
+				if (UInteractiveGizmoManager* PairedGizmoManager = ToolManager->GetPairedGizmoManager())
+				{
+					const TArray<UInteractiveGizmo*> Gizmos =
+						PairedGizmoManager->FindAllGizmosOfType("EditorTransformGizmoBuilder");
+
+					if (!Gizmos.IsEmpty())
+					{
+						TransformGizmo = Cast<UEditorTransformGizmo>(Gizmos[0]);
+						RegisterProxyDelegates();
+					}
+				}
+
+				// If not available yet, register to creation delegate so we can setup as soon as it exists
+				if (!TransformGizmo)
+				{
+					// If New TRS Gizmos are not enabled, we need to be able to know as soon as they are enabled
+					// This allows to retrieve the Transform Gizmo, from which we register to drag Begin and End delegates
+					if (UContextObjectStore* ContextStore = ToolManager->GetContextObjectStore())
+					{
+						if (UEditorTransformGizmoContextObject* ContextObject =
+								ContextStore->FindContext<UEditorTransformGizmoContextObject>())
+						{
+							ContextObject->OnGizmoCreatedDelegate().AddUObject(
+								this, &UViewportInteractionsBehaviorSource::OnGizmoCreatedDelegate
+							);
+						}
+					}
+				}
+			}
 		}
 	}
 }
@@ -245,6 +283,8 @@ void UViewportInteractionsBehaviorSource::DeregisterBehaviorSources()
 		{
 			InputRouter->DeregisterSource(this);
 		}
+
+		DeregisterProxyDelegates();
 	}
 }
 
@@ -383,6 +423,7 @@ void UViewportInteractionsBehaviorSource::RemoveInteraction(const FName InIntera
 
 void UViewportInteractionsBehaviorSource::Reset()
 {
+	DeregisterProxyDelegates();
 	DeregisterBehaviorSources();
 	BehaviorSet->RemoveAll();
 
@@ -567,4 +608,97 @@ void UViewportInteractionsBehaviorSource::SetShiftKeyState(bool bInDown)
 {
 	bIsShiftDown = bInDown;
 	OnShiftKeyStateChangedDelegate.Broadcast(bIsShiftDown);
+}
+
+void UViewportInteractionsBehaviorSource::RegisterProxyDelegates()
+{
+	if (TransformGizmo)
+	{
+		// Register Proxy Delegates
+		if (TObjectPtr<UTransformProxy> TransformProxy = TransformGizmo->ActiveTarget)
+		{
+			TransformProxy->OnBeginTransformEdit.AddUObject(this, &UViewportInteractionsBehaviorSource::OnGizmoMovementBegin);
+			TransformProxy->OnTransformChanged.AddUObject(this, &UViewportInteractionsBehaviorSource::OnGizmoTransformChanged);
+			TransformProxy->OnEndTransformEdit.AddUObject(this, &UViewportInteractionsBehaviorSource::OnGizmoMovementEnd);
+		}
+	}
+}
+
+void UViewportInteractionsBehaviorSource::DeregisterProxyDelegates()
+{
+	if (TransformGizmo)
+	{
+		// Unregister Proxy delegates
+		if (TObjectPtr<UTransformProxy> TransformProxy = TransformGizmo->ActiveTarget)
+		{
+			TransformProxy->OnBeginTransformEdit.RemoveAll(this);
+			TransformProxy->OnTransformChanged.RemoveAll(this);
+			TransformProxy->OnEndTransformEdit.RemoveAll(this);
+		}
+
+		TransformGizmo = nullptr;
+	}
+
+	if (TStrongObjectPtr<const UEditorInteractiveToolsContext> InteractiveToolsContext = EditorInteractiveToolsContextWeak.Pin())
+	{
+		if (UInteractiveToolManager* ToolManager = InteractiveToolsContext->ToolManager)
+		{
+			if (UContextObjectStore* ContextStore = ToolManager->GetContextObjectStore())
+			{
+				if (UEditorTransformGizmoContextObject* ContextObject = ContextStore->FindContext<UEditorTransformGizmoContextObject>())
+				{
+					ContextObject->OnGizmoCreatedDelegate().RemoveAll(this);
+				}
+			}
+		}
+	}
+}
+
+void UViewportInteractionsBehaviorSource::OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo)
+{
+	if (!TransformGizmo)
+	{
+		TransformGizmo = Cast<UEditorTransformGizmo>(InTransformGizmo);
+
+		RegisterProxyDelegates();
+	}
+}
+
+void UViewportInteractionsBehaviorSource::OnGizmoMovementBegin(UTransformProxy* InTransformProxy)
+{
+	bGizmoDragging = true;
+
+	for (const TTuple<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
+	{
+		if (UViewportInteraction* const Interaction = Pair.Value)
+		{
+			Interaction->OnGizmoMovementBegin(InTransformProxy);
+		}
+	}
+}
+
+void UViewportInteractionsBehaviorSource::OnGizmoTransformChanged(
+	UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform
+)
+{
+	for (const TTuple<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
+	{
+		if (UViewportInteraction* const Interaction = Pair.Value)
+		{
+			Interaction->OnGizmoTransformChanged(InTransformProxy, InTransform);
+		}
+	}
+}
+
+void UViewportInteractionsBehaviorSource::OnGizmoMovementEnd(UTransformProxy* InTransformProxy)
+{
+	bGizmoDragging = false;
+
+	for (const TTuple<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
+	{
+		if (UViewportInteraction* const Interaction = Pair.Value)
+		{
+			Interaction->OnGizmoMovementEnd(InTransformProxy);
+		}
+	}
 }

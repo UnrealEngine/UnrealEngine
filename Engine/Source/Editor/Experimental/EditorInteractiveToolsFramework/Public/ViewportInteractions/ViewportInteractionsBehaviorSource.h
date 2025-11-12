@@ -16,7 +16,10 @@ class FUICommandInfo;
 class FViewportCameraMover;
 class FViewportClickHandler;
 class UEditorInteractiveToolsContext;
+class UEditorTransformGizmo;
 class UInputBehaviorSet;
+class UTransformGizmo;
+class UTransformProxy;
 class UViewportInteraction;
 
 namespace UE::Editor::ViewportInteractions
@@ -229,6 +232,18 @@ public:
 
 	void SetIsMouseLooking(bool bInIsLooking);
 
+	/** Whether the Editor Transform Gizmo is being interacted with */
+	bool IsGizmoDragging() const
+	{
+		return bGizmoDragging;
+	}
+
+	/** If available, return the current Editor Transform Gizmo */
+	UEditorTransformGizmo* GetEditorTransformGizmo() const
+	{
+		return TransformGizmo;
+	}
+
 	FEditorModeTools* GetModeTools() const;
 
 	FEditorViewportClient* GetEditorViewportClient() const;
@@ -288,6 +303,14 @@ private:
 	void SetCtrlKeyState(bool bInDown);
 	void SetShiftKeyState(bool bInDown);
 
+	void RegisterProxyDelegates();
+	void DeregisterProxyDelegates();
+
+	void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
+	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
+	void OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform);
+	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
+
 	bool bIsShiftDown;
 	bool bIsCtrlDown;
 	bool bIsAltDown;
@@ -312,4 +335,9 @@ private:
 	FOnModifierKeyChanged OnAltKeyStateChangedDelegate;
 	FOnModifierKeyChanged OnCtrlKeyStateChangedDelegate;
 	FOnModifierKeyChanged OnShiftKeyStateChangedDelegate;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEditorTransformGizmo> TransformGizmo;
+
+	bool bGizmoDragging = false;
 };

@@ -15,6 +15,7 @@ class FViewportCameraMover;
 class FViewportClickHandler;
 class FViewportCommandsHandler;
 class UInputBehavior;
+class UTransformProxy;
 class UViewportInteractionsBehaviorSource;
 
 namespace UE::Editor::ViewportInteractions
@@ -98,6 +99,10 @@ public:
 
 	/** Called when the interaction is removed from its behavior source. Override to make sure the interaction is properly cleaned up */
 	virtual void Shutdown() {}
+
+	virtual void OnGizmoMovementBegin(UTransformProxy* InTransformProxy) {}
+	virtual void OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform) {}
+	virtual void OnGizmoMovementEnd(UTransformProxy* InTransformProxy) {}
 
 	/** Called every frame. */
 	virtual void Tick(float InDeltaTime) const {}

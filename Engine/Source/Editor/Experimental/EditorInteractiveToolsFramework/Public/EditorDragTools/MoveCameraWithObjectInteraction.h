@@ -36,29 +36,13 @@ public:
 protected:
 
 	UE_API void OnShiftKeyChanged(bool bDown);
-	UE_API void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
-	UE_API void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
-
-	UE_API void RegisterProxyDelegates();
-	UE_API void UnregisterProxyDelegates();
-
-	UE_API void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
-	UE_API void OnUsesNewTRSGizmosChanged(bool bInUseNewTRSGizmos);
+	UE_API virtual void OnGizmoMovementBegin(UTransformProxy* InTransformProxy) override;
+	UE_API virtual void OnGizmoMovementEnd(UTransformProxy* InTransformProxy) override;
 
 private:
 	void UpdateCameraFollows() const;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UInteractiveToolManager> ToolManager;
-	UPROPERTY(Transient)
-	TObjectPtr<UEditorTransformGizmo> TransformGizmo;
-
-	bool bGizmoIsDragged = false;
 	bool bIsModifierActive = false;
-
-	FDelegateHandle OnBeginPivotEditDelegate;
-	FDelegateHandle OnEndPivotEditDelegate;
-	FDelegateHandle OnTransformChangedDelegate;
 };
 
 #undef UE_API

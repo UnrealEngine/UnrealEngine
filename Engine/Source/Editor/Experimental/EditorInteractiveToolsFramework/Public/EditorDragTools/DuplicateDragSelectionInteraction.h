@@ -3,7 +3,6 @@
 #pragma once
 
 #include "BaseGizmos/TransformProxy.h"
-#include "EditorGizmos/TransformGizmo.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 
 #include "DuplicateDragSelectionInteraction.generated.h"
@@ -39,27 +38,14 @@ protected:
 	 */
 	static void DuplicateSelection(bool bInSelectNewElements);
 
-	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
-	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
-
-	void RegisterProxyDelegates();
-	void Reset();
-
-	void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
-	void OnUsesNewTRSGizmosChanged(bool bInUseNewTRSGizmos);
+	virtual void OnGizmoMovementBegin(UTransformProxy* InTransformProxy) override;
+	virtual void OnGizmoMovementEnd(UTransformProxy* InTransformProxy) override;
 
 	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
 
 private:
 	void OnModifierKeyChanged(bool bInIsDown);
 
-	UPROPERTY(Transient)
-	TObjectPtr<UInteractiveToolManager> ToolManager;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UEditorTransformGizmo> TransformGizmo;
-
-	bool bGizmoIsDragged = false;
 	bool bModifierKeyIsPressed = false;
 
 	/** Keeps the duplicate + transform transaction alive between gizmo movement begin and end */

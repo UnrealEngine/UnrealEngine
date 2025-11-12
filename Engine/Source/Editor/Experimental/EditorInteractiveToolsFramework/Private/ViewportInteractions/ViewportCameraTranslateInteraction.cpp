@@ -82,6 +82,17 @@ void UViewportCameraTranslateInteraction::OnForceEndCapture()
 
 void UViewportCameraTranslateInteraction::Tick(float InDeltaTime) const
 {
+	UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource();
+	if (!BehaviorSource)
+	{
+		return;
+	}
+
+	if (BehaviorSource->IsGizmoDragging())
+	{
+		return;
+	}
+
 	using namespace UE::Editor::ViewportInteractions::Private;
 
 	constexpr float ImpulseValue = 1.0f;
