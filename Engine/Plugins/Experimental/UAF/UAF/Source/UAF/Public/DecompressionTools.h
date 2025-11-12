@@ -63,27 +63,6 @@ public:
 		FAnimSequenceDecompressionContext& DecompressionContext,
 		FName RetargetSource,
 		const FRootMotionReset& RootMotionReset);
-
-	static UE_API void RetargetBoneTransform(const FReferencePose& ReferencePose
-		, const USkeleton* SourceSkeleton
-		, const USkeleton* TargetSkeleton
-		, const FName& RetargetSource
-		, FTransform& BoneTransform
-		, const int32 SkeletonBoneIndex
-		, const int32 LODBoneIndex
-		, const bool bIsBakedAdditive
-		, const bool bDisableRetargeting);
-
-	static UE_API void RetargetBoneTransform(const FReferencePose& ReferencePose
-		, const USkeleton* SourceSkeleton
-		, const USkeleton* TargetSkeleton
-		, const FName& SourceName
-		, const TArray<FTransform>& RetargetTransforms
-		, FTransform& BoneTransform
-		, const int32 SkeletonBoneIndex
-		, const int32 LODBoneIndex
-		, const bool bIsBakedAdditive
-		, const bool bDisableRetargeting);
 };
 
 } // end namespace UE::UAF
