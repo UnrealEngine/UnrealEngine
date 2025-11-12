@@ -2281,11 +2281,11 @@ bool FSequencer::CanSnapToFrame() const
 	return bKeysSelected;
 }
 
-void FSequencer::TransformSelectedKeysAndSections(FFrameTime InDeltaTime, float InScale)
+void FSequencer::TransformSelection(FFrameTime InDeltaTime, float InScale)
 {
 	using namespace UE::Sequencer;
 
-	FScopedTransaction TransformKeysAndSectionsTransaction(NSLOCTEXT("Sequencer", "TransformKeysandSections_Transaction", "Transform Keys and Sections"));
+	FScopedTransaction TransformSelectionTransaction(NSLOCTEXT("Sequencer", "TransformSelection_Transaction", "Transform Selection"));
 	bool bAnythingChanged = false;
 
 	TSet<UMovieSceneSection*> SelectedSections = ViewModel->GetSelection()->GetSelectedSections();
@@ -2428,6 +2428,8 @@ void FSequencer::TransformSelectedKeysAndSections(FFrameTime InDeltaTime, float 
 					Channel->SetKeyTimes(KeyHandles, NewKeyTimes);
 				}
 			}
+
+			Section->BroadcastChanged();
 		}
 
 		// Marked frames
@@ -2465,7 +2467,7 @@ void FSequencer::TransformSelectedKeysAndSections(FFrameTime InDeltaTime, float 
 	}
 }
 
-void FSequencer::TranslateSelectedKeysAndSections(bool bTranslateLeft)
+void FSequencer::TranslateSelection(bool bTranslateLeft)
 {
 	if (IsReadOnly())
 	{
@@ -2475,7 +2477,7 @@ void FSequencer::TranslateSelectedKeysAndSections(bool bTranslateLeft)
 
 	int32 Shift = bTranslateLeft ? -1 : 1;
 	FFrameTime Delta = FQualifiedFrameTime(Shift, GetFocusedDisplayRate()).ConvertTo(GetFocusedTickResolution());
-	TransformSelectedKeysAndSections(Delta, 1.f);
+	TransformSelection(Delta, 1.f);
 }
 
 void FSequencer::StretchTime(FFrameTime InDeltaTime)
@@ -2512,7 +2514,7 @@ void FSequencer::StretchTime(FFrameTime InDeltaTime)
 
 	FocusedMovieScene->SetSelectionRange(SelectionRange);
 	SelectInSelectionRange(true, true, true);
-	TransformSelectedKeysAndSections(InDeltaTime, 1.f);
+	TransformSelection(InDeltaTime, 1.f);
 
 	// Return state
 	FocusedMovieScene->SetSelectionRange(CachedSelectionRange);
@@ -2598,7 +2600,7 @@ void FSequencer::ShrinkTime(FFrameTime InDeltaTime)
 
 	FocusedMovieScene->SetSelectionRange(SelectionRange);
 	SelectInSelectionRange(true, true, true);
-	TransformSelectedKeysAndSections(-InDeltaTime, 1.f);
+	TransformSelection(-InDeltaTime, 1.f);
 
 	// Return state
 	FocusedMovieScene->SetSelectionRange(CachedSelectionRange);
@@ -11207,11 +11209,11 @@ void FSequencer::BindCommands()
 
 	SequencerCommandBindings->MapAction(
 		Commands.TranslateLeft,
-		FExecuteAction::CreateSP( this, &FSequencer::TranslateSelectedKeysAndSections, true) );
+		FExecuteAction::CreateSP( this, &FSequencer::TranslateSelection, true) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.TranslateRight,
-		FExecuteAction::CreateSP( this, &FSequencer::TranslateSelectedKeysAndSections, false) );
+		FExecuteAction::CreateSP( this, &FSequencer::TranslateSelection, false) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.TrimSectionLeft,

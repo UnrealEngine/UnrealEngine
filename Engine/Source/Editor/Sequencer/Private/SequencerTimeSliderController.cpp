@@ -705,14 +705,14 @@ int32 FSequencerTimeSliderController::OnPaintTimeSlider( bool bMirrorLabels, con
 			);
 		}
 		
-		if (MouseDragType == DRAG_SETTING_RANGE && MouseDownPosition[0].IsSet() && MouseDownPosition[1].IsSet())
+		if (MouseDragType == DRAG_SETTING_RANGE && MouseDownPosition.IsSet() && LastMousePosition.IsSet())
 		{
 			FFrameRate Resolution = GetTickResolution();
 			FFrameTime MouseDownTime[2];
 
 			FScrubRangeToScreen MouseDownRange(GetViewRange(), MouseDownGeometry.Size);
-			MouseDownTime[0] = ComputeFrameTimeFromMouse(MouseDownGeometry, MouseDownPosition[0].GetValue(), MouseDownRange);
-			MouseDownTime[1] = ComputeFrameTimeFromMouse(MouseDownGeometry, MouseDownPosition[1].GetValue(), MouseDownRange);
+			MouseDownTime[0] = ComputeFrameTimeFromMouse(MouseDownGeometry, MouseDownPosition.GetValue(), MouseDownRange);
+			MouseDownTime[1] = ComputeFrameTimeFromMouse(MouseDownGeometry, LastMousePosition.GetValue(), MouseDownRange);
 
 			float      MouseStartPosX = RangeToScreen.InputToLocalX(MouseDownTime[0] / Resolution);
 			float      MouseEndPosX   = RangeToScreen.InputToLocalX(MouseDownTime[1] / Resolution);
@@ -960,7 +960,7 @@ FReply FSequencerTimeSliderController::OnMouseButtonDown( SWidget& WidgetOwner, 
 	DistanceDragged = 0;
 	MouseDownPlaybackRange = TimeSliderArgs.PlaybackRange.Get();
 	MouseDownSelectionRange = TimeSliderArgs.SelectionRange.Get();
-	MouseDownPosition[0] = MouseDownPosition[1] = MouseEvent.GetScreenSpacePosition();
+	MouseDownPosition = LastMousePosition = MouseEvent.GetScreenSpacePosition();
 	MouseDownGeometry = MyGeometry;
 	bMouseDownInRegion = false;
 
@@ -1010,8 +1010,8 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp( SWidget& WidgetOwner, co
 		
 		bPanning = false;
 		bMouseDownInRegion = false;
-		MouseDownPosition[0].Reset();
-		MouseDownPosition[1].Reset();
+		MouseDownPosition.Reset();
+		LastMousePosition.Reset();
 		
 		return FReply::Handled().ReleaseMouseCapture();
 	}
@@ -1037,10 +1037,10 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp( SWidget& WidgetOwner, co
 		{
 			TimeSliderArgs.OnMarkEndDrag.ExecuteIfBound();
 		}
-		else if (MouseDragType == DRAG_SETTING_RANGE && MouseDownPosition[0].IsSet())
+		else if (MouseDragType == DRAG_SETTING_RANGE && MouseDownPosition.IsSet())
 		{
 			// Zooming
-			FFrameTime MouseDownStart = ComputeFrameTimeFromMouse(MyGeometry, MouseDownPosition[0].GetValue(), RangeToScreen);
+			FFrameTime MouseDownStart = ComputeFrameTimeFromMouse(MyGeometry, MouseDownPosition.GetValue(), RangeToScreen);
 
 			const bool bCanZoomIn  = MouseTime > MouseDownStart;
 			const bool bCanZoomOut = ViewRangeStack.Num() > 0;
@@ -1117,15 +1117,15 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp( SWidget& WidgetOwner, co
 		MouseDragType = DRAG_NONE;
 		DistanceDragged = 0.f;
 		bMouseDownInRegion = false;
-		MouseDownPosition[0].Reset();
-		MouseDownPosition[1].Reset();
+		MouseDownPosition.Reset();
+		LastMousePosition.Reset();
 
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	bMouseDownInRegion = false;
-	MouseDownPosition[0].Reset();
-	MouseDownPosition[1].Reset();
+	MouseDownPosition.Reset();
+	LastMousePosition.Reset();
 	return FReply::Unhandled();
 }
 
@@ -1234,7 +1234,7 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl( SWidget& WidgetOwner, co
 			SetViewRange(NewViewOutputMin, NewViewOutputMax, EViewRangeInterpolation::Immediate);
 		}
 	}
-	else if ((bHandleLeftMouseButton || bHandleMiddleMouseButton) && MouseDownPosition[0].IsSet())
+	else if ((bHandleLeftMouseButton || bHandleMiddleMouseButton) && MouseDownPosition.IsSet())
 	{
 		TRange<double> LocalViewRange = GetViewRange();
 		FScrubRangeToScreen RangeToScreen(LocalViewRange, MyGeometry.Size);
@@ -1244,7 +1244,7 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl( SWidget& WidgetOwner, co
 		{
 			if ( DistanceDragged > 0.f /*FSlateApplication::Get().GetDragTriggerDistance()*/ )
 			{
-				FFrameTime MouseDownFree = ComputeFrameTimeFromMouse(MyGeometry, MouseDownPosition[0].GetValue(), RangeToScreen, false);
+				FFrameTime MouseDownFree = ComputeFrameTimeFromMouse(MyGeometry, MouseDownPosition.GetValue(), RangeToScreen, false);
 
 				const bool       bReadOnly          = Sequencer->IsReadOnly();
 				const FFrameRate TickResolution     = GetTickResolution();
@@ -1285,16 +1285,6 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl( SWidget& WidgetOwner, co
 					MouseDragType = DRAG_MARK;
 					HandleMarkSelection(DragMarkIndex);
 
-					DragMarkMap.Empty();
-					const FMarkedFrameSelection& SelectedMarkedFrames = Sequencer->GetViewModel()->GetSelection()->MarkedFrames;
-					const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderArgs.MarkedFrames.Get();
-					for (TSet<int32>::TConstIterator It = SelectedMarkedFrames.GetSelected(); It; ++It)
-					{
-						const int32 MarkIndex = *It;		
-						const FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[MarkIndex];
-						DragMarkMap.Add(MarkIndex, MarkedFrame.FrameNumber);
-					}
-
 					TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
 				}
 				else if (FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Control) && bHandleMiddleMouseButton == false)
@@ -1312,8 +1302,12 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl( SWidget& WidgetOwner, co
 		{
 			FFrameTime MouseTime = ComputeFrameTimeFromMouse(MyGeometry, MouseEvent.GetScreenSpacePosition(), RangeToScreen);
 			FFrameTime ScrubTime = ComputeScrubTimeFromMouse(MyGeometry, MouseEvent, RangeToScreen);
-			FFrameTime MouseDownTime = ComputeFrameTimeFromMouse(MyGeometry, MouseDownPosition[0].GetValue(), RangeToScreen);
+			FFrameTime MouseDownTime = ComputeFrameTimeFromMouse(MyGeometry, MouseDownPosition.GetValue(), RangeToScreen);
+			FFrameTime LastMouseTime = ComputeFrameTimeFromMouse(MyGeometry, LastMousePosition.GetValue(), RangeToScreen);
 			FFrameNumber DiffFrame = MouseTime.FrameNumber - MouseDownTime.FrameNumber;
+			FFrameNumber LastDiffFrame = MouseTime.FrameNumber - LastMouseTime.FrameNumber;
+
+			LastMousePosition = MouseEvent.GetScreenSpacePosition();
 
 			// Set the start range time?
 			if (MouseDragType == DRAG_PLAYBACK_START)
@@ -1368,16 +1362,12 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl( SWidget& WidgetOwner, co
 			}
 			else if (MouseDragType == DRAG_MARK)
 			{
-				SetMark(DiffFrame);
+				Sequencer->TransformSelection(LastDiffFrame, 1.f);
 			}
 			else if (MouseDragType == DRAG_SCRUBBING_TIME)
 			{
 				// Delegate responsibility for clamping to the current viewrange to the client
 				CommitScrubPosition( ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate*/ !bHandleMiddleMouseButton); //if middle mouse button down we don't evaluate on the time change
-			}
-			else if (MouseDragType == DRAG_SETTING_RANGE)
-			{
-				MouseDownPosition[1] = MouseEvent.GetScreenSpacePosition();
 			}
 		}
 	}
@@ -2621,16 +2611,6 @@ void FSequencerTimeSliderController::HandleMarkSelection(int32 InMarkIndex)
 	else
 	{
 		SequencerSelection.MarkedFrames.Deselect(InMarkIndex);
-	}
-}
-
-void FSequencerTimeSliderController::SetMark(FFrameNumber DiffFrame)
-{
-	for (TMap<int32, FFrameNumber>::TConstIterator It = DragMarkMap.CreateConstIterator(); It; ++It)
-	{
-		int32 MarkIndex = It.Key();
-		FFrameNumber FrameNumber = SnapSequencerTime(It.Value() + DiffFrame).FrameNumber;
-		TimeSliderArgs.OnSetMarkedFrame.ExecuteIfBound(MarkIndex, FrameNumber);
 	}
 }
 

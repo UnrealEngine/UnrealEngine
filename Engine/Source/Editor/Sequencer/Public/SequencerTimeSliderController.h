@@ -334,8 +334,6 @@ private:
 	void SetSelectionRangeStart(FFrameNumber NewStart);
 	void SetSelectionRangeEnd(FFrameNumber NewEnd);
 
-	void SetMark(FFrameNumber DiffFrame);
-
 	TSharedRef<SWidget> OpenSetPlaybackRangeMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	FFrameTime SnapSequencerTime(FFrameTime InTime) const;
 	FFrameTime ComputeScrubTimeFromMouse(const FGeometry& Geometry, const FPointerEvent& MouseEvent, FScrubRangeToScreen RangeToScreen) const;
@@ -403,8 +401,11 @@ private:
 	/** If we are currently panning the panel */
 	bool bPanning;
 
-	/** Mouse down position range */
-	TOptional<FVector2D> MouseDownPosition[2];
+	/** Mouse down position */
+	TOptional<FVector2D> MouseDownPosition;
+	
+	/** Last mouse position */
+	TOptional<FVector2D> LastMousePosition;
 
 	/** Geometry on mouse down */
 	FGeometry MouseDownGeometry;
@@ -420,9 +421,6 @@ private:
 
 	/** Index of mark being hovered */
 	int32 HoverMarkIndex;
-
-	/** Map of the indices of the marks being edited and their initial frame numbers when pressed */
-	TMap<int32, FFrameNumber> DragMarkMap;
 
 	/** When > 0, we should not show context menus */
 	int32 ContextMenuSuppression;

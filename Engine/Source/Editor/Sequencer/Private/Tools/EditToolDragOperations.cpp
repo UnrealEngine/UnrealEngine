@@ -1472,6 +1472,8 @@ void FMoveKeysAndSections::HandleMarkedFrameMovement(TOptional<FFrameNumber> Max
 		return;
 	}
 
+	FocusedMovieScene->Modify();
+
 	const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
 
 	for (TSet<int32>::TConstIterator It = MarkedFrames.CreateConstIterator(); It; ++It)

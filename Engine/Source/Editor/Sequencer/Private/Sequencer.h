@@ -289,11 +289,11 @@ public:
 	/** Are there keys to snap? */
 	bool CanSnapToFrame() const;
 
-	/** Transform the selected keys and sections */
-	void TransformSelectedKeysAndSections(FFrameTime InDeltaTime, float InScale);
+	/** Transform the selection */
+	void TransformSelection(FFrameTime InDeltaTime, float InScale);
 
-	/** Translate the selected keys and section by the time snap interval */
-	void TranslateSelectedKeysAndSections(bool bTranslateLeft);
+	/** Translate the selection by the time snap interval */
+	void TranslateSelection(bool bTranslateLeft);
 
 	/** Stretch time*/
 	void StretchTime(FFrameTime InDeltaTime);
