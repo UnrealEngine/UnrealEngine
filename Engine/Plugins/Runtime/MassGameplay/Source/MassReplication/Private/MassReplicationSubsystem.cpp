@@ -585,7 +585,20 @@ void UMassReplicationSubsystem::DebugCheckArraysAreInSync()
 	}
 
  #endif // UE_DEBUG_REPLICATION
-};
+}
+
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+void UMassReplicationSubsystem::NotifyEntityDestroyed(FMassEntityHandle EntityHandle)
+{
+	for (FMassClientReplicationInfo& ClientReplicationInfo : ClientsReplicationInfo)
+	{
+		if (FMassReplicatedAgentData* AgentDataPtr = ClientReplicationInfo.AgentsData.Find(EntityHandle))
+		{
+			AgentDataPtr->bPendingDestruction = true;
+		}
+	}
+}
+#endif // UE_REPLICATION_COMPILE_SERVER_CODE
 
 void UMassReplicationSubsystem::AddClient(FMassViewerHandle ViewerHandle, APlayerController& InController)
 {

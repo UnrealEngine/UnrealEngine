@@ -398,11 +398,11 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 		}
 		ClientReplicationInfo.HandledEntities = MoveTemp(EntitiesInRange);
 
-		// Cleanup any AgentData that isn't relevant anymore (that is EMassLOD::OFF)
+		// Cleanup any AgentData that isn't relevant anymore (that is EMassLOD::OFF or pending destruction)
 		for (FMassReplicationAgentDataMap::TIterator It = ClientReplicationInfo.AgentsData.CreateIterator(); It; ++It)
 		{
 			FMassReplicatedAgentData& AgentData = It.Value();
-			if (AgentData.LOD == EMassLOD::Off)
+			if (AgentData.bPendingDestruction || AgentData.LOD == EMassLOD::Off)
 			{
 				checkf(!AgentData.Handle.IsValid(), TEXT("This replicated agent should have been removed from this client and was not"));
 				It.RemoveCurrent();
@@ -410,4 +410,35 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 		}
 	}
 #endif //UE_REPLICATION_COMPILE_SERVER_CODE
+}
+
+
+UMassReplicationEntityDestructionObserver::UMassReplicationEntityDestructionObserver()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Server);
+	ObservedType = FMassReplicatedAgentFragment::StaticStruct();
+	ObservedOperations = EMassObservedOperationFlags::DestroyEntity;
+
+	// Make sure we can only run in Game Thread to sync properly with UMassReplicationProcessor
+	bRequiresGameThreadExecution = true;
+}
+
+void UMassReplicationEntityDestructionObserver::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddSubsystemRequirement<UMassReplicationSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UMassReplicationEntityDestructionObserver::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+	{
+		UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			ReplicationSubsystem.NotifyEntityDestroyed(Context.GetEntity(EntityIt));
+		}
+	});
+#endif
 }

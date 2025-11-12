@@ -50,6 +50,20 @@ protected:
 	FMassEntityQuery EntityQuery;
 };
 
+UCLASS(MinimalAPI)
+class UMassReplicationEntityDestructionObserver : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+public:
+	MASSREPLICATION_API UMassReplicationEntityDestructionObserver();
+
+protected:
+	MASSREPLICATION_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSREPLICATION_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
+};
 
 struct FMassReplicationContext
 {
@@ -104,20 +118,16 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 	CacheViews(Context);
 
 	const double Time = ReplicationContext.World.GetRealTimeSeconds();
-
+	const FMassClientHandle& ClientHandle = RepSharedFragment.CurrentClientHandle;
+	check(ClientHandle.IsValid());
+	checkSlow(RepSharedFragment.BubbleInfos[ClientHandle.GetIndex()] != nullptr);
+	
 	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
 		FMassReplicatedAgentFragment& AgentFragment = ReplicatedAgentList[EntityIt];
-
-		const FMassClientHandle& ClientHandle = RepSharedFragment.CurrentClientHandle;
-		check(ClientHandle.IsValid());
-
-		checkSlow(RepSharedFragment.BubbleInfos[ClientHandle.GetIndex()] != nullptr);
-
 		FMassReplicatedAgentData& AgentData = AgentFragment.AgentData;
 
 		const EMassLOD::Type LOD = ViewerLODList[EntityIt].LOD;
-
 		if (LOD < EMassLOD::Off)
 		{
 			AgentData.LOD = LOD;
@@ -150,6 +160,18 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 				RemoveEntity(Context, AgentData.Handle, ClientHandle);
 				AgentData.Invalidate();
 			}
+		}
+	}
+
+	// Handle destroyed entities
+	FMassClientReplicationInfo& ClientReplicationInfo = ReplicationContext.ReplicationSubsystem.GetMutableClientReplicationInfoChecked(ClientHandle);
+	for (FMassReplicationAgentDataMap::TIterator It = ClientReplicationInfo.AgentsData.CreateIterator(); It; ++It)
+	{
+		FMassReplicatedAgentData& AgentData = It.Value();
+		if (AgentData.Handle.IsValid() && AgentData.bPendingDestruction)
+		{
+			RemoveEntity(Context, AgentData.Handle, ClientHandle);
+			AgentData.Invalidate();
 		}
 	}
 #endif //UE_REPLICATION_COMPILE_SERVER_CODE
