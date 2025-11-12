@@ -254,7 +254,7 @@ namespace JobDriver.Execution
 			span.SetAttribute("horde.perforce.remove_untracked", removeUntrackedFiles);
 
 			// Print out all the workspaces we're going to sync
-			logger.LogInformation("Workspaces:");
+			logger.LogInformation("Workspaces to conform using ManagedWorkspace:");
 			foreach (RpcAgentWorkspace pendingWorkspace in pendingWorkspaces)
 			{
 				logger.LogInformation("  Identifier={Identifier}, Stream={StreamName}, Incremental={Incremental} Method={Method} Partitioned={Partitioned}",
@@ -462,7 +462,7 @@ namespace JobDriver.Execution
 			List<IWorkspaceMaterializer> materializers = [];
 			
 			// Set up all the materializers
-			logger.LogInformation("Workspaces:");
+			logger.LogInformation("Workspaces to conform as materializers:");
 			foreach (RpcAgentWorkspace workspace in workspaces)
 			{
 				logger.LogInformation("  Identifier={Identifier}, Stream={StreamName}, Incremental={Incremental} Method={Method} Partitioned={Partitioned}",

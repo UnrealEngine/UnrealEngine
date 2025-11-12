@@ -64,8 +64,13 @@ namespace JobDriver.Execution
 				bool isPerforceExecutor = _driverSettings.Executor.Equals(PerforceExecutor.Name, StringComparison.OrdinalIgnoreCase);
 				bool isWorkspaceExecutor = _driverSettings.Executor.Equals(WorkspaceExecutor.Name, StringComparison.OrdinalIgnoreCase);
 
-				List<RpcAgentWorkspace> managedWorkspaces = pendingWorkspaces.Where(x => PerforceExecutor.GetMaterializerName(x.Method) != PerforceExecutor.Name).ToList();
-				List<RpcAgentWorkspace> perforceWorkspaces = pendingWorkspaces.Where(x => PerforceExecutor.GetMaterializerName(x.Method) == PerforceExecutor.Name).ToList();
+				List<RpcAgentWorkspace> managedWorkspaces = pendingWorkspaces
+					.Where(x => !String.Equals(PerforceExecutor.GetMaterializerName(x.Method), PerforceExecutor.Name, StringComparison.OrdinalIgnoreCase))
+					.ToList();
+
+				List<RpcAgentWorkspace> perforceWorkspaces = pendingWorkspaces
+					.Where(x => String.Equals(PerforceExecutor.GetMaterializerName(x.Method), PerforceExecutor.Name, StringComparison.OrdinalIgnoreCase))
+					.ToList();
 				
 				// When using WorkspaceExecutor, only job options can override exact materializer to use
 				// It will default to ManagedWorkspaceMaterializer, which is compatible with the conform call below
