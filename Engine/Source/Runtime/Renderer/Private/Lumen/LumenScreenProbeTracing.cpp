@@ -30,7 +30,7 @@ int32 GLumenScreenProbeGatherHierarchicalScreenTraces = 1;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherHierarchicalScreenTraces(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal"),
 	GLumenScreenProbeGatherHierarchicalScreenTraces,
-	TEXT("Whether to use HZB tracing for SSGI instead of fixed step count intersection.  HZB tracing is much more accurate, in particular not missing thin features, but is about ~3x slower."),
+	TEXT("Whether to use HZB tracing for SSGI instead of fixed step count intersection.  HZB tracing is much more accurate, in particular not missing thin features, but is slower."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -708,7 +708,9 @@ void TraceScreenProbes(
 		{
 			FScreenProbeTraceScreenTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeTraceScreenTexturesCS::FParameters>();
 
-			PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
+			const bool bHZBTraversal = GLumenScreenProbeGatherHierarchicalScreenTraces != 0;
+
+			PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures, bHZBTraversal ? EHZBType::ClosestHZB : EHZBType::FurthestHZB);
 			PassParameters->TracingParameters = TracingParameters;
 			PassParameters->SceneTextures = SceneTextureParameters;
 
@@ -745,8 +747,6 @@ void TraceScreenProbes(
 				&& GRHIMinimumWaveSize <= 32
 				&& GRHIMaximumWaveSize >= 32
 				&& RHISupportsWaveOperations(View.GetShaderPlatform());
-
-			const bool bHZBTraversal = GLumenScreenProbeGatherHierarchicalScreenTraces != 0;
 
 			FScreenProbeTraceScreenTexturesCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set< FScreenProbeTraceScreenTexturesCS::FRadianceCache >(LumenScreenProbeGather::UseRadianceCache());

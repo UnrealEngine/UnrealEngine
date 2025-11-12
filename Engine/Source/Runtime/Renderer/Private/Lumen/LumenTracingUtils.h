@@ -202,7 +202,8 @@ extern void SetupLumenMeshSDFTracingParameters(FRDGBuilder& GraphBuilder, const 
 extern FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
-	const FSceneTextures& SceneTextures);
+	const FSceneTextures& SceneTextures,
+	EHZBType HZBType = EHZBType::ClosestHZB);
 
 namespace LumenIrradianceFieldGather
 {

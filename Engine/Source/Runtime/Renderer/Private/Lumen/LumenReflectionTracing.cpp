@@ -1023,7 +1023,8 @@ void SetupIndirectTracingParametersForReflections(const FViewInfo& View, FLumenI
 FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
-	const FSceneTextures& SceneTextures)
+	const FSceneTextures& SceneTextures,
+	EHZBType HZBType)
 {
 	FRDGTextureRef CurrentSceneColor = SceneTextures.Color.Resolve;
 
@@ -1061,7 +1062,7 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	}
 
 	FLumenHZBScreenTraceParameters Parameters;
-	Parameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
+	Parameters.HZBParameters = GetHZBParameters(GraphBuilder, View, HZBType);
 
 	{
 		const float InvPrevColorBufferSizeX = 1.0f / PrevColorBufferSize.X;
