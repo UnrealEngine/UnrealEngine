@@ -56,6 +56,7 @@ protected:
 		bool							bNeedsSort = false;
 		bool							bNeedsCull = false;
 		bool							bAllowPerParticleMeshLODs = false;
+		bool							bAllowFirstMeshOnly = false;
 		bool							bIsGpuLowLatencyTranslucency = false;
 
 		const FNiagaraRendererLayout*	RendererLayout = nullptr;

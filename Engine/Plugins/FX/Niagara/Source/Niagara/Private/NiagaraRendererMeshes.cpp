@@ -422,6 +422,7 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 			{
 				ParticleMeshRenderData.bNeedsCull = false;
 				ParticleMeshRenderData.bAllowPerParticleMeshLODs = false;
+				ParticleMeshRenderData.bAllowFirstMeshOnly = true;
 			}
 			ParticleMeshRenderData.bNeedsSort &= ParticleMeshRenderData.bSortCullOnGpu;
 
@@ -432,6 +433,7 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 				ParticleMeshRenderData.bNeedsSort = false;
 				ParticleMeshRenderData.bNeedsCull = false;
 				ParticleMeshRenderData.bAllowPerParticleMeshLODs = false;
+				ParticleMeshRenderData.bAllowFirstMeshOnly = true;
 			}
 		}
 		else
@@ -843,7 +845,7 @@ FNiagaraMeshCommonParameters FNiagaraRendererMeshes::CreateCommonShaderParams(co
 	Params.FacingMode 				= (uint32)FacingMode;	
 
 	Params.MeshScale				= MeshData.Scale;	
-	Params.MeshRotation				= FVector4f(MeshData.Rotation.X, MeshData.Rotation.Y, MeshData.Rotation.Z, MeshData.Rotation.W);
+	Params.MeshRotation				= MeshData.Rotation;
 	if (MeshData.PivotOffsetSpace == ENiagaraMeshPivotOffsetSpace::Mesh)
 	{
 		Params.MeshOffset 				= MeshData.PivotOffset;
@@ -873,7 +875,7 @@ FNiagaraMeshCommonParameters FNiagaraRendererMeshes::CreateCommonShaderParams(co
 	Params.DefaultPrevVelocity			= Params.DefaultVelocity;	
 	Params.DefaultScale					= FVector3f(1.0f, 1.0f, 1.0f);
 	Params.DefaultPrevScale 			= Params.DefaultScale;
-	Params.DefaultRotation 				= FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
+	Params.DefaultRotation 				= FQuat4f(0.0f, 0.0f, 0.0f, 1.0f);
 	Params.DefaultPrevRotation 			= Params.DefaultRotation;
 	Params.DefaultCameraOffset 			= 0.0f;
 	Params.DefaultPrevCameraOffset 		= Params.DefaultCameraOffset;
@@ -938,7 +940,7 @@ FNiagaraMeshCommonParameters FNiagaraRendererMeshes::CreateCommonShaderParams(co
 					FMemory::Memcpy(&Params.DefaultScale, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(FVector3f));
 					break;
 				case ENiagaraMeshVFLayout::Type::Rotation:
-					FMemory::Memcpy(&Params.DefaultRotation, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(FVector4f));
+					FMemory::Memcpy(&Params.DefaultRotation, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(FQuat4f));
 					break;
 				case ENiagaraMeshVFLayout::Type::CameraOffset:
 					FMemory::Memcpy(&Params.DefaultCameraOffset, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(float));
@@ -950,7 +952,7 @@ FNiagaraMeshCommonParameters FNiagaraRendererMeshes::CreateCommonShaderParams(co
 					FMemory::Memcpy(&Params.DefaultPrevScale, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(FVector3f));
 					break;
 				case ENiagaraMeshVFLayout::Type::PrevRotation:
-					FMemory::Memcpy(&Params.DefaultPrevRotation, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(FVector4f));
+					FMemory::Memcpy(&Params.DefaultPrevRotation, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(FQuat4f));
 					break;
 				case ENiagaraMeshVFLayout::Type::PrevCameraOffset:
 					FMemory::Memcpy(&Params.DefaultPrevCameraOffset, ParameterBoundData + VFBoundOffsetsInParamStore[i], sizeof(float));
@@ -1204,8 +1206,11 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 		FEmitterSourceInstanceData& EmitterSourceData = GPUSceneRes.EmitterSourceData;
 		EmitterSourceData.CustomData = 0.0f;		
 
-		const FQuat Rot = FQuat(CommonParameters.DefaultRotation.X, CommonParameters.DefaultRotation.Y, CommonParameters.DefaultRotation.Z, CommonParameters.DefaultRotation.W).GetNormalized();
-		FMatrix LocalToPrimitive = FTransform(Rot, FVector(CommonParameters.DefaultPosition), FVector(CommonParameters.DefaultScale)).ToMatrixWithScale();
+		FMatrix LocalToPrimitive = FTransform(
+			FQuat(CommonParameters.DefaultRotation.GetNormalized() * CommonParameters.MeshRotation),
+			FVector(CommonParameters.DefaultPosition + CommonParameters.MeshOffset),
+			FVector(CommonParameters.DefaultScale * CommonParameters.MeshScale)
+		).ToMatrixWithScale();
 
 		if (!bLocalSpace)
 		{
@@ -1221,17 +1226,18 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 		
 		if (bNeedsPrevTransform)
 		{
-			FQuat PrevRot;
 			FMatrix PrevLocalToPrimitive;
 			if (CommonParameters.AccurateMotionVectors)
 			{
-				PrevRot = FQuat(CommonParameters.DefaultPrevRotation.X, CommonParameters.DefaultPrevRotation.Y, CommonParameters.DefaultPrevRotation.Z, CommonParameters.DefaultPrevRotation.W).GetNormalized();
-				PrevLocalToPrimitive = FTransform(PrevRot, FVector(CommonParameters.DefaultPrevPosition), FVector(CommonParameters.DefaultPrevScale)).ToMatrixWithScale();
+				PrevLocalToPrimitive = FTransform(
+					FQuat(CommonParameters.DefaultPrevRotation.GetNormalized() * CommonParameters.MeshRotation),
+					FVector(CommonParameters.DefaultPrevPosition + CommonParameters.MeshOffset),
+					FVector(CommonParameters.DefaultPrevScale * CommonParameters.MeshScale)
+				).ToMatrixWithScale();
 			}
 			else
 			{
-				PrevRot = FQuat(CommonParameters.DefaultRotation.X, CommonParameters.DefaultRotation.Y, CommonParameters.DefaultRotation.Z, CommonParameters.DefaultRotation.W).GetNormalized();
-				PrevLocalToPrimitive = FTransform(Rot, FVector(CommonParameters.DefaultPosition), FVector(CommonParameters.DefaultScale)).ToMatrixWithScale();
+				PrevLocalToPrimitive = LocalToPrimitive;
 			}
 
 			if (!bLocalSpace)
@@ -1458,13 +1464,11 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 				InitializeSortInfo(ParticleMeshRenderData, *SceneProxy, *View, ViewIndex, bIsInstancedStereo, SortInfo);
 			}
 
-			const bool bHasMeshIndexValidBinding = ParticleMeshRenderData.MeshIndexOffset != INDEX_NONE || EmitterModeMeshIndex != INDEX_NONE;
-
 			FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = SceneProxy->GetComputeDispatchInterface();
 			for (int32 MeshIndex = 0; MeshIndex < Meshes.Num(); ++MeshIndex)
 			{
 				const FMeshData& MeshData = Meshes[MeshIndex];
-				if (MeshData.SourceMeshIndex > 0 && (!bHasMeshIndexValidBinding || (!ParticleMeshRenderData.bNeedsCull && !ParticleMeshRenderData.bUseGPUScene)))
+				if (MeshData.SourceMeshIndex > 0 && ParticleMeshRenderData.bAllowFirstMeshOnly)
 				{
 					break;
 				}
