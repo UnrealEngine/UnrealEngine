@@ -52,6 +52,16 @@ replace it with FTransactionallySafeMutex.
 )";
 			break;
 
+		case EHazardType::RecursiveMutex:
+			Message = R"(
+A recursive mutex was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native
+recursive mutexes, but it does support transactionally-safe recursive mutexes that can be used instead.
+
+Use the call stack below to find the FRecursiveMutex accessed immediately before this error occurred,
+and replace it with FTransactionallySafeRecursiveMutex.
+)";
+			break;
+
 		case EHazardType::SharedMutex:
 			Message = R"(
 A shared mutex was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native

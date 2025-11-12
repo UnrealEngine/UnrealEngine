@@ -12,6 +12,8 @@ namespace UE
 
 bool FRecursiveMutex::TryLock()
 {
+	UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(RecursiveMutex);
+
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
 	uint32 CurrentState = State.load(std::memory_order_relaxed);
 
@@ -39,6 +41,8 @@ bool FRecursiveMutex::TryLock()
 
 void FRecursiveMutex::Lock()
 {
+	UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(RecursiveMutex);
+
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
 	uint32 CurrentState = State.load(std::memory_order_relaxed);
 
@@ -114,6 +118,8 @@ FORCENOINLINE void FRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 C
 
 void FRecursiveMutex::Unlock()
 {
+	UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(RecursiveMutex);
+
 	uint32 CurrentState = State.load(std::memory_order_relaxed);
 	checkSlow(CurrentState & LockCountMask);
 	checkSlow(ThreadId.load(std::memory_order_relaxed) == FPlatformTLS::GetCurrentThreadId());
