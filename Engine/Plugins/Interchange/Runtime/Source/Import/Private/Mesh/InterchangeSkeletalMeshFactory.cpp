@@ -162,14 +162,14 @@ namespace UE
 				{
 					if (const UInterchangeMeshNode* MorphTargetMeshNode = Cast<UInterchangeMeshNode>(NodeContainer->GetNode(MorphTargetUid)))
 					{
-						TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = MorphTargetMeshNode->GetPayLoadKey();
+						const TOptional<FInterchangeMeshPayLoadKey>& OptionalPayLoadKey = MorphTargetMeshNode->GetPayLoadKey();
 						if (!OptionalPayLoadKey.IsSet())
 						{
 							UE_LOG(LogInterchangeImport, Warning, TEXT("Empty LOD morph target mesh reference payload when importing SkeletalMesh asset %s."), *AssetName);
 							continue;
 						}
-						FInterchangeMeshPayLoadKey& PayLoadKey = OptionalPayLoadKey.GetValue();
-						FInterchangeMeshPayLoadKey GlobalMorphPayLoadKey = MeshNodeContext.GetMorphTargetAndTransformPayloadKey(PayLoadKey);
+						const FInterchangeMeshPayLoadKey& PayLoadKey = OptionalPayLoadKey.GetValue();
+						const FInterchangeMeshPayLoadKey& GlobalMorphPayLoadKey = MeshNodeContext.GetMorphTargetAndTransformPayloadKey(PayLoadKey);
 						//Add the map entry key, the translator will be call after to bulk get all the needed payload
 						TempMorphTargetMeshDescriptionsPerMorphTargetName.Add(PayLoadKey.UniqueId, LodPayloads.MorphPayloadPerKey.FindChecked(GlobalMorphPayLoadKey));
 					}
@@ -180,12 +180,12 @@ namespace UE
 					if (const UInterchangeMeshNode* MorphTargetMeshNode = Cast<UInterchangeMeshNode>(NodeContainer->GetNode(MorphTargetUid)))
 					{
 						
-						TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = MorphTargetMeshNode->GetPayLoadKey();
+						const TOptional<FInterchangeMeshPayLoadKey>& OptionalPayLoadKey = MorphTargetMeshNode->GetPayLoadKey();
 						if (!OptionalPayLoadKey.IsSet())
 						{
 							continue;
 						}
-						FInterchangeMeshPayLoadKey& PayLoadKey = OptionalPayLoadKey.GetValue();
+						const FInterchangeMeshPayLoadKey& PayLoadKey = OptionalPayLoadKey.GetValue();
 
 						const FString& MorphTargetPayloadKeyString = PayLoadKey.UniqueId;
 						if (!ensure(TempMorphTargetMeshDescriptionsPerMorphTargetName.Contains(MorphTargetPayloadKeyString)))
@@ -193,7 +193,7 @@ namespace UE
 							continue;
 						}
 
-						TOptional<UE::Interchange::FMeshPayloadData> MorphTargetMeshPayload = TempMorphTargetMeshDescriptionsPerMorphTargetName.FindChecked(MorphTargetPayloadKeyString);
+						TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetMeshPayload = TempMorphTargetMeshDescriptionsPerMorphTargetName.FindChecked(MorphTargetPayloadKeyString);
 						if (!MorphTargetMeshPayload.IsSet())
 						{
 							UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid skeletal mesh morph target payload key [%s] for SkeletalMesh asset %s."), *MorphTargetPayloadKeyString, *AssetName);
@@ -206,7 +206,7 @@ namespace UE
 							MorphTargetMeshPayload->MorphTargetName = MorphTargetPayloadKeyString;
 						}
 						//Add the morph target to the morph target map
-						MorphTargetMeshDescriptionsPerMorphTargetName.Add(MorphTargetPayloadKeyString, MorphTargetMeshPayload);
+						MorphTargetMeshDescriptionsPerMorphTargetName.Add(MorphTargetPayloadKeyString, MorphTargetMeshPayload); //Note: this is adding a copy of MorphTargetMeshPayload to the TMap.
 					}
 				}
 			}
@@ -647,45 +647,22 @@ namespace UE
 						}
 					}
 					
+					TArray<FTransform> InstanceTransforms;
+
 					if (MeshNodeContext.ISMComponentNode != nullptr)
 					{
-						TArray<FTransform> InstanceTransforms;
 						MeshNodeContext.ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
-
-						for (const FTransform& InstanceTransform : InstanceTransforms)
-						{
-							//The Mesh node parent bake transform can be pass to the payload request or not, it depend on the count of instance and the scale of the transform.
-							const FInternalInstanceData& InstanceData = MeshInstancesDatas.FindChecked(MeshNodeContext.TranslatorPayloadKey.UniqueId);
-							AppendSettings.MeshTransform = InstanceData.ShouldFetchWithTransform() ? InstanceTransform : InstanceTransform * MeshNodeContext.SceneGlobalTransform.Get(FTransform::Identity);
-							if (bKeepSectionsSeparate)
-							{
-								AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
-									{
-										UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
-									});
-							}
-
-							FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, DestinationMeshDescription, AppendSettings);
-							if (MeshNodeContext.MeshNode->IsSkinnedMesh() || bIsRigidMesh)
-							{
-								FSkeletalMeshOperations::AppendSkinWeight(LodMeshPayload->MeshDescription, DestinationMeshDescription, SkeletalMeshAppendSettings);
-							}
-							if (bImportMorphTarget)
-							{
-								FillMorphTargetMeshDescriptionsPerMorphTargetName(MeshNodeContext
-									, MorphTargetMeshDescriptionsPerMorphTargetName
-									, LodPayloads
-									, VertexOffset
-									, Arguments.NodeContainer
-									, Arguments.AssetName);
-							}
-						}
 					}
 					else
 					{
+						InstanceTransforms.Add(FTransform::Identity);
+					}
+
+					for (const FTransform& InstanceTransform : InstanceTransforms)
+					{
 						//The Mesh node parent bake transform can be pass to the payload request or not, it depend on the count of instance and the scale of the transform.
 						const FInternalInstanceData& InstanceData = MeshInstancesDatas.FindChecked(MeshNodeContext.TranslatorPayloadKey.UniqueId);
-						AppendSettings.MeshTransform = InstanceData.ShouldFetchWithTransform() ? FTransform::Identity : MeshNodeContext.SceneGlobalTransform.Get(FTransform::Identity);
+						AppendSettings.MeshTransform = InstanceData.ShouldFetchWithTransform() ? InstanceTransform : InstanceTransform * MeshNodeContext.SceneGlobalTransform.Get(FTransform::Identity);
 						if (bKeepSectionsSeparate)
 						{
 							AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
@@ -708,9 +685,7 @@ namespace UE
 								, Arguments.NodeContainer
 								, Arguments.AssetName);
 						}
-					}
-
-					
+					}					
 				}
 
 				//The color data is linearized twice by the translator, we need to convert to sRGB to have proper linear

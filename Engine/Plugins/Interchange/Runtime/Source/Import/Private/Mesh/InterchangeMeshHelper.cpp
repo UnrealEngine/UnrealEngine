@@ -1389,8 +1389,6 @@ namespace UE::Interchange::Private::MeshHelper
 		TVertexAttributesConstRef<FVector3f> DestinationMeshVertexPositions = DestinationMeshAttributes.GetVertexPositions();
 		TVertexInstanceAttributesConstRef<FVector3f> DestinationMeshVertexInstanceNormals = DestinationMeshAttributes.GetVertexInstanceNormals();
 
-		const bool bUseMorphTargetNormals = true;
-
 		TSet<FName> UsedMorphTargetNames;
 		UsedMorphTargetNames.Append(DestinationMeshAttributes.GetMorphTargetNames());
 		UsedMorphTargetNames.Reserve(UsedMorphTargetNames.Num() + MorphTargetCount);
@@ -1411,10 +1409,13 @@ namespace UE::Interchange::Private::MeshHelper
 				UE_LOG(LogInterchangeImport, Warning, TEXT("Duplicate morph target '%s' found, renamed to '%s'."), *MorphTargetNameBase, *MorphTargetName.ToString());
 			}
 
-			DestinationMeshAttributes.RegisterMorphTargetAttribute(MorphTargetName, bUseMorphTargetNormals);
+			//Systemic morph target normals registration can be memory expensive for large mesh description (UE-348667).
+			//If they are needed, they will be registered later when processing NDeltas, but for now, do not register them.
+			DestinationMeshAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
 
 			TVertexAttributesRef<FVector3f> DestinationMeshMorphPosDeltas = DestinationMeshAttributes.GetVertexMorphPositionDelta(MorphTargetName);
-			TVertexInstanceAttributesRef<FVector3f> DestinationMeshMorphNormals = DestinationMeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName);
+			TOptional<TVertexInstanceAttributesRef<FVector3f>> DestinationMeshMorphNormals;
+			ensure(!DestinationMeshMorphNormals.IsSet());
 
 			for (const FString& MorphTargetKey : NamePerUIDs.Value)
 			{
@@ -1424,68 +1425,63 @@ namespace UE::Interchange::Private::MeshHelper
 					continue;
 				}
 
-				const FMeshDescription& MorphTargetMeshDescription = MorphTargetPayloadData.GetValue().MeshDescription;
-				const int32 VertexOffset = MorphTargetPayloadData.GetValue().VertexOffset;
+				const FMeshDescription& MorphTargetMeshDescription = MorphTargetPayloadData->MeshDescription;
+				const int32 VertexOffset = MorphTargetPayloadData->VertexOffset;
 
 				FStaticMeshConstAttributes MorphTargetMeshAttributes(MorphTargetMeshDescription);
 
 				TVertexAttributesConstRef<FVector3f> MorphTargetMeshVertexPositions = MorphTargetMeshAttributes.GetVertexPositions();
 				TVertexInstanceAttributesConstRef<FVector3f> MorphTargetMeshVertexInstanceNormals = MorphTargetMeshAttributes.GetVertexInstanceNormals();
 
-				bool bSetNormals = bUseMorphTargetNormals && MorphTargetMeshVertexInstanceNormals.IsValid() && (MorphTargetMeshVertexInstanceNormals.GetNumElements() > 0);
+				const bool bHasVertexInstanceNormals = MorphTargetMeshVertexInstanceNormals.IsValid() && (MorphTargetMeshVertexInstanceNormals.GetNumElements() > 0);
 
 				//Populate the deltas in the target mesh description
 				//Note: We don't have to apply GlobalTransform to MorphTarget Position/Normal here anymore, as it is now passed to PayloadRequest.
 				//VertexInstanceNormals will always be present as the Attribute registration will create it 
-				// and it will have the elements inside it due to VertexInstance creation automatically adds emtpy elements. (only exception if we don't have vertexinstances set to begin with)
+				// and it will have the elements inside it due to VertexInstance creation automatically adds empty elements. (only exception if we don't have VertexInstances set to begin with)
 
-				if (bSetNormals)
+				for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
 				{
-					for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
+					FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
+
+					if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
+						(DestinationMeshVertexPositions.GetNumElements() > DestinationVertexID) &&
+						(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
 					{
-						FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
+						FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
 
-						if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
-							(DestinationMeshVertexPositions.GetNumElements() > DestinationVertexID) &&
-							(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
+						DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
+					}
+
+					if (bHasVertexInstanceNormals)
+					{
+						const TArrayView<const FVertexInstanceID> DestinationVertexInstanceIDs = DestinationMeshDescription.GetVertexVertexInstanceIDs(DestinationVertexID);
+						const TArrayView<const FVertexInstanceID> MorphTargetVertexInstanceIDs = MorphTargetMeshDescription.GetVertexVertexInstanceIDs(MorphTargetVertexID);
+
+						if (DestinationVertexInstanceIDs.Num() == MorphTargetVertexInstanceIDs.Num())
 						{
-
-							FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
-
-							DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
-
-							TArrayView<const FVertexInstanceID> DestinationVertexInstanceIDs = DestinationMeshDescription.GetVertexVertexInstanceIDs(DestinationVertexID);
-							TArrayView<const FVertexInstanceID> MorphTargetVertexInstanceIDs = MorphTargetMeshDescription.GetVertexVertexInstanceIDs(MorphTargetVertexID);
-
-							if (DestinationVertexInstanceIDs.Num() == MorphTargetVertexInstanceIDs.Num())
+							for (size_t VertexInstanceIndex = 0; VertexInstanceIndex < DestinationVertexInstanceIDs.Num(); VertexInstanceIndex++)
 							{
-								for (size_t VertexInstanceIndex = 0; VertexInstanceIndex < DestinationVertexInstanceIDs.Num(); VertexInstanceIndex++)
-								{
-									const FVertexInstanceID DestinationVertexInstanceID = DestinationVertexInstanceIDs[VertexInstanceIndex];
-									const FVertexInstanceID MorphTargetVertexInstanceID = MorphTargetVertexInstanceIDs[VertexInstanceIndex];
+								const FVertexInstanceID DestinationVertexInstanceID = DestinationVertexInstanceIDs[VertexInstanceIndex];
+								const FVertexInstanceID MorphTargetVertexInstanceID = MorphTargetVertexInstanceIDs[VertexInstanceIndex];
 
-									const FVector3f TargetVertexInstanceNormal = DestinationMeshVertexInstanceNormals.Get(DestinationVertexInstanceID);
-									const FVector3f SourceVertexInstanceNormal = MorphTargetMeshVertexInstanceNormals.Get(MorphTargetVertexInstanceID);
-									const FVector3f NDelta(SourceVertexInstanceNormal - TargetVertexInstanceNormal);
-									DestinationMeshMorphNormals.Set(DestinationVertexInstanceID, NDelta);
+								const FVector3f TargetVertexInstanceNormal = DestinationMeshVertexInstanceNormals.Get(DestinationVertexInstanceID);
+								const FVector3f SourceVertexInstanceNormal = MorphTargetMeshVertexInstanceNormals.Get(MorphTargetVertexInstanceID);
+								const FVector3f NDelta(SourceVertexInstanceNormal - TargetVertexInstanceNormal);
+
+								if (!NDelta.IsNearlyZero())
+								{
+									if (!DestinationMeshMorphNormals.IsSet())
+									{
+										//We only register morph target normals when finding at least one non-zero NDelta.
+										DestinationMeshAttributes.RegisterMorphTargetAttribute(MorphTargetName, true);
+										DestinationMeshMorphNormals = DestinationMeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName);
+									}
+
+									ensure(DestinationMeshMorphNormals.IsSet());
+									DestinationMeshMorphNormals->Set(DestinationVertexInstanceID, NDelta);
 								}
 							}
-						}
-					}
-				}
-				else
-				{
-					for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
-					{
-						FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
-						
-						if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
-							(DestinationMeshVertexPositions.GetNumElements() > DestinationVertexID) &&
-							(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
-						{
-							FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
-
-							DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
 						}
 					}
 				}
