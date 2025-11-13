@@ -366,8 +366,9 @@ TSharedPtr<SWidget> SUserAssetTagsEditor::CreateToolbar()
 					.Image(FAppStyle::Get().GetBrush("Icons.Documentation"))
 				];
 
-				FToolMenuEntry DocumentationMenuEntry = FToolMenuEntry::InitWidget("Documentation", DocumentationWidget, FText::GetEmpty(), true);
-				DynamicMenu->AddMenuEntry(NAME_None, DocumentationMenuEntry);
+				// @TODO (ME): Readd documentation when we have a link
+				// FToolMenuEntry DocumentationMenuEntry = FToolMenuEntry::InitWidget("Documentation", DocumentationWidget, FText::GetEmpty(), true);
+				// DynamicMenu->AddMenuEntry(NAME_None, DocumentationMenuEntry);
 			}
 				
 			// View Options
