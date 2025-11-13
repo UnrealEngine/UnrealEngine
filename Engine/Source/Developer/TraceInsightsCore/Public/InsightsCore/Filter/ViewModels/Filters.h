@@ -25,14 +25,31 @@ namespace UE::Insights
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EFilterDataType : uint32
+enum class EFilterDataType : uint8
 {
+	Void = 0, // not set
+
+	//Bool,
+	//Uint32,
+	//Uint64,
+	//Int32,
 	Int64,
+	//Float,
 	Double,
+	//StringView,
+	//AnsiStringView,
+	//Utf8StringView,
+	//CString,
+	//AnsiCString,
+	//Utf8CString,
 	String,
+	//AnsiString,
+	//Utf8String,
+	//ByteArray,
+	Custom, // For complex filters that are implemented as separate classes.
 	StringInt64Pair, // Displayed as a string but translates to a Int64 key.
 
-	Custom, // For complex filters that are implemented as separate classes.
+	Count
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -146,12 +163,100 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FFilterContext
+class FBaseFilterContext
 {
 public:
-	typedef TVariant<double, int64, FString> ContextData;
+	FBaseFilterContext() = default;
+	virtual ~FBaseFilterContext() = default;
+
+	virtual bool GetDefaultReturnValue() const
+	{
+		return false;
+	}
+
+	virtual bool HasData(int32 Key) const = 0;
+	virtual EFilterDataType GetDataType(int32 Key) const = 0;
+
+	//virtual bool GetDataAsBool(int32 Key) const                                 { return false; }
+	//virtual uint32 GetDataAsUint32(int32 Key) const                             { return 0; }
+	//virtual uint64 GetDataAsUint64(int32 Key) const                             { return 0; }
+	//virtual int32 GetDataAsInt32(int32 Key) const                               { return 0; }
+	virtual int64 GetDataAsInt64(int32 Key) const                               { return 0; }
+	//virtual float GetDataAsFloat(int32 Key) const                               { return 0.0f; }
+	virtual double GetDataAsDouble(int32 Key) const                             { return 0.0; }
+	virtual FStringView GetDataAsStringView(int32 Key) const                    { return GetDataAsString(Key); }
+	//virtual FAnsiStringView GetDataAsAnsiStringView(int32 Key) const            { return FAnsiStringView(); }
+	//virtual FUtf8StringView GetDataAsUtf8StringView(int32 Key) const            { return FUtf8StringView();}
+	virtual const TCHAR* GetDataAsCString(int32 Key) const                      { return *GetDataAsString(Key); }
+	//virtual const ANSICHAR* GetDataAsAnsiCString(int32 Key) const               { return nullptr; }
+	//virtual const UTF8CHAR* GetDataAsUtf8CString(int32 Key) const               { return nullptr; }
+	virtual const FString& GetDataAsString(int32 Key) const                     { return EmptyString; }
+	//virtual const FAnsiString& GetDataAsAnsiString(int32 Key) const             { return EmptyAnsiString; }
+	//virtual const FUtf8String& GetDataAsUtf8String(int32 Key) const             { return EmptyUtf8String; }
+	//virtual TTuple<const uint8*, uint64> GetDataAsByteArray(int32 Key) const    { return TTuple<const uint8*, uint64>(nullptr, 0); }
+	//virtual const void* GetDataAsPointer(int32 Key) const                       { return nullptr; }
+
+protected:
+	UE_API static FString EmptyString;
+	//static FAnsiString EmptyAnsiString;
+	//static FUtf8String EmptyUtf8String;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FFilterContext : public FBaseFilterContext
+{
+public:
+	typedef TVariant<int64, double, FString> ContextData;
 
 public:
+	FFilterContext() = default;
+	virtual ~FFilterContext() = default;
+
+	//////////////////////////////////////////////////
+
+	UE_DEPRECATED(5.8, "Use GetDefaultReturnValue() instead")
+	bool GetReturnValueForUnsetFilters() const { return bDefaultReturnValue; }
+
+	UE_DEPRECATED(5.8, "Use custom class instead")
+	void SetReturnValueForUnsetFilters(bool InValue) { bDefaultReturnValue = InValue; }
+
+	virtual bool GetDefaultReturnValue() const override { return bDefaultReturnValue; }
+
+	UE_DEPRECATED(5.8, "Use HasData() instead")
+	bool HasFilterData(int32 Key) const
+	{
+		return DataMap.Contains(Key);
+	}
+
+	virtual bool HasData(int32 Key) const override
+	{
+		return DataMap.Contains(Key);
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		const ContextData* Data = DataMap.Find(Key);
+		if (Data)
+		{
+			if (Data->IsType<int64>())
+			{
+				return EFilterDataType::Int64;
+			}
+			if (Data->IsType<double>())
+			{
+				return EFilterDataType::Double;
+			}
+			if (Data->IsType<FString>())
+			{
+				return EFilterDataType::String;
+			}
+		}
+		return EFilterDataType::Void;
+	}
+
+	//////////////////////////////////////////////////
+
 	template<typename T>
 	void AddFilterData(int32 Key, const T& InData)
 	{
@@ -170,32 +275,44 @@ public:
 	void GetFilterData(int32 Key, T& OutData) const
 	{
 		const ContextData* Data = DataMap.Find(Key);
-		check(Data);
-
-		check(Data->IsType<T>());
+		check(Data && Data->IsType<T>());
 		OutData = Data->Get<T>();
 	}
 
+	UE_DEPRECATED(5.8, "Use GetDataAsString instead")
 	const FString& GetFilterDataAsString(int32 Key) const
 	{
 		const ContextData* Data = DataMap.Find(Key);
-		check(Data);
-
-		check(Data->IsType<FString>());
+		check(Data && Data->IsType<FString>());
 		return Data->Get<FString>();
 	}
 
-	bool HasFilterData(int32 Key) const
+	//////////////////////////////////////////////////
+
+	virtual int64 GetDataAsInt64(int32 Key) const override
 	{
-		return DataMap.Contains(Key);
+		const ContextData* Data = DataMap.Find(Key);
+		check(Data && Data->IsType<int64>())
+		return Data->Get<int64>();
+	}
+	virtual double GetDataAsDouble(int32 Key) const override
+	{
+		const ContextData* Data = DataMap.Find(Key);
+		check(Data && Data->IsType<double>());
+		return Data->Get<double>();
+	}
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		const ContextData* Data = DataMap.Find(Key);
+		check(Data && Data->IsType<FString>());
+		return Data->Get<FString>();
 	}
 
-	bool GetReturnValueForUnsetFilters() const { return bReturnValueForUnsetFilters; }
-	void SetReturnValueForUnsetFilters(bool InValue) { bReturnValueForUnsetFilters = InValue; }
+	//////////////////////////////////////////////////
 
 private:
 	TMap<int32, ContextData> DataMap;
-	bool bReturnValueForUnsetFilters = true;
+	bool bDefaultReturnValue = true;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -222,8 +339,9 @@ public:
 	void SetSelectedOperator(TSharedPtr<IFilterOperator> InOperator) { SelectedOperator = InOperator; }
 	TSharedPtr<const IFilterOperator> GetSelectedOperator() const { return SelectedOperator; }
 
-	virtual void Update() {};
-	UE_API virtual bool ApplyFilter(const FFilterContext& Context) const;
+	virtual void Update() {}
+
+	UE_API virtual bool ApplyFilter(const FBaseFilterContext& Context) const;
 
 	UE_API virtual void SetFilterValue(FString InTextValue);
 

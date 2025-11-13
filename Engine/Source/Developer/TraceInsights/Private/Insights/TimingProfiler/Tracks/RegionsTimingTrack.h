@@ -44,7 +44,8 @@ public:
 	virtual void OnClipboardCopyEvent(const ITimingEvent& InSelectedEvent) const override;
 
 	void SetRegionsCategory(const TCHAR* InRegionsCategory);
-protected:
+
+private:
 	bool FindRegionEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const TraceServices::FTimeRegion&)> InFoundPredicate) const;
 
 private:

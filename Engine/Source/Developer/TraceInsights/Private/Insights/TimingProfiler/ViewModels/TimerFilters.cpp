@@ -67,17 +67,15 @@ void FTimerNameFilterState::Update()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FTimerNameFilterState::ApplyFilter(const FFilterContext& Context) const
+bool FTimerNameFilterState::ApplyFilter(const FBaseFilterContext& Context) const
 {
-	if (!Context.HasFilterData(static_cast<int32>(Filter->GetKey())))
+	if (!Context.HasData(Filter->GetKey()))
 	{
-		return Context.GetReturnValueForUnsetFilters();
+		return Context.GetDefaultReturnValue();
 	}
 
-	int64 Value;
-	Context.GetFilterData<int64>(Filter->GetKey(), Value);
-
-	return TimerIds.Contains(static_cast<uint32>(Value));
+	uint32 TimerId = static_cast<uint32>(Context.GetDataAsInt64(Filter->GetKey()));
+	return TimerIds.Contains(TimerId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -98,7 +96,6 @@ bool FTimerNameFilterState::Equals(const FFilterState& Other) const
 TSharedRef<FFilterState> FTimerNameFilterState::DeepCopy() const
 {
 	TSharedRef<FTimerNameFilterState> Copy = MakeShared<FTimerNameFilterState>(*this);
-
 	return Copy;
 }
 
@@ -296,19 +293,18 @@ void FMetadataFilterState::Update()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FMetadataFilterState::ApplyFilter(const FFilterContext& Context) const
+bool FMetadataFilterState::ApplyFilter(const FBaseFilterContext& Context) const
 {
-	if (!Context.HasFilterData(static_cast<int32>(Filter->GetKey())))
+	if (!Context.HasData(Filter->GetKey()))
 	{
-		return Context.GetReturnValueForUnsetFilters();
+		return Context.GetDefaultReturnValue();
 	}
 
-	int64 TimerIndex;
-	Context.GetFilterData<int64>(Filter->GetKey(), TimerIndex);
+	uint32 TimerIndex = static_cast<uint32>(Context.GetDataAsInt64(Filter->GetKey()));
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-	TArrayView<const uint8> Metadata = TimerReader->GetMetadata(static_cast<uint32>(TimerIndex));
+	TArrayView<const uint8> Metadata = TimerReader->GetMetadata(TimerIndex);
 
 	if (Metadata.Num() > 0)
 	{

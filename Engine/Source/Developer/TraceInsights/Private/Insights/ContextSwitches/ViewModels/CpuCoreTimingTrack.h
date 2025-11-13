@@ -36,30 +36,23 @@ public:
 	uint32 GetCoreNumber() const { return CoreNumber; }
 
 	virtual void Reset() override;
-
 	virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
 	virtual void BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
-
 	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
-
 	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
-
 	virtual void InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const override;
-
 	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
-
 	virtual const TSharedPtr<const ITimingEvent> SearchEvent(const FTimingEventSearchParameters& InSearchParameters) const override;
 
 protected:
 	virtual const TSharedPtr<const ITimingEvent> GetEvent(double InTime, double SecondsPerPixel, int32 Depth) const override;
-
 	virtual bool HasCustomFilter() const override;
-
-	void AddCoreTimingEvent(ITimingEventsTrackDrawStateBuilder& Builder, const TraceServices::FCpuCoreEvent& CpuCoreEvent);
-
-	FString GetThreadName(uint32 InSystemThreadId) const;
-
 	virtual int32 GetMaxDepth() const override { return NonTargetProcessEventsMaxDepth; }
+
+private:
+	bool FindCpuCoreTimingEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const TraceServices::FCpuCoreEvent&)> InFoundPredicate) const;
+	void AddCoreTimingEvent(ITimingEventsTrackDrawStateBuilder& Builder, const TraceServices::FCpuCoreEvent& CpuCoreEvent);
+	FString GetThreadName(uint32 InSystemThreadId) const;
 
 private:
 	FContextSwitchesSharedState& SharedState;

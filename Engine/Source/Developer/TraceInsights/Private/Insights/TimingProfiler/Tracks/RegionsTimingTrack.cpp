@@ -31,6 +31,110 @@
 namespace UE::Insights::TimingProfiler
 {
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FTimingRegionsTrackFilterContext
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTimingRegionsTrackFilterContext : public FBaseFilterContext
+{
+public:
+	FTimingRegionsTrackFilterContext(const FTimingRegionsTrack& InTrack)
+		: Track(InTrack)
+	{
+	}
+	virtual ~FTimingRegionsTrackFilterContext() = default;
+
+	virtual bool HasData(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+		case static_cast<int32>(EFilterField::TrackName):
+		case static_cast<int32>(EFilterField::RegionName):
+		case static_cast<int32>(EFilterField::RegionCategory):
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+			return EFilterDataType::Double;
+		case static_cast<int32>(EFilterField::TrackName):
+		case static_cast<int32>(EFilterField::RegionName):
+		case static_cast<int32>(EFilterField::RegionCategory):
+			return EFilterDataType::String;
+		default:
+			return EFilterDataType::Void;
+		}
+	}
+
+	virtual double GetDataAsDouble(int32 Key) const override
+	{
+		if (Region)
+		{
+			if (Key == static_cast<int32>(EFilterField::StartTime))
+			{
+				return Region->BeginTime;
+			}
+			if (Key == static_cast<int32>(EFilterField::EndTime))
+			{
+				return Region->EndTime;
+			}
+			if (Key == static_cast<int32>(EFilterField::Duration))
+			{
+				return Region->EndTime - Region->BeginTime;
+			}
+		}
+		return 0.0;
+	}
+
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::TrackName))
+		{
+			return Track.GetName();
+		}
+		if (Region)
+		{
+			if (Key == static_cast<int32>(EFilterField::RegionName))
+			{
+				check(Region->Timer);
+				RegionName = Region->Timer->Name;
+				return RegionName;
+			}
+			if (Key == static_cast<int32>(EFilterField::RegionCategory))
+			{
+				check(Region->Timer);
+				if (Region->Timer->Category)
+				{
+					RegionCategory = Region->Timer->Category->Name;
+					return RegionCategory;
+				}
+			}
+		}
+		return EmptyString;
+	}
+
+	void SetRegion(const TraceServices::FTimeRegion& InRegion)
+	{
+		Region = &InRegion;
+	}
+
+private:
+	const FTimingRegionsTrack& Track;
+	const TraceServices::FTimeRegion* Region = nullptr;
+	mutable FString RegionName;
+	mutable FString RegionCategory;
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FTimingRegionsTrack
@@ -38,16 +142,21 @@ namespace UE::Insights::TimingProfiler
 
 INSIGHTS_IMPLEMENT_RTTI(FTimingRegionsTrack)
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FTimingRegionsTrack::~FTimingRegionsTrack()
 {
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTimingRegionsTrack::SetRegionsCategory(const TCHAR* InRegionsCategory)
 {
 	RegionsCategory = InRegionsCategory;
 	SetName(FString(TEXT("Timing Regions - ")) + InRegionsCategory);
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTimingRegionsTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 {
@@ -90,12 +199,15 @@ void FTimingRegionsTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITi
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTimingRegionsTrack::BuildDrawState(
-	ITimingEventsTrackDrawStateBuilder& Builder,
-	const ITimingTrackUpdateContext& Context)
+void FTimingRegionsTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context)
 {
-	const FTimingTrackViewport& Viewport = Context.GetViewport();
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const FTimingTrackViewport& Viewport = Context.GetViewport();
 
 	const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
 	TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
@@ -139,10 +251,14 @@ void FTimingRegionsTrack::BuildDrawState(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTimingRegionsTrack::BuildFilteredDrawState(
-	ITimingEventsTrackDrawStateBuilder& Builder,
-	const ITimingTrackUpdateContext& Context)
+void FTimingRegionsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context)
 {
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
 	const TSharedPtr<ITimingEventFilter> EventFilterPtr = Context.GetEventFilter();
 	if (EventFilterPtr.IsValid() && EventFilterPtr->FilterTrack(*this))
 	{
@@ -155,100 +271,31 @@ void FTimingRegionsTrack::BuildFilteredDrawState(
 			FilterEventType = reinterpret_cast<TCHAR*>(EventFilter.GetEventType());
 		}
 
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid())
+		if (bFilterOnlyByEventType)
 		{
 			const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
 			TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
 
-			const FTimingTrackViewport& Viewport = Context.GetViewport();
-
-			if (bFilterOnlyByEventType)
-			{
-				int32 CurDepth = 0;
-				const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
-				check(Timeline)
-				Timeline->EnumerateLanes(
-					[this, Viewport, &CurDepth, &Builder, FilterEventType]
-					(const TraceServices::FRegionLane& Lane, const int32 Depth)
-					{
-						bool RegionHadEvents = false;
-						Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(),
-							[&Builder, &RegionHadEvents, &CurDepth, FilterEventType]
-							(const TraceServices::FTimeRegion& Region) -> bool
-							{
-								check(Region.Timer);
-								RegionHadEvents = true;
-								if (Region.Timer->Name == FilterEventType)
-								{
-									Builder.AddEvent(Region.BeginTime, Region.EndTime, CurDepth, Region.Timer->Name);
-								}
-								return true;
-							});
-
-						if (RegionHadEvents)
-						{
-							CurDepth++;
-						}
-					});
-			}
-			else // generic filter
-			{
-				//TODO: if (EventFilterPtr->FilterEvent(TimingEvent))
-			}
-		}
-	}
-
-	if (HasCustomFilter())
-	{
-		if (!FilterConfigurator.IsValid())
-		{
-			return;
-		}
-
-		FFilterContext FilterContext;
-		FilterContext.SetReturnValueForUnsetFilters(false);
-
-		FilterContext.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-		FilterContext.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-		FilterContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-		FilterContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
-		FilterContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionName), "");
-		FilterContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), "");
-
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-
-		if (Session.IsValid())
-		{
-			const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
-			TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
 			const FTimingTrackViewport& Viewport = Context.GetViewport();
 
 			int32 CurDepth = 0;
 			const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
 			check(Timeline)
 			Timeline->EnumerateLanes(
-				[this, Viewport, &CurDepth, &Builder, &FilterContext]
+				[this, Viewport, &CurDepth, &Builder, FilterEventType]
 				(const TraceServices::FRegionLane& Lane, const int32 Depth)
 				{
 					bool RegionHadEvents = false;
 					Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(),
-						[&Builder, &RegionHadEvents, &CurDepth, &FilterContext, this]
+						[&Builder, &RegionHadEvents, &CurDepth, FilterEventType]
 						(const TraceServices::FTimeRegion& Region) -> bool
 						{
 							check(Region.Timer);
-							FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), Region.BeginTime);
-							FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), Region.EndTime);
-							FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), Region.EndTime - Region.BeginTime);
-							FilterContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionName), Region.Timer->Name);
-							FilterContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), Region.Timer->Category ? Region.Timer->Category->Name : nullptr);
-
-							RegionHadEvents = true;
-							if (FilterConfigurator->ApplyFilters(FilterContext))
+							if (Region.Timer->Name == FilterEventType)
 							{
 								Builder.AddEvent(Region.BeginTime, Region.EndTime, CurDepth, Region.Timer->Name);
 							}
-
+							RegionHadEvents = true;
 							return true;
 						});
 
@@ -258,6 +305,47 @@ void FTimingRegionsTrack::BuildFilteredDrawState(
 					}
 				});
 		}
+		else // generic filter
+		{
+			//TODO: if (EventFilterPtr->FilterEvent(TimingEvent))
+		}
+	}
+
+	if (HasCustomFilter())
+	{
+		FTimingRegionsTrackFilterContext FilterContext(*this);
+		const FTimingTrackViewport& Viewport = Context.GetViewport();
+
+		const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
+		TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
+
+		int32 CurDepth = 0;
+		const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
+		check(Timeline)
+		Timeline->EnumerateLanes(
+			[this, &Viewport, &CurDepth, &Builder, &FilterContext]
+			(const TraceServices::FRegionLane& Lane, const int32 Depth)
+			{
+				bool RegionHadEvents = false;
+				Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(),
+					[&Builder, &RegionHadEvents, &CurDepth, &FilterContext, this]
+					(const TraceServices::FTimeRegion& Region) -> bool
+					{
+						check(Region.Timer);
+						FilterContext.SetRegion(Region);
+						if (FilterConfigurator->ApplyFilters(FilterContext))
+						{
+							Builder.AddEvent(Region.BeginTime, Region.EndTime, CurDepth, Region.Timer->Name);
+						}
+						RegionHadEvents = true;
+						return true;
+					});
+
+				if (RegionHadEvents)
+				{
+					CurDepth++;
+				}
+			});
 	}
 }
 
@@ -285,24 +373,23 @@ bool FTimingRegionsTrack::FindRegionEvent(
 	const FTimingEventSearchParameters& InParameters,
 	TFunctionRef<void(double, double, uint32, const TraceServices::FTimeRegion&)> InFoundPredicate) const
 {
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return false;
+	}
+
 	// If the query start time is larger than the end of the session return false.
 	{
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		if (Session.IsValid() && InParameters.StartTime > Session->GetDurationSeconds())
+		const double SessionDuration = Session->GetDurationSeconds();;
+		if (InParameters.StartTime > SessionDuration)
 		{
 			return false;
 		}
 	}
 
-	FFilterContext FilterConfiguratorContext;
-	FilterConfiguratorContext.SetReturnValueForUnsetFilters(false);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
-	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionName), "");
-	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), "");
+	FTimingRegionsTrackFilterContext FilterContext(*this);
 
 	return TTimingEventSearch<TraceServices::FTimeRegion>::Search(
 
@@ -313,38 +400,35 @@ bool FTimingRegionsTrack::FindRegionEvent(
 		(TTimingEventSearch<TraceServices::FTimeRegion>::FContext& InContext)
 		{
 			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-			const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
-			TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
+			if (Session.IsValid())
+			{
+				const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
+				TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
 
-			const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
-			check(Timeline)
+				const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
+				check(Timeline)
 
-			auto Callback =
-				[&InContext]
-				(const TraceServices::FTimeRegion& Region)
-				{
-					InContext.Check(Region.BeginTime, Region.EndTime, Region.Depth, Region);
-
-					if (!InContext.ShouldContinueSearching())
+				auto Callback =
+					[&InContext]
+					(const TraceServices::FTimeRegion& Region) -> bool
 					{
-						return false;
-					}
+						InContext.Check(Region.BeginTime, Region.EndTime, Region.Depth, Region);
+						return InContext.ShouldContinueSearching();
+					};
 
-					return true;
-				};
-
-			if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
-			{
-				Timeline->EnumerateRegions(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, Callback);
-			}
-			else
-			{
-				Timeline->EnumerateRegionsBackwards(InContext.GetParameters().EndTime, InContext.GetParameters().StartTime, Callback);
+				if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
+				{
+					Timeline->EnumerateRegions(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, Callback);
+				}
+				else
+				{
+					Timeline->EnumerateRegionsBackwards(InContext.GetParameters().EndTime, InContext.GetParameters().StartTime, Callback);
+				}
 			}
 		},
 
 		// Filter Predicate
-		[&FilterConfiguratorContext, &InParameters]
+		[&FilterContext, &InParameters]
 		(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimeRegion& Region)
 		{
 			if (!InParameters.FilterExecutor.IsValid())
@@ -352,20 +436,9 @@ bool FTimingRegionsTrack::FindRegionEvent(
 				return true;
 			}
 
-			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-			if (!Session.IsValid())
-			{
-				// Region.Timer->Name and Region.Category strings are only available during a valid session.
-				return false;
-			}
-
 			check(Region.Timer);
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), EventStartTime);
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), EventEndTime);
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), EventEndTime - EventStartTime);
-			FilterConfiguratorContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionName), Region.Timer->Name);
-			FilterConfiguratorContext.SetFilterData<FString>(static_cast<int32>(EFilterField::RegionCategory), Region.Timer->Category ? Region.Timer->Category->Name : nullptr);
-			return InParameters.FilterExecutor->ApplyFilters(FilterConfiguratorContext);
+			FilterContext.SetRegion(Region);
+			return InParameters.FilterExecutor->ApplyFilters(FilterContext);
 		},
 
 		// Found Predicate
@@ -379,6 +452,13 @@ bool FTimingRegionsTrack::FindRegionEvent(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool FTimingRegionsTrack::HasCustomFilter() const
+{
+	return FilterConfigurator.IsValid() && !FilterConfigurator->IsEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FTimingRegionsTrack::SetFilterConfigurator(TSharedPtr<FFilterConfigurator> InFilterConfigurator)
 {
 	if (FilterConfigurator != InFilterConfigurator)
@@ -386,13 +466,6 @@ void FTimingRegionsTrack::SetFilterConfigurator(TSharedPtr<FFilterConfigurator> 
 		FilterConfigurator = InFilterConfigurator;
 		SetDirtyFlag();
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool FTimingRegionsTrack::HasCustomFilter() const
-{
-	return FilterConfigurator.IsValid() && !FilterConfigurator->IsEmpty();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

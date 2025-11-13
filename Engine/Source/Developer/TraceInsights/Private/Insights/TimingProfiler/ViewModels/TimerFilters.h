@@ -40,7 +40,7 @@ public:
 
 	virtual void Update() override;
 
-	virtual bool ApplyFilter(const FFilterContext& Context) const override;
+	virtual bool ApplyFilter(const FBaseFilterContext& Context) const override;
 
 	virtual void SetFilterValue(FString InFilterValue) override { FilterValue = InFilterValue; }
 
@@ -64,8 +64,8 @@ public:
 	virtual ~FTimerNameFilter() = default;
 
 	virtual TSharedRef<FFilterState> BuildFilterState()
-	{ 
-		return MakeShared<FTimerNameFilterState>(SharedThis(this)); 
+	{
+		return MakeShared<FTimerNameFilterState>(SharedThis(this));
 	}
 
 	virtual TSharedRef<FFilterState> BuildFilterState(const FFilterState& Other)
@@ -113,7 +113,7 @@ public:
 
 	virtual void Update() override;
 
-	virtual bool ApplyFilter(const FFilterContext& Context) const override;
+	virtual bool ApplyFilter(const FBaseFilterContext& Context) const override;
 
 	virtual void SetFilterValue(FString InFilterValue) override {}
 
@@ -148,10 +148,10 @@ private:
 	ConvertedDataVariant ConvertedData;
 
 	bool bShowAllMetadataEvents = false;
-	
+
 	TArray<TSharedPtr<FMetadataFilterDataTypeEntry>> AvailableDataTypes;
 	TSharedPtr<FMetadataFilterDataTypeEntry> SelectedDataType;
-	
+
 	TArray<TSharedPtr<IFilterOperator>> AvailableOperators;
 	TArray<TSharedPtr<IFilterOperator>> BoolOperators;
 

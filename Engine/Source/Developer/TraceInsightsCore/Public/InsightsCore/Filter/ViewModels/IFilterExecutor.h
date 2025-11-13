@@ -7,12 +7,12 @@
 namespace UE::Insights
 {
 
-class FFilterContext;
+class FBaseFilterContext;
 
 class IFilterExecutor
 {
 public:
-	virtual bool ApplyFilters(const class FFilterContext& Context) const = 0;
+	virtual bool ApplyFilters(const FBaseFilterContext& Context) const = 0;
 };
 
 } // namespace UE::Insights

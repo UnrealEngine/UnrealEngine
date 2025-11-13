@@ -6074,11 +6074,57 @@ void STimingView::PopulateRegionCategorySuggestionList(const FString& Text, TArr
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FBaseTimingTrackFilterContext : public FBaseFilterContext
+{
+public:
+	static constexpr int32 TrackNameKey = static_cast<int32>(UE::Insights::EFilterField::TrackName);
+
+public:
+	FBaseTimingTrackFilterContext() = default;
+	virtual ~FBaseTimingTrackFilterContext() = default;
+
+	virtual bool GetDefaultReturnValue() const override
+	{
+		return true;
+	}
+
+	virtual bool HasData(int32 Key) const override
+	{
+		return Key == TrackNameKey;
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		return Key == TrackNameKey ? EFilterDataType::String : EFilterDataType::Void;
+	}
+
+	virtual FStringView GetDataAsStringView(int32 Key) const override
+	{
+		return Track && Key == TrackNameKey ? Track->GetName() : FStringView();
+	}
+	virtual const TCHAR* GetDataAsCString(int32 Key) const override
+	{
+		return Track && Key == TrackNameKey ? *Track->GetName() : nullptr;
+	}
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		return Track && Key == TrackNameKey ? Track->GetName() : EmptyString;
+	}
+
+	void SetTrack(const FBaseTimingTrack* InTrack)
+	{
+		Track = InTrack;
+	}
+
+private:
+	const FBaseTimingTrack* Track = nullptr;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfigurator> InFilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback)
 {
-	using EFilterField = UE::Insights::EFilterField;
-	UE::Insights::FFilterContext FilterContext;
-	FilterContext.AddFilterData(static_cast<int32>(EFilterField::TrackName), FString());
+	FBaseTimingTrackFilterContext FilterContext;
 
 	// Call the callback for the PriorityTrack first if it passes the filters.
 	// This is an optimization because in many cases, the next/prev event will be on the same track
@@ -6089,7 +6135,7 @@ void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfig
 		SkipId = PriorityTrack->GetId();
 		if (PriorityTrack->IsVisible())
 		{
-			FilterContext.SetFilterData(static_cast<int32>(EFilterField::TrackName), PriorityTrack->GetName());
+			FilterContext.SetTrack(PriorityTrack.Get());
 			if (InFilterConfigurator->ApplyFilters(FilterContext))
 			{
 				Callback(PriorityTrack);
@@ -6101,7 +6147,7 @@ void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfig
 	{
 		if (Entry.Value->GetId() != SkipId && Entry.Value->IsVisible())
 		{
-			FilterContext.SetFilterData(static_cast<int32>(EFilterField::TrackName), Entry.Value->GetName());
+			FilterContext.SetTrack(Entry.Value.Get());
 			if (InFilterConfigurator->ApplyFilters(FilterContext))
 			{
 				Callback(Entry.Value);

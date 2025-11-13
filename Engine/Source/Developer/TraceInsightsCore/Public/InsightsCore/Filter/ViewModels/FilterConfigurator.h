@@ -33,7 +33,7 @@ public:
 	/** Called to update the internal state of some filters */
 	void Update() { RootNode->Update(); }
 
-	UE_API virtual bool ApplyFilters(const FFilterContext& Context) const override;
+	UE_API virtual bool ApplyFilters(const FBaseFilterContext& Context) const override;
 
 	UE_API bool IsKeyUsed(int32 Key) const;
 

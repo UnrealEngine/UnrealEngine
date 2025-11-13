@@ -27,6 +27,102 @@ namespace UE::Insights::ContextSwitches
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// FCpuCoreTimingTrackFilterContext
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FCpuCoreTimingTrackFilterContext : public FBaseFilterContext
+{
+public:
+	FCpuCoreTimingTrackFilterContext(const FCpuCoreTimingTrack& InTrack)
+		: Track(InTrack)
+	{
+	}
+	virtual ~FCpuCoreTimingTrackFilterContext() = default;
+
+	virtual bool HasData(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+		case static_cast<int32>(EFilterField::TrackName):
+		case static_cast<int32>(EFilterField::CoreEventName):
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+			return EFilterDataType::Double;
+		case static_cast<int32>(EFilterField::TrackName):
+			return EFilterDataType::String;
+		case static_cast<int32>(EFilterField::CoreEventName): // exposed as SystemThreadId
+			return EFilterDataType::Int64;
+		default:
+			return EFilterDataType::Void;
+		}
+	}
+
+	virtual int64 GetDataAsInt64(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::CoreEventName))
+		{
+			return int64(SystemThreadId);
+		}
+		return 0;
+	}
+
+	virtual double GetDataAsDouble(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::StartTime))
+		{
+			return EventStartTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::EndTime))
+		{
+			return EventEndTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::Duration))
+		{
+			return EventEndTime - EventStartTime;
+		}
+		return 0.0;
+	}
+
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::TrackName))
+		{
+			return Track.GetName();
+		}
+		return EmptyString;
+	}
+
+	void SetEvent(const TraceServices::FCpuCoreEvent& Event)
+	{
+		EventStartTime = Event.Start;
+		EventEndTime = Event.End;
+		SystemThreadId = Event.SystemThreadId;
+	}
+
+private:
+	const FCpuCoreTimingTrack& Track;
+	double EventStartTime = 0.0;
+	double EventEndTime = 0.0;
+	uint32 SystemThreadId = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FCpuCoreTimingTrack
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 INSIGHTS_IMPLEMENT_RTTI(FCpuCoreTimingTrack)
 
@@ -93,6 +189,12 @@ void FCpuCoreTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Bui
 
 void FCpuCoreTimingTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context)
 {
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
 	const TSharedPtr<ITimingEventFilter> EventFilterPtr = Context.GetEventFilter();
 	if (EventFilterPtr.IsValid() && EventFilterPtr->FilterTrack(*this))
 	{
@@ -105,90 +207,19 @@ void FCpuCoreTimingTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuil
 			FilterEventType = EventFilter.GetEventType();
 		}
 
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid())
+		if (bFilterOnlyByEventType)
 		{
 			if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
 			{
-				TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
-
 				const FTimingTrackViewport& Viewport = Context.GetViewport();
-
-				if (bFilterOnlyByEventType)
-				{
-					bool bShowNonTargetProcessEvents = SharedState.AreNonTargetProcessEventsVisible();
-					ContextSwitchesProvider->EnumerateCpuCoreEvents(CoreNumber, Viewport.GetStartTime(), Viewport.GetEndTime(),
-						[this, &Builder, ContextSwitchesProvider, FilterEventType, bShowNonTargetProcessEvents]
-						(const TraceServices::FCpuCoreEvent& CpuCoreEvent)
-						{
-							if (CpuCoreEvent.SystemThreadId != FilterEventType)
-							{
-								return TraceServices::EContextSwitchEnumerationResult::Continue;
-							}
-
-							uint32 ThreadId;
-							if (!bShowNonTargetProcessEvents && !ContextSwitchesProvider->GetThreadId(CpuCoreEvent.SystemThreadId, ThreadId))
-							{
-								return TraceServices::EContextSwitchEnumerationResult::Continue;
-							}
-
-							this->AddCoreTimingEvent(Builder, CpuCoreEvent);
-
-							return TraceServices::EContextSwitchEnumerationResult::Continue;
-						});
-				}
-				else // generic filter
-				{
-					//TODO: if (EventFilterPtr->FilterEvent(TimingEvent))
-				}
-			}
-		}
-	}
-
-	if (HasCustomFilter())
-	{
-		TSharedPtr<TimingProfiler::STimingView> TimingView = SharedState.GetTimingView();
-		if (!TimingView)
-		{
-			return;
-		}
-
-		TSharedPtr<FFilterConfigurator> FilterConfigurator = TimingView->GetFilterConfigurator();
-		if (!FilterConfigurator.IsValid())
-		{
-			return;
-		}
-
-		FFilterContext FilterContext;
-		FilterContext.SetReturnValueForUnsetFilters(false);
-
-		FilterContext.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-		FilterContext.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-		FilterContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-		FilterContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
-		FilterContext.AddFilterData<int64>(static_cast<int32>(EFilterField::CoreEventName), 0);
-
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid())
-		{
-			if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
-			{
-				TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
-
-				const FTimingTrackViewport& Viewport = Context.GetViewport();
-
 				bool bShowNonTargetProcessEvents = SharedState.AreNonTargetProcessEventsVisible();
 
+				TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
 				ContextSwitchesProvider->EnumerateCpuCoreEvents(CoreNumber, Viewport.GetStartTime(), Viewport.GetEndTime(),
-					[this, &Builder, ContextSwitchesProvider, &FilterContext, &FilterConfigurator, bShowNonTargetProcessEvents]
+					[this, &Builder, ContextSwitchesProvider, FilterEventType, bShowNonTargetProcessEvents]
 					(const TraceServices::FCpuCoreEvent& CpuCoreEvent)
 					{
-						FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), CpuCoreEvent.Start);
-						FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), CpuCoreEvent.End);
-						FilterContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), CpuCoreEvent.End - CpuCoreEvent.Start);
-						FilterContext.SetFilterData<int64>(static_cast<int32>(EFilterField::CoreEventName), CpuCoreEvent.SystemThreadId);
-
-						if (!FilterConfigurator->ApplyFilters(FilterContext))
+						if (CpuCoreEvent.SystemThreadId != FilterEventType)
 						{
 							return TraceServices::EContextSwitchEnumerationResult::Continue;
 						}
@@ -204,6 +235,49 @@ void FCpuCoreTimingTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuil
 						return TraceServices::EContextSwitchEnumerationResult::Continue;
 					});
 			}
+		}
+		else // generic filter
+		{
+			//TODO: if (EventFilterPtr->FilterEvent(TimingEvent))
+		}
+	}
+
+	TSharedPtr<TimingProfiler::STimingView> TimingView = SharedState.GetTimingView();
+	if (!TimingView)
+	{
+		return;
+	}
+
+	TSharedPtr<FFilterConfigurator> FilterConfigurator = TimingView->GetFilterConfigurator();
+	if (FilterConfigurator.IsValid() && !FilterConfigurator->IsEmpty()) // HasCustomFilter()
+	{
+		if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
+		{
+			FCpuCoreTimingTrackFilterContext FilterContext(*this);
+			const FTimingTrackViewport& Viewport = Context.GetViewport();
+			bool bShowNonTargetProcessEvents = SharedState.AreNonTargetProcessEventsVisible();
+
+			TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
+			ContextSwitchesProvider->EnumerateCpuCoreEvents(CoreNumber, Viewport.GetStartTime(), Viewport.GetEndTime(),
+				[this, &Builder, ContextSwitchesProvider, &FilterContext, &FilterConfigurator, bShowNonTargetProcessEvents]
+				(const TraceServices::FCpuCoreEvent& CpuCoreEvent)
+				{
+					FilterContext.SetEvent(CpuCoreEvent);
+					if (!FilterConfigurator->ApplyFilters(FilterContext))
+					{
+						return TraceServices::EContextSwitchEnumerationResult::Continue;
+					}
+
+					uint32 ThreadId;
+					if (!bShowNonTargetProcessEvents && !ContextSwitchesProvider->GetThreadId(CpuCoreEvent.SystemThreadId, ThreadId))
+					{
+						return TraceServices::EContextSwitchEnumerationResult::Continue;
+					}
+
+					this->AddCoreTimingEvent(Builder, CpuCoreEvent);
+
+					return TraceServices::EContextSwitchEnumerationResult::Continue;
+				});
 		}
 	}
 }
@@ -349,20 +423,36 @@ const TSharedPtr<const ITimingEvent> FCpuCoreTimingTrack::SearchEvent(const FTim
 {
 	TSharedPtr<const ITimingEvent> FoundEvent;
 
-	FFilterContext FilterConfiguratorContext;
-	FilterConfiguratorContext.SetReturnValueForUnsetFilters(false);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
-	FilterConfiguratorContext.AddFilterData<int64>(static_cast<int32>(EFilterField::CoreEventName), 0);
+	FindCpuCoreTimingEvent(InSearchParameters,
+		[this, &FoundEvent]
+		(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FCpuCoreEvent& InEvent)
+		{
+			FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth, InEvent.SystemThreadId);
+		});
 
-	TTimingEventSearch<TraceServices::FCpuCoreEvent>::Search(
+	return FoundEvent;
+}
 
-		InSearchParameters,
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FCpuCoreTimingTrack::FindCpuCoreTimingEvent(
+	const FTimingEventSearchParameters& InParameters,
+	TFunctionRef<void(double, double, uint32, const TraceServices::FCpuCoreEvent&)> InFoundPredicate) const
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return false;
+	}
+
+	FCpuCoreTimingTrackFilterContext FilterContext(*this);
+
+	return TTimingEventSearch<TraceServices::FCpuCoreEvent>::Search(
+
+		InParameters,
 
 		// Search Predicate
-		[this, &InSearchParameters]
+		[this, &InParameters]
 		(TTimingEventSearch<TraceServices::FCpuCoreEvent>::FContext& InContext)
 		{
 			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
@@ -371,70 +461,49 @@ const TSharedPtr<const ITimingEvent> FCpuCoreTimingTrack::SearchEvent(const FTim
 				if (const TraceServices::IContextSwitchesProvider* ContextSwitchesProvider = TraceServices::ReadContextSwitchesProvider(*Session.Get()))
 				{
 					TraceServices::FProviderReadScopeLock ScopedLock(*ContextSwitchesProvider);
+
+					auto Callback =
+						[&InContext]
+						(const TraceServices::FCpuCoreEvent& CpuCoreEvent)
+						{
+							InContext.Check(CpuCoreEvent.Start, CpuCoreEvent.End, 0, CpuCoreEvent);
+							return InContext.ShouldContinueSearching() ?
+								TraceServices::EContextSwitchEnumerationResult::Continue :
+								TraceServices::EContextSwitchEnumerationResult::Stop;
+						};
+
 					if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
 					{
-						ContextSwitchesProvider->EnumerateCpuCoreEvents(CoreNumber, InSearchParameters.StartTime, InSearchParameters.EndTime,
-							[&InContext]
-							(const TraceServices::FCpuCoreEvent& CpuCoreEvent)
-							{
-								InContext.Check(CpuCoreEvent.Start, CpuCoreEvent.End, 0, CpuCoreEvent);
-								return InContext.ShouldContinueSearching() ?
-									TraceServices::EContextSwitchEnumerationResult::Continue :
-									TraceServices::EContextSwitchEnumerationResult::Stop;
-							});
+						ContextSwitchesProvider->EnumerateCpuCoreEvents(CoreNumber, InParameters.StartTime, InParameters.EndTime, Callback);
 					}
 					else
 					{
-						ContextSwitchesProvider->EnumerateCpuCoreEventsBackwards(CoreNumber, InSearchParameters.EndTime, InSearchParameters.StartTime,
-							[&InContext]
-							(const TraceServices::FCpuCoreEvent& CpuCoreEvent)
-							{
-								InContext.Check(CpuCoreEvent.Start, CpuCoreEvent.End, 0, CpuCoreEvent);
-								return InContext.ShouldContinueSearching() ?
-									TraceServices::EContextSwitchEnumerationResult::Continue :
-									TraceServices::EContextSwitchEnumerationResult::Stop;
-							});
+						ContextSwitchesProvider->EnumerateCpuCoreEventsBackwards(CoreNumber, InParameters.EndTime, InParameters.StartTime, Callback);
 					}
 				}
 			}
 		},
 
 		// Filter Predicate
-		[&FilterConfiguratorContext, &InSearchParameters]
+		[&FilterContext, &InParameters]
 		(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FCpuCoreEvent& Event)
 		{
-			if (!InSearchParameters.FilterExecutor.IsValid())
+			if (!InParameters.FilterExecutor.IsValid())
 			{
 				return true;
 			}
 
-			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-			if (!Session.IsValid())
-			{
-				return false;
-			}
-
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), EventStartTime);
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), EventEndTime);
-			FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), EventEndTime - EventStartTime);
-			FilterConfiguratorContext.SetFilterData<int64>(static_cast<int32>(EFilterField::CoreEventName), Event.SystemThreadId);
-
-			return InSearchParameters.FilterExecutor->ApplyFilters(FilterConfiguratorContext);
+			FilterContext.SetEvent(Event);
+			return InParameters.FilterExecutor->ApplyFilters(FilterContext);
 		},
 
 		// Found Predicate
-		[&FoundEvent, this]
-		(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FCpuCoreEvent& InEvent)
-		{
-			FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth, InEvent.SystemThreadId);
-		},
+		InFoundPredicate,
 
 		// Payload Matched Predicate
 		TTimingEventSearch<TraceServices::FCpuCoreEvent>::NoMatch
 
 	); // Search
-
-	return FoundEvent;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

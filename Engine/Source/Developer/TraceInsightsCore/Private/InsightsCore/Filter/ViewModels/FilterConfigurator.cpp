@@ -68,7 +68,7 @@ bool FFilterConfigurator::operator==(const FFilterConfigurator& Other) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FFilterConfigurator::ApplyFilters(const FFilterContext& Context) const
+bool FFilterConfigurator::ApplyFilters(const FBaseFilterContext& Context) const
 {
 	return RootNode->ApplyFilters(Context);
 }

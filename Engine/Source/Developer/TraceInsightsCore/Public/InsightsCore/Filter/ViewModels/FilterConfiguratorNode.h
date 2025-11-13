@@ -62,7 +62,7 @@ public:
 	const FString& GetTextBoxValue() { return TextBoxValue; }
 	UE_API void SetTextBoxValue(const FString& InValue);
 
-	UE_API bool ApplyFilters(const class FFilterContext& Context) const;
+	UE_API bool ApplyFilters(const FBaseFilterContext& Context) const;
 
 	UE_API void GetUsedKeys(TSet<int32>& GetUsedKeys) const;
 
