@@ -865,6 +865,15 @@ FSequencer::~FSequencer()
 		GEditor->UnregisterForUndo(this);
 	}
 
+	if (!GExitPurge)
+	{
+		if (OldMaxTickRate.IsSet())
+		{
+			GEngine->SetMaxFPS(OldMaxTickRate.GetValue());
+			OldMaxTickRate.Reset();
+		}
+	}
+
 	for (auto TrackEditor : TrackEditors)
 	{
 		TrackEditor->OnRelease();
