@@ -377,13 +377,12 @@ void UUnrealEdEngine::PasteActors(TArray<AActor*>& OutPastedActors, UWorld* InWo
 
 	// Import the actors.
 	TStrongObjectPtr<ULevelFactory> Factory(NewObject<ULevelFactory>());
-	Factory->FactoryCreateText(ULevel::StaticClass(), InWorld->GetCurrentLevel(), InWorld->GetCurrentLevel()->GetFName(), RF_Transactional, NULL, bDuplicate ? TEXT("move") : TEXT("paste"), Paste, Paste + FCString::Strlen(Paste), GWarn);
+	Factory->LevelFactoryCreateText(ULevel::StaticClass(), InWorld->GetCurrentLevel(), InWorld->GetCurrentLevel()->GetFName(), RF_Transactional, NULL, bDuplicate ? TEXT("move") : TEXT("paste"), Paste, Paste + FCString::Strlen(Paste), GWarn, &OutPastedActors);
 
 	// Reinstate old BSP update setting, and force a rebuild - any levels whose geometry has changed while pasting will be rebuilt
 	GetMutableDefault<ULevelEditorMiscSettings>()->bBSPAutoUpdate = bBSPAutoUpdate;
 	
-	// FactoryCreateText set the selection to the new actors, so copy that into OutPastedActors and restore the original selection
-	ActorSelection->GetSelectedObjects<AActor>(OutPastedActors);
+	// FactoryCreateText sets the selection to the new actors, so restore the original selection
 	FObjectReader(ActorSelection, OriginalSelectionState);
 
 	// Fire ULevel::LevelDirtiedEvent when falling out of scope.

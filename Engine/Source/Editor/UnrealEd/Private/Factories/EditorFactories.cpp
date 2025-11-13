@@ -719,7 +719,13 @@ ULevelFactory::ULevelFactory(const FObjectInitializer& ObjectInitializer)
 	bEditorImport = false;
 }
 
-UObject* ULevelFactory::FactoryCreateText
+UObject* ULevelFactory::FactoryCreateText(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, const TCHAR* Type,
+	const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn)
+{
+	return LevelFactoryCreateText(Class, InParent, Name, Flags, Context, Type, Buffer, BufferEnd, Warn, nullptr);
+}
+
+UObject* ULevelFactory::LevelFactoryCreateText
 (
 	UClass*				Class,
 	UObject*			InParent,
@@ -729,9 +735,14 @@ UObject* ULevelFactory::FactoryCreateText
 	const TCHAR*		Type,
 	const TCHAR*&		Buffer,
 	const TCHAR*		BufferEnd,
-	FFeedbackContext*	Warn
+	FFeedbackContext*	Warn,
+	TArray<AActor*>*    OutActors
 )
 {
+	if (OutActors)
+	{
+		OutActors->Reset();
+	}
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
 
 	UWorld* World = GWorld;
@@ -1449,6 +1460,17 @@ UObject* ULevelFactory::FactoryCreateText
 		GIsImportingT3D = false;
 
 		GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, World );
+	}
+
+	if (OutActors)
+	{
+		OutActors->SetNumUninitialized(NewActorMap.Num());
+		
+		int32 Index = 0;
+		for (const TPair<AActor*, FString>& Pair : NewActorMap)
+		{
+			(*OutActors)[Index++] = Pair.Key;
+		}
 	}
 
 	return World;
