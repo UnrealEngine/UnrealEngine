@@ -184,19 +184,16 @@ void VolumeGenerateLightSamplesCS(
 			const float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
 			const float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 
-#if TRANSLUCENCY_LIGHTING_VOLUME
-			float DistanceBiasSqr = 0.0f;
-			float LightVolumetricSoftFadeDistance = 0.0f;
-#else
-			float SceneDepth2 = 0.0f;
-			float SceneDepth3 = 0.0f;
-			float CellRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(VolumeCoord + uint3(1, 1, 1), VolumeFrameJitterOffset, SceneDepth2));
-			float Cell2DRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(VolumeCoord + uint3(1, 1, 0), VolumeFrameJitterOffset, SceneDepth3));
-			float LightVolumetricSoftFadeDistance = LightSoftFading * Cell2DRadius;
-			// Bias the inverse squared light falloff based on voxel size to prevent aliasing near the light source
-			float DistanceBiasSqr = max(CellRadius * VolumeInverseSquaredLightDistanceBiasScale, 1);
-			DistanceBiasSqr *= DistanceBiasSqr;
-#endif
+			float DistanceBiasSqr;
+			float LightVolumetricSoftFadeDistance;
+			GetVolumeDistanceBiasSqrAndSoftFadeDistance(
+				TranslatedWorldPosition,
+				VolumeCoord,
+				VolumeFrameJitterOffset,
+				VolumeInverseSquaredLightDistanceBiasScale,
+				LightSoftFading,
+				DistanceBiasSqr,
+				LightVolumetricSoftFadeDistance);
 
 			bool bHasValidHistory = true;
 			uint3 PrevVolumeCoord = VolumeCoord;

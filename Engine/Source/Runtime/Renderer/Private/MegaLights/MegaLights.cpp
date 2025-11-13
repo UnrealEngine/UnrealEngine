@@ -1270,9 +1270,18 @@ void FMegaLightsViewContext::Setup(
 	bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
 	DebugTileClassificationMode = MegaLights::GetDebugTileClassificationMode();
 	VisualizeLightLoopIterationsMode = MegaLights::GetVisualizeLightLoopIterationsMode();
-	bVisualizeLightComplexity = MegaLights::ShouldVisualizeLightComplexity(View, InputType);
+	VisualizeLightComplexityTarget = MegaLights::GetVisualizeLightComplexityTarget(View);
 	bVisualizeLightComplexityFrozen = MegaLights::IsVisualizeLightComplexityFrozen();
 	bVisualizeLightComplexityDump = GMegaLightsDebugVisualizeLightComplexityDump != 0;
+
+	if (VisualizeLightComplexityTarget == EMegaLightsDebugTarget::HairStrands)
+	{
+		VisualizeLightComplexityTarget = InputType != EMegaLightsInput::HairStrands ? EMegaLightsDebugTarget::None : VisualizeLightComplexityTarget;
+	}
+	else
+	{
+		VisualizeLightComplexityTarget = InputType == EMegaLightsInput::HairStrands ? EMegaLightsDebugTarget::None : VisualizeLightComplexityTarget;
+	}
 
 	if (MegaLights::ShouldShowLightSamplingCostHeatmap(View, InputType))
 	{
@@ -1471,6 +1480,13 @@ void FMegaLightsViewContext::Setup(
 				TranslucencyVolumeVisibleLightHashHistory[1] = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory);
 			}
 		}
+
+		if (MegaLightsViewState.LastVisualizeLightComplexityTarget != VisualizeLightComplexityTarget)
+		{
+			// Disable the following so we clear the old frozen data which is no longer relevant
+			bVisualizeLightComplexityFrozen = false;
+			bVisualizeLightComplexityDump = false;
+		}
 	}
 
 	// Setup the light function atlas
@@ -1539,7 +1555,7 @@ void FMegaLightsViewContext::Setup(
 		MegaLightsParameters.VisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 		MegaLightsParameters.VisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;
 
-		if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || DebugTileClassificationMode != 0 || VisualizeLightLoopIterationsMode != 0 || bVisualizeLightComplexity)
+		if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || DebugTileClassificationMode != 0 || VisualizeLightLoopIterationsMode != 0 || VisualizeLightComplexityTarget != EMegaLightsDebugTarget::None)
 		{
 			const FIntPoint TileCountXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
 			const uint32 TileCount = TileCountXY.X * TileCountXY.Y;
@@ -1862,10 +1878,16 @@ void FMegaLightsViewState::FResources::SafeRelease()
 	TranslucencyVolume0VisibleLightHashHistory.SafeRelease();
 	TranslucencyVolume1VisibleLightHashHistory.SafeRelease();
 	FrozenLightData.SafeRelease();
+	GeneralPurposeState.SafeRelease();
 	if (DumpLightDataReadback)
 	{
 		delete DumpLightDataReadback;
 		DumpLightDataReadback = nullptr;
+	}
+	if (GeneralPurposeReadback)
+	{
+		delete GeneralPurposeReadback;
+		GeneralPurposeReadback = nullptr;
 	}
 }
 
@@ -2070,7 +2092,7 @@ namespace MegaLights
 			{
 				const FViewInfo& View = *(const FViewInfo*)SceneView;
 
-				if (MegaLights::ShouldVisualizeLightComplexity(View, EMegaLightsInput::Count))
+				if (MegaLights::GetVisualizeLightComplexityTarget(View) != EMegaLightsDebugTarget::None)
 				{
 					return true;
 				}

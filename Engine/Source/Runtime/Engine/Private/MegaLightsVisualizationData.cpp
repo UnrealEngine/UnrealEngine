@@ -33,7 +33,23 @@ void FMegaLightsVisualizationData::Initialize()
 			LOCTEXT("LumenComplexityHairStrands", "HairStrands"),
 			LOCTEXT("LumenComplexityHairStrandsDesc", "Visualizes MegaLights light complexity for hair strands pixels"),
 			EModeType::LightComplexity,
-			EModeID::LightCompleixty_HairStrands,
+			EModeID::LightComplexity_HairStrands,
+			true);
+
+		AddVisualizationMode(
+			TEXT("LightComplexity_Volume"),
+			LOCTEXT("LumenComplexityVolume", "Volume"),
+			LOCTEXT("LumenComplexityVolumeDesc", "Visualizes MegaLights light complexity for the froxel volume"),
+			EModeType::LightComplexity,
+			EModeID::LightComplexity_Volume,
+			true);
+
+		AddVisualizationMode(
+			TEXT("LightComplexity_TranslucencyLightingVolume"),
+			LOCTEXT("LumenComplexityTranslucencyLightingVolume", "TranslucencyLightingVolume"),
+			LOCTEXT("LumenComplexityTranslucencyLightingVolumeDesc", "Visualizes MegaLights light complexity for the translucency lighting volume"),
+			EModeType::LightComplexity,
+			EModeID::LightComplexity_TranslucencyLightingVolume,
 			true);
 
 		ConfigureConsoleCommand();

@@ -7,7 +7,9 @@
 #include "RenderGraphResources.h"
 
 enum class EMegaLightsInput : uint8;
+enum class EMegaLightsDebugTarget : uint32;
 class FRHIGPUBufferReadback;
+class FGPUBufferReadbackCollection;
 
 class FMegaLightsViewState
 {
@@ -32,8 +34,11 @@ public:
 
 		// Only used when visualizing light complexity
 		TRefCountPtr<FRDGPooledBuffer> FrozenLightData;
+		TRefCountPtr<FRDGPooledBuffer> GeneralPurposeState;
+		FGPUBufferReadbackCollection* GeneralPurposeReadback = nullptr;
 		FRHIGPUBufferReadback* DumpLightDataReadback = nullptr;
 		uint32 PendingDumpLightDataReadbackSize = 0;
+		EMegaLightsDebugTarget LastVisualizeLightComplexityTarget = (EMegaLightsDebugTarget)0;
 
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);

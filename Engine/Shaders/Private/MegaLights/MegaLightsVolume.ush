@@ -68,9 +68,9 @@ float ComputeMegaLightsNormalizedZSliceFromDepth(float SceneDepth)
 }
 
 float LightSoftFading;
+float4x4 UnjitteredTranslatedWorldToClip;
 
 #if RESAMPLE_VOLUME
-float4x4 UnjitteredTranslatedWorldToClip;
 uint3 ResampleVolumeViewSize;
 float3 ResampleVolumeInvBufferSize;
 float3 ResampleVolumeZParams;
@@ -85,6 +85,13 @@ float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffse
 {
 	SceneDepth = 0.0f;
 	return View.TranslucencyLightingVolumeMin[TranslucencyVolumeCascadeIndex].xyz + (GridCoordinate + 0.5f) * View.TranslucencyLightingVolumeInvSize[TranslucencyVolumeCascadeIndex].w;
+}
+
+float3 ComputeTranslatedWorldPointCellCoord(float3 TranslatedWorldPosition)
+{
+	float3 VolumeMin = View.TranslucencyLightingVolumeMin[TranslucencyVolumeCascadeIndex].xyz;
+	float VoxelSize = View.TranslucencyLightingVolumeInvSize[TranslucencyVolumeCascadeIndex].w;
+	return (TranslatedWorldPosition - VolumeMin) / VoxelSize;
 }
 
 #else // !TRANSLUCENCY_LIGHTING_VOLUME
@@ -103,6 +110,16 @@ float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffse
 	float TileDeviceZ = ConvertToDeviceZ(SceneDepth);
 	float4 CenterPosition = mul(float4(VolumeNDC, TileDeviceZ, 1), UnjitteredClipToTranslatedWorld);
 	return CenterPosition.xyz / CenterPosition.w;
+}
+
+float3 ComputeTranslatedWorldPointCellCoord(float3 TranslatedWorldPosition)
+{
+	float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
+	ClipPos.xyz /= ClipPos.w;
+	float SceneDepth = ConvertFromDeviceZ(ClipPos.z);
+	float ZSlice = ComputeMegaLightsZSliceFromDepth(SceneDepth);
+	float2 VolumeUV = ClipPos.xy * float2(0.5, -0.5) + 0.5;
+	return float3(VolumeUV * VolumeViewSize.xy, ZSlice);
 }
 
 #endif // !TRANSLUCENCY_LIGHTING_VOLUME
@@ -255,6 +272,30 @@ bool IsFroxelVisible(uint3 GridCoordinate, float FootprintMargin)
 }
 
 #endif
+
+void GetVolumeDistanceBiasSqrAndSoftFadeDistance(
+	float3 TranslatedWorldPosition,
+	uint3 CellCoord,
+	float3 OffsetInCell,
+	float DistanceBiasScale,
+	float SoftFadeDistanceScale,
+	out float OutDistanceBiasSqr,
+	out float OutLightVolumetricSoftFadeDistance)
+{
+#if TRANSLUCENCY_LIGHTING_VOLUME
+	OutDistanceBiasSqr = 0.0f;
+	OutLightVolumetricSoftFadeDistance = 0.0f;
+#else
+	float SceneDepth2 = 0.0f;
+	float SceneDepth3 = 0.0f;
+	float CellRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(CellCoord + uint3(1, 1, 1), OffsetInCell, SceneDepth2));
+	float Cell2DRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(CellCoord + uint3(1, 1, 0), OffsetInCell, SceneDepth3));
+	OutLightVolumetricSoftFadeDistance = SoftFadeDistanceScale * Cell2DRadius;
+	// Bias the inverse squared light falloff based on voxel size to prevent aliasing near the light source
+	OutDistanceBiasSqr = max(CellRadius * DistanceBiasScale, 1);
+	OutDistanceBiasSqr *= OutDistanceBiasSqr;
+#endif
+}
 
 int VolumeDebugSliceIndex;
 

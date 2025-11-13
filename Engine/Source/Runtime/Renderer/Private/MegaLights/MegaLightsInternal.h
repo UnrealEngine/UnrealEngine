@@ -85,6 +85,18 @@ enum class EMegaLightsInput : uint8
 	Count
 };
 
+enum class EMegaLightsDebugTarget : uint32
+{
+	None = 0,
+	GBuffer = 0x1,
+	HairStrands = 0x2,
+	Volume = 0x4,
+	TranslucencyLightingVolume = 0x8,
+
+	VolumeMask = Volume | TranslucencyLightingVolume
+};
+ENUM_CLASS_FLAGS(EMegaLightsDebugTarget)
+
 // Internal functions, don't use outside of the MegaLights
 namespace MegaLights
 {
@@ -127,7 +139,7 @@ namespace MegaLights
 	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
 	int32 GetDebugMode(EMegaLightsInput Input);
 	int32 GetDebugTileClassificationMode();
-	bool ShouldVisualizeLightComplexity(const FViewInfo& View, EMegaLightsInput InputType);
+	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View);
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType);
 
 	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType);
@@ -280,7 +292,6 @@ private:
 	bool bVolumeGuideByHistory;
 	bool bTranslucencyVolumeGuideByHistory;
 	bool bDebug;
-	bool bVisualizeLightComplexity = false;
 	bool bVisualizeLightComplexityFrozen = false;
 	bool bVisualizeLightComplexityDump = false;
 	bool bVolumeDebug;
@@ -296,6 +307,7 @@ private:
 
 	int32 DebugTileClassificationMode = 0;
 	int32 VisualizeLightLoopIterationsMode = 0;
+	EMegaLightsDebugTarget VisualizeLightComplexityTarget = EMegaLightsDebugTarget::None;
 
 	FMegaLightsParameters MegaLightsParameters;
 	FMegaLightsVolumeParameters MegaLightsVolumeParameters;
@@ -412,4 +424,25 @@ private:
 	FRDGTextureRef TranslucencyVolumeResolvedLightingAmbient[TVC_MAX] = {};
 	FRDGTextureRef TranslucencyVolumeResolvedLightingDirectional[TVC_MAX] = {};
 	FRDGBufferRef TranslucencyVolumeVisibleLightHash[TVC_MAX] = {};
+};
+
+class FGPUBufferReadbackCollection
+{
+public:
+	FGPUBufferReadbackCollection();
+	~FGPUBufferReadbackCollection();
+
+	bool EnqueueReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef BufferToReadback, uint32 SizeInBytes);
+
+	void* LockReadback();
+	void UnlockReadback();
+
+private:
+	static const int32 NumReadbacks = 3;
+
+	int32 WritePtr;
+	int32 NumPending;
+	uint32 ReadbackSizeArray[NumReadbacks];
+	FRHIGPUBufferReadback* Readbacks[NumReadbacks];
+	FRHIGPUBufferReadback* LockedReadback;
 };

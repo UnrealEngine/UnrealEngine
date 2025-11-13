@@ -10,13 +10,31 @@
 	#define SUBSTRATE_COMPLEXSPECIALPATH 1
 #endif
 #define USE_HAIR_COMPLEX_TRANSMITTANCE 1
+#define USE_LIGHT_SOFT_FADING 1
 #define DEBUG_MODE 1
 
 #include "MegaLightsLightTargetPDF.ush"
+#include "MegaLightsVolume.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
+
+#ifndef IS_VISUALIZING_VOLUME
+	#define IS_VISUALIZING_VOLUME 0
+#endif
+
+#define DEPTH_SCALE_SLIDER_NAME TEXT("Depth:")
+#define LATCH_DEPTH_CHKBOX_NAME TEXT("Latch depth")
+
+static const float GMinCursorDepth = 20.0f;
+
+#if !TRANSLUCENCY_LIGHTING_VOLUME
+uint TranslucencyVolumeCascadeIndex;
+#endif
+float VolumeInverseSquaredLightDistanceBiasScale;
+uint IsUnifiedVolume;
 
 FLightTargetPDF GetLightTargetPDF(
 	uint2 ScreenCoord,
+	float3 VolumeCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
 	uint LightingChannelMask,
@@ -25,6 +43,45 @@ FLightTargetPDF GetLightTargetPDF(
 	float AssumedTransmissionThickness,
 	inout FShaderPrintContext DebugContext)
 {
+#if IS_VISUALIZING_VOLUME
+#if TRANSLUCENCY_LIGHTING_VOLUME
+	if (!UnpackAffectsTranslucentLighting(ForwardLightData))
+	{
+		return (FLightTargetPDF)0;
+	}
+#endif
+
+	float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(ForwardLightData);
+	float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
+
+	float DistanceBiasSqr;
+	float LightVolumetricSoftFadeDistance;
+	GetVolumeDistanceBiasSqrAndSoftFadeDistance(
+		TranslatedWorldPosition,
+		floor(VolumeCoord),
+		frac(VolumeCoord),
+		VolumeInverseSquaredLightDistanceBiasScale,
+		LightSoftFading,
+		DistanceBiasSqr,
+		LightVolumetricSoftFadeDistance);
+
+	float3 L;
+	float3 LightScattering = GetMegaLightsVolumeLighting(
+		TranslatedWorldPosition,
+		CameraVector,
+		DistanceBiasSqr,
+		LightVolumetricSoftFadeDistance,
+		LightData,
+		VolumetricScatteringIntensity,
+		IsUnifiedVolume > 0,
+		L);
+	LightScattering *= View.PreExposure;
+
+	FLightTargetPDF Result = (FLightTargetPDF)0;
+	Result.Weight = Luminance(LightScattering);
+
+	return Result;
+#else
 	uint LightLightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 
 	if ((LightingChannelMask & LightLightingChannelMask) == 0)
@@ -39,10 +96,12 @@ FLightTargetPDF GetLightTargetPDF(
 	}
 
 	return GetLocalLightTargetPDF(LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
+#endif
 }
 
 FLightTargetPDF GetDirectionalLightTargetPDF(
 	uint2 ScreenCoord,
+	float3 VolumeCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
 	uint LightingChannelMask,
@@ -54,14 +113,97 @@ FLightTargetPDF GetDirectionalLightTargetPDF(
 	LightData.bRadialLight = false;
 	LightData.bInverseSquared = false;
 
-	return GetLightTargetPDF(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, LightData, ForwardLightData, AssumedTransmissionThickness, DebugContext);
+	return GetLightTargetPDF(ScreenCoord, VolumeCoord, TranslatedWorldPosition, Material, LightingChannelMask, LightData, ForwardLightData, AssumedTransmissionThickness, DebugContext);
+}
+
+float GetMaxSceneDepthForInvalidPixels()
+{
+	FLightGridData LightGridData = GetLightGridData();
+	float LightGridMaxDepth = ComputeDepthFromZSlice(LightGridData.LightGridZParams, LightGridData.CulledGridSize.z);
+
+#if TRANSLUCENCY_LIGHTING_VOLUME
+	float3 VolumeMin = View.TranslucencyLightingVolumeMin[TranslucencyVolumeCascadeIndex].xyz;
+	float3 VolumeSize = rcp(View.TranslucencyLightingVolumeInvSize[TranslucencyVolumeCascadeIndex].xyz);
+	float MaxCornerSceneDepth = 0.0f;
+
+	for (uint Corner = 0; Corner < 8; ++Corner)
+	{
+		float3 Offset = float3((Corner & 0x1) != 0 ? 1.0 : 0.0, (Corner & 0x2) != 0 ? 1.0 : 0.0, Offset.z = (Corner & 0x4) != 0 ? 1.0 : 0.0);
+		float3 Pos = VolumeMin + Offset * VolumeSize;
+		float4 ClipPos = mul(float4(Pos, 1), UnjitteredTranslatedWorldToClip);
+
+		MaxCornerSceneDepth = max(MaxCornerSceneDepth, ClipPos.w);
+	}
+
+	float VolumeMaxDepth = MaxCornerSceneDepth;
+#else
+	float VolumeMaxDepth = ComputeMegaLightsDepthFromZSlice(VolumeViewSize.z);
+#endif
+	return min(LightGridMaxDepth, VolumeMaxDepth);
+}
+
+// Total: 1 dword
+// 0: bit0 - bIsWritten, bit1 - bInnerTLVSelected
+RWByteAddressBuffer RWGeneralPurposeFeedback;
+
+void WriteIsInnerTLVSelectedFeedback(bool bInnerTLVSelected)
+{
+	uint Bits = (bInnerTLVSelected ? 0x2 : 0) | 0x1;
+	RWGeneralPurposeFeedback.Store(0, Bits);
+}
+
+// Total: 1 dword
+// 0: Latched scene depth. Zero means nothing is latched
+RWByteAddressBuffer RWGeneralPurposeState;
+
+void WriteLatchedSceneDepth(float SceneDepth)
+{
+	RWGeneralPurposeState.Store(0, asuint(SceneDepth));
+}
+
+float ReadLatchedSceneDepth()
+{
+	return asfloat(RWGeneralPurposeState.Load(0));
+}
+
+// SortedLightInfo: 2 dwords + 2 dwords/light
+RWStructuredBuffer<uint> RWSortedLightInfo;
+StructuredBuffer<uint> SortedLightInfo;
+
+void StoreSortedLightInfoGlobalData(uint NumLights, float LightTargetPDFSum)
+{
+	RWSortedLightInfo[0] = NumLights;
+	RWSortedLightInfo[1] = asuint(LightTargetPDFSum);
+}
+
+void LoadSortedLightInfoGlobalData(out uint OutNumLights, out float OutLightTargetPDFSum)
+{
+	OutNumLights = SortedLightInfo[0];
+	OutLightTargetPDFSum = asfloat(SortedLightInfo[1]);
+}
+
+void StoreSortedLightInfo(uint SortedIndex, uint ForwardLightIndex, float LightVisibility, float LightTargetPDF)
+{
+	uint Packed0 = (uint(LightVisibility * 255.0f + 0.5f) << 16u) | ForwardLightIndex;
+	uint Packed1 = asuint(LightTargetPDF);
+
+	RWSortedLightInfo[2 + SortedIndex * 2 + 0] = Packed0;
+	RWSortedLightInfo[2 + SortedIndex * 2 + 1] = Packed1;
+}
+
+void LoadSortedLightInfo(uint SortedIndex, out uint OutForwardLightIndex, out float OutLightVisibility, out float OutLightTargetPDF)
+{
+	uint Packed0 = SortedLightInfo[2 + SortedIndex * 2 + 0];
+	uint Packed1 = SortedLightInfo[2 + SortedIndex * 2 + 1];
+
+	OutForwardLightIndex = BitFieldExtractU32(Packed0, 16, 0);
+	OutLightVisibility = BitFieldExtractU32(Packed0, 8, 16) / 255.0f;
+	OutLightTargetPDF = asfloat(Packed1);
 }
 
 #ifdef MegaLightsSortLightsForDisplayCS
 
 #pragma warning(disable:7203) // Allow register spilling
-
-RWStructuredBuffer<uint> RWSortedLightInfo;
 
 Texture2D<uint> PackedPixelDataTexture;
 Texture2D<uint> EncodedReprojectionVectorTexture;
@@ -74,12 +216,18 @@ uint2 HistoryVisibleLightHashViewMinInTiles;
 uint2 HistoryVisibleLightHashViewSizeInTiles;
 float TransmissionSampleWeight;
 
+uint3 VolumeVisibleLightHashTileSize;
+uint3 HistoryVolumeVisibleLightHashViewSizeInTiles;
+
 groupshared uint SharedLightSortKeys[THREADGROUP_SIZE * 2];
 groupshared uint SharedLightIndices[THREADGROUP_SIZE * 2];
 
 void SortLights(uint GroupThreadIndex, uint NumLights)
 {
 	GroupMemoryBarrierWithGroupSync();
+
+	// Some compilers have a hard time figuring out that NumLights is a group uniform
+	NumLights = THREADGROUP_SIZE * 2;
 
 	uint NumLightsPow2 = NumLights > 1 ? (1u << (firstbithigh(NumLights - 1) + 1)) : NumLights;
 	uint NumLevels = NumLights > 0 ? countbits(NumLightsPow2 - 1) : 0;
@@ -125,9 +273,6 @@ void SortLights(uint GroupThreadIndex, uint NumLights)
 	}
 }
 
-/**
- * SortedLightInfo: 2 dwords + 2 dwords/light
- */
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void MegaLightsSortLightsForDisplayCS(
 	uint3 GroupId : SV_GroupID,
@@ -143,15 +288,67 @@ void MegaLightsSortLightsForDisplayCS(
 	if (all(ScreenCoord - View.ViewRectMinAndSize.xy < View.ViewRectMinAndSize.zw))
 	{
 		Material = LoadMaterial(ScreenUV, ScreenCoord);
+
+	#if IS_VISUALIZING_VOLUME
+		if (!Material.IsValid())
+		{
+			Material.Depth = min(Material.Depth, GetMaxSceneDepthForInvalidPixels());
+			Material.bIsValid = true;
+		}
+	#endif
 	}
 
+	#if IS_VISUALIZING_VOLUME
+	{
+		float2 TooltipStartViewUV = float2(1.0, 0.0) + Context.Config.FontSpacing * float2(-52.0, 2.0);
+		float2 SliderStartViewUV = float2(1.0, 0.0) + Context.Config.FontSpacing * float2(-26.0, 3.0);
+		float2 LatchDepthViewUV = float2(1.0, 0.0) + Context.Config.FontSpacing * float2(-16.0, 4.0);
+		bool bDoPrint = GroupThreadId.x == 0;
+
+		FShaderPrintContext WidgetContext = InitShaderPrintContext(bDoPrint, TooltipStartViewUV);
+		Print(WidgetContext, TEXT("Tip: \"r.FreezeMouseCursor 1\" before adjusting depth"));
+		
+		WidgetContext = InitShaderPrintContext(bDoPrint, LatchDepthViewUV);
+		bool bLatchDepth = AddCheckbox(WidgetContext, LATCH_DEPTH_CHKBOX_NAME, false /*bDefault*/, GetDefaultFontColor());
+
+		if (bLatchDepth)
+		{
+			float LatchedDepth = ReadLatchedSceneDepth();
+			if (LatchedDepth > 0.0f)
+			{
+				Material.Depth = LatchedDepth;
+			}
+			else if (GroupThreadId.x == 0)
+			{
+				WriteLatchedSceneDepth(Material.Depth);
+			}
+		}
+		else if (GroupThreadId.x == 0)
+		{
+			WriteLatchedSceneDepth(0.0f);
+		}
+
+		WidgetContext = InitShaderPrintContext(bDoPrint, SliderStartViewUV);
+		float CursorDepthScale = AddSlider(WidgetContext, DEPTH_SCALE_SLIDER_NAME, 1.0f /*bDefault*/, GetDefaultFontColor());
+
+		Material.Depth = lerp(GMinCursorDepth, Material.Depth, CursorDepthScale);
+
+		Print(WidgetContext, Material.Depth, GetDefaultFontColor(), 8 /*MaxDigit*/, 2 /*MaxDecimal*/);
+	}
+	#endif
+
+	float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
+	float3 VolumeCoord = 0.0f;
 	uint NumLights = 0;
 	float LightTargetPDFSum = 0.0f;
 
 	if (Material.IsValid())
 	{
-		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 		uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
+
+	#if IS_VISUALIZING_VOLUME
+		VolumeCoord = ComputeTranslatedWorldPointCellCoord(TranslatedWorldPosition);
+	#endif
 
 		uint CellIndex = ComputeLightGridCellIndex(ScreenCoord - View.ViewRectMinAndSize.xy, Material.Depth, 0 /*EyeIndex*/);
 		FCulledLightsGridHeader CellHeader = GetCulledLightsGridHeader(CellIndex);
@@ -171,6 +368,7 @@ void MegaLightsSortLightsForDisplayCS(
 			
 			FLightTargetPDF LightTargetPDF = GetDirectionalLightTargetPDF(
 				ScreenCoord,
+				VolumeCoord,
 				TranslatedWorldPosition,
 				Material,
 				LightingChannelMask,
@@ -197,6 +395,7 @@ void MegaLightsSortLightsForDisplayCS(
 				
 				FLightTargetPDF LightTargetPDF = GetLightTargetPDF(
 					ScreenCoord,
+					VolumeCoord,
 					TranslatedWorldPosition,
 					Material,
 					LightingChannelMask,
@@ -231,10 +430,32 @@ void MegaLightsSortLightsForDisplayCS(
 	uint VisibleLightHash10[VISIBLE_LIGHT_HASH_SIZE];
 	uint VisibleLightHash01[VISIBLE_LIGHT_HASH_SIZE];
 	uint VisibleLightHash11[VISIBLE_LIGHT_HASH_SIZE];
-	float4 VisSampleWeights = 0.0f;
+	float4 VisSampleWeights = float4(1.0, 0.0, 0.0, 0.0);
 
-	#if HAS_LIGHT_VISIBILITY_HISTORY
+#if HAS_LIGHT_VISIBILITY_HISTORY
+	if (Material.IsValid())
 	{
+	#if IS_VISUALIZING_VOLUME
+		uint3 PrevVolumeCoord = uint3(VolumeCoord);
+
+		#if !TRANSLUCENCY_LIGHTING_VOLUME
+		{
+			float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+			NDCPosition.xy /= NDCPosition.w;
+
+			float3 HistoryUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeMegaLightsNormalizedZSliceFromDepth(NDCPosition.w));
+			PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
+		}
+		#endif
+
+		uint3 PrevVisibilityTileCoord = clamp(PrevVolumeCoord / VolumeVisibleLightHashTileSize, 0u, HistoryVolumeVisibleLightHashViewSizeInTiles - 1);
+		uint BufferBase00 = VISIBLE_LIGHT_HASH_SIZE * ((PrevVisibilityTileCoord.z * HistoryVolumeVisibleLightHashViewSizeInTiles.y + PrevVisibilityTileCoord.y) * HistoryVolumeVisibleLightHashViewSizeInTiles.x + PrevVisibilityTileCoord.x);
+		uint BufferBase10 = BufferBase00;
+		uint BufferBase01 = BufferBase00;
+		uint BufferBase11 = BufferBase00;
+
+		VisSampleWeights = float4(1.0, 0.0, 0.0, 0.0);
+	#else
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 		uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
 
@@ -267,6 +488,7 @@ void MegaLightsSortLightsForDisplayCS(
 		uint BufferBase10 = VISIBLE_LIGHT_HASH_SIZE * (ClampedCoord10.y * HistoryVisibleLightHashViewSizeInTiles.x + ClampedCoord10.x);
 		uint BufferBase01 = VISIBLE_LIGHT_HASH_SIZE * (ClampedCoord01.y * HistoryVisibleLightHashViewSizeInTiles.x + ClampedCoord01.x);
 		uint BufferBase11 = VISIBLE_LIGHT_HASH_SIZE * (ClampedCoord11.y * HistoryVisibleLightHashViewSizeInTiles.x + ClampedCoord11.x);
+	#endif
 
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
@@ -276,7 +498,8 @@ void MegaLightsSortLightsForDisplayCS(
 			VisibleLightHash11[IndexInHash] = VisibleLightHashHistory[BufferBase11 + IndexInHash];
 		}
 	}
-	#else
+	else
+#endif
 	{
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
@@ -286,7 +509,6 @@ void MegaLightsSortLightsForDisplayCS(
 			VisibleLightHash11[IndexInHash] = 0xFFFFFFFF;
 		}
 	}
-	#endif
 
 	uint CopyIndex = GroupThreadId.x;
 	while (CopyIndex < NumLights)
@@ -311,11 +533,8 @@ void MegaLightsSortLightsForDisplayCS(
 			LightVisibility += (GetLightVisibility(VisibleLightHash11, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.w;
 		}
 
-		uint Packed0 = (uint(LightVisibility * 255.0f + 0.5f) << 16u) | ForwardLightIndex;
-		uint Packed1 = asuint(LightTargetPDF);
-
-		RWSortedLightInfo[2 + CopyIndex * 2 + 0] = Packed0;
-		RWSortedLightInfo[2 + CopyIndex * 2 + 1] = Packed1;
+		StoreSortedLightInfo(CopyIndex, ForwardLightIndex, LightVisibility, LightTargetPDF);
+		
 		CopyIndex += THREADGROUP_SIZE;
 	}
 
@@ -358,8 +577,7 @@ void MegaLightsSortLightsForDisplayCS(
 
 	if (GroupThreadId.x == 0)
 	{
-		RWSortedLightInfo[0] = NumLights;
-		RWSortedLightInfo[1] = asuint(LightTargetPDFSum);
+		StoreSortedLightInfoGlobalData(NumLights, LightTargetPDFSum);
 	}
 }
 
@@ -400,62 +618,106 @@ uint3 LoadFrozenData3(inout uint Ptr)
 	return Data;
 }
 
-// GloablFrozenData: 11 dwords
+struct FGlobalFrozenData
+{
+	uint NumLights;
+	float LightTargetPDFSum;
+	float3 TranslatedWorldPosition;
+	float3 FrozenTranslatedWorldDelta;
+	float3 VoxelVerts[8];
+	float3 VolumeVerts[8];
+};
+
+FGlobalFrozenData InitGlobalFrozenData()
+{
+	FGlobalFrozenData Out = (FGlobalFrozenData)0;
+	return Out;
+}
+
+// Serialized GloablFrozenData: 59 dwords
 void StoreGlobalFrozenData(
 	uint GroupThreadIndex,
 	inout uint Ptr,
-	uint NumLights,
-	float LightTargetPDFSum,
-	float3 TranslatedWorldPosition)
+	FGlobalFrozenData In)
 {
-	StoreSingleFrozenData(GroupThreadIndex, Ptr, NumLights);
-	StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(LightTargetPDFSum));
-	StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(TranslatedWorldPosition));
+	StoreSingleFrozenData(GroupThreadIndex, Ptr, In.NumLights);
+	StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(In.LightTargetPDFSum));
+	StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(In.TranslatedWorldPosition));
 	StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(View.PreViewTranslationLow));
 	StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(View.PreViewTranslationHigh));
+	for (uint Corner = 0; Corner < 8; ++Corner)
+	{
+		StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(In.VoxelVerts[Corner]));
+	}
+	for (uint Corner = 0; Corner < 8; ++Corner)
+	{
+		StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(In.VolumeVerts[Corner]));
+	}
 }
 
-void LoadGlobalFrozenData(
-	inout uint Ptr,
-	out uint OutNumLights,
-	out float OutLightTargetPDFSum,
-	out float3 OutTranslatedWorldPosition,
-	out float3 OutFrozenTranslatedWorldDelta)
+FGlobalFrozenData LoadGlobalFrozenData(inout uint Ptr)
 {
-	OutNumLights = LoadFrozenData(Ptr);
-	OutLightTargetPDFSum = asfloat(LoadFrozenData(Ptr));
-	OutTranslatedWorldPosition = asfloat(LoadFrozenData3(Ptr));
+	FGlobalFrozenData Out;
+	Out.NumLights = LoadFrozenData(Ptr);
+	Out.LightTargetPDFSum = asfloat(LoadFrozenData(Ptr));
+	Out.TranslatedWorldPosition = asfloat(LoadFrozenData3(Ptr));
 	float3 FrozenPreViewTranslationLow = asfloat(LoadFrozenData3(Ptr));
 	float3 FrozenPreViewTranslationHigh = asfloat(LoadFrozenData3(Ptr));
 
 	FDFVector3 FrozenPreVeiwTranslation = MakeDFVector3(FrozenPreViewTranslationHigh, FrozenPreViewTranslationLow);
 	FDFVector3 PreViewTranslation = MakeDFVector3(View.PreViewTranslationHigh, View.PreViewTranslationLow);
-	OutFrozenTranslatedWorldDelta = DFFastSubtractDemote(PreViewTranslation, FrozenPreVeiwTranslation);
-	OutTranslatedWorldPosition += OutFrozenTranslatedWorldDelta;
+	Out.FrozenTranslatedWorldDelta = DFFastSubtractDemote(PreViewTranslation, FrozenPreVeiwTranslation);
+	Out.TranslatedWorldPosition += Out.FrozenTranslatedWorldDelta;
+
+	for (uint Corner = 0; Corner < 8; ++Corner)
+	{
+		Out.VoxelVerts[Corner] = asfloat(LoadFrozenData3(Ptr));
+		Out.VoxelVerts[Corner] += Out.FrozenTranslatedWorldDelta;
+	}
+	for (uint Corner = 0; Corner < 8; ++Corner)
+	{
+		Out.VolumeVerts[Corner] = asfloat(LoadFrozenData3(Ptr));
+		Out.VolumeVerts[Corner] += Out.FrozenTranslatedWorldDelta;
+	}
+
+	return Out;
 }
 
-// LightFrozenData: 5 dwords + ForwardLightStruct.LightNameDwords
+struct FLightFrozenDataExceptName
+{
+	float LightVisibility;
+	float LightTargetPDF;
+	float3 LightTWPositionOrDirection;
+	float3 LightColor;
+	uint LightType;
+};
+
+// Serialized LightFrozenData: 8 dwords + ForwardLightStruct.LightNameDwords
 uint GetLightFrozenDataSizeInBytes()
 {
-	return (5 + ForwardLightStruct.LightNameDwords) * 4;
+	return (8 + ForwardLightStruct.LightNameDwords) * 4;
+}
+
+FLightFrozenDataExceptName InitLightFrozenDataExceptName()
+{
+	FLightFrozenDataExceptName Out = (FLightFrozenDataExceptName)0;
+	return Out;
 }
 
 void StoreLightFrozenDataExceptName(
 	uint GroupThreadIndex,
 	inout uint Ptr,
-	float LightVisibility,
-	float LightTargetPDF,
-	float3 LightTWPositionOrDirection,
-	uint LightType,
+	FLightFrozenDataExceptName In,
 	bool bValid)
 {
 	if (bValid)
 	{
-		uint Packed0 = (LightType << 8) | uint(LightVisibility * 255.0f);
+		uint Packed0 = (In.LightType << 8) | uint(In.LightVisibility * 255.0f);
 
 		StoreSingleFrozenData(GroupThreadIndex, Ptr, Packed0);
-		StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(LightTargetPDF));
-		StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(LightTWPositionOrDirection));
+		StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(In.LightTargetPDF));
+		StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(In.LightTWPositionOrDirection));
+		StoreSingleFrozenData(GroupThreadIndex, Ptr, asuint(In.LightColor));
 	}
 	else
 	{
@@ -466,21 +728,19 @@ void StoreLightFrozenDataExceptName(
 bool LoadLightFrozenDataExceptName(
 	inout uint Ptr,
 	float3 FrozenTranslatedWorldDelta,
-	out float OutLightVisibility,
-	out float OutLightTargetPDF,
-	out float3 OutLightTWPositionOrDirection,
-	out uint OutLightType)
+	out FLightFrozenDataExceptName Out)
 {
 	uint Packed0 = LoadFrozenData(Ptr);
-	OutLightTargetPDF = asfloat(LoadFrozenData(Ptr));
-	OutLightTWPositionOrDirection = asfloat(LoadFrozenData3(Ptr));
+	Out.LightTargetPDF = asfloat(LoadFrozenData(Ptr));
+	Out.LightTWPositionOrDirection = asfloat(LoadFrozenData3(Ptr));
+	Out.LightColor = asfloat(LoadFrozenData3(Ptr));
 
 	bool bValid = (Packed0 & 0x80000000) == 0;
-	OutLightVisibility = BitFieldExtractU32(Packed0, 8, 0) / 255.0f;
-	OutLightType = BitFieldExtractU32(Packed0, 2, 8);
-	if (OutLightType != LIGHT_TYPE_DIRECTIONAL)
+	Out.LightVisibility = BitFieldExtractU32(Packed0, 8, 0) / 255.0f;
+	Out.LightType = BitFieldExtractU32(Packed0, 2, 8);
+	if (Out.LightType != LIGHT_TYPE_DIRECTIONAL)
 	{
-		OutLightTWPositionOrDirection += FrozenTranslatedWorldDelta;
+		Out.LightTWPositionOrDirection += FrozenTranslatedWorldDelta;
 	}
 
 	return bValid;
@@ -490,7 +750,7 @@ static const float2 GLightListPrintStartPos = float2(0.05, 0.05);
 
 uint MaxNumLightsToDisplay;
 
-void PrintHeader(inout FShaderPrintContext Context, uint GroupThreadIndex, uint2 ScreenCoord, uint NumLights, bool bUseFrozenLightData)
+void PrintHeader(inout FShaderPrintContext Context, uint GroupThreadIndex, uint2 ScreenCoord, int3 VolumeCoord, uint NumLights, bool bIsVisualizingVolume, bool bUseFrozenLightData)
 {
 	if (!Context.bIsActive)
 	{
@@ -504,6 +764,11 @@ void PrintHeader(inout FShaderPrintContext Context, uint GroupThreadIndex, uint2
 		if (bUseFrozenLightData)
 		{
 			Print(Context, TEXT("Displaying frozen data..."));
+		}
+		else if (bIsVisualizingVolume)
+		{
+			Print(Context, TEXT("VolumeCoord: "));
+			Print(Context, VolumeCoord, GetDefaultFontColor(), 5 /*MaxDigit*/);	
 		}
 		else
 		{
@@ -523,6 +788,24 @@ void PrintHeader(inout FShaderPrintContext Context, uint GroupThreadIndex, uint2
 		Newline(Context);
 		Newline(Context);
 	}
+}
+
+uint GetLightType(FDeferredLightData LightData)
+{
+	uint LightType = LIGHT_TYPE_DIRECTIONAL;
+	if (LightData.bRadialLight)
+	{
+		LightType = LIGHT_TYPE_POINT;
+		if (LightData.bSpotLight)
+		{
+			LightType = LIGHT_TYPE_SPOT;
+		}
+		else if (LightData.bRectLight)
+		{
+			LightType = LIGHT_TYPE_RECT;
+		}
+	}
+	return LightType;
 }
 
 FShaderPrintText GetLightTypeText(uint LightType)
@@ -567,6 +850,8 @@ uint PrintLightInfoExceptName(inout FShaderPrintContext Context, uint GroupThrea
 	return BeforeLightNameSpacing;
 }
 
+int bUseFrozenLightData;
+
 #ifdef MegaLightsIntersectDisplayedLightsCS
 
 RWStructuredBuffer<uint> RWSelectedLightIndex;
@@ -581,7 +866,9 @@ void MegaLightsIntersectDisplayedLightsCS(
 {
 	FShaderPrintContext Context = InitShaderPrintContext(false, GLightListPrintStartPos);
 
-	uint2 ScreenCoord = GetDebugScreenCoord();
+	// Use ShaderPrint cursor pos instead of GetDebugScreenCoord() so that light selection continues to work when View.CursorPosition is fixed
+	uint2 ScreenCoord = all(DebugCursorPosition >= 0) ? DebugCursorPosition : GetCursorPos(Context) * View.ViewResolutionFraction;
+	
 	float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 	float2 ViewportUV = (ScreenCoord - View.ViewRectMinAndSize.xy + 0.5f) * View.ViewSizeAndInvSize.zw;
 
@@ -597,16 +884,22 @@ void MegaLightsIntersectDisplayedLightsCS(
 			CameraRayDirection = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 		}
 
+		FGlobalFrozenData GlobalFrozenData = InitGlobalFrozenData();
 		uint GlobalFrozenDataBytes = 0;
-		uint NumLights;
-		float LightTargetPDFSum;
-		float3 TranslatedWorldPosition;
-		float3 FrozenTranslatedWorldDelta;
-		LoadGlobalFrozenData(GlobalFrozenDataBytes, NumLights, LightTargetPDFSum, TranslatedWorldPosition, FrozenTranslatedWorldDelta);
 
-		PrintHeader(Context, 0, 0, 0, true);
+		if (bUseFrozenLightData != 0)
+		{
+			GlobalFrozenData = LoadGlobalFrozenData(GlobalFrozenDataBytes);
+		}
+		else
+		{
+			LoadSortedLightInfoGlobalData(GlobalFrozenData.NumLights, GlobalFrozenData.LightTargetPDFSum);
+		}
 
-		uint NumLightsToDisplay = min(NumLights, MaxNumLightsToDisplay);
+		PrintHeader(Context, 0, 0, 0, 0, false, bUseFrozenLightData != 0);
+
+		const uint LightNameBytes = ForwardLightStruct.LightNameDwords * 4;
+		uint NumLightsToDisplay = min(GlobalFrozenData.NumLights, MaxNumLightsToDisplay);
 		uint LightIndex = GroupThreadId.x;
 
 		Context.Pos.y += LightIndex * Context.Config.FontSpacing.y;
@@ -618,24 +911,50 @@ void MegaLightsIntersectDisplayedLightsCS(
 			{
 				uint ReadPtr = GlobalFrozenDataBytes + LightIndex * GetLightFrozenDataSizeInBytes();
 
-				float LightVisibility;
-				float LightTargetPDF;
-				float3 LightTWPositionOrDirection;
-				uint LightType;
-				bValid = LoadLightFrozenDataExceptName(ReadPtr, FrozenTranslatedWorldDelta, LightVisibility, LightTargetPDF, LightTWPositionOrDirection, LightType);
+				FLightFrozenDataExceptName LightFrozenData = InitLightFrozenDataExceptName();
+				uint ForwardLightIndex;
+
+				if (bUseFrozenLightData != 0)
+				{
+					bValid = LoadLightFrozenDataExceptName(ReadPtr, GlobalFrozenData.FrozenTranslatedWorldDelta, LightFrozenData);
+					ForwardLightIndex = bValid ? LightIndex : MAX_LOCAL_LIGHT_INDEX;
+				}
+				else
+				{
+					LoadSortedLightInfo(LightIndex, ForwardLightIndex, LightFrozenData.LightVisibility, LightFrozenData.LightTargetPDF);
+					bValid = ForwardLightIndex < MAX_LOCAL_LIGHT_INDEX;
+
+					if (bValid)
+					{
+						FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, 0 /*EyeIndex*/);
+						FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+
+						LightFrozenData.LightType = GetLightType(LightData);
+						LightFrozenData.LightTWPositionOrDirection = LightFrozenData.LightType == LIGHT_TYPE_DIRECTIONAL ? LightData.Direction : LightData.TranslatedWorldPosition;
+						LightFrozenData.LightColor = LightData.Color;
+					}
+				}
 
 				if (bValid)
 				{
 					Context.Pos.x = Context.StartPos.x;
 					PrintLightInfoExceptName(Context, 0, 0.0f, 0.0f, 0, GetDefaultFontColor());
 				
-					const uint LightNameBegin = ReadPtr;
+					const uint LightNameBegin = bUseFrozenLightData != 0 ? ReadPtr : ForwardLightIndex * LightNameBytes;
 					const uint LightNameEnd = LightNameBegin + ForwardLightStruct.LightNameDwords * 4;
 					uint NameLength = 0;
 
 					for (uint LightNamePtr = LightNameBegin; LightNamePtr < LightNameEnd; LightNamePtr += 4)
 					{
-						uint LightNameDword = FrozenLightData.Load(LightNamePtr);
+						uint LightNameDword;
+						if (bUseFrozenLightData != 0)
+						{
+							LightNameDword = FrozenLightData.Load(LightNamePtr);
+						}
+						else
+						{
+							LightNameDword = ForwardLightStruct.LightNamesBuffer.Load(LightNamePtr);
+						}
 
 						uint NullCharPos = 0;
 						for (; NullCharPos < 4u; ++NullCharPos)
@@ -664,9 +983,9 @@ void MegaLightsIntersectDisplayedLightsCS(
 						CloestHitLightIndex = LightIndex;
 					}
 
-					if (LightType != LIGHT_TYPE_DIRECTIONAL && ClosestHitT > 0.0f)
+					if (LightFrozenData.LightType != LIGHT_TYPE_DIRECTIONAL && ClosestHitT > 0.0f)
 					{
-						float4 LightSphere = float4(LightTWPositionOrDirection, 10.0f);
+						float4 LightSphere = float4(LightFrozenData.LightTWPositionOrDirection, 10.0f);
 						float2 HitT = RayIntersectSphere(CameraTWPosition, CameraRayDirection, LightSphere);
 
 						if (HitT.x > 0.0f && HitT.y > 0.0f && HitT.x < ClosestHitT)
@@ -750,31 +1069,12 @@ void MegaLightsIntersectDisplayedLightsCS(
 
 #ifdef MegaLightsDisplayLightsCS
 
-StructuredBuffer<uint> SortedLightInfo;
 StructuredBuffer<uint> SelectedLightIndexBuffer;
 
 int bOutputFrozenLightData;
-int bUseFrozenLightData;
+int bIsVisualizingVolume;
 
 groupshared uint SharedScratchMemory[THREADGROUP_SIZE];
-
-uint GetLightType(FDeferredLightData LightData)
-{
-	uint LightType = LIGHT_TYPE_DIRECTIONAL;
-	if (LightData.bRadialLight)
-	{
-		LightType = LIGHT_TYPE_POINT;
-		if (LightData.bSpotLight)
-		{
-			LightType = LIGHT_TYPE_SPOT;
-		}
-		else if (LightData.bRectLight)
-		{
-			LightType = LIGHT_TYPE_RECT;
-		}
-	}
-	return LightType;
-}
 
 void AddRectLightSymbol(inout FShaderPrintContext Context, float3 LightTranslatedWorldPosition, float2 Extent, float4 Color)
 {
@@ -826,9 +1126,81 @@ void AddSpotLightSymbol(inout FShaderPrintContext Context, float3 LightTranslate
 	AddLineTWS(Context, P, Top, Color);
 }
 
-/**
- * SortedLightInfo: 2 dwords + 2 dwords/light
- */
+void AddCameraFacingStar(inout FShaderPrintContext Context, float3 TranslatedWorldPosition, float Size, float4 Color)
+{
+	uint NumCorners = 5;
+	float StepAngle = PI / NumCorners;
+	float CurAngle0 = PI * 0.5;
+	float CurAngle1 = CurAngle0 + StepAngle;
+	float OuterRadius = Size;
+	float InnerRadius = OuterRadius * 0.4;
+
+	for (uint Index = 0; Index < NumCorners * 2; ++Index)
+	{
+		float S0, C0, S1, C1;
+		sincos(CurAngle0, S0, C0);
+		sincos(CurAngle1, S1, C1);
+
+		float R0 = Index % 2 == 0 ? OuterRadius : InnerRadius;
+		float R1 = Index % 2 == 0 ? InnerRadius : OuterRadius;
+
+		float3 V0 = TranslatedWorldPosition + S0 * R0 * View.ViewUp + C0 * R0 * View.ViewRight;
+		float3 V1 = TranslatedWorldPosition + S1 * R1 * View.ViewUp + C1 * R1 * View.ViewRight;
+		float3 V2 = TranslatedWorldPosition;
+
+		AddFilledTriangleTWS(Context, V0, V1, V2, Color);
+
+		CurAngle0 += StepAngle;
+		CurAngle1 += StepAngle;
+	}
+}
+
+void GetVoxelVertices(int3 VolumeCoord, out float3 OutVerts[8])
+{
+	for (uint Corner = 0; Corner < 8; ++Corner)
+	{
+		int3 Offset = int3((Corner & 0x1) != 0 ? 1 : 0, (Corner & 0x2) != 0 ? 1 : 0, (Corner & 0x4) != 0 ? 1 : 0);
+		int3 CornerCoord = VolumeCoord + Offset;
+		float SceneDepth;
+		OutVerts[Corner] = ComputeCellTranslatedWorldPosition(CornerCoord, 0.0f, SceneDepth);
+	#if TRANSLUCENCY_LIGHTING_VOLUME
+		OutVerts[Corner] -= 0.5f * View.TranslucencyLightingVolumeInvSize[TranslucencyVolumeCascadeIndex].w;
+	#endif
+	}
+}
+
+void GetVolumeVertices(out float3 OutVerts[8])
+{
+	for (uint Corner = 0; Corner < 8; ++Corner)
+	{
+		int3 Offset = int3((Corner & 0x1) != 0 ? 1 : 0, (Corner & 0x2) != 0 ? 1 : 0, (Corner & 0x4) != 0 ? 1 : 0);
+		int3 CornerCoord = Offset * VolumeViewSize;
+		float SceneDepth;
+		OutVerts[Corner] = ComputeCellTranslatedWorldPosition(CornerCoord, 0.0f, SceneDepth);
+	#if TRANSLUCENCY_LIGHTING_VOLUME
+		OutVerts[Corner] -= 0.5f * View.TranslucencyLightingVolumeInvSize[TranslucencyVolumeCascadeIndex].w;
+	#endif
+	}
+}
+
+void AddBoxTWS(inout FShaderPrintContext Context, float3 Verts[8], float4 Color)
+{
+	for (uint Edge = 0; Edge < 4; ++Edge)
+	{
+		float3 V0 = Verts[Edge * 2 + 0];
+		float3 V1 = Verts[Edge * 2 + 1];
+		AddLineTWS(Context, V0, V1, Color);
+
+		V0 = Verts[((Edge & 0x2) << 1) + (Edge & 0x1) + 0];
+		V1 = Verts[((Edge & 0x2) << 1) + (Edge & 0x1) + 2];
+		AddLineTWS(Context, V0, V1, Color);
+
+		V0 = Verts[Edge + 0];
+		V1 = Verts[Edge + 4];
+		AddLineTWS(Context, V0, V1, Color);
+	}
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void MegaLightsDisplayLightsCS(
 	uint3 GroupId : SV_GroupID,
@@ -837,6 +1209,13 @@ void MegaLightsDisplayLightsCS(
 {
 	FShaderPrintContext Context = InitShaderPrintContext(true, GLightListPrintStartPos);
 
+	float CursorDepthScale = 1.0f;
+	if (bIsVisualizingVolume != 0)
+	{
+		FShaderPrintContext DummyContext = InitShaderPrintContext(false, float2(0, 0));
+		CursorDepthScale = AddSlider(DummyContext, DEPTH_SCALE_SLIDER_NAME, 1.0f, GetDefaultFontColor());
+	}
+
 	uint2 ScreenCoord = GetDebugScreenCoord();
 	float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 
@@ -844,76 +1223,135 @@ void MegaLightsDisplayLightsCS(
 	if (bUseFrozenLightData == 0 && all(ScreenCoord - View.ViewRectMinAndSize.xy < View.ViewRectMinAndSize.zw))
 	{
 		Material = LoadMaterial(ScreenUV, ScreenCoord);
+
+		if (bIsVisualizingVolume != 0 && !Material.IsValid())
+		{
+			Material.Depth = min(Material.Depth, GetMaxSceneDepthForInvalidPixels());
+			Material.bIsValid = true;
+		}
 	}
 
-	float3 TranslatedWorldPosition = 0.0f;
-	float LightTargetPDFSum = 0.0f;
-	uint NumLights = 0;
-	float3 FrozenTranslatedWorldDelta = 0.0f;
+	if (bIsVisualizingVolume != 0)
+	{
+		FShaderPrintContext DummyContext = InitShaderPrintContext(false, float2(0, 0));
+		bool bLatchDepth = AddCheckbox(DummyContext, LATCH_DEPTH_CHKBOX_NAME, false, GetDefaultFontColor());
+
+		if (bLatchDepth)
+		{
+			float LatchedDepth = ReadLatchedSceneDepth();
+			if (LatchedDepth > 0.0f)
+			{
+				Material.Depth = LatchedDepth;
+			}
+		}
+	}
+
+	Material.Depth = lerp(GMinCursorDepth, Material.Depth, CursorDepthScale);
+
+	FGlobalFrozenData GlobalFrozenData = InitGlobalFrozenData();
 	uint GlobalFrozenDataBytes = 0;
+	float3 VolumeCoord = 0.0f;
 
 	if (Material.IsValid())
 	{
-		TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
-		NumLights = SortedLightInfo[0];
-		LightTargetPDFSum = asfloat(SortedLightInfo[1]);
+		GlobalFrozenData.TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
+		LoadSortedLightInfoGlobalData(GlobalFrozenData.NumLights, GlobalFrozenData.LightTargetPDFSum);
+
+		if (bIsVisualizingVolume != 0)
+		{
+			VolumeCoord = ComputeTranslatedWorldPointCellCoord(GlobalFrozenData.TranslatedWorldPosition);
+			GetVoxelVertices(int3(VolumeCoord), GlobalFrozenData.VoxelVerts);
+			GetVolumeVertices(GlobalFrozenData.VolumeVerts);
+		}
 	}
 
 	if (bUseFrozenLightData != 0)
 	{
-		LoadGlobalFrozenData(GlobalFrozenDataBytes, NumLights, LightTargetPDFSum, TranslatedWorldPosition, FrozenTranslatedWorldDelta);
+		GlobalFrozenData = LoadGlobalFrozenData(GlobalFrozenDataBytes);
 	}
 	else if (bOutputFrozenLightData != 0)
 	{
-		StoreGlobalFrozenData(GroupThreadId.x, GlobalFrozenDataBytes, NumLights, LightTargetPDFSum, TranslatedWorldPosition);
+		StoreGlobalFrozenData(GroupThreadId.x, GlobalFrozenDataBytes, GlobalFrozenData);
 	}
 
-	PrintHeader(Context, GroupThreadId.x, ScreenCoord, NumLights, bUseFrozenLightData != 0);
+	if (GroupThreadId.x == 0 && bIsVisualizingVolume != 0)
+	{
+		bool bShowBounds;
+		{
+			float2 ShowBoundsStartViewUV = float2(1.0, 0.0) + Context.Config.FontSpacing * float2(-16.0, 6.0);
+			float2 InnerTLVStartViewUV = float2(1.0, 0.0) + Context.Config.FontSpacing * float2(-16.0, 7.0);
+
+			FShaderPrintContext WidgetContext = InitShaderPrintContext(true, ShowBoundsStartViewUV);
+			bShowBounds = AddCheckbox(WidgetContext, TEXT("Show bounds"), true, GetDefaultFontColor());
+
+		#if TRANSLUCENCY_LIGHTING_VOLUME
+			if (!bUseFrozenLightData)
+			{
+				WidgetContext = InitShaderPrintContext(true, InnerTLVStartViewUV);
+				bool bInnerTLV = AddCheckbox(WidgetContext, TEXT("Inner TLV"), true, GetDefaultFontColor());
+				WriteIsInnerTLVSelectedFeedback(bInnerTLV);
+			}
+		#endif
+		}
+
+		if (bShowBounds)
+		{
+			AddBoxTWS(Context, GlobalFrozenData.VoxelVerts, ColorGreen);
+			AddBoxTWS(Context, GlobalFrozenData.VolumeVerts, ColorGreen);
+		}
+
+		if (!bUseFrozenLightData)
+		{
+			AddCameraFacingStar(Context, GlobalFrozenData.TranslatedWorldPosition, 5.0f, float4(ColorWhite.xyz, 0.7));
+		}
+	}
+
+	bool bShowLightColor;
+	{
+		float2 ShowLightColorViewUV = float2(1.0, 0.0) + Context.Config.FontSpacing * float2(-16.0, bIsVisualizingVolume ? 5.0 : 3.0);
+		FShaderPrintContext WidgetContext = InitShaderPrintContext(GroupThreadId.x == 0, ShowLightColorViewUV);
+		bShowLightColor = AddCheckbox(WidgetContext, TEXT("Light color"), true, GetDefaultFontColor());
+	}
+
+	PrintHeader(Context, GroupThreadId.x, ScreenCoord, int3(VolumeCoord), GlobalFrozenData.NumLights, bIsVisualizingVolume != 0, bUseFrozenLightData != 0);
 
 	const uint LightNameBytes = ForwardLightStruct.LightNameDwords * 4;
 	const uint LightFrozenDataBytes = GetLightFrozenDataSizeInBytes();
-	uint NumLightsToDispaly = min(NumLights, MaxNumLightsToDisplay);
-	uint NumLightsToProcess = bOutputFrozenLightData != 0 ? NumLights : NumLightsToDispaly;
-	uint SelectedLightIndex = bUseFrozenLightData ? SelectedLightIndexBuffer[0] : 0xFFFFFFFF;
+	uint NumLightsToDispaly = min(GlobalFrozenData.NumLights, MaxNumLightsToDisplay);
+	uint NumLightsToProcess = bOutputFrozenLightData != 0 ? GlobalFrozenData.NumLights : NumLightsToDispaly;
+	uint SelectedLightIndex = SelectedLightIndexBuffer[0];
 
 	for (uint LightIndex = 0; LightIndex < NumLightsToProcess; ++LightIndex)
 	{
 		uint FrozenDataPtrBase = GlobalFrozenDataBytes + LightIndex * LightFrozenDataBytes;
 		
+		FLightFrozenDataExceptName LightFrozenData = InitLightFrozenDataExceptName();
 		uint ForwardLightIndex;
-		float LightVisibility;
-		float LightTargetPDF;
-		float3 LightTWPositionOrDirection = 0.0f;
-		uint LightType = 0;
 		bool bValid;
 		
 		if (bUseFrozenLightData != 0)
 		{
-			bValid = LoadLightFrozenDataExceptName(FrozenDataPtrBase, FrozenTranslatedWorldDelta, LightVisibility, LightTargetPDF, LightTWPositionOrDirection, LightType);
+			bValid = LoadLightFrozenDataExceptName(FrozenDataPtrBase, GlobalFrozenData.FrozenTranslatedWorldDelta, LightFrozenData);
 			ForwardLightIndex = bValid ? LightIndex : MAX_LOCAL_LIGHT_INDEX;
 		}
 		else
 		{
-			uint Packed0 = SortedLightInfo[2 + LightIndex * 2 + 0];
-			uint Packed1 = SortedLightInfo[2 + LightIndex * 2 + 1];
-
-			ForwardLightIndex = BitFieldExtractU32(Packed0, 16, 0);
+			LoadSortedLightInfo(LightIndex, ForwardLightIndex, LightFrozenData.LightVisibility, LightFrozenData.LightTargetPDF);
 			bValid = ForwardLightIndex < MAX_LOCAL_LIGHT_INDEX;
-			LightVisibility = BitFieldExtractU32(Packed0, 8, 16) / 255.0f;
-			LightTargetPDF = asfloat(Packed1);
 
 			if (bValid)
 			{
 				FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, 0 /*EyeIndex*/);
 				FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
-				LightType = GetLightType(LightData);
-				LightTWPositionOrDirection = LightType == LIGHT_TYPE_DIRECTIONAL ? LightData.Direction : LightData.TranslatedWorldPosition;
+				LightFrozenData.LightType = GetLightType(LightData);
+				LightFrozenData.LightTWPositionOrDirection = LightFrozenData.LightType == LIGHT_TYPE_DIRECTIONAL ? LightData.Direction : LightData.TranslatedWorldPosition;
+				LightFrozenData.LightColor = LightData.Color;
 			}
 
 			if (bOutputFrozenLightData != 0)
 			{
-				StoreLightFrozenDataExceptName(GroupThreadId.x, FrozenDataPtrBase, LightVisibility, LightTargetPDF, LightTWPositionOrDirection, LightType, bValid);
+				StoreLightFrozenDataExceptName(GroupThreadId.x, FrozenDataPtrBase, LightFrozenData, bValid);
 			}
 		}
 
@@ -923,7 +1361,13 @@ void MegaLightsDisplayLightsCS(
 		}
 
 		bool bLightSelected = LightIndex == SelectedLightIndex;
-		float4 LightDebugDrawColor = lerp(ColorDarkGreen, ColorGreen, LightVisibility);
+		float4 LightDebugDrawColor = lerp(ColorDarkGreen, ColorGreen, LightFrozenData.LightVisibility);
+		if (bShowLightColor)
+		{
+			float3 LDRColor = LightFrozenData.LightColor;
+			LDRColor /= max3(LDRColor.x, LDRColor.y, LDRColor.z);
+			LightDebugDrawColor = float4(lerp(LDRColor * 0.5f, LDRColor, LightFrozenData.LightVisibility), 1.0f);
+		}
 		FFontColor LightFontColor = GetDefaultFontColor();
 		if (bLightSelected)
 		{
@@ -936,34 +1380,34 @@ void MegaLightsDisplayLightsCS(
 		{
 			if (GroupThreadId.x == 0)
 			{
-				if (LightType == LIGHT_TYPE_DIRECTIONAL)
+				if (LightFrozenData.LightType == LIGHT_TYPE_DIRECTIONAL)
 				{
-					AddLineTWS(Context, TranslatedWorldPosition, TranslatedWorldPosition + LightTWPositionOrDirection * 100000.0f, LightDebugDrawColor);
+					AddLineTWS(Context, GlobalFrozenData.TranslatedWorldPosition, GlobalFrozenData.TranslatedWorldPosition + LightFrozenData.LightTWPositionOrDirection * 100000.0f, LightDebugDrawColor);
 				}
 				else
 				{
-					AddLineTWS(Context, TranslatedWorldPosition, LightTWPositionOrDirection, LightDebugDrawColor);
+					AddLineTWS(Context, GlobalFrozenData.TranslatedWorldPosition, LightFrozenData.LightTWPositionOrDirection, LightDebugDrawColor);
 
 					const float LightSymbolSize = 10.0f;
-					if (LightType == LIGHT_TYPE_SPOT)
+					if (LightFrozenData.LightType == LIGHT_TYPE_SPOT)
 					{
-						AddSpotLightSymbol(Context, LightTWPositionOrDirection, LightSymbolSize, LightDebugDrawColor);
+						AddSpotLightSymbol(Context, LightFrozenData.LightTWPositionOrDirection, LightSymbolSize, LightDebugDrawColor);
 					}
-					else if (LightType == LIGHT_TYPE_RECT)
+					else if (LightFrozenData.LightType == LIGHT_TYPE_RECT)
 					{
-						AddRectLightSymbol(Context, LightTWPositionOrDirection, LightSymbolSize, LightDebugDrawColor);
+						AddRectLightSymbol(Context, LightFrozenData.LightTWPositionOrDirection, LightSymbolSize, LightDebugDrawColor);
 					}
 					else
 					{
-						AddSphereTWS(Context, LightTWPositionOrDirection, LightSymbolSize, LightDebugDrawColor);
+						AddSphereTWS(Context, LightFrozenData.LightTWPositionOrDirection, LightSymbolSize, LightDebugDrawColor);
 					}
 				}
 			}
 
-			float WeightRatio = LightTargetPDF / LightTargetPDFSum;
+			float WeightRatio = LightFrozenData.LightTargetPDF / GlobalFrozenData.LightTargetPDFSum;
 
 			Context.Pos.x = Context.StartPos.x;
-			BeforeLightNameSpacing = PrintLightInfoExceptName(Context, GroupThreadId.x, WeightRatio, LightVisibility, LightType, LightFontColor);
+			BeforeLightNameSpacing = PrintLightInfoExceptName(Context, GroupThreadId.x, WeightRatio, LightFrozenData.LightVisibility, LightFrozenData.LightType, LightFontColor);
 			Context.Pos.x += GroupThreadId.x * Context.Config.FontSpacing.x;
 		}
 

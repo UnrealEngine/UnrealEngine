@@ -18,7 +18,9 @@ public:
 		Invalid = -1,
 		Overview,
 		LightComplexity_Opaque,
-		LightCompleixty_HairStrands
+		LightComplexity_HairStrands,
+		LightComplexity_Volume,
+		LightComplexity_TranslucencyLightingVolume
 	};
 
 	/** Describes a single available visualization mode. */

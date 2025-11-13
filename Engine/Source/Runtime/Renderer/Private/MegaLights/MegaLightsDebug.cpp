@@ -18,7 +18,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugTileClassification(
 static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLightComplexity(
 	TEXT("r.MegaLights.Debug.VisualizeLightComplexity"),
 	0,
-	TEXT("Whether to visualize light complexity. 1 - opaque, 2 - hair strands."),
+	TEXT("Whether to visualize light complexity. 1 - opaque, 2 - hair strands, 3 - volume, 4 - translucency lighting volume."),
 	ECVF_RenderThreadSafe
 );
 
@@ -60,7 +60,7 @@ namespace MegaLights
 		return CVarMegaLightsDebugTileClassification.GetValueOnRenderThread();
 	}
 
-	bool ShouldVisualizeLightComplexity(const FViewInfo& View, EMegaLightsInput InputType)
+	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View)
 	{
 		const FMegaLightsVisualizationData& VisualizationData = GetMegaLightsVisualizationData();
 		const FMegaLightsVisualizationData::EModeID ModeID = View.Family && View.Family->EngineShowFlags.VisualizeMegaLights ?
@@ -73,20 +73,26 @@ namespace MegaLights
 		case FMegaLightsVisualizationData::EModeID::LightComplexity_Opaque:
 			Target = 0;
 			break;
-		case FMegaLightsVisualizationData::EModeID::LightCompleixty_HairStrands:
+		case FMegaLightsVisualizationData::EModeID::LightComplexity_HairStrands:
 			Target = 1;
 			break;
+		case FMegaLightsVisualizationData::EModeID::LightComplexity_Volume:
+			Target = 2;
+			break;
+		case FMegaLightsVisualizationData::EModeID::LightComplexity_TranslucencyLightingVolume:
+			Target = 3;
+			break;
 		default:
-			Target = FMath::Clamp(CVarMegaLightsDebugVisualizeLightComplexity.GetValueOnRenderThread(), 0, 2) - 1;
+			Target = FMath::Clamp(CVarMegaLightsDebugVisualizeLightComplexity.GetValueOnRenderThread(), 0, 4) - 1;
 			break;
 		}
 
-		return InputType == EMegaLightsInput::Count ? Target >= 0 : (int32)InputType == Target;
+		return Target >= 0 ? EMegaLightsDebugTarget(1u << Target) : EMegaLightsDebugTarget::None;
 	}
 
 	bool IsUsingLightNames(const FViewInfo& View)
 	{
-		return ShouldVisualizeLightComplexity(View, EMegaLightsInput::Count);
+		return GetVisualizeLightComplexityTarget(View) != EMegaLightsDebugTarget::None;
 	}
 
 	bool IsVisualizeLightComplexityFrozen()
@@ -96,7 +102,25 @@ namespace MegaLights
 
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType)
 	{
-		return ShouldVisualizeLightComplexity(View, InputType)
+		EMegaLightsDebugTarget TargetMask;
+		switch (InputType)
+		{
+		case EMegaLightsInput::GBuffer:
+			TargetMask = EMegaLightsDebugTarget::GBuffer;
+			break;
+		case EMegaLightsInput::HairStrands:
+			TargetMask = EMegaLightsDebugTarget::HairStrands;
+			break;
+		case EMegaLightsInput::Count:
+			TargetMask = EMegaLightsDebugTarget::GBuffer | EMegaLightsDebugTarget::HairStrands;
+			break;
+		default:
+			checkNoEntry();
+			TargetMask = EMegaLightsDebugTarget::None;
+			break;
+		}
+
+		return (GetVisualizeLightComplexityTarget(View) & TargetMask) != EMegaLightsDebugTarget::None
 			&& !IsVisualizeLightComplexityFrozen()
 			&& CVarMegaLightsDebugVisualizeLightComplexityMaxLightSamplingCost.GetValueOnRenderThread() > 0.0f;
 	}
@@ -108,6 +132,21 @@ namespace MegaLights
 			&& ShouldShowLightSamplingCostHeatmap(View, EMegaLightsInput::Count)
 			&& LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.GetRenderTarget() != nullptr;
 	}
+}
+
+namespace MegaLightsLightComplexity
+{
+	// Keep in-sync with MegaLightsLightComplexity.usf
+	const uint32 GlobalFrozenDataDwords = 59;
+	const uint32 LightFrozenDataExceptNameDwords = 8;
+
+	// Total: 1 dword
+	// 0: Latched scene depth. Zero means nothing is latched
+	const uint32 GeneralPurposeStateDwords = 1;
+
+	// Total: 1 dword
+	// 0: bit0 - bIsWritten, bit1 - bInnerTLVSelected
+	const uint32 GeneralPurposeFeedbackDwords = 1;
 }
 
 class FMegaLightsDebugCS : public FGlobalShader
@@ -155,12 +194,16 @@ class FMegaLightsSortLightsForDisplayCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMegaLightsSortLightsForDisplayCS)
 	SHADER_USE_PARAMETER_STRUCT(FMegaLightsSortLightsForDisplayCS, FGlobalShader)
 
-		class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	class FIsVisualizingVolume : SHADER_PERMUTATION_BOOL("IS_VISUALIZING_VOLUME");
+	class FTranslucencyLightingVolume : SHADER_PERMUTATION_BOOL("TRANSLUCENCY_LIGHTING_VOLUME");
 	class FHasLightVisibilityHistory : SHADER_PERMUTATION_BOOL("HAS_LIGHT_VISIBILITY_HISTORY");
-	using FPermutationDomain = TShaderPermutationDomain<FInputType, FHasLightVisibilityHistory>;
+	using FPermutationDomain = TShaderPermutationDomain<FInputType, FIsVisualizingVolume, FTranslucencyLightingVolume, FHasLightVisibilityHistory>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWGeneralPurposeState)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWSortedLightInfo)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedReprojectionVectorTexture)
@@ -171,6 +214,8 @@ class FMegaLightsSortLightsForDisplayCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewMinInTiles)
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewSizeInTiles)
 		SHADER_PARAMETER(float, TransmissionSampleWeight)
+		SHADER_PARAMETER(FIntVector, VolumeVisibleLightHashTileSize)
+		SHADER_PARAMETER(FIntVector, HistoryVolumeVisibleLightHashViewSizeInTiles)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -178,8 +223,29 @@ class FMegaLightsSortLightsForDisplayCS : public FGlobalShader
 		return 512;
 	}
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FIsVisualizingVolume>())
+		{
+			PermutationVector.Set<FInputType>(int32(EMegaLightsInput::GBuffer));
+		}
+		else
+		{
+			PermutationVector.Set<FTranslucencyLightingVolume>(false);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -205,13 +271,15 @@ class FMegaLightsIntersectDisplayedLightsCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMegaLightsIntersectDisplayedLightsCS)
 	SHADER_USE_PARAMETER_STRUCT(FMegaLightsIntersectDisplayedLightsCS, FGlobalShader)
 
-		using FPermutationDomain = TShaderPermutationDomain<>;
+	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, FrozenLightData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SortedLightInfo)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWSelectedLightIndex)
 		SHADER_PARAMETER(uint32, MaxNumLightsToDisplay)
+		SHADER_PARAMETER(int32, bUseFrozenLightData)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -246,11 +314,15 @@ class FMegaLightsDisplayLightsCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMegaLightsDisplayLightsCS)
 	SHADER_USE_PARAMETER_STRUCT(FMegaLightsDisplayLightsCS, FGlobalShader)
 
-		class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
-	using FPermutationDomain = TShaderPermutationDomain<FInputType>;
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	class FTranslucencyLightingVolume : SHADER_PERMUTATION_BOOL("TRANSLUCENCY_LIGHTING_VOLUME");
+	using FPermutationDomain = TShaderPermutationDomain<FInputType, FTranslucencyLightingVolume>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWGeneralPurposeState)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWGeneralPurposeFeedback)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWFrozenLightData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, FrozenLightData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SortedLightInfo)
@@ -258,6 +330,7 @@ class FMegaLightsDisplayLightsCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MaxNumLightsToDisplay)
 		SHADER_PARAMETER(int32, bOutputFrozenLightData)
 		SHADER_PARAMETER(int32, bUseFrozenLightData)
+		SHADER_PARAMETER(int32, bIsVisualizingVolume)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -265,8 +338,25 @@ class FMegaLightsDisplayLightsCS : public FGlobalShader
 		return 64;
 	}
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FTranslucencyLightingVolume>())
+		{
+			PermutationVector.Set<FInputType>(int32(EMegaLightsInput::GBuffer));
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -292,7 +382,7 @@ class FMegaLightsEstimateLightSamplingCostCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMegaLightsEstimateLightSamplingCostCS)
 	SHADER_USE_PARAMETER_STRUCT(FMegaLightsEstimateLightSamplingCostCS, FGlobalShader)
 
-		class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
 	using FPermutationDomain = TShaderPermutationDomain<FInputType>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -332,7 +422,7 @@ class FMegaLightsPostProcessVisualizePS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMegaLightsPostProcessVisualizePS)
 	SHADER_USE_PARAMETER_STRUCT(FMegaLightsPostProcessVisualizePS, FGlobalShader)
 
-		using FPermutationDomain = TShaderPermutationDomain<>;
+	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -371,8 +461,8 @@ IMPLEMENT_GLOBAL_SHADER(FMegaLightsPostProcessVisualizePS, "/Engine/Private/Mega
 static void ProcessDumpLightDataReadback(TConstArrayView<uint8> FrozenLightData, uint32 LightNameDwords)
 {
 	// Keep in-sync with MegaLightsLightComplexity.usf
-	const uint32 GlobalFrozenDataBytes = 11 * sizeof(uint32);
-	const uint32 LightFrozenDataNoNameDwords = 5;
+	const uint32 GlobalFrozenDataBytes = MegaLightsLightComplexity::GlobalFrozenDataDwords * sizeof(uint32);
+	const uint32 LightFrozenDataNoNameDwords = MegaLightsLightComplexity::LightFrozenDataExceptNameDwords;
 	const uint32 LightFrozenDataBytes = (LightFrozenDataNoNameDwords + LightNameDwords) * sizeof(uint32);
 	const uint8* ReadPtr = FrozenLightData.GetData();
 
@@ -389,6 +479,12 @@ static void ProcessDumpLightDataReadback(TConstArrayView<uint8> FrozenLightData,
 	ReadPtr += sizeof(FVector3f);
 	const FVector3f PreViewTranslationHigh = *(const FVector3f*)ReadPtr;
 	ReadPtr += sizeof(FVector3f);
+	// Skip voxel vertices (24 dwords)
+	ReadPtr += sizeof(FVector3f) * 8;
+	// Skip volume vertices (24 dwords)
+	ReadPtr += sizeof(FVector3f) * 8;
+
+	check(ReadPtr - FrozenLightData.GetData() == GlobalFrozenDataBytes);
 
 	const FVector3d PreViewTranslation = FDFVector3(PreViewTranslationHigh, PreViewTranslationLow).GetVector3d();
 
@@ -413,14 +509,19 @@ static void ProcessDumpLightDataReadback(TConstArrayView<uint8> FrozenLightData,
 
 	for (uint32 LightIndex = 0; LightIndex < NumLights; ++LightIndex)
 	{
+		const uint8* LightDataStart = ReadPtr;
+
 		const uint32 Packed0 = *(const uint32*)ReadPtr;
 		ReadPtr += sizeof(uint32);
 		const float LightTargetPDF = *(const float*)ReadPtr;
 		ReadPtr += sizeof(float);
 		const FVector3f LightTWPositionOrDirection = *(const FVector3f*)ReadPtr;
 		ReadPtr += sizeof(FVector3f);
+		const FVector3f LightColor = *(const FVector3f*)ReadPtr;
+		ReadPtr += sizeof(FVector3f);
 		const ANSICHAR* LightName = (const ANSICHAR*)ReadPtr;
 		ReadPtr += LightNameDwords * sizeof(uint32);
+		check(ReadPtr - LightDataStart == LightFrozenDataBytes);
 
 		const bool bValid = (Packed0 & 0x80000000) == 0;
 
@@ -495,16 +596,19 @@ void FMegaLightsViewContext::DispatchDebugTileClassificationPasses()
 
 void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 {
-	if (bVisualizeLightComplexity && View.ForwardLightingResources.ForwardLightUniformParameters)
+	if (VisualizeLightComplexityTarget != EMegaLightsDebugTarget::None && View.ForwardLightingResources.ForwardLightUniformParameters)
 	{
 		const FForwardLightUniformParameters& ForwardLightUniforms = *View.ForwardLightingResources.ForwardLightUniformParameters;
 
-		// Keep in-sync with the layout in MegaLightsLightComplexity.usf
-		const uint32 GlobalFrozenDataDwords = 11;
-		const uint32 LightFrozenDataDwords = 5 + ForwardLightUniforms.LightNameDwords;
+		const uint32 GlobalFrozenDataDwords = MegaLightsLightComplexity::GlobalFrozenDataDwords;
+		const uint32 LightFrozenDataDwords = MegaLightsLightComplexity::LightFrozenDataExceptNameDwords + ForwardLightUniforms.LightNameDwords;
 		const uint32 MaxNumLightsToSort = ForwardLightUniforms.MaxCulledLightsPerCell + ForwardLightUniforms.NumDirectionalLights;
 		const bool bAnyLightInView = MaxNumLightsToSort > 0;
+		const bool bIsVisualizingVolume = (VisualizeLightComplexityTarget & EMegaLightsDebugTarget::VolumeMask) != EMegaLightsDebugTarget::None;
+		const bool bTranslucencyLightingVolume = VisualizeLightComplexityTarget == EMegaLightsDebugTarget::TranslucencyLightingVolume;
+		const int32 PrevTLVCascadeIndex = MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeCascadeIndex;
 
+		FRDGBufferRef GeneralPurposeStateBuffer = nullptr;
 		FRDGBufferRef FrozenLightDataBufferIn = nullptr;
 		FRDGBufferRef FrozenLightDataBufferOut = nullptr;
 		bool bOutputFrozenLightData = false;
@@ -541,7 +645,32 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			{
 				MegaLightsViewState->FrozenLightData = nullptr;
 			}
+
+			if (MegaLightsViewState->GeneralPurposeState)
+			{
+				GeneralPurposeStateBuffer = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState->GeneralPurposeState);
+			}
+
+			if (MegaLightsViewState->GeneralPurposeReadback)
+			{
+				const uint32* Data = (const uint32*)MegaLightsViewState->GeneralPurposeReadback->LockReadback();
+				if (Data)
+				{
+					if ((Data[0] & 0x1) != 0)
+					{
+						const bool bInnerTLVSelected = (Data[0] & 0x2) != 0;
+						MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeCascadeIndex = bInnerTLVSelected ? 0 : 1;
+					}
+				}
+				MegaLightsViewState->GeneralPurposeReadback->UnlockReadback();
+			}
 		}
+
+		FRDGBufferRef GeneralPurposeFeedbackBuffer = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateByteAddressDesc(MegaLightsLightComplexity::GeneralPurposeFeedbackDwords * sizeof(uint32)),
+			TEXT("MegaLights.LightComplexity.GeneralPurposeFeedback"));
+
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GeneralPurposeFeedbackBuffer), 0);
 
 		FRDGBufferRef SortedLightInfoBuffer = nullptr;
 		if (!bUseFrozenLightData && bAnyLightInView)
@@ -552,6 +681,15 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			SortedLightInfoBuffer = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), BufferSizeInDwords),
 				TEXT("MegaLights.LightComplexity.SortedLightInfo"));
+		}
+
+		if (!GeneralPurposeStateBuffer)
+		{
+			GeneralPurposeStateBuffer = GraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateByteAddressDesc(MegaLightsLightComplexity::GeneralPurposeStateDwords * sizeof(uint32)),
+				TEXT("MegaLights.LightComplexity.GeneralPurposeState"));
+
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GeneralPurposeStateBuffer), 0);
 		}
 
 		if (!FrozenLightDataBufferIn)
@@ -569,14 +707,25 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 
 		if (!bUseFrozenLightData && bAnyLightInView)
 		{
-			const bool bHasLightVisibilityHistory = VisibleLightHashHistory != nullptr;
+			FRDGBufferRef LocalVisibleLightHashHistory = VisibleLightHashHistory;
+			if (bTranslucencyLightingVolume)
+			{
+				LocalVisibleLightHashHistory = TranslucencyVolumeVisibleLightHashHistory[MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeCascadeIndex];
+			}
+			else if (bIsVisualizingVolume)
+			{
+				LocalVisibleLightHashHistory = VolumeVisibleLightHashHistory;
+			}
+
+			const bool bHasLightVisibilityHistory = LocalVisibleLightHashHistory != nullptr;
 
 			FMegaLightsSortLightsForDisplayCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsSortLightsForDisplayCS::FParameters>();
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->RWGeneralPurposeState = GraphBuilder.CreateUAV(GeneralPurposeStateBuffer);
 			PassParameters->RWSortedLightInfo = GraphBuilder.CreateUAV(SortedLightInfoBuffer, PF_R32_UINT);
 			PassParameters->PackedPixelDataTexture = PackedPixelData;
 			PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
-			PassParameters->VisibleLightHashHistory = VisibleLightHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightHashHistory) : nullptr;
+			PassParameters->VisibleLightHashHistory = bHasLightVisibilityHistory ? GraphBuilder.CreateSRV(LocalVisibleLightHashHistory) : nullptr;
 			PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 			PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
 			PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
@@ -584,8 +733,23 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			PassParameters->HistoryVisibleLightHashViewSizeInTiles = HistoryVisibleLightHashViewSizeInTiles;
 			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 
+			if (bTranslucencyLightingVolume)
+			{
+				PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
+				PassParameters->VolumeVisibleLightHashTileSize = TranslucencyVolumeVisibleLightHashTileSize;
+				PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryTranslucencyVolumeVisibleLightHashSizeInTiles;
+			}
+			else
+			{
+				PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
+				PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
+				PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryVolumeVisibleLightHashViewSizeInTiles;
+			}
+
 			FMegaLightsSortLightsForDisplayCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FMegaLightsSortLightsForDisplayCS::FInputType>(int32(InputType));
+			PermutationVector.Set<FMegaLightsSortLightsForDisplayCS::FIsVisualizingVolume>(bIsVisualizingVolume);
+			PermutationVector.Set<FMegaLightsSortLightsForDisplayCS::FTranslucencyLightingVolume>(bTranslucencyLightingVolume);
 			PermutationVector.Set<FMegaLightsSortLightsForDisplayCS::FHasLightVisibilityHistory>(bHasLightVisibilityHistory);
 			auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsSortLightsForDisplayCS>(PermutationVector);
 
@@ -600,13 +764,15 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 		const uint32 MaxNumLightsToDisplay = FMath::Max(CVarMegaLightsDebugVisualizeLightComplexityMaxLightsToDisplay.GetValueOnRenderThread(), 0);
 		FRDGBufferRef SelectedLightIndexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MegaLights.LightComplexity.SelectedLightIndexBuffer"), TArray<uint32>({ 0 }));
 
-		if (bUseFrozenLightData)
+		if (bUseFrozenLightData || bAnyLightInView)
 		{
 			FMegaLightsIntersectDisplayedLightsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsIntersectDisplayedLightsCS::FParameters>();
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
 			PassParameters->FrozenLightData = GraphBuilder.CreateSRV(FrozenLightDataBufferIn);
+			PassParameters->SortedLightInfo = GraphBuilder.CreateSRV(SortedLightInfoBuffer);
 			PassParameters->RWSelectedLightIndex = GraphBuilder.CreateUAV(SelectedLightIndexBuffer);
 			PassParameters->MaxNumLightsToDisplay = MaxNumLightsToDisplay;
+			PassParameters->bUseFrozenLightData = bUseFrozenLightData;
 
 			FMegaLightsIntersectDisplayedLightsCS::FPermutationDomain PermutationVector;
 			auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsIntersectDisplayedLightsCS>(PermutationVector);
@@ -623,6 +789,9 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 		{
 			FMegaLightsDisplayLightsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsDisplayLightsCS::FParameters>();
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->MegaLightsVolumeParameters = bTranslucencyLightingVolume ? MegaLightsTranslucencyVolumeParameters : MegaLightsVolumeParameters;
+			PassParameters->RWGeneralPurposeState = GraphBuilder.CreateUAV(GeneralPurposeStateBuffer);
+			PassParameters->RWGeneralPurposeFeedback = GraphBuilder.CreateUAV(GeneralPurposeFeedbackBuffer);
 			PassParameters->RWFrozenLightData = GraphBuilder.CreateUAV(FrozenLightDataBufferOut);
 			PassParameters->FrozenLightData = GraphBuilder.CreateSRV(FrozenLightDataBufferIn);
 			PassParameters->SortedLightInfo = GraphBuilder.CreateSRV(SortedLightInfoBuffer, PF_R32_UINT);
@@ -630,9 +799,11 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			PassParameters->MaxNumLightsToDisplay = MaxNumLightsToDisplay;
 			PassParameters->bOutputFrozenLightData = bOutputFrozenLightData;
 			PassParameters->bUseFrozenLightData = bUseFrozenLightData;
+			PassParameters->bIsVisualizingVolume = bIsVisualizingVolume;
 
 			FMegaLightsDisplayLightsCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FMegaLightsDisplayLightsCS::FInputType>(int32(InputType));
+			PermutationVector.Set<FMegaLightsDisplayLightsCS::FTranslucencyLightingVolume>(bTranslucencyLightingVolume);
 			auto ComputeShader = View.ShaderMap->GetShader<FMegaLightsDisplayLightsCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
@@ -684,18 +855,34 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 			GraphBuilder.QueueBufferExtraction(FrozenLightDataBufferOut, &MegaLightsViewState->FrozenLightData);
 		}
 
-		if (MegaLightsViewState && MegaLightsViewState->DumpLightDataReadback && MegaLightsViewState->DumpLightDataReadback->IsReady())
+		if (MegaLightsViewState)
 		{
-			const uint8* LockedPtr = (const uint8*)MegaLightsViewState->DumpLightDataReadback->Lock(MegaLightsViewState->PendingDumpLightDataReadbackSize);
-			const TConstArrayView<uint8> DumpLightDataView(LockedPtr, MegaLightsViewState->PendingDumpLightDataReadbackSize);
+			GraphBuilder.QueueBufferExtraction(GeneralPurposeStateBuffer, &MegaLightsViewState->GeneralPurposeState);
 
-			ProcessDumpLightDataReadback(DumpLightDataView, ForwardLightUniforms.LightNameDwords);
+			if (!MegaLightsViewState->GeneralPurposeReadback)
+			{
+				MegaLightsViewState->GeneralPurposeReadback = new FGPUBufferReadbackCollection;
+			}
 
-			MegaLightsViewState->DumpLightDataReadback->Unlock();
-			delete MegaLightsViewState->DumpLightDataReadback;
-			MegaLightsViewState->DumpLightDataReadback = nullptr;
-			MegaLightsViewState->PendingDumpLightDataReadbackSize = 0;
+			MegaLightsViewState->GeneralPurposeReadback->EnqueueReadback(GraphBuilder, GeneralPurposeFeedbackBuffer, GeneralPurposeFeedbackBuffer->GetSize());
+
+			if (MegaLightsViewState->DumpLightDataReadback && MegaLightsViewState->DumpLightDataReadback->IsReady())
+			{
+				const uint8* LockedPtr = (const uint8*)MegaLightsViewState->DumpLightDataReadback->Lock(MegaLightsViewState->PendingDumpLightDataReadbackSize);
+				const TConstArrayView<uint8> DumpLightDataView(LockedPtr, MegaLightsViewState->PendingDumpLightDataReadbackSize);
+
+				ProcessDumpLightDataReadback(DumpLightDataView, ForwardLightUniforms.LightNameDwords);
+
+				MegaLightsViewState->DumpLightDataReadback->Unlock();
+				delete MegaLightsViewState->DumpLightDataReadback;
+				MegaLightsViewState->DumpLightDataReadback = nullptr;
+				MegaLightsViewState->PendingDumpLightDataReadbackSize = 0;
+			}
+
+			MegaLightsViewState->LastVisualizeLightComplexityTarget = VisualizeLightComplexityTarget;
 		}
+
+		MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeCascadeIndex = PrevTLVCascadeIndex;
 	}
 	else
 	{
@@ -703,7 +890,15 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 		{
 			FMegaLightsViewState::FResources& MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
 
+			MegaLightsViewState.GeneralPurposeState = nullptr;
 			MegaLightsViewState.FrozenLightData = nullptr;
+			MegaLightsViewState.LastVisualizeLightComplexityTarget = EMegaLightsDebugTarget::None;
+
+			if (MegaLightsViewState.GeneralPurposeReadback)
+			{
+				delete MegaLightsViewState.GeneralPurposeReadback;
+				MegaLightsViewState.GeneralPurposeReadback = nullptr;
+			}
 
 			if (MegaLightsViewState.DumpLightDataReadback && MegaLightsViewState.DumpLightDataReadback->IsReady())
 			{
@@ -756,4 +951,95 @@ FScreenPassTexture MegaLights::AddVisualizeLightComplexityPostProcessingPass(
 		BlendState);
 
 	return OutputSceneColor;
+}
+
+FGPUBufferReadbackCollection::FGPUBufferReadbackCollection()
+	: WritePtr(0)
+	, NumPending(0)
+	, LockedReadback(nullptr)
+{
+	for (uint32 Index = 0; Index < NumReadbacks; ++Index)
+	{
+		ReadbackSizeArray[Index] = 0;
+		Readbacks[Index] = nullptr;
+	}
+}
+
+FGPUBufferReadbackCollection::~FGPUBufferReadbackCollection()
+{
+	for (uint32 Index = 0; Index < NumReadbacks; ++Index)
+	{
+		if (Readbacks[Index])
+		{
+			delete Readbacks[Index];
+			Readbacks[Index] = nullptr;
+		}
+	}
+}
+
+bool FGPUBufferReadbackCollection::EnqueueReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef BufferToReadback, uint32 SizeInBytes)
+{
+	check(NumPending <= NumReadbacks && !LockedReadback);
+
+	if (NumPending == NumReadbacks)
+	{
+		LockReadback();
+		UnlockReadback();
+
+		if (NumPending == NumReadbacks)
+		{
+			return false;
+		}
+	}
+
+	if (!Readbacks[WritePtr])
+	{
+		Readbacks[WritePtr] = new FRHIGPUBufferReadback("CollectionReadback");
+	}
+
+	FRHIGPUBufferReadback* Readback = Readbacks[WritePtr];
+	AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("CollectionReadback"), BufferToReadback,
+		[Readback, BufferToReadback](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			Readback->EnqueueCopy(RHICmdList, BufferToReadback->GetRHI());
+		});
+
+	ReadbackSizeArray[WritePtr] = SizeInBytes;
+	WritePtr = (WritePtr + 1) % NumReadbacks;
+	++NumPending;
+
+	return true;
+}
+
+void* FGPUBufferReadbackCollection::LockReadback()
+{
+	check(!LockedReadback);
+	uint32 SizeInBytes = 0;
+
+	while (NumPending > 0)
+	{
+		const int32 ReadPtr = (WritePtr + NumReadbacks - NumPending) % NumReadbacks;
+		FRHIGPUBufferReadback* Readback = Readbacks[ReadPtr];
+		check(Readback);
+
+		if (!Readback->IsReady())
+		{
+			break;
+		}
+
+		LockedReadback = Readback;
+		SizeInBytes = ReadbackSizeArray[ReadPtr];
+		--NumPending;
+	}
+
+	return LockedReadback ? LockedReadback->Lock(SizeInBytes) : nullptr;
+}
+
+void FGPUBufferReadbackCollection::UnlockReadback()
+{
+	if (LockedReadback)
+	{
+		LockedReadback->Unlock();
+		LockedReadback = nullptr;
+	}
 }
