@@ -1880,6 +1880,8 @@ enum class EResimFrameValidation : int32
 };
 CHAOS_API int32 ResimFrameValidation = static_cast<int32>(EResimFrameValidation::IslandValidation);
 FAutoConsoleVariableRef CVarResimFrameValidationLeniency(TEXT("p.Resim.ResimFrameValidation"), ResimFrameValidation, TEXT("0 = no leniency, all dirty particles need a valid target. 1 = Island leniency, all particles in resim islands need a valid target. 2 = Full leniency, only the particle triggering the resim need a valid target."));
+CHAOS_API int32 FindValidFrameNFramesBehind = 2;
+FAutoConsoleVariableRef CVarResimFindValidFrameNFramesBehind(TEXT("p.Resim.FindValidFrameNFramesBehind"), FindValidFrameNFramesBehind, TEXT("Number of frames to allow searching for a valid frame behind the requested frame."));
 CHAOS_API bool bResimIncompleteHistory = true;
 FAutoConsoleVariableRef CVarResimIncompleteHistory(TEXT("p.Resim.IncompleteHistory"), bResimIncompleteHistory, TEXT("If a valid resim frame can't be found, use the requested resim frame and perform a resimulation with incomplete data."));
 CHAOS_API bool bFindValidInputHistory = true;
@@ -1989,8 +1991,11 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 		IslandManager.FindParticlesInIslands(IslandValidationIslands, OUT IslandValidationIslandParticles);
 	}
 
-	// First frame of the history data
-	const int32 EarliestFrame = FMath::Max(GetEarliestFrame_Internal(), BlockResimFrame);
+	/** Get earliest frame we are allowed to rewind taking these three into account:
+	* - Earliest frame in history
+	* - Blocked resim frame 
+	* - Setting for how many frames behind the requested frame we allow to search (NOTE: -1 always added because the for-loop is excluding the EarliestFrame) */ 
+	const int32 EarliestFrame = FMath::Max3(GetEarliestFrame_Internal(), BlockResimFrame, RequestedFrame - 1 - FMath::Max(FindValidFrameNFramesBehind, 0));
 	bool bHasTargetHistory = false;
 	bool bHasCustomDataHistory = false;
 

@@ -2080,12 +2080,12 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 {
 	QUICK_SCOPE_CYCLE_COUNTER(AsyncNetworkPhysicsComponent_OnPreProcessInputs_Internal);
 
-	bool bIsSolverReset = false;
+	bool bIsFirstResimFrame = false;
 	bool bIsSolverResim = false;
 	if (Chaos::FPBDRigidsEvolution* Evolution = GetEvolution())
 	{
 		bIsSolverResim = Evolution->IsResimming();
-		bIsSolverReset = Evolution->IsResetting();
+		bIsFirstResimFrame = Evolution->IsResetting();
 	}
 
 	if (!bIsSolverResim)
@@ -2100,7 +2100,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 	{
 		const int32 InputBufferSize = (bIsServer && InputHistory) ? (InputHistory->GetLatestFrame() - PhysicsStep) : 0;
 		const FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
-		UE_LOG(LogChaos, Log, TEXT("%s | PT | OnPreProcessInputsInternal | At Frame %d | IsResim: %d | FirstResimFrame: %d | InputBuffer: %d | Name = %s"), *NetRoleString, PhysicsStep, bIsSolverResim, bIsSolverReset, InputBufferSize, *GetActorName());
+		UE_LOG(LogChaos, Log, TEXT("%s | PT | OnPreProcessInputsInternal | At Frame %d | IsResim: %d | FirstResimFrame: %d | InputBuffer: %d | Name = %s"), *NetRoleString, PhysicsStep, bIsSolverResim, bIsFirstResimFrame, InputBufferSize, *GetActorName());
 	}
 #endif
 
@@ -2111,8 +2111,11 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		{
 			FNetworkPhysicsPayload* PhysicsData = StateData.Get();
 			PhysicsData->LocalFrame = PhysicsStep;
-			const bool bExactFrame = PhysicsReplicationCVars::ResimulationCVars::bAllowRewindToClosestState ? !bIsSolverReset : true;
-			if (StateHistory->ExtractData(PhysicsStep, bIsSolverReset, PhysicsData, (bExactFrame && bIsSolverResim)) && PhysicsData->bReceivedData)
+
+			/** Extract state to apply, only apply states that are received from the server (not predicted states)
+			* Require exact frame unless bAllowRewindToClosestState is true, then allow non-exact frame on first resim frame */ 
+			const bool bExactFrame = PhysicsReplicationCVars::ResimulationCVars::bAllowRewindToClosestState ? !bIsFirstResimFrame : true;
+			if (StateHistory->ExtractData(PhysicsStep, bIsFirstResimFrame, PhysicsData, (bExactFrame && bIsSolverResim)) && PhysicsData->bReceivedData)
 			{
 				if (bIsUsingLegacyData)
 				{
@@ -2193,7 +2196,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 			}
 
 			const bool RequireExactFrame = bIsServer && !ComponentSettings.GetAllowInputExtrapolation();
-			if (InputHistory->ExtractData(PhysicsStep, bIsSolverReset, PhysicsData, RequireExactFrame))
+			if (InputHistory->ExtractData(PhysicsStep, bIsFirstResimFrame, PhysicsData, RequireExactFrame))
 			{
 				const int32 CurrentInputFrame = bApplySimProxyInput ? InputHistory->GetLatestFrame() : PhysicsData->LocalFrame;
 
@@ -2237,7 +2240,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 							/** Note, extract the last frame but don't apply it here, it will be applied later in the flow
 							* Also note that we allow extracting non-exact data on the last frame, unless required by settings, to get the same data extracted as we did in the original ExtractData above */
 							bool bLastInput = NextExpectedInputFrame == CurrentInputFrame;
-							if (InputHistory->ExtractData(NextExpectedInputFrame, bIsSolverReset, PhysicsData, (RequireExactFrame || !bLastInput)) && !bLastInput)
+							if (InputHistory->ExtractData(NextExpectedInputFrame, bIsFirstResimFrame, PhysicsData, (RequireExactFrame || !bLastInput)) && !bLastInput)
 							{
 								// Perform input decay on sim-proxy runtime (non-resim) input
 								if (bApplySimProxyInput && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
@@ -2332,18 +2335,18 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 	const FNetworkPhysicsSettingsNetworkPhysicsComponent& ComponentSettings = GetComponentSettings();
 	const bool bIsServer = IsServer();
 
-	bool bIsSolverReset = false;
+	bool bIsFirstResimFrame = false;
 	bool bIsSolverResim = false;
 	if (Chaos::FPBDRigidsEvolution* Evolution = GetEvolution())
 	{
 		bIsSolverResim = Evolution->IsResimming();
-		bIsSolverReset = Evolution->IsResetting();
+		bIsFirstResimFrame = Evolution->IsResetting();
 	}
 
 #if DEBUG_NETWORK_PHYSICS
 	{
 		FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
-		UE_LOG(LogChaos, Log, TEXT("%s | PT | OnPostProcessInputsInternal | At Frame %d | IsResim: %d | FirstResimFrame: %d | Name = %s"), *NetRoleString, PhysicsStep, bIsSolverResim, bIsSolverReset, *GetActorName());
+		UE_LOG(LogChaos, Log, TEXT("%s | PT | OnPostProcessInputsInternal | At Frame %d | IsResim: %d | FirstResimFrame: %d | Name = %s"), *NetRoleString, PhysicsStep, bIsSolverResim, bIsFirstResimFrame, *GetActorName());
 	}
 #endif
 
