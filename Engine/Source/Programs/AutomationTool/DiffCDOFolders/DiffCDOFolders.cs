@@ -4,9 +4,9 @@ using AutomationTool;
 using System.Text;
 using System.Text.Json;
 
-namespace DiffFolders.Automation
+namespace DiffCDOFolders
 {
-	public class DiffFolders : BuildCommand
+	public class DiffCDOFolders : BuildCommand
 	{
 		public override void ExecuteBuild()
 		{
@@ -77,7 +77,7 @@ namespace DiffFolders.Automation
 			}
 			if (textDiff.Length > 0)
 			{
-				throw new AutomationException("Diff was detected.\n" + textDiff.ToString() + "\n To run locally, run Engine\\Source\\Programs\\DiffFolders.Automation\\diffCDOs.bat (from the root of the depot)");
+				throw new AutomationException("Diff was detected.\n" + textDiff.ToString() + "\n To run locally, run Engine\\Source\\Programs\\AutomationTool\\DiffCDOFolders\\diffCDOs.bat (from the root of the depot)");
 			}
 		}
 	}
