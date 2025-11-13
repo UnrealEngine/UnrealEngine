@@ -129,8 +129,10 @@ static TAutoConsoleVariable<bool> CVarOrthoVSMRayCastViewOrigin(
 TAutoConsoleVariable<int32> CVarMarkCoarsePagesDirectional(
 	TEXT("r.Shadow.Virtual.MarkCoarsePagesDirectional"),
 	1,
-	TEXT("Marks coarse pages in directional light virtual shadow maps so that low resolution data is available everywhere.")
-	TEXT("Ability to disable is primarily for profiling and debugging."),
+	TEXT("Marks coarse pages in local light virtual shadow maps so that low resolution data is available everywhere.\n")
+	TEXT(" 0 - Disabled\n")
+	TEXT(" 1 - Always mark the last clipmap level and levels indicated by First/LastCoarseLevel.\n")
+	TEXT(" 2 - Performance Mode: Suppress dynamic invalidations due to geometry changes (e.g., moving objects or WPO or animation).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -558,6 +560,13 @@ FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectio
 	if (Config.bUseReceiverMask)
 	{
 		Data.Flags |= VSM_PROJ_FLAG_USE_RECEIVER_MASK;
+	}
+
+	// If the coarse pages mode is 2, we suppress invalidaitons of pages not marked as "detail geometry". 
+	// Coarse pages are not marked with this flag so will not be invalidated.
+	if (CVarMarkCoarsePagesDirectional.GetValueOnRenderThread() == 2)
+	{
+		Data.Flags |= VSM_PROJ_FLAG_FORCE_CACHE_DYNAMIC_COARSE;
 	}
 
 	Data.TexelDitherScale = GetLightSceneInfo().Proxy->GetVSMTexelDitherScale();

@@ -390,7 +390,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 					// This can get significantly cleaned up if/when we free up an additional hierarchical page flag bit.
 					// We do NOT want these details showing up in debug visualizations or cache stats though
 					bool bPageValidForRendering = (NextPageFlags & VSM_FLAG_ANY_UNCACHED) != 0;
-					if (PrevPhysicalFlags & VSM_EXTENDED_FLAG_FORCE_CACHED)
+					if (!bSkipDynamicInvalidations && PrevPhysicalFlags & VSM_EXTENDED_FLAG_FORCE_CACHED)
 					{
 						// NOTE: WPO can only ever be dynamic cached
 						NextPageFlags |= VSM_FLAG_DYNAMIC_UNCACHED;
