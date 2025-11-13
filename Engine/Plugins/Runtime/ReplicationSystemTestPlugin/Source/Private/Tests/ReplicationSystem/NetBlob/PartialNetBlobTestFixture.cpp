@@ -67,6 +67,7 @@ void FPartialNetBlobTestFixture::AddNetBlobHandlerDefinitions()
 		// Used for tests involving server and clients.
 		{TEXT("MockNetObjectAttachmentHandler"),}, 
 		{TEXT("PartialNetObjectAttachmentHandler"),}, 
+		{TEXT("NetObjectBlobHandler"),}, 
 	};
 	Super::AddNetBlobHandlerDefinitions(PartialNetBlobHandlerDefinitions, UE_ARRAY_COUNT(PartialNetBlobHandlerDefinitions));
 }
