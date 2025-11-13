@@ -3,6 +3,8 @@
 import os
 import shutil
 import unrealcmd
+import slnutils
+import subprocess
 from pathlib import Path
 
 #-------------------------------------------------------------------------------
@@ -350,3 +352,55 @@ class File(_Base):
 
         if self.args.focus:
             target_vs.activate()
+
+
+#-------------------------------------------------------------------------------
+class OpenVS(_Base):
+    """ Opens a solution in Visual Studio. """
+
+    def main(self):
+        if os.name != "nt":
+            self.print_error("Opening a solution in Visual Studio is only supported on Windows")
+            return False
+
+        self.print_info("Opening solution in Visual Studio")
+        sln_path = self._get_sln_path()
+        print("Path:", sln_path)
+        if not os.path.isfile(sln_path):
+            self.print_error("Project file not found")
+            return False
+
+        args = (
+            sln_path,
+        )
+        
+        run_args = ("cmd.exe", "/d", "/c", "start devenv", sln_path)
+        shell_open = self.get_exec_context().create_runnable(*run_args)
+        return shell_open.run()
+
+
+#-------------------------------------------------------------------------------
+class OpenRider(_Base):
+    """ Opens a solution in Rider. """
+
+    def main(self):
+        if os.name != "nt":
+            self.print_error("Opening a solution in Rider is only supported on Windows")
+            return False
+
+        self.print_info("Opening solution in Rider")
+        sln_path = self._get_sln_path()
+        print("Path:", sln_path)
+        if not os.path.isfile(sln_path):
+            self.print_error("Project file not found")
+            return False
+
+        run_args = ("cmd.exe", "/d", "/c", slnutils.find_rider_bin(), sln_path)
+
+        try:
+            print("Launching Rider:", *run_args)
+            proc = subprocess.Popen(run_args)
+            return True
+        except Exception as e:
+            print("!! Failed launching Rider:", str(e))
+            return False

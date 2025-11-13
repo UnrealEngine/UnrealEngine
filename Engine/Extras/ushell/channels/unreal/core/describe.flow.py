@@ -209,6 +209,14 @@ sln_file = flow.describe.Command()
 sln_file.source("cmds/sln.py", "File")
 sln_file.invoke("sln", "open", "file")
 
+sln_vs = flow.describe.Command()
+sln_vs.source("cmds/sln.py", "OpenVS")
+sln_vs.invoke("sln", "open", "vs")
+
+sln_rider = flow.describe.Command()
+sln_rider.source("cmds/sln.py", "OpenRider")
+sln_rider.invoke("sln", "open", "rider")
+
 #-------------------------------------------------------------------------------
 uat = flow.describe.Command()
 uat.source("cmds/uat.py", "Uat")
