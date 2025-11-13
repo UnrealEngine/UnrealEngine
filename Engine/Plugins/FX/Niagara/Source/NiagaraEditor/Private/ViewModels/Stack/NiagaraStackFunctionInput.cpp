@@ -2884,7 +2884,7 @@ void UNiagaraStackFunctionInput::ReassignDynamicInputScript(UNiagaraScript* Dyna
 		UNiagaraScript* OldScript = InputValues.DynamicNode->FunctionScript;
 		FVersionedNiagaraScriptData* OldScriptData = InputValues.DynamicNode->GetScriptData();
 		FVersionedNiagaraScriptData* NewScriptData = DynamicInputScript->GetLatestScriptData();
-		if (NewScriptData->ConversionUtility || OldScriptData->bUsePythonScriptConversion)
+		if (NewScriptData->ConversionUtility || (OldScriptData && OldScriptData->bUsePythonScriptConversion))
 		{
 			OldClipboardContent = UNiagaraClipboardContent::Create();
 			Copy(OldClipboardContent);
@@ -2912,7 +2912,7 @@ void UNiagaraStackFunctionInput::ReassignDynamicInputScript(UNiagaraScript* Dyna
 		RefreshChildren();
 
 		bool bIsPythonAvailable = IPythonScriptPlugin::Get()->IsPythonAvailable();
-		if (OldScriptData->bUsePythonScriptConversion && bIsPythonAvailable && OldClipboardContent != nullptr)
+		if (OldScriptData && OldScriptData->bUsePythonScriptConversion && bIsPythonAvailable && OldClipboardContent != nullptr)
 		{
 			UNiagaraClipboardContent* NewClipboardContent = UNiagaraClipboardContent::Create();
 			UNiagaraClipboardContent* NewPythonContent = nullptr;
