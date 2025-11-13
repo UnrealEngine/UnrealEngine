@@ -485,6 +485,7 @@ Name | Description
 `triageTypeAliases` | `string` `->` `string`<br>Slack user/alias to ping for specific issue types (such as Systemic), if there is nobody assigned to an issue by default.
 `escalateAlias` | `string`<br>Alias to ping if an issue has not been resolved for a certain amount of time
 `escalateTimes` | `integer[]`<br>Times after an issue has been opened to escalate to the alias above, in minutes. Continues to notify on the last interval once reaching the end of the list.
+`escalateRootCauseAnalysisTimes` | `integer[]`<br>Times after a root cause analysis has been opened to escalate to the owner, in minutes. Continues to notify on the last interval once reaching the end of the list.
 `maxMentions` | `integer`<br>Maximum number of people to mention on a triage thread
 `allowMentions` | `boolean`<br>Whether to mention people on this thread. Useful to disable for testing.
 `inviteRestrictedUsers` | `boolean`<br>Uses the admin.conversations.invite API to invite users to the channel
