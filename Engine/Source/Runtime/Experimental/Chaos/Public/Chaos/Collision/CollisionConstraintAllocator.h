@@ -518,6 +518,14 @@ namespace Chaos
 			}
 
 			/**
+			 * @brief Get the total number of midphases
+			 */
+			int32 GetNumMidPhases() const
+			{
+				return ParticlePairMidPhases.Num();
+			}
+
+			/**
 			 * Enable/Disable determinism (extra sorting steps after collision detection)
 			*/
 			void SetIsDeterministic(const bool bInIsDeterministic)

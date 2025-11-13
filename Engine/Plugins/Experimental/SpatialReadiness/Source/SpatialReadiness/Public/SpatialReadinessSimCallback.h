@@ -16,6 +16,15 @@ namespace Chaos
 	enum class EObjectStateType: int8;
 }
 
+enum ESpatialReadinessSimCallback_MidPhaseStrategy
+{
+	PrioritizeUnreadyVolumes = 0,
+	PrioritizeMidPhases,
+	Grid,
+	COUNT
+};
+
+
 struct FUnreadyVolumeData_GT
 {
 	FUnreadyVolumeData_GT(Chaos::FSingleParticlePhysicsProxy* InProxy, const FBox& InBounds, const FString& InDescription)
@@ -103,8 +112,16 @@ protected:
 	virtual void OnPostSolve_Internal() override;
 	/* end: TSimCallbackObject */
 
+	// Variants of the midphase modification function, with different
+	// performance characteristics
+	void OnMidPhaseModification_PrioritizeUnreadyVolumes(Chaos::FMidPhaseModifierAccessor& Accessor);
+	void OnMidPhaseModification_PrioritizeMidPhases(Chaos::FMidPhaseModifierAccessor& Accessor);
+	void OnMidPhaseModification_Grid(Chaos::FMidPhaseModifierAccessor& Accessor);
+
 	// Helpers
 	Chaos::FPBDRigidsEvolution* GetEvolution();
+	static int32 GetFreezeFrames();
+	ESpatialReadinessSimCallback_MidPhaseStrategy GetMidPhaseStrategy(const Chaos::FMidPhaseModifierAccessor& Accessor) const;
 
 	// Functions for freezing and unfreezing all particles in the
 	// UnreadyRigidParticles_PT set.
@@ -118,6 +135,9 @@ protected:
 	// Physics thread function for querying for unready volumes
 	// TODO: Make const
 	bool QueryReadiness_PT(const Chaos::FAABB3& Bounds, TArray<const Chaos::FSingleParticlePhysicsProxy*>& OutVolumeProxies);
+
+	// True for particles which are in the unready volumes particles list
+	bool IsUnreadyVolume_PT(const Chaos::FGeometryParticleHandle& ParticleHandle) const;
 
 	// Keep a ref to the phys scene so we can add and remove particles
 	FPhysScene_Chaos& PhysicsScene;

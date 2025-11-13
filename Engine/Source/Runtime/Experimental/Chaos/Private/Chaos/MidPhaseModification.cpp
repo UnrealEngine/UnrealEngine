@@ -97,6 +97,16 @@ namespace Chaos
 		return FMidPhaseModifierParticleIterator(Accessor, Particle, Particle->ParticleCollisions().Num());
 	}
 
+	int32 FMidPhaseModifierAccessor::GetNumMidPhases() const
+	{
+		return Evolution.GetCollisionConstraints().GetConstraintAllocator().GetNumMidPhases();
+	}
+
+	int32 FMidPhaseModifierAccessor::GetNumMidPhases(const FGeometryParticleHandle* Particle) const
+	{
+		return Particle->ParticleCollisions().Num();
+	}
+
 	FMidPhaseModifierParticleRange FMidPhaseModifierAccessor::GetMidPhases(FGeometryParticleHandle* Particle)
 	{
 		return FMidPhaseModifierParticleRange(this, Particle);

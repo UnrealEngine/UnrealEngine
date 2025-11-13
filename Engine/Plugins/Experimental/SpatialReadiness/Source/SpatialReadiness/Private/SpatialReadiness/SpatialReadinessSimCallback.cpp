@@ -66,6 +66,16 @@ TAutoConsoleVariable<int32> CVarSpatialReadiness_SimTickFreezeFrames(
 	TEXT("When a rigid particle is frozen by contact with an unready volume, this is the number of frames which it will remain frozen after losing contact. Theoretically it could be zero, but chaos can take 1-2 frames to fully initialize the collision of new particles, and so we default it to 2 to be safe. Please avoid the temptation to use this as an indefinitely extendable \"freeze timer\" to cover up more serious timing issues in systems which use readiness."),
 	ECVF_Default);
 
+TAutoConsoleVariable<int32> CVarSpatialReadiness_MidPhaseStrategy(
+	TEXT("p.SpatialReadiness.MidPhaseStrategy"), 3,
+	TEXT("0: Loop over unready volumes first, midphases second. 1: Loop over all midphases, unready volumes second. 2: (NOT IMPLEMENTED YET) Use a grid acceleration structure for a more optimal version of the unready-volumes-first approach. 3: Dynamically choose between strategies based on how many midphases there are and vs unready volumes."),
+	ECVF_Default);
+
+TAutoConsoleVariable<float> CVarSpatialReadiness_MidPhaseStrategy_Dynamic_ThresholdRatioMidPhasesToUnreadyVolumes(
+	TEXT("p.SpatialReadiness.MidPhaseStrategy.Dynamic.ThresholdRatioMidPhasesToUnreadyVolumes"), 1,
+	TEXT("The ratio of mid phases to unready volumes below which we prioritize mid phases and above which we prioritize unready volumes."),
+	ECVF_Default);
+
 FSpatialReadinessSimCallback::FSpatialReadinessSimCallback(FPhysScene_Chaos& InPhysicsScene)
 	: PhysicsScene(InPhysicsScene)
 	, UnreadyVolumeData_GT(256)
@@ -297,6 +307,24 @@ bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<
 
 	// If we didn't hit any unready volumes then that means this volume is "ready"
 	return OutVolumeIndices.Num() == 0;
+}
+
+bool FSpatialReadinessSimCallback::IsUnreadyVolume_PT(const FGeometryParticleHandle& ParticleHandle) const
+{
+	// Start with the cheapest checks... eliminate particles which cannot be unready volumes
+	// based on state
+	if (ParticleHandle.ObjectState() != EObjectStateType::Static)
+	{
+		return false;
+	}
+
+	// The most expensive check - see if the particle is in our set of unready volumes
+	if (!UnreadyVolumeParticles_PT.Contains(static_cast<const FSingleParticlePhysicsProxy*>(ParticleHandle.PhysicsProxy())))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 const FUnreadyVolumeData_GT* FSpatialReadinessSimCallback::GetVolumeData_GT(int32 VolumeIndex) const
@@ -562,8 +590,58 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase)
 
-	// The number of frames to keep particles we freeze frozen
-	const int32 FreezeFrames = FMath::Max(1, CVarSpatialReadiness_SimTickFreezeFrames.GetValueOnAnyThread());
+	switch (GetMidPhaseStrategy(Accessor))
+	{
+		case ESpatialReadinessSimCallback_MidPhaseStrategy::PrioritizeUnreadyVolumes:
+			OnMidPhaseModification_PrioritizeUnreadyVolumes(Accessor);
+			break;
+
+		case ESpatialReadinessSimCallback_MidPhaseStrategy::PrioritizeMidPhases:
+			OnMidPhaseModification_PrioritizeMidPhases(Accessor);
+			break;
+
+		case ESpatialReadinessSimCallback_MidPhaseStrategy::Grid:
+			OnMidPhaseModification_Grid(Accessor);
+			break;
+	}
+}
+
+int32 FSpatialReadinessSimCallback::GetFreezeFrames()
+{
+	return FMath::Max(1, CVarSpatialReadiness_SimTickFreezeFrames.GetValueOnAnyThread());
+}
+
+ESpatialReadinessSimCallback_MidPhaseStrategy FSpatialReadinessSimCallback::GetMidPhaseStrategy(const Chaos::FMidPhaseModifierAccessor& Accessor) const
+{
+	// TODO: For now we just manually pick a strategy using a CVar.
+	//       We should instead use some heuristic in here to select the best strategy
+	//       for the given world setup.
+	const int32 MidPhaseStrategy = CVarSpatialReadiness_MidPhaseStrategy.GetValueOnAnyThread();
+	if (MidPhaseStrategy < static_cast<int32>(ESpatialReadinessSimCallback_MidPhaseStrategy::COUNT))
+	{
+		return ESpatialReadinessSimCallback_MidPhaseStrategy(MidPhaseStrategy);
+	}
+	else if (MidPhaseStrategy == 3)
+	{
+		const int32 NumMidPhases = Accessor.GetNumMidPhases();
+		const int32 NumUnreadyVolumes = UnreadyVolumeParticles_PT.Num();
+		const float RatioThreshold = CVarSpatialReadiness_MidPhaseStrategy_Dynamic_ThresholdRatioMidPhasesToUnreadyVolumes.GetValueOnAnyThread();
+		const float Ratio
+			= NumUnreadyVolumes > 0
+			? static_cast<float>(NumMidPhases) / static_cast<float>(NumUnreadyVolumes)
+			: RatioThreshold;
+		return Ratio < RatioThreshold
+			? ESpatialReadinessSimCallback_MidPhaseStrategy::PrioritizeMidPhases
+			: ESpatialReadinessSimCallback_MidPhaseStrategy::PrioritizeUnreadyVolumes;
+	}
+
+	// Just default back to prioritizing unready volumes if the cvar is set to something crazy
+	return ESpatialReadinessSimCallback_MidPhaseStrategy::PrioritizeUnreadyVolumes;
+}
+
+void FSpatialReadinessSimCallback::OnMidPhaseModification_PrioritizeUnreadyVolumes(FMidPhaseModifierAccessor& Accessor)
+{
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase_PrioritizeUnreadyVolumes)
 
 	// Go through every unready volume
 	for (FSingleParticlePhysicsProxy* UnreadyProxy : UnreadyVolumeParticles_PT)
@@ -600,7 +678,7 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 #endif
 
 		{
-			SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase_AccessorLoop)
+			//SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase_AccessorLoop)
 
 			// Go through every mid-phase which involves this volume
 			for (FMidPhaseModifier& MidPhase : Accessor.GetMidPhases(UnreadyVolume))
@@ -640,13 +718,82 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 #endif
 
 				// Add the particle to the list of particles to freeze
-				UnreadyRigidParticles_PT.FindOrAdd(RigidParticle) = { SyncTimeStamp, FreezeFrames };
+				UnreadyRigidParticles_PT.FindOrAdd(RigidParticle) = { SyncTimeStamp, GetFreezeFrames()};
 
 				// Disable the midphase
 				MidPhase.Disable();
 			}
 		}
 	}
+}
+
+void FSpatialReadinessSimCallback::OnMidPhaseModification_PrioritizeMidPhases(FMidPhaseModifierAccessor& Accessor)
+{
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase_PrioritizeMidPhases)
+
+	Accessor.VisitMidPhases([this](FMidPhaseModifier& MidPhase)
+	{
+		FGeometryParticleHandle* UnreadyVolume;
+		FGeometryParticleHandle* GeometryParticle;
+		MidPhase.GetParticles(&UnreadyVolume, &GeometryParticle);
+
+		// Make sure we really have 2 particles
+		if (UnreadyVolume == nullptr || GeometryParticle == nullptr)
+		{
+			return;
+		}
+
+		// Make sure one of them is an unready volume particle
+		if (!IsUnreadyVolume_PT(*UnreadyVolume))
+		{
+			Swap(UnreadyVolume, GeometryParticle);
+			if (!IsUnreadyVolume_PT(*UnreadyVolume))
+			{
+				// Neither particle was an unready volume
+				return;
+			}
+		}
+
+		// Make sure the other one is a rigid - this should always pass
+		// because you can't have generated a midphase without at least
+		// one simulating particle.
+		FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
+		if (RigidParticle == nullptr)
+		{
+			return;
+		}
+
+		FSingleParticlePhysicsProxy* RigidProxy = static_cast<FSingleParticlePhysicsProxy*>(RigidParticle->PhysicsProxy());
+		if (RigidProxy == nullptr)
+		{
+			return;
+		}
+
+		TWeakPtr<FProxyTimestampBase, ESPMode::ThreadSafe> SyncTimeStamp = RigidProxy->GetSyncTimestamp();
+		if (SyncTimeStamp.IsValid() == false)
+		{
+			return;
+		}
+
+		//SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase_AccessorLoop)
+
+		// Add the particle to the list of particles to freeze
+		UnreadyRigidParticles_PT.FindOrAdd(RigidParticle) = { SyncTimeStamp, GetFreezeFrames()};
+
+		// Disable the midphase
+		MidPhase.Disable();
+	});
+}
+
+void FSpatialReadinessSimCallback::OnMidPhaseModification_Grid(FMidPhaseModifierAccessor& Accessor)
+{
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase_Grid)
+
+	//
+	// TODO: Everything!
+	// For now, just call back to prioritize Unready Volumes
+	//
+	OnMidPhaseModification_PrioritizeUnreadyVolumes(Accessor);
 }
 
 void FSpatialReadinessSimCallback::OnPreIntegrate_Internal()

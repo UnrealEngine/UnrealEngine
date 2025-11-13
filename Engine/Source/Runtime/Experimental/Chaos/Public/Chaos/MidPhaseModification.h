@@ -160,6 +160,12 @@ namespace Chaos
 			: Evolution(InEvolution)
 		{ }
 
+		// Get the total number of mid phases for all particles
+		CHAOS_API int32 GetNumMidPhases() const;
+
+		// Get the number of mid phases involving a particular particle
+		CHAOS_API int32 GetNumMidPhases(const FGeometryParticleHandle* Particle) const;
+
 		// Get an object which allows for range iteration over the list of
 		// midphases for a particle
 		CHAOS_API FMidPhaseModifierParticleRange GetMidPhases(FGeometryParticleHandle* Particle);
