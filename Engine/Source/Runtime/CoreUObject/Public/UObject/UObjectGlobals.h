@@ -37,7 +37,6 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/IsTObjectPtr.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
-#include "UObject/CompiledInObjectPtr.h"
 #include "UObject/FindObjectFlags.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -4268,23 +4267,15 @@ struct FVerseCallableThunk;
 
 namespace UE::CodeGen::ConstInit
 {
-	// Special tags for constructing classes such as UClass that are self-referential
-	// i.e. the class of class is class
-	enum class EClass { Class };
-	enum class EObject { Object };
-
 #if WITH_METADATA
 	struct FMetaData
 	{
-		// NOTE: These should be changed to UTF8CHAR when UHT is modified to emit \u and \U
-		// for unicode characters rather than \x
-		const char* NameUTF8;
-		const char* ValueUTF8;
+		const UTF8CHAR* NameUTF8;
+		const UTF8CHAR* ValueUTF8;
 	};
 #endif
 
 	// Parameter wrapper for FField* or UObject* which can be used as a parameter in a constexpr context
-	// FFieldOwner cannot be used directly because we can't use the tagged pointer/union code in constexpr
 	struct FFieldOwnerParam
 	{
 		union FValue
@@ -4313,68 +4304,10 @@ namespace UE::CodeGen::ConstInit
 		}
 	};
 
-	// Parameter wrapper for either an object pointer or an encoded reference to an object in another module to be linked
-	// TCompiledInObjectPtr cannot be used directly because we can't use the tagged pointer/union code in constexpr
-	template<typename T>
-	struct TObjectRefParam
-	{
-		T* ObjectPtr = nullptr;
-#if !IS_MONOLITHIC
-		FCompiledInObjectPtr CompiledInPtr;
-#endif // !IS_MONOLITHIC
-
-		constexpr TObjectRefParam() = default;
-		constexpr TObjectRefParam(const TObjectRefParam&) = default;
-		constexpr TObjectRefParam& operator=(const TObjectRefParam&) = default;
-
-		// These constructors are not explicit to simplify UHT generated code 
-		constexpr TObjectRefParam(T* InPtr)
-			: ObjectPtr(InPtr)
-		{
-		}
-
-#if IS_MONOLITHIC
-		constexpr bool IsUnset() const
-		{
-			return ObjectPtr == nullptr;
-		}
-#else // IS_MONOLITHIC
-		constexpr TObjectRefParam(uint32 InModuleId, uint32 InObjectId)
-			: CompiledInPtr(FCompiledInObjectReference{InModuleId, InObjectId})
-		{
-		}
-
-		constexpr TObjectRefParam(FCompiledInObjectReference InRef)
-			: CompiledInPtr(InRef)
-		{
-		}
-		constexpr bool IsUnset() const
-		{
-			return ObjectPtr == nullptr && CompiledInPtr.IsUnset();
-		}
-#endif // IS_MONOLITHIC
-
-		constexpr explicit operator bool() const 
-		{
-			return !IsUnset();
-		}
-
-		constexpr bool operator==(TYPE_OF_NULLPTR)
-		{
-			return IsUnset();
-		}
-		
-		constexpr bool operator!=(TYPE_OF_NULLPTR)
-		{
-			return !IsUnset();
-		}
-	};
-
-	using FObjectRefParam = TObjectRefParam<UObject>;
-
 	// Shared parameters for all properties for constant-initialization
 	struct FPropertyParams
 	{
+		FFieldClass*		FieldClass;
 		FFieldOwnerParam 	Owner;
 		FProperty* 	    	NextProperty; // Next property in this exact struct, no link to inherited properties
 		const UTF8CHAR* NameUTF8;
@@ -4405,13 +4338,13 @@ namespace UE::CodeGen::ConstInit
 		EObjectFlags Flags 		= RF_NoFlags;
 		// UObject* rather than UClass* because consteval constructors must be inlined and TObjectPtr
 		// cannot see inheritance hierarchy in definition of UObjectBase
-		FObjectRefParam Class;
+		UObject* Class 			= nullptr; 
 		const UTF8CHAR* NameUTF8 = nullptr;
-		FObjectRefParam Outer;
+		UObject* Outer 			= nullptr;
 
-		consteval FObjectParams& SetClass(UObject* InClass)
+		consteval FObjectParams& SetClassIfUnset(UObject* InClass)
 		{ 
-			Class.ObjectPtr = InClass;
+			Class = InClass;
 			return *this;
 		}
 	};
@@ -4429,14 +4362,14 @@ namespace UE::CodeGen::ConstInit
 
 	struct FUFieldParams
 	{
-		TObjectRefParam<UField> Next;
+		UField* Next;
 	};
 
 	struct FStructParams
 	{
-		TObjectRefParam<UStruct> Super;
-		UField* FirstChild; // No cross-module linking necessary 
-		TArrayView<TCompiledInObjectPtr<const FStructBaseChain>> BaseChain;
+		UStruct* Super;
+		UField* FirstChild;
+		TArrayView<const FStructBaseChain*> BaseChain;
 		FField* ChildProperties;
 		int32 PropertiesSize;
 		int16 MinAlignment;
@@ -4447,7 +4380,7 @@ namespace UE::CodeGen::ConstInit
 
 	struct FClassImplementedInterface
 	{
-		TCompiledInObjectPtr<UClass> Class;
+		UClass* Class;
 		int32 PointerOffset;
 		bool bImplementedByK2;
 		bool bVerseDirectInterface;
@@ -4463,15 +4396,9 @@ namespace UE::CodeGen::ConstInit
 		EClassCastFlags ClassCastFlags;
 		const FCppClassTypeInfoStatic* CppClassTypeInfo;
 		TConstArrayView<FClassNativeFunction> NativeFunctions;
-		TObjectRefParam<UClass> ClassWithin;
-		TArrayView<FClassImplementedInterface> Interfaces;
-		TObjectRefParam<UScriptStruct> SparseClassDataStruct;
-
-		consteval FClassParams& SetWithin(UClass* WithinClass)
-		{ 
-			ClassWithin.ObjectPtr = WithinClass;
-			return *this;
-		}
+		UClass* ClassWithin;
+		TConstArrayView<FClassImplementedInterface> Interfaces;
+		UScriptStruct* SparseClassDataStruct;
 	};
 
 	struct FVerseClassParams

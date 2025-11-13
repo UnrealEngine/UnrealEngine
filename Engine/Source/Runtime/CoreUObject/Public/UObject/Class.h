@@ -215,9 +215,6 @@ public:
 	COREUOBJECT_API virtual void PostLoad() override;
 	COREUOBJECT_API virtual bool NeedsLoadForClient() const override;
 	COREUOBJECT_API virtual bool NeedsLoadForServer() const override;
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 
 	// UField interface.
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property);
@@ -421,14 +418,6 @@ public:
 	UE_NONCOPYABLE(FStructBaseChain);
 	
 #if UE_WITH_CONSTINIT_UOBJECT
-#if !IS_MONOLITHIC
-	consteval FStructBaseChain(TArrayView<UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>> InBases)
-		: CompiledInBases(InBases.GetData())
-		, NumStructBasesInChainMinusOne(InBases.Num()-1)
-	{
-	}
-#endif // !IS_MONOLITHIC
-
 	consteval FStructBaseChain(TArrayView<const FStructBaseChain*> InBases)
 		: StructBaseChainArray(InBases.GetData())
 		, NumStructBasesInChainMinusOne(InBases.Num()-1)
@@ -445,15 +434,7 @@ public:
 	}
 
 private:
-	union
-	{
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-		// Compiled in list of bases which may need runtime linking.
-		UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>* CompiledInBases;
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-		// Runtime allocated or post-converstion compiled in list of bases
-		const FStructBaseChain** StructBaseChainArray = nullptr;
-	};
+	const FStructBaseChain** StructBaseChainArray = nullptr;
 	int32 NumStructBasesInChainMinusOne = -1;
 
 	friend class UStruct;
@@ -462,7 +443,7 @@ private:
 
 namespace UE::Private
 {
-constexpr FStructBaseChain* AsStructBaseChain(UStruct* Struct);
+consteval FStructBaseChain* AsStructBaseChain(UStruct* Struct);
 
 template<typename... Classes>
 struct TIntrinsicClassBaseChainImpl;
@@ -510,7 +491,7 @@ protected:
 	// For construction of intrinsic class GC schema 
 	friend struct Z_Construct_UClass_UStruct_Statics;
 	// For access to struct base chain from internal code
-	friend constexpr FStructBaseChain* UE::Private::AsStructBaseChain(UStruct*);
+	friend consteval FStructBaseChain* UE::Private::AsStructBaseChain(UStruct*);
 	// For access to struct base chain from possible non-internal intrinsic classes
 	template<typename... Classes>
 	friend struct UE::Private::TIntrinsicClassBaseChainImpl;
@@ -644,9 +625,6 @@ public:
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
 	// UObject interface.
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	COREUOBJECT_API virtual void PostLoad() override;
@@ -1038,7 +1016,7 @@ private:
 
 #if UE_WITH_CONSTINIT_UOBJECT
 // Private access to protected base class for UHT generated code
-inline constexpr FStructBaseChain* UE::Private::AsStructBaseChain(UStruct* Struct)
+UE_INTERNAL inline consteval FStructBaseChain* UE::Private::AsStructBaseChain(UStruct* Struct)
 {
 	return Struct;
 }
@@ -2841,9 +2819,6 @@ public:
 	)
 		: Super(ObjectParams, FieldParams)
 		, CppTypeStaticUTF8(EnumParams.CppTypeStaticUTF8)
-#if WITH_METADATA 
-		, CompiledInMetaData(EnumParams.MetaData)
-#endif
 		, Names(EnumParams.EnumValues.Num(), EnumParams.StaticNamesUTF8.GetData(), EnumParams.EnumValues.GetData())
 		, CppForm((ECppForm)EnumParams.CppForm)
 		, EnumFlags(EnumParams.EnumFlags)
@@ -3734,6 +3709,10 @@ struct FImplementedInterface
 		, bImplementedByK2(InImplementedByK2)
 	{}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	explicit FImplementedInterface(UE::CodeGen::ConstInit::FClassImplementedInterface InCompiledIn);
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FImplementedInterface& A);
 };
 
@@ -4043,9 +4022,8 @@ public:
 		/**
 		 * Static data about compiled in interfaces from UHT
 		 * This union member is active until full compiled-in UObject construction in ProcessNewlyLoadedUObjects
-		 * It's mutable because pointers are fixed up here before copying to Interfaces.
 		 */
-		TArrayView<UE::CodeGen::ConstInit::FClassImplementedInterface> CompiledInInterfaces;
+		TConstArrayView<UE::CodeGen::ConstInit::FClassImplementedInterface> CompiledInInterfaces;
 #endif // UE_WITH_CONSTINIT_UOBJECT
 	};
 
@@ -4076,22 +4054,6 @@ public:
 		FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions);
 #if UE_WITH_CONSTINIT_UOBJECT
 	consteval UClass(
-		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
-		UE::CodeGen::ConstInit::FUFieldParams FieldParams,
-		UE::CodeGen::ConstInit::FStructParams StructParams,
-		UE::CodeGen::ConstInit::FClassParams Params
-	);
-	// Special constructor for the UClass representing UClass itself
-	consteval UClass(
-		UE::CodeGen::ConstInit::EClass,
-		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
-		UE::CodeGen::ConstInit::FUFieldParams FieldParams,
-		UE::CodeGen::ConstInit::FStructParams StructParams,
-		UE::CodeGen::ConstInit::FClassParams Params
-	);
-	// Special constructor for the UClass representing UObject itself
-	consteval UClass(
-		UE::CodeGen::ConstInit::EObject,
 		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
 		UE::CodeGen::ConstInit::FUFieldParams FieldParams,
 		UE::CodeGen::ConstInit::FStructParams StructParams,
@@ -4203,9 +4165,6 @@ public:
 	COREUOBJECT_API UFunction* FindFunctionByName(FName InName, EIncludeSuperFlag::Type IncludeSuper = EIncludeSuperFlag::IncludeSuper) const;
 
 	// UObject interface.
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC 
-	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void PostLoad() override;
 	COREUOBJECT_API virtual void FinishDestroy() override;
@@ -4809,28 +4768,8 @@ protected:
 };
 
 #if UE_WITH_CONSTINIT_UOBJECT
-extern TNoDestroy<UClass> Z_ConstInit_UClass_UObject;
-extern TNoDestroy<UClass> Z_ConstInit_UClass_UClass;
-consteval UClass::UClass(
-	UE::CodeGen::ConstInit::EClass,
-	UE::CodeGen::ConstInit::FObjectParams ObjectParams,
-	UE::CodeGen::ConstInit::FUFieldParams FieldParams,
-	UE::CodeGen::ConstInit::FStructParams StructParams,
-	UE::CodeGen::ConstInit::FClassParams Params
-)
-	: UClass(ObjectParams.SetClass(&Z_ConstInit_UClass_UClass), FieldParams, StructParams, Params)
-{
-}
-consteval UClass::UClass(
-	UE::CodeGen::ConstInit::EObject,
-	UE::CodeGen::ConstInit::FObjectParams ObjectParams,
-	UE::CodeGen::ConstInit::FUFieldParams FieldParams,
-	UE::CodeGen::ConstInit::FStructParams StructParams,
-	UE::CodeGen::ConstInit::FClassParams Params
-)
-	: UClass(ObjectParams, FieldParams, StructParams, Params.SetWithin(&Z_ConstInit_UClass_UObject))
-{
-}
+extern COREUOBJECT_API TNoDestroy<UClass> Z_ConstInit_UClass_UClass;
+extern COREUOBJECT_API TNoDestroy<UClass> Z_ConstInit_UClass_UObject;
 consteval UClass::UClass(
 	UE::CodeGen::ConstInit::FObjectParams ObjectParams,
 	UE::CodeGen::ConstInit::FUFieldParams FieldParams,
@@ -4838,7 +4777,7 @@ consteval UClass::UClass(
 	UE::CodeGen::ConstInit::FClassParams Params
 )
 	// Initialization of class for UClass passes null because of constexpr evaluation order and TNoDestroy wrapper
-	: Super(ObjectParams, FieldParams, StructParams)
+	: Super(ObjectParams.SetClassIfUnset(&Z_ConstInit_UClass_UClass), FieldParams, StructParams)
 	, ClassConstructor(Params.ClassConstructor)
 	, ClassVTableHelperCtorCaller(Params.ClassVTableHelperCtorCaller)
 	, CppClassStaticFunctions(Params.CppClassStaticFunctions)
@@ -4847,7 +4786,7 @@ consteval UClass::UClass(
 	, bLayoutChanging(false)
 	, ClassFlags(Params.ClassFlags | CLASS_Native)
 	, ClassCastFlags(Params.ClassCastFlags)
-	, ClassWithin(Params.ClassWithin)
+	, ClassWithin(ConstEval, Params.ClassWithin ? Params.ClassWithin : &Z_ConstInit_UClass_UObject)
 #if WITH_EDITORONLY_DATA
 	, PropertiesPendingDestruction(nullptr)
 #endif
@@ -4857,7 +4796,7 @@ consteval UClass::UClass(
 	, SparseClassData(nullptr)
 	, SparseClassDataStruct(Params.SparseClassDataStruct)
 #if WITH_EDITOR
-	, CppTypeInfo(InPlace, Params.CppClassTypeInfo)
+	, CppTypeInfo(InClassParams.Place, InCppClassTypeInfo)
 #endif
 	, FuncMap(ConstEval)
 	, FuncMapLock()
@@ -4870,6 +4809,13 @@ consteval UClass::UClass(
 	{
 		checkf(Params.NativeFunctions.Num() == 0, TEXT("UObject must have no native functions because ScriptCore will try and override it"));
 	}
+}
+
+inline FImplementedInterface::FImplementedInterface(UE::CodeGen::ConstInit::FClassImplementedInterface InCompiledIn)
+	: Class(InCompiledIn.Class)
+	, PointerOffset(InCompiledIn.PointerOffset)
+	, bImplementedByK2(InCompiledIn.bImplementedByK2)
+{
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
 

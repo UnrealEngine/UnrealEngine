@@ -10,7 +10,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/UEOps.h"
 #include "Templates/TypeHash.h"
-#include "UObject/CompiledInObjectPtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectHandleTracking.h"
 #include "UObject/ObjectMacros.h"
@@ -25,7 +24,7 @@ class UPackage;
  * FObjectHandle is either a packed object ref or the resolved pointer to an object.  Depending on configuration
  * when you create a handle, it may immediately be resolved to a pointer.
  */
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || (UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC)
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
 namespace UE::CoreUObject::Private
 {
@@ -57,7 +56,7 @@ inline bool IsObjectHandleTypeSafe(FObjectHandle Handle);
 //Private functions that forced public due to inlining.
 namespace UE::CoreUObject::Private
 {
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || (UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC)
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
 	struct FObjectHandlePrivate
 	{
@@ -65,16 +64,10 @@ namespace UE::CoreUObject::Private
 		// Pointer union member is for constinit initialization where we want the linker to be able to do relocations for us within a binary.
 		union 
 		{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 			TSAN_ATOMIC(UPTRINT) PointerOrRef;
-#endif
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-			UE::CodeGen::ConstInit::FCompiledInObjectPtr CompiledInPtr;
-#endif
 			const void* Pointer;
 		};
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		UE_FORCEINLINE_HINT UPTRINT GetPointerOrRef() const
 		{
 			return PointerOrRef;
@@ -84,17 +77,11 @@ namespace UE::CoreUObject::Private
 		{
 			return PointerOrRef != 0;
 		}
-#else 
-		explicit inline operator bool() const
-		{
-			return Pointer != nullptr;
-		}
-#endif
 
 		// When using TSAN, PointerOrRef has non-trivial copy construction so we need to explicitly implement constructors to handle the union.
 		// This means this type can't use aggregate initialization even when TSAN is disabled
 		FObjectHandlePrivate()
-		: Pointer(nullptr)
+		: PointerOrRef(0)
 		{
 		}
 		~FObjectHandlePrivate() = default;
@@ -102,19 +89,11 @@ namespace UE::CoreUObject::Private
 			: Pointer(InPointer)
 		{
 		}
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		[[nodiscard]] explicit FObjectHandlePrivate(UPTRINT Packed)
 			: PointerOrRef(Packed)
 		{
 		}
-#endif
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-		[[nodiscard]] explicit consteval FObjectHandlePrivate(UE::CodeGen::ConstInit::FCompiledInObjectPtr InCompiledInPtr)
-			: CompiledInPtr(InCompiledInPtr)
-		{
-		}
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE && (USING_THREAD_SANITISER || USING_INSTRUMENTATION)
+#if USING_THREAD_SANITISER || USING_INSTRUMENTATION
 		[[nodiscard]] constexpr FObjectHandlePrivate(const FObjectHandlePrivate& Other)
 		{
 			UE_IF_CONSTEVAL
@@ -149,13 +128,11 @@ namespace UE::CoreUObject::Private
 	// Allow generated operators to be accessible from comparisons in other namespaces.
 	UE_OPS_NAMESPACE_VISIBLE(FObjectHandlePrivate)
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	/* Returns the packed object ref for this object IF one exists otherwise returns a null PackedObjectRef */
 	COREUOBJECT_API FPackedObjectRef FindExistingPackedObjectRef(const UObject* Object);
 
 	/* Creates and ObjectRef from a packed object ref*/
 	COREUOBJECT_API FObjectRef MakeObjectRef(FPackedObjectRef Handle);
-#endif // UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
 
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
@@ -219,16 +196,6 @@ namespace UE::CoreUObject::Private
 
 	/** Read the handle as a pointer without checking if it is resolved. Invalid to call for unresolved handles. */
 	inline UObject* ReadObjectHandlePointerNoCheck(FObjectHandle Handle);
-
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	/** 
-	 * Makes an object handle from generated parameters from UHT.
-	 * If Ptr is non-null, makes a direct object ptr that can be linked by the linker.
-	 * Otherwise if CompiledInPtr is an encoded reference, makes an encoded pointer that can be linked at runtime.
-	 * Otherwise, makes a null handle.
-	 */
-	inline consteval FObjectHandle MakeCompiledInObjectHandle(void* Ptr, UE::CodeGen::ConstInit::FCompiledInObjectPtr CompiledInPtr);
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -489,24 +456,6 @@ namespace UE::CoreUObject::Private
 		return Object;
 	}
 #endif
-
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	inline consteval FObjectHandle MakeCompiledInObjectHandle(void* Ptr, UE::CodeGen::ConstInit::FCompiledInObjectPtr CompiledInPtr)
-	{
-		if (Ptr)
-		{
-			return FObjectHandle(Ptr);
-		}
-		else if (!CompiledInPtr.IsUnset())
-		{
-			return FObjectHandle(CompiledInPtr);
-		}
-		else 
-		{
-			return FObjectHandle(nullptr);
-		}
-	}
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 
 	inline UObject* ResolveObjectHandle(FObjectHandle& Handle)
 	{

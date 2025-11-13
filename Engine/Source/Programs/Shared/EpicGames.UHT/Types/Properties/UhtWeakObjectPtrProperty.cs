@@ -10,7 +10,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
 
 	/// <summary>
 	/// Represents a FWeakObjectProperty
@@ -101,7 +100,7 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			builder.Append($"{ConstInitSingletonRef(context, Class, true)}, ");
+			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.ConstInit);
 			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}

@@ -4,7 +4,6 @@
 
 #include "UObject/ObjectMacros.h"
 
-// TODO: These need to be emitted by UHT if we are going to support intrinsic classes outside of CoreUObject in modular constinit-uobject builds 
 #if UE_WITH_CONSTINIT_UOBJECT
 
 #include "Templates/NoDestroy.h"
@@ -13,7 +12,7 @@
 
 #define UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(ClassName, RequiredAPI) \
     class ClassName; \
-    extern constinit TNoDestroy<UClass> Z_ConstInit_UClass_##ClassName; \
+    extern RequiredAPI constinit TNoDestroy<UClass> Z_ConstInit_UClass_##ClassName; \
     namespace UE::Private \
     { \
         template<> \

@@ -137,8 +137,7 @@ int32 FBoolProperty::GetMinAlignment() const
 void FBoolProperty::LinkInternal(FArchive& Ar)
 {
 #if UE_WITH_CONSTINIT_UOBJECT
-	// Can't call FField::IsNative here because sometimes bool props don't have an owner when linked in the python script plugin
-	if (UObject* Obj = GetOwnerUObject(); Obj && Obj->IsNative())
+	if (IsNative())
 	{
 		// Calculate bit mask settings since we couldn't do it at compile time
 		bool bIsNativeBool = IsNativeBool();

@@ -7689,6 +7689,10 @@ void UFunction::Bind()
 {
 	UClass* OwnerClass = GetOwnerClass();
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	decltype(Func) OldFunc = Func;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 	// if this isn't a native function, or this function belongs to a native interface class (which has no C++ version),
 	// use ProcessInternal (call into script VM only) as the function pointer for this function
 	if (!HasAnyFunctionFlags(FUNC_Native))
@@ -7698,10 +7702,6 @@ void UFunction::Bind()
 	}
 	else
 	{
-#if UE_WITH_CONSTINIT_UOBJECT
-		decltype(Func) OldFunc = Func;
-#endif // UE_WITH_CONSTINIT_UOBJECT
-
 		// Find the function in the class's native function lookup table.
 		FName Name = GetFName();
 		FNativeFunctionLookup* Found = OwnerClass->NativeFunctionLookupTable.FindByPredicate([=](const FNativeFunctionLookup& NativeFunctionLookup){ return Name == NativeFunctionLookup.Name; });
@@ -7715,13 +7715,13 @@ void UFunction::Bind()
 			UE_LOG(LogClass, Warning,TEXT("Failed to bind native function %s.%s"),*OwnerClass->GetName(),*GetName());
 		}
 #endif
-#if UE_WITH_CONSTINIT_UOBJECT
-		if (HasAnyInternalFlags(EInternalObjectFlags::Native))
-		{
-			check(Func == OldFunc);
-		}
-#endif // UE_WITH_CONSTINIT_UOBJECT
 	}
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		check(Func == OldFunc);
+	}
+#endif // UE_WITH_CONSTINIT_UOBJECT
 }
 
 void UFunction::Link(FArchive& Ar, bool bRelinkExistingProperties)

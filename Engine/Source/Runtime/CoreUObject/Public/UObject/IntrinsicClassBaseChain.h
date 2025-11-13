@@ -5,7 +5,6 @@
 #if defined(UE_WITH_CONSTINIT_UOBJECT) && UE_WITH_CONSTINIT_UOBJECT
 
 #include "UObject/Class.h"
-#include "UObject/CompiledInObjectPtr.h"
 
 namespace UE::Private
 {
@@ -22,11 +21,11 @@ namespace UE::Private
 	template<typename... Classes>
 	struct TIntrinsicClassBaseChainImpl
 	{
-		using BaseChainPtr = CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>;
+		using BaseChainPtr = const FStructBaseChain*;
 		static constexpr SIZE_T Num = sizeof...(Classes);
-		static inline constinit BaseChainPtr Bases[] = { BaseChainPtr{UE::Private::AsStructBaseChain((GetConstInitClass<Classes>()))}... };
+		static inline constinit BaseChainPtr Bases[] = { static_cast<BaseChainPtr>(GetConstInitClass<Classes>())... };
 
-		static consteval TArrayView<BaseChainPtr> ToArrayView()
+		static consteval TArrayView<const FStructBaseChain*> ToArrayView()
 		{
 			return MakeArrayView(Bases, Num);
 		}

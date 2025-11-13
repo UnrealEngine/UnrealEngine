@@ -6,11 +6,9 @@
 
 #if UE_WITH_CONSTINIT_UOBJECT 
 
-#include "Concepts/DerivedFrom.h"
 #include "Misc/TVariant.h"
-#include "UObject/CompiledInObjectPtr.h"
-#include "UObject/RegisterCompiledInObjects.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/RegisterCompiledInObjects.h"
 
 class FCompiledInObjectRegistry
 {
@@ -18,72 +16,15 @@ class FCompiledInObjectRegistry
     FCompiledInObjectRegistry() = default;
     ~FCompiledInObjectRegistry() = default;
 
-    // Matches list markers in TList noting which objects have been constructed to which step 
-    enum class EConstructionStep
-    {
-        AddObjects,
-        ConstructObjects,
-        ConstructDefaultObjects,
-    };
-
-    template<typename T> 
-    struct TList
-    {
-        // Linked list of objects to construct. New items are added here, before items that may have
-        // already been partially processed which are indicated by the following pointers.
-        T* Head = nullptr;
-        // First block of objects that have already been processed by AddAndHashObjects
-        T* AlreadyAdded = nullptr;
-        // First block of objects that have already been processed by FinishConstructingObjects
-        T* AlreadyConstructed = nullptr;
-        // First block of objects that have already been processed by CreateClassDefaultObjects
-        T* AlreadyConstructedDefaultObjects = nullptr;
-
-        /** Remove all objects after all construction work is complete. */
-        void EmptyObjects();
-
-        [[nodiscard]] T* AdvanceConstruction(EConstructionStep Step)
-        {
-            T** Link = nullptr;
-            switch (Step)
-            {
-                case EConstructionStep::AddObjects: 
-                    Link = &AlreadyAdded;
-                    break;
-                case EConstructionStep::ConstructObjects: 
-                    Link = &AlreadyConstructed;
-                    break;
-                case EConstructionStep::ConstructDefaultObjects: 
-                    Link = &AlreadyConstructedDefaultObjects;
-                    break;
-                default: check(false); 
-            }
-
-            T* Ret = *Link;
-            *Link = Head;
-            return Ret;
-        }
-
-        /** Return whether there are any registrants that not been processed by AddAndHashObjects or FinishConstructingObjects. */
-        [[nodiscard]] bool HasObjectsPendingConstruction() const
-        {
-            return Head && (Head != AlreadyAdded || Head != AlreadyConstructed);
-        }
-
-        /** Return whether there are any registrants that have not done all phases of construction. */
-        [[nodiscard]] bool HasPendingObjects() const
-        {
-            return Head && (Head != AlreadyAdded || Head != AlreadyConstructed || Head != AlreadyConstructedDefaultObjects);
-        }
-    };
-
-    // Used to mark a point in the lists to iterate up to when advancing construction
-    using FIterationMarker = TTuple<const FRegisterCompiledInObjects*, const FRegisterIntrinsicClass*>;
-
-    // UHT-generated objects in various states of construction
-    TList<FRegisterCompiledInObjects> GeneratedObjects;
-    // Intrinsic classes in various states of construction
-    TList<FRegisterIntrinsicClass> IntrinsicClasses;
+    // Linked list of objects to construct. New items are added here, before items that may have
+    // already been partially processed which are indicated by the following pointers.
+    FRegisterCompiledInObjects* ListHead = nullptr;
+    // First block of objects that have already been processed by AddAndHashObjects
+    FRegisterCompiledInObjects* AlreadyAdded = nullptr;
+    // First block of objects that have already been processed by FinishConstructingObjects
+    FRegisterCompiledInObjects* AlreadyConstructed = nullptr;
+    // First block of objects that have already been processed by CreateClassDefaultObjects
+    FRegisterCompiledInObjects* AlreadyConstructedDefaultObjects = nullptr;
 
 public:
     static FCompiledInObjectRegistry& Get()
@@ -95,9 +36,6 @@ public:
     /** Add the given set of objects to the linked list of items to process. */
     void AddObjects(FRegisterCompiledInObjects* Info);
 
-    /** Add the given intrinsic class to the linked list of items to process. */
-    void AddIntrinsicClass(FRegisterIntrinsicClass* Info);
-
     /** Remove all objects after all construction work is complete. */
     void EmptyObjects();
 
@@ -107,10 +45,7 @@ public:
     /** Return whether there are any registrants that have done all phases of construction. */
     [[nodiscard]] bool HasPendingObjects() const;
 
-    /** 
-     * Initialize the name and index of all pending objects and add them to the object hash.
-     * Also links cross-module pointers if necessary.
-     */
+    /** Initialize the name and index of all pending objects and add them to the object hash. */
     void AddAndHashObjects();
 
     /** 
@@ -130,28 +65,21 @@ public:
     void AssembleReferenceTokenStream();
 
 private:
-	// Get the links in the lists of generated and intrinsic objects which have already completed the given construction step.
-    [[nodiscard]] FIterationMarker AdvanceConstruction(EConstructionStep Step);
-    
-    // Iterate all objects before the given links and call the functors on the FRegisterCompiledInObjects and FRegisterIntrinsicClass structs
+    // Iterate all linked FRegisterCompiledInObjects until Stop (not including it) and call F with each as a concrete variant
     template<typename... FUNCTORS>
-    void Iterate(FIterationMarker Stop, FUNCTORS&&... FS);
+    void Iterate(FRegisterCompiledInObjects* Stop, FUNCTORS&&... FS);
 
-    // Iterate all objects before the given links, calling the functor on all non-null entries
     template<typename FUNCTOR>
-    void IterateObjects(FIterationMarker Stop, FUNCTOR&& F);
+    void IterateObjects(FRegisterCompiledInObjects* Stop, FUNCTOR&& F);
 
-    // Iterate all objects of type UScriptStruct before the given links, calling the functor on all non-null entries
     template<typename FUNCTOR>
-    void IterateScriptStructs(FIterationMarker Stop, FUNCTOR&& F);
+    void IterateScriptStructs(FRegisterCompiledInObjects* Stop, FUNCTOR&& F);
 
-    // Iterate all objects of type UClass before the given links, calling the functor on all non-null entries
     template<typename FUNCTOR>
-    void IterateClasses(FIterationMarker Stop, FUNCTOR&& F);
+    void IterateClasses(FRegisterCompiledInObjects* Stop, FUNCTOR&& F);
 
-    // Iterate all intrinsic classes before the given links, calling the functor on the intrinsic class and its static constructor function
     template<typename FUNCTOR>
-    void IterateIntrinsicClasses(FIterationMarker Stop, FUNCTOR&& F);
+    void IterateIntrinsicClasses(FRegisterCompiledInObjects* Stop, FUNCTOR&& F);
 
 #if WITH_METADATA
 	static TConstArrayView<UE::CodeGen::ConstInit::FMetaData> GetCompiledInMetaData(UEnum* InEnum);
@@ -160,7 +88,14 @@ private:
 #endif
 	static void AddMetaData(UStruct* Object);
 	static void AddMetaData(UEnum* Object);
-
 };
+
+
+inline void FCompiledInObjectRegistry::AddObjects(FRegisterCompiledInObjects* Info)
+{
+    // Insert new objects at the head of the list - AlreadyAdded/AlreadyConstructed keeps track of what we've already processed
+    Info->ListNext = ListHead;
+    ListHead = Info;
+}
 
 #endif // UE_WITH_CONSTINIT_UOBJECT 

@@ -227,7 +227,7 @@ namespace EpicGames.UHT.Types
 		/// Resource collector for the header file
 		/// </summary>
 		[JsonIgnore]
-		public UhtReferenceCollector References { get; init; } 
+		public UhtReferenceCollector References { get; } = new UhtReferenceCollector();
 
 		/// <summary>
 		/// Collection of headers directly included by this header
@@ -262,7 +262,6 @@ namespace EpicGames.UHT.Types
 		public UhtHeaderFile(UhtModule module, string path)
 		{
 			Module = module;
-			References = new UhtReferenceCollector(module);
 			HeaderFileTypeIndex = Session.GetNextHeaderFileTypeIndex();
 			_messageSite = new UhtSimpleMessageSite(Session);
 			_sourceFile = new UhtSourceFile(Session, path);

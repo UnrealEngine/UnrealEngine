@@ -1414,6 +1414,10 @@ namespace UnrealBuildTool
 				throw new BuildException("bEnableConstInitUObject and bWithLiveCoding cannot currently be set simultaneously");
 			}
 
+			if (RulesObject.bEnableConstInitUObject && RulesObject.LinkType != TargetLinkType.Monolithic)
+			{
+				throw new BuildException("bEnableConstInitUObject can currently only be set on monolithic targets");
+			}
 
 			// If we're using the shared build environment, make sure all the settings are valid
 			if (RulesObject.BuildEnvironment == TargetBuildEnvironment.Shared)
@@ -6315,7 +6319,6 @@ namespace UnrealBuildTool
 			if (Rules.bEnableConstInitUObject)
 			{
 				GlobalCompileEnvironment.Definitions.Add("UE_WITH_CONSTINIT_UOBJECT=1");
-				GlobalCompileEnvironment.Definitions.Add("WITH_HOT_RELOAD=0");
 			}
 			else
 			{

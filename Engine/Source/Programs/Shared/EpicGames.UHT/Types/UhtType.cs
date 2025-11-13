@@ -889,7 +889,7 @@ namespace EpicGames.UHT.Types
 		public int LineNumber { get; set; }
 
 		/// <summary>
-		/// #define scope where the type was defined. None means defined regardless of preprocessor definitions.
+		/// #define scope where the type was defined
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		public UhtDefineScope DefineScope { get; set; } = UhtDefineScope.None;

@@ -597,10 +597,10 @@ namespace EpicGames.UHT.Types
 		{
 			collector.AddExportType(this);
 			collector.AddDeclaration(this, UhtSingletonType.Registered);
-			collector.AddObjectReference(this, UhtSingletonType.Registered);
-			collector.AddObjectReference(Package, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
 
-			collector.AddObjectReference(Session.UEnum, UhtSingletonType.ConstInit);
+			collector.AddCrossModuleReference(Session.UEnum, UhtSingletonType.ConstInit);
 		}
 	}
 }

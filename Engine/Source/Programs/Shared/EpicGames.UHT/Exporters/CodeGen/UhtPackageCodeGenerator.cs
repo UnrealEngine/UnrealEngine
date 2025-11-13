@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	class UhtPackageCodeGenerator : IUhtObjectLinker
+	class UhtPackageCodeGenerator : IUhtSingletonNameProvider
 	{
 		public static string HeaderCopyright =
 			"// Copyright Epic Games, Inc. All Rights Reserved.\r\n" +
@@ -53,43 +50,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			return CodeGenerator.GetSingletonName(obj, type);
 		}
-
-		/// <inheritdoc/>
-		public bool IsCrossModuleRef(UhtObject obj) => obj.Module != Module;
-
-		/// <inheritdoc/>
-		public int GetModuleIndex(UhtModule otherModule)
-		{
-			if (Module.Linking == null)
-			{
-				throw new UhtIceException("Cannot link modules before link indices have been assigned by UhtSession");
-			}
-			if (Module.Linking.ReferencedModules.TryGetValue(otherModule, out int value))
-			{
-				return value;
-			}
-			else
-			{
-				throw new UhtIceException($"Module {otherModule.ShortName} was not discovered by reference collection from module {Module.ShortName}, so objects in it cannot be linked");
-			}
-		} 
-
-		/// <inheritdoc/>
-		public int GetObjectIndex(UhtObject obj) 
-		{
-			if (obj.Module.Linking == null)
-			{
-				throw new UhtIceException("Cannot link modules before link indices have been assigned by UhtSession");
-			}
-			if (obj.Module.Linking.LinkableObjects.TryGetValue(obj, out int value))
-			{
-				return value;
-			}
-			else
-			{
-				throw new UhtIceException($"Object {obj.FullName} is not linkable from module {obj.Module.ShortName}");
-			}
-		} 
 
 		/// <summary>
 		/// Return the external declaration for an object
@@ -257,68 +217,29 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			switch (type)
 			{
-				case UhtEngineType.Package:
-					return builder.AppendSingletonRef(provider, session.UPackage, UhtSingletonType.ConstInit);
-				case UhtEngineType.Class:
-					return builder.AppendSingletonRef(provider, session.UClass, UhtSingletonType.ConstInit);
-				case UhtEngineType.Delegate:
-					return builder.AppendSingletonRef(provider, session.UDelegateFunction, UhtSingletonType.ConstInit);
-				case UhtEngineType.SparseDelegate:
-					return builder.AppendSingletonRef(provider, session.USparseDelegateFunction, UhtSingletonType.ConstInit);
-				case UhtEngineType.Enum:
-					return builder.AppendSingletonRef(provider, session.UEnum, UhtSingletonType.ConstInit);
-				case UhtEngineType.Function:
-					return builder.AppendSingletonRef(provider, session.UFunction, UhtSingletonType.ConstInit);
-				case UhtEngineType.Interface:
-					return builder.AppendSingletonRef(provider, session.UInterface, UhtSingletonType.ConstInit);
-				case UhtEngineType.ScriptStruct:
-					return builder.AppendSingletonRef(provider, session.UScriptStruct, UhtSingletonType.ConstInit);
-				case UhtEngineType.NativeInterface:
-					throw new NotImplementedException("ConstInit singleton for NativeInterface not implemented");
-				case UhtEngineType.Property:
-					throw new ArgumentException("Cannot insert singleton ref for property type because properties are not UObjects");
-				default:
-					throw new ArgumentException($"Invalid value ${type} for UhtEngineType");
+			case UhtEngineType.Package:
+				return builder.AppendSingletonRef(provider, session.UPackage, UhtSingletonType.ConstInit);
+			case UhtEngineType.Class:
+				return builder.AppendSingletonRef(provider, session.UClass, UhtSingletonType.ConstInit);
+			case UhtEngineType.Delegate:
+				return builder.AppendSingletonRef(provider, session.UDelegateFunction, UhtSingletonType.ConstInit); 
+			case UhtEngineType.SparseDelegate:
+				return builder.AppendSingletonRef(provider, session.USparseDelegateFunction, UhtSingletonType.ConstInit); 
+			case UhtEngineType.Enum:
+				return builder.AppendSingletonRef(provider, session.UEnum, UhtSingletonType.ConstInit);
+			case UhtEngineType.Function:
+				return builder.AppendSingletonRef(provider, session.UFunction, UhtSingletonType.ConstInit);
+			case UhtEngineType.Interface:
+				return builder.AppendSingletonRef(provider, session.UInterface, UhtSingletonType.ConstInit);
+			case UhtEngineType.ScriptStruct:
+				return builder.AppendSingletonRef(provider, session.UScriptStruct, UhtSingletonType.ConstInit);
+			case UhtEngineType.NativeInterface:
+				throw new NotImplementedException("ConstInit singleton for NativeInterface not implemented");
+			case UhtEngineType.Property:
+				throw new ArgumentException("Cannot insert singleton ref for property type because properties are not UObjects");
+			default:
+				throw new ArgumentException($"Invalid value ${type} for UhtEngineType");
 			}
-		}
-
-		internal static StringBuilder AppendLinkingMacros(this StringBuilder builder, UhtSession session, IEnumerable<UhtModule> modules)
-		{
-			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
-				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
-
-				builder.AppendLine("// Monolithic linking macros");
-				builder.AppendLine("#if IS_MONOLITHIC");
-				foreach (UhtModule otherModule in modulesSorted)
-				{
-					builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) POINTER");
-				}
-
-				builder.AppendLine("// Modular linking macros");
-				builder.AppendLine("#else // IS_MONOLITHIC");
-				foreach (UhtModule otherModule in modulesSorted)
-				{
-					builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) UE::CodeGen::ConstInit::FCompiledInObjectReference{{ MODULE_INDEX, OBJECT_INDEX }}");
-				}
-				builder.AppendLine("#endif // IS_MONOLITHIC");
-			}
-			return builder;
-		}
-
-		internal static StringBuilder AppendLinkingMacrosUndef(this StringBuilder builder, UhtSession session, IEnumerable<UhtModule> modules)
-		{
-			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-			{
-				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
-				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
-				foreach (UhtModule otherModule in modulesSorted)
-				{
-					builder.AppendLine($"#undef UHT_LINK_{otherModule.ShortName}");
-				}
-			}
-			return builder;
 		}
 	}
 }

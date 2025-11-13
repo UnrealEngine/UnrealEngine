@@ -13,7 +13,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static UhtExpressionFactory;
 
 	/// <summary>
 	/// The form that the byte was defined
@@ -137,7 +136,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddObjectReference(Enum, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(Enum, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>
@@ -186,7 +185,7 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			builder.Append($"{ConstInitSingletonRef(context, Enum, true)}, ");
+			AppendMemberDefRef(builder, context, Enum, UhtSingletonType.ConstInit, true);
 			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}

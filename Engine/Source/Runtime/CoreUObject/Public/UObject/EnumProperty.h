@@ -11,7 +11,6 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealType.h"
-#include "UObjectGlobals.h"
 
 class FArchive;
 class FBlake3;
@@ -45,7 +44,7 @@ public:
 		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
 		FNumericProperty* InUnderlyingProperty,
 		int32 InUnderlyingSize,
-		UE::CodeGen::ConstInit::TObjectRefParam<UEnum> InEnum
+		UEnum* InEnum
 	)
 		: Super(InBaseParams.SetElementSize(InUnderlyingSize))
 		, UnderlyingProp(InUnderlyingProperty)
@@ -64,9 +63,6 @@ public:
 	COREUOBJECT_API virtual void Serialize( FArchive& Ar ) override;
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
-#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
-	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
-#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface

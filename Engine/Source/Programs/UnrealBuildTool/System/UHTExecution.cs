@@ -107,11 +107,6 @@ namespace UnrealBuildTool
 		public required DirectoryReference[] ModuleIncludePaths;
 
 		/// <summary>
-		/// Other modules containing UObject declarations which this module has link dependencies on
-		/// </summary>
-		public HashSet<string> ModuleDependencies = [];
-
-		/// <summary>
 		/// Module type
 		/// </summary>
 		public required string ModuleType;
@@ -237,7 +232,6 @@ namespace UnrealBuildTool
 			ModuleRulesFile = Reader.ReadFileReference();
 			ModuleDirectories = Reader.ReadArray<DirectoryItem>(() => Reader.ReadDirectoryItem()!)!;
 			ModuleIncludePaths = Reader.ReadArray<DirectoryReference>(Reader.ReadDirectoryReferenceNotNull)!;
-			ModuleDependencies = Reader.ReadHashSet(Reader.ReadString)!;
 			ModuleType = Reader.ReadString()!;
 			OverrideModuleType = Reader.ReadString()!;
 			PublicUObjectClassesHeaders = Reader.ReadList(() => Reader.ReadFileItem())!;
@@ -269,7 +263,6 @@ namespace UnrealBuildTool
 			Writer.WriteFileReference(ModuleRulesFile);
 			Writer.WriteArray<DirectoryItem>(ModuleDirectories, Writer.WriteDirectoryItem);
 			Writer.WriteArray<DirectoryReference>(ModuleIncludePaths, Writer.WriteDirectoryReference);
-			Writer.WriteHashSet(ModuleDependencies, Writer.WriteString);
 			Writer.WriteString(ModuleType);
 			Writer.WriteString(OverrideModuleType);
 			Writer.WriteList(PublicUObjectClassesHeaders, Item => Writer.WriteFileItem(Item));
@@ -506,14 +499,6 @@ namespace UnrealBuildTool
 					DirectoryItem GeneratedCodeDirectory = DirectoryItem.GetItemByDirectoryReference(Module.GeneratedCodeDirectoryUHT!);
 
 					DirectoryReference[] ModuleIncludePaths = [.. Module.PublicIncludePaths.Union(Module.InternalIncludePaths).Union(Module.PrivateIncludePaths)];
-					HashSet<string> ModuleDependencies = [];
-					foreach (UEBuildModule OtherModule in Module.GetDependencies(false, false))
-					{
-						if (ModuleToIndex.ContainsKey(OtherModule))
-						{
-							ModuleDependencies.Add(OtherModule.Name);	
-						}
-					}
 
 					string VerseMountPoint = String.Empty;
 					string VersePackageName = String.Empty;
@@ -532,7 +517,6 @@ namespace UnrealBuildTool
 						ModuleRulesFile = Module.RulesFile,
 						ModuleDirectories = Module.ModuleDirectories,
 						ModuleIncludePaths = ModuleIncludePaths,
-						ModuleDependencies = ModuleDependencies,
 						ModuleType = ModuleToType[Module].ToString(),
 						GeneratedCodeDirectory = GeneratedCodeDirectory,
 						GeneratedCodeVersion = GeneratedCodeVersion,
@@ -1072,7 +1056,6 @@ namespace UnrealBuildTool
 						PublicHeaders = [.. UObjectModule.PublicUObjectHeaders.Select((Header) => Header.AbsolutePath)],
 						InternalHeaders = [.. UObjectModule.InternalUObjectHeaders.Select((Header) => Header.AbsolutePath)],
 						PrivateHeaders = [.. UObjectModule.PrivateUObjectHeaders.Select((Header) => Header.AbsolutePath)],
-						ModuleDependencies = [.. UObjectModule.ModuleDependencies ],
 						PublicDefines = UObjectModule.PublicDefines,
 						GeneratedCPPFilenameBase = UObjectModule.GeneratedCPPFilenameBase,
 						SaveExportedHeaders = !UObjectModule.bIsReadOnly,

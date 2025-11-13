@@ -91,7 +91,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddObjectReference(Function, UhtSingletonType.Registered);
+			collector.AddCrossModuleReference(Function, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>
