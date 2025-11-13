@@ -3017,7 +3017,7 @@ void FMobileSceneRenderer::RenderHZB(FRDGBuilder& GraphBuilder, FRDGTextureRef S
 					GraphBuilder,
 					SceneDepthTexture,
 					/* VisBufferTexture = */ nullptr,
-					GetHZBViewRect(View),
+					View.ViewRect,
 					View.GetFeatureLevel(),
 					View.GetShaderPlatform(),
 					TEXT("MobileHZBFurthest"),
