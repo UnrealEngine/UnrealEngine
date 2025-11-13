@@ -70,12 +70,21 @@ namespace UE::AvaPlayback::Utils
 	}
 
 	/**
+	 * Streams in the given object if it's a streamable asset.
+	 * returns a valid pointer to the object as a render asset if the asset was streamable
+	 */
+	UStreamableRenderAsset* StreamRenderAsset(UObject* InObject);
+
+	/** Caches the materials of the given object using the material bridge api */
+	bool CacheObjectMaterials(UObject* InObject);
+
+	/**
 	 * Utility class to perform async load of assets. 
 	 */
 	class FAsyncAssetLoader : public TSharedFromThis<FAsyncAssetLoader>
 	{
 	public:
-		void HandleStreamableObject(UObject* InObject);
+		void ProcessLoadedObject(UObject* InObject);
 
 		/**
 		 * @brief Issue the async load command. Returns immediately.
@@ -88,8 +97,11 @@ namespace UE::AvaPlayback::Utils
 		/** Returns true when all the requested assets have finished loading. */
 		AVALANCHEMEDIA_API bool IsLoadingCompleted() const;
 
+		/** Removes objects that have all their materials completed */
+		void CleanupObjectsWithCompleteMaterials() const;
+
 		/** Removes streamable render assets that have fully been streamed in */
-		AVALANCHEMEDIA_API void CleanupStreamingAssets() const;
+		void CleanupStreamingAssets() const;
 
 		/** Delegate called when all assets have finished loading. */
 		DECLARE_MULTICAST_DELEGATE(FOnLoadingCompleted);
@@ -97,6 +109,7 @@ namespace UE::AvaPlayback::Utils
 
 	private:
 		TSet<FSoftObjectPath> PendingAssets;
+		mutable TArray<TObjectPtr<UObject>> PendingMaterialCompletionObjects;
 		mutable TArray<TObjectPtr<UStreamableRenderAsset>> PendingStreamingAssets;
 	};
 }

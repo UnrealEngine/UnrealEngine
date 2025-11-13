@@ -43,9 +43,10 @@ public:
 
 	/**
 	 * Caches the materials in the given object.
-	 * The materials are found via the material bridge api
+	 * The materials are found via the material bridge api.
+	 * Returns true if materials were gathered for the object, false otherwise. (e.g. if object's materials were already gathered, or no material bridge found)
 	 */
-	UE_API void RequestCacheMaterials(const UObject* InObject);
+	UE_API bool RequestCacheMaterials(const UObject* InObject);
 
 	/** Processes materials pending completion with a limited time budget */
 	UE_API void Tick();
@@ -86,8 +87,11 @@ private:
 	/** Process async results if shader is compiling */
 	void ProcessShadersCompiling();
 
-	/** Gathers the material data for an object, or skips it if the object's materials have been gathered before. */
-	void GatherMaterialData(const UObject* InObject);
+	/**
+	 * Gathers the material data for an object, or skips it if the object's materials have been gathered before.
+	 * returns true if a material bridge was found for the object and visited its materials
+	 */
+	bool GatherMaterialData(const UObject* InObject);
 
 	/** Objects that have already been gathered, mapped to the incomplete materials that were gathered for the object */
 	TMap<FObjectKey, FObjectData> Objects;

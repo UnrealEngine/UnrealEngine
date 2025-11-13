@@ -1207,7 +1207,7 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 		LoadedInstances.Add({PlaybackInstance->GetInstanceId(), AssetPath});
 	}
 
-	// Load RC Assets Async and request cache its materials
+	// Load RC Assets Async, stream them and request cache its materials
 	{
 		TSet<FSoftObjectPath> RemoteControlAssets;
 
@@ -1219,7 +1219,8 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 		{
 			if (UObject* Object = Asset.ResolveObject())
 			{
-				UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(Object);
+				UE::AvaPlayback::Utils::StreamRenderAsset(Object);
+				UE::AvaPlayback::Utils::CacheObjectMaterials(Object);
 			}
 			else
 			{
@@ -1228,7 +1229,8 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 					{
 						if (InObject)
 						{
-							UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(InObject);
+							UE::AvaPlayback::Utils::StreamRenderAsset(InObject);
+							UE::AvaPlayback::Utils::CacheObjectMaterials(InObject);
 						}
 					}));
 			}

@@ -34,9 +34,15 @@ namespace UE::AvaPlayback::Utils::Private
 	);
 
 	static TAutoConsoleVariable<bool> CVarRuntimePrestreamRCReferencedAssets(
-		TEXT("MotionDesignPlayback.RuntimePrestreamRemoteControlReferencedAssets"),
+		TEXT("MotionDesignPlayback.RuntimePrestreamRemoteControlObjects"),
 		true,
-		TEXT("Manually streams and waits for all Remote Control referenced assets to be ready while preparing to start play.")
+		TEXT("Manually streams and waits for all Remote Control referenced objects to be ready while preparing to start play.")
+	);
+
+	static TAutoConsoleVariable<bool> CVarRuntimePrecacheRCReferencedAssetsMaterials(
+		TEXT("MotionDesignPlayback.RuntimePrecacheRemoteControlObjectMaterials"),
+		true,
+		TEXT("Manually caches and waits for materials used by Remote Control referenced objects to be complete while preparing to start play.")
 	);
 }
 
@@ -240,25 +246,41 @@ namespace UE::AvaPlayback::Utils
 		return FString::Printf(TEXT("[%d]"), GFrameNumber);
 	}
 
-	void FAsyncAssetLoader::HandleStreamableObject(UObject* InObject)
+	UStreamableRenderAsset* StreamRenderAsset(UObject* InObject)
 	{
-		if (!InObject || !Private::CVarRuntimePrestreamRCReferencedAssets.GetValueOnGameThread())
-		{
-			// Not allowed to stream assets.
-			return;
-		}
-
 		UStreamableRenderAsset* const StreamableAsset = Cast<UStreamableRenderAsset>(InObject);
+
 		if (StreamableAsset && StreamableAsset->IsStreamable())
 		{
-			constexpr float DurationSeconds = 30.f;
-			constexpr uint32 CinematicLODGroupMask = 0xFFFFFFFF;
-			StreamableAsset->SetForceMipLevelsToBeResident(DurationSeconds, CinematicLODGroupMask);
-
-			constexpr bool bHighPriority = true;
+			constexpr bool bHighPriority = false;
 			StreamableAsset->StreamIn(FStreamableRenderResourceState::MAX_LOD_COUNT, bHighPriority);
+			return StreamableAsset;
+		}
 
-			PendingStreamingAssets.Add(StreamableAsset);
+		return nullptr;
+	}
+
+	bool CacheObjectMaterials(UObject* InObject)
+	{
+		return UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(InObject);
+	}
+
+	void FAsyncAssetLoader::ProcessLoadedObject(UObject* InObject)
+	{
+		if (Private::CVarRuntimePrestreamRCReferencedAssets.GetValueOnGameThread())
+		{
+			if (UStreamableRenderAsset* RenderAsset = StreamRenderAsset(InObject))
+			{
+				PendingStreamingAssets.Add(RenderAsset);
+			}
+		}
+
+		if (Private::CVarRuntimePrecacheRCReferencedAssetsMaterials.GetValueOnGameThread())
+		{
+			if (CacheObjectMaterials(InObject))
+			{
+				PendingMaterialCompletionObjects.Add(InObject);
+			}
 		}
 	}
 
@@ -275,8 +297,8 @@ namespace UE::AvaPlayback::Utils
 			UObject* ResolvedObject = AssetToLoad.ResolveObject();
 			if (ResolvedObject)
 			{
-				// Already loaded... but streamable objects could still require streaming in
-				HandleStreamableObject(ResolvedObject);
+				// Already loaded... but streamable objects could still require streaming in, or it could have materials to cache.
+				ProcessLoadedObject(ResolvedObject);
 				continue;
 			}
 
@@ -289,7 +311,7 @@ namespace UE::AvaPlayback::Utils
 				{
 					OnLoadingCompleted.Broadcast();
 				}
-				HandleStreamableObject(InLoadedObject);
+				ProcessLoadedObject(InLoadedObject);
 			}));
 		}
 	}
@@ -302,8 +324,13 @@ namespace UE::AvaPlayback::Utils
 		}
 
 		CleanupStreamingAssets();
-
 		if (!PendingStreamingAssets.IsEmpty())
+		{
+			return false;
+		}
+
+		CleanupObjectsWithCompleteMaterials();
+		if (!PendingMaterialCompletionObjects.IsEmpty())
 		{
 			return false;
 		}
@@ -313,15 +340,23 @@ namespace UE::AvaPlayback::Utils
 
 	void FAsyncAssetLoader::CleanupStreamingAssets() const
 	{
-		UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
+		IRenderAssetStreamingManager& RenderAssetStreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
 
 		PendingStreamingAssets.RemoveAll(
-			[&MaterialCacheHelper](UStreamableRenderAsset* InObject)
+			[&RenderAssetStreamingManager](UStreamableRenderAsset* InObject)
 			{
-				constexpr bool bWaitForLODTransition = true;
-				return !InObject->HasPendingInitOrStreaming(bWaitForLODTransition)
-					&& InObject->IsFullyStreamedIn()
-					&& !MaterialCacheHelper.IsCaching(InObject);
+				return !InObject || (!InObject->HasPendingInitOrStreaming() && RenderAssetStreamingManager.IsFullyStreamedIn(InObject));
+			});
+	}
+
+	void FAsyncAssetLoader::CleanupObjectsWithCompleteMaterials() const
+	{
+		UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
+
+		PendingMaterialCompletionObjects.RemoveAll(
+			[&MaterialCacheHelper](UObject* InObject)
+			{
+				return !InObject || !MaterialCacheHelper.IsCaching(InObject);
 			});
 	}
 }

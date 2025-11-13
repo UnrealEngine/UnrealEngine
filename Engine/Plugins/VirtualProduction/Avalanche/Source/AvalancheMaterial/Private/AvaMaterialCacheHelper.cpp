@@ -41,15 +41,16 @@ FMaterialCacheHelper& FMaterialCacheHelper::Get()
 	return *MaterialCacheHelper;
 }
 
-void FMaterialCacheHelper::RequestCacheMaterials(const UObject* InObject)
+bool FMaterialCacheHelper::RequestCacheMaterials(const UObject* InObject)
 {
 	if (!InObject)
 	{
-		return;
+		return false;
 	}
 
-	GatherMaterialData(InObject);
+	const bool bMaterialsGathered = GatherMaterialData(InObject);
 	RegisterTick();
+	return bMaterialsGathered;
 }
 
 void FMaterialCacheHelper::Tick()
@@ -250,11 +251,11 @@ void FMaterialCacheHelper::ProcessShadersCompiling()
 	RemainingTimeBudget -= (FPlatformTime::Seconds() - StartTime);
 }
 
-void FMaterialCacheHelper::GatherMaterialData(const UObject* InObject)
+bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject)
 {
 	if (!InObject || Objects.Contains(InObject))
 	{
-		return;
+		return false;
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialCacheHelper::GatherMaterialData);
@@ -262,8 +263,8 @@ void FMaterialCacheHelper::GatherMaterialData(const UObject* InObject)
 	const FMaterialBridge* MaterialBridge = FMaterialBridgeRegistry::Get().GetMaterialBridgeForObject(InObject);
 	if (!MaterialBridge)
 	{
-		UE_LOG(LogAvaMaterialCache, Warning, TEXT("Object '%s' does not have a valid bridge to cache materials!"), *GetNameSafe(InObject));
-		return;
+		UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Object '%s' does not have a valid bridge to cache materials!"), *GetNameSafe(InObject));
+		return false;
 	}
 
 	FObjectData& ObjectData = Objects.Add(InObject);
@@ -302,6 +303,8 @@ void FMaterialCacheHelper::GatherMaterialData(const UObject* InObject)
 				AddIncompleteMaterial(InContext.Material);
 			}
 		});
+
+	return true;
 }
 
 } // UE::Ava
