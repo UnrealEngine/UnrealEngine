@@ -352,7 +352,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 	do
 	{
 		bProgress = false;
-		Result.Status = EQueueStatus::None;
+		EnumRemoveFlags(Result.Status, EQueueStatus::Pending);
 
 		// Push all pending payloads into the ordered per-device, per-pipe pending queues
 		{
