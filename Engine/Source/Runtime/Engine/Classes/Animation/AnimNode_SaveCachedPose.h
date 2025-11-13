@@ -59,8 +59,16 @@ struct FAnimNode_SaveCachedPose : public FAnimNode_Base
 protected:
 	struct FCachedUpdateContext
 	{
+		FCachedUpdateContext() = default;
+		~FCachedUpdateContext() = default;
+		FCachedUpdateContext(FCachedUpdateContext&&) noexcept = default;
+		FCachedUpdateContext& operator=(FCachedUpdateContext&&) noexcept = default;
+
+		FCachedUpdateContext(FCachedUpdateContext&) = delete;
+		FCachedUpdateContext& operator=(const FCachedUpdateContext&) = delete;
+
 		FAnimationUpdateContext Context;
-		TSharedPtr<FAnimationUpdateSharedContext> SharedContext;
+		TUniquePtr<FAnimationUpdateSharedContext> SharedContext;
 	};
 
 	TArray<FCachedUpdateContext> CachedUpdateContexts;
@@ -82,4 +90,13 @@ public:
 	// End of FAnimNode_Base interface
 
 	ENGINE_API void PostGraphUpdate();
+};
+
+template<>
+struct TStructOpsTypeTraits<FAnimNode_SaveCachedPose> : public TStructOpsTypeTraitsBase2<FAnimNode_SaveCachedPose>
+{
+	enum
+	{
+		WithCopy = false
+	};
 };
