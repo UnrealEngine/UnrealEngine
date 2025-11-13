@@ -86,6 +86,7 @@ public:
 	ENGINE_API virtual ELightComponentType GetLightType() const override;
 	ENGINE_API virtual float GetUniformPenumbraSize() const override;
 	ENGINE_API virtual FLightSceneProxy* CreateSceneProxy() const override;
+	ENGINE_API virtual void PrecachePSOs() override;
 
 	//~ Begin UObject Interface
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;

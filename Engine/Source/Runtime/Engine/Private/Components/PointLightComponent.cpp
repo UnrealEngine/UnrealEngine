@@ -129,11 +129,19 @@ static bool IsPointLightSupported(const UPointLightComponent* InLight)
 
 FLightSceneProxy* UPointLightComponent::CreateSceneProxy() const
 {
-	if (IsPointLightSupported(this))
+	if (IsPointLightSupported(this) && !IsPSOPrecaching())
 	{
 		return new FPointLightSceneProxy(this);
 	}
 	return nullptr;
+}
+
+void UPointLightComponent::PrecachePSOs()
+{
+	if (IsPointLightSupported(this))
+	{
+		Super::PrecachePSOs();
+	}
 }
 
 void UPointLightComponent::SetUseInverseSquaredFalloff(bool bNewValue)

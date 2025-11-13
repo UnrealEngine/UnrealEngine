@@ -116,7 +116,11 @@ URectLightComponent::URectLightComponent(const FObjectInitializer& ObjectInitial
 
 FLightSceneProxy* URectLightComponent::CreateSceneProxy() const
 {
-	return new FRectLightSceneProxy(this);
+	if (!IsPSOPrecaching())
+	{
+		return new FRectLightSceneProxy(this);
+	}
+	return nullptr;
 }
 
 void URectLightComponent::SetSourceTexture(UTexture* NewValue)

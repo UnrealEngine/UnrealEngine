@@ -7362,6 +7362,11 @@ bool UMaterial::IsPostProcessMaterial() const
 	return MaterialDomain == MD_PostProcess;
 }
 
+bool UMaterial::IsLightFunctionMaterial() const
+{
+	return MaterialDomain == MD_LightFunction;
+}
+
 bool UMaterial::IsPostProcessMaterialOutputingAlpha() const
 {
 	return UMaterial::IsPostProcessMaterial() && (BlendableOutputAlpha || BlendableLocation == BL_TranslucencyAfterDOF);

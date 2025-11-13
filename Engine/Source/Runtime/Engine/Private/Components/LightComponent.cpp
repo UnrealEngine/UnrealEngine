@@ -30,6 +30,8 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/BillboardComponent.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "LocalVertexFactory.h"
+#include "PSOPrecacheMaterial.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
@@ -329,6 +331,8 @@ void ULightComponentBase::OnRegister()
 		FStaticLightingSystemInterface::OnLightComponentRegistered.Broadcast(this);
 	}
 #endif
+
+	PrecachePSOs();
 }
 
 void ULightComponentBase::OnUnregister()
@@ -631,6 +635,8 @@ void ULightComponent::PostLoad()
 			IESBrightnessScale /= IESTexture->TextureMultiplier; // Previous version didn't apply IES texture multiplier, so cancel out
 		}
 	}
+
+	PrecachePSOs();
 }
 
 bool ULightComponent::CanTraceDistanceFieldShadows() const
@@ -975,6 +981,36 @@ void ULightComponent::DestroyRenderState_Concurrent()
 	bAddedToSceneVisible = false;
 }
 
+void ULightComponent::PrecachePSOs()
+{
+#if UE_WITH_PSO_PRECACHING
+	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
+	{
+		return;
+	}
+	if (LightFunctionMaterial)
+	{
+		LightFunctionMaterial->ConditionalPostLoad();
+
+		FMaterialInterfacePSOPrecacheParams Params;
+		Params.Priority = EPSOPrecachePriority::High; //< No boosting right now - can be added
+		Params.MaterialInterface = LightFunctionMaterial;
+		Params.VertexFactoryDataList.Add(&FLocalVertexFactory::StaticType);
+				
+		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+		FGraphEventArray PSOPrecacheCompileEvents;
+		PrecacheMaterialPSOs( { Params }, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
+
+		// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
+		auto Callback = [this]()
+		{
+			MarkRenderStateDirty();
+		};
+		PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents, Callback);
+	}
+#endif
+}
+
 void ULightComponent::UpdateProxy(FUpdateLightProxyCallback&& Func)
 {
 	if (SceneProxy)
@@ -1126,6 +1162,9 @@ void ULightComponent::SetLightFunctionMaterial(UMaterialInterface* NewLightFunct
 		StashedLightFunctionMaterial = nullptr;
 #endif
 		LightFunctionMaterial = NewLightFunctionMaterial;
+
+		PrecachePSOs();
+
 		if (SceneProxy)
 		{
 			SceneProxy->SetLightFunctionMaterial_GameThread(this);

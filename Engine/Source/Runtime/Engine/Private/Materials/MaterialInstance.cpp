@@ -3669,13 +3669,13 @@ void UMaterialInstance::PostLoad()
 	{
 		// When dynamic preload shaders is enabled, we need to prelaod some material domains since there is no
 		// code logic within the PSO precaching system.
-		if (IsUIMaterial() || IsDeferredDecal() || IsPostProcessMaterial())
+		if (IsUIMaterial() || IsDeferredDecal() || IsPostProcessMaterial() || IsLightFunctionMaterial())
 		{
 			FGraphEventArray Unused;
 			PreloadMaterialShaderMap(GetMaterialResource(GMaxRHIShaderPlatform), Unused);
 		}
 	}
-	else if (IsDeferredDecal() || IsUIMaterial() || IsPostProcessMaterial())
+	else if (IsDeferredDecal() || IsUIMaterial() || IsPostProcessMaterial() || IsLightFunctionMaterial())
 	{
 		FPSOPrecacheParams PSOPrecacheParams;
 		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
@@ -5201,6 +5201,11 @@ bool UMaterialInstance::IsUIMaterial() const
 bool UMaterialInstance::IsPostProcessMaterial() const
 {
 	return Parent ? Parent->IsPostProcessMaterial() : false;
+}
+
+bool UMaterialInstance::IsLightFunctionMaterial() const
+{
+	return Parent ? Parent->IsLightFunctionMaterial() : false;
 }
 
 bool UMaterialInstance::HasPixelAnimation() const

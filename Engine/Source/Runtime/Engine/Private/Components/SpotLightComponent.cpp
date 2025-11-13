@@ -322,11 +322,19 @@ static bool IsSpotLightSupported(const USpotLightComponent* InLight)
 
 FLightSceneProxy* USpotLightComponent::CreateSceneProxy() const
 {
-	if (IsSpotLightSupported(this))
+	if (IsSpotLightSupported(this) && !IsPSOPrecaching())
 	{
 		return new FSpotLightSceneProxy(this);
 	}
 	return nullptr;
+}
+
+void USpotLightComponent::PrecachePSOs()
+{
+	if (IsSpotLightSupported(this))
+	{
+		Super::PrecachePSOs();
+	}
 }
 
 FSphere USpotLightComponent::GetBoundingSphere() const

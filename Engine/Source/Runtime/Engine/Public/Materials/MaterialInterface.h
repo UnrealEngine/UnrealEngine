@@ -1102,6 +1102,7 @@ public:
 	ENGINE_API virtual bool IsDeferredDecal() const;
 	ENGINE_API virtual bool IsUIMaterial() const;
 	ENGINE_API virtual bool IsPostProcessMaterial() const;
+	ENGINE_API virtual bool IsLightFunctionMaterial() const;
 	ENGINE_API virtual bool WritesToRuntimeVirtualTexture() const;
 	ENGINE_API virtual bool HasMeshPaintTexture() const;
 	ENGINE_API virtual bool HasCustomPrimitiveData() const;

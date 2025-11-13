@@ -36,6 +36,7 @@ class USpotLightComponent : public UPointLightComponent
 	ENGINE_API virtual bool AffectsBounds(const FBoxSphereBounds& InBounds) const override;
 	ENGINE_API virtual ELightComponentType GetLightType() const override;
 	ENGINE_API virtual FLightSceneProxy* CreateSceneProxy() const override;
+	ENGINE_API virtual void PrecachePSOs() override;
 
 	ENGINE_API virtual float ComputeLightBrightness() const override;
 #if WITH_EDITOR

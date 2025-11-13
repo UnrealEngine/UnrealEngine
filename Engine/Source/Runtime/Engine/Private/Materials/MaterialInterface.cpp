@@ -1678,6 +1678,11 @@ bool UMaterialInterface::IsPostProcessMaterial() const
 	return false;
 }
 
+bool UMaterialInterface::IsLightFunctionMaterial() const
+{
+	return false;
+}
+
 bool UMaterialInterface::GetCastDynamicShadowAsMasked() const
 {
 	return false;

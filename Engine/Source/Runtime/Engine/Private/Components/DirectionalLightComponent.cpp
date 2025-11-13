@@ -1171,7 +1171,11 @@ bool UDirectionalLightComponent::CanEditChange(const FProperty* InProperty) cons
 
 FLightSceneProxy* UDirectionalLightComponent::CreateSceneProxy() const
 {
-	return new FDirectionalLightSceneProxy(this);
+	if (!IsPSOPrecaching())
+	{
+		return new FDirectionalLightSceneProxy(this);
+	}
+	return nullptr;
 }
 
 FVector4 UDirectionalLightComponent::GetLightPosition() const
