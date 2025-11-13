@@ -456,7 +456,7 @@ FSkinWeightVertexBuffer* FSkinWeightProfilesData::GetOverrideBuffer(const FSkinW
 	{	
 		if (bStaticOverridden && ProfileStack != DefaultProfileStack)
 		{
-			UE_LOG(LogSkeletalMesh, Error, TEXT("Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile."));
+			UE_LOG(LogSkeletalMesh, Verbose, TEXT("Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile."));
 		}	
 
 		return nullptr;
