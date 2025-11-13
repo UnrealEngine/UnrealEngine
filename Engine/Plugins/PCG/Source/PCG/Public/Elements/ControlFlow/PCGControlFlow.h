@@ -27,7 +27,7 @@ struct FEnumSelector
 	UPROPERTY(DisplayName="Enum Class", meta=(PCG_NotOverridable))
 	TObjectPtr<UEnum> Class = nullptr;
 
-	UPROPERTY(DisplayName="Enum Value")
+	UPROPERTY(EditAnywhere, DisplayName="Enum Value", Category="Settings")
 	int64 Value = 0;
 
 	UE_API FText GetDisplayName() const;
