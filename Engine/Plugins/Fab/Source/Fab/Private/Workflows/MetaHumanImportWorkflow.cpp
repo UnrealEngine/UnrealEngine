@@ -55,13 +55,15 @@ void FMetaHumanImportWorkflow::OnContentDownloadComplete(const FFabDownloadReque
 	ImportContent(DownloadStats.DownloadedFiles);
 }
 
-void FMetaHumanImportWorkflow::CompleteWorkflow()
-{
-	FAssetUtils::SyncContentBrowserToFolder(ImportLocation, !bIsDragDropWorkflow);
-	IFabWorkflow::CompleteWorkflow();
-}
-
 void FMetaHumanImportWorkflow::ImportContent(const TArray<FString>& ImportFiles)
 {
-	IAssetTools::Get().ImportAssets(ImportFiles, "/Game/Fab/MetaHuman");
+	const TArray<UObject*> ImportedAssets = IAssetTools::Get().ImportAssets(ImportFiles, "/Game/Fab/MetaHuman");
+	if (ImportedAssets.Num())
+	{
+		CompleteWorkflow();
+	}
+	else
+	{
+		CancelWorkflow();
+	}
 }

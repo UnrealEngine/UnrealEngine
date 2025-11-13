@@ -22,8 +22,6 @@ protected:
 	virtual void OnContentDownloadProgress(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats) override;
 	virtual void OnContentDownloadComplete(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats) override;
 
-	virtual void CompleteWorkflow() override;
-
 protected:
 	bool bIsDragDropWorkflow = false;
 
