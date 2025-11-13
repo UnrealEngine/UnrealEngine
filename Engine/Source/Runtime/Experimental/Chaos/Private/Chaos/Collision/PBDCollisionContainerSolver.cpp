@@ -144,8 +144,8 @@ namespace Chaos
 		// The contact point error we are trying to correct in this solver
 		const FVec3f WorldContactDelta = FVec3f(WorldContact0 - WorldContact1);
 		FRealSingle WorldContactDeltaNormal = FVec3f::DotProduct(WorldContactDelta, WorldContactNormal);
-		const FRealSingle WorldContactDeltaTangentU = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentU);
-		const FRealSingle WorldContactDeltaTangentV = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentV);
+		FRealSingle WorldContactDeltaTangentU = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentU);
+		FRealSingle WorldContactDeltaTangentV = FVec3f::DotProduct(WorldContactDelta + WorldFrictionDelta, WorldContactTangentV);
 
 		// The target contact velocity, taking restitution into account
 		FRealSingle WorldContactTargetVelocityNormal = FRealSingle(0);
@@ -155,6 +155,12 @@ namespace Chaos
 			{
 				WorldContactTargetVelocityNormal = -Restitution * ContactVelocityNormal;
 			}
+		}
+
+		if (ManifoldPoint.Flags.bInitialContact)
+		{
+			WorldContactDeltaTangentU = 0;
+			WorldContactDeltaTangentV = 0;
 		}
 
 		// Overlap remaining from the previous frame, estimated from current contact phi and velocity
@@ -309,22 +315,10 @@ namespace Chaos
 		if (SolverSettings.NumPositionFrictionIterations > 0)
 		{
 			PositionStaticFriction = StaticFriction;
-
-			// We have an option to apply dynamic friction in the velocity solver phase for spheres and capsules. 
-			// @todo(chaos): UE5.4: Remove quadratic special case when PBD static friction is enabled
-			const bool bUsePBDDynamicFriction = !Constraint->HasQuadraticShape() || (SolverSettings.NumVelocityFrictionIterations == 0);
-			if (bUsePBDDynamicFriction)
-			{
-				PositionDynamicFriction = DynamicFriction;
-			}
-			else
-			{
-				VelocityDynamicFriction = DynamicFriction;
-			}
+			PositionDynamicFriction = DynamicFriction;
 		}
-		else if (SolverSettings.NumVelocityFrictionIterations > 0)
+		if (SolverSettings.NumVelocityFrictionIterations > 0)
 		{
-			// We have an option to run without static friction and velocity-based dynamic friction (for RBAN)
 			VelocityDynamicFriction = DynamicFriction;
 		}
 

@@ -596,6 +596,11 @@ namespace Chaos
 		{
 			FSolverReal PushOutNormal = FSolverReal(0);
 
+			// How much of this position correction should be momentumless?
+			// In SplitImpulse mode, only residual overlap corrections apply momentum.
+			FSolverReal SplitAlpha = ManifoldPoint.SplitImpulseAlpha;
+			FSolverReal SplitAlphaInv = FSolverReal(1) - ManifoldPoint.SplitImpulseAlpha;
+
 			CalculatePositionCorrectionNormal(
 				Stiffness,
 				ContactDeltaNormal,
@@ -603,7 +608,8 @@ namespace Chaos
 				ManifoldPoint.NetPushOutNormal,
 				PushOutNormal);						// Out
 
-			ManifoldPoint.NetPushOutNormal += PushOutNormal;
+
+			ManifoldPoint.NetPushOutNormal += SplitAlphaInv * PushOutNormal;
 
 			// Update the particle state based on the pushout
 			if (IsDynamic(0))
@@ -611,16 +617,16 @@ namespace Chaos
 				const FSolverVec3 DX0 = (State.InvMs[0] * PushOutNormal) * ManifoldPoint.ContactNormal;
 				const FSolverVec3 DR0 = ManifoldPoint.ContactNormalAngular0 * PushOutNormal;
 				FConstraintSolverBody& Body0 = SolverBody0();
-				if (ManifoldPoint.SplitImpulseAlpha > 0)
+				if (SplitAlpha > 0)
 				{
-					Body0.ApplyPositionCorrectionDelta(ManifoldPoint.SplitImpulseAlpha * DX0);
-					Body0.ApplyRotationCorrectionDelta(ManifoldPoint.SplitImpulseAlpha * DR0);
+					Body0.ApplyPositionCorrectionDelta(SplitAlpha * DX0);
+					Body0.ApplyRotationCorrectionDelta(SplitAlpha * DR0);
 				}
 
-				if (ManifoldPoint.SplitImpulseAlpha < 1)
+				if (SplitAlphaInv > 0)
 				{
-					Body0.ApplyPositionDelta((1.0f - ManifoldPoint.SplitImpulseAlpha) * DX0);
-					Body0.ApplyRotationDelta((1.0f - ManifoldPoint.SplitImpulseAlpha) * DR0);
+					Body0.ApplyPositionDelta(SplitAlphaInv * DX0);
+					Body0.ApplyRotationDelta(SplitAlphaInv * DR0);
 				}
 			}
 			if (IsDynamic(1))
@@ -628,16 +634,16 @@ namespace Chaos
 				const FSolverVec3 DX1 = (State.InvMs[1] * -PushOutNormal) * ManifoldPoint.ContactNormal;
 				const FSolverVec3 DR1 = ManifoldPoint.ContactNormalAngular1 * -PushOutNormal;
 				FConstraintSolverBody& Body1 = SolverBody1();
-				if (ManifoldPoint.SplitImpulseAlpha > 0)
+				if (SplitAlpha > 0)
 				{
-					Body1.ApplyPositionCorrectionDelta(ManifoldPoint.SplitImpulseAlpha * DX1);
-					Body1.ApplyRotationCorrectionDelta(ManifoldPoint.SplitImpulseAlpha * DR1);
+					Body1.ApplyPositionCorrectionDelta(SplitAlpha * DX1);
+					Body1.ApplyRotationCorrectionDelta(SplitAlpha * DR1);
 				}
 
-				if (ManifoldPoint.SplitImpulseAlpha < 1)
+				if (SplitAlphaInv > 0)
 				{
-					Body1.ApplyPositionDelta((1.0f - ManifoldPoint.SplitImpulseAlpha) * DX1);
-					Body1.ApplyRotationDelta((1.0f - ManifoldPoint.SplitImpulseAlpha) * DR1);
+					Body1.ApplyPositionDelta(SplitAlphaInv * DX1);
+					Body1.ApplyRotationDelta(SplitAlphaInv * DR1);
 				}
 			}
 		}
@@ -702,8 +708,7 @@ namespace Chaos
 					const FSolverReal ImpulseTangentScale = MaxImpulseTangent * FMath::InvSqrt(NetImpulseTangentSq);
 					ImpulseTangentU = (NetImpulseTangentU + ImpulseTangentU) * ImpulseTangentScale - NetImpulseTangentU;
 					ImpulseTangentV = (NetImpulseTangentV + ImpulseTangentV) * ImpulseTangentScale - NetImpulseTangentV;
-					// TODO: Should we update the StaticFrictionRatio if we clamp here? This is used to move the
-					// static friction anchors to the edge of the friction cone
+					ManifoldPoint.StaticFrictionRatio = ImpulseTangentScale;
 				}
 
 				ManifoldPoint.NetImpulseTangentU += ImpulseTangentU;
@@ -1012,6 +1017,7 @@ namespace Chaos
 			)
 		{
 			check(State.ManifoldPoints != nullptr);
+			check(PointIndex >= 0);
 			check(PointIndex < State.NumManifoldPoints);
 			check(InSplitImpulseAlpha >= 0.0f);
 			check(InSplitImpulseAlpha <= 1.0f);
@@ -1164,11 +1170,14 @@ namespace Chaos
 					continue;
 				}
 
-				// Solve for normal velocity only for points where we have a position correction
-				// (unless the position solve step is disabled, in which case we assume we want to run the velocity solve)
+				// Solver for normal velocity when...
+				// - we applied a positional impulse
+				// - we skipped the position solve, but not the velocity solve
+				// - we are in split impulse mode and have an overlap
 				const bool bShouldSolveNormalVelocity = 
 					(SolverManifoldPoint.NetPushOutNormal > FSolverReal(0)) 
-					|| !!SolverManifoldPoint.Flags.bDisablePositionSolve;
+					|| !!SolverManifoldPoint.Flags.bDisablePositionSolve
+					|| ((SolverManifoldPoint.SplitImpulseAlpha > 0) && (SolverManifoldPoint.ContactDeltaNormal < 0.0f));
 
 				// Solver for tangential velocity if we have non-zero friction and a position correction
 				// (unless the position solve step is disabled, in which case we assume we want to run the velocity solve)
