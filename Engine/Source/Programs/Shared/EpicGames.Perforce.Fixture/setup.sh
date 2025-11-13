@@ -167,5 +167,37 @@ echo "This is change main.cpp #2 in //Foo/Release" > $CLIENT_ROOT/main.cpp
 echo "This is change release.cpp #1 in //Foo/Release" > $CLIENT_ROOT/release.cpp && p4 add $CLIENT_ROOT/release.cpp
 p4 submit -d "Improvements to //Foo/Release"
 
+# Create a sparse dev stream
+p4 stream -i << EOF
+Stream: //Foo/Main-SparseDev
+Owner:  test.user
+Name:   Main-SparseDev
+Parent: //Foo/Main
+Type:   sparsedev
+Description:
+        Sparse dev stream for //Foo/Main
+
+Options:        allsubmit unlocked notoparent nofromparent mergedown
+ParentView:     inherit
+Paths:
+        share ...
+EOF
+
+# Create a sparse release stream
+p4 stream -i << EOF
+Stream: //Foo/Main-SparseRel
+Owner:  test.user
+Name:   Main-SparseRel
+Parent: //Foo/Release
+Type:   sparserel
+Description:
+        Sparse release stream for //Foo/Main
+
+Options:        allsubmit unlocked notoparent nofromparent mergedown
+ParentView:     inherit
+Paths:
+        share ...
+EOF
+
 # Stop server running in background
 pkill p4d

@@ -315,6 +315,20 @@ public class PerforceFixture
 					// data.txt is excluded in view
 				}),
 		});
+	
+	public StreamFixture StreamFooSparseDev { get; } = new("//Foo/Main-SparseDev", 12,
+		new List<ChangelistFixture>
+		{
+			new(12, "Stream //Foo/Main-SparseDev saved.", // TODO: add action
+				new List<DepotFileFixture>()
+				{
+					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #3\n", 3),
+					new("//Foo/Main/main.h", "main.h", "This is change main.h #2\n", 2),
+					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
+					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
+					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),
+				})
+		});
 
 	public static string CalcMd5(string content)
 	{
