@@ -7,12 +7,12 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementTorusDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementTorusDebug::GetSupportedClass() const
 {
 	return UGizmoElementTorus::StaticClass();
 }
 
-void UGizmoElementTorusDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementTorusDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -20,7 +20,7 @@ void UGizmoElementTorusDebug::DrawHitGeometry(const UGizmoElementBase* InElement
 		return;
 	}
 
-	if (!InElement->GetHittableState() && InElement->GetEnabled())
+	if (!InElement->GetHittableState() || !InElement->GetEnabled())
 	{
 		return;
 	}
@@ -96,13 +96,8 @@ bool UGizmoElementTorusDebug::UpdateRenderState(const UGizmoElementBase* InEleme
 		return false;
 	}
 
-	return UpdateRenderStateInternal(TorusElement, InRenderAPI, InLocalCenter, InOutRenderState);
-}
-
-bool UGizmoElementTorusDebug::UpdateRenderStateInternal(const UGizmoElementTorus* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
-{
-	const FVector LocalCenter = InElement->GetCenter();
+	const FVector LocalCenter = TorusElement->GetCenter();
 
 	constexpr FGizmoElementAccessor Accessor;
-	return Accessor.UpdateRenderState(*const_cast<UGizmoElementTorus*>(InElement), InRenderAPI, LocalCenter, InOutRenderState);
+	return Accessor.UpdateRenderState(*const_cast<UGizmoElementTorus*>(TorusElement), InRenderAPI, LocalCenter, InOutRenderState);
 }

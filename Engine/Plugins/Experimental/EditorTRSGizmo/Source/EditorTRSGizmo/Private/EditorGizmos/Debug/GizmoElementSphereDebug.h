@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "GizmoElementDebugBase.h"
+#include "GizmoDebugBase.h"
 
 #include "GizmoElementSphereDebug.generated.h"
 
@@ -19,10 +19,9 @@ class UGizmoElementSphereDebug
 	GENERATED_BODY()
 
 public:
-	virtual TSubclassOf<UGizmoElementBase> GetSupportedElementClass() const override;
-	virtual void DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor = FLinearColor::Yellow.CopyWithNewOpacity(0.5f)) const override;
-	virtual bool UpdateRenderState(const UGizmoElementBase* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const override;
+	virtual TSubclassOf<UObject> GetSupportedClass() const override;
 
-private:
-	bool UpdateRenderStateInternal(const UGizmoElementSphere* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const;
+protected:
+	virtual void DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor = FLinearColor::Yellow.CopyWithNewOpacity(0.5f)) const override;
+	virtual bool UpdateRenderState(const UGizmoElementBase* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const override;
 };

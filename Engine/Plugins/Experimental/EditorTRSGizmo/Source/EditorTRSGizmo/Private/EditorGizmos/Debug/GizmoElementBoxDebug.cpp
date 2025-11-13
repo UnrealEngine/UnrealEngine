@@ -7,12 +7,12 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementBoxDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementBoxDebug::GetSupportedClass() const
 {
 	return UGizmoElementBox::StaticClass();
 }
 
-void UGizmoElementBoxDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementBoxDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -80,13 +80,8 @@ bool UGizmoElementBoxDebug::UpdateRenderState(const UGizmoElementBase* InElement
 		return false;
 	}
 
-	return UpdateRenderStateInternal(BoxElement, InRenderAPI, InLocalCenter, InOutRenderState);
-}
-
-bool UGizmoElementBoxDebug::UpdateRenderStateInternal(const UGizmoElementBox* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
-{
-	const FVector LocalCenter = InElement->GetCenter();
+	const FVector LocalCenter = BoxElement->GetCenter();
 
 	constexpr FGizmoElementAccessor Accessor;
-	return Accessor.UpdateRenderState(*const_cast<UGizmoElementBox*>(InElement), InRenderAPI, LocalCenter, InOutRenderState);
+	return Accessor.UpdateRenderState(*const_cast<UGizmoElementBox*>(BoxElement), InRenderAPI, LocalCenter, InOutRenderState);
 }

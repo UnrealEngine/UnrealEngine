@@ -49,12 +49,12 @@ namespace UE::Editor::InteractiveToolsFrames::Private
 	}
 }
 
-TSubclassOf<UGizmoElementBase> UGizmoElementCylinderDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementCylinderDebug::GetSupportedClass() const
 {
 	return UGizmoElementCylinder::StaticClass();
 }
 
-void UGizmoElementCylinderDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementCylinderDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -133,13 +133,8 @@ bool UGizmoElementCylinderDebug::UpdateRenderState(const UGizmoElementBase* InEl
 		return false;
 	}
 
-	return UpdateRenderStateInternal(CylinderElement, InRenderAPI, InLocalCenter, InOutRenderState);
-}
-
-bool UGizmoElementCylinderDebug::UpdateRenderStateInternal(const UGizmoElementCylinder* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
-{
-	const FVector LocalCenter = InElement->GetBase();
+	const FVector LocalCenter = CylinderElement->GetBase();
 
 	constexpr FGizmoElementAccessor Accessor;
-	return Accessor.UpdateRenderState(*const_cast<UGizmoElementCylinder*>(InElement), InRenderAPI, LocalCenter, InOutRenderState);
+	return Accessor.UpdateRenderState(*const_cast<UGizmoElementCylinder*>(CylinderElement), InRenderAPI, LocalCenter, InOutRenderState);
 }

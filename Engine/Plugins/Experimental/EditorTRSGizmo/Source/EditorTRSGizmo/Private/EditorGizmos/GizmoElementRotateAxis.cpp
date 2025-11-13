@@ -23,7 +23,7 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 {
 	namespace GizmoElementRotateAxisLocals
 	{
-		constexpr bool bLog = false;
+		constexpr bool bLog = true;
 		
 		FVector2d GetTextOffsetFromCircle(const Geometry::FCircle2d& InCircle, const double InAngleOnCircle, const FBox2d& InTextBox)
 		{
@@ -360,6 +360,76 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 
 			DrawTransform(P1.ToFTransform(), 30.0f);
 			DrawTransform(P2.ToFTransform(), 20.0f);
+
+
+			// Clock
+			{
+				FVector Origin = StartState.RotatedTransform.GetLocation();
+
+				UE::Editor::InteractiveToolsFramework::Private::GetAxisBasis(
+					Axis,
+					Normal,
+					Axis0,
+					Axis1);
+
+				const FVector AxisX = Axis0;
+				const FVector AxisY = Axis1;
+
+				// const double Sign = TransformGizmo->ViewToAlignedSign.X;
+				Normal = StartState.RotatedTransform.TransformVectorNoScale(Normal);
+				Axis0 = StartState.RotatedTransform.TransformVectorNoScale(AxisX);
+				Axis1 = StartState.RotatedTransform.TransformVectorNoScale(AxisY);
+
+				Draw.DrawLine(Origin, Origin + (Normal * 100.0f), FLinearColor::Blue, 0.0f, false);
+				Draw.DrawLine(Origin, Origin - (Normal * 100.0f), FLinearColor::White, 0.0f, false);
+
+				const double RadialSpacingRad = FMath::DegreesToRadians(30.0f);
+				const double Radius = FVector::Distance(StartState.RotatedTransform.GetLocation(), DebugData.HitPointCurrent) * 1.1f;
+
+				const int32 NumSpokePoints = FMath::FloorToInt32(UE_DOUBLE_TWO_PI / RadialSpacingRad) + 1;
+
+				for (int32 SpokeIndex = 0; SpokeIndex < NumSpokePoints; ++SpokeIndex)
+				{
+					const FVector SpokePoint = Origin
+						+ (Axis0 * FMath::Cos(RadialSpacingRad * SpokeIndex)
+						+ Axis1 * FMath::Sin(RadialSpacingRad * SpokeIndex))
+						* Radius;
+
+					Draw.DrawLine(
+						Origin,
+						SpokePoint,
+						FLinearColor::White,
+						0.0f,
+						false);
+				}
+				
+				// Rotating Clock Hand
+				{
+					const double RotationSpeed = 1.0;
+					const double TimeOffset = FPlatformTime::Seconds() * RotationSpeed;
+
+					const FVector SpokePoint = Origin
+						+ (Axis0 * FMath::Cos(RadialSpacingRad  + TimeOffset)
+						+ Axis1 * FMath::Sin(RadialSpacingRad + TimeOffset))
+						* Radius;
+
+					Draw.DrawLine(
+						Origin,
+						SpokePoint,
+						FLinearColor::Red,
+						4.5f,
+						false);
+				}
+
+				Draw.DrawCircle(
+					Origin,
+					Normal,
+					Radius,
+					128,
+					FLinearColor::White,
+					0.0f,
+					false);
+			}
 		}
 
 		Draw.EndFrame();
@@ -875,7 +945,7 @@ void UGizmoElementRotateAxis::FState::Initialize(const FDeltaParameters& InParam
 		UE::GizmoRotationUtil::FRotationDecomposition Decomposition;
 		DecomposeRotations(Transform, RotationContext, Decomposition);
 
-		RotatedTransform.SetRotation(-Decomposition.R[InAxisIndex]);	
+		RotatedTransform.SetRotation(-Decomposition.R[InAxisIndex]);
 	}
 }
 

@@ -7,12 +7,12 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementSphereDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementSphereDebug::GetSupportedClass() const
 {
 	return UGizmoElementSphere::StaticClass();
 }
 
-void UGizmoElementSphereDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementSphereDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -64,13 +64,8 @@ bool UGizmoElementSphereDebug::UpdateRenderState(const UGizmoElementBase* InElem
 		return false;
 	}
 
-	return UpdateRenderStateInternal(SphereElement, InRenderAPI, InLocalCenter, InOutRenderState);
-}
-
-bool UGizmoElementSphereDebug::UpdateRenderStateInternal(const UGizmoElementSphere* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
-{
-	const FVector LocalCenter = InElement->GetCenter();
+	const FVector LocalCenter = SphereElement->GetCenter();
 
 	constexpr FGizmoElementAccessor Accessor;
-	return Accessor.UpdateRenderState(*const_cast<UGizmoElementSphere*>(InElement), InRenderAPI, LocalCenter, InOutRenderState);
+	return Accessor.UpdateRenderState(*const_cast<UGizmoElementSphere*>(SphereElement), InRenderAPI, LocalCenter, InOutRenderState);
 }

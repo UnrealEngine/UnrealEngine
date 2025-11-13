@@ -7,12 +7,12 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementConeDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementConeDebug::GetSupportedClass() const
 {
 	return UGizmoElementCone::StaticClass();
 }
 
-void UGizmoElementConeDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementConeDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -29,6 +29,13 @@ void UGizmoElementConeDebug::DrawHitGeometry(const UGizmoElementBase* InElement,
 	if (!ensure(ConeElement))
 	{
 		return;
+	}
+
+	// @todo: generalize to a "IsGeometryValid"?
+	if (FMath::IsNearlyZero(ConeElement->GetRadius())
+		|| FMath::IsNearlyZero(ConeElement->GetHeight()))
+	{
+		return;	
 	}
 
 	const UMaterialInterface* Mtl = GetMaterial();
@@ -83,13 +90,8 @@ bool UGizmoElementConeDebug::UpdateRenderState(const UGizmoElementBase* InElemen
 		return false;
 	}
 
-	return UpdateRenderStateInternal(ConeElement, InRenderAPI, InLocalCenter, InOutRenderState);
-}
-
-bool UGizmoElementConeDebug::UpdateRenderStateInternal(const UGizmoElementCone* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
-{
-	const FVector LocalCenter = InElement->GetOrigin();
+	const FVector LocalCenter = ConeElement->GetOrigin();
 
 	constexpr FGizmoElementAccessor Accessor;
-	return Accessor.UpdateRenderState(*const_cast<UGizmoElementCone*>(InElement), InRenderAPI, LocalCenter, InOutRenderState);
+	return Accessor.UpdateRenderState(*const_cast<UGizmoElementCone*>(ConeElement), InRenderAPI, LocalCenter, InOutRenderState);
 }

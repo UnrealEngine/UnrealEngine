@@ -5,17 +5,18 @@
 #include "BaseGizmos/GizmoUtil.h"
 #include "EditorGizmos/GizmoRotationUtil.h"
 #include "EditorGizmos/GizmoElementGimbal.h"
-#include "GizmoElementDebugProvider.h"
+#include "GizmoDebugProvider.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementGimbalDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementGimbalDebug::GetSupportedClass() const
 {
 	return UGizmoElementGimbal::StaticClass();
 }
 
-void UGizmoElementGimbalDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementGimbalDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
-		|| !ensure(InElement))
+		|| !ensure(InElement)
+		|| !ensure(InDebugProvider))
 	{
 		return;
 	}
@@ -38,10 +39,10 @@ void UGizmoElementGimbalDebug::DrawHitGeometry(const UGizmoElementBase* InElemen
 	}
 
 	UGizmoElementBase::FRenderTraversalState CurrentRenderState(InRenderState);
-	if (UpdateRenderStateInternal(GimbalElement, InRenderAPI, FVector::ZeroVector, CurrentRenderState))
+	if (Super::UpdateRenderState(GimbalElement, InRenderAPI, FVector::ZeroVector, CurrentRenderState))
 	{
 		using namespace UE::GizmoRotationUtil;
-		
+
 		// decompose rotations
 		FRotationDecomposition Decomposition;
 		DecomposeRotations(CurrentRenderState.LocalToWorldTransform, GimbalElement->RotationContext, Decomposition);
@@ -50,10 +51,10 @@ void UGizmoElementGimbalDebug::DrawHitGeometry(const UGizmoElementBase* InElemen
 		int32 Index = 0;
 		for (const TObjectPtr<UGizmoElementBase>& Element : Accessor.GetSubElements(*InElement))
 		{
-			if (Element && Element->GetEnabled() && Element->GetHittableState())
+			if (Element && Element->GetEnabled() && Element->GetHittableState() && Index < UE_ARRAY_COUNT(Decomposition.R))
 			{
 				CurrentRenderState.LocalToWorldTransform.SetRotation(Decomposition.R[Index++]);
-				InDebugProvider->DrawHitGeometry(Element, InRenderAPI, CurrentRenderState, InColor);
+				InDebugProvider->DrawHitGeometry(FGizmoDebugObjectVariant(TInPlaceType<const UGizmoElementBase*>(), Element), InRenderAPI, CurrentRenderState, InColor);
 			}
 		}
 	}

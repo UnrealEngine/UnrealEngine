@@ -4,12 +4,12 @@
 
 #include "BaseGizmos/GizmoElementBase.h"
 #include "CoreTypes.h"
-#include "GizmoElementDebugBase.h"
+#include "GizmoDebugBase.h"
 #include "UObject/Object.h"
 
 #include "GizmoElementGimbalDebug.generated.h"
 
-class UGizmoElementDebugProvider;
+class UGizmoDebugProvider;
 class UGizmoElementGroupBase;
 class UGizmoViewContext;
 
@@ -23,6 +23,8 @@ class UGizmoElementGimbalDebug
 	GENERATED_BODY()
 
 public:
-	virtual TSubclassOf<UGizmoElementBase> GetSupportedElementClass() const override;
-	virtual void DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor = FLinearColor::Yellow.CopyWithNewOpacity(0.5f)) const override;
+	virtual TSubclassOf<UObject> GetSupportedClass() const override;
+
+protected:
+	virtual void DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor = FLinearColor::Yellow.CopyWithNewOpacity(0.5f)) const override;
 };

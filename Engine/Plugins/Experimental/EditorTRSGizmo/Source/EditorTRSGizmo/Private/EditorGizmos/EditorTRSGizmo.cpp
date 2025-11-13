@@ -17,7 +17,7 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "ContextObjectStore.h"
-#include "Debug/GizmoElementDebugProvider.h"
+#include "Debug/GizmoDebugProvider.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorGizmoElementSharedPrivate.h"
@@ -1121,7 +1121,7 @@ void UEditorTRSGizmo::Setup()
 	SetupOnHoverFunctions();
 	SetupOnClickFunctions();
 
-	DebugProvider = NewObject<UGizmoElementDebugProvider>();
+	DebugProvider = NewObject<UGizmoDebugProvider>();
 	DebugProvider->Setup();
 
 	// @todo: Gizmo element construction will be moved to the UEditorTransformGizmoBuilder to decouple
@@ -1640,834 +1640,175 @@ void UEditorTRSGizmo::UpdateCursor(const EGizmoElementInteractionState InState, 
 
 void UEditorTRSGizmo::DrawDebug(FCanvas* InCanvas, IToolsContextRenderAPI* RenderAPI, const double InPixelToWorldScale)
 {
-	if (!GizmoLocals::DoDebugDraw())
+	if (!GizmoLocals::DoDebugDraw()
+		|| !EnumHasAnyFlags(RenderAPI->GetViewInteractionState(), EViewInteractionState::Focused))
 	{
 		return;
 	}
 
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DrawDebugName);
 
-	using namespace UE::Editor::InteractiveToolsFramework::ToolDataVisualizer;
-	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
-
-	const FGizmoDebugSettings& DebugSettings = GetDefault<UEditorTRSSettings>()->Debug;
-
-	static constexpr float ScreenSpaceHandleRadius = 5.0f;
-
-	const FVector CameraFacingNormal = -RenderAPI->GetSceneView()->GetViewDirection();
-
-	static const FLinearColor ActorStartColor = FLinearColor::Blue.CopyWithNewOpacity(0.5f);
-	static const FLinearColor ActorCurrentColor = FLinearColor(0.0f, 1.0f, 1.0f).CopyWithNewOpacity(0.5f);
-
-	static const FLinearColor InteractionStartColor = FLinearColor::Red.CopyWithNewOpacity(0.5f);
-	static const FLinearColor InteractionCurrentColor = FLinearColor::Yellow.CopyWithNewOpacity(0.5f);
-
-	// If Canvas is valid, PDI is not
-	const bool bHasCanvas = InCanvas != nullptr;
-	if (bHasCanvas)
+	if (DebugProvider && GizmoElementRoot && RenderAPI->GetSceneView())
 	{
-		FIntRect ViewRectI = InCanvas->GetViewRect();
-		FBox2D ViewRect = FBox2D(FVector2D(ViewRectI.Min), FVector2D(ViewRectI.Max));
-		FVector2D ViewSize = ViewRect.Max - ViewRect.Min;
+		const FGizmoDebugSettings& DebugSettings = GetDefault<UEditorTRSSettings>()->Debug;
+		
+		UGizmoElementBase::FRenderTraversalState RenderState;
+		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform());
 
-		constexpr float LabelPadding = 8.0f;
-		constexpr float LabelFontHeight = 20.0f;
-
-		int32 RowCount = 1;
-		if (DebugSettings.bDrawTiming)
+		if (InCanvas)
 		{
-			RowCount += 10;
-		}
+			DebugProvider->DrawCanvas(FGizmoDebugObjectVariant(TInPlaceType<const UInteractiveGizmo*>(), this), InCanvas, RenderAPI, RenderState, DebugSettings);
 
-		auto DrawText = [&ViewSize, InCanvas](const FString& InString, const int32 RowOffset = 0, const FLinearColor& InColor = FLinearColor::Yellow)
-		{
-			FCanvasTextItem TextItem(
-				FVector2D(LabelPadding * 2.0f, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (RowOffset + 1))),
-				FText::FromString(InString),
-				GEngine->GetMediumFont(),
-				InColor);
-
-			TextItem.EnableShadow(FLinearColor::Black, FVector2D(1.0f, 1.0f));
-			TextItem.Draw(InCanvas);
-		};
-
-		auto DrawTimer = [Profiler = Profiler, DrawText](const FName InTimerName, const int32 InRowOffset = 0, const FLinearColor& InColor = FLinearColor::Yellow)
-		{
-			const FString ExecutionTime = Profiler->GetAverageExecutionTimeStr(InTimerName);
-
-			DrawText(FString::Printf(TEXT("%s Avg. Time: %s"),
-				*InTimerName.ToString(),
-				*ExecutionTime), InRowOffset, InColor);
-		};
-
-		constexpr float TextBackgroundBoxWidth = 300.0f;
-		const float TextBackgroundBoxHeight = (LabelFontHeight + LabelPadding) * RowCount + LabelPadding;
-
-		auto DrawSeparator = [ViewSize, InCanvas](const int32 InRowOffset = 0)
-		{
-			FCanvasLineItem LineItem(
-				FVector2D(LabelPadding, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (InRowOffset + 1)) + LabelFontHeight * 0.5f),
-				FVector2D(LabelPadding + TextBackgroundBoxWidth, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (InRowOffset + 1)) + LabelFontHeight * 0.5f));
-			LineItem.SetColor(FLinearColor::White.CopyWithNewOpacity(0.5f));
-			LineItem.LineThickness = 1.0f;
-			LineItem.Draw(InCanvas);
-		};
-
-		FCanvasBorderItem TextBackgroundBox(
-			FVector2D(LabelPadding, ViewSize.Y - TextBackgroundBoxHeight - LabelPadding),
-			GWhiteTexture,
-			GWhiteTexture,
-			nullptr,
-			nullptr,
-			nullptr,
-			nullptr,
-			FVector2D(TextBackgroundBoxWidth, TextBackgroundBoxHeight),
-			FLinearColor::Black.CopyWithNewOpacity(0.3f));
-
-		TextBackgroundBox.BlendMode = SE_BLEND_Translucent;
-		TextBackgroundBox.Draw(InCanvas);
-
-		// Timing
-		if (DebugSettings.bDrawTiming)
-		{
-			int32 RowCounter = 1;
-			DrawTimer(PendingFunctionExecutionName, RowCounter++);
-			DrawTimer(GetActiveTransformName, RowCounter++);
-			DrawSeparator(RowCounter++);
-			DrawTimer(RenderName, RowCounter++);
-			DrawTimer(DrawHUDName, RowCounter++);
-			DrawTimer(DrawDebugName, RowCounter++);
-			DrawSeparator(RowCounter++);
-
-			const FLinearColor ModeTimerColor = FLinearColor::White;
-			const FLinearColor ActiveTimerColor = FLinearColor::Green;
-
-			using FPartSet = FGizmoElementInteraction::FPartSet;
-			using FPartRange = FPartSet::FPartRange;
-			auto GetModeTimerColor = [this, ActiveTimerColor, ModeTimerColor](FPartSet&& InParts)
+			// Timing
+			if (DebugSettings.bDrawTiming)
 			{
-				bool bIsAnyPartActive = false;
-				InParts.ForEachPart([this, &bIsAnyPartActive](ETransformGizmoPartIdentifier PartId)
-				{
-					if (PartId == GetCurrentModeLastHitPart())
-					{
-						bIsAnyPartActive = true;
-					}
-				});
+				using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
 
-				return bIsAnyPartActive ? ActiveTimerColor : ModeTimerColor;
-			};
+				FIntRect ViewRectI = InCanvas->GetViewRect();
+				FBox2D ViewRect = FBox2D(FVector2D(ViewRectI.Min), FVector2D(ViewRectI.Max));
+				FVector2D ViewSize = ViewRect.Max - ViewRect.Min;
 
-			switch (CurrentMode)
-			{
-			case EGizmoTransformMode::Translate:
-				DrawTimer(
-					DragTranslateAxisName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet(FPartRange{
-					ETransformGizmoPartIdentifier::TranslateXAxis,
-					ETransformGizmoPartIdentifier::TranslateZAxis})));
-
-				DrawTimer(
-					DragTranslatePlanarName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet(FPartRange{
-					ETransformGizmoPartIdentifier::TranslateXYPlanar,
-					ETransformGizmoPartIdentifier::TranslateXZPlanar})));
-
-				DrawTimer(
-					DragTranslateUniformName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::TranslateScreenSpace })));
-
-				break;
-
-			case EGizmoTransformMode::Rotate:
-				DrawTimer(
-					DragRotateAxisName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet(FPartRange{
-						ETransformGizmoPartIdentifier::RotateXAxis,
-						ETransformGizmoPartIdentifier::RotateZAxis})));
-
-				DrawTimer(
-					DragRotateArcBallName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::RotateArcball })));
-
-				DrawTimer(
-					DragRotateScreenName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::RotateScreenSpace })));
-
-				break;
-
-			case EGizmoTransformMode::Scale:
-				DrawTimer(
-					DragScaleAxisName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet(FPartRange{
-						ETransformGizmoPartIdentifier::ScaleXAxis,
-						ETransformGizmoPartIdentifier::ScaleZAxis})));
-
-				DrawTimer(
-					DragScalePlanarName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet(FPartRange({
-						ETransformGizmoPartIdentifier::ScaleXYPlanar,
-						ETransformGizmoPartIdentifier::ScaleXZPlanar}))));
-
-				DrawTimer(
-					DragScaleUniformName,
-					RowCounter++,
-					GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::ScaleUniform })));
-	
-				break;
-
-			case EGizmoTransformMode::None:
-			case EGizmoTransformMode::Max:
-			default:
-				break;
-			}
-		}
-
-		if (!DebugData.DebugString.IsEmpty())
-		{
-			DrawText(DebugData.DebugString, 0);
-		}
-
-		if (DebugSettings.bDrawCursor)
-		{
-			// X
-			{
-				FVector2D Start(DebugData.InteractionScreenPos.X, 0.0f);
-				FVector2D End(DebugData.InteractionScreenPos.X, 1.0f * ViewSize.Y);
-
-				FCanvasLineItem LineItem(Start, End);
-				LineItem.SetColor(InteractionCurrentColor);
-				LineItem.LineThickness = 1.0f;
-
-				InCanvas->DrawItem(LineItem);
-			}
-
-			// Y
-			{
-				FVector2D Start(0.0f, DebugData.InteractionScreenPos.Y);
-				FVector2D End(1.0f * ViewSize.X,DebugData.InteractionScreenPos.Y);
-
-				FCanvasLineItem LineItem(Start, End);
-				LineItem.SetColor(InteractionCurrentColor);
-				LineItem.LineThickness = 1.0f;
-
-				InCanvas->DrawItem(LineItem);
-			}
-
-			// Rotation Direction
-			{				
-				FVector2D Start(DebugData.InteractionScreenPos);
-				FVector2D End = DebugData.InteractionScreenPos + DebugData.CursorDirectionSS * 50.0f;
-
-				FCanvasLineItem LineItem(Start, End);
-				LineItem.SetColor(FLinearColor::Red);
-				LineItem.LineThickness = 1.0f;
-
-				InCanvas->DrawItem(LineItem);
-			}
-		}
-
-		switch (CurrentMode)
-		{
-		case EGizmoTransformMode::Translate:
-			break;
-
-		case EGizmoTransformMode::Rotate:
-			{
-				constexpr float Size = 8.0f;
-				FCanvasNGonItem Pt1(DebugData.Test2D1, FVector2D::One() * Size, 5, FLinearColor::White);
-				FCanvasNGonItem Pt2(DebugData.Test2D2, FVector2D::One() * Size, 5, FLinearColor::Red);
-				FCanvasNGonItem Pt3(DebugData.Test2D3, FVector2D::One() * Size, 5, FLinearColor::Green);
+				constexpr float LabelPadding = 8.0f;
+				constexpr float LabelFontHeight = 20.0f;
 				
-				Pt1.Draw(InCanvas);
-				Pt2.Draw(InCanvas);
-				Pt3.Draw(InCanvas);
-			}
-			break;
-
-		case EGizmoTransformMode::Scale:
-		{
-			FVector BidirectionStartPoint;
-			FVector BidirectionEndPoint;
-
-			if (DebugSettings.bDrawCursorRay || DebugSettings.bDrawInputDelta)
-			{
-				// FCanvasNGonItem Item(DebugData.Test2, FVector2D::One() * 10.0f, 32, FLinearColor::Red);
-				// Item.Draw(InCanvas);
-				
-				constexpr double AxisLength = 500.0;
-				const bool bDraw = DebugSettings.bDrawCursorRay;
-
-				FVector2D Start =
-					Interaction.ScaleInteraction.DistanceSource == EGizmoElementScaleDistanceSource::FromStart
-					? InteractionPlanarStartPoint2D
-					: InteractionScreenObjectPos2D;
-
-				Start += InteractionScreenAxisDirection * (InteractionReferencePointOffsetDistance * InteractionStartSign);
-
-				FVector2D End = Start + (InteractionScreenAxisDirection * AxisLength);
-
-				if (bDraw)
+				auto DrawText = [&ViewSize, InCanvas](const FString& InString, const int32 RowOffset = 0, const FLinearColor& InColor = FLinearColor::Yellow)
 				{
-					FCanvasLineItem LineItem(Start, End);
-					LineItem.SetColor(InteractionStartColor);
+					FCanvasTextItem TextItem(
+						FVector2D(LabelPadding * 2.0f, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (RowOffset + 1))),
+						FText::FromString(InString),
+						GEngine->GetMediumFont(),
+						InColor);
+
+					TextItem.EnableShadow(FLinearColor::Black, FVector2D(1.0f, 1.0f));
+					TextItem.Draw(InCanvas);
+				};
+
+				auto DrawTimer = [Profiler = Profiler, DrawText](const FName InTimerName, const int32 InRowOffset = 0, const FLinearColor& InColor = FLinearColor::Yellow)
+				{
+					const FString ExecutionTime = Profiler->GetAverageExecutionTimeStr(InTimerName);
+
+					DrawText(FString::Printf(TEXT("%s Avg. Time: %s"),
+						*InTimerName.ToString(),
+						*ExecutionTime), InRowOffset, InColor);
+				};
+
+				constexpr float TextBackgroundBoxWidth = 300.0f;
+
+				auto DrawSeparator = [ViewSize, InCanvas](const int32 InRowOffset = 0)
+				{
+					FCanvasLineItem LineItem(
+						FVector2D(LabelPadding, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (InRowOffset + 1)) + LabelFontHeight * 0.5f),
+						FVector2D(LabelPadding + TextBackgroundBoxWidth, ViewSize.Y - ((LabelPadding + LabelFontHeight) * (InRowOffset + 1)) + LabelFontHeight * 0.5f));
+					LineItem.SetColor(FLinearColor::White.CopyWithNewOpacity(0.5f));
 					LineItem.LineThickness = 1.0f;
+					LineItem.Draw(InCanvas);
+				};
 
-					InCanvas->DrawItem(LineItem);
-				}
+				int32 RowCounter = 1;
+				DrawTimer(PendingFunctionExecutionName, RowCounter++);
+				DrawTimer(GetActiveTransformName, RowCounter++);
+				DrawSeparator(RowCounter++);
+				DrawTimer(RenderName, RowCounter++);
+				DrawTimer(DrawHUDName, RowCounter++);
+				DrawTimer(DrawDebugName, RowCounter++);
+				DrawSeparator(RowCounter++);
 
-				// Binormal
-				const FVector2D Bidirection(-InteractionScreenAxisDirection.Y, InteractionScreenAxisDirection.X);
-				End = Start + (Bidirection * AxisLength);
-				Start -= (Bidirection * AxisLength);
+				const FLinearColor ModeTimerColor = FLinearColor::White;
+				const FLinearColor ActiveTimerColor = FLinearColor::Green;
 
-				BidirectionStartPoint = FVector(Start, 0.0);
-				BidirectionEndPoint = FVector(End, 0.0);
-
-				if (bDraw)
+				using FPartSet = FGizmoElementInteraction::FPartSet;
+				using FPartRange = FPartSet::FPartRange;
+				auto GetModeTimerColor = [this, ActiveTimerColor, ModeTimerColor](FPartSet&& InParts)
 				{
-					FCanvasLineItem LineItem = FCanvasLineItem(Start, End);
-					LineItem.SetColor(InteractionCurrentColor);
-					LineItem.LineThickness = 1.5f;
-
-					InCanvas->DrawItem(LineItem);
-				}
-			}
-
-			if (DebugSettings.bDrawInputDelta)
-			{
-				const FVector ScreenPos3D = FVector(InteractionScreenCurrPos, 0.0);
-
-				if (Interaction.ScaleInteraction.DistanceType == EGizmoElementScaleDistanceType::Directional)
-				{
-					const FVector MirrorLineDirection = (BidirectionEndPoint - BidirectionStartPoint).GetSafeNormal();
-					if (!MirrorLineDirection.IsNearlyZero())
+					bool bIsAnyPartActive = false;
+					InParts.ForEachPart([this, &bIsAnyPartActive](ETransformGizmoPartIdentifier PartId)
 					{
-						FVector NearestPoint;
-						float DistanceToNearestPoint;
-						GizmoMath::NearestPointOnLine(BidirectionStartPoint, MirrorLineDirection, ScreenPos3D, NearestPoint, DistanceToNearestPoint);
-
-						FVector2D NearestPoint2D = FVector2D(NearestPoint.X, NearestPoint.Y);
-
-						FCanvasDashedLineItem LineItem(NearestPoint2D, InteractionScreenCurrPos);
-						LineItem.SetColor(InteractionStartColor);
-						LineItem.LineThickness = 1.5f;
-						LineItem.DashLength = 3.0f;
-						LineItem.DashGap = 3.0f;
-
-						InCanvas->DrawItem(LineItem);
-					}
-				}
-				else
-				{
-					FCanvasDashedLineItem LineItem(InteractionScreenObjectPos2D, InteractionScreenCurrPos);
-					LineItem.SetColor(InteractionStartColor);
-					LineItem.LineThickness = 1.5f;
-					LineItem.DashLength = 3.0f;
-					LineItem.DashGap = 3.0f;
-
-					InCanvas->DrawItem(LineItem);
-				}
-			}
-		}
-		break;
-
-		case EGizmoTransformMode::Max:
-		case EGizmoTransformMode::None:
-		default:
-			break;
-		}
-	}
-	else if (RenderAPI)
-	{
-		DebugData.TransformCurrent = CurrentTransform;
-
-		if (DebugProvider && GizmoElementRoot && RenderAPI->GetSceneView())
-		{
-			UGizmoElementBase::FRenderTraversalState RenderState;
-			RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform());
-
-			DebugProvider->Draw(GizmoElementRoot, RenderAPI, RenderState, DebugSettings);
-		}
-
-		const uint32 HitPart = static_cast<uint32>(LastHitPart);
-		ETransformGizmoPartIdentifier ModeHitPartId = GetCurrentModeLastHitPart();
-
-		switch (CurrentMode)
-		{
-			case EGizmoTransformMode::Translate:
-			{
-				if (TranslateGroupElement)
-				{
-					TranslateGroupElement->DrawDebug(RenderAPI, DebugSettings, HitPart);
-				}
-			}
-			break;
-
-		case EGizmoTransformMode::Rotate:
-			{
-				if (RotateAxisSetElement)
-				{
-					RotateAxisSetElement->DrawDebug(RenderAPI, DebugSettings, HitPart);
-				}
-
-				if (RotateGimbalElement && bGimbalRotationMode)
-				{
-					RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::X)->DrawDebug(RenderAPI, DebugSettings);
-					RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::Y)->DrawDebug(RenderAPI, DebugSettings);
-					RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::Z)->DrawDebug(RenderAPI, DebugSettings);
-				}
-
-				if (RotateScreenSpaceElement2 && ModeHitPartId == ETransformGizmoPartIdentifier::RotateScreenSpace)
-				{
-					RotateScreenSpaceElement2->DrawDebug(RenderAPI, DebugSettings);
-				}
-			}
-			break;
-
-		case EGizmoTransformMode::Scale:
-			{
-				if (ScaleGroupElement)
-				{
-					ScaleGroupElement->DrawDebug(RenderAPI, DebugSettings, HitPart);
-				}
-			}
-			break;
-
-		case EGizmoTransformMode::Max:
-		case EGizmoTransformMode::None:
-		default:
-			break;
-		}
-
-		// Draw.DrawGrid(
-		// 	InteractionPlanarOrigin,
-		// 	InteractionPlanarNormal,
-		// 	FVector::OneVector * 100,
-		// 	FLinearColor::Gray,
-		// 	1, false);
-
-		FToolDataVisualizer Draw;
-		Draw.BeginFrame(RenderAPI);
-		Draw.bDepthTested = false;
-		Draw.PointSize = 8.0f;
-
-		// Homography Matrix
-		if (false)
-		{
-			const double Length = 100.0;
-			const FVector PlanePointBottomLeft = AlignedInteractionPlane.Origin;
-			const FVector PlanePointBottomRight = AlignedInteractionPlane.Origin + AlignedInteractionPlane.GetAxis(1) * Length;
-			const FVector PlanePointTopLeft = AlignedInteractionPlane.Origin + AlignedInteractionPlane.GetAxis(2) * Length;
-			const FVector PlanePointTopRight = AlignedInteractionPlane.Origin + AlignedInteractionPlane.GetAxis(1) * Length + AlignedInteractionPlane.GetAxis(2) * Length;
-
-			Draw.DrawPoint(PlanePointBottomLeft, FLinearColor::White);
-			Draw.DrawPoint(PlanePointTopLeft, FLinearColor::Red);
-			Draw.DrawPoint(PlanePointTopRight, FLinearColor::Green);
-			Draw.DrawPoint(PlanePointBottomRight, FLinearColor::Blue);
-		}
-
-		if (DebugSettings.bDrawCursorRay)
-		{
-			//Draw.DrawPoint(DebugData.InteractionRay.Origin + DebugData.InteractionRay.Direction * 100.0f, InteractionCurrentColor, 8.0f, false);
-		}
-
-		auto DrawAxis = [&](const FVector& InDirection, const FLinearColor& InColor)
-		{
-			Draw.DrawDirectionalArrow(
-				InteractionPlanarOrigin,
-				InteractionPlanarOrigin + (InDirection * 100),
-				InDirection,
-				InColor,
-				25.0f,
-				0.0f,
-				false);
-		};
-
-		// Can be used to scale other visualizations to encompass the cursor
-		const double OriginCursorDistance = FVector::Distance(InteractionPlanarOrigin, InteractionPlanarCurrPoint);
-
-		// Screen Plane
-		if (DebugSettings.bDrawScreenPlane)
-		{
-			FVector Normal = ScreenPlane.GetAxis(0);
-			FVector Side = ScreenPlane.GetAxis(1);
-			FVector Up = ScreenPlane.GetAxis(2);
-			
-			// Plane Normal
-			DrawAxis(Normal, FLinearColor::Red);
-
-			// Plane Side
-			DrawAxis(Side, FLinearColor::Green);
-
-			// Plane Up
-			DrawAxis(Up, FLinearColor::Blue);
-
-			Draw.DrawGrid(
-				InteractionPlanarOrigin,
-				Normal,
-				Side,
-				Up,
-				FVector::OneVector * 2.5 * OriginCursorDistance,
-				FLinearColor::Green,
-				1, false);
-		}
-
-		// Interaction Plane
-		if (DebugSettings.bDrawInteractionPlane)
-		{
-			// Plane Normal
-			DrawAxis(InteractionPlanarNormal, FLinearColor::Red);
-
-			// Plane Side
-			DrawAxis(InteractionPlanarAxisX, FLinearColor::Green);
-
-			// Plane Up
-			DrawAxis(InteractionPlanarAxisY, FLinearColor::Blue);
-
-			Draw.DrawGrid(
-				InteractionPlanarOrigin,
-				InteractionPlanarNormal,
-				InteractionPlanarAxisX,
-				InteractionPlanarAxisY,
-				FVector::OneVector * 2.5 * OriginCursorDistance,
-				Style.InteractColor,
-				1, false);
-		}
-
-		// Aligned Interaction Plane
-		if (DebugSettings.bDrawAlignedInteractionPlane)
-		{
-			FVector Normal = AlignedInteractionPlane.GetAxis(0);
-			FVector Side = AlignedInteractionPlane.GetAxis(1);
-			FVector Up = AlignedInteractionPlane.GetAxis(2);
-
-			// Plane Normal
-			DrawAxis(Normal, FLinearColor::Red);
-
-			// Plane Side
-			DrawAxis(Side, FLinearColor::Green);
-
-			// Plane Up
-			DrawAxis(Up, FLinearColor::Blue);
-
-			Draw.DrawGrid(
-				InteractionPlanarOrigin,
-				Normal,
-				Side,
-				Up,
-				FVector::OneVector * 2.5 * OriginCursorDistance,
-				FLinearColor::Gray,
-				1, false);
-		}
-
-		// Current Transform
-		if (DebugSettings.bDrawLocalTransform)
-		{
-			DrawAxis(CurrentTransform.GetUnitAxis(EAxis::X), FLinearColor::Red);
-			DrawAxis(CurrentTransform.GetUnitAxis(EAxis::Y), FLinearColor::Green);
-			DrawAxis(CurrentTransform.GetUnitAxis(EAxis::Z), FLinearColor::Blue);
-		}
-
-		// Element Transform
-		if (false)
-		{
-			DrawAxis(AlignedInteractionPlane.GetAxis(0), FLinearColor::Red);
-			DrawAxis(AlignedInteractionPlane.GetAxis(1), FLinearColor::Green);
-			DrawAxis(AlignedInteractionPlane.GetAxis(2), FLinearColor::Blue);
-		}
-
-		// Cursor
-		if (DebugSettings.bDrawCursor)
-		{
-			Draw.DrawPoint(DebugData.Test3, FLinearColor::Blue, 8.0f, false);
-		}
-
-		// Cursor
-		if (DebugSettings.bDrawCursorRay)
-		{
-			Draw.DrawPoint(InteractionPlanarCurrPoint, InteractionCurrentColor, 8.0f, false);
-			Draw.DrawCircle(DebugData.InteractionStart.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionStartColor, 0.0f, false);
-			// Draw.DrawCircle(InteractionStartOvershoot, CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionStartColor, 0.0f, false);
-			// Draw.DrawCircle(DebugData.InteractionCurrent.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionCurrentColor, 0.0f, false);
-		}
-
-		switch (CurrentMode)
-		{
-			case EGizmoTransformMode::Translate:
-			{
-				// Cursor
-				if (DebugSettings.bDrawCursor)
-				{
-					Draw.DrawCircle(DebugData.InteractionStart.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionStartColor, 0.0f, false);
-                	Draw.DrawCircle(DebugData.InteractionCurrent.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionCurrentColor, 0.0f, false);
-                	Draw.DrawLine(DebugData.InteractionStart.GetLocation(), DebugData.InteractionCurrent.GetLocation(), InteractionCurrentColor, 0.0f, false);		
-				}
-
-				// Actual Object
-				if (DebugSettings.bDrawInputDelta)
-				{
-					Draw.DrawCircle(DebugData.TransformStart.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, ActorStartColor, 0.0f, false);
-					Draw.DrawCircle(DebugData.TransformCurrent.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, ActorCurrentColor, 0.0f, false);
-					Draw.DrawLine(DebugData.TransformStart.GetLocation(), DebugData.TransformCurrent.GetLocation(), ActorCurrentColor, 0.0f, false);
-				}
-
-				// Snapping
-				if (DebugSettings.bDrawSnapping)
-				{
-					const FToolContextSnappingConfiguration SnappingSettings = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-					if (SnappingSettings.bEnablePositionGridSnapping)
-					{
-						FVector Normal = InteractionPlanarNormal;
-						FVector Side = InteractionPlanarAxisX;
-						FVector Up = InteractionPlanarAxisY;
-
-						if (GetCurrentPartCoordinateSystem() == EToolContextCoordinateSystem::Screen)
+						if (PartId == GetCurrentModeLastHitPart())
 						{
-							Normal = -GizmoViewContext->GetViewDirection();
-							Side = GizmoViewContext->GetViewRight();
-							Up = GizmoViewContext->GetViewUp();
+							bIsAnyPartActive = true;
 						}
+					});
 
-						constexpr int32 GridDivisions = 16; // matches FToolDataVisualizer
-						const FVector GridSize = SnappingSettings.PositionGridDimensions * GridDivisions;
+					return bIsAnyPartActive ? ActiveTimerColor : ModeTimerColor;
+				};
 
-						Draw.DrawGrid(
-							InteractionPlanarOrigin,
-							Normal,
-							Up,
-							Side,
-							GridSize,
-							FLinearColor::White,
-							1,
-							false);
-					}
+				switch (CurrentMode)
+				{
+				case EGizmoTransformMode::Translate:
+					DrawTimer(
+						DragTranslateAxisName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet(FPartRange{
+						ETransformGizmoPartIdentifier::TranslateXAxis,
+						ETransformGizmoPartIdentifier::TranslateZAxis})));
+
+					DrawTimer(
+						DragTranslatePlanarName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet(FPartRange{
+						ETransformGizmoPartIdentifier::TranslateXYPlanar,
+						ETransformGizmoPartIdentifier::TranslateXZPlanar})));
+
+					DrawTimer(
+						DragTranslateUniformName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::TranslateScreenSpace })));
+
+					break;
+
+				case EGizmoTransformMode::Rotate:
+					DrawTimer(
+						DragRotateAxisName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet(FPartRange{
+							ETransformGizmoPartIdentifier::RotateXAxis,
+							ETransformGizmoPartIdentifier::RotateZAxis})));
+
+					DrawTimer(
+						DragRotateArcBallName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::RotateArcball })));
+
+					DrawTimer(
+						DragRotateScreenName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::RotateScreenSpace })));
+
+					break;
+
+				case EGizmoTransformMode::Scale:
+					DrawTimer(
+						DragScaleAxisName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet(FPartRange{
+							ETransformGizmoPartIdentifier::ScaleXAxis,
+							ETransformGizmoPartIdentifier::ScaleZAxis})));
+
+					DrawTimer(
+						DragScalePlanarName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet(FPartRange({
+							ETransformGizmoPartIdentifier::ScaleXYPlanar,
+							ETransformGizmoPartIdentifier::ScaleXZPlanar}))));
+
+					DrawTimer(
+						DragScaleUniformName,
+						RowCounter++,
+						GetModeTimerColor(FPartSet({ ETransformGizmoPartIdentifier::ScaleUniform })));
+
+					break;
+
+				case EGizmoTransformMode::None:
+				case EGizmoTransformMode::Max:
+				default:
+					break;
 				}
 			}
-			break;
-
-			case EGizmoTransformMode::Rotate:
-			{
-				// // Rotate mode displays as arcs, etc.
-				const float InteractionRadius = static_cast<float>(DebugData.InteractionRadius);
-				float ArcAngleMin = static_cast<float>(FMath::RadiansToDegrees(DebugData.InteractionAngleStart));
-				float ArcAngleMax = static_cast<float>(FMath::RadiansToDegrees(DebugData.InteractionAngleCurrent));
-				
-				FVector StartNormal = (DebugData.InteractionStart.GetLocation() - DebugData.TransformStart.GetLocation()).GetSafeNormal();
-				FVector InteractionStartOvershoot = DebugData.TransformStart.GetLocation() + (StartNormal * InteractionRadius);
-
-				if (DebugSettings.bDrawInputCorrespondence && LastHitPart != ETransformGizmoPartIdentifier::RotateArcball)
-				{
-					const double RadialSpacingRad = FMath::DegreesToRadians(30.0f);
-					const double Radius = OriginCursorDistance * 1.1f;
-
-					const int32 NumSpokePoints = FMath::FloorToInt32(UE_DOUBLE_TWO_PI / RadialSpacingRad) + 1;
-
-					TArray<FVector> SpokePoints;
-					SpokePoints.Reserve(NumSpokePoints);
-
-					for (int32 SpokeIndex = 0; SpokeIndex < NumSpokePoints; ++SpokeIndex)
-					{
-						const FVector SpokePoint = InteractionPlanarOrigin
-							+ (InteractionPlanarAxisX * FMath::Cos(RadialSpacingRad * SpokeIndex)
-							+ InteractionPlanarAxisY * FMath::Sin(RadialSpacingRad * SpokeIndex))
-							* Radius;
-
-						Draw.DrawLine(
-							InteractionPlanarOrigin,
-							SpokePoint,
-							FLinearColor::White,
-							0.0f,
-							false);
-					}
-
-					Draw.DrawCircle(
-						InteractionPlanarOrigin,
-						InteractionPlanarNormal,
-						Radius,
-						128,
-						FLinearColor::White,
-						0.0f,
-						false);
-				}
-
-				// Angle
-				if (DebugSettings.bDrawLocalTransform)
-				{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
-					UE::Geometry::FFrame3d PlaneFrame(InteractionPlanarOrigin, InteractionPlanarNormal, InteractionPlanarAxisX, InteractionPlanarAxisY);
-					
-					float X = FMath::Cos(InteractionCurrAngle);
-					float Y = FMath::Sin(InteractionCurrAngle);
-					FVector What = FVector(0.0f, X, Y);
-
-					Draw.DrawLine(DebugData.TransformStart.GetLocation(), DebugData.TransformStart.GetLocation() + (What * 100.0f), InteractionCurrentColor, 0.0f, false);
-				}
-
-				// Snapping
-				if (DebugSettings.bDrawSnapping)
-				{
-					const FToolContextSnappingConfiguration SnappingSettings = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-					if (SnappingSettings.bEnableRotationGridSnapping)
-					{
-						FVector Normal = InteractionPlanarNormal;
-						FVector Side = InteractionPlanarAxisX;
-						FVector Up = InteractionPlanarAxisY;
-
-						if (GetCurrentPartCoordinateSystem() == EToolContextCoordinateSystem::Screen)
-						{
-							Normal = -GizmoViewContext->GetViewDirection();
-							Side = GizmoViewContext->GetViewRight();
-							Up = GizmoViewContext->GetViewUp();
-						}
-
-						const double StartAngleRad = InteractionStartAngle;
-						const double RadialSpacingRad = FMath::DegreesToRadians(SnappingSettings.RotationGridAngles.Pitch);
-						const double Radius = InPixelToWorldScale * Style.RotateStyle.AxisStyle.Radius * Style.RotateStyle.AxisStyle.RadiusMultiplier * GetSizeCoefficient();;
-
-						const int32 NumSpokePoints = FMath::FloorToInt32(UE_DOUBLE_TWO_PI / RadialSpacingRad) + 1;
-
-						TArray<FVector> SpokePoints;
-						SpokePoints.Reserve(NumSpokePoints);
-
-						for (int32 SpokeIndex = 0; SpokeIndex < NumSpokePoints; ++SpokeIndex)
-						{
-							const FVector SpokeOffset =
-								(Side * FMath::Cos(StartAngleRad + (RadialSpacingRad * SpokeIndex))
-								+ Up * FMath::Sin(StartAngleRad + (RadialSpacingRad * SpokeIndex)));
-
-							const FVector SpokeStartPoint = InteractionPlanarOrigin + (SpokeOffset * Radius * 0.75f);
-							const FVector SpokeEndPoint = InteractionPlanarOrigin + SpokeOffset * Radius;
-
-							Draw.DrawLine(
-								SpokeStartPoint,
-								SpokeEndPoint,
-								FLinearColor::White,
-								0.0f,
-								false);
-						}
-					}
-				}
-			}
-			break;
-
-			case EGizmoTransformMode::Scale:
-			{
-				const FVector TransformStartLocation = DebugData.TransformStart.GetLocation();
-					
-				// const float InteractionRadius = static_cast<float>(FVector::Distance(TransformStartLocation, DebugData.InteractionCurrent.GetLocation()));
-				const float InteractionRadius = static_cast<float>(FVector::Distance(TransformStartLocation, DebugData.InteractionCurrent.GetLocation()));
-
-				const double StartRadius = FMath::Max(
-				UE_DOUBLE_KINDA_SMALL_NUMBER,
-				FVector::Distance(InteractionPlanarStartPoint, InteractionPlanarOrigin));
-
-				const double CurrentRadius = FMath::Max(
-					UE_DOUBLE_KINDA_SMALL_NUMBER,
-					FVector::Distance(InteractionPlanarCurrPoint, InteractionPlanarOrigin));
-
-				FVector StartNormal = (DebugData.InteractionStart.GetLocation() - TransformStartLocation).GetSafeNormal();
-				FVector InteractionStartOvershoot = TransformStartLocation + (StartNormal * InteractionRadius);
-
-				// Draw.DrawLine(TransformStartLocation, )
-
-				// Cursor
-				if (DebugSettings.bDrawCursor)
-				{
-					Draw.DrawCircle(DebugData.InteractionStart.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionStartColor, 0.0f, false);
-					// Draw.DrawCircle(InteractionStartOvershoot, CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionStartColor, 0.0f, false);
-					Draw.DrawCircle(DebugData.InteractionCurrent.GetLocation(), CameraFacingNormal, ScreenSpaceHandleRadius, 16, InteractionCurrentColor, 0.0f, false);
-
-					Draw.DrawPoint(DebugData.Test, FLinearColor::Green, 40.0f, false);
-				}
-
-				if (DebugSettings.bDrawInputDelta)
-				{
-					// Draw.DrawDashedCircle()
-					Draw.DrawCircle(TransformStartLocation, DebugData.InteractionPlaneNormal, StartRadius, 128, InteractionStartColor, 0.0f, false);
-					Draw.DrawCircle(TransformStartLocation, DebugData.InteractionPlaneNormal, CurrentRadius, 128, InteractionCurrentColor, 0.0f, false);
-
-					// Draw.DrawLine(TransformStartLocation, TransformStartLocation + (DebugData.Test * StartRadius), InteractionStartColor, 4.0f, false);
-
-					// Draw.DrawLine(DebugData.ReferencePoint, InteractionPlanarCurrPoint, FLinearColor::Green, 4.0f, false);
-					Draw.DrawLine(TransformStartLocation, TransformStartLocation + (InteractionBidirection * StartRadius), FLinearColor::Green, 2.0f, false);
-
-					if (Interaction.ScaleInteraction.DistanceType == EGizmoElementScaleDistanceType::Directional)
-					{
-						// GizmoMath::NearestPointOnLine(TransformStartLocation)
-						// Draw.DrawDirectionalArrow(TransformStartLocation, DebugData.InteractionCurrent.GetLocation(), CameraFacingNormal, InteractionCurrentColor, 24.0f, 0.0f, false);
-						// Draw.DrawCircle(TransformStartLocation, DebugData.InteractionPlaneNormal, InteractionRadius, 128, InteractionCurrentColor, 0.0f, false);
-					}
-					else
-					{
-						// Draw.DrawCircle(TransformStartLocation, DebugData.InteractionPlaneNormal, InteractionRadius * 2.0f, 128, InteractionCurrentColor, 0.0f, false);
-					}
-
-					// Draw.DrawLine(TransformStartLocation, DebugData.InteractionCurrent.GetLocation(), InteractionStartColor.CopyWithNewOpacity(0.5f), 0.0f, false);
-					// Draw.DrawDirectionalArrow(TransformStartLocation, DebugData.InteractionCurrent.GetLocation(), CameraFacingNormal, InteractionCurrentColor, 24.0f, 0.0f, false);
-				}
-
-				if (DebugSettings.bDrawInputCorrespondence)
-				{
-					// Draw 50%, 200% radius
-					Draw.DrawCircle(TransformStartLocation, DebugData.InteractionPlaneNormal, StartRadius * 0.5f, 128, FLinearColor::White, 0.0f, false);
-					Draw.DrawCircle(TransformStartLocation, DebugData.InteractionPlaneNormal, CurrentRadius * 2.0f, 128, FLinearColor::White, 0.0f, false);
-
-					Draw.DrawPoint(InteractionPlanarStartPoint, FLinearColor::Blue, 20.0f, false);
-					Draw.DrawPoint(DebugData.ReferencePoint, FLinearColor::Green, 20.0f, false);
-				}
-
-				// Snapping
-				if (DebugSettings.bDrawSnapping)
-				{
-					const FToolContextSnappingConfiguration SnappingSettings = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-					if (SnappingSettings.bEnablePositionGridSnapping)
-					{
-						FVector Normal = InteractionPlanarNormal;
-						FVector Side = InteractionPlanarAxisX;
-						FVector Up = InteractionPlanarAxisY;
-
-						if (GetCurrentPartCoordinateSystem() == EToolContextCoordinateSystem::Screen)
-						{
-							Normal = -GizmoViewContext->GetViewDirection();
-							Side = GizmoViewContext->GetViewRight();
-							Up = GizmoViewContext->GetViewUp();
-						}
-
-						constexpr int32 GridDivisions = 16; // matches FToolDataVisualizer
-						const FVector ObjectSize = StartTransform.GetScale3D();
-						const float NormalizeLength = InteractionDeltaDivisor;
-						const float GizmoSize = InPixelToWorldScale;
-						const FVector GridSize = GizmoSize * NormalizeLength * ObjectSize * SnappingSettings.ScaleGridSize * GridDivisions;
-
-						Draw.DrawGrid(
-							InteractionPlanarStartPoint,
-							Normal,
-							Up,
-							Side,
-							GridSize,
-							FLinearColor::White,
-							1,
-							false);
-					}
-				}
-			}
-			break;
-
-			case EGizmoTransformMode::Max:
-			case EGizmoTransformMode::None:
-			default:
-				break;
 		}
-
-		Draw.EndFrame();
+		else
+		{
+			DebugProvider->Draw(FGizmoDebugObjectVariant(TInPlaceType<const UInteractiveGizmo*>(), this), RenderAPI, RenderState, DebugSettings);	
+		}
 	}
 }
 
@@ -5307,6 +4648,15 @@ void UEditorTRSGizmo::OnSelectionChanged(const UTypedElementSelectionSet* InElem
 		if (InElementSelectionSet->GetNumSelectedElements() == 0)
 		{
 			OnTerminateSingleClickAndDragSequence();
+		}
+
+		// Update Debug
+		if (GizmoLocals::DoDebugDraw())
+		{
+			DebugData.TransformStart.SetLocation(InteractionPlanarOrigin);
+			DebugData.InteractionStart.SetLocation(InteractionPlanarStartPoint);
+			DebugData.InteractionCurrent.SetLocation(InteractionPlanarStartPoint);
+			DebugData.InteractionPlaneNormal = InteractionPlanarNormal;
 		}
 	}
 }

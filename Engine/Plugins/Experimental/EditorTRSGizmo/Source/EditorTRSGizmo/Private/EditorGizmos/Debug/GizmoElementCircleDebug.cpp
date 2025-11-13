@@ -7,12 +7,12 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementCircleDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementCircleDebug::GetSupportedClass() const
 {
 	return UGizmoElementCircle::StaticClass();
 }
 
-void UGizmoElementCircleDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementCircleDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -102,13 +102,8 @@ bool UGizmoElementCircleDebug::UpdateRenderState(const UGizmoElementBase* InElem
 		return false;
 	}
 
-	return UpdateRenderStateInternal(CircleElement, InRenderAPI, InLocalCenter, InOutRenderState);
-}
-
-bool UGizmoElementCircleDebug::UpdateRenderStateInternal(const UGizmoElementCircle* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
-{
-	const FVector LocalCenter = InElement->GetCenter();
+	const FVector LocalCenter = CircleElement->GetCenter();
 
 	constexpr FGizmoElementAccessor Accessor;
-	return Accessor.UpdateRenderState(*const_cast<UGizmoElementCircle*>(InElement), InRenderAPI, LocalCenter, InOutRenderState);
+	return Accessor.UpdateRenderState(*const_cast<UGizmoElementCircle*>(CircleElement), InRenderAPI, LocalCenter, InOutRenderState);
 }

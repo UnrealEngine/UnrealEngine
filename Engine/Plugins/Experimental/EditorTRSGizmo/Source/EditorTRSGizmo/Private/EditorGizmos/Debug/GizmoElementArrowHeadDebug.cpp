@@ -4,13 +4,13 @@
 
 #include "BaseGizmos/GizmoElementArrowHead.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementArrowHeadDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementArrowHeadDebug::GetSupportedClass() const
 {
 	return UGizmoElementArrowHead::StaticClass();
 }
 
-void UGizmoElementArrowHeadDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
-{
+void UGizmoElementArrowHeadDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+{	
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
 	{
@@ -35,9 +35,9 @@ void UGizmoElementArrowHeadDebug::DrawHitGeometry(const UGizmoElementBase* InEle
 	}
 
 	UGizmoElementBase::FRenderTraversalState CurrentRenderState(InRenderState);
-	UpdateRenderState(InElement, InRenderAPI, FVector::ZeroVector, CurrentRenderState);
+	UpdateRenderState(ArrowHeadElement, InRenderAPI, FVector::ZeroVector, CurrentRenderState);
 
-	Super::DrawHitGeometry(InElement, InDebugProvider, InRenderAPI, CurrentRenderState, InColor);
+	Super::DrawElementHitGeometry(InElement, InDebugProvider, InRenderAPI, CurrentRenderState, InColor);
 }
 
 bool UGizmoElementArrowHeadDebug::UpdateRenderState(const UGizmoElementBase* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
@@ -49,6 +49,5 @@ bool UGizmoElementArrowHeadDebug::UpdateRenderState(const UGizmoElementBase* InE
 	}
 
 	const FVector LocalCenter = ArrowHeadElement->GetCenter();
-
-	return UpdateRenderStateInternal(ArrowHeadElement, InRenderAPI, LocalCenter, InOutRenderState);
+	return Super::UpdateRenderState(InElement, InRenderAPI, LocalCenter, InOutRenderState);
 }

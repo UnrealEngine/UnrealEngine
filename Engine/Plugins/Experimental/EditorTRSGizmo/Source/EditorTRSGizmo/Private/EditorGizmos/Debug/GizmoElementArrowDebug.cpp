@@ -4,12 +4,12 @@
 
 #include "BaseGizmos/GizmoElementArrow.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementArrowDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementArrowDebug::GetSupportedClass() const
 {
 	return UGizmoElementArrow::StaticClass();
 }
 
-void UGizmoElementArrowDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementArrowDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -37,7 +37,7 @@ void UGizmoElementArrowDebug::DrawHitGeometry(const UGizmoElementBase* InElement
 	UGizmoElementBase::FRenderTraversalState CurrentRenderState(InRenderState);
 	UpdateRenderState(InElement, InRenderAPI, FVector::ZeroVector, CurrentRenderState);
 
-	Super::DrawHitGeometry(InElement, InDebugProvider, InRenderAPI, CurrentRenderState, InColor);
+	Super::DrawElementHitGeometry(InElement, InDebugProvider, InRenderAPI, CurrentRenderState, InColor);
 }
 
 bool UGizmoElementArrowDebug::UpdateRenderState(const UGizmoElementBase* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
@@ -50,5 +50,5 @@ bool UGizmoElementArrowDebug::UpdateRenderState(const UGizmoElementBase* InEleme
 
 	const FVector LocalCenter = ArrowElement->GetBase();
 
-	return UpdateRenderStateInternal(ArrowElement, InRenderAPI, LocalCenter, InOutRenderState);
+	return Super::UpdateRenderState(ArrowElement, InRenderAPI, LocalCenter, InOutRenderState);
 }

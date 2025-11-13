@@ -7,12 +7,12 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 
-TSubclassOf<UGizmoElementBase> UGizmoElementRectangleDebug::GetSupportedElementClass() const
+TSubclassOf<UObject> UGizmoElementRectangleDebug::GetSupportedClass() const
 {
 	return UGizmoElementRectangle::StaticClass();
 }
 
-void UGizmoElementRectangleDebug::DrawHitGeometry(const UGizmoElementBase* InElement, const UGizmoElementDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
+void UGizmoElementRectangleDebug::DrawElementHitGeometry(const UGizmoElementBase* InElement, const UGizmoDebugProvider* InDebugProvider, IToolsContextRenderAPI* InRenderAPI, const UGizmoElementBase::FRenderTraversalState& InRenderState, const FLinearColor& InColor) const
 {
 	if (!ensure(InRenderAPI)
 		|| !ensure(InElement))
@@ -104,13 +104,8 @@ bool UGizmoElementRectangleDebug::UpdateRenderState(const UGizmoElementBase* InE
 		return false;
 	}
 
-	return UpdateRenderStateInternal(RectangleElement, InRenderAPI, InLocalCenter, InOutRenderState);
-}
-
-bool UGizmoElementRectangleDebug::UpdateRenderStateInternal(const UGizmoElementRectangle* InElement, IToolsContextRenderAPI* InRenderAPI, const FVector& InLocalCenter, UGizmoElementBase::FRenderTraversalState& InOutRenderState) const
-{
-	const FVector LocalCenter = InElement->GetCenter();
+	const FVector LocalCenter = RectangleElement->GetCenter();
 
 	constexpr FGizmoElementAccessor Accessor;
-	return Accessor.UpdateRenderState(*const_cast<UGizmoElementRectangle*>(InElement), InRenderAPI, LocalCenter, InOutRenderState);
+	return Accessor.UpdateRenderState(*const_cast<UGizmoElementRectangle*>(RectangleElement), InRenderAPI, LocalCenter, InOutRenderState);
 }

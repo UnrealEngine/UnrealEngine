@@ -54,7 +54,7 @@ class UGizmoElementBox;
 class UGizmoElementCircle;
 class UGizmoElementCone;
 class UGizmoElementCylinder;
-class UGizmoElementDebugProvider;
+class UGizmoDebugProvider;
 class UGizmoElementGimbal;
 class UGizmoElementGroup;
 class UGizmoElementHitMultiTarget;
@@ -274,6 +274,7 @@ class UEditorTRSGizmo
 	friend class UEditorTRSGizmoBuilder;
 	friend UE::Editor::InteractiveToolsFramework::FTransformGizmoAccessor;
 	friend UE::Editor::InteractiveToolsFramework::Private::FTransformGizmoAccessorPrivate;
+	friend class UTransformGizmoDebug;
 
 public:
 
@@ -338,7 +339,7 @@ public:
 
 	/** Debug Info provider */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementDebugProvider> DebugProvider;
+	TObjectPtr<UGizmoDebugProvider> DebugProvider;
 
 	/**  */
 	UPROPERTY()
