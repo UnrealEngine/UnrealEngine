@@ -471,26 +471,14 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		string clientName = _perforceSettings.ClientName!;
 		string streamName = _options.AgentWorkspace.Stream;
 		
-		// Use a placeholder name to avoid conflicting with any existing client name
-		const string PlaceholderName = "horde-placeholder-name-pm";
-		
-		// Assume latest stream version is wanted. Should possibly be tied to current CL being synced
-		ClientRecord streamClient = await _perforceWithoutClient.GetStreamViewAsync(PlaceholderName, streamName, -1, cancellationToken);
-		
-		// Horde-based views are unused for now until a filtering syntax compatible with ManagedWorkspace is figured out
-		List<string> hordeView = _options.AgentWorkspace.View.Select(x => ConvertHordeViewToClientView(x, streamName, clientName)).ToList();
-		List<string> view = [..streamClient.View.Select(x => x.Replace(PlaceholderName, clientName, StringComparison.Ordinal))];
-		
-		// Create a classic client while still applying the view from stream together with extra Horde-defined view entries.
-		// A stream-based client won't allow changing the view
 		ClientRecord newClient = new (clientName, _perforceSettings.UserName, _workspaceDir.FullName)
 		{
 			Host = _options.HostName ?? Environment.MachineName,
 			Type = "partitioned",
+			Stream = streamName,
 			Root = _workspaceDir.FullName,
 			Options = _options.UseModTime ? ClientOptions.Clobber | ClientOptions.ModTime : ClientOptions.Clobber,
 		};
-		newClient.View.AddRange(view);
 		Directory.CreateDirectory(newClient.Root);
 		
 		using ILoggerProgress status = _logger.BeginProgressScope(forceCreate ? "Force creating client ..." : "Updating client ...");
@@ -511,6 +499,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			bool clientExists = existingClient.Update != DateTime.MinValue;
 			if (clientExists &&
 				existingClient.Owner == newClient.Owner &&
+				existingClient.Stream == newClient.Stream &&
 				existingClient.Root == newClient.Root &&
 				existingClient.Host == newClient.Host &&
 				existingClient.Type == newClient.Type)

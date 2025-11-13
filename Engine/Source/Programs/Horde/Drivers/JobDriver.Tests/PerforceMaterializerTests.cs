@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Perforce;
 using EpicGames.Perforce.Fixture;
 using HordeCommon.Rpc.Messages;
 using JobDriver.Execution;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpenTelemetry.Trace;
 using FileSet = System.Collections.Generic.HashSet<(string clientFile, long size, string digest)>;
+using SyncOptions = JobDriver.Execution.SyncOptions;
 
 namespace JobDriver.Tests;
 
@@ -37,6 +39,33 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 			Fixture.StreamFooMain.GetChangelist(ss.ShelvedCl > 0 ? ss.ShelvedCl : ss.Cl).AssertDepotFiles(pm.SyncDir.FullName);
 			await pm.FinalizeAsync(ct);
 		}
+	}
+
+	[TestMethod]
+	[Ignore] // Disabled for now as it mutates the stream. Need to obliterate after submit, or similar kind of restore
+	public async Task Submit_Async()
+	{
+		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		
+		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.SyncDir.FullName);
+		await SubmitFileAsync(pm, "Adding new file", "hello.txt", "Hello world!");
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		Assert.IsTrue(true, "Submit went through without exception being thrown");
+	}
+
+	private static async Task SubmitFileAsync(PerforceMaterializer pm, string clDescription, string filename, string fileContent)
+	{
+		string tempFile = Path.Join(pm.SyncDir.FullName, filename);
+		await File.WriteAllTextAsync(tempFile, fileContent);
+
+		IPerforceConnection perforce = await pm.GetPerforceWithClientAsync();
+		List<AddRecord> addRecords = await perforce.AddAsync(-1, tempFile);
+		ChangeRecord change = new () { Description = clDescription };
+		change.Files.Add(addRecords[0].DepotFile);
+		change = await perforce.CreateChangeAsync(change);
+		await perforce.SubmitAsync(change.Number, SubmitOptions.None);
 	}
 
 	[TestMethod]
