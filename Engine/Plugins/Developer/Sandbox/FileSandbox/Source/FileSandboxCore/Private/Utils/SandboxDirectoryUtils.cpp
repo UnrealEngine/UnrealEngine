@@ -1,0 +1,198 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Utils/SandboxDirectoryUtils.h"
+
+#include "FileSandboxUtils.h"
+#include "JsonObjectConverter.h"
+#include "LogFileSandbox.h"
+#include "Data/SandboxMetaData.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Templates/Function.h"
+#include "Types/EBreakBehavior.h"
+
+#define LOCTEXT_NAMESPACE "SandboxDirectoryUtils"
+
+namespace UE::FileSandboxCore
+{
+FString GetBaseSandboxDirectory()
+{
+	return FPaths::ProjectIntermediateDir() / TEXT("Sandboxes");
+}
+	
+void ForEachSandbox(
+	TFunctionRef<FProcessSandboxDirectorySignature> InProcessSandbox,
+	const FString& InBaseDirectory
+	)
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	PlatformFile.IterateDirectory(*InBaseDirectory, [&InProcessSandbox](const TCHAR* FilenameOrDirectory, const bool bIsDirectory)
+	{
+		if (!bIsDirectory || !IsRootSandboxDirectory(FilenameOrDirectory))
+		{
+			return true;
+		}
+			
+		return InProcessSandbox(FilenameOrDirectory) == EBreakBehavior::Continue;
+	});
+}
+
+namespace Private
+{
+static FFileSandboxCore_SandboxMetaData MaskMetaData(const FFileSandboxCore_SandboxMetaData& InMetaData, EMetaDataWriteFlags InFlags)
+{
+	FFileSandboxCore_SandboxMetaData Result;
+
+	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::Name))
+	{
+		Result.Name = InMetaData.Name;
+	}
+	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::Description))
+	{
+		Result.Description = InMetaData.Description;
+	}
+	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::Tags))
+	{
+		Result.Tags = InMetaData.Tags;
+	}
+	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::CustomData))
+	{
+		Result.CustomData = InMetaData.CustomData;
+	}
+
+	return Result;
+}
+}
+
+bool SaveMetaData(
+	const FFileSandboxCore_SandboxMetaData& NewMetaData, const FString& InSandboxDirectory, EMetaDataWriteFlags InWriteFlags
+	)
+{
+	FString JSONPayload;
+	FJsonObjectConverter::UStructToJsonObjectString(
+		EnumHasAllFlags(InWriteFlags, EMetaDataWriteFlags::All) ? NewMetaData : Private::MaskMetaData(NewMetaData, InWriteFlags),
+		JSONPayload, 0, 0
+		);
+	
+	const FString AbsFileName = InSandboxDirectory / GetMetadataFileName();
+	const bool bSuccess =  FFileHelper::SaveStringToFile(JSONPayload, *AbsFileName);
+	UE_CLOG(!bSuccess, LogFileSandbox, Error, TEXT("Failed to write sandbox metadata file %s"), *AbsFileName);
+	return bSuccess;
+}
+	
+TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaData(const FString& InSandboxDirectory)
+{
+	FFileSandboxCore_SandboxMetaData ManifestPlatformFileState;
+	FString JSONPayload;
+	
+	const FString AbsFileName = InSandboxDirectory / GetMetadataFileName();
+	if (FFileHelper::LoadFileToString(JSONPayload, *AbsFileName))
+	{
+		const bool bParsed = FJsonObjectConverter::JsonObjectStringToUStruct(JSONPayload, &ManifestPlatformFileState, 0, 0);
+		UE_CLOG(!bParsed, LogFileSandbox, Error, TEXT("Failed to parse sandbox metadata file %s"), *AbsFileName);
+		return bParsed ? ManifestPlatformFileState : TOptional<FFileSandboxCore_SandboxMetaData>{};
+	}
+	return {};
+}
+
+TOptional<FString> FindSandboxByName(
+	const FString& InSandboxName,
+	const FString& InBaseDirectory
+	)
+{
+	TOptional<FString> Result;
+
+	// First we'll look for a directory with the sandbox name and only load that metadata file... because that is the common case...
+	ForEachSandbox([&InSandboxName, &Result](const FString& InPath)
+	{
+		if (FPaths::GetPathLeaf(InPath) != InSandboxName)
+		{
+			return EBreakBehavior::Continue;
+		}
+
+		const TOptional<FFileSandboxCore_SandboxMetaData> MetaData = LoadMetaData(InPath);
+		if (MetaData && MetaData->Name == InSandboxName)
+		{
+			Result = InPath;
+		}
+			
+		return EBreakBehavior::Break;
+	}, InBaseDirectory);
+
+	if (Result)
+	{
+		return Result;
+	}
+
+	// ... but somebody may have messed with the file system (user could have renamed folder or edited metadata file directly).
+	ForEachSandbox([&InSandboxName, &Result](const FString& InPath)
+	{
+		const TOptional<FFileSandboxCore_SandboxMetaData> MetaData = LoadMetaData(InPath);
+		if (MetaData && MetaData->Name == InSandboxName)
+		{
+			Result = InPath;
+			return EBreakBehavior::Break;
+		}
+		return EBreakBehavior::Continue;
+	}, InBaseDirectory);
+	
+	return Result;
+}
+
+EDirectorySuitability DetermineDirectorySuitability(const FString& InSandboxName, const FString& InBaseDirectory, FText* OutReason)
+{
+	if (InSandboxName.IsEmpty())
+	{
+		return EDirectorySuitability::EmptyName;
+	}
+	
+	const FString NewDirectory = FPaths::Combine(InBaseDirectory, InSandboxName);
+	if (!FPaths::ValidatePath(NewDirectory))
+	{
+		return EDirectorySuitability::InvalidPath;
+	}
+
+	if (FindSandboxByName(InSandboxName, InBaseDirectory))
+	{
+		return EDirectorySuitability::DuplicateName;
+	}
+	
+	// We'll require that a sandbox be created in a new directory so we don't have to worry handling pre-existing files in that directory.
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	const bool bDirectoryAlreadyExists = PlatformFile.DirectoryExists(*NewDirectory);
+	if (bDirectoryAlreadyExists)
+	{
+		return EDirectorySuitability::DirectoryAlreadyExists;
+	}
+	
+	return EDirectorySuitability::Suitable;
+}
+
+FText FormatDirectorySuitabilityAsReason(EDirectorySuitability Suitability, const FString& InSandboxName, const FString& InBaseDirectory)
+{
+	switch (Suitability)
+	{
+	case EDirectorySuitability::Suitable: return LOCTEXT("Suitability.Suitable", "Suitable");
+	case EDirectorySuitability::EmptyName: return LOCTEXT("Suitability.EmptyName", "Sandbox name cannot be empty");
+	case EDirectorySuitability::DuplicateName:
+		return FText::Format(LOCTEXT("Suitability.DuplicateName", "Sandbox name {0} already exists"), FText::FromString(InSandboxName));
+		
+	case EDirectorySuitability::InvalidPath:
+		return FText::Format(
+			LOCTEXT("Suitability.InvalidPath", "Directory {0} is malformed"),
+			FText::FromString(FPaths::Combine(InBaseDirectory, InSandboxName))
+			);
+		
+	case EDirectorySuitability::DirectoryAlreadyExists:
+		return FText::Format(
+			LOCTEXT("Suitability.DirectoryAlreadyExists", "Directory {0} already exists"),
+			FText::FromString(FPaths::Combine(InBaseDirectory, InSandboxName))
+			);
+		
+	default: checkNoEntry(); return FText::GetEmpty();
+	}
+}
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -1,0 +1,219 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Utils/PackageSandboxUtils.h"
+
+#include "Engine/GameEngine.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
+#include "GameMapsSettings.h"
+#include "Misc/MessageDialog.h"
+#include "RenderingThread.h"
+#include "UObject/LinkerLoad.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#include "FileHelpers.h"
+#include "Selection.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#endif
+
+namespace UE::FileSandboxCore
+{
+	
+UWorld* GetCurrentWorld()
+{
+	UWorld* CurrentWorld = nullptr;
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		CurrentWorld = GEditor->GetEditorWorldContext().World();
+	}
+	else
+#endif
+		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
+		{
+			CurrentWorld = GameEngine->GetGameWorld();
+		}
+	return CurrentWorld;
+}
+
+bool ShouldReloadPersistentLevel(UPackage *PackageToReload)
+{
+	UWorld* CurrentWorld = GetCurrentWorld();
+	if (CurrentWorld)
+	{
+		const TArray<ULevel*> Levels = CurrentWorld->GetLevels();
+		for (ULevel* Level : Levels)
+		{
+			if (Level->GetPackage() == PackageToReload)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+	
+void PurgePackages(const TArray<FName>& InPackageNames)
+{
+	if (InPackageNames.Num() == 0)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	TArray<UObject*> ObjectsToPurge;
+	auto CollectObjectToPurge = [&ObjectsToPurge](UObject* InObject)
+	{
+		if (InObject->IsAsset() && GIsEditor)
+		{
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(InObject);
+			GEditor->GetSelectedObjects()->Deselect(InObject);
+		}
+		ObjectsToPurge.Add(InObject);
+	};
+
+	// Get the current edited map package to check if its going to be purged.
+	bool bEditedMapPurged = false;
+	UWorld* CurrentWorld = GetCurrentWorld();
+	UPackage* EditedMapPackage = CurrentWorld ? CurrentWorld->GetOutermost(): nullptr;
+
+	// Collect any in-memory packages that should be purged and check if we are including the current map in the purge.
+	for (const FName& PackageName : InPackageNames)
+	{
+		UPackage* ExistingPackage = FindPackage(nullptr, *PackageName.ToString());
+		if (ExistingPackage)
+		{
+			// Prevent any message from the editor saying a package is not saved or doesn't exist on disk.
+			ExistingPackage->SetDirtyFlag(false);
+
+			CollectObjectToPurge(ExistingPackage);
+			ForEachObjectWithPackage(ExistingPackage, [&CollectObjectToPurge](UObject* InObject)
+			{
+				CollectObjectToPurge(InObject);
+				return true;
+			});
+
+			bEditedMapPurged |= EditedMapPackage == ExistingPackage;
+		}
+	}
+
+	// Broadcast the eminent objects destruction (ex. tell BlueprintActionDatabase to release its reference(s) on Blueprint(s) right now)
+	FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToPurge);
+
+	// Mark objects as purgeable.
+	for (UObject* Object : ObjectsToPurge)
+	{
+		if (Object->IsRooted())
+		{
+			Object->RemoveFromRoot();
+		}
+		Object->ClearFlags(RF_Public | RF_Standalone);
+	}
+
+	// TODO: Revisit force replacing reference, current implementation is too aggressive and causes instability
+	// If we have any object that were made purgeable, null out their references so we can garbage collect
+	//if (ObjectsToPurge.Num() > 0)
+	//{
+	//	ObjectTools::ForceReplaceReferences(nullptr, ObjectsToPurge);
+	//
+	//}
+
+	// Check if the map being edited is going to be purged. (b/c it's being deleted)
+	if (bEditedMapPurged)
+	{
+		// The world being edited was purged and cannot be saved anymore, even with 'Save Current As', replace it by something sensible.
+		FString StartupMapPackage = GetDefault<UGameMapsSettings>()->EditorStartupMap.GetLongPackageName();
+		if (FPackageName::DoesPackageExist(StartupMapPackage))
+		{
+			UEditorLoadingAndSavingUtils::NewMapFromTemplate(StartupMapPackage, /*bSaveExistingMap*/false); // Expected to run GC internally.
+		}
+		else
+		{
+			UEditorLoadingAndSavingUtils::NewBlankMap(/*bSaveExistingMap*/false); // Expected to run GC internally.
+		}
+	}
+	// if we have object to purge but the map isn't one of them collect garbage (if we purged the map it has already been done)
+	else if (ObjectsToPurge.Num() > 0)
+	{
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+#endif // WITH_EDITOR
+
+}
+
+void HotReloadPackages(const TArray<FName>& InPackageNames)
+{
+	if (InPackageNames.Num() == 0)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	// Flush loading and clean-up any temporary placeholder packages (due to a package previously being missing on disk)
+	FlushAsyncLoading();
+	{
+		bool bRunGC = false;
+		for (const FName& PackageName : InPackageNames)
+		{
+			bRunGC |= FLinkerLoad::RemoveKnownMissingPackage(PackageName);
+		}
+		if (bRunGC)
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
+	}
+
+	bool bAddPersistentLevel = false;
+
+	// Find the packages in-memory to content hot-reload
+	TArray<UPackage*> ExistingPackages;
+	ExistingPackages.Reserve(InPackageNames.Num());
+
+	for (const FName& PackageName : InPackageNames)
+	{
+		UPackage* ExistingPackage = FindPackage(nullptr, *PackageName.ToString());
+		if (ExistingPackage)
+		{
+			if (ExistingPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+			{
+				ExistingPackage->ClearPackageFlags(PKG_NewlyCreated);
+			}
+			if (ExistingPackage->ContainsMap())
+			{
+				bAddPersistentLevel = ShouldReloadPersistentLevel(ExistingPackage);
+			}
+
+			if (!ExistingPackage->ContainsMap() || ExistingPackage->IsDirty())
+			{
+				ExistingPackages.Add(ExistingPackage);
+			}
+		}
+	}
+
+	UWorld* CurrentWorld = GetCurrentWorld();
+	if (CurrentWorld && bAddPersistentLevel)
+	{
+		ULevel* PersistentLevel = CurrentWorld->PersistentLevel;
+		if (PersistentLevel && !ExistingPackages.Contains(PersistentLevel->GetPackage()))
+		{
+			ExistingPackages.Add(PersistentLevel->GetPackage());
+		}
+	}
+
+	if (ExistingPackages.Num() > 0)
+	{
+		FlushRenderingCommands();
+
+		FText ErrorMessage;
+		UPackageTools::ReloadPackages(ExistingPackages, ErrorMessage, UPackageTools::EReloadPackagesInteractionMode::AssumePositive);
+
+		if (!ErrorMessage.IsEmpty())
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
+		}
+	}
+#endif
+}
+}

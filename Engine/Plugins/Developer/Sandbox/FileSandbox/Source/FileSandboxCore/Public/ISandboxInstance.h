@@ -1,0 +1,79 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Types/Sandbox/DiscardArgs.h"
+#include "Types/Sandbox/PersistResult.h"
+
+#define UE_API FILESANDBOXCORE_API
+
+struct FFileSandboxCore_SandboxMetaData;
+
+namespace UE::FileSandboxCore
+{
+enum class EBreakBehavior : uint8;
+struct FDiscardResult;
+struct FPersistArgs;
+struct FPersistedFileInfo;
+
+using FConsumeFileSignature = EBreakBehavior(const FString&);
+	
+/**
+ * Manages the file sandbox.
+ *
+ * While this is alive, some engine I/O operations are sandboxed.
+ * Only files in mount points (game content, engine content, plugin content) are tracked.
+ * Other files, such as those residing in Saved/ or Config/ are not affected.
+ */
+class ISandboxInstance
+{
+public:
+	
+	/** Persists all files. */
+	UE_API void PersistAll();
+	
+	/**
+	 * More advanced version of PersistAll that gives you more control how persisting should occur.
+	 * @param InArgs	Parameters controlling the persist options specified by the user.
+	 * @return Returns a persist result object that contains result status.
+	 */
+	virtual FPersistResult PersistSandbox(const FPersistArgs& InArgs) = 0;
+
+
+	
+	/** Discard the sandbox state reverting all files to the state they had before the sandbox. */
+	UE_API void DiscardAll();
+	
+	/**
+	 * More advanced version of DiscardAll that gives you control when packages are hot-reloaded and purged.
+	 * This will also gather packages that need to be hot reloaded or purge from memory.
+	 * 
+	 * @param InArgs Input for the discard operation
+	 * @return Information about the discard operation; you must handle hot-reloading and purging yourself.
+	 */
+	[[nodiscard]] virtual FDiscardResult DiscardSandbox(const FDiscardArgs& InArgs = {}) = 0;
+	
+	
+	/** Enumerates all files that have been changed (added, removed, or edited). */
+	virtual TArray<FString> GatherChangedFiles() const = 0;
+
+	
+	/** @return Whether the given package file exists on non sandbox path, i.e. whether the file was deleted in sandbox mode. */
+	virtual bool DeletedPackageExistsInNonSandbox(const FString& InFilename) const = 0;
+	
+	/**
+	 * @return Metadata about this sandbox.
+	 * 
+	 * @note This is the metadata that the sandbox has when it was created / loaded.
+	 * If the underlying file has changed, this will not return the latest value.
+	 */
+	virtual const FFileSandboxCore_SandboxMetaData& GetInitialMetaData() const = 0;
+
+	/** @return The root directory of the sandbox. */
+	virtual const TCHAR* GetRootDirectory() const = 0;
+
+	virtual ~ISandboxInstance() = default;
+};
+}
+
+#undef UE_API

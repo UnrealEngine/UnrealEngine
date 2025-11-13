@@ -1,0 +1,125 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Delegates/Delegate.h"
+#include "Types/Manager/LeaveSandboxArgs.h"
+#include "Types/Manager/SandboxCreationResult.h"
+
+namespace UE::FileSandboxCore
+{
+class FSandboxHandle;
+class ISandboxInstance;
+struct FDeleteSandboxResult;
+struct FLoadSandboxByDirectoryArgs;
+struct FLoadSandboxByNameArgs;
+struct FLoadSandboxError;
+struct FNewSandboxArgs;
+struct FNewSandboxError;
+struct FSandboxCreationResult;
+	
+DECLARE_MULTICAST_DELEGATE_OneParam(FSandboxInstanceEvent, ISandboxInstance&);
+using FSandboxShutdownEvent = FSimpleMulticastDelegate;
+	
+/**
+ * Manages the lifetime of the ISandboxInstance.
+ * For now, only one sandbox can be active at any given time and all files in mount points are sandboxed.
+ *
+ * ===== Overview =====
+ * During sandbox, any I/O operations that modify, delete, or add files in mount points (e.g. /Game/..., /Engine/..., /MyPlugin/..., etc.) will
+ * be sandboxed. That means those operations are performed in a separate sandbox file system without changing the underlying files. At any time,
+ * you can persist changes, i.e. apply them to the underlying file system where the real files reside.
+ *
+ * ==== Example =====
+ * 1. The user opens the asset "Game/Levels/MyBlueprint.uasset", changes it, and then clicks save.
+ * 2. The contained UObjects are serialized and a low-level I/O operation is triggered (via IPlatformFile).
+ *	2.1 Normally, the data would be written "D:/MyProject/Content/Levels/MyBlueprint.uasset",
+ *	2.2 But we redirect the data to a sandboxed location, e.g."D:/MyProject/Intermediate/Sandboxes/YourSandbox/Sandbox/Game".
+ * Similar behaviour goes for when a file is deleted or added.
+ *	
+ * ==== Persisting =====
+ * Persisting effectively means to apply the changes to the original files.
+ * Files marked for delete are deleted from the original location.
+ * Added and modified files are copied from the sandbox location to the original location, e.g. a modified file
+ * "D:/MyProject/Content/Levels/MyBlueprint.uasset" would be replaced with "D:/MyProject/Intermediate/Sandboxes/YourSandbox/Sandbox/Game".
+ *
+ * ===== Sandbox file structure =====
+ * By default, sandboxes are saved to the Intermediate/Sandboxes directory (@see GetBaseSandboxDirectory).
+ * Sandboxes are stored in separate directories, e.g. a sandbox named "MySandbox" would be saved in "MyProject/Intermediate/Sandboxes/MySandbox".
+ * 
+ * The directory contains a "Manifest.json" file at the root level; it contains bookkeeping data (which files were added, modified, deleted) and
+ * metadata, such as user given description and custom metadata specific to the business logic.
+ * So for example, there would be a file "MyProject/Intermediate/Sandboxes/MySandbox/Manifest.json".
+ * 
+ * Furthermore, changed and added files are saved in the sub-directory "Sandbox". This directory contains one directory name per mount point,
+ * like "Game", "Engine", "MyPlugin". Within those mount point directories files are added according to the folder structure of the package name.
+ * So for example:
+ * - "MyProject/Intermediate/Sandboxes/MySandbox/Sandboxes/Game/Levels/MyLevel.uasset" maps to "Game/Levels/MyLevel.uasset" (mount = "/Game/"
+ * - "MyProject/Intermediate/Sandboxes/MySandbox/Sandboxes/MyPlugin/FooBlueprint.uasset" maps to "MyPlugin/FooBlueprint.uasset" (mount = "/MyPlugin/")
+ */
+class ISandboxManager
+{
+public:
+	
+	/**
+	 * Puts the engine into a sandbox: This creates a new environment.
+	 * 
+	 * Tip: If you don't care about the specifics of potential errors, you can write if (ISandboxInstance* Instance = Manager->CreateNewSandbox(...)).
+	 * @note Do not keep any raw reference to ISandboxInstance as it turns stale when the sandbox is shutdown.
+	 * @see FWeakSandboxPtr, GetGlobalSandboxInstance.
+	 */
+	virtual FNewSandboxResult CreateNewSandbox(const FNewSandboxArgs& InArgs) = 0;
+
+	
+	/**
+	 * Puts the engine into a sandbox: applies the state from a pre-existing sandbox to any open assets.
+	 * 
+	 * Any assets that are currently open / in-memory will be hot-reloaded.
+	 * Effectively, this means that their file content will be re-loaded but from the sandboxed version of the .uasset file.
+	 * 
+	 * Tip: If you don't care about the specifics of potential errors, you can write if (ISandboxInstance* Instance = Manager->LoadNamedSandbox(...)).
+	 * @note Do not keep any raw reference to ISandboxInstance as it turns stale when the sandbox is shutdown.
+	 * @see FWeakSandboxPtr, GetGlobalSandboxInstance.
+	 */
+	FLoadSandboxResult LoadNamedSandbox(const FLoadSandboxByNameArgs& InName);
+	
+	/** Advanced version of LoadNamedSandbox for when you know the specific root directory of a sandbox. */
+	virtual FLoadSandboxResult LoadSandbox(const FLoadSandboxByDirectoryArgs& InLoadArgs) = 0;
+	
+	
+	/** Deletes the sandbox with the given name, if found. It is valid to delete a sandbox if it is currently valid. */
+	FDeleteSandboxResult DeleteNamedSandbox(const FString& InSandboxName);
+	
+	/** Advanced version of DeleteNamedSandbox for when you know the specific root directory of a sandbox. */
+	virtual FDeleteSandboxResult DeleteSandbox(const FString& InSandboxDirectory) = 0;
+	
+	
+	/** Leaves the current sandbox. */
+	virtual void LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs = FLeaveSandboxArgs()) = 0;
+
+	/**
+	 * Gets the currently active global sandbox instance.
+	 *
+	 * The name “global” sandbox instance was chosen with the idea that, in the future, we may support directory bindings where only specific
+	 * directories are sandboxed. For now (5.8), there can be at most one sandbox instance.
+	 *
+	 * @note Do not keep any raw reference to ISandboxInstance as it turns stale when the sandbox is shutdown.
+	 * @see FWeakSandboxPtr, GetGlobalSandboxInstance.
+	 */
+	virtual ISandboxInstance* GetActiveSandboxInstance() const = 0;
+
+	/** @return Whether the is any active sandbox. */
+	bool HasActiveSandbox() const { return GetActiveSandboxInstance() != nullptr; }
+
+	
+	/** @return Event invoked after a sandbox has been successfully created. */
+	virtual FSandboxInstanceEvent& OnPostSandboxStartup() = 0;
+	
+	/** @return Event invoked when it has been decided, that a sandbox instance will be taken down, but before any core destruction logic runs. */
+	virtual FSandboxInstanceEvent& OnPreSandboxShutdown() = 0;
+	/** @return Event invoked at the end of shutting down a sandbox, i.e. after all core destruction logic has run. */
+	virtual FSandboxShutdownEvent& OnPostSandboxShutdown() = 0;
+	
+	virtual ~ISandboxManager() = default;
+};
+}
