@@ -5285,9 +5285,6 @@ class AUTORTFM_DISABLE FInterpreter
 		if (VFrame* CallerFrame = Frame->CallerFrame.Get())
 		{
 			UPDATE_EXECUTION_STATE(Frame->CallerPC, CallerFrame)
-			AutoRTFM::RecordOpenWriteNoMemoryValidation(&Frame->CallerPC);
-			Frame->CallerPC = nullptr;
-			Frame->CallerFrame.SetTransactionally(Context, nullptr);
 		}
 		else
 		{
