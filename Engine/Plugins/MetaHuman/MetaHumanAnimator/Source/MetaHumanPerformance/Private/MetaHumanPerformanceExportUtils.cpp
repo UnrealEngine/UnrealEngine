@@ -1000,7 +1000,8 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 	FTransform OffsetTransform;
 	FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
-	float IdentityNosePositionZ = 0.0;
+	float IdentityNosePositionZ = 0.0;	
+	float IdentityNosePositionY = 0.0;
 	if (CanExportIdentity(InPerformance))
 	{
 		UMetaHumanIdentityFace* Face = InPerformance->Identity->FindPartOfClass<UMetaHumanIdentityFace>();
@@ -1008,6 +1009,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 		FVector IdentityNosePosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(IdentityFaceComponent, NoseBoneName);
 		IdentityNosePositionZ = IdentityNosePosition.Z;
+		IdentityNosePositionY = IdentityNosePosition.Y;
 		// set the offset transform to the identity nose position z, in the local frame of reference
 		const FVector LocalOffset(0.0, 0.0, IdentityNosePositionZ);
 		OffsetTransform.SetTranslation(
@@ -1169,7 +1171,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				{
 					// Get the difference between the MetaHuman nose bone position and the current offset transform, in the local frame of reference
 					FVector MHNosePosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(FaceComponent, NoseBoneName);
-					const FVector Offset(0.0, 0.0, MHNosePosition.Z - IdentityNosePositionZ);
+					const FVector Offset(0.0, MHNosePosition.Y - IdentityNosePositionY, MHNosePosition.Z - IdentityNosePositionZ);
 					FTransform MHNoseOffset;
 					MHNoseOffset.SetTranslation(
 						ReferenceFramePose.TransformVectorNoScale(Offset)
@@ -1671,7 +1673,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 			FLensDistortionState ManualDistortion;
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K1);
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K2);
- 			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K3);
+ 			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K3); // TODO should be K1 K2 P1 P2 K3
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P1);
 			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P2);
  
