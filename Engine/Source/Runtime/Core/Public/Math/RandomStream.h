@@ -192,6 +192,18 @@ public:
 	/**
 	 * Helper function for rand implementations.
 	 *
+	 * @return A random number in [0..A)
+	 */
+	UE_FORCEINLINE_HINT int64 RandHelper64(int64 A) const
+	{
+		// Note that on some platforms RAND_MAX is a large number so we cannot do ((rand()/(RAND_MAX+1)) * A)
+		// or else we may include the upper bound results, which should be excluded.
+		return A > 0 ? FMath::Min<int64>(FMath::TruncToInt(GetFraction() * float(A)), A - 1) : 0;
+	}
+
+	/**
+	 * Helper function for rand implementations.
+	 *
 	 * @return A random number >= Min and <= Max
 	 */
 	inline int32 RandRange( int32 Min, int32 Max ) const
