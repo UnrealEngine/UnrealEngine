@@ -511,8 +511,19 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 {
 	FReplicationInfo& Info = GetReplicationInfo(InternalIndex);
 
-	ensureMsgf(Info.GetState() == EReplicatedObjectState::Invalid, TEXT("Object ( InternalIndex: %u ) is in state %s in StartReplication."), InternalIndex, LexToString(Info.GetState()));
-	if (InternalIndex != ObjectIndexForOOBAttachment && Attachments.HasUnsentAttachments(ENetObjectAttachmentType::Normal, InternalIndex))
+	if (!ensureMsgf(Info.GetState() == EReplicatedObjectState::Invalid, TEXT("Object ( InternalIndex: %u ) is in state %s in StartReplication."), InternalIndex, LexToString(Info.GetState())))
+	{
+		return;
+	}
+
+	if (InternalIndex == ObjectIndexForOOBAttachment || !NetRefHandleManager->GetAssignedInternalIndices().GetBit(InternalIndex))
+	{
+		UE_LOG(LogIris, Error, TEXT("FReplicationWriter::StartReplication - Unexpected call to StartReplication for not assigned index ( InternalIndex: %u )"), InternalIndex);
+		ensure(false);
+		return;
+	}
+
+	if (Attachments.HasUnsentAttachments(ENetObjectAttachmentType::Normal, InternalIndex))
 	{
 		UE_LOG(LogIris, Error, TEXT("FReplicationWriter::StartReplication - Expected object %s to not to have any queued up attachments"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 		ensure(false);
@@ -546,10 +557,17 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 		}
 	}
 
+	const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);	
+	if (!Data.Protocol)
+	{
+		UE_LOG(LogIris, Error, TEXT("FReplicationWriter::StartReplication - Unexpected call to StartReplication for object ( InternalIndex: %u ) with no ReplicationProtocol"), InternalIndex);
+		ensure(Data.Protocol);
+		return;	
+	}
+
 	// Pending create
 	SetState(InternalIndex, EReplicatedObjectState::PendingCreate);
 
-	const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
 	NetRefHandleManager->AddNetObjectRef(InternalIndex);
 
 	Info.ChangeMaskBitCount = Data.Protocol->ChangeMaskBitCount;

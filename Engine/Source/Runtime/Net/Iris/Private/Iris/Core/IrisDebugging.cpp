@@ -520,7 +520,7 @@ void NetObjectProtocolReferencesToString(FStringBuilderBase& StringBuilder, FRep
 				}
 			};
 			
-			NetRefHandleManager.GetAssignedInternalIndices().ForAllSetBits(FindMatchingProtocol);
+			NetRefHandleManager.GetAssignedInternalIndicesView().ForAllSetBits(FindMatchingProtocol);
 		}
 	);
 }

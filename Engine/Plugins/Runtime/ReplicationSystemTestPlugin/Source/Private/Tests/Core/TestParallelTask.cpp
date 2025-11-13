@@ -39,7 +39,7 @@ UE_NET_TEST_FIXTURE(FTestParallelTaskFixture, PollTask)
 	Server->NetUpdate();
 
 	const FNetRefHandleManager& NetRefHandleManager = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager();
-	FNetBitArrayView ObjectsConsideredForPolling = NetRefHandleManager.GetAssignedInternalIndices();
+	FNetBitArrayView ObjectsConsideredForPolling = NetRefHandleManager.GetAssignedInternalIndicesView();
 	ensure(ObjectsConsideredForPolling.IsAnyBitSet());
 
 
