@@ -336,16 +336,7 @@ namespace UnrealBuildTool
 					else if (data is IEnumerable<string> contentLines)
 					{
 						string[] oldLines = FileReference.ReadAllLines(fileItem.Location, new UTF8Encoding(false));
-						int index = 0;
-						isEqual = true;
-						foreach (string str in contentLines)
-						{
-							if (index >= oldLines.Length || str != oldLines[index++])
-							{
-								isEqual = false;
-								break;
-							}
-						}
+						isEqual = oldLines.SequenceEqual(contentLines, StringComparer.Ordinal);
 					}
 
 					if (isEqual)
