@@ -1362,7 +1362,7 @@ const IssueSummaryPanel: React.FC = () => {
      if (issue.rootCauseOwnerId) {
       items.push({
          title: "Root Cause Owner",
-         text: issue.rootCauseOwnerId
+         text: issue.rootCauseOwnerInfo?.name ?? "User not found"
       })
    }
    if (issue.rootCauseCategory) {

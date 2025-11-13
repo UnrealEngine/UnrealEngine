@@ -3238,6 +3238,9 @@ export type GetIssueResponse = {
 	/**Root cause owner id*/
 	rootCauseOwnerId?: string;
 
+	/**Root cause owner info*/
+	rootCauseOwnerInfo?: GetThinUserInfoResponse;
+
 	/**Root cause category*/
 	rootCauseCategory?: string;
 
