@@ -264,5 +264,31 @@ const CFunction* CFunction::GetPredictsCoercedOriginalFunction() const
     return nullptr;
 }
 
+void CFunction::InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
+{
+    TSRef<CFunction> InstFunction = InstPositiveScope.CreateFunction(GetName());
+    InstFunction->_ExtensionFieldAccessorKind = _ExtensionFieldAccessorKind;
+    InstFunction->SetPrototypeDefinition(*GetPrototypeDefinition());
+    InstFunction->SetInstantiatedOverriddenDefinition(InstType, *this);
+    const CFunctionType* NegativeFunctionType = _NegativeType;
+    const CFunctionType* FunctionType = _Signature.GetFunctionType();
+    NegativeFunctionType = &SemanticTypeUtils::Substitute(*NegativeFunctionType, ETypePolarity::Negative, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
+    FunctionType = &SemanticTypeUtils::Substitute(*FunctionType, ETypePolarity::Positive, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
+    InstFunction->_NegativeType = NegativeFunctionType;
+    InstFunction->SetSignature(
+        SSignature(
+            FunctionType->GetNormalType().AsChecked<CFunctionType>(),
+            TArray<CDataDefinition*>(_Signature.GetParams())),
+        GetSignatureRevision());
+    InstFunction->CreateNegativeDefinition(InstNegativeScope);
+}
+
+void CFunction::CreateNegativeDefinition(CScope& NegativeScope) const
+{
+    TSRef<CFunction> NegativeFunction = NegativeScope.CreateFunction(GetName());
+    NegativeFunction->_ExtensionFieldAccessorKind = _ExtensionFieldAccessorKind;
+    NegativeFunction->SetPrototypeDefinition(*GetPrototypeDefinition());
+}
+
 
 }  // namespace uLang

@@ -213,6 +213,9 @@ public:
     UE_API bool CanBeCalledFromPredicts() const;
 	UE_API const CFunction* GetPredictsCoercedOriginalFunction() const;
 
+    UE_API void InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const override;
+    UE_API void CreateNegativeDefinition(CScope& NegativeScope) const override;
+
 private:
     const int32_t _Index;
 

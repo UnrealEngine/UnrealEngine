@@ -878,6 +878,20 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
     return Result;
 }
 
+void CLogicalScope::ForAllDefinitions(
+    EMemberOrigin Origin,
+    const TFunction<void(const CDefinition&)>& Functor,
+    VisitStampType VisitStamp) const
+{
+    for (CDefinition* Definition : _Definitions)
+    {
+        if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+        {
+            Functor(*Definition);
+        }
+    }
+}
+
 void CLogicalScope::SetRevision(SemanticRevision Revision)
 {
     ULANG_ENSUREF(Revision >= _CumulativeRevision, "Revision to be set must not be smaller than existing revisions.");
@@ -941,6 +955,55 @@ bool CLogicalScope::HasVar() const
         }
     }
     return false;
+}
+
+void CLogicalScope::InstantiateMembers(
+    CLogicalScope& InstantiatedPositiveScope,
+    CLogicalScope& InstantiatedNegativeScope,
+    const CNormalType& InstantiatedType,
+    const TArray<STypeVariableSubstitution>& Substitutions) const
+{
+    for (const CDefinition* Definition : GetDefinitions())
+    {
+        Definition->InstantiateDefinition(InstantiatedPositiveScope, InstantiatedNegativeScope, InstantiatedType, Substitutions);
+    }
+
+    InstantiatedPositiveScope.SetNegativeMemberTypes(InstantiatedNegativeScope);
+}
+
+void CLogicalScope::SetNegativeMemberTypes(CLogicalScope& InstantiatedNegativeScope) const
+{
+    const TArray<TSRef<CDefinition>>& PositiveDefinitions = GetDefinitions();
+    const TArray<TSRef<CDefinition>>& NegativeDefinitions = InstantiatedNegativeScope.GetDefinitions();
+    ULANG_ASSERT(PositiveDefinitions.Num() == NegativeDefinitions.Num());
+
+    for (auto I = PositiveDefinitions.begin(), J = NegativeDefinitions.begin(), Last = PositiveDefinitions.end();
+        I != Last;
+        ++I, ++J)
+    {
+        if (const CDataDefinition* PositiveDataDefinition = (*I)->AsNullable<CDataDefinition>())
+        {
+            CDataDefinition& NegativeDataDefinition = (*J)->AsChecked<CDataDefinition>();
+            NegativeDataDefinition._NegativeType = PositiveDataDefinition->GetType();
+            NegativeDataDefinition.SetType(PositiveDataDefinition->_NegativeType);
+        }
+        else if (const CFunction* PositiveFunction = (*I)->AsNullable<CFunction>())
+        {
+            CFunction& NegativeFunction = (*J)->AsChecked<CFunction>();
+            NegativeFunction._NegativeType = PositiveFunction->_Signature.GetFunctionType();
+            NegativeFunction.SetSignature(
+                SSignature(
+                    *PositiveFunction->_NegativeType,
+                    TArray<CDataDefinition*>(PositiveFunction->_Signature.GetParams())),
+                PositiveFunction->GetSignatureRevision());
+        }
+        else
+        {
+            ULANG_ERRORF("Unexpected definition kind %s while setting negative type for %s",
+                DefinitionKindAsCString((*I)->GetKind()),
+                GetQualifiedNameString(**I).AsCString());
+        }
+    }
 }
 
 } // namespace uLang

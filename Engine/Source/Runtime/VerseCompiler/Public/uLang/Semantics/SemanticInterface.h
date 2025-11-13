@@ -98,7 +98,7 @@ public:
     virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return this; }
-    UE_API virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const override;
+    virtual CScope* GetNegativeScope() const override { return _NegativeInterface; }
 
     // CLogicalScope interface.
     UE_API virtual SmallDefinitionArray FindDefinitions(
@@ -106,6 +106,11 @@ public:
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
         const CAstPackage* ContextPackage = nullptr,
+        VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
+
+    UE_API virtual void ForAllDefinitions(
+        EMemberOrigin Origin,
+        const TFunction<void(const CDefinition&)>& Functor,
         VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
 
     // CNominalType interface.
@@ -193,20 +198,6 @@ VERSECOMPILER_API TArray<CInterface*> InstantiatePositiveInterfaces(
     const TArray<STypeVariableSubstitution>&);
 
 VERSECOMPILER_API TArray<CInterface*> GetNegativeInterfaces(const TArray<CInterface*>& Interfaces);
-
-VERSECOMPILER_API void InstantiatePositiveFunction(
-    CLogicalScope& InstScope,
-    const CNormalType& InstType,
-    const CFunction&,
-    const TArray<STypeVariableSubstitution>& Substitutions);
-
-VERSECOMPILER_API void SetInstantiatedOverriddenDefinition(CDefinition& InstDefinition, const CNormalType& InstType, const CDefinition&);
-
-VERSECOMPILER_API TSRef<CFunction> CreateNegativeMemberFunction(CLogicalScope& NegativeScope, const CFunction& PositiveFunction);
-
-VERSECOMPILER_API void SetNegativeInterfaceMemberDefinitionTypes(const CInterface& PositiveInterface);
-
-VERSECOMPILER_API void SetNegativeMemberDefinitionType(CFunction& NegativeFunction, const CFunction& PositiveFunction);
 }
 
 #undef UE_API

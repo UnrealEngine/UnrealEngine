@@ -87,6 +87,24 @@ SmallDefinitionArray CInterface::FindDefinitions(const CSymbol& Name, EMemberOri
     return Result;
 }
 
+void CInterface::ForAllDefinitions(
+    EMemberOrigin Origin,
+    const TFunction<void(const CDefinition&)>& Functor,
+    VisitStampType VisitStamp) const
+{
+    if (TryMarkVisited(VisitStamp))
+    {
+        CLogicalScope::ForAllDefinitions(Origin, Functor, VisitStamp);
+        if (Origin != EMemberOrigin::Original)
+        {
+            for (CInterface* SuperInterface : _SuperInterfaces)
+            {
+                SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
+            }
+        }
+    }
+}
+
 SmallDefinitionArray CInterface::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
 {
     SmallDefinitionArray Result;
@@ -140,11 +158,6 @@ EComparability CInterface::GetComparability(VisitStampType VisitStamp) const
     }
 
     return EComparability::Incomparable;
-}
-
-void CInterface::CreateNegativeFunction(const CFunction& PositiveFunction) const
-{
-    CreateNegativeMemberFunction(*_NegativeInterface, PositiveFunction);
 }
 
 // Only callable Phase > Deferred_Attributes
@@ -257,14 +270,6 @@ static CInterface* FindInstantiatedInterface(const TURefArray<CInterface>& InstI
     return *I;
 }
 
-static void CreateNegativeInterfaceMemberDefinitions(const CInterface& PositiveInterface)
-{
-    for (const CFunction* PositiveFunction : PositiveInterface.GetDefinitionsOfKind<CFunction>())
-    {
-        PositiveInterface.CreateNegativeFunction(*PositiveFunction);
-    }
-}
-
 CInterface* InstantiatePositiveInterface(const CInterface& Interface, const TArray<STypeVariableSubstitution>& Substitutions)
 {
     if (Interface.GetParentScope()->GetKind() != CScope::EKind::Function)
@@ -293,14 +298,7 @@ CInterface* InstantiatePositiveInterface(const CInterface& Interface, const TArr
         Interface._bHasCyclesBroken);
     CInterface* InstInterface = InstInterfaces[I];
 
-    for (const CFunction* Function : Interface.GetDefinitionsOfKind<CFunction>())
-    {
-        InstantiatePositiveFunction(*InstInterface, *InstInterface, *Function, Substitutions);
-    }
-
-    CreateNegativeInterfaceMemberDefinitions(*InstInterface);
-
-    SetNegativeInterfaceMemberDefinitionTypes(*InstInterface);
+    Interface.InstantiateMembers(*InstInterface, *InstInterface->_NegativeInterface, *InstInterface, Substitutions);
 
     return InstInterface;
 }
@@ -361,77 +359,5 @@ TArray<CInterface*> GetNegativeInterfaces(const TArray<CInterface*>& Interfaces)
         NegativeInterfaces.Add(Interface->_NegativeInterface);
     }
     return NegativeInterfaces;
-}
-
-void SetInstantiatedOverriddenDefinition(CDefinition& InstDefinition, const CNormalType& InstType, const CDefinition& Definition)
-{
-    const CDefinition* OverriddenDefinition = Definition.GetOverriddenDefinition();
-    if (!OverriddenDefinition)
-    {
-        return;
-    }
-    for (const CDefinition* SuperDefinition : InstType.FindInstanceMember(Definition.GetName(), EMemberOrigin::Inherited, Definition._Qualifier))
-    {
-        if (OverriddenDefinition->GetPrototypeDefinition() != SuperDefinition->GetPrototypeDefinition())
-        {
-            continue;
-        }
-        InstDefinition.SetOverriddenDefinition(SuperDefinition);
-    }
-}
-
-void InstantiatePositiveFunction(
-    CLogicalScope& InstScope,
-    const CNormalType& InstType,
-    const CFunction& Function,
-    const TArray<STypeVariableSubstitution>& Substitutions)
-{
-    TSRef<CFunction> InstFunction = InstScope.CreateFunction(Function.GetName());
-    InstFunction->_ExtensionFieldAccessorKind = Function._ExtensionFieldAccessorKind;
-    InstFunction->SetPrototypeDefinition(*Function.GetPrototypeDefinition());
-    SetInstantiatedOverriddenDefinition(*InstFunction, InstType, Function);
-    const CFunctionType* NegativeFunctionType = Function._NegativeType;
-    const CFunctionType* FunctionType = Function._Signature.GetFunctionType();
-    NegativeFunctionType = &SemanticTypeUtils::Substitute(*NegativeFunctionType, ETypePolarity::Negative, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
-    FunctionType = &SemanticTypeUtils::Substitute(*FunctionType, ETypePolarity::Positive, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
-    InstFunction->_NegativeType = NegativeFunctionType;
-    InstFunction->SetSignature(
-        SSignature(
-            FunctionType->GetNormalType().AsChecked<CFunctionType>(),
-            TArray<CDataDefinition*>(Function._Signature.GetParams())),
-        Function.GetSignatureRevision());
-}
-
-TSRef<CFunction> CreateNegativeMemberFunction(CLogicalScope& NegativeScope, const CFunction& PositiveFunction)
-{
-    TSRef<CFunction> NegativeFunction = NegativeScope.CreateFunction(PositiveFunction.GetName());
-    NegativeFunction->_ExtensionFieldAccessorKind = PositiveFunction._ExtensionFieldAccessorKind;
-    NegativeFunction->SetPrototypeDefinition(*PositiveFunction.GetPrototypeDefinition());
-    return NegativeFunction;
-}
-
-void SetNegativeInterfaceMemberDefinitionTypes(const CInterface& PositiveInterface)
-{
-    CInterface* NegativeInterface = PositiveInterface._NegativeInterface;
-    const TArray<TSRef<CDefinition>>& PositiveDefinitions = PositiveInterface.GetDefinitions();
-    const TArray<TSRef<CDefinition>>& NegativeDefinitions = NegativeInterface ->GetDefinitions();
-    for (auto I = PositiveDefinitions.begin(), J = NegativeDefinitions.begin(), Last = PositiveDefinitions.end(); I != Last; ++I)
-    {
-        if (const CFunction* PositiveFunction = (*I)->AsNullable<CFunction>())
-        {
-            SetNegativeMemberDefinitionType((*J)->AsChecked<CFunction>(), *PositiveFunction);
-            ++J;
-        }
-    }
-}
-
-void SetNegativeMemberDefinitionType(CFunction& NegativeFunction, const CFunction& PositiveFunction)
-{
-    NegativeFunction._NegativeType = PositiveFunction._Signature.GetFunctionType();
-    NegativeFunction.SetSignature(
-        SSignature(
-            *PositiveFunction._NegativeType,
-            TArray<CDataDefinition*>(PositiveFunction._Signature.GetParams())),
-        PositiveFunction.GetSignatureRevision());
 }
 }

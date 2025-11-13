@@ -158,8 +158,7 @@ public:
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return Definition(); }
     UE_API virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
-    UE_API virtual void CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const override;
-    UE_API virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const override;
+    virtual CScope* GetNegativeScope() const override { return _NegativeClass; }
 
     // CLogicalScope interface.
     UE_API virtual SmallDefinitionArray FindDefinitions(
@@ -167,6 +166,11 @@ public:
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
         const CAstPackage* ContextPackage = nullptr,
+        VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
+
+    UE_API virtual void ForAllDefinitions(
+        EMemberOrigin Origin,
+        const TFunction<void(const CDefinition&)>& Functor,
         VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
 
     // CTypeBase interface.
@@ -280,8 +284,6 @@ private:
 
 // Eagerly instantiate a class.
 VERSECOMPILER_API CClass* InstantiateClass(const CClass&, ETypePolarity, const TArray<STypeVariableSubstitution>&);
-
-VERSECOMPILER_API void SetNegativeClassMemberDefinitionTypes(const CClass& PositiveClass);
 
 //=======================================================================================
 // CClass Inline Methods

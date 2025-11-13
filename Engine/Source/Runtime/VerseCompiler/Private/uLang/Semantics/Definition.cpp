@@ -214,4 +214,21 @@ void CDefinition::SetName(const CSymbol& NewName)
     _Name = NewName;
 }
 
+void CDefinition::SetInstantiatedOverriddenDefinition(const CNormalType& InstType, const CDefinition& GeneralizedDefinition)
+{
+    const CDefinition* OverriddenDefinition = GeneralizedDefinition.GetOverriddenDefinition();
+    if (!OverriddenDefinition)
+    {
+        return;
+    }
+    for (const CDefinition* SuperDefinition : InstType.FindInstanceMember(GeneralizedDefinition.GetName(), EMemberOrigin::Inherited, GeneralizedDefinition.GetImplicitQualifier()))
+    {
+        if (OverriddenDefinition->GetPrototypeDefinition() == SuperDefinition->GetPrototypeDefinition())
+        {
+            SetOverriddenDefinition(SuperDefinition);
+            break;
+        }
+    }
+}
+
 }  // namespace uLang

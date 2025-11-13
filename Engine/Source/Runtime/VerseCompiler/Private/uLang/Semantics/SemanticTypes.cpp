@@ -1777,6 +1777,37 @@ namespace {
             Function2._Signature.GetFunctionType(), uLang::ForwardArg<TArg2>(Arg2));
     }
 
+    template <typename TArg1, typename TArg2, typename Function>
+    bool MatchDefinition(
+        const CDefinition& Definition1, TArg1&& Arg1,
+        const CDefinition& Definition2, TArg2&& Arg2,
+        Function F)
+    {
+        const CDefinition::EKind DefinitionKind = Definition1.GetKind();
+        ULANG_ASSERTF(DefinitionKind == Definition2.GetKind(), "Expected instantiated fields to have the same kind.");
+        // The definition types may be `nullptr` if there was an earlier error.
+        if (DefinitionKind == CDefinition::EKind::Data)
+        {
+            const CDataDefinition& DataMember1 = Definition1.AsChecked<CDataDefinition>();
+            const CDataDefinition& DataMember2 = Definition2.AsChecked<CDataDefinition>();
+            return MatchDataDefinition(DataMember1, Arg1, DataMember2, Arg2, F);
+        }
+        else if (DefinitionKind == CDefinition::EKind::Function)
+        {
+            const CFunction& Function1 = Definition1.AsChecked<CFunction>();
+            const CFunction& Function2 = Definition2.AsChecked<CFunction>();
+            return MatchFunction(Function1, Arg1, Function2, Arg2, F);
+        }
+        else
+        {
+            ULANG_ERRORF("Did not expect %s to contain definitions other than methods and data, but found %s '%s'.",
+                CScope::KindToCString(Definition1._EnclosingScope.GetKind()),
+                DefinitionKindAsCString(Definition1.GetKind()),
+                Definition1.AsNameCString());
+            return false;
+        }
+    }
+
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchClassClass(
         const CClass& Class1, TArg1&& Arg1,
@@ -1784,6 +1815,7 @@ namespace {
         const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
+        //ULANG_ASSERT(Class1.HasCyclesBroken() && Class2.HasCyclesBroken());
         if (Class1._GeneralizedClass != Class2._GeneralizedClass)
         {
             if (!VerseFN::UploadedAtFNVersion::AgentInheritsFromEntity(UploadedAtFnVersion) && SemanticTypeUtils::IsAgentTypeExclusive(Class1._GeneralizedClass))
@@ -1810,35 +1842,36 @@ namespace {
             "Classes with same definition should have the same number of members");
         for (int32_t DefinitionIndex = 0; DefinitionIndex != NumDefinitions; ++DefinitionIndex)
         {
-            const CDefinition* Definition1 = Class1.GetDefinitions()[DefinitionIndex];
-            const CDefinition* Definition2 = Class2.GetDefinitions()[DefinitionIndex];
-            const CDefinition::EKind DefinitionKind = Definition1->GetKind();
-            ULANG_ASSERTF(DefinitionKind == Definition2->GetKind(), "Expected instantiated class members to have the same kind.");
-            // The definition types may be `nullptr` if there was an earlier error.
-            if (DefinitionKind == CDefinition::EKind::Data)
+            const CDefinition& Definition1 = *Class1.GetDefinitions()[DefinitionIndex];
+            const CDefinition& Definition2 = *Class2.GetDefinitions()[DefinitionIndex];
+            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, F))
             {
-                const CDataDefinition& DataMember1 = Definition1->AsChecked<CDataDefinition>();
-                const CDataDefinition& DataMember2 = Definition2->AsChecked<CDataDefinition>();
-                if (!MatchDataDefinition(DataMember1, Arg1, DataMember2, Arg2, F))
-                {
-                    return false;
-                }
+                return false;
             }
-            else if (DefinitionKind == CDefinition::EKind::Function)
+        }
+        if (VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFields(UploadedAtFnVersion))
+        {
+            if (Class1._Superclass && Class2._Superclass)
             {
-                const CFunction& Function1 = Definition1->AsChecked<CFunction>();
-                const CFunction& Function2 = Definition2->AsChecked<CFunction>();
-                if (!MatchFunction(Function1, Arg1, Function2, Arg2, F))
+                if (!MatchClassClass(*Class1._Superclass, Arg1, *Class2._Superclass, Arg2, UploadedAtFnVersion, F))
                 {
                     return false;
                 }
             }
             else
             {
-                ULANG_ERRORF("Did not expect class to contain definitions other than methods and data, but found %s '%s'.",
-                    DefinitionKindAsCString(Definition1->GetKind()),
-                    Definition1->AsNameCString());
-                return false;
+                ULANG_ASSERT(!Class1._Superclass && !Class2._Superclass);
+            }
+            const int32_t NumSuperInterfaces = Class1._SuperInterfaces.Num();
+            ULANG_ASSERTF(
+                NumSuperInterfaces == Class2._SuperInterfaces.Num(),
+                "Classes with the same definition should have the same number of super interfaces");
+            for (int32_t SuperIndex = 0; SuperIndex != NumSuperInterfaces; ++SuperIndex)
+            {
+                if (!MatchInterfaceInterface(*Class1._SuperInterfaces[SuperIndex], Arg1, *Class2._SuperInterfaces[SuperIndex], Arg2, UploadedAtFnVersion, F))
+                {
+                    return false;
+                }
             }
         }
         return true;
@@ -1914,6 +1947,7 @@ namespace {
     bool MatchInterfaceInterface(
         const CInterface& Interface1, TArg1&& Arg1,
         const CInterface& Interface2, TArg2&& Arg2,
+        uint32_t UploadedAtFnVersion,
         TFunction F)
     {
         if (Interface1._GeneralizedInterface != Interface2._GeneralizedInterface)
@@ -1927,42 +1961,32 @@ namespace {
         {
             return true;
         }
-        int32_t NumDefinitions = Interface1.GetDefinitions().Num();
+        const int32_t NumDefinitions = Interface1.GetDefinitions().Num();
         ULANG_ASSERTF(
             NumDefinitions == Interface2.GetDefinitions().Num(),
             "Interfaces with same definition should have the same number of members: %s %d <> %d",
             Interface1.AsNameCString(), NumDefinitions, Interface2.GetDefinitions().Num());
         for (int32_t DefinitionIndex = 0; DefinitionIndex != NumDefinitions; ++DefinitionIndex)
         {
-            const CDefinition* Definition1 = Interface1.GetDefinitions()[DefinitionIndex];
-            const CDefinition* Definition2 = Interface2.GetDefinitions()[DefinitionIndex];
-            const CDefinition::EKind DefinitionKind = Definition1->GetKind();
-            ULANG_ASSERTF(DefinitionKind == Definition2->GetKind(), "Expected instantiated class members to have the same kind.");
-            // The definition types may be `nullptr` if there was an earlier error.
-            if (DefinitionKind == CDefinition::EKind::Data)
+            const CDefinition& Definition1 = *Interface1.GetDefinitions()[DefinitionIndex];
+            const CDefinition& Definition2 = *Interface2.GetDefinitions()[DefinitionIndex];
+            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, F))
             {
-                const CDataDefinition& DataMember1 = Definition1->AsChecked<CDataDefinition>();
-                const CDataDefinition& DataMember2 = Definition2->AsChecked<CDataDefinition>();
-                if (!MatchDataDefinition(DataMember1, Arg1, DataMember2, Arg2, F))
-                {
-                    return false;
-                }
-            }
-            else if (DefinitionKind == CDefinition::EKind::Function)
-            {
-                const CFunction& Function1 = Definition1->AsChecked<CFunction>();
-                const CFunction& Function2 = Definition2->AsChecked<CFunction>();
-                if (!MatchFunction(Function1, Arg1, Function2, Arg2, F))
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                ULANG_ERRORF("Did not expect interface to contain definitions other than methods/fields, but found %s '%s'.",
-                    DefinitionKindAsCString(Definition1->GetKind()),
-                    Definition1->AsNameCString());
                 return false;
+            }
+        }
+        if (VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFields(UploadedAtFnVersion))
+        {
+            const int32_t NumSuperInterfaces = Interface1._SuperInterfaces.Num();
+            ULANG_ASSERTF(
+                NumSuperInterfaces == Interface2._SuperInterfaces.Num(),
+                "Interfaces with the same definition should have the same number of super interfaces");
+            for (int32_t SuperIndex = 0; SuperIndex != NumSuperInterfaces; ++SuperIndex)
+            {
+                if (!MatchInterfaceInterface(*Interface1._SuperInterfaces[SuperIndex], Arg1, *Interface2._SuperInterfaces[SuperIndex], Arg2, UploadedAtFnVersion, F))
+                {
+                    return false;
+                }
             }
         }
         return true;
@@ -2365,6 +2389,7 @@ namespace {
             return MatchInterfaceInterface(
                 Interface1, uLang::ForwardArg<TArg1>(Arg1),
                 Interface2, uLang::ForwardArg<TArg2>(Arg2),
+                UploadedAtFnVersion,
                 F);
         }
 

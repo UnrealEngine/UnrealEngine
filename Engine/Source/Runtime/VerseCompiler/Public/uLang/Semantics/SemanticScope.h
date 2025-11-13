@@ -136,6 +136,8 @@ public:
     const CLogicalScope* GetEnclosingClassOrInterface() const { return const_cast<CScope*>(this)->GetEnclosingClassOrInterface(); }
     UE_API CLogicalScope* GetEnclosingClassOrInterface();
 
+    virtual CScope* GetNegativeScope() const { return nullptr; }
+
     // Check if this module is the same or a child of another
     UE_API bool IsSameOrChildOf(const CScope* Other) const;
 
@@ -156,10 +158,8 @@ public:
     UE_API CEnumeration& CreateEnumeration(const CSymbol& EnumerationName);
     UE_API CInterface& CreateInterface(const CSymbol& InterfaceName, const TArray<CInterface*>& SuperInterfaces = {});
     UE_API TSRef<CFunction> CreateFunction(const CSymbol FunctionName);
-    virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const {}
     UE_API TSRef<CDataDefinition> CreateDataDefinition(const CSymbol VarName);
     UE_API TSRef<CDataDefinition> CreateDataDefinition(const CSymbol VarName, const CTypeBase* Type);
-    virtual void CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const {}
     UE_API TSRef<CTypeAlias> CreateTypeAlias(const CSymbol Name);
     UE_API TSRef<CTypeVariable> CreateTypeVariable(const CSymbol Name, const CTypeBase* NegativeType, const CTypeBase* PositiveType);
     UE_API TSRef<CModuleAlias> CreateModuleAlias(const CSymbol Name);
@@ -266,6 +266,11 @@ public:
         const CAstPackage* ContextPackage = nullptr,
         VisitStampType VisitStamp = GenerateNewVisitStamp()) const;
 
+    UE_API virtual void ForAllDefinitions(
+        EMemberOrigin Origin,
+        const TFunction<void(const CDefinition&)>& Functor,
+        VisitStampType VisitStamp = GenerateNewVisitStamp()) const;
+
     template<typename FilterClass>
     FilterClass* FindFirstDefinitionOfKind(
         const CSymbol& Name,
@@ -315,6 +320,14 @@ public:
     void AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition);
 
     UE_API bool HasVar() const;
+
+    UE_API void InstantiateMembers(
+        CLogicalScope& InstantiatedPositiveScope,
+        CLogicalScope& InstantiatedNegativeScope,
+        const CNormalType& InstantiatedType,
+        const TArray<STypeVariableSubstitution>& Substitutions) const;
+
+    UE_API void SetNegativeMemberTypes(CLogicalScope& InstantiatedNegativeScope) const;
 
 protected:
     /// When anything in this class (methods, data members etc.) or its subclasses was last modified/deleted

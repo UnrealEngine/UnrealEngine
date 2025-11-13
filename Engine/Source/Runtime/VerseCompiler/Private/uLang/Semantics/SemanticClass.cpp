@@ -223,17 +223,6 @@ SAccessLevel CClass::GetDefaultDefinitionAccessLevel() const
         : CLogicalScope::GetDefaultDefinitionAccessLevel();
 }
 
-void CClass::CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const
-{
-    TSRef<CDataDefinition> NegativeDataDefinition = _NegativeClass->CreateDataDefinition(PositiveDataDefinition.GetName());
-    NegativeDataDefinition->SetPrototypeDefinition(*PositiveDataDefinition.GetPrototypeDefinition());
-}
-
-void CClass::CreateNegativeFunction(const CFunction& PositiveFunction) const
-{
-    CreateNegativeMemberFunction(*_NegativeClass, PositiveFunction);
-}
-
 CUTF8String CClass::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     if (GetParentScope()->GetKind() != CScope::EKind::Function)
@@ -296,6 +285,37 @@ SmallDefinitionArray CClass::FindDefinitions(const CSymbol& Name, EMemberOrigin 
         Result.Append(FindInstanceMember(Name, EMemberOrigin::Inherited, Qualifier, ContextPackage, VisitStamp));
     }
     return Result;
+}
+
+void CClass::ForAllDefinitions(
+    EMemberOrigin Origin,
+    const TFunction<void(const CDefinition&)>& Functor,
+    VisitStampType VisitStamp) const
+{
+    if (TryMarkVisited(VisitStamp))
+    {
+        CLogicalScope::ForAllDefinitions(Origin, Functor, VisitStamp);
+        if (Origin != EMemberOrigin::Original)
+        {
+            TArrayG<const CClass*, TInlineElementAllocator<10>> ClassesToVisitForSuperInterfaces;
+            ClassesToVisitForSuperInterfaces.Add(this);
+            for (const CClass* OriginClass = _Superclass;
+                OriginClass && OriginClass->TryMarkVisited(VisitStamp);
+                OriginClass = OriginClass->_Superclass)
+            {
+                OriginClass->ForAllDefinitions(EMemberOrigin::Original, Functor, VisitStamp);
+                ClassesToVisitForSuperInterfaces.Add(OriginClass);
+            }
+
+            for (const CClass* OriginClass : ClassesToVisitForSuperInterfaces)
+            {
+                for (CInterface* SuperInterface : OriginClass->_SuperInterfaces)
+                {
+                    SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
+                }
+            }
+        }
+    }
 }
 
 SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
@@ -556,40 +576,6 @@ static CClass* FindInstantiatedClass(const TURefArray<CClass>& InstClasses, cons
     return *I;
 }
 
-static void CreateNegativeClassMemberDefinitions(const CClass& PositiveClass)
-{
-    CClass* NegativeClass = PositiveClass._NegativeClass;
-    NegativeClass->_GeneralizedClass = PositiveClass._GeneralizedClass;
-    for (const CDefinition* Definition : PositiveClass.GetDefinitions())
-    {
-        if (const CDataDefinition* PositiveDataDefinition = Definition->AsNullable<CDataDefinition>())
-        {
-            PositiveClass.CreateNegativeDataDefinition(*PositiveDataDefinition);
-        }
-        else if (const CFunction* PositiveFunction = Definition->AsNullable<CFunction>())
-        {
-            PositiveClass.CreateNegativeFunction(*PositiveFunction);
-        }
-    }
-}
-
-static void InstantiatePositiveDataDefinition(
-    CLogicalScope& InstScope,
-    const CNormalType& InstType,
-    const CDataDefinition& DataDefinition,
-    const TArray<STypeVariableSubstitution>& Substitutions)
-{
-    TSRef<CDataDefinition> InstDataMember = InstScope.CreateDataDefinition(DataDefinition.GetName());
-    InstDataMember->SetPrototypeDefinition(*DataDefinition.GetPrototypeDefinition());
-    SetInstantiatedOverriddenDefinition(*InstDataMember, InstType, DataDefinition);
-    const CTypeBase* NegativeDataMemberType = DataDefinition._NegativeType;
-    const CTypeBase* PositiveDataMemberType = DataDefinition.GetType();
-    NegativeDataMemberType = SemanticTypeUtils::Substitute(*NegativeDataMemberType, ETypePolarity::Negative, Substitutions);
-    PositiveDataMemberType = SemanticTypeUtils::Substitute(*PositiveDataMemberType, ETypePolarity::Positive, Substitutions);
-    InstDataMember->_NegativeType = NegativeDataMemberType;
-    InstDataMember->SetType(PositiveDataMemberType);
-}
-
 CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariableSubstitution>& Substitutions)
 {
     if (Class.Definition()->_EnclosingScope.GetKind() != CScope::EKind::Function)
@@ -628,21 +614,7 @@ CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeVariable
         Move(InstTypeVariables));
     CClass* InstClass = InstClasses[I];
 
-    for (const CDefinition* Definition : Class.GetDefinitions())
-    {
-        if (const CDataDefinition* DataDefinition = Definition->AsNullable<CDataDefinition>())
-        {
-            InstantiatePositiveDataDefinition(*InstClass, *InstClass, *DataDefinition, Substitutions);
-        }
-        else if (const CFunction* Function = Definition->AsNullable<CFunction>())
-        {
-            InstantiatePositiveFunction(*InstClass, *InstClass, *Function, Substitutions);
-        }
-    }
-
-    CreateNegativeClassMemberDefinitions(*InstClass);
-
-    SetNegativeClassMemberDefinitionTypes(*InstClass);
+    Class.InstantiateMembers(*InstClass, *InstClass->_NegativeClass, *InstClass, Substitutions);
 
     return InstClass;
 }
@@ -659,28 +631,6 @@ CClass* InstantiateClass(const CClass& Class, ETypePolarity Polarity, const TArr
         return nullptr;
     case ETypePolarity::Positive: return InstantiatePositiveClass(Class, Substitutions);
     default: ULANG_UNREACHABLE();
-    }
-}
-
-void SetNegativeClassMemberDefinitionTypes(const CClass& PositiveClass)
-{
-    CClass* NegativeClass = PositiveClass._NegativeClass;
-    const TArray<TSRef<CDefinition>>& PositiveDefinitions = PositiveClass.GetDefinitions();
-    const TArray<TSRef<CDefinition>>& NegativeDefinitions = NegativeClass->GetDefinitions();
-    for (auto I = PositiveDefinitions.begin(), J = NegativeDefinitions.begin(), Last = PositiveDefinitions.end(); I != Last; ++I)
-    {
-        if (const CDataDefinition* PositiveDataDefinition = (*I)->AsNullable<CDataDefinition>())
-        {
-            CDataDefinition& NegativeDataDefinition = (*J)->AsChecked<CDataDefinition>();
-            NegativeDataDefinition._NegativeType = PositiveDataDefinition->GetType();
-            NegativeDataDefinition.SetType(PositiveDataDefinition->_NegativeType);
-            ++J;
-        }
-        else if (const CFunction* PositiveFunction = (*I)->AsNullable<CFunction>())
-        {
-            SetNegativeMemberDefinitionType((*J)->AsChecked<CFunction>(), *PositiveFunction);
-            ++J;
-        }
     }
 }
 }

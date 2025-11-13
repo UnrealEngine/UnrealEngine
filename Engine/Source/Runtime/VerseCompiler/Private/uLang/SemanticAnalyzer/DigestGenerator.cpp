@@ -434,16 +434,16 @@ private:
 
         STypeVariablePolarities TypeVariablePolarities;
         TArray<SNormalTypePolarity> VisitedTypes;
-        for (const TSRef<CDefinition>& MemberDefinition : MemberScope.GetDefinitions())
+        MemberScope.ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, [&](const CDefinition& MemberDefinition)
         {
             const CTypeBase* MemberDefinitionType;
-            if (MemberDefinition->GetKind() == CDefinition::EKind::Data)
+            if (MemberDefinition.GetKind() == CDefinition::EKind::Data)
             {
-                MemberDefinitionType = MemberDefinition->AsChecked<CDataDefinition>().GetType();
+                MemberDefinitionType = MemberDefinition.AsChecked<CDataDefinition>().GetType();
             }
-            else if (MemberDefinition->GetKind() == CDefinition::EKind::Function)
+            else if (MemberDefinition.GetKind() == CDefinition::EKind::Function)
             {
-                MemberDefinitionType = MemberDefinition->AsChecked<CFunction>()._Signature.GetFunctionType();
+                MemberDefinitionType = MemberDefinition.AsChecked<CFunction>()._Signature.GetFunctionType();
             }
             else
             {
@@ -454,7 +454,8 @@ private:
                 ETypePolarity::Positive,
                 TypeVariablePolarities,
                 VisitedTypes);
-        }
+        });
+
         CTupleType::ElementArray NegativeTypes;
         CTupleType::ElementArray PositiveTypes;
         for (auto [TypeVariable, Polarity] : TypeVariablePolarities)
@@ -468,14 +469,16 @@ private:
                 PositiveTypes.Add(TypeVariable);
             }
         }
-        CTupleType& NegativeType = _Program.GetOrCreateTupleType(Move(NegativeTypes));
-        CTupleType& PositiveType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
-        COptionType& VarianceType = _Program.GetOrCreateOptionType(&_Program.GetOrCreateFunctionType(NegativeType, PositiveType));
+        CTupleType& PositiveTupleType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
         TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope), NullWhence());
         CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
         Identifier->AppendChild(TSRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
         GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
-        TSRef<Vst::TypeSpec> TypeSpec = TSRef<Vst::TypeSpec>::New(NullWhence(), Move(Identifier), GenerateForType(VarianceType));
+        TSRef<Vst::PrePostCall> Call = TSRef<Vst::PrePostCall>::New(NullWhence());
+        Identifier->SetTag(Vst::PrePostCall::Expression);
+        Call->AppendChild(Move(Identifier));
+        Call->AppendChild(GenerateForParamTypes(CFunctionType::ParamTypes(NegativeTypes)));
+        TSRef<Vst::TypeSpec> TypeSpec = TSRef<Vst::TypeSpec>::New(NullWhence(), Move(Call), GenerateForType(PositiveTupleType));
         TSRef<Vst::Definition> Definition = TSRef<Vst::Definition>::New(
             NullWhence(),
             Move(TypeSpec),

@@ -17,6 +17,8 @@ namespace uLang
 class CScope;
 class CLogicalScope;
 class CNominalType;
+class CNormalType;
+struct STypeVariableSubstitution;
 
 #define VERSE_ENUM_DEFINITION_KINDS(v) \
     v(Class, "class") \
@@ -316,6 +318,18 @@ public:
     UE_API SQualifier GetImplicitQualifier() const;
 
     UE_API void SetName(const CSymbol& NewName);
+
+    UE_API void SetInstantiatedOverriddenDefinition(const CNormalType& InstType, const CDefinition& GeneralizedDefinition);
+
+    virtual void InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
+    {
+        ULANG_ERRORF("InstantiateDefinition unimplemented for %s", AsNameCString());
+    }
+
+    virtual void CreateNegativeDefinition(CScope& NegativeScope) const
+    {
+        ULANG_ERRORF("CreateNegativeDefinition unimplemented for %s", AsNameCString());
+    }
 
 protected:
 

@@ -61,5 +61,6 @@ namespace VerseFN
         inline bool DisallowGlobalInstancesOfInterfaceVars(const uint32_t CurrentVersion)            { return CurrentVersion >= 3910; }
         inline bool EnableBatchMacro(const uint32_t CurrentVersion)                        { return CurrentVersion >= 4000; }
         inline bool EnforceInterfaceConstructionEffects(const uint32_t CurrentVersion)     { return CurrentVersion >= 4000; }
+        inline bool FixSubtypingIgnoringInheritedFields(const uint32_t CurrentVersion)     { return CurrentVersion >= 4000; }
     }
 }

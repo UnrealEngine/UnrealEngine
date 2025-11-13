@@ -112,6 +112,7 @@ public:
         const SQualifier& Qualifier = SQualifier::Unknown(),
         const CAstPackage* ContextPackage = nullptr,
         VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
+    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, VisitStampType) const override;
 
     // CTypeBase interface.
     UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
@@ -271,6 +272,7 @@ public:
     virtual CSymbol GetScopeName() const override { return GetSymbols()->AddChecked("CompatConstraintRoot"); }
 
     UE_API virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType) const override;
+    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, VisitStampType) const override;
 };
 
 using SSymbolDefinitionArray = TArrayG<const CDefinition*, TInlineElementAllocator<1>>;

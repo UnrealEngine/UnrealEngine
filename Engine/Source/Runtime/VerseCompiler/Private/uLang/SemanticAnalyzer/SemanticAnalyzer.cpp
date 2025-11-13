@@ -5268,7 +5268,7 @@ private:
             AnalyzeMemberDefinitions(Class, *DefinitionAst, ExprCtx.With(Class->_ConstructorEffects));
             EnqueueDeferredTask(Deferred_Type, [Class]
             {
-                SetNegativeClassMemberDefinitionTypes(*Class);
+                Class->SetNegativeMemberTypes(*Class->_NegativeClass);
             });
         }
 
@@ -7136,7 +7136,7 @@ private:
             AnalyzeMemberDefinitions(Interface, *DefinitionAst, ExprCtx.With(Interface->_ConstructorEffects));
             EnqueueDeferredTask(Deferred_Type, [Interface]
             {
-                SetNegativeInterfaceMemberDefinitionTypes(*Interface);
+                Interface->SetNegativeMemberTypes(*Interface->_NegativeInterface);
             });
         }
 
@@ -8423,7 +8423,10 @@ private:
             Function->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
         }
 
-        _Context._Scope->CreateNegativeFunction(*Function);
+        if (CScope* NegativeScope = _Context._Scope->GetNegativeScope())
+        {
+            Function->CreateNegativeDefinition(*NegativeScope);
+        }
 
         Function->SetRevision(_NextRevision);
         TArray<SAttribute> AllNameAttributes = Move(ElementAnalysis.IdentifierAst->_Attributes);
@@ -18167,7 +18170,10 @@ private:
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(DataDefinition.Get());
 
-        _Context._Scope->CreateNegativeDataDefinition(*DataDefinition);
+        if (CScope* NegativeScope = _Context._Scope->GetNegativeScope())
+        {
+            DataDefinition->CreateNegativeDefinition(*NegativeScope);
+        }
 
         // Transform the CExprDefinition to a CExprDataDefinition.
         TSRef<CExprDataDefinition> DataDefAst = TSRef<CExprDataDefinition>::New(
