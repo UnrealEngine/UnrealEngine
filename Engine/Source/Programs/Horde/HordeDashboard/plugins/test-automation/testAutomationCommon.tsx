@@ -73,22 +73,21 @@ const getStyles = () => {
         list: {
             selectors: {
                 'a': {
-                height: "unset !important",
+                    height: "unset !important",
                 },
                 '.ms-List-cell': {
-
-                borderTop: border,
-                borderRight: border,
-                borderLeft: border
+                    borderTop: border,
+                    borderRight: border,
+                    borderLeft: border
                 },
                 '.ms-List-cell:nth-last-child(-n + 1)': {
-                borderBottom: border
+                    borderBottom: border
                 },
                 ".ms-DetailsRow #artifactview": {
-                opacity: 0
+                    opacity: 0
                 },
                 ".ms-DetailsRow:hover #artifactview": {
-                opacity: 1
+                    opacity: 1
                 },
             }
         },
