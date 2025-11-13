@@ -127,6 +127,14 @@ void FSceneOutlinerTreeItemSCC::ConnectSourceControl()
 	{
 		BroadcastNewState(SourceControlState);
 	}
+	else if (UPackage* Package = GetPackage())
+	{
+		// There's nothing to query if the package didn't come from disk or hasn't yet been saved to disk
+		if (Package->GetHasBeenEndLoaded())
+		{
+			SCCModule.QueueStatusUpdate(ExternalPackageFileName);
+		}
+	}
 	else
 	{
 		SCCModule.QueueStatusUpdate(ExternalPackageFileName);
