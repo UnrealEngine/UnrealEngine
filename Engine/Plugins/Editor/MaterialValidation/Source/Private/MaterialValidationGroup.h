@@ -6,8 +6,6 @@
 #include "MaterialValidationAssetData.h"
 #include "MaterialValidationGroup.generated.h"
 
-class UMaterial;
-
 /** Description of validation setup for a single UMaterial. */
 USTRUCT(MinimalAPI)
 struct FMaterialValidationDesc
