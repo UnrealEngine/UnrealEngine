@@ -169,13 +169,16 @@ void UMaterialGraphNode_Comment::ResizeNode(const FVector2f& NewSize)
 {
 	Super::ResizeNode(NewSize);
 
-	// Set position as well since may have been resized from top corner
-	MaterialExpressionComment->SizeX = NodeWidth;
-	MaterialExpressionComment->SizeY = NodeHeight;
-	MaterialExpressionComment->MaterialExpressionEditorX = NodePosX;
-	MaterialExpressionComment->MaterialExpressionEditorY = NodePosY;
-	MaterialExpressionComment->MarkPackageDirty();
-	MaterialDirtyDelegate.ExecuteIfBound();
+	if(MaterialExpressionComment)
+	{
+		// Set position as well since may have been resized from top corner
+		MaterialExpressionComment->SizeX = NodeWidth;
+		MaterialExpressionComment->SizeY = NodeHeight;
+		MaterialExpressionComment->MaterialExpressionEditorX = NodePosX;
+		MaterialExpressionComment->MaterialExpressionEditorY = NodePosY;
+		MaterialExpressionComment->MarkPackageDirty();
+		MaterialDirtyDelegate.ExecuteIfBound();
+	}
 }
 
 int32 UMaterialGraphNode_Comment::GetFontSize() const
