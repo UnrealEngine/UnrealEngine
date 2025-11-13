@@ -1318,7 +1318,7 @@ namespace HordeServer.Notifications.Sinks
 					}
 				}
 
-				if ((issue.ResolvedAt != null && issue.DuplicateIssueId == null) && workflow.EscalateRootCauseAnalysisTimes.Count > 0)
+				if ((issue.ResolvedAt != null && issue.ResolvedById != null && issue.DuplicateIssueId == null) && workflow.EscalateRootCauseAnalysisTimes.Count > 0)
 				{
 					DateTime escalateTime = issue.ResolvedAt.Value.AddMinutes(workflow.EscalateRootCauseAnalysisTimes[0]);
 					if (await _redisService.GetDatabase().SortedSetAddAsync(s_escalateRootCauseAnalysis, issue.Id, (escalateTime - DateTime.UnixEpoch).TotalSeconds, SortedSetWhen.NotExists))
@@ -3085,6 +3085,11 @@ namespace HordeServer.Notifications.Sinks
 			}
 
 			if (issue.ResolvedAt == null)
+			{
+				return null;
+			}
+
+			if (issue.ResolvedById == null)
 			{
 				return null;
 			}
