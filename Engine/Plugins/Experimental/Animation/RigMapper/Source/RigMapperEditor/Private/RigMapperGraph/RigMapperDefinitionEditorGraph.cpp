@@ -100,10 +100,6 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::FindNodeBy
 	{
 		return FoundNode;
 	}
-	if (URigMapperDefinitionEditorGraphNode* FoundNode = OutputNodes.FindRef(InNodeName))
-	{
-		return FoundNode;
-	}
 	if (URigMapperDefinitionEditorGraphNode* FoundNode = NullOutputNodes.FindRef(InNodeName))
 	{
 		return FoundNode;
