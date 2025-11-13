@@ -747,10 +747,6 @@ struct FMaterialVertexParameters
 	bool bEvaluateWorldPositionOffset;
 
 	FMaterialLWCData LWCData;
-
-	MaterialFloat3 WorldPositionOffset;
-	
-%{material_vertex_parameters_extras}
 };
 
 FMaterialVertexParameters MakeInitializedMaterialVertexParameters()
@@ -3993,14 +3989,10 @@ float3 ClampWorldPositionOffset(FMaterialVertexParameters Parameters, float3 InO
 
 float3 GetMaterialWorldPositionOffsetRaw(FMaterialVertexParameters Parameters)
 {
-#if ENABLE_NEW_HLSL_GENERATOR
-	return Parameters.WorldPositionOffset;
-#else
-	SHADER_PUSH_WARNINGS_STATE
-	SHADER_DISABLE_WARNINGS
-	%{get_material_world_position_offset_raw};
-	SHADER_POP_WARNINGS_STATE
-#endif
+SHADER_PUSH_WARNINGS_STATE
+SHADER_DISABLE_WARNINGS
+%{get_material_world_position_offset_raw};
+SHADER_POP_WARNINGS_STATE
 }
 
 float3 GetMaterialWorldPositionOffset(FMaterialVertexParameters Parameters)
@@ -4015,14 +4007,10 @@ float3 GetMaterialWorldPositionOffset(FMaterialVertexParameters Parameters)
 
 float3 GetMaterialPreviousWorldPositionOffsetRaw(FMaterialVertexParameters Parameters)
 {
-#if ENABLE_NEW_HLSL_GENERATOR
-	return Parameters.WorldPositionOffset;
-#else
-	SHADER_PUSH_WARNINGS_STATE
-	SHADER_DISABLE_WARNINGS
-	%{get_material_previous_world_position_offset_raw};
-	SHADER_POP_WARNINGS_STATE
-#endif
+SHADER_PUSH_WARNINGS_STATE
+SHADER_DISABLE_WARNINGS
+%{get_material_previous_world_position_offset_raw};
+SHADER_POP_WARNINGS_STATE
 }
 
 float3 GetMaterialPreviousWorldPositionOffset(FMaterialVertexParameters Parameters)
@@ -4261,15 +4249,8 @@ float GetRoughnessFromNormalCurvature(FMaterialPixelParameters InMaterialParamet
 SHADER_PUSH_WARNINGS_STATE
 SHADER_DISABLE_WARNINGS
 
-void EvaluateVertexMaterialAttributes(inout FMaterialVertexParameters Parameters)
-{
-	%{evaluate_vertex_material_attributes}
-}
-
-void EvaluatePrevVertexMaterialAttributes(inout FMaterialVertexParameters Parameters)
-{
-	%{evaluate_vertex_material_attributes_prev}
-}
+// EvaluateMaterialAttributes
+%{evaluate_material_attributes}
 
 SHADER_POP_WARNINGS_STATE
 

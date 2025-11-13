@@ -423,7 +423,7 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 
 		#if ENABLE_NEW_HLSL_GENERATOR
 			EvaluateVertexMaterialAttributes(VertexParameters);
-			EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
+			EvaluateVertexMaterialAttributes(PrevVertexParameters);
 		#endif
 			const float3 WorldPositionOffset = GetMaterialWorldPositionOffset(VertexParameters);
 			const float3 PrevWorldPositionOffset = GetMaterialPreviousWorldPositionOffset(PrevVertexParameters);
@@ -495,7 +495,7 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 				SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 				SetVertexParameterAttributeData(PrevVertexParameters, InVerts[i], Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 			#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
-				EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
+				EvaluateVertexMaterialAttributes(PrevVertexParameters);
 			#endif
 
 				const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, /*WorldPositionOffset*/ 0.0f, PrevVertexParameters, /*PrevWorldPositionOffset*/ 0.0f);
@@ -590,7 +590,7 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 
 	#if ENABLE_NEW_HLSL_GENERATOR
 		EvaluateVertexMaterialAttributes(VertexParameters);
-		EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
+		EvaluateVertexMaterialAttributes(PrevVertexParameters);
 	#endif
 		const float3 WorldPositionOffset = GetMaterialWorldPositionOffset(VertexParameters);
 		const float3 PrevWorldPositionOffset = GetMaterialPreviousWorldPositionOffset(PrevVertexParameters);
@@ -644,7 +644,7 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 			SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 			SetVertexParameterAttributeData(PrevVertexParameters, InVert, Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 		#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
-			EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
+			EvaluateVertexMaterialAttributes(PrevVertexParameters);
 		#endif
 
 			const FNaniteFirstPersonOffsets FPOffsets = GetNaniteFirstPersonOffsets(Transforms, VertexParameters, /*WorldPositionOffset*/ 0.0f, PrevVertexParameters, /*PrevWorldPositionOffset*/ 0.0f);

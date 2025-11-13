@@ -693,21 +693,11 @@ struct TComposite : FComposite
 	FValue* Components[TSize];
 };
 
-// Whether a material output should be computed per-vertex or per-pixel.
-enum EMaterialOutputStage
-{
-	MaterialOutputStage_Vertex,
-	MaterialOutputStage_Pixel,
-};
-
 // Instruction that sets material attribute (i.e., "BaseColor") to its value.
 struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput, 1>
 {
 	// The material attribute to set.
-	EMaterialProperty Property : 16;
-	
-	// Whether this output is evaluated per-vertex or per-pixel.
-	EMaterialOutputStage Stage : 16;
+	EMaterialProperty Property;
 
 	// The name of this material output (e.g. "BaseColor")
 	FSimpleStringView Name;

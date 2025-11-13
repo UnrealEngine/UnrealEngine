@@ -24,7 +24,6 @@ class UMaterialExpressionSubsurfaceMediumMaterialOutput : public UMaterialExpres
 public:
 #if WITH_EDITOR
 	//~ Begin UMaterialExpression Interface
-	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;

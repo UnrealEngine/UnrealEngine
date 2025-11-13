@@ -54,6 +54,7 @@ class UMaterialExpressionNeuralNetworkInput : public UMaterialExpressionCustomOu
 	TEnumAsByte<ENeuralIndexType> NeuralIndexType;
 	
 #if WITH_EDITOR
+
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;

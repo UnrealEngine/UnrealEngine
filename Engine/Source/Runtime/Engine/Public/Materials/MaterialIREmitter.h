@@ -187,6 +187,13 @@ struct FTextureSampleBaseAttributes
 	bool bIsAdaptive : 1 { false };
 };
 
+// Used to distinguish whether a value has a per-vertex or per-pixel frequency.
+enum EFrequency
+{
+	Frequency_PerVertex,
+	Frequency_PerPixel,
+};
+
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
 // It is primarily used within UMaterialExpression::Build() implementations to lower the
 // high-level semantics of a material expression into corresponding lower-level MIR nodes.
@@ -419,6 +426,9 @@ public:
 	// Emits a material parameter collection.
 	FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
 
+	// Emits a shading model.
+	FValueRef ShadingModel(EMaterialShadingModel Id);
+
 	// Emits a texture object value of fiven sampler type and returns it.
 	FValueRef TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
 
@@ -458,7 +468,7 @@ public:
 	// the output index (e.g. "TangentOutput0" for a group named "TangentOutput").
 	// The type of each custom output is inferred by the type of the argument value it is set to, therefore make sure
 	// you cast each output argument to the desired type before calling this function.
-	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputStage Stage);
+	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args);
 	
 	// Emits a 2D column vector from X and Y values.
 	FValueRef Vector2(FValueRef InX, FValueRef InY);
@@ -509,11 +519,10 @@ public:
 	// Casts the given value to the specified target type. Returns poison if the cast is invalid.
 	FValueRef Cast(FValueRef Value, FType TargetType);
 	
-	// Casts the given primitive value to a scalar preserving the same ScalarKind.
-	// Note: If this is a vector, it will convert to its first component.
+	// Casts the given primitive value to a scalar. If this is a vector, it will convert to its first component.
 	FValueRef CastToScalar(FValueRef Value);
 
-	// Casts the given primitive value to a row vector of specified columns preserving the same ScalarKind.
+	// Casts the given primitive value to a row vector of specified columns.
 	FValueRef CastToVector(FValueRef Value, int32 NumColumns);
 
 	// Casts the given primitive value to a given scalar kind, maintaining the same
