@@ -198,8 +198,8 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bMultiBoneSolve = true;
 	
 	// Regularization additive constant for stabilizing multibone solve
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "2"))
-	double MultiBoneRegularization = 0.5;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
+	double MultiBoneRegularization = 0.0;
 	
 	// Distance blend body pairs towards each contact position if both can move
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -269,7 +269,7 @@ private:
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
 
-	void DropPropDomainBodyEffects(int32 PairOffset);
+	void DropPropDomainBodyEffects();
 	
 	void ComputeFramePairSpaces(
 		double SourceScale,
