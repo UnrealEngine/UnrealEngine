@@ -72,7 +72,7 @@ FHost::FHost(const FParams& Params)
 ////////////////////////////////////////////////////////////////////////////////
 void FHost::SetBufferSize(EDirection Dir, int32 Size)
 {
-	(Dir == EDirection::Send) ? SendBufKb : RecvBufKb = uint16(Size >> 10);
+	(Dir == EDirection::Send ? SendBufKb : RecvBufKb) = uint16(Size >> 10);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
