@@ -934,6 +934,18 @@ void UInstancedActorsSubsystem::UpdateAndResetTickTime(TConstStructView<FInstanc
 	}
 }
 
+void UInstancedActorsSubsystem::MarkIADDirtyWithEntitiesPendingDestruction(UInstancedActorsData& InstancedActorsData)
+{
+	FScopeLock Lock(&DirtyIadWithEntitiesPendingDestructionCS);
+	DirtyIadWithEntitiesPendingDestruction.AddUnique(&InstancedActorsData);
+}
+
+void UInstancedActorsSubsystem::PopAllDirtyIADWithEntitiesPendingDestruction(TArray<TWeakObjectPtr<UInstancedActorsData>>& OutInstancedActorsData)
+{
+	FScopeLock Lock(&DirtyIadWithEntitiesPendingDestructionCS);
+	OutInstancedActorsData.Append(MoveTemp(DirtyIadWithEntitiesPendingDestruction));
+}
+
 bool UInstancedActorsSubsystem::RegisterNewSharedFragmentsInternal(TConstStructView<FInstancedActorsDataSharedFragment> InstancedActorsDataSharedFragment)
 {
 	check(EntityManager);

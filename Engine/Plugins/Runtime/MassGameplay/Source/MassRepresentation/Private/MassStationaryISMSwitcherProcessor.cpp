@@ -58,8 +58,9 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 		const FTransformFragment& TransformFragment = TransformList[EntityIt];
 		FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
 
-		if (Representation.PrevRepresentation != EMassRepresentationType::StaticMeshInstance
+		if ((Representation.PrevRepresentation != EMassRepresentationType::StaticMeshInstance
 			&& Representation.CurrentRepresentation != EMassRepresentationType::StaticMeshInstance)
+			|| Representation.bIsPendingDestruction)
 		{
 			// nothing to do here
 			continue;

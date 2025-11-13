@@ -209,6 +209,23 @@ public:
 		return InstancedActorsManagerClass; 
 	}
 
+	/**
+	 * Adds InstancedActorsData to a list of pending IAD which contains entities that should be destroyed
+	 * @see UInstancedActorsRuntimeRemovalProcessor, UInstancedActorsData::RuntimeRemoveInstances
+	 */
+	void MarkIADDirtyWithEntitiesPendingDestruction(UInstancedActorsData& InstancedActorsData);
+	/**
+	 * Moves the current list of IAD with entities pending destruction (added via MarkIadDirtyWithEntitiesPendingDestruction) to
+	 * OutInstancedActorsData and clears the internal list. This 'consumes' these pending IAD with the assumption the entities pending
+	 * destruction it contains will get destroyed by next command flush.
+	 * @see UInstancedActorsRuntimeRemovalProcessor, UInstancedActorsData::RuntimeRemoveInstances
+	 */
+	INSTANCEDACTORS_API void PopAllDirtyIADWithEntitiesPendingDestruction(TArray<TWeakObjectPtr<UInstancedActorsData>>& OutInstancedActorsData);
+	bool ContainsDirtyIADWithEntitiesPendingDestruction() const 
+	{ 
+		return DirtyIadWithEntitiesPendingDestruction.Num() > 0; 
+	}
+
 protected:
 	/** 
 	 * Fetches all registered FInstancedActorsDataSharedFragment from the EntityManager and adds the missing ones to SortedSharedFragments
@@ -253,6 +270,9 @@ protected:
 	// Instances whose representation is explicitly dirty, e.g: due to actor spawn / despawn replication, requiring immediate representation 
 	// processing even out of 'detailed' representation processing range.
 	TArray<FInstancedActorsInstanceHandle> DirtyRepresentationInstances;
+
+	mutable FCriticalSection DirtyIadWithEntitiesPendingDestructionCS;
+	TArray<TWeakObjectPtr<UInstancedActorsData>> DirtyIadWithEntitiesPendingDestruction;
 
 #if WITH_INSTANCEDACTORS_DEBUG
 	TMap<TObjectKey<AInstancedActorsManager>, FBox> DebugManagerBounds;

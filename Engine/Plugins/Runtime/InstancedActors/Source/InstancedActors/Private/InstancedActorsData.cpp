@@ -825,6 +825,12 @@ FString UInstancedActorsData::GetDebugName(bool bCompact) const
 	}
 }
 
+void UInstancedActorsData::PopAllEntitiesPendingDestruction(TArray<FMassEntityHandle>& InOutEntities)
+{
+    FScopeLock Lock(&PendingDestructionCS);
+    InOutEntities.Append(MoveTemp(EntitiesPendingDestruction));
+}
+
 void UInstancedActorsData::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
@@ -1239,21 +1245,23 @@ void UInstancedActorsData::RuntimeRemoveInstances(TConstArrayView<FInstancedActo
 				}
 			}
 		}
-		TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
-		UE::Mass::Utils::CreateEntityCollections(MassEntityManager, EntitiesToDestroy, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
 
 		// Destroy entities. This will also trigger actor destruction for any spawned actors
 		// for these entities.
-		if (!EntityCollectionsToDestroy.IsEmpty())
+		if (UE::InstancedActors::CVars::bDeferRuntimeRemoveInstancesEntityDestruction)
 		{
-			if (UE::InstancedActors::CVars::bDeferRuntimeRemoveInstancesEntityDestruction)
+			QueueEntitiesForDestruction(MoveTemp(EntitiesToDestroy));
+			if (UInstancedActorsSubsystem* IASubsystem = GetManagerChecked().GetInstancedActorSubsystem())
 			{
-				MassEntityManager.Defer().DestroyEntities(EntitiesToDestroy);
+				IASubsystem->MarkIADDirtyWithEntitiesPendingDestruction(*this);
 			}
-			else
-			{
-				MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
-			}
+		}
+		else
+		{
+			TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
+			UE::Mass::Utils::CreateEntityCollections(MassEntityManager, EntitiesToDestroy, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
+
+			MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
 		}
 	}
 	// Pre-empt entity spawning and simply invalidate InstanceTransform entries, preventing them from spawning later
@@ -1550,6 +1558,20 @@ void UInstancedActorsData::InitializeVisualization(uint8 AllocatedVisualizationI
 		ensureMsgf(NewVisualization.MassStaticMeshDescHandle.IsValid(), TEXT("Couldn't register instance visual description for %s InstanceVisualizations[%d]"), *GetDebugName(), InstanceVisualizations.Num() - 1);
 
 		UpdateCullDistance();
+	}
+}
+
+void UInstancedActorsData::QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy)
+{
+	if (EntitiesToDestroy.IsEmpty())
+	{
+		return;
+	}
+
+	if (HasSpawnedEntities())
+	{
+		FScopeLock Lock(&PendingDestructionCS);
+		EntitiesPendingDestruction.Append(MoveTemp(EntitiesToDestroy));
 	}
 }
 

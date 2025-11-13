@@ -50,32 +50,35 @@ struct FMassRepresentationLODFragment : public FMassFragment
 USTRUCT()
 struct FMassRepresentationFragment : public FMassFragment
 {
-	GENERATED_BODY()
+    GENERATED_BODY()
 
-	UPROPERTY()
-	EMassRepresentationType CurrentRepresentation = EMassRepresentationType::None;
+    UPROPERTY()
+    EMassRepresentationType CurrentRepresentation = EMassRepresentationType::None;
 
-	UPROPERTY()
-	EMassRepresentationType PrevRepresentation = EMassRepresentationType::None;
+    UPROPERTY()
+    EMassRepresentationType PrevRepresentation = EMassRepresentationType::None;
 
-	UPROPERTY()
-	int16 HighResTemplateActorIndex = INDEX_NONE;
+    UPROPERTY()
+    int16 HighResTemplateActorIndex = INDEX_NONE;
 
-	UPROPERTY()
-	int16 LowResTemplateActorIndex = INDEX_NONE;
+    UPROPERTY()
+    int16 LowResTemplateActorIndex = INDEX_NONE;
 
-	UPROPERTY()
-	FStaticMeshInstanceVisualizationDescHandle StaticMeshDescHandle;
+    UPROPERTY()
+    FStaticMeshInstanceVisualizationDescHandle StaticMeshDescHandle;
 
-	UPROPERTY()
-	FMassActorSpawnRequestHandle ActorSpawnRequestHandle;
+    /** Value scaling from 0 to 3, 0 highest LOD we support and 3 being completely off LOD */
+    UPROPERTY()
+    float PrevLODSignificance = -1.0f;
 
-	UPROPERTY()
-	FTransform PrevTransform;
+    UPROPERTY()
+    uint8 bIsPendingDestruction : 1  = false;
 
-	/** Value scaling from 0 to 3, 0 highest LOD we support and 3 being completely off LOD */
-	UPROPERTY()
-	float PrevLODSignificance = -1.0f;
+    UPROPERTY()
+    FMassActorSpawnRequestHandle ActorSpawnRequestHandle;
+
+    UPROPERTY()
+    FTransform PrevTransform;
 };
 
 USTRUCT()

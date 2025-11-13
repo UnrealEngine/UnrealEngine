@@ -87,6 +87,11 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 		FMassActorFragment& ActorInfo = ActorList[EntityIt];
 		AActor* Actor = ActorInfo.GetMutable();
 
+		if (Representation.bIsPendingDestruction)
+		{
+			continue;
+		}
+
 		// Keeping a copy of the that last calculated previous representation
 		const EMassRepresentationType PrevRepresentationCopy = Representation.PrevRepresentation;
 		Representation.PrevRepresentation = Representation.CurrentRepresentation;

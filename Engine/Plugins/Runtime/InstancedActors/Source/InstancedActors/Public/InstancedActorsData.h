@@ -6,6 +6,7 @@
 #include "InstancedActorsReplication.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
+#include "HAL/CriticalSection.h"
 
 #include "InstancedActorsData.generated.h"
 
@@ -439,6 +440,13 @@ public:
 	UE_API int32 GetEntityIndexFromCollisionIndex(const UInstancedStaticMeshComponent& ISMComponent, const int32 CollisionIndex) const;
 
 	const FGameplayTagContainer& GetCombinedTags() const { return CombinedTags; }
+
+	/**
+	 * Moves the current list of entities pending destruction (added via QueueEntitiesForDestruction) to InOutEntities
+	 * This 'consumes' these pending entities with the assumption they will get destroyed by next command flush.
+	 * @see UInstancedActorsRuntimeRemovalProcessor, RuntimeRemoveInstances
+	 */
+	void PopAllEntitiesPendingDestruction(TArray<FMassEntityHandle>& InOutEntities);
 	
 protected:
 	FMassEntityHandle GetEntityHandleForIndex(const int32 Index) const
@@ -524,6 +532,14 @@ protected:
 	FBox CachedLocalBounds = FBox(ForceInit);
 
 private:
+	void QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy);
+
+	mutable FCriticalSection PendingDestructionCS;
+
+	// These will get destroyed next time commands are flushed.
+	// @see QueueEntitiesForDestruction, PopAllEntitiesPendingDestruction
+	TArray<FMassEntityHandle> EntitiesPendingDestruction;
+
 	// Represents the shared fragment registered with MassEntityManager, that points back to this UInstancedActorsData instance
 	TStructView<FInstancedActorsDataSharedFragment> SharedInstancedActorDataStruct;
 
