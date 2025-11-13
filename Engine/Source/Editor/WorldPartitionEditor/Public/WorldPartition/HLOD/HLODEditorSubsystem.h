@@ -61,6 +61,8 @@ public:
 	UE_API virtual bool WriteHLODStats(const IWorldPartitionEditorModule::FWriteHLODStatsParams& Params) const;
 
 	static UE_API void AddHLODSettingsFilter(EHLODSettingsVisibility InSettingsVisibility, TSoftObjectPtr<UStruct> InStruct, FName InPropertyName);
+
+	UE_API void ForceHLODVisibilityUpdate();
 	
 private:
 	UE_API bool IsHLODInEditorEnabled();
@@ -87,6 +89,7 @@ private:
 	double CachedHLODMaxDrawDistance;
 	bool bCachedShowHLODsOverLoadedRegions;
 	bool bForceHLODStateUpdate;
+	bool bForceHLODVisibilityUpdate;
 
 	TMap<TObjectKey<UWorldPartition>, TPimplPtr<FWorldPartitionHLODEditorData>> WorldPartitionsHLODEditorData;
 

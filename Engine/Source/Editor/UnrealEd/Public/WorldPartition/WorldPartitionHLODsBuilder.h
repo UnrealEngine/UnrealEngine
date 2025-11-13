@@ -32,6 +32,9 @@ public:
 
 	UNREALED_API static bool BuildWithFilters(UWorld* InWorld, const TArray<TSharedPtr<IHLODCreationFilter>>& InFilters);
 
+	DECLARE_MULTICAST_DELEGATE(FOnWorldPartitionHLODBuildWithFiltersCompleted);
+	static FOnWorldPartitionHLODBuildWithFiltersCompleted& GetOnWorldPartitionHLODBuildWithFiltersCompleted() { return OnWorldPartitionHLODBuildWithFiltersCompleted; }
+
 	// UWorldPartitionBuilder interface begin
 	UNREALED_API virtual bool RequiresCommandletRendering() const override;
 	virtual ELoadingMode GetLoadingMode() const override { return ELoadingMode::Custom; }
@@ -112,4 +115,6 @@ private:
 	bool bSaveActors;
 	bool bConsiderUnsavedHLODActors;
 	TArray<TSharedPtr<IHLODCreationFilter>> Filters;
+
+	static UNREALED_API FOnWorldPartitionHLODBuildWithFiltersCompleted OnWorldPartitionHLODBuildWithFiltersCompleted;
 };

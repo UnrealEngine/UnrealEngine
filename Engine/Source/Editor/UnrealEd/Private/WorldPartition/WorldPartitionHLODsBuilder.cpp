@@ -145,6 +145,8 @@ namespace BuildEvaluationStats
 	}
 }
 
+UWorldPartitionHLODsBuilder::FOnWorldPartitionHLODBuildWithFiltersCompleted UWorldPartitionHLODsBuilder::OnWorldPartitionHLODBuildWithFiltersCompleted;
+
 UWorldPartitionHLODsBuilder::UWorldPartitionHLODsBuilder(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, BuilderIdx(INDEX_NONE)
@@ -239,6 +241,8 @@ bool UWorldPartitionHLODsBuilder::BuildWithFilters(UWorld* InWorld, const TArray
 	}
 
 	GEditor->RedrawLevelEditingViewports();
+
+	GetOnWorldPartitionHLODBuildWithFiltersCompleted().Broadcast();
 
 	return bResult;
 }

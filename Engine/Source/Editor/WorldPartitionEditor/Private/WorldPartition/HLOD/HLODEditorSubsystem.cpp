@@ -23,6 +23,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionEditorSettings.h"
+#include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -151,6 +152,7 @@ void UWorldPartitionHLODEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 	Super::Initialize(Collection);
 
 	bForceHLODStateUpdate = true;
+	bForceHLODVisibilityUpdate = true;
 	CachedCameraLocation = FVector::Zero();
 	CachedHLODMinDrawDistance = 0;
 	CachedHLODMaxDrawDistance = 0;
@@ -163,12 +165,16 @@ void UWorldPartitionHLODEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 
 	UWorldPartitionEditorSettings::OnSettingsChanged().AddUObject(this, &UWorldPartitionHLODEditorSubsystem::OnWorldPartitionEditorSettingsChanged);
 
+	UWorldPartitionHLODsBuilder::GetOnWorldPartitionHLODBuildWithFiltersCompleted().AddUObject(this, &UWorldPartitionHLODEditorSubsystem::ForceHLODVisibilityUpdate);
+
 	ApplyHLODSettingsFiltering();
 }
 
 void UWorldPartitionHLODEditorSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
+
+	UWorldPartitionHLODsBuilder::GetOnWorldPartitionHLODBuildWithFiltersCompleted().RemoveAll(this);
 
 	UWorldPartitionEditorSettings::OnSettingsChanged().RemoveAll(this);
 
@@ -240,6 +246,14 @@ void UWorldPartitionHLODEditorSubsystem::OnLoaderAdapterStateChanged(const IWorl
 	ForceHLODStateUpdate();
 }
 
+void UWorldPartitionHLODEditorSubsystem::ForceHLODVisibilityUpdate()
+{
+	if (IsHLODInEditorEnabled())
+	{
+		bForceHLODVisibilityUpdate = true;
+	}
+}
+
 void UWorldPartitionHLODEditorSubsystem::ForceHLODStateUpdate()
 {
 	if (IsHLODInEditorEnabled())
@@ -255,7 +269,6 @@ void UWorldPartitionHLODEditorSubsystem::Tick(float DeltaTime)
 	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
 
 	bool bCameraMoved = false;
-	bool bForceHLODVisibilityUpdate = false;
 	bool bClearLoadedActorState = false;
 
 	// Check cached global settings
@@ -327,6 +340,7 @@ void UWorldPartitionHLODEditorSubsystem::Tick(float DeltaTime)
 		}
 	}
 	bForceHLODStateUpdate = false;
+	bForceHLODVisibilityUpdate = false;
 }
 
 TStatId UWorldPartitionHLODEditorSubsystem::GetStatId() const
