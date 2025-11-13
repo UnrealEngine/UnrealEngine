@@ -3235,6 +3235,9 @@ export type GetIssueResponse = {
 	/**Root cause commit id */
 	rootCommitId?: CommitId;
 
+	/**Root cause owner id*/
+	rootCauseOwnerId?: string;
+
 	/**Root cause category*/
 	rootCauseCategory?: string;
 
@@ -3306,6 +3309,9 @@ export type UpdateIssueRequest = {
 
 	/**Root cause commit id */
 	rootCommitId?: CommitId | null;
+
+	/**Root cause owner id*/
+	rootCauseOwnerId?: string | null;
 
 	/**Root cause category*/
 	rootCauseCategory?: string;
@@ -4574,6 +4580,9 @@ export type FindIssueResponse = {
 
 	/**Root cause commit id */
 	rootCommitId?: CommitId;
+
+	/**Root cause owner id*/
+	rootCauseOwner?: GetThinUserInfoResponse;
 
 	/**Root cause category*/
 	rootCauseCategory?: string;
