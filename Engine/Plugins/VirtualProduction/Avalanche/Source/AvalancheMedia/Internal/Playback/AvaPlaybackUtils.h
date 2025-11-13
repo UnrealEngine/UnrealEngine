@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/GCObject.h"
 #include "UObject/SoftObjectPath.h"
 
 class UPackage;
@@ -81,7 +82,7 @@ namespace UE::AvaPlayback::Utils
 	/**
 	 * Utility class to perform async load of assets. 
 	 */
-	class FAsyncAssetLoader : public TSharedFromThis<FAsyncAssetLoader>
+	class FAsyncAssetLoader : public FGCObject, public TSharedFromThis<FAsyncAssetLoader>
 	{
 	public:
 		void ProcessLoadedObject(UObject* InObject);
@@ -102,6 +103,11 @@ namespace UE::AvaPlayback::Utils
 
 		/** Removes streamable render assets that have fully been streamed in */
 		void CleanupStreamingAssets() const;
+
+		//~ Begin FGCObject
+		AVALANCHEMEDIA_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+		AVALANCHEMEDIA_API virtual FString GetReferencerName() const override;
+		//~ End FGCObject
 
 		/** Delegate called when all assets have finished loading. */
 		DECLARE_MULTICAST_DELEGATE(FOnLoadingCompleted);

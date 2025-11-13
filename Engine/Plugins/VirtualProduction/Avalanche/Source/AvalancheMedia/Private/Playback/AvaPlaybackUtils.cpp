@@ -359,4 +359,15 @@ namespace UE::AvaPlayback::Utils
 				return !InObject || !MaterialCacheHelper.IsCaching(InObject);
 			});
 	}
+
+	void FAsyncAssetLoader::AddReferencedObjects(FReferenceCollector& InCollector)
+	{
+		InCollector.AddReferencedObjects(PendingMaterialCompletionObjects);
+		InCollector.AddReferencedObjects(PendingStreamingAssets);
+	}
+
+	FString FAsyncAssetLoader::GetReferencerName() const
+	{
+		return TEXT("UE::AvaPlayback::Utils::FAsyncAssetLoader");
+	}
 }
