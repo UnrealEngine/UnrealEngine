@@ -115,6 +115,7 @@ Replication:
     EnableMultipartReplications: {{ default false  .EnableMultipartReplications }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
+    Version: {{ default "Refs"  .Version }}
     {{- if .SourceSite }}
     SourceSite: {{ .SourceSite }}
     {{- else if .ConnectionString }}
