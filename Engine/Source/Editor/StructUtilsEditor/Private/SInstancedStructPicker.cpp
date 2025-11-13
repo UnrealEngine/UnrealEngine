@@ -390,19 +390,51 @@ void SInstancedStructPicker::StructPicked(const UScriptStruct* InStruct)
 	{
 		FScopedTransaction Transaction(LOCTEXT("OnStructPicked", "Set Struct"));
 
-		StructProperty->NotifyPreChange();
+		TArray<UObject*> OuterObjects;
+		OuterObjects.Reserve(StructProperty->GetNumOuterObjects());
+		StructProperty->GetOuterObjects(OuterObjects);
 
-		StructProperty->EnumerateRawData([InStruct](void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+		if (OuterObjects.IsEmpty())
 		{
-			if (FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(RawData))
-			{
-				InstancedStruct->InitializeAs(InStruct);
-			}
-			return true;
-		});
+			StructProperty->NotifyPreChange();
 
-		StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-		StructProperty->NotifyFinishedChangingProperties();
+			StructProperty->EnumerateRawData([InStruct](void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+			{
+				if (FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(RawData))
+				{
+					InstancedStruct->InitializeAs(InStruct);
+				}
+				return true;
+			});
+
+			StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+			StructProperty->NotifyFinishedChangingProperties();
+		}
+		else
+		{
+			FInstancedStruct InstancedStruct;
+			InstancedStruct.InitializeAs(InStruct);
+
+			TArray<FString> NewValues;
+			NewValues.Reserve(OuterObjects.Num());
+			for (UObject* OuterObject : OuterObjects)
+			{
+				if (!OuterObject)
+				{
+					continue;
+				}
+
+				InstancedStruct.ExportTextItem(
+					NewValues.Emplace_GetRef(),
+					FInstancedStruct(),
+					OuterObject,
+					PPF_None,
+					OuterObject->GetOutermost());
+			}
+
+			// This will internally handle propagation for values within default/archetype objects
+			StructProperty->SetPerObjectValues(NewValues, EPropertyValueSetFlags::NotTransactable);
+		}
 
 		// After the type has changed, let's expand, so that the user can edit the newly appeared child properties
 		StructProperty->SetExpanded(true);

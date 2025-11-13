@@ -2689,18 +2689,34 @@ bool FPropertyNode::GetDiffersFromDefault()
 				{
 					continue;
 				}
-				
-				// Make an instance of the struct to be used as default value to test against.
-				if (DefaultStruct.GetStruct() != Struct)
+
+				const uint8* PropertyDefaultAddress;
+				const uint8* PropertyDefaultBaseAddress;
+
+				const UObject* TopLevelObject = (TopLevelObjectNode && Index < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(Index) : nullptr;
+				if (TopLevelObject)
 				{
-					DefaultStruct.Initialize(Struct);
+					UObject* ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
+					check(ObjectArchetype);
+
+					PropertyDefaultAddress = GetValueAddress(StructNode->GetValueAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+					PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(StructNode->GetValueBaseAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+				}
+				else
+				{
+					// Make an instance of the struct to be used as default value to test against.
+					if (DefaultStruct.GetStruct() != Struct)
+					{
+						DefaultStruct.Initialize(Struct);
+					}
+
+					check(DefaultStruct.IsValid());
+
+					PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
+					PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
 				}
 
-				check(DefaultStruct.IsValid());
-
 				const uint8* PropertyValueAddress = GetValueAddress(StructData->GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-				const uint8* PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-				const uint8* PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
 
 				// If this is a container property, we must take special measures to use the base address of the property's value; for instance,
 				// the array property's PropertyDefaultBaseAddress points to an FScriptArray*, while PropertyDefaultAddress points to the 
@@ -2712,7 +2728,6 @@ bool FPropertyNode::GetDiffersFromDefault()
 					PropertyDefaultAddress = PropertyDefaultBaseAddress;
 				}
 
-				const UObject* TopLevelObject = (TopLevelObjectNode && Index < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(Index) : nullptr;
 				bDiffersFromDefault = GetDiffersFromDefault(PropertyValueAddress, PropertyDefaultAddress, PropertyDefaultBaseAddress, Prop, TopLevelObject);
 			}
 		}
@@ -2835,6 +2850,7 @@ FString FPropertyNode::GetDefaultValueAsString(bool bUseDisplayName)
 		FStructOnScope DefaultStruct;
 		FString NodeDefaultValue;
 
+		const uint8* LastPropertyDefaultAddress = nullptr;
 		const FObjectPropertyNode* TopLevelObjectNode = StructNode->FindObjectItemParent();
 		for (int32 StructIndex = 0; StructIndex < Structs.Num(); ++StructIndex)
 		{
@@ -2849,25 +2865,45 @@ FString FPropertyNode::GetDefaultValueAsString(bool bUseDisplayName)
 				continue;
 			}
 
-			if (DefaultStruct.GetStruct() != Struct)
+			const uint8* PropertyDefaultAddress;
+			const uint8* PropertyDefaultBaseAddress;
+
+			const UObject* TopLevelObject = (TopLevelObjectNode && StructIndex < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(StructIndex) : nullptr;
+			if (TopLevelObject)
+			{
+				UObject* ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
+				check(ObjectArchetype);
+
+				PropertyDefaultAddress = GetValueAddress(StructNode->GetValueAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+				PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(StructNode->GetValueBaseAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+			}
+			else
 			{
 				// Make an instance of the struct to be used as default value.
-				DefaultStruct.Initialize(Struct);
-				check(DefaultStruct.IsValid());
-
-				const uint8* PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-				const uint8* PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-
-				// If this is a container property, we must take special measures to use the base address of the property's value; for instance,
-				// the array property's PropertyDefaultBaseAddress points to an FScriptArray*, while PropertyDefaultAddress points to the 
-				// FScriptArray's Data pointer.
-				if (bIsContainer)
+				if (DefaultStruct.GetStruct() != Struct)
 				{
-					PropertyDefaultAddress = PropertyDefaultBaseAddress;
+					DefaultStruct.Initialize(Struct);
 				}
 
-				const UObject* TopLevelObject = (TopLevelObjectNode && StructIndex < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(StructIndex) : nullptr;
+				check(DefaultStruct.IsValid());
+
+				PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
+				PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
+			}
+
+			// If this is a container property, we must take special measures to use the base address of the property's value; for instance,
+			// the array property's PropertyDefaultBaseAddress points to an FScriptArray*, while PropertyDefaultAddress points to the 
+			// FScriptArray's Data pointer.
+			if (bIsContainer)
+			{
+				PropertyDefaultAddress = PropertyDefaultBaseAddress;
+			}
+
+			if (NodeDefaultValue.IsEmpty()
+				|| PropertyDefaultAddress != LastPropertyDefaultAddress)
+			{
 				NodeDefaultValue = GetDefaultValueAsString(PropertyDefaultAddress, Prop, Mode, TopLevelObject);
+				LastPropertyDefaultAddress = PropertyDefaultAddress;
 			}
 			
 			if (DefaultValue.IsEmpty())
