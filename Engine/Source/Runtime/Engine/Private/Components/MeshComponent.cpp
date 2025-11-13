@@ -301,23 +301,42 @@ void UMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials,
 	}
 }
 
-UMaterialInterface* UMeshComponent::GetOverlayMaterial() const
+UMaterialInterface* UMeshComponent::GetOverlayMaterial(bool bGetMaterialSlot, int32 SlotIndex) const
 {
-	if (OverlayMaterial)
+	if (bGetMaterialSlot)
+	{
+		if (MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex))
+		{
+			return MaterialSlotsOverlayMaterial[SlotIndex];
+		}
+	}
+	else if (OverlayMaterial)
 	{ 
 		return OverlayMaterial;
 	}
-	else
-	{
-		return GetDefaultOverlayMaterial();
-	}
+
+	return GetDefaultOverlayMaterial();
 }
 
-void UMeshComponent::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial)
+void UMeshComponent::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial, bool bSetMaterialSlot, int32 SlotIndex)
 {
-	if (OverlayMaterial != NewOverlayMaterial)
+	TObjectPtr<UMaterialInterface>* OverrideOverlaySlot = nullptr;
+
+	if (bSetMaterialSlot)
 	{
-		OverlayMaterial = NewOverlayMaterial;
+		if (MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex))
+		{
+			OverrideOverlaySlot = &MaterialSlotsOverlayMaterial[SlotIndex];
+		}
+	}
+	else
+	{
+		OverrideOverlaySlot = &OverlayMaterial;
+	}
+
+	if (OverrideOverlaySlot && *OverrideOverlaySlot != NewOverlayMaterial)
+	{
+		*OverrideOverlaySlot = NewOverlayMaterial;
 		// Precache PSOs again
 		PrecachePSOs();
 		MarkRenderStateDirty();

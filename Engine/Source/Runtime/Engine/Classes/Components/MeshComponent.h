@@ -47,13 +47,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category=Rendering)
 	float OverlayMaterialMaxDrawDistance;
 
-	/** Get the overlay material used by this instance */
+	/** Get the overlay material used by this instance. If GetMaterialSlot is enabled, the relative slot material is returned. */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	ENGINE_API class UMaterialInterface* GetOverlayMaterial() const;
+	ENGINE_API class UMaterialInterface* GetOverlayMaterial(bool bGetMaterialSlot = false, int32 SlotIndex = 0) const;
 
-	/** Change the overlay material used by this instance */
+	/** Change the overlay material used by this instance. If SetMaterialSlot is enabled, the relative slot material is changed. */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	ENGINE_API void SetOverlayMaterial(class UMaterialInterface* NewOverlayMaterial);
+	ENGINE_API void SetOverlayMaterial(class UMaterialInterface* NewOverlayMaterial, bool bSetMaterialSlot = false, int32 SlotIndex = 0);
 
 	/** Get the overlay material used by this instance */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
