@@ -2,14 +2,16 @@
 
 #pragma once
 
-#include "DataStorage/Handles.h"
-#include "DragAndDrop/IWidgetDropHandler.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
+#include "Input/Reply.h"
 #include "Misc/Optional.h"
 
-class UTypedElementSelectionSet;
+class FDragDropEvent;
+class FDragDropOperation;
 class UDropOperationSystem;
+class UTypedElementSelectionSet;
+struct FGeometry;
 namespace UE::Editor::DataStorage
 {
 class ICoreProvider;
@@ -20,32 +22,35 @@ class ICoreProvider;
 namespace UE::Editor
 {
 
-class FWidgetDropHandler : public IWidgetDropHandler
+/**
+ * Utility type for widgets that accepts drag&drop-events using teds operations.
+ */ 
+class FWidgetDropHandler
 {
 public:
 	struct FDropResult
 	{
-		bool  bCanDrop = false;
-		FText Tooltip  = FText();
+		bool bCanDrop = false;
+		FText Tooltip = FText();
 	};
 
 protected:
 	enum class EUpdateParameters
 	{
-		NoChanges,       // Nothing has changed.
-		MinorChanges,    // Some changes to input, but no need to reset operations.
+		NoChanges, // Nothing has changed.
+		MinorChanges, // Some changes to input, but no need to reset operations.
 		ResetOperations, // Input has major changes, reset operations.
 	};
 
 public:
 	UE_API FWidgetDropHandler(TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet);
-	UE_API virtual ~FWidgetDropHandler() override;
+	UE_API virtual ~FWidgetDropHandler();
 
-	UE_API virtual bool                OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
-	UE_API virtual FReply              OnDragOver(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
-	UE_API virtual bool                OnDragLeave(const FDragDropEvent& InputEvent) override;
-	UE_API virtual FReply              OnDrop(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
-	UE_API virtual FDragDropOperation* GetCurrentOperation() const override;
+	UE_API virtual bool OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& InputEvent);
+	UE_API virtual FReply OnDragOver(const FGeometry& Geometry, const FDragDropEvent& InputEvent);
+	UE_API virtual bool OnDragLeave(const FDragDropEvent& InputEvent);
+	UE_API virtual FReply OnDrop(const FGeometry& Geometry, const FDragDropEvent& InputEvent);
+	UE_API virtual FDragDropOperation* GetCurrentOperation() const;
 
 protected:
 	/** Creates input rows for the given drag&drop input event. */
@@ -55,8 +60,9 @@ protected:
 	/** Finds suitable operations for the given input rows and sets 'bIsValidDrop'. */
 	UE_API virtual FDropResult ResetOperations(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem);
 	
-	/** Updates all input rows for the updated input parameters. */
+	/** Method to update cached parameters for the given input data. */
 	UE_API virtual EUpdateParameters UpdateParameters(DataStorage::ICoreProvider& Storage, const FGeometry& Geometry, const FDragDropEvent& InputEvent);
+	/** Method to assign cached parameters to the given rows. */
 	UE_API virtual void SetRowsFromParameters(DataStorage::ICoreProvider& Storage, DataStorage::FRowHandleArrayView Rows) const;
 	
 	UE_API virtual FDropResult Start(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
@@ -72,9 +78,9 @@ protected:
 protected:
 	TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet;
 
-	FDragDropOperation*          CurrentOperation;
+	FDragDropOperation* CurrentOperation;
 	DataStorage::FRowHandleArray InputRows;
-	bool                         bIsValidDrop;
+	bool bIsValidDrop;
 };
 
 }

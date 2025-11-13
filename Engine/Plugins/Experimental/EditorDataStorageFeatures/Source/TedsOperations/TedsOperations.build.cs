@@ -25,7 +25,6 @@ public class TedsOperations : ModuleRules
 					"Core",
 					"CoreUObject",
 					"SlateCore",
-					"ToolWidgets",
 					"TypedElementFramework",
 					"UnrealEd",
 				});

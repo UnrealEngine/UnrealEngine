@@ -524,6 +524,16 @@ protected:
 	UE_API virtual EVisibility OnGetViewportContentVisibility() const override;
 	UE_API virtual EVisibility OnGetFocusedViewportIndicatorVisibility() const override;
 	UE_API virtual void BindCommands() override;
+
+	/** SWidget Interface */
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	/** End of SWidget interface */
+	
 private:
 	/** Flag to know if we need to update the previews which is handled in the tick. */
 	bool bNeedToUpdatePreviews;
@@ -714,15 +724,6 @@ private:
 	 * @param AssetDataArray	Asets will be added here.
 	 */
 	UE_API void GetAssetsFromDrag(const FDragDropEvent& DragDropEvent, TArray<FAssetData>& AssetDataArray);
-
-	/** SWidget Interface */
-	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	/** End of SWidget interface */
 
 	/**
 	 * Bound event Triggered via FLevelViewportCommands::ApplyMaterialToActor, attempts to apply a material selected in the content browser
