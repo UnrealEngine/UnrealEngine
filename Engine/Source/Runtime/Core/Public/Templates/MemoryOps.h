@@ -79,7 +79,7 @@ AUTORTFM_INFER FORCEINLINE constexpr void DestructItem(ElementType* Element)
  */
 template <typename ElementType, typename SizeType>
 	requires (sizeof(ElementType) > 0 && std::is_trivially_destructible_v<ElementType>) // the sizeof here should improve the error messages we get when we try to call this function with incomplete types
-FORCEINLINE constexpr void DestructItems(ElementType* Element, SizeType Count)
+AUTORTFM_INFER FORCEINLINE constexpr void DestructItems(ElementType* Element, SizeType Count)
 {
 }
 template <typename ElementType, typename SizeType>

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Misc/Optional.h"
 
@@ -14,7 +15,7 @@ namespace uLang
  * Use this to spawn and manage the lifetime of your module's ModularFeature instances.
  */
 template<class FeatureType>
-class TModularFeatureRegHandle
+class AUTORTFM_DISABLE TModularFeatureRegHandle
 {
 public:
     template<typename... Args_t>
