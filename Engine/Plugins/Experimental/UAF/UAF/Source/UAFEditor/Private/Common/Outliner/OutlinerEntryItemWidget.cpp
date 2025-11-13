@@ -74,15 +74,6 @@ void SOutlinerEntryLabel::Construct(const FArguments& InArgs, FOutlinerEntryItem
 			.OnTextCommitted(this, &SOutlinerEntryLabel::OnTextCommited)
 			.OnVerifyTextChanged(this, &SOutlinerEntryLabel::OnVerifyTextChanged)
 		]
-		+SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.Padding(2.0f, 0.0f, 2.0f, 3.0f)
-		.AutoWidth()
-		[
-			SNew(SImage)
-			.ToolTipText(this, &SOutlinerEntryLabel::GetDirtyTooltipText)
-			.Image(this, &SOutlinerEntryLabel::GetDirtyImageBrush)
-		]
 	];
 }
 
