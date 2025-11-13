@@ -40,6 +40,7 @@ bool ParseCodecMP4A(FMimeTypeAudioCodecInfo& OutInfo, const FString& InCodecForm
 		return false;
 	}
 	OutInfo.Codec = TEXT("mp4a");
+	OutInfo.Codec4CC = Make4CC('m','p','4','a');
 	// Object and profile follow?
 	if (InCodecFormat.Len() > 6 && InCodecFormat[4] == TCHAR('.'))
 	{
@@ -69,6 +70,7 @@ bool ParseCodecH264(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForm
 				return false;
 			}
 			OutInfo.Codec = TEXT("avc");
+			OutInfo.Codec4CC = InCodecFormat[3] == TCHAR('1') ? Make4CC('a','v','c','1') : Make4CC('a','v','c','3');
 
 			// Profile and level follow?
 			if (InCodecFormat.Len() > 5 && InCodecFormat[4] == TCHAR('.'))
@@ -104,8 +106,8 @@ bool ParseCodecH264(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForm
 					return false;
 				}
 			}
+			return true;
 		}
-		return true;
 	}
 	return false;
 }
@@ -118,6 +120,7 @@ bool ParseCodecH265(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForm
 		if (InCodecFormat.Len() > 4)
 		{
 			OutInfo.Codec = TEXT("hevc");
+			OutInfo.Codec4CC = InCodecFormat.StartsWith("hvc1") ? Make4CC('h','v','c','1') : Make4CC('h','e','v','1');
 
 			FString oti = InCodecFormat;
 			FString Temp;
@@ -195,9 +198,11 @@ bool ParseCodecH265(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForm
 
 bool ParseCodecVP8(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat, const TArray<uint8>& InvpcCBox)
 {
-	if (InCodecFormat.StartsWith("vp08"))
+	if (InCodecFormat.StartsWith("vp08") || InCodecFormat.StartsWith("vp8"))
 	{
 		FString oti = InCodecFormat;
+		OutInfo.Codec = TEXT("vp8");
+		OutInfo.Codec4CC = Make4CC('v','p','0','8');
 		if (!InvpcCBox.IsEmpty())
 		{
 			// Enough data to represent the `vpcC` box, and is it of version 1?
@@ -213,7 +218,6 @@ bool ParseCodecVP8(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 		}
 		if (oti.Len() > 4)
 		{
-			OutInfo.Codec = TEXT("vp08");
 			FString Temp;
 			int32 DotPos;
 			if (oti.FindChar(TCHAR('.'), DotPos))
@@ -246,9 +250,11 @@ bool ParseCodecVP8(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 
 bool ParseCodecVP9(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat, const TArray<uint8>& InvpcCBox)
 {
-	if (InCodecFormat.StartsWith("vp09"))
+	if (InCodecFormat.StartsWith("vp09") || InCodecFormat.StartsWith("vp9"))
 	{
 		FString oti = InCodecFormat;
+		OutInfo.Codec = TEXT("vp9");
+		OutInfo.Codec4CC = Make4CC('v','p','0','9');
 		if (!InvpcCBox.IsEmpty())
 		{
 			// Enough data to represent the `vpcC` box, and is it of version 1?
@@ -269,7 +275,6 @@ bool ParseCodecVP9(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 		}
 		if (oti.Len() > 4)
 		{
-			OutInfo.Codec = TEXT("vp09");
 			FString Temp;
 			int32 DotPos;
 			if (oti.FindChar(TCHAR('.'), DotPos))
@@ -310,6 +315,8 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 	if (InCodecFormat.StartsWith("av01"))
 	{
 		FString oti = InCodecFormat;
+		OutInfo.Codec = TEXT("av1");
+		OutInfo.Codec4CC = Make4CC('a','v','0','1');
 		if (!Inav1CBox.IsEmpty())
 		{
 			// Enough data to represent the `av1C` box, and is it of version 1?
@@ -320,7 +327,6 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 			auto high_bitdepth = [&]() -> bool { return (Inav1CBox[2] & 0x40) == 0x40; };
 			auto twelve_bit = [&]() -> bool { return (Inav1CBox[2] & 0x20) == 0x20; };
 
-			OutInfo.Codec = TEXT("av01");
 			OutInfo.Extras[0] = OutInfo.Profile = Inav1CBox[1] >> 5;	// profile
 			OutInfo.Extras[1] = OutInfo.Level = Inav1CBox[1] & 31;		// level
 			OutInfo.Extras[2] = OutInfo.Tier = Inav1CBox[2] >> 7;		// tier
@@ -363,7 +369,6 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 		}
 		if (oti.Len() > 4)
 		{
-			OutInfo.Codec = TEXT("av01");
 			TArray<FString> Parts;
 			InCodecFormat.ParseIntoArray(Parts, TEXT("."), false);
 			// Profile, level, tier and bitdepth are required.

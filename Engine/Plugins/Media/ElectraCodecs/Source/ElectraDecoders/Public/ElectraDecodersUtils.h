@@ -56,6 +56,7 @@ namespace ElectraDecodersUtil
 	struct FMimeTypeCodecInfo
 	{
 		FString Codec;
+		uint32 Codec4CC = 0;
 	};
 
 	struct FMimeTypeVideoCodecInfo : public FMimeTypeCodecInfo

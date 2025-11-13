@@ -6,6 +6,7 @@
 #include "Utilities/UtilitiesMP4.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
+#include "Misc/Optional.h"
 
 
 
@@ -27,6 +28,7 @@ public:
 		bSentColorimetry = false;
 		bSentMDCV = false;
 		bSentCLLI = false;
+		LastVP9Header.Reset();
 		// Do not clear out any error message!
 	}
 
@@ -35,8 +37,9 @@ public:
 		return LastErrorMessage;
 	}
 
-	bool ProcessInputForDecoding(FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
+	bool ProcessInputForDecoding(bool& OutCSDChanged, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
 	{
+		OutCSDChanged = false;
 		InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsDiscardable;
 		if (Version == EVersion::VP8)
 		{
@@ -66,9 +69,27 @@ public:
 				LastErrorMessage = FString::Printf(TEXT("Failed to parse VP9 header"));
 				return false;
 			}
+
 			if (Header.IsKeyframe())
 			{
 				InOutAccessUnit.Flags |= EElectraDecoderFlags::IsSyncSample;
+
+				if (LastVP9Header.IsSet())
+				{
+					const ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader& prv(LastVP9Header.GetValue());
+					OutCSDChanged = Header.frame_width != prv.frame_width ||
+									Header.frame_height != prv.frame_height ||
+									Header.render_width != prv.render_width ||
+									Header.render_height != prv.render_height ||
+									Header.profile_low_bit != prv.profile_low_bit ||
+									Header.profile_high_bit != prv.profile_high_bit ||
+									Header.ten_or_twelve_bit != prv.ten_or_twelve_bit ||
+									Header.color_space != prv.color_space ||
+									Header.color_range != prv.color_range ||
+									Header.subsampling_x != prv.subsampling_x ||
+									Header.subsampling_y != prv.subsampling_y;
+				}
+				LastVP9Header = Header;
 			}
 			else
 			{
@@ -199,6 +220,7 @@ private:
 	TArray<uint8> COLRBox;
 	TArray<uint8> MDCVBox;
 	TArray<uint8> CLLIBox;
+	TOptional<ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader> LastVP9Header;
 	FString LastErrorMessage;
 	bool bSentColorimetry = false;
 	bool bSentMDCV = false;
@@ -248,12 +270,13 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	}
 
 	InOutAccessUnit.Flags |= EElectraDecoderFlags::InputIsProcessed;
-	if (!Impl->ProcessInputForDecoding(InOutAccessUnit, InAccessUnitSidebandData))
+	bool bCSDChanged = false;
+	if (!Impl->ProcessInputForDecoding(bCSDChanged, InOutAccessUnit, InAccessUnitSidebandData))
 	{
 		return EProcessResult::Error;
 	}
 
-	return EProcessResult::Ok;
+	return bCSDChanged ? EProcessResult::CSDChanged : EProcessResult::Ok;
 }
 
 void FElectraDecoderBitstreamProcessorVPx::SetPropertiesOnOutput(TMap<FString, FVariant>& InOutProperties, TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe> InBSI)

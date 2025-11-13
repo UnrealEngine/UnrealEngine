@@ -300,6 +300,10 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FVideoDecoderImpl::GetDeco
 	{
 		OutAddtlCfg.Add(TEXT("dcr"), FVariant(InCodecData->RawCSD));
 	}
+	else if (InCodecInfo.GetDecoderConfigRecord().Num())
+	{
+		OutAddtlCfg.Add(TEXT("dcr"), FVariant(InCodecInfo.GetDecoderConfigRecord()));
+	}
 	OutFormat = InCodecInfo.GetCodecSpecifierRFC6381();
 	if (OutFormat.Len() == 0)
 	{
@@ -1287,7 +1291,6 @@ FVideoDecoderImpl::ENextDecodingState FVideoDecoderImpl::HandleReplaying()
 bool FVideoDecoderImpl::HandleDummyDecoding()
 {
 	check(CurrentAccessUnit.IsValid());
-	check(bIsDecoderClean);
 
 	// Get output unless flushing or terminating
 	while(!TerminateThreadSignal.IsSignaled() && !FlushDecoderSignal.IsSignaled())

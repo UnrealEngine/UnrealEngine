@@ -242,7 +242,14 @@ private:
 	{
 		~FDecoderInput()
 		{
-			FMemory::Free(InputDataCopy);
+			if (InputDataCopy)
+			{
+				FMemory::Free(InputDataCopy);
+			}
+			if (InputAlphaDataCopy)
+			{
+				FMemory::Free(InputAlphaDataCopy);
+			}
 		}
 		FInputAccessUnit AccessUnit;
 		TMap<FString, FVariant> AdditionalOptions;
@@ -603,6 +610,10 @@ IElectraDecoder::EDecoderError FVideoDecoderVPxElectra::DecodeNextPending()
 
 	// Add to the list of inputs passed to the decoder.
 	InDecoderInput.Emplace(MoveTemp(In));
+	InDecoderInput.StableSort([](const TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>& a, const TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>& b)
+	{
+		return a->AccessUnit.PTS < b->AccessUnit.PTS;
+	});
 
 	// Did we produce a new frame?
 	Decoders[EDecoderType::Color].OutputIterator = nullptr;
@@ -910,6 +921,12 @@ FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderO
 		PostError(0, TEXT("There is no matching decoder input for the decoded output!"), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
 		return EConvertResult::Failure;
 	}
+	// Remove outdated entries.
+	InDecoderInput.RemoveAll([FramePTS=In->AccessUnit.PTS](const TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>& e)
+	{
+		return e->AccessUnit.PTS < FramePTS;
+	});
+
 
 	TSharedPtr<FVideoDecoderOutputVPxElectra, ESPMode::ThreadSafe> NewOutput = MakeShared<FVideoDecoderOutputVPxElectra>();
 	NewOutput->PTS = In->AccessUnit.PTS;

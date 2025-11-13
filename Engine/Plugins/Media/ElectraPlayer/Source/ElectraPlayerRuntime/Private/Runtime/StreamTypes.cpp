@@ -90,6 +90,7 @@ namespace Electra
 			StreamType = EStreamType::Video;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::H264;
+			Codec4CC = Make4CC('a','v','c','1');
 			if (CodecOTI.Len() > 3)
 			{
 				// avc 1 or 3 only.
@@ -97,6 +98,8 @@ namespace Electra
 				{
 					return false;
 				}
+				Codec4CC = CodecOTI[3] == TCHAR('1') ? Make4CC('a','v','c','1') : Make4CC('a','v','c','3');
+
 				// Profile and level follow?
 				if (CodecOTI.Len() > 5 && CodecOTI[4] == TCHAR('.'))
 				{
@@ -145,7 +148,7 @@ namespace Electra
 			StreamType = EStreamType::Video;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::H265;
-
+			Codec4CC = CodecOTI.StartsWith(TEXT("hvc")) ? Make4CC('h','v','c','1') : Make4CC('h','e','v','1');
 			int32 DotPos;
 			if (oti.FindChar(TCHAR('.'), DotPos))
 			{
@@ -228,6 +231,7 @@ namespace Electra
 			StreamType = EStreamType::Audio;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::AAC;
+			Codec4CC = Make4CC('m','p','4','a');
 			// Object and profile follow?
 			if (CodecOTI.Len() > 6 && CodecOTI[4] == TCHAR('.'))
 			{
@@ -371,6 +375,7 @@ namespace Electra
 			StreamType = EStreamType::Subtitle;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::WebVTT;
+			Codec4CC = Make4CC('w','v','t','t');
 			return true;
 		}
 		// This is indicating one of the many TTML variants (eg. IMSC1, SMPTE-TT, EBU-TT) and profiles (eg. stpp.ttml.im1t)
@@ -380,6 +385,7 @@ namespace Electra
 			StreamType = EStreamType::Subtitle;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::TTML;
+			Codec4CC = Make4CC('s','t','p','p');
 			return true;
 		}
 		else if (CodecOTI.Equals(TEXT("tx3g")))
@@ -387,6 +393,7 @@ namespace Electra
 			StreamType = EStreamType::Subtitle;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::TX3G;
+			Codec4CC = Make4CC('t','x','3','g');
 			return true;
 		}
 		else
@@ -491,6 +498,9 @@ namespace Electra
 						return true;
 					case Make4CC('v','p','0','9'):
 						HumanReadableCodecName = TEXT("VP9");
+						return true;
+					case Make4CC('a','v','0','1'):
+						HumanReadableCodecName = TEXT("AV1");
 						return true;
 
 					case Make4CC('a','p','c','h'):

@@ -7452,7 +7452,10 @@ namespace Electra
 							Track->CodecSpecificDataAVC = AVCCBox->GetDecoderConfigurationRecord().GetValue();
 							Track->CodecInformation.SetStreamType(EStreamType::Video);
 							Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::H264);
+							Track->CodecInformation.SetCodec4CC(InAvcType == 1 ? Utils::Make4CC('a','v','c','1') : Utils::Make4CC('a','v','c','3'));
 							Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
+							Track->CodecInformation.SetDecoderConfigRecord(Track->CodecSpecificDataAVC.GetRawData());
+							Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataAVC.GetCodecSpecificData());
 							if (Track->CodecSpecificDataAVC.GetSequenceParameterSets().IsEmpty())
 							{
 								if (InAvcType == 3)
@@ -7573,6 +7576,7 @@ namespace Electra
 							Track->CodecSpecificDataHEVC = HVCCBox->GetDecoderConfigurationRecord().GetValue();
 							Track->CodecInformation.SetStreamType(EStreamType::Video);
 							Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::H265);
+							Track->CodecInformation.SetCodec4CC(Utils::Make4CC('h','e','v','1'));
 							Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 							Track->CodecInformation.SetProfileSpace(Track->CodecSpecificDataHEVC.GetGeneralProfileSpace());
 							Track->CodecInformation.SetProfileTier(Track->CodecSpecificDataHEVC.GetGeneralTierFlag());
@@ -7580,7 +7584,8 @@ namespace Electra
 							Track->CodecInformation.SetProfileLevel(Track->CodecSpecificDataHEVC.GetGeneralLevelIDC());
 							Track->CodecInformation.SetProfileConstraints(Track->CodecSpecificDataHEVC.GetGeneralConstraintIndicatorFlags());
 							Track->CodecInformation.SetProfileCompatibilityFlags(Track->CodecSpecificDataHEVC.GetGeneralProfileCompatibilityFlags());
-
+							Track->CodecInformation.SetDecoderConfigRecord(Track->CodecSpecificDataHEVC.GetRawData());
+							Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataHEVC.GetCodecSpecificData());
 							if (Track->CodecSpecificDataHEVC.GetSequenceParameterSets().IsEmpty())
 							{
 								if (Track->TKHDBox)
@@ -7610,6 +7615,7 @@ namespace Electra
 								Track->CodecInformation.SetAspectRatio(ar);
 								Track->CodecInformation.SetFrameRate(sps.GetTiming().Denom ? FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom) : FTimeFraction());
 								Track->CodecInformation.SetCodecSpecifierRFC6381(sps.GetRFC6381(TEXT("hvc1")));
+								Track->CodecInformation.SetCodec4CC(Utils::Make4CC('h','v','c','1'));
 								bGotVideoFormat = true;
 							}
 							else
@@ -7669,6 +7675,7 @@ namespace Electra
 				{
 					Track->CodecInformation.SetStreamType(EStreamType::Audio);
 					Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::AAC);
+					Track->CodecInformation.SetCodec4CC(Utils::Make4CC('m','p','4','a'));
 					Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 
 					ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord ConfigRecord;
@@ -7821,6 +7828,7 @@ namespace Electra
 			Track->CodecSpecificDataRAW = SubtitleSampleEntry->GetRawBoxData();
 			Track->CodecInformation.SetStreamType(EStreamType::Subtitle);
 			Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::TX3G);
+			Track->CodecInformation.SetCodec4CC(Utils::Make4CC('t','x','3','g'));
 			Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataRAW);
 			Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 			Track->CodecInformation.SetCodecSpecifierRFC6381(TEXT("tx3g"));
@@ -7842,6 +7850,7 @@ namespace Electra
 			Track->CodecSpecificDataRAW = SubtitleSampleEntry->GetRawBoxData();
 			Track->CodecInformation.SetStreamType(EStreamType::Subtitle);
 			Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::WebVTT);
+			Track->CodecInformation.SetCodec4CC(Utils::Make4CC('w','v','t','t'));
 			Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataRAW);
 			Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 			Track->CodecInformation.SetCodecSpecifierRFC6381(TEXT("wvtt"));
@@ -7863,6 +7872,7 @@ namespace Electra
 			Track->CodecSpecificDataRAW = SubtitleSampleEntry->GetRawBoxData();
 			Track->CodecInformation.SetStreamType(EStreamType::Subtitle);
 			Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::TTML);
+			Track->CodecInformation.SetCodec4CC(Utils::Make4CC('s','t','p','p'));
 			Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataRAW);
 			Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 			Track->CodecInformation.SetCodecSpecifierRFC6381(TEXT("stpp"));
