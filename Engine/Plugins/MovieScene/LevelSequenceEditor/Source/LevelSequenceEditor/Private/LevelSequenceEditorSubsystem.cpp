@@ -627,34 +627,8 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 		return SelectedActors.Num() > 0;
 	};
 
-	auto AreMovieSceneSectionsSelected = [this](const int32 MinSections = 1) {
-		const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-		if (!Sequencer)
-		{
-			return false;
-		}
-
-		TArray<UMovieSceneSection*> SelectedSections;
-		Sequencer->GetSelectedSections(SelectedSections);
-		return (SelectedSections.Num() >= MinSections);
-	};
-
 	/* Commands for this subsystem */
 	CommandList = MakeShareable(new FUICommandList);
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().SnapSectionsToTimelineUsingSourceTimecode,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::SnapSectionsToTimelineUsingSourceTimecodeInternal),
-		FCanExecuteAction::CreateLambda(AreMovieSceneSectionsSelected)
-	);
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().SyncSectionsUsingSourceTimecode,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::SyncSectionsUsingSourceTimecodeInternal),
-		FCanExecuteAction::CreateLambda(AreMovieSceneSectionsSelected, 2)
-	);
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().FixActorReferences,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::FixActorReferences)
-	);
 
 	CommandList->MapAction(FLevelSequenceEditorCommands::Get().AddActorsToBinding,
 		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::AddActorsToBindingInternal),
@@ -675,33 +649,6 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::RemoveInvalidBindingsInternal));
 
 	/* Menu extenders */
-	TransformMenuExtender = MakeShareable(new FExtender);
-	TransformMenuExtender->AddMenuExtension("Transform", EExtensionHook::After, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
-		// Only add menu entries where the focused sequence is a ULevelSequence
-		if (!GetActiveSequencer())
-		{
-			return;
-		}
-		
-		MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().SnapSectionsToTimelineUsingSourceTimecode);
-		MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().SyncSectionsUsingSourceTimecode);
-		}));
-
-	SequencerModule.GetActionsMenuExtensibilityManager()->AddExtender(TransformMenuExtender);
-
-	FixActorReferencesMenuExtender = MakeShareable(new FExtender);
-	FixActorReferencesMenuExtender->AddMenuExtension("Bindings", EExtensionHook::First, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
-		// Only add menu entries where the focused sequence is a ULevelSequence
-		if (!GetActiveSequencer())
-		{
-			return;
-		}
-		
-		MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().FixActorReferences);
-		}));
-
-	SequencerModule.GetActionsMenuExtensibilityManager()->AddExtender(FixActorReferencesMenuExtender);
-
 	AssignActorMenuExtender = MakeShareable(new FExtender);
 	AssignActorMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
 
@@ -1452,195 +1399,19 @@ bool ULevelSequenceEditorSubsystem::PasteBindings(const FString& InTextToImport,
 	return true;
 }
 
-void ULevelSequenceEditorSubsystem::SnapSectionsToTimelineUsingSourceTimecodeInternal()
-{
-	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (!Sequencer)
-	{
-		return;
-	}
-
-	const UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (FocusedMovieScene->IsReadOnly())
-	{
-		FSequencerUtilities::ShowReadOnlyError();
-		return;
-	}
-
-	TArray<UMovieSceneSection*> Sections;
-	Sequencer->GetSelectedSections(Sections);
-	if (Sections.IsEmpty())
-	{
-		return;
-	}
-
-	SnapSectionsToTimelineUsingSourceTimecode(Sections);
-}
-
 void ULevelSequenceEditorSubsystem::SnapSectionsToTimelineUsingSourceTimecode(const TArray<UMovieSceneSection*>& Sections)
 {
-	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (!Sequencer)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		FSequencerUtilities::SnapSectionsToTimelineUsingSourceTimecode(Sequencer.ToSharedRef(), Sections);
 	}
-
-	const UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (FocusedMovieScene->IsReadOnly())
-	{
-		FSequencerUtilities::ShowReadOnlyError();
-		return;
-	}
-
-	FScopedTransaction SnapSectionsToTimelineUsingSourceTimecodeTransaction(LOCTEXT("SnapSectionsToTimelineUsingSourceTimecode_Transaction", "Snap Sections to Timeline using Source Timecode"));
-	bool bAnythingChanged = false;
-
-	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-	const FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
-
-	for (UMovieSceneSection* Section : Sections)
-	{
-		if (!Section || !Section->HasStartFrame())
-		{
-			continue;
-		}
-
-		const FTimecode SectionSourceTimecode = Section->TimecodeSource.Timecode;
-		if (SectionSourceTimecode == FTimecode())
-		{
-			// Do not move sections with default values for source timecode.
-			continue;
-		}
-
-		const FFrameNumber SectionSourceStartFrameNumber = SectionSourceTimecode.ToFrameNumber(DisplayRate);
-
-		// Account for any trimming at the start of the section when computing the
-		// target frame number to move this section to.
-		const FFrameNumber SectionOffsetFrames = Section->GetOffsetTime().Get(FFrameTime()).FloorToFrame();
-		const FFrameNumber TargetFrameNumber = SectionSourceStartFrameNumber + SectionOffsetFrames;
-
-		const FFrameNumber SectionCurrentStartFrameNumber = Section->GetInclusiveStartFrame();
-
-		const FFrameNumber Delta = -(SectionCurrentStartFrameNumber - ConvertFrameTime(TargetFrameNumber, DisplayRate, TickResolution).GetFrame().Value);
-
-		Section->MoveSection(Delta);
-
-		bAnythingChanged |= (Delta.Value != 0);
-	}
-
-	if (bAnythingChanged)
-	{
-		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-	}
-}
-
-void ULevelSequenceEditorSubsystem::SyncSectionsUsingSourceTimecodeInternal()
-{
-	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (!Sequencer)
-	{
-		return;
-	}
-
-	const UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (FocusedMovieScene->IsReadOnly())
-	{
-		FSequencerUtilities::ShowReadOnlyError();
-		return;
-	}
-
-	TArray<UMovieSceneSection*> Sections;
-	Sequencer->GetSelectedSections(Sections);
-	if (Sections.Num() < 2)
-	{
-		return;
-	}
-
-	SyncSectionsUsingSourceTimecode(Sections);
 }
 
 void ULevelSequenceEditorSubsystem::SyncSectionsUsingSourceTimecode(const TArray<UMovieSceneSection*>& Sections)
 {
-	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (!Sequencer)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
-	}
-
-	const UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (FocusedMovieScene->IsReadOnly())
-	{
-		FSequencerUtilities::ShowReadOnlyError();
-		return;
-	}
-
-	// Pull out all of the valid sections that have a start frame and verify
-	// we have at least two sections to sync.
-	TArray<UMovieSceneSection*> SectionsToSync;
-	for (UMovieSceneSection* Section : Sections)
-	{
-		if (Section && Section->HasStartFrame())
-		{
-			SectionsToSync.Add(Section);
-		}
-	}
-
-	if (SectionsToSync.Num() < 2)
-	{
-		return;
-	}
-
-	FScopedTransaction SyncSectionsUsingSourceTimecodeTransaction(LOCTEXT("SyncSectionsUsingSourceTimecode_Transaction", "Sync Sections Using Source Timecode"));
-	bool bAnythingChanged = false;
-
-	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-	const FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
-
-	const UMovieSceneSection* FirstSection = SectionsToSync[0];
-	const FFrameNumber FirstSectionSourceTimecode = FirstSection->TimecodeSource.Timecode.ToFrameNumber(DisplayRate);
-
-	const FFrameNumber FirstSectionCurrentStartFrame = FirstSection->GetInclusiveStartFrame();
-	const FFrameNumber FirstSectionOffsetFrames = FirstSection->GetOffsetTime().Get(FFrameTime()).FloorToFrame();
-	SectionsToSync.RemoveAt(0);
-
-	for (UMovieSceneSection* Section : SectionsToSync)
-	{
-		const FFrameNumber SectionSourceTimecode = Section->TimecodeSource.Timecode.ToFrameNumber(DisplayRate);
-		const FFrameNumber SectionCurrentStartFrame = Section->GetInclusiveStartFrame();
-		const FFrameNumber SectionOffsetFrames = Section->GetOffsetTime().Get(FFrameTime()).FloorToFrame();
-
-		const FFrameNumber TimecodeDelta = ConvertFrameTime(SectionSourceTimecode - FirstSectionSourceTimecode, DisplayRate, TickResolution).GetFrame().Value;
-		const FFrameNumber CurrentDelta = (SectionCurrentStartFrame - SectionOffsetFrames) - (FirstSectionCurrentStartFrame - FirstSectionOffsetFrames);
-		const FFrameNumber Delta = -CurrentDelta + TimecodeDelta;
-
-		Section->MoveSection(Delta);
-
-		bAnythingChanged |= (Delta.Value != 0);
-	}
-
-	if (bAnythingChanged)
-	{
-		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		FSequencerUtilities::SyncSectionsUsingSourceTimecode(Sequencer.ToSharedRef(), Sections);
 	}
 }
 
@@ -1668,96 +1439,10 @@ bool ULevelSequenceEditorSubsystem::BakeTransformWithSettings(const TArray<FMovi
 
 void ULevelSequenceEditorSubsystem::FixActorReferences()
 {
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		FSequencerUtilities::FixActorReferences(Sequencer.ToSharedRef());
 	}
-
-	UWorld* PlaybackContext = Sequencer->GetPlaybackContext()->GetWorld();
-	if (!PlaybackContext)
-	{
-		return;
-	}
-
-	UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (FocusedMovieScene->IsReadOnly())
-	{
-		FSequencerUtilities::ShowReadOnlyError();
-		return;
-	}
-
-	FScopedTransaction FixActorReferencesTransaction(LOCTEXT("FixActorReferences", "Fix Actor References"));
-
-	TMap<FString, AActor*> ActorNameToActorMap;
-
-	for (TActorIterator<AActor> ActorItr(PlaybackContext); ActorItr; ++ActorItr)
-	{
-		// Same as with the Object Iterator, access the subclass instance with the * or -> operators.
-		AActor* Actor = *ActorItr;
-		ActorNameToActorMap.Add(Actor->GetActorLabel(), Actor);
-	}
-
-	// Cache the possessables to fix up first since the bindings will change as the fix ups happen.
-	TArray<FMovieScenePossessable> ActorsPossessablesToFix;
-	for (int32 i = 0; i < FocusedMovieScene->GetPossessableCount(); i++)
-	{
-		FMovieScenePossessable& Possessable = FocusedMovieScene->GetPossessable(i);
-		// Possessables with parents are components so ignore them.
-		if (Possessable.GetParent().IsValid() == false)
-		{
-			bool bAnyValidBindings = false;
-			for (TWeakObjectPtr<> WeakObject : Sequencer->FindBoundObjects(Possessable.GetGuid(), Sequencer->GetFocusedTemplateID()))
-			{
-				if (WeakObject.IsValid())
-				{
-					bAnyValidBindings = true;
-					break;
-				}
-			}
-
-			if (!bAnyValidBindings)
-			{
-				ActorsPossessablesToFix.Add(Possessable);
-			}
-		}
-	}
-
-	// For the possessables to fix, look up the actors by name and reassign them if found.
-	TMap<FGuid, FGuid> OldGuidToNewGuidMap;
-	for (const FMovieScenePossessable& ActorPossessableToFix : ActorsPossessablesToFix)
-	{
-		AActor* ActorPtr = ActorNameToActorMap.FindRef(ActorPossessableToFix.GetName());
-		if (ActorPtr != nullptr)
-		{
-			FGuid OldGuid = ActorPossessableToFix.GetGuid();
-
-			// The actor might have an existing guid while the possessable with the same name might not. 
-			// In that case, make sure we also replace the existing guid with the new guid 
-			FGuid ExistingGuid = Sequencer->FindObjectId(*ActorPtr, Sequencer->GetFocusedTemplateID());
-
-			FGuid NewGuid = FSequencerUtilities::AssignActor(Sequencer.ToSharedRef(), ActorPtr, ActorPossessableToFix.GetGuid());
-
-			OldGuidToNewGuidMap.Add(OldGuid, NewGuid);
-
-			if (ExistingGuid.IsValid())
-			{
-				OldGuidToNewGuidMap.Add(ExistingGuid, NewGuid);
-			}
-		}
-	}
-
-	for (TPair<FGuid, FGuid> GuidPair : OldGuidToNewGuidMap)
-	{
-		FSequencerUtilities::UpdateBindingIDs(Sequencer.ToSharedRef(), GuidPair.Key, GuidPair.Value);
-	}
-
-	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 
 void ULevelSequenceEditorSubsystem::AddActorsToBindingInternal()

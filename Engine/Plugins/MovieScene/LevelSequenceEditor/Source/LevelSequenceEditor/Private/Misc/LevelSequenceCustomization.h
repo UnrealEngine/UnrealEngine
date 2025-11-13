@@ -29,9 +29,14 @@ protected:
 private:
 
 	// Actions menu extensions
-	void ExtendActionsMenu(FMenuBuilder& MenuBuilder);
+	void BindActionMenuCommands();
+	TSharedPtr<FExtender> CreateActionsMenuExtender();
 	void ImportFBX();
 	void ExportFBX();
+	void SnapSectionsToTimelineUsingSourceTimecode();
+	void SyncSectionsUsingSourceTimecode();
+	bool DoesMovieSceneHaveEnoughSectionsSelected(int32 MinSectionCount);
+	void FixActorReferences();
 
 	// Object binding context menu extensions
 	TSharedPtr<FExtender> CreateObjectBindingContextMenuExtender(FViewModelPtr InViewModel);
@@ -46,7 +51,6 @@ private:
 	TWeakPtr<ISequencer> WeakSequencer;
 
 	TSharedPtr<FUICommandList> ActionsMenuCommandList;
-	TSharedPtr<FExtender> ActionsMenuExtender;
 
 	TArray<TUniquePtr<ISequencerCustomization>>	AdditionalCustomizations;
 };

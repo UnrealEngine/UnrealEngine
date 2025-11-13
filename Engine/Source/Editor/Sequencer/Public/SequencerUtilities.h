@@ -350,6 +350,15 @@ struct FSequencerUtilities
 
 	/** Get a movie scene sequence from a FMovideSceneSequenceID */
 	static UE_API UMovieSceneSequence* GetMovieSceneSequence(TSharedPtr<ISequencer>& InSequencer, const FMovieSceneSequenceID& SequenceID);
+
+	/** Snap sections to timeline using source timecode */
+	static UE_API void SnapSectionsToTimelineUsingSourceTimecode(TSharedRef<ISequencer> Sequencer, const TArray<UMovieSceneSection*>& Sections);
+
+	/** Sync section using source timecode */
+	static UE_API void SyncSectionsUsingSourceTimecode(TSharedRef<ISequencer> Sequencer, const TArray<UMovieSceneSection*>& Sections);
+
+	/** Attempts to automatically fix up broken actor references in the current scene */
+	static UE_API void FixActorReferences(TSharedRef<ISequencer> Sequencer);
 };
 
 #undef UE_API

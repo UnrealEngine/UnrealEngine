@@ -309,8 +309,6 @@ private:
 
 	UE_API TSharedPtr<ISequencer> GetActiveSequencer();
 	
-	UE_API void SnapSectionsToTimelineUsingSourceTimecodeInternal();
-	UE_API void SyncSectionsUsingSourceTimecodeInternal();
 	UE_API void AddActorsToBindingInternal();
 	UE_API void ReplaceBindingWithActorsInternal();
 	UE_API void RemoveActorsFromBindingInternal();

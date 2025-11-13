@@ -39,29 +39,10 @@ void FLevelSequenceCustomization::RegisterSequencerCustomization(FSequencerCusto
 {
 	WeakSequencer = Builder.GetSequencer().AsShared();
 
-	const FLevelSequenceEditorCommands& Commands = FLevelSequenceEditorCommands::Get();
+	BindActionMenuCommands();
 
-	// Build the extender for the actions menu.
-	ActionsMenuCommandList = MakeShared<FUICommandList>().ToSharedPtr();
-	ActionsMenuCommandList->MapAction(
-		Commands.ImportFBX,
-		FExecuteAction::CreateRaw( this, &FLevelSequenceCustomization::ImportFBX ),
-		FCanExecuteAction::CreateLambda( [] { return true; } ) );
-	ActionsMenuCommandList->MapAction(
-		Commands.ExportFBX,
-		FExecuteAction::CreateRaw( this, &FLevelSequenceCustomization::ExportFBX ),
-		FCanExecuteAction::CreateLambda( [] { return true; } ) );
-
-	ActionsMenuExtender = MakeShared<FExtender>();
-	ActionsMenuExtender->AddMenuExtension(
-			"SequenceOptions", EExtensionHook::First, nullptr,
-			FMenuExtensionDelegate::CreateRaw(this, &FLevelSequenceCustomization::ExtendActionsMenu));
-
-	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
-	SequencerModule.GetActionsMenuExtensibilityManager()->AddExtender(ActionsMenuExtender);
-
-	// Add a customization callback for the object binding context menu.
 	FSequencerCustomizationInfo Customization;
+	Customization.ActionsMenuExtender = CreateActionsMenuExtender();
 	Customization.OnBuildObjectBindingContextMenu = FOnGetSequencerMenuExtender::CreateRaw(this, &FLevelSequenceCustomization::CreateObjectBindingContextMenuExtender);
 	Customization.OnBuildSidebarMenu = FOnGetSequencerMenuExtender::CreateRaw(this, &FLevelSequenceCustomization::CreateObjectBindingSidebarMenuExtender);
 	Builder.AddCustomization(Customization);
@@ -69,8 +50,7 @@ void FLevelSequenceCustomization::RegisterSequencerCustomization(FSequencerCusto
 	for(TUniquePtr<ISequencerCustomization>& ExternalCustomization : AdditionalCustomizations)
 	{
 		ExternalCustomization->RegisterSequencerCustomization(Builder);
-	}
-	
+	}	
 }
 
 void FLevelSequenceCustomization::UnregisterSequencerCustomization()
@@ -80,23 +60,71 @@ void FLevelSequenceCustomization::UnregisterSequencerCustomization()
 		ExternalCustomization->UnregisterSequencerCustomization();
 	}
 
-	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
-	SequencerModule.GetActionsMenuExtensibilityManager()->RemoveExtender(ActionsMenuExtender);
-
 	ActionsMenuCommandList = nullptr;
 	WeakSequencer = nullptr;
 }
 
-void FLevelSequenceCustomization::ExtendActionsMenu(FMenuBuilder& MenuBuilder)
+void FLevelSequenceCustomization::BindActionMenuCommands()
 {
-	MenuBuilder.PushCommandList(ActionsMenuCommandList.ToSharedRef());
-	{
-		const FLevelSequenceEditorCommands& Commands = FLevelSequenceEditorCommands::Get();
-		
-		MenuBuilder.AddMenuEntry(Commands.ImportFBX);
-		MenuBuilder.AddMenuEntry(Commands.ExportFBX);
-	}
-	MenuBuilder.PopCommandList();
+	const FLevelSequenceEditorCommands& Commands = FLevelSequenceEditorCommands::Get();
+
+	ActionsMenuCommandList = MakeShared<FUICommandList>().ToSharedPtr();
+
+	ActionsMenuCommandList->MapAction(
+		Commands.ImportFBX,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ImportFBX),
+		FCanExecuteAction::CreateLambda([] { return true; }));
+
+	ActionsMenuCommandList->MapAction(
+		Commands.ExportFBX,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ExportFBX),
+		FCanExecuteAction::CreateLambda([] { return true; }));
+
+	constexpr int32 MinSectionsRequiredForSnapping = 1;
+	ActionsMenuCommandList->MapAction(
+		Commands.SnapSectionsToTimelineUsingSourceTimecode,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::SnapSectionsToTimelineUsingSourceTimecode),
+		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::DoesMovieSceneHaveEnoughSectionsSelected, MinSectionsRequiredForSnapping));
+
+	constexpr int32 MinSectionsRequiredForSyncing = 2;
+	ActionsMenuCommandList->MapAction(
+		Commands.SyncSectionsUsingSourceTimecode,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::SyncSectionsUsingSourceTimecode),
+		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::DoesMovieSceneHaveEnoughSectionsSelected, MinSectionsRequiredForSyncing));
+
+	ActionsMenuCommandList->MapAction(
+		Commands.FixActorReferences,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::FixActorReferences));
+}
+
+TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
+{
+	TSharedPtr<FExtender> ActionsMenuExtender = MakeShared<FExtender>();
+
+	ActionsMenuExtender->AddMenuExtension(
+		"SequenceOptions", EExtensionHook::First, ActionsMenuCommandList,
+		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
+			{
+				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ImportFBX);
+				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ExportFBX);
+			}));
+
+	ActionsMenuExtender->AddMenuExtension(
+		"Transform", EExtensionHook::After, ActionsMenuCommandList,
+		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
+			{
+				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().SnapSectionsToTimelineUsingSourceTimecode);
+				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().SyncSectionsUsingSourceTimecode);
+			}));
+
+	ActionsMenuExtender->AddMenuExtension(
+		"Bindings", EExtensionHook::First, ActionsMenuCommandList,
+		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
+			{
+				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().FixActorReferences);
+			}));
+
+	return ActionsMenuExtender;
 }
 
 void FLevelSequenceCustomization::ImportFBX()
@@ -109,6 +137,48 @@ void FLevelSequenceCustomization::ExportFBX()
 {
 	FLevelSequenceFBXInterop Interop(WeakSequencer.Pin().ToSharedRef());
 	Interop.ExportFBX();
+}
+
+void FLevelSequenceCustomization::SnapSectionsToTimelineUsingSourceTimecode()
+{
+	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		TArray<UMovieSceneSection*> Sections;
+		Sequencer->GetSelectedSections(Sections);
+		FSequencerUtilities::SnapSectionsToTimelineUsingSourceTimecode(Sequencer.ToSharedRef(), Sections);
+	}
+}
+
+void FLevelSequenceCustomization::SyncSectionsUsingSourceTimecode()
+{
+	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		TArray<UMovieSceneSection*> Sections;
+		Sequencer->GetSelectedSections(Sections);
+		FSequencerUtilities::SyncSectionsUsingSourceTimecode(Sequencer.ToSharedRef(), Sections);
+	}
+}
+
+bool FLevelSequenceCustomization::DoesMovieSceneHaveEnoughSectionsSelected(int32 MinSectionCount)
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return false;
+	}
+
+	TArray<UMovieSceneSection*> SelectedSections;
+	Sequencer->GetSelectedSections(SelectedSections);
+
+	return (SelectedSections.Num() >= MinSectionCount);
+}
+
+void FLevelSequenceCustomization::FixActorReferences()
+{
+	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		FSequencerUtilities::FixActorReferences(Sequencer.ToSharedRef());
+	}
 }
 
 TSharedPtr<FExtender> FLevelSequenceCustomization::CreateObjectBindingContextMenuExtender(FViewModelPtr InViewModel)
