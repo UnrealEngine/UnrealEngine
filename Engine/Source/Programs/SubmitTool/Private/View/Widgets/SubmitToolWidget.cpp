@@ -34,6 +34,7 @@
 #include "Version/AppVersion.h"
 
 #include "Async/Async.h"
+#include "HAL/FileManager.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -832,6 +833,8 @@ FReply SubmitToolWidget::SubmitClicked()
 
 FReply SubmitToolWidget::ValidateClicked()
 {
+	TRACE_BOOKMARK(TEXT("ValidateClicked"));
+
 	if(ModelInterface->IsValidationRunning())
 	{
 		ModelInterface->CancelValidations();
@@ -935,10 +938,17 @@ void SubmitToolWidget::OnValidationUpdated(bool bValid)
 #if PLATFORM_WINDOWS
 FReply SubmitToolWidget::CopyAllLogsClicked()
 {
+	TRACE_BOOKMARK(TEXT("CopyAllLogsClicked"));
+	TRACE_CPUPROFILER_EVENT_FLUSH();
+
 	TArray<FString> Files;
 	for (const FString& Path : ModelInterface->GetParameters().CopyLogParameters.LogsToCollect)
 	{
-		Files.Emplace(FPaths::ConvertRelativePathToFull(FConfiguration::Substitute(Path)));
+		FString FullPath = FPaths::ConvertRelativePathToFull(FConfiguration::Substitute(Path));
+		if (IFileManager::Get().FileExists(*FullPath))
+		{
+			Files.Emplace(MoveTemp(FullPath));
+		}
 	}
 
 	FSubmitToolUtils::CopyDiagnosticFilesToClipboard(Files);

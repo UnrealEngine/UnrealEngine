@@ -67,6 +67,7 @@ class FCmdLineParameters
 {
 public:
 	FCmdLineParameters();
+	void SetupTraceParameters() const;
 	bool ValidateParameters() const;
 	void LogParameters() const;
 

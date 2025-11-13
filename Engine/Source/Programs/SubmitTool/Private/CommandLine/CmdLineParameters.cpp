@@ -2,6 +2,7 @@
 
 #include "CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
+#include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 
 const FCmdLineParameters FCmdLineParameters::Instance = FCmdLineParameters();
@@ -9,6 +10,23 @@ const FCmdLineParameters FCmdLineParameters::Instance = FCmdLineParameters();
 FCmdLineParameters::FCmdLineParameters()
 	: Parameters(FSubmitToolCmdLine::SubmitToolCmdLineArgs)
 {
+}
+
+void FCmdLineParameters::SetupTraceParameters() const
+{
+	// Setup tracing to file if no existing trace options are found on the command line
+	FString CommandLine = FCommandLine::Get();
+	if (CommandLine.Find("-trace") == INDEX_NONE)
+	{
+		FString TraceFile = FPaths::Combine(FPaths::ProjectLogDir(), "SubmitTool.utrace");
+		TraceFile = FPaths::ConvertRelativePathToFull(TraceFile);
+		if (IFileManager::Get().FileExists(*TraceFile))
+		{
+			IFileManager::Get().Delete(*TraceFile);
+		}
+		FString TraceArgs = FString::Printf(TEXT("-trace=cpu,log,bookmark,region,tasks -tracefile=\"%s\""), *TraceFile);
+		FCommandLine::Append(*TraceArgs);
+	}
 }
 
 bool FCmdLineParameters::ValidateParameters() const

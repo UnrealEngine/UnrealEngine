@@ -175,6 +175,11 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// need to make sure the cwd is correct before doing anything else
 	FPlatformProcess::SetCurrentWorkingDirectoryToBaseDir();
 
+	// setup command line
+	const FCmdLineParameters& CmdLineParameters = FCmdLineParameters::Get();
+	CmdLineParameters.SetupTraceParameters();
+	CommandLine = FCommandLine::Get();
+
 	// start up the main loop
 	GEngineLoop.PreInit(CommandLine);
 
@@ -186,10 +191,10 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 	UE_LOG(LogSubmitToolDebug, Log, TEXT("%s"), CommandLine);
 
-	if(!FCmdLineParameters::Get().ValidateParameters())
+	if(!CmdLineParameters.ValidateParameters())
 	{
 		UE_LOG(LogSubmitTool, Error, TEXT("Command line is not valid"));
-		FCmdLineParameters::Get().LogParameters();
+		CmdLineParameters.LogParameters();
 		FModelInterface::SetErrorState();
 	}
 
@@ -212,7 +217,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		TUniquePtr<FSubmitToolUserPrefs> UserPrefs = FSubmitToolUserPrefs::Initialize(GetUserPrefsPath());
 
 		FString ParameterFile;
-		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::ParameterFile, ParameterFile);
+		CmdLineParameters.GetValue(FSubmitToolCmdLine::ParameterFile, ParameterFile);
 		FSubmitToolParametersBuilder ParametersBuilder(ParameterFile);
 		FSubmitToolParameters Parameters = ParametersBuilder.Build();
 
