@@ -279,7 +279,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		// If syncing to latest we need find the actual change number
         if (changeNum == IWorkspaceMaterializer.LatestChangeNumber)
         {
-			List<ChangesRecord> changesRecords = await _perforceWithClient.GetChangesAsync(ChangesOptions.None,  1, ChangeStatus.Submitted, new List<string> {_options.AgentWorkspace.Stream + "/..."}, cancellationToken);
+			List<ChangesRecord> changesRecords = await _perforceWithClient.GetChangesAsync(ChangesOptions.None,  1, ChangeStatus.Submitted, new List<string> {$"//{client.Name}/..."}, cancellationToken);
 			if (changesRecords.Count == 0)
 			{
 				throw new Exception("No change records returned when looking up latest change number");

@@ -96,7 +96,6 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	}
 	
 	[TestMethod]
-	[Ignore] // Latest change number cannot be fetched for empty sparse streams
 	public async Task Sync_Latest_SparseDev_Async()
 	{
 		StreamFixture stream = Fixture.StreamFooSparseDev;
@@ -107,7 +106,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(stream.Head.Number, state!.Changelist);
+		Assert.AreEqual(7, state!.Changelist);
 	}
 	
 	[TestMethod]
