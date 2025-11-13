@@ -51,6 +51,13 @@ public:
 		CreateLandscapeComponentSceneProxyDelegate = InDelegate;
 	}
 	virtual const UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate& GetCreateLandscapeComponentSceneProxyDelegate() const override { return CreateLandscapeComponentSceneProxyDelegate; }
+	virtual void SetSetupLandscapePSOPrecacheVertexFactoryDataListDelegate(const UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate& InDelegate) override
+	{
+		// Setting new delegate without reseting previous one is not allowed.
+		check(SetupLandscapePSOPrecacheVertexFactoryDataListDelegate.IsBound() != InDelegate.IsBound());
+		SetupLandscapePSOPrecacheVertexFactoryDataListDelegate = InDelegate;
+	}
+	virtual const UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate& GetSetupLandscapePSOPrecacheVertexFactoryDataListDelegate() const override { return SetupLandscapePSOPrecacheVertexFactoryDataListDelegate; }
 
 private:
 	void OnPostEngineInit();
@@ -64,6 +71,7 @@ private:
 	TSharedPtr<FLandscapeSceneViewExtension, ESPMode::ThreadSafe> SceneViewExtension;
 	ILandscapeEditorServices* LandscapeEditorServices = nullptr;
 	UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate CreateLandscapeComponentSceneProxyDelegate;
+	UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate SetupLandscapePSOPrecacheVertexFactoryDataListDelegate;
 
 	/** Event binding handles */
 #if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
