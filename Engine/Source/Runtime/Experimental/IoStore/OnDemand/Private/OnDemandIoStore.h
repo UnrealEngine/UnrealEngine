@@ -30,11 +30,8 @@ namespace UE::IoStore
 
 class FOnDemandDebugCommands;
 class FOnDemandContentInstaller;
-class FOnDemandHttpThread;
-struct FOnDemandEndpointConfig;
 enum class ELogOnDemandCacheUsage : uint8;
 
-using FSharedStreamingBackend		= TSharedPtr<class IOnDemandIoDispatcherBackend>;
 using FSharedPackageStoreBackend	= TSharedPtr<class IOnDemandPackageStoreBackend>;
 using FSharedInstallCache			= TSharedPtr<class IOnDemandInstallCache>;
 using FSharedHttpIoBackend			= TSharedPtr<class IOnDemandHttpIoDispatcherBackend>;
@@ -360,8 +357,6 @@ public:
 										FOnDemandIoStore();
 										~FOnDemandIoStore();
 
-	FIoStatus							InitializeStreamingBackend(const FOnDemandEndpointConfig& EndpointConfig);
-
 	FOnDemandChunkInfo					GetStreamingChunkInfo(const FIoChunkId& ChunkId);
 	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode);
 
@@ -436,11 +431,9 @@ private:
 	TUniquePtr<FOnDemandDebugCommands>		DebugCommands;
 #endif // !UE_BUILD_SHIPPING
 
-	TUniquePtr<FOnDemandHttpThread>			HttpClient;
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;
-	FSharedStreamingBackend					StreamingBackend;
 	FSharedHttpIoBackend					HttpIoBackend;
 	FDiskCacheGovernor						DiskCacheGovernor;
 

@@ -15,7 +15,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CoreDelegates.h"
-#include "OnDemandHttpThread.h"
+#include "OnDemandHttpIoDispatcher.h"
 #include "Templates/Requires.h"
 
 LLM_DEFINE_TAG(Ias);
@@ -438,8 +438,6 @@ struct FHttpRecentHistoryStatistics
 
 FHttpRecentHistoryStatistics GHttpHistory[(uint8)EHttpRequestType::NUM_SOURCES];
 
-// Debug flag indicating which HTTP backend is running
-static bool				GHttpIoDispatcherEnabled = false;
 // Experimental Http Stats
 static uint32			GHttpCdnCacheHit = 0;
 static uint32			GHttpCdnCacheMiss = 0;
@@ -770,11 +768,9 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 		TStringBuilder<256> BackendStatusText;
 		BackendStatusText << TEXT("IAS Backend Status: ");
 		BackendStatus.ToString(BackendStatusText);
-		BackendStatusText.Appendf(TEXT(" | HTTP I/O dispatcher: %s"), GHttpIoDispatcherEnabled ? TEXT("Enabled") : TEXT("Disabled"));
 
-		if (GHttpIoDispatcherEnabled)
 		{
-			BackendStatusText.Append(" | MaxRange: ");
+			BackendStatusText.Append(" | HttpMaxRange: ");
 
 			const int32 MaxRange = GHttpIoDispatcherMaxRangeKiB;
 			if (MaxRange < 0)
@@ -1020,11 +1016,7 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 			TtfbMs = Stats.GetTimeToFirstByteMs();
 		}
 
-		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
-			, TEXT("IaxTtfbMs"), TtfbMs
-			, TEXT("HttpIoDispatcherEnabled"), GHttpIoDispatcherEnabled
-		);
-
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IaxTtfbMs"), TtfbMs);
 		ReportHttpStats(TEXT("Ias"), EHttpRequestType::Streaming);
 		ReportHttpStats(TEXT("Iad"), EHttpRequestType::Installed);
 	}
@@ -1434,11 +1426,6 @@ void FOnDemandIoBackendStats::OnHttpRequestCompleted()
 void FOnDemandIoBackendStats::OnApplicationResume()
 {
 	++GAppResumeCount;
-}
-
-void FOnDemandIoBackendStats::SetHttpIoDispatcherEnabled(bool bEnabled)
-{
-	GHttpIoDispatcherEnabled = bEnabled;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

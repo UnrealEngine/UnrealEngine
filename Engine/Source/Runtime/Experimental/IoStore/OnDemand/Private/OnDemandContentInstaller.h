@@ -281,12 +281,11 @@ class FOnDemandContentInstaller
 
 	struct FChunkDownloadRequest
 	{
-		TVariant<void*, FIoHttpRequest> HttpHandle;
+		FIoHttpRequest							HttpHandle;
 		TIntrusiveList<FChunkHttpRequestHandle> ChunkRequestHttpHandles;
-
 		// Should only be used to compare two requests for the same iochunk, otherwise RequestId is not unique
-		uint32				RequestId = 0;
-		bool				bChunkCanceled = false;
+		uint32									RequestId = 0;
+		bool									bChunkCanceled = false;
 	};
 
 	static bool RequestSortPredicate(const FRequest& LHS, const FRequest& RHS)
@@ -307,7 +306,7 @@ class FOnDemandContentInstaller
 	using FRequestAllocator	= TSingleThreadedSlabAllocator<FRequest, 32>;
 
 public:
-									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, FOnDemandHttpThread* HttpClient);
+									FOnDemandContentInstaller(FOnDemandIoStore& IoStore);
 									~FOnDemandContentInstaller();
 
 	FSharedInternalInstallRequest	EnqueueInstallRequest(
@@ -351,7 +350,6 @@ private:
 	void							Shutdown();
 
 	FOnDemandIoStore&				IoStore;
-	FOnDemandHttpThread*			HttpClient;
 	UE::Tasks::FPipe				InstallerPipe;
 
 	FMutex							Mutex;

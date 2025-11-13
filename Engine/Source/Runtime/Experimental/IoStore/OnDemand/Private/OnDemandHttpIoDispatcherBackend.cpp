@@ -11,15 +11,25 @@
 #include "IO/IoStoreOnDemand.h"
 #include "OnDemandBackendStatus.h"
 #include "OnDemandIoStore.h"
-#include "OnDemandHttpThread.h" // EHttpRequestType
+#include "OnDemandHttpIoDispatcher.h" // EHttpRequestType
 #include "Statistics.h"
 
 namespace UE::IoStore
 {
 ////////////////////////////////////////////////////////////////////////////////
+int32 GIasHttpRangeRequestMinSizeKiB = 128;
+static FAutoConsoleVariableRef CVar_IasHttpRangeRequestMinSizeKiB(
+	TEXT("ias.HttpRangeRequestMinSizeKiB"),
+	GIasHttpRangeRequestMinSizeKiB,
+	TEXT("Minimum chunk size for partial chunk request(s)")
+);
 
-extern int32 GIasHttpRangeRequestMinSizeKiB;
-extern bool GIasEnableWriteOnlyDecoding;
+bool GIasEnableWriteOnlyDecoding = false;
+static FAutoConsoleVariableRef CVar_WriteOnlyDecoding(
+	TEXT("ias.EnableWriteOnlyDecoding"),
+	GIasEnableWriteOnlyDecoding,
+	TEXT("Enables the use of 'WriteOnly' flag when decoding to buffers with the 'HardwareTargetBuffer' flag")
+);
 
 ////////////////////////////////////////////////////////////////////////////////
 class FHttpIoDispatcherBackend

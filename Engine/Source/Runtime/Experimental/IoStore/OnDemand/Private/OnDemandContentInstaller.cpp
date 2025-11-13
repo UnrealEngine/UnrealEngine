@@ -13,12 +13,10 @@
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandError.h"
 #include "Misc/Timespan.h"
-#include "OnDemandHttpThread.h"
 #include "OnDemandInstallCache.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandPackageStoreBackend.h"
 #include "Statistics.h"
-#include "Templates/Overload.h"
 #include <atomic>
 
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsIssued, TEXT("OnDemandContentInstaller/HttpRequestsIssued"));
@@ -256,9 +254,8 @@ TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::Consume
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore, FOnDemandHttpThread* InHttpClient)
+FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore)
 	: IoStore(InIoStore)
-	, HttpClient(InHttpClient)
 	, InstallerPipe(TEXT("IoStoreOnDemandInstallerPipe"))
 {
 }
@@ -441,22 +438,7 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 							}
 						}
 
-						Visit(UE::Overload(
-							[MaxPriority](FIoHttpRequest& Handle)
-							{
-								Handle.UpdatePriorty(MaxPriority);
-							},
-							[this, MaxPriority](void* Handle)
-							{
-								check(HttpClient != nullptr);
-								if (Handle != nullptr)
-								{
-									HttpClient->ReprioritizeRequest(Handle, MaxPriority);
-								}
-							}), 
-							ChunkDownload.HttpHandle);
-
-						// Should be a max of one active request for any chunk
+						ChunkDownload.HttpHandle.UpdatePriorty(MaxPriority);
 						break;
 					}
 				}
@@ -915,14 +897,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	NotifyInstallProgress(Request);
 
-	const bool bUseHttpIoDispatcher = FHttpIoDispatcher::IsInitialized();
-	check(bUseHttpIoDispatcher || HttpClient != nullptr);
-
-	TOptional<FIoHttpBatch> Batch;
-	if (bUseHttpIoDispatcher)
-	{
-		Batch.Emplace(FHttpIoDispatcher::NewBatch());
-	}
+	FIoHttpBatch Batch = FHttpIoDispatcher::NewBatch();
 
 	constexpr const int32 HttpRetryCount = 2;
 	for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
@@ -964,72 +939,28 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 				*TStringBuilder<64>(InPlace, ChunkHash), PendingChunkRequest->RequestId);
 
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsIssued);
-
-			if (bUseHttpIoDispatcher)
-			{
-				PendingChunkRequest->HttpHandle.Emplace<FIoHttpRequest>(Batch->Get(
-					ChunkInfo.HostGroupName(),
-					ChunkInfo.RelativeUrl(),
-					FIoHttpHeaders(),
-					HttpOptions,
-					ChunkHash,
-					[this, ChunkHash, RequestId = PendingChunkRequest->RequestId](FIoHttpResponse&& HttpResponse)
-					{
-						InstallerPipe.Launch(
-							TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
-							[this, ChunkHash, RequestId, HttpResponse = MoveTemp(HttpResponse)]() mutable
-							{
-								FIoBuffer Chunk = HttpResponse.GetBody();
-								ProcessDownloadedChunk(ChunkHash, RequestId, HttpResponse.GetErrorCode(), HttpResponse.GetStatusCode(), MoveTemp(Chunk));
-							},
-							UE::Tasks::ETaskPriority::BackgroundLow);
-					})
-				);
-			}
-			else
-			{
-				PendingChunkRequest->HttpHandle.Emplace<void*>(HttpClient->IssueRequest(
-					MoveTemp(ChunkInfo),
-					FIoOffsetAndLength(),
-					Request.Priority,
-					[this, ChunkHash, RequestId = PendingChunkRequest->RequestId](uint32 HttpStatusCode, FStringView ErrorReason, FIoBuffer&& Chunk)
-					{
-#if !UE_BUILD_SHIPPING
-						if (IoStore::CVars::IoStoreSimulateHttpError >= 0)
+			PendingChunkRequest->HttpHandle = Batch.Get(
+				ChunkInfo.HostGroupName(),
+				ChunkInfo.RelativeUrl(),
+				FIoHttpHeaders(),
+				HttpOptions,
+				ChunkHash,
+				[this, ChunkHash, RequestId = PendingChunkRequest->RequestId](FIoHttpResponse&& HttpResponse)
+				{
+					InstallerPipe.Launch(
+						TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
+						[this, ChunkHash, RequestId, HttpResponse = MoveTemp(HttpResponse)]() mutable
 						{
-							HttpStatusCode = (uint32)IoStore::CVars::IoStoreSimulateHttpError;
-						}
-#endif
-						EIoErrorCode CompletionStatus = (HttpStatusCode > 199 && HttpStatusCode < 300) ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
-						if (ErrorReason.Contains(TEXTVIEW("cancelled"), ESearchCase::IgnoreCase) ||
-							ErrorReason.Contains(TEXTVIEW("canceled"),  ESearchCase::IgnoreCase)) // Yes we spell it both ways (╯°□°）╯︵ ┻━┻
-						{
-							CompletionStatus = EIoErrorCode::Cancelled;
-						}
-						else
-						{
-							UE_CLOG(ErrorReason.IsEmpty() == false, LogIoStoreOnDemand, Warning, TEXT("Failed to download chunk: %.*s"), ErrorReason.Len(), ErrorReason.GetData());
-						}
-
-						InstallerPipe.Launch(
-							TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
-							[this, ChunkHash, RequestId, CompletionStatus, HttpStatusCode, Chunk = MoveTemp(Chunk)]() mutable
-							{
-								ProcessDownloadedChunk(ChunkHash, RequestId, CompletionStatus, HttpStatusCode, MoveTemp(Chunk));
-							},
-							UE::Tasks::ETaskPriority::BackgroundLow);
-					},
-					EHttpRequestType::Installed)
-				);
-			}
+							FIoBuffer Chunk = HttpResponse.GetBody();
+							ProcessDownloadedChunk(ChunkHash, RequestId, HttpResponse.GetErrorCode(), HttpResponse.GetStatusCode(), MoveTemp(Chunk));
+						},
+						UE::Tasks::ETaskPriority::BackgroundLow);
+				});
 		}
 
 	}
 
-	if (Batch)
-	{
-		Batch->Issue();
-	}
+	Batch.Issue();
 	
 	InstallRequest.bHttpRequestsIssued = true;
 }
@@ -1237,7 +1168,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 	bool bSetErrorOnRequest = false;
 	if (Request.IsOk())
 	{
-		if (!ensureMsgf(!bChunkCancelled, TEXT("Recieved cancelled http callback for active Request %s ! This should never happen."), *InstallRequest.Args.DebugName))
+		if (!ensureMsgf(!bChunkCancelled, TEXT("Received cancelled http callback for active Request %s ! This should never happen."), *InstallRequest.Args.DebugName))
 		{
 			bSetErrorOnRequest = true;
 			Request.Result = ChunkDownloadResult;
@@ -1353,28 +1284,9 @@ void FOnDemandContentInstaller::TryCancelHttpRequestsForInstallRequest(FRequest:
 
 			if (bCancelHttpRequest)
 			{
-				// No requests are waiting on this chunk, cancel it
-				Visit(UE::Overload(
-					[&NumCancelled](FIoHttpRequest& Handle)
-					{
-						if (Handle.IsValid())
-						{
-							Handle.Cancel();
-							++NumCancelled;
-						}
-					},
-					[this, &NumCancelled](void* Handle)
-					{
-						check(HttpClient != nullptr);
-						if (Handle != nullptr)
-						{
-							HttpClient->CancelRequest(Handle);
-							++NumCancelled;
-						}
-					}),
-					ChunkDownload->HttpHandle);
-
+				ChunkDownload->HttpHandle.Cancel();
 				ChunkDownload->bChunkCanceled = true;
+				++NumCancelled;
 				UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelled chunk download: hash - %s, Id - %u"), *TStringBuilder<64>(InPlace, PendingChunkHash), ChunkDownload->RequestId);
 
 				// ProcessDownloadedChunk will remove the chunk request

@@ -17,7 +17,6 @@
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "OnDemandInstallCache.h"
-#include "OnDemandIoDispatcherBackend.h"
 #include "String/LexFromString.h"
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
@@ -89,7 +88,7 @@ static bool ApplyEncryptionKeyFromString(const FString& GuidKeyPair)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static bool TryParseConfigContent(const FString& ConfigContent, const FString& ConfigFileName, FOnDemandEndpointConfig& OutEndpoint)
+static bool TryParseConfigContent(const FString& ConfigContent, const FString& ConfigFileName, FOnDemandIoStoreConfig& OutConfig)
 {
 	if (ConfigContent.IsEmpty())
 	{
@@ -99,26 +98,10 @@ static bool TryParseConfigContent(const FString& ConfigContent, const FString& C
 	FConfigFile ConfigFile;
 	ConfigFile.ProcessInputFileContents(ConfigContent, ConfigFileName);
 
-	ConfigFile.GetString(TEXT("Endpoint"), TEXT("DistributionUrl"), OutEndpoint.DistributionUrl);
-	if (!OutEndpoint.DistributionUrl.IsEmpty())
-	{
-		ConfigFile.GetString(TEXT("Endpoint"), TEXT("FallbackUrl"), OutEndpoint.FallbackUrl);
+	ConfigFile.GetArray(TEXT("Endpoint"), TEXT("ServiceUrl"), OutConfig.ServiceUrls);
+	ConfigFile.GetString(TEXT("Endpoint"), TEXT("TocPath"), OutConfig.TocPath);
 
-		if (!GDistributedEndpointFallbackUrl.IsEmpty())
-		{
-			OutEndpoint.FallbackUrl = GDistributedEndpointFallbackUrl;
-		}
-	}
-	
-	ConfigFile.GetArray(TEXT("Endpoint"), TEXT("ServiceUrl"), OutEndpoint.ServiceUrls);
-	ConfigFile.GetString(TEXT("Endpoint"), TEXT("TocPath"), OutEndpoint.TocPath);
-
-	if (OutEndpoint.DistributionUrl.EndsWith(TEXT("/")))
-	{
-		OutEndpoint.DistributionUrl = OutEndpoint.DistributionUrl.Left(OutEndpoint.DistributionUrl.Len() - 1);
-	}
-
-	for (FString& ServiceUrl : OutEndpoint.ServiceUrls)
+	for (FString& ServiceUrl : OutConfig.ServiceUrls)
 	{
 		if (ServiceUrl.EndsWith(TEXT("/")))
 		{
@@ -126,9 +109,9 @@ static bool TryParseConfigContent(const FString& ConfigContent, const FString& C
 		}
 	}
 
-	if (OutEndpoint.TocPath.StartsWith(TEXT("/")))
+	if (OutConfig.TocPath.StartsWith(TEXT("/")))
 	{
-		OutEndpoint.TocPath.RightChopInline(1);
+		OutConfig.TocPath.RightChopInline(1);
 	}
 
 	FString ContentKey;
@@ -137,7 +120,7 @@ static bool TryParseConfigContent(const FString& ConfigContent, const FString& C
 		ApplyEncryptionKeyFromString(ContentKey);
 	}
 
-	return OutEndpoint.IsValid();
+	return OutConfig.IsValid();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -239,7 +222,7 @@ FIasCacheConfig GetStreamingCacheConfig(const TCHAR* CommandLine)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-TIoStatusOr<FOnDemandEndpointConfig> TryParseEndpointConfig(const TCHAR* CommandLine)
+TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 {
 	{
 		FString EncryptionKey;
@@ -268,7 +251,7 @@ TIoStatusOr<FOnDemandEndpointConfig> TryParseEndpointConfig(const TCHAR* Command
 	}
 #endif
 
-	FOnDemandEndpointConfig OutConfig;
+	FOnDemandIoStoreConfig OutConfig;
 #if !UE_BUILD_SHIPPING
 	FString UrlParam;
 	if (FParse::Value(CommandLine, TEXT("Ias.TocUrl="), UrlParam))
@@ -331,7 +314,6 @@ TIoStatusOr<FOnDemandEndpointConfig> TryParseEndpointConfig(const TCHAR* Command
 	FString HostsOverride;
 	if (FParse::Value(CommandLine, TEXT("Iax.DefaultHostGroup="), HostsOverride))
 	{
-		OutConfig.DistributionUrl.Empty();
 		OutConfig.ServiceUrls.Empty();
 		HostsOverride.ParseIntoArray(OutConfig.ServiceUrls, TEXT(","), true);
 		for (FString& Host : OutConfig.ServiceUrls)

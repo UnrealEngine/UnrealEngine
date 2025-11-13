@@ -23,21 +23,82 @@
 #include "Misc/Fork.h"
 #include "Misc/SingleThreadRunnable.h"
 #include "OnDemandHttpClient.h"
-#include "OnDemandHttpThread.h" // EHttpRequestType
 #include "Statistics.h"
 
 #include <atomic>
 
 // When enabled the cvar 'iax.InvalidUrlChance' will be enabled and allow us to simulate invalid urls
 #define UE_ALLOW_INVALID_URL_DEBUGGING !UE_BUILD_SHIPPING
-
+#define UE_ALLOW_DISABLE_CANCELLING 1 && !UE_BUILD_SHIPPING
 #define UE_ALLOW_CACHE_POISONING !UE_BUILD_SHIPPING
+#define UE_ALLOW_HTTP_PAUSE (1 && !NO_CVARS && !UE_BUILD_SHIPPING)
 
-// TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
-extern const TCHAR* LexToString(EThreadPriority Priority);
+////////////////////////////////////////////////////////////////////////////////
+const TCHAR* LexToString(EThreadPriority Priority)
+{
+	switch (Priority)
+	{
+		case EThreadPriority::TPri_Normal:
+			return TEXT("TPri_Normal");
+		case EThreadPriority::TPri_AboveNormal:
+			return TEXT("TPri_AboveNormal");
+		case EThreadPriority::TPri_BelowNormal:
+			return TEXT("TPri_BelowNormal");
+		case EThreadPriority::TPri_Highest:
+			return TEXT("TPri_Highest");
+		case EThreadPriority::TPri_Lowest:
+			return TEXT("TPri_Lowest");
+		case EThreadPriority::TPri_SlightlyBelowNormal:
+			return TEXT("TPri_SlightlyBelowNormal");
+		case EThreadPriority::TPri_TimeCritical:
+			return TEXT("TPri_TimeCritical");
+		case EThreadPriority::TPri_Num:
+		default:
+			return TEXT("TPri_Undefined");
+			break;
+	};
+}
 
+////////////////////////////////////////////////////////////////////////////////
+#if UE_ALLOW_HTTP_PAUSE
+void FConsoleCommandUnregister::operator()(IConsoleCommand* ConsoleCommandPtr) const
+{
+	IConsoleManager::Get().UnregisterConsoleObject(ConsoleCommandPtr);
+};
+#endif // UE_ALLOW_HTTP_PAUSE
+
+////////////////////////////////////////////////////////////////////////////////
 namespace UE::IoStore
 {
+
+/** Allows requests to be filtered by type */
+enum class EHttpRequestTypeFilter : uint8
+{
+	None  = 0,
+
+	Streaming = 1 << 0,	/** IAS */
+	Installed = 1 << 1,	/** IAD */
+
+	All = Streaming | Installed
+};
+ENUM_CLASS_FLAGS(EHttpRequestTypeFilter);
+
+////////////////////////////////////////////////////////////////////////////////
+DECLARE_MULTICAST_DELEGATE(FOnRecreateHttpClient);
+FOnRecreateHttpClient OnRecreateHttpClient;
+
+///////////////////////////////////////////////////////////////////////////////
+void OnHttpClientCVarChanged(IConsoleVariable* CVar)
+{
+	if (ensure(CVar != nullptr))
+	{
+		const FString CVarName = IConsoleManager::Get().FindConsoleObjectName(CVar);
+		UE_LOGFMT(LogIas, Log, "Existing http client config invalidated as cvar '{CvarName}' has changed", CVarName);
+
+		OnRecreateHttpClient.Broadcast();
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 int32 GHttpIoDispatcherMaxRangeKiB = 4096;
 static FAutoConsoleVariableRef CVar_HttpIoDispatcherMaxRangeKiB(
@@ -57,20 +118,215 @@ static FAutoConsoleVariableRef CVar_HttpIoDispatcherShutdownTimeoutSeconds(
 	ECVF_Default
 );
 
-////////////////////////////////////////////////////////////////////////////////
-DECLARE_MULTICAST_DELEGATE(FOnRecreateHttpClient);
-extern FOnRecreateHttpClient OnRecreateHttpClient;
+/** Note that GIasHttpPrimaryEndpoint has no effect after initial start up */
+int32 GIasHttpPrimaryEndpoint = 0;
+static FAutoConsoleVariableRef CVar_IasHttpPrimaryEndpoint(
+	TEXT("ias.HttpPrimaryEndpoint"),
+	GIasHttpPrimaryEndpoint,
+	TEXT("Primary endpoint to use returned from the distribution endpoint")
+);
 
-extern int32 GIasHttpTimeOutMs;
-extern int32 GOnDemandBackendThreadPriorityIndex; 
-extern bool GIaxHttpEnableInflightCancellation;
-extern float GIaxInvalidUrlChance;
+int32 GIasHttpTimeOutMs = 10 * 1000;
+static FAutoConsoleVariableRef CVar_IasHttpTimeOutMs(
+	TEXT("ias.HttpTimeOutMs"),
+	GIasHttpTimeOutMs,
+	TEXT("Time out value for HTTP requests in milliseconds")
+);
+
+bool GIasHttpEnabled = true;
+static FAutoConsoleVariableRef CVar_IasHttpEnabled(
+	TEXT("ias.HttpEnabled"),
+	GIasHttpEnabled,
+	TEXT("Enables individual asset streaming via HTTP")
+);
+
+bool GIasHttpOptionalBulkDataEnabled = true;
+static FAutoConsoleVariableRef CVar_IasHttpOptionalBulkDataEnabled(
+	TEXT("ias.HttpOptionalBulkDataEnabled"),
+	GIasHttpOptionalBulkDataEnabled,
+	TEXT("Enables optional bulk data via HTTP")
+);
+
+bool GIasReportAnalyticsEnabled = true;
+static FAutoConsoleVariableRef CVar_IoReportAnalytics(
+	TEXT("ias.ReportAnalytics"),
+	GIasReportAnalyticsEnabled,
+	TEXT("Enables reporting statics to the analytics system")
+);
+
+static int32 GDistributedEndpointRetryWaitTime = 15;
+static FAutoConsoleVariableRef CVar_DistributedEndpointRetryWaitTime(
+	TEXT("ias.DistributedEndpointRetryWaitTime"),
+	GDistributedEndpointRetryWaitTime,
+	TEXT("How long to wait (in seconds) after failing to resolve a distributed endpoint before retrying")
+);
+
+static int32 GDistributedEndpointAttemptCount = 5;
+static FAutoConsoleVariableRef CVar_DistributedEndpointAttemptCount(
+	TEXT("ias.DistributedEndpointAttemptCount"),
+	GDistributedEndpointAttemptCount,
+	TEXT("Number of times we should try to resolve a distributed endpoint befor eusing the fallback url (if there is one)")
+);
+
+bool GIasEnableRequestHandleClear = true;
+static FAutoConsoleVariableRef CVar_EnableRequestHandleClear(
+	TEXT("ias.EnableRequestHandleClear"),
+	GIasEnableRequestHandleClear,
+	TEXT("When enabled FChunkRequest::HttpRequest will be cleared when the request callback is triggered")
+);
+
+#if UE_ALLOW_DISABLE_CANCELLING
+bool GIasCancelationEnabled = true;
+static FAutoConsoleVariableRef CVar_IasCancelationEnabled(
+	TEXT("ias.EnableCancelation"),
+	GIasCancelationEnabled,
+	TEXT("Allows existing IO requests to be canceled")
+);
+#endif //UE_ALLOW_DISABLE_CANCELLING
+
 #if UE_ALLOW_CACHE_POISONING
-extern bool GIasPoisonCache;
+bool GIasPoisonCache = false;
+static FAutoConsoleVariableRef CVar_IasPoisonCache(
+	TEXT("ias.PoisonCache"),
+	GIasPoisonCache,
+	TEXT("Fills all data materialized from the cache with 0x4d")
+);
 #endif // UE_ALLOW_CACHE_POISONING
-int32 CalculateRequestQueueLengthMax();
 
-/** Matches the priority set up found in Engine/Source/Runtime/Online/HTTP/Private/HttpThread.cpp */
+int32 GIasHttpHealthCheckWaitTime = 3000;
+static FAutoConsoleVariableRef CVar_IasHttpHealthCheckWaitTime(
+	TEXT("ias.HttpHealthCheckWaitTime"),
+	GIasHttpHealthCheckWaitTime,
+	TEXT("Number of milliseconds to wait before reconnecting to avaiable endpoint(s)")
+);
+
+int32 GOnDemandBackendThreadPriorityIndex = 4; // EThreadPriority::TPri_AboveNormal
+FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
+	TEXT("ias.onDemandBackendThreadPriority"),
+	GOnDemandBackendThreadPriorityIndex,
+	TEXT("Thread priority of the on demand backend thread: 0=Lowest, 1=BelowNormal, 2=SlightlyBelowNormal, 3=Normal, 4=AboveNormal\n")
+	TEXT("Note that this is switchable at runtime"),
+	ECVF_Default);
+
+int32 GIaxHttpVersion = 1;
+static FAutoConsoleVariableRef CVar_IaxHttpVersion(
+	TEXT("iax.HttpVersion"),
+	GIaxHttpVersion,
+	TEXT("Protocol version to use, either '1' or '2'")
+);
+
+int32 GIasHttpConnectionCount = 4;
+static FAutoConsoleVariableRef CVar_IasHttpConnectionCount(
+	TEXT("ias.HttpConnectionCount"),
+	GIasHttpConnectionCount,
+	TEXT("Number of open HTTP connections to the on demand endpoint(s)."),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+int32 GIaxHttpMaxInflight = 1;
+static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
+	TEXT("iax.HttpMaxInflight"),
+	GIaxHttpMaxInflight,
+	TEXT("Number of requests to issue at once per connection")
+);
+
+int32 GIasHttpRecvBufKiB = -1;
+static FAutoConsoleVariableRef CVar_GIasHttpRecvBufKiB(
+	TEXT("ias.HttpRecvBufKiB"),
+	GIasHttpRecvBufKiB,
+	TEXT("Recv buffer size"),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+int32 GIasHttpSendBufKiB = -1;
+static FAutoConsoleVariableRef CVar_GIasHttpSendBufKiB(
+	TEXT("ias.HttpSendBufKiB"),
+	GIasHttpSendBufKiB,
+	TEXT("Send buffer size"),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+int32 GIasHttpRetryCount = -1;
+static FAutoConsoleVariableRef CVar_IasHttpRetryCount(
+	TEXT("ias.HttpRetryCount"),
+	GIasHttpRetryCount,
+	TEXT("Number of times that a request should be retried before being considered failed. A negative value will use the default behaviour, which is one retry per host url provided."),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+int32 GIasHttpFailTimeOutMs = 4 * 1000;
+static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
+	TEXT("ias.HttpFailTimeOutMs"),
+	GIasHttpFailTimeOutMs,
+	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)"),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+bool GIasHttpAllowChunkedXfer = true;
+static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
+	TEXT("ias.HttpAllowChunkedXfer"),
+	GIasHttpAllowChunkedXfer,
+	TEXT("Enable/disable IAS' support for chunked transfer encoding"),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
+int32 GIasHttpConcurrentRequests = 8;
+static FAutoConsoleVariableRef CVar_IasHttpConcurrentRequests(
+	TEXT("ias.HttpConcurrentRequests"),
+	GIasHttpConcurrentRequests,
+	TEXT("Number of concurrent requests in the http client.")
+);
+
+int32 GIasHttpRateLimitKiBPerSecond = 0;
+static FAutoConsoleVariableRef CVar_GIasHttpRateLimitKiBPerSecond(
+	TEXT("ias.HttpRateLimitKiBPerSecond"),
+	GIasHttpRateLimitKiBPerSecond,
+	TEXT("Http throttle limit in KiBPerSecond")
+);
+
+int32 GIasHttpPollTimeoutMs = 17;
+static FAutoConsoleVariableRef CVar_GIasHttpPollTimeoutMs(
+	TEXT("ias.HttpPollTimeoutMs"),
+	GIasHttpPollTimeoutMs,
+	TEXT("Http tick poll timeout in milliseconds")
+);
+
+bool GIaxHttpEnableInflightCancellation = true;
+static FAutoConsoleVariableRef CVar_IaxHttpEnableInflightCancellation(
+	TEXT("iax.HttpEnableInflightCancellation"),
+	GIaxHttpEnableInflightCancellation,
+	TEXT("When enabled the system will attempt to cancel inflight http requests")
+);
+
+#if UE_ALLOW_INVALID_URL_DEBUGGING
+float GIaxInvalidUrlChance = 0.0;
+static FAutoConsoleVariableRef CVar_GIaxInvalidUrlChance(
+	TEXT("iax.InvalidUrlChance"),
+	GIaxInvalidUrlChance,
+	TEXT("Chance that a url for a GET request will be invalid (0-100%)")
+);
+#endif // UE_ALLOW_INVALID_URL_DEBUGGING
+
+bool GHttpCacheEnabled = true;
+static FAutoConsoleVariableRef CVar_HttpCacheEnabled(
+	TEXT("iax.HttpCacheEnabled"),
+	GHttpCacheEnabled,
+	TEXT("")
+);
+
+////////////////////////////////////////////////////////////////////////////////
+int32 CalculateRequestQueueLengthMax()
+{
+	// Keeping the loop loaded with work to do is important to cover round-trip
+	// latency and the effect of CDN cache misses. Reducing what is in the queue
+	// DOES NOT have any effect on throughput throttling.
+	int32 ConnNum = (GIaxHttpVersion == 2) ? 1 : GIasHttpConnectionCount;
+	int32 InflightNum = (GIaxHttpVersion == 2) ? GIaxHttpMaxInflight : 1;
+	int32 Value = FMath::Max((ConnNum * InflightNum) + 2, 1);
+	return FMath::Min(Value, int32(HTTP::FEventLoop::MaxActiveTickets));
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static constexpr int32 GThreadPriorities[5] =
 {
 	EThreadPriority::TPri_Lowest,
@@ -80,17 +336,9 @@ static constexpr int32 GThreadPriorities[5] =
 	EThreadPriority::TPri_AboveNormal
 };
 
-bool GHttpCacheEnabled = true;
-static FAutoConsoleVariableRef CVar_HttpCacheEnabled(
-	TEXT("iax.HttpCacheEnabled"),
-	GHttpCacheEnabled,
-	TEXT("")
-);
-
+////////////////////////////////////////////////////////////////////////////////
 namespace HttpIoDispatcher
 {
-////////////////////////////////////////////////////////////////////////////////
-
 /**
  * Tracks the lifespan of a http request for as long as we want to keep it active. When the token is
  * destroyed we will try to cancel the request if it is still in progress.
