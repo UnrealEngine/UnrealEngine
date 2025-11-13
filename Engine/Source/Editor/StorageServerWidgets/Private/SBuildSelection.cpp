@@ -566,11 +566,6 @@ void SBuildSelection::RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& Li
 				{
 					ArtifactName.RightChopInline(TruncationIndex + 1);
 				}
-
-				if (ArtifactName.Len() < 5)
-				{
-					ArtifactName.Empty();
-				}
 			}
 			
 			if (BuildGroup->DisplayName.IsEmpty())
