@@ -86,7 +86,7 @@ void FFastGeoInstancedStaticMeshComponent::ApplyWorldTransform(const FTransform&
 	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
 }
 
-TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
+void FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
 {
 	FInstanceSceneDataBuffers InstanceSceneDataBuffers{};
 	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
@@ -150,8 +150,7 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FFastGeoInstancedStati
 	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 	InstanceSceneDataBuffers.ValidateData();
 
-	DataProxy = MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
-	return DataProxy;
+	SceneProxyDesc.InstanceDataSceneProxy = MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
 }
 
 FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
@@ -160,7 +159,8 @@ FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateStaticMeshScen
 	check(SceneProxyDesc.Scene);
 	check(PerInstanceSMData.Num() > 0);
 
-	SceneProxyDesc.InstanceDataSceneProxy = BuildInstanceData();
+	BuildInstanceData();
+
 	if (bCreateNanite)
 	{
 		PrimitiveSceneData.SceneProxy = ::new Nanite::FSceneProxy(NaniteMaterials, SceneProxyDesc);
@@ -169,6 +169,11 @@ FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateStaticMeshScen
 	{
 		PrimitiveSceneData.SceneProxy = ::new FInstancedStaticMeshSceneProxy(SceneProxyDesc, SceneProxyDesc.FeatureLevel);
 	}
+
+	// No need to keep this around, as keeping a reference would force the various instance scene data buffers to only
+	// be released at GC time. Releasing the ref will allow the data to be freed outside of the game thread.
+	SceneProxyDesc.InstanceDataSceneProxy.Reset();
+
 	return PrimitiveSceneData.SceneProxy;
 }
 

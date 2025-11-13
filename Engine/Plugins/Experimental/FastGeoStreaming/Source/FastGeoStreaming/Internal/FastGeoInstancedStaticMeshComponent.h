@@ -55,7 +55,7 @@ protected:
 #endif
 	//~ End FFastGeoStaticMeshComponentBase interface
 
-	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& BuildInstanceData();
+	void BuildInstanceData();
 
 private:
 	enum class EBoundsType
@@ -78,7 +78,6 @@ private:
 	FInstancedStaticMeshSceneProxyDesc SceneProxyDesc{};
 
 	// Transient data
-	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> DataProxy{};
 	TArray<float> InstanceRandomIDs;
 	
 	/** Physics representation of the instance bodies. */
