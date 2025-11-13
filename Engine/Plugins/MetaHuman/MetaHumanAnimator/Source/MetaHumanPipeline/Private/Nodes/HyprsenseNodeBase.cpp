@@ -262,7 +262,7 @@ namespace UE::MetaHuman::Pipeline
 
 			// Output
 			const int32 OutSize = 4212;
-			TArray<float> Scores{}, Boxes{};
+			TArray<float, TAlignedHeapAllocator<64>> Scores{}, Boxes{};
 
 			if (FaceDetector.IsValid())
 			{
@@ -313,7 +313,7 @@ namespace UE::MetaHuman::Pipeline
 		if (bIsFaceTracked)
 		{
 			// resize original image to face tracker input size
-			TArray<float> ResizedNNInput = WarpAffineBilinear(OrgImg, Input.Width, Input.Height, LastTransform, TrackerInputSizeX, TrackerInputSizeY, false);
+			TArray<float, TAlignedHeapAllocator<64>> ResizedNNInput = WarpAffineBilinear(OrgImg, Input.Width, Input.Height, LastTransform, TrackerInputSizeX, TrackerInputSizeY, false);
 
 			const int32 Landmarks = 131;
 			TArray<float> OutputArrayCropped{}, Score{};

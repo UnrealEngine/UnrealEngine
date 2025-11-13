@@ -11,7 +11,7 @@
 
 namespace UE::NNE
 {
-	class IModelInstanceGPU;
+	class IModelInstanceRunSync;
 }
 
 namespace UE::MetaHuman::Pipeline
@@ -48,11 +48,11 @@ public:
 
 private:
 
-	TSharedPtr<UE::NNE::IModelInstanceGPU> Model = nullptr;
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> Model = nullptr;
 
-	TArray<float> AudioBuffer;
-	TArray<float> CurveValues;
-	TArray<int64> Step;
+	TArray<float, TAlignedHeapAllocator<64>> AudioBuffer; // IREE case requires 64 byte alignment
+	TArray<float, TAlignedHeapAllocator<64>> CurveValues;
+	TArray<int64, TAlignedHeapAllocator<64>> Step;
 
 	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::Neutral;
 	float MoodIntensity = 1.0;

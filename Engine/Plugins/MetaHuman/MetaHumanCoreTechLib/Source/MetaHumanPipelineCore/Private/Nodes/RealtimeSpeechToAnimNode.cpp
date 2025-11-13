@@ -16,6 +16,25 @@
 
 
 
+TAutoConsoleVariable<FString> CVarMetaHumanRealtimeAudioBackend
+{
+	TEXT("mh.RealtimeAudio.Backend"),
+#if PLATFORM_WINDOWS
+	"NNERuntimeORTDml",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTDml\", \"NNERuntimeORTCpu\" or \"NNERuntimeIREECpu\""),
+#elif PLATFORM_LINUX
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\" or \"NNERuntimeIREECpu\""),
+#elif PLATFORM_MAC
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\" or \"NNERuntimeIREECpu\""),
+#else // Console
+	"NNERuntimeIREECpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeIREECpu\""),
+#endif
+	ECVF_Default
+};
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -174,14 +193,14 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 			FMemory::Memcpy(&AudioBuffer.GetData()[16000 - 320], FrameBuffer.GetData(), 320 * sizeof(float));
 
 			// Prepare the mood input array
-			TArray<float> MoodArray;
+			TArray<float, TAlignedHeapAllocator<64>> MoodArray;
 			MoodArray.SetNumZeroed(21);
 			MoodMutex.Lock();
 			MoodArray[(uint8)Mood] = MoodIntensity;
 			MoodMutex.Unlock();
 
 			// Prepare the lookahead array
-			TArray<int64> LookaheadArray;
+			TArray<int64, TAlignedHeapAllocator<64>> LookaheadArray;
 			LookaheadArray.SetNumZeroed(1);
 			LookaheadArray[0] = GetLookahead() / 20; // lookahead needs to be in frames, 1 frame = 20ms
 
@@ -245,21 +264,45 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 		return false;
 	}
 
-	TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>("NNERuntimeORTDml");
-	if (!Runtime.IsValid())
+	const FString Backend = CVarMetaHumanRealtimeAudioBackend.GetValueOnAnyThread();
+
+	if (Backend == "NNERuntimeORTDml") // GPU cases
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get runtime"));
-		return false;
+		TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>(Backend);
+		if (!Runtime.IsValid())
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get %s runtime"), *Backend);
+			return false;
+		}
+
+		TSharedPtr<IModelGPU> GPUModel = Runtime->CreateModelGPU(ModelData);
+		if (!GPUModel)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU model"));
+			return false;
+		}
+
+		Model = GPUModel->CreateModelInstanceGPU();
+	}
+	else // CPU cases
+	{
+		TWeakInterfacePtr<INNERuntimeCPU> Runtime = GetRuntime<INNERuntimeCPU>(Backend);
+		if (!Runtime.IsValid())
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get %s runtime"), *Backend);
+			return false;
+		}
+
+		TSharedPtr<IModelCPU> CPUModel = Runtime->CreateModelCPU(ModelData);
+		if (!CPUModel)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create CPU model"));
+			return false;
+		}
+
+		Model = CPUModel->CreateModelInstanceCPU();
 	}
 
-	TSharedPtr<IModelGPU> GPUModel = Runtime->CreateModelGPU(ModelData);
-	if (!GPUModel)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU model"));
-		return false;
-	}
-
-	Model = GPUModel->CreateModelInstanceGPU();
 	if (!Model)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create streaming speech to animation model"));

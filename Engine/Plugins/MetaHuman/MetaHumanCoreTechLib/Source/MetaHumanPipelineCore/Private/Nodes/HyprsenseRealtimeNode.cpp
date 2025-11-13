@@ -28,6 +28,27 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HyprsenseRealtimeNode)
 
+
+
+TAutoConsoleVariable<FString> CVarMetaHumanRealtimeVideoBackend
+{
+	TEXT("mh.RealtimeVideo.Backend"),
+#if PLATFORM_WINDOWS
+	"NNERuntimeORTDml",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTDml\" or \"NNERuntimeORTCpu\""),
+#elif PLATFORM_LINUX
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#elif PLATFORM_MAC
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#else // Console
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#endif
+	ECVF_Default
+};
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -71,7 +92,7 @@ static TArray<float> UEImageToHSImage(int32 InWidth, int32 InHeight, const uint8
 	return Output;
 }
 
-static TArray<uint8> HSImageToUEImage(int32 InWidth, int32 InHeight, const TArray<float>& InData, bool bInNorm)
+static TArray<uint8> HSImageToUEImage(int32 InWidth, int32 InHeight, const TArray<float, TAlignedHeapAllocator<64>>& InData, bool bInNorm)
 {
 	TArray<uint8> Output;
 	Output.SetNumUninitialized(InWidth * InHeight * 4);
@@ -711,49 +732,89 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 
-	TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>("NNERuntimeORTDml");
-	if (!Runtime.IsValid())
+	const FString Backend = CVarMetaHumanRealtimeVideoBackend.GetValueOnAnyThread();
+
+	if (Backend == "NNERuntimeORTDml") // GPU cases
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get runtime"));
-		return false;
+		TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>(Backend);
+		if (!Runtime.IsValid())
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get %s runtime"), *Backend);
+			return false;
+		}
+
+		TSharedPtr<IModelGPU> FaceDetectorModelGPU = Runtime->CreateModelGPU(FaceDetectorModelData);
+		if (!FaceDetectorModelGPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU face detector model"));
+			return false;
+		}
+
+		TSharedPtr<IModelGPU> HeadposeModelGPU = Runtime->CreateModelGPU(HeadposeModelData);
+		if (!HeadposeModelGPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU head pose model"));
+			return false;
+		}
+
+		TSharedPtr<IModelGPU> SolverModelGPU = Runtime->CreateModelGPU(SolverModelData);
+		if (!SolverModelGPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU solver model"));
+			return false;
+		}
+
+		FaceDetector = FaceDetectorModelGPU->CreateModelInstanceGPU();
+		Headpose = HeadposeModelGPU->CreateModelInstanceGPU();
+		Solver = SolverModelGPU->CreateModelInstanceGPU();
+	}
+	else // CPU cases
+	{
+		TWeakInterfacePtr<INNERuntimeCPU> Runtime = GetRuntime<INNERuntimeCPU>(Backend);
+		if (!Runtime.IsValid())
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get %s runtime"), *Backend);
+			return false;
+		}
+
+		TSharedPtr<IModelCPU> FaceDetectorModelCPU = Runtime->CreateModelCPU(FaceDetectorModelData);
+		if (!FaceDetectorModelCPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create CPU face detector model"));
+			return false;
+		}
+
+		TSharedPtr<IModelCPU> HeadposeModelCPU = Runtime->CreateModelCPU(HeadposeModelData);
+		if (!HeadposeModelCPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create CPU head pose model"));
+			return false;
+		}
+
+		TSharedPtr<IModelCPU> SolverModelCPU = Runtime->CreateModelCPU(SolverModelData);
+		if (!SolverModelCPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create CPU solver model"));
+			return false;
+		}
+
+		FaceDetector = FaceDetectorModelCPU->CreateModelInstanceCPU();
+		Headpose = HeadposeModelCPU->CreateModelInstanceCPU();
+		Solver = SolverModelCPU->CreateModelInstanceCPU();
 	}
 
-	TSharedPtr<IModelGPU> FaceDetectorModelGPU = Runtime->CreateModelGPU(FaceDetectorModelData);
-	if (!FaceDetectorModelGPU)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create face detector model"));
-		return false;
-	}
-
-	TSharedPtr<IModelGPU> HeadposeModelGPU = Runtime->CreateModelGPU(HeadposeModelData);
-	if (!HeadposeModelGPU)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create head pose model"));
-		return false;
-	}
-
-	TSharedPtr<IModelGPU> SolverModelGPU = Runtime->CreateModelGPU(SolverModelData);
-	if (!SolverModelGPU)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create solver model"));
-		return false;
-	}
-
-	FaceDetector = FaceDetectorModelGPU->CreateModelInstanceGPU();
 	if (!FaceDetector)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create face detector"));
 		return false;
 	}
 
-	Headpose = HeadposeModelGPU->CreateModelInstanceGPU();
 	if (!Headpose)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create head pose"));
 		return false;
 	}
 
-	Solver = SolverModelGPU->CreateModelInstanceGPU();
 	if (!Solver)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create solver"));
@@ -817,7 +878,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	EHyprsenseRealtimeNodeState State = EHyprsenseRealtimeNodeState::Unknown;
 	TArray<UE::NNE::FTensorBindingCPU> Inputs, Outputs;
 	bool bHaveFace = false;
-	float FaceScore = 0;
+	alignas(64) float FaceScore = 0;
 	Matrix23f HeadposeTransform;
 #ifdef USE_OPENCV
 	cv::Mat HeadposeTransformCV, HeadposeTransformInvCV;
@@ -853,7 +914,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		// Prepare image for face detector
 		const Bbox DetectorBox = { 0, 0, 1.f, 1.f };
 		const Matrix23f DetectorTransform = GetTransformFromBbox(DetectorBox, Input.Width, Input.Height, DetectorInputSizeX, 0.0f, false, PartType::FaceDetector);
-		TArray<float> DetectorInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, DetectorTransform, DetectorInputSizeX, DetectorInputSizeY, true);
+		TArray<float, TAlignedHeapAllocator<64>> DetectorInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, DetectorTransform, DetectorInputSizeX, DetectorInputSizeY, true);
 
 #ifdef USE_OPENCV
 		const cv::Mat InputCV(Input.Height, Input.Width, CV_8UC4, (uchar*)Input.Data.GetData());
@@ -871,7 +932,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 
 		// Prepare output of face detector
 		const int32 DetectorOutSize = 4212;
-		TArray<float> Scores, Boxes;
+		TArray<float, TAlignedHeapAllocator<64>> Scores, Boxes;
 		Scores.SetNumUninitialized(1 * DetectorOutSize * 2);
 		Boxes.SetNumUninitialized(1 * DetectorOutSize * 4);
 
@@ -945,7 +1006,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	if (bHaveFace)
 	{
 		// Prepare image for headpose
-		TArray<float> HeadposeInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, HeadposeTransform, HeadposeInputSizeX, HeadposeInputSizeY, false);
+		TArray<float, TAlignedHeapAllocator<64>> HeadposeInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, HeadposeTransform, HeadposeInputSizeX, HeadposeInputSizeY, false);
 
 #ifdef USE_OPENCV
 		const cv::Mat InputCV(Input.Height, Input.Width, CV_8UC4, (uchar*)Input.Data.GetData());
@@ -957,7 +1018,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 #endif
 
 		// Prepare output of headpose
-		TArray<float> Points, Pose, Rigid;
+		TArray<float, TAlignedHeapAllocator<64>> Points, Pose, Rigid;
 		Points.SetNumUninitialized(1573 * 2);
 		Pose.SetNumUninitialized(9);
 		Rigid.SetNumUninitialized(268 * 2);
@@ -1103,7 +1164,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			Matrix23f SolverTransformInv;
 			const Matrix23f SolverTransform = GetTransformFromPoints(TrackingPoints, FVector2D(SolverInputSizeX, SolverInputSizeY), true, SolverTransformInv);
 
-			TArray<float> SolverInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, SolverTransform, SolverInputSizeX, SolverInputSizeY, false);
+			TArray<float, TAlignedHeapAllocator<64>> SolverInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, SolverTransform, SolverInputSizeX, SolverInputSizeY, false);
 
 #ifdef USE_OPENCV
 			cv::Mat SolverInputCV;
@@ -1122,7 +1183,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			}
 
 			// Prepare output of solver
-			TArray<float> Controls;
+			TArray<float, TAlignedHeapAllocator<64>> Controls;
 			Controls.SetNumUninitialized(174);
 
 			Inputs = { {(void*)SolverInputArray.GetData(), SolverInputArray.Num() * sizeof(float)} };

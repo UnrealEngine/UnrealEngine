@@ -13,7 +13,7 @@
 
 namespace UE::NNE
 {
-	class IModelInstanceGPU;
+	class IModelInstanceRunSync;
 }
 
 UENUM()
@@ -77,9 +77,9 @@ private:
 
 	FThreadSafeBool bHeadStabilization = true;
 
-	TSharedPtr<UE::NNE::IModelInstanceGPU> FaceDetector = nullptr;
-	TSharedPtr<UE::NNE::IModelInstanceGPU> Headpose = nullptr;
-	TSharedPtr<UE::NNE::IModelInstanceGPU> Solver = nullptr;
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> FaceDetector = nullptr;
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> Headpose = nullptr;
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> Solver = nullptr;
 
 	const uint32 HeadposeInputSizeX = 256;
 	const uint32 HeadposeInputSizeY = 256;
