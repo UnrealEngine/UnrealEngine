@@ -85,6 +85,7 @@ public:
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -427,6 +428,13 @@ private:
 
 	/** Update simulation actor/components from the asset data */
 	void UpdateSimulationActor(TObjectPtr<AActor>& SimulationActor) const;
+
+#if WITH_EDITOR
+	/** Register the OnPackageReloaded delegate to call OnAssetChanged() when reloading this asset. */
+	void RegisterOnPackageReloadedDelegate();
+	/** Unregister the OnPackageReloaded delegate. */
+	void UnregisterOnPackageReloadedDelegate();
+#endif
 
 #if WITH_EDITORONLY_DATA
 	// The following PreviewScene properties are modeled after PreviewSkeletalMesh in USkeleton

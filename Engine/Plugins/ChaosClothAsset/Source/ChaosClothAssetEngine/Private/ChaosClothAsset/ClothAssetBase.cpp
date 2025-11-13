@@ -19,6 +19,9 @@
 #endif
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#if WITH_EDITOR
+#include "UObject/PackageReload.h"
+#endif
 #include "ClothingSimulationFactory.h"
 #include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInteractor.h"
@@ -162,6 +165,31 @@ void UChaosClothAssetBase::UpdateSimulationActor(TObjectPtr<AActor>& SimulationA
 	}
 }
 
+#if WITH_EDITOR
+void UChaosClothAssetBase::RegisterOnPackageReloadedDelegate()
+{
+	UnregisterOnPackageReloadedDelegate();
+	FCoreUObjectDelegates::OnPackageReloaded.AddWeakLambda(this, [this](const EPackageReloadPhase PackageReloadPhase, FPackageReloadedEvent* PackageReloadedEvent)
+		{
+			UObject* ReloadedObject;
+			if (PackageReloadPhase == EPackageReloadPhase::PostPackageFixup &&
+				PackageReloadedEvent && PackageReloadedEvent->GetRepointedObject(this, ReloadedObject))
+			{
+				if (UChaosClothAssetBase* const ReloadedClothAsset = Cast<UChaosClothAssetBase>(ReloadedObject))
+				{
+					constexpr bool bReregisterComponents = true;
+					ReloadedClothAsset->OnAssetChanged(bReregisterComponents);
+				}
+			}
+		});
+}
+
+void UChaosClothAssetBase::UnregisterOnPackageReloadedDelegate()
+{
+	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+}
+#endif
+
 const FDataflowInstance& UChaosClothAssetBase::GetDataflowInstance() const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -181,6 +209,10 @@ void UChaosClothAssetBase::BeginDestroy()
 	check(IsInGameThread());
 
 	Super::BeginDestroy();
+
+#if WITH_EDITOR
+	UnregisterOnPackageReloadedDelegate();
+#endif
 
 	// Release the mesh's render resources now
 	ReleaseResources();
@@ -219,6 +251,18 @@ void UChaosClothAssetBase::PostLoad()
 #if WITH_EDITORONLY_DATA
 	bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
 #endif  // WITH_EDITORONLY_DATA
+}
+
+void UChaosClothAssetBase::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (!IsTemplate())
+	{
+		RegisterOnPackageReloadedDelegate();
+	}
+#endif
 }
 
 #if WITH_EDITOR
