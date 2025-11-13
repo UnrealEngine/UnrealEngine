@@ -233,6 +233,7 @@ public:
 	virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const { return; }
 
 protected:
+	ENGINE_API void SetParameterValueOnMaterials(const FName ParameterName, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction);
 
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void BeginDestroy() override;
@@ -275,4 +276,5 @@ protected:
 	uint8 bCachedMaterialParameterIndicesAreDirty : 1;
 
 	TSortedMap<FName, FMaterialParameterCache, FDefaultAllocator, FNameFastLess> MaterialParameterCache;
+	TSortedMap<FName, FMaterialParameterCache, FDefaultAllocator, FNameFastLess> MaterialSlotsOverlayMaterialParameterCache;
 };
