@@ -39,6 +39,7 @@
 #include "Materials/MaterialExpressionChannelMaskParameter.h"
 #include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
+#include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
@@ -252,6 +253,8 @@
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Materials/MaterialExpressionSubsurfaceMediumMaterialOutput.h"
 #include "MaterialShared.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
@@ -1084,6 +1087,8 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 	FValueRef ThenValue = Em.Input(&True);
 	FValueRef ElseValue = Em.Input(&False);
 	
+	UE_MIR_CHECKPOINT(Em); // Make sure both true and false inputs are defined
+
 	MIR::FType CommonType = Em.GetCommonType(ThenValue->Type, ElseValue->Type);
 
 	UE_MIR_CHECKPOINT(Em); // Make sure the common type is valid
@@ -1246,7 +1251,16 @@ void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionShadingModel::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.ShadingModel(ShadingModel));
+	EMaterialShadingModel Id = ShadingModel;
+
+	// If the shading model is masked out, fallback to default shading model
+	uint32 PlatformShadingModelsMask = GetPlatformShadingModelsMask(Em.GetShaderPlatform());
+	if ((PlatformShadingModelsMask & (1u << (uint32)Id)) == 0)
+	{
+		Id = MSM_DefaultLit;
+	}
+
+	Em.Output(0, Em.ConstantInt(Id));
 }
 
 void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Em)
@@ -4214,7 +4228,65 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 void UMaterialExpressionTangentOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 1);
-	Em.SetCustomOutputs(TEXTVIEW("TangentOutput"), { &InputValue, 1 });
+	Em.SetCustomOutputs(TEXTVIEW("TangentOutput"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionBentNormalCustomOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
+	Em.SetCustomOutputs(TEXTVIEW("BentNormal"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionClearCoatNormalCustomOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
+	Em.SetCustomOutputs(TEXTVIEW("ClearCoatBottomNormal"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionFirstPersonOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&FirstPersonInterpolationAlpha, ConstFirstPersonInterpolationAlpha), 1);
+	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::MaterialOutputStage_Vertex);
+}
+
+void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
+	Em.SetCustomOutputs(TEXTVIEW("MotionVectorWorldOffsetOutput"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef ScatteringCoefficientsValue = Em.TryInput(&ScatteringCoefficients);
+	FValueRef AbsorptionCoefficientsValue = Em.TryInput(&AbsorptionCoefficients);
+	FValueRef PhaseGValue = Em.TryInput(&PhaseG);
+
+	if (!ScatteringCoefficientsValue && !AbsorptionCoefficientsValue && !PhaseGValue && !Substrate::IsSubstrateEnabled())
+	{
+		Em.Error(TEXTVIEW("No inputs to Single Layer Water Material."));
+		return;
+	}
+
+	// Generates function names GetSingleLayerWaterMaterialOutput{index} used in BasePixelShader.usf.
+	FValueRef OutputValues[] = 
+	{
+		ScatteringCoefficientsValue ? Em.CastToFloat(ScatteringCoefficientsValue, 3) : Em.ConstantFloat3({ 0.f, 0.f, 0.f }),
+		AbsorptionCoefficientsValue ? Em.CastToFloat(AbsorptionCoefficientsValue, 3) : Em.ConstantFloat3({ 0.f, 0.f, 0.f }),
+		PhaseGValue ? Em.CastToFloat(PhaseGValue, 1) : Em.ConstantFloat(0.f),
+		Em.CastToFloat(Em.InputDefaultFloat(&ColorScaleBehindWater, 0.f), 1),
+	};
+	  
+	Em.SetCustomOutputs(TEXTVIEW("SingleLayerWaterMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionSubsurfaceMediumMaterialOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef  OutputValues[] = 
+	{
+		Em.CastToFloat(Em.Input(&MeanFreePath), 3),
+		Em.CastToFloat(Em.Input(&ScatteringDistribution), 1),
+	};
+	Em.SetCustomOutputs(TEXTVIEW("SubsurfaceMediumMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
 }
 
 #endif // WITH_EDITOR

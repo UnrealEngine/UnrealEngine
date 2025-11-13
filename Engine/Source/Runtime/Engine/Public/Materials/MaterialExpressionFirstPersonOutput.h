@@ -24,6 +24,7 @@ class UMaterialExpressionFirstPersonOutput : public UMaterialExpressionCustomOut
 public:
 #if WITH_EDITOR
 	//~ Begin UMaterialExpression Interface
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 

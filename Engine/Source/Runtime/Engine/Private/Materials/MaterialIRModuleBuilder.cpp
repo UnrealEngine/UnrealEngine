@@ -439,8 +439,7 @@ struct FMaterialIRModuleBuilderImpl
 				else
 				{
 					// If a value is flowing in through the connection, cast it to this material attribute type and assign it.
-					// Special case for shading model, because UE::Shader::EValueType doesn't include a native shading model type, and uses int instead.
-					MIR::FType OutputArgType = Property == MP_ShadingModel ? MIR::FType::MakeShadingModel() : MIR::FType::FromShaderType(InputDesc.Type);
+					MIR::FType OutputArgType = MIR::FType::FromShaderType(InputDesc.Type);
 					PropertyValue = Emitter.Cast(PropertyValue, OutputArgType);
 				}
 			}
@@ -638,6 +637,153 @@ struct FMaterialIRModuleBuilderImpl
 		return Module->IsValid();
 	}
 
+	bool Step_PerformModuleWideAnalysis()
+	{
+		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
+		if (!ValueAnalyzer.Material->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
+		{
+			Module->ShadingModelsFromCompilation = ValueAnalyzer.Material->GetShadingModels();
+			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
+		}
+
+		// Check the number of post process input is not too large
+		int32 NumPostProcessInputs = Module->CompilationOutput.GetNumPostProcessInputsUsed();
+		if (NumPostProcessInputs > kPostProcessMaterialInputCountMax)
+		{
+			Module->AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
+		}
+
+		// Consolidate and validate environment defines
+		ConsolidateEnvironmentDefines();
+		ValidateEnvironmentDefines();
+
+		// Complete the setup of the MaterialCompilationOutput instance
+		FinishSetupMaterialCompilationOutput();
+
+		return Module->IsValid();
+	}
+
+	void ConsolidateEnvironmentDefines()
+	{
+		// Keep defines if a combined condition is met. Otherwise, remove them from the environemnt defines set.
+		auto KeepDefineConditionally = [this](FName Name, bool bConditionToKeepDefine) -> void
+		{
+			if (!bConditionToKeepDefine)
+			{
+				ValueAnalyzer.EnvironmentDefines.Remove(Name);
+			}
+		};
+
+		// todo: We want the usage on the MaterialInstance if that exists. 
+		// See FMaterialResource::IsUsedWithInstancedStaticMeshes() which is used at the same point in the old translator.
+		// This is one case of several where the old translator works by having a FMaterial instead of just the UMaterial.
+		const bool bUsedWithInstancedStaticMeshes = ValueAnalyzer.Material->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
+
+		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_CUSTOM_DATA"), bUsedWithInstancedStaticMeshes);
+		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), bUsedWithInstancedStaticMeshes);
+		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_FADE_AMOUNT"), bUsedWithInstancedStaticMeshes);
+
+		// Move final environment defines from analyzer into output module
+		Module->EnvironmentDefines = MoveTemp(ValueAnalyzer.EnvironmentDefines);
+	}
+
+	void ValidateEnvironmentDefines()
+	{
+		// Match various defines against the material configuration
+		if (Module->EnvironmentDefines.Contains(TEXT("MIR.SceneDepth")))
+		{
+			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
+			if (ValueAnalyzer.Material->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(ValueAnalyzer.Material->BlendMode))
+			{
+				Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
+			}
+		}
+
+		// Remove all environment defines that have the "MIR." prefix as they are not meant to propagate into the set of compiler environment defines.
+		TCHAR DefineMIRPrefix[5] = {};
+		for (auto Iter = Module->EnvironmentDefines.CreateIterator(); Iter; ++Iter)
+		{
+			Iter->ToStringTruncate(DefineMIRPrefix, UE_ARRAY_COUNT(DefineMIRPrefix));
+			if (FCString::Strncmp(DefineMIRPrefix, TEXT("MIR."), UE_ARRAY_COUNT(DefineMIRPrefix)) == 0)
+			{
+				Iter.RemoveCurrent();
+			}
+		}
+	}
+	
+	void FinishSetupMaterialCompilationOutput()
+	{
+		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
+
+		// UniformExpressionSet
+		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
+
+		// NumUsedUVScalars
+		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumPixelTexCoords * 2;
+
+		// NumVirtualTextureFeedbackRequests
+		int32 NumVirtualTextureFeedbackRequests = 0;
+		for (const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)
+		{
+			NumVirtualTextureFeedbackRequests += VTStack.bGenerateFeedback ? 1 : 0;
+		}
+		Module->CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
+		
+		// Simple on/off flags depending on whether a non-default value is set to some material property
+		CompilationOutput.bUsesWorldPositionOffset 	= MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
+		CompilationOutput.bUsesPixelDepthOffset 	= MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
+		CompilationOutput.bUsesAnisotropy 			= MaterialPropertyHasNonZeroValue(MP_Anisotropy);
+
+		// bModifiesMeshPosition
+		// @todo-jason.hoerner - Fill in CompilationOutput.bUsesDisplacement.
+		// @todo-jason.hoerner - Custom output support.
+		const bool bHasFirstPersonOutput = false;  // (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(FirstPersonInterpolationAlphaGuid)) != 0;
+		CompilationOutput.bModifiesMeshPosition = CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement || bHasFirstPersonOutput;
+		
+		// Run a final material compilation output validation and report any error reported.
+		TArray<FString> ValidationErrors;
+		UE::MaterialTranslatorUtils::FinalCompileValidation(ValueAnalyzer.Material, CompilationOutput, Module->GetCompiledShadingModels(), Module->GetBlendMode(), Module->IsMaterialPropertyUsed(MP_FrontMaterial), Module->GetShaderPlatform(), ValidationErrors);
+		for (const FString& ValidationError : ValidationErrors)
+		{
+			Module->AddError(nullptr, *ValidationError);
+		}
+	}
+
+	void Step_FinalizeArtifacts()
+	{
+		// Finalize the material insights debug information
+		GenerateDebugInsights();
+	}
+
+	void GenerateDebugInsights()
+	{
+		if (!Builder->Material->MaterialInsight)
+		{
+			return;
+		}
+
+		// Dump the module IR to string and store it inside the material insights.
+		Builder->Material->MaterialInsight.Get()->IRString = MIR::DebugDumpIR(Builder->Material->GetFullName(), *Module);
+		
+		// Dump the requested debugging information
+		switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
+		{
+			case 2:
+			{
+				MIR::DebugDumpIRUseGraph(*Module);
+				// fallthrough
+			}
+
+			case 1:
+			{
+				// Save the dump to file
+				FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
+				FFileHelper::SaveStringToFile(Builder->Material->MaterialInsight.Get()->IRString, *FilePath);
+				// fallthrough
+			}
+		}
+	}
+
 	void Step_LinkInstructions()
 	{
 		TArray<MIR::FInstruction*> InstructionStack{};
@@ -716,157 +862,7 @@ struct FMaterialIRModuleBuilderImpl
 			}
 		}
 	}
-
-	// This final step generates all output non-IR-graph data such as setting up the CompilationOutput and the shader environment defines.
-	void Step_FinalizeArtifacts()
-	{
-		ConsolidateEnvironmentDefines();
-		AnalyzeBuiltinDefines();
-		WriteCompilationOutput();
-		GenerateDebugInsights();
-	}
-
-	void ConsolidateEnvironmentDefines()
-	{
-		// Keep defines if a combined condition is met. Otherwise, remove them from the environemnt defines set.
-		auto KeepDefineConditionally = [this](FName Name, bool bConditionToKeepDefine) -> void
-		{
-			if (!bConditionToKeepDefine)
-			{
-				ValueAnalyzer.EnvironmentDefines.Remove(Name);
-			}
-		};
-
-		// todo: We want the usage on the MaterialInstance if that exists. 
-		// See FMaterialResource::IsUsedWithInstancedStaticMeshes() which is used at the same point in the old translator.
-		// This is one case of several where the old translator works by having a FMaterial instead of just the UMaterial.
-		const bool bUsedWithInstancedStaticMeshes = ValueAnalyzer.Material->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
-
-		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_CUSTOM_DATA"), bUsedWithInstancedStaticMeshes);
-		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), bUsedWithInstancedStaticMeshes);
-		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_FADE_AMOUNT"), bUsedWithInstancedStaticMeshes);
-
-		// Derive additional defines from the final state of the IR analysis
-		{
-			// Virtual texturing defines
-			int32 NumVirtualTextureFeedbackRequests = 0;
-			for (const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)
-			{
-				if (VTStack.bGenerateFeedback)
-				{
-					++NumVirtualTextureFeedbackRequests;
-				}
-			}
-			Module->CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
-		}
-
-		// Move final environment defines from analyzer into output module
-		Module->EnvironmentDefines = MoveTemp(ValueAnalyzer.EnvironmentDefines);
-	}
-
-	void AnalyzeBuiltinDefines()
-	{
-		// Match various defines against the material configuration
-		if (Module->EnvironmentDefines.Contains(TEXT("MIR.SceneDepth")))
-		{
-			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
-			if (ValueAnalyzer.Material->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(ValueAnalyzer.Material->BlendMode))
-			{
-				Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
-			}
-		}
-
-		// Remove all environment defines that have the "MIR." prefix as they are not meant to propagate into the set of compiler environment defines.
-		TCHAR DefineMIRPrefix[5] = {};
-		for (auto Iter = Module->EnvironmentDefines.CreateIterator(); Iter; ++Iter)
-		{
-			Iter->ToStringTruncate(DefineMIRPrefix, UE_ARRAY_COUNT(DefineMIRPrefix));
-			if (FCString::Strncmp(DefineMIRPrefix, TEXT("MIR."), UE_ARRAY_COUNT(DefineMIRPrefix)) == 0)
-			{
-				Iter.RemoveCurrent();
-			}
-		}
-	}
-
-	void WriteCompilationOutput()
-	{
-		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
-
-		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumPixelTexCoords * 2;
-		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
-
-		int32 NumPostProcessInputs = CompilationOutput.GetNumPostProcessInputsUsed();
-		if (NumPostProcessInputs > kPostProcessMaterialInputCountMax)
-		{
-			Module->AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
-		}
-
-		CompilationOutput.bUsesPixelDepthOffset = MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
-		CompilationOutput.bUsesWorldPositionOffset = MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
-
-		// @todo-jason.hoerner - Fill in CompilationOutput.bUsesDisplacement.
-		// @todo-jason.hoerner - Custom output support.
-		const bool bHasFirstPersonOutput = false;  // (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(FirstPersonInterpolationAlphaGuid)) != 0;
-
-		CompilationOutput.bModifiesMeshPosition =
-			CompilationOutput.bUsesPixelDepthOffset ||
-			CompilationOutput.bUsesWorldPositionOffset ||
-			CompilationOutput.bUsesDisplacement ||
-			bHasFirstPersonOutput;
-
-		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
-		// Logic adapted from FHLSLMaterialTranslator::GetCompiledShadingModels, but done once, rather than for each call.
-		if (!ValueAnalyzer.Material->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
-		{
-			Module->ShadingModelsFromCompilation = ValueAnalyzer.Material->GetShadingModels();
-			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
-		}
-
-		// Final validation logic shared between old and new translator.
-		TArray<FString> ValidationErrors;
-		UE::MaterialTranslatorUtils::FinalCompileValidation(
-			ValueAnalyzer.Material,
-			CompilationOutput,
-			Module->GetCompiledShadingModels(),
-			Module->GetBlendMode(),
-			Module->IsMaterialPropertyUsed(MP_FrontMaterial),
-			Module->GetShaderPlatform(),
-			ValidationErrors);
-
-		for (const FString& ValidationError : ValidationErrors)
-		{
-			Module->AddError(nullptr, *ValidationError);
-		}
-	}
-
-	void GenerateDebugInsights()
-	{
-		if (!Builder->Material->MaterialInsight)
-		{
-			return;
-		}
-
-		// Dump the module IR to string and store it inside the material insights.
-		Builder->Material->MaterialInsight.Get()->IRString = MIR::DebugDumpIR(Builder->Material->GetFullName(), *Module);
-		
-		// Dump the requested debugging information
-		switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
-		{
-			case 2:
-			{
-				MIR::DebugDumpIRUseGraph(*Module);
-				// fallthrough
-			}
-
-			case 1:
-			{
-				// Save the dump to file
-				FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
-				FFileHelper::SaveStringToFile(Builder->Material->MaterialInsight.Get()->IRString, *FilePath);
-				// fallthrough
-			}
-		}
-	}
+	
 	
 	/* Auxiliary functions */
 
@@ -976,14 +972,22 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	{
 		return false;
 	}
-
+	
+	// Once the module individual IR values have been fully analyzed succesfully, we can do module-wide
+	// analysis and validation, for instance checking that max limits haven't exceeded, or that an
+	// incompatible set of material features are turned on all at once.
+	if (!Impl.Step_PerformModuleWideAnalysis())
+	{
+		return false;
+	}
+	
 	// The IR graph has now been been fully produced and is valid. Proceed to link instructions together,
 	// placing each instruction into its own parent block. This is done in a way to put instructions in the
 	// narrowest possible scope that still puts them in an execution order that will occur after its dependencies
 	// have occurred.
 	Impl.Step_LinkInstructions();
-
-	// Finally, populate all other non IR-graph artifacts such as the CompilationOutput and the EnvironmentDefines
+	
+	// Populate all other non IR-graph artifacts such as the CompilationOutput and the EnvironmentDefines
 	// data structures.
 	Impl.Step_FinalizeArtifacts();
 
