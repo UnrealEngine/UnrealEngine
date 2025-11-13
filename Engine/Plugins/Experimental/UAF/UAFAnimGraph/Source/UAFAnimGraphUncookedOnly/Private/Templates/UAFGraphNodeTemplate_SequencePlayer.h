@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -51,10 +51,6 @@ class UUAFGraphNodeTemplate_SequencePlayer : public UUAFGraphNodeTemplate
 			Controller->OpenUndoBracket(LOCTEXT("ConfigureNodeOnDrop", "Configure Node On Drop").ToString());
 
 			Controller->SetNodeTitle(Node, FText::Format(LOCTEXT("NodeTitleFormat", "Play {0}"), FText::FromString(Asset->GetName())).ToString(), true, true, true);
-
-			// Set looping to asset configuration by default
-			UAnimSequence* AnimSequence = CastChecked<UAnimSequence>(Asset);
-			Controller->SetPinDefaultValue(Node->FindPin(TEXT("AnimNextSequencePlayerTraitSharedData.bLoop")), LexToString(AnimSequence->bLoop), true, true, true, true);
 
 			Controller->CloseUndoBracket();
 		}
