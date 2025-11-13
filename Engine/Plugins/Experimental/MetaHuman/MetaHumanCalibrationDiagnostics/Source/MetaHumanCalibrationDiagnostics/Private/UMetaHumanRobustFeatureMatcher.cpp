@@ -149,7 +149,7 @@ bool UMetaHumanRobustFeatureMatcher::DetectFeatures(int64 InFrame)
 
 FDetectedFeatures UMetaHumanRobustFeatureMatcher::GetFeatures(int64 InFrame)
 {
-	TArray<FVector2D> OutPoints3d;
+	TArray<FVector> OutPoints3d;
 	TArray<TArray<FVector2D>> OutCameraPoints;
 	TArray<TArray<FVector2D>> OutPoints3dReprojected;
 

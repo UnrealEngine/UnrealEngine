@@ -13,7 +13,7 @@ namespace Wrappers
 namespace Private
 {
 
-TArray<FVector2D> PointsVectorToTArrayPoints(const std::vector<float>& InPoints)
+static TArray<FVector2D> PointsVectorToTArrayPoints(const std::vector<float>& InPoints)
 {
 	TArray<FVector2D> Points;
 
@@ -26,6 +26,25 @@ TArray<FVector2D> PointsVectorToTArrayPoints(const std::vector<float>& InPoints)
 		double Y = InPoints[PointIndex * 2 + 1];
 
 		Points.Emplace(X, Y);
+	}
+
+	return Points;
+}
+
+static TArray<FVector> PointsVectorToTArray3dPoints(const std::vector<float>& InPoints)
+{
+	TArray<FVector> Points;
+
+	std::size_t PointsSize = InPoints.size() / 3;
+	Points.Reserve(PointsSize);
+
+	for (std::size_t PointIndex = 0; PointIndex < PointsSize; ++PointIndex)
+	{
+		double X = InPoints[PointIndex * 3];
+		double Y = InPoints[PointIndex * 3 + 1];
+		double Z = InPoints[PointIndex * 3 + 2];
+
+		Points.Emplace(X, Y, Z);
 	}
 
 	return Points;
@@ -80,7 +99,7 @@ bool FMetaHumanRobustFeatureMatcher::DetectFeatures(int64 InFrame,
 }
 
 bool FMetaHumanRobustFeatureMatcher::GetFeatures(int64 InFrame,
-												 TArray<FVector2D>& OutPoints3d,
+												 TArray<FVector>& OutPoints3d,
 												 TArray<TArray<FVector2D>>& OutCameraPoints,
 												 TArray<TArray<FVector2D>>& OutPoints3dReprojected)
 {
@@ -99,7 +118,7 @@ bool FMetaHumanRobustFeatureMatcher::GetFeatures(int64 InFrame,
 	OutCameraPoints.Reserve(CameraPoints.size());
 	OutPoints3dReprojected.Reserve(Points3dReprojected.size());
 
-	OutPoints3d = Private::PointsVectorToTArrayPoints(Points3d);
+	OutPoints3d = Private::PointsVectorToTArray3dPoints(Points3d);
 
 	for (const std::vector<float>& Points : CameraPoints)
 	{

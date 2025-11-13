@@ -28,7 +28,7 @@ struct FDetectedFeatures
 	int32 FrameIndex = INDEX_NONE;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman | Calibration Diagnostics")
-	TArray<FVector2D> Points3d;
+	TArray<FVector> Points3d;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman | Calibration Diagnostics")
 	TArray<FCameraPoints> CameraPoints;

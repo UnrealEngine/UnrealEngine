@@ -27,6 +27,22 @@ static std::vector<float> EigenToPointsVector(const Eigen::MatrixX<double>& InPo
     return Points;
 }
 
+static std::vector<float> EigenTo3dPointsVector(const Eigen::MatrixX<double>& InPoints)
+{
+	std::vector<float> Points;
+	for (Eigen::MatrixX<double>::Index Row = 0; Row < InPoints.rows(); ++Row)
+	{
+		double X = InPoints(Row, 0);
+		double Y = InPoints(Row, 1);
+		double Z = InPoints(Row, 2);
+		Points.push_back((float) X);
+		Points.push_back((float) Y);
+		Points.push_back((float) Z);
+	}
+
+	return Points;
+}
+
 struct RobustFeatureMatcher::Private
 {
     RobustFeatureMatcherParams Params;
@@ -128,7 +144,7 @@ bool RobustFeatureMatcher::GetDetectedFeatures(size_t InFrame,
         std::vector<Eigen::MatrixX<real_t>> Points3dReprojected;
         pImpl->Context.getScene(InFrame, Points3d, Visibility, CameraPoints, Points3dReprojected);
 
-        OutPoints3d = EigenToPointsVector(Points3d);
+        OutPoints3d = EigenTo3dPointsVector(Points3d);
 
         auto TransformLambda = [](const Eigen::MatrixX<real_t>& InElem)
         {
