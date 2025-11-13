@@ -210,7 +210,7 @@ struct FNestedChooser : public FObjectChooserBase
 	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
 	CHOOSER_API virtual EIteratorStatus IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const final override;
 	CHOOSER_API virtual void GetDebugName(FString& OutDebugName) const override;
-	
+
 	public:
 
 	CHOOSER_API FNestedChooser();
@@ -229,7 +229,10 @@ struct FEvaluateChooser : public FObjectChooserBase
 	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
 	CHOOSER_API virtual EIteratorStatus IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const final override;
 	CHOOSER_API virtual void GetDebugName(FString& OutDebugName) const override;
-	
+
+	#if WITH_EDITOR
+		virtual UObject* GetReferencedObject() const override { return Chooser; }
+	#endif
 	public:
 
 	FEvaluateChooser() : Chooser(nullptr) {}

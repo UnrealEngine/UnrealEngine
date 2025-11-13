@@ -2,7 +2,7 @@
 
 #pragma once
 
-namespace UE::UAFChooserEditor
+namespace UE::UAF::ChooserEditor
 {
 	void RegisterVariableMenus();
 }

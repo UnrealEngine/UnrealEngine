@@ -9,11 +9,13 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectChooserWidgetFactories.h"
 #include "ObjectChooser_UAFGraph.h"
+#include "Editor/EditorEngine.h"
+#include "Editor.h"
 #include "Factory/AnimGraphFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFGraphChooserWidget"
 
-namespace UE::UAFChooserEditor
+namespace UE::UAF::ChooserEditor
 {
 	TSharedRef<SWidget> CreateUAFGraphWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass,  UE::ChooserEditor::FChooserWidgetValueChanged ValueChanged)
 	{
@@ -21,11 +23,24 @@ namespace UE::UAFChooserEditor
 	 
 		UObject* Asset = GraphChooser->Asset;
 		
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+    	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
+    	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;	
+		
 		return SNew(SObjectPropertyEntryBox)
 			.IsEnabled(!bReadOnly)
 			.AllowedClass(UObject::StaticClass())
-			.OnShouldFilterAsset_Lambda([](const FAssetData& AssetData)
+			.OnShouldFilterAsset_Lambda([AssetReferenceFilter](const FAssetData& AssetData)
 				{
+					if (AssetReferenceFilter.IsValid())
+					{
+						 if (!AssetReferenceFilter->PassesFilter(AssetData))
+						 {
+						 	// filter out assets that can't be referenced due to to being in unrelated game feature plugins
+							return true;
+						 }
+					}
+					
 					if (UClass* Class = AssetData.GetClass())
 					{
 						return !UE::UAF::FAnimGraphFactory::GetRegisteredClasses().Contains(Class);

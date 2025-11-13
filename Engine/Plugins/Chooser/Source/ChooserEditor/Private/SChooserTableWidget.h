@@ -5,13 +5,14 @@
 #include "Widgets/Views/SListView.h"
 #include "Framework/Commands/UICommandList.h"
 #include "ChooserTableViewModel.h"
+#include "IChooserTableView.h"
 
 class SPositiveActionButton;
 
 namespace UE::ChooserEditor
 {
 	
-class SChooserTableWidget : public SCompoundWidget
+class SChooserTableWidget : public IChooserTableView
 {
 public:
 	SLATE_BEGIN_ARGS(SChooserTableWidget)
@@ -68,6 +69,9 @@ public:
 	void MoveColumnLeft();
 	bool CanMoveColumnRight();
 	void MoveColumnRight();
+
+	
+	virtual TSharedPtr<IChooserTableViewModel> GetViewModel() override { return StaticCastSharedPtr<IChooserTableViewModel>(ChooserViewModel); };
 	
  private:
 	void BindCommands(TSharedPtr<FUICommandList> CommandList);

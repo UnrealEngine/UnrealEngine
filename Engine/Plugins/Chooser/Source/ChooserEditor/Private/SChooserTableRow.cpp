@@ -150,7 +150,8 @@ namespace UE::ChooserEditor
 								ChooserWidgetValueChanged);
 				}),
 					&CacheBorder,
-					ChooserWidgetValueChanged
+					ChooserWidgetValueChanged,
+					ChooserViewModel.Get()
 				);
 
 				return SNew(SOverlay)
@@ -333,11 +334,13 @@ namespace UE::ChooserEditor
 								FOnStructPicked(),
 								&CacheBorder,
 								ChooserWidgetValueChanged,
+								ChooserViewModel.Get(),
 								LOCTEXT("Fallback Result", "Fallback Result: (None)")
 							);
 						}),
 					&CacheBorder,
 					ChooserWidgetValueChanged,
+					ChooserViewModel.Get(),
 					LOCTEXT("Fallback Result", "Fallback Result: (None)")
 				);
 				

@@ -25,9 +25,12 @@ FChooserEditorStyle::FChooserEditorStyle() :
 	Set("ChooserEditor.ChooserTableIconLarge", new IMAGE_BRUSH_SVG("ChooserIcon_24", Icon24x24));
 
 	// tab icon
-	Set("ChooserEditor.ChooserTableIconSmall", new IMAGE_BRUSH_SVG("ChooserIcon_16", Icon16x16));
+	Set("ChooserEditor.ChooserTableIconSmall", new IMAGE_BRUSH_SVG("Chooser", Icon16x16));
 	
 	Set("ChooserEditor.FallbackIcon", new IMAGE_BRUSH_SVG("Fallback", Icon16x16));
+	
+	// content browser icon
+	Set("ChooserEditor.NestedChooserIcon", new IMAGE_BRUSH_SVG("NestedChooser", Icon16x16));
 }
 
 void FChooserEditorStyle::Initialize()

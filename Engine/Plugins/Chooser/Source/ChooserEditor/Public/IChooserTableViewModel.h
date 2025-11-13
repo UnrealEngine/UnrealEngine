@@ -13,6 +13,7 @@ namespace UE::ChooserEditor
 {
 
 DECLARE_DELEGATE_OneParam(FShowDetails, const TArray<UObject*>&);
+DECLARE_DELEGATE_OneParam(FOpenObject, UObject*);
 
 class IChooserTableViewModel : public TSharedFromThis<IChooserTableViewModel>, public FNotifyHook
 {
@@ -20,6 +21,7 @@ public:
 	virtual ~IChooserTableViewModel() {}
 
 	virtual void SetShowDetailsDelegate(FShowDetails InShowDetailsDelegate) = 0;
+	virtual void SetOpenObjectDelegate(FOpenObject InOpenObjectDelegate) = 0;
 	virtual void RegisterMenus(TSharedPtr<FUICommandList> CommandList) = 0;
 
 	virtual const UChooserTable* GetRootChooser() const = 0;

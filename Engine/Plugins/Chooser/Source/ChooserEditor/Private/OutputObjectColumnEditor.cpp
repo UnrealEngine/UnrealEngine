@@ -49,6 +49,7 @@ namespace UE::ChooserEditor
     
     	SLATE_ARGUMENT(UChooserTable*, Chooser)
     	SLATE_ARGUMENT(FOutputObjectColumn*, Column)
+    	SLATE_ARGUMENT(IChooserTableWidgetInterface*, ChooserWidgetInterface)
     	SLATE_ATTRIBUTE(int32, Row)
                 
     	SLATE_END_ARGS()
@@ -69,7 +70,7 @@ namespace UE::ChooserEditor
 					}
 					
 					TSharedPtr<SWidget> ResultWidget = FObjectChooserWidgetFactories::CreateWidget(false, ContextOwner, FObjectChooserBase::StaticStruct(),
-						&Column->FallbackValue.Value, AllowedClass, FChooserWidgetValueChanged(), LOCTEXT("None", "(None)"));
+						&Column->FallbackValue.Value, AllowedClass, FChooserWidgetValueChanged(), ChooserWidgetInterface, LOCTEXT("None", "(None)"));
 					return ResultWidget. ToSharedRef();
 				}
 				else if (Row == ColumnWidget_SpecialIndex_Header)
@@ -93,7 +94,7 @@ namespace UE::ChooserEditor
 					}
 					
 					TSharedPtr<SWidget> ResultWidget = FObjectChooserWidgetFactories::CreateWidget(false, ContextOwner, FObjectChooserBase::StaticStruct(),
-						&Column->RowValues[Row].Value, AllowedClass, FChooserWidgetValueChanged(), LOCTEXT("None", "(None)"));
+						&Column->RowValues[Row].Value, AllowedClass, FChooserWidgetValueChanged(), ChooserWidgetInterface, LOCTEXT("None", "(None)"));
 					return ResultWidget. ToSharedRef();
 				}
  
@@ -132,6 +133,7 @@ namespace UE::ChooserEditor
     		Column = InArgs._Column;
     		Chooser = InArgs._Chooser;
     		RowIndex = InArgs._Row;
+    		ChooserWidgetInterface = InArgs._ChooserWidgetInterface;
     
 			if (Column)
     		{
@@ -152,8 +154,9 @@ namespace UE::ChooserEditor
     	UChooserTable* Chooser = nullptr;
     	FOutputObjectColumn* Column = nullptr;
 		UClass* ObjectBaseType = nullptr;
+		IChooserTableWidgetInterface* ChooserWidgetInterface = nullptr;
     	TAttribute<int> RowIndex;
-    	FDelegateHandle EnumChangedHandle;
+		
     };
 
 

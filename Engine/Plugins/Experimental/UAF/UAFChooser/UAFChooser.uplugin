@@ -45,6 +45,11 @@
 			"Name" : "UAFChooserEditor",
 			"Type" : "Editor",
 			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "UAFChooserUncookedOnly",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
 		}
 	]
 }

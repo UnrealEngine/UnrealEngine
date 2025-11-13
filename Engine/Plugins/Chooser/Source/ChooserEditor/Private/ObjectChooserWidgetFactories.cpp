@@ -19,6 +19,11 @@
 namespace UE::ChooserEditor
 {
 	
+void FObjectChooserWidgetFactories::RegisterWidgetCreator(const UStruct* Type, FNewChooserWidgetCreator Creator)
+{
+	NewChooserWidgetCreators.Add(Type, Creator);	
+}
+	
 void FObjectChooserWidgetFactories::RegisterWidgetCreator(const UStruct* Type, FChooserWidgetCreator Creator)
 {
 	ChooserWidgetCreators.Add(Type, Creator);	
@@ -60,13 +65,18 @@ TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateColumnWidget(FChooserCo
 }
 
 
-TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, UObject* TransactionObject, void* Value, const UStruct* ValueType, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
+TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, UObject* TransactionObject, void* Value, const UStruct* ValueType, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged, IChooserTableWidgetInterface* ChooserWidgetInterface)
 {
 	if (Value)
 	{
 		while (ValueType)
 		{
-			if (FChooserWidgetCreator* Creator = ChooserWidgetCreators.Find(ValueType))
+			
+			if (FNewChooserWidgetCreator* NewCreator = NewChooserWidgetCreators.Find(ValueType))
+			{
+				return (*NewCreator)(bReadOnly, TransactionObject, Value, ResultBaseClass, ValueChanged, ChooserWidgetInterface);
+			}
+			else if (FChooserWidgetCreator* Creator = ChooserWidgetCreators.Find(ValueType))
 			{
 				return (*Creator)(bReadOnly, TransactionObject, Value, ResultBaseClass, ValueChanged);
 			}
@@ -97,6 +107,7 @@ public:
 	SLATE_ARGUMENT(FText, NullValueDisplayText)
 	SLATE_ARGUMENT(bool, bReadOnly)
 	SLATE_EVENT(FChooserWidgetValueChanged, ValueChanged);
+	SLATE_ARGUMENT(IChooserTableWidgetInterface*, ChooserWidgetInterface);
 			
 	SLATE_END_ARGS()
 
@@ -108,6 +119,7 @@ public:
 		ResultBaseClass = InArgs._ResultBaseClass;
 		bReadOnly = InArgs._bReadOnly;
 		ValueChanged = InArgs._ValueChanged;
+		ChooserWidgetInterface = InArgs._ChooserWidgetInterface;
 
 		if (!InArgs._NullValueDisplayText.IsEmpty())
 		{
@@ -171,7 +183,7 @@ private:
 
 	void UpdateValueWidget()
 	{
-		TSharedPtr<SWidget> NewWidget = FObjectChooserWidgetFactories::CreateWidget(bReadOnly, TransactionObject, Data->GetMutableMemory(), Data->GetScriptStruct(), ResultBaseClass, ValueChanged);
+		TSharedPtr<SWidget> NewWidget = FObjectChooserWidgetFactories::CreateWidget(bReadOnly, TransactionObject, Data->GetMutableMemory(), Data->GetScriptStruct(), ResultBaseClass, ValueChanged, ChooserWidgetInterface);
 
 		if (!NewWidget.IsValid())
 		{
@@ -192,10 +204,11 @@ private:
 	TSharedPtr<SBorder> Border;
 	bool bReadOnly = false;
 	FChooserWidgetValueChanged ValueChanged;
+	IChooserTableWidgetInterface* ChooserWidgetInterface = nullptr;
 	FText NullValueDisplayText;
 };
 
-TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, UObject* TransactionObject, UScriptStruct* DataBaseType, FInstancedStruct* Data, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged, FText NullValueDisplayText)
+TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, UObject* TransactionObject, UScriptStruct* DataBaseType, FInstancedStruct* Data, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged, IChooserTableWidgetInterface* ChooserWidgetInterface, FText NullValueDisplayText)
 {
 	return SNew(SObjectChooserWidget)
 		.bReadOnly(bReadOnly)
@@ -203,13 +216,14 @@ TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, 
 		.Data(Data).DataBaseType(DataBaseType)
 		.ResultBaseClass(ResultBaseClass)
 		.ValueChanged(ValueChanged)
+		.ChooserWidgetInterface(ChooserWidgetInterface)
 		.NullValueDisplayText(NullValueDisplayText);
 }
 
 TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, UObject* TransactionObject, const UScriptStruct* BaseType, void* Value, const UStruct* ValueType, UClass* ResultBaseClass,
-	const FOnStructPicked& CreateClassCallback, TSharedPtr<SBorder>* InnerWidget, FChooserWidgetValueChanged ValueChanged, FText NullValueDisplayText)
+	const FOnStructPicked& CreateClassCallback, TSharedPtr<SBorder>* InnerWidget, FChooserWidgetValueChanged ValueChanged, IChooserTableWidgetInterface *ChooserWidgetInterface, FText NullValueDisplayText)
 {
-	TSharedPtr<SWidget> LeftWidget = CreateWidget(bReadOnly, TransactionObject, Value, ValueType, ResultBaseClass, ValueChanged);
+	TSharedPtr<SWidget> LeftWidget = CreateWidget(bReadOnly, TransactionObject, Value, ValueType, ResultBaseClass, ValueChanged, ChooserWidgetInterface);
 	if (bReadOnly)
 	{
 		// don't need the type selector dropdown when read only
@@ -276,6 +290,7 @@ TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, 
 }
 
 TMap<const UStruct*, TFunction<TSharedRef<SWidget>(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)>> FObjectChooserWidgetFactories::ColumnWidgetCreators;
+TMap<const UStruct*, FNewChooserWidgetCreator> FObjectChooserWidgetFactories::NewChooserWidgetCreators;
 TMap<const UStruct*, FChooserWidgetCreator> FObjectChooserWidgetFactories::ChooserWidgetCreators;
 FObjectChooserWidgetFactories::FParameterMenuCreatorMap FObjectChooserWidgetFactories::ParameterMenuCreators;
 

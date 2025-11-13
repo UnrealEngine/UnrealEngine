@@ -19,7 +19,15 @@ namespace UE::ChooserEditor
 	enum {  ColumnWidget_SpecialIndex_Header = -1 };
 	enum {  ColumnWidget_SpecialIndex_Fallback = -2 };
 	
+	class IChooserTableWidgetInterface
+	{
+	public:
+		virtual ~IChooserTableWidgetInterface() {}
+		virtual void OpenObject(UObject* Object) = 0;
+	};
+	
 	DECLARE_DELEGATE(FChooserWidgetValueChanged)
+	typedef TFunction<TSharedRef<SWidget>(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged,  IChooserTableWidgetInterface* ChooserTableWidgetInterface)> FNewChooserWidgetCreator;
 	typedef TFunction<TSharedRef<SWidget>(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged)> FChooserWidgetCreator;
 	typedef TFunction<TSharedRef<SWidget>(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)> FColumnWidgetCreator;
 	
@@ -30,17 +38,21 @@ namespace UE::ChooserEditor
 	public:
 
 		static UE_API TSharedPtr<SWidget> CreateWidget(bool bReadOnly, UObject* TransactionObject, UScriptStruct* DataBaseType, FInstancedStruct* Data, UClass* ResultBaseClass,
-												FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged(), FText NullValueDisplayText = FText());
+												FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged(), IChooserTableWidgetInterface* ChooserWidgetInterface = nullptr, FText NullValueDisplayText = FText());
 		
-		static UE_API TSharedPtr<SWidget> CreateWidget(bool ReadOnly, UObject* TransactionObject, void* Value, const UStruct* ValueType, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged());
+		static UE_API TSharedPtr<SWidget> CreateWidget(bool ReadOnly, UObject* TransactionObject, void* Value, const UStruct* ValueType, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged(),
+										IChooserTableWidgetInterface* ChooserWidgetInterface = nullptr);
+		
 		static UE_API TSharedPtr<SWidget> CreateWidget(bool ReadOnly, UObject* TransactionObject, const UScriptStruct* BaseType, void* Value, const UStruct* ValueType, UClass* ResultBaseClass,
 										const FOnStructPicked& CreateClassCallback, TSharedPtr<SBorder>* InnerWidget = nullptr, FChooserWidgetValueChanged ValueChanged = FChooserWidgetValueChanged(),
+										IChooserTableWidgetInterface* ChooserWidgetInterface = nullptr,
 										FText NullValueDisplayText = FText());
 		
 		static UE_API TSharedPtr<SWidget> CreateColumnWidget(FChooserColumnBase* Column, const UStruct* ColumnType, UChooserTable* Chooser, int Row); // todo: chooser should be a UObject
 		
 		static UE_API void RegisterWidgets();
 
+		static UE_API void RegisterWidgetCreator(const UStruct* Type, FNewChooserWidgetCreator Creator);
 		static UE_API void RegisterWidgetCreator(const UStruct* Type, FChooserWidgetCreator Creator);
 		static UE_API void RegisterColumnWidgetCreator(const UStruct* ColumnType, FColumnWidgetCreator Creator);
 		
@@ -50,6 +62,7 @@ namespace UE::ChooserEditor
 	private:
 		static UE_API TMap<const UStruct*, FColumnWidgetCreator>  ColumnWidgetCreators;
 		static UE_API TMap<const UStruct*, FChooserWidgetCreator> ChooserWidgetCreators;
+		static UE_API TMap<const UStruct*, FNewChooserWidgetCreator> NewChooserWidgetCreators;
 
 		typedef TMultiMap<const UStruct*, FParameterMenuCreator> FParameterMenuCreatorMap;
 		

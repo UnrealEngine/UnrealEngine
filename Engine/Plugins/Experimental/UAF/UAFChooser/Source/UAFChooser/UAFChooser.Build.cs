@@ -19,6 +19,20 @@ namespace UnrealBuildTool.Rules
 					"UAFAnimGraph",
 				}
 			);
+			
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"UAFUncookedOnly",
+						"UAFEditor",
+						"WorkspaceEditor",
+						"UAFChooserUncookedOnly"
+					}
+				);
+			}
+			
 		}
 	}
 }

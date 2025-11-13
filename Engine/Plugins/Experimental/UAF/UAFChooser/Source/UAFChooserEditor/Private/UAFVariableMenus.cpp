@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "UAFVariableMenus"
 
-namespace UE::UAFChooserEditor
+namespace UE::UAF::ChooserEditor
 {
 	
 	template <typename PropertyType>

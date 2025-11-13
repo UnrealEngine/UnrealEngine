@@ -51,7 +51,9 @@ namespace UnrealBuildTool.Rules
 					"GameplayInsights",
 					"BlueprintGraph",
 					"ToolWidgets",
+					"EditorFramework",
 					"Kismet",
+					"UAFChooserUncookedOnly",
 				}
 			);
 		}

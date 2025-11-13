@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "ChooserTableEditorCommands"
 	
-class FChooserTableEditorCommands : public TCommands<FChooserTableEditorCommands>
+class CHOOSEREDITOR_API FChooserTableEditorCommands : public TCommands<FChooserTableEditorCommands>
 {
 public:
 	/** Constructor */

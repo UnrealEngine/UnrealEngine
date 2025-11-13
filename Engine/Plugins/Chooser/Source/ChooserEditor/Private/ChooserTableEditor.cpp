@@ -325,6 +325,13 @@ void FChooserTableEditor::InitEditor( const EToolkitMode::Type Mode, const TShar
 	UChooserTable* Chooser = Cast<UChooserTable>(ObjectsToEdit[0]);
 	
 	ViewModel = MakeShared<FChooserTableViewModel>(Chooser);
+	ViewModel->SetOpenObjectDelegate(FOpenObject::CreateLambda([this](UObject* Object)
+	{
+		if (UChooserTable* Chooser = Cast<UChooserTable>(Object))
+		{
+			SetChooserTableToEdit(Chooser);
+		}
+	}));
 
 	History.Reserve(HistorySize);
 	

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
-namespace UE::UAFChooserEditor
+namespace UE::UAF::ChooserEditor
 {
 
 class FModule : public IModuleInterface

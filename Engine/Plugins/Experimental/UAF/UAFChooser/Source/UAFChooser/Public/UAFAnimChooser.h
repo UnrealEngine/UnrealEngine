@@ -13,4 +13,6 @@ class UUAFAnimChooserTable : public UChooserTable
 	GENERATED_UCLASS_BODY()
 public:
 	UUAFAnimChooserTable() {}
+
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 };

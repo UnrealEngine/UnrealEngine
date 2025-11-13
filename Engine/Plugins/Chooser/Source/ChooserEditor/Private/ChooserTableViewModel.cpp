@@ -911,7 +911,10 @@ UChooserTable* DuplicateNestedChooser(UChooserTable* Chooser, UChooserTable* New
 	{
 		if (FNestedChooser* NestedChooser = ResultData.GetMutablePtr<FNestedChooser>())
 		{
-			NestedChooser->Chooser = DuplicateNestedChooser(NestedChooser->Chooser, NewOuter);
+			if (NestedChooser->Chooser)
+			{
+				NestedChooser->Chooser = DuplicateNestedChooser(NestedChooser->Chooser, NewTable);
+			}
 		}
 	}
 
@@ -944,7 +947,7 @@ UChooserTable* FChooserTableViewModel::CopyRowsInternal(TConstArrayView<int32> R
 			CopiedNestedChooser->Chooser = DuplicateNestedChooser(CopiedNestedChooser->Chooser, CopyData);
 		}
 	}
-	
+
 	CopyData->ResultsStructs.SetNum(RowIndicesCopy.Num());
 	CopyData->DisabledRows.SetNum(RowIndicesCopy.Num());
 
@@ -1358,6 +1361,14 @@ void FChooserTableViewModel::SetSelectedRows(const TConstArrayView<int32>& Rows)
 	ClearSelectedColumn();
 	SetCurrentSelectionType(FChooserTableViewModel::ESelectionType::Rows);
 	SelectedRowIndices = Rows;
+	
+	UChooserTable* Chooser = GetChooser();
+	SelectedRowIndices.RemoveAll([Chooser](int32 Index)
+	{
+		// remove any special indices except the fallback row
+		return !(Chooser->ResultsStructs.IsValidIndex(Index) || Index == ColumnWidget_SpecialIndex_Fallback);
+	});
+	
 	RefreshRowSelectionDetails();
 }
 	

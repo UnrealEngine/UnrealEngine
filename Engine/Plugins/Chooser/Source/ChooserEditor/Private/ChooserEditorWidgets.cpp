@@ -157,7 +157,7 @@ TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* Transac
 		});
 }
 
-TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
+TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged, IChooserTableWidgetInterface* ChooserWidgetInterface)
 {
 	FNestedChooser* NestedChooser = static_cast<FNestedChooser*>(Value);
 	
@@ -168,7 +168,7 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
-					SNew(SImage).Image(FChooserEditorStyle::Get().GetBrush("ChooserEditor.ChooserTableIconSmall"))
+					SNew(SImage).Image(FChooserEditorStyle::Get().GetBrush("ChooserEditor.NestedChooserIcon"))
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.0).Padding(2)
 				[
@@ -225,14 +225,14 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 												{
 													FSlateApplication::Get().DismissAllMenus();
 													FName NewChooserName = FName(InText.ToString());
-													if (NewChooserName.IsNone())
-													{
-														NewChooserName = "NestedChooser";
-													}
-													FString NewChooserPlainName = NewChooserName.GetPlainNameString();
 													UChooserTable* ParentChooser = Cast<UChooserTable>(TransactionObject);
 													UChooserTable* RootChooser = nullptr;
-													
+
+													if (NewChooserName == NAME_None || FindObject<UObject>(TransactionObject, NewChooserName.ToString()))
+													{
+														NewChooserName = MakeUniqueObjectName(TransactionObject, UChooserTable::StaticClass(), NewChooserName);
+													}
+
 													UChooserTable* NewChooser = NewObject<UChooserTable>(TransactionObject, UChooserTable::StaticClass(), NewChooserName, RF_Transactional);
 												
 													const FScopedTransaction Transaction(LOCTEXT("Assign New Nested Chooser", "Assign New Nested Chooser"));
@@ -315,15 +315,22 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 		[
 			SNew(SButton)
 			.Text(LOCTEXT("Edit","Edit"))
-			.OnClicked_Lambda([NestedChooser, TransactionObject]()
+			.OnClicked_Lambda([NestedChooser, TransactionObject, ChooserWidgetInterface]()
 			{
 				if (NestedChooser->Chooser)
 				{
-					UObject* RootChooser = TransactionObject->GetPackage()->FindAssetInPackage();
-					IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(RootChooser, false);
-					if (Editor)
+					if (ChooserWidgetInterface)
 					{
-						Editor->FocusWindow(NestedChooser->Chooser);
+						ChooserWidgetInterface->OpenObject(NestedChooser->Chooser);
+					}
+					else
+					{
+						UObject* RootChooser = TransactionObject->GetPackage()->FindAssetInPackage();
+						IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(RootChooser, false);
+						if (Editor)
+						{
+							Editor->FocusWindow(NestedChooser->Chooser);
+						}
 					}
 				}
 				return FReply::Handled();

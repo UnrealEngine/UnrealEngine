@@ -13,6 +13,7 @@
 #include "Widgets/Views/SListView.h"
 #include "ChooserDetails.h"
 #include "IChooserTableViewModel.h"
+#include "ObjectChooserWidgetFactories.h"
 #include "ChooserTableViewModel.generated.h"
 
 class SComboButton;
@@ -40,14 +41,23 @@ namespace UE::ChooserEditor
 	DECLARE_DELEGATE(FRefreshTable);
 	DECLARE_DELEGATE_OneParam(FSelectRows, TConstArrayView<int32>);
 
-	class FChooserTableViewModel : public IChooserTableViewModel, public FSelfRegisteringEditorUndoClient
+	class FChooserTableViewModel : public IChooserTableViewModel, public IChooserTableWidgetInterface, public FSelfRegisteringEditorUndoClient
 	{
 	public:
 		virtual ~FChooserTableViewModel() override;
 		FChooserTableViewModel(UChooserTable* Chooser);
 
+		virtual void OpenObject(UObject* Object) override
+		{
+			OpenObjectDelegate.ExecuteIfBound(Object);
+		}
 
 		// IChooserTableViewModel interface
+		virtual void SetOpenObjectDelegate(FOpenObject InOpenObjectDelegate) override
+		{
+			OpenObjectDelegate = InOpenObjectDelegate;
+		}
+		
 		virtual void SetShowDetailsDelegate(FShowDetails InShowDetailsDelegate) override
 		{
 			ShowDetailsDelegate = InShowDetailsDelegate;
@@ -162,6 +172,7 @@ namespace UE::ChooserEditor
 		// cache of objects to reuse for SelectedRows
 		TArray<TStrongObjectPtr<UChooserRowDetails>> SelectedRowsCache;
 		
+		FOpenObject OpenObjectDelegate;
 		FShowDetails ShowDetailsDelegate;
 		FRefreshTable RefreshTableColumnsDelegate;
 		FRefreshTable RefreshTableRowsDelegate;
