@@ -210,7 +210,11 @@ $ bUsePrecompiled (Boolean): Whether this module should use precompiled data. Al
 
 $ bAllowConfidentialPlatformDefines (Boolean): Whether this module can use PLATFORM_XXXX style defines, where XXXX is a confidential platform name. This is used to ensure engine or other shared code does not reveal confidential information inside an #if PLATFORM_XXXX block. Licensee game code may want to allow for them, however.
 
-$ bDisableAutoRTFMInstrumentation (Boolean): Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used. Modules with the `SupportedTargetTypes` attribute where the `TargetType`'s are only `Editor` or `Program` (or both) will be by default disabled for AutoRTFM instrumentation. Otherwise AutoRTFM will by default be enabled.
+$ bDisableAutoRTFMInstrumentation (Boolean): Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used. The default value of this depends on whether any `TargetType` can be deduced for the module. It will default to `true` if:
+        * The module has `SupportedTargetTypes` specified and `TargetType.Server` is not one of the target types.
+        * The module is part of a plugin that is `"Type"`: `"Editor"`.
+        * The module is part of a plugin where the module has `"TargetAllowList"` specified and `"Server"` is not one of the allowed target types.
+        * The module is part of a plugin where the module has `"TargetDenyList"` specified and `"Server"` is one of the denied target types. Otherwise it will default to `false`.
 
 $ bInjectAutoRTFMAttributeDisables (Boolean): If `bDisableAutoRTFMInstrumentation` is true, will make the modules `*_API` define contain `AUTORTFM_DISABLE` to let us enable errors for code that uses transactionally-disabled code in places that are transactionally-enabled.
 
