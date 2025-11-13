@@ -59,6 +59,27 @@ FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffect(
 	}
 }
 
+FScheduledInstantMovementEffect FScheduledInstantMovementEffect::ScheduleEffectForNextFrame(UWorld* World, const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+{
+	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
+	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
+	bool bIsFixedDt = Solver ? Solver->IsUsingFixedDt() : false;
+	if (bIsFixedDt)
+	{
+		int32 ServerFrame = TimeStep.ServerFrame + 1;
+
+		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ ServerFrame, /* ExecutionServerTime = */ 0.0, /* bIsFixedDt = */ true, InstantMovementEffect);
+	}
+	else
+	{
+		AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+		double ServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
+		ServerTime += UE_KINDA_SMALL_NUMBER;
+
+		return FScheduledInstantMovementEffect(/* ExecutionServerFrame = */ INDEX_NONE, /* ExecutionServerTime = */ ServerTime, /* bIsFixedDt = */ false, InstantMovementEffect);
+	}
+}
+
 namespace UE::Mover
 {
 	void FSimulationOutputData::Reset()
