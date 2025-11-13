@@ -496,7 +496,7 @@ namespace HairStrands
 	// Hair helpers
 	bool HasHairInstanceInScene(const FScene& Scene);
 	bool HasHairCardsVisible(const TArray<FViewInfo>& Views);
-	bool HasHairStrandsVisible(const TArray<FViewInfo>& Views);
+	bool HasHairStrandsVisible(TArrayView<const FViewInfo> Views);
 
 	void AddVisibleShadowCastingLight(const FScene& Scene, TArray<FViewInfo>& Views, const FLightSceneInfo* LightSceneInfo);
 

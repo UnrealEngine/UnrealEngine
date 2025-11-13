@@ -77,6 +77,14 @@ int2 OutputResolution;
 uint bComposeDofDepth;
 uint bHasHoldout;
 
+#if PERMUTATION_SLW
+#define SLW_COMPOSE_NONE 0
+#define SLW_COMPOSE_BEHIND_WATER 1
+#define SLW_COMPOSE_INFRONTOF_WATER 2
+uint SLWComposeType;
+Texture2D<float> SLWDepthTexture;
+#endif
+
 Texture2D<float>	HairDOFDepthTexture;
 Texture2D<float4>	HairLightingSampleBuffer;
 
@@ -103,12 +111,16 @@ void ComposeSamplePS(
 		discard;
 	}
 
+	#if PERMUTATION_SLW
+	const float SLWDepth = SLWDepthTexture.Load(PixelCoord);
+	#endif
 	const uint TotalNodeCount = HairStrands.HairSampleCount[0];
 	const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
 
 	const float3 ClosetPointWorldPosition = DFHackToFloat(SvPositionToWorld(float4(Input.Position.xy, HairDeviceZ, 1.0)));
 	const float4 Volumetric = EvaluateVolumetric(ClosetPointWorldPosition, ConvertFromDeviceZ(HairDeviceZ));
 
+	bool bSkipComposition = false;
 	bool bHoldout = false;
 	float3 LocalAccColor = 0;
 	LOOP
@@ -121,11 +133,33 @@ void ComposeSamplePS(
 			bHoldout = bHoldout || HasHairFlags(Sample.Flags, HAIR_FLAGS_HOLDOUT);
 		}
 		#endif
+		
+		#if PERMUTATION_SLW
+		{
+			const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset + SampleIt]);
+			if (SLWComposeType == SLW_COMPOSE_BEHIND_WATER)
+			{
+				bSkipComposition = bSkipComposition || Sample.Depth >= SLWDepth;
+			}
+			else if (SLWComposeType == SLW_COMPOSE_INFRONTOF_WATER)
+			{
+				bSkipComposition = bSkipComposition || Sample.Depth < SLWDepth;
+			}
+		}
+		#endif
 
 		const uint LinearCoord = NodeDesc.Offset + SampleIt;
 		const uint2 Coord = GetHairSampleCoord(LinearCoord, Resolution);
 		LocalAccColor += HairLightingSampleBuffer.Load(uint3(Coord, 0)).xyz;
 	}
+
+	#if PERMUTATION_SLW
+	if (bSkipComposition)
+	{
+		discard;
+	}
+
+	#endif
 
 	// If any sample support holdout, then the lighting contribution is set to 0 to mask out the current hair pixel 
 	// but fog from camera to hair pixel needs to be accounted for

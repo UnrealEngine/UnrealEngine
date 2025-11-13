@@ -340,7 +340,7 @@ bool HasViewHairStrandsData(const TArray<FViewInfo>& Views)
 	return false;
 }
 
-bool HasHairStrandsVisible(const TArray<FViewInfo>& Views)
+bool HasHairStrandsVisible(TArrayView<const FViewInfo> Views)
 {
 	for (const FViewInfo& View : Views)
 	{

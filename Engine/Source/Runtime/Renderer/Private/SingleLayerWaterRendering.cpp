@@ -23,6 +23,7 @@
 #include "RenderCore.h"
 #include "UnrealEngine.h"
 #include "CustomDepthRendering.h"
+#include "HairStrands/HairStrandsData.h"
 
 #include "DepthCopy.h"
 using namespace DepthCopy;
@@ -1302,6 +1303,17 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 	FSceneWithoutWaterTextures Textures;
 	Textures.RefractionDownsampleFactor = float(RefractionDownsampleFactor);
 	Textures.Views.SetNum(Views.Num());
+
+	// Compose hair pixels below water into the main scene color in order to be affected by water transmittance
+	if (SingleLayerWaterPrePassResult && HairStrands::HasHairStrandsVisible(Views))
+	{
+		RenderHairCompositionForSLW(
+			GraphBuilder,
+			Views,
+			SingleLayerWaterPrePassResult->DepthPrepassTexture.Target,
+			SceneColorTexture,
+			SceneDepthTexture);
+	}
 
 	AddCopySceneWithoutWaterPass_Internal(GraphBuilder, ViewFamily, Views, 
 		SceneDepthWithoutSingleLayerWaterTexture, SceneDepthTexture, 

@@ -880,6 +880,7 @@ private:
 		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
 		FInstanceCullingManager& InstanceCullingManager,
 		bool bStandardTranslucentCanRenderSeparate,
+		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
 		FRDGTextureMSAA& OutSharedDepthTexture);
 
 	/** Renders the scene's translucency given a specific pass. */
