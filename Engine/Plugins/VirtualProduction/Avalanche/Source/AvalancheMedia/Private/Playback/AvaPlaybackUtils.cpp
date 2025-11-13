@@ -340,12 +340,10 @@ namespace UE::AvaPlayback::Utils
 
 	void FAsyncAssetLoader::CleanupStreamingAssets() const
 	{
-		IRenderAssetStreamingManager& RenderAssetStreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
-
 		PendingStreamingAssets.RemoveAll(
-			[&RenderAssetStreamingManager](UStreamableRenderAsset* InObject)
+			[](UStreamableRenderAsset* InObject)
 			{
-				return !InObject || (!InObject->HasPendingInitOrStreaming() && RenderAssetStreamingManager.IsFullyStreamedIn(InObject));
+				return !InObject || !InObject->HasPendingInitOrStreaming();
 			});
 	}
 
