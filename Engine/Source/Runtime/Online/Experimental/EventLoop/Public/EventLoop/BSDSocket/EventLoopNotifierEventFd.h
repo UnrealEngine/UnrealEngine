@@ -7,6 +7,8 @@
 
 #if HAS_EVENTLOOP_NOTIFIER_EVENTFD
 
+namespace UE::EventLoop {
+
 class FEventLoopNotifierEventFd
 {
 public:
@@ -21,5 +23,7 @@ public:
 private:
 	int32 FileDescriptorRead = INVALID_SOCKET;
 };
+
+/* UE::EventLoop */ }
 
 #endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD

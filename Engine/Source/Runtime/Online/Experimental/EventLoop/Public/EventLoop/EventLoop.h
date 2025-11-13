@@ -301,6 +301,8 @@ private:
 
 	void TryNotify()
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_TEventLoop_TryNotify);
+
 		if (Traits::IsInitialized(EventLoopThreadId))
 		{
 			// Init already completed. Notify the IO manager.

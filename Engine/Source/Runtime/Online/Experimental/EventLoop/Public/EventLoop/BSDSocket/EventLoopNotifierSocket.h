@@ -7,6 +7,8 @@
 
 #if PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
 
+namespace UE::EventLoop {
+
 class FEventLoopNotifierSocket
 {
 public:
@@ -23,6 +25,8 @@ private:
 	int32 FileDescriptorWrite = INVALID_SOCKET;
 	int32 FileDescriptorRead = INVALID_SOCKET;
 };
+
+/* UE::EventLoop */ }
 
 #endif // PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
 

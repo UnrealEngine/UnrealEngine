@@ -35,6 +35,7 @@ public class WebTests : TestModuleRules
 			new string[] {
 				"ApplicationCore",
 				"Core",
+				"EventLoop",
 				"HTTP",
 				"SSL",
 				"HTTPServer",

@@ -2,10 +2,13 @@
 
 #include "EventLoop/BSDSocket/EventLoopNotifierSocket.h"
 #include "BSDSocketTypesPrivate.h"
+#include "Stats/Stats.h"
 
 #if PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
 
-namespace UE::EventLoopSocketNotifierInternal
+namespace UE::EventLoop {
+
+namespace EventLoopNotifierSocket
 {
 
 static void SetSocketNonBlock(int32 FileDescriptor)
@@ -48,7 +51,7 @@ bool FEventLoopNotifierSocket::Init()
 		return false;
 	}
 
-	UE::EventLoopSocketNotifierInternal::SetSocketNonBlock(FileDescriptorListener);
+	EventLoopNotifierSocket::SetSocketNonBlock(FileDescriptorListener);
 
 
 
@@ -77,7 +80,7 @@ bool FEventLoopNotifierSocket::Init()
 		return false;
 	}
 
-	UE::EventLoopSocketNotifierInternal::SetSocketNonBlock(FileDescriptorRead);
+	EventLoopNotifierSocket::SetSocketNonBlock(FileDescriptorRead);
 
 
 
@@ -94,7 +97,7 @@ bool FEventLoopNotifierSocket::Init()
 		return false;
 	}
 
-	UE::EventLoopSocketNotifierInternal::SetSocketNonBlock(FileDescriptorWrite);
+	EventLoopNotifierSocket::SetSocketNonBlock(FileDescriptorWrite);
 
 
 
@@ -125,6 +128,7 @@ void FEventLoopNotifierSocket::Shutdown()
 
 void FEventLoopNotifierSocket::Notify()
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FEventLoopNotifierSocket_Notify);
 	if (FileDescriptorWrite != INVALID_SOCKET)
 	{
 		// TODO: A failure to write may not be critical. Its possible that the receive buffer is just full. 
@@ -147,6 +151,8 @@ void FEventLoopNotifierSocket::Clear()
 		}
 	}
 }
+
+/* UE::EventLoop */ }
 
 #endif // PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
 

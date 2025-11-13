@@ -16,6 +16,7 @@
 #include "HttpServerModule.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -207,7 +208,7 @@ public:
 
 TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue when there are ongoing upload http requests.", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	DisableWarningsInThisTest(); // for: [FHttpManager::Shutdown] Unbinding delegates for 5 outstanding Http Requests
 
 	uint32 ChunkSize = 1024 * 1024;
 	TArray<uint8> DataChunk;
@@ -1148,6 +1149,55 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can early wake up when adding n
 	HttpRequestFast->ProcessRequest();
 }
 
+#if HAS_EVENTLOOP_NOTIFIER_EVENTFD
+class FPerfAsyncEventLoopNotifierHttpFixture : public FHttpModuleTestFixture
+{
+public:
+	FPerfAsyncEventLoopNotifierHttpFixture()
+	{
+		// For FEventLoopNotifierEventFd::Notify to use thread pool in WebTests
+		CHECK(GIOThreadPool == nullptr);
+		GIOThreadPool = FQueuedThreadPool::Allocate();
+		int32 NumThreadsInThreadPool = FPlatformMisc::NumberOfIOWorkerThreadsToSpawn();
+		REQUIRE(GIOThreadPool->Create(NumThreadsInThreadPool, 96 * 1024, TPri_AboveNormal, TEXT("IOThreadPool")));
+	}
+
+	~FPerfAsyncEventLoopNotifierHttpFixture()
+	{
+		GIOThreadPool->Destroy();
+		GIOThreadPool = nullptr;
+	}
+};
+
+TEST_CASE_METHOD(FPerfAsyncEventLoopNotifierHttpFixture, "Can use event loop notify with good performance", HTTP_TAG)
+#else // HAS_EVENTLOOP_NOTIFIER_EVENTFD
+TEST_CASE_METHOD(FHttpModuleTestFixture, "Can use event loop notify with good performance", HTTP_TAG)
+#endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD
+{
+	DisableWarningsInThisTest(); // for: [FHttpManager::Shutdown] Unbinding delegates for 5 outstanding Http Requests
+
+	for (int32 i = 0; i < 20; ++i)
+	{
+		TSharedRef<IHttpRequest> HttpRequest = FHttpModule::Get().CreateRequest();
+		HttpRequest->SetURL(UrlStreamDownload(3, HTTP_TEST_TIMEOUT_CHUNK_SIZE, /*ChunkLatency=*/ 0));
+		HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+
+		HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		{
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+		});
+
+		const double StartTime = FPlatformTime::Seconds();
+		HttpRequest->ProcessRequest();
+		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		REQUIRE(DurationInSeconds < 0.001); // It shouldn't exceed 1ms on any platform
+
+		FPlatformProcess::Sleep(0.005f);
+	}
+}
+
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download requests with good performance", HTTP_TAG)
 {
 	if (!bRunHeavyTests)
@@ -1158,7 +1208,6 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download
 	const double StartTime = FPlatformTime::Seconds();
 
 	int32 NumRequests = 10000;
-	FEvent* Event = FPlatformProcess::GetSynchEventFromPool(true);
 
 	std::atomic<int32> RunningRequests = 0;
 	for (int32 i = 0; i < NumRequests; ++i)
@@ -1167,7 +1216,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download
 		HttpRequest->SetURL(UrlStreamDownload(3, HTTP_TEST_TIMEOUT_CHUNK_SIZE, /*ChunkLatency=*/ 0));
 		HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 
-		HttpRequest->OnProcessRequestComplete().BindLambda([Event, &RunningRequests](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		HttpRequest->OnProcessRequestComplete().BindLambda([&RunningRequests](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
 		{
 			CHECK(bSucceeded);
 			REQUIRE(HttpResponse != nullptr);

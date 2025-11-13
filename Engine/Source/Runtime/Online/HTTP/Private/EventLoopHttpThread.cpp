@@ -103,6 +103,7 @@ void FEventLoopHttpThread::AddRequest(FHttpRequestCommon* Request)
 {
 	FHttpThreadBase::AddRequest(Request);
 
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FEventLoopHttpThread_AddRequest);
 	if (UE::EventLoop::IEventLoop* EventLoop = GetEventLoop())
 	{
 		// Force a wakeup to process new tasks.
