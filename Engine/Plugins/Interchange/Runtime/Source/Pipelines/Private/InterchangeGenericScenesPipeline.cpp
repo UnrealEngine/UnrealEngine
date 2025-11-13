@@ -1181,106 +1181,169 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 			ActorFactoryNode->SetCustomActorClassName(APointLight::StaticClass()->GetPathName());
 		}
 	}
-	else if (const UInterchangePhysicalCameraNode* PhysicalCameraNode = Cast<UInterchangePhysicalCameraNode>(TranslatedAssetNode))
+	else if (const UInterchangeBaseCameraNode* CameraNode = Cast<UInterchangeBaseCameraNode>(TranslatedAssetNode))
 	{
-		ActorFactoryNode->SetCustomActorClassName(ACineCameraActor::StaticClass()->GetPathName());
-		ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);
-
-		if (UInterchangePhysicalCameraFactoryNode* PhysicalCameraFactoryNode = Cast<UInterchangePhysicalCameraFactoryNode>(ActorFactoryNode))
+		if (UInterchangeBaseCameraFactoryNode* CameraFactoryNode = Cast<UInterchangeBaseCameraFactoryNode>(ActorFactoryNode))
 		{
-			float FocalLength;
-			if (PhysicalCameraNode->GetCustomFocalLength(FocalLength))
-			{
-				PhysicalCameraFactoryNode->SetCustomFocalLength(FocalLength);
-			}
-
-			float SensorHeight;
-			if (PhysicalCameraNode->GetCustomSensorHeight(SensorHeight))
-			{
-				PhysicalCameraFactoryNode->SetCustomSensorHeight(SensorHeight);
-			}
-
-			float SensorWidth;
-			if (PhysicalCameraNode->GetCustomSensorWidth(SensorWidth))
-			{
-				PhysicalCameraFactoryNode->SetCustomSensorWidth(SensorWidth);
-			}
-
-			bool bEnableDepthOfField;
-			if (PhysicalCameraNode->GetCustomEnableDepthOfField(bEnableDepthOfField))
-			{
-				PhysicalCameraFactoryNode->SetCustomFocusMethod(bEnableDepthOfField ? ECameraFocusMethod::Manual : ECameraFocusMethod::DoNotOverride);
-			}
-
-		}
-	}
-	else if (const UInterchangeStandardCameraNode* CameraNode = Cast<UInterchangeStandardCameraNode>(TranslatedAssetNode))
-	{
-		EInterchangeCameraProjectionType ProjectionType = EInterchangeCameraProjectionType::Perspective;
-		if (CameraNode->GetCustomProjectionMode(ProjectionType) && bUsePhysicalInsteadOfStandardPerspectiveCamera && ProjectionType == EInterchangeCameraProjectionType::Perspective)
-		{
-			float AspectRatio = 1.0f;
-			CameraNode->GetCustomAspectRatio(AspectRatio);
-
-			const float SensorWidth = 36.f;  // mm
-			float SensorHeight = SensorWidth / AspectRatio;
-
-			float FieldOfView = 90;
-			CameraNode->GetCustomFieldOfView(FieldOfView); //Degrees
-
-			float FocalLength = (SensorHeight) / (2.0 * tan(FMath::DegreesToRadians(FieldOfView) / 2.0));
-
-			ActorFactoryNode->SetCustomActorClassName(ACineCameraActor::StaticClass()->GetPathName());
 			ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);
+
+			static_assert(int(EInterchangeAutoExposureMethod::Histogram) == int(EAutoExposureMethod::AEM_Histogram), "EInterchangeAutoExposureMethod::Histogram differs from EAutoExposureMethod::AEM_Histogram");
+			static_assert(int(EInterchangeAutoExposureMethod::Basic) == int(EAutoExposureMethod::AEM_Basic), "EInterchangeAutoExposureMethod::Basic differs from EAutoExposureMethod::AEM_Basic");
+			static_assert(int(EInterchangeAutoExposureMethod::Manual) == int(EAutoExposureMethod::AEM_Manual), "EInterchangeAutoExposureMethod::Manual differs from EAutoExposureMethod::AEM_Manual");
+			static_assert(int(EInterchangeAutoExposureMethod::MAX) == int(EAutoExposureMethod::AEM_MAX), "EInterchangeAutoExposureMethod::MAX differs from EAutoExposureMethod::AEM_MAX");
+
+			float NearClipPlane;
+			if (CameraNode->GetCustomNearClipPlane(NearClipPlane))
+			{
+				CameraFactoryNode->SetCustomNearClipPlane(NearClipPlane);
+			}
+
+			EInterchangeAutoExposureMethod AutoExposureMethod = EInterchangeAutoExposureMethod::Histogram;
+			if (CameraNode->GetCustomAutoExposureMethod(AutoExposureMethod))
+			{
+				CameraFactoryNode->SetCustomAutoExposureMethod(AutoExposureMethod);
+			}
+
+			float ExposureCompensation;
+			if (CameraNode->GetCustomExposureCompensation(ExposureCompensation))
+			{
+				CameraFactoryNode->SetCustomExposureCompensation(ExposureCompensation);
+			}
+
+			float ExposureFstop;
+			if (CameraNode->GetCustomExposureFstop(ExposureFstop))
+			{
+				CameraFactoryNode->SetCustomExposureFstop(ExposureFstop);
+			}
+
+			float ExposureISO;
+			if (CameraNode->GetCustomExposureISO(ExposureISO))
+			{
+				CameraFactoryNode->SetCustomExposureISO(ExposureISO);
+			}
+
+			float ExposureShutterSpeed;
+			if (CameraNode->GetCustomExposureShutterSpeed(ExposureShutterSpeed))
+			{
+				CameraFactoryNode->SetCustomExposureShutterSpeed(ExposureShutterSpeed);
+			}
+		}
+
+		if (const UInterchangePhysicalCameraNode* PhysicalCameraNode = Cast<UInterchangePhysicalCameraNode>(CameraNode))
+		{
+			ActorFactoryNode->SetCustomActorClassName(ACineCameraActor::StaticClass()->GetPathName());
 
 			if (UInterchangePhysicalCameraFactoryNode* PhysicalCameraFactoryNode = Cast<UInterchangePhysicalCameraFactoryNode>(ActorFactoryNode))
 			{
-				PhysicalCameraFactoryNode->SetCustomFocalLength(FocalLength);
-				PhysicalCameraFactoryNode->SetCustomSensorHeight(SensorHeight);
-				PhysicalCameraFactoryNode->SetCustomSensorWidth(SensorWidth);
-				PhysicalCameraFactoryNode->SetCustomFocusMethod(ECameraFocusMethod::DoNotOverride);
+				float FocalLength;
+				if (PhysicalCameraNode->GetCustomFocalLength(FocalLength))
+				{
+					PhysicalCameraFactoryNode->SetCustomFocalLength(FocalLength);
+				}
+
+				float FocusDistance;
+				if (PhysicalCameraNode->GetCustomFocusDistance(FocusDistance))
+				{
+					PhysicalCameraFactoryNode->SetCustomFocusDistance(FocusDistance);
+				}
+
+				float SensorHeight;
+				if (PhysicalCameraNode->GetCustomSensorHeight(SensorHeight))
+				{
+					PhysicalCameraFactoryNode->SetCustomSensorHeight(SensorHeight);
+				}
+
+				float SensorWidth;
+				if (PhysicalCameraNode->GetCustomSensorWidth(SensorWidth))
+				{
+					PhysicalCameraFactoryNode->SetCustomSensorWidth(SensorWidth);
+				}
+
+				float SensorVerticalOffset;
+				if (PhysicalCameraNode->GetCustomSensorVerticalOffset(SensorVerticalOffset))
+				{
+					PhysicalCameraFactoryNode->SetCustomSensorVerticalOffset(SensorVerticalOffset);
+				}
+
+				float SensorHorizontalOffset;
+				if (PhysicalCameraNode->GetCustomSensorHorizontalOffset(SensorHorizontalOffset))
+				{
+					PhysicalCameraFactoryNode->SetCustomSensorHorizontalOffset(SensorHorizontalOffset);
+				}
+
+				bool bEnableDepthOfField;
+				if (PhysicalCameraNode->GetCustomEnableDepthOfField(bEnableDepthOfField))
+				{
+					PhysicalCameraFactoryNode->SetCustomFocusMethod(bEnableDepthOfField ? ECameraFocusMethod::Manual : ECameraFocusMethod::DoNotOverride);
+				}
+
+				float DepthOfFieldFstop;
+				if (PhysicalCameraNode->GetCustomDepthOfFieldFstop(DepthOfFieldFstop))
+				{
+					PhysicalCameraFactoryNode->SetCustomDepthOfFieldFstop(DepthOfFieldFstop);
+				}
 			}
 		}
-		else
+		else if (const UInterchangeStandardCameraNode* StandardCameraNode = Cast<UInterchangeStandardCameraNode>(TranslatedAssetNode))
 		{
-			ActorFactoryNode->SetCustomActorClassName(ACameraActor::StaticClass()->GetPathName());
-			ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);
-
-			if (UInterchangeStandardCameraFactoryNode* CameraFactoryNode = Cast<UInterchangeStandardCameraFactoryNode>(ActorFactoryNode))
+			EInterchangeCameraProjectionType ProjectionType = EInterchangeCameraProjectionType::Perspective;
+			if (StandardCameraNode->GetCustomProjectionMode(ProjectionType) && bUsePhysicalInsteadOfStandardPerspectiveCamera && ProjectionType == EInterchangeCameraProjectionType::Perspective)
 			{
-				if (CameraNode->GetCustomProjectionMode(ProjectionType))
-				{
-					CameraFactoryNode->SetCustomProjectionMode((ECameraProjectionMode::Type)ProjectionType);
-				}
+				float AspectRatio = 1.0f;
+				StandardCameraNode->GetCustomAspectRatio(AspectRatio);
 
-				float OrthoWidth;
-				if (CameraNode->GetCustomWidth(OrthoWidth))
-				{
-					CameraFactoryNode->SetCustomWidth(OrthoWidth);
-				}
+				const float SensorWidth = 36.f;  // mm
+				float SensorHeight = SensorWidth / AspectRatio;
 
-				float OrthoNearClipPlane;
-				if (CameraNode->GetCustomNearClipPlane(OrthoNearClipPlane))
-				{
-					CameraFactoryNode->SetCustomNearClipPlane(OrthoNearClipPlane);
-				}
+				float FieldOfView = 90;
+				StandardCameraNode->GetCustomFieldOfView(FieldOfView); //Degrees
 
-				float OrthoFarClipPlane;
-				if (CameraNode->GetCustomFarClipPlane(OrthoFarClipPlane))
-				{
-					CameraFactoryNode->SetCustomFarClipPlane(OrthoFarClipPlane);
-				}
+				float FocalLength = (SensorHeight) / (2.0 * tan(FMath::DegreesToRadians(FieldOfView) / 2.0));
 
-				float AspectRatio;
-				if (CameraNode->GetCustomAspectRatio(AspectRatio))
-				{
-					CameraFactoryNode->SetCustomAspectRatio(AspectRatio);
-				}
+				ActorFactoryNode->SetCustomActorClassName(ACineCameraActor::StaticClass()->GetPathName());
 
-				float FieldOfView;
-				if (CameraNode->GetCustomFieldOfView(FieldOfView))
+				if (UInterchangePhysicalCameraFactoryNode* PhysicalCameraFactoryNode = Cast<UInterchangePhysicalCameraFactoryNode>(ActorFactoryNode))
 				{
-					CameraFactoryNode->SetCustomFieldOfView(FieldOfView);
+					PhysicalCameraFactoryNode->SetCustomFocalLength(FocalLength);
+					PhysicalCameraFactoryNode->SetCustomSensorHeight(SensorHeight);
+					PhysicalCameraFactoryNode->SetCustomSensorWidth(SensorWidth);
+					PhysicalCameraFactoryNode->SetCustomFocusMethod(ECameraFocusMethod::DoNotOverride);
+				}
+			}
+			else
+			{
+				ActorFactoryNode->SetCustomActorClassName(ACameraActor::StaticClass()->GetPathName());
+
+				if (UInterchangeStandardCameraFactoryNode* CameraFactoryNode = Cast<UInterchangeStandardCameraFactoryNode>(ActorFactoryNode))
+				{
+					if (StandardCameraNode->GetCustomProjectionMode(ProjectionType))
+					{
+						CameraFactoryNode->SetCustomProjectionMode((ECameraProjectionMode::Type)ProjectionType);
+					}
+
+					float OrthoWidth;
+					if (StandardCameraNode->GetCustomWidth(OrthoWidth))
+					{
+						CameraFactoryNode->SetCustomWidth(OrthoWidth);
+					}
+
+					float OrthoFarClipPlane;
+					if (StandardCameraNode->GetCustomFarClipPlane(OrthoFarClipPlane))
+					{
+						CameraFactoryNode->SetCustomFarClipPlane(OrthoFarClipPlane);
+					}
+
+					float AspectRatio;
+					if (StandardCameraNode->GetCustomAspectRatio(AspectRatio))
+					{
+						CameraFactoryNode->SetCustomAspectRatio(AspectRatio);
+					}
+
+					float FieldOfView;
+					if (StandardCameraNode->GetCustomFieldOfView(FieldOfView))
+					{
+						CameraFactoryNode->SetCustomFieldOfView(FieldOfView);
+					}
 				}
 			}
 		}

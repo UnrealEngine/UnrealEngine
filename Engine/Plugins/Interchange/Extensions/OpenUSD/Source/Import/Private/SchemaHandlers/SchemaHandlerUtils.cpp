@@ -626,39 +626,9 @@ namespace UE::Interchange::USD
 		UsdContext.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
 	}
 
-	const static TMap<FName, EInterchangePropertyTracks> PropertyNameToTrackType = {
-		// Common properties
-		{UnrealIdentifiers::HiddenInGamePropertyName, 			EInterchangePropertyTracks::ActorHiddenInGame}, // Binding visibility to the actor works better for cameras
-
-		// Camera properties
-		// TODO: Need to add support for SensorHorizontalOffset and SensorVerticalOffset, once Interchange supports those
-		{UnrealIdentifiers::CurrentFocalLengthPropertyName, 		EInterchangePropertyTracks::CameraCurrentFocalLength},
-		{UnrealIdentifiers::ManualFocusDistancePropertyName, 		EInterchangePropertyTracks::CameraFocusSettingsManualFocusDistance},
-		{UnrealIdentifiers::CurrentAperturePropertyName, 			EInterchangePropertyTracks::CameraCurrentAperture},
-		{UnrealIdentifiers::SensorWidthPropertyName, 				EInterchangePropertyTracks::CameraFilmbackSensorWidth},
-		{UnrealIdentifiers::SensorHeightPropertyName, 				EInterchangePropertyTracks::CameraFilmbackSensorHeight},
-		{UnrealIdentifiers::ExposureCompensationPropertyName, 		EInterchangePropertyTracks::CameraPostProcessSettingsAutoExposureBias},
-		{UnrealIdentifiers::ProjectionModePropertyName, 			EInterchangePropertyTracks::CameraProjectionMode},
-		{UnrealIdentifiers::OrthoFarClipPlanePropertyName, 			EInterchangePropertyTracks::CameraOrthoFarClipPlane},
-		{UnrealIdentifiers::OrthoNearClipPlanePropertyName, 		EInterchangePropertyTracks::CameraOrthoNearClipPlane},
-		{UnrealIdentifiers::CustomNearClipppingPlanePropertyName,	EInterchangePropertyTracks::CameraCustomNearClippingPlane},
-
-		// Light properties
-		{UnrealIdentifiers::LightColorPropertyName, 		EInterchangePropertyTracks::LightColor},
-		{UnrealIdentifiers::TemperaturePropertyName, 		EInterchangePropertyTracks::LightTemperature},
-		{UnrealIdentifiers::UseTemperaturePropertyName, 	EInterchangePropertyTracks::LightUseTemperature},
-		{UnrealIdentifiers::SourceHeightPropertyName, 		EInterchangePropertyTracks::LightSourceHeight},
-		{UnrealIdentifiers::SourceWidthPropertyName, 		EInterchangePropertyTracks::LightSourceWidth},
-		{UnrealIdentifiers::SourceRadiusPropertyName, 		EInterchangePropertyTracks::LightSourceRadius},
-		{UnrealIdentifiers::OuterConeAnglePropertyName, 	EInterchangePropertyTracks::LightOuterConeAngle},
-		{UnrealIdentifiers::InnerConeAnglePropertyName, 	EInterchangePropertyTracks::LightInnerConeAngle},
-		{UnrealIdentifiers::LightSourceAnglePropertyName, 	EInterchangePropertyTracks::LightSourceAngle},
-		{UnrealIdentifiers::IntensityPropertyName, 			EInterchangePropertyTracks::LightIntensity},
-	};
-
 	void AddNodesForAnimatedAttributes(
 		const UE::FUsdPrim& Prim,
-		const TArray<FString>& UsdAttributeNames,
+		const TMap<FString, TArray<FInterchangeTrackInfo>>& UsdAttributeNameToTrackInfo,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeUsdContext& UsdContext
 	)
@@ -673,34 +643,28 @@ namespace UE::Interchange::USD
 		}
 		const FString PrimPath = Prim.GetPrimPath().GetString();
 
-		for (const FString& UsdAttributeName : UsdAttributeNames)
+		for (const TPair<FString, TArray<FInterchangeTrackInfo>>& Pair : UsdAttributeNameToTrackInfo)
 		{
+			const FString& UsdAttributeName = Pair.Key;
+			const TArray<FInterchangeTrackInfo>& TrackInfos = Pair.Value;
+
 			UE::FUsdAttribute Attr = Prim.GetAttribute(*UsdAttributeName);
 			if (!Attr || !Attr.ValueMightBeTimeVarying() || Attr.GetNumTimeSamples() == 0)
 			{
 				continue;
 			}
 
-			// Emit a STEPCURVE in case of a bool track: CURVE is only for floats/doubles (c.f. FLevelSequenceHelper::PopulateAnimationTrack).
-			// For now we're lucky in that all possible results from GetPropertiesForAttribute() are either all not bool, or either all bool,
-			// so we can reuse this for all the different UEAttrNames we get from the same attribute
-			const FName AttrTypeName = Attr.GetTypeName();
-			const bool bIsBoolTrack = AttrTypeName == TEXT("bool") || AttrTypeName == TEXT("token");	// Visibility is a token track
-
-			TArray<FName> UEPropertyNames = UsdUtils::GetPropertiesForAttribute(Prim, Attr.GetName().ToString());
-			for (const FName& UEPropertyName : UEPropertyNames)
+			for (const FInterchangeTrackInfo& TrackInfo : TrackInfos)
 			{
-				const EInterchangePropertyTracks* FoundTrackType = PropertyNameToTrackType.Find(UEPropertyName);
-				if (!FoundTrackType)
-				{
-					continue;
-				}
-
-				const EInterchangeAnimationPayLoadType PayloadType = bIsBoolTrack ? EInterchangeAnimationPayLoadType::STEPCURVE
-																				  : EInterchangeAnimationPayLoadType::CURVE;
-
 				// Note: Implicit assumption that PrimPath == SceneNodeUid
-				AddPropertyAnimationNode(PrimPath, UEPropertyName, *FoundTrackType, PayloadType, AccumulatedInfo, UsdContext);
+				AddPropertyAnimationNode(
+					PrimPath,
+					TrackInfo.PropertyName,
+					TrackInfo.TrackType,
+					TrackInfo.PayloadType,
+					AccumulatedInfo,
+					UsdContext
+				);
 			}
 		}
 	}

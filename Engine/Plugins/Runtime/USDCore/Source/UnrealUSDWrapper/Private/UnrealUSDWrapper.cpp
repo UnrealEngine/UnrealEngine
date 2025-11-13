@@ -457,6 +457,11 @@ FName UnrealIdentifiers::TransformPropertyName = TEXT("Transform");	   // Fake F
 FName UnrealIdentifiers::HiddenInGamePropertyName = GET_MEMBER_NAME_CHECKED(USceneComponent, bHiddenInGame);
 FName UnrealIdentifiers::HiddenPropertyName = AActor::GetHiddenPropertyName();
 
+FName UnrealIdentifiers::AspectRatioPropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, AspectRatio);
+FName UnrealIdentifiers::OrthoWidthPropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, OrthoWidth);
+FName UnrealIdentifiers::OrthoFarClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, OrthoFarClipPlane);
+FName UnrealIdentifiers::OrthoNearClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCameraComponent, OrthoNearClipPlane);
+
 FName UnrealIdentifiers::CurrentFocalLengthPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, CurrentFocalLength);
 FName UnrealIdentifiers::ManualFocusDistancePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, FocusSettings.ManualFocusDistance);
 FName UnrealIdentifiers::CurrentAperturePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, CurrentAperture);
@@ -466,9 +471,10 @@ FName UnrealIdentifiers::SensorHorizontalOffsetPropertyName = GET_MEMBER_NAME_CH
 FName UnrealIdentifiers::SensorVerticalOffsetPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, Filmback.SensorVerticalOffset);
 FName UnrealIdentifiers::ExposureCompensationPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.AutoExposureBias);
 FName UnrealIdentifiers::ProjectionModePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, ProjectionMode);
-FName UnrealIdentifiers::OrthoFarClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, OrthoFarClipPlane);
-FName UnrealIdentifiers::OrthoNearClipPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, OrthoNearClipPlane);
 FName UnrealIdentifiers::CustomNearClipppingPlanePropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, CustomNearClippingPlane);
+FName UnrealIdentifiers::DepthOfFieldFstopPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.DepthOfFieldFstop);
+FName UnrealIdentifiers::CameraISOPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.CameraISO);
+FName UnrealIdentifiers::CameraShutterSpeedPropertyName = GET_MEMBER_NAME_CHECKED(UCineCameraComponent, PostProcessSettings.CameraShutterSpeed);
 
 FName UnrealIdentifiers::IntensityPropertyName = GET_MEMBER_NAME_CHECKED(ULightComponentBase, Intensity);
 FName UnrealIdentifiers::LightColorPropertyName = GET_MEMBER_NAME_CHECKED(ULightComponentBase, LightColor);

@@ -145,13 +145,23 @@ namespace UE::Interchange::USD
 		UInterchangeUsdContext& UsdContext
 	);
 
+	struct FInterchangeTrackInfo
+	{
+		FName PropertyName;
+		EInterchangePropertyTracks TrackType;
+		EInterchangeAnimationPayLoadType PayloadType = EInterchangeAnimationPayLoadType::CURVE;
+	};
+
 	/**
-	 * Iterates through Prim's attributes with the given UsdAttributeNames, and invokes AddPropertyAnimationNode() for all the
-	 * attributes that contain animation
+	 * Iterates through UsdAttributeNameToTrackInfo and gets the Prim's attributes matching the map's keys. Then, for each animated attribute,
+	 * invokes AddPropertyAnimationNode() using the corresponding TrackInfo map value as arguments.
+	 *
+	 * Multiple FInterchangeTrackInfo can be provided because sometimes USD attributes map to multiple UE properties (e.g. if we animate
+	 * sensorWidth on an USD orthographic camera, we need to animate both OrthoWidth and AspectRatio in UE)
 	 */
 	UE_API void AddNodesForAnimatedAttributes(
 		const UE::FUsdPrim& Prim,
-		const TArray<FString>& UsdAttributeNames,
+		const TMap<FString, TArray<FInterchangeTrackInfo>>& UsdAttributeNameToTrackInfo,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeUsdContext& UsdContext
 	);

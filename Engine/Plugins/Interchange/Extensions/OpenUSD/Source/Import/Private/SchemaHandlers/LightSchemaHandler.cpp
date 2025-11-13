@@ -433,20 +433,80 @@ namespace UE::Interchange::USD
 
 		ConvertLightPrim(Prim, LightAssetNode, AccumulatedInfo, *UsdContext.GetNodeContainer());
 
-		const static TArray<FString> UsdAttributeNames = {
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsIntensity),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsExposure),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColor),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColorTemperature),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsEnableColorTemperature),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsWidth),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsHeight),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle),
-			UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness)
-		};
-		AddNodesForAnimatedAttributes(Prim, UsdAttributeNames, AccumulatedInfo, UsdContext);
+		// Add nodes for animated attributes
+		const TMap<FString, TArray<FInterchangeTrackInfo>>* AttributeMapping = nullptr;
+		{
+			const static TMap<FString, TArray<FInterchangeTrackInfo>> CommonAttributeMapping = {
+				{UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsIntensity), 				{{UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}}},
+				{UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsExposure), 					{{UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}}},
+				{UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColor), 					{{UnrealIdentifiers::LightColorPropertyName, 		EInterchangePropertyTracks::LightColor}}},
+				{UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColorTemperature), 			{{UnrealIdentifiers::TemperaturePropertyName, 		EInterchangePropertyTracks::LightTemperature}}},
+				{UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsEnableColorTemperature), 	{{UnrealIdentifiers::UseTemperaturePropertyName, 	EInterchangePropertyTracks::LightUseTemperature}}},
+			};
+	
+			// Per-light-type mapping
+			// Our main concern here is to capture the properties that make sense for this asset node. If we provide
+			// incorrect ones, the main consequence will be broken bindings on the LevelSequence and maybe some errors/warnings
+			if (AssetNode->IsA<UInterchangeSpotLightNode>())
+			{
+				const static TMap<FString, TArray<FInterchangeTrackInfo>> CombinedLightMapping = []()
+				{
+					TMap<FString, TArray<FInterchangeTrackInfo>> Combined = CommonAttributeMapping;
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle), 		{{UnrealIdentifiers::OuterConeAnglePropertyName, 	EInterchangePropertyTracks::LightOuterConeAngle},
+																											 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness), 	{{UnrealIdentifiers::InnerConeAnglePropertyName, 	EInterchangePropertyTracks::LightInnerConeAngle},
+																											 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					return Combined;
+				}();
+				AttributeMapping = &CombinedLightMapping;
+			}
+			else if (AssetNode->IsA<UInterchangePointLightNode>())
+			{
+				const static TMap<FString, TArray<FInterchangeTrackInfo>> CombinedLightMapping = []()
+				{
+					TMap<FString, TArray<FInterchangeTrackInfo>> Combined = CommonAttributeMapping;
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius), 	{{UnrealIdentifiers::SourceRadiusPropertyName, 		EInterchangePropertyTracks::LightSourceRadius},
+																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					return Combined;
+				}();
+				AttributeMapping = &CombinedLightMapping;
+			}
+			else if (AssetNode->IsA<UInterchangeRectLightNode>())
+			{
+				const static TMap<FString, TArray<FInterchangeTrackInfo>> CombinedLightMapping = []()
+				{
+					TMap<FString, TArray<FInterchangeTrackInfo>> Combined = CommonAttributeMapping;
+					// Animated inputsRadius on a RectLightNode means this is a DiskLight handled as a RectLight
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius), 	{{UnrealIdentifiers::SourceWidthPropertyName, 		EInterchangePropertyTracks::LightSourceWidth},
+																								 {UnrealIdentifiers::SourceHeightPropertyName, 		EInterchangePropertyTracks::LightSourceHeight},
+																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsWidth), 	{{UnrealIdentifiers::SourceWidthPropertyName, 		EInterchangePropertyTracks::LightSourceWidth},
+																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsHeight), 	{{UnrealIdentifiers::SourceHeightPropertyName, 		EInterchangePropertyTracks::LightSourceHeight},
+																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					return Combined;
+				}();
+				AttributeMapping = &CombinedLightMapping;
+			}
+			else if (AssetNode->IsA<UInterchangeDirectionalLightNode>())
+			{
+				const static TMap<FString, TArray<FInterchangeTrackInfo>> CombinedLightMapping = []()
+				{
+					TMap<FString, TArray<FInterchangeTrackInfo>> Combined = CommonAttributeMapping;
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle), 	{{UnrealIdentifiers::LightSourceAnglePropertyName, 	EInterchangePropertyTracks::LightSourceAngle}});
+					return Combined;
+				}();
+				AttributeMapping = &CombinedLightMapping;
+			}
+			else // UInterchangeSkyLightNode
+			{
+				AttributeMapping = &CommonAttributeMapping;
+			}
+		}
+		if (AttributeMapping != nullptr)
+		{
+			AddNodesForAnimatedAttributes(Prim, *AttributeMapping, AccumulatedInfo, UsdContext);
+		}
 
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))

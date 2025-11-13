@@ -2606,6 +2606,9 @@ namespace UE::USDLevelSequenceHelper::Private
 		UnrealIdentifiers::OrthoFarClipPlanePropertyName,
 		UnrealIdentifiers::OrthoNearClipPlanePropertyName,
 		UnrealIdentifiers::CustomNearClipppingPlanePropertyName,
+		UnrealIdentifiers::DepthOfFieldFstopPropertyName,
+		UnrealIdentifiers::CameraISOPropertyName,
+		UnrealIdentifiers::CameraShutterSpeedPropertyName
 	};
 }
 
@@ -4667,6 +4670,9 @@ void FUsdLevelSequenceHelperImpl::HandleMovieSceneChange(UMovieScene& MovieScene
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::OrthoFarClipPlanePropertyName);
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::OrthoNearClipPlanePropertyName);
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CustomNearClipppingPlanePropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::DepthOfFieldFstopPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CameraISOPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CameraShutterSpeedPropertyName);
 					}
 					else if (bIsLight)
 					{

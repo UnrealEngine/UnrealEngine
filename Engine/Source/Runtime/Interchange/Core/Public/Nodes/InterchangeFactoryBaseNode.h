@@ -418,6 +418,16 @@ protected:
 
 protected:
 	/**
+	 * Writes a value to an UObject's property.
+	 * @param Value				The value to write.
+	 * @param Object			The object to write to.
+	 * @param PropertyName		The name of the property to write to on the Object.
+	 * @result					True if the operation succeeded.
+	 */
+	template<typename PropertyType>
+	inline bool ApplyPropertyValueToObject(const PropertyType& Value, UObject* Object, const FName PropertyName) const;
+
+	/**
 	 * Those dependencies are used by the Interchange parsing task to make sure the assets are created in the correct order.
 	 * Examples: The Mesh factory node will have dependencies on the material factory node, and the Material factory node will have dependencies on the texture factory node.
 	 */
@@ -473,113 +483,9 @@ inline bool UInterchangeFactoryBaseNode::ApplyAttributeToObject(const FString& N
 	AttributeType ValueData;
 	if (GetAttribute<AttributeType>(NodeAttributeKey, ValueData))
 	{
-		TVariant<UObject*, uint8*> Container;
-		Container.Set<UObject*>(Object);
-		if (FProperty* Property = InterchangePrivateNodeBase::FindPropertyByPathChecked(Container, Object->GetClass(), PropertyName.ToString()))
-		{
-			AttributeType* PropertyValueAddress;
-			if (Container.IsType<UObject*>())
-			{
-				PropertyValueAddress = Property->ContainerPtrToValuePtr<AttributeType>(Container.Get<UObject*>());
-			}
-			else
-			{
-				PropertyValueAddress = Property->ContainerPtrToValuePtr<AttributeType>(Container.Get<uint8*>());
-			}
-
-			*PropertyValueAddress = ValueData;
-		}
-		return true;
-	}
-	return false;
-}
-
-/**
- * Specialized version of ApplyAttributeToObject for strings.
- * If the target property is an FObjectPropertyBase, treat the string as an object path.
- */
-template<>
-inline bool UInterchangeFactoryBaseNode::ApplyAttributeToObject<FString>(const FString& NodeAttributeKey, UObject* Object, const FName PropertyName) const
-{
-	if (!Object)
-	{
-		return false;
+		return ApplyPropertyValueToObject(ValueData, Object, PropertyName);
 	}
 
-	FString ValueData;
-	if (GetAttribute<FString>(NodeAttributeKey, ValueData))
-	{
-		TVariant<UObject*, uint8*> Container;
-		Container.Set<UObject*>(Object);
-		if (FProperty* Property = InterchangePrivateNodeBase::FindPropertyByPathChecked(Container, Object->GetClass(), PropertyName.ToString()))
-		{
-			FString* PropertyValueAddress;
-			if (Container.IsType<UObject*>())
-			{
-				PropertyValueAddress = Property->ContainerPtrToValuePtr<FString>(Container.Get<UObject*>());
-			}
-			else
-			{
-				PropertyValueAddress = Property->ContainerPtrToValuePtr<FString>(Container.Get<uint8*>());
-			}
-
-			if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-			{
-				ObjectProperty->SetObjectPropertyValue(PropertyValueAddress, FSoftObjectPath(ValueData).TryLoad());
-			}
-			else
-			{
-				*PropertyValueAddress = ValueData;
-			}
-
-			return true;
-		}
-	}
-	return false;
-}
-
-/**
- * Specialized version of ApplyAttributeToObject for bools.
- * If the target property is an FBoolProperty, treat the property as a bitfield.
- */
-template<>
-inline bool UInterchangeFactoryBaseNode::ApplyAttributeToObject<bool>(const FString& NodeAttributeKey, UObject* Object, const FName PropertyName) const
-{
-	if (!Object)
-	{
-		return false;
-	}
-
-	bool bValueData;
-	if (GetAttribute<bool>(NodeAttributeKey, bValueData))
-	{
-		TVariant<UObject*, uint8*> Container;
-		Container.Set<UObject*>(Object);
-		if (FProperty* Property = InterchangePrivateNodeBase::FindPropertyByPathChecked(Container, Object->GetClass(), PropertyName.ToString()))
-		{
-			bool* PropertyValueAddress;
-			if (Container.IsType<UObject*>())
-			{
-				PropertyValueAddress = Property->ContainerPtrToValuePtr<bool>(Container.Get<UObject*>());
-			}
-			else
-			{
-				PropertyValueAddress = Property->ContainerPtrToValuePtr<bool>(Container.Get<uint8*>());
-			}
-
-			// Support for bitfields
-			if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
-			{
-				BoolProperty->SetPropertyValue(PropertyValueAddress, bValueData);
-			}
-			else
-			{
-				*PropertyValueAddress = bValueData;
-			}
-			
-			return true;
-		}
-	}
 	return false;
 }
 
@@ -683,5 +589,116 @@ inline bool UInterchangeFactoryBaseNode::FillAttributeFromObject<bool>(const FSt
 		}
 	}
 
+	return false;
+}
+
+template<typename PropertyType>
+inline bool UInterchangeFactoryBaseNode::ApplyPropertyValueToObject(const PropertyType& Value, UObject* Object, const FName PropertyName) const
+{
+	if (!Object)
+	{
+		return false;
+	}
+
+	TVariant<UObject*, uint8*> Container;
+	Container.Set<UObject*>(Object);
+	if (FProperty* Property = InterchangePrivateNodeBase::FindPropertyByPathChecked(Container, Object->GetClass(), PropertyName.ToString()))
+	{
+		PropertyType* PropertyValueAddress;
+		if (Container.IsType<UObject*>())
+		{
+			PropertyValueAddress = Property->ContainerPtrToValuePtr<PropertyType>(Container.Get<UObject*>());
+		}
+		else
+		{
+			PropertyValueAddress = Property->ContainerPtrToValuePtr<PropertyType>(Container.Get<uint8*>());
+		}
+
+		*PropertyValueAddress = Value;
+
+		return true;
+	}
+
+	return false;
+}
+
+/**
+ * Specialized version of ApplyPropertyValueToObject for strings.
+ * If the target property is an FObjectPropertyBase, treat the string as an object path.
+ */
+template<>
+inline bool UInterchangeFactoryBaseNode::ApplyPropertyValueToObject<FString>(const FString& Value, UObject* Object, const FName PropertyName) const
+{
+	if (!Object)
+	{
+		return false;
+	}
+
+	TVariant<UObject*, uint8*> Container;
+	Container.Set<UObject*>(Object);
+	if (FProperty* Property = InterchangePrivateNodeBase::FindPropertyByPathChecked(Container, Object->GetClass(), PropertyName.ToString()))
+	{
+		FString* PropertyValueAddress;
+		if (Container.IsType<UObject*>())
+		{
+			PropertyValueAddress = Property->ContainerPtrToValuePtr<FString>(Container.Get<UObject*>());
+		}
+		else
+		{
+			PropertyValueAddress = Property->ContainerPtrToValuePtr<FString>(Container.Get<uint8*>());
+		}
+
+		if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			ObjectProperty->SetObjectPropertyValue(PropertyValueAddress, FSoftObjectPath(Value).TryLoad());
+		}
+		else
+		{
+			*PropertyValueAddress = Value;
+		}
+
+		return true;
+	}
+	return false;
+}
+
+/**
+ * Specialized version of ApplyPropertyValueToObject for bools.
+ * If the target property is an FBoolProperty, treat the property as a bitfield.
+ */
+template<>
+inline bool UInterchangeFactoryBaseNode::ApplyPropertyValueToObject<bool>(const bool& Value, UObject* Object, const FName PropertyName) const
+{
+	if (!Object)
+	{
+		return false;
+	}
+
+	TVariant<UObject*, uint8*> Container;
+	Container.Set<UObject*>(Object);
+	if (FProperty* Property = InterchangePrivateNodeBase::FindPropertyByPathChecked(Container, Object->GetClass(), PropertyName.ToString()))
+	{
+		bool* PropertyValueAddress;
+		if (Container.IsType<UObject*>())
+		{
+			PropertyValueAddress = Property->ContainerPtrToValuePtr<bool>(Container.Get<UObject*>());
+		}
+		else
+		{
+			PropertyValueAddress = Property->ContainerPtrToValuePtr<bool>(Container.Get<uint8*>());
+		}
+
+		// Support for bitfields
+		if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+		{
+			BoolProperty->SetPropertyValue(PropertyValueAddress, Value);
+		}
+		else
+		{
+			*PropertyValueAddress = Value;
+		}
+
+		return true;
+	}
 	return false;
 }

@@ -441,10 +441,11 @@ namespace UE::Interchange::USD
 		}
 
 		// Note: We're relying on the UsdGeomImageable handler to provide our animation payload data
-		const static TArray<FString> UsdAttributeNames = {
-			UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->visibility),
+		// Binding visibility to the actor works better for cameras
+		const static TMap<FString, TArray<FInterchangeTrackInfo>> AttributeMapping = {
+			{UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->visibility), {{UnrealIdentifiers::HiddenInGamePropertyName, 	EInterchangePropertyTracks::ActorHiddenInGame, EInterchangeAnimationPayLoadType::STEPCURVE}}},
 		};
-		AddNodesForAnimatedAttributes(Prim, UsdAttributeNames, AccumulatedInfo, UsdContext);
+		AddNodesForAnimatedAttributes(Prim, AttributeMapping, AccumulatedInfo, UsdContext);
 
 		// Store our purpose here to be filtered on the pipeline
 		const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);

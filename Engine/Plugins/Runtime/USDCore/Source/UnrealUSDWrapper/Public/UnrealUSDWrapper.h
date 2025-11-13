@@ -616,6 +616,12 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API FName HiddenInGamePropertyName;
 	extern UNREALUSDWRAPPER_API FName HiddenPropertyName;
 
+	// UCameraComponent properties
+	extern UNREALUSDWRAPPER_API FName AspectRatioPropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoWidthPropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoFarClipPlanePropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoNearClipPlanePropertyName;
+
 	// UCineCameraComponent properties
 	extern UNREALUSDWRAPPER_API FName CurrentFocalLengthPropertyName;
 	extern UNREALUSDWRAPPER_API FName ManualFocusDistancePropertyName;
@@ -626,9 +632,10 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API FName SensorVerticalOffsetPropertyName;
 	extern UNREALUSDWRAPPER_API FName ExposureCompensationPropertyName;
 	extern UNREALUSDWRAPPER_API FName ProjectionModePropertyName;
-	extern UNREALUSDWRAPPER_API FName OrthoFarClipPlanePropertyName;
-	extern UNREALUSDWRAPPER_API FName OrthoNearClipPlanePropertyName;
 	extern UNREALUSDWRAPPER_API FName CustomNearClipppingPlanePropertyName;
+	extern UNREALUSDWRAPPER_API FName DepthOfFieldFstopPropertyName;
+	extern UNREALUSDWRAPPER_API FName CameraISOPropertyName;
+	extern UNREALUSDWRAPPER_API FName CameraShutterSpeedPropertyName;
 
 	// LightComponentBase properties
 	extern UNREALUSDWRAPPER_API FName IntensityPropertyName;
