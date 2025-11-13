@@ -9,6 +9,7 @@
 #include "Misc/AsyncTaskNotification.h"
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowPreview.h"
+#include "StructUtils/PropertyBag.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDataflowSimulationGenerator, Log, All);
 
@@ -114,15 +115,22 @@ namespace UE::Dataflow
 		FDateTime LastUpdateTime;
 
 		/** Allocate the simulation resource from the properties */
-        bool AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,
-        	const TObjectPtr<UChaosCacheCollection>& CacheAsset, const TSubclassOf<AActor>& ActorClass,
-        	const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform, const bool bSkeletalMeshVisibility, float DeltaTime);
+		bool AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,
+			const TObjectPtr<UChaosCacheCollection>& CacheAsset, const TSubclassOf<AActor>& ActorClass,
+			const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform,
+			const FInstancedPropertyBag& BlueprintVariables, const bool bSkeletalMeshVisibility, float DeltaTime);
 
-        /** Free the simulation resource */
-        void FreeSimulationResource();
+		UE_DEPRECATED(5.8, "Use BlueprintVariables version instead.")
+		bool AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,
+			const TObjectPtr<UChaosCacheCollection>& CacheAsset, const TSubclassOf<AActor>& ActorClass,
+			const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform,
+			const bool bSkeletalMeshVisibility, float DeltaTime);
 
-        /** Cancel the simulation generation */
-        void CancelSimulationGeneration();
+		/** Free the simulation resource */
+		void FreeSimulationResource();
+
+		/** Cancel the simulation generation */
+		void CancelSimulationGeneration();
 
 		/** Number of simulated frames */
 		std::atomic<int32> NumSimulatedFrames = 0;
@@ -170,6 +178,9 @@ namespace UE::Dataflow
 		/** Set the blueprint transform for cache recording */
 		void SetBlueprintTransform(const FTransform& InBlueprintTransform);
 		
+		/** Set the blueprint variables' values used to customize the blueprint */
+		void SetBlueprintVariables(const FInstancedPropertyBag& InBlueprintVariables);
+
 		/** Set the cache params for cache recording */
 		void SetCacheParams(const FDataflowPreviewCacheParams& InCacheParams);
 
@@ -214,6 +225,9 @@ namespace UE::Dataflow
 		/** Blueprint transform used to spawn the actor */
 		FTransform BlueprintTransform = FTransform::Identity;
 
+		/** Blueprint variables' values used to customize the blueprint */
+		FInstancedPropertyBag BlueprintVariables;
+
 		/** Dataflow content */
 		TObjectPtr<UDataflowBaseContent> DataflowContent;
 
@@ -221,7 +235,7 @@ namespace UE::Dataflow
 		bool bSkeletalMeshVisibility = true;
 
 		/** Delta time for a frame */
-		float GeneratorDeltaTime;
+		float GeneratorDeltaTime = 0.f;
 
 		/** Pending action to be send to the async thread */
 		EDataflowGeneratorActions PendingAction = EDataflowGeneratorActions::NoAction;

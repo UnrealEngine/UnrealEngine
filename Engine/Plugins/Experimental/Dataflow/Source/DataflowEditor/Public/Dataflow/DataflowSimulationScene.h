@@ -2,21 +2,25 @@
 
 #pragma once
 
+#include "Chaos/CacheCollection.h"
+#include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowSimulationGenerator.h"
-#include "Dataflow/DataflowEditor.h"
-#include "Chaos/CacheCollection.h"
+#include "StructUtils/PropertyBag.h"
 
 #include "DataflowSimulationScene.generated.h"
 
 #define UE_API DATAFLOWEDITOR_API
 
+class AActor;
+class FFleshCollection;
 class UDataflowEditor;
 class UDeformableTetrahedralComponent;
-class USkeletalMeshComponent;
 class UGeometryCache;
 class UFleshDynamicAsset;
-class FFleshCollection;
+class USkeletalMesh;
+class USkeletalMeshComponent;
+class UStaticMesh;
 
 DECLARE_EVENT(UDataflowSimulationSceneDescription, FDataflowSimulationSceneDescriptionChanged)
 
@@ -55,9 +59,19 @@ public:
 	/** Set the simulation scene */
 	UE_API void SetSimulationScene(class FDataflowSimulationScene* SimulationScene);
 
+	/** Set the Blueprint. */
+	UE_API void SetBlueprintClass(TSubclassOf<AActor> InBlueprintClass);
+
+	/** Return the Blueprint. */
+	UE_API const TSubclassOf<AActor>& GetBlueprintClass() const;
+
 	/** Caching blueprint actor class to spawn */
-	UPROPERTY(EditAnywhere, Category = "Scene")
+	UE_DEPRECATED(5.8, "Use the SetBlueprintClass setter/getter instead as to get correct operations.")
+	UPROPERTY(EditAnywhere, Setter = SetBlueprintClass, Getter = GetBlueprintClass, Category = "Scene")
 	TSubclassOf<AActor> BlueprintClass;
+
+	UPROPERTY(EditAnywhere, Category = "Scene|BlueprintVariables", Meta = (FixedLayout, ShowOnlyInnerProperties))
+	FInstancedPropertyBag BlueprintVariables;
 
 	/** Blueprint actor transform */
 	UPROPERTY(EditAnywhere, Category = "Scene")
@@ -106,9 +120,17 @@ public:
 private:
 
 	//~ UObject Interface
-	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
-	
+	virtual void PreEditChange(class FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	virtual void BeginDestroy() override;
+
+	void OnBlueprintClassPreChanged();
+	void OnBlueprintClassPostChanged();
+	void UpdateBlueprintVariables(class UBlueprint* Blueprint);
+	void RegisterOnBlueprintCompiledDelegate();
+	void UnregisterOnBlueprintCompiledDelegate();
+
 	/** Simulation scene linked to that descriptor */
 	class FDataflowSimulationScene* SimulationScene;
 
@@ -223,13 +245,20 @@ public:
 	void SetSimulationLocked(const bool bSimulationLocked, const bool bIsPlaying);
 
 private:
+	friend UDataflowSimulationSceneDescription;
 
 	/** Bind the scene selection to the components */
 	UE_API void BindSceneSelection();
 
 	/** Unbind the scene selection from the components */
 	UE_API void UnbindSceneSelection();
-	
+
+	/** Sync the blueprint preview properties with the edited asset. */
+	void ReadPreviewPropertiesFromDataflowOwner();
+
+	/** Sync the blueprint preview properties with the edited asset. */
+	void WritePreviewPropertiesToDataflowOwner() const;
+
 	/** Simulation scene description */
 	TObjectPtr<UDataflowSimulationSceneDescription> SceneDescription;
 

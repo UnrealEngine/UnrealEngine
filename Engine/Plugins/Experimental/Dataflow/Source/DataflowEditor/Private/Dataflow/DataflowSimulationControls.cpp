@@ -11,6 +11,8 @@
 #include "Dataflow/DataflowObject.h"
 #include "Features/IModularFeatures.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "BonePose.h"
@@ -40,7 +42,8 @@ namespace UE::Dataflow
 	
 	TObjectPtr<AActor> SpawnSimulatedActor(const TSubclassOf<AActor>& ActorClass,
 		const TObjectPtr<AChaosCacheManager>& CacheManager, const TObjectPtr<UChaosCacheCollection>& CacheCollection,
-		const bool bIsRecording, const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& ActorTransform)
+		const bool bIsRecording, const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& ActorTransform,
+		const FInstancedPropertyBag& BlueprintVariables)
 	{
 		if(CacheManager)
 		{
@@ -59,6 +62,31 @@ namespace UE::Dataflow
 			TObjectPtr<AActor> PreviewActor = CacheManager->GetWorld()->SpawnActor<AActor>(ActorClass, SpawnParameters);
 			if(PreviewActor)
 			{
+				// Init BP variables
+				if (UBlueprintGeneratedClass* const BlueprintGeneratedClass = Cast<UBlueprintGeneratedClass>(PreviewActor->GetClass()))
+				{
+					if (UBlueprint* const Blueprint = Cast<UBlueprint>(BlueprintGeneratedClass->ClassGeneratedBy))
+					{
+						for (FBPVariableDescription& BPVariableDescription : Blueprint->NewVariables)
+						{
+							if (const FProperty* const BlueprintProperty = BlueprintGeneratedClass->FindPropertyByName(BPVariableDescription.VarName))
+							{
+								const FName VarGuidAsName(BPVariableDescription.VarGuid.ToString());  // VarGuid instead of the VarName, because the variable name can change and FInstancedPropertyBag::SanitizePropertyName
+								if (const FPropertyBagPropertyDesc* const PropertyBagPropertyDesc = BlueprintVariables.FindPropertyDescByName(VarGuidAsName))
+								{
+									const FProperty* PropertyBagProperty = PropertyBagPropertyDesc->CachedProperty;
+									if (BlueprintProperty->SameType(PropertyBagProperty))
+									{
+										const uint8* const SourceMemory = BlueprintVariables.GetValue().GetMemory() + PropertyBagProperty->GetOffset_ForInternal();
+										uint8* const TargetMemory = BlueprintProperty->ContainerPtrToValuePtr<uint8>(PreviewActor);
+										BlueprintProperty->CopyCompleteValue(TargetMemory, SourceMemory);
+									}
+								}
+							}
+						}
+					}
+				}
+
 				// Link the editor content properties to the BP actor one 
 				DataflowContent->SetActorProperties(PreviewActor);
 
@@ -92,7 +120,18 @@ namespace UE::Dataflow
 		}
 		return nullptr;
 	}
-	
+
+	// UE_DEPRECATED(5.8, "Use BlueprintVariables version instead.")
+	TObjectPtr<AActor> SpawnSimulatedActor(const TSubclassOf<AActor>& ActorClass,
+		const TObjectPtr<AChaosCacheManager>& CacheManager, const TObjectPtr<UChaosCacheCollection>& CacheCollection,
+		const bool bIsRecording, const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& ActorTransform)
+	{
+		return SpawnSimulatedActor(ActorClass,
+			CacheManager, CacheCollection,
+			bIsRecording, DataflowContent, ActorTransform,
+			FInstancedPropertyBag());
+	}
+
 	void SetupSkeletonAnimation(const TObjectPtr<AActor>& PreviewActor, const bool bSkeletalMeshVisibility)
 	{
 		if(PreviewActor)

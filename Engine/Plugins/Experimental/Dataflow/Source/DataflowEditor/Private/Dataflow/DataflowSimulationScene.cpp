@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowSimulationControls.h"
 #include "Dataflow/DataflowSimulationVisualization.h"
 #include "Dataflow/DataflowEditor.h"
+#include "Dataflow/DataflowInstance.h"
 #include "Components/PrimitiveComponent.h"
 #include "Chaos/CacheManagerActor.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -22,6 +23,7 @@
 #include "Components/BillboardComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "GeometryCache.h"
 #include "Dataflow/DataflowElement.h"
 
@@ -80,15 +82,15 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 			SceneDescription->CacheParams = DataflowAsset->PreviewCacheParams;
 			SceneDescription->CacheAsset = DataflowAsset->PreviewCacheAsset ? Cast<UChaosCacheCollection>(DataflowAsset->PreviewCacheAsset.LoadSynchronous()) :
 					LoadObject<UChaosCacheCollection>(nullptr, TEXT("/Dataflow/CC_DefaultChaosCache.CC_DefaultChaosCache"));
-			SceneDescription->BlueprintClass = DataflowAsset->PreviewBlueprintClass;
+			SceneDescription->SetBlueprintClass(DataflowAsset->PreviewBlueprintClass);
 			SceneDescription->BlueprintTransform = DataflowAsset->PreviewBlueprintTransform; 
 			SceneDescription->GeometryCacheAsset = Cast<UGeometryCache>(DataflowAsset->PreviewGeometryCacheAsset.LoadSynchronous());
 			SceneDescription->EmbeddedSkeletalMesh = Cast<USkeletalMesh>(DataflowAsset->PreviewEmbeddedSkeletalMesh.LoadSynchronous());
 			SceneDescription->EmbeddedStaticMesh = Cast<UStaticMesh>(DataflowAsset->PreviewEmbeddedStaticMesh.LoadSynchronous());
 		}
-		if(SceneDescription->BlueprintClass == nullptr)
+		if(SceneDescription->GetBlueprintClass() == nullptr)
 		{
-			SceneDescription->BlueprintClass = GetEditorContent()->GetPreviewClass();
+			SceneDescription->SetBlueprintClass(GetEditorContent()->GetPreviewClass());
 		}
 #endif
 	}
@@ -288,16 +290,17 @@ void FDataflowSimulationScene::CreateSimulationScene()
 	{
 		SimulationGenerator->SetCacheParams(SceneDescription->CacheParams);
 		SimulationGenerator->SetCacheAsset(SceneDescription->CacheAsset);
-		SimulationGenerator->SetBlueprintClass(SceneDescription->BlueprintClass);
+		SimulationGenerator->SetBlueprintClass(SceneDescription->GetBlueprintClass());
 		SimulationGenerator->SetBlueprintTransform(SceneDescription->BlueprintTransform);
+		SimulationGenerator->SetBlueprintVariables(SceneDescription->BlueprintVariables);
 		SimulationGenerator->SetDataflowContent(GetEditorContent());
 
 		TimeRange = SceneDescription->CacheParams.TimeRange;
 		NumFrames = (TimeRange[1] > TimeRange[0]) ? FMath::Floor((TimeRange[1] - TimeRange[0] + UE_SMALL_NUMBER) * SceneDescription->CacheParams.FrameRate) + 1 : 1;
 		
 		DeltaTime = (SceneDescription->CacheParams.FrameRate > 0) ? 1.f / SceneDescription->CacheParams.FrameRate: 0.f;
-		PreviewActor = UE::Dataflow::SpawnSimulatedActor(SceneDescription->BlueprintClass, Cast<AChaosCacheManager>(RootSceneActor),
-			SceneDescription->CacheAsset, false, GetEditorContent(), SceneDescription->BlueprintTransform);
+		PreviewActor = UE::Dataflow::SpawnSimulatedActor(SceneDescription->GetBlueprintClass(), Cast<AChaosCacheManager>(RootSceneActor),
+			SceneDescription->CacheAsset, false, GetEditorContent(), SceneDescription->BlueprintTransform, SceneDescription->BlueprintVariables);
 		SimulationGenerator->SetDeltaTime(DeltaTime);
 		// Setup all the skelmesh animations
 		UE::Dataflow::SetupSkeletonAnimation(PreviewActor, SceneDescription->bSkeletalMeshVisibility);
@@ -520,11 +523,14 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 			SimulationGenerator->SetCacheAsset(SceneDescription->CacheAsset);
 		}
 	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	else if(PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintClass))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if(SimulationGenerator)
 		{
-			SimulationGenerator->SetBlueprintClass(SceneDescription->BlueprintClass);
+			SimulationGenerator->SetBlueprintClass(SceneDescription->GetBlueprintClass());
+			SimulationGenerator->SetBlueprintVariables(SceneDescription->BlueprintVariables);
 		}
 	}
 	else if(PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintTransform))
@@ -534,6 +540,14 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 			SimulationGenerator->SetBlueprintTransform(SceneDescription->BlueprintTransform);
 		}
 	}
+	else if(PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintVariables))
+	{
+		WritePreviewPropertiesToDataflowOwner();
+		if(SimulationGenerator)
+		{
+			SimulationGenerator->SetBlueprintVariables(SceneDescription->BlueprintVariables);
+		}
+	}
 	if(GetEditorContent())
 	{
 		if(UDataflow* DataflowAsset = GetEditorContent()->GetDataflowAsset())
@@ -541,7 +555,7 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 #if WITH_EDITORONLY_DATA
 			DataflowAsset->PreviewCacheParams = SceneDescription->CacheParams;
 			DataflowAsset->PreviewCacheAsset = SceneDescription->CacheAsset;
-			DataflowAsset->PreviewBlueprintClass = SceneDescription->BlueprintClass;
+			DataflowAsset->PreviewBlueprintClass = SceneDescription->GetBlueprintClass();
 			DataflowAsset->PreviewBlueprintTransform = SceneDescription->BlueprintTransform;
 			DataflowAsset->PreviewGeometryCacheAsset = SceneDescription->GeometryCacheAsset;
 			DataflowAsset->PreviewEmbeddedSkeletalMesh = SceneDescription->EmbeddedSkeletalMesh;
@@ -556,6 +570,38 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 
 	// Register components, cache manager, selection...
 	CreateSimulationScene();
+}
+
+void FDataflowSimulationScene::ReadPreviewPropertiesFromDataflowOwner()
+{
+	if (SceneDescription)
+	{
+		if (const UDataflowBaseContent* const EditorContent = GetEditorContent())
+		{
+			if (const IDataflowInstanceInterface* const DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(EditorContent->GetDataflowOwner()))
+			{
+				const FDataflowInstance& DataflowInstance = DataflowInstanceInterface->GetDataflowInstance();
+				SceneDescription->BlueprintVariables.CopyMatchingValuesByName(DataflowInstance.GetPreviewBlueprintVariableOverrides());  // When reading, match the asset variables
+			}
+		}
+	}
+}
+
+void FDataflowSimulationScene::WritePreviewPropertiesToDataflowOwner() const
+{
+	if (SceneDescription)
+	{
+		if (const UDataflowBaseContent* const EditorContent = GetEditorContent())
+		{
+			UObject* const DataflowOwner = EditorContent->GetDataflowOwner();
+			if (IDataflowInstanceInterface* const DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(DataflowOwner))
+			{
+				FDataflowInstance& DataflowInstance = DataflowInstanceInterface->GetDataflowInstance();
+				DataflowInstance.GetPreviewBlueprintVariableOverrides() = SceneDescription->BlueprintVariables;  // When writing, clobber the asset variables
+				DataflowOwner->MarkPackageDirty();
+			}
+		}
+	}
 }
 
 void UDataflowSimulationSceneDescription::GenerateGeometryCache()
@@ -710,9 +756,47 @@ void UDataflowSimulationSceneDescription::SetSimulationScene(FDataflowSimulation
 	SimulationScene = InSimulationScene;
 }
 
+void UDataflowSimulationSceneDescription::SetBlueprintClass(TSubclassOf<AActor> InBlueprintClass)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (BlueprintClass != InBlueprintClass)
+	{
+		OnBlueprintClassPreChanged();
+		BlueprintClass = InBlueprintClass;
+		OnBlueprintClassPostChanged();
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const TSubclassOf<AActor>& UDataflowSimulationSceneDescription::GetBlueprintClass() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return BlueprintClass;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UDataflowSimulationSceneDescription::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintClass))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		OnBlueprintClassPreChanged();
+	}
+}
+
 void UDataflowSimulationSceneDescription::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintClass))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		OnBlueprintClassPostChanged();
+	}
 
 	if (SimulationScene)
 	{
@@ -736,6 +820,76 @@ void UDataflowSimulationSceneDescription::PostTransacted(const FTransactionObjec
 		}
 	}
 }
+
+void UDataflowSimulationSceneDescription::BeginDestroy()
+{
+	Super::BeginDestroy();
+	UnregisterOnBlueprintCompiledDelegate();
+}
+
+void UDataflowSimulationSceneDescription::OnBlueprintClassPreChanged()
+{
+	UnregisterOnBlueprintCompiledDelegate();
+}
+
+void UDataflowSimulationSceneDescription::OnBlueprintClassPostChanged()
+{
+	const UBlueprintGeneratedClass* const BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(GetBlueprintClass());
+	UBlueprint* const Blueprint = BlueprintGeneratedClass ? Cast<UBlueprint>(BlueprintGeneratedClass->ClassGeneratedBy) : nullptr;
+	UpdateBlueprintVariables(Blueprint);  // Always call UpdateBlueprintVariables, even with a null Blueprint, so it correctly resets the variables
+	RegisterOnBlueprintCompiledDelegate();
+}
+
+void UDataflowSimulationSceneDescription::UpdateBlueprintVariables(UBlueprint* Blueprint)
+{
+	BlueprintVariables.Reset();
+	if (const UBlueprintGeneratedClass* const BlueprintGeneratedClass = Blueprint ? Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass) : nullptr)
+	{
+		for (const FBPVariableDescription& BPVariableDescription : Blueprint->NewVariables)
+		{
+			if (BPVariableDescription.HasMetaData("BlueprintPrivate") &&
+				BPVariableDescription.GetMetaData("BlueprintPrivate") == TEXT("true"))
+			{
+				continue;
+			}
+
+			if (const FProperty* const Property = BlueprintGeneratedClass->FindPropertyByName(BPVariableDescription.VarName))
+			{
+				const FName VarGuidAsName(BPVariableDescription.VarGuid.ToString());  // VarGuid instead of the VarName, because the variable name can change and FInstancedPropertyBag::SanitizePropertyName
+				BlueprintVariables.AddProperty(VarGuidAsName, Property);
+			}
+		}
+	}
+	// Must re-sync properties when the blueprint has changed
+	if (SimulationScene)
+	{
+		SimulationScene->ReadPreviewPropertiesFromDataflowOwner();
+	}
+}
+
+void UDataflowSimulationSceneDescription::RegisterOnBlueprintCompiledDelegate()
+{
+	if (const UBlueprintGeneratedClass* const BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(GetBlueprintClass()))
+	{
+		if (UBlueprint* const Blueprint = Cast<UBlueprint>(BlueprintGeneratedClass->ClassGeneratedBy))
+		{
+			Blueprint->OnCompiled().RemoveAll(this);
+			Blueprint->OnCompiled().AddUObject(this, &UDataflowSimulationSceneDescription::UpdateBlueprintVariables);
+		}
+	}
+}
+
+void UDataflowSimulationSceneDescription::UnregisterOnBlueprintCompiledDelegate()
+{
+	if (const UBlueprintGeneratedClass* const BlueprintGeneratedClass = Cast<const UBlueprintGeneratedClass>(GetBlueprintClass()))
+	{
+		if (UBlueprint* const Blueprint = Cast<UBlueprint>(BlueprintGeneratedClass->ClassGeneratedBy))
+		{
+			Blueprint->OnCompiled().RemoveAll(this);
+		}
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE
 

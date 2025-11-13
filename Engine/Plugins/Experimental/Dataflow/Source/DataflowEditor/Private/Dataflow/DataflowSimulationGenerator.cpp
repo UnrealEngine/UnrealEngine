@@ -65,7 +65,8 @@ void FDataflowSimulationTask::DoWork()
 
 bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,
 		const TObjectPtr<UChaosCacheCollection>& CacheAsset, const TSubclassOf<AActor>& ActorClass,
-		const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform, const bool bSkeletalMeshVisibility, float DeltaTime)
+		const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform, 
+		const FInstancedPropertyBag& BlueprintVariables, const bool bSkeletalMeshVisibility, float DeltaTime)
 {
 	SimulationWorld = UWorld::CreateWorld(EWorldType::Editor, false);
 	SimulationWorld->bPostTickComponentUpdate = false;
@@ -76,7 +77,7 @@ bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange
 	CacheManager = SimulationWorld->SpawnActor<AChaosCacheManager>();
 	UDataflowSimulationManager* DataflowManager = SimulationWorld->GetSubsystem<UDataflowSimulationManager>();
 
-	PreviewActor = UE::Dataflow::SpawnSimulatedActor(ActorClass, CacheManager, CacheAsset, true, DataflowContent, BlueprintTransform);
+	PreviewActor = UE::Dataflow::SpawnSimulatedActor(ActorClass, CacheManager, CacheAsset, true, DataflowContent, BlueprintTransform, BlueprintVariables);
 	UE::Dataflow::SetupSkeletonAnimation(PreviewActor, bSkeletalMeshVisibility);
 
 	// Set simulation restart time
@@ -122,6 +123,18 @@ bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange
 	}
 
 	return true;
+}
+
+// UE_DEPRECATED(5.8, "Use BlueprintVariables version instead.")
+bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,
+	const TObjectPtr<UChaosCacheCollection>& CacheAsset, const TSubclassOf<AActor>& ActorClass,
+	const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& BlueprintTransform,
+	const bool bSkeletalMeshVisibility, float DeltaTime)
+{
+	return AllocateSimulationResource(TimeRange, FrameRate,
+		CacheAsset, ActorClass,
+		DataflowContent, BlueprintTransform,
+		FInstancedPropertyBag(), bSkeletalMeshVisibility, DeltaTime);
 }
 
 void FDataflowTaskManager::FreeSimulationResource()
@@ -205,7 +218,10 @@ void FDataflowSimulationGenerator::StartGenerateSimulation()
 	TaskManager->SimulationTask->GetTask().bRestartSimulation = CacheParams.bRestartSimulation;
 	FVector2f TimeRange = CacheParams.bRestartSimulation ? CacheParams.RestartTimeRange : CacheParams.TimeRange;
 	TaskManager->StartTime = FDateTime::UtcNow();
-	TaskManager->AllocateSimulationResource(TimeRange, CacheParams.FrameRate, CacheAsset, BlueprintClass, DataflowContent, BlueprintTransform, bSkeletalMeshVisibility, GeneratorDeltaTime);
+	TaskManager->AllocateSimulationResource(TimeRange, CacheParams.FrameRate,
+		CacheAsset, BlueprintClass,
+		DataflowContent, BlueprintTransform,
+		BlueprintVariables, bSkeletalMeshVisibility, GeneratorDeltaTime);
 
 	if(CacheParams.bAsyncCaching)
 	{
@@ -288,6 +304,11 @@ void FDataflowSimulationGenerator::SetBlueprintClass(const TSubclassOf<AActor>& 
 void FDataflowSimulationGenerator::SetBlueprintTransform(const FTransform& InBlueprintTransform)
 {
 	BlueprintTransform = InBlueprintTransform;
+}
+
+void FDataflowSimulationGenerator::SetBlueprintVariables(const FInstancedPropertyBag& InBlueprintVariables)
+{
+	BlueprintVariables = InBlueprintVariables;
 }
 
 void FDataflowSimulationGenerator::SetDataflowContent(const TObjectPtr<UDataflowBaseContent>& InDataflowContent)

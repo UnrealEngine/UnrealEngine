@@ -240,6 +240,19 @@ public:
 
 	DATAFLOWENGINE_API void SyncVariables();
 
+#if WITH_EDITORONLY_DATA
+	/** Get the preview blueprint variable values for this asset. */
+	FInstancedPropertyBag& GetPreviewBlueprintVariableOverrides()
+	{
+		return PreviewBlueprintVariableOverrides;
+	}
+	/** Get the preview blueprint variable values for this asset. Const version. */
+	const FInstancedPropertyBag& GetPreviewBlueprintVariableOverrides() const
+	{
+		return PreviewBlueprintVariableOverrides;
+	}
+#endif
+
 	/** 
 	* Update the asset by re-evaluating the dataflow
 	* return true if the dataflow has been properly evaluated and the asset updated
@@ -259,9 +272,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FName DataflowTerminal;
 
-	/** Variables to override */
+	/** Dataflow variables to override */
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta=(ShowOnlyInnerProperties))
 	FDataflowVariableOverrides VariableOverrides;
+
+#if WITH_EDITORONLY_DATA
+	/** Preview blueprint variables to override */
+	UPROPERTY()
+	FInstancedPropertyBag PreviewBlueprintVariableOverrides;
+#endif
 
 private:
 	friend class UE::Dataflow::Private::FVariablesOverridesDetails;

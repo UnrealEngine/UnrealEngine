@@ -9,6 +9,7 @@ class UDataflow;
 class UChaosCacheCollection;
 class AChaosCacheManager;
 class UDataflowBaseContent;
+struct FInstancedPropertyBag;
 
 namespace UE::Dataflow
 {
@@ -17,6 +18,12 @@ namespace UE::Dataflow
 		const TObjectPtr<UWorld>& SimulationWorld, UE::Dataflow::FTimestamp& LastTimeStamp);
 
 	/** Spawn an actor given a class type and attach it to the cache manager */
+	TObjectPtr<AActor> SpawnSimulatedActor(const TSubclassOf<AActor>& ActorClass,
+		const TObjectPtr<AChaosCacheManager>& CacheManager, const TObjectPtr<UChaosCacheCollection>& CacheCollection,
+		const bool bIsRecording, const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& ActorTransform,
+		const FInstancedPropertyBag& BlueprintVariables);
+
+	UE_DEPRECATED(5.8, "Use BlueprintVariables version instead.")
 	TObjectPtr<AActor> SpawnSimulatedActor(const TSubclassOf<AActor>& ActorClass,
 		const TObjectPtr<AChaosCacheManager>& CacheManager, const TObjectPtr<UChaosCacheCollection>& CacheCollection,
 		const bool bIsRecording, const TObjectPtr<UDataflowBaseContent>& DataflowContent, const FTransform& ActorTransform);
