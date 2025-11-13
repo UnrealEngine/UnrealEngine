@@ -66,7 +66,7 @@ public:
 	}
 };
 
-UE_TRACE_MINIMAL_CHANNEL_CUSTOM(VerseChannel, FVerseChannel, "Verse sampling profiler", false);
+UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(VerseChannel, FVerseChannel, "Verse sampling profiler", false);
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, DeclareString)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
