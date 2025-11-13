@@ -80,4 +80,12 @@ public:
 	/** Default axis to use when the input has an ambiguous shape (lines, collinear polygons, etc.) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
 	FVector DefaultPolygonNormal = FVector::ZAxisVector;
+
+	/** Controls behavior of how joining points are resolved. See GeometryScript for more details. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (EditCondition = "InputType != EPCGCreatePolygonInputType::ForceClosed", PCG_Overridable))
+	EPCGPolygonJoinType JoinType = EPCGPolygonJoinType::Square;
+
+	/** Controls behavior of how end points are resolved. See GeometryScript for more details. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (EditCondition = "InputType != EPCGCreatePolygonInputType::ForceClosed", PCG_Overridable))
+	EPCGPolygonEndType EndType = EPCGPolygonEndType::Square;
 };

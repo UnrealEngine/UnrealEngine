@@ -236,8 +236,8 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			TArray<UE::Geometry::FGeneralPolygon2d> OffsetPolygons;
 
 			//Note: same values as FGeometryScriptOpenPathOffsetOptions, but could be parametrized in advanced settings
-			const UE::Geometry::EPolygonOffsetEndType EndType = UE::Geometry::EPolygonOffsetEndType::Square;
-			const UE::Geometry::EPolygonOffsetJoinType JoinType = UE::Geometry::EPolygonOffsetJoinType::Square;
+			const UE::Geometry::EPolygonOffsetEndType EndType = PCGPolygon2DUtils::GetEndType(Settings->EndType);
+			const UE::Geometry::EPolygonOffsetJoinType JoinType = PCGPolygon2DUtils::GetJoinType(Settings->JoinType);
 			const double MiterLimit = 2.0;
 			const double MaxStepsPerRadian = 10.0;
 			const double DefaultStepsPerRadianScale = 1.0;
