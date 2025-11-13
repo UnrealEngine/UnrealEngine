@@ -149,6 +149,7 @@ Texture3D TranslucencyLightingVolumeAmbient;
 SamplerState TranslucencyLightingVolumeAmbientSampler;
 Texture3D TranslucencyLightingVolumeDirectional;
 SamplerState TranslucencyLightingVolumeDirectionalSampler;
+Texture3D<uint> TranslucencyLightingVolumeMarkTexture;
 
 Texture3D HistoryAmbient;
 Texture3D HistoryDirectional;
@@ -157,6 +158,10 @@ SamplerState HistoryAmbientSampler;
 SamplerState HistoryDirectionalSampler;
 
 Texture3D<uint> HistoryMark;
+
+// MegaLights injection
+Texture3D<float4> MegaLightsAmbient;
+Texture3D<float4> MegaLightsDirectional;
 
 uint3 VolumeSize;
 float TexelSize;
@@ -180,88 +185,101 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
+	#if !USE_SPATIAL_FILTER && USE_MARK_TEXTURE
+	{
+		// Skip empty voxels
+		if (TranslucencyLightingVolumeMarkTexture[VolumeCoord] == 0)
+		{
+			RWTranslucencyLightingVolumeAmbient[VolumeCoord] = 0.0f;
+			RWTranslucencyLightingVolumeDirectional[VolumeCoord] = 0.0f;
+			return;
+		}
+	}
+	#endif
+
 	const float3 VolumeUV = (VolumeCoord + 0.5f) * TexelSize;
+	float4 TextureValue0 = 0.0f;
+	float4 TextureValue1 = 0.0f;
+	float InvWeight = 1.0f;
 
-	float4 TextureValue0 = 0;
-	float4 TextureValue1 = 0;
-
-#define USE_FILTER 1
-
-#if USE_FILTER
-
-#if USE_TEMPORAL_REPROJECTION
-
-	TextureValue0 = TranslucencyLightingVolumeAmbient[VolumeCoord];
-	TextureValue1 = TranslucencyLightingVolumeDirectional[VolumeCoord];
-
-	float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(VolumeCoord);
-	int3 HistoryCoord = (TranslatedWorldPosition - PrevTranslucencyLightingVolumeMin.xyz) / PrevTranslucencyLightingVolumeInvSize.w;
-
-	float4 HistoryTextureValue0 = HistoryAmbient[HistoryCoord];
-	float4 HistoryTextureValue1 = HistoryDirectional[HistoryCoord];
-
-	float HistoryAlpha = HistoryWeight;
-
-	if (any(HistoryCoord < 0) || any(HistoryCoord >= VolumeSize))
+	#if !USE_SPATIAL_FILTER
 	{
-		HistoryAlpha = 0;
-	}
+		TextureValue0 = TranslucencyLightingVolumeAmbient[VolumeCoord];
+		TextureValue1 = TranslucencyLightingVolumeDirectional[VolumeCoord];
 
-#if CHECK_HISTORY_MARK
-	// don't use history if it was not computed
-	if (HistoryMark[HistoryCoord] == 0)
+		#if INJECT_MEGALIGHTS
+		{
+			TextureValue0 += MegaLightsAmbient[VolumeCoord];
+			TextureValue1 += MegaLightsDirectional[VolumeCoord];
+		}
+		#endif
+	}
+	#endif
+
+	#if USE_TEMPORAL_FILTER
 	{
-		HistoryAlpha = 0;
-	}
-#endif
+		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(VolumeCoord);
+		int3 HistoryCoord = (TranslatedWorldPosition - PrevTranslucencyLightingVolumeMin.xyz) / PrevTranslucencyLightingVolumeInvSize.w;
 
-	if (VolumeCascadeIndex == 1)
+		float4 HistoryTextureValue0 = HistoryAmbient[HistoryCoord];
+		float4 HistoryTextureValue1 = HistoryDirectional[HistoryCoord];
+
+		float HistoryAlpha = HistoryWeight;
+
+		if (any(HistoryCoord < 0) || any(HistoryCoord >= VolumeSize))
+		{
+			HistoryAlpha = 0;
+		}
+
+		#if USE_MARK_TEXTURE
+		{
+			// don't use history if it was not computed
+			if (HistoryMark[HistoryCoord] == 0)
+			{
+				HistoryAlpha = 0;
+			}
+		}
+		#endif
+
+		if (VolumeCascadeIndex == 1)
+		{
+			// fade out at border to prevent issues with usage of clamped sampler during shading passes
+			HistoryAlpha *= GetBorderLerpFactorFromVolumeUVs(VolumeUV, VolumeCascadeIndex);
+		}
+
+		TextureValue0 = lerp(TextureValue0, HistoryTextureValue0, HistoryAlpha);
+		TextureValue1 = lerp(TextureValue1, HistoryTextureValue1, HistoryAlpha);
+	}
+	#elif USE_SPATIAL_FILTER
 	{
-		// fade out at border to prevent issues with usage of clamped sampler during shading passes
-		HistoryAlpha *= GetBorderLerpFactorFromVolumeUVs(VolumeUV, VolumeCascadeIndex);
+		TextureValue0 = 0.0f;
+		TextureValue1 = 0.0f;
+
+		// Use trilinear filtering to filter neighbors to the current voxel with minimal texture fetches
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, 1, 1));
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, 1));
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, -1, 1));
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, 1));
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, 1, -1));
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, -1));
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, -1, -1));
+		TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, -1));
+
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, 1, 1));
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, 1));
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, -1, 1));
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, 1));
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, 1, -1));
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, -1));
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, -1, -1));
+		TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, -1));
+
+		InvWeight = 1.0f / 8;
 	}
-
-
-	TextureValue0 = lerp(TextureValue0, HistoryTextureValue0, HistoryAlpha);
-	TextureValue1 = lerp(TextureValue1, HistoryTextureValue1, HistoryAlpha);
-
-	float InvWeight = 1;
-
-#else // !USE_TEMPORAL_REPROJECTION
-
-	// Use trilinear filtering to filter neighbors to the current voxel with minimal texture fetches
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, 1, 1));
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, 1));
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, -1, 1));
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, 1));
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, 1, -1));
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, -1));
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, -1, -1));
-	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, -1));
-
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, 1, 1));
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, 1));
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, -1, 1));
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, 1));
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, 1, -1));
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, 1, -1));
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(1, -1, -1));
-	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, -1));
-
-	float InvWeight = 1.0f / 8;
-
-#endif // !USE_TEMPORAL_REPROJECTION
-
-#else
-
-	TextureValue0 = Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV);
-	TextureValue1 = Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV);
-	float InvWeight = 1;
-
-#endif
+	#endif
 	
-	RWTranslucencyLightingVolumeAmbient[DispatchThreadId] = TextureValue0 * InvWeight;
-	RWTranslucencyLightingVolumeDirectional[DispatchThreadId] = TextureValue1 * InvWeight;
+	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = TextureValue0 * InvWeight;
+	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = TextureValue1 * InvWeight;
 }
 
 #endif // FilterTranslucentVolumeCS

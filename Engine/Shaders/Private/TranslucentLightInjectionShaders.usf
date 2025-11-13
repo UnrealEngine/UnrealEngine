@@ -431,65 +431,6 @@ void InjectBatchMainCS(
 
 #endif // InjectBatchMainCS
 
-#ifdef InjectMegaLightsCS
-
-uint3 VolumeSize;
-
-RWTexture3D<float4> RWTranslucencyLightingVolumeAmbient;
-RWTexture3D<float4> RWTranslucencyLightingVolumeDirectional;
-
-#if !USE_UAV_TYPED_LOAD
-Texture3D<float4> TranslucencyLightingVolumeAmbient;
-Texture3D<float4> TranslucencyLightingVolumeDirectional;
-#endif
-
-Texture3D<float4> MegaLightsAmbient;
-Texture3D<float4> MegaLightsDirectional;
-
-#if INDIRECT_VOXEL_DISPATCH
-StructuredBuffer<uint> VoxelAllocator;
-StructuredBuffer<uint> VoxelData;
-#endif
-
-[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
-void InjectMegaLightsCS(
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint3 GroupId : SV_GroupID,
-	uint GroupIndex : SV_GroupIndex)
-{
-#if INDIRECT_VOXEL_DISPATCH
-	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE_X);
-
-	if (VoxelIndex >= VoxelAllocator[0])
-	{
-		return;
-	}
-
-	const uint PackedVolumeCoord = VoxelData[VoxelIndex];
-	const uint3 VolumeCoord = uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
-#else
-	const uint3 VolumeCoord = DispatchThreadId.xyz;
-
-	if (any(VolumeCoord >= VolumeSize))
-	{
-		return;
-	}
-#endif
-
-	float4 Ambient = MegaLightsAmbient[VolumeCoord];
-	float4 Directional = MegaLightsDirectional[VolumeCoord];
-
-#if USE_UAV_TYPED_LOAD
-	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = RWTranslucencyLightingVolumeAmbient[VolumeCoord] + Ambient;
-	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = RWTranslucencyLightingVolumeDirectional[VolumeCoord] + Directional;
-#else
-	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = TranslucencyLightingVolumeAmbient[VolumeCoord] + Ambient;
-	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = TranslucencyLightingVolumeDirectional[VolumeCoord] + Directional;
-#endif
-}
-
-#endif // InjectMegaLightsCS
-
 #if CLEAR_COMPUTE_SHADER
 RWTexture3D<float4> RWAmbient0;
 RWTexture3D<float4> RWDirectional0;
