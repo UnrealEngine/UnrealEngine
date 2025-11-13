@@ -10,7 +10,6 @@
 #include "SpatialAlgo/PCGOctreeQueries.h"
 
 #include "Algo/MaxElement.h"
-#include "Algo/Transform.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCollapsePoints)
 
@@ -308,15 +307,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		OutState.SourceData = Cast<UPCGPointData>(PointData);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		const int32 NumPoints = PointData->GetNumPoints();
-
 		// Get points, octree will be rebuilt later
-		OutState.PointTransforms.Reserve(NumPoints);
-
-		const TConstPCGValueRange<FTransform> ReadValueRange = PointData->GetConstTransformValueRange();
-		Algo::Transform(ReadValueRange, OutState.PointTransforms, [](const FTransform& Transform) { return Transform; });
+		OutState.PointTransforms = PointData->GetTransformsCopy();
 
 		// Get weights
+		const int32 NumPoints = PointData->GetNumPoints();
 		OutState.Weights.SetNumUninitialized(NumPoints);
 
 		ensure(OutState.PointTransforms.Num() == OutState.Weights.Num());

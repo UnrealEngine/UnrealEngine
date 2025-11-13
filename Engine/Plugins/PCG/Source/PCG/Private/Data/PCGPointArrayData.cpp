@@ -256,6 +256,17 @@ void UPCGPointArrayData::CopyUnallocatedPropertiesFrom(const UPCGBasePointData* 
 	}
 }
 
+TArray<FTransform> UPCGPointArrayData::GetTransformsCopy() const
+{
+	TArray<FTransform> TransformsCopy;
+	const TConstPCGValueRange<FTransform> ReadValueRange = GetConstTransformValueRange();
+	
+	TransformsCopy.Reserve(ReadValueRange.Num());
+	Algo::Transform(ReadValueRange, TransformsCopy, [](const FTransform& Transform) { return Transform; });
+
+	return TransformsCopy;
+}
+
 FPCGPointTransform::ValueRange UPCGPointArrayData::GetTransformValueRange(bool bAllocate)
 { 
 	FlattenPropertyIfNeeded<EPCGPointNativeProperties::Transform>();
