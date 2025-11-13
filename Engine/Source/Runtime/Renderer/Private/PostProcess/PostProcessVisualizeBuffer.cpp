@@ -353,6 +353,7 @@ void AddVisualizeBufferMaterialPass(
 	{
 		if (VisMaterial->BlendableLocation == Location || Location == EBlendableLocation::BL_MAX)
 		{
+			VisualizeBufferPPMInputs.bAllowSceneColorInputAsOutput = false;
 			Context.Buffer = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterial);
 		}
 	}
