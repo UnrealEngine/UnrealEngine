@@ -33,14 +33,11 @@
 
 
 TWeakPtr<STimedDataMonitorPanel> STimedDataMonitorPanel::WidgetInstance;
-FDelegateHandle STimedDataMonitorPanel::LevelEditorTabManagerChangedHandle;
-
 
 namespace Utilities
 {
 	static const FName NAME_App = FName("TimedDataSourceMonitorPanelApp");
 	static const FName NAME_TimedDataMonitorBuffers = FName("TimedDataMonitorBuffers");
-	static const FName NAME_LevelEditorModuleName("LevelEditor");
 	static const FName NAME_LogName = "Timed Data Monitor";
 
 	TSharedRef<SDockTab> CreateApp(const FSpawnTabArgs& Args)
@@ -63,55 +60,33 @@ namespace Utilities
 }
 
 
-void STimedDataMonitorPanel::RegisterNomadTabSpawner(TSharedRef<FWorkspaceItem> InWorkspaceItem)
-{
-	auto RegisterTabSpawner = [InWorkspaceItem]()
-	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(Utilities::NAME_LevelEditorModuleName);
-		TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+const FName STimedDataMonitorPanel::TabName = "TimedDataSourceMonitorPanelApp";
 
-		LevelEditorTabManager->RegisterTabSpawner(Utilities::NAME_App, FOnSpawnTab::CreateStatic(&Utilities::CreateApp))
+
+void STimedDataMonitorPanel::RegisterNomadTabSpawner(TSharedPtr<FTabManager> TabManager, TSharedRef<FWorkspaceItem> InWorkspaceItem)
+{
+	if (TabManager)
+	{
+		TabManager->RegisterTabSpawner(Utilities::NAME_App, FOnSpawnTab::CreateStatic(&Utilities::CreateApp))
 			.SetDisplayName(LOCTEXT("TabTitle", "Timed Data Monitor"))
 			.SetTooltipText(LOCTEXT("TooltipText", "Monitor inputs that can be time synchronized"))
 			.SetGroup(InWorkspaceItem)
 			.SetIcon(FSlateIcon(FTimedDataMonitorEditorStyle::Get().GetStyleSetName(), "Img.TimedDataMonitor.Icon"));
-
-		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(Utilities::NAME_TimedDataMonitorBuffers, FOnSpawnTab::CreateStatic(&Utilities::CreateBuffersVisualizer))
-			.SetDisplayName(LOCTEXT("BufferVisualizerTitle", "Buffer Visualizer"))
-			.SetTooltipText(LOCTEXT("BufferVisualizerTooltip", "Open buffer visualizer tab for Timed Data Monitor."))
-			.SetMenuType(ETabSpawnerMenuType::Hidden);
-	};
-
-	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(Utilities::NAME_LevelEditorModuleName);
-	if (LevelEditorModule.GetLevelEditorTabManager())
-	{
-		RegisterTabSpawner();
 	}
-	else
-	{
-		LevelEditorTabManagerChangedHandle = LevelEditorModule.OnTabManagerChanged().AddLambda(RegisterTabSpawner);
-	}
+
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(Utilities::NAME_TimedDataMonitorBuffers, FOnSpawnTab::CreateStatic(&Utilities::CreateBuffersVisualizer))
+		.SetDisplayName(LOCTEXT("BufferVisualizerTitle", "Buffer Visualizer"))
+		.SetTooltipText(LOCTEXT("BufferVisualizerTooltip", "Open buffer visualizer tab for Timed Data Monitor."))
+		.SetMenuType(ETabSpawnerMenuType::Hidden);
 }
 
-
-void STimedDataMonitorPanel::UnregisterNomadTabSpawner()
+void STimedDataMonitorPanel::UnregisterNomadTabSpawner(TSharedPtr<FTabManager> TabManager)
 {
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(Utilities::NAME_TimedDataMonitorBuffers);
 
-	if (FSlateApplication::IsInitialized() && FModuleManager::Get().IsModuleLoaded(Utilities::NAME_LevelEditorModuleName))
+	if (TabManager)
 	{
-		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(Utilities::NAME_LevelEditorModuleName);
-		TSharedPtr<FTabManager> LevelEditorTabManager;
-		if (LevelEditorModule)
-		{
-			LevelEditorTabManager = LevelEditorModule->GetLevelEditorTabManager();
-			LevelEditorModule->OnTabManagerChanged().Remove(LevelEditorTabManagerChangedHandle);
-		}
-
-		if (LevelEditorTabManager.IsValid())
-		{
-			LevelEditorTabManager->UnregisterTabSpawner(Utilities::NAME_App);
-		}
+		TabManager->UnregisterTabSpawner(Utilities::NAME_App);
 	}
 }
 
