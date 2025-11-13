@@ -1208,6 +1208,10 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 		FlushHandler();
 	}
+	
+#if UE_NET_TRACE_ENABLED
+	FNetTrace::FinishConnectionTick(GetNetTraceId());
+#endif // UE_NET_TRACE_ENABLED
 
 	if (CVarNetDebugDraw.GetValueOnAnyThread() > 0)
 	{
@@ -7430,6 +7434,11 @@ void UNetDriver::SetReplicationSystem(UReplicationSystem* InReplicationSystem)
 	{
 		// When we run using Iris, we use ReplicationSystemId as our unique identifier
 		NetTraceId = ReplicationSystem->GetId();
+		
+#if UE_NET_TRACE_ENABLED
+		//We explicitly make sure NetTrace has a corresponding GameInstance set up, as it means we can assume the owning map is read-only during parallel phases of Iris
+		FNetTrace::SetupInstanceForNetTraceId(NetTraceId);
+#endif // UE_NET_TRACE_ENABLED
 
 		UE::Net::FReplicationSystemUtil::StartReplicatingActorsInWorldForNetDriver(GetWorld(), this);
 	}
