@@ -349,7 +349,7 @@ public:
 
 	UE_FORCEINLINE_HINT int32 GetRefCount() const
 	{
-		return (int32)(FlagsAndRefCount & EInternalObjectFlags_RefCountMask);
+		return GetRefCountInternal();
 	}
 
 	void AddRef()
