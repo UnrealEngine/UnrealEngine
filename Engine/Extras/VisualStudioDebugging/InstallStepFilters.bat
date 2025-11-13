@@ -39,9 +39,13 @@ set FOUND_VERSIONS=%FOUND_VERSIONS%_SEP_%VERSION_NAME%_SEP_
 set VISUALIZER_DIR="%USERPROFILE%\Documents\Visual Studio %VERSION_NAME%\Visualizers"
 if not exist %VISUALIZER_DIR% mkdir %VISUALIZER_DIR%
 
-echo Installing visualizers for Visual Studio %VERSION_NAME%...
+echo Installing debugger step filters for Visual Studio %VERSION_NAME%...
+
 echo     copy Unreal.natstepfilter %VISUALIZER_DIR%
 copy     Unreal.natstepfilter %VISUALIZER_DIR% 1>nul
+
+echo     copy Unreal.natjmc %VISUALIZER_DIR%
+copy     Unreal.natjmc %VISUALIZER_DIR% 1>nul
 
 exit /b 0
 
