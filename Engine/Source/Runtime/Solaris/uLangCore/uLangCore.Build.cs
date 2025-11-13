@@ -71,8 +71,7 @@ public class uLangCore : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"AutoRTFM",
-				// TODO: Core integration is causing crashes on Mac. #jira SOL-8743
-				// "Core",
+				"Core",
 			}
 		);
 
