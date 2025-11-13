@@ -1217,6 +1217,18 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 				ChildrenPoses[I] = MoveTemp(ChildPoseContext.Pose);
 				ChildrenCurves[I] = MoveTemp(ChildPoseContext.Curve);
 				ChildrenAttributes[I] = MoveTemp(ChildPoseContext.CustomAttributes);
+
+				if (Sample.bMirror && MirrorDataTable)
+				{
+					// @todo: To improve performance, we need to have a mirror map per LOD to avoid computing every time.
+					TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseMirrorBones;
+					TCustomBoneIndexArray<FQuat, FCompactPoseBoneIndex> ComponentSpaceRefRotations;
+					MirrorDataTable->FillCompactPoseAndComponentRefRotations(ChildrenPoses[I].GetBoneContainer(), CompactPoseMirrorBones, ComponentSpaceRefRotations);
+					
+					FAnimationRuntime::MirrorPose(ChildrenPoses[I], MirrorDataTable->MirrorAxis, CompactPoseMirrorBones, ComponentSpaceRefRotations);
+					FAnimationRuntime::MirrorCurves(ChildrenCurves[I], *MirrorDataTable);
+					UE::Anim::Attributes::MirrorAttributes(ChildrenAttributes[I], *MirrorDataTable, CompactPoseMirrorBones);
+				}
 			}
 			else
 			{

@@ -174,7 +174,6 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 			DetailBuilder.HideCategory("Analysis");
 			DetailBuilder.HideCategory("AnalysisProperties");
 			DetailBuilder.HideCategory("Graph");
-			DetailBuilder.HideCategory("Mirroring");
 		}
 
 		if(UBlendSpaceGraph* BlendSpaceGraph = Cast<UBlendSpaceGraph>(BlendSpace->GetOuter()))
@@ -557,6 +556,13 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 				}
 				else if(BlendSpaceNode.Get())
 				{
+					// Expose mirror option
+					IDetailPropertyRow& MirrorPropertyRow = Group.AddPropertyRow(MirrorProperty.ToSharedRef());
+
+					TAttribute<bool> IsMirrorDataTableValid = TAttribute<bool>::CreateLambda([this]() { return BlendSpace->MirrorDataTable != nullptr; });
+					MirrorPropertyRow.EditCondition(IsMirrorDataTableValid, nullptr);
+
+					// Edit graph
 					FDetailWidgetRow& GraphRow = Group.AddWidgetRow();
 					FBlendSampleDetails::GenerateSampleGraphWidget(GraphRow, BlendSpaceNode.Get(), SampleIndex);
 				}
@@ -576,14 +582,26 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 			
 			IDetailPropertyRow& MirroringPropertyRow = MirroringCategory.AddProperty(MDTPropertyHandle);
 			FDetailWidgetRow& Row = MirroringPropertyRow.CustomWidget(true);
-	
+			
 			TSharedPtr<SWidget> ValueWidget = SNew(SObjectPropertyEntryBox)
 				.PropertyHandle(MDTPropertyHandle)
 				.AllowedClass(UMirrorDataTable::StaticClass())
 				.AllowClear(true)
-				.OnShouldFilterAsset(FOnShouldFilterAsset::CreateLambda([Skeleton = BlendSpace->GetSkeleton()](const FAssetData& InAssetData)
+				.OnShouldFilterAsset(FOnShouldFilterAsset::CreateLambda([Skeleton = BlendSpace->GetSkeleton(), bGraph = !BlendSpace->IsAsset() && BlendSpaceNode.IsValid(), BlendSpaceNode = BlendSpaceNode](const FAssetData& InAssetData)
 				{
-					return Skeleton ? !Skeleton->IsCompatibleForEditor(InAssetData) : true;
+					if (!bGraph)
+					{
+						return Skeleton ? !Skeleton->IsCompatibleForEditor(InAssetData) : true;
+					}
+					else
+					{
+						if (UAnimBlueprint* AnimBlueprint = BlendSpaceNode->GetAnimBlueprint())
+						{
+							return AnimBlueprint->TargetSkeleton ? !AnimBlueprint->TargetSkeleton->IsCompatibleForEditor(InAssetData) : true;
+						}
+
+						return true;
+					}
 				}));
 
 			Row.NameContent()
