@@ -3565,6 +3565,70 @@ namespace EpicGames.Perforce
 		}
 		#endregion
 
+		#region p4 streamlog
+
+		/// <summary>
+		/// List revision history of streams
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="changeNumber">Optional: Display the stream submitted at the specified changelist number</param>
+		/// <param name="maxChanges">Optional: Display at most this many revisions per stream argument specified</param>
+		/// <param name="streams">Streams to list history for</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Stream log records</returns>
+		public static async Task<List<StreamLogRecord>> GetStreamLogAsync(this IPerforceConnection connection, StreamLogOptions options, int? changeNumber, int? maxChanges, string[] streams, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetStreamLogAsync(connection, options, changeNumber, maxChanges, streams, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// List revision history of streams
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="changeNumber">Optional: Display the stream submitted at the specified changelist number</param>
+		/// <param name="maxChanges">Optional: Display at most this many revisions per stream argument specified</param>
+		/// <param name="streams">Streams to list history for</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Stream log records</returns>
+		public static Task<PerforceResponseList<StreamLogRecord>> TryGetStreamLogAsync(this IPerforceConnection connection, StreamLogOptions options, int? changeNumber, int? maxChanges, string[] streams, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = [];
+			
+			if ((options & StreamLogOptions.IncludeHistory) != 0)
+			{
+				arguments.Add("-i");
+			}
+			if ((options & StreamLogOptions.DisplayStreamContent) != 0)
+			{
+				arguments.Add("-h");
+			}
+			if ((options & StreamLogOptions.IncludeTimes) != 0)
+			{
+				arguments.Add("-t");
+			}
+			if ((options & StreamLogOptions.LongOutput) != 0)
+			{
+				arguments.Add("-l");
+			}
+			if ((options & StreamLogOptions.TruncatedLongOutput) != 0)
+			{
+				arguments.Add("-L");
+			}
+			if (changeNumber != null)
+			{
+				arguments.Add($"-c{changeNumber.Value}");
+			}
+            if (maxChanges != null)
+			{
+				arguments.Add($"-m{maxChanges.Value}");
+			}
+			arguments.AddRange(streams);
+			return CommandAsync<StreamLogRecord>(connection, "streamlog", arguments, null, cancellationToken);
+		}
+		#endregion
+
 		#region p4 streams
 
 		/// <summary>
