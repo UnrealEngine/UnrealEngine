@@ -895,6 +895,15 @@ namespace ChaosTest
 			int32 FaceId;
 		};
 
+		struct FSweepCCDResultData
+		{
+			bool bResult;
+			FReal TOI;
+			FReal Phi;
+			FVec3 Position, Normal, FaceNormal;
+			int32 FaceId;
+		};
+
 		FSweepResultData SweepQuerySphere(const FImplicitObject& TestObject, const FRigidTransform3& TestObjectTransform, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
 			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
@@ -1237,6 +1246,15 @@ namespace ChaosTest
 			return Result;
 		}
 
+		static FMeshInitData CreateTriInitData(const FVec3& P0, const FVec3& P1, const FVec3& P2)
+		{
+			FMeshInitData Result;
+			Result.TrimeshParticles = FTriangleMeshImplicitObject::ParticlesType({P0, P1, P2});
+			Result.Indices = { {0, 1, 2}, };
+			Result.AutoBuildMaterials();
+			return Result;
+		}
+
 		FSweepResultData SweepSphere(const TImplicitObjectScaled<FTriangleMeshImplicitObject>& TriangleMesh, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
 			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
@@ -1251,11 +1269,25 @@ namespace ChaosTest
 		FSweepResultData SweepSphere(FMeshInitData& InitData, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
 			FTriangleMeshImplicitObject TriangleMesh(MoveTemp(InitData.TrimeshParticles), MoveTemp(InitData.Indices), MoveTemp(InitData.Materials), nullptr, nullptr, true);
-			FTriangleMeshBackfaceSweepFixture::SweepSphere(TriangleMesh, SweepStart, SweepDirection, SweepLength);
 			// Unfortunately, it is not possible to currently call FTriangleMeshImplicitObject::SweepGeom directly. 
 			// There's code inside of TImplicitObjectScaled that negates some inputs values (the direction) that is necessary for the tests to work (follows the editor path).
 			TImplicitObjectScaled<FTriangleMeshImplicitObject> ScaledMesh(&TriangleMesh, TriMeshScale);
 			return SweepSphere(ScaledMesh, SweepStart, SweepDirection, SweepLength);
+		}
+
+		FSweepCCDResultData SweepSphereCCD(FMeshInitData& InitData, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
+		{
+			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
+			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
+			const FVec3 NormalizedSweepDirection = SweepDirection.GetSafeNormal();
+			const FRigidTransform3 BToATM = StartTM.GetRelativeTransformNoScale(FRigidTransform3());
+
+			FTriangleMeshImplicitObject TriangleMesh(MoveTemp(InitData.TrimeshParticles), MoveTemp(InitData.Indices), MoveTemp(InitData.Materials), nullptr, nullptr, true);
+			TImplicitObjectScaled<FTriangleMeshImplicitObject> ScaledMesh(&TriangleMesh, TriMeshScale);
+
+			FSweepCCDResultData Result;
+			Result.bResult = ScaledMesh.LowLevelSweepGeomCCD(Sphere, BToATM, NormalizedSweepDirection, SweepLength, 0, 0, Result.TOI, Result.Phi, Result.Position, Result.Normal, Result.FaceId, Result.FaceNormal);
+			return Result;
 		}
 
 		FSweepResultData SweepSphereVsSimpleTri(const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
@@ -1439,6 +1471,297 @@ namespace ChaosTest
 		FSweepResultData Result = SweepSphereVsSimpleTri(FVec3(0, 0, 10), FVec3(1, 0, -ValueWithinParallelEpsilon));
 
 		EXPECT_EQ(Result.bResult, true);
+	}
+
+	// Do a bunch of tests with a slanted triangle and different non-uniform scales
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithUniformScale_Sweep_ResultsAreExpected)
+	{
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 8.2679491043090820, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(1.9226497411727905, 1.1547006368637085, 1.9226497411727905), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(1, 1, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithDoubleXScale_Sweep_ResultsAreExpected)
+	{
+		SphereRadius = 1;
+		TriMeshScale = FVec3(2, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 7.2500000000000000, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.1666667461395264, 2.0833334922790527, 1.8333333730697632), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(.5, 1, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithHalfXScale_Sweep_ResultsAreExpected)
+	{
+		SphereRadius = 1;
+		TriMeshScale = FVec3(.5, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(10, 0, 0), FVec3(0, 10, 0), FVec3(0, 0, 10));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 5.0505099296569824, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(1.6835033893585205, 4.5412416458129883, 2.0917518138885498), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(2, 1, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithZeroXScale_Sweep_ResultsAreExpected)
+	{
+		SphereRadius = 1;
+		TriMeshScale = FVec3(0, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(10, 2.5, 2.5);
+		FVec3 SweepDir = FVec3(-1, 0, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(0, 2.5, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(1, 0, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithZeroYScale_Sweep_ResultsAreExpected)
+	{
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 0, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 0, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 1, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithZeroZScale_Sweep_ResultsAreExpected)
+	{
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 1, 0);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 2.5, 10);
+		FVec3 SweepDir = FVec3(0, 0, -1);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 2.5, 0), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 0, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithYNormalAndZeroYScale_Sweep_ResultsAreExpected)
+	{
+		// This is a special case where TriMeshScale * HitNormal = (1, 0, 1) * (0, 1, 0) = (0, 0, 0).
+		// This was a previous bug that would return (0, 0, 0) instead of the expected (0, 1, 0).
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 0, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 0, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 0, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 1, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithLargeScaleThatBarelyHits_Sweep_ResultsAreExpected)
+	{
+		// This test case helps to ensure that the TOI is correctly handled internally. The trimesh does some back and forth scaling of time and this was added to catch a breaking case.
+		FReal SweepLength = 10;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(50, 50, 50);
+		FMeshInitData InitData = CreateTriInitData(FVec3(0, 1, 0), FVec3(0, 1, 5), FVec3(5, 1, 0));
+		FVec3 SweepStart = FVec3(2.5, 60.9, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9.9, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 50, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 1, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithLargeScaleThatBarelyMisses_Sweep_ResultsAreExpected)
+	{
+		// This test case helps to ensure that the TOI is correctly handled internally. The trimesh does some back and forth scaling of time and this was added to catch a breaking case.
+		FReal SweepLength = 10;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(50, 50, 50);
+		FMeshInitData InitData = CreateTriInitData(FVec3(0, 1, 0), FVec3(0, 1, 5), FVec3(5, 1, 0));
+		FVec3 SweepStart = FVec3(2.5, 61.1, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepResultData Result = SweepSphere(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithUniformScale_SweepCCD_ResultsAreExpected)
+	{
+		const FReal SweepLength = 100;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 8.2679491043090820 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(1.9226497411727905, 1.1547006368637085, 1.9226497411727905), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(1, 1, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithDoubleXScale_SweepCCD_ResultsAreExpected)
+	{
+		const FReal SweepLength = 100;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(2, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 7.2500000000000000 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.1666667461395264, 2.0833334922790527, 1.8333333730697632), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(.5, 1, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithHalfXScale_SweepCCD_ResultsAreExpected)
+	{
+		const FReal SweepLength = 100;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(.5, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(10, 0, 0), FVec3(0, 10, 0), FVec3(0, 0, 10));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 5.0505099296569824 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(1.6835033893585205, 4.5412416458129883, 2.0917518138885498), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(2, 1, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithZeroXScale_SweepCCD_ResultsAreExpected)
+	{
+		const FReal SweepLength = 100;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(0, 1, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(10, 2.5, 2.5);
+		FVec3 SweepDir = FVec3(-1, 0, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9.0 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(0, 2.5, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(1, 0, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithZeroYScale_SweepCCD_ResultsAreExpected)
+	{
+		const FReal SweepLength = 100;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 0, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9.0 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 0, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 1, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithZeroZScale_SweepCCD_ResultsAreExpected)
+	{
+		const FReal SweepLength = 100;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 1, 0);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 5, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 2.5, 10);
+		FVec3 SweepDir = FVec3(0, 0, -1);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9.0 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 2.5, 0), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 0, 1).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithYNormalAndZeroYScale_SweepCCD_ResultsAreExpected)
+	{
+		// This is a special case where TriMeshScale * HitNormal = (1, 0, 1) * (0, 1, 0) = (0, 0, 0).
+		// This was a previous bug that would return (0, 0, 0) instead of the expected (0, 1, 0).
+		const FReal SweepLength = 100;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(1, 0, 1);
+		FMeshInitData InitData = CreateTriInitData(FVec3(5, 0, 0), FVec3(0, 0, 0), FVec3(0, 0, 5));
+		FVec3 SweepStart = FVec3(2.5, 10, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9.0 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 0, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 1, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithLargeScaleThatBarelyHits_SweepCCD_ResultsAreExpected)
+	{
+		// This test case helps to ensure that the TOI is correctly handled internally. The trimesh does some back and forth scaling of time and this was added to catch a breaking case.
+		FReal SweepLength = 10;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(50, 50, 50);
+		FMeshInitData InitData = CreateTriInitData(FVec3(0, 1, 0), FVec3(0, 1, 5), FVec3(5, 1, 0));
+		FVec3 SweepStart = FVec3(2.5, 60.9, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 9.9 / SweepLength, KINDA_SMALL_NUMBER);
+		EXPECT_NEAR(Result.Phi, 0, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(2.5, 50, 2.5), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 1, 0).GetUnsafeNormal(), KINDA_SMALL_NUMBER);
+	}
+
+	TEST_F(FScaledTriMeshSweepFixture, TriMeshWithLargeScaleThatBarelyMisses_SweepCCD_ResultsAreExpected)
+	{
+		// This test case helps to ensure that the TOI is correctly handled internally. The trimesh does some back and forth scaling of time and this was added to catch a breaking case.
+		FReal SweepLength = 10;
+		SphereRadius = 1;
+		TriMeshScale = FVec3(50, 50, 50);
+		FMeshInitData InitData = CreateTriInitData(FVec3(0, 1, 0), FVec3(0, 1, 5), FVec3(5, 1, 0));
+		FVec3 SweepStart = FVec3(2.5, 61.1, 2.5);
+		FVec3 SweepDir = FVec3(0, -1, 0);
+		FSweepCCDResultData Result = SweepSphereCCD(InitData, SweepStart, SweepDir, SweepLength);
+
+		EXPECT_EQ(Result.bResult, false);
 	}
 
 	TEST_F(FSphereSweepFixture, TransformedUnionContainingNonUniformScaledObject_SweepSphere_ResultsAreExpected)

@@ -662,22 +662,44 @@ public:
 			const T UnscaledLength = Length * LengthScale;
 			const TVector<T, d> UnscaledDir = UnscaledDirDenorm * LengthScaleInv;
 
-			TVector<T, d> UnscaledPosition;
-			TVector<T, d> UnscaledNormal;
-			T UnscaledTime;
+			
 
 			TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * FVec3(MInvScale), BToATM.GetRotation());
-		
-			if (MObject->SweepGeom(B, BToATMNoScale, UnscaledDir, UnscaledLength, UnscaledTime, UnscaledPosition, UnscaledNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, MScale))
+
+			constexpr bool bIncludeScaleInResults = std::is_same_v<TConcrete, FTriangleMeshImplicitObject>;
+			if constexpr (!bIncludeScaleInResults)
 			{
-				const T NewTime = LengthScaleInv * UnscaledTime;
-				//We double check that NewTime < Length because of potential precision issues. When that happens we always keep the shortest hit first
-				if (NewTime < Length)
+				TVector<T, d> UnscaledPosition;
+				TVector<T, d> UnscaledNormal;
+				T UnscaledTime;
+				if (MObject->SweepGeom(B, BToATMNoScale, UnscaledDir, UnscaledLength, UnscaledTime, UnscaledPosition, UnscaledNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, MScale))
 				{
-					OutTime = NewTime;
-					LocalPosition = MScale * UnscaledPosition;
-					LocalNormal = (MInvScale * UnscaledNormal).GetSafeNormal();
-					return true;
+					const T NewTime = LengthScaleInv * UnscaledTime;
+					//We double check that NewTime < Length because of potential precision issues. When that happens we always keep the shortest hit first
+					if (NewTime < Length)
+					{
+						OutTime = NewTime;
+						LocalPosition = MScale * UnscaledPosition;
+						LocalNormal = (MInvScale * UnscaledNormal).GetSafeNormal();
+						return true;
+					}
+				}
+			}
+			else
+			{
+				TVector<T, d> OutScaledPosition;
+				TVector<T, d> OutScaledNormal;
+				T OutScaledTime;
+				if (MObject->SweepGeom(B, BToATMNoScale, UnscaledDir, UnscaledLength, OutScaledTime, OutScaledPosition, OutScaledNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, MScale, bIncludeScaleInResults))
+				{
+					//We double check that OutScaledTime < Length because of potential precision issues. When that happens we always keep the shortest hit first
+					if (OutScaledTime < Length)
+					{
+						OutTime = OutScaledTime;
+						LocalPosition = OutScaledPosition;
+						LocalNormal = OutScaledNormal.GetSafeNormal();
+						return true;
+					}
 				}
 			}
 		}
@@ -700,22 +722,42 @@ public:
 			const T UnscaledLength = Length * LengthScale;
 			const TVector<T, d> UnscaledDir = UnscaledDirDenorm * LengthScaleInv;
 
-			TVector<T, d> UnscaledPosition;
-			TVector<T, d> UnscaledNormal;
 			T TOI;
 			T Phi;
 
 			TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * FVec3(MInvScale), BToATM.GetRotation());
-
-			if (MObject->SweepGeomCCD(B, BToATMNoScale, UnscaledDir, UnscaledLength, IgnorePenetration, TargetPenetration, TOI, Phi, UnscaledPosition, UnscaledNormal, OutFaceIndex, OutFaceNormal, MScale))
+			
+			constexpr bool bIncludeScaleInResults = std::is_same_v<TConcrete, FTriangleMeshImplicitObject>;
+			if constexpr (!bIncludeScaleInResults)
 			{
-				if (TOI < FReal(1))
+				TVector<T, d> UnscaledPosition;
+				TVector<T, d> UnscaledNormal;
+				if (MObject->SweepGeomCCD(B, BToATMNoScale, UnscaledDir, UnscaledLength, IgnorePenetration, TargetPenetration, TOI, Phi, UnscaledPosition, UnscaledNormal, OutFaceIndex, OutFaceNormal, MScale))
 				{
-					OutTOI = TOI;
-					OutPhi = Phi;
-					LocalPosition = MScale * UnscaledPosition;
-					LocalNormal = (MInvScale * UnscaledNormal).GetSafeNormal();
-					return true;
+					if (TOI < FReal(1))
+					{
+						OutTOI = TOI;
+						OutPhi = Phi;
+						LocalPosition = MScale * UnscaledPosition;
+						LocalNormal = (MInvScale * UnscaledNormal).GetSafeNormal();
+						return true;
+					}
+				}
+			}
+			else
+			{
+				TVector<T, d> ScaledPosition;
+				TVector<T, d> ScaledNormal;
+				if (MObject->SweepGeomCCD(B, BToATMNoScale, UnscaledDir, UnscaledLength, IgnorePenetration, TargetPenetration, TOI, Phi, ScaledPosition, ScaledNormal, OutFaceIndex, OutFaceNormal, MScale, bIncludeScaleInResults))
+				{
+					if (TOI < FReal(1))
+					{
+						OutTOI = TOI;
+						OutPhi = Phi;
+						LocalPosition = ScaledPosition;
+						LocalNormal = ScaledNormal.GetSafeNormal();
+						return true;
+					}
 				}
 			}
 		}
