@@ -60,9 +60,6 @@ private:
 	/** @return Tooltip text to show on create button */
 	FText GetCreateButtonToolTipText() const;
 
-	/** @return Whether the sandbox can be created. */
-	bool CanCreate(FText* OutReason);
-
 	/** Updates the error state when the name changes. */
 	void OnNameChanged(const FText& InNewName);
 	
