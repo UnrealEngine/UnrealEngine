@@ -50,7 +50,7 @@ static FStaticPermutationProperties GetStaticPermutationProperties(UMaterialInte
 	FStaticPermutationProperties StaticProperties;
 	StaticProperties.OpacityMaskClipValue = InMaterial.GetOpacityMaskClipValue();
 	StaticProperties.BlendMode = InMaterial.GetBlendMode();
-	StaticProperties.ShadingModel = InMaterial.GetShadingModels().GetFirstShadingModel();
+	StaticProperties.ShadingModel = InMaterial.IsShadingModelFromMaterialExpression() ? MSM_FromMaterialExpression : InMaterial.GetShadingModels().GetFirstShadingModel();
 	StaticProperties.DitheredLODTransition = InMaterial.IsDitheredLODTransition();
 	StaticProperties.bCastDynamicShadowAsMasked = InMaterial.GetCastDynamicShadowAsMasked();
 	StaticProperties.TwoSided = InMaterial.IsTwoSided();
