@@ -300,22 +300,14 @@ void FVirtualShadowMapCacheEntry::UpdateHZBMetadata(const FViewMatrices& ViewMat
 		CurrentHZBMetadata.ViewMatrices = ViewMatrices;
 	}
 }
-
-void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
-	const FVector& LightDirection,
-	int FirstLevel,
-	bool bForceInvalidate,
-	bool bInUseReceiverMask)
+template <typename CacheKeyType>
+void FVirtualShadowMapPerLightCacheEntry::Update(const CacheKeyType& InKey, bool bForceInvalidate, bool bInUseReceiverMask, CacheKeyType& OutCacheKey)
 {
-	if (bForceInvalidate ||
-		LightDirection != ClipmapCacheKey.LightDirection ||
-		FirstLevel != ClipmapCacheKey.FirstLevel)
+	if (bForceInvalidate || InKey != OutCacheKey)
 	{
 		RenderedFrameNumber = -1;
-		ClipmapCacheKey.LightDirection = LightDirection;
-		ClipmapCacheKey.FirstLevel = FirstLevel;
 	}
-
+	OutCacheKey = InKey;
 	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
 	if (bInUseReceiverMask != bUseReceiverMask)
 	{
@@ -338,72 +330,34 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
 		bIsUncached = bNewIsUncached;
 	}
 
+	//// On invalidate, wipe out any existing VSM IDs
+	//if (RenderedFrameNumber < 0)
+	//{
+	//	PrevVirtualShadowMapId = INDEX_NONE;
+	//	VirtualShadowMapId = INDEX_NONE;
+	//}
+}
+
+void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FClipmapCacheKey& InKey, bool bForceInvalidate, bool bInUseReceiverMask)
+{
+	Update(InKey, bForceInvalidate, bInUseReceiverMask, ClipmapCacheKey);
+
 	// Not used by clipmaps
 	LightOrigin = FVector(0, 0, 0);
 	LightRadius = -1.0f;
-
-	// On invalidate, wipe out any existing VSM IDs
-	if (RenderedFrameNumber < 0)
-	{
-		PrevVirtualShadowMapId = INDEX_NONE;
-		VirtualShadowMapId = INDEX_NONE;
-	}
 }
 
 void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
-	const FProjectedShadowInitializer& InCacheKey,
+	const FLocalLightCacheKey& InKey,
 	const FVector& NewLightOrigin,
 	const float NewLightRadius,
-	bool bNewIsDistantLight,
 	bool bForceInvalidate,
 	bool bInUseReceiverMask)
 {
-	// TODO: The logic in this function is needlessly convoluted... clean up
-	const bool bLightMoved = 
-		LocalCacheKey.PreShadowTranslation != InCacheKey.PreShadowTranslation ||
-		LocalCacheKey.WorldToLight != InCacheKey.WorldToLight;
-
-	LocalCacheKey.PreShadowTranslation = InCacheKey.PreShadowTranslation;
-	LocalCacheKey.WorldToLight = InCacheKey.WorldToLight;
-
-	// Check cache validity based of shadow setup
-	// If it is a distant light, we want to let the time-share perform the invalidation.
-	if (bForceInvalidate || bLightMoved)
-	{
-		RenderedFrameNumber = -1;
-	}
-
-	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
-	if (bInUseReceiverMask != bUseReceiverMask)
-	{
-		RenderedFrameNumber = -1;
-		bUseReceiverMask = bInUseReceiverMask;
-	}
-
-	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
-	bool bNewIsUncached = RenderedFrameNumber < 0;
-	if (bNewIsUncached != bIsUncached)
-	{
-		RenderedFrameNumber = -1;
-		bIsUncached = bNewIsUncached;
-	}
-
-	// On transition between distant <-> regular we must invalidate
-	if (bNewIsDistantLight != bIsDistantLight)
-	{
-		RenderedFrameNumber = -1;
-		bIsDistantLight = bNewIsDistantLight;
-	}
+	Update(InKey, bForceInvalidate, bInUseReceiverMask, LocalCacheKey);
 
 	LightOrigin = NewLightOrigin;
 	LightRadius = NewLightRadius;
-
-	// On invalidate, wipe out any existing VSM IDs
-	if (RenderedFrameNumber < 0)
-	{
-		PrevVirtualShadowMapId = INDEX_NONE;
-		VirtualShadowMapId = INDEX_NONE;
-	}
 }
 
 void FVirtualShadowMapPerLightCacheEntry::UpdateVirtualShadowMapId(int32 NextVirtualShadowMapId)
@@ -463,7 +417,7 @@ FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::FInvalidati
 				continue;
 			}
 			int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
-			if (VirtualShadowMapId < 0)
+			if (!ensure(VirtualShadowMapId >= 0))
 			{
 				continue;
 			}
@@ -598,6 +552,12 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	bool bLightRadiusCulling,
 	const FBoxSphereBounds& PrimitiveBounds)
 {	
+	// 
+	if (CacheEntry.IsFullyCached() || CacheEntry.IsUncached() || CacheEntry.IsInvalidated())
+	{
+		return;
+	}
+
 	// We don't need explicit dynamic invalidations when using receiver mask
 	if (bCachePrimitiveAsDynamic && CacheEntry.ShouldUseReceiverMask())
 	{
@@ -609,7 +569,7 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 		return;
 	}
 	int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
-	if (VirtualShadowMapId < 0)
+	if (!ensure(VirtualShadowMapId >= 0))
 	{
 		return;
 	}
@@ -1389,7 +1349,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 			// Not active this render, but still recent enough to keep it and its pages alive
 			// Reallocate new VSM ID for this frame
 			int32 NumMaps = CacheEntry->ShadowMapEntries.Num();
-			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateUnreferenced(CacheEntry->bIsDistantLight, NumMaps);
+			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateUnreferenced(CacheEntry->IsDistantLight(), NumMaps);
 			CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
 			for (int32 Map = 0; Map < NumMaps; ++Map)
 			{
@@ -1411,11 +1371,15 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 			const int32 PrevVirtualShadowMapId = CacheEntry->GetPrevVirtualShadowMapId();
 			if (PrevVirtualShadowMapId >= 0)
 			{
-				for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
+				const int32 BaseId = CacheEntry->GetVirtualShadowMapId();
+				if (ensure(BaseId >= 0))
 				{
-					auto& NextData = CacheEntry->ShadowMapEntries[Index].NextData;
-					NextData.NextVirtualShadowMapId = CacheEntry->GetVirtualShadowMapId() + Index;
-					VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId + Index, NextData);
+					for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
+					{
+						auto& NextData = CacheEntry->ShadowMapEntries[Index].NextData;
+						NextData.NextVirtualShadowMapId = BaseId + Index;
+						VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId + Index, NextData);
+					}
 				}
 			}
 		}

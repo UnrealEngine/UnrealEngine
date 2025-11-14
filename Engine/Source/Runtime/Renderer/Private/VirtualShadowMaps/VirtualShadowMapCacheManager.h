@@ -104,9 +104,14 @@ public:
 	 * The (local) VSM is fully cached if it is distant and has been rendered to previously
 	 * "Fully" implies that we know all pages are mapped as well as rendered to (ignoring potential CPU-side object culling).
 	 */
-	inline bool IsFullyCached() const
+	bool IsFullyCached() const
 	{
-		return bIsDistantLight && RenderedFrameNumber >= 0;
+		return LocalCacheKey.bIsDistantLight && RenderedFrameNumber >= 0;
+	}
+
+	bool IsDistantLight() const
+	{
+		return LocalCacheKey.bIsDistantLight;
 	}
 
 	inline bool IsUncached() const { return bIsUncached; }
@@ -124,17 +129,36 @@ public:
 	int32 GetVirtualShadowMapId() const { return VirtualShadowMapId; }
 	int32 GetPrevVirtualShadowMapId() const { return PrevVirtualShadowMapId; }
 
-	void UpdateClipmap(
-		const FVector& LightDirection,
-		int FirstLevel,
-		bool bForceInvalidate,
-		bool bInUseReceiverMask);
+	/**
+	 * Contains attributes which trigger invalidation if any change is detected.
+	 */
+	struct FClipmapCacheKey
+	{
+		bool operator==(const FClipmapCacheKey&) const = default;
+		bool operator!=(const FClipmapCacheKey&) const = default;
 
+		FVector LightDirection;
+		int FirstLevel = 0;
+	};
+
+	void UpdateClipmap(const FClipmapCacheKey& InKey, bool bForceInvalidate, bool bInUseReceiverMask);
+
+	struct FLocalLightCacheKey
+	{
+		bool operator==(const FLocalLightCacheKey&) const = default;
+		bool operator!=(const FLocalLightCacheKey&) const = default;
+
+		FMatrix WorldToLight;
+		FVector PreShadowTranslation;
+		bool bIsDistantLight = false;
+	};
+
+	/**
+	 */
 	void UpdateLocal(
-		const FProjectedShadowInitializer &InCacheKey,
+		const FLocalLightCacheKey& InCacheKey,
 		const FVector& NewLightOrigin,
 		const float NewLightRadius,
-		bool bNewIsDistantLight,
 		bool bForceInvalidate,
 		bool bInUseReceiverMask);
 
@@ -152,7 +176,6 @@ public:
 	int32 VirtualShadowMapId = INDEX_NONE;
 
 	bool bIsUncached = false;
-	bool bIsDistantLight = false;
 	bool bUseReceiverMask = false;
 
 	// Tracks if this cache entry is being used "this render", i.e. "active". Note that there may be multiple renders per frame in the case of
@@ -173,19 +196,10 @@ public:
 	TArray<FVirtualShadowMapInstanceRange> PrimitiveInstancesToInvalidate;
 
 private:
-	struct FLocalLightCacheKey
-	{
-		FMatrix WorldToLight;
-		FVector PreShadowTranslation;
-	};
-	FLocalLightCacheKey LocalCacheKey;
+	template <typename CacheKeyType>
+	void Update(const CacheKeyType& InKey, bool bForceInvalidate, bool bInUseReceiverMask, CacheKeyType& OutCacheKey);
 
-	struct FClipmapCacheKey
-	{
-		FVector LightDirection;
-		int FirstLevel;
-		int LevelCount;
-	};
+	FLocalLightCacheKey LocalCacheKey;
 	FClipmapCacheKey ClipmapCacheKey;
 
 	// Rough bounds for invalidation culling
