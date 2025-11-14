@@ -352,14 +352,6 @@ public:
 		return ShaderData;
 	}
 
-	/**
-	* An implementation of the interface used by TSynchronizedResource to
-	* update the resource with new data from the game thread.
-	* @param	InData - new stream component data
-	*/
-	UE_DEPRECATED(5.3, "Use SetData with a command list.")
-	void SetData(const FGPUSkinDataType* InData);
-
 	virtual void SetData(FRHICommandListBase& RHICmdList, const FGPUSkinDataType* InData);
 
 	uint32 GetBoneBufferSize() const

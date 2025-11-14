@@ -102,7 +102,7 @@ public:
 	UGPULightmassSettings* Settings;
 
 	void RenderThreadInit(FRHICommandList& RHICmdList);
-	void BackgroundTick(FRHICommandList& RHICmdList);
+	void BackgroundTick(FRHICommandListImmediate& RHICmdList);
 
 	FRayTracingSceneRHIRef RayTracingScene;
 	FShaderResourceViewRHIRef RayTracingSceneSRV;

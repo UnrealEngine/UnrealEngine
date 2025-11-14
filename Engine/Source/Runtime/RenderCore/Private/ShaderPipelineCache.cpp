@@ -427,12 +427,12 @@ public:
 	bool Precompile(FRHICommandListImmediate& RHICmdList, EShaderPlatform Platform, FPipelineCacheFileFormatPSO const& PSO);
 	void PreparePipelineBatch(TDoubleLinkedList<FPipelineCacheFileFormatPSORead*>& PipelineBatch);
 	bool ReadyForPrecompile();
-	void PrecompilePipelineBatch();
+	void PrecompilePipelineBatch(FRHICommandListImmediate& RHICmdList);
 	bool ReadyForNextBatch() const;
 	bool ReadyForAutoSave() const;
 	void PollShutdownItems();
 	void Flush();
-	void Tick(float DeltaTime);
+	void Tick(FRHICommandListImmediate& RHICmdList, float DeltaTime);
 	bool OnShaderLibraryStateChanged(FShaderPipelineCache::ELibraryState State, EShaderPlatform Platform, FString const& Name, int32 ComponentID);
 private:
 	FString PSOCacheKey;
@@ -1483,7 +1483,7 @@ bool FShaderPipelineCacheTask::ReadyForPrecompile()
 		&& PipelineStateCache::GetNumActivePipelinePrecompileTasks() < GMinPipelinePrecompileTasksInFlightThreshold;
 }
 
-void FShaderPipelineCacheTask::PrecompilePipelineBatch()
+void FShaderPipelineCacheTask::PrecompilePipelineBatch(FRHICommandListImmediate& RHICmdList)
 {
 	INC_DWORD_STAT(STAT_PreCompileBatchTotal);
 	INC_DWORD_STAT(STAT_PreCompileBatchNum);
@@ -1497,8 +1497,6 @@ void FShaderPipelineCacheTask::PrecompilePipelineBatch()
 		UE::ShaderPipeline::CompileJob& CompileTask = CompileTasks[i];
 		
 		check(CompileTask.ReadRequests && CompileTask.ReadRequests->PollExternalReadDependencies());
-		
-		FRHICommandListImmediate& RHICmdList = GRHICommandList.GetImmediateCommandList();
 		
 		uint32 PSOHash = GetTypeHash(CompileTask.PSO);
 		UE_LOG(LogRHI, Verbose, TEXT("Precompiling PSO %u (type %d) (%d/%d)"), PSOHash, int(CompileTask.PSO.Type), i+1, NumToPrecompile);
@@ -1859,7 +1857,7 @@ void FShaderPipelineCache::Tick(FRHICommandListImmediate& RHICmdList, float Delt
 
 	if(CurrentCacheTask)
 	{
-		CurrentCacheTask->Tick(DeltaTime);
+		CurrentCacheTask->Tick(RHICmdList, DeltaTime);
 	}
 }
 
@@ -1869,7 +1867,7 @@ void FShaderPipelineCache::Tick(float DeltaTime)
 	Tick(FRHICommandListImmediate::Get(), DeltaTime);
 }
 
-void FShaderPipelineCacheTask::Tick(float DeltaTime)
+void FShaderPipelineCacheTask::Tick(FRHICommandListImmediate& RHICmdList, float DeltaTime)
 {
 	if (PrecompileStartTime > 0.0)
 	{
@@ -1888,7 +1886,7 @@ void FShaderPipelineCacheTask::Tick(float DeltaTime)
 		
 		uint32 Start = FPlatformTime::Cycles();
 
-		PrecompilePipelineBatch();
+		PrecompilePipelineBatch(RHICmdList);
 
 		uint32 End = FPlatformTime::Cycles();
 

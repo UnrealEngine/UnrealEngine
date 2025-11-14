@@ -323,13 +323,13 @@ void RHIInit(bool bHasEditorToken)
 				GDynamicRHI->Init();
 
 				// Validation of contexts.
-				GRHICommandList.GetImmediateCommandList().GetContext();
+				FRHICommandListImmediate::Get().GetContext();
 				check(GIsRHIInitialized);
 
 				// Set default GPU mask to all GPUs. This is necessary to ensure that any commands
 				// that create and initialize resources are executed on all GPUs. Scene rendering
 				// will restrict itself to a subset of GPUs as needed.
-				GRHICommandList.GetImmediateCommandList().SetGPUMask(FRHIGPUMask::All());
+				FRHICommandListImmediate::Get().SetGPUMask(FRHIGPUMask::All());
 
 				FString FeatureLevelString;
 				GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelString);

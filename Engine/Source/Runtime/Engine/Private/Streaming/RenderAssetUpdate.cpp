@@ -74,9 +74,9 @@ void SuspendRenderAssetStreaming()
 		{
 			FPlatformProcess::Sleep(RENDER_ASSET_STREAMING_SLEEP_DT);
 			ENQUEUE_RENDER_COMMAND(FlushCommand)(
-				[](FRHICommandList& RHICmdList)
+				[](FRHICommandListImmediate& RHICmdList)
 				{
-					GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 				});
 			FlushRenderingCommands();
 			
@@ -119,9 +119,9 @@ void SuspendRenderAssetStreaming()
 		{
 			// Ensure any pending render command executes.
 			ENQUEUE_RENDER_COMMAND(FlushCommand)(
-				[](FRHICommandList& RHICmdList)
+				[](FRHICommandListImmediate& RHICmdList)
 				{
-					GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 				});
 			FlushRenderingCommands();
 		}

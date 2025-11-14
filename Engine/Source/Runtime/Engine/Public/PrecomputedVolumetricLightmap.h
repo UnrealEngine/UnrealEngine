@@ -165,7 +165,13 @@ public:
 	ENGINE_API void InitRHIForSubLevelResources();
 	ENGINE_API void ReleaseRHIForSubLevelResources();
 
-	ENGINE_API void HandleDataMovementInAtlas(int32 OldOffset, int32 NewOffset);
+	UE_DEPRECATED(5.8, "HandleDataMovementInAtlas now requires a command list.")
+	void HandleDataMovementInAtlas(int32 OldOffset, int32 NewOffset)
+	{
+		HandleDataMovementInAtlas(FRHICommandListImmediate::Get(), OldOffset, NewOffset);
+	}
+
+	ENGINE_API void HandleDataMovementInAtlas(FRHIComputeCommandList& RHICmdList, int32 OldOffset, int32 NewOffset);
 	ENGINE_API void AddToSceneData(FPrecomputedVolumetricLightmapData* SceneData);
 	ENGINE_API void RemoveFromSceneData(FPrecomputedVolumetricLightmapData* SceneData, int32 PersistentLevelBrickDataBaseOffset);
 

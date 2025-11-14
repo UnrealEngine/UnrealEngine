@@ -851,17 +851,13 @@ FCachedRayTracingSceneData::~FCachedRayTracingSceneData()
 		RaytracingSBT.FreeStaticRange(SBTAllocation);
 	}
 
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 	// Move OwnedRayTracingInstanceTransforms to RHIThread and it will get destroyed when the lambda is released
-	RHICmdList.EnqueueLambda([OwnedRayTracingInstanceTransforms = MoveTemp(OwnedRayTracingInstanceTransforms)](FRHICommandList&){});
+	FRHICommandListImmediate::Get().EnqueueLambda([OwnedRayTracingInstanceTransforms = MoveTemp(OwnedRayTracingInstanceTransforms)](FRHICommandList&){});
 }
 
 bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms, int32 LODIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SetupRayTracingScene);
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 	// Make sure the buffer is prepped
 	SceneUniforms.GetBuffer(GraphBuilder);
@@ -869,7 +865,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 #if RHI_RAYTRACING
 	// Force build all the open build requests
 	bool bBuildAll = true;
-	GRayTracingGeometryManager->ProcessBuildRequests(RHICmdList, bBuildAll);
+	GRayTracingGeometryManager->ProcessBuildRequests(GraphBuilder.RHICmdList, bBuildAll);
 #endif // RHI_RAYTRACING
 
 	if (CachedRayTracingScene.IsValid())
@@ -983,7 +979,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene);
 
-		SCOPED_DRAW_EVENTF(RHICmdList, GPULightmassUpdateRayTracingScene, TEXT("GPULightmass UpdateRayTracingScene %d Instances"), StaticMeshInstanceRenderStates.Elements.Num());
+		SCOPED_DRAW_EVENTF(GraphBuilder.RHICmdList, GPULightmassUpdateRayTracingScene, TEXT("GPULightmass UpdateRayTracingScene %d Instances"), StaticMeshInstanceRenderStates.Elements.Num());
 
 		TArray<FRayTracingGeometryInstance, SceneRenderingAllocator> RayTracingGeometryInstances;
 		if (LODIndex != INDEX_NONE)
@@ -1092,7 +1088,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							};
 
 							DynamicGeometryUpdateManager.AddDynamicGeometryToUpdate(
-								RHICmdList,
+								GraphBuilder.RHICmdList,
 								Landscape.ComponentUObject->GetWorld()->Scene->GetRenderScene(),
 								ReferenceView.Get(),
 								nullptr,
@@ -1168,7 +1164,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 		if (IsRayTracingEnabled())
 		{
-			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+			SCOPED_GPU_MASK(GraphBuilder.RHICmdList, FRHIGPUMask::All());
 
 			FRayTracingInstanceBufferBuilder RayTracingInstanceBufferBuilder;
 			RayTracingInstanceBufferBuilder.Init(RayTracingGeometryInstances, View.ViewMatrices.GetPreViewTranslation());
@@ -1190,30 +1186,30 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				FRHIBufferCreateDesc::Create(TEXT("LightmassRayTracingSceneBuffer"), SizeInfo.ResultSize, 0, EBufferUsageFlags::AccelerationStructure)
 				.SetInitialState(ERHIAccess::BVHWrite);
 
-			RayTracingSceneBuffer = RHICmdList.CreateBuffer(SceneCreateDesc);
-			RayTracingSceneSRV = RHICmdList.CreateShaderResourceView(FShaderResourceViewInitializer(RayTracingSceneBuffer, RayTracingScene, 0));
+			RayTracingSceneBuffer = GraphBuilder.RHICmdList.CreateBuffer(SceneCreateDesc);
+			RayTracingSceneSRV = GraphBuilder.RHICmdList.CreateShaderResourceView(FShaderResourceViewInitializer(RayTracingSceneBuffer, RayTracingScene, 0));
 
 			const FRHIBufferCreateDesc ScratchCreateDesc =
 				FRHIBufferCreateDesc::Create(TEXT("LightmassRayTracingScratchBuffer"), SizeInfo.BuildScratchSize, GRHIRayTracingScratchBufferAlignment, EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::RayTracingScratch)
 				.SetInitialState(ERHIAccess::UAVCompute);
 
-			FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(ScratchCreateDesc);
+			FBufferRHIRef ScratchBuffer = GraphBuilder.RHICmdList.CreateBuffer(ScratchCreateDesc);
 
 			FRWBufferStructured InstanceBuffer;
-			InstanceBuffer.Initialize(RHICmdList, TEXT("LightmassRayTracingInstanceBuffer"), GRHIRayTracingInstanceDescriptorSize, SceneInitializer.MaxNumInstances);
+			InstanceBuffer.Initialize(GraphBuilder.RHICmdList, TEXT("LightmassRayTracingInstanceBuffer"), GRHIRayTracingInstanceDescriptorSize, SceneInitializer.MaxNumInstances);
 			
 			FRWBufferStructured HitGroupContributionsBuffer;
 			
 			if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
 			{
-				HitGroupContributionsBuffer.Initialize(RHICmdList, TEXT("LightmassRayTracingHitGroupBuffer"), 4, SceneInitializer.MaxNumInstances);
+				HitGroupContributionsBuffer.Initialize(GraphBuilder.RHICmdList, TEXT("LightmassRayTracingHitGroupBuffer"), 4, SceneInitializer.MaxNumInstances);
 			}
 
-			RayTracingInstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(RHICmdList);
-			RayTracingInstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(RHICmdList);
+			RayTracingInstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(GraphBuilder.RHICmdList);
+			RayTracingInstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(GraphBuilder.RHICmdList);
 
 			RayTracingInstanceBufferBuilder.BuildRayTracingInstanceBuffer(
-				RHICmdList,
+				GraphBuilder.RHICmdList,
 				nullptr,
 				nullptr,
 				InstanceBuffer.UAV,
@@ -1224,7 +1220,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				0,
 				nullptr);
 
-			RHICmdList.BindAccelerationStructureMemory(RayTracingScene, RayTracingSceneBuffer, 0);
+			GraphBuilder.RHICmdList.BindAccelerationStructureMemory(RayTracingScene, RayTracingSceneBuffer, 0);
 
 			{
 				FRayTracingSceneBuildParams BuildParams;
@@ -1243,11 +1239,11 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				BuildParams.ReferencedGeometries = RayTracingInstanceBufferBuilder.GetReferencedGeometries();
 				BuildParams.NumInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
 
-				RHICmdList.BuildAccelerationStructure(BuildParams);
+				GraphBuilder.RHICmdList.BuildAccelerationStructure(BuildParams);
 			}
 
 			// Move LandscapeTransforms to RHIThread to extend its lifetime until RHI cmd execution
-			RHICmdList.EnqueueLambda([LandscapeTransforms = MoveTemp(LandscapeTransforms)](FRHICommandList&){});
+			GraphBuilder.RHICmdList.EnqueueLambda([LandscapeTransforms = MoveTemp(LandscapeTransforms)](FRHICommandList&){});
 			
 			FRayTracingPipelineStateInitializer PSOInitializer;
 
@@ -1295,11 +1291,11 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 			FRHIRayTracingShader* MissTable[] = { GetGPULightmassDefaultMissShader(GlobalShaderMap) };
 			PSOInitializer.SetMissShaderTable(MissTable);
 
-			RayTracingPipelineState = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, PSOInitializer); 
+			RayTracingPipelineState = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, PSOInitializer);
 
 			RayTracingSBT.ResetStaticAllocationLock();
 
-			SBT = RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, PSOInitializer.GetMaxLocalBindingDataSize());
+			SBT = RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, PSOInitializer.GetMaxLocalBindingDataSize());
 
 			const int32 HiddenMaterialIndex = FindRayTracingHitGroupIndex(RayTracingPipelineState, HiddenMaterialShader, true);
 
@@ -1376,9 +1372,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 					FConcurrentLinearBulkObjectAllocator Allocator;
 
 					const uint32 MergedBindingsSize = sizeof(FRayTracingLocalShaderBindings) * NumTotalBindings;
-					FRayTracingLocalShaderBindings* MergedBindings = (FRayTracingLocalShaderBindings*)(RHICmdList.Bypass()
-						? Allocator.Malloc(MergedBindingsSize, alignof(FRayTracingLocalShaderBindings))
-						: RHICmdList.Alloc(MergedBindingsSize, alignof(FRayTracingLocalShaderBindings)));
+					FRayTracingLocalShaderBindings* MergedBindings = static_cast<FRayTracingLocalShaderBindings*>(GraphBuilder.RHICmdList.Bypass()
+						?              Allocator.Malloc(MergedBindingsSize, alignof(FRayTracingLocalShaderBindings))
+						: GraphBuilder.RHICmdList.Alloc(MergedBindingsSize, alignof(FRayTracingLocalShaderBindings)));
 
 					uint32 MergedBindingIndex = 0;
 					for (const FRayTracingLocalShaderBindingWriter::FChunk* Chunk = BindingWriter->GetFirstChunk(); Chunk; Chunk = Chunk->Next)
@@ -1392,7 +1388,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 					}
 
 					const bool bCopyDataToInlineStorage = false; // Storage is already allocated from RHICmdList, no extra copy necessary
-					RHICmdList.SetRayTracingHitGroups(
+					GraphBuilder.RHICmdList.SetRayTracingHitGroups(
 						SBT,
 						RayTracingPipelineState,
 						NumTotalBindings, MergedBindings,
@@ -1400,13 +1396,13 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				}
 
 				// there is only one miss shader, so it must be at index 0 by definition
-				RHICmdList.SetRayTracingMissShader(SBT, 0, RayTracingPipelineState, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
-				RHICmdList.CommitShaderBindingTable(SBT);
+				GraphBuilder.RHICmdList.SetRayTracingMissShader(SBT, 0, RayTracingPipelineState, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
+				GraphBuilder.RHICmdList.CommitShaderBindingTable(SBT);
 
 				// Move the ray tracing binding container ownership to the command list, so that memory will be
 				// released on the RHI thread timeline, after the commands that reference it are processed.
 				// TUniquePtr<> auto destructs when exiting the lambda
-				RHICmdList.EnqueueLambda([BindingWriter = MoveTemp(BindingWriter)](FRHICommandListImmediate&) {});
+				GraphBuilder.RHICmdList.EnqueueLambda([BindingWriter = MoveTemp(BindingWriter)](FRHICommandListImmediate&) {});
 			}
 		}
 	}
@@ -1640,7 +1636,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 			int32 NewSize = FMath::CeilToInt(FMath::Sqrt(static_cast<float>(TileUploadRequests.Num())));
 			if (!UploadTilePoolGPU.IsValid() || UploadTilePoolGPU->SizeInTiles.X < NewSize)
 			{
-				UploadTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(4, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
+				UploadTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(GraphBuilder.RHICmdList, 4, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
 				UE_LOG(LogGPULightmass, Log, TEXT("Resizing GPULightmass upload tile pool to (%d, %d) %dx%d"), NewSize, NewSize, NewSize * GPreviewLightmapPhysicalTileSize, NewSize * GPreviewLightmapPhysicalTileSize);
 			}
 
@@ -2022,7 +2018,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 					}
 
 					int32 NewSize = FMath::Min(FMath::CeilToInt(FMath::Sqrt(static_cast<float>(TilesToQuery.Num()))), 64);
-					ScratchTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(3, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
+					ScratchTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(GraphBuilder.RHICmdList, 3, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
 					UE_LOG(LogGPULightmass, Log, TEXT("Resizing GPULightmass scratch tile pool to (%d, %d) %dx%d"), NewSize, NewSize, NewSize * GPreviewLightmapPhysicalTileSize, NewSize * GPreviewLightmapPhysicalTileSize);
 				}
 			}
@@ -3105,7 +3101,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 				LightmapReadbackGroup.ConvergedTileRequests = ConvergedTileRequestsOnCurrentGPU;
 				if (!LightmapReadbackGroup.ReadbackTilePoolGPU.IsValid())
 				{
-					LightmapReadbackGroup.ReadbackTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(4, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
+					LightmapReadbackGroup.ReadbackTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(GraphBuilder.RHICmdList, 4, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
 					LightmapReadbackGroup.StagingHQLayer0Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("StagingHQLayer0Readback"));
 					LightmapReadbackGroup.StagingHQLayer1Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("StagingHQLayer1Readback"));
 					LightmapReadbackGroup.StagingShadowMaskReadback = MakeUnique<FRHIGPUTextureReadback>(TEXT("StagingShadowMaskReadback"));
@@ -3280,7 +3276,7 @@ void FSceneRenderState::BuildMortonSortedLightmapRefList()
 	}
 }
 
-void FLightmapRenderer::BackgroundTick()
+void FLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICmdList)
 {
 	{
 		TArray<FLightmapTileDenoiseGroup> FilteredDenoiseGroups;
@@ -3384,7 +3380,6 @@ void FLightmapRenderer::BackgroundTick()
 			ReadbackGroup.StagingShadowMaskReadback->IsReady(FRHIGPUMask::FromIndex(ReadbackGroup.GPUIndex)) &&
 			ReadbackGroup.StagingSkyOcclusionReadback->IsReady(FRHIGPUMask::FromIndex(ReadbackGroup.GPUIndex)))
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::FromIndex(ReadbackGroup.GPUIndex));
 
 			ReadbackGroup.TextureData = MakeUnique<FLightmapReadbackGroup::FTextureData>();
@@ -3665,8 +3660,6 @@ void FLightmapRenderer::BackgroundTick()
 		bWasRunningAtFullSpeed = false;
 		UE_LOG(LogGPULightmass, Log, TEXT("GPULightmass is now throttled for realtime preview"));
 	}
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 	if (!bOnlyBakeWhatYouSee)
 	{

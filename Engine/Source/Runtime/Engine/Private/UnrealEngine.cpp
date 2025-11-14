@@ -2141,9 +2141,9 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 			{
 				// Flush render and RHI commands in case there are some UStreamableRenderAssets with pending RenderAssetUpdate RHI tasks
 				ENQUEUE_RENDER_COMMAND(FlushCommand)(
-					[](FRHICommandList& RHICmdList)
+					[](FRHICommandListImmediate& RHICmdList)
 					{
-						GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 					});
 				FlushRenderingCommands();
 
@@ -16457,11 +16457,11 @@ void UEngine::TrimMemory()
 	// so that any pending frees that depend on the GPU will be processed.  Otherwise a whole map's worth of GPU memory
 	// may be unavailable to load the next one.
 	ENQUEUE_RENDER_COMMAND(FlushCommand)(
-		[](FRHICommandList& RHICmdList)
+		[](FRHICommandListImmediate& RHICmdList)
 		{
-			GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 			RHIFlushResources();
-			GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		});
 	FlushRenderingCommands();
 

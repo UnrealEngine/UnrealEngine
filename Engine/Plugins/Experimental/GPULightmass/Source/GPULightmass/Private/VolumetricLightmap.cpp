@@ -131,7 +131,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSortBrickRequestsPassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BrickRequestSortedIndicesUAV2)
 END_SHADER_PARAMETER_STRUCT()
 	
-void FVolumetricLightmapRenderer::VoxelizeScene()
+void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmdList)
 {
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->FeatureLevel);
 
@@ -146,7 +146,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene()
 	ReleaseBrickData(VolumetricLightmapData.BrickData);
 	ReleaseBrickData(AccumulationBrickData);
 
-	FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	VolumeMin = Scene->CombinedImportanceVolume.Min;
 
@@ -168,8 +168,6 @@ void FVolumetricLightmapRenderer::VoxelizeScene()
 	IndirectionTextureDimensions = TopLevelGridSize * IndirectionCellsPerTopLevelCell;
 
 	VoxelizationVolumeMips.Empty();
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 	{
 		FRDGBuilder GraphBuilder(RHICmdList);
@@ -716,7 +714,7 @@ struct FVolumetricLightmapBrickDataRDG
 	}
 };
 	
-void FVolumetricLightmapRenderer::BackgroundTick()
+void FVolumetricLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICmdList)
 {
 	if (NumTotalBricks == 0)
 	{
@@ -730,7 +728,7 @@ void FVolumetricLightmapRenderer::BackgroundTick()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVolumetricLightmapRenderer::BackgroundTick);
 
-	FRDGBuilder GraphBuilder(FRHICommandListExecutor::GetImmediateCommandList());
+	FRDGBuilder GraphBuilder(RHICmdList);
 	FSceneUniformBuffer SceneUniforms {};
 	
 	if (IsRayTracingEnabled())

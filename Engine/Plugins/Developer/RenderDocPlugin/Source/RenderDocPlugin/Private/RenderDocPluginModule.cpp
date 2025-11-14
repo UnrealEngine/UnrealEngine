@@ -130,9 +130,10 @@ public:
 		RenderDocAPI->StartFrameCapture(GetRenderdocDevicePointer(), WindowHandle);
 	}
 
-	static uint32 EndFrameCapture(HWND WindowHandle, FRenderDocPluginLoader::RENDERDOC_API_CONTEXT* RenderDocAPI)
+	static uint32 EndFrameCapture(FRHICommandListImmediate& RHICmdList, HWND WindowHandle, FRenderDocPluginLoader::RENDERDOC_API_CONTEXT* RenderDocAPI)
 	{
-		FRHICommandListExecutor::GetImmediateCommandList().SubmitCommandsAndFlushGPU();
+		RHICmdList.SubmitCommandsAndFlushGPU();
+
 		uint32 Result = RenderDocAPI->EndFrameCapture(GetRenderdocDevicePointer(), WindowHandle);
 		SetEmitDrawEvents(UE_GEmitDrawEvents_BeforeCapture);
 		return Result;
@@ -411,7 +412,7 @@ void FRenderDocPluginModule::EndFrameCapture(void* HWnd, uint32 Flags, const FSt
 	ENQUEUE_RENDER_COMMAND(EndRenderDocCapture)(
 		[WindowHandle, RenderDocAPILocal, Plugin, Flags, DestFileName](FRHICommandListImmediate& RHICmdList)
 		{
-			FRenderDocFrameCapturer::EndFrameCapture(WindowHandle, RenderDocAPILocal);
+			FRenderDocFrameCapturer::EndFrameCapture(RHICmdList, WindowHandle, RenderDocAPILocal);
 			FRenderDocFrameCapturer::SaveAndLaunch(Plugin, Flags, DestFileName);
 		});
 

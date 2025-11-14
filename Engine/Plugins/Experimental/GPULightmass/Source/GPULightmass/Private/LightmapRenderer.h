@@ -127,7 +127,7 @@ public:
 
 	virtual ~FLightmapRenderer();
 
-	void BackgroundTick();
+	void BackgroundTick(FRHICommandListImmediate& RHICmdList);
 
 	void BumpRevision();
 	int32 GetCurrentRevision() { return CurrentRevision; }

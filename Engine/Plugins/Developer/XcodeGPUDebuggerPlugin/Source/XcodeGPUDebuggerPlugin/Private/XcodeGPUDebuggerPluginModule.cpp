@@ -90,9 +90,9 @@ public:
 		}
 	}
 
-	static void EndFrameCapture()
+	static void EndFrameCapture(FRHICommandListImmediate& RHICmdList)
 	{
-		FRHICommandListExecutor::GetImmediateCommandList().SubmitCommandsAndFlushGPU();
+		RHICmdList.SubmitCommandsAndFlushGPU();
 
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
 		CaptureManager->stopCapture();
@@ -230,7 +230,7 @@ void FXcodeGPUDebuggerPluginModule::EndFrameCapture(void* HWnd, uint32 Flags, co
 	ENQUEUE_RENDER_COMMAND(EndXcodeGPUDebuggerCapture)(
 		[Plugin = this, Flags, DestFileName](FRHICommandListImmediate& RHICmdList)
 		{
-			FXcodeGPUDebuggerFrameCapturer::EndFrameCapture();
+			FXcodeGPUDebuggerFrameCapturer::EndFrameCapture(RHICmdList);
 			FXcodeGPUDebuggerFrameCapturer::SaveAndLaunch(Plugin, Flags, DestFileName);
 		});
 

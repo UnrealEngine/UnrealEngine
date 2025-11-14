@@ -334,11 +334,9 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::ReleaseRHIForSubLevelResourc
 	}
 }
 
-ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(int32 OldOffset, int32 NewOffset)
+ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(FRHIComputeCommandList& RHICmdList, int32 OldOffset, int32 NewOffset)
 {
 	BrickDataBaseOffsetInAtlas = NewOffset;
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 	if (IndirectionTextureDimensions.GetMax() > 0)
 	{
@@ -1071,7 +1069,7 @@ void FVolumetricLightmapBrickAtlas::Insert(int32 Index, FPrecomputedVolumetricLi
 		{
 			if (Allocations[AllocationIndex].Data->IndirectionTextureDimensions.GetMax() > 0)
 			{
-				Allocations[AllocationIndex].Data->HandleDataMovementInAtlas(Allocations[AllocationIndex].StartOffset, BrickStartAllocation);
+				Allocations[AllocationIndex].Data->HandleDataMovementInAtlas(RHICmdList, Allocations[AllocationIndex].StartOffset, BrickStartAllocation);
 			}
 			BrickStartAllocation += Allocations[AllocationIndex].Size;
 		}
@@ -1109,7 +1107,7 @@ void FVolumetricLightmapBrickAtlas::Insert(int32 Index, FPrecomputedVolumetricLi
 			// Handle the sub level data movements
 			if (Allocations[AllocationIndex].Data->IndirectionTextureDimensions.GetMax() == 0)
 			{
-				Allocations[AllocationIndex].Data->HandleDataMovementInAtlas(Allocations[AllocationIndex].StartOffset, BrickStartAllocation);
+				Allocations[AllocationIndex].Data->HandleDataMovementInAtlas(RHICmdList, Allocations[AllocationIndex].StartOffset, BrickStartAllocation);
 			}
 			BrickStartAllocation += Allocations[AllocationIndex].Size;
 		}
@@ -1181,7 +1179,7 @@ void FVolumetricLightmapBrickAtlas::Remove(FPrecomputedVolumetricLightmapData* D
 				CopyDataIntoAtlas(RHICmdList, GetFeatureLevel(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
 
 				NewAllocations.Add(Allocation{ Allocations[AllocationIndex].Data, Allocations[AllocationIndex].Size, BrickStartAllocation });
-				Allocations[AllocationIndex].Data->HandleDataMovementInAtlas(Allocations[AllocationIndex].StartOffset, BrickStartAllocation);
+				Allocations[AllocationIndex].Data->HandleDataMovementInAtlas(RHICmdList, Allocations[AllocationIndex].StartOffset, BrickStartAllocation);
 				BrickStartAllocation += Allocations[AllocationIndex].Size;
 			}
 		}

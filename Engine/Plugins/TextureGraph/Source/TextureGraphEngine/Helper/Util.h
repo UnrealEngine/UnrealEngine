@@ -87,6 +87,7 @@ struct Util
 	static UE_API void						OnThread(ENamedThreads::Type thread, TUniqueFunction<void()> Callback);
 	static UE_API size_t					GetCurrentThreadId();
 
+	UE_DEPRECATED(5.8, "Util::RHIImmediate() is deprecated. Use FRHICommandListImmediate::Get() instead.")
 	static UE_API FRHICommandListImmediate& RHIImmediate();
 
 	//////////////////////////////////////////////////////////////////////////

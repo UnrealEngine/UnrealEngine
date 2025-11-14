@@ -664,11 +664,6 @@ void GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(
 	UniformParameters.PreviousClothToLocal = ClothShaderData.GetClothToLocalForReading(true);
 }
 
-void FGPUBaseSkinVertexFactory::SetData(const FGPUSkinDataType* InData)
-{
-	SetData(FRHICommandListExecutor::GetImmediateCommandList(), InData);
-}
-
 void FGPUBaseSkinVertexFactory::SetData(FRHICommandListBase& RHICmdList, const FGPUSkinDataType* InData)
 {
 	check(InData);

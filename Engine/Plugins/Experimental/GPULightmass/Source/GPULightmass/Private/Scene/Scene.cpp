@@ -1552,9 +1552,11 @@ void FScene::BackgroundTick()
 
 				float TargetDetailCellSize = Settings->VolumetricLightmapDetailCellSize;
 				
-				ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)([&RenderState = RenderState, TargetDetailCellSize](FRHICommandListImmediate&) mutable {
+				ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)(
+					[&RenderState = RenderState, TargetDetailCellSize](FRHICommandListImmediate& RHICmdList) mutable
+				{
 					RenderState.VolumetricLightmapRenderer->TargetDetailCellSize = TargetDetailCellSize;
-					RenderState.VolumetricLightmapRenderer->VoxelizeScene();
+					RenderState.VolumetricLightmapRenderer->VoxelizeScene(RHICmdList);
 					RenderState.VolumetricLightmapRenderer->FrameNumber = 0;
 					RenderState.VolumetricLightmapRenderer->SamplesTaken = 0;
 				});
@@ -1563,7 +1565,7 @@ void FScene::BackgroundTick()
 			}
 
 			ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)(
-			[&RenderState = RenderState](FRHICommandListImmediate& RHICmdList) mutable
+				[&RenderState = RenderState](FRHICommandListImmediate& RHICmdList) mutable
 			{
 				RenderState.BackgroundTick(RHICmdList);
 			});
@@ -1581,7 +1583,7 @@ void FScene::BackgroundTick()
 	}
 }
 
-void FSceneRenderState::BackgroundTick(FRHICommandList& RHICmdList)
+void FSceneRenderState::BackgroundTick(FRHICommandListImmediate& RHICmdList)
 {
 	if (IrradianceCache->CurrentRevision != LightmapRenderer->GetCurrentRevision())
 	{
@@ -1671,13 +1673,13 @@ void FSceneRenderState::BackgroundTick(FRHICommandList& RHICmdList)
 		FPlatformAtomics::InterlockedExchange(&Percentage, IntPercentage);
 	}
 
-	LightmapRenderer->BackgroundTick();
+	LightmapRenderer->BackgroundTick(RHICmdList);
 
 	// If we're in background baking mode, schedule VLM work to be after surface lightmaps
 	const bool bIsViewportNonRealtime = !FGPULightmassModule::IsRealtimeOn();
 	if (!bIsViewportNonRealtime || (bIsViewportNonRealtime && bHaveFinishedSurfaceLightmaps))
 	{
-		VolumetricLightmapRenderer->BackgroundTick();
+		VolumetricLightmapRenderer->BackgroundTick(RHICmdList);
 	}
 }
 

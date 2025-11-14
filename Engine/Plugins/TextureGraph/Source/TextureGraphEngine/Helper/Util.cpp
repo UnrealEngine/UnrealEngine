@@ -149,7 +149,7 @@ size_t Util::GetCurrentThreadId()
 
 FRHICommandListImmediate& Util::RHIImmediate()
 {
-	check(IsInRenderingThread()); return GRHICommandList.GetImmediateCommandList();
+	return FRHICommandListImmediate::Get();
 }
 
 //////////////////////////////////////////////////////////////////////////

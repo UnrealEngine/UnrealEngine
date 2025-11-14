@@ -18,8 +18,8 @@ public:
 	
 	FVolumetricLightmapRenderer(FSceneRenderState* Scene);
 
-	void VoxelizeScene();
-	void BackgroundTick();
+	void VoxelizeScene(FRHICommandListImmediate& RHICmdList);
+	void BackgroundTick(FRHICommandListImmediate& RHICmdList);
 
 	FPrecomputedVolumetricLightmap* GetPrecomputedVolumetricLightmapForPreview();
 
