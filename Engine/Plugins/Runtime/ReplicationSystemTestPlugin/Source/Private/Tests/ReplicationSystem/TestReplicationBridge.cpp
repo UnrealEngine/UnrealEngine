@@ -35,7 +35,7 @@ UE_NET_TEST_FIXTURE(FReplicationBridgeTestFixture, CreateObjectWithSingleFragmen
 	UE_NET_ASSERT_EQ(1u, Protocol->ReplicationStateCount);
 	UE_NET_ASSERT_EQ(4u, Protocol->InternalTotalAlignment);
 	UE_NET_ASSERT_EQ(20u, Protocol->InternalTotalSize);
-	UE_NET_ASSERT_EQ(36u, Protocol->MaxExternalStateSize);
+	UE_NET_ASSERT_EQ(Align(32u + static_cast<uint32>(sizeof(FReplicationStateHeader)), 8U), Protocol->MaxExternalStateSize);
 	UE_NET_ASSERT_EQ(5u, Protocol->ChangeMaskBitCount);
 	UE_NET_ASSERT_EQ(EReplicationProtocolTraits::SupportsDeltaCompression, Protocol->ProtocolTraits);
 
@@ -63,7 +63,7 @@ UE_NET_TEST_FIXTURE(FReplicationBridgeTestFixture, CreateObjectWithMultipleFragm
 	UE_NET_ASSERT_EQ(25u, Protocol->ReplicationStateCount);
 	UE_NET_ASSERT_EQ(8u, Protocol->InternalTotalAlignment);
 	UE_NET_ASSERT_EQ(16u + PropertyComponentCount*PropertyComponentSize, Protocol->InternalTotalSize);
-	UE_NET_ASSERT_EQ(40u, Protocol->MaxExternalStateSize);
+	UE_NET_ASSERT_EQ(Align(36u + static_cast<uint32>(sizeof(FReplicationStateHeader)), 8U), Protocol->MaxExternalStateSize);
 	UE_NET_ASSERT_EQ(5U + PropertyComponentCount*RegularStatePropertyCountInPropertyComponent, Protocol->ChangeMaskBitCount);
 	UE_NET_ASSERT_EQ(EReplicationProtocolTraits::SupportsDeltaCompression, Protocol->ProtocolTraits);
 
@@ -91,7 +91,7 @@ UE_NET_TEST_FIXTURE(FReplicationBridgeTestFixture, CreateObjectWithMixedFragment
 	UE_NET_ASSERT_EQ(28u, Protocol->ReplicationStateCount);
 	UE_NET_ASSERT_EQ(8u, Protocol->InternalTotalAlignment);
 	UE_NET_ASSERT_EQ(16u + PropertyComponentCount*PropertyComponentSize + IrisComponentCount*12U, Protocol->InternalTotalSize);
-	UE_NET_ASSERT_EQ(40u, Protocol->MaxExternalStateSize);
+	UE_NET_ASSERT_EQ(Align(40u + static_cast<uint32>(sizeof(FReplicationStateHeader)), 8U), Protocol->MaxExternalStateSize);
 	UE_NET_ASSERT_EQ(5U + PropertyComponentCount*RegularStatePropertyCountInPropertyComponent + IrisComponentCount*3U, Protocol->ChangeMaskBitCount);
 	UE_NET_ASSERT_EQ(EReplicationProtocolTraits::SupportsDeltaCompression, Protocol->ProtocolTraits);
 

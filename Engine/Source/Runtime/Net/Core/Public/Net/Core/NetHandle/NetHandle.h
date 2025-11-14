@@ -31,6 +31,14 @@ namespace UE::Net
 class FNetHandle
 {
 public:
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	static constexpr uint64 IdBits = (REMOTE_OBJECT_SERVER_ID_BIT_SIZE + REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE);
+#else
+	static constexpr uint64 IdBits = 30;
+#endif
+
+	static_assert(IdBits <= 64, "The number of bits representing the FNetHandle id cannot be greater than 64-bits");
+
 	FNetHandle();
 	FNetHandle(const FNetHandle& Other);
 	FNetHandle(FNetHandle&& Other);
@@ -38,7 +46,7 @@ public:
 	FNetHandle& operator=(const FNetHandle& Other);
 	FNetHandle& operator=(FNetHandle&& Other);
 
-	uint32 GetId() const;
+	uint64 GetId() const;
 	bool IsValid() const;
 
 	bool IsCompleteHandle() const;
@@ -137,9 +145,13 @@ inline FNetHandle& FNetHandle::operator=(FNetHandle&& Other)
 	return *this;
 }
 
-inline uint32 FNetHandle::GetId() const
+inline uint64 FNetHandle::GetId() const
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return (Value.GetIdNumber() >> 1);
+#else
 	return BitCast<FInternalValue>(Value).Id;
+#endif
 }
 
 inline bool FNetHandle::IsValid() const

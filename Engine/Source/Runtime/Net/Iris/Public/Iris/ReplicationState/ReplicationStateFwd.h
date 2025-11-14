@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Net/Core/NetHandle/NetHandle.h"
+#include "Iris/Core/BitTwiddling.h"
 
 namespace UE::Net
 {
@@ -27,14 +28,12 @@ private:
 	friend Private::FReplicationStateHeaderAccessor;
 
 	// All replication states that are bound by an instance protocol is assigned a NetHandle for dirty state tracking
-	uint32 NetHandleId : 30;
+	uint64 NetHandleId : FNetHandle::IdBits;
 	// Init state doesn't use changemasks, instead we have a reserved bit here
-	uint32 bInitStateIsDirty : 1;
+	uint64 bInitStateIsDirty : 1;
 	// Track whether any state is dirty.
-	uint32 bStateIsDirty : 1;
+	uint64 bStateIsDirty : 1;
 };
-
-static_assert(sizeof(FReplicationStateHeader) == sizeof(uint32) && alignof(FReplicationStateHeader) == alignof(uint32), "FReplicationStateHeader must currently have the same size and alignment as uint32");
 
 namespace Private
 {
@@ -44,7 +43,7 @@ namespace Private
  */
 struct FReplicationStateHeaderAccessor
 {
-	static uint32 GetNetHandleId(const FReplicationStateHeader& Header) { return Header.NetHandleId; }
+	static uint64 GetNetHandleId(const FReplicationStateHeader& Header) { return Header.NetHandleId; }
 	static bool GetIsInitStateDirty(const FReplicationStateHeader& Header) { return Header.bInitStateIsDirty; }
 	static bool GetIsStateDirty(const FReplicationStateHeader& Header) { return Header.bStateIsDirty; }
 
@@ -58,8 +57,18 @@ struct FReplicationStateHeaderAccessor
 		Header.bStateIsDirty = false;
 	}
 
-	static void SetNetHandleId(FReplicationStateHeader& Header, FNetHandle NetHandle) { Header.NetHandleId = NetHandle.GetId(); }
+	static void SetNetHandleId(FReplicationStateHeader& Header, FNetHandle NetHandle);
 };
+
+inline void FReplicationStateHeaderAccessor::SetNetHandleId(FReplicationStateHeader& Header, FNetHandle NetHandle)
+{
+	const uint64 Id = NetHandle.GetId();
+
+	static constexpr uint64 LargestId = UE::Net::LargestBitValueForBits(FNetHandle::IdBits);
+	ensureMsgf(static_cast<uint64>(Id) < LargestId, TEXT("Setting a NetHandle identifier %llu that cannot be packed into %d bits (largest value of %llu)."), Id, FNetHandle::IdBits, LargestId);
+
+	Header.NetHandleId = Id;
+}
 
 }
 

@@ -7,6 +7,7 @@
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Iris/ReplicationState/InternalPropertyReplicationState.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
+#include "Iris/ReplicationState/ReplicationStateFwd.h"
 #include "Iris/Serialization/InternalNetSerializers.h"
 #include "Iris/Serialization/NetSerializers.h"
 #include "Iris/Serialization/RemoteObjectReferenceNetSerializer.h"
@@ -236,16 +237,16 @@ static FReplicationStateMemberTraitsDescriptor TestClassMemberTraitsDescriptors[
 };
 
 // 4 byte header + changemask + pollmask
-constexpr SIZE_T TestClassMemberDescriptors_MemberOffset = 12;
+constexpr SIZE_T TestClassMemberDescriptors_MemberOffset = 8 + sizeof(FReplicationStateHeader);
 static FReplicationStateMemberDescriptor TestClassMemberDescriptors[] = 
 {
 	{TestClassMemberDescriptors_MemberOffset, 0},
 	{TestClassMemberDescriptors_MemberOffset + 2, 2},
 	{TestClassMemberDescriptors_MemberOffset + 4, 4},
-	{TestClassMemberDescriptors_MemberOffset + 12, 8},
-	{TestClassMemberDescriptors_MemberOffset + 20, 16},
-	{TestClassMemberDescriptors_MemberOffset + 21, 17},
-	{TestClassMemberDescriptors_MemberOffset + 22, 18}
+	{TestClassMemberDescriptors_MemberOffset + 8, 8},
+	{TestClassMemberDescriptors_MemberOffset + 16, 16},
+	{TestClassMemberDescriptors_MemberOffset + 17, 17},
+	{TestClassMemberDescriptors_MemberOffset + 18, 18}
 };
 
 static FReplicationStateMemberChangeMaskDescriptor TestClassMemberChangeMaskDescriptors[] =
@@ -276,7 +277,7 @@ static const FReplicationStateDescriptor TestClassReplictionStateDescriptor
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	40,			//uint32 ExternalSize;
+	Align<uint32>(32U + sizeof(FReplicationStateHeader), 8U),	//uint32 ExternalSize;
 	24,			//uint32 InternalSize;
 	8,			//uint16 ExternalAlignment;
 	8,			//uint16 InternalAlignment;
@@ -286,7 +287,7 @@ static const FReplicationStateDescriptor TestClassReplictionStateDescriptor
 	0,			//uint16 ReferenceCount
 	0,			//uint16 RepIndexCount
 	7,			//uint16 ChangeMaskBitCount;			// How many bits do we need for our tracking of dirty states
-	4,			//uint32 ChangeMaskExternalOffset;		// This is the offset to where we store our state mask data in the external state.
+	sizeof(FReplicationStateHeader), //uint32 ChangeMaskExternalOffset;		// This is the offset to where we store our state mask data in the external state.
 	{0},			//FReplicationStateIdentifier DescriptorIdentifier;
 	ConstructPropertyReplicationState,	//ConstructReplicationStateFunc CreateReplicationState;
 	DestructPropertyReplicationState,	//DestructReplicationStateFunc DestroyReplicationState;
@@ -312,7 +313,7 @@ static const FReplicationStateDescriptor TestClassReplictionStateDescriptorNotRe
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	40,			//uint32 ExternalSize;
+	Align<uint32>(32U + sizeof(FReplicationStateHeader), 8U),	//uint32 ExternalSize;
 	24,			//uint32 InternalSize;
 	8,			//uint16 ExternalAlignment;
 	8,			//uint16 InternalAlignment;
@@ -322,7 +323,7 @@ static const FReplicationStateDescriptor TestClassReplictionStateDescriptorNotRe
 	0,			//uint16 ReferenceCount;
 	0,			//uint16 RepIndexCount
 	7,			//uint16 ChangeMaskBitCount;			// How many bits do we need for our tracking of dirty states
-	4,			//uint32 ChangeMaskExternalOffset;		// This is the offset to where we store our state mask data in the external state.
+	sizeof(FReplicationStateHeader), //uint32 ChangeMaskExternalOffset;		// This is the offset to where we store our state mask data in the external state.
 	{0},			//FReplicationStateIdentifier DescriptorIdentifier;
 	ConstructPropertyReplicationState,	//ConstructReplicationStateFunc CreateReplicationState;
 	DestructPropertyReplicationState,	//DestructReplicationStateFunc DestroyReplicationState;
@@ -348,7 +349,7 @@ static const FReplicationStateDescriptor TestClassWithNonReplicatedDataReplicati
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	40,			//uint32 ExternalSize;
+	Align<uint32>(32U + sizeof(FReplicationStateHeader), 8U),	//uint32 ExternalSize;
 	24,			//uint32 InternalSize;
 	8,			//uint16 ExternalAlignment;
 	8,			//uint16 InternalAlignment;
@@ -358,7 +359,7 @@ static const FReplicationStateDescriptor TestClassWithNonReplicatedDataReplicati
 	0,			//uint16 ReferenceCount;
 	0,			//uint16 RepIndexCount
 	7,			//uint16 ChangeMaskBitCount;			// How many bits do we need for our tracking of dirty states
-	4,			//uint32 ChangeMaskExternalOffset;		// This is the offset to where we store our state mask data in the external state.
+	sizeof(FReplicationStateHeader), //uint32 ChangeMaskExternalOffset;		// This is the offset to where we store our state mask data in the external state.
 	{0},			//FReplicationStateIdentifier DescriptorIdentifier;
 	ConstructPropertyReplicationState,	//ConstructReplicationStateFunc CreateReplicationState;
 	DestructPropertyReplicationState,	//DestructReplicationStateFunc DestroyReplicationState;
@@ -400,18 +401,18 @@ namespace TestReplicationStateDescriptor_FakeDescriptorData
 {
 
 // 4 byte header + changemask + pollmask
-constexpr SIZE_T TestClassWithInheritanceMemberDescriptors_MemberOffset = 12;
+constexpr SIZE_T TestClassWithInheritanceMemberDescriptors_MemberOffset = 8 + sizeof(FReplicationStateHeader);
 static FReplicationStateMemberDescriptor TestClassWithInheritanceMemberDescriptors[] = 
 {
 	{TestClassWithInheritanceMemberDescriptors_MemberOffset, 0},
 	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 2, 2},
 	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 4, 4},
-	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 12, 8},
-	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 20, 16},
-	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 21, 17},
-	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 22, 18},
-	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 23, 19},
-	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 24, 20}
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 8, 8},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 16, 16},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 17, 17},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 18, 18},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 19, 19},
+	{TestClassWithInheritanceMemberDescriptors_MemberOffset + 20, 20}
 };
 
 // Fake member serializer, config is complicated to setup
@@ -470,7 +471,7 @@ static FReplicationStateDescriptor TestClassWithInheritanceReplictionStateDescri
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	40, // ExternalSize (rounded up since it also contains changemask)
+	Align<uint32>(32U + sizeof(FReplicationStateHeader), 8U),	//uint32 ExternalSize;
 	24,	// InternalSize
 	8,	// ExternalAlignment
 	8,	// InternalAlignment
@@ -480,7 +481,7 @@ static FReplicationStateDescriptor TestClassWithInheritanceReplictionStateDescri
 	0,	// ReferenceCount;
 	0,	// RepIndexCount
 	9,	// ChangeMaskBitCount
-	4,	// ChangeMaskExternalOffset
+	sizeof(FReplicationStateHeader),	// ChangeMaskExternalOffset
 	{0}, // FReplicationStateIdentifier DescriptorIdentifier
 	ConstructPropertyReplicationState,	// ConstructReplicationStateFunc CreateReplicationState;
 	DestructPropertyReplicationState,	// DestructReplicationStateFunc DestroyReplicationState;
@@ -503,7 +504,7 @@ namespace TestReplicationStateDescriptor_FakeDescriptorData
 
 // Fake desc for FTestReplicationStateDescriptor_TestStruct
 // 4 byte header + changemask + pollmask
-constexpr SIZE_T TestClassWithInheritanceNoSuperMemberDescriptors_MemberOffset = 12;
+constexpr SIZE_T TestClassWithInheritanceNoSuperMemberDescriptors_MemberOffset = 8 + sizeof(FReplicationStateHeader);
 static FReplicationStateMemberDescriptor TestClassWithInheritanceNoSuperMemberDescriptors[] = 
 {
 	{TestClassWithInheritanceNoSuperMemberDescriptors_MemberOffset, 0},
@@ -545,9 +546,9 @@ static FReplicationStateDescriptor TestClassWithInheritanceNoSuperReplictionStat
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	16, // ExternalSize (rounded up since it also contains changemask)
+	Align<uint32>(16U + sizeof(FReplicationStateHeader), 8U),	//uint32 ExternalSize;
 	4,	// InternalSize
-	4,	// ExternalAlignment
+	8,	// ExternalAlignment
 	2,	// InternalAlignment
 	2,	// MemberCount
 	0,	// FunctionCount
@@ -555,7 +556,7 @@ static FReplicationStateDescriptor TestClassWithInheritanceNoSuperReplictionStat
 	0,	// ReferenceCount;
 	0,	// RepIndexCount
 	2,	// ChangeMaskBitCount
-	4,	// ChangeMaskExternalOffset
+	sizeof(FReplicationStateHeader),	// ChangeMaskExternalOffset
 	{0}, // FReplicationStateIdentifier DescriptorIdentifier
 	ConstructPropertyReplicationState,	// ConstructReplicationStateFunc CreateReplicationState;
 	DestructPropertyReplicationState,	// DestructReplicationStateFunc DestroyReplicationState;
@@ -577,7 +578,7 @@ namespace TestReplicationStateDescriptor_FakeDescriptorData
 
 // Fake desc for FTestReplicationStateDescriptor_TestStruct
 // 4 byte header + changemask + pollmask
-constexpr SIZE_T TestClassWithReplicatedStructMemberDescriptors_MemberOffset = 16;
+constexpr SIZE_T TestClassWithReplicatedStructMemberDescriptors_MemberOffset = 8 + sizeof(FReplicationStateHeader);
 static FReplicationStateMemberDescriptor TestClassWithReplicatedStructMemberDescriptors[] = 
 {
 	{TestClassWithReplicatedStructMemberDescriptors_MemberOffset, 0},
@@ -615,7 +616,7 @@ static FReplicationStateDescriptor TestClassWithReplicatedStructReplictionStateD
 	static_cast<const UScriptStruct*>(nullptr), // BaseStruct
 	static_cast<const FNetDebugName*>(nullptr), // DebugName
 	static_cast<const FReplicationStateMemberDebugDescriptor*>(nullptr), // MemberDebugDescriptors
-	40, // ExternalSize (Header + ChangeMasks)
+	Align<uint32>(32U + sizeof(FReplicationStateHeader), 8U),	//uint32 ExternalSize;
 	24,	// InternalSize
 	8,	// ExternalAlignment
 	8,	// InternalAlignment
@@ -625,7 +626,7 @@ static FReplicationStateDescriptor TestClassWithReplicatedStructReplictionStateD
 	0,	// ReferenceCount;
 	0,	// RepIndexCount
 	1,	// ChangeMaskBitCount
-	4,	// ChangeMaskExternalOffset
+	sizeof(FReplicationStateHeader),	// ChangeMaskExternalOffset
 	{0}, // FReplicationStateIdentifier DescriptorIdentifier
 	ConstructPropertyReplicationState,	// ConstructReplicationStateFunc CreateReplicationState;
 	DestructPropertyReplicationState,	// DestructReplicationStateFunc DestroyReplicationState;
