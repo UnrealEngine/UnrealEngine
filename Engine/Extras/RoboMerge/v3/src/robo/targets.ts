@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Branch, MergeAction, MergeMode } from './branch-interfaces';
-import { BranchGraphInterface, PendingChange, Target, TargetInfo } from './branch-interfaces';
+import { BranchGraphInterface, ChangeInfo, PendingChange, Target, TargetInfo } from './branch-interfaces';
+import { EdgeOptions, EdgeProperties, NodeOptions } from './branchdefs'
 import { BotName, Edge, GraphAPI, Node, makeTargetName } from './graph';
 import { ContextualLogger } from '../common/logger';
 import { Change } from '../common/perforce';
@@ -364,6 +365,23 @@ function isFlag(arg: string) {
 	return ALLOWED_RAW_FLAGS.indexOf(arg.toLowerCase()) >= 0 || '$#'.indexOf(arg[0]) >= 0
 }
 
+export type ChangelistFilterResult = {
+	result: 'allow' | 'skip' | 'block',
+	message?: string
+}
+export class ChangelistFilter {
+
+	static async shouldFilter(_info: ChangeInfo, _action: MergeAction, _edgeProperties: EdgeOptions, _logger: ContextualLogger) : Promise<ChangelistFilterResult> {
+		return {result: 'block'}
+	}
+
+	// Validation function returns a tuple of an array each for errors and warnings
+	static async validate(_branches: NodeOptions[], _edge: EdgeProperties, _isPreviewing: boolean, _logger: ContextualLogger) : Promise<[string[],string[]]> {
+		return [[],[]]
+	}
+}
+
+export const changelistFilters = new Map<string, typeof ChangelistFilter>()
 
 /**
 

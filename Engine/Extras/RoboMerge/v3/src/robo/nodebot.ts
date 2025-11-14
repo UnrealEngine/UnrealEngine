@@ -24,7 +24,7 @@ import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { computeTargets, descriptionParsers, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changelistFilters, computeTargets, descriptionParsers, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { GraphAPI } from './graph';
 
 /**********************************
@@ -1641,7 +1641,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this._log_action(`Analyzing CL ${change.change}`, "verbose")
 
 		// parse the change
-		const info : ChangeInfo = this.parseChange(change, optTargetBranch)
+		const info : ChangeInfo = await this.parseChange(change, optTargetBranch)
 
 		if (optOwnerOverride) {
 			info.owner = optOwnerOverride
@@ -1808,7 +1808,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this._sendGenericEmail(recipients, subject, errorPreface, message);
 	}
 
-	private parseChange(change: Change, optTargetBranch?: Branch | null): ChangeInfo {
+	private async parseChange(change: Change, optTargetBranch?: Branch | null): Promise<ChangeInfo> {
 
 		// parse the description
 		if (change.desc && typeof(change.desc.split) !== 'function') {
@@ -1923,17 +1923,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				const [computedMergeActions, flags] = computeResult
 
 				if (computedMergeActions.length > 0) {
-					if (info.userRequest) {
-						info.targets = computedMergeActions
-					}
-					else {
-						const mergeActions: MergeAction[] = []
 
-						for (const action of computedMergeActions) {
-							const edgeProperties = this.branch.edgeProperties.get(action.branch.upperName)
+					const mergeActions: MergeAction[] = []
 
+					for (const action of computedMergeActions) {
+						const edgeProperties = this.branch.edgeProperties.get(action.branch.upperName)
+
+						if (edgeProperties) {
 							// let ignore and disregard cancel each other out here, but don't honour ignore here so we can validate it at the bottom of the function
-							const authorIsExcluded = edgeProperties && edgeProperties.excludeAuthors && edgeProperties.excludeAuthors.indexOf(info.author) >= 0
+							const authorIsExcluded = !info.userRequest && edgeProperties.excludeAuthors && edgeProperties.excludeAuthors.indexOf(info.author) >= 0
 
 							if (authorIsExcluded && (!flags.has('disregardexcludedauthors') || flags.has('ignore'))) {
 								// skip this one
@@ -1942,8 +1940,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 								continue
 							}
 
-							let descriptionIsExcluded = false
-							if (edgeProperties && edgeProperties.excludeDescriptions) {
+							if (edgeProperties.excludeDescriptions && !info.userRequest) {
+								let descriptionIsExcluded = false
 								for (const pattern of edgeProperties.excludeDescriptions) {
 									if (info.description.search(new RegExp(pattern,"s")) >= 0) {
 										//skip this one
@@ -1953,16 +1951,36 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 										break
 									}
 								}
+								if (descriptionIsExcluded) { //TODO: consider disregard flag
+									continue
+								}
 							}
-
-							if (!descriptionIsExcluded) { //TODO: consider disregard flag
-								mergeActions.push(action)
+							
+							if (edgeProperties.changelistFilter) {
+								const changelistFilter = changelistFilters.get(edgeProperties.changelistFilter.name)
+								if (changelistFilter) {
+									const filterResult = await changelistFilter.shouldFilter(info, action, edgeProperties, this.nodeBotLogger)
+									switch(filterResult.result) {
+										case 'allow':
+											action.flags.add('#filter_approved#')
+											break
+										case 'block':
+											action.flags.add('#filter_blocked#')
+											break
+										case 'skip':
+											continue
+									}
+									if (filterResult.message) {
+										action.flags.add(`#filter_reason_${filterResult.message}`)
+									}
+								}
 							}
 						}
+						mergeActions.push(action)
+					}
 
-						if (mergeActions.length > 0) {
-							info.targets = mergeActions
-						}
+					if (mergeActions.length > 0) {
+						info.targets = mergeActions
 					}
 
 					if (info.targets && flags.has('ignore')) {

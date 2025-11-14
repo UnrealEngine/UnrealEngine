@@ -3,6 +3,7 @@
 import { setDifference, setIntersection } from '../common/helper'
 import { PerforceContext } from '../common/perforce'
 import { ContextualLogger } from '../common/logger'
+import { changelistFilters } from './targets'
 
 const jsonlint: any = require('jsonlint-mod')
 
@@ -74,7 +75,7 @@ export class IntegrationMethod {
 }
 
 export const DAYS_OF_THE_WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
-type DayOfTheWeek = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat'
+type DayOfTheWeek = typeof DAYS_OF_THE_WEEK[number]
 
 export type IntegrationWindowPane = {
 	// if days not specified, daily
@@ -170,6 +171,12 @@ const edgeOptionFieldsPrototype = {
 		description: '',
 		channelId: '',
 		block: true
+	},
+
+	changelistFilter: {
+		name: '',
+		mode: '',
+		parameters: []
 	}
 }
 
@@ -177,6 +184,22 @@ const edgeOptionFieldNames: ReadonlySet<string> = new Set(Object.keys(edgeOption
 
 type EdgeOptionFields = typeof edgeOptionFieldsPrototype
 export type ApprovalOptions = typeof edgeOptionFieldsPrototype.approval
+
+const FILTER_MODES = ['AllowOrBlock', 'AllowOrSkip'] as const
+export type FilterModeType = typeof FILTER_MODES[number]
+
+function toFilterMode(value: string): FilterModeType {
+  if ((FILTER_MODES as readonly string[]).includes(value)) {
+    return value as FilterModeType;
+  }
+  throw new Error(`Invalid group member type: ${value}`);
+}
+
+export type FilterOptions = {
+	name: string,
+	mode: FilterModeType,
+	parameters: string[]
+}
 
 export type NodeOptions = Partial<NodeOptionFields>
 export type EdgeOptions = Partial<EdgeOptionFields>
@@ -286,7 +309,7 @@ export class BranchDefs {
 		}
 	}
 
-	static async parseAndValidate(logger: ContextualLogger, branchSpecsText: string, isPreviewing?: boolean): Promise<ParseResult> {
+	static async parseAndValidate(logger: ContextualLogger, branchSpecsText: string, isPreviewing: boolean = false): Promise<ParseResult> {
 		const defaultConfigForWholeBot: BotConfig = {
 			defaultStreamDepot: null,
 			isDefaultBot: false,
@@ -488,7 +511,31 @@ export class BranchDefs {
 					}
 				}
 
-				if (edge.integrationMethod) {
+			if (edge.changelistFilter) {
+				try {
+					await import(`./changelistfilters/${edge.changelistFilter.name}`)
+					const changelistFilter = changelistFilters.get(edge.changelistFilter.name)
+					if (changelistFilter) {
+						const [cfErrors, cfWarnings] = await changelistFilter.validate(branchGraph.branches, edge, isPreviewing, logger)
+						cfErrors.forEach(err => validationErrors.push(`Custom filter '${edge.changelistFilter!.name}' for edge ${edge.from}->${edge.to}: ${err}`))
+						cfWarnings.forEach(warn => validationWarnings.push(`Custom filter '${edge.changelistFilter!.name}' for edge ${edge.from}->${edge.to}: ${warn}`))
+					}
+					else {
+						validationErrors.push(`Edge ${edge.from}->${edge.to} specifies custom filter '${edge.changelistFilter.name}' but it is not found after import`)
+					}
+					try {
+						toFilterMode(edge.changelistFilter.mode)
+					}
+					catch {
+						validationErrors.push(`Edge ${edge.from}->${edge.to} specifies invalid filter mode '${edge.changelistFilter.mode}'`)
+					}
+				}
+				catch {
+					validationErrors.push(`Edge ${edge.from}->${edge.to} specifies custom filter '${edge.changelistFilter.name}' but unable to import it`)
+				}
+			}
+
+			if (edge.integrationMethod) {
 					BranchDefs.checkValidIntegrationMethod(validationErrors, edge.integrationMethod, `${edge.from}->${edge.to}`)
 				}
 

@@ -25,6 +25,7 @@ export type FailureKind =
 	'Syntax error' |
 	'Disallowed files' |
 	'Approval required' |
+	'Blocked' |
 	'Unit Test error'
 
 export enum AvailableTypeEnum {

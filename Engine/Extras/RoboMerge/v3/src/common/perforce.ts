@@ -1783,6 +1783,17 @@ export class PerforceContext {
 		return this._execP4(roboWorkspace, ["shelve", "-d", "-c", changelist.toString(), "-f"]);
 	}
 
+	getGroup(groupname: string) {
+		// Verify it is actually a group, then return the details of it
+		return this.execAndParse(null, ['groups', '-v', groupname], {quiet:true})
+					.then(groups => {
+						if (groups.length == 0) {
+							return null
+						}
+						return this.execAndParseArray(null, ['group', '-o', groupname], {quiet:true})
+					})
+	}
+
 	async getUser(username: string) {
 		if (username.length > 0 && !isUserSlackGroup(username) && !isUserAKnownBot(username)) {
 			try {

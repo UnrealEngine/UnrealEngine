@@ -865,7 +865,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				}
 			}
 
-			if (this.options.approval) {
+			if (this.options.approval && !pending.action.flags.has('#filter_approved#')) {
 				const approval = this.options.approval
 
 				// shelve
@@ -887,6 +887,14 @@ class EdgeBotImpl extends PerforceStatefulBot {
 							shelfCl: pending.newCl
 						});
 				}
+			}
+			else if (pending.action.flags.has('#filter_blocked#')) {
+
+				const blockedMessage = [...pending.action.flags].filter(flag => flag.startsWith('#filter_reason_')).map(flag => flag.slice('#filter_reason_'.length))?.[0]
+										|| "Blocked by filter" 
+
+				// still notify as a 'failure' to trigger normal blockage mechanism
+				failure = { kind: 'Blocked', description: blockedMessage, details: blockedMessage }
 			}
 			else {
 				// no conflicts, try to submit
