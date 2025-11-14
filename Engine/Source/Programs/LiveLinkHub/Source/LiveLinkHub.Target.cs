@@ -65,7 +65,9 @@ public class LiveLinkHubTarget : TargetRules
 			"MediaIOFramework",
 			"MediaFrameworkUtilities",
 			"AjaMedia",
-			"BlackmagicMedia"
+			"BlackmagicMedia",
+
+			"TimedDataMonitor"
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)
