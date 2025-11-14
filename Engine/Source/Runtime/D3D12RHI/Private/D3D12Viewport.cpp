@@ -570,16 +570,16 @@ FD3D12Texture* FD3D12Viewport::GetBackBuffer_RHIThread(bool bWaitForLastPresent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Viewport::GetBackBuffer_RHIThread);
 
-#if CPUPROFILERTRACE_ENABLED
-	UE_TRACE_LOG_SCOPED_T(Cpu, GetBackBufferOnRhiThread, CpuChannel)
-		<< GetBackBufferOnRhiThread.BackBuffer(CurrentBackBufferIndex_RHIThread);
-#endif // CPUPROFILERTRACE_ENABLED
-
-	checkSlow(CurrentBackBuffer_RHIThread);
-
 	if (bWaitForLastPresent)
 	{
 		WaitForLastPresent();
+	}
+	
+	{
+#if CPUPROFILERTRACE_ENABLED
+		UE_TRACE_LOG_SCOPED_T(Cpu, GetBackBufferOnRhiThread, CpuChannel)
+		<< GetBackBufferOnRhiThread.BackBuffer(CurrentBackBufferIndex_RHIThread);
+#endif // CPUPROFILERTRACE_ENABLED
 	}
 
 	return CurrentBackBuffer_RHIThread->Texture;

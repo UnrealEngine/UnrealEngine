@@ -97,8 +97,6 @@ public:
 
 	FD3D12Texture* GetSDRBackBuffer_RHIThread(bool bWaitForLastPresent = true) const
 	{
-		checkSlow(CurrentBackBuffer_RHIThread);
-
 		if (bWaitForLastPresent)
 		{
 			WaitForLastPresent();
