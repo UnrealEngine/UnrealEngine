@@ -172,10 +172,6 @@ void VolumeShadeLightSamplesCS(
 		InterpolationWeights1.y = (2.0f - abs(SampleOffset101.x)) * (2.0f - abs(SampleOffset101.y)) * (2.0f - abs(SampleOffset101.z));
 		InterpolationWeights1.z = (2.0f - abs(SampleOffset011.x)) * (2.0f - abs(SampleOffset011.y)) * (2.0f - abs(SampleOffset011.z));
 		InterpolationWeights1.w = (2.0f - abs(SampleOffset111.x)) * (2.0f - abs(SampleOffset111.y)) * (2.0f - abs(SampleOffset111.z));
-
-		// Normalize weights
-		InterpolationWeights0 /= 8.0f;
-		InterpolationWeights1 /= 8.0f;
 #endif
 
 		float3 LightScattering = 0.0f;
