@@ -12,7 +12,6 @@ SLATE_IMPLEMENT_WIDGET(SImTableView)
 namespace SlateIM::Private
 {
 	const FName ExpanderColumnName = TEXT("Expander");
-	const FName BaseColumnName = TEXT("TableColumn");
 }
 
 
@@ -90,6 +89,11 @@ int32 FSlateIMTableRow::CountCellWidgetsUpToIndex(int32 Index) const
 	}
 
 	return CellCount;
+}
+
+int32 FSlateIMTableRow::FindColumnIndex(const FName& ColumnName) const
+{
+	return OwningTable ? OwningTable->FindColumnIndex(ColumnName) : INDEX_NONE;
 }
 
 TSharedRef<SWidget> FSlateIMTableRow::GetCellWidget(int32 CellIndex) const
@@ -207,7 +211,7 @@ TSharedRef<SWidget> SImTableRow::GenerateWidgetForColumn(const FName& ColumnName
 	}
 	else if (TableRow)
 	{
-		const int32 ColumnIndex = ColumnName.GetNumber();
+		const int32 ColumnIndex = TableRow->FindColumnIndex(ColumnName);
 		if (ColumnIndex == 0 && TableRow->ShouldDisplayExpander())
 		{
 			return SNew(SHorizontalBox)
@@ -310,22 +314,24 @@ float SImTableView::GetNumLiveWidgets() const
 	return CachedNumLiveWidgets;
 }
 
-void SImTableView::AddColumn(const FStringView& ColumnLabel, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData)
+void SImTableView::AddColumn(const FName& ColumnID, const FStringView& ColumnLabel, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData)
 {
 	// Only add columns that don't already exist
 	if (Header)
 	{
 		// TODO - Handle changes to SlotData after construction
-		const int32 MaxColumnIndex = Header->GetColumns().Num();
-		if (ColumnCount >= MaxColumnIndex)
+		const int32 ColumnIdx = Header->FindColumnIndex(ColumnID);
+		if (ColumnIdx == INDEX_NONE)
 		{
-			FName ColumnName = SlateIM::Private::BaseColumnName;
-			ColumnName.SetNumber(ColumnCount);
-
-			AddColumn_Internal(ColumnName, ColumnToolTip, SlotData, ColumnLabel);
+			AddColumn_Internal(ColumnID, ColumnToolTip, SlotData, ColumnLabel);
+		}
+		else if (ColumnIdx != ColumnCount)
+		{
+			Header->SwapColumns(ColumnIdx, ColumnCount);
+			RequestRebuild();
 		}
 	}
-	
+
 	++ColumnCount;
 }
 
@@ -361,12 +367,10 @@ void SImTableView::UpdateColumns()
 {
 	if (Header)
 	{
-		FName ColumnName = SlateIM::Private::BaseColumnName;
 		const int32 MaxColumnIndex = Header->GetColumns().Num();
-		for (int32 ColumnIndex = ColumnCount; ColumnIndex < MaxColumnIndex; ++ColumnIndex)
+		if (ColumnCount < MaxColumnIndex)
 		{
-			ColumnName.SetNumber(ColumnIndex);
-			Header->RemoveColumn(ColumnName);
+			Header->RemoveColumns(ColumnCount, MaxColumnIndex - ColumnCount);
 		}
 	}
 }
@@ -413,6 +417,16 @@ void SImTableView::GatherChildren(TSharedRef<FSlateIMTableRow> Row, TArray<TShar
 int32 SImTableView::GetRowLinearizedIndex(const TSharedRef<FSlateIMTableRow>& Row) const
 {
 	return LinearizedItems.IndexOfByKey(Row);
+}
+
+bool SImTableView::IsSameColumnCount(const TSharedRef<FSlateIMTableRow>& Row) const
+{
+	return Row->GetColumnCount() == ColumnCount;
+}
+
+int32 SImTableView::FindColumnIndex(const FName& ColumnName) const
+{
+	return Header ? Header->FindColumnIndex(ColumnName) : INDEX_NONE;
 }
 
 void SImTableView::AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData, const FStringView& ColumnLabel)

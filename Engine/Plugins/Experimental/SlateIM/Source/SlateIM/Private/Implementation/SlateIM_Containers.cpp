@@ -239,6 +239,10 @@ namespace SlateIM
 					TableRow = MakeShared<FSlateIMTableRow>();
 					Scope.UpdateWidget(TableRow);
 				}
+				else if (Table && !Table->IsSameColumnCount(TableRow.ToSharedRef()))
+				{
+					Scope.UpdateWidget(TableRow);
+				}
 			}
 
 			FSlateIMManager::Get().PushContainer(FContainerNode(TableRow));
@@ -309,7 +313,7 @@ namespace SlateIM
 		}
 	}
 
-	void AddTableColumn(const FStringView& ColumnLabel)
+	void AddTableColumn(const FName& ColumnID, const FStringView& ColumnLabel)
 	{
 		if (TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>())
 		{
@@ -317,7 +321,7 @@ namespace SlateIM
 			const FSlateIMSlotData SlotData = FSlateIMManager::Get().GetCurrentAlignmentData(Defaults::Padding, HAlign_Fill, VAlign_Fill, bAutoSize
 				, Defaults::MinWidth, Defaults::MinHeight, Defaults::MaxWidth, Defaults::MaxHeight);
 			
-			Table->AddColumn(ColumnLabel, FSlateIMManager::Get().GetCurrentRoot().CurrentToolTip, SlotData);
+			Table->AddColumn(ColumnID, ColumnLabel, FSlateIMManager::Get().GetCurrentRoot().CurrentToolTip, SlotData);
 			
 			FSlateIMManager::Get().GetMutableCurrentRoot().CurrentToolTip.Empty();
 			FSlateIMManager::Get().ResetAlignmentData();

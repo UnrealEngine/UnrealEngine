@@ -576,10 +576,10 @@ void FSlateIMTestWidget::DrawTables()
 			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::MaxHeight(200.f);
 			SlateIM::BeginTable();
-			SlateIM::AddTableColumn(TEXT("Item"));
+			SlateIM::AddTableColumn(TEXT("Item"), TEXT("Item"));
 			SlateIM::HAlign(HAlign_Center);
 			SlateIM::InitialTableColumnWidth(80.f);
-			SlateIM::AddTableColumn(TEXT("Button"));
+			SlateIM::AddTableColumn(TEXT("Button"), TEXT("Button"));
 			for (int32 i = 0; i < NumTableItems; ++i)
 			{
 				if (SlateIM::NextTableCell())
@@ -614,8 +614,8 @@ void FSlateIMTestWidget::DrawTables()
 			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::VAlign(VAlign_Fill);
 			SlateIM::BeginTable(nullptr, TableRowStyle);
-			SlateIM::AddTableColumn(TEXT("Name"));
-			SlateIM::AddTableColumn(TEXT("Type"));
+			SlateIM::AddTableColumn(TEXT("Name"), TEXT("Name"));
+			SlateIM::AddTableColumn(TEXT("Type"), TEXT("Type"));
 			{
 				if (SlateIM::NextTableCell())
 				{
@@ -781,7 +781,7 @@ void FSlateIMTestWidget::DrawTables()
 			SlateIM::Fill();
 			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::BeginTable();
-			SlateIM::AddTableColumn(TEXT("Column"));
+			SlateIM::AddTableColumn(TEXT("Column"), TEXT("Column"));
 
 			if (SlateIM::NextTableCell())
 			{
@@ -806,6 +806,64 @@ void FSlateIMTestWidget::DrawTables()
 					}
 				}
 				SlateIM::EndTableRowChildren();
+			}
+			SlateIM::EndTable();
+		}
+
+		// Dynamic add/remove rows and columns
+		{
+			constexpr int32 MaxColumnCount = 10;
+			static TStaticArray<bool, MaxColumnCount> Columns = {true};
+			constexpr int32 MaxRowCount = 10;
+			static TStaticArray<bool, MaxRowCount> Rows = {true};
+
+			auto GetColumnName = [] (const int32 Idx) { return FString().AppendChar('A' + Idx); };
+			auto GetRowName = [] (const int32 Idx) { return FString::FromInt(Idx); };
+
+			SlateIM::BeginHorizontalStack();
+			SlateIM::Text(TEXT("Columns:"));
+			for (int32 i = 0; i < Columns.Num(); ++i)
+			{
+				SlateIM::CheckBox(GetColumnName(i), Columns[i]);
+			}
+			SlateIM::EndHorizontalStack();
+
+			SlateIM::BeginHorizontalStack();
+			SlateIM::Text(TEXT("Rows:"));
+			for (int32 i = 0; i < Rows.Num(); ++i)
+			{
+				SlateIM::CheckBox(GetRowName(i), Rows[i]);
+			}
+			SlateIM::EndHorizontalStack();
+
+			SlateIM::MinHeight(200.f);
+			SlateIM::MaxHeight(200.f);
+			SlateIM::Fill();
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::VAlign(VAlign_Fill);
+			SlateIM::BeginTable();
+			for (int32 i = 0; i < Columns.Num(); ++i)
+			{
+				if (Columns[i])
+				{
+					SlateIM::AddTableColumn(FName(GetColumnName(i)), GetColumnName(i));
+				}
+			}
+			for (int32 i = 0; i < Rows.Num(); ++i)
+			{
+				if (Rows[i])
+				{
+					for (int32 j = 0; j < Columns.Num(); ++j)
+					{
+						if (Columns[j])
+						{
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::Text(FString::Printf(TEXT("%s%s"), *GetColumnName(j), *GetRowName(i)));
+							}
+						}
+					}
+				}
 			}
 			SlateIM::EndTable();
 		}
@@ -1172,10 +1230,10 @@ void FSlateStyleBrowser::DrawWindow(float DeltaTime)
 	SlateIM::VAlign(VAlign_Fill);
 	SlateIM::Fill();
 	SlateIM::BeginTable();
-	SlateIM::AddTableColumn(TEXT("Name"));
-	SlateIM::AddTableColumn(TEXT("Preview"));
+	SlateIM::AddTableColumn(TEXT("Name"), TEXT("Name"));
+	SlateIM::AddTableColumn(TEXT("Preview"), TEXT("Preview"));
 	SlateIM::InitialTableColumnWidth(80.f);
-	SlateIM::AddTableColumn();
+	SlateIM::AddTableColumn(TEXT("Button"), TEXT("Button"));
 
 	const auto& Style = static_cast<const SlateIM::Private::FExposedSlateStyle&>(FAppStyle::Get());
 	const FString LowerCaseSearchString = SearchString.ToLower();
@@ -1464,8 +1522,8 @@ void FSlateStyleBrowser::DrawWindow(float DeltaTime)
 						SlateIM::VAlign(VAlign_Top);
 						SlateIM::Fill();
 						SlateIM::BeginTable(WidgetStyle.Value);
-						SlateIM::AddTableColumn(TEXT("Column 1"));
-						SlateIM::AddTableColumn(TEXT("Column 2"));
+						SlateIM::AddTableColumn(TEXT("Column 1"), TEXT("Column 1"));
+						SlateIM::AddTableColumn(TEXT("Column 2"), TEXT("Column 2"));
 						SlateIM::NextTableCell();
 						SlateIM::Text(TEXT("Cell 1"));
 						SlateIM::NextTableCell();

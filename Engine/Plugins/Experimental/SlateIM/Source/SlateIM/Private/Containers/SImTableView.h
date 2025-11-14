@@ -27,6 +27,7 @@ public:
 	void GetChildRows(TArray<TSharedRef<FSlateIMTableRow>>& OutRows) const;
 
 	int32 CountCellWidgetsUpToIndex(int32 Index) const;
+	int32 FindColumnIndex(const FName& ColumnName) const;
 
 	TSharedRef<SWidget> GetCellWidget(int32 CellIndex) const;
 
@@ -81,7 +82,7 @@ public:
 	
 	virtual float GetNumLiveWidgets() const override;
 
-	void AddColumn(const FStringView& ColumnLabel, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
+	void AddColumn(const FName& ColumnID, const FStringView& ColumnLabel, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
 
 	void BeginTableUpdates();
 	void EndTableUpdates();
@@ -105,6 +106,9 @@ public:
 	TSharedPtr<FSlateIMTableRow> GetRow(int32 Index) { return TableRows.IsValidIndex(Index) ? TableRows[Index].ToSharedPtr() : nullptr; }
 
 	int32 GetRowLinearizedIndex(const TSharedRef<FSlateIMTableRow>& Row) const;
+
+	bool IsSameColumnCount(const TSharedRef<FSlateIMTableRow>& Row) const;
+	int32 FindColumnIndex(const FName& ColumnName) const;
 
 private:
 	void AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData, const FStringView& ColumnLabel = FStringView());

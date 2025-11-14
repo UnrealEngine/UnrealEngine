@@ -190,13 +190,14 @@ namespace SlateIM
 	SLATEIM_API void EndTable();
 
 	/**
-	 * Add a column to a label. Call this before adding any content to the table.
+	 * Add a column with a label. Call this before adding any content to the table.
 	 * 
+	 * @param ColumnID The name to use as ID for the column
 	 * @param ColumnLabel (optional) The text label to display in the header for this column
 	 *
 	 * @note Table columns support SetToolTip, HAlign, and VAlign. See FixedTableColumnWidth() and InitialTableColumnWidth() for size options.
 	 */
-	SLATEIM_API void AddTableColumn(const FStringView& ColumnLabel = FStringView());
+	SLATEIM_API void AddTableColumn(const FName& ColumnID, const FStringView& ColumnLabel = FStringView());
 
 	/**
 	 * Set the column to a fixed width, not resizable by users. Call this before calling AddTableColumn().

@@ -27,6 +27,7 @@ namespace SlateIM
 
 	void FRootNode::SetDataHash(FXxHash64 InDataHash)
 	{
+		UE_LOG(LogSlateIM, Verbose, TEXT("SetDataHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]"), CurrentWidgetIndex, WidgetTreeDataHash.Num());
 		if (WidgetTreeDataHash.Num() <= CurrentWidgetIndex)
 		{
 			WidgetTreeDataHash.Emplace(FXxHash64(), InDataHash);

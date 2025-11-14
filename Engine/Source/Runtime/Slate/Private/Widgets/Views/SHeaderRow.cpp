@@ -597,6 +597,19 @@ const TIndirectArray<SHeaderRow::FColumn>& SHeaderRow::GetColumns() const
 	return Columns;
 }
 
+int32 SHeaderRow::FindColumnIndex(const FName& InColumnId) const
+{
+	for (int32 iColumn = 0; iColumn < Columns.Num(); iColumn++ )
+	{
+		const FColumn& Column = Columns[iColumn];
+		if (Column.ColumnId == InColumnId)
+		{
+			return iColumn;
+		}
+	}
+	return INDEX_NONE;
+}
+
 void SHeaderRow::AddColumn( const FColumn::FArguments& NewColumnArgs )
 {
 	SHeaderRow::FColumn* NewColumn = new SHeaderRow::FColumn( NewColumnArgs );
@@ -646,6 +659,25 @@ void SHeaderRow::RemoveColumn( const FName& InColumnId )
 
 	ColumnsChanged.Broadcast( SharedThis( this ) );
 	RegenerateWidgets();
+}
+
+void SHeaderRow::RemoveColumns(const int32 StartIdx, const int32 Count)
+{
+	Columns.RemoveAt(StartIdx, Count);
+
+	ColumnsChanged.Broadcast( SharedThis( this ) );
+	RegenerateWidgets();
+}
+
+void SHeaderRow::SwapColumns(const int32 FirstColumnIdx, const int32 SecondColumnIdx)
+{
+	if (Columns.IsValidIndex(FirstColumnIdx) && Columns.IsValidIndex(SecondColumnIdx) && FirstColumnIdx != SecondColumnIdx)
+	{
+		Columns.Swap(FirstColumnIdx, SecondColumnIdx);
+
+		ColumnsChanged.Broadcast( SharedThis( this ) );
+		RegenerateWidgets();
+	}
 }
 
 void SHeaderRow::RefreshColumns()
