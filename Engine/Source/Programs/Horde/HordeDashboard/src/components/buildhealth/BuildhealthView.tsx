@@ -12,13 +12,13 @@ import { TopNav } from "../TopNav";
 import { StepOutcomeView } from "../buildhealth/stepoutcome/StepOutcome";
 import { BuildHealthDataHandler, DataHandlerRefreshRequest, EMPTY_REFRESH_REQUEST, expandRefreshRequest } from "./BuildHealthDataHandler";
 import { KEY_SEPARATOR, LabelRefData, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
-import { ALL_STATES_TUPLE_LIST, BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthUIOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan, toNavigationQuery, upgradeBuildHealthQueryParams } from "./BuildHealthOptions";
+import { ALL_JOB_START_METHODS_LIST, ALL_STATES_TUPLE_LIST, BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthUIOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, MANUAL_START_METHOD, parseBuildHealthQueryParams, SCHEDULED_START_METHOD, TimeSpan, toNavigationQuery, upgradeBuildHealthQueryParams } from "./BuildHealthOptions";
 import { decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
 import { runInAction } from "mobx";
 import { BuildHealthOptionsController, StreamDescriptor, TemplateDescriptor } from "./BuildHealthOptionsController";
 import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
-import { StepOutcomeDataHandler } from "./stepoutcome/StepOutcomeDataHandler";
+import { StepOutcomeDataHandler, StepOutcomeFilters } from "./stepoutcome/StepOutcomeDataHandler";
 
 // #region -- Dropdown Components --
 
@@ -973,6 +973,94 @@ const StateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpti
     );
 });
 
+const StartDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+    let selectedJobStartKeys: string[] = Object.keys(buildHealthOptions.state.enabledJobStartMethods);
+
+    // #region -- Data Memos --
+
+    const items = useMemo<BuildHealthOptionData[]>(() =>
+        ALL_JOB_START_METHODS_LIST.map((entry) => ({
+            id: entry,
+            text: entry,
+            group: "Job Start Methods"
+        })),
+        []
+    );
+
+    const dropdownOptions = useMemo<IDropdownOption<BuildHealthOptionData>[]>(() =>
+        items.map(item => ({
+            key: item.id,
+            text: item.text,
+            data: item,
+            group: item.group
+        })),
+        [items]
+    );
+
+    // #endregion
+
+    // #region -- Callbacks --
+
+    const handleChange = useCallback(
+        (option?: IDropdownOption<BuildHealthOptionData>) => {
+            if (!option) return;
+
+            const invocationKey = option.key as string;
+            const invocationName = option.text;
+            const isSelected = !!option.selected;
+
+            buildHealthOptions
+                .getTransactionSession()
+                .toggleJobStartMethod(invocationKey, invocationName, isSelected);
+        },
+        [buildHealthOptions]
+    );
+
+    const handleSelectAll = useCallback(
+        (
+            option?: IDropdownOption<BuildHealthOptionData>,
+            optionSelectAllContext?: IDropdownOption<BuildHealthOptionData>[]
+        ) => {
+            if (!option) return;
+
+            const isSelected = !!option.selected;
+            const invocationkeys = optionSelectAllContext === undefined ? dropdownOptions.map(x => x.key as string) : optionSelectAllContext.map(x => x.key as string);
+
+            buildHealthOptions
+                .getTransactionSession()
+                .toggleAllJobStartMethods(invocationkeys, isSelected);
+        },
+        [buildHealthOptions, dropdownOptions]
+    );
+
+    // #endregion
+
+    // Dropdown params
+    const startDropdownParams: BuildHealthOptionList = {
+        label: "Select Job Start Methods(s)",
+        items: items,
+        toolTip: "Select an option from the dropdown."
+    };
+
+    return startDropdownParams.items.length > 0 && (
+        <Stack id={`start_dropdown`}>
+            <Label>Job Start(s)</Label>
+            <Stack horizontal tokens={{ childrenGap: 8 }} verticalAlign="end">
+                <MultiListParameter
+                    handler={handler}
+                    buildHealthOptions={buildHealthOptions}
+                    param={startDropdownParams}
+                    selectedKeys={selectedJobStartKeys}
+                    request={EMPTY_REFRESH_REQUEST}
+                    onChange={handleChange}
+                    enabledSelectAll={true}
+                    onSelectAll={handleSelectAll}
+                />
+            </Stack>
+        </Stack>
+    );
+});
+
 // #endregion -- Option Specific Dropdown Components --
 
 // #endregion -- Dropdown Components --
@@ -1014,6 +1102,7 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
 const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions }) {
     const { hordeClasses, modeColors } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
+    const [includeCancelledJobs, setIncludeCancelledJobs] = useState(() => buildHealthOptions.state.includeCancelledJobs)
     const [includePreflight, setIncludePreflight] = useState(() => buildHealthOptions.state.includePreflight)
     const [linkedSelectionMode, setLinkedSelectionMode] = useState(() => buildHealthOptions.uiState.linkedSelectionModeEnabled)
 
@@ -1032,6 +1121,12 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         buildHealthOptions.getTransactionSession().setJobHistoryTimeSpan(select);
         buildHealthOptions.commitTransactionSession();
     };
+
+    const updateIncludeCancelledJobs = (isChecked) => {
+        setIncludeCancelledJobs(isChecked);
+        buildHealthOptions.getTransactionSession().setIncludeCancelledJobs(isChecked);
+        buildHealthOptions.commitTransactionSession();
+    }
 
     const updateIncludePreflight = (isChecked) => {
         setIncludePreflight(isChecked);
@@ -1061,6 +1156,10 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     useEffect(() => {
         setTimeSpanKey(buildHealthOptions.state.jobHistoryTimeSpan.key);
     }, [buildHealthOptions.state.jobHistoryTimeSpan.key]);
+
+    useEffect(() => {
+        setIncludeCancelledJobs(buildHealthOptions.state.includeCancelledJobs);
+    }, [buildHealthOptions.state.includeCancelledJobs]);
 
     useEffect(() => {
         setIncludePreflight(buildHealthOptions.state.includePreflight);
@@ -1105,6 +1204,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         <LabelDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <StateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                        <StartDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <TooltipHost content={
                             <Stack style={{ maxWidth: 300 }}>
                                 <Stack>
@@ -1222,6 +1322,23 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                             onChange={(_, isChecked) => updateIncludePreflight(!!isChecked)}
                         />
                     </TooltipHost>
+                    <TooltipHost content={
+                        <div style={{ maxWidth: 300 }}>
+                            <div>
+                                Include cancelled jobs in the job history results, or not.
+                            </div>
+                        </div>
+                    }
+                        calloutProps={{
+                            directionalHint: DirectionalHint.rightCenter
+                        }}
+                    >
+                        <Checkbox
+                            label="Include Cancelled Jobs"
+                            checked={includeCancelledJobs}
+                            onChange={(_, isChecked) => updateIncludeCancelledJobs(!!isChecked)}
+                        />
+                    </TooltipHost>
                 </Stack>
                 <Stack
                     styles={{
@@ -1253,22 +1370,26 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [buildHealthState.startDate, buildHealthState.endDate]);
 
-    const filter = useMemo(() => ({
+    const filter: StepOutcomeFilters = useMemo(() => ({
         streams: buildHealthState.stepOutcomeEnabledStreamKeys,
         jobs: buildHealthState.stepOutcomeEnabledJobKeys,
         steps: buildHealthState.stepOutcomeEnabledStepKeys,
         labels: buildHealthState.stepOutcomeEnabledLabelKeys,
         jobHistorySpan,
         includePreflights: buildHealthState.includePreflight,
-        debugMode: buildHealthState.debugMode
+        includeCancelledJobs: buildHealthState.includeCancelledJobs,
+        debugMode: buildHealthState.debugMode,
+        jobStartFilter: { supportsManualStarts: buildHealthState.stepOutcomeEnabledJobStartMethods.includes(MANUAL_START_METHOD), supportsScheduledStarts: buildHealthState.stepOutcomeEnabledJobStartMethods.includes(SCHEDULED_START_METHOD) }
     }),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [
             buildHealthState.stepOutcomeEnabledStreamKeys,
             buildHealthState.stepOutcomeEnabledJobKeys,
             buildHealthState.stepOutcomeEnabledStepKeys,
+            buildHealthState.stepOutcomeEnabledJobStartMethods,
             jobHistorySpan,
-            buildHealthState.includePreflight
+            buildHealthState.includePreflight,
+            buildHealthState.includeCancelledJobs
         ]);
 
     const uiOptions = useMemo(() => ({

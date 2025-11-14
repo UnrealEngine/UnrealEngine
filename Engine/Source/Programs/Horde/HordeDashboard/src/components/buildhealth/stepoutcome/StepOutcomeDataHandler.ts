@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, GetJobStepRefResponse, IssueQuery, JobStepOutcome, JobStepState, JobStreamQuery, LabelState } from "horde/backend/Api";
+import { GetJobResponse, GetJobStepRefResponse, IssueQuery, JobState, JobStepOutcome, JobStepState, JobStreamQuery, LabelState } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
 import { GetJobStepRefResponseWrapper, GetStepResponseWrapper, JobResponseData, LabelOutcomeTableEntry, StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
@@ -88,6 +88,14 @@ export interface StepOutcomeViewOptions {
 }
 
 /**
+ * Data structure that controls the job start filter for the StepOutcome
+ */
+export interface StepOutcomeJobStartFilter {
+    supportsScheduledStarts: boolean;
+    supportsManualStarts: boolean;
+}
+
+/**
  * Data structure that controls the filtering & queries of the Data Handler.
  * @todo UE-309726 - This data structure can be simplified to reduce duplication, and reduce the need for the internal container to decode.
  */
@@ -97,8 +105,10 @@ export interface StepOutcomeFilters {
     jobs?: string[];
     steps?: string[];
     labels?: string[];
+    jobStartFilter?: StepOutcomeJobStartFilter;
     maxJobCount?: number;
     includePreflights: boolean;
+    includeCancelledJobs: boolean;
     debugMode: boolean;
 }
 
@@ -191,6 +201,26 @@ export class StepOutcomeDataHandler extends PollBase {
                 // Filter preflights as appropriate
                 if (!this.activeFilter.includePreflights && (jobResponse.preflightChange || jobResponse.preflightDescription)) {
                     continue;
+                }
+
+                // Filter cancelled jobs as appropriate
+                if (!this.activeFilter.includeCancelledJobs && (jobResponse.abortedByUserInfo !== null)) {
+                    continue;
+                }
+
+                // Filter for job start method
+                if (this.activeFilter.jobStartFilter) {
+                    const { supportsManualStarts, supportsScheduledStarts } = this.activeFilter.jobStartFilter;
+
+                    const isManual = jobResponse.startedByUserInfo !== null;
+                    const isScheduled = !isManual;
+
+                    if (
+                        (!supportsManualStarts && isManual) ||
+                        (!supportsScheduledStarts && isScheduled)
+                    ) {
+                        continue;
+                    }
                 }
 
                 const batchResponses = jobResponse.batches ?? [];

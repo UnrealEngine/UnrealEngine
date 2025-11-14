@@ -75,6 +75,12 @@ export interface IBuildHealthOptionWriter {
     produceReceiptDiff(): BuildHealthOptionStateDiff;
 
     /**
+     * Sets whether to filter out cancelled jobs, or not.
+     * @param includeCancelledJobs True to include cancelled jobs, false otherwise.
+     */
+    setIncludeCancelledJobs(includeCancelledJobs: boolean): void;
+
+    /**
      * Sets whether to filter out preflight jobs, or not.
      * @param includePreflight True to include preflight job instances, false otherwise.
      */
@@ -203,6 +209,7 @@ export interface IBuildHealthOptionWriter {
 
     /**
      * Toggles all provided states.
+     * @param states List of states to enable.
      * @param enabled True to enable, false otherwise.
      */
     toggleAllStates(states: string[], enabled: boolean): void;
@@ -214,6 +221,21 @@ export interface IBuildHealthOptionWriter {
      * @param enabled Whether it's enabled or not.
      */
     toggleState(id: string, state: string, enabled: boolean): void;
+
+    /**
+     * Toggles all provided methods.
+     * @param methods List of methods to enable.
+     * @param enabled True to enable, false otherwise.
+     */
+    toggleAllJobStartMethods(methods: string[], enabled: boolean): void;
+
+    /**
+     * Toggles the state of the job start method.
+     * @param id The id of the start method to toggle.
+     * @param method The name of the start method.
+     * @param enabled Whether it's enabled or not.
+     */
+    toggleJobStartMethod(id: string, method: string, enabled: boolean): void;
 
     /**
      * Clears all currently selected options.
@@ -255,6 +277,11 @@ export interface IBuildHealthOptionWriter {
      * Clear all the states tracked by the options.
      */
     clearStates(): void;
+
+    /**
+     * Clear all the job start methods tracked by the options.
+     */
+    clearJobStartMethods(): void;
 }
 
 export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
@@ -288,6 +315,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         });
         this.clearStreams(true);
         this.clearStates();
+        this.clearJobStartMethods();
     }
 
     /**
@@ -449,6 +477,18 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      * @inheritdoc
      */
     @action
+    toggleJobStartMethod(id: string, method: string, enabled: boolean): void {
+        if (enabled) {
+            this.state.enabledJobStartMethods[id] = method;
+        } else {
+            delete this.state.enabledJobStartMethods[id];
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
     toggleAllSteps(streamId: string, templateId: string, stepNames: string[], enabled: boolean, cascadeLinkedAction: boolean = true) {
         for (let idx: number = 0; idx < stepNames.length; ++idx) {
             let stepName = stepNames[idx];
@@ -494,8 +534,27 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      * @inheritdoc
      */
     @action
+    toggleAllJobStartMethods(methods: string[], enabled: boolean) {
+        for (let idx: number = 0; idx < methods.length; ++idx) {
+            this.toggleJobStartMethod(methods[idx], methods[idx], enabled);
+        }
+    }
+
+
+    /**
+     * @inheritdoc
+     */
+    @action
     setJobHistoryTimeSpan(time: TimeSpan) {
         this.state.jobHistoryTimeSpan = time;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
+    setIncludeCancelledJobs(includeCancelledJobs: boolean) {
+        this.state.includeCancelledJobs = includeCancelledJobs;
     }
 
     /**
@@ -587,6 +646,15 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
     clearStates() {
         Object.keys(this.state.enabledStates).forEach(key => {
             delete this.state.enabledStates[key];
+        });
+    }
+
+    /**
+     * @inheritdoc
+     */
+    clearJobStartMethods() {
+        Object.keys(this.state.enabledJobStartMethods).forEach(key => {
+            delete this.state.enabledJobStartMethods[key];
         });
     }
 
@@ -682,7 +750,7 @@ export class BuildHealthOptionsController {
 
     optionsChangeVersion = 0;
     uiOptionsChangeVersion = 0;
-    querySchemaVersion: number = 4;
+    querySchemaVersion: number = 5;
 
     // #endregion -- Public Members --
 
@@ -798,6 +866,7 @@ export class BuildHealthOptionsController {
             this.state.stepOutcomeEnabledLabelKeys = Object.keys(this.state.enabledLabels);
             this.state.stepOutcomeEnabledStepKeys = Object.keys(this.state.enabledSteps);
             this.state.stepOutcomeEnabledsStates = Object.keys(this.state.enabledStates);
+            this.state.stepOutcomeEnabledJobStartMethods = Object.keys(this.state.enabledJobStartMethods);
             this.state.startDate = new Date(new Date().valueOf() - (this.state.jobHistoryTimeSpan.minutes * 60000));
             this.state.endDate = new Date();
 

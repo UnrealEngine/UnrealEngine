@@ -10,6 +10,7 @@ import { getCellAccents, getCellClasses, getCellStyle, getColorRecords, Incremen
 import { getHordeTheme } from "horde/styles/theme";
 import { observer } from "mobx-react-lite";
 import { isTerminalState, toLocalISOString } from "./StepOutcomeUtilities";
+import { encodeStepNameFromStrings } from "../BuildHealthUtilities";
 
 // #region -- Styles --
 
@@ -620,7 +621,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
                         // UE-324856 - This is a temporary fix until the horde server is fixed.
                         const original = new Date(entry.changeDate!);
-                        const corrected = new Date(original.getTime() - 4 * 60 * 60 * 1000);
                         div.text(""),
                             div.style("cursor", "pointer")
                                 .style("background-color", getCellStyle(entry).bgColor)
@@ -635,8 +635,8 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                     tooltipContent.appendChild(changeDiv);
 
                                     const dateDiv = document.createElement("div");
-                                    dateDiv.innerHTML = `<strong>Date:</strong><p class="${tooltipClasses.tooltipLine}">(UTC) ${corrected.toISOString() ?? "-"}</p>`;
-                                    dateDiv.innerHTML += `<p class="${tooltipClasses.tooltipLineWithBorder}">(Local) ${toLocalISOString(corrected) ?? "-"}</p>`
+                                    dateDiv.innerHTML = `<strong>Date:</strong><p class="${tooltipClasses.tooltipLine}">(UTC) ${original.toISOString() ?? "-"}</p>`;
+                                    dateDiv.innerHTML += `<p class="${tooltipClasses.tooltipLineWithBorder}">(Local) ${toLocalISOString(original) ?? "-"}</p>`
                                     tooltipContent.appendChild(dateDiv);
 
                                     if (isStepOutcome(entry)) {
@@ -737,10 +737,10 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             const tr = d3.select(this);
 
             const cellsRaw = stepOutcomeTable.getStepOutputTableEntries(encodeStepNameFromStepNameHeader(rowData));
-            const cells = cellsRaw ? [...cellsRaw] : [];
+            const cells: TableEntry[] = cellsRaw ? [...cellsRaw] : [];
 
             const dataCells = tr.selectAll("td.step-outcome-data")
-                .data(cells)
+                .data(cells, (d : TableEntry, i) => isSummary(d) ? `%summary-${i}`: `${d?.jobId}-${d?.id}`)
                 .join("td")
                 .attr("class", "step-outcome-data");
 

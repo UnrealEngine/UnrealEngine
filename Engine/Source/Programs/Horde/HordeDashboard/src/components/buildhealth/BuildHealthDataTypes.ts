@@ -9,9 +9,11 @@ export const TEMPLATES_URL_PARAM_NAME: string = "templates";
 export const LABELS_URL_PARAM_NAME: string = "labels";
 export const STEPS_URL_PARAM_NAME: string = "stepNames";
 export const STATES_URL_PARAM_NAME: string = "states";
+export const JOB_STARTS_URL_PARAM_NAME: string = "jobStarts";
 export const PARAMETER_KEY_PREFIX: string = "parameter_key";
 export const TIME_SPAN_URL_PARAM: string = "lastTimeRange";
 export const INCLUDE_PREFLIGHT_PARAM: string = "includePreflight";
+export const INCLUDE_CANCELLED_PARAM: string = "includeCancelled";
 export const DEBUG_MODE_PARAM: string = "debugMode";
 export const KEY_SEPARATOR: string = "::";
 
@@ -21,6 +23,7 @@ export const UI_DATE_ANCHORS_PARAM: string = "dateAnchors";
 export const LABELS_URL_PARAM_ALL_LABELS: string = "labels_AllKnownValues";
 export const STEPS_URL_PARAM_ALL_STEPS: string = "stepNames_AllKnownValues";
 export const STATES_URL_PARAM_ALL_STATES: string = "stateNames_AllKnownValues";
+export const JOB_START_URL_PARAM_ALL_NAMES: string = "jobStart_akv";
 
 /**
  * Convenience type to fold in extra metadata relevant for the Template. 

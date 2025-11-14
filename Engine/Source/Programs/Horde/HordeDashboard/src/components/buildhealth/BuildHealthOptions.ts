@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { makeObservable, observable, runInAction } from "mobx";
-import { DEBUG_MODE_PARAM, INCLUDE_PREFLIGHT_PARAM, LABELS_URL_PARAM_ALL_LABELS, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM, UI_DATE_ANCHORS_PARAM, UI_SUMMARY_WARNING_AS_ERROR_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { DEBUG_MODE_PARAM, INCLUDE_CANCELLED_PARAM, INCLUDE_PREFLIGHT_PARAM, JOB_START_URL_PARAM_ALL_NAMES, JOB_STARTS_URL_PARAM_NAME, LABELS_URL_PARAM_ALL_LABELS, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM, UI_DATE_ANCHORS_PARAM, UI_SUMMARY_WARNING_AS_ERROR_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeLabelKeyFromStrings, encodeStateKeyFromString, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
@@ -36,8 +36,10 @@ type BuildHealthQueryParams = {
     labels: string[];
     stepNames: string[];
     stateNames: string[];
+    jobStartNames: string[];
     timeSpanKey: string;
     includePreflight: boolean;
+    includeCancelledJobs: boolean;
     debugMode: boolean;
     querySchemaVersion: number;
 };
@@ -127,11 +129,13 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, uiOptio
     let labels: string = "";
     let steps: string = "";
     let states: string = "";
+    let jobStarts: string = "";
 
     projects = Object.keys(optionsState.enabledProjects).join(",");
     streams = optionsState.stepOutcomeEnabledStreamKeys.join(",");
     const lastTimeRange = optionsState.jobHistoryTimeSpan.key.toString();
     const includePreflight = optionsState.includePreflight;
+    const includeCancelledJobs = optionsState.includeCancelledJobs;
 
     // Job & Steps 
     if (querySchemaVersion === 1) {
@@ -181,14 +185,21 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, uiOptio
             });
     }
 
+    // Job Starts
+    if (querySchemaVersion >= 5) {
+        jobStarts = optionsState.stepOutcomeEnabledJobStartMethods.length === ALL_JOB_START_METHODS_LIST.length ? JOB_START_URL_PARAM_ALL_NAMES : optionsState.stepOutcomeEnabledJobStartMethods.join(",");
+    }
+
     params.set(PROJECTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(projects));
     params.set(STREAMS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(streams));
     params.set(TEMPLATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobs));
     params.set(LABELS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(labels));
     params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
     params.set(STATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(states));
+    params.set(JOB_STARTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobStarts));
     params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
     params.set(INCLUDE_PREFLIGHT_PARAM, String(includePreflight));
+    params.set(INCLUDE_CANCELLED_PARAM, String(includeCancelledJobs));
     params.set(QUERY_SCHEMA_PARAM_NAME, querySchemaVersion.toString());
 
     // Handle UI Option State
@@ -237,6 +248,7 @@ export function parseBuildHealthQueryParams(location: Location): { buildHealthQu
     let labels: string[] = [];
     let stepNames: string[] = [];
     let stateNames: string[] = [];
+    let jobStartNames: string[] = [];
 
     const getList = (key: string) => {
         const raw = searchParams.get(key);
@@ -307,6 +319,12 @@ export function parseBuildHealthQueryParams(location: Location): { buildHealthQu
         }
     }
 
+    // Job Starts
+    if (querySchemaVersion >= 5) {
+        jobStartNames = getList(JOB_STARTS_URL_PARAM_NAME);
+    }
+
+    // Time Spans
     let timeSpanKey: string = (() => {
         const raw = searchParams.get(TIME_SPAN_URL_PARAM);
         return raw ? LZString.decompressFromEncodedURIComponent(raw) ?? "" : "";
@@ -316,7 +334,9 @@ export function parseBuildHealthQueryParams(location: Location): { buildHealthQu
         timeSpanKey = DEFAULT_JOB_HISTORY_TIME_SPAN.key;
     }
 
+    // Toggle Query Params
     const includePreflight = getBoolParam(INCLUDE_PREFLIGHT_PARAM);
+    const includeCancelledJobs = getBoolParam(INCLUDE_CANCELLED_PARAM);
 
     // UI params
     const uiWarningsAsErrors = getBoolParam(UI_SUMMARY_WARNING_AS_ERROR_PARAM);
@@ -326,7 +346,7 @@ export function parseBuildHealthQueryParams(location: Location): { buildHealthQu
     const debugMode = getBoolParam(DEBUG_MODE_PARAM);
 
     return {
-        buildHealthQueryParams: { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, timeSpanKey, includePreflight, debugMode, querySchemaVersion },
+        buildHealthQueryParams: { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, jobStartNames, timeSpanKey, includePreflight, includeCancelledJobs, debugMode, querySchemaVersion },
         buildHealthUIParams: { showDateAnchor: uiDateAnchors, summaryWarningAsErrors: uiWarningsAsErrors }
     };
 }
@@ -372,6 +392,11 @@ export function upgradeBuildHealthQueryParams(params: BuildHealthQueryParams, cu
         clonedParams.stateNames.push(encodeStateKeyFromString(-1, STATES_URL_PARAM_ALL_STATES));
     }
 
+    // We must add in the job start names as no such filter existed before
+    if (clonedParams.querySchemaVersion < 5 && currentSchemaVersion >= 5) {
+        clonedParams.jobStartNames.push(...ALL_JOB_START_METHODS_LIST);
+    }
+
     return clonedParams;
 }
 
@@ -400,13 +425,17 @@ export async function loadBuildHealthOptionsFromParams(
         optionsWriter.setIncludePreflight(params.includePreflight);
     })
 
+    runInAction(() => {
+        optionsWriter.setIncludeCancelledJobs(params.includeCancelledJobs);
+    })
+
     if (params.timeSpanKey) {
         runInAction(() => {
             optionsWriter.setJobHistoryTimeSpan(JobHistoryTimeSpans.find(ts => ts.key === params.timeSpanKey)!);
         });
     }
 
-    // Set state
+    // Set States
     if (params.stateNames) {
         optionsWriter.clearStates();
 
@@ -416,6 +445,18 @@ export async function loadBuildHealthOptionsFromParams(
             for (let idx: number = 0; idx < params.stateNames.length; ++idx) {
                 let { index, stateName } = decodeStateKey(params.stateNames[idx]);
                 optionsWriter.toggleState(params.stateNames[idx], stateName, true);
+            }
+        }
+    }
+
+    // Set Job Starts
+    if (params.jobStartNames) {
+        optionsWriter.clearJobStartMethods();
+        if (params.jobStartNames.length === 1 && params.jobStartNames[0].includes(JOB_START_URL_PARAM_ALL_NAMES)) {
+            optionsWriter.toggleAllJobStartMethods(ALL_JOB_START_METHODS_LIST, true);
+        } else if (params.jobStartNames.length > 0) {
+            for (let idx: number = 0; idx < params.jobStartNames.length; ++idx) {
+                optionsWriter.toggleJobStartMethod(params.jobStartNames[idx], params.jobStartNames[idx], true);
             }
         }
     }
@@ -557,7 +598,9 @@ export class BuildHealthOptionStateReceipt {
     enabledLabels: ReadonlySet<string>;
     enabledSteps: ReadonlySet<string>;
     enabledStates: ReadonlySet<string>;
+    enabledJobStartMethods: ReadonlySet<string>;
     enabledPreflight: boolean;
+    enabledCancelledJobs: boolean;
     timespan: TimeSpan;
 
     constructor(
@@ -567,7 +610,9 @@ export class BuildHealthOptionStateReceipt {
         labels: Iterable<string> = [],
         steps: Iterable<string> = [],
         states: Iterable<string> = [],
+        jobStartMethods: Iterable<string> = [],
         enabledPreflight: boolean,
+        enabledCancelledJobs: boolean,
         timespan: TimeSpan
     ) {
         this.enabledProjects = new Set(projects);
@@ -576,7 +621,9 @@ export class BuildHealthOptionStateReceipt {
         this.enabledLabels = new Set(labels);
         this.enabledSteps = new Set(steps);
         this.enabledStates = new Set(states);
+        this.enabledJobStartMethods = new Set(jobStartMethods);
         this.enabledPreflight = enabledPreflight;
+        this.enabledCancelledJobs = enabledCancelledJobs;
         this.timespan = timespan;
     }
 
@@ -598,7 +645,9 @@ export class BuildHealthOptionStateReceipt {
             BuildHealthOptionStateReceipt.difference(next.enabledLabels, prev.enabledLabels),
             BuildHealthOptionStateReceipt.difference(next.enabledSteps, prev.enabledSteps),
             BuildHealthOptionStateReceipt.difference(next.enabledStates, prev.enabledStates),
+            BuildHealthOptionStateReceipt.difference(next.enabledJobStartMethods, prev.enabledJobStartMethods),
             next.enabledPreflight,
+            next.enabledCancelledJobs,
             next.timespan
         );
 
@@ -609,7 +658,9 @@ export class BuildHealthOptionStateReceipt {
             BuildHealthOptionStateReceipt.difference(prev.enabledLabels, next.enabledLabels),
             BuildHealthOptionStateReceipt.difference(prev.enabledSteps, next.enabledSteps),
             BuildHealthOptionStateReceipt.difference(prev.enabledStates, next.enabledStates),
+            BuildHealthOptionStateReceipt.difference(prev.enabledJobStartMethods, next.enabledJobStartMethods),
             prev.enabledPreflight,
+            prev.enabledCancelledJobs,
             prev.timespan
         );
 
@@ -635,6 +686,10 @@ export const ALL_STATES_TUPLE_LIST = Object.values(JobStepState).map(
     })
 );
 
+export const SCHEDULED_START_METHOD = "Scheduled";
+export const MANUAL_START_METHOD = "Manual";
+export const ALL_JOB_START_METHODS_LIST = [MANUAL_START_METHOD, SCHEDULED_START_METHOD];
+
 /**
  * Build Health Filter Options.
  */
@@ -647,6 +702,7 @@ export class BuildHealthOptionsState {
     @observable stepOutcomeEnabledLabelKeys: string[] = [];
     @observable stepOutcomeEnabledStepKeys: string[] = [];
     @observable stepOutcomeEnabledsStates: string[] = [];
+    @observable stepOutcomeEnabledJobStartMethods: string[] = [];
     @observable startDate!: Date;
     @observable endDate?: Date;
 
@@ -660,8 +716,10 @@ export class BuildHealthOptionsState {
     @observable enabledLabels: Record<string, string> = {};
     @observable enabledSteps: Record<string, string> = {};
     @observable enabledStates: Record<string, string> = {};
+    @observable enabledJobStartMethods: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
     @observable includePreflight: boolean = false;
+    @observable includeCancelledJobs: boolean = true;
     @observable debugMode: boolean = false;
 
     // #endregion -- User Selected Options --
@@ -693,7 +751,9 @@ export class BuildHealthOptionsState {
             Object.keys(this.enabledLabels),
             Object.keys(this.enabledSteps),
             Object.values(this.enabledStates),
+            Object.values(this.enabledJobStartMethods),
             this.includePreflight,
+            this.includeCancelledJobs,
             this.jobHistoryTimeSpan
         );
 
