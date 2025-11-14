@@ -6,6 +6,8 @@
 #include "UniversalObjectLocatorInitializeParams.h"
 #include "UniversalObjectLocatorInitializeResult.h"
 
+#include "GenericPlatform/GenericPlatformHttp.h"
+
 namespace UE::UniversalObjectLocator
 {
 
@@ -26,9 +28,13 @@ void FFragmentType::ToString(const void* Payload, FStringBuilderBase& OutStringB
 		OutStringBuilder.RemoveSuffix(1);
 	}
 
-	const int32 StartPos = OutStringBuilder.Len();
-
 	(*InstanceBindings.ToString)(Payload, OutStringBuilder);
+
+	const FStringView StringToEncode = OutStringBuilder.ToString();
+	FString EncodedString = FGenericPlatformHttp::UrlEncode(StringToEncode);
+	OutStringBuilder = EncodedString;
+
+	const int32 StartPos = OutStringBuilder.Len();
 
 #if DO_CHECK
 
@@ -61,7 +67,8 @@ void FFragmentType::ToString(const void* Payload, FStringBuilderBase& OutStringB
 }
 FParseStringResult FFragmentType::TryParseString(void* Payload, FStringView InString, const FParseStringParams& Params) const
 {
-	return (*InstanceBindings.TryParseString)(Payload, InString, Params);
+	FString DecodedString = FGenericPlatformHttp::UrlDecode(InString);
+	return (*InstanceBindings.TryParseString)(Payload, DecodedString, Params);
 }
 
 uint32 FFragmentType::ComputePriority(const UObject* Object, const UObject* Context) const
