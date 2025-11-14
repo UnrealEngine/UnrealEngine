@@ -1307,7 +1307,6 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 	return LoadedModule;
 }
 
-
 bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, bool bAllowUnloadCode)
 {
 	UE_LOG(LogModuleManager, Verbose, TEXT("UnloadModule %s %d"), *InModuleName.ToString(), bAllowUnloadCode);
@@ -1400,7 +1399,6 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 	return false;
 }
 
-
 void FModuleManager::AbandonModule( const FName InModuleName )
 {
 	// Do we even know about this module?
@@ -1429,7 +1427,6 @@ void FModuleManager::AbandonModule( const FName InModuleName )
 		}
 	}
 }
-
 
 void FModuleManager::UnloadModulesAtShutdown()
 {
@@ -1473,13 +1470,14 @@ void FModuleManager::UnloadModulesAtShutdown()
 	}
 
 	ModulesToUnload.Sort();
-	
+
 	// Call PreUnloadCallback on all modules first
 	for (FModulePair& ModuleToUnload : ModulesToUnload)
 	{
 		ModuleToUnload.Module->PreUnloadCallback();
 		ModuleToUnload.Module = nullptr;
 	}
+
 	// Now actually unload all modules
 	for (FModulePair& ModuleToUnload : ModulesToUnload)
 	{
@@ -1683,7 +1681,6 @@ bool FModuleManager::Exec_Dev( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice&
 	return false;
 }
 
-
 bool FModuleManager::QueryModule( const FName InModuleName, FModuleStatus& OutModuleStatus ) const
 {
 	// Do we even know about this module?
@@ -1706,7 +1703,6 @@ bool FModuleManager::QueryModule( const FName InModuleName, FModuleStatus& OutMo
 
 	return true;
 }
-
 
 void FModuleManager::QueryModules( TArray< FModuleStatus >& OutModuleStatuses ) const
 {
