@@ -44,6 +44,7 @@ struct FSubstrateShadowTermInputParameters
 	float3 TranslatedWorldPosition;
 	float4 LightAttenuation;
 	float Dither;
+	bool bUseShadowTermHairTransmittance;
 };
 
 FSubstrateShadowTermInputParameters GetInitialisedSubstrateShadowTermInputParameters()
@@ -75,9 +76,11 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 {
 	FSubstrateDeferredLighting SubstrateLighting = GetInitialisedSubstrateDeferredLighting();
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-	const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
+	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
+	Settings.bUseShadowTermHairTransmittance = SubstrateShadowTermInputParameters.bUseShadowTermHairTransmittance;
 #else
-	const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings();
+	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings();
+	Settings.bUseShadowTermHairTransmittance = SubstrateShadowTermInputParameters.bUseShadowTermHairTransmittance;
 #endif
 
 	FRectTexture RectTexture = ConvertToRectTexture(LightData);

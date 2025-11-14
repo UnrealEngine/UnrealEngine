@@ -28,7 +28,7 @@
   #endif
 #endif
 
-#if SUBSTRATE_GBUFFER_FORMAT==0
+#if SUBSTRATE_GBUFFER_FORMAT==0 || USE_HAIR_LIGHTING
 #define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0	// Load from a specified BSDF, not from MaterialBuffer.
 #define SUBSTRATE_INLINE_SHADING 1				// Inline shading for normal setup if needed.
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 1		// Need for SSS dither.
@@ -220,12 +220,17 @@ float4 SubstrateReadPrecomputedShadowFactors(FSubstratePixelHeader SubstratePixe
 
 // Affect the light color by any other shadow/transmittance before the lighting is evaluated
 // in order to get a correct alpha channel containing important information for SSS.
-void UpdateLightDataColor(inout float3 LightDataColor, FInputParams InputParams, FDerivedParams DerivedParams)
+void UpdateLightDataColor(inout float3 LightDataColor, float2 InScreenPos, float2 InScreenUV, float InDeviceZ, float3 InTranslatedWorldPosition)
 {
-	const float Attenuation = ComputeLightProfileMultiplier(DerivedParams.TranslatedWorldPosition, GetDeferredLightTranslatedWorldPosition(), -DeferredLightUniforms.Direction, DeferredLightUniforms.Tangent, DeferredLightUniforms.IESAtlasIndex);
-	const float3 AttenuationRGB = Attenuation * GetAtmosphereAndCloudAttenuation(GetStableTranslatedLargeWorldPosition(InputParams.PixelPos, LookupDeviceZ(InputParams.ScreenUV)), InputParams.ScreenUV);
+	const float Attenuation = ComputeLightProfileMultiplier(InTranslatedWorldPosition, GetDeferredLightTranslatedWorldPosition(), -DeferredLightUniforms.Direction, DeferredLightUniforms.Tangent, DeferredLightUniforms.IESAtlasIndex);
+	const float3 AttenuationRGB = Attenuation * GetAtmosphereAndCloudAttenuation(GetStableTranslatedLargeWorldPosition(InScreenPos, InDeviceZ), InScreenUV);
 
 	LightDataColor *= AttenuationRGB;
+}
+
+void UpdateLightDataColor(inout float3 LightDataColor, FInputParams InputParams, float3 InTranslatedWorldPosition)
+{
+	UpdateLightDataColor(LightDataColor, InputParams.PixelPos, InputParams.ScreenUV, LookupDeviceZ(InputParams.ScreenUV), InTranslatedWorldPosition);
 }
 
 #if USE_HAIR_LIGHTING == 0
@@ -292,7 +297,7 @@ void DeferredLightPixelMain(
 		const FDerivedParams DerivedParams = GetDerivedParams(InputParams, SceneDepth);
 
 		FDeferredLightData LightData = InitDeferredLightFromUniforms(CURRENT_LIGHT_TYPE);
-		UpdateLightDataColor(LightData.Color, InputParams, DerivedParams);
+		UpdateLightDataColor(LightData.Color, InputParams, DerivedParams.TranslatedWorldPosition);
 
 		float3 V =-DerivedParams.CameraVector;
 		float3 L = LightData.Direction;	// Already normalized
@@ -377,7 +382,7 @@ void DeferredLightPixelMain(
 		const FDerivedParams DerivedParams = GetDerivedParams(InputParams, SceneDepth);
 
 		FDeferredLightData LightData = InitDeferredLightFromUniforms(CURRENT_LIGHT_TYPE);
-		UpdateLightDataColor(LightData.Color, InputParams, DerivedParams);
+		UpdateLightDataColor(LightData.Color, InputParams, DerivedParams.TranslatedWorldPosition);
 
 	 #if USE_HAIR_COMPLEX_TRANSMITTANCE
 		if (ScreenSpaceData.GBuffer.ShadingModelID == SHADINGMODELID_HAIR && ShouldUseHairComplexTransmittance(ScreenSpaceData.GBuffer))
@@ -489,6 +494,7 @@ void DeferredLightPixelMain(
 	const float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 
 	FDeferredLightData LightData = InitDeferredLightFromUniforms(CURRENT_LIGHT_TYPE);
+	UpdateLightDataColor(LightData.Color, ScreenPosition, UV, Sample.Depth, TranslatedWorldPosition);
 
 	// todo add light culling/early out
 
@@ -547,14 +553,56 @@ void DeferredLightPixelMain(
 	}
 	LightAttenuation = min(LightAttenuation, LightData.HairTransmittance.OpaqueVisibility.xxxx);
 
+#if SUBSTRATE_ENABLED==1
+
+	float3 V =-CameraVector;
+	float3 L = LightData.Direction;	// Already normalized
+	float3 ToLight = L;
+	float LightMask = 1;
+	if (LightData.bRadialLight)
+	{
+		LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
+	}
+
+	if (LightMask > 0)
+	{
+		FSubstrateShadowTermInputParameters SubstrateShadowTermInputParameters	= GetInitialisedSubstrateShadowTermInputParameters();
+		SubstrateShadowTermInputParameters.bEvaluateShadowTerm					= true;
+		SubstrateShadowTermInputParameters.SceneDepth							= SceneDepth;
+		SubstrateShadowTermInputParameters.PrecomputedShadowFactors 			= 1.f;
+		SubstrateShadowTermInputParameters.TranslatedWorldPosition				= TranslatedWorldPosition;
+		SubstrateShadowTermInputParameters.LightAttenuation 					= LightAttenuation;
+		SubstrateShadowTermInputParameters.Dither								= InterleavedGradientNoise(PixelCoord, View.StateFrameIndexMod8);
+		SubstrateShadowTermInputParameters.bUseShadowTermHairTransmittance 		= true;
+			
+		FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(HairScreenSpaceData);
+
+		FSubstrateDeferredLighting SubstrateLighting = SubstrateDeferredLighting(
+			LightData,
+			V,
+			L,
+			ToLight,
+			LightMask,
+			SubstrateShadowTermInputParameters,
+			GBufferBSDF.BSDF,
+			GBufferBSDF.BSDFTangentBasis,
+			GBufferBSDF.BSDFAO
+		);
+
+		const float LocalCoverage = From8bitCoverage(Sample.Coverage8bit);
+
+		OutColor.rgb = SubstrateLighting.SceneColor.xyz * LocalCoverage * GetExposure();
+		OutColor.a = LocalCoverage;
+	}
+#else // SUBSTRATE_ENABLED
+
 	float SurfaceShadow = 1.0f;
 	const float4 Radiance = GetDynamicLighting(TranslatedWorldPosition, CameraVector, HairScreenSpaceData.GBuffer, HairScreenSpaceData.AmbientOcclusion, LightData, LightAttenuation, Dither, PixelCoord, SurfaceShadow);
-	const float  Attenuation = ComputeLightProfileMultiplier(TranslatedWorldPosition, GetDeferredLightTranslatedWorldPosition(), -DeferredLightUniforms.Direction, DeferredLightUniforms.Tangent, DeferredLightUniforms.IESAtlasIndex);
-	const float3 AtmosphericTransmittance = GetAtmosphereAndCloudAttenuation(GetStableTranslatedLargeWorldPosition(ScreenPosition, Sample.Depth), UV);
 
 	const float LocalCoverage = From8bitCoverage(Sample.Coverage8bit);
 
-	OutColor.rgb = AtmosphericTransmittance * Radiance.xyz * Attenuation * LocalCoverage * GetExposure();
+	OutColor.rgb = Radiance.xyz * LocalCoverage * GetExposure();
 	OutColor.a = LocalCoverage;
+#endif // SUBSTRATE_ENABLED
 }
 #endif

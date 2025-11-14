@@ -2262,6 +2262,7 @@ struct FSubstrateIntegrationSettings
 	bool bForceFullyRoughAccurate;
 	bool bRoughDiffuseEnabled;
 	bool bRoughnessTracking;
+	bool bUseShadowTermHairTransmittance;
 
 	// Embbeded debug settings
 	int  SliceStoringDebugSubstrateTreeData;
@@ -2275,6 +2276,7 @@ FSubstrateIntegrationSettings InitSubstrateIntegrationSettings(bool bForceFullyR
 	Out.bForceFullyRoughAccurate = false;
 	Out.bRoughDiffuseEnabled = bRoughDiffuseEnabled;
 	Out.bRoughnessTracking = bRoughnessTracking;
+	Out.bUseShadowTermHairTransmittance = false;
 
 	Out.PeelLayersAboveDepth = PeelLayersAboveDepth;
 	Out.SliceStoringDebugSubstrateTreeData = -1;

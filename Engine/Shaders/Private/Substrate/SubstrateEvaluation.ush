@@ -1140,7 +1140,12 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			GBuffer.WorldNormal		= BSDFContext.N;
 
 			FHairTransmittanceData HairTransmittance = InitHairTransmittanceData();
-			if (HAIR_COMPLEXTRANSMITTANCE(BSDFContext.BSDF))
+			if (Settings.bUseShadowTermHairTransmittance)
+			{
+				HairTransmittance = ShadowTerms.HairTransmittance;
+				HairTransmittance.OpaqueVisibility = ShadowTerms.SurfaceShadow;
+			}
+			else if (HAIR_COMPLEXTRANSMITTANCE(BSDFContext.BSDF))
 			{
 				HairTransmittance = EvaluateDualScattering(GBuffer.BaseColor, BSDFContext.N, GBuffer.Roughness, BSDFContext.V, BSDFContext.L);
 				HairTransmittance.OpaqueVisibility = ShadowTerms.SurfaceShadow;
