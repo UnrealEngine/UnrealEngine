@@ -5055,7 +5055,7 @@ void FCsvProfiler::Init()
 	}
 }
 
-bool FCsvProfiler::IsCapturing() const
+bool FCsvProfiler::IsCapturing()
 {
 	check(IsInGameThread());
 	return GCsvProfilerIsCapturing;
@@ -5137,7 +5137,7 @@ bool FCsvProfiler::IsCategoryEnabled(uint32 CategoryIndex) const
 	return GCsvCategoriesEnabled[CategoryIndex];
 }
 
-bool FCsvProfiler::IsCapturing_Renderthread() const
+bool FCsvProfiler::IsCapturing_Renderthread()
 {
 	check(IsInParallelRenderingThread());
 	return GCsvProfilerIsCapturingRT;

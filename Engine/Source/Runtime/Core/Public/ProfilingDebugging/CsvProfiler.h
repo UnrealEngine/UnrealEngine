@@ -482,9 +482,10 @@ public:
 
 	CORE_API static FString GetDefaultDirectory();
 
+	CORE_API static bool IsCapturing();
+	CORE_API static bool IsCapturing_Renderthread();
+
 	/** Singleton interface */
-	CORE_API bool IsCapturing() const;
-	CORE_API bool IsCapturing_Renderthread() const;
 	CORE_API bool IsWritingFile() const;
 	CORE_API bool IsEndCapturePending() const;
 
