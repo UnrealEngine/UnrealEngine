@@ -671,14 +671,29 @@ protected:
 		bool bSearchLeft = true;
 	};
 
+	struct FKnotSearchCache
+	{
+		explicit FKnotSearchCache(const TArray<FKnot>& PairKnots)
+		{
+			// Build a set of existing knot values (normalize zeros to avoid -0/+0 duplicates)
+			KnotValuesSet.Reserve(PairKnots.Num());
+			for (const FKnot& Knot : PairKnots)
+			{
+				KnotValuesSet.Add(Param::NormalizeKey(Knot.Value));
+			}
+		}
+
+		TSet<float> KnotValuesSet;
+	};
+
 	/**
 	 * Finds the nearest available knot value that does not conflict with existing knots.
 	 * @param InSearchParams - Describes value to search for and how to search.
 	 * @return The nearest valid knot parameter that does not conflict with existing knots.
 	 */
-	float GetNearestAvailableKnotValue(const FValidKnotSearchParams& InSearchParams) const
+	float GetNearestAvailableKnotValue(const FValidKnotSearchParams& InSearchParams, const FKnotSearchCache& SearchCache) const
 	{
-		const float& DesiredParameter = InSearchParams.DesiredParameter;
+		const float DesiredParameter = InSearchParams.DesiredParameter;
 
 		if (!ensureAlwaysMsgf(!std::isnan(DesiredParameter), TEXT("DesiredParameter is NaN!")) ||
 			!ensureAlwaysMsgf(InSearchParams.bSearchLeft || InSearchParams.bSearchRight, TEXT("Invalid search params!")) ||
@@ -687,16 +702,8 @@ protected:
 			return DesiredParameter;
 		}
 
-		// Build a set of existing knot values (normalize zeros to avoid -0/+0 duplicates)
-		TSet<float> KnotValuesSet;
-		KnotValuesSet.Reserve(PairKnots.Num());
-		for (const FKnot& Knot : PairKnots)
-		{
-			KnotValuesSet.Add(Param::NormalizeKey(Knot.Value));
-		}
-
 		// Return the caller's exact value; NormalizeKey is only for set membership (folds -0.0f/+0.0f).
-		if (!KnotValuesSet.Contains(Param::NormalizeKey(DesiredParameter)))
+		if (!SearchCache.KnotValuesSet.Contains(Param::NormalizeKey(DesiredParameter)))
 		{
 			return DesiredParameter;
 		}
@@ -726,7 +733,7 @@ protected:
 				{
 					Left = NewLeft;
 					AnyProgress = true;
-					if (!KnotValuesSet.Contains(Param::NormalizeKey(Left)))
+					if (!SearchCache.KnotValuesSet.Contains(Param::NormalizeKey(Left)))
 					{
 						return Left;
 					}
@@ -748,7 +755,7 @@ protected:
 				{
 					Right = NewRight;
 					AnyProgress = true;
-					if (!KnotValuesSet.Contains(Param::NormalizeKey(Right)))
+					if (!SearchCache.KnotValuesSet.Contains(Param::NormalizeKey(Right)))
 					{
 						return Right;
 					}
@@ -786,7 +793,7 @@ protected:
 				: Param::EDir::Left);
 
 			float Probe = Param::NormalizeKey(Fallback);
-			if (KnotValuesSet.Contains(Probe))
+			if (SearchCache.KnotValuesSet.Contains(Probe))
 			{
 				// Try the opposite direction once
 				Fallback = Param::Step(
@@ -796,7 +803,7 @@ protected:
 				Probe = Param::NormalizeKey(Fallback);
 			}
 
-			ensureMsgf(!KnotValuesSet.Contains(Probe), TEXT("Fallback still conflicts; check knot packing logic."));
+			ensureMsgf(!SearchCache.KnotValuesSet.Contains(Probe), TEXT("Fallback still conflicts; check knot packing logic."));
 			return Fallback;
 		}
 	}

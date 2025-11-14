@@ -827,8 +827,10 @@ public:
 			return NewPointIndex;
 		}
 
+		typename Base::FKnotSearchCache SearchCache{ this->PairKnots };
+
 		// Make sure we have a valid parameter
-		Parameter = Base::GetNearestAvailableKnotValue(Parameter);
+		Parameter = Base::GetNearestAvailableKnotValue(Parameter, SearchCache);
 		
         FInterval1f ParameterRange = GetParameterSpace();
 		int32 SegmentIndex;
@@ -1198,7 +1200,8 @@ public:
 		
 		// Prevent reuse of an existing knot.
 		const float DesiredNewParameter = NewParameter;
-		const float ActualNewParameter = this->GetNearestAvailableKnotValue(DesiredNewParameter);
+		typename Base::FKnotSearchCache SearchCache{ this->PairKnots };
+		const float ActualNewParameter = this->GetNearestAvailableKnotValue(DesiredNewParameter, SearchCache);
 
 		const float DesiredToOldDistance = FMath::Abs(DesiredNewParameter - OldParameter);
 		const float DesiredToActualNewDistance = FMath::Abs(DesiredNewParameter - ActualNewParameter);
@@ -1572,7 +1575,9 @@ private:
 	 */
 	void GenerateDistanceKnotsForBezier(EParameterizationPolicy Mode)
 	{
-		TArray<ValueType> Points = this->Values;
+		TRACE_CPUPROFILER_EVENT_SCOPE(GenerateDistanceKnotsForBezier);
+
+		const TArray<ValueType>& Points = this->Values;
 
 		// For a Bezier spline, the control points don't all lie on the curve
 		// So we need to compute chord lengths between segment endpoints only
@@ -1617,9 +1622,18 @@ private:
 		typename Base::FValidKnotSearchParams SearchParams;
 		SearchParams.bSearchLeft = false;	// we are appending repeatedly, we want insertion order to be predictable (always go after conflicting knots).
 
+		typename Base::FKnotSearchCache SearchCache{ this->PairKnots };
+
+		const auto InsertKnotAndUpdateCache = [&](uint32 InMultiplicity)
+		{
+			const float KnotValue = this->GetNearestAvailableKnotValue(SearchParams, SearchCache);
+			SearchCache.KnotValuesSet.Add(Param::NormalizeKey(KnotValue));
+			this->InsertKnot(FKnot(KnotValue, InMultiplicity));
+		};
+
 		// Add start knot with multiplicity 4
 		SearchParams.DesiredParameter = 0.f;
-		this->InsertKnot(FKnot(this->GetNearestAvailableKnotValue(SearchParams), 4));
+		InsertKnotAndUpdateCache(4);
         
 		// Calculate accumulated distances for internal knots
 		float AccumLength = 0.0f;
@@ -1633,7 +1647,7 @@ private:
 				SearchParams.DesiredParameter = AccumLength;
 				
 				// Interior knots at segment boundaries with multiplicity 3
-				this->InsertKnot(FKnot(this->GetNearestAvailableKnotValue(SearchParams), 3));
+				InsertKnotAndUpdateCache(3);
 			}
 		}
 
@@ -1641,7 +1655,7 @@ private:
 			? SegmentLengths.Last()
 			: 0.0f);
 
-		this->InsertKnot(FKnot(this->GetNearestAvailableKnotValue(SearchParams), 4));
+		InsertKnotAndUpdateCache(4);
 
 		// Mark flat knots cache as dirty
 		this->MarkFlatKnotsCacheDirty();
