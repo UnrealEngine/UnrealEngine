@@ -14,13 +14,133 @@
 
 #define LOCTEXT_NAMESPACE "Composite"
 
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			// Replicated code from FViewMatrices::ScreenToClipProjectionMatrix()
+			inline FMatrix ScreenToClipProjectionMatrix(const FMatrix& InProjectionMatrix)
+			{
+				//Screen to clip matrix should not utilise scene depth for the w component in ortho projections, but is needed for perspective
+				const bool bIsPerspectiveProjection = InProjectionMatrix.M[3][3] < 1.0f;
+				
+				if (bIsPerspectiveProjection)
+				{
+					return FMatrix(
+						FPlane(1, 0, 0, 0),
+						FPlane(0, 1, 0, 0),
+						FPlane(0, 0, InProjectionMatrix.M[2][2], 1.0f),
+						FPlane(0, 0, InProjectionMatrix.M[3][2], 0.0f));
+				}
+				else
+				{
+					return FMatrix(
+						FPlane(1, 0, 0, 0),
+						FPlane(0, 1, 0, 0),
+						FPlane(0, 0, InProjectionMatrix.M[2][2], 0.0f),
+						FPlane(0, 0, InProjectionMatrix.M[3][2], 1.0f));
+				}
+			}
+
+			// Replicated code from SceneView.h
+			const FMatrix InvertProjectionMatrix(const FMatrix& M)
+			{
+				if (M.M[1][0] == 0.0f &&
+					M.M[3][0] == 0.0f &&
+					M.M[0][1] == 0.0f &&
+					M.M[3][1] == 0.0f &&
+					M.M[0][2] == 0.0f &&
+					M.M[1][2] == 0.0f &&
+					M.M[0][3] == 0.0f &&
+					M.M[1][3] == 0.0f &&
+					M.M[2][3] == 1.0f &&
+					M.M[3][3] == 0.0f)
+				{
+					// Solve the common case directly with very high precision.
+					/*
+					M =
+					| a | 0 | 0 | 0 |
+					| 0 | b | 0 | 0 |
+					| s | t | c | 1 |
+					| 0 | 0 | d | 0 |
+					*/
+
+					double a = M.M[0][0];
+					double b = M.M[1][1];
+					double c = M.M[2][2];
+					double d = M.M[3][2];
+					double s = M.M[2][0];
+					double t = M.M[2][1];
+
+					return FMatrix(
+						FPlane(1.0 / a, 0.0f, 0.0f, 0.0f),
+						FPlane(0.0f, 1.0 / b, 0.0f, 0.0f),
+						FPlane(0.0f, 0.0f, 0.0f, 1.0 / d),
+						FPlane(-s / a, -t / b, 1.0f, -c / d)
+					);
+				}
+				else
+				{
+					return M.Inverse();
+				}
+			}
+
+			bool UpdateMatrixParameters(
+				UWorld* InWorld,
+				UMaterialParameterCollectionInstance* InMaterialParameterCollectionInstance,
+				const FName& MatrixParameterName,
+				const FMatrix44f& InMatrix)
+			{
+				if (!IsValid(InWorld) || !IsValid(InMaterialParameterCollectionInstance))
+				{
+					return false;
+				}
+
+				const UMaterialParameterCollection* MPC = InMaterialParameterCollectionInstance->GetCollection();
+
+				int32 ParameterProjection = INDEX_NONE;
+				for (int32 ParameterIndex = 0; ParameterIndex < MPC->VectorParameters.Num(); ParameterIndex++)
+				{
+					FName CurrentParameterName = MPC->VectorParameters[ParameterIndex].ParameterName;
+					if (!CurrentParameterName.IsNone())
+					{
+						if (CurrentParameterName == MatrixParameterName)
+						{
+							ParameterProjection = ParameterIndex;
+						}
+					}
+				}
+
+				// Ensure there's space for 4 output vectors for the projection matrix
+				if (ParameterProjection != INDEX_NONE && ParameterProjection + 4 <= MPC->VectorParameters.Num())
+				{
+					// Store the vectors to the collection instance
+					const FLinearColor* MatrixVectors = (const FLinearColor*)&InMatrix;
+					for (int32 ElementIndex = 0; ElementIndex < 4; ElementIndex++)
+					{
+						InMaterialParameterCollectionInstance->SetVectorParameterValue(MPC->VectorParameters[ParameterProjection + ElementIndex].ParameterName, MatrixVectors[ElementIndex]);
+					}
+
+					return true;
+				}
+
+				return false;
+			}
+		}
+	}
+}
+
 UCompositeViewProjectionComponent::UCompositeViewProjectionComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	static ConstructorHelpers::FObjectFinder<UMaterialParameterCollection> DefaultMPC = TEXT("/Composite/Materials/MPC_Composite.MPC_Composite");
 
 	MaterialParameterCollection = DefaultMPC.Object;
-	MatrixParameterName = TEXT("CameraViewProjectionMatrix");
+	ViewProjectionMatrixParameter = TEXT("CameraViewProjectionMatrix");
+	ClipToWorldMatrixParameter = TEXT("CameraClipToWorldMatrix");
+	ScreenToClipMatrixParameter = TEXT("CameraScreenToClipMatrix");
 
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	PrimaryComponentTick.bCanEverTick = true;
@@ -127,6 +247,8 @@ void UCompositeViewProjectionComponent::OnUnregister()
 
 void UCompositeViewProjectionComponent::UpdateProjection(UWorld* InWorld) const
 {
+	using namespace UE::Composite::Private;
+
 	if (!IsValid(InWorld))
 	{
 		return;
@@ -157,33 +279,20 @@ void UCompositeViewProjectionComponent::UpdateProjection(UWorld* InWorld) const
 
 		if (!LastViewProjectionMatrix.Equals(ViewProjectionMatrix))
 		{
-			int32 ParameterProjection = INDEX_NONE;
-			for (int32 ParameterIndex = 0; ParameterIndex < MPC->VectorParameters.Num(); ParameterIndex++)
+			bool bUpdateMPC = false;
+			UMaterialParameterCollectionInstance* InstanceMPC = InWorld->GetParameterCollectionInstance(MPC);
+
+			bUpdateMPC |= UpdateMatrixParameters(InWorld, InstanceMPC, ViewProjectionMatrixParameter, FMatrix44f(ViewProjectionMatrix));
+
+			const FMatrix44f ClipToWorldMatrix{ InvertProjectionMatrix(ProjectionMatrix) * ViewMatrix.Inverse() };
+			bUpdateMPC |= UpdateMatrixParameters(InWorld, InstanceMPC, ClipToWorldMatrixParameter, ClipToWorldMatrix);
+
+			const FMatrix44f ScreenToClipMatrix{ ScreenToClipProjectionMatrix(ProjectionMatrix) };
+			bUpdateMPC |= UpdateMatrixParameters(InWorld, InstanceMPC, ScreenToClipMatrixParameter, ScreenToClipMatrix);
+
+			if (bUpdateMPC)
 			{
-				FName CurrentParameterName = MPC->VectorParameters[ParameterIndex].ParameterName;
-				if (!CurrentParameterName.IsNone())
-				{
-					if (CurrentParameterName == MatrixParameterName)
-					{
-						ParameterProjection = ParameterIndex;
-					}
-				}
-			}
-
-			UMaterialParameterCollectionInstance* MaterialParameterCollectionInstance = GetWorld()->GetParameterCollectionInstance(MaterialParameterCollection);
-			// Ensure there's space for 4 output vectors for the projection matrix
-			if (ParameterProjection != INDEX_NONE && ParameterProjection + 4 <= MaterialParameterCollection->VectorParameters.Num())
-			{
-				FMatrix44f ViewProjectionMatrixf = FMatrix44f(ViewProjectionMatrix);
-
-				// Store the vectors to the collection instance
-				const FLinearColor* MatrixVectors = (const FLinearColor*)&ViewProjectionMatrixf;
-				for (int32 ElementIndex = 0; ElementIndex < 4; ElementIndex++)
-				{
-					MaterialParameterCollectionInstance->SetVectorParameterValue(MaterialParameterCollection->VectorParameters[ParameterProjection + ElementIndex].ParameterName, MatrixVectors[ElementIndex]);
-				}
-
-				MaterialParameterCollectionInstance->UpdateRenderState(false);
+				InstanceMPC->UpdateRenderState(false);
 			}
 
 			LastViewProjectionMatrix = ViewProjectionMatrix;

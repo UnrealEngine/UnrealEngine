@@ -51,6 +51,11 @@
 		{
 			"Name": "ConcertSyncCore",
 			"Enabled": true
-		}
+		},
+		{
+			"Name": "MeshModelingToolset",
+			"TargetAllowList": [ "Editor" ],
+			"Enabled": true
+		},
 	]
 }

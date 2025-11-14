@@ -12,6 +12,7 @@
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Components/CompositeDepthMeshComponent.h"
 #include "CompositeActor.h"
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
@@ -21,6 +22,7 @@
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
 #include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
+#include "Customizations/CompositeDepthMeshComponentCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
@@ -250,6 +252,11 @@ void FCompositeEditorModule::RegisterCustomizations()
 	PropertyModule.RegisterCustomClassLayout(
 		ACompositeActor::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeActorCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeDepthMeshComponent::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeDepthMeshComponentCustomization::MakeInstance)
 	);
 }
 

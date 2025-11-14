@@ -46,9 +46,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
 	TObjectPtr<UMaterialParameterCollection> MaterialParameterCollection;
 
-	/** Parameter name of the first element of the transform in the Material Parameter Collection set above.  Requires space for 4 vectors. */
+	/** Parameter name of the first element of the view projection matrix in the Material Parameter Collection set above.  Requires space for 4 vectors. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection")
-	FName MatrixParameterName;
+	FName ViewProjectionMatrixParameter;
+
+	/** Parameter name of the first element of the inverse view projection matrix in the Material Parameter Collection set above.  Requires space for 4 vectors. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection", AdvancedDisplay)
+	FName ClipToWorldMatrixParameter;
+
+	/** Parameter name of the first element of the screen to clip matrix in the Material Parameter Collection set above.  Requires space for 4 vectors. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CameraProjection", AdvancedDisplay)
+	FName ScreenToClipMatrixParameter;
 
 public:
 	/** Force update the Material Parameter Collection this frame. */

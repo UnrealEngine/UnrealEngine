@@ -44,6 +44,8 @@ public class Composite : ModuleRules
 					"UnrealEd",
 					"Slate",
 					"SlateCore",
+					"GeometryCore",
+					"ModelingComponentsEditorOnly",
 				}
 			);
 		}

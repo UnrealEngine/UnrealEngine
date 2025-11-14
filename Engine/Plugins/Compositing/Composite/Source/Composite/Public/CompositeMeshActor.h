@@ -11,7 +11,7 @@
 
 class UCompositeMeshComponent;
 
-/** Convenience compositing mesh actor, which the composite actor can reference. */
+/** Convenience compositing mesh actor. */
 UCLASS(MinimalAPI)
 class ACompositeMeshActor : public AActor
 {
@@ -25,10 +25,6 @@ private:
 	/** Composite mesh component. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Composite", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCompositeMeshComponent> CompositeMeshComponent;
-
-public:
-	/** Returns CompositeMeshComponent subobject **/
-	UE_API class UCompositeMeshComponent* GetCaptureComponent2D() const { return CompositeMeshComponent; }
 };
 
 #undef UE_API
