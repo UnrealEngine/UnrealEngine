@@ -3,6 +3,7 @@
 #include "IO/IoContainerMeta.h"
 
 #include "Algo/BinarySearch.h"
+#include "Async/UniqueLock.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/PathViews.h"
@@ -203,6 +204,8 @@ FIoContainerMetaWriter::FIoContainerMetaWriter()
 
 void FIoContainerMetaWriter::AddFile(FStringView ContainerName, const FIoChunkId& ChunkId, FStringView Filename)
 {
+	UE::TUniqueLock Lock(Mutex);
+
 	// Only store filenames for packages for now
 	if (ChunkIdToFileEntry.Contains(ChunkId) || ChunkId.GetChunkType() != EIoChunkType::ExportBundleData)
 	{
@@ -218,6 +221,8 @@ void FIoContainerMetaWriter::AddFile(FStringView ContainerName, const FIoChunkId
 
 void FIoContainerMetaWriter::Save(FArchive& Ar)
 {
+	UE::TUniqueLock Lock(Mutex);
+
 	check(ChunkIdToFileEntry.Num() == FileEntries.Num());
 
 	TArray<FIoChunkId>	ChunkIds;

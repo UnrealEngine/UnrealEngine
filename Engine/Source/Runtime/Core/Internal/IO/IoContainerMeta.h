@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/MappedFileHandle.h"
+#include "Async/Mutex.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ChunkedArray.h"
@@ -173,4 +174,5 @@ private:
 	TChunkedArray<FUtf8String>			Strings;
 	TArray<FIoMetaDirectoryIndexEntry>	DirectoryEntries;
 	TArray<FIoMetaFileIndexEntry>		FileEntries;
+	UE::FMutex							Mutex;
 };
