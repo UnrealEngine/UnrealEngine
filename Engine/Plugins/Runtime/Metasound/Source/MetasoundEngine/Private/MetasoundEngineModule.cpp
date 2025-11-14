@@ -100,6 +100,9 @@ namespace Metasound::Engine
 		// supplied externally.
 		FMetasoundFrontendRegistryContainer::Get()->SetObjectReferencer(MakeUnique<FObjectReferencer>());
 
+		// Register objects statically associated with this module.
+		METASOUND_REGISTER_ITEMS_IN_MODULE
+
 		// Register engine-level parameter interfaces if not done already.
 		// (Potentially not already called if plugin is loaded while cooking.)
 		UAudioSettings* AudioSettings = GetMutableDefault<UAudioSettings>();
@@ -113,9 +116,6 @@ namespace Metasound::Engine
 		RegisterDeprecatedInterfaces();
 		RegisterInterfaces();
 		RegisterInternalInterfaceBindings();
-
-		// Register objects statically associated with this module.
-		METASOUND_REGISTER_ITEMS_IN_MODULE
 
 		// Register Analyzers
 		// TODO: Determine if we can move this registration to Frontend where it likely belongs
