@@ -41,9 +41,6 @@
 #include "DataflowRendering/DataflowDynamicMeshRenderableType.h"
 #include "DataflowRendering/DataflowGeometryCollectionRenderableType.h"
 #include "DataflowRendering/DataflowGeometryCollectionProximityRenderableType.h"
-#include "DataflowRendering/DataflowPointRenderableType.h"
-#include "DataflowRendering/DataflowBoxRenderableType.h"
-#include "DataflowRendering/DataflowSphereRenderableType.h"
 
 #include "ContentBrowserModule.h"
 #include "Modules/ModuleManager.h"
@@ -277,9 +274,6 @@ void FDataflowEditorModule::StartupModule()
 	UE::Dataflow::Private::RegisterDynamicMeshRenderableTypes();
 	UE::Dataflow::Private::RegisterGeometryCollectionRenderableTypes();
 	UE::Dataflow::Private::RegisterGeometryCollectionProximityRenderableTypes();
-	UE::Dataflow::Private::RegisterPointRenderableTypes();
-	UE::Dataflow::Private::RegisterBoxRenderableTypes();
-	UE::Dataflow::Private::RegisterSphereRenderableTypes();
 
 	// register an browser extension to show when an asset is bound to a dataflow asset
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser")))
@@ -289,6 +283,7 @@ void FDataflowEditorModule::StartupModule()
 			FOnGenerateAssetViewExtraStateIndicators::CreateStatic(&UE::Dataflow::Private::OnGenerateDataflowAssetBindingTooltip)
 		));
 	}
+
 }
 
 void FDataflowEditorModule::ShutdownModule()
