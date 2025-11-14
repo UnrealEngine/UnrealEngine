@@ -302,6 +302,17 @@ namespace AutomationUtils.Automation
 			return Results;
 		}
 
+		public static IEnumerable<string> GetCloudAppsForBundles<TPlatformBundleSettings>(IReadOnlyDictionary<string, TPlatformBundleSettings> InstallBundles) where TPlatformBundleSettings : BundleSettings
+		{
+			// Gather all bundle clouda app name overrides
+			var CloudAppNames = new HashSet<string>();
+			foreach (var Bundle in InstallBundles.Values)
+			{
+				CloudAppNames.Add(Bundle.CloudAppNameOverride);
+			}
+			return CloudAppNames;
+		}
+
 		public static IEnumerable<TPlatformBundleSettings> GetBundleDependencies<TPlatformBundleSettings>(
 			TPlatformBundleSettings Bundle, IReadOnlyDictionary<string, TPlatformBundleSettings> InstallBundles) where TPlatformBundleSettings : BundleSettings
 		{
