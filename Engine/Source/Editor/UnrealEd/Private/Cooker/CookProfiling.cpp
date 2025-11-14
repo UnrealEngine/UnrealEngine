@@ -15,6 +15,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDevice.h"
+#include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "PackageBuildDependencyTracker.h"
@@ -510,6 +511,13 @@ void ConstructObjectGraph(TConstArrayView<UObject*> AllObjects,
 				{
 					SourceObject->GetClass()->CallAddReferencedObjects(SourceObject, Collector);
 				}
+				// TODO: Handle elements in the token stream not covered by serialize, such as GetOuter()
+				// In the meantime we handle Outer explicitly.
+				UObject* Outer = SourceObject->GetOuter();
+				if (Outer)
+				{
+					TargetObjects.Add(Outer);
+				}
 			}
 		}
 
@@ -774,7 +782,8 @@ void DumpObjClassList(TConstArrayView<FWeakObjectPtr> InitialObjects)
 	}
 }
 
-void DumpPackageReferencers(TConstArrayView<UPackage*> Packages)
+void DumpPackageReferencers(const TCHAR* DebugNameOfPackageList,
+	TConstArrayView<FWeakObjectPtr> InitialObjects, TConstArrayView<UPackage*> Packages)
 {
 	using namespace Algo::Graph;
 
@@ -782,46 +791,147 @@ void DumpPackageReferencers(TConstArrayView<UPackage*> Packages)
 	FObjectGraphProfileData ProfileData;
 	ConstructObjectGraphProfileData(TConstArrayView<FWeakObjectPtr>(), ProfileData);
 
-	// List all roots that cause any of the Packages to remain alive, and count how many packages each one causes
-	TMap<FVertex, int32> Roots;
-	TMap<FVertex, FVertex> RootExamples;
-	int32 Unexpected = 0;
-	for (UPackage* Package : Packages)
+	TArray<UPackage*> AllPackagesInMemory;
+	if (Packages.IsEmpty())
 	{
-		FVertex* FoundVertex = ProfileData.VertexOfObject.Find(Package);
-		if (!FoundVertex)
+		// Ignore packages containing any of the InitialObjects
+		TSet<UPackage*> InitialPackages;
+		for (const FWeakObjectPtr& WeakObject : InitialObjects)
 		{
-			++Unexpected;
-			continue;
+			UObject* Object = WeakObject.Get();
+			if (Object)
+			{
+				InitialPackages.Add(Object->GetPackage());
+			}
 		}
-		FVertex PackageVertex = *FoundVertex;
-		FVertex RootOfThisVertex = ProfileData.RootOfVertex[PackageVertex];
-		if (RootOfThisVertex == InvalidVertex)
+		for (TObjectIterator<UPackage> Iter; Iter; ++Iter)
 		{
-			++Unexpected;
-			continue;
+			UPackage* Package = *Iter;
+			if (FPackageName::IsScriptPackage(WriteToString<256>(Package->GetFName())))
+			{
+				continue;
+			}
+			if (InitialPackages.Contains(Package))
+			{
+				continue;
+			}
+			AllPackagesInMemory.Add(Package);
 		}
-		int32& RootCount = Roots.FindOrAdd(RootOfThisVertex);
-		if (RootCount == 0)
-		{
-			RootExamples.Add(RootOfThisVertex, PackageVertex);
-		}
-		++RootCount;
+		Packages = AllPackagesInMemory;
 	}
 
-	LogAr.Logf(TEXT("Memory Analysis: Referencers of SoftGCPackages:"));
-	Roots.ValueSort([](int32 A, int32 B) { return A > B; });
-	for (TPair<FVertex, int32>& Pair : Roots)
+	// Store the root keeping each package in memory and calculate the memory size used by each package.
+	struct FPackageDumpData
 	{
+		UPackage* Package = nullptr;
+		FVertex Vertex = InvalidVertex;
+		FVertex RootVertex = InvalidVertex;
+		uint64 Size = 0;
+	};
+	struct FRootDumpData
+	{
+		FVertex Vertex = InvalidVertex;
+		TArray<FPackageDumpData*> Packages;
+		uint64 Size = 0;
+	};
+	uint64 TotalPackageSize = 0;
+	TMap<UPackage*, TUniquePtr<FPackageDumpData>> PackageDatas;
+	TMap<FVertex, FRootDumpData> RootDatas;
+	for (UPackage* Package : Packages)
+	{
+		TUniquePtr<FPackageDumpData>& PackageData = PackageDatas.FindOrAdd(Package);
+		if (!PackageData)
+		{
+			PackageData.Reset(new FPackageDumpData);
+			PackageData->Package = Package;
+		}
+		FVertex* FoundVertex = ProfileData.VertexOfObject.Find(Package);
+		PackageData->Vertex = FoundVertex ? *FoundVertex : InvalidVertex;
+		PackageData->RootVertex = PackageData->Vertex != InvalidVertex
+			? ProfileData.RootOfVertex[PackageData->Vertex] : InvalidVertex;
+
+		PackageData->Size += Package->GetClass()->GetStructureSize();
+		PackageData->Size += Package->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
+		ForEachObjectWithPackage(Package, [&PackageData](UObject* Object)
+			{
+				PackageData->Size += Object->GetClass()->GetStructureSize();
+				PackageData->Size += Object->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
+				return true;
+			}, true /* bIncludeNestedObjects */);
+
+		FRootDumpData& RootData = RootDatas.FindOrAdd(PackageData->RootVertex);
+		if (RootData.Packages.IsEmpty())
+		{
+			RootData.Vertex = PackageData->RootVertex;
+		}
+		RootData.Packages.Add(PackageData.Get());
+		RootData.Size += PackageData->Size;
+		TotalPackageSize += PackageData->Size;
+	}
+
+	LogAr.Logf(TEXT("Memory Analysis: Referencers of %s"), DebugNameOfPackageList);
+	if (RootDatas.Num() == 0)
+	{
+		LogAr.Logf(TEXT("No %s found to report"), DebugNameOfPackageList);
+		return;
+	}
+	LogAr.Logf(TEXT("%d Referencers are holding in memory %d packages totalling %d MiB in size."),
+		RootDatas.Num(), PackageDatas.Num(), (int32)(TotalPackageSize / 1024 / 1024));
+
+	// Sort the roots by size
+	RootDatas.ValueSort([&ProfileData](const FRootDumpData& A, const FRootDumpData& B)
+		{
+			if (A.Size != B.Size)
+			{
+				return A.Size > B.Size;
+			}
+			TStringBuilder<256> AName;
+			TStringBuilder<256> BName;
+			A.Vertex != InvalidVertex ? ProfileData.AppendVertexName(A.Vertex, AName)
+				: (void) AName.Append(TEXT("<Unknown>"));
+			B.Vertex != InvalidVertex ? ProfileData.AppendVertexName(B.Vertex, BName)
+				: (void) BName.Append(TEXT("<Unknown>"));
+			return AName.ToView().Compare(BName) < 0;
+		});
+
+	uint64 MaxSize = 0;
+	int32 NumSoFar = 0;
+	constexpr float MinimumRelativeSizeToDisplay = 0.10f;
+	constexpr int PackagesPerRoot = 5;
+	for (TPair<FVertex, FRootDumpData>& Pair : RootDatas)
+	{
+		FRootDumpData& RootData = Pair.Value;
+		++NumSoFar;
+		if (MaxSize == 0)
+		{
+			MaxSize = RootData.Size; // Elements are sorted by size, first element in iteration is the largest.
+		}
+		if (RootData.Size < (uint64)(MinimumRelativeSizeToDisplay * MaxSize))
+		{
+			LogAr.Logf(TEXT("\t... (%d more referencers each responsible for <= %d MiB in size)"),
+				RootDatas.Num() - NumSoFar, (int32)(RootData.Size / 1024 / 1024));
+			break;
+		}
+
 		TStringBuilder<256> ReferencerName;
-		ProfileData.AppendVertexName(Pair.Key, ReferencerName);
-		LogAr.Logf(TEXT("\t%5d: %s"), Pair.Value, *ReferencerName);
-		FVertex* ExampleVertexPtr = RootExamples.Find(Pair.Key);
-		if (ExampleVertexPtr)
+		RootData.Vertex != InvalidVertex ? ProfileData.AppendVertexName(RootData.Vertex, ReferencerName)
+			: (void) ReferencerName.Append(TEXT("<Unknown>"));
+		LogAr.Logf(TEXT("\t%s"), *ReferencerName);
+		check(!RootData.Packages.IsEmpty()); // Creation of each rootdata includes adding a package to it.
+		Algo::Sort(RootData.Packages, [](FPackageDumpData* A, FPackageDumpData* B)
+			{
+				if (A->Size != B->Size)
+				{
+					return A->Size < B->Size;
+				}
+				return A->Package->GetFName().LexicalLess(B->Package->GetFName());
+			});
+		FPackageDumpData* ExamplePackage = RootData.Packages[0];
+		if (ExamplePackage->Vertex != InvalidVertex)
 		{
 			TStringBuilder<256> Chain;
-			FObjectReferencer Link = ProfileData.AliveReason[*ExampleVertexPtr];
-			ProfileData.AllObjects[*ExampleVertexPtr]->GetFullName(Chain);
+			FObjectReferencer Link = ProfileData.AliveReason[ExamplePackage->Vertex];
+			ProfileData.AllObjects[ExamplePackage->Vertex]->GetFullName(Chain);
 			while (Link.GetLinkType() == EObjectReferencerType::Referenced)
 			{
 				Chain << TEXT(" <- ");
@@ -830,28 +940,23 @@ void DumpPackageReferencers(TConstArrayView<UPackage*> Packages)
 			}
 			Chain << TEXT(" <- ");
 			Link.ToString(Chain, ProfileData);
-			LogAr.Logf(TEXT("\t\t     Ex: %s"), *Chain);
+			LogAr.Logf(TEXT("\t\tExample Chain: %s"), *Chain);
 		}
-	}
-
-	if (Unexpected > 0)
-	{
-		LogAr.Logf(TEXT("Memory Analysis: Unknown referenced SoftGCPackages:"));
-		for (UPackage* Package : Packages)
+		LogAr.Logf(TEXT("\t\t%d MiB, %d Packages"), (int32)(RootData.Size / 1024 / 1024), RootData.Packages.Num());
+		int32 NumPackagesSoFar = 0;
+		uint64 SizeSoFar = 0;
+		for (FPackageDumpData* PackageData : RootData.Packages)
 		{
-			FVertex* FoundVertex = ProfileData.VertexOfObject.Find(Package);
-			if (!FoundVertex)
+			++NumPackagesSoFar;
+			if (NumPackagesSoFar > PackagesPerRoot)
 			{
-				LogAr.Logf(TEXT("%s: unknown, we did not create a vertex for the package"), *Package->GetName());
-				continue;
+				LogAr.Logf(TEXT("\t\t\t... (%d more packages totalling %d MiB in size)"),
+					RootData.Packages.Num() - NumPackagesSoFar, (int32)((RootData.Size - SizeSoFar) / 1024 / 1024));
+				break;
 			}
-			FVertex PackageVertex = *FoundVertex;
-
-			if (ProfileData.AliveReason[PackageVertex].GetLinkType() == EObjectReferencerType::Unknown)
-			{
-				LogAr.Logf(TEXT("%s: no reference found"), *Package->GetName());
-				continue;
-			}
+			SizeSoFar += PackageData->Size;
+			LogAr.Logf(TEXT("\t\t\t%4d MiB: %s"),
+				(int32)(PackageData->Size / 1024 / 1024), *WriteToString<256>(PackageData->Package->GetFName()));
 		}
 	}
 }

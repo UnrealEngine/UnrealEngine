@@ -733,6 +733,7 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 
 	const FPlatformMemoryStats MemStatsBeforeGC = FPlatformMemory::GetStats();
 	int32 NumObjectsBeforeGC = GUObjectArray.GetObjectArrayNumMinusAvailable();
+	int32 NumPackagesBeforeGC = COTFS.NumLoadedPackages();
 	FGenericMemoryStats AllocatorStatsBeforeGC;
 	UE::Private::GMalloc->GetAllocatorStats(AllocatorStatsBeforeGC);
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
@@ -741,8 +742,8 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 	COTFS.SetGarbageCollectType(TickResults);
 
 	UE_LOG(LogCookCommandlet, Display, TEXT("GarbageCollection...%s (%s)"), *GCType, *GCReason);
+	TGuardValue<bool> SoftGCGuard(UPackage::bSupportCookerSoftGC, true);
 	{
-		TGuardValue<bool> SoftGCGuard(UPackage::bSupportCookerSoftGC, true);
 #if !NO_LOGGING
 		ELogVerbosity::Type SavedVerbosity = LogGarbage.GetVerbosity();
 		bool bSuppressGCLogs = bSoft && bPeriodic && SavedVerbosity > ELogVerbosity::Warning;
@@ -769,9 +770,9 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 		}
 	}
 
-	COTFS.ClearGarbageCollectType();
 	FPlatformMemoryStats MemStatsAfterGC = FPlatformMemory::GetStats();
 	int32 NumObjectsAfterGC = GUObjectArray.GetObjectArrayNumMinusAvailable();
+	int32 NumPackagesAfterGC = COTFS.NumLoadedPackages();
 	FGenericMemoryStats AllocatorStatsAfterGC;
 	UE::Private::GMalloc->GetAllocatorStats(AllocatorStatsAfterGC);
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
@@ -781,8 +782,10 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 	float GCDurationSeconds = FPlatformTime::Seconds() - GCStartTime;
 	bool bWasDueToOOM = (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_OOM) != 0;
 	COTFS.EvaluateGarbageCollectionResults(bWasDueToOOM, bPartialGC, TickResults,
-		NumObjectsBeforeGC, MemStatsBeforeGC, AllocatorStatsBeforeGC,
-		NumObjectsAfterGC, MemStatsAfterGC, AllocatorStatsAfterGC, GCDurationSeconds);
+		NumObjectsBeforeGC, MemStatsBeforeGC, NumPackagesBeforeGC, AllocatorStatsBeforeGC,
+		NumObjectsAfterGC, MemStatsAfterGC, NumPackagesAfterGC, AllocatorStatsAfterGC, GCDurationSeconds);
+
+	COTFS.ClearGarbageCollectType();
 
 	// Only check stalling in this is the director and if garbage collection was triggered by OOM.
 	bool bRunStallDetector = !COTFS.IsCookWorkerMode() && bWasDueToOOM;

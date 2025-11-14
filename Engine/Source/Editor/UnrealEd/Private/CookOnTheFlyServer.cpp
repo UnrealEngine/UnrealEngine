@@ -6025,6 +6025,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	{
 		TSet<FName> StartupPackages;
 		PackageTracker->InitializeTracking(StartupPackages);
+		NumPackagesHistory.Initialize(PackageTracker->NumLoadedPackages());
 		CookByTheBookOptions->StartupPackages = MoveTemp(StartupPackages);
 	}
 
@@ -8187,6 +8188,7 @@ void UCookOnTheFlyServer::BlockOnAssetRegistry(TConstArrayView<FString> Commandl
 	{
 		TSet<FName> StartupPackages;
 		PackageTracker->InitializeTracking(StartupPackages);
+		NumPackagesHistory.Initialize(PackageTracker->NumLoadedPackages());
 		CookByTheBookOptions->StartupPackages = MoveTemp(StartupPackages);
 	}
 }

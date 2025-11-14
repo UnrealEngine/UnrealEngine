@@ -1129,6 +1129,10 @@ void FLowLevelMemTracker::DumpToLog(EDumpFormat DumpFormat, FOutputDevice* Outpu
 		TArray<FTagLine> TagLines;
 		for (const UE::LLMPrivate::FTagData* TagData : GetTrackedTags(TrackerType, TagSet))
 		{
+			if (!TagData->IsReportable())
+			{
+				continue;
+			}
 			int64 CurrentAmount = GetTagAmountForTracker(TrackerType, TagData, SizeParams);
 			int64 PeakAmount = GetTagAmountForTracker(TrackerType, TagData, PeakSizeParams);
 			FString TagName = GetTagUniqueName(TagData).ToString();

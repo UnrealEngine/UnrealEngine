@@ -109,6 +109,11 @@ void FPackageTracker::InitializeTracking(TSet<FName>& OutStartupPackages)
 		}
 		PackageStream.Add({ Pair.Key, MoveTemp(Pair.Value), EPackageStreamEvent::PackageLoad });
 	}
+
+	for (TObjectIterator<UPackage> Iter; Iter; ++Iter)
+	{
+		LoadedPackages.Add(*Iter);
+	}
 }
 
 TArray<FPackageStreamEvent> FPackageTracker::GetPackageStream()

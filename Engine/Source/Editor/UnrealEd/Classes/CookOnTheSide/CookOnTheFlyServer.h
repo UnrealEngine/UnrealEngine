@@ -392,6 +392,7 @@ private:
 	bool bUseSoftGC = false;
 	bool bWarnedExceededMaxMemoryWithinGCCooldown = false;
 	bool bGarbageCollectTypeSoft = false;
+	bool bSaveGCDataForEvaluation = false;
 
 	/**
 	 * The maximum number of packages that should be preloaded at once. Once this is full, packages in LoadPrepare will
@@ -910,10 +911,11 @@ public:
 
 	UNREALED_API void OnCookerStartCollectGarbage(uint32& ResultFlagsFromTick);
 	UNREALED_API void OnCookerEndCollectGarbage(uint32& ResultFlagsFromTick);
+	UNREALED_API int32 NumLoadedPackages() const;
 	UNREALED_API void EvaluateGarbageCollectionResults(bool bWasDueToOOM, bool bWasPartialGC, uint32 ResultFlags,
-		int32 NumObjectsBeforeGC, const FPlatformMemoryStats& MemStatsBeforeGC,
+		int32 NumObjectsBeforeGC, const FPlatformMemoryStats& MemStatsBeforeGC, int32 NumPackagesBeforeGC,
 		const FGenericMemoryStats& AllocatorStatsBeforeGC,
-		int32 NumObjectsAfterGC, const FPlatformMemoryStats& MemStatsAfterGC,
+		int32 NumObjectsAfterGC, const FPlatformMemoryStats& MemStatsAfterGC, int32 NumPackagesAfterGC,
 		const FGenericMemoryStats& AllocatorStatsAfterGC,
 		float GCDurationSeconds);
 	UNREALED_API bool NeedsDiagnosticSecondGC() const;
@@ -1558,11 +1560,15 @@ private:
 	/** Sets the current phase of the cook to the TargetPhase, and updates per-state data. */
 	void SetCookPhase(UE::Cook::ECookPhase TargetPhase);
 
+	/** Clear temporary data that is allocated during GarbageCollect for use by AddReferencedObjects and PostGC evaluation. */
+	void ClearGCData();
+
 	static UCookOnTheFlyServer* ActiveCOTFS;
 	uint32		StatLoadedPackageCount = 0;
 	uint32		StatSavedPackageCount = 0;
 	int32		PackageDataFromBaseGameNum = 0;
 	UE::Cook::FStatHistoryInt NumObjectsHistory;
+	UE::Cook::FStatHistoryInt NumPackagesHistory;
 	UE::Cook::FStatHistoryInt VirtualMemoryHistory;
 
 	FCriticalSection HiddenDependenciesLock;
