@@ -4047,7 +4047,6 @@ bool FActiveGameplayEffectsContainer::InternalExecuteMod(FGameplayEffectSpec& Sp
 
 		/**
 		 *  This should apply 'gamewide' rules. Such as clamping Health to MaxHealth or granting +3 health for every point of strength, etc
-		 *	PreAttributeModify can return false to 'throw out' this modification.
 		 */
 		if (AttributeSet->PreGameplayEffectExecute(ExecuteData))
 		{
