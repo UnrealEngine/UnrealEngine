@@ -692,10 +692,13 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 				UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: cleaning up for module '%s'"),
 					*OtherModuleNameAndInfo.Key.ToString());
 
-				StaticallyLinkedModuleInitializers.Remove(OtherModuleNameAndInfo.Key);
-
 				UnloadedModules.Add(OtherModuleNameAndInfo.Key);
 			}
+		}
+
+		for (FName UnloadedModule : UnloadedModules)
+		{
+			StaticallyLinkedModuleInitializers.Remove(UnloadedModule);
 		}
 
 		// Mark for delay unload to run after GC is done.
