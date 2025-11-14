@@ -44,6 +44,7 @@ class USpotLightComponent : public UPointLightComponent
 	ENGINE_API virtual FBox GetStreamingBounds() const override;
 #endif
 
+	ENGINE_API FVector2f GetClampedConeAngles() const;
 	ENGINE_API float GetHalfConeAngle() const;
 	ENGINE_API float GetCosHalfConeAngle() const;
 

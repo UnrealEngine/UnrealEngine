@@ -15,7 +15,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SpotLightComponent)
 
-
 /**
  * The scene info for a spot light.
  */
@@ -45,14 +44,14 @@ public:
 	FSpotLightSceneProxy(const USpotLightComponent* Component)
 	:	FPointLightSceneProxy(Component)
 	{
-		const float ClampedInnerConeAngle = FMath::Clamp(Component->InnerConeAngle,0.0f,89.0f) * (float)UE_PI / 180.0f;
-		const float ClampedOuterConeAngle = FMath::Clamp(Component->OuterConeAngle * (float)UE_PI / 180.0f,ClampedInnerConeAngle + 0.001f,89.0f * (float)UE_PI / 180.0f + 0.001f);
-		OuterConeAngle = ClampedOuterConeAngle;
-		CosOuterCone = FMath::Cos(ClampedOuterConeAngle);
-		SinOuterCone = FMath::Sin(ClampedOuterConeAngle);
-		CosInnerCone = FMath::Cos(ClampedInnerConeAngle);
+		const FVector2f ClampedConeAngles = Component->GetClampedConeAngles();
+
+		OuterConeAngle = ClampedConeAngles.Y;
+		CosOuterCone = FMath::Cos(ClampedConeAngles.Y);
+		SinOuterCone = FMath::Sin(ClampedConeAngles.Y);
+		CosInnerCone = FMath::Cos(ClampedConeAngles.X);
 		InvCosConeDifference = 1.0f / (CosInnerCone - CosOuterCone);
-		InvTanOuterCone = 1.0f / FMath::Tan(ClampedOuterConeAngle);
+		InvTanOuterCone = 1.0f / FMath::Tan(ClampedConeAngles.Y);
 	}
 
 	/** Accesses parameters needed for rendering the light. */
@@ -202,11 +201,18 @@ USpotLightComponent::USpotLightComponent(const FObjectInitializer& ObjectInitial
 	OuterConeAngle = 44.0f;
 }
 
+FVector2f USpotLightComponent::GetClampedConeAngles() const
+{
+	FVector2f ConeAngles;
+	ConeAngles.X = FMath::Clamp(InnerConeAngle, 0.0f, 88.9f) * (float)UE_PI / 180.0f;
+	ConeAngles.Y = FMath::Clamp(OuterConeAngle * (float)UE_PI / 180.0f, ConeAngles.X + 0.001f, 88.9f * (float)UE_PI / 180.0f + 0.001f);
+	return ConeAngles;
+}
+
 float USpotLightComponent::GetHalfConeAngle() const
 {
-	const float ClampedInnerConeAngle = FMath::Clamp(InnerConeAngle, 0.0f, 89.0f) * (float)UE_PI / 180.0f;
-	const float ClampedOuterConeAngle = FMath::Clamp(OuterConeAngle * (float)UE_PI / 180.0f, ClampedInnerConeAngle + 0.001f, 89.0f * (float)UE_PI / 180.0f + 0.001f);
-	return ClampedOuterConeAngle;
+	const FVector2f ClampedConeAngles = GetClampedConeAngles();
+	return ClampedConeAngles.Y;
 }
 
 float USpotLightComponent::GetCosHalfConeAngle() const
@@ -352,11 +358,10 @@ bool USpotLightComponent::AffectsBounds(const FBoxSphereBounds& InBounds) const
 		return false;
 	}
 
-	float	ClampedInnerConeAngle = FMath::Clamp(InnerConeAngle,0.0f,89.0f) * (float)UE_PI / 180.0f,
-			ClampedOuterConeAngle = FMath::Clamp(OuterConeAngle * (float)UE_PI / 180.0f,ClampedInnerConeAngle + 0.001f,89.0f * (float)UE_PI / 180.0f + 0.001f);
+	const FVector2f ClampedConeAngles = GetClampedConeAngles();
 
-	float	Sin = FMath::Sin(ClampedOuterConeAngle),
-			Cos = FMath::Cos(ClampedOuterConeAngle);
+	float	Sin = FMath::Sin(ClampedConeAngles.Y),
+			Cos = FMath::Cos(ClampedConeAngles.Y);
 
 	FVector	U = GetComponentLocation() - (InBounds.SphereRadius / Sin) * GetDirection(),
 			D = InBounds.Origin - U;
