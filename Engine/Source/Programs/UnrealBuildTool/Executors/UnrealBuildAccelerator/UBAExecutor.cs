@@ -807,6 +807,10 @@ namespace UnrealBuildTool
 							{
 								return rerun("C1001");
 							}
+							else if (exitCode != 0 && logLines.Any(x => x.Contains("clang frontend command failed")))
+							{
+								return rerun("Clang Exception");
+							}
 							else if (exitCode != 0 && logLines.Any(x => x.Contains("cannot overwrite the original file", StringComparison.Ordinal)))
 							{
 								// We have seen this once on the farm and have no idea how it can happen.
