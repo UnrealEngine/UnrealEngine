@@ -16,7 +16,6 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		case ETypeKind::Void: return TEXT("Void");
 		case ETypeKind::Primitive: return TEXT("Primitive");
 		case ETypeKind::Aggregate: return TEXT("Aggregate");
-		case ETypeKind::ShadingModel: return TEXT("ShadingModel");
 		case ETypeKind::Texture: return TEXT("Texture");
 		case ETypeKind::RuntimeVirtualTexture: return TEXT("RuntimeVirtualTexture");
 		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
@@ -102,6 +101,7 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Texture2DArray: return FType::MakeTexture();
 		case MCT_TextureCubeArray: return FType::MakeTexture();
 		case MCT_VolumeTexture: return FType::MakeTexture();
+		case MCT_ShadingModel: return FType::MakeIntScalar();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
 		case MCT_UInt1: return FType::MakeIntScalar();
 		case MCT_UInt2: return FType::MakeIntVector(2);
@@ -116,6 +116,7 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float4x4: return FType::MakeFloat(4, 4);
 		case MCT_LWCMatrix: return FType::MakeDouble(4, 4);
 		case MCT_MaterialAttributes: return FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		case MCT_Substrate: return FType::MakeSubstrateData();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -178,13 +179,6 @@ FType FType::MakeParameterCollection()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::ParameterCollection;
-	return Type;
-}
-
-FType FType::MakeShadingModel()
-{
-	FType Type{};
-	Type.Kind = ETypeKind::ShadingModel;
 	return Type;
 }
 

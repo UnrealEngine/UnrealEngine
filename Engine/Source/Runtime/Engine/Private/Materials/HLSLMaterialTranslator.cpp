@@ -17336,9 +17336,6 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 
 	MaterialSourceTemplateParams.Add({ TEXT("get_custom_interpolators"), CustomInterpolatorAssignments });
 
-	// skip material attributes code
-	MaterialSourceTemplateParams.Add({ TEXT("evaluate_material_attributes"), TEXT("") });
-
 	{
 		// Initializers required for Normal
 		MaterialSourceTemplateParams.Add({ TEXT("calc_pixel_material_inputs_initial_calculations"), DerivativeVariations[CompiledPDV_FiniteDifferences].TranslatedCodeChunkDefinitions[MP_Normal] });

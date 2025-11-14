@@ -21,7 +21,6 @@ enum class ETypeKind : uint8
 
 	// Opaque Objects
 	
-	ShadingModel,			// Dynamically specified material shading model.
 	Texture,				// A texture object.
 	RuntimeVirtualTexture,	// A runtime virtual texture object.
 	ParameterCollection,	// Material parameter collection object.
@@ -184,9 +183,6 @@ struct FType
 	// Returns the Material Parameter Collection object type.
 	static FType MakeParameterCollection();
 
-	// Returns the Material Shading Model object type.
-	static FType MakeShadingModel();
-
 	// Returns the Texture object type.
 	static FType MakeTexture();
 
@@ -249,9 +245,6 @@ struct FType
 
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
-
-	// Returns whether this type is ShadingModel.
-	bool IsShadingModel() const { return Kind == ETypeKind::ShadingModel; }
 
 	// Returns whether this type is a Texture object.
 	bool IsTexture() const { return Kind == ETypeKind::Texture; }
