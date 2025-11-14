@@ -1324,9 +1324,6 @@ namespace HordeServer.Notifications.Sinks
 					if (await _redisService.GetDatabase().SortedSetAddAsync(s_escalateRootCauseAnalysis, issue.Id, (escalateTime - DateTime.UnixEpoch).TotalSeconds, SortedSetWhen.NotExists))
 					{
 						_logger.LogInformation("First escalation time for root cause analysis {IssueId} is {Time}", issue.Id, escalateTime);
-
-						// TODO: Remove debug logging
-						_logger.LogInformation("issue.ResolvedById set to {ResolvedById}", issue.ResolvedById);
 					}
 				}
 
@@ -3091,14 +3088,6 @@ namespace HordeServer.Notifications.Sinks
 			{
 				return null;
 			}
-
-			//if (issue.ResolvedById == null)
-			//{
-			//	return null;
-			//}
-
-			// TODO: Remove debug logging
-			_logger.LogInformation("issue.ResolvedById set to {ResolvedById}", issue.ResolvedById);
 
 			if (issue.DuplicateIssueId != null)
 			{
