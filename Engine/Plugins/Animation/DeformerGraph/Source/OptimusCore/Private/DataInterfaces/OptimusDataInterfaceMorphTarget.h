@@ -28,7 +28,7 @@ public:
 	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("MorphTarget"); }
-	bool CanSupportUnifiedDispatch() const override {return true;}
+	bool CanSupportUnifiedDispatch() const override {return false;}
 	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	UE_API void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
