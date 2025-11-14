@@ -44,7 +44,6 @@ struct FGetStaticMeshBoundingBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGetStaticMeshBoundingBoxDataflowNode, "GetStaticMeshBoundingBox", "Static Mesh", "Bounds Size Dimensions Extents Center")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FBox"), "BoundingBox")
 
 private:
 	/** Static Mesh to compute the bouning box from */

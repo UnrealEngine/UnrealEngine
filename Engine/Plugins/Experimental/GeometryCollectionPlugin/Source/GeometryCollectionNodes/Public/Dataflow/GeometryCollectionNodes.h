@@ -171,7 +171,6 @@ struct FBoundingBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingBoxDataflowNode, "GetCollectionBoundingBox", "Utilities|Box", "Collection Bounds Size Dimensions Extents Center")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FBox"), "BoundingBox")
 
 public:
 	/** Collection to compute the bouning box from */
@@ -205,7 +204,6 @@ struct FBoundingSphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingSphereDataflowNode, "BoundingSphere", "Utilities|Sphere", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FSphere"), "BoundingSphere")
 
 public:
 	UPROPERTY(meta = (DataflowInput))
@@ -348,7 +346,6 @@ struct FExpandBoundingSphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FExpandBoundingSphereDataflowNode, "BreakBoundingSphere", "Utilities|Sphere", "Expand Radius Center Volume")
-	DATAFLOW_NODE_RENDER_TYPE("PointRender", FName("FVector"), "Center")
 
 public:
 	UPROPERTY(meta = (DataflowInput))
@@ -1979,7 +1976,6 @@ struct FVisualizeTetrahedronsDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FVisualizeTetrahedronsDataflowNode, "VisualizeTetrahedrons", "Flesh|Utilities", "")
 	DATAFLOW_NODE_RENDER_TYPE_START()
 	DATAFLOW_NODE_RENDER_TYPE_ADD("TetrahedronRender", FGeometryCollection::StaticType(), "Collection")
-	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Vertices")
 	DATAFLOW_NODE_RENDER_TYPE_END()
 
 private:
@@ -2045,9 +2041,6 @@ struct FCollectionToPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionToPointsDataflowNode, "CollectionToPoints", "GeometryCollection|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE_START()
-	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Points")
-	DATAFLOW_NODE_RENDER_TYPE_END()
 
 private:
 	/** Collection storing the points */
@@ -2080,9 +2073,6 @@ struct FSpheresToPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FSpheresToPointsDataflowNode, "SpheresToPoints", "GeometryCollection|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE_START()
-	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Points")
-	DATAFLOW_NODE_RENDER_TYPE_END()
 
 private:
 	/** Input Spheres  */
