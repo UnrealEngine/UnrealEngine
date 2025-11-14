@@ -1934,6 +1934,11 @@ bool UTransformGizmo::GetRayParamIntersectionWithInteractionPlane(const FInputDe
 
 void UTransformGizmo::UpdateHoverState(const bool bInHover, const ETransformGizmoPartIdentifier InHitPartId)
 {
+	if (!ensure(HitTarget))
+	{
+		return;
+	}
+	
 	HitTarget->UpdateHoverState(bInHover, static_cast<uint32>(InHitPartId));
 
 	switch (InHitPartId)
@@ -2005,6 +2010,11 @@ void UTransformGizmo::ResetHoverStates(const EGizmoTransformMode InMode)
 
 void UTransformGizmo::UpdateInteractingState(const bool bInInteracting, const ETransformGizmoPartIdentifier InHitPartId, const bool bIdOnly)
 {
+	if (!ensure(HitTarget))
+	{
+		return;
+	}
+	
 	HitTarget->UpdateInteractingState(bInInteracting, static_cast<uint32>(InHitPartId));
 
 	if (!bIdOnly)
@@ -2558,7 +2568,7 @@ void UTransformGizmo::OnClickPressPlanar(const FInputDeviceRay& PressPos)
 		InteractionPlanarStartPoint = PressPos.WorldRay.Origin + PressPos.WorldRay.Direction * HitDepth;
 		InteractionPlanarCurrPoint = InteractionPlanarStartPoint;
 		bInInteraction = true;
-		
+
 		// Update Debug
 		if (GizmoLocals::bDebugDraw)
 		{
@@ -2567,7 +2577,7 @@ void UTransformGizmo::OnClickPressPlanar(const FInputDeviceRay& PressPos)
 			DebugData.InteractionCurrent.SetLocation(InteractionPlanarStartPoint);
 			DebugData.InteractionPlaneNormal = InteractionPlanarNormal;
 		}
-		
+
 		SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
 	}
 }
@@ -2936,7 +2946,6 @@ FVector2D UTransformGizmo::GetWorldToScreenRotateAxisDir(const FInputDeviceRay& 
 	const FRay& Ray = InPressPos.WorldRay;
 
 	// store world origin and axis
-	static const TArray RotateAxis({FVector::XAxisVector, FVector::YAxisVector, -FVector::ZAxisVector});
 	const FVector WorldOrigin = CurrentTransform.GetLocation();
 
 	// compute axis / view direction projection: is the rotation plane nearly perpendicular to the view plane?
@@ -3020,7 +3029,7 @@ FVector2D UTransformGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPress
 	}
 
 	// store world origin and axis
-	static const TArray RotateAxis({FVector::XAxisVector, FVector::YAxisVector, -FVector::ZAxisVector});
+	static const TArray RotateAxis({FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector});
 	const FVector WorldAxis = RotateAxis.IsValidIndex(RotateID) ? GetWorldAxis(RotateAxis[RotateID]) : GizmoViewContext->GetViewDirection();
 
 	return GetWorldToScreenRotateAxisDir(InPressPos, WorldAxis);

@@ -12,6 +12,7 @@
 #include "EditorGizmos/EditorTRSGizmo.h"
 #include "EditorGizmos/GizmoElementGimbal.h"
 #include "EditorGizmos/TransformGizmo.h"
+#include "EditorGizmos/TransformGizmoAccessor.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
 #include "Framework/Application/SlateApplication.h"

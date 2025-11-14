@@ -1,0 +1,411 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Tests/InteractiveToolsFrameworkTestUtilities.h"
+
+#if WITH_EDITOR && WITH_AUTOMATION_TESTS
+
+#include "EditorViewportClient.h"
+#include "Engine/StaticMeshActor.h"
+#include "FileHelpers.h"
+#include "Framework/Application/SlateApplication.h"
+#include "UnrealClient.h"
+
+namespace UE::Editor::InteractiveToolsFramework::Tests
+{
+	constexpr bool bLoadDefaultMapAfterTestsComplete = false;
+
+	template <typename ActorType>
+	ActorType* FTestWorld::SpawnActor(const FName InName, const FTransform& InTransform)
+	{
+		if (World.IsValid())
+		{
+			if (ensureAlwaysMsgf(Actors.Find(InName) == nullptr, TEXT("Actor with name %s already exists in test world"), *InName.ToString()))
+			{
+				ActorType* SpawnedActor = World->SpawnActor<ActorType>(ActorType::StaticClass(), InTransform);
+				Actors.Emplace(InName, SpawnedActor);
+
+				return SpawnedActor;
+			}
+		}
+
+		return nullptr;
+	}
+
+	template <typename ActorType>
+	ActorType* FTestWorld::GetActor(const FName InName) const
+	{
+		if (const TWeakObjectPtr<AActor>* FoundActor = Actors.Find(InName);
+			FoundActor && FoundActor->IsValid())
+		{
+			return Cast<ActorType>(FoundActor->Get());
+		}
+
+		// Otherwise, if the name is none/default, return the first valid actor
+		if (InName == NAME_None || InName == NAME_Default)
+		{
+			if (!Actors.IsEmpty())
+			{
+				for (const TPair<FName, TWeakObjectPtr<AActor>>& NamedActor : Actors)
+				{
+					if (NamedActor.Value.IsValid())
+					{
+						return Cast<ActorType>(NamedActor.Value.Get());
+					}
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TInteractionTest<Derived, AsserterType>::AfterAll(const FString&)
+	{
+		if (ensure(SharedEnvironment.IsValid()))
+		{
+			for (const TSharedRef<SWindow>& Window : SharedEnvironment->SecondaryWindows)
+			{
+				if (Window->IsWindowMinimized())
+				{
+					Window->Restore();
+				}
+			}
+
+			if (SharedEnvironment->EditorProvider.IsValid() && SharedEnvironment->EditorProvider->TopLevelWindow.IsValid())
+			{
+				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(SharedEnvironment->WindowSize);
+			}
+
+			SharedEnvironment.Reset();	
+		}
+
+		IAutomationDriverModule::Get().Disable();
+		if (bLoadDefaultMapAfterTestsComplete)
+		{
+			FEditorFileUtils::LoadDefaultMapAtStartup();
+		}
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TInteractionTest<Derived, AsserterType>::Setup()
+	{
+		// Setup Driver
+		if (!Driver.IsValid())
+		{
+			if (IAutomationDriverModule::Get().IsEnabled())
+			{
+				IAutomationDriverModule::Get().Disable();
+			}
+
+			IAutomationDriverModule::Get().Enable();
+
+			Driver = IAutomationDriverModule::Get().CreateAsyncDriver().ToSharedPtr();	
+		}
+
+		if (!SharedEnvironment.IsValid())
+		{
+			SharedEnvironment = MakeUnique<FSharedEnvironment>();
+
+			// Setup Editor Provider
+			// @todo: refactor to allow tests to swap this out
+			{
+				const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+				const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+				ASSERT_THAT(IsTrue(LevelEditor.IsValid(), TEXT("Level Editor doesn't exist")));
+
+				if (LevelEditor.IsValid())
+				{
+					SharedEnvironment->EditorProvider = MakeShared<FLevelEditorProvider>(LevelEditor.ToSharedRef());
+				}
+				else
+				{
+					return;
+				}
+			}
+
+			// Setup initial window state
+			{
+				TSharedPtr<SWindow> TopLevelWindow = SharedEnvironment->EditorProvider->TopLevelWindow;
+				ASSERT_THAT(IsNotNull(TopLevelWindow.Get(), TEXT("Cannot find Level Editor parent window")));
+
+				SharedEnvironment->WindowSize = TopLevelWindow->GetSizeInScreen();
+				TopLevelWindow->Resize(SharedEnvironment->ViewportSize);
+				TopLevelWindow->BringToFront(true);
+
+				TArray<TSharedRef<SWindow>> VisibleWindows;
+				FSlateApplication::Get().GetAllVisibleWindowsOrdered(VisibleWindows);
+				for (TSharedRef<SWindow> Window : VisibleWindows)
+				{
+					if (Window != TopLevelWindow && !Window->IsWindowMinimized())
+					{
+						Window->Minimize();
+						SharedEnvironment->SecondaryWindows.Emplace(Window);
+					}
+				}
+			}
+		}
+
+		const uint64 StartTime = FPlatformTime::Cycles64();
+		TSharedPtr<std::atomic<uint64>> LastTime = MakeShared<std::atomic<uint64>>(StartTime);
+
+		if (!ViewportElement.IsValid())
+		{
+			if (!ensure(SharedEnvironment.IsValid()
+				&& SharedEnvironment->EditorProvider.IsValid()
+				&& SharedEnvironment->EditorProvider->ViewportLocator.IsValid()))
+			{
+				return;
+			}
+
+			// Init Viewport
+			{
+				this->TestCommandBuilder
+				.template DoAsync<bool>(
+					TEXT("Find Level Viewport"),
+					[this, LastTime]()
+					{
+						const uint64 ThisTime = FPlatformTime::Cycles64();
+						this->AddInfo(FString::Printf(TEXT("Pre Find Level Viewport took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
+						LastTime->store(ThisTime);
+
+						ViewportElement = Driver->FindElement(SharedEnvironment->EditorProvider->ViewportLocator.ToSharedRef()).ToSharedPtr();
+						if (ViewportElement.IsValid())
+						{
+							return ViewportElement->Exists();	
+						}
+
+						return TAsyncResult<bool>(false);
+					},
+					[this, StartTime, LastTime](bool bExists)
+					{
+						const uint64 ThisTime = FPlatformTime::Cycles64();
+						this->AddInfo(FString::Printf(TEXT("Find Level Viewport took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
+						LastTime->store(ThisTime);
+
+						ASSERT_THAT(IsTrue(bExists, TEXT("Level Viewport doesn't exist")));
+					})
+				.template ThenAsync<bool>(
+					TEXT("Verify Level Viewport is focused"),
+					[this]()
+					{
+						return ViewportElement->Focus();
+					},
+					[this, StartTime, LastTime](bool bVisible)
+					{
+						const uint64 ThisTime = FPlatformTime::Cycles64();
+						this->AddInfo(FString::Printf(TEXT("Focus Level Viewport took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
+						LastTime->store(ThisTime);
+
+						ASSERT_THAT(IsTrue(bVisible, TEXT("Level Viewport isn't visible")));
+					})
+				.template ThenAsync<bool>(
+					TEXT("Verify Level Viewport is clicked"),
+					[this]()
+					{
+						return ViewportElement->Click();
+					},
+					[this, StartTime, LastTime](bool bWasClicked)
+					{
+						const uint64 ThisTime = FPlatformTime::Cycles64();
+						this->AddInfo(FString::Printf(TEXT("Click Level Viewport took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
+						LastTime->store(ThisTime);
+						
+						ASSERT_THAT(IsTrue(bWasClicked, TEXT("Level Viewport wasn't clicked")));
+					})
+				.template ThenAsync<FVector2D>(
+					TEXT("Get Level Viewport size"),
+					[this]()
+					{
+						return ViewportElement->GetSize();
+					},
+					[this, StartTime, LastTime](const FVector2D InViewportSize)
+					{
+						const uint64 ThisTime = FPlatformTime::Cycles64();
+						this->AddInfo(FString::Printf(TEXT("Get Level Viewport size took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
+						LastTime->store(ThisTime);
+						
+						SharedEnvironment->EditorProvider->ViewportSize = InViewportSize;
+					});
+			}
+		}
+		else
+		{
+			this->TestCommandBuilder
+				.template ThenAsync<bool>(
+					TEXT("Verify Level Viewport is focused"),
+					[this]()
+					{
+						return ViewportElement->Focus();
+					},
+					[this, StartTime](bool bVisible)
+					{
+						this->AddInfo(FString::Printf(TEXT("[ ] Focus Level Viewport took %f seconds"), FPlatformTime::ToSeconds(FPlatformTime::Cycles64() - StartTime)));
+						ASSERT_THAT(IsTrue(bVisible, TEXT("Level Viewport isn't visible")));
+					},
+					DriverWaitTimeout)
+				.template DoAsync<bool>(
+					TEXT("Verify Level Viewport is clicked"),
+					[this]()
+					{
+						return ViewportElement->Click();
+					},
+					[this, StartTime](bool bWasClicked)
+					{
+						this->AddInfo(FString::Printf(TEXT("[ ] Click Level Viewport took %f seconds"), FPlatformTime::ToSeconds(FPlatformTime::Cycles64() - StartTime)));
+						ASSERT_THAT(IsTrue(bWasClicked, TEXT("Level Viewport wasn't clicked")));
+					},
+					DriverWaitTimeout);
+			}
+
+		if (!TestWorld.IsValid())
+		{
+			// Setup Test Map
+			{
+				TestWorld = MakeUnique<FTestWorld>();
+				TestWorld->Initialize(SharedEnvironment->EditorProvider.ToSharedRef());
+
+				this->TestCommandBuilder
+					.template DoAsync<bool>(
+						TEXT("Populate Test World"),
+						[this]()
+						{
+							PopulateTestWorld();
+							TestWorld->CaptureState();
+							return true;
+						},
+						DriverWaitTimeout);
+			}
+		}
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TInteractionTest<Derived, AsserterType>::TearDown()
+	{
+		if (TestWorld.IsValid())
+		{
+			TestWorld->RestoreState();
+		}
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TInteractionTest<Derived, AsserterType>::PopulateTestWorld()
+	{
+		PopulateDefaultTestWorld();
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TInteractionTest<Derived, AsserterType>::PopulateDefaultTestWorld()
+	{
+		if (ensureAlways(TestWorld.IsValid()))
+		{
+			// Camera
+			{
+				const FVector TestCameraLocation = FVector(246.0f, 363.0f, 459.0f);
+				const FRotator TestCameraRotation = FRotator(-15.0f, -135.0f, 0.0f);
+
+				TestWorld->SetViewportCamera(TestCameraLocation, TestCameraRotation);
+			}
+
+			// Actor
+			{
+				const FVector TestActorLocation = FVector(0.0f, 0.0f, 350.0f);
+				const FRotator TestActorRotation = FRotator(30.0f, 0.0f, 0.0f);
+
+				AStaticMeshActor* TestMeshActor = TestWorld->SpawnCube(NAME_Default, FTransform(TestActorRotation, TestActorLocation));
+				ASSERT_THAT(IsNotNull(TestMeshActor, TEXT("Failed to spawn test mesh actor")));
+
+				// Select
+				TestWorld->SelectActor(TestMeshActor);
+			}
+		}
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TInteractionTest<Derived, AsserterType>::SetViewportType(const EViewportType InViewportType)
+	{
+		if (FEditorViewportClient* ViewportClient = SharedEnvironment->EditorProvider->GetEditorViewportClient())
+		{
+			const ELevelViewportType LevelViewportType = InViewportType == EViewportType::Perspective ? ELevelViewportType::LVT_Perspective : ELevelViewportType::LVT_OrthoXY;
+			ViewportClient->SetViewportType(LevelViewportType);
+		}
+	}
+
+#pragma region Interaction
+	template <typename Derived, typename AsserterType>
+	void TInteractionTest<Derived, AsserterType>::DoClickDrag(
+		FTestCommandBuilder& InCommandBuilder, const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const FLocator& InStart, const FLocator& InEnd)
+	{
+		const float DragTime = InEnd.GetEstimatedTime();
+		constexpr float ExtraWaitTime = 3.0f; // The sum of any explicit Wait's within the sequence
+		const FTimespan Timeout = FTimespan::FromSeconds(FMath::Max(DriverWaitTimeout.GetTotalSeconds(), DragTime + ExtraWaitTime + 1.0f));
+
+		InCommandBuilder
+		.DoAsync<bool>(
+			TEXT("Begin drag sequence"),
+			[this, InStart, InEnd, InModifierKeys, InMouseButtons]()
+			{
+				const TSharedRef<IAsyncDriverSequence> LocalSequence = Driver->CreateSequence();
+				IAsyncActionSequence& Actions = LocalSequence->Actions();
+
+				InStart.AppendToActions(Actions);
+
+				Actions.Wait(FTimespan::FromSeconds(2.0f));
+
+				return LocalSequence->Perform();
+			},
+			Timeout)
+		.template ThenAsync<bool>(
+			TEXT("Perform drag sequence"),
+			[this, InStart, InEnd, InModifierKeys, InMouseButtons]()
+			{
+				const TSharedRef<IAsyncDriverSequence> LocalSequence = Driver->CreateSequence();
+				IAsyncActionSequence& Actions = LocalSequence->Actions();
+
+				// @note: PressChord/ReleaseChord don't work with mouse buttons, so do a manual sequence of presses/releases
+
+				// Initialize the drag
+				{
+					for (const FKey& ModifierKey : InModifierKeys)
+					{
+						Actions.Press(ModifierKey);
+					}
+
+					for (const EMouseButtons::Type& MouseButton : InMouseButtons)
+					{
+						Actions.Press(MouseButton);
+					}
+				}
+
+				// Move to the end location
+				InEnd.AppendToActions(Actions);
+
+				Actions.Wait(FTimespan::FromSeconds(0.1f));
+
+				// Release the drag
+				{
+					for (const EMouseButtons::Type& MouseButton : InMouseButtons)
+					{
+						Actions.Release(MouseButton);
+					}
+
+					for (const FKey& ModifierKey : InModifierKeys)
+					{
+						Actions.Release(ModifierKey);
+					}
+				}
+
+				Actions.Release(EKeys::AnyKey);
+				Actions.Wait(FTimespan::FromSeconds(0.1f));
+
+				return LocalSequence->Perform();
+			},
+			Timeout);
+	}
+#pragma endregion Interaction
+}
+
+#undef UE_API
+
+#endif

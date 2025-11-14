@@ -85,7 +85,7 @@ namespace UE::Editor::InteractiveToolsFramework
 
 			constexpr bool bLogStateChanges = false;
 			constexpr bool bLogTranslation = false;
-			constexpr bool bLogRotation = false;
+			constexpr bool bLogRotation = true;
 			constexpr bool bLogScale = false;
 			
 			constexpr bool bEnableProfiling = true;
@@ -469,19 +469,6 @@ namespace UE::Editor::InteractiveToolsFramework
 			}
 #pragma endregion Scale
 		};
-	}
-
-	ETransformGizmoPartIdentifier FTransformGizmoAccessor::GetLastHitPart(const UTransformGizmo& InGizmo) const
-	{
-		return ETransformGizmoPartIdentifier::Default;
-		// @todo:
-		//return InGizmo.LastHitPart;
-	}
-
-	bool FTransformGizmoAccessor::IsPartSelected(const UTransformGizmo& InGizmo, const ETransformGizmoPartIdentifier InPartId) const
-	{
-		// @todo: selection state moved to HitTarget, update
-		return false;
 	}
 
 	/** Contains one or more named execution timers. */
@@ -5688,7 +5675,7 @@ double UEditorTRSGizmo::ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos,
 void UEditorTRSGizmo::OnClickDragRotateAxis(const FInputDeviceRay& InDragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragRotateAxisName);
-	
+
 	UGizmoElementRotateAxis* Element = RotateAxisSetElement->GetAxisElement(EAxis::FromAxisList(InteractionAxisList));
 
 	OnClickDragRotateAxisInternal(
@@ -5696,12 +5683,8 @@ void UEditorTRSGizmo::OnClickDragRotateAxis(const FInputDeviceRay& InDragPos)
 		Element,
 		[this](const double& InDeltaAngle, const double& InAngleSign, const FVector2d&, const FVector2d&)
 		{
-			FQuat Delta =  ComputeAxisRotateDelta(FMath::RadiansToDegrees(InDeltaAngle));
-
-			if (InAngleSign < 0.0)
-			{
-				// Delta = Delta.Inverse();
-			}
+			const double DeltaAngle = InDeltaAngle * InAngleSign;
+			const FQuat Delta = ComputeAxisRotateDelta(FMath::RadiansToDegrees(DeltaAngle));
 
 			return Delta;
 		},
@@ -5721,7 +5704,7 @@ void UEditorTRSGizmo::OnClickReleaseRotateAxis(const FInputDeviceRay& InReleaseP
 		{
 			DebugData.LastHitDeltaParts.Reset();
 		}
-		
+
 		auto EndRotateAxisDelta = [&](UGizmoElementRotateAxis* InElement)
 		{
 			if (InElement)

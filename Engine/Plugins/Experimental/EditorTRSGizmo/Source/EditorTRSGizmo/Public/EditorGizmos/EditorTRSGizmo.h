@@ -79,16 +79,8 @@ class UEditorTRSGizmo;
 
 namespace UE::Editor::InteractiveToolsFramework
 {
-	/** Friended class to access UTransformGizmo internals, used externally. */
-	struct FTransformGizmoAccessor
-	{
-		UE_API ETransformGizmoPartIdentifier GetLastHitPart(const UTransformGizmo& InGizmo) const;
-
-		UE_API bool IsPartSelected(const UTransformGizmo& InGizmo, const ETransformGizmoPartIdentifier InPartId) const;
-	};
-
 	class FTransformGizmoProfiler;
-	
+
 	namespace Private
 	{
 		/** Friended class to access UEditorTRSGizmo internals, used internally. */

@@ -25,6 +25,11 @@
 			"Name": "EditorTRSGizmoSettings",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "EditorTRSGizmoTests",
+			"Type": "Editor",
+			"LoadingPhase": "PreDefault"
 		}
 	]
 }

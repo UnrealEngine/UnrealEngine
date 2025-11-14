@@ -54,6 +54,7 @@ class UInteractiveGizmoManager;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UObject;
+class UTransformGizmo;
 class UTransformProxy;
 class UGizmoElementGimbal;
 
@@ -112,6 +113,12 @@ enum class ETransformGizmoPartIdentifier
 	ScaleUniform,
 	Max
 };
+
+namespace UE::Editor::InteractiveToolsFramework
+{
+	/** Friended class to access UTransformGizmo internals, used externally. */
+	struct FTransformGizmoAccessor;
+}
 
 UENUM()
 namespace EAxisRotateMode
@@ -192,6 +199,9 @@ UCLASS(MinimalAPI)
 class UTransformGizmo : public UInteractiveGizmo, public IHoverBehaviorTarget, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
+
+	friend UE::Editor::InteractiveToolsFramework::FTransformGizmoAccessor;
+	friend class UTransformGizmoDebug;
 
 public:
 
