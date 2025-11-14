@@ -3,8 +3,7 @@
 
 #pragma once
 
-// TODO: Core integration is causing crashes on Mac. #jira SOL-8743
-// #include "HAL/Platform.h"
+#include "HAL/Platform.h"
 
 #include <stdlib.h>  // size_t etc.
 #include <stdint.h>  // Sized integer types, minimums and maximums: int##_t, uint##_t, INT##_MAX, UINT##_MAX
