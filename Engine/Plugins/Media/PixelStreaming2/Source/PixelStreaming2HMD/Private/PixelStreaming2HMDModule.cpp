@@ -4,6 +4,7 @@
 
 #include "PixelStreaming2HMD.h"
 #include "PixelStreaming2PluginSettings.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 
 namespace UE::PixelStreaming2HMD
 {
@@ -39,6 +40,7 @@ namespace UE::PixelStreaming2HMD
 		TSharedRef<FPixelStreaming2HMD> PixelStreaming2HMD = FSceneViewExtensions::NewExtension<FPixelStreaming2HMD>();
 		if (PixelStreaming2HMD->IsInitialized())
 		{
+			FGenericCrashContext::SetEngineData(TEXT("XR"), TEXT("XR PixelStreaming2"));
 			return PixelStreaming2HMD;
 		}
 		return nullptr;

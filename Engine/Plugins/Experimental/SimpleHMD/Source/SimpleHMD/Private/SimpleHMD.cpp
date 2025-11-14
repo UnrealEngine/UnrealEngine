@@ -6,6 +6,7 @@
 #include "ISimpleHMDPlugin.h"
 #include "PostProcess/PostProcessHMD.h"
 #include "GameFramework/WorldSettings.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "SceneView.h"
 #include "RHIResourceUtils.h"
 
@@ -31,6 +32,7 @@ TSharedPtr< class IXRTrackingSystem, ESPMode::ThreadSafe > FSimpleHMDPlugin::Cre
 	auto SimpleHMD = FSceneViewExtensions::NewExtension<FSimpleHMD>();
 	if( SimpleHMD->IsInitialized() )
 	{
+		FGenericCrashContext::SetEngineData(TEXT("XR"), TEXT("XR SimpleHMD"));
 		return SimpleHMD;
 	}
 	return nullptr;

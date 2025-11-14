@@ -11,6 +11,7 @@
 #include "OpenXRHMDSettings.h"
 #include "BuildSettings.h"
 #include "GeneralProjectSettings.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Epic_openxr.h"
 
 #if PLATFORM_ANDROID
@@ -864,6 +865,8 @@ bool FOpenXRHMDModule::InitInstance()
 	XR_ENSURE(xrGetInstanceProperties(Instance, &InstanceProps));
 	InstanceProps.runtimeName[XR_MAX_RUNTIME_NAME_SIZE - 1] = 0; // Ensure the name is null terminated.
 	UE_LOG(LogHMD, Log, TEXT("Initialized OpenXR on %S runtime version %d.%d.%d"), InstanceProps.runtimeName, XR_VERSION_MAJOR(InstanceProps.runtimeVersion), XR_VERSION_MINOR(InstanceProps.runtimeVersion), XR_VERSION_PATCH(InstanceProps.runtimeVersion));
+
+	FGenericCrashContext::SetEngineData(TEXT("XR"), FString::Printf(TEXT("XR OpenXRHMD %hs %d.%d.%d"), InstanceProps.runtimeName, XR_VERSION_MAJOR(InstanceProps.runtimeVersion), XR_VERSION_MINOR(InstanceProps.runtimeVersion), XR_VERSION_PATCH(InstanceProps.runtimeVersion)));
 
 	if (CVarCheckOpenXRInstanceConformance.GetValueOnAnyThread() &&
 		(FCStringAnsi::Strstr(InstanceProps.runtimeName, "SteamVR/OpenXR") != nullptr))
