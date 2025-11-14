@@ -862,7 +862,6 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(@"ThreadSanitizer:data race:/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so", issue1.Fingerprints[0].Type);
 		}
 
-
 		[TestMethod]
 		public async Task RaceDetectorSanitizerIssuesTestAsync()
 		{
