@@ -611,7 +611,7 @@ namespace UnrealBuildTool
 		private static string GetIncludeDirectory(string IncludeDir, string ProjectDir)
 		{
 			string FullProjectPath = Path.GetFullPath(PrimaryProjectPath.FullName);
-			string FullPath = "";
+			string FullPath;
 			// Check for paths outside of both the engine and the project
 			if (Path.IsPathRooted(IncludeDir) &&
 				!IncludeDir.StartsWith(FullProjectPath) &&

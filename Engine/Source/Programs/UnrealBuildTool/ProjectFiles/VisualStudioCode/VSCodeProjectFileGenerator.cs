@@ -1257,11 +1257,9 @@ namespace UnrealBuildTool
 			}
 
 			// Get store version
-			int StoreVersion = 1;
-			int StoreVersionArm64 = 1;
-			int StoreVersionOffsetArm64 = 0;
-			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersion", out StoreVersion);
-			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersionOffsetArm64", out StoreVersionOffsetArm64);
+			int StoreVersionArm64;
+			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersion", out int StoreVersion);
+			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "StoreVersionOffsetArm64", out int StoreVersionOffsetArm64);
 			StoreVersionArm64 = StoreVersion + StoreVersionOffsetArm64;
 
 			DirectoryReference SymbolPathArm64 = DirectoryReference.Combine(

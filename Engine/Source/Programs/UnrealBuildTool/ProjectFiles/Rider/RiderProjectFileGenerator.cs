@@ -428,8 +428,7 @@ namespace UnrealBuildTool
 
 		private void SetupSupportedPlatformsAndConfigurations(ILogger Logger)
 		{
-			string SupportedPlatformNames;
-			SetupSupportedPlatformsAndConfigurations(true, Logger, out SupportedPlatformNames);
+			SetupSupportedPlatformsAndConfigurations(true, Logger, out _);
 		}
 
 		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] arguments, ILogger Logger)
@@ -491,14 +490,11 @@ namespace UnrealBuildTool
 		private void GatherProjects(PlatformProjectGeneratorCollection PlatformProjectGenerators,
 			List<FileReference> AllGameProjects, ILogger Logger)
 		{
-			ProjectFile? EngineProject = null;
-			List<ProjectFile>? GameProjects = null;
 			List<ProjectFile>? ModProjects = new List<ProjectFile>();
-			Dictionary<FileReference, ProjectFile>? ProgramProjects = null;
 
 			// Setup buildable projects for all targets
 			AddProjectsForAllTargets(PlatformProjectGenerators, AllGameProjects, Logger,
-				out EngineProject, out GameProjects, out ProgramProjects);
+				out ProjectFile? EngineProject, out List<ProjectFile>? GameProjects, out _);
 
 			AddProjectsForMods(GameProjects, ModProjects);
 			AddAllGameProjects(GameProjects);

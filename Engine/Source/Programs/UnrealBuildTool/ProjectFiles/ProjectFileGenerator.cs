@@ -2506,8 +2506,7 @@ namespace UnrealBuildTool
 				if (bInProjectPlatformsList && (IncludeAllPlatforms || IsRequiredPlatform))
 				{
 					// If there is a build platform present, add it to the SupportedPlatforms list
-					UEBuildPlatform? BuildPlatform;
-					if (UEBuildPlatform.TryGetBuildPlatform(Platform, out BuildPlatform))
+					if (UEBuildPlatform.TryGetBuildPlatform(Platform, out _))
 					{
 						if (InstalledPlatformInfo.IsValidPlatform(Platform, EProjectType.Code))
 						{

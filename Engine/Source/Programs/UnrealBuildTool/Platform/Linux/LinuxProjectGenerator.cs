@@ -7,7 +7,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -45,7 +44,6 @@ namespace UnrealBuildTool
 		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
 		{
 			List<string> Result = [];
-			string EngineDirectory = Unreal.EngineDirectory.ToString();
 			string? UseLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
 			bool ShouldUseLibcxx = String.IsNullOrEmpty(UseLibcxxEnvVarOverride) || UseLibcxxEnvVarOverride == "1";
 

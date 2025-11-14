@@ -209,8 +209,7 @@ namespace UnrealBuildTool
 			}
 
 			// Don't add duplicates
-			SourceFile? ExistingFile = null;
-			if (SourceFileMap.TryGetValue(FilePath, out ExistingFile))
+			if (SourceFileMap.TryGetValue(FilePath, out SourceFile? ExistingFile))
 			{
 				if (ExistingFile.BaseFolder != BaseFolder)
 				{
@@ -293,20 +292,17 @@ namespace UnrealBuildTool
 					// Go ahead and check to see if the definition already exists, but the value is different
 					bool AlreadyExists = false;
 
-					string Def, Value;
-					SplitDefinitionAndValue(CurDef, out Def, out Value);
+					SplitDefinitionAndValue(CurDef, out string Def, out _);
 
 					// Ignore any API macros being import/export; we'll assume they're valid across the whole project
 					if (Def.EndsWith("_API", StringComparison.Ordinal))
 					{
 						CurDef = Def + "=";
-						Value = "";
 					}
 
 					for (int DefineIndex = 0; DefineIndex < IntelliSensePreprocessorDefinitions.Count; ++DefineIndex)
 					{
-						string ExistingDef, ExistingValue;
-						SplitDefinitionAndValue(IntelliSensePreprocessorDefinitions[DefineIndex], out ExistingDef, out ExistingValue);
+						SplitDefinitionAndValue(IntelliSensePreprocessorDefinitions[DefineIndex], out string ExistingDef, out _);
 						if (ExistingDef == Def)
 						{
 							// Already exists, but the value is changing.  We don't bother clobbering values for existing defines for this project.

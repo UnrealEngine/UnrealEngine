@@ -179,8 +179,6 @@ namespace UnrealBuildTool
 
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			bool bSuccess = false;
-
 			//string TargetName = ProjectFilePath.GetFileNameWithoutExtension();
 
 			//FileReference GameProjectPath = null;
@@ -201,9 +199,7 @@ namespace UnrealBuildTool
 			ParseSourceFilesIntoGroups();
 			EmitProject(ProjectFileContent, Folders, Logger);
 
-			bSuccess = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, ProjectFileContent.ToString(), Logger, new UTF8Encoding());
-
-			return bSuccess;
+			return ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, ProjectFileContent.ToString(), Logger, new UTF8Encoding());
 		}
 	}
 }

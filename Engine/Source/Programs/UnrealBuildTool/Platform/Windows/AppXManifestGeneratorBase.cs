@@ -89,8 +89,7 @@ namespace UnrealBuildTool
 				for (int VersionElement = 0; VersionElement < NumVersionElements; VersionElement++)
 				{
 					string QuadElement = SplitVersionString[VersionElement];
-					int QuadValue = 0;
-					if (QuadElement.Length == 0 || !Int32.TryParse(QuadElement, out QuadValue))
+					if (QuadElement.Length == 0 || !Int32.TryParse(QuadElement, out int QuadValue))
 					{
 						CompletedVersionString += "0";
 					}
@@ -272,7 +271,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					string CultureId = "";
+					string CultureId;
 					if (UEStageIdToAppXCultureId.ContainsKey(StageId))
 					{
 						CultureId = UEStageIdToAppXCultureId[StageId];

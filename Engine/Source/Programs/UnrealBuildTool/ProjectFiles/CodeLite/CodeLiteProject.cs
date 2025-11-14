@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -17,16 +18,6 @@ namespace UnrealBuildTool
 		public CodeLiteProject(FileReference InitFilePath, DirectoryReference BaseDir, FileReference? InOnlyGameProject) : base(InitFilePath, BaseDir)
 		{
 			OnlyGameProject = InOnlyGameProject;
-		}
-
-		// Check if the XElement is empty.
-		bool IsEmpty(IEnumerable<XElement> en)
-		{
-			foreach (XElement c in en)
-			{
-				return false;
-			}
-			return true;
 		}
 
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
@@ -162,7 +153,7 @@ namespace UnrealBuildTool
 						// Let's look if there is a virtual folder withint the current XElement.
 						//
 						IEnumerable<XElement> tests = root.Elements("VirtualDirectory");
-						if (IsEmpty(tests))
+						if (!tests.Any())
 						{
 							//
 							// No, then we have to create.

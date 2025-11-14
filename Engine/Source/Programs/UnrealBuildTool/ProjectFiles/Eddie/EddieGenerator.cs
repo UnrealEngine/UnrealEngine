@@ -54,6 +54,7 @@ namespace UnrealBuildTool
 			WorksetDataContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
 			WorksetDataContent.Append("AddWorkset \"" + PrimaryProjectName + ".wkst\" \"" + PrimaryProjectPath + "\"" + ProjectFileGenerator.NewLine);
 
+#pragma warning disable IDE0059 // Remove unnecessary value assignment - this is a false positive, the null assignment is required as the lambda is recursive.
 			System.Action<String /*Path*/, List<PrimaryProjectFolder> /* Folders */>? AddProjectsFunction = null;
 			AddProjectsFunction = (Path, FolderList) =>
 				{
@@ -76,6 +77,7 @@ namespace UnrealBuildTool
 						WorksetDataContent.Append("EndFileGroup \"" + NewPath + "\"" + ProjectFileGenerator.NewLine);
 					}
 				};
+#pragma warning restore IDE0059
 			AddProjectsFunction(PrimaryProjectName, RootFolder.SubFolders);
 
 			string ProjectName = PrimaryProjectName;

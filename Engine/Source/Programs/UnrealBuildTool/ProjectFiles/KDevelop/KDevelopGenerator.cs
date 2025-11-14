@@ -311,11 +311,8 @@ namespace UnrealBuildTool
 			}
 
 			// Remove duplicate paths from include dir and system include dir list
-			List<string> Tmp = new List<string>();
-			List<string> Stmp = new List<string>();
-
-			Tmp = IncludeDirectories.Distinct().ToList();
-			Stmp = SystemIncludeDirectories.Distinct().ToList();
+			List<string> Tmp = IncludeDirectories.Distinct().ToList();
+			List<string> Stmp = SystemIncludeDirectories.Distinct().ToList();
 
 			IncludeDirectories = Tmp.ToList();
 			SystemIncludeDirectories = Stmp.ToList();
@@ -363,9 +360,6 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		private void WriteDefineSection(ref StringBuilder FileContent, ILogger Logger)
 		{
-			string Key = "";
-			string Value = "";
-
 			List<string> DefineHolder = new List<string>();
 
 			foreach (ProjectFile CurProject in GeneratedProjectFiles)
@@ -379,7 +373,7 @@ namespace UnrealBuildTool
 
 				foreach (string CurDefine in KDevelopProject.IntelliSensePreprocessorDefinitions)
 				{
-					SplitDefinitionAndValue(CurDefine, out Key, out Value);
+					SplitDefinitionAndValue(CurDefine, out string Key, out string Value);
 					if (String.IsNullOrEmpty(Value))
 					{
 						DefineHolder.Add(String.Format("{0} \\\n", Key));
@@ -392,9 +386,7 @@ namespace UnrealBuildTool
 			}
 
 			// Remove duplicates if they are present.
-			List<string> Tmp = new List<string>();
-			Tmp = DefineHolder.Distinct().ToList();
-			DefineHolder = Tmp.ToList();
+			DefineHolder = DefineHolder.Distinct().ToList();
 
 			foreach (string Def in DefineHolder)
 			{

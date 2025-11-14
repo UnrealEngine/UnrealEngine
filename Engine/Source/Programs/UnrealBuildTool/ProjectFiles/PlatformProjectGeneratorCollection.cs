@@ -33,8 +33,7 @@ namespace UnrealBuildTool
 		public void RegisterPlatformProjectGenerator(UnrealTargetPlatform InPlatform, PlatformProjectGenerator InProjectGenerator, ILogger Logger)
 		{
 			// Make sure the build platform is legal
-			UEBuildPlatform? BuildPlatform;
-			if (UEBuildPlatform.TryGetBuildPlatform(InPlatform, out BuildPlatform))
+			if (UEBuildPlatform.TryGetBuildPlatform(InPlatform, out _))
 			{
 				if (ProjectGeneratorDictionary.ContainsKey(InPlatform) == true)
 				{
