@@ -3,12 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
+#include "UObject/ObjectKey.h"
 #include "NiagaraCommon.h"
+#include "NiagaraSystem.h"
+#include "NiagaraComponent.h"
 #include "NiagaraComponentPool.generated.h"
-
-class UNiagaraComponent;
-class UNiagaraSystem;
 
 #define ENABLE_NC_POOL_DEBUGGING (!UE_BUILD_SHIPPING)
 
@@ -18,9 +17,7 @@ struct FNCPoolElement
 {
 	GENERATED_BODY()
 
-	UPROPERTY(transient)
-	TObjectPtr<UNiagaraComponent> Component;
-
+	TStrongObjectPtr<UNiagaraComponent> Component;
 	double LastUsedTime;
 
 	FNCPoolElement()
@@ -71,15 +68,14 @@ class UNiagaraComponentPool : public UObject
 	GENERATED_UCLASS_BODY()
 
 private:
-	UPROPERTY()
-	TMap<TObjectPtr<UNiagaraSystem>, FNCPool> WorldParticleSystemPools;
+	TMap<TObjectKey<UNiagaraSystem>, FNCPool> WorldParticleSystemPools;
 
 	double LastParticleSytemPoolCleanTime;
 
 public:
 	static NIAGARA_API bool Enabled();
 
-	NIAGARA_API ~UNiagaraComponentPool();
+	NIAGARA_API virtual ~UNiagaraComponentPool() override;
 
 	NIAGARA_API void Cleanup(UWorld* World);
 
