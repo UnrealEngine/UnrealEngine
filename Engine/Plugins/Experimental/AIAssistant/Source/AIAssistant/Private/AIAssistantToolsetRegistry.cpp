@@ -96,15 +96,15 @@ namespace UE::AIAssistant
 		return ToolsetHandler;
 	}
 
-	TFuture<TValueOrError<FJsonObject, FString>> FToolsetRegistry::ExecuteTool(
-		const FString& ToolsetAndToolName, const FJsonObject& JsonInput)
+	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
+		const FString& ToolsetAndToolName, const FString& JsonInput)
 	{
 		// Split the tool name to get the toolset name and the actual tool name.
 		TValueOrError<FToolDescriptor, FString> ToolDescriptor =
 			FToolDescriptor::FromString(ToolsetAndToolName, true);
 		if (ToolDescriptor.HasError())
 		{
-			return MakeFulfilledPromise<TValueOrError<FJsonObject, FString>>(
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
 				MakeError(ToolDescriptor.StealError())).GetFuture();
 		}
 
@@ -112,15 +112,15 @@ namespace UE::AIAssistant
 		return ExecuteTool(ToolDescriptor.StealValue(), JsonInput);
 	}
 
-	TFuture<TValueOrError<FJsonObject, FString>> FToolsetRegistry::ExecuteTool(
-		const FToolDescriptor& ToolDescriptor, const FJsonObject& JsonInput)
+	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
+		const FToolDescriptor& ToolDescriptor, const FString& JsonInput)
 	{
 		FString ErrorMessage;
 		TSharedPtr<IToolsetHandler>* ToolsetHandler =
 			Find(ToolDescriptor.ToolsetName, true, &ErrorMessage);
 		if (!ToolsetHandler)
 		{
-			return MakeFulfilledPromise<TValueOrError<FJsonObject, FString>>(
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
 				MakeError(ErrorMessage)).GetFuture();
 		}
 

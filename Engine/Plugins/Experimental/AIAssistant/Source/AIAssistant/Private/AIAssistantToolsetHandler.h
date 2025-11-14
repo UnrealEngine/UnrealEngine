@@ -4,7 +4,6 @@
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
-#include "Dom/JsonObject.h"
 #include "Templates/ValueOrError.h"
 
 namespace UE::AIAssistant
@@ -17,11 +16,11 @@ namespace UE::AIAssistant
 
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
 		// output.
-		virtual TFuture<TValueOrError<FJsonObject, FString>> ExecuteTool(
-			const FString& ToolName, const FJsonObject& JsonInput) = 0;
+		virtual TFuture<TValueOrError<FString, FString>> ExecuteTool(
+			const FString& ToolName, const FString& JsonInput) = 0;
 
 		// Returns the JSON schema for the toolset
-		virtual FJsonObject GetToolsetJsonSchema() const = 0;
+		virtual FString GetToolsetJsonSchema() const = 0;
 
 		// Returns the name of the toolset
 		virtual FString GetToolsetName() const = 0;

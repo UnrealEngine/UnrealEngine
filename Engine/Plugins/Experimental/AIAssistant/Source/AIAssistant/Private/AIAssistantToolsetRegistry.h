@@ -4,7 +4,6 @@
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "Dom/JsonObject.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
@@ -41,15 +40,15 @@ namespace UE::AIAssistant
 		// 
 		// If there is an error in attempting to execute a tool, such as a tool not existing,
 		// the future will contain an error string.
-		TFuture<TValueOrError<FJsonObject, FString>> ExecuteTool(
-			const FString& ToolName, const FJsonObject& JsonInput);
+		TFuture<TValueOrError<FString, FString>> ExecuteTool(
+			const FString& ToolName, const FString& JsonInput);
 
 		// Execute a tool from a registered toolset handler.
 		// 
 		// If there is an error in attempting to execute a tool, such as a tool not existing,
 		// the future will contain an error string.
-		TFuture<TValueOrError<FJsonObject, FString>> ExecuteTool(
-			const FToolDescriptor& ToolDescriptor, const FJsonObject& JsonInput);
+		TFuture<TValueOrError<FString, FString>> ExecuteTool(
+			const FToolDescriptor& ToolDescriptor, const FString& JsonInput);
 
 	private:
 		// The set of registered toolset handlers.

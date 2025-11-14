@@ -2,7 +2,6 @@
 
 #include "AIAssistantToolsetRegistry.h"
 
-#include "Dom/JsonObject.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -114,24 +113,25 @@ bool FAIAssistantToolsetDescriptorFromStringMultipleDots::RunTest(const FString&
 class FakeToolset : public IToolsetHandler
 {
 public:
-	TFuture<TValueOrError<FJsonObject, FString>> ExecuteTool(
-		const FString& ToolName, const FJsonObject& JsonInput) override
+	static const inline FString SUCCESSFUL_RESULT = FString(TEXT(R"({"result": "success"})"));
+
+	TFuture<TValueOrError<FString, FString>> ExecuteTool(
+		const FString& ToolName, const FString& JsonInput) override
 	{
 		if (ToolName != TEXT("SomeTool"))
 		{
-			return MakeFulfilledPromise<TValueOrError<FJsonObject, FString>>(
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
 				MakeError(FString(TEXT("Tool not found")))).GetFuture();
 		}
 
-		FJsonObject Result;
-		Result.SetStringField("result", "success");
-		return MakeFulfilledPromise<TValueOrError<FJsonObject, FString>>(
+		FString Result(SUCCESSFUL_RESULT);
+		return MakeFulfilledPromise<TValueOrError<FString, FString>>(
 			MakeValue(Result)).GetFuture();
 	}
 
-	FJsonObject GetToolsetJsonSchema() const override
+	FString GetToolsetJsonSchema() const override
 	{
-		return FJsonObject();
+		return FString();
 	}
 
 	FString GetToolsetName() const override
@@ -355,18 +355,17 @@ const FString& UnusedParameters)
 		TEXT("RegisterToolsetHandler_Valid"),
 		Registry->RegisterToolset(ValidToolsetHandler));
 
-	FJsonObject InputArguments;
-	InputArguments.SetStringField(TEXT("input"), TEXT("value"));
+	FString InputArguments(TEXT(R"({\"input\": \"value\"})"));
 
 	// Test execution of a tool from the registered toolset handler.
 	Registry->ExecuteTool(TEXT("Fake.SomeTool"), InputArguments)
-		.Next([this](TValueOrError<FJsonObject, FString> Result)
+		.Next([this](TValueOrError<FString, FString> Result)
 		{
 			(void)TestTrue(TEXT("ExecuteTool_SuccessValue"), Result.HasValue());
 			(void)TestEqual(
 				TEXT("ExecuteTool_ResultJson"),
-				*Result.StealValue().GetStringField(TEXT("result")),
-				TEXT("success"));
+				Result.StealValue(),
+				FakeToolset::SUCCESSFUL_RESULT);
 		})
 		.Wait();
 
@@ -390,8 +389,8 @@ bool FAIAssistantToolsetRegistryToolsetHandlerExecuteToolNonexistantTool::RunTes
 		Registry->RegisterToolset(ValidToolsetHandler));
 
 	// Test execution of an invalid tool from the registered toolset handler.
-	Registry->ExecuteTool(TEXT("Fake.SomeNonexistantTool"), FJsonObject())
-		.Next([this](TValueOrError<FJsonObject, FString> Result)
+	Registry->ExecuteTool(TEXT("Fake.SomeNonexistantTool"), FString())
+		.Next([this](TValueOrError<FString, FString> Result)
 		{
 			(void)TestTrue(TEXT("NonexistantToolset_HasError"), Result.HasError());
 			(void)TestEqual(
@@ -422,8 +421,8 @@ bool FAIAssistantToolsetRegistryToolsetHandlerExecuteToolNonexistantToolset::Run
 
 	// Test execution of an invalid toolset.
 	AddExpectedError(TEXT("Toolset 'InvalidTool' not found"));
-	Registry->ExecuteTool(TEXT("InvalidTool.SolveHaltingProblem"), FJsonObject())
-		.Next([this](TValueOrError<FJsonObject, FString> Result)
+	Registry->ExecuteTool(TEXT("InvalidTool.SolveHaltingProblem"), FString())
+		.Next([this](TValueOrError<FString, FString> Result)
 			{
 				(void)TestTrue(TEXT("ExecuteTool_InvalidToolset_HasError"), Result.HasError());
 				(void)TestEqual(
@@ -454,8 +453,8 @@ bool FAIAssistantToolsetRegistryToolsetHandlerExecuteToolBadToolnameFormat::RunT
 
 	// Test execution of an incorrectly formatted tool name.
 	AddExpectedError(TEXT("Invalid tool name format. Expected format: ToolsetName.ToolName"));
-	Registry->ExecuteTool(TEXT("ToolCallThatDoesNotHaveADot"), FJsonObject())
-		.Next([this](TValueOrError<FJsonObject, FString> Result)
+	Registry->ExecuteTool(TEXT("ToolCallThatDoesNotHaveADot"), FString())
+		.Next([this](TValueOrError<FString, FString> Result)
 			{
 				(void)TestTrue(TEXT("ExecuteTool_InvalidToolName_HasError"), Result.HasError());
 				(void)TestEqual(
