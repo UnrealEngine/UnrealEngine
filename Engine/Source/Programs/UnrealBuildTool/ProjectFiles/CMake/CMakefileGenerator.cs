@@ -308,7 +308,7 @@ namespace UnrealBuildTool
 					string SourceFileRelativeToRoot = CurSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
 
 					// Exclude files/folders on a per-platform basis.
-					if (!IsPathExcludedOnPlatform(SourceFileRelativeToRoot, BuildHostPlatform.Current.Platform))
+					if (!IsPathExcludedOnPlatform(SourceFileRelativeToRoot))
 					{
 						if (SourceFileRelativeToRoot.EndsWith(".cpp"))
 						{
@@ -527,7 +527,7 @@ namespace UnrealBuildTool
 					bWriteIncludes && bWriteDefinitions;
 		}
 
-		private static bool IsPathExcludedOnPlatform(string SourceFileRelativeToRoot, UnrealTargetPlatform targetPlatform)
+		private static bool IsPathExcludedOnPlatform(string SourceFileRelativeToRoot)
 		{
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{

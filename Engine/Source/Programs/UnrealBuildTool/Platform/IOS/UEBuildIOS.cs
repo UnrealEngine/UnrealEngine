@@ -896,7 +896,7 @@ namespace UnrealBuildTool
 
 			// look up iOS specific settings
 			if (!DoProjectSettingsMatchDefault(Platform, ProjectDirectoryName, "/Script/IOSRuntimeSettings.IOSRuntimeSettings",
-					BoolKeys, null, StringKeys, Logger))
+					BoolKeys, null, StringKeys))
 			{
 				return false;
 			}

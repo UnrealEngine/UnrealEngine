@@ -473,7 +473,7 @@ namespace UnrealBuildTool
 			return BitConverter.ToString(bytes).Replace("-", "", StringComparison.OrdinalIgnoreCase).ToLowerInvariant(); // "1234567890abcdef1234567890abcdef";
 		}
 
-		public void AgentCoordinatorInitialized(IUBAAgentCoordinator coordinator, bool successful)
+		public void AgentCoordinatorInitialized(bool successful)
 		{
 			if (successful)
 			{

@@ -104,7 +104,7 @@ namespace UnrealBuildTool
 		// Code below here is mostly copy-pasted from LinuxToolChain.
 		// We didn't inherit from LinuxToolChain on purpose in order to be able to add support for running iwyu against other clang platforms than linux
 
-		private static bool ShouldUseLibcxx(UnrealArch Architecture)
+		private static bool ShouldUseLibcxx()
 		{
 			// set UE_LINUX_USE_LIBCXX to either 0 or 1. If unset, defaults to 1.
 			string? UseLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
@@ -150,7 +150,7 @@ namespace UnrealBuildTool
 
 				if (TargetPlatform == UnrealTargetPlatform.Linux)
 				{
-					if (ShouldUseLibcxx(CompileEnvironment.Architecture))
+					if (ShouldUseLibcxx())
 					{
 						Arguments.Add("-nostdinc++");
 

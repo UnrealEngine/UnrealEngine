@@ -1396,7 +1396,7 @@ namespace UnrealBuildTool
 			FileItem TargetFile = GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, FileArguments, CompileAction, Result);
 
 			// Creates the path to the response file using the name of the output file and creates its contents.
-			FileReference ResponseFileName = GetResponseFileName(CompileEnvironment, TargetFile);
+			FileReference ResponseFileName = GetResponseFileName(TargetFile);
 			List<string> ResponseFileContents = ExpandResponseFileContents(FileArguments);
 
 			if (OperatingSystem.IsWindows())

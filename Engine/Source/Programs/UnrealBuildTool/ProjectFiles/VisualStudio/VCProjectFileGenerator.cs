@@ -261,7 +261,7 @@ namespace UnrealBuildTool
 		}
 
 		// parses project ini for Android to get architecture(s) enabled
-		public static UnrealArchitectures GetAndroidProjectArchitectures(FileReference? ProjectFile, bool bGetAllSupported)
+		public static UnrealArchitectures GetAndroidProjectArchitectures(FileReference? ProjectFile)
 		{
 			List<string> ActiveArches = new();
 
@@ -298,7 +298,7 @@ namespace UnrealBuildTool
 				if (BuildPlatform.Platform == UnrealTargetPlatform.Android)
 				{
 					return InProjectTarget.UnrealProjectFilePath == null ? BuildPlatform.ArchitectureConfig.AllSupportedArchitectures
-						: GetAndroidProjectArchitectures(InProjectTarget.UnrealProjectFilePath, true);
+						: GetAndroidProjectArchitectures(InProjectTarget.UnrealProjectFilePath);
 				}
 				return BuildPlatform.ArchitectureConfig.AllSupportedArchitectures;
 			}
@@ -844,7 +844,7 @@ namespace UnrealBuildTool
 						VCSolutionFileContent.AppendLine("	GlobalSection(SolutionConfigurationPlatforms) = preSolution");
 
 						CollectSolutionConfigurations(SupportedConfigurations, SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget,
-							Logger, out PlatformsValidForProjects, out SolutionConfigCombinations);
+							out PlatformsValidForProjects, out SolutionConfigCombinations);
 
 						HashSet<string> AppendedSolutionConfigAndPlatformNames = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
 						foreach (VCSolutionConfigCombination SolutionConfigCombination in SolutionConfigCombinations)
@@ -1040,7 +1040,7 @@ namespace UnrealBuildTool
 		}
 
 		public static void CollectSolutionConfigurations(List<UnrealTargetConfiguration> AllConfigurations,
-			List<UnrealTargetPlatform> AllPlatforms, List<ProjectFile> AllProjectFiles, bool bMakeProjectPerTarget, ILogger Logger,
+			List<UnrealTargetPlatform> AllPlatforms, List<ProjectFile> AllProjectFiles, bool bMakeProjectPerTarget,
 			out HashSet<UnrealTargetPlatform> OutValidPlatforms, out List<VCSolutionConfigCombination> OutSolutionConfigs)
 		{
 			OutValidPlatforms = new HashSet<UnrealTargetPlatform>();
@@ -1062,8 +1062,7 @@ namespace UnrealBuildTool
 									// Figure out the set of valid target configuration names
 									foreach (ProjectTarget ProjectTarget in CurProject.ProjectTargets.OfType<ProjectTarget>())
 									{
-										if (VCProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, CurPlatform,
-												CurConfiguration, Logger))
+										if (VCProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, CurPlatform, CurConfiguration))
 										{
 											OutValidPlatforms.Add(CurPlatform);
 

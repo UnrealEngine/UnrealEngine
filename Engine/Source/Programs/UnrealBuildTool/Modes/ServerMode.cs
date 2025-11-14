@@ -217,21 +217,21 @@ namespace UnrealBuildTool
 						break;
 					case CommandType.QueryFile:
 						{
-							QueryFileResponse response = Handle_QueryFile(JsonSerializer.Deserialize<QueryFileCommand>(CommandString, jsonOptions), Logger);
+							QueryFileResponse response = Handle_QueryFile(JsonSerializer.Deserialize<QueryFileCommand>(CommandString, jsonOptions));
 							response.Sequence = command.Sequence;
 							Console.WriteLine(JsonSerializer.Serialize(response, responseOptions));
 						}
 						break;
 					case CommandType.GetBrowseConfiguration:
 						{
-							GetBrowseConfigurationResponse response = Handle_GetBrowseConfiguration(JsonSerializer.Deserialize<GetBrowseConfigurationCommand>(CommandString, jsonOptions), Logger);
+							GetBrowseConfigurationResponse response = Handle_GetBrowseConfiguration(JsonSerializer.Deserialize<GetBrowseConfigurationCommand>(CommandString, jsonOptions));
 							response.Sequence = command.Sequence;
 							Console.WriteLine(JsonSerializer.Serialize(response, responseOptions));
 						}
 						break;
 					case CommandType.GetCompileSettings:
 						{
-							GetCompileSettingsResponse response = Handle_GetCompileSettings(JsonSerializer.Deserialize<GetCompileSettingsCommand>(CommandString, jsonOptions), Logger);
+							GetCompileSettingsResponse response = Handle_GetCompileSettings(JsonSerializer.Deserialize<GetCompileSettingsCommand>(CommandString, jsonOptions));
 							response.Sequence = command.Sequence;
 							Console.WriteLine(JsonSerializer.Serialize(response, responseOptions));
 						}
@@ -402,7 +402,7 @@ namespace UnrealBuildTool
 			return Reply;
 		}
 
-		private QueryFileResponse Handle_QueryFile(QueryFileCommand Command, ILogger Logger)
+		private QueryFileResponse Handle_QueryFile(QueryFileCommand Command)
 		{
 			QueryFileResponse FailResponse = new QueryFileResponse { Found = false };
 			if (CurrentTargetIntellisenseInfo == null)
@@ -423,7 +423,8 @@ namespace UnrealBuildTool
 				return FailResponse;
 			}
 		}
-		private GetBrowseConfigurationResponse Handle_GetBrowseConfiguration(GetBrowseConfigurationCommand Command, ILogger Logger)
+
+		private GetBrowseConfigurationResponse Handle_GetBrowseConfiguration(GetBrowseConfigurationCommand Command)
 		{
 			GetBrowseConfigurationResponse Response = new GetBrowseConfigurationResponse { Success = false, Paths = new List<string>() };
 			if (CurrentTargetIntellisenseInfo == null)
@@ -452,7 +453,7 @@ namespace UnrealBuildTool
 			return Response;
 		}
 
-		private GetCompileSettingsResponse Handle_GetCompileSettings(GetCompileSettingsCommand Command, ILogger Logger)
+		private GetCompileSettingsResponse Handle_GetCompileSettings(GetCompileSettingsCommand Command)
 		{
 			GetCompileSettingsResponse FailResponse = new GetCompileSettingsResponse { };
 			try

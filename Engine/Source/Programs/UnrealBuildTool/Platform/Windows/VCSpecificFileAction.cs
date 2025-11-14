@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 				Action.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.d"));
 			}
 			Action.ResponseFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Filename}.rsp"));
-			File.WriteAllLines(Action.ResponseFile.FullName, Action.GetCompilerArguments(Logger));
+			File.WriteAllLines(Action.ResponseFile.FullName, Action.GetCompilerArguments());
 			Action.Arguments.Clear();
 
 			return Action;

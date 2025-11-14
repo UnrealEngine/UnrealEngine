@@ -1052,7 +1052,7 @@ namespace UnrealBuildTool
 			return [];
 		}
 
-		public IEnumerable<FileItem> CopyDebuggerVisualizers(UEToolChain ToolChain, IActionGraphBuilder Graph, ILogger Logger)
+		public IEnumerable<FileItem> CopyDebuggerVisualizers(UEToolChain ToolChain, IActionGraphBuilder Graph)
 		{
 			List<FileItem> Results = new();
 			foreach (FileItem NatvisSourceFile in NatvisFiles)
@@ -1066,7 +1066,7 @@ namespace UnrealBuildTool
 			return Results;
 		}
 
-		public void LinkDebuggerVisualizers(List<FileItem> OutFiles, UEToolChain ToolChain, ILogger Logger)
+		public void LinkDebuggerVisualizers(List<FileItem> OutFiles, UEToolChain ToolChain)
 		{
 			foreach (FileItem NatvisSourceFile in NatvisFiles)
 			{

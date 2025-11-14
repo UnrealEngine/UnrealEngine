@@ -16,8 +16,8 @@ namespace UnrealBuildTool
 		private static readonly XcrunRunner AppleHelper = new XcrunRunner();
 
 		/// <inheritdoc/>
-		protected AppleProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Arguments, Logger)
+		protected AppleProjectGenerator(ILogger Logger)
+			: base(Logger)
 		{
 		}
 
@@ -63,7 +63,7 @@ namespace UnrealBuildTool
 					throw new InvalidOperationException("xcrun can be run only for Apple's platforms");
 				}
 
-				string SDKPath = GetSDKPath(Architecture, Platform, Logger);
+				string SDKPath = GetSDKPath(Architecture, Platform);
 				if (!CachedIncludePaths.ContainsKey(SDKPath))
 				{
 					CalculateSystemIncludePaths(SDKPath, Logger);
@@ -142,7 +142,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			private string GetSDKPath(UnrealArch Architecture, UnrealTargetPlatform Platform, ILogger Logger)
+			private string GetSDKPath(UnrealArch Architecture, UnrealTargetPlatform Platform)
 			{
 				if (Platform == UnrealTargetPlatform.Mac)
 				{

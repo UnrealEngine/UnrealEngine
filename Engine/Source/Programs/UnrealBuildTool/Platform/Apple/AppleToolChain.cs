@@ -160,7 +160,7 @@ namespace UnrealBuildTool
 				{
 					// even in modern, we have to try to unzip in UBT, so that commandline builds extract the frameworks _before_ building (the Xcode finalize
 					// happens after building). We still need the unzip in Xcode pre-build phase, because Xcode wants the frameworks around for its build graph
-					ExtractFramework(Framework, Graph, OutputDir, Logger);
+					ExtractFramework(Framework, Graph);
 					FrameworkTokenFiles.Add(Framework.ExtractedTokenFile!);
 				}
 			}
@@ -258,7 +258,7 @@ namespace UnrealBuildTool
 			return DestFile;
 		}
 
-		protected FileItem ExtractFramework(UEBuildFramework Framework, IActionGraphBuilder Graph, DirectoryReference IntermediateDirectory, ILogger Logger)
+		protected FileItem ExtractFramework(UEBuildFramework Framework, IActionGraphBuilder Graph)
 		{
 			if (Framework.ZipFile == null)
 			{

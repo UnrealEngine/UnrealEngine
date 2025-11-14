@@ -21,10 +21,10 @@ namespace UnrealBuildTool
 			RootElement = Document.CreateElement("root");
 			Document.AppendChild(RootElement);
 
-			RootElement.AppendChild(CreateEntry("resheader", "resmimetype", "text/microsoft-resx", null));
-			RootElement.AppendChild(CreateEntry("resheader", "version", "2.0", null));
-			RootElement.AppendChild(CreateEntry("resheader", "reader", typeof(UEResXReader).AssemblyQualifiedName!, null));
-			RootElement.AppendChild(CreateEntry("resheader", "writer", typeof(UEResXWriter).AssemblyQualifiedName!, null));
+			RootElement.AppendChild(CreateEntry("resmimetype", "text/microsoft-resx", null));
+			RootElement.AppendChild(CreateEntry("version", "2.0", null));
+			RootElement.AppendChild(CreateEntry("reader", typeof(UEResXReader).AssemblyQualifiedName!, null));
+			RootElement.AppendChild(CreateEntry("writer", typeof(UEResXWriter).AssemblyQualifiedName!, null));
 		}
 
 		/// <summary>
@@ -40,10 +40,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void AddResource(string InName, string InValue)
 		{
-			RootElement.AppendChild(CreateEntry("data", InName, InValue, "preserve"));
+			RootElement.AppendChild(CreateEntry(InName, InValue, "preserve"));
 		}
 
-		private XmlNode CreateEntry(string InRootName, string InName, string InValue, string? InSpace)
+		private XmlNode CreateEntry(string InName, string InValue, string? InSpace)
 		{
 			XmlElement Value = Document.CreateElement("value");
 			Value.InnerText = InValue;
