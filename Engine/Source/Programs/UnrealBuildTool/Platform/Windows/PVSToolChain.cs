@@ -709,7 +709,7 @@ namespace UnrealBuildTool
 		const string CPP_20 = "c++20";
 		const string CPP_23 = "c++23";
 
-		public static string GetLangStandForCfgFile(CppStandardVersion cppStandard, VersionNumber compilerVersion)
+		public static string GetLangStandForCfgFile(CppStandardVersion cppStandard)
 		{
 			return cppStandard switch
 			{
@@ -802,8 +802,7 @@ namespace UnrealBuildTool
 			bool isVisualCppCompiler = windowsCompiler.IsMSVC();
 			if (!shouldCompileAsC)
 			{
-				VersionNumber compilerVersion = Target.WindowsPlatform.Environment.CompilerVersion;
-				string languageStandardForCfg = GetLangStandForCfgFile(compileEnvironment.CppStandard, compilerVersion);
+				string languageStandardForCfg = GetLangStandForCfgFile(compileEnvironment.CppStandard);
 
 				configFileContents.AppendFormat("std={0}\n", languageStandardForCfg);
 

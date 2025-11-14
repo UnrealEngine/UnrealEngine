@@ -51,7 +51,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			};
 		}
 
-		public static bool ShouldIncludeProjectInWorkspace(ProjectFile Proj, ILogger Logger)
+		public static bool ShouldIncludeProjectInWorkspace(ProjectFile Proj)
 		{
 			// since IOS/TVOS don't have the UnrealEditor project as valid, force it so that we get the source code
 			// this is likely temporary until we can put source code into UnrealGame
@@ -65,7 +65,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				{
 					foreach (UnrealTargetConfiguration Config in GetSupportedConfigurations())
 					{
-						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Config, Logger))
+						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Config))
 						{
 							return true;
 						}

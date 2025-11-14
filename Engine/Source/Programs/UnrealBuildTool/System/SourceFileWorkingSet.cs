@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 				{
 					return WorkingSet;
 				}
-				else if (TryCreatePerforceWorkingSet(RootDir, ProjectDirs, Logger, out WorkingSet))
+				else if (TryCreatePerforceWorkingSet(RootDir, out WorkingSet))
 				{
 					return WorkingSet;
 				}
@@ -396,7 +396,7 @@ namespace UnrealBuildTool
 			return OutWorkingSet != null;
 		}
 
-		static bool TryCreatePerforceWorkingSet(DirectoryReference RootDir, IEnumerable<DirectoryReference> ProjectDirs, ILogger Logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreatePerforceWorkingSet(DirectoryReference RootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
 		{
 			PerforceSourceFileWorkingSet? WorkingSet = null;
 			// If an installed engine, or the root directory contains any read-only files assume this is a perforce working set

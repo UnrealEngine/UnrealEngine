@@ -401,7 +401,7 @@ namespace UnrealBuildTool
 						if (!ConfiguredPluginNames.Contains(PluginReference.Name))
 						{
 							PluginReferenceDescriptor? MissingPlugin;
-							if (!ConfigureEnabledPluginForTarget(PluginReference, ProjectDescriptor, null, Platform, Configuration, TargetType, bLoadPluginsForTargetPlatforms, AllPlugins, EnabledPlugins, out MissingPlugin, Logger))
+							if (!ConfigureEnabledPluginForTarget(PluginReference, null, Platform, Configuration, TargetType, bLoadPluginsForTargetPlatforms, AllPlugins, EnabledPlugins, out MissingPlugin, Logger))
 							{
 								OutMissingPlugin = MissingPlugin;
 								return false;
@@ -418,7 +418,7 @@ namespace UnrealBuildTool
 				if (PluginPair.Value.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault) && !ConfiguredPluginNames.Contains(PluginPair.Key))
 				{
 					PluginReferenceDescriptor? MissingPlugin;
-					if (!ConfigureEnabledPluginForTarget(new PluginReferenceDescriptor(PluginPair.Key, null, true), ProjectDescriptor, null, Platform, Configuration, TargetType, bLoadPluginsForTargetPlatforms, AllPlugins, EnabledPlugins, out MissingPlugin, Logger))
+					if (!ConfigureEnabledPluginForTarget(new PluginReferenceDescriptor(PluginPair.Key, null, true), null, Platform, Configuration, TargetType, bLoadPluginsForTargetPlatforms, AllPlugins, EnabledPlugins, out MissingPlugin, Logger))
 					{
 						OutMissingPlugin = MissingPlugin;
 						return false;
@@ -452,7 +452,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// NOTE: This function should mirror FPluginManager::ConfigureEnabledPluginForTarget
 		/// </summary>
-		static bool ConfigureEnabledPluginForTarget(PluginReferenceDescriptor FirstReference, ProjectDescriptor? ProjectDescriptor, string? TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, bool bLoadPluginsForTargetPlatforms, Dictionary<string, PluginInfo> AllPlugins, Dictionary<string, PluginInfo> EnabledPlugins, out PluginReferenceDescriptor? OutMissingPlugin, ILogger Logger)
+		static bool ConfigureEnabledPluginForTarget(PluginReferenceDescriptor FirstReference, string? TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, bool bLoadPluginsForTargetPlatforms, Dictionary<string, PluginInfo> AllPlugins, Dictionary<string, PluginInfo> EnabledPlugins, out PluginReferenceDescriptor? OutMissingPlugin, ILogger Logger)
 		{
 			if (!EnabledPlugins.ContainsKey(FirstReference.Name))
 			{

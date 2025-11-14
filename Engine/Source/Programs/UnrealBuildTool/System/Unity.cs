@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 			bool bForceIntoSingleUnityFile = Target.bStressTestUnity || (TotalBytesInSourceFiles < NumIncludedBytesPerUnitySource * 2 && Target.bUsePCHFiles);
 
 			// Even if every single file in the module appears in the working set adaptive unity should still be used even if it's slower.
-			GetAdaptiveFiles(Target, SourceFiles, HeaderFiles, CompileEnvironment, WorkingSet, BaseName, IntermediateDirectory, Graph, out NormalFiles, out AdaptiveFiles);
+			GetAdaptiveFiles(Target, SourceFiles, HeaderFiles, CompileEnvironment, WorkingSet, IntermediateDirectory, Graph, out NormalFiles, out AdaptiveFiles);
 
 			// Build the list of unity files.
 			List<FileCollection> AllUnityFiles;
@@ -341,7 +341,6 @@ namespace UnrealBuildTool
 			List<FileItem> HeaderFiles,
 			CppCompileEnvironment CompileEnvironment,
 			ISourceFileWorkingSet WorkingSet,
-			string BaseName,
 			DirectoryReference IntermediateDirectory,
 			IActionGraphBuilder Graph,
 			out List<FileItem> NormalFiles,

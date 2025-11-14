@@ -2203,14 +2203,14 @@ namespace UnrealBuildTool
 				if (CompileEnvironment.bPreprocessOnly)
 				{
 					CompileAction.PreprocessedFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".i"));
-					CompileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileEnvironment, CompileAction.PreprocessedFile));
+					CompileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileAction.PreprocessedFile));
 				}
 				else if (Target.WindowsPlatform.Compiler.IsClang() && Target.StaticAnalyzer == StaticAnalyzer.Default && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 				{
 					// Clang analysis does not actually create an object, use the dependency list as the response filename
 					string DependencyListFilename = FileName + ".d";
 					FileItem DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, DependencyListFilename));
-					CompileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileEnvironment, DependencyListFile));
+					CompileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(DependencyListFile));
 				}
 				else
 				{
@@ -2219,7 +2219,7 @@ namespace UnrealBuildTool
 					FileItem ObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, ObjectLeafFilename));
 
 					CompileAction.ObjectFile = ObjectFile;
-					CompileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileEnvironment, ObjectFile));
+					CompileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(ObjectFile));
 
 					if (Target.WindowsPlatform.ObjSrcMapFile != null)
 					{
@@ -2364,7 +2364,7 @@ namespace UnrealBuildTool
 
 					VCCompileAction CompileDepsAction = new VCCompileAction(CompileAction);
 					CompileDepsAction.ActionType = ActionType.GatherModuleDependencies;
-					CompileDepsAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileEnvironment, IfcDepsFile));
+					CompileDepsAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(IfcDepsFile));
 					CompileDepsAction.ObjectFile = null;
 					CompileDepsAction.DependencyListFile = IfcDepsFile;
 					CompileDepsAction.Arguments.Add($"/sourceDependencies:directives \"{IfcDepsFile.Location}\"");
@@ -2375,7 +2375,7 @@ namespace UnrealBuildTool
 
 					if (!ProjectFileGenerator.bGenerateProjectFiles)
 					{
-						CompileDepsAction.WriteResponseFile(Graph, Logger);
+						CompileDepsAction.WriteResponseFile(Graph);
 					}
 
 					CompileAction.ActionType = ActionType.CompileModuleInterface;
@@ -2427,7 +2427,7 @@ namespace UnrealBuildTool
 
 				if (!ProjectFileGenerator.bGenerateProjectFiles)
 				{
-					CompileAction.WriteResponseFile(Graph, Logger);
+					CompileAction.WriteResponseFile(Graph);
 				}
 
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
@@ -2891,7 +2891,7 @@ namespace UnrealBuildTool
 				Arguments.Add($"\"{NormalizeCommandLinePath(RCFile, RootPaths)}\"");
 
 				// Create a response file for the resource compilier for informational purposes as it cannot be used
-				FileItem ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileEnvironment, CompiledResourceFile));
+				FileItem ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompiledResourceFile));
 				Graph.CreateIntermediateTextFile(ResponseFile, Arguments);
 				CompileAction.PrerequisiteItems.Add(ResponseFile);
 

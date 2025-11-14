@@ -1061,9 +1061,8 @@ namespace UnrealBuildTool
 		/// Return whether the given platform requires a monolithic build
 		/// </summary>
 		/// <param name="InPlatform">The platform of interest</param>
-		/// <param name="InConfiguration">The configuration of interest</param>
 		/// <returns></returns>
-		public static bool PlatformRequiresMonolithicBuilds(UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration)
+		public static bool PlatformRequiresMonolithicBuilds(UnrealTargetPlatform InPlatform)
 		{
 			// Some platforms require monolithic builds...
 			UEBuildPlatform? BuildPlatform;
@@ -1145,7 +1144,7 @@ namespace UnrealBuildTool
 			return Configurations;
 		}
 
-		protected static bool DoProjectSettingsMatchDefault(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName, string Section, string[]? BoolKeys, string[]? IntKeys, string[]? StringKeys, ILogger Logger)
+		protected static bool DoProjectSettingsMatchDefault(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName, string Section, string[]? BoolKeys, string[]? IntKeys, string[]? StringKeys)
 		{
 			ConfigHierarchy ProjIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectDirectoryName, Platform);
 			ConfigHierarchy DefaultIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, (DirectoryReference?)null, Platform);
@@ -1213,7 +1212,7 @@ namespace UnrealBuildTool
 			};
 
 			return DoProjectSettingsMatchDefault(Platform, ProjectDirectoryName, "/Script/BuildSettings.BuildSettings",
-				BoolKeys, null, null, Logger);
+				BoolKeys, null, null);
 		}
 
 		/// <summary>

@@ -848,7 +848,7 @@ namespace UnrealBuildTool
 				{
 					if (Framework.ZipFile != null)
 					{
-						FileItem ExtractedTokenFile = ExtractFramework(Framework, Graph, LinkEnvironment.IntermediateDirectory!, Logger);
+						FileItem ExtractedTokenFile = ExtractFramework(Framework, Graph);
 						LinkAction.PrerequisiteItems.Add(ExtractedTokenFile);
 					}
 
@@ -956,8 +956,7 @@ namespace UnrealBuildTool
 		/// <param name="MachOBinary">FileItem describing the executable or dylib to generate debug info for</param>
 		/// <param name="LinkEnvironment"></param>
 		/// <param name="Graph">List of actions to be executed. Additional actions will be added to this list.</param>
-		/// <param name="Logger">Logger for output</param>
-		public FileItem GenerateDebugInfo(FileItem MachOBinary, LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph, ILogger Logger)
+		public FileItem GenerateDebugInfo(FileItem MachOBinary, LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
 		{
 			string BinaryPath = MachOBinary.AbsolutePath;
 			if (BinaryPath.Contains(".app"))
@@ -1037,11 +1036,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates app bundle for a given executable
 		/// </summary>
-		/// <param name="Target"></param>
 		/// <param name="LinkEnvironment"></param>
 		/// <param name="Executable">FileItem describing the executable to generate app bundle for</param>
 		/// <param name="Graph">List of actions to be executed. Additional actions will be added to this list.</param>
-		FileItem FinalizeAppBundle(ReadOnlyTargetRules Target, LinkEnvironment LinkEnvironment, FileItem Executable, IActionGraphBuilder Graph)
+		FileItem FinalizeAppBundle(LinkEnvironment LinkEnvironment, FileItem Executable, IActionGraphBuilder Graph)
 		{
 			// Make a file item for the source and destination files
 			string FullDestPath = Executable.AbsolutePath.Substring(0, Executable.AbsolutePath.IndexOf(".app") + 4);
@@ -1252,7 +1250,7 @@ namespace UnrealBuildTool
 			// For Mac, generate the dSYM file if the config file is set to do so
 			if (BinaryLinkEnvironment.bUsePDBFiles == true)
 			{
-				DebugInfoFiles.Add(GenerateDebugInfo(Executable, BinaryLinkEnvironment, Graph, Logger));
+				DebugInfoFiles.Add(GenerateDebugInfo(Executable, BinaryLinkEnvironment, Graph));
 			}
 
 			if ((BinaryLinkEnvironment.bIsBuildingDLL && (Options & ClangToolChainOptions.OutputDylib) == 0) || (BinaryLinkEnvironment.bIsBuildingConsoleApplication && Executable.Name.EndsWith("-Cmd")))
@@ -1265,7 +1263,7 @@ namespace UnrealBuildTool
 			{
 				if (!bUseModernXcode)
 				{
-					OutputFiles.Add(FinalizeAppBundle(Target, BinaryLinkEnvironment, Executable, Graph));
+					OutputFiles.Add(FinalizeAppBundle(BinaryLinkEnvironment, Executable, Graph));
 				}
 			}
 

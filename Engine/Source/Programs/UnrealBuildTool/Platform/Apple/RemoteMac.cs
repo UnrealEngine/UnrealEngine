@@ -756,9 +756,8 @@ namespace UnrealBuildTool
 		/// Prepare the remotely built iOS or tvOS client to de debugged on Mac
 		/// </summary>
 		/// <param name="CookedDataDirectory">Where the content has been previously cooked</param>
-		/// <param name="ProjectFile">The project file</param>
 		/// <param name="Logger">The logger</param>
-		public void PrepareToDebug(string CookedDataDirectory, FileReference ProjectFile, ILogger Logger)
+		public void PrepareToDebug(string CookedDataDirectory, ILogger Logger)
 		{
 			Logger.LogInformation("[Remote] Uploading the default uprojectdirs ...");
 			UploadFile(new FileReference("Default.uprojectdirs"), Logger);

@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private bool WriteAvailableConfigurations(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		private bool WriteAvailableConfigurations()
 		{
 			Dictionary<string, AvailableConfiguration> AvailableConfigurations = new Dictionary<string, AvailableConfiguration>();
 			HashSet<UnrealTargetPlatform> PlatformsToGenerate = new(SupportedPlatforms);
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				CurrentProject.CollectAvailableConfigurations(AvailableConfigurations, FilteredPlatforms, new HashSet<UnrealTargetConfiguration>(SupportedConfigurations).ToList(), PlatformProjectGenerators, Minimize, Logger);
+				CurrentProject.CollectAvailableConfigurations(AvailableConfigurations, FilteredPlatforms, new HashSet<UnrealTargetConfiguration>(SupportedConfigurations).ToList());
 			}
 
 			FileReference OutputFile = FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, Query);
@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(Query))
 			{
-				return WriteAvailableConfigurations(PlatformProjectGenerators, Logger);
+				return WriteAvailableConfigurations();
 			}
 
 			WriteProjectFiles(PlatformProjectGenerators, Logger);

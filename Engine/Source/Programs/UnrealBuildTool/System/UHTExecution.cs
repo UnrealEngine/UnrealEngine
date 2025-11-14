@@ -1232,7 +1232,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			internal void Save(ILogger logger)
+			internal void Save()
 			{
 				using FileStream stream = FileReference.Open(_location, FileMode.Create, FileAccess.Write);
 				using BinaryWriter writer = new(stream);
@@ -1469,7 +1469,7 @@ namespace UnrealBuildTool
 					{
 						using ITimelineEvent uhtExecute = Timeline.ScopeEvent("UHTTimestamps");
 						timestampsFile.Update(Makefile.UObjectModules);
-						timestampsFile.Save(Logger);
+						timestampsFile.Save();
 					}
 				}
 			}, TaskScheduler.Current);

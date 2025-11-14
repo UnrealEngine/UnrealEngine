@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 				Dependencies = new List<string>();
 			}
 
-			public void AddDependency(string InBaseName, string InVersion)
+			public void AddDependency(string InBaseName)
 			{
 				Dependencies.Add(InBaseName);  // + "-" + InVersion);  will replace version with latest
 			}
@@ -432,7 +432,7 @@ namespace UnrealBuildTool
 				if (DepType == "aar")
 				{
 					// Add dependency
-					AAREntry.AddDependency(DepArtifactId, DepVersion);
+					AAREntry.AddDependency(DepArtifactId);
 
 					AddNewAAR(DepGroupId, DepArtifactId, DepVersion, Logger);
 				}

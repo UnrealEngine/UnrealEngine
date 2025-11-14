@@ -299,14 +299,14 @@ namespace UnrealBuildTool
 			}
 			if (allowAsync)
 			{
-				return Task.Run(() => InternalWriteFileIfChanged2(writtenBefore, partition, fileItem, newHash, data, logger, allowAsync, alwaysUpdateTimestamp));
+				return Task.Run(() => InternalWriteFileIfChanged2(writtenBefore, partition, fileItem, newHash, data, logger, alwaysUpdateTimestamp));
 			}
 
-			InternalWriteFileIfChanged2(writtenBefore, partition, fileItem, newHash, data, logger, allowAsync, alwaysUpdateTimestamp);
+			InternalWriteFileIfChanged2(writtenBefore, partition, fileItem, newHash, data, logger, alwaysUpdateTimestamp);
 			return null;
 		}
 
-		private void InternalWriteFileIfChanged2(bool writtenBefore, Partition? partition, FileItem fileItem, UInt128 newHash, object data, ILogger logger, bool allowAsync, bool alwaysUpdateTimestamp)
+		private void InternalWriteFileIfChanged2(bool writtenBefore, Partition? partition, FileItem fileItem, UInt128 newHash, object data, ILogger logger, bool alwaysUpdateTimestamp)
 		{
 			if (fileItem.Exists)
 			{

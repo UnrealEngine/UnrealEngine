@@ -168,7 +168,7 @@ namespace UnrealBuildTool
 			{
 				case QueryType.Capabilities:
 					Logger.LogInformation("QueryCapabilities");
-					return QueryCapabilities(Arguments, Logger, ResponseOptions);
+					return QueryCapabilities(Logger, ResponseOptions);
 				case QueryType.AvailableTargets:
 					Logger.LogInformation("QueryAvailableTargets");
 					return QueryAvailableTargetsAsync(Arguments, Logger, ResponseOptions);
@@ -195,7 +195,7 @@ namespace UnrealBuildTool
 			await JsonSerializer.SerializeAsync(Stream, Value, JsonOptions);
 		}
 
-		private async Task<int> QueryCapabilities(CommandLineArguments Arguments, ILogger Logger, JsonSerializerOptions JsonOptions)
+		private async Task<int> QueryCapabilities(ILogger Logger, JsonSerializerOptions JsonOptions)
 		{
 			var Reply = new
 			{

@@ -20,9 +20,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Arguments">Command line arguments passed to the project generator</param>
 		/// <param name="Logger">Logger for output</param>
-		public PlatformProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
+		public PlatformProjectGenerator(ILogger Logger)
 		{
 			this.Logger = Logger;
 		}

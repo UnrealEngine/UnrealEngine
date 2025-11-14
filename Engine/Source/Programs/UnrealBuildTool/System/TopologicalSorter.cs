@@ -139,7 +139,7 @@ namespace UnrealBuildTool
 			if (Node.Mark == Mark.InProgress)
 			{
 				// This node is being processed i.e. we've detected a cycle.
-				return HandleCycle(Node);
+				return HandleCycle();
 			}
 
 			Node.Mark = Mark.InProgress;
@@ -223,9 +223,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Member executed when a graph cycle is encountered.
 		/// </summary>
-		/// <param name="Node"></param>
 		/// <returns>True if operation should continue, false if a cycle is considered an error</returns>
-		private bool HandleCycle(GraphNode Node)
+		private bool HandleCycle()
 		{
 			switch (CycleHandling)
 			{

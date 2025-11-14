@@ -292,11 +292,11 @@ namespace UnrealBuildTool
 			}
 			Projects.Sort((A, B) => { return A.ProjectFilePath.GetFileName().CompareTo(B.ProjectFilePath.GetFileName()); });
 
-			ProjectData ProjectData = GatherProjectData(Projects, Logger);
+			ProjectData ProjectData = GatherProjectData(Projects);
 
 			WriteWorkspaceIgnoreFile(Projects);
 			WriteCppPropertiesFile(VSCodeDir, ProjectData);
-			WriteWorkspaceFile(ProjectData, Logger);
+			WriteWorkspaceFile(ProjectData);
 
 			if (bForeignProject && bIncludeEngineSource)
 			{
@@ -495,7 +495,7 @@ namespace UnrealBuildTool
 			public List<Project> AllProjects = new List<Project>();
 		}
 
-		private ProjectData GatherProjectData(List<ProjectFile> InProjects, ILogger Logger)
+		private ProjectData GatherProjectData(List<ProjectFile> InProjects)
 		{
 			ProjectData ProjectData = new ProjectData();
 
@@ -528,7 +528,7 @@ namespace UnrealBuildTool
 							{
 								foreach (UnrealTargetConfiguration Config in Configs)
 								{
-									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(Target, Platform, Config, Logger))
+									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(Target, Platform, Config))
 									{
 										NewTarget.BuildProducts.Add(new ProjectData.BuildProduct(GetExecutableFilename(Project, Target, Platform, Config))
 										{
@@ -759,7 +759,7 @@ namespace UnrealBuildTool
 			OutFile.EndObject();
 		}
 
-		private void WriteNativeTaskDeployAndroid(ProjectData.Project InProject, JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct)
+		private void WriteNativeTaskDeployAndroid(JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct)
 		{
 			if (BuildProduct.UProjectFile == null)
 			{
@@ -1005,7 +1005,7 @@ namespace UnrealBuildTool
 
 						if (BuildProduct.Platform == UnrealTargetPlatform.Android && BaseCommand.Equals("Build", StringComparison.Ordinal))
 						{
-							WriteNativeTaskDeployAndroid(InProject, OutFile, Target, BuildProduct);
+							WriteNativeTaskDeployAndroid(OutFile, Target, BuildProduct);
 						}
 					}
 				}
@@ -1211,7 +1211,7 @@ namespace UnrealBuildTool
 			return new FileReference(ExecutableFilename);
 		}
 
-		private void WriteNativeLaunchConfigAndroidOculus(ProjectData.Project InProject, JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct, ILogger Logger)
+		private void WriteNativeLaunchConfigAndroidOculus(JsonFile OutFile, ProjectData.Target Target, ProjectData.BuildProduct BuildProduct)
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(BuildProduct.UProjectFile), BuildProduct.Platform);
 
@@ -1437,7 +1437,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void WriteNativeLaunchConfig(ProjectData.Project InProject, JsonFile OutFile, ILogger Logger)
+		private void WriteNativeLaunchConfig(ProjectData.Project InProject, JsonFile OutFile)
 		{
 			foreach (ProjectData.Target Target in InProject.Targets)
 			{
@@ -1449,7 +1449,7 @@ namespace UnrealBuildTool
 					}
 					else if (BuildProduct.Platform == UnrealTargetPlatform.Android)
 					{
-						WriteNativeLaunchConfigAndroidOculus(InProject, OutFile, Target, BuildProduct, Logger);
+						WriteNativeLaunchConfigAndroidOculus(OutFile, Target, BuildProduct);
 					}
 				}
 			}
@@ -1531,7 +1531,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void WriteLaunch(JsonFile OutFile, ProjectData ProjectData, ILogger Logger)
+		private void WriteLaunch(JsonFile OutFile, ProjectData ProjectData)
 		{
 			OutFile.AddField("version", "0.2.0");
 			if (bAddDebugCoreConfig)
@@ -1559,7 +1559,7 @@ namespace UnrealBuildTool
 				{
 					foreach (ProjectData.Project Project in ProjectData.NativeProjects)
 					{
-						WriteNativeLaunchConfig(Project, OutFile, Logger);
+						WriteNativeLaunchConfig(Project, OutFile);
 					}
 				}
 
@@ -1673,7 +1673,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void WriteWorkspaceFile(ProjectData ProjectData, ILogger Logger)
+		private void WriteWorkspaceFile(ProjectData ProjectData)
 		{
 			JsonFile WorkspaceFile = new JsonFile();
 
@@ -1777,7 +1777,7 @@ namespace UnrealBuildTool
 			WorkspaceFile.EndObject();
 
 			WorkspaceFile.BeginObject("launch");
-			WriteLaunch(WorkspaceFile, ProjectData, Logger);
+			WriteLaunch(WorkspaceFile, ProjectData);
 			WorkspaceFile.EndObject();
 
 			WorkspaceFile.EndRootObject();
