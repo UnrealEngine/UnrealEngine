@@ -5,6 +5,7 @@
 #include "DefaultInstallBundleManagerPrivate.h"
 
 #include "InstallBundleManagerUtil.h"
+#include "InstallBundleManagerInterface.h"
 
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -151,23 +152,27 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		LOG_SOURCE_CHUNKINSTALL(Warning, TEXT("Retrying initialization"));
 		InitState = EInstallBundleManagerInitState::NotInitialized;
 	}
-	
+
 	struct AsyncInitContext
 	{
 		EInstallBundleManagerInitResult InitResult = EInstallBundleManagerInitResult::OK;
 
 		TSet<FName> NamedChunks;
 		TMap<FName, FBundleInfo> BundleInfoMap;
+		TMap<FName, TArray<FString>> BundleToSubsetMap;
 		TArray<TPair<FString, TArray<FRegexPattern>>> BundleRegexList;
+		TArray<TPair<FString, TArray<FRegexPattern>>> BundleSubsetRegexList;
 		IPlatformChunkInstall* PlatformChunkInstall;
+		TSharedPtr<IInstallBundleManager> BundleManager;
 	};
 
 
 	// create and initialize the async init context
 	TSharedPtr<AsyncInitContext, ESPMode::ThreadSafe> Context = MakeShared<AsyncInitContext, ESPMode::ThreadSafe>();
 	Context->BundleRegexList = MoveTemp(BundleRegexList);
+	Context->BundleSubsetRegexList = MoveTemp(BundleSubsetRegexList);
 	Context->PlatformChunkInstall = PlatformChunkInstall;
-
+	Context->BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 	
 
 	auto AsyncInit = [Context]() mutable
@@ -232,6 +237,13 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 			InstallBundleConfig->GetString(*Section, TEXT("Priority"), PriorityString);
 			LexTryParseString(BundleInfo.Priority, *PriorityString);
 
+			TArray<FString> BundleSubsets;
+			InstallBundleConfig->GetArray(*Section, TEXT("Subsets"), BundleSubsets);
+			if (!BundleSubsets.IsEmpty())
+			{
+				Context->BundleToSubsetMap.Add(BundleName, MoveTemp(BundleSubsets));
+			}
+
 			if (KnownNamedChunks.Contains(BundleInfo.NamedChunk))
 			{
 				continue;
@@ -293,8 +305,17 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 				FString BundleName;
 				if (InstallBundleUtil::MatchBundleRegex(Context->BundleRegexList, Path, BundleName))
 				{
-					FBundleInfo& BundleInfo = Context->BundleInfoMap.FindChecked(*BundleName);
-					BundleInfo.FilePaths.AddUnique(MoveTemp(Path));
+					FName BundleFName(*BundleName);
+					FBundleInfo& BundleInfo = Context->BundleInfoMap.FindChecked(BundleFName);
+					TArray<FString>* BundleSubsets = Context->BundleToSubsetMap.Find(BundleFName);
+
+					const int32 iSubset = (!BundleSubsets) ? INDEX_NONE : Context->BundleManager->SelectBundleSubset(BundleName, *BundleSubsets);
+
+					if (!BundleSubsets || !BundleSubsets->IsValidIndex(iSubset) ||
+						InstallBundleUtil::MatchBundleSubsetRegex((*BundleSubsets)[iSubset], Context->BundleSubsetRegexList, Path))
+					{
+						BundleInfo.FilePaths.AddUnique(MoveTemp(Path));
+					}
 				}
 				else
 				{

@@ -62,5 +62,6 @@ protected:
 	EInstallBundleManagerInitState InitState = EInstallBundleManagerInitState::NotInitialized;
 
 	TArray<TPair<FString, TArray<FRegexPattern>>> BundleRegexList; // BundleName -> FileRegex
+	TArray<TPair<FString, TArray<FRegexPattern>>> BundleSubsetRegexList;
 };
 #endif //WITH_PLATFORM_INSTALL_BUNDLE_SOURCE

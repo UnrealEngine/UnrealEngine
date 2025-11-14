@@ -8,6 +8,7 @@
 #include "HAL/PlatformFile.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IPlatformFilePak.h"
+#include "InstallBundleManagerInterface.h"
 #include "InstallBundleManagerUtil.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -323,7 +324,9 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 	{
 		//First load any existing BulkBuildBundleIni entries and use those to sort FoundFiles into bundles
 		const bool bHasAnyFilesToParse = FoundFiles.IsValid() && (FoundFiles->Num() > 0);
-		bool bDidLoadAllFilesFromMetadata = bHasAnyFilesToParse ? TryLoadBulkBuildBundleMetadata(*FoundFiles, BulkBuildBundles) : false;
+		// TODO: this cache is incompatible with bundle subsets. Its also unclear if its still needed, so I'm disabling it for now
+		// bool bDidLoadAllFilesFromMetadata = bHasAnyFilesToParse ? TryLoadBulkBuildBundleMetadata(*FoundFiles, BulkBuildBundles) : false;
+		bool bDidLoadAllFilesFromMetadata = false;
 
 		// Prune out any remaining paks that were mounted at startup
 		for (int i = 0; i < FoundFiles->Num();)
@@ -386,8 +389,10 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 			for (const FString& Section : SectionNames)
 			{
 				const FString BundleName = Section.RightChop(InstallBundleUtil::GetInstallBundleSectionPrefix().Len());
-				TArray<FString>& BundleFileList = BulkBuildBundles.FindOrAdd(FName(*BundleName));
+				BulkBuildBundles.FindOrAdd(FName(*BundleName));
 			}
+
+			TSharedPtr<IInstallBundleManager> BundleManger = IInstallBundleManager::GetPlatformInstallBundleManager();
 
 			//If we had files remaining to manually parse, now sort the remaining files into bundles
 			if (!bDidLoadAllFilesFromMetadata)
@@ -398,8 +403,23 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 					TArray<FString>& BundleFileList = BulkBuildBundles.FindOrAdd(FName(*BundleName));
 
 					TArray<FString> StrSearchRegexPatterns;
-					if (!InstallBundleConfig->GetArray(*Section, TEXT("FileRegex"), StrSearchRegexPatterns))
+					InstallBundleConfig->GetArray(*Section, TEXT("FileRegex"), StrSearchRegexPatterns);
+
+					if (StrSearchRegexPatterns.IsEmpty())
+					{
 						continue;
+					}
+
+					TArray<FString> BundleSubsets;
+					InstallBundleConfig->GetArray(*Section, TEXT("Subsets"), BundleSubsets);
+					const int32 iSubset = BundleSubsets.IsEmpty() ? INDEX_NONE : BundleManger->SelectBundleSubset(BundleName, BundleSubsets);
+
+					TArray<FString> StrSubsetSearchRegexPatterns;
+					if (BundleSubsets.IsValidIndex(iSubset))
+					{
+						const FString SubsetSection = InstallBundleUtil::GetInstallBundleSubsetSectionPrefix() + BundleSubsets[iSubset];
+						InstallBundleConfig->GetArray(*SubsetSection, TEXT("FileRegex"), StrSubsetSearchRegexPatterns);
+					}
 
 					TArray<FRegexPattern> SearchRegexPatterns;
 					SearchRegexPatterns.Reserve(StrSearchRegexPatterns.Num());
@@ -407,10 +427,18 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 					{
 						SearchRegexPatterns.Emplace(Str, ERegexPatternFlags::CaseInsensitive);
 					}
+
+					TArray<FRegexPattern> SubsetSearchRegexPatterns;
+					SubsetSearchRegexPatterns.Reserve(StrSubsetSearchRegexPatterns.Num());
+					for (const FString& Str : StrSubsetSearchRegexPatterns)
+					{
+						SubsetSearchRegexPatterns.Emplace(Str, ERegexPatternFlags::CaseInsensitive);
+					}
 				
 					for (int i = 0; i < FoundFiles->Num();)
 					{
-						const FString& File = (*FoundFiles)[i];
+						FString& File = (*FoundFiles)[i];
+
 						bool bMatches = false;
 						for (const FRegexPattern& Pattern : SearchRegexPatterns)
 						{
@@ -421,16 +449,34 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 							}
 						}
 
+						if (!bMatches)
+						{
+							++i;
+							continue;
+						}
+
+						LOG_SOURCE_BULK(Verbose, TEXT("Adding %s to Bundle %s"), *File, *BundleName);
+
+						FString MatchedFile = MoveTemp(File);
+						FoundFiles->RemoveAtSwap(i);
+
+						bMatches = SubsetSearchRegexPatterns.IsEmpty();
+						for (const FRegexPattern& Pattern : SubsetSearchRegexPatterns)
+						{
+							if (FRegexMatcher(Pattern, MatchedFile).FindNext())
+							{
+								bMatches = true;
+								break;
+							}
+						}
+						
 						if (bMatches)
 						{
-							LOG_SOURCE_BULK(Verbose, TEXT("Adding %s to Bundle %s"), *File, *BundleName);
-						
-							BundleFileList.AddUnique(File);
-							FoundFiles->RemoveAtSwap(i);
+							BundleFileList.AddUnique(MoveTemp(MatchedFile));
 						}
 						else
 						{
-							++i;
+							LOG_SOURCE_BULK(Verbose, TEXT("Excluded %s from Bundle %s with subset %s"), *MatchedFile, *BundleName, *BundleSubsets[iSubset]);
 						}
 					}
 				}
@@ -438,7 +484,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 		}
 
 		//See if we should serialize out the manually parsed results
-		if (!bDidLoadAllFilesFromMetadata)
+		/*if (!bDidLoadAllFilesFromMetadata)
 		{
 			bool bShouldSerializeMissingBulkBuildDataIni = false;
 			if (!GConfig->GetBool(TEXT("InstallBundleSource.Bulk.MiscSettings"), TEXT("bShouldSerializeMissingBulkBuildDataIni"), bShouldSerializeMissingBulkBuildDataIni, GInstallBundleIni))
@@ -450,7 +496,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 			{
 				SerializeBulkBuildBundleMetadata(BulkBuildBundles);
 			}
-		}
+		}*/
 
 		LOG_SOURCE_BULK(Display, TEXT("Finished Making Bundles for Bulk Build"));
 		InitStepResult = EAsyncInitStepResult::Done;
@@ -546,8 +592,10 @@ void FInstallBundleSourceBulk::AsyncInit_QueryBundleInfo(FInstallBundleSourceQue
 		{
 			const FString& Section = Pair.Key;
 			FInstallBundleSourcePersistentBundleInfo BundleInfo;
-			if(!InstallBundleManagerUtil::LoadBundleSourceBundleInfoFromConfig(GetSourceType(), *InstallBundleConfig, Section, BundleInfo))
+			if (!InstallBundleManagerUtil::LoadBundleSourceBundleInfoFromConfig(GetSourceType(), *InstallBundleConfig, Section, BundleInfo))
+			{
 				continue;
+			}
 
 			BundleInfo.BundleContentState = GetBundleInstallState(BundleInfo.BundleName);
 

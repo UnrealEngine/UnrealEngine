@@ -53,6 +53,7 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformBase::Init(
 	}
 
 	BundleRegexList = InstallBundleUtil::LoadBundleRegexFromConfig(*InstallBundleConfig, InstallBundleUtil::IsPlatformInstallBundlePredicate);
+	BundleSubsetRegexList = InstallBundleUtil::LoadBundleSubsetRegexFromConfig(*InstallBundleConfig);
 
 	return InitInfo;
 }

@@ -100,6 +100,12 @@ namespace InstallBundleUtil
 		return Prefix;
 	}
 
+	const FString& GetInstallBundleSubsetSectionPrefix()
+	{
+		static FString Prefix("InstallBundleSubsetDefinition "); // trailing space intentional
+		return Prefix;
+	}
+
 	bool GetConfiguredBundleSources(TArray<FString>& OutSources, TMap<FString, FString>& OutFallbackSources)
 	{
 #ifdef INSTALL_BUNDLE_SOURCES_FALLBACK_CONFIG_SECTION
@@ -248,6 +254,35 @@ namespace InstallBundleUtil
 		return BundleRegexList;
 	}
 
+	TArray<TPair<FString, TArray<FRegexPattern>>> LoadBundleSubsetRegexFromConfig(const FConfigFile& InstallBundleConfig)
+	{
+		TArray<TPair<FString, TArray<FRegexPattern>>> BundleSubsetRegexList; // BundleSubsetName -> FileRegex
+
+		for (const TPair<FString, FConfigSection>& Pair : InstallBundleConfig)
+		{
+			const FString& Section = Pair.Key;
+			if (!Section.StartsWith(InstallBundleUtil::GetInstallBundleSubsetSectionPrefix()))
+			{
+				continue;
+			}
+
+			TArray<FString> StrSearchRegexPatterns;
+			InstallBundleConfig.GetArray(*Section, TEXT("FileRegex"), StrSearchRegexPatterns);
+
+			TArray<FRegexPattern> SearchRegexPatterns;
+			SearchRegexPatterns.Reserve(StrSearchRegexPatterns.Num());
+			for (const FString& Str : StrSearchRegexPatterns)
+			{
+				SearchRegexPatterns.Emplace(Str, ERegexPatternFlags::CaseInsensitive);
+			}
+
+			const FString BundleSubsetName = Section.RightChop(InstallBundleUtil::GetInstallBundleSubsetSectionPrefix().Len());
+			BundleSubsetRegexList.Emplace(TPair<FString, TArray<FRegexPattern>>(BundleSubsetName, MoveTemp(SearchRegexPatterns)));
+		}
+
+		return BundleSubsetRegexList;
+	}
+
 	bool MatchBundleRegex(
 		const TArray<TPair<FString, TArray<FRegexPattern>>>& BundleRegexList,
 		const FString& Path,
@@ -270,6 +305,29 @@ namespace InstallBundleUtil
 		}
 
 		return false;
+	}
+
+	bool MatchBundleSubsetRegex(
+		const FString& BundleSubset,
+		const TArray<TPair<FString, TArray<FRegexPattern>>>& BundleSubsetRegexList,
+		const FString& Path)
+	{
+		const TPair<FString, TArray<FRegexPattern>>* BundleRegexPair = Algo::FindByPredicate(BundleSubsetRegexList,
+			[&BundleSubset, &Path](const TPair<FString, TArray<FRegexPattern>>& Pair)
+			{
+				if (Pair.Key != BundleSubset)
+				{
+					return false;
+				}
+
+				const TArray<FRegexPattern>& SearchRegexPatterns = Pair.Value;
+				return Algo::AnyOf(SearchRegexPatterns, [&Path](const FRegexPattern& Pattern)
+				{
+					return FRegexMatcher(Pattern, Path).FindNext();
+				});
+			});
+
+		return !!BundleRegexPair;
 	}
 
 	FName FInstallBundleManagerKeepAwake::Tag(TEXT("InstallBundleManagerKeepAwake"));
