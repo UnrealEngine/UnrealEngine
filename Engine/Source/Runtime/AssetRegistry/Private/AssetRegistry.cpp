@@ -8966,11 +8966,6 @@ void FAssetRegistryImpl::AddLoadedAssetToProcess(const UObject& AssetLoaded)
 		{
 			return;
 		}
-
-		if (!GlobalGatherer->IsMonitored(LocalPath))
-		{
-			return;
-		}
 	}
 
 	LoadedAssetsToProcess.Add(&AssetLoaded);
@@ -8992,6 +8987,17 @@ void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TArray<const UObject*>& Out
 		if (!LoadedAsset)
 		{
 			// This could be null, in which case it already got freed, ignore
+			continue;
+		}
+
+		FString LocalPath;
+		if (UNLIKELY(!FPackageName::TryConvertLongPackageNameToFilename(LoadedAsset->GetPackage()->GetName(), LocalPath)))
+		{
+			continue;
+		}
+
+		if (!GlobalGatherer->IsMonitored(LocalPath))
+		{
 			continue;
 		}
 
