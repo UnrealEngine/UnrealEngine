@@ -101,6 +101,16 @@ void UListViewBase::SetScrollbarVisibility(ESlateVisibility InVisibility)
 	}
 }
 
+ESlateVisibility UListViewBase::GetScrollbarVisibility() const
+{
+	if (MyTableViewBase)
+	{
+		return UWidget::ConvertRuntimeToSerializedVisibility(MyTableViewBase->GetScrollbarVisibility());
+	}
+	// Returning collapsed if TableView is not available, as the scrollbar does not occupy space in the ui layout  
+	return ESlateVisibility::Collapsed; 
+}
+
 void  UListViewBase::SetAllowOverScroll(bool NewAllowOverscroll)
 {
 	if (MyTableViewBase)

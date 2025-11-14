@@ -640,6 +640,9 @@ public:
 	UMG_API void SetScrollbarVisibility(ESlateVisibility InVisibility);
 
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
+	UMG_API ESlateVisibility GetScrollbarVisibility() const;
+
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetAllowOverScroll(bool NewAllowOverscroll);
 
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
