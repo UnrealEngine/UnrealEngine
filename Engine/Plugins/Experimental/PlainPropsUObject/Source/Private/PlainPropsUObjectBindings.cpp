@@ -295,6 +295,7 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , VerseFunction(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("VerseFunction")}))
 , DynamicallyTypedValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("DynamicallyTypedValue")}))
 , ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
+, PropertyBag(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBag")}))
 {}
 
 FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
@@ -3547,7 +3548,7 @@ static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 	switch (BatchType)
 	{
 	case EBatchType::Plain:		return { GUE.Structs.VerseFunction };
-	case EBatchType::Linker:	return { GUE.Structs.VerseFunction, GUE.Structs.SoftObjectPath };
+	case EBatchType::Linker:	return { GUE.Structs.VerseFunction, GUE.Structs.SoftObjectPath, GUE.Structs.PropertyBag };
 	default:					return {};
 	}
 }
@@ -3586,10 +3587,29 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 	{
 		const UStruct* Struct = *It;
 		FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
-		if (!Algo::Find(SkipStructs, Id))
+		if (Algo::Find(SkipStructs, Id))
 		{
-			BindStruct(Id, Struct);
+			continue;
 		}
+		
+		// Additional 'IsA' exclusion check (e.g., to exclude UPropertyBag types).
+		bool bSkipStruct = false;
+		for (const UStruct* Base : UStruct::FConstSuperStructIterator(Struct->GetClass()))
+		{
+			FBindId BaseId = GUE.Names.IndexBindId(IndexType(Base));
+			if (Algo::Find(SkipStructs, BaseId))
+			{
+				bSkipStruct = true;
+				break;
+			}
+		}
+
+		if (bSkipStruct)
+		{
+			continue;
+		}
+
+		BindStruct(Id, Struct);
 	}
 }
 

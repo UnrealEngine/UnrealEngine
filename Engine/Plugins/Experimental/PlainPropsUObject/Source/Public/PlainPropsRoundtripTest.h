@@ -7,6 +7,8 @@
 #include "Templates/Function.h"
 
 class UObject;
+class UPackage;
+struct FSavePackageArgs;
 
 namespace PlainProps::UE
 {
@@ -31,5 +33,8 @@ using FLinkerDiffIgnoreFilter = TFunction<bool(const void* A, const void* B, con
 PLAINPROPSUOBJECT_API void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType);
 PLAINPROPSUOBJECT_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options);
 PLAINPROPSUOBJECT_API int32 RoundtripViaLinkerBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options, FLinkerDiffIgnoreFilter DiffIgnoreFilter);
+
+PLAINPROPSUOBJECT_API bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs);
+PLAINPROPSUOBJECT_API UPackage* LoadTestPackage(const FString& Filename);
 
 }

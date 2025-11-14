@@ -103,6 +103,7 @@ struct FCommonStructIds
 	FDualStructId				VerseFunction;
 	FDualStructId				DynamicallyTypedValue;
 	FDualStructId				ReferencePropertyValue;
+	FDualStructId				PropertyBag;
 };
 
 struct FCommonMemberIds
