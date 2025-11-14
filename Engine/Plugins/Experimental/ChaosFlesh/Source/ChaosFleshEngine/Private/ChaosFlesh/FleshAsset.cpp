@@ -18,6 +18,12 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogFleshAssetInternal, Log, All);
 
+namespace UE::FleshAsset::Private
+{
+	static const FName DataflowTerminalNodeName("FleshAssetTerminal");
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FFleshAssetEdit::FFleshAssetEdit(UFleshAsset* InAsset, FPostEditFunctionCallback InCallback)
 	: PostEditCallback(InCallback)
@@ -39,10 +45,16 @@ FFleshCollection* FFleshAssetEdit::GetFleshCollection()
 	return nullptr;
 }
 
+//////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 UFleshAsset::UFleshAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, FleshCollection(new FFleshCollection())
+	, DataflowInstance(this)
 {
+	// set the default name for the terminal node 
+	DataflowInstance.SetDataflowTerminal(UE::FleshAsset::Private::DataflowTerminalNodeName);
+
 }
 
 void UFleshAsset::SetCollection(FFleshCollection* InCollection)
@@ -72,6 +84,14 @@ const TManagedArray<FVector3f>* UFleshAsset::FindPositions() const
 	return FleshCollection->FindAttributeTyped<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 }
 
+void UFleshAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	// Dataflow specific tags
+	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
+
+	Super::GetAssetRegistryTags(Context);
+}
+
 /** Serialize */
 void UFleshAsset::Serialize(FArchive& Ar)
 {
@@ -95,12 +115,42 @@ TObjectPtr<UDataflowBaseContent> UFleshAsset::CreateDataflowContent()
 	return SkeletalContent;
 }
 
+const FDataflowInstance& UFleshAsset::GetDataflowInstance() const
+{
+	return DataflowInstance;
+}
+
+FDataflowInstance& UFleshAsset::GetDataflowInstance()
+{
+	return DataflowInstance;
+}
+
+void UFleshAsset::SetDataflowAsset(UDataflow* InDataflowAsset)
+{
+	DataflowInstance.SetDataflowAsset(InDataflowAsset);
+}
+
+UDataflow* UFleshAsset::GetDataflowAsset() const
+{
+	return DataflowInstance.GetDataflowAsset();
+}
+
+void UFleshAsset::SetDataflowTerminal(const FString& InDataflowTerminal)
+{
+	DataflowInstance.SetDataflowTerminal(FName(InDataflowTerminal));
+}
+
+FString UFleshAsset::GetDataflowTerminal() const
+{
+	return DataflowInstance.GetDataflowTerminal().ToString();
+}
+
 void UFleshAsset::WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const
 {
 	if(const TObjectPtr<UDataflowFleshContent> SkeletalContent = Cast<UDataflowFleshContent>(DataflowContent))
 	{
-		SkeletalContent->SetDataflowAsset(DataflowAsset);
-		SkeletalContent->SetDataflowTerminal(DataflowTerminal);
+		SkeletalContent->SetDataflowAsset(DataflowInstance.GetDataflowAsset());
+		SkeletalContent->SetDataflowTerminal(DataflowInstance.GetDataflowTerminal().ToString());
 		
 		SkeletalContent->SetSkeletalMesh(SkeletalMesh, true);
 
@@ -132,6 +182,30 @@ void UFleshAsset::ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& Da
 		PreviewSolverMuscleActivation = SkeletalContent->SolverMuscleActivation;
 #endif
 	}
+}
+
+void UFleshAsset::PostLoad()
+{
+	Super::PostLoad();
+
+	// migrate deprecated data if necessary 
+	MigrateDeprecatedDataflowData();
+}
+
+void UFleshAsset::MigrateDeprecatedDataflowData()
+{
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (DataflowAsset != nullptr)
+	{
+		DataflowInstance.SetDataflowAsset(DataflowAsset);
+		DataflowInstance.SetDataflowTerminal(FName(DataflowTerminal));
+
+		DataflowAsset = nullptr;
+		DataflowTerminal.Empty();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 }
 
 #if WITH_EDITOR

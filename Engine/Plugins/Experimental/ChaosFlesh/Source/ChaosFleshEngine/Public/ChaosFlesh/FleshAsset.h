@@ -9,7 +9,9 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowEngineTypes.h"
 #include "Dataflow/DataflowContent.h"
+#include "Dataflow/DataflowInstance.h"
 #include "Engine/StaticMesh.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectMacros.h"
 
 #include "FleshAsset.generated.h"
@@ -52,7 +54,7 @@ private:
 *
 */
 UCLASS(BlueprintType, customconstructor)
-class CHAOSFLESHENGINE_API UFleshAsset : public UObject, public IDataflowContentOwner
+class CHAOSFLESHENGINE_API UFleshAsset : public UObject, public IDataflowContentOwner, public IDataflowInstanceInterface
 {
 	GENERATED_UCLASS_BODY()
 	friend class FFleshAssetEdit;
@@ -81,7 +83,6 @@ public:
 
 	UFleshAsset(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-
 #if WITH_EDITOR
 	/** Post edit change property */
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -89,7 +90,6 @@ public:
 	/** Propogate the fact that transform have been updated to all components */
 	void PropagateTransformUpdateToComponents() const;
 #endif //if WITH_EDITOR
-
 
 	/**Editing the collection should only be through the edit object.*/
 	UE_DEPRECATED(5.7, "Use SetFleshCollection instead")
@@ -111,22 +111,55 @@ public:
 	}
 
 	void Serialize(FArchive& Ar);
+	virtual void PostLoad() override;
+
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	//~ Begin IDataflowContentOwner interface
 	virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
 	virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
 	virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
 	//~ End IDataflowContentOwner interface
+
+	//~ Begin IDataflowInstanceInterface
+	virtual const FDataflowInstance& GetDataflowInstance() const;
+	virtual FDataflowInstance& GetDataflowInstance();
+	//~ End IDataflowInstanceInterface
 	
 	//
 	// Dataflow
 	//
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
+#if WITH_EDITORONLY_DATA
+	// this is deprecated data replaced with Setter and Getter but it is exposed to blueprint 
+	// so we use the Setter/Getter to make sure the blueprint will use them 
+	UE_DEPRECATED(5.8, "Direct set/get is no longer authorized, use SetDataflowAsset instead")
+	UPROPERTY(BlueprintReadWrite, BlueprintSetter = SetDataflowAsset, BlueprintGetter = GetDataflowAsset, Category = "Dataflow")
 	TObjectPtr<UDataflow> DataflowAsset;
 
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	UE_DEPRECATED(5.8, "Direct set/get is no longer authorized, use SetDataflowTerminal instead")
+	UPROPERTY(BlueprintReadWrite, BlueprintSetter = SetDataflowTerminal, BlueprintGetter = GetDataflowTerminal, Category = "Dataflow")
 	FString DataflowTerminal = "FleshAssetTerminal";
+#endif
 
+	UFUNCTION(BlueprintCallable, Category = "Dataflow")
+	void SetDataflowAsset(UDataflow* InDataflowAsset);
+
+	UFUNCTION(BlueprintCallable, Category = "Dataflow")
+	UDataflow* GetDataflowAsset() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Dataflow")
+	void SetDataflowTerminal(const FString& InDataflowTerminal);
+
+	UFUNCTION(BlueprintCallable, Category = "Dataflow")
+	FString GetDataflowTerminal() const;
+
+private:
+	void MigrateDeprecatedDataflowData();
+
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	FDataflowInstance DataflowInstance;
+
+public:
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	TArray<FStringValuePair> Overrides;
 
