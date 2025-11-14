@@ -57,7 +57,7 @@ namespace UE::StateTree::Editor
 	 * That ensures that dependent state tree assets are compiled before being used.
 	 * When compiling in the editor (once the asset are loaded), you might have a dependency bug.
 	 */
-	bool bEnableQueuedCompilationOnAssetLoad = true;
+	bool bEnableQueuedCompilationOnAssetLoad = false;
 	FAutoConsoleVariableRef CVarEnableQueuedCompilationOnAssetLoad(
 		TEXT("StateTree.Compiler.EnableQueuedCompilationOnAssetLoad"),
 		bEnableQueuedCompilationOnAssetLoad,
