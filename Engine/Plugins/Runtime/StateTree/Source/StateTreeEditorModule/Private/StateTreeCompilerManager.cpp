@@ -43,7 +43,7 @@ FAutoConsoleVariableRef CVarEnableCompileSynchronouslyInPIESession(
 	TEXT("Any new asset will be compile synchronously event is async was requested.")
 );
 
-int32 NumberOfQueuedCompilationPerBatch = 1;
+int32 NumberOfQueuedCompilationPerBatch = 2;
 FAutoConsoleVariableRef CVarNumberOfQueuedCompilationPerBatch(
 	TEXT("StateTree.Compiler.NumberOfQueuedCompilationPerBatch"),
 	NumberOfQueuedCompilationPerBatch,
