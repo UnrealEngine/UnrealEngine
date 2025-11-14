@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using AutomationTool;
+using System;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 
-namespace DiffCDOFolders
+namespace AutomationTool
 {
 	public class DiffCDOFolders : BuildCommand
 	{
@@ -77,7 +78,7 @@ namespace DiffCDOFolders
 			}
 			if (textDiff.Length > 0)
 			{
-				throw new AutomationException("Diff was detected.\n" + textDiff.ToString() + "\n To run locally, run Engine\\Source\\Programs\\AutomationTool\\DiffCDOFolders\\diffCDOs.bat (from the root of the depot)");
+				throw new AutomationException("Diff was detected.\n" + textDiff.ToString() + "\n To run locally, run Engine\\Source\\Programs\\AutomationTool\\Scripts\\diffCDOs.bat (from the root of the depot)");
 			}
 		}
 	}
