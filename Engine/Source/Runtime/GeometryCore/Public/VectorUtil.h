@@ -520,6 +520,22 @@ namespace VectorUtil
 		return AngleD(A, B);
 	}
 
+	/**
+	 * @return the internal angles of triangle ABC
+	 */
+	template<typename RealType>
+	inline TVector<RealType> TriangleInternalAngles(const TVector<RealType> A, const TVector<RealType> B, const TVector<RealType>& C)
+	{
+		const TVector<RealType> ABhat = Normalized(B - A);
+		const TVector<RealType> BChat = Normalized(C - B);
+		const TVector<RealType> AChat = Normalized(C - A);
+		return FVector3d(
+			AngleR(ABhat, AChat),
+			AngleR(-ABhat, BChat),
+			AngleR(AChat, BChat)
+		);
+	}
+
 	/** 
 	 * @return oriented dihedral angle of two triangles sharing an oriented edge
 	 * 

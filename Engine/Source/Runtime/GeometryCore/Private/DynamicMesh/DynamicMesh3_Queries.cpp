@@ -895,15 +895,7 @@ double FDynamicMesh3::GetTriInternalAngleR(int tID, int i) const
 FVector3d FDynamicMesh3::GetTriInternalAnglesR(int tID) const
 {
 	const FIndex3i& Triangle = Triangles[tID];
-	const FVector3d TV[3] = {Vertices[Triangle[0]], Vertices[Triangle[1]], Vertices[Triangle[2]]};
-	FVector3d ABhat = Normalized(TV[1] - TV[0]);
-	FVector3d BChat = Normalized(TV[2] - TV[1]);
-	FVector3d AChat = Normalized(TV[2] - TV[0]);
-	return FVector3d(
-		AngleR(ABhat, AChat),	// AB vs AC angle
-		AngleR(-ABhat, BChat), // BA vs BC angle
-		AngleR(AChat, BChat) // AC vs BC angle (same as CA vs CB, so don't need to negate both)
-		);
+	return VectorUtil::TriangleInternalAngles(Vertices[Triangle[0]], Vertices[Triangle[1]], Vertices[Triangle[2]]);
 }
 
 
