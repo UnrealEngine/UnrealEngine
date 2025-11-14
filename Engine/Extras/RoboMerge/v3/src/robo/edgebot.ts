@@ -21,7 +21,7 @@ import { RoboArgs } from "./roboargs";
 import { Context } from "./settings";
 import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
-import { BlockagePauseInfo, BlockagePauseInfoMinimal, EdgeStatusFields } from "./status-types";
+import { BlockagePauseInfo, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner } from "./targets";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 15 * 60
@@ -235,10 +235,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		else {
 			this.gate.calcNumChangesRemaining(changesFetched, changeIndex)
 		}
-	}
-
-	block(blockageInfo: BlockagePauseInfoMinimal, pauseDurationSeconds?: number) {
-		super.block(blockageInfo, pauseDurationSeconds)
 	}
 
 	private analyzeConflict(unresolved: ConflictedResolveNFile[]) {
@@ -455,6 +451,34 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	public bypassGateWindow(sense: boolean) {
 		this.gate.bypass = sense
 		this.gate.persist()
+	}
+
+	pause(message: string, owner: string) {
+		if (this.isManuallyPaused) {
+			return
+		}
+
+		super.pause(message, owner)
+		this.eventTriggers.reportPause({message, owner, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.sourceBranch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
+	}
+
+	unpause(requester: string) {
+		if (!this.isManuallyPaused) {
+			return
+		}
+
+		super.unpause(requester)
+		this.eventTriggers.reportUnpause({
+			message: "",
+			owner: requester, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.sourceBranch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
 	}
 
 	queueUnblock() {

@@ -119,7 +119,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const settingsQueuedUnblocks = this.settings.get('edgesQueuedToUnblock')
 		this.edgesQueuedToUnblock = new Set(Array.isArray(settingsQueuedUnblocks) ? settingsQueuedUnblocks : [])
 		
-		this.eventTriggers = eventTriggers
 		this.conflicts = new Conflicts(branchDef.upperName, eventTriggers, this.settings, externalUrl, this.branchGraph.config.reportToBuildHealth, this.nodeBotLogger)
 
 		this.eventTriggers.onChangeParsed((info: ChangeInfo) => this.onGlobalChange(info))
@@ -536,6 +535,35 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 	protected get logger() {
 		return this.nodeBotLogger
+	}
+
+	pause(message: string, owner: string) {
+		if (this.isManuallyPaused) {
+			return
+		}
+
+		super.pause(message, owner)
+		this.eventTriggers.reportPause({ 
+			message,
+			owner, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.branch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
+	}
+
+	unpause(requester: string) {
+		if (!this.isManuallyPaused) {
+			return
+		}
+
+		super.unpause(requester)
+		this.eventTriggers.reportUnpause({
+			owner: requester, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.branch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
 	}
 
 	forceSetLastClWithContext(value: number, culprit: string, reason: string, _?: boolean) {

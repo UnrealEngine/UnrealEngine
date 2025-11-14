@@ -363,3 +363,11 @@ export type NagBlockageEvent = {
 	triagerEmail: Promise<string>
 	ownerEmail: Promise<string>
 }
+
+export type PauseEvent = {
+	nodeOrEdgeName: string
+	sourceBranchUpperName: string
+	targetBranchUpperName?: string
+	message?: string
+	owner: string
+}
