@@ -22,7 +22,7 @@
 namespace Verse
 {
 // Enabled via cmd-line arg `-trace=verse` passed to the program being sampled
-UE_TRACE_MINIMAL_CHANNEL_EXTERN(VerseChannel, COREUOBJECT_API);
+UE_TRACE_MINIMAL_CHANNEL_CUSTOM_EXTERN(VerseChannel, FVerseChannel, COREUOBJECT_API)
 
 struct FSampledFrame
 {
