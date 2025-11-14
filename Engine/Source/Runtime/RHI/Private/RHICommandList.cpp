@@ -327,11 +327,10 @@ void FRHICommandListBase::AttachBreadcrumbSubTree(FRHIBreadcrumbAllocator& Alloc
 	// Switch the current breadcrumb allocator out for the subtree one.
 	if (BreadcrumbAllocator.Get() != &Allocator)
 	{
-		if (BreadcrumbAllocator)
-		{
-			BreadcrumbAllocatorRefs.AddUnique(BreadcrumbAllocator.Get());
-		}
+		check(!BreadcrumbAllocator.IsValid() || BreadcrumbAllocatorRefs.Contains(BreadcrumbAllocator.Get()));
+
 		BreadcrumbAllocator = Allocator.AsShared();
+		BreadcrumbAllocatorRefs.AddUnique(BreadcrumbAllocator.Get());
 	}
 }
 #endif

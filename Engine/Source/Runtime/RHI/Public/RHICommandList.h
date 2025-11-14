@@ -3254,6 +3254,7 @@ public:
 		if (!BreadcrumbAllocator.IsValid())
 		{
 			BreadcrumbAllocator = MakeShared<FRHIBreadcrumbAllocator>();
+			BreadcrumbAllocatorRefs.Add(BreadcrumbAllocator.ToSharedRef()); // Not AddUnique because we know this is a new instance.
 		}
 
 		return *BreadcrumbAllocator;

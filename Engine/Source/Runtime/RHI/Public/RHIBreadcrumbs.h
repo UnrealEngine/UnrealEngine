@@ -265,7 +265,7 @@ namespace UE::RHI::GPUProfiler
 			, ID(NextID.fetch_add(1, std::memory_order_relaxed) | 0x80000000) // Set the top bit to avoid collision with zero (i.e. "no breadcrumb")
 		{}
 
-		FRHIBreadcrumbNode*      & GetNextPtr(ERHIPipeline Pipeline)       { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
+		FRHIBreadcrumbNode*&       GetNextPtr(ERHIPipeline Pipeline)       { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
 		FRHIBreadcrumbNode* const& GetNextPtr(ERHIPipeline Pipeline) const { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
 
 		FRHIBreadcrumbNode* GetParent() const { return Parent; }
@@ -342,6 +342,7 @@ namespace UE::RHI::GPUProfiler
 	{
 	public:
 		inline void AddUnique(FRHIBreadcrumbAllocator* Allocator);
+		inline bool Contains(FRHIBreadcrumbAllocator* Allocator);
 	};
 
 	class FRHIBreadcrumbAllocator : public TSharedFromThis<FRHIBreadcrumbAllocator>
@@ -359,18 +360,6 @@ namespace UE::RHI::GPUProfiler
 
 		FRHIBreadcrumbAllocatorArray const& GetParents() const { return Parents; }
 
-		template <typename TType, typename... TArgs>
-		TType* Alloc(TArgs&&... Args)
-		{
-			static_assert(std::is_trivially_destructible<TType>::value, "Only trivially destructable types may be used with the RHI breadcrumb allocator.");
-			return new (Inner.Alloc(sizeof(TType), alignof(TType))) TType(Forward<TArgs>(Args)...);
-		}
-
-		void* Alloc(uint32 Size, uint32 Align)
-		{
-			return Inner.Alloc(Size, Align);
-		}
-
 		template <typename TDesc, typename... TValues>
 		inline FRHIBreadcrumbNode* AllocBreadcrumb(TRHIBreadcrumbInitializer<TDesc, TValues...> const& Args);
 
@@ -382,15 +371,23 @@ namespace UE::RHI::GPUProfiler
 
 	inline void FRHIBreadcrumbAllocatorArray::AddUnique(FRHIBreadcrumbAllocator* Allocator)
 	{
+		if (!Contains(Allocator))
+		{
+			Add(Allocator->AsShared());
+		}
+	}
+
+	inline bool FRHIBreadcrumbAllocatorArray::Contains(FRHIBreadcrumbAllocator* Allocator)
+	{
 		for (TSharedRef<FRHIBreadcrumbAllocator> const& Existing : *this)
 		{
 			if (Allocator == &Existing.Get())
 			{
-				return;
+				return true;
 			}
 		}
 
-		Add(Allocator->AsShared());
+		return false;
 	}
 
 	//

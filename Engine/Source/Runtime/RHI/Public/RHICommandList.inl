@@ -191,7 +191,11 @@ inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 
 		return std::apply([&](auto&&... Values)
 		{
-			return Alloc<UE::RHI::Breadcrumbs::Private::TRHIBreadcrumb<TDesc>>(*this, *Desc, std::forward<decltype(Values)>(Values)...);
+			using TType = UE::RHI::Breadcrumbs::Private::TRHIBreadcrumb<TDesc>;
+			static_assert(std::is_trivially_destructible<TType>::value, "Only trivially destructable types may be used with the RHI breadcrumb allocator.");
+
+			void* Addr = Inner.Alloc(sizeof(TType), alignof(TType));
+			return new (Addr) TType(*this, *Desc, std::forward<decltype(Values)>(Values)...);
 		}, std::get<1>(Args));
 	}
 
