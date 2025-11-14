@@ -250,16 +250,16 @@ public:
 		do
 		{
 			size_t BytesToRead32 = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToRead));
-			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead, Offset);
+			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead32, Offset);
 
 			if (BytesRead == -1 && errno == EFAULT)
 			{
 				// Hacky workaround @see ReadInternal
-				void* TempDest = FMemory::Malloc(BytesToRead);
+				void* TempDest = FMemory::Malloc(BytesToRead32);
 				if (TempDest)
 				{
-					BytesRead = pread(FileHandle, TempDest, BytesToRead, Offset);
-					if (BytesRead > 0 && BytesRead <= BytesToRead)
+					BytesRead = pread(FileHandle, TempDest, BytesToRead32, Offset);
+					if (BytesRead > 0 && BytesRead <= BytesToRead32)
 					{
 						FMemory::Memcpy(Destination, TempDest, BytesRead);
 					}
@@ -267,13 +267,18 @@ public:
 				}
 			}
 
-			if (BytesRead != BytesToRead32)
+			if (BytesRead == -1 && errno == EINTR)
+			{
+				continue;
+			}
+			if (BytesRead <= 0)
 			{
 				return false;
 			}
 
 			Offset += BytesRead;
-			BytesToRead -= BytesToRead32;
+			BytesToRead -= BytesRead;
+			Destination += BytesRead;
 
 		} while (BytesToRead > 0);
 

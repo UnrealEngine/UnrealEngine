@@ -224,15 +224,20 @@ public:
 		do
 		{
 			size_t BytesToRead32 = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToRead));
-			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead, Offset);
+			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead32, Offset);
 
-			if (BytesRead != BytesToRead32)
+			if (BytesRead == -1 && errno == EINTR)
+			{
+				continue;
+			}
+			if (BytesRead <= 0)
 			{
 				return false;
 			}
 
 			Offset += BytesRead;
-			BytesToRead -= BytesToRead32;
+			BytesToRead -= BytesRead;
+			Destination += BytesRead;
 
 		} while (BytesToRead > 0);
 
