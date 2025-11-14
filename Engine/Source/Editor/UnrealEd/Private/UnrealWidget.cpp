@@ -411,6 +411,11 @@ void FWidget::ConvertMouseToAxis_TranslateRotateZ(FVector2D TangentDir, FVector2
 		const FVector2D EffectiveDelta = OutDrag.X * XAxisDir + OutDrag.Y * YAxisDir + OutDrag.Z * ZAxisDir;
 		InOutDelta                     = FVector(EffectiveDelta.X, -EffectiveDelta.Y, 0.0f);
 
+		if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+		{
+			OutDrag.Y = -OutDrag.Y;
+		}
+
 		// Transform drag delta into world space
 		OutDrag = CustomCoordSystem.TransformPosition(OutDrag);
 	}
