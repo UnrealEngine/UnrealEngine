@@ -930,7 +930,7 @@ export const EditableTextField: React.FC<{ label: string, onChange: (value: stri
                         <TextField
                             key={`text-${loaded}`}
                             defaultValue={text}
-                            onNotifyValidationResult={(_, value) => { if (value !== text) { onChange(value); } setEnableEditing(false); }}
+                            onNotifyValidationResult={(_, value) => { if (!value) { value = undefined; } if (value !== text) { onChange(value); } setEnableEditing(false); }}
                             validateOnFocusOut
                             validateOnLoad={false}
                             multiline={multiline}
