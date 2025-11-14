@@ -27,7 +27,7 @@ ADaySequenceModifierVolume::ADaySequenceModifierVolume(const FObjectInitializer&
 : Super(Init)
 , bEnableSplitscreenSupport(false)
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
 	
 	DaySequenceModifier = CreateDefaultSubobject<UDaySequenceModifierComponent>(TEXT("DaySequenceModifier"));
 	SetRootComponent(DaySequenceModifier);
