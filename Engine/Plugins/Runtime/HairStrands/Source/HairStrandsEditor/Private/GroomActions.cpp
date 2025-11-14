@@ -727,5 +727,8 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 	}));
 });
 
+// Register dataflow related right-click menu options
+DATAFLOW_REGISTER_ASSET_MENUS(UGroomAsset)
+
 } // namespace MenuExtension_GroomAsset
 #undef LOCTEXT_NAMESPACE

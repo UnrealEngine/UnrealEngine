@@ -1815,6 +1815,9 @@ void UGroomAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
 	}
 
+	// Dataflow specific tags
+	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
+
 	Super::GetAssetRegistryTags(Context);
 }
 

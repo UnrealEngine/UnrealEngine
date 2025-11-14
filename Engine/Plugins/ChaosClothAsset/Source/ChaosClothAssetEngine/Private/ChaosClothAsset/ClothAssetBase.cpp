@@ -18,6 +18,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #endif
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #if WITH_EDITOR
 #include "UObject/PackageReload.h"
@@ -263,6 +264,14 @@ void UChaosClothAssetBase::PostInitProperties()
 		RegisterOnPackageReloadedDelegate();
 	}
 #endif
+}
+
+void UChaosClothAssetBase::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	// Dataflow specific tags
+	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
+
+	Super::GetAssetRegistryTags(Context);
 }
 
 #if WITH_EDITOR

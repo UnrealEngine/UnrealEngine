@@ -266,4 +266,7 @@ bool UAssetDefinition_ClothAsset::LaunchClothDataflowAssetEditor(UChaosClothAsse
 	return false;
 }
 
+// Register dataflow related right-click menu options
+DATAFLOW_REGISTER_ASSET_MENUS(UChaosClothAsset)
+
 #undef LOCTEXT_NAMESPACE

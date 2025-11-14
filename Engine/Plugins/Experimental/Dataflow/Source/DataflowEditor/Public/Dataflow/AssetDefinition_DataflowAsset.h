@@ -45,6 +45,16 @@ namespace UE::DataflowAssetDefinitionHelpers
 	DATAFLOWEDITOR_API void RegisterReEvaluateDataflowAssetMenu(UClass* AssetClass);
 }
 
+#define DATAFLOW_REGISTER_ASSET_MENUS(AssetClassType) \
+	namespace MenuExtension_##AssetClassType \
+	{ \
+		static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []() \
+		{ \
+			UE::DataflowAssetDefinitionHelpers::RegisterEmbedDataflowAssetMenu(AssetClassType::StaticClass()); \
+			UE::DataflowAssetDefinitionHelpers::RegisterReEvaluateDataflowAssetMenu(AssetClassType::StaticClass()); \
+		}); \
+	} 
+
 struct FDataflowInput;
 struct FDataflowOutput;
 
