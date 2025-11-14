@@ -624,45 +624,52 @@ void FMultiEndpointHttpClient::ProcessRetryAttempts(uint32 TicketCount)
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMultiEndpointHttpClient::ProcessRetryAttempts);
-	UE::TUniqueLock _(TicketLookupMutex);
+
+	auto IsTicketCanceled = [this](FHttpTicketId TicketId) -> bool
+	{
+		UE::TUniqueLock _(TicketLookupMutex);
+
+		FTicketInfo* TicketInfo = TicketLookupMap.Find(TicketId);
+		if (!ensureMsgf(TicketInfo != nullptr, TEXT("Could not find a valid FTicketInfo for FHttpTicketId %d"), TicketId))
+		{
+			// I think we can survive at this point by assuming that the request just needs to be retried.
+			return false;
+		}
+
+		checkf(TicketInfo->HttpTicket == 0, TEXT("FHttpTicketId %d is still in progress!"), TicketId);
+		return TicketInfo->bCancelRequested;
+	};
 
 	const int32 RequestCount = FMath::Min(Retries.Num(), int32(HTTP::FEventLoop::MaxActiveTickets - TicketCount));
 	for (int32 Idx = 0; Idx < RequestCount; Idx++)
 	{
 		FRequest& Request = Retries[Idx];
 
-		if (FTicketInfo* TicketInfo = TicketLookupMap.Find(Request.TicketId))
+		if (IsTicketCanceled(Request.TicketId) == false)
 		{
-			check(TicketInfo->HttpTicket == 0);
-
-			if (!TicketInfo->bCancelRequested)
-			{
-				IssueRequest(MoveTemp(Request));
-			}
-			else
-			{
-				FMultiEndpointHttpClientResponse Response
-				{
-					.Reason = TEXT("Canceled"),
-					.DurationMilliseconds = uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime)),
-					.StatusCode = Request.StatusCode,
-					.RetryCount = Request.RetryCount -1, // Reduce retry count by 1 as this retry attempt didn't really do anything
-					.HostIndex = Request.Host,
-					.bCanceled = true,
-					.CDNCacheStatus = Request.CDNCacheStatus
-				};
-
-				// The request is completed so we can remove it from the lookup map
-				TicketLookupMap.Remove(Request.TicketId);
-
-				// TODO: Consider moving this outside of the TicketLookupMutex lock?
-				FOnHttpResponse OnResponse = MoveTemp(Request.OnResponse);
-				OnResponse(MoveTemp(Response));	
-			}
+			IssueRequest(MoveTemp(Request));
 		}
 		else
 		{
-			checkNoEntry(); // If the request is ongoing then we should always have a valid entry
+			FMultiEndpointHttpClientResponse Response
+			{
+				.Reason = TEXT("Canceled"),
+				.DurationMilliseconds = uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime)),
+				.StatusCode = Request.StatusCode,
+				.RetryCount = Request.RetryCount - 1, // Reduce retry count by 1 as this retry attempt didn't really do anything
+				.HostIndex = Request.Host,
+				.bCanceled = true,
+				.CDNCacheStatus = Request.CDNCacheStatus
+			};
+
+			// The request is completed so we can remove it from the lookup map
+			{
+				UE::TUniqueLock _(TicketLookupMutex);
+				TicketLookupMap.Remove(Request.TicketId);
+			}
+
+			FOnHttpResponse OnResponse = MoveTemp(Request.OnResponse);
+			OnResponse(MoveTemp(Response));
 		}
 	}
 

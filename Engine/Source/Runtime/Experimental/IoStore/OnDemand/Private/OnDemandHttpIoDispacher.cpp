@@ -348,20 +348,26 @@ namespace HttpIoDispatcher
  * Tracks the lifespan of a http request for as long as we want to keep it active. When the token is
  * destroyed we will try to cancel the request if it is still in progress.
  */
-class FCancelationToken
+class FCancellationToken
 {
 public:
-	FCancelationToken(FMultiEndpointHttpClient& InClient, FMultiEndpointHttpClient::FHttpTicketId InTicketId)
+	FCancellationToken(FMultiEndpointHttpClient& InClient, FMultiEndpointHttpClient::FHttpTicketId InTicketId)
 		: Client(InClient)
 		, TicketId(InTicketId)
 	{
-
 	}
 
-	~FCancelationToken()
+	~FCancellationToken()
 	{
-		// Note that if the request has already completed then this will do nothing.
-		Client.CancelRequest(TicketId);
+		if (TicketId != 0)
+		{
+			Client.CancelRequest(TicketId);
+		}
+	}
+
+	void OnRequestCompleted()
+	{
+		TicketId = 0;
 	}
 
 private:
@@ -456,7 +462,7 @@ struct FHttpRequest final
 	std::atomic<EIoErrorCode>	CompletionStatus{EIoErrorCode::Unknown};
 	uint32						SeqNo = ++NextSeqNo;
 
-	TSharedPtr<FCancelationToken> CancelationToken;
+	TSharedPtr<FCancellationToken> CancellationToken;
 };
 using FHttpRequestList = TIntrusiveList<FHttpRequest>;
 
@@ -1035,6 +1041,9 @@ private:
 										CompleteRequest(Request, TArray<FAnsiString>(), Body, TotalRange, StatusCode, bCached);
 									}
 
+	void							ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId);
+	void							CompleteCancellationToken(FHttpRequest* RequestChain);
+
 #if UE_ALLOW_HTTP_PAUSE
 	void OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar);
 #endif //UE_ALLOW_HTTP_PAUSE
@@ -1046,8 +1055,8 @@ private:
 	FHttpQueue								HttpQueue;
 	FHostGroupRegistered					HostGroupRegisterd;
 	FEventRef								WakeUp;
-	/** Keeps assignment of the CancelationToken safe between ::CancelRequest and ::ProcessHttpRequests */
-	FMutex									CancelationMutex;
+	/** Keeps assignment of the CancellationToken safe between ::CancelRequest and ::ProcessHttpRequests */
+	FMutex									CancellationMutex;
 	FDelegateHandle							OnRecreateHttpClientHandle;
 	std::atomic_bool						bRecreateHttpClient = false;
 	std::atomic_bool						bStopRequested = false;
@@ -1384,7 +1393,7 @@ void FHttpDispatcher::CancelRequest(FIoHttpRequestHandle Handle)
 	}
 	Request->Flags.Add(EHttpRequestFlags::CancelRequested);
 
-	UE_LOG(LogHttpIoDispatcher, Verbose, TEXT("Cancelling request, SeqNo=%u"), Request->SeqNo);
+	//UE_LOG(LogHttpIoDispatcher, Verbose, TEXT("Cancelling request, SeqNo=%u"), Request->SeqNo);
 
 	if (EnumHasAnyFlags(CurrentFlags, EHttpRequestFlags::CacheInflight))
 	{
@@ -1402,8 +1411,8 @@ void FHttpDispatcher::CancelRequest(FIoHttpRequestHandle Handle)
 
 	if (GIaxHttpEnableInflightCancellation)
 	{
-		TUniqueLock _(CancelationMutex);
-		Request->CancelationToken.Reset();
+		TUniqueLock _(CancellationMutex);
+		Request->CancellationToken.Reset();
 	}
 }
 
@@ -1695,6 +1704,8 @@ bool FHttpDispatcher::ProcessHttpRequests()
 					FOnDemandIoBackendStats::Get()->OnHttpRequestCompleted();
 					NumConcurrentRequests--;
 
+					CompleteCancellationToken(HttpRequest);
+
 					UE::Tasks::Launch(
 						UE_SOURCE_LOCATION,
 						[this, HttpRequest, HttpResponse = MoveTemp(HttpResponse), TotalRange, HostGroup = MoveTemp(HostGroup)]() mutable
@@ -1703,21 +1714,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 						}, UE::Tasks::ETaskPriority::BackgroundLow);
 				});
 
-			{
-				TUniqueLock _(CancelationMutex);
-			
-				TSharedPtr<FCancelationToken> Token = MakeShared<FCancelationToken>(*HttpClient.Get(), TicketId);
-				FHttpRequest* RequestList = HttpRequest;
-				while (RequestList)
-				{
-					if (!RequestList->Flags.HasAny(EHttpRequestFlags::CancelRequested))
-					{
-						RequestList->CancelationToken = Token;
-					}
-
-					RequestList = RequestList->Next;
-				}
-			}
+			ApplyCancellationToken(HttpRequest, TicketId);
 
 			if (NumConcurrentRequests >= MaxConcurrentRequests)
 			{
@@ -1917,13 +1914,47 @@ void FHttpDispatcher::OnPauseCommand(bool bShouldPause, const TArray<FString>& A
 
 	if (!bShouldPause)
 	{
-		// Since we are unpausing we might have moved previously paused requests back to the active queue
-		// so we need the thread to start runnning again.
+		// Since we are un-pausing we might have moved previously paused requests back to the active queue
+		// so we need the thread to start running again.
 		WakeUp->Trigger();
 	}
 }
 
 #endif // UE_ALLOW_HTTP_PAUSE
+
+void FHttpDispatcher::ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId)
+{
+	TUniqueLock _(CancellationMutex);
+
+	TSharedPtr<FCancellationToken> Token = MakeShared<FCancellationToken>(*HttpClient.Get(), TicketId);
+
+	while (RequestChain != nullptr)
+	{
+		if (!RequestChain->Flags.HasAny(EHttpRequestFlags::CancelRequested))
+		{
+			RequestChain->CancellationToken = Token;
+		}
+
+		RequestChain = RequestChain->Next;
+	}
+}
+
+void FHttpDispatcher::CompleteCancellationToken(FHttpRequest* RequestChain)
+{
+	TUniqueLock _(CancellationMutex);
+
+	while (RequestChain != nullptr)
+	{
+		if (RequestChain->CancellationToken)
+		{
+			RequestChain->CancellationToken->OnRequestCompleted();
+			// Every request in the chain shares the same token (unless null) so we can early out at this point
+			return;
+		}
+
+		RequestChain = RequestChain->Next;
+	}
+}
 
 } // namespace UE::IoStore::HttpIoDispatcher
 
