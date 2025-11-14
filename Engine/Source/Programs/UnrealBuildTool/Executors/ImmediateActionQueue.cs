@@ -200,6 +200,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool StopCompilationAfterErrors = false;
 
+		/// <summary>
+		/// When enabled, will stop compiling targets after a number of compile errors occur.
+		/// </summary>
+		public int StopCompilationAfterNumErrors = Int32.MaxValue;
+
 		public int CompletedActions => _completedActions;
 		public int CacheHitActions => _cacheHitActions;
 		public int CacheMissActions => _cacheMissActions;
@@ -975,6 +980,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private void LogActions()
 		{
+			int numErrors = 0;
 			for (; ; )
 			{
 				int[]? actionsToLog = null;
@@ -986,7 +992,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						actionsToLog = _actionsToLog.ToArray();
+						actionsToLog = [.. _actionsToLog];
 						_actionsToLog.Clear();
 					}
 				}
@@ -1002,9 +1008,13 @@ namespace UnrealBuildTool
 					LogAction(Actions[index].Action, result, Actions.Length);
 
 					// Cancel all other pending tasks
-					if (StopCompilationAfterErrors && (result == null || result.ExitCode != 0))
+					if (result == null || result.ExitCode != 0)
 					{
-						CancellationTokenSource.Cancel();
+						numErrors++;
+						if (StopCompilationAfterErrors || numErrors >= StopCompilationAfterNumErrors)
+						{
+							CancellationTokenSource.Cancel();
+						}
 					}
 				}
 			}

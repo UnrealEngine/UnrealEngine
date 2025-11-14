@@ -66,6 +66,12 @@ namespace UnrealBuildTool
 		protected static bool bStopCompilationAfterErrors = false;
 
 		/// <summary>
+		/// When set, will stop compiling targets after a set number of errors occurs.
+		/// </summary>
+		[XmlConfigFile]
+		protected static int StopCompilationAfterNumErrors = Int32.MaxValue;
+
+		/// <summary>
 		/// Whether to show compilation times along with worst offenders or not.
 		/// </summary>
 		[XmlConfigFile]
@@ -183,6 +189,7 @@ namespace UnrealBuildTool
 				ShowPerActionCompilationTimes = bShowPerActionCompilationTimes,
 				CompactOutput = bCompactOutput,
 				StopCompilationAfterErrors = bStopCompilationAfterErrors,
+				StopCompilationAfterNumErrors = StopCompilationAfterNumErrors,
 			};
 		}
 

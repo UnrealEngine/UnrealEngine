@@ -741,6 +741,7 @@ namespace UnrealBuildTool
 			long peakProcessMemory = 0;
 			long peakTotalMemory = 0;
 			bool shouldCancel = false;
+			string cancelReason = "user cancellation";
 
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
@@ -920,8 +921,14 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (bStopCompilationAfterErrors)
+					if (bStopCompilationAfterErrors || StopCompilationAfterNumErrors <= 0)
 					{
+						cancelReason = "stop compilation after any errors";
+						shouldCancel = true;
+					}
+					else if (failedActions >= StopCompilationAfterNumErrors)
+					{
+						cancelReason = $"stop compilation after {StopCompilationAfterNumErrors} errors";
 						shouldCancel = true;
 					}
 				}
@@ -1032,6 +1039,10 @@ namespace UnrealBuildTool
 						!UBAConfig.bDisableRemote || _agentCoordinators.Count == 0 ? "Local" : _remoteConnectionMode,
 						DateTime.UtcNow,
 						peakProcessMemory, peakTotalMemory);
+				}
+				else
+				{
+					logger.LogInformation("Cancelled execution after {Actions}/{TotalActions} actions ({Reason})", succeededActions + failedActions + cacheHitActions, totalActions, cancelReason);
 				}
 				return res;
 			}
