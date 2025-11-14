@@ -5,6 +5,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/MetadataTrace.h"
 #include "ProfilingDebugging/TagTrace.h"
+#include "Misc/AppTime.h"
 
 namespace UE
 {
@@ -52,64 +53,55 @@ namespace UE
 	// An instance must be obtained by calling `FInheritedContextBase::RestoreInheritedContext()`
 	class FInheritedContextScope
 	{
+	public:
+		~FInheritedContextScope()
+		{
+			FAppTime::Restore(MoveTemp(PrevAppTime));
+		}
+
 	private:
 		UE_NONCOPYABLE(FInheritedContextScope);
 
 		friend class FInheritedContextBase; // allow construction only by `FInheritedContextBase`
 		
-		FInheritedContextScope(
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-			const FLLMActiveTagsCapture& InInheritedLLMTag
-	#if UE_TRACE_ENABLED && (UE_MEMORY_TAGS_TRACE_ENABLED || UE_TRACE_METADATA_ENABLED)
-			,
-	#endif
-#endif
-#if (UE_MEMORY_TAGS_TRACE_ENABLED && UE_TRACE_ENABLED)
-			int32 InInheritedMemTag
-	#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED)
-			,
-	#endif
-#endif
-#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED)
-			uint32 InInheritedMetadataId
-#endif
-		)
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-			: LLMScopes(InInheritedLLMTag)
-	#if UE_TRACE_ENABLED && (UE_MEMORY_TAGS_TRACE_ENABLED || UE_TRACE_METADATA_ENABLED)
-			,
-	#endif
-#endif
-#if (UE_MEMORY_TAGS_TRACE_ENABLED && UE_TRACE_ENABLED)
-	#if !ENABLE_LOW_LEVEL_MEM_TRACKER
-			:
-	#endif
-			MemScope(InInheritedMemTag)
-	#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED)
-			,
-	#endif
-#endif
-#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED)
-	#if !ENABLE_LOW_LEVEL_MEM_TRACKER && !(UE_MEMORY_TAGS_TRACE_ENABLED && UE_TRACE_ENABLED)
-			:
-	#endif
-			MetaScope(InInheritedMetadataId)
-#endif
+		FInheritedContextScope(TSharedPtr<const FAppTime> AppTime
+		#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			, const FLLMActiveTagsCapture& InInheritedLLMTag
+		#endif
+		#if (UE_MEMORY_TAGS_TRACE_ENABLED && UE_TRACE_ENABLED)
+			, int32 InInheritedMemTag
+		#endif
+		#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED) 
+			, uint32 InInheritedMetadataId
+		#endif
+			)
+			: PrevAppTime(FAppTime::Fork())
+		#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			, LLMScopes(InInheritedLLMTag)
+		#endif
+		#if (UE_MEMORY_TAGS_TRACE_ENABLED && UE_TRACE_ENABLED)
+			, MemScope(InInheritedMemTag)
+		#endif
+		#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED) 
+			, MetaScope(InInheritedMetadataId)
+		#endif
 		{
+			FAppTime::Restore(MoveTemp(AppTime));
 		}
 
-	private:
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
+		TSharedPtr<const FAppTime> PrevAppTime;
+
+	#if ENABLE_LOW_LEVEL_MEM_TRACKER
 		FLLMActiveTagsScope LLMScopes;
-#endif
+	#endif
 
-#if (UE_MEMORY_TAGS_TRACE_ENABLED && UE_TRACE_ENABLED)
+	#if (UE_MEMORY_TAGS_TRACE_ENABLED && UE_TRACE_ENABLED)
 		FMemScope MemScope;
-#endif
+	#endif
 
-#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED) 
+	#if (UE_TRACE_METADATA_ENABLED && UE_TRACE_ENABLED) 
 		FMetadataRestoreScope MetaScope;
-#endif
+	#endif
 	};
 
 	// this class extends the inherited context (see private members for what the inherited context is) to cover async execution. 
@@ -120,6 +112,8 @@ namespace UE
 		// must be called in the inherited context, e.g. on launching an async task
 		void CaptureInheritedContext()
 		{
+			AppTime = FAppTime::Fork();
+
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 			InheritedLLMTags.CaptureActiveTagData();
 #endif
@@ -137,6 +131,8 @@ namespace UE
 		[[nodiscard]] CORE_API FInheritedContextScope RestoreInheritedContext();
 
 	private:
+		TSharedPtr<const FAppTime> AppTime;
+
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 		FLLMActiveTagsCapture InheritedLLMTags;
 #endif

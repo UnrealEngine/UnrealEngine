@@ -36,15 +36,6 @@ TArray<FString> FApp::SessionUsers = TArray<FString>();
 bool FApp::Standalone = true;
 bool FApp::bIsBenchmarking = false;
 bool FApp::bUseFixedSeed = false;
-bool FApp::bUseFixedTimeStep = false;
-std::atomic<double> FApp::FixedDeltaTime = 1 / 30.0;
-std::atomic<double> FApp::CurrentTime = 0.0;
-std::atomic<double> FApp::LastTime = 0.0;
-std::atomic<double> FApp::DeltaTime = 1 / 30.0;
-std::atomic<double> FApp::IdleTime = 0.0;
-std::atomic<double> FApp::IdleTimeOvershoot = 0.0;
-std::atomic<double> FApp::GameTime = 0.0;
-TOptional<FQualifiedFrameTime> FApp::CurrentFrameTime;
 float FApp::VolumeMultiplier = 1.0f;
 float FApp::UnfocusedVolumeMultiplier = 0.0f;
 bool FApp::bUseVRFocus = false;
@@ -315,24 +306,6 @@ bool FApp::IsMultithreadServer()
 {
 	static bool bIsMultithreadServer = IsRunningDedicatedServer() && UE_DEFAULT_MULTITHREAD_SERVER;
 	return bIsMultithreadServer;
-}
-
-FTimecode FApp::GetTimecode()
-{
-	if (CurrentFrameTime.IsSet())
-	{
-		return CurrentFrameTime->ToTimecode();
-	}
-	return FTimecode();
-}
-
-FFrameRate FApp::GetTimecodeFrameRate()
-{
-	if (CurrentFrameTime.IsSet())
-	{
-		return CurrentFrameTime->Rate;
-	}
-	return FFrameRate();
 }
 
 static bool GUnfocusedVolumeMultiplierInitialised = false;

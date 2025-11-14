@@ -4,7 +4,7 @@
 
 #include "Algo/Sort.h"
 #include "Async/UniqueLock.h"
-#include "Misc/App.h"
+#include "HAL/PlatformTime.h"
 
 FHazardPointerCollection::~FHazardPointerCollection()
 {
@@ -65,7 +65,7 @@ void FHazardPointerCollection::Delete(const HazardPointer_Impl::FHazardDeleter& 
 	Collectables->ReclamationList.Add(Ptr);
 
 	//maybe scan the list
-	const double CurrentTime = FApp::GetGameTime();
+	const double CurrentTime = FPlatformTime::Seconds();
 	const bool TimeLimit = (CurrentTime - Collectables->TimeOfLastCollection) > 1.0;
 	const int32 DeleteMetric = CollectLimit <= 0 ? ((5 * TotalNumHazardRecords) / 4) : CollectLimit;
 	if (TimeLimit || Collectables->ReclamationList.Num() >= DeleteMetric)
