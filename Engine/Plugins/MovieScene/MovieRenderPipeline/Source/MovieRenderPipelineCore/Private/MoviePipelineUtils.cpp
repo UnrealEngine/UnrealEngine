@@ -1147,7 +1147,11 @@ namespace UE
 			FPlatformMisc::GetOSVersions(OSVersionLabel, OSSubVersionLabel);
 			InFileMetadata.Add(TEXT("unreal/system/osVersion"), OSVersionLabel);
 			InFileMetadata.Add(TEXT("unreal/system/osSubVersion"), OSSubVersionLabel);
-			InFileMetadata.Add(TEXT("unreal/system/deviceTemp"), LexToString(FPlatformMisc::GetDeviceTemperatureLevel()));
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			InFileMetadata.Add(TEXT("unreal/system/deviceTemp"), LexToString(FPlatformMisc::GetDeviceTemperatureLevel())); // Deprecated in 5.8 in favor of the two separate stats below.
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			InFileMetadata.Add(TEXT("unreal/system/deviceTemperature"), LexToString(FPlatformMisc::GetDeviceTemperature()));
+			InFileMetadata.Add(TEXT("unreal/system/deviceThermalState"), LexToString(static_cast<int>(FPlatformMisc::GetDeviceThermalState())));
 			InFileMetadata.Add(TEXT("unreal/system/deviceMakeAndModel"), FPlatformMisc::GetDeviceMakeAndModel());
 			
 			if (InOutputDir.Len() > 0)

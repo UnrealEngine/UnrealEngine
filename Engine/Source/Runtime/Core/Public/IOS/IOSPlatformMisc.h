@@ -59,6 +59,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static int GetBatteryLevel();
 	static bool IsRunningOnBattery();
 	static float GetDeviceTemperatureLevel();
+	static EDeviceThermalState GetDeviceThermalState();
 	static EDeviceScreenOrientation GetDeviceOrientation();
 	UE_DEPRECATED(5.1, "SetDeviceOrientation is deprecated. Use SetAllowedDeviceOrientation instead.")
 	static void SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation);

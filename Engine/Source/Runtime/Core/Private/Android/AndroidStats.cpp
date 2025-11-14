@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "Android/AndroidPlatformMisc.h"
 #include "Stats/Stats.h"
+#include "Stats/ThermalStats.h"
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include <android/thermal.h>
 
 DEFINE_LOG_CATEGORY_STATIC(LogAndroidStats, Log, Log);
 
@@ -319,6 +321,15 @@ void FAndroidStats::LogGPUStats()
 	::LogGPUStats();
 }
 
+// We want to mirror the android enum values, so check some of them.
+static_assert((int)EDeviceThermalState::None == (int)ATHERMAL_STATUS_NONE);
+static_assert((int)EDeviceThermalState::Severe == (int)ATHERMAL_STATUS_SEVERE);
+EDeviceThermalState FAndroidStats::GetThermalStatus()
+{
+	return static_cast<EDeviceThermalState>(GThermalStatus);
+}
+
+
 void FAndroidStats::UpdateAndroidStats()
 {
 #if CSV_PROFILER || STATS
@@ -416,19 +427,21 @@ void FAndroidStats::UpdateAndroidStats()
 		};
 
 		check(FrequencyGroups.Num() <= UE::Android::MaxFrequencyGroupStats);
-#if CSV_PROFILER
+#if CSV_PROFILER || STATS
 		{
 			UE::TUniqueLock Lock(CSVStatsLock);
 			UE::Android::FCPUStatValues& CSVStatValues = UE::Android::FCPUStatValues::Get();
 
-			CSVStatValues.CPUTemp = FAndroidMisc::GetCPUTemperature();;
-			CSVStatValues.Thermals5S = FAndroidPlatformThermal::GetThermalStress(FAndroidPlatformThermal::EForecastPeriod::FIVE_SEC);;
+			CSVStatValues.CPUTemp = FAndroidMisc::GetCPUTemperature();
+			CSVStatValues.Thermals5S = FAndroidPlatformThermal::GetThermalStress(FAndroidPlatformThermal::EForecastPeriod::FIVE_SEC);
 			CSVStatValues.ThermalStatus = GThermalStatus;
+#if CSV_PROFILER 
 			CSVStatValues.TrimMemoryBackgroundLevel = GTrimMemoryBackgroundLevel;
 			CSVStatValues.TrimMemoryForegroundLevel = GTrimMemoryForegroundLevel;
 			CSVStatValues.MemStats = FAndroidPlatformMemory::GetStats();
+#endif //#if CSV_PROFILER
 		}
-#endif //CSV_PROFILER
+#endif //#if CSV_PROFILER || STATS
 
 		float MaxSingleCoreUtilization[UE::Android::MaxFrequencyGroupStats] = { 0.0f };
 		{
@@ -464,6 +477,8 @@ void FAndroidStats::UpdateAndroidStats()
 		GIsStatTaskActive = false;
 	}, UE::Tasks::ETaskPriority::BackgroundLow);
 #endif
+
+	UE::ThermalStats::GetAndPushStats();
 }
 
 
