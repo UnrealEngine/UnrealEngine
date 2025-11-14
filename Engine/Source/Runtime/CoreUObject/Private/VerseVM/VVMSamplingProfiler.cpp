@@ -10,7 +10,6 @@
 #include "Misc/Fork.h"
 #include "VerseVM/VVMLog.h"
 
-#include "Trace/Detail/Channel.h"
 #include "Trace/Trace.inl"
 
 static bool bLogVerseVMSampling = false;
@@ -19,56 +18,7 @@ static FAutoConsoleVariableRef CVarLogVerseVMSampling(TEXT("sol.LogVerseVMSampli
 namespace Verse
 {
 
-class AUTORTFM_DISABLE FVerseChannel : public UE::Trace::FChannel
-{
-public:
-#if UE_TRACE_MINIMAL_ENABLED
-	virtual bool OnToggle(bool bRequestedState, const TCHAR** OutReason) override
-	{
-		FSamplingProfiler* Sampler = GetSamplingProfiler();
-		if (!Sampler)
-		{
-			Sampler = new FSamplingProfiler();
-			SetSamplingProfiler(Sampler);
-			UE_LOG(LogVerseVM, Log, TEXT("Created Verse sampling profiler"));
-		}
-		if (!Sampler)
-		{
-			static const TCHAR* ErrNoProfiler = TEXT("Could not create Verse sampling profiler");
-			UE_LOG(LogVerseVM, Warning, TEXT("%s"), ErrNoProfiler);
-			if (OutReason)
-			{
-				*OutReason = ErrNoProfiler;
-			}
-			return false;
-		}
-		return true;
-	}
-
-	virtual void OnToggled(bool bNewState) override
-	{
-		FSamplingProfiler* Sampler = GetSamplingProfiler();
-		if (Sampler == nullptr)
-		{
-			UE_LOG(LogVerseVM, Error, TEXT("Verse channel OnToggled callback encountered a null Sampling Profiler."));
-			return;
-		}
-
-		if (bNewState)
-		{
-			UE_LOG(LogVerseVM, Log, TEXT("Starting Verse sampling profiler"));
-			Sampler->Start();
-		}
-		else
-		{
-			UE_LOG(LogVerseVM, Log, TEXT("Stopping Verse sampling profiler"));
-			Sampler->Stop();
-		}
-	}
-#endif //UE_TRACE_MINIMAL_ENABLED
-};
-
-UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(VerseChannel, FVerseChannel, "Verse sampling profiler", false);
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(VerseChannel);
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, DeclareString)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
