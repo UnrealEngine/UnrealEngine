@@ -3257,7 +3257,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				else
 				{
 					// write metadata now so we can add them to the FileCollection
-					ConditionalWriteMetadataFiles(UnrealTargetPlatform.IOS);
+					ConditionalWriteMetadataFiles();
 
 					StringBuilder Content = new StringBuilder();
 
@@ -3302,11 +3302,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			return bSuccess;
 		}
 
-		private UnrealTargetPlatform CurrentPlistPlatform;
-		private void ConditionalWriteMetadataFiles(UnrealTargetPlatform Platform)
+		private void ConditionalWriteMetadataFiles()
 		{
-			CurrentPlistPlatform = Platform;
-
 			// we now use templates or premade, no writing out here
 			foreach (MetadataItem Data in UnrealData.Metadata!.PlistFiles.Values)
 			{

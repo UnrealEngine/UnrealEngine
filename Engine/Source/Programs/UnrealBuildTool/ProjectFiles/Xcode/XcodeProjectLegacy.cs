@@ -1259,7 +1259,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 					if (bCreateTVOSInfoPlist)
 					{
 						Directory.CreateDirectory(Path.GetDirectoryName(TVOSInfoPlistPath)!);
-						UEDeployTVOS.GenerateTVOSPList(ProjectPath.FullName, bIsUnrealGame, GameName, bIsClient, Config.BuildTarget, EngineDir.FullName, ProjectPath + "/Binaries/TVOS/Payload", null, BundleIdentifier, Logger);
+						UEDeployTVOS.GenerateTVOSPList(ProjectPath.FullName, bIsUnrealGame, GameName, bIsClient, Config.BuildTarget, EngineDir.FullName, ProjectPath + "/Binaries/TVOS/Payload", null, BundleIdentifier);
 					}
 				}
 			}

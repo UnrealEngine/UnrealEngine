@@ -927,7 +927,6 @@ namespace UnrealBuildTool
 				return ProcessFinishedResponse.None;
 			});
 
-
 			foreach (ICacheClient client in cache)
 			{
 				client.PopulatePathHashes();
