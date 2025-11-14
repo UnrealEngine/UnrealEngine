@@ -270,23 +270,16 @@ namespace Math
 			}
 		}
 
-		template <typename T>
-		static bool IsValidWindow(TArrayView<const T* const> Window, int32 RequiredSize)
+		template <typename T, int32 N>
+		static bool IsValidWindow(const TArrayView<const T* const>& Window)
 		{
-			if (Window.Num() < RequiredSize)
+			for (int32 i = 0; i < N; ++i)
 			{
-				return false;
-			}
-
-			// Check for null pointers
-			for (const T* Ptr : Window)
-			{
-				if (!Ptr)
+				if (!Window.IsValidIndex(i) || Window[i] == nullptr)
 				{
 					return false;
 				}
 			}
-
 			return true;
 		}
 
@@ -461,7 +454,7 @@ namespace Math
 		static T Compute(TArrayView<const T* const> Window, float Parameter)
 		{
 			// Basic validation
-			if (!FSplineValidation::IsValidWindow(Window, Order + 1))
+			if (!FSplineValidation::IsValidWindow<T, Order+1>(Window))
 			{
 				return FSplineValidation::GetDefaultValue<T>();
 			}
@@ -696,7 +689,13 @@ namespace Math
 	};
 
 
-	// Bezier curve specific calculations
+	/**
+	 * Bezier derivative calculator.
+	 * Computes derivatives and applies segment scaling.
+	 * 
+	 * @tparam T Value type (FVector, FQuat, FTransform, etc.)
+	 * @tparam Order Derivative order (0=position, 1=velocity, 2=acceleration, etc.)
+	 */
 	template <typename T, int32 Order>
 	struct TBezierDerivativeCalculator
 	{
@@ -707,7 +706,7 @@ namespace Math
 				return FSplineValidation::GetDefaultValue<T>();
 			}
 
-			if (!FSplineValidation::IsValidWindow(Window, 4) || // Cubic Bezier needs 4 points
+			if (!FSplineValidation::IsValidWindow<T, 4>(Window) || // Cubic Bezier needs 4 points
 				!FSplineValidation::IsValidParameter(Parameter))
 			{
 				return FSplineValidation::GetDefaultValue<T>();
@@ -729,12 +728,15 @@ namespace Math
 			// derivatives scale inversely with parameter range
 			if constexpr (Order > 0)
 			{
-				// Calculate scaling factor: 1 / SegmentScale^Order
-				float ScalingFactor = 1.0f;
-				for (int32 i = 0; i < Order; ++i)
+				// If L == 0, the segment is degenerate in parameter space
+				// return the zero derivative (well-defined limit)
+				if (SegmentScale == 0.0f)
 				{
-					ScalingFactor /= SegmentScale;
+					return FSplineValidation::GetDefaultValue<T>();
 				}
+				
+				// Calculate scaling factor: 1 / SegmentScale^Order
+				float ScalingFactor = FMath::Pow(1.0f / SegmentScale, static_cast<float>(Order));
 				return Result * ScalingFactor;
 			}
 			else

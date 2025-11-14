@@ -29,7 +29,12 @@ public:
 	using Base = TBSpline<VALUETYPE, 3>;
 	typedef typename Base::ValueType ValueType;
 	using FWindow = typename Base::FWindow;
-
+	using FWindowStore = typename Base::FWindowStore;
+	using FFindWindowOverride = void(*)(FWindow& /*InOut*/,
+										int32 /*SegmentIndex*/,
+										const FInterval1f& /*SegmentRange*/,
+										FWindowStore& /*Scratch*/);
+	
 	// Generate compile-time type ID for PolyBezier
 	DECLARE_SPLINE_TYPE_ID(
 		TEXT("PolyBezier"),
@@ -395,10 +400,15 @@ public:
     template<int32 Order>
     ValueType EvaluateDerivative(float Parameter) const
     {
-		FWindow Window = FindWindow(Parameter);
-
+		FWindow Window;
+		FWindowStore Scratch;
+		FindWindow(Parameter, Window, Scratch);
 		// If FindWindow fails, it will return an array of nullptr. InterpolateWindow assumes validity of elements.
-		if (Window[0] == nullptr) { return ValueType(); }
+		if (!Math::FSplineValidation::IsValidWindow<ValueType, Base::WindowSize>(Window) || // Cubic Bezier needs 4 points
+				!Math::FSplineValidation::IsValidParameter(Parameter))
+		{
+			return Math::FSplineValidation::GetDefaultValue<ValueType>();
+		}
 		
         // Order 0 is just regular evaluation
 	    if constexpr (Order == 0)
@@ -411,11 +421,10 @@ public:
     	float LocalT;
     	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
 		
-	    // For PolyBezier, each segment is normalized to unit parameter space
-        constexpr float SegmentScale = 1.0f;
+		const float SegmentScale = GetSegmentParameterRange(SegmentIndex).Length();
 	    
-	    // Compute the derivative with proper scaling
-	    return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(
+		// Compute the derivative with proper scaling
+		return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(
 	        Window, LocalT, SegmentScale);
     }
 
@@ -1565,7 +1574,7 @@ public:
 	{
 		Base::SetCustomKnots(NewKnots);
 	}
-	
+	void SetFindWindowOverride(FFindWindowOverride Fn) { FindWindowOverrideFn = Fn; }
 private:
 	
 	/**
@@ -1661,12 +1670,12 @@ private:
 		this->MarkFlatKnotsCacheDirty();
 	}
 
-    virtual FWindow FindWindow(float Parameter) const override
+    virtual void FindWindow(float Parameter, FWindow& OutWindow, FWindowStore& Scratch) const override
     {
-        FWindow Window = {};
+        OutWindow = {};
         if (Base::NumKeys() < 4)  // Need at least one complete Bezier segment
         {
-            return Window;
+            return;
         }
 		const TArray<ValueType>& Entries = this->Values;
         // Find which segment we're in
@@ -1697,7 +1706,7 @@ private:
 
         	for (int Idx = 0; Idx < Base::WindowSize; ++Idx)
         	{
-        		Window[Idx] = &Entries[WrapIndex(BaseIndex + Idx)];
+        		OutWindow[Idx] = &Entries[WrapIndex(BaseIndex + Idx)];
         	}
         }
         else
@@ -1705,17 +1714,21 @@ private:
         	// Return null window if BaseIndex is too large to fully populate the window.
             if (BaseIndex + 3 >= Entries.Num())
             {
-                return Window;
+                return;
             }
 
         	// Standard case - no wrapping
         	for (int Idx = 0; Idx < Base::WindowSize; ++Idx)
         	{
-        		Window[Idx] = &Entries[BaseIndex + Idx];
+        		OutWindow[Idx] = &Entries[BaseIndex + Idx];
         	}
         }
-
-        return Window;
+		
+		if (FindWindowOverrideFn && Math::FSplineValidation::IsValidWindow<ValueType, Base::WindowSize>(OutWindow))
+		{
+			const FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
+			FindWindowOverrideFn(OutWindow, SegmentIndex, SegmentRange, Scratch);
+		}
     }
 
     virtual ValueType InterpolateWindow(TArrayView<const ValueType* const> Window, float Parameter) const override 
@@ -1724,27 +1737,11 @@ private:
         {
             return ValueType();
         }
-  		int32 NumSegments = GetNumberOfSegments();
     	int32 SegmentIndex;
     	float LocalT;
     	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
 
-        // Calculate Bernstein basis functions
-        const float t = LocalT;
-        const float OneMinusT = 1.0f - t;
-        const float t2 = t * t;
-        const float OneMinusT2 = OneMinusT * OneMinusT;
-
-        // Cubic Bernstein polynomials
-        const float Basis[4] =
-        {
-            OneMinusT * OneMinusT2,     // (1-t)³
-            3.0f * t * OneMinusT2,      // 3t(1-t)²
-            3.0f * t2 * OneMinusT,      // 3t²(1-t)
-            t * t2                      // t³
-        };
-
-        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, Basis);
+        return TSplineInterpolationPolicy<ValueType>::InterpolateCubic(Window, LocalT);
     }
 
 	/**
@@ -2005,6 +2002,9 @@ private:
 
 	/** This is the last segment fetched by parameter. Used to accelerate predictable sampling patterns. */
 	mutable int32 LastEvaluatedSegment = INDEX_NONE;
+	
+	/** Optional override for FindWindow*/
+	FFindWindowOverride FindWindowOverrideFn = nullptr;
 };
 
 
