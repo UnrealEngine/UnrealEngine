@@ -329,14 +329,6 @@ void SetupMobileBasePassUniformParameters(
 	}
 	BasePassParameters.ScreenSpaceShadowMaskSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
-	FRDGBuffer* OcclusionBuffer = View.ViewState ? View.ViewState->OcclusionFeedback.GetGPUFeedbackBuffer() : nullptr;
-	if (!OcclusionBuffer)
-	{
-		OcclusionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("OcclusionBufferFallback"));
-		
-	}
-	BasePassParameters.RWOcclusionBufferUAV = GraphBuilder.CreateUAV(OcclusionBuffer);
-
 	// Substrate
 	Substrate::BindSubstrateMobileForwardPasslUniformParameters(GraphBuilder, View, BasePassParameters.Substrate);
 
@@ -380,21 +372,34 @@ void SetupMobileBasePassUniformParameters(
 		SetupDebugViewModePassUniformBufferConstants(View, BasePassParameters.DebugViewMode);
 	}
 #endif
-
-	// QuadOverdraw is a UAV so it needs to be initialized even if not used
-	FRDGTextureRef QuadOverdrawTexture = nullptr;
-
-	EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
-	if ((DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures)
+	
+	// We need some kind of "Dummy" type resource here, to be fully correct.
+	// Otherwise UAVs break RDG pass auto-merging
+	if (BasePass <= EMobileBasePass::Opaque || GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1)
 	{
-		QuadOverdrawTexture = SceneTextures->DebugAux;
-	}
+		// QuadOverdraw is a UAV so it needs to be initialized even if not used
+		FRDGTextureRef QuadOverdrawTexture = nullptr;
+		EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
+		if ((DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures)
+		{
+			QuadOverdrawTexture = SceneTextures->DebugAux;
+		}
 
-	if (!QuadOverdrawTexture)
-	{
-		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
+		if (!QuadOverdrawTexture)
+		{
+			QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
+		}
+		BasePassParameters.QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
+
+		// Occlussion Feedback
+		FRDGBuffer* OcclusionBuffer = View.ViewState ? View.ViewState->OcclusionFeedback.GetGPUFeedbackBuffer() : nullptr;
+		if (!OcclusionBuffer)
+		{
+			OcclusionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("OcclusionBufferFallback"));
+
+		}
+		BasePassParameters.RWOcclusionBufferUAV = GraphBuilder.CreateUAV(OcclusionBuffer);
 	}
-	BasePassParameters.QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
 }
 
 TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUniformBuffer(

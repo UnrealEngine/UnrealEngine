@@ -309,11 +309,6 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) || MobileSupportsSM5MaterialNodes(Parameters.Platform);
-	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FCopySceneColorPS, "/Engine/Private/TranslucentLightingShaders.usf", "CopySceneColorMain", SF_Pixel);
@@ -343,7 +338,7 @@ FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const
 				break;
 			}
 		}
-		bNeedsResolve = bNeedsResolve || (MobileSupportsSM5MaterialNodes(View.GetShaderPlatform()) && View.bHasSingleLayerWaterMaterial);
+		bNeedsResolve = bNeedsResolve || View.bHasSingleLayerWaterMaterial;
 
 		if (bNeedsResolve)
 		{

@@ -594,14 +594,18 @@ void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHIUniform
 
 		FRHIResource* Resource = GetShaderParameterResourceRHI(Contents, Parameter.MemberOffset, Parameter.MemberType);
 
-		const bool bSRV =
+		const bool bSRVorUAV =
 			Parameter.MemberType == UBMT_SRV ||
+			Parameter.MemberType == UBMT_UAV ||
 			Parameter.MemberType == UBMT_RDG_TEXTURE_SRV ||
+			Parameter.MemberType == UBMT_RDG_TEXTURE_UAV ||
 			Parameter.MemberType == UBMT_RDG_TEXTURE_NON_PIXEL_SRV ||
-			Parameter.MemberType == UBMT_RDG_BUFFER_SRV;
+			Parameter.MemberType == UBMT_RDG_BUFFER_SRV ||
+			Parameter.MemberType == UBMT_RDG_BUFFER_UAV;
 
 		// Allow null SRV's in uniform buffers for feature levels that don't support SRV's in shaders
-		if (GMaxRHIFeatureLevel <= ERHIFeatureLevel::ES3_1 && bSRV)
+		// Mobile does not set some UAVs to not break RDG pass auto-merging
+		if (GMaxRHIFeatureLevel <= ERHIFeatureLevel::ES3_1 && bSRVorUAV)
 		{
 			continue;
 		}

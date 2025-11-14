@@ -287,7 +287,6 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* Proxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(BatchedParameters, Proxy, Material, View);
 		
 		// LightFunctions can use primitive data, set identity so we do not crash on a missing binding
@@ -325,8 +324,8 @@ public:
 	>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, MobileReflectionCaptureData)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDFAOUpsampleParameters, DFAOUpsampleParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
 	END_SHADER_PARAMETER_STRUCT()
@@ -469,8 +468,8 @@ void RenderReflectionEnvironmentSkyLighting(
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 
 	FMobileReflectionEnvironmentSkyLightingPS::FParameters PassParameters;
-	PassParameters.View = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters.MobileReflectionCaptureData = GetShaderBinding(View.MobileReflectionCaptureUniformBuffer);
+	PassParameters.View = View.GetShaderParameters();
+	PassParameters.ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 
 	// DFAO
 	if (DynamicBentNormalAOTexture != nullptr)
