@@ -332,10 +332,8 @@ struct FCachedLUTSettings
 			Parameters.ACESTonemapParameters.ACESGamutTable,
 			Parameters.ACESTonemapParameters.ACESGammaTable
 		);
-		UE::Color::ACES::GetTransformResources(
+		UE::Color::ACES::GetTransformResourcesSDR(
 			GraphBuilder,
-			100.,
-			UE::Color::FColorSpace::GetWorking(),
 			Parameters.ACESTonemapParameters.ACESReachTableSDR,
 			Parameters.ACESTonemapParameters.ACESGamutTableSDR,
 			Parameters.ACESTonemapParameters.ACESGammaTableSDR
