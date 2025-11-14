@@ -8,26 +8,15 @@ public class NamingTokensUncookedOnly : ModuleRules
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-        PublicDependencyModuleNames.AddRange(
-            new string[]
-            {
-                "Core",
-                "NamingTokens"
-            }
-        );
-
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
-	            "AssetDefinition",
 	            "BlueprintGraph",
+	            "Blutility",
+	            "Core",
                 "CoreUObject",
                 "Engine",
-                "EngineAssetDefinitions",
-                "InputCore",
-				"Projects",
-                "Slate",
-                "SlateCore",
+                "NamingTokens",
                 "UnrealEd",
             }
         );

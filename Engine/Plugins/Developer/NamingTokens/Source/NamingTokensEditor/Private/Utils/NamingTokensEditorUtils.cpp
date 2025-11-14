@@ -22,7 +22,7 @@ FName UE::NamingTokens::Utils::Editor::Private::CreateNewTokenGraph(UBlueprint* 
 		
 	UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(InBlueprint, FunctionName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 	
-	UFunction* FunctionSignature = GetProcessTokenFunctionSignature();
+	UFunction* FunctionSignature = UE::NamingTokens::Utils::GetProcessTokenFunctionSignature();
 		
 	FBlueprintEditorUtils::AddFunctionGraph<UFunction>(InBlueprint, NewGraph, /*bIsUserCreated=*/ true, FunctionSignature);
 	FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewGraph);

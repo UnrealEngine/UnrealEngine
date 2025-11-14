@@ -6,6 +6,7 @@
 #include "NamingTokensEvaluationData.h"
 #include "NamingTokensLog.h"
 #include "Utils/NamingTokenUtils.h"
+#include "Utils/NamingTokenUtilsPrivate.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
@@ -18,30 +19,22 @@
 
 TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces(bool bIncludePrivateNamespaces) const
 {
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-	// Find all assets whose native parent class is UNamingTokens, and add their namespaces
-	TArray<FAssetData> NamingTokenAssets;
-	const TMultiMap<FName, FString> TagValues = { { FBlueprintTags::NativeParentClassPath, FObjectPropertyBase::GetExportPath(UNamingTokens::StaticClass()) } };
-	AssetRegistry.GetAssetsByTagValues(TagValues, NamingTokenAssets);
-
 	TSet<FString> DiscoveredNamespaces;
-	for (const FAssetData& NamingTokenAssetData : NamingTokenAssets)
+	
+	UE::NamingTokens::Utils::Private::ForEachNamingTokensBlueprint(
+		[bIncludePrivateNamespaces, &DiscoveredNamespaces](const FAssetData& AssetData, const FTopLevelAssetPath& ClassObjectPath)
 	{
 		bool bIsPrivateNamespace = false;
-		NamingTokenAssetData.GetTagValue(UNamingTokens::GetIsPrivateNamespacePropertyName(), bIsPrivateNamespace);
+		AssetData.GetTagValue(UNamingTokens::GetIsPrivateNamespacePropertyName(), bIsPrivateNamespace);
 
-		if (bIsPrivateNamespace && !bIncludePrivateNamespaces)
+		if (!bIsPrivateNamespace || bIncludePrivateNamespaces)
 		{
-			continue;
-		}
-		
-		FString FoundNamespace;
-		NamingTokenAssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace);
+			FString FoundNamespace;
+			AssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace);
 
-		DiscoveredNamespaces.Add(FoundNamespace);
-	}
+			DiscoveredNamespaces.Add(FoundNamespace);
+		}
+	});
 
 	// Find all native classes derived from UNamingTokens, and add their namespaces
 	TArray<UClass*> DerivedClasses;
@@ -82,77 +75,52 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 
 	FoundTokens = GetNamingTokensNative(InNamespace);
 
-	const UClass* TargetClass = UNamingTokens::StaticClass();
-
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	
 	// Check blueprint classes.
 	// NOTE: We may want to use OnAssetAdded and cache the asset or load the class then.
+	UE::NamingTokens::Utils::Private::ForEachNamingTokensBlueprint(
+		[&InNamespace, &AssetRegistry, &FoundTokens, this](const FAssetData& AssetData, const FTopLevelAssetPath& ClassObjectPath)
 	{
-		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-		FARFilter Filter;
-		Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
-		Filter.bRecursiveClasses = true;
-		Filter.bRecursivePaths = true;
-
-		TArray<FAssetData> BlueprintAssets;
-		AssetRegistry.GetAssets(Filter, BlueprintAssets);
-
-		TSet<FTopLevelAssetPath> DerivedClassNames;
-		AssetRegistry.GetDerivedClassNames({ TargetClass->GetClassPathName() }, {}, DerivedClassNames);
-
-		for (const FAssetData& AssetData : BlueprintAssets)
+		// Now check for the namespace match.
+		FString FoundNamespace;
+		if (AssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace)
+			&& FoundNamespace == InNamespace)
 		{
-			// Narrow down to only our assets.
-			const FAssetDataTagMapSharedView::FFindTagResult Result = AssetData.TagsAndValues.FindTag(TEXT("GeneratedClass"));
-			if (Result.IsSet())
+			// Allow BP children to overwrite native classes.
+			auto IsAssetChildOfNativeToken = [&AssetRegistry, &InNamespace](const FTopLevelAssetPath& InAssetPath, const UNamingTokens* InParentTokens) -> bool
 			{
-				const FString& GeneratedClassPathPtr = Result.GetValue();
-				const FTopLevelAssetPath ClassObjectPath(FPackageName::ExportTextPathToObjectPath(*GeneratedClassPathPtr));
-
-				if (DerivedClassNames.Contains(ClassObjectPath))
+				check(InParentTokens);
+				if (InParentTokens->GetClass()->IsNative())
 				{
-					// Now check for the namespace match.
-					FString FoundNamespace;
-					if (AssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace)
-						&& FoundNamespace == InNamespace)
-					{
-						// Allow BP children to overwrite native classes.
-						auto IsAssetChildOfNativeToken = [&AssetRegistry, &InNamespace](const FTopLevelAssetPath& InAssetPath, const UNamingTokens* InParentTokens) -> bool
-						{
-							check(InParentTokens);
-							if (InParentTokens->GetClass()->IsNative())
-							{
-								// We need to make sure this BP is a child of the chosen native class.
-								TSet<FTopLevelAssetPath> NativeDerivedClassNames;
-								AssetRegistry.GetDerivedClassNames({ InParentTokens->GetClass()->GetClassPathName() },
-									{}, NativeDerivedClassNames);
+					// We need to make sure this BP is a child of the chosen native class.
+					TSet<FTopLevelAssetPath> NativeDerivedClassNames;
+					AssetRegistry.GetDerivedClassNames({ InParentTokens->GetClass()->GetClassPathName() },
+						{}, NativeDerivedClassNames);
 
-								if (NativeDerivedClassNames.Contains(InAssetPath))
-								{
-									UE_LOG(LogNamingTokens, Log, TEXT("Using namespace '%s' of BP child '%s' instead of native parent '%s'."),
-										*InNamespace, *InAssetPath.ToString(), *InParentTokens->GetClass()->GetName());
-									return true;
-								}
-							}
-							return false;
-						};
-						
-						if (!FoundTokens || IsAssetChildOfNativeToken(ClassObjectPath, FoundTokens))
-						{
-							const TSoftClassPtr<UNamingTokens> SoftClassPath(ClassObjectPath.ToString());
-							FoundTokens = LoadNamingToken(SoftClassPath, InNamespace);
-						}
-						else
-						{
-							UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in class '%s' and BP asset '%s'."),
-								*InNamespace, *FoundTokens->GetClass()->GetName(), *AssetData.PackageName.ToString());
-						}
+					if (NativeDerivedClassNames.Contains(InAssetPath))
+					{
+						UE_LOG(LogNamingTokens, Log, TEXT("Using namespace '%s' of BP child '%s' instead of native parent '%s'."),
+							*InNamespace, *InAssetPath.ToString(), *InParentTokens->GetClass()->GetName());
+						return true;
 					}
 				}
+				return false;
+			};
+			
+			if (!FoundTokens || IsAssetChildOfNativeToken(ClassObjectPath, FoundTokens))
+			{
+				const TSoftClassPtr<UNamingTokens> SoftClassPath(ClassObjectPath.ToString());
+				FoundTokens = LoadNamingToken(SoftClassPath, InNamespace);
+			}
+			else
+			{
+				UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in class '%s' and BP asset '%s'."),
+					*InNamespace, *FoundTokens->GetClass()->GetName(), *AssetData.PackageName.ToString());
 			}
 		}
-	}
+	});
 
 	return FoundTokens;
 }

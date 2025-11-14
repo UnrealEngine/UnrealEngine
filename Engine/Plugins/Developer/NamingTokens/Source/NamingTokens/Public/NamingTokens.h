@@ -122,6 +122,10 @@ protected:
 
 public:
 	static FName GetProcessTokenTemplateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, ProcessTokenTemplateFunction); } 
+	
+	static FName GetOnPreEvaluateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, OnPreEvaluate); }
+	static FName GetOnPostEvaluateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, OnPostEvaluate); }
+	
 private:
 	/** Template function for us to dynamically create subclass graphs from matching this signature. */
 	UFUNCTION()
@@ -216,8 +220,6 @@ private:
 	UPROPERTY(VisibleDefaultsOnly, Transient, Category = "NamingTokens")
 	FText TestTokenResult;
 #endif
-
-	friend class UNamingTokensFactory;
 };
 
 #undef UE_API

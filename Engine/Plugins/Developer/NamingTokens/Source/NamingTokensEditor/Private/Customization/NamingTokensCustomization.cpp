@@ -139,6 +139,11 @@ void FNamingTokensDataCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 void FNamingTokensDataCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder,
 	IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
+	if (!FunctionNameHandle.IsValid() || !TokenKeyHandle.IsValid())
+	{
+		return;
+	}
+	
 	const bool bShouldApplyCustomization = OwningBlueprint.IsValid();
 
 	if (bShouldApplyCustomization)
