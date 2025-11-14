@@ -1414,7 +1414,6 @@ namespace UnrealBuildTool
 				throw new BuildException("bEnableConstInitUObject and bWithLiveCoding cannot currently be set simultaneously");
 			}
 
-
 			// If we're using the shared build environment, make sure all the settings are valid
 			if (RulesObject.BuildEnvironment == TargetBuildEnvironment.Shared)
 			{
