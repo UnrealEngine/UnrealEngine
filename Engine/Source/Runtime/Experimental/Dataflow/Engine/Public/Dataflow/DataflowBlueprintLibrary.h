@@ -20,10 +20,10 @@ public:
 	FName VariableName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
-	EPropertyBagPropertyType Type;
+	EPropertyBagPropertyType Type = EPropertyBagPropertyType::None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
-	EPropertyBagContainerType ContainerType;
+	EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
 	FString Value;

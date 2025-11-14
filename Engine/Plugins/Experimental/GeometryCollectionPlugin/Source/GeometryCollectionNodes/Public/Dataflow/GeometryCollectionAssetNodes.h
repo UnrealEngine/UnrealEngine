@@ -461,7 +461,7 @@ private:
 
 	/** Random seed value */
 	UPROPERTY(meta = (DataflowOutput))
-	int32 RandomSeed;
+	int32 RandomSeed = 0;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
