@@ -167,6 +167,8 @@ namespace AudioWidgets
 		};
 
 		FLoudnessMeterWidgetView::FLoudnessScaleParams LoudnessScaleParams;
+		FLoudnessMeterWidgetView::FDisplayOrderParams ValuesDisplayOrderParams;
+		FLoudnessMeterWidgetView::FDisplayOrderParams MetersDisplayOrderParams;
 
 		FLoudnessMeterWidgetView::FLoudnessMetric LoudnessMetrics[] =
 		{
@@ -240,6 +242,20 @@ namespace AudioWidgets
 						SettingsHelper.SaveConfig();
 					});
 
+				ValuesDisplayOrderParams.PermutationIndex.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().ValuesOrderingPermutation; });
+				ValuesDisplayOrderParams.OnPermutationChanged.BindLambda([=](int NewPermutationIndex)
+					{
+						SettingsHelper.GetRackUnitSettings().ValuesOrderingPermutation = NewPermutationIndex;
+						SettingsHelper.SaveConfig();
+					});
+
+				MetersDisplayOrderParams.PermutationIndex.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().MetersOrderingPermutation; });
+				MetersDisplayOrderParams.OnPermutationChanged.BindLambda([=](int NewPermutationIndex)
+					{
+						SettingsHelper.GetRackUnitSettings().MetersOrderingPermutation = NewPermutationIndex;
+						SettingsHelper.SaveConfig();
+					});
+
 				for (FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
 				{
 					if (const FProperty* DisplayOptionsProperty = FLoudnessMeterRackUnitSettings::StaticStruct()->FindPropertyByName(LoudnessMetric.Name))
@@ -309,6 +325,8 @@ namespace AudioWidgets
 
 		LoudnessMeterWidgetView.InitTimerPanel(TimerPanelParams);
 		LoudnessMeterWidgetView.InitLoudnessScale(LoudnessScaleParams);
+		LoudnessMeterWidgetView.InitValuesDisplayOrder(ValuesDisplayOrderParams);
+		LoudnessMeterWidgetView.InitMetersDisplayOrder(MetersDisplayOrderParams);
 		for (const FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
 		{
 			LoudnessMeterWidgetView.AddLoudnessMetric(LoudnessMetric);

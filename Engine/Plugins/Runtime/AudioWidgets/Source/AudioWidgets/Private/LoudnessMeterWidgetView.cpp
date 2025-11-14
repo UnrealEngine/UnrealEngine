@@ -9,6 +9,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Permutations.h"
 #include "SAudioMeterWidget.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -27,6 +28,9 @@ namespace AudioWidgets
 {
 	namespace LoudnessMeterWidgetView_Private
 	{
+		using FLoudnessScaleParams = FLoudnessMeterWidgetView::FLoudnessScaleParams;
+		using FLoudnessMetricRef = TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric>;
+
 		/**
 		 * Derived meter widget type adds bindable attributes for scale Range and Offset.
 		 */
@@ -94,7 +98,7 @@ namespace AudioWidgets
 		class FLoudnessValueConverter
 		{
 		public:
-			FLoudnessValueConverter(const FLoudnessMeterWidgetView::FLoudnessScaleParams& LoudnessScaleParams)
+			FLoudnessValueConverter(const FLoudnessScaleParams& LoudnessScaleParams)
 				: bRelativeScale(LoudnessScaleParams.bRelativeScale)
 				, Target(LoudnessScaleParams.Target)
 			{
@@ -138,7 +142,7 @@ namespace AudioWidgets
 			TAttribute<int> Target;
 		};
 
-		TSharedRef<SWidget> MakeValueReadoutWidget(TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric> InItem, const FLoudnessMeterWidgetView::FLoudnessScaleParams& LoudnessScaleParams)
+		TSharedRef<SWidget> MakeValueReadoutWidget(FLoudnessMetricRef InItem, const FLoudnessScaleParams& LoudnessScaleParams)
 		{
 			const FLoudnessValueConverter LoudnessValueConverter(LoudnessScaleParams);
 
@@ -169,10 +173,8 @@ namespace AudioWidgets
 				];
 		}
 
-		TSharedRef<ITableRow> MakeNumericValueTileWidget(TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric> InItem, const TSharedRef<STableViewBase>& OwnerTable, FLoudnessMeterWidgetView::FLoudnessScaleParams LoudnessScaleParams)
+		TSharedRef<ITableRow> MakeNumericValueTileWidget(FLoudnessMetricRef InItem, const TSharedRef<STableViewBase>& OwnerTable, FLoudnessScaleParams LoudnessScaleParams)
 		{
-			using FLoudnessMetricRef = TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric>;
-
 			return SNew(STableRow<FLoudnessMetricRef>, OwnerTable)
 				[
 					SNew(SVerticalBox)
@@ -203,10 +205,8 @@ namespace AudioWidgets
 				];
 		}
 
-		TSharedRef<ITableRow> MakeMeterValueTileWidget(TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric> InItem, const TSharedRef<STableViewBase>& OwnerTable, FLoudnessMeterWidgetView::FLoudnessScaleParams LoudnessScaleParams)
+		TSharedRef<ITableRow> MakeMeterValueTileWidget(FLoudnessMetricRef InItem, const TSharedRef<STableViewBase>& OwnerTable, FLoudnessMeterWidgetView::FLoudnessScaleParams LoudnessScaleParams)
 		{
-			using FLoudnessMetricRef = TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric>;
-
 			static const FSlateRoundedBoxBrush RoundedPanelBrush(FStyleColors::Panel, 4.0f);
 
 			const FLoudnessValueConverter LoudnessValueConverter(LoudnessScaleParams);
@@ -267,16 +267,16 @@ namespace AudioWidgets
 
 	FLoudnessMeterWidgetView::FLoudnessMeterWidgetView()
 		: LoudnessMetrics(MakeShared<FLoudnessMetricRefArray>())
-		, NumericValues(MakeShared<FLoudnessMetricRefArray>())
-		, MeterValues(MakeShared<FLoudnessMetricRefArray>())
+		, ValuesCollectionView(MakeShared<FLoudnessMetricCollectionView>(LoudnessMetrics, [](const FLoudnessMetricRef& LoudnessMetricRef) { return LoudnessMetricRef->bShowValue.Get(); }))
+		, MetersCollectionView(MakeShared<FLoudnessMetricCollectionView>(LoudnessMetrics, [](const FLoudnessMetricRef& LoudnessMetricRef) { return LoudnessMetricRef->bShowMeter.Get(); }))
 	{
 	}
 
 	FLoudnessMeterWidgetView::~FLoudnessMeterWidgetView()
 	{
 		LoudnessMetrics->Reset();
-		NumericValues->Reset();
-		MeterValues->Reset();
+		ValuesCollectionView->ResetVisibleItems();
+		MetersCollectionView->ResetVisibleItems();
 	}
 
 	void FLoudnessMeterWidgetView::InitTimerPanel(const FTimerPanelParams& InTimerPanelParams)
@@ -287,6 +287,16 @@ namespace AudioWidgets
 	void FLoudnessMeterWidgetView::InitLoudnessScale(const FLoudnessScaleParams& InLoudnessScaleParams)
 	{
 		LoudnessScaleParams = InLoudnessScaleParams;
+	}
+
+	void FLoudnessMeterWidgetView::InitValuesDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams)
+	{
+		ValuesCollectionView->SetDisplayOrderParams(InDisplayOrderParams);
+	}
+
+	void FLoudnessMeterWidgetView::InitMetersDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams)
+	{
+		MetersCollectionView->SetDisplayOrderParams(InDisplayOrderParams);
 	}
 
 	TSharedRef<SWidget> FLoudnessMeterWidgetView::MakeWidget() const
@@ -470,10 +480,14 @@ namespace AudioWidgets
 			FText(),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"));
 
+		// Ensure collection views have been synchronized at least once before displaying UI:
+		ValuesCollectionView->RefreshVisibleItems();
+		MetersCollectionView->RefreshVisibleItems();
+
 		const auto GetTimerPanelVisibility = [bIsVisible = TimerPanelParams.bIsVisible]() { return (bIsVisible.Get()) ? EVisibility::Visible : EVisibility::Collapsed; };
-		const TAttribute<EVisibility> GetNumericValuesPanelVisibility = TAttribute<EVisibility>::CreateSPLambda(NumericValues, [&InNumericValues = NumericValues.Get()]()
+		const TAttribute<EVisibility> GetNumericValuesPanelVisibility = TAttribute<EVisibility>::CreateSPLambda(ValuesCollectionView, [&InValuesCollectionView = ValuesCollectionView.Get()]()
 			{
-				return (!InNumericValues.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+				return (InValuesCollectionView.HasVisibleItems()) ? EVisibility::Visible : EVisibility::Collapsed;
 			});
 
 		constexpr float MeterWidth = 79.0f;
@@ -481,7 +495,7 @@ namespace AudioWidgets
 
 		TSharedRef<SLoudnessMetricTileView> MeterTileView = SNew(SLoudnessMetricTileView)
 			.OnGenerateTile_Static(&LoudnessMeterWidgetView_Private::MakeMeterValueTileWidget, LoudnessScaleParams)
-			.ListItemsSource(MeterValues)
+			.ListItemsSource(MetersCollectionView->GetVisibleItems())
 			.ItemWidth(MeterWidth)
 			.ItemAlignment(EListItemAlignment::CenterAligned)
 			.SelectionMode(ESelectionMode::None)
@@ -569,7 +583,7 @@ namespace AudioWidgets
 						SNew(SLoudnessMetricTileView)
 							.Visibility(GetNumericValuesPanelVisibility)
 							.OnGenerateTile_Static(&LoudnessMeterWidgetView_Private::MakeNumericValueTileWidget, LoudnessScaleParams)
-							.ListItemsSource(NumericValues)
+							.ListItemsSource(ValuesCollectionView->GetVisibleItems())
 							.ItemHeight(60.0f)
 							.ItemWidth(60.0f)
 							.ItemAlignment(EListItemAlignment::CenterAligned)
@@ -598,50 +612,91 @@ namespace AudioWidgets
 	{
 		FLoudnessMetricRef LoudnessMetricRef = MakeShared<FLoudnessMetric>(LoudnessMetric);
 		LoudnessMetrics->Add(LoudnessMetricRef);
-
-		if (LoudnessMetric.bShowValue.Get())
-		{
-			NumericValues->Add(LoudnessMetricRef);
-		}
-
-		if (LoudnessMetric.bShowMeter.Get())
-		{
-			MeterValues->Add(LoudnessMetricRef);
-		}
 	}
 
 	void FLoudnessMeterWidgetView::RefreshVisibleLoudnessMetrics()
 	{
-		for (const FLoudnessMetricRef& LoudnessMetricRef : LoudnessMetrics.Get())
-		{
-			const bool bShouldShowValue = LoudnessMetricRef->bShowValue.Get();
-			const bool bIsShowingValue = NumericValues->Contains(LoudnessMetricRef);
-			if (bIsShowingValue != bShouldShowValue)
-			{
-				if (bShouldShowValue)
-				{
-					NumericValues->Add(LoudnessMetricRef);
-				}
-				else
-				{
-					NumericValues->RemoveSingle(LoudnessMetricRef);
-				}
-			}
+		ValuesCollectionView->RefreshVisibleItems();
+		MetersCollectionView->RefreshVisibleItems();
+	}
 
-			const bool bShouldShowMeter = LoudnessMetricRef->bShowMeter.Get();
-			const bool bIsShowingMeter = MeterValues->Contains(LoudnessMetricRef);
-			if (bIsShowingMeter != bShouldShowMeter)
+	FLoudnessMeterWidgetView::FLoudnessMetricCollectionView::FLoudnessMetricCollectionView(TSharedRef<FLoudnessMetricRefArray> InLoudnessMetrics, TFunction<bool(const FLoudnessMetricRef&)> InVisibilityPredicate)
+		: LoudnessMetrics(InLoudnessMetrics)
+		, VisibilityPredicate(InVisibilityPredicate)
+		, VisibleItems(MakeShared<FLoudnessMetricRefArray>())
+	{
+	}
+
+	void FLoudnessMeterWidgetView::FLoudnessMetricCollectionView::RefreshVisibleItems()
+	{
+		const auto GetDesiredVisibleItems = [this]() -> TArray<FLoudnessMetricRef>
 			{
-				if (bShouldShowMeter)
+				const int64 PermutationIndex = DisplayOrderParams.PermutationIndex.Get();
+				const int32 NumLoudnessMetrics = LoudnessMetrics->Num();
+				const TArray<uint8> PermutationArray = GetPermutationArray(PermutationIndex, NumLoudnessMetrics);
+
+				TArray<FLoudnessMetricRef> DesiredVisibleItems;
+				DesiredVisibleItems.Reserve(NumLoudnessMetrics);
+				for (uint8 LoudnessMetricIndex : PermutationArray)
 				{
-					MeterValues->Add(LoudnessMetricRef);
+					const FLoudnessMetricRef& LoudnessMetricRef = (*LoudnessMetrics)[LoudnessMetricIndex];
+					if (VisibilityPredicate(LoudnessMetricRef))
+					{
+						DesiredVisibleItems.Add(LoudnessMetricRef);
+					}
 				}
-				else
-				{
-					MeterValues->RemoveSingle(LoudnessMetricRef);
-				}
+				return DesiredVisibleItems;
+			};
+
+		const TArray<FLoudnessMetricRef> DesiredVisibleItems = GetDesiredVisibleItems();
+
+		// Sync VisibleItems to match DesiredVisibleItems:
+
+		const int32 NumDesired = DesiredVisibleItems.Num();
+		if (VisibleItems->Num() > NumDesired)
+		{
+			VisibleItems->RemoveAt(NumDesired, VisibleItems->Num() - NumDesired);
+		}
+
+		for (int32 Index = 0; Index < NumDesired; Index++)
+		{
+			const FLoudnessMetricRef& LoudnessMetricRef = DesiredVisibleItems[Index];
+
+			if (Index >= VisibleItems->Num())
+			{
+				VisibleItems->Add(LoudnessMetricRef);
+			}
+			else if ((*VisibleItems)[Index] != LoudnessMetricRef)
+			{
+				VisibleItems->RemoveAt(Index);
+				VisibleItems->EmplaceAt(Index, LoudnessMetricRef);
 			}
 		}
+	}
+
+	uint64 FLoudnessMeterWidgetView::FLoudnessMetricCollectionView::GetPermutationIndex(TArrayView<uint8> PermutationArray)
+	{
+		using namespace Permutations;
+
+		const uint64 NumPermuations = Factorial(PermutationArray.Num());
+		const uint64 MaxPermutationIndex = NumPermuations - 1;
+
+		// We alter the returned index so that the permutation (0,1,2,...) is represented as PermutationIndex zero:
+		return MaxPermutationIndex - AnalyzePermutation(PermutationArray);
+	}
+
+	TArray<uint8> FLoudnessMeterWidgetView::FLoudnessMetricCollectionView::GetPermutationArray(uint64 PermutationIndex, uint8 NumValues)
+	{
+		using namespace Permutations;
+
+		const uint64 NumPermuations = Factorial(NumValues);
+		const uint64 MaxPermutationIndex = NumPermuations - 1;
+
+		// Ensure valid bounds:
+		PermutationIndex = PermutationIndex % NumPermuations;
+
+		// We use a reversed index so that a given PermutationIndex of zero will result in the permutation (0,1,2,...):
+		return GeneratePermutation(MaxPermutationIndex - PermutationIndex, NumValues);
 	}
 } // namespace AudioWidgets
 

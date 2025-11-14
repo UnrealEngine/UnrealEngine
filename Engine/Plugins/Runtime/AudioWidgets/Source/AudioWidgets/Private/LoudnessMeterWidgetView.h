@@ -62,11 +62,21 @@ namespace AudioWidgets
 			FSimpleDelegate OnRelativeScaleToggleRequested;
 		};
 
+		DECLARE_DELEGATE_OneParam(FOnPermutationChanged, uint64 /*NewPermutationIndex*/);
+
+		struct FDisplayOrderParams
+		{
+			TAttribute<uint64> PermutationIndex = 0;
+			FOnPermutationChanged OnPermutationChanged;
+		};
+
 		FLoudnessMeterWidgetView();
 		~FLoudnessMeterWidgetView();
 
 		void InitTimerPanel(const FTimerPanelParams& InTimerPanelParams);
 		void InitLoudnessScale(const FLoudnessScaleParams& InLoudnessScaleParams);
+		void InitValuesDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams);
+		void InitMetersDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams);
 
 		TSharedRef<SWidget> MakeWidget() const;
 
@@ -77,9 +87,30 @@ namespace AudioWidgets
 		using FLoudnessMetricRef = TSharedRef<const FLoudnessMetric>;
 		using FLoudnessMetricRefArray = UE::Slate::Containers::TObservableArray<FLoudnessMetricRef>;
 
+		class FLoudnessMetricCollectionView : public TSharedFromThis<FLoudnessMetricCollectionView>
+		{
+		public:
+			FLoudnessMetricCollectionView(TSharedRef<FLoudnessMetricRefArray> InLoudnessMetrics, TFunction<bool(const FLoudnessMetricRef&)> InVisibilityPredicate);
+
+			void SetDisplayOrderParams(const FDisplayOrderParams& InDisplayOrderParams) { DisplayOrderParams = InDisplayOrderParams; }
+			void RefreshVisibleItems();
+			void ResetVisibleItems() { VisibleItems->Reset(); }
+			TSharedRef<FLoudnessMetricRefArray> GetVisibleItems() { return VisibleItems; }
+			bool HasVisibleItems() const { return !VisibleItems->IsEmpty(); }
+
+		private:
+			static uint64 GetPermutationIndex(TArrayView<uint8> PermutationArray);
+			static TArray<uint8> GetPermutationArray(uint64 PermutationIndex, uint8 NumValues);
+
+			const TSharedRef<FLoudnessMetricRefArray> LoudnessMetrics;
+			const TFunction<bool(const FLoudnessMetricRef&)> VisibilityPredicate;
+			const TSharedRef<FLoudnessMetricRefArray> VisibleItems;
+			FDisplayOrderParams DisplayOrderParams;
+		};
+
 		TSharedRef<FLoudnessMetricRefArray> LoudnessMetrics;
-		TSharedRef<FLoudnessMetricRefArray> NumericValues;
-		TSharedRef<FLoudnessMetricRefArray> MeterValues;
+		TSharedRef<FLoudnessMetricCollectionView> ValuesCollectionView;
+		TSharedRef<FLoudnessMetricCollectionView> MetersCollectionView;
 		FTimerPanelParams TimerPanelParams;
 		FLoudnessScaleParams LoudnessScaleParams;
 	};

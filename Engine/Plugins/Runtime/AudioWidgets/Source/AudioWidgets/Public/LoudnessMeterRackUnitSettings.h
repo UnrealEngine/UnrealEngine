@@ -47,4 +47,10 @@ struct FLoudnessMeterRackUnitSettings
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	FLoudnessMetricDisplayOptions MomentaryLoudness = { .bShowValue = false, .bShowMeter = true };
+
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "5", UIMin = "0", UIMax = "5"))
+	uint64 ValuesOrderingPermutation = 0; // Max == 3! - 1
+
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "5", UIMin = "0", UIMax = "5"))
+	uint64 MetersOrderingPermutation = 0; // Max == 3! - 1
 };
