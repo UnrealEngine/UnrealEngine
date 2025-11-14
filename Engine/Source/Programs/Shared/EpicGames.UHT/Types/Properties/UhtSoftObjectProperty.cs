@@ -8,6 +8,8 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
+
 	/// <summary>
 	/// FSoftObjectProperty
 	/// </summary>
@@ -100,7 +102,7 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.ConstInit);
+			builder.Append($"{ConstInitSingletonRef(context, Class, true)}, ");
 			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}

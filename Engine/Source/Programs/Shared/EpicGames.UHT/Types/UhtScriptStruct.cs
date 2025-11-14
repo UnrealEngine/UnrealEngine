@@ -1131,21 +1131,21 @@ namespace EpicGames.UHT.Types
 			}
 			collector.AddExportType(this);
 			collector.AddDeclaration(this, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
+			collector.AddObjectReference(this, UhtSingletonType.Registered);
 			if (SuperScriptStruct != null)
 			{
-				collector.AddCrossModuleReference(SuperScriptStruct, UhtSingletonType.Registered);
+				collector.AddObjectReference(SuperScriptStruct, UhtSingletonType.Registered);
 			}
-			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+			collector.AddObjectReference(Package, UhtSingletonType.Registered);
 			foreach (UhtType child in Children)
 			{
 				child.CollectReferences(collector);
 			}
 
-			collector.AddCrossModuleReference(Session.UScriptStruct, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(Session.UScriptStruct, UhtSingletonType.ConstInit);
 			for (UhtStruct? superStruct = SuperScriptStruct; superStruct is not null; superStruct = superStruct.SuperStruct)
 			{
-				collector.AddCrossModuleReference(superStruct, UhtSingletonType.ConstInit);
+				collector.AddObjectReference(superStruct, UhtSingletonType.ConstInit);
 			}
 		}
 

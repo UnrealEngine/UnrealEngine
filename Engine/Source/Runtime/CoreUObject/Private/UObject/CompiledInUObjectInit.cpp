@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UObject/CompiledInObjectPtr.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/UObjectBase.h"
+#include "UObject/UObjectGlobals.h"
 
 #if UE_WITH_CONSTINIT_UOBJECT
 
@@ -29,7 +33,6 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 
 
 // Requirements
-static_assert(IS_MONOLITHIC, "UE_WITH_CONSTINIT_UOBJECT can currently only be set for monolithic builds");
 static_assert(!WITH_LIVE_CODING, "UE_WITH_CONSTINIT_UOBJECT and WITH_LIVE_CODING cannot currently be set simultaneously.");
 static_assert(!WITH_HOT_RELOAD, "UE_WITH_CONSTINIT_UOBJECT and WITH_HOT_RELOAD cannot currently be set simultaneously.");
 static_assert(!WITH_RELOAD, "UE_WITH_CONSTINIT_UOBJECT and WITH_RELOAD cannot currently be set simultaneously.");
@@ -81,6 +84,14 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 {
 	if (!bCanProcessNewlyLoadedObjects)
 	{
+#if !IS_MONOLITHIC
+		// Even if we're delayed, do minimal construction to fixup names and encoded pointers because some
+		// module loads like to call StaticClass before they really ought to
+		if (UObjectInitialized())
+		{
+			FCompiledInObjectRegistry::Get().AddAndHashObjects();
+		}
+#endif
 		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::Delayed);
 		return;
 	}
@@ -110,125 +121,230 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 
 static void InitializeConstInitProperties(UStruct* Struct);
 
-void FCompiledInObjectRegistry::EmptyObjects()
+namespace UE::CoreUObject::Private
 {
-	checkfSlow(ListHead == nullptr || (ListHead == AlreadyAdded && ListHead == AlreadyConstructed && ListHead == AlreadyConstructedDefaultObjects), 
+#if !IS_MONOLITHIC
+	class FCompiledInObjectLinker
+	{
+		TConstArrayView<TConstArrayView<UObject*>> LinkedModules;
+	public:
+		FCompiledInObjectLinker(TConstArrayView<TConstArrayView<UObject*>> InLinkedModules)
+			: LinkedModules(InLinkedModules)
+		{
+		}
+
+		// Handler for all TObjectPtr-like things
+		template<typename T>
+		void LinkCompiledInObjectPointer(T& InPtr)
+		{
+			LinkCompiledInObjectPointer(ObjectPtr_Private::Friend::GetHandleRef(InPtr));
+		}
+		
+		void LinkCompiledInObjectPointer(FObjectHandle& InHandle)
+		{
+			if (InHandle.CompiledInPtr.IsEncodedRef())
+			{
+				UObject* Object = FindCompiledInObject(InHandle.CompiledInPtr);
+				check(Object);
+				InHandle.Pointer = Object;
+			}
+		}
+
+		void LinkCompiledInObjectPointer(UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>& InPtr)
+		{
+			if (InPtr.IsEncodedRef())
+			{
+				UStruct* Object = FindCompiledInObject<UStruct>(InPtr.CompiledInPtr);
+				check(Object);
+				InPtr.Pointer = UE::Private::AsStructBaseChain(Object);
+			}
+		}
+
+		template<UE::CDerivedFrom<UObject> T>
+		void LinkCompiledInObjectPointer(UE::CodeGen::ConstInit::TCompiledInObjectPtr<T>& InPtr)
+		{
+			if (InPtr.IsEncodedRef())
+			{
+				T* Object = FindCompiledInObject<T>(InPtr.CompiledInPtr);
+				check(Object);
+				InPtr.Pointer = Object;
+			}
+		}
+
+		/**
+		 * Look up a compiled in object by its encoded pointer and return it as the given type.
+		 * Type checking is NOT performed, a reference to an object of the correct type is expected to have been
+		 * encoded by UHT.
+		 */
+		template<UE::CDerivedFrom<UObject> T> 
+		T* FindCompiledInObject(UE::CodeGen::ConstInit::FCompiledInObjectPtr InPtr)
+		{
+			return reinterpret_cast<T*>(FindCompiledInObject(InPtr));
+		}
+
+		/** Look up a compiled in object by its encoded pointer and return it */
+		UObject* FindCompiledInObject(UE::CodeGen::ConstInit::FCompiledInObjectPtr InPtr)
+		{
+			const UE::CodeGen::ConstInit::FCompiledInObjectReference Decoded = InPtr.GetDecoded();
+			return LinkedModules[Decoded.ModuleId][Decoded.ObjectId];
+		}
+	};
+#endif // !IS_MONOLITHIC
+}
+
+template<typename T>
+void FCompiledInObjectRegistry::TList<T>::EmptyObjects()
+{
+	checkfSlow(Head == nullptr || (Head == AlreadyAdded && Head == AlreadyConstructed && Head == AlreadyConstructedDefaultObjects), 
 		TEXT("Attempting to empty deferred registry when we don't appear to have constructed all objects"));
 	// Just drop the whole list - if the structs are recompiled and call Link again we will replace the Next ptr
-	ListHead = nullptr;
+	Head = nullptr;
 	AlreadyAdded = nullptr;
 	AlreadyConstructed = nullptr;
 	AlreadyConstructedDefaultObjects = nullptr;
 }
 
+void FCompiledInObjectRegistry::EmptyObjects()
+{
+	GeneratedObjects.EmptyObjects();
+	IntrinsicClasses.EmptyObjects();
+}
+
 bool FCompiledInObjectRegistry::HasObjectsPendingConstruction() const
 {
-	return ListHead && (ListHead != AlreadyAdded || ListHead != AlreadyConstructed);
+	return GeneratedObjects.HasObjectsPendingConstruction() || IntrinsicClasses.HasObjectsPendingConstruction();
 }
 
 bool FCompiledInObjectRegistry::HasPendingObjects() const
 {
-	return ListHead && (ListHead != AlreadyAdded || ListHead != AlreadyConstructed || ListHead != AlreadyConstructedDefaultObjects);
+	return GeneratedObjects.HasPendingObjects() || IntrinsicClasses.HasPendingObjects();
+}
+
+FCompiledInObjectRegistry::FIterationMarker FCompiledInObjectRegistry::AdvanceConstruction(EConstructionStep Step)
+{
+	return MakeTuple(GeneratedObjects.AdvanceConstruction(Step), IntrinsicClasses.AdvanceConstruction(Step));
 }
 
 template<typename... FUNCTORS>
-void FCompiledInObjectRegistry::Iterate(FRegisterCompiledInObjects* Stop, FUNCTORS&&... FS)
+void FCompiledInObjectRegistry::Iterate(FIterationMarker Stop, FUNCTORS&&... FS)
 {
-	for (FRegisterCompiledInObjects* It = ListHead; It != Stop; It = It->ListNext)
+	auto Dispatch = UE::Overload(Forward<FUNCTORS>(FS)...);
+
+	if constexpr (std::is_invocable_v<decltype(Dispatch), const FRegisterIntrinsicClass&>)
 	{
-		Visit([Dispatch=UE::Overload(Forward<FUNCTORS>(FS)...)](const auto& Registrant) 
+		for (const FRegisterIntrinsicClass* It = IntrinsicClasses.Head; It != Stop.Get<const FRegisterIntrinsicClass*>(); It = It->ListNext)
 		{
-			if constexpr (std::is_invocable_v<decltype(Dispatch), decltype(Registrant)>)
-			{
-				Dispatch(Registrant);
-			}
-		}, It->Registrants);
+			Dispatch(*It);
+		}
+	}
+
+	if constexpr (std::is_invocable_v<decltype(Dispatch), const FRegisterCompiledInObjects&>)
+	{
+		for (const FRegisterCompiledInObjects* It = GeneratedObjects.Head; It != Stop.Get<const FRegisterCompiledInObjects*>(); It = It->ListNext)
+		{
+			Dispatch(*It);	
+		}
 	}
 }
 
 template<typename FUNCTOR>
-void FCompiledInObjectRegistry::IterateObjects(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
+void FCompiledInObjectRegistry::IterateObjects(FIterationMarker Stop, FUNCTOR&& F)
 {
 	Iterate(Stop, 
-		[&F](const FRegisterCompiledInObjects::FPackageRegistrants& PReg) 
-		{ 
-			F(PReg.Package);
-			for (UObject* Obj : PReg.Objects)
+		[&F](const FRegisterCompiledInObjects& Generated)
+		{
+			for (UPackage* Package : Generated.Objects.Packages)
 			{
-				F(Obj);
+				F(Package);
 			}
-		},
-		[&F](const FRegisterCompiledInObjects::FClassRegistrants& CReg) 
-		{ 
-			for (UScriptStruct* Struct : CReg.Structs)
+			for (UClass* Class : Generated.Objects.GetClasses())
 			{
-				F(Struct);
+				if(Class)
+				{
+					F(Class);
+				}
 			}
-			for (UEnum* Enum : CReg.Enums)
+			for (UScriptStruct* Struct : Generated.Objects.GetStructs())
 			{
-				F(Enum);
-			}
-			for (UClass* Class : CReg.Classes)
-			{
-				F(Class);
-			}
-		},
-		[&F](const FRegisterCompiledInObjects::FIntrinsicClassRegistrant& IReg) 
-		{ 
-			F(IReg.IntrinsicClass);
-		}
-	);
-}
-
-template<typename FUNCTOR>
-void FCompiledInObjectRegistry::IterateScriptStructs(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
-{
-	Iterate(Stop, 
-		[&F](const FRegisterCompiledInObjects::FPackageRegistrants& PReg) 
-		{ 
-			for (UObject* Obj : PReg.Objects)
-			{
-				if (UScriptStruct* Struct = Cast<UScriptStruct>(Obj))
+				if (Struct)
 				{
 					F(Struct);
 				}
 			}
-		},
-		[&F](const FRegisterCompiledInObjects::FClassRegistrants& CReg) 
-		{ 
-			for (UScriptStruct* Struct : CReg.Structs)
+			for (UEnum* Enum : Generated.Objects.GetEnums())
 			{
-				F(Struct);
+				if (Enum)
+				{
+					F(Enum);
+				}
+			}
+			for (UObject* Obj : Generated.Objects.Others)
+			{
+				if (Obj)
+				{
+					F(Obj);
+				}
+			}
+		},
+		[&F](const FRegisterIntrinsicClass& Intrinsic)
+		{
+			F(Intrinsic.Class);
+		}
+	);
+}
+
+template<typename FUNCTOR>
+void FCompiledInObjectRegistry::IterateScriptStructs(FIterationMarker Stop, FUNCTOR&& F)
+{
+	Iterate(Stop, 
+		[&F](const FRegisterCompiledInObjects& Generated)
+		{
+			for (UScriptStruct* Struct : Generated.Objects.GetStructs())
+			{
+				if (Struct)
+				{ 
+					F(Struct);
+				}
+			}
+			for (UObject* Obj : Generated.Objects.Others)
+			{
+				if(UScriptStruct* Struct = Cast<UScriptStruct>(Obj))
+				{
+					F(Struct);
+				}
 			}
 		}
 	);
 }
 
 template<typename FUNCTOR>
-void FCompiledInObjectRegistry::IterateClasses(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
+void FCompiledInObjectRegistry::IterateClasses(FIterationMarker Stop, FUNCTOR&& F)
 {
 	Iterate(Stop, 
-		[&F](const FRegisterCompiledInObjects::FClassRegistrants& CReg) 
+		[&F](const FRegisterCompiledInObjects& Generated)
 		{
-		   	for (UClass* Class : CReg.Classes)
+			for (UClass* Class : Generated.Objects.GetClasses())
 			{
-				F(Class);
+				if (Class)
+				{
+					F(Class);
+				}
 			}
 		},
-		[&F](const FRegisterCompiledInObjects::FIntrinsicClassRegistrant& IReg) 
+		[&F](const FRegisterIntrinsicClass& Intrinsic)
 		{
-			F(IReg.IntrinsicClass);
+			F(Intrinsic.Class);
 		}
 	);
 }
 
 template<typename FUNCTOR>
-void FCompiledInObjectRegistry::IterateIntrinsicClasses(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
+void FCompiledInObjectRegistry::IterateIntrinsicClasses(FIterationMarker Stop, FUNCTOR&& F)
 {
 	Iterate(Stop, 
-		[&F](const FRegisterCompiledInObjects::FIntrinsicClassRegistrant& IReg) 
+		[&F](const FRegisterIntrinsicClass& Intrinsic) 
 		{
-			F(IReg.IntrinsicClass, IReg.Constructor);
+			F(Intrinsic.Class, Intrinsic.Constructor);
 		});
 }
 
@@ -236,8 +352,59 @@ void FCompiledInObjectRegistry::IterateIntrinsicClasses(FRegisterCompiledInObjec
 void FCompiledInObjectRegistry::AddAndHashObjects()
 {
 	SCOPED_BOOT_TIMING("FDeferredRegistry::AddAndHashPendingRegistrants");
-	FRegisterCompiledInObjects* Stop = AlreadyAdded;
-	AlreadyAdded = ListHead;
+	FIterationMarker Stop = AdvanceConstruction(EConstructionStep::AddObjects);
+
+	// Fixup object pointers first - in order to hash a class we will need e.g. the super pointer
+	// This is only necessary for generated objects and not intrinsic ones
+#if !IS_MONOLITHIC
+	Iterate(Stop,
+		[this](const FRegisterCompiledInObjects& Reg)
+		{
+			UE::CoreUObject::Private::FCompiledInObjectLinker Linker(Reg.Objects.LinkedModules);
+			for (UPackage* Package : Reg.Objects.Packages)
+			{
+				Package->LinkCompiledInPointerFields(Linker);
+			}
+			for (UClass* Class : Reg.Objects.GetClasses())
+			{
+				if (Class)
+				{ 
+					Class->LinkCompiledInPointerFields(Linker);
+					for (UField* Field = Class->Children; Field; Field = Field->Next)
+					{
+						Field->LinkCompiledInPointerFields(Linker);
+					}
+				}
+			}
+			for (UScriptStruct* Struct: Reg.Objects.GetStructs())
+			{
+				if (Struct)
+				{ 
+					Struct->LinkCompiledInPointerFields(Linker);
+					for (UField* Field = Struct->Children; Field; Field = Field->Next)
+					{
+						Field->LinkCompiledInPointerFields(Linker);
+					}
+				}
+			}
+			for (UEnum* Enum : Reg.Objects.GetEnums())
+			{
+				if (Enum)
+				{
+					Enum->LinkCompiledInPointerFields(Linker);
+				}
+			}
+			for (UObject* Obj : Reg.Objects.Others)
+			{
+				if (Obj)
+				{
+					Obj->LinkCompiledInPointerFields(Linker);
+				}
+			}
+		}
+	);
+#endif // !IS_MONOLITHIC
+
 	IterateObjects(Stop, [](UObject* Obj)
 	{
 		Obj->AddConstInitObject();
@@ -286,7 +453,7 @@ void FCompiledInObjectRegistry::AddMetaData(UObject* Object, TConstArrayView<UE:
 		FMetaData& MetaData = Object->GetPackage()->GetMetaData();
 		for (const UE::CodeGen::ConstInit::FMetaData& MetaDataParam : InMetaData)
 		{
-			MetaData.SetValue(Object, UTF8_TO_TCHAR(MetaDataParam.NameUTF8), UTF8_TO_TCHAR(MetaDataParam.ValueUTF8));
+			MetaData.SetValue(Object, UTF8_TO_TCHAR(reinterpret_cast<const UTF8CHAR*>(MetaDataParam.NameUTF8)), UTF8_TO_TCHAR(reinterpret_cast<const UTF8CHAR*>(MetaDataParam.ValueUTF8)));
 		}
 	}
 }
@@ -324,8 +491,7 @@ void FCompiledInObjectRegistry::AddMetaData(UEnum* Object)
 void FCompiledInObjectRegistry::FinishConstructingObjects()
 {
 	SCOPED_BOOT_TIMING("FDeferredRegistry::FinishConstructingPendingRegistrants");
-	FRegisterCompiledInObjects* Stop = AlreadyConstructed;
-	AlreadyConstructed = ListHead;
+	FIterationMarker Stop = AdvanceConstruction(EConstructionStep::ConstructObjects);
 	// Prepare struct cpp ops before linking to try and remove dependency between FStructProperty and UScriptStruct
 	IterateScriptStructs(Stop, [](UScriptStruct* Struct){
 		Struct->PrepareCppStructOps();
@@ -469,14 +635,21 @@ void FCompiledInObjectRegistry::FinishConstructingObjects()
 				{
 					if (ImplementedInterface.bVerseDirectInterface)
 					{
-						if (UVerseClass* InterfaceClass = CastChecked<UVerseClass>(ImplementedInterface.Class, ECastCheckedType::NullAllowed))
+						if (UVerseClass* InterfaceClass = CastChecked<UVerseClass>((UClass*)ImplementedInterface.Class, ECastCheckedType::NullAllowed))
 						{
 							VerseClass->DirectInterfaces.Add(InterfaceClass);
 						}
 					}
 				}
 			}
-			new (&Class->Interfaces) TArray<FImplementedInterface>(Interfaces);
+			
+
+			new (&Class->Interfaces) TArray<FImplementedInterface>();
+			Class->Interfaces.Reserve(Interfaces.Num());
+			for (const UE::CodeGen::ConstInit::FClassImplementedInterface& Interface : Interfaces)
+			{
+				Class->Interfaces.Emplace(Interface.Class, Interface.PointerOffset, Interface.bImplementedByK2);
+			}
 		}
 
 		Class->StaticLink();
@@ -503,8 +676,7 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("FCompiledInObjectRegistry::CreateClassDefaultObjects"));
 	SCOPED_BOOT_TIMING("FCompiledInObjectRegistry::CreateClassDefaultObjects");
 
-	FRegisterCompiledInObjects* Stop = AlreadyConstructedDefaultObjects;
-	AlreadyConstructedDefaultObjects = ListHead;
+	FIterationMarker Stop = AdvanceConstruction(EConstructionStep::ConstructDefaultObjects);
 
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
 
@@ -610,7 +782,7 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 
 void FCompiledInObjectRegistry::AssembleReferenceTokenStream()
 {
-	IterateClasses(nullptr, [](UClass* Class)
+	IterateClasses(FIterationMarker{nullptr, nullptr}, [](UClass* Class)
 	{
 		// Assemble reference token stream for garbage collection/ RTGC.
 		if (!Class->HasAnyFlags(RF_ClassDefaultObject) && !Class->HasAnyClassFlags(CLASS_TokenStreamAssembled))
@@ -628,6 +800,26 @@ void FRegisterCompiledInObjects::Register()
 {
 	FCompiledInObjectRegistry::Get().AddObjects(this);
 }
+
+void FRegisterIntrinsicClass::Register()
+{
+	FCompiledInObjectRegistry::Get().AddIntrinsicClass(this);
+}
+
+void FCompiledInObjectRegistry::AddObjects(FRegisterCompiledInObjects* Info)
+{
+	// Insert new objects at the head of the list - AlreadyAdded/AlreadyConstructed keeps track of what we've already processed
+	Info->ListNext = GeneratedObjects.Head;
+	GeneratedObjects.Head = Info;
+}
+
+void FCompiledInObjectRegistry::AddIntrinsicClass(FRegisterIntrinsicClass* Info)
+{
+	// Insert new objects at the head of the list - AlreadyAdded/AlreadyConstructed keeps track of what we've already processed
+	Info->ListNext = IntrinsicClasses.Head;
+	IntrinsicClasses.Head = Info;
+}
+
 
 void FField::InitializeConstInitField(FField* InOwner)
 {
@@ -735,6 +927,139 @@ void UObjectBase::AddConstInitObject()
 	checkSlow(ClassPrivate);
 	checkSlow(!(OuterPrivate) != !(ClassPrivate->IsChildOf<UPackage>())); // logical xor
 }
+
+#if !IS_MONOLITHIC
+void UObjectBase::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Linker.LinkCompiledInObjectPointer(ClassPrivate);
+	Linker.LinkCompiledInObjectPointer(OuterPrivate);
+}
+
+void UField::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);
+	Linker.LinkCompiledInObjectPointer(Next);
+}
+
+void UStruct::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);
+	Linker.LinkCompiledInObjectPointer(SuperStruct);
+#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
+	for (int32 i=0; i <= NumStructBasesInChainMinusOne; ++i)
+	{
+		UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>& CompiledInPtr = CompiledInBases[i];
+		Linker.LinkCompiledInObjectPointer(CompiledInPtr);
+	}
+#endif
+	for (FField* Prop = ChildProperties; Prop; Prop = Prop->Next)
+	{
+		Prop->LinkCompiledInPointerFields(Linker);
+	}
+}
+
+void UClass::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);
+	Linker.LinkCompiledInObjectPointer(ClassWithin);
+	Linker.LinkCompiledInObjectPointer(SparseClassDataStruct);
+	for (UE::CodeGen::ConstInit::FClassImplementedInterface& Interface : CompiledInInterfaces)
+	{
+		Linker.LinkCompiledInObjectPointer(Interface.Class);
+	}
+}
+
+void FField::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+}
+
+void FByteProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(Enum);
+}
+
+void FObjectPropertyBase::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(PropertyClass);
+}
+
+void FClassProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(MetaClass);
+}
+
+void FSoftClassProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(MetaClass);
+}
+
+void FInterfaceProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(InterfaceClass);
+}
+
+void FStructProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(Struct);
+}
+
+void FDelegateProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(SignatureFunction);
+}
+
+void FMulticastDelegateProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(SignatureFunction);
+}
+
+void FEnumProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Linker.LinkCompiledInObjectPointer(Enum);
+	UnderlyingProp->LinkCompiledInPointerFields(Linker);
+}
+
+void FMapProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	KeyProp->LinkCompiledInPointerFields(Linker);
+	ValueProp->LinkCompiledInPointerFields(Linker);
+}
+
+void FSetProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	ElementProp->LinkCompiledInPointerFields(Linker);
+}
+
+void FArrayProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	Inner->LinkCompiledInPointerFields(Linker);
+}
+
+void FFieldPathProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	FName FieldClassName(PropertyClassName);
+	PropertyClass = FFieldClass::GetNameToFieldClassMap().FindRef(FieldClassName);
+}
+
+void FOptionalProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);	
+	ValueProperty->LinkCompiledInPointerFields(Linker);
+}
+#endif // !IS_MONOLITHIC
 
 void UClass::InitFuncMap()
 {

@@ -1884,6 +1884,7 @@ namespace UM
 #define DECLARE_CLASS2( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TPrivateAccessor ) \
 private: \
 	friend struct FUObjectCppClassStaticFunctions; \
+	friend struct TUObjectCppClassStaticThunks<TClass>; \
 public: \
 	/** Bitwise union of #EClassFlags pertaining to this class.*/ \
 	static constexpr EClassFlags StaticClassFlags=EClassFlags(TStaticFlags); \
@@ -2096,6 +2097,35 @@ public: \
 		UOBJECT_CPPCLASS_STATICFUNCTIONS_WITHEDITORONLYDATA(TClass) \
 	)
 
+// Used to allow constinit initialization UClass variables outside of CoreUObject in modular 
+// builds to take pointers to these methods rather than the methods of UObject, which can't 
+// be used in constant expressions in a different dll.
+template<typename T>
+struct TUObjectCppClassStaticThunks
+{
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	static void AddReferencedObjects(UObject* ThisObject, FReferenceCollector& Ar)
+	{
+		T::AddReferencedObjects(ThisObject, Ar);
+	}
+
+#if WITH_EDITORONLY_DATA
+	static void DeclareCustomVersions(FArchive& Ar, const UClass* SpecificSubclass)
+	{
+		T::DeclareCustomVersions(Ar, SpecificSubclass);
+	}
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context)
+	{
+		T::AppendToClassSchema(Context);
+	}
+	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
+	{
+		T::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
+	}
+#endif // WITH_EDITORONLY_DATA
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+};
+
 /**
  * Collection of the pointers to our specified list of static functions that are defined on a specific c++ class,
  * for reference by the corresponding UClass. The pointers in this structure point to the class's version of that
@@ -2113,12 +2143,23 @@ public:
 #endif
 	// UObjectCppClassStaticFunctions: Extend this list of types with the type of your new static function.
 
-	// Take a null ptr of the class for template type deduction, then this class can be declared a friend of generated classes to access their member function pointers
+#if UE_WITH_CONSTINIT_UOBJECT
 	template<typename TClass>
-	explicit consteval FUObjectCppClassStaticFunctions(TClass* Null)
-	: UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(TClass)
+	static constexpr FUObjectCppClassStaticFunctions ForClass()
 	{
+#if IS_MONOLITHIC
+		using DispatchType = TClass;
+#else
+		using DispatchType = TUObjectCppClassStaticThunks<TClass>;
+#endif // IS_MONOLITHIC
+		return FUObjectCppClassStaticFunctions(
+			&DispatchType::AddReferencedObjects
+	#if WITH_EDITORONLY_DATA
+			, &DispatchType::DeclareCustomVersions, &DispatchType::AppendToClassSchema, &DispatchType::DeclareConstructClasses
+	#endif
+		);
 	}
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 	explicit constexpr FUObjectCppClassStaticFunctions(AddReferencedObjectsType InAddReferencedObjects
 #if WITH_EDITORONLY_DATA
@@ -2146,6 +2187,8 @@ public:
 	}
 public:
 	FUObjectCppClassStaticFunctions() = default;
+	constexpr FUObjectCppClassStaticFunctions(const FUObjectCppClassStaticFunctions&) = default;
+	FUObjectCppClassStaticFunctions& operator=(const FUObjectCppClassStaticFunctions&) = default;
 	bool IsInitialized() const
 	{
 		// All methods that set the functions in this class guarantee that if any function is non-null, they all are.
@@ -2330,8 +2373,8 @@ private:
 			InitCode; \
 		} \
 	}; \
-	static FRegisterCompiledInObjects Z_Register_UClass_##TClass{ &Z_ConstInit_UClass_##TClass, &Z_Construct_UClass_##TClass##_Statics::Construct }; \
-	TRequiredAPI UClass* TClass::GetPrivateStaticClass() \
+	static FRegisterIntrinsicClass Z_Register_UClass_##TClass{ &Z_ConstInit_UClass_##TClass, &Z_Construct_UClass_##TClass##_Statics::Construct }; \
+	UClass* TClass::GetPrivateStaticClass() \
 	{ \
 		return &Z_ConstInit_UClass_##TClass; \
 	}

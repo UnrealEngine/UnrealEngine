@@ -40,21 +40,38 @@ public:
 	COREUOBJECT_API FFieldPathProperty(FFieldVariant InOwner, const UECodeGen_Private::FFieldPathPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	consteval FFieldPathProperty(
-		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
-		FFieldClass* InPropertyClass
-	)
+	consteval FFieldPathProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, FFieldClass* InPropertyClass)
 		: Super(InBaseParams)
 		, PropertyClass(InPropertyClass)
 	{
 	}
-#endif
+#if !IS_MONOLITHIC
+	consteval FFieldPathProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, const UTF8CHAR* InPropertyClass)
+		: Super(InBaseParams)
+		, PropertyClassName(InPropertyClass)
+	{
+	}
+#endif // !IS_MONOLITHIC
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API explicit FFieldPathProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
 
-	FFieldClass* PropertyClass;
+	union
+	{
+		FFieldClass* PropertyClass = nullptr;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+		// Until LinkCompiledInPointerFields holds the name of the FFieldClass that should be assigned to PropertyClass.
+		// TODO: This could be linked via an encoded pointer like objects pointers, but UHT does not parse FFieldClass.
+		// Also note that this pointer cannot be distinguished from PropertyClass unlike other fields handled by LinkCompiledInPointerFields
+		const UTF8CHAR* PropertyClassName;
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	};
+
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 
 	// UHT interface
 	COREUOBJECT_API virtual FString GetCPPMacroType(FString& ExtendedTypeText) const  override;

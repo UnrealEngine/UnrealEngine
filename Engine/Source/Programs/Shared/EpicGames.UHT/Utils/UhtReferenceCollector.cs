@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Exporters.CodeGen;
@@ -16,13 +17,14 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public interface IUhtReferenceCollector
 	{
-
 		/// <summary>
-		/// Add a cross module reference to a given object type.
+		/// Add a reference to an object which needs to be linked. Depending on the type parameter and the configuration, 
+		/// it may be linked as a direct pointer, encoded pointer, or a pointer to a factory method.
+		/// Also records the module the object is in as a module-module dependency
 		/// </summary>
 		/// <param name="obj">Object/type being referenced</param>
 		/// <param name="type">Type of reference required</param>
-		void AddCrossModuleReference(UhtObject? obj, UhtSingletonType type);
+		void AddObjectReference(UhtObject? obj, UhtSingletonType type);
 
 		/// <summary>
 		/// Add an object declaration
@@ -63,40 +65,26 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public class UhtUniqueReferenceCollection
 	{
-		private const int Shift = 2;
-		private const int Mask = 0x3;
-
 		/// <summary>
 		/// Returns whether there is anything in this collection
 		/// </summary>
 		public bool IsEmpty => Uniques.Count == 0;
 
 		/// <summary>
-		/// List of all unique reference keys.  Use UngetKey to get the object index and the flag.
+		/// List of all unique references and the types required.
 		/// </summary>
-		private HashSet<int> Uniques { get; } = new HashSet<int>();
+		private Dictionary<UhtObject, UhtSingletonTypeFlag> Uniques { get; } = [];
 
-		/// <summary>
-		/// Return an encoded key that represents the object and type of reference.
-		/// If the object has the alternate object set (i.e. native interfaces), then
-		/// that object's index is used to generate the key.
-		/// </summary>
-		/// <param name="obj">Object being referenced</param>
-		/// <param name="type">The type of reference required for linking.</param>
-		/// <returns>Integer key value.</returns>
-		public static int GetKey(UhtObject obj, UhtSingletonType type)
-		{
-			return obj.AlternateObject != null ? GetKey(obj.AlternateObject, type) : (obj.ObjectTypeIndex << Shift) | ((int)type);
-		}
+		private static readonly UhtSingletonTypeFlag[] s_typeFlags = Enum.GetValues<UhtSingletonTypeFlag>();
 
-		/// <summary>
-		/// Given a key, return the object index and registered flag
-		/// </summary>
-		/// <param name="key">The key in question</param>
-		public static (int objectIndex, UhtSingletonType type) UngetKey(int key)
+		private static UhtSingletonType FlagToValue(UhtSingletonTypeFlag flag) => flag switch
 		{
-			return (key >> Shift, (UhtSingletonType)(key & Mask));
-		}
+			UhtSingletonTypeFlag.Registered => UhtSingletonType.Registered,
+			UhtSingletonTypeFlag.Unregistered => UhtSingletonType.Unregistered,
+			UhtSingletonTypeFlag.ConstInit => UhtSingletonType.ConstInit,
+			UhtSingletonTypeFlag.Statics => UhtSingletonType.Statics,
+			_ => throw new UhtIceException("flag should be single valued")
+		};
 
 		/// <summary>
 		/// Add the given object to the references
@@ -107,8 +95,26 @@ namespace EpicGames.UHT.Utils
 		{
 			if (obj != null)
 			{
-				Uniques.Add(GetKey(obj, type));
+				UhtSingletonTypeFlag flag = (UhtSingletonTypeFlag)(1 << (int)type);
+				if (!Uniques.TryAdd(obj, flag))
+				{
+					Uniques[obj] |= flag;
+				}
 			}
+		}
+
+		/// <summary>
+		/// Get references of a given set of types as a sorted enumerable.
+		/// </summary>
+		/// <param name="typesFilter"></param>
+		/// <returns></returns>
+		public IEnumerable<UhtObject> SortReferences(UhtSingletonTypeFlag typesFilter) 
+		{
+			return Uniques.Select((UhtObject Obj, UhtSingletonTypeFlag Matching) (p) => (p.Key, p.Value & typesFilter))
+				.Where(p => p.Matching != UhtSingletonTypeFlag.None)
+				.Select(p => p.Obj)
+				.OrderBy(o => o.Module.ShortName)
+				.ThenBy(o => o.EngineName);
 		}
 
 		/// <summary>
@@ -118,16 +124,22 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Read only memory region of all the string.</returns>
 		public IReadOnlyList<string> GetSortedReferences(Func<int, UhtSingletonType, string?> referenceToString)
 		{
-			// Collect the unsorted array
-			List<string> sorted = new(Uniques.Count);
-			foreach(int key in Uniques)
+			IEnumerable<string> GetStrings(int objIndex, UhtSingletonTypeFlag flags)
 			{
-				(int objectIndex, UhtSingletonType type) = UngetKey(key);
-				if (referenceToString(objectIndex, type) is string decl)
+				foreach (UhtSingletonTypeFlag test in s_typeFlags)
 				{
-					sorted.Add(decl);
+					if ((flags & test) != UhtSingletonTypeFlag.None)
+					{
+						if (referenceToString(objIndex, FlagToValue(test)) is string s)
+						{
+							yield return s;
+						}
+					}
 				}
 			}
+
+			// Collect the unsorted array
+			List<string> sorted = [.. Uniques.SelectMany(p => GetStrings(p.Key.ObjectTypeIndex, p.Value))];
 
 			// Sort the array
 			sorted.Sort(StringComparerUE.OrdinalIgnoreCase);
@@ -156,15 +168,25 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// Standard implementation of the reference collector interface
+	/// Standard implementation of the reference collector interface. Used by a single header file in
+	/// a module to collect references which are needed for the generated code for that particular header.
 	/// </summary>
-	public class UhtReferenceCollector : IUhtReferenceCollector
+	public class UhtReferenceCollector(UhtModule thisModule) : IUhtReferenceCollector
 	{
+		/// <summary>
+		/// Other modules encountered during reference collection for building module-to-module links
+		/// </summary>
+		public HashSet<UhtModule> Modules { get; } = [];
 
 		/// <summary>
-		/// Collection of unique cross module references
+		/// Collection of unique object references in this module
 		/// </summary>
-		public UhtUniqueReferenceCollection CrossModule { get; set; } = new();
+		public UhtUniqueReferenceCollection InternalObjects { get; set; } = new();
+
+		/// <summary>
+		/// Collection of unique object references in other modules
+		/// </summary>
+		public UhtUniqueReferenceCollection ExternalObjects { get; set; } = new();
 
 		/// <summary>
 		/// Collection of unique declarations
@@ -197,9 +219,20 @@ namespace EpicGames.UHT.Utils
 		public HashSet<UhtHeaderFile> ReferencedHeaders { get; } = [];
 
 		/// <inheritdoc/>
-		public void AddCrossModuleReference(UhtObject? obj, UhtSingletonType type)
+		public void AddObjectReference(UhtObject? obj, UhtSingletonType type)
 		{
-			CrossModule.Add(obj, type);
+			if (obj is not null)
+			{
+				if (obj.Module == thisModule)
+				{
+					InternalObjects.Add(obj, type);
+				}
+				else
+				{
+					ExternalObjects.Add(obj, type);
+					Modules.Add(obj.Module);	
+				}
+			}
 			if (obj != null && obj is not UhtPackage && type == UhtSingletonType.Registered)
 			{
 				ReferencedHeaders.Add(obj.HeaderFile);

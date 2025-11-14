@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.Eventing.Reader;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
@@ -11,6 +10,8 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
+	using static UhtExpressionFactory;
+
 	/// <summary>
 	/// Collection of all registrations for a specific package
 	/// </summary>
@@ -198,11 +199,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
-						builder.Append("static_assert(UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with UE_WITH_CONSTINIT_OBJECT\");");
+						builder.Append("static_assert(UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with UE_WITH_CONSTINIT_UOBJECT\");");
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
-						builder.Append("static_assert(!UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with !UE_WITH_CONSTINIT_OBJECT\");");
+						builder.Append("static_assert(!UE_WITH_CONSTINIT_UOBJECT, \"This generated code can only be compiled with !UE_WITH_CONSTINIT_UOBJECT\");");
 					}
 				}
 
@@ -210,42 +211,91 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				string cleanFileName = HeaderFile.FileNameWithoutExtension.Replace('.', '_');
 				builder.Append("void EmptyLinkFunctionForGeneratedCode").Append(cleanFileName).Append("() {}\r\n");
 
-				if (!HeaderFile.References.CrossModule.IsEmpty)
+				if (!HeaderFile.References.Declaration.IsEmpty)
+				{
+					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+					{
+						using UhtCodeBlockComment blockComment = new(builder, "Forward Declarations");
+						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+
+						foreach (UhtPackage package in HeaderFile.Module.Packages.OrderBy(x => x.SourceName))
+						{
+							builder.Append(GetExternalDecl(package, UhtSingletonType.ConstInit).AsSpan().TrimStart());
+						}
+						IEnumerable<UhtObject> decls = HeaderFile.References.Declaration.SortReferences(UhtSingletonTypeFlag.Registered | UhtSingletonTypeFlag.Unregistered | UhtSingletonTypeFlag.ConstInit);
+						foreach (UhtObject obj in decls)
+						{
+							builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit).AsSpan().TrimStart());
+						}
+					}
+				}
+
+				if (!HeaderFile.References.ExternalObjects.IsEmpty)
 				{
 					using UhtCodeBlockComment blockComment = new(builder, "Cross Module References");
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						// Cross-references based on constinit variables
-						IReadOnlyList<string> sorted = HeaderFile.References.CrossModule.GetSortedReferences(
-							(objectIndex, type) => type switch
-							{
-								UhtSingletonType.Statics => null,
-								_ => GetExternalDecl(objectIndex, UhtSingletonType.ConstInit)
-							});
-						foreach (string crossReference in sorted)
+						builder.AppendLine("// Cross-module objects can only be linked directly in monolithic builds");
+						builder.AppendLine("#if IS_MONOLITHIC");
+						UhtSingletonTypeFlag filter = UhtSingletonTypeFlag.Registered | UhtSingletonTypeFlag.Unregistered | UhtSingletonTypeFlag.ConstInit;
+						foreach (UhtObject obj in HeaderFile.References.ExternalObjects.SortReferences(filter))
 						{
-							builder.Append(crossReference.AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit).AsSpan().TrimStart());
+						}
+						builder.AppendLine("#endif // IS_MONOLITHIC");
+					}
+
+					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
+					{
+						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+
+						foreach (UhtObject obj in HeaderFile.References.ExternalObjects.SortReferences(UhtSingletonTypeFlag.Registered))
+						{
+							builder.Append(GetExternalDecl(obj, UhtSingletonType.Registered).AsSpan().TrimStart());
+						}
+
+						foreach (UhtObject obj in HeaderFile.References.ExternalObjects.SortReferences(UhtSingletonTypeFlag.Unregistered))
+						{
+							builder.Append(GetExternalDecl(obj, UhtSingletonType.Unregistered).AsSpan().TrimStart());
+						}
+					}
+				}
+
+				if (!HeaderFile.References.InternalObjects.IsEmpty)
+				{
+					using UhtCodeBlockComment blockComment = new(builder, "Same Module References");
+					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+					{
+						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
+						UhtSingletonTypeFlag filter = UhtSingletonTypeFlag.Registered | UhtSingletonTypeFlag.Unregistered | UhtSingletonTypeFlag.ConstInit;
+						foreach (UhtObject obj in HeaderFile.References.InternalObjects.SortReferences(filter))
+						{
+							builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit).AsSpan().TrimStart());
 						}
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
 						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						// Cross-references based on factory functions
-						IReadOnlyList<string> sorted = HeaderFile.References.CrossModule.GetSortedReferences(
-							(objectIndex, type) => type switch
-							{
-								UhtSingletonType.ConstInit or UhtSingletonType.Statics => null,
-								_ => GetExternalDecl(objectIndex, type)
-							});
-						foreach (string crossReference in sorted)
+
+						foreach (UhtObject obj in HeaderFile.References.InternalObjects.SortReferences(UhtSingletonTypeFlag.Registered))
 						{
-							builder.Append(crossReference.AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(obj, UhtSingletonType.Registered).AsSpan().TrimStart());
+						}
+
+						foreach (UhtObject obj in HeaderFile.References.InternalObjects.SortReferences(UhtSingletonTypeFlag.Unregistered))
+						{
+							builder.Append(GetExternalDecl(obj, UhtSingletonType.Unregistered).AsSpan().TrimStart());
 						}
 					}
 				}
 
 				int generatedBodyStart = builder.Length;
+
+				builder.AppendLinkingMacros(Session, HeaderFile.References.Modules);
+				builder.AppendLine($$"""
+					#define UHT_STRUCT_BASE(INIT) UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>(UE::Private::AsStructBaseChain(INIT))
+					""");
 
 				// We need to emit the internal UClass needed for VMODULEs
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
@@ -338,27 +388,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						// Constinit versions 
-						// Array of pointers to constinit objects
-						builder.AppendInstances(registrations.Enumerations, UhtDefineScopeNames.Standard,
-							builder => builder.Append("\tstatic inline constinit UEnum* EnumInfo[] = {\r\n"),
-							(builder, enumObj) => builder.Append("\t\t").AppendConstInitSingletonRef(this, enumObj).Append(",\r\n"),
-							builder => builder.Append("\t};\r\n"));
-
-						builder.AppendInstances(registrations.ScriptStructs, UhtDefineScopeNames.Standard,
-							builder => builder.Append("\tstatic inline constinit UScriptStruct* ScriptStructInfo[] = {\r\n"),
-							(builder, scriptStruct) => builder.Append("\t\t").AppendConstInitSingletonRef(this, scriptStruct).Append(",\r\n"),
-							builder => builder.Append("\t};\r\n"));
-
-						builder.AppendInstances(registrations.Classes, UhtDefineScopeNames.Standard,
-							builder => builder.Append("\tstatic inline constinit UClass* ClassInfo[] = {\r\n"),
-							(builder, classObj) => builder.Append("\t\t").AppendConstInitSingletonRef(this, classObj).Append(",\r\n"),
-							builder => builder.Append("\t};\r\n"));
 
 						// Registration for RigVM functions
 						builder.AppendInstances(registrations.RigVMStructs, UhtDefineScopeNames.Standard,
 							builder => builder.Append("\tstatic inline constinit FRigVMCompiledInStruct RigVMStructs[] = {\r\n"),
-							(builder, scriptStruct) => builder.Append("\t\t{ .Struct = ").AppendConstInitSingletonRef(this, scriptStruct).Append(", ")
+							(builder, scriptStruct) => builder.Append($"\t\t{{ .Struct = {ConstInitSingletonRef(this, scriptStruct)}, ")
 								 .Append(".Functions = MakeArrayView(").AppendSingletonName(this, scriptStruct, UhtSingletonType.Statics).Append("::RigVMFunctions), ")
 								.Append(" },\r\n"),
 							builder => builder.Append("\t};\r\n"));
@@ -418,11 +452,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{ 
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						builder.Append($"static FRegisterCompiledInObjects {name}_{combinedHash}{{\r\n")
-							.AppendArrayView(registrations.Classes, UhtDefineScopeNames.Standard, staticsName, "ClassInfo", 1, ",\r\n")
-							.AppendArrayView(registrations.ScriptStructs, UhtDefineScopeNames.Standard, staticsName, "ScriptStructInfo", 1, ",\r\n")
-							.AppendArrayView(registrations.Enumerations, UhtDefineScopeNames.Standard, staticsName, "EnumInfo", 1, ",\r\n")
-							.Append("};\r\n");
 						if (!registrations.RigVMStructs.IsEmpty)
 						{
 							builder.Append($"static FRegisterRigVMStructs RigVM_{name}{{\r\n")
@@ -445,6 +474,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append("};\r\n");
 					}
 				}
+
+				builder.AppendLinkingMacrosUndef(Session, HeaderFile.References.Modules);
+				builder.AppendLine($$"""
+					#undef UHT_STRUCT_BASE
+					""");
 
 				if (Session.IncludeDebugOutput)
 				{
@@ -783,7 +817,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			int hashCodeBlockStart = builder.Length;
 
 			// Collect the properties
-			PropertyMemberContextImpl context = new(CodeGenerator, scriptStruct, staticsName);
+			PropertyMemberContextImpl context = new(this, scriptStruct, staticsName);
 			UhtUsedDefineScopes<UhtProperty> properties = new(scriptStruct.Properties);
 
 			// Declare the statics structure
@@ -811,7 +845,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{ 
 					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline const FStructBaseChain* StructBases[] = {\r\n");
+					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain> StructBases[] = {\r\n");
 					if (scriptStruct.SuperScriptStruct is not null) 
 					{
 						List<UhtScriptStruct> supers = new();
@@ -821,10 +855,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						}
 						foreach (UhtScriptStruct super in supers.AsEnumerable().Reverse())
 						{
-							builder.Append("\t\tUE::Private::AsStructBaseChain(").AppendConstInitSingletonRef(this, super).Append("),\r\n");
+							builder.AppendLine($"\t\tUHT_STRUCT_BASE({SingletonRef(this, super, UhtSingletonType.ConstInit)}), ");
 						}
 					}
-					builder.Append("\t\tUE::Private::AsStructBaseChain(").AppendConstInitSingletonRef(this, scriptStruct).Append("),\r\n");
+					builder.AppendLine($"\t\tUHT_STRUCT_BASE({SingletonRef(this, scriptStruct, UhtSingletonType.ConstInit)}), ");
 					builder.Append("\t};\r\n");
 				}
 
@@ -1003,7 +1037,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendConstInitObjectParams(scriptStruct, this, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.Append($"\t\t.Super = ").AppendConstInitSingletonRef(this, scriptStruct.SuperScriptStruct).Append(",\r\n")
+						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, scriptStruct.SuperScriptStruct)}, ")
 						.Append($"\t\t.BaseChain = MakeArrayView({staticsName}::StructBases),\r\n")
 						.Append($"\t\t.ChildProperties =  {staticsName}::GetFirstProperty(),\r\n")
 						.Append($"\t\t.PropertiesSize = {staticsName}::GetStructSize(),\r\n")
@@ -1257,7 +1291,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			int hashCodeBlockStart = builder.Length;
 
 			// Collect the properties
-			PropertyMemberContextImpl context = new(CodeGenerator, function, "", eventParameters, staticsName);
+			PropertyMemberContextImpl context = new(this, function, "", eventParameters, staticsName);
 			UhtUsedDefineScopes<UhtProperty> properties = new(function.Properties);
 
 			// Statics declaration
@@ -1332,7 +1366,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendScopeLink(function.NextFunction, UhtDefineScopeNames.WithEditor, context, 2, ".Next = ", ",\r\n")
 						.Append("\t},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.Append($"\t\t.Super = ").AppendConstInitSingletonRef(this, function.SuperFunction).Append(",\r\n")
+						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, function.SuperFunction)}, ")
 						.Append($"\t\t.ChildProperties = {staticsName}::GetFirstProperty(),\r\n")
 						.Append(sizeOfStatic is null ? null : $"\t\t.PropertiesSize = {sizeOfStatic},\r\n")
 						.Append(alignOfStatic is null ? null : $"\t\t.MinAlignment = {alignOfStatic},\r\n")
@@ -1348,7 +1382,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							(EFunctionFlags.Native, EFunctionFlags.None, _)
 								=> $"\t\t.NativeFunction = &{outerClass!.Namespace.FullSourceName}{outerClass!.NativeFunctionCallName}::exec{function.SourceName},\r\n",
 							// Non-native function 
-							(EFunctionFlags.None, _, _) => $"\t\t.NativeFunction = &UObject::ProcessInternal,\r\n",
+							// Can't use cross-dll assignment in modular builds here 
+							(EFunctionFlags.None, _, _) => ".NativeFunction = UE_IF(IS_MONOLITHIC, &UObject::ProcessInternal, nullptr),\r\n",
 							// No thunk for whatever reason - e.g. net service function
 							_ => $"",
 						})
@@ -2547,7 +2582,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			string registrationName = $"Z_Registration_Info_UClass_{classObj.SourceName}";
 			string[]? sparseDataTypes = classObj.MetaData.GetStringArray(UhtNames.SparseClassDataTypes);
 
-			PropertyMemberContextImpl context = new(CodeGenerator, classObj, staticsName);
+			PropertyMemberContextImpl context = new(this, classObj, staticsName);
 
 			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.FlattenedVerseInterfaces.Count > 0;
 
@@ -2737,7 +2772,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						builder.Append("\tstatic const UE::CodeGen::ConstInit::FClassImplementedInterface Interfaces[];\r\n");
+						builder.Append("\tstatic UE::CodeGen::ConstInit::FClassImplementedInterface Interfaces[];\r\n");
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
@@ -2753,7 +2788,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
 					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline const FStructBaseChain* StructBases[] = {\r\n");
+					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain> StructBases[] = {\r\n");
 					if (classObj.SuperClass is not null)
 					{
 						List<UhtClass> supers = new();
@@ -2763,10 +2798,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						}
 						foreach (UhtClass super in supers.AsEnumerable().Reverse())
 						{
-							builder.Append("\t\tUE::Private::AsStructBaseChain(").AppendConstInitSingletonRef(this, super).Append("),\r\n");
+							builder.AppendLine($"\t\tUHT_STRUCT_BASE({ConstInitSingletonRef(this, super)}), ");
 						}
 					}
-					builder.Append("\t\tUE::Private::AsStructBaseChain(").AppendConstInitSingletonRef(this, classObj).Append("),\r\n");
+					builder.AppendLine($"\t\tUHT_STRUCT_BASE({ConstInitSingletonRef(this, classObj)}),");
 					builder.Append("\t};\r\n");
 				}
 
@@ -2803,15 +2838,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						builder.Append($"const UE::CodeGen::ConstInit::FClassImplementedInterface {staticsName}::Interfaces[] = {{\r\n");
+						builder.Append($"UE::CodeGen::ConstInit::FClassImplementedInterface {staticsName}::Interfaces[] = {{\r\n");
 						Action<UhtClass> appendConstInitInterfaceParam = (interfaceObj) =>
 						{
 							if (interfaceObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 							{
 								string isVerseDirectInterface = interfaceObj.IsVerseField && classObj.VerseInterfaces.Contains(interfaceObj) ? "true" : "false";
 								builder.Append("\t{ ")
-									.Append(".Class = ")
-									.AppendSingletonRef(context, interfaceObj.AlternateObject, UhtSingletonType.ConstInit).Append(", ")
+									.Append($".Class = {ConstInitSingletonRef(this, interfaceObj.AlternateObject)}, ")
 									.Append(interfaceObj.IsVerseField
 										? ".PointerOffset= 0, .bImplementedByK2 = true, "
 										: $".PointerOffset = (int32)VTABLE_OFFSET({classObj.FullyQualifiedSourceName}, {interfaceObj.FullyQualifiedSourceName}), .bImplementedByK2 = false, ")
@@ -2867,7 +2901,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendConstInitObjectParams(classObj, this, 1, "|RF_Standalone")
 						.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n")
 						.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
-						.Append("\t\t.Super = ").AppendConstInitSingletonRef(this, classObj.Super).Append(",\r\n")
+						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, classObj.Super)}, ")
 						.Append($"\t\t.FirstChild = {staticsName}::GetFirstFunction(),\r\n")
 						.Append($"\t\t.BaseChain = MakeArrayView({staticsName}::StructBases),\r\n")
 						.Append($"\t\t.ChildProperties = {staticsName}::GetFirstProperty(),\r\n")
@@ -2879,7 +2913,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append($"\t\t.ConfigName = {classObj.Namespace.FullSourceName}{classObj.SourceName}::StaticConfigName(),\r\n")
 						.Append($"\t\t.ClassConstructor = InternalConstructor<{classObj.Namespace.FullSourceName}{classObj.SourceName}>,\r\n")
 						.Append($"\t\t.ClassVTableHelperCtorCaller = InternalVTableHelperCtorCaller<{classObj.Namespace.FullSourceName}{classObj.SourceName}>,\r\n")
-						.Append($"\t\t.CppClassStaticFunctions = FUObjectCppClassStaticFunctions(({classObj.Namespace.FullSourceName}{classObj.SourceName}*)nullptr),\r\n")
+						.Append($"\t\t.CppClassStaticFunctions = FUObjectCppClassStaticFunctions::ForClass<{classObj.Namespace.FullSourceName}{classObj.SourceName}>(),\r\n")
 						.Append($"\t\t.ClassFlags = (EClassFlags)0x{(uint)classFlags:X8}u,\r\n")
 						.Append($"\t\t.ClassCastFlags = {classObj.Namespace.FullSourceName}{classObj.SourceName}::StaticAllClassCastFlags(),\r\n") // Propagate cast flags at compile time
 						.Append($"\t\t.CppClassTypeInfo = &{staticsName}::StaticCppClassTypeInfo,\r\n");
@@ -2887,17 +2921,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("\t\t.NativeFunctions = ").AppendArrayView(nativeFunctions, UhtDefineScopeNames.WithEditor, staticsName, "Funcs", 2, ",\r\n");
 					}
-					if (classObj.ClassWithin is not null && classObj.ClassWithin != Session.UObject)
+					if (classObj.ClassWithin is not null && classObj != Session.UObject)
 					{
-						builder.Append($"\t\t.ClassWithin = &{GetSingletonName(classObj.ClassWithin, UhtSingletonType.ConstInit)},\r\n");
+						builder.AppendLine($"\t\t.ClassWithin = {ConstInitSingletonRef(this, classObj.ClassWithin)}, ");
 					}
 					if (hasInterfaces)
 					{
-						builder.Append($"\t\t.Interfaces = MakeConstArrayView({staticsName}::Interfaces),\r\n");
+						builder.Append($"\t\t.Interfaces = MakeArrayView({staticsName}::Interfaces),\r\n");
 					}
 					if (classObj.SparseClassDataStruct is not null)
 					{
-						builder.Append($"\t\t.SparseClassDataStruct = &{GetSingletonName(classObj.SparseClassDataStruct, UhtSingletonType.ConstInit)}\r\n");
+						builder.Append($"\t\t.SparseClassDataStruct = {ConstInitSingletonRef(this, classObj.SparseClassDataStruct)}\r\n");
 					}
 					builder.Append("\t},\r\n");
 					if (classObj.IsVerseField)
@@ -3257,13 +3291,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private class PropertyMemberContextImpl : IUhtPropertyMemberContext
 		{
-			private readonly UhtCodeGenerator _codeGenerator;
+			private readonly UhtHeaderCodeGenerator _codeGenerator;
 			private readonly UhtStruct _outerStruct;
 			private readonly string _outerStructNamespaceName;
 			private readonly string _outerStructSourceName;
 			private readonly string _staticsName;
 
-			public PropertyMemberContextImpl(UhtCodeGenerator codeGenerator, UhtStruct outerStruct, string outerStructNamespaceName, string outerStructSourceName, string staticsName)
+			public PropertyMemberContextImpl(UhtHeaderCodeGenerator codeGenerator, UhtStruct outerStruct, string outerStructNamespaceName, string outerStructSourceName, string staticsName)
 			{
 				_codeGenerator = codeGenerator;
 				_outerStruct = outerStruct;
@@ -3272,7 +3306,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				_outerStructSourceName = outerStructSourceName;
 			}
 
-			public PropertyMemberContextImpl(UhtCodeGenerator codeGenerator, UhtStruct outerStruct, string staticsName)
+			public PropertyMemberContextImpl(UhtHeaderCodeGenerator codeGenerator, UhtStruct outerStruct, string staticsName)
 			{
 				_codeGenerator = codeGenerator;
 				_outerStruct = outerStruct;
@@ -3292,6 +3326,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				return _codeGenerator.GetSingletonName(obj, type);
 			}
+
+			public bool IsCrossModuleRef(UhtObject obj) => _codeGenerator.IsCrossModuleRef(obj);
+
+			public int GetModuleIndex(UhtModule obj) => _codeGenerator.GetModuleIndex(obj);
+
+			public int GetObjectIndex(UhtObject obj) => _codeGenerator.GetObjectIndex(obj);
 
 			public uint GetTypeHash(UhtObject obj)
 			{
@@ -3315,22 +3355,30 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder"></param>
 		/// <param name="uhtObject"></param>
-		/// <param name="names"></param>
+		/// <param name="linker"></param>
 		/// <param name="tabs"></param>
 		/// <param name="additionalObjectFlags"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendConstInitObjectParams(this StringBuilder builder, UhtObject uhtObject, IUhtSingletonNameProvider names, int tabs, string? additionalObjectFlags = null)
+		public static StringBuilder AppendConstInitObjectParams(this StringBuilder builder, UhtObject uhtObject, IUhtObjectLinker linker, int tabs, string? additionalObjectFlags = null)
 		{
 			const string ObjectFlags = "RF_Public|RF_Transient|RF_MarkAsNative";
+			if (uhtObject == uhtObject.Session.UClass)
+			{
+				builder.AppendTabs(tabs).AppendLine("UE::CodeGen::ConstInit::EClass::Class, ");
+			}
+			else if (uhtObject == uhtObject.Session.UObject)
+			{
+				builder.AppendTabs(tabs).AppendLine("UE::CodeGen::ConstInit::EObject::Object, ");
+			}
 			builder.AppendTabs(tabs).Append("UE::CodeGen::ConstInit::FObjectParams{\r\n");
 			builder.AppendTabs(tabs + 1).Append($".Flags = {ObjectFlags}{additionalObjectFlags},\r\n");
 			// Can't take a pointer to Class to initialize itself because of TNoDestroy, null class signals to take the address of Class in the constructor 
 			if (uhtObject != uhtObject.EngineClass)
 			{
-				builder.AppendTabs(tabs + 1).Append($".Class =").AppendConstInitSingletonRef(names, uhtObject.EngineClass).Append(",\r\n");
+				builder.AppendLine($"{Tabs(tabs+1)}.Class = {SingletonRef(linker, uhtObject.EngineClass, UhtSingletonType.ConstInit)}, ");
 			}
 			builder.AppendTabs(tabs + 1).Append($".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(uhtObject.EngineName).Append("),\r\n");
-			builder.AppendTabs(tabs + 1).Append($".Outer = ").AppendConstInitSingletonRef(names, uhtObject.Outer as UhtObject).Append(",\r\n");
+			builder.AppendTabs(tabs + 1).AppendLine($".Outer = {ConstInitSingletonRef(linker, uhtObject.Outer as UhtObject)},");
 			builder.AppendTabs(tabs).Append("},\r\n");
 			return builder;
 		}

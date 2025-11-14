@@ -47,6 +47,9 @@ Field.cpp: Defines FField property system fundamentals
 #if UE_WITH_CONSTINIT_UOBJECT
 FRegisterFieldClass::FRegisterFieldClass(FFieldClass* InFieldClass, const TCHAR* InCppName)
 {
+#if !IS_MONOLITHIC
+	InFieldClass->SuperClass = InFieldClass->GetSuperStaticClass();
+#endif
 	InFieldClass->Name = &InCppName[1];
 	FFieldClass::GetAllFieldClasses().Add(InFieldClass);
 	FFieldClass::GetNameToFieldClassMap().Add(InFieldClass->Name, InFieldClass);
@@ -279,21 +282,19 @@ FField* FField::Construct(const FFieldVariant& InOwner, const FName& InName, EOb
 	// Can't construct an abstract type
 	return nullptr;
 }
+
 #if UE_WITH_CONSTINIT_UOBJECT
-constinit TNoDestroy<FFieldClass> FField::ConstInitClass(
-    NoDestroyConstEval,
-    ConstEval,
-    TEXT("FField"),
-    FField::StaticClassCastFlagsPrivate(),
-    FField::StaticClassCastFlags(),
-    nullptr,
-    (FFieldClass::FConstructFunction*)&FField::Construct // Explicit cast required to select overload for template argument
-);
+constinit TNoDestroy<TFieldClass<FField>> FField::ConstInitClass{NoDestroyConstEval};
 #endif // UE_WITH_CONSTINIT_UOBJECT
+
 FFieldClass* FField::StaticClass()
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	return &ConstInitClass;
+#else
 	static FFieldClass StaticFieldClass(TEXT("FField"), FField::StaticClassCastFlagsPrivate(), FField::StaticClassCastFlags(), nullptr, &FField::Construct);
 	return &StaticFieldClass;
+#endif
 }
 
 FField::FField(EInternal InInernal, FFieldClass* InClass)

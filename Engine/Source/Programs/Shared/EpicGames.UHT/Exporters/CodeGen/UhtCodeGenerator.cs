@@ -37,7 +37,35 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		Statics = 3,
 	}
-	
+
+	/// <summary>
+	/// Mirror of UhtSingletonType as flags for storing sets of singleton types
+	/// </summary>
+	[Flags]
+	public enum UhtSingletonTypeFlag
+	{
+		/// <summary>
+		/// Flag matching nothing
+		/// </summary>
+		None = 0,
+		/// <summary>
+		/// Flag for UhtSingletonType.Registered
+		/// </summary>
+		Registered = 1 << UhtSingletonType.Registered,
+		/// <summary>
+		/// Flag for UhtSingletonType.Unregistered
+		/// </summary>
+		Unregistered = 1 << UhtSingletonType.Unregistered,
+		/// <summary>
+		/// Flag for UhtSingletonType.ConstInit
+		/// </summary>
+		ConstInit = 1 << UhtSingletonType.ConstInit,
+		/// <summary>
+		/// Flag for UhtSingletonType.Statics
+		/// </summary>
+		Statics = 1 << UhtSingletonType.Statics,
+	}
+
 	/// <summary>
 	/// Interface to provide singleton names during code generation. 
 	/// </summary>
@@ -50,6 +78,34 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="type">Type of declaration to get</param>
 		/// <returns>Singleton function name</returns>
 		public string GetSingletonName(UhtObject? obj, UhtSingletonType type);
+	}
+
+	/// <summary>
+	/// Interface to link objects together in generated code by initialization expressions such as
+	/// address-of or initializing encoded pointers for runtime linking
+	/// </summary>
+	public interface IUhtObjectLinker : IUhtSingletonNameProvider
+	{
+		/// <summary>
+		/// Used by code generation to determine how a reference should be linked, i.e. by direct pointer or by encoded pointe requiring runtime fixup.
+		/// </summary>
+		/// <param name="obj"></param>
+		/// <returns>True if the object should be linked as a cross-module reference</returns>
+		public bool IsCrossModuleRef(UhtObject obj);
+
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="obj"></param>
+		/// <returns></returns>
+		public int GetModuleIndex(UhtModule obj);
+
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="obj"></param>
+		/// <returns></returns>
+		public int GetObjectIndex(UhtObject obj);
 	}
 
 	/// <summary>
@@ -121,7 +177,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// e.g. Z_ConstInit_UClass_UObject
 			public string ConstInitSingletonName { get; set; }
 			// Full declaration to import variable containing const-initialized object
-			// e.g. COREUOBJECT_API extern UE_CONSTINIT_UOBJECT_DECL UClass Z_ConstInit_UClass_UObject
+			// e.g. extern UE_CONSTINIT_UOBJECT_DECL UClass Z_ConstInit_UClass_UObject
+			// Note lack of API macro 
 			public string ConstInitExternalDecl { get; set; }
 			// Name of statics struct in generated cpp containing construction parameters
 			// e.g. Z_Construct_UClass_UObject_Statics
@@ -502,7 +559,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			objectInfo.UnregisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.UnregisteredSingletonName}();\r\n";
 			objectInfo.RegisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.RegisteredSingletonName}();\r\n";
 			objectInfo.ConstInitSingletonName = objectInfo.RegisteredSingletonName.Replace("Z_Construct_", "Z_ConstInit_", StringComparison.InvariantCultureIgnoreCase);
-			objectInfo.ConstInitExternalDecl = $"\t{api}extern UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{obj.EngineClassName}> {objectInfo.ConstInitSingletonName};\r\n";
+			objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{obj.EngineClassName}> {objectInfo.ConstInitSingletonName};\r\n";
 
 			// Init the children
 			foreach (UhtType child in obj.Children)
@@ -578,5 +635,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return sortedHeaders;
 		}
 		#endregion
+	}
+
+	static class UhtCodeGeneratorExtensions
+	{
+		/// <summary>
+		/// Convenience function so allow use of ?. operator on objects to determine if they are cross-module references according to the given linker.
+		/// </summary>
+		/// <param name="obj"></param>
+		/// <param name="linker"></param>
+		/// <returns></returns>
+		public static bool IsCrossModuleRef(this UhtObject obj, IUhtObjectLinker linker) => linker.IsCrossModuleRef(obj);
 	}
 }

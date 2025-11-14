@@ -6,6 +6,7 @@ Field.h: Declares FField property system fundamentals
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/LinkedListBuilder.h"
 #include "Containers/Map.h"
@@ -97,11 +98,11 @@ public:
 	static COREUOBJECT_API TMap<FName, FFieldClass*>& GetNameToFieldClassMap();
 
 	COREUOBJECT_API explicit FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction* InConstructFn);
-	COREUOBJECT_API ~FFieldClass();
+	COREUOBJECT_API virtual ~FFieldClass();
 
+#if UE_WITH_CONSTINIT_UOBJECT
 	consteval explicit FFieldClass(
 		EConstEval,
-		const TCHAR* InCPPName,
 		uint64 InId,
 		EClassCastFlags InCastFlags,
 		FFieldClass* InSuperClass,
@@ -116,6 +117,7 @@ public:
 		, ConstructFn(InConstructFn)
 	{
 	}
+#endif // UE_WITH_CONSTINIT_UOBJECT 
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	bool IsFullyConstructed() const
@@ -198,6 +200,11 @@ public:
 	}
 	COREUOBJECT_API friend FArchive& operator << (FArchive& Ar, FFieldClass*& InOutFieldClass);
 
+protected:
+#if UE_WITH_CONSTINIT_UOBJECT
+	virtual FFieldClass* GetSuperStaticClass() = 0;
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 private:
 	bool IsChildOf_Walk(const FFieldClass* InBaseClass) const
 	{
@@ -215,6 +222,48 @@ private:
 	friend struct FRegisterFieldClass;
 #endif // UE_WITH_CONSTINIT_UOBJECT
 };
+
+/** 
+ * Helper subclass to initialize an FFieldClass singleton for a particular subtype of FField 
+ * e.g. helps with linking FFieldClass to its super for modular constinit-uobject builds.
+ * Some of this code could be removed if UHT generated some of the code for FField/FFieldClass
+ */
+#if UE_WITH_CONSTINIT_UOBJECT
+template<typename FieldType /* Type derived from FField */>
+class TFieldClass : public FFieldClass
+{
+public: 
+	consteval TFieldClass()
+		: FFieldClass(ConstEval, 
+			FieldType::StaticClassCastFlagsPrivate(),
+			FieldType::StaticClassCastFlags(),
+#if IS_MONOLITHIC
+			// FField::Super is FField, in that case put null for the super for termination condition
+			std::is_same_v<FieldType, typename FieldType::Super> ? nullptr : &FieldType::Super::ConstInitClass,
+#else
+			nullptr,
+#endif // IS_MONOLITHIC
+			&FieldType::Construct
+		)
+	{
+		// Only FField should have itself as Super
+		static_assert(std::is_same_v<FieldType, FField> || !std::is_same_v<FieldType, typename FieldType::Super>);
+	}
+
+protected:
+	FFieldClass* GetSuperStaticClass() override final
+	{
+		if constexpr (std::is_same_v<typename FieldType::Super, typename FieldType::ThisClass>)
+		{
+			return nullptr;
+		}
+		else
+		{
+			return FieldType::Super::StaticClass();
+		}
+	}
+};
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 #if UE_WITH_CONSTINIT_UOBJECT
 struct FRegisterFieldClass
@@ -235,19 +284,14 @@ struct FRegisterFieldClass
 #endif
 
 #if UE_WITH_CONSTINIT_UOBJECT
-#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE virtual FFieldClass* GetFieldClassPrivate() override { return &ConstInitClass; }
-#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT static constinit TNoDestroy<FFieldClass> ConstInitClass;
-#define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)                                               \
-	constinit TNoDestroy<FFieldClass> TClass::ConstInitClass{ NoDestroyConstEval,                    \
-		                                                      ConstEval,                             \
-		                                                      TEXT(UE_STRINGIZE(TClass)),            \
-		                                                      TClass::StaticClassCastFlagsPrivate(), \
-		                                                      TClass::StaticClassCastFlags(),        \
-		                                                      &TClass::Super::ConstInitClass,        \
-		                                                      &TClass::Construct };
+#define UE_DECLARE_GET_FIELD_CLASS_PRIVATE(TRequiredAPI) 				TRequiredAPI virtual FFieldClass* GetFieldClassPrivate() override;
+#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE(TClass) 						FFieldClass* TClass::GetFieldClassPrivate() { return &TClass::ConstInitClass; }
+#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI) 	TRequiredAPI static constinit TNoDestroy<TFieldClass<TClass>> ConstInitClass;
+#define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)					constinit TNoDestroy<TFieldClass<TClass>> TClass::ConstInitClass{NoDestroyConstEval};
 #else
-#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE 
-#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT 
+#define UE_DECLARE_GET_FIELD_CLASS_PRIVATE(TRequiredAPI) 
+#define UE_DEFINE_GET_FIELD_CLASS_PRIVATE(TClass) 
+#define UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI)
 #define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(...)
 #endif
 
@@ -258,7 +302,7 @@ struct FRegisterFieldClass
 private: \
 	TClass& operator=(TClass&&) = delete;   \
 	TClass& operator=(const TClass&) = delete;   \
-	UE_DEFINE_GET_FIELD_CLASS_PRIVATE \
+	UE_DECLARE_GET_FIELD_CLASS_PRIVATE(TRequiredAPI) \
 public: \
 	using Super = UE_REMOVE_OPTIONAL_PARENS(TSuperClass);\
 	using ThisClass = TClass;\
@@ -267,7 +311,7 @@ public: \
 	{ \
 	} \
 	static TRequiredAPI FFieldClass* StaticClass(); \
-	UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT \
+	UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI) \
 	static TRequiredAPI FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InObjectFlags); \
 	inline static constexpr EClassCastFlags StaticClassCastFlagsPrivate() \
 	{ \
@@ -317,6 +361,7 @@ public: \
 	{                                                                                                     \
 		IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass)                                                  \
 	}                                                                                                     \
+	UE_DEFINE_GET_FIELD_CLASS_PRIVATE(TClass) 														      \
 	UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)                                                        \
 	static FRegisterFieldClass Register_FieldClass_##TClass(                                              \
 		&TClass::ConstInitClass, TEXT(UE_STRINGIZE(TClass)));                                             \
@@ -579,7 +624,7 @@ public:
 
 	static COREUOBJECT_API FFieldClass* StaticClass();
 #if UE_WITH_CONSTINIT_UOBJECT
-	static constinit TNoDestroy<FFieldClass> ConstInitClass;
+	static constinit TNoDestroy<TFieldClass<FField>> ConstInitClass;
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
 	virtual SIZE_T GetFieldSize() const
@@ -617,7 +662,7 @@ public:
 	COREUOBJECT_API virtual ~FField();
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FField(EConstEval, FFieldClass* InFieldClass, UE::CodeGen::ConstInit::FFieldOwnerParam InOwner, FField* InNext, EObjectFlags InFlags, const UTF8CHAR* InNameUTF8)
+	explicit consteval FField(EConstEval, UE::CodeGen::ConstInit::FFieldOwnerParam InOwner, FField* InNext, EObjectFlags InFlags, const UTF8CHAR* InNameUTF8)
 	: NameTempUTF8(InNameUTF8)
 	, Owner(InOwner.bIsObject ? FFieldVariant(ConstEval, InOwner.Value.Object) : FFieldVariant(ConstEval, InOwner.Value.Field))
 	, Next(InNext)
@@ -642,6 +687,9 @@ public:
 	COREUOBJECT_API bool IsIn(const UObject* InOwner) const;
 	COREUOBJECT_API bool IsIn(const FField* InOwner) const;
 	COREUOBJECT_API FLinkerLoad* GetLinker() const;	
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End UObject interface
 
 	// Begin UField interface.
