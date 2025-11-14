@@ -11,6 +11,7 @@ import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
 import { PersistedSlackMessage, PersistedSlackMessages } from './persistedmessages';
+import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls } from './roboserver';
 import { Slack, SlackAttachment, SlackFile, SlackLinkButtonAction, SlackLinkButtonsAttachment, SlackMessageField, SlackMessage, SlackMessageStyles } from './slack';
 import { Vault } from './vault'
@@ -53,20 +54,28 @@ export function isUserAKnownBot(user: string) {
 	return KNOWN_BOT_NAMES.indexOf(user) !== -1 || KNOWN_BOT_EMAILS.indexOf(user) !== -1
 }
 
-export async function postToRobomergeAlerts(message: string) {
+export async function postToRobomergeAlerts(message: string, replies?: (string|SlackFile|SlackMessage)[]) {
 	if (!args.devMode) {
-		return postMessageToChannel(message, args.slackAlertChannel)
+		return postMessageToChannel(`${message}\n\n${RoboArgs.args.externalUrl}`, args.slackAlertChannel, SlackMessageStyles.DANGER, replies)
 	}
 }
 
-export async function postMessageToChannel(message: string, channel: string, style: SlackMessageStyles = SlackMessageStyles.GOOD) {
+export async function postMessageToChannel(message: string, channel: string, style: SlackMessageStyles = SlackMessageStyles.GOOD, replies?: (string|SlackFile|SlackMessage)[]) {
 	if (SLACK_TOKENS.bot) {
-		return new Slack({id: channel, botToken: SLACK_TOKENS.bot, userToken: SLACK_TOKENS.user}, args.slackDomain,new ContextualLogger(`Post Message to ${channel}`)).postMessageToDefaultChannel({
-			text: message,
-			style,
-			channel,
-			mrkdwn: true
-		})
+		const slack = new Slack({id: channel, botToken: SLACK_TOKENS.bot, userToken: SLACK_TOKENS.user}, args.slackDomain, new ContextualLogger(`Post Message to ${channel}`))	
+		const thread_ts = await slack.postMessage({text: message, style, channel, mrkdwn: true })
+		for (const reply of (replies || [])) {
+			if (typeof reply === 'string') {
+				await slack.reply(thread_ts, {text: message, channel, mrkdwn: true})
+			}
+			else if ('content' in reply) {
+				reply.thread_ts = thread_ts
+				await slack.uploadFile(reply)
+			}
+			else {
+				await slack.reply(thread_ts, reply)
+			}
+		}
 	}
 }
 

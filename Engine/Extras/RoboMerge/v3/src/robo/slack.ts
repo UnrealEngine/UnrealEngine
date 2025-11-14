@@ -109,12 +109,6 @@ export class Slack {
 		return (await this.post('chat.postMessage', this.makeArgs(message))).ts
 	}
 
-	postMessageToDefaultChannel(message: SlackMessage) {
-		const args = this.makeArgs(message)
-		args.channel = this.channel.id
-		return this.post('chat.postMessage', args)
-	}
-
 	reply(thread_ts: string, message: SlackMessage) {
 		const args = this.makeArgs(message)
 		args.thread_ts = thread_ts
@@ -137,7 +131,7 @@ export class Slack {
 		}
 		return this.post('files.getUploadURLExternal', getURLargs, true, PostFormat.URL)
 			.then( getURLresult => {
-				if (getURLresult.ok) {
+				return (getURLresult.ok ?
 					request.post({
 						url: getURLresult.upload_url,
 						body: file.content,
@@ -150,10 +144,10 @@ export class Slack {
 								initial_comment: file.initial_comment,
 								thread_ts: file.thread_ts
 							}
-							this.post('files.completeUploadExternal', completeArgs)
+							return this.post('files.completeUploadExternal', completeArgs)
 						}
 					)
-				}
+					: undefined)
 			}
 		)
 	}

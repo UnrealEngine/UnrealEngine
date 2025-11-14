@@ -8,6 +8,9 @@ import { P4_FORCE, PerforceContext, Workspace } from '../common/perforce';
 import { Bot } from './bot-interfaces';
 import { BranchDefs } from './branchdefs';
 import { GraphBot } from './graphbot';
+import { postToRobomergeAlerts } from './notifications';
+import { RoboArgs } from './roboargs';
+import { SlackFile } from './slack';
 import * as p4util from '../common/p4util';
 
 const DISABLE = false
@@ -160,23 +163,28 @@ export class AutoBranchUpdater implements Bot {
 			branchGraphText = require('fs').readFileSync(`${this.workspace.directory}/${this.graphBot.filename}`, 'utf8')
 		}
 		catch (err) {
-			// @todo email author of changes!
 			this.abuLogger.printException(err, 'ERROR: failed to reload branch specs file')
-			return
-		}
-
-		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText)
-		if (!result.branchGraphDef) {
-			// @todo email author of changes!
-			let errText = 'failed to parse/validate branch specs file\n'
-			for (const error of result.validationErrors) {
-				errText += `${error}\n`
-			}
-			this.abuLogger.error(errText.trim())
+			postToRobomergeAlerts(`ERROR: failed to reload branch specs file ${this.graphBot.filename}`)
 			return
 		}
 
 		const botname = this.graphBot.branchGraph.botname
+
+		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText)
+		if (!result.branchGraphDef) {
+			// @todo email author of changes!
+			const errText = `Failed to parse/validate branch specs file for ${botname}`
+			const validationErrorText = result.validationErrors.join('\n')
+			const file: SlackFile = {
+				content: validationErrorText,
+				channels: RoboArgs.args.slackAlertChannel,
+				filename: "branchspecerrors.txt"
+			}
+			postToRobomergeAlerts(errText, [file])
+			this.abuLogger.error(`${errText}\n${validationErrorText}`.trim())
+			return
+		}
+
 		if (this.graphBot.ensureStopping()) {
 			this.abuLogger.info(`Ignoring changes to ${botname} branch specs, since bot already stopping`)
 			return

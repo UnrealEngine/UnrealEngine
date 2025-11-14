@@ -16,8 +16,10 @@ import { NodeBot } from './nodebot';
 import { bindBotNotifications, BotNotifications, postMessageToChannel, postToRobomergeAlerts, SlackMessages } from './notifications';
 import { PersistedSlackMessages } from './persistedmessages';
 import { roboAnalytics } from './roboanalytics';
+import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
 import { Settings } from './settings';
+import { SlackFile } from './slack';
 import { Status } from './status';
 import { GraphBotState } from "./status-types"
 import { TickJournal } from './tick-journal';
@@ -67,7 +69,12 @@ export class GraphBot implements BotEventHandler {
 		const result = await BranchDefs.parseAndValidate(graphBot.botLogger, fileText)
 		if (!result.branchGraphDef) {
 			const parseError = result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n')
-			await postToRobomergeAlerts(`@here Failed to create bot ${botname.toUpperCase}. Halting service startup.\n${parseError}`)
+			const file: SlackFile = {
+				content: parseError,
+				channels: RoboArgs.args.slackAlertChannel,
+				filename: "branchspecerrors.txt"
+			}
+			await postToRobomergeAlerts(`@here Failed to create bot ${botname.toUpperCase()}.\nHalting service startup.`, [file])
 			throw new Error(parseError)
 		}
 
