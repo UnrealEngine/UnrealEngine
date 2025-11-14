@@ -8,11 +8,13 @@ const TMap<ERigMapperFeatureType, FString> FeatureTypePrefixMap = {
 	{ ERigMapperFeatureType::WeightedSum, TEXT("ws:") },
 	{ ERigMapperFeatureType::Multiply, TEXT("mul:") },
 	{ ERigMapperFeatureType::SDK, TEXT("sdk:") },
-	{ ERigMapperFeatureType::Input, TEXT("") },
-	{ ERigMapperFeatureType::Output, TEXT("") },
-	{ ERigMapperFeatureType::NullOutput, TEXT("") },
+	{ ERigMapperFeatureType::Input, TEXT("in:") },
+	{ ERigMapperFeatureType::Output, TEXT("out:") },
+	{ ERigMapperFeatureType::NullOutput, TEXT("null:") },
 	{ ERigMapperFeatureType::Invalid, TEXT("invalid:") }
 };
+
+const FString GenericNodeName = TEXT("node");
 
 FString FRigMapperUtils::GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapperDefinition> InDefinition, FString InDesiredName, ERigMapperFeatureType InFeatureType)
 {
@@ -21,19 +23,6 @@ FString FRigMapperUtils::GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapp
 	{
 		InDefinition.Pin()->Outputs.GetKeys(ExistingNames);
 		ExistingNames.Append(InDefinition.Pin()->NullOutputs);
-		bool bTrimmed = false;
-		if (InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::Multiply]))
-		{
-			bTrimmed = true;
-		}
-		if (!bTrimmed && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::WeightedSum]))
-		{
-			bTrimmed = true;
-		}
-		if (!bTrimmed)
-		{
-			InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::SDK]);
-		}
 	}
 	else
 	{
@@ -50,27 +39,30 @@ FString FRigMapperUtils::GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapp
 		{
 			ExistingNames.Add(Feature.Name);
 		}
-
-		InDesiredName = [&InDesiredName, InFeatureType]()
-			{
-				const FString& Prefix = FeatureTypePrefixMap[InFeatureType];
-				if (InDesiredName.IsEmpty() || InDesiredName.StartsWith(Prefix))
+		
+		if (InFeatureType != ERigMapperFeatureType::Input)
+		{
+			InDesiredName = [&InDesiredName, InFeatureType]()
 				{
-					return InDesiredName;
-				}
-				if ((InFeatureType != ERigMapperFeatureType::Multiply && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::Multiply])) ||
-					(InFeatureType != ERigMapperFeatureType::WeightedSum && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::WeightedSum])) ||
-					(InFeatureType != ERigMapperFeatureType::SDK && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::SDK])))
-				{
+					const FString& Prefix = FeatureTypePrefixMap[InFeatureType];
+					if (InDesiredName.IsEmpty() || InDesiredName.StartsWith(Prefix))
+					{
+						return InDesiredName;
+					}
+					if ((InFeatureType != ERigMapperFeatureType::Multiply && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::Multiply])) ||
+						(InFeatureType != ERigMapperFeatureType::WeightedSum && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::WeightedSum])) ||
+						(InFeatureType != ERigMapperFeatureType::SDK && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::SDK])))
+					{
+						return Prefix + InDesiredName;
+					}
 					return Prefix + InDesiredName;
-				}
-				return Prefix + InDesiredName;
-			}();
+				}();
+		}
 	}
 
 	if (InDesiredName.IsEmpty())
 	{
-		InDesiredName = FeatureTypePrefixMap[InFeatureType] + TEXT("node");
+		InDesiredName = FeatureTypePrefixMap[InFeatureType] + GenericNodeName;
 	}
 
 	// If the desired name is unique, just use that.

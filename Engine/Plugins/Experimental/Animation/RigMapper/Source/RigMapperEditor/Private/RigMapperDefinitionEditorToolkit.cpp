@@ -334,6 +334,11 @@ void FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged(ESelectI
 
 void FRigMapperDefinitionEditorToolkit::SetFeatureDetailsView(const URigMapperDefinitionEditorGraphNode* InNode)
 {
+	if (!FeatureDetailsView)
+	{
+		return;
+	}
+
 	TObjectPtr<URigMapperDefinitionEditorGraphNode> Node = ConstCast<const URigMapperDefinitionEditorGraphNode>(InNode);
 	if (!Node)
 	{
@@ -388,6 +393,7 @@ void FRigMapperDefinitionEditorToolkit::HandleFinishedChangingFeatureProperties(
 		{
 			StructureView->RebuildTree();
 		}
+		SetFeatureDetailsView(InNode.Get());
 	}	
 
 }

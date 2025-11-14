@@ -34,8 +34,10 @@ public:
 
 	UE_API URigMapperDefinitionEditorGraphNode* CreateGraphNode(const ERigMapperFeatureType InNodeType, UEdGraphPin* InFromPin, const FVector2f& InLocation, bool bSelectNewNode = true);
 	UE_API TArray<URigMapperDefinitionEditorGraphNode*> GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs) const;
-	/** Retrieves first node that matches the InNodeName (assumes node names are unique	*/
-	UE_API URigMapperDefinitionEditorGraphNode* FindNodeByName(const FString& InNodeName);
+	/** Retrieves first feature node that matches the InNodeName (assumes node names are unique and includes input nodes) */
+	UE_API URigMapperDefinitionEditorGraphNode* FindFeatureNodeByName(const FString& InNodeName);
+	/** Retrieves first output node that matches the InNodeName (assumes output node names are unique and includes nulloutput nodes) */
+	UE_API URigMapperDefinitionEditorGraphNode* FindOutputNodeByName(const FString& InNodeName);
 	/** Updates the key in the node map when the node is renamed (assumes new name is unique) */
 	UE_API bool UpdateNodeNameInMap(const FString& InOldName, const FString& InNewName, const ERigMapperFeatureType InNodeType);
 	/** Removes node from the map when deleted */

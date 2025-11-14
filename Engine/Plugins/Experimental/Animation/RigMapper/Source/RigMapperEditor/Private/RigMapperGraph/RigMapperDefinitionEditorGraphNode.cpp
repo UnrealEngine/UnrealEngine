@@ -6,6 +6,7 @@
 #include "SRigMapperDefinitionGraphEditorNode.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperDefinitionEditorGraph.h"
+#include "RigMapperUtils.h"
 #include "PropertyEditorModule.h"
 #include "EdGraph/EdGraphPin.h"
 
@@ -232,6 +233,7 @@ void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewIn
 			Definition->Outputs[NodeName] = InNewInput;
 		}
 	}
+	UpdateNodeFields();
 }
 
 void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& InFeatureName)
@@ -248,6 +250,14 @@ void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& In
 	}
 
 	FeaturePtr->RenameInput(InFeatureName, TEXT(""));
+	if (NodeType == ERigMapperFeatureType::Output)
+	{
+		// Definition for Outputs has to be updated manually since RigMapperOutputFeature is created separately.
+		if (Definition->Outputs.Contains(NodeName))
+		{
+			Definition->Outputs[NodeName] = TEXT("");
+		}
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::PinConnectionListChanged(UEdGraphPin* Pin)
@@ -313,6 +323,11 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 		return;
 	}
 	if (!Definition.IsValid())
+	{
+		return;
+	}
+	URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph());
+	if (!RigMapperGraph)
 	{
 		return;
 	}
@@ -410,7 +425,6 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 				InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FRigMapperSdkFeature, Input))		// For SDK and Output features
 			{
 				// CHANGING AN INPUT NAME
-				URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph());
 				URigMapperDefinitionEditorGraphNode* LinkedNode = nullptr;
 				TArray<FString> Inputs;
 				FeaturePtr->GetInputs(Inputs);
@@ -421,7 +435,7 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 					if (Inputs.IsValidIndex(InputIndex))
 					{
 						const FString InputName = Inputs[InputIndex];
-						LinkedNode = RigMapperGraph->FindNodeByName(InputName);
+						LinkedNode = RigMapperGraph->FindFeatureNodeByName(InputName);
 						if (LinkedNode)
 						{
 							InputPins[InputIndex]->MakeLinkTo(LinkedNode->GetOutputPin());
@@ -440,6 +454,20 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 
 	if (NodeName != OldName)
 	{
+		bool bDuplicateNodeName = false;
+		if (NodeType == ERigMapperFeatureType::Output || NodeType == ERigMapperFeatureType::NullOutput)
+		{
+			bDuplicateNodeName = RigMapperGraph->FindOutputNodeByName(NodeName) != nullptr;						
+		}
+		else
+		{
+			bDuplicateNodeName = RigMapperGraph->FindFeatureNodeByName(NodeName) != nullptr;
+		}
+		NodeName = FRigMapperUtils::GenerateUniqueFeatureName(Definition, NodeName, NodeType);
+		// Node name must be unique.
+		// TODO: Inform user about the warning.
+		FeaturePtr->Name = NodeName;
+
 		if (NodeType != ERigMapperFeatureType::Output && NodeType != ERigMapperFeatureType::NullOutput) // Output and NullOutput nodes don't have output pins.
 		{
 			// Update inputs of all nodes directly connected to this node.
@@ -483,7 +511,6 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyC
 			}
 		}
 		// Update node map.
-		URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph());
 		RigMapperGraph->UpdateNodeNameInMap(OldName, NodeName, NodeType);
 	}
 		

@@ -90,13 +90,22 @@ TArray<URigMapperDefinitionEditorGraphNode*> URigMapperDefinitionEditorGraph::Ge
 }
 
 // TODO: Add RigMapperDefinition node subclasses
-URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::FindNodeByName(const FString& InNodeName)
+URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::FindFeatureNodeByName(const FString& InNodeName)
 {
 	if (URigMapperDefinitionEditorGraphNode* FoundNode = FeatureNodes.FindRef(InNodeName))
 	{
 		return FoundNode;
 	}
 	if (URigMapperDefinitionEditorGraphNode* FoundNode = InputNodes.FindRef(InNodeName))
+	{
+		return FoundNode;
+	}
+	return nullptr;
+}
+
+URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::FindOutputNodeByName(const FString& InNodeName)
+{
+	if (URigMapperDefinitionEditorGraphNode* FoundNode = OutputNodes.FindRef(InNodeName))
 	{
 		return FoundNode;
 	}
@@ -154,7 +163,10 @@ bool URigMapperDefinitionEditorGraph::UpdateNodeNameInMap(const FString& InOldNa
 
 bool URigMapperDefinitionEditorGraph::RemoveNodeFromMap(const FString& InNodeName, const ERigMapperFeatureType InNodeType)
 {
-	WeakDefinition->DeleteFeature(InNodeName, InNodeType);
+	if (WeakDefinition.IsValid())
+	{
+		WeakDefinition->DeleteFeature(InNodeName, InNodeType);
+	}
 	switch (InNodeType)
 	{
 	case ERigMapperFeatureType::WeightedSum:
@@ -215,6 +227,12 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::ConstructO
 		{
 			LinkGraphNodes(LinkedNode, Node);
 		}
+		else
+		{
+			// Output node is saved without connection.
+			UEdGraphPin* InPin = Node->CreateInputPin();
+			InPin->bHidden = false;
+		}
 
 		return Node;
 	}
@@ -238,6 +256,12 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::ConstructF
 			if (URigMapperDefinitionEditorGraphNode* LinkedNode = ConstructGraphNodesRec(Definition, FeatureInput, false))
 			{
 				LinkGraphNodes(LinkedNode, Node);
+			}
+			else
+			{
+				// Feature node is saved without connected input pin.
+				UEdGraphPin* InPin = Node->CreateInputPin();
+				InPin->bHidden = false;
 			}
 		}
 
@@ -324,7 +348,13 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 	NewNode->NodePosX = InLocation.X;
 	NewNode->NodePosY = InLocation.Y;
 	// Create unique feature (node) name.
-	FString NodeName = FRigMapperUtils::GenerateUniqueFeatureName(WeakDefinition, FromPinName, InNodeType);
+	FString NodeName = TEXT("");
+	if (InNodeType != ERigMapperFeatureType::Input && InNodeType != ERigMapperFeatureType::Output && InNodeType != ERigMapperFeatureType::NullOutput)
+	{
+		// Only feature types can propagate names in chains.
+		NodeName = FromPinName;
+	}
+	NodeName = FRigMapperUtils::GenerateUniqueFeatureName(WeakDefinition, NodeName, InNodeType);
 	if (InNodeType != ERigMapperFeatureType::Input && InNodeType != ERigMapperFeatureType::NullOutput)
 	{
 		UEdGraphPin* InPin = NewNode->CreateInputPin();
@@ -404,6 +434,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 			UEdGraphPin* OutPin = NewNode->GetOutputPin();
 			if (OutPin)
 			{
+				InFromPin->BreakAllPinLinks();
 				OutPin->MakeLinkTo(InFromPin);
 				Cast<URigMapperDefinitionEditorGraphNode>(InFromPin->GetOwningNode())->RelinkFeature(NodeName, InFromPin);
 			}
