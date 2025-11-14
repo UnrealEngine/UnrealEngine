@@ -118,8 +118,7 @@ UMovieSceneMediaSection* UMovieSceneMediaTrack::AddNewSectionOnRow(FFrameNumber 
 
 	NewSection->InitialPlacementOnRow(MediaSections, Time, DurationToUse.FrameNumber.Value, RowIndex);
 
-	MediaSections.Add(NewSection);
-	UpdateSectionTextureIndices();
+	UMovieSceneTrack::AddSection(FSectionParameter(*NewSection));
 
 	return NewSection;
 }

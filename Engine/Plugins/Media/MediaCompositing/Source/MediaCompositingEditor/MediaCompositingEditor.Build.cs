@@ -9,8 +9,11 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetRegistry",
+					"ContentBrowser",
 					"Core",
 					"CoreUObject",
+					"DeveloperSettings",
 					"EditorFramework",
 					"EditorWidgets",
 					"Engine",

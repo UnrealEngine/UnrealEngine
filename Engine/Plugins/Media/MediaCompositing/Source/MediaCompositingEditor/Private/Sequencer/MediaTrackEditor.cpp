@@ -23,8 +23,8 @@
 #include "Misc/QualifiedFrameTime.h"
 #include "LevelSequence.h"
 #include "SequencerSettings.h"
-
 #include "Sequencer/MediaThumbnailSection.h"
+#include "Utils/MovieSceneMediaSectionHelpers.h"
 
 
 #define LOCTEXT_NAMESPACE "FMediaTrackEditor"
@@ -318,6 +318,10 @@ void FMediaTrackEditor::AddNewSection(const FAssetData& AssetData, UMovieSceneMe
 			GetSequencer()->ThrobSectionSelection();
 
 			GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+
+			UE::MediaCompositingEditor::Private::FMovieSceneMediaSectionHelpers::ShowMediaTexturePrompt(
+				Cast<UMovieSceneMediaSection>(NewSection)
+			);
 		}
 	}
 }

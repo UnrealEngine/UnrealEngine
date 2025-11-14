@@ -10,9 +10,7 @@
 #include "Sequencer/MediaTrackEditor.h"
 #include "Sequencer/MediaPlayerPropertyTrackEditor.h"
 
-
 #define LOCTEXT_NAMESPACE "MediaCompositingEditorModule"
-
 
 /**
  * Implements the MediaCompositing module.
