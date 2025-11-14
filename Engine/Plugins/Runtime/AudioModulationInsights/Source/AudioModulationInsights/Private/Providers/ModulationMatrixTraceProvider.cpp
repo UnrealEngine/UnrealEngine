@@ -291,43 +291,43 @@ namespace AudioModulationInsights
 					case RouteId_BusMixRegisterBus:
 					case RouteId_GeneratorRegisterBus:
 					{
-						Messages.RegisterBusMessages.Enqueue(FModulationMatrixRegisterBusMessage{ Context });
+						CacheMessage<FModulationMatrixRegisterBusMessage>(Context, Messages.RegisterBusMessages);
 						break;
 					}
 
 					case RouteId_BusMixActivate:
 					{
-						Messages.BusMixActivateMessages.Enqueue(FBusMixActivateMessage{ Context });
+						CacheMessage<FBusMixActivateMessage>(Context, Messages.BusMixActivateMessages);
 						break;
 					}
 
 					case RouteId_GeneratorActivate:
 					{
-						Messages.GeneratorActivateMessages.Enqueue(FGeneratorActivateMessage{ Context });
+						CacheMessage<FGeneratorActivateMessage>(Context, Messages.GeneratorActivateMessages);
 						break;
 					}
 
 					case RouteId_BusMixUpdate:
 					{
-						Messages.BusMixUpdateMessages.Enqueue(FBusMixUpdateMessage{ Context });
+						CacheMessage<FBusMixUpdateMessage>(Context, Messages.BusMixUpdateMessages);
 						break;
 					}
 
 					case RouteId_GeneratorUpdate:
 					{
-						Messages.GeneratorUpdateMessages.Enqueue(FGeneratorUpdateMessage{ Context });
+						CacheMessage<FGeneratorUpdateMessage>(Context, Messages.GeneratorUpdateMessages);
 						break;
 					}
 
 					case RouteId_BusFinalValuesUpdate:
 					{
-						Messages.BusFinalValuesUpdateMessages.Enqueue(FBusFinalValuesUpdateMessage{ Context });
+						CacheMessage<FBusFinalValuesUpdateMessage>(Context, Messages.BusFinalValuesUpdateMessages);
 						break;
 					}
 
 					case RouteId_Deactivate:
 					{
-						Messages.DeactivateMessages.Enqueue(FModulationMatrixDeactivateMessage{ Context });
+						CacheMessage<FModulationMatrixDeactivateMessage>(Context, Messages.DeactivateMessages);
 						break;
 					}
 
