@@ -1062,6 +1062,11 @@ float ISongMapEvaluator::FractionalBarIncludingCountInToTick(float FractionalBar
 	return GetBarMap().FractionalBarIncludingCountInToTick(FractionalBarIndex);
 }
 
+float ISongMapEvaluator::FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const
+{
+	return GetBarMap().FractionalBeatIncludingCountInToTick(FractionalBeatIndex);
+}
+
 int32 ISongMapEvaluator::TickToBarIncludingCountIn(int32 Tick) const
 {
 	return GetBarMap().TickToBarIncludingCountIn(Tick);

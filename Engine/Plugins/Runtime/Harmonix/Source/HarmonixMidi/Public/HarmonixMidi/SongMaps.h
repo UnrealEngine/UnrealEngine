@@ -135,6 +135,7 @@ public:
 	UE_API int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 	UE_API int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
 	UE_API float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
+	UE_API float FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const;
 	UE_API int32 TickToBarIncludingCountIn(int32 Tick) const;
 	UE_API float TickToFractionalBarIncludingCountIn(float Tick) const;
 	UE_API void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
