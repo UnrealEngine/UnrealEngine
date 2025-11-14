@@ -428,8 +428,10 @@ void UMassRepresentationSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 		AgentSystem->GetOnMassAgentComponentEntityDetaching().AddUObject(this, &UMassRepresentationSubsystem::OnMassAgentComponentEntityDetaching);
 	}
 
-	RetryMovedDistanceSq = FMath::Square(GET_MASSSIMULATION_CONFIG_VALUE(DesiredActorFailedSpawningRetryMoveDistance));
-	RetryTimeInterval = GET_MASSSIMULATION_CONFIG_VALUE(DesiredActorFailedSpawningRetryTimeInterval);
+	const UMassSimulationSettings* SimSettings = GetDefault<UMassSimulationSettings>();
+	check(SimSettings);
+	RetryMovedDistanceSq = FMath::Square(SimSettings->DesiredActorFailedSpawningRetryMoveDistance);
+	RetryTimeInterval = SimSettings->DesiredActorFailedSpawningRetryTimeInterval;
 }
 
 void UMassRepresentationSubsystem::Deinitialize()

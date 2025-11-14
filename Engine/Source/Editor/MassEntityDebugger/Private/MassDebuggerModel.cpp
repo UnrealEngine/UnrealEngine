@@ -45,7 +45,10 @@ namespace UE::Mass::Debugger::Private
 	void MakeDisplayName(const FString& InName, FString& OutDisplayName)
 	{
 		OutDisplayName = InName;
-		if (GET_MASSDEBUGGER_CONFIG_VALUE(bStripMassPrefix) == false)
+
+		const UMassDebuggerSettings* DebuggerSettings = GetDefault<UMassDebuggerSettings>();
+		check(DebuggerSettings);
+		if (DebuggerSettings->bStripMassPrefix == false)
 		{
 			return;
 		}

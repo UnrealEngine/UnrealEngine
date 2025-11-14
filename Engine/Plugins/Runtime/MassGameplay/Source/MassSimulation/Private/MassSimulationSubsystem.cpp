@@ -265,11 +265,13 @@ void UMassSimulationSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds
 	{
 		case EMassProcessingPhase::PrePhysics:
 			{
-				if (UE::Mass::Simulation::bDoEntityCompaction && GET_MASSSIMULATION_CONFIG_VALUE(bEntityCompactionEnabled))
+				const UMassSimulationSettings* SimSettings = GetDefault<UMassSimulationSettings>();
+				check(SimSettings);
+				if (UE::Mass::Simulation::bDoEntityCompaction && SimSettings->bEntityCompactionEnabled)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(DoEntityCompaction);
 					check(EntityManager);
-					EntityManager->DoEntityCompaction(GET_MASSSIMULATION_CONFIG_VALUE(DesiredEntityCompactionTimeSlicePerTick));
+					EntityManager->DoEntityCompaction(SimSettings->DesiredEntityCompactionTimeSlicePerTick);
 				}
 			}
 			break;
@@ -278,7 +280,6 @@ void UMassSimulationSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds
 			break;
 	}
 }
-
 
 #if WITH_EDITOR
 void UMassSimulationSubsystem::OnPieBegin(const bool bIsSimulation)
