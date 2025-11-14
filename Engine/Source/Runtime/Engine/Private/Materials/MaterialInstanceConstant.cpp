@@ -213,22 +213,23 @@ void UMaterialInstanceConstant::UpdateCachedData()
 
 	if (!bLoadedCachedExpressionData)
 	{
+		const bool bUsingNewHLSLGenerator = IsUsingNewHLSLGenerator();
 		TUniquePtr<FMaterialCachedExpressionData> LocalCachedExpressionData;
 
 		// If we have overridden material layers, need to create a local cached expression data
 		// Otherwise we can leave it as null, and use cached data from our parent
 		const FStaticParameterSet& LocalStaticParameters = GetStaticParameters();
-
 		if (LocalStaticParameters.bHasMaterialLayers)
 		{
-			LocalCachedExpressionData = CreateCachedExpressionData();
+			UMaterial* BaseMaterial = GetMaterial();
 
-			if (bHasStaticPermutationResource)
-			{
-				 //If material is already analyzed, grab textures from CachedExpressionData
-				ReferencedDefaultTextures = LocalCachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
-			}
-
+			FMaterialLayersFunctions MaterialLayers;
+			LocalStaticParameters.GetMaterialLayers(MaterialLayers);
+			
+			FMaterialCachedExpressionContext Context;
+			Context.LayerOverrides = &MaterialLayers;
+			LocalCachedExpressionData.Reset(new FMaterialCachedExpressionData());
+			LocalCachedExpressionData->UpdateForExpressions(Context, BaseMaterial->GetExpressions(), GlobalParameter, INDEX_NONE);
 		}
 
 		CachedExpressionData = MoveTemp(LocalCachedExpressionData);
@@ -237,16 +238,7 @@ void UMaterialInstanceConstant::UpdateCachedData()
 			EditorOnlyData->CachedExpressionData = CachedExpressionData->EditorOnlyData;
 		}
 
-		if (!CachedExpressionData && bHasStaticPermutationResource)
-		{
-			// We need the textures. Create a throwaway CachedExpressionData
-			LocalCachedExpressionData = CreateCachedExpressionData();
-			ReferencedDefaultTextures = LocalCachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
-		}
-
-#if WITH_EDITOR
 		FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
-#endif
 	}
 }
 

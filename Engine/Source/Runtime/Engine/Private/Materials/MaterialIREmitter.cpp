@@ -1259,7 +1259,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 	FPreshaderParameter Prototype = MakePrototype<FPreshaderParameter>(Type);
 	Prototype.SourceParameter = SourceParameter;
 	Prototype.Opcode = Opcode;
-	Prototype.TextureIndex = Material->GetDefaultTextureIdx(SourceParameterTexture);
+	Prototype.TextureIndex = Material->GetReferencedTextures().Find(SourceParameterTexture);
 	Prototype.Payload = MoveTemp(Payload);
 	return EmitPrototype(*this, Prototype);
 }

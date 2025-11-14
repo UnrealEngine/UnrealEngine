@@ -1174,6 +1174,11 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 	GetMaterialInheritanceChain(InstanceChain);
 
 	bool bResult = false;
+	if (EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides))
+	{
+		bResult = InstanceChain.GetCachedExpressionData().GetParameterValue(Type, ParameterInfo, OutResult);
+	}
+
 	const bool bCheckInstanceOverrides = EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckInstanceOverrides);
 	FMemoryImageMaterialParameterInfo CurrentParameterInfo = ParameterInfo;
 	bool bHasValidParameter = true;
@@ -1203,12 +1208,6 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 
 		bHasValidParameter = CurrentParameterInfo.RemapLayerIndex(MakeArrayView(Instance->GetCachedInstanceData().ParentLayerIndexRemap), CurrentParameterInfo);
 		ParentIndex++;
-	}
-
-	// Look through the default values if we have not found an override
-	if (!bResult && EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides))
-	{
-		bResult = InstanceChain.GetCachedExpressionData().GetParameterValue(Type, ParameterInfo, OutResult);
 	}
 
 	return bResult;
@@ -1312,9 +1311,67 @@ int32 UMaterialInstance::GetBlendablePriority(const UMaterial* Base) const
 	}
 }
 
-void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices, bool bIncludeTextureCollections, bool bAllowOverrides) const
+void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices, bool bIncludeTextureCollections) const
 {
-	Super::GetTextureExpressionValues(MaterialResource, OutTextures, OutIndices, bIncludeTextureCollections, bAllowOverrides);
+	check(MaterialResource);
+	const FUniformExpressionSet& UniformExpressions = MaterialResource->GetUniformExpressions();
+
+	if (OutIndices) // Try to prevent resizing since this would be expensive.
+	{
+		uint32 NumTextures = 0u;
+		for (uint32 TypeIndex = 0u; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+		{
+			NumTextures += UniformExpressions.GetNumTextures((EMaterialTextureParameterType)TypeIndex);
+		}
+		OutIndices->Empty(NumTextures);
+	}
+
+	for(int32 TypeIndex = 0;TypeIndex < NumMaterialTextureParameterTypes;TypeIndex++)
+	{
+		// Iterate over each of the material's texture expressions.
+		for(int32 TextureIndex = 0; TextureIndex < UniformExpressions.GetNumTextures((EMaterialTextureParameterType)TypeIndex); TextureIndex++)
+		{
+			// Evaluate the expression in terms of this material instance.
+			UTexture* Texture = NULL;
+			UniformExpressions.GetGameThreadTextureValue((EMaterialTextureParameterType)TypeIndex, TextureIndex, this,*MaterialResource,Texture, true);
+			
+			if (Texture)
+			{
+				const int32 InsertIndex = OutTextures.AddUnique(Texture);
+				if (OutIndices)
+				{
+					const FMaterialTextureParameterInfo& Parameter = UniformExpressions.GetTextureParameter((EMaterialTextureParameterType)TypeIndex, TextureIndex);
+					if (InsertIndex >= OutIndices->Num())
+					{
+						OutIndices->AddDefaulted(InsertIndex - OutIndices->Num() + 1);
+					}
+					(*OutIndices)[InsertIndex].Add(Parameter.TextureIndex);
+				}
+			}
+		}
+	}
+
+	if (bIncludeTextureCollections)
+	{
+		checkf(OutIndices == nullptr, TEXT("Texture Collections don't work with Texture Indices."));
+
+		for (int32 TextureCollectionIndex = 0; TextureCollectionIndex < UniformExpressions.GetNumTextureCollections(); TextureCollectionIndex++)
+		{
+			UTextureCollection* TextureCollection = nullptr;
+			UniformExpressions.GetGameThreadTextureCollectionValue(TextureCollectionIndex, this, *MaterialResource, TextureCollection);
+
+			if (TextureCollection)
+			{
+				for (UTexture* Texture : TextureCollection->Textures)
+				{
+					if (Texture)
+					{
+						OutTextures.AddUnique(Texture);
+					}
+				}
+			}
+		}
+	}
 
 #if WITH_EDITOR
 	for (int32 i = 0; i < TransientTextureParameterOverrides.Num(); ++i)
@@ -1349,8 +1406,33 @@ void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptiona
 	// Do not care if we're running dedicated server
 	if (!FPlatformProperties::IsServerOnly())
 	{
-		const FInt32Range QualityLevelRange = BuildQualityLevelRange(InSpecificQualityLevel);
-		const FInt32Range ShaderPlatformRange = BuildShaderPlatformRange(InSpecificShaderPlatform);
+		FInt32Range QualityLevelRange(0, EMaterialQualityLevel::Num - 1);
+		if (InSpecificQualityLevel.IsSet())
+		{
+			EMaterialQualityLevel::Type QualityLevel = InSpecificQualityLevel.GetValue();
+			ensure(QualityLevel != EMaterialQualityLevel::Num);
+			if (QualityLevel == EMaterialQualityLevel::Num)
+			{
+				QualityLevel = GetCurrentMaterialQualityLevelChecked();
+			}
+			QualityLevelRange = FInt32Range(QualityLevel, QualityLevel);
+		}
+
+#if WITH_EDITOR
+		FInt32Range ShaderPlatformRange(0, EShaderPlatform::SP_NumPlatforms - 1);
+		if (InSpecificShaderPlatform.IsSet())
+		{
+			EShaderPlatform ShaderPlatform = InSpecificShaderPlatform.GetValue();
+			ensure(ShaderPlatform != EShaderPlatform::SP_NumPlatforms);
+			if (ShaderPlatform == EShaderPlatform::SP_NumPlatforms)
+			{
+				ShaderPlatform = GetMaxShaderPlatformChecked();
+			}
+			ShaderPlatformRange = FInt32Range(ShaderPlatform, ShaderPlatform);
+		}
+#else
+		FInt32Range ShaderPlatformRange(GMaxRHIShaderPlatform, GMaxRHIShaderPlatform);
+#endif
 
 		const UMaterial* BaseMaterial = GetMaterial();
 		const UMaterialInstance* MaterialInstanceToUse = this;
@@ -1366,13 +1448,28 @@ void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptiona
 			// Use the uniform expressions from the lowest material instance with static parameters in the chain, if one exists
 			const UMaterialInterface* MaterialToUse = (MaterialInstanceToUse && MaterialInstanceToUse->bHasStaticPermutationResource) ? (const UMaterialInterface*)MaterialInstanceToUse : (const UMaterialInterface*)BaseMaterial;
 
-			TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources = GetMaterialResources(MaterialToUse, QualityLevelRange, ShaderPlatformRange);
-
-			for (const FMaterialResource* CurrentResource : MatchedResources)
+			TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources;
+			// Parse all relevant quality and feature levels.
+			for (int32 QualityLevelIndex = QualityLevelRange.GetLowerBoundValue(); QualityLevelIndex <= QualityLevelRange.GetUpperBoundValue(); ++QualityLevelIndex)
 			{
-				constexpr bool bIncludeTextureCollections = true;
-				constexpr bool bAllowOverrides = true;
-				GetTextureExpressionValues(CurrentResource, OutTextures, nullptr, bIncludeTextureCollections, bAllowOverrides);
+				for (int32 ShaderPlatformIndex = ShaderPlatformRange.GetLowerBoundValue(); ShaderPlatformIndex <= ShaderPlatformRange.GetUpperBoundValue(); ++ShaderPlatformIndex)
+				{
+					if (!FDataDrivenShaderPlatformInfo::IsValid((EShaderPlatform)ShaderPlatformIndex))
+					{
+						continue;
+					}
+
+					const FMaterialResource* MaterialResource = MaterialToUse->GetMaterialResource((EShaderPlatform)ShaderPlatformIndex, (EMaterialQualityLevel::Type)QualityLevelIndex);
+					if (MaterialResource)
+					{
+						MatchedResources.AddUnique(MaterialResource);
+					}
+				}
+			}
+
+			for (const FMaterialResource* MaterialResource : MatchedResources)
+			{
+				GetTextureExpressionValues(MaterialResource, OutTextures, nullptr, true);
 			}
 		}
 		else
@@ -1440,10 +1537,7 @@ void UMaterialInstance::LogMaterialsAndTextures(FOutputDevice& Ar, int32 Indent)
 				if (MaterialResource->HasValidGameThreadShaderMap())
 				{
 					TArray<UTexture*> Textures;
-					constexpr bool bIncludeTextureCollections = false;
-					constexpr bool bAllowOverrides = true;
-					GetTextureExpressionValues(MaterialResource, Textures, nullptr, bIncludeTextureCollections, bAllowOverrides);
-
+					GetTextureExpressionValues(MaterialResource, Textures);
 					for (UTexture* Texture : Textures)
 					{
 						if (Texture)
@@ -1591,9 +1685,7 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 			const FMaterialResource* CurrentResource = FindMaterialResource(MaterialInstanceToUse->StaticPermutationMaterialResources, InShaderPlatform, QualityLevel, true);
 			if (CurrentResource)
 			{
-				constexpr bool bIncludeTextureCollections = false;
-				constexpr bool bAllowOverrides = true;
-				GetTextureExpressionValues(CurrentResource, OutTextures, &OutIndices, bIncludeTextureCollections, bAllowOverrides);
+				GetTextureExpressionValues(CurrentResource, OutTextures, &OutIndices);
 			}
 		}
 		else // Use the uniform expressions from the base material
@@ -1604,9 +1696,7 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 				const FMaterialResource* MaterialResource = Material->GetMaterialResource(InShaderPlatform, QualityLevel);
 				if( MaterialResource )
 				{
-					constexpr bool bIncludeTextureCollections = false;
-					constexpr bool bAllowOverrides = true;
-					GetTextureExpressionValues(MaterialResource, OutTextures, &OutIndices, bIncludeTextureCollections, bAllowOverrides);
+					GetTextureExpressionValues(MaterialResource, OutTextures, &OutIndices);
 				}
 			}
 			else // If the material instance has no material, use the default material.
@@ -3185,11 +3275,6 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 #endif
 
 #if WITH_EDITOR
-	if (Ar.IsSaving() && Ar.IsCooking())
-	{
-		constexpr bool bKeepProjectPrivateTextures = false;
-		RemoveUnusedDefaultTextures(bKeepProjectPrivateTextures);
-	}
 	// Do not serialize the overrides
 	ResetAllTextureParameterOverrides();
 #endif
@@ -3402,25 +3487,6 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 	{
 		ValidateTextureOverrides(GMaxRHIShaderPlatform);
 	}
-
-#if WITH_EDITOR
-	// Undo textures removal for Multi Platform Cook
-	if (Ar.IsSaving() && Ar.IsCooking())
-	{
-		if (ReferencedDefaultTextures.Num() > 0)
-		{
-			if (CachedExpressionData)
-			{
-				ReferencedDefaultTextures = CachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
-			}
-			else
-			{
-				TUniquePtr<FMaterialCachedExpressionData> LocalCachedExpressionData = CreateCachedExpressionData();
-				ReferencedDefaultTextures = LocalCachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
-			}
-		}
-	}
-#endif
 }
 
 void UMaterialInstance::PostDuplicate(bool bDuplicateForPIE)
@@ -3592,11 +3658,14 @@ void UMaterialInstance::PostLoad()
 		}
 	}
 
-	for (UObject* Texture : ReferencedDefaultTextures)
+	if (CachedExpressionData != nullptr)
 	{
-		if (Texture)
+		for (UObject* Texture : CachedExpressionData->ReferencedTextures)
 		{
-			Texture->ConditionalPostLoad();
+			if (Texture)
+			{
+				Texture->ConditionalPostLoad();
+			}
 		}
 	}
 
@@ -4606,7 +4675,7 @@ TSoftObjectPtr<UObject> UMaterialInstance::GetEnumerationObject(int32 Index) con
 
 void UMaterialInstance::GetReferencedTexturesAndOverrides(TSet<const UTexture*>& InOutTextures) const
 {
-	for (UObject* UsedObject : GetDefaultTextures())
+	for (UObject* UsedObject : GetCachedExpressionData().ReferencedTextures)
 	{
 		if (const UTexture* UsedTexture = Cast<UTexture>(UsedObject))
 		{
@@ -4632,23 +4701,6 @@ void UMaterialInstance::GetReferencedTexturesAndOverrides(TSet<const UTexture*>&
 void UMaterialInstance::UpdateCachedData()
 {
 	// Overridden for MIC/MID
-}
-
-TUniquePtr<FMaterialCachedExpressionData> UMaterialInstance::CreateCachedExpressionData() const
-{
-	TUniquePtr<FMaterialCachedExpressionData> LocalCachedExpressionData;
-	const UMaterial* BaseMaterial = GetMaterial();
-
-	const FStaticParameterSet& LocalStaticParameters = GetStaticParameters();
-	FMaterialLayersFunctions MaterialLayers;
-	LocalStaticParameters.GetMaterialLayers(MaterialLayers);
-
-	FMaterialCachedExpressionContext Context;
-	Context.LayerOverrides = &MaterialLayers;
-	LocalCachedExpressionData.Reset(new FMaterialCachedExpressionData());
-	LocalCachedExpressionData->UpdateForExpressions(Context, BaseMaterial->GetExpressions(), GlobalParameter, INDEX_NONE);
-
-	return MoveTemp(LocalCachedExpressionData);
 }
 
 void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewParameters, FMaterialUpdateContext* MaterialUpdateContext)
@@ -5357,44 +5409,6 @@ int32 UMaterialInstance::CompilePropertyEx( class FMaterialCompiler* Compiler, c
 	return Parent ? Parent->CompilePropertyEx(Compiler, AttributeID) : INDEX_NONE;
 }
 
-void UMaterialInstance::GetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures)
-{
-	OutTextures.Empty();
-
-	const UMaterial* BaseMaterial = GetMaterial();
-	if (BaseMaterial && !BaseMaterial->IsDefaultMaterial())
-	{
-		const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
-		TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources = GetCookedCacheMaterialResources();
-
-		for (const FMaterialResource* CurrentResource : MatchedResources)
-		{
-			const FUniformExpressionSet& CurrentSet = CurrentResource->GetUniformExpressions();
-
-			for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
-			{
-				for (int32 TextureIndex = 0; TextureIndex < CurrentSet.GetNumTextures((EMaterialTextureParameterType)TypeIndex); ++TextureIndex)
-				{
-					const FMaterialTextureParameterInfo& Parameter = CurrentSet.GetTextureParameter((EMaterialTextureParameterType)TypeIndex, TextureIndex);
-					FMaterialParameterMetadata SourceValue;
-					bool bIsOverriden = false;
-
-					// Do not add overriden default textures
-					for (int32 ParamTypeIdx = (int32)EMaterialParameterType::Texture; (ParamTypeIdx <= (int32)EMaterialParameterType::SparseVolumeTexture) && !bIsOverriden; ++ParamTypeIdx)
-					{
-						bIsOverriden |= GetParameterValue((EMaterialParameterType)ParamTypeIdx, Parameter.ParameterInfo, SourceValue, EMaterialGetParameterValueFlags::CheckInstanceOverrides);
-					}
-
-					if (!bIsOverriden)
-					{
-						OutTextures.AddUnique(UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures[Parameter.TextureIndex]);
-					}
-				}
-			}
-		}
-	}
-}
-
 const FStaticParameterSetEditorOnlyData& UMaterialInstance::GetEditorOnlyStaticParameters() const
 {
 	const UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
@@ -5649,25 +5663,6 @@ void UMaterialInstance::DumpDebugInfo(FOutputDevice& OutputDevice) const
 			UE_LOG(LogConsoleResponse, Display, TEXT("    This MIC does not have static permulations, and is therefore is just a version of the parent."));
 		}
 	}
-}
-
-TObjectPtr<UObject> UMaterialInstance::GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard)
-{
-	// We also look through the Parents in case there's a texture that has been forced to 
-	// remain inside the parent because it is Project Private (PKG_NotExternallyReferenceable)
-
-	if (ReferencedDefaultTextures.IsValidIndex(InIdx) && ReferencedDefaultTextures[InIdx] != nullptr)
-	{
-		return ReferencedDefaultTextures[InIdx];
-	}
-
-	if (Parent && !RecursionGuard.Contains(this))
-	{
-		RecursionGuard.Set(this);
-		return Parent->GetDefaultTextureAtIdx(InIdx, RecursionGuard);
-	}
-
-	return nullptr;
 }
 
 void UMaterialInstance::SaveShaderStableKeys(const class ITargetPlatform* TP)

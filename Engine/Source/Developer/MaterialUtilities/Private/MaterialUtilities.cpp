@@ -472,7 +472,7 @@ public:
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 		Material = InMaterialInterface->GetMaterial();
-		ReferencedTextures = InMaterialInterface->GetDefaultTextures();
+		ReferencedTextures = InMaterialInterface->GetReferencedTextures();
 		FPlatformMisc::CreateGuid(Id);
 
 		FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
@@ -538,27 +538,6 @@ public:
 	{
 		return ReferencedTextures;
 	}
-
-	virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const override
-	{
-		return ReferencedTextures;
-	}
-
-	virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const override
-	{
-		return ReferencedTextures.Find(InTexture);
-	}
-
-	virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 InIdx) const override
-	{
-		if (!ensureAlwaysMsgf(ReferencedTextures.IsValidIndex(InIdx), TEXT("Invalid texture Idx %d requested from Array with %d Elements."), InIdx, ReferencedTextures.Num()))
-		{
-			return nullptr;
-		}
-
-		return ReferencedTextures[InIdx];
-	}
-
 
 	////////////////
 	// FMaterialRenderProxy interface.

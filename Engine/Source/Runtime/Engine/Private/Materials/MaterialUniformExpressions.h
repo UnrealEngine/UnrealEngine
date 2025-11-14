@@ -450,7 +450,22 @@ private:
 template<typename TextureType>
 static TextureType* GetIndexedTexture(const FMaterial& Material, int32 TextureIndex)
 {
-	UObject* IndexedTexture = Material.GetMatDefaultTextureAtIdx(TextureIndex);
+	UObject* IndexedTexture = nullptr;
+	const TArrayView<const TObjectPtr<UObject>> ReferencedTextures = Material.GetReferencedTextures();
+	if (ReferencedTextures.IsValidIndex(TextureIndex))
+	{
+		IndexedTexture = ReferencedTextures[TextureIndex];
+	}
+
+	if (IndexedTexture == nullptr)
+	{
+		static bool bWarnedOnce = false;
+		if (!bWarnedOnce)
+		{
+			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *Material.GetFriendlyName(), TextureIndex, ReferencedTextures.Num());
+			bWarnedOnce = true;
+		}
+	}
 
 	// Can return nullptr if TextureType doesn't match type of indexed texture
 	return Cast<TextureType>(IndexedTexture);

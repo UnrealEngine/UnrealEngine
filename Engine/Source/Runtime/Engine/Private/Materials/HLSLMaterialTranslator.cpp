@@ -7625,7 +7625,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		const FMaterialUniformExpressionTexture* TextureExpression = Expression ? Expression->GetTextureUniformExpression() : nullptr;
 		if (ensure(TextureExpression))
 		{
-			Texture = Cast<UTexture>(Material->GetMatDefaultTextureAtIdx(TextureExpression->GetTextureIndex()));
+			Texture = Cast<UTexture>(Material->GetReferencedTextures()[TextureExpression->GetTextureIndex()]);
 		}
 	}
 
@@ -8901,13 +8901,13 @@ int32 FHLSLMaterialTranslator::Switch(int32 SwitchValueInput, int32 DefaultInput
 int32 FHLSLMaterialTranslator::Texture(UTexture* InTexture, int32& TextureReferenceIndex, EMaterialSamplerType SamplerType, ESamplerSourceMode SamplerSource, ETextureMipValueMode MipValueMode)
 {
 	EMaterialValueType ShaderType = InTexture->GetMaterialType();
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(InTexture);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(InTexture);
 
 #if DO_CHECK
 	// UE-3518: Additional pre-assert logging to help determine the cause of this failure.
 	if (TextureReferenceIndex == INDEX_NONE)
 	{
-		const TArray<TObjectPtr<UObject>>& ReferencedTextures = Material->GetMatDefaultTextures();
+		const auto ReferencedTextures = Material->GetReferencedTextures();
 		UE_LOG(LogMaterial, Error, TEXT("Compiler->Texture() failed to find texture '%s' in referenced list of size '%i':"), *InTexture->GetName(), ReferencedTextures.Num());
 		for (int32 i = 0; i < ReferencedTextures.Num(); ++i)
 		{
@@ -8940,7 +8940,7 @@ int32 FHLSLMaterialTranslator::TextureParameter(FName ParameterName, UTexture* I
 	}
 
 	EMaterialValueType ShaderType = DefaultValue->GetMaterialType();
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(DefaultValue);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(DefaultValue);
 	if (TextureReferenceIndex == INDEX_NONE)
 	{
 		FString TextureName;
@@ -9051,7 +9051,7 @@ int32 FHLSLMaterialTranslator::VirtualTexture(URuntimeVirtualTexture* InTexture,
 		return INDEX_NONE;
 	}
 
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(InTexture);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(InTexture);
 	checkf(TextureReferenceIndex != INDEX_NONE, TEXT("Material expression called Compiler->VirtualTexture() without implementing UMaterialExpression::GetReferencedTexture properly"));
 
 	FAddUniformExpressionScope Scope(this);
@@ -9074,7 +9074,7 @@ int32 FHLSLMaterialTranslator::VirtualTextureParameter(FName ParameterName, URun
 		DefaultValue = Meta.Value.RuntimeVirtualTexture;
 	}
 
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(DefaultValue);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(DefaultValue);
 	checkf(TextureReferenceIndex != INDEX_NONE, TEXT("Material expression called Compiler->VirtualTexture() without implementing UMaterialExpression::GetReferencedTexture properly"));
 
 	FMaterialParameterInfo ParameterInfo = GetParameterAssociationInfo();
@@ -9219,7 +9219,7 @@ int32 FHLSLMaterialTranslator::ExternalTexture(UTexture* InTexture, int32& Textu
 		return NonPixelShaderExpressionError();
 	}
 
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(InTexture);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(InTexture);
 	checkf(TextureReferenceIndex != INDEX_NONE, TEXT("Material expression called Compiler->ExternalTexture() without implementing UMaterialExpression::GetReferencedTexture properly"));
 
 	FAddUniformExpressionScope Scope(this);
@@ -9235,7 +9235,7 @@ int32 FHLSLMaterialTranslator::ExternalTextureParameter(FName ParameterName, UTe
 		return NonPixelShaderExpressionError();
 	}
 
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(DefaultValue);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(DefaultValue);
 	checkf(TextureReferenceIndex != INDEX_NONE, TEXT("Material expression called Compiler->ExternalTextureParameter() without implementing UMaterialExpression::GetReferencedTexture properly"));
 	FAddUniformExpressionScope Scope(this);
 	return AddUniformExpression(Scope, new FMaterialUniformExpressionExternalTextureParameter(ParameterName, TextureReferenceIndex), MCT_TextureExternal, TEXT(""));
@@ -9264,7 +9264,7 @@ int32 FHLSLMaterialTranslator::ExternalTextureCoordinateOffset(const FGuid& Exte
 
 UObject* FHLSLMaterialTranslator::GetReferencedTexture(int32 Index)
 {
-	return Material->GetMatDefaultTextureAtIdx(Index);
+	return Material->GetReferencedTextures()[Index];
 }
 
 UTextureCollection* FHLSLMaterialTranslator::GetReferencedTextureCollection(int32 Index)
@@ -17356,7 +17356,7 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 
 int32 FHLSLMaterialTranslator::SparseVolumeTexture(USparseVolumeTexture* Texture, int32& TextureReferenceIndex, EMaterialSamplerType SamplerType)
 {
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(Texture);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(Texture);
 	checkf(TextureReferenceIndex != INDEX_NONE, TEXT("Material expression called Compiler->SparseVolumeTexture() without implementing UMaterialExpression::GetReferencedTexture properly"));
 
 	FAddUniformExpressionScope Scope(this);
@@ -17374,7 +17374,7 @@ int32 FHLSLMaterialTranslator::SparseVolumeTextureParameter(FName ParameterName,
 		DefaultTexture = Meta.Value.SparseVolumeTexture;
 	}
 
-	TextureReferenceIndex = Material->GetMatDefaultTextureIdx(DefaultTexture);
+	TextureReferenceIndex = Material->GetReferencedTextures().Find(DefaultTexture);
 	checkf(TextureReferenceIndex != INDEX_NONE, TEXT("Material expression called Compiler->SparseVolumeTextureParameter() without implementing UMaterialExpression::GetReferencedTexture properly"));
 
 	FMaterialParameterInfo ParameterInfo = GetParameterAssociationInfo();
@@ -17442,7 +17442,7 @@ int32 FHLSLMaterialTranslator::SparseVolumeTextureSamplePageTable(int32 SparseVo
 	int32 SVTReferenceIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::SparseVolume].Find(TextureUniformExpression);
 	check(UniformTextureExpressions[(uint32)EMaterialTextureParameterType::SparseVolume].IsValidIndex(SVTReferenceIndex));
 
-	const USparseVolumeTexture* SVTexture = Cast<USparseVolumeTexture>(Material->GetMatDefaultTextureAtIdx(TextureUniformExpression->GetTextureIndex()));
+	const USparseVolumeTexture* SVTexture = Cast<USparseVolumeTexture>(Material->GetReferencedTextures()[TextureUniformExpression->GetTextureIndex()]);
 
 	// StaticAddress mode at time of compile
 	// Similar to VirtualTextures, this may not be 100% correct, if SamplerSource is set to 'SSM_FromTextureAsset', as texture parameter may change the address mode in a derived instance
