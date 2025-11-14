@@ -11,7 +11,9 @@
 #include "Net/NetworkMetricsDatabase.h"
 #endif
 #include "HAL/IConsoleManager.h"
+#include "Iris/IrisConfig.h"
 #include "Math/RandomStream.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
@@ -1174,7 +1176,37 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+#if UE_SUPPORT_PARALLEL_IRIS
+	void LockNetDriverStats(const bool bWriteLock)
+	{
+		if (bWriteLock)
+		{
+			NetDriverStatsMutex.WriteLock();
+		}
+		else
+		{
+			NetDriverStatsMutex.ReadLock();
+		}
+	}
+
+	void UnlockNetDriverStats(const bool bWriteLock)
+	{
+		if (bWriteLock)
+		{
+			NetDriverStatsMutex.WriteUnlock();
+		}
+		else
+		{
+			NetDriverStatsMutex.ReadUnlock();
+		}
+	}
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
 private:
+#if UE_SUPPORT_PARALLEL_IRIS
+	/** Used by NetConnection to protect the public stats variables */
+	FTransactionallySafeRWLock NetDriverStatsMutex;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 	/** Accumulated delta time since the creation of the NetDriver */
 	double ElapsedTime;

@@ -2531,9 +2531,11 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 
 		OutBytes += PacketBytes;
 		OutTotalBytes += PacketBytes;
+		UE_IRIS_PARALLEL_EXPR(Driver->LockNetDriverStats(true));
 		Driver->OutBytes += PacketBytes;
 		Driver->OutTotalBytes += PacketBytes;
 		GNetOutBytes += PacketBytes;
+		UE_IRIS_PARALLEL_EXPR(Driver->UnlockNetDriverStats(true));
 
 		AnalyticsVars.OutAckOnlyCount += (NumAckBits > 0 && NumBunchBits == 0);
 
@@ -4434,9 +4436,11 @@ int32 UNetConnection::SendRawBunch(FOutBunch& Bunch, bool InAllowMerge, const FN
 	ValidateSendBuffer();
 	check(!Bunch.ReceivedAck);
 	check(!Bunch.IsError());
+	UE_IRIS_PARALLEL_EXPR(Driver->LockNetDriverStats(true));
 	Driver->OutBunches++;
 	Driver->OutTotalBunches++;
 	Driver->OutTotalReliableBunches += Bunch.bReliable ? 1 : 0;
+	UE_IRIS_PARALLEL_EXPR(Driver->UnlockNetDriverStats(true));
 
 	// Build header.
 	SendBunchHeader.Reset();
@@ -4544,7 +4548,9 @@ int32 UNetConnection::SendRawBunch(FOutBunch& Bunch, bool InAllowMerge, const FN
 
 	if (Bunch.bHasPackageMapExports)
 	{
+		UE_IRIS_PARALLEL_EXPR(Driver->LockNetDriverStats(true));
 		Driver->NetGUIDOutBytes += (SendBunchHeader.GetNumBits() + Bunch.GetNumBits()) >> 3;
+		UE_IRIS_PARALLEL_EXPR(Driver->UnlockNetDriverStats(true));
 	}
 
 	if (bAutoFlush)

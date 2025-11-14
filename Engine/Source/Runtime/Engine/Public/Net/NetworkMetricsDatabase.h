@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
+#include "Iris/IrisConfig.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "NetworkMetricsDatabase.generated.h"
 
 #define UE_API ENGINE_API
@@ -100,6 +103,9 @@ private:
 
 	// Map of listeners to metrics registered with them. A listener may have an entry with an empty set if it has no metrics but some mutators registered. */
 	TMap<TWeakObjectPtr<UNetworkMetricsBaseListener>, TSet<FNameAndType>> ListenersToMetrics;
+#if UE_SUPPORT_PARALLEL_IRIS
+	mutable FTransactionallySafeRWLock NetworkMetricLock;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 };
 
 /** 
