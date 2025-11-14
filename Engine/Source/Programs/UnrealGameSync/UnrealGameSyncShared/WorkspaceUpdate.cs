@@ -115,9 +115,11 @@ namespace UnrealGameSync
 		public string SnapshotNamespace { get; set; } = "";
 
 		// May be updated during sync
+#pragma warning disable CA2227 // Collection properties should be read only
 		public ConfigFile? ProjectConfigFile { get; set; }
 		public IReadOnlyList<string>? ProjectStreamFilter { get; set; }
 		public ISet<string> BaseContentPaths { get; set; } = new HashSet<string>();
+#pragma warning restore CA2227
 
 		public WorkspaceUpdateContext(int changeNumber, WorkspaceUpdateOptions options, BuildConfig editorConfig, string[]? syncFilter, List<ConfigObject> userBuildSteps, HashSet<Guid>? customBuildSteps)
 		{

@@ -8,7 +8,6 @@ using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
-using UnrealGameSyncCmd.Utils;
 
 namespace UnrealGameSyncCmd.Commands
 {
@@ -31,7 +30,6 @@ namespace UnrealGameSyncCmd.Commands
 			ChangesCommandOptions options = new ChangesCommandOptions();
 			context.Arguments!.ApplyTo(options);
 			context.Arguments!.CheckAllArgumentsUsed(logger);
-
 
 			List<ChangesRecord> changes = await perforceClient.GetChangesAsync(EpicGames.Perforce.ChangesOptions.None, options.Count, ChangeStatus.Submitted, $"//{settings.ClientName}/...");
 			foreach (IEnumerable<ChangesRecord> changesBatch in changes.Batch(10))

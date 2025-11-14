@@ -6,8 +6,6 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealGameSync;
-using UnrealGameSyncCmd.Utils;
 
 namespace UnrealGameSyncCmd.Commands
 {

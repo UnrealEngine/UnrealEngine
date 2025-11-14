@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 using EpicGames.Core;
 using EpicGames.OIDC;
 using UnrealGameSync;
-using UnrealGameSyncCmd.Utils;
 
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 

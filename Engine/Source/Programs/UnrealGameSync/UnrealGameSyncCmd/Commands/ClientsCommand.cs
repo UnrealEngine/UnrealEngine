@@ -21,7 +21,7 @@ namespace UnrealGameSyncCmd.Commands
 		{
 			ILogger logger = context.Logger!;
 			IPerforceConnection perforceClient = context.PerforceClient!;
-			ClientsCommandOptions options = context.Arguments!.ApplyTo<ClientsCommandOptions>(logger);
+			ClientsCommandOptions _ = context.Arguments!.ApplyTo<ClientsCommandOptions>(logger);
 			context.Arguments.CheckAllArgumentsUsed();
 
 			InfoRecord info = await perforceClient.GetInfoAsync(InfoOptions.ShortOutput);

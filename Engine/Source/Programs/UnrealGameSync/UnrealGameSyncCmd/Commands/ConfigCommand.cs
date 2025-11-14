@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging;
 
 using UnrealGameSync;
 using UnrealGameSyncCmd.Options;
-using UnrealGameSyncCmd.Utils;
 
 namespace UnrealGameSyncCmd.Commands
 {

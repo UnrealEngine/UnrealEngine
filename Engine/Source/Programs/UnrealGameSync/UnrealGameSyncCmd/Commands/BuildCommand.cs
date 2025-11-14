@@ -12,7 +12,6 @@ using EpicGames.Perforce;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
-using UnrealGameSyncCmd.Utils;
 
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 

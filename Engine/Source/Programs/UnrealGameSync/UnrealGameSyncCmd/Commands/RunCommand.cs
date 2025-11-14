@@ -3,11 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
 using UnrealGameSyncCmd.Utils;
@@ -26,9 +23,7 @@ namespace UnrealGameSyncCmd.Commands
 		private static void ExecuteInternal(CommandContext context)
 		{
 			ILogger logger = context.Logger!;
-			IPerforceConnection perforceClient = context.PerforceClient!;
 			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
-			WorkspaceStateWrapper state = context.WorkspaceState!;
 			ProjectInfo projectInfo = context.ProjectInfo!;
 			ConfigFile projectConfig = context.ProjectConfig!;
 
