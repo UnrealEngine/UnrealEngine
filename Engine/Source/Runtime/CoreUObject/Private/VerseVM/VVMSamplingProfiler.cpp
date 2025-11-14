@@ -21,7 +21,6 @@ namespace Verse
 
 class AUTORTFM_DISABLE FVerseChannel : public UE::Trace::FChannel
 {
-#if UE_TRACE_MINIMAL_ENABLED
 public:
 	virtual bool OnToggle(bool bRequestedState, const TCHAR** OutReason) override
 	{
@@ -65,7 +64,6 @@ public:
 			Sampler->Stop();
 		}
 	}
-#endif // UE_TRACE_MINIMAL_ENABLED
 };
 
 UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(VerseChannel, FVerseChannel, "Verse sampling profiler", false);
