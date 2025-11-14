@@ -2425,7 +2425,7 @@ public:
 	bool bFactorInStackCount;
 
 	/** return the stacking type defined from the data asset */
-	EGameplayEffectStackingType GetStackingType() const;
+	UE_API EGameplayEffectStackingType GetStackingType() const;
 
 #if WITH_EDITOR
 	/** Set stacking type */
