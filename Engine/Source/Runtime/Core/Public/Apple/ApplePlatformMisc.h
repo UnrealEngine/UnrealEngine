@@ -71,6 +71,7 @@ struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 	}
 
 	static void LocalPrint(const TCHAR* Message);
+	static bool IsLocalPrintThreadSafe() { return true; }
 	static const TCHAR* GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error);
 	static uint32 GetLastError();
 	static int32 NumberOfCores();
