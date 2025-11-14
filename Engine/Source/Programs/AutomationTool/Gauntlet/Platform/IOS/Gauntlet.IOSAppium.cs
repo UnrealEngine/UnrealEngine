@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using AutomationTool;
 using Newtonsoft.Json;
+using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Enums;
 using OpenQA.Selenium.Appium.iOS;
 using OpenQA.Selenium.Appium.Service;
+using OpenQA.Selenium.Support.UI;
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using System.Threading;
 using static AutomationTool.CommandUtils;
 
 namespace Gauntlet
@@ -37,23 +41,23 @@ namespace Gauntlet
 	/// From there appium will automatically accept/dismiss any system prompts it encounters.
 	/// </summary>
 	public class AppiumContainer : IDisposable
-    {
-        class Config
-        {
-            /// <summary>
-            /// Name of the automation driver to use. Defaults to XCUITest if not specified
-            /// </summary>
-            public string AutomationName { get; set; } = "xcuitest";
+	{
+		class Config
+		{
+			/// <summary>
+			/// Name of the automation driver to use. Defaults to XCUITest if not specified
+			/// </summary>
+			public string AutomationName { get; set; } = "xcuitest";
 
-            /// <summary>
-            /// Your company's apple developer team ID
-            /// </summary>
-            public string OrgId { get; set; }
+			/// <summary>
+			/// Your company's apple developer team ID
+			/// </summary>
+			public string OrgId { get; set; }
 
-            /// <summary>
-            /// Identity of your signing cert. Usually just 'Apple Development'
-            /// </summary>
-            public string SigningId { get; set; }
+			/// <summary>
+			/// Identity of your signing cert. Usually just 'Apple Development'
+			/// </summary>
+			public string SigningId { get; set; }
 
 			/// <summary>
 			/// Path to a precompiled WebDriverAgentRunner app
@@ -77,120 +81,120 @@ namespace Gauntlet
 			/// </summary>
 			public string AppiumLocation { get; set; }
 
-            public AppiumOptions GetCapabilities(string UUID, string PackageName)
-            {
-                AppiumOptions Capabilities = new AppiumOptions();
-                Capabilities.PlatformName = "iOS";
+			public AppiumOptions GetCapabilities(string UUID, string PackageName)
+			{
+				AppiumOptions Capabilities = new AppiumOptions();
+				Capabilities.PlatformName = "iOS";
 				Capabilities.AutomationName = AutomationName;
-                Capabilities.AddAdditionalAppiumOption("udid", UUID);
-                Capabilities.AddAdditionalAppiumOption("bundleId", PackageName);
-                Capabilities.AddAdditionalAppiumOption("autoAcceptAlerts", true);
-                Capabilities.AddAdditionalAppiumOption("xcodeOrgId", OrgId);
-                Capabilities.AddAdditionalAppiumOption("xcodeSigningId", SigningId);
-                Capabilities.AddAdditionalAppiumOption("autoLaunch", false);
-                Capabilities.AddAdditionalAppiumOption("usePreinstalledWDA", true);
-                Capabilities.AddAdditionalAppiumOption("updatedWDABundleId", WdaBundleId);
+				Capabilities.AddAdditionalAppiumOption("udid", UUID);
+				Capabilities.AddAdditionalAppiumOption("bundleId", PackageName);
+				Capabilities.AddAdditionalAppiumOption("autoAcceptAlerts", true);
+				Capabilities.AddAdditionalAppiumOption("xcodeOrgId", OrgId);
+				Capabilities.AddAdditionalAppiumOption("xcodeSigningId", SigningId);
+				Capabilities.AddAdditionalAppiumOption("autoLaunch", false);
+				Capabilities.AddAdditionalAppiumOption("usePreinstalledWDA", true);
+				Capabilities.AddAdditionalAppiumOption("updatedWDABundleId", WdaBundleId);
 				Capabilities.AddAdditionalAppiumOption("wdaLaunchTimeout", WdaLaunchTimeoutMs);
 
 				if (Log.Level == LogLevel.Verbose)
-                {
-                    Capabilities.AddAdditionalAppiumOption("showXcodeLog", true);
-                }
+				{
+					Capabilities.AddAdditionalAppiumOption("showXcodeLog", true);
+				}
 
 				return Capabilities;
-            }
-        }
+			}
+		}
 
-        private const string AppiumConfigEnvVar = "UE-AppiumConfigPath";
+		private const string AppiumConfigEnvVar = "UE-AppiumConfigPath";
 
-        private const string AppiumConfigArg = "AppiumConfigPath";
+		private const string AppiumConfigArg = "AppiumConfigPath";
 
-        /// <summary>
-        /// **REQUIRED**
-        /// Path to a json file that can be deserialized into the AppiumContainer.Config type
-        /// This allows users to specify things such as the org id, signing identity, etc.
-        /// Can be overriden by setting the UE-AppiumConfigPath envvar, or by running with -AppiumConfigPath=/path
-        /// Path can be relative or absolute
-        /// </summary>
-        public static string AppiumConfigPath = "Engine/Restricted/NotForLicensees/Extras/ThirdPartyNotUE/WebDriverAgent/AppiumConfig.json";
+		/// <summary>
+		/// **REQUIRED**
+		/// Path to a json file that can be deserialized into the AppiumContainer.Config type
+		/// This allows users to specify things such as the org id, signing identity, etc.
+		/// Can be overriden by setting the UE-AppiumConfigPath envvar, or by running with -AppiumConfigPath=/path
+		/// Path can be relative or absolute
+		/// </summary>
+		public static string AppiumConfigPath = "Engine/Restricted/NotForLicensees/Extras/ThirdPartyNotUE/WebDriverAgent/AppiumConfig.json";
 
-        /// <summary>
-        /// Whether or not the appium container is configured properly for use.
-        /// This requires the appium config path and the appium server path to point to existing files
-        /// </summary>
-        public static bool Enabled => AppiumConfig != null;
+		/// <summary>
+		/// Whether or not the appium container is configured properly for use.
+		/// This requires the appium config path and the appium server path to point to existing files
+		/// </summary>
+		public static bool Enabled => AppiumConfig != null;
 
 		/// <summary>
 		/// Lock object
 		/// </summary>
-        private static object Mutex = new();
+		private static object Mutex = new();
 
-        /// <summary>
-        /// Config file used for the Driver
-        /// </summary>
-        private static Config AppiumConfig = null;
+		/// <summary>
+		/// Config file used for the Driver
+		/// </summary>
+		private static Config AppiumConfig = null;
 
 		/// <summary>
 		/// Driver handle
 		/// </summary>
-        private IOSDriver Driver = null;
+		private IOSDriver Driver = null;
 
 		/// <summary>
 		/// Server handle
 		/// </summary>
-        private AppiumLocalService Server = null;
+		private AppiumLocalService Server = null;
 
 		/// <summary>
 		/// UUID of the device being tests
 		/// </summary>
-        private string UUID = null;
-        static AppiumContainer()
-        {
+		private string UUID = null;
+		static AppiumContainer()
+		{
 			if (Globals.Params.ParseParam("NoAppium"))
 			{
 				return;
 			}
 
-            string ConfigEnvVar = Environment.GetEnvironmentVariable(AppiumConfigEnvVar);
-            if (!string.IsNullOrEmpty(ConfigEnvVar))
-            {
-                AppiumConfigPath = ConfigEnvVar;
-            }
-            AppiumConfigPath = Globals.Params.ParseValue(AppiumConfigArg, AppiumConfigPath);
+			string ConfigEnvVar = Environment.GetEnvironmentVariable(AppiumConfigEnvVar);
+			if (!string.IsNullOrEmpty(ConfigEnvVar))
+			{
+				AppiumConfigPath = ConfigEnvVar;
+			}
+			AppiumConfigPath = Globals.Params.ParseValue(AppiumConfigArg, AppiumConfigPath);
 
-            if (FileExists(AppiumConfigPath))
-            {
-                try
-                {
-                    AppiumConfig = JsonConvert.DeserializeObject<Config>(ReadAllText(AppiumConfigPath));
-                }
-                catch (Exception Ex)
-                {
-                    throw new AutomationException(Ex, "Failed to derserialize AppiumConfig at {0}", AppiumConfigPath);
-                }
-            }
-        }
+			if (FileExists(AppiumConfigPath))
+			{
+				try
+				{
+					AppiumConfig = JsonConvert.DeserializeObject<Config>(ReadAllText(AppiumConfigPath));
+				}
+				catch (Exception Ex)
+				{
+					throw new AutomationException(Ex, "Failed to derserialize AppiumConfig at {0}", AppiumConfigPath);
+				}
+			}
+		}
 
-        public AppiumContainer(string UUID)
-        {
-            this.UUID = UUID;
-            ConfigureDrivers();
-        }
+		public AppiumContainer(string UUID)
+		{
+			this.UUID = UUID;
+			ConfigureDrivers();
+		}
 
 		#region IDisposable Support
 		private bool Disposed = false;
-        ~AppiumContainer()
-        {
-            Dispose(false);
-        }
-        public void Dispose()
-        {
-            Dispose(true);
-            GC.SuppressFinalize(this);
-        }
+		~AppiumContainer()
+		{
+			Dispose(false);
+		}
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
 
-        private void Dispose(bool bDisposing)
-        {
+		private void Dispose(bool bDisposing)
+		{
 			if (!Disposed)
 			{
 				if (bDisposing)
@@ -200,7 +204,7 @@ namespace Gauntlet
 				Stop();
 				Disposed = true;
 			}
-        }
+		}
 		#endregion
 
 		public void Start(string PackageName)
@@ -262,28 +266,27 @@ namespace Gauntlet
 				}
 				catch (Exception Ex)
 				{
-					Server.Dispose();
-					throw new AutomationException($"Exception during WebdriverAgent Creation {Ex.Message}");
+					throw new DeviceException($"Exception during WebdriverAgent Creation {Ex.Message}");
 				}
 			}
 		}
 
 		public void Stop()
-        {
-            if (Driver != null)
-            {
-                Driver.Dispose();
-                Driver = null;
-            }
+		{
+			if (Driver != null)
+			{
+				Driver.Dispose();
+				Driver = null;
+			}
 
-            if (Server != null)
-            {
-                Server.Dispose();
-                Server = null;
-            }
+			if (Server != null)
+			{
+				Server.Dispose();
+				Server = null;
+			}
 
-            // TODO: Terminate WDA app - parse devicectl for pid, then kill?
-        }
+			// TODO: Terminate WDA app - parse devicectl for pid, then kill?
+		}
 
 		private void ConfigureDrivers()
 		{
@@ -294,11 +297,11 @@ namespace Gauntlet
 				throw new AutomationException("Failed to query appium driver list ({0}): {1}", Result.ExitCode, Result.Output);
 			}
 
-            // Trim ansii escape codes
-            string SanitizedOutput = Regex.Replace(Result.Output, "\\x1B\\[[0-9;]*[a-zA-Z]", string.Empty);
+			// Trim ansii escape codes
+			string SanitizedOutput = Regex.Replace(Result.Output, "\\x1B\\[[0-9;]*[a-zA-Z]", string.Empty);
 
 			// Try to find the driver for for this container's config
-            bool bFoundDriver = false;
+			bool bFoundDriver = false;
 			Regex DriverMatch = new Regex("(- )(.*?)(@)(\\d+((\\.\\d+)+)?)", RegexOptions.IgnoreCase | RegexOptions.Multiline);
 			foreach (Match Match in DriverMatch.Matches(SanitizedOutput))
 			{
@@ -325,7 +328,28 @@ namespace Gauntlet
 			}
 		}
 
-		public bool VerifyAppInForeground(string appID)
+		public void VerifyAppInForeground(string packageName, int retries = 5)
+		{
+
+			bool IsAppInForeground = false;
+			while (!IsAppInForeground && retries > 0)
+			{
+				IsAppInForeground = CheckAppInForeground(packageName);
+				if (!IsAppInForeground)
+				{
+					Log.Info("{0} in background, trying to foreground Attempt #{1}", packageName, retries);
+					ForegroundApp(packageName);
+					Thread.Sleep(500);
+					retries--;
+				}
+			}
+			if (retries == 0)
+			{
+				throw new DeviceException("Unable to foreground {0} after {1} attempts", packageName, retries);
+			}
+		}
+
+		public bool CheckAppInForeground(string appID, int retries = 5)
 		{
 			bool bInForeground = false;
 			var appState = Driver.GetAppState(appID);
@@ -355,5 +379,34 @@ namespace Gauntlet
 			Driver.ActivateApp(appID);
 		}
 
+		public void CancelAppleSignOnAlert(int retries = 5)
+		{
+			try
+			{
+				while (retries > 0)
+				{
+					IAlert Alert = Driver.SwitchTo().Alert();
+
+					Thread.Sleep(1000);
+
+					var CancelButton = Driver.FindElement(By.XPath(".//XCUIElementTypeButton[@name='Cancel' or @label='Cancel']"));
+					if (CancelButton != null)
+					{
+						Log.Verbose("Click Cancel Button");
+						CancelButton.Click();
+					}
+
+					retries--;
+				}
+			}
+			catch (NoAlertPresentException)
+			{
+				Log.Verbose("No alert present");
+			}
+			catch (Exception ex)
+			{
+				Log.Verbose("An error occurred when dismissing an alert message: {0}", ex);
+			}
+		}
 	}
 }

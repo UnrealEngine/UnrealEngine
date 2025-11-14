@@ -164,12 +164,12 @@ namespace Gauntlet
 			if (IsDefaultDevice)
 			{
 				IEnumerable<ConnectedDevice> AvailableDevices = ConnectedDevices.Values.Where(Device => !Device.IsAssigned);
-				if(!AvailableDevices.Any())
+				if (!AvailableDevices.Any())
 				{
 					throw new AutomationException("Ran out of unassigned default devices. Ensure all devices are properly connected to the host.");
 				}
 
-				if(!AvailableDevices.Where(Device => Device.bConnected).Any())
+				if (!AvailableDevices.Where(Device => Device.bConnected).Any())
 				{
 					// If some devices are detected, but none connected, attempt connection
 					UUID = AvailableDevices.First().UUID;
@@ -192,12 +192,15 @@ namespace Gauntlet
 				UUID = Name;
 				if (!ConnectedDevices.ContainsKey(Name))
 				{
-					throw new AutomationException("Device with UUID {0} not found in device list", UUID);
+					if (!ConnectedDevices.ContainsKey(Name))
+					{
+						throw new AutomationException("Device with UUID {0} not found in device list", UUID);
+					}
 				}
 				if (!ConnectedDevices[UUID].bConnected)
 				{
 					Log.Info("Attempting to connect to {DeviceName}", Name);
-					if(!Connect())
+					if (!Connect())
 					{
 						throw new DeviceException("Failed to connect to {0}", UUID);
 					}
@@ -206,13 +209,13 @@ namespace Gauntlet
 
 			ConnectedDevices[UUID].AssignedDevice = this;
 
-			if(XCodeMajorVersion < 15)
+			if (XCodeMajorVersion < 15)
 			{
 				UseDeviceCtl = false;
 			}
-			else if(XCodeMajorVersion == 15)
+			else if (XCodeMajorVersion == 15)
 			{
-				if(ConnectedDevices[UUID].IOSMajorVersion < 17)
+				if (ConnectedDevices[UUID].IOSMajorVersion < 17)
 				{
 					UseDeviceCtl = false;
 				}
@@ -267,16 +270,16 @@ namespace Gauntlet
 		#region ITargetDevice
 		public bool Connect()
 		{
-			if(UseDeviceCtl)
+			if (UseDeviceCtl)
 			{
-				if(ConnectedDevices.ContainsKey(UUID) && ConnectedDevices[UUID].bConnected)
+				if (ConnectedDevices.ContainsKey(UUID) && ConnectedDevices[UUID].bConnected)
 				{
 					return true; // already connected
 				}
 
 				IProcessResult ConnectResult = ExecuteDevicectlCommand("manage pair");
 				ConnectResult.WaitForExit();
-				if(ConnectResult.ExitCode != 0)
+				if (ConnectResult.ExitCode != 0)
 				{
 					Log.Info("Connecting to {DeviceName} exited with code {ExitCode}:\n{Output}", UUID, ConnectResult.ExitCode, ConnectResult.Output);
 					return false;
@@ -286,7 +289,7 @@ namespace Gauntlet
 				string DetailsCommand = string.Format("device info details -j {0}", DetailsFile);
 				IProcessResult DetailResult = ExecuteDevicectlCommand(DetailsCommand);
 				DetailResult.WaitForExit();
-				if(DetailResult.ExitCode != 0)
+				if (DetailResult.ExitCode != 0)
 				{
 					Log.Info("Detailing {DeviceName} exited with code {ExitCode}. Skipping connection:\n{Output}", UUID, DetailResult.ExitCode, ConnectResult.Output);
 				}
@@ -299,7 +302,7 @@ namespace Gauntlet
 					return false;
 				}
 
-				if(ConnectedDevices.ContainsKey(UUID))
+				if (ConnectedDevices.ContainsKey(UUID))
 				{
 					ConnectedDevices[UUID].bConnected = true;
 				}
@@ -384,7 +387,7 @@ namespace Gauntlet
 				Log.Info("Uninstalling {App}...", App);
 
 				IProcessResult UninstallResult;
-				if(UseDeviceCtl)
+				if (UseDeviceCtl)
 				{
 					UninstallResult = ExecuteDevicectlCommand(string.Format("device uninstall app {0}", App));
 				}
@@ -401,23 +404,23 @@ namespace Gauntlet
 			}
 		}
 
-        public void CleanArtifacts(UnrealAppConfig AppConfig = null)
-        {
-            if (AppConfig == null)
-            {
-                Log.Warning("{Platform} expects an non-null AppConfig value to reliably determine which artifact path to clear! Skipping clean", Platform);
-                return;
-            }
+		public void CleanArtifacts(UnrealAppConfig AppConfig = null)
+		{
+			if (AppConfig == null)
+			{
+				Log.Warning("{Platform} expects an non-null AppConfig value to reliably determine which artifact path to clear! Skipping clean", Platform);
+				return;
+			}
 
-            if (AppConfig.Build is not IOSBuild Build)
-            {
-                return;
-            }
+			if (AppConfig.Build is not IOSBuild Build)
+			{
+				return;
+			}
 
-            CleanArtifacts(Build.PackageName, AppConfig.ProjectName);
-        }
+			CleanArtifacts(Build.PackageName, AppConfig.ProjectName);
+		}
 
-        public void CleanArtifacts(string BundleID, string ProjectName)
+		public void CleanArtifacts(string BundleID, string ProjectName)
 		{
 			string EngineSavedDirectory = "/Documents/Engine/Saved";
 			string ProjectSavedDirectory = string.Format("/Documents/{0}/Saved", ProjectName);
@@ -476,7 +479,7 @@ namespace Gauntlet
 
 		public void InstallBuild(UnrealAppConfig AppConfig)
 		{
-			if(AppConfig.Build is not IOSBuild Build)
+			if (AppConfig.Build is not IOSBuild Build)
 			{
 				throw new AutomationException("Unsupported build type {0} for iOS!", AppConfig.Build.GetType());
 			}
@@ -487,13 +490,13 @@ namespace Gauntlet
 			{
 				BuildPath = OverlayExecutable;
 			}
-			else if(Build.IsIPAFile)
+			else if (Build.IsIPAFile)
 			{
 				// If the build is an IPA file, unzip it to the cache directory
 				string BuildCache = Path.Combine(LocalCachePath, "TempBuildCache");
 				string PayloadDirectory = Path.Combine(BuildCache, "Payload");
 
-				if(Directory.Exists(PayloadDirectory))
+				if (Directory.Exists(PayloadDirectory))
 				{
 					Directory.Delete(PayloadDirectory, true);
 				}
@@ -506,7 +509,7 @@ namespace Gauntlet
 				}
 
 				BuildPath = Directory.EnumerateDirectories(PayloadDirectory, "*.app").FirstOrDefault();
-				if(BuildPath == null)
+				if (BuildPath == null)
 				{
 					throw new AutomationException("Failed to find app within IPA payload directory!");
 				}
@@ -514,7 +517,7 @@ namespace Gauntlet
 
 			// Uninstall any existing form of the app
 			IProcessResult Result;
-			if(UseDeviceCtl)
+			if (UseDeviceCtl)
 			{
 				Result = ExecuteDevicectlCommand(string.Format("device uninstall app {0}", Build.PackageName));
 			}
@@ -524,7 +527,7 @@ namespace Gauntlet
 			}
 
 			Result.WaitForExit();
-			if(Result.ExitCode != 0)
+			if (Result.ExitCode != 0)
 			{
 				throw new DeviceException("Uninstall exited with code {0}:\n{1}", Result.ExitCode, Result.Output);
 			}
@@ -533,9 +536,9 @@ namespace Gauntlet
 			// Bad provisions can cause this to spit out errors, ignore these and let higher levels manage the exception's verbosity
 
 			DateTime StartTime = DateTime.Now;
-			using(ScopedSuspendECErrorParsing ErrorSuspension = new())
+			using (ScopedSuspendECErrorParsing ErrorSuspension = new())
 			{
-				if(UseDeviceCtl)
+				if (UseDeviceCtl)
 				{
 					Result = ExecuteDevicectlCommand(string.Format("device install app {0} -v", BuildPath), MaxInstallTime, AdditionalOptions: ERunOptions.NoStdOutRedirect);
 				}
@@ -561,13 +564,13 @@ namespace Gauntlet
 				// When running on builders, we'll just copy the build directly from the share
 				string BuildVolume = GetVolumeName(Build.SourcePath);
 				string CurrentVolume = GetVolumeName(Environment.CurrentDirectory);
-				if(!BuildVolume.Equals(CurrentVolume, StringComparison.OrdinalIgnoreCase) && !IsBuildMachine)
+				if (!BuildVolume.Equals(CurrentVolume, StringComparison.OrdinalIgnoreCase) && !IsBuildMachine)
 				{
 					string TempBuildCache = Path.Combine(Globals.TempDir, "TempIOSBuildCache");
-					string SourceBulkPath =  Path.GetFullPath(Path.Combine(Build.SourcePath, "..", ".."));
+					string SourceBulkPath = Path.GetFullPath(Path.Combine(Build.SourcePath, "..", ".."));
 					string SourceBulkContentsPath = Path.GetFullPath(Path.Combine(Build.SourcePath, "..", "..", "..", "BulkContents"));
 
-					if(!Directory.Exists(SourceBulkContentsPath))
+					if (!Directory.Exists(SourceBulkContentsPath))
 					{
 						throw new AutomationException("Could not locate a bulk contents directory when attempting to install a bulk build. Is your bulk build configured correctly?");
 					}
@@ -577,7 +580,7 @@ namespace Gauntlet
 
 					lock (Mutex)
 					{
-						if(!HasCopiedNetworkBuild)
+						if (!HasCopiedNetworkBuild)
 						{
 							if (Directory.Exists(TempBuildCache))
 							{
@@ -605,7 +608,7 @@ namespace Gauntlet
 				int BulkContentFileCount = Build.BulkContents.Count;
 				Log.Info("Starting installation of Bulk Content ({FileCount} files)...", BulkContentFileCount);
 
-				foreach(KeyValuePair<string, string> ContentFile in Build.BulkContents)
+				foreach (KeyValuePair<string, string> ContentFile in Build.BulkContents)
 				{
 					StartTime = DateTime.Now;
 					string FileName = Path.GetFileName(ContentFile.Key);
@@ -620,7 +623,7 @@ namespace Gauntlet
 
 					if (ContentCopyResult.ExitCode != 0)
 					{
-						if(RemainingTimePerFile <= DeltaTime)
+						if (RemainingTimePerFile <= DeltaTime)
 						{
 							throw new DeviceException("Install timed out after {0} seconds", RemainingTimePerFile);
 						}
@@ -646,9 +649,9 @@ namespace Gauntlet
 			PopulateDirectoryMappings(ProjectDirectory);
 
 			string AppPath = null;
-			if(!UseDeviceCtl)
+			if (!UseDeviceCtl)
 			{
-				if(Globals.IsRunningDev)
+				if (Globals.IsRunningDev)
 				{
 					AppConfig.OverlayExecutable.GetOverlay(Build.SourcePath, out AppPath);
 				}
@@ -664,7 +667,7 @@ namespace Gauntlet
 
 		public void CopyAdditionalFiles(IEnumerable<UnrealFileToCopy> FilesToCopy)
 		{
-			if(InstallCache == null || string.IsNullOrEmpty(InstallCache.PackageName))
+			if (InstallCache == null || string.IsNullOrEmpty(InstallCache.PackageName))
 			{
 				throw new AutomationException("Could not deduce Bundle ID due to invalid installation cache. " +
 					"Either specify the Bundle ID using this function's overload OR ensure CreateAppInstall has been called first.");
@@ -702,7 +705,7 @@ namespace Gauntlet
 					BundleID, SourceFile, DestinationFile);
 				IProcessResult Result = ExecuteIOSDeployCommand(CopyCommand, 120);
 
-				if(Result.ExitCode != 0)
+				if (Result.ExitCode != 0)
 				{
 					if (Result.ExitCode != 0)
 					{
@@ -717,7 +720,7 @@ namespace Gauntlet
 		{
 			IProcessResult CopyResult;
 
-			if(!Destination.StartsWith("/Documents", StringComparison.OrdinalIgnoreCase)
+			if (!Destination.StartsWith("/Documents", StringComparison.OrdinalIgnoreCase)
 			&& !Destination.StartsWith("Documents", StringComparison.OrdinalIgnoreCase))
 			{
 				Destination = Destination.StartsWith('/')
@@ -727,7 +730,7 @@ namespace Gauntlet
 
 			if (UseDeviceCtl && !UseIOSDeployForCopy)
 			{
-				if(Destination.StartsWith('/'))
+				if (Destination.StartsWith('/'))
 				{
 					Destination = Destination.Substring(1);
 				}
@@ -753,12 +756,12 @@ namespace Gauntlet
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Build, ProjectDirectory + "/Build");
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Binaries, ProjectDirectory + "/Binaries");
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Config, SavedDirectory + "/Config");
-            LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Content, ProjectDirectory + "/Content");
-            LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Demos, SavedDirectory + "/Demos");
+			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Content, ProjectDirectory + "/Content");
+			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Demos, SavedDirectory + "/Demos");
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.PersistentDownloadDir, SavedDirectory + "/PersistentDownloadDir");
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Profiling, SavedDirectory + "/Profiling");
-            LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Saved, SavedDirectory);
-        }
+			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Saved, SavedDirectory);
+		}
 
 		public IAppInstance Run(IAppInstall Install)
 		{
@@ -773,7 +776,7 @@ namespace Gauntlet
 			File.WriteAllText(TempCommandLine, CommandLine);
 
 			IProcessResult CommandLineCopyResult;
-			if(UseDeviceCtl)
+			if (UseDeviceCtl)
 			{
 				string CopyCommand = string.Format("device copy to --device {0} --source {1} --destination {2} --domain-type appDataContainer --domain-identifier {3}",
 					UUID, TempCommandLine, Path.Combine("Documents", "uecommandline.txt"), IOSInstall.PackageName);
@@ -786,7 +789,7 @@ namespace Gauntlet
 				CommandLineCopyResult = ExecuteIOSDeployCommand(CopyCommand);
 			}
 
-			if(CommandLineCopyResult.ExitCode != 0)
+			if (CommandLineCopyResult.ExitCode != 0)
 			{
 				throw new DeviceException("Failed to copy uecommandline file to device!");
 			}
@@ -800,7 +803,7 @@ namespace Gauntlet
 			Log.Verbose(IOSInstall.CommandLine);
 
 			ILongProcessResult AppProcess;
-			if(UseDeviceCtl)
+			if (UseDeviceCtl)
 			{
 				// device process launch	base command
 				// --terminate-existing		exit any existing forms of the app
@@ -834,23 +837,16 @@ namespace Gauntlet
 			{
 				lock (Mutex)
 				{
-					bool IsAppInForeground = false;
-					int Retries = 0;
-					while (!IsAppInForeground && Retries < 5)
-					{
-						IsAppInForeground = AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
-						if (!IsAppInForeground)
-						{
-							Log.Info("{0} in background, trying to foreground Attempt #{1}", IOSInstall.PackageName, Retries);
-							AppiumContainer.ForegroundApp(IOSInstall.PackageName);
-							Thread.Sleep(500);
-							Retries++;
-						}
-					}
-					if (Retries == 5)
-					{
-						throw new DeviceException("Unable to foreground {0} after {1} attempts", IOSInstall.PackageName, Retries);
-					}
+					// we want to make sure Fortnite is in the foreground before we continue
+					AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
+
+					// once in foreground, check for the apple sign on screen popup
+					// TODO: use MDM profile to bypass this
+
+					AppiumContainer.CancelAppleSignOnAlert();
+
+					// one more foreground verification in case the button click backgrounds
+					AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
 				}
 			}
 			return new IOSAppInstance(IOSInstall, AppProcess, IOSInstall.CommandLine);
@@ -907,7 +903,7 @@ namespace Gauntlet
 
 		public IProcessResult ExecuteDevicectlCommand(string CommandLine, int WaitTime = 60, bool WarnOnTimeout = true, bool UseDeviceID = true, ERunOptions AdditionalOptions = ERunOptions.None, bool bQuiet = false)
 		{
-			if(UseDeviceID)
+			if (UseDeviceID)
 			{
 				return ExecuteDevicectlCommand(CommandLine, UUID, WaitTime, WarnOnTimeout, AdditionalOptions, bQuiet);
 			}
@@ -924,7 +920,7 @@ namespace Gauntlet
 				throw new AutomationException("Unable to find deployment binary at {0}", Executable);
 			}
 
-			if(!bQuiet)
+			if (!bQuiet)
 			{
 				Log.Info("{DeploymentExecutable} executing '{Command}'", Executable, CommandLine);
 			}
@@ -982,7 +978,7 @@ namespace Gauntlet
 				throw new AutomationException("Unable to find deployment binary at {0}", Executable);
 			}
 
-			if(!bQuiet)
+			if (!bQuiet)
 			{
 				Log.Info("{DeploymentExecutable} executing '{Command}'", Executable, CommandLine);
 			}
@@ -1073,7 +1069,7 @@ namespace Gauntlet
 					return null;
 				}
 
-				if(!File.Exists(ListFile))
+				if (!File.Exists(ListFile))
 				{
 					Log.Error("Could not find list device output file at {FilePath}", ListFile);
 					return null;
@@ -1094,15 +1090,15 @@ namespace Gauntlet
 					}
 
 					if (JsonDevice.TryGetObjectField("deviceProperties", out JsonObject DeviceProperties) &&
-					    DeviceProperties.TryGetStringField("osVersionNumber", out string OSVersionString) &&
-					    !string.IsNullOrWhiteSpace(OSVersionString))
+						DeviceProperties.TryGetStringField("osVersionNumber", out string OSVersionString) &&
+						!string.IsNullOrWhiteSpace(OSVersionString))
 					{
 						IOSDevice.IOSMajorVersion = int.Parse(OSVersionString.Substring(0, OSVersionString.IndexOf('.')));
 					}
 
 					if (!string.IsNullOrWhiteSpace(IOSDevice.UUID) && IOSDevice.IOSMajorVersion != -1)
 					{
-						IOSDevice.bConnected = ValidateDeviceConnection(JsonDevice);	
+						IOSDevice.bConnected = ValidateDeviceConnection(JsonDevice);
 						Devices.Add(IOSDevice.UUID, IOSDevice);
 					}
 				}
@@ -1120,7 +1116,7 @@ namespace Gauntlet
 					.Matches(DetectResult.Output, @"(.?)Found\ ([a-z0-9]{40}|[A-Z0-9]{8}-[A-Z0-9]{16})(.*?)(\d+\.)")
 					.Where(Match => Match.Success);
 
-				foreach(Match Match in DeviceMatches)
+				foreach (Match Match in DeviceMatches)
 				{
 					string UUID = Match.Groups[2].ToString();
 					string OSVersionString = Match.Groups[4].ToString();
@@ -1438,7 +1434,7 @@ namespace Gauntlet
 			List<ThreadInfo> Threads = new List<ThreadInfo>();
 			ThreadInfo Thread = null;
 
-			foreach(string Line in LogReader.EnumerateNextLines())
+			foreach (string Line in LogReader.EnumerateNextLines())
 			{
 				// If Gauntlet marks the test as complete, ignore any thread dumps from forcing process to exit
 				if (Line.Contains("**** TEST COMPLETE. EXIT CODE: 0 ****"))
