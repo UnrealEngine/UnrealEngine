@@ -169,6 +169,16 @@ namespace Gauntlet
 		public bool ArchiveDevArtifacts { get; set; }
 
 		/// <summary>
+		/// Whether to respawn this process automatically if it fails unexpectedly
+		/// </summary>
+		public bool RespawnProcessOnUnexpectedExit { get; set; }
+
+		/// <summary>
+		/// What to do if this role exits unexpectedly.
+		/// </summary>
+		public UnexpectedProcessExitDelegate OnProcessExitedUnexpectedly;
+
+		/// <summary>
 		/// Is this role Null?
 		/// </summary>
 		public bool IsNullRole() { return RoleModifier == ERoleModifier.Null; }
@@ -291,7 +301,7 @@ namespace Gauntlet
 			/// <summary>
 			/// Underlying AppInstance that is running the role
 			/// </summary>
-			public IAppInstance AppInstance { get; protected set; }
+			public IAppInstance AppInstance { get; set; }
 
 			/// <summary>
 			/// Debugging aid
@@ -493,6 +503,43 @@ namespace Gauntlet
 			catch (DeviceException Ex)
 			{
 				Log.Error("Cannot start deferred role {0} because device {Name} threw an exception during launch. \nException={Exception}", Role.ToString(), CurrentInstall.Device, Ex.Message);
+				Success = false;
+			}
+
+			return Success;
+		}
+
+		/// <summary>
+		/// Tries to recover a process for a role that exited unexpectedly.
+		/// </summary>
+		/// <param name="Role"></param>
+		/// <returns></returns>
+		public bool RecoverProcessForRole(UnrealSessionRole Role, IAppInstall CurInstall)
+		{
+			int CurrentRoleInstanceIndex = AllRoles.FindIndex(X => X.Role == Role);
+			if (CurrentRoleInstanceIndex < 0)
+			{
+				Log.Error("Cannot restart role {0} because it cannot be found among the 'all roles' list", Role.ToString());
+				return false;
+			}
+			bool Success = false;
+
+			try
+			{
+				Log.Info("Attempting to restore {0} on {1}", Role, CurInstall.Device);
+				IAppInstance Instance = CurInstall.Run();
+			
+				if (Instance != null || Globals.CancelSignalled)
+				{
+					// Update to the new wowrking instance.
+					AllRoles[CurrentRoleInstanceIndex].AppInstance = Instance;
+				}
+
+				Success = true;
+			}
+			catch (DeviceException Ex)
+			{
+				Log.Error("Cannot restart role {0} because device {Name} threw an exception during launch. \nException={Exception}", Role.ToString(), CurInstall.Device, Ex.Message);
 				Success = false;
 			}
 

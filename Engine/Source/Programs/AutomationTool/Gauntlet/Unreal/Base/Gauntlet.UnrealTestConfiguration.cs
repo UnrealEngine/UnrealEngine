@@ -383,6 +383,12 @@ namespace Gauntlet
 	public delegate void ConfigureDeviceHandler(ITargetDevice Device);
 
 	/// <summary>
+	/// Delegate to fire when a process exits unexpectedly.
+	/// We pass in the Role Instance instead of the Role so we can get all of the instantiated data.
+	/// </summary>
+	public delegate void UnexpectedProcessExitDelegate(UnrealSessionInstance.RoleInstance InRole);
+
+	/// <summary>
 	/// This class represents a process-role in a test and defines the type, command line,
 	/// and controllers that are needed.
 	///
@@ -413,6 +419,7 @@ namespace Gauntlet
 			DeferredLaunch = false;
 			CommandLineParams = new GauntletCommandLine();
 			CompressScreenshots = true;
+			RespawnProcessOnUnexpectedExit = false;
 		}
 
 		public ERoleModifier RoleType { get; set; }
@@ -528,6 +535,17 @@ namespace Gauntlet
 		/// These can be huge, so be cautious with using this.
 		/// </summary>
 		public bool ArchiveDevArtifacts { get; set; }
+
+		/// <summary>
+		/// Whether to respawn this process automatically if it fails unexpectedly
+		/// </summary>
+		public bool RespawnProcessOnUnexpectedExit { get; set; }
+
+		/// <summary>
+		/// What to do if this role exits unexpectedly.
+		/// </summary>
+		public UnexpectedProcessExitDelegate OnProcessExitedUnexpectedly;
+
 	}
 
 	/// <summary>

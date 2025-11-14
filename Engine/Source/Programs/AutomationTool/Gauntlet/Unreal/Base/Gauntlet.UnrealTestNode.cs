@@ -628,6 +628,30 @@ namespace Gauntlet
 			return TestInstance.RunningRoles.Where(R => R.AppInstance.HasExited);
 		}
 
+		protected virtual bool TryRestoreAllMissingRoles(IEnumerable<UnrealSessionInstance.RoleInstance> MissingRoles)
+		{
+			// We want to make sure we don't start respawning some processses if vital ones are missing
+			foreach (UnrealSessionInstance.RoleInstance RoleInstance in MissingRoles)
+			{
+				if (!RoleInstance.Role.RespawnProcessOnUnexpectedExit)
+				{
+					return false;
+				}
+			}
+			foreach (UnrealSessionInstance.RoleInstance RoleInstance in MissingRoles)
+			{
+				if (!UnrealApp.RolesToInstalls.ContainsKey(RoleInstance.Role))
+				{
+					return false;
+				}
+				RoleInstance.Role.OnProcessExitedUnexpectedly.Invoke(RoleInstance);
+				IAppInstall DesiredInstall = UnrealApp.RolesToInstalls[RoleInstance.Role];
+				UnrealApp.SessionInstance.RecoverProcessForRole(RoleInstance.Role, DesiredInstall);
+			}
+
+			return true;
+		}
+
 		/// <summary>
 		/// Checks whether the test is still running. The default implementation checks whether all of our processes
 		/// are still alive.
@@ -651,6 +675,11 @@ namespace Gauntlet
 
 			// This test only ends when all roles are gone
 			if (GetCachedConfiguration().AllRolesExit)
+			{
+				return true;
+			}
+
+			if (TryRestoreAllMissingRoles(MissingRoles))
 			{
 				return true;
 			}
@@ -754,6 +783,9 @@ namespace Gauntlet
 					SessionRole.Constraint = UseContextConstraint ? Context.Constraint : new UnrealDeviceTargetConstraint(SessionPlatform);
 					SessionRole.SkipCleanDeviceArtifacts = TestRole.SkipCleanDeviceArtifacts;
 					SessionRole.ArchiveDevArtifacts = TestRole.ArchiveDevArtifacts;
+					SessionRole.RespawnProcessOnUnexpectedExit = TestRole.RespawnProcessOnUnexpectedExit;
+					SessionRole.OnProcessExitedUnexpectedly = TestRole.OnProcessExitedUnexpectedly;
+
 					Log.Verbose("Created SessionRole {Role} from RoleContext {Context} (RoleType={Type})", SessionRole, RoleContext, TypesToRoles.Key);
 
 					// TODO - this can all / mostly go into UnrealTestConfiguration.ApplyToConfig
@@ -800,6 +832,8 @@ namespace Gauntlet
 					SessionRole.MapOverride = TestRole.MapOverride;
 					SessionRole.CompressScreenshots = TestRole.CompressScreenshots;
 					SessionRole.CreateGifFromScreenshots = TestRole.CreateGifFromScreenshots;
+					SessionRole.RespawnProcessOnUnexpectedExit = TestRole.RespawnProcessOnUnexpectedExit;
+					SessionRole.OnProcessExitedUnexpectedly = TestRole.OnProcessExitedUnexpectedly;
 					SessionRoles.Add(SessionRole);
 				}
 			}
