@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Eigen/Dense"
 
 #include "RelativeIKOp.generated.h"
@@ -100,6 +101,17 @@ struct FDebugRelativeIKDrawInfo
 	TArray<FName> TargetDomainBones;
 };
 
+struct FRelativeIKPinBoneData
+{
+	FName SourceBone;
+	FName TargetBone;
+	
+	FTransform SourceTargetOffsetTfm;
+	FTransform SourceLocalRefTfm;
+	FTransform TargetLocalRefTfm;
+	FQuat RefRotDelta;
+};
+
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
 struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 {
@@ -120,6 +132,20 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Physics body source -> target name mapping 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
+	
+	//TODO: Is there a better way to replicate the pinning functionality
+	
+	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning", meta=(ReinitializeOnEdit))
+	TArray<FName> PinPropBones;
+	
+	// The method used to calculate the translation of the bone.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning")
+	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+
+	// The method used to calculate the rotation of the bone.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning")
+	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 	
 	// Maximum distance for which body pair info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
@@ -264,12 +290,25 @@ private:
 	void SetupRelativeIKNotifyInfoMontage();
 	void UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* SourceAnimInstance);
 	void ResetCacheNotifyInfo();
-	void PostCachedAllNotifyInfo();
 	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
 
 	void DropPropDomainBodyEffects();
+	
+	void UpdatePinData(const FIKRetargetProcessor& Processor);
+	void CachePinBoneTransforms(
+		const FIKRetargetProcessor& Processor,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose);
+	
+	FTransform ComputePinBoneTransform(
+		const FRelativeIKPinBoneData& PinData,
+		const FIKRetargetProcessor& Processor,
+		const TArray<FTransform>& InSourceGlobalPose,
+		const TArray<FTransform>& OutTargetGlobalPose);
+	
+	static const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, const int32 BoneIndex, const TArray<FTransform>& InPose);
 	
 	void ComputeFramePairSpaces(
 		double SourceScale,
@@ -449,6 +488,7 @@ private:
 	TMap<FName,FVector> CacheChainStartMap;
 	// Cache prop bones to pin/update
 	TArray<FName> CachePinSourcePropBones;
+	TArray<FRelativeIKPinBoneData> CachePinBoneData;
 	TArray<FTransform> CachePinTargetPropTransforms;
 
 	// Cached montage instance/segment info for early-out matching in preupdate
