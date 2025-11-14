@@ -49,6 +49,9 @@ bool UMetaHumanPackageFactory::FactoryCanImport(const FString& Filename)
 UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& OutCanceled)
 {
 	using namespace UE::MetaHuman;
+	AdditionalImportedObjects.Empty();
+	MainObject = nullptr;
+
 	if (!IsValid(InOuter))
 	{
 		UE_LOGFMT(LogMetaHumanSDK, Error, "The import destination provided is not valid");
@@ -86,7 +89,6 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	}
 
 	FFormatNamedArguments Args;
-	UObject* MainObject = nullptr;
 	TArray<TSharedPtr<FImportResult>> ImportResults;
 
 	if (ZipReader->GetFileNames().ContainsByPredicate([](const FString& PackageName) { return FPaths::GetBaseFilename(PackageName).StartsWith(TEXT("WI_")); }) && !FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor")))
@@ -233,6 +235,10 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 		{
 			MainObject = CurrentObject;
 		}
+		else
+		{
+			AdditionalImportedObjects.Add(CurrentObject);
+		}
 	}
 
 	if (ArchiveContents.ContainedArchives.IsEmpty())
@@ -275,6 +281,21 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	}
 
 	return MainObject;
+}
+
+void UMetaHumanPackageFactory::CleanUp()
+{
+	if (MainObject)
+	{
+		// AssetCreated will set PKG_NewlyCreated on the package, but that may not actually be correct. Unset it if there is a file on disk.
+		UPackage* ResultPackage = MainObject->GetPackage();
+		if (IsValid(ResultPackage) && ResultPackage->HasAnyPackageFlags(PKG_NewlyCreated) && FPackageName::DoesPackageExist(ResultPackage->GetName()))
+		{
+			ResultPackage->ClearPackageFlags(PKG_NewlyCreated);
+		}
+	}
+	MainObject = nullptr;
+	Super::CleanUp();
 }
 
 #undef LOCTEXT_NAMESPACE
