@@ -70,6 +70,7 @@ static void VisitReferencedObjects(const UUserDefinedStruct* StructToReinstantia
 		// This sets global variable which read in the AddStructReferencedObjects().
 		FCurrentReinstantiationOuterObjectScope CurrentReinstantiateOuterObjectScope(Object);
 	
+		Object->CallAddReferencedObjects(Collector);
 		Collector.AddPropertyReferencesWithStructARO(Object->GetClass(), Object);
 	}
 
