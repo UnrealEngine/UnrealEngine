@@ -9,6 +9,8 @@
 class USubsystem;
 class UDynamicSubsystem;
 
+struct FSubsystemCollectionInitialization;
+
 DECLARE_LOG_CATEGORY_EXTERN(LogSubsystemCollection, Log, All);
 
 class FSubsystemCollectionBase
@@ -98,10 +100,17 @@ protected:
 	/** Adds a subsystem to the collection and initializes it */
 	ENGINE_API virtual USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass);
 
+	/** Add and initialize many subsystems at once, handling dependencies between them as with Initialize */
+	ENGINE_API void AddAndInitializeSubsystems(TConstArrayView<UClass*> SubsystemClasses);
+
 	/** Removes a subsystem to the collection and deinitializes it */
 	ENGINE_API void RemoveAndDeinitializeSubsystem(USubsystem* Subsystem);
 
+	// True if we're adding subsystems either from Initialize or piecemeal
+	[[nodiscard]] bool IsPopulating() const;
+
 private:
+
 	TMap<TObjectPtr<UClass>, TObjectPtr<USubsystem>> SubsystemMap;
 
 	mutable TMap<UClass*, TUniquePtr<FSubsystemArray>> SubsystemArrayMap;
@@ -110,7 +119,9 @@ private:
 
 	UObject* Outer;
 
-	bool bPopulating;
+	// Non-null inside Initialize and other places that we add subsystems
+	FSubsystemCollectionInitialization* Initialization = nullptr;
+
 	mutable bool bIterating = false; // True if iterating over SubsystemMap
 
 	FDelegateHandle ModulesUnloadedHandle;
@@ -118,11 +129,14 @@ private:
 private:
 	friend class FSubsystemModuleWatcher;
 
-	/** Add Instances of the specified Subsystem class to all existing SubsystemCollections of the correct type */
-	static ENGINE_API void AddAllInstances(UClass* SubsystemClass);
+	/** For a class which has already been validated as something we should create, initialize the subsystem and add it to the collection */
+	USubsystem* AddAndInitializeValidatedSubsystem(UClass* SubsystemClass);
 
-	/** Remove Instances of the specified Subsystem class from all existing SubsystemCollections of the correct type */
-	static ENGINE_API void RemoveAllInstances(UClass* SubsystemClass);
+	/** Add Instances of the specified Subsystem classes to all existing SubsystemCollections of the correct type */
+	static ENGINE_API void AddAllInstances(TConstArrayView<UClass*> SubsystemClasses);
+
+	/** Remove Instances of the specified Subsystem classes from all existing SubsystemCollections of the correct type */
+	static ENGINE_API void RemoveAllInstances(TConstArrayView<UClass*> SubsystemClasses);
 };
 
 template<typename TBaseType>
