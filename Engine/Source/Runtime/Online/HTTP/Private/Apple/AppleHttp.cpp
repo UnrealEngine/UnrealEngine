@@ -936,7 +936,7 @@ bool FAppleHttpRequest::StartThreadedRequest()
 
 	[[Task retain] resume];
 	
-	return FFHttpRequestCommon::StartThreadedRequest();
+	return FHttpRequestCommon::StartThreadedRequest();
 }
 
 bool FAppleHttpRequest::IsThreadedRequestComplete()
