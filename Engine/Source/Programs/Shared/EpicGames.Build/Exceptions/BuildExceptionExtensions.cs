@@ -53,13 +53,13 @@ namespace UnrealBuildBase
 		/// <returns>CompilationResult</returns>
 		public static CompilationResult GetCompilationResult(this Exception ex)
 		{
-			if (ex is CompilationResultException exc)
+			if (ex is CompilationResultException compilationResultsException)
 			{
-				return exc.Result;
+				return compilationResultsException.Result;
 			}
-			else if (ex is AggregateException aggException)
+			else if (ex is AggregateException aggregateException)
 			{
-				foreach (Exception innerException in aggException.InnerExceptions)
+				foreach (Exception innerException in aggregateException.InnerExceptions)
 				{
 					CompilationResult result = GetCompilationResult(innerException);
 					if (result != CompilationResult.OtherCompilationError)
