@@ -67,7 +67,7 @@ class FCmdLineParameters
 {
 public:
 	FCmdLineParameters();
-	void SetupTraceParameters() const;
+	const TCHAR* InitializeParameters() const;
 	bool ValidateParameters() const;
 	void LogParameters() const;
 
@@ -77,6 +77,8 @@ public:
 	bool GetValue(const FString& InKey, FString& OutValue) const;
 private:
 	const static FCmdLineParameters Instance;
+	void ConfigureTrace() const;
+	void ConfigureCoreLimit() const;
 
 	const TArray<TSharedPtr<FCmdLineParameter>> Parameters;
 };

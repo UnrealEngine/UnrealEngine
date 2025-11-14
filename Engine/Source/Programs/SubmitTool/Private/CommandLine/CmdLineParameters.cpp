@@ -12,7 +12,14 @@ FCmdLineParameters::FCmdLineParameters()
 {
 }
 
-void FCmdLineParameters::SetupTraceParameters() const
+const TCHAR* FCmdLineParameters::InitializeParameters() const
+{
+	ConfigureCoreLimit();
+	ConfigureTrace();
+	return FCommandLine::Get();
+}
+
+void FCmdLineParameters::ConfigureTrace() const
 {
 	// Setup tracing to file if no existing trace options are found on the command line
 	FString CommandLine = FCommandLine::Get();
@@ -26,6 +33,16 @@ void FCmdLineParameters::SetupTraceParameters() const
 		}
 		FString TraceArgs = FString::Printf(TEXT("-trace=cpu,log,bookmark,region,tasks -tracefile=\"%s\""), *TraceFile);
 		FCommandLine::Append(*TraceArgs);
+	}
+}
+
+void FCmdLineParameters::ConfigureCoreLimit() const
+{
+	// Setup corelimit if an existing option is not found on the command line
+	FString CommandLine = FCommandLine::Get();
+	if (CommandLine.Find("-corelimit") == INDEX_NONE)
+	{
+		FCommandLine::Append(TEXT("-corelimit=16"));
 	}
 }
 

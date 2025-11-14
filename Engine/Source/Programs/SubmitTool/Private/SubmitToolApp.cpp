@@ -177,8 +177,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 	// setup command line
 	const FCmdLineParameters& CmdLineParameters = FCmdLineParameters::Get();
-	CmdLineParameters.SetupTraceParameters();
-	CommandLine = FCommandLine::Get();
+	CommandLine = CmdLineParameters.InitializeParameters();
 
 	// start up the main loop
 	GEngineLoop.PreInit(CommandLine);
