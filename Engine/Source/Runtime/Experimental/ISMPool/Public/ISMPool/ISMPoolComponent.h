@@ -308,6 +308,8 @@ struct FISMPool
 
 	void UpdateAbsoluteTransforms(const FTransform& BaseTransform, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
 
+	bool RequiresTick() const;
+
 	/** Array of ISM objects. */
 	TArray<FISMPoolISM> ISMs;
 	/** Mapping from mesh description to ISMs array slot. */
@@ -382,10 +384,13 @@ public:
 
 	ISMPOOL_API void UpdateAbsoluteTransforms(const FTransform& BaseTransform, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
 
+	void EnableComponentTickIfPoolManagementEnabled();
+
 private:
 	uint32 NextMeshGroupId = 0;
 	TMap<FMeshGroupId, FISMPoolMeshGroup> MeshGroups;
 	FISMPool Pool;
+	bool bIsPoolManagementEnabled = true;
 
 	// Expose internals for debug draw support.
 	friend class UISMPoolDebugDrawComponent;
