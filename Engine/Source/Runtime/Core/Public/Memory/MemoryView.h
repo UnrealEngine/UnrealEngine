@@ -24,11 +24,9 @@
  *
  * Functions that modify a view clamp sizes and offsets to always return a sub-view of the input.
  */
-template <typename DataType>
+template <UE::CVoid DataType>
 class TMemoryView
 {
-	static_assert(std::is_void_v<DataType>, "DataType must be cv-qualified void");
-
 	using ByteType = std::conditional_t<std::is_const_v<DataType>, const uint8, uint8>;
 
 public:
@@ -231,7 +229,7 @@ private:
 		return reinterpret_cast<ByteType*>(Data) + InOffset;
 	}
 
-	template <typename OtherDataType>
+	template <UE::CVoid OtherDataType>
 	friend class TMemoryView;
 
 private:
