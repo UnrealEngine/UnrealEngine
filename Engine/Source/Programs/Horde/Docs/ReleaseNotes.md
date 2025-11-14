@@ -11,6 +11,8 @@
 * Fix issue determining latest change number in PerforceMaterializer
   Use workspace root instead of stream. (48246872)
 * Display user name for rootCauseOwnerId in issue modal (48230199)
+* Improve issue matching across job steps in no suspects case (48293032)
+* Use rootCauseOwnerInfo exclusively (48290903)
 
 ## 2025-11-13
 
