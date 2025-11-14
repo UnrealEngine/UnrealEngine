@@ -784,6 +784,13 @@ EDataValidationResult UAnimationAsset::IsDataValid(FDataValidationContext& Conte
 			Result = EDataValidationResult::Invalid;
 		}
 	}
+	for (const UAnimMetaData* Datum : MetaData)
+	{
+		if (Datum != nullptr)
+		{
+			Result = CombineDataValidationResults(Result, Datum->IsDataValid(Context));
+		}
+	}
 	return Result;
 }
 #endif
