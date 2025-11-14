@@ -1975,7 +1975,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 
 		// Set the FaceBoard ControlRig as the default 
 		{
-			TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
+			TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
 			if (!FaceboardControlRigAsset.IsNull())
 			{
 				RigSkeletalMesh->SetDefaultAnimatingRig(FaceboardControlRigAsset);

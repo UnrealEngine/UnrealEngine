@@ -30,7 +30,10 @@ struct FMetaHumanCommonDataUtils
 	/** Sets the specified post-processing anim BP on a skeletal mesh taking into account UE/UEFN routes */
 	static UE_API void SetPostProcessAnimBP(TNotNull<class USkeletalMesh*> InSkelMesh, FStringView InPackageName);
 
-	/** Returns a soft object ptr to a UObject of UControlRigBlueprint retrieved from asset registry of a specified face control rig */
+	/** Returns a soft object ptr to a UObject of UControlRigBlueprint retrieved from asset registry of a specified control rig */
+	static UE_API TSoftObjectPtr<UObject> GetDefaultControlRigFromRegistry(const FStringView InAssetPath);
+
+	UE_DEPRECATED(5.8, "Please use GetDefaultControlRigFromRegistry function instead")
 	static UE_API TSoftObjectPtr<UObject> GetDefaultFaceControlRig(const FStringView InAssetPath);
 
 	/** Returns a file system path to a dna file for specified import type */

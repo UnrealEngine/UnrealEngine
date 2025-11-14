@@ -2442,7 +2442,7 @@ void UMetaHumanPerformance::LoadDefaultControlRig()
 	{
 		if (ControlRigClass == nullptr)
 		{
-			const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
+			const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
 			UObject* LoadedObject = FaceboardControlRigAsset.LoadSynchronous();
 			if (UControlRigBlueprint* CRBlueprint = Cast<UControlRigBlueprint>(LoadedObject))
 			{

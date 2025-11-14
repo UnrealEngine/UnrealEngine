@@ -15,6 +15,7 @@
 #include "MetaHumanRigEvaluatedState.h"
 #include "Serialization/MemoryReader.h"
 #include "DNAAsset.h"
+#include "Logging/StructuredLog.h"
 
 #include <string>
 
@@ -74,7 +75,6 @@ int32 FMetaHumanCharacterIdentity::GetNumLOD0MeshVertices(EHeadFitToTargetMeshes
 	return static_cast<int32>(NumVertices);
 }
 
-
 bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
@@ -89,19 +89,26 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FStri
 
 	// Load combined head and body dna
 	const FString CombinedDnaPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
-	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromFile(CombinedDnaPath, EDNADataLayer::Geometry);
+	TArray<uint8> DNADataAsBuffer;
+	if (!FFileHelper::LoadFileToArray(DNADataAsBuffer, *CombinedDnaPath))
+	{
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to load the combined DNA data");
+		return false;
+		
+	}
+	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::Geometry);
 
 	int MaxThreads = -1;
 	Impl->MHCAPI = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::CreateMHCApi(BinaryDnaReader, TCHAR_TO_UTF8(*InMHCDataPath), MaxThreads, (CombinedDnaReader != nullptr) ? CombinedDnaReader->Unwrap() : nullptr);
 	if (!Impl->MHCAPI)
 	{
-		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC API"));
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to initialize MHC API");
 		return false;
 	}
 
 	return true;
 #else
-	UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("MHC API only works with EditorOnly Data"));
+	UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "MHC API only works with EditorOnly Data");
 	return false;
 #endif
 }

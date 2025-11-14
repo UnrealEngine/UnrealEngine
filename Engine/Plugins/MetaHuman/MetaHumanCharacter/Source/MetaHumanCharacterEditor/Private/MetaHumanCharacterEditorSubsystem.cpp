@@ -109,7 +109,7 @@ namespace UE::MetaHuman
 
 	static TAutoConsoleVariable<bool> CvarMHLoadMeshesFromDNA
 	{
-		TEXT("mh.Character.LoadFaceFromDNA"),
+		TEXT("mh.Character.LoadMeshesFromDNA"),
 		false,
 		TEXT("If enabled, Skeletal Meshes will be created from the DNA files when opening MHC asset editor."),
 		ECVF_Default
@@ -4316,13 +4316,11 @@ FString UMetaHumanCharacterEditorSubsystem::GetFaceIdentityTemplateModelPath(EMe
 {
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
-	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
-
 	FString ModelPath;
 
 	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
 	{
-		ModelPath = PluginContentDir / TEXT("Face/IdentityTemplate");
+		ModelPath = Plugin->GetContentDir() / TEXT("Face/IdentityTemplate");
 	}
 	else
 	{
@@ -4336,7 +4334,7 @@ FString UMetaHumanCharacterEditorSubsystem::GetBodyIdentityModelPath()
 {
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
-	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+	const FString PluginContentDir = Plugin->GetContentDir();
 
 	return PluginContentDir / TEXT("Body/IdentityTemplate");
 }
@@ -4345,7 +4343,7 @@ FString UMetaHumanCharacterEditorSubsystem::GetLegacyBodiesPath()
 {
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
-	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+	const FString PluginContentDir = Plugin->GetContentDir();
 
 	return PluginContentDir / TEXT("Optional/Body/FixedCompatibility");
 }

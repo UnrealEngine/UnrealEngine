@@ -60,9 +60,15 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	FString BodyPCAModelPath = InModelPath + TEXT("/body_model.dna");
 	FString BodySkinModelPath = InModelPath + TEXT("/skin_model.binary");
 	FString BodyRBFModelPath = InModelPath + TEXT("/rbf_model.binary");
-	TSharedPtr<IDNAReader> PCAModelReader = ReadDNAFromFile(BodyPCAModelPath);
+	
+	TArray<uint8> PCAModelBuffer;
+	FFileHelper::LoadFileToArray(PCAModelBuffer, *BodyPCAModelPath);
+	TSharedPtr<IDNAReader> PCAModelReader = ReadDNAFromBuffer(&PCAModelBuffer, EDNADataLayer::All);
+	
 	FString CombinedBodyArchetypeFilename = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
-	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromFile(CombinedBodyArchetypeFilename);
+	TArray<uint8> CombinedDNABuffer;
+	FFileHelper::LoadFileToArray(CombinedDNABuffer, *CombinedBodyArchetypeFilename);
+	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromBuffer(&CombinedDNABuffer, EDNADataLayer::All);
 
 	FString PhysicsBodiesConfigPath = InModelPath + TEXT("/physics_bodies.json");
 	FString PhysicsBodiesMaskPath = InModelPath + TEXT("/bodies_mask.json");
@@ -109,8 +115,10 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 			EMetaHumanBodyType BodyType = EMetaHumanBodyType(BodyTypeIndex);
 			FString BodyTypeName = StaticEnum<EMetaHumanBodyType>()->GetAuthoredNameStringByValue(static_cast<int64>(BodyTypeIndex));
 			FString LegacyCombinedDNAPath = InLegacyBodiesPath / BodyTypeName + TEXT(".dna");
-
-			TSharedPtr<IDNAReader> LegacyCombinedDNAReader = ReadDNAFromFile(LegacyCombinedDNAPath, EDNADataLayer::Geometry);
+			
+			TArray<uint8> LegacyDNABuffer;
+			FFileHelper::LoadFileToArray(LegacyDNABuffer, *LegacyCombinedDNAPath);
+			TSharedPtr<IDNAReader> LegacyCombinedDNAReader = ReadDNAFromBuffer(&LegacyDNABuffer, EDNADataLayer::All);
 
 			std::string StdStringBodyTypeName(TCHAR_TO_UTF8(*BodyTypeName));
 			if (LegacyCombinedDNAReader)

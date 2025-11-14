@@ -1514,21 +1514,11 @@ USkeletalMeshLODSettings* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypeLODS
 	return FaceArchetypeLODSettings;
 }
 
-UControlRigBlueprint* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
+TSoftObjectPtr<UObject> FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
 {
-	UControlRigBlueprint* FaceArchetypeDefaultAnimatingRig = nullptr;
-
-	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
-	{
-		const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetCharacterPluginFaceControlRigPath());
-
-		if (!FaceboardControlRigAsset.IsNull())
-		{
-			FaceArchetypeDefaultAnimatingRig = Cast<UControlRigBlueprint>(FaceboardControlRigAsset.LoadSynchronous());
-		}
-	}
-
-	return FaceArchetypeDefaultAnimatingRig;
+	TSoftObjectPtr<UObject> FaceRigAsset = FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(FMetaHumanCommonDataUtils::GetCharacterPluginFaceControlRigPath());
+	
+	return FaceRigAsset;
 }
 
 UPhysicsAsset* FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType)
@@ -1555,14 +1545,10 @@ USkeletalMeshLODSettings* FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypeLODS
 	return BodyArchetypeLODSettings;
 }
 
-UControlRigBlueprint* FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
+TSoftObjectPtr<UObject> FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
 {
-	UControlRigBlueprint* BodyArchetypeDefaultAnimatingRig = nullptr;
-
-	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
-	{
-		BodyArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Common/MetaHuman_ControlRig.MetaHuman_ControlRig'"));
-	}
-
-	return BodyArchetypeDefaultAnimatingRig;
+	const FString RigBlueprintObjectPath = TEXT("/" UE_PLUGIN_NAME "/Common/MetaHuman_ControlRig.MetaHuman_ControlRig");
+	TSoftObjectPtr<UObject> BodyRigAsset = FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(FStringView(RigBlueprintObjectPath));
+	
+	return BodyRigAsset;
 }
