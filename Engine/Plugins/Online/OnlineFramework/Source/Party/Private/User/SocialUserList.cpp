@@ -416,7 +416,7 @@ bool FSocialUserList::EvaluateUserPresence(const USocialUser& User, ESocialSubsy
 		bool bIsPlayingThisGame = false;
 		bool bInSameParty = false;
 
-		if (USocialManager::ShouldReadPresenceFromOnlineServices())
+		if (USocialManager::ShouldReadPresenceFromOnlineServices() && SubsystemType == ESocialSubsystem::Primary)
 		{
 			using namespace UE::Online;
 

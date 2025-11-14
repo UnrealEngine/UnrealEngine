@@ -2130,7 +2130,7 @@ void USocialUser::HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bo
 	{
 		if (USocialUser* StrongThis = WeakThis.Get())
 		{
-			if (StrongThis->ShouldReadUserInfoFromOnlineServices())
+			if (StrongThis->ShouldReadUserInfoFromOnlineServices() && SubsystemType == ESocialSubsystem::Primary)
 			{
 				using namespace UE::OnlineFramework;
 
