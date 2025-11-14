@@ -1586,7 +1586,7 @@ namespace HordeServer.Issues
 		{
 			using TelemetrySpan tracerSpan = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(FindOrAddIssueForSpanAsync)}");
 			IReadOnlyList<IIssue> existingIssues;
-			if (span.LastSuccess == null)
+			if (span.LastSuccess == null) // TODO: Do we want to add 'span.Suspects.Count == 0' condition here too? 
 			{
 				existingIssues = await _issueCollection.FindIssuesAsync(streamId: span.StreamId, minCommitId: span.FirstFailure.CommitId, maxCommitId: span.FirstFailure.CommitId, resolved: false, cancellationToken: cancellationToken);
 			}
@@ -1615,7 +1615,7 @@ namespace HordeServer.Issues
 		{
 			using TelemetrySpan tracerSpan = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(FindOrAddIssueForSpanAsync)}.NewIssueSpan");
 			IReadOnlyList<IIssue> existingIssues;
-			if (span.LastSuccess == null)
+			if (span.LastSuccess == null || span.Suspects.Count == 0)
 			{
 				existingIssues = await _issueCollection.FindIssuesAsync(streamId: span.StreamId, minCommitId: span.FirstFailure.CommitId, maxCommitId: span.FirstFailure.CommitId, resolved: false, cancellationToken: cancellationToken);
 				LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Found {NumIssues} open issues at {Change} in {StreamId}", existingIssues.Count, span.FirstFailure.CommitId, span.StreamId);

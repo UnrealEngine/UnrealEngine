@@ -1957,6 +1957,31 @@ namespace HordeServer.Tests.Issues
 		}
 
 		[TestMethod]
+		public async Task HashedIssueTest4Async()
+		{
+			// Previous successful build on CL with no author, to test no suspects path
+			IJob job = CreateJob(MainStreamId, 118, "Compile Test", Graph);
+			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Success);
+			await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Success);
+
+			// Errors in different steps of the same job, still no suspects
+			IJob job2 = CreateJob(MainStreamId, 119, "Compile Test", Graph);
+
+			await ParseEventsAsync(job2, 0, 0, new[] { "Warning: This is a warning from the editor" });
+			await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
+
+			await ParseEventsAsync(job2, 0, 1, new[] { "Warning: This is a warning from the editor" });
+			await UpdateCompleteStepAsync(job2, 0, 1, JobStepOutcome.Failure);
+
+			// Issues in different steps of the same job are grouped together
+			IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+			Assert.AreEqual(1, issues.Count);
+
+			IIssue issue = issues[0];
+			Assert.AreEqual("Warnings in Update Version Files and Compile UnrealHeaderTool Win64", issue.Summary);
+		}
+
+		[TestMethod]
 		public async Task HashedIssueFileMetadataTestAsync()
 		{
 			// Scenario: Job step fails at CL 325
